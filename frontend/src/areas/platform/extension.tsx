@@ -88,6 +88,7 @@ export function ConnectExtensionPage({ query }: { query: URLSearchParams }) {
       <ul className="connect-may">
         <li><Icon name="search" size="xs" /><span>{t('It sees your logins\' names, usernames and addresses.')}</span></li>
         <li><Icon name="key-round" size="xs" /><span>{t('It copies or fills one login\'s password or TOTP code when you ask, each recorded in the audit log.')}</span></li>
+        <li><Icon name="edit" size="xs" /><span>{t('When you choose to, it saves a new login or a changed password, keeps a TOTP secret read from a QR code, and makes or uses a passkey for the site you are on; Beacon keeps the passkey\'s private key. Each is recorded too.')}</span></li>
         <li><Icon name="shield" size="xs" /><span>{t('Nothing else: not your notes, cards or other items, machines or settings.')}</span></li>
       </ul>
       <p className="notice connect-warning">

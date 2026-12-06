@@ -732,6 +732,10 @@ async function passkeyDecide(msg: Extract<Message, { type: 'passkeyDecide' }>): 
     case 'cancel':
       await settle(req, notAllowed)
       return { done: true }
+    case 'exists': // the person saw that Beacon keeps one of the passkeys the site excluded
+      if (!req.create || !req.view.excluded) throw new Failure('unknown_message')
+      await settle(req, { kind: 'error', name: 'InvalidStateError', message: 'The authenticator already holds a credential for this account.' })
+      return { done: true }
     case 'use': {
       const c = req.view.candidates.find(c => c.item === msg.item && c.credential === msg.credential)
       if (!req.get || !c) throw new Failure('vault.not_found')

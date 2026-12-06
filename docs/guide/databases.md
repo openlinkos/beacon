@@ -110,7 +110,7 @@ mysql -h 127.0.0.1 -P 13306 -u ro --ssl-mode=DISABLED orders
 - The client's user names the account. When it names none of the database's accounts (`psql` sends your login name), Beacon takes the one account you may use, and says which there are when you may use several.
 - The client's database is the database on the server; when it names none, or only its user (as `libpq` does by default), the database's `default_database`.
 - Beacon offers your client no TLS: the SSH channel encrypts that side. `sslmode=prefer` (`psql`'s default) and `--ssl-mode=PREFERRED` work too; a client that requires TLS (`sslmode=require`, `--ssl-mode=REQUIRED`) is refused. Beacon's own connection to the server uses TLS as the database says.
-- `GET /api/v1/databases` gives the `ssh` command for each database you may use (`forward`), and so does MCP's `list_machines`, under `databases`. An agent uses the same `ssh`, signed in with its own key.
+- `GET /api/v1/databases` gives the `ssh` command for each database you may use (`forward`), and so does MCP's `list_machines`, under `databases`. An agent uses the same `ssh`, signed in with its own key. The console's database drawer shows both commands under **Use it with your own client**, and says so when the channel has no public address yet or you have no SSH key in Beacon.
 - Ctrl-C in `psql` sends a cancel request on a connection of its own, through the same forward; Beacon passes it to the server.
 - When Beacon cannot let a client in, the client prints why, after `beacon:`: no rule gives the account, Beacon keeps no login for it, or the server refused the login.
 
@@ -122,7 +122,7 @@ mysql -h 127.0.0.1 -P 13306 -u ro --ssl-mode=DISABLED orders
 {"database": "orders", "account": "ro", "command": "SELECT id, state FROM orders ORDER BY id DESC LIMIT 5"}
 ```
 
-The REST API's twin is `POST /api/v1/databases/orders/run` with `statement`, `account`, `database` (on the server), `timeout` (60 seconds by default, at most 600) and `rows` (100 by default, at most 1000). In the console, the database's drawer, **Run SQL**, shows the result as a table, with what was run on the database below it.
+The REST API's twin is `POST /api/v1/databases/orders/run` with `statement`, `account`, `database` (on the server), `timeout` (60 seconds by default, at most 600) and `rows` (100 by default, at most 1000). In the console, the database's drawer, **Run SQL**, runs a statement as one of the accounts you may use that Beacon keeps a login for, asks for up to 1000 rows and shows them as a table, a long value scrolled in its cell, with what was run on the database below it. A longer result says how many rows it shows and links to the session, whose page has the whole result.
 
 - Each run is a connection of its own: a transaction does not outlive the statement. Several statements separated by semicolons answer the last one's result, as `psql -c` does.
 - A long result is cut: `next` says how many rows the answer holds and how to read the rest, which is the statement's output (below).

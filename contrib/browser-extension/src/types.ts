@@ -142,7 +142,7 @@ export type Message =
   | { type: 'passkeyRequest'; kind: 'get'; options: PasskeyGetOptions }
   | { type: 'passkeyCancel'; request: string }
   | { type: 'passkeyPending'; request: string }
-  | { type: 'passkeyDecide'; request: string; choice: 'use' | 'save' | 'fallback' | 'cancel'; item?: string; credential?: string; password?: string }
+  | { type: 'passkeyDecide'; request: string; choice: 'use' | 'save' | 'fallback' | 'cancel' | 'exists'; item?: string; credential?: string; password?: string }
   | { type: 'passkeyResult'; request: string; answer: PasskeyAnswer }
 
 // Reply is every answer: ok with a value, or the error's stable code and its text.

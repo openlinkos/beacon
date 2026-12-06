@@ -62,11 +62,20 @@ function renderGet(v: PasskeyView): void {
   main.querySelector<HTMLElement>('button.primary')?.focus()
 }
 
+// sameLogin is the login saved for the site under the passkey's user name, which the passkey is best kept
+// in rather than in a second login for the same account; none when no login, or more than one, has it.
+function sameLogin(v: PasskeyView): string {
+  const name = (v.userName ?? '').trim().toLowerCase()
+  const same = name ? v.logins.filter(l => l.username.trim().toLowerCase() === name) : []
+  return same.length === 1 ? same[0].id : ''
+}
+
 function renderCreate(v: PasskeyView): void {
   const site = v.rpName || hostOf(v.origin)
   const where = h('select', { id: 'where', 'aria-label': t('passkeyWhere') },
     h('option', { value: '' }, t('passkeyNewLogin')),
     ...v.logins.map(l => h('option', { value: l.id }, l.username ? `${l.name} · ${l.username}` : l.name)))
+  where.value = sameLogin(v)
   const save = () => {
     const login = v.logins.find(l => l.id === where.value)
     void decide('save', where.value ? { item: where.value } : {}, !!login?.reprompt)
@@ -75,8 +84,12 @@ function renderCreate(v: PasskeyView): void {
     h('h1', {}, t('passkeySaveTitle', site)),
     h('p', { class: 'muted' }, t('passkeySaveHelp', hostOf(v.origin))),
     v.userName ? h('p', { class: 'passkey-account' }, icon('user'), h('strong', {}, v.userName)) : null,
+    // As an authenticator that already holds one of the site's passkeys does: once the person has seen it,
+    // the site is told so (InvalidStateError), and may say the passkey is set up already.
     v.excluded
-      ? h('p', { class: 'note warn' }, t('passkeyExcluded'))
+      ? h('div', { class: 'passkey-save' },
+        h('p', { class: 'note warn' }, t('passkeyExcluded')),
+        h('div', { class: 'actions' }, h('button', { type: 'button', class: 'button primary', onclick: () => void decide('exists') }, t('passkeyExcludedOk'))))
       : h('div', { class: 'passkey-save' },
         h('label', { class: 'field', for: 'where' }, h('span', {}, t('passkeyWhere')), where),
         h('div', { class: 'actions' }, h('button', { type: 'button', class: 'button primary', onclick: save }, t('passkeySave')))),

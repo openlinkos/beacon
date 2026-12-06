@@ -213,25 +213,27 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
         <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
         {editable && <button type="submit" form="database-form" className="button primary" disabled={busy || !name.trim() || !address.trim()}>{database ? t('Save') : t('Add database')}</button>}
       </>}>
-      {database?.use && <RunSQL database={database} onRan={() => void statements.reload()} />}
+      {database?.use && <RunSQL database={database} editable={editable} onRan={() => void statements.reload()} />}
       {database && statements.data && (
         <section className="drawer-section">
           <header><h3>{t('What was run')}</h3><a href={href('/commands?kind=sql&machine=' + enc('database:' + database.name))}>{t('All its statements')}</a></header>
           {statements.data.commands.length === 0
             ? <p className="muted-text">{t('No statement has been run on it yet.')}</p>
             : (
-              <div className="table-scroll">
-                <table className="mini-table">
-                  <thead><tr><th>{t('When')}</th><th>{t('Who')}</th><th>{t('Account')}</th><th>{t('Statement')}</th><th>{t('Result')}</th><th>{t('Duration')}</th></tr></thead>
+              <div className="table-scroll sql-scroll">
+                <table className="mini-table sql-statements">
+                  <thead><tr><th>{t('When')}</th><th>{t('Who')}</th><th>{t('Statement')}</th><th>{t('Result')}</th><th>{t('Duration')}</th></tr></thead>
                   <tbody>
                     {statements.data.commands.map(c => (
                       <tr key={c.seq}>
                         <td className="nowrap"><time dateTime={c.time} title={format.dateTime(c.time)}>{format.relative(c.time)}</time></td>
-                        <td><span className="subject"><Icon name={c.agent ? 'bot' : 'user'} size="xs" />{c.actor}</span></td>
-                        <td><code className="mono-text">{c.account ?? ''}</code></td>
-                        <td><a href={href('/sessions/' + enc(c.session))} title={c.command}><code className="mono-text command-cell">{oneLine(c.command)}</code></a></td>
-                        <td>{c.error
-                          ? <span className="exit bad command-cell" style={{ maxWidth: '24ch' }} title={c.error}>{c.error}</span>
+                        <td className="nowrap">
+                          <span className="subject"><Icon name={c.agent ? 'bot' : 'user'} size="xs" />{c.actor}</span>
+                          {c.account && <small className="muted-text"> {t('as {account}', { account: c.account })}</small>}
+                        </td>
+                        <td className="sql-statement-cell"><a href={href('/sessions/' + enc(c.session))} title={c.command}><code className="mono-text">{oneLine(c.command)}</code></a></td>
+                        <td className="sql-result-cell">{c.error
+                          ? <span className="exit bad" title={c.error}>{c.error}</span>
                           : c.rows === undefined ? '–' : c.rows === 1 ? t('1 row') : t('{count} rows', { count: format.number(c.rows) })}</td>
                         <td className="nowrap">{c.duration_ms === undefined ? '–' : milliseconds(format.number, c.duration_ms)}</td>
                       </tr>
@@ -242,19 +244,7 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
             )}
         </section>
       )}
-      {database?.forward && (
-        <section className="drawer-section">
-          <header><h3>{t('Use it with your own client')}</h3></header>
-          <p className="muted-text">{t('Forward a local port to it on your own SSH connection, then point your client at that port. No password is asked for: your SSH identity is the authentication, and Beacon signs in with the login it keeps.')}</p>
-          {[database.forward, clientCommand(database, (usable.find(a => a.login_set) ?? usable[0])?.name ?? database.accounts[0]?.name ?? '')].map(cmd => (
-            <div key={cmd} className="row-editor-row">
-              <pre className="mono-block" style={{ flex: 1 }}>{cmd}</pre>
-              <button type="button" className="button btn-sm" onClick={() => void copyText(cmd, t('Copied'))}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>
-            </div>
-          ))}
-          {usable.length > 1 && <p className="muted-text">{t('Any account you may use will do: {accounts}.', { accounts: usable.map(a => a.name).join(', ') })}</p>}
-        </section>
-      )}
+      {database?.use && <OwnClient database={database} usable={usable} />}
       {database && (
         <section className="drawer-section">
           <header><h3>{t('Logins')}</h3></header>
@@ -359,24 +349,80 @@ function milliseconds(number: (n: number, options?: Intl.NumberFormatOptions) =>
   return number(ms, { style: 'unit', unit: 'millisecond', unitDisplay: 'narrow' })
 }
 
+// OwnClient says how to reach a database with the reader's own psql or mysql: the ssh command that forwards
+// a local port to it on their own connection, and the client's command. Without the channel's public
+// address Beacon cannot write the ssh command, and without an SSH key of theirs the reader cannot sign in
+// to the channel: each is said, with where to put it right.
+function OwnClient({ database, usable }: { database: Database; usable: DatabaseAccount[] }) {
+  const { t } = useI18n()
+  const me = useMe()
+  const keys = useResource<{ keys: unknown[] }>(me.kind === 'person' && database.forward ? '/ssh-keys' : null)
+  const kept = usable.filter(a => a.login_set)
+  const account = (kept[0] ?? usable[0])?.name ?? database.accounts[0]?.name ?? ''
+  return (
+    <section className="drawer-section">
+      <header><h3>{t('Use it with your own client')}</h3></header>
+      {!database.forward
+        ? <p className="muted-text">{t('Beacon has no public address for the SSH channel (Settings › SSH channel), so it cannot write the command that forwards a port to the database.')}</p>
+        : (
+          <>
+            <p className="muted-text">{t('Forward a local port to it on your own SSH connection, then point your client at that port. No password is asked for: your SSH identity is the authentication, and Beacon signs in with the login it keeps.')}</p>
+            {keys.data && keys.data.keys.length === 0 && (
+              <p className="muted-text">{t('Your SSH connection needs an SSH key of yours first: add it under My account.')} <a href={href('/account')}>{t('My account')}</a></p>
+            )}
+            {[database.forward, clientCommand(database, account)].map(cmd => (
+              <div key={cmd} className="row-editor-row">
+                <pre className="mono-block" style={{ flex: 1 }}>{cmd}</pre>
+                <button type="button" className="button btn-sm" onClick={() => void copyText(cmd, t('Copied'))}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>
+              </div>
+            ))}
+            {kept.length > 1 && <p className="muted-text">{t('Any account you may use will do: {accounts}.', { accounts: kept.map(a => a.name).join(', ') })}</p>}
+          </>
+        )}
+    </section>
+  )
+}
+
+// What Run SQL asks for: as many rows as the API answers, which the console shows in a scrolled table.
+const runRows = 1000
+
 // RunSQL runs one statement on a database as an account the reader may use, and shows what it came to.
-function RunSQL({ database, onRan }: { database: Database; onRan: () => void }) {
+// An account Beacon keeps no login for cannot sign in, so it is offered but not chosen, and when none of
+// the reader's has a login the panel says who sets one.
+function RunSQL({ database, editable, onRan }: { database: Database; editable: boolean; onRan: () => void }) {
   const { t, format } = useI18n()
   const usable = database.accounts.filter(a => a.use)
-  const [account, setAccount] = useState(usable.length === 1 ? usable[0].name : '')
+  const kept = usable.filter(a => a.login_set)
+  const [account, setAccount] = useState(kept.length === 1 ? kept[0].name : '')
   const [dbName, setDBName] = useState('')
   const [statement, setStatement] = useState('')
   const [result, setResult] = useState<SQLResult | null>(null)
   const [error, setError] = useState('')
   const [running, setRunning] = useState(false)
 
+  if (kept.length === 0) {
+    return (
+      <section className="drawer-section">
+        <header><h3>{t('Run SQL')}</h3></header>
+        <p className="muted-text">{editable
+          ? t('Beacon keeps no login for the accounts you may use here yet. Set one under Logins, then run statements here.')
+          : t('Beacon keeps no login for the accounts you may use here yet. Whoever manages databases sets one.')}</p>
+      </section>
+    )
+  }
+
+  // An account chosen, or the only one with a login: one set while the panel was open counts at once.
+  const chosen = account || (kept.length === 1 ? kept[0].name : '')
+  const shown = result?.rows?.length ?? 0
   async function run(e?: FormEvent) {
     e?.preventDefault()
-    if (running || !statement.trim() || !account) return
+    if (running || !statement.trim() || !chosen) return
     setRunning(true)
     setError('')
     try {
-      setResult(await api.post<SQLResult>('/databases/' + enc(database.name) + '/run', { statement, account, ...(dbName.trim() ? { database: dbName.trim() } : {}) }))
+      setResult(await api.post<SQLResult>('/databases/' + enc(database.name) + '/run', {
+        statement, account: chosen, rows: runRows, ...(dbName.trim() ? { database: dbName.trim() } : {}),
+      }))
     } catch (err) {
       setResult(null)
       setError(errorText(err))
@@ -398,10 +444,10 @@ function RunSQL({ database, onRan }: { database: Database; onRan: () => void }) 
       <p className="muted-text">{t('Each run is a connection of its own, signed in with the login Beacon keeps, so a transaction does not outlive its statement. The statement and what it returned are recorded.')}</p>
       <form className="ws-form" onSubmit={run}>
         <div className="field-pair">
-          <Field label={t('Account')} htmlFor="db-run-account">
-            <select id="db-run-account" value={account} onChange={e => setAccount(e.target.value)}>
-              {usable.length !== 1 && <option value="">{t('Choose…')}</option>}
-              {usable.map(a => <option key={a.name} value={a.name}>{a.login_set ? a.name : t('{account} (no login)', { account: a.name })}</option>)}
+          <Field label={t('Account')} htmlFor="db-run-account" help={kept.length < usable.length ? t('An account without a login signs in once Beacon keeps one.') : undefined}>
+            <select id="db-run-account" value={chosen} onChange={e => setAccount(e.target.value)}>
+              {kept.length !== 1 && <option value="">{t('Choose…')}</option>}
+              {usable.map(a => <option key={a.name} value={a.name} disabled={!a.login_set}>{a.login_set ? a.name : t('{account} (no login)', { account: a.name })}</option>)}
             </select>
           </Field>
           <Field label={t('Database')} htmlFor="db-run-name" help={t('Empty: its default.')}>
@@ -412,7 +458,7 @@ function RunSQL({ database, onRan }: { database: Database; onRan: () => void }) 
           <textarea id="db-run-statement" className="mono-textarea" rows={5} value={statement} spellCheck={false} placeholder="SELECT 1" onChange={e => setStatement(e.target.value)} onKeyDown={keyDown} />
         </Field>
         <div className="form-actions">
-          <button type="submit" className="button primary" disabled={running || !statement.trim() || !account}><Icon name="play" size="xs" /><span>{running ? t('Running…') : t('Run')}</span></button>
+          <button type="submit" className="button primary" disabled={running || !statement.trim() || !chosen}><Icon name="play" size="xs" /><span>{running ? t('Running…') : t('Run')}</span></button>
         </div>
         {error && <p className="operation-error" role="alert">{error}</p>}
       </form>
@@ -423,17 +469,20 @@ function RunSQL({ database, onRan }: { database: Database; onRan: () => void }) 
               <code className="mono-text">{result.error.code}{result.error.state && result.error.state !== result.error.code ? ' (' + result.error.state + ')' : ''}</code> {result.error.message}
             </p>
           )}
-          {result.timed_out && <p className="operation-error">{t('Timed out')}</p>}
+          {result.timed_out
+            ? <p className="operation-error">{t('The statement did not end in time, and Beacon closed its connection. Whether it took effect is the database\'s to say: a transaction is rolled back when its connection closes.')}</p>
+            : result.note && <p className="operation-error">{result.note}</p>}
           {!!result.columns?.length && (
-            <div className="table-scroll" style={{ maxHeight: 400, overflowY: 'auto' }}>
+            <div className="table-scroll sql-result">
               <table className="mini-table">
                 <thead><tr>{result.columns.map((c, i) => <th key={i} title={c.type}>{c.name}</th>)}</tr></thead>
                 <tbody>
                   {(result.rows ?? []).map((row, i) => (
                     <tr key={i}>
-                      {row.map((v, k) => <td key={k}>{v === null ? <em className="muted-text">NULL</em> : <span className="mono-text" style={{ whiteSpace: 'pre-wrap' }}>{v}</span>}</td>)}
+                      {row.map((v, k) => <td key={k}>{v === null ? <em className="muted-text">NULL</em> : <span className="mono-text sql-value">{v}</span>}</td>)}
                     </tr>
                   ))}
+                  {shown === 0 && <tr><td colSpan={result.columns.length} className="muted-text">{t('No rows')}</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -444,8 +493,12 @@ function RunSQL({ database, onRan }: { database: Database; onRan: () => void }) 
             {result.database_name && <>{' · '}{t('in {database} as {user}', { database: result.database_name, user: result.account })}</>}
             {' · '}<a href={href('/sessions/' + enc(result.session))}>{t('Session')}</a>
           </p>
-          {result.next && <p className="muted-text">{result.next}</p>}
-          {result.note && <p className="muted-text">{result.note}</p>}
+          {result.truncated && (
+            <p className="muted-text">
+              {t('Showing the first {shown} of {count} rows. The whole result is the statement\'s output, on its session\'s page.', { shown: format.number(shown), count: format.number(result.row_count) })}
+              {' '}<a href={href('/sessions/' + enc(result.session))}>{t('Open the session')}</a>
+            </p>
+          )}
         </div>
       )}
     </section>

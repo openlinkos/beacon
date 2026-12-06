@@ -73,7 +73,7 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
   onClose: () => void
   onSaved: (item: Item) => void | Promise<void>
 }) {
-  const { t } = useI18n()
+  const { t, format } = useI18n()
   const [d, setD] = useState<Draft>(() => draftOf(item, type, defaults))
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -188,6 +188,18 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
             </Field>
             {generator && <GeneratorInline onUse={v => { setIn('login', 'password', v); setGenerator(false) }} />}
             <TOTPField value={d.login.totp} onChange={v => setIn('login', 'totp', v)} editing={editing} />
+            {!!item?.login?.passkeys?.length && (
+              <Field label={t('Passkeys')} help={t('Sites make passkeys through the browser extension; saving keeps them as they are. Delete one from the item.')}>
+                <ul className="vault-passkey-list">
+                  {item.login.passkeys.map(k => (
+                    <li key={k.credential_id} className="vault-passkey">
+                      <span>{[k.rp_name || k.rp_id, k.user_name || k.user_display_name].filter(Boolean).join(' · ')}</span>
+                      <small>{t('Created {date}', { date: format.date(k.created) })}</small>
+                    </li>
+                  ))}
+                </ul>
+              </Field>
+            )}
             <Field label={t('Websites')}>
               <div className="vault-uris">
                 {d.login.uris.map((u, i) => (
