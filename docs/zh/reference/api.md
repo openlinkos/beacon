@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a378d7fa
+sourceHash: sha256-811bae09
 ---
 
 # REST API
@@ -319,7 +319,7 @@ Beacon 保管登录凭据的 PostgreSQL 和 MySQL 数据库，人和 Agent 通�
 | `POST /api/v1/databases/{name}/accounts/{account}/check` | `machines:ssh` 并有规则以这个账号给了这个数据库，或 `machines:write` 且能访问全部机器 | 按执行语句的路径（从 Beacon 主机或经它所经的机器，按它的 TLS 设置）用 Beacon 保管的凭据以这个账号登录，随即退出：不执行任何语句，也不打开会话。`status` 为 `ready`、`no_login`、`unreachable`、`tls_failed`、`login_refused` 或 `protocol_error`，登录成功时带 `server_version`，否则带 `problem`；从不包含登录凭据。检查前后都写入审计（`database_check`），写不进时返回 `database.check_unavailable` |
 | `POST /api/v1/databases/{name}/run` | `machines:ssh`，并有规则以这个账号给了这个数据库 | 执行一条语句：`statement`、`account`（不写：调用者能用的那一个）、`database`（服务器上的）、`timeout`（默认 60 秒，最多 600）、`rows`（回答里的行数：默认 100，最多 1000）。回答里有 `columns`、`rows`（文本；NULL 为 null）、`row_count`、`tag`、服务器的 `error`、`timed_out`、`duration_ms`、`session`、`command`（它的记录，输出是完整结果的文本），回答的行数少于语句返回的行数时还有 `next`。`database.no_login`、`database.sign_in`、`database.unreachable`、`access.denied`。对应 MCP 中带 `database` 的 `run_command` |
 
-每次连接是一个 `database` 类型的会话，机器是 `database:NAME`，账号是数据库的账号，审计条目是 `database_session`；每条语句是一条 `sql` 类型的命令记录，带 `rows` 或 `error` 以及 `duration_ms`，用 `GET /api/v1/commands?machine=database:NAME&kind=sql` 读取，在时间线上用 `database=NAME` 筛选。
+每次连接是一个 `database` 类型的会话，机器是 `database:NAME`，账号是数据库的账号，审计条目是 `database_session`；每条语句是一条 `sql` 类型的命令记录，带 `rows` 或 `error` 以及 `duration_ms`（不到一毫秒为 0），用 `GET /api/v1/commands?machine=database:NAME&kind=sql` 读取，在时间线上用 `database=NAME` 筛选。
 
 ## 管理分享链接 {#manage-share-links}
 
