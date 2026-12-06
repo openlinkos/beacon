@@ -366,6 +366,22 @@ func (s *Service) groups() Groups {
 	return s.d.Groups
 }
 
+// groupsOf names the groups username is in, read in tx when the Groups can (the store's do): a vault
+// transaction holds one of the database's connections, and four requests each waiting there for
+// another would wait for ever, and every reader of the database with them.
+func (s *Service) groupsOf(tx kv.Tx, username string) []string {
+	g := s.groups()
+	if in, ok := g.(interface {
+		GroupsOfIn(tx kv.ROTx, username string) []string
+	}); ok {
+		return in.GroupsOfIn(tx, username)
+	}
+	if g == nil {
+		return nil
+	}
+	return g.GroupsOf(username)
+}
+
 func (s *Service) settings() (lang i18n.Lang, bot Bot, exposed bool) {
 	s.smu.RLock()
 	defer s.smu.RUnlock()
@@ -475,9 +491,7 @@ func (s *Service) resolve(tx kv.Tx, p store.Principal) (who, error) {
 	}
 	if current.Agent == "" {
 		w := who{p: current, user: current.User, owner: current.Owner(), direct: true}
-		if g := s.groups(); g != nil {
-			w.groups = g.GroupsOf(current.User)
-		}
+		w.groups = s.groupsOf(tx, current.User)
 		w.owner = w.owner || s.admin(w.user, w.groups)
 		return w, nil
 	}
@@ -495,9 +509,7 @@ func (s *Service) personWho(tx kv.Tx, username string) (who, bool) {
 		return who{}, false
 	}
 	w := who{p: p, user: username, owner: p.Owner()}
-	if g := s.groups(); g != nil {
-		w.groups = g.GroupsOf(username)
-	}
+	w.groups = s.groupsOf(tx, username)
 	w.owner = w.owner || s.admin(w.user, w.groups)
 	return w, true
 }
