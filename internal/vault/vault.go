@@ -131,6 +131,7 @@ var (
 	ErrStorageFull   = errors.New("the vault's room for attachments is used up; delete some first")
 	ErrEmergency     = errors.New("the emergency access is not in a state that allows this; reload it")
 	ErrLocked        = errors.New("the vault is locked: unlock it with your password")
+	ErrUseOnly       = errors.New("this item is granted to you for use only; reading its secrets needs a read grant")
 
 	bucket      = []byte("team_credentials")
 	personal    = []byte("vault_personal")
@@ -148,6 +149,44 @@ func (e inputError) Is(target error) bool { return target == ErrInput }
 
 // inputErr is ErrInput with a message that says what to put right; it never carries a secret.
 func inputErr(msg string) error { return inputError{msg} }
+
+// Refusal is a refusal that tells an agent how to get what it asked for: it is the error Kind (Is),
+// and Text says, without a secret, what the agent may do instead and what it would take.
+type Refusal struct {
+	Kind error
+	Text string
+}
+
+func (r Refusal) Error() string        { return r.Text }
+func (r Refusal) Is(target error) bool { return target == r.Kind }
+
+// notGranted answers an agent that names an item no live grant gives it, the same whether the item
+// exists or not.
+var notGranted = Refusal{Kind: ErrNotFound, Text: "no item with this id is granted to you: list_secrets (GET /api/v1/vault/items) " +
+	"lists the items you may use or read; for another, ask a person who manages it to grant it to you"}
+
+// notFound is how w is told that an item is not there for it: an agent, with how to get a grant.
+func (w who) notFound() error {
+	if w.agent != nil {
+		return notGranted
+	}
+	return ErrNotFound
+}
+
+// useOnly refuses agent w a read of it, which its grant lets it only use: what it may do with the item,
+// and what reading it would take.
+func (st *state) useOnly(w who, it *itemRow) error {
+	text := "this item is granted to you for use only: you may list it, but only an API credential's secret is used without being seen (use_secret)"
+	if it.Type == TypeAPI && it.Summary.Endpoint != "" {
+		text = "this item is granted to you for use only: use_secret (POST /api/v1/vault/items/" + it.ID + "/use) sends its request " +
+			"with the secret, which you never see"
+	}
+	if owner := st.ownerOf(w.agent); owner != nil && !st.itemAccess(*owner, it).canSecrets() {
+		return Refusal{Kind: ErrUseOnly, Text: text + "; reading its secrets needs your owner, " + w.user +
+			", to see them in the vault, and a read grant from a person who manages the item"}
+	}
+	return Refusal{Kind: ErrUseOnly, Text: text + "; reading its secrets needs a read grant from a person who manages the item"}
+}
 
 // Bot echoes vault actions to the alert chat.
 type Bot interface {
@@ -327,6 +366,22 @@ func (s *Service) groups() Groups {
 	return s.d.Groups
 }
 
+// groupsOf names the groups username is in, read in tx when the Groups can (the store's do): a vault
+// transaction holds one of the database's connections, and four requests each waiting there for
+// another would wait for ever, and every reader of the database with them.
+func (s *Service) groupsOf(tx kv.Tx, username string) []string {
+	g := s.groups()
+	if in, ok := g.(interface {
+		GroupsOfIn(tx kv.ROTx, username string) []string
+	}); ok {
+		return in.GroupsOfIn(tx, username)
+	}
+	if g == nil {
+		return nil
+	}
+	return g.GroupsOf(username)
+}
+
 func (s *Service) settings() (lang i18n.Lang, bot Bot, exposed bool) {
 	s.smu.RLock()
 	defer s.smu.RUnlock()
@@ -436,14 +491,13 @@ func (s *Service) resolve(tx kv.Tx, p store.Principal) (who, error) {
 	}
 	if current.Agent == "" {
 		w := who{p: current, user: current.User, owner: current.Owner(), direct: true}
-		if g := s.groups(); g != nil {
-			w.groups = g.GroupsOf(current.User)
-		}
+		w.groups = s.groupsOf(tx, current.User)
 		w.owner = w.owner || s.admin(w.user, w.groups)
 		return w, nil
 	}
 	if !current.Has(UseScope) || !p.Has(UseScope) {
-		return who{}, ErrDenied
+		return who{}, Refusal{Kind: ErrDenied, Text: "your credential does not hold the secrets:use scope, which the vault needs: " +
+			"every agent preset gives it, a custom agent has it when its owner chooses it, and an OAuth sign-in when its consent includes it"}
 	}
 	return who{p: current, user: current.User, agent: &a}, nil
 }
@@ -455,9 +509,7 @@ func (s *Service) personWho(tx kv.Tx, username string) (who, bool) {
 		return who{}, false
 	}
 	w := who{p: p, user: username, owner: p.Owner()}
-	if g := s.groups(); g != nil {
-		w.groups = g.GroupsOf(username)
-	}
+	w.groups = s.groupsOf(tx, username)
 	w.owner = w.owner || s.admin(w.user, w.groups)
 	return w, true
 }
@@ -482,8 +534,9 @@ type state struct {
 	audit []events.Event
 	uses  bool // the audit records also go to the uses log
 	tells []string
-	notes []EmergencyEvent // to tell the people of an emergency access by email, once committed (Deps.OnEmergency)
-	after []func()         // once the transaction has committed: files to remove
+	batch map[string][]string // a bulk action's shared items by action, to echo in one line each (bulk.go)
+	notes []EmergencyEvent    // to tell the people of an emergency access by email, once committed (Deps.OnEmergency)
+	after []func()            // once the transaction has committed: files to remove
 }
 
 func (s *Service) newState(tx kv.Tx) (*state, error) {
@@ -791,7 +844,8 @@ func (s *Service) read(p store.Principal, fn func(*state, who) error) error {
 	})
 }
 
-// echo is the chat line for an action on a shared item; personal vaults stay out of the chat.
+// echo is the chat line for an action on a shared item; personal vaults stay out of the chat. In a
+// bulk action (bulk.go) the items' names are gathered by action, for a line each.
 func (st *state) echo(w who, action string, it *itemRow, via string) {
 	if it != nil && it.Owner != "" {
 		return
@@ -799,6 +853,10 @@ func (st *state) echo(w who, action string, it *itemRow, via string) {
 	name := ""
 	if it != nil {
 		name = it.Name
+	}
+	if st.batch != nil {
+		st.batch[action] = append(st.batch[action], name)
+		return
 	}
 	st.tell(i18n.T(st.lang, "%s performed %s on vault item %s via %s", w.name(), action, name, via))
 }

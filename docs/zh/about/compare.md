@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9063783f
+sourceHash: sha256-ba5dfa69
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
 | JumpServer | 39 | 3 | 5 | 11 |
-| Vaultwarden 和 Bitwarden | 43 | 6 | 5 | 2 |
+| Vaultwarden 和 Bitwarden | 44 | 6 | 5 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet、Kubernetes API 和五种数据库（PostgreSQL、MySQL、SQL Server、MongoDB、Redis）以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -269,6 +269,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 收藏 | 是 | 每人自己的，共享条目也可以收藏（[存放什么](../guide/vault.md#items)） |
 | 回收站，30 天后清空，可以恢复 | 是 | [回收站、文件夹和收藏](../guide/vault.md#organise) |
 | 搜索 | 是 | 按名称、用户名、网址等摘要；不搜笔记（[在控制台里](../guide/vault.md#in-the-console)） |
+| 一次处理多个条目 | 是 | 移到文件夹、分配到集合或移出集合、移入回收站、恢复和永久删除，每个条目都按单独操作时的规则检查（[回收站、文件夹和收藏](../guide/vault.md#organise)） |
 
 ### 共享 {#sharing}
 

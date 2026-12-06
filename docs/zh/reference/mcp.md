@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-39664c0c
+sourceHash: sha256-90444b14
 ---
 
 # MCP 工具
@@ -151,6 +151,8 @@ Agent 使用[密码库](../guide/vault.md)的工具。它们需要 `secrets:use`
 | `list_secrets` | `secrets:use` | 你的授权给了你哪些条目，不含密钥：类型、摘要（用户名、地址、API 凭据的端点和方法），以及你的授权模式和到期时间。`search`、`type` 和 `uri`（一个网页地址，按浏览器扩展的方式匹配）用来缩小列表 |
 | `use_secret` | `secrets:use` | 发送 API 凭据的请求：Beacon 把密钥放进请求头，按条目设定的方法把请求发往它的端点，附上你给的 `path`、`query` 和 `body`，返回状态码和去掉了密钥的响应文本。你始终看不到密钥。需要 `use` 或 `read` 授权 |
 | `read_secret` | `secrets:use` | 给出 `reason`，读取整个条目（密码、TOTP 密钥和当前验证码、卡号、私钥、API 密钥、隐藏字段、密码历史），在密钥解封之前先记录。需要 `read` 授权 |
+
+被拒绝时，回答以[错误码](api.md#vault-errors)开头，并说明怎样才能得到所要的：读取一个只授权使用的条目，回答 `vault.use_only`，说明你可以拿它做什么、读取需要什么（管理该条目的人给出 `read` 授权，并且你的主人能看到其中的密钥）；条目没有授权给你，回答 `vault.not_found` 并说明怎样获得授权，条目存在与否措辞都一样；没有 `secrets:use` 时回答 `vault.denied`，并指出所需的作用域。
 
 人在控制台或通过 [REST](api.md#vault) 管理条目、集合和授权。
 

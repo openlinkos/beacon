@@ -269,7 +269,7 @@ func (s *Service) Get(p store.Principal, id string) (Item, error) {
 	err := s.read(p, func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) {
-			return ErrNotFound
+			return w.notFound()
 		}
 		c, err := s.unseal(it)
 		if err != nil {
@@ -419,26 +419,19 @@ func secretOf(c *Content) string {
 func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id string, in ItemInput) (Item, error) {
 	var out Item
 	err := s.write(ctx, &p, func(st *state, w who) error {
-		it := st.item(id)
-		if !w.person() || it == nil || !st.visible(w, it) {
-			return ErrNotFound
-		}
-		a := st.itemAccess(w, it)
-		if st.borrowed(w, it) {
-			return ErrDenied
-		}
 		if in.contentOnly() {
-			if err := st.setItemPrefs(w, it.ID, st.prefs(w.user, it.ID), in.FolderID, in.Favourite); err != nil {
-				return err
-			}
-			out = st.view(w, it)
-			return nil
+			var err error
+			out, err = st.file(w, id, in.FolderID, in.Favourite)
+			return err
+		}
+		it, err := st.seen(w, id)
+		if err != nil {
+			return err
+		}
+		if err := st.changeable(w, p, it); err != nil {
+			return err
 		}
 		switch {
-		case !a.canEdit(), p.Device() && it.Reprompt: // a reprompt item changes in the console only
-			return ErrDenied
-		case !it.Deleted.IsZero():
-			return inputErr("restore the item from the trash before changing it")
 		case in.Revision != it.Version:
 			return ErrConflict
 		case in.Type != "" && in.Type != it.Type:
@@ -496,6 +489,44 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		return nil
 	})
 	return out, err
+}
+
+// seen is the item w sees, for a change: someone else's personal item, seen through emergency access,
+// is only read.
+func (st *state) seen(w who, id string) (*itemRow, error) {
+	it := st.item(id)
+	if !w.person() || it == nil || !st.visible(w, it) {
+		return nil, ErrNotFound
+	}
+	if st.borrowed(w, it) {
+		return nil, ErrDenied
+	}
+	return it, nil
+}
+
+// changeable checks that w may change it: edit on it, out of the trash; a reprompt item changes in the
+// console only.
+func (st *state) changeable(w who, p store.Principal, it *itemRow) error {
+	switch {
+	case !st.itemAccess(w, it).canEdit(), p.Device() && it.Reprompt:
+		return ErrDenied
+	case !it.Deleted.IsZero():
+		return inputErr("restore the item from the trash before changing it")
+	}
+	return nil
+}
+
+// file puts an item in one of w's folders ("" for none) and marks it w's favourite or not, as given:
+// w's own, which needs only that w sees it.
+func (st *state) file(w who, id string, folder *string, favourite *bool) (Item, error) {
+	it, err := st.seen(w, id)
+	if err != nil {
+		return Item{}, err
+	}
+	if err := st.setItemPrefs(w, it.ID, st.prefs(w.user, it.ID), folder, favourite); err != nil {
+		return Item{}, err
+	}
+	return st.view(w, it), nil
 }
 
 // move changes a shared item's collections: each one added or removed needs edit there; a personal
@@ -600,55 +631,63 @@ func (s *Service) Restore(ctx context.Context, p store.Principal, via, id string
 func (s *Service) trashState(ctx context.Context, p store.Principal, via, id string, trash bool) (Item, error) {
 	var out Item
 	err := s.write(ctx, &p, func(st *state, w who) error {
-		it := st.item(id)
-		if !w.person() || it == nil || !st.visible(w, it) {
-			return ErrNotFound
-		}
-		if !st.itemAccess(w, it).canEdit() {
-			return ErrDenied
-		}
-		if trash == !it.Deleted.IsZero() {
-			out = st.view(w, it)
-			return nil
-		}
-		next := *it
-		action := "vault.item.restore"
-		if trash {
-			next.Deleted, next.DeletedBy, action = st.now, w.name(), "vault.item.trash"
-		} else {
-			next.Deleted, next.DeletedBy = time.Time{}, ""
-		}
-		next.Version++
-		next.Updated, next.UpdatedBy = st.now, w.name()
-		if err := st.saveItem(&next); err != nil {
-			return err
-		}
-		st.record(w.event(via, action, it.ID, it.Name))
-		st.echo(w, action, &next, via)
-		out = st.view(w, &next)
-		return nil
+		var err error
+		out, err = st.setTrashed(w, via, id, trash)
+		return err
 	})
 	return out, err
 }
 
+// setTrashed moves an item to the trash or out of it: edit on it; one already where it is to go stays.
+func (st *state) setTrashed(w who, via, id string, trash bool) (Item, error) {
+	it, err := st.seen(w, id)
+	if err != nil {
+		return Item{}, err
+	}
+	if !st.itemAccess(w, it).canEdit() {
+		return Item{}, ErrDenied
+	}
+	if trash == !it.Deleted.IsZero() {
+		return st.view(w, it), nil
+	}
+	next := *it
+	action := "vault.item.restore"
+	if trash {
+		next.Deleted, next.DeletedBy, action = st.now, w.name(), "vault.item.trash"
+	} else {
+		next.Deleted, next.DeletedBy = time.Time{}, ""
+	}
+	next.Version++
+	next.Updated, next.UpdatedBy = st.now, w.name()
+	if err := st.saveItem(&next); err != nil {
+		return Item{}, err
+	}
+	st.record(w.event(via, action, it.ID, it.Name))
+	st.echo(w, action, &next, via)
+	return st.view(w, &next), nil
+}
+
 // Purge deletes a trashed item for good, with its grants and everyone's folder and favourite marks.
 func (s *Service) Purge(ctx context.Context, p store.Principal, via, id string) error {
-	return s.write(ctx, &p, func(st *state, w who) error {
-		it := st.item(id)
-		if !w.person() || it == nil || !st.visible(w, it) {
-			return ErrNotFound
-		}
-		if !st.itemAccess(w, it).canManage() {
-			return ErrDenied
-		}
-		if it.Deleted.IsZero() {
-			return inputErr("move the item to the trash before deleting it for good")
-		}
-		st.purgeItem(it)
-		st.record(w.event(via, "vault.item.purge", it.ID, it.Name))
-		st.echo(w, "vault.item.purge", it, via)
-		return nil
-	})
+	return s.write(ctx, &p, func(st *state, w who) error { return st.purge(w, via, id) })
+}
+
+// purge deletes a trashed item for good: manage on it.
+func (st *state) purge(w who, via, id string) error {
+	it, err := st.seen(w, id)
+	if err != nil {
+		return err
+	}
+	if !st.itemAccess(w, it).canManage() {
+		return ErrDenied
+	}
+	if it.Deleted.IsZero() {
+		return inputErr("move the item to the trash before deleting it for good")
+	}
+	st.purgeItem(it)
+	st.record(w.event(via, "vault.item.purge", it.ID, it.Name))
+	st.echo(w, "vault.item.purge", it, via)
+	return nil
 }
 
 func (st *state) purgeItem(it *itemRow) {
@@ -716,7 +755,7 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) {
-			return ErrNotFound
+			return w.notFound()
 		}
 		action, detail := "vault.item.reveal", in.Field+st.borrowedNote(w, it)
 		if w.person() {
@@ -732,7 +771,7 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 		} else {
 			g, _ := st.agentGrant(w.agent, it)
 			if g.Mode != ModeRead {
-				return ErrDenied
+				return st.useOnly(w, it)
 			}
 			action, detail = "vault.item.read", in.Reason
 		}
