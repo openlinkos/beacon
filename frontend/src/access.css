@@ -227,6 +227,43 @@ main:has(> .terminal-workspace) { width: 100%; padding: 0; }
 .file-table td:first-child { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .file-actions { white-space: nowrap; text-align: right; }
 
+/* A Kubernetes cluster's pages: where one is, an object's YAML, a pod's logs and a shell in a pod */
+.kube-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); min-width: 0; }
+.kube-crumbs a { color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.kube-crumbs a:hover { color: var(--ink); }
+.kube-crumb { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.kube-crumb > span:last-child:not(:first-child) { color: var(--ink); }
+.kube-namespace { max-width: 220px; }
+.kube-object { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.kube-object .page-heading h1 { overflow-wrap: anywhere; }
+.kube-section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.kube-section > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.kube-section > header h2 { font-size: 14px; margin: 0; margin-right: auto; }
+.kube-yaml, .kube-log {
+  font-family: var(--font-mono), "Sarasa Mono SC", "Noto Sans Mono CJK SC", monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  margin: 0;
+  overflow: auto;
+  white-space: pre;
+  tab-size: 4;
+}
+.kube-yaml { max-height: 70vh; }
+.kube-editor { min-height: 55vh; font-size: 12.5px; white-space: pre; tab-size: 2; }
+.kube-editor-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.kube-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.kube-log { height: calc(100dvh - var(--topbar-h) - 220px); min-height: 280px; }
+.kube-log.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+.kube-log mark { background: var(--warning-soft); color: inherit; border-radius: 2px; }
+main:has(> .kube-terminal) { width: 100%; padding: 0; }
+.kube-terminal { display: flex; flex-direction: column; height: calc(100dvh - var(--topbar-h) - 4px); background: var(--surface-subtle); }
+.kube-terminal-head { padding: 10px 12px 6px; background: var(--surface); }
+.kube-terminal .terminal-toolbar input { width: auto; }
+
 @media (max-width: 900px) {
   .tree-table { grid-template-columns: 1fr; }
   .tree-pane { position: static; max-height: none; padding: 0; border: 0; background: none; }
