@@ -71,3 +71,40 @@ func TestMachineTools(t *testing.T) {
 		t.Errorf("the machine: %+v", m)
 	}
 }
+
+// TestDatabaseTools: list_machines lists the databases Beacon keeps the logins of that the caller may
+// use, and run_command with one runs a statement there, saying why when it cannot.
+func TestDatabaseTools(t *testing.T) {
+	e := testutil.New(t)
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"),
+		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.Store.AddDatabase(store.Database{Name: "orders", Engine: store.DatabasePostgres, Address: "db.example.com:5432",
+		Accounts: []store.DatabaseAccount{{Name: "ro"}}}, false, "alice", "cli", nil); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(Handler(e.Bridge, SSH{Gate: gate}, &api.Auth{Store: e.Store}, slog.Default()))
+	t.Cleanup(srv.Close)
+	op := connect(t, srv.URL, e.Token(t, "op", "status:read", "sessions:read", "machines:ssh"))
+	if _, text := call(t, op, "list_machines", map[string]any{}); strings.Contains(text, `"orders"`) {
+		t.Errorf("a database no rule gives is listed: %s", text)
+	}
+	if _, _, err := e.Store.SaveAccessRule(store.AccessRule{Name: "op: orders", Subjects: []store.Subject{{Kind: store.SubjectToken, Name: "op"}},
+		Databases: store.MachineSelector{Names: []string{"orders"}}}, 0, "alice", "cli", nil); err != nil {
+		t.Fatal(err)
+	}
+	if res, text := call(t, op, "list_machines", map[string]any{}); res.IsError || !strings.Contains(text, `"databases":[`) || !strings.Contains(text, `"name":"orders"`) || !strings.Contains(text, `"use":true`) {
+		t.Errorf("list_machines: %s", text)
+	}
+	if res, text := call(t, op, "run_command", map[string]any{"database": "orders", "machine": "web-1", "command": "SELECT 1"}); !res.IsError || !strings.Contains(text, "bad_input") {
+		t.Errorf("a database and a machine: %s", text)
+	}
+	if res, text := call(t, op, "run_command", map[string]any{"database": "orders", "command": "SELECT 1"}); !res.IsError || !strings.Contains(text, "database.no_login") {
+		t.Errorf("no login kept: %s", text)
+	}
+	if res, text := call(t, op, "run_command", map[string]any{"database": "nope", "command": "SELECT 1"}); !res.IsError || !strings.Contains(text, "database.not_found") {
+		t.Errorf("no such database: %s", text)
+	}
+}
