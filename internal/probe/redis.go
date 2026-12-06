@@ -3,11 +3,11 @@ package probe
 import (
 	"bufio"
 	"context"
-	"errors"
 	"io"
 	"net"
-	"strconv"
 	"strings"
+
+	"github.com/openlinkos/beacon/internal/resp"
 )
 
 // ---- redis
@@ -48,24 +48,8 @@ func (p *Prober) redis(ctx context.Context, m RedisModule, target string) Result
 
 // redisCall sends a command as a RESP array and reads the first line of the reply.
 func redisCall(w io.Writer, rd *bufio.Reader, args ...string) (string, error) {
-	var b strings.Builder
-	b.WriteString("*" + strconv.Itoa(len(args)) + "\r\n")
-	for _, a := range args {
-		b.WriteString("$" + strconv.Itoa(len(a)) + "\r\n" + a + "\r\n")
-	}
-	if _, err := io.WriteString(w, b.String()); err != nil {
+	if _, err := w.Write(resp.AppendCommand(nil, args...)); err != nil {
 		return "", err
 	}
-	line, err := rd.ReadSlice('\n')
-	if errors.Is(err, bufio.ErrBufferFull) {
-		return "", protocolError("a reply line longer than %d bytes", rd.Size())
-	}
-	if err != nil {
-		return "", err
-	}
-	s := strings.TrimRight(string(line), "\r\n")
-	if s == "" || !strings.ContainsRune("+-:$*_,#!=(%~>|", rune(s[0])) {
-		return "", protocolError("not a Redis reply: %.40q", s)
-	}
-	return s, nil
+	return resp.Line(rd)
 }
