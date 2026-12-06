@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-aa423823
+sourceHash: sha256-62a4a450
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
 | JumpServer | 37 | 4 | 6 | 11 |
-| Vaultwarden 和 Bitwarden | 41 | 6 | 7 | 2 |
+| Vaultwarden 和 Bitwarden | 43 | 6 | 5 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet 和 Kubernetes API 以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -259,7 +259,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 密码历史 | 是 | 最近五个（[存放什么](../guide/vault.md#items)） |
 | 打开条目时再次输入密码 | 是 | “重新验证”（[存放什么](../guide/vault.md#items)） |
 | 克隆条目 | 是 | 复制你能看到的全部内容，密钥按查看密钥的规则复制；从不复制附件（[克隆条目](../guide/vault.md#clone)） |
-| 在登录里保存通行密钥 | 否 | |
+| 在登录里保存通行密钥 | 是 | ES256 通行密钥，通过浏览器扩展代替浏览器自己的验证器创建和使用；私钥留在 Beacon 中由它签名，只随有密码保护的导出离开（[通行密钥](../guide/vault.md#passkeys)） |
 
 ### 整理 {#organising}
 
@@ -292,7 +292,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 生成用户名：随机单词、加号邮箱地址或全收邮箱地址 | 是 | [生成器和 TOTP](../guide/vault.md#generator) |
 | 来自转发服务（SimpleLogin、addy.io 等）的邮箱别名 | 部分 | SimpleLogin、addy.io、Firefox Relay、Fastmail 和 Forward Email；没有 DuckDuckGo（它没有公开的 API），也不支持自建服务器（[生成器和 TOTP](../guide/vault.md#generator)） |
 | 生成过的密码的历史 | 是 | 最近复制或使用过的 20 个值，只保存在浏览器标签页里（[生成器和 TOTP](../guide/vault.md#generator)） |
-| 从二维码读取 TOTP 密钥 | 否 | 粘贴密钥或它的 `otpauth://` 地址 |
+| 从二维码读取 TOTP 密钥 | 是 | 在条目表单中粘贴、拖入或选择图片，或在浏览器扩展中扫描页面，都在浏览器中读取（[生成器和 TOTP](../guide/vault.md#generator)） |
 
 ### Send、紧急访问和附件 {#send-emergency-access-and-attachments}
 
@@ -380,7 +380,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
 - 部分：角色（没有自定义角色）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
-- 否：在登录里保存通行密钥；多个组织；二维码；YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库。
+- 否：多个组织；YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库。
 
 ## 怎样核对 {#how-to-check}
 
@@ -395,7 +395,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
 | 跳板机 | `internal/sshgate`、`internal/store`（访问规则、它们的一次性迁移和定时作业） | `TestAccessRules`、`TestAccountsAndUse`、`TestCriticalByLabel`、`TestRuleActionsBecomeUse`、`TestRuleConditionsDropped`、`TestCriticalGrantsBecomeRules`、`TestCommandRulesDropped`、`TestCommandRecords`、`TestLineLog`、`TestTerminateAndWatch`、`TestShareSession`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob` |
 | Kubernetes 集群 | `internal/kube`、`internal/store`（集群及其规则和记录） | `TestProxyAuthentication`、`TestProxyHeaders`、`TestRequestRecord`、`TestWriteBodies`、`TestWatchAndPause`、`TestExecRecorded`、`TestRecheckAndTerminate`、`TestKubeconfig`、`TestImportKubeconfig`、`TestClusterRules` |
-| 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports` |
+| 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports`、`TestPasskeysKept`、`TestPasskeysImportExport` |
 | 时间线 | `internal/bridge` | `TestTimeline` |
 | 控制台 | `frontend/src/areas`：monitoring、access、vault 和 platform | 自身没有单元测试；`internal/web` 测试提供它的部分 |
 
