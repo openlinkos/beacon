@@ -1813,8 +1813,8 @@ components:
       properties:
         id: {type: string, description: "Lower-case letters, digits, dots, underscores and dashes; the service label of its results and alerts. Made from the name when left out on create"}
         name: {type: string, description: What people read}
-        type: {type: string, enum: [http, tcp, ping, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap, group]}
-        target: {type: string, description: "An http(s) URL (http, registry, git; rabbitmq: the first node's management URL), host:port (tcp, grpc), a host (ping), the name to resolve (dns), a host or host:port (postgres 5432, mysql 3306, sqlserver 1433, mongodb 27017, redis 6379, mqtt 1883 or 8883 with TLS, kafka 9092, smtp 25 or 465 with TLS, snmp 161, radius 1812, game: minecraft 25565 or its SRV record, source 27015, when no port is given), a container's name or id on each location's own host (docker) or a domain (rdap); none for push and group"}
+        type: {type: string, enum: [http, browser, tcp, ping, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap, group]}
+        target: {type: string, description: "An http(s) URL (http, browser, registry, git; rabbitmq: the first node's management URL), host:port (tcp, grpc), a host (ping), the name to resolve (dns), a host or host:port (postgres 5432, mysql 3306, sqlserver 1433, mongodb 27017, redis 6379, mqtt 1883 or 8883 with TLS, kafka 9092, smtp 25 or 465 with TLS, snmp 161, radius 1812, game: minecraft 25565 or its SRV record, source 27015, when no port is given), a container's name or id on each location's own host (docker) or a domain (rdap); none for push and group"}
         description: {type: string}
         parent: {type: string, description: A group monitor this one belongs to}
         interval: {type: integer, minimum: 20, description: "Seconds between checks (for push, how often the job must report); default 60"}
@@ -1822,7 +1822,7 @@ components:
         retries: {type: integer, minimum: 0, maximum: 10, description: Failed checks in a row retried before it is down}
         retry_interval: {type: integer, minimum: 20, description: "Seconds to the next check after a failure; default the interval"}
         resend_interval: {type: integer, minimum: 0, description: "Remind the notification channels every so many checks while down; 0 does not"}
-        locations: {type: array, items: {type: string}, description: "Probe location ids; with regions empty, every location. A docker monitor names the locations whose hosts run the container, and no region"}
+        locations: {type: array, items: {type: string}, description: "Probe location ids; with regions empty, every location. A docker monitor names the locations whose hosts run the container, and no region; a browser monitor names the locations or regions whose probes have a browser"}
         regions: {type: array, items: {type: string, enum: [overseas, mainland]}}
         tags:
           type: array
@@ -2066,6 +2066,18 @@ components:
           required: [protocol]
           properties:
             protocol: {type: string, enum: [minecraft, source], description: "minecraft: Java edition's server list ping; source: the Source engine's A2S_INFO"}
+        browser:
+          type: object
+          description: "Loads the page in a real Chromium at each location (the probe's -browser): its main document's status, a keyword in its text once its scripts ran, and its load time as the response time. A screenshot of what the browser saw is kept as evidence"
+          additionalProperties: false
+          properties:
+            accepted_status: {type: array, items: {type: string}, examples: [["200-299", "301"]], description: "The main document's statuses that pass; 200-299 when left out"}
+            keyword: {type: string, description: "Must be in the page's text, once its scripts ran"}
+            keyword_absent: {type: boolean, description: The keyword must not be there}
+            keyword_regex: {type: boolean, description: The keyword is a regular expression}
+            ignore_tls: {type: boolean, description: Do not check the certificate}
+            viewport_width: {type: integer, minimum: 200, maximum: 1920, description: "The page's width in pixels; 1280 when left out"}
+            viewport_height: {type: integer, minimum: 200, maximum: 1080, description: "The page's height in pixels; 720 when left out"}
     MonitorSQL:
       type: object
       description: "How a postgres, mysql or sqlserver monitor signs in and what it asks. Without a username, only the server's greeting is read"
