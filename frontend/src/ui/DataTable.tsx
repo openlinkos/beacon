@@ -20,6 +20,7 @@ export type Column<T> = {
   width?: string // a CSS width, such as '30%' or '120px'
   primary?: boolean // the card's title on a phone
   phone?: boolean // false: left out of the card on a phone
+  className?: string // on the column's header and cells, for a page's own styles (a column left out where the table is narrow)
 }
 
 type Sort = { key: string; dir: 'asc' | 'desc' }
@@ -198,6 +199,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     <th
                       key={col.key}
                       scope="col"
+                      className={col.className}
                       style={col.width ? { width: col.width } : undefined}
                       data-align={col.align}
                       aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}
@@ -243,6 +245,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     {columns.map(col => (
                       <td
                         key={col.key}
+                        className={col.className}
                         data-align={col.align}
                         data-primary={col === primary ? 'true' : undefined}
                         data-phone={col.phone === false ? 'hide' : undefined}
