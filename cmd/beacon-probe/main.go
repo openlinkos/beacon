@@ -4,16 +4,17 @@
 // fetches its targets and modules from the status service's gateway, probes every minute, and pushes
 // the results with a queue on disk for when the gateway cannot be reached.
 //
-//	beacon-probe agent -gateway URL -token-file FILE [-state DIR] [-interval 1m] [-listen 127.0.0.1:17009] [-secrets-dir DIR] [-docker-host ADDR]
-//	beacon-probe serve [-listen 127.0.0.1:17009] [-modules FILE] [-textfile DIR] [-proc /proc] [-secrets-dir DIR] [-docker-host ADDR]
+//	beacon-probe agent -gateway URL -token-file FILE [-state DIR] [-interval 1m] [-listen 127.0.0.1:17009] [-secrets-dir DIR] [-docker-host ADDR] [-browser ADDR]
+//	beacon-probe serve [-listen 127.0.0.1:17009] [-modules FILE] [-textfile DIR] [-proc /proc] [-secrets-dir DIR] [-docker-host ADDR] [-browser ADDR]
 //	beacon-probe check [-modules FILE]                 validate the module file
-//	beacon-probe run [-modules FILE] MODULE TARGET     probe once and print the result
+//	beacon-probe run [-modules FILE] [-screenshot FILE] MODULE TARGET     probe once and print the result
 //	beacon-probe version
 //
 // The files modules name (password_file) are read from the secrets directory only, by name; a module
 // that names a path is refused (reason config) and nothing outside the directory is ever read. The
-// Docker Engine that docker modules ask about their containers is -docker-host, the operator's
-// choice: a module names only the container.
+// Docker Engine that docker modules ask about their containers is -docker-host, and the Chromium that
+// browser modules load their pages in is -browser, both the operator's choice: a module names only the
+// container, or the page.
 package main
 
 import (
@@ -44,18 +45,22 @@ func usage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
   beacon-probe agent -gateway URL -token-file FILE [-state /var/lib/beacon-probe] [-interval 1m]
                      [-textfile DIR] [-proc /proc] [-listen 127.0.0.1:17009] [-secrets-dir `+probe.DefaultSecretsDir+`]
-                     [-docker-host `+probe.DefaultDockerHost+`]
+                     [-docker-host `+probe.DefaultDockerHost+`] [-browser ADDR]
                                                      probe, collect and push to the gateway (the agent)
   beacon-probe serve [-listen 127.0.0.1:17009] [-modules FILE] [-textfile DIR] [-proc /proc] [-secrets-dir DIR]
-                     [-docker-host ADDR]             only answer /probe and /metrics (for a scraper)
+                     [-docker-host ADDR] [-browser ADDR]
+                                                     only answer /probe and /metrics (for a scraper)
   beacon-probe check [-modules FILE]                 validate the module file
-  beacon-probe run [-modules FILE] [-secrets-dir DIR] [-docker-host ADDR] MODULE TARGET
+  beacon-probe run [-modules FILE] [-secrets-dir DIR] [-docker-host ADDR] [-browser ADDR] [-screenshot FILE] MODULE TARGET
                                                      probe once and print the result
   beacon-probe version
 The files modules name (password_file and every other *_file) are read from the secrets directory
 only, by file name.
 Docker containers are asked of -docker-host only (unix:///path or tcp://host:port), never of an
 address a module names; the probe only reads, with GET /containers/{name}/json.
+Pages of browser modules are loaded in the Chromium at -browser only, its DevTools address: such as
+http://127.0.0.1:9222 for one started with --remote-debugging-port=9222, or ws://browserless:3000?token=…
+for a browser service. The probe runs no browser of its own.
 `)
 }
 
@@ -112,6 +117,23 @@ func checkDockerHost(host string, stderr io.Writer) bool {
 	return true
 }
 
+// browserFlag is the Chromium browser modules load their pages in: the operator's, never a module's.
+// BEACON_PROBE_BROWSER sets its default, so that the systemd unit's environment file can name it.
+func browserFlag(fs *flag.FlagSet) *string {
+	return fs.String("browser", os.Getenv("BEACON_PROBE_BROWSER"), "the DevTools address of the Chromium browser modules load their pages in: "+
+		"http://host:port of one started with --remote-debugging-port (asked for its WebSocket before each check), or ws://… or wss://… "+
+		"of its WebSocket, such as a browser service's; empty for none, when browser checks fail with the reason browser (default from BEACON_PROBE_BROWSER)")
+}
+
+// checkBrowser refuses an address the browser prober cannot use, before the probe starts.
+func checkBrowser(addr string, stderr io.Writer) bool {
+	if err := probe.BrowserEndpoint(addr); err != nil {
+		fmt.Fprintln(stderr, "-browser:", err)
+		return false
+	}
+	return true
+}
+
 func serve(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -121,7 +143,8 @@ func serve(args []string, stderr io.Writer) int {
 	proc := fs.String("proc", "/proc", "proc filesystem")
 	secrets := secretsDirFlag(fs)
 	docker := dockerHostFlag(fs)
-	if err := fs.Parse(args); err != nil || !checkDockerHost(*docker, stderr) {
+	browser := browserFlag(fs)
+	if err := fs.Parse(args); err != nil || !checkDockerHost(*docker, stderr) || !checkBrowser(*browser, stderr) {
 		return 2
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
@@ -132,7 +155,7 @@ func serve(args []string, stderr io.Writer) int {
 	}
 	var mods probe.Reloadable
 	mods.Store(ms)
-	p := &probe.Prober{UserAgent: userAgent(), SecretsDir: *secrets, DockerHost: *docker}
+	p := &probe.Prober{UserAgent: userAgent(), SecretsDir: *secrets, DockerHost: *docker, Browser: *browser}
 	host := &hostmetrics.Collector{ProcRoot: *proc, TextfileDir: *textfile}
 
 	mux := http.NewServeMux()
@@ -203,7 +226,8 @@ func runAgent(args []string, stderr io.Writer) int {
 	listen := fs.String("listen", "127.0.0.1:17009", "address for /healthz and /metrics (for a look by hand); empty for none")
 	secrets := secretsDirFlag(fs)
 	docker := dockerHostFlag(fs)
-	if err := fs.Parse(args); err != nil || !checkDockerHost(*docker, stderr) {
+	browser := browserFlag(fs)
+	if err := fs.Parse(args); err != nil || !checkDockerHost(*docker, stderr) || !checkBrowser(*browser, stderr) {
 		return 2
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
@@ -214,7 +238,7 @@ func runAgent(args []string, stderr io.Writer) int {
 	}
 	host := &hostmetrics.Collector{ProcRoot: *proc, TextfileDir: *textfile}
 	a := agent.New(agent.Config{Gateway: *gateway, Token: strings.TrimSpace(string(b)), StateDir: *state, Interval: *interval,
-		Prober: &probe.Prober{UserAgent: userAgent(), SecretsDir: *secrets, DockerHost: *docker}, Host: host, Log: log})
+		Prober: &probe.Prober{UserAgent: userAgent(), SecretsDir: *secrets, DockerHost: *docker, Browser: *browser}, Host: host, Log: log})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if *listen != "" {
@@ -228,8 +252,12 @@ func runAgent(args []string, stderr io.Writer) int {
 		go func() { _ = srv.ListenAndServe() }()
 		defer func() { _ = srv.Close() }()
 	}
+	browserLog := "none"
+	if *browser != "" {
+		browserLog = probe.RedactBrowser(*browser)
+	}
 	log.Info("beacon-probe agent started", "version", version.Version, "gateway", *gateway, "interval", *interval, "secrets_dir", *secrets,
-		"docker_host", *docker)
+		"docker_host", *docker, "browser", browserLog)
 	a.Run(ctx)
 	return 0
 }
@@ -259,11 +287,13 @@ func once(args []string, stdout, stderr io.Writer) int {
 	modules := fs.String("modules", defaultModules, "module file")
 	secrets := secretsDirFlag(fs)
 	docker := dockerHostFlag(fs)
-	if err := fs.Parse(args); err != nil || !checkDockerHost(*docker, stderr) {
+	browser := browserFlag(fs)
+	screenshot := fs.String("screenshot", "", "for a browser module, write a screenshot of the page (a JPEG) to this file, whether the check passes or fails")
+	if err := fs.Parse(args); err != nil || !checkDockerHost(*docker, stderr) || !checkBrowser(*browser, stderr) {
 		return 2
 	}
 	if fs.NArg() != 2 {
-		fmt.Fprintln(stderr, "run [-modules FILE] MODULE TARGET")
+		fmt.Fprintln(stderr, "run [-modules FILE] [-screenshot FILE] MODULE TARGET")
 		return 2
 	}
 	ms, err := probe.LoadModules(*modules)
@@ -276,8 +306,17 @@ func once(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "no module %q\n", fs.Arg(0))
 		return 2
 	}
-	r := (&probe.Prober{UserAgent: userAgent(), SecretsDir: *secrets, DockerHost: *docker}).Run(context.Background(), m, fs.Arg(1))
+	ctx := context.Background()
+	if *screenshot != "" {
+		ctx = probe.WithScreenshots(ctx, probe.Screenshots{Failure: true, Success: true})
+	}
+	r := (&probe.Prober{UserAgent: userAgent(), SecretsDir: *secrets, DockerHost: *docker, Browser: *browser}).Run(ctx, m, fs.Arg(1))
 	_ = probe.Write(stdout, r)
+	if *screenshot != "" && r.Screenshot != nil {
+		if err := os.WriteFile(*screenshot, r.Screenshot, 0o600); err != nil {
+			fmt.Fprintln(stderr, "screenshot:", err)
+		}
+	}
 	if !r.Success {
 		fmt.Fprintf(stderr, "failed: %s: %s\n", r.Reason, r.Detail)
 		return 1

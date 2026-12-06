@@ -14,14 +14,14 @@ import {
   useLocations,
 } from './shared'
 import type {
-  GRPCSettings, HTTPSettings, KafkaSettings, MongoSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings,
+  BrowserSettings, GRPCSettings, HTTPSettings, KafkaSettings, MongoSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings,
   RADIUSSettings, ServiceType, SNMPSettings, SQLSettings, TagView,
 } from './shared'
 
 type Channel = { id: string; name: string; type: string; default: boolean; disabled: boolean }
 
 const typeIcons: Record<MonitorType, string> = {
-  http: 'globe', tcp: 'plug', ping: 'radio', dns: 'search', push: 'upload', postgres: 'database', mysql: 'cylinder', sqlserver: 'server',
+  http: 'globe', browser: 'monitor', tcp: 'plug', ping: 'radio', dns: 'search', push: 'upload', postgres: 'database', mysql: 'cylinder', sqlserver: 'server',
   mongodb: 'leaf', redis: 'database-zap', mqtt: 'radio-tower', rabbitmq: 'inbox', kafka: 'workflow', smtp: 'mail', grpc: 'heart-pulse',
   docker: 'container', snmp: 'network', radius: 'key-round', game: 'gamepad', registry: 'layers', git: 'git-commit', rdap: 'calendar-clock',
   group: 'group',
@@ -29,6 +29,7 @@ const typeIcons: Record<MonitorType, string> = {
 
 const targetHelp: Partial<Record<MonitorType, string>> = {
   http: 'https://example.com/healthz',
+  browser: 'https://shop.example.com/',
   tcp: 'example.com:443',
   ping: 'example.com',
   dns: 'example.com',
@@ -228,6 +229,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
           <ProxySection m={m} setHTTP={setHTTP} />
         </>
       )}
+      {m.type === 'browser' && <BrowserSection value={m.browser} onChange={v => set('browser', clean(v))} />}
       {m.type === 'tcp' && (
         <Section title={t('TCP')}>
           <Check label={t('Over TLS')} checked={!!m.tcp?.tls} onChange={v => set('tcp', clean({ ...m.tcp, tls: v || undefined }))} />
@@ -351,7 +353,9 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
         <Section title={t('From where')}>
           <p className="muted-text">{m.type === 'docker'
             ? t('Choose at least one location: those whose hosts run the container.')
-            : t('Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree.')}</p>
+            : m.type === 'browser'
+              ? t('Choose at least one location: those whose probes were given a browser. A probe without one fails the check with the reason browser.')
+              : t('Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree.')}</p>
           <div className="mon-checks">
             {locations.map(l => (
               <Check
@@ -364,7 +368,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             ))}
             {locations.length === 0 && <p className="muted-text">{t('No probe location is registered yet.')}</p>}
           </div>
-          {m.type !== 'docker' && m.type !== 'dns' && (
+          {m.type !== 'docker' && m.type !== 'dns' && m.type !== 'browser' && (
             <Field label={t('IP version')} htmlFor="mon-ip" help={t('Which addresses of the target the probes connect to.')}>
               <select id="mon-ip" value={m.ip_version ?? ''} onChange={e => set('ip_version', e.target.value || undefined)}>
                 <option value="">{t('IPv4, or IPv6 when there is no IPv4 address')}</option>
@@ -719,6 +723,71 @@ function SQLSection({ type, value, onChange }: { type: 'postgres' | 'mysql' | 's
           </Field>
         </div>
       )}
+    </Section>
+  )
+}
+
+// viewports are the page sizes a browser monitor offers; another is typed in.
+const viewports: { label: string; width?: number; height?: number }[] = [
+  { label: '1280 × 720' }, { label: '1920 × 1080', width: 1920, height: 1080 }, { label: '1366 × 768', width: 1366, height: 768 },
+  { label: '768 × 1024', width: 768, height: 1024 }, { label: '390 × 844', width: 390, height: 844 },
+]
+
+// BrowserSection is a browser monitor's statuses, keyword, certificate check and viewport.
+function BrowserSection({ value, onChange }: { value?: BrowserSettings; onChange: (v: BrowserSettings) => void }) {
+  const { t } = useI18n()
+  const b = value ?? {}
+  const patch = (p: Partial<BrowserSettings>) => onChange({ ...b, ...p })
+  const [mode, setMode] = useState<'none' | 'present' | 'absent'>(b.keyword ? (b.keyword_absent ? 'absent' : 'present') : 'none')
+  const preset = viewports.findIndex(v => v.width === b.viewport_width && v.height === b.viewport_height)
+  return (
+    <Section title={t(typeWords.browser)}>
+      <p className="muted-text">{t('Each location you choose below loads the page in the Chromium its probe was given (beacon-probe -browser), scripts and all. The response time is the time the page takes to load.')}</p>
+      <div className="form-row">
+        <Field label={t('Accepted status codes')} htmlFor="mon-browser-codes" help={t('Of the page itself, comma-separated, such as 200-299, 301.')}>
+          <input id="mon-browser-codes" value={(b.accepted_status ?? []).join(', ')} placeholder="200-299" onChange={e => patch({ accepted_status: list(e.target.value) })} />
+        </Field>
+        <Field label={t('Viewport')} htmlFor="mon-browser-viewport">
+          <select id="mon-browser-viewport" value={preset >= 0 ? String(preset) : 'other'}
+            onChange={e => {
+              if (e.target.value === 'other') patch({ viewport_width: b.viewport_width ?? 1280, viewport_height: b.viewport_height ?? 720 })
+              else patch({ viewport_width: viewports[Number(e.target.value)].width, viewport_height: viewports[Number(e.target.value)].height })
+            }}>
+            {viewports.map((v, i) => <option key={v.label} value={String(i)}>{v.label}</option>)}
+            <option value="other">{t('Another size')}</option>
+          </select>
+        </Field>
+      </div>
+      {preset < 0 && (
+        <div className="form-row">
+          <Field label={t('Width (pixels)')} htmlFor="mon-browser-width">
+            <input id="mon-browser-width" type="number" min={200} max={1920} required value={b.viewport_width ?? ''} onChange={e => patch({ viewport_width: num(e.target.value) })} />
+          </Field>
+          <Field label={t('Height (pixels)')} htmlFor="mon-browser-height">
+            <input id="mon-browser-height" type="number" min={200} max={1080} required value={b.viewport_height ?? ''} onChange={e => patch({ viewport_height: num(e.target.value) })} />
+          </Field>
+        </div>
+      )}
+      <Field label={t('The page’s text must')} htmlFor="mon-browser-match" help={t('Its text once its scripts ran, as a person sees it.')}>
+        <select id="mon-browser-match" value={mode} onChange={e => {
+          const v = e.target.value as typeof mode
+          setMode(v)
+          if (v === 'none') patch({ keyword: undefined, keyword_absent: undefined, keyword_regex: undefined })
+          else patch({ keyword_absent: v === 'absent' || undefined })
+        }}>
+          <option value="none">{t('Only load with an accepted status')}</option>
+          <option value="present">{t('Contain a keyword')}</option>
+          <option value="absent">{t('Not contain a keyword')}</option>
+        </select>
+      </Field>
+      {mode !== 'none' && (
+        <div className="form-row">
+          <Field label={t('Keyword')} htmlFor="mon-browser-keyword"><input id="mon-browser-keyword" required value={b.keyword ?? ''} onChange={e => patch({ keyword: e.target.value || undefined })} /></Field>
+          <Check label={t('A regular expression')} checked={!!b.keyword_regex} onChange={v => patch({ keyword_regex: v || undefined })} />
+        </div>
+      )}
+      <Check label={t('Accept any certificate')} checked={!!b.ignore_tls} onChange={v => patch({ ignore_tls: v || undefined })} />
+      <p className="muted-text">{t('When a check fails, the probe keeps a screenshot of what the browser saw, shown on the monitor’s page and in the alert’s evidence.')}</p>
     </Section>
   )
 }
@@ -1181,10 +1250,10 @@ function clean<T extends object>(o: T): T | undefined {
 // tidy sends what the type uses, without the empty parts.
 function tidy(m: Monitor): Monitor {
   const out: Monitor = { ...m }
-  for (const k of ['http', 'tcp', 'ping', 'dns', 'registry', 'git', 'rdap', 'grpc', 'rabbitmq', 'game', ...serviceTypes] as const) {
+  for (const k of ['http', 'browser', 'tcp', 'ping', 'dns', 'registry', 'git', 'rdap', 'grpc', 'rabbitmq', 'game', ...serviceTypes] as const) {
     if (k !== m.type) delete out[k]
   }
   if (m.type === 'push' || m.type === 'group') delete out.target
-  if (m.type === 'push' || m.type === 'group' || m.type === 'docker' || m.type === 'dns') delete out.ip_version
+  if (m.type === 'push' || m.type === 'group' || m.type === 'docker' || m.type === 'dns' || m.type === 'browser') delete out.ip_version
   return out
 }

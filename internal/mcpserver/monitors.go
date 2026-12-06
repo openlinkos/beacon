@@ -22,11 +22,11 @@ import (
 // remove one, and plan or end maintenance. They call the same methods as REST (package monitors).
 
 // MonitorInstructions follow Instructions when the server has the monitors.
-const MonitorInstructions = `Monitors are what Beacon checks (docs/guide/monitoring.md): HTTP(s), TCP, ping, DNS, push (a job reports in),
+const MonitorInstructions = `Monitors are what Beacon checks (docs/guide/monitoring.md): HTTP(s), a page in a real browser, TCP, ping, DNS, push (a job reports in),
 registry, git, RDAP (a domain's expiry) and groups of monitors, each checked from the probe locations it names. Beacon
 judges them itself: down after more failed checks in a row than the monitor's retries, from at least two locations and
 half of those reporting, up on the first success. list_monitors shows each one's state and failing locations;
-get_monitor its latest checks, uptime, locations and events. save_monitor adds or changes one (pass the version you read
+get_monitor its latest checks, uptime, locations and events, and a browser monitor's screenshots (screenshot: failure shows what the browser saw). save_monitor adds or changes one (pass the version you read
 as if_version) and the probes pick it up at once; delete_monitor removes one. Plan work with schedule_maintenance, which
 quiets the monitors it names and is shown on the status pages; schedule_maintenance with end (its id) ends it early or
 calls it off.`
@@ -35,16 +35,18 @@ type (
 	listMonitorsIn struct {
 		Status string `json:"status,omitempty" jsonschema:"only monitors in these states, comma-separated: up, down, pending, degraded, maintenance, paused, unknown"`
 		Tag    string `json:"tag,omitempty" jsonschema:"only monitors with this tag (name, or name:value)"`
-		Type   string `json:"type,omitempty" jsonschema:"only monitors of this type: http, tcp, ping, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap, group"`
+		Type   string `json:"type,omitempty" jsonschema:"only monitors of this type: http, browser, tcp, ping, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap, group"`
 		Query  string `json:"q,omitempty" jsonschema:"text in the id, name, target or description"`
 		Beats  int    `json:"beats,omitempty" jsonschema:"with each monitor, its latest checks, up to 50"`
 	}
 	getMonitorIn struct {
-		ID    string `json:"id" jsonschema:"the monitor's id, as list_monitors gives it"`
-		Beats int    `json:"beats,omitempty" jsonschema:"its latest checks, up to 100; default 20"`
+		ID         string `json:"id" jsonschema:"the monitor's id, as list_monitors gives it"`
+		Beats      int    `json:"beats,omitempty" jsonschema:"its latest checks, up to 100; default 20"`
+		Screenshot string `json:"screenshot,omitempty" jsonschema:"a browser monitor's: failure or success, to see that screenshot too, as an image: what the browser saw at its latest failed (or passed) check, from location or the newest of the locations'"`
+		Location   string `json:"location,omitempty" jsonschema:"with screenshot, the probe location whose screenshot to see"`
 	}
 	saveMonitorIn struct {
-		Monitor   map[string]any `json:"monitor" jsonschema:"the whole monitor: type, target, name, interval, retries, locations, tags, settings of its type (http, tcp, ping, dns, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, snmp, radius, game, registry, git, rdap; http also takes proxy_url, proxy_auth, tls_config and oauth2 with the Blackbox Exporter's fields, and ntlm (username, password_file, domain, workstation); passwords, keys and client secrets only as *_file, a file name in the probes' secrets directory; a docker monitor's target is a container's name, checked on each of its locations' own hosts); without an id a new one gets one from its name"`
+		Monitor   map[string]any `json:"monitor" jsonschema:"the whole monitor: type, target, name, interval, retries, locations, tags, settings of its type (http, browser, tcp, ping, dns, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, snmp, radius, game, registry, git, rdap; http also takes proxy_url, proxy_auth, tls_config and oauth2 with the Blackbox Exporter's fields, and ntlm (username, password_file, domain, workstation); passwords, keys and client secrets only as *_file, a file name in the probes' secrets directory; a docker monitor's target is a container's name, checked on each of its locations' own hosts); without an id a new one gets one from its name"`
 		IfVersion int64          `json:"if_version,omitempty" jsonschema:"the version you last saw (list_monitors returns it): refused with config.conflict when a later one is in force"`
 		Note      string         `json:"note,omitempty" jsonschema:"why; kept with the change and shown in the alert chat"`
 	}
@@ -103,6 +105,42 @@ func monitorError(err error) error {
 	return err
 }
 
+// screenshotResult is get_monitor's answer with a screenshot's image: the monitor as JSON text, as the
+// answer always has it, then the JPEG of kind from location, or the newest of the locations'.
+func screenshotResult(ms *monitors.Service, d monitors.Detail, kind, location string) (*mcp.CallToolResult, error) {
+	if kind != store.ScreenshotFailure && kind != store.ScreenshotSuccess {
+		return nil, errors.New("bad_input: screenshot is failure or success")
+	}
+	if d.Type != monitor.TypeBrowser {
+		return nil, fmt.Errorf("bad_input: %s is a %s monitor; only a browser monitor has screenshots", d.ID, d.Type)
+	}
+	var pick *bridge.ScreenshotView
+	for i, v := range d.Screenshots {
+		if v.Kind == kind && (location == "" && (pick == nil || v.At.After(pick.At)) || v.Location == location) {
+			pick = &d.Screenshots[i]
+		}
+	}
+	if pick == nil {
+		where := "any location"
+		if location != "" {
+			where = location
+		}
+		return nil, fmt.Errorf("screenshot.not_found: %s has no screenshot of a %s from %s", d.ID, kind, where)
+	}
+	shot, err := ms.Screenshot(d.ID, pick.Location, kind)
+	if err != nil {
+		return nil, fmt.Errorf("screenshot.not_found: %w", err)
+	}
+	text, err := json.Marshal(d)
+	if err != nil {
+		return nil, err
+	}
+	return &mcp.CallToolResult{Content: []mcp.Content{
+		&mcp.TextContent{Text: string(text)},
+		&mcp.ImageContent{MIMEType: "image/jpeg", Data: shot.Data},
+	}}, nil
+}
+
 func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}
 
@@ -119,7 +157,8 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 	registerTool(s, &mcp.Tool{Name: "get_monitor", Title: "Get a monitor", Annotations: read,
 		Description: "One monitor: its settings, state, latest checks (with location, latency and reason), each location's latest result, " +
 			"uptime over 24 hours, 30 days and a year, average latency, certificate and domain expiry, its recent changes of state, the " +
-			"maintenance that covers it and the status pages that show it."},
+			"maintenance that covers it and the status pages that show it. A browser monitor's screenshots are listed with where each image is " +
+			"read (status:read); with screenshot (failure or success), one is returned as an image too, so that you see what the browser saw."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in getMonitorIn) (*mcp.CallToolResult, monitors.Detail, error) {
 			if _, err := need(ctx, "status:read", "config:write"); err != nil {
 				return nil, monitors.Detail{}, err
@@ -129,7 +168,14 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 				beats = 20
 			}
 			d, err := ms.Get(in.ID, beats)
-			return nil, d, monitorError(err)
+			if err != nil || in.Screenshot == "" {
+				if err == nil && in.Location != "" {
+					return nil, d, errors.New("bad_input: location chooses whose screenshot to see; give screenshot too")
+				}
+				return nil, d, monitorError(err)
+			}
+			res, err := screenshotResult(ms, d, in.Screenshot, in.Location)
+			return res, d, err
 		})
 
 	registerTool(s, &mcp.Tool{Name: "save_monitor", Title: "Add or change a monitor", OutputSchema: object,

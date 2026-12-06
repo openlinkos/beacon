@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 57 | 8 | 2 | 1 |
+| Uptime Kuma | 58 | 8 | 1 | 1 |
 | JumpServer | 39 | 3 | 5 | 11 |
 | Vaultwarden and Bitwarden | 43 | 6 | 5 | 2 |
 
@@ -48,7 +48,7 @@ Beacon is closest to the three where they meet what agents need: checks of HTTP 
 | RADIUS | Yes | An Access-Request with PAP, the NAS identifier and the station ids ([RADIUS](../guide/monitoring.md#more-services)) |
 | SNMP | Yes | Gets one OID with v1, v2c or v3 (authentication with MD5, SHA-1 or SHA-2, privacy with DES or AES-128), with a condition on its value ([SNMP](../guide/monitoring.md#more-services)) |
 | Game servers (Steam, GameDig) | Partial | Minecraft (Java edition) and the Source engine's A2S_INFO, with the players online; GameDig knows hundreds of games ([Game servers](../guide/monitoring.md#more-services)) |
-| A real browser (Chromium) | No | |
+| A real browser (Chromium) | Yes | A Chromium given to each probe location, on its host or a browser service elsewhere, driven over the DevTools protocol: the status, a keyword in the rendered text and the load time, with a screenshot of what the browser saw kept as evidence on the monitor's page, in the alert's evidence and in `get_monitor` ([Pages in a real browser](../guide/monitoring.md#browser)) |
 | Tailscale ping | No | |
 
 Beacon also checks container registries, Git repositories and when a domain's registration expires ([Watch things that expire](../guide/heartbeats.md#watch-things-that-expire)).
@@ -366,7 +366,7 @@ Every row above marked Partial or No, in one place.
 **Monitoring, against Uptime Kuma:**
 
 - Partial: JSON queries (a path, not JSONata); Docker (each probe's own host only); gRPC (health service only); Kafka (no AWS IAM sign-in); game servers (Minecraft and the Source engine only); notification services (58 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
-- No: a real browser and Tailscale monitors.
+- No: Tailscale monitors.
 
 **The bastion, against JumpServer:**
 
@@ -385,6 +385,7 @@ Each part's code is in the repository, with its tests beside it:
 | Part | Code | Tests to read first |
 | --- | --- | --- |
 | Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance`, `TestClearStats` |
+| Pages in a real browser | `internal/probe` (`browser.go`, `cdp.go`), `internal/wsconn` (`client.go`), `internal/gateway` (`screenshots.go`), `internal/bridge` (`screenshots.go`) | `TestBrowserChecks`, `TestBrowserWithChromium` (with a Chromium on the machine), `TestScreenshots`, `TestScreenshotEvidence`, `TestMonitorScreenshotTool` |
 | Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery` |
 | Email, invitations and notices | `internal/mail`, `internal/api` | `TestQueueRetriesAndKeepsNoSecret`, `TestNoticesGoOnlyToConfirmedAddresses`, `TestInvitationByEmail`, `TestAddressesConfirmedBeforeNotices`, `TestSignInNotices` |
 | Sign-in: email codes | `internal/api`, `internal/store` | `TestEmailCodeSignIn`, `TestEmailCodeRefusals`, `TestEmailCodesWithoutAMailer`, `TestEmailCodes` |

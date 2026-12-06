@@ -37,6 +37,7 @@ If a service has one machine operators should open during an outage, set the mon
 | Type | Target | What passes | Its settings |
 | --- | --- | --- | --- |
 | `http` | An `http` or `https` URL | An accepted status code (`200-299` by default), and the keyword or JSON query when set | `http`: `method`, `headers`, `body`, `accepted_status` (codes and ranges such as `200-299`, `301`), `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `json_query` (`path`, `operator` `==`, `!=`, `<`, `<=`, `>`, `>=` or `contains`, `value`), `basic_auth`, `bearer_token_file`, `max_redirects` (10 by default, 0 for none), `ignore_tls`, `require_tls`, and `proxy_url`, `proxy_auth`, `tls_config`, `oauth2` and `ntlm` ([Proxies, client certificates, OAuth 2 and NTLM](#http-options)) |
+| `browser` | An `http` or `https` URL | The page loads in a real Chromium within the timeout, its main document answers with an accepted status (`200-299` by default), and the keyword is in its text once its scripts ran, when set | `browser`: `accepted_status`, `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `ignore_tls`, `viewport_width` and `viewport_height` (1280 by 720 by default); `locations` or `regions` whose probes have a browser ([Pages in a real browser](#browser)) |
 | `tcp` | `host:port` | The port accepts a connection | `tcp`: `tls`, `ignore_tls`, `query_response` (lines to `send` and to `expect`, a regular expression, in turn) |
 | `ping` | A host name or address | An ICMP echo is answered | `ping`: `packets` (1 to 10) |
 | `dns` | The name to resolve | The name resolves, to one of `expected` when given | `dns`: `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `SRV`, `PTR`, `CAA` or `SOA`; a CAA record matches `expected` as `0 issue "letsencrypt.org"`, `issue letsencrypt.org` or `letsencrypt.org`, a SOA record as its primary name server or in full), `resolver` (each probe's own by default), `expected` |
@@ -69,7 +70,7 @@ Every type shares:
 - `channels`, the [notification channels](#channels) that hear of it, and `resend_interval`;
 - `paused`, `upside_down`, `cert_expiry_days`, `ip_version` and `parent`, the group it belongs to.
 
-**IPv4 or IPv6.** By default a probe connects to the target's IPv4 address, or to its IPv6 address when it has no IPv4 one. `ip_version: ip4` or `ip6` uses that family alone, so that a target without an address of it fails with `dns`. In the console's form it is **IP version**, under **From where**. A `dns` monitor asks its resolver whichever way it can, and `docker`, `push` and `group` monitors connect to nothing, so they take none.
+**IPv4 or IPv6.** By default a probe connects to the target's IPv4 address, or to its IPv6 address when it has no IPv4 one. `ip_version: ip4` or `ip6` uses that family alone, so that a target without an address of it fails with `dns`. In the console's form it is **IP version**, under **From where**. A `dns` monitor asks its resolver whichever way it can, a `browser` monitor's browser resolves names itself, and `docker`, `push` and `group` monitors connect to nothing, so they take none.
 
 **Passwords, tokens and keys** for HTTP authentication, proxies, client certificates, OAuth 2, databases, Redis, MQTT, RabbitMQ, Kafka, registries and Git, SNMP communities and v3 passwords, and RADIUS shared secrets are never in the monitor. `password_file`, `bearer_token_file` and the other `*_file` settings name a file in each probe's secrets directory (`/etc/beacon-probe/secrets` by default), by name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any file on its machine.
 
@@ -170,6 +171,54 @@ server {
 
 Then start the probe with `-docker-host tcp://127.0.0.1:2375`: with the reference unit, add `BEACON_PROBE_DOCKER_HOST=tcp://127.0.0.1:2375` to `/etc/beacon-probe/agent.env` and restart it. To read the Engine's own socket instead, the unit also needs the socket's group (`systemctl edit beacon-probe`, `SupplementaryGroups=docker`). A general-purpose proxy that allows every `GET` under `/containers` also serves logs and copies files out of containers; limit it to `/json`.
 
+### Pages in a real browser {#browser}
+
+A `browser` monitor loads its page as a person's browser does, scripts and all, in a real Chromium at each of its locations, as Uptime Kuma's browser engine monitor does. Use it for a page a plain HTTP request cannot judge: one that a script fills in, or one that says something is wrong only once its scripts ran.
+
+```json
+{"id": "shop", "name": "Shop", "type": "browser", "target": "https://shop.example.com/", "locations": ["edge-1", "edge-2"],
+ "timeout": 30, "browser": {"keyword": "Add to basket", "viewport_width": 390, "viewport_height": 844}}
+```
+
+- **What passes.** The main document answers with an accepted status (`accepted_status`, as for `http`; `200-299` by default), the page fires its load event within the timeout and, with `keyword`, its text contains the keyword once its scripts ran. With `keyword_absent` the text must not contain it; with `keyword_regex` the keyword is a regular expression. After the load event the probe waits until the page's network has been quiet for half a second, at most five seconds, then reads the text. While a keyword that must appear is not there, it reads the text again every second until the time is up.
+- **The response time** is the load time: from asking for the page to its load event.
+- **Why a check failed.** `dns`, `connect`, `timeout`, `tls`, `redirects` and `proxy` come from the network error Chromium names. `timeout` also means the page did not finish loading in time. `http_status` means the status was not accepted. `body` means the keyword did not appear, and `keyword` that one that must be absent did. `browser` means the probe has no browser, or cannot reach or drive the one it was given, so a broken browser is never taken for a broken site.
+- **Each check** opens a browser context of its own, without the last one's cookies or cache, at the viewport given (1280 by 720 by default, at most 1920 by 1080). `ignore_tls` accepts any certificate. A browser monitor takes no `ip_version`, headers, credentials or proxy of its own.
+- **Where it is checked from.** A browser monitor names its `locations` or `regions`: those whose probes have a browser. A probe without one fails the check with `browser`.
+- These monitors are of the sixth probe protocol: an older probe skips them ([Where it is checked from](#targets)).
+
+**What the browser saw.** When a check fails, the probe sends Beacon a screenshot of the page as the browser left it: a JPEG of the viewport, at most 1 MiB. It sends another every five minutes while the check keeps failing, one when it passes again, and one every hour while it passes. For each location, Beacon keeps the latest of a failed check and the latest of a passed one, until a newer one replaces it, the monitor or the location no longer checks the page in a browser, or 30 days pass. Screenshots are evidence, not results: one that the gateway cannot take is not kept for later.
+
+- **In the console**, the monitor's page shows them under **What the browser saw**, and an alert's page shows those taken within its window.
+- **Through the API**, `GET /api/v1/monitors/{id}` lists them under `screenshots`, each with the `url` of its image: `GET /api/v1/monitors/{id}/screenshots/{location}/failure` (or `success`), with `status:read`.
+- **In an alert's evidence**, `get_alert` lists those taken within its window, and its timeline has a `screenshot` event for each.
+- **An agent sees one** with the MCP tool `get_monitor` and `screenshot: "failure"` (and `location` to choose whose): the answer carries the image.
+
+**Give a probe a browser.** The probe runs no browser and links none: at about 15 MB resident it could not. It drives one it is given, over the DevTools protocol. Which one is set on the probe, never from the centre: `beacon-probe -browser`, or `BEACON_PROBE_BROWSER` in `/etc/beacon-probe/agent.env` with the reference unit. It is one of:
+
+- `http://127.0.0.1:9222`, for a Chromium started with `--remote-debugging-port=9222`. Before each check, the probe asks it for its DevTools address (`/json/version`), which changes when the browser restarts. Chromium answers that only when asked by an IP address or `localhost`, not by a host name.
+- `ws://…` or `wss://…`, a browser's DevTools WebSocket itself, such as a browser service's.
+
+A browser needs far more memory than the probe: a few hundred MB, more for heavy pages. Run it beside the probe on a host with the memory to spare, or on another machine the probe reaches. With Docker, [browserless](https://github.com/browserless/browserless) runs one:
+
+```bash
+docker run -d --name chromium --restart unless-stopped -p 127.0.0.1:3000:3000 \
+  -e TOKEN=a-long-random-token -e CONCURRENT=4 ghcr.io/browserless/chromium
+```
+
+and the probe takes `BEACON_PROBE_BROWSER=ws://127.0.0.1:3000?token=a-long-random-token`. Or run Chromium itself, headless:
+
+```bash
+chromium --headless=new --remote-debugging-address=127.0.0.1 --remote-debugging-port=9222 \
+  --user-data-dir=/var/lib/beacon-chromium
+```
+
+and the probe takes `BEACON_PROBE_BROWSER=http://127.0.0.1:9222`. Then restart the probe.
+
+- **Keep the DevTools port to the probe.** Whoever reaches it drives the browser: it opens what the browser can reach and reads what the browser reads. Listen on the loopback interface, or on a network only the probe reaches, and set a token where the service takes one. The probe's log never shows the address's query, where a token goes.
+- **Two pages at a time.** A probe has its browser load at most two pages at once. A check waits for its turn before its time starts.
+- **What the probe holds.** For each page it holds at most one screenshot (1 MiB) and the page's text (a million characters), and it keeps no screenshot after sending it.
+
 ## When a monitor is down {#evaluation}
 
 Beacon judges every monitor itself, from the results the probes push:
@@ -209,7 +258,7 @@ The rule engine keeps `ProbeLocationDown` (a probe location stops reporting) and
 
 A push or group monitor is not probed. The probes pick up a change on their next fetch, within a minute, and check each monitor at its own interval.
 
-A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Probes of the fourth check those too, and skip HTTP monitors with a proxy, a client certificate, a `ca_file` or `server_name`, OAuth 2 or NTLM, the `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game` monitors, MQTT monitors with a `topic`, and MongoDB monitors with a `username`, `command` or `json_query`. Upgrade `beacon-probe` on a location to have it check them all.
+A probe skips the monitors it cannot check, and reports nothing for them. Probes of the first probe protocol keep checking the HTTP, TCP, registry, Git and RDAP monitors they can describe, at their own interval, and skip ping, DNS, keyword and JSON queries, request bodies, authentication and TLS options. Probes of the second also check those, and skip the database, broker and mail server monitors (`postgres`, `mysql`, `mongodb`, `redis`, `mqtt` and `smtp`). Probes of the third check those too, and skip `grpc` and `docker`. Probes of the fourth check those too, and skip HTTP monitors with a proxy, a client certificate, a `ca_file` or `server_name`, OAuth 2 or NTLM, the `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game` monitors, MQTT monitors with a `topic`, and MongoDB monitors with a `username`, `command` or `json_query`. Probes of the fifth check those too, and skip `browser` monitors. Upgrade `beacon-probe` on a location to have it check them all.
 
 ## Add a probe location {#locations}
 
@@ -258,6 +307,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `grpc_…` | A gRPC call failed with that status: `grpc_unimplemented` (no health service), `grpc_not_found` (the server does not know the service), `grpc_unavailable`, `grpc_unauthenticated` and the rest. An HTTP status from a proxy counts as gRPC clients take it: 502, 503 and 504 as `grpc_unavailable` |
 | `not_serving` | The gRPC health service answered, but not `SERVING` |
 | `not_found`, `not_running`, `unhealthy` | The Docker Engine has no such container; it is not running (the probe's log and `probe_docker_container_state` say whether exited, paused or restarting); its health check does not say `healthy` |
+| `browser` | The probe has no browser (`-browser`), or cannot reach or drive the one it was given ([Pages in a real browser](#browser)) |
 | `config` | The monitor or the probe cannot run the check |
 | `no_push` | A push monitor's job did not report in time |
 

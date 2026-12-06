@@ -1,6 +1,7 @@
-// Package monitor is what a person adds and edits to watch a service: a monitor of one type (HTTP,
-// TCP, ping, DNS, push, a database, a message broker or a mail server, gRPC health, a Docker container,
-// an SNMP agent, a RADIUS server, a game server, registry, git, RDAP, or a group of other monitors),
+// Package monitor is what a person adds and edits to watch a service: a monitor of one type (HTTP, a
+// page in a real browser, TCP, ping, DNS, push, a database, a message broker or a mail server, gRPC
+// health, a Docker container, an SNMP agent, a RADIUS server, a game server, registry, git, RDAP, or a
+// group of other monitors),
 // how often it is checked and from which probe
 // locations, when it counts as down, and which notification channels hear of it.
 //
@@ -57,7 +58,7 @@ const (
 )
 
 // Types lists the types of monitor, in the order the console offers them.
-var Types = []string{TypeHTTP, TypeTCP, TypePing, TypeDNS, TypePush, TypePostgres, TypeMySQL, TypeSQLServer, TypeMongoDB, TypeRedis,
+var Types = []string{TypeHTTP, TypeBrowser, TypeTCP, TypePing, TypeDNS, TypePush, TypePostgres, TypeMySQL, TypeSQLServer, TypeMongoDB, TypeRedis,
 	TypeMQTT, TypeRabbitMQ, TypeKafka, TypeSMTP, TypeGRPC, TypeDocker, TypeSNMP, TypeRADIUS, TypeGame, TypeRegistry, TypeGit, TypeRDAP,
 	TypeGroup}
 
@@ -160,6 +161,9 @@ type Monitor struct {
 	SNMP      *SNMP     `json:"snmp,omitempty" yaml:"snmp,omitempty"`
 	RADIUS    *RADIUS   `json:"radius,omitempty" yaml:"radius,omitempty"`
 	Game      *Game     `json:"game,omitempty" yaml:"game,omitempty"`
+
+	// The sixth probe protocol's (browser.go).
+	Browser *Browser `json:"browser,omitempty" yaml:"browser,omitempty"`
 }
 
 // Tag puts a monitor in a tag, with an optional value (env: production). The tag's colour is the
@@ -526,6 +530,7 @@ func (m *Monitor) Normalize() {
 		m.GRPC = nil
 	}
 	m.normalizeFifth()
+	m.normalizeBrowser()
 	// the certificate is checked unless TLS is on and asked not to be
 	for _, s := range []*SQL{m.Postgres, m.MySQL, m.SQLServer} {
 		if s != nil {
@@ -718,7 +723,7 @@ func (m *Monitor) checkTarget(bad func(string, ...any)) {
 		if probe.RabbitMQNode(t) != nil {
 			bad("target: the node's management URL, such as https://rabbit.example.com:15672, without credentials")
 		}
-	case TypeHTTP, TypeRegistry, TypeGit:
+	case TypeHTTP, TypeBrowser, TypeRegistry, TypeGit:
 		u, err := url.Parse(t)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.Fragment != "" ||
 			strings.ContainsFunc(t, unicode.IsSpace) {
@@ -950,6 +955,7 @@ func (m *Monitor) checkServices(bad func(string, ...any)) {
 			"each location asks its own host's Docker Engine")
 	}
 	m.checkFifth(bad)
+	m.checkBrowser(bad)
 }
 
 // statusRange reads a status code or a range of them.
@@ -1062,6 +1068,7 @@ func (m Monitor) Clone() Monitor {
 		c.GRPC = &g
 	}
 	m.cloneFifth(&c)
+	m.cloneBrowser(&c)
 	return c
 }
 

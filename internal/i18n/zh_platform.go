@@ -648,4 +648,8 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"after":         "修改后",
 	"run {run}":     "运行 {run}",
 	"why: {reason}": "原因：{reason}",
+
+	// A screenshot on the timeline.
+	"Screenshot":          "截图",
+	"Open the screenshot": "打开截图",
 }

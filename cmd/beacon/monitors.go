@@ -10,6 +10,7 @@ import (
 	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/gateway"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/router"
@@ -41,6 +42,44 @@ func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log
 		Store:       st,
 		Log:         log,
 	})
+}
+
+// screenshotBelongs reports whether a location's screenshots of a monitor are kept: the monitor loads its
+// page in a browser and that location checks it.
+func screenshotBelongs(cdb *configdb.Service, id, location string) bool {
+	m, ok := cdb.Monitor(id)
+	if !ok || m.Type != monitor.TypeBrowser {
+		return false
+	}
+	regions := map[string]string{}
+	for _, l := range cdb.Catalog().Locations {
+		regions[l.ID] = l.Region
+	}
+	return m.CheckedFrom(location, regions)
+}
+
+// screenshotSink keeps what the gateway takes of the probes' screenshots (gateway.Deps.Screenshots).
+func screenshotSink(cdb *configdb.Service, st *store.Store) func(store.Screenshot) error {
+	return func(s store.Screenshot) error {
+		if !screenshotBelongs(cdb, s.Monitor, s.Location) {
+			return gateway.ErrNotChecked
+		}
+		_, err := st.PutScreenshot(s)
+		return err
+	}
+}
+
+// pruneScreenshots forgets the screenshots of monitors and locations that no longer check a page in a
+// browser, and those no newer one replaced within store.ScreenshotsKept.
+func pruneScreenshots(cdb *configdb.Service, st *store.Store, log *slog.Logger) {
+	n, err := st.PruneScreenshots(func(id, location string) bool { return screenshotBelongs(cdb, id, location) },
+		time.Now().Add(-store.ScreenshotsKept))
+	switch {
+	case err != nil:
+		log.Warn("the screenshots could not be pruned", "err", err)
+	case n > 0:
+		log.Info("screenshots were pruned", "screenshots", n)
+	}
 }
 
 // newChannels opens the notification channels and has the bridge tell them of every firing and

@@ -27,6 +27,13 @@
 .mon-section-title { margin: 0 0 10px; font-size: 13.5px; font-weight: 650; color: var(--ink); }
 .mon-card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); min-width: 0; }
 .mon-card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.mon-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; margin: 0; padding: 0; list-style: none; }
+.mon-shot { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.mon-shot a { display: block; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; background: var(--surface-subtle); }
+.mon-shot[data-kind="failure"] a { border-color: var(--danger); }
+.mon-shot img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; }
+.mon-shot figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; }
+.tl-shot { display: block; max-width: min(480px, 100%); margin-top: 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .mon-card-head .mon-section-title { margin: 0; }
 .mon-card-head a { font-size: 12.5px; }
 .mon-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1117642c
+sourceHash: sha256-251835f8
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 57 | 8 | 2 | 1 |
+| Uptime Kuma | 58 | 8 | 1 | 1 |
 | JumpServer | 39 | 3 | 5 | 11 |
 | Vaultwarden 和 Bitwarden | 43 | 6 | 5 | 2 |
 
@@ -52,7 +52,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | RADIUS | 是 | 用 PAP 发送 Access-Request，带 NAS 标识和站点 ID（[RADIUS](../guide/monitoring.md#more-services)） |
 | SNMP | 是 | 用 v1、v2c 或 v3 读取一个 OID（认证用 MD5、SHA-1 或 SHA-2，加密用 DES 或 AES-128），可对值设条件（[SNMP](../guide/monitoring.md#more-services)） |
 | 游戏服务器（Steam、GameDig） | 部分 | Minecraft（Java 版）和 Source 引擎的 A2S_INFO，显示在线人数；GameDig 支持数百种游戏（[游戏服务器](../guide/monitoring.md#more-services)） |
-| 真实浏览器（Chromium） | 否 | |
+| 真实浏览器（Chromium） | 是 | 每个检测地点配一个 Chromium，在检测点主机上或别处的浏览器服务里，用 DevTools 协议驱动：检测状态码、渲染后文字里的关键字和加载时间，并把浏览器所见的截图作为证据，显示在监控页面、告警证据和 `get_monitor` 里（[真实浏览器里的页面](../guide/monitoring.md#browser)） |
 | Tailscale Ping | 否 | |
 
 Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期时间（[盯住会到期的东西](../guide/heartbeats.md#watch-things-that-expire)）。
@@ -370,7 +370,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 **监控，对比 Uptime Kuma：**
 
 - 部分：JSON 查询（点分路径，不是 JSONata）；Docker（只问检测点自己的主机）；gRPC（只调用健康检查服务）；Kafka（不能用 AWS IAM 登录）；游戏服务器（只有 Minecraft 和 Source 引擎）；通知服务（58 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
-- 否：真实浏览器和 Tailscale 监控。
+- 否：Tailscale 监控。
 
 **跳板机，对比 JumpServer：**
 
@@ -389,6 +389,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 部分 | 代码 | 先读这些测试 |
 | --- | --- | --- |
 | 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance`、`TestClearStats` |
+| 真实浏览器里的页面 | `internal/probe`（`browser.go`、`cdp.go`）、`internal/wsconn`（`client.go`）、`internal/gateway`（`screenshots.go`）、`internal/bridge`（`screenshots.go`） | `TestBrowserChecks`、`TestBrowserWithChromium`（机器上有 Chromium 时）、`TestScreenshots`、`TestScreenshotEvidence`、`TestMonitorScreenshotTool` |
 | 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery` |
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |
 | 登录：邮箱验证码 | `internal/api`、`internal/store` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes` |
