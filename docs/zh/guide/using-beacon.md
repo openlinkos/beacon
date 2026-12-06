@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-42e87db8
+sourceHash: sha256-2dba4dee
 ---
 
 # 使用 Beacon
@@ -25,6 +25,7 @@ Beacon 检测什么、从哪里检测，以及告诉你的用户什么。
 1. [让 Agent 值班](on-call.md)：叫醒 Agent 的钩子、一次调用拿到的证据、按需重测和备注。
 2. [演练一次故障](drills.md)：在真正出故障之前，用 Beacon 自带的演练服务走一遍整个闭环。
 3. [复查 Agent 做了什么](console.md)：控制台，人在这里看哪些事需要处理，看告警、静默和维护，以及每次会话和它的回放。
+4. [还原发生了什么](reconstruct.md)：任意时间范围或一次 Agent 运行的时间线，每条命令的输出、每个文件的差异，以及交给不在场的人的事件包。
 
 Agent 客户端和钩子另一端的程序，见[接入](../integrations/index.md)。
 

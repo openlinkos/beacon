@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f4bb90bf
+sourceHash: sha256-b5ef4bba
 ---
 
 # 发布状态页
@@ -221,7 +221,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | 要做的事 | REST | MCP 工具 |
 | --- | --- | --- |
 | 安排维护 | `POST /api/v1/maintenance` | `schedule_maintenance` |
-| 提前结束或整个取消 | `DELETE /api/v1/maintenance/{id}` | `end_maintenance` |
+| 提前结束或整个取消 | `DELETE /api/v1/maintenance/{id}` | 带 `end` 的 `schedule_maintenance` |
 
 两者都需要作用域 `maintenance:write`。安排一个窗口：
 

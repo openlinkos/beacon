@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4bc6231c
+sourceHash: sha256-cde93c6c
 ---
 
 # Beacon 是什么
@@ -36,7 +36,7 @@ Beacon 也把告警送给 Agent：签名的 webhook 或 GitHub workflow 叫醒�
 
 Agent 的命令在一个没人看的终端里滚过去，而它在会话之间什么都不记得。
 
-Beacon 录下每次会话，能在浏览器里回放。交互 shell 拆成一条条命令和退出码，Agent 的备注留在告警上。事后复查做了什么，而不是事前逐条审批。
+Beacon 录下每次会话，能在浏览器里回放。交互 shell 拆成一条条命令和退出码，Agent 的备注留在告警上。事后复查做了什么，而不是事前逐条审批：一条时间线把一段时间或一次 Agent 运行里的每个会话、命令、文件变更和请求按顺序排好，带每条命令的输出、每个文件的差异，以及 Agent 给出的原因（[还原发生了什么](reconstruct.md)）。
 
 ## Beacon 不做什么 {#what-beacon-is-not}
 

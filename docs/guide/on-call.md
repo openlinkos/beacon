@@ -186,6 +186,16 @@ The limits:
 
 When `probe_now` names locations as `missing`, see [probe_now names locations as missing](../self-hosting/troubleshooting.md#probe_now-names-locations-as-missing).
 
+## Pass the run back {#pass-the-run-back}
+
+Every wake names its run: the alert group's id and the delivery (`alert.id` and `delivery` in the payload; `beacon-oncall` also sets `BEACON_RUN=ALERT/DELIVERY` in the agent program's environment). The agent passes it back on what it does, with a one-line reason, and the record ties all of it to the wake that caused it:
+
+- **MCP**: `run` and `reason` on the tools that act, or the headers `X-Beacon-Run` and `X-Beacon-Reason` on every request ([Naming the agent run](../reference/mcp.md#run)). `contrib/oncall/claude-code.sh` sets the header for the run it starts.
+- **REST**: the same headers ([Requests and answers](../reference/api.md#requests-and-answers)).
+- **Its own ssh**: `-o SetEnv=BEACON_RUN=… -o SetEnv="BEACON_REASON=…"` ([Name the agent run](machines.md#run)).
+- **kubectl**: the `X-Beacon-Run` header, or `/run/ALERT/DELIVERY` in the server's address ([Kubernetes clusters](kubernetes.md#kubectl)).
+
+Beacon keeps the run and the reason as given, on the sessions, command records, file transfers, Kubernetes requests, notes, acknowledgements and audit entries the calls produced, and checks neither. `GET /api/v1/timeline?run=ALERT/DELIVERY`, or `get_timeline` with `run`, then lists everything that run did and why, over its alert's window ([Reconstruct what happened](reconstruct.md)).
 ## Notes
 
 A note tells everyone what was wrong, what was done and what remains. Send it with `POST /api/v1/alerts/{id}/notes` and `{"text": "…"}`, or with the MCP tool `add_note` (scope `alerts:write`).

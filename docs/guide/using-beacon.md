@@ -21,6 +21,7 @@ An alert wakes an agent. The agent reads the evidence, fixes what it can, checks
 1. [Put an agent on call](on-call.md): the hook that wakes an agent, the evidence in one call, probing on demand and notes.
 2. [Rehearse an outage](drills.md): the whole loop on Beacon's own drill service, before a real outage.
 3. [Review what agents did](console.md): the console, where people see what needs attention, the alerts, silences and maintenance, and every session with its replay.
+4. [Reconstruct what happened](reconstruct.md): the timeline of any window or agent run, each command's output, each file's diff, and the bundle to hand to someone who was not there.
 
 The agent clients and the other end of a hook are in [Integrations](../integrations/index.md).
 
