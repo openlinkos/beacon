@@ -221,7 +221,7 @@ func (g *Gate) Detail(who Actor, name, address string) (MachineDetail, error) {
 }
 
 func sshHostConfig(alias, machine, host, port string) string {
-	return fmt.Sprintf("Host %s\n  HostName %s\n  Port %s\n  User %s\n  HostKeyAlias beacon", alias, host, port, machine)
+	return fmt.Sprintf("Host %s\n  HostName %s\n  Port %s\n  User %s\n  HostKeyAlias beacon\n  SendEnv BEACON_RUN BEACON_REASON", alias, host, port, machine)
 }
 
 // PersonalConfigPath is the dedicated OpenSSH configuration file for the console's personal connection.
