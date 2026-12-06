@@ -2,6 +2,7 @@ package sshgate
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -468,6 +469,56 @@ func TestDatabaseForwardSQLServer(t *testing.T) {
 	if m, _ := tr.Message(); m.Number != 18456 || !strings.Contains(m.Message, "no access rule") {
 		t.Fatalf("a refusal: %+v", m)
 	}
+}
+
+// TestDatabaseForwardSQLServerEncrypted: to a server that encrypts everything, the client's TDS packets
+// go on each in a TLS record of its own, as SQL Server reads them, however the client's bytes come: a
+// batch of several packets in one write, here.
+func TestDatabaseForwardSQLServerEncrypted(t *testing.T) {
+	const password = "mssql-s3cret-Pa55"
+	srv := wiretest.SQLServer(t, "orders_ro", password, tds.EncryptReq, selfSigned(t))
+	e := engineEnv(t, store.DatabaseSQLServer, srv.Addr, "orders_ro", password, "orders")
+	conn := e.forward(t, "1433")
+	c := &tds.Conn{W: conn, R: conn, Size: tds.PacketSize}
+	if err := c.Send(tds.TypePrelogin, tds.PreloginBody(tds.EncryptOff)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(tds.TypeReply); err != nil {
+		t.Fatal(err)
+	}
+	login := tds.Login7{TDSVersion: tds.Version74, PacketSize: 4096, Option1: 0xe0, Option2: 0x03, LCID: 0x0409, User: "ro", Password: "any", App: "sqlcmd"}
+	if err := c.Send(tds.TypeLogin7, login.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(tds.TypeReply); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer // a batch of three packets, written at once
+	long := &tds.Conn{W: &buf, Size: tds.PacketSize}
+	if err := long.Send(tds.TypeBatch, tds.BatchBody("SELECT 2 -- "+strings.Repeat("x", tds.PacketSize))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write(buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(tds.TypeReply); err != nil {
+		t.Fatalf("a batch of several packets: %v", err)
+	}
+	if err := c.Send(tds.TypeBatch, tds.BatchBody("SELECT 1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(tds.TypeReply); err != nil {
+		t.Fatalf("after it: %v", err)
+	}
+	_ = conn.Close()
+	rec := e.databaseSession(t)
+	if rec.Database == nil || rec.Database.Statements != 2 || rec.Database.Unrecorded != "" {
+		t.Fatalf("session: %+v %+v", rec, rec.Database)
+	}
+	if saw := srv.Saw(); strings.Contains(saw, "not one TDS packet") || !strings.HasSuffix(saw, "\nSELECT 1") {
+		t.Fatalf("the server saw %q", saw)
+	}
+	e.noSecrets(t, password)
 }
 
 // ---- run_command and the check

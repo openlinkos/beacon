@@ -1,10 +1,21 @@
 package tds
 
 import (
+	"bufio"
 	"bytes"
+	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
+	"fmt"
+	"math/big"
+	"net"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLogin7(t *testing.T) {
@@ -149,4 +160,74 @@ func FuzzTokens(f *testing.F) {
 			}
 		}
 	})
+}
+
+// replyPackets is a server's side of a connection that wraps its handshake in REPLY packets rather than
+// PRELOGIN ones, as some servers do.
+type replyPackets struct{ net.Conn }
+
+func (r replyPackets) Write(b []byte) (int, error) {
+	if len(b) >= 8 && b[0] == TypePrelogin {
+		b = append([]byte{TypeReply}, b[1:]...)
+	}
+	return r.Conn.Write(b)
+}
+
+// TestHandshakeAndRecords: the TLS handshake inside TDS, its server's flights in PRELOGIN packets or in
+// REPLY packets; after it, each TDS packet of a message of several goes in a TLS record of its own, as
+// SQL Server reads them.
+func TestHandshakeAndRecords(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvCfg := &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, MinVersion: tls.VersionTLS12}
+	for _, reply := range []bool{false, true} {
+		client, server := net.Pipe()
+		records := make(chan []int, 1)
+		go func() {
+			defer func() { _ = server.Close() }()
+			var conn net.Conn = server
+			if reply {
+				conn = replyPackets{server}
+			}
+			tc, err := Handshake(context.Background(), conn, bufio.NewReader(server), false, srvCfg)
+			if err != nil {
+				records <- nil
+				return
+			}
+			var sizes []int
+			b := make([]byte, 1<<16)
+			for len(sizes) < 3 {
+				n, err := tc.Read(b) // one record at most
+				if err != nil {
+					break
+				}
+				if int(binary.BigEndian.Uint16(b[2:])) != n {
+					sizes = append(sizes, -n) // a record that is not one whole packet
+					continue
+				}
+				sizes = append(sizes, n)
+			}
+			records <- sizes
+		}()
+		cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} //nolint:gosec // G402: a test's own certificate
+		tc, err := Handshake(context.Background(), client, bufio.NewReader(client), true, cfg)
+		if err != nil {
+			t.Fatalf("REPLY packets %t: %v", reply, err)
+		}
+		c := &Conn{W: tc, Size: PacketSize}
+		if err := c.Send(TypeBatch, make([]byte, 2*PacketSize)); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-records; fmt.Sprint(got) != fmt.Sprint([]int{PacketSize, PacketSize, 16 + 8}) {
+			t.Errorf("REPLY packets %t: records of %v bytes, want a packet each", reply, got)
+		}
+		_ = client.Close()
+	}
 }
