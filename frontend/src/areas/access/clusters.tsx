@@ -2,13 +2,14 @@
 // through Beacon's proxy (https://BEACON/k8s/NAME) and never hold the cluster's credential. A table
 // page; a row opens the cluster's drawer (?cluster=NAME): its form (the credential write-only), Check, a
 // kubeconfig to download and its latest requests from the audit log. Sessions in pods are in Sessions.
+// A cluster the person may use opens on pages of its own (cluster.tsx), to work in it in the browser.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { ApiError, api, apiURL, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
-import { useCan, useMe } from '../../lib/session'
+import { can, useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { enc } from './types'
@@ -31,6 +32,7 @@ export function ClustersPage() {
   const { t } = useI18n()
   const me = useMe()
   const writer = useCan('machines:write') && me.kind === 'person'
+  const browser = useCan('kubernetes:access') && me.kind === 'person' // works in clusters in the console
   const list = useResource<{ clusters: Cluster[] }>('/kubernetes/clusters', { interval: 60_000 })
   const open = useQueryParam('cluster')
   const [adding, setAdding] = useState(false)
@@ -48,6 +50,10 @@ export function ClustersPage() {
     },
     { key: 'labels', header: t('Labels'), phone: false, value: c => labelsText(c.labels), render: c => <span className="tag-list">{Object.entries(c.labels ?? {}).map(([k, v]) => <Tag key={k} name={k} value={v} />)}</span> },
     { key: 'use', header: t('You may use it'), width: '120px', value: c => (c.use ? 'yes' : 'no'), render: c => <span className={'pill-status ' + (c.use ? 'success' : 'neutral')}>{c.use ? t('Yes') : t('No')}</span> },
+    ...(browser ? [{
+      key: 'open', header: '', width: '90px', sortable: false, searchable: false, phone: false,
+      render: (c: Cluster) => c.use && <a className="button btn-sm" href={href('/clusters/' + enc(c.name) + '/pods')}><Icon name="arrow-up-right" size="xs" /><span>{t('Open')}</span></a>,
+    }] : []),
   ]
 
   return (
@@ -191,6 +197,7 @@ function ClusterDrawer({ cluster, editable, onClose, onSaved }: { cluster?: Clus
         {cluster && editable && <button type="button" className="button danger drawer-foot-start" onClick={remove} disabled={busy}><Icon name="trash" size="xs" /><span>{t('Remove cluster')}</span></button>}
         {cluster && <button type="button" className="button" onClick={() => void runCheck()} disabled={busy}><Icon name="activity" size="xs" /><span>{t('Check')}</span></button>}
         {cluster?.use && me.kind === 'person' && <button type="button" className="button" onClick={() => void download()} disabled={busy}><Icon name="download" size="xs" /><span>{t('Download kubeconfig')}</span></button>}
+        {cluster?.use && me.kind === 'person' && can(me, 'kubernetes:access') && <a className="button" href={href('/clusters/' + enc(cluster.name) + '/pods')}><Icon name="arrow-up-right" size="xs" /><span>{t('Open')}</span></a>}
         <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
         {editable && <button type="submit" form="cluster-form" className="button primary" disabled={busy || !name.trim()}>{cluster ? t('Save') : t('Add cluster')}</button>}
       </>}>
