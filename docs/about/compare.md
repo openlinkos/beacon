@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
 | JumpServer | 39 | 2 | 6 | 11 |
-| Vaultwarden and Bitwarden | 41 | 6 | 7 | 2 |
+| Vaultwarden and Bitwarden | 43 | 6 | 5 | 2 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH, Telnet and the Kubernetes API, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -255,7 +255,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 | Password history | Yes | The last five ([What it holds](../guide/vault.md#items)) |
 | Asking for the password again on an item | Yes | "Reprompt" ([What it holds](../guide/vault.md#items)) |
 | Cloning an item | Yes | Everything you may see, secrets under a reveal's rules; never attachments ([Clone an item](../guide/vault.md#clone)) |
-| Passkeys kept in a login | No | |
+| Passkeys kept in a login | Yes | ES256 passkeys made and used through the browser extension in place of the browser's own authenticator; the private key stays in Beacon, which signs, and leaves it only in a password-protected export ([Passkeys](../guide/vault.md#passkeys)) |
 
 ### Organising
 
@@ -288,7 +288,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 | Usernames: a random word, a plus-addressed or a catch-all email | Yes | [Generator and TOTP](../guide/vault.md#generator) |
 | Email aliases from forwarding services (SimpleLogin, addy.io and others) | Partial | SimpleLogin, addy.io, Firefox Relay, Fastmail and Forward Email; not DuckDuckGo, which publishes no API, nor self-hosted servers ([Generator and TOTP](../guide/vault.md#generator)) |
 | The history of generated passwords | Yes | The last 20 values copied or used, kept in the browser tab only ([Generator and TOTP](../guide/vault.md#generator)) |
-| Reading a TOTP secret from a QR code | No | Paste the secret or its `otpauth://` address |
+| Reading a TOTP secret from a QR code | Yes | A picture pasted, dropped or chosen in the item form, or the page in the browser extension, read in the browser ([Generator and TOTP](../guide/vault.md#generator)) |
 
 ### Send, emergency access and attachments
 
@@ -376,7 +376,7 @@ Every row above marked Partial or No, in one place.
 **The vault, against Vaultwarden and Bitwarden:**
 
 - Partial: roles (no custom roles); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
-- No: passkeys kept in logins; several organisations; QR codes; YubiKey OTP and Duo; desktop and phone apps; the vault offline.
+- No: several organisations; YubiKey OTP and Duo; desktop and phone apps; the vault offline.
 
 ## How to check
 
@@ -391,7 +391,7 @@ Each part's code is in the repository, with its tests beside it:
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
 | The bastion | `internal/sshgate`, `internal/store` (access rules, their one-time moves, schedules) | `TestAccessRules`, `TestAccountsAndUse`, `TestCriticalByLabel`, `TestRuleActionsBecomeUse`, `TestRuleConditionsDropped`, `TestCriticalGrantsBecomeRules`, `TestCommandRulesDropped`, `TestCommandRecords`, `TestLineLog`, `TestTerminateAndWatch`, `TestShareSession`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused`, `TestTelnetKeptLogin`, `TestTelnetRun`, `TestTelnetAgentSSH`, `TestTelnetJob`, `TestConnectToken`, `TestConnectTokenEnds` |
 | Kubernetes clusters | `internal/kube`, `internal/store` (clusters, their rules and records), `internal/api` (the console's way to the proxy) | `TestProxyAuthentication`, `TestProxyHeaders`, `TestRequestRecord`, `TestWriteBodies`, `TestWatchAndPause`, `TestExecRecorded`, `TestRecheckAndTerminate`, `TestConsoleDoor`, `TestConsoleExec`, `TestClusterProxyRoute`, `TestKubeconfig`, `TestImportKubeconfig`, `TestClusterRules` |
-| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestMigrateEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
+| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestMigrateEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports`, `TestPasskeysKept`, `TestPasskeysImportExport` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |
 

@@ -8,7 +8,7 @@
 
 import { fillLogin } from './fill'
 import { inlineOrigins, normaliseOrigin } from './origin'
-import { secretsAllowed, type Device, type FillResult, type InlineFillResult, type Item, type Linked, type Message, type OfferResult, type OfferView, type PageSettings, type Reply, type Revealed, type State, type User } from './types'
+import { secretsAllowed, type Device, type FillResult, type InlineFillResult, type Item, type Linked, type Message, type OfferResult, type OfferView, type PageSettings, type PasskeyAnswer, type PasskeyCreateOptions, type PasskeyGetOptions, type PasskeyView, type Reply, type Revealed, type State, type User } from './types'
 
 type Credential = { origin: string; token: string; expires: string; user: User; device: Device }
 type Pending = { origin: string; verifier: string; state: string; tabId?: number; started: number }
@@ -214,7 +214,7 @@ chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
 
 async function state(): Promise<State> {
   const cred = await credential()
-  const local = await chrome.storage.local.get(['origin', 'inlineIcon', 'autofillOnLoad', 'saveOffers', 'neverSave'])
+  const local = await chrome.storage.local.get(['origin', 'inlineIcon', 'autofillOnLoad', 'saveOffers', 'passkeys', 'neverSave'])
   const session = await chrome.storage.session.get([pendingKey, errorKey])
   const pending = session[pendingKey] as Pending | undefined
   return {
@@ -227,6 +227,7 @@ async function state(): Promise<State> {
     inlineIcon: !!local.inlineIcon,
     autofillOnLoad: !!local.autofillOnLoad,
     saveOffers: !!local.saveOffers,
+    passkeys: !!local.passkeys,
     neverSave: Array.isArray(local.neverSave) ? local.neverSave : [],
   }
 }
@@ -251,6 +252,7 @@ async function disconnect(): Promise<void> {
     // ended already, or Beacon is out of reach: forget it here either way
   }
   await clearOffers()
+  await cancelPasskeys()
   await forget()
 }
 
@@ -330,10 +332,14 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (command === 'fill-login') void fillCommand(tab)
 })
 
-// ---- the content script, registered only while the person wants the icon in login fields, filling
-// when a page loads or the offers to save and update logins: all three read the pages they open
+// ---- the content scripts, registered only while the person wants them: the icon in login fields,
+// filling when a page loads and the offers to save and update logins (content.js), and Beacon for
+// passkeys (passkeys-page.js in the page's own world, passkeys-bridge.js beside it). All of them read the
+// pages they open.
 
-const readers = ['inlineIcon', 'autofillOnLoad', 'saveOffers']
+const readers = ['inlineIcon', 'autofillOnLoad', 'saveOffers', 'passkeys']
+const contentReaders = ['inlineIcon', 'autofillOnLoad', 'saveOffers']
+const passkeyScripts = ['beacon-passkeys-page', 'beacon-passkeys-bridge']
 
 async function setInline(on: boolean): Promise<void> {
   await chrome.storage.local.set({ inlineIcon: on })
@@ -351,17 +357,30 @@ async function setSaveOffers(on: boolean): Promise<void> {
   await reconcileInline()
 }
 
+async function setPasskeys(on: boolean): Promise<void> {
+  await chrome.storage.local.set({ passkeys: on })
+  if (!on) await cancelPasskeys()
+  await reconcileInline()
+}
+
 async function reconcileInline(): Promise<void> {
   const local = await chrome.storage.local.get(readers)
-  const wanted = readers.some(k => !!local[k])
   const allowed = await chrome.permissions.contains({ origins: inlineOrigins })
-  const registered = await chrome.scripting.getRegisteredContentScripts({ ids: [inlineID] })
-  if (wanted && allowed && registered.length === 0) {
-    await chrome.scripting.registerContentScripts([{ id: inlineID, matches: inlineOrigins, js: ['content.js'], runAt: 'document_idle', allFrames: false }])
-  } else if ((!wanted || !allowed) && registered.length > 0) {
-    await chrome.scripting.unregisterContentScripts({ ids: [inlineID] })
-  }
-  if (wanted && !allowed) await chrome.storage.local.set({ inlineIcon: false, autofillOnLoad: false, saveOffers: false })
+  await reconcile([inlineID], allowed && contentReaders.some(k => !!local[k]),
+    [{ id: inlineID, matches: inlineOrigins, js: ['content.js'], runAt: 'document_idle', allFrames: false }])
+  await reconcile(passkeyScripts, allowed && !!local.passkeys, [
+    { id: passkeyScripts[0], matches: inlineOrigins, js: ['passkeys-page.js'], runAt: 'document_start', allFrames: false, world: 'MAIN' },
+    { id: passkeyScripts[1], matches: inlineOrigins, js: ['passkeys-bridge.js'], runAt: 'document_start', allFrames: false },
+  ])
+  if (!allowed && readers.some(k => !!local[k])) await chrome.storage.local.set({ inlineIcon: false, autofillOnLoad: false, saveOffers: false, passkeys: false })
+}
+
+// reconcile registers the scripts when they are wanted and not all there, and unregisters them when not.
+async function reconcile(ids: string[], wanted: boolean, scripts: chrome.scripting.RegisteredContentScript[]): Promise<void> {
+  const registered = (await chrome.scripting.getRegisteredContentScripts({ ids })).map(s => s.id)
+  if (wanted && registered.length === ids.length) return
+  if (registered.length > 0) await chrome.scripting.unregisterContentScripts({ ids: registered })
+  if (wanted) await chrome.scripting.registerContentScripts(scripts)
 }
 
 async function pageSettings(): Promise<PageSettings> {
@@ -553,6 +572,206 @@ async function openItem(id: string): Promise<void> {
   await chrome.tabs.create({ url: cred.origin + '/workspace/vault/items/' + id })
 }
 
+// ---- passkeys, as Bitwarden's extension keeps them
+//
+// While the person has Beacon for passkeys switched on, the page's script (passkeys-page.ts) hands a site's
+// navigator.credentials.create() or get() here, through the tab's bridge (passkeys-bridge.ts). First the
+// background decides whether Beacon has anything to offer: for get(), a passkey for the site's relying
+// party that the person may use; for create(), an ES256 passkey, which is what Beacon makes. If not, the
+// browser's own authenticator answers at once, as if the extension were not there. If so, a small window of
+// the extension's own (passkey.html), which the page cannot reach, asks the person: sign in with a passkey
+// from Beacon, or save the new one to Beacon; use the browser's own instead; or cancel. Closing it cancels.
+//
+// The request waits in the session storage, with the page's origin as the browser reports it for the tab
+// (never what the page says), so that a restart of the background loses nothing; the answer goes to that
+// tab's top frame only. Beacon checks again that the relying party is the origin's, writes the client data
+// itself and makes or signs with the key, which never leaves it; each use is in the login's history.
+
+type PasskeyRequest = {
+  id: string
+  tabId: number
+  windowId?: number
+  at: number
+  origin: string
+  rpId: string
+  create?: PasskeyCreateOptions
+  get?: PasskeyGetOptions
+  view: PasskeyView
+}
+
+const passkeyFor = 10 * 60_000
+const passkeyKey = (id: string) => 'passkey:' + id
+const toBrowser: PasskeyAnswer = { kind: 'fallback' }
+const notAllowed: PasskeyAnswer = { kind: 'error', name: 'NotAllowedError', message: 'The operation either timed out or was not allowed.' }
+
+// A page can post the bridge anything, so what it hands on is read afresh: strings of sane lengths, arrays
+// of the right kinds. Beacon checks the values again.
+const text = (v: unknown, max: number): string | undefined => (typeof v === 'string' && v.length <= max ? v : undefined)
+const texts = (v: unknown, max: number): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.length <= max).slice(0, 200) : [])
+
+function createOptions(v: unknown): PasskeyCreateOptions | null {
+  const o = v as Partial<Record<keyof PasskeyCreateOptions, unknown>> | null
+  const rp = (o?.rp ?? {}) as Record<string, unknown>
+  const user = (o?.user ?? {}) as Record<string, unknown>
+  const challenge = text(o?.challenge, 1400), id = text(user.id, 100)
+  if (!challenge || !id) return null
+  return {
+    rp: { id: text(rp.id, 253), name: text(rp.name, 1000) },
+    user: { id, name: text(user.name, 1000), displayName: text(user.displayName, 1000) },
+    challenge,
+    algorithms: Array.isArray(o?.algorithms) ? o.algorithms.filter((n): n is number => Number.isInteger(n)).slice(0, 50) : [],
+    exclude: texts(o?.exclude, 1400),
+    attachment: text(o?.attachment, 40),
+    credProps: o?.credProps === true,
+  }
+}
+
+function getOptions(v: unknown): PasskeyGetOptions | null {
+  const o = v as Partial<Record<keyof PasskeyGetOptions, unknown>> | null
+  const challenge = text(o?.challenge, 1400)
+  return challenge ? { rpId: text(o?.rpId, 253), challenge, allow: texts(o?.allow, 1400) } : null
+}
+
+async function passkeyRequest(sender: chrome.runtime.MessageSender, raw: Extract<Message, { type: 'passkeyRequest' }>): Promise<{ request?: string; answer?: PasskeyAnswer }> {
+  const tabId = sender.tab?.id
+  if (tabId === undefined || sender.frameId !== 0) return { answer: toBrowser }
+  const create = raw.kind === 'create' ? createOptions(raw.options) : null
+  const get = raw.kind === 'get' ? getOptions(raw.options) : null
+  const msg = create ? { kind: 'create' as const, options: create } : get ? { kind: 'get' as const, options: get } : null
+  if (!msg) return { answer: toBrowser }
+  let page: URL
+  try {
+    page = new URL(sender.url ?? '')
+  } catch {
+    return { answer: toBrowser }
+  }
+  const host = page.hostname.toLowerCase()
+  const local = host === 'localhost' || host.endsWith('.localhost')
+  if (page.protocol !== 'https:' && !(page.protocol === 'http:' && local)) return { answer: toBrowser }
+  const { passkeys } = await chrome.storage.local.get('passkeys')
+  if (!passkeys || !(await credential())) return { answer: toBrowser }
+  const asked = msg.kind === 'create' ? msg.options.rp?.id : msg.options.rpId
+  const rpId = (typeof asked === 'string' && asked ? asked : host).toLowerCase()
+  // A relying party the page may not use is the browser's to refuse, as it does without the extension.
+  if (rpId !== host && !host.endsWith('.' + rpId)) return { answer: toBrowser }
+
+  const view: PasskeyView = { kind: msg.kind, origin: page.origin, rpId, excluded: false, candidates: [], logins: [] }
+  try {
+    const held = (await call<{ items: Item[] }>('GET', itemsPath + '?' + new URLSearchParams({ rp_id: rpId, type: 'login' }))).items
+    if (msg.kind === 'get') {
+      const allow = msg.options.allow
+      for (const item of held.filter(secretsAllowed)) {
+        for (const k of item.summary.passkeys ?? []) {
+          if (k.rp_id === rpId && (allow.length === 0 || allow.includes(k.credential_id))) {
+            view.candidates.push({ item: item.id, name: item.name, credential: k.credential_id, userName: k.user_name ?? '', reprompt: item.reprompt })
+          }
+        }
+      }
+      if (view.candidates.length === 0) return { answer: toBrowser }
+    } else {
+      const o = msg.options
+      if (o.algorithms.length > 0 && !o.algorithms.includes(-7) || o.attachment === 'cross-platform') return { answer: toBrowser }
+      view.rpName = o.rp.name
+      view.userName = o.user.name || o.user.displayName
+      view.excluded = held.some(i => (i.summary.passkeys ?? []).some(k => k.rp_id === rpId && o.exclude.includes(k.credential_id)))
+      view.logins = (await matches(page.href)).filter(i => i.permission === 'edit' || i.permission === 'manage')
+        .map(i => ({ id: i.id, name: i.name, username: i.summary.username ?? '', reprompt: i.reprompt }))
+    }
+  } catch {
+    return { answer: toBrowser } // Beacon out of reach, or the credential gone: the browser's own answers
+  }
+  await cancelPasskeys(tabId) // one request a tab at a time
+  const req: PasskeyRequest = { id: crypto.randomUUID(), tabId, at: Date.now(), origin: page.origin, rpId, view }
+  if (msg.kind === 'create') req.create = msg.options
+  else req.get = msg.options
+  await chrome.storage.session.set({ [passkeyKey(req.id)]: req })
+  try {
+    const win = await chrome.windows.create({ url: chrome.runtime.getURL('passkey.html?' + new URLSearchParams({ request: req.id })), type: 'popup', width: 420, height: 560, focused: true })
+    req.windowId = win.id
+    await chrome.storage.session.set({ [passkeyKey(req.id)]: req })
+  } catch {
+    await settle(req)
+    return { answer: toBrowser }
+  }
+  return { request: req.id }
+}
+
+async function passkeyRequestOf(id: string): Promise<PasskeyRequest | undefined> {
+  const { [passkeyKey(id)]: req } = await chrome.storage.session.get(passkeyKey(id)) as Record<string, PasskeyRequest | undefined>
+  if (req && Date.now() - req.at < passkeyFor) return req
+  if (req) await chrome.storage.session.remove(passkeyKey(id))
+  return undefined
+}
+
+async function pendingPasskeys(): Promise<PasskeyRequest[]> {
+  const all = await chrome.storage.session.get(null)
+  return Object.entries(all).filter(([k]) => k.startsWith('passkey:')).map(([, v]) => v as PasskeyRequest)
+}
+
+// settle ends a request: the answer goes to the tab's top frame (none when the page gave up first), and the
+// window closes.
+async function settle(req: PasskeyRequest, answer?: PasskeyAnswer): Promise<void> {
+  await chrome.storage.session.remove(passkeyKey(req.id))
+  if (answer) chrome.tabs.sendMessage(req.tabId, { type: 'passkeyResult', request: req.id, answer } satisfies Message, { frameId: 0 }).catch(() => {})
+  if (req.windowId !== undefined) chrome.windows.remove(req.windowId).catch(() => {})
+}
+
+// cancelPasskeys ends the requests waiting in a tab (every tab: none given) as the person's cancelling.
+async function cancelPasskeys(tabId?: number): Promise<void> {
+  for (const req of await pendingPasskeys()) if (tabId === undefined || req.tabId === tabId) await settle(req, notAllowed)
+}
+
+async function passkeyDecide(msg: Extract<Message, { type: 'passkeyDecide' }>): Promise<{ done: boolean }> {
+  const req = await passkeyRequestOf(msg.request)
+  if (!req) throw new Failure('passkey_gone')
+  const password = msg.password ? { password: msg.password } : {}
+  switch (msg.choice) {
+    case 'fallback':
+      await settle(req, toBrowser)
+      return { done: true }
+    case 'cancel':
+      await settle(req, notAllowed)
+      return { done: true }
+    case 'use': {
+      const c = req.view.candidates.find(c => c.item === msg.item && c.credential === msg.credential)
+      if (!req.get || !c) throw new Failure('vault.not_found')
+      const credential = await call<unknown>('POST', itemsPath + '/' + encodeURIComponent(c.item) + '/passkeys/' + encodeURIComponent(c.credential) + '/sign',
+        { origin: req.origin, rp_id: req.rpId, challenge: req.get.challenge, ...password })
+      await settle(req, { kind: 'credential', credential })
+      return { done: true }
+    }
+    case 'save': {
+      const o = req.create
+      if (!o || msg.item && !req.view.logins.some(l => l.id === msg.item)) throw new Failure('vault.not_found')
+      try {
+        const out = await call<{ credential: unknown }>('POST', '/api/v1/vault/passkeys', {
+          origin: req.origin, rp: { id: req.rpId, name: o.rp.name }, user: { id: o.user.id, name: o.user.name, display_name: o.user.displayName },
+          challenge: o.challenge, algorithms: o.algorithms, exclude_credentials: o.exclude, cred_props: o.credProps,
+          ...(msg.item ? { item_id: msg.item } : {}), ...password,
+        })
+        await settle(req, { kind: 'credential', credential: out.credential })
+      } catch (err) {
+        if (!(err instanceof Failure) || err.code !== 'vault.passkey_exists') throw err
+        await settle(req, { kind: 'error', name: 'InvalidStateError', message: 'The authenticator already holds a credential for this account.' })
+      }
+      return { done: true }
+    }
+  }
+  throw new Failure('unknown_message')
+}
+
+chrome.windows.onRemoved.addListener(windowId => {
+  void pendingPasskeys().then(async reqs => {
+    for (const req of reqs) if (req.windowId === windowId) await settle({ ...req, windowId: undefined }, notAllowed)
+  })
+})
+
+chrome.tabs.onRemoved.addListener(tabId => {
+  void pendingPasskeys().then(async reqs => {
+    for (const req of reqs) if (req.tabId === tabId) await settle(req)
+  })
+})
+
 // ---- the clipboard, cleared 30 seconds after a secret is copied
 
 function clearHere(): void {
@@ -594,7 +813,8 @@ chrome.alarms.onAlarm.addListener(alarm => {
 // ---- messages
 
 const extensionURL = chrome.runtime.getURL('')
-const fromPage: Message['type'][] = ['inlineMatches', 'inlineFill', 'autofillOnLoad', 'openPopup', 'pageSettings', 'formSubmitted', 'pendingOffer', 'offerAction', 'openItem']
+const fromPage: Message['type'][] = ['inlineMatches', 'inlineFill', 'autofillOnLoad', 'openPopup', 'pageSettings', 'formSubmitted', 'pendingOffer', 'offerAction', 'openItem',
+  'passkeyRequest', 'passkeyCancel']
 
 async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promise<unknown> {
   const own = (sender.url ?? '').startsWith(extensionURL)
@@ -667,12 +887,30 @@ async function handle(msg: Message, sender: chrome.runtime.MessageSender): Promi
       await openPopup(tabId)
       return null
     }
+    case 'setTOTP':
+      return call<Item>('PUT', itemsPath + '/' + encodeURIComponent(msg.id) + '/totp', { totp: msg.totp })
+    case 'setPasskeys':
+      return setPasskeys(msg.on)
+    case 'passkeyRequest':
+      return passkeyRequest(sender, msg)
+    case 'passkeyCancel': {
+      const req = await passkeyRequestOf(msg.request)
+      if (req && req.tabId === sender.tab?.id && sender.frameId === 0) await settle(req)
+      return null
+    }
+    case 'passkeyPending': {
+      const req = await passkeyRequestOf(msg.request)
+      if (!req) throw new Failure('passkey_gone')
+      return req.view
+    }
+    case 'passkeyDecide':
+      return passkeyDecide(msg)
   }
   throw new Failure('unknown_message')
 }
 
 chrome.runtime.onMessage.addListener((msg: Message, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || msg.type === 'changed' || msg.type === 'offscreenClear' || msg.type === 'showOffer') return
+  if (sender.id !== chrome.runtime.id || msg.type === 'changed' || msg.type === 'offscreenClear' || msg.type === 'showOffer' || msg.type === 'passkeyResult') return
   handle(msg, sender).then(
     value => sendResponse({ ok: true, value: value ?? null } satisfies Reply),
     (err: unknown) => sendResponse({ ok: false, code: err instanceof Failure ? err.code : 'error', error: err instanceof Error ? err.message : String(err) } satisfies Reply),

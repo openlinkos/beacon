@@ -24,6 +24,9 @@ func TestDeviceRoutesAreFew(t *testing.T) {
 		"POST /api/v1/vault/logins",
 		"PUT /api/v1/vault/items/{id}/password",
 		"POST /api/v1/vault/items/{id}/password/compare",
+		"PUT /api/v1/vault/items/{id}/totp",
+		"POST /api/v1/vault/passkeys",
+		"POST /api/v1/vault/items/{id}/passkeys/{credential}/sign",
 	}
 	got := slices.Sorted(maps.Keys(deviceRoutes))
 	slices.Sort(want)
@@ -125,5 +128,60 @@ func TestDeviceSavesAndUpdatesLogins(t *testing.T) {
 	}
 	if code, out := d.c.do("PUT", "/api/v1/vault/items/"+mail+"/password", token, `{"password": "pw-mail-4"}`); code != 200 {
 		t.Fatalf("an old update: %d %v", code, out)
+	}
+}
+
+// A TOTP secret the extension read from a QR code on the page goes into a login the person may edit:
+// only the TOTP, never a reprompt login, recorded with via extension.
+func TestDeviceKeepsTOTP(t *testing.T) {
+	d := newDeviceEnv(t)
+	alice := &browser{c: d.c, agent: "Firefox/140"}
+	token := d.connect(t, alice)
+	acc := mustAccount(t, d.e.Store, "alice")
+	sid, _, _ := d.e.Store.CreateAccountSession(acc, time.Hour, store.SessionInfo{})
+	p, _ := d.e.Store.AccountPrincipal("alice")
+	p = unlockedIn(t, d.e.Store, p.InConsoleSession(sid))
+	add := func(in string) string {
+		t.Helper()
+		var item vault.ItemInput
+		if err := json.Unmarshal([]byte(in), &item); err != nil {
+			t.Fatal(err)
+		}
+		it, err := d.v.CreateItem(t.Context(), p, "console", item)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it.ID
+	}
+	mail := add(`{"type": "login", "name": "Mail", "login": {"username": "alice", "password": "pw-mail-1", "uris": [{"uri": "https://mail.example.com"}]}}`)
+	bank := add(`{"type": "login", "name": "Bank", "reprompt": true, "login": {"username": "alice", "password": "pw-bank-1"}}`)
+	note := add(`{"type": "note", "name": "Note", "notes": "x"}`)
+
+	uri := "otpauth://totp/Mail:alice@example.com?secret=JBSWY3DPEHPK3PXP&issuer=Mail"
+	code, out := d.c.do("PUT", "/api/v1/vault/items/"+mail+"/totp", token, `{"totp": "`+uri+`"}`)
+	if code != 200 || out["summary"].(map[string]any)["has_totp"] != true || out["login"] != nil || out["revision"] != float64(2) {
+		t.Fatalf("keeping a TOTP: %d %v", code, out)
+	}
+	r, err := d.v.Reveal(t.Context(), p, "console", mail, vault.RevealInput{})
+	if err != nil || r.Login.TOTP == nil || *r.Login.TOTP != uri || *r.Login.Password != "pw-mail-1" {
+		t.Fatalf("after it: %+v %v", r.Login, err)
+	}
+	for _, c := range []struct {
+		id, body, code string
+		status         int
+	}{
+		{bank, `{"totp": "JBSWY3DPEHPK3PXP"}`, "vault.denied", 403},
+		{note, `{"totp": "JBSWY3DPEHPK3PXP"}`, "bad_input", 400},
+		{mail, `{"totp": "not a secret!"}`, "bad_input", 400},
+		{mail, `{"totp": ""}`, "bad_input", 400},
+		{mail, `{"totp": "JBSWY3DPEHPK3PXP", "password": "x"}`, "bad_input", 400},
+	} {
+		if code, out := d.c.do("PUT", "/api/v1/vault/items/"+c.id+"/totp", token, c.body); code != c.status || out["code"] != c.code {
+			t.Errorf("%s: %d %v", c.body, code, out)
+		}
+	}
+	entries, _, _ := d.e.Store.AuditQuery(store.AuditFilter{Target: mail})
+	if !slices.ContainsFunc(entries, func(e store.AuditEntry) bool { return e.Action == "vault.item.update" && e.Via == "extension" }) {
+		t.Fatalf("the record: %+v", entries)
 	}
 }

@@ -4,8 +4,10 @@
 // needs a choice, a confirmation or the password.
 
 import { errorText, localise, t } from './i18n'
+import { sheet, withPassword } from './prompt'
+import { readQR } from '../../../frontend/src/lib/qrscan'
 import { ask, h, icon, toast } from './ui'
-import { secretsAllowed, type FillResult, type Item, type Reply, type Revealed, type State } from './types'
+import { secretsAllowed, type FillResult, type Item, type Revealed, type State } from './types'
 
 const params = new URLSearchParams(location.search)
 const inWindow = params.has('tab')
@@ -28,34 +30,7 @@ const fillablePage = (): boolean => /^https?:\/\//.test(pageURL)
 
 // ---- asking the person
 
-function sheet(build: (close: () => void) => HTMLElement): void {
-  const layer = h('div', { class: 'sheet' })
-  const close = () => layer.remove()
-  layer.append(build(close))
-  document.body.append(layer)
-  layer.querySelector<HTMLElement>('input, button.primary')?.focus()
-}
-
-function askPassword(reason: 'reauth' | 'reprompt', problem = ''): Promise<string | null> {
-  return new Promise(resolve => {
-    sheet(close => {
-      const input = h('input', { type: 'password', id: 'password', autocomplete: 'current-password', required: true })
-      const done = (v: string | null) => { close(); resolve(v) }
-      return h('form', {
-        class: 'dialog', onsubmit: (e: Event) => { e.preventDefault(); if (input.value) done(input.value) },
-      },
-      h('h2', {}, t('passwordTitle')),
-      h('p', { class: 'muted' }, t(reason === 'reauth' ? 'passwordReauth' : 'passwordReprompt')),
-      h('label', { class: 'field', for: 'password' }, h('span', {}, t('password')), input),
-      problem ? h('p', { class: 'error', role: 'alert' }, problem) : null,
-      h('div', { class: 'actions' },
-        h('button', { type: 'button', class: 'button', onclick: () => done(null) }, t('cancel')),
-        h('button', { type: 'submit', class: 'button primary' }, t('continue'))))
-    })
-  })
-}
-
-function askConfirm(text: string): Promise<boolean> {
+function askConfirm(text: string, yes = t('fillAnyway')): Promise<boolean> {
   return new Promise(resolve => {
     sheet(close => {
       const done = (v: boolean) => { close(); resolve(v) }
@@ -63,48 +38,9 @@ function askConfirm(text: string): Promise<boolean> {
         h('p', {}, text),
         h('div', { class: 'actions' },
           h('button', { type: 'button', class: 'button', onclick: () => done(false) }, t('cancel')),
-          h('button', { type: 'button', class: 'button primary', onclick: () => done(true) }, t('fillAnyway'))))
+          h('button', { type: 'button', class: 'button primary', onclick: () => done(true) }, yes)))
     })
   })
-}
-
-// withPassword runs attempt, asking for the password first for a reprompt item, and again when Beacon
-// wants a recent sign-in (then verifying it) or says the password was wrong. null: the person cancelled.
-async function withPassword<T>(item: Item, attempt: (password?: string) => Promise<Reply<T>>): Promise<T | null> {
-  let password: string | undefined
-  if (item.reprompt) {
-    const p = await askPassword('reprompt')
-    if (p === null) return null
-    password = p
-  }
-  for (let tries = 0; tries < 5; tries++) {
-    const r = await attempt(password)
-    if (r.ok) return r.value
-    if (r.code === 'vault.reauth_required') {
-      if (!(await verify())) return null
-      continue
-    }
-    if (r.code === 'vault.password_wrong' && item.reprompt) {
-      const p = await askPassword('reprompt', t('passwordWrong'))
-      if (p === null) return null
-      password = p
-      continue
-    }
-    throw r
-  }
-  return null
-}
-
-async function verify(): Promise<boolean> {
-  let problem = ''
-  for (;;) {
-    const p = await askPassword('reauth', problem)
-    if (p === null) return false
-    const r = await ask({ type: 'verify', password: p })
-    if (r.ok) return true
-    if (r.code !== 'vault.password_wrong') throw r
-    problem = t('passwordWrong')
-  }
 }
 
 function failed(err: unknown): void {
@@ -216,9 +152,15 @@ function renderConnected(st: State): void {
       searchTimer = window.setTimeout(() => void searchFor(input.value), 220)
     },
   })
+  // Reading a QR code on the page needs the browser's leave to capture the tab, which a click on the
+  // toolbar button gives (activeTab): so only in the toolbar's popup, not in a window.
+  const scan = fillablePage() && !inWindow
+    ? h('div', { class: 'scan' }, h('button', { type: 'button', class: 'button small', onclick: () => void scanPage(results, showMatches) }, icon('qr'), t('scanPage')))
+    : null
   main.replaceChildren(
     h('div', { class: 'search' }, icon('search'), input),
-    results)
+    results,
+    ...(scan ? [scan] : []))
   document.getElementById('host')!.textContent = host
   document.getElementById('host')!.title = st.user ? t('connectedAs', st.user.display_name || st.user.username) : ''
   showMatches()
@@ -239,6 +181,90 @@ function renderConnected(st: State): void {
   function showMatches(): void {
     results.replaceChildren(fillablePage() ? list(t('forThisSite'), matched, t('noMatches')) : h('p', { class: 'empty' }, t('noPage')))
   }
+}
+
+// ---- a TOTP secret from a QR code on the page
+//
+// "Scan the page for a QR code" captures what the tab shows (captureVisibleTab), reads a QR code in it
+// here, in the popup (lib/qrscan: the browser's BarcodeDetector, or the extension's own reader), and when
+// it holds an otpauth://totp/ address, offers to keep it in a login saved for the page that the person may
+// change. The picture never leaves the browser; only the address goes to Beacon, and only on a click.
+
+type Scanned = { uri: string; label: string; issuer: string }
+
+// otpauthOf reads an otpauth://totp/ address: the label and the issuer it names, and that it has a secret.
+function otpauthOf(text: string): Scanned | null {
+  const m = /^otpauth:\/\/totp\/([^?#]*)\?([^#]*)$/i.exec(text.trim())
+  if (!m) return null
+  const q = new URLSearchParams(m[2])
+  if (!/^[A-Z2-7]+=*$/i.test((q.get('secret') ?? '').replace(/\s/g, ''))) return null
+  let label = m[1]
+  try {
+    label = decodeURIComponent(m[1])
+  } catch {
+    // shown as it is
+  }
+  return { uri: text.trim(), label, issuer: q.get('issuer') ?? '' }
+}
+
+function blobOf(dataURL: string): Blob {
+  const comma = dataURL.indexOf(',')
+  const bin = atob(dataURL.slice(comma + 1))
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return new Blob([bytes], { type: /^data:([^;,]+)/.exec(dataURL)?.[1] ?? 'image/png' })
+}
+
+function scanPage(results: HTMLElement, back: () => void): Promise<void> {
+  return run(async () => {
+    const tab = await currentTab()
+    if (tab?.windowId === undefined || !tab.url || tab.url !== pageURL) {
+      toast(t('errPageChanged'), 'danger')
+      return
+    }
+    results.replaceChildren(h('p', { class: 'empty' }, t('scanReading')))
+    let shot: string
+    try {
+      shot = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' })
+    } catch {
+      back()
+      toast(t('scanNoCapture'), 'danger')
+      return
+    }
+    const text = await readQR(blobOf(shot)).catch(() => null)
+    const found = text ? otpauthOf(text) : null
+    if (!found) {
+      back()
+      toast(t(text ? 'scanNotTotp' : 'scanNothing'), 'danger')
+      return
+    }
+    showScanned(results, found, back)
+  })
+}
+
+// editable reports whether the person may change a login from the extension: edit or manage, and not a
+// login that asks for the password every time, which the console changes.
+const editable = (i: Item): boolean => (i.permission === 'edit' || i.permission === 'manage') && !i.reprompt
+
+function showScanned(results: HTMLElement, found: Scanned, back: () => void): void {
+  const targets = matched.filter(editable)
+  const keep = (item: Item) => run(async () => {
+    if (item.summary.has_totp && !(await askConfirm(t('scanReplaceConfirm', item.name), t('scanReplace')))) return
+    const r = await ask<Item>({ type: 'setTOTP', id: item.id, totp: found.uri })
+    if (!r.ok) throw r
+    toast(t('scanSaved', item.name))
+    await start()
+  })
+  results.replaceChildren(h('section', { class: 'list-section' },
+    h('h2', { class: 'section-title' }, t('scanFound')),
+    h('p', { class: 'scanned' }, h('strong', {}, found.issuer || found.label), found.issuer && found.label ? h('span', { class: 'sub' }, found.label) : null),
+    targets.length
+      ? h('ul', { class: 'items' }, ...targets.map(item => h('li', { class: 'item' },
+        h('span', { class: 'avatar', 'aria-hidden': 'true' }, (item.name.trim()[0] || '?').toUpperCase()),
+        h('div', { class: 'item-text' }, h('span', { class: 'name' }, h('strong', {}, item.name)), item.summary.username ? h('span', { class: 'sub' }, item.summary.username) : null),
+        h('button', { type: 'button', class: 'button primary small', onclick: () => void keep(item) }, item.summary.has_totp ? t('scanReplace') : t('scanKeep')))))
+      : h('p', { class: 'empty' }, t('scanNoLogin')),
+    h('div', { class: 'scan' }, h('button', { type: 'button', class: 'button small', onclick: back }, t('scanBack')))))
 }
 
 function renderNotConnected(): void {

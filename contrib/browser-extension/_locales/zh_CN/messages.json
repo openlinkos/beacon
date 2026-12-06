@@ -98,5 +98,35 @@
   "offerUpdated": { "message": "密码已更新；旧密码在条目的历史中。" },
   "offerGone": { "message": "这条提示已过期。请重新登录以再次看到它。" },
   "offerConflict": { "message": "这个登录刚刚被改动过。请在 Beacon 中更新它。" },
-  "offerFailed": { "message": "未保存：$1" }
+  "offerFailed": { "message": "未保存：$1" },
+
+  "scanPage": { "message": "扫描页面上的二维码" },
+  "scanReading": { "message": "正在读取页面…" },
+  "scanNoCapture": { "message": "浏览器不允许扩展查看这个标签页。请在该页面上打开扩展。" },
+  "scanNothing": { "message": "当前画面中没有二维码。请把它滚动到可见处后重试。" },
+  "scanNotTotp": { "message": "这个二维码里没有 otpauth://totp/ 地址。" },
+  "scanFound": { "message": "两步验证密钥" },
+  "scanKeep": { "message": "保存到这里" },
+  "scanReplace": { "message": "替换" },
+  "scanReplaceConfirm": { "message": "$1 已有 TOTP 密钥。要用这个替换吗？" },
+  "scanSaved": { "message": "已保存到 $1。请在网站上输入它的验证码以完成设置。" },
+  "scanNoLogin": { "message": "这个网站没有你可以修改的已保存登录。请先保存登录，再重新扫描。" },
+  "scanBack": { "message": "返回" },
+
+  "sectionPasskeys": { "message": "通行密钥" },
+  "passkeysToggle": { "message": "网站请求通行密钥时提供 Beacon" },
+  "passkeysHelp": { "message": "网站创建或请求通行密钥时，扩展会打开一个小窗口：把它保存到 Beacon，或用 Beacon 保管的通行密钥登录，也可以改用浏览器自己的通行密钥或安全密钥。通行密钥的私钥由 Beacon 保管并代你签名，从不离开 Beacon。每次使用都需要你在最近 15 分钟内输入过 Beacon 密码，并记入该登录的历史。开启后扩展会读取你打开的页面；Beacon 没有通行密钥的网站仍交给浏览器处理。" },
+
+  "passkeyTitle": { "message": "通行密钥" },
+  "passkeySignInTitle": { "message": "用通行密钥登录 $1" },
+  "passkeySignInHelp": { "message": "Beacon 用你选择的通行密钥为 $1 签名。它的私钥从不离开 Beacon。" },
+  "passkeyUse": { "message": "登录" },
+  "passkeySaveTitle": { "message": "为 $1 保存通行密钥" },
+  "passkeySaveHelp": { "message": "$1 请求新的通行密钥。Beacon 创建并保管它的私钥；你可以在任何连接到你的 Beacon 的浏览器中用它登录。" },
+  "passkeyWhere": { "message": "保存到" },
+  "passkeyNewLogin": { "message": "我的密码库中的新登录" },
+  "passkeySave": { "message": "保存到 Beacon" },
+  "passkeyExcluded": { "message": "Beacon 已为此网站上的这个账号保管了通行密钥。" },
+  "passkeyBrowser": { "message": "使用浏览器自己的" },
+  "passkeyGone": { "message": "这个请求已结束：页面已放弃或重新发起了请求。" }
 }
