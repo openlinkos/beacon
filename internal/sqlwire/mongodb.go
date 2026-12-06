@@ -14,6 +14,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bson"
 	"github.com/openlinkos/beacon/internal/mongowire"
+	"github.com/openlinkos/beacon/internal/scram"
 )
 
 // MongoDB, as its drivers speak it (packages bson and mongowire): over TLS when the database says so,
@@ -78,9 +79,9 @@ func (c *Conn) mongoAuth(s Server, l Login, database string) error {
 // mongoError gives an error of package mongowire this package's kind.
 func mongoError(err error, password string) error {
 	switch {
-	case errors.Is(err, mongowire.ErrAuth):
+	case errors.Is(err, mongowire.ErrAuth), errors.Is(err, scram.ErrAuth):
 		return fmt.Errorf("%w: %s", ErrSignIn, redact(err.Error(), password))
-	case errors.Is(err, mongowire.ErrProtocol), errors.Is(err, bson.ErrInvalid):
+	case errors.Is(err, mongowire.ErrProtocol), errors.Is(err, bson.ErrInvalid), errors.Is(err, scram.ErrProtocol):
 		return fmt.Errorf("%w: %s", ErrProtocol, err.Error())
 	}
 	return lost(err)
