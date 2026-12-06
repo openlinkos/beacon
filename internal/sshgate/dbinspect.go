@@ -50,6 +50,7 @@ type dbStatement struct {
 	at       time.Time
 	answered bool
 	rows     *int64
+	reply    string // a Redis reply's type and size
 	err      string
 	ms       int64
 }
@@ -83,6 +84,7 @@ type dbReading struct {
 type dbUnit struct {
 	statements []dbStatement
 	counts     []int64
+	reply      string
 	err        string
 	errAt      int
 	seen       bool
@@ -111,6 +113,32 @@ func (r *dbReading) statementIn(text []byte, prepared, own bool) {
 		r.open = u
 	default:
 		r.open.statements = append(r.open.statements, u.statements...)
+	}
+}
+
+// sent adds a statement a reader of the client found whole (a Redis command, read as it was relayed),
+// as a unit of its own; untracked says its answers can no longer be told apart from what the server
+// sends of itself (SUBSCRIBE, MONITOR, CLIENT REPLY OFF), so that neither it nor what follows waits for
+// one: they are found as they come, unanswered, and the server's bytes are no longer read.
+func (r *dbReading) sent(st dbStatement, untracked bool) {
+	if untracked && r.answers {
+		r.flush()
+		r.answers, r.server = false, false
+	}
+	r.statementIn([]byte(st.text), st.prepared, true)
+}
+
+// unanswered adds a statement no answer is asked for (a MongoDB message with moreToCome): found at once.
+func (r *dbReading) unanswered(text string) {
+	if len(bytes.TrimSpace([]byte(text))) > 0 {
+		r.found = append(r.found, dbStatement{text: text, user: r.user, database: r.database, at: r.at})
+	}
+}
+
+// replied notes what the head unit's answer was, as Redis's reply's type and size.
+func (r *dbReading) replied(reply string) {
+	if u := r.head(); u != nil {
+		u.reply, u.seen, u.last = reply, true, r.at
 	}
 }
 
@@ -200,6 +228,9 @@ func (r *dbReading) answered(u *dbUnit, answered bool) {
 		if answered && !u.last.IsZero() && !st.at.IsZero() {
 			st.ms = max(0, u.last.Sub(st.at).Milliseconds())
 		}
+		if answered && len(u.statements) == 1 {
+			st.reply = u.reply
+		}
 		switch {
 		case !answered:
 		case len(u.statements) == 1:
@@ -288,11 +319,14 @@ func cutNUL(b []byte) ([]byte, []byte, bool) {
 	return before, after, ok
 }
 
-// dbChunk is one read of the relay: from the server or the client, when.
+// dbChunk is one read of the relay: from the server or the client, when; or a statement a relay that
+// reads the client's commands itself (Redis's) found, untracked as dbReading.sent says.
 type dbChunk struct {
-	server bool
-	at     time.Time
-	b      []byte
+	server    bool
+	at        time.Time
+	b         []byte
+	stmt      *dbStatement
+	untracked bool
 }
 
 // dbTap hands a protocol reader copies of what passes through a forward, through a queue of at most
@@ -372,13 +406,37 @@ func (t *dbTap) feed(server bool, p []byte) {
 	}
 }
 
+// sent queues a statement the relay found itself, before it passes the statement's last bytes on, so
+// that the reader has it before its answer.
+func (t *dbTap) sent(st dbStatement, untracked bool) {
+	if t.off.Load() {
+		return
+	}
+	c := dbChunk{at: t.g.now(), stmt: &st, untracked: untracked}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.closed && !t.off.Load() {
+		t.q <- c
+	}
+}
+
 // run reads what is queued until the forward ends, recording the statements found.
 func (t *dbTap) run() {
 	defer close(t.done)
+	if c, ok := t.proto.(interface{ close() }); ok {
+		defer c.close()
+	}
 	r := t.proto.state()
 	for c := range t.q {
 		if r.done {
 			continue // what was queued before it stopped is let go
+		}
+		if c.stmt != nil {
+			r.at = c.at
+			r.sent(*c.stmt, c.untracked)
+			t.record(c.at, r.found)
+			r.found = nil
+			continue
 		}
 		t.read(c)
 		if len(r.found) > 0 {
@@ -489,10 +547,11 @@ func copyTapped(dst io.Writer, src io.Reader, tap *dbTap, server bool) int64 {
 	}
 }
 
-// secretLiteral finds the literal a statement sets a password with: PASSWORD 'x', PASSWORD = 'x',
-// PASSWORD('x'), MASTER_PASSWORD = 'x' and the like, SET PASSWORD FOR user = 'x', IDENTIFIED BY 'x' and
-// IDENTIFIED WITH plugin BY or AS 'x'.
-var secretLiteral = regexp.MustCompile(`(?i)(\b\w*password\s*(?:=\s*)?(?:password\s*\(\s*)?|` +
+// secretLiteral finds the literal a statement sets a password or a secret with: PASSWORD 'x', PASSWORD =
+// 'x', PASSWORD('x'), MASTER_PASSWORD = 'x', OLD_PASSWORD = N'x' and the like, SECRET = 'x' (SQL
+// Server's credentials), SET PASSWORD FOR user = 'x', IDENTIFIED BY 'x' and IDENTIFIED WITH plugin BY or
+// AS 'x'.
+var secretLiteral = regexp.MustCompile(`(?i)(\b\w*(?:password|secret)\s*(?:=\s*)?(?:password\s*\(\s*)?|` +
 	`\bpassword\s+for\s+\S+?\s*=\s*(?:password\s*\(\s*)?|` +
 	`\bidentified\s+(?:with\s+\S+\s+)?(?:by|as)\s+(?:password\s*\(\s*)?)` +
 	`([en]?'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*")`)
@@ -501,13 +560,19 @@ var secretLiteral = regexp.MustCompile(`(?i)(\b\w*password\s*(?:=\s*)?(?:passwor
 // tabs and line breaks, the literals that set passwords hidden as far as they can be told, and cut at
 // maxStatement bytes, with a marker that says how long it was.
 func sqlText(raw string) string {
+	return recordText(secretLiteral.ReplaceAllString(raw, "${1}'***'"))
+}
+
+// recordText is a statement's or a command's text as it is recorded: valid UTF-8 without control
+// characters other than tabs and line breaks, cut at maxStatement bytes with a marker that says how long
+// it was.
+func recordText(raw string) string {
 	s := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' {
 			return utf8.RuneError
 		}
 		return r
 	}, strings.ToValidUTF8(raw, string(utf8.RuneError)))
-	s = secretLiteral.ReplaceAllString(s, "${1}'***'")
 	if len(s) > maxStatement {
 		cut := maxStatement
 		for cut > 0 && !utf8.RuneStart(s[cut]) {

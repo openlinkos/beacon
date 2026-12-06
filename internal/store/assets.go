@@ -38,10 +38,14 @@ type MachineDatabase struct {
 	Kind string `json:"kind"`
 }
 
-// Database kinds a machine's port can be.
+// Database engines: the kinds a machine's port can be (PostgreSQL and MySQL), and the engines of a
+// database Beacon keeps the logins of (all of them).
 const (
-	DatabasePostgres = "postgres"
-	DatabaseMySQL    = "mysql"
+	DatabasePostgres  = "postgres"
+	DatabaseMySQL     = "mysql"
+	DatabaseSQLServer = "sqlserver"
+	DatabaseMongoDB   = "mongodb"
+	DatabaseRedis     = "redis"
 )
 
 // MaxMachineDatabases is how many database ports a machine declares at most.

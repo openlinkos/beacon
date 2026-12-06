@@ -74,6 +74,12 @@ func (g *Gate) serveDatabaseForward(ctx context.Context, nc ssh.NewChannel, who 
 		g.forwardPostgres(ctx, client, who, d)
 	case store.DatabaseMySQL:
 		g.forwardMySQL(ctx, client, who, d)
+	case store.DatabaseSQLServer:
+		g.forwardSQLServer(ctx, client, who, d)
+	case store.DatabaseMongoDB:
+		g.forwardMongo(ctx, client, who, d)
+	case store.DatabaseRedis:
+		g.forwardRedis(ctx, client, who, d)
 	}
 }
 
@@ -156,7 +162,7 @@ func (g *Gate) forwardPostgres(ctx context.Context, client *chanConn, who Actor,
 			name = l.User // PostgreSQL's own default
 		}
 		return newPostgresAnswers(l.User, name)
-	})
+	}, nil)
 }
 
 func (g *Gate) forwardMySQL(ctx context.Context, client *chanConn, who Actor, d store.Database) {
@@ -167,12 +173,7 @@ func (g *Gate) forwardMySQL(ctx context.Context, client *chanConn, who Actor, d 
 		_ = sqlwire.MyRefuse(client, 0, 2003, "HY000", "beacon: "+signInError(d, err).Error())
 		return
 	}
-	signedIn := false
-	defer func() {
-		if !signedIn {
-			_ = pending.Close()
-		}
-	}()
+	defer func() { _ = pending.Close() }() // after SignIn, the Conn it returned is closed instead
 	hello, err := pending.Greet(client)
 	if err != nil {
 		if errors.Is(err, sqlwire.ErrClient) {
@@ -189,7 +190,6 @@ func (g *Gate) forwardMySQL(ctx context.Context, client *chanConn, who Actor, d 
 	if database == "" {
 		database = d.Default
 	}
-	signedIn = true // SignIn has the pending connection from here, and closes it when it fails
 	g.forwardSignIn(ctx, client, who, d, account, database, func(_ sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
 		return pending.SignIn(sctx, hello, l, database)
 	}, func(err error) {
@@ -202,15 +202,20 @@ func (g *Gate) forwardMySQL(ctx context.Context, client *chanConn, who Actor, d 
 		return sqlwire.MyWelcome(client, hello, c)
 	}, func(l sqlwire.Login, c *sqlwire.Conn) dbProtocol {
 		return newMySQLAnswers(l.User, database, c.Caps())
-	})
+	}, nil)
 }
 
+// dbPump relays a client's bytes to the server, reading them itself (Redis's commands), the statements
+// it finds handed to tap; it returns the bytes it read once the client ends.
+type dbPump func(tap *dbTap, server io.Writer) int64
+
 // forwardSignIn opens the session of a client's connection to d as account, signs in to the server
-// (signIn), tells the client it is in (welcome) or why not (refuse), and relays the two connections,
-// read by the reader reader makes.
+// (signIn), tells the client it is in (welcome; nil: nothing to tell) or why not (refuse), and relays
+// the two connections, read by the reader reader makes; the client's bytes relayed by the pump pump
+// makes with the kept login (nil: as they come).
 func (g *Gate) forwardSignIn(ctx context.Context, client *chanConn, who Actor, d store.Database, account, database string,
 	signIn func(sqlwire.Server, sqlwire.Login) (*sqlwire.Conn, error), refuse func(error), welcome func(*sqlwire.Conn) error,
-	reader func(sqlwire.Login, *sqlwire.Conn) dbProtocol) {
+	reader func(sqlwire.Login, *sqlwire.Conn) dbProtocol, pump func(sqlwire.Login) dbPump) {
 	d, kept, err := g.dbLogin(d, account)
 	if err != nil {
 		refuse(err)
@@ -224,6 +229,10 @@ func (g *Gate) forwardSignIn(ctx context.Context, client *chanConn, who Actor, d
 	}
 	login := sqlwire.Login{User: kept.User, Password: kept.Password}
 	c, err := signIn(g.dbServer(d, who, ds.id()), login)
+	var relay dbPump
+	if err == nil && pump != nil {
+		relay = pump(login)
+	}
 	login.Password, kept.Password = "", ""
 	if err != nil {
 		err = signInError(d, err)
@@ -236,20 +245,23 @@ func (g *Gate) forwardSignIn(ctx context.Context, client *chanConn, who Actor, d
 		name = login.User
 	}
 	ds.signedIn(login.User, name)
-	if err := welcome(c); err != nil {
-		_ = c.Close()
-		ds.finish("", true)
-		return
+	if welcome != nil {
+		if err := welcome(c); err != nil {
+			_ = c.Close()
+			ds.finish("", true)
+			return
+		}
 	}
 	_ = client.SetDeadline(time.Time{})
+	proto := reader(login, c)
 	server, rest := c.Raw()
 	conns.setServer(server)
-	g.relayDatabase(ds, client, server, rest, reader(login, c))
+	g.relayDatabase(ds, client, server, rest, proto, relay)
 }
 
 // relayDatabase relays a client's connection and the server's until either ends, reading both with
-// proto, and files the session.
-func (g *Gate) relayDatabase(ds *dbSession, client, server net.Conn, rest []byte, proto dbProtocol) {
+// proto, the client's through pump when there is one, and files the session.
+func (g *Gate) relayDatabase(ds *dbSession, client, server net.Conn, rest []byte, proto dbProtocol, pump dbPump) {
 	tap := g.startCustodyTap(ds, proto)
 	if len(rest) > 0 { // what the server said after signing in, before the client asked anything
 		tap.feed(true, rest)
@@ -259,7 +271,11 @@ func (g *Gate) relayDatabase(ds *dbSession, client, server net.Conn, rest []byte
 	}
 	done := make(chan struct{})
 	go func() {
-		ds.s.in.Add(copyTapped(server, client, tap, false))
+		if pump != nil {
+			ds.s.in.Add(pump(tap, server))
+		} else {
+			ds.s.in.Add(copyTapped(server, client, tap, false))
+		}
 		closeWrite(server)
 		close(done)
 	}()

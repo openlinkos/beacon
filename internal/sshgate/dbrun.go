@@ -1,7 +1,9 @@
 package sshgate
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -11,14 +13,17 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/openlinkos/beacon/internal/bson"
+	"github.com/openlinkos/beacon/internal/resp"
 	"github.com/openlinkos/beacon/internal/sqlwire"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
 // One statement on a database Beacon keeps the login of, for run_command with a database (MCP), POST
-// /api/v1/databases/{name}/run (REST) and the console's SQL page: Beacon opens a connection of its own
-// as the account, runs the statement over the simple protocol, and answers with its columns, its rows
-// (as text; null as null), how many rows it returned or affected, and the server's error. The connection
+// /api/v1/databases/{name}/run (REST) and the console's Run panel: Beacon opens a connection of its own
+// as the account, runs the statement (a SQL statement or batch; for MongoDB a command document, for Redis
+// a command line), and answers with its columns and its rows (as text; null as null), or for MongoDB and
+// Redis its reply as JSON, how many rows it returned or affected, and the server's error. The connection
 // is a session of its own (dbsession.go): a transaction does not outlive the statement.
 //
 // The result is kept as the statement's output, on the session's recording and in its transcript, up to
@@ -60,6 +65,8 @@ type SQLResult struct {
 	Name            string               `json:"database_name,omitempty"`
 	Columns         []sqlwire.Column     `json:"columns,omitempty"`
 	Rows            [][]*string          `json:"rows,omitempty"`
+	Reply           json.RawMessage      `json:"reply,omitempty"`
+	ReplyType       string               `json:"reply_type,omitempty"`
 	RowCount        int64                `json:"row_count"`
 	Tag             string               `json:"tag,omitempty"`
 	Truncated       bool                 `json:"truncated,omitempty"`
@@ -120,6 +127,9 @@ func (g *Gate) RunSQL(ctx context.Context, who Actor, name string, in SQLInput) 
 	if database == "" {
 		database = d.Default
 	}
+	if database == "" && d.Engine == store.DatabaseMongoDB {
+		database = "admin"
+	}
 	qctx, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
 	var mu sync.Mutex
@@ -132,7 +142,14 @@ func (g *Gate) RunSQL(ctx context.Context, who Actor, name string, in SQLInput) 
 		}
 		mu.Unlock()
 	}
-	ds, err := g.openDBSession(who, d, account, short(sqlText(stmt), 200), terminate)
+	recorded := sqlText(stmt) // the statement as its record keeps it, secrets out
+	switch d.Engine {
+	case store.DatabaseRedis:
+		recorded = recordText(redisRecordLine(stmt))
+	case store.DatabaseMongoDB:
+		recorded = recordText(mongoRecordJSON(stmt))
+	}
+	ds, err := g.openDBSession(who, d, account, short(recorded, 200), terminate)
 	if err != nil {
 		return SQLResult{}, err
 	}
@@ -152,12 +169,23 @@ func (g *Gate) RunSQL(ctx context.Context, who Actor, name string, in SQLInput) 
 		database = login.User
 	}
 	ds.signedIn(login.User, database)
+	if d.Engine == store.DatabaseSQLServer && c.Database() != "" {
+		database = c.Database()
+		ds.signedIn(login.User, database)
+	}
+	lim := sqlwire.Limits{Rows: keptSQLRows, Bytes: maxText}
+	if jsonReply(d.Engine) { // what the answer holds is what is kept: a reply is cut as a whole
+		lim = sqlwire.Limits{Rows: rows, Bytes: maxSQLAnswer}
+	}
 	started := g.now()
-	res, qerr := c.Query(qctx, stmt, sqlwire.Limits{Rows: keptSQLRows, Bytes: maxText})
+	res, qerr := c.Query(qctx, stmt, lim)
 	ms := g.since(started)
 	terminate() // the connection is the statement's alone
 	out := SQLResult{Database: d.Name, Account: account, Name: database, Ms: ms, Session: ds.id()}
 	f := dbStatement{text: stmt, at: started, ms: ms, answered: qerr == nil}
+	if jsonReply(d.Engine) {
+		f.text = recorded
+	}
 	var text string
 	switch {
 	case qerr != nil && errors.Is(qerr, context.DeadlineExceeded):
@@ -175,9 +203,20 @@ func (g *Gate) RunSQL(ctx context.Context, who Actor, name string, in SQLInput) 
 		out.Note = text[3:]
 	default:
 		out.Columns, out.RowCount, out.Tag, out.Error = res.Columns, res.RowCount, res.Tag, res.Error
-		if res.Error != nil { // one line, as a record's error is
-			f.err = strings.Join(strings.Fields(res.Error.Code+" "+res.Error.Message), " ")
-		} else {
+		out.Reply, out.ReplyType = res.Reply, res.ReplyType
+		switch {
+		case res.Error != nil: // one line, as a record's error is
+			f.err = strings.Join(strings.Fields(res.Error.Code+" "+res.Error.State+" "+res.Error.Message), " ")
+			if d.Engine != store.DatabaseMongoDB && d.Engine != store.DatabaseSQLServer {
+				f.err = strings.Join(strings.Fields(res.Error.Code+" "+res.Error.Message), " ")
+			}
+		case d.Engine == store.DatabaseRedis:
+			f.reply = res.ReplyType
+			if res.RowCount > 1 || strings.HasPrefix(res.ReplyType, "array") || strings.HasPrefix(res.ReplyType, "set") || strings.HasPrefix(res.ReplyType, "map") {
+				n := res.RowCount
+				f.rows = &n
+			}
+		default:
 			n := res.RowCount
 			f.rows = &n
 		}
@@ -186,7 +225,19 @@ func (g *Gate) RunSQL(ctx context.Context, who Actor, name string, in SQLInput) 
 	out.Command = ds.statement(f, text)
 	rec := ds.finish("", true)
 	out.RecordingState, out.TranscriptState = rec.RecordingState, rec.TranscriptState
-	if qerr == nil {
+	if qerr == nil && jsonReply(d.Engine) {
+		out.Truncated = res.Truncated
+		if out.Truncated {
+			out.Next = "the answer holds part of the reply (" + strconv.Itoa(rows) + " elements or documents, " + strconv.Itoa(maxSQLAnswer>>10) +
+				" KiB at most), and so does the command's output: narrow the command for the rest"
+			if d.Engine == store.DatabaseMongoDB {
+				out.Next += " (filter, limit and skip, or a projection; batchSize for more of a cursor's documents)"
+			} else {
+				out.Next += " (SCAN with COUNT, LRANGE and ZRANGE with a range, HSCAN)"
+			}
+		}
+	}
+	if qerr == nil && !jsonReply(d.Engine) {
 		out.Rows, out.Truncated = answerRows(res.Rows, rows)
 		out.Truncated = out.Truncated || res.Truncated
 		if out.Truncated {
@@ -249,7 +300,21 @@ func cell(v *string) string {
 // keeps to maxText bytes.
 func renderResult(res sqlwire.Result) string {
 	if res.Error != nil {
-		return "ERROR " + strings.TrimSpace(res.Error.Code+" "+res.Error.Message)
+		return "ERROR " + strings.TrimSpace(res.Error.Code+" "+res.Error.State+" "+res.Error.Message)
+	}
+	if res.Reply != nil { // a reply, as indented JSON
+		var b bytes.Buffer
+		if json.Indent(&b, res.Reply, "", "  ") != nil || b.Len() > maxText {
+			b.Reset()
+			b.Write(res.Reply)
+		}
+		if res.ReplyType != "" {
+			b.WriteString("\n(" + res.ReplyType + ")")
+		}
+		if res.Truncated {
+			b.WriteString("\n… [beacon: the reply is cut here]")
+		}
+		return b.String()
 	}
 	var b strings.Builder
 	if len(res.Columns) > 0 {
@@ -314,4 +379,34 @@ func renderResult(res sqlwire.Result) string {
 		return res.Tag
 	}
 	return fmt.Sprintf("OK, %d rows affected", res.RowCount)
+}
+
+// jsonReply reports whether an engine's replies are JSON (MongoDB's, Redis's) rather than rows.
+func jsonReply(engine string) bool {
+	return engine == store.DatabaseMongoDB || engine == store.DatabaseRedis
+}
+
+// redisRecordLine is a Redis command line as its record keeps it (redisRecord); a line redis-cli would
+// not read, as it is.
+func redisRecordLine(line string) string {
+	words, err := resp.Split(line)
+	if err != nil || len(words) == 0 {
+		return line
+	}
+	args := make([]redisArg, len(words))
+	for i, w := range words {
+		args[i] = redisArg{b: []byte(w), size: len(w)}
+	}
+	text, _ := redisRecord(args)
+	return text
+}
+
+// mongoRecordJSON is a MongoDB command, as JSON, as its record keeps it (mongoRecord); one that does not
+// read, its first 200 characters.
+func mongoRecordJSON(cmd string) string {
+	doc, err := bson.FromExtendedJSON(cmd)
+	if err != nil {
+		return short(cmd, 200)
+	}
+	return mongoRecord(doc, 0)
 }
