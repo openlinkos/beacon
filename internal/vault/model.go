@@ -55,12 +55,14 @@ type URI struct {
 	Match string `json:"match,omitempty"`
 }
 
-// Login is a login's fields. Password and TOTP are secrets.
+// Login is a login's fields. Password and TOTP are secrets. Passkeys are kept without their private
+// keys, which an item's content never holds (passkeys.go).
 type Login struct {
-	Username *string `json:"username,omitempty"`
-	Password *string `json:"password,omitempty"`
-	TOTP     *string `json:"totp,omitempty"`
-	URIs     []URI   `json:"uris,omitempty"`
+	Username *string   `json:"username,omitempty"`
+	Password *string   `json:"password,omitempty"`
+	TOTP     *string   `json:"totp,omitempty"`
+	URIs     []URI     `json:"uris,omitempty"`
+	Passkeys []Passkey `json:"passkeys,omitempty"`
 }
 
 // Card is a payment card's fields. Number and code are secrets.
@@ -141,6 +143,8 @@ type Summary struct {
 	HeaderName   string `json:"header_name,omitempty"`
 	HasPassword  bool   `json:"has_password,omitempty"`
 	HasTOTP      bool   `json:"has_totp,omitempty"`
+	// Passkeys are a login's passkeys as a list names them: for which site and which account.
+	Passkeys []PasskeySummary `json:"passkeys,omitempty"`
 }
 
 func str(p *string) string {
@@ -166,6 +170,9 @@ func summarise(typ string, c *Content) Summary {
 			s.URIs = slices.Clone(c.Login.URIs)
 			s.HasPassword = str(c.Login.Password) != ""
 			s.HasTOTP = str(c.Login.TOTP) != ""
+			for _, k := range c.Login.Passkeys {
+				s.Passkeys = append(s.Passkeys, PasskeySummary{CredentialID: k.CredentialID, RPID: k.RPID, UserName: k.UserName})
+			}
 		}
 	case TypeCard:
 		if c.Card != nil {
@@ -213,7 +220,7 @@ func withoutSecrets(c Content) Content {
 		out.Fields = append(out.Fields, f)
 	}
 	if c.Login != nil {
-		out.Login = &Login{Username: c.Login.Username, URIs: c.Login.URIs}
+		out.Login = &Login{Username: c.Login.Username, URIs: c.Login.URIs, Passkeys: c.Login.Passkeys}
 	}
 	if c.Card != nil {
 		cc := *c.Card
@@ -380,6 +387,9 @@ func (s *Service) validate(typ string, c *Content) error {
 			uris = append(uris, u)
 		}
 		login.URIs = uris
+		if err := validPasskeys(login.Passkeys); err != nil {
+			return err
+		}
 		c.Login = login
 	case TypeCard:
 		if card == nil {
