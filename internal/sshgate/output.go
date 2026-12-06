@@ -20,8 +20,11 @@ import (
 // command in a pod's) is its sealed transcript's stdout and stderr; a line typed at a Telnet device's
 // prompt, or a shell command the shell integration delimited, is the transcript's command with its
 // output; any other shell command is what the recording shows from where it starts to where the
-// session's next command starts. A SQL statement sent through a forward has no output on record. Nothing
-// is copied into the store: when the session's files are pruned, its output goes with them.
+// session's next command starts. A SQL statement on a database Beacon keeps the login of has its output
+// in its session's transcript: the result Beacon showed, for a statement Beacon ran, or the line saying
+// what came of it, for one the caller's own client sent. A SQL statement sent through a forward to a
+// machine's port has no output on record. Nothing is copied into the store: when the session's files are
+// pruned, its output goes with them.
 
 // Errors of the readers of a record's evidence.
 var (
@@ -108,7 +111,7 @@ func (g *Gate) commandOutput(ctx context.Context, c store.CommandRecord, r store
 		Run: c.Run, Reason: c.Reason, Source: SourceNone, Offset: offset, At: c.Offset, Replay: replay}
 	text, note := "", ""
 	switch {
-	case c.Kind == store.KindSQL:
+	case c.Kind == store.KindSQL && r.Kind != KindDatabase:
 		out.Stream, out.Note = StreamOutput, "a SQL statement has no output on record: Beacon records the statements sent through a forward, not what the database answered"
 		return out, nil
 	case r.Ended.IsZero():
@@ -117,6 +120,15 @@ func (g *Gate) commandOutput(ctx context.Context, c store.CommandRecord, r store
 	}
 	t := g.transcript(ctx, r, "")
 	switch {
+	case c.Kind == store.KindSQL: // a statement on a database Beacon keeps the login of
+		out.Stream = StreamOutput
+		tc, ok := matchCommand(t.Commands, c)
+		if !ok {
+			out.Note = "the session's transcript does not hold this statement (" + string(t.TranscriptState) + "; it keeps the first 1000 statements); its record stands"
+			return out, nil
+		}
+		out.Source, text, out.Truncated = SourceTranscript, tc.Output, t.Truncated
+		note = "the result as Beacon showed it, for a statement it ran; for one a client sent through the SSH channel, what came of it (rows or error, and time)"
 	case len(t.Commands) > 0 && (c.Kind == "shell" || r.Protocol == store.ProtocolTelnet):
 		if tc, ok := matchCommand(t.Commands, c); ok {
 			out.Stream, out.Source, text = StreamOutput, SourceTranscript, tc.Output

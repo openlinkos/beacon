@@ -182,7 +182,7 @@ func (s *session) start(kind, command string) error {
 	if metadataOnlyRecording(kind) {
 		rec.RecordingState = store.EvidenceMetadataOnly
 	}
-	if commandKind(kind) || (kind == "shell" && pty) {
+	if commandKind(kind) || (kind == "shell" && pty) || kind == KindDatabase {
 		rec.TranscriptState = store.EvidenceCapturing
 	}
 
@@ -197,6 +197,9 @@ func (s *session) start(kind, command string) error {
 	title := fmt.Sprintf("%s on %s", rec.Agent, rec.Machine)
 	if rec.Cluster != "" {
 		title = fmt.Sprintf("%s in pod %s/%s on cluster %s", rec.Agent, rec.Namespace, rec.Pod, rec.Cluster)
+	}
+	if db, ok := store.TargetDatabase(rec.Machine); ok {
+		title = fmt.Sprintf("%s on database %s as %s", rec.Agent, db, rec.Account)
 	}
 	if rec.Protocol == store.ProtocolTelnet {
 		title += " over Telnet"
@@ -567,6 +570,11 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 		t.raw = raw
 		t.Stdin, t.Stdout, t.Stderr = clean(stdin), clean(raw), clean(stderr)
 		t.Commands, rec.Commands = ran, len(ran)
+	} else if rec.Kind == KindDatabase { // its statements, each with what came of it
+		t.Commands, rec.Commands = ran, len(ran)
+		if rec.Database != nil {
+			rec.Commands = rec.Database.Statements
+		}
 	}
 	t.Truncated = t.textTruncated || cast.truncated()
 	if rec.TranscriptState != store.EvidenceMetadataOnly {
@@ -593,6 +601,9 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 	}
 	if rec.Protocol == store.ProtocolTelnet {
 		action = "telnet_" + rec.Kind
+	}
+	if _, ok := store.TargetDatabase(rec.Machine); ok {
+		action = "database_session"
 	}
 	if !reachedTarget {
 		action += "_refused"
