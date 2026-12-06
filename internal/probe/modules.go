@@ -6,23 +6,24 @@
 // services people run beside their websites: Redis, PostgreSQL, MySQL, MongoDB, MQTT and SMTP, each
 // spoken with the standard library alone (services.go and a file per service), a gRPC server's
 // standard health service (grpc.go), a container on the probe's own host (docker.go), and RabbitMQ,
-// Kafka, Microsoft SQL Server, SNMP, RADIUS and game servers (a file each), again by hand.
+// Kafka, Microsoft SQL Server, SNMP, RADIUS and game servers (a file each), again by hand; and a page
+// loaded in a real browser the probe is given, driven over the DevTools protocol (browser.go, cdp.go).
 //
 // The module file is the Blackbox Exporter's format for the http, tcp and icmp probers (the subset this
 // package implements; anything else is an error rather than silently ignored), plus Beacon's dns,
-// registry, git, rdap, service, grpc, docker, rabbitmq, kafka, sqlserver, snmp, radius and game probers
-// and a few fields of its own (json_query, max_redirects).
+// registry, git, rdap, service, grpc, docker, rabbitmq, kafka, sqlserver, snmp, radius, game and
+// browser probers and a few fields of its own (json_query, max_redirects).
 //
 // Monitors compile to modules (package monitor). A module that uses a prober or a field added after the
 // first probe protocol is of a later protocol (Module.Protocol): 2 for ping, DNS and the HTTP and TCP
 // options, 3 for the service probers, 4 for grpc and docker, 5 for HTTP through a proxy, with a client
 // certificate or a CA of its own, with OAuth 2 and with NTLM (transport.go, oauth2.go, ntlm.go), for a
-// MongoDB sign-in or command of its own, and for the rabbitmq, kafka, sqlserver, snmp, radius and game probers. The
-// gateway hands it, and the targets that use it, only to a probe that asks with that protocol or a later one
-// (?protocol=5), so that an older probe, which refuses a module file with fields it does not know or
-// skips a module of a prober it does not know, keeps checking everything else and reports no failure
-// for what it cannot check. A probe of this version reads each module on its own (ParseModulesLenient)
-// and skips one it cannot read.
+// MongoDB sign-in or command of its own, and for the rabbitmq, kafka, sqlserver, snmp, radius and game
+// probers, 6 for browser. The gateway hands it, and the targets that use it, only to a probe that asks
+// with that protocol or a later one (?protocol=6), so that an older probe, which refuses a module file
+// with fields it does not know or skips a module of a prober it does not know, keeps checking
+// everything else and reports no failure for what it cannot check. A probe of this version reads each
+// module on its own (ParseModulesLenient) and skips one it cannot read.
 package probe
 
 import (
@@ -40,7 +41,7 @@ import (
 
 // Probers are the kinds of check.
 var Probers = []string{"http", "tcp", "icmp", "dns", "registry", "git", "rdap", "redis", "postgres", "mysql", "mongodb", "mqtt", "smtp",
-	"grpc", "docker", "rabbitmq", "kafka", "sqlserver", "snmp", "radius", "game"}
+	"grpc", "docker", "rabbitmq", "kafka", "sqlserver", "snmp", "radius", "game", "browser"}
 
 // LegacyProbers are the probers of the first probe protocol, which every probe understands.
 var LegacyProbers = []string{"http", "tcp", "registry", "git", "rdap"}
@@ -56,9 +57,12 @@ var FourthProbers = []string{"grpc", "docker"}
 // brokers, Microsoft SQL Server, an SNMP agent, a RADIUS server and a game server.
 var FifthProbers = []string{"rabbitmq", "kafka", "sqlserver", "snmp", "radius", "game"}
 
+// SixthProbers are the probers of the sixth probe protocol: a page in a real browser.
+var SixthProbers = []string{"browser"}
+
 // Protocol is the newest probe protocol this package speaks: a probe asks the gateway for its modules
 // and targets with ?protocol=Protocol.
-const Protocol = 5
+const Protocol = 6
 
 // Modules are the named ways to probe a target.
 type Modules struct {
@@ -96,6 +100,10 @@ type Module struct {
 	SNMP      SNMPModule     `yaml:"snmp,omitempty"`
 	RADIUS    RADIUSModule   `yaml:"radius,omitempty"`
 	Game      GameModule     `yaml:"game,omitempty"`
+
+	// Protocol 6: a page in a real browser. Which browser the probe drives is its operator's choice
+	// (Prober.Browser), never a module's.
+	Browser BrowserModule `yaml:"browser,omitempty"`
 }
 
 // IPConfig chooses the address family: ip4 or ip6 (default ip6, as in the Blackbox Exporter), with or
@@ -450,6 +458,60 @@ type GameModule struct {
 // GameProtocols are the game query protocols a game probe speaks.
 var GameProtocols = []string{"minecraft", "source"}
 
+// BrowserModule loads the target, an http:// or https:// URL, in a real browser (browser.go) and
+// wants the main document's status to be one of ValidStatusCodes (any 2xx without them), the page to
+// load within the timeout and, with Keyword (a regular expression), the page's text once its scripts
+// ran to match it (with KeywordAbsent, not to). ViewportWidth and ViewportHeight size the page (1280 by
+// 720 when left out); TLSConfig can skip the certificate check (insecure_skip_verify alone).
+type BrowserModule struct {
+	ValidStatusCodes []int      `yaml:"valid_status_codes,omitempty"`
+	Keyword          string     `yaml:"keyword,omitempty"`
+	KeywordAbsent    bool       `yaml:"keyword_absent,omitempty"`
+	ViewportWidth    int        `yaml:"viewport_width,omitempty"`
+	ViewportHeight   int        `yaml:"viewport_height,omitempty"`
+	TLSConfig        *TLSConfig `yaml:"tls_config,omitempty"`
+
+	keyword *regexp.Regexp
+}
+
+// The viewport a browser probe gives a page: its size when the module names none, and the bounds.
+const (
+	DefaultViewportWidth  = 1280
+	DefaultViewportHeight = 720
+	MinViewport           = 200
+	MaxViewportWidth      = 1920
+	MaxViewportHeight     = 1080
+)
+
+// check checks a browser module and compiles its keyword.
+func (b *BrowserModule) check() error {
+	b.keyword = nil
+	if b.Keyword != "" {
+		re, err := regexp.Compile(b.Keyword)
+		if err != nil {
+			return fmt.Errorf("browser.keyword %q: %w", b.Keyword, err)
+		}
+		b.keyword = re
+	} else if b.KeywordAbsent {
+		return errors.New("browser.keyword_absent needs browser.keyword")
+	}
+	for _, c := range b.ValidStatusCodes {
+		if c < 100 || c > 599 {
+			return fmt.Errorf("browser.valid_status_codes: %d is not an HTTP status", c)
+		}
+	}
+	if w := b.ViewportWidth; w != 0 && (w < MinViewport || w > MaxViewportWidth) {
+		return fmt.Errorf("browser.viewport_width: between %d and %d", MinViewport, MaxViewportWidth)
+	}
+	if h := b.ViewportHeight; h != 0 && (h < MinViewport || h > MaxViewportHeight) {
+		return fmt.Errorf("browser.viewport_height: between %d and %d", MinViewport, MaxViewportHeight)
+	}
+	if b.TLSConfig.fifth() {
+		return errors.New("browser.tls_config: insecure_skip_verify alone; the browser checks certificates against its own roots")
+	}
+	return nil
+}
+
 // Duration is a time.Duration written as "20s" in YAML.
 type Duration time.Duration
 
@@ -472,10 +534,12 @@ func (d Duration) IsZero() bool { return d == 0 }
 // Protocol is the probe protocol a probe needs to run the module: 1 for what every probe knows, 2 for a
 // prober or a field added with ping and DNS, 3 for a service prober, 4 for grpc and docker, 5 for an
 // HTTP proxy, client certificate, CA, server name, OAuth 2 or NTLM, an MQTT topic, a MongoDB sign-in,
-// command or JSON query, and for the fifth protocol's probers.
+// command or JSON query, and for the fifth protocol's probers, 6 for the browser prober.
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
+	case slices.Contains(SixthProbers, m.Prober):
+		return 6
 	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.NTLM != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober), m.MQTT.Topic != "", m.MongoDB.fifth(),
 		m.DNS.QueryType == "CAA", m.DNS.QueryType == "SOA":
 		return 5
@@ -662,6 +726,9 @@ func (m *Module) check() error {
 		return err
 	}
 	if err := m.checkFifthProbers(); err != nil {
+		return err
+	}
+	if err := m.Browser.check(); err != nil {
 		return err
 	}
 	if m.HTTP.Method == "" {
