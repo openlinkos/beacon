@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+
+	"github.com/openlinkos/beacon/internal/tds"
 )
 
 // ---- sqlserver
@@ -27,62 +29,62 @@ type tdsFake struct {
 
 func (f tdsFake) serve(c net.Conn) {
 	rd := bufio.NewReader(c)
-	srv := &tdsConn{w: c, r: rd, size: tdsPacketSize}
-	pre, err := srv.read(tdsPrelogin)
+	srv := &tds.Conn{W: c, R: rd, Size: tds.PacketSize}
+	pre, err := srv.Read(tds.TypePrelogin)
 	if err != nil {
 		return
 	}
-	opts, err := tdsPreloginOptions(pre)
+	opts, err := tds.PreloginOptions(pre)
 	if err != nil || len(opts[0x01]) != 1 {
 		return
 	}
 	ask, reply := opts[0x01][0], f.encrypt
-	if ask == tdsEncryptOn && f.encrypt != tdsEncryptNotSup {
-		reply = tdsEncryptOn
+	if ask == tds.EncryptOn && f.encrypt != tds.EncryptNotSup {
+		reply = tds.EncryptOn
 	}
-	if srv.send(tdsReply, tdsPreloginBody(reply)) != nil {
+	if srv.Send(tds.TypeReply, tds.PreloginBody(reply)) != nil {
 		return
 	}
-	mode, err := tdsSettle(ask, reply)
+	mode, err := tds.Settle(ask, reply)
 	if err != nil {
 		return
 	}
-	if mode != tdsPlain {
-		tc, err := tdsTLS(context.Background(), c, rd, false, f.tls)
+	if mode != tds.Plain {
+		tc, err := tds.Handshake(context.Background(), c, rd, false, f.tls)
 		if err != nil {
 			return
 		}
-		srv.w, srv.r = tc, tc
+		srv.W, srv.R = tc, tc
 	}
-	login, err := srv.read(tdsLogin7)
+	login, err := srv.Read(tds.TypeLogin7)
 	if err != nil {
 		return
 	}
-	if mode == tdsLoginOnly {
-		srv.w, srv.r = c, rd
+	if mode == tds.LoginOnly {
+		srv.W, srv.R = c, rd
 	}
 	user, password, database := tdsFakeLogin(login)
 	switch {
 	case user != "probe" || password != f.password:
-		_ = srv.send(tdsReply, tdsJoin(tdsErr(18456, "Login failed for user '"+user+"'."), tdsDone(2)))
+		_ = srv.Send(tds.TypeReply, tdsJoin(tdsErr(18456, "Login failed for user '"+user+"'."), tdsDone(2)))
 		return
 	case database == "missing":
-		_ = srv.send(tdsReply, tdsJoin(tdsErr(4060, `Cannot open database "missing" requested by the login. The login failed.`),
+		_ = srv.Send(tds.TypeReply, tdsJoin(tdsErr(4060, `Cannot open database "missing" requested by the login. The login failed.`),
 			tdsErr(18456, "Login failed for user 'probe'."), tdsDone(2)))
 		return
 	}
 	size := f.size
 	if size == 0 {
-		size = tdsPacketSize
+		size = tds.PacketSize
 	}
-	_ = srv.send(tdsReply, tdsJoin(tdsEnvPacketSize(size), tdsTok(0xab, tdsErrBody(5701, "Changed database context to 'master'.")),
+	_ = srv.Send(tds.TypeReply, tdsJoin(tdsEnvPacketSize(size), tdsTok(0xab, tdsErrBody(5701, "Changed database context to 'master'.")),
 		tdsLoginAck(), tdsDone(0)))
 	for {
-		batch, err := srv.read(tdsBatch)
+		batch, err := srv.Read(tds.TypeBatch)
 		if err != nil || len(batch) < 22 {
 			return
 		}
-		_ = srv.send(tdsReply, tdsFakeAnswer(fromUCS2(batch[22:])))
+		_ = srv.Send(tds.TypeReply, tdsFakeAnswer(tds.FromUCS2(batch[22:])))
 	}
 }
 
@@ -97,7 +99,7 @@ func tdsFakeLogin(b []byte) (user, password, database string) {
 		c ^= 0xa5
 		pw[i] = c<<4 | c>>4
 	}
-	return fromUCS2(field(1)), fromUCS2(pw), fromUCS2(field(8))
+	return tds.FromUCS2(field(1)), tds.FromUCS2(pw), tds.FromUCS2(field(8))
 }
 
 // tdsFakeAnswer answers a batch by what it asks.
@@ -110,7 +112,7 @@ func tdsFakeAnswer(q string) []byte {
 	case q == "SELECT 1", strings.HasPrefix(q, "SELECT 1 --"):
 		return tdsJoin(tdsCols(intn), intRow(1), tdsDone(0x10))
 	case q == "SELECT N'ok'":
-		s := ucs2("ok")
+		s := tds.UCS2("ok")
 		return tdsJoin(tdsCols(nvarchar, intn), row(append(binary.LittleEndian.AppendUint16(nil, uint16(len(s))), s...)...),
 			intRow(2), tdsDone(0x10))
 	case q == "SELECT price":
@@ -118,7 +120,7 @@ func tdsFakeAnswer(q string) []byte {
 	case q == "SELECT -0.05":
 		return tdsJoin(tdsCols([]byte{0x6a, 5, 10, 2}), row(5, 0, 5, 0, 0, 0), tdsDone(0x10))
 	case q == "SELECT note":
-		s := ucs2("a long note")
+		s := tds.UCS2("a long note")
 		plp := binary.LittleEndian.AppendUint64(nil, uint64(len(s)))
 		plp = binary.LittleEndian.AppendUint32(plp, 4)
 		plp = append(plp, s[:4]...)
@@ -153,14 +155,14 @@ func tdsTok(kind byte, body []byte) []byte {
 }
 
 func tdsBVarchar(s string) []byte {
-	return append([]byte{byte(len(utf16.Encode([]rune(s))))}, ucs2(s)...)
+	return append([]byte{byte(len(utf16.Encode([]rune(s))))}, tds.UCS2(s)...)
 }
 
 func tdsErrBody(number int32, msg string) []byte {
 	b := binary.LittleEndian.AppendUint32(nil, uint32(number))
 	b = append(b, 1, 14)
 	b = binary.LittleEndian.AppendUint16(b, uint16(len(utf16.Encode([]rune(msg)))))
-	b = append(b, ucs2(msg)...)
+	b = append(b, tds.UCS2(msg)...)
 	b = append(b, tdsBVarchar("fake")...)
 	b = append(b, tdsBVarchar("")...)
 	return binary.LittleEndian.AppendUint32(b, 1)
@@ -200,9 +202,9 @@ func TestSQLServer(t *testing.T) {
 	cfg, pool := fakeTLS(t)
 	dir := secretsWith(t, "s3cret")
 	p := &Prober{SecretsDir: dir, RootCAs: pool}
-	off := serveFake(t, tdsFake{encrypt: tdsEncryptOff, tls: cfg, password: "s3cret"}.serve)
-	notSup := serveFake(t, tdsFake{encrypt: tdsEncryptNotSup, password: "s3cret"}.serve)
-	req := serveFake(t, tdsFake{encrypt: tdsEncryptReq, tls: cfg, password: "s3cret", size: 512}.serve)
+	off := serveFake(t, tdsFake{encrypt: tds.EncryptOff, tls: cfg, password: "s3cret"}.serve)
+	notSup := serveFake(t, tdsFake{encrypt: tds.EncryptNotSup, password: "s3cret"}.serve)
+	req := serveFake(t, tdsFake{encrypt: tds.EncryptReq, tls: cfg, password: "s3cret", size: 512}.serve)
 	login := func(query, expect string) Module {
 		return Module{Prober: "sqlserver", SQLServer: SQLModule{Username: "probe", PasswordFile: "pw", Database: "shop", Query: query, Expect: expect}}
 	}
@@ -306,9 +308,9 @@ func TestSQLServer(t *testing.T) {
 	}
 	// a server that stops answering during the TLS handshake
 	stalls := serveFake(t, func(c net.Conn) {
-		srv := &tdsConn{w: c, r: bufio.NewReader(c), size: tdsPacketSize}
-		if _, err := srv.read(tdsPrelogin); err == nil {
-			_ = srv.send(tdsReply, tdsPreloginBody(tdsEncryptReq))
+		srv := &tds.Conn{W: c, R: bufio.NewReader(c), Size: tds.PacketSize}
+		if _, err := srv.Read(tds.TypePrelogin); err == nil {
+			_ = srv.Send(tds.TypeReply, tds.PreloginBody(tds.EncryptReq))
 			_, _ = io.Copy(io.Discard, c)
 		}
 	})
@@ -328,25 +330,25 @@ func TestSQLServerPieces(t *testing.T) {
 			t.Errorf("%+v: %v", m.SQLServer, err)
 		}
 	}
-	b := tdsLogin("probe", "pä55", "shop", "db.example.com")
+	b := tds.Login("beacon-probe", "probe", "pä55", "shop", "db.example.com")
 	if user, pw, db := tdsFakeLogin(b); user != "probe" || pw != "pä55" || db != "shop" || int(binary.LittleEndian.Uint32(b)) != len(b) {
 		t.Errorf("LOGIN7: %q %q %q", user, pw, db)
 	}
-	if strings.Contains(string(b), string(ucs2("pä55"))) {
+	if strings.Contains(string(b), string(tds.UCS2("pä55"))) {
 		t.Error("the password is in LOGIN7 as it is")
 	}
 	for in, want := range map[string]string{"\x01\x39\x30\x00\x00": "123.45", "\x00\x05\x00\x00\x00": "-0.05", "\x01\x07": "0.07"} {
-		if got := tdsDecimal([]byte(in), 2); got != want {
+		if got := tds.Decimal([]byte(in), 2); got != want {
 			t.Errorf("decimal %x: %s, want %s", in, got, want)
 		}
 	}
-	if got := tdsDecimal([]byte{1, 42}, 0); got != "42" {
+	if got := tds.Decimal([]byte{1, 42}, 0); got != "42" {
 		t.Errorf("decimal without a scale: %s", got)
 	}
-	if _, err := tdsPreloginEncryption([]byte{0x01, 0x00, 0x06}); err == nil {
+	if _, err := tds.PreloginEncryption([]byte{0x01, 0x00, 0x06}); err == nil {
 		t.Error("a PRELOGIN answer cut short")
 	}
-	if _, err := tdsSettle(tdsEncryptOff, 7); err == nil {
+	if _, err := tds.Settle(tds.EncryptOff, 7); err == nil {
 		t.Error("an encryption PRELOGIN does not define")
 	}
 }

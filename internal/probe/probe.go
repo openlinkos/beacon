@@ -17,7 +17,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/bson"
 	"github.com/openlinkos/beacon/internal/exercise"
+	"github.com/openlinkos/beacon/internal/mongowire"
+	"github.com/openlinkos/beacon/internal/resp"
+	"github.com/openlinkos/beacon/internal/tds"
 )
 
 // Failure reasons, the reason label of probe_failure_info.
@@ -202,6 +206,12 @@ func classify(ctx context.Context, err error) string {
 	switch {
 	case errors.As(err, &se):
 		return se.reason
+	case errors.Is(err, mongowire.ErrAuth):
+		return ReasonAuth
+	case errors.Is(err, tds.ErrProtocol), errors.Is(err, bson.ErrInvalid), errors.Is(err, resp.ErrProtocol), errors.Is(err, mongowire.ErrProtocol):
+		return ReasonProtocol // what answered does not speak the protocol a shared package reads
+	case errors.Is(err, tds.ErrEncryption):
+		return ReasonTLS
 	case errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil || errors.Is(err, os.ErrDeadlineExceeded):
 		return ReasonTimeout
 	case errors.As(err, &op) && strings.HasPrefix(op.Op, "socks "):
