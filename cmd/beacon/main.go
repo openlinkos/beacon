@@ -121,8 +121,9 @@ func usage(w io.Writer) {
   beacon access list | access remove ID | access enable ID | access disable ID
   beacon access add -name N -subjects everyone,user:U,group:G,agent:A,token:T -machines all,NAME,group:ID,label:K=V
          [-accounts a,b] [-from T] [-until T] [-clusters all,NAME,group:ID,label:K=V]
+         [-databases all,NAME,group:ID,label:K=V] [-database-accounts a,b]
                                               who may use which machines, as which accounts, and which
-                                              Kubernetes clusters: in every way Beacon offers
+                                              Kubernetes clusters and databases: in every way Beacon offers
   beacon access reach user:NAME|agent:NAME|token:NAME
                                               what a subject reaches now
   beacon ssh pause | ssh resume | ssh status
@@ -135,6 +136,15 @@ func usage(w io.Writer) {
   beacon kube list | kube remove NAME | kube check NAME
   beacon kube config NAME [-namespace NS] [-token-file PATH] [-run ALERT/DELIVERY] [-ca @FILE]
                                               a kubeconfig that reaches the cluster through Beacon
+  beacon database add NAME -engine postgres|mysql -address HOST[:PORT] -accounts a,b:note [-via MACHINE]
+         [-tls off|require|verify] [-ca @FILE] [-tls-server-name NAME] [-default-database DB]
+         [-labels k=v] [-groups g] [-critical] [-note TEXT] [-replace]
+                                              a PostgreSQL or MySQL database whose logins Beacon keeps
+  beacon database list | database remove NAME
+  beacon database set NAME [-address HOST[:PORT]] [-via MACHINE|-] [-tls MODE] [-ca @FILE|-] [-accounts a,b:note]
+         [-labels k=v|-] [-groups g|-] [-default-database DB|-] [-tls-server-name NAME|-] [-critical B] [-note T]
+  beacon database login NAME [-account A] [-user U] [-password-file FILE|-] | database login NAME [-account A] -clear
+                                              the login Beacon keeps for an account and signs in with
   beacon silence create -matchers 'alertname=X,service=Y' -duration 4h -comment TEXT
                                               stop notifying alerts with these labels (or -alert GROUP_ID)
   beacon silence list | silence expire ID
@@ -188,6 +198,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return accessCmd(args[1:], stdout, stderr)
 	case "kube":
 		return kubeCmd(args[1:], stdout, stderr)
+	case "database":
+		return databaseCmd(args[1:], stdout, stderr)
 	case "silence":
 		return silenceCmd(args[1:], stdout, stderr)
 	case "vault":

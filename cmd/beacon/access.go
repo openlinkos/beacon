@@ -159,13 +159,14 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 			return fail(err)
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "ID\tNAME\tSUBJECTS\tMACHINES\tCLUSTERS\tACCOUNTS\tSTATE")
+		fmt.Fprintln(tw, "ID\tNAME\tSUBJECTS\tMACHINES\tACCOUNTS\tCLUSTERS\tDATABASES\tSTATE")
 		for _, r := range rules {
 			accounts := "all"
 			if len(r.Accounts) > 0 {
 				accounts = strings.Join(r.Accounts, ",")
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, subjectsText(r.Subjects), orDash(selectorText(r.Machines)), orDash(selectorText(r.Clusters)), accounts, r.State)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, subjectsText(r.Subjects), orDash(selectorText(r.Machines)), accounts,
+				orDash(selectorText(r.Clusters)), databaseSelectorText(r.AccessRule), r.State)
 		}
 		_ = tw.Flush()
 		return 0
@@ -177,6 +178,8 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		machines := fs.String("machines", "", "all, machine names, group:ID, label:KEY=VALUE, comma-separated")
 		accounts := fs.String("accounts", "", "the machines' accounts it allows; every account when left out")
 		clusters := fs.String("clusters", "", "Kubernetes clusters, selected as machines are, which the subjects use with kubectl")
+		databases := fs.String("databases", "", "databases Beacon keeps the logins of, selected as machines are, which the subjects use through Beacon")
+		databaseAccounts := fs.String("database-accounts", "", "the databases' accounts it allows; every account when left out")
 		_ = fs.String("actions", "", "ignored: a rule lets its subjects use what it selects (kept for earlier scripts)")
 		from := fs.String("from", "", "valid from (RFC 3339)")
 		until := fs.String("until", "", "valid until (RFC 3339)")
@@ -187,7 +190,8 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Clusters: selectorArg(*clusters), Accounts: list(*accounts)}
+		r := store.AccessRule{Name: *name, Subjects: subs, Machines: selectorArg(*machines), Clusters: selectorArg(*clusters), Accounts: list(*accounts),
+			Databases: selectorArg(*databases), DatabaseAccounts: list(*databaseAccounts)}
 		for _, t := range []struct {
 			text string
 			into *time.Time

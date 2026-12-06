@@ -286,5 +286,6 @@ func Handler(s Service, active func(location string) error, m Machines) http.Han
 	})
 	machineRoutes(mux, s, m, actor, decode)
 	bastionRoutes(mux, m, actor, decode)
+	databaseRoutes(mux, m, actor, decode)
 	return mux
 }

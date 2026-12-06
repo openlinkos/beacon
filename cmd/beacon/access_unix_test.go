@@ -121,6 +121,56 @@ func TestAccessCommands(t *testing.T) {
 	if code, _, errs := cli("ssh", "terminate", "20261130-120000-abcdef-1", "-reason", "x"); code == 0 || !strings.Contains(errs, "no such session") {
 		t.Errorf("terminating a session that does not exist: %d %s", code, errs)
 	}
+
+	// databases Beacon keeps the logins of: one on this host's own address, which only beacon on the host adds
+	if code, out, errs := cli("database", "add", "orders", "-engine", "postgres", "-address", "127.0.0.1", "-accounts", "ro:reads,rw",
+		"-groups", "production", "-default-database", "orders"); code != 0 || !strings.Contains(out, "added database orders (postgres at 127.0.0.1:5432, TLS off) with the accounts ro, rw") ||
+		!strings.Contains(out, "beacon database login orders -account ro") {
+		t.Fatalf("database add: %d %s %s", code, out, errs)
+	}
+	if code, _, errs := cli("database", "add", "orders"); code != 2 || !strings.Contains(errs, "database add NAME -engine") {
+		t.Errorf("database add without its engine: %d %s", code, errs)
+	}
+	if code, out, errs := cli("database", "set", "orders", "-note", "orders, primary", "-labels", "env=prod"); code != 0 || !strings.Contains(out, "labels env=prod") ||
+		strings.Contains(out, "forgets the logins") {
+		t.Errorf("database set: %d %s %s", code, out, errs)
+	}
+	const secret = "pa55-Wd-for-orders"
+	pw := filepath.Join(d, "password")
+	if err := os.WriteFile(pw, []byte(secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := cli("database", "login", "orders", "-user", "orders_ro", "-password-file", pw); code != 1 || !strings.Contains(errs, "name one with -account") {
+		t.Errorf("a login without the account, on a database of two: %d %s", code, errs)
+	}
+	if code, out, errs := cli("database", "login", "orders", "-account", "ro", "-user", "orders_ro", "-password-file", pw); code != 0 ||
+		!strings.Contains(out, "Beacon keeps the login for account ro of database orders") || strings.Contains(out+errs, secret) {
+		t.Errorf("database login: %d %s %s", code, out, errs)
+	}
+	if code, out, errs := cli("database", "list"); code != 0 || !strings.Contains(out, "ro (login kept), rw (no login)") || strings.Contains(out, secret) ||
+		strings.Contains(out, "orders_ro") {
+		t.Errorf("database list: %d %s %s", code, out, errs)
+	}
+	if code, out, errs := cli("access", "add", "-name", "readers", "-subjects", "everyone", "-databases", "orders", "-database-accounts", "ro"); code != 0 ||
+		!strings.Contains(out, "databases orders as ro") {
+		t.Errorf("access add -databases: %d %s %s", code, out, errs)
+	}
+	if code, out, _ := cli("access", "list"); code != 0 || !strings.Contains(out, "orders as ro") {
+		t.Errorf("access list with a database: %s", out)
+	}
+	if code, out, errs := cli("database", "set", "orders", "-address", "127.0.0.1:6432"); code != 0 || !strings.Contains(out, "ro (no login)") ||
+		!strings.Contains(out, "forgets the logins") {
+		t.Errorf("a new address forgets the logins: %d %s %s", code, out, errs)
+	}
+	if code, out, errs := cli("database", "login", "orders", "-account", "rw", "-clear"); code != 0 || !strings.Contains(out, "no login for account rw") {
+		t.Errorf("database login -clear: %d %s %s", code, out, errs)
+	}
+	if code, out, errs := cli("database", "remove", "orders"); code != 0 || !strings.Contains(out, "database orders removed") {
+		t.Errorf("database remove: %d %s %s", code, out, errs)
+	}
+	if code, _, errs := cli("database", "remove", "orders"); code != 1 || !strings.Contains(errs, "no such database") {
+		t.Errorf("removing it twice: %d %s", code, errs)
+	}
 }
 
 func testSigner(t *testing.T) ssh.Signer {
