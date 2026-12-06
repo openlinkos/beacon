@@ -1076,7 +1076,7 @@ components:
         account: {type: string}
         command: {type: string}
         exit: {type: integer}
-        duration_ms: {type: integer}
+        duration_ms: {type: integer, description: "How long it took, where Beacon timed it: a command that ended (with its exit) and a statement whose answer Beacon read (its rows or its error); 0 for under a millisecond. Left out when not known"}
         risk: {type: string, enum: [high, blocked], description: "On records from before command rules were removed: high when a command rule flagged it, blocked when one refused it"}
         rule: {type: string, description: "On records from before command rules were removed: the command rule that flagged or refused it"}
         database: {type: string, description: "sql: the database it went to, as the client asked for it"}
