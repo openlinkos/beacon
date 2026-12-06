@@ -485,6 +485,7 @@ components:
         id: {type: string}
         name: {type: string}
         type: {type: string}
+        username: {type: string, description: "A login's, to tell items of one name apart"}
         owner: {type: string}
         collection_ids: {type: array, items: {type: string}}
         score: {type: integer, description: "weak: 0 to 2 of 4"}

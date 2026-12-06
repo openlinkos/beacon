@@ -377,7 +377,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Exposed":            "已泄露",
 	"Weak passwords":     "弱密码",
 	"Easy to guess with a dictionary and the common patterns.": "用字典和常见规律很容易猜到。",
-	"{score} of 4":     "{score} / 4",
+	"Very weak":        "非常弱",
 	"Reused passwords": "重复使用的密码",
 	"One password in several places: one leak opens them all.": "一个密码用在多处：一处泄露，处处失守。",
 	"{count} items share a password:":                          "{count} 个条目共用一个密码：",
