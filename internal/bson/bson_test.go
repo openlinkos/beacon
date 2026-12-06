@@ -58,6 +58,14 @@ func TestRelaxed(t *testing.T) {
 	if err := Relaxed(&b, every(), 100); err == nil {
 		t.Error("over the limit")
 	}
+	// an Int64 a float64 would round is wrapped, as JSON's readers (JavaScript, MCP) hold numbers
+	b.Reset()
+	if err := Relaxed(&b, Document(Int64("exact", 1<<53-1), Int64("big", 1<<53+1), Int64("low", -(1<<53+1))), 1<<20); err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"exact":9007199254740991,"big":{"$numberLong":"9007199254740993"},"low":{"$numberLong":"-9007199254740993"}}`; b.String() != want {
+		t.Errorf("got  %s\nwant %s", b.String(), want)
+	}
 }
 
 // What Relaxed writes, FromExtendedJSON reads back to the same document.

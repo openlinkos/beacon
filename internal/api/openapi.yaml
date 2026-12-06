@@ -1563,7 +1563,7 @@ components:
               type: {type: string}
         rows: {type: array, items: {type: array, items: {type: string, nullable: true}}, description: "Each row's values as text; null for NULL"}
         reply:
-          description: "MongoDB's answer as relaxed Extended JSON (a cursor's first batch, the cursor closed: its batch cut to rows documents), or Redis's reply as JSON (a string as a string, a number as a number, nil as null, an array as an array, a map as an object; a string that is not UTF-8 with \\xHH escapes)"
+          description: "MongoDB's answer as relaxed Extended JSON (a cursor's first batch, the cursor closed: its batch cut to rows documents; a 64-bit integer beyond 2^53 as {\"$numberLong\": \"…\"}), or Redis's reply as JSON (a string as a string, a number as a number, one beyond 2^53 and a big number as a string, nil as null, an array as an array, a map as an object; a string that is not UTF-8 with \\xHH escapes)"
         reply_type: {type: string, description: "Redis's reply's type and size: OK, integer, bulk string of 12 bytes, array of 3 elements, nil, …"}
         row_count: {type: integer, description: "The rows the statement returned (all of them) or affected; MongoDB's documents in the batch, or a write's n; Redis's elements of an array, set or map, 1 for one value, 0 for nil"}
         tag: {type: string, description: "PostgreSQL's command tag (SELECT 3, UPDATE 2), MySQL's information"}
