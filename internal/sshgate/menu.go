@@ -104,8 +104,12 @@ func (g *Gate) serveMenu(ctx context.Context, sc *ssh.ServerConn, chans <-chan s
 		}
 	}()
 	for nc := range chans {
+		if nc.ChannelType() == "direct-tcpip" && g.databaseForward(ctx, nc, who) { // a database by its name (dbproxy.go)
+			continue
+		}
 		if nc.ChannelType() != "session" {
-			_ = nc.Reject(ssh.Prohibited, "choose a machine to forward ports to: ssh -L … MACHINE@"+g.PublicAddress())
+			_ = nc.Reject(ssh.Prohibited, "choose a machine to forward ports to: ssh -L … MACHINE@"+g.PublicAddress()+
+				", or forward to a database Beacon keeps the login of by its name on this connection: ssh -L PORT:DATABASE:PORT")
 			continue
 		}
 		go g.menuSession(ctx, nc, who)

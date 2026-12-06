@@ -432,6 +432,15 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Add database port":                                           "添加数据库端口",
 	"Forwards through this machine to these ports, on any host, have their SQL statements recorded, unless the client uses TLS. With none listed, 5432 is read as PostgreSQL and 3306 as MySQL.": "经这台机器转发到这些端口（任意主机）的连接，其中的 SQL 语句都会被记录，除非客户端使用 TLS。一个都不列时，5432 按 PostgreSQL 读取，3306 按 MySQL 读取。",
 
+	// Databases Beacon keeps the logins of: the chat.
+	"%s added database %s (%s at %s)":                                            "%s 添加了数据库 %s（%s，位于 %s）",
+	"%s changed database %s: %s":                                                 "%s 修改了数据库 %s：%s",
+	"%s removed database %s":                                                     "%s 移除了数据库 %s",
+	"%s set the login Beacon keeps for account %s of database %s":                "%s 设置了 Beacon 为数据库 %s 的账号 %s 保管的登录凭据",
+	"%s cleared the login Beacon kept for account %s of database %s":             "%s 清除了 Beacon 为数据库 %s 的账号 %s 保管的登录凭据",
+	"used database %s as %s: %d SQL statements":                                  "以 %[2]s 的身份使用了数据库 %[1]s：%[3]d 条 SQL 语句",
+	"used database %s as %s: %d SQL statements recorded, and no more because %s": "以 %[2]s 的身份使用了数据库 %[1]s：记录了 %[3]d 条 SQL 语句，之后不再记录，因为%[4]s",
+
 	// Machines behind a gateway: the console.
 	"Gateway":     "网关",
 	"Gateway for": "作为网关的机器",

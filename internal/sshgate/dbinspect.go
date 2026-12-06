@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -38,10 +39,19 @@ const (
 
 // dbStatement is a statement an inspector found: its text as sent, whether it was prepared (to run
 // later with parameters, not recorded), and the user and database it went to as far as the client said.
+// A reader of the server's answers too (on a database Beacon keeps the login of) adds when it was sent,
+// whether its answer was read, how many rows it returned or affected, the server's error, and how long
+// the answer took.
 type dbStatement struct {
 	text           string
 	prepared       bool
 	user, database string
+
+	at       time.Time
+	answered bool
+	rows     *int64
+	err      string
+	ms       int64
 }
 
 // dbReading is what a protocol reader made of a connection so far: the user and the database it signed
@@ -55,6 +65,169 @@ type dbReading struct {
 	why                        string        // why it stopped: a store.Unrecorded* reason, or "" when there was nothing more to read
 	// server says the reader still needs the server's bytes; once false it stays so.
 	server bool
+
+	// answers says the reader reads the server's answers too, on a connection Beacon signed in on itself
+	// (dbproxy.go): a statement is found once its answer has been read. At is when the bytes being read
+	// passed. Pending are the units of statements sent and not yet answered, oldest first, each ended by
+	// one answer (a simple query; the messages up to a sync; a MySQL command); open is the unit being
+	// sent, before its sync.
+	answers bool
+	at      time.Time
+	pending []*dbUnit
+	open    *dbUnit
+}
+
+// dbUnit is statements one answer ends, and what the answer said so far: each command's rows (-1 for
+// one that says none), the first error and how many commands had completed before it, and when it last
+// said something.
+type dbUnit struct {
+	statements []dbStatement
+	counts     []int64
+	err        string
+	errAt      int
+	seen       bool
+	last       time.Time
+}
+
+// statementIn adds a statement found, unless it is empty: to found at once, or, for a reader of the
+// answers, to the unit whose answer it waits for: a unit of its own (own, as a simple query is), or the
+// open one. An empty simple query has an answer all the same, and so a unit.
+func (r *dbReading) statementIn(text []byte, prepared, own bool) {
+	empty := len(bytes.TrimSpace(text)) == 0
+	if !r.answers {
+		if !empty {
+			r.found = append(r.found, dbStatement{text: string(text), prepared: prepared, user: r.user, database: r.database})
+		}
+		return
+	}
+	u := &dbUnit{}
+	if !empty {
+		u.statements = []dbStatement{{text: string(text), prepared: prepared, user: r.user, database: r.database, at: r.at}}
+	}
+	switch {
+	case own:
+		r.pending = append(r.pending, u)
+	case r.open == nil:
+		r.open = u
+	default:
+		r.open.statements = append(r.open.statements, u.statements...)
+	}
+}
+
+// sync ends the open unit: its answer comes next (PostgreSQL's Sync).
+func (r *dbReading) sync() {
+	if !r.answers {
+		return
+	}
+	u := r.open
+	if u == nil {
+		u = &dbUnit{}
+	}
+	r.pending, r.open = append(r.pending, u), nil
+}
+
+// command starts a MySQL command's unit, the previous ones ended (MySQL answers one command at a time).
+func (r *dbReading) command() {
+	if !r.answers {
+		return
+	}
+	for _, u := range r.pending {
+		r.answered(u, u.seen)
+	}
+	r.open = &dbUnit{}
+	r.pending = []*dbUnit{r.open}
+}
+
+// head is the unit the server is answering; nil when none waits.
+func (r *dbReading) head() *dbUnit {
+	if len(r.pending) == 0 {
+		return nil
+	}
+	return r.pending[0]
+}
+
+// completed notes a command the answer completed, with its rows (-1: it says none).
+func (r *dbReading) completed(rows int64) {
+	if u := r.head(); u != nil {
+		u.counts, u.seen, u.last = append(u.counts, rows), true, r.at
+	}
+}
+
+// failed notes the answer's error, the first only.
+func (r *dbReading) failed(msg string) {
+	if u := r.head(); u != nil {
+		if u.err == "" {
+			u.err, u.errAt = msg, len(u.counts)
+		}
+		u.seen, u.last = true, r.at
+	}
+}
+
+// ended ends the head unit's answer.
+func (r *dbReading) ended() {
+	if u := r.head(); u != nil {
+		u.last = r.at
+		r.pending = r.pending[1:]
+		if u == r.open {
+			r.open = nil
+		}
+		r.answered(u, true)
+	}
+}
+
+// flush finds what still waits for its answer, as unanswered: the connection ended first.
+func (r *dbReading) flush() {
+	if !r.answers {
+		return
+	}
+	for _, u := range r.pending {
+		if u != r.open || u.seen {
+			r.answered(u, u.seen)
+		}
+	}
+	if r.open != nil && !slices.Contains(r.pending, r.open) {
+		r.answered(r.open, false)
+	}
+	r.pending, r.open = nil, nil
+}
+
+// answered finds u's statements, with what its answer said: one statement takes all of it (the rows of
+// all its commands, a simple query holding several), several take each command's rows in turn and the
+// error the one whose turn it was.
+func (r *dbReading) answered(u *dbUnit, answered bool) {
+	for i, st := range u.statements {
+		st.answered = answered
+		if answered && !u.last.IsZero() && !st.at.IsZero() {
+			st.ms = max(0, u.last.Sub(st.at).Milliseconds())
+		}
+		switch {
+		case !answered:
+		case len(u.statements) == 1:
+			if u.err != "" {
+				st.err = u.err
+			} else if n, ok := sumRows(u.counts); ok {
+				st.rows = &n
+			}
+		case u.err != "" && i == min(u.errAt, len(u.statements)-1):
+			st.err = u.err
+		case i < len(u.counts) && u.counts[i] >= 0 && (u.err == "" || i < u.errAt):
+			n := u.counts[i]
+			st.rows = &n
+		}
+		r.found = append(r.found, st)
+	}
+}
+
+// sumRows adds the rows commands said; false when none said any.
+func sumRows(counts []int64) (int64, bool) {
+	var n int64
+	said := false
+	for _, c := range counts {
+		if c >= 0 {
+			n, said = n+c, true
+		}
+	}
+	return n, said
 }
 
 // signedIn notes the user and the database the client signed in to.
@@ -67,14 +240,6 @@ func (r *dbReading) stop(why string) {
 	if !r.done {
 		r.done, r.why, r.server = true, why, false
 	}
-}
-
-// statement adds a statement found, unless it is empty.
-func (r *dbReading) statement(text []byte, prepared bool) {
-	if len(bytes.TrimSpace(text)) == 0 {
-		return
-	}
-	r.found = append(r.found, dbStatement{text: string(text), prepared: prepared, user: r.user, database: r.database})
 }
 
 // dbProtocol reads one database protocol: the client's bytes and the server's, each in the order they
@@ -150,6 +315,11 @@ type dbTap struct {
 	done   chan struct{}
 
 	statements int // recorded so far; read once done is closed
+
+	// custody, on a connection Beacon signed in on itself, records each statement with its answer in
+	// that session (dbsession.go), and feeding waits for the reader rather than drop it: the record is
+	// complete, at the reader's pace.
+	custody *dbSession
 }
 
 // newDBTap starts reading a forward of s as kind.
@@ -159,7 +329,17 @@ func (g *Gate) newDBTap(s *session, kind string) *dbTap {
 
 // startTap starts reading a forward of s, of kind, with proto.
 func (g *Gate) startTap(s *session, kind string, proto dbProtocol) *dbTap {
-	t := &dbTap{g: g, s: s, id: s.record().ID, kind: kind, proto: proto, q: make(chan dbChunk, dbQueueChunks), done: make(chan struct{})}
+	return g.runTap(&dbTap{g: g, s: s, id: s.record().ID, kind: kind, proto: proto})
+}
+
+// startCustodyTap starts reading a connection Beacon signed in on for the session ds, with proto, which
+// reads the server's answers too.
+func (g *Gate) startCustodyTap(ds *dbSession, proto dbProtocol) *dbTap {
+	return g.runTap(&dbTap{g: g, s: ds.s, id: ds.id(), kind: ds.d.Engine, proto: proto, custody: ds})
+}
+
+func (g *Gate) runTap(t *dbTap) *dbTap {
+	t.q, t.done = make(chan dbChunk, dbQueueChunks), make(chan struct{})
 	t.server.Store(true)
 	go t.run()
 	return t
@@ -176,6 +356,10 @@ func (t *dbTap) feed(server bool, p []byte) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed || t.off.Load() {
+		return
+	}
+	if t.custody != nil {
+		t.q <- c
 		return
 	}
 	select {
@@ -220,6 +404,7 @@ func (t *dbTap) read(c dbChunk) {
 			t.proto.state().stop(store.UnrecordedUnknown)
 		}
 	}()
+	t.proto.state().at = c.at
 	if c.server {
 		t.proto.server(c.b)
 	} else {
@@ -227,8 +412,16 @@ func (t *dbTap) read(c dbChunk) {
 	}
 }
 
-// record writes the statements found in one chunk as command records of kind sql, in one write.
+// record writes the statements found in one chunk as command records of kind sql, in one write; on a
+// connection Beacon signed in on, each in its session with its answer.
 func (t *dbTap) record(at time.Time, found []dbStatement) {
+	if t.custody != nil {
+		for _, f := range found {
+			t.custody.statement(f, outcomeLine(f))
+		}
+		t.statements += len(found)
+		return
+	}
 	rec := t.s.record()
 	person, agent := actorParts(rec.Agent, rec.Principal)
 	out := make([]store.CommandRecord, 0, len(found))
@@ -257,6 +450,13 @@ func (t *dbTap) finish() *store.ForwardDatabase {
 	t.mu.Unlock()
 	<-t.done
 	r := t.proto.state()
+	if r.answers { // what waited for its answer when the connection ended
+		r.flush()
+		if len(r.found) > 0 {
+			t.record(t.g.now(), r.found)
+			r.found = nil
+		}
+	}
 	out := &store.ForwardDatabase{Kind: t.kind, User: dbName(r.signedUser), Name: dbName(r.signedDatabase), Statements: t.statements, Unrecorded: r.why}
 	if !r.done && dropped {
 		out.Unrecorded = store.UnrecordedDropped

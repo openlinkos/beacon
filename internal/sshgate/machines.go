@@ -133,6 +133,9 @@ type Machines struct {
 	// key for known_hosts; empty without Address.
 	SSHConfig  string `json:"ssh_config,omitempty"`
 	KnownHosts string `json:"known_hosts,omitempty"`
+	// Databases are the databases Beacon keeps the logins of that the caller may use (MCP's
+	// list_machines; the API lists them at /api/v1/databases).
+	Databases []DatabaseView `json:"databases,omitempty"`
 }
 
 func fingerprint(authorized string) string {
