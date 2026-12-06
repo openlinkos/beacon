@@ -204,6 +204,8 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: contents; }
 .sql-statement code { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; max-width: none; }
 .command-list li.sql { flex-direction: column; align-items: stretch; }
 .command-list li.sql code { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 12em; overflow: auto; }
+.command-list .command-output { flex: none; }
+.command-list li.sql .command-output { align-self: flex-end; }
 .exit { font-family: var(--font-mono); font-size: 12px; padding: 0 5px; border-radius: 4px; }
 .exit.ok { color: var(--success); }
 .exit.bad { color: var(--danger); background: var(--danger-soft); }

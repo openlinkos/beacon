@@ -261,6 +261,7 @@ export type Participant = { id: string; name: string; share: string; mode: Share
 export type SessionCommand = {
   command: string; offset: number; exit?: number; started: string; ms: number; risk?: string; by?: string
   kind?: string; database?: string; database_user?: string; prepared?: boolean // kind sql: a statement sent through a forward
+  record?: number // its command record, whose output /commands/{seq}/output reads
 }
 
 export type Transcript = Session & {
