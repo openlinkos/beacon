@@ -66,6 +66,36 @@ func TestMachineConnectivity(t *testing.T) {
 	}
 }
 
+// TestChangeMachinesRoute checks one change to several machines: what came of each, the core machine
+// refused to whoever is not an owner while the other changes.
+func TestChangeMachinesRoute(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
+	reader := e.Token(t, "reader", "status:read", "machines:ssh")
+	body := `{"machines": ["web", "db"], "set_labels": {"team": "ops"}, "remove_labels": ["env"]}`
+	if code, _ := c.do("POST", "/api/v1/machines/bulk", reader, body); code != 403 {
+		t.Errorf("without machines:write: %d", code)
+	}
+	code, out := c.do("POST", "/api/v1/machines/bulk", op, body)
+	results, _ := out["results"].([]any)
+	if code != 200 || len(results) != 2 {
+		t.Fatalf("bulk change: %d %v", code, out)
+	}
+	db, web := results[0].(map[string]any), results[1].(map[string]any)
+	if db["ok"] != false || db["code"] != "machine.forbidden" || web["ok"] != true || web["changed"] != true {
+		t.Errorf("results: %v", results)
+	}
+	if m, _ := e.Store.Machine("web"); m.Labels["team"] != "ops" || m.Labels["env"] != "" {
+		t.Errorf("web's labels: %v", m.Labels)
+	}
+	if code, out := c.do("POST", "/api/v1/machines/bulk", op, `{"machines": ["web"], "add_groups": ["nowhere"]}`); code != 404 || out["code"] != "group.not_found" {
+		t.Errorf("a group that is none: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/machines/bulk", op, `{"machines": ["web"]}`); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("no change: %d %v", code, out)
+	}
+}
+
 func TestBastionRoutes(t *testing.T) {
 	e, c, gate := bastionSetup(t)
 	reader := e.Token(t, "reader", "status:read", "sessions:read")

@@ -1,6 +1,6 @@
 // The terminal workspace: the machines one may open a shell on, as a tree with search, and the open
 // sessions as tabs, each on a machine as one of its accounts, with reconnect, paste, find and a file
-// manager over SFTP. /terminal?machine=NAME&account=ACCOUNT opens a tab. Each tab is a recorded session.
+// manager over SFTP. /terminal?machine=NAME&account=ACCOUNT opens a tab, and ?machine=NAME,NAME a tab on each. Each tab is a recorded session.
 // Two tabs can sit side by side (split), and what is typed can go to every open tab at once, under a
 // banner that says so. The font size, the font and the theme are the person's own, kept on their account, in every tab. A tab's
 // session can be shared (share.tsx), and
@@ -136,7 +136,7 @@ export function TerminalWorkspace() {
 
   useEffect(() => {
     if (wantMachine && list.data) {
-      open(wantMachine, wantAccount)
+      for (const name of wantMachine.split(',')) if (name) open(name, wantAccount) // several: a tab each, as Machines opens them
       setQuery({ machine: null, account: null })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps

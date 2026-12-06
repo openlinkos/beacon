@@ -32,6 +32,22 @@ func partError(err error) error {
 	return err
 }
 
+// saved is save_machine's answer for one machine added or changed.
+func saved(a sshgate.Added) saveMachineOut {
+	return saveMachineOut{Machine: &a.Machine, TrustedUserCAKey: a.TrustedUserCAKey, Setup: a.Setup, Connector: a.Connector}
+}
+
+// machinesError says why a change of several machines was refused as a whole, its code first.
+func machinesError(err error) error {
+	switch {
+	case errors.Is(err, sshgate.ErrNoGroup):
+		return fmt.Errorf("group.not_found: %w", err)
+	case errors.Is(err, sshgate.ErrBadInput):
+		return fmt.Errorf("bad_input: %w", err)
+	}
+	return err
+}
+
 // The bastion's tools, named after what agents already do: list the machines, run a command (on one
 // machine, on several, or in the background, followed with get_job), read, write, edit and search files,
 // add or change a machine and remove one, and read the sessions back. Administration (groups, rules,
@@ -141,7 +157,7 @@ type (
 		Transfer uint64 `json:"transfer,omitempty" jsonschema:"a file transfer's seq (get_timeline's transfer): read what the file was and became, with its unified diff"`
 	}
 	saveMachineIn struct {
-		Name         string                   `json:"name" jsonschema:"the machine's host name: lower case letters, digits and dashes"`
+		Name         string                   `json:"name,omitempty" jsonschema:"the machine's host name: lower case letters, digits and dashes"`
 		Address      string                   `json:"address,omitempty" jsonschema:"to add a machine (or replace one): host or host:port Beacon connects to (port 22 by default), or connector for a machine behind NAT"`
 		Gateway      *string                  `json:"gateway,omitempty" jsonschema:"the machine Beacon reaches this one through, as ssh -J does, for a machine in a network Beacon cannot reach: address is then where the gateway connects to. Another machine, behind no gateway itself; empty for none"`
 		Replace      bool                     `json:"replace,omitempty" jsonschema:"add it again, pinning its host key again after a reinstall"`
@@ -157,11 +173,30 @@ type (
 		ConnectorKey string                   `json:"connector_key,omitempty" jsonschema:"a new machine behind NAT: the public key it connects out with (an authorized_keys line)"`
 		HostKey      string                   `json:"host_key,omitempty" jsonschema:"a new machine behind NAT: its sshd host key; left out, Beacon learns it when it first connects"`
 		IfVersion    *int64                   `json:"if_version,omitempty" jsonschema:"changing a machine: refuse if its settings version changed"`
+		// Several machines at once, instead of name: groups and labels added or taken away.
+		Machines     []string          `json:"machines,omitempty" jsonschema:"instead of name, several machines to change at once (at most 500): give add_groups, remove_groups, set_labels or remove_labels; each machine is checked and recorded as its own, and results says what came of each"`
+		AddGroups    []string          `json:"add_groups,omitempty" jsonschema:"with machines: machine group IDs to put them in"`
+		RemoveGroups []string          `json:"remove_groups,omitempty" jsonschema:"with machines: machine group IDs to take them out of"`
+		SetLabels    map[string]string `json:"set_labels,omitempty" jsonschema:"with machines: labels to give them, key to value; their other labels stay"`
+		RemoveLabels []string          `json:"remove_labels,omitempty" jsonschema:"with machines: label keys to take away"`
 		runArgs
 	}
-	nameIn struct {
-		Name string `json:"name" jsonschema:"the machine's name"`
+	// saveMachineOut is a machine added or changed, or what came of each of several machines changed.
+	saveMachineOut struct {
+		Machine          *sshgate.MachineView    `json:"machine,omitempty"`
+		TrustedUserCAKey string                  `json:"trusted_user_ca_key,omitempty"`
+		Setup            string                  `json:"setup,omitempty"`
+		Connector        *sshgate.ConnectorSetup `json:"connector,omitempty"`
+		Results          []sshgate.MachineResult `json:"results,omitempty"`
+	}
+	removeMachineIn struct {
+		Name  string   `json:"name,omitempty" jsonschema:"the machine's name"`
+		Names []string `json:"names,omitempty" jsonschema:"instead of name, several machines to remove at once (at most 500); each is checked and recorded as its own, and results says what came of each"`
 		runArgs
+	}
+	removeMachineOut struct {
+		OK      bool                    `json:"ok"`
+		Results []sshgate.MachineResult `json:"results,omitempty"`
 	}
 )
 
@@ -442,11 +477,24 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"what to run on it as root. A machine behind NAT is added with the address connector and the key it connects out with; the " +
 			"result's connector.script is its whole setup. A machine in a network Beacon cannot reach is added with a gateway, another machine " +
 			"there that Beacon reaches, and its address in that network; changing the gateway changes its route. " +
+			"With machines instead of name, several machines at once: put them in groups or take them out, give or take labels, each " +
+			"checked and recorded as its own, and results says what came of each (ok, or its error and code). " +
 			"Changing machines takes machines:write and access to all machines."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMachineIn) (*mcp.CallToolResult, sshgate.Added, error) {
+		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMachineIn) (*mcp.CallToolResult, saveMachineOut, error) {
 			who, err := actingGate(ctx, in.runArgs, "machines:write")
 			if err != nil {
-				return nil, sshgate.Added{}, err
+				return nil, saveMachineOut{}, err
+			}
+			if len(in.Machines) > 0 {
+				if in.Name != "" {
+					return nil, saveMachineOut{}, errors.New("bad_input: give name, or machines, not both")
+				}
+				out, err := g.Gate.ChangeMachines(ctx, who, sshgate.MachinesChange{Machines: in.Machines, AddGroups: in.AddGroups,
+					RemoveGroups: in.RemoveGroups, SetLabels: in.SetLabels, RemoveLabels: in.RemoveLabels})
+				return nil, saveMachineOut{Results: out}, machinesError(err)
+			}
+			if in.Name == "" {
+				return nil, saveMachineOut{}, errors.New("bad_input: give the machine's name, or machines")
 			}
 			if _, exists := g.Gate.Store().Machine(in.Name); !exists || in.Address != "" || in.Replace {
 				add := sshgate.MachineInput{Name: in.Name, Address: in.Address, Replace: in.Replace, ConnectorKey: in.ConnectorKey, HostKey: in.HostKey, Protocol: in.Protocol}
@@ -478,28 +526,39 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 					add.Note = *in.Note
 				}
 				a, err := g.Gate.Add(ctx, who, add)
-				return nil, a, err
+				return nil, saved(a), err
 			}
 			if in.Protocol != "" {
-				return nil, sshgate.Added{}, errors.New("bad_input: a machine's protocol is set when it is added; give its address with replace to add it again as another protocol")
+				return nil, saveMachineOut{}, errors.New("bad_input: a machine's protocol is set when it is added; give its address with replace to add it again as another protocol")
 			}
 			v, err := g.Gate.Update(ctx, who, in.Name, sshgate.MachineUpdate{Note: in.Note, Critical: in.Critical, User: in.User, Accounts: in.Accounts,
 				Platform: in.Platform, Labels: in.Labels, Groups: in.Groups, Databases: in.Databases, Gateway: in.Gateway, IfVersion: in.IfVersion})
-			return nil, sshgate.Added{Machine: v}, err
+			return nil, saved(sshgate.Added{Machine: v}), err
 		})
 
 	registerTool(s, &mcp.Tool{Name: "remove_machine", Title: "Remove a machine",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(false)},
-		Description: "Forget a machine; its sessions stay on record. What is open on it closes."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in nameIn) (*mcp.CallToolResult, okOut, error) {
+		Description: "Forget a machine; its sessions stay on record. What is open on it closes. With names instead of name, several machines, " +
+			"each checked and recorded as its own; results says what came of each, and ok whether all were removed."},
+		func(ctx context.Context, _ *mcp.CallToolRequest, in removeMachineIn) (*mcp.CallToolResult, removeMachineOut, error) {
 			who, err := actingGate(ctx, in.runArgs, "machines:write")
 			if err != nil {
-				return nil, okOut{}, err
+				return nil, removeMachineOut{}, err
+			}
+			switch {
+			case len(in.Names) > 0 && in.Name != "":
+				return nil, removeMachineOut{}, errors.New("bad_input: give name, or names, not both")
+			case len(in.Names) > 0:
+				out, err := g.Gate.ChangeMachines(ctx, who, sshgate.MachinesChange{Machines: in.Names, Remove: true})
+				all := err == nil && !slices.ContainsFunc(out, func(r sshgate.MachineResult) bool { return !r.OK })
+				return nil, removeMachineOut{OK: all, Results: out}, machinesError(err)
+			case in.Name == "":
+				return nil, removeMachineOut{}, errors.New("bad_input: give the machine's name, or names")
 			}
 			if err := g.Gate.Remove(ctx, who, in.Name); err != nil {
-				return nil, okOut{}, err
+				return nil, removeMachineOut{}, err
 			}
-			return nil, okOut{OK: true}, nil
+			return nil, removeMachineOut{OK: true}, nil
 		})
 }
 

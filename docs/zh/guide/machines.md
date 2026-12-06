@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3abdf6a1
+sourceHash: sha256-ed2af05f
 ---
 
 # 给 Agent 一台机器
@@ -222,6 +222,8 @@ shell 的命令和退出状态按输出里的 shell 集成标记切分。shell �
 ## 账号、分组和访问规则 {#access-rules}
 
 一台机器可以为多个**账号**接受 Beacon 的证书，每个账号带一句说明它在那里能做什么（`deploy`：部署网站；`beacon`：只读）。第一个是默认账号。`beacon machine add … -accounts deploy:deploys` 添加账号，`beacon machine set NAME -accounts …` 修改，Beacon 打印的配置只为这些账号信任它的 CA。机器还可以带**标签**（`env=prod`），并放在**机器分组**里，分组是一棵树（`Production / Databases`）；一台机器可以在多个分组里。
+
+一次处理多台机器，就像 JumpServer 的资产列表那样：在**机器**页的表格里勾选它们，表格上方的栏可以把它们放入分组或移出分组（**机器分组**），给它们添加标签或去掉标签（**标签**），移除它们（**移除**，先确认，确认里会说是几台），或者在你能使用的每台机器上打开一个终端标签页（**在终端中打开**）。一次修改只调用一次（`POST /api/v1/machines/bulk`，MCP 里是带 `machines` 的 `save_machine` 和带 `names` 的 `remove_machine`），每台机器都单独检查、单独记录：它的设置多一个新版本和一条审计记录，核心机器只有所有者能改，期间被别人改过的机器留给你再看一次。提示会说改了几台、哪些没改以及原因；告警群只收到一条消息。
 
 **访问规则**决定谁能以哪些账号使用哪些机器。规则写明人、人组成的分组、所有人、Agent 或令牌，按名字、分组、标签选择机器或选择全部机器（包括核心机器），可以写明账号，还可以限定有效期（`-from`、`-until`）或停用。规则的主体以 Beacon 提供的每一种方式使用它选中的东西：shell、命令（`ssh 主机 命令`、`run_command`、作业）、文件（SFTP、`scp`、`rsync`、文件工具和文件管理器）、端口转发，以及在它选中的 [Kubernetes 集群](kubernetes.md)上用 `kubectl`。一个主体能到达的，是它所有规则的总和。详见[访问规则](../reference/permissions.md#access-rules)。
 
