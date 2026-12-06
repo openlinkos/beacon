@@ -102,6 +102,9 @@ type Deps struct {
 	// ShellCommands reads, from a finished session's transcript, the commands run at an interactive
 	// shell's prompt with their exit statuses; nil without the SSH channel.
 	ShellCommands func(sessionID string) []ShellCommand
+	// MonitorEvents are the monitors' changes of state between from and to, for the timeline; nil
+	// without monitors.
+	MonitorEvents func(from, to time.Time) []MonitorChange
 	// SSHConfig is the ssh configuration (ssh_config blocks and the known_hosts line) for the principal with
 	// this key (store.Principal.Key) and optional machine; nil without the SSH channel.
 	SSHConfig func(key, machine string) string
@@ -647,7 +650,7 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 // person's without replacing it. A person's that replaces someone else's takes the alert over: it names
 // the holder it replaced (From), which ack returns.
 func (b *Bridge) ack(g *store.Group, who Actor, note string) (from string) {
-	a := store.Ack{By: who.Name, Via: who.Via, Note: note, At: b.now(), Kind: actorKind(who)}
+	a := store.Ack{By: who.Name, Via: who.Via, Note: note, At: b.now(), Kind: actorKind(who), Run: who.Run, Reason: who.Reason}
 	if !a.StopsEscalation() && g.Ack.StopsEscalation() {
 		rememberAck(g, a)
 		return ""
@@ -717,7 +720,7 @@ func (b *Bridge) endReplacedSilence(ctx context.Context, g *store.Group, previou
 		b.d.Log.Warn("cannot end the silence a new one replaced", "group", g.ID, "silence", previous.ID, "err", err)
 		return
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "expire_silence", Target: previous.ID, Detail: "replaced by " + g.Silence.ID})
+	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "expire_silence", Target: previous.ID, Detail: "replaced by " + g.Silence.ID})
 }
 
 // matchesExactly reports whether a silence's matchers are labels, each an equality, and nothing more.
@@ -1054,6 +1057,10 @@ type Actor struct {
 	Via  string
 	Key  string
 	Cred string // the credential it came with (store.Principal.Cred), for the SSH channel's later checks
+	// Run and Reason are the agent run the caller said it acts for and why (store.ValidRun,
+	// store.CleanReason); what it writes keeps them.
+	Run    string
+	Reason string
 }
 
 // ActorOf is the actor a principal is when it comes through via.
@@ -1320,7 +1327,7 @@ func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note str
 	if err := b.d.Store.PutGroup(g); err != nil {
 		return GroupView{}, err
 	}
-	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ack", Target: g.ID, Detail: note}
+	audit := store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "ack", Target: g.ID, Detail: note}
 	text := b.t("%s acknowledged \"%s\" via %s", who.Name, b.title(&g), b.viaName(who.Via))
 	switch {
 	case from != "":
@@ -1377,7 +1384,7 @@ func (b *Bridge) silenceAlert(ctx context.Context, id string, d time.Duration, w
 	if err := b.d.Store.PutGroup(g); err != nil {
 		return GroupView{}, err
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "silence", Target: g.ID, Detail: d.String() + ": " + comment})
+	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "silence", Target: g.ID, Detail: d.String() + ": " + comment})
 	b.submitNewPushoverCancellation(ctx, &g)
 	b.echo(ctx, b.t("%s silenced \"%s\" for %s via %s: %s", who.Name, b.title(&g), b.dur(d), b.viaName(who.Via), comment))
 	return b.view(&g), nil
@@ -1430,7 +1437,7 @@ func (b *Bridge) SilenceLabels(ctx context.Context, labels map[string]string, d 
 	}
 	s.Status.State = "active"
 	matchers := strings.Join(parts, ",")
-	_ = b.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "silence", Target: matchers, Detail: d.String() + ": " + comment})
+	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "silence", Target: matchers, Detail: d.String() + ": " + comment})
 	b.echo(ctx, b.t("%s silenced \"%s\" for %s via %s: %s", who.Name, matchers, b.dur(d), b.viaName(who.Via), comment))
 	return s, nil
 }
@@ -1481,7 +1488,7 @@ func (b *Bridge) ExpireSilence(ctx context.Context, silenceID string, who Actor)
 			_ = b.d.Store.PutGroup(g)
 		}
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "expire_silence", Target: silenceID})
+	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "expire_silence", Target: silenceID})
 	b.echo(ctx, b.t("%s ended silence %s via %s", who.Name, silenceID, b.viaName(who.Via)))
 	return nil
 }

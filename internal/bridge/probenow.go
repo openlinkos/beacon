@@ -188,7 +188,7 @@ func (b *Bridge) ProbeNow(ctx context.Context, who Actor, in ProbeNowInput) (Pro
 	out.Episode = episode.key
 	lang := b.rt().Lang
 	what := b.probeWhat(lang, v)
-	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "probe_now", Target: cleanLine(b.probeWhat(i18n.EN, v)), Detail: out.Summary}
+	audit := store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "probe_now", Target: cleanLine(b.probeWhat(i18n.EN, v)), Detail: out.Summary}
 	if in.AlertID == "" {
 		_ = b.d.Store.Audit(audit)
 	} else {

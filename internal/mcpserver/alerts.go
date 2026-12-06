@@ -27,6 +27,7 @@ type (
 	getAlertIn struct {
 		ID     string `json:"id" jsonschema:"the alert group id, as list_alerts or the hook that woke you gives it"`
 		Before string `json:"before,omitempty" jsonschema:"how long before the alert started the window opens, such as 30m (the default) or 2h; at most 24h"`
+		Cursor string `json:"cursor,omitempty" jsonschema:"timeline.next from the answer before: the next page of the alert's timeline"`
 	}
 	ackIn struct {
 		ID          string `json:"id" jsonschema:"the alert group id"`
@@ -95,7 +96,7 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 				return nil, bridge.AlertDetail{}, err
 			}
 			p, _ := principal(ctx)
-			d, err := b.AlertDetail(ctx, p, in.ID, in.Before)
+			d, err := b.AlertDetail(ctx, p, in.ID, in.Before, in.Cursor)
 			return nil, d, err
 		})
 

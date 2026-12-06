@@ -485,6 +485,16 @@ func serve(args []string, stderr io.Writer) int {
 		deps.SSHConfig = sshConfig(gate)
 		deps.Recheck = gate.Recheck
 	}
+	deps.MonitorEvents = func(from, to time.Time) []bridge.MonitorChange { // for the timeline
+		var out []bridge.MonitorChange
+		for _, ev := range evaluator.RecentEvents(from, 10000) {
+			if !ev.At.After(to) {
+				out = append(out, bridge.MonitorChange{At: ev.At, Monitor: ev.Monitor, Status: ev.Status, Previous: ev.Previous,
+					Reason: ev.Reason, Locations: ev.Locations})
+			}
+		}
+		return out
+	}
 
 	var wsMu sync.Mutex
 	var wsCancel context.CancelFunc
