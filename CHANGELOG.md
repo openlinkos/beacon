@@ -6,6 +6,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Added and changed
 
+- A new Send in the console takes an expiry of its own beside its deletion date, as Bitwarden's does: **Expires after** an hour or a day, say, while the Send stays in your list, ended, until **Deleted after**. Before, the console set both to the deletion date, though the API took them apart.
 - A password the vault shows (generated, in the generator's history, an item's password or its earlier ones once shown) has its digits and symbols in colours of their own, as Bitwarden shows them, so that 0 and O, or 1 and l, are told apart at a glance. What is copied is unchanged.
 - The vault's search finds a card by the last four digits of its number, which its row shows, as Bitwarden's search does.
 - A login with a TOTP secret has **Copy verification code** in its row of the vault's list, beside **Copy username** and **Copy password**, as Bitwarden's list has: it copies the current code without opening the item, recorded as a code shown, and the clipboard clears 30 seconds later.
