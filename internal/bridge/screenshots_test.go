@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -16,6 +17,9 @@ func TestScreenshotEvidence(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.b.d.Config.PublicURL = "https://status.example.com/"
+	e.b.d.Catalog = func() *catalog.Catalog {
+		return &catalog.Catalog{Locations: []catalog.Location{{ID: "edge-1", Name: "Germany - Frankfurt", Region: "overseas"}}}
+	}
 	start := time.Date(2026, 10, 30, 1, 58, 0, 0, time.UTC)
 	if err := e.b.HandleWebhook(ctx, outage("firing")); err != nil {
 		t.Fatal(err)
@@ -61,6 +65,13 @@ func TestScreenshotEvidence(t *testing.T) {
 	if len(shots) != 1 || shots[0].Phase != phaseBefore || shots[0].Text != "edge-1: http_status 503" || shots[0].URL != s.URL ||
 		shots[0].Type != store.ScreenshotFailure || !strings.Contains(shots[0].Summary, "screenshot of git-example-com failing, from edge-1") {
 		t.Fatalf("alert timeline: %+v", shots)
+	}
+	// the same in parts, for whoever says it in words: where, why and the page's status
+	if x := shots[0]; x.Location != "edge-1" || x.LocationName != "Germany - Frankfurt" || x.FailureReason != "http_status" || x.HTTPStatus != 503 {
+		t.Errorf("the check in parts: %q %q %q %d", x.Location, x.LocationName, x.FailureReason, x.HTTPStatus)
+	}
+	if !slices.Contains(tl.Untrusted.Fields, "events[].failure_reason") {
+		t.Error("a screenshot's reason is not marked as from outside")
 	}
 
 	page, err := e.b.TimelineTrusted(ctx, TimelineQuery{From: start.Add(-10 * time.Minute), To: start.Add(time.Minute), Kinds: []string{KindMonitor}})

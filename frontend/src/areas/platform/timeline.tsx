@@ -10,6 +10,7 @@ import { ApiError, api, apiURL, csrf, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
 import { EmptyState, PageHeader, SkeletonRows, toast } from '../../ui'
+import { reasonText } from '../monitoring/shared'
 import { vaultActionWords } from '../vault/items'
 
 export type TimelineEvent = {
@@ -17,6 +18,14 @@ export type TimelineEvent = {
   result?: string; exit?: number; run?: string; reason?: string; summary?: string; alert?: string; session?: string; command?: number
   transfer?: number; audit?: number; offset?: number; diff?: boolean; url?: string
   cluster?: string; page?: string // on a Kubernetes cluster: its name, and the console's page of what the event touched there
+  location?: string; location_name?: string; failure_reason?: string; http_status?: number // a screenshot's check, in parts
+}
+
+// shotWords says a screenshot's check in words: where, why it failed and the page's status (Germany -
+// Frankfurt · Keyword not found · HTTP 200); '' for an event that does not give them.
+function shotWords(t: (s: string, v?: Record<string, string | number>) => string, e: TimelineEvent): string {
+  if (e.kind !== 'screenshot' || !e.location) return ''
+  return [e.location_name || e.location, reasonText(t, e.failure_reason), e.http_status ? 'HTTP ' + e.http_status : ''].filter(Boolean).join(' · ')
 }
 
 // consolePage is a page of the console Beacon named (absolute when it knows its address) as a link here.
@@ -216,7 +225,7 @@ function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => voi
           ? <code className="mono-text tl-text">{e.text}</code>
           : vaultItem && /^vault\.item\./.test(e.type ?? '')
             ? <a className="tl-text" href={href('/vault/items/' + encodeURIComponent(vaultItem))}>{e.text}</a>
-            : <span className="tl-text">{e.kind === 'file' && e.type ? e.type + ' ' : ''}{e.text}</span>)}
+            : <span className="tl-text">{e.kind === 'file' && e.type ? e.type + ' ' : ''}{shotWords(t, e) || e.text}</span>)}
         {(e.run || e.reason) && (
           <div className="tl-run">
             {e.run && (onRun
