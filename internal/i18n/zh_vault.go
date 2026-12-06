@@ -684,6 +684,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Every shared item, with the collections it is in, as Bitwarden's organisation export. Personal vaults are not in it. The alert chat is told.": "所有共享条目及其所在集合，与 Bitwarden 的组织导出相同。不含个人密码库。告警群会收到通知。",
 
 	// counts of one
+	"Copy verification code":                  "复制验证码",
 	"Show the earlier password":               "显示 1 个旧密码",
 	"Its attachment stays with the original.": "它的 1 个附件留在原条目上。",
 	"1 item imported":                         "已导入 1 个条目",
