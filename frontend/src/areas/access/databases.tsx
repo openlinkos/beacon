@@ -67,12 +67,17 @@ export function DatabasesPage() {
   const columns: Column<Database>[] = [
     {
       key: 'name', header: t('Name'), primary: true, width: '20%', value: d => d.name + ' ' + (d.note ?? ''),
-      render: d => <span className="machine-name"><strong>{d.name}</strong>{d.critical && <span className="pill-status warning">{t('Core')}</span>}{d.note && <small>{d.note}</small>}</span>,
+      render: d => (
+        <span className="machine-name">
+          <span className="machine-title"><strong title={d.name}>{d.name}</strong>{d.critical && <span className="pill-status warning">{t('Core')}</span>}</span>
+          {d.note && <small title={d.note}>{d.note}</small>}
+        </span>
+      ),
     },
     { key: 'engine', header: t('Engine'), width: '110px', value: d => databaseText(d.engine) },
     {
       key: 'address', header: t('Address'), value: d => d.address + ' ' + (d.via ?? ''),
-      render: d => <span><code className="mono-text">{d.address}</code>{d.via && <small className="muted-text"> {t('via {name}', { name: d.via })}</small>}</span>,
+      render: d => <span><code className="mono-text cell-clip" title={d.address}>{d.address}</code>{d.via && <small className="muted-text"> {t('via {name}', { name: d.via })}</small>}</span>,
     },
     {
       key: 'tls', header: t('TLS'), width: '190px', phone: false, value: d => d.tls,

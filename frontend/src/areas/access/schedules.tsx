@@ -40,7 +40,12 @@ export function SchedulesPage() {
   const columns: Column<JobSchedule>[] = [
     {
       key: 'name', header: t('Name'), primary: true, width: '26%', value: s => s.name + ' ' + s.command,
-      render: s => <span className="machine-name"><strong>{s.name}</strong><small><code className="mono-text">{s.command}</code></small></span>,
+      render: s => (
+        <span className="machine-name">
+          <span className="machine-title"><strong title={s.name}>{s.name}</strong></span>
+          <small title={s.command}><code className="mono-text">{s.command}</code></small>
+        </span>
+      ),
     },
     { key: 'where', header: t('Machines'), value: where, render: s => where(s) },
     { key: 'when', header: t('Runs when'), value: s => whenText(t, s), render: s => whenText(t, s) },

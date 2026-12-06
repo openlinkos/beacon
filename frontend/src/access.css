@@ -59,13 +59,40 @@
 .tree-select { display: none; }
 .tree-actions { display: flex; gap: 6px; align-items: center; padding: 8px 4px 2px; border-top: 1px solid var(--border); margin-top: 8px; }
 .table-pane { min-width: 0; }
+/* The tree takes less room on a laptop's screen, and none beside the table where the table needs it all:
+   there a select chooses the group. */
+@media (max-width: 1600px) { .tree-table { grid-template-columns: 220px minmax(0, 1fr); } }
+@media (max-width: 1180px) {
+  .tree-table { grid-template-columns: 1fr; }
+  .tree-pane { position: static; max-height: none; padding: 0; border: 0; background: none; }
+  .tree-pane .tree { display: none; }
+  .tree-select { display: block; }
+  .tree-select select { width: 100%; }
+  .tree-actions { border: 0; margin: 0; padding: 6px 0 0; }
+}
+/* The machines' last sessions are left out where the table is narrow: the machine's page has them. */
+@media (max-width: 1400px) { .data-grid .col-last-session { display: none; } }
 
 .nowrap { white-space: nowrap; }
 .account-names { display: inline-flex; flex-wrap: wrap; gap: 2px 8px; font-family: var(--font-mono); font-size: 12.5px; }
 .account-names code { background: none; padding: 0; }
-.machine-name { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.machine-name strong { font-weight: 600; }
-.machine-name small { flex-basis: 100%; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name in a table: one line with what goes beside it (a star, a mark), cut short with the whole on hover,
+   and its note under it. It adds nothing to the column's narrowest width (width 0, then 100% of the cell),
+   so that a long name never widens the table past its pane; the column's width gives it room. .cell-fill
+   does the same for other cells that may be cut or wrap, such as a row of labels. */
+.machine-name { display: flex; flex-direction: column; gap: 2px; }
+.machine-name, .cell-fill { width: 0; min-width: 100%; }
+.machine-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.machine-title > * { flex: none; }
+.machine-title > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.machine-name small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cell-clip { display: inline-block; max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+.connection-cell { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+@media (max-width: 640px) {
+  /* a card on a phone is as wide as the screen: the name fills it, and is cut there */
+  .machine-name, .cell-fill { width: auto; min-width: 0; }
+  .data-grid td[data-primary='true'] .data-cell:has(> .machine-name) { flex: 1 1 auto; }
+}
 
 .subject { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .session-what { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
@@ -283,12 +310,6 @@ main:has(> .kube-terminal) { width: 100%; padding: 0; }
 .kube-terminal .terminal-toolbar input { width: auto; }
 
 @media (max-width: 900px) {
-  .tree-table { grid-template-columns: 1fr; }
-  .tree-pane { position: static; max-height: none; padding: 0; border: 0; background: none; }
-  .tree-pane .tree { display: none; }
-  .tree-select { display: block; }
-  .tree-select select { width: 100%; }
-  .tree-actions { border: 0; margin: 0; padding: 6px 0 0; }
   .session-body { grid-template-columns: 1fr; }
   .session-side { position: static; max-height: none; }
   .terminal-workspace { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - var(--topbar-h)); }
