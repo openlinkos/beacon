@@ -475,6 +475,7 @@ func (t *dbTap) read(c dbChunk) {
 func (t *dbTap) record(at time.Time, found []dbStatement) {
 	if t.custody != nil {
 		for _, f := range found {
+			f.err = scrubSecrets(f.text, f.err) // a server's message may repeat a password the statement sets
 			t.custody.statement(f, outcomeLine(f))
 		}
 		t.statements += len(found)
@@ -550,17 +551,60 @@ func copyTapped(dst io.Writer, src io.Reader, tap *dbTap, server bool) int64 {
 // secretLiteral finds the literal a statement sets a password or a secret with: PASSWORD 'x', PASSWORD =
 // 'x', PASSWORD('x'), MASTER_PASSWORD = 'x', OLD_PASSWORD = N'x' and the like, SECRET = 'x' (SQL
 // Server's credentials), SET PASSWORD FOR user = 'x', IDENTIFIED BY 'x' and IDENTIFIED WITH plugin BY or
-// AS 'x'.
+// AS 'x'. A literal without its closing quote runs to the end of the text, as the server reads it.
 var secretLiteral = regexp.MustCompile(`(?i)(\b\w*(?:password|secret)\s*(?:=\s*)?(?:password\s*\(\s*)?|` +
 	`\bpassword\s+for\s+\S+?\s*=\s*(?:password\s*\(\s*)?|` +
 	`\bidentified\s+(?:with\s+\S+\s+)?(?:by|as)\s+(?:password\s*\(\s*)?)` +
-	`([en]?'(?:[^'\\]|\\.|'')*'|"(?:[^"\\]|\\.|"")*")`)
+	`([en]?'(?:[^'\\]|\\.|'')*(?:'|\z)|"(?:[^"\\]|\\.|"")*(?:"|\z))`)
 
 // sqlText is a statement's text as it is recorded: valid UTF-8 without control characters other than
 // tabs and line breaks, the literals that set passwords hidden as far as they can be told, and cut at
 // maxStatement bytes, with a marker that says how long it was.
 func sqlText(raw string) string {
 	return recordText(secretLiteral.ReplaceAllString(raw, "${1}'***'"))
+}
+
+// scrubSecrets is a server's message about statement without the secrets the statement sets
+// (secretLiteral's literals), which a server may repeat in a message about the statement (PostgreSQL's
+// "unterminated quoted string at or near", MySQL's "near", SQL Server's "Unclosed quotation mark after
+// the character string"): each is ***. A message that still holds the start of one, as a server that cuts
+// what it repeats leaves it, is not kept. A secret shorter than 4 characters is left, as sqlwire leaves
+// it: it would be found in ordinary words.
+func scrubSecrets(statement, message string) string {
+	if message == "" {
+		return message
+	}
+	for _, m := range secretLiteral.FindAllStringSubmatch(statement, -1) {
+		v := strings.TrimLeft(m[2], "eEnN")
+		if v == "" {
+			continue
+		}
+		v = strings.TrimSuffix(v[1:], v[:1]) // its quotes
+		if len(v) < 4 {
+			continue
+		}
+		message = strings.ReplaceAll(message, v, "***")
+		if strings.Contains(message, v[:4]) {
+			return "[beacon: the server's message repeats part of a password the statement sets, and is not kept]"
+		}
+	}
+	return message
+}
+
+// commandName is the word a command Beacon could not read begins with: a MongoDB command document's
+// first key, quoted or not, or a Redis command line's first word.
+var commandName = regexp.MustCompile(`^[\s{"']*([A-Za-z_$][\w.$-]{0,63})`)
+
+// unreadable is a MongoDB or Redis command Beacon could not read (JSON that is not a command document, as
+// mongosh's own syntax is not; a command line whose quotes do not close), as its record keeps it: the
+// word it begins with, which says what was tried, and its size. Its other words are not kept: Beacon
+// cannot tell which of them is a password (createUser's pwd, AUTH's), as it can once it reads them.
+func unreadable(raw string) string {
+	name := ""
+	if m := commandName.FindStringSubmatch(raw); m != nil {
+		name = m[1] + " "
+	}
+	return fmt.Sprintf("%s[beacon: not read as a command, %d bytes]", name, len(raw))
 }
 
 // recordText is a statement's or a command's text as it is recorded: valid UTF-8 without control

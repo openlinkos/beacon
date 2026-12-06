@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/bson"
 	"github.com/openlinkos/beacon/internal/mongowire"
@@ -26,7 +27,11 @@ import (
 //   - hello (and isMaster, its old name) is passed to the server, dialled but not signed in, and the
 //     server's answer back: without the client's own sign-in in it (saslSupportedMechs,
 //     speculativeAuthenticate) and without compression, which Beacon would not read; a connection
-//     that only ever says hello (a driver's watching) is answered so, and is no session;
+//     that only ever says hello (a driver's watching) is answered so, and is no session. Such a
+//     connection lives as long as the driver's: Beacon waits for its next hello as long as it likes,
+//     and an awaited hello it lets the server stream (exhaustAllowed, MongoDB 4.4's streaming
+//     protocol) is streamed, each of the server's answers passed on as it comes, since a driver
+//     takes an answer that ends the stream for a failure of the server and starts over;
 //   - the client's own sign-in is answered by Beacon: PLAIN (authMechanism=PLAIN) names the account,
 //     its password passed over, and is answered done once Beacon has signed in as the account; SCRAM
 //     is refused, since it would have Beacon prove a password it does not hold (connect without a user,
@@ -41,9 +46,19 @@ import (
 const (
 	maxMongoMessage = 48 << 20 // MongoDB's largest message
 	maxMongoDoc     = 16<<20 + 16<<10
-	mongoExhaust    = 1 << 16 // OP_MSG's exhaustAllowed
-	mongoMoreToCome = 1 << 1  // OP_MSG's moreToCome
+	mongoMoreToCome = 1 << 1 // OP_MSG's moreToCome
+	maxMongoAwait   = time.Hour
 )
+
+// mongoAwait is how long the server may hold an awaited hello before it answers (its maxAwaitTimeMS,
+// at most maxMongoAwait), 0 for another hello.
+func mongoAwait(doc []byte) time.Duration {
+	d, err := bson.Parse(doc)
+	if err != nil {
+		return 0
+	}
+	return min(time.Duration(max(0, d.Num("maxAwaitTimeMS")))*time.Millisecond, maxMongoAwait)
+}
 
 // forwardMongo serves a MongoDB client's connection to d.
 func (g *Gate) forwardMongo(ctx context.Context, client *chanConn, who Actor, d store.Database) {
@@ -56,10 +71,14 @@ func (g *Gate) forwardMongo(ctx context.Context, client *chanConn, who Actor, d 
 	}()
 	named := "" // the user the client's hello asked the mechanisms of
 	for {
+		// a driver's watching connection says hello once a heartbeat, or less often: its next message
+		// is waited for as long as the driver likes, and what it asks answered within the handshake's time
+		_ = client.SetDeadline(time.Time{})
 		req, err := sqlwire.ReadMongoRequest(in, maxMongoMessage)
 		if err != nil || req.Op != mongowire.OpMsg && req.Op != mongowire.OpQuery {
 			return
 		}
+		_ = client.SetDeadline(g.now().Add(dbHandshakeWait))
 		name := req.Name()
 		if pending == nil {
 			sctx, cancel := context.WithTimeout(ctx, dbHandshakeWait)
@@ -76,8 +95,10 @@ func (g *Gate) forwardMongo(ctx context.Context, client *chanConn, who Actor, d 
 			if typ, v, ok := bson.Find(req.Doc, "saslSupportedMechs"); ok && typ == bson.TypeString {
 				_, named, _ = strings.Cut(string(v[4:len(v)-1]), ".")
 			}
-			fwd := req.Without(mongoExhaust, "saslSupportedMechs", "speculativeAuthenticate", "compression")
-			sctx, cancel := context.WithTimeout(ctx, dbHandshakeWait)
+			fwd := req.Without(0, "saslSupportedMechs", "speculativeAuthenticate", "compression")
+			wait := dbHandshakeWait + mongoAwait(req.Doc) // an awaited hello is answered when the server's state changes, or after its maxAwaitTimeMS
+			_ = client.SetDeadline(g.now().Add(wait))
+			sctx, cancel := context.WithTimeout(ctx, wait)
 			answer, err := pending.Pass(sctx, fwd.Raw)
 			cancel()
 			if err != nil {
@@ -85,6 +106,18 @@ func (g *Gate) forwardMongo(ctx context.Context, client *chanConn, who Actor, d 
 			}
 			if _, err := client.Write(answer); err != nil {
 				return
+			}
+			for sqlwire.MongoMoreToCome(answer) { // the server streams its answers to an awaited hello, until the client hangs up
+				_ = client.SetDeadline(g.now().Add(wait))
+				sctx, cancel := context.WithTimeout(ctx, wait)
+				answer, err = pending.Next(sctx)
+				cancel()
+				if err != nil {
+					return
+				}
+				if _, err := client.Write(answer); err != nil {
+					return
+				}
 			}
 			continue
 		case "saslStart":

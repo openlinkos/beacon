@@ -18,9 +18,19 @@ import (
 
 // Redis, as redis-cli speaks it (package resp): over TLS when the database says so, from the start (Redis
 // has no request for it); signed in with AUTH, as the kept login's user (an ACL user, Redis 6 and later)
-// or, without a user, with the password alone (requirepass); then SELECT of the database asked for, a
-// number. Beacon's own connections speak RESP 2; a client's connection, relayed, speaks what the client
-// asks for (HELLO 3).
+// or, as the user default (or none), with the password alone (requirepass, which is the user default's
+// password since Redis 6, and the only one before); then SELECT of the database asked for, a number.
+// Beacon's own connections speak RESP 2; a client's connection, relayed, speaks what the client asks
+// for (HELLO 3).
+
+// RedisAuth is the AUTH command that signs in as l: AUTH user password for an ACL user, AUTH password
+// for the user default (requirepass), which every Redis reads, Redis 5 and before too.
+func RedisAuth(l Login) []string {
+	if l.User == "" || l.User == "default" {
+		return []string{"AUTH", l.Password}
+	}
+	return []string{"AUTH", l.User, l.Password}
+}
 
 // redisSignIn signs in to a Redis server as l and selects database (none: the server's 0).
 func (c *Conn) redisSignIn(ctx context.Context, cfg *tls.Config, l Login, database string) error {
@@ -31,11 +41,7 @@ func (c *Conn) redisSignIn(ctx context.Context, cfg *tls.Config, l Login, databa
 	}
 	c.rd = bufio.NewReaderSize(c.conn, 64<<10)
 	if l.Password != "" || l.User != "" {
-		args := []string{"AUTH", l.Password}
-		if l.User != "" {
-			args = []string{"AUTH", l.User, l.Password}
-		}
-		r, err := c.redisCall(resp.Limits{Bytes: maxSignIn}, args...)
+		r, err := c.redisCall(resp.Limits{Bytes: maxSignIn}, RedisAuth(l)...)
 		switch {
 		case err != nil:
 			return err
@@ -77,15 +83,27 @@ func redisReadError(err error) error {
 	return lost(err)
 }
 
-// redisVersion asks the server its version (INFO server's redis_version); "" when it does not say.
+// redisVersion asks the server its version: INFO server's redis_version, or, for a user whose ACL does
+// not let it run INFO (one with +@read alone, say), HELLO's version (Redis 6 and later); "" when neither
+// says.
 func (c *Conn) redisVersion() string {
 	r, err := c.redisCall(resp.Limits{Bytes: 64 << 10}, "INFO", "server")
-	if err != nil || r.Type == '-' {
+	if err != nil {
 		return ""
 	}
-	for line := range strings.SplitSeq(r.Text, "\n") {
-		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "redis_version:"); ok {
-			return "Redis " + v
+	if r.Type != '-' && r.Type != '!' {
+		for line := range strings.SplitSeq(r.Text, "\n") {
+			if v, ok := strings.CutPrefix(strings.TrimSpace(line), "redis_version:"); ok {
+				return "Redis " + v
+			}
+		}
+	}
+	if r, err = c.redisCall(resp.Limits{Bytes: 64 << 10}, "HELLO"); err != nil || r.Type != '*' && r.Type != '%' {
+		return ""
+	}
+	for i := 0; i+1 < len(r.Elems); i += 2 {
+		if r.Elems[i].Text == "version" && r.Elems[i+1].Text != "" {
+			return "Redis " + r.Elems[i+1].Text
 		}
 	}
 	return ""

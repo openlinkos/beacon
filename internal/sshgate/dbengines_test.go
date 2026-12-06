@@ -2,6 +2,7 @@ package sshgate
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -137,10 +138,16 @@ func TestDatabaseForwardRedis(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// an inline command whose quotes do not close, which Redis refuses before it hangs up: its words
+	// are not read, and none of them is kept
+	_, _ = conn.Write([]byte(`AUTH ro "pa55-unbalanced` + "\r\n"))
+	if r, err := resp.Read(rd, resp.Limits{}); err != nil || !strings.Contains(r.Text, "unbalanced quotes") {
+		t.Fatalf("an unbalanced quote: %+v %v", r, err)
+	}
 	_ = conn.Close()
 
 	rec := e.databaseSession(t)
-	if rec.Kind != KindDatabase || rec.Account != "ro" || rec.Database == nil || rec.Database.Kind != store.DatabaseRedis || rec.Database.Statements != 9 ||
+	if rec.Kind != KindDatabase || rec.Account != "ro" || rec.Database == nil || rec.Database.Kind != store.DatabaseRedis || rec.Database.Statements != 10 ||
 		rec.Database.User != "orders_ro" || rec.Database.Unrecorded != "" {
 		t.Fatalf("session: %+v %+v", rec, rec.Database)
 	}
@@ -159,6 +166,7 @@ func TestDatabaseForwardRedis(t *testing.T) {
 		"INCR n | -1 | integer | ",
 		"INCR n | -1 | integer | ",
 		"PING | -1 | PONG | ",
+		"AUTH [beacon: not read as a command, 24 bytes] | -1 |  | ERR Protocol error: unbalanced quotes in request",
 	}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("records:\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
@@ -167,7 +175,7 @@ func TestDatabaseForwardRedis(t *testing.T) {
 	if saw := srv.Saw(); !strings.HasPrefix(saw, "auth orders_ro\nSELECT 1\nauth orders_ro\nSET greeting v4lue-not-kept") {
 		t.Fatalf("the server saw %q", saw)
 	}
-	e.noSecrets(t, password, "client-pa55word", "n3w-requirepass", "v4lue-not-kept")
+	e.noSecrets(t, password, "client-pa55word", "n3w-requirepass", "v4lue-not-kept", "pa55-unbalanced")
 }
 
 // TestDatabaseForwardRedisRefusals: an account no rule gives is refused with a reply that says why.
@@ -214,6 +222,14 @@ func mongoQueryMsg(id int32, doc []byte) []byte {
 	return append(out, q...)
 }
 
+// mongoClient is a hello's client metadata as mongosh sends it, with what MongoDB requires of it.
+func mongoClient() []byte {
+	return bson.Elem(bson.TypeDocument, "client", bson.Document(
+		bson.Elem(bson.TypeDocument, "application", bson.Document(bson.String("name", "mongosh 2.14.3"))),
+		bson.Elem(bson.TypeDocument, "driver", bson.Document(bson.String("name", "nodejs|mongosh"), bson.String("version", "7.5.0|2.14.3"))),
+		bson.Elem(bson.TypeDocument, "os", bson.Document(bson.String("type", "Darwin"))), bson.String("platform", "Node.js v24")))
+}
+
 // mongoAnswer reads an answer: OP_MSG's body, or OP_REPLY's document.
 func mongoAnswer(t *testing.T, r io.Reader) bson.Doc {
 	t.Helper()
@@ -243,7 +259,7 @@ func TestDatabaseForwardMongo(t *testing.T) {
 	// a driver's watching connection: hello and nothing else, no session
 	watch := e.forward(t, "27017")
 	_, _ = watch.Write(mongoQueryMsg(1, bson.Document(bson.Int32("isMaster", 1), bson.Bool("helloOk", true),
-		bson.Elem(bson.TypeDocument, "client", bson.Document(bson.String("application", "mongosh"))))))
+		mongoClient())))
 	if d := mongoAnswer(t, watch); d.Num("ok") != 1 || !d.Flag("isWritablePrimary") {
 		t.Fatalf("hello: %+v", d)
 	}
@@ -251,7 +267,7 @@ func TestDatabaseForwardMongo(t *testing.T) {
 
 	conn := e.forward(t, "27017")
 	rd := bufio.NewReader(conn)
-	hello := bson.Document(bson.Int32("hello", 1), bson.Elem(bson.TypeDocument, "client", bson.Document(bson.String("application", "mongosh"))),
+	hello := bson.Document(bson.Int32("hello", 1), mongoClient(),
 		bson.String("saslSupportedMechs", "admin.ro"), bson.Elem(bson.TypeArray, "compression", bson.Document(bson.String("0", "zlib"))),
 		bson.String("$db", "admin"))
 	_, _ = conn.Write(mongoMsg(1, 0, hello))
@@ -311,6 +327,48 @@ func TestDatabaseForwardMongo(t *testing.T) {
 		t.Fatalf("%d sessions: the watching connection is none", len(got))
 	}
 	e.noSecrets(t, password, "client-pa55word", "filter-s3cret", "b0b-s3cret", "doc-v4lue-1")
+}
+
+// TestDatabaseForwardMongoWatching: a driver's watching connection lives as long as the driver keeps
+// it, past the handshake's time, and an awaited hello it lets the server stream is streamed (MongoDB 4.4's
+// streaming protocol, which Node's driver and mongosh speak): an answer that ended the stream would be,
+// to the driver, a failure of the server, and it would drop its connections and start over.
+func TestDatabaseForwardMongoWatching(t *testing.T) {
+	defer func(was time.Duration) { dbHandshakeWait = was }(dbHandshakeWait)
+	dbHandshakeWait = 300 * time.Millisecond
+	srv := wiretest.Mongo(t, "orders_ro", "m0ngo-s3cret-Pa55", nil)
+	e := engineEnv(t, store.DatabaseMongoDB, srv.Addr, "orders_ro", "m0ngo-s3cret-Pa55", "shop")
+	watch := e.forward(t, "27017")
+	rd := bufio.NewReader(watch)
+	_, _ = watch.Write(mongoQueryMsg(1, bson.Document(bson.Int32("isMaster", 1), bson.Bool("helloOk", true),
+		mongoClient())))
+	if d := mongoAnswer(t, rd); d.Num("ok") != 1 {
+		t.Fatalf("hello: %+v", d)
+	}
+	time.Sleep(2 * dbHandshakeWait) // a heartbeat later
+	_, _ = watch.Write(mongoMsg(2, 0, bson.Document(bson.Int32("hello", 1), bson.String("$db", "admin"))))
+	if d := mongoAnswer(t, rd); d.Num("ok") != 1 {
+		t.Fatalf("a hello a heartbeat later: %+v", d)
+	}
+	awaited := bson.Document(bson.Int32("hello", 1), bson.Int32("maxAwaitTimeMS", 100),
+		bson.Elem(bson.TypeDocument, "topologyVersion", bson.Document(bson.Int64("counter", 0))), bson.String("$db", "admin"))
+	_, _ = watch.Write(mongoMsg(3, 1<<16, awaited)) // exhaustAllowed
+	for i := range 5 {                              // half a second of answers, past the handshake's time
+		h, rest, err := mongowire.ReadMessage(rd, 1<<20)
+		if err != nil {
+			t.Fatalf("streamed answer %d: %v", i, err)
+		}
+		if flags := binary.LittleEndian.Uint32(rest); binary.LittleEndian.Uint32(h[12:]) != mongowire.OpMsg || flags&2 == 0 {
+			t.Fatalf("streamed answer %d says no more is to come: flags %#x", i, flags)
+		}
+	}
+	_ = watch.Close()
+	if saw := srv.Saw(); !strings.Contains(saw, "hello streamed") {
+		t.Errorf("the server saw %q", saw)
+	}
+	if got := e.st.Sessions(10, func(r store.SessionRecord) bool { return r.Machine == store.DatabaseTarget("orders") }); len(got) != 0 {
+		t.Errorf("%d sessions: a watching connection is none", len(got))
+	}
 }
 
 // ---- SQL Server
@@ -421,6 +479,56 @@ func TestDatabaseForwardSQLServer(t *testing.T) {
 	}
 }
 
+// TestDatabaseForwardSQLServerEncrypted: to a server that encrypts everything, the client's TDS packets
+// go on each in a TLS record of its own, as SQL Server reads them, however the client's bytes come: a
+// batch of several packets in one write, here.
+func TestDatabaseForwardSQLServerEncrypted(t *testing.T) {
+	const password = "mssql-s3cret-Pa55"
+	srv := wiretest.SQLServer(t, "orders_ro", password, tds.EncryptReq, selfSigned(t))
+	e := engineEnv(t, store.DatabaseSQLServer, srv.Addr, "orders_ro", password, "orders")
+	conn := e.forward(t, "1433")
+	c := &tds.Conn{W: conn, R: conn, Size: tds.PacketSize}
+	if err := c.Send(tds.TypePrelogin, tds.PreloginBody(tds.EncryptOff)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(tds.TypeReply); err != nil {
+		t.Fatal(err)
+	}
+	login := tds.Login7{TDSVersion: tds.Version74, PacketSize: 4096, Option1: 0xe0, Option2: 0x03, LCID: 0x0409, User: "ro", Password: "any", App: "sqlcmd"}
+	if err := c.Send(tds.TypeLogin7, login.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(tds.TypeReply); err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer // a batch of three packets, written at once
+	long := &tds.Conn{W: &buf, Size: tds.PacketSize}
+	if err := long.Send(tds.TypeBatch, tds.BatchBody("SELECT 2 -- "+strings.Repeat("x", tds.PacketSize))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Write(buf.Bytes()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(tds.TypeReply); err != nil {
+		t.Fatalf("a batch of several packets: %v", err)
+	}
+	if err := c.Send(tds.TypeBatch, tds.BatchBody("SELECT 1")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(tds.TypeReply); err != nil {
+		t.Fatalf("after it: %v", err)
+	}
+	_ = conn.Close()
+	rec := e.databaseSession(t)
+	if rec.Database == nil || rec.Database.Statements != 2 || rec.Database.Unrecorded != "" {
+		t.Fatalf("session: %+v %+v", rec, rec.Database)
+	}
+	if saw := srv.Saw(); strings.Contains(saw, "not one TDS packet") || !strings.HasSuffix(saw, "\nSELECT 1") {
+		t.Fatalf("the server saw %q", saw)
+	}
+	e.noSecrets(t, password)
+}
+
 // ---- run_command and the check
 
 // TestRunCommandEngines: one command on each engine, its result as data, recorded, its output kept.
@@ -451,7 +559,15 @@ func TestRunCommandEngines(t *testing.T) {
 	if out, err := e.g.CommandOutputFor(ctx, p(e), r.Command, "", 0, 0); err != nil || strings.Contains(out.Output, "pa55-given-by-hand") {
 		t.Errorf("AUTH's output: %+v %v", out, err)
 	}
-	e.noSecrets(t, "r3dis-pw-Pa55", "pa55-given-by-hand")
+	// a line redis-cli would not read is not run, and its words are not kept: one may be a password
+	r, err = e.g.RunSQL(ctx, who, "orders", SQLInput{Statement: `AUTH someone "pa55-unbalanced`})
+	if err != nil || r.Error == nil {
+		t.Fatalf("an unbalanced quote: %+v %v", r, err)
+	}
+	if c, _ := e.st.CommandRecord(r.Command); c.Command != "AUTH [beacon: not read as a command, 29 bytes]" {
+		t.Errorf("an unbalanced quote's record: %+v", c)
+	}
+	e.noSecrets(t, "r3dis-pw-Pa55", "pa55-given-by-hand", "pa55-unbalanced")
 
 	mongo := wiretest.Mongo(t, "orders_ro", "m0ngo-pw-Pa55", nil)
 	e = engineEnv(t, store.DatabaseMongoDB, mongo.Addr, "orders_ro", "m0ngo-pw-Pa55", "shop")
@@ -469,7 +585,15 @@ func TestRunCommandEngines(t *testing.T) {
 	if err != nil || !r.Truncated || r.Next == "" {
 		t.Fatalf("big: %+v %v", r, err)
 	}
-	e.noSecrets(t, "m0ngo-pw-Pa55")
+	// mongosh's syntax, which is not JSON, is not run, and its fields are not kept: one may be a password
+	r, err = e.g.RunSQL(ctx, who, "orders", SQLInput{Statement: `{createUser: "app", pwd: "m0ngo-shell-Pa55", roles: []}`})
+	if err != nil || r.Error == nil || r.Error.Code != "BadValue" {
+		t.Fatalf("mongosh's syntax: %+v %v", r, err)
+	}
+	if c, _ := e.st.CommandRecord(r.Command); c.Command != "createUser [beacon: not read as a command, 55 bytes]" {
+		t.Errorf("mongosh's syntax's record: %+v", c)
+	}
+	e.noSecrets(t, "m0ngo-pw-Pa55", "m0ngo-shell-Pa55")
 
 	mssql := wiretest.SQLServer(t, "orders_ro", "mssql-pw-Pa55", tds.EncryptNotSup, nil)
 	e = engineEnv(t, store.DatabaseSQLServer, mssql.Addr, "orders_ro", "mssql-pw-Pa55", "orders")
@@ -484,7 +608,16 @@ func TestRunCommandEngines(t *testing.T) {
 	if c, _ := e.st.CommandRecord(r.Command); !strings.HasPrefix(c.Error, "207 ") {
 		t.Errorf("record: %+v", c)
 	}
-	e.noSecrets(t, "mssql-pw-Pa55")
+	// the server's message quotes the statement, a password it sets with it, as SQL Server's "Incorrect
+	// syntax near" does: the record keeps the message without it
+	r, err = e.g.RunSQL(ctx, who, "orders", SQLInput{Statement: "ALTER LOGIN app WITH PASSWORD = 'mssql-typed-Pa55'"})
+	if err != nil || r.Error == nil || r.Error.Code != "102" {
+		t.Fatalf("a password set, refused: %+v %v", r, err)
+	}
+	if c, _ := e.st.CommandRecord(r.Command); !strings.Contains(c.Error, "Incorrect syntax near") || strings.Contains(c.Error, "mssql-typed-Pa55") {
+		t.Errorf("record: %+v", c)
+	}
+	e.noSecrets(t, "mssql-pw-Pa55", "mssql-typed-Pa55")
 }
 
 // TestCheckDatabaseEngines: the check signs in to each engine and says its version, or why not.

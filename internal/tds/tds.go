@@ -97,10 +97,12 @@ type Conn struct {
 	packet byte // the last packet's number
 }
 
-// Send writes a message of type typ, in packets of at most c.Size bytes, in one write.
+// Send writes a message of type typ, in packets of at most c.Size bytes, each in a write of its own: over
+// TLS, a record of its own (with Handshake's configuration), as SQL Server's own clients send them and
+// as SQL Server reads them.
 func (c *Conn) Send(typ byte, payload []byte) error {
 	limit := c.Size - 8
-	var out []byte
+	out := make([]byte, 0, min(len(payload), limit)+8)
 	for first := true; first || len(payload) > 0; first = false {
 		n := min(len(payload), limit)
 		status := byte(0)
@@ -108,14 +110,16 @@ func (c *Conn) Send(typ byte, payload []byte) error {
 			status = StatusEOM
 		}
 		c.packet++
-		out = append(out, typ, status)
+		out = append(out[:0], typ, status)
 		out = binary.BigEndian.AppendUint16(out, uint16(n+8))
 		out = append(out, 0, 0, c.packet, 0)
 		out = append(out, payload[:n]...)
 		payload = payload[n:]
+		if _, err := c.W.Write(out); err != nil {
+			return err
+		}
 	}
-	_, err := c.W.Write(out)
-	return err
+	return nil
 }
 
 // Read reads a whole message, which must be of type want and at most c.Limit bytes.
@@ -298,7 +302,7 @@ func (h *handshake) Read(b []byte) (int, error) {
 			return 0, err
 		}
 		n := int(binary.BigEndian.Uint16(hd[2:]))
-		if hd[0] != TypePrelogin || n < 8 {
+		if hd[0] != TypePrelogin && hd[0] != TypeReply || n < 8 { // some servers answer in REPLY packets, as go-mssqldb has seen
 			return 0, protocolError("not a TDS packet of the TLS handshake (type 0x%02x)", hd[0])
 		}
 		h.left = n - 8
@@ -323,10 +327,14 @@ func (h *handshake) flush() error {
 
 // Handshake runs the TLS handshake over a TDS connection, as a client or (for tests) a server, and
 // leaves TLS writing to the connection directly. TDS 7 carries TLS 1.2 at most: TLS 1.3 is TDS 8's.
+// Each write after it is a record of its own, however large (up to TLS's 16 KiB): SQL Server reads a TDS
+// packet from one record, and Go's sizing of records by how much was sent splits a packet across
+// several, which SQL Server drops the connection over (as go-mssqldb found; it turns the sizing off too).
 func Handshake(ctx context.Context, conn net.Conn, rd *bufio.Reader, client bool, cfg *tls.Config) (*tls.Conn, error) {
 	h := &handshake{Conn: conn, rd: rd, wrapping: true, c: Conn{W: conn, Size: PacketSize}}
 	cfg = cfg.Clone()
 	cfg.MaxVersion = tls.VersionTLS12
+	cfg.DynamicRecordSizingDisabled = true
 	tc := tls.Server(h, cfg)
 	if client {
 		tc = tls.Client(h, cfg)

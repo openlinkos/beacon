@@ -68,6 +68,92 @@ jobs:
       - name: go test (kv, events, store and the lease over postgres)
         run: go test -race -shuffle=on -count=1 ./internal/kv/... ./internal/events/... ./internal/store/... ./internal/ha/...
 
+  # The databases Beacon keeps the logins of, against real servers (service containers) rather than the
+  # fakes in internal/sqlwire/wiretest: Beacon's own sign-in, a statement of each kind, a client's sign-in
+  # through the SSH channel, and the record without a password (internal/sshgate/dbreal_test.go, which
+  # the BEACON_TEST_* variables below turn on). The passwords are these throwaway containers' alone;
+  # services cannot read the job's env, so each is written twice, in the service and in its variable.
+  test-databases:
+    name: test (databases)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: beacon
+          POSTGRES_PASSWORD: beacon
+          POSTGRES_DB: beacon
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U beacon"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: beacon-ci-Pa55
+          MYSQL_DATABASE: beacon
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -pbeacon-ci-Pa55"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: "Y"
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: Beacon-ci-Pa55w0rd
+        ports:
+          - 1433:1433
+        options: >-
+          --health-cmd "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$MSSQL_SA_PASSWORD\" -Q 'SELECT 1' -b -o /dev/null"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 20
+          --health-start-period 20s
+      mongodb:
+        image: mongo:8.0
+        env:
+          MONGO_INITDB_ROOT_USERNAME: beacon
+          MONGO_INITDB_ROOT_PASSWORD: beacon-ci-Pa55
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.runCommand({ping: 1}).ok'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 30
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      BEACON_TEST_POSTGRES_DSN: postgres://beacon:beacon@127.0.0.1:5432/beacon?sslmode=disable
+      BEACON_TEST_MYSQL_DSN: mysql://root:beacon-ci-Pa55@127.0.0.1:3306/beacon?tls=off,require
+      BEACON_TEST_SQLSERVER_DSN: sqlserver://sa:Beacon-ci-Pa55w0rd@127.0.0.1:1433/master?tls=off,require
+      BEACON_TEST_MONGODB_URI: mongodb://beacon:beacon-ci-Pa55@127.0.0.1:27017/beacon?authSource=admin
+      BEACON_TEST_REDIS_URL: redis://127.0.0.1:6379/0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: go test (databases in custody, against real servers)
+        run: go test -race -count=1 -run TestRealDatabases -v ./internal/sshgate/
+
   lint:
     runs-on: ubuntu-latest
     steps:

@@ -216,7 +216,7 @@ func (p *redisPump) one() error {
 	if line[0] != '*' { // an inline command, sent on as an array
 		words, err := resp.Split(string(line))
 		if err != nil || len(words) == 0 {
-			p.tap.sent(dbStatement{text: recordText(string(line))}, false)
+			p.tap.sent(dbStatement{text: recordText(unreadable(string(line)))}, false)
 			_, err = p.out.Write(append(line, '\r', '\n')) // the server's to refuse
 			return err
 		}
@@ -297,10 +297,7 @@ func (p *redisPump) whole(args []redisArg) error {
 func redisSignInAs(args []string, l sqlwire.Login) []string {
 	switch strings.ToUpper(args[0]) {
 	case "AUTH":
-		if l.User != "" {
-			return []string{args[0], l.User, l.Password}
-		}
-		return []string{args[0], l.Password}
+		return sqlwire.RedisAuth(l)
 	case "HELLO":
 		out := []string{args[0]}
 		for i := 1; i < len(args); i++ {
