@@ -187,8 +187,9 @@ func newStatusEnvWith(t *testing.T, catalogue string) *statusEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e.incident = bridge.GroupID(key)
-	if _, err := e.b.AddNote(context.Background(), e.incident, bridge.Actor{Name: "claude-oncall", Via: "mcp"}, "public: Fixing it "+hostile); err != nil {
+	group, _ := st.Group(bridge.GroupID(key))
+	e.incident = store.IncidentID(group.ID, group.Episode)
+	if _, err := e.b.AddNote(context.Background(), group.ID, bridge.Actor{Name: "claude-oncall", Via: "mcp"}, "public: Fixing it "+hostile); err != nil {
 		t.Fatal(err)
 	}
 	pages := status.New(status.Deps{Config: cdb, Bridge: e.b, Store: st, VM: vm.New(vmSrv.URL, nil), PublicURL: publicURL, Location: time.UTC, Now: now})
