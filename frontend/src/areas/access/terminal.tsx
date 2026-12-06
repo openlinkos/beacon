@@ -204,10 +204,12 @@ export function TerminalWorkspace() {
             <button type="button" className="button btn-sm" aria-pressed={broadcast} onClick={() => { setBroadcast(b => !b); refocus() }} disabled={!broadcast && tabs.length < 2}>
               <Icon name="radio-tower" size="xs" /><span>{t('Type in all tabs')}</span>
             </button>
-            <button type="button" className="button btn-sm icon-only" aria-label={t('Smaller text')} onClick={() => keep({ ...prefs, font_size: Math.max(fontSizes.min, fontSize - 1) })}><Icon name="minus" size="xs" /></button>
-            <span className="font-size" aria-live="polite">{fontSize}</span>
-            <button type="button" className="button btn-sm icon-only" aria-label={t('Larger text')} onClick={() => keep({ ...prefs, font_size: Math.min(fontSizes.max, fontSize + 1) })}><Icon name="plus" size="xs" /></button>
-            <button type="button" className="button btn-sm icon-only" aria-label={t('Terminal appearance')} title={t('Terminal appearance')} onClick={() => setAppearance(true)}><Icon name="sliders" size="xs" /></button>
+            <span className="toolbar-group">
+              <button type="button" className="button btn-sm icon-only" aria-label={t('Smaller text')} onClick={() => keep({ ...prefs, font_size: Math.max(fontSizes.min, fontSize - 1) })}><Icon name="minus" size="xs" /></button>
+              <span className="font-size" aria-live="polite">{fontSize}</span>
+              <button type="button" className="button btn-sm icon-only" aria-label={t('Larger text')} onClick={() => keep({ ...prefs, font_size: Math.min(fontSizes.max, fontSize + 1) })}><Icon name="plus" size="xs" /></button>
+              <button type="button" className="button btn-sm icon-only" aria-label={t('Terminal appearance')} title={t('Terminal appearance')} onClick={() => setAppearance(true)}><Icon name="sliders" size="xs" /></button>
+            </span>
             <button type="button" className="button btn-sm" onClick={() => update(current.id, { key: current.key + 1, event: { status: 'connecting' } })}><Icon name="refresh-cw" size="xs" /><span>{t('Reconnect')}</span></button>
             {!currentTelnet && <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>}
             {me.kind === 'person' && <button type="button" className="button btn-sm" onClick={() => setConnecting(true)}><Icon name="key-round" size="xs" /><span>{t('Connect with your own client')}</span></button>}

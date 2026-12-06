@@ -9,7 +9,7 @@ import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { ApiError, api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { Field, Modal, Mono, copyText, toast, useConfirm } from '../../ui'
+import { Field, Modal, copyText, toast, useConfirm } from '../../ui'
 import { enc } from './types'
 
 export type ConnectToken = {
@@ -81,11 +81,11 @@ export function ConnectWithClient({ machine, accounts, account, onClose }: {
     })
   }
 
-  const line = (label: string, text?: string) => text && (
+  const line = (label: string, text?: string, secret = false) => text && (
     <Field label={label}>
       <div className="connect-line">
         <pre className="mono-block">{text}</pre>
-        <button type="button" className="button btn-sm" onClick={() => void copyText(text, t('Copied'))}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>
+        <button type="button" className="button btn-sm" onClick={() => void copyText(text, t('Copied'), secret)}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>
       </div>
     </Field>
   )
@@ -94,15 +94,12 @@ export function ConnectWithClient({ machine, accounts, account, onClose }: {
     <Modal open wide title={t('Connect to {name} with your own client', { name: machine })} onClose={onClose}
       footer={<button type="button" className="button primary" onClick={onClose}>{t('Done')}</button>}>
       {issued ? (
-        <div className="admin-form">
+        <div className="ws-form">
           <p>{t('The password is shown only now; Beacon keeps only its hash. Paste it when your client asks for the password or the connection token.')}</p>
-          <Field label={t('User name')}><Mono copy={s => void copyText(s, t('Copied'))}>{issued.token.user}</Mono></Field>
-          <Field label={t('Password')}>
-            <div className="connect-line">
-              <Mono>{issued.password}</Mono>
-              <button type="button" className="button btn-sm" onClick={() => void copyText(issued.password, t('Copied'), true)}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>
-            </div>
-          </Field>
+          <div className="field-pair">
+            {line(t('User name'), issued.token.user)}
+            {line(t('Password'), issued.password, true)}
+          </div>
           <p className="muted-text">{issued.token.uses === 1
             ? t('Sign in by {first}. It signs in once and ends {expires}; what it opened closes then.', {
               first: format.time(issued.token.first_use), expires: format.dateTime(issued.token.expires),
@@ -122,7 +119,9 @@ export function ConnectWithClient({ machine, accounts, account, onClose }: {
             <p className="muted-text">{t('Beacon has no public address for the SSH channel (Settings › SSH channel), so it cannot write the lines to copy: connect to the channel\'s port as {user}.', { user: issued.token.user })}</p>
           )}
           <p className="muted-text">{t('When your client asks whether to trust the channel, its host key\'s fingerprint is {fingerprint}.', { fingerprint: issued.host_key_fingerprint })}</p>
-          <button type="button" className="button btn-sm" onClick={() => setIssued(null)}><Icon name="plus" size="xs" /><span>{t('Make another')}</span></button>
+          <div className="form-actions">
+            <button type="button" className="button btn-sm" onClick={() => setIssued(null)}><Icon name="plus" size="xs" /><span>{t('Make another')}</span></button>
+          </div>
         </div>
       ) : (
         <form className="ws-form" onSubmit={make}>
@@ -154,7 +153,9 @@ export function ConnectWithClient({ machine, accounts, account, onClose }: {
             </>
           )}
           {error && <p className="operation-error" role="alert">{error}</p>}
-          <button type="submit" className="button primary" disabled={busy || !acc || (confirming && !password)}><Icon name="key-round" size="xs" /><span>{t('Make connection token')}</span></button>
+          <div className="form-actions">
+            <button type="submit" className="button primary" disabled={busy || !acc || (confirming && !password)}><Icon name="key-round" size="xs" /><span>{t('Make connection token')}</span></button>
+          </div>
         </form>
       )}
       {mine.length > 0 && (
