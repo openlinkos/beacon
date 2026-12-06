@@ -18,7 +18,45 @@ export type Item = {
   permission?: string
   favourite?: boolean
   same_host?: boolean
-  summary: { username?: string; uris?: URIMatch[]; has_password?: boolean; has_totp?: boolean }
+  summary: { username?: string; uris?: URIMatch[]; has_password?: boolean; has_totp?: boolean; passkeys?: PasskeySummary[] }
+}
+
+// PasskeySummary is a passkey in a login, as a list names it: never its private key, which stays in Beacon.
+export type PasskeySummary = { credential_id: string; rp_id: string; user_name?: string }
+
+// PasskeyCreateOptions and PasskeyGetOptions are what a site passed to navigator.credentials.create() and
+// get(), as the page's script hands them on: binary values in base64url.
+export type PasskeyCreateOptions = {
+  rp: { id?: string; name?: string }
+  user: { id: string; name?: string; displayName?: string }
+  challenge: string
+  algorithms: number[]
+  exclude: string[]
+  attachment?: string
+  credProps: boolean
+  timeout?: number
+}
+export type PasskeyGetOptions = { rpId?: string; challenge: string; allow: string[]; timeout?: number }
+
+// PasskeyAnswer is what the page's script does: leave it to the browser's own authenticator, fail as a
+// browser would (NotAllowedError, InvalidStateError…), or answer the credential Beacon made or signed, in
+// WebAuthn's JSON form.
+export type PasskeyAnswer =
+  | { kind: 'fallback' }
+  | { kind: 'error'; name: string; message: string }
+  | { kind: 'credential'; credential: unknown }
+
+// PasskeyView is what the passkey window shows of a site's request: the site, and the passkeys or logins
+// to choose from.
+export type PasskeyView = {
+  kind: 'create' | 'get'
+  origin: string
+  rpId: string
+  rpName?: string
+  userName?: string
+  excluded: boolean
+  candidates: { item: string; name: string; credential: string; userName: string; reprompt: boolean }[]
+  logins: { id: string; name: string; username: string; reprompt: boolean }[]
 }
 
 // secretsAllowed reports whether the person's permission on an item lets them reveal, copy and fill its
@@ -56,6 +94,7 @@ export type State = {
   inlineIcon: boolean
   autofillOnLoad: boolean
   saveOffers: boolean
+  passkeys: boolean
   neverSave: string[]
 }
 
@@ -97,6 +136,14 @@ export type Message =
   | { type: 'openPopup'; item?: string }
   | { type: 'offscreenClear'; target: 'offscreen' }
   | { type: 'changed' }
+  | { type: 'setTOTP'; id: string; totp: string }
+  | { type: 'setPasskeys'; on: boolean }
+  | { type: 'passkeyRequest'; kind: 'create'; options: PasskeyCreateOptions }
+  | { type: 'passkeyRequest'; kind: 'get'; options: PasskeyGetOptions }
+  | { type: 'passkeyCancel'; request: string }
+  | { type: 'passkeyPending'; request: string }
+  | { type: 'passkeyDecide'; request: string; choice: 'use' | 'save' | 'fallback' | 'cancel'; item?: string; credential?: string; password?: string }
+  | { type: 'passkeyResult'; request: string; answer: PasskeyAnswer }
 
 // Reply is every answer: ok with a value, or the error's stable code and its text.
 export type Reply<T = unknown> = { ok: true; value: T } | { ok: false; code: string; error: string }
