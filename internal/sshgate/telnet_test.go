@@ -906,6 +906,28 @@ func TestTelnetSecrets(t *testing.T) {
 	}
 }
 
+// TestTelnetOfferAfterTheDevice: a device that offers its options the moment it answers may be read
+// before Beacon's offer goes out. The offer then asks only for what is not settled: the device's echo
+// stays on (asking again would wait for an answer a device never gives, and Beacon would echo every
+// line a second time), and the window size it asked for is told on each resize.
+func TestTelnetOfferAfterTheDevice(t *testing.T) {
+	var c telnetCodec
+	c.cols, c.rows = 80, 24
+	_, answer := c.feed([]byte{tnIAC, tnWILL, optEcho, tnIAC, tnWILL, optSGA, tnIAC, tnDO, optNAWS}, nil, nil)
+	if !bytes.Equal(answer, []byte{tnIAC, tnDO, optEcho, tnIAC, tnDO, optSGA, tnIAC, tnWILL, optNAWS, tnIAC, tnSB, optNAWS, 0, 80, 0, 24, tnIAC, tnSE}) {
+		t.Errorf("the answers: %v", answer)
+	}
+	if offer := c.offer(); !bytes.Equal(offer, []byte{tnIAC, tnWILL, optTTYPE}) {
+		t.Errorf("the offer after the device's: %v", offer)
+	}
+	if !c.echoes() {
+		t.Error("the device's echo was taken for none")
+	}
+	if b := c.resize(100, 30); !bytes.Equal(b, []byte{tnIAC, tnSB, optNAWS, 0, 100, 0, 30, tnIAC, tnSE}) {
+		t.Errorf("a resize: %v", b)
+	}
+}
+
 // TestTelnetCodec: what a device sends is read as data and commands. A byte of 255 is IAC IAC both ways;
 // CR NUL is a carriage return; Beacon agrees to echo and no go-ahead from the device and to give its
 // terminal type and window size, refuses the rest once, never answers what changes nothing, and tells the

@@ -602,11 +602,25 @@ func (c *telnetCodec) subnegotiation(answer []byte) []byte {
 	return answer
 }
 
-// offer is what Beacon asks as the connection opens.
+// offer is what Beacon asks as the connection opens, of what the device has not settled already: a
+// device that offered its echo before the offer went out, as many do the moment they answer, has it on,
+// and asking again would leave Beacon waiting for an answer that never comes (RFC 1143: nothing is said
+// of an option already on), taking the device for one that does not echo.
 func (c *telnetCodec) offer() []byte {
-	c.him[optEcho], c.him[optSGA] = optWantYes, optWantYes
-	c.us[optTTYPE], c.us[optNAWS] = optWantYes, optWantYes
-	return []byte{tnIAC, tnDO, optSGA, tnIAC, tnDO, optEcho, tnIAC, tnWILL, optTTYPE, tnIAC, tnWILL, optNAWS}
+	var b []byte
+	for _, opt := range []byte{optSGA, optEcho} {
+		if c.him[opt] == optNo {
+			c.him[opt] = optWantYes
+			b = append(b, tnIAC, tnDO, opt)
+		}
+	}
+	for _, opt := range []byte{optTTYPE, optNAWS} {
+		if c.us[opt] == optNo {
+			c.us[opt] = optWantYes
+			b = append(b, tnIAC, tnWILL, opt)
+		}
+	}
+	return b
 }
 
 // naws appends the window size subnegotiation, each byte of 255 in it doubled.
