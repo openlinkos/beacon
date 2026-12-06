@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-15910766
+sourceHash: sha256-a6ef7546
 ---
 
 # 角色、预设与权限 {#roles-presets-and-scopes}
@@ -57,7 +57,7 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 | `status:read` | 每个角色、每个预设 | 读：告警、证据与时间线、变更、静默、审计、机器与会话、配置、状态页 |
 | `sessions:read` | 每个角色、每个预设 | 凭据能看到的会话的命令、记录文本与录像。`machines:ssh` 也能看到同样的内容，所以对已有 `machines:ssh` 的凭据，`sessions:read` 没有额外作用。两者都只限于凭据能到的机器 |
 | `alerts:write` | oncall 及以上 | 认领、静默、备注、按需检测 |
-| `machines:ssh` | oncall 及以上 | SSH 通道和它的工具，限凭据可达的机器 |
+| `machines:ssh` | oncall 及以上 | SSH 通道和它的工具，限凭据可达的机器；以及规则给它的、Beacon 保管登录凭据的数据库 |
 | `kubernetes:access` | oncall 及以上 | 经 Beacon 的代理使用访问规则给它的 Kubernetes 集群，用静态令牌或人自己的 kubectl 凭据，从不接受 OAuth 登录；以及这些集群 Pod 里的会话和命令记录（[Kubernetes 集群](../guide/kubernetes.md)） |
 | `maintenance:write` | operator 及以上 | 安排和结束维护窗口 |
 | `incidents:write` | operator 及以上 | 为手工写事件预留；还没有路径用它 |
@@ -83,15 +83,16 @@ OAuth 登录（Claude Code、Codex）还另外受限于这个人在授权页上�
 
 ### 访问规则 {#access-rules}
 
-谁能在 SSH 通道上以哪些账号使用哪些机器，以及使用哪些 Kubernetes 集群，由**访问规则**决定。一条规则包括：
+谁能在 SSH 通道上以哪些账号使用哪些机器，使用哪些 Kubernetes 集群，以及使用哪些由 Beacon 保管登录凭据的数据库，由**访问规则**决定。一条规则包括：
 
 - **主体**：人（`person`）、人组成的分组（`group`）、所有人（`everyone`）、Agent（`agent`）和独立令牌（`token`）；
 - **机器**：全部（`all`，含以后接入的）、按名字的机器、机器分组（分组及其下所有分组）和标签（`key=value`，或任意值的键）；
-- **集群**：Kubernetes 集群，选中方式和机器一样（全部、按名称、按机器分组、按标签），规则里的主体经 Beacon 的代理使用它们（[Kubernetes 集群](../guide/kubernetes.md#access)）；一条规则可以选中机器、集群，或两者都选；
+- **集群**：Kubernetes 集群，选中方式和机器一样（全部、按名称、按机器分组、按标签），规则里的主体经 Beacon 的代理使用它们（[Kubernetes 集群](../guide/kubernetes.md#access)）；
+- **数据库**：Beacon 保管登录凭据的数据库，选中方式相同，并可用**数据库账号**指定主体使用它们的哪些账号（不写：全部），通过自己的客户端、`run_command` 和控制台使用（[数据库](../guide/databases.md#access)）；一条规则可以选中机器、集群、数据库中的任意几种；
 - **账号**：它允许的机器账号，或全部账号；
 - 有效期（`valid_from`、`valid_until`）和开关（`enabled`）。
 
-一条规则让它的主体以 Beacon 提供的各种用法**使用**它选中的东西：shell（控制台终端、带终端的 `ssh`、菜单）、命令（`ssh host command`、`run_command`、作业）、文件（SFTP、scp、rsync、文件工具、文件管理器、发往多台机器的文件）、端口转发（`ssh -L`、数据库转发），以及在它选中的集群上用 kubectl，集群里允许做什么由集群自己的 RBAC 决定。它在有效期内不分地址和时间都适用。旧脚本发来的 `actions` 照收但不起作用；带来源网段或时段的规则会被拒绝（`bad_input`）。
+一条规则让它的主体以 Beacon 提供的各种用法**使用**它选中的东西：shell（控制台终端、带终端的 `ssh`、菜单）、命令（`ssh host command`、`run_command`、作业）、文件（SFTP、scp、rsync、文件工具、文件管理器、发往多台机器的文件）、端口转发（`ssh -L`、数据库转发），在它选中的集群上用 kubectl，集群里允许做什么由集群自己的 RBAC 决定，以及以它允许的账号在它选中的数据库上执行 SQL，允许做什么由数据库自己给那个账号的登录凭据的授权决定。它在有效期内不分地址和时间都适用。旧脚本发来的 `actions` 照收但不起作用；带来源网段或时段的规则会被拒绝（`bad_input`）。
 
 一个主体能到达的，是它匹配的所有生效规则的并集；每个 shell、命令、SFTP 操作、传输和转发端口在开始时检查，规则、机器或凭据一有变化，已打开的也会重新检查。标为**核心**的机器和集群与其他的一样被选中：按名字、`all`、分组或标签；只有 owner 能修改它，或修改这个标记（[修改机器](#changing-machines)）。**owner** 能以任何账号到达所有机器。**Agent** 只能到达它自己的规则和它的所有者的规则都允许的，每次请求都重新读取；OAuth 登录不超过授权时选定的机器。人的规则（他自己的、他所在分组的和所有人的）不适用于他的 Agent，Agent 需要自己的规则。
 
@@ -138,6 +139,8 @@ Beacon 记录做了什么，而不是事先筛查：每个会话、命令、文�
 添加机器需要 `machines:write` 和对全部机器的访问，不需要 owner：负责开机器的 Agent 可以把机器接进来。机器要先信任 Beacon 的证书颁发机构才能被访问，而这需要它上面的 root。退役一台机器时，除了在 Beacon 里移除它的记录，也要在机器上去掉这份信任。
 
 Kubernetes 集群的修改方式和机器一样：添加、修改和移除集群需要 `machines:write` 并能访问所有机器；核心集群及这个标记本身需要所有者；位于本机自身地址或链路上的集群，需要主机上的 `beacon kube`。使用集群需要 `kubernetes:access`，以及一条选中它的规则，Agent 自己的规则和它所有者的规则都要有。
+
+数据库的修改方式和集群一样，经核心机器到达的数据库算作核心；只有人（或主机上的 beacon）能把数据库的登录凭据交给 Beacon。使用数据库需要 `machines:ssh`，以及一条以这个账号选中它的规则，Agent 自己的规则和它所有者的规则都要有；规则只给了数据库、没有给机器的主体也保留 `machines:ssh`，用来登录通道。OAuth 登录的授权如果指定了具体的机器、而不是全部机器，就用不了任何数据库。
 
 监控指定的机器（它的 `machine`），无论经哪条路径设置、清除或移动（监控的 put 或 patch、删除监控、导入或回滚），都需要 `config:write`、`machines:write`，以及对改前和改后机器的访问。
 

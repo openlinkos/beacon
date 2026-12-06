@@ -76,6 +76,7 @@ const parts = (zh: boolean): Part[] => {
           '机器与 SSH 通道',
           p('/guide/machines', 'Give agents a machine', '给 Agent 一台机器'),
           p('/guide/kubernetes', 'Kubernetes clusters', 'Kubernetes 集群'),
+          p('/guide/databases', 'Databases', '数据库'),
           p('/guide/stop', 'Stop an agent, pause everything', '停下 Agent，暂停一切'),
         ),
         g(
