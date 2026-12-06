@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -574,6 +575,15 @@ func (s *Server) mySessions(w http.ResponseWriter, _ *http.Request, c Session) {
 
 func (s *Server) endMySession(w http.ResponseWriter, r *http.Request, c Session) {
 	id := r.PathValue("id")
+	if s.SSH != nil && slices.ContainsFunc(s.Auth.Store.ConnectTokens(c.Account.Username), func(t store.ConsoleSession) bool { return t.ID() == id }) {
+		// a connection token: revoked as such, which closes what it opened (connect_tokens.go)
+		if _, err := s.SSH.RevokeConnectToken(r.Context(), gateActor(c.actor()), id); err != nil {
+			s.gateError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
 	if err := s.Auth.Store.EndAccountSession(c.Account.Username, id); err != nil {
 		writeError(w, http.StatusNotFound, "session.not_found", "no such session of yours")
 		return
@@ -589,6 +599,7 @@ func (s *Server) endMySession(w http.ResponseWriter, r *http.Request, c Session)
 // endOtherSessions signs the person out everywhere but here.
 func (s *Server) endOtherSessions(w http.ResponseWriter, _ *http.Request, c Session) {
 	n := s.Auth.Store.DeleteAccountSessions(c.Account.Username, c.ID)
+	s.Bridge.Recheck() // what their connection tokens opened closes at once
 	_ = s.Auth.Store.Audit(store.AuditEntry{Time: s.Auth.now(), Actor: c.Principal.Name(), Via: "console", Action: "console_sign_out", Target: c.Account.Username, Detail: "other sessions: " + strconv.Itoa(n)})
 	writeJSON(w, http.StatusOK, map[string]int{"ended": n})
 }
