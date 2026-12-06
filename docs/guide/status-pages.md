@@ -206,6 +206,8 @@ An incident's updates, the newest first:
 - The **notes** that people and agents leave on the alert group.
 - **Resolved**, when the alert resolved.
 
+Detected and Resolved say what found the incident, in the page's language. For a probed monitor, the probes: they see it failing from some, or from at least half, of their locations, and then working again. A push monitor is checked from no location: its scheduled job has not reported in time, or reported a failure, and then reports in again. A group follows its monitors: at least one of its parts is failing, and then they work again.
+
 Notes are written for the people working the alert. So by default only those that begin with `public:` are published, without the prefix. A page with `notes: all` publishes every note.
 
 To tell your users what is happening, leave such a note from the console, with `add_note`, or with an `alerts:write` token:
