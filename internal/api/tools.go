@@ -39,8 +39,7 @@ var tools = map[string]toolDef{
 	"get_monitor":          {DomainMonitors, "read", "GET /api/v1/monitors/{id}", []string{"status:read", "config:write"}},
 	"save_monitor":         {DomainMonitors, "write", "PUT /api/v1/monitors/{id}", []string{"config:write"}},
 	"delete_monitor":       {DomainMonitors, "destructive", "DELETE /api/v1/monitors/{id}", []string{"config:write"}},
-	"schedule_maintenance": {DomainMonitors, "write", "POST /api/v1/maintenance", []string{"maintenance:write"}},
-	"end_maintenance":      {DomainMonitors, "write", "DELETE /api/v1/maintenance/{id}", []string{"maintenance:write"}},
+	"schedule_maintenance": {DomainMonitors, "write", "POST /api/v1/maintenance", []string{"maintenance:write"}}, // with end: DELETE /api/v1/maintenance/{id}
 
 	"list_machines":  {DomainMachines, "read", "GET /api/v1/machines", []string{"status:read", "machines:ssh"}},
 	"run_command":    {DomainMachines, "destructive", "POST /api/v1/machines/{name}/run", []string{"machines:ssh"}},
@@ -54,6 +53,7 @@ var tools = map[string]toolDef{
 
 	"list_sessions": {DomainSessions, "read", "GET /api/v1/sessions", []string{"status:read", "machines:ssh"}},
 	"get_session":   {DomainSessions, "read", "GET /api/v1/sessions/{id}", []string{"sessions:read", "machines:ssh"}},
+	"get_timeline":  {DomainSessions, "read", "GET /api/v1/timeline", []string{"status:read", "sessions:read", "machines:ssh", "kubernetes:access"}},
 
 	"list_secrets": {DomainVault, "read", "GET /api/v1/vault/items", []string{"secrets:use"}},
 	"use_secret":   {DomainVault, "write", "POST /api/v1/vault/items/{id}/use", []string{"secrets:use"}},

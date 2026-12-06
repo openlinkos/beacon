@@ -615,5 +615,8 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Use my authenticator app instead": "改用身份验证器应用",
 
 	// Audit › Timeline: what happened, and the incident bundle
-	"%s exported the record of what happened (%s) via %s": "%[1]s 经%[3]s导出了发生经过的记录（%[2]s）",
+	"%s exported the record of what happened (%s) via %s":                                                                 "%[1]s 经%[3]s导出了发生经过的记录（%[2]s）",
+	"Read a session's transcript and recording state, one command's output in pages, or a file's diff.":                   "读取会话的转录与录像状态、分页读取某条命令的输出，或某个文件的差异。",
+	"Read what happened in a window, by machine, cluster, actor, agent run or alert: every kind of record in time order.": "按机器、集群、操作者、Agent 运行或告警，读取一段时间内发生的事：各类记录按时间排列。",
+	"Schedule a maintenance window, or end one early or call it off (end).":                                               "安排计划维护，或提前结束、取消一次维护（end）。",
 }

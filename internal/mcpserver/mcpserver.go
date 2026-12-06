@@ -38,12 +38,18 @@ alert card and in the console). After a fix, probe_now has every location check 
 when the probes agree. ack_alert and silence_alert record ownership; human escalation stays in effect for an
 agent's acknowledgement.
 
-Monitors: list_monitors and get_monitor; save_monitor and delete_monitor change them; schedule_maintenance and
-end_maintenance plan work.
+Monitors: list_monitors and get_monitor; save_monitor and delete_monitor change them; schedule_maintenance plans
+work, and with end ends it.
 
 Machines: list_machines (with an ssh_config block for your own ssh, scp and rsync), run_command, read_file,
 write_file, edit_file and search_files work on enrolled machines you reach; list_sessions and get_session
 show what was done, with the recording and transcript.
+
+What happened: get_timeline reads everything Beacon recorded in a window, by machine, cluster, actor, agent
+run or alert, in time order; get_session with command reads one command's output, with transfer one file's
+diff. When a hook woke you, pass run (ALERT/DELIVERY, from the wake) and a one-line reason on the tools that
+act, or send the X-Beacon-Run and X-Beacon-Reason headers: people and agents later find all your run did, and
+why, with get_timeline's run.
 
 Kubernetes: no tool here. Use kubectl with a kubeconfig whose server is https://BEACON/k8s/CLUSTER and whose
 token is your own Beacon token (GET /api/v1/kubernetes/clusters/CLUSTER/kubeconfig writes one): Beacon keeps
@@ -76,8 +82,13 @@ func (g SSH) addr() string {
 	return g.Address
 }
 
-// principalKey is where the caller's principal is kept in a request's token information.
-const principalKey = "principal"
+// principalKey is where the caller's principal is kept in a request's token information; runKey and
+// reasonKey the agent run its request's X-Beacon-Run header named, and the reason X-Beacon-Reason gave.
+const (
+	principalKey = "principal"
+	runKey       = "run"
+	reasonKey    = "reason"
+)
 
 // Handler returns the MCP endpoint, guarded by bearer credentials: a token, or an OAuth access token a
 // person allowed a client to hold (package oauth). A request without one, or with one that does not
@@ -99,7 +110,8 @@ func Handler(b *bridge.Bridge, g SSH, a *api.Auth, log *slog.Logger, opts ...Opt
 		if err != nil {
 			return nil, auth.ErrInvalidToken
 		}
-		return &auth.TokenInfo{Scopes: p.Scopes, Expiration: p.Expires, UserID: p.Key(), Extra: map[string]any{principalKey: p}}, nil
+		return &auth.TokenInfo{Scopes: p.Scopes, Expiration: p.Expires, UserID: p.Key(), Extra: map[string]any{principalKey: p,
+			runKey: r.Header.Get(store.RunHeader), reasonKey: r.Header.Get(store.ReasonHeader)}}, nil
 	}
 	var hdl http.Handler
 	if o.metadata == nil {
@@ -176,18 +188,68 @@ func needPrincipal(ctx context.Context, scopes ...string) (store.Principal, erro
 	return p, nil
 }
 
-// need checks that the caller may use one of the scopes now and returns who is acting.
+// need checks that the caller may use one of the scopes now and returns who is acting, with the agent
+// run its request's headers name.
 func need(ctx context.Context, scopes ...string) (bridge.Actor, error) {
 	p, err := needPrincipal(ctx, scopes...)
 	if err != nil {
 		return bridge.Actor{}, err
 	}
-	return bridge.ActorOf(p, "mcp"), nil
+	who := bridge.ActorOf(p, "mcp")
+	if ti := auth.TokenInfoFromContext(ctx); ti != nil {
+		run, _ := ti.Extra[runKey].(string)
+		reason, _ := ti.Extra[reasonKey].(string)
+		if who, err = withRun(who, runArgs{Run: run, Reason: reason}); err != nil {
+			return bridge.Actor{}, errors.New("bad_input: the X-Beacon-Run header " + strings.TrimPrefix(err.Error(), "bad_input: run "))
+		}
+	}
+	return who, nil
 }
 
 func gate(ctx context.Context, scopes ...string) (sshgate.Actor, error) {
 	who, err := need(ctx, scopes...)
-	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred}, err
+	return gateOf(who), err
+}
+
+func gateOf(who bridge.Actor) sshgate.Actor {
+	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, Run: who.Run, Reason: who.Reason}
+}
+
+// runArgs are what a tool that acts takes to name the agent run the call is for, and why: what it does
+// keeps them, as given. They take the place of the X-Beacon-Run and X-Beacon-Reason headers a client may
+// send with every request instead.
+type runArgs struct {
+	Run    string `json:"run,omitempty" jsonschema:"the agent run this call is for, recorded on all it does: ALERT/DELIVERY from the hook that woke you (the alert's id and the delivery), or an id of your own (letters, digits, - _ .)"`
+	Reason string `json:"reason,omitempty" jsonschema:"why you do this, in one line of at most 500 characters; recorded as given, for people and agents reading the record later"`
+}
+
+// withRun is who acting for the run and with the reason args give, which replace those of the headers.
+func withRun(who bridge.Actor, args runArgs) (bridge.Actor, error) {
+	if run := strings.TrimSpace(args.Run); run != "" {
+		if !store.ValidRun(run) {
+			return who, errors.New("bad_input: run is ALERT/DELIVERY, or one id of letters, digits, dashes, underscores and dots")
+		}
+		who.Run = run
+	}
+	if reason := store.CleanReason(args.Reason); reason != "" {
+		who.Reason = reason
+	}
+	return who, nil
+}
+
+// acting is need for a tool that acts: who, with the run and reason its arguments give.
+func acting(ctx context.Context, args runArgs, scopes ...string) (bridge.Actor, error) {
+	who, err := need(ctx, scopes...)
+	if err != nil {
+		return who, err
+	}
+	return withRun(who, args)
+}
+
+// actingGate is acting on the SSH channel.
+func actingGate(ctx context.Context, args runArgs, scopes ...string) (sshgate.Actor, error) {
+	who, err := acting(ctx, args, scopes...)
+	return gateOf(who), err
 }
 
 // Tool inputs and outputs.
@@ -217,7 +279,7 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 	if o.monitors != nil {
 		addMonitorTools(s, b, o.monitors)
 	}
-	addMachineTools(s, g)
+	addMachineTools(s, b, g)
 	if o.vault != nil || o.vaultConfigured {
 		addVaultTools(s, o.vault)
 	}
