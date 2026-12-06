@@ -84,6 +84,7 @@ mysql -h 127.0.0.1 -P 13306 -u ro --ssl-mode=DISABLED orders
 ```
 
 - No password is asked for: your SSH identity is the authentication, and Beacon answers the client's sign-in itself. A password the client sends anyway is passed over, never kept.
+- So the forward lets in, as you, whatever reaches its local port: `ssh -L` listens on your machine's loopback, which every user and program on that machine can reach. Forward from a machine only you use, and close the forward when you are done; Beacon records each connection under your name.
 - The client's user names the account. When it names none of the database's accounts (`psql` sends your login name), Beacon takes the one account you may use, and says which there are when you may use several.
 - The client's database is the database on the server; when it names none, or only its user (as `libpq` does by default), the database's `default_database`.
 - Beacon offers your client no TLS: the SSH channel encrypts that side. `sslmode=prefer` (`psql`'s default) and `--ssl-mode=PREFERRED` work too; a client that requires TLS (`sslmode=require`, `--ssl-mode=REQUIRED`) is refused. Beacon's own connection to the server uses TLS as the database says.
