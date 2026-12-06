@@ -570,6 +570,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"until {when}":                                            "至 {when}",
 	"Until ended":                                             "直到手动结束",
 	"Upside down: up when the check fails":                    "反转：检测失败时视为正常",
+	"Upside down: the check passed":                           "反转：检测通过",
 	"Uptime":                                                  "可用率",
 	"URL":                                                     "URL",
 	"User key":                                                "用户密钥",

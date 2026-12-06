@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f156c487
+sourceHash: sha256-02a2572e
 ---
 
 # 检测一个服务
@@ -314,6 +314,8 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `browser` | 检测点没有浏览器（`-browser`），或者连不上、驱动不了配给它的浏览器（[真实浏览器里的页面](#browser)） |
 | `config` | 监控或检测点无法执行这次检测 |
 | `no_push` | 推送监控的任务没有按时上报 |
+| `push_down` | 推送监控的任务上报了 `down` |
+| `upside_down` | 检测通过，而监控项是反转的 |
 
 不想等下一个间隔，可以在监控项页面选择**立即检测**，发送 `POST /api/v1/probe-now` 并以监控项的 id 作为 `service`（`{"service": "shop"}`，需要 `alerts:write`），或用 MCP 工具 `probe_now`：所有检测点立即检测，在等待时间内给出结果（默认 45 秒，最多 90 秒）。推送、分组和已暂停的监控项不会被检测（`monitor.not_probed`）。某个监控只在一个检测点总是失败时，[某个目标一直失败](../self-hosting/troubleshooting.md#a-target-always-fails)逐个讲解原因。
 
