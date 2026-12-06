@@ -1112,6 +1112,9 @@ func (s *Store) DeleteMachineIf(name string, check func(Machine) error) error {
 		if err := dropMachineLogins(tx, name, nil); err != nil {
 			return err
 		}
+		if err := tx.Delete(bucketMachineConnectivity, []byte(name)); err != nil {
+			return err
+		}
 		return tx.Delete(bucketMachines, []byte(name))
 	})
 }

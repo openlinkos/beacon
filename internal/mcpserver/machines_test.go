@@ -44,6 +44,16 @@ func TestMachineTools(t *testing.T) {
 	if res.IsError || !strings.Contains(text, `"web-1"`) || strings.Contains(text, `"web-2"`) || !strings.Contains(text, `"access":[{"account":"deploy"}]`) {
 		t.Errorf("list_machines: %s", text)
 	}
+	gate.CheckConnectivity(t.Context()) // neither has a host key pinned
+	if res, text = call(t, op, "list_machines", map[string]any{"connectivity": "failed"}); res.IsError || !strings.Contains(text, `"status":"host_key_unavailable"`) || !strings.Contains(text, `"web-2"`) {
+		t.Errorf("list_machines by connectivity: %s", text)
+	}
+	if res, text = call(t, op, "list_machines", map[string]any{"connectivity": "ok"}); res.IsError || strings.Contains(text, `"web-1"`) {
+		t.Errorf("list_machines of the machines ready: %s", text)
+	}
+	if res, text = call(t, op, "list_machines", map[string]any{"connectivity": "sometimes"}); !res.IsError || !strings.Contains(text, "bad_input") {
+		t.Errorf("list_machines by a connectivity that is none: %s", text)
+	}
 	if res, text = call(t, op, "list_machines", map[string]any{"ansible": true}); !res.IsError || !strings.Contains(text, "ssh.no_public_address") {
 		t.Errorf("an inventory without the channel's public address: %s", text)
 	}

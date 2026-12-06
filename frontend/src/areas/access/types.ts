@@ -142,6 +142,8 @@ export type Machine = {
   connected_since?: string
   last_session?: LastSession
   favourite?: boolean // the person starred it
+  // its last check of SSH, by Beacon every few minutes or by Check SSH; none until it is first checked
+  connectivity?: { status: string; checked_at: string }
 }
 
 export type MachineList = { machines: Machine[]; ssh_config?: string; known_hosts?: string }

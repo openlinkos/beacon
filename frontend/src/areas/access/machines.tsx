@@ -102,6 +102,19 @@ function ConnectionPill({ m }: { m: Machine }) {
     : <span className="pill-status danger"><Icon name="circle-alert" size="xs" />{t('Disconnected')}</span>
 }
 
+// Connectivity is a machine's last check of SSH, as Beacon keeps it (its own every few minutes, or
+// someone's Check SSH), with what it means and when on hover; or one running from the table now.
+function Connectivity({ m, check }: { m: Machine; check?: Check | 'checking' | string }) {
+  const { t, format } = useI18n()
+  if (check === 'checking') return <span className="pill-status neutral">{t('Checking…')}</span>
+  if (typeof check === 'string') return <span className="pill-status danger" title={check}>{t('Failed')}</span>
+  const c = check ?? m.connectivity
+  if (!c) return <span className="muted-text">{t('Not checked')}</span>
+  const words = (isTelnet(m) && telnetCheckWords[c.status]) || checkWords[c.status]
+  const title = (words ? t(words) + ' ' : '') + t('Checked {when}.', { when: format.relative(c.checked_at) })
+  return <span className={'pill-status ' + (c.status === 'ready' ? 'success' : 'danger')} title={title}>{c.status === 'ready' ? t('Ready') : c.status}</span>
+}
+
 export function MachinesPage({ selected }: { selected?: string }) {
   const { t, format } = useI18n()
   const writer = useCan('machines:write')
@@ -111,6 +124,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
   const group = useQueryParam('group') || ALL
   const state = useQueryParam('state')
   const label = useQueryParam('label')
+  const connectivity = useQueryParam('connectivity')
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
   const [groupForm, setGroupForm] = useState<MachineGroup | 'new' | null>(null)
@@ -139,10 +153,13 @@ export function MachinesPage({ selected }: { selected?: string }) {
       if (state === 'disconnected' && !(m.connector && !m.connected)) return false
       if (state === 'core' && !m.critical) return false
       if (state === 'reachable' && !m.reachable) return false
+      if (connectivity === 'ok' && m.connectivity?.status !== 'ready') return false
+      if (connectivity === 'failed' && (!m.connectivity || m.connectivity.status === 'ready')) return false
+      if (connectivity === 'unchecked' && m.connectivity) return false
       if (lk && (m.labels[lk] === undefined || (lv !== undefined && m.labels[lk] !== lv))) return false
       return true
     })
-  }, [machines, allGroups, group, state, label])
+  }, [machines, allGroups, group, state, label, connectivity])
   const current = allGroups.find(g => g.id === group)
 
   // The table fits its pane: a long name, address or label is cut short with the whole on hover (the name,
@@ -194,6 +211,12 @@ export function MachinesPage({ selected }: { selected?: string }) {
       ),
     },
     {
+      // its last check of SSH, Beacon's every few minutes or someone's, or one running from the table now
+      key: 'connectivity', header: t('Connectivity'),
+      value: m => { const c = checks[m.name] ?? m.connectivity; return typeof c === 'object' ? c.status : c ?? '' },
+      render: m => <Connectivity m={m} check={checks[m.name]} />,
+    },
+    {
       key: 'last', header: t('Last session'), phone: false, className: 'col-last-session',
       value: m => m.last_session?.started ?? '',
       render: m => m.last_session
@@ -203,20 +226,8 @@ export function MachinesPage({ selected }: { selected?: string }) {
         : <span className="muted-text">{t('Never')}</span>,
     },
   ]
-  if (Object.keys(checks).length > 0) {
-    columns.splice(columns.findIndex(c => c.key === 'connection') + 1, 0, {
-      key: 'check', header: t('Check'), value: m => { const c = checks[m.name]; return typeof c === 'object' ? c.status : c ?? '' },
-      render: m => {
-        const c = checks[m.name]
-        if (c === undefined) return null
-        if (c === 'checking') return <span className="pill-status neutral">{t('Checking…')}</span>
-        if (typeof c === 'string') return <span className="pill-status danger" title={c}>{t('Failed')}</span>
-        const words = (isTelnet(m) && telnetCheckWords[c.status]) || checkWords[c.status]
-        return <span className={'pill-status ' + (c.status === 'ready' ? 'success' : 'danger')} title={words ? t(words) : c.status}>{c.status === 'ready' ? t('Ready') : c.status}</span>
-      },
-    })
-  }
-  // checkAll runs Check SSH on the machines chosen, five at a time, each result in its row as it comes.
+  // checkAll runs Check SSH on the machines chosen, five at a time, each result in its row as it comes;
+  // Beacon keeps each as the machine's connectivity, which the list then shows.
   async function checkAll(chosen: Machine[]) {
     const todo = chosen.filter(m => m.reachable)
     if (todo.length < chosen.length) toast(t('{count} of the machines chosen were left out: you may not use them.', { count: chosen.length - todo.length }), 'info')
@@ -234,6 +245,8 @@ export function MachinesPage({ selected }: { selected?: string }) {
       }
     }
     await Promise.all(Array.from({ length: Math.min(5, todo.length) }, worker))
+    await list.reload()
+    setChecks(cs => Object.fromEntries(Object.entries(cs).filter(([, c]) => typeof c === 'string' && c !== 'checking')))
   }
   if (ssh) {
     columns.push({
@@ -371,6 +384,12 @@ export function MachinesPage({ selected }: { selected?: string }) {
               {chip('core', t('Core'))}
               <input className="filter-input" type="search" value={label} placeholder={t('Label key=value')} aria-label={t('Filter by label')}
                 onChange={e => setQuery({ label: e.target.value })} />
+              <select className="filter-input" value={connectivity} aria-label={t('Filter by connectivity')} onChange={e => setQuery({ connectivity: e.target.value || null })}>
+                <option value="">{t('Any connectivity')}</option>
+                <option value="ok">{t('Ready')}</option>
+                <option value="failed">{t('Failing')}</option>
+                <option value="unchecked">{t('Not checked')}</option>
+              </select>
             </>}
             onRowClick={m => navigate(href('/machines/' + enc(m.name)) + location.search)}
             activeKey={selected}
@@ -631,7 +650,9 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
               : t('Beacon keeps no login for {account}: a person types it at the device\'s prompt (what is typed at a password prompt is not recorded), and agents reach the device only if it asks for none.', { account: m.user })}</dd></div>}
             <div><dt>{t('Added')}</dt><dd>{format.dateTime(m.added)}{m.added_by ? ' · ' + m.added_by : ''}</dd></div>
           </dl>
-          {check && <CheckResult check={check} telnet={telnet} />}
+          {check
+            ? <CheckResult check={check} telnet={telnet} />
+            : m.connectivity && <CheckResult check={{ ...m.connectivity, route: '' }} telnet={telnet} />}
           {telnet && (
             <Section title={t('Device login')}>
               <ul className="account-list">

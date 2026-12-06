@@ -43,6 +43,7 @@ type (
 		Label   string `json:"label,omitempty" jsonschema:"only machines with this label: KEY or KEY=VALUE"`
 		Query   string `json:"query,omitempty" jsonschema:"only machines whose name, address or note contains this"`
 		Account string `json:"account,omitempty" jsonschema:"only machines you may use as this account; with ansible, the inventory signs in as it (account@machine)"`
+		Connectivity string `json:"connectivity,omitempty" jsonschema:"only machines whose last check of their SSH (connectivity, by Beacon every few minutes or by Check SSH) is ok, failed or unchecked"`
 		Ansible bool   `json:"ansible,omitempty" jsonschema:"also answer ansible_inventory: a YAML inventory of these machines for your own ansible and ansible-playbook through the SSH channel, every task a recorded session"`
 	}
 	runIn struct {
@@ -195,6 +196,8 @@ func keepMachine(in listMachinesIn, groups []string, v sshgate.MachineView) bool
 		return false
 	case in.Account != "" && !slices.ContainsFunc(v.Access, func(g store.AccountGrant) bool { return g.Account == in.Account }):
 		return false
+	case !v.ConnectivityIs(in.Connectivity):
+		return false
 	case lk != "" && (v.Labels[lk] == "" || lv != "" && v.Labels[lk] != lv):
 		return false
 	case q != "" && !strings.Contains(v.Name, q) && !strings.Contains(strings.ToLower(v.Address), q) && !strings.Contains(strings.ToLower(v.Note), q):
@@ -217,12 +220,17 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"databases are the databases Beacon keeps the logins of that you may use (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), with their " +
 			"accounts: run_command with database runs a statement or command there, and forward (an ssh -L on your own connection, signed in as " +
 			"yourself) lets your own psql, mysql, sqlcmd, mongosh or redis-cli sign in as an account without a password; every statement is recorded. " +
+			"connectivity is a machine's last check of its SSH, by Beacon every few minutes: status ready, or where it stopped (unreachable, " +
+			"host_key_mismatch, authentication_incomplete and the like), and checked_at. " +
 			"With ansible, ansible_inventory is a YAML inventory of the machines listed for your own ansible-playbook: write it to a file and " +
 			"run ansible-playbook -i FILE; the channel's host key goes in known_hosts as known_hosts says."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listMachinesIn) (*mcp.CallToolResult, sshgate.Machines, error) {
 			who, err := gate(ctx, "status:read", "machines:ssh")
 			if err != nil {
 				return nil, sshgate.Machines{}, err
+			}
+			if !sshgate.ValidConnectivity(in.Connectivity) {
+				return nil, sshgate.Machines{}, errors.New("bad_input: connectivity is ok, failed or unchecked")
 			}
 			l, err := g.Gate.List(who, g.addr())
 			if err != nil {

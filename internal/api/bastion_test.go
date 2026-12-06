@@ -42,6 +42,30 @@ func bastionSetup(t *testing.T) (*testutil.Env, client, *sshgate.Gate) {
 	return e, client{t, srv}, gate
 }
 
+// TestMachineConnectivity checks that each machine's last check is in the list, and filters it.
+func TestMachineConnectivity(t *testing.T) {
+	e, c, gate := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh")
+	if code, out := c.do("GET", "/api/v1/machines?connectivity=unchecked", op, ""); code != 200 || len(out["machines"].([]any)) != 2 {
+		t.Fatalf("never checked: %d %v", code, out)
+	}
+	gate.CheckConnectivity(t.Context()) // neither has a host key pinned
+	code, out := c.do("GET", "/api/v1/machines?connectivity=failed", op, "")
+	ms, _ := out["machines"].([]any)
+	if code != 200 || len(ms) != 2 {
+		t.Fatalf("failing: %d %v", code, out)
+	}
+	if got := ms[0].(map[string]any)["connectivity"].(map[string]any); got["status"] != "host_key_unavailable" || got["checked_at"] == "" {
+		t.Errorf("a machine's connectivity: %v", got)
+	}
+	if code, out := c.do("GET", "/api/v1/machines?connectivity=ok", op, ""); code != 200 || len(out["machines"].([]any)) != 0 {
+		t.Errorf("ready: %d %v", code, out)
+	}
+	if code, out := c.do("GET", "/api/v1/machines?connectivity=sometimes", op, ""); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("a filter that is none: %d %v", code, out)
+	}
+}
+
 func TestBastionRoutes(t *testing.T) {
 	e, c, gate := bastionSetup(t)
 	reader := e.Token(t, "reader", "status:read", "sessions:read")
