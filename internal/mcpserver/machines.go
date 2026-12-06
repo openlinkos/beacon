@@ -67,7 +67,7 @@ type (
 		Stderr          string              `json:"stderr,omitempty"`
 		TimedOut        bool                `json:"timed_out,omitempty"`
 		Truncated       bool                `json:"truncated,omitempty"`
-		Ms              int64               `json:"duration_ms,omitempty"`
+		Ms              *int64              `json:"duration_ms,omitempty"` // a command that ran: how long it took, 0 under a millisecond
 		Session         string              `json:"session,omitempty"`
 		RecordingState  store.EvidenceState `json:"recording_state,omitempty"`
 		TranscriptState store.EvidenceState `json:"transcript_state,omitempty"`
@@ -273,7 +273,7 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 					return nil, runOut{}, sessionToolError(err)
 				}
 				return nil, runOut{Machine: r.Machine, Account: r.Account, ExitCode: r.ExitCode, Stdout: r.Stdout, Stderr: r.Stderr, TimedOut: r.TimedOut,
-					Truncated: r.Truncated, Ms: r.Ms, Session: r.Session, RecordingState: r.RecordingState, TranscriptState: r.TranscriptState, Note: r.Note}, nil
+					Truncated: r.Truncated, Ms: &r.Ms, Session: r.Session, RecordingState: r.RecordingState, TranscriptState: r.TranscriptState, Note: r.Note}, nil
 			}
 			if in.Stdin != "" {
 				return nil, runOut{}, errors.New("bad_input: stdin is for one machine; a job runs without it")
@@ -499,7 +499,7 @@ func runSQL(ctx context.Context, g SSH, who sshgate.Actor, in runIn) (*mcp.CallT
 	}
 	n := r.RowCount
 	return nil, runOut{Database: r.Database, Account: r.Account, Columns: r.Columns, Rows: r.Rows, RowCount: &n, Tag: r.Tag, SQLError: r.Error,
-		TimedOut: r.TimedOut, Truncated: r.Truncated, Ms: r.Ms, Session: r.Session, Command: r.Command, RecordingState: r.RecordingState,
+		TimedOut: r.TimedOut, Truncated: r.Truncated, Ms: &r.Ms, Session: r.Session, Command: r.Command, RecordingState: r.RecordingState,
 		TranscriptState: r.TranscriptState, Next: r.Next, Note: r.Note}, nil
 }
 

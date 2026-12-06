@@ -15,11 +15,15 @@ import (
 // lost their authenticator, ending their console sessions, removing them; and who may read the sign-in
 // log. Each is checked like the other changes to people (admin, withinRole), audited and echoed.
 
-// SignInSessionView is a console sign-in, or a browser extension's device credential (Kind extension, with
-// the Name the extension gave), as its person and the administrators see it: never its secret.
+// SignInSessionView is a console sign-in, a browser extension's device credential (Kind extension, with
+// the Name the extension gave), or a connection token (Kind connection_token, its Name the SSH user
+// ACCOUNT@MACHINE), as its person and the administrators see it: never its secret. A connection token
+// also says what it signs in to (Machine as Account), the sign-ins it allows (Uses) and has made (Used,
+// LastSeen the latest), and by when its first had to come (FirstUse); Address and UserAgent are where it
+// was made.
 type SignInSessionView struct {
 	ID        string    `json:"id"`
-	Kind      string    `json:"kind"` // console or extension
+	Kind      string    `json:"kind"` // console, extension or connection_token
 	Name      string    `json:"name,omitempty"`
 	Current   bool      `json:"current"`
 	Address   string    `json:"address,omitempty"`
@@ -28,6 +32,11 @@ type SignInSessionView struct {
 	Created   time.Time `json:"created"`
 	LastSeen  time.Time `json:"last_seen,omitzero"`
 	Expires   time.Time `json:"expires"`
+	Machine   string    `json:"machine,omitempty"`
+	Account   string    `json:"account,omitempty"`
+	Uses      *int      `json:"uses,omitempty"`
+	Used      *int      `json:"used,omitempty"`
+	FirstUse  time.Time `json:"first_use,omitzero"`
 }
 
 // SignInSessionViews lists the person's console sessions; current is the hash of the caller's own, if any.
@@ -38,8 +47,16 @@ func SignInSessionViews(list []store.ConsoleSession, current string) []SignInSes
 		if kind == "" {
 			kind = store.SignInConsole
 		}
-		out = append(out, SignInSessionView{ID: cs.ID(), Kind: kind, Name: cs.Name, Current: cs.Hash == current, Address: cs.Address,
-			UserAgent: cs.UserAgent, Method: cs.Method, Created: cs.Created, LastSeen: cs.LastSeen, Expires: cs.Expires})
+		v := SignInSessionView{ID: cs.ID(), Kind: kind, Name: cs.Name, Current: cs.Hash == current, Address: cs.Address,
+			UserAgent: cs.UserAgent, Method: cs.Method, Created: cs.Created, LastSeen: cs.LastSeen, Expires: cs.Expires}
+		if kind == store.SessionConnect {
+			uses, used := cs.Uses, cs.Used
+			v.Uses, v.Used, v.FirstUse = &uses, &used, cs.FirstUse
+			if cs.Target != nil {
+				v.Machine, v.Account = cs.Target.Machine, cs.Target.Account
+			}
+		}
+		out = append(out, v)
 	}
 	return out
 }

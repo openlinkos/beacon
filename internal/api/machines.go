@@ -53,6 +53,7 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrNoDatabaseLogin, http.StatusConflict, "database.no_login"},
 		{sshgate.ErrDatabaseSignIn, http.StatusServiceUnavailable, "database.sign_in"},
 		{sshgate.ErrDatabaseUnreachable, http.StatusServiceUnavailable, "database.unreachable"},
+		{sshgate.ErrDatabaseCheckUnavailable, http.StatusServiceUnavailable, "database.check_unavailable"},
 		{sshgate.ErrNoMachine, http.StatusNotFound, "machine.not_found"},
 		{sshgate.ErrMachineVersion, http.StatusNotFound, "machine.version_not_found"},
 		{sshgate.ErrMachineChanged, http.StatusConflict, "machine.changed"},

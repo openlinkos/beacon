@@ -41,9 +41,14 @@ export function ClustersPage() {
   const columns: Column<Cluster>[] = [
     {
       key: 'name', header: t('Name'), primary: true, width: '22%', value: c => c.name + ' ' + (c.note ?? ''),
-      render: c => <span className="machine-name"><strong>{c.name}</strong>{c.critical && <span className="pill-status warning">{t('Core')}</span>}{c.note && <small>{c.note}</small>}</span>,
+      render: c => (
+        <span className="machine-name">
+          <span className="machine-title"><strong title={c.name}>{c.name}</strong>{c.critical && <span className="pill-status warning">{t('Core')}</span>}</span>
+          {c.note && <small title={c.note}>{c.note}</small>}
+        </span>
+      ),
     },
-    { key: 'server', header: t('API server'), value: c => c.server, render: c => <code className="mono-text">{c.server}</code> },
+    { key: 'server', header: t('API server'), value: c => c.server, render: c => <code className="mono-text cell-clip" title={c.server}>{c.server}</code> },
     {
       key: 'credential', header: t('Credential'), width: '150px', value: c => c.credential.kind ?? '',
       render: c => <span className={'pill-status ' + (c.credential.set ? 'success' : 'danger')}>{c.credential.set ? credentialText(t, c.credential.kind) : t('Not set')}</span>,

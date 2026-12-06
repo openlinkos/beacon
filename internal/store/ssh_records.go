@@ -54,6 +54,22 @@ type CommandRecord struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+// MarshalJSON writes the record with duration_ms wherever Beacon timed it, a duration under a
+// millisecond as 0: a command that ended (with its exit) and a statement whose answer Beacon read (its
+// rows or its error). Where it is not known, duration_ms is left out.
+func (c CommandRecord) MarshalJSON() ([]byte, error) {
+	type plain CommandRecord
+	out := struct {
+		plain
+		Ms *int64 `json:"duration_ms,omitempty"`
+	}{plain: plain(c)}
+	if c.Ms != 0 || c.Exit != nil || c.Rows != nil || c.Error != "" {
+		ms := c.Ms
+		out.Ms = &ms
+	}
+	return json.Marshal(out)
+}
+
 // KindSQL is the kind of a command record that is a statement sent to a database through a forward.
 const KindSQL = "sql"
 

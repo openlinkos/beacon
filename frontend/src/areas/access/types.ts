@@ -63,6 +63,22 @@ export type Database = {
 // SQLResult is what one statement run through Beacon came to: its columns and rows (as text; null for
 // NULL), the rows it returned or affected, and the server's error. session is the connection's session.
 export type SQLColumn = { name: string; type?: string }
+// DatabaseCheck is what checking an account's login found (POST /databases/NAME/accounts/ACCOUNT/check):
+// Beacon signed in with the login it keeps and signed out, or why it could not. Never the login.
+export type DatabaseCheck = {
+  check_id: string
+  database: string
+  account: string
+  engine: 'postgres' | 'mysql'
+  via?: string
+  tls: 'off' | 'require' | 'verify'
+  status: 'ready' | 'no_login' | 'unreachable' | 'tls_failed' | 'login_refused' | 'protocol_error'
+  server_version?: string
+  problem?: string
+  duration_ms: number
+  checked_at: string
+}
+
 export type SQLResult = {
   database: string
   account: string

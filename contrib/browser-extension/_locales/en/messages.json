@@ -109,7 +109,12 @@
   "scanKeep": { "message": "Keep it here" },
   "scanReplace": { "message": "Replace" },
   "scanReplaceConfirm": { "message": "$1 has a TOTP secret already. Replace it with this one?" },
-  "scanSaved": { "message": "Kept in $1. Enter its code on the site to finish." },
+  "scanKeptIn": { "message": "Kept in $1" },
+  "scanEnterCode": { "message": "Enter this code on the site to finish turning on two-step sign-in." },
+  "scanCopyCode": { "message": "Copy code" },
+  "scanSecondsLeft": { "message": "$1 s left" },
+  "scanNextCode": { "message": "Show the code again" },
+  "scanDone": { "message": "Done" },
   "scanNoLogin": { "message": "No login saved for this site that you may change. Save the login first, then scan again." },
   "scanBack": { "message": "Back" },
 

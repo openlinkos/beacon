@@ -90,7 +90,7 @@ components:
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, ssh.no_public_address, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet, machine.telnet_sign_in,
-            database.not_found, database.exists, database.changed, database.no_login, database.sign_in, database.unreachable,
+            database.not_found, database.exists, database.changed, database.no_login, database.sign_in, database.unreachable, database.check_unavailable,
             kube.no_cluster, kube.forbidden, kube.plugin, kube.exists, kube.changed, kube.unavailable, kube.paused, kube.credential, kube.spdy, kube.upgrade, kube.unreachable,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable, command.not_found, transfer.not_found,
@@ -1080,7 +1080,7 @@ components:
         account: {type: string}
         command: {type: string}
         exit: {type: integer}
-        duration_ms: {type: integer}
+        duration_ms: {type: integer, description: "How long it took, where Beacon timed it: a command that ended (with its exit) and a statement whose answer Beacon read (its rows or its error); 0 for under a millisecond. Left out when not known"}
         risk: {type: string, enum: [high, blocked], description: "On records from before command rules were removed: high when a command rule flagged it, blocked when one refused it"}
         rule: {type: string, description: "On records from before command rules were removed: the command rule that flagged or refused it"}
         database: {type: string, description: "sql: the database it went to, as the client asked for it"}
@@ -1576,6 +1576,24 @@ components:
         user: {type: string, description: "Who the cluster knows the credential as, when it answers a SelfSubjectReview"}
         problem: {type: string}
         duration_ms: {type: integer}
+    DatabaseCheck:
+      type: object
+      required: [check_id, database, account, engine, tls, status, duration_ms, checked_at]
+      properties:
+        check_id: {type: string, description: Identifier recorded in the database_check audit entries}
+        database: {type: string}
+        account: {type: string}
+        engine: {type: string, enum: [postgres, mysql]}
+        via: {type: string, description: "The machine the database is reached through; none: from Beacon's host"}
+        tls: {type: string, enum: ["off", require, verify]}
+        status:
+          type: string
+          enum: [ready, no_login, unreachable, tls_failed, login_refused, protocol_error]
+          description: "ready: Beacon signed in with the login it keeps. no_login: it keeps none for the account (or cannot open it: set it again). unreachable: the server, or the machine on the way, could not be reached, refused the connection or did not answer within 10 seconds. tls_failed: TLS as the database's settings ask for it failed (the server offers none, or its certificate does not check). login_refused: the server refused the login (a wrong user name or password, a database it does not have, an authentication method Beacon does not speak). protocol_error: something answered, but not as the engine speaks: check the address and the engine."
+        server_version: {type: string, description: "The server's version, when Beacon signed in"}
+        problem: {type: string, description: "What went wrong, in Beacon's words with the server's own message where it gave one; never the password"}
+        duration_ms: {type: integer}
+        checked_at: {type: string, format: date-time}
     SSHCheck:
       type: object
       required: [check_id, machine, route, status, checked_at]
@@ -2879,8 +2897,13 @@ components:
         user_agent: {type: string}
         method: {type: string, enum: [password, totp, recovery_code, security_key, passkey, remembered_device, token, approval]}
         created: {type: string, format: date-time}
-        last_seen: {type: string, format: date-time}
+        last_seen: {type: string, format: date-time, description: "When it was last used; a connection token's latest sign-in"}
         expires: {type: string, format: date-time}
+        machine: {type: string, description: "A connection token's: the machine it signs in to"}
+        account: {type: string, description: "A connection token's: the machine's account it signs in as"}
+        uses: {type: integer, description: "A connection token's: the sign-ins it allows"}
+        used: {type: integer, description: "A connection token's: the sign-ins it has made"}
+        first_use: {type: string, format: date-time, description: "A connection token's: by when its first sign-in had to come"}
     Device:
       type: object
       description: A browser extension's device credential, as its person sees it; never its secret
@@ -4764,6 +4787,27 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Database"}
+        default: {$ref: "#/components/responses/Error"}
+  /databases/{name}/accounts/{account}/check:
+    post:
+      tags: [Machines & SSH]
+      summary: Check the login Beacon keeps for a database's account
+      description: >-
+        Scope: machines:ssh with an access rule that lets the caller use the database as the account, or machines:write with
+        access to all machines (whoever keeps its logins). Beacon reaches the server as a statement would (from its host, or through
+        the machine it is reached through, with its TLS settings), signs in with the login it keeps and signs out at once, running
+        nothing and opening no session. The answer says what it found, never the login. Audited (database_check) before Beacon
+        reaches the server and with what it found; database.check_unavailable when it cannot be. The pause switch stops it
+        (ssh.paused).
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: account, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: What the check found, including when Beacon could not sign in
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DatabaseCheck"}
         default: {$ref: "#/components/responses/Error"}
   /databases/{name}/run:
     post:
