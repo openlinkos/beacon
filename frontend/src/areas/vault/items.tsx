@@ -18,7 +18,7 @@ import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
 import { lockVault, lockedBy, useLock } from './lock'
-import { ColouredPassword, ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, useManagesVault, usePassword } from './shared'
+import { ColouredPassword, ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, placeOf, subtitle, typeOf, useManagesVault, usePassword } from './shared'
 import type { Collection, Folder, FolderNode, Item, ItemType, Passkey, TOTPCode } from './shared'
 
 const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
@@ -206,7 +206,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
           <ul className="vault-rows">
             {list.map(item => (
               <ItemRow key={item.id} item={item} active={item.id === selected} onOpen={() => open(item.id)}
-                picked={chosen.has(item.id)} onPick={on => pick(item.id, on)} />
+                picked={chosen.has(item.id)} onPick={on => pick(item.id, on)} collections={collections.data?.collections ?? []} />
             ))}
           </ul>
         </section>
@@ -419,11 +419,15 @@ function writeCollapsed(ids: Set<string>) {
 
 // ---- list rows, with quick copy
 
-// ItemRow is an item in a list; with onPick, a box to choose it for an action on several items.
-export function ItemRow({ item, active, onOpen, picked, onPick }: { item: Item; active: boolean; onOpen: () => void; picked?: boolean; onPick?: (on: boolean) => void }) {
+// ItemRow is an item in a list; with onPick, a box to choose it for an action on several items; with
+// collections, where it lives (My vault or its collections), as Bitwarden's list shows it.
+export function ItemRow({ item, active, onOpen, picked, onPick, collections }: {
+  item: Item; active: boolean; onOpen: () => void; picked?: boolean; onPick?: (on: boolean) => void; collections?: Collection[]
+}) {
   const { t } = useI18n()
   const [unlock, passwordDialog] = usePassword()
   const sub = subtitle(item)
+  const place = collections && placeOf(t, item, collections)
   const canSecrets = canSeeSecrets(item.permission) && !item.deleted_at
 
   async function copyPassword() {
@@ -455,10 +459,14 @@ export function ItemRow({ item, active, onOpen, picked, onPick }: { item: Item; 
             {item.name}
             {item.favourite && <Icon name="star" size="xs" className="vault-star" />}
           </strong>
-          {sub && <small>{sub}</small>}
+          {(sub || place) && (
+            <small>
+              {sub && <span>{sub}</span>}
+              {place && <span className="vault-row-place"><Icon name={item.owner ? 'user' : 'layers'} size="xs" /><span>{place}</span></span>}
+            </small>
+          )}
         </span>
         {(item.attachments?.length ?? 0) > 0 && <Icon name="paperclip" size="xs" className="vault-shared" />}
-        {item.collection_ids.length > 0 && <Icon name="layers" size="xs" className="vault-shared" />}
       </button>
       <span className="vault-row-actions">
         {item.summary.username && (
@@ -533,6 +541,8 @@ export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, o
   const [confirm, confirmDialog] = useConfirm()
   const [section, setSection] = useState<'' | 'history' | 'access'>('')
   const [cloning, setCloning] = useState(false)
+  const [assigning, setAssigning] = useState(false)
+  const [bulk, bulkProblems] = useBulk(() => { void detail.reload(); onChanged() })
   const [test, setTest] = useState<string>('')
   const item = detail.data
   const attachable = !!item && !borrowed && !item.deleted_at && canEdit(item.permission)
@@ -721,6 +731,7 @@ export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, o
           )}
           {editable && trashed && <button type="button" className="button" onClick={() => void restore()}>{t('Restore')}</button>}
           <Menu label={t('More actions')} items={[
+            ...(editable && !trashed && collections.some(c => canEdit(c.permission)) ? [{ label: t('Assign to collections'), icon: 'layers', onSelect: () => setAssigning(true) }] : []),
             ...(!trashed && !borrowed && onOpen ? [{ label: t('Clone'), icon: 'copy', onSelect: () => setCloning(true) }] : []),
             { label: t('What was done with it'), icon: 'history', onSelect: () => setSection('history') },
             ...(borrowed ? [] : [{ label: t('Who can see it'), icon: 'users', onSelect: () => setSection('access') }]),
@@ -879,6 +890,11 @@ export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, o
         {item.password_changed_at && <span>{t('Password changed {when}', { when: format.dateTime(item.password_changed_at) })}</span>}
         {item.deleted_at && <span>{t('Moved to the trash {when} by {who}', { when: format.dateTime(item.deleted_at), who: item.deleted_by || '–' })}</span>}
       </footer>
+      {assigning && (
+        <CollectionsDialog items={[item]} collections={collections} onClose={() => setAssigning(false)}
+          onSave={(add, remove) => bulk('collections', [item], () => t('Collections saved'), { add_collection_ids: add, remove_collection_ids: remove })} />
+      )}
+      {bulkProblems}
       {cloning && (
         <CloneDialog item={item} folders={folders} collections={collections} onClose={() => setCloning(false)}
           onCloned={made => { setCloning(false); onChanged(); onOpen?.(made.id) }} />

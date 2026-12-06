@@ -13,7 +13,7 @@ import type { Column } from '../../ui'
 import { PasswordOptionsForm } from './editor'
 import { ForwarderSettings, GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
 import { lockedBy } from './lock'
-import { ColouredPassword, useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
+import { ColouredPassword, useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, placeOf, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
 import type { Collection, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPreferences } from './shared'
 
 // ---- generator
@@ -522,7 +522,7 @@ export function ReportsPage() {
   // link is an item of a report, with its username and where it is, as Bitwarden's reports show them,
   // to tell apart items of one name, and what the report says of it.
   const link = (i: ReportItem, extra?: ReactNode) => {
-    const where = i.owner ? t('My vault') : (i.collection_ids ?? []).map(id => collections.find(c => c.id === id)?.name).filter(Boolean).join(', ')
+    const where = placeOf(t, i, collections)
     return (
       <li key={i.id + String(extra)}>
         <a href={href('/vault/items/' + encodeURIComponent(i.id))}>{i.name}</a>

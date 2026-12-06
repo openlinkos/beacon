@@ -115,6 +115,8 @@ export function CollectionsDialog({ items, collections, onClose, onSave }: {
   const add = shown.filter(c => chosen[c.id] === true && holding(c) < items.length).map(c => c.id)
   const remove = shown.filter(c => chosen[c.id] === false && holding(c) > 0).map(c => c.id)
   const personal = items.some(i => i.owner)
+  // a shared item that would be left in no collection, which the vault refuses
+  const emptied = items.some(i => !i.owner && add.length === 0 && i.collection_ids.every(c => remove.includes(c)))
 
   async function save() {
     setBusy(true)
@@ -130,7 +132,7 @@ export function CollectionsDialog({ items, collections, onClose, onSave }: {
       footer={(
         <>
           <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-          <button type="button" className="button primary" disabled={busy || add.length + remove.length === 0} onClick={() => void save()}>{t('Save')}</button>
+          <button type="button" className="button primary" disabled={busy || add.length + remove.length === 0 || emptied && items.length === 1} onClick={() => void save()}>{t('Save')}</button>
         </>
       )}>
       <div className="vault-collections-choice">
@@ -151,7 +153,7 @@ export function CollectionsDialog({ items, collections, onClose, onSave }: {
         {shown.length === 0 && <small className="muted-text">{t('No collection you may add to.')}</small>}
       </div>
       {personal && add.length > 0 && <p className="field-help">{t('An item from your own vault added to a collection is shared from then on, with everyone in it.')}</p>}
-      {remove.length > 0 && <p className="field-help">{t('A shared item stays in at least one collection.')}</p>}
+      {remove.length > 0 && <p className={emptied && items.length === 1 ? 'operation-error' : 'field-help'}>{t('A shared item stays in at least one collection.')}</p>}
     </Modal>
   )
 }

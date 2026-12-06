@@ -6,7 +6,7 @@ The model follows Bitwarden's, so a team that keeps its passwords in Vaultwarden
 
 ## In the console {#in-the-console}
 
-**Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle with the username, the password and the TOTP code a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, see a login's [passkeys](#passkeys), upload, download and delete its attachments (or drop files on it), see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
+**Vault › Items** is laid out as Bitwarden's web vault: filters on the left (all items, favourites, the trash, each type, your folders and the collections), the list in the middle, each item with its username and where it lives (**My vault** or its collections, so that items of one name are told apart), its username, password and TOTP code a click away, and the open item on the right. There you copy or show each field, watch the TOTP code count down, open a website, see a login's [passkeys](#passkeys), upload, download and delete its attachments (or drop files on it), see who can see the item and which agents have it, and read what was done with it. **New item** asks for the type first; the password field has the generator beside it. When a secret needs your password again, the console asks for it and carries on.
 
 **Collections** lists the collections you are in, with their members, permissions and agents. **Send** (texts and files), **Emergency access** and **Reports** are the pages of the same names, and **Tools** holds the generator, import, export and the domain rules ([equivalent domains](#matching)), as in Bitwarden; an owner switches the exposed-password check on, and sets the hosts API credentials may go to and the limits of attachments and file Sends, under **Tools › Settings**. ⌘ K finds an item by name.
 
@@ -128,7 +128,7 @@ A file stays while its item is in the trash, and goes when the item is deleted f
 
 ## Personal vault and collections {#sharing}
 
-An item lives either in its creator's personal vault, which nobody else can see (owners included), or in one or more collections. A personal item can be moved into collections; a shared item stays shared ([clone it](#clone) to keep a personal copy).
+An item lives either in its creator's personal vault, which nobody else can see (owners included), or in one or more collections. A personal item can be moved into collections; a shared item stays shared ([clone it](#clone) to keep a personal copy). **Assign to collections**, in an open item's **…** menu, adds it to collections you may edit or takes it out of them without editing the item, as Bitwarden's does; the same in the list does it for [several items at once](#organise).
 
 Owners create collections and manage all of them, and so do the vault's admins, as Bitwarden's Admin role: people and groups an owner names in **Vault › Tools › Settings › Vault admins** (`credentials.admins`: `alice`, or `group:security` for a group), who need not be Beacon's owners. They also export the whole organisation. The vault's settings stay the owners'. Each collection lists its members, people or groups, each with a permission:
 
