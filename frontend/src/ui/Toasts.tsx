@@ -1,7 +1,12 @@
 // Toasts confirm what just happened ("Copied", "Group saved") or say what failed, in a polite live
 // region at the bottom right; they go by themselves after a few seconds, errors after longer. toast()
 // may be called from anywhere; the shell renders <Toasts /> once.
-import { useSyncExternalStore } from 'react'
+//
+// A modal <dialog> (Modal, Drawer, the palette) sits in the browser's top layer and makes the rest of
+// the page inert, so toasts shown beside it would be hidden behind its backdrop, and could be neither
+// read by a screen reader nor dismissed. While one is open, the toasts are drawn inside the topmost.
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
 import { useT } from '../lib/i18n'
 
@@ -29,13 +34,33 @@ export function toast(text: string, tone: ToastTone = 'success') {
   window.setTimeout(() => dismissToast(id), tone === 'danger' ? 8000 : 4000)
 }
 
+// topDialog is the modal dialog open on top, the last in the document when dialogs open inside others.
+function topDialog(): HTMLDialogElement | null {
+  const open = Array.from(document.querySelectorAll<HTMLDialogElement>('dialog[open]')).filter(d => d.matches(':modal'))
+  return open[open.length - 1] ?? null
+}
+
+// useTopDialog follows which modal dialog is open on top, if any.
+function useTopDialog(): HTMLDialogElement | null {
+  const [dialog, setDialog] = useState<HTMLDialogElement | null>(null)
+  useEffect(() => {
+    const update = () => setDialog(topDialog())
+    const observer = new MutationObserver(update)
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'] })
+    update()
+    return () => observer.disconnect()
+  }, [])
+  return dialog
+}
+
 export function Toasts() {
   const t = useT()
   const list = useSyncExternalStore(
     l => { listeners.add(l); return () => { listeners.delete(l) } },
     () => toasts,
   )
-  return (
+  const dialog = useTopDialog()
+  const region = (
     <div className="toasts" role="status" aria-live="polite">
       {list.map(item => (
         <div key={item.id} className="toast" data-tone={item.tone}>
@@ -48,6 +73,7 @@ export function Toasts() {
       ))}
     </div>
   )
+  return dialog ? createPortal(region, dialog) : region
 }
 
 // copyText copies text, says so in a toast, and for a secret clears the clipboard after 30 seconds
