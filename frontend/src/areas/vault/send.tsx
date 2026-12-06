@@ -9,7 +9,7 @@ import type { FormEvent } from 'react'
 import { Icon, BeaconMark } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, Tag, copyText, toast, useConfirm } from '../../ui'
+import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SecretInput, Tag, copyText, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { formatBytes, fromBase64URL, toBase64URL, uploadSendFile } from './shared'
 
@@ -137,6 +137,9 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: stri
   const [file, setFile] = useState<File | null>(null)
   const [name, setName] = useState('')
   const [hours, setHours] = useState(168)
+  const [expires, setExpires] = useState(0) // hours until the link stops working; 0: when it is deleted
+  const expiresAfter = expires < hours ? expires : 0
+  const lifetime = (h: number) => (h < 24 ? t('{count} hour', { count: h }) : h === 24 ? t('1 day') : t('{count} days', { count: h / 24 }))
   const [maxViews, setMaxViews] = useState(0)
   const [password, setPassword] = useState('')
   const [hideSender, setHideSender] = useState(false)
@@ -157,8 +160,9 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: stri
       const key = crypto.getRandomValues(new Uint8Array(32))
       const cryptoKey = await crypto.subtle.importKey('raw', key, 'AES-GCM', false, ['encrypt'])
       const deletion = new Date(Date.now() + hours * 3600_000).toISOString()
+      const expiry = expiresAfter ? new Date(Date.now() + expiresAfter * 3600_000).toISOString() : deletion
       const settings = {
-        name: name.trim() || undefined, deletion_at: deletion, expires_at: deletion,
+        name: name.trim() || undefined, deletion_at: deletion, expires_at: expiry,
         max_views: maxViews || undefined, password: password || undefined, hide_sender: hideSender,
       }
       if (kind === 'text') {
@@ -228,7 +232,13 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: stri
         <div className="form-row">
           <Field label={t('Deleted after')} htmlFor="send-hours">
             <select id="send-hours" value={hours} onChange={e => setHours(Number(e.target.value))}>
-              {lifetimes.map(l => <option key={l.hours} value={l.hours}>{l.hours < 24 ? t('{count} hour', { count: l.hours }) : l.hours === 24 ? t('1 day') : t('{count} days', { count: l.hours / 24 })}</option>)}
+              {lifetimes.map(l => <option key={l.hours} value={l.hours}>{lifetime(l.hours)}</option>)}
+            </select>
+          </Field>
+          <Field label={t('Expires after')} htmlFor="send-expires" help={t('The link stops working then; the Send stays in your list until it is deleted.')}>
+            <select id="send-expires" value={expiresAfter} onChange={e => setExpires(Number(e.target.value))}>
+              <option value={0}>{t('When it is deleted')}</option>
+              {lifetimes.filter(l => l.hours < hours).map(l => <option key={l.hours} value={l.hours}>{lifetime(l.hours)}</option>)}
             </select>
           </Field>
           <Field label={t('Most views')} htmlFor="send-views" help={kind === 'file' ? t('0: no limit. Each download counts.') : t('0: no limit')}>
@@ -236,7 +246,7 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: stri
           </Field>
         </div>
         <Field label={t('Password')} htmlFor="send-password" help={t('Optional; the recipient needs it as well as the link.')}>
-          <input id="send-password" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} />
+          <SecretInput id="send-password" value={password} onChange={setPassword} />
         </Field>
         <label className="checkbox-row">
           <input type="checkbox" checked={hideSender} onChange={e => setHideSender(e.target.checked)} />
@@ -412,7 +422,7 @@ export function PublicSendPage({ id }: { id: string }) {
           <p className="muted-text send-meta">
             {shown.access.sender && <span>{t('Sent by {who}.', { who: shown.access.sender })}</span>}
             <span>{t('Available until {when}.', { when: format.dateTime(shown.access.expires_at || shown.access.deletion_at) })}</span>
-            {shown.access.views_left !== undefined && <span>{t('{count} views left.', { count: shown.access.views_left })}</span>}
+            {shown.access.views_left !== undefined && <span>{shown.access.views_left === 1 ? t('1 view left.') : t('{count} views left.', { count: shown.access.views_left })}</span>}
           </p>
         )}
         <footer className="muted-text send-foot">{t('Shared with Beacon. The key never left the sender\'s and your browsers.')}</footer>

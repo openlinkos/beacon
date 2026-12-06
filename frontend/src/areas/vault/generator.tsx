@@ -7,8 +7,8 @@ import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { Field, Modal, Tag, copyText, toast } from '../../ui'
-import { defaultUsernameOptions, generateUsername, historyLength, rememberGenerated, usePassword, usernameKinds, useGeneratorHistory } from './shared'
+import { Field, Modal, SecretInput, Tag, copyText, toast } from '../../ui'
+import { ColouredPassword, defaultUsernameOptions, generateUsername, historyLength, rememberGenerated, usePassword, usernameKinds, useGeneratorHistory } from './shared'
 import type { Forwarder, GeneratedKind, UsernameOptions, VaultPreferences } from './shared'
 
 const optionsKey = 'beacon.vault.username-options'
@@ -187,7 +187,7 @@ export function ForwarderSettings({ preferences }: { preferences: ReturnType<typ
               <form className="ws-form" onSubmit={e => void save(f.service, { token: token.trim(), ...(f.needs_domain ? { domain: domain.trim() } : {}) }, e)}>
                 <div className="form-row">
                   <Field label={t('API token')} htmlFor={'fwd-token-' + f.service}>
-                    <input id={'fwd-token-' + f.service} type="password" autoComplete="off" spellCheck={false} value={token} onChange={e => setToken(e.target.value)} />
+                    <SecretInput id={'fwd-token-' + f.service} value={token} onChange={setToken} />
                   </Field>
                   {f.needs_domain && (
                     <Field label={t('Domain')} htmlFor={'fwd-domain-' + f.service} help={t('The domain the service makes your addresses at.')}>
@@ -248,7 +248,7 @@ export function GeneratorHistory({ bare = false }: { bare?: boolean }) {
           <ul className="vault-generated-history">
             {list.map(x => (
               <li key={x.at + x.value}>
-                <span className="mono">{x.value}</span>
+                <span className="mono">{x.kind === 'username' ? x.value : <ColouredPassword value={x.value} />}</span>
                 <small className="muted-text">{t(kindLabels[x.kind])} · <time dateTime={x.at} title={format.dateTime(x.at)}>{format.relative(x.at)}</time></small>
                 <button type="button" className="icon-button" aria-label={t('Copy')} title={t('Copy')}
                   onClick={() => void copyText(x.value, t('Copied; the clipboard clears in 30 seconds'), true)}>

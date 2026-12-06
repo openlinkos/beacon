@@ -145,6 +145,27 @@ type Summary struct {
 	HasTOTP      bool   `json:"has_totp,omitempty"`
 	// Passkeys are a login's passkeys as a list names them: for which site and which account.
 	Passkeys []PasskeySummary `json:"passkeys,omitempty"`
+	// EmptySecrets are a card's or an identity's secret fields that hold nothing (number, code, ssn,
+	// passport_number, license_number), so that a view leaves them out. An item last saved by an
+	// earlier version lists none.
+	EmptySecrets []string `json:"empty_secrets,omitempty"`
+}
+
+// secretField is a secret field's name, as a reveal names it, and its value.
+type secretField struct {
+	name  string
+	value *string
+}
+
+// emptyOf names the fields that hold nothing, in the order given.
+func emptyOf(fields ...secretField) []string {
+	var out []string
+	for _, f := range fields {
+		if str(f.value) == "" {
+			out = append(out, f.name)
+		}
+	}
+	return out
 }
 
 func str(p *string) string {
@@ -180,10 +201,13 @@ func summarise(typ string, c *Content) Summary {
 			if n := digitsOnly(str(c.Card.Number)); len(n) >= 4 {
 				s.CardLast4 = n[len(n)-4:]
 			}
+			s.EmptySecrets = emptyOf(secretField{"number", c.Card.Number}, secretField{"code", c.Card.Code})
 		}
 	case TypeIdentity:
 		if c.Identity != nil {
 			s.IdentityName = strings.TrimSpace(strings.Join(slices.DeleteFunc([]string{str(c.Identity.FirstName), str(c.Identity.LastName)}, func(x string) bool { return x == "" }), " "))
+			s.EmptySecrets = emptyOf(secretField{"ssn", c.Identity.SSN}, secretField{"passport_number", c.Identity.PassportNumber},
+				secretField{"license_number", c.Identity.LicenseNumber})
 		}
 	case TypeSSHKey:
 		if c.SSHKey != nil {

@@ -8,12 +8,12 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, Link, useLocation, workspacePath } from '../../lib/router'
 import { useMe } from '../../lib/session'
-import { DataTable, EmptyState, Field, PageHeader, StatCard, Tag, copyText, toast } from '../../ui'
+import { DataTable, EmptyState, Field, PageHeader, SecretInput, StatCard, Tag, copyText, toast } from '../../ui'
 import type { Column } from '../../ui'
 import { PasswordOptionsForm } from './editor'
 import { ForwarderSettings, GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
 import { lockedBy } from './lock'
-import { useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
+import { ColouredPassword, useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
 import type { Collection, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPreferences } from './shared'
 
 // ---- generator
@@ -90,7 +90,7 @@ export function GeneratorPage() {
           ))}
         </div>
         <div className="vault-generated vault-generated-big">
-          <span className="mono">{shown?.value ?? (forwarding ? t('Create an alias: each one is made at your service.') : kind === 'username' ? t('Fill in the options below.') : t('These options cannot be met.'))}</span>
+          <span className="mono">{shown && kind !== 'username' ? <ColouredPassword value={shown.value} /> : shown?.value ?? (forwarding ? t('Create an alias: each one is made at your service.') : kind === 'username' ? t('Fill in the options below.') : t('These options cannot be met.'))}</span>
           <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} disabled={username.busy}
             onClick={() => (kind === 'username' ? username.again() : void generate())}>
             <Icon name="refresh-cw" size="sm" />
@@ -185,7 +185,7 @@ export function ImportPage() {
     try {
       const out = await api.post<Preview>(commit ? '/vault/import' : '/vault/import/preview', body())
       if (commit) {
-        toast(t('{count} items imported', { count: out.imported ?? 0 }))
+        toast(out.imported === 1 ? t('1 item imported') : t('{count} items imported', { count: out.imported ?? 0 }))
         setPreview(null)
         setContent('')
         setFile('')
@@ -225,7 +225,7 @@ export function ImportPage() {
         </Field>
         {format === 'bitwarden_json' && (
           <Field label={t('Export password')} htmlFor="imp-password" help={t('Only for a password-protected Bitwarden export.')}>
-            <input id="imp-password" type="password" autoComplete="off" value={password} onChange={e => setPassword(e.target.value)} />
+            <SecretInput id="imp-password" value={password} onChange={setPassword} />
           </Field>
         )}
         {problem && <p className="operation-error" role="alert">{problem}</p>}
@@ -233,7 +233,7 @@ export function ImportPage() {
           <button type="submit" className="button" disabled={busy || content.trim() === ''}>{t('Preview')}</button>
           {preview && (
             <button type="button" className="button primary" disabled={busy || preview.total === 0} onClick={e => void run(e as unknown as FormEvent, true)}>
-              {t('Import {count} items', { count: preview.total })}
+              {preview.total === 1 ? t('Import 1 item') : t('Import {count} items', { count: preview.total })}
             </button>
           )}
         </div>
@@ -289,10 +289,10 @@ export function ExportPage() {
         ...(scope === organisation ? { organization: true } : { collection_id: scope || undefined }),
       })
       downloadText(out.filename, out.content, format === 'csv' ? 'text/csv' : 'application/json')
-      toast(t('{count} items exported', { count: out.items }))
-      if (out.items_left_out) toast(t('{count} cards, identities and SSH keys are not in the CSV file: export JSON for them', { count: out.items_left_out }), 'info')
-      if (out.attachments_left_out) toast(t('{count} attachments are not in the file: download them from their items', { count: out.attachments_left_out }), 'info')
-      if (out.passkeys_left_out) toast(t('{count} passkeys are not in the file: their private keys leave Beacon only in a password-protected JSON export', { count: out.passkeys_left_out }), 'info')
+      toast(out.items === 1 ? t('1 item exported') : t('{count} items exported', { count: out.items }))
+      if (out.items_left_out) toast(out.items_left_out === 1 ? t('1 card, identity or SSH key is not in the CSV file: export JSON for it') : t('{count} cards, identities and SSH keys are not in the CSV file: export JSON for them', { count: out.items_left_out }), 'info')
+      if (out.attachments_left_out) toast(out.attachments_left_out === 1 ? t('1 attachment is not in the file: download it from its item') : t('{count} attachments are not in the file: download them from their items', { count: out.attachments_left_out }), 'info')
+      if (out.passkeys_left_out) toast(out.passkeys_left_out === 1 ? t('1 passkey is not in the file: its private key leaves Beacon only in a password-protected JSON export') : t('{count} passkeys are not in the file: their private keys leave Beacon only in a password-protected JSON export', { count: out.passkeys_left_out }), 'info')
       setPassword('')
     } catch (err) {
       if (lockedBy(err)) return
@@ -330,10 +330,10 @@ export function ExportPage() {
         {format === 'encrypted_json' && (
           <div className="form-row">
             <Field label={t('Export password')} htmlFor="exp-pw" help={t('At least 8 characters; needed to import the file.')}>
-              <input id="exp-pw" type="password" autoComplete="new-password" value={exportPassword} onChange={e => setExportPassword(e.target.value)} />
+              <SecretInput id="exp-pw" value={exportPassword} onChange={setExportPassword} />
             </Field>
             <Field label={t('Export password again')} htmlFor="exp-pw2">
-              <input id="exp-pw2" type="password" autoComplete="new-password" value={again} onChange={e => setAgain(e.target.value)} />
+              <SecretInput id="exp-pw2" value={again} onChange={setAgain} />
             </Field>
           </div>
         )}
@@ -458,7 +458,7 @@ export function DomainRulesPage() {
 
 // ---- reports
 
-type ReportItem = { id: string; name: string; type: string; score?: number; uris?: string[]; changed_at?: string; days?: number; count?: number; domain?: string; documentation?: string }
+type ReportItem = { id: string; name: string; type: string; username?: string; owner?: string; collection_ids?: string[]; score?: number; uris?: string[]; changed_at?: string; days?: number; count?: number; domain?: string; documentation?: string }
 type Report = {
   checked: number; weak: ReportItem[]; reused: { count: number; items: ReportItem[] }[]; unsecured: ReportItem[]; old: ReportItem[]
   old_days: number; exposed_enabled: boolean; exposed?: ReportItem[]
@@ -517,13 +517,20 @@ export function ReportsPage() {
   const [oldDays, setOldDays] = useState(365)
   const [exposed, setExposed] = useState(false)
   const report = useResource<Report>('/vault/reports', { query: { old_days: oldDays, exposed: exposed || undefined } })
+  const collections = useCollectionsWhere(() => true)
   const r = report.data
-  const link = (i: ReportItem, extra?: ReactNode) => (
-    <li key={i.id + String(extra)}>
-      <a href={href('/vault/items/' + encodeURIComponent(i.id))}>{i.name}</a>
-      {extra && <small className="muted-text">{extra}</small>}
-    </li>
-  )
+  // link is an item of a report, with its username and where it is, as Bitwarden's reports show them,
+  // to tell apart items of one name, and what the report says of it.
+  const link = (i: ReportItem, extra?: ReactNode) => {
+    const where = i.owner ? t('My vault') : (i.collection_ids ?? []).map(id => collections.find(c => c.id === id)?.name).filter(Boolean).join(', ')
+    return (
+      <li key={i.id + String(extra)}>
+        <a href={href('/vault/items/' + encodeURIComponent(i.id))}>{i.name}</a>
+        <small className="muted-text">{[i.username, where].filter(Boolean).join(' · ')}</small>
+        {extra && <small className="vault-report-what">{extra}</small>}
+      </li>
+    )
+  }
   const section = (title: string, help: string, count: number, children: ReactNode) => (
     <section className="panel panel-pad vault-report">
       <h2>{title} <span className="muted-text">{count}</span></h2>
@@ -547,7 +554,7 @@ export function ReportsPage() {
             {r.inactive_two_factor && <StatCard label={t('Two-step login off')} value={String(r.inactive_two_factor.length)} tone={r.inactive_two_factor.length ? 'warning' : 'success'} />}
           </div>
           {section(t('Weak passwords'), t('Easy to guess with a dictionary and the common patterns.'), r.weak.length,
-            r.weak.map(i => link(i, t('{score} of 4', { score: i.score ?? 0 }))))}
+            r.weak.map(i => link(i, (i.score ?? 0) <= 1 ? t('Very weak') : t('Weak'))))}
           {section(t('Reused passwords'), t('One password in several places: one leak opens them all.'), r.reused.length,
             r.reused.map((g, n) => <li key={n}>{t('{count} items share a password:', { count: g.count })} <ul>{g.items.map(i => link(i))}</ul></li>))}
           {section(t('Unsecured websites'), t('Logins for addresses that are http://, where the password crosses the network readable.'), r.unsecured.length,
@@ -578,7 +585,7 @@ export function ReportsPage() {
             {!r.exposed_enabled && <p className="vault-report-off">{t('The check is switched off, so Beacon asks nothing outside. An owner can switch it on below.')}</p>}
             {r.exposed_enabled && !r.exposed && <button type="button" className="button" onClick={() => setExposed(true)}>{t('Check now')}</button>}
             {r.exposed && (r.exposed.length === 0 ? <p className="vault-ok"><Icon name="check-circle" size="xs" /> {t('None found.')}</p>
-              : <ul>{r.exposed.map(i => link(i, t('seen {count} times', { count: i.count ?? 0 })))}</ul>)}
+              : <ul>{r.exposed.map(i => link(i, i.count === 1 ? t('seen once') : t('seen {count} times', { count: i.count ?? 0 })))}</ul>)}
           </section>
         </>
       )}
@@ -660,7 +667,7 @@ function VaultSettings({ onChange }: { onChange: () => void }) {
       <form className="ws-form" onSubmit={e => void save({}, e, { hibp_api_key: hibpKey.trim() })}>
         <Field label={t('Have I Been Pwned API key')} htmlFor="vault-hibp"
           help={s.configured_secrets?.hibp ? t('Set. The breach report asks Have I Been Pwned about the accounts people check. Enter a new key to replace it.') : t('For the breach report, which asks Have I Been Pwned which breaches an account was in. Without a key the report is off.')}>
-          <input id="vault-hibp" type="password" autoComplete="off" value={hibpKey} onChange={e => setHibpKey(e.target.value)} />
+          <SecretInput id="vault-hibp" value={hibpKey} onChange={setHibpKey} />
         </Field>
         <div className="form-actions">
           <button type="submit" className="button" disabled={busy || !hibpKey.trim()}>{t('Save')}</button>

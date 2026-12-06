@@ -133,6 +133,33 @@ export function Field({ label, help, error, children, htmlFor }: {
   )
 }
 
+// SecretInput is a secret field: hidden as it is typed, and shown on asking, so that a long URL, a token
+// or a new password can be checked before it is saved. What was saved is never sent back, so only what
+// is typed shows.
+export function SecretInput({ id, value, required, placeholder, mono, label, onChange }: {
+  id?: string
+  value: string
+  required?: boolean
+  placeholder?: string
+  mono?: boolean
+  label?: string // the field's name, when no label names it by id
+  onChange: (v: string) => void
+}) {
+  const t = useT()
+  const [shown, setShown] = useState(false)
+  return (
+    <span className="secret-input">
+      <input id={id} type={shown && value ? 'text' : 'password'} className={mono ? 'mono' : undefined} autoComplete="new-password" spellCheck={false}
+        required={required} value={value} placeholder={placeholder} aria-label={label} onChange={e => onChange(e.target.value)} />
+      {value && (
+        <button type="button" className="icon-button" aria-label={shown ? t('Hide') : t('Show')} title={shown ? t('Hide') : t('Show')} aria-pressed={shown} onClick={() => setShown(!shown)}>
+          <Icon name={shown ? 'eye-off' : 'eye'} size="xs" />
+        </button>
+      )}
+    </span>
+  )
+}
+
 export type MenuItem = { label: string; icon?: string; danger?: boolean; disabled?: boolean; onSelect: () => void }
 
 // Menu is the "…" button holding the less frequent actions.

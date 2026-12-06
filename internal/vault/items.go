@@ -187,7 +187,7 @@ func (f Filter) admits(v Item, it *itemRow) bool {
 	}
 	if q := strings.ToLower(strings.TrimSpace(f.Search)); q != "" {
 		hay := strings.ToLower(strings.Join([]string{v.Name, v.Summary.Username, v.Summary.Endpoint, v.Summary.IdentityName,
-			v.Summary.CardBrand, v.Summary.Fingerprint}, "\x00"))
+			v.Summary.CardBrand, v.Summary.CardLast4, v.Summary.Fingerprint}, "\x00"))
 		for _, u := range v.Summary.URIs {
 			hay += "\x00" + strings.ToLower(u.URI)
 		}

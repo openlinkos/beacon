@@ -359,7 +359,7 @@ func TestReports(t *testing.T) {
 	mk("Wiki", "x7#Kq9!vR2$mPz-long", "https://wiki.example.com")
 	mk("Chat", "x7#Kq9!vR2$mPz-long", "https://chat.example.com")
 	r, err := e.v.Reports(e.ctx, e.bob, "console", ReportInput{})
-	if err != nil || r.Checked != 3 || len(r.Weak) != 1 || r.Weak[0].ID != weak.ID || len(r.Reused) != 1 || r.Reused[0].Count != 2 ||
+	if err != nil || r.Checked != 3 || len(r.Weak) != 1 || r.Weak[0].ID != weak.ID || r.Weak[0].Username != "bob" || len(r.Reused) != 1 || r.Reused[0].Count != 2 ||
 		len(r.Unsecured) != 1 || len(r.Old) != 0 || r.ExposedEnabled {
 		t.Fatalf("report: %+v %v", r, err)
 	}

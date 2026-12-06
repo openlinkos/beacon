@@ -17,7 +17,7 @@ import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
 import { lockVault, lockedBy, useLock } from './lock'
-import { ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, useManagesVault, usePassword } from './shared'
+import { ColouredPassword, ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, subtitle, typeOf, useManagesVault, usePassword } from './shared'
 import type { Collection, Folder, FolderNode, Item, ItemType, Passkey, TOTPCode } from './shared'
 
 const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
@@ -96,7 +96,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
 
   const newButton = (
     <Menu
-      label={t('New item')}
+      label={t('Choose the type of the new item')}
       items={itemTypes.map(x => ({ label: t(x.label), icon: x.icon, onSelect: () => setEditing({ type: x.type }) }))}
     />
   )
@@ -149,8 +149,8 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
         <section className="vault-detail">
           {selected
             ? (
-              <ItemDetail key={selected} id={selected} folders={folders.data?.folders ?? []} collections={collections.data?.collections ?? []}
-                onBack={back} onEdit={item => setEditing({ item })} onChanged={() => { void items.reload(); void folders.reload() }} onOpen={open} />
+              <ItemDetail key={selected} id={selected} listed={list.find(i => i.id === selected)?.revision}
+                folders={folders.data?.folders ?? []} collections={collections.data?.collections ?? []} onBack={back} onEdit={item => setEditing({ item })} onChanged={() => { void items.reload(); void folders.reload() }} onOpen={open} />
             )
             : <EmptyState icon="lock" title={t('No item open')}>{t('Choose an item to see it, or add a new one.')}</EmptyState>}
         </section>
@@ -349,6 +349,15 @@ export function ItemRow({ item, active, onOpen }: { item: Item; active: boolean;
     }
   }
 
+  async function copyCode() {
+    try {
+      const code = await unlock(password => api.post<TOTPCode>(`/vault/items/${item.id}/totp`, password ? { password } : undefined), item.reprompt)
+      if (code) await copyText(code.code, t('Code copied'), true)
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+
   return (
     <li className="vault-row" aria-current={active ? 'true' : undefined}>
       <button type="button" className="vault-row-main" onClick={onOpen}>
@@ -373,6 +382,11 @@ export function ItemRow({ item, active, onOpen }: { item: Item; active: boolean;
         {canSecrets && item.summary.has_password && (
           <button type="button" className="icon-button" title={t('Copy password')} aria-label={t('Copy password')} onClick={() => void copyPassword()}>
             <Icon name="key-round" size="xs" />
+          </button>
+        )}
+        {canSecrets && item.summary.has_totp && (
+          <button type="button" className="icon-button" title={t('Copy verification code')} aria-label={t('Copy verification code')} onClick={() => void copyCode()}>
+            <Icon name="timer" size="xs" />
           </button>
         )}
       </span>
@@ -407,10 +421,12 @@ export const vaultActionWords: Record<string, string> = {
   'vault.passkey.delete': msg('Passkey deleted'),
 }
 
-// ItemDetail is the open item. borrowed: someone else's personal item, seen through emergency
-// access: read only, without the owner's folders, favourites and sharing.
-export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged, onOpen, borrowed = false }: {
+// ItemDetail is the open item. listed is its revision as the list has it: a newer one, after an edit
+// in the form or elsewhere, reads the item again. borrowed: someone else's personal item, seen through
+// emergency access: read only, without the owner's folders, favourites and sharing.
+export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, onChanged, onOpen, borrowed = false }: {
   id: string
+  listed?: number
   folders: Folder[]
   collections: Collection[]
   onBack: () => void
@@ -438,6 +454,9 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
     setRevealed(null)
     setShown({})
   }, [id, item?.revision])
+  useEffect(() => {
+    if (listed !== undefined && item && listed > item.revision) void detail.reload()
+  }, [listed]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (detail.loading) return <SkeletonRows rows={6} />
   if (detail.error || !item) {
@@ -555,9 +574,10 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
   }
 
   const r = revealed ?? item
+  const holds = (field: string) => !item.summary.empty_secrets?.includes(field)
   const secretRow = (key: string, label: string, field: string, value: (i: Item) => string | undefined, present: boolean, mono = true) => present && (
     <Row label={label} key={key}>
-      <span className={mono ? 'vault-value mono' : 'vault-value'}>{shown[key] ? value(r) ?? '' : '••••••••••'}</span>
+      <span className={mono ? 'vault-value mono' : 'vault-value'}>{!shown[key] ? '••••••••••' : key === 'password' ? <ColouredPassword value={value(r) ?? ''} /> : value(r) ?? ''}</span>
       {secrets && !trashed && (
         <span className="vault-value-actions">
           <IconButton icon={shown[key] ? 'eye-off' : 'eye'} label={shown[key] ? t('Hide') : t('Show')} onClick={() => void toggle(key, field)} />
@@ -662,7 +682,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
             {plainRow(t('Brand'), item.card.brand, false)}
             {secretRow('number', t('Number'), 'number', i => i.card?.number, !!item.summary.card_last4)}
             {plainRow(t('Expires'), [item.card.exp_month, item.card.exp_year].filter(Boolean).join(' / '), false)}
-            {secretRow('code', t('Security code'), 'code', i => i.card?.code, true)}
+            {secretRow('code', t('Security code'), 'code', i => i.card?.code, holds('code'))}
           </>
         )}
         {item.type === 'identity' && item.identity && (
@@ -674,9 +694,9 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
             {plainRow(t('Phone'), item.identity.phone)}
             {plainRow(t('Address'), [item.identity.address1, item.identity.address2, item.identity.address3,
               [item.identity.postal_code, item.identity.city].filter(Boolean).join(' '), item.identity.state, item.identity.country].filter(Boolean).join(', '))}
-            {secretRow('ssn', t('National insurance or social security number'), 'ssn', i => i.identity?.ssn, true)}
-            {secretRow('passport', t('Passport number'), 'passport_number', i => i.identity?.passport_number, true)}
-            {secretRow('licence', t('Licence number'), 'license_number', i => i.identity?.license_number, true)}
+            {secretRow('ssn', t('National insurance or social security number'), 'ssn', i => i.identity?.ssn, holds('ssn'))}
+            {secretRow('passport', t('Passport number'), 'passport_number', i => i.identity?.passport_number, holds('passport_number'))}
+            {secretRow('licence', t('Licence number'), 'license_number', i => i.identity?.license_number, holds('license_number'))}
           </>
         )}
         {item.type === 'ssh_key' && item.ssh_key && (
@@ -720,13 +740,13 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
             ? (
               <ul className="vault-history">
                 {revealed.password_history.map((h, i) => (
-                  <li key={i}><span className="mono">{h.password}</span><small className="muted-text">{t('Replaced {when}', { when: format.dateTime(h.last_used) })}</small></li>
+                  <li key={i}><span className="mono"><ColouredPassword value={h.password} /></span><small className="muted-text">{t('Replaced {when}', { when: format.dateTime(h.last_used) })}</small></li>
                 ))}
               </ul>
             )
             : (
               <button type="button" className="button btn-sm" onClick={() => void toggle('history', 'password_history')}>
-                {t('Show {count} earlier passwords', { count: item.password_history_count ?? 0 })}
+                {item.password_history_count === 1 ? t('Show the earlier password') : t('Show {count} earlier passwords', { count: item.password_history_count ?? 0 })}
               </button>
             )}
         </section>
