@@ -345,7 +345,7 @@ Ansible's `become` runs `sudo` on the machine like any other command: what the a
 
 ## Reach a database {#databases}
 
-To use a PostgreSQL or MySQL database without holding its password, and to have every statement recorded with its rows or its error even when the server requires TLS, let Beacon keep its login and sign in for you: [Databases](databases.md). This section is the other way, for any database: a forward through a machine to its port, with the client holding the login.
+To use a PostgreSQL, MySQL, SQL Server, MongoDB or Redis database without holding its password, and to have every statement or command recorded with its outcome even when the server requires TLS, let Beacon keep its login and sign in for you: [Databases](databases.md). This section is the other way, for any database: a forward through a machine to its port, with the client holding the login.
 
 A database is reached through the machine that can reach it, with a forwarded port, which takes access to that machine for the person or agent. For a PostgreSQL server on `db-1`:
 

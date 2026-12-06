@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a36a6c71
+sourceHash: sha256-14688caf
 ---
 
 # 命令行
@@ -149,12 +149,12 @@ docker exec beacon beacon token list
 
 ### beacon database {#beacon-database}
 
-由 Beacon 保管登录凭据的 PostgreSQL 和 MySQL 数据库（[数据库](../guide/databases.md)），以主机上的 `beacon` 身份操作：它可以在本机自身地址上添加数据库（就像只有主机上的 `beacon machine add` 能在那里添加机器），也能修改核心数据库、保管账号的登录凭据。写成 `@FILE` 的值从文件读取。
+由 Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis 数据库（[数据库](../guide/databases.md)），以主机上的 `beacon` 身份操作：它可以在本机自身地址上添加数据库（就像只有主机上的 `beacon machine add` 能在那里添加机器），也能修改核心数据库、保管账号的登录凭据。写成 `@FILE` 的值从文件读取。
 
 | 子命令 | 参数 | 做什么 |
 | --- | --- | --- |
-| `add` NAME | `-engine`、`-address`、`-accounts`、`-via`、`-tls`、`-ca`、`-tls-server-name`、`-default-database`、`-labels`、`-groups`、`-critical`、`-note`、`-replace` | 添加数据库：`-engine` 为 `postgres` 或 `mysql`（MariaDB 也用它），`-address` 为 `HOST` 或 `HOST:PORT`（默认 5432 或 3306），`-accounts` 是它的账号，`name` 或 `name:note`，逗号分隔，即客户端和访问规则使用的名字。`-via` 指定 Beacon 经哪台机器到达它（不填则从 Beacon 自己的主机）；`-tls` 为 `off`（默认）、`require` 或 `verify`，`-ca` 是它的证书所链到的 PEM 证书（不填则用系统根证书），`-tls-server-name` 是校验时使用的名称；`-default-database` 是客户端没有指定时登录的数据库；`-labels` 为 `key=value` 对，`-groups` 为机器分组 ID，供规则选中它；`-critical` 标记为核心数据库；`-replace` 以同名重新添加，不带原有的登录凭据。它会打印保管登录凭据和授予访问的命令 |
-| `set` NAME | `-address`、`-via`、`-tls`、`-ca`、`-tls-server-name`、`-default-database`、`-accounts`、`-labels`、`-groups`、`-critical`、`-note` | 修改参数给出的内容，其余不变；`-` 清除一个值（`-via -`：从 Beacon 自己的主机）。新的地址、路径或 TLS 会忘掉为它保管的全部登录凭据，`-accounts` 里不再列出的账号也会失去自己的登录凭据 |
+| `add` NAME | `-engine`、`-address`、`-accounts`、`-via`、`-tls`、`-ca`、`-tls-server-name`、`-default-database`、`-auth-source`、`-labels`、`-groups`、`-critical`、`-note`、`-replace` | 添加数据库：`-engine` 为 `postgres`、`mysql`（MariaDB 也用它）、`sqlserver`、`mongodb` 或 `redis`，`-address` 为 `HOST` 或 `HOST:PORT`（默认 5432、3306、1433、27017 或 6379），`-accounts` 是它的账号，`name` 或 `name:note`，逗号分隔，即客户端和访问规则使用的名字。`-via` 指定 Beacon 经哪台机器到达它（不填则从 Beacon 自己的主机）；`-tls` 为 `off`（默认）、`require` 或 `verify`，`-ca` 是它的证书所链到的 PEM 证书（不填则用系统根证书），`-tls-server-name` 是校验时使用的名称；`-default-database` 是客户端没有指定时登录的数据库（Redis 为一个数字）；`-auth-source` 是 MongoDB 定义它的用户的那个数据库（不填则为 `admin`）；`-labels` 为 `key=value` 对，`-groups` 为机器分组 ID，供规则选中它；`-critical` 标记为核心数据库；`-replace` 以同名重新添加，不带原有的登录凭据。它会打印保管登录凭据和授予访问的命令 |
+| `set` NAME | `-address`、`-via`、`-tls`、`-ca`、`-tls-server-name`、`-default-database`、`-auth-source`、`-accounts`、`-labels`、`-groups`、`-critical`、`-note` | 修改参数给出的内容，其余不变；`-` 清除一个值（`-via -`：从 Beacon 自己的主机）。新的地址、路径或 TLS 会忘掉为它保管的全部登录凭据，`-accounts` 里不再列出的账号也会失去自己的登录凭据 |
 | `login` NAME | `-account`、`-user`、`-password-file`、`-clear` | 保管 Beacon 登录某个账号时使用的登录凭据（`-account`；数据库只有一个账号时可以不写）：`-user` 是服务器上的用户名，`-password-file FILE` 是它的密码，从文件读取，或用 `-` 从标准输入读取，从不来自命令行参数。不写的参数保留已保管的值。`-clear` 忘掉它。Beacon 之后再也不会显示它 |
 | `list` | | 所有数据库：引擎、地址、经过的机器、TLS、它的账号以及每个账号是否保管了登录凭据、分组、备注 |
 | `remove` NAME | | 移除数据库以及为它保管的登录凭据；其上打开的连接随之关闭，它的会话仍留在记录里 |
