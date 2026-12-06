@@ -1,5 +1,5 @@
-// Monitoring: monitors, alerts, status pages, maintenance, probe locations and notification channels,
-// and the overview, all on the REST API (/api/v1). Each page's module says what it shows.
+// Monitoring: monitors, alerts, silences, status pages, maintenance, probe locations and notification
+// channels, and the overview, all on the REST API (/api/v1). Each page's module says what it shows.
 import { api, useResource } from '../../lib/api'
 import { msg } from '../../lib/i18n'
 import { href } from '../../lib/router'
@@ -12,6 +12,7 @@ import { MonitorFormPage } from './monitor-form'
 import { MonitorsPage } from './monitors'
 import { NotificationsPage } from './notifications'
 import { OverviewPage } from './overview'
+import { SilencesPage } from './silences'
 import { StatusPageEditor, StatusPagesPage } from './status-pages'
 import type { MonitorList } from './shared'
 
@@ -34,6 +35,7 @@ export const monitoring: Area = {
     items: [
       { key: 'monitors', label: msg('Monitors'), path: '/monitors', icon: 'activity', scope: 'status:read|config:write', badge: DownCount },
       { key: 'alerts', label: msg('Alerts'), path: '/alerts', icon: 'triangle-alert', scope: 'status:read', badge: AlertsCount },
+      { key: 'silences', label: msg('Silences'), path: '/silences', icon: 'timer', scope: 'status:read' },
       { key: 'status-pages', label: msg('Status pages'), path: '/status-pages', icon: 'globe', scope: 'status:read|config:write' },
       { key: 'maintenance', label: msg('Maintenance'), path: '/maintenance', icon: 'wrench', scope: 'status:read' },
       { key: 'locations', label: msg('Probe locations'), path: '/locations', icon: 'map-pin', scope: 'status:read|config:write' },
@@ -49,6 +51,7 @@ export const monitoring: Area = {
     { path: '/alerts', scope: 'status:read', render: ({ query }) => <AlertsPage query={query} /> },
     { path: '/alerts/:id/episodes/:episode', scope: 'status:read', render: ({ params }) => <AlertPage key={params.id + params.episode} id={params.id} episode={params.episode} /> },
     { path: '/alerts/:id', scope: 'status:read', render: ({ params }) => <AlertPage key={params.id} id={params.id} /> },
+    { path: '/silences', scope: 'status:read', render: () => <SilencesPage /> },
     { path: '/status-pages', scope: 'status:read|config:write', render: () => <StatusPagesPage /> },
     { path: '/status-pages/:name', scope: 'status:read|config:write', render: ({ params }) => <StatusPageEditor key={params.name} name={params.name} /> },
     { path: '/maintenance', scope: 'status:read', render: () => <MaintenancePage /> },
@@ -60,7 +63,6 @@ export const monitoring: Area = {
   redirects: [
     { from: '/incidents', to: '/alerts?view=resolved' },
     { from: '/incidents/:id', to: '/alerts?view=resolved' },
-    { from: '/silences', to: '/alerts?view=silences' },
     { from: '/checks/:id', to: '/monitors/:id' },
     { from: '/probes', to: '/locations' },
     { from: '/settings/notifications', to: '/notifications' },

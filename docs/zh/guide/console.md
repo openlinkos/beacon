@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-44ad235b
+sourceHash: sha256-af8aac57
 ---
 
 # 运维控制台
@@ -58,7 +58,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 先在**概览**查看需要处理的事项。侧栏里每个页面只管一类东西，并以它命名；一样东西能做的事都在它自己的页面里（网页终端在机器里，Agent 的令牌在 Agent 里）。侧栏的分组：
 
-- **监控**：**监控项**、**告警**（静默和已恢复的告警是它的视图）、**状态页**、**计划维护**、**检测点**和**通知渠道**。
+- **监控**：**监控项**、**告警**（已恢复的告警是它的视图）、**静默规则**、**状态页**、**计划维护**、**检测点**和**通知渠道**。
 - **机器**：**机器**、**终端**、**Kubernetes 集群**、**作业**和**授权规则**。
 - **密码库**：**条目**、**集合**、**Send**、**紧急访问**、**工具**（生成器、导入和导出）和**安全报告**。
 - **审计**：**时间线**（[还原发生了什么](reconstruct.md)）、**会话**、**命令记录**、**文件传输**、**登录日志**、**审计日志**和**变更记录**。
@@ -71,7 +71,8 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | 页面 | 显示什么 |
 | --- | --- |
 | `/workspace/`（`/console`） | 三块功能的概览：正常、故障、等待中、维护中和已暂停的监控项数，待认领的告警，触发中的告警，计划维护，机器和现在谁在机器上，密码库的健康状况，以及最近的状态变化（[见下](#the-overview)） |
-| `/workspace/alerts`、`/workspace/alerts/{id}`、`/workspace/alerts/{id}/episodes/{episode}` | 按视图列出告警：**触发中**、**待认领**、**已静默**、**已恢复**（带**故障记录**）和**静默规则**（`?view=`）；每个告警自己的页面（[见下](#the-alerts-page)）处理认领、接手、备注、静默、重新检测和分享链接。`/workspace/incidents` 和 `/workspace/silences` 会转到这里 |
+| `/workspace/alerts`、`/workspace/alerts/{id}`、`/workspace/alerts/{id}/episodes/{episode}` | 按视图列出告警：**触发中**、**待认领**、**已静默**和**已恢复**（带**故障记录**）（`?view=`）；每个告警自己的页面（[见下](#the-alerts-page)）处理认领、接手、备注、静默、重新检测和分享链接。`/workspace/incidents` 会转到这里 |
+| `/workspace/silences` | 静默规则：各覆盖什么、为什么、由谁设置、到什么时候，以及状态（[见下](#silences-and-maintenance)）。它以前是告警的一个视图，旧地址 `/workspace/alerts?view=silences` 会转到这里 |
 | `/workspace/monitors`、`/workspace/monitors/{id}`、`/workspace/monitors/new` | 各种类型的监控项，带状态、心跳、可用率、响应时间、检测点和事件；可以添加、编辑、克隆、暂停、恢复、立即检测和删除（[见下](#monitors-and-status-pages)） |
 | `/workspace/status-pages`、`/workspace/status-pages/{name}` | 公开状态页：添加一个，就地编辑并发布（[见下](#monitors-and-status-pages)） |
 | `/workspace/maintenance` | 维护：一次性、直到手动结束、每隔若干天、每周、每月或按 cron |
@@ -137,7 +138,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 ### 静默和维护 {#silences-and-maintenance}
 
-**告警**的**静默规则**视图和**计划维护**页面一起决定哪些告警不去通知人：
+**静默规则**和**计划维护**两个页面一起决定哪些告警不去通知人：
 
 - **维护。** **进行中和计划中**显示正在进行和即将开始的，**已结束**显示已经结束或已取消的。各带标题和监控项、状态（**进行中**、**计划中**，Agent 安排的还标有**仅公告**）、重复方式、下一次时间和计划人。
 - **静默规则**列出 Alertmanager 里的静默：各自覆盖什么、原因、谁建的、到什么时候，以及状态（**生效中**、**等待中**或**已过期**）。Agent 或令牌的静默只被记录，仍会通知人。
