@@ -6,6 +6,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
+import type { I18n } from '../../lib/i18n'
 import { Field, Modal } from '../../ui'
 import { lockedBy } from './lock'
 
@@ -264,6 +265,12 @@ export function canEdit(p: Permission | undefined): boolean {
 // agents access.
 export function canManage(p: Permission | undefined): boolean {
   return !!p && !!capabilities[p]?.manage
+}
+
+// placeOf names where an item lives, as Bitwarden's lists and reports show it: My vault, or the
+// collections it is in that the person knows, so that items of one name are told apart.
+export function placeOf(t: I18n['t'], item: { owner?: string; collection_ids?: string[] }, collections: Collection[]): string {
+  return item.owner ? t('My vault') : (item.collection_ids ?? []).map(id => collections.find(c => c.id === id)?.name).filter(Boolean).join(', ')
 }
 
 // subtitle is what a list shows under an item's name.

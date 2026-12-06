@@ -88,7 +88,10 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 }
 .vault-row-text { display: flex; flex-direction: column; min-width: 0; }
 .vault-row-text strong { display: flex; align-items: center; gap: 5px; font-size: 13.5px; font-weight: 580; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vault-row-text small { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-row-text small { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--muted); font-size: 12.5px; }
+.vault-row-text small span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vault-row-place { flex: 0 1 auto; display: inline-flex; align-items: center; gap: 3px; max-width: 60%; }
+.vault-row-place svg { flex: none; }
 .vault-row-actions { display: flex; gap: 2px; padding-right: 6px; opacity: 0; transition: opacity 120ms; }
 .vault-row:hover .vault-row-actions, .vault-row:focus-within .vault-row-actions, .vault-row[aria-current='true'] .vault-row-actions { opacity: 1; }
 .vault-shared { color: var(--muted); flex: none; }
