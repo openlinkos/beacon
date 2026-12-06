@@ -925,6 +925,12 @@ components:
         connector: {type: boolean, description: The machine connects out to the channel (ssh -R) rather than being dialled; only on such machines}
         connected: {type: boolean, description: Whether the connector is connected right now; only on connector machines}
         connected_since: {type: string, format: date-time}
+        connectivity:
+          type: object
+          description: "Its last check of SSH (a Telnet device's: whether it answered), by Beacon every five minutes or so, or by someone's Check SSH; left out until it is first checked. Opens no session"
+          properties:
+            status: {type: string, description: "ready, or where the check stopped, as POST /machines/{name}/check answers"}
+            checked_at: {type: string, format: date-time}
     MachineHistory:
       type: object
       required: [version, revisions]
@@ -5090,6 +5096,7 @@ paths:
         - {name: group, in: query, schema: {type: string}, description: A machine group's ID; the groups under it count}
         - {name: label, in: query, schema: {type: string}, description: "KEY or KEY=VALUE"}
         - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, core, reachable, favourite]}, description: "favourite: the machines the person asking starred"}
+        - {name: connectivity, in: query, schema: {type: string, enum: [ok, failed, unchecked]}, description: "By the last check of their SSH: ready, not ready, or never checked"}
         - {name: account, in: query, schema: {type: string}, description: "The machines the caller may use as this account; an Ansible inventory then signs in as account@machine"}
         - {name: q, in: query, schema: {type: string}, description: A part of the name, address or note}
         - {name: format, in: query, schema: {type: string, enum: [json, ansible], default: json}, description: "ansible: an Ansible inventory instead of JSON"}

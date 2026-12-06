@@ -3,7 +3,9 @@ package sshgate
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -98,6 +100,7 @@ func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration st
 	if result.Status == sshCheckInterrupted {
 		return SSHCheck{}, ErrSSHCheckUnavailable
 	}
+	g.keepConnectivity(m, result.Status)
 	text := i18n.T(g.lang(), "could not verify machine SSH")
 	switch {
 	case m.Telnet() && result.Status == SSHCheckReady:
@@ -253,4 +256,108 @@ func checkTimeout(ctx context.Context, err error, fallback SSHCheckStatus) SSHCh
 		return SSHCheckTimedOut
 	}
 	return fallback
+}
+
+// Connectivity is a machine's last check of its SSH, by Beacon on its schedule or by someone's Check SSH,
+// as JumpServer's connectivity column has it: its status, as Check SSH answers it (ready, or where it
+// stopped), and when. A Telnet device's is whether it answered.
+type Connectivity struct {
+	Status    SSHCheckStatus `json:"status"`
+	CheckedAt time.Time      `json:"checked_at"`
+}
+
+// ValidConnectivity reports whether want is a filter of connectivity: ok (its last check found it
+// ready), failed (it did not), unchecked, or none for any.
+func ValidConnectivity(want string) bool {
+	return want == "" || want == "ok" || want == "failed" || want == "unchecked"
+}
+
+// ConnectivityIs reports whether v's last check is as want (ValidConnectivity) says.
+func (v MachineView) ConnectivityIs(want string) bool {
+	switch want {
+	case "ok":
+		return v.Connectivity != nil && v.Connectivity.Status == SSHCheckReady
+	case "failed":
+		return v.Connectivity != nil && v.Connectivity.Status != SSHCheckReady
+	case "unchecked":
+		return v.Connectivity == nil
+	}
+	return true
+}
+
+// connectivityOf is a machine's last check as the store keeps it; nil when it was never checked.
+func connectivityOf(c store.MachineConnectivity, ok bool) *Connectivity {
+	if !ok {
+		return nil
+	}
+	return &Connectivity{Status: SSHCheckStatus(c.Status), CheckedAt: c.CheckedAt}
+}
+
+// keepConnectivity keeps status as m's last check, and logs a change of it.
+func (g *Gate) keepConnectivity(m store.Machine, status SSHCheckStatus) {
+	was, err := g.d.Store.SetMachineConnectivity(m.Name, store.MachineConnectivity{Status: string(status), CheckedAt: g.now().UTC(),
+		Registration: m.Registration()})
+	switch {
+	case err != nil:
+		g.d.Log.Warn("a machine's connectivity was not kept", "machine", m.Name, "err", err)
+	case was.Status != "" && was.Status != string(status):
+		g.d.Log.Info("a machine's connectivity changed", "machine", m.Name, "was", was.Status, "now", string(status))
+	}
+}
+
+// How Beacon checks every machine on its own: every connectivityEvery, give or take a minute, the
+// first connectivityFirst after it takes the channel, connectivityAtOnce machines at a time.
+const (
+	connectivityEvery  = 5 * time.Minute
+	connectivityFirst  = time.Minute
+	connectivityAtOnce = 8
+)
+
+// scheduled is who the checks on Beacon's schedule are by: their certificates' key IDs name it, for the
+// machines' sshd logs.
+var scheduled = Actor{Name: "beacon", Via: "schedule"}
+
+// watchConnectivity checks every machine on Beacon's schedule until ctx ends (Tidy).
+func (g *Gate) watchConnectivity(ctx context.Context) {
+	wait := connectivityFirst
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		g.CheckConnectivity(ctx)
+		wait = connectivityEvery + rand.N(time.Minute)
+	}
+}
+
+// CheckConnectivity checks every machine as Check SSH does, connectivityAtOnce at a time, and keeps each
+// one's outcome as its connectivity. Like Check SSH it opens no session: it shows that the machine
+// answers with its pinned host key and accepts Beacon's certificate for its default account. Nothing is
+// checked while the channel is paused or on a standby, and what was kept stays.
+func (g *Gate) CheckConnectivity(ctx context.Context) {
+	if g == nil {
+		return
+	}
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, connectivityAtOnce)
+	for _, m := range g.d.Store.Machines() {
+		select {
+		case <-ctx.Done():
+		case slots <- struct{}{}:
+		}
+		if ctx.Err() != nil || g.Paused() || g.requireLeader() != nil {
+			break
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			cctx, cancel := context.WithTimeout(ctx, sshCheckTimeout)
+			defer cancel()
+			status, err := g.checkMachine(cctx, m, scheduled, newID(g.now()))
+			if err == nil && ctx.Err() == nil && !g.Paused() {
+				g.keepConnectivity(m, status)
+			}
+		})
+	}
+	wg.Wait()
 }

@@ -167,8 +167,8 @@ func (s *Server) lastSessions(p store.Principal) map[string]*lastSession {
 }
 
 // machineFilter reads ?group=ID (and the groups under it), ?label=KEY or KEY=VALUE, ?state=connected,
-// disconnected, core or reachable, ?account= (machines the caller may use as this account) and ?q= (a
-// part of the name, address or note).
+// disconnected, core or reachable, ?connectivity=ok, failed or unchecked (its last check), ?account=
+// (machines the caller may use as this account) and ?q= (a part of the name, address or note).
 func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool, error) {
 	q := r.URL.Query()
 	var groups []string
@@ -186,6 +186,10 @@ func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool,
 	default:
 		return nil, errors.New("state is connected, disconnected, core, reachable or favourite")
 	}
+	connectivity := q.Get("connectivity")
+	if !sshgate.ValidConnectivity(connectivity) {
+		return nil, errors.New("connectivity is ok, failed or unchecked")
+	}
 	return func(v sshgate.MachineView) bool {
 		switch {
 		case account != "" && !slices.ContainsFunc(v.Access, func(g store.AccountGrant) bool { return g.Account == account }):
@@ -201,6 +205,8 @@ func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool,
 		case state == "core" && !v.Critical:
 			return false
 		case state == "reachable" && !v.Reachable:
+			return false
+		case !v.ConnectivityIs(connectivity):
 			return false
 		case text != "" && !strings.Contains(v.Name, text) && !strings.Contains(strings.ToLower(v.Address), text) && !strings.Contains(strings.ToLower(v.Note), text):
 			return false

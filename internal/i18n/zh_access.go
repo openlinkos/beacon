@@ -826,4 +826,11 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Discard your changes to {name}?":                             "放弃对 {name} 的修改？",
 	"What you changed is not saved on the machine.":               "你的修改不会保存到机器上。",
 	"Saving writes the whole file back. Its file transfer keeps what changed, as a diff for a text file of up to 256 KiB.": "保存会写回整个文件。它的文件传输记录保留改了什么：不超过 256 KiB 的文本文件保留差异。",
+
+	// Machines: each one's connectivity, as Beacon checks it on its schedule
+	"Connectivity":           "连通性",
+	"Filter by connectivity": "按连通性筛选",
+	"Any connectivity":       "任意连通性",
+	"Not checked":            "未检查",
+	"Checked {when}.":        "检查时间：{when}。",
 }

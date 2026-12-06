@@ -64,6 +64,9 @@ type MachineView struct {
 	Connector      bool      `json:"connector,omitempty"`
 	Connected      *bool     `json:"connected,omitempty"`
 	ConnectedSince time.Time `json:"connected_since,omitzero"`
+	// Connectivity is its last check, by Beacon every few minutes or by someone's Check SSH; left out
+	// until it is first checked.
+	Connectivity *Connectivity `json:"connectivity,omitempty"`
 }
 
 // AccountView is a machine's account as the API shows it. On a Telnet device, LoginSet says that Beacon
@@ -167,9 +170,12 @@ func (g *Gate) List(who Actor, address string) (Machines, error) {
 	}
 	var cfg strings.Builder
 	host, port, _ := net.SplitHostPort(address)
+	checks := g.d.Store.MachineConnectivity()
 	for _, m := range ms {
 		v := g.view(m, t)
 		v.GatewayFor = users[m.Name]
+		c, checked := checks[m.Name]
+		v.Connectivity = connectivityOf(c, checked)
 		out.Machines = append(out.Machines, v)
 		if v.Reachable && host != "" { // a Telnet device too: ssh opens its shell
 			cfg.WriteString(sshHostConfig(m.Name, m.Name, host, port))
@@ -212,6 +218,8 @@ func (g *Gate) Detail(who Actor, name, address string) (MachineDetail, error) {
 		d.Connector = g.connectorSetup(m)
 	}
 	d.Machine.GatewayFor = g.d.Store.GatewayUsers(m.Name)
+	c, checked := g.d.Store.MachineConnectivity()[m.Name]
+	d.Machine.Connectivity = connectivityOf(c, checked)
 	if len(d.Machine.GatewayFor) > 0 { // what its sshd must allow, said with what it needs
 		note := g.gatewaySetupNote(m, d.Machine.GatewayFor)
 		d.Setup = note + d.Setup
