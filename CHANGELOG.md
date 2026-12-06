@@ -33,6 +33,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- The SSH menu of machines left at `q`, as JumpServer's does, but its help line named only Ctrl-D; it says `q or Ctrl-D quit`.
 - In Chinese, the terminal's toolbar had two buttons named 共享, **Share** and the list of shares beside it; the list is 共享列表.
 - A terminal whose session someone ended said only **A person ended this session**; it says who and why (**alice ended this session: maintenance window**), as the session's page does.
 - An access rule's **Who** added a person, a group or an agent only when **Add** was pressed after choosing them; chosen and not added, the rule failed to save with a message at the foot of a long form, out of sight. Choosing one now adds them, **Add rule** waits until the rule names someone, and a refusal is scrolled into view.
