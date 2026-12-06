@@ -800,6 +800,8 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Hide the machines":      "隐藏机器列表",
 	"Show the machines":      "显示机器列表",
 
+	"Run again": "再次运行",
+
 	// The file manager: uploads with their progress, dropped files, and the editor
 	"Uploaded {count} files": "已上传 {count} 个文件",
 	"Upload cancelled; {count} files uploaded before it": "上传已取消；之前已上传 {count} 个文件",
