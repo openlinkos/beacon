@@ -516,6 +516,12 @@ export function useGeneratorHistory(): [GeneratedEntry[], () => void] {
   return [list, () => writeHistory([])]
 }
 
+// ColouredPassword is a password with its digits and its symbols in colours of their own, as Bitwarden
+// shows one, so that 0 and O, or 1 and l, are told apart at a glance.
+export function ColouredPassword({ value }: { value: string }) {
+  return <>{Array.from(value).map((c, i) => <span key={i} className={/[0-9]/.test(c) ? 'pw-digit' : /[\p{L}\s]/u.test(c) ? undefined : 'pw-symbol'}>{c}</span>)}</>
+}
+
 // strengthOf is a rough word for bits of entropy.
 export function strengthOf(bits: number): { label: string; tone: 'danger' | 'warning' | 'success' } {
   if (bits < 45) return { label: msg('Weak'), tone: 'danger' }

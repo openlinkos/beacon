@@ -13,7 +13,7 @@ import type { Column } from '../../ui'
 import { PasswordOptionsForm } from './editor'
 import { ForwarderSettings, GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
 import { lockedBy } from './lock'
-import { useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
+import { ColouredPassword, useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
 import type { Collection, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPreferences } from './shared'
 
 // ---- generator
@@ -90,7 +90,7 @@ export function GeneratorPage() {
           ))}
         </div>
         <div className="vault-generated vault-generated-big">
-          <span className="mono">{shown?.value ?? (forwarding ? t('Create an alias: each one is made at your service.') : kind === 'username' ? t('Fill in the options below.') : t('These options cannot be met.'))}</span>
+          <span className="mono">{shown && kind !== 'username' ? <ColouredPassword value={shown.value} /> : shown?.value ?? (forwarding ? t('Create an alias: each one is made at your service.') : kind === 'username' ? t('Fill in the options below.') : t('These options cannot be met.'))}</span>
           <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} disabled={username.busy}
             onClick={() => (kind === 'username' ? username.again() : void generate())}>
             <Icon name="refresh-cw" size="sm" />
