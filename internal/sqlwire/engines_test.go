@@ -79,11 +79,15 @@ func TestRedis(t *testing.T) {
 		t.Errorf("the server saw %q", acl.Saw())
 	}
 
-	// the password alone; and refused, without the password in the error
-	if c, err := connectTo(t, server(Redis, legacy.Addr), Login{Password: password}, ""); err != nil {
-		t.Errorf("requirepass: %v", err)
-	} else {
-		_ = c.Close()
+	// the password alone, as the user default, which a login keeps as its user name (or none): AUTH
+	// with the password alone, which a Redis before 6 also reads; and refused, without the password in
+	// the error
+	for _, user := range []string{"", "default"} {
+		if c, err := connectTo(t, server(Redis, legacy.Addr), Login{User: user, Password: password}, ""); err != nil {
+			t.Errorf("requirepass as %q: %v", user, err)
+		} else {
+			_ = c.Close()
+		}
 	}
 	_, err = connectTo(t, server(Redis, acl.Addr), Login{User: "app", Password: "wrong-pa55word"}, "")
 	if !errors.Is(err, ErrSignIn) {
