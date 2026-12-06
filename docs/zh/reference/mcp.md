@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5ccf28a1
+sourceHash: sha256-caf425f7
 ---
 
 # MCP 工具
@@ -112,8 +112,8 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
-| `list_machines` | `status:read` 或 `machines:ssh` | 机器列表，带账号、分组和标签、你能以哪些账号使用每台机器（`access`），以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts`。可按 `group`、`label`（`KEY` 或 `KEY=VALUE`）和 `query` 筛选 |
-| `run_command` | `machines:ssh` | 在机器上执行一条 shell 命令（`machine`、`command`、`account`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600），不分配终端：退出码、stdout 和 stderr 都是纯文本。某一路输出超过 30,000 字符时，保留开头和结尾，中间用一行说明截掉了多少；`get_session` 能取到保留的全部。给出 `machines` 或 `groups` 时在每台机器上执行，每次 10 台，返回一个作业（`job`、`state`、`results`）；给出 `background` 时立即返回作业，由 `get_job` 跟进。在 Telnet 设备上逐行在提示符处输入；没有退出码（见 `note`；作业中的结果是 `done`），也不接受 `cwd` 和 `stdin` |
+| `list_machines` | `status:read` 或 `machines:ssh` | 机器列表，带账号、分组和标签、你能以哪些账号使用每台机器（`access`），以及给 Agent 自己的 ssh、scp 和 rsync 用的一段 `ssh_config` 和一行 `known_hosts`。可按 `group`、`label`（`KEY` 或 `KEY=VALUE`）和 `query` 筛选。`databases` 列出 Beacon 保管登录凭据、你能使用的 PostgreSQL 和 MySQL 数据库，带它们的账号和 `forward`：给你自己的 `psql` 或 `mysql` 用的 `ssh` 命令（[数据库](../guide/databases.md)） |
+| `run_command` | `machines:ssh` | 在机器上执行一条 shell 命令（`machine`、`command`、`account`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600），不分配终端：退出码、stdout 和 stderr 都是纯文本。某一路输出超过 30,000 字符时，保留开头和结尾，中间用一行说明截掉了多少；`get_session` 能取到保留的全部。给出 `machines` 或 `groups` 时在每台机器上执行，每次 10 台，返回一个作业（`job`、`state`、`results`）；给出 `background` 时立即返回作业，由 `get_job` 跟进。在 Telnet 设备上逐行在提示符处输入；没有退出码（见 `note`；作业中的结果是 `done`），也不接受 `cwd` 和 `stdin`。用 `database`（`list_machines` 列出的）代替机器时，`command` 是一条 SQL 语句，以 `account`（不写：你能用的那一个）在一条单独的连接上执行，由 Beacon 用它保管的登录凭据登录：回答里有 `columns`、`rows`（前 100 行；NULL 为 null）、`row_count`、`tag`、服务器的 `error`、`session` 和 `command`（它的记录），还有更多行时有 `next`，与 `POST /api/v1/databases/{name}/run` 相同。`database.no_login`、`database.sign_in`、`database.unreachable` |
 | `get_job` | `sessions:read` 或 `machines:ssh` | 一个作业（`id`）：它的状态，以及每台机器的状态、退出码和目前为止的输出（最近 64 KiB）。`wait` 最多等 60 秒让它结束；`stop` 停止它 |
 | `search_files` | `machines:ssh` | 在一台已登记的 `machine` 上，从明确指定的绝对路径 `directory` 搜索字面文本 `query`，区分大小写，`limit` 可选。返回路径、行号、摘录和会话 ID |
 | `read_file` | `machines:ssh` | 文本文件的若干行（`machine`、`path`、`offset`、`limit`：默认 2000 行，最多 10,000 行），每行是行号、一个制表符和这一行内容，和 `cat -n` 一样；超过 2000 字符的行会截断。结果里写明文件共有多少行、后面还有没有 |
@@ -160,7 +160,7 @@ Beacon 记录下来的内容，供 Agent 事后调查：与 [`GET /api/v1/timeli
 
 | 工具 | 作用域 | 作用 |
 | --- | --- | --- |
-| `get_timeline` | `status:read`、`sessions:read`、`machines:ssh` 或 `kubernetes:access` | 一段时间内记录下的一切，按时间排列：告警组以及对它做过的事、变更、监控状态的变化、会话、每条命令和 SQL 语句、每次文件传输、每个 Kubernetes 集群请求、保险库的使用、登录，以及审计日志上的其余内容。可按 `from` 和 `to`（默认最近一小时，最长 7 天）、`machines`、`cluster`、`actor`、`run`（一次 Agent 运行做过的一切及原因，取它的告警的时间范围）、`alert`（可带 `before`）和 `kinds` 缩小范围。每个事件带上谁、怎么做的、它的 `run` 和 `reason`、动了什么、一行 `summary`，以及进一步读取用的 ID：`get_session` 带 `command` 读命令输出，带 `transfer` 读文件差异，带 `id` 读会话。每页 `limit` 个事件（默认 100，最多 1000）；`next` 是下一页的 `cursor` |
+| `get_timeline` | `status:read`、`sessions:read`、`machines:ssh` 或 `kubernetes:access` | 一段时间内记录下的一切，按时间排列：告警组以及对它做过的事、变更、监控状态的变化、会话、每条命令和 SQL 语句、每次文件传输、每个 Kubernetes 集群请求、保险库的使用、登录，以及审计日志上的其余内容。可按 `from` 和 `to`（默认最近一小时，最长 7 天）、`machines`、`cluster`、`database`、`actor`、`run`（一次 Agent 运行做过的一切及原因，取它的告警的时间范围）、`alert`（可带 `before`）和 `kinds` 缩小范围。每个事件带上谁、怎么做的、它的 `run` 和 `reason`、动了什么、一行 `summary`，以及进一步读取用的 ID：`get_session` 带 `command` 读命令输出，带 `transfer` 读文件差异，带 `id` 读会话。每页 `limit` 个事件（默认 100，最多 1000）；`next` 是下一页的 `cursor` |
 
 这项工作只需要加 `get_timeline` 这一个工具。Agent 做过的事的记录必须一次查询就能拿到，而现有工具都不合适：`list_sessions` 列的是会话，不是告警、变更或审计日志。为了让工具保持 28 个，`schedule_maintenance` 并入了 `end_maintenance`，现在用 `end` 完成：两者同属一个领域、同一个作用域、同一种应答，而结束维护对 Agent 来说是很少做的事。
 

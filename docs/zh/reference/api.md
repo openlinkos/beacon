@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-49231230
+sourceHash: sha256-5a6099be
 ---
 
 # REST API
@@ -69,7 +69,7 @@ curl -H "Authorization: Bearer $TOKEN" -o commands.csv \
 | `status:read` | 读取：告警及其证据和时间线、变更事件、静默、审计日志、监控、通知渠道、机器和会话、配置、状态页和维护 |
 | `alerts:write` | 处理告警：认领、静默和结束静默、备注、按需重测 |
 | `alerts:report` | 为分配给该回报方的钩子投递记录执行结果，并检查首次演练配置 |
-| `machines:ssh` | 用 Agent 自己的密钥登录 SSH 通道，使用机器工具（执行、读、写、改）和作业，在访问规则给它的机器上、以给它的账号；查看这些机器上的会话 |
+| `machines:ssh` | 用 Agent 自己的密钥登录 SSH 通道，使用机器工具（执行、读、写、改）和作业，在访问规则给它的机器上、以给它的账号；查看这些机器上的会话；以及以访问规则给它的账号，使用 Beacon 保管登录凭据的数据库 |
 | `machines:write` | 添加、修改和删除机器、机器分组和连接器密钥，删除能上机器的令牌和 Agent 的令牌（都需能访问全部机器）；对人而言，还有访问规则和结束会话；暂停和恢复 Agent 上机器 |
 | `sessions:read` | 会话的文字记录和录像 |
 | `config:write` | 修改 Beacon 监控的内容（监控、标签、通知渠道、检测点和到期资源）和状态页，也能读取 |
@@ -221,7 +221,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `DELETE /api/v1/machine-groups/{id}` | `machines:write` | 删除没有下级分组的分组；其中的机器离开它，规则不再选中它 |
 | `POST /api/v1/machine-groups/{id}/machines` | `machines:write` | 把机器放进分组（`add`）或移出（`remove`），每一项都是那台机器设置的一次修改 |
 | `GET /api/v1/access-rules` | `status:read` | 访问规则，带各自的 `state`（`active`、`scheduled`、`expired`、`disabled`）；主体自己的机器访问是单独一条规则（`direct`） |
-| `POST /api/v1/access-rules` | `machines:write` | 添加规则：`name`、`subjects`、`machines`（`all`、`names`、`groups`、`labels`）、`clusters`（选法相同）、`accounts`、`valid_from`、`valid_until`。需要能访问全部机器的人。规则让它的主体使用它选中的机器和集群，核心机器和集群与其他一样，不分地址和时间。在这里和 `PATCH` 上，`actions` 照收但不起作用，以兼容旧脚本；`sources` 或 `windows` 里有网段或时段的会被拒绝（`bad_input`），空列表，以及单独的 `time_zone`，照收但不起作用 |
+| `POST /api/v1/access-rules` | `machines:write` | 添加规则：`name`、`subjects`、`machines`（`all`、`names`、`groups`、`labels`）、`clusters` 和 `databases`（选法相同）、`accounts`、`database_accounts`（数据库的账号；不写就是全部）、`valid_from`、`valid_until`。需要能访问全部机器的人。规则让它的主体使用它选中的机器、集群和数据库，核心机器、集群和数据库与其他一样，不分地址和时间。在这里和 `PATCH` 上，`actions` 照收但不起作用，以兼容旧脚本；`sources` 或 `windows` 里有网段或时段的会被拒绝（`bad_input`），空列表，以及单独的 `time_zone`，照收但不起作用 |
 | `GET /api/v1/access-rules/{id}` | `status:read` | 一条规则 |
 | `PATCH /api/v1/access-rules/{id}` | `machines:write` | 修改规则，或启用、停用（`enabled`），可带 `if_version`；主体自己的规则返回 `rule.direct`。不再被允许的已打开连接会关掉 |
 | `DELETE /api/v1/access-rules/{id}` | `machines:write` | 删除规则；它允许的已打开连接会关掉 |
@@ -274,10 +274,10 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 
 | 路由 | 作用域 | 作用 |
 | --- | --- | --- |
-| `GET /api/v1/timeline` | `status:read`、`sessions:read`、`machines:ssh` 或 `kubernetes:access` | 按时间排列的事件：告警组以及对它做过的事（确认、备注、静默、唤醒的 Agent 和它们的运行）、变更、监控状态的变化、会话、每条命令和 SQL 语句、每次文件传输、每个 Kubernetes 集群请求、保险库的使用、登录，以及审计日志上的其他每一项变更。每个事件有 `kind`、`at`、`by`、`via`、`run`、`reason`、`machine` 或 `target`、一行 `summary`，以及进一步读取用的 ID：`session`（带 `replay`）、`command`、`transfer`（带 `diff`）和 `audit`。筛选：`from` 和 `to`（RFC 3339；默认最近一小时，最长 7 天）、`machine`（可多个，或用逗号分隔）、`cluster`、`actor`（某人及其 Agent、`person / agent`、某个 Agent 或令牌）、`run`（不给 `from` 和 `to` 时取它的告警的时间范围）、`alert`（它的时间范围，从开始前 `before` 起，以及它的机器和服务）和 `kinds`（`alert`、`monitor`、`change`、`session`、`command`、`file`、`sql`、`kube`、`secret`、`sign_in`、`config`、`note`）。每页 `limit` 个事件（默认 100，最多 1000）：`next` 是下一页的 `cursor` |
-| `GET /api/v1/commands/{seq}/output` | `sessions:read`、`machines:ssh` 或 `kubernetes:access` | 一条命令记录的输出，已去掉终端控制码：来自其会话封存的文字记录（单条命令、作业的命令、在 Telnet 设备上输入的一行、shell 集成切分出的 shell 命令），或来自录像中从这条命令到会话下一条命令之间的部分。命令的 `stream` 为 `stdout`（默认）或 `stderr`；`offset` 和 `limit`（默认 30,000 个字符，最多 200,000）分页，`next_offset` 接着读。SQL 语句没有记录输出：`note` 会说明。调用方无权查看其会话详情时返回 `command.not_found` |
+| `GET /api/v1/timeline` | `status:read`、`sessions:read`、`machines:ssh` 或 `kubernetes:access` | 按时间排列的事件：告警组以及对它做过的事（确认、备注、静默、唤醒的 Agent 和它们的运行）、变更、监控状态的变化、会话、每条命令和 SQL 语句、每次文件传输、每个 Kubernetes 集群请求、保险库的使用、登录，以及审计日志上的其他每一项变更。每个事件有 `kind`、`at`、`by`、`via`、`run`、`reason`、`machine` 或 `target`、一行 `summary`，以及进一步读取用的 ID：`session`（带 `replay`）、`command`、`transfer`（带 `diff`）和 `audit`。筛选：`from` 和 `to`（RFC 3339；默认最近一小时，最长 7 天）、`machine`（可多个，或用逗号分隔）、`cluster`、`database`（Beacon 保管登录凭据的数据库；不能和 `cluster` 同时给）、`actor`（某人及其 Agent、`person / agent`、某个 Agent 或令牌）、`run`（不给 `from` 和 `to` 时取它的告警的时间范围）、`alert`（它的时间范围，从开始前 `before` 起，以及它的机器和服务）和 `kinds`（`alert`、`monitor`、`change`、`session`、`command`、`file`、`sql`、`kube`、`secret`、`sign_in`、`config`、`note`）。每页 `limit` 个事件（默认 100，最多 1000）：`next` 是下一页的 `cursor` |
+| `GET /api/v1/commands/{seq}/output` | `sessions:read`、`machines:ssh` 或 `kubernetes:access` | 一条命令记录的输出，已去掉终端控制码：来自其会话封存的文字记录（单条命令、作业的命令、在 Telnet 设备上输入的一行、shell 集成切分出的 shell 命令），或来自录像中从这条命令到会话下一条命令之间的部分。命令的 `stream` 为 `stdout`（默认）或 `stderr`；`offset` 和 `limit`（默认 30,000 个字符，最多 200,000）分页，`next_offset` 接着读。Beacon 保管登录凭据的数据库上的 SQL 语句，输出是 Beacon 显示的结果（它执行的语句），或者说明行数或错误以及耗时的一行（客户端经 SSH 通道发来的语句）；经转发发往机器端口的语句没有记录输出，`note` 会说明。调用方无权查看其会话详情时返回 `command.not_found` |
 | `GET /api/v1/file-transfers/{id}/diff` | `sessions:read` 或 `machines:ssh` | 一次文件传输对它写入的文件保留了什么：`sha256_before`、`sha256_after`、`new_file` 和统一格式的 `diff`；通过工具、控制台的文件管理器、SFTP 或 scp 上传写入的、不超过 256 KiB 的文本文件才保留差异。文件名表明存放密钥的文件只保留哈希（`diff_omitted: secret`）。调用方无权查看其会话详情时返回 `transfer.not_found` |
-| `POST /api/v1/timeline/export` | 同 `GET /api/v1/timeline` | JSON 请求体所选时间线的事件包（筛选相同：`from`、`to`、`machines`、`cluster`、`actor`、`run`、`alert`、`before`、`kinds`；请求体为空即最近一小时）：一个 zip，内有 `timeline.json`；其中每个会话的 `sessions/ID/recording.cast`、`transcript.json` 和 `commands/SEQ.txt`（以及 `SEQ.stderr.txt`）；`diffs/SEQ.diff`；`audit/entries.json`、`audit/chain.json` 和 `audit/checkpoint.json`；以及 `MANIFEST.json`，列出每个文件的 SHA-256 和核对方法。最多 20,000 个事件、256 MiB：截掉的内容在清单里写明。导出在 zip 发出之前记入审计日志（`timeline_export`）；无法记录时返回 `audit.not_recorded` |
+| `POST /api/v1/timeline/export` | 同 `GET /api/v1/timeline` | JSON 请求体所选时间线的事件包（筛选相同：`from`、`to`、`machines`、`cluster`、`database`、`actor`、`run`、`alert`、`before`、`kinds`；请求体为空即最近一小时）：一个 zip，内有 `timeline.json`；其中每个会话的 `sessions/ID/recording.cast`、`transcript.json` 和 `commands/SEQ.txt`（以及 `SEQ.stderr.txt`）；`diffs/SEQ.diff`；`audit/entries.json`、`audit/chain.json` 和 `audit/checkpoint.json`；以及 `MANIFEST.json`，列出每个文件的 SHA-256 和核对方法。最多 20,000 个事件、256 MiB：截掉的内容在清单里写明。导出在 zip 发出之前记入审计日志（`timeline_export`）；无法记录时返回 `audit.not_recorded` |
 
 事件包里的审计条目与哈希链保存的一样，带 `seq`、`prev_hash` 和 `hash`。条目的哈希是对版本标记、序号、时间以及带长度的各字段计算的 SHA-256；`audit/chain.json` 按哈希列出从第一个条目到最近的签名检查点（或从检查点到最后一个条目）之间的每条记录，从而可以把条目一路跟到检查点的 `head`。含有读者无权看到字段的条目标为 `redacted`：它的哈希只能跟随，不能重新计算。检查点的签名是只有 Beacon 能核对的 HMAC，在主机上用 `beacon audit verify` 核对。
 
@@ -298,6 +298,23 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 代理本身是 `https://BEACON/k8s/CLUSTER/…`，在 17001 端口上，不在 `/api/v1` 下：使用 Kubernetes API 自己的路径和方法，`Authorization: Bearer` 里放 Beacon 令牌（Agent 或独立令牌的 `lbt_…`，或者人的 `lbk_…`；从不接受 OAuth 访问令牌），并需要 `kubernetes:access` 和一条选中该集群的访问规则。`/k8s/CLUSTER/run/ALERT/DELIVERY/…` 或 `X-Beacon-Run` 头写明 Agent 的运行。它像 Kubernetes API 那样回答：拒绝时返回一个 `Status`（`reason` 为 `Forbidden`、`Unauthorized`、`NotFound`…），Beacon 的错误码放在 `details.causes` 里，也放在 `X-Beacon-Code` 头里。exec 和 attach 只升级到 WebSocket（SPDY 返回 `kube.spdy`）；端口转发可以用 WebSocket 或 SPDY。
 
 做过什么，用记录现有的接口读取：每个请求是一条动作为 `kube_request` 的审计记录（watch 和持续跟随的日志在开始时还有一条 `kube_stream`），目标为 `cluster:NAME`，via 为 `kube`，它的 `kube` 字段包括 `verb`、`api_group`、`api_version`、`resource`、`subresource`、`namespace`、`name`、`path`、`status`、`duration_ms`、`bytes_in`、`bytes_out`、`run`、`session`、`impersonated`、`user_agent`、`refused`、`error`，写操作还有它的 `body`，其中 Secret 的值都换成了 `(redacted)`（`body_omitted`：`too_large`、`not_json`）。类型为 `kube_exec`、`kube_attach` 和 `kube_port_forward` 的会话，机器是 `cluster:NAME`，并带有 `cluster`、`namespace`、`pod` 和 `container`；exec 的命令是一条类型为 `kube_exec` 的命令记录。`kubernetes:access` 能读取这些会话和命令记录，和 `sessions:read`、`machines:ssh` 一样。
+
+## 数据库 {#databases}
+
+Beacon 保管登录凭据的 PostgreSQL 和 MySQL 数据库，人和 Agent 通过 Beacon 使用它们，不持有密码（[数据库](../guide/databases.md)）。登录凭据只写不读：每个账号只给出 `login_set`、`login_set_at` 和 `login_set_by`。
+
+| 路由 | 作用域 | 作用 |
+| --- | --- | --- |
+| `GET /api/v1/databases` | `status:read` 或 `machines:ssh` | 数据库：能修改它们的人和所有者看到全部，其他人看到访问规则给了他们的。每个都有 `engine`、`address`、`via`、`tls`、`default_database`、`accounts`（每个带 `use`，即调用者能否以它使用）、`labels`、`groups`、`critical`、`use`，以及 `forward`：给调用者自己的客户端把本地端口转发到它的 `ssh` 命令 |
+| `POST /api/v1/databases` | `machines:write`，且能访问全部机器 | 添加数据库：`name`、`engine`（`postgres`、`mysql`）、`address`（`host` 或 `host:port`）、`via`（到达它所经的机器）、`tls`（`off`、`require`、`verify`）、`ca`（PEM，用于 `verify`）、`tls_server_name`、`default_database`、`accounts`（名称和备注）、`labels`、`groups`、`critical`（所有者）、`note`、`replace`。从 Beacon 主机到达、位于本机地址上的数据库会被拒绝（`machine.forbidden`）。写入审计（`database_add`）并回显到聊天群 |
+| `GET /api/v1/databases/{name}` | `status:read` 或 `machines:ssh` | 一个数据库；调用者无权查看时返回 `database.not_found` |
+| `PATCH /api/v1/databases/{name}` | `machines:write`，且能访问全部机器 | 修改给出的字段。修改 `address`、`via` 或 TLS 会忘掉它保管的全部登录凭据；按名称保留的账号保留它的登录凭据。`if_version` 拒绝过时的修改（`database.changed`）。写入审计（`database_update`） |
+| `DELETE /api/v1/databases/{name}` | `machines:write`，且能访问全部机器 | 移除数据库和它的登录凭据：在它上面打开的一切都会关闭。写入审计（`database_remove`） |
+| `PUT /api/v1/databases/{name}/accounts/{account}/login` | `machines:write`，且是人 | 保管 Beacon 以这个账号登录时用的凭据：`user` 和 `password`（不写的保留已保管的）。密封保存，从不返回。写入审计（`database_login_set`）并回显到聊天群 |
+| `DELETE /api/v1/databases/{name}/accounts/{account}/login` | `machines:write`，且是人 | 忘掉这个账号的登录凭据。写入审计（`database_login_clear`） |
+| `POST /api/v1/databases/{name}/run` | `machines:ssh`，并有规则以这个账号给了这个数据库 | 执行一条语句：`statement`、`account`（不写：调用者能用的那一个）、`database`（服务器上的）、`timeout`（默认 60 秒，最多 600）、`rows`（回答里的行数：默认 100，最多 1000）。回答里有 `columns`、`rows`（文本；NULL 为 null）、`row_count`、`tag`、服务器的 `error`、`timed_out`、`duration_ms`、`session`、`command`（它的记录，输出是完整结果的文本），回答的行数少于语句返回的行数时还有 `next`。`database.no_login`、`database.sign_in`、`database.unreachable`、`access.denied`。对应 MCP 中带 `database` 的 `run_command` |
+
+每次连接是一个 `database` 类型的会话，机器是 `database:NAME`，账号是数据库的账号，审计条目是 `database_session`；每条语句是一条 `sql` 类型的命令记录，带 `rows` 或 `error` 以及 `duration_ms`，用 `GET /api/v1/commands?machine=database:NAME&kind=sql` 读取，在时间线上用 `database=NAME` 筛选。
 
 ## 管理分享链接 {#manage-share-links}
 
@@ -721,6 +738,12 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `machine.telnet` | 409 | 这台机器是 Telnet 设备，只有 shell，没有文件：文件工具、文件管理器、带命令的 `ssh`、`scp`、`sftp` 和转发都用不了；它的 shell 和 `run_command` 可以用 |
 | `machine.telnet_sign_in` | 503 | Beacon 无法登录这台 Telnet 设备：设备拒绝了 Beacon 保存的登录信息、没有要求登录，或没有及时显示 shell 提示符；或者设备要求登录，而 Beacon 没有为这个账号保存登录信息 |
 | `machine.changed` | 409 | 机器设置已有变化。读取当前版本后重试 |
+| `database.not_found` | 404 | 没有这个数据库，或者调用者无权查看 |
+| `database.exists` | 409 | 已有同名数据库；要替换请明确指定 |
+| `database.changed` | 409 | 读取之后数据库已有变化（`if_version`） |
+| `database.no_login` | 409 | Beacon 没有为这个账号保管登录凭据：由人来设置（或者它无法用这个主密钥打开，需要重新设置） |
+| `database.sign_in` | 503 | 数据库服务器拒绝了 Beacon 为这个账号保管的登录凭据 |
+| `database.unreachable` | 503 | Beacon 无法直接或经它所经的机器到达数据库服务器，或者服务器没有及时回答 |
 | `kube.no_cluster` | 404 | 没有这个 Kubernetes 集群，或者调用者看不到它；在代理上，也指路径里没有写集群 |
 | `kube.forbidden` | 403 | 修改集群需要 `machines:write` 并能访问所有机器（核心集群需要所有者）；在代理上，指没有访问规则允许调用者使用这个集群 |
 | `kube.plugin` | 400 | kubeconfig 里的用户通过 `exec` 或 `auth-provider` 插件获取凭据：请改用令牌，或者客户端证书和私钥 |
