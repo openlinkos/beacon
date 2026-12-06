@@ -349,6 +349,8 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 
 	// sharing a live session
 	"%s shared %s's session on %s with %s (%s) until %s": "%s 把 %s 在 %s 上的会话共享给了 %s（%s），到 %s 为止",
+	"%s made a connection token for %s, until %s":        "%s 为 %s 生成了一个连接令牌，有效期到 %s",
+	"%s revoked a connection token for %s":               "%s 撤销了 %s 的一个连接令牌",
 	"%s ended the share of %s's session on %s with %s":   "%s 结束了 %s 在 %s 上的会话对 %s 的共享",
 	"%s joined %s's session on %s (%s)":                  "%s 加入了 %s 在 %s 上的会话（%s）",
 	"%s left %s's session on %s":                         "%s 离开了 %s 在 %s 上的会话",
