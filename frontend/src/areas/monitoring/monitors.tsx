@@ -100,6 +100,11 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
     return next
   })
   const nested = all.some(m => m.type === 'group')
+  const membersOf = useMemo(() => {
+    const out = new Map<string, MonitorItem[]>()
+    for (const m of all) if (m.parent) out.set(m.parent, [...(out.get(m.parent) ?? []), m])
+    return out
+  }, [all])
   const typeCounts = new Map<string, number>()
   for (const m of all) typeCounts.set(m.type, (typeCounts.get(m.type) ?? 0) + 1)
 
@@ -201,6 +206,7 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
                       key={m.id}
                       m={m}
                       depth={depth}
+                      members={m.type === 'group' ? membersOf.get(m.id) ?? [] : undefined}
                       fold={!nested ? undefined : members ? { open: unfolded, fixed: matches !== null, onToggle: () => fold(m.id) } : null}
                       active={m.id === selected}
                       colours={colours}
@@ -285,10 +291,12 @@ function writeOpenGroups(ids: Set<string>) {
 
 // MonitorRow is one monitor in the list, indented by its depth among groups. fold is a group's control
 // (fixed open while a filter shows what it found in it), null a monitor's place for one beside groups,
-// and undefined where no monitor is a group.
-function MonitorRow({ m, depth, fold, active, colours, picked, onPick, onOpen }: {
+// and undefined where no monitor is a group. A group's row counts its monitors up and down (members), as
+// a monitor's names its target, and has its own heartbeat bar.
+function MonitorRow({ m, depth, members, fold, active, colours, picked, onPick, onOpen }: {
   m: MonitorItem
   depth: number
+  members?: MonitorItem[]
   fold?: { open: boolean; fixed: boolean; onToggle: () => void } | null
   active: boolean
   colours: Map<string, string>
@@ -315,14 +323,22 @@ function MonitorRow({ m, depth, fold, active, colours, picked, onPick, onOpen }:
           <span className="mon-uptime" data-status={m.state.status}>{percent(format, m.state.uptime_24h)}</span>
           <span className="mon-row-name">
             <strong>{m.name}</strong>
-            <small>{m.target || t(typeWords[m.type])}</small>
+            <small>{members ? memberCounts(t, members) : m.target || t(typeWords[m.type])}</small>
           </span>
         </span>
         {m.tags?.length ? <Tags tags={m.tags} colours={colours} /> : null}
-        {m.type !== 'group' && <HeartbeatBar beats={beats} max={30} />}
+        <HeartbeatBar beats={beats} max={30} />
       </button>
     </li>
   )
+}
+
+// memberCounts says how many of a group's monitors are up and how many down: 2 of 3 up · 1 down.
+function memberCounts(t: (s: string, v?: Record<string, string | number>) => string, members: MonitorItem[]): string {
+  if (!members.length) return t('No monitors yet')
+  const up = members.filter(x => x.state.status === 'up').length
+  const down = members.filter(x => x.state.status === 'down' || x.state.status === 'degraded').length
+  return [t('{up} of {total} up', { up, total: members.length }), down ? t('{count} down', { count: down }) : ''].filter(Boolean).join(' · ')
 }
 
 function beatTip(t: (s: string, v?: Record<string, string | number>) => string, format: { dateTime: (d: string) => string; number: (n: number) => string }, b: Beat): string {
@@ -561,15 +577,15 @@ function MonitorDetail({ id, colours, names, members, onChanged }: {
         </p>
       )}
 
-      {m.type !== 'group' && (
-        <section className="mon-card">
-          <HeartbeatBar beats={beats} max={100} />
-          <div className="mon-beat-foot muted-text">
-            <span>{m.state.last_check ? t('Last check {when}', { when: format.relative(m.state.last_check) }) : t('No check yet')}</span>
-            {m.type !== 'push' && <span>{t('{reporting} of {expected} locations reporting', { reporting: st.reporting_locations, expected: st.expected_locations })}</span>}
-          </div>
-        </section>
-      )}
+      <section className="mon-card">
+        <HeartbeatBar beats={beats} max={100} />
+        <div className="mon-beat-foot muted-text">
+          <span>{m.state.last_check ? t('Last check {when}', { when: format.relative(m.state.last_check) }) : t('No check yet')}</span>
+          {m.type === 'group'
+            ? <span>{memberCounts(t, members)}</span>
+            : m.type !== 'push' && <span>{t('{reporting} of {expected} locations reporting', { reporting: st.reporting_locations, expected: st.expected_locations })}</span>}
+        </div>
+      </section>
 
       <div className="stat-row">
         {m.type !== 'group' && <StatCard label={t('Response')} {...msCard(format, st.latency_ms ?? m.state.latency_ms)} hint={t('Current')} />}

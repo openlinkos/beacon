@@ -292,6 +292,8 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Fri":                      "周五",
 	"from {locations}":         "来自 {locations}",
 	"{monitor}: {reason}":      "{monitor}：{reason}",
+	"{up} of {total} up":       "{total} 个中 {up} 个正常",
+	"{count} down":             "{count} 个故障",
 	"From where":               "检测位置",
 	"Git repository":           "Git 仓库",
 	"Gotify":                   "Gotify",

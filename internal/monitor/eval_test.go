@@ -395,3 +395,36 @@ func TestClearStats(t *testing.T) {
 		t.Errorf("counting starts again: %+v %+v", st, h.e.Events("web", 10))
 	}
 }
+
+// A group beats every interval with the state its monitors give it, besides each change, so that its
+// heartbeat bar and its uptime count time, not changes; none before anything is known, nor while paused.
+func TestGroupBeatsEveryInterval(t *testing.T) {
+	child := web(0)
+	child.Parent = "site"
+	h := newHarness(t, Monitor{ID: "site", Type: TypeGroup, Interval: 60}, child)
+	h.e.Tick()
+	if b := h.e.Heartbeats("site", "", 100); len(b) != 0 {
+		t.Fatalf("nothing known yet: %+v", b)
+	}
+	h.check("web", map[string]bool{"us": true}) // a minute on: up, its first beat
+	for range 6 {                                // ticks every 10 seconds: one more beat once the interval has passed
+		h.now = h.now.Add(10 * time.Second)
+		h.e.Tick()
+	}
+	h.check("web", map[string]bool{"us": false}) // down: a beat for the change at once
+	b := h.e.Heartbeats("site", "", 100)
+	if len(b) != 3 || b[0].Status != StatusDown || b[0].OK || b[0].Reason != "timeout" || b[1].Status != StatusUp || b[2].Status != StatusUp {
+		t.Fatalf("beats, the newest first: %+v", b)
+	}
+	if st := h.e.Stats(h.monitors[0]); st.Checks24h != 3 || st.DownChecks24h != 1 {
+		t.Errorf("its uptime counts its beats: %+v", st)
+	}
+	h.monitors[0].Paused = true
+	for range 12 {
+		h.now = h.now.Add(10 * time.Second)
+		h.e.Tick()
+	}
+	if b := h.e.Heartbeats("site", "", 100); len(b) != 4 || b[0].Status != StatusPaused {
+		t.Errorf("paused: one beat for the change, then none: %+v", b)
+	}
+}
