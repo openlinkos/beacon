@@ -33,19 +33,21 @@ export type KubeRequest = {
   error?: string; body?: unknown; body_omitted?: string
 }
 
-// Database is a PostgreSQL or MySQL server whose logins Beacon keeps (never shown: each account says only
-// whether one is kept, when and by whom). use: whether the reader may use it now, as an account whose use
+// Database is a database server whose logins Beacon keeps (never shown: each account says only whether
+// one is kept, when and by whom). use: whether the reader may use it now, as an account whose use
 // is set; forward, the ssh command that forwards a local port to it for the reader's own client.
+export type DatabaseEngine = 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis'
 export type DatabaseAccount = { name: string; note?: string; login_set: boolean; login_set_at?: string; login_set_by?: string; use: boolean }
 export type Database = {
   name: string
-  engine: 'postgres' | 'mysql'
+  engine: DatabaseEngine
   address: string
   via?: string // the machine Beacon reaches it through; none: from Beacon's host
   tls: 'off' | 'require' | 'verify'
   ca?: string
   tls_server_name?: string
-  default_database?: string
+  default_database?: string // for Redis, a number
+  auth_source?: string // MongoDB's: the database its users are defined in; none, admin
   accounts: DatabaseAccount[]
   labels?: Record<string, string>
   groups?: string[]
@@ -61,7 +63,8 @@ export type Database = {
 }
 
 // SQLResult is what one statement run through Beacon came to: its columns and rows (as text; null for
-// NULL), the rows it returned or affected, and the server's error. session is the connection's session.
+// NULL), or MongoDB's and Redis's reply as JSON (with Redis's reply's type), the rows it returned or
+// affected, and the server's error. session is the connection's session.
 export type SQLColumn = { name: string; type?: string }
 // DatabaseCheck is what checking an account's login found (POST /databases/NAME/accounts/ACCOUNT/check):
 // Beacon signed in with the login it keeps and signed out, or why it could not. Never the login.
@@ -69,7 +72,7 @@ export type DatabaseCheck = {
   check_id: string
   database: string
   account: string
-  engine: 'postgres' | 'mysql'
+  engine: DatabaseEngine
   via?: string
   tls: 'off' | 'require' | 'verify'
   status: 'ready' | 'no_login' | 'unreachable' | 'tls_failed' | 'login_refused' | 'protocol_error'
@@ -85,6 +88,8 @@ export type SQLResult = {
   database_name?: string
   columns?: SQLColumn[]
   rows?: (string | null)[][]
+  reply?: unknown
+  reply_type?: string
   row_count: number
   tag?: string
   truncated?: boolean
@@ -284,6 +289,9 @@ export type CommandRecord = {
   database?: string // kind sql: the database, the user and whether it was prepared
   database_user?: string
   prepared?: boolean
+  rows?: number // kind sql on a database Beacon keeps the login of: its rows (MongoDB's documents), its reply's type (Redis's), or its error
+  reply?: string
+  error?: string
 }
 
 export type TransferRecord = {
@@ -385,7 +393,7 @@ export function protocolText(protocol?: string): string {
 
 // databaseText names a kind of database.
 export function databaseText(kind: string): string {
-  return ({ postgres: 'PostgreSQL', mysql: 'MySQL' } as Record<string, string>)[kind] ?? kind
+  return ({ postgres: 'PostgreSQL', mysql: 'MySQL', sqlserver: 'SQL Server', mongodb: 'MongoDB', redis: 'Redis' } as Record<string, string>)[kind] ?? kind
 }
 
 // unrecordedText says in words why Beacon stopped reading a forward's database protocol.

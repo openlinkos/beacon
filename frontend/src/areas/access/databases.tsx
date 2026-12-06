@@ -1,9 +1,10 @@
-// Databases: PostgreSQL and MySQL servers whose logins Beacon keeps, which people and agents use through
-// Beacon without holding a password: here, with run_command, or with their own client through a port
-// forwarded on the SSH channel. A table page; a row opens the database's drawer (?database=NAME): a
-// statement to run and what it came to, the latest statements run on it, how to reach it with psql or
-// mysql, its logins (write-only) and its form. Each connection is a session (machine database:NAME) and
-// each statement a command record of kind sql.
+// Databases: PostgreSQL, MySQL, SQL Server, MongoDB and Redis servers whose logins Beacon keeps, which
+// people and agents use through Beacon without holding a password: here, with run_command, or with their
+// own client through a port forwarded on the SSH channel. A table page; a row opens the database's drawer
+// (?database=NAME): a statement (for MongoDB a command document, for Redis a command) to run and what it
+// came to, the latest run on it, how to reach it with the engine's own client, its logins (write-only) and
+// its form. Each connection is a session (machine database:NAME) and each statement a command record of
+// kind sql.
 import { useState } from 'react'
 import type { FormEvent, KeyboardEvent } from 'react'
 import { Icon } from '../../icons'
@@ -21,11 +22,16 @@ type Engine = Database['engine']
 type TLSMode = Database['tls']
 type AccountInput = { name: string; note?: string }
 
-// StatementRecord is a statement run on a database Beacon keeps the login of, as the command records
-// hold it: with the rows it returned or affected, or the server's error.
-type StatementRecord = CommandRecord & { rows?: number; error?: string }
-
 const tlsModes: TLSMode[] = ['off', 'require', 'verify']
+const engines: Engine[] = ['postgres', 'mysql', 'sqlserver', 'mongodb', 'redis']
+
+// enginePort is the port an engine listens on unless its address says, and localPort the local port the
+// forward Beacon writes opens for it.
+const enginePort: Record<Engine, string> = { postgres: '5432', mysql: '3306', sqlserver: '1433', mongodb: '27017', redis: '6379' }
+const localPort: Record<Engine, string> = { postgres: '15432', mysql: '13306', sqlserver: '11433', mongodb: '17017', redis: '16379' }
+
+// jsonReply reports whether an engine answers with a reply (as JSON) rather than rows.
+const jsonReply = (e: Engine) => e === 'mongodb' || e === 'redis'
 
 // labelsText writes labels as k=v, comma-separated, and labelsOf reads them back.
 const labelsText = (l?: Record<string, string>) => Object.entries(l ?? {}).map(([k, v]) => k + '=' + v).join(', ')
@@ -43,13 +49,48 @@ function tlsText(t: Translate, mode: TLSMode): string {
   return mode === 'verify' ? t('TLS, certificate checked') : mode === 'require' ? t('TLS, certificate not checked') : t('No TLS')
 }
 
-// clientCommand points psql or mysql at the local port a database's forward opens. It names no password:
-// the SSH identity is the authentication, and Beacon signs in with the login it keeps.
-function clientCommand(d: Database, account: string): string {
-  const port = /-L\s+(\d+):/.exec(d.forward ?? '')?.[1] ?? (d.engine === 'mysql' ? '13306' : '15432')
+// clientCommand points the engine's own client at the local port a database's forward opens, signed in
+// as account. It names no password Beacon reads: the SSH identity is the authentication, and Beacon
+// signs in with the login it keeps. MongoDB's and Redis's clients name the account only when the reader
+// may use several (named, with any password, which Beacon passes over).
+function clientCommand(d: Database, account: string, named: boolean): string {
+  const port = /-L\s+(\d+):/.exec(d.forward ?? '')?.[1] ?? localPort[d.engine]
   const db = d.default_database ?? ''
-  if (d.engine === 'mysql') return 'mysql -h 127.0.0.1 -P ' + port + ' -u ' + account + ' --ssl-mode=DISABLED' + (db ? ' ' + db : '')
+  switch (d.engine) {
+    case 'mysql':
+      return 'mysql -h 127.0.0.1 -P ' + port + ' -u ' + account + ' --ssl-mode=DISABLED' + (db ? ' ' + db : '')
+    case 'sqlserver':
+      return 'sqlcmd -S 127.0.0.1,' + port + ' -U ' + account + ' -P beacon -No' + (db ? ' -d ' + db : '')
+    case 'mongodb':
+      return named
+        ? 'mongosh "mongodb://' + account + ':beacon@127.0.0.1:' + port + '/' + db + '?directConnection=true&authMechanism=PLAIN&authSource=%24external"'
+        : 'mongosh "mongodb://127.0.0.1:' + port + '/' + db + '?directConnection=true"'
+    case 'redis':
+      return 'redis-cli -p ' + port + (named ? ' --user ' + account + ' --pass beacon' : '') + (db && db !== '0' ? ' -n ' + db : '')
+  }
   return 'psql "host=127.0.0.1 port=' + port + ' user=' + account + (db ? ' dbname=' + db : '') + ' sslmode=disable"'
+}
+
+// clientNote says what the engine's own client needs that the others do not; '' for none.
+function clientNote(t: Translate, engine: Engine, named: boolean): string {
+  switch (engine) {
+    case 'sqlserver':
+      return t('sqlcmd needs a password: give any, and Beacon passes over it. -No lets sqlcmd go on without encryption, which the SSH channel gives.')
+    case 'mongodb':
+      return named ? t('PLAIN names the account, and its password, any, is passed over: mongosh with a user and no mechanism would speak SCRAM, which Beacon refuses.') : ''
+    case 'redis':
+      return named ? t('AUTH names the account, and its password, any, is passed over.') : ''
+  }
+  return ''
+}
+
+// resultText says what a statement recorded came to: its rows (MongoDB's documents), Redis's reply's
+// type, or nothing known.
+function resultText(t: Translate, number: (n: number) => string, engine: Engine, c: CommandRecord): string {
+  if (c.reply) return c.reply
+  if (c.rows === undefined) return '–'
+  if (engine === 'mongodb') return c.rows === 1 ? t('1 document') : t('{count} documents', { count: number(c.rows) })
+  return c.rows === 1 ? t('1 row') : t('{count} rows', { count: number(c.rows) })
 }
 
 // oneLine is a statement on one line, its whitespace folded.
@@ -105,7 +146,7 @@ export function DatabasesPage() {
         actions={writer && <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" size="xs" /><span>{t('Add database')}</span></button>} />
       <DataTable label={t('Databases')} rows={list.data?.databases} loading={list.loading} error={list.error && errorText(list.error)} columns={columns}
         rowKey={d => d.name} urlState searchPlaceholder={t('Search databases')} onRowClick={d => setQuery({ database: d.name })} activeKey={open}
-        empty={<EmptyState icon="database" title={t('No databases')}>{t('Add a PostgreSQL or MySQL server with its accounts, then give Beacon the login of each. An access rule that selects it then lets people and agents use it.')}</EmptyState>} />
+        empty={<EmptyState icon="database" title={t('No databases')}>{t('Add a database server (PostgreSQL, MySQL, SQL Server, MongoDB or Redis) with its accounts, then give Beacon the login of each. An access rule that selects it then lets people and agents use it.')}</EmptyState>} />
       {(adding || selected) && (
         <DatabaseDrawer key={selected?.name ?? 'new'} database={adding ? undefined : selected} editable={writer}
           onClose={() => { setAdding(false); setQuery({ database: null }) }}
@@ -129,7 +170,7 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
   const reader = useCan('sessions:read|machines:ssh')
   const machines = useResource<MachineList>(editable ? '/machines' : null)
   const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')
-  const statements = useResource<{ commands: StatementRecord[]; total: number }>(database && reader ? '/commands' : null,
+  const statements = useResource<{ commands: CommandRecord[]; total: number }>(database && reader ? '/commands' : null,
     { query: { machine: 'database:' + (database?.name ?? ''), kind: 'sql', limit: 20 }, interval: 30_000 })
   const [name, setName] = useState(database?.name ?? '')
   const [engine, setEngine] = useState<Engine>(database?.engine ?? 'postgres')
@@ -139,6 +180,7 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
   const [ca, setCA] = useState(database?.ca ?? '')
   const [serverName, setServerName] = useState(database?.tls_server_name ?? '')
   const [defaultDB, setDefaultDB] = useState(database?.default_database ?? '')
+  const [authSource, setAuthSource] = useState(database?.auth_source ?? '')
   const [accounts, setAccounts] = useState<AccountInput[]>(database?.accounts.map(a => ({ name: a.name, note: a.note })) ?? [{ name: '' }])
   const [labels, setLabels] = useState(labelsText(database?.labels))
   const [picked, setPicked] = useState<string[]>(database?.groups ?? [])
@@ -167,6 +209,7 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
     setError('')
     const fields = {
       tls, ca: tls === 'verify' ? ca.trim() : '', tls_server_name: serverName.trim(), default_database: defaultDB.trim(),
+      ...(engine === 'mongodb' ? { auth_source: authSource.trim() } : {}),
       accounts: accounts.filter(a => a.name).map(a => ({ name: a.name, note: a.note?.trim() || undefined })),
       labels: labelsOf(labels), groups: picked, note,
     }
@@ -256,8 +299,8 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
                         <td className="sql-statement-cell"><a href={href('/sessions/' + enc(c.session))} title={c.command}><code className="mono-text">{oneLine(c.command)}</code></a></td>
                         <td className="sql-result-cell">{c.error
                           ? <span className="exit bad" title={c.error}>{c.error}</span>
-                          : c.rows === undefined ? '–' : c.rows === 1 ? t('1 row') : t('{count} rows', { count: format.number(c.rows) })}</td>
-                        <td className="nowrap">{c.duration_ms === undefined && c.rows === undefined && !c.error ? '–' : milliseconds(format.number, c.duration_ms ?? 0)}</td>
+                          : resultText(t, format.number, database.engine, c)}</td>
+                        <td className="nowrap">{c.duration_ms === undefined && c.rows === undefined && !c.reply && !c.error ? '–' : milliseconds(format.number, c.duration_ms ?? 0)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -305,12 +348,12 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
           {!database && (
             <Field label={t('Engine')}>
               <div className="segmented-choice" role="radiogroup" aria-label={t('Engine')}>
-                {(['postgres', 'mysql'] as const).map(x => <label key={x}><input type="radio" name="db-engine" checked={engine === x} onChange={() => setEngine(x)} /> {databaseText(x)}</label>)}
+                {engines.map(x => <label key={x}><input type="radio" name="db-engine" checked={engine === x} onChange={() => setEngine(x)} /> {databaseText(x)}</label>)}
               </div>
             </Field>
           )}
-          <Field label={t('Address')} htmlFor="db-address" help={t('host:port, as Beacon, or the machine it goes through, reaches it. Without a port: 5432 for PostgreSQL, 3306 for MySQL.')}>
-            <input id="db-address" value={address} spellCheck={false} placeholder={engine === 'mysql' ? 'db.example.com:3306' : 'db.example.com:5432'} onChange={e => setAddress(e.target.value)} />
+          <Field label={t('Address')} htmlFor="db-address" help={t('host:port, as Beacon, or the machine it goes through, reaches it. Without a port: {port}.', { port: enginePort[engine] })}>
+            <input id="db-address" value={address} spellCheck={false} placeholder={'db.example.com:' + enginePort[engine]} onChange={e => setAddress(e.target.value)} />
           </Field>
           <Field label={t('Reached through')} htmlFor="db-via" help={t('A machine Beacon reaches over SSH, for a database in its network.')}>
             <select id="db-via" value={via} onChange={e => setVia(e.target.value)}>
@@ -341,9 +384,18 @@ function DatabaseDrawer({ database, editable, onClose, onChanged, onSaved }: {
               </div>
             )
             : <p className="muted-text">{t('A change of its address, of the machine it goes through or of TLS forgets every login it keeps: set them again after saving.')}</p>)}
-          <Field label={t('Default database')} htmlFor="db-default" help={t('The database on the server a connection signs in to when the client names none.')}>
-            <input id="db-default" value={defaultDB} spellCheck={false} maxLength={63} onChange={e => setDefaultDB(e.target.value)} />
+          <Field label={t('Default database')} htmlFor="db-default" help={engine === 'redis'
+            ? t('The database number a connection selects when the client names none: 0, 1, …')
+            : engine === 'mongodb'
+              ? t('The database commands run on when none is named; empty, admin.')
+              : t('The database on the server a connection signs in to when the client names none.')}>
+            <input id="db-default" value={defaultDB} spellCheck={false} maxLength={63} inputMode={engine === 'redis' ? 'numeric' : undefined} onChange={e => setDefaultDB(e.target.value)} />
           </Field>
+          {engine === 'mongodb' && (
+            <Field label={t('Auth source')} htmlFor="db-auth-source" help={t('The database its users are defined in. Empty: admin.')}>
+              <input id="db-auth-source" value={authSource} spellCheck={false} maxLength={63} placeholder="admin" onChange={e => setAuthSource(e.target.value)} />
+            </Field>
+          )}
           <Field label={t('Accounts')} help={t('The names clients sign in as, and access rules name. Each one\'s login is set under Logins once the database is added; an account renamed loses its login.')}>
             <div className="row-editor">
               {accounts.map((a, i) => (
@@ -411,7 +463,7 @@ function DatabaseCheckResult({ check }: { check: DatabaseCheck }) {
   )
 }
 
-// OwnClient says how to reach a database with the reader's own psql or mysql: the ssh command that forwards
+// OwnClient says how to reach a database with the reader's own client: the ssh command that forwards
 // a local port to it on their own connection, and the client's command. Without the channel's public
 // address Beacon cannot write the ssh command, and without an SSH key of theirs the reader cannot sign in
 // to the channel: each is said, with where to put it right.
@@ -421,6 +473,8 @@ function OwnClient({ database, usable }: { database: Database; usable: DatabaseA
   const keys = useResource<{ keys: unknown[] }>(me.kind === 'person' && database.forward ? '/ssh-keys' : null)
   const kept = usable.filter(a => a.login_set)
   const account = (kept[0] ?? usable[0])?.name ?? database.accounts[0]?.name ?? ''
+  const named = usable.length > 1 // MongoDB's and Redis's clients name an account only among several
+  const note = clientNote(t, database.engine, named)
   return (
     <section className="drawer-section">
       <header><h3>{t('Use it with your own client')}</h3></header>
@@ -432,12 +486,13 @@ function OwnClient({ database, usable }: { database: Database; usable: DatabaseA
             {keys.data && keys.data.keys.length === 0 && (
               <p className="muted-text">{t('Your SSH connection needs an SSH key of yours first: add it under My account.')} <a href={href('/account')}>{t('My account')}</a></p>
             )}
-            {[database.forward, clientCommand(database, account)].map(cmd => (
+            {[database.forward, clientCommand(database, account, named)].map(cmd => (
               <div key={cmd} className="row-editor-row">
                 <pre className="mono-block" style={{ flex: 1 }}>{cmd}</pre>
                 <button type="button" className="button btn-sm" onClick={() => void copyText(cmd, t('Copied'))}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>
               </div>
             ))}
+            {note && <p className="muted-text">{note}</p>}
             {kept.length > 1 && <p className="muted-text">{t('Any account you may use will do: {accounts}.', { accounts: kept.map(a => a.name).join(', ') })}</p>}
           </>
         )}
@@ -448,7 +503,13 @@ function OwnClient({ database, usable }: { database: Database; usable: DatabaseA
 // What Run SQL asks for: as many rows as the API answers, which the console shows in a scrolled table.
 const runRows = 1000
 
-// RunSQL runs one statement on a database as an account the reader may use, and shows what it came to.
+// runPlaceholder is a statement of the engine's to show in an empty Run panel.
+const runPlaceholder: Record<Engine, string> = {
+  postgres: 'SELECT 1', mysql: 'SELECT 1', sqlserver: 'SELECT @@VERSION', mongodb: '{"find": "orders", "filter": {"state": "open"}, "limit": 10}', redis: 'GET key',
+}
+
+// RunSQL runs one statement on a database as an account the reader may use, and shows what it came to:
+// for MongoDB a command document and for Redis a command, their reply shown as JSON.
 // An account Beacon keeps no login for cannot sign in, so it is offered but not chosen, and when none of
 // the reader's has a login the panel says who sets one.
 function RunSQL({ database, editable, onRan }: { database: Database; editable: boolean; onRan: () => void }) {
@@ -461,11 +522,13 @@ function RunSQL({ database, editable, onRan }: { database: Database; editable: b
   const [result, setResult] = useState<SQLResult | null>(null)
   const [error, setError] = useState('')
   const [running, setRunning] = useState(false)
+  const engine = database.engine
+  const title = jsonReply(engine) ? t('Run a command') : t('Run SQL')
 
   if (kept.length === 0) {
     return (
       <section className="drawer-section">
-        <header><h3>{t('Run SQL')}</h3></header>
+        <header><h3>{title}</h3></header>
         <p className="muted-text">{editable
           ? t('Beacon keeps no login for the accounts you may use here yet. Set one under Logins, then run statements here.')
           : t('Beacon keeps no login for the accounts you may use here yet. Whoever manages databases sets one.')}</p>
@@ -476,6 +539,7 @@ function RunSQL({ database, editable, onRan }: { database: Database; editable: b
   // An account chosen, or the only one with a login: one set while the panel was open counts at once.
   const chosen = account || (kept.length === 1 ? kept[0].name : '')
   const shown = result?.rows?.length ?? 0
+  const reply = result && result.reply !== undefined && jsonReply(engine) ? JSON.stringify(result.reply, null, 2) : ''
   async function run(e?: FormEvent) {
     e?.preventDefault()
     if (running || !statement.trim() || !chosen) return
@@ -502,8 +566,10 @@ function RunSQL({ database, editable, onRan }: { database: Database; editable: b
 
   return (
     <section className="drawer-section">
-      <header><h3>{t('Run SQL')}</h3></header>
-      <p className="muted-text">{t('Each run is a connection of its own, signed in with the login Beacon keeps, so a transaction does not outlive its statement. The statement and what it returned are recorded.')}</p>
+      <header><h3>{title}</h3></header>
+      <p className="muted-text">{jsonReply(engine)
+        ? t('Each run is a connection of its own, signed in with the login Beacon keeps. The command and what it came to are recorded.')
+        : t('Each run is a connection of its own, signed in with the login Beacon keeps, so a transaction does not outlive its statement. The statement and what it returned are recorded.')}</p>
       <form className="ws-form" onSubmit={run}>
         <div className="field-pair">
           <Field label={t('Account')} htmlFor="db-run-account" help={kept.length < usable.length ? t('An account without a login signs in once Beacon keeps one.') : undefined}>
@@ -513,11 +579,17 @@ function RunSQL({ database, editable, onRan }: { database: Database; editable: b
             </select>
           </Field>
           <Field label={t('Database')} htmlFor="db-run-name" help={t('Empty: its default.')}>
-            <input id="db-run-name" value={dbName} spellCheck={false} placeholder={database.default_database ?? ''} onChange={e => setDBName(e.target.value)} />
+            <input id="db-run-name" value={dbName} spellCheck={false} placeholder={database.default_database || (engine === 'mongodb' ? 'admin' : engine === 'redis' ? '0' : '')} onChange={e => setDBName(e.target.value)} />
           </Field>
         </div>
-        <Field label={t('Statement')} htmlFor="db-run-statement" help={t('One statement. Ctrl+Enter or ⌘+Enter runs it.')}>
-          <textarea id="db-run-statement" className="mono-textarea" rows={5} value={statement} spellCheck={false} placeholder="SELECT 1" onChange={e => setStatement(e.target.value)} onKeyDown={keyDown} />
+        <Field label={engine === 'mongodb' ? t('Command document') : engine === 'redis' ? t('Command') : t('Statement')} htmlFor="db-run-statement"
+          help={engine === 'mongodb'
+            ? t('A command as JSON, its first key the command\'s name; Extended JSON\'s $oid and $date are read. Ctrl+Enter or ⌘+Enter runs it.')
+            : engine === 'redis'
+              ? t('One command, as redis-cli reads one. Ctrl+Enter or ⌘+Enter runs it.')
+              : t('One statement. Ctrl+Enter or ⌘+Enter runs it.')}>
+          <textarea id="db-run-statement" className="mono-textarea" rows={engine === 'redis' ? 2 : 5} value={statement} spellCheck={false} placeholder={runPlaceholder[engine]}
+            onChange={e => setStatement(e.target.value)} onKeyDown={keyDown} />
         </Field>
         <div className="form-actions">
           <button type="submit" className="button primary" disabled={running || !statement.trim() || !chosen}><Icon name="play" size="xs" /><span>{running ? t('Running…') : t('Run')}</span></button>
@@ -534,6 +606,7 @@ function RunSQL({ database, editable, onRan }: { database: Database; editable: b
           {result.timed_out
             ? <p className="operation-error">{t('The statement did not end in time, and Beacon closed its connection. Whether it took effect is the database\'s to say: a transaction is rolled back when its connection closes.')}</p>
             : result.note && <p className="operation-error">{result.note}</p>}
+          {reply && <pre className="mono-block sql-reply">{reply}</pre>}
           {!!result.columns?.length && (
             <div className="table-scroll sql-result">
               <table className="mini-table">
@@ -550,12 +623,19 @@ function RunSQL({ database, editable, onRan }: { database: Database; editable: b
             </div>
           )}
           <p className="muted-text">
-            {result.tag || (result.row_count === 1 ? t('1 row') : t('{count} rows', { count: format.number(result.row_count) }))}
+            {engine === 'redis'
+              ? result.reply_type ?? '–'
+              : engine === 'mongodb'
+                ? (result.row_count === 1 ? t('1 document') : t('{count} documents', { count: format.number(result.row_count) }))
+                : result.tag || (result.row_count === 1 ? t('1 row') : t('{count} rows', { count: format.number(result.row_count) }))}
             {' · '}{milliseconds(format.number, result.duration_ms)}
             {result.database_name && <>{' · '}{t('in {database} as {user}', { database: result.database_name, user: result.account })}</>}
             {' · '}<a href={href('/sessions/' + enc(result.session))}>{t('Session')}</a>
           </p>
-          {result.truncated && (
+          {result.truncated && jsonReply(engine) && (
+            <p className="muted-text">{t('The reply is cut to what the answer holds: narrow the command for the rest.')}</p>
+          )}
+          {result.truncated && !jsonReply(engine) && (
             <p className="muted-text">
               {t('Showing the first {shown} of {count} rows. The whole result is the statement\'s output, on its session\'s page.', { shown: format.number(shown), count: format.number(result.row_count) })}
               {' '}<a href={href('/sessions/' + enc(result.session))}>{t('Open the session')}</a>
