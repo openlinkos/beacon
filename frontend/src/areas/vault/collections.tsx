@@ -104,19 +104,27 @@ function CollectionDrawer({ collection, onClose, onSaved, onDeleted }: {
   const [confirm, confirmDialog] = useConfirm()
 
   const changed = !collection || name !== collection.name || description !== (collection.description ?? '') ||
-    JSON.stringify(members) !== JSON.stringify(collection.members)
+    JSON.stringify(members) !== JSON.stringify(collection.members) || who.trim() !== ''
 
-  function addMember() {
+  // withTyped is the members with the person or @group typed in the field, not yet added, at perm.
+  function withTyped(): Member[] {
     const raw = who.trim()
-    if (!raw) return
+    if (!raw) return members
     const group = raw.startsWith('@')
     const m: Member = { kind: group ? 'group' : 'person', name: group ? raw.slice(1) : raw, permission: perm }
-    setMembers(ms => [...ms.filter(x => !(x.kind === m.kind && x.name === m.name)), m])
+    return [...members.filter(x => !(x.kind === m.kind && x.name === m.name)), m]
+  }
+  function addMember() {
+    setMembers(withTyped())
     setWho('')
   }
 
   async function save(e: FormEvent) {
     e.preventDefault()
+    // one typed and left without Add is meant to be a member too, as a picker that keeps what was typed
+    const members = withTyped()
+    setMembers(members)
+    setWho('')
     setBusy(true)
     setProblem('')
     try {
@@ -145,7 +153,7 @@ function CollectionDrawer({ collection, onClose, onSaved, onDeleted }: {
 
   return (
     <Drawer open wide title={collection ? collection.name : t('Add collection')}
-      subtitle={collection ? t('{count} items · changed {when}', { count: collection.items, when: format.dateTime(collection.updated_at) }) : undefined}
+      subtitle={collection ? (collection.items === 1 ? t('1 item · changed {when}', { when: format.dateTime(collection.updated_at) }) : t('{count} items · changed {when}', { count: collection.items, when: format.dateTime(collection.updated_at) })) : undefined}
       onClose={onClose}
       footer={manage && (
         <>
