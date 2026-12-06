@@ -149,8 +149,8 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
         <section className="vault-detail">
           {selected
             ? (
-              <ItemDetail key={selected} id={selected} folders={folders.data?.folders ?? []} collections={collections.data?.collections ?? []}
-                onBack={back} onEdit={item => setEditing({ item })} onChanged={() => { void items.reload(); void folders.reload() }} onOpen={open} />
+              <ItemDetail key={selected} id={selected} listed={list.find(i => i.id === selected)?.revision}
+                folders={folders.data?.folders ?? []} collections={collections.data?.collections ?? []} onBack={back} onEdit={item => setEditing({ item })} onChanged={() => { void items.reload(); void folders.reload() }} onOpen={open} />
             )
             : <EmptyState icon="lock" title={t('No item open')}>{t('Choose an item to see it, or add a new one.')}</EmptyState>}
         </section>
@@ -407,10 +407,12 @@ export const vaultActionWords: Record<string, string> = {
   'vault.passkey.delete': msg('Passkey deleted'),
 }
 
-// ItemDetail is the open item. borrowed: someone else's personal item, seen through emergency
-// access: read only, without the owner's folders, favourites and sharing.
-export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged, onOpen, borrowed = false }: {
+// ItemDetail is the open item. listed is its revision as the list has it: a newer one, after an edit
+// in the form or elsewhere, reads the item again. borrowed: someone else's personal item, seen through
+// emergency access: read only, without the owner's folders, favourites and sharing.
+export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, onChanged, onOpen, borrowed = false }: {
   id: string
+  listed?: number
   folders: Folder[]
   collections: Collection[]
   onBack: () => void
@@ -438,6 +440,9 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
     setRevealed(null)
     setShown({})
   }, [id, item?.revision])
+  useEffect(() => {
+    if (listed !== undefined && item && listed > item.revision) void detail.reload()
+  }, [listed]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (detail.loading) return <SkeletonRows rows={6} />
   if (detail.error || !item) {
