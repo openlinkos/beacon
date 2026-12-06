@@ -13,6 +13,8 @@ import (
 	"io"
 	"net"
 	"strings"
+
+	"github.com/openlinkos/beacon/internal/scram"
 )
 
 // ---- postgres
@@ -158,7 +160,7 @@ var errPGAsked = errors.New("the server asked the probe to authenticate")
 // authenticate answers the server's requests until it is ready for a query. Without login, the first
 // authentication request (or an authorisation error) is enough: errPGAsked.
 func (c *pgConn) authenticate(login bool, user, password string, hasPassword, overTLS bool) error {
-	var sc *scram
+	var sc *scram.Client
 	for {
 		typ, body, err := c.recv()
 		if err != nil {
@@ -194,8 +196,8 @@ func (c *pgConn) authenticate(login bool, user, password string, hasPassword, ov
 				if !bytes.Contains(data, []byte("SCRAM-SHA-256\x00")) {
 					return authError("the server offers no SASL mechanism the probe knows (SCRAM-SHA-256)")
 				}
-				sc = newSCRAM(sha256.New, "", password) // the user is the startup message's
-				first := sc.clientFirst()
+				sc = scram.New(sha256.New, "", password) // the user is the startup message's
+				first := sc.First()
 				msg := append([]byte("SCRAM-SHA-256\x00"), binary.BigEndian.AppendUint32(nil, uint32(len(first)))...)
 				err = c.send('p', append(msg, first...))
 			case 11:
@@ -203,14 +205,15 @@ func (c *pgConn) authenticate(login bool, user, password string, hasPassword, ov
 					return protocolError("a SASL continuation before SASL began")
 				}
 				var final string
-				if final, err = sc.clientFinal(string(data)); err == nil {
-					err = c.send('p', []byte(final))
+				if final, err = sc.Final(string(data)); err != nil {
+					return scramError(err)
 				}
+				err = c.send('p', []byte(final))
 			case 12:
 				if sc == nil {
 					return protocolError("a SASL outcome before SASL began")
 				}
-				err = sc.verify(string(data))
+				err = scramError(sc.Verify(string(data)))
 			default:
 				return authError("authentication method %d is not one the probe speaks (cleartext, MD5, SCRAM-SHA-256)", code)
 			}

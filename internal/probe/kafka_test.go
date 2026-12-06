@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/scram/scramtest"
 )
 
 // ---- kafka: a fake broker that speaks the wire protocol
@@ -108,7 +110,7 @@ type kafkaFakeReq struct {
 
 func (f *kafkaFake) serve(c net.Conn) {
 	authed := f.user == ""
-	var srv *scramServer // the SCRAM conversation, once a SCRAM mechanism is chosen
+	var srv *scramtest.Server // the SCRAM conversation, once a SCRAM mechanism is chosen
 	for {
 		var n [4]byte
 		if _, err := io.ReadFull(c, n[:]); err != nil {
@@ -144,12 +146,12 @@ func (f *kafkaFake) serve(c net.Conn) {
 			}
 			switch {
 			case code == 0 && mech == "SCRAM-SHA-256":
-				srv = newSCRAMServer(sha256.New, f.user, f.pass)
+				srv = scramtest.NewServer(sha256.New, f.user, f.pass)
 			case code == 0 && mech == "SCRAM-SHA-512":
-				srv = newSCRAMServer(sha512.New, f.user, f.pass)
+				srv = scramtest.NewServer(sha512.New, f.user, f.pass)
 			}
 			if srv != nil {
-				srv.badSignature = f.badSCRAM
+				srv.BadSignature = f.badSCRAM
 			}
 			out = binary.BigEndian.AppendUint16(nil, uint16(code))
 			out = binary.BigEndian.AppendUint32(out, uint32(len(offered)))
@@ -162,10 +164,10 @@ func (f *kafkaFake) serve(c net.Conn) {
 			var reply string
 			ok := false
 			switch {
-			case srv != nil && srv.serverFirst == "":
-				reply, ok = srv.first(auth)
+			case srv != nil && !srv.Started():
+				reply, ok = srv.First(auth)
 			case srv != nil:
-				if reply, ok = srv.final(auth); ok {
+				if reply, ok = srv.Final(auth); ok {
 					authed = true
 				}
 			case auth == "\x00"+f.user+"\x00"+f.pass:
