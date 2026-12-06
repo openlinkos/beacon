@@ -135,6 +135,8 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - The terminal's toolbar keeps the text size and appearance controls together when it wraps.
 - A vault login's form lists its passkeys, which saving keeps.
 - The timeline says what was done in the vault (**Passkey saved**, **Changed**, …) and to settings (the audit action), and links a vault event to its item rather than showing the item's id.
+- The page that connects the browser extension listed only reading and filling; it now says that the extension may also, when you choose, save a login or a changed password, keep a TOTP secret read from a QR code, and make or use a passkey.
+- The browser extension's passkey window keeps a new passkey in the login saved for the site under the same user name when there is one, rather than in a new login; and when Beacon already keeps one of the passkeys the site excludes, **OK, tell the site** answers the site as an authenticator does (`InvalidStateError`), so that it can say the passkey is set up already.
 
 ## 0.3.0
 
