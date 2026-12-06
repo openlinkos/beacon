@@ -80,6 +80,7 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
   const [confirm, confirmDialog] = useConfirm()
 
   const all = list.data?.monitors ?? []
+  const names = useMemo(() => new Map((list.data?.monitors ?? []).map(m => [m.id, m.name])), [list.data])
   const needle = q.trim().toLowerCase()
   const [tagName, tagValue] = tag.split(':')
   const shown = all.filter(m =>
@@ -202,7 +203,8 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
         </section>
         <section className="mon-detail">
           {selected
-            ? <MonitorDetail key={selected} id={selected} colours={colours} onChanged={() => void list.reload()} />
+            ? <MonitorDetail key={selected} id={selected} colours={colours} names={names} members={all.filter(x => x.parent === selected)}
+              onChanged={() => void list.reload()} />
             : <MonitorsSummary list={list.data} />}
         </section>
       </div>
@@ -251,6 +253,12 @@ function beatTip(t: (s: string, v?: Record<string, string | number>) => string, 
   return parts.join(' · ')
 }
 
+// whereName names where a failure is: a probe location, or a group's monitor.
+function whereName(locations: Location[], names: Map<string, string> | undefined, id: string): string {
+  const name = locationName(locations, id)
+  return name === id ? names?.get(id) ?? id : name
+}
+
 // MonitorsSummary fills the right pane when no monitor is chosen: the counts and the latest changes.
 function MonitorsSummary({ list }: { list?: MonitorList }) {
   const { t, format } = useI18n()
@@ -292,8 +300,8 @@ export function EventList({ events, names, format }: {
                 {names.get(e.monitor) ?? e.monitor}
               </a>
             )}
-            <span>{[reasonText(t, e.reason), e.locations?.length ? e.locations.map(l => locationName(locations, l)).join(', ') : ''].filter(Boolean).join(' · ')}</span>
-            {e.duration_seconds ? <small className="muted-text">{t('after {duration} {state}', { duration: format.duration(e.duration_seconds * 1000), state: t(statusWord(e.previous ?? '')) })}</small> : null}
+            <span>{[reasonText(t, e.reason), e.locations?.length ? e.locations.map(l => whereName(locations, names, l)).join(', ') : ''].filter(Boolean).join(' · ')}</span>
+            {e.duration_seconds && e.duration_seconds >= 1 ? <small className="muted-text">{t('after {duration} {state}', { duration: format.duration(e.duration_seconds * 1000), state: t(statusWord(e.previous ?? '')) })}</small> : null}
           </span>
           <time dateTime={e.at} title={format.dateTime(e.at)}>{format.relative(e.at)}</time>
         </li>
@@ -302,7 +310,13 @@ export function EventList({ events, names, format }: {
   )
 }
 
-function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<string, string>; onChanged: () => void }) {
+function MonitorDetail({ id, colours, names, members, onChanged }: {
+  id: string
+  colours: Map<string, string>
+  names: Map<string, string>
+  members: MonitorItem[] // a group's monitors
+  onChanged: () => void
+}) {
   const { t, format } = useI18n()
   const canWrite = useCan('config:write')
   const canProbe = useCan('alerts:write')
@@ -406,7 +420,11 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
   const beats = (m.state.beats ?? []).map(b => ({ status: beatStatus(b), time: b.at, tip: beatTip(t, format, b) }))
   const st = m.stats
   const series = rt.data?.response_time.series ?? []
-  const chart = chartData(series)
+  const ranged = chartData(series)
+  // A new monitor's range has one point or none yet (a 24-hour range has one every 15 minutes): until
+  // it has more, the chart draws the latest checks, as their bar shows them.
+  const latest = ranged.times.length > 1 || rt.loading ? null : chartData(beatSeries(m.state.beats ?? []))
+  const chart = latest && latest.times.length > 1 ? latest : ranged
   const meta = [t(typeWords[m.type]), ...serviceSummary(t, m), t('every {interval}', { interval: format.duration(m.interval * 1000) }),
     t(severityWords[m.severity] ?? m.severity)]
 
@@ -455,7 +473,7 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
           <Icon name="circle-alert" size="xs" />
           <span>
             {reasonText(t, m.state.reason)}
-            {m.state.failing?.length ? ' · ' + t('from {locations}', { locations: m.state.failing.map(l => locationName(locations, l)).join(', ') }) : ''}
+            {m.state.failing?.length ? ' · ' + t('from {locations}', { locations: m.state.failing.map(l => whereName(locations, names, l)).join(', ') }) : ''}
             {m.state.since ? ' · ' + t('since {when}', { when: format.dateTime(m.state.since) }) : ''}
           </span>
         </p>
@@ -466,14 +484,14 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
           <HeartbeatBar beats={beats} max={100} />
           <div className="mon-beat-foot muted-text">
             <span>{m.state.last_check ? t('Last check {when}', { when: format.relative(m.state.last_check) }) : t('No check yet')}</span>
-            <span>{t('{reporting} of {expected} locations reporting', { reporting: st.reporting_locations, expected: st.expected_locations })}</span>
+            {m.type !== 'push' && <span>{t('{reporting} of {expected} locations reporting', { reporting: st.reporting_locations, expected: st.expected_locations })}</span>}
           </div>
         </section>
       )}
 
       <div className="stat-row">
-        <StatCard label={t('Response')} value={ms(format, st.latency_ms ?? m.state.latency_ms)} hint={t('Current')} />
-        <StatCard label={t('Average response')} value={ms(format, st.avg_latency_24h_ms)} hint={t('24 hours')} />
+        {m.type !== 'group' && <StatCard label={t('Response')} {...msCard(format, st.latency_ms ?? m.state.latency_ms)} hint={t('Current')} />}
+        {m.type !== 'group' && <StatCard label={t('Average response')} {...msCard(format, st.avg_latency_24h_ms)} hint={t('24 hours')} />}
         <StatCard label={t('Uptime')} value={percent(format, st.uptime_24h)} hint={t('24 hours')} tone={uptimeTone(st.uptime_24h)} />
         <StatCard label={t('Uptime')} value={percent(format, st.uptime_30d)} hint={t('30 days')} tone={uptimeTone(st.uptime_30d)} />
         <StatCard label={t('Uptime')} value={percent(format, st.uptime_1y)} hint={t('1 year')} />
@@ -484,6 +502,25 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
           <StatCard label={t('Domain')} value={st.domain_days_left} unit={t('days')} hint={format.date(st.domain_expires_at)} tone={st.domain_days_left < 30 ? 'warning' : undefined} />
         )}
       </div>
+
+      {m.type === 'group' && (
+        <section className="mon-card">
+          <h3 className="mon-section-title">{t('Monitors in the group')}</h3>
+          {members.length
+            ? (
+              <ul className="mon-plain">
+                {[...members].sort(byState).map(x => (
+                  <li key={x.id}>
+                    <StatusPill status={x.state.status} />
+                    <a href={href('/monitors/' + encodeURIComponent(x.id))} onClick={e => { e.preventDefault(); navigate(href('/monitors/' + encodeURIComponent(x.id)) + location.search) }}>{x.name}</a>
+                    {x.state.status !== 'up' && x.state.reason ? <small className="muted-text">{reasonText(t, x.state.reason)}</small> : null}
+                  </li>
+                ))}
+              </ul>
+            )
+            : <p className="muted-text">{t('No monitor is in the group yet. Choose the group under Group in a monitor’s form.')}</p>}
+        </section>
+      )}
 
       {m.type === 'push' && (
         <section className="mon-card">
@@ -513,6 +550,7 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
           {chart.times.length > 1
             ? (
               <>
+                {chart === latest && <p className="muted-text">{t('The latest checks, until this range has more.')}</p>}
                 <Chart label={t('Response time by location')} times={chart.times} series={chart.series.map(s => ({ ...s, label: locationName(locations, s.label) }))} format={v => format.number(v < 10 ? Math.round(v * 10) / 10 : Math.round(v)) + ' ms'} />
                 <ul className="mon-legend" aria-hidden="true">
                   {chart.series.map((s, i) => <li key={s.label} style={{ ['--swatch' as string]: `var(${legendColours[i % legendColours.length]})` }}>{locationName(locations, s.label)}</li>)}
@@ -532,7 +570,7 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
         </section>
       )}
 
-      {m.location_results.length > 0 && (
+      {m.type !== 'push' && m.location_results.length > 0 && (
         <section className="mon-card">
           <h3 className="mon-section-title">{t('Locations')}</h3>
           <LocationTable rows={m.location_results} locations={locations} />
@@ -541,7 +579,7 @@ function MonitorDetail({ id, colours, onChanged }: { id: string; colours: Map<st
 
       <section className="mon-card">
         <h3 className="mon-section-title">{t('Changes of state')}</h3>
-        <EventList events={m.events} format={format} />
+        <EventList events={m.events} names={m.type === 'group' ? names : undefined} format={format} />
       </section>
 
       {(m.maintenance.length > 0 || m.status_pages.length > 0) && (
@@ -583,6 +621,21 @@ function uptimeTone(v?: number) {
   return v >= 0.999 ? 'success' as const : v < 0.99 ? 'danger' as const : 'warning' as const
 }
 
+// beatSeries are the latest checks' response times by location, oldest first, as the chart takes them.
+function beatSeries(beats: Beat[]): ResponseTimes['series'] {
+  const by = new Map<string, [number, number][]>()
+  for (const b of beats) {
+    if (b.latency_ms === undefined || !b.location) continue
+    by.set(b.location, [...(by.get(b.location) ?? []), [Math.round(Date.parse(b.at) / 1000), b.latency_ms]])
+  }
+  return [...by.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([location, points]) => ({ location, points: points.sort((a, b) => a[0] - b[0]) }))
+}
+
+// msCard is a response time as a stat card shows it: the number, and its unit apart.
+function msCard(fmt: { number: (n: number) => string }, v?: number | null): { value: string; unit?: string } {
+  return v === undefined || v === null ? { value: '–' } : { value: fmt.number(Math.round(v)), unit: 'ms' }
+}
+
 // chartData aligns the locations' points on one time axis, leaving gaps where one has none.
 function chartData(series: ResponseTimes['series']) {
   const times = [...new Set(series.flatMap(s => s.points.map(p => p[0])))].sort((a, b) => a - b)
@@ -619,13 +672,13 @@ export function LocationTable({ rows, locations }: { rows: LocationResult[]; loc
                 {r.region && <small className="muted-text"> {t(regionWords[r.region] ?? r.region)}</small>}
               </td>
               <td><StatusPill status={r.status === 'stale' ? 'unknown' : r.status} /></td>
-              <td>{ms(format, r.latency_ms)}</td>
-              <td>
+              <td data-label={t('Response')}>{ms(format, r.latency_ms)}</td>
+              <td data-label={r.reason ? undefined : t('Why')}>
                 {reasonText(t, r.reason) || '–'}
                 {r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}
                 {r.failures ? <small className="muted-text"> · {t('{count} failed in a row', { count: r.failures })}</small> : null}
               </td>
-              <td>{r.at ? <time dateTime={r.at} title={format.dateTime(r.at)}>{format.relative(r.at)}</time> : '–'}</td>
+              <td data-label={t('Checked')}>{r.at ? <time dateTime={r.at} title={format.dateTime(r.at)}>{format.relative(r.at)}</time> : '–'}</td>
             </tr>
           ))}
         </tbody>

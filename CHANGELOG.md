@@ -4,11 +4,24 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Added and changed
+
+- A group's page lists its monitors with their states, and names a failing member rather than its id; it no longer shows a response time, of which a group has none.
+- A new monitor's response-time chart draws its latest checks until the range has points enough of its own, rather than saying there are none for up to half an hour.
+
 #### Fixed
 
 - A `dns` monitor asks for its name as written. The probe's resolver appended its search domains (`search` in `/etc/resolv.conf`, or the host's own domain) to a name that did not resolve and asked again, so a name that does not exist passed when `name.<domain>` resolved, under a wildcard for one.
 - The response-time chart showed its last point at the end of the step it averages, up to 15 minutes (an hour over 7 days) in the future; it is shown now.
 - Maintenance until ended said on the status pages, their JSON and their feed that it lasted until a year on, when it would stop on its own; it says it lasts until the work is done (`until_ended` in the JSON), and once ended it is listed with the time it ended rather than dropped.
+- A push monitor's page said how many probe locations report, and listed a location without a name. A push monitor is reported to, not checked from locations, and shows neither.
+- A paused monitor's last beat was green; it is grey.
+- A change of state after less than a second said "after 0s"; it says nothing of how long.
+- What the browser saw: the captions ran past their thumbnails. Each says where, what and when, one under the other.
+- A response time of four digits broke onto two lines on the monitor's page.
+- On a phone, the locations' results on a monitor's and an alert's page were squeezed into columns a word wide; each location is a block of its own.
+- An alert's page named its probe locations by their ids; it names them as the rest of the console does.
+- A keyword that did not appear was said as **Body did not match**; it is **Keyword not found**.
 
 ## 0.3.0
 
