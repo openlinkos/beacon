@@ -42,7 +42,7 @@ tags:
   - name: Monitoring
     description: Monitors with their states, checks, uptime, response times and events, tags, on-demand probing, and versioned configuration for locations, expiring resources and status page definitions.
   - name: Machines & SSH
-    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; and Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes)."
+    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and PostgreSQL and MySQL databases, whose logins Beacon keeps and signs in with for people and agents."
   - name: Status & Maintenance
     description: Public status pages with 90-day component history and scheduled maintenance windows.
   - name: Identity & Agents
@@ -88,6 +88,7 @@ components:
             sign_ins.unavailable, token.not_yours, grant.not_found, settings.no_section, settings.not_in_section, auth.csrf, auth.cross_origin, auth.person_required, bad_input, alert.not_found, alert.not_firing, alert.takeover_denied, alert.ack_changed, agent_run.not_found, agent_run.conflict, agent_hook.not_found, upstream,
             ssh.disabled, ssh.paused, ssh.resume_forbidden, ssh.standby, ssh.evidence_unavailable, ssh.search_unavailable, ssh.check_unavailable, ssh.recording_limit, machine.not_found, machine.forbidden, machine.unreachable, machine.auth_refused, machine.setup_failed, machine.exists, machine.alias,
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet, machine.telnet_sign_in,
+            database.not_found, database.exists, database.changed, database.no_login, database.sign_in, database.unreachable,
             kube.no_cluster, kube.forbidden, kube.plugin, kube.exists, kube.changed, kube.unavailable, kube.paused, kube.credential, kube.spdy, kube.upgrade, kube.unreachable,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable, command.not_found, transfer.not_found,
@@ -982,7 +983,9 @@ components:
         description: {type: string}
         subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
         machines: {$ref: "#/components/schemas/MachineSelector"}
-        clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters, selected as machines are (by name, all, machine group or label), which the subjects use with kubectl through Beacon's proxy (what is allowed inside a cluster is its own RBAC's to say). A rule selects machines, clusters or both"}
+        clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters, selected as machines are (by name, all, machine group or label), which the subjects use with kubectl through Beacon's proxy (what is allowed inside a cluster is its own RBAC's to say). A rule selects machines, clusters, databases or any of them"}
+        databases: {$ref: "#/components/schemas/MachineSelector", description: "Databases Beacon keeps the logins of, selected as clusters are, which the subjects use through Beacon (their own client through the SSH channel, run_command, the console)"}
+        database_accounts: {type: array, items: {type: string}, description: "None: every account of the databases selected"}
         accounts: {type: array, items: {type: string}, description: "None: every account of the machines selected"}
         valid_from: {type: string, format: date-time}
         valid_until: {type: string, format: date-time}
@@ -1005,6 +1008,8 @@ components:
         subjects: {type: array, items: {$ref: "#/components/schemas/Subject"}}
         machines: {$ref: "#/components/schemas/MachineSelector"}
         clusters: {$ref: "#/components/schemas/MachineSelector", description: "Kubernetes clusters; an empty selector for none"}
+        databases: {$ref: "#/components/schemas/MachineSelector", description: "Databases; an empty selector for none"}
+        database_accounts: {type: array, items: {type: string}, description: "The databases' accounts the subjects use; none for every one"}
         accounts: {type: array, items: {type: string}}
         actions: {type: array, items: {type: string}, deprecated: true, description: "Taken and ignored, as earlier scripts send it: a rule lets its subjects use what it selects in every way (a shell, commands, files, forwarded ports, the tools, jobs, kubectl)"}
         valid_from: {type: string, description: "RFC 3339, or an empty string for none"}
@@ -1023,7 +1028,7 @@ components:
         rules: {type: array, items: {type: string}, description: The rules of the subject's own that give it (an agent's, not its owner's)}
     CommandRecord:
       type: object
-      description: "A command run on a machine, or (kind sql) a statement sent to a database through a forwarded port: its session is the forward, command the statement's text (cut at 16 KiB, with a marker; the literals after PASSWORD and IDENTIFIED BY hidden), without the parameters bound to it"
+      description: "A command run on a machine, or (kind sql) a statement sent to a database: through a forwarded port to a machine (its session is the forward), or to a database Beacon keeps the login of (machine database:NAME, account the database's account, its session the connection). command is the statement's text (cut at 16 KiB, with a marker; the literals after PASSWORD and IDENTIFIED BY hidden), without the parameters bound to it"
       properties:
         seq: {type: integer}
         time: {type: string, format: date-time}
@@ -1043,8 +1048,10 @@ components:
         risk: {type: string, enum: [high, blocked], description: "On records from before command rules were removed: high when a command rule flagged it, blocked when one refused it"}
         rule: {type: string, description: "On records from before command rules were removed: the command rule that flagged or refused it"}
         database: {type: string, description: "sql: the database it went to, as the client asked for it"}
-        database_user: {type: string, description: "sql: the database user the client signed in as"}
+        database_user: {type: string, description: "sql: the database user the client signed in as; on a database Beacon keeps the login of, the user Beacon signed in as"}
         prepared: {type: boolean, description: "sql: a statement prepared to run later, perhaps many times; recorded once, when prepared"}
+        rows: {type: integer, description: "sql on a database Beacon keeps the login of: the rows the statement returned or affected, as the server said"}
+        error: {type: string, description: "sql on a database Beacon keeps the login of: the server's error, its code and message"}
         run: {type: string, description: "The agent run the client said it acted for (X-Beacon-Run, BEACON_RUN, an MCP tool's run), as given"}
         reason: {type: string, description: "Why, in the client's words (one line, at most 500 characters, cleaned), as given"}
     TransferRecord:
@@ -1167,6 +1174,7 @@ components:
         to: {type: string, format: date-time}
         machines: {type: array, items: {type: string}}
         cluster: {type: string}
+        database: {type: string}
         actor: {type: string}
         run: {type: string}
         alert: {type: string}
@@ -1405,6 +1413,123 @@ components:
         critical: {type: boolean}
         note: {type: string}
         if_version: {type: integer, description: Refuse the change if the cluster's version has changed (kube.changed)}
+    Database:
+      type: object
+      description: "A database Beacon keeps the logins of. A login is never shown: each account says only whether one is kept, when and by whom"
+      properties:
+        name: {type: string}
+        engine: {type: string, enum: [postgres, mysql]}
+        address: {type: string, description: "host:port, as Beacon, or the machine it is reached through, dials it"}
+        via: {type: string, description: "The machine Beacon reaches it through, as a gateway; none: from Beacon's host"}
+        tls: {type: string, enum: ["off", require, verify], description: "TLS from Beacon to the server: off, require (encrypted, the certificate not checked) or verify (checked against ca, or the system's roots)"}
+        ca: {type: string}
+        tls_server_name: {type: string}
+        default_database: {type: string, description: The database on the server a connection signs in to when the client names none}
+        accounts:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string, description: "What a client gives as its user, and access rules name"}
+              note: {type: string}
+              login_set: {type: boolean, description: Whether Beacon keeps a login for it}
+              login_set_at: {type: string, format: date-time}
+              login_set_by: {type: string}
+              use: {type: boolean, description: Whether the caller may use the database as it now}
+        labels: {type: object, additionalProperties: {type: string}}
+        groups: {type: array, items: {type: string}, description: Machine group IDs}
+        critical: {type: boolean}
+        note: {type: string}
+        use: {type: boolean, description: Whether the caller may use it now, as one of the accounts whose use is set}
+        forward: {type: string, description: "The ssh command that forwards a local port to it on the caller's own connection, for their own psql or mysql"}
+        version: {type: integer}
+        added: {type: string, format: date-time}
+        added_by: {type: string}
+        updated: {type: string, format: date-time}
+        updated_by: {type: string}
+    DatabaseInput:
+      type: object
+      additionalProperties: false
+      required: [name, engine, address, accounts]
+      properties:
+        name: {type: string, description: Lower case letters, digits and dashes}
+        engine: {type: string, enum: [postgres, mysql]}
+        address: {type: string, description: "host or host:port (5432 for postgres, 3306 for mysql by default)"}
+        via: {type: string, description: A machine on record, reached over SSH and behind no gateway}
+        tls: {type: string, enum: ["off", require, verify]}
+        ca: {type: string, description: PEM; with verify}
+        tls_server_name: {type: string}
+        default_database: {type: string}
+        accounts:
+          type: array
+          description: "Names and notes; logins are kept with PUT /databases/{name}/accounts/{account}/login"
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              note: {type: string}
+        labels: {type: object, additionalProperties: {type: string}}
+        groups: {type: array, items: {type: string}}
+        critical: {type: boolean}
+        note: {type: string}
+        replace: {type: boolean, description: "Add it again in place of one of the same name: a new registration, without its logins; what was open on it closes"}
+    DatabaseUpdate:
+      type: object
+      additionalProperties: false
+      description: "What is given changes. A change of address, via or TLS forgets every login the database keeps: a kept login goes only where it was kept for"
+      properties:
+        address: {type: string}
+        via: {type: string}
+        tls: {type: string, enum: ["off", require, verify]}
+        ca: {type: string}
+        tls_server_name: {type: string}
+        default_database: {type: string}
+        accounts:
+          type: array
+          description: "Every account, replacing them; an account kept by name keeps its login"
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              note: {type: string}
+        labels: {type: object, additionalProperties: {type: string}}
+        groups: {type: array, items: {type: string}}
+        critical: {type: boolean}
+        note: {type: string}
+        if_version: {type: integer, description: "Refuse the change if the database's version has changed (database.changed)"}
+    SQLResult:
+      type: object
+      description: "What one statement came to. The whole result as text, up to 10,000 rows, is the statement's output (GET /commands/{seq}/output)"
+      properties:
+        database: {type: string}
+        account: {type: string}
+        database_name: {type: string, description: The database on the server it ran in}
+        columns:
+          type: array
+          items:
+            type: object
+            properties:
+              name: {type: string}
+              type: {type: string}
+        rows: {type: array, items: {type: array, items: {type: string, nullable: true}}, description: "Each row's values as text; null for NULL"}
+        row_count: {type: integer, description: "The rows the statement returned (all of them) or affected"}
+        tag: {type: string, description: "PostgreSQL's command tag (SELECT 3, UPDATE 2), MySQL's information"}
+        truncated: {type: boolean, description: The answer holds fewer rows than the statement returned; next says how to read them}
+        error:
+          type: object
+          description: The server's error
+          properties:
+            code: {type: string}
+            state: {type: string}
+            message: {type: string}
+        timed_out: {type: boolean}
+        duration_ms: {type: integer}
+        session: {type: string}
+        command: {type: integer, description: "The statement's command record"}
+        recording_state: {type: string}
+        transcript_state: {type: string}
+        next: {type: string}
+        note: {type: string}
     ClusterCheck:
       type: object
       properties:
@@ -1489,7 +1614,7 @@ components:
         namespace: {type: string, description: The pod's namespace, for a session in a pod}
         pod: {type: string, description: The pod, for a session in a pod}
         container: {type: string, description: "The container, for a session in a pod, when the client named one"}
-        kind: {type: string, enum: [exec, shell, sftp, subsystem, forward, file], description: "subsystem: any subsystem other than sftp, whose requested name is the command"}
+        kind: {type: string, enum: [exec, shell, sftp, subsystem, forward, file, database], description: "subsystem: any subsystem other than sftp, whose requested name is the command; database: a connection to a database Beacon keeps the login of (machine database:NAME, account the database's account), its statements each a command record"}
         command: {type: string}
         started: {type: string, format: date-time}
         ended: {type: string, format: date-time}
@@ -4321,6 +4446,152 @@ paths:
             text/csv:
               schema: {type: string}
         default: {$ref: "#/components/responses/Error"}
+  /databases:
+    get:
+      tags: [Machines & SSH]
+      summary: Databases Beacon keeps the logins of
+      description: "Scope: status:read or machines:ssh. Whoever may change databases (machines:write with access to all machines) and owners see every database; anyone else those an access rule gives them. A login is never shown, only whether each account keeps one."
+      responses:
+        "200":
+          description: Databases
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  databases: {type: array, items: {$ref: "#/components/schemas/Database"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Add a database
+      description: "Scope: machines:write with access to all machines; an owner for a critical database, or one reached through a critical machine. A database at this host's own address or link, reached from Beacon's host, is added only by beacon on the host (machine.forbidden). Audited (database_add) and echoed to the chat."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DatabaseInput"}
+      responses:
+        "201":
+          description: The database
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Database"}
+        default: {$ref: "#/components/responses/Error"}
+  /databases/{name}:
+    get:
+      tags: [Machines & SSH]
+      summary: A database
+      description: "Scope: status:read or machines:ssh; database.not_found for one the caller may not see."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The database
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Database"}
+        default: {$ref: "#/components/responses/Error"}
+    patch:
+      tags: [Machines & SSH]
+      summary: Change a database
+      description: "Scope: machines:write with access to all machines; an owner for a critical one or its mark. A change of address, via or TLS forgets the logins it keeps. Audited (database_update) and echoed to the chat when its route or its accounts change; what is open on it closes when its route changes or someone may no longer use it."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DatabaseUpdate"}
+      responses:
+        "200":
+          description: The database
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Database"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove a database and the logins it keeps
+      description: "Scope: machines:write with access to all machines; an owner for a critical one. What is open on it closes. Rules naming it keep naming it. Audited (database_remove)."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Removed}
+        default: {$ref: "#/components/responses/Error"}
+  /databases/{name}/accounts/{account}/login:
+    put:
+      tags: [Machines & SSH]
+      summary: Keep the login Beacon signs in to a database's account with
+      description: "Scope: machines:write with access to all machines; a person, or beacon on the host, gives a login (machine.forbidden otherwise); an owner for a critical database. Sealed, bound to the database, its registration and the account, and never shown again: the answer says only that one is kept. A user or a password left out keeps the one kept; a new login needs its user. Audited (database_login_set, never the login) and echoed to the chat."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: account, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                user: {type: string, description: The database server's user name}
+                password: {type: string, description: Write-only}
+      responses:
+        "200":
+          description: The database
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Database"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Forget the login Beacon keeps for a database's account
+      description: "Scope as PUT. Audited (database_login_clear) and echoed to the chat."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: account, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The database
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Database"}
+        default: {$ref: "#/components/responses/Error"}
+  /databases/{name}/run:
+    post:
+      tags: [Machines & SSH]
+      summary: Run one SQL statement on a database
+      description: >-
+        Scope: machines:ssh with an access rule that lets the caller use the database as the account. The REST twin of MCP's
+        run_command with a database. Beacon opens a connection of its own, signs in with the login it keeps for the account
+        (the caller never holds it), runs the statement and answers its columns, rows (as text; null for NULL), row count and the
+        server's error. The connection is a session (kind database) and the statement a command record of kind sql, with its
+        result as its output. database.no_login when Beacon keeps no login for the account, database.sign_in when the server
+        refuses it, database.unreachable when it cannot be reached, access.denied when no rule lets the caller use the account.
+        X-Beacon-Run and X-Beacon-Reason say which agent run it is for and why.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [statement]
+              properties:
+                statement: {type: string, description: "One statement (several separated by semicolons answer the last one's result); at most 1 MiB"}
+                account: {type: string, description: "The database's account; none: the one the caller may use"}
+                database: {type: string, description: "The database on the server; none: the database's default"}
+                timeout: {type: integer, minimum: 1, maximum: 600, default: 60, description: Seconds before Beacon closes the connection}
+                rows: {type: integer, minimum: 1, maximum: 1000, default: 100, description: Rows the answer holds}
+      responses:
+        "200":
+          description: What the statement came to
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/SQLResult"}
+        default: {$ref: "#/components/responses/Error"}
   /kubernetes/clusters:
     get:
       tags: [Machines & SSH]
@@ -5165,7 +5436,7 @@ paths:
         - {$ref: "#/components/parameters/Format"}
       responses:
         "200":
-          description: "Command records; with format=csv, a CSV file with the columns seq, time, actor, person, agent, principal, via, kind, machine, account, command, exit, duration_ms, risk, rule, session, offset, database, database_user and prepared"
+          description: "Command records; with format=csv, a CSV file with the columns seq, time, actor, person, agent, principal, via, kind, machine, account, command, exit, duration_ms, risk, rule, session, offset, database, database_user, prepared, rows and error"
           headers:
             X-Export-Rows: {$ref: "#/components/headers/ExportRows"}
             X-Total-Count: {$ref: "#/components/headers/TotalCount"}
@@ -5271,6 +5542,7 @@ paths:
         - {name: to, in: query, schema: {type: string, format: date-time}, description: "The window's end; now by default. The window is at most 7 days"}
         - {name: machine, in: query, schema: {type: string}, description: "Only these machines' events; give several, or comma-separated"}
         - {name: cluster, in: query, schema: {type: string}, description: Only this Kubernetes cluster's requests and sessions}
+        - {name: database, in: query, schema: {type: string}, description: "Only this database's sessions, statements and changes (one Beacon keeps the login of); not with cluster"}
         - {name: actor, in: query, schema: {type: string}, description: "A person (with their agents), person / agent, an agent or a token"}
         - {name: run, in: query, schema: {type: string}, description: "An agent run (ALERT/DELIVERY, or one id): everything it did, over its alert's window when from and to are left out"}
         - {name: alert, in: query, schema: {type: string}, description: "An alert group: its window, its machines and services"}
