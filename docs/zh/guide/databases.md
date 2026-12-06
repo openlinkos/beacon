@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-88500e5c
+sourceHash: sha256-e475ea55
 ---
 
 # 数据库
@@ -33,12 +33,21 @@ curl -s -X POST -H "Authorization: Bearer $BEACON_TOKEN" https://beacon.example.
 }'
 ```
 
+在中心上，`beacon database add` 做同样的事：
+
+```bash
+docker exec beacon beacon database add orders -engine postgres -address 127.0.0.1:5432 -via db-1 -tls require \
+  -default-database orders -accounts "ro:reads,rw:the application" -labels env=prod -note "orders, primary"
+```
+
+它会打印保管登录凭据和授予访问的命令。`database list` 列出各个数据库，以及每个账号是否保管了登录凭据；`database set NAME` 修改它的参数给出的内容（`-via -` 表示不经机器）；`database remove NAME` 连同登录凭据移除一个数据库（[命令行](../reference/cli.md#beacon-database)）。
+
 - **address** 是 `host` 或 `host:port`（PostgreSQL 默认 5432，MySQL 默认 3306），即拨号连接服务器的地址。
-- **via** 指定 Beacon 经哪台机器到达这个数据库，就像它到达网关后面的机器那样：它用一张只能转发端口、不能做别的事的证书，以那台机器的默认账号登录，再请它打开到这个地址的通道，地址由那台机器在它自己的网络里解析。所以这里的 `127.0.0.1` 指的就是那台机器本机上的数据库。那台机器的 sshd 必须允许到这个地址的 TCP 转发（`AllowTcpForwarding`，设置了 `PermitOpen` 时也要列上）。它必须是通过 SSH 到达、且不在网关后面的机器：Beacon 最多经过一台机器。不写 `via` 时，Beacon 从它自己的主机拨号；位于本机地址或链路上（`localhost`、`127.0.0.1`、`169.254.…`）的数据库会被拒绝（`machine.forbidden`）：请经它所在的机器到达它。
+- **via** 指定 Beacon 经哪台机器到达这个数据库，就像它到达网关后面的机器那样：它用一张只能转发端口、不能做别的事的证书，以那台机器的默认账号登录，再请它打开到这个地址的通道，地址由那台机器在它自己的网络里解析。所以这里的 `127.0.0.1` 指的就是那台机器本机上的数据库。那台机器的 sshd 必须允许到这个地址的 TCP 转发（`AllowTcpForwarding`，设置了 `PermitOpen` 时也要列上）。它必须是通过 SSH 到达、且不在网关后面的机器：Beacon 最多经过一台机器。不写 `via` 时，Beacon 从它自己的主机拨号；位于本机地址或链路上（`localhost`、`127.0.0.1`、`169.254.…`）的数据库会被拒绝（`machine.forbidden`）：请经它所在的机器到达它。只有主机上的 `beacon database add` 能在那里添加数据库，就像只有主机上的 `beacon machine add` 能在那里添加机器。
 - **tls** 是 `off`、`require`（加密，不检查服务器的证书）或 `verify`（按 `ca`（PEM）或系统根证书检查，名称为 `tls_server_name` 或地址中的主机名）。
 - **default_database** 是客户端没有指定时，连接登录到的服务器上的数据库。
 - 数据库和集群一样，可以放在机器分组里、带标签，访问规则以同样的方式选中它们。核心数据库、经核心机器到达的数据库，以及这个标记本身，都只有所有者能改。
-- 添加、修改和移除数据库需要 `machines:write`，并且能访问全部机器，和修改机器一样。每次修改都写进审计日志（`database_add`、`database_update`、`database_remove`），并回显到聊天群。
+- 添加、修改和移除数据库需要 `machines:write`，并且能访问全部机器，和修改机器一样；或者用主机上的 `beacon database`。每次修改都写进审计日志（`database_add`、`database_update`、`database_remove`），并回显到聊天群。
 
 ## 保管它的登录凭据 {#logins}
 
@@ -49,7 +58,15 @@ PUT /api/v1/databases/orders/accounts/ro/login
 {"user": "orders_ro", "password": "…"}
 ```
 
-- 只有能修改这个数据库的人才能把登录凭据交给 Beacon；令牌和 Agent 都不行。
+在中心上，密码从标准输入或文件读取，从不作为参数：
+
+```bash
+printf '%s\n' 'the-password' | docker exec -i beacon beacon database login orders -account ro -user orders_ro -password-file -
+```
+
+数据库只有一个账号时可以不写 `-account`；`-clear` 忘掉登录凭据。
+
+- 只有能修改这个数据库的人，或主机上的 `beacon database login`，才能把登录凭据交给 Beacon；令牌和 Agent 都不行。
 - 登录凭据用从主密钥派生的密钥密封，绑定到这个数据库、它的注册和这个账号，之后再也不会显示：各处只说 `login_set`、何时、由谁设置。不写用户名或密码时，保留已保管的那个。对同一路径 `DELETE` 会忘掉它。审计日志（`database_login_set`、`database_login_clear`）和聊天群只说设置了，从不说它是什么。
 - **保管的登录凭据只发往保管时的去处。** 修改数据库的地址、到达它所经的机器，或者检查它的 TLS 的方式，会忘掉它保管的全部登录凭据；移除一个账号，或者重新添加这个数据库（`replace`，这是一次新的注册），也是如此。这类修改之后请重新设置：能修改数据库的人，没有办法把它的密码送到别处。
 - Beacon 登录 PostgreSQL 时用 SCRAM-SHA-256（并检查服务器的证明）、MD5，或者只在 TLS 上发送明文密码；登录 MySQL 和 MariaDB 时用 `caching_sha2_password`（它的完整认证走 TLS，或者用服务器的 RSA 公钥加密）、`mysql_native_password`，或者只在 TLS 上用 `mysql_clear_password`。
@@ -66,7 +83,12 @@ POST /api/v1/access-rules
  "databases": {"names": ["orders"]}, "database_accounts": ["ro"]}
 ```
 
-在控制台里，访问规则的表单在 **机器** 和 **Kubernetes 集群** 旁边还有 **数据库** 和它们的账号。
+在控制台里，访问规则的表单在 **机器** 和 **Kubernetes 集群** 旁边还有 **数据库** 和它们的账号。在中心上：
+
+```bash
+docker exec beacon beacon access add -name "on call: orders, reading" -subjects group:oncall,agent:claude-code \
+  -databases orders -database-accounts ro
+```
 
 - 使用数据库需要 `machines:ssh`。规则只给了数据库、没有给机器的人或 Agent 也保留它，用来登录 SSH 通道。
 - 所有者能以全部账号使用全部数据库。其他人需要规则；Agent 需要自己的规则，而且它的所有者也必须能以这个账号使用这个数据库。
@@ -129,4 +151,3 @@ REST API 对应的是 `POST /api/v1/databases/orders/run`，参数有 `statement
 - 不支持用 Kerberos 或 GSSAPI、客户端证书、`sha256_password`、`client_ed25519` 或多因素登录。
 - 预备一次、执行多次的语句只在预备时记录一次；之后的执行不再记录。一条消息里、或 PostgreSQL 扩展协议的一次同步里的多条语句，按服务器回答的顺序计算行数。
 - 不向 MySQL 客户端提供 TLS 和压缩。
-- 数据库的添加和登录凭据的保管，通过控制台和 REST API 完成；目前还没有对应的 `beacon` 命令。
