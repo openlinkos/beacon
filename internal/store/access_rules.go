@@ -18,12 +18,13 @@ import (
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
-// Access rules say who may use which machines and Kubernetes clusters, as which accounts. A rule names
-// subjects (people, groups of people, everyone, agents, tokens of their own), selects machines and
-// clusters (all, by name, by group, by label) and the accounts on the machines (all, or named), and may
-// be limited in time or switched off. It lets its subjects use what it selects in every way Beacon
-// offers: a shell, commands, files, forwarded ports, the tools, jobs, and kubectl on a cluster. It
-// applies from any address at any time: who may use what is the rule.
+// Access rules say who may use which machines, Kubernetes clusters and databases, as which accounts. A
+// rule names subjects (people, groups of people, everyone, agents, tokens of their own), selects
+// machines, clusters and databases (all, by name, by group, by label) and the accounts on the machines
+// and on the databases (all, or named), and may be limited in time or switched off. It lets its subjects
+// use what it selects in every way Beacon offers: a shell, commands, files, forwarded ports, the tools,
+// jobs, kubectl on a cluster, and SQL on a database through Beacon. It applies from any address at any
+// time: who may use what is the rule.
 //
 // What a subject reaches is the union of the live rules it matches. An owner reaches every machine as
 // every account. An agent reaches only what its own rules and its owner both allow, read afresh on every
@@ -105,25 +106,28 @@ func (s MachineSelector) Empty() bool {
 // AccessRule is one rule. Accounts empty is every account of the machines selected. MachineUntil is when
 // access to a named machine ends, earlier than the rule; ValidFrom and ValidUntil bound the whole rule.
 // Clusters selects Kubernetes clusters as Machines selects machines (by name, all, machine group or
-// label), which the subjects use through Beacon's proxy.
+// label), which the subjects use through Beacon's proxy. Databases selects databases the same way, and
+// DatabaseAccounts the accounts of theirs the subjects use (empty: every one).
 type AccessRule struct {
-	ID           string               `json:"id"`
-	Name         string               `json:"name"`
-	Description  string               `json:"description,omitempty"`
-	Subjects     []Subject            `json:"subjects"`
-	Machines     MachineSelector      `json:"machines"`
-	Clusters     MachineSelector      `json:"clusters,omitzero"`
-	Accounts     []string             `json:"accounts,omitempty"`
-	ValidFrom    time.Time            `json:"valid_from,omitzero"`
-	ValidUntil   time.Time            `json:"valid_until,omitzero"`
-	Disabled     bool                 `json:"disabled,omitempty"`
-	MachineUntil map[string]time.Time `json:"machine_until,omitempty"`
-	Origin       string               `json:"origin,omitempty"`
-	Version      int64                `json:"version"`
-	Created      time.Time            `json:"created"`
-	CreatedBy    string               `json:"created_by,omitempty"`
-	Updated      time.Time            `json:"updated,omitzero"`
-	UpdatedBy    string               `json:"updated_by,omitempty"`
+	ID               string               `json:"id"`
+	Name             string               `json:"name"`
+	Description      string               `json:"description,omitempty"`
+	Subjects         []Subject            `json:"subjects"`
+	Machines         MachineSelector      `json:"machines"`
+	Clusters         MachineSelector      `json:"clusters,omitzero"`
+	Databases        MachineSelector      `json:"databases,omitzero"`
+	DatabaseAccounts []string             `json:"database_accounts,omitempty"`
+	Accounts         []string             `json:"accounts,omitempty"`
+	ValidFrom        time.Time            `json:"valid_from,omitzero"`
+	ValidUntil       time.Time            `json:"valid_until,omitzero"`
+	Disabled         bool                 `json:"disabled,omitempty"`
+	MachineUntil     map[string]time.Time `json:"machine_until,omitempty"`
+	Origin           string               `json:"origin,omitempty"`
+	Version          int64                `json:"version"`
+	Created          time.Time            `json:"created"`
+	CreatedBy        string               `json:"created_by,omitempty"`
+	Updated          time.Time            `json:"updated,omitzero"`
+	UpdatedBy        string               `json:"updated_by,omitempty"`
 }
 
 // Live reports whether the rule applies at now: switched on and within its validity.
@@ -265,6 +269,19 @@ func normalRule(r *AccessRule) {
 	if len(r.Clusters.Labels) == 0 {
 		r.Clusters.Labels = nil
 	}
+	r.Databases.Names = compactNames(r.Databases.Names)
+	r.Databases.Groups = compactNames(r.Databases.Groups)
+	slices.SortFunc(r.Databases.Labels, func(a, b LabelSelector) int {
+		return strings.Compare(a.Key+"="+a.Value, b.Key+"="+b.Value)
+	})
+	r.Databases.Labels = slices.Compact(r.Databases.Labels)
+	if len(r.Databases.Labels) == 0 {
+		r.Databases.Labels = nil
+	}
+	r.DatabaseAccounts = compactNames(r.DatabaseAccounts)
+	if len(r.DatabaseAccounts) == 0 || r.Databases.Empty() {
+		r.DatabaseAccounts = nil
+	}
 	r.Accounts = compactNames(r.Accounts)
 	r.Accounts = slices.DeleteFunc(r.Accounts, func(a string) bool { return a == "*" })
 	if len(r.Accounts) == 0 {
@@ -310,14 +327,22 @@ func checkRule(tx kv.Tx, r AccessRule) error {
 			return err
 		}
 	}
-	if r.Machines.Empty() && r.Clusters.Empty() {
-		return fmt.Errorf("%w: a rule selects machines or clusters: all, by name, by group or by label", ErrBadRule)
+	if r.Machines.Empty() && r.Clusters.Empty() && r.Databases.Empty() {
+		return fmt.Errorf("%w: a rule selects machines, clusters or databases: all, by name, by group or by label", ErrBadRule)
 	}
 	if err := checkSelector(tx, "machine", r.Machines); err != nil {
 		return err
 	}
 	if err := checkSelector(tx, "cluster", r.Clusters); err != nil {
 		return err
+	}
+	if err := checkSelector(tx, "database", r.Databases); err != nil {
+		return err
+	}
+	for _, a := range r.DatabaseAccounts {
+		if !ValidDatabaseAccount(a) {
+			return fmt.Errorf("%w: %q is not a database account's name", ErrBadRule, a)
+		}
 	}
 	for _, a := range r.Accounts {
 		if !ValidMachineUser(a) {
@@ -508,6 +533,13 @@ func RuleSummary(r AccessRule) string {
 	if !r.Clusters.Empty() {
 		out += " -> clusters " + selectorWords(r.Clusters)
 	}
+	if !r.Databases.Empty() {
+		as := "every account"
+		if len(r.DatabaseAccounts) > 0 {
+			as = strings.Join(r.DatabaseAccounts, ",")
+		}
+		out += " -> databases " + selectorWords(r.Databases) + " as " + as
+	}
 	if !r.ValidFrom.IsZero() {
 		out += "; from " + r.ValidFrom.Format(time.RFC3339)
 	}
@@ -536,18 +568,22 @@ func selectorWords(s MachineSelector) string {
 	return strings.Join(sel, ",")
 }
 
-// dropGroupFromRules stops the rules that select a machine group from selecting it, machines and
-// clusters alike (the group goes), and takes it from the clusters in it.
+// dropGroupFromRules stops the rules that select a machine group from selecting it, machines, clusters
+// and databases alike (the group goes), and takes it from the clusters and databases in it.
 func dropGroupFromRules(tx kv.Tx, id string) error {
 	for _, r := range accessRules(tx) {
-		if !slices.Contains(r.Machines.Groups, id) && !slices.Contains(r.Clusters.Groups, id) {
+		if !slices.Contains(r.Machines.Groups, id) && !slices.Contains(r.Clusters.Groups, id) && !slices.Contains(r.Databases.Groups, id) {
 			continue
 		}
 		r.Machines.Groups = slices.DeleteFunc(r.Machines.Groups, func(g string) bool { return g == id })
 		r.Clusters.Groups = slices.DeleteFunc(r.Clusters.Groups, func(g string) bool { return g == id })
+		r.Databases.Groups = slices.DeleteFunc(r.Databases.Groups, func(g string) bool { return g == id })
 		if err := putAccessRule(tx, r); err != nil {
 			return err
 		}
+	}
+	if err := dropGroupFromDatabases(tx, id); err != nil {
+		return err
 	}
 	return dropGroupFromClusters(tx, id)
 }
