@@ -24,6 +24,8 @@ func TestDeviceRoutesAreFew(t *testing.T) {
 		"POST /api/v1/vault/logins",
 		"PUT /api/v1/vault/items/{id}/password",
 		"POST /api/v1/vault/items/{id}/password/compare",
+		"POST /api/v1/vault/passkeys",
+		"POST /api/v1/vault/items/{id}/passkeys/{credential}/sign",
 	}
 	got := slices.Sorted(maps.Keys(deviceRoutes))
 	slices.Sort(want)

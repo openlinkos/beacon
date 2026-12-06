@@ -51,6 +51,9 @@ type Exported struct {
 	// ItemsLeftOut counts the items a CSV file cannot hold, as Bitwarden's cannot: cards, identities
 	// and SSH keys. Export JSON for them.
 	ItemsLeftOut int `json:"items_left_out,omitempty"`
+	// PasskeysLeftOut counts the passkeys a file without a password leaves out: a passkey's private key
+	// leaves Beacon only in a password-protected export (encrypted_json).
+	PasskeysLeftOut int `json:"passkeys_left_out,omitempty"`
 }
 
 // pbkdf2Iterations is the KDF strength of a password-protected export, as Bitwarden's default.
@@ -172,12 +175,27 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 	if err != nil {
 		return Exported{}, err
 	}
+	passkeysLeftOut := 0
 	for i := range rows {
 		c, err := s.unseal(&rows[i])
 		if err != nil {
 			return Exported{}, err
 		}
-		item := toBitwarden(&rows[i], &c, ex.Items[i])
+		// A passkey's private key leaves only in a password-protected file; the others leave passkeys out.
+		var keys passkeyKeys
+		if c.Login != nil && len(c.Login.Passkeys) > 0 {
+			if in.Format == ExportEncryptedJSON {
+				if keys, err = s.unsealKeys(&rows[i]); err != nil {
+					return Exported{}, err
+				}
+			} else {
+				passkeysLeftOut += len(c.Login.Passkeys)
+			}
+		}
+		item := toBitwarden(&rows[i], &c, ex.Items[i], keys)
+		for _, k := range keys {
+			clear(k)
+		}
 		switch {
 		case in.Organization:
 			item.OrganizationID = ptr(orgID)
@@ -199,13 +217,15 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 		kind = "organisation_export_"
 	}
 	if in.Format == ExportCSV {
-		return s.exportCSV(rows, ex.Items, folderNames, collNames, shared, "beacon_vault_"+kind+stamp+".csv")
+		out, err := s.exportCSV(rows, ex.Items, folderNames, collNames, shared, "beacon_vault_"+kind+stamp+".csv")
+		out.PasskeysLeftOut = passkeysLeftOut
+		return out, err
 	}
 	plain, err := json.MarshalIndent(ex, "", "  ")
 	if err != nil {
 		return Exported{}, err
 	}
-	out := Exported{Filename: "beacon_vault_" + kind + stamp + ".json", Content: string(plain), Items: len(rows)}
+	out := Exported{Filename: "beacon_vault_" + kind + stamp + ".json", Content: string(plain), Items: len(rows), PasskeysLeftOut: passkeysLeftOut}
 	for i := range rows {
 		out.AttachmentsLeftOut += len(rows[i].Attachments)
 	}
@@ -280,7 +300,9 @@ func ptrUUID(id string) *string {
 	return &u
 }
 
-func toBitwarden(it *itemRow, c *Content, base bwItem) bwItem {
+// toBitwarden writes an item in Bitwarden's JSON; a login's passkeys go in only with their private keys
+// (keys, which only a password-protected export unseals).
+func toBitwarden(it *itemRow, c *Content, base bwItem, keys passkeyKeys) bwItem {
 	created, revised := it.Created, it.Updated
 	out := bwItem{ID: uuidOf(it.ID), FolderID: base.FolderID, Favorite: base.Favorite, Name: it.Name, Notes: c.Notes,
 		CreationDate: &created, RevisionDate: &revised, CollectionIDs: nil, Fields: []bwField{}, PasswordHistory: []bwHistory{}}
@@ -321,6 +343,11 @@ func toBitwarden(it *itemRow, c *Content, base bwItem) bwItem {
 					}
 				}
 				l.URIs = append(l.URIs, bwURI{URI: u.URI, Match: m})
+			}
+			for _, k := range c.Login.Passkeys {
+				if der := keys[k.CredentialID]; len(der) > 0 {
+					l.Fido2Credentials = append(l.Fido2Credentials, toBWFido2(k, der))
+				}
 			}
 		}
 		out.Login = l

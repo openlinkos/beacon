@@ -36,6 +36,8 @@ type itemRow struct {
 	DeletedBy       string          `json:"deleted_by,omitempty"`
 	Sealed          []byte          `json:"sealed"`
 	Attachments     []attachmentRow `json:"attachments,omitempty"`
+	// Keys holds a login's passkeys' private keys, sealed apart from its content (passkeys.go).
+	Keys []byte `json:"keys,omitempty"`
 }
 
 func sealContext(id, typ string) string { return "beacon/vault/item/v2\x00" + id + "\x00" + typ }
@@ -164,6 +166,7 @@ type Filter struct {
 	Trash      bool
 	Search     string
 	URI        string // a web page's address: only logins with an address that matches it (uri.go)
+	RPID       string // a relying party ID: only logins with a passkey for it (passkeys.go)
 }
 
 func (f Filter) admits(v Item, it *itemRow) bool {
@@ -177,6 +180,9 @@ func (f Filter) admits(v Item, it *itemRow) bool {
 		f.Folder != "" && f.Folder != "none" && v.FolderID != f.Folder,
 		f.Collection == "personal" && v.Owner == "",
 		f.Collection != "" && f.Collection != "personal" && !slices.Contains(v.CollectionIDs, f.Collection):
+		return false
+	}
+	if f.RPID != "" && (it.Type != TypeLogin || !slices.ContainsFunc(it.Summary.Passkeys, func(k PasskeySummary) bool { return k.RPID == f.RPID })) {
 		return false
 	}
 	if q := strings.ToLower(strings.TrimSpace(f.Search)); q != "" {
@@ -310,6 +316,7 @@ func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string,
 	}
 	c := in.Content
 	c.PasswordHistory = nil
+	c.Login = withoutPasskeys(c.Login)
 	if in.GenerateKey {
 		if in.Type != TypeSSHKey {
 			return Item{}, inputErr("only an SSH key item can generate a key")
@@ -802,6 +809,15 @@ func (s *Service) gate(p store.Principal, id, password string) error {
 	})
 	if err != nil {
 		return err
+	}
+	return s.prove(p, reprompt, password)
+}
+
+// prove is gate's check for an item that asks for the password every time (reprompt) or not, once
+// the item is known.
+func (s *Service) prove(p store.Principal, reprompt bool, password string) error {
+	if !p.Person() {
+		return nil
 	}
 	if Lockable(p) {
 		if err := s.unlocked(p); err != nil {

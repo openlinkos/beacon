@@ -67,7 +67,8 @@ components:
         who connected it and reaches only GET /vault, POST /vault/verify, GET /vault/items (logins),
         POST /vault/items/{id}/reveal (a login's password or TOTP code), /devices/current, and to offer to
         save or update a login after a sign-in form, POST /vault/logins, PUT /vault/items/{id}/password and
-        POST /vault/items/{id}/password/compare; anything else
+        POST /vault/items/{id}/password/compare; and for a site's passkeys, POST /vault/passkeys and POST
+        /vault/items/{id}/passkeys/{credential}/sign; anything else
         answers auth.device_scope (403). It lasts 30 days from its last use and ends with the person's
         sessions.
   schemas:
@@ -98,7 +99,7 @@ components:
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
-            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.locked,
+            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.locked, vault.passkey_exists,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
@@ -137,6 +138,11 @@ components:
             password: {type: string}
             totp: {type: string, description: "A base32 secret or an otpauth://totp/ URI"}
             uris: {type: array, items: {$ref: "#/components/schemas/VaultURI"}}
+            passkeys:
+              type: array
+              readOnly: true
+              description: "The login's passkeys, never with their private keys, which no answer carries. Made by a site through the browser extension (POST /vault/passkeys) or imported; a change of the item leaves them as they are, whatever it sends"
+              items: {$ref: "#/components/schemas/VaultPasskey"}
         card:
           type: object
           properties:
@@ -226,6 +232,16 @@ components:
                 header_name: {type: string}
                 has_password: {type: boolean}
                 has_totp: {type: boolean}
+                passkeys:
+                  type: array
+                  description: "A login's passkeys: for which site and which account"
+                  items:
+                    type: object
+                    required: [credential_id, rp_id]
+                    properties:
+                      credential_id: {type: string}
+                      rp_id: {type: string}
+                      user_name: {type: string}
             revision: {type: integer}
             created_at: {type: string, format: date-time}
             created_by: {type: string}
@@ -286,6 +302,20 @@ components:
               token_set: {type: boolean}
               domain: {type: string, description: "addy.io and Forward Email: the domain their addresses are made at"}
               needs_domain: {type: boolean}
+    VaultPasskey:
+      type: object
+      description: "A passkey (a FIDO2 discoverable credential, ES256) kept in a login, as Bitwarden's fido2Credentials, without its private key. IDs and the user handle in base64url without padding"
+      required: [credential_id, rp_id, counter, created, discoverable]
+      properties:
+        credential_id: {type: string}
+        rp_id: {type: string, description: "The relying party ID: the site's domain"}
+        rp_name: {type: string}
+        user_handle: {type: string}
+        user_name: {type: string}
+        user_display_name: {type: string}
+        counter: {type: integer, description: "The signature counter, one more at each use"}
+        created: {type: string, format: date-time}
+        discoverable: {type: boolean}
     VaultTOTP:
       type: object
       required: [code, period, remaining, digits]
@@ -2985,6 +3015,7 @@ paths:
             a case-insensitive RE2 expression; never). The base domain comes from a short built-in list of
             shared suffixes rather than the whole Public Suffix List. Each item says whether it matches on
             the page's own host (same_host).
+        - {name: rp_id, in: query, schema: {type: string}, description: "A relying party ID: only logins with a passkey for it"}
       responses:
         "200":
           description: List items
@@ -3128,6 +3159,110 @@ paths:
       responses:
         "201":
           description: The new login, without its secrets
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/VaultItem"}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/passkeys:
+    post:
+      tags: [Governance]
+      summary: Make a passkey for a site
+      description: "A person, with their console session or browser extension's device credential: Beacon answers a site's navigator.credentials.create() as the authenticator. It makes an ES256 key pair, keeps the private key sealed in the login item_id (one they may edit, out of the trash; the password every time for a reprompt login) or in a new login in their own vault (named name, else after the site, with the account's name and the page's origin), and answers the registration in WebAuthn's JSON form: an attestation of format none, authenticator data with Beacon's AAGUID 6d094b3d-4673-465d-8f5a-7ca3d2f4a387, the person present and verified, the credential backed up, counter 0, and the client data Beacon writes from origin and challenge. origin is the page's (https, or http on localhost); rp.id must be its host or a registrable domain it is under (none: the host). Asks what a reveal asks: the vault unlocked in the console, a recent sign-in from a browser extension. An account the site already has one of Beacon's passkeys for (exclude_credentials) answers vault.passkey_exists; algorithms without ES256 (-7) answer bad_input. Recorded, with via extension from the extension; counts towards the reveals' limit."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [origin, rp, user, challenge]
+              properties:
+                origin: {type: string}
+                rp: {type: object, additionalProperties: false, properties: {id: {type: string}, name: {type: string}}}
+                user: {type: object, additionalProperties: false, required: [id], properties: {id: {type: string, description: "The user handle, base64url, 1 to 64 bytes"}, name: {type: string}, display_name: {type: string}}}
+                challenge: {type: string, description: "base64url, at most 1024 bytes"}
+                algorithms: {type: array, items: {type: integer}, description: "The COSE algorithms the site takes (pubKeyCredParams); none: any"}
+                exclude_credentials: {type: array, items: {type: string}, description: "The credential IDs the site already has for the account, base64url"}
+                cred_props: {type: boolean, description: "The site asked for the credProps extension"}
+                item_id: {type: string, description: "The login to keep it in; none: a new login"}
+                name: {type: string, maxLength: 200, description: "A new login's name"}
+                password: {type: string}
+      responses:
+        "201":
+          description: The login and the site's answer
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [item, credential]
+                properties:
+                  item: {$ref: "#/components/schemas/VaultItem"}
+                  credential:
+                    type: object
+                    description: "RegistrationResponseJSON: binary values in base64url"
+                    required: [id, rawId, type, response]
+                    properties:
+                      id: {type: string}
+                      rawId: {type: string}
+                      type: {type: string, enum: [public-key]}
+                      authenticatorAttachment: {type: string}
+                      response:
+                        type: object
+                        properties:
+                          clientDataJSON: {type: string}
+                          attestationObject: {type: string}
+                          authenticatorData: {type: string}
+                          publicKey: {type: string, description: "SubjectPublicKeyInfo, DER"}
+                          publicKeyAlgorithm: {type: integer}
+                          transports: {type: array, items: {type: string}}
+                      clientExtensionResults: {type: object}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/passkeys/{credential}/sign:
+    post:
+      tags: [Governance]
+      summary: Sign a site's sign-in with a passkey
+      description: "A person with view on the login, out of the trash, with their console session or browser extension's device credential: Beacon answers a site's navigator.credentials.get() with the login's passkey, signing with its private key, which never leaves Beacon. The passkey must be for rp_id (none: the page's host), and rp_id must be origin's host or a registrable domain it is under. Asks what a reveal asks (the password every time for a reprompt login). The use is recorded, and the counter moved on, before the signature leaves; counts towards the reveals' limit."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: credential, in: path, required: true, schema: {type: string}, description: "The passkey's credential ID, base64url"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: false, required: [origin, challenge], properties: {origin: {type: string}, rp_id: {type: string}, challenge: {type: string}, password: {type: string}}}
+      responses:
+        "200":
+          description: "AuthenticationResponseJSON: binary values in base64url"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, rawId, type, response]
+                properties:
+                  id: {type: string}
+                  rawId: {type: string}
+                  type: {type: string, enum: [public-key]}
+                  authenticatorAttachment: {type: string}
+                  response:
+                    type: object
+                    properties:
+                      clientDataJSON: {type: string}
+                      authenticatorData: {type: string}
+                      signature: {type: string}
+                      userHandle: {type: string}
+                  clientExtensionResults: {type: object}
+        default: {$ref: "#/components/responses/Error"}
+  /vault/items/{id}/passkeys/{credential}:
+    delete:
+      tags: [Governance]
+      summary: Delete a passkey from a login
+      description: "A person with edit on the login, out of the trash, in the console: the passkey and its private key go. Recorded as a change."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: credential, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The login, without its secrets
           content:
             application/json:
               schema: {$ref: "#/components/schemas/VaultItem"}
@@ -3778,7 +3913,7 @@ paths:
           description: Export
           content:
             application/json:
-              schema: {type: object, properties: {filename: {type: string}, content: {type: string}, items: {type: integer}, attachments_left_out: {type: integer, description: "Files on the exported items, which an export never holds, as in Bitwarden"}, items_left_out: {type: integer, description: "csv: the cards, identities and SSH keys a CSV file cannot hold, as in Bitwarden"}}}
+              schema: {type: object, properties: {filename: {type: string}, content: {type: string}, items: {type: integer}, attachments_left_out: {type: integer, description: "Files on the exported items, which an export never holds, as in Bitwarden"}, items_left_out: {type: integer, description: "csv: the cards, identities and SSH keys a CSV file cannot hold, as in Bitwarden"}, passkeys_left_out: {type: integer, description: "json and csv: the passkeys a file without a password leaves out; their private keys leave Beacon only in encrypted_json"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/reports/breaches:
     post:
