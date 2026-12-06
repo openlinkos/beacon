@@ -225,9 +225,10 @@ type TransferRecord struct {
 	Via       string    `json:"via"`
 	Machine   string    `json:"machine"`
 	Account   string    `json:"account,omitempty"`
-	Operation string    `json:"operation"` // upload, download, remove, rename, mkdir, rmdir
+	Operation string    `json:"operation"` // upload, download, remove, rename, mkdir, rmdir, chmod
 	Path      string    `json:"path"`
 	To        string    `json:"to,omitempty"` // a rename's new path
+	Mode      string    `json:"mode,omitempty"` // a chmod's new permissions, in octal: 0755
 	Size      int64     `json:"size"`
 	Result    string    `json:"result"`
 	Error     string    `json:"error,omitempty"`
@@ -269,6 +270,7 @@ type transferContext struct {
 	Principal    string `json:"principal,omitempty"`
 	Account      string `json:"account,omitempty"`
 	To           string `json:"to,omitempty"`
+	Mode         string `json:"mode,omitempty"`
 	Size         int64  `json:"size"`
 	Error        string `json:"error,omitempty"`
 	Protocol     string `json:"protocol"`
@@ -286,7 +288,7 @@ func (s *Store) RecordTransfer(r TransferRecord) error {
 	if r.Time.IsZero() {
 		r.Time = s.now().UTC()
 	}
-	c, _ := json.Marshal(transferContext{Session: r.Session, Agent: r.Agent, Principal: r.Principal, Account: r.Account, To: r.To,
+	c, _ := json.Marshal(transferContext{Session: r.Session, Agent: r.Agent, Principal: r.Principal, Account: r.Account, To: r.To, Mode: r.Mode,
 		Size: r.Size, Error: r.Error, Protocol: r.Protocol, Run: r.Run, Reason: r.Reason, SHA256Before: r.SHA256Before,
 		SHA256After: r.SHA256After, NewFile: r.NewFile, DiffFile: r.DiffFile, DiffOmitted: r.DiffOmitted})
 	_, err := s.moves.Append(events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Operation,
@@ -322,7 +324,7 @@ func transferOf(e events.Event) TransferRecord {
 	var c transferContext
 	_ = json.Unmarshal([]byte(e.Context), &c)
 	return TransferRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Actor: e.Actor, Person: e.OnBehalf, Agent: c.Agent,
-		Principal: c.Principal, Via: e.Via, Machine: e.Object, Account: c.Account, Operation: e.Action, Path: e.Detail, To: c.To,
+		Principal: c.Principal, Via: e.Via, Machine: e.Object, Account: c.Account, Operation: e.Action, Path: e.Detail, To: c.To, Mode: c.Mode,
 		Size: c.Size, Result: e.Reason, Error: c.Error, Protocol: c.Protocol, Run: c.Run, Reason: c.Reason,
 		SHA256Before: c.SHA256Before, SHA256After: c.SHA256After, NewFile: c.NewFile, Diff: c.DiffFile != "", DiffFile: c.DiffFile,
 		DiffOmitted: c.DiffOmitted}

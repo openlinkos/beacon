@@ -1115,9 +1115,10 @@ components:
         via: {type: string}
         machine: {type: string}
         account: {type: string}
-        operation: {type: string, enum: [upload, download, remove, rename, mkdir, rmdir]}
+        operation: {type: string, enum: [upload, download, remove, rename, mkdir, rmdir, chmod]}
         path: {type: string}
         to: {type: string, description: A rename's new path}
+        mode: {type: string, description: "A chmod's new permissions, in octal: 0755"}
         size: {type: integer, description: Bytes moved, as far as they went}
         result: {type: string, enum: [ok, failed, denied]}
         error: {type: string}
@@ -6211,6 +6212,7 @@ paths:
         - {name: path, in: query, schema: {type: string}, description: "None: the account's home"}
         - {name: account, in: query, schema: {type: string}}
         - {$ref: "#/components/parameters/FileVisit"}
+        - {name: count, in: query, schema: {type: boolean}, description: "Also count what the directory holds at every depth (count, at most 10,000; more when it holds more), as the console says before removing it"}
       responses:
         "200":
           description: The directory, directories first
@@ -6223,6 +6225,8 @@ paths:
                   account: {type: string}
                   path: {type: string}
                   session: {type: string}
+                  count: {type: integer, description: "With count: the entries it holds at every depth, at most 10,000"}
+                  more: {type: boolean, description: "With count: it holds more than 10,000"}
                   entries:
                     type: array
                     items:
@@ -6236,8 +6240,8 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Machines & SSH]
-      summary: Make a directory, rename or remove (the file manager)
-      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Recorded as a file transfer."
+      summary: Make a directory, rename or move, remove, or change permissions (the file manager)
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Recorded as a file transfer: mkdir, rename (to: an absolute path, in any directory), chmod (mode), remove (a file or an empty directory; with recursive, a directory with all it holds, up to 10,000 entries, each file a remove and each directory an rmdir on record, what it holds first; what could not be removed stays, and the error says how many)."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -6249,9 +6253,11 @@ paths:
               additionalProperties: false
               required: [op, path]
               properties:
-                op: {type: string, enum: [mkdir, rename, remove]}
+                op: {type: string, enum: [mkdir, rename, remove, chmod]}
                 path: {type: string}
                 to: {type: string}
+                mode: {type: string, description: "chmod: the permissions in octal, 0 to 7777: 0755"}
+                recursive: {type: boolean, description: "remove: a directory with all it holds"}
                 account: {type: string}
                 visit: {type: string, description: "The visit of the file manager it is part of, as for listing"}
       responses:
@@ -6260,6 +6266,22 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {ok: {type: boolean}}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/files/archive:
+    get:
+      tags: [Machines & SSH]
+      summary: Download a directory of a machine as a gzipped tar (the file manager)
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Streamed by Beacon over SFTP: the directory with its files, directories and links, their permissions and times, named after it (logs.tar.gz). Each file in it is recorded as a download, as an SFTP client's recursive get would be; one that cannot be read is left out, its transfer failed. A directory holding more than 10,000 entries is refused (bad_input) before anything is sent."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: path, in: query, required: true, schema: {type: string}}
+        - {name: account, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/FileVisit"}
+      responses:
+        "200":
+          description: The archive
+          content:
+            application/gzip: {}
         default: {$ref: "#/components/responses/Error"}
   /machines/{name}/files/visits/{visit}:
     delete:

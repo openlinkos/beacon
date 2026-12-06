@@ -9,6 +9,7 @@ import (
 	"io"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -39,6 +40,10 @@ type Listing struct {
 	Path    string      `json:"path"`
 	Entries []FileEntry `json:"entries"`
 	Session string      `json:"session"`
+	// Count is, when asked for, how many entries it holds at every depth, at most maxTree; More says it
+	// holds more than that.
+	Count *int `json:"count,omitempty"`
+	More  bool `json:"more,omitempty"`
 }
 
 const (
@@ -205,58 +210,18 @@ func (g *Gate) ListFiles(ctx context.Context, who Actor, machine, account, visit
 		return Listing{}, err
 	}
 	defer fs.done()
-	if dir == "" {
-		dir = "."
-	}
-	if _, err := fs.c.send(fxpRealpath, dir); err != nil {
+	if dir, err = fs.c.realpath(dir); err != nil {
 		return Listing{}, err
 	}
-	t, body, err := fs.c.reply()
-	if err != nil {
+	entries, err := fs.c.readDir(dir, maxListing)
+	if err != nil && !errors.Is(err, errTooMany) {
 		return Listing{}, err
 	}
-	if t == fxpStatus {
-		return Listing{}, statusError(body, dir)
+	out := Listing{Machine: fs.m.Name, Account: fs.m.User, Path: dir, Entries: make([]FileEntry, 0, len(entries)), Session: fs.s.record().ID}
+	for _, e := range entries {
+		mode, typ := modeString(e.perm)
+		out.Entries = append(out.Entries, FileEntry{Name: e.name, Type: typ, Size: e.size, Mode: mode, Modified: e.mtime})
 	}
-	if _, rest, ok := sftpUint32(body); ok {
-		if name, _, ok := sftpString(rest); ok {
-			dir = name
-		}
-	}
-	h, err := fs.c.handle(fxpOpendir, dir, dir)
-	if err != nil {
-		return Listing{}, err
-	}
-	out := Listing{Machine: fs.m.Name, Account: fs.m.User, Path: dir, Entries: []FileEntry{}, Session: fs.s.record().ID}
-	for len(out.Entries) < 10000 {
-		if _, err := fs.c.send(fxpReaddir, h); err != nil {
-			return Listing{}, err
-		}
-		t, body, err := fs.c.reply()
-		if err != nil {
-			return Listing{}, err
-		}
-		if t == fxpStatus {
-			break // the end, or a failure: what was read stands
-		}
-		n, rest, _ := sftpUint32(body)
-		for i := uint32(0); i < n; i++ {
-			var name string
-			var ok bool
-			if name, rest, ok = sftpString(rest); !ok {
-				break
-			}
-			_, rest, _ = sftpString(rest) // the long name
-			size, perm, mtime, r := attrs(rest)
-			rest = r
-			if name == "." || name == ".." {
-				continue
-			}
-			mode, typ := modeString(perm)
-			out.Entries = append(out.Entries, FileEntry{Name: name, Type: typ, Size: size, Mode: mode, Modified: mtime})
-		}
-	}
-	_ = fs.c.status(fxpClose, dir, h)
 	sort.Slice(out.Entries, func(i, j int) bool {
 		a, b := out.Entries[i], out.Entries[j]
 		if (a.Type == "dir") != (b.Type == "dir") {
@@ -402,40 +367,60 @@ func (g *Gate) makeParents(fs *fileSession, dir string) {
 	}
 }
 
-// FileOp is a change to a machine's files: mkdir, rename (to To) or remove (a file, or an empty
-// directory). Visit names the console's visit of the file manager it is part of (filevisit.go).
+// FileOp is a change to a machine's files: mkdir, rename (to To, in any directory: a move), remove (a
+// file, or an empty directory; with Recursive, a directory with all it holds) or chmod (to Mode, in octal:
+// 0755). Visit names the console's visit of the file manager it is part of (filevisit.go).
 type FileOp struct {
-	Op      string `json:"op"`
-	Path    string `json:"path"`
-	To      string `json:"to,omitempty"`
-	Account string `json:"account,omitempty"`
-	Visit   string `json:"visit,omitempty"`
+	Op        string `json:"op"`
+	Path      string `json:"path"`
+	To        string `json:"to,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	Recursive bool   `json:"recursive,omitempty"`
+	Account   string `json:"account,omitempty"`
+	Visit     string `json:"visit,omitempty"`
 }
 
-// ChangeFiles makes a directory, renames or removes, as account; the operation is recorded.
+// ChangeFiles makes a directory, renames or moves, removes or changes permissions, as account; each
+// file or directory changed is a file transfer on record.
 func (g *Gate) ChangeFiles(ctx context.Context, who Actor, machine string, op FileOp) error {
 	if !path.IsAbs(op.Path) || op.Op == "rename" && !path.IsAbs(op.To) {
 		return fmt.Errorf("%w: give absolute paths", ErrBadInput)
+	}
+	var mode uint64
+	switch op.Op {
+	case "mkdir", "rename", "remove":
+	case "chmod":
+		var err error
+		if mode, err = strconv.ParseUint(op.Mode, 8, 32); err != nil || mode > 0o7777 {
+			return fmt.Errorf("%w: mode is the permissions in octal, 0 to 7777: 0755, say", ErrBadInput)
+		}
+	default:
+		return fmt.Errorf("%w: op is mkdir, rename, remove or chmod", ErrBadInput)
 	}
 	fs, err := g.openFiles(ctx, who, machine, op.Account, op.Visit, op.Op+" "+op.Path)
 	if err != nil {
 		return err
 	}
 	defer fs.done()
+	t := store.TransferRecord{Operation: op.Op, Path: op.Path, To: op.To, Protocol: "sftp"}
 	switch op.Op {
 	case "mkdir":
 		err = fs.c.status(fxpMkdir, op.Path, op.Path, uint32(0))
 	case "rename":
 		err = fs.c.status(fxpRename, op.Path, op.Path, op.To)
+	case "chmod":
+		t.Mode = fmt.Sprintf("%04o", mode)
+		err = fs.c.status(fxpSetstat, op.Path, op.Path, uint32(0x4), uint32(mode))
 	case "remove":
+		if op.Recursive {
+			return g.removeTree(who, fs, op.Path)
+		}
 		if err = fs.c.status(fxpRemove, op.Path, op.Path); err != nil && !errors.Is(err, ErrNoFile) {
 			if rerr := fs.c.status(fxpRmdir, op.Path, op.Path); rerr == nil {
 				err = nil
 			}
 		}
-	default:
-		return fmt.Errorf("%w: op is mkdir, rename or remove", ErrBadInput)
 	}
-	g.writeTransfer(fs.s.record(), store.TransferRecord{Operation: op.Op, Path: op.Path, To: op.To, Protocol: "sftp"}, err)
+	g.writeTransfer(fs.s.record(), t, err)
 	return err
 }

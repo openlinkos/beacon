@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1c6de3df
+sourceHash: sha256-51263f81
 ---
 
 # REST API
@@ -214,11 +214,12 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行） |
 | `PUT /api/v1/machines/{name}/files/text` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录 |
 | `PATCH /api/v1/machines/{name}/files/text` | `machines:ssh` | 替换一段完全一致的文本，一处或全部（`old_string`、`new_string`、`replace_all`）；读取之后文件变过则拒绝 |
-| `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前。带上 `visit`（8 到 64 个字母、数字、短横线和下划线，控制台打开文件管理时生成）时，同一次访问在文件管理任一路由上的所有操作共用一条连接和一个会话（`file manager`），这个会话在访问结束、五分钟内没有任何操作，或像其他会话一样结束时（访问权限结束、暂停开关、有人结束它）结束；不带时，每次调用各是一个会话 |
+| `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前。带 `count=true` 时还给出 `count`：它在各层共有多少项（最多 10,000；更多时带 `more`），控制台删除前会说明。带上 `visit`（8 到 64 个字母、数字、短横线和下划线，控制台打开文件管理时生成）时，同一次访问在文件管理任一路由上的所有操作共用一条连接和一个会话（`file manager`），这个会话在访问结束、五分钟内没有任何操作，或像其他会话一样结束时（访问权限结束、暂停开关、有人结束它）结束；不带时，每次调用各是一个会话 |
 | `DELETE /api/v1/machines/{name}/files/visits/{visit}` | `machines:ssh` | 结束你自己的一次文件管理访问，就像控制台在你离开时做的那样：连接关闭，会话结束。无论它是否还开着都返回 `204` |
-| `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或删除（`op`：`mkdir`、`rename`、`remove`；`path`、`to`、`account`、`visit`），记为文件传输 |
+| `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或移动（`to`，任意目录中的绝对路径）、修改权限（`chmod`，`mode` 为八进制：`0755`）或删除（`op`：`mkdir`、`rename`、`chmod`、`remove`；`path`、`to`、`mode`、`account`、`visit`），记为文件传输（chmod 带它的 `mode`）。`remove` 删除文件或空目录；带 `recursive: true` 时删除目录及其中的全部内容，最多 10,000 项，先删里面的，每个文件记为 `remove`、每个目录记为 `rmdir`；删不掉的留下，错误会说明有几项 |
 | `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | 下载文件（`path`、`account`、`visit`），流式传输，记为文件传输 |
 | `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | 上传文件：请求体（最多 1 GiB）替换 `path`（`account`、`visit`）。记为文件传输 |
+| `GET /api/v1/machines/{name}/files/archive` | `machines:ssh` | 把一个目录（`path`、`account`、`visit`）下载为 gzip 压缩的 tar，由 Beacon 经 SFTP 流式打包，含其中的文件、目录和链接以及它们的权限和时间；包里的每个文件都记为一次下载，和 SFTP 客户端递归下载留下的记录一样，读不了的文件不打包，它的传输记为失败。目录中超过 10,000 项时，在发送任何内容之前拒绝（`bad_input`） |
 | `GET /api/v1/machine-groups` | `status:read` 或 `machines:ssh` | 机器树：每个分组的 `id`、`name`、`parent`、`path` 和其中机器的数量 |
 | `POST /api/v1/machine-groups` | `machines:write` | 添加分组（`name`、`parent`、`note`），需能访问全部机器 |
 | `PATCH /api/v1/machine-groups/{id}` | `machines:write` | 重命名、移动分组或修改备注；分组不能放到自己下面 |

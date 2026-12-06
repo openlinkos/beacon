@@ -34,7 +34,7 @@ var bastionRoutes = []string{
 	"POST /api/v1/machines/{name}/run", "POST /api/v1/machines/{name}/search",
 	"GET /api/v1/machines/{name}/files/text", "PUT /api/v1/machines/{name}/files/text", "PATCH /api/v1/machines/{name}/files/text",
 	"GET /api/v1/machines/{name}/files", "POST /api/v1/machines/{name}/files", "DELETE /api/v1/machines/{name}/files/visits/{visit}",
-	"GET /api/v1/machines/{name}/files/content", "PUT /api/v1/machines/{name}/files/content",
+	"GET /api/v1/machines/{name}/files/content", "PUT /api/v1/machines/{name}/files/content", "GET /api/v1/machines/{name}/files/archive",
 	"GET /api/v1/machine-groups", "POST /api/v1/machine-groups", "PATCH /api/v1/machine-groups/{id}", "DELETE /api/v1/machine-groups/{id}",
 	"POST /api/v1/machine-groups/{id}/machines",
 	"GET /api/v1/access-rules", "POST /api/v1/access-rules", "GET /api/v1/access-rules/{id}", "PATCH /api/v1/access-rules/{id}",
@@ -77,6 +77,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/machines/{name}/files/visits/{visit}", s.with("machines:ssh", s.endFileVisit))
 	mux.Handle("GET /api/v1/machines/{name}/files/content", s.with("machines:ssh", s.downloadFile))
 	mux.Handle("PUT /api/v1/machines/{name}/files/content", s.with("machines:ssh", s.uploadFile))
+	mux.Handle("GET /api/v1/machines/{name}/files/archive", s.with("machines:ssh", s.downloadArchive))
 
 	mux.Handle("GET /api/v1/machine-groups", s.with("status:read|machines:ssh", s.listMachineGroups))
 	mux.Handle("POST /api/v1/machine-groups", s.with("machines:write", s.saveMachineGroup))
@@ -341,11 +342,34 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request, p store.P
 func (s *Server) listFiles(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	q := r.URL.Query()
 	out, err := s.SSH.ListFiles(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("visit"), q.Get("path"))
+	if err == nil && q.Get("count") == "true" { // how much it holds, as the console says before removing it
+		var n int
+		n, out.More, err = s.SSH.CountFiles(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("visit"), out.Path)
+		out.Count = &n
+	}
 	if err != nil {
 		s.gateError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// downloadArchive streams a machine's directory, with all it holds, as a gzipped tar; an error before
+// the first byte is answered as JSON.
+func (s *Server) downloadArchive(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	q := r.URL.Query()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(transferTime))
+	started := false
+	err := s.SSH.DownloadArchive(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("visit"), q.Get("path"), func(name string) {
+		started = true
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+strings.ReplaceAll(name, `"`, "")+`"`)
+		w.WriteHeader(http.StatusOK)
+	}, w)
+	if err != nil && !started {
+		s.gateError(w, err)
+	}
 }
 
 func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
@@ -366,9 +390,11 @@ func (s *Server) endFileVisit(w http.ResponseWriter, r *http.Request, who bridge
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// downloadFile streams a machine's file; an error before the first byte is answered as JSON.
+// downloadFile streams a machine's file, for up to transferTime; an error before the first byte is answered
+// as JSON.
 func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	q := r.URL.Query()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(transferTime))
 	file := q.Get("path")
 	started := false
 	err := s.SSH.DownloadFile(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("visit"), file, func(n int64) {
@@ -384,9 +410,10 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, who bridge
 	}
 }
 
-// uploadFile writes the request's body, at most 1 GiB, to a machine's file.
+// uploadFile writes the request's body, at most 1 GiB, to a machine's file, for up to transferTime.
 func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	q := r.URL.Query()
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(transferTime))
 	n, err := s.SSH.UploadFile(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("visit"), q.Get("path"), http.MaxBytesReader(w, r.Body, 1<<30))
 	if err != nil {
 		s.gateError(w, err)
@@ -872,10 +899,10 @@ func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store
 		rows := make([][]string, 0, len(out))
 		for _, x := range out {
 			rows = append(rows, []string{strconv.FormatUint(x.Seq, 10), csvTime(x.Time), x.Actor, x.Person, x.Agent, x.Principal, x.Via,
-				x.Machine, x.Account, x.Operation, x.Path, x.To, strconv.FormatInt(x.Size, 10), x.Result, x.Error, x.Protocol, x.Session})
+				x.Machine, x.Account, x.Operation, x.Path, x.To, strconv.FormatInt(x.Size, 10), x.Result, x.Error, x.Protocol, x.Session, x.Mode})
 		}
 		writeCSV(w, "file-transfers", []string{"seq", "time", "actor", "person", "agent", "principal", "via", "machine", "account",
-			"operation", "path", "to", "size", "result", "error", "protocol", "session"}, rows, total, start+len(out) < total)
+			"operation", "path", "to", "size", "result", "error", "protocol", "session", "mode"}, rows, total, start+len(out) < total)
 		return
 	}
 	out, total, err := s.SSH.TransferRecords(p, f)
