@@ -78,6 +78,7 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
   const list = useResource<MonitorList>('/monitors', { interval: 15_000, query: { beats: 30 } })
   const tags = useResource<{ tags: TagView[] }>('/tags')
   const colours = useMemo(() => new Map((tags.data?.tags ?? []).map(x => [x.name, x.color])), [tags.data])
+  const { locations } = useLocations()
   const [picking, setPicking] = useState<string[] | null>(null)
   const [confirm, confirmDialog] = useConfirm()
 
@@ -210,6 +211,7 @@ export function MonitorsPage({ selected, query }: { selected?: string; query: UR
                       fold={!nested ? undefined : members ? { open: unfolded, fixed: matches !== null, onToggle: () => fold(m.id) } : null}
                       active={m.id === selected}
                       colours={colours}
+                      locations={locations}
                       picked={picking?.includes(m.id)}
                       onPick={picking === null ? undefined : on => setPicking(p => (on ? [...(p ?? []), m.id] : (p ?? []).filter(x => x !== m.id)))}
                       onOpen={() => open(m.id)}
@@ -293,19 +295,20 @@ function writeOpenGroups(ids: Set<string>) {
 // (fixed open while a filter shows what it found in it), null a monitor's place for one beside groups,
 // and undefined where no monitor is a group. A group's row counts its monitors up and down (members), as
 // a monitor's names its target, and has its own heartbeat bar.
-function MonitorRow({ m, depth, members, fold, active, colours, picked, onPick, onOpen }: {
+function MonitorRow({ m, depth, members, fold, active, colours, locations, picked, onPick, onOpen }: {
   m: MonitorItem
   depth: number
   members?: MonitorItem[]
   fold?: { open: boolean; fixed: boolean; onToggle: () => void } | null
   active: boolean
   colours: Map<string, string>
+  locations: Location[]
   picked?: boolean
   onPick?: (on: boolean) => void
   onOpen: () => void
 }) {
   const { t, format } = useI18n()
-  const beats = (m.state.beats ?? []).map(b => ({ status: beatStatus(b), time: b.at, tip: beatTip(t, format, b) }))
+  const beats = (m.state.beats ?? []).map(b => ({ status: beatStatus(b), time: b.at, tip: beatTip(t, format, locations, b) }))
   return (
     <li className="mon-row" aria-current={active ? 'true' : undefined} data-status={m.state.status} style={depth ? { '--depth': depth } as CSSProperties : undefined}>
       {onPick && (
@@ -341,9 +344,10 @@ function memberCounts(t: (s: string, v?: Record<string, string | number>) => str
   return [t('{up} of {total} up', { up, total: members.length }), down ? t('{count} down', { count: down }) : ''].filter(Boolean).join(' · ')
 }
 
-function beatTip(t: (s: string, v?: Record<string, string | number>) => string, format: { dateTime: (d: string) => string; number: (n: number) => string }, b: Beat): string {
+function beatTip(t: (s: string, v?: Record<string, string | number>) => string, format: { dateTime: (d: string) => string; number: (n: number) => string },
+  locations: Location[], b: Beat): string {
   const parts = [format.dateTime(b.at), t(statusWord(b.status))]
-  if (b.location) parts.push(b.location)
+  if (b.location) parts.push(locationName(locations, b.location))
   if (b.latency_ms !== undefined) parts.push(format.number(Math.round(b.latency_ms)) + ' ms')
   if (b.reason) parts.push(reasonText(t, b.reason))
   if (b.message) parts.push(b.message)
@@ -515,7 +519,7 @@ function MonitorDetail({ id, colours, names, members, onChanged }: {
     })
   }
 
-  const beats = (m.state.beats ?? []).map(b => ({ status: beatStatus(b), time: b.at, tip: beatTip(t, format, b) }))
+  const beats = (m.state.beats ?? []).map(b => ({ status: beatStatus(b), time: b.at, tip: beatTip(t, format, locations, b) }))
   const st = m.stats
   const series = rt.data?.response_time.series ?? []
   const ranged = chartData(series)

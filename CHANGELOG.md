@@ -27,6 +27,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- A heartbeat bar's tips, in the list of monitors and on a monitor's page, named the location of each check by its id; they name it as the rest of the console does.
 - In Chinese, the timeline's filter for the end of its window, and an e-mail or SMS channel's recipients, read "signed in to" (登录到), the sign-ins' word. The filter is **Until** (至), as the maintenance form's is; a channel's fields are **Sender** (发送方) and **Recipients** (接收方).
 - A `dns` monitor asks for its name as written. The probe's resolver appended its search domains (`search` in `/etc/resolv.conf`, or the host's own domain) to a name that did not resolve and asked again, so a name that does not exist passed when `name.<domain>` resolved, under a wildcard for one.
 - The response-time chart showed its last point at the end of the step it averages, up to 15 minutes (an hour over 7 days) in the future; it is shown now.
