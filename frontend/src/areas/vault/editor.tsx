@@ -1,11 +1,12 @@
 // The add and edit form for an item, by type, with the password generator beside the password. On a
 // change, a secret field left empty keeps its value (the API leaves out what is not sent), and a
 // hidden custom field keeps its value unless a new one is typed.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
+import { readQR } from '../../lib/qrscan'
 import { Field, Modal, toast } from '../../ui'
 import { HistoryButton, UsernameGeneratorInline } from './generator'
 import { defaultPasswordOptions, generatePassword, itemTypes, rememberGenerated, strengthOf, typeOf } from './shared'
@@ -53,7 +54,8 @@ function draftOf(item: Item | undefined, type: ItemType, defaults: { folder_id?:
     folder_id: item ? item.folder_id ?? '' : defaults.folder_id ?? '',
     collection_ids: item ? item.collection_ids : defaults.collection_id ? [defaults.collection_id] : [],
     fields: (item?.fields ?? []).map(f => ({ ...f, value: f.type === 'hidden' ? undefined : f.value })),
-    login: { ...without(item?.login, loginSecrets), uris: item?.login?.uris ?? [{ uri: '' }] },
+    // passkeys are made by sites through the browser extension, never in this form
+    login: { ...without(item?.login, [...loginSecrets, 'passkeys']), uris: item?.login?.uris ?? [{ uri: '' }] },
     card: without(item?.card, cardSecrets),
     identity: without(item?.identity, identitySecrets),
     ssh_key: without(item?.ssh_key, ['private_key']),
@@ -185,7 +187,7 @@ export function ItemEditor({ item, type = 'login', folders, collections, default
               </div>
             </Field>
             {generator && <GeneratorInline onUse={v => { setIn('login', 'password', v); setGenerator(false) }} />}
-            {input('vi-totp', t('TOTP secret or otpauth:// address'), d.login.totp, v => setIn('login', 'totp', v), { mono: true, help: secretHint })}
+            <TOTPField value={d.login.totp} onChange={v => setIn('login', 'totp', v)} editing={editing} />
             <Field label={t('Websites')}>
               <div className="vault-uris">
                 {d.login.uris.map((u, i) => (
@@ -384,6 +386,68 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <legend>{title}</legend>
       {children}
     </fieldset>
+  )
+}
+
+// TOTPField is a login's TOTP secret, typed or pasted, or read from a picture of the site's QR code:
+// pasted from the clipboard, dropped on the field, or chosen as a file. The picture is read in the
+// browser (lib/qrscan), never sent anywhere; only the otpauth:// address it holds goes in the field.
+function TOTPField({ value, onChange, editing }: { value?: string; onChange: (v: string) => void; editing: boolean }) {
+  const { t } = useI18n()
+  const [problem, setProblem] = useState('')
+  const [reading, setReading] = useState(false)
+  const [over, setOver] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+
+  async function read(picture: Blob) {
+    setReading(true)
+    setProblem('')
+    try {
+      const text = (await readQR(picture))?.trim()
+      if (!text) setProblem(t('No QR code was found in the picture.'))
+      else if (!/^otpauth:\/\/totp\//i.test(text)) setProblem(t('The QR code holds no otpauth://totp/ address.'))
+      else {
+        onChange(text)
+        toast(t('The TOTP secret was read from the QR code'))
+      }
+    } catch {
+      setProblem(t('The picture could not be read.'))
+    } finally {
+      setReading(false)
+    }
+  }
+  const pictureOf = (items: DataTransferItemList | undefined, files: FileList | undefined): File | null =>
+    Array.from(files ?? []).find(f => f.type.startsWith('image/')) ??
+    Array.from(items ?? []).find(i => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile() ?? null
+
+  return (
+    <Field label={t('TOTP secret or otpauth:// address')} htmlFor="vi-totp" error={problem || undefined}
+      help={editing ? t('Leave empty to keep the current value, or paste, drop or choose a picture of the QR code.') : t('Type the secret, or paste, drop or choose a picture of the QR code.')}>
+      <div className="vault-input-with" data-dropping={over ? 'true' : undefined}
+        onDragOver={e => { if (Array.from(e.dataTransfer.items).some(i => i.kind === 'file')) { e.preventDefault(); setOver(true) } }}
+        onDragLeave={() => setOver(false)}
+        onDrop={e => {
+          const picture = pictureOf(e.dataTransfer.items, e.dataTransfer.files)
+          setOver(false)
+          if (picture) { e.preventDefault(); void read(picture) }
+        }}>
+        <input id="vi-totp" className="mono" value={value ?? ''} autoComplete="off" spellCheck={false}
+          onChange={e => onChange(e.target.value)}
+          onPaste={e => {
+            const picture = pictureOf(e.clipboardData.items, e.clipboardData.files)
+            if (picture) { e.preventDefault(); void read(picture) }
+          }} />
+        <button type="button" className="button" onClick={() => file.current?.click()} disabled={reading}>
+          <Icon name="qr-code" size="xs" />
+          <span>{reading ? t('Reading…') : t('Read a QR code')}</span>
+        </button>
+        <input ref={file} type="file" accept="image/*" hidden onChange={e => {
+          const picture = e.target.files?.[0]
+          e.target.value = ''
+          if (picture) void read(picture)
+        }} />
+      </div>
+    </Field>
   )
 }
 

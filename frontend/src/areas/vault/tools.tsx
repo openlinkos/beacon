@@ -284,7 +284,7 @@ export function ExportPage() {
     setBusy(true)
     setProblem('')
     try {
-      const out = await api.post<{ filename: string; content: string; items: number; attachments_left_out?: number; items_left_out?: number }>('/vault/export', {
+      const out = await api.post<{ filename: string; content: string; items: number; attachments_left_out?: number; items_left_out?: number; passkeys_left_out?: number }>('/vault/export', {
         format, password, export_password: format === 'encrypted_json' ? exportPassword : undefined,
         ...(scope === organisation ? { organization: true } : { collection_id: scope || undefined }),
       })
@@ -292,6 +292,7 @@ export function ExportPage() {
       toast(t('{count} items exported', { count: out.items }))
       if (out.items_left_out) toast(t('{count} cards, identities and SSH keys are not in the CSV file: export JSON for them', { count: out.items_left_out }), 'info')
       if (out.attachments_left_out) toast(t('{count} attachments are not in the file: download them from their items', { count: out.attachments_left_out }), 'info')
+      if (out.passkeys_left_out) toast(t('{count} passkeys are not in the file: their private keys leave Beacon only in a password-protected JSON export', { count: out.passkeys_left_out }), 'info')
       setPassword('')
     } catch (err) {
       if (lockedBy(err)) return
