@@ -6,6 +6,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Added and changed
 
+- The vault's list acts on several items at once, as Bitwarden's web vault does: tick items, or the box above the list for everything it shows, and the **…** beside the count moves them to a folder, assigns them to collections or takes them out, or moves them to the trash; in the trash it restores them or deletes them for good. Each item is checked and recorded as it would be on its own, items that may not be changed are listed with the reason, and the alert chat hears one line for each kind of change to shared items. `POST /api/v1/vault/items/bulk` does the same for scripts ([The vault](https://beacon.openlinkos.com/guide/vault#organise)).
 - A new Send in the console takes an expiry of its own beside its deletion date, as Bitwarden's does: **Expires after** an hour or a day, say, while the Send stays in your list, ended, until **Deleted after**. Before, the console set both to the deletion date, though the API took them apart.
 - A password the vault shows (generated, in the generator's history, an item's password or its earlier ones once shown) has its digits and symbols in colours of their own, as Bitwarden shows them, so that 0 and O, or 1 and l, are told apart at a glance. What is copied is unchanged.
 - The vault's search finds a card by the last four digits of its number, which its row shows, as Bitwarden's search does.
@@ -34,6 +35,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- **Restore** in the vault's trash said "restore this version" in Chinese, as a machine's history does; it says "restore" in both.
 - A push monitor resumed after a pause longer than its interval was down at once, and its alert fired, as the pushes its job sent while it was paused were not heard. Its interval starts again when it is resumed, as Uptime Kuma's does.
 - The button beside the vault's **New item** that opens the menu of types was also named "New item" to screen readers; it is **Choose the type of the new item**.
 - The vault said "Show 1 earlier passwords", "Import 1 items", "1 views left" and the like; a count of one is said in the singular, in the console and on a Send's page.

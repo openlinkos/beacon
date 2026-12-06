@@ -12,6 +12,7 @@ import { href, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { EmptyState, Menu, PageHeader, SkeletonRows, Tag, copyText, toast, useAsk, useConfirm } from '../../ui'
 import { AttachmentsSection, useAttachmentUploads } from './attachments'
+import { CollectionsDialog, FolderDialog, useBulk } from './bulk'
 import { CloneDialog } from './clone'
 import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
@@ -88,6 +89,51 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
 
   const editable = (collections.data?.collections ?? []).filter(c => canEdit(c.permission))
   const list = items.data?.items ?? []
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
+  const [bulkDialog, setBulkDialog] = useState<'' | 'folder' | 'collections'>('')
+  const [confirm, confirmDialog] = useConfirm()
+  const reload = () => { void items.reload(); void folders.reload() }
+  const [bulk, bulkProblems] = useBulk(reload)
+  // What is no longer listed (another filter, a search, a change elsewhere) drops out of the selection.
+  useEffect(() => {
+    setChosen(prev => {
+      const next = new Set(list.filter(i => prev.has(i.id)).map(i => i.id))
+      return next.size === prev.size ? prev : next
+    })
+  }, [items.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  const picked = list.filter(i => chosen.has(i.id))
+  const pick = (id: string, on: boolean) => setChosen(prev => {
+    const next = new Set(prev)
+    if (on) next.add(id)
+    else next.delete(id)
+    return next
+  })
+  const all = list.length > 0 && picked.length === list.length
+  const after = (ok: boolean) => { if (ok) setChosen(new Set()) }
+  const bulkActions = filter.trash
+    ? [
+      { label: t('Restore'), icon: 'refresh-cw', onSelect: () => void bulk('restore', picked, n => n === 1 ? t('Restored') : t('{count} items restored', { count: n })).then(after) },
+      {
+        label: t('Delete for good'), icon: 'trash', danger: true, onSelect: () => confirm({
+          title: picked.length === 1 ? t('Delete {name} for good?', { name: picked[0].name }) : t('Delete {count} items for good?', { count: picked.length }),
+          consequence: t('They cannot be brought back, and their agents\' grants go with them.'),
+          confirmLabel: t('Delete for good'),
+          run: async () => after(await bulk('purge', picked, n => n === 1 ? t('Deleted for good') : t('{count} items deleted for good', { count: n }))),
+        }),
+      },
+    ]
+    : [
+      ...((folders.data?.folders.length ?? 0) > 0 ? [{ label: t('Move to folder'), icon: 'folder', onSelect: () => setBulkDialog('folder') }] : []),
+      ...(editable.length > 0 ? [{ label: t('Assign to collections'), icon: 'layers', onSelect: () => setBulkDialog('collections') }] : []),
+      {
+        label: t('Move to trash'), icon: 'trash', danger: true, onSelect: () => confirm({
+          title: picked.length === 1 ? t('Move {name} to the trash?', { name: picked[0].name }) : t('Move {count} items to the trash?', { count: picked.length }),
+          consequence: t('Agents lose them at once. They can be restored for 30 days, then they are deleted for good.'),
+          confirmLabel: t('Move to trash'),
+          run: async () => after(await bulk('trash', picked, n => n === 1 ? t('Moved to the trash') : t('{count} items moved to the trash', { count: n }))),
+        }),
+      },
+    ]
   const heading = filter.trash ? t('Trash') : filter.favourite ? t('Favourites')
     : filter.type ? t(typeOf(filter.type as ItemType).label)
       : filter.folder ? (filter.folder === 'none' ? t('No folder') : folders.data?.folders.find(f => f.id === filter.folder)?.name ?? t('Folder'))
@@ -131,7 +177,24 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
               <input ref={searchBox} type="search" value={search} placeholder={t('Search the vault')} aria-label={t('Search the vault')}
                 onChange={e => setSearch(e.target.value)} />
             </label>
-            <small className="muted-text">{heading} · {list.length}</small>
+            <div className="vault-list-bar" data-picked={picked.length > 0 ? 'true' : undefined}>
+              {list.length > 0 && (
+                <input type="checkbox" checked={all} aria-label={all ? t('Clear selection') : t('Select all {count}', { count: list.length })}
+                  ref={el => { if (el) el.indeterminate = picked.length > 0 && !all }}
+                  onChange={() => setChosen(all ? new Set() : new Set(list.map(i => i.id)))} />
+              )}
+              {picked.length > 0
+                ? (
+                  <>
+                    <span>{t('{count} selected', { count: picked.length })}</span>
+                    <Menu label={t('Actions for the selected items')} items={bulkActions} />
+                    <button type="button" className="icon-button" onClick={() => setChosen(new Set())} aria-label={t('Clear selection')} title={t('Clear selection')}>
+                      <Icon name="x" size="xs" />
+                    </button>
+                  </>
+                )
+                : <small className="muted-text">{heading} · {list.length}</small>}
+            </div>
           </div>
           {items.loading && <SkeletonRows rows={8} />}
           {items.error && <p className="operation-error">{errorText(items.error)}</p>}
@@ -142,7 +205,8 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
           )}
           <ul className="vault-rows">
             {list.map(item => (
-              <ItemRow key={item.id} item={item} active={item.id === selected} onOpen={() => open(item.id)} />
+              <ItemRow key={item.id} item={item} active={item.id === selected} onOpen={() => open(item.id)}
+                picked={chosen.has(item.id)} onPick={on => pick(item.id, on)} />
             ))}
           </ul>
         </section>
@@ -171,6 +235,28 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
           }}
         />
       )}
+      {bulkDialog === 'folder' && (
+        <FolderDialog count={picked.length} folders={folders.data?.folders ?? []} onClose={() => setBulkDialog('')}
+          onMove={async folder => {
+            const name = folders.data?.folders.find(f => f.id === folder)?.name ?? ''
+            const ok = await bulk('folder', picked, n => folder
+              ? (n === 1 ? t('Moved to {folder}', { folder: name }) : t('{count} items moved to {folder}', { count: n, folder: name }))
+              : (n === 1 ? t('Taken out of its folder') : t('{count} items taken out of their folders', { count: n })), { folder_id: folder })
+            setBulkDialog('')
+            after(ok)
+          }} />
+      )}
+      {bulkDialog === 'collections' && (
+        <CollectionsDialog items={picked} collections={collections.data?.collections ?? []} onClose={() => setBulkDialog('')}
+          onSave={async (add, remove) => {
+            const ok = await bulk('collections', picked, n => n === 1 ? t('Collections saved') : t('Collections saved for {count} items', { count: n }),
+              { add_collection_ids: add, remove_collection_ids: remove })
+            after(ok)
+            return true
+          }} />
+      )}
+      {confirmDialog}
+      {bulkProblems}
     </div>
   )
 }
@@ -333,7 +419,8 @@ function writeCollapsed(ids: Set<string>) {
 
 // ---- list rows, with quick copy
 
-export function ItemRow({ item, active, onOpen }: { item: Item; active: boolean; onOpen: () => void }) {
+// ItemRow is an item in a list; with onPick, a box to choose it for an action on several items.
+export function ItemRow({ item, active, onOpen, picked, onPick }: { item: Item; active: boolean; onOpen: () => void; picked?: boolean; onPick?: (on: boolean) => void }) {
   const { t } = useI18n()
   const [unlock, passwordDialog] = usePassword()
   const sub = subtitle(item)
@@ -359,7 +446,8 @@ export function ItemRow({ item, active, onOpen }: { item: Item; active: boolean;
   }
 
   return (
-    <li className="vault-row" aria-current={active ? 'true' : undefined}>
+    <li className="vault-row" aria-current={active ? 'true' : undefined} data-picked={picked ? 'true' : undefined}>
+      {onPick && <input type="checkbox" className="vault-row-pick" checked={!!picked} aria-label={t('Select {name}', { name: item.name })} onChange={e => onPick(e.target.checked)} />}
       <button type="button" className="vault-row-main" onClick={onOpen}>
         <ItemIcon item={item} />
         <span className="vault-row-text">
