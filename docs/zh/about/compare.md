@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2f0b3bd6
+sourceHash: sha256-9063783f
 ---
 
 # 与同类产品对比
@@ -143,7 +143,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | 嵌套的分组树 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 标签 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 一台机器多个账号 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
-| 连通性测试 | 是 | [检查机器 SSH](../guide/machines.md#check-machine-ssh) |
+| 连通性测试 | 是 | 在机器页面检测一台，或在表格里勾选多台一次检测，每个结果附一句说明（[检查机器 SSH](../guide/machines.md#check-machine-ssh)） |
 | 跳板机直接连不到的网络里的机器 | 是 | 网关：Beacon 能连上的一台机器像 `ssh -J` 一样为同一网络中的其他机器转接 SSH，这一跳用 Beacon 自己的证书，只需要对目标机器的访问；只有一跳，不能串联（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。或者每台机器各自用 `ssh -R` 连出来（[NAT 后面的机器](../guide/machines.md#machines-behind-nat)） |
 | 从文件批量导入机器 | 是 | CSV 文件，添加之前先逐行检查；在控制台、用 `beacon machine import` 和通过 REST（[从文件导入机器](../guide/machines.md#import-machines)） |
 | 组织：各有自己的机器和人员 | 否 | 一个 Beacon 只有一个团队 |
@@ -165,7 +165,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | 从人和用户组到机器（按名字、分组或标签）的规则，带账号和有效期 | 是 | Agent 和令牌也可以是规则的对象；规则让它的对象以 Beacon 提供的各种方式使用它选中的机器（[访问规则](../reference/permissions.md#access-rules)） |
 | 规则上的动作：连接、上传、下载、删除、分享 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
 | 用户组 | 是 | [用户组](../guide/console.md#groups) |
-| 谁能到达一台机器 | 是 | `beacon machine who` 和机器页面（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
+| 谁能到达一台机器 | 是 | `beacon machine who` 和机器页面；反过来，一个人、Agent 或令牌能访问什么，在**授权规则**页和 `beacon access reach` 里查看（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
 | 是否允许复制粘贴 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
 | 按地址或时段限制登录 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
 
@@ -184,7 +184,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 多标签，旁边是机器树 | 是 | [页面](../guide/console.md#the-pages) |
-| 文件管理：上传、下载、重命名、删除、新建文件夹 | 是 | 基于 SFTP，每个操作都是一条文件传输记录（[页面](../guide/console.md#the-pages)） |
+| 文件管理：上传、下载、重命名、删除、新建文件夹 | 是 | 基于 SFTP，每个操作都是一条文件传输记录；一次上传多个文件（选择或拖入），各自显示进度；就地编辑文本文件，保留差异（[页面](../guide/console.md#the-pages)） |
 | 字号和终端主题 | 是 | 字号、字体（控制台的等宽字体或另外七种，需已安装）和六种主题（跟随控制台、深色、浅色、Solarized 深色和浅色、高对比度），保存在个人账号里，每个标签页和浏览器都一样（[各个页面](../guide/console.md#the-pages)） |
 | 共享在线会话，让别人也能输入 | 是 | 共享给某个人，或做成任何已登录用户都能用的链接，用于观看或观看并输入，最长 24 小时；加入的人能看到还有谁在会话里，会话自己的使用者可以移除他们或结束共享。共享永远不会给任何人超出其自身权限的访问，录像会写明每段输入是谁打的（[会话、命令和传输](../guide/machines.md#sessions)） |
 | 同时向多个会话输入 | 是 | **在所有标签页输入**，上方有横幅；每个会话各自检查、各自记录（[页面](../guide/console.md#the-pages)） |
@@ -196,7 +196,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 在线会话，可实时查看，可带理由断开 | 是 | [会话、命令和传输](../guide/machines.md#sessions) |
-| 回放和下载录像 | 是 | asciicast v3（[会话页面及其回放](../guide/console.md#the-sessions-page-and-its-replay)） |
+| 回放和下载录像 | 是 | asciicast v3，可按 0.5× 到 8× 播放，可按文字查找命令并从那里播放（[会话页面及其回放](../guide/console.md#the-sessions-page-and-its-replay)） |
 | 录像存到 S3 兼容存储 | 是 | `ssh.recordings: s3`（[SSH 通道](../reference/config.md#the-ssh-channel)） |
 | 设置会话保留多久 | 是 | `ssh.keep`，默认 180 天（[SSH 通道](../reference/config.md#the-ssh-channel)） |
 | 锁定一个会话，之后再放行 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
@@ -205,7 +205,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 带退出码和风险等级的命令记录，可跨会话搜索 | 部分 | `ssh host command`、工具和作业的记录是准确的。Beacon 保管登录凭据的数据库上的每条语句或命令也有记录，带着它的行数、文档数或回复类型，或者它的错误，以及耗时；经转发以明文发往机器上 PostgreSQL 或 MySQL 端口的 SQL 语句也有记录。没有风险等级：Beacon 不给任何命令打标记。在 shell 里，退出码要 bash 4.4 及以上；在 shell 启动的程序里输入的行（`sudo -i`、嵌套的 `ssh`）只在录像里（[会话、命令和传输](../guide/machines.md#sessions)） |
+| 带退出码和风险等级的命令记录，可跨会话搜索 | 部分 | `ssh host command`、工具和作业的记录是准确的。Beacon 保管登录凭据的数据库上的每条语句或命令也有记录，带着它的行数、文档数或回复类型，或者它的错误，以及耗时；经转发以明文发往机器上 PostgreSQL 或 MySQL 端口的 SQL 语句也有记录。没有风险等级：Beacon 不给任何命令打标记。在 shell 里，退出码要 bash 4.4 及以上；在 shell 启动的程序里输入的行（`sudo -i`、嵌套的 `ssh`）只在录像里。每条记录都能打开查看 Beacon 记下的输出（[会话、命令和传输](../guide/machines.md#sessions)） |
 | 拒绝、告警或放行的命令过滤 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
 | 文件传输记录 | 是 | SFTP 操作、`scp` 和 `rsync` 拷贝、文件工具；用其他命令传的文件只在录像里（[会话、命令和传输](../guide/machines.md#sessions)）。写入的文件保留修改前后的 SHA-256，文本文件还有差异（[文件变成了什么](../guide/reconstruct.md#files)） |
 | 命令等人审批后再执行 | 有意不做 | 没有审批流程（[目标](goals.md#not-doing)） |

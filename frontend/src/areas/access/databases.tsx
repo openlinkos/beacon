@@ -652,7 +652,8 @@ function RunSQL({ database, editable, onRan }: { database: Database; editable: b
 function LoginForm({ database, account, onCancel, onSaved }: { database: Database; account: DatabaseAccount; onCancel: () => void; onSaved: () => void | Promise<void> }) {
   const { t } = useI18n()
   const kept = account.login_set
-  const [user, setUser] = useState(kept ? '' : account.name)
+  // Redis's own user for a server with requirepass alone is default; an ACL user is named instead
+  const [user, setUser] = useState(kept ? '' : database.engine === 'redis' ? 'default' : account.name)
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -678,7 +679,7 @@ function LoginForm({ database, account, onCancel, onSaved }: { database: Databas
   return (
     <form className="ws-form" style={{ flexBasis: '100%' }} onSubmit={save}>
       <div className="field-pair">
-        <Field label={t('Username')} htmlFor={id + '-user'} help={kept ? t('Leave a field empty to keep what Beacon keeps for it.') : t('The user name on the database server.')}>
+        <Field label={t('Username')} htmlFor={id + '-user'} help={kept ? t('Leave a field empty to keep what Beacon keeps for it.') : database.engine === 'redis' ? t('The user name on the server: default for a Redis with a password alone (requirepass), or an ACL user.') : t('The user name on the database server.')}>
           <input id={id + '-user'} value={user} autoFocus autoComplete="off" spellCheck={false} onChange={e => setUser(e.target.value)} />
         </Field>
         <Field label={t('Password')} htmlFor={id + '-password'}>

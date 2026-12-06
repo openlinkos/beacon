@@ -8,7 +8,7 @@
 // (the person signs in at its prompt) or a file manager. A person can make a connection token for the
 // tab's machine, to connect with their own client as well (connect.tsx).
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { DragEvent, FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
@@ -16,7 +16,7 @@ import { href, setQuery, useQueryParam } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { defaultFontSize, fontSizes, terminalFonts, terminalThemes, useTerminalPrefs } from '../../lib/terminal-prefs'
 import type { TerminalFont, TerminalPrefs, TerminalTheme } from '../../lib/terminal-prefs'
-import { Drawer, EmptyState, Field, Modal, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
+import { Drawer, EmptyState, Field, Menu, Modal, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
 import type { TerminalEvent, TerminalHandle, TreeNode } from '../../ui'
 import { ConnectWithClient } from './connect'
 import { FAV, groupTree, setFavourite } from './machines'
@@ -53,6 +53,9 @@ export function TerminalWorkspace() {
   const [split, setSplit] = useState(false)
   const [panes, setPanes] = useState<[number, number]>([0, 0]) // the tabs left and right while split; 0: none
   const [broadcast, setBroadcast] = useState(false)
+  // the tree of machines beside the tabs: hidden for room with the button before the tabs, and on a
+  // narrow screen as soon as a tab opens
+  const [tree, setTree] = useState(true)
   const handles = useRef(new Map<number, TerminalHandle>())
   const tabsRef = useRef<Tab[]>([])
   tabsRef.current = tabs
@@ -107,6 +110,7 @@ export function TerminalWorkspace() {
     const id = nextTab++
     setTabs(ts => [...ts, { id, machine, account: acc, key: 0, event: { status: 'connecting' } }])
     show(id)
+    if (window.matchMedia('(max-width: 900px)').matches) setTree(false)
   }
 
   // refocus puts the keyboard back in the terminal in focus after a toolbar button took it.
@@ -157,14 +161,15 @@ export function TerminalWorkspace() {
     try {
       const text = await navigator.clipboard.readText()
       if (current) handles.current.get(current.id)?.paste(text)
+      refocus()
     } catch {
       toast(t('The browser did not let Beacon read the clipboard; paste with Ctrl+Shift+V or the context menu.'), 'info')
     }
   }
 
   return (
-    <div className="terminal-workspace">
-      <aside className="terminal-tree" aria-label={t('Machines you may open a shell on')}>
+    <div className={'terminal-workspace' + (tree ? '' : ' no-tree')}>
+      <aside className="terminal-tree" id="terminal-tree" aria-label={t('Machines you may open a shell on')}>
         <h1>{t('Terminal')}</h1>
         {list.data && reachable.length === 0
           ? <p className="muted-text">{t('You may use no machine. An access rule gives you one.')}</p>
@@ -172,8 +177,13 @@ export function TerminalWorkspace() {
       </aside>
       <section className="terminal-main">
         <div className="terminal-tabs" role="tablist" aria-label={t('Open sessions')}>
+          <button type="button" className="button btn-sm icon-only terminal-tree-toggle" aria-controls="terminal-tree" aria-expanded={tree}
+            aria-label={tree ? t('Hide the machines') : t('Show the machines')} title={tree ? t('Hide the machines') : t('Show the machines')} onClick={() => setTree(x => !x)}>
+            <Icon name={tree ? 'chevron-left' : 'server'} size="xs" />
+          </button>
           {tabs.map(x => (
             <div key={x.id} role="tab" aria-selected={x.id === active} tabIndex={0} className={'terminal-tab ' + x.event.status} onClick={() => show(x.id)}
+              onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(x.id) } }}
               onKeyDown={e => { if (e.key === 'Enter') show(x.id) }}>
               <span className={'dot ' + x.event.status} aria-hidden="true" />
               <span>{x.machine}</span><small>{isTelnet(byName.get(x.machine)) ? 'Telnet' : x.account}</small>
@@ -194,28 +204,28 @@ export function TerminalWorkspace() {
                 </label>
               )}
             <span className={'pill-status ' + (current.event.status === 'connected' ? 'success' : current.event.status === 'error' ? 'danger' : 'neutral')}>{statusText(current.event)}</span>
-            {current.event.sessionId && <a href={href('/sessions/' + enc(current.event.sessionId))} className="muted-text">{current.event.sessionId}</a>}
+            {current.event.sessionId && <a href={href('/sessions/' + enc(current.event.sessionId))} className="muted-text terminal-session" title={current.event.sessionId}>{current.event.sessionId}</a>}
             <span className="toolbar-gap" />
             <form className="terminal-find" onSubmit={(e: FormEvent) => { e.preventDefault(); handles.current.get(current.id)?.findNext(find) }}>
               <input type="search" value={find} placeholder={t('Find')} aria-label={t('Find in the terminal')} onChange={e => setFind(e.target.value)} />
             </form>
-            <button type="button" className="button btn-sm" onClick={() => void paste()} title={t('Paste')}><Icon name="copy" size="xs" /><span>{t('Paste')}</span></button>
-            <button type="button" className="button btn-sm" aria-pressed={split} onClick={() => { toggleSplit(); refocus() }}><Icon name="layout-dashboard" size="xs" /><span>{t('Side by side')}</span></button>
-            <button type="button" className="button btn-sm" aria-pressed={broadcast} onClick={() => { setBroadcast(b => !b); refocus() }} disabled={!broadcast && tabs.length < 2}>
-              <Icon name="radio-tower" size="xs" /><span>{t('Type in all tabs')}</span>
-            </button>
-            <span className="toolbar-group">
+            <span className="toolbar-group terminal-font">
               <button type="button" className="button btn-sm icon-only" aria-label={t('Smaller text')} onClick={() => keep({ ...prefs, font_size: Math.max(fontSizes.min, fontSize - 1) })}><Icon name="minus" size="xs" /></button>
               <span className="font-size" aria-live="polite">{fontSize}</span>
               <button type="button" className="button btn-sm icon-only" aria-label={t('Larger text')} onClick={() => keep({ ...prefs, font_size: Math.min(fontSizes.max, fontSize + 1) })}><Icon name="plus" size="xs" /></button>
-              <button type="button" className="button btn-sm icon-only" aria-label={t('Terminal appearance')} title={t('Terminal appearance')} onClick={() => setAppearance(true)}><Icon name="sliders" size="xs" /></button>
             </span>
             <button type="button" className="button btn-sm" onClick={() => update(current.id, { key: current.key + 1, event: { status: 'connecting' } })}><Icon name="refresh-cw" size="xs" /><span>{t('Reconnect')}</span></button>
             {!currentTelnet && <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>}
-            {me.kind === 'person' && <button type="button" className="button btn-sm" onClick={() => setConnecting(true)}><Icon name="key-round" size="xs" /><span>{t('Connect with your own client')}</span></button>}
             {current.event.status === 'connected' && current.event.sessionId && (
               <ShareControls id={current.event.sessionId} owner={me.username ? 'user:' + me.username : ''} participants={current.event.participants ?? []} compact />
             )}
+            <Menu label={t('More for this terminal')} items={[
+              { label: t('Paste'), icon: 'copy', onSelect: () => void paste() },
+              { label: split ? t('One tab at a time') : t('Side by side'), icon: 'layout-dashboard', onSelect: () => { toggleSplit(); refocus() } },
+              { label: broadcast ? t('Stop typing in all tabs') : t('Type in all tabs'), icon: 'radio-tower', disabled: !broadcast && tabs.length < 2, onSelect: () => { setBroadcast(b => !b); refocus() } },
+              { label: t('Terminal appearance'), icon: 'sliders', onSelect: () => setAppearance(true) },
+              ...(me.kind === 'person' ? [{ label: t('Connect with your own client'), icon: 'key-round', onSelect: () => setConnecting(true) }] : []),
+            ]} />
           </div>
         )}
         {broadcast && (
@@ -230,6 +240,12 @@ export function TerminalWorkspace() {
             <Icon name="circle-alert" size="xs" />
             <span>{current.event.error.text}</span>
             {current.event.error.code && <code className="mono-text">{current.event.error.code}</code>}
+          </div>
+        )}
+        {current?.event.status === 'closed' && (
+          <div className="terminal-banner info" role="status">
+            <Icon name="info" size="xs" />
+            <span>{t('The session has ended. Press Enter in the terminal, or Reconnect, to open a new one.')}</span>
           </div>
         )}
         <div className={'terminal-stage' + (split ? ' split' : '')}>
@@ -248,7 +264,12 @@ export function TerminalWorkspace() {
                   label={isTelnet(byName.get(x.machine)) ? t('Telnet terminal on {name}', { name: x.machine }) : t('SSH terminal on {name}', { name: x.machine })}
                   failedText={t('The browser terminal could not open a session on the machine')}
                   onEvent={e => update(x.id, { event: ended(e) })}
-                  onInput={text => typed(x.id, text)}
+                  onInput={text => {
+                    // Enter in a tab whose session ended opens a new one there, as Reconnect does
+                    const tab = tabsRef.current.find(y => y.id === x.id)
+                    if (tab?.event.status === 'closed' && text === '\r') update(x.id, { key: tab.key + 1, event: { status: 'connecting' } })
+                    else typed(x.id, text)
+                  }}
                   onHandle={h => { if (h) handles.current.set(x.id, h); else handles.current.delete(x.id) }} />
               </div>
             )
@@ -309,14 +330,47 @@ function join(dir: string, name: string): string {
   return (dir.endsWith('/') ? dir : dir + '/') + name
 }
 
-// FileManager browses a machine's files over SFTP as an account: open directories, download, upload,
-// make a directory, rename and remove; each is a file transfer on record.
+// putFile writes body to a file of a machine (PUT …/files/content) and reports how much went up; abort
+// stops it. It resolves when the machine has it, and rejects with what Beacon said.
+function putFile(url: string, body: Blob, progress: (sent: number) => void, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest()
+    x.open('PUT', url)
+    x.withCredentials = true
+    x.setRequestHeader('X-CSRF-Token', csrf())
+    x.setRequestHeader('Content-Type', 'application/octet-stream')
+    x.upload.onprogress = e => progress(e.loaded)
+    x.onload = () => {
+      if (x.status >= 200 && x.status < 300) return resolve()
+      let text = x.statusText
+      try { text = (JSON.parse(x.responseText) as { error?: string }).error ?? text } catch { /* not JSON */ }
+      reject(new Error(text))
+    }
+    x.onerror = () => reject(new Error(x.statusText || 'network error'))
+    x.onabort = () => reject(new DOMException('aborted', 'AbortError'))
+    signal.addEventListener('abort', () => x.abort())
+    x.send(body)
+  })
+}
+
+type Sending = { name: string; size: number; sent: number }
+
+const editable = 1 << 20 // the largest file the editor opens
+
+// FileManager browses a machine's files over SFTP as an account: open directories, download, upload
+// (several files at once, chosen or dropped, each with its progress), edit a text file, make a directory,
+// rename and remove; each is a file transfer on record, and a file edited keeps its diff.
 function FileManager({ machine, account, onClose }: { machine: string; account: string; onClose: () => void }) {
   const { t, format } = useI18n()
   const [path, setPath] = useState('')
   const [listing, setListing] = useState<Listing | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [sending, setSending] = useState<Sending | null>(null)
+  const [queued, setQueued] = useState(0)
+  const [dropping, setDropping] = useState(false)
+  const [editing, setEditing] = useState<string | null>(null) // the file open in the editor
+  const stop = useRef<AbortController | null>(null)
   const [confirm, confirmDialog] = useConfirm()
   const [ask, askDialog] = useAsk()
   const upload = useRef<HTMLInputElement>(null)
@@ -346,71 +400,179 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
       toast(errorText(err), 'danger')
     }
   }
-  async function send(file: File) {
-    setBusy(true)
+  // send uploads the files one after another into the directory shown, each with its progress, until one
+  // fails or the person cancels.
+  async function send(files: File[]) {
+    if (files.length === 0 || stop.current) return
+    const dir = path
+    const ctl = new AbortController()
+    stop.current = ctl
+    let done = 0
     try {
-      const r = await fetch(apiURL(base + '/content', { path: join(path, file.name), account }), {
-        method: 'PUT', body: file, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf(), 'Content-Type': 'application/octet-stream' },
-      })
-      if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? r.statusText)
-      toast(t('Uploaded {name}', { name: file.name }))
-      await load(path)
+      for (const [i, file] of files.entries()) {
+        setQueued(files.length - i - 1)
+        setSending({ name: file.name, size: file.size, sent: 0 })
+        await putFile(apiURL(base + '/content', { path: join(dir, file.name), account }), file,
+          sent => setSending({ name: file.name, size: file.size, sent }), ctl.signal)
+        done++
+      }
+      toast(files.length === 1 ? t('Uploaded {name}', { name: files[0].name }) : t('Uploaded {count} files', { count: done }))
     } catch (err) {
-      toast(errorText(err), 'danger')
+      toast(ctl.signal.aborted ? t('Upload cancelled; {count} files uploaded before it', { count: done }) : errorText(err), ctl.signal.aborted ? 'info' : 'danger')
+    } finally {
+      stop.current = null
+      setSending(null)
+      setQueued(0)
+      await load(dir)
+    }
+  }
+  const parent = path.replace(/\/[^/]+\/?$/, '') || '/'
+  const dragging = (e: DragEvent) => e.dataTransfer.types.includes('Files')
+  return (
+    <Drawer open wide title={t('Files on {name}', { name: machine })} subtitle={t('As {account}; every file moved is on record.', { account })} onClose={onClose}>
+      <div className={'file-drop' + (dropping ? ' over' : '')}
+        onDragOver={e => { if (!dragging(e)) return; e.preventDefault(); setDropping(true) }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false) }}
+        onDrop={e => { if (!dragging(e)) return; e.preventDefault(); setDropping(false); void send([...e.dataTransfer.files]) }}>
+        <div className="file-toolbar">
+          <form onSubmit={e => { e.preventDefault(); void load(path) }} className="file-path">
+            <button type="button" className="button btn-sm icon-only" aria-label={t('Up')} onClick={() => void load(parent)} disabled={path === '/'}><Icon name="arrow-up" size="xs" /></button>
+            <input value={path} aria-label={t('Path')} spellCheck={false} onChange={e => setPath(e.target.value)} />
+            <button type="submit" className="button btn-sm icon-only" aria-label={t('Refresh')} title={t('Refresh')} disabled={busy}><Icon name="refresh-cw" size="xs" /></button>
+          </form>
+          <button type="button" className="button btn-sm" onClick={async () => {
+            const name = await ask({ title: t('New directory'), label: t('Name of the new directory'), confirmLabel: t('New directory') })
+            if (name) void op({ op: 'mkdir', path: join(path, name) }, t('Directory {name} made', { name }))
+          }}><Icon name="plus" size="xs" /><span>{t('New directory')}</span></button>
+          <button type="button" className="button btn-sm" onClick={() => upload.current?.click()} disabled={!!sending} title={t('Or drop files here')}><Icon name="upload" size="xs" /><span>{t('Upload')}</span></button>
+          <input ref={upload} type="file" multiple hidden onChange={e => { void send([...(e.target.files ?? [])]); e.target.value = '' }} />
+        </div>
+        {sending && (
+          <div className="file-progress" role="status">
+            <span className="file-progress-name">{t('Uploading {name}', { name: sending.name })}{queued > 0 ? ' · ' + t('{count} more to go', { count: queued }) : ''}</span>
+            <progress max={sending.size || 1} value={sending.sent} />
+            <span className="muted-text">{size(sending.sent)} / {size(sending.size)}</span>
+            <button type="button" className="button btn-sm" onClick={() => stop.current?.abort()}>{t('Cancel')}</button>
+          </div>
+        )}
+        {dropping && <p className="file-drop-hint">{t('Drop the files to upload them to {path}', { path })}</p>}
+        {error && <p className="operation-error" role="alert">{error}</p>}
+        <table className="mini-table file-table">
+          <thead><tr><th>{t('Name')}</th><th>{t('Size')}</th><th className="file-wide">{t('Modified')}</th><th className="file-wide">{t('Permissions')}</th><th /></tr></thead>
+          <tbody>
+            {(listing?.entries ?? []).map(f => (
+              <tr key={f.name}>
+                <td>
+                  {f.type === 'dir'
+                    ? <button type="button" className="link-button" onClick={() => void load(join(path, f.name))}><Icon name="folder" size="xs" /> {f.name}</button>
+                    : f.type === 'file' && f.size <= editable
+                      ? <button type="button" className="link-button" title={t('Edit {name}', { name: f.name })} onClick={() => setEditing(join(path, f.name))}><Icon name="scroll-text" size="xs" /> {f.name}</button>
+                      : <span><Icon name={f.type === 'link' ? 'external-link' : 'scroll-text'} size="xs" /> {f.name}</span>}
+                </td>
+                <td>{f.type === 'dir' ? '' : size(f.size)}</td>
+                <td className="file-wide">{f.modified ? format.dateTime(f.modified) : ''}</td>
+                <td className="file-wide"><code className="mono-text">{f.mode}</code></td>
+                <td className="file-actions">
+                  {f.type === 'file' && <a className="button btn-sm icon-only" aria-label={t('Download {name}', { name: f.name })} title={t('Download {name}', { name: f.name })} href={apiURL(base + '/content', { path: join(path, f.name), account })} download={f.name}><Icon name="download" size="xs" /></a>}
+                  {f.type === 'file' && f.size <= editable && <button type="button" className="button btn-sm icon-only" aria-label={t('Edit {name}', { name: f.name })} title={t('Edit {name}', { name: f.name })} onClick={() => setEditing(join(path, f.name))}><Icon name="file-text" size="xs" /></button>}
+                  <button type="button" className="button btn-sm icon-only" aria-label={t('Rename {name}', { name: f.name })} title={t('Rename {name}', { name: f.name })} onClick={async () => {
+                    const to = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name'), value: f.name })
+                    if (to) void op({ op: 'rename', path: join(path, f.name), to: join(path, to) }, t('{name} renamed', { name: f.name }))
+                  }}><Icon name="edit" size="xs" /></button>
+                  <button type="button" className="button btn-sm icon-only danger" aria-label={t('Delete {name}', { name: f.name })} title={t('Delete {name}', { name: f.name })} onClick={() => confirm({
+                    title: t('Delete {name}?', { name: f.name }),
+                    consequence: f.type === 'dir' ? t('Only an empty directory is deleted.') : t('The file is deleted from the machine; this cannot be undone.'),
+                    confirmLabel: t('Delete'),
+                    run: () => op({ op: 'remove', path: join(path, f.name) }, t('{name} deleted', { name: f.name })),
+                  })}><Icon name="trash" size="xs" /></button>
+                </td>
+              </tr>
+            ))}
+            {listing && listing.entries.length === 0 && <tr><td colSpan={5} className="muted-text">{t('The directory is empty.')}</td></tr>}
+            {!listing && busy && <tr><td colSpan={5} className="muted-text">{t('Loading…')}</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {editing && <FileEditor url={apiURL(base + '/content', { path: editing, account })} path={editing} onClose={() => setEditing(null)} onSaved={() => void load(path)} />}
+      {confirmDialog}
+      {askDialog}
+    </Drawer>
+  )
+}
+
+// FileEditor opens a text file of up to 1 MiB, as its account reads it, and saves it back whole: both are
+// file transfers on record, and the save keeps a diff of what changed. A file with CRLF line ends keeps
+// them. One that is not UTF-8 text is not opened.
+function FileEditor({ url, path, onClose, onSaved }: { url: string; path: string; onClose: () => void; onSaved: () => void }) {
+  const { t } = useI18n()
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  const [text, setText] = useState<string | null>(null)
+  const [first, setFirst] = useState('')
+  const [crlf, setCRLF] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [confirm, confirmDialog] = useConfirm()
+  useEffect(() => {
+    const ctl = new AbortController()
+    void (async () => {
+      try {
+        const r = await fetch(url, { credentials: 'same-origin', signal: ctl.signal })
+        if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error ?? r.statusText)
+        const bytes = new Uint8Array(await r.arrayBuffer())
+        if (bytes.length > editable) throw new Error(t('Only a file of up to 1 MiB opens here; download it instead.'))
+        let s: string
+        try {
+          s = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+        } catch {
+          throw new Error(t('It is not UTF-8 text; download it instead.'))
+        }
+        if (s.includes('\0')) throw new Error(t('It is not UTF-8 text; download it instead.'))
+        setCRLF(s.includes('\r\n'))
+        const plain = s.replace(/\r\n/g, '\n')
+        setFirst(plain)
+        setText(plain)
+      } catch (err) {
+        if (!ctl.signal.aborted) setError(errorText(err))
+      }
+    })()
+    return () => ctl.abort()
+  }, [url])
+  const dirty = text !== null && text !== first
+  function close() {
+    if (!dirty) return onClose()
+    confirm({ title: t('Discard your changes to {name}?', { name }), consequence: t('What you changed is not saved on the machine.'), confirmLabel: t('Discard'), run: onClose })
+  }
+  async function save() {
+    if (text === null) return
+    setBusy(true)
+    setError('')
+    try {
+      await putFile(url, new Blob([crlf ? text.replace(/\n/g, '\r\n') : text]), () => undefined, new AbortController().signal)
+      toast(t('{name} saved', { name }))
+      setFirst(text)
+      onSaved()
+      onClose()
+    } catch (err) {
+      setError(errorText(err))
     } finally {
       setBusy(false)
     }
   }
-  const parent = path.replace(/\/[^/]+\/?$/, '') || '/'
   return (
-    <Drawer open wide title={t('Files on {name}', { name: machine })} subtitle={t('As {account}; every file moved is on record.', { account })} onClose={onClose}>
-      <div className="file-toolbar">
-        <form onSubmit={e => { e.preventDefault(); void load(path) }} className="file-path">
-          <button type="button" className="button btn-sm icon-only" aria-label={t('Up')} onClick={() => void load(parent)} disabled={path === '/'}><Icon name="arrow-up" size="xs" /></button>
-          <input value={path} aria-label={t('Path')} spellCheck={false} onChange={e => setPath(e.target.value)} />
-        </form>
-        <button type="button" className="button btn-sm" onClick={async () => {
-          const name = await ask({ title: t('New directory'), label: t('Name of the new directory'), confirmLabel: t('New directory') })
-          if (name) void op({ op: 'mkdir', path: join(path, name) }, t('Directory {name} made', { name }))
-        }}><Icon name="plus" size="xs" /><span>{t('New directory')}</span></button>
-        <button type="button" className="button btn-sm" onClick={() => upload.current?.click()} disabled={busy}><Icon name="arrow-up" size="xs" /><span>{t('Upload')}</span></button>
-        <input ref={upload} type="file" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void send(f); e.target.value = '' }} />
-      </div>
+    <Modal open wide title={t('Edit {name}', { name })} onClose={close}
+      footer={<>
+        <button type="button" className="button" onClick={close} disabled={busy}>{t('Cancel')}</button>
+        <button type="button" className="button primary" onClick={() => void save()} disabled={busy || !dirty}>{t('Save')}</button>
+      </>}>
+      <p className="muted-text mono-text">{path}</p>
       {error && <p className="operation-error" role="alert">{error}</p>}
-      <table className="mini-table file-table">
-        <thead><tr><th>{t('Name')}</th><th>{t('Size')}</th><th>{t('Modified')}</th><th>{t('Permissions')}</th><th /></tr></thead>
-        <tbody>
-          {(listing?.entries ?? []).map(f => (
-            <tr key={f.name}>
-              <td>
-                {f.type === 'dir'
-                  ? <button type="button" className="link-button" onClick={() => void load(join(path, f.name))}><Icon name="folder" size="xs" /> {f.name}</button>
-                  : <span><Icon name={f.type === 'link' ? 'external-link' : 'scroll-text'} size="xs" /> {f.name}</span>}
-              </td>
-              <td>{f.type === 'dir' ? '' : size(f.size)}</td>
-              <td>{f.modified ? format.dateTime(f.modified) : ''}</td>
-              <td><code className="mono-text">{f.mode}</code></td>
-              <td className="file-actions">
-                {f.type === 'file' && <a className="button btn-sm icon-only" aria-label={t('Download {name}', { name: f.name })} href={apiURL(base + '/content', { path: join(path, f.name), account })} download={f.name}><Icon name="download" size="xs" /></a>}
-                <button type="button" className="button btn-sm icon-only" aria-label={t('Rename {name}', { name: f.name })} onClick={async () => {
-                  const to = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name'), value: f.name })
-                  if (to) void op({ op: 'rename', path: join(path, f.name), to: join(path, to) }, t('{name} renamed', { name: f.name }))
-                }}><Icon name="edit" size="xs" /></button>
-                <button type="button" className="button btn-sm icon-only danger" aria-label={t('Delete {name}', { name: f.name })} onClick={() => confirm({
-                  title: t('Delete {name}?', { name: f.name }),
-                  consequence: f.type === 'dir' ? t('Only an empty directory is deleted.') : t('The file is deleted from the machine; this cannot be undone.'),
-                  confirmLabel: t('Delete'),
-                  run: () => op({ op: 'remove', path: join(path, f.name) }, t('{name} deleted', { name: f.name })),
-                })}><Icon name="trash" size="xs" /></button>
-              </td>
-            </tr>
-          ))}
-          {listing && listing.entries.length === 0 && <tr><td colSpan={5} className="muted-text">{t('The directory is empty.')}</td></tr>}
-          {!listing && busy && <tr><td colSpan={5} className="muted-text">{t('Loading…')}</td></tr>}
-        </tbody>
-      </table>
+      {text === null
+        ? !error && <p className="muted-text">{t('Loading…')}</p>
+        : <textarea className="mono-textarea file-editor" value={text} spellCheck={false} aria-label={t('Edit {name}', { name })}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === 's') { e.preventDefault(); if (dirty) void save() } }} />}
+      <p className="muted-text">{t('Saving writes the whole file back. Its file transfer keeps what changed, as a diff for a text file of up to 256 KiB.')}</p>
       {confirmDialog}
-      {askDialog}
-    </Drawer>
+    </Modal>
   )
 }

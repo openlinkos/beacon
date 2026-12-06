@@ -22,19 +22,23 @@ function kindText(t: (s: string) => string, k: string): string {
   } as Record<string, string>)[k] ?? k
 }
 
+// the kinds of session the list narrows to, as GET /sessions?kind= takes them
+const sessionKinds = ['shell', 'exec', 'sftp', 'forward', 'file', 'kube_exec', 'kube_attach', 'kube_port_forward']
+
 export function SessionsPage() {
   const { t, format } = useI18n()
   const state = useQueryParam('state')
   const machine = useQueryParam('machine')
   const actor = useQueryParam('actor')
+  const kind = useQueryParam('kind')
   const [extra, setExtra] = useState<Session[]>([])
   const [more, setMore] = useState('')
-  const sessions = useResource<{ sessions: Session[]; next: string }>('/sessions', { interval: state === 'live' ? 5_000 : 30_000, query: { state, machine, actor, limit: 100 } })
-  useEffect(() => { setExtra([]); setMore('') }, [state, machine, actor])
+  const sessions = useResource<{ sessions: Session[]; next: string }>('/sessions', { interval: state === 'live' ? 5_000 : 30_000, query: { state, machine, actor, kind, limit: 100 } })
+  useEffect(() => { setExtra([]); setMore('') }, [state, machine, actor, kind])
   const rows = sessions.data ? [...sessions.data.sessions, ...extra] : undefined
   const next = more || sessions.data?.next || ''
   async function loadMore() {
-    const page = await api.get<{ sessions: Session[]; next: string }>('/sessions', { query: { state, machine, actor, limit: 100, before: next } })
+    const page = await api.get<{ sessions: Session[]; next: string }>('/sessions', { query: { state, machine, actor, kind, limit: 100, before: next } })
     setExtra(x => [...x, ...page.sessions])
     setMore(page.next || 'end')
   }
@@ -64,13 +68,17 @@ export function SessionsPage() {
   return (
     <div className="page-stack">
       <PageHeader title={t('Sessions')} subtitle={t('Every shell, command, transfer and tool call on machines, recorded. Live ones can be watched and ended.')}
-        actions={<ExportCSV path="/sessions" query={{ state, machine, actor }} />} />
+        actions={<ExportCSV path="/sessions" query={{ state, machine, actor, kind }} />} />
       <SharedWithMe />
       <DataTable label={t('Sessions')} rows={rows} loading={sessions.loading} error={sessions.error && errorText(sessions.error)} columns={columns}
         rowKey={s => s.id} pageSize={0} searchPlaceholder={t('Search the sessions shown')}
         filters={<>
           {chip('state', 'live', t('Live'), state)}
           {chip('state', 'ended', t('Ended'), state)}
+          <select className="filter-input" value={kind} aria-label={t('Filter by {what}', { what: t('What') })} onChange={e => setQuery({ kind: e.target.value || null })}>
+            <option value="">{t('Every kind')}</option>
+            {sessionKinds.map(k => <option key={k} value={k}>{kindText(t, k)}</option>)}
+          </select>
           <input className="filter-input" type="search" value={machine} placeholder={t('Machine')} aria-label={t('Filter by machine')} onChange={e => setQuery({ machine: e.target.value })} />
           <input className="filter-input" type="search" value={actor} placeholder={t('Who')} aria-label={t('Filter by who')} onChange={e => setQuery({ actor: e.target.value })} />
         </>}
@@ -81,7 +89,10 @@ export function SessionsPage() {
   )
 }
 
-type Player = { dispose?: () => void; seek?: (t: number) => Promise<void> | void; play?: () => void; addEventListener?: (e: string, f: () => void) => void }
+type Player = {
+  dispose?: () => void; seek?: (t: number) => Promise<void> | void; play?: () => void; getCurrentTime?: () => number | Promise<number>
+  addEventListener?: (e: string, f: () => void) => void
+}
 type PlayerLib = { create: (src: string, el: HTMLElement, options: object) => Player }
 let playerLib: Promise<PlayerLib> | undefined
 
@@ -104,31 +115,52 @@ function loadPlayer(): Promise<PlayerLib> {
   return playerLib
 }
 
-// Replay plays a recording; seek moves it to a second.
+const speeds = [0.5, 1, 2, 4, 8]
+
+// Replay plays a recording at the speed chosen; seek moves it to a second. A new speed starts the player
+// again where it was, playing.
 function Replay({ src, onPlayer }: { src: string; onPlayer: (p: Player | null) => void }) {
   const { t } = useI18n()
   const el = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
+  const [speed, setSpeed] = useState(1)
+  const current = useRef<Player | null>(null)
+  const resume = useRef(0) // seconds into the recording where a new speed goes on
   useEffect(() => {
     let gone = false
     let player: Player | undefined
     const box = el.current
     loadPlayer().then(lib => {
       if (gone || !box) return
-      player = lib.create(src, box, { fit: 'width', preload: true, idleTimeLimit: 2, controls: true, poster: 'npt:0:1' })
+      const from = resume.current ? { startAt: resume.current, autoPlay: true } : {}
+      player = lib.create(src, box, { fit: 'width', preload: true, idleTimeLimit: 2, controls: true, poster: 'npt:0:1', speed, ...from })
       player.addEventListener?.('error', () => { if (!gone) setFailed(true) })
+      current.current = player
       onPlayer(player)
     }).catch(() => { if (!gone) setFailed(true) })
     return () => {
       gone = true
+      current.current = null
       onPlayer(null)
       player?.dispose?.()
       box?.replaceChildren()
     }
-  }, [src])
+  }, [src, speed])
+  async function changeSpeed(next: number) {
+    resume.current = Number(await current.current?.getCurrentTime?.()) || 0
+    setSpeed(next)
+  }
   return (
     <div className="replay-theatre">
       <div className="replay" ref={el} />
+      <div className="replay-bar">
+        <label>
+          <span>{t('Speed')}</span>
+          <select value={speed} onChange={e => void changeSpeed(Number(e.target.value))}>
+            {speeds.map(s => <option key={s} value={s}>{s}×</option>)}
+          </select>
+        </label>
+      </div>
       {failed && <p className="operation-error" role="alert">{t('The recording could not be played.')}</p>}
     </div>
   )
@@ -223,6 +255,7 @@ export function SessionPage({ id }: { id: string }) {
   const commands = useResource<{ commands: SessionCommand[] }>('/sessions/' + enc(id) + '/commands')
   const transfers = useResource<{ transfers: TransferRecord[] }>('/sessions/' + enc(id) + '/transfers')
   const player = useRef<Player | null>(null)
+  const [find, setFind] = useState('')
   const s = session.data
   if (session.error) return <div className="page-stack"><PageHeader title={t('Session')} /><EmptyState icon="search" title={t('There is no session {id} you may see.', { id })}>{errorText(session.error)}</EmptyState></div>
   if (!s) return <div className="page-stack"><PageHeader title={t('Session')} /><p className="muted-text">{t('Loading…')}</p></div>
@@ -233,6 +266,9 @@ export function SessionPage({ id }: { id: string }) {
   const replayable = !s.live && s.recording_state !== 'metadata_only' && s.recording_available !== false
   // MongoDB's and Redis's sessions hold commands, not SQL statements
   const sqlEngine = s.database?.kind !== 'mongodb' && s.database?.kind !== 'redis'
+  const all = commands.data?.commands ?? []
+  const needle = find.trim().toLowerCase()
+  const shown = needle ? all.filter(c => c.command.toLowerCase().includes(needle)) : all
   return (
     <div className="page-stack">
       <PageHeader title={s.machine + (s.account ? ' · ' + s.account : '')} subtitle={s.agent + ' · ' + kindText(t, s.kind) + (s.command ? ': ' + s.command : '')}
@@ -281,9 +317,15 @@ export function SessionPage({ id }: { id: string }) {
         </div>
         <aside className="session-side">
           <section className="drawer-section">
-            <header><h3>{s.database && sqlEngine ? t('SQL statements') : t('Commands')}</h3></header>
+            <header>
+              <h3>{s.database && sqlEngine ? t('SQL statements') : t('Commands')}</h3>
+              {needle && <small className="muted-text">{t('{shown} of {count}', { shown: shown.length, count: all.length })}</small>}
+            </header>
+            {all.length > 1 && (
+              <input className="command-find" type="search" value={find} placeholder={t('Find a command')} aria-label={t('Find a command')} onChange={e => setFind(e.target.value)} />
+            )}
             <ol className="command-list">
-              {(commands.data?.commands ?? []).map((c, i) => c.kind === 'sql' ? (
+              {shown.map((c, i) => c.kind === 'sql' ? (
                 <li key={i} className="sql">
                   <span className="tag-list">
                     <span className="offset">{format.duration(Math.round(c.offset * 1000))}</span>
@@ -303,6 +345,7 @@ export function SessionPage({ id }: { id: string }) {
                 </li>
               ))}
               {commands.data?.commands.length === 0 && <li className="muted-text">{s.database && sqlEngine ? t('No SQL statements recorded.') : t('No commands recorded.')}</li>}
+              {all.length > 0 && shown.length === 0 && <li className="muted-text">{t('Nothing matches the search.')}</li>}
             </ol>
           </section>
           {(transfers.data?.transfers.length ?? 0) > 0 && (

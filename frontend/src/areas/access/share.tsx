@@ -136,7 +136,7 @@ function ShareDialog({ id, owner, onClose, onShared }: { id: string; owner: stri
 
 // SessionPeople is who is in a shared session and what it is shared with, in a popover: the session's
 // own person, or a person who may end it, removes someone or ends a share.
-function SessionPeople({ id, participants, refresh }: { id: string; participants: TerminalPerson[] | Participant[]; refresh: number }) {
+function SessionPeople({ id, participants, refresh, compact }: { id: string; participants: TerminalPerson[] | Participant[]; refresh: number; compact?: boolean }) {
   const { t, format } = useI18n()
   const [open, setOpen] = useState(false)
   const [data, setData] = useState<{ shares: SessionShare[]; participants: Participant[] } | null>(null)
@@ -166,9 +166,9 @@ function SessionPeople({ id, participants, refresh }: { id: string; participants
   const shares = data?.shares ?? []
   return (
     <div className="menu" ref={root}>
-      <button type="button" className="button btn-sm" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}
-        title={t('Who is in this session')}>
-        <Icon name="users" size="xs" /><span>{people.length > 0 ? t('{count} joined', { count: people.length }) : t('Shares')}</span>
+      <button type="button" className={'button btn-sm' + (compact && people.length === 0 ? ' icon-only' : '')} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(o => !o)}
+        title={t('Who is in this session')} aria-label={compact && people.length === 0 ? t('Who is in this session') : undefined}>
+        <Icon name="users" size="xs" />{(!compact || people.length > 0) && <span>{people.length > 0 ? t('{count} joined', { count: people.length }) : t('Shares')}</span>}
       </button>
       {open && (
         <div className="menu-list share-popover" role="dialog" aria-label={t('Who is in this session')}>
@@ -229,7 +229,7 @@ export function ShareControls({ id, owner, participants, compact }: { id: string
   return (
     <>
       <button type="button" className={'button' + (compact ? ' btn-sm' : '')} onClick={() => setOpen(true)}><Icon name="user-plus" size="xs" /><span>{t('Share')}</span></button>
-      <SessionPeople id={id} participants={participants} refresh={refresh} />
+      <SessionPeople id={id} participants={participants} refresh={refresh} compact={compact} />
       {open && <ShareDialog id={id} owner={owner} onClose={() => setOpen(false)} onShared={() => setRefresh(n => n + 1)} />}
     </>
   )
