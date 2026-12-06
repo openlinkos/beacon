@@ -14,7 +14,7 @@ import type { Column, MenuItem } from '../../ui'
 import { ExportBundle, TimelineView } from '../platform/timeline'
 import { LocationTable } from './monitors'
 import type { LocationResult } from './monitors'
-import { Chips, reasonText, Screenshots, severityTone, severityWords, useLocations } from './shared'
+import { Chips, locationName, reasonText, Screenshots, severityTone, severityWords, useLocations } from './shared'
 import type { Screenshot } from './shared'
 
 type Ack = { by: string; via: string; note?: string; at: string; kind?: string; from?: string }
@@ -361,6 +361,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   const d = useResource<Detail>('/alerts/' + encodeURIComponent(id), { interval: 15_000 })
   const [silencing, setSilencing] = useState(false)
   const [takingOver, setTakingOver] = useState(false)
+  const { locations } = useLocations()
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [confirm, confirmDialog] = useConfirm()
@@ -541,15 +542,15 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
                 <tbody>
                   {results.map((r, i) => (
                     <tr key={i}>
-                      <td><strong>{r.location}</strong>{r.service && <small className="muted-text"> {r.service}</small>}</td>
+                      <td><strong>{locationName(locations, r.location)}</strong>{r.service && <small className="muted-text"> {r.service}</small>}</td>
                       <td>
                         <span className="mon-pill" data-tone={r.ok ? 'success' : r.stale ? 'neutral' : 'danger'}>
                           {r.ok ? t('Passing') : r.stale ? t('No recent result') : t('Failing')}
                         </span>
                       </td>
-                      <td>{r.ok ? '–' : <>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</>}</td>
-                      <td>{r.failing_since ? format.dateTime(r.failing_since) : '–'}</td>
-                      <td>{r.duration_seconds !== undefined ? format.number(Math.round(r.duration_seconds * 1000)) + ' ms' : '–'}</td>
+                      <td data-label={r.ok || !r.reason ? t('Why') : undefined}>{r.ok ? '–' : <>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</>}</td>
+                      <td data-label={t('Failing since')}>{r.failing_since ? format.dateTime(r.failing_since) : '–'}</td>
+                      <td data-label={t('Response')}>{r.duration_seconds !== undefined ? format.number(Math.round(r.duration_seconds * 1000)) + ' ms' : '–'}</td>
                     </tr>
                   ))}
                 </tbody>

@@ -334,6 +334,9 @@ export function beatStatus(b: Beat): BeatStatus {
       return b.status
     case 'degraded':
       return 'pending'
+    case 'paused': // the change to paused passes, but is no check
+    case 'unknown':
+      return 'unknown'
   }
   return b.ok ? 'up' : 'unknown'
 }
@@ -378,7 +381,7 @@ const reasonWords: Record<string, string> = {
   tls: msg('TLS handshake failed'),
   not_ssl: msg('Not served over TLS'),
   http_status: msg('Unexpected HTTP status'),
-  body: msg('Body did not match'),
+  body: msg('Keyword not found'),
   keyword: msg('Keyword check failed'),
   json_query: msg('JSON query did not match'),
   no_push: msg('No push received'),
