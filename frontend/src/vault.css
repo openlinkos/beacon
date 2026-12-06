@@ -116,6 +116,7 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .vault-value-actions { display: flex; align-items: center; gap: 2px; flex: none; }
 .vault-input-with[data-dropping] input { outline: 2px dashed var(--accent); outline-offset: 1px; }
 .vault-passkey { display: flex; flex-direction: column; gap: 1px; }
+.vault-passkey-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .vault-passkey small { color: var(--muted); font-size: 12px; }
 .vault-totp { font-size: 18px !important; letter-spacing: 0.08em; color: var(--accent); }
 .vault-countdown { position: relative; display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; font-size: 10.5px; color: var(--muted); }
