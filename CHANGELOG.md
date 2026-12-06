@@ -7,6 +7,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 #### Fixed
 
 - A `dns` monitor asks for its name as written. The probe's resolver appended its search domains (`search` in `/etc/resolv.conf`, or the host's own domain) to a name that did not resolve and asked again, so a name that does not exist passed when `name.<domain>` resolved, under a wildcard for one.
+- The response-time chart showed its last point at the end of the step it averages, up to 15 minutes (an hour over 7 days) in the future; it is shown now.
 
 ## 0.3.0
 

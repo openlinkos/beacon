@@ -542,11 +542,12 @@ func (s *Service) Stats(ctx context.Context, id, rng string) (monitor.Stats, Res
 	if s.Eval != nil {
 		st = s.Eval.Stats(m)
 	}
-	to := s.now().Truncate(r.Step).Add(r.Step)
+	now := s.now()
+	to := now.Truncate(r.Step).Add(r.Step)
 	out := ResponseTimes{Range: rng, From: to.Add(-r.Span), To: to, StepSeconds: int(r.Step.Seconds()), Series: []bridge.LatencySeries{}}
 	if s.Bridge != nil && m.Probes() {
 		if series, ok := s.Bridge.MonitorLatency(ctx, id, out.From, to, r.Step); ok {
-			out.Source, out.Series = "victoriametrics", series
+			out.Source, out.Series = "victoriametrics", upToNow(series, now)
 			return st, out, nil
 		}
 	}
@@ -571,6 +572,19 @@ func (s *Service) Stats(ctx context.Context, id, rng string) (monitor.Stats, Res
 		}
 	}
 	return st, out, nil
+}
+
+// upToNow puts the points of the last step, which ends after now, at now. Each point is the average of
+// the step before its time, so the last one holds the checks so far; a chart showing it at the end of
+// its step would show a time still to come.
+func upToNow(series []bridge.LatencySeries, now time.Time) []bridge.LatencySeries {
+	limit := float64(now.Unix())
+	for i := range series {
+		for j := range series[i].Points {
+			series[i].Points[j][0] = min(series[i].Points[j][0], limit)
+		}
+	}
+	return series
 }
 
 // Tags are the tags with their colours, and how many monitors carry each; a tag a monitor carries
