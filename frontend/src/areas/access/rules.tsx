@@ -10,7 +10,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { enc, ruleTitle, subjectKey } from './types'
-import type { AccessRule, Cluster, MachineGroup, MachineList, MachineSelector, Subject } from './types'
+import type { AccessRule, Cluster, Database, MachineGroup, MachineList, MachineSelector, Subject } from './types'
 
 type Person = { username: string; display_name: string }
 type Agent = { name: string; owner: string }
@@ -50,6 +50,12 @@ function clusterText(r: AccessRule, paths: Map<string, string>, t: (s: string) =
   return [...(sel.all ? [t('All clusters')] : []), ...selectorText({ ...sel, all: false }, paths, t)]
 }
 
+// databasesText says the databases a rule selects, as clusterText says its clusters.
+function databasesText(r: AccessRule, paths: Map<string, string>, t: (s: string) => string): string[] {
+  const sel = r.databases ?? {}
+  return [...(sel.all ? [t('All databases')] : []), ...selectorText({ ...sel, all: false }, paths, t)]
+}
+
 const stateTone: Record<string, string> ={ active: 'success', scheduled: 'info', expired: 'neutral', disabled: 'neutral' }
 
 export function AccessRulesPage() {
@@ -75,6 +81,10 @@ export function AccessRulesPage() {
     {
       key: 'clusters', header: t('Clusters'), phone: false, value: r => clusterText(r, paths, t).join(' '),
       render: r => clusterText(r, paths, t).length ? <span className="tag-list">{clusterText(r, paths, t).map(x => <Tag key={x} name={x} />)}</span> : <span className="muted-text">—</span>,
+    },
+    {
+      key: 'databases', header: t('Databases'), phone: false, value: r => databasesText(r, paths, t).join(' '),
+      render: r => databasesText(r, paths, t).length ? <span className="tag-list">{databasesText(r, paths, t).map(x => <Tag key={x} name={x} />)}</span> : <span className="muted-text">—</span>,
     },
     { key: 'accounts', header: t('As'), phone: false, value: r => (r.accounts ?? []).join(' '), render: r => r.accounts?.length ? r.accounts.join(', ') : <span className="muted-text">{t('Every account')}</span> },
     {
@@ -137,12 +147,14 @@ function SubjectsPicker({ value, onChange }: { value: Subject[]; onChange: (v: S
   )
 }
 
-// SelectorPicker picks machines, or with clusters Kubernetes clusters, as rules select them.
-function SelectorPicker({ value, onChange, allLabel, clusters }: { value: MachineSelector; onChange: (v: MachineSelector) => void; allLabel: string; clusters?: boolean }) {
+// SelectorPicker picks machines, or with clusters Kubernetes clusters, or with databases databases, as
+// rules select them.
+function SelectorPicker({ value, onChange, allLabel, clusters, databases }: { value: MachineSelector; onChange: (v: MachineSelector) => void; allLabel: string; clusters?: boolean; databases?: boolean }) {
   const { t } = useI18n()
-  const machineList = useResource<MachineList>(clusters ? null : '/machines')
+  const machineList = useResource<MachineList>(clusters || databases ? null : '/machines')
   const clusterList = useResource<{ clusters: Cluster[] }>(clusters ? '/kubernetes/clusters' : null)
-  const targets: { name: string; critical?: boolean }[] = clusters ? clusterList.data?.clusters ?? [] : machineList.data?.machines ?? []
+  const databaseList = useResource<{ databases: Database[] }>(databases ? '/databases' : null)
+  const targets: { name: string; critical?: boolean }[] = databases ? databaseList.data?.databases ?? [] : clusters ? clusterList.data?.clusters ?? [] : machineList.data?.machines ?? []
   const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')
   const [label, setLabel] = useState('')
   const toggle = (list: string[] | undefined, x: string, on: boolean) => on ? [...(list ?? []), x] : (list ?? []).filter(y => y !== x)
@@ -150,7 +162,7 @@ function SelectorPicker({ value, onChange, allLabel, clusters }: { value: Machin
     <div className="row-editor">
       <label className="check-line"><input type="checkbox" checked={!!value.all} onChange={e => onChange({ ...value, all: e.target.checked })} /> {allLabel}</label>
       <details open={!value.all}>
-        <summary>{clusters ? t('Or choose machine groups, clusters and labels') : t('Or choose machine groups, machines and labels')}</summary>
+        <summary>{databases ? t('Or choose machine groups, databases and labels') : clusters ? t('Or choose machine groups, clusters and labels') : t('Or choose machine groups, machines and labels')}</summary>
         <div className="picker-columns">
           <div>
             <h4>{t('Machine groups')}</h4>
@@ -160,7 +172,7 @@ function SelectorPicker({ value, onChange, allLabel, clusters }: { value: Machin
             </ul>
           </div>
           <div>
-            <h4>{clusters ? t('Clusters') : t('Machines')}</h4>
+            <h4>{databases ? t('Databases') : clusters ? t('Clusters') : t('Machines')}</h4>
             <ul className="member-list">
               {targets.map(m => <li key={m.name}><label><input type="checkbox" checked={!!value.names?.includes(m.name)} onChange={e => onChange({ ...value, names: toggle(value.names, m.name, e.target.checked) })} /> {m.name}{m.critical && <span className="pill-status warning">{t('Core')}</span>}</label></li>)}
             </ul>
@@ -193,6 +205,8 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
   const [subjects, setSubjects] = useState<Subject[]>(rule?.subjects ?? [])
   const [machines, setMachines] = useState<MachineSelector>(rule?.machines ?? {})
   const [clusters, setClusters] = useState<MachineSelector>(rule?.clusters ?? {})
+  const [databases, setDatabases] = useState<MachineSelector>(rule?.databases ?? {})
+  const [databaseAccounts, setDatabaseAccounts] = useState((rule?.database_accounts ?? []).join(', '))
   const [accounts, setAccounts] = useState((rule?.accounts ?? []).join(', '))
   const [from, setFrom] = useState(localInput(rule?.valid_from))
   const [until, setUntil] = useState(localInput(rule?.valid_until))
@@ -207,6 +221,7 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
     const body = {
       name, description, subjects, machines, clusters, enabled,
       accounts: accounts.split(',').map(a => a.trim()).filter(Boolean),
+      databases, database_accounts: databaseAccounts.split(',').map(a => a.trim()).filter(Boolean),
       valid_from: from ? new Date(from).toISOString() : '', valid_until: until ? new Date(until).toISOString() : '',
       if_version: rule?.version ?? 0,
     }
@@ -247,6 +262,10 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
           <Field label={t('Kubernetes clusters')} help={t('Who the rule names uses these clusters through Beacon with kubectl; what they may do in a cluster is its own RBAC.')}>
             <SelectorPicker clusters value={clusters} onChange={setClusters} allLabel={t('All clusters, clusters added later included')} />
           </Field>
+          <Field label={t('Databases')} help={t('Who the rule names uses these databases through Beacon: their own client through the SSH channel, run_command and this console; Beacon signs in with the login it keeps.')}>
+            <SelectorPicker databases value={databases} onChange={setDatabases} allLabel={t('All databases, databases added later included')} />
+          </Field>
+          <Field label={t('Database accounts')} htmlFor="ar-db-accounts" help={t('Comma-separated; empty for every account of the databases.')}><input id="ar-db-accounts" value={databaseAccounts} spellCheck={false} placeholder="app, readonly" onChange={e => setDatabaseAccounts(e.target.value)} /></Field>
           <div className="field-pair">
             <Field label={t('Valid from')} htmlFor="ar-from"><input id="ar-from" type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} /></Field>
             <Field label={t('Valid until')} htmlFor="ar-until"><input id="ar-until" type="datetime-local" value={until} onChange={e => setUntil(e.target.value)} /></Field>

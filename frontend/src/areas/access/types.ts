@@ -33,6 +33,54 @@ export type KubeRequest = {
   error?: string; body?: unknown; body_omitted?: string
 }
 
+// Database is a PostgreSQL or MySQL server whose logins Beacon keeps (never shown: each account says only
+// whether one is kept, when and by whom). use: whether the reader may use it now, as an account whose use
+// is set; forward, the ssh command that forwards a local port to it for the reader's own client.
+export type DatabaseAccount = { name: string; note?: string; login_set: boolean; login_set_at?: string; login_set_by?: string; use: boolean }
+export type Database = {
+  name: string
+  engine: 'postgres' | 'mysql'
+  address: string
+  via?: string // the machine Beacon reaches it through; none: from Beacon's host
+  tls: 'off' | 'require' | 'verify'
+  ca?: string
+  tls_server_name?: string
+  default_database?: string
+  accounts: DatabaseAccount[]
+  labels?: Record<string, string>
+  groups?: string[]
+  critical?: boolean
+  note?: string
+  use: boolean
+  forward?: string
+  version: number
+  added: string
+  added_by?: string
+  updated?: string
+  updated_by?: string
+}
+
+// SQLResult is what one statement run through Beacon came to: its columns and rows (as text; null for
+// NULL), the rows it returned or affected, and the server's error. session is the connection's session.
+export type SQLColumn = { name: string; type?: string }
+export type SQLResult = {
+  database: string
+  account: string
+  database_name?: string
+  columns?: SQLColumn[]
+  rows?: (string | null)[][]
+  row_count: number
+  tag?: string
+  truncated?: boolean
+  error?: { code: string; state?: string; message: string }
+  timed_out?: boolean
+  duration_ms: number
+  session: string
+  command?: number
+  next?: string
+  note?: string
+}
+
 // AccountGrant is an account the reader (or a subject) may use a machine as, in every way Beacon offers.
 type AccountGrant = { account: string }
 export type MachineAccount = { name: string; note?: string }
@@ -102,6 +150,8 @@ export type AccessRule = {
   subjects: Subject[]
   machines: MachineSelector
   clusters?: MachineSelector // Kubernetes clusters, which the subjects use with kubectl
+  databases?: MachineSelector // databases Beacon keeps the logins of, which the subjects use through Beacon
+  database_accounts?: string[] // none: every account of the databases
   accounts?: string[]
   valid_from?: string
   valid_until?: string
