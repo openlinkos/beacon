@@ -46,6 +46,20 @@ func TestChannelRoutes(t *testing.T) {
 	if code, out := c.do("POST", "/api/v1/notification-channels/nope/test", write, ""); code != 404 || out["code"] != "channel.not_found" {
 		t.Errorf("unknown channel: %d %v", code, out)
 	}
+	// a form, before it is saved: checked as a save, by whoever may change channels
+	form := `{"type": "telegram", "settings": {"chat_id": "-100123"}}`
+	if code, out := c.do("POST", "/api/v1/notification-channels/test", read, form); code != 403 {
+		t.Errorf("a reader cannot test a form: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/notification-channels/test", write, form); code != 400 || out["code"] != "bad_input" || !strings.Contains(out["error"].(string), "bot_token") {
+		t.Errorf("a form without its secret: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/notification-channels/test", write, `{"id": "nope", "type": "telegram"}`); code != 404 || out["code"] != "channel.not_found" {
+		t.Errorf("the form of an unknown channel: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/notification-channels/test", write, `{"id": "ops-chat", "type": "slack"}`); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("a saved channel's form of another type: %d %v", code, out)
+	}
 	// message templates: kept with the channel, previewed before saving
 	if code, out := c.do("PUT", "/api/v1/notification-channels/ops-chat", write, `{"name": "Ops chat", "settings": {"chat_id": "-100123"}, "title_template": "{status}: {monitor}"}`); code != 200 ||
 		out["title_template"] != "{status}: {monitor}" {

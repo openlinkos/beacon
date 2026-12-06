@@ -10,14 +10,15 @@ import (
 )
 
 // The notification channels' routes: list them with the providers and their fields, add, read, change
-// and remove one, send a test through it, and preview its message templates. Their secrets are written, never read back: a channel says
-// which of its secrets are set. Changing channels takes config:write and a person or a standalone
-// credential, not a delegated agent, as a channel sends alerts out of Beacon.
+// and remove one, send a test through it or through its form before it is saved, and preview its
+// message templates. Their secrets are written, never read back: a channel says which of its secrets
+// are set. Changing channels takes config:write and a person or a standalone credential, not a delegated
+// agent, as a channel sends alerts out of Beacon.
 
 var channelRoutes = []string{
 	"GET /api/v1/notification-channels", "POST /api/v1/notification-channels",
 	"GET /api/v1/notification-channels/{id}", "PUT /api/v1/notification-channels/{id}", "DELETE /api/v1/notification-channels/{id}",
-	"POST /api/v1/notification-channels/{id}/test", "POST /api/v1/notification-channels/preview",
+	"POST /api/v1/notification-channels/{id}/test", "POST /api/v1/notification-channels/test", "POST /api/v1/notification-channels/preview",
 }
 
 func init() { Routes = append(Routes, channelRoutes...) }
@@ -32,6 +33,7 @@ func (s *Server) registerChannels(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/notification-channels/{id}", s.withChannelActor(s.putChannel))
 	mux.Handle("DELETE /api/v1/notification-channels/{id}", s.withChannelActor(s.deleteChannel))
 	mux.Handle("POST /api/v1/notification-channels/{id}/test", s.withChannelActor(s.testChannel))
+	mux.Handle("POST /api/v1/notification-channels/test", s.withChannelActor(s.testChannelForm))
 	mux.Handle("POST /api/v1/notification-channels/preview", s.withChannelActor(s.previewChannel))
 }
 
@@ -131,6 +133,21 @@ func (s *Server) deleteChannel(w http.ResponseWriter, r *http.Request, who chann
 
 func (s *Server) testChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
 	res, err := s.Channels.Test(r.Context(), who, r.PathValue("id"))
+	if err != nil {
+		s.channelError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+// testChannelForm sends a test with a channel's form before it is saved: a new channel's, or with id a
+// saved one's, whose secrets fill those the form leaves empty.
+func (s *Server) testChannelForm(w http.ResponseWriter, r *http.Request, who channels.Actor) {
+	var in channels.Input
+	if !readJSON(w, r, &in) {
+		return
+	}
+	res, err := s.Channels.TestForm(r.Context(), who, in)
 	if err != nil {
 		s.channelError(w, err)
 		return

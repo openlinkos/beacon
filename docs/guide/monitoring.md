@@ -315,7 +315,7 @@ To check a monitor again without waiting for its interval, choose **Check now** 
 
 ## Notification channels {#channels}
 
-Besides the on-call people (cards, the incident chat, phone escalation), alerts can go to notification channels. In the console, open **Notification channels** and choose **Add channel**. Once it is saved, open it and choose **Send a test** to send a message at once. A channel is one of:
+Besides the on-call people (cards, the incident chat, phone escalation), alerts can go to notification channels. In the console, open **Notification channels** and choose **Add channel**. **Send a test** sends a message at once with what the form says, before you save it. A channel is one of:
 
 | Type | What it needs |
 | --- | --- |

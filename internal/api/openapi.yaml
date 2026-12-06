@@ -9017,6 +9017,35 @@ paths:
                   error: {type: string}
                   duration_ms: {type: integer}
         default: {$ref: "#/components/responses/Error"}
+  /notification-channels/test:
+    post:
+      tags: [Monitoring]
+      summary: Send a test message through a channel's form, before it is saved
+      description: "Scope: config:write, by a person or a standalone credential. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id). Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: {type: string, description: "A saved channel's, whose secrets fill those left empty"}
+                name: {type: string, description: "Said in the test message; the channel's, or its type, when left out"}
+                type: {type: string}
+                settings: {type: object, additionalProperties: {type: string}}
+                secrets: {type: object, additionalProperties: {type: string}}
+      responses:
+        "200":
+          description: How it went
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  error: {type: string}
+                  duration_ms: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
   /probe-now:
     post:
       tags: [Monitoring]
