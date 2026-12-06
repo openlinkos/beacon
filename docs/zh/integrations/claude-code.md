@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-86d0d2f2
+sourceHash: sha256-0fbb5f5e
 ---
 
 # Claude Code
@@ -64,13 +64,14 @@ Agent 能做什么，由它的预设和你的角色决定，每次请求时重�
      Port 17002
      User edge-1
      HostKeyAlias beacon
+     SendEnv BEACON_RUN BEACON_REASON
      IdentityFile ~/.ssh/beacon-claude-code
      IdentitiesOnly yes
    ```
 
 4. **连接**。请 Agent 执行 `ssh -F ~/.ssh/beacon-claude-code.conf edge-1 hostname`。`scp`、`sftp` 和 `ssh -L` 同样可用 `-F`，`rsync` 可用 `rsync -e 'ssh -F ~/.ssh/beacon-claude-code.conf'`。打开控制台的**会话**，回放刚执行的命令。操作人应显示为 `人 / Agent`。
 
-用户名告诉 Beacon 要去哪台机器。会话在机器上以 `beacon` 账户运行。`HostKeyAlias beacon` 让 ssh 校验 Beacon 自己的主机密钥，所有机器都是同一把。每台机器固定下来的主机密钥，由 Beacon 自己校验。
+用户名告诉 Beacon 要去哪台机器。会话在机器上以 `beacon` 账户运行。`HostKeyAlias beacon` 让 ssh 校验 Beacon 自己的主机密钥，所有机器都是同一把。每台机器固定下来的主机密钥，由 Beacon 自己校验。`SendEnv` 会在 Agent 的环境里设有 `BEACON_RUN` 和 `BEACON_REASON` 时把它们传过去，让它的会话带上它的运行 ID（[指明 Agent 运行](../guide/machines.md#run)）；没设就什么也不发送。
 
 通道拒绝连接时，Agent 的 ssh 会打印原因并以 1 退出。比如：`beacon: you may not reach the machine edge-2; machines you reach: edge-1`。
 

@@ -130,6 +130,7 @@ Host edge-1
   Port 17002
   User edge-1
   HostKeyAlias beacon
+  SendEnv BEACON_RUN BEACON_REASON
 ```
 
 Put it in `~/.ssh/beacon-personal.conf` and add the lines that select your key, with your private key's path:
@@ -234,7 +235,7 @@ An agent's own `ssh`, `scp`, `sftp` or `rsync` can say which agent run its work 
 ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the stuck relay" web-1 'systemctl restart relay'
 ```
 
-`BEACON_RUN` is `ALERT/DELIVERY`, as the hook that woke the agent gives them (`beacon-oncall` sets it in the agent program's environment), or one id of the agent's own: letters, digits, `-`, `_` and `.`. `BEACON_REASON` is one line, kept as given, cleaned as text from outside Beacon and cut at 500 characters. With the variables set in the agent's environment, `-o SendEnv="BEACON_RUN BEACON_REASON"` (or a `SendEnv` line in its `ssh_config`) sends them on every connection. Each session channel sends them before its shell, command or subsystem starts; a forwarded port takes those its connection's sessions gave last. They stay on the channel: the machine never sees them. A malformed run is not recorded, and `ssh` prints why. [Reconstruct what happened](reconstruct.md) reads a run back.
+`BEACON_RUN` is `ALERT/DELIVERY`, as the hook that woke the agent gives them (`beacon-oncall` sets it in the agent program's environment), or one id of the agent's own: letters, digits, `-`, `_` and `.`. `BEACON_REASON` is one line, kept as given, cleaned as text from outside Beacon and cut at 500 characters. With the variables set in the agent's environment, the `SendEnv` line in the `ssh_config` block Beacon gives sends them on every connection; with a configuration of its own, add `-o SendEnv="BEACON_RUN BEACON_REASON"`. Each session channel sends them before its shell, command or subsystem starts; a forwarded port takes those its connection's sessions gave last. They stay on the channel: the machine never sees them. A malformed run is not recorded, and `ssh` prints why. [Reconstruct what happened](reconstruct.md) reads a run back.
 
 ## Reach a database {#databases}
 

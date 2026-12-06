@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-18f35f93
+sourceHash: sha256-ddb3bdd2
 ---
 
 # 给 Agent 一台机器
@@ -134,6 +134,7 @@ Host edge-1
   Port 17002
   User edge-1
   HostKeyAlias beacon
+  SendEnv BEACON_RUN BEACON_REASON
 ```
 
 把它放进 `~/.ssh/beacon-personal.conf`，再加上选用你密钥的两行，路径换成你的私钥：
@@ -237,7 +238,7 @@ Agent 自己的 `ssh`、`scp`、`sftp` 或 `rsync` 可以说明它的工作为�
 ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the stuck relay" web-1 'systemctl restart relay'
 ```
 
-`BEACON_RUN` 是 `ALERT/DELIVERY`，即唤醒 Agent 的钩子给出的两个 ID（`beacon-oncall` 会把它设在 Agent 程序的环境里）；也可以是 Agent 自己的一个 ID，由字母、数字、`-`、`_` 和 `.` 组成。`BEACON_REASON` 是一行文字，原样保留，按来自 Beacon 之外的文本清理，超过 500 个字符截断。变量已在 Agent 的环境里时，`-o SendEnv="BEACON_RUN BEACON_REASON"`（或 `ssh_config` 里的一行 `SendEnv`）会在每次连接时发送它们。每个会话通道在 shell、命令或子系统开始前发送；端口转发沿用它所在连接上的会话最后给出的值。它们留在通道上：机器看不到。格式不对的运行 ID 不会被记录，`ssh` 会打印原因。[还原发生了什么](reconstruct.md)按运行 ID 读回。
+`BEACON_RUN` 是 `ALERT/DELIVERY`，即唤醒 Agent 的钩子给出的两个 ID（`beacon-oncall` 会把它设在 Agent 程序的环境里）；也可以是 Agent 自己的一个 ID，由字母、数字、`-`、`_` 和 `.` 组成。`BEACON_REASON` 是一行文字，原样保留，按来自 Beacon 之外的文本清理，超过 500 个字符截断。变量已在 Agent 的环境里时，Beacon 给出的 `ssh_config` 配置段里的 `SendEnv` 一行会在每次连接时发送它们；用自己的配置时，加上 `-o SendEnv="BEACON_RUN BEACON_REASON"`。每个会话通道在 shell、命令或子系统开始前发送；端口转发沿用它所在连接上的会话最后给出的值。它们留在通道上：机器看不到。格式不对的运行 ID 不会被记录，`ssh` 会打印原因。[还原发生了什么](reconstruct.md)按运行 ID 读回。
 ## 连数据库 {#databases}
 
 数据库要通过能访问它的那台机器、用端口转发连接，这个人或 Agent 需要能访问那台机器。以 `db-1` 上的 PostgreSQL 为例：

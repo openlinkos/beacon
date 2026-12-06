@@ -60,13 +60,14 @@ What the agent may do follows from its preset and your role, read afresh on ever
      Port 17002
      User edge-1
      HostKeyAlias beacon
+     SendEnv BEACON_RUN BEACON_REASON
      IdentityFile ~/.ssh/beacon-claude-code
      IdentitiesOnly yes
    ```
 
 4. **Connect.** Ask the agent to run `ssh -F ~/.ssh/beacon-claude-code.conf edge-1 hostname`. Use the same `-F` option for `scp`, `sftp` and `ssh -L`, or `rsync -e 'ssh -F ~/.ssh/beacon-claude-code.conf'`. Open **Sessions** in the console and replay the new command. The actor is `person / agent`.
 
-The user name tells Beacon which machine. On the machine, the session runs as `beacon`. `HostKeyAlias beacon` makes ssh check Beacon's own host key, the same for every machine. Beacon checks each machine's pinned key itself.
+The user name tells Beacon which machine. On the machine, the session runs as `beacon`. `HostKeyAlias beacon` makes ssh check Beacon's own host key, the same for every machine. Beacon checks each machine's pinned key itself. `SendEnv` passes `BEACON_RUN` and `BEACON_REASON` on when they are set in the agent's environment, so its sessions carry its run ([Name the agent run](../guide/machines.md#run)); unset, nothing is sent.
 
 When the channel refuses, the agent's ssh prints why and exits with 1. For example: `beacon: you may not reach the machine edge-2; machines you reach: edge-1`.
 

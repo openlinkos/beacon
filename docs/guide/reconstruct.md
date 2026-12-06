@@ -74,7 +74,7 @@ An agent can say which run its work is for, and why. A hook's wake names its run
 | --- | --- |
 | MCP | `run` and `reason` on the tools that act, or the headers `X-Beacon-Run` and `X-Beacon-Reason` ([Naming the agent run](../reference/mcp.md#run)) |
 | REST | the headers `X-Beacon-Run` and `X-Beacon-Reason` |
-| Its own `ssh`, `scp`, `sftp`, `rsync` | `-o SetEnv=BEACON_RUN=… -o SetEnv="BEACON_REASON=…"` ([Name the agent run](machines.md#run)) |
+| Its own `ssh`, `scp`, `sftp`, `rsync` | `BEACON_RUN` and `BEACON_REASON` in its environment, which the `SendEnv` line of Beacon's `ssh_config` block sends, or `-o SetEnv=BEACON_RUN=… -o SetEnv="BEACON_REASON=…"` ([Name the agent run](machines.md#run)) |
 | `kubectl` | the header `X-Beacon-Run`, or `/run/ALERT/DELIVERY` in the server's address ([Kubernetes clusters](kubernetes.md#kubectl)) |
 
 The reason is one line, at most 500 characters, cleaned as text from outside Beacon. Beacon records both as given on the sessions, command records, file transfers, Kubernetes requests, notes, acknowledgements and audit entries the calls produced, and checks neither: the run is the agent's word. `run=ALERT/DELIVERY` on the timeline then lists everything that run did and why, over its alert's window: the wake, the agent's report, its notes, and every session, command, file and request in between.
