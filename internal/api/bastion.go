@@ -26,7 +26,7 @@ func init() { Routes = append(Routes, bastionRoutes...) }
 
 var bastionRoutes = []string{
 	"GET /api/v1/ssh", "POST /api/v1/ssh/pause", "POST /api/v1/ssh/resume",
-	"GET /api/v1/machines", "POST /api/v1/machines", "POST /api/v1/machines/import", "GET /api/v1/machines/{name}", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}",
+	"GET /api/v1/machines", "POST /api/v1/machines", "POST /api/v1/machines/import", "POST /api/v1/machines/bulk", "GET /api/v1/machines/{name}", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}",
 	"GET /api/v1/machines/{name}/history", "POST /api/v1/machines/{name}/restore", "PUT /api/v1/machines/{name}/connector",
 	"PUT /api/v1/machines/{name}/accounts/{account}/login", "DELETE /api/v1/machines/{name}/accounts/{account}/login",
 	"POST /api/v1/machines/{name}/check", "POST /api/v1/machines/{name}/setup", "GET /api/v1/machines/{name}/access",
@@ -53,6 +53,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/machines", s.withPrincipal("status:read|machines:ssh", s.listMachines))
 	mux.Handle("POST /api/v1/machines", s.with("machines:write", s.addMachine))
 	mux.Handle("POST /api/v1/machines/import", s.with("machines:write", s.importMachines))
+	mux.Handle("POST /api/v1/machines/bulk", s.with("machines:write", s.changeMachines))
 	mux.Handle("GET /api/v1/machines/{name}", s.withPrincipal("status:read|machines:ssh", s.getMachine))
 	mux.Handle("PATCH /api/v1/machines/{name}", s.with("machines:write", s.updateMachine))
 	mux.Handle("DELETE /api/v1/machines/{name}", s.with("machines:write", s.removeMachine))
@@ -268,6 +269,21 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request, p store.Pr
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"machines": items, "ssh_config": l.SSHConfig, "known_hosts": l.KnownHosts})
+}
+
+// changeMachines makes one change to several machines (groups, labels, or their removal), each checked
+// and recorded as the change to one machine is, and answers what came of each.
+func (s *Server) changeMachines(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in sshgate.MachinesChange
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := s.SSH.ChangeMachines(r.Context(), gateActor(who), in)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": out})
 }
 
 // machineDetail is one machine: its view, its latest session, how the caller connects to it with its own

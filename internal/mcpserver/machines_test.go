@@ -91,6 +91,28 @@ func TestMachineTools(t *testing.T) {
 	if m, _ := e.Store.Machine("web-1"); m.Labels["env"] != "staging" {
 		t.Errorf("the machine: %+v", m)
 	}
+
+	// several machines at once
+	res, text = call(t, op, "save_machine", map[string]any{"machines": []string{"web-1", "web-2"}, "set_labels": map[string]string{"team": "ops"}})
+	if res.IsError || !strings.Contains(text, `"machine":"web-1","ok":true`) || !strings.Contains(text, `"machine":"web-2","ok":true`) {
+		t.Errorf("save_machine on two machines: %s", text)
+	}
+	if m, _ := e.Store.Machine("web-2"); m.Labels["team"] != "ops" {
+		t.Errorf("web-2: %+v", m)
+	}
+	if res, text = call(t, op, "save_machine", map[string]any{"machines": []string{"web-1"}}); !res.IsError || !strings.Contains(text, "bad_input") {
+		t.Errorf("save_machine with machines and no change: %s", text)
+	}
+	if res, text = call(t, op, "save_machine", map[string]any{}); !res.IsError || !strings.Contains(text, "bad_input") {
+		t.Errorf("save_machine without a machine: %s", text)
+	}
+	res, text = call(t, op, "remove_machine", map[string]any{"names": []string{"web-1", "web-2", "gone"}})
+	if res.IsError || !strings.Contains(text, `"ok":false`) || !strings.Contains(text, `"code":"machine.not_found"`) || !strings.Contains(text, `"machine":"web-2","ok":true`) {
+		t.Errorf("remove_machine on several machines: %s", text)
+	}
+	if _, ok := e.Store.Machine("web-2"); ok {
+		t.Error("web-2 was not removed")
+	}
 }
 
 // TestDatabaseTools: list_machines lists the databases Beacon keeps the logins of that the caller may

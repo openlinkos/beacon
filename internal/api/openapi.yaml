@@ -6307,6 +6307,45 @@ paths:
             application/json:
               schema: {type: object, properties: {path: {type: string}, bytes: {type: integer}}}
         default: {$ref: "#/components/responses/Error"}
+  /machines/bulk:
+    post:
+      tags: [Machines & SSH]
+      summary: Change several machines at once
+      description: "Scope: machines:write, with access to all machines. One change to each machine named, in turn: put them in groups or take them out (add_groups, remove_groups), give or take labels (set_labels, remove_labels; their other labels stay), or remove them (remove, alone). Each machine is checked exactly as the change to one machine is (only an owner changes a core machine) and recorded as its own: a new version of its settings with its audit entry, or its removal's; one refused, or changed by someone else meanwhile (machine.changed), says why in its result while the others go on. A machine already as asked is left as it is. The alert chat hears of the change once. group.not_found for a group that is none."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [machines]
+              properties:
+                machines: {type: array, items: {type: string}, minItems: 1, maxItems: 500}
+                add_groups: {type: array, items: {type: string}, description: Machine group IDs}
+                remove_groups: {type: array, items: {type: string}}
+                set_labels: {type: object, additionalProperties: {type: string}}
+                remove_labels: {type: array, items: {type: string}, description: Label keys}
+                remove: {type: boolean}
+      responses:
+        "200":
+          description: What came of each machine, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        machine: {type: string}
+                        ok: {type: boolean}
+                        changed: {type: boolean, description: Its settings changed, or it was removed}
+                        error: {type: string}
+                        code: {type: string, description: "The error's stable code: machine.forbidden, machine.changed, machine.not_found, machine.gateway_in_use, bad_input and the like"}
+        default: {$ref: "#/components/responses/Error"}
   /machines/import:
     post:
       tags: [Machines & SSH]
