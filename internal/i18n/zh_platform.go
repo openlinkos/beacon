@@ -421,6 +421,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Disconnect":         "断开连接",
 	"Browser extensions": "浏览器扩展",
 	"Browser extension":  "浏览器扩展",
+	"Connection token":   "连接令牌",
 	"Beacon's browser extension fills logins from your vault. Install it, enter {address} in its settings and choose Connect.": "Beacon 的浏览器扩展从你的密码库填写登录信息。安装后，在它的设置中输入 {address}，然后选择连接。",
 	"How to install it": "如何安装",
 	"No browser extension is connected to your vault.": "还没有浏览器扩展连接到你的密码库。",
