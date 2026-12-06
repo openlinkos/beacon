@@ -1,0 +1,133 @@
+package sshgate
+
+import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// TestFileManagerTree checks the file manager's work on a directory with all it holds: counting it,
+// downloading it as a gzipped tar, changing permissions, moving a file to another directory and removing
+// the directory, each file or directory a file transfer of the visit's session.
+func TestFileManagerTree(t *testing.T) {
+	e := setup(t)
+	visitSFTP(t, e)
+	ctx := t.Context()
+	who := Actor{Name: "claude-code", Via: "console", Key: "token:claude-code"}
+	const visit = "visit-tree"
+	t.Cleanup(func() { e.g.EndFileVisit(who, "box", visit) })
+	home, _ := filepath.EvalSymlinks(e.tg.home)
+	dir := filepath.Join(home, "logs")
+	for name, body := range map[string]string{"a.txt": "first", "sub/b.txt": "second"} {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink("a.txt", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	if n, more, err := e.g.CountFiles(ctx, who, "box", "", visit, dir); err != nil || n != 4 || more {
+		t.Fatalf("the count: %d %v %v", n, more, err)
+	}
+	fs, err := e.g.openFiles(ctx, who, "box", "", visit, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := fs.c.walk(dir, 3); !errors.Is(err, errTooMany) || len(got) != 3 {
+		t.Errorf("a tree past its limit: %d %v", len(got), err)
+	}
+	fs.done()
+
+	var archive bytes.Buffer
+	name := ""
+	if err := e.g.DownloadArchive(ctx, who, "box", "", visit, dir, func(n string) { name = n }, &archive); err != nil {
+		t.Fatal(err)
+	}
+	zr, err := gzip.NewReader(&archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := tar.NewReader(zr)
+	got := map[string]string{}
+	for {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(tr)
+		got[h.Name] = string(body) + h.Linkname
+	}
+	want := map[string]string{"logs/": "", "logs/a.txt": "first", "logs/sub/": "", "logs/sub/b.txt": "second", "logs/link": "a.txt"}
+	if name != "logs.tar.gz" || len(got) != len(want) {
+		t.Fatalf("the archive %s: %v", name, got)
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s in the archive: %q, want %q", k, got[k], v)
+		}
+	}
+
+	if err := e.g.ChangeFiles(ctx, who, "box", FileOp{Op: "chmod", Path: filepath.Join(dir, "a.txt"), Mode: "0600", Visit: visit}); err != nil {
+		t.Fatal(err)
+	}
+	if fi, _ := os.Stat(filepath.Join(dir, "a.txt")); fi.Mode().Perm() != 0o600 {
+		t.Errorf("chmod: %v", fi.Mode())
+	}
+	if err := e.g.ChangeFiles(ctx, who, "box", FileOp{Op: "chmod", Path: filepath.Join(dir, "a.txt"), Mode: "rwx", Visit: visit}); ErrorCode(err) != "bad_input" {
+		t.Errorf("a mode that is none: %v", err)
+	}
+	if err := e.g.ChangeFiles(ctx, who, "box", FileOp{Op: "rename", Path: filepath.Join(dir, "sub", "b.txt"), To: filepath.Join(home, "b.txt"), Visit: visit}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(home, "b.txt")); string(b) != "second" {
+		t.Error("the file was not moved to another directory")
+	}
+	if err := e.g.ChangeFiles(ctx, who, "box", FileOp{Op: "remove", Path: dir, Visit: visit}); err == nil {
+		t.Error("a directory that is not empty went without recursive")
+	}
+	if err := e.g.ChangeFiles(ctx, who, "box", FileOp{Op: "remove", Path: dir, Recursive: true, Visit: visit}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(dir); !os.IsNotExist(err) {
+		t.Errorf("the directory is still there: %v", err)
+	}
+
+	moves, _, _ := e.st.TransferRecords(store.RecordFilter{Limit: 100})
+	var ops []string
+	sessions := map[string]bool{}
+	for _, x := range slices.Backward(moves) {
+		ops = append(ops, x.Operation+" "+x.Path[len(home):]+" "+x.Mode+" "+x.Result)
+		sessions[x.Session] = true
+	}
+	wantOps := []string{
+		"download /logs/a.txt  ok", "download /logs/sub/b.txt  ok",
+		"chmod /logs/a.txt 0600 ok", "rename /logs/sub/b.txt  ok", "remove /logs  failed",
+	}
+	if len(ops) > 1 {
+		slices.Sort(ops[:2]) // the files of an archive, in the order the machine lists them
+	}
+	if len(sessions) != 1 || len(ops) < len(wantOps)+4 || !slices.Equal(ops[:len(wantOps)], wantOps) {
+		t.Fatalf("the transfers: %q in %d sessions", ops, len(sessions))
+	}
+	removed := ops[len(wantOps):]
+	slices.Sort(removed)
+	if !slices.Equal(removed, []string{"remove /logs/a.txt  ok", "remove /logs/link  ok", "rmdir /logs  ok", "rmdir /logs/sub  ok"}) {
+		t.Errorf("what the recursive remove left on record: %q", removed)
+	}
+}

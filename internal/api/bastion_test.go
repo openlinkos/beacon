@@ -96,6 +96,24 @@ func TestChangeMachinesRoute(t *testing.T) {
 	}
 }
 
+// TestFileManagerRoutesRefuse checks what the file manager's routes refuse before reaching the machine,
+// and that an archive that cannot start is answered as JSON.
+func TestFileManagerRoutesRefuse(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh")
+	for _, body := range []string{`{"op": "chmod", "path": "/srv/a", "mode": "999"}`, `{"op": "zap", "path": "/srv/a"}`, `{"op": "chmod", "path": "srv/a", "mode": "644"}`} {
+		if code, out := c.do("POST", "/api/v1/machines/web/files", op, body); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("%s: %d %v", body, code, out)
+		}
+	}
+	if code, out := c.do("GET", "/api/v1/machines/web/files/archive?path=/srv", op, ""); code != 503 || out["code"] != "machine.unreachable" {
+		t.Errorf("an archive of a machine that does not answer: %d %v", code, out)
+	}
+	if code, _ := c.do("DELETE", "/api/v1/machines/web/files/visits/v-0123456789", op, ""); code != 204 {
+		t.Errorf("ending a visit that is not open: %d", code)
+	}
+}
+
 func TestBastionRoutes(t *testing.T) {
 	e, c, gate := bastionSetup(t)
 	reader := e.Token(t, "reader", "status:read", "sessions:read")

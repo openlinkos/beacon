@@ -308,6 +308,7 @@ export type TransferRecord = {
   operation: string
   path: string
   to?: string
+  mode?: string // a chmod's new permissions, in octal
   size: number
   result: 'ok' | 'failed' | 'denied'
   error?: string
@@ -378,8 +379,8 @@ export type JobSchedule = {
   updated_by?: string
 }
 
-type FileEntry = { name: string; type: 'file' | 'dir' | 'link' | 'other'; size: number; mode: string; modified?: string }
-export type Listing = { machine: string; account: string; path: string; entries: FileEntry[]; session: string }
+export type FileEntry = { name: string; type: 'file' | 'dir' | 'link' | 'other'; size: number; mode: string; modified?: string }
+export type Listing = { machine: string; account: string; path: string; entries: FileEntry[]; session: string; count?: number; more?: boolean }
 
 export function subjectKey(s: Subject): string {
   if (s.kind === 'everyone') return 'everyone'

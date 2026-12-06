@@ -22,7 +22,7 @@ import { ConnectWithClient } from './connect'
 import { FAV, groupTree, setFavourite } from './machines'
 import { ShareControls } from './share'
 import { enc, isTelnet } from './types'
-import type { Listing, Machine, MachineGroup, MachineList } from './types'
+import type { FileEntry, Listing, Machine, MachineGroup, MachineList } from './types'
 
 type Tab = { id: number; machine: string; account: string; key: number; event: TerminalEvent }
 
@@ -330,6 +330,13 @@ function join(dir: string, name: string): string {
   return (dir.endsWith('/') ? dir : dir + '/') + name
 }
 
+// octal is the permissions of a mode as ls shows it (drwxr-xr-x), in octal: 755.
+function octal(mode: string): string {
+  let n = 0
+  for (const [i, c] of [...mode.slice(1, 10)].entries()) if (c !== '-') n |= 1 << (8 - i)
+  return n.toString(8).padStart(3, '0')
+}
+
 // putFile writes body to a file of a machine (PUT …/files/content) and reports how much went up; abort
 // stops it. It resolves when the machine has it, and rejects with what Beacon said.
 function putFile(url: string, body: Blob, progress: (sent: number) => void, signal: AbortSignal): Promise<void> {
@@ -409,11 +416,59 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
   }
   useEffect(() => { void load('') }, [machine, account])
 
-  async function op(body: Record<string, string>, done: string) {
+  async function op(body: Record<string, string | boolean>, done: string) {
     try {
       await api.post(base, { ...body, account, visit })
       toast(done)
       await load(path)
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+  async function rename(f: FileEntry) {
+    const to = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name'), value: f.name })
+    if (to) void op({ op: 'rename', path: join(path, f.name), to: join(path, to) }, t('{name} renamed', { name: f.name }))
+  }
+  // move renames into another directory, absolute or relative to the one shown
+  async function move(f: FileEntry) {
+    const dest = await ask({ title: t('Move {name}', { name: f.name }), label: t('To the directory'), value: path, confirmLabel: t('Move') })
+    if (!dest) return
+    const dir = dest.startsWith('/') ? dest : join(path, dest)
+    void op({ op: 'rename', path: join(path, f.name), to: join(dir, f.name) }, t('{name} moved to {path}', { name: f.name, path: dir }))
+  }
+  async function chmod(f: FileEntry) {
+    const mode = await ask({ title: t('Permissions of {name}', { name: f.name }), label: t('Permissions in octal, such as 755 or 0644'), value: octal(f.mode), confirmLabel: t('Change permissions') })
+    if (!mode) return
+    if (!/^[0-7]{3,4}$/.test(mode)) {
+      toast(t('Give the permissions in octal, such as 755 or 0644.'), 'danger')
+      return
+    }
+    void op({ op: 'chmod', path: join(path, f.name), mode }, t('Permissions of {name} changed to {mode}', { name: f.name, mode }))
+  }
+  // remove deletes a file, or a directory with all it holds once the person knows how much that is
+  async function remove(f: FileEntry) {
+    const p = join(path, f.name)
+    if (f.type !== 'dir') {
+      confirm({
+        title: t('Delete {name}?', { name: f.name }), consequence: t('The file is deleted from the machine; this cannot be undone.'), confirmLabel: t('Delete'),
+        run: () => op({ op: 'remove', path: p }, t('{name} deleted', { name: f.name })),
+      })
+      return
+    }
+    try {
+      const held = await api.get<Listing>(base, { query: { path: p, account, visit, count: true } })
+      if (held.more) {
+        toast(t('{name} holds more than {count} entries: delete it in a shell, where the command is on record.', { name: f.name, count: held.count ?? 0 }), 'info')
+        return
+      }
+      confirm({
+        title: t('Delete {name} and all it holds?', { name: f.name }),
+        consequence: held.count
+          ? t('The {count} entries in it go with it, each on record; this cannot be undone.', { count: held.count })
+          : t('It is empty.'),
+        confirmLabel: t('Delete'),
+        run: () => op({ op: 'remove', path: p, recursive: true }, t('{name} deleted', { name: f.name })),
+      })
     } catch (err) {
       toast(errorText(err), 'danger')
     }
@@ -492,17 +547,14 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
                 <td className="file-wide"><code className="mono-text">{f.mode}</code></td>
                 <td className="file-actions">
                   {f.type === 'file' && <a className="button btn-sm icon-only" aria-label={t('Download {name}', { name: f.name })} title={t('Download {name}', { name: f.name })} href={apiURL(base + '/content', { path: join(path, f.name), account, visit })} download={f.name}><Icon name="download" size="xs" /></a>}
+                  {f.type === 'dir' && <a className="button btn-sm icon-only" aria-label={t('Download {name} as an archive', { name: f.name })} title={t('Download {name} as an archive', { name: f.name })} href={apiURL(base + '/archive', { path: join(path, f.name), account, visit })} download={f.name + '.tar.gz'}><Icon name="download" size="xs" /></a>}
                   {f.type === 'file' && f.size <= editable && <button type="button" className="button btn-sm icon-only" aria-label={t('Edit {name}', { name: f.name })} title={t('Edit {name}', { name: f.name })} onClick={() => setEditing(join(path, f.name))}><Icon name="file-text" size="xs" /></button>}
-                  <button type="button" className="button btn-sm icon-only" aria-label={t('Rename {name}', { name: f.name })} title={t('Rename {name}', { name: f.name })} onClick={async () => {
-                    const to = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name'), value: f.name })
-                    if (to) void op({ op: 'rename', path: join(path, f.name), to: join(path, to) }, t('{name} renamed', { name: f.name }))
-                  }}><Icon name="edit" size="xs" /></button>
-                  <button type="button" className="button btn-sm icon-only danger" aria-label={t('Delete {name}', { name: f.name })} title={t('Delete {name}', { name: f.name })} onClick={() => confirm({
-                    title: t('Delete {name}?', { name: f.name }),
-                    consequence: f.type === 'dir' ? t('Only an empty directory is deleted.') : t('The file is deleted from the machine; this cannot be undone.'),
-                    confirmLabel: t('Delete'),
-                    run: () => op({ op: 'remove', path: join(path, f.name) }, t('{name} deleted', { name: f.name })),
-                  })}><Icon name="trash" size="xs" /></button>
+                  <Menu label={t('More for {name}', { name: f.name })} items={[
+                    { label: t('Rename'), icon: 'edit', onSelect: () => void rename(f) },
+                    { label: t('Move to another directory'), icon: 'folder', onSelect: () => void move(f) },
+                    { label: t('Permissions'), icon: 'key-round', onSelect: () => void chmod(f) },
+                    { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => void remove(f) },
+                  ]} />
                 </td>
               </tr>
             ))}

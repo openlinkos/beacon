@@ -125,7 +125,7 @@ export function TransfersPage() {
     { key: 'actor', header: t('Who'), render: x => x.actor },
     { key: 'machine', header: t('Machine'), render: x => <span><strong>{x.machine}</strong>{x.account && <small className="muted-text"> {x.account}</small>}</span> },
     { key: 'operation', header: t('Operation'), width: '110px', render: x => <Tag name={operationText[x.operation] ?? x.operation} /> },
-    { key: 'path', header: t('Path'), primary: true, render: x => <code className="mono-text">{x.path}{x.to ? ' → ' + x.to : ''}</code> },
+    { key: 'path', header: t('Path'), primary: true, render: x => <code className="mono-text">{x.path}{x.to ? ' → ' + x.to : ''}{x.mode ? ' → ' + x.mode : ''}</code> },
     { key: 'size', header: t('Size'), width: '90px', render: x => (x.operation === 'upload' || x.operation === 'download' ? bytes(x.size) : '') },
     { key: 'protocol', header: t('Through'), width: '90px', phone: false, render: x => protocolText[x.protocol] ?? x.protocol },
     { key: 'result', header: t('Result'), width: '100px', render: x => <span className={'pill-status ' + transferTone[x.result]} title={x.error}>{resultText[x.result]}</span> },
@@ -195,6 +195,7 @@ function transferWords(t: (s: string) => string) {
     resultText: { ok: t('Done'), failed: t('Failed'), denied: t('Denied') } as Record<string, string>,
     operationText: {
       upload: t('Upload'), download: t('Download'), remove: t('Delete'), rename: t('Rename'), mkdir: t('New directory'), rmdir: t('Remove directory'),
+      chmod: t('Permissions'),
     } as Record<string, string>,
     protocolText: { sftp: 'SFTP', scp: 'scp', rsync: 'rsync', tool: t('File tool') } as Record<string, string>,
   }
@@ -214,7 +215,7 @@ function TransferDrawer({ x, onClose }: { x: TransferRecord; onClose: () => void
   return (
     <Drawer open wide title={operationText[x.operation] ?? x.operation} subtitle={x.actor + ' · ' + format.dateTime(x.time)} onClose={onClose}
       footer={x.session && <a className="button" href={href('/sessions/' + enc(x.session))}><Icon name="history" size="xs" /><span>{t('Session')}</span></a>}>
-      <pre className="mono-block">{x.path}{x.to ? '\n→ ' + x.to : ''}</pre>
+      <pre className="mono-block">{x.path}{x.to ? '\n→ ' + x.to : ''}{x.mode ? '\n→ ' + x.mode : ''}</pre>
       <dl className="facts facts-3">
         <div><dt>{t('Machine')}</dt><dd>{x.machine}{x.account ? ' · ' + x.account : ''}</dd></div>
         <div><dt>{t('Result')}</dt><dd><span className={'pill-status ' + transferTone[x.result]}>{resultText[x.result]}</span></dd></div>
