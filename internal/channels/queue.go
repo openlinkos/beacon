@@ -84,17 +84,45 @@ func (s *Service) message(t bridge.Transition) Message {
 		m.Title = i18n.T(s.lang(), "[Still firing] %s", t.Title)
 		m.Text = i18n.T(s.lang(), "%s since %s.", severity, t.StartsAt.UTC().Format("2006-01-02 15:04 UTC"))
 	default:
-		// what fails and where, in words: Critical · Unexpected HTTP status · from Frankfurt, Tokyo
+		// what fails and where, in words: Critical · Unexpected HTTP status · from Frankfurt, Tokyo; for a
+		// group, its monitors failing by name and why: Critical · Shop API: Connection failed, Shop web: …
 		m.Title = i18n.T(s.lang(), "[Firing] %s", t.Title)
 		m.Text = severity
-		if t.Reason != "" {
-			m.Text += " · " + reasonWords(s.lang(), t.Reason)
+		switch members := s.memberWords(t); {
+		case members != "":
+			m.Text += " · " + members
+		case t.Reason != "":
+			m.Text += " · " + monitor.ReasonWords(s.lang(), t.Reason)
 		}
 		if where := s.locationNames(t); where != "" {
 			m.Text += " · " + i18n.T(s.lang(), "from %s", where)
 		}
 	}
 	return m
+}
+
+// memberWords are a group's monitors failing in a transition, by name with why in words, or "".
+func (s *Service) memberWords(t bridge.Transition) string {
+	list := ""
+	for _, x := range strings.Split(t.Members, ", ") {
+		id, reason, _ := strings.Cut(x, ": ")
+		if id == "" {
+			continue
+		}
+		name := id
+		if m, ok := s.monitor(bridge.Transition{Monitor: id}); ok && m.Name != "" {
+			name = m.Name
+		}
+		if reason != "" {
+			name = i18n.T(s.lang(), "%s: %s", name, monitor.ReasonWords(s.lang(), reason))
+		}
+		if list == "" {
+			list = name
+		} else {
+			list = i18n.T(s.lang(), "%s, %s", list, name)
+		}
+	}
+	return list
 }
 
 // locationNames are the probe locations failing a transition, by name, comma-separated.

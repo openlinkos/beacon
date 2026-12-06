@@ -301,6 +301,16 @@ func TestPushMonitor(t *testing.T) {
 	}
 }
 
+// groupAlert is the down alert of the group site that the last tick posted.
+func groupAlert(h *harness) router.Postable {
+	for _, a := range h.posted {
+		if a.Labels["service"] == "site" && a.Labels["alertname"] == AlertDown {
+			return a
+		}
+	}
+	return router.Postable{}
+}
+
 func TestGroupsCertificatesAndPersistence(t *testing.T) {
 	child := web(0)
 	child.Parent = "site"
@@ -319,6 +329,9 @@ func TestGroupsCertificatesAndPersistence(t *testing.T) {
 	}
 	if a, ok := h.firing(AlertDown); !ok {
 		t.Fatal("down")
+	} else if g := groupAlert(h); g.Annotations["description"] != "site is down: Website (Unexpected HTTP status)." ||
+		g.Annotations["members"] != "web: http_status" || g.Annotations["reason"] != "http_status" || g.Annotations["locations"] != "" {
+		t.Errorf("a group's alert names its monitors and why in words, and by id and reason for agents: %v", g.Annotations)
 	} else {
 		for _, x := range h.posted {
 			if x.Labels["service"] == "drill" && x.Labels["alertname"] == AlertDown && x.EndsAt.After(h.now) {

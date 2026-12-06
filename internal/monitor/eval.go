@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/exercise"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/router"
 )
 
@@ -467,7 +468,7 @@ func (e *Evaluator) Tick() {
 			}
 			e.dirty[id] = true
 		}
-		out = append(out, e.alerts(m, s, now, locs)...)
+		out = append(out, e.alerts(m, s, ms, now, locs)...)
 	}
 	e.mu.Unlock()
 	if len(out) > 0 && e.d.Post != nil {
@@ -542,8 +543,9 @@ const (
 	expiryFreshness = 2 * time.Hour // how recent a certificate's or domain's date must be
 )
 
-// alerts are what the monitor raises now, firing and those it resolves; e.mu is held.
-func (e *Evaluator) alerts(m Monitor, s *state, now time.Time, locs map[string]string) []router.Postable {
+// alerts are what the monitor raises now, firing and those it resolves (ms are the monitors, for a
+// group's); e.mu is held.
+func (e *Evaluator) alerts(m Monitor, s *state, ms map[string]Monitor, now time.Time, locs map[string]string) []router.Postable {
 	want := map[string]router.Postable{}
 	base := m.ResultLabels()
 	delete(base, "module")
@@ -557,8 +559,6 @@ func (e *Evaluator) alerts(m Monitor, s *state, now time.Time, locs map[string]s
 	where := ""
 	if len(s.Failing) > 0 && m.Type != TypeGroup {
 		where = " from " + strings.Join(s.Failing, ", ")
-	} else if len(s.Failing) > 0 {
-		where = ": " + strings.Join(s.Failing, ", ")
 	}
 	quiet := s.Status == StatusMaintenance || s.Status == StatusPaused
 	if s.Status == StatusDown && !quiet {
@@ -569,7 +569,12 @@ func (e *Evaluator) alerts(m Monitor, s *state, now time.Time, locs map[string]s
 			"reason":      s.Reason,
 			"monitor":     m.ID,
 		}}
-		if m.Type != TypeGroup && len(s.Failing) > 0 {
+		switch {
+		case m.Type == TypeGroup && len(s.Failing) > 0:
+			words, codes := e.members(s, ms)
+			a.Annotations["description"] = fmt.Sprintf("%s is down: %s.", desc, words)
+			a.Annotations["members"] = codes
+		case len(s.Failing) > 0:
 			a.Annotations["locations"] = strings.Join(s.Failing, ", ")
 		}
 		if m.ID == "drill" {
@@ -663,6 +668,25 @@ func (e *Evaluator) alerts(m Monitor, s *state, now time.Time, locs map[string]s
 		out = append(out, router.Postable{Labels: st.Labels, StartsAt: st.Starts, EndsAt: now})
 	}
 	return out
+}
+
+// members are a group's monitors failing, as its alert says them: by name and why in words for people
+// (Shop API (Connection failed), Shop web (Unexpected HTTP status)), and by id with the reason for agents
+// and webhooks (shop-api: connect, shop-web: http_status); e.mu is held.
+func (e *Evaluator) members(s *state, ms map[string]Monitor) (words, codes string) {
+	var w, c []string
+	for _, id := range s.Failing {
+		name, reason := id, ""
+		if m, ok := ms[id]; ok && m.Name != "" {
+			name = m.Name
+		}
+		if st := e.states[id]; st != nil {
+			reason = st.Reason
+		}
+		w = append(w, fmt.Sprintf("%s (%s)", name, ReasonWords(i18n.EN, reasonOr(reason))))
+		c = append(c, strings.TrimSuffix(id+": "+reason, ": "))
+	}
+	return strings.Join(w, ", "), strings.Join(c, ", ")
 }
 
 // resolveAll resolves what a removed monitor still raised.

@@ -20,6 +20,7 @@ type Transition struct {
 	Monitor    string    `json:"monitor,omitempty"`
 	Reason     string    `json:"reason,omitempty"`
 	Locations  string    `json:"locations,omitempty"` // the probe locations failing, by id, comma-separated
+	Members    string    `json:"members,omitempty"`   // a group's monitors failing, by id with the reason: shop-api: connect, shop-web: http_status
 	URL        string    `json:"url,omitempty"`
 	StartsAt   time.Time `json:"starts_at"`
 	ResolvedAt time.Time `json:"resolved_at,omitzero"`
@@ -47,7 +48,7 @@ func (b *Bridge) transition(g *store.Group, event string) {
 	}
 	t := Transition{Event: event, Group: g.ID, Episode: g.Episode, Severity: g.Severity, Title: cleanLine(b.title(g)),
 		Service: cleanLine(b.service(g)), Monitor: cleanLine(g.Common["monitor"]), Reason: cleanLine(g.Annotations["reason"]),
-		Locations: cleanLine(g.Annotations["locations"]), URL: b.notificationPage(g), StartsAt: g.StartsAt, ResolvedAt: g.ResolvedAt}
+		Locations: cleanLine(g.Annotations["locations"]), Members: cleanLine(g.Annotations["members"]), URL: b.notificationPage(g), StartsAt: g.StartsAt, ResolvedAt: g.ResolvedAt}
 	(*fn)(t)
 }
 
