@@ -2470,6 +2470,14 @@ components:
                     degraded_minutes: {type: integer}
                     incidents: {type: array, items: {type: string}}
                     maintenance: {type: boolean}
+              recent:
+                type: array
+                description: "The last 30 minutes, the oldest first, the minute just ended left out: each as the days say them"
+                items:
+                  type: object
+                  properties:
+                    at: {type: string, format: date-time, description: When the minute began}
+                    status: {$ref: "#/components/schemas/StatusState"}
         groups:
           type: array
           items:

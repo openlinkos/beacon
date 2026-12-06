@@ -410,6 +410,8 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Its scheduled job reports in again.":                                "它的定时任务已恢复上报。",
 	"At least one of its parts is failing.":                              "它的组成部分中至少有一项出现故障。",
 	"Its parts work again.":                                              "它的组成部分已恢复正常。",
+	"Last %d minutes": "最近 %d 分钟",
+	"The last %d minutes: an outage in %d of them, a partial outage in %d, maintenance in %d": "最近 %d 分钟：%d 分钟服务中断，%d 分钟部分中断，%d 分钟维护",
 	"We are looking into it.":                                          "我们正在处理。",
 	"On this page":                                                     "本页内容",
 	"Language":                                                         "语言",

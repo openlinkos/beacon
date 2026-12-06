@@ -80,7 +80,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 
 | What Uptime Kuma has | Beacon | Notes |
 | --- | --- | --- |
-| Several public pages | Yes | Each with 90 days of history, JSON and an Atom feed ([Define your own page](../guide/status-pages.md#define-your-own-page)) |
+| Several public pages | Yes | Each with 90 days of history and each component's last 30 minutes, as Uptime Kuma's latest beats, JSON and an Atom feed ([Define your own page](../guide/status-pages.md#define-your-own-page)) |
 | A page on a domain of its own | Yes | [A host of its own](../guide/status-pages.md#a-host-of-its-own) |
 | Monitors under group headings | Yes | [Manage components](../guide/status-pages.md#manage-components) |
 | A logo, a description and a footer | Yes | The logo is an `https` address, not an upload ([Define your own page](../guide/status-pages.md#define-your-own-page)) |

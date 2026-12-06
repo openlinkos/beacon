@@ -43,7 +43,7 @@ From top to bottom, a page shows:
 
 - **The overall state** in one line: all systems operational, a component down or partly down, maintenance in progress, or no data yet.
 - **Active incidents**, with their updates; **maintenance**, ongoing and scheduled.
-- **Components**, each with its state now and a bar of the last 90 days (on a phone, the last 30 days). One cell is a day: operational, partial outage, outage, maintenance or no data. Open **Daily history** to read each date, state and availability across all 90 days on any screen.
+- **Components**, each with its state now and a bar of the last 90 days (on a phone, the last 30 days). One cell is a day: operational, partial outage, outage, maintenance or no data. Open **Daily history** to read each date, state and availability across all 90 days on any screen. Under it, as Uptime Kuma's pages show a monitor's latest beats, a row of the last 30 minutes one by one, in the same colours; the minute just ended is left out, as the probes may not have reported it yet.
 - **The last 30 days**: the incidents and maintenance that ended, each linking to its own page (`/status/<name>/incidents/<id>`).
 - **The probe locations** by their public names, and **Sign in** to the console.
 
@@ -313,7 +313,7 @@ In the reference deployment:
 
 | Path | What |
 | --- | --- |
-| `/status/<name>.json` (`/status.json` for the default page) | The page's state: components with their state and 90 days of history, the incidents with their updates, the maintenance windows, the links. Its shape is stable: fields are added, never changed or removed |
+| `/status/<name>.json` (`/status.json` for the default page) | The page's state: components with their state, 90 days of history and their last 30 minutes (`recent`: each minute's `at` and `status`), the incidents with their updates, the maintenance windows, the links. Its shape is stable: fields are added, never changed or removed |
 | `/status/<name>/feed.atom` | The incidents and maintenance windows as an Atom feed |
 | `/status/<name>/badge.svg` and `/status/<name>/components/<component>/badge.svg` | A badge with the page's, or one component's, state, in the design system's colours, or in the `style`, `label`, `labelColor` and `color` its address gives ([Badges](monitoring.md#badges)) |
 | `/status/<name>/monitors/<id>/badge.svg?kind=…` | A badge of one monitor the page shows: its state, uptime over 24 hours, 7 or 30 days, a year or a window of your own, the latest or average response time, or the days its certificate or domain has left ([Badges](monitoring.md#badges)) |

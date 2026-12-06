@@ -282,11 +282,15 @@ const (
 	covered   byte = 2
 )
 
-// days is a component's history, the oldest day first, and its availability over all of it.
-func (s *Service) days(c *Component, incidents []Incident, windows []window, now time.Time) ([]Day, *float64) {
+// days is a component's history, the oldest day first, its availability over all of it, and its last
+// RecentMinutes one by one.
+func (s *Service) days(c *Component, incidents []Incident, windows []window, now time.Time) ([]Day, *float64, []Minute) {
 	loc := s.d.Location
 	out := make([]Day, 0, Days)
 	var allData, allDown int
+	recentTo := now.Truncate(time.Minute).Add(-time.Minute)
+	recentFrom := recentTo.Add(-RecentMinutes * time.Minute)
+	recent := make([]Minute, 0, RecentMinutes)
 	for d := Days - 1; d >= 0; d-- {
 		start, end := dayStart(now, loc, d), dayStart(now, loc, d-1)
 		n := min(minutesPerDay, int(end.Sub(start)/time.Minute))
@@ -339,24 +343,27 @@ func (s *Service) days(c *Component, incidents []Incident, windows []window, now
 			if maint[i] != 0 {
 				maintained++
 			}
-			if maint[i] == covered {
-				continue
+			m := minNone
+			if maint[i] != covered {
+				m = inc[i]
+				incDown = incDown || m == minDown
+				incDegraded = incDegraded || m == minDegraded
+				for _, ms := range mins {
+					m = max(m, ms[i])
+				}
+				switch m {
+				case minDown:
+					down++
+				case minDegraded:
+					degraded++
+				}
+				if m != minNone {
+					data++
+				}
 			}
-			m := inc[i]
-			incDown = incDown || m == minDown
-			incDegraded = incDegraded || m == minDegraded
-			for _, ms := range mins {
-				m = max(m, ms[i])
+			if at := start.Add(time.Duration(i) * time.Minute); !at.Before(recentFrom) && at.Before(recentTo) {
+				recent = append(recent, Minute{At: at.UTC(), Status: minuteStatus(m, maint[i])})
 			}
-			switch m {
-			case minNone:
-				continue
-			case minDown:
-				down++
-			case minDegraded:
-				degraded++
-			}
-			data++
 		}
 		day.DownMinutes, day.DegradedMinutes, day.Maintenance = down, degraded, maintained > 0
 		day.Availability = pct(data-down, data)
@@ -376,5 +383,21 @@ func (s *Service) days(c *Component, incidents []Incident, windows []window, now
 		allDown += down
 		out = append(out, day)
 	}
-	return out, pct(allData-allDown, allData)
+	return out, pct(allData-allDown, allData), recent
+}
+
+// minuteStatus is a minute's state, from what the probes or Beacon's judgement and the incidents said of
+// it (m) and the maintenance over it (maint): as a day's, without the two minutes a day needs.
+func minuteStatus(m, maint byte) string {
+	switch {
+	case m == minDown:
+		return Down
+	case m == minDegraded:
+		return Degraded
+	case maint != 0:
+		return Maintenance
+	case m == minOK:
+		return Operational
+	}
+	return NoData
 }
