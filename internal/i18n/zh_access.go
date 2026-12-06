@@ -801,6 +801,15 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Show the machines":      "显示机器列表",
 
 	"Run again": "再次运行",
+
+	// What a subject reaches, from the access rules page
+	"What someone reaches": "查看某人能访问什么",
+	"What I reach":         "我能访问什么",
+	"The machines a subject may use now, as which accounts and through which of its rules; an agent never beyond its owner.": "主体现在能使用的机器、以哪些账号、经由它的哪些规则；Agent 永远不会超出它的所有者。",
+	"{name} is an owner: every machine, as every account.":                       "{name} 是所有者：全部机器，任意账号。",
+	"Every machine, machines added later included.":                              "全部机器，包括以后添加的机器。",
+	"{name} reaches no machine":                                                  "{name} 不能访问任何机器",
+	"An access rule that names them, or a group of theirs, gives them machines.": "指定他们或他们所在用户组的授权规则会给他们机器。",
 	"Clear the checks": "清除检测结果",
 	"{count} of the machines chosen were left out: you may not use them.": "所选机器中有 {count} 台被跳过：你不能使用它们。",
 	"The user name on the server: default for a Redis with a password alone (requirepass), or an ACL user.": "服务器上的用户名：只设了密码（requirepass）的 Redis 用 default，否则填 ACL 用户。",
