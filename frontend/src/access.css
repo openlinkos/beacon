@@ -95,8 +95,9 @@
 }
 
 .subject { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.session-what { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.session-what { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
 .session-what code, .command-cell { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; display: inline-block; vertical-align: bottom; }
+.session-what > code { flex: 0 1 auto; min-width: 0; }
 
 /* A database's statements: the statement takes the room the other columns leave, on one line. */
 .sql-statements td.sql-statement-cell { width: 100%; max-width: 0; }
