@@ -211,10 +211,14 @@ func TestPollBacksOffOnErrors(t *testing.T) {
 	a, gw, _ := newAgent(t)
 	gw.requestsStatus = 500
 	logs, stop := start(t, a)
-	time.Sleep(200 * time.Millisecond)
+	began := time.Now()
+	waitFor(t, "a second poll", func() bool { return gw.polled() >= 2 }) // a slow runner may take longer than 200ms
+	time.Sleep(time.Until(began.Add(200 * time.Millisecond)))
 	stop()
-	if n := gw.polled(); n < 2 || n > 12 {
-		t.Errorf("polls in 200ms with 20ms then 40ms backoff: %d", n)
+	// With 20ms then 40ms of backoff, at most about one poll in each 20ms; without it, one in each 10ms.
+	elapsed := time.Since(began)
+	if n := gw.polled(); n < 2 || n > 3+int(elapsed/(20*time.Millisecond)) {
+		t.Errorf("polls in %v with 20ms then 40ms backoff: %d", elapsed, n)
 	}
 	if n := strings.Count(logs.String(), "cannot poll the gateway"); n != 1 {
 		t.Errorf("warned %d times:\n%s", n, logs.String())
