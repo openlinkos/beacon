@@ -873,4 +873,15 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"It is empty.":                                                                 "它是空的。",
 	"The {count} entries in it go with it, each on record; this cannot be undone.": "其中的 {count} 项会一起删除，每项都有记录；此操作无法撤销。",
 	"{name} holds more than {count} entries: delete it in a shell, where the command is on record.": "{name} 中超过 {count} 项：请在 shell 里删除它，命令会被记录。",
+
+	// The terminal: copy on select, tabs renamed and duplicated, full screen, shortcuts
+	"Copy what you select, and paste with a right click": "选中即复制，右键粘贴",
+	"As PuTTY does. The browser asks once to let Beacon read the clipboard; at an address without https it cannot, and a right click opens its own menu.": "和 PuTTY 一样。浏览器会询问一次是否允许 Beacon 读取剪贴板；在没有 https 的地址上不能读取，右键会打开浏览器自己的菜单。",
+	"Rename this tab":   "重命名标签页",
+	"Name of the tab":   "标签页名称",
+	"Duplicate tab":     "复制标签页",
+	"Full screen":       "全屏",
+	"Leave full screen": "退出全屏",
+	"The browser did not let the terminal fill the screen.":     "浏览器不允许终端全屏显示。",
+	"Alt+Shift+← and → switch tabs; Alt+Shift+1 to 9 go to one": "Alt+Shift+← 和 → 切换标签页；Alt+Shift+1 到 9 跳到对应的标签页",
 }

@@ -1800,6 +1800,7 @@ components:
         font_size: {type: integer, minimum: 0, maximum: 24, description: "In pixels, 10 to 24; 0 or absent: 13"}
         font_family: {type: string, enum: ["", jetbrains-mono, fira-code, source-code-pro, cascadia-mono, menlo, consolas, dejavu-sans-mono]}
         theme: {type: string, enum: ["", dark, light, solarized-dark, solarized-light, high-contrast]}
+        copy_on_select: {type: boolean, description: "Copy what is selected in the terminal to the clipboard, and paste with a right click; off by default"}
     Transcript:
       allOf:
         - {$ref: "#/components/schemas/Session"}

@@ -24,7 +24,7 @@ import { ShareControls } from './share'
 import { enc, isTelnet } from './types'
 import type { FileEntry, Listing, Machine, MachineGroup, MachineList } from './types'
 
-type Tab = { id: number; machine: string; account: string; key: number; event: TerminalEvent }
+type Tab = { id: number; machine: string; account: string; key: number; event: TerminalEvent; label?: string } // label: a name the person gave it
 
 let nextTab = 1
 
@@ -61,6 +61,9 @@ export function TerminalWorkspace() {
   tabsRef.current = tabs
   const broadcastRef = useRef(false)
   broadcastRef.current = broadcast
+  const [full, setFull] = useState(false) // the workspace fills the screen
+  const workspace = useRef<HTMLDivElement>(null)
+  const [ask, askDialog] = useAsk()
 
   const reachable = useMemo(() => (list.data?.machines ?? []).filter(m => shellAccounts(m).length > 0), [list.data])
   const byName = useMemo(() => new Map(reachable.map(m => [m.name, m])), [reachable])
@@ -167,8 +170,52 @@ export function TerminalWorkspace() {
     }
   }
 
+  async function renameTab(x: Tab) {
+    const label = await ask({ title: t('Rename this tab'), label: t('Name of the tab'), value: x.label ?? x.machine, confirmLabel: t('Rename') })
+    if (label) update(x.id, { label })
+    refocus()
+  }
+
+  // The workspace fills the screen and leaves it; Escape leaves it too, as the browser has it.
+  function toggleFull() {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else if (workspace.current?.requestFullscreen) void workspace.current.requestFullscreen().catch(() => toast(t('The browser did not let the terminal fill the screen.'), 'info'))
+    else toast(t('The browser did not let the terminal fill the screen.'), 'info')
+    refocus()
+  }
+  useEffect(() => {
+    const changed = () => setFull(document.fullscreenElement === workspace.current)
+    document.addEventListener('fullscreenchange', changed)
+    return () => document.removeEventListener('fullscreenchange', changed)
+  }, [])
+
+  // Alt+Shift+← and → show the tab before and after, Alt+Shift+1 to 9 the tab of that place, even while
+  // a terminal has the keyboard: the shell never sees them.
+  const showRef = useRef(show)
+  showRef.current = show
+  const activeRef = useRef(active)
+  activeRef.current = active
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      const all = tabsRef.current
+      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || all.length === 0 || !workspace.current?.contains(e.target as Node)) return
+      const at = all.findIndex(x => x.id === activeRef.current)
+      const to = e.code === 'ArrowRight' ? (at + 1) % all.length
+        : e.code === 'ArrowLeft' ? (at - 1 + all.length) % all.length
+          : /^Digit[1-9]$/.test(e.code) ? Number(e.code.slice(5)) - 1 : -1
+      if (to < 0 || to >= all.length) return
+      e.preventDefault()
+      e.stopPropagation()
+      const id = all[to].id
+      showRef.current(id)
+      window.setTimeout(() => handles.current.get(id)?.focus(), 0)
+    }
+    window.addEventListener('keydown', keys, true)
+    return () => window.removeEventListener('keydown', keys, true)
+  }, [])
+
   return (
-    <div className={'terminal-workspace' + (tree ? '' : ' no-tree')}>
+    <div ref={workspace} className={'terminal-workspace' + (tree ? '' : ' no-tree')}>
       <aside className="terminal-tree" id="terminal-tree" aria-label={t('Machines you may open a shell on')}>
         <h1>{t('Terminal')}</h1>
         {list.data && reachable.length === 0
@@ -176,7 +223,7 @@ export function TerminalWorkspace() {
           : <Tree key={list.data && groups.data ? 'loaded' : 'loading'} nodes={nodes} label={t('Machines')} onSelect={id => { if (id.startsWith('m:')) open(id.split(':')[1]) }} defaultExpanded={openIds} />}
       </aside>
       <section className="terminal-main">
-        <div className="terminal-tabs" role="tablist" aria-label={t('Open sessions')}>
+        <div className="terminal-tabs" role="tablist" aria-label={t('Open sessions')} title={tabs.length > 1 ? t('Alt+Shift+← and → switch tabs; Alt+Shift+1 to 9 go to one') : undefined}>
           <button type="button" className="button btn-sm icon-only terminal-tree-toggle" aria-controls="terminal-tree" aria-expanded={tree}
             aria-label={tree ? t('Hide the machines') : t('Show the machines')} title={tree ? t('Hide the machines') : t('Show the machines')} onClick={() => setTree(x => !x)}>
             <Icon name={tree ? 'chevron-left' : 'server'} size="xs" />
@@ -186,7 +233,7 @@ export function TerminalWorkspace() {
               onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(x.id) } }}
               onKeyDown={e => { if (e.key === 'Enter') show(x.id) }}>
               <span className={'dot ' + x.event.status} aria-hidden="true" />
-              <span>{x.machine}</span><small>{isTelnet(byName.get(x.machine)) ? 'Telnet' : x.account}</small>
+              <span title={x.label ? x.machine : undefined}>{x.label ?? x.machine}</span><small>{isTelnet(byName.get(x.machine)) ? 'Telnet' : x.account}</small>
               <button type="button" className="tab-close" aria-label={t('Close {name}', { name: x.machine })} onClick={e => { e.stopPropagation(); close(x.id) }}><Icon name="x" size="xs" /></button>
             </div>
           ))}
@@ -221,6 +268,9 @@ export function TerminalWorkspace() {
             )}
             <Menu label={t('More for this terminal')} items={[
               { label: t('Paste'), icon: 'copy', onSelect: () => void paste() },
+              { label: t('Duplicate tab'), icon: 'plus', onSelect: () => open(current.machine, current.account) },
+              { label: t('Rename this tab'), icon: 'edit', onSelect: () => void renameTab(current) },
+              { label: full ? t('Leave full screen') : t('Full screen'), icon: full ? 'minimize' : 'maximize', onSelect: toggleFull },
               { label: split ? t('One tab at a time') : t('Side by side'), icon: 'layout-dashboard', onSelect: () => { toggleSplit(); refocus() } },
               { label: broadcast ? t('Stop typing in all tabs') : t('Type in all tabs'), icon: 'radio-tower', disabled: !broadcast && tabs.length < 2, onSelect: () => { setBroadcast(b => !b); refocus() } },
               { label: t('Terminal appearance'), icon: 'sliders', onSelect: () => setAppearance(true) },
@@ -260,7 +310,7 @@ export function TerminalWorkspace() {
             return (
               <div key={x.id} className={'terminal-slot' + (side ? ' ' + side : '') + (split && x.id === active ? ' focused' : '')}
                 hidden={split ? !side : x.id !== active} onMouseDown={() => { if (x.id !== active) setActive(x.id) }}>
-                <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} fontFamily={prefs.font_family} theme={prefs.theme} connectKey={x.key}
+                <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} fontFamily={prefs.font_family} theme={prefs.theme} copyOnSelect={prefs.copy_on_select} connectKey={x.key}
                   label={isTelnet(byName.get(x.machine)) ? t('Telnet terminal on {name}', { name: x.machine }) : t('SSH terminal on {name}', { name: x.machine })}
                   failedText={t('The browser terminal could not open a session on the machine')}
                   onEvent={e => update(x.id, { event: ended(e) })}
@@ -279,6 +329,7 @@ export function TerminalWorkspace() {
       {files && current && !currentTelnet && <FileManager machine={current.machine} account={current.account} onClose={() => setFiles(false)} />}
       {connecting && current && <ConnectWithClient machine={current.machine} accounts={shellAccounts(byName.get(current.machine))} account={current.account} onClose={() => { setConnecting(false); refocus() }} />}
       {appearance && <Appearance prefs={prefs} onChange={keep} onClose={() => { setAppearance(false); refocus() }} />}
+      {askDialog}
     </div>
   )
 }
@@ -315,6 +366,11 @@ function Appearance({ prefs, onChange, onClose }: { prefs: TerminalPrefs; onChan
           {terminalThemes.map(th => <option key={th} value={th}>{themeNames[th]}</option>)}
         </select>
       </Field>
+      <label className="choice">
+        <input type="checkbox" checked={!!prefs.copy_on_select} onChange={e => onChange({ ...prefs, copy_on_select: e.target.checked || undefined })} />
+        <span className="choice-text"><span>{t('Copy what you select, and paste with a right click')}</span>
+          <small className="field-help">{t('As PuTTY does. The browser asks once to let Beacon read the clipboard; at an address without https it cannot, and a right click opens its own menu.')}</small></span>
+      </label>
     </Modal>
   )
 }

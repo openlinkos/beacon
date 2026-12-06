@@ -153,7 +153,7 @@ function exitOf(text: string): { exit?: number; message?: string } {
   }
 }
 
-export default function XTermView({ machine, watch, join, pod, csrf, account, fontSize = 13, fontFamily, theme: chosenTheme, connectKey = 0, label, failedText, onEvent, onHandle, onInput }: TerminalProps) {
+export default function XTermView({ machine, watch, join, pod, csrf, account, fontSize = 13, fontFamily, theme: chosenTheme, copyOnSelect = false, connectKey = 0, label, failedText, onEvent, onHandle, onInput }: TerminalProps) {
   const host = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLDivElement>(null)
   const term = useRef<XTerm | null>(null)
@@ -164,6 +164,8 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
   events.current = onEvent
   const inputs = useRef(onInput)
   inputs.current = onInput
+  const copying = useRef(copyOnSelect)
+  copying.current = copyOnSelect
   // follows: a session someone else opened, watched or joined, at its own size; readOnly: nothing typed
   // here goes anywhere (watching, or a share the person may only watch through)
   const follows = useRef(!!(watch || join))
@@ -207,6 +209,17 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
       inputs.current?.(text)
     })
     const binary = t.onBinary(text => send(Uint8Array.from(text, c => c.charCodeAt(0) & 0xff)))
+    // With copy on select, what is selected goes to the clipboard, and a right click pastes, as PuTTY does;
+    // the browser's own menu stays where the clipboard cannot be read (an address without https).
+    const selected = t.onSelectionChange(() => {
+      if (copying.current && t.hasSelection()) void navigator.clipboard?.writeText(t.getSelection()).catch(() => undefined)
+    })
+    const rightClick = (e: MouseEvent) => {
+      if (!copying.current || readOnly.current || !navigator.clipboard?.readText) return
+      e.preventDefault()
+      navigator.clipboard.readText().then(pasteText).catch(() => undefined)
+    }
+    el.addEventListener('contextmenu', rightClick)
     const resize = t.onResize(({ cols, rows }) => {
       const ws = socket.current
       if (!ws || ws.readyState !== WebSocket.OPEN) return
@@ -237,6 +250,8 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
       observer.disconnect()
       data.dispose()
       binary.dispose()
+      selected.dispose()
+      el.removeEventListener('contextmenu', rightClick)
       resize.dispose()
       t.dispose()
       dropStyles()

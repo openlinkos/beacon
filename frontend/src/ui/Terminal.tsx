@@ -57,6 +57,7 @@ export type TerminalProps = {
   fontSize?: number // default 13
   fontFamily?: TerminalFont // default: the console's monospace
   theme?: TerminalTheme // default: the console's light or dark
+  copyOnSelect?: boolean // what is selected is copied to the clipboard, and a right click pastes
   connectKey?: number // change it to connect again
   label: string // for screen readers: "SSH terminal on edge-1"
   failedText: string // what to say when the connection is refused before it opens
