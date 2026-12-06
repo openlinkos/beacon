@@ -242,6 +242,12 @@ export function TerminalWorkspace() {
             {current.event.error.code && <code className="mono-text">{current.event.error.code}</code>}
           </div>
         )}
+        {current?.event.status === 'closed' && (
+          <div className="terminal-banner info" role="status">
+            <Icon name="info" size="xs" />
+            <span>{t('The session has ended. Press Enter in the terminal, or Reconnect, to open a new one.')}</span>
+          </div>
+        )}
         <div className={'terminal-stage' + (split ? ' split' : '')}>
           {tabs.length === 0 && (
             <EmptyState icon="terminal" title={t('No session open')}>{t('Choose a machine in the list of machines to open a shell on it. Every session is recorded and can be replayed.')}</EmptyState>
@@ -258,7 +264,12 @@ export function TerminalWorkspace() {
                   label={isTelnet(byName.get(x.machine)) ? t('Telnet terminal on {name}', { name: x.machine }) : t('SSH terminal on {name}', { name: x.machine })}
                   failedText={t('The browser terminal could not open a session on the machine')}
                   onEvent={e => update(x.id, { event: ended(e) })}
-                  onInput={text => typed(x.id, text)}
+                  onInput={text => {
+                    // Enter in a tab whose session ended opens a new one there, as Reconnect does
+                    const tab = tabsRef.current.find(y => y.id === x.id)
+                    if (tab?.event.status === 'closed' && text === '\r') update(x.id, { key: tab.key + 1, event: { status: 'connecting' } })
+                    else typed(x.id, text)
+                  }}
                   onHandle={h => { if (h) handles.current.set(x.id, h); else handles.current.delete(x.id) }} />
               </div>
             )
