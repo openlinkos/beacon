@@ -154,6 +154,7 @@ func (a *Agent) serve(ctx context.Context, req targets.Request) {
 	for i, j := range jobs {
 		ans.Results = append(ans.Results, toResult(j, results[i], attempts[i]))
 	}
+	a.sendScreenshots(ctx, jobs, results, at)
 	if err := a.postAnswer(ctx, req.ID, ans); err != nil && ctx.Err() == nil {
 		a.cfg.Log.Warn("cannot post the results of a request", "request", req.ID, "err", err)
 	}

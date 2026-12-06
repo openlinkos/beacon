@@ -70,6 +70,9 @@ type Deps struct {
 	Leader func() bool
 	// Results takes the monitors' results as probes and jobs push them (results.go); nil drops them.
 	Results func([]monitor.Result)
+	// Screenshots keeps a probe's screenshot of a page (screenshots.go), refusing one of a monitor the
+	// location does not check in a browser with ErrNotChecked; nil answers 404, as an older gateway.
+	Screenshots func(store.Screenshot) error
 }
 
 // MaxBody is the largest request body accepted (a remote-write batch is compressed and far smaller).
@@ -97,6 +100,7 @@ type gateway struct {
 
 	changeRate limiter // change events per token (limit.go)
 	alertRate  limiter // alert posts per alerts:send token (limit.go)
+	shotRate   limiter // screenshots per location (screenshots.go)
 }
 
 // Runtime controls a live gateway handler's runtime configuration without restarting its listener.
@@ -164,6 +168,9 @@ func New(d Deps) (*Runtime, http.Handler) {
 	mux.Handle("POST /api/v1/agent/requests/{id}", g.with("answers", []string{"probe:write"}, g.answer))
 	if d.Exercise != nil {
 		mux.Handle("POST "+exercise.ObservationPath, g.with("exercise_observations", []string{"probe:write"}, g.observeExercise))
+	}
+	if d.Screenshots != nil {
+		mux.Handle("POST "+targets.ScreenshotPath, g.with("screenshots", []string{"probe:write"}, g.screenshot))
 	}
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		fail(w, http.StatusNotFound, "not_found", "no such endpoint on the metrics gateway")
