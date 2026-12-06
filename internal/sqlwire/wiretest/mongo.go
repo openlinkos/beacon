@@ -19,7 +19,8 @@ import (
 
 // Mongo is a fake MongoDB server (7.0, wire version 21) wanting user, defined in admin, with password,
 // with SCRAM-SHA-256 and SCRAM-SHA-1, over TLS from the start when cfg is given. It answers hello and
-// isMaster (OP_QUERY and OP_MSG; a second hello that names its client fails, as MongoDB's does; an
+// isMaster (OP_QUERY and OP_MSG; a hello whose client metadata has no driver's name and version or no
+// os's type fails, and so does a second hello that names its client, as MongoDB's do; an
 // awaited hello that allows it, exhaustAllowed with maxAwaitTimeMS, streamed every 100 ms at most), the
 // SASL conversation, buildInfo and ping without a sign-in, and after it: find (on "orders", three
 // documents; on "big", the first 101 of 150 and a cursor left open; on another collection,
@@ -127,8 +128,13 @@ func mongoConn(s *Server, c net.Conn, user, password string) {
 		var answer []byte
 		switch {
 		case name == "hello" || name == "isMaster" || name == "ismaster":
-			if _, _, ok := bson.Find(doc, "client"); ok && helloed {
+			typ, meta, ok := bson.Find(doc, "client")
+			if ok && helloed {
 				answer = mongoFail(186, "ClientMetadataCannotBeMutated", "The client metadata document may only be sent in the first hello")
+				break
+			}
+			if ok && !mongoClientMeta(typ, meta) {
+				answer = mongoFail(183, "ClientMetadataMissingField", "Missing required sub-document 'driver' in the client metadata document")
 				break
 			}
 			helloed = true
@@ -223,6 +229,22 @@ func mongoConn(s *Server, c net.Conn, user, password string) {
 			return
 		}
 	}
+}
+
+// mongoClientMeta reports whether a hello's client metadata holds what MongoDB requires of it: driver's
+// name and version, and os's type.
+func mongoClientMeta(typ byte, meta []byte) bool {
+	if typ != bson.TypeDocument {
+		return false
+	}
+	_, driver, ok := bson.Find(meta, "driver")
+	_, os, ok2 := bson.Find(meta, "os")
+	if !ok || !ok2 {
+		return false
+	}
+	d, err := bson.Parse(driver)
+	o, err2 := bson.Parse(os)
+	return err == nil && err2 == nil && d.Str("name") != "" && d.Str("version") != "" && o.Str("type") != ""
 }
 
 // mongoExhaustAllowed is OP_MSG's flag by which a client lets the server stream its answers.
