@@ -98,6 +98,9 @@
   flex-wrap: wrap;
 }
 
+.session-tokens { margin-top: 16px; }
+.session-tokens h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
+
 .qr-block {
   display: flex;
   gap: 16px;

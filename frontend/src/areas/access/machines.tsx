@@ -143,26 +143,25 @@ export function MachinesPage({ selected }: { selected?: string }) {
   }, [machines, allGroups, group, state, label])
   const current = allGroups.find(g => g.id === group)
 
+  // The table fits its pane: a long name, address or label is cut short with the whole on hover (the name,
+  // its star and its mark stay on one line), and a device's protocol is marked beside its connection only
+  // when it is Telnet, SSH being every other machine's.
   const columns: Column<Machine>[] = [
     {
-      key: 'name', header: t('Name'), primary: true, width: '22%',
+      key: 'name', header: t('Name'), primary: true, width: '30%',
       render: m => (
         <span className="machine-name">
-          {person && <Star m={m} onChange={() => void list.reload()} />}
-          <strong>{m.name}</strong>
-          {m.critical && <span className="pill-status warning">{t('Core')}</span>}
-          {m.note && <small>{m.note}</small>}
+          <span className="machine-title">
+            {person && <Star m={m} onChange={() => void list.reload()} />}
+            <strong title={m.name}>{m.name}</strong>
+            {m.critical && <span className="pill-status warning">{t('Core')}</span>}
+          </span>
+          {m.note && <small title={m.note}>{m.note}</small>}
         </span>
       ),
       value: m => m.name + ' ' + (m.note ?? '') + ' ' + Object.entries(m.labels).map(([k, v]) => k + '=' + v).join(' '),
     },
-    { key: 'address', header: t('Address'), width: '150px', render: m => m.connector ? <span className="muted-text nowrap">{t('Behind NAT')}</span> : <code className="mono-text nowrap">{m.address}</code>, value: m => m.address },
-    {
-      key: 'protocol', header: t('Protocol'), width: '90px', value: m => protocolText(m.protocol),
-      render: m => isTelnet(m)
-        ? <span className="pill-status warning" title={t('Telnet is not encrypted')}>{protocolText(m.protocol)}</span>
-        : <span className="muted-text">{protocolText(m.protocol)}</span>,
-    },
+    { key: 'address', header: t('Address'), render: m => m.connector ? <span className="muted-text nowrap">{t('Behind NAT')}</span> : <code className="mono-text cell-clip" title={m.address}>{m.address}</code>, value: m => m.address },
     {
       key: 'accounts', header: t('Accounts'), searchable: true,
       value: m => (isTelnet(m) ? '' : m.accounts.map(a => a.name).join(' ')),
@@ -175,12 +174,25 @@ export function MachinesPage({ selected }: { selected?: string }) {
         ),
     },
     {
-      key: 'labels', header: t('Labels'), phone: false, value: m => Object.keys(m.labels).join(' '),
-      render: m => <span className="tag-list">{Object.entries(m.labels).map(([k, v]) => <Tag key={k} name={k} value={v} />)}</span>,
+      key: 'labels', header: t('Labels'), width: '16%', phone: false, value: m => Object.keys(m.labels).join(' '),
+      render: m => (
+        <span className="tag-list cell-fill" title={Object.entries(m.labels).map(([k, v]) => k + '=' + v).join(', ') || undefined}>
+          {Object.entries(m.labels).map(([k, v]) => <Tag key={k} name={k} value={v} />)}
+        </span>
+      ),
     },
-    { key: 'connection', header: t('Connection'), width: '130px', value: m => (m.connector ? (m.connected ? 'connected' : 'disconnected') : m.gateway ? 'via ' + m.gateway : 'direct'), render: m => <ConnectionPill m={m} /> },
     {
-      key: 'last', header: t('Last session'), width: '150px', phone: false,
+      key: 'connection', header: t('Connection'),
+      value: m => (m.connector ? (m.connected ? 'connected' : 'disconnected') : m.gateway ? 'via ' + m.gateway : 'direct') + ' ' + protocolText(m.protocol),
+      render: m => (
+        <span className="connection-cell">
+          <ConnectionPill m={m} />
+          {isTelnet(m) && <span className="pill-status warning" title={t('Telnet is not encrypted')}>{protocolText(m.protocol)}</span>}
+        </span>
+      ),
+    },
+    {
+      key: 'last', header: t('Last session'), phone: false, className: 'col-last-session',
       value: m => m.last_session?.started ?? '',
       render: m => m.last_session
         ? <a href={href('/sessions/' + enc(m.last_session.id))} title={m.last_session.actor} onClick={e => e.stopPropagation()}>

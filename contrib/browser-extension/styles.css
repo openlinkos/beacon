@@ -215,6 +215,11 @@ kbd {
 .scanned { display: grid; gap: 2px; padding: 0 14px 8px; }
 .scanned strong { font-weight: 600; overflow-wrap: anywhere; }
 .scanned .sub { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.scan-note { padding: 0 14px 8px; color: var(--ink-2); }
+.totp-now { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 0 14px 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--canvas); }
+.totp-figure { display: grid; gap: 2px; margin-right: auto; }
+.totp-code { font: 600 22px var(--font-mono); letter-spacing: 0.06em; font-variant-numeric: tabular-nums; }
+.totp-left { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
 /* the passkey window */
 

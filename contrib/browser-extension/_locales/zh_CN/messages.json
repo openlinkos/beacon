@@ -109,7 +109,12 @@
   "scanKeep": { "message": "保存到这里" },
   "scanReplace": { "message": "替换" },
   "scanReplaceConfirm": { "message": "$1 已有 TOTP 密钥。要用这个替换吗？" },
-  "scanSaved": { "message": "已保存到 $1。请在网站上输入它的验证码以完成设置。" },
+  "scanKeptIn": { "message": "已保存到 $1" },
+  "scanEnterCode": { "message": "在网站上输入这个验证码，完成两步验证的开启。" },
+  "scanCopyCode": { "message": "复制验证码" },
+  "scanSecondsLeft": { "message": "还剩 $1 秒" },
+  "scanNextCode": { "message": "再次显示验证码" },
+  "scanDone": { "message": "完成" },
   "scanNoLogin": { "message": "这个网站没有你可以修改的已保存登录。请先保存登录，再重新扫描。" },
   "scanBack": { "message": "返回" },
 

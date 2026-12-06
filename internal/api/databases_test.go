@@ -101,6 +101,25 @@ func TestDatabaseRoutes(t *testing.T) {
 		t.Errorf("run nothing: %d %v", code, out)
 	}
 
+	// checking a login: whoever may use the account, or whoever keeps the logins; the answer never holds it
+	if code, out := c.do(http.MethodPost, "/api/v1/databases/orders/accounts/ro/check", runner, ""); code != 403 || out["code"] != "access.denied" {
+		t.Errorf("checking an account no rule gives: %d %v", code, out)
+	}
+	if code, out := c.do(http.MethodPost, "/api/v1/databases/orders/accounts/rw/check", runner, ""); code != 200 || out["status"] != "no_login" || out["check_id"] == "" {
+		t.Errorf("checking an account without a login: %d %v", code, out)
+	}
+	if code, out := c.do(http.MethodPost, "/api/v1/databases/orders/accounts/nobody/check", writer, ""); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("checking an account it does not have: %d %v", code, out)
+	}
+	if code, raw := c.raw(http.MethodPost, "/api/v1/databases/orders/accounts/ro/check", writer); code != 200 || !strings.Contains(raw, `"status": "unreachable"`) ||
+		!strings.Contains(raw, `"via": "web"`) || strings.Contains(raw, secret) || strings.Contains(raw, "orders_ro") {
+		t.Errorf("checking through a machine that is not there: %d %s", code, raw)
+	}
+	reader := e.Token(t, "reader", "status:read")
+	if code, out := c.do(http.MethodPost, "/api/v1/databases/orders/accounts/ro/check", reader, ""); code != 403 || out["code"] != "auth.scope" {
+		t.Errorf("checking without machines:ssh or machines:write: %d %v", code, out)
+	}
+
 	// a change of route forgets the login
 	code, out = c.do(http.MethodPatch, "/api/v1/databases/orders", writer, `{"address":"db2.example.com:5433","if_version":1}`)
 	if answer, _ := json.Marshal(out); code != 200 || strings.Contains(string(answer), `"login_set":true`) {

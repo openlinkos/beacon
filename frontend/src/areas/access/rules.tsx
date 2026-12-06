@@ -73,7 +73,12 @@ export function AccessRulesPage() {
   const columns: Column<AccessRule>[] = [
     {
       key: 'name', header: t('Rule'), primary: true, width: '24%',
-      render: r => <span className="machine-name"><strong>{ruleTitle(t, r)}</strong>{r.direct && <small>{t('A subject\'s own machine access')}</small>}</span>,
+      render: r => (
+        <span className="machine-name">
+          <span className="machine-title"><strong title={ruleTitle(t, r)}>{ruleTitle(t, r)}</strong></span>
+          {r.direct && <small>{t('A subject\'s own machine access')}</small>}
+        </span>
+      ),
       value: r => ruleTitle(t, r) + ' ' + (r.description ?? ''),
     },
     { key: 'subjects', header: t('Who'), value: r => r.subjects.map(subjectKey).join(' '), render: r => <span className="tag-list">{r.subjects.map(s => <SubjectText key={subjectKey(s)} s={s} />)}</span> },

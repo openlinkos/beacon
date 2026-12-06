@@ -313,9 +313,10 @@ The PostgreSQL and MySQL databases whose logins Beacon keeps, which people and a
 | `DELETE /api/v1/databases/{name}` | `machines:write`, with access to all machines | Remove a database and its logins: what is open on it closes. Audited (`database_remove`) |
 | `PUT /api/v1/databases/{name}/accounts/{account}/login` | `machines:write`, a person | Keep the login Beacon signs in to the account with: `user` and `password` (either left out keeps the one kept). Sealed, never answered. Audited (`database_login_set`) and echoed to the chat |
 | `DELETE /api/v1/databases/{name}/accounts/{account}/login` | `machines:write`, a person | Forget the account's login. Audited (`database_login_clear`) |
+| `POST /api/v1/databases/{name}/accounts/{account}/check` | `machines:ssh` and a rule that gives the database as the account, or `machines:write` with access to all machines | Sign in as the account with the login Beacon keeps, the way a statement goes (from Beacon's host or through the machine it goes through, with its TLS settings), and sign out at once: nothing runs and no session opens. `status` is `ready`, `no_login`, `unreachable`, `tls_failed`, `login_refused` or `protocol_error`, with `server_version` once signed in and `problem` otherwise; never the login. Audited (`database_check`) before and after; `database.check_unavailable` when it cannot be |
 | `POST /api/v1/databases/{name}/run` | `machines:ssh`, and a rule that gives the database as the account | Run one statement: `statement`, `account` (none: the one the caller may use), `database` (on the server), `timeout` (60 seconds by default, at most 600), `rows` (in the answer: 100 by default, at most 1000). The answer has `columns`, `rows` (text; null for NULL), `row_count`, `tag`, the server's `error`, `timed_out`, `duration_ms`, `session`, `command` (its record, whose output is the whole result as text) and `next` when the answer holds fewer rows than the statement returned. `database.no_login`, `database.sign_in`, `database.unreachable`, `access.denied`. The REST twin of MCP's `run_command` with `database` |
 
-Each connection is a session of kind `database`, machine `database:NAME`, account the database's account, its audit entry `database_session`; each statement a command record of kind `sql` with `rows` or `error` and `duration_ms`, read with `GET /api/v1/commands?machine=database:NAME&kind=sql` and on the timeline with `database=NAME`.
+Each connection is a session of kind `database`, machine `database:NAME`, account the database's account, its audit entry `database_session`; each statement a command record of kind `sql` with `rows` or `error` and `duration_ms` (0 for under a millisecond), read with `GET /api/v1/commands?machine=database:NAME&kind=sql` and on the timeline with `database=NAME`.
 
 ## Manage share links
 
@@ -415,7 +416,7 @@ Passkeys and security keys are WebAuthn credentials bound to the host of `public
 | `GET /api/v1/me/remembered-devices` | the session | The browsers that skip your second step: `id`, `current`, `address`, `user_agent`, `created`, `last_used`, `expires` |
 | `DELETE /api/v1/me/remembered-devices/{id}` | the session | Forget one (`remembered.not_found`) |
 | `DELETE /api/v1/me/remembered-devices` | the session | Forget them all; answers how many were `forgotten` |
-| `GET /api/v1/me/sessions` | the session | Your sessions: device (`user_agent`), `address`, how it signed in, when, when last used, and which is this one; `kind` `extension` for a browser extension, with its `name` |
+| `GET /api/v1/me/sessions` | the session | Your sessions: device (`user_agent`), `address`, how it signed in, when, when last used, and which is this one; `kind` `extension` for a browser extension, with its `name`; `kind` `connection_token` for a connection token, with the `machine` and `account` it signs in to, the sign-ins it allows (`uses`) and has made (`used`), and `first_use` |
 | `DELETE /api/v1/me/sessions/{id}` | the session | End one of your sessions |
 | `DELETE /api/v1/me/sessions` | the session | Sign out everywhere else |
 | `GET /api/v1/sign-ins` | an owner, `accounts:write`, or a person for their own | The sign-in log, newest first: `username`, `kind` (`console`, `oauth`, `ssh`, `extension`), `result` (`success`, `wrong_password`, `wrong_code`, `wrong_key`, `locked`, `disabled`, `refused`), `from`, `to`, `limit`, `offset`. Each attempt has its time, method (`password`, `totp`, `recovery_code`, `security_key`, `passkey`, `remembered_device` and the SSH channel's), address and user agent. Agents read none. With `format=csv`, a CSV file ([exports](#csv-exports)) |
@@ -753,6 +754,7 @@ Each sends with a token of its own:
 | `database.no_login` | 409 | Beacon keeps no login for the account: a person sets one (or it cannot be opened with this master key, and is set again) |
 | `database.sign_in` | 503 | The database server refused the login Beacon keeps for the account |
 | `database.unreachable` | 503 | Beacon could not reach the database server, directly or through the machine it goes through, or it did not answer in time |
+| `database.check_unavailable` | 503 | Beacon could not record the check of a database's login in the audit log, so it did not make it or cannot answer it |
 | `kube.no_cluster` | 404 | No such Kubernetes cluster, or none the caller may see; on the proxy, also a path that names none |
 | `kube.forbidden` | 403 | Changing clusters takes `machines:write` with access to all machines (an owner for a critical one); on the proxy, no access rule lets the caller use the cluster |
 | `kube.plugin` | 400 | The kubeconfig's user runs an `exec` or `auth-provider` plugin for its credential: give a token or a client certificate and key |
