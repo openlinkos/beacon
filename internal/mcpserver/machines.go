@@ -39,9 +39,11 @@ func partError(err error) error {
 
 type (
 	listMachinesIn struct {
-		Group string `json:"group,omitempty" jsonschema:"only machines in this machine group (its ID) or the groups under it"`
-		Label string `json:"label,omitempty" jsonschema:"only machines with this label: KEY or KEY=VALUE"`
-		Query string `json:"query,omitempty" jsonschema:"only machines whose name, address or note contains this"`
+		Group   string `json:"group,omitempty" jsonschema:"only machines in this machine group (its ID) or the groups under it"`
+		Label   string `json:"label,omitempty" jsonschema:"only machines with this label: KEY or KEY=VALUE"`
+		Query   string `json:"query,omitempty" jsonschema:"only machines whose name, address or note contains this"`
+		Account string `json:"account,omitempty" jsonschema:"only machines you may use as this account; with ansible, the inventory signs in as it (account@machine)"`
+		Ansible bool   `json:"ansible,omitempty" jsonschema:"also answer ansible_inventory: a YAML inventory of these machines for your own ansible and ansible-playbook through the SSH channel, every task a recorded session"`
 	}
 	runIn struct {
 		Machine    string   `json:"machine,omitempty" jsonschema:"the machine, as list_machines names it"`
@@ -186,6 +188,8 @@ func keepMachine(in listMachinesIn, groups []string, v sshgate.MachineView) bool
 	switch {
 	case in.Group != "" && !slices.ContainsFunc(v.Groups, func(g string) bool { return slices.Contains(groups, g) }):
 		return false
+	case in.Account != "" && !slices.ContainsFunc(v.Access, func(g store.AccountGrant) bool { return g.Account == in.Account }):
+		return false
 	case lk != "" && (v.Labels[lk] == "" || lv != "" && v.Labels[lk] != lv):
 		return false
 	case q != "" && !strings.Contains(v.Name, q) && !strings.Contains(strings.ToLower(v.Address), q) && !strings.Contains(strings.ToLower(v.Note), q):
@@ -207,7 +211,9 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"it has no files, so the file tools, scp, sftp and forwards refuse it (machine.telnet). " +
 			"databases are the PostgreSQL and MySQL databases Beacon keeps the logins of that you may use, with their accounts: run_command with " +
 			"database runs a SQL statement there, and forward (an ssh -L on your own connection, signed in as yourself) lets your own psql or mysql " +
-			"sign in as an account without a password; every statement is recorded."},
+			"sign in as an account without a password; every statement is recorded. " +
+			"With ansible, ansible_inventory is a YAML inventory of the machines listed for your own ansible-playbook: write it to a file and " +
+			"run ansible-playbook -i FILE; the channel's host key goes in known_hosts as known_hosts says."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listMachinesIn) (*mcp.CallToolResult, sshgate.Machines, error) {
 			who, err := gate(ctx, "status:read", "machines:ssh")
 			if err != nil {
@@ -224,6 +230,16 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			l.Machines = slices.DeleteFunc(l.Machines, func(v sshgate.MachineView) bool { return !keepMachine(in, groups, v) })
 			if dbs, err := g.Gate.Databases(who); err == nil {
 				l.Databases = slices.DeleteFunc(dbs, func(v sshgate.DatabaseView) bool { return !v.Use })
+			}
+			if in.Ansible {
+				inv, err := g.Gate.AnsibleInventory(l.Machines, in.Account)
+				if errors.Is(err, sshgate.ErrNoPublicAddress) {
+					return nil, sshgate.Machines{}, fmt.Errorf("ssh.no_public_address: %w", err)
+				}
+				if err != nil {
+					return nil, sshgate.Machines{}, err
+				}
+				l.AnsibleInventory = inv
 			}
 			return nil, l, nil
 		})

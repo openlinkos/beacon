@@ -41,6 +41,14 @@ func TestMachineTools(t *testing.T) {
 	if res.IsError || !strings.Contains(text, `"web-1"`) || strings.Contains(text, `"web-2"`) || !strings.Contains(text, `"access":[{"account":"deploy"}]`) {
 		t.Errorf("list_machines: %s", text)
 	}
+	if res, text = call(t, op, "list_machines", map[string]any{"ansible": true}); !res.IsError || !strings.Contains(text, "ssh.no_public_address") {
+		t.Errorf("an inventory without the channel's public address: %s", text)
+	}
+	gate.UpdateSettings("ssh.example.com:17002", nil, time.Hour, i18n.EN, nil)
+	res, text = call(t, op, "list_machines", map[string]any{"ansible": true, "account": "deploy", "label": "env=prod"})
+	if res.IsError || !strings.Contains(text, `"ansible_inventory":"`) || !strings.Contains(text, `ansible_user: deploy@web-1`) || strings.Contains(text, "deploy@web-2") {
+		t.Errorf("list_machines with an Ansible inventory: %s", text)
+	}
 
 	res, text = call(t, op, "run_command", map[string]any{"machines": []string{"web-1", "web-2"}, "command": "uptime"})
 	if res.IsError || !strings.Contains(text, `"job":"`) || !strings.Contains(text, `"state":"done"`) || strings.Count(text, `"code":"machine.unreachable"`) < 2 {

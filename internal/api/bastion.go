@@ -166,7 +166,8 @@ func (s *Server) lastSessions(p store.Principal) map[string]*lastSession {
 }
 
 // machineFilter reads ?group=ID (and the groups under it), ?label=KEY or KEY=VALUE, ?state=connected,
-// disconnected, core or reachable, and ?q= (a part of the name, address or note).
+// disconnected, core or reachable, ?account= (machines the caller may use as this account) and ?q= (a
+// part of the name, address or note).
 func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool, error) {
 	q := r.URL.Query()
 	var groups []string
@@ -178,7 +179,7 @@ func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool,
 		groups = ids
 	}
 	lk, lv, _ := strings.Cut(q.Get("label"), "=")
-	state, text := q.Get("state"), strings.ToLower(q.Get("q"))
+	state, text, account := q.Get("state"), strings.ToLower(q.Get("q")), q.Get("account")
 	switch state {
 	case "", "connected", "disconnected", "core", "reachable", "favourite":
 	default:
@@ -186,6 +187,8 @@ func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool,
 	}
 	return func(v sshgate.MachineView) bool {
 		switch {
+		case account != "" && !slices.ContainsFunc(v.Access, func(g store.AccountGrant) bool { return g.Account == account }):
+			return false
 		case groups != nil && !slices.ContainsFunc(v.Groups, func(g string) bool { return slices.Contains(groups, g) }):
 			return false
 		case lk != "" && (v.Labels[lk] == "" || lv != "" && v.Labels[lk] != lv):
@@ -205,7 +208,15 @@ func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool,
 	}, nil
 }
 
+// listMachines answers the machines as JSON, or, with ?format=ansible, as an Ansible inventory of those
+// the caller may open a session on (sshgate's ansible.go), for its own ansible-playbook through the
+// channel. The same filters choose the machines either way.
 func (s *Server) listMachines(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	format := r.URL.Query().Get("format")
+	if format != "" && format != "json" && format != "ansible" {
+		writeError(w, http.StatusBadRequest, "bad_input", "format is json or ansible")
+		return
+	}
 	who := gateActor(bridge.ActorOf(p, "api"))
 	l, err := s.SSH.List(who, s.sshAddr())
 	if err != nil {
@@ -232,6 +243,22 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request, p store.Pr
 		if keep(v) && (r.URL.Query().Get("state") != "favourite" || star) {
 			items = append(items, machineItem{MachineView: v, LastSession: last[v.Name], Favourite: star})
 		}
+	}
+	if format == "ansible" {
+		views := make([]sshgate.MachineView, 0, len(items))
+		for _, it := range items {
+			views = append(views, it.MachineView)
+		}
+		inv, err := s.SSH.AnsibleInventory(views, r.URL.Query().Get("account"))
+		if err != nil {
+			s.gateError(w, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.WriteString(w, inv) //nolint:gosec // G705: an inventory as YAML, never HTML (nosniff), written by yaml.v3 from names Beacon checked
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"machines": items, "ssh_config": l.SSHConfig, "known_hosts": l.KnownHosts})
 }
