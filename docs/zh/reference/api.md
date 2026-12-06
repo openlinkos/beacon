@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-cd64cdd6
+sourceHash: sha256-17ce7560
 ---
 
 # REST API
@@ -191,7 +191,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/ssh` | `status:read` 或 `machines:ssh` | SSH 通道的状态（是否暂停）、它的主机密钥，以及机器信任的 CA 公钥 |
 | `POST /api/v1/ssh/pause` | `machines:write` | 关掉所有 Agent 在机器上的会话，并拒绝新会话 |
 | `POST /api/v1/ssh/resume` | `machines:write` | 让 Agent 重新能上机器。只有人能恢复通道；Agent 或令牌的凭据得到 `ssh.resume_forbidden`（主机上的 `beacon ssh resume` 也能恢复） |
-| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能以哪些账号使用它（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）、`protocol`（`ssh`，Telnet 设备是 `telnet`，Beacon 为某个账号保存了登录信息时，该账号带 `login_set`）、线路（`gateway` 是它经过的机器，`gateway_for` 是经它连接的机器）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`q` |
+| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能以哪些账号使用它（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）、`protocol`（`ssh`，Telnet 设备是 `telnet`，Beacon 为某个账号保存了登录信息时，该账号带 `login_set`）、线路（`gateway` 是它经过的机器，`gateway_for` 是经它连接的机器）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`account`（调用者能以这个账号使用的机器）、`q`。带 `format=ansible` 时，把选中的、调用者能在上面打开会话的机器（不含 Telnet 设备）作为 Ansible 清单（`application/yaml`）返回，供调用者自己的 `ansible-playbook` 经通道使用：每台机器都经通道的公网地址连接，以机器名登录（带 `account` 时为 `account@name`），按机器分组和标签分组；没有设置这个地址时返回 `ssh.no_public_address`（[通过 Beacon 运行 Ansible](../guide/machines.md#ansible)） |
 | `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥，可带 `accounts`、`labels`、`groups`、`databases` 和 `platform`；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在那个网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）；Telnet 设备用 `protocol: telnet`，它有 shell 和提示符处的命令，没有文件，通过地址（默认端口 23）或网关访问，添加时 Beacon 不连接它，它没有主机密钥，也不需要设置（[Telnet 设备](../guide/machines.md#telnet-devices)）。返回机器上需要做的设置（`setup`，NAT 后面的机器是 `connector`）。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（`root` 只能由主机上的 `beacon`）；Beacon 自己主机上的地址（回环、链路本地、`localhost`），或那里的网关，需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上（同一个网关之后，或都不经网关）、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
 | `GET /api/v1/machines/{name}` | `status:read` 或 `machines:ssh` | 一台机器、调用者连它用的 `ssh_config`、所在分组的路径；有 `machines:write` 时还有 `setup`（网关的 `setup` 会说明它的 sshd 要为后面的机器允许什么） |
 | `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical`、`user`（默认账号）、`accounts`、`platform`、`labels`、`groups`、`databases`（它后面属于数据库的端口，每个是一个 `port` 加 `kind`，`postgres` 或 `mysql`：[连数据库](../guide/machines.md#databases)）或 `gateway`（它的线路：另一台机器，`""` 表示不经网关）。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变。以被移除的账号打开的连接、旧线路上打开的连接会关掉 |
@@ -712,6 +712,7 @@ Beacon 保管登录凭据的 PostgreSQL 和 MySQL 数据库，人和 Agent 通�
 | `ssh.evidence_unavailable` | 503 | Beacon 无法开始所需的会话记录，或者录像无法写入、Beacon 停止了这次操作 |
 | `ssh.search_unavailable` | 503 | 登记机器缺少文件搜索所需的标准 shell 工具 |
 | `ssh.recording_limit` | 413 | 会话录像达到 16 MiB 上限，Beacon 停止了这次操作 |
+| `ssh.no_public_address` | 409 | 没有设置 SSH 通道的公网地址（`ssh.public_address`），而 Ansible 清单需要它 |
 | `ssh.paused` | 409 | Agent 上机器的通道已暂停 |
 | `ssh.resume_forbidden` | 403 | 只有人，或主机上的 `beacon ssh resume`，才能恢复 SSH 通道 |
 | `ssh.standby` | 503 | 本实例是备机；工具在主机上跑 |

@@ -200,6 +200,9 @@ func (c *conn) session(nc ssh.NewChannel) {
 	}()
 	var exit atomic.Pointer[int]
 	copied := make(chan struct{})
+	// forwarded is closed once every request the machine sent, its exit-status above all, has gone on to
+	// the agent: the end of the output waits for it (below).
+	forwarded := make(chan struct{})
 	go func() {
 		defer close(done)
 		for r := range treqs {
@@ -215,6 +218,7 @@ func (c *conn) session(nc ssh.NewChannel) {
 				_ = r.Reply(ok, nil)
 			}
 		}
+		close(forwarded)
 		<-copied
 		replyMu.Lock()
 		_ = ach.Close()
@@ -255,6 +259,11 @@ func (c *conn) session(nc ssh.NewChannel) {
 		relay(ach, tch, func(p []byte) ([]byte, bool) { return s.output(p, false) })
 	}
 	wg.Wait()
+	// The machine's exit status goes before the end of its output, as sshd sends it. A client whose input
+	// has ended closes the channel as soon as the output ends (OpenSSH's does, and so every multiplexed
+	// ssh, sftp and scp of Ansible's), and the channel then takes no request: an exit status sent after
+	// the end would be lost, and the client would report the command as failed.
+	<-forwarded
 	stopping.Lock()
 	_ = ach.CloseWrite()
 	stopping.Unlock()
