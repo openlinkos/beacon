@@ -269,7 +269,7 @@ func (s *Service) Get(p store.Principal, id string) (Item, error) {
 	err := s.read(p, func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) {
-			return ErrNotFound
+			return w.notFound()
 		}
 		c, err := s.unseal(it)
 		if err != nil {
@@ -755,7 +755,7 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) {
-			return ErrNotFound
+			return w.notFound()
 		}
 		action, detail := "vault.item.reveal", in.Field+st.borrowedNote(w, it)
 		if w.person() {
@@ -771,7 +771,7 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 		} else {
 			g, _ := st.agentGrant(w.agent, it)
 			if g.Mode != ModeRead {
-				return ErrDenied
+				return st.useOnly(w, it)
 			}
 			action, detail = "vault.item.read", in.Reason
 		}

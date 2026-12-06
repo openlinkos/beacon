@@ -404,6 +404,11 @@ func TestAgentGrants(t *testing.T) {
 	}
 	_, err = e.v.Use(e.ctx, e.agent, "mcp", api.ID, UseInput{})
 	want(t, err, ErrNotFound, "use without grant")
+	// The agent is told how to get a grant, in the same words whether the item exists or not.
+	_, none := e.v.Reveal(e.ctx, e.agent, "mcp", strings.Repeat("0", 32), RevealInput{Reason: "debug"})
+	if !strings.Contains(err.Error(), "list_secrets") || none == nil || none.Error() != err.Error() {
+		t.Fatalf("an ungranted item and none: %v / %v", err, none)
+	}
 
 	until := e.clock().Add(24 * time.Hour)
 	g, err := e.v.CreateGrant(e.ctx, e.alice, "console", GrantInput{Agent: "duty-agent", ItemID: api.ID, Mode: ModeUse, Until: until})
@@ -421,7 +426,10 @@ func TestAgentGrants(t *testing.T) {
 	_, err = e.v.Use(e.ctx, e.agent, "mcp", api.ID, UseInput{Path: "/../admin"})
 	want(t, err, ErrInput, "path escape")
 	_, err = e.v.Reveal(e.ctx, e.agent, "mcp", api.ID, RevealInput{Reason: "debug"})
-	want(t, err, ErrDenied, "read with a use grant")
+	want(t, err, ErrUseOnly, "read with a use grant")
+	if !strings.Contains(err.Error(), "use_secret (POST /api/v1/vault/items/"+api.ID+"/use)") || !strings.Contains(err.Error(), "needs a read grant") {
+		t.Fatalf("the agent is told what its grant allows and what a read needs: %v", err)
+	}
 
 	// a read grant on the whole collection
 	if _, err := e.v.CreateGrant(e.ctx, e.alice, "console", GrantInput{Agent: "duty-agent", CollectionID: c.ID, Mode: ModeRead, Until: until}); err != nil {

@@ -85,8 +85,12 @@ func TestMCPVaultTools(t *testing.T) {
 		t.Fatalf("vault tools: %v", names)
 	}
 	in := map[string]any{"id": item.ID, "path": "/status"}
-	if answer, _ := call(t, session, "use_secret", in); !answer.IsError {
-		t.Fatal("an ungranted agent could use the secret")
+	answer, ungranted := call(t, session, "use_secret", in)
+	if !answer.IsError || !strings.Contains(ungranted, "vault.not_found: ") || !strings.Contains(ungranted, "list_secrets") {
+		t.Fatalf("an ungranted agent could use the secret, or is not told how to get it: %s", ungranted)
+	}
+	if _, none := call(t, session, "use_secret", map[string]any{"id": strings.Repeat("0", 32)}); none != ungranted {
+		t.Fatalf("an item that is not there is told apart from one not granted: %s", none)
 	}
 	g, err := v.CreateGrant(ctx, owner, "console", vault.GrantInput{Agent: "duty-agent", ItemID: item.ID, Mode: vault.ModeUse, Until: time.Now().Add(time.Hour)})
 	if err != nil {
@@ -99,8 +103,9 @@ func TestMCPVaultTools(t *testing.T) {
 		!strings.Contains(text, "[redacted]") || !strings.Contains(text, "/v1/status") {
 		t.Fatalf("use: %v %s", answer.IsError, text)
 	}
-	if answer, _ := call(t, session, "read_secret", map[string]any{"id": item.ID, "reason": "check"}); !answer.IsError {
-		t.Fatal("a use grant let the agent read")
+	if answer, text := call(t, session, "read_secret", map[string]any{"id": item.ID, "reason": "check"}); !answer.IsError ||
+		!strings.Contains(text, "vault.use_only: this item is granted to you for use only: use_secret") || !strings.Contains(text, "needs a read grant") {
+		t.Fatalf("a use grant let the agent read, or it is not told what it may do: %s", text)
 	}
 	if err := v.RevokeGrant(ctx, owner, "console", g.ID); err != nil {
 		t.Fatal(err)

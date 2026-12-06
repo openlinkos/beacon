@@ -150,7 +150,7 @@ An agent gets nothing in the vault until someone with `manage` gives it a grant 
 
 An agent never gets more than its owner: a grant works only while the agent holds `secrets:use` (every preset gives it, whatever the owner's role; a custom agent must choose it) and while its owner can see the item themselves (and its secrets, for `read`). A demoted owner, an agent removed from a group's collection or an expired grant stops access at the next request. Trashed items are out of every agent's reach.
 
-Agents use the MCP tools [`list_secrets`, `use_secret` and `read_secret`](../reference/mcp.md#vault) or the same operations of the [REST API](../reference/api.md#vault). An API credential's endpoint must be on a host in `credentials.allowed_hosts` when that list is set, and is never a loopback, private or link-local address.
+Agents use the MCP tools [`list_secrets`, `use_secret` and `read_secret`](../reference/mcp.md#vault) or the same operations of the [REST API](../reference/api.md#vault). A refusal tells the agent how to get what it asked for: reading an item granted for use only answers `vault.use_only`, saying what it may do with the item and that a read needs a `read` grant (and its owner seeing the item's secrets); an item no grant gives it answers `vault.not_found` with how to get one, in the same words whether the item exists or not. An API credential's endpoint must be on a host in `credentials.allowed_hosts` when that list is set, and is never a loopback, private or link-local address.
 
 ## Trash, folders and favourites {#organise}
 

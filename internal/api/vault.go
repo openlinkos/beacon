@@ -127,12 +127,13 @@ func (s *Server) vaultHandle(h vaultHandler) func(http.ResponseWriter, *http.Req
 }
 
 func vaultError(w http.ResponseWriter, err error) {
-	status, code, msg := vaultErrorOf(err)
+	status, code, msg := VaultErrorOf(err)
 	writeError(w, status, code, msg)
 }
 
-// vaultErrorOf is the status, code and message the API answers err with.
-func vaultErrorOf(err error) (status int, code, msg string) {
+// VaultErrorOf is the status, code and message the API, and MCP's vault tools, answer err with: a
+// refusal that tells an agent how to get what it asked for (vault.Refusal) in its own words.
+func VaultErrorOf(err error) (status int, code, msg string) {
 	type answer struct {
 		status int
 		code   string
@@ -140,6 +141,7 @@ func vaultErrorOf(err error) (status int, code, msg string) {
 	for target, a := range map[error]answer{
 		vault.ErrNotFound:          {http.StatusNotFound, "vault.not_found"},
 		vault.ErrDenied:            {http.StatusForbidden, "vault.denied"},
+		vault.ErrUseOnly:           {http.StatusForbidden, "vault.use_only"},
 		vault.ErrConflict:          {http.StatusConflict, "vault.conflict"},
 		vault.ErrReauth:            {http.StatusForbidden, "vault.reauth_required"},
 		vault.ErrPassword:          {http.StatusForbidden, "vault.password_wrong"},
@@ -160,6 +162,9 @@ func vaultErrorOf(err error) (status int, code, msg string) {
 		vault.ErrPasskeyExists:     {http.StatusConflict, "vault.passkey_exists"},
 	} {
 		if errors.Is(err, target) {
+			if r, ok := errors.AsType[vault.Refusal](err); ok {
+				return a.status, a.code, r.Text
+			}
 			return a.status, a.code, target.Error()
 		}
 	}
@@ -326,7 +331,7 @@ func vaultBulk(w http.ResponseWriter, r *http.Request, p store.Principal, v *vau
 	for _, res := range results {
 		o := outcome{ID: res.ID, Item: res.Item}
 		if res.Err != nil {
-			_, o.Code, o.Error = vaultErrorOf(res.Err)
+			_, o.Code, o.Error = VaultErrorOf(res.Err)
 			failed++
 		}
 		out = append(out, o)

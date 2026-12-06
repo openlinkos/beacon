@@ -101,7 +101,7 @@ components:
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
-            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.locked, vault.passkey_exists,
+            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.locked, vault.passkey_exists, vault.use_only,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
@@ -3567,7 +3567,7 @@ paths:
     post:
       tags: [Governance]
       summary: Reveal an item's secrets
-      description: "A person with view and, in the console, the vault unlocked there (vault.locked otherwise), from a browser extension a recent sign-in (password every time for a reprompt item), naming the field and purpose (view, copy or fill) for the audit log; an agent with a read grant, giving its reason. A browser extension's device credential reveals only a login's password (field password) or its current TOTP code (field totp), to copy or fill, and gets the username, the addresses and that one secret (never the TOTP's secret, notes, custom fields or password history); recorded with via extension. Recorded before the secrets are unsealed. Limited to 60 in 10 minutes."
+      description: "A person with view and, in the console, the vault unlocked there (vault.locked otherwise), from a browser extension a recent sign-in (password every time for a reprompt item), naming the field and purpose (view, copy or fill) for the audit log; an agent with a read grant, giving its reason. An agent whose grant gives it the item for use only answers vault.use_only (403), saying what it may do with the item (use_secret, for an API credential) and what a read would take (a read grant from a person who manages the item, and its owner seeing the item's secrets); one that names an item no live grant gives it answers vault.not_found with how to get one, in the same words whether the item exists or not. A browser extension's device credential reveals only a login's password (field password) or its current TOTP code (field totp), to copy or fill, and gets the username, the addresses and that one secret (never the TOTP's secret, notes, custom fields or password history); recorded with via extension. Recorded before the secrets are unsealed. Limited to 60 in 10 minutes."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3638,7 +3638,7 @@ paths:
     post:
       tags: [Governance]
       summary: Send an API credential's request
-      description: "A person who sees the item, or an agent with a use or read grant. Beacon sends the item's method to its endpoint (plus path and query) with the secret in its header, and returns the answer with the secret taken out of the body (64 KiB at most, text only). The caller never sees the secret."
+      description: "A person who sees the item, or an agent with a use or read grant (vault.not_found otherwise, saying how to get one). Beacon sends the item's method to its endpoint (plus path and query) with the secret in its header, and returns the answer with the secret taken out of the body (64 KiB at most, text only). The caller never sees the secret."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:

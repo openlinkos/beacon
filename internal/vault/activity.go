@@ -49,7 +49,8 @@ func (s *Service) History(p store.Principal, id string, limit int) ([]Activity, 
 // again for a reprompt item. A person's looks at one item are recorded at most every ten minutes.
 func (s *Service) ItemTOTP(ctx context.Context, p store.Principal, via, id, password string) (TOTPCode, error) {
 	if !p.Person() {
-		return TOTPCode{}, ErrDenied
+		return TOTPCode{}, Refusal{Kind: ErrDenied, Text: "an agent reads an item's current TOTP code with read_secret " +
+			"(POST /api/v1/vault/items/{id}/reveal), under a read grant"}
 	}
 	if err := s.limits.take("totp:"+p.Key(), 240, 10*time.Minute); err != nil {
 		return TOTPCode{}, err

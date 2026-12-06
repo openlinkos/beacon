@@ -148,6 +148,8 @@ An agent's tools for the [vault](../guide/vault.md). They need `secrets:use` (ev
 | `use_secret` | `secrets:use` | Send an API credential's request: Beacon adds the secret in its header, sends the item's method to its endpoint with your `path`, `query` and `body`, and returns the status and the answer's text with the secret taken out. You never see the secret. A `use` or `read` grant |
 | `read_secret` | `secrets:use` | Read an item whole (password, TOTP secret and the current code, card number, private key, API secret, hidden fields, password history) with a `reason`, recorded before the secret is unsealed. A `read` grant |
 
+A refusal starts with its [code](api.md#vault-errors) and says how to get what was asked for: `vault.use_only` for a read of an item granted for use only, with what you may do with it and what a read would take (a `read` grant from someone who manages it, and your owner seeing its secrets); `vault.not_found` for an item no grant gives you, with how to get one, in the same words whether the item exists or not; `vault.denied` without `secrets:use`, naming the scope.
+
 People manage items, collections and grants in the console or through [REST](api.md#vault).
 
 ## What happened {#what-happened}

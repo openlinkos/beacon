@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-07385874
+sourceHash: sha256-9cfaa0ad
 ---
 
 # REST API
@@ -562,8 +562,9 @@ Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis
 
 | 错误码 | HTTP | 含义 |
 | --- | --- | --- |
-| `vault.not_found` | 404 | 没有这个条目、集合、文件夹或授权，或它没有共享给调用者 |
-| `vault.denied` | 403 | 调用者的权限不允许这样做，或调用者没有密码库（独立的令牌、没有 `secrets:use` 的 Agent） |
+| `vault.not_found` | 404 | 没有这个条目、集合、文件夹或授权，或它没有共享给调用者。Agent 会得知怎样获得授权，条目存在与否措辞都一样 |
+| `vault.denied` | 403 | 调用者的权限不允许这样做，或调用者没有密码库（独立的令牌、没有 `secrets:use` 的 Agent，回答会指出这个作用域） |
+| `vault.use_only` | 403 | Agent 要读取一个只授权它使用的条目：回答说明它可以拿这个条目做什么，以及读取需要什么（管理该条目的人给出 `read` 授权，并且它的主人能看到条目中的密钥） |
 | `vault.conflict` | 409 | 它在给定的 `revision` 之后已被修改；请重新读取 |
 | `vault.reauth_required` | 403 | 这需要在 15 分钟内登录过或再次输入密码（`POST /api/v1/vault/verify`） |
 | `vault.locked` | 403 | 这个浏览器中的密码库已锁定：请解锁（`POST /api/v1/vault/unlock`） |
