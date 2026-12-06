@@ -53,7 +53,7 @@ People's and agents' scopes cover the REST API, MCP and the SSH channel. Machine
 | `status:read` | every role, every preset | Reading: alerts, evidence and timeline, changes, silences, audit, machines and sessions, configuration, status pages |
 | `sessions:read` | every role, every preset | Sessions' commands, transcripts and recordings, for the sessions the credential may see. `machines:ssh` shows the same, so `sessions:read` adds nothing to a credential that has `machines:ssh`. Both are held to the machines the credential reaches |
 | `alerts:write` | oncall and above | Acknowledging, silencing, notes, probing on demand |
-| `machines:ssh` | oncall and above | The SSH channel and its tools, on the machines the credential reaches |
+| `machines:ssh` | oncall and above | The SSH channel and its tools, on the machines the credential reaches; and the databases Beacon keeps the logins of that its rules give it |
 | `kubernetes:access` | oncall and above | Kubernetes clusters through Beacon's proxy, those its access rules give it, with a static token or a person's own credential for kubectl, never an OAuth sign-in; and the sessions and command records in their pods ([Kubernetes clusters](../guide/kubernetes.md)) |
 | `maintenance:write` | operator and above | Planning and ending maintenance windows |
 | `incidents:write` | operator and above | Reserved for incidents written by hand; no route takes it yet |
@@ -79,15 +79,16 @@ A token of its own carries its scopes by name, fixed when it was made. An agent'
 
 ### Access rules {#access-rules}
 
-Who may use which machines on the SSH channel, as which accounts, and which Kubernetes clusters, is said by **access rules**. A rule has:
+Who may use which machines on the SSH channel, as which accounts, which Kubernetes clusters, and which databases Beacon keeps the logins of, is said by **access rules**. A rule has:
 
 - **subjects**: people (`person`), groups of people (`group`), every person (`everyone`), agents (`agent`) and tokens of their own (`token`);
 - **machines**: all of them (`all`, machines added later included), machines by name, machine groups (a group and every group under it) and labels (`key=value`, or a key with any value);
-- **clusters**: Kubernetes clusters, selected as machines are (all, by name, by machine group, by label), which the subjects use through Beacon's proxy ([Kubernetes clusters](../guide/kubernetes.md#access)); a rule selects machines, clusters or both;
+- **clusters**: Kubernetes clusters, selected as machines are (all, by name, by machine group, by label), which the subjects use through Beacon's proxy ([Kubernetes clusters](../guide/kubernetes.md#access));
+- **databases**: databases Beacon keeps the logins of, selected the same way, with **database accounts**, the accounts of theirs the subjects use (none: every one), through their own client, `run_command` and the console ([Databases](../guide/databases.md#access)); a rule selects machines, clusters, databases or any of them;
 - **accounts**: the machines' accounts it allows, or every account;
 - a validity (`valid_from`, `valid_until`) and a switch (`enabled`).
 
-A rule lets its subjects **use** what it selects, in every way Beacon offers: a shell (the console's terminal, `ssh` with a terminal, the menu), commands (`ssh host command`, `run_command`, jobs), files (SFTP, scp, rsync, the file tools, the file manager, a file sent to many machines), forwarded ports (`ssh -L`, database forwards) and kubectl on its clusters, where what is allowed inside a cluster is its own RBAC's to say. It applies from any address at any time, within its validity. `actions`, as earlier scripts send it, is taken and ignored; a rule sent with a source network or a time window is refused (`bad_input`).
+A rule lets its subjects **use** what it selects, in every way Beacon offers: a shell (the console's terminal, `ssh` with a terminal, the menu), commands (`ssh host command`, `run_command`, jobs), files (SFTP, scp, rsync, the file tools, the file manager, a file sent to many machines), forwarded ports (`ssh -L`, database forwards), kubectl on its clusters, where what is allowed inside a cluster is its own RBAC's to say, and SQL on its databases as the accounts it allows, where what is allowed is the database's own grants to that account's login. It applies from any address at any time, within its validity. `actions`, as earlier scripts send it, is taken and ignored; a rule sent with a source network or a time window is refused (`bad_input`).
 
 What a subject reaches is the union of the live rules it matches; each shell, command, SFTP operation, transfer and forwarded port is checked as it starts, and what is open is checked again whenever a rule, a machine or a credential changes. A machine or cluster marked **critical** (shown as *core* in the console) is selected as any other, by name, `all`, a group or a label; only an owner changes it, or the mark ([Changing machines](#changing-machines)). An **owner** reaches every machine as every account. An **agent** reaches only what its own rules and its owner's both allow, read afresh on every request; an OAuth sign-in no more than the machines its consent named. A person's rules (their own, their groups' and everyone's) do not apply to their agents, which need rules of their own.
 
@@ -134,6 +135,8 @@ A machine's gateway is part of its route, as its address is ([Machines behind a 
 Adding a machine takes `machines:write` and access to all machines, not an owner: agents that provision machines may enrol them. A machine is reached only once it trusts Beacon's certificate authority, which takes root on it. When you retire a machine, remove that trust from it as well as its record in Beacon.
 
 Kubernetes clusters are changed as machines are: adding, changing and removing one takes `machines:write` and access to all machines; a critical cluster, or the mark, an owner; a cluster at this host's own address or link, `beacon kube` on the host. Using one takes `kubernetes:access` and a rule that selects it, an agent's own and its owner's both.
+
+Databases are changed as clusters are, a database reached through a critical machine counting as critical; only a person (or beacon on the host) gives Beacon a database's login. Using one takes `machines:ssh` and a rule that selects it as the account, an agent's own and its owner's both; a principal whose rules give databases and no machine keeps `machines:ssh` to sign in to the channel. An OAuth sign-in whose consent named machines rather than all of them uses none.
 
 A monitor's designated machine (its `machine`) is set, cleared or moved only with `config:write`, `machines:write` and access to the machine before and after, whichever route changes it: a put or patch of the monitor, its removal, an import or a revert.
 

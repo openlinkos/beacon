@@ -87,6 +87,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerConnectTokens(mux) // connect_tokens.go: people's own SSH clients with a connection token
 	s.registerTimeline(mux)      // timeline.go: what happened, a command's output, a file's diff, the incident bundle
 	s.registerKube(mux)          // kubernetes.go: clusters, their check and kubeconfigs
+	s.registerDatabases(mux)     // databases.go: databases Beacon keeps the logins of, and SQL on them
 	s.registerToken(mux)
 	s.registerMe(mux)
 	s.registerAccount(mux)

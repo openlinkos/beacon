@@ -21,7 +21,7 @@ import (
 // groups and what was done about them (how people were told, acknowledgements, notes, silences, agents
 // woken and their runs), changes, monitors' changes of state, sessions on machines and in pods, each
 // command and SQL statement, each file moved, each request to a Kubernetes cluster, each use of the
-// vault, sign-ins and every other change on the audit log. It is narrowed by machine, cluster, actor,
+// vault, sign-ins and every other change on the audit log. It is narrowed by machine, cluster, database, actor,
 // agent run, alert (that alert's window, machines and services) and kind, and read in pages with a
 // cursor. Each event says who did what, how, for which agent run and why, on what, and carries the ids
 // to read more: the session (its replay), the command record (its output), the file transfer (its diff)
@@ -172,7 +172,7 @@ const (
 )
 
 // TimelineQuery chooses a timeline: a window (From and To; the last hour by default, at most seven
-// days), machines, a cluster, an actor (a person, matching their agents too, "person / agent", or a
+// days), machines, a cluster or a database Beacon keeps the login of, an actor (a person, matching their agents too, "person / agent", or a
 // token), an agent run, an alert group (its window, unless From and To say otherwise, opening Before its
 // start; its machines and services) and kinds; Cursor continues from a page before; Limit is how many
 // events a page holds (100 by default, at most 1000).
@@ -180,6 +180,7 @@ type TimelineQuery struct {
 	From, To time.Time
 	Machines []string
 	Cluster  string
+	Database string
 	Actor    string
 	Run      string
 	Alert    string
@@ -294,6 +295,7 @@ type scope struct {
 	machines []string // the alert's machines
 	only     map[string]bool
 	cluster  string
+	database string
 	actor    string
 	run      string
 	kinds    map[string]bool
@@ -324,9 +326,22 @@ func (s *scope) machineFilter() map[string]bool {
 	return nil
 }
 
-// narrowed reports whether events that are on no machine or cluster are left out: when machines or a
-// cluster are asked for, or an alert's machines.
-func (s *scope) narrowed() bool { return s.only != nil || s.cluster != "" || s.group != nil }
+// narrowed reports whether events that are on no machine, cluster or database are left out: when
+// machines, a cluster or a database are asked for, or an alert's machines.
+func (s *scope) narrowed() bool {
+	return s.only != nil || s.cluster != "" || s.database != "" || s.group != nil
+}
+
+// target is the record's name of the cluster or the database asked for; none when neither is.
+func (s *scope) target() string {
+	switch {
+	case s.cluster != "":
+		return store.ClusterTarget(s.cluster)
+	case s.database != "":
+		return store.DatabaseTarget(s.database)
+	}
+	return ""
+}
 
 func (s *scope) wants(kind string) bool { return s.kinds[classOf(kind)] }
 
@@ -399,8 +414,11 @@ func (b *Bridge) scope(p *store.Principal, q TimelineQuery) (*scope, error) {
 
 // scopeOf is scope for the alert group g as read already (nil: read q.Alert).
 func (b *Bridge) scopeOf(p *store.Principal, q TimelineQuery, read *store.Group) (*scope, error) {
-	s := &scope{trusted: p == nil, actor: strings.TrimSpace(q.Actor), cluster: strings.TrimSpace(q.Cluster), kinds: map[string]bool{},
-		limit: q.Limit}
+	s := &scope{trusted: p == nil, actor: strings.TrimSpace(q.Actor), cluster: strings.TrimSpace(q.Cluster), database: strings.TrimSpace(q.Database),
+		kinds: map[string]bool{}, limit: q.Limit}
+	if s.cluster != "" && s.database != "" {
+		return nil, fmt.Errorf("%w: give a cluster or a database, not both", ErrBadInput)
+	}
 	switch {
 	case s.limit == 0:
 		s.limit = DefaultTimelineLimit
@@ -548,7 +566,7 @@ func (b *Bridge) groupEvents(ctx context.Context, s *scope) []Event {
 	if s.group != nil {
 		return b.alertEvents(ctx, s)
 	}
-	if s.cluster != "" {
+	if s.target() != "" {
 		return nil
 	}
 	var out []Event
@@ -750,7 +768,7 @@ func endOf(r store.SessionRecord) time.Time {
 // changeEvents are the change events in the window, on the machines asked for when some are; an
 // alert's are among its own events.
 func (b *Bridge) changeEvents(s *scope, c cursor) []Event {
-	if s.group != nil || s.cluster != "" || s.run != "" {
+	if s.group != nil || s.target() != "" || s.run != "" {
 		return nil
 	}
 	from := s.from
@@ -820,6 +838,7 @@ func (b *Bridge) sessionEvents(s *scope, c cursor, n int) []Event {
 		case s.access != nil && !s.access.Visible(r),
 			filter != nil && !filter[r.Machine],
 			s.cluster != "" && r.Cluster != s.cluster,
+			s.database != "" && r.Machine != store.DatabaseTarget(s.database),
 			s.actor != "" && !ranBy(r.Agent, s.actor),
 			s.run != "" && r.Run != s.run:
 			return false
@@ -834,6 +853,9 @@ func (b *Bridge) sessionEvents(s *scope, c cursor, n int) []Event {
 		if r.Cluster != "" {
 			e.Machine, e.Target = "", "cluster "+r.Cluster+" pod "+r.Namespace+"/"+r.Pod
 			e.Cluster, e.Page = r.Cluster, b.clusterPage(r.Cluster, &store.KubeRequest{Resource: "pods", Namespace: r.Namespace, Name: r.Pod})
+		}
+		if db, ok := store.TargetDatabase(r.Machine); ok {
+			e.Machine, e.Target = "", "database "+db+" as "+r.Account
 		}
 		if details {
 			e.Text = cleanLine(r.Command)
@@ -906,8 +928,8 @@ func (s *scope) recordFilter(rank int, c cursor, n int) (events.Filter, bool) {
 	c.filter(rank, &f)
 	var machines []string
 	switch filter := s.machineFilter(); {
-	case s.cluster != "":
-		machines = []string{store.ClusterTarget(s.cluster)}
+	case s.target() != "":
+		machines = []string{s.target()}
 	case filter != nil:
 		for m := range filter {
 			machines = append(machines, m)
@@ -960,7 +982,12 @@ func (b *Bridge) commandEvents(s *scope, c cursor, n int) []Event {
 			e.Machine, e.Target = "", "cluster "+cluster
 			e.Cluster, e.Page = cluster, b.clusterPage(cluster, nil)
 		}
-		if r.Kind != store.KindSQL { // a forward has no recording to replay
+		db, onDatabase := store.TargetDatabase(r.Machine)
+		if onDatabase { // a database Beacon keeps the login of: its account, its rows or its error
+			e.Machine, e.Target = "", cleanLine("database "+db+" as "+r.Account+" ("+strings.Trim(r.DatabaseUser+"@"+r.Database, "@")+")")
+			e.Result = sqlResult(r)
+		}
+		if r.Kind != store.KindSQL || onDatabase { // a forward to a machine's port has no recording to replay
 			off := r.Offset
 			e.Replay, e.Offset = b.replay(s, r.Session, r.Offset), &off
 		}
@@ -1002,7 +1029,7 @@ func (b *Bridge) fileEvents(s *scope, c cursor, n int) []Event {
 // an alert group keeps (while Beacon keeps the group).
 var (
 	sessionActions = []string{"ssh_exec", "ssh_shell", "ssh_file", "ssh_sftp", "ssh_subsystem", "ssh_forward", "telnet_shell", "telnet_exec",
-		"kube_exec", "kube_attach", "kube_port_forward"}
+		"kube_exec", "kube_attach", "kube_port_forward", "database_session"}
 	alertActions = []string{"ack", "silence", "expire_silence", "probe_now", "report_agent_run", "wake_agent", "add_note"}
 	kubeActions  = []string{store.KubeRequestAction, store.KubeStreamAction}
 )
@@ -1027,8 +1054,8 @@ func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
 	filter := s.machineFilter()
 	var targets []string
 	switch {
-	case s.cluster != "":
-		targets = []string{store.ClusterTarget(s.cluster)}
+	case s.target() != "":
+		targets = []string{s.target()}
 	case filter != nil:
 		for m := range filter {
 			targets = append(targets, m)
@@ -1086,6 +1113,11 @@ func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
 			}
 		case strings.HasPrefix(a.Action, "vault."):
 			e.Kind = KindSecret
+		case strings.HasPrefix(a.Target, "database:"):
+			e.Kind = KindConfig
+			if db, ok := store.TargetDatabase(a.Target); ok {
+				e.Target = "database " + db
+			}
 		case slices.Contains(alertActions, a.Action):
 			if _, kept := b.d.Store.Group(a.Target); kept {
 				continue // the group tells it
@@ -1282,4 +1314,16 @@ func (b *Bridge) alertTimelineOf(ctx context.Context, p *store.Principal, g *sto
 	return Timeline{Alert: b.brief(g), Window: s.window, Heartbeats: b.heartbeats(ctx, g, s.window), Events: evs, Next: next,
 		Untrusted: timelineUntrusted("alert.title", "alert.description", "alert.service", "alert.services", "alert.labels",
 			"heartbeats[].description", "heartbeats[].error")}, nil
+}
+
+// sqlResult says what came of a statement on a database Beacon keeps the login of: its rows, or its
+// error; none when its answer was not read.
+func sqlResult(r store.CommandRecord) string {
+	switch {
+	case r.Error != "":
+		return cleanLine(r.Error)
+	case r.Rows != nil:
+		return strconv.FormatInt(*r.Rows, 10) + " rows"
+	}
+	return ""
 }
