@@ -416,6 +416,8 @@ func serve(args []string, stderr io.Writer) int {
 	})
 	evaluator := newEvaluator(cdb, st, rt, log)
 	evaluator.Metrics(m)
+	var vmWrite atomic.Pointer[vm.Client] // where recordJudged writes, as the settings say
+	vmWrite.Store(vmStatus)
 
 	pageKey, err := st.Secret("pages")
 	if err != nil {
@@ -740,6 +742,7 @@ func serve(args []string, stderr io.Writer) int {
 		} else {
 			pagesOut.UpdateSettings(next.PublicURL, next.Location, nil)
 		}
+		vmWrite.Store(nvmStatus)
 		if vlt != nil {
 			if nbot != nil {
 				vlt.UpdateSettings(next.Credentials.AllowedHosts, next.Credentials.ExposedPasswordCheck, nextLang, nbot)
@@ -888,6 +891,7 @@ func serve(args []string, stderr io.Writer) int {
 		rt.Run(lctx)
 	})
 	single(func(lctx context.Context) { evaluator.Run(lctx, evaluateEvery) })
+	single(func(lctx context.Context) { recordJudged(lctx, evaluator, vmWrite.Load, log) })
 	single(func(lctx context.Context) { runChannels(lctx, notifyChannels, mgr) })
 	single(mailer.Run) // Beacon's own email, from the queue in the database
 	inv := &inventory.Checker{Catalog: cdb.Catalog}

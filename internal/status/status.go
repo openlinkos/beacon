@@ -8,7 +8,8 @@
 // last minutes, by the reference rules' logic. So the page never says a service works while an alert
 // about it fires, and shows a failure the probes agree on a minute or two before the alert, which waits
 // to be sure. Its history is 90 days of that agreement, minute by minute, with the incidents and the
-// maintenance windows laid over it.
+// maintenance windows laid over it. Push monitors and groups, which no probe reports, count as Beacon
+// judged them each minute instead.
 package status
 
 import (
@@ -221,7 +222,20 @@ func (s *Service) refresh(ctx context.Context, limit int) error {
 		return nil
 	}
 	_, loc, vm := s.settingsSnapshot()
-	return s.hist.refresh(ctx, vm, s.services(), s.d.Now(), loc, limit)
+	svcs := s.services()
+	return s.hist.refresh(ctx, vm, svcs, judged(s.d.Config.State(), svcs), s.d.Now(), loc, limit)
+}
+
+// judged are the services of svcs that no probe reports, push monitors and groups: their minutes are
+// what Beacon judged of them.
+func judged(st *configdb.State, svcs []string) map[string]bool {
+	out := map[string]bool{}
+	for _, svc := range svcs {
+		if m, ok := st.Monitor(svc); ok && !m.Probes() {
+			out[svc] = true
+		}
+	}
+	return out
 }
 
 // ---- computing a page
@@ -231,7 +245,8 @@ func (s *Service) compute(ctx context.Context, def catalog.StatusPage, lang stri
 	st := s.d.Config.State()
 	_, loc, vm := s.settingsSnapshot()
 	s.sync()
-	if err := s.hist.refresh(ctx, vm, s.pageServices(st, def), now, loc, 3); err != nil {
+	svcs := s.pageServices(st, def)
+	if err := s.hist.refresh(ctx, vm, svcs, judged(st, svcs), now, loc, 3); err != nil {
 		s.d.Log.Warn("status pages: reading the probes failed", "page", def.Name, "err", err)
 	}
 	p := &Page{Name: def.Name, Title: def.Title.In(lang), Description: def.Description.In(lang), URL: s.URL(def, ""), Language: lang,

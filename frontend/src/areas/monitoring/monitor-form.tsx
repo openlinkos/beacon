@@ -10,8 +10,8 @@ import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
 import {
-  gameWords, kafkaMechanisms, monitorTypes, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols, typeWords,
-  useLocations,
+  gameWords, kafkaMechanisms, monitorTypes, providerWords, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols,
+  typeWords, useLocations,
 } from './shared'
 import type {
   BrowserSettings, GRPCSettings, HTTPSettings, KafkaSettings, MongoSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings,
@@ -402,9 +402,10 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
         )}
         <Field label={t('Notification channels')}>
           <div className="mon-checks">
-            {(channels.data?.channels ?? []).map(c => (
-              <Check key={c.id} label={c.name} hint={c.type} checked={(m.channels ?? []).includes(c.id)} onChange={v => set('channels', toggle(m.channels, c.id, v))} />
-            ))}
+            {(channels.data?.channels ?? []).map(c => {
+              const kind = t(providerWords[c.type] ?? c.type) // a channel named after its kind says it once
+              return <Check key={c.id} label={c.name} hint={kind !== c.name ? kind : undefined} checked={(m.channels ?? []).includes(c.id)} onChange={v => set('channels', toggle(m.channels, c.id, v))} />
+            })}
             {channels.data && channels.data.channels.length === 0 && (
               <p className="muted-text">{t('No notification channel yet: alerts reach the people on call only.')}</p>
             )}

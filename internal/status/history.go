@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
@@ -19,7 +20,8 @@ import (
 // once every probe of it there failed for 3 minutes; the service is down when at least two locations
 // fail it and they are at least half of those reporting, degraded when at least two fail but fewer than
 // half; a minute without any location reporting has no data. So a page never says a service was down
-// when the alerts did not, nor the other way round.
+// when the alerts did not, nor the other way round. No probe reports a push monitor or a group: their
+// minutes are what Beacon judged of them (monitor.JudgedMetric), up or down.
 
 // Querier is what the pages need of VictoriaMetrics; *vm.Client has it.
 type Querier interface {
@@ -53,6 +55,12 @@ func agreement(sel string) string {
 	f := fmt.Sprintf(`(max by (service, location) (max_over_time(probe_success{job="probe",%s}[3m])) == bool 0)`, sel)
 	failing, reporting := "sum by (service) "+f, "count by (service) "+f
 	return fmt.Sprintf("1 + (%[1]s >= bool 2) + ((%[1]s >= bool 2) * (%[1]s * 2 >= bool %[2]s))", failing, reporting)
+}
+
+// judgement is the query for the minutes of the push monitors and groups sel matches: 1 ok, 3 down, as
+// Beacon judged them; only the centre writes as job beacon.
+func judgement(sel string) string {
+	return fmt.Sprintf(`max by (service) (3 - 2 * min_over_time(%s{job="beacon",%s}[1m]))`, monitor.JudgedMetric, sel)
 }
 
 // selector matches the series of the services.
@@ -115,10 +123,11 @@ func (h *history) due(date string, svcs []string, now, end time.Time) []string {
 	return out
 }
 
-// refresh computes what is due of the last Days days for svcs, the newest first, until ctx is done or
-// past days have been asked limit times (0: no limit; today is always asked). Two refreshes at once may
-// ask for the same day; the later answer wins, and both are the same.
-func (h *history) refresh(ctx context.Context, q Querier, svcs []string, now time.Time, loc *time.Location, limit int) error {
+// refresh computes what is due of the last Days days for svcs (those in judged from what Beacon judged
+// of them), the newest first, until ctx is done or past days have been asked limit times (0: no limit;
+// today is always asked). Two refreshes at once may ask for the same day; the later answer wins, and
+// both are the same.
+func (h *history) refresh(ctx context.Context, q Querier, svcs []string, judged map[string]bool, now time.Time, loc *time.Location, limit int) error {
 	if q == nil || len(svcs) == 0 {
 		return nil
 	}
@@ -145,7 +154,7 @@ func (h *history) refresh(ctx context.Context, q Querier, svcs []string, now tim
 		if now.Before(end) {
 			until = now.Truncate(time.Minute)
 		}
-		mins, err := query(ctx, q, want, start, until)
+		mins, err := query(ctx, q, want, judged, start, until)
 		if err != nil {
 			errs = append(errs, err.Error())
 			continue
@@ -192,15 +201,20 @@ func safe(s string) bool {
 }
 
 // query asks VictoriaMetrics for the minutes of svcs from start to until, one point a minute: the point
-// at t is the minute that ends at t. Every service gets an array, of no data where nothing came back; a
-// service that cannot be put into a query safely is never asked for.
-func query(ctx context.Context, q Querier, svcs []string, start, until time.Time) (map[string][]byte, error) {
+// at t is the minute that ends at t; the probes' agreement, or for those in judged what Beacon judged.
+// Every service gets an array, of no data where nothing came back; a service that cannot be put into a
+// query safely is never asked for.
+func query(ctx context.Context, q Querier, svcs []string, judged map[string]bool, start, until time.Time) (map[string][]byte, error) {
 	out := map[string][]byte{}
-	var ask []string
+	var probed, byBeacon []string
 	for _, s := range svcs {
 		out[s] = make([]byte, minutesPerDay)
-		if safe(s) {
-			ask = append(ask, s)
+		switch {
+		case !safe(s):
+		case judged[s]:
+			byBeacon = append(byBeacon, s)
+		default:
+			probed = append(probed, s)
 		}
 	}
 	if !until.After(start) {
@@ -208,8 +222,15 @@ func query(ctx context.Context, q Querier, svcs []string, start, until time.Time
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()
-	for chunk := range slices.Chunk(ask, perQuery) {
-		series, err := q.QueryRange(ctx, agreement(selector(chunk)), start.Add(time.Minute), until, time.Minute)
+	var queries []string
+	for chunk := range slices.Chunk(probed, perQuery) {
+		queries = append(queries, agreement(selector(chunk)))
+	}
+	for chunk := range slices.Chunk(byBeacon, perQuery) {
+		queries = append(queries, judgement(selector(chunk)))
+	}
+	for _, expr := range queries {
+		series, err := q.QueryRange(ctx, expr, start.Add(time.Minute), until, time.Minute)
 		if err != nil {
 			return nil, err
 		}

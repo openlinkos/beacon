@@ -1,7 +1,9 @@
-// Package vm queries VictoriaMetrics (or any Prometheus-compatible API) for instant vectors.
+// Package vm queries VictoriaMetrics (or any Prometheus-compatible API), and writes the few series
+// Beacon makes itself.
 package vm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -81,4 +83,28 @@ func (c *Client) Query(ctx context.Context, query string) ([]Sample, error) {
 		samples = append(samples, Sample{Labels: r.Metric, Value: v})
 	}
 	return samples, nil
+}
+
+// Import writes samples in the Prometheus text format, with their timestamps, where the gateway passes
+// on what the probes push.
+func (c *Client) Import(ctx context.Context, text []byte) error {
+	if c == nil || c.base == "" || len(text) == 0 {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+"/api/v1/import/prometheus", bytes.NewReader(text))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", version.UserAgent())
+	req.Header.Set("Content-Type", "text/plain")
+	resp, err := c.hc.Do(req)
+	if err != nil {
+		return fmt.Errorf("import: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("import: %s: %s", resp.Status, strings.TrimSpace(string(b)))
+	}
+	return nil
 }

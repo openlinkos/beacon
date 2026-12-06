@@ -64,10 +64,16 @@
 .mon-list-head .search-input-wrap { width: 100%; }
 .mon-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mon-rows { flex: 1 1 auto; min-height: 0; list-style: none; margin: 0; padding: 4px; overflow-y: auto; max-height: calc(100vh - var(--topbar-h) - 220px); }
-.mon-row { position: relative; display: flex; align-items: flex-start; gap: 4px; border-radius: var(--radius-md); }
+.mon-row { position: relative; display: flex; align-items: flex-start; gap: 4px; border-radius: var(--radius-md); padding-inline-start: calc(var(--depth, 0) * 20px); }
 .mon-row:hover { background: var(--surface-hover); }
 .mon-row[aria-current='true'] { background: var(--accent-soft); }
 .mon-pick { margin: 14px 0 0 8px; }
+/* a group's fold, and the same room beside the other monitors so that the names line up */
+.mon-fold { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin: 9px -6px 0 4px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); }
+button.mon-fold { cursor: pointer; }
+button.mon-fold:hover:not(:disabled) { background: var(--surface-hover); color: var(--ink); }
+button.mon-fold:disabled { cursor: default; opacity: 0.55; }
+button.mon-fold:focus-visible { outline: 2px solid var(--accent-ring); }
 .mon-row-main { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 8px 10px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .mon-row-main:focus-visible { outline: 2px solid var(--accent-ring); border-radius: var(--radius-md); }
 .mon-row-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -138,8 +144,10 @@
 .mon-type:hover:not(:disabled) { border-color: var(--border-strong); }
 .mon-type[aria-checked='true'] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .mon-type:disabled { opacity: 0.4; cursor: default; }
-.mon-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 14px; }
-.mon-checks .checkbox-row small { margin-left: 2px; flex: none; white-space: nowrap; }
+.mon-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px 14px; }
+/* a name keeps its line; what kind it is gives way first, cut short where the column is narrow */
+.mon-checks .checkbox-row > span { flex: none; max-width: calc(100% - 22px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mon-checks .checkbox-row small { margin-left: 2px; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mon-checks > p { grid-column: 1 / -1; }
 .mon-checks-scroll { max-height: 260px; overflow-y: auto; padding: 4px 2px; }
 .mon-weekdays { display: flex; flex-wrap: wrap; gap: 6px 14px; }

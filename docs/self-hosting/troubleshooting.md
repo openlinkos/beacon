@@ -233,6 +233,7 @@ A component, or the whole page, says **No data yet**, and its bar has grey days.
 - **The component names a `page` label that only internal monitors carry.** Monitors labelled `visibility: internal` never back a component through `page`. The warning says `… which no public monitor carries …`.
 - **No location reports.** The probes are down, or cannot reach the gateway: see [A probe location shows no data](#a-probe-location-shows-no-data).
 - **VictoriaMetrics does not answer.** The log says `status pages: reading the probes failed`.
+- **A push monitor or group has nothing judged yet.** Its job has not pushed since Beacon started judging it, or it is paused. If VictoriaMetrics refuses Beacon's own writes, the log says `the monitors' state could not be written to VictoriaMetrics`.
 
 Days before the probes started reporting stay grey. A past day is computed again until six hours after it ended, for results that probes queued while their path was down. [Status pages](../guide/status-pages.md) has the rules.
 

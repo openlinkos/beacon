@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ad38005e
+sourceHash: sha256-48382aa5
 ---
 
 # 与同类产品对比
@@ -39,7 +39,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | DNS 记录，可指定解析服务器 | 是 | A、AAAA、CNAME、MX、NS、TXT、SRV、PTR、CAA 和 SOA（[监控类型](../guide/monitoring.md#types)） |
 | Push：任务主动上报 | 是 | [推送监控](../guide/heartbeats.md#make-a-push-monitor) |
 | Docker 容器 | 部分 | 问的是每个检测点所在主机上的 Docker Engine；Beacon 不保存一份可去询问的 Docker 主机列表（[Docker 容器](../guide/monitoring.md#docker)） |
-| 监控项分组 | 是 | [监控类型](../guide/monitoring.md#types) |
+| 监控项分组 | 是 | 在监控列表里，组内的监控列在分组下面，可以收起（[监控类型](../guide/monitoring.md#types)） |
 | PostgreSQL、MySQL 和 MariaDB、Redis | 是 | 用各自的协议检测，可带查询和期望值（[监控类型](../guide/monitoring.md#types)） |
 | MongoDB | 是 | 发 `hello`，可要求是主节点；用 SCRAM 登录，执行自定义命令，并用 JSON 查询检查它的应答（[监控类型](../guide/monitoring.md#types)） |
 | SMTP | 是 | 问候、`EHLO`，可选 `STARTTLS`；不发邮件（[监控类型](../guide/monitoring.md#types)） |
@@ -76,7 +76,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 | Uptime Kuma 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 大量通知服务 | 部分 | 58 种：带签名的 webhook；Slack、Discord、Telegram、Microsoft Teams、Google Chat、Mattermost、Rocket.Chat、Zulip、Webex、Flock、Stackfield 和 Bitrix24；经 SMTP、Mailgun、SendGrid、Resend 和 Brevo 发送的邮件；飞书（以及 Lark）、钉钉、企业微信、KOOK、Server酱、PushPlus 和 PushDeer；Pushover、Pushbullet、Pushsafer、Bark、ntfy、Gotify、gorush、Techulus Push、Apprise API 和 Home Assistant；Matrix、Signal、Threema、LINE、OneBot（QQ）、Whapi.Cloud 和 WAHA（WhatsApp）；PagerDuty、Opsgenie、Splunk On-Call、Grafana OnCall、GoAlert、PagerTree、SIGNL4、Squadcast、Alerta 和 Keep，恢复时关闭触发时打开的事件；以及经 Twilio、seven.io、46elks、Octopush、SMSC 和 SMSEagle 发送的短信。Uptime Kuma 有约 90 种（[通知渠道](../guide/monitoring.md#channels)） |
-| **测试**按钮 | 是 | [通知渠道](../guide/monitoring.md#channels) |
+| **测试**按钮 | 是 | 按表单当前的内容发送，不必先保存（[通知渠道](../guide/monitoring.md#channels)） |
 | 默认渠道，以及把一个渠道加到所有监控项 | 是 | [通知渠道](../guide/monitoring.md#channels) |
 | 自定义消息模板 | 是 | 每个渠道一个标题和一个正文，用占位符或 Go 模板，在渠道表单里预览；函数只有一小组安全的，不是 LiquidJS（[消息模板](../guide/monitoring.md#message-templates)） |
 

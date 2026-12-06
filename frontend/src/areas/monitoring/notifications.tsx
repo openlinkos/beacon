@@ -1,8 +1,9 @@
 // Notification channels: where alerts go besides the people on call (Slack, Telegram, e-mail, a signed
 // webhook and the rest). A table page whose rows open a drawer with the provider's own fields; secrets
-// are written, never shown again (a channel says which are set). Test sends a message at once. A
-// channel may word its messages itself (a title and a body template), previewed as they are typed.
-// REST: /notification-channels (with the providers and their fields), /notification-channels/{id}/test,
+// are written, never shown again (a channel says which are set). Test sends a message at once, with the
+// form as it stands, before it is saved. A channel may word its messages itself (a title and a body
+// template), previewed as they are typed. REST: /notification-channels (with the providers and their
+// fields), /notification-channels/test (a form) and /{id}/test (a saved channel as it is),
 // /notification-channels/preview.
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
@@ -14,6 +15,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, Menu, PageHeader, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { Check } from './monitor-form'
+import { providerWords } from './shared'
 
 type ProviderField = { name: string; secret?: boolean; required?: boolean; kind?: string; choices?: string[]; default?: string }
 
@@ -38,67 +40,6 @@ type Channel = {
 }
 
 type ChannelList = { channels: Channel[]; providers: Record<string, ProviderField[]>; types: string[] }
-
-const providerWords: Record<string, string> = {
-  webhook: msg('Webhook (signed JSON)'),
-  slack: msg('Slack'),
-  discord: msg('Discord'),
-  telegram: msg('Telegram'),
-  teams: msg('Microsoft Teams'),
-  email: msg('E-mail (SMTP)'),
-  feishu: msg('Feishu group bot'),
-  dingtalk: msg('DingTalk'),
-  wecom: msg('WeCom'),
-  pushover: msg('Pushover'),
-  bark: msg('Bark'),
-  ntfy: msg('ntfy'),
-  gotify: msg('Gotify'),
-  matrix: msg('Matrix'),
-  google_chat: msg('Google Chat'),
-  mattermost: msg('Mattermost'),
-  rocket_chat: msg('Rocket.Chat'),
-  pagerduty: msg('PagerDuty'),
-  opsgenie: msg('Opsgenie'),
-  signal: msg('Signal (signal-cli-rest-api)'),
-  pushbullet: msg('Pushbullet'),
-  twilio: msg('Twilio SMS'),
-  serverchan: msg('ServerChan'),
-  pushplus: msg('PushPlus'),
-  pushdeer: msg('PushDeer'),
-  home_assistant: msg('Home Assistant'),
-  splunk_oncall: msg('Splunk On-Call (VictorOps)'),
-  line: msg('LINE'),
-  zulip: msg('Zulip'),
-  webex: msg('Webex'),
-  flock: msg('Flock'),
-  kook: msg('KOOK'),
-  pushsafer: msg('Pushsafer'),
-  gorush: msg('gorush'),
-  threema: msg('Threema'),
-  grafana_oncall: msg('Grafana OnCall'),
-  goalert: msg('GoAlert'),
-  pagertree: msg('PagerTree'),
-  signl4: msg('SIGNL4'),
-  squadcast: msg('Squadcast'),
-  alerta: msg('Alerta'),
-  stackfield: msg('Stackfield'),
-  bitrix24: msg('Bitrix24'),
-  mailgun: msg('Mailgun'),
-  sendgrid: msg('SendGrid'),
-  resend: msg('Resend'),
-  brevo: msg('Brevo'),
-  techulus_push: msg('Techulus Push'),
-  apprise_api: msg('Apprise API'),
-  onebot: msg('OneBot (QQ)'),
-  whapi: msg('Whapi.Cloud (WhatsApp)'),
-  waha: msg('WAHA (WhatsApp HTTP API)'),
-  keep: msg('Keep'),
-  sevenio: msg('seven.io SMS'),
-  '46elks': msg('46elks SMS'),
-  octopush: msg('Octopush SMS'),
-  smsc: msg('SMSC'),
-  smseagle: msg('SMSEagle'),
-}
 
 // fieldWords label a provider's fields by name; a provider's own word for one, keyed type.name, comes first.
 const fieldWords: Record<string, string> = {
@@ -433,15 +374,20 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
     || Object.keys(secrets).length > 0 || JSON.stringify(settings) !== JSON.stringify(channel.settings)
     || titleTemplate !== (channel.title_template ?? '') || bodyTemplate !== (channel.body_template ?? '')
 
+  // what the form says of where to send: what a test sends with, and a save keeps
+  const destination = () => ({
+    name: name.trim() || fallbackName, type,
+    settings: Object.fromEntries(fields.filter(f => !f.secret).map(f => [f.name, settings[f.name] ?? '']).filter(([, v]) => v !== '')),
+    secrets,
+  })
+
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setProblem('')
     try {
       const body = {
-        name: name.trim() || fallbackName, type,
-        settings: Object.fromEntries(fields.filter(f => !f.secret).map(f => [f.name, settings[f.name] ?? '']).filter(([, v]) => v !== '')),
-        secrets, default: isDefault, disabled, apply_to_all: applyAll || undefined,
+        ...destination(), default: isDefault, disabled, apply_to_all: applyAll || undefined,
         title_template: titleTemplate.trim() || undefined, body_template: bodyTemplate.trim() ? bodyTemplate : undefined,
       }
       const saved = channel
@@ -458,12 +404,17 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
     }
   }
 
-  async function sendTest() {
-    if (!channel) return
+  // sendTest sends a test with the form as it stands, saved or not, as Uptime Kuma's Test does; a saved
+  // channel's secrets stand in for those left empty. A saved channel left as it is tests itself, and is
+  // recorded so.
+  async function sendTest(form: HTMLFormElement | null) {
+    if (form && !form.reportValidity()) return
     setBusy(true)
     setTest(null)
     try {
-      setTest(await api.post('/notification-channels/' + encodeURIComponent(channel.id) + '/test'))
+      setTest(channel && !changed
+        ? await api.post('/notification-channels/' + encodeURIComponent(channel.id) + '/test')
+        : await api.post('/notification-channels/test', { ...destination(), id: channel?.id }))
     } catch (err) {
       setTest({ ok: false, error: errorText(err), duration_ms: 0 })
     } finally {
@@ -510,7 +461,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
       footer={editable && (
         <>
           {channel && <span className="drawer-foot-start"><Menu items={[{ label: t('Remove channel'), icon: 'trash', danger: true, onSelect: remove }]} /></span>}
-          {channel && <button type="button" className="button" disabled={busy || changed} onClick={() => void sendTest()}>{t('Send a test')}</button>}
+          <button type="button" form="channel-form" className="button" disabled={busy} onClick={e => void sendTest(e.currentTarget.form)}>{t('Send a test')}</button>
           <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" form="channel-form" className="button primary" disabled={busy || !changed || !(name.trim() || fallbackName)}>{channel ? t('Save') : t('Add channel')}</button>
         </>
