@@ -2,6 +2,7 @@ package vault
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,6 +71,36 @@ func TestTOTPFoldersAndKeys(t *testing.T) {
 	}
 	_, err = e.v.CreateItem(e.ctx, e.bob, "console", ItemInput{Type: TypeLogin, Name: s("x"), GenerateKey: true})
 	want(t, err, ErrInput, "generate a key for a login")
+}
+
+// TestEmptySecrets: a card's and an identity's summary name the secret fields that hold nothing, for a
+// view to leave out, and a change that fills one takes it off the list.
+func TestEmptySecrets(t *testing.T) {
+	e := newEnv(t)
+	card, err := e.v.CreateItem(e.ctx, e.bob, "console", ItemInput{Type: TypeCard, Name: s("Visa"),
+		Content: Content{Card: &Card{Number: s("4111 1111 1111 1111")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := card.Summary.EmptySecrets; !slices.Equal(got, []string{"code"}) || card.Summary.CardLast4 != "1111" {
+		t.Fatalf("the card's empty secrets: %v", got)
+	}
+	id, err := e.v.CreateItem(e.ctx, e.bob, "console", ItemInput{Type: TypeIdentity, Name: s("Me"),
+		Content: Content{Identity: &Identity{FirstName: s("Bob"), PassportNumber: s("P123456")}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := id.Summary.EmptySecrets; !slices.Equal(got, []string{"ssn", "license_number"}) {
+		t.Fatalf("the identity's empty secrets: %v", got)
+	}
+	upd, err := e.v.UpdateItem(e.ctx, e.bob, "console", card.ID, ItemInput{Revision: card.Revision, Content: Content{Card: &Card{Code: s("123")}}})
+	if err != nil || len(upd.Summary.EmptySecrets) != 0 {
+		t.Fatalf("a code given: %v %v", upd.Summary.EmptySecrets, err)
+	}
+	// the other types list none
+	if it := e.login(e.bob, "Mail"); len(it.Summary.EmptySecrets) != 0 {
+		t.Fatalf("a login: %v", it.Summary.EmptySecrets)
+	}
 }
 
 func TestHiddenFieldsAndValidation(t *testing.T) {

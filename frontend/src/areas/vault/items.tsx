@@ -555,6 +555,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
   }
 
   const r = revealed ?? item
+  const holds = (field: string) => !item.summary.empty_secrets?.includes(field)
   const secretRow = (key: string, label: string, field: string, value: (i: Item) => string | undefined, present: boolean, mono = true) => present && (
     <Row label={label} key={key}>
       <span className={mono ? 'vault-value mono' : 'vault-value'}>{shown[key] ? value(r) ?? '' : '••••••••••'}</span>
@@ -662,7 +663,7 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
             {plainRow(t('Brand'), item.card.brand, false)}
             {secretRow('number', t('Number'), 'number', i => i.card?.number, !!item.summary.card_last4)}
             {plainRow(t('Expires'), [item.card.exp_month, item.card.exp_year].filter(Boolean).join(' / '), false)}
-            {secretRow('code', t('Security code'), 'code', i => i.card?.code, true)}
+            {secretRow('code', t('Security code'), 'code', i => i.card?.code, holds('code'))}
           </>
         )}
         {item.type === 'identity' && item.identity && (
@@ -674,9 +675,9 @@ export function ItemDetail({ id, folders, collections, onBack, onEdit, onChanged
             {plainRow(t('Phone'), item.identity.phone)}
             {plainRow(t('Address'), [item.identity.address1, item.identity.address2, item.identity.address3,
               [item.identity.postal_code, item.identity.city].filter(Boolean).join(' '), item.identity.state, item.identity.country].filter(Boolean).join(', '))}
-            {secretRow('ssn', t('National insurance or social security number'), 'ssn', i => i.identity?.ssn, true)}
-            {secretRow('passport', t('Passport number'), 'passport_number', i => i.identity?.passport_number, true)}
-            {secretRow('licence', t('Licence number'), 'license_number', i => i.identity?.license_number, true)}
+            {secretRow('ssn', t('National insurance or social security number'), 'ssn', i => i.identity?.ssn, holds('ssn'))}
+            {secretRow('passport', t('Passport number'), 'passport_number', i => i.identity?.passport_number, holds('passport_number'))}
+            {secretRow('licence', t('Licence number'), 'license_number', i => i.identity?.license_number, holds('license_number'))}
           </>
         )}
         {item.type === 'ssh_key' && item.ssh_key && (
