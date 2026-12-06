@@ -1,7 +1,7 @@
 // Machines: the bastion. The machines people and agents reach, by group; who may reach what (access
 // rules); the browser terminal with its file manager; the sessions, live and recorded; every command and file transfer; and jobs on several
 // machines; the Kubernetes clusters Beacon keeps the credentials of, each with pages of its own to
-// work in it; and the PostgreSQL and MySQL databases it keeps the logins of. Every page reads and
+// work in it; and the databases it keeps the logins of (PostgreSQL, MySQL, SQL Server, MongoDB, Redis). Every page reads and
 // writes through the REST API.
 import { api } from '../../lib/api'
 import { msg } from '../../lib/i18n'

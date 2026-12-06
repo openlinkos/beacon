@@ -16,17 +16,18 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// beacon database: the PostgreSQL and MySQL databases Beacon keeps the logins of, from the host, which
+// beacon database: the databases Beacon keeps the logins of (PostgreSQL, MySQL, SQL Server, MongoDB and
+// Redis), from the host, which
 // may add one at this host's own address (as only beacon machine adds a machine there). A login's
 // password is read from a file or standard input, never from the command line, and never shown again.
 
 const databaseUsage = `database list
-database add NAME -engine postgres|mysql -address HOST[:PORT] -accounts a,b:note [-via MACHINE]
-         [-tls off|require|verify] [-ca @FILE] [-tls-server-name NAME] [-default-database DB]
-         [-labels k=v,...] [-groups g,...] [-critical] [-note TEXT] [-replace]
+database add NAME -engine postgres|mysql|sqlserver|mongodb|redis -address HOST[:PORT] -accounts a,b:note
+         [-via MACHINE] [-tls off|require|verify] [-ca @FILE] [-tls-server-name NAME] [-default-database DB]
+         [-auth-source DB] [-labels k=v,...] [-groups g,...] [-critical] [-note TEXT] [-replace]
 database set NAME [-address HOST[:PORT]] [-via MACHINE|-] [-tls off|require|verify] [-ca @FILE|-]
-         [-tls-server-name NAME|-] [-default-database DB|-] [-accounts a,b:note] [-labels k=v,...|-]
-         [-groups g,...|-] [-critical true|false] [-note TEXT]
+         [-tls-server-name NAME|-] [-default-database DB|-] [-auth-source DB|-] [-accounts a,b:note]
+         [-labels k=v,...|-] [-groups g,...|-] [-critical true|false] [-note TEXT]
 database remove NAME
 database login NAME [-account ACCOUNT] [-user USER] [-password-file FILE|-]
 database login NAME [-account ACCOUNT] -clear`
@@ -116,13 +117,14 @@ func databaseRoute(d sshgate.DatabaseView) string {
 func databaseAdd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("database add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	engine := fs.String("engine", "", "postgres or mysql (MariaDB is mysql)")
-	address := fs.String("address", "", "HOST or HOST:PORT as Beacon, or the machine it goes through, dials it (5432 and 3306 by default)")
+	engine := fs.String("engine", "", "postgres, mysql (MariaDB is mysql), sqlserver, mongodb or redis")
+	address := fs.String("address", "", "HOST or HOST:PORT as Beacon, or the machine it goes through, dials it (by default 5432, 3306, 1433, 27017 or 6379)")
 	via := fs.String("via", "", "the machine Beacon reaches it through, as a gateway (none: Beacon's own host)")
 	tlsMode := fs.String("tls", "", "off (the default), require (encrypted) or verify (encrypted, the certificate checked)")
 	ca := fs.String("ca", "", "the PEM bundle its certificate chains to, for verify (@FILE); none: the system's roots")
 	tlsName := fs.String("tls-server-name", "", "the name its certificate is checked for (none: the address's host)")
-	defaultDB := fs.String("default-database", "", "the database on the server a client that names none signs in to")
+	defaultDB := fs.String("default-database", "", "the database on the server a client that names none signs in to (Redis's: a number)")
+	authSource := fs.String("auth-source", "", "MongoDB's: the database its users are defined in (none: admin)")
 	accounts := fs.String("accounts", "", "its accounts, the names clients and access rules use: name or name:note, comma-separated")
 	labels := fs.String("labels", "", "labels: key=value, comma-separated")
 	groups := fs.String("groups", "", "the machine groups it sits in, comma-separated")
@@ -140,7 +142,8 @@ func databaseAdd(ctx context.Context, args []string, stdout, stderr io.Writer) i
 		return 1
 	}
 	in := sshgate.DatabaseInput{Name: pos[0], Engine: *engine, Address: *address, Via: *via, TLS: *tlsMode, CA: caPEM, TLSServerName: *tlsName,
-		Default: *defaultDB, Accounts: accountsArg(*accounts), Groups: list(*groups), Critical: *critical, Note: *note, Replace: *replace}
+		Default: *defaultDB, AuthSource: *authSource, Accounts: accountsArg(*accounts), Groups: list(*groups), Critical: *critical, Note: *note,
+		Replace: *replace}
 	if *labels != "" {
 		if in.Labels, err = labelsArg(*labels); err != nil {
 			fmt.Fprintln(stderr, err)
@@ -176,6 +179,7 @@ func databaseSet(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	fs.String("tls", "", "off, require or verify")
 	fs.String("tls-server-name", "", "the name its certificate is checked for (\"-\" for none)")
 	fs.String("default-database", "", "the database a client that names none signs in to (\"-\" for none)")
+	fs.String("auth-source", "", "MongoDB's: the database its users are defined in (\"-\" for none: admin)")
 	fs.String("note", "", "what the database is")
 	ca := fs.String("ca", "", "the PEM bundle its certificate chains to (@FILE; \"-\" for none: the system's roots)")
 	accounts := fs.String("accounts", "", "every account: name or name:note, comma-separated; an account left out loses its login")
@@ -201,7 +205,7 @@ func databaseSet(ctx context.Context, args []string, stdout, stderr io.Writer) i
 	}
 	var up sshgate.DatabaseUpdate
 	for name, into := range map[string]**string{"address": &up.Address, "via": &up.Via, "tls": &up.TLS, "tls-server-name": &up.TLSServerName,
-		"default-database": &up.Default, "note": &up.Note} {
+		"default-database": &up.Default, "auth-source": &up.AuthSource, "note": &up.Note} {
 		if set[name] {
 			*into = orNone(fs.Lookup(name).Value.String())
 		}

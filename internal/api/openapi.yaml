@@ -42,7 +42,7 @@ tags:
   - name: Monitoring
     description: Monitors with their states, checks, uptime, response times and events, tags, on-demand probing, and versioned configuration for locations, expiring resources and status page definitions.
   - name: Machines & SSH
-    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and PostgreSQL and MySQL databases, whose logins Beacon keeps and signs in with for people and agents."
+    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and databases (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), whose logins Beacon keeps and signs in with for people and agents."
   - name: Status & Maintenance
     description: Public status pages with 90-day component history and scheduled maintenance windows.
   - name: Identity & Agents
@@ -1064,7 +1064,7 @@ components:
         rules: {type: array, items: {type: string}, description: The rules of the subject's own that give it (an agent's, not its owner's)}
     CommandRecord:
       type: object
-      description: "A command run on a machine, or (kind sql) a statement sent to a database: through a forwarded port to a machine (its session is the forward), or to a database Beacon keeps the login of (machine database:NAME, account the database's account, its session the connection). command is the statement's text (cut at 16 KiB, with a marker; the literals after PASSWORD and IDENTIFIED BY hidden), without the parameters bound to it"
+      description: "A command run on a machine, or (kind sql) a statement or command sent to a database: through a forwarded port to a machine (its session is the forward), or to a database Beacon keeps the login of (machine database:NAME, account the database's account, its session the connection). command is the statement's text (cut at 16 KiB, with a marker; the literals after PASSWORD, SECRET and IDENTIFIED BY hidden), without the parameters bound to it; for MongoDB the command's name, collection and filter (or its other fields), values whose names look like secrets ***; for Redis the command and its arguments, the values it writes as their sizes ([12 bytes]) and its passwords ***"
       properties:
         seq: {type: integer}
         time: {type: string, format: date-time}
@@ -1086,7 +1086,8 @@ components:
         database: {type: string, description: "sql: the database it went to, as the client asked for it"}
         database_user: {type: string, description: "sql: the database user the client signed in as; on a database Beacon keeps the login of, the user Beacon signed in as"}
         prepared: {type: boolean, description: "sql: a statement prepared to run later, perhaps many times; recorded once, when prepared"}
-        rows: {type: integer, description: "sql on a database Beacon keeps the login of: the rows the statement returned or affected, as the server said"}
+        rows: {type: integer, description: "sql on a database Beacon keeps the login of: the rows the statement returned or affected, as the server said; MongoDB's documents (a cursor's batch, or a write's n); a Redis reply's elements"}
+        reply: {type: string, description: "sql on a Redis database Beacon keeps the login of: the reply's type and size (OK, integer, bulk string of 12 bytes, array of 3 elements, nil), never its value"}
         error: {type: string, description: "sql on a database Beacon keeps the login of: the server's error, its code and message"}
         run: {type: string, description: "The agent run the client said it acted for (X-Beacon-Run, BEACON_RUN, an MCP tool's run), as given"}
         reason: {type: string, description: "Why, in the client's words (one line, at most 500 characters, cleaned), as given"}
@@ -1454,13 +1455,14 @@ components:
       description: "A database Beacon keeps the logins of. A login is never shown: each account says only whether one is kept, when and by whom"
       properties:
         name: {type: string}
-        engine: {type: string, enum: [postgres, mysql]}
+        engine: {type: string, enum: [postgres, mysql, sqlserver, mongodb, redis]}
         address: {type: string, description: "host:port, as Beacon, or the machine it is reached through, dials it"}
         via: {type: string, description: "The machine Beacon reaches it through, as a gateway; none: from Beacon's host"}
         tls: {type: string, enum: ["off", require, verify], description: "TLS from Beacon to the server: off, require (encrypted, the certificate not checked) or verify (checked against ca, or the system's roots)"}
         ca: {type: string}
         tls_server_name: {type: string}
-        default_database: {type: string, description: The database on the server a connection signs in to when the client names none}
+        default_database: {type: string, description: "The database on the server a connection signs in to when the client names none; for Redis, a number"}
+        auth_source: {type: string, description: "MongoDB's: the database its users are defined in; none: admin"}
         accounts:
           type: array
           items:
@@ -1477,7 +1479,7 @@ components:
         critical: {type: boolean}
         note: {type: string}
         use: {type: boolean, description: Whether the caller may use it now, as one of the accounts whose use is set}
-        forward: {type: string, description: "The ssh command that forwards a local port to it on the caller's own connection, for their own psql or mysql"}
+        forward: {type: string, description: "The ssh command that forwards a local port to it on the caller's own connection, for their own client (psql, mysql, sqlcmd, mongosh, redis-cli)"}
         version: {type: integer}
         added: {type: string, format: date-time}
         added_by: {type: string}
@@ -1489,13 +1491,14 @@ components:
       required: [name, engine, address, accounts]
       properties:
         name: {type: string, description: Lower case letters, digits and dashes}
-        engine: {type: string, enum: [postgres, mysql]}
-        address: {type: string, description: "host or host:port (5432 for postgres, 3306 for mysql by default)"}
+        engine: {type: string, enum: [postgres, mysql, sqlserver, mongodb, redis]}
+        address: {type: string, description: "host or host:port (by default 5432 for postgres, 3306 for mysql, 1433 for sqlserver, 27017 for mongodb, 6379 for redis)"}
         via: {type: string, description: A machine on record, reached over SSH and behind no gateway}
         tls: {type: string, enum: ["off", require, verify]}
         ca: {type: string, description: PEM; with verify}
         tls_server_name: {type: string}
-        default_database: {type: string}
+        default_database: {type: string, description: "For Redis, a number"}
+        auth_source: {type: string, description: "mongodb only: the database its users are defined in; none: admin"}
         accounts:
           type: array
           description: "Names and notes; logins are kept with PUT /databases/{name}/accounts/{account}/login"
@@ -1520,6 +1523,7 @@ components:
         ca: {type: string}
         tls_server_name: {type: string}
         default_database: {type: string}
+        auth_source: {type: string, description: "mongodb only; a change keeps the logins: it is on the same server"}
         accounts:
           type: array
           description: "Every account, replacing them; an account kept by name keeps its login"
@@ -1535,7 +1539,7 @@ components:
         if_version: {type: integer, description: "Refuse the change if the database's version has changed (database.changed)"}
     SQLResult:
       type: object
-      description: "What one statement came to. The whole result as text, up to 10,000 rows, is the statement's output (GET /commands/{seq}/output)"
+      description: "What one statement came to: columns and rows (PostgreSQL, MySQL, SQL Server), or reply (MongoDB, Redis). The whole result as text, up to 10,000 rows, is the statement's output (GET /commands/{seq}/output); a reply's output is the reply the answer holds"
       properties:
         database: {type: string}
         account: {type: string}
@@ -1548,15 +1552,18 @@ components:
               name: {type: string}
               type: {type: string}
         rows: {type: array, items: {type: array, items: {type: string, nullable: true}}, description: "Each row's values as text; null for NULL"}
-        row_count: {type: integer, description: "The rows the statement returned (all of them) or affected"}
+        reply:
+          description: "MongoDB's answer as relaxed Extended JSON (a cursor's first batch, the cursor closed: its batch cut to rows documents), or Redis's reply as JSON (a string as a string, a number as a number, nil as null, an array as an array, a map as an object; a string that is not UTF-8 with \\xHH escapes)"
+        reply_type: {type: string, description: "Redis's reply's type and size: OK, integer, bulk string of 12 bytes, array of 3 elements, nil, …"}
+        row_count: {type: integer, description: "The rows the statement returned (all of them) or affected; MongoDB's documents in the batch, or a write's n; Redis's elements of an array, set or map, 1 for one value, 0 for nil"}
         tag: {type: string, description: "PostgreSQL's command tag (SELECT 3, UPDATE 2), MySQL's information"}
         truncated: {type: boolean, description: The answer holds fewer rows than the statement returned; next says how to read them}
         error:
           type: object
           description: The server's error
           properties:
-            code: {type: string}
-            state: {type: string}
+            code: {type: string, description: "PostgreSQL's SQLSTATE; MySQL's and SQL Server's error number; MongoDB's error code; Redis's error prefix (ERR, WRONGTYPE, …)"}
+            state: {type: string, description: "MySQL's SQLSTATE; SQL Server's state; MongoDB's codeName"}
             message: {type: string}
         timed_out: {type: boolean}
         duration_ms: {type: integer}
@@ -1583,7 +1590,7 @@ components:
         check_id: {type: string, description: Identifier recorded in the database_check audit entries}
         database: {type: string}
         account: {type: string}
-        engine: {type: string, enum: [postgres, mysql]}
+        engine: {type: string, enum: [postgres, mysql, sqlserver, mongodb, redis]}
         via: {type: string, description: "The machine the database is reached through; none: from Beacon's host"}
         tls: {type: string, enum: ["off", require, verify]}
         status:
@@ -4813,13 +4820,13 @@ paths:
   /databases/{name}/run:
     post:
       tags: [Machines & SSH]
-      summary: Run one SQL statement on a database
+      summary: Run one statement on a database
       description: >-
         Scope: machines:ssh with an access rule that lets the caller use the database as the account. The REST twin of MCP's
         run_command with a database. Beacon opens a connection of its own, signs in with the login it keeps for the account
         (the caller never holds it), runs the statement and answers its columns, rows (as text; null for NULL), row count and the
-        server's error. The connection is a session (kind database) and the statement a command record of kind sql, with its
-        result as its output. database.no_login when Beacon keeps no login for the account, database.sign_in when the server
+        server's error; for MongoDB (a command document) and Redis (a command line), its reply as JSON. The connection is a
+        session (kind database) and the statement a command record of kind sql, with its result as its output. database.no_login when Beacon keeps no login for the account, database.sign_in when the server
         refuses it, database.unreachable when it cannot be reached, access.denied when no rule lets the caller use the account.
         X-Beacon-Run and X-Beacon-Reason say which agent run it is for and why.
       parameters:
@@ -4833,11 +4840,11 @@ paths:
               additionalProperties: false
               required: [statement]
               properties:
-                statement: {type: string, description: "One statement (several separated by semicolons answer the last one's result); at most 1 MiB"}
+                statement: {type: string, description: "One statement (several separated by semicolons answer the last one's result); for MongoDB a command document as JSON, its first key the command's name (Extended JSON's $oid, $date, $numberLong and the rest read); for Redis a command line as redis-cli reads one; at most 1 MiB"}
                 account: {type: string, description: "The database's account; none: the one the caller may use"}
-                database: {type: string, description: "The database on the server; none: the database's default"}
+                database: {type: string, description: "The database on the server (for Redis, a number); none: the database's default (MongoDB's: else admin)"}
                 timeout: {type: integer, minimum: 1, maximum: 600, default: 60, description: Seconds before Beacon closes the connection}
-                rows: {type: integer, minimum: 1, maximum: 1000, default: 100, description: Rows the answer holds}
+                rows: {type: integer, minimum: 1, maximum: 1000, default: 100, description: "Rows the answer holds; MongoDB's documents, Redis's elements"}
       responses:
         "200":
           description: What the statement came to

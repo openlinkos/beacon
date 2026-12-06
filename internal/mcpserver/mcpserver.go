@@ -51,10 +51,12 @@ diff. When a hook woke you, pass run (ALERT/DELIVERY, from the wake) and a one-l
 act, or send the X-Beacon-Run and X-Beacon-Reason headers: people and agents later find all your run did, and
 why, with get_timeline's run.
 
-Databases: list_machines lists the PostgreSQL and MySQL databases Beacon keeps the logins of that you may
-use; run_command with database runs one SQL statement there and answers its columns and rows, or use your own
-psql or mysql through ssh -L on your own connection (each database's forward): Beacon signs in for you, and
-records every statement with its rows or error. You never hold the database's password.
+Databases: list_machines lists the databases Beacon keeps the logins of that you may use (PostgreSQL, MySQL,
+SQL Server, MongoDB, Redis); run_command with database runs one statement there (SQL; for MongoDB a command
+document as JSON; for Redis a command line) and answers its columns and rows, or its reply as JSON, or use your
+own psql, mysql, sqlcmd, mongosh or redis-cli through ssh -L on your own connection (each database's forward):
+Beacon signs in for you, and records every statement and command with its outcome. You never hold the
+database's password.
 
 Kubernetes: no tool here. Use kubectl with a kubeconfig whose server is https://BEACON/k8s/CLUSTER and whose
 token is your own Beacon token (GET /api/v1/kubernetes/clusters/CLUSTER/kubeconfig writes one): Beacon keeps

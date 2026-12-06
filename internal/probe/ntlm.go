@@ -17,9 +17,10 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"golang.org/x/crypto/md4" //nolint:staticcheck,gosec // SA1019, G506: NTLM's NT hash is MD4 (MS-NLMP), as above
+
+	"github.com/openlinkos/beacon/internal/tds"
 )
 
 // NTLM for the http prober, of the fifth protocol: NTLMv2 as Microsoft's servers (IIS, Exchange,
@@ -231,14 +232,8 @@ func hmacMD5(key []byte, parts ...[]byte) []byte {
 	return mac.Sum(nil)
 }
 
-func utf16le(s string) []byte {
-	u := utf16.Encode([]rune(s))
-	b := make([]byte, 2*len(u))
-	for i, r := range u {
-		binary.LittleEndian.PutUint16(b[2*i:], r)
-	}
-	return b
-}
+// utf16le is text in UTF-16, little-endian, as NTLM carries it: as TDS does.
+func utf16le(s string) []byte { return tds.UCS2(s) }
 
 // authScheme is an authentication scheme's name, as a WWW-Authenticate header begins a challenge with.
 var authScheme = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9._-]*$`)

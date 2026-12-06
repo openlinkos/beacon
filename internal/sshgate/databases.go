@@ -1,18 +1,20 @@
 package sshgate
 
-// Databases Beacon keeps the logins of (store/databases.go). People and agents use a PostgreSQL or MySQL
-// database through Beacon without ever holding its password: Beacon keeps the login sealed, signs in to
+// Databases Beacon keeps the logins of (store/databases.go). People and agents use a PostgreSQL, MySQL,
+// SQL Server, MongoDB or Redis database through Beacon without ever holding its password: Beacon keeps the login sealed, signs in to
 // the server with it for whoever comes, and records each connection as a session and each statement as
-// a command record of kind sql, with its row count or error and how long it took. Because Beacon makes
+// a command record of kind sql (a statement, or MongoDB's and Redis's commands), with its row count,
+// documents or reply, or its error, and how long it took. Because Beacon makes
 // the connection to the server itself, it reads every statement even when the server requires TLS: the
 // TLS is Beacon's.
 //
 // There are three ways in, each recorded the same way:
 //
-//   - the caller's own client (psql, mysql, a driver) through the SSH channel: ssh -L to the database's
-//     name on the caller's own connection (signed in as themselves, as for the menu). Beacon answers the
-//     client's sign-in itself, without a password, since the SSH identity is the authentication; the
-//     client's user names the account (dbproxy.go);
+//   - the caller's own client (psql, mysql, sqlcmd, mongosh, redis-cli, a driver) through the SSH
+//     channel: ssh -L to the database's name on the caller's own connection (signed in as themselves,
+//     as for the menu). Beacon answers the client's sign-in itself, without a password, since the SSH
+//     identity is the authentication; the client's user names the account (dbproxy.go; dbsqlserver.go,
+//     dbmongo.go and dbredis.go for the engines without a handshake of the same shape);
 //   - run_command with a database (MCP) and POST /api/v1/databases/{name}/run (REST, the console's SQL
 //     page): one statement, run on a connection of its own, its result returned as columns and rows
 //     (dbrun.go);
@@ -69,6 +71,7 @@ type DatabaseView struct {
 	CA            string                `json:"ca,omitempty"`
 	TLSServerName string                `json:"tls_server_name,omitempty"`
 	Default       string                `json:"default_database,omitempty"`
+	AuthSource    string                `json:"auth_source,omitempty"`
 	Accounts      []DatabaseAccountView `json:"accounts"`
 	Labels        map[string]string     `json:"labels,omitempty"`
 	Groups        []string              `json:"groups,omitempty"`
@@ -96,8 +99,15 @@ type DatabaseAccountView struct {
 
 // localPort is the local port the ssh command a view gives forwards for an engine.
 func localPort(engine string) string {
-	if engine == store.DatabaseMySQL {
+	switch engine {
+	case store.DatabaseMySQL:
 		return "13306"
+	case store.DatabaseSQLServer:
+		return "11433"
+	case store.DatabaseMongoDB:
+		return "17017"
+	case store.DatabaseRedis:
+		return "16379"
 	}
 	return "15432"
 }
@@ -122,7 +132,7 @@ func (g *Gate) forwardCommand(who Actor, d store.Database) string {
 
 func (g *Gate) databaseView(who Actor, p store.Principal, known bool, d store.Database) DatabaseView {
 	v := DatabaseView{Name: d.Name, Engine: d.Engine, Address: d.Address, Via: d.Via, TLS: d.TLS, CA: d.CA, TLSServerName: d.TLSServerName,
-		Default: d.Default, Accounts: []DatabaseAccountView{}, Labels: d.Labels, Groups: d.Groups, Critical: d.Critical, Note: d.Note,
+		Default: d.Default, AuthSource: d.AuthSource, Accounts: []DatabaseAccountView{}, Labels: d.Labels, Groups: d.Groups, Critical: d.Critical, Note: d.Note,
 		Version: d.Version, Added: d.Added, AddedBy: d.AddedBy, Updated: d.Updated, UpdatedBy: d.UpdatedBy}
 	for _, a := range d.Accounts {
 		use := known && p.UsesDatabase(d, a.Name)
@@ -208,7 +218,8 @@ func (g *Gate) criticalVia(d *store.Database) bool {
 }
 
 // DatabaseInput adds a database: its engine and address, the machine it is reached through (none:
-// Beacon's host), how TLS to it is checked, its default database, its accounts (each a name and a note:
+// Beacon's host), how TLS to it is checked, its default database (for Redis, a number), MongoDB's auth
+// source (the database its users are defined in; none: admin), its accounts (each a name and a note:
 // logins are kept apart, with SetDatabaseLogin), labels, machine groups, the critical mark and a note.
 // Replace adds it again in place of one of the same name: a new registration, without its logins.
 type DatabaseInput struct {
@@ -220,6 +231,7 @@ type DatabaseInput struct {
 	CA            string                 `json:"ca,omitempty"`
 	TLSServerName string                 `json:"tls_server_name,omitempty"`
 	Default       string                 `json:"default_database,omitempty"`
+	AuthSource    string                 `json:"auth_source,omitempty"`
 	Accounts      []store.MachineAccount `json:"accounts"`
 	Labels        map[string]string      `json:"labels,omitempty"`
 	Groups        []string               `json:"groups,omitempty"`
@@ -237,6 +249,7 @@ type DatabaseUpdate struct {
 	CA            *string                 `json:"ca,omitempty"`
 	TLSServerName *string                 `json:"tls_server_name,omitempty"`
 	Default       *string                 `json:"default_database,omitempty"`
+	AuthSource    *string                 `json:"auth_source,omitempty"`
 	Accounts      *[]store.MachineAccount `json:"accounts,omitempty"`
 	Labels        *map[string]string      `json:"labels,omitempty"`
 	Groups        *[]string               `json:"groups,omitempty"`
@@ -304,7 +317,7 @@ func (g *Gate) AddDatabase(ctx context.Context, who Actor, in DatabaseInput) (Da
 		return DatabaseView{}, err
 	}
 	d := store.Database{Name: strings.TrimSpace(in.Name), Engine: in.Engine, Address: addr, Via: strings.TrimSpace(in.Via), TLS: in.TLS,
-		CA: strings.TrimSpace(in.CA), TLSServerName: in.TLSServerName, Default: in.Default, Accounts: dbAccounts(in.Accounts),
+		CA: strings.TrimSpace(in.CA), TLSServerName: in.TLSServerName, Default: in.Default, AuthSource: in.AuthSource, Accounts: dbAccounts(in.Accounts),
 		Labels: in.Labels, Groups: in.Groups, Critical: in.Critical, Note: in.Note, Local: cli(who)}
 	if err := g.localDatabase(d, cli(who)); err != nil {
 		return DatabaseView{}, err
@@ -363,6 +376,9 @@ func (g *Gate) UpdateDatabase(ctx context.Context, who Actor, name string, in Da
 		}
 		if in.Default != nil {
 			d.Default = *in.Default
+		}
+		if in.AuthSource != nil {
+			d.AuthSource = *in.AuthSource
 		}
 		if in.Accounts != nil {
 			d.Accounts = dbAccounts(*in.Accounts)
@@ -514,7 +530,7 @@ func (g *Gate) ClearDatabaseLogin(ctx context.Context, who Actor, name, account 
 // dbServer is how Beacon reaches d, for conn on behalf of who: directly, or through the machine d is
 // reached through.
 func (g *Gate) dbServer(d store.Database, who Actor, conn string) sqlwire.Server {
-	return sqlwire.Server{Engine: d.Engine, Address: d.Address, TLS: d.TLS, CA: d.CA, ServerName: d.TLSServerName,
+	return sqlwire.Server{Engine: d.Engine, Address: d.Address, TLS: d.TLS, CA: d.CA, ServerName: d.TLSServerName, AuthSource: d.AuthSource,
 		Dial: func(ctx context.Context) (net.Conn, error) { return g.dialDatabase(ctx, d, who, conn) }}
 }
 
