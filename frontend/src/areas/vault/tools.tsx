@@ -458,7 +458,7 @@ export function DomainRulesPage() {
 
 // ---- reports
 
-type ReportItem = { id: string; name: string; type: string; score?: number; uris?: string[]; changed_at?: string; days?: number; count?: number; domain?: string; documentation?: string }
+type ReportItem = { id: string; name: string; type: string; username?: string; owner?: string; collection_ids?: string[]; score?: number; uris?: string[]; changed_at?: string; days?: number; count?: number; domain?: string; documentation?: string }
 type Report = {
   checked: number; weak: ReportItem[]; reused: { count: number; items: ReportItem[] }[]; unsecured: ReportItem[]; old: ReportItem[]
   old_days: number; exposed_enabled: boolean; exposed?: ReportItem[]
@@ -517,13 +517,20 @@ export function ReportsPage() {
   const [oldDays, setOldDays] = useState(365)
   const [exposed, setExposed] = useState(false)
   const report = useResource<Report>('/vault/reports', { query: { old_days: oldDays, exposed: exposed || undefined } })
+  const collections = useCollectionsWhere(() => true)
   const r = report.data
-  const link = (i: ReportItem, extra?: ReactNode) => (
-    <li key={i.id + String(extra)}>
-      <a href={href('/vault/items/' + encodeURIComponent(i.id))}>{i.name}</a>
-      {extra && <small className="muted-text">{extra}</small>}
-    </li>
-  )
+  // link is an item of a report, with its username and where it is, as Bitwarden's reports show them,
+  // to tell apart items of one name, and what the report says of it.
+  const link = (i: ReportItem, extra?: ReactNode) => {
+    const where = i.owner ? t('My vault') : (i.collection_ids ?? []).map(id => collections.find(c => c.id === id)?.name).filter(Boolean).join(', ')
+    return (
+      <li key={i.id + String(extra)}>
+        <a href={href('/vault/items/' + encodeURIComponent(i.id))}>{i.name}</a>
+        <small className="muted-text">{[i.username, where].filter(Boolean).join(' · ')}</small>
+        {extra && <small className="vault-report-what">{extra}</small>}
+      </li>
+    )
+  }
   const section = (title: string, help: string, count: number, children: ReactNode) => (
     <section className="panel panel-pad vault-report">
       <h2>{title} <span className="muted-text">{count}</span></h2>
@@ -547,7 +554,7 @@ export function ReportsPage() {
             {r.inactive_two_factor && <StatCard label={t('Two-step login off')} value={String(r.inactive_two_factor.length)} tone={r.inactive_two_factor.length ? 'warning' : 'success'} />}
           </div>
           {section(t('Weak passwords'), t('Easy to guess with a dictionary and the common patterns.'), r.weak.length,
-            r.weak.map(i => link(i, t('{score} of 4', { score: i.score ?? 0 }))))}
+            r.weak.map(i => link(i, (i.score ?? 0) <= 1 ? t('Very weak') : t('Weak'))))}
           {section(t('Reused passwords'), t('One password in several places: one leak opens them all.'), r.reused.length,
             r.reused.map((g, n) => <li key={n}>{t('{count} items share a password:', { count: g.count })} <ul>{g.items.map(i => link(i))}</ul></li>))}
           {section(t('Unsecured websites'), t('Logins for addresses that are http://, where the password crosses the network readable.'), r.unsecured.length,

@@ -247,6 +247,7 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .vault-report h2 { margin: 0 0 4px; font-size: 15px; }
 .vault-report ul { margin: 8px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13.5px; }
 .vault-report li small { margin-left: 8px; }
+.vault-report-what { font-weight: 560; }
 .vault-ok { display: flex; align-items: center; gap: 6px; color: var(--success); font-size: 13px; margin: 6px 0 0; }
 .vault-report-off { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
 
