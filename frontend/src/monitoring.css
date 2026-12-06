@@ -64,10 +64,16 @@
 .mon-list-head .search-input-wrap { width: 100%; }
 .mon-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .mon-rows { flex: 1 1 auto; min-height: 0; list-style: none; margin: 0; padding: 4px; overflow-y: auto; max-height: calc(100vh - var(--topbar-h) - 220px); }
-.mon-row { position: relative; display: flex; align-items: flex-start; gap: 4px; border-radius: var(--radius-md); }
+.mon-row { position: relative; display: flex; align-items: flex-start; gap: 4px; border-radius: var(--radius-md); padding-inline-start: calc(var(--depth, 0) * 20px); }
 .mon-row:hover { background: var(--surface-hover); }
 .mon-row[aria-current='true'] { background: var(--accent-soft); }
 .mon-pick { margin: 14px 0 0 8px; }
+/* a group's fold, and the same room beside the other monitors so that the names line up */
+.mon-fold { flex: none; display: grid; place-items: center; width: 22px; height: 22px; margin: 9px -6px 0 4px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); }
+button.mon-fold { cursor: pointer; }
+button.mon-fold:hover:not(:disabled) { background: var(--surface-hover); color: var(--ink); }
+button.mon-fold:disabled { cursor: default; opacity: 0.55; }
+button.mon-fold:focus-visible { outline: 2px solid var(--accent-ring); }
 .mon-row-main { flex: 1; display: flex; flex-direction: column; gap: 5px; min-width: 0; padding: 8px 10px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .mon-row-main:focus-visible { outline: 2px solid var(--accent-ring); border-radius: var(--radius-md); }
 .mon-row-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
