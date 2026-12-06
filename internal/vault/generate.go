@@ -154,7 +154,10 @@ func generatePassphrase(in GeneratorInput) (Generated, error) {
 	if in.Words < 3 || in.Words > 20 || len(sep) > 3 || !lineOK(sep, 3) {
 		return Generated{}, inputErr("a passphrase has 3 to 20 words and a separator of at most 3 characters")
 	}
-	list := passwords.Words()
+	list := passphraseWords(sep)
+	if len(list) == 0 {
+		return Generated{}, inputErr("every word holds the separator: choose another")
+	}
 	parts := make([]string, in.Words)
 	for i := range parts {
 		w := list[randN(len(list))]
@@ -170,6 +173,22 @@ func generatePassphrase(in GeneratorInput) (Generated, error) {
 		bits += math.Log2(10 * float64(in.Words))
 	}
 	return Generated{Value: strings.Join(parts, sep), EntropyBits: round1(bits)}, nil
+}
+
+// passphraseWords are the words a passphrase with separator sep draws from: those that do not hold it,
+// so that the passphrase splits back into its words ("t-shirt" is left out when the separator is "-").
+func passphraseWords(sep string) []string {
+	list := passwords.Words()
+	if sep == "" {
+		return list
+	}
+	kept := make([]string, 0, len(list))
+	for _, w := range list {
+		if !strings.Contains(w, sep) {
+			kept = append(kept, w)
+		}
+	}
+	return kept
 }
 
 func round1(f float64) float64 { return math.Round(f*10) / 10 }
