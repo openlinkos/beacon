@@ -257,7 +257,7 @@ func manifest(b *bundle, who bridge.Actor, in TimelineInput, w bridge.Window, ev
 // exportDetail says what an export covered, for its audit entry.
 func exportDetail(in TimelineInput, w bridge.Window, events int) string {
 	parts := []string{w.From.UTC().Format(time.RFC3339) + " to " + w.To.UTC().Format(time.RFC3339), strconv.Itoa(events) + " events"}
-	for name, v := range map[string]string{"alert": in.Alert, "run": in.Run, "actor": in.Actor, "cluster": in.Cluster} {
+	for name, v := range map[string]string{"alert": in.Alert, "run": in.Run, "actor": in.Actor, "cluster": in.Cluster, "database": in.Database} {
 		if v != "" {
 			parts = append(parts, name+" "+v)
 		}
@@ -299,7 +299,7 @@ func (s *Server) bundleSession(ctx context.Context, b *bundle, p store.Principal
 		return
 	}
 	for _, c := range recs {
-		if c.Session != id || c.Kind == store.KindSQL {
+		if c.Session != id || c.Kind == store.KindSQL && r.Kind != sshgate.KindDatabase { // a forward to a machine's port keeps no output
 			continue
 		}
 		name := dir + "commands/" + strconv.FormatUint(c.Seq, 10)

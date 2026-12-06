@@ -208,7 +208,7 @@ func TestSQLStatementRecords(t *testing.T) {
 	}
 	resp, body := c.get("/api/v1/commands?format=csv&kind=sql", op, "")
 	rows := readCSV(t, resp, body)
-	if len(rows) != 2 || strings.Join(rows[0][17:], ",") != "database,database_user,prepared" || strings.Join(rows[1][17:], ",") != "shop,app,true" ||
+	if len(rows) != 2 || strings.Join(rows[0][17:], ",") != "database,database_user,prepared,rows,error" || strings.Join(rows[1][17:], ",") != "shop,app,true,," ||
 		rows[1][7] != "sql" || rows[1][10] != "SELECT * FROM orders WHERE id = $1" {
 		t.Errorf("CSV: %q", rows)
 	}

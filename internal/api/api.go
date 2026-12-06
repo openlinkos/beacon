@@ -83,9 +83,10 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/silences/{id}", s.with("alerts:write", s.expireSilence))
 	mux.Handle("GET /api/v1/audit", s.withPrincipal("status:read", s.audit))
 
-	s.registerBastion(mux)  // bastion.go: machines, rules, sessions, records, jobs, the pause switch
-	s.registerTimeline(mux) // timeline.go: what happened, a command's output, a file's diff, the incident bundle
-	s.registerKube(mux)     // kubernetes.go: clusters, their check and kubeconfigs
+	s.registerBastion(mux)   // bastion.go: machines, rules, sessions, records, jobs, the pause switch
+	s.registerTimeline(mux)  // timeline.go: what happened, a command's output, a file's diff, the incident bundle
+	s.registerKube(mux)      // kubernetes.go: clusters, their check and kubeconfigs
+	s.registerDatabases(mux) // databases.go: databases Beacon keeps the logins of, and SQL on them
 	s.registerToken(mux)
 	s.registerMe(mux)
 	s.registerAccount(mux)
