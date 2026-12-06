@@ -39,19 +39,25 @@ export function useMethodName(): (m?: string) => string {
     password: t('Password'), totp: t('Authenticator code'), recovery_code: t('Recovery code'), security_key: t('Security key'), passkey: t('Passkey'),
     email_code: t('Email code'),
     remembered_device: t('Remembered device'), token: t('Token'), public_key: t('SSH key'), approval: t('Approved in the console'),
+    connection_token: t('Connection token'),
   } as Record<string, string>)[m ?? ''] ?? (m || '')
 }
+
+// named reports whether a session is shown by its name rather than its device: a browser extension's, or
+// a connection token's SSH user (ACCOUNT@MACHINE).
+const named = (s: SessionRow) => s.kind === 'extension' || s.kind === 'connection_token'
 
 export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionRow[]; loading?: boolean; onEnd?: (s: SessionRow) => void; label: string }) {
   const { t, format } = useI18n()
   const methodName = useMethodName()
   const columns: Column<SessionRow>[] = [
     {
-      key: 'device', header: t('Device'), primary: true, value: s => s.kind === 'extension' ? s.name ?? '' : device(s.user_agent),
+      key: 'device', header: t('Device'), primary: true, value: s => named(s) ? s.name ?? '' : device(s.user_agent),
       render: s => (
         <span className="session-device">
-          <strong>{s.kind === 'extension' ? s.name : device(s.user_agent)}</strong>
+          <strong>{named(s) ? s.name : device(s.user_agent)}</strong>
           {s.kind === 'extension' && <span className="state-pill" data-tone="info">{t('Browser extension')}</span>}
+          {s.kind === 'connection_token' && <span className="state-pill" data-tone="info">{t('Connection token')}</span>}
           {s.current && <span className="state-pill" data-tone="success">{t('This session')}</span>}
         </span>
       ),
@@ -64,7 +70,7 @@ export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionR
   if (onEnd) {
     columns.push({
       key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
-      render: s => s.current ? null : <button type="button" className="button btn-sm" onClick={() => onEnd(s)}>{t('Sign out')}</button>,
+      render: s => s.current ? null : <button type="button" className="button btn-sm" onClick={() => onEnd(s)}>{s.kind === 'connection_token' ? t('Revoke') : t('Sign out')}</button>,
     })
   }
   // This session first, then the newest: ten to a page, as someone signed in from scripts has many.
@@ -137,10 +143,11 @@ export function AccountPage() {
   }
 
   function endSession(s: SessionRow) {
+    const token = s.kind === 'connection_token'
     confirm({
-      title: t('Sign out of {device}?', { device: s.kind === 'extension' ? s.name ?? '' : device(s.user_agent) }),
-      consequence: t('That browser has to sign in again.'),
-      confirmLabel: t('Sign out'),
+      title: token ? t('Revoke the connection token for {user}?', { user: s.name ?? '' }) : t('Sign out of {device}?', { device: s.kind === 'extension' ? s.name ?? '' : device(s.user_agent) }),
+      consequence: token ? t('It signs in no more, and what it opened closes at once.') : t('That browser has to sign in again.'),
+      confirmLabel: token ? t('Revoke') : t('Sign out'),
       run: async () => {
         await api.del('/me/sessions/' + encodeURIComponent(s.id))
         await sessions.reload()

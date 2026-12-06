@@ -5,7 +5,8 @@
 // banner that says so. The font size, the font and the theme are the person's own, kept on their account, in every tab. A tab's
 // session can be shared (share.tsx), and
 // the toolbar says who joined it. A Telnet device opens like any machine, without an account to choose
-// (the person signs in at its prompt) or a file manager.
+// (the person signs in at its prompt) or a file manager. A person can make a connection token for the
+// tab's machine, to connect with their own client as well (connect.tsx).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -17,6 +18,7 @@ import { defaultFontSize, fontSizes, terminalFonts, terminalThemes, useTerminalP
 import type { TerminalFont, TerminalPrefs, TerminalTheme } from '../../lib/terminal-prefs'
 import { Drawer, EmptyState, Field, Modal, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
 import type { TerminalEvent, TerminalHandle, TreeNode } from '../../ui'
+import { ConnectWithClient } from './connect'
 import { FAV, groupTree, setFavourite } from './machines'
 import { ShareControls } from './share'
 import { enc, isTelnet } from './types'
@@ -46,6 +48,7 @@ export function TerminalWorkspace() {
   const fontSize = prefs.font_size || defaultFontSize
   const keep = (next: TerminalPrefs) => setPrefs(next, err => toast(errorText(err), 'danger'))
   const [files, setFiles] = useState(false)
+  const [connecting, setConnecting] = useState(false)
   const [find, setFind] = useState('')
   const [split, setSplit] = useState(false)
   const [panes, setPanes] = useState<[number, number]>([0, 0]) // the tabs left and right while split; 0: none
@@ -207,6 +210,7 @@ export function TerminalWorkspace() {
             <button type="button" className="button btn-sm icon-only" aria-label={t('Terminal appearance')} title={t('Terminal appearance')} onClick={() => setAppearance(true)}><Icon name="sliders" size="xs" /></button>
             <button type="button" className="button btn-sm" onClick={() => update(current.id, { key: current.key + 1, event: { status: 'connecting' } })}><Icon name="refresh-cw" size="xs" /><span>{t('Reconnect')}</span></button>
             {!currentTelnet && <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>}
+            {me.kind === 'person' && <button type="button" className="button btn-sm" onClick={() => setConnecting(true)}><Icon name="key-round" size="xs" /><span>{t('Connect with your own client')}</span></button>}
             {current.event.status === 'connected' && current.event.sessionId && (
               <ShareControls id={current.event.sessionId} owner={me.username ? 'user:' + me.username : ''} participants={current.event.participants ?? []} compact />
             )}
@@ -250,6 +254,7 @@ export function TerminalWorkspace() {
         </div>
       </section>
       {files && current && !currentTelnet && <FileManager machine={current.machine} account={current.account} onClose={() => setFiles(false)} />}
+      {connecting && current && <ConnectWithClient machine={current.machine} accounts={shellAccounts(byName.get(current.machine))} account={current.account} onClose={() => { setConnecting(false); refocus() }} />}
       {appearance && <Appearance prefs={prefs} onChange={keep} onClose={() => { setAppearance(false); refocus() }} />}
     </div>
   )
