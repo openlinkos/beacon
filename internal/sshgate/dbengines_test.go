@@ -608,7 +608,16 @@ func TestRunCommandEngines(t *testing.T) {
 	if c, _ := e.st.CommandRecord(r.Command); !strings.HasPrefix(c.Error, "207 ") {
 		t.Errorf("record: %+v", c)
 	}
-	e.noSecrets(t, "mssql-pw-Pa55")
+	// the server's message quotes the statement, a password it sets with it, as SQL Server's "Incorrect
+	// syntax near" does: the record keeps the message without it
+	r, err = e.g.RunSQL(ctx, who, "orders", SQLInput{Statement: "ALTER LOGIN app WITH PASSWORD = 'mssql-typed-Pa55'"})
+	if err != nil || r.Error == nil || r.Error.Code != "102" {
+		t.Fatalf("a password set, refused: %+v %v", r, err)
+	}
+	if c, _ := e.st.CommandRecord(r.Command); !strings.Contains(c.Error, "Incorrect syntax near") || strings.Contains(c.Error, "mssql-typed-Pa55") {
+		t.Errorf("record: %+v", c)
+	}
+	e.noSecrets(t, "mssql-pw-Pa55", "mssql-typed-Pa55")
 }
 
 // TestCheckDatabaseEngines: the check signs in to each engine and says its version, or why not.

@@ -172,9 +172,18 @@ func testRealDatabase(t *testing.T, c realEngine, u *url.URL, mode string) {
 	if r, rec := run(c.secret); strings.Contains(rec.Command, typed) || !strings.Contains(rec.Command, "***") {
 		t.Errorf("a password set: %+v, record %q", r.Error, rec.Command)
 	}
-	if c.engine == store.DatabaseMongoDB { // mongosh's syntax, which Beacon does not read
+	switch c.engine {
+	case store.DatabaseMongoDB: // mongosh's syntax, which Beacon does not read
 		if _, rec := run(`{createUser: "beacon_nosuch", pwd: "` + typed + `", roles: []}`); strings.Contains(rec.Command, typed) {
 			t.Errorf("mongosh's syntax: record %q", rec.Command)
+		}
+	case store.DatabaseRedis: // a line whose quote does not close
+		if _, rec := run(`AUTH beacon_nosuch "` + typed); strings.Contains(rec.Command, typed) {
+			t.Errorf("an unclosed quote: record %q", rec.Command)
+		}
+	default: // the password's quote not closed: the server's message quotes the statement
+		if r, rec := run(strings.TrimSuffix(c.secret, "'")); r.Error == nil || strings.Contains(rec.Command+rec.Error, typed) {
+			t.Errorf("an unclosed quote: %+v, record %q %q", r.Error, rec.Command, rec.Error)
 		}
 	}
 

@@ -475,6 +475,7 @@ func (t *dbTap) read(c dbChunk) {
 func (t *dbTap) record(at time.Time, found []dbStatement) {
 	if t.custody != nil {
 		for _, f := range found {
+			f.err = scrubSecrets(f.text, f.err) // a server's message may repeat a password the statement sets
 			t.custody.statement(f, outcomeLine(f))
 		}
 		t.statements += len(found)
@@ -561,6 +562,33 @@ var secretLiteral = regexp.MustCompile(`(?i)(\b\w*(?:password|secret)\s*(?:=\s*)
 // maxStatement bytes, with a marker that says how long it was.
 func sqlText(raw string) string {
 	return recordText(secretLiteral.ReplaceAllString(raw, "${1}'***'"))
+}
+
+// scrubSecrets is a server's message about statement without the secrets the statement sets
+// (secretLiteral's literals), which a server may repeat in a message about the statement (PostgreSQL's
+// "unterminated quoted string at or near", MySQL's "near", SQL Server's "Unclosed quotation mark after
+// the character string"): each is ***. A message that still holds the start of one, as a server that cuts
+// what it repeats leaves it, is not kept. A secret shorter than 4 characters is left, as sqlwire leaves
+// it: it would be found in ordinary words.
+func scrubSecrets(statement, message string) string {
+	if message == "" {
+		return message
+	}
+	for _, m := range secretLiteral.FindAllStringSubmatch(statement, -1) {
+		v := strings.TrimLeft(m[2], "eEnN")
+		if v == "" {
+			continue
+		}
+		v = strings.TrimSuffix(v[1:], v[:1]) // its quotes
+		if len(v) < 4 {
+			continue
+		}
+		message = strings.ReplaceAll(message, v, "***")
+		if strings.Contains(message, v[:4]) {
+			return "[beacon: the server's message repeats part of a password the statement sets, and is not kept]"
+		}
+	}
+	return message
 }
 
 // commandName is the word a command Beacon could not read begins with: a MongoDB command document's

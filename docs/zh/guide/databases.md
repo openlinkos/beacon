@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-bf1b8673
+sourceHash: sha256-4032edd5
 ---
 
 # 数据库
@@ -191,7 +191,7 @@ REST API 对应的是 `POST /api/v1/databases/orders/run`，参数有 `statement
   - Redis：命令和它的参数，按 `redis-cli` 显示的方式加引号；命令写入的值不保留，只记大小（`SET session:42 [118 bytes] EX 3600`；`HSET`、`LPUSH`、`MSET` 写入的值和 `XADD` 字段的值，`PUBLISH` 的消息，`EVAL` 的参数）：它们是数据，就像语句绑定的参数一样。键、读取的字段和选项都保留。超过 16 KiB 的参数按大小记录。
   - 不是 JSON 的 MongoDB 命令（`mongosh` 自己的写法，如 `{createUser: "app", pwd: "…"}`）或引号没有闭合的 Redis 命令行不会执行，只按第一个词和大小记录（`createUser [beacon: not read as a command, 55 bytes]`）：Beacon 分辨不出其余的词里哪个是密码。
 - **它的输出**（`GET /api/v1/commands/{seq}/output`，`get_session` 带 `command`）：Beacon 执行的语句，输出是结果的文本（MongoDB 和 Redis 是回答里的回复，写成缩进的 JSON），最多 10,000 行、1 MiB，因为这就是 Beacon 给执行者看到的内容，和保留命令的输出一样，读记录的人能看到 Agent 当时看到的东西。你自己的客户端发出的语句，输出是一行，说明它的行数、回复的类型或错误，以及耗时：这些行发给了你的客户端，不会保留，因为一个转发可以带走整个数据库的转储，保留它就等于把数据库复制进 Beacon 的记录。
-- **从不记录**密码（没有人能读回它，任何记录都不含它）、预备语句或 RPC 绑定的参数值（其中可能有机密）、`COPY`、`LOAD DATA LOCAL INFILE` 和 SQL Server 批量加载的数据、MongoDB 写入的文档，以及 Redis 写入的值。语句或命令设置的机密尽可能记录成 `***`：`PASSWORD`、`SECRET` 或 `IDENTIFIED BY` 之后的字面量（`CREATE LOGIN app WITH PASSWORD = '***'`；引号没有闭合时直到语句结尾），Redis 的 `AUTH` 和 `HELLO … AUTH`、`CONFIG SET requirepass` 和 `masterauth`、`ACL SETUSER` 的密码和哈希（`>***`）、`MIGRATE` 的 `AUTH`，以及 MongoDB 的 `createUser` 和 `updateUser`（`pwd`）。超过 16 KiB 的语句会被截断，并带上标记。
+- **从不记录**密码（没有人能读回它，任何记录都不含它）、预备语句或 RPC 绑定的参数值（其中可能有机密）、`COPY`、`LOAD DATA LOCAL INFILE` 和 SQL Server 批量加载的数据、MongoDB 写入的文档，以及 Redis 写入的值。语句或命令设置的机密尽可能记录成 `***`：`PASSWORD`、`SECRET` 或 `IDENTIFIED BY` 之后的字面量（`CREATE LOGIN app WITH PASSWORD = '***'`；引号没有闭合时直到语句结尾；服务器关于这条语句的消息可能引用它，其中也记成 `***`），Redis 的 `AUTH` 和 `HELLO … AUTH`、`CONFIG SET requirepass` 和 `masterauth`、`ACL SETUSER` 的密码和哈希（`>***`）、`MIGRATE` 的 `AUTH`，以及 MongoDB 的 `createUser` 和 `updateUser`（`pwd`）。超过 16 KiB 的语句会被截断，并带上标记。
 - **没有记录就不放行。** Beacon 在途中读到每一条语句，连接会等记录跟上，而不是抢在记录前面。录像写不进去，或者达到 16 MiB 的上限，会话就会关闭。
 
 覆盖这个数据库的人（所有者，或者有规则给了它的人），在有读取会话的权限范围时，能看到它的会话和语句；其他人看不到。
