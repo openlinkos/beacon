@@ -287,7 +287,7 @@ func (s *Service) authenticate(r *http.Request) (sshgate.Actor, store.Principal,
 	switch {
 	case !ok || secret == "":
 		return sshgate.Actor{}, store.Principal{}, "", unauthorised("auth.required",
-			"a Beacon token is required (Authorization: Bearer); get a kubeconfig from Beacon: GET /api/v1/kubernetes/clusters/CLUSTER/kubeconfig")
+			"a Beacon token is required (Authorization: Bearer), which kubectl sends over HTTPS only; get a kubeconfig from Beacon: GET /api/v1/kubernetes/clusters/CLUSTER/kubeconfig")
 	case secret == TokenPlaceholder:
 		return sshgate.Actor{}, store.Principal{}, "", unauthorised("auth.required",
 			"the kubeconfig still holds the placeholder for your token; put your Beacon token in its place")

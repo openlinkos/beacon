@@ -67,7 +67,7 @@ In the console, an access rule's form has **Kubernetes clusters** beside **Machi
 
 ## Use it with kubectl {#kubectl}
 
-An agent needs nothing new: its Beacon token and the cluster's URL through Beacon.
+An agent needs nothing new: its Beacon token and the cluster's URL through Beacon. The URL is `https://`: kubectl sends a token over HTTPS only.
 
 ```bash
 kubectl --server https://beacon.example.com/k8s/prod --token "$BEACON_TOKEN" get pods -A

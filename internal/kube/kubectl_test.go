@@ -1,6 +1,8 @@
 package kube
 
 import (
+	"encoding/pem"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +20,11 @@ func TestKubectlSmoke(t *testing.T) {
 		t.Skip("no kubectl")
 	}
 	e := setup(t)
-	b, err := WriteKubeconfig(KubeconfigInput{Cluster: "prod", Server: e.proxy.URL + "/k8s/prod", Token: e.agent})
+	// kubectl sends a bearer token over HTTPS only, as Beacon is served: the same handler, over TLS.
+	srv := httptest.NewTLSServer(e.proxy.Config.Handler)
+	t.Cleanup(srv.Close)
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
+	b, err := WriteKubeconfig(KubeconfigInput{Cluster: "prod", Server: srv.URL + "/k8s/prod", Token: e.agent, CA: string(ca)})
 	if err != nil {
 		t.Fatal(err)
 	}
