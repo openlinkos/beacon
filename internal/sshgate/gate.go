@@ -729,10 +729,10 @@ func remoteIP(c net.Conn) string {
 	return host
 }
 
-// Serve answers SSH connections on ln until ln is closed or ctx ends: people's and agents', whose user name
-// is the machine they want, signed in with a key or a person's connection token (connect_tokens.go), and
-// connector machines', which sign in as themselves (connector.go). Ctx is this
-// instance's hold on the channel: when it ends (the HA lease is lost, or Beacon stops), ln is closed, and
+// Serve answers SSH connections on ln until ln is closed or ctx ends: people's and agents', whose user
+// name is the machine they want, signed in with a key or a person's connection token (connect_tokens.go),
+// and connector machines', which sign in as themselves (connector.go). Ctx is this instance's hold on
+// the channel: when it ends (the HA lease is lost, or Beacon stops), ln is closed, and
 // so is everything open on the channel here, connections and tool calls alike, so that none outlives the
 // pause switch, revocation and the checks every minute that the instance holding the lease runs.
 func (g *Gate) Serve(ctx context.Context, ln net.Listener) error {
