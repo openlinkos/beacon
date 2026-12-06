@@ -32,6 +32,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- An access rule's **Who** added a person, a group or an agent only when **Add** was pressed after choosing them; chosen and not added, the rule failed to save with a message at the foot of a long form, out of sight. Choosing one now adds them, **Add rule** waits until the rule names someone, and a refusal is scrolled into view.
 - On a phone, a session's long command ran out of its card on **Sessions**; it is cut at the card's edge.
 - A SQL Server database's **Check** said its version with two NUL characters in it (`Microsoft SQL Server\0\0 16.0.4315`), as SQL Server pads its name; it is trimmed. The probe's SQL Server checks report it trimmed too.
 - A MongoDB 64-bit integer or a Redis integer beyond 2^53 came back rounded from MCP's `run_command` (`9007199254740993` as `…992`), as MCP, like JavaScript in the console, holds every number as a float64; a RESP3 big number was written as a JSON number too. Such an integer is written `{"$numberLong": "…"}` (MongoDB) or as a string (Redis), and a big number as a string, so that every reader has it exactly.
