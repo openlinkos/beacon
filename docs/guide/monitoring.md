@@ -13,7 +13,7 @@ The reference deployment runs commands as `docker exec beacon beacon …`.
 
 ## Add a monitor {#add-an-http-monitor}
 
-In the console, open **Monitors** and choose **Add monitor**. Choose its type, give it a name and a target, and choose the probe locations, how often it is checked and how many failures in a row it takes to count as down. The form shows each type's own settings. Saving takes effect at once: the monitor's page fills with checks within an interval.
+In the console, open **Monitors** and choose **Add monitor**. Choose its type, give it a target and a name (its URL's host, or its target, when left empty), and choose the probe locations, how often it is checked and how many failures in a row it takes to count as down. The form shows each type's own settings. Saving takes effect at once: the monitor's page fills with checks within an interval.
 
 Through the API, with a `config:write` credential:
 
