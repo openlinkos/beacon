@@ -191,6 +191,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Alert chat ID":               "告警群 ID",
 	"Alerting":                    "告警",
 	"Alerts appear here when the probes agree a monitor is down, or a rule fires.": "检测点一致认为监控项故障，或规则触发时，告警会出现在这里。",
+	"Alerts kept quiet for a while: what, why, by whom and until when.":            "暂时不通知人的告警：覆盖什么、为什么、由谁设置、到什么时候。",
 	"Alerts may not reach people: {why}":                                           "告警可能送不到人：{why}",
 	"All maintenance":                                                              "全部维护",
 	"All monitors":                                                                 "全部监控项",

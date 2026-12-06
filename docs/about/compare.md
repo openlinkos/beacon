@@ -35,7 +35,7 @@ Beacon is closest to the three where they meet what agents need: checks of HTTP 
 | DNS records, with a chosen resolver | Yes | A, AAAA, CNAME, MX, NS, TXT, SRV, PTR, CAA and SOA ([Monitor types](../guide/monitoring.md#types)) |
 | Push: a job reports in | Yes | [Push monitors](../guide/heartbeats.md#make-a-push-monitor) |
 | Docker container | Partial | Asks the Docker Engine on each probe's own host; Beacon keeps no list of Docker hosts to ask ([Docker containers](../guide/monitoring.md#docker)) |
-| A group of monitors | Yes | [Monitor types](../guide/monitoring.md#types) |
+| A group of monitors | Yes | Its monitors listed under it in the list of monitors, folded until opened ([Monitor types](../guide/monitoring.md#types)) |
 | PostgreSQL, MySQL and MariaDB, Redis | Yes | In their own protocols, with an optional query and expected value ([Monitor types](../guide/monitoring.md#types)) |
 | MongoDB | Yes | Asks `hello` and can require the primary; signs in with SCRAM, runs a command of your own and checks its reply with a JSON query ([Monitor types](../guide/monitoring.md#types)) |
 | SMTP | Yes | Greeting, `EHLO` and optional `STARTTLS`; sends no mail ([Monitor types](../guide/monitoring.md#types)) |
@@ -72,7 +72,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 | What Uptime Kuma has | Beacon | Notes |
 | --- | --- | --- |
 | Many notification services | Partial | 58: a signed webhook; Slack, Discord, Telegram, Microsoft Teams, Google Chat, Mattermost, Rocket.Chat, Zulip, Webex, Flock, Stackfield and Bitrix24; email by SMTP, Mailgun, SendGrid, Resend and Brevo; Feishu (and Lark), DingTalk, WeCom, KOOK, ServerChan, PushPlus and PushDeer; Pushover, Pushbullet, Pushsafer, Bark, ntfy, Gotify, gorush, Techulus Push, Apprise API and Home Assistant; Matrix, Signal, Threema, LINE, OneBot (QQ), Whapi.Cloud and WAHA (WhatsApp); PagerDuty, Opsgenie, Splunk On-Call, Grafana OnCall, GoAlert, PagerTree, SIGNL4, Squadcast, Alerta and Keep, which close on recovery the incident the firing opened; and SMS through Twilio, seven.io, 46elks, Octopush, SMSC and SMSEagle. Uptime Kuma has about 90 ([Notification channels](../guide/monitoring.md#channels)) |
-| A **Test** button | Yes | [Notification channels](../guide/monitoring.md#channels) |
+| A **Test** button | Yes | With the form as it stands, before it is saved ([Notification channels](../guide/monitoring.md#channels)) |
 | Default channels, and adding a channel to every monitor | Yes | [Notification channels](../guide/monitoring.md#channels) |
 | Message templates of your own | Yes | A title and a body per channel, with placeholders or Go templates, previewed in the channel's form; a small, safe set of functions rather than LiquidJS ([Message templates](../guide/monitoring.md#message-templates)) |
 

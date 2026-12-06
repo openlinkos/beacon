@@ -1163,8 +1163,9 @@ components:
       type: object
       description: >-
         One entry of a timeline. kind is started, notified, buzzed, pushover, notification, acknowledged, silenced, silence_ended,
-        agent, agent_run, probe_now, resolved (the kind alert), note, change, heartbeat or monitor (the kind monitor), session,
-        command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
+        agent, agent_run, probe_now, resolved (the kind alert), note, change, heartbeat, monitor or screenshot (the kind monitor),
+        session, command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
+        A screenshot says its check in parts: location, location_name, failure_reason and http_status.
       properties:
         at: {type: string, format: date-time}
         kind: {type: string}
@@ -1191,6 +1192,10 @@ components:
         audit: {type: integer, description: The audit entry's seq in the hash chain}
         replay: {type: string}
         diff: {type: boolean}
+        location: {type: string, description: "A screenshot's probe location, by its id"}
+        location_name: {type: string, description: "That location's public name"}
+        failure_reason: {type: string, description: "Why a screenshot's check failed: the probe's reason (body, http_status, timeout, …)"}
+        http_status: {type: integer, description: "The status of a screenshot's page"}
     TimelinePage:
       type: object
       properties:
@@ -9012,6 +9017,35 @@ paths:
       summary: Send a test message through a channel now
       description: "Scope: config:write, by a person or a standalone credential. The error names the provider's answer (such as telegram: HTTP 401), never an address or a secret."
       parameters: [{$ref: "#/components/parameters/ID"}]
+      responses:
+        "200":
+          description: How it went
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  error: {type: string}
+                  duration_ms: {type: integer}
+        default: {$ref: "#/components/responses/Error"}
+  /notification-channels/test:
+    post:
+      tags: [Monitoring]
+      summary: Send a test message through a channel's form, before it is saved
+      description: "Scope: config:write, by a person or a standalone credential. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id). Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id: {type: string, description: "A saved channel's, whose secrets fill those left empty"}
+                name: {type: string, description: "Said in the test message; the channel's, or its type, when left out"}
+                type: {type: string}
+                settings: {type: object, additionalProperties: {type: string}}
+                secrets: {type: object, additionalProperties: {type: string}}
       responses:
         "200":
           description: How it went

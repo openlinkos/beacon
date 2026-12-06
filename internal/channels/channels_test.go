@@ -134,6 +134,60 @@ func TestChannelsDeliverAndRetry(t *testing.T) {
 	}
 }
 
+// TestChannelForm: a channel's form is tested before it is saved, checked as a save checks it; the
+// form of a saved channel uses its secrets where the form leaves them empty, and saves nothing.
+func TestChannelForm(t *testing.T) {
+	s, st, _ := newService(t, nil, map[string]bool{})
+	ctx := context.Background()
+	who := Actor{Name: "alice", Via: "api"}
+	rcv := &receiver{}
+	srv := rcv.server(t)
+
+	if _, err := s.TestForm(ctx, who, Input{Type: "webhook", Secrets: map[string]string{"url": srv.URL}}); !errors.Is(err, ErrBadInput) {
+		t.Errorf("a webhook needs its signing secret before a test too: %v", err)
+	}
+	res, err := s.TestForm(ctx, who, Input{Name: "Ops hook", Type: "webhook", Secrets: map[string]string{"url": srv.URL, "signing_secret": "n3w"}})
+	if err != nil || !res.OK || len(rcv.bodies) != 1 || rcv.sigs[0] != notify.SignWebhook("n3w", []byte(rcv.bodies[0])) || len(s.List()) != 0 {
+		t.Fatalf("a new channel's form: %+v %v %v, %d saved", res, err, rcv.bodies, len(s.List()))
+	}
+
+	if _, err := s.Save(ctx, who, Input{Name: "Ops hook", Type: "webhook", Secrets: map[string]string{"url": srv.URL, "signing_secret": "s3cret"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	res, err = s.TestForm(ctx, who, Input{ID: "ops-hook", Name: "Ops hook (renamed)", Secrets: map[string]string{"url": "", "signing_secret": " "}})
+	if err != nil || !res.OK || len(rcv.bodies) != 2 || rcv.sigs[1] != notify.SignWebhook("s3cret", []byte(rcv.bodies[1])) ||
+		!strings.Contains(rcv.bodies[1], "Ops hook (renamed)") {
+		t.Fatalf("a saved channel's form, its secrets left empty: %+v %v %v", res, err, rcv.bodies)
+	}
+	if _, err := s.TestForm(ctx, who, Input{ID: "ops-hook", Secrets: map[string]string{"signing_secret": "other"}}); err != nil ||
+		rcv.sigs[2] != notify.SignWebhook("other", []byte(rcv.bodies[2])) {
+		t.Fatalf("a secret typed in the form is the one used: %v", err)
+	}
+	if _, err := s.Test(ctx, who, "ops-hook"); err != nil || rcv.sigs[3] != notify.SignWebhook("s3cret", []byte(rcv.bodies[3])) {
+		t.Fatalf("the channel keeps its own secret: %v", err)
+	}
+	if _, err := s.TestForm(ctx, who, Input{ID: "ops-hook", Type: "discord"}); !errors.Is(err, ErrBadInput) {
+		t.Errorf("another type: %v", err)
+	}
+	if _, err := s.TestForm(ctx, who, Input{ID: "nope", Type: "webhook"}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("an unknown channel: %v", err)
+	}
+	var tests []string
+	for _, a := range st.AuditLog(20) {
+		if a.Action == "channel_test" {
+			tests = append(tests, a.Target+" "+a.Detail)
+		}
+	}
+	want := []string{"ops-hook ok", "ops-hook the form, unsaved: webhook: Ops hook: ok", "ops-hook the form, unsaved: webhook: Ops hook (renamed): ok",
+		" the form, unsaved: webhook: Ops hook: ok"}
+	if strings.Join(tests, "\n") != strings.Join(want, "\n") {
+		t.Errorf("audited, newest first:\n%s", strings.Join(tests, "\n"))
+	}
+	if raw := strings.Join(tests, ""); strings.Contains(raw, "s3cret") || strings.Contains(raw, "n3w") || strings.Contains(raw, srv.URL) {
+		t.Errorf("a secret in the audit log: %s", raw)
+	}
+}
+
 func TestOlderSettingsBecomeQuietTwins(t *testing.T) {
 	twins := map[string]bool{TwinWebhook: true}
 	s, st, now := newService(t, nil, twins)

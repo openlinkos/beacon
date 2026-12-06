@@ -48,7 +48,7 @@ type Timeline struct {
 // silenced, silence_ended, agent, agent_run, change, session, command (one run at a shell's prompt, or one
 // command record), heartbeat (its last success), probe_now, resolved, monitor (a monitor's change of state),
 // screenshot (what a location's browser saw of a monitor's page: Type failure or success, Text the location and why
-// it failed, URL its image),
+// it failed, and the same in parts in Location, LocationName, FailureReason and HTTPStatus, URL its image),
 // sql (a statement sent to a database), file (a file moved, made, renamed or removed), kube (a request to a
 // cluster), secret (a use of the vault), sign_in or config (any other change on the audit log); the other
 // fields say what each needs. URL is a change's link, or the signed link to a session's page, where people
@@ -99,6 +99,13 @@ type Event struct {
 	Diff     bool     `json:"diff,omitempty"`   // a file transfer has a diff to read
 	Cluster  string   `json:"cluster,omitempty"`
 	Page     string   `json:"page,omitempty"`
+
+	// A screenshot's check, in parts: the probe location (its id, and its public name), why the check
+	// failed (the probe's reason, such as body) and the page's HTTP status.
+	Location      string `json:"location,omitempty"`
+	LocationName  string `json:"location_name,omitempty"`
+	FailureReason string `json:"failure_reason,omitempty"`
+	HTTPStatus    int    `json:"http_status,omitempty"`
 
 	rank int    // its source's place among events at the same moment
 	key  string // its place within its source
@@ -207,7 +214,7 @@ type TimelinePage struct {
 func timelineUntrusted(extra ...string) Untrusted {
 	return untrusted(append(extra, "events[].by", "events[].type", "events[].text", "events[].service", "events[].url",
 		"events[].probes[].instance", "events[].probes[].module", "events[].probes[].reason", "events[].reason", "events[].target",
-		"events[].summary", "events[].page")...)
+		"events[].summary", "events[].page", "events[].failure_reason")...)
 }
 
 // ---- cursors
@@ -835,19 +842,27 @@ func (b *Bridge) monitorEvents(s *scope) []Event {
 }
 
 // screenshotEvents are the screenshots of the monitors (every monitor's for nil) taken within w: Text
-// says from where and, of a failed check, why (edge-1: http_status 503).
+// says from where and, of a failed check, why (edge-1: http_status 503), and the same in parts for
+// whoever says it in words (Location, LocationName, FailureReason, HTTPStatus).
 func (b *Bridge) screenshotEvents(monitors []string, w Window) []Event {
 	var out []Event
+	cat := b.d.Catalog()
 	for _, v := range b.screenshotsIn(monitors, w) {
 		text := v.Location
+		e := Event{At: v.At, Kind: "screenshot", Target: cleanLine(v.Monitor), Service: cleanLine(v.Monitor), Type: v.Kind, URL: v.URL,
+			Location: cleanLine(v.Location), HTTPStatus: v.HTTPStatus, rank: rankMonitor, key: "shot/" + v.Monitor + "/" + v.Location + "/" + v.Kind}
+		if l, ok := cat.Location(v.Location); ok {
+			e.LocationName = cleanLine(l.Name)
+		}
 		if v.Kind == store.ScreenshotFailure {
+			e.FailureReason = v.Reason
 			text += ": " + v.Reason
 			if v.HTTPStatus > 0 {
 				text += " " + strconv.Itoa(v.HTTPStatus)
 			}
 		}
-		out = append(out, Event{At: v.At, Kind: "screenshot", Target: cleanLine(v.Monitor), Service: cleanLine(v.Monitor), Type: v.Kind,
-			Text: cleanLine(text), URL: v.URL, rank: rankMonitor, key: "shot/" + v.Monitor + "/" + v.Location + "/" + v.Kind})
+		e.Text = cleanLine(text)
+		out = append(out, e)
 	}
 	return out
 }

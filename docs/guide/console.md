@@ -54,7 +54,7 @@ Lists show the newest first, 50 to a page. Every filter is a link, so every view
 
 Use the **Overview** to check what needs attention. Each page in the sidebar manages one kind of thing and is named after it; what a thing can do is on its own page (the browser terminal is part of a machine, an agent's tokens are part of the agent). The sidebar groups the pages:
 
-- **Monitoring**: **Monitors**, **Alerts** (with silences and resolved alerts as views), **Status pages**, **Maintenance**, **Probe locations** and **Notification channels**.
+- **Monitoring**: **Monitors**, **Alerts** (with resolved alerts as a view), **Silences**, **Status pages**, **Maintenance**, **Probe locations** and **Notification channels**.
 - **Machines**: **Machines**, **Terminal**, **Kubernetes clusters**, **Jobs** and **Access rules**.
 - **Vault**: **Items**, **Collections**, **Send**, **Emergency access**, **Tools** (the generator, import and export) and **Reports**.
 - **Audit**: the **Timeline** ([Reconstruct what happened](reconstruct.md)), **Sessions**, **Command records**, **File transfers**, **Sign-ins**, the **Audit log** and **Changes**.
@@ -67,7 +67,8 @@ Your own profile, password, two-factor sign-in, passkeys and security keys, reme
 | Page | What it shows |
 | --- | --- |
 | `/workspace/` (`/console`) | Overview across the three products: monitors up, down, pending, in maintenance and paused, alerts awaiting a person, what is firing, maintenance, the machines and who is on them now, the vault's health, and the latest changes of state ([below](#the-overview)) |
-| `/workspace/alerts`, `/workspace/alerts/{id}`, `/workspace/alerts/{id}/episodes/{episode}` | Alerts in the views **Firing**, **Unacknowledged**, **Silenced**, **Resolved** (with the **Incident history**) and **Silences** (`?view=`); each alert's page ([below](#the-alerts-page)) handles acknowledgement, taking over, notes, silences, checking again and share links. `/workspace/incidents` and `/workspace/silences` lead here |
+| `/workspace/alerts`, `/workspace/alerts/{id}`, `/workspace/alerts/{id}/episodes/{episode}` | Alerts in the views **Firing**, **Unacknowledged**, **Silenced** and **Resolved** (with the **Incident history**) (`?view=`); each alert's page ([below](#the-alerts-page)) handles acknowledgement, taking over, notes, silences, checking again and share links. `/workspace/incidents` leads here |
+| `/workspace/silences` | Silences: what each covers, why, by whom, until when and its state ([below](#silences-and-maintenance)). `/workspace/alerts?view=silences`, the view it was before, leads here |
 | `/workspace/monitors`, `/workspace/monitors/{id}`, `/workspace/monitors/new` | Monitors of every type with their state, heartbeats, uptime, response times, locations and events; add, edit, clone, pause, resume, check now and remove them ([below](#monitors-and-status-pages)) |
 | `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages: add one, and edit and publish it in place ([below](#monitors-and-status-pages)) |
 | `/workspace/maintenance` | Maintenance: once, until ended, every so many days, weekly, monthly or by cron |
@@ -109,7 +110,7 @@ It refreshes itself; each part links to its page.
 
 ### Monitors and status pages {#monitors-and-status-pages}
 
-**Monitors** lists every monitor with its state, a bar of its latest checks, its 24-hour uptime and its tags: down and degraded first, then pending, not yet checked, up, in maintenance and paused, by name within each. Search, and filter by state, tag and type; the filters are in the address, so a filtered list can be shared. (`GET /api/v1/monitors` lists them by name, as it always has, and takes the same filters.) Choose one to see beside the list:
+**Monitors** lists every monitor with its state, a bar of its latest checks, its 24-hour uptime and its tags: down and degraded first, then pending, not yet checked, up, in maintenance and paused, by name within each. A group's monitors are listed under it, as in Uptime Kuma. A group stays folded until you open it with its arrow, and this browser remembers which groups are open. Search, and filter by state, tag and type; the filters are in the address, so a filtered list can be shared. A search or a filter shows what it finds inside its groups, opened. (`GET /api/v1/monitors` lists them by name, as it always has, and takes the same filters.) Choose one to see beside the list:
 
 - its state and why, uptime over 24 hours, 30 days and a year, its latency and certificate or domain expiry;
 - its response times by location over an hour to a week (a new monitor's latest checks until the range has more), and each location's latest result and reason;
@@ -120,7 +121,7 @@ With `config:write`, add, edit, clone, pause, resume and remove monitors, one at
 
 **Notification channels**, **Maintenance** and **Probe locations** have pages of their own ([Notification channels](monitoring.md#channels), [Maintenance](monitoring.md#maintenance), [Add a probe location](monitoring.md#locations)):
 
-- A channel opens in a drawer with its provider's settings. A new channel with no name is named after its kind. A secret is hidden as it is typed, and **Show** reads it back; once saved, it is never shown again. **Send a test** sends a message at once; it is offered once the channel is saved, and waits until unsaved changes are saved.
+- A channel opens in a drawer with its provider's settings. A new channel with no name is named after its kind. A secret is hidden as it is typed, and **Show** reads it back; once saved, it is never shown again. **Send a test** sends a message at once with the form as it stands, before it is saved, as Uptime Kuma's **Test** does. A saved channel's secrets stand in for those left empty.
 - **Probe locations** lists each location with its region, network and how many monitors fail from it now. With `config:write`, **Add location** adds one, and a location's drawer changes or removes it. A person with `machines:write` as well sees its **Probe token** section: **Issue token** while the location has none; once it has one, when it was issued and when it expires, and **Make a new token** to replace it, which asks first, as the probe stops pushing with the old one at once. The secret is shown once.
 
 **Status pages** lists the public pages with their address and number of components; **Open** shows the page as the public sees it. With `config:write`, **Add status page** makes one from a name, a title and the monitors to show. A page opens in an editor laid out like the page itself: its logo, title, description, a pinned announcement (**Pin an announcement**), groups of components in their order, its footer, custom domain, languages and the rest. **Publish** saves the change, **Open page** shows it, and a component's **…** menu has **Badges** ([Publish a status page](status-pages.md)).
@@ -133,7 +134,7 @@ Enrolling or explicitly replacing a machine starts a new history. Restoring sett
 
 ### Silences and maintenance {#silences-and-maintenance}
 
-The **Silences** view of **Alerts** and the **Maintenance** page are what keeps alerts from paging people:
+The **Silences** and **Maintenance** pages are what keeps alerts from paging people:
 
 - **Maintenance.** **Current and planned** shows what is in force and to come, **Past** what ended or was called off. Each shows its title and monitors, its state (**In progress**, **Planned**, and **Announced only** for an agent's), how it repeats, its next occurrence and who planned it.
 - **Silences** lists the silences as Alertmanager holds them: what each covers, why, by whom, until when and its state (**Active**, **Pending** or **Expired**). An agent's or a token's silence is recorded but still lets people be notified.

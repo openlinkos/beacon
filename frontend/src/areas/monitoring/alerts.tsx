@@ -1,7 +1,8 @@
 // Alerts: a table page of alert groups in a state (firing, unacknowledged, silenced, resolved with the
-// retained history), and the silences as a view of their own; one alert's page with what each probe
-// location saw and why, related alerts, changes and sessions around it, notes, its timeline and the
-// acknowledgement, silence and check-again actions. REST: /alerts, /alerts/{id}, /silences, /probe-now.
+// retained history); one alert's page with what each probe location saw and why, related alerts,
+// changes and sessions around it, notes, its timeline and the acknowledgement, silence and check-again
+// actions. The silences have a page of their own (silences.tsx). REST: /alerts, /alerts/{id},
+// /silences, /probe-now.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -9,13 +10,14 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { fullURL, href, navigate, setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, Tag, copyText, toast, useConfirm } from '../../ui'
+import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, copyText, toast, useConfirm } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import { ExportBundle, TimelineView } from '../platform/timeline'
 import { LocationTable } from './monitors'
 import type { LocationResult } from './monitors'
 import { Chips, locationName, reasonText, Screenshots, severityTone, severityWords, useLocations } from './shared'
 import type { Screenshot } from './shared'
+import type { Silence } from './silences'
 
 type Ack = { by: string; via: string; note?: string; at: string; kind?: string; from?: string }
 type Note = { by: string; via: string; text: string; at: string }
@@ -60,8 +62,6 @@ type Outcome = {
 type AuditEntry = { time: string; actor: string; via: string; action: string; target?: string; detail?: string }
 
 type AlertList = { alerts: Alert[]; counts: Record<string, number>; history?: { outcomes: Outcome[]; before?: string } }
-
-type Silence = { id: string; matchers: { name: string; value: string }[]; startsAt: string; endsAt: string; createdBy: string; comment: string; status: { state: string } }
 
 type ProbeResult = {
   location: string
@@ -162,20 +162,19 @@ function episodeTimeline(o: Outcome, entries: AuditEntry[]): TimelineEvent[] {
   return events.sort((x, y) => Date.parse(x.at) - Date.parse(y.at))
 }
 
-const views = ['firing', 'unacknowledged', 'silenced', 'resolved', 'silences'] as const
+const views = ['firing', 'unacknowledged', 'silenced', 'resolved'] as const
 type View = (typeof views)[number]
 
 export function AlertsPage({ query }: { query: URLSearchParams }) {
   const { t, format } = useI18n()
   const view = (views as readonly string[]).includes(query.get('view') ?? '') ? query.get('view') as View : 'firing'
   const severity = query.get('severity') ?? ''
-  const state = view === 'silences' ? 'firing' : view
-  const list = useResource<AlertList>('/alerts', { interval: 15_000, query: { state, severity } })
+  const list = useResource<AlertList>('/alerts', { interval: 15_000, query: { state: view, severity } })
   const [older, setOlder] = useState<Outcome[]>([])
   const [cursor, setCursor] = useState<string | undefined>()
   const counts = list.data?.counts ?? {}
   const viewWords: Record<View, string> = {
-    firing: t('Firing'), unacknowledged: t('Unacknowledged'), silenced: t('Silenced'), resolved: t('Resolved'), silences: t('Silences'),
+    firing: t('Firing'), unacknowledged: t('Unacknowledged'), silenced: t('Silenced'), resolved: t('Resolved'),
   }
   const open = (id: string) => navigate(href('/alerts/' + encodeURIComponent(id)))
 
@@ -219,54 +218,48 @@ export function AlertsPage({ query }: { query: URLSearchParams }) {
         label={t('View')}
         value={view}
         onChange={v => { setOlder([]); setCursor(undefined); setQuery({ view: v === 'firing' ? '' : v }) }}
-        options={views.map(v => ({ value: v, label: viewWords[v], count: v === 'silences' || v === 'resolved' ? undefined : counts[v] }))}
+        options={views.map(v => ({ value: v, label: viewWords[v], count: v === 'resolved' ? undefined : counts[v] }))}
       />
-      {view === 'silences'
-        ? <SilencesView />
-        : (
-          <>
-            <DataTable
-              label={t('Alerts')}
-              rows={list.data?.alerts}
-              loading={list.loading}
-              error={list.error && errorText(list.error)}
-              columns={columns}
-              rowKey={a => a.id}
-              urlState
-              defaultSort={{ key: 'starts_at', dir: 'desc' }}
-              searchPlaceholder={t('Search alerts')}
-              filters={(
-                <select className="mon-select" value={severity} aria-label={t('Severity')} onChange={e => setQuery({ severity: e.target.value })}>
-                  <option value="">{t('Every severity')}</option>
-                  {['critical', 'warning', 'info'].map(s => <option key={s} value={s}>{t(severityWords[s])}</option>)}
-                </select>
-              )}
-              onRowClick={a => open(a.id)}
-              empty={
-                <EmptyState icon="check-circle" title={view === 'resolved' ? t('Nothing resolved recently') : t('Nothing is firing')}>
-                  {t('Alerts appear here when the probes agree a monitor is down, or a rule fires.')}
-                </EmptyState>
-              }
-            />
-            {view === 'resolved' && history.length > 0 && (
-              <section className="mon-card">
-                <h2 className="mon-section-title">{t('Incident history')}</h2>
-                <ul className="mon-history">
-                  {history.map(o => (
-                    <li key={o.id}>
-                      <span className="mon-pill" data-tone={severityTone(o.severity)}>{t(severityWords[o.severity] ?? o.severity)}</span>
-                      <a href={href('/alerts/' + encodeURIComponent(o.group))} onClick={e => { e.preventDefault(); open(o.group) }}>{o.title}</a>
-                      <small className="muted-text">
-                        {format.dateTime(o.started_at)} · {t('lasted {duration}', { duration: format.duration(new Date(o.resolved_at).getTime() - new Date(o.started_at).getTime()) })}
-                      </small>
-                    </li>
-                  ))}
-                </ul>
-                {(cursor ?? list.data?.history?.before) ? <button type="button" className="button btn-sm" onClick={() => void more()}>{t('Load more')}</button> : null}
-              </section>
-            )}
-          </>
+      <DataTable
+        label={t('Alerts')}
+        rows={list.data?.alerts}
+        loading={list.loading}
+        error={list.error && errorText(list.error)}
+        columns={columns}
+        rowKey={a => a.id}
+        urlState
+        defaultSort={{ key: 'starts_at', dir: 'desc' }}
+        searchPlaceholder={t('Search alerts')}
+        filters={(
+          <select className="mon-select" value={severity} aria-label={t('Severity')} onChange={e => setQuery({ severity: e.target.value })}>
+            <option value="">{t('Every severity')}</option>
+            {['critical', 'warning', 'info'].map(s => <option key={s} value={s}>{t(severityWords[s])}</option>)}
+          </select>
         )}
+        onRowClick={a => open(a.id)}
+        empty={
+          <EmptyState icon="check-circle" title={view === 'resolved' ? t('Nothing resolved recently') : t('Nothing is firing')}>
+            {t('Alerts appear here when the probes agree a monitor is down, or a rule fires.')}
+          </EmptyState>
+        }
+      />
+      {view === 'resolved' && history.length > 0 && (
+        <section className="mon-card">
+          <h2 className="mon-section-title">{t('Incident history')}</h2>
+          <ul className="mon-history">
+            {history.map(o => (
+              <li key={o.id}>
+                <span className="mon-pill" data-tone={severityTone(o.severity)}>{t(severityWords[o.severity] ?? o.severity)}</span>
+                <a href={href('/alerts/' + encodeURIComponent(o.group))} onClick={e => { e.preventDefault(); open(o.group) }}>{o.title}</a>
+                <small className="muted-text">
+                  {format.dateTime(o.started_at)} · {t('lasted {duration}', { duration: format.duration(new Date(o.resolved_at).getTime() - new Date(o.started_at).getTime()) })}
+                </small>
+              </li>
+            ))}
+          </ul>
+          {(cursor ?? list.data?.history?.before) ? <button type="button" className="button btn-sm" onClick={() => void more()}>{t('Load more')}</button> : null}
+        </section>
+      )}
     </div>
   )
 }
@@ -301,55 +294,6 @@ function AlertState({ a }: { a: Alert }) {
         </small>
       )}
     </span>
-  )
-}
-
-function SilencesView() {
-  const { t, format } = useI18n()
-  const canWrite = useCan('alerts:write')
-  const list = useResource<{ silences: Silence[] }>('/silences', { interval: 30_000 })
-  const [confirm, confirmDialog] = useConfirm()
-  const columns: Column<Silence>[] = [
-    { key: 'matchers', header: t('Covers'), primary: true, value: s => s.matchers.map(m => m.name + '=' + m.value).join(' '), render: s => <span className="tag-list">{s.matchers.map(m => <Tag key={m.name} name={m.name} value={m.value} />)}</span> },
-    { key: 'comment', header: t('Why') },
-    { key: 'createdBy', header: t('By') },
-    { key: 'endsAt', header: t('Until'), value: s => s.endsAt, render: s => <time dateTime={s.endsAt} title={format.dateTime(s.endsAt)}>{format.relative(s.endsAt)}</time> },
-    {
-      key: 'state', header: t('State'), value: s => (s.status.state === 'expired' ? 1 : 0),
-      render: s => s.status.state === 'expired' ? <Tag name={t('Expired')} /> : s.status.state === 'pending' ? <Tag name={t('Pending')} color="var(--warning)" /> : <Tag name={t('Active')} color="var(--info)" />,
-    },
-  ]
-  if (canWrite) {
-    columns.push({
-      key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
-      render: s => s.status.state === 'expired' ? null : (
-        <button type="button" className="button btn-sm" onClick={() => confirm({
-          title: t('End this silence now?'),
-          consequence: t('The alerts it covers notify people again.'),
-          confirmLabel: t('End silence'),
-          run: async () => {
-            await api.del('/silences/' + encodeURIComponent(s.id))
-            toast(t('Silence ended'))
-            await list.reload()
-          },
-        })}>{t('End')}</button>
-      ),
-    })
-  }
-  return (
-    <>
-      <DataTable
-        label={t('Silences')}
-        rows={list.data?.silences}
-        loading={list.loading}
-        error={list.error && errorText(list.error)}
-        columns={columns}
-        rowKey={s => s.id}
-        defaultSort={{ key: 'state', dir: 'asc' }}
-        empty={<EmptyState icon="timer" title={t('No silences')}>{t('Silence a firing alert from its page while someone works on it.')}</EmptyState>}
-      />
-      {confirmDialog}
-    </>
   )
 }
 
