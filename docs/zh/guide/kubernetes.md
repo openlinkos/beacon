@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-29563d70
+sourceHash: sha256-487afddb
 ---
 
 # Kubernetes 集群
@@ -71,7 +71,7 @@ docker exec beacon beacon access add -name "on call: production clusters" -subje
 
 ## 用 kubectl 使用它 {#kubectl}
 
-Agent 不需要任何新东西：它的 Beacon 令牌，加上经 Beacon 访问集群的地址。
+Agent 不需要任何新东西：它的 Beacon 令牌，加上经 Beacon 访问集群的地址。地址是 `https://`：kubectl 只经 HTTPS 发送令牌。
 
 ```bash
 kubectl --server https://beacon.example.com/k8s/prod --token "$BEACON_TOKEN" get pods -A
