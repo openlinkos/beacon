@@ -173,6 +173,12 @@ The probes' agreement works like this:
 
 So a page never says a service works while an alert about it fires. The probes' agreement can show an outage a little before the alert fires, while the monitor's retries run. A component of several monitors takes the worst of them.
 
+No probe checks a [push monitor](heartbeats.md) or a group. For them, the page shows what Beacon judged:
+
+- Every minute, Beacon writes each one's state to VictoriaMetrics as `beacon_monitor_up`: 1 up, 0 down.
+- The page reads that series in place of the probes' agreement, for the state now and for every day of the bar.
+- A paused monitor, or one in maintenance or never heard from, has no value, so its minutes are no data.
+
 Nothing reporting is **no data**: no probe has sent a result for the component's monitors in the last minutes. The causes and what to do are in [A status page shows no data](../self-hosting/troubleshooting.md#a-status-page-shows-no-data).
 
 Each day of the bar is the same agreement, minute by minute, with the incidents and the maintenance windows laid over it. Availability is the share of the minutes with results, outside maintenance, that were not down.

@@ -15,6 +15,7 @@ import (
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vm"
 	"github.com/openlinkos/beacon/internal/web"
 )
 
@@ -42,6 +43,31 @@ func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log
 		Store:       st,
 		Log:         log,
 	})
+}
+
+// recordJudged writes what Beacon judged of the push monitors and groups to VictoriaMetrics, a few
+// seconds into every minute, stamped with the minute, until ctx ends: the status pages' history of them
+// (monitor.JudgedMetric). A minute it cannot write shows no data.
+func recordJudged(ctx context.Context, e *monitor.Evaluator, vmc func() *vm.Client, log *slog.Logger) {
+	failing := false
+	for {
+		minute := time.Now().Truncate(time.Minute).Add(time.Minute)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(minute.Add(5 * time.Second))):
+		}
+		wctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		err := vmc().Import(wctx, e.Judged(minute))
+		cancel()
+		switch {
+		case err != nil && !failing:
+			log.Warn("the monitors' state could not be written to VictoriaMetrics; status pages show no data for push monitors and groups meanwhile", "err", err)
+		case err == nil && failing:
+			log.Info("the monitors' state is written to VictoriaMetrics again")
+		}
+		failing = err != nil
+	}
 }
 
 // screenshotBelongs reports whether a location's screenshots of a monitor are kept: the monitor loads its

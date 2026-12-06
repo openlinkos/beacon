@@ -11,6 +11,7 @@ Write your own rules the same way: vmalert's format, posted to the gateway as to
 - **The probes push** their results and each location's host metrics to the gateway, which labels them by the catalogue ([Sources](sources.md#probes)).
 - **The centre exports** its own state on `/metrics`, on port 17001, for direct connections only. VictoriaMetrics scrapes it every minute, beside vmalert and VictoriaMetrics itself, as `deploy/metrics/scrape.yml` sets out.
 - **The probe agent reports** about itself with every push, so a location's queue and push errors are visible per location.
+- **The centre writes** one series itself, every minute: `beacon_monitor_up{job="beacon", monitor, service}`, 1 while a push monitor or group is up and 0 while it is down. No probe reports these monitors, so status pages read their history here ([Status pages](../guide/status-pages.md#what-the-page-says-and-why)).
 
 `job` says which of these a sample is. The scrape sets it to the scrape job's name (`beacon`, `vmalert`, `victoriametrics`). The gateway sets it on whatever a machine writes to the kind of the machine's token: `probe`, `host` or `heartbeat`. The reference rules select by it, so a machine's samples never pass for the centre's, and a host's or a heartbeat's never pass for a probe's.
 

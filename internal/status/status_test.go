@@ -2,6 +2,7 @@ package status
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -17,18 +18,21 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
 // fakeVM answers the agreement query from a model: the state of each service at each minute (the
-// minute that ends at t), as VictoriaMetrics would have computed it from the probes.
+// minute that ends at t), as VictoriaMetrics would have computed it from the probes; and the query of
+// what Beacon judged of push monitors and groups from another (judged), nothing without one.
 type fakeVM struct {
 	mu      sync.Mutex
 	calls   int
 	queries []string
 	state   func(svc string, t time.Time) byte
+	judged  func(svc string, t time.Time) byte
 }
 
 var servicesRe = regexp.MustCompile(`service=~?"([^"]*)"`)
@@ -51,11 +55,15 @@ func (f *fakeVM) QueryRange(_ context.Context, q string, start, end time.Time, s
 	f.calls++
 	f.queries = append(f.queries, q)
 	f.mu.Unlock()
+	state := f.state
+	if strings.Contains(q, monitor.JudgedMetric) {
+		state = f.judged
+	}
 	var out []vm.Series
 	for _, svc := range servicesIn(q) {
 		s := vm.Series{Labels: map[string]string{"service": svc}}
-		for t := start; !t.After(end); t = t.Add(step) {
-			if v := f.state(svc, t); v != minNone {
+		for t := start; state != nil && !t.After(end); t = t.Add(step) {
+			if v := state(svc, t); v != minNone {
 				s.Points = append(s.Points, vm.Point{T: t, V: float64(v)})
 			}
 		}
@@ -115,11 +123,14 @@ type env struct {
 	s   *Service
 	// state is what the probes say of a service at t; operational everywhere by default
 	state map[string]func(t time.Time) byte
+	// judged is what Beacon wrote of a push monitor or a group at t; nothing by default
+	judged map[string]func(t time.Time) byte
 }
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	e := &env{t: t, now: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC), am: &testutil.AM{}, state: map[string]func(time.Time) byte{}}
+	e := &env{t: t, now: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC), am: &testutil.AM{}, state: map[string]func(time.Time) byte{},
+		judged: map[string]func(time.Time) byte{}}
 	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -141,6 +152,11 @@ func newEnv(t *testing.T) *env {
 			return f(t)
 		}
 		return minOK
+	}, judged: func(svc string, t time.Time) byte {
+		if f, ok := e.judged[svc]; ok {
+			return f(t)
+		}
+		return minNone
 	}}
 	e.s = New(Deps{Config: e.cdb, Bridge: e.b, Store: st, VM: e.vm, PublicURL: "https://beacon.example.com", Location: time.UTC, Now: now})
 	return e
@@ -234,7 +250,7 @@ func TestAgreementQuery(t *testing.T) {
 		svcs = append(svcs, fmt.Sprintf("svc-%d", i))
 	}
 	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
-	mins, err := query(context.Background(), f, svcs, dayStart(now, time.UTC, 0), now)
+	mins, err := query(context.Background(), f, svcs, nil, dayStart(now, time.UTC, 0), now)
 	if err != nil || f.calls != 2 || len(mins) != perQuery+2 || mins[svcs[0]][0] != minNone || mins["svc-0"][0] != minOK {
 		t.Errorf("queries: %d, %v", f.calls, err)
 	}
@@ -461,6 +477,83 @@ func TestHistory(t *testing.T) {
 	e.now = e.now.Add(refreshToday + time.Second)
 	if _, err := e.s.Page(context.Background(), "public", ""); err != nil || e.vm.count() != calls+1 {
 		t.Errorf("after the cache, only today is asked again: %d calls", e.vm.count()-calls)
+	}
+}
+
+// TestPushAndGroupComponents: no probe reports a push monitor or a group, so their components' state and
+// days are what Beacon judged of them each minute; a probed component on the same page is as before.
+func TestPushAndGroupComponents(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	who := configdb.Actor{Name: "test", Via: "cli"}
+	for _, m := range [][2]string{{"backup", `{"type": "push", "interval": 3600}`}, {"shop", `{"type": "group"}`}} {
+		if _, err := e.cdb.Put(ctx, who, configdb.KindMonitor, m[0], json.RawMessage(m[1]), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.cdb.Put(ctx, who, configdb.KindStatus, "jobs", json.RawMessage(`{"title": "Jobs", "components": [
+		{"name": "backup", "title": "Backup", "services": ["backup"]}, {"name": "shop", "title": "Shop", "services": ["shop"]},
+		{"name": "api", "title": "API", "services": ["api.example.com"]}]}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	p := e.page("jobs", "")
+	if c := component(t, p, "backup"); c.Status != NoData || c.History[Days-1].Status != NoData {
+		t.Errorf("before Beacon judged it: %s %+v", c.Status, c.History[Days-1])
+	}
+	if c := component(t, p, "api"); c.Status != Operational {
+		t.Errorf("the probed component: %s", c.Status)
+	}
+
+	// the job was up for 30 days but for two hours three days ago; the group went down three minutes ago
+	day := func(d int) time.Time { return dayStart(e.now, time.UTC, d) }
+	e.judged["backup"] = func(t time.Time) byte {
+		m := t.Add(-time.Minute)
+		switch {
+		case m.Before(day(29)):
+			return minNone
+		case !m.Before(day(3).Add(time.Hour)) && m.Before(day(3).Add(3*time.Hour)):
+			return minDown
+		}
+		return minOK
+	}
+	e.judged["shop"] = between(e.now.Add(-3*time.Minute), e.now, minDown)
+	e.s.hist = newHistory()
+	clear(e.s.pages)
+	if err := e.s.refresh(ctx, 0); err != nil { // as Run does at the start
+		t.Fatal(err)
+	}
+	p, err := e.s.Page(ctx, "jobs", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := component(t, p, "backup")
+	at := func(d int) Day { return backup.History[Days-1-d] }
+	if backup.Status != Operational {
+		t.Errorf("the job now: %s", backup.Status)
+	}
+	if d := at(3); d.Status != Down || d.DownMinutes != 120 || *d.Availability != 91.66 {
+		t.Errorf("two hours down: %+v %v", d, d.Availability)
+	}
+	if d := at(1); d.Status != Operational || *d.Availability != 100 {
+		t.Errorf("a good day: %+v", d)
+	}
+	if d := at(30); d.Status != NoData || d.Availability != nil {
+		t.Errorf("before it was judged: %+v", d)
+	}
+	if c := component(t, p, "shop"); c.Status != Down || c.History[Days-1].Status != Down {
+		t.Errorf("the group now: %s %+v", c.Status, c.History[Days-1])
+	}
+	if p.Status != Down || p.Summary != "Shop is down" {
+		t.Errorf("overall: %s %q", p.Status, p.Summary)
+	}
+	if c := component(t, p, "api"); c.Status != Operational || c.History[Days-2].Status != Operational {
+		t.Errorf("the probed component, still from the probes: %s %+v", c.Status, c.History[Days-2])
+	}
+	for _, q := range e.vm.queries {
+		judgedQuery := strings.Contains(q, monitor.JudgedMetric)
+		if judgedQuery != (strings.Contains(q, `"backup`) || strings.Contains(q, "shop")) || judgedQuery == strings.Contains(q, "probe_success") {
+			t.Errorf("push monitors and groups only from what Beacon judged, the rest only from the probes: %s", q)
+		}
 	}
 }
 

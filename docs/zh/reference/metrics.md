@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-063dd413
+sourceHash: sha256-1bb205ff
 ---
 
 # 指标与告警规则 {#metrics-and-alert-rules}
@@ -15,6 +15,7 @@ sourceHash: sha256-063dd413
 - **检测点推送**检测结果和各位置的主机指标到网关，网关按目录打标签（[数据来源](sources.md#probes)）。
 - **中心导出**自己的状态，在 `/metrics`、17001 端口，只应答直连。VictoriaMetrics 每分钟抓取一次，连同 vmalert 和 VictoriaMetrics 自己，按 `deploy/metrics/scrape.yml` 的配置。
 - **检测程序随每次推送**报告它自己，所以每个位置的队列和推送错误按位置可见。
+- **中心自己写入**一个序列，每分钟一次：`beacon_monitor_up{job="beacon", monitor, service}`，推送监控或分组正常时为 1，中断时为 0。没有检测点汇报这些监控，所以状态页从这里读它们的历史（[状态页](../guide/status-pages.md#what-the-page-says-and-why)）。
 
 `job` 标明一个样本属于哪一种。抓取时它是抓取任务的名字（`beacon`、`vmalert`、`victoriametrics`）。机器经网关写入的一切，网关都把它设成机器令牌的种类：`probe`、`host` 或 `heartbeat`。参考规则按它选取，所以机器的样本冒充不了中心的，主机或心跳的样本也冒充不了检测点的。
 

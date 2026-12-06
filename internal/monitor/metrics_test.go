@@ -53,6 +53,31 @@ func TestMetrics(t *testing.T) {
 	}
 }
 
+// TestJudged: the series the status pages read for the monitors no probe reports is 1 for a push monitor
+// or a group that is up (or retrying), 0 for one that is down, and nothing for one not yet known or
+// paused; probed monitors have their probes' results instead.
+func TestJudged(t *testing.T) {
+	child := web(0)
+	child.Parent = "site"
+	h := newHarness(t, Monitor{ID: "backup", Type: TypePush, Interval: 3600}, Monitor{ID: "nightly", Type: TypePush, Interval: 3600},
+		Monitor{ID: "site", Type: TypeGroup}, child, Monitor{ID: "old", Type: TypePush, Interval: 3600, Paused: true})
+	h.e.Tick()
+	if out := string(h.e.Judged(h.now)); out != "" {
+		t.Fatalf("nothing is known yet:\n%s", out)
+	}
+	h.now = h.now.Add(time.Minute)
+	h.e.Observe([]Result{{Monitor: "backup", At: h.now, OK: true}, {Monitor: "nightly", At: h.now, OK: false, Reason: "failed"},
+		{Monitor: "web", Location: "us", At: h.now, OK: true}})
+	h.e.Tick()
+	ms := strconv.FormatInt(h.now.UnixMilli(), 10)
+	want := `beacon_monitor_up{job="beacon",monitor="backup",service="backup"} 1 ` + ms + "\n" +
+		`beacon_monitor_up{job="beacon",monitor="nightly",service="nightly"} 0 ` + ms + "\n" +
+		`beacon_monitor_up{job="beacon",monitor="site",service="site"} 1 ` + ms + "\n"
+	if out := string(h.e.Judged(h.now)); out != want {
+		t.Fatalf("got\n%s\nwant\n%s", out, want)
+	}
+}
+
 // TestUptimeWindow: a window within two days counts by the hour, a longer one by whole days; none
 // beyond a year, and none before anything was counted.
 func TestUptimeWindow(t *testing.T) {

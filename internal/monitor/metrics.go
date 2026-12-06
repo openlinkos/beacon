@@ -1,6 +1,8 @@
 package monitor
 
 import (
+	"bytes"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -8,6 +10,36 @@ import (
 
 	"github.com/openlinkos/beacon/internal/metrics"
 )
+
+// JudgedMetric is the series the centre writes to VictoriaMetrics, once a minute, of the monitors no
+// probe reports, push monitors and groups: 1 while up (or retrying), 0 while down, nothing while paused,
+// in maintenance or not yet known. Its job is beacon, which no machine can write as. The status pages
+// read these monitors' history from it, as they read the probes' agreement for the others.
+const JudgedMetric = "beacon_monitor_up"
+
+// Judged is JudgedMetric at at for each push monitor and group, in the Prometheus text format.
+func (e *Evaluator) Judged(at time.Time) []byte {
+	var b bytes.Buffer
+	ms := e.d.Monitors()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, m := range ms {
+		s := e.states[m.ID]
+		if m.Probes() || s == nil {
+			continue
+		}
+		v := 1
+		switch s.Status {
+		case StatusUp, StatusPending:
+		case StatusDown, StatusDegraded:
+			v = 0
+		default:
+			continue
+		}
+		fmt.Fprintf(&b, "%s%s %d %d\n", JudgedMetric, metrics.Labels("job", "beacon", "monitor", m.ID, "service", m.ID), v, at.UnixMilli())
+	}
+	return b.Bytes()
+}
 
 // metricStates are the states beacon_monitor_status has a series for, 1 for the monitor's own and 0 for
 // the rest, so that a rule can say beacon_monitor_status{state="down"} == 1.
