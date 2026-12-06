@@ -1,6 +1,6 @@
 // Access rules: who may use which machines and clusters, as which accounts. A table page whose rows open
 // a drawer with the rule's form; the open rule is in the address (?rule=ID).
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
@@ -114,16 +114,18 @@ export function AccessRulesPage() {
   )
 }
 
+// SubjectsPicker names who a rule is for. A person, a group or an agent chosen from its list is added at
+// once; a name typed (a token's, or anyone's when the list cannot be read) is added with Add or Enter.
 function SubjectsPicker({ value, onChange }: { value: Subject[]; onChange: (v: Subject[]) => void }) {
   const { t } = useI18n()
   const { people, groups, agents } = useSubjects()
-  const [kind, setKind] = useState<Subject['kind']>('group')
+  const [kind, setKind] = useState<Subject['kind']>('person')
   const [name, setName] = useState('')
   const options: { value: string; label: string }[] = kind === 'person' ? people.map(p => ({ value: p.username, label: p.display_name || p.username }))
     : kind === 'group' ? groups.map(g => ({ value: g.name, label: g.name }))
       : kind === 'agent' ? agents.map(a => ({ value: a.name, label: a.name + ' (' + a.owner + ')' })) : []
-  const add = () => {
-    const s: Subject = kind === 'everyone' ? { kind } : { kind, name: name.trim() }
+  const add = (who = name) => {
+    const s: Subject = kind === 'everyone' ? { kind } : { kind, name: who.trim() }
     if (kind !== 'everyone' && !s.name) return
     if (!value.some(x => subjectKey(x) === subjectKey(s))) onChange([...value, s])
     setName('')
@@ -136,17 +138,24 @@ function SubjectsPicker({ value, onChange }: { value: Subject[]; onChange: (v: S
         {value.length === 0 && <span className="muted-text">{t('Nobody yet')}</span>}
       </span>
       <div className="row-editor-row">
-        <select aria-label={t('Kind')} value={kind} onChange={e => setKind(e.target.value as Subject['kind'])}>
-          <option value="group">{t('User group')}</option>
+        <select aria-label={t('Kind')} value={kind} onChange={e => { setKind(e.target.value as Subject['kind']); setName('') }}>
           <option value="person">{t('Member')}</option>
+          <option value="group">{t('User group')}</option>
           <option value="agent">{t('Agent')}</option>
           <option value="token">{t('Token')}</option>
           <option value="everyone">{t('Everyone')}</option>
         </select>
-        {kind !== 'everyone' && (options.length
-          ? <select aria-label={t('Name')} value={name} onChange={e => setName(e.target.value)}><option value="">{t('Choose…')}</option>{options.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-          : <input aria-label={t('Name')} value={name} spellCheck={false} onChange={e => setName(e.target.value)} />)}
-        <button type="button" className="button btn-sm" onClick={add}><Icon name="plus" size="xs" /><span>{t('Add')}</span></button>
+        {kind !== 'everyone' && options.length > 0 && (
+          <select aria-label={t('Name')} value="" onChange={e => add(e.target.value)}>
+            <option value="">{t('Choose…')}</option>
+            {options.filter(o => !value.some(x => x.kind === kind && x.name === o.value)).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
+        )}
+        {kind !== 'everyone' && options.length === 0 && (
+          <input aria-label={t('Name')} value={name} spellCheck={false} onChange={e => setName(e.target.value)}
+            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
+        )}
+        {(kind === 'everyone' || options.length === 0) && <button type="button" className="button btn-sm" onClick={() => add()}><Icon name="plus" size="xs" /><span>{t('Add')}</span></button>}
       </div>
     </div>
   )
@@ -218,6 +227,8 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
   const [enabled, setEnabled] = useState(rule?.enabled ?? true)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const errorAt = useRef<HTMLParagraphElement>(null)
+  useEffect(() => { if (error) errorAt.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [error])
   const [confirm, confirmDialog] = useConfirm()
   async function save(e: FormEvent) {
     e.preventDefault()
@@ -254,7 +265,7 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
       footer={editable ? <>
         {rule && <button type="button" className="button danger drawer-foot-start" onClick={remove} disabled={busy}><Icon name="trash" size="xs" /><span>{t('Delete rule')}</span></button>}
         <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-        <button type="submit" form="access-rule" className="button primary" disabled={busy || !name.trim()}>{rule ? t('Save') : t('Add rule')}</button>
+        <button type="submit" form="access-rule" className="button primary" disabled={busy || !name.trim() || subjects.length === 0}>{rule ? t('Save') : t('Add rule')}</button>
       </> : undefined}>
       {rule?.direct && <p className="muted-text">{t('This is {subject}\'s own machine access. Change it on its page, or with the command line.', { subject: rule.origin ?? '' })}</p>}
       <form id="access-rule" className="ws-form" onSubmit={save}>
@@ -277,7 +288,7 @@ function AccessRuleDrawer({ rule, editable, onClose, onSaved }: { rule?: AccessR
           </div>
           <label className="check-line"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> {t('On')}</label>
         </fieldset>
-        {error && <p className="operation-error" role="alert">{error}</p>}
+        {error && <p ref={errorAt} className="operation-error" role="alert">{error}</p>}
       </form>
       {confirmDialog}
     </Drawer>
