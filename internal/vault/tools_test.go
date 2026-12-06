@@ -11,9 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -107,6 +109,15 @@ func TestGenerator(t *testing.T) {
 	sep := " "
 	p, err := Generate(GeneratorInput{Type: "passphrase", Words: 5, Separator: &sep, Capitalise: true, IncludeNumber: true})
 	if err != nil || len(strings.Split(p.Value, " ")) != 5 || p.Value[0] < 'A' || p.Value[0] > 'Z' || !strings.ContainsAny(p.Value, "0123456789") {
+		t.Fatal(p, err)
+	}
+	// A word holding the separator would not split back out: with "-", t-shirt and its like are left out.
+	all, hyphen := passwords.Words(), passphraseWords("-")
+	if len(hyphen) != len(all)-4 || slices.Contains(hyphen, "t-shirt") || len(passphraseWords("")) != len(all) {
+		t.Fatalf("words for -: %d of %d", len(hyphen), len(all))
+	}
+	p, err = Generate(GeneratorInput{Type: "passphrase", Words: 3})
+	if err != nil || p.EntropyBits != round1(3*math.Log2(float64(len(hyphen)))) {
 		t.Fatal(p, err)
 	}
 }
