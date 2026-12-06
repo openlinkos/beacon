@@ -16,7 +16,7 @@ It describes Beacon `v0.3.0-rc.55`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 57 | 8 | 2 | 1 |
-| JumpServer | 37 | 4 | 6 | 11 |
+| JumpServer | 38 | 3 | 6 | 11 |
 | Vaultwarden and Bitwarden | 41 | 6 | 7 | 2 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH, Telnet and the Kubernetes API, and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
@@ -173,7 +173,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | SSH to the bastion, with a menu of machines | Yes | Sign in with your own name to get the menu ([Accounts, groups and access rules](../guide/machines.md#access-rules)) |
 | SFTP, scp and rsync through the bastion | Yes | [Let the agent connect](../guide/machines.md#let-the-agent-connect) |
 | Port forwarding | Yes | `ssh -L` ([Reach a database](../guide/machines.md#databases)) |
-| Your own SSH client | Partial | With a key registered in Beacon only: no password and no one-time connection token ([Connect as yourself](../guide/machines.md#connect-as-yourself)) |
+| Your own SSH client | Yes | With a key registered in Beacon, or a connection token: a password made in the console for one machine as one account, which `ssh`, `sftp`, `scp`, `rsync` and any SSH client sign in with, once or up to 100 times, for up to 24 hours; what it opened closes when it ends or is revoked ([Connect as yourself](../guide/machines.md#connect-as-yourself), [Connect with a token](../guide/machines.md#connect-with-a-token)) |
 
 ### Web terminal and files
 
@@ -370,7 +370,7 @@ Every row above marked Partial or No, in one place.
 
 **The bastion, against JumpServer:**
 
-- Partial: your own SSH client (registered keys only); command records (exit statuses need bash 4.4, lines inside programs are in the recording only, and no risk levels); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, no web client); Kubernetes (`kubectl` only, no web console for pods, no port recorded for `kubectl port-forward`).
+- Partial: command records (exit statuses need bash 4.4, lines inside programs are in the recording only, and no risk levels); databases (port forwarding, statements recorded only in the clear and only for PostgreSQL and MySQL, no web client); Kubernetes (`kubectl` only, no web console for pods, no port recorded for `kubectl port-forward`).
 - No: organisations; account templates; accounts named at connection time; Ansible playbooks; SMS and RADIUS; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**
@@ -389,7 +389,7 @@ Each part's code is in the repository, with its tests beside it:
 | Email, invitations and notices | `internal/mail`, `internal/api` | `TestQueueRetriesAndKeepsNoSecret`, `TestNoticesGoOnlyToConfirmedAddresses`, `TestInvitationByEmail`, `TestAddressesConfirmedBeforeNotices`, `TestSignInNotices` |
 | Sign-in: email codes | `internal/api`, `internal/store` | `TestEmailCodeSignIn`, `TestEmailCodeRefusals`, `TestEmailCodesWithoutAMailer`, `TestEmailCodes` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
-| The bastion | `internal/sshgate`, `internal/store` (access rules, their one-time moves, schedules) | `TestAccessRules`, `TestAccountsAndUse`, `TestCriticalByLabel`, `TestRuleActionsBecomeUse`, `TestRuleConditionsDropped`, `TestCriticalGrantsBecomeRules`, `TestCommandRulesDropped`, `TestCommandRecords`, `TestLineLog`, `TestTerminateAndWatch`, `TestShareSession`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused`, `TestTelnetKeptLogin`, `TestTelnetRun`, `TestTelnetAgentSSH`, `TestTelnetJob` |
+| The bastion | `internal/sshgate`, `internal/store` (access rules, their one-time moves, schedules) | `TestAccessRules`, `TestAccountsAndUse`, `TestCriticalByLabel`, `TestRuleActionsBecomeUse`, `TestRuleConditionsDropped`, `TestCriticalGrantsBecomeRules`, `TestCommandRulesDropped`, `TestCommandRecords`, `TestLineLog`, `TestTerminateAndWatch`, `TestShareSession`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused`, `TestTelnetKeptLogin`, `TestTelnetRun`, `TestTelnetAgentSSH`, `TestTelnetJob`, `TestConnectToken`, `TestConnectTokenEnds` |
 | Kubernetes clusters | `internal/kube`, `internal/store` (clusters, their rules and records) | `TestProxyAuthentication`, `TestProxyHeaders`, `TestRequestRecord`, `TestWriteBodies`, `TestWatchAndPause`, `TestExecRecorded`, `TestRecheckAndTerminate`, `TestKubeconfig`, `TestImportKubeconfig`, `TestClusterRules` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestMigrateEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports` |
 | The timeline | `internal/bridge` | `TestTimeline` |

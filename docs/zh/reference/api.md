@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-49231230
+sourceHash: sha256-2ed6c915
 ---
 
 # REST API
@@ -239,6 +239,9 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `DELETE /api/v1/sessions/{id}/participants/{name}` | `machines:write` 或 `machines:ssh`，且是成员本人 | 把一个人移出会话：对方的连接关闭，这个会话的任何共享都不能再让其加入（对方不在会话里时为 `session.participant_not_found`）。记入审计日志（`ssh_share_remove`），并同步到聊天 |
 | `GET /api/v1/sessions/{id}/shares/{share}/join` | 成员的控制台会话，且有 `sessions:read` 或 `machines:ssh` | 通过 WebSocket 加入共享的会话，只能从 Beacon 自己的页面发起，带 `csrf`，链接还要带它的 `code`。服务器先发 `header`（带 `you`：`mode` 和 `capped`），然后像 `live` 一样发会话的事件，或者发带 `session.share_not_found`、`session.join_forbidden` 的 `error`；键入的字节和浏览器终端一样上行，只有 `mode` 为 `type` 时才会到达机器。Agent 和令牌永远不能加入 |
 | `GET /api/v1/shared-sessions` | `sessions:read` 或 `machines:ssh`，且是成员本人 | 共享给调用者的进行中会话，各自带用于加入的 `url`，只能观看时带 `capped` |
+| `GET /api/v1/connection-tokens` | 成员本人 | 调用者尚未结束的连接令牌，不含密钥：`machine`、`account`、`user`（`ACCOUNT@MACHINE`）、`first_use`、`expires`、`uses` 和 `used`（[用令牌连接](../guide/machines.md#connect-with-a-token)） |
+| `POST /api/v1/connection-tokens` | 成员本人，且最近登录过（`auth.recent_sign_in`） | 为调用者自己的 SSH 客户端生成连接令牌：`machine`、`account`（不填即规则允许的机器默认账号）、`minutes`（5 到 1440，默认 60）和 `uses`（1 到 100，默认 10）。授权规则必须允许调用者以这个账号使用这台机器。应答里有只显示这一次的密码（`lbc_…`），设置了通道的公开地址时还有 `host`、`port`、`known_hosts` 和 `commands`（`ssh`、`sftp`、`scp`、`forward`）。它的密码只能以 `ACCOUNT@MACHINE` 登录通道，首次登录须在五分钟内。记入审计日志（`connection_token_create`；每次登录记 `connection_token_use`），并同步到聊天。Agent 和令牌得到 `auth.person_required` |
+| `DELETE /api/v1/connection-tokens/{id}` | 成员本人 | 撤销调用者的一个连接令牌：它不能再登录，它打开的连接立即关闭（不是调用者的或已结束时为 `connection_token.not_found`）。记入审计日志（`connection_token_revoke`），并同步到聊天 |
 | `GET /api/v1/machines/{name}/terminal` | 成员的控制台会话，且有 `machines:ssh` | 浏览器终端：通过 WebSocket 打开一个录制的交互式 shell，只能从 Beacon 自己的页面发起，查询参数带会话的 CSRF 密钥 `csrf`，以及 `account`、`cols` 和 `rows`。键入的字节和输出都是二进制消息；`ready`、`exit` 和 `error`（带稳定的 `code` 和成员语言的 `message`）是 JSON。Telnet 设备上 WebSocket 承载录制的 Telnet 会话，`ready` 带 `protocol: telnet`，Beacon 用它保存的登录信息登录（无法登录时是 `machine.telnet_sign_in`），否则由人在设备提示符处登录。Agent 用 SSH 或 `run_command` |
 | `GET /api/v1/commands` | `sessions:read` 或 `machines:ssh` | 跨会话的命令记录，新的在前：时间、谁、机器、账号、命令、退出码，命令规则移除之前的记录还有 `risk`（`high`、`blocked`）和 `rule`。经转发发出的 SQL 语句是 `kind` 为 `sql` 的记录，带 `database`、`database_user` 和 `prepared`（[连数据库](../guide/machines.md#databases)）。可按 `person`（含其 Agent）、`actor`、`machine`、`kind`、`risk`、`q`、`from`、`to` 筛选；`limit` 和 `offset`，带 `total`。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/file-transfers` | `sessions:read` 或 `machines:ssh` | 传到机器上和从机器上取下的文件：SFTP 逐个操作、scp 和 rsync 的拷贝、文件工具，带方向、路径、大小和结果（`ok`、`failed`、`denied`）。写入的文件在 Beacon 能知道时带 `sha256_before` 和 `sha256_after`，还有 `new_file`，保留了差异时带 `diff`（`diff_omitted` 说明为什么没有：`secret`、`binary`、`too_large`、`unknown`）。筛选同命令记录，另有 `operation` 和 `result`。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
@@ -664,7 +667,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `two_factor.email_limit` | 429 | 已经发了 Beacon 允许的那么多验证码：一次登录五个（请重新登录），或同一账号十分钟内十个 |
 | `sign_ins.unavailable` | 500 | 无法读取登录日志 |
 | `auth.cross_origin` | 403 | 控制台会话来自不是 Beacon 自己的页面；其他客户端请用 bearer 凭据 |
-| `auth.person_required` | 403 | 只有成员本人才有：Agent 和令牌没有偏好、收藏的机器，也没有共享给它的会话 |
+| `auth.person_required` | 403 | 只有成员本人才有：Agent 和令牌没有偏好、收藏的机器、共享给它的会话，也没有连接令牌（它用自己的密钥登录 SSH 通道） |
 | `bad_input` | 400、415 | 请求不符合这个接口的要求：不是 JSON、有不认识的字段、值超出范围。消息里写明是哪一处 |
 | `upstream` | 503 | Beacon 依赖的东西没有回应（VictoriaMetrics、存储），或者这个 Beacon 不接收这类请求 |
 | `share.not_found` | 404 | 找不到该告警组或 SSH 会话 |
@@ -705,6 +708,7 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `session.share_not_found` | 404 | 没有给你的这个共享：已结束、已过期、是共享给别人的，或链接的代码不对 |
 | `session.join_forbidden` | 403 | 这个人自己看不到这个会话，或已被移出：共享不会扩大任何人的权限 |
 | `session.participant_not_found` | 404 | 会话里没有叫这个名字的人 |
+| `connection_token.not_found` | 404 | 你没有这个 ID 的连接令牌：它已被撤销、已结束，或者属于别人 |
 | `session.terminated` | 409 | 调用所在的会话被人结束了 |
 | `job.not_found` | 404 | 没有这个 ID、且调用者能看到的作业 |
 | `schedule.not_found` | 404 | 没有这个 ID、且调用者能看到的定时作业 |

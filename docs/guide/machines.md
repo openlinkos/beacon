@@ -111,7 +111,7 @@ The check signs in as the machine's default account. When a terminal, a command 
 
 ## Connect as yourself {#connect-as-yourself}
 
-To work in the browser, choose **Open terminal** at the foot of the machine's drawer: it opens the **Terminal** page on that machine as the first account you may open a shell as, with no key of your own. For your own `ssh`, `scp` and `rsync`, follow the rest of this section.
+To work in the browser, choose **Open terminal** at the foot of the machine's drawer: it opens the **Terminal** page on that machine as the first account you may open a shell as, with no key of your own. For your own `ssh`, `scp` and `rsync`, follow the rest of this section; without a key, [connect with a token](#connect-with-a-token).
 
 With the On call role or above, register a public key reserved for your account under **My account › SSH keys**, with **Add SSH key**. If you need a new key, create it on your workstation.
 
@@ -143,6 +143,36 @@ Put it in `~/.ssh/beacon-personal.conf` and add the lines that select your key, 
 The block calls the channel's host key `beacon`, so `~/.ssh/known_hosts` needs one line for it: `beacon` followed by the key that `beacon ssh status` prints on the centre (`beacon ssh-ed25519 AAAA…`). `GET /api/v1/machines/edge-1` returns the same line as `known_hosts`. Then run `ssh -F ~/.ssh/beacon-personal.conf edge-1 hostname`. The dedicated configuration selects your key, so the connection is under your personal account.
 
 Open **Sessions**, find the command on `edge-1` and open its page to replay it. The actor is your username. An agent's sessions show `person / agent`. Remove a personal key under **My account › SSH keys** to close its active connections and stop it from signing in again.
+
+## Connect with a token {#connect-with-a-token}
+
+Without a key of your own, or with a client that has none (a file manager such as FileZilla or WinSCP, a database tool's SSH tunnel), make a **connection token**: a password for one machine as one account, for your own `ssh`, `sftp`, `scp`, `rsync` or any SSH client, as JumpServer has.
+
+1. **Make it.** Open the machine on **Machines** and choose **Connect with your own client** at the foot of its drawer; on **Terminal**, the same button in the toolbar is for the tab's machine. It takes the On call role or above and an access rule that lets you use the machine. Choose the account, how long the token lasts (15 minutes, an hour, 8 hours or 24 hours) and how many times it signs in (once, up to 10 or up to 100), then **Make connection token**. Beacon asks for your password again when you have not signed in recently.
+2. **Copy it.** The console shows, once, the user name (`deploy@edge-1`), the password (`lbc_…`) and the lines to copy:
+
+   ```bash
+   ssh -p 17002 -o PubkeyAuthentication=no deploy@edge-1@ssh.example.com
+   sftp -P 17002 -o PubkeyAuthentication=no deploy@edge-1@ssh.example.com
+   scp -P 17002 -o PubkeyAuthentication=no FILE deploy@edge-1@ssh.example.com:/tmp/
+   ssh -p 17002 -o PubkeyAuthentication=no -N -L 5433:127.0.0.1:5432 deploy@edge-1@ssh.example.com
+   ```
+
+   `-o PubkeyAuthentication=no` keeps the client from offering your keys first. The lines need the channel's public address (**Settings › SSH channel**); without it, the console gives the user name and the password alone. A client with a form takes the host, the port, the user name and the password.
+3. **Sign in.** Paste the password when the client asks for it (OpenSSH asks `Connection token:`). The first time, the client asks whether to trust the channel: the console shows its host key's fingerprint, and the `known_hosts` line (`[ssh.example.com]:17002 ssh-ed25519 AAAA…`) to add instead.
+
+How it holds together:
+
+- **One user name.** The token signs in, by password or keyboard-interactive sign-in, as the user name it was made for, `ACCOUNT@MACHINE`, and nothing else: not the machine's name alone, not another account, not the menu.
+- **Your own session.** The connection is yours, as with your key: the access rules are checked when it signs in and while it is open, and a change that no longer gives you the machine as that account closes it. Every session is recorded under your name, and its record names the token (`connect:ID`).
+- **A few sign-ins, a short life.** The first sign-in must come within five minutes, or the token lapses. Then it signs in as many times as you chose: more than once, because clients open more than one connection (`sftp` beside `ssh`, a file manager's parallel transfers, a database tool reconnecting its tunnel). It lasts what you chose, from 5 minutes to 24 hours (an hour unless you say otherwise), and when it ends, what it opened closes. Its life and its count bound what a copied token can do.
+- **Listed and revoked.** **Connect with your own client** lists your tokens for the machine, and **My account › Sessions** lists them all as **Connection token**. **Revoke** ends one, and closes what it opened at once. Signing out everywhere else, a new password, and a disabled account end them too.
+- **Only its hash.** Beacon keeps only the password's SHA-256, and shows the password once.
+- **A wrong token learns nothing.** A wrong or ended token, or a right one for another user name, gets the answer a wrong key gets. Each counts against the address as a failed sign-in does: 20 in 10 minutes turn the address away for the rest of those 10 minutes, a right token included. The sign-in log has every attempt, with **Connection token** as the method, a refusal under the token's owner when the password was one of their tokens.
+- **On record.** Making, using and revoking a token are in the audit log (`connection_token_create`; `connection_token_use`, with the address and which sign-in it was; `connection_token_revoke`) and on the machine's [timeline](reconstruct.md). The chat hears when one is made or revoked.
+- **People only.** Agents and tokens have keys and certificates: asking for a connection token, they get `auth.person_required`.
+
+REST: `POST /api/v1/connection-tokens` with `machine`, `account`, `minutes` and `uses`; `GET` lists yours; `DELETE /api/v1/connection-tokens/{id}` revokes one ([REST API](../reference/api.md#machines-and-sessions)).
 
 ## Give an agent access {#give-an-agent-access}
 
