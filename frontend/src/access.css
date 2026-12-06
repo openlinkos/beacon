@@ -235,9 +235,14 @@ main:has(> .terminal-workspace) { width: 100%; padding: 0; }
 .tab-close { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px; display: inline-flex; border-radius: 4px; }
 .tab-close:hover { background: var(--surface-hover); color: var(--ink); }
 .terminal-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--surface); }
+.terminal-toolbar .menu > .button.icon-only { width: 28px; min-height: 28px; }
+.terminal-session { max-width: 13ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.terminal-workspace.no-tree { grid-template-columns: minmax(0, 1fr); }
+.terminal-workspace.no-tree .terminal-tree { display: none; }
+.terminal-tree-toggle { align-self: center; margin: 0 4px 6px 0; }
 .toolbar-gap { flex: 1; }
 .toolbar-group { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-.terminal-find input { width: 150px; padding: 3px 8px; font-size: 12.5px; }
+.terminal-find input { width: 130px; padding: 3px 8px; font-size: 12.5px; }
 .font-size { font-variant-numeric: tabular-nums; min-width: 2ch; text-align: center; font-size: 12.5px; }
 .terminal-banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--danger-soft); color: var(--danger); font-size: 13px; }
 .terminal-banner.info { background: var(--info-soft); color: var(--info); }
@@ -332,6 +337,10 @@ main:has(> .kube-terminal) { width: 100%; padding: 0; }
   .session-body { grid-template-columns: 1fr; }
   .session-side { position: static; max-height: none; }
   .terminal-workspace { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); height: calc(100dvh - var(--topbar-h)); }
+  .terminal-workspace.no-tree { grid-template-rows: minmax(0, 1fr); }
+  .terminal-session, .terminal-font { display: none; }
+  .terminal-find { flex: 1; min-width: 90px; }
+  .terminal-find input { width: 100%; }
   .terminal-tree { max-height: 30vh; border-right: 0; border-bottom: 1px solid var(--border); }
   .terminal-main { min-height: 0; }
   .terminal-stage.split .terminal-slot.left { inset: 6px 6px calc(50% + 3px) 6px; }

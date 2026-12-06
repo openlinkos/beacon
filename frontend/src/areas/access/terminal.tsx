@@ -16,7 +16,7 @@ import { href, setQuery, useQueryParam } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { defaultFontSize, fontSizes, terminalFonts, terminalThemes, useTerminalPrefs } from '../../lib/terminal-prefs'
 import type { TerminalFont, TerminalPrefs, TerminalTheme } from '../../lib/terminal-prefs'
-import { Drawer, EmptyState, Field, Modal, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
+import { Drawer, EmptyState, Field, Menu, Modal, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
 import type { TerminalEvent, TerminalHandle, TreeNode } from '../../ui'
 import { ConnectWithClient } from './connect'
 import { FAV, groupTree, setFavourite } from './machines'
@@ -53,6 +53,9 @@ export function TerminalWorkspace() {
   const [split, setSplit] = useState(false)
   const [panes, setPanes] = useState<[number, number]>([0, 0]) // the tabs left and right while split; 0: none
   const [broadcast, setBroadcast] = useState(false)
+  // the tree of machines beside the tabs: hidden for room with the button before the tabs, and on a
+  // narrow screen as soon as a tab opens
+  const [tree, setTree] = useState(true)
   const handles = useRef(new Map<number, TerminalHandle>())
   const tabsRef = useRef<Tab[]>([])
   tabsRef.current = tabs
@@ -107,6 +110,7 @@ export function TerminalWorkspace() {
     const id = nextTab++
     setTabs(ts => [...ts, { id, machine, account: acc, key: 0, event: { status: 'connecting' } }])
     show(id)
+    if (window.matchMedia('(max-width: 900px)').matches) setTree(false)
   }
 
   // refocus puts the keyboard back in the terminal in focus after a toolbar button took it.
@@ -163,8 +167,8 @@ export function TerminalWorkspace() {
   }
 
   return (
-    <div className="terminal-workspace">
-      <aside className="terminal-tree" aria-label={t('Machines you may open a shell on')}>
+    <div className={'terminal-workspace' + (tree ? '' : ' no-tree')}>
+      <aside className="terminal-tree" id="terminal-tree" aria-label={t('Machines you may open a shell on')}>
         <h1>{t('Terminal')}</h1>
         {list.data && reachable.length === 0
           ? <p className="muted-text">{t('You may use no machine. An access rule gives you one.')}</p>
@@ -172,8 +176,13 @@ export function TerminalWorkspace() {
       </aside>
       <section className="terminal-main">
         <div className="terminal-tabs" role="tablist" aria-label={t('Open sessions')}>
+          <button type="button" className="button btn-sm icon-only terminal-tree-toggle" aria-controls="terminal-tree" aria-expanded={tree}
+            aria-label={tree ? t('Hide the machines') : t('Show the machines')} title={tree ? t('Hide the machines') : t('Show the machines')} onClick={() => setTree(x => !x)}>
+            <Icon name={tree ? 'chevron-left' : 'server'} size="xs" />
+          </button>
           {tabs.map(x => (
             <div key={x.id} role="tab" aria-selected={x.id === active} tabIndex={0} className={'terminal-tab ' + x.event.status} onClick={() => show(x.id)}
+              onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(x.id) } }}
               onKeyDown={e => { if (e.key === 'Enter') show(x.id) }}>
               <span className={'dot ' + x.event.status} aria-hidden="true" />
               <span>{x.machine}</span><small>{isTelnet(byName.get(x.machine)) ? 'Telnet' : x.account}</small>
@@ -194,28 +203,28 @@ export function TerminalWorkspace() {
                 </label>
               )}
             <span className={'pill-status ' + (current.event.status === 'connected' ? 'success' : current.event.status === 'error' ? 'danger' : 'neutral')}>{statusText(current.event)}</span>
-            {current.event.sessionId && <a href={href('/sessions/' + enc(current.event.sessionId))} className="muted-text">{current.event.sessionId}</a>}
+            {current.event.sessionId && <a href={href('/sessions/' + enc(current.event.sessionId))} className="muted-text terminal-session" title={current.event.sessionId}>{current.event.sessionId}</a>}
             <span className="toolbar-gap" />
             <form className="terminal-find" onSubmit={(e: FormEvent) => { e.preventDefault(); handles.current.get(current.id)?.findNext(find) }}>
               <input type="search" value={find} placeholder={t('Find')} aria-label={t('Find in the terminal')} onChange={e => setFind(e.target.value)} />
             </form>
-            <button type="button" className="button btn-sm" onClick={() => void paste()} title={t('Paste')}><Icon name="copy" size="xs" /><span>{t('Paste')}</span></button>
-            <button type="button" className="button btn-sm" aria-pressed={split} onClick={() => { toggleSplit(); refocus() }}><Icon name="layout-dashboard" size="xs" /><span>{t('Side by side')}</span></button>
-            <button type="button" className="button btn-sm" aria-pressed={broadcast} onClick={() => { setBroadcast(b => !b); refocus() }} disabled={!broadcast && tabs.length < 2}>
-              <Icon name="radio-tower" size="xs" /><span>{t('Type in all tabs')}</span>
-            </button>
-            <span className="toolbar-group">
+            <span className="toolbar-group terminal-font">
               <button type="button" className="button btn-sm icon-only" aria-label={t('Smaller text')} onClick={() => keep({ ...prefs, font_size: Math.max(fontSizes.min, fontSize - 1) })}><Icon name="minus" size="xs" /></button>
               <span className="font-size" aria-live="polite">{fontSize}</span>
               <button type="button" className="button btn-sm icon-only" aria-label={t('Larger text')} onClick={() => keep({ ...prefs, font_size: Math.min(fontSizes.max, fontSize + 1) })}><Icon name="plus" size="xs" /></button>
-              <button type="button" className="button btn-sm icon-only" aria-label={t('Terminal appearance')} title={t('Terminal appearance')} onClick={() => setAppearance(true)}><Icon name="sliders" size="xs" /></button>
             </span>
             <button type="button" className="button btn-sm" onClick={() => update(current.id, { key: current.key + 1, event: { status: 'connecting' } })}><Icon name="refresh-cw" size="xs" /><span>{t('Reconnect')}</span></button>
             {!currentTelnet && <button type="button" className="button btn-sm" onClick={() => setFiles(true)}><Icon name="folder" size="xs" /><span>{t('Files')}</span></button>}
-            {me.kind === 'person' && <button type="button" className="button btn-sm" onClick={() => setConnecting(true)}><Icon name="key-round" size="xs" /><span>{t('Connect with your own client')}</span></button>}
             {current.event.status === 'connected' && current.event.sessionId && (
               <ShareControls id={current.event.sessionId} owner={me.username ? 'user:' + me.username : ''} participants={current.event.participants ?? []} compact />
             )}
+            <Menu label={t('More for this terminal')} items={[
+              { label: t('Paste'), icon: 'copy', onSelect: () => void paste() },
+              { label: split ? t('One tab at a time') : t('Side by side'), icon: 'layout-dashboard', onSelect: () => { toggleSplit(); refocus() } },
+              { label: broadcast ? t('Stop typing in all tabs') : t('Type in all tabs'), icon: 'radio-tower', disabled: !broadcast && tabs.length < 2, onSelect: () => { setBroadcast(b => !b); refocus() } },
+              { label: t('Terminal appearance'), icon: 'sliders', onSelect: () => setAppearance(true) },
+              ...(me.kind === 'person' ? [{ label: t('Connect with your own client'), icon: 'key-round', onSelect: () => setConnecting(true) }] : []),
+            ]} />
           </div>
         )}
         {broadcast && (
