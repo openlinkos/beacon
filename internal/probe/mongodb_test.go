@@ -466,7 +466,7 @@ func TestMongoDBModuleCheck(t *testing.T) {
 
 // Commands keep their order and take the smallest number type that holds each number.
 func TestMongoCommandBSON(t *testing.T) {
-	b, err := mongoCommandBSON(`{"z": 1, "a": [2147483647, 2147483648, -2147483649, 1.5, 1e2, true, null, "s"], "m": {"$numberLong": "-5"}}`)
+	b, err := bson.FromJSON(`{"z": 1, "a": [2147483647, 2147483648, -2147483649, 1.5, 1e2, true, null, "s"], "m": {"$numberLong": "-5"}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -573,7 +573,7 @@ func FuzzMongoCommand(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		b, err := mongoCommandBSON(s)
+		b, err := bson.FromJSON(s)
 		if err != nil {
 			return
 		}
