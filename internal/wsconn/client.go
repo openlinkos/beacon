@@ -25,6 +25,10 @@ type DialOptions struct {
 	MaxMessage int
 	TLS        *tls.Config
 	Header     http.Header
+	// ReadTimeout, when set, is the longest a read waits for each frame from the server, pings and
+	// pongs as well as messages, as a server's reads do; 0: a read waits as long as the deadline set
+	// with SetDeadline allows.
+	ReadTimeout time.Duration
 	// NetDial connects (nil: a net.Dialer).
 	NetDial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
@@ -87,7 +91,7 @@ func Dial(ctx context.Context, rawURL string, o DialOptions) (*Conn, error) {
 		return nil, err
 	}
 	_ = c.conn.SetDeadline(time.Time{})
-	c.client, c.maxMessage = true, o.MaxMessage
+	c.client, c.maxMessage, c.readTimeout = true, o.MaxMessage, o.ReadTimeout
 	return c, nil
 }
 
