@@ -32,9 +32,9 @@ import (
 // them: session_audit.go and the session and record filters.
 
 // Timeline is an alert group's story in time order: when it started and how people were told, what
-// people and agents did, which agents were woken, and the changes and sessions on its machines around it,
-// from before it started. Heartbeats are there when its labels name a heartbeat, as in the evidence. Next
-// is the cursor of the events after these, when there are more.
+// people and agents did, which agents were woken, its monitors' changes of state, and the changes and
+// sessions on its machines around it, from before it started. Heartbeats are there when its labels name
+// a heartbeat, as in the evidence. Next is the cursor of the events after these, when there are more.
 type Timeline struct {
 	Alert      AlertBrief      `json:"alert"`
 	Window     Window          `json:"window"`
@@ -54,8 +54,9 @@ type Timeline struct {
 // sql (a statement sent to a database), file (a file moved, made, renamed or removed), kube (a request to a
 // cluster), secret (a use of the vault), sign_in or config (any other change on the audit log); the other
 // fields say what each needs. URL is a change's link, or the signed link to a session's page, where people
-// replay it. Phase, on changes, sessions, commands and heartbeats of an alert's timeline, says whether the
-// event came before the group started, while it fired or after it resolved.
+// replay it. Phase, on changes, sessions, commands, heartbeats, screenshots and its monitors' changes of
+// state in an alert's timeline, says whether the event came before the group started, while it fired or
+// after it resolved.
 //
 // Run and Reason are the agent run the actor said it acted for and why, as given. Target is what the event
 // touched when that is not a machine: a cluster, a monitor, an alert group, a vault item, a setting.
@@ -831,10 +832,17 @@ type MonitorChange struct {
 }
 
 // monitorEvents are the monitors' changes of state in the window: not on any machine, so left out when
-// the timeline is narrowed to some, and not of an alert's own.
+// the timeline is narrowed to some; an alert's are its own monitors', in the phase of its story each
+// falls in.
 func (b *Bridge) monitorEvents(s *scope) []Event {
-	if s.narrowed() || s.actor != "" || s.run != "" {
+	if s.only != nil || s.target() != "" || s.actor != "" || s.run != "" {
 		return nil
+	}
+	var mine []string // the alert's monitors; nil for every monitor
+	if s.group != nil {
+		if mine = labelValues(s.group, "monitor"); len(mine) == 0 {
+			return nil
+		}
 	}
 	var changes []MonitorChange
 	if b.d.MonitorEvents != nil {
@@ -842,7 +850,7 @@ func (b *Bridge) monitorEvents(s *scope) []Event {
 	}
 	var out []Event
 	for i, m := range changes { // the newest first
-		if m.At.Before(s.from) || m.At.After(s.to) {
+		if m.At.Before(s.from) || m.At.After(s.to) || mine != nil && !slices.Contains(mine, m.Monitor) {
 			continue
 		}
 		text := cleanLine(m.Reason)
@@ -857,7 +865,13 @@ func (b *Bridge) monitorEvents(s *scope) []Event {
 		for _, n := range m.Names {
 			e.LocationNames = append(e.LocationNames, cleanLine(n))
 		}
+		if s.group != nil {
+			e.Phase = phase(s.group, m.At)
+		}
 		out = append(out, e)
+	}
+	if s.group != nil {
+		return out // its screenshots are among its own events
 	}
 	return append(out, b.screenshotEvents(nil, Window{From: s.from, To: s.to})...)
 }
