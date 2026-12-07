@@ -1,6 +1,7 @@
 // Package wsconn is the small part of RFC 6455 WebSockets Beacon needs: server side, the console's
 // browser terminal and the live watch of a session; client side (client.go), the probe's line to a
-// browser it drives over the DevTools protocol. It has no dependency beyond the standard library.
+// browser it drives over the DevTools protocol, and the centre's Socket Mode line to Slack (package
+// slack). It has no dependency beyond the standard library.
 package wsconn
 
 import (
@@ -49,8 +50,9 @@ type Conn struct {
 	writeMu   sync.Mutex
 	closeOnce sync.Once
 
-	client     bool // the client's side: frames sent are masked, frames read must not be
-	maxMessage int  // the most a message may hold (0: maxFrameBytes)
+	client      bool          // the client's side: frames sent are masked, frames read must not be
+	maxMessage  int           // the most a message may hold (0: maxFrameBytes)
+	readTimeout time.Duration // a client's wait for each frame (0: its own deadline); a server's is readTimeout
 }
 
 // Problem is why a request is not a WebSocket upgrade, as the API answers it.
@@ -206,13 +208,17 @@ func (c *Conn) PingLoop(ctx context.Context, cancel context.CancelFunc) {
 
 // ReadMessage reads the next text or binary message, answering pings on the way. It returns ErrClosed
 // when the peer closes, and an error when the peer goes quiet for longer than the read timeout (on a
-// server's side; a client sets its own deadline with SetDeadline).
+// server's side, or a client's dialled with DialOptions.ReadTimeout; another client sets its own
+// deadline with SetDeadline).
 func (c *Conn) ReadMessage() (isBinary bool, data []byte, err error) {
 	var msg []byte
 	var msgOp byte
 	for {
-		if !c.client {
+		switch {
+		case !c.client:
 			_ = c.conn.SetReadDeadline(time.Now().Add(readTimeout))
+		case c.readTimeout > 0:
+			_ = c.conn.SetReadDeadline(time.Now().Add(c.readTimeout))
 		}
 		fin, op, payload, err := c.readFrame()
 		if err != nil {
