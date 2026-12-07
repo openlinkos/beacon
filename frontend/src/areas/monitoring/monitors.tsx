@@ -664,7 +664,7 @@ function MonitorDetail({ id, colours, names, members, onChanged }: {
       {m.type !== 'push' && m.location_results.length > 0 && (
         <section className="mon-card">
           <h3 className="mon-section-title">{t('Locations')}</h3>
-          <LocationTable rows={m.location_results} locations={locations} />
+          <LocationTable rows={m.location_results} locations={locations} upsideDown={m.upside_down} />
         </section>
       )}
 
@@ -776,7 +776,22 @@ export function LastPush({ m }: { m: Detail }) {
   )
 }
 
-export function LocationTable({ rows, locations }: { rows: LocationResult[]; locations: Location[] }) {
+// UpsideDownCheck says what a location's check of an upside-down monitor found, and what that makes of
+// the monitor: reached (the check passed) makes it down, not reached makes it up.
+export function UpsideDownCheck({ reached, pill }: { reached: boolean; pill?: boolean }) {
+  const { t } = useI18n()
+  const found = reached ? t('Reachable') : t('Unreachable')
+  return (
+    <>
+      {pill ? <span className="mon-pill" data-tone={reached ? 'danger' : 'success'}>{found}</span> : found}
+      <small className="muted-text"> · {reached ? t('Upside down: down when it is reachable') : t('Upside down: up when it is unreachable')}</small>
+    </>
+  )
+}
+
+// LocationTable lists each location's latest result as the monitor judged it; an upside-down monitor's
+// (upsideDown) say what each check found as well.
+export function LocationTable({ rows, locations, upsideDown }: { rows: LocationResult[]; locations: Location[]; upsideDown?: boolean }) {
   const { t, format } = useI18n()
   return (
     <div className="mon-table-wrap">
@@ -799,8 +814,10 @@ export function LocationTable({ rows, locations }: { rows: LocationResult[]; loc
               </td>
               <td><StatusPill status={r.status === 'stale' ? 'unknown' : r.status} /></td>
               <td data-label={t('Response')}>{ms(format, r.latency_ms)}</td>
-              <td data-label={r.reason ? undefined : t('Why')}>
-                {reasonText(t, r.reason) || '–'}
+              <td data-label={r.reason || upsideDown ? undefined : t('Why')}>
+                {upsideDown && r.status !== 'stale' && (r.status === 'up' || r.reason === 'upside_down')
+                  ? <UpsideDownCheck reached={r.status !== 'up'} />
+                  : reasonText(t, r.reason) || '–'}
                 {r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}
                 {r.failures ? <small className="muted-text"> · {t('{count} failed in a row', { count: r.failures })}</small> : null}
               </td>
