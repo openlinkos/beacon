@@ -91,8 +91,8 @@ func CheckDatabases(list []MachineDatabase) error {
 	return nil
 }
 
-// databasesText writes database ports as port=kind, by port.
-func databasesText(list []MachineDatabase) string {
+// DatabasesText writes database ports as port=kind, as the history and the command line show them.
+func DatabasesText(list []MachineDatabase) string {
 	parts := make([]string, 0, len(list))
 	for _, d := range list {
 		parts = append(parts, fmt.Sprintf("%d=%s", d.Port, d.Kind))

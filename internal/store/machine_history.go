@@ -370,7 +370,7 @@ func machineMetadataAudit(before, after Machine, rev MachineRevision) events.Eve
 		if before.PlatformName() != after.PlatformName() {
 			event.Detail += "; platform " + before.PlatformName() + " -> " + after.PlatformName()
 		}
-		if a, b := databasesText(before.Databases), databasesText(after.Databases); a != b {
+		if a, b := DatabasesText(before.Databases), DatabasesText(after.Databases); a != b {
 			event.Detail += "; databases " + a + " -> " + b
 		}
 		if before.Gateway != after.Gateway {
