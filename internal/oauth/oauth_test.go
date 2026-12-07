@@ -598,6 +598,11 @@ func TestFlowChecks(t *testing.T) {
 	if code, _, _ := br.do(http.MethodPost, "/oauth/authorize", foreign); code != http.StatusForbidden {
 		t.Errorf("from another site's page: %d", code)
 	}
+	// Origin null, which a form on a page with Referrer-Policy no-referrer carries, from another site
+	br.headers = map[string]string{"Origin": "null", "Sec-Fetch-Site": "cross-site"}
+	if code, _, _ := br.do(http.MethodPost, "/oauth/authorize", foreign); code != http.StatusForbidden {
+		t.Errorf("Origin null from another site: %d", code)
+	}
 	br.headers = nil
 	// deny: back to the client
 	deny := cloneValues(form)
@@ -607,7 +612,11 @@ func TestFlowChecks(t *testing.T) {
 		t.Errorf("deny: %q", hd.Get("Location"))
 	}
 
+	// allowed as Chrome and Firefox send the form from the consent page itself, whose Referrer-Policy is
+	// no-referrer: with Origin null, and Sec-Fetch-Site same-origin
+	br.headers = map[string]string{"Origin": "null", "Sec-Fetch-Site": "same-origin"}
 	to, _ := br.consent("/oauth/authorize?"+q.Encode(), url.Values{"agent": {"test-client"}})
+	br.headers = nil
 	if to.Host != "127.0.0.1:41000" || to.Query().Get("state") != "st&ate" || to.Query().Get("iss") != b.url {
 		t.Fatalf("allow: %s", to)
 	}
