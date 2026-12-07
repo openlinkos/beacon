@@ -59,15 +59,6 @@ func databasesArg(s string) ([]store.MachineDatabase, error) {
 	return out, nil
 }
 
-// databasesText writes database ports as port=kind.
-func databasesText(list []store.MachineDatabase) string {
-	var parts []string
-	for _, d := range list {
-		parts = append(parts, fmt.Sprintf("%d=%s", d.Port, d.Kind))
-	}
-	return strings.Join(parts, ",")
-}
-
 // accountsArg reads name,name:note…
 func accountsArg(s string) []store.MachineAccount {
 	var out []store.MachineAccount
@@ -498,7 +489,7 @@ func machineSetCmd(args []string, stdout, stderr io.Writer) int {
 		route = "; through the gateway " + v.Gateway
 	}
 	fmt.Fprintf(stdout, "machine %s: accounts %s; groups %s; labels %s; databases %s%s; version %d\n", v.Name, strings.Join(names, ","),
-		strings.Join(v.Groups, ","), labelsText(v.Labels), databasesText(v.Databases), route, v.Version)
+		strings.Join(v.Groups, ","), labelsText(v.Labels), store.DatabasesText(v.Databases), route, v.Version)
 	return 0
 }
 
