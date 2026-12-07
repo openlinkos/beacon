@@ -22,8 +22,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openlinkos/beacon/internal/bridge"
 	beaconmail "github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/notify"
+	"github.com/openlinkos/beacon/internal/slack"
 	"github.com/openlinkos/beacon/internal/version"
 )
 
@@ -44,6 +46,9 @@ type Message struct {
 	// Templated says the text is the channel's own body template's, which says where the link goes:
 	// plain-text bodies then add no link of their own.
 	Templated bool `json:"templated,omitempty"`
+	// Buttons are the alert's buttons for the channels that take actions from the chat, as the alert is
+	// when the message is sent (Deliver); never kept in the queue.
+	Buttons []bridge.ChatButton `json:"-"`
 }
 
 // Field is one field of a provider's form: a setting, or a secret kept sealed.
@@ -56,12 +61,14 @@ type Field struct {
 	Default  string   `json:"default,omitempty"`
 }
 
-// Providers are the kinds of channel and their fields.
+// Providers are the kinds of channel and their fields. Slack posts through an incoming webhook, or with
+// actions from the chat on through a bot (its token and the channel's id), and takes presses over Socket
+// Mode with an app-level token (actions.go).
 var Providers = map[string][]Field{
 	"webhook":  {{Name: "url", Secret: true, Required: true, Kind: "url"}, {Name: "signing_secret", Secret: true, Required: true}},
-	"slack":    {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
+	"slack":    {{Name: "webhook_url", Secret: true, Kind: "url"}, actionsField, {Name: "bot_token", Secret: true}, {Name: "channel_id"}, {Name: "app_token", Secret: true}},
 	"discord":  {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
-	"telegram": {{Name: "bot_token", Secret: true, Required: true}, {Name: "chat_id", Required: true}, {Name: "api_url", Kind: "url", Default: "https://api.telegram.org"}},
+	"telegram": {{Name: "bot_token", Secret: true, Required: true}, {Name: "chat_id", Required: true}, {Name: "api_url", Kind: "url", Default: "https://api.telegram.org"}, actionsField},
 	"teams":    {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
 	"email": {{Name: "host", Required: true}, {Name: "port", Kind: "number", Default: "587"}, {Name: "security", Kind: "choice", Choices: []string{"starttls", "tls", "none"}, Default: "starttls"},
 		{Name: "username"}, {Name: "password", Secret: true}, {Name: "from", Required: true, Kind: "email"}, {Name: "to", Required: true}},
@@ -167,6 +174,8 @@ var apiURLs = map[string]string{
 	"46elks":        "https://api.46elks.com",
 	"octopush":      "https://api.octopush.com",
 	"techulus_push": "https://push.techulus.com",
+	// Slack's Web API, for the channels that take actions from the chat (actions.go)
+	"slack": slack.DefaultAPI,
 }
 
 // regional is a service's address in the region a channel names.
@@ -293,11 +302,17 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 		return post(ctx, "webhook", http.MethodPost, all["url"], "application/json", body,
 			map[string]string{"X-Beacon-Signature": notify.SignWebhook(all["signing_secret"], body), "X-Beacon-Delivery": m.Delivery}, nil)
 	case "slack":
+		if actionsOn(all) {
+			return sendSlackBot(ctx, all, m)
+		}
 		return post(ctx, "slack", http.MethodPost, all["webhook_url"], "application/json", notify.SlackMessage(m.Title+"\n"+m.Text, m.URL, "Open"), nil, nil)
 	case "discord":
 		return post(ctx, "discord", http.MethodPost, all["webhook_url"], "application/json",
 			asJSON(map[string]any{"content": trunc(text, 1900), "allowed_mentions": map[string]any{"parse": []string{}}}), nil, nil)
 	case "telegram":
+		if actionsOn(all) && len(m.Buttons) > 0 {
+			return sendTelegramButtons(ctx, all, text, m)
+		}
 		u := strings.TrimSuffix(get(all, "api_url", "https://api.telegram.org"), "/") + "/bot" + all["bot_token"] + "/sendMessage"
 		return post(ctx, "telegram", http.MethodPost, u, "application/json",
 			asJSON(map[string]any{"chat_id": all["chat_id"], "text": trunc(text, 4000), "disable_web_page_preview": true}), nil, jsonOK("ok", true))

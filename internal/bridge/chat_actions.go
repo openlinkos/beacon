@@ -130,7 +130,7 @@ var chatNames = map[string]string{"telegram": "Telegram", "slack": "Slack"}
 // the alert has one, shows it, and the alert chat is told.
 func (b *Bridge) ChatAction(ctx context.Context, p ChatPress) ChatAnswer {
 	chat, known := chatNames[p.Via]
-	person, ok := b.d.Config.OnCallerIn(p.Via, p.UserID)
+	person, ok := b.rt().Config.OnCallerIn(p.Via, p.UserID)
 	if !known || !ok {
 		return ChatAnswer{Text: b.t("Only the people on call can act on alerts"), Refused: true}
 	}
