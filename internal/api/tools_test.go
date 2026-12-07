@@ -68,7 +68,7 @@ func TestOpenAPIAllOperationsTagged(t *testing.T) {
 			Tags []string `yaml:"tags"`
 		} `yaml:"paths"`
 	}
-	if err := yaml.Unmarshal(OpenAPI(), &doc); err != nil {
+	if err := yaml.Unmarshal(openAPI, &doc); err != nil {
 		t.Fatal(err)
 	}
 	known := map[string]bool{}

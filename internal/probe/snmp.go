@@ -60,15 +60,8 @@ const (
 // maxOIDText bounds an OID as written, before it is read: 128 arcs of at most ten digits and a dot.
 const maxOIDText = 128 * 11
 
-// ValidOID reports whether s is an OID an SNMP probe can get: dotted numbers (a leading dot is
-// allowed), the first 0, 1 or 2, the second below 40 after 0 or 1, two to 128 arcs, each at most
-// 4294967295.
-func ValidOID(s string) bool {
-	_, err := parseOID(s)
-	return err == nil
-}
-
-// parseOID reads a dotted OID such as 1.3.6.1.2.1.1.3.0 (or .1.3.6.1.2.1.1.3.0).
+// parseOID reads a dotted OID such as 1.3.6.1.2.1.1.3.0 (or .1.3.6.1.2.1.1.3.0): the first number 0,
+// 1 or 2, the second below 40 after 0 or 1, two to 128 numbers, each at most 4294967295.
 func parseOID(s string) ([]uint32, error) {
 	if len(s) > maxOIDText {
 		return nil, errors.New("at most 128 arcs")

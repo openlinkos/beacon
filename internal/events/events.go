@@ -1130,21 +1130,6 @@ func broken(res Result, seq uint64, format string, args ...any) (Result, error) 
 	return res, fmt.Errorf("%w: "+format, append([]any{ErrBrokenChain}, args...)...)
 }
 
-// withTx runs fn in one transaction on the write pool.
-func withTx(db *sql.DB, fn func(tx *sql.Tx) error) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	if err := fn(tx); err != nil {
-		_ = tx.Rollback()
-		return err
-	}
-	return tx.Commit()
-}
-
 func retryable(err error) bool {
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) {
