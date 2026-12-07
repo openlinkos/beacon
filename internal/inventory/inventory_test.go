@@ -3,8 +3,6 @@ package inventory
 import (
 	"context"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +12,6 @@ import (
 )
 
 func TestRotation(t *testing.T) {
-	d := t.TempDir()
 	// Addresses are literal IPs here, so no DNS is needed except for the rotations, which are names
 	// that a fake resolver cannot answer: test the logic through a catalogue whose rotations are IPs too.
 	body := `
@@ -26,10 +23,7 @@ locations:
 resources:
   - {name: cdn-old, kind: vps, expires: 2026-01-01}
 `
-	if err := os.WriteFile(filepath.Join(d, "c.yaml"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cat, err := catalog.Load(d)
+	cat, err := catalog.Parse(map[string][]byte{"c.yaml": []byte(body)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,13 +53,9 @@ resources:
 }
 
 func TestUnknownAddress(t *testing.T) {
-	d := t.TempDir()
 	// the rotation answers 192.0.2.5, which no location claims
 	body := "locations:\n  - {id: n1, name: a, region: overseas, network: x, address: 192.0.2.1, rotation: 192.0.2.5}\n"
-	if err := os.WriteFile(filepath.Join(d, "c.yaml"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cat, err := catalog.Load(d)
+	cat, err := catalog.Parse(map[string][]byte{"c.yaml": []byte(body)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,11 +78,7 @@ func TestRotationNeedsAddress(t *testing.T) {
 		"a probe timeout over the interval": "{id: n1, name: a, region: overseas, probe: {timeout: 2m}}",
 		"too many retries":                  "{id: n1, name: a, region: overseas, probe: {retries: 3}}",
 	} {
-		d := t.TempDir()
-		if err := os.WriteFile(filepath.Join(d, "c.yaml"), []byte("locations:\n  - "+loc+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := catalog.Load(d); err == nil {
+		if _, err := catalog.Parse(map[string][]byte{"c.yaml": []byte("locations:\n  - " + loc + "\n")}); err == nil {
 			t.Errorf("%s must be refused", name)
 		}
 	}

@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -40,18 +38,14 @@ func (c *clock) Advance(d time.Duration) {
 // expired) and sets for hub (two modules), api (overseas), cn (mainland), docs and a service of 21.
 func newBoard(t *testing.T) (*Board, *clock, *metrics.Metrics) {
 	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "c.yaml"), []byte(`
+	cat, err := catalog.Parse(map[string][]byte{"c.yaml": []byte(`
 locations:
   - {id: edge-1, name: United States - Los Angeles, region: overseas}
   - {id: edge-2, name: Mainland China - Shanghai, region: mainland}
   - {id: edge-3, name: Germany - Frankfurt, region: overseas}
 resources:
   - {name: edge-2, kind: vps, expires: 2026-10-01}
-`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	cat, err := catalog.Load(dir)
+`)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -14,9 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -71,32 +68,9 @@ type Set struct {
 // Regions are the region prefixes a file name may start with.
 var Regions = []string{"overseas", "mainland"}
 
-// Load reads every *.yaml file in dir. A missing directory is an empty set. locations are the known
-// location ids: a file whose name starts with none of all-, a region or a location id is an error,
-// so that a typo does not silently stop a check.
-func Load(dir string, locations []string) (*Set, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return &Set{files: map[string][]Group{}}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	files := map[string][]byte{}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name())) //nolint:gosec // inside the targets directory
-		if err != nil {
-			return nil, err
-		}
-		files[e.Name()] = b
-	}
-	return Parse(files, locations)
-}
-
-// Parse is Load for the files' contents, by file name.
+// Parse reads the target files, by file name. locations are the known location ids: a file whose name
+// starts with none of all-, a region or a location id is an error, so that a typo does not silently stop
+// a check.
 func Parse(files map[string][]byte, locations []string) (*Set, error) {
 	groups := map[string][]Group{}
 	var errs []error

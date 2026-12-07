@@ -10,9 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -96,30 +93,7 @@ var (
 	now         = time.Now // replaced in tests
 )
 
-// Load reads every *.yaml file in dir and merges them. A missing directory is an empty catalogue.
-func Load(dir string) (*Catalog, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return &Catalog{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	files := map[string][]byte{}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".yaml") {
-			continue
-		}
-		b, err := os.ReadFile(filepath.Join(dir, e.Name())) //nolint:gosec // inside the catalogue directory
-		if err != nil {
-			return nil, err
-		}
-		files[e.Name()] = b
-	}
-	return Parse(files)
-}
-
-// Parse is Load for the files' contents, by file name: they are merged in name order and validated.
+// Parse reads the catalogue's files, by file name: they are merged in name order and validated.
 func Parse(files map[string][]byte) (*Catalog, error) {
 	c := &Catalog{}
 	names := make([]string, 0, len(files))

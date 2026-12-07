@@ -2,8 +2,6 @@ package catalog
 
 import (
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -11,25 +9,17 @@ import (
 	"github.com/openlinkos/beacon/internal/metrics"
 )
 
-func write(t *testing.T, dir, name, body string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestLoadAndExport(t *testing.T) {
-	d := t.TempDir()
-	write(t, d, "locations.yaml", `
+func TestParseAndExport(t *testing.T) {
+	c, err := Parse(map[string][]byte{
+		"locations.yaml": []byte(`
 locations:
   - {id: us-los-angeles, name: United States - Los Angeles, region: overseas, network: CN2 GIA}
   - {id: cn-shanghai-bgp, name: Mainland China - Shanghai BGP, region: mainland, network: BGP}
-`)
-	write(t, d, "heartbeats.yaml", "heartbeats:\n  - {name: lo1-backup, max_age: 26h, severity: warning}\n"+
-		"  - {name: nightly-dump, max_age: 1h, severity: critical, machine: db-1}\n")
-	write(t, d, "resources.yaml", "resources:\n  - {name: edge-a-us3, kind: vps, expires: 2026-11-27}\n")
-	write(t, d, "notes.txt", "ignored")
-	c, err := Load(d)
+`),
+		"heartbeats.yaml": []byte("heartbeats:\n  - {name: lo1-backup, max_age: 26h, severity: warning}\n" +
+			"  - {name: nightly-dump, max_age: 1h, severity: critical, machine: db-1}\n"),
+		"resources.yaml": []byte("resources:\n  - {name: edge-a-us3, kind: vps, expires: 2026-11-27}\n"),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,13 +50,6 @@ locations:
 	}
 }
 
-func TestLoadMissingDir(t *testing.T) {
-	c, err := Load(filepath.Join(t.TempDir(), "nope"))
-	if err != nil || len(c.Locations) != 0 {
-		t.Fatalf("a missing directory is an empty catalogue: %v %v", c, err)
-	}
-}
-
 func TestValidate(t *testing.T) {
 	cases := map[string]string{
 		"bad id":         "locations: [{id: US_LA, name: x, region: overseas}]",
@@ -87,17 +70,14 @@ func TestValidate(t *testing.T) {
 		"region missing": "locations: [{id: a, name: x}]",
 	}
 	for name, body := range cases {
-		d := t.TempDir()
-		write(t, d, "c.yaml", body)
-		if _, err := Load(d); err == nil {
+		if _, err := Parse(map[string][]byte{"c.yaml": []byte(body)}); err == nil {
 			t.Errorf("%s: expected an error", name)
 		}
 	}
 }
 
 func TestExpectedFollowsTheMachine(t *testing.T) {
-	d := t.TempDir()
-	write(t, d, "c.yaml", `
+	c, err := Parse(map[string][]byte{"c.yaml": []byte(`
 locations:
   - {id: edge-a-us3, name: United States - Seattle 9929, region: overseas, network: "9929"}
   - {id: edge-b-us1, name: United States - Los Angeles Optimized 1, region: overseas, network: Optimized}
@@ -105,8 +85,7 @@ locations:
 resources:
   - {name: edge-a-us3, kind: vps, expires: 2026-11-27}
   - {name: centre-us1, kind: domain, expires: 2026-11-01}
-`)
-	c, err := Load(d)
+`)})
 	if err != nil {
 		t.Fatal(err)
 	}
