@@ -301,7 +301,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
-| Text Sends, encrypted in the browser, with a password, a view limit, expiry and deletion dates, and the sender hidden | Yes | [Send](../guide/vault.md#send) |
+| Text Sends, encrypted in the browser, with a password, a view limit, expiry and deletion dates, the sender hidden, the text hidden until shown, and a private note | Yes | [Send](../guide/vault.md#send) |
 | File Sends | Yes | Encrypted in the browser like text, at most 100 MiB unless an owner allows more ([Send](../guide/vault.md#send)) |
 | Editing a Send, and copying its link again | Partial | Its settings change without its content; its link is copied again only in the browser that made it, which keeps the key wrapped under a key of its own, as Beacon holds no key of the person's that its server cannot read ([Send](../guide/vault.md#send)) |
 | Emergency access with a wait time, approved or rejected | Yes | The grantor is told in the alert chat, above their vault and by email ([Emergency access](../guide/vault.md#emergency-access)) |

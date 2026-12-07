@@ -19,6 +19,8 @@ import { formatBytes, fromBase64URL, toBase64URL, uploadSendFile } from './share
 type Send = {
   id: string; type: 'text' | 'file'; file_size?: number; file_uploaded?: boolean
   name?: string; has_password: boolean; hide_sender: boolean; disabled: boolean; max_views?: number; views: number
+  notes?: string // the owner's private note: never the recipient's, nor part of what the link encrypts
+  hide_text?: boolean // a text Send's text is hidden on the recipient's page until they show it
   available: boolean; revision: number; created_at: string; expires_at?: string; deletion_at: string
   link_key?: string // its key, wrapped by the browser that made it
 }
@@ -102,6 +104,7 @@ export function SendsPage() {
           <span className="group-name">
             <strong>{s.name || (s.type === 'file' ? t('Untitled file') : t('Untitled'))}</strong>
             <small className="mono">/send/{s.id}</small>
+            {s.notes && <small className="send-note" title={s.notes}>{s.notes}</small>}
           </span>
         </span>
       ),
@@ -186,6 +189,8 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: { ur
   const [maxViews, setMaxViews] = useState(0)
   const [password, setPassword] = useState('')
   const [hideSender, setHideSender] = useState(false)
+  const [notes, setNotes] = useState('')
+  const [hideText, setHideText] = useState(false)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<number | null>(null)
   const [problem, setProblem] = useState('')
@@ -207,6 +212,7 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: { ur
       const settings = {
         name: name.trim() || undefined, deletion_at: deletion, expires_at: expiry,
         max_views: maxViews || undefined, password: password || undefined, hide_sender: hideSender,
+        notes: notes.trim() || undefined, hide_text: kind === 'text' && hideText ? true : undefined,
       }
       // keep (wrapLinkKey) the key wrapped for this browser, bound to the Send's id, once Beacon has made it
       const keep = async (s: Send) => {
@@ -281,6 +287,9 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: { ur
         <Field label={t('Name')} htmlFor="send-name" help={t('For your list only; the recipient does not see it.')}>
           <input id="send-name" value={name} maxLength={200} onChange={e => setName(e.target.value)} />
         </Field>
+        <Field label={t('Private note')} htmlFor="send-notes" help={t('Only you see it; it is not part of the encrypted content, and the recipient never sees it.')}>
+          <textarea id="send-notes" rows={2} maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} />
+        </Field>
         <div className="form-row">
           <Field label={t('Deleted after')} htmlFor="send-hours">
             <select id="send-hours" value={hours} onChange={e => setHours(Number(e.target.value))}>
@@ -304,6 +313,12 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: { ur
           <input type="checkbox" checked={hideSender} onChange={e => setHideSender(e.target.checked)} />
           <span>{t('Do not show who sent it')}</span>
         </label>
+        {kind === 'text' && (
+          <label className="checkbox-row">
+            <input type="checkbox" checked={hideText} onChange={e => setHideText(e.target.checked)} />
+            <span>{t('Hide the text until the recipient shows it')}</span>
+          </label>
+        )}
         {progress !== null && (
           <div className="send-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} aria-label={t('Uploading')}>
             <span style={{ width: `${Math.round(progress * 100)}%` }} />
@@ -316,9 +331,9 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: { ur
   )
 }
 
-// EditSend changes a Send's settings, as Bitwarden's edit does, without its text or file: its name,
-// deletion date and expiry, the most views, its password (set, changed or removed), whether it shows who
-// sent it, and whether it is disabled.
+// EditSend changes a Send's settings, as Bitwarden's edit does, without its text or file: its name and
+// private note, deletion date and expiry, the most views, its password (set, changed or removed), whether
+// it shows who sent it, whether a text is hidden until shown, and whether it is disabled.
 function EditSend({ send, onClose, onSaved }: { send: Send; onClose: () => void; onSaved: () => void | Promise<void> }) {
   const { t } = useI18n()
   const [name, setName] = useState(send.name ?? '')
@@ -329,6 +344,8 @@ function EditSend({ send, onClose, onSaved }: { send: Send; onClose: () => void;
   const [password, setPassword] = useState('')
   const [removePassword, setRemovePassword] = useState(false)
   const [hideSender, setHideSender] = useState(send.hide_sender)
+  const [notes, setNotes] = useState(send.notes ?? '')
+  const [hideText, setHideText] = useState(!!send.hide_text)
   const [disabled, setDisabled] = useState(send.disabled)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
@@ -342,7 +359,8 @@ function EditSend({ send, onClose, onSaved }: { send: Send; onClose: () => void;
       const deletionAt = fromLocalInput(deletion)
       await api.patch(`/vault/sends/${send.id}`, {
         name: name.trim(), deletion_at: deletionAt, expires_at: expiry ? fromLocalInput(expiry) : deletionAt,
-        max_views: maxViews, hide_sender: hideSender, disabled,
+        max_views: maxViews, hide_sender: hideSender, disabled, notes: notes.trim(),
+        hide_text: send.type === 'text' ? hideText : undefined,
         password: removePassword ? '' : password || undefined, revision: send.revision,
       })
       toast(t('Send saved'))
@@ -366,6 +384,9 @@ function EditSend({ send, onClose, onSaved }: { send: Send; onClose: () => void;
         <p className="muted-text">{send.type === 'file' ? t('Its file stays as it was made; make a new Send for another.') : t('Its text stays as it was made; make a new Send for another.')}</p>
         <Field label={t('Name')} htmlFor="send-edit-name" help={t('For your list only; the recipient does not see it.')}>
           <input id="send-edit-name" value={name} maxLength={200} onChange={e => setName(e.target.value)} />
+        </Field>
+        <Field label={t('Private note')} htmlFor="send-edit-notes" help={t('Only you see it; it is not part of the encrypted content, and the recipient never sees it.')}>
+          <textarea id="send-edit-notes" rows={2} maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} />
         </Field>
         <div className="form-row">
           <Field label={t('Deleted at')} htmlFor="send-edit-deletion" help={t('Within 31 days from now.')}>
@@ -393,6 +414,12 @@ function EditSend({ send, onClose, onSaved }: { send: Send; onClose: () => void;
           <input type="checkbox" checked={hideSender} onChange={e => setHideSender(e.target.checked)} />
           <span>{t('Do not show who sent it')}</span>
         </label>
+        {send.type === 'text' && (
+          <label className="checkbox-row">
+            <input type="checkbox" checked={hideText} onChange={e => setHideText(e.target.checked)} />
+            <span>{t('Hide the text until the recipient shows it')}</span>
+          </label>
+        )}
         <label className="checkbox-row">
           <input type="checkbox" checked={disabled} onChange={e => setDisabled(e.target.checked)} />
           <span>{t('Disabled: nobody can open it')}</span>
@@ -405,6 +432,7 @@ function EditSend({ send, onClose, onSaved }: { send: Send; onClose: () => void;
 
 type Access = {
   type?: 'text' | 'file'; file_size?: number
+  hide_text?: boolean // the sender hid the text until the recipient shows it
   ciphertext: string; iv: string; sender?: string; expires_at?: string; deletion_at: string; views_left?: number
 }
 
@@ -432,6 +460,7 @@ export function PublicSendPage({ id }: { id: string }) {
   const [shown, setShown] = useState<{ text?: string; file?: FileMeta; access: Access } | null>(null)
   const [download, setDownload] = useState<number | null>(null)
   const [downloaded, setDownloaded] = useState(false)
+  const [revealed, setRevealed] = useState(false) // a hidden text, shown
 
   const importKey = () => crypto.subtle.importKey('raw', fromBase64URL(key), 'AES-GCM', false, ['decrypt'])
 
@@ -528,8 +557,20 @@ export function PublicSendPage({ id }: { id: string }) {
         {problem && state !== 'password' && <p className="operation-error" role="alert">{problem}</p>}
         {state === 'shown' && shown?.text !== undefined && (
           <>
-            <pre className="send-text">{shown.text}</pre>
+            {shown.access.hide_text && !revealed
+              ? (
+                <>
+                  <p className="muted-text">{t('The sender hid the text until you show it.')}</p>
+                  <p className="send-text send-text-hidden" aria-label={t('The text is hidden')}>{'•'.repeat(12)}</p>
+                </>
+              )
+              : <pre className="send-text">{shown.text}</pre>}
             <div className="send-actions">
+              {shown.access.hide_text && (
+                <button type="button" className="button" aria-pressed={revealed} onClick={() => setRevealed(!revealed)}>
+                  <Icon name={revealed ? 'eye-off' : 'eye'} size="xs" /><span>{revealed ? t('Hide the text') : t('Show the text')}</span>
+                </button>
+              )}
               <button type="button" className="button" onClick={() => void copyText(shown.text!, t('Copied'), true)}>
                 <Icon name="copy" size="xs" /><span>{t('Copy')}</span>
               </button>

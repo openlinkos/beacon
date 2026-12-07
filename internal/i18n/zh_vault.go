@@ -792,4 +792,13 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"It has a password. Leave this empty to keep it.": "它设有密码。留空即保留原密码。",
 	"Remove the password":                             "移除密码",
 	"Disabled: nobody can open it":                    "停用：任何人都打不开",
+
+	// a Send's private note, and its text hidden until shown
+	"Private note": "私人备注",
+	"Only you see it; it is not part of the encrypted content, and the recipient never sees it.": "只有你能看到：它不属于加密的内容，接收者永远看不到。",
+	"Hide the text until the recipient shows it":                                                 "隐藏文本，直到接收者点击显示",
+	"The sender hid the text until you show it.":                                                 "发送者隐藏了文本，点击显示后才能看到。",
+	"The text is hidden": "文本已隐藏",
+	"Show the text":      "显示文本",
+	"Hide the text":      "隐藏文本",
 }
