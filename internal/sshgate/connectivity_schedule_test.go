@@ -235,6 +235,31 @@ func TestConnectivityHistoryBounds(t *testing.T) {
 	}
 }
 
+// TestConnectivityFilters: account_failed keeps a machine whose last check as any of its accounts failed,
+// another than its default too, which failed does not; a machine never checked is in neither.
+func TestConnectivityFilters(t *testing.T) {
+	ready := &Connectivity{Status: SSHCheckReady}
+	refused := &Connectivity{Status: SSHCheckAuthenticationIncomplete}
+	for _, c := range []struct {
+		name         string
+		v            MachineView
+		failed, some bool
+	}{
+		{"never checked", MachineView{Accounts: []AccountView{{}}}, false, false},
+		{"all ready", MachineView{Connectivity: ready, Accounts: []AccountView{{Connectivity: ready}, {Connectivity: ready}}}, false, false},
+		{"another account failing", MachineView{Connectivity: ready, Accounts: []AccountView{{Connectivity: ready}, {Connectivity: refused}}}, false, true},
+		{"the default failing", MachineView{Connectivity: refused, Accounts: []AccountView{{Connectivity: refused}, {}}}, true, true},
+		{"checked before accounts", MachineView{Connectivity: refused}, true, true},
+	} {
+		if c.v.ConnectivityIs("failed") != c.failed || c.v.ConnectivityIs("account_failed") != c.some {
+			t.Errorf("%s: failed %v, account_failed %v", c.name, c.v.ConnectivityIs("failed"), c.v.ConnectivityIs("account_failed"))
+		}
+	}
+	if !ValidConnectivity("account_failed") || !ValidConnectivity("") || ValidConnectivity("accounts") {
+		t.Error("ValidConnectivity")
+	}
+}
+
 // TestConnectivityEvery: Beacon checks every machine every five minutes unless ssh.connectivity_check
 // says otherwise, and not at all when it says off, until it is set again.
 func TestConnectivityEvery(t *testing.T) {

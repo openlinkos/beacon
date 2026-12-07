@@ -5303,7 +5303,7 @@ paths:
         - {name: group, in: query, schema: {type: string}, description: A machine group's ID; the groups under it count}
         - {name: label, in: query, schema: {type: string}, description: "KEY or KEY=VALUE"}
         - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, core, reachable, favourite]}, description: "favourite: the machines the person asking starred"}
-        - {name: connectivity, in: query, schema: {type: string, enum: [ok, failed, unchecked]}, description: "By the last check of their SSH: ready, not ready, or never checked"}
+        - {name: connectivity, in: query, schema: {type: string, enum: [ok, failed, unchecked, account_failed]}, description: "By the last check of their SSH: ready, not ready, or never checked; account_failed: the last check as any of their accounts not ready, the default's or another's"}
         - {name: account, in: query, schema: {type: string}, description: "The machines the caller may use as this account; an Ansible inventory then signs in as account@machine"}
         - {name: q, in: query, schema: {type: string}, description: A part of the name, address or note}
         - {name: format, in: query, schema: {type: string, enum: [json, ansible], default: json}, description: "ansible: an Ansible inventory instead of JSON"}
