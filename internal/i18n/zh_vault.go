@@ -254,7 +254,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Collections saved for {count} items":                    "已保存 {count} 个条目的集合",
 	"Move 1 item to a folder":                                "把 1 个条目移到文件夹",
 	"Move {count} items to a folder":                         "把 {count} 个条目移到文件夹",
-	"Move":                                                   "移动",
 	"Your own; others file shared items their way.":          "只属于你；共享条目别人有各自的归类。",
 	"Collections of {name}":                                  "{name} 所在的集合",
 	"Assign {count} items to collections":                    "把 {count} 个条目分配到集合",

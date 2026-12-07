@@ -327,6 +327,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"The SSH channel is off":               "SSH 通道未开启",
 	"Agents reach machines":                "Agent 可访问机器",
 	"Agents paused since %s":               "Agent 自 %s 起已暂停",
+	"Move":                                 "移动", // the vault's items and the bastion's files
 	"Running":                              "运行中",
 	"Paused":                               "已暂停",
 	"Off":                                  "未开启",
