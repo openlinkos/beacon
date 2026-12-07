@@ -109,6 +109,9 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Acknowledge with note":                      "认领并备注",
 	"Firing (%s): %s":                            "告警（%s）：%s",
 	"Resolved: %s, after %s":                     "已恢复：%s，持续 %s",
+	// the buttons of Telegram and Slack channels that accept actions, and the alert chat
+	"%s silenced \"%s\" for %s via %s":                                          "%[1]s 经%[4]s把「%[2]s」静默了 %[3]s",
+	"This message is of an earlier firing of the alert; act on the latest one.": "这条消息属于这条告警较早的一次触发，请在最新的消息上操作。",
 	// the SSH channel, echoed to the alert chat
 	"%s on %s:":                        "%s 在 %s 上：",
 	"ran `%s` (exit %d)":               "执行了 `%s`（退出码 %d）",
