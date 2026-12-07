@@ -227,7 +227,7 @@ type TransferRecord struct {
 	Account   string    `json:"account,omitempty"`
 	Operation string    `json:"operation"` // upload, download, remove, rename, mkdir, rmdir, chmod
 	Path      string    `json:"path"`
-	To        string    `json:"to,omitempty"` // a rename's new path
+	To        string    `json:"to,omitempty"`   // a rename's new path
 	Mode      string    `json:"mode,omitempty"` // a chmod's new permissions, in octal: 0755
 	Size      int64     `json:"size"`
 	Result    string    `json:"result"`
