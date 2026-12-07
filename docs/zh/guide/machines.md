@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9d3ccd82
+sourceHash: sha256-11543a5b
 ---
 
 # 给 Agent 一台机器
@@ -245,7 +245,7 @@ Agent 只能到达它自己的规则和它的所有者的规则都允许的。`b
 
 ### 发现账号 {#discover-accounts}
 
-机器页面**账号**一栏里的**发现账号**列出机器上已有的用户，和 JumpServer 的账号发现一样。Beacon 以你能使用的默认账号，通过自己的通道运行 `getent passwd || dscacheutil -q user || cat /etc/passwd` 读取它们（macOS 把人的账号放在目录服务里，而不是 `/etc/passwd`）：这是一个和任何命令一样留有记录的会话，有命令记录、回放，告警群里也有一行。它不改动机器上的任何东西。每个用户带着它的 UID、shell 和主目录；看起来属于系统自己的用户（UID 小于 1000，macOS 上小于 500，root 除外；`nobody`；`nologin` 或 `false` 这样的 shell）默认不显示，勾选**显示系统用户**后才列出；已经是这台机器账号的用户会标出来。可以修改这台机器的人勾选要用的用户，点**添加所选账号**：这是对机器的一次修改，和任何账号修改一样记录、审计（`machine_update`，前后的账号），并回显到告警群。添加的账号不需要密码：Beacon 用自己的证书登录，由机器自己的 sshd 决定放谁进来，所以机器的设置必须为新账号信任 Beacon 的证书颁发机构（**机器需要的设置**）。
+机器页面**账号**一栏里的**发现账号**列出机器上已有的用户，和 JumpServer 的账号发现一样。Beacon 以你能使用的默认账号，通过自己的通道运行 `getent passwd || dscacheutil -q user || cat /etc/passwd` 读取它们（macOS 把人的账号放在目录服务里，而不是 `/etc/passwd`），Linux 机器有 `/etc/login.defs` 时，同一条命令先从中读出 `UID_MIN`：这是一个和任何命令一样留有记录的会话，有命令记录、回放，告警群里也有一行。它不改动机器上的任何东西。每个用户带着它的 UID、shell 和主目录；看起来属于系统自己的用户（UID 小于机器分给人的第一个 UID，即它的 `UID_MIN`，没有时为 1000，macOS 上小于 500，root 除外；`nobody`；`nologin` 或 `false` 这样的 shell）默认不显示，勾选**显示系统用户**后才列出；已经是这台机器账号的用户会标出来。`root` 不能勾选：只有主机上的 `beacon machine` 可以添加 root，列表里会这样说明。可以修改这台机器的人勾选要用的用户，点**添加所选账号**：这是对机器的一次修改，和任何账号修改一样记录、审计（`machine_update`，前后的账号），并回显到告警群。添加的账号不需要密码：Beacon 用自己的证书登录，由机器自己的 sshd 决定放谁进来，所以机器的设置必须为新账号信任 Beacon 的证书颁发机构（**机器需要的设置**）。
 
 对应的 API 是 `GET /api/v1/machines/{name}/users`（`machines:ssh`，并能访问这台机器），MCP 里是带 `users` 和机器名的 `list_machines`；之后由人用 `POST /api/v1/machines/bulk` 和 `add_accounts` 添加账号。Telnet 设备没有可读的用户（`machine.telnet`）。
 

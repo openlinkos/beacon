@@ -15,8 +15,13 @@ import (
 // added needs no secret: Beacon signs in with its certificates and the machine's own sshd decides.
 
 // usersCommand lists a machine's users: from its name service (getent), from macOS's directory
-// (dscacheutil, where /etc/passwd holds only the system's own), or from /etc/passwd.
-const usersCommand = "getent passwd || dscacheutil -q user || cat /etc/passwd"
+// (dscacheutil, where /etc/passwd holds only the system's own), or from /etc/passwd. Before them it says
+// the first UID Linux gives to people, from /etc/login.defs where there is one (UID_MIN 1000).
+const usersCommand = `awk '$1 == "UID_MIN" { print "UID_MIN " $2 }' /etc/login.defs 2>/dev/null; ` +
+	"getent passwd || dscacheutil -q user || cat /etc/passwd"
+
+// firstPersonUID is the first UID given to people on Linux when /etc/login.defs does not say.
+const firstPersonUID = 1000
 
 // MachineUser is one of a machine's own users: its name, UID, home and shell; whether it looks like one
 // of the system's rather than a person's or a service's that signs in (System: a UID under the first
@@ -68,8 +73,21 @@ func (g *Gate) MachineUsers(ctx context.Context, who Actor, machine string) (Mac
 }
 
 // parseUsers reads users from passwd lines (name:x:uid:gid:gecos:home:shell) or from macOS's
-// dscacheutil, records of "key: value" lines apart by blank lines; the first of each name counts.
+// dscacheutil, records of "key: value" lines apart by blank lines; the first of each name counts. The
+// UID_MIN lines usersCommand prints first say where people's UIDs begin, the last one counting.
 func parseUsers(text string) []MachineUser {
+	firstPerson := int64(firstPersonUID)
+	for {
+		line, rest, _ := strings.Cut(text, "\n")
+		v, ok := strings.CutPrefix(line, "UID_MIN ")
+		if !ok {
+			break
+		}
+		if n, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64); err == nil && n > 0 && n < 1<<31 {
+			firstPerson = n
+		}
+		text = rest
+	}
 	var out []MachineUser
 	add := func(u MachineUser, firstPerson int64) {
 		if u.Name == "" || slices.ContainsFunc(out, func(x MachineUser) bool { return x.Name == u.Name }) {
@@ -109,7 +127,7 @@ func parseUsers(text string) []MachineUser {
 		if err != nil {
 			continue
 		}
-		add(MachineUser{Name: f[0], UID: uid, Home: f[5], Shell: f[6]}, 1000)
+		add(MachineUser{Name: f[0], UID: uid, Home: f[5], Shell: f[6]}, firstPerson)
 	}
 	return out
 }
