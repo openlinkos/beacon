@@ -1,6 +1,6 @@
 // The terminal workspace: the machines one may open a shell on, as a tree with search, and the open
 // sessions as tabs, each on a machine as one of its accounts, with reconnect, paste, find and a file
-// manager over SFTP. /terminal?machine=NAME&account=ACCOUNT opens a tab. Each tab is a recorded session.
+// manager over SFTP. /terminal?machine=NAME&account=ACCOUNT opens a tab, and ?machine=NAME,NAME a tab on each. Each tab is a recorded session.
 // Two tabs can sit side by side (split), and what is typed can go to every open tab at once, under a
 // banner that says so. The font size, the font and the theme are the person's own, kept on their account, in every tab. A tab's
 // session can be shared (share.tsx), and
@@ -22,9 +22,9 @@ import { ConnectWithClient } from './connect'
 import { FAV, groupTree, setFavourite } from './machines'
 import { ShareControls } from './share'
 import { enc, isTelnet } from './types'
-import type { Listing, Machine, MachineGroup, MachineList } from './types'
+import type { FileEntry, Listing, Machine, MachineGroup, MachineList } from './types'
 
-type Tab = { id: number; machine: string; account: string; key: number; event: TerminalEvent }
+type Tab = { id: number; machine: string; account: string; key: number; event: TerminalEvent; label?: string } // label: a name the person gave it
 
 let nextTab = 1
 
@@ -61,6 +61,9 @@ export function TerminalWorkspace() {
   tabsRef.current = tabs
   const broadcastRef = useRef(false)
   broadcastRef.current = broadcast
+  const [full, setFull] = useState(false) // the workspace fills the screen
+  const workspace = useRef<HTMLDivElement>(null)
+  const [ask, askDialog] = useAsk()
 
   const reachable = useMemo(() => (list.data?.machines ?? []).filter(m => shellAccounts(m).length > 0), [list.data])
   const byName = useMemo(() => new Map(reachable.map(m => [m.name, m])), [reachable])
@@ -136,7 +139,7 @@ export function TerminalWorkspace() {
 
   useEffect(() => {
     if (wantMachine && list.data) {
-      open(wantMachine, wantAccount)
+      for (const name of wantMachine.split(',')) if (name) open(name, wantAccount) // several: a tab each, as Machines opens them
       setQuery({ machine: null, account: null })
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -167,8 +170,52 @@ export function TerminalWorkspace() {
     }
   }
 
+  async function renameTab(x: Tab) {
+    const label = await ask({ title: t('Rename this tab'), label: t('Name of the tab'), value: x.label ?? x.machine, confirmLabel: t('Rename') })
+    if (label) update(x.id, { label })
+    refocus()
+  }
+
+  // The workspace fills the screen and leaves it; Escape leaves it too, as the browser has it.
+  function toggleFull() {
+    if (document.fullscreenElement) void document.exitFullscreen()
+    else if (workspace.current?.requestFullscreen) void workspace.current.requestFullscreen().catch(() => toast(t('The browser did not let the terminal fill the screen.'), 'info'))
+    else toast(t('The browser did not let the terminal fill the screen.'), 'info')
+    refocus()
+  }
+  useEffect(() => {
+    const changed = () => setFull(document.fullscreenElement === workspace.current)
+    document.addEventListener('fullscreenchange', changed)
+    return () => document.removeEventListener('fullscreenchange', changed)
+  }, [])
+
+  // Alt+Shift+← and → show the tab before and after, Alt+Shift+1 to 9 the tab of that place, even while
+  // a terminal has the keyboard: the shell never sees them.
+  const showRef = useRef(show)
+  showRef.current = show
+  const activeRef = useRef(active)
+  activeRef.current = active
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      const all = tabsRef.current
+      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || all.length === 0 || !workspace.current?.contains(e.target as Node)) return
+      const at = all.findIndex(x => x.id === activeRef.current)
+      const to = e.code === 'ArrowRight' ? (at + 1) % all.length
+        : e.code === 'ArrowLeft' ? (at - 1 + all.length) % all.length
+          : /^Digit[1-9]$/.test(e.code) ? Number(e.code.slice(5)) - 1 : -1
+      if (to < 0 || to >= all.length) return
+      e.preventDefault()
+      e.stopPropagation()
+      const id = all[to].id
+      showRef.current(id)
+      window.setTimeout(() => handles.current.get(id)?.focus(), 0)
+    }
+    window.addEventListener('keydown', keys, true)
+    return () => window.removeEventListener('keydown', keys, true)
+  }, [])
+
   return (
-    <div className={'terminal-workspace' + (tree ? '' : ' no-tree')}>
+    <div ref={workspace} className={'terminal-workspace' + (tree ? '' : ' no-tree')}>
       <aside className="terminal-tree" id="terminal-tree" aria-label={t('Machines you may open a shell on')}>
         <h1>{t('Terminal')}</h1>
         {list.data && reachable.length === 0
@@ -176,7 +223,7 @@ export function TerminalWorkspace() {
           : <Tree key={list.data && groups.data ? 'loaded' : 'loading'} nodes={nodes} label={t('Machines')} onSelect={id => { if (id.startsWith('m:')) open(id.split(':')[1]) }} defaultExpanded={openIds} />}
       </aside>
       <section className="terminal-main">
-        <div className="terminal-tabs" role="tablist" aria-label={t('Open sessions')}>
+        <div className="terminal-tabs" role="tablist" aria-label={t('Open sessions')} title={tabs.length > 1 ? t('Alt+Shift+← and → switch tabs; Alt+Shift+1 to 9 go to one') : undefined}>
           <button type="button" className="button btn-sm icon-only terminal-tree-toggle" aria-controls="terminal-tree" aria-expanded={tree}
             aria-label={tree ? t('Hide the machines') : t('Show the machines')} title={tree ? t('Hide the machines') : t('Show the machines')} onClick={() => setTree(x => !x)}>
             <Icon name={tree ? 'chevron-left' : 'server'} size="xs" />
@@ -186,7 +233,7 @@ export function TerminalWorkspace() {
               onAuxClick={e => { if (e.button === 1) { e.preventDefault(); close(x.id) } }}
               onKeyDown={e => { if (e.key === 'Enter') show(x.id) }}>
               <span className={'dot ' + x.event.status} aria-hidden="true" />
-              <span>{x.machine}</span><small>{isTelnet(byName.get(x.machine)) ? 'Telnet' : x.account}</small>
+              <span title={x.label ? x.machine : undefined}>{x.label ?? x.machine}</span><small>{isTelnet(byName.get(x.machine)) ? 'Telnet' : x.account}</small>
               <button type="button" className="tab-close" aria-label={t('Close {name}', { name: x.machine })} onClick={e => { e.stopPropagation(); close(x.id) }}><Icon name="x" size="xs" /></button>
             </div>
           ))}
@@ -221,6 +268,9 @@ export function TerminalWorkspace() {
             )}
             <Menu label={t('More for this terminal')} items={[
               { label: t('Paste'), icon: 'copy', onSelect: () => void paste() },
+              { label: t('Duplicate tab'), icon: 'plus', onSelect: () => open(current.machine, current.account) },
+              { label: t('Rename this tab'), icon: 'edit', onSelect: () => void renameTab(current) },
+              { label: full ? t('Leave full screen') : t('Full screen'), icon: full ? 'minimize' : 'maximize', onSelect: toggleFull },
               { label: split ? t('One tab at a time') : t('Side by side'), icon: 'layout-dashboard', onSelect: () => { toggleSplit(); refocus() } },
               { label: broadcast ? t('Stop typing in all tabs') : t('Type in all tabs'), icon: 'radio-tower', disabled: !broadcast && tabs.length < 2, onSelect: () => { setBroadcast(b => !b); refocus() } },
               { label: t('Terminal appearance'), icon: 'sliders', onSelect: () => setAppearance(true) },
@@ -260,7 +310,7 @@ export function TerminalWorkspace() {
             return (
               <div key={x.id} className={'terminal-slot' + (side ? ' ' + side : '') + (split && x.id === active ? ' focused' : '')}
                 hidden={split ? !side : x.id !== active} onMouseDown={() => { if (x.id !== active) setActive(x.id) }}>
-                <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} fontFamily={prefs.font_family} theme={prefs.theme} connectKey={x.key}
+                <Terminal machine={x.machine} account={x.account} csrf={csrf()} fontSize={fontSize} fontFamily={prefs.font_family} theme={prefs.theme} copyOnSelect={prefs.copy_on_select} connectKey={x.key}
                   label={isTelnet(byName.get(x.machine)) ? t('Telnet terminal on {name}', { name: x.machine }) : t('SSH terminal on {name}', { name: x.machine })}
                   failedText={t('The browser terminal could not open a session on the machine')}
                   onEvent={e => update(x.id, { event: ended(e) })}
@@ -279,6 +329,7 @@ export function TerminalWorkspace() {
       {files && current && !currentTelnet && <FileManager machine={current.machine} account={current.account} onClose={() => setFiles(false)} />}
       {connecting && current && <ConnectWithClient machine={current.machine} accounts={shellAccounts(byName.get(current.machine))} account={current.account} onClose={() => { setConnecting(false); refocus() }} />}
       {appearance && <Appearance prefs={prefs} onChange={keep} onClose={() => { setAppearance(false); refocus() }} />}
+      {askDialog}
     </div>
   )
 }
@@ -315,6 +366,11 @@ function Appearance({ prefs, onChange, onClose }: { prefs: TerminalPrefs; onChan
           {terminalThemes.map(th => <option key={th} value={th}>{themeNames[th]}</option>)}
         </select>
       </Field>
+      <label className="choice">
+        <input type="checkbox" checked={!!prefs.copy_on_select} onChange={e => onChange({ ...prefs, copy_on_select: e.target.checked || undefined })} />
+        <span className="choice-text"><span>{t('Copy what you select, and paste with a right click')}</span>
+          <small className="field-help">{t('As PuTTY does. The browser asks once to let Beacon read the clipboard; at an address without https it cannot, and a right click opens its own menu.')}</small></span>
+      </label>
     </Modal>
   )
 }
@@ -328,6 +384,13 @@ function size(n: number): string {
 
 function join(dir: string, name: string): string {
   return (dir.endsWith('/') ? dir : dir + '/') + name
+}
+
+// octal is the permissions of a mode as ls shows it (drwxr-xr-x), in octal: 755.
+function octal(mode: string): string {
+  let n = 0
+  for (const [i, c] of [...mode.slice(1, 10)].entries()) if (c !== '-') n |= 1 << (8 - i)
+  return n.toString(8).padStart(3, '0')
 }
 
 // putFile writes body to a file of a machine (PUT …/files/content) and reports how much went up; abort
@@ -357,9 +420,17 @@ type Sending = { name: string; size: number; sent: number }
 
 const editable = 1 << 20 // the largest file the editor opens
 
+// newVisit names a visit of the file manager, whose operations share one connection to the machine and
+// one session on record.
+function newVisit(): string {
+  const b = crypto.getRandomValues(new Uint8Array(12))
+  return 'v-' + Array.from(b, x => x.toString(16).padStart(2, '0')).join('')
+}
+
 // FileManager browses a machine's files over SFTP as an account: open directories, download, upload
 // (several files at once, chosen or dropped, each with its progress), edit a text file, make a directory,
-// rename and remove; each is a file transfer on record, and a file edited keeps its diff.
+// rename and remove; each is a file transfer on record, and a file edited keeps its diff. One visit (the
+// file manager open on a machine as an account) is one session, which ends as the person leaves it.
 function FileManager({ machine, account, onClose }: { machine: string; account: string; onClose: () => void }) {
   const { t, format } = useI18n()
   const [path, setPath] = useState('')
@@ -375,12 +446,22 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
   const [ask, askDialog] = useAsk()
   const upload = useRef<HTMLInputElement>(null)
   const base = '/machines/' + enc(machine) + '/files'
+  const visit = useMemo(newVisit, [machine, account])
+  // Leaving the file manager, or the page, ends its visit: its connection closes and its session ends.
+  useEffect(() => {
+    const end = () => {
+      void fetch(apiURL(base + '/visits/' + visit), { method: 'DELETE', keepalive: true, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf() } })
+        .catch(() => undefined)
+    }
+    window.addEventListener('pagehide', end)
+    return () => { window.removeEventListener('pagehide', end); end() }
+  }, [base, visit])
 
   async function load(p: string) {
     setBusy(true)
     setError('')
     try {
-      const l = await api.get<Listing>(base, { query: { path: p, account } })
+      const l = await api.get<Listing>(base, { query: { path: p, account, visit } })
       setListing(l)
       setPath(l.path)
     } catch (err) {
@@ -391,11 +472,59 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
   }
   useEffect(() => { void load('') }, [machine, account])
 
-  async function op(body: Record<string, string>, done: string) {
+  async function op(body: Record<string, string | boolean>, done: string) {
     try {
-      await api.post(base, { ...body, account })
+      await api.post(base, { ...body, account, visit })
       toast(done)
       await load(path)
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+  async function rename(f: FileEntry) {
+    const to = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name'), value: f.name })
+    if (to) void op({ op: 'rename', path: join(path, f.name), to: join(path, to) }, t('{name} renamed', { name: f.name }))
+  }
+  // move renames into another directory, absolute or relative to the one shown
+  async function move(f: FileEntry) {
+    const dest = await ask({ title: t('Move {name}', { name: f.name }), label: t('To the directory'), value: path, confirmLabel: t('Move') })
+    if (!dest) return
+    const dir = dest.startsWith('/') ? dest : join(path, dest)
+    void op({ op: 'rename', path: join(path, f.name), to: join(dir, f.name) }, t('{name} moved to {path}', { name: f.name, path: dir }))
+  }
+  async function chmod(f: FileEntry) {
+    const mode = await ask({ title: t('Permissions of {name}', { name: f.name }), label: t('Permissions in octal, such as 755 or 0644'), value: octal(f.mode), confirmLabel: t('Change permissions') })
+    if (!mode) return
+    if (!/^[0-7]{3,4}$/.test(mode)) {
+      toast(t('Give the permissions in octal, such as 755 or 0644.'), 'danger')
+      return
+    }
+    void op({ op: 'chmod', path: join(path, f.name), mode }, t('Permissions of {name} changed to {mode}', { name: f.name, mode }))
+  }
+  // remove deletes a file, or a directory with all it holds once the person knows how much that is
+  async function remove(f: FileEntry) {
+    const p = join(path, f.name)
+    if (f.type !== 'dir') {
+      confirm({
+        title: t('Delete {name}?', { name: f.name }), consequence: t('The file is deleted from the machine; this cannot be undone.'), confirmLabel: t('Delete'),
+        run: () => op({ op: 'remove', path: p }, t('{name} deleted', { name: f.name })),
+      })
+      return
+    }
+    try {
+      const held = await api.get<Listing>(base, { query: { path: p, account, visit, count: true } })
+      if (held.more) {
+        toast(t('{name} holds more than {count} entries: delete it in a shell, where the command is on record.', { name: f.name, count: held.count ?? 0 }), 'info')
+        return
+      }
+      confirm({
+        title: t('Delete {name} and all it holds?', { name: f.name }),
+        consequence: held.count
+          ? t('The {count} entries in it go with it, each on record; this cannot be undone.', { count: held.count })
+          : t('It is empty.'),
+        confirmLabel: t('Delete'),
+        run: () => op({ op: 'remove', path: p, recursive: true }, t('{name} deleted', { name: f.name })),
+      })
     } catch (err) {
       toast(errorText(err), 'danger')
     }
@@ -412,7 +541,7 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
       for (const [i, file] of files.entries()) {
         setQueued(files.length - i - 1)
         setSending({ name: file.name, size: file.size, sent: 0 })
-        await putFile(apiURL(base + '/content', { path: join(dir, file.name), account }), file,
+        await putFile(apiURL(base + '/content', { path: join(dir, file.name), account, visit }), file,
           sent => setSending({ name: file.name, size: file.size, sent }), ctl.signal)
         done++
       }
@@ -473,18 +602,15 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
                 <td className="file-wide">{f.modified ? format.dateTime(f.modified) : ''}</td>
                 <td className="file-wide"><code className="mono-text">{f.mode}</code></td>
                 <td className="file-actions">
-                  {f.type === 'file' && <a className="button btn-sm icon-only" aria-label={t('Download {name}', { name: f.name })} title={t('Download {name}', { name: f.name })} href={apiURL(base + '/content', { path: join(path, f.name), account })} download={f.name}><Icon name="download" size="xs" /></a>}
+                  {f.type === 'file' && <a className="button btn-sm icon-only" aria-label={t('Download {name}', { name: f.name })} title={t('Download {name}', { name: f.name })} href={apiURL(base + '/content', { path: join(path, f.name), account, visit })} download={f.name}><Icon name="download" size="xs" /></a>}
+                  {f.type === 'dir' && <a className="button btn-sm icon-only" aria-label={t('Download {name} as an archive', { name: f.name })} title={t('Download {name} as an archive', { name: f.name })} href={apiURL(base + '/archive', { path: join(path, f.name), account, visit })} download={f.name + '.tar.gz'}><Icon name="download" size="xs" /></a>}
                   {f.type === 'file' && f.size <= editable && <button type="button" className="button btn-sm icon-only" aria-label={t('Edit {name}', { name: f.name })} title={t('Edit {name}', { name: f.name })} onClick={() => setEditing(join(path, f.name))}><Icon name="file-text" size="xs" /></button>}
-                  <button type="button" className="button btn-sm icon-only" aria-label={t('Rename {name}', { name: f.name })} title={t('Rename {name}', { name: f.name })} onClick={async () => {
-                    const to = await ask({ title: t('Rename {name}', { name: f.name }), label: t('New name'), value: f.name })
-                    if (to) void op({ op: 'rename', path: join(path, f.name), to: join(path, to) }, t('{name} renamed', { name: f.name }))
-                  }}><Icon name="edit" size="xs" /></button>
-                  <button type="button" className="button btn-sm icon-only danger" aria-label={t('Delete {name}', { name: f.name })} title={t('Delete {name}', { name: f.name })} onClick={() => confirm({
-                    title: t('Delete {name}?', { name: f.name }),
-                    consequence: f.type === 'dir' ? t('Only an empty directory is deleted.') : t('The file is deleted from the machine; this cannot be undone.'),
-                    confirmLabel: t('Delete'),
-                    run: () => op({ op: 'remove', path: join(path, f.name) }, t('{name} deleted', { name: f.name })),
-                  })}><Icon name="trash" size="xs" /></button>
+                  <Menu label={t('More for {name}', { name: f.name })} items={[
+                    { label: t('Rename'), icon: 'edit', onSelect: () => void rename(f) },
+                    { label: t('Move to another directory'), icon: 'folder', onSelect: () => void move(f) },
+                    { label: t('Permissions'), icon: 'key-round', onSelect: () => void chmod(f) },
+                    { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => void remove(f) },
+                  ]} />
                 </td>
               </tr>
             ))}
@@ -493,7 +619,7 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
           </tbody>
         </table>
       </div>
-      {editing && <FileEditor url={apiURL(base + '/content', { path: editing, account })} path={editing} onClose={() => setEditing(null)} onSaved={() => void load(path)} />}
+      {editing && <FileEditor url={apiURL(base + '/content', { path: editing, account, visit })} path={editing} onClose={() => setEditing(null)} onSaved={() => void load(path)} />}
       {confirmDialog}
       {askDialog}
     </Drawer>

@@ -44,6 +44,16 @@ func TestMachineTools(t *testing.T) {
 	if res.IsError || !strings.Contains(text, `"web-1"`) || strings.Contains(text, `"web-2"`) || !strings.Contains(text, `"access":[{"account":"deploy"}]`) {
 		t.Errorf("list_machines: %s", text)
 	}
+	gate.CheckConnectivity(t.Context()) // neither has a host key pinned
+	if res, text = call(t, op, "list_machines", map[string]any{"connectivity": "failed"}); res.IsError || !strings.Contains(text, `"status":"host_key_unavailable"`) || !strings.Contains(text, `"web-2"`) {
+		t.Errorf("list_machines by connectivity: %s", text)
+	}
+	if res, text = call(t, op, "list_machines", map[string]any{"connectivity": "ok"}); res.IsError || strings.Contains(text, `"web-1"`) {
+		t.Errorf("list_machines of the machines ready: %s", text)
+	}
+	if res, text = call(t, op, "list_machines", map[string]any{"connectivity": "sometimes"}); !res.IsError || !strings.Contains(text, "bad_input") {
+		t.Errorf("list_machines by a connectivity that is none: %s", text)
+	}
 	if res, text = call(t, op, "list_machines", map[string]any{"ansible": true}); !res.IsError || !strings.Contains(text, "ssh.no_public_address") {
 		t.Errorf("an inventory without the channel's public address: %s", text)
 	}
@@ -80,6 +90,28 @@ func TestMachineTools(t *testing.T) {
 	}
 	if m, _ := e.Store.Machine("web-1"); m.Labels["env"] != "staging" {
 		t.Errorf("the machine: %+v", m)
+	}
+
+	// several machines at once
+	res, text = call(t, op, "save_machine", map[string]any{"machines": []string{"web-1", "web-2"}, "set_labels": map[string]string{"team": "ops"}})
+	if res.IsError || !strings.Contains(text, `"machine":"web-1","ok":true`) || !strings.Contains(text, `"machine":"web-2","ok":true`) {
+		t.Errorf("save_machine on two machines: %s", text)
+	}
+	if m, _ := e.Store.Machine("web-2"); m.Labels["team"] != "ops" {
+		t.Errorf("web-2: %+v", m)
+	}
+	if res, text = call(t, op, "save_machine", map[string]any{"machines": []string{"web-1"}}); !res.IsError || !strings.Contains(text, "bad_input") {
+		t.Errorf("save_machine with machines and no change: %s", text)
+	}
+	if res, text = call(t, op, "save_machine", map[string]any{}); !res.IsError || !strings.Contains(text, "bad_input") {
+		t.Errorf("save_machine without a machine: %s", text)
+	}
+	res, text = call(t, op, "remove_machine", map[string]any{"names": []string{"web-1", "web-2", "gone"}})
+	if res.IsError || !strings.Contains(text, `"ok":false`) || !strings.Contains(text, `"code":"machine.not_found"`) || !strings.Contains(text, `"machine":"web-2","ok":true`) {
+		t.Errorf("remove_machine on several machines: %s", text)
+	}
+	if _, ok := e.Store.Machine("web-2"); ok {
+		t.Error("web-2 was not removed")
 	}
 }
 

@@ -26,15 +26,15 @@ func init() { Routes = append(Routes, bastionRoutes...) }
 
 var bastionRoutes = []string{
 	"GET /api/v1/ssh", "POST /api/v1/ssh/pause", "POST /api/v1/ssh/resume",
-	"GET /api/v1/machines", "POST /api/v1/machines", "POST /api/v1/machines/import", "GET /api/v1/machines/{name}", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}",
+	"GET /api/v1/machines", "POST /api/v1/machines", "POST /api/v1/machines/import", "POST /api/v1/machines/bulk", "GET /api/v1/machines/{name}", "PATCH /api/v1/machines/{name}", "DELETE /api/v1/machines/{name}",
 	"GET /api/v1/machines/{name}/history", "POST /api/v1/machines/{name}/restore", "PUT /api/v1/machines/{name}/connector",
 	"PUT /api/v1/machines/{name}/accounts/{account}/login", "DELETE /api/v1/machines/{name}/accounts/{account}/login",
 	"POST /api/v1/machines/{name}/check", "POST /api/v1/machines/{name}/setup", "GET /api/v1/machines/{name}/access",
 	"PUT /api/v1/machines/{name}/favourite", "DELETE /api/v1/machines/{name}/favourite",
 	"POST /api/v1/machines/{name}/run", "POST /api/v1/machines/{name}/search",
 	"GET /api/v1/machines/{name}/files/text", "PUT /api/v1/machines/{name}/files/text", "PATCH /api/v1/machines/{name}/files/text",
-	"GET /api/v1/machines/{name}/files", "POST /api/v1/machines/{name}/files",
-	"GET /api/v1/machines/{name}/files/content", "PUT /api/v1/machines/{name}/files/content",
+	"GET /api/v1/machines/{name}/files", "POST /api/v1/machines/{name}/files", "DELETE /api/v1/machines/{name}/files/visits/{visit}",
+	"GET /api/v1/machines/{name}/files/content", "PUT /api/v1/machines/{name}/files/content", "GET /api/v1/machines/{name}/files/archive",
 	"GET /api/v1/machine-groups", "POST /api/v1/machine-groups", "PATCH /api/v1/machine-groups/{id}", "DELETE /api/v1/machine-groups/{id}",
 	"POST /api/v1/machine-groups/{id}/machines",
 	"GET /api/v1/access-rules", "POST /api/v1/access-rules", "GET /api/v1/access-rules/{id}", "PATCH /api/v1/access-rules/{id}",
@@ -53,6 +53,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/machines", s.withPrincipal("status:read|machines:ssh", s.listMachines))
 	mux.Handle("POST /api/v1/machines", s.with("machines:write", s.addMachine))
 	mux.Handle("POST /api/v1/machines/import", s.with("machines:write", s.importMachines))
+	mux.Handle("POST /api/v1/machines/bulk", s.with("machines:write", s.changeMachines))
 	mux.Handle("GET /api/v1/machines/{name}", s.withPrincipal("status:read|machines:ssh", s.getMachine))
 	mux.Handle("PATCH /api/v1/machines/{name}", s.with("machines:write", s.updateMachine))
 	mux.Handle("DELETE /api/v1/machines/{name}", s.with("machines:write", s.removeMachine))
@@ -73,8 +74,10 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.editFile))
 	mux.Handle("GET /api/v1/machines/{name}/files", s.with("machines:ssh", s.listFiles))
 	mux.Handle("POST /api/v1/machines/{name}/files", s.with("machines:ssh", s.changeFiles))
+	mux.Handle("DELETE /api/v1/machines/{name}/files/visits/{visit}", s.with("machines:ssh", s.endFileVisit))
 	mux.Handle("GET /api/v1/machines/{name}/files/content", s.with("machines:ssh", s.downloadFile))
 	mux.Handle("PUT /api/v1/machines/{name}/files/content", s.with("machines:ssh", s.uploadFile))
+	mux.Handle("GET /api/v1/machines/{name}/files/archive", s.with("machines:ssh", s.downloadArchive))
 
 	mux.Handle("GET /api/v1/machine-groups", s.with("status:read|machines:ssh", s.listMachineGroups))
 	mux.Handle("POST /api/v1/machine-groups", s.with("machines:write", s.saveMachineGroup))
@@ -166,8 +169,8 @@ func (s *Server) lastSessions(p store.Principal) map[string]*lastSession {
 }
 
 // machineFilter reads ?group=ID (and the groups under it), ?label=KEY or KEY=VALUE, ?state=connected,
-// disconnected, core or reachable, ?account= (machines the caller may use as this account) and ?q= (a
-// part of the name, address or note).
+// disconnected, core or reachable, ?connectivity=ok, failed or unchecked (its last check), ?account=
+// (machines the caller may use as this account) and ?q= (a part of the name, address or note).
 func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool, error) {
 	q := r.URL.Query()
 	var groups []string
@@ -185,6 +188,10 @@ func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool,
 	default:
 		return nil, errors.New("state is connected, disconnected, core, reachable or favourite")
 	}
+	connectivity := q.Get("connectivity")
+	if !sshgate.ValidConnectivity(connectivity) {
+		return nil, errors.New("connectivity is ok, failed or unchecked")
+	}
 	return func(v sshgate.MachineView) bool {
 		switch {
 		case account != "" && !slices.ContainsFunc(v.Access, func(g store.AccountGrant) bool { return g.Account == account }):
@@ -200,6 +207,8 @@ func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool,
 		case state == "core" && !v.Critical:
 			return false
 		case state == "reachable" && !v.Reachable:
+			return false
+		case !v.ConnectivityIs(connectivity):
 			return false
 		case text != "" && !strings.Contains(v.Name, text) && !strings.Contains(strings.ToLower(v.Address), text) && !strings.Contains(strings.ToLower(v.Note), text):
 			return false
@@ -263,6 +272,21 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request, p store.Pr
 	writeJSON(w, http.StatusOK, map[string]any{"machines": items, "ssh_config": l.SSHConfig, "known_hosts": l.KnownHosts})
 }
 
+// changeMachines makes one change to several machines (groups, labels, or their removal), each checked
+// and recorded as the change to one machine is, and answers what came of each.
+func (s *Server) changeMachines(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in sshgate.MachinesChange
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := s.SSH.ChangeMachines(r.Context(), gateActor(who), in)
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": out})
+}
+
 // machineDetail is one machine: its view, its latest session, how the caller connects to it with its own
 // ssh, and, for whoever may change machines, what the machine needs to trust Beacon.
 type machineDetail struct {
@@ -317,12 +341,35 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request, p store.P
 
 func (s *Server) listFiles(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	q := r.URL.Query()
-	out, err := s.SSH.ListFiles(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("path"))
+	out, err := s.SSH.ListFiles(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("visit"), q.Get("path"))
+	if err == nil && q.Get("count") == "true" { // how much it holds, as the console says before removing it
+		var n int
+		n, out.More, err = s.SSH.CountFiles(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("visit"), out.Path)
+		out.Count = &n
+	}
 	if err != nil {
 		s.gateError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// downloadArchive streams a machine's directory, with all it holds, as a gzipped tar; an error before
+// the first byte is answered as JSON.
+func (s *Server) downloadArchive(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	q := r.URL.Query()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(transferTime))
+	started := false
+	err := s.SSH.DownloadArchive(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("visit"), q.Get("path"), func(name string) {
+		started = true
+		w.Header().Set("Content-Type", "application/gzip")
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+strings.ReplaceAll(name, `"`, "")+`"`)
+		w.WriteHeader(http.StatusOK)
+	}, w)
+	if err != nil && !started {
+		s.gateError(w, err)
+	}
 }
 
 func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
@@ -337,12 +384,20 @@ func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, who bridge.
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
-// downloadFile streams a machine's file; an error before the first byte is answered as JSON.
+// endFileVisit ends the caller's visit of the file manager on a machine, as the console leaves it.
+func (s *Server) endFileVisit(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	s.SSH.EndFileVisit(gateActor(who), r.PathValue("name"), r.PathValue("visit"))
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// downloadFile streams a machine's file, for up to transferTime; an error before the first byte is answered
+// as JSON.
 func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	q := r.URL.Query()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(transferTime))
 	file := q.Get("path")
 	started := false
-	err := s.SSH.DownloadFile(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), file, func(n int64) {
+	err := s.SSH.DownloadFile(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("visit"), file, func(n int64) {
 		started = true
 		w.Header().Set("Content-Type", "application/octet-stream")
 		w.Header().Set("Content-Length", strconv.FormatInt(n, 10))
@@ -355,10 +410,11 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, who bridge
 	}
 }
 
-// uploadFile writes the request's body, at most 1 GiB, to a machine's file.
+// uploadFile writes the request's body, at most 1 GiB, to a machine's file, for up to transferTime.
 func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	q := r.URL.Query()
-	n, err := s.SSH.UploadFile(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("path"), http.MaxBytesReader(w, r.Body, 1<<30))
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(transferTime))
+	n, err := s.SSH.UploadFile(r.Context(), gateActor(who), r.PathValue("name"), q.Get("account"), q.Get("visit"), q.Get("path"), http.MaxBytesReader(w, r.Body, 1<<30))
 	if err != nil {
 		s.gateError(w, err)
 		return
@@ -843,10 +899,10 @@ func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store
 		rows := make([][]string, 0, len(out))
 		for _, x := range out {
 			rows = append(rows, []string{strconv.FormatUint(x.Seq, 10), csvTime(x.Time), x.Actor, x.Person, x.Agent, x.Principal, x.Via,
-				x.Machine, x.Account, x.Operation, x.Path, x.To, strconv.FormatInt(x.Size, 10), x.Result, x.Error, x.Protocol, x.Session})
+				x.Machine, x.Account, x.Operation, x.Path, x.To, strconv.FormatInt(x.Size, 10), x.Result, x.Error, x.Protocol, x.Session, x.Mode})
 		}
 		writeCSV(w, "file-transfers", []string{"seq", "time", "actor", "person", "agent", "principal", "via", "machine", "account",
-			"operation", "path", "to", "size", "result", "error", "protocol", "session"}, rows, total, start+len(out) < total)
+			"operation", "path", "to", "size", "result", "error", "protocol", "session", "mode"}, rows, total, start+len(out) < total)
 		return
 	}
 	out, total, err := s.SSH.TransferRecords(p, f)

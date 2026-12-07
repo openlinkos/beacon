@@ -81,5 +81,9 @@ func terminalText(t *store.TerminalPrefs) string {
 	if v.Theme != "" {
 		theme = v.Theme
 	}
-	return "font size " + size + ", font " + family + ", theme " + theme
+	out := "font size " + size + ", font " + family + ", theme " + theme
+	if v.CopyOnSelect {
+		out += ", copy on select"
+	}
+	return out
 }

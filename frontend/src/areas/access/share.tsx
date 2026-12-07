@@ -312,7 +312,7 @@ export function JoinSessionPage({ id, share }: { id: string; share: string }) {
         <p className="share-present muted-text"><Icon name="users" size="xs" /> {t('In the session: {names}', { names: (event.participants ?? []).map(p => p.name).join(', ') })}</p>
       )}
       <div className="terminal-stage watch">
-        <Terminal machine={s?.machine ?? ''} join={join} csrf={csrf()} fontSize={prefs.font_size || undefined} fontFamily={prefs.font_family} theme={prefs.theme}
+        <Terminal machine={s?.machine ?? ''} join={join} csrf={csrf()} fontSize={prefs.font_size || undefined} fontFamily={prefs.font_family} theme={prefs.theme} copyOnSelect={prefs.copy_on_select}
           label={t('Shared session {id}', { id })} failedText={t('The session is not open, or you may not join it.')} onEvent={setEvent} />
       </div>
     </div>

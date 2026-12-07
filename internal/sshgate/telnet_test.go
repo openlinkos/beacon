@@ -725,7 +725,7 @@ func TestTelnetRefused(t *testing.T) {
 	refused("edit_file", err)
 	_, err = e.g.SearchFiles(ctx, agent, "switch-1", SearchInput{Directory: "/etc", Query: "x"})
 	refused("search_files", err)
-	_, err = e.g.ListFiles(ctx, consoleAlice, "switch-1", "", "/")
+	_, err = e.g.ListFiles(ctx, consoleAlice, "switch-1", "", "", "/")
 	refused("the file manager", err)
 	_, err = e.g.SetupMachine(ctx, consoleAlice, "switch-1", SetupInput{Username: "root", Password: "x"})
 	refused("setting it up", err)

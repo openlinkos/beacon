@@ -413,7 +413,7 @@ func (g *Gate) InterruptJobs() {
 }
 
 // ErrorCode is the stable code of an error of the channel, as the API answers it: for a job's
-// machine that was refused.
+// machine that was refused, or one of several changed at once.
 func ErrorCode(err error) string {
 	for _, e := range []struct {
 		err  error
@@ -424,7 +424,7 @@ func ErrorCode(err error) string {
 		{ErrRecordingLimit, "ssh.recording_limit"}, {ErrEvidenceUnavailable, "ssh.evidence_unavailable"},
 		{ErrRecordingFailed, "ssh.evidence_unavailable"}, {ErrTerminated, "session.terminated"}, {ErrStandby, "ssh.standby"},
 		{ErrMachineChanged, "machine.changed"}, {ErrBadInput, "bad_input"}, {ErrExists, "machine.exists"}, {ErrAlias, "machine.alias"},
-		{ErrTelnet, "machine.telnet"}, {ErrTelnetSignIn, "machine.telnet_sign_in"},
+		{ErrTelnet, "machine.telnet"}, {ErrTelnetSignIn, "machine.telnet_sign_in"}, {ErrGatewayInUse, "machine.gateway_in_use"},
 	} {
 		if errors.Is(err, e.err) {
 			return e.code

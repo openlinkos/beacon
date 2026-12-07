@@ -413,13 +413,18 @@ func (g *Gate) TransferRecords(p store.Principal, f store.RecordFilter) ([]store
 const maxSessionCommands = 1000
 
 // SessionCommands lists a session's commands as p may see them: a shell's from its transcript, with
-// where each starts in the recording and how it ended; a command's own; a forward's SQL statements.
+// where each starts in the recording and how it ended; a command's own; a forward's SQL statements. Each
+// names its command record (Record), whose output GET /api/v1/commands/{seq}/output reads, when it has
+// one.
 func (g *Gate) SessionCommands(ctx context.Context, p store.Principal, id string) ([]Command, error) {
 	r, err := g.sessionRecordFor(p, id)
 	if err != nil {
 		return nil, err
 	}
 	t := g.transcript(ctx, r, "")
+	recs, _, _ := g.d.Store.CommandRecordsOn(store.RecordFilter{Machine: r.Machine, From: r.Started, Limit: maxSessionCommands, To: endOr(r.Ended)}, nil)
+	recs = slices.DeleteFunc(recs, func(c store.CommandRecord) bool { return c.Session != id })
+	slices.Reverse(recs) // oldest first, as the commands are
 	out := []Command{}
 	switch {
 	case len(t.Commands) > 0:
@@ -440,25 +445,32 @@ func (g *Gate) SessionCommands(ctx context.Context, p store.Principal, id string
 	// A shell without the integration: the lines typed, as recorded. A forward: the statements sent through
 	// it to a database.
 	if len(out) == 0 && (r.Kind == "shell" || r.Kind == "forward") {
-		f := store.RecordFilter{Machine: r.Machine, From: r.Started, Limit: maxSessionCommands, To: endOr(r.Ended)}
-		if r.Kind == "forward" {
-			f.Kind = store.KindSQL
-		}
-		recs, _, _ := g.d.Store.CommandRecordsOn(f, nil)
 		for _, c := range recs {
-			if c.Session == id {
-				cmd := Command{Command: c.Command, Exit: c.Exit, Started: c.Time, Offset: c.Offset, Risk: c.Risk}
-				if c.Principal != r.Principal { // typed by someone who joined it through a share
-					cmd.By = c.Actor
-				}
-				if c.Kind == store.KindSQL {
-					cmd.Kind, cmd.Database, cmd.DatabaseUser, cmd.Prepared = c.Kind, c.Database, c.DatabaseUser, c.Prepared
-				}
-				out = append(out, cmd)
+			if r.Kind == "forward" && c.Kind != store.KindSQL {
+				continue
+			}
+			cmd := Command{Command: c.Command, Exit: c.Exit, Started: c.Time, Offset: c.Offset, Risk: c.Risk, Record: c.Seq}
+			if c.Principal != r.Principal { // typed by someone who joined it through a share
+				cmd.By = c.Actor
+			}
+			if c.Kind == store.KindSQL {
+				cmd.Kind, cmd.Database, cmd.DatabaseUser, cmd.Prepared = c.Kind, c.Database, c.DatabaseUser, c.Prepared
+			}
+			out = append(out, cmd)
+		}
+		// those of the same moment stay in the order they came
+		slices.SortStableFunc(out, func(a, b Command) int { return a.Started.Compare(b.Started) })
+		return out, nil
+	}
+	// the transcript's commands and the records were written of the same commands, in the same order
+	used := make([]bool, len(recs))
+	for i := range out {
+		for j, c := range recs {
+			if !used[j] && c.Command == short(out[i].Command, 4000) {
+				out[i].Record, used[j] = c.Seq, true
+				break
 			}
 		}
-		slices.Reverse(out) // oldest first, so that those of the same moment stay in the order they came
-		slices.SortStableFunc(out, func(a, b Command) int { return a.Started.Compare(b.Started) })
 	}
 	return out, nil
 }

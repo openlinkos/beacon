@@ -210,6 +210,9 @@ type Command struct {
 	Database     string `json:"database,omitempty"`
 	DatabaseUser string `json:"database_user,omitempty"`
 	Prepared     bool   `json:"prepared,omitempty"`
+	// Record is the command's command record (its seq), whose output GET /api/v1/commands/{seq}/output reads; set
+	// where a session's commands are listed (SessionCommands).
+	Record uint64 `json:"record,omitempty"`
 }
 
 // maxText caps the text a transcript keeps of one stream or one command's output.

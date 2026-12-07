@@ -42,6 +42,78 @@ func bastionSetup(t *testing.T) (*testutil.Env, client, *sshgate.Gate) {
 	return e, client{t, srv}, gate
 }
 
+// TestMachineConnectivity checks that each machine's last check is in the list, and filters it.
+func TestMachineConnectivity(t *testing.T) {
+	e, c, gate := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh")
+	if code, out := c.do("GET", "/api/v1/machines?connectivity=unchecked", op, ""); code != 200 || len(out["machines"].([]any)) != 2 {
+		t.Fatalf("never checked: %d %v", code, out)
+	}
+	gate.CheckConnectivity(t.Context()) // neither has a host key pinned
+	code, out := c.do("GET", "/api/v1/machines?connectivity=failed", op, "")
+	ms, _ := out["machines"].([]any)
+	if code != 200 || len(ms) != 2 {
+		t.Fatalf("failing: %d %v", code, out)
+	}
+	if got := ms[0].(map[string]any)["connectivity"].(map[string]any); got["status"] != "host_key_unavailable" || got["checked_at"] == "" {
+		t.Errorf("a machine's connectivity: %v", got)
+	}
+	if code, out := c.do("GET", "/api/v1/machines?connectivity=ok", op, ""); code != 200 || len(out["machines"].([]any)) != 0 {
+		t.Errorf("ready: %d %v", code, out)
+	}
+	if code, out := c.do("GET", "/api/v1/machines?connectivity=sometimes", op, ""); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("a filter that is none: %d %v", code, out)
+	}
+}
+
+// TestChangeMachinesRoute checks one change to several machines: what came of each, the core machine
+// refused to whoever is not an owner while the other changes.
+func TestChangeMachinesRoute(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
+	reader := e.Token(t, "reader", "status:read", "machines:ssh")
+	body := `{"machines": ["web", "db"], "set_labels": {"team": "ops"}, "remove_labels": ["env"]}`
+	if code, _ := c.do("POST", "/api/v1/machines/bulk", reader, body); code != 403 {
+		t.Errorf("without machines:write: %d", code)
+	}
+	code, out := c.do("POST", "/api/v1/machines/bulk", op, body)
+	results, _ := out["results"].([]any)
+	if code != 200 || len(results) != 2 {
+		t.Fatalf("bulk change: %d %v", code, out)
+	}
+	db, web := results[0].(map[string]any), results[1].(map[string]any)
+	if db["ok"] != false || db["code"] != "machine.forbidden" || web["ok"] != true || web["changed"] != true {
+		t.Errorf("results: %v", results)
+	}
+	if m, _ := e.Store.Machine("web"); m.Labels["team"] != "ops" || m.Labels["env"] != "" {
+		t.Errorf("web's labels: %v", m.Labels)
+	}
+	if code, out := c.do("POST", "/api/v1/machines/bulk", op, `{"machines": ["web"], "add_groups": ["nowhere"]}`); code != 404 || out["code"] != "group.not_found" {
+		t.Errorf("a group that is none: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/machines/bulk", op, `{"machines": ["web"]}`); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("no change: %d %v", code, out)
+	}
+}
+
+// TestFileManagerRoutesRefuse checks what the file manager's routes refuse before reaching the machine,
+// and that an archive that cannot start is answered as JSON.
+func TestFileManagerRoutesRefuse(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh")
+	for _, body := range []string{`{"op": "chmod", "path": "/srv/a", "mode": "999"}`, `{"op": "zap", "path": "/srv/a"}`, `{"op": "chmod", "path": "srv/a", "mode": "644"}`} {
+		if code, out := c.do("POST", "/api/v1/machines/web/files", op, body); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("%s: %d %v", body, code, out)
+		}
+	}
+	if code, out := c.do("GET", "/api/v1/machines/web/files/archive?path=/srv", op, ""); code != 503 || out["code"] != "machine.unreachable" {
+		t.Errorf("an archive of a machine that does not answer: %d %v", code, out)
+	}
+	if code, _ := c.do("DELETE", "/api/v1/machines/web/files/visits/v-0123456789", op, ""); code != 204 {
+		t.Errorf("ending a visit that is not open: %d", code)
+	}
+}
+
 func TestBastionRoutes(t *testing.T) {
 	e, c, gate := bastionSetup(t)
 	reader := e.Token(t, "reader", "status:read", "sessions:read")

@@ -293,6 +293,11 @@ func TestForwardRecordsPostgres(t *testing.T) {
 	if err != nil || len(cmds) != 3 || cmds[0].Command != "SELECT 1;" || cmds[1].Kind != store.KindSQL || cmds[1].Database != "appdb" || !cmds[1].Prepared {
 		t.Fatalf("the session's commands: %+v %v", cmds, err)
 	}
+	for i := range cmds {
+		if cmds[i].Record != stmts[i].Seq {
+			t.Errorf("statement %d names record %d, not %d", i, cmds[i].Record, stmts[i].Seq)
+		}
+	}
 	// searched like any command
 	if found, _, _ := e.st.CommandRecords(store.RecordFilter{Search: "FROM orders"}); len(found) != 1 || found[0].Kind != store.KindSQL {
 		t.Errorf("search: %+v", found)

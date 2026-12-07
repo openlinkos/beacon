@@ -925,6 +925,12 @@ components:
         connector: {type: boolean, description: The machine connects out to the channel (ssh -R) rather than being dialled; only on such machines}
         connected: {type: boolean, description: Whether the connector is connected right now; only on connector machines}
         connected_since: {type: string, format: date-time}
+        connectivity:
+          type: object
+          description: "Its last check of SSH (a Telnet device's: whether it answered), by Beacon every five minutes or so, or by someone's Check SSH; left out until it is first checked. Opens no session"
+          properties:
+            status: {type: string, description: "ready, or where the check stopped, as POST /machines/{name}/check answers"}
+            checked_at: {type: string, format: date-time}
     MachineHistory:
       type: object
       required: [version, revisions]
@@ -1109,9 +1115,10 @@ components:
         via: {type: string}
         machine: {type: string}
         account: {type: string}
-        operation: {type: string, enum: [upload, download, remove, rename, mkdir, rmdir]}
+        operation: {type: string, enum: [upload, download, remove, rename, mkdir, rmdir, chmod]}
         path: {type: string}
         to: {type: string, description: A rename's new path}
+        mode: {type: string, description: "A chmod's new permissions, in octal: 0755"}
         size: {type: integer, description: Bytes moved, as far as they went}
         result: {type: string, enum: [ok, failed, denied]}
         error: {type: string}
@@ -1793,6 +1800,7 @@ components:
         font_size: {type: integer, minimum: 0, maximum: 24, description: "In pixels, 10 to 24; 0 or absent: 13"}
         font_family: {type: string, enum: ["", jetbrains-mono, fira-code, source-code-pro, cascadia-mono, menlo, consolas, dejavu-sans-mono]}
         theme: {type: string, enum: ["", dark, light, solarized-dark, solarized-light, high-contrast]}
+        copy_on_select: {type: boolean, description: "Copy what is selected in the terminal to the clipboard, and paste with a right click; off by default"}
     Transcript:
       allOf:
         - {$ref: "#/components/schemas/Session"}
@@ -3030,6 +3038,11 @@ components:
       description: "With format=csv: true when more rows match than the file holds, because the cap of 10,000 or the limit cut it"
       schema: {type: boolean}
   parameters:
+    FileVisit:
+      name: visit
+      in: query
+      description: "A visit of the file manager, which the console names (8 to 64 letters, digits, dashes and underscores) when it opens on a machine as an account: its operations share one connection and one session"
+      schema: {type: string}
     Note:
       name: note
       in: query
@@ -5126,6 +5139,7 @@ paths:
         - {name: group, in: query, schema: {type: string}, description: A machine group's ID; the groups under it count}
         - {name: label, in: query, schema: {type: string}, description: "KEY or KEY=VALUE"}
         - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, core, reachable, favourite]}, description: "favourite: the machines the person asking starred"}
+        - {name: connectivity, in: query, schema: {type: string, enum: [ok, failed, unchecked]}, description: "By the last check of their SSH: ready, not ready, or never checked"}
         - {name: account, in: query, schema: {type: string}, description: "The machines the caller may use as this account; an Ansible inventory then signs in as account@machine"}
         - {name: q, in: query, schema: {type: string}, description: A part of the name, address or note}
         - {name: format, in: query, schema: {type: string, enum: [json, ansible], default: json}, description: "ansible: an Ansible inventory instead of JSON"}
@@ -5552,6 +5566,7 @@ paths:
                         database: {type: string}
                         database_user: {type: string}
                         prepared: {type: boolean}
+                        record: {type: integer, description: "Its command record's seq, whose output GET /commands/{seq}/output reads; left out for a command that has none"}
         default: {$ref: "#/components/responses/Error"}
   /sessions/{id}/transfers:
     get:
@@ -6233,11 +6248,13 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: List a directory on a machine (the file manager)
-      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Over SFTP to the machine, a session of its own."
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Over SFTP to the machine: the operations of one visit (the same visit) share one connection and one session, of kind sftp and command file manager, which ends when the visit is ended (DELETE /machines/{name}/files/visits/{visit}), after five minutes with nothing asked of it, or as any session ends; without a visit, a session of its own. Each operation is checked against the access rules as it starts."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: path, in: query, schema: {type: string}, description: "None: the account's home"}
         - {name: account, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/FileVisit"}
+        - {name: count, in: query, schema: {type: boolean}, description: "Also count what the directory holds at every depth (count, at most 10,000; more when it holds more), as the console says before removing it"}
       responses:
         "200":
           description: The directory, directories first
@@ -6250,6 +6267,8 @@ paths:
                   account: {type: string}
                   path: {type: string}
                   session: {type: string}
+                  count: {type: integer, description: "With count: the entries it holds at every depth, at most 10,000"}
+                  more: {type: boolean, description: "With count: it holds more than 10,000"}
                   entries:
                     type: array
                     items:
@@ -6263,8 +6282,8 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Machines & SSH]
-      summary: Make a directory, rename or remove (the file manager)
-      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Recorded as a file transfer."
+      summary: Make a directory, rename or move, remove, or change permissions (the file manager)
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Recorded as a file transfer: mkdir, rename (to: an absolute path, in any directory), chmod (mode), remove (a file or an empty directory; with recursive, a directory with all it holds, up to 10,000 entries, each file a remove and each directory an rmdir on record, what it holds first; what could not be removed stays, and the error says how many)."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -6276,16 +6295,46 @@ paths:
               additionalProperties: false
               required: [op, path]
               properties:
-                op: {type: string, enum: [mkdir, rename, remove]}
+                op: {type: string, enum: [mkdir, rename, remove, chmod]}
                 path: {type: string}
                 to: {type: string}
+                mode: {type: string, description: "chmod: the permissions in octal, 0 to 7777: 0755"}
+                recursive: {type: boolean, description: "remove: a directory with all it holds"}
                 account: {type: string}
+                visit: {type: string, description: "The visit of the file manager it is part of, as for listing"}
       responses:
         "200":
           description: Done
           content:
             application/json:
               schema: {type: object, properties: {ok: {type: boolean}}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/files/archive:
+    get:
+      tags: [Machines & SSH]
+      summary: Download a directory of a machine as a gzipped tar (the file manager)
+      description: "Scope: machines:ssh, and an access rule that gives the machine as the account. Streamed by Beacon over SFTP: the directory with its files, directories and links, their permissions and times, named after it (logs.tar.gz). Each file in it is recorded as a download, as an SFTP client's recursive get would be; one that cannot be read is left out, its transfer failed. A directory holding more than 10,000 entries is refused (bad_input) before anything is sent."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: path, in: query, required: true, schema: {type: string}}
+        - {name: account, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/FileVisit"}
+      responses:
+        "200":
+          description: The archive
+          content:
+            application/gzip: {}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/files/visits/{visit}:
+    delete:
+      tags: [Machines & SSH]
+      summary: End a visit of the file manager
+      description: "Scope: machines:ssh. Closes the caller's own visit of the file manager on the machine, as the console does when the person leaves it: its connection closes and its session ends. A visit that is not open, or not the caller's, is left alone."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: visit, in: path, required: true, schema: {type: string}}
+      responses:
+        "204": {description: Ended, or not open}
         default: {$ref: "#/components/responses/Error"}
   /machines/{name}/files/content:
     get:
@@ -6296,6 +6345,7 @@ paths:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: path, in: query, required: true, schema: {type: string}}
         - {name: account, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/FileVisit"}
       responses:
         "200":
           description: The file
@@ -6310,6 +6360,7 @@ paths:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: path, in: query, required: true, schema: {type: string}}
         - {name: account, in: query, schema: {type: string}}
+        - {$ref: "#/components/parameters/FileVisit"}
       requestBody:
         required: true
         content:
@@ -6320,6 +6371,45 @@ paths:
           content:
             application/json:
               schema: {type: object, properties: {path: {type: string}, bytes: {type: integer}}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/bulk:
+    post:
+      tags: [Machines & SSH]
+      summary: Change several machines at once
+      description: "Scope: machines:write, with access to all machines. One change to each machine named, in turn: put them in groups or take them out (add_groups, remove_groups), give or take labels (set_labels, remove_labels; their other labels stay), or remove them (remove, alone). Each machine is checked exactly as the change to one machine is (only an owner changes a core machine) and recorded as its own: a new version of its settings with its audit entry, or its removal's; one refused, or changed by someone else meanwhile (machine.changed), says why in its result while the others go on. A machine already as asked is left as it is. The alert chat hears of the change once. group.not_found for a group that is none."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [machines]
+              properties:
+                machines: {type: array, items: {type: string}, minItems: 1, maxItems: 500}
+                add_groups: {type: array, items: {type: string}, description: Machine group IDs}
+                remove_groups: {type: array, items: {type: string}}
+                set_labels: {type: object, additionalProperties: {type: string}}
+                remove_labels: {type: array, items: {type: string}, description: Label keys}
+                remove: {type: boolean}
+      responses:
+        "200":
+          description: What came of each machine, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        machine: {type: string}
+                        ok: {type: boolean}
+                        changed: {type: boolean, description: Its settings changed, or it was removed}
+                        error: {type: string}
+                        code: {type: string, description: "The error's stable code: machine.forbidden, machine.changed, machine.not_found, machine.gateway_in_use, bad_input and the like"}
         default: {$ref: "#/components/responses/Error"}
   /machines/import:
     post:
