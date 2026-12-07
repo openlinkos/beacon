@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-cc83a030
+sourceHash: sha256-44123a94
 ---
 
 # 系统设置
@@ -171,8 +171,10 @@ Beacon 自己发的邮件（[邮件](../guide/people.md#email)）：所有者选
 | `feishu.callback` | `websocket` 或 `http` | `websocket` | 按钮回调怎么到达：飞书长连接，或 POST 到 `/hooks/feishu` |
 | `secrets.feishu_verification_token`、`secrets.feishu_encrypt_key` | 密钥 | — | Verification Token 和 Encrypt Key；`feishu.callback` 为 `http` 时两项必填 |
 | `feishu.chat_id` | 字符串 | 配了应用即必填 | 告警卡片发到的群 |
-| `feishu.on_call` | 列表 | 配了应用即必填 | 只有他们能在卡片上操作，加急也是加给他们 |
-| `feishu.on_call.open_id` | 字符串 | — | 某个人的 `ou_…` id |
+| `feishu.on_call` | 列表 | 配了应用即必填 | 值班人员：只有他们能在聊天里处理告警，包括卡片，以及开启了聊天内操作的 Telegram 和 Slack 渠道上的按钮（[在聊天里处理告警](../guide/monitoring.md#chat-actions)）；应用的加急也是加给他们。每人要有姓名，以及下面三种 id 中的至少一种；使用应用时，至少一人要有 open id |
+| `feishu.on_call.open_id` | 字符串 | — | 某个人在飞书应用里的 `ou_…` id |
+| `feishu.on_call.telegram_id` | 字符串 | — | 他的 Telegram 用户 id，一串数字 |
+| `feishu.on_call.slack_id` | 字符串 | — | 他的 Slack 成员 id（`U…` 或 `W…`） |
 | `feishu.on_call.name` | 字符串 | — | 姓名，显示在卡片上 |
 | `feishu.monthly_budget` | 整数 | `10000` | 应用每月的 API 调用数，飞书免费版的额度。至少 100 |
 | `secrets.feishu_webhook_url`、`secrets.feishu_webhook_secret` | 密钥 | — | 群机器人 Webhook 地址与可选签名密钥 |
@@ -189,7 +191,7 @@ Beacon 自己发的邮件（[邮件](../guide/people.md#email)）：所有者选
 
 ## Slack
 
-同样会用这项设置建一个 `slack` 类型的通知渠道，这项设置还在时它保持安静。这项密钥在 `alerting` 分区，控制台的表单里没有：新的 Slack 目的地用通知渠道。
+同样会用这项设置建一个 `slack` 类型的通知渠道，这项设置还在时它保持安静。这项密钥在 `alerting` 分区，控制台的表单里没有：新的 Slack 目的地用通知渠道。值班人员在 Slack 里点的按钮，以及它需要的机器人令牌和应用级令牌，也属于通知渠道，Telegram 的按钮也一样：渠道的设置 `actions`，以及密钥 `bot_token` 和 `app_token`（[在聊天里处理告警](../guide/monitoring.md#chat-actions)）。
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |

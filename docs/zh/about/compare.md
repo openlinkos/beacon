@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2ad01dbe
+sourceHash: sha256-42321612
 ---
 
 # 与同类产品对比
@@ -369,6 +369,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 - **多个检测点，还有原因。** 监控项从你选的检测点检测。至少两个检测点失败、且占正在上报的检测点的一半以上，或者唯一在上报的检测点失败时，它才算故障；所以多个检测点里有一个网络不好，不会吵醒任何人。每次失败的检测都留下原因：`dns`、`connect`、`tls`、`timeout`、`http_status`、`keyword` 等。Uptime Kuma 只从它运行的那一个地方检测（[监控什么时候算故障](../guide/monitoring.md#evaluation)、[检测为什么失败](../guide/monitoring.md#reasons)）。
 - **能用密钥，看不到它。** 对 API 凭据有 `use` 授权的 Agent，经 Beacon 发出请求。Beacon 把密钥放进请求头，再从响应里去掉（[Agent：能用，看不到](../guide/vault.md#agents)）。
 - **一条时间线。** 一次调用 `get_alert`，按时间顺序返回告警及各检测点的结果、它之前的变更、被叫醒的 Agent、它的机器上的会话和命令，以及人和 Agent 留下的备注（[证据](../guide/on-call.md#the-evidence)）。
+- **在聊天里处理告警。** 值班人员用飞书、Telegram 或 Slack 里告警消息上的按钮认领和静默告警，Beacon 不需要公网地址就能收到，别人点了没用：每次点击都会核对是不是值班人员，并连同点击的人记入审计日志。Uptime Kuma 的通知只负责告知（[在聊天里处理告警](../guide/monitoring.md#chat-actions)）。
 
 ## 已知差距 {#known-gaps}
 
@@ -397,7 +398,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | --- | --- | --- |
 | 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance`、`TestClearStats` |
 | 真实浏览器里的页面 | `internal/probe`（`browser.go`、`cdp.go`）、`internal/wsconn`（`client.go`）、`internal/gateway`（`screenshots.go`）、`internal/bridge`（`screenshots.go`） | `TestBrowserChecks`、`TestBrowserWithChromium`（机器上有 Chromium 时）、`TestScreenshots`、`TestScreenshotEvidence`、`TestMonitorScreenshotTool` |
-| 通知渠道 | `internal/channels` | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery` |
+| 通知渠道 | `internal/channels`、`internal/telegram`、`internal/slack`、`internal/bridge`（`chat_actions.go`） | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery`、`TestTelegramPressAcknowledgesForThePersonOnCall`、`TestTelegramWebhookIsReportedNotRemoved`、`TestSlackPressOverSocketMode`、`TestOnlyTheLeaderReceivesPresses`、`TestChatActionAcknowledgesForThePersonOnCall` |
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |
 | 登录：邮箱验证码 | `internal/api`、`internal/store` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
