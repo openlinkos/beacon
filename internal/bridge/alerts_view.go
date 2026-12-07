@@ -3,7 +3,6 @@ package bridge
 import (
 	"context"
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -149,16 +148,7 @@ func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before,
 // silenceCovers reports whether every matcher of a silence matches the labels, as the router matches
 // them.
 func silenceCovers(s alertmanager.Silence, labels map[string]string) bool {
-	for _, m := range s.Matchers {
-		v := labels[m.Name]
-		ok := v == m.Value
-		if m.IsRegex {
-			re, err := regexp.Compile("^(?:" + m.Value + ")$")
-			ok = err == nil && re.MatchString(v)
-		}
-		if ok != m.IsEqual {
-			return false
-		}
-	}
-	return len(s.Matchers) > 0
+	return len(s.Matchers) > 0 && !slices.ContainsFunc(s.Matchers, func(m alertmanager.Matcher) bool {
+		return !store.Matcher(m).Matches(labels[m.Name])
+	})
 }

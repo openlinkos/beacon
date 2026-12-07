@@ -1,7 +1,6 @@
 package status
 
 import (
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -264,12 +263,7 @@ func coversService(s store.SilenceRecord, svc string) bool {
 			continue
 		}
 		n++
-		ok := m.Value == svc
-		if m.IsRegex {
-			re, err := regexp.Compile("^(?:" + m.Value + ")$")
-			ok = err == nil && re.MatchString(svc)
-		}
-		if ok != m.IsEqual {
+		if !m.Matches(svc) {
 			return false
 		}
 	}

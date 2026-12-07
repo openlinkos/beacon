@@ -956,6 +956,16 @@ type Matcher struct {
 	IsEqual bool   `json:"isEqual"`
 }
 
+// Matches reports whether a label's value v matches m.
+func (m Matcher) Matches(v string) bool {
+	ok := v == m.Value
+	if m.IsRegex {
+		re, err := regexp.Compile("^(?:" + m.Value + ")$")
+		ok = err == nil && re.MatchString(v)
+	}
+	return ok == m.IsEqual
+}
+
 // SilenceRecord is a silence: alerts matching every matcher are not delivered between StartsAt and EndsAt.
 type SilenceRecord struct {
 	ID        string    `json:"id"`
@@ -967,6 +977,17 @@ type SilenceRecord struct {
 	// ByAgent marks a silence that is not a person's (an agent's or a token's, PausesPeople): it is kept
 	// and listed, but it mutes nothing, so that people are still notified of what it matches.
 	ByAgent bool `json:"byAgent,omitempty"`
+}
+
+// Covers reports whether every matcher of s matches labels, as the router decides; a silence without
+// matchers covers nothing.
+func (s SilenceRecord) Covers(labels map[string]string) bool {
+	for _, m := range s.Matchers {
+		if !m.Matches(labels[m.Name]) {
+			return false
+		}
+	}
+	return len(s.Matchers) > 0
 }
 
 // keepSilences is how long an ended silence stays listed.
