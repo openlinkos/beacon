@@ -70,6 +70,12 @@ type env struct {
 	deps    Deps      // what the gateway was built with
 }
 
+// Handler builds the gateway's router.
+func Handler(d Deps) http.Handler {
+	_, h := New(d)
+	return h
+}
+
 func newEnv(t *testing.T, withAM bool) *env {
 	t.Helper()
 	d := t.TempDir()
