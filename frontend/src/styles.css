@@ -875,20 +875,7 @@ main {
   white-space: nowrap;
 }
 
-/* Empty & Skeleton */
-.empty {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  padding: 20px 18px;
-  border-radius: var(--radius-md);
-  border: 1px dashed var(--border-strong);
-  background: var(--surface-subtle);
-  color: var(--muted);
-  font-size: 13.5px;
-}
-
+/* Skeleton */
 @keyframes shimmer {
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
@@ -949,34 +936,6 @@ main {
   font-size: 15.5px;
   font-weight: 630;
   letter-spacing: -0.01em;
-}
-
-.waiting{
-  font-size: 11.5px;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  font-weight: 540;
-}
-
-.waiting {
-  background: var(--warning-soft);
-  color: var(--warning);
-}
-
-.notification {
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--surface-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12.5px;
-}
-
-.notification p {
-  margin: 0;
-  color: var(--muted);
 }
 
 .search-input-wrap {
@@ -1094,8 +1053,8 @@ main {
   background: var(--surface-hover);
 }
 
-/* Filter Dialog & Command Palette */
-dialog.filters, dialog.palette {
+/* Command Palette */
+dialog.palette {
   padding: 0;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-lg);
@@ -1108,71 +1067,6 @@ dialog.filters, dialog.palette {
 dialog::backdrop {
   background: rgba(8, 12, 20, 0.56);
   backdrop-filter: blur(4px);
-}
-
-dialog.filters {
-  width: min(440px, calc(100vw - 32px));
-  max-height: 82vh;
-  overflow-y: auto;
-}
-
-dialog.filters header {
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-dialog.filters header h2 {
-  margin: 0;
-  font-size: 15px;
-}
-
-dialog.filters section {
-  padding: 14px 18px;
-  border-bottom: 1px solid var(--border);
-}
-
-dialog.filters section:last-child {
-  border-bottom: 0;
-}
-
-dialog.filters h3 {
-  margin: 0 0 8px;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--muted);
-}
-
-dialog.filters ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-dialog.filters li a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 7px 10px;
-  border-radius: var(--radius-sm);
-  color: var(--ink-2);
-}
-
-dialog.filters li a:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-}
-
-dialog.filters li a[aria-current='true'] {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 560;
 }
 
 dialog.palette {
@@ -1243,70 +1137,6 @@ dialog.palette {
   margin: 0;
   padding: 20px;
   text-align: center;
-  color: var(--muted);
-}
-
-.response {
-  position: sticky;
-  top: calc(var(--topbar-h) + 18px);
-  padding: 18px 20px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.response p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.timeline {
-  position: relative;
-  list-style: none;
-  margin: 0;
-  padding: 0 0 0 22px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.timeline::before {
-  content: '';
-  position: absolute;
-  left: 6px;
-  top: 6px;
-  bottom: 6px;
-  width: 2px;
-  background: var(--border);
-}
-
-.timeline li {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.timeline li::before {
-  content: '';
-  position: absolute;
-  left: -20px;
-  top: 6px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--surface);
-  border: 2px solid var(--accent);
-}
-
-.timeline time {
-  font-size: 11.5px;
-  font-family: var(--font-mono);
   color: var(--muted);
 }
 
@@ -1548,10 +1378,6 @@ fieldset legend {
   display: flex;
   flex-direction: column;
   gap: 14px;
-}
-
-details.standalone {
-  margin-bottom: 16px;
 }
 
 details summary {
@@ -1803,12 +1629,6 @@ details[open] > summary {
 }
 
 /* Responsive Breakpoints */
-@media (max-width: 1120px) {
-  .response {
-    position: static;
-  }
-}
-
 @media (max-width: 920px) {
   .app-frame {
     grid-template-columns: 1fr;
@@ -2485,10 +2305,6 @@ nav.topbar-crumb a:hover {
   margin-top: 4px;
   font-size: 12px;
   color: var(--muted);
-}
-
-code.fingerprint {
-  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1120px) {
