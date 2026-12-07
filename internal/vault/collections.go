@@ -2,6 +2,7 @@ package vault
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -49,12 +50,31 @@ type CollectionView struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// CollectionInput creates or changes a collection. Members, when given, replace the members.
+// CollectionInput creates or changes a collection. Members, when given, replace the members. A new name
+// with RenameNested renames the collections nested under the old one, as Bitwarden nests them by name,
+// those the caller manages: renaming Ops to Operations makes Ops/Databases Operations/Databases.
 type CollectionInput struct {
-	Name        *string   `json:"name,omitempty"`
-	Description *string   `json:"description,omitempty"`
-	Members     *[]Member `json:"members,omitempty"`
-	Revision    int64     `json:"revision,omitempty"`
+	Name         *string   `json:"name,omitempty"`
+	Description  *string   `json:"description,omitempty"`
+	Members      *[]Member `json:"members,omitempty"`
+	RenameNested bool      `json:"rename_nested,omitempty"`
+	Revision     int64     `json:"revision,omitempty"`
+}
+
+// nestedUnder names the collections w sees that are nested under collection id by name: "Ops/Databases"
+// and "Ops/Web/Prod" under "Ops". A parent's permission gives nothing in them; each keeps its own.
+func (st *state) nestedUnder(w who, id string) map[string]bool {
+	out := map[string]bool{}
+	parent := st.colls[id]
+	if parent == nil {
+		return out
+	}
+	for _, c := range st.colls {
+		if c.ID != id && strings.HasPrefix(c.Name, parent.Name+"/") && st.collAccess(w, c.ID).sees() {
+			out[c.ID] = true
+		}
+	}
+	return out
 }
 
 func (st *state) collView(w who, c *Collection) CollectionView {
@@ -234,6 +254,11 @@ func (s *Service) UpdateCollection(ctx context.Context, p store.Principal, via, 
 			c.Members = members
 			detail += ": " + memberWords(members)
 		}
+		if in.RenameNested && c.Name != old.Name {
+			if err := st.renameNested(w, via, id, c.Name); err != nil {
+				return err
+			}
+		}
 		c.Version++
 		c.Updated = st.now
 		st.colls[id] = &c
@@ -246,6 +271,30 @@ func (s *Service) UpdateCollection(ctx context.Context, p store.Principal, via, 
 		return nil
 	})
 	return out, err
+}
+
+// renameNested gives the collections nested under collection id, as it is named before its change, the
+// name to instead; each is recorded as a change of its own. Those w does not manage keep their names.
+func (st *state) renameNested(w who, via, id, to string) error {
+	from := st.colls[id].Name
+	for _, nid := range slices.Sorted(maps.Keys(st.nestedUnder(w, id))) {
+		if !st.collAccess(w, nid).canManage() {
+			continue
+		}
+		c := *st.colls[nid]
+		name, err := validName(to + strings.TrimPrefix(c.Name, from))
+		if err != nil {
+			return inputErr("a collection nested under it would have a name longer than 200 characters")
+		}
+		c.Name, c.Version, c.Updated = name, c.Version+1, st.now
+		st.colls[nid] = &c
+		if err := st.save(collectionKey+nid, c); err != nil {
+			return err
+		}
+		st.record(w.event(via, "vault.collection.update", nid, name))
+		st.tell(i18n.T(st.lang, "%s changed vault collection %s via %s", w.name(), name, via))
+	}
+	return nil
 }
 
 func memberWords(ms []Member) string {

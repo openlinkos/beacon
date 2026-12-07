@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.57`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
 | JumpServer | 42 | 3 | 4 | 11 |
-| Vaultwarden and Bitwarden | 44 | 6 | 5 | 2 |
+| Vaultwarden and Bitwarden | 47 | 7 | 5 | 2 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH, Telnet, the Kubernetes API and five databases' (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -266,14 +266,17 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 | Folders | Yes | Each person's own, nested by name as in Bitwarden (`Work/Clients`) ([Trash, folders and favourites](../guide/vault.md#organise)) |
 | Favourites | Yes | Each person's own, shared items included ([What it holds](../guide/vault.md#items)) |
 | A trash, emptied after 30 days, with restore | Yes | [Trash, folders and favourites](../guide/vault.md#organise) |
+| An archive, out of the list, search and filling | Yes | Each person's own, as favourites are, shared items included ([Trash, folders and favourites](../guide/vault.md#organise)) |
 | Search | Yes | By name, username, address and the other summaries; not in notes ([In the console](../guide/vault.md#in-the-console)) |
-| Acting on several items at once | Yes | Moving them to a folder, assigning them to collections or taking them out, the trash, restoring and deleting for good, each item checked as on its own ([Trash, folders and favourites](../guide/vault.md#organise)) |
+| Sorting the list by its columns | Yes | Name, where it lives and when it was last edited, remembered by the browser ([In the console](../guide/vault.md#in-the-console)) |
+| Acting on several items at once | Yes | Moving them to a folder, assigning them to collections or taking them out, the archive, the trash, restoring and deleting for good, each item checked as on its own ([Trash, folders and favourites](../guide/vault.md#organise)) |
 
 ### Sharing
 
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
 | Collections | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
+| Nested collections | Yes | By name, as in Bitwarden (`Ops/Databases` under `Ops`), each keeping its own members and permissions ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Groups | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
 | Collection permissions | Yes | View without passwords, view, edit and manage ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Roles: owner, admin, manager, user, custom | Partial | Beacon's owners and the vault's admins (people or groups an owner names) manage every collection, and `manage` on a collection is much like a manager; no custom roles ([Personal vault and collections](../guide/vault.md#sharing)) |
@@ -299,6 +302,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 | --- | --- | --- |
 | Text Sends, encrypted in the browser, with a password, a view limit, expiry and deletion dates, and the sender hidden | Yes | [Send](../guide/vault.md#send) |
 | File Sends | Yes | Encrypted in the browser like text, at most 100 MiB unless an owner allows more ([Send](../guide/vault.md#send)) |
+| Editing a Send, and copying its link again | Partial | Its settings change without its content; its link is copied again only in the browser that made it, which keeps the key wrapped under a key of its own, as Beacon holds no key of the person's that its server cannot read ([Send](../guide/vault.md#send)) |
 | Emergency access with a wait time, approved or rejected | Yes | The grantor is told in the alert chat, above their vault and by email ([Emergency access](../guide/vault.md#emergency-access)) |
 | Emergency takeover | Partial | Moves the grantor's personal items to the contact; does not hand over the account itself ([Emergency access](../guide/vault.md#emergency-access)) |
 | Attachments, with size limits | Yes | Encrypted on the server ([Attachments](../guide/vault.md#attachments)) |
@@ -307,7 +311,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
-| Import from other password managers | Partial | Sixteen formats: Bitwarden JSON and CSV, 1Password, LastPass, Dashlane, Proton Pass, NordPass, Keeper, RoboForm and Zoho Vault CSV, Enpass JSON, KeePass 2 XML and KeePassXC CSV, and the CSV of Chrome, Edge, Firefox, Safari and Apple Passwords; Bitwarden reads more ([Import and export](../guide/vault.md#import-export)) |
+| Import from other password managers | Partial | Nineteen formats: Bitwarden JSON and CSV, 1Password 1PUX, 1PIF and CSV, Dashlane's whole CSV export, Proton Pass JSON and CSV, LastPass, NordPass, Keeper, RoboForm and Zoho Vault CSV, Enpass JSON, KeePass 2 XML and KeePassXC CSV, and the CSV of Chrome, Edge, Firefox, Safari and Apple Passwords; Bitwarden reads more ([Import and export](../guide/vault.md#import-export)) |
 | Export | Yes | Bitwarden's JSON, plain or password-protected, and its CSV ([Import and export](../guide/vault.md#import-export)) |
 | Exporting an organisation's items | Yes | Every collection at once, by an owner, or one collection ([Import and export](../guide/vault.md#import-export)) |
 
@@ -378,7 +382,7 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: roles (no custom roles); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
+- Partial: roles (no custom roles); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); copying a Send's link again (only in the browser that made it); import (nineteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
 - No: several organisations; YubiKey OTP and Duo; desktop and phone apps; the vault offline.
 
 ## How to check

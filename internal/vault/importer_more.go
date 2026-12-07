@@ -3,7 +3,9 @@ package vault
 import (
 	"encoding/csv"
 	"encoding/json"
+	"maps"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -19,6 +21,7 @@ const (
 	FormatAppleCSV     = "apple_csv" // Apple Passwords, and Safari
 	FormatDashlaneCSV  = "dashlane_csv"
 	FormatProtonCSV    = "protonpass_csv"
+	FormatProtonJSON   = "protonpass_json"
 	FormatNordPassCSV  = "nordpass_csv" //nolint:gosec // G101: a format name
 	FormatKeeperCSV    = "keeper_csv"
 	FormatKeePassXCCSV = "keepassxc_csv" //nolint:gosec // G101: a format name
@@ -160,9 +163,12 @@ var monthNames = []string{"january", "february", "march", "april", "may", "june"
 
 var expiryRE = regexp.MustCompile(`^0?(\d{1,2})\s*[/-]\s*(\d{2}|\d{4})$`)
 
-// expiry reads a card's expiry: MM/YY, MM/YYYY, MM-YYYY, YYYY-MM or a month's name and a year ("June,2020").
+// expiry reads a card's expiry: MM/YY, MM/YYYY, MM-YYYY, MMYYYY, YYYY-MM or a month's name and a year ("June,2020").
 func expiry(s string) (month, year string) {
 	s = strings.TrimSpace(s)
+	if len(s) == 6 && digitsOnly(s) == s { // MMYYYY
+		s = s[:2] + "/" + s[2:]
+	}
 	if y, m, ok := strings.Cut(s, "-"); ok && len(y) == 4 && len(m) <= 2 { // YYYY-MM
 		s = m + "/" + y
 	}
@@ -325,39 +331,144 @@ func parseApple(content string) ([]importRecord, []ImportProblem, error) {
 	return out, nil, nil
 }
 
-// ---- Dashlane's credentials.csv: username,username2,username3,title,password,note,url,category,otpSecret
+// ---- Dashlane's CSV export: a zip of credentials.csv, securenotes.csv, payments.csv, ids.csv and
+// personalInfo.csv, each read by its columns as Bitwarden reads them; or one of those files alone.
 
 func parseDashlane(content string) ([]importRecord, []ImportProblem, error) {
+	files, isZip, err := zipped(content, func(n string) bool { return strings.HasSuffix(strings.ToLower(n), ".csv") })
+	if err != nil || !isZip {
+		if err != nil {
+			return nil, nil, err
+		}
+		return parseDashlaneCSV(content)
+	}
+	var out []importRecord
+	var problems []ImportProblem
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		recs, _, err := parseDashlaneCSV(string(files[name]))
+		if err != nil {
+			problems = append(problems, ImportProblem{Name: path.Base(name), Message: "not one of Dashlane's files that Beacon reads"})
+			continue
+		}
+		out = append(out, recs...)
+	}
+	if len(problems) == len(files) {
+		return nil, nil, inputErr("the zip file holds none of Dashlane's CSV files")
+	}
+	return out, problems, nil
+}
+
+func parseDashlaneCSV(content string) ([]importRecord, []ImportProblem, error) {
 	t, err := readTable(content, true)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := t.need("username", "title", "password", "url"); err != nil {
-		return nil, nil, inputErr("the CSV is not Dashlane's credentials.csv: export the credentials and import that file")
+	var read func(t table, row []string) importRecord
+	switch {
+	case t.need("username", "title", "password", "url") == nil:
+		read = dashlaneCredential
+	case t.need("cc_number", "type") == nil:
+		read = dashlanePayment
+	case t.need("number", "type", "issue_date") == nil:
+		read = dashlaneID
+	case t.need("first_name", "item_name") == nil:
+		read = dashlanePersonal
+	case t.need("title", "note") == nil:
+		read = func(t table, row []string) importRecord {
+			r := newRecord(TypeNote, t.get(row, "title"))
+			r.in.Notes = ptr(t.get(row, "note"))
+			return r
+		}
+	default:
+		return nil, nil, inputErr("the CSV is not one of Dashlane's: export from Dashlane as CSV and import the zip, or one of its files")
 	}
 	var out []importRecord
 	for _, row := range t.rows {
-		if blank(row) {
-			continue
+		if !blank(row) {
+			out = append(out, read(t, row))
 		}
-		totp := t.get(row, "otpurl", "otpsecret")
-		r := newLogin(t.get(row, "title"), t.get(row, "username"), t.get(row, "password"), totp, t.get(row, "url"))
-		r.in.Notes = ptr(t.get(row, "note"))
-		r.folder = folderPath(t.get(row, "category"))
-		for name, i := range t.col {
-			switch name {
-			case "username", "title", "password", "note", "url", "category", "otpsecret", "otpurl":
-				continue
-			}
-			if i < len(row) {
-				r.field(name, row[i], false)
-			}
-		}
-		slices.SortFunc(r.in.Fields, func(a, b Field) int { return strings.Compare(a.Name, b.Name) })
-		r.noteIfEmpty()
-		out = append(out, r)
 	}
 	return out, nil, nil
+}
+
+// dashlanePayment is a row of payments.csv: a card, or a bank account as a note with its numbers hidden.
+func dashlanePayment(t table, row []string) importRecord {
+	name := cmpOr(t.get(row, "account_name"), t.get(row, "name"))
+	if t.get(row, "type") != "credit_card" {
+		r := newRecord(TypeNote, cmpOr(name, t.get(row, "issuing_bank")))
+		r.field("Account holder", t.get(row, "account_holder"), false)
+		r.field("Account number", t.get(row, "account_number"), true)
+		r.field("Routing number", t.get(row, "routing_number"), true)
+		r.field("Bank", t.get(row, "issuing_bank"), false)
+		r.field("Country", t.get(row, "country"), false)
+		r.in.Notes = ptr(cmpOr(str(r.in.Notes), t.get(row, "note")))
+		return r
+	}
+	r := newRecord(TypeCard, name)
+	r.in.Card = &Card{CardholderName: ptr(t.get(row, "account_holder")), Number: ptr(t.get(row, "cc_number")), Code: ptr(t.get(row, "code")),
+		ExpMonth: ptr(strings.TrimLeft(t.get(row, "expiration_month"), "0")), ExpYear: ptr(t.get(row, "expiration_year"))}
+	r.in.Notes = ptr(t.get(row, "note"))
+	return r
+}
+
+// dashlaneID is a row of ids.csv: a passport, driving licence, social security number or other ID, as an
+// identity with its number where Beacon keeps that kind.
+func dashlaneID(t table, row []string) importRecord {
+	kind, number := t.get(row, "type"), t.get(row, "number")
+	r := newRecord(TypeIdentity, cmpOr(t.get(row, "name"), kind))
+	first, middle, last := splitName(t.get(row, "name"))
+	id := &Identity{FirstName: ptr(first), MiddleName: ptr(middle), LastName: ptr(last)}
+	switch kind {
+	case "passport":
+		id.PassportNumber = ptr(number)
+	case "driver_license":
+		id.LicenseNumber = ptr(number)
+	case "social_security":
+		id.SSN = ptr(number)
+	default:
+		r.field(kind, number, true)
+	}
+	r.in.Identity = id
+	r.field("Issued", t.get(row, "issue_date"), false)
+	r.field("Expires", t.get(row, "expiration_date"), false)
+	r.field("Place of issue", t.get(row, "place_of_issue"), false)
+	r.field("State", t.get(row, "state"), false)
+	return r
+}
+
+// dashlanePersonal is a row of personalInfo.csv, a name, an email, a phone number or an address, as an
+// identity.
+func dashlanePersonal(t table, row []string) importRecord {
+	full := strings.Join(nonEmpty(t.get(row, "first_name"), t.get(row, "middle_name"), t.get(row, "last_name")), " ")
+	r := newRecord(TypeIdentity, cmpOr(t.get(row, "item_name"), cmpOr(full, t.get(row, "type"))))
+	r.in.Identity = &Identity{Title: ptr(t.get(row, "title")), FirstName: ptr(t.get(row, "first_name")), MiddleName: ptr(t.get(row, "middle_name")),
+		LastName: ptr(t.get(row, "last_name")), Username: ptr(t.get(row, "login")), Email: ptr(t.get(row, "email")), Phone: ptr(t.get(row, "phone_number")),
+		Address1: ptr(t.get(row, "address")), Address2: ptr(strings.Join(nonEmpty(t.get(row, "address_building"), t.get(row, "address_apartment"), t.get(row, "address_floor")), ", ")),
+		City: ptr(t.get(row, "city")), State: ptr(t.get(row, "state")), PostalCode: ptr(t.get(row, "zip")), Country: ptr(t.get(row, "country"))}
+	r.field("Date of birth", t.get(row, "date_of_birth"), false)
+	r.field("Job title", t.get(row, "job_title"), false)
+	r.field("Website", t.get(row, "url"), false)
+	return r
+}
+
+// dashlaneCredential is a row of credentials.csv: username,username2,username3,title,password,note,url,category,otpSecret.
+func dashlaneCredential(t table, row []string) importRecord {
+	totp := t.get(row, "otpurl", "otpsecret")
+	r := newLogin(t.get(row, "title"), t.get(row, "username"), t.get(row, "password"), totp, t.get(row, "url"))
+	r.in.Notes = ptr(t.get(row, "note"))
+	r.folder = folderPath(t.get(row, "category"))
+	for name, i := range t.col {
+		switch name {
+		case "username", "title", "password", "note", "url", "category", "otpsecret", "otpurl":
+			continue
+		}
+		if i < len(row) {
+			r.field(name, row[i], false)
+		}
+	}
+	slices.SortFunc(r.in.Fields, func(a, b Field) int { return strings.Compare(a.Name, b.Name) })
+	r.noteIfEmpty()
+	return r
 }
 
 // ---- Proton Pass CSV: type,name,url,autofillUrls,email,username,password,note,totp,createTime,modifyTime,vault
@@ -479,6 +590,153 @@ func parseProton(content string) ([]importRecord, []ImportProblem, error) {
 		out = append(out, r)
 	}
 	return out, problems, nil
+}
+
+// ---- Proton Pass JSON: data.json, alone or in Proton's unencrypted zip, as Bitwarden reads it
+
+type protonExport struct {
+	Encrypted bool `json:"encrypted"`
+	Vaults    map[string]struct {
+		Name  string `json:"name"`
+		Items []struct {
+			State  int  `json:"state"` // 2: in the trash
+			Pinned bool `json:"pinned"`
+			Data   struct {
+				Type     string `json:"type"`
+				Metadata struct {
+					Name string `json:"name"`
+					Note string `json:"note"`
+				} `json:"metadata"`
+				ExtraFields []protonField   `json:"extraFields"`
+				Content     json.RawMessage `json:"content"`
+			} `json:"data"`
+		} `json:"items"`
+	} `json:"vaults"`
+}
+
+type protonField struct {
+	FieldName string `json:"fieldName"`
+	Type      string `json:"type"` // text, hidden, totp, timestamp
+	Data      struct {
+		Content string `json:"content"`
+		TOTPURI string `json:"totpUri"`
+	} `json:"data"`
+}
+
+// protonContent is an item's content, whichever its type: a login's, a card's, an identity's
+// (protonIdentity), an SSH key's, a Wi-Fi network's or a custom item's sections.
+type protonContent struct {
+	protonIdentity
+	CardholderName     string   `json:"cardholderName"`
+	Number             string   `json:"number"`
+	VerificationNumber string   `json:"verificationNumber"`
+	ExpirationDate     string   `json:"expirationDate"`
+	PIN                string   `json:"pin"`
+	ItemEmail          string   `json:"itemEmail"`
+	ItemUsername       string   `json:"itemUsername"`
+	Username           string   `json:"username"`
+	Password           string   `json:"password"`
+	URLs               []string `json:"urls"`
+	TOTPURI            string   `json:"totpUri"`
+	PrivateKey         string   `json:"privateKey"`
+	PublicKey          string   `json:"publicKey"`
+	SSID               string   `json:"ssid"`
+	Sections           []struct {
+		SectionName   string        `json:"sectionName"`
+		SectionFields []protonField `json:"sectionFields"`
+	} `json:"sections"`
+}
+
+func parseProtonJSON(content string) ([]importRecord, []ImportProblem, error) {
+	data := []byte(content)
+	if files, ok, err := zipped(content, func(n string) bool { return path.Base(n) == "data.json" }); err != nil {
+		return nil, nil, err
+	} else if ok {
+		for _, b := range files {
+			data = b
+		}
+		if len(files) == 0 {
+			return nil, nil, inputErr("the zip file is not Proton Pass's export: it holds no data.json")
+		}
+	}
+	var x protonExport
+	if json.Unmarshal(data, &x) != nil || x.Vaults == nil {
+		return nil, nil, inputErr("the file is not Proton Pass's JSON export (data.json)")
+	}
+	if x.Encrypted {
+		return nil, nil, inputErr("the export is encrypted with PGP: export from Proton Pass again without encryption")
+	}
+	var out []importRecord
+	var problems []ImportProblem
+	n := 0
+	for _, id := range slices.Sorted(maps.Keys(x.Vaults)) {
+		v := x.Vaults[id]
+		for _, it := range v.Items {
+			n++
+			name := it.Data.Metadata.Name
+			if it.State == 2 {
+				continue
+			}
+			var c protonContent
+			_ = json.Unmarshal(it.Data.Content, &c)
+			var r importRecord
+			switch it.Data.Type {
+			case "login":
+				username, email := cmpOr(c.ItemUsername, c.Username), c.ItemEmail
+				if username == "" {
+					username, email = email, ""
+				}
+				r = newLogin(name, username, c.Password, c.TOTPURI, c.URLs...)
+				r.field("Email", email, false)
+			case "creditCard":
+				r = newRecord(TypeCard, name)
+				m, y := expiry(c.ExpirationDate)
+				r.in.Card = &Card{CardholderName: ptr(c.CardholderName), Number: ptr(c.Number), Code: ptr(c.VerificationNumber), ExpMonth: ptr(m), ExpYear: ptr(y)}
+				r.field("PIN", c.PIN, true)
+			case "identity":
+				r = newRecord(TypeIdentity, name)
+				first, middle, last := c.FirstName, c.MiddleName, c.LastName
+				if first == "" && last == "" {
+					first, middle, last = splitName(c.FullName)
+				}
+				r.in.Identity = &Identity{FirstName: ptr(first), MiddleName: ptr(middle), LastName: ptr(last), Email: ptr(c.Email),
+					Phone: ptr(c.PhoneNumber), Company: ptr(cmpOr(c.Organization, c.Company)), Address1: ptr(c.StreetAddress),
+					PostalCode: ptr(c.ZipOrPostalCode), City: ptr(c.City), State: ptr(c.StateOrProvince), Country: ptr(c.CountryOrRegion),
+					SSN: ptr(c.SocialSecurityNumber), PassportNumber: ptr(c.PassportNumber), LicenseNumber: ptr(c.LicenseNumber)}
+			case "sshKey":
+				r = newRecord(TypeSSHKey, name)
+				r.in.SSHKey = &SSHKey{PrivateKey: ptr(c.PrivateKey), PublicKey: ptr(c.PublicKey)}
+			case "alias":
+				problems = append(problems, ImportProblem{Record: n, Name: name, Message: "a Proton Pass alias stays in Proton Pass"})
+				continue
+			default: // notes, and what Beacon has no type for (Wi-Fi, custom items): a note with their fields
+				r = newRecord(TypeNote, name)
+				r.field("SSID", c.SSID, false)
+				r.field("Password", c.Password, true)
+				for _, s := range c.Sections {
+					for _, f := range s.SectionFields {
+						r.protonField(f)
+					}
+				}
+			}
+			for _, f := range it.Data.ExtraFields {
+				r.protonField(f)
+			}
+			r.note(it.Data.Metadata.Note)
+			r.folder, r.favourite = folderPath(v.Name), it.Pinned
+			out = append(out, r)
+		}
+	}
+	return out, problems, nil
+}
+
+// protonField adds a Proton Pass field: a second TOTP and hidden ones hidden.
+func (r *importRecord) protonField(f protonField) {
+	if f.Type == "totp" {
+		r.field(f.FieldName, f.Data.TOTPURI, true)
+		return
+	}
+	r.field(f.FieldName, f.Data.Content, f.Type == "hidden")
 }
 
 func cmpOr(a, b string) string {
@@ -627,6 +885,7 @@ type enpassExport struct {
 		TemplateType string        `json:"template_type"`
 		Favorite     int           `json:"favorite"`
 		Trashed      int           `json:"trashed"`
+		Archived     int           `json:"archived"`
 		Folders      []string      `json:"folders"`
 		Fields       []enpassField `json:"fields"`
 	} `json:"items"`
@@ -723,7 +982,7 @@ func parseEnpass(raw []byte) ([]importRecord, []ImportProblem, error) {
 			r.field(f.Label, v, f.Sensitive == 1)
 		}
 		r.in.Notes = ptr(strings.TrimRight(it.Note, " \r\n"))
-		r.favourite = it.Favorite > 0
+		r.favourite, r.archived = it.Favorite > 0, it.Archived > 0
 		if len(it.Folders) > 0 {
 			r.folder = path(it.Folders[0])
 		}

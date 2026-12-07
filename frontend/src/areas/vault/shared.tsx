@@ -52,6 +52,7 @@ export type Item = Content & {
   collection_ids: string[]
   folder_id?: string
   favourite: boolean
+  archived_at?: string // when the person archived it, for themselves
   reprompt: boolean
   permission?: Permission
   summary: {
@@ -161,16 +162,16 @@ export async function downloadAttachment(item: string, a: Attachment, password?:
 
 export type Folder = { id: string; name: string; items: number }
 
-// FolderNode is a folder in the tree its name makes, as Bitwarden nests them: "Work/Clients" is inside
-// Work when there is a folder Work; without one, it is "Work/Clients" where Work would be. label is the
-// part of the name below its parent.
-export type FolderNode = { folder: Folder; label: string; children: FolderNode[] }
+// TreeNode is a folder or a collection in the tree its name makes, as Bitwarden nests them:
+// "Work/Clients" is inside Work when there is one named Work; without one, it is "Work/Clients" where
+// Work would be. label is the part of the name below its parent.
+export type TreeNode<T> = { node: T; label: string; children: TreeNode<T>[] }
 
-export function folderTree(folders: Folder[]): FolderNode[] {
-  const roots: FolderNode[] = []
-  const depth = (f: Folder) => f.name.split('/').length
+export function nameTree<T extends { name: string }>(all: T[]): TreeNode<T>[] {
+  const roots: TreeNode<T>[] = []
+  const depth = (f: T) => f.name.split('/').length
   const byName = (a: string, b: string) => a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0
-  for (const f of [...folders].sort((a, b) => depth(a) - depth(b) || byName(a.name, b.name))) {
+  for (const f of [...all].sort((a, b) => depth(a) - depth(b) || byName(a.name, b.name))) {
     const parts = f.name.split('/')
     let level = roots
     let i = 0
@@ -185,9 +186,9 @@ export function folderTree(folders: Folder[]): FolderNode[] {
       }
       break
     }
-    level.push({ folder: f, label: parts.slice(i).join('/'), children: [] })
+    level.push({ node: f, label: parts.slice(i).join('/'), children: [] })
   }
-  const sort = (nodes: FolderNode[]) => {
+  const sort = (nodes: TreeNode<T>[]) => {
     nodes.sort((a, b) => byName(a.label, b.label))
     nodes.forEach(n => sort(n.children))
   }

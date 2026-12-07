@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-14688caf
+sourceHash: sha256-f75d5aad
 ---
 
 # 命令行
@@ -186,7 +186,7 @@ docker exec beacon beacon token list
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `import` FILE | `-collection`、`-format`、`-password-file` | 把文件导入指定名称（或 id）的集合：`-format` 为 `bitwarden_json`、`bitwarden_csv`、`1password_csv`、`chrome_csv`、`firefox_csv`、`keepass_xml`、`keepassxc_csv`、`lastpass_csv`、`apple_csv`、`dashlane_csv`、`protonpass_csv`、`nordpass_csv`、`keeper_csv`、`enpass_json`、`roboform_csv` 或 `zohovault_csv`；`-password-file` 存放受密码保护的 Bitwarden 导出文件的密码。读不了的记录会列出并跳过 |
+| `import` FILE | `-collection`、`-format`、`-password-file` | 把文件导入指定名称（或 id）的集合：`-format` 为 `bitwarden_json`、`bitwarden_csv`、`1password_csv`、`1password_1pux`、`1password_1pif`、`chrome_csv`、`firefox_csv`、`keepass_xml`、`keepassxc_csv`、`lastpass_csv`、`apple_csv`、`dashlane_csv`、`protonpass_csv`、`protonpass_json`、`nordpass_csv`、`keeper_csv`、`enpass_json`、`roboform_csv` 或 `zohovault_csv`（`1password_1pux`、`protonpass_json` 和 `dashlane_csv` 可以直接用 zip 文件）；`-password-file` 存放受密码保护的 Bitwarden 导出文件的密码。读不了的记录会列出并跳过 |
 | `export` | `-collection`、`-password-file`、`-out` | 把集合以 Bitwarden 受密码保护的 JSON 写到 `-out`，用 `-password-file` 中的密码加密 |
 | `purge` | | 立即删除每小时清理本会删除的内容：在回收站里满 30 天的条目、结束满 30 天的授权，以及超过删除日期的 Send |
 

@@ -668,16 +668,20 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"A linked field's name is the page's field, by its id, name, label or placeholder; the browser extension fills the login's username or password there.": "关联字段的名称是网页上的字段，按其 id、name、标签或占位文字匹配；浏览器扩展会在那里填入此登录的用户名或密码。",
 
 	// more import formats
-	"KeePassXC (CSV)":                  "KeePassXC（CSV）",
-	"LastPass (CSV)":                   "LastPass（CSV）",
-	"Apple Passwords and Safari (CSV)": "Apple 密码和 Safari（CSV）",
-	"Dashlane (credentials.csv)":       "Dashlane（credentials.csv）",
-	"Proton Pass (CSV)":                "Proton Pass（CSV）",
-	"NordPass (CSV)":                   "NordPass（CSV）",
-	"Keeper (CSV)":                     "Keeper（CSV）",
-	"Enpass (JSON)":                    "Enpass（JSON）",
-	"RoboForm (CSV)":                   "RoboForm（CSV）",
-	"Zoho Vault (CSV)":                 "Zoho Vault（CSV）",
+	"KeePassXC (CSV)":                                           "KeePassXC（CSV）",
+	"LastPass (CSV)":                                            "LastPass（CSV）",
+	"Apple Passwords and Safari (CSV)":                          "Apple 密码和 Safari（CSV）",
+	"Dashlane (CSV: the zip, or one of its files)":              "Dashlane（CSV：整个 zip，或其中一个文件）",
+	"Proton Pass (JSON: the zip, or its data.json)":             "Proton Pass（JSON：整个 zip，或其中的 data.json）",
+	"1Password 8 (1PUX)":                                        "1Password 8（1PUX）",
+	"1Password 7 (1PIF)":                                        "1Password 7（1PIF）",
+	"{file} is a zip file: Beacon reads what it needs from it.": "{file} 是一个 zip 文件：Beacon 会从中读取所需的内容。",
+	"Proton Pass (CSV)":                                         "Proton Pass（CSV）",
+	"NordPass (CSV)":                                            "NordPass（CSV）",
+	"Keeper (CSV)":                                              "Keeper（CSV）",
+	"Enpass (JSON)":                                             "Enpass（JSON）",
+	"RoboForm (CSV)":                                            "RoboForm（CSV）",
+	"Zoho Vault (CSV)":                                          "Zoho Vault（CSV）",
 
 	// forwarded email aliases in the username generator
 	"Forwarded email alias": "转发邮箱别名",
@@ -745,4 +749,47 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"1 attachment is not in the file: download it from its item":                                           "文件中不含 1 个附件：请在相应条目中下载",
 	"1 card, identity or SSH key is not in the CSV file: export JSON for it":                               "有 1 个银行卡、身份或 SSH 密钥不在 CSV 文件中：请用 JSON 导出它",
 	"1 passkey is not in the file: its private key leaves Beacon only in a password-protected JSON export": "1 个通行密钥不在文件中：它的私钥只会随有密码保护的 JSON 导出离开 Beacon",
+
+	// nested collections
+	"A / nests it under another, as in Ops/Databases; it keeps its own members.": "用 / 可以把它放在另一个集合下面，例如 Ops/Databases；它保留自己的成员。",
+	"Rename {name} too": "同时重命名 {name}",
+	"Rename the {count} collections nested under it too": "同时重命名它下面的 {count} 个集合",
+
+	// sorting the list of items
+	"Where":                "位置",
+	"Last edited":          "最后修改",
+	"Sort the list":        "排序列表",
+	"Sort by {column}":     "按{column}排序",
+	"{column}, ascending":  "{column}，升序",
+	"{column}, descending": "{column}，降序",
+
+	// the archive
+	"Archive":                                "归档",
+	"Unarchive":                              "取消归档",
+	"Archived":                               "已归档",
+	"{count} items archived":                 "已归档 {count} 个条目",
+	"Taken out of the archive":               "已取消归档",
+	"{count} items taken out of the archive": "已取消归档 {count} 个条目",
+	"The archive is empty":                   "归档是空的",
+	"Archive what you no longer use but want to keep: it leaves your list, your search and the browser extension, without going to the trash.": "把不再使用但想保留的条目归档：它会离开你的列表、搜索和浏览器扩展，但不会进回收站。",
+	"Archived, for whoever did it":                 "已归档（只对操作的人）",
+	"Taken out of the archive, for whoever did it": "已取消归档（只对操作的人）",
+
+	// editing a Send, and copying its link again
+	"Only the browser that made this Send can copy its link again.":                                               "只有创建这个 Send 的浏览器才能再次复制它的链接。",
+	"Copy link: only in the browser that made it":                                                                 "复制链接：只能在创建它的浏览器里",
+	"The key is only in this link. This browser can copy it again from the list of Sends; Beacon cannot read it.": "密钥只在这个链接里。这个浏览器之后可以在 Send 列表里再次复制它；Beacon 无法读取。",
+	"Send saved": "Send 已保存",
+	"Someone changed this Send meanwhile. Close it and open it again.": "这期间有人修改了这个 Send。请关闭后重新打开。",
+	"Edit Send": "编辑 Send",
+	"Its file stays as it was made; make a new Send for another.": "它的文件保持创建时的样子；要分享别的文件，请新建一个 Send。",
+	"Its text stays as it was made; make a new Send for another.": "它的文本保持创建时的样子；要分享别的文本，请新建一个 Send。",
+	"Deleted at":                                      "删除时间",
+	"Within 31 days from now.":                        "从现在起 31 天以内。",
+	"Expires at":                                      "过期时间",
+	"Empty: when it is deleted.":                      "留空：删除时过期。",
+	"0: no limit. Viewed {count} times so far.":       "0：不限次数。目前已查看 {count} 次。",
+	"It has a password. Leave this empty to keep it.": "它设有密码。留空即保留原密码。",
+	"Remove the password":                             "移除密码",
+	"Disabled: nobody can open it":                    "停用：任何人都打不开",
 }
