@@ -1,7 +1,8 @@
 // Acting on several items at once, as Bitwarden's web vault does from its list (POST
 // /vault/items/bulk): filing them in a folder, assigning them to collections or taking them out,
-// moving them to the trash, and in the trash restoring them or deleting them for good. The vault checks
-// each item as the action on it alone would; those it left as they were are listed with the reason.
+// archiving them or taking them out of the archive, moving them to the trash, and in the trash restoring
+// them or deleting them for good. The vault checks each item as the action on it alone would; those it
+// left as they were are listed with the reason.
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { api, errorText } from '../../lib/api'
@@ -10,7 +11,7 @@ import { Field, Modal, toast } from '../../ui'
 import { canEdit } from './shared'
 import type { Collection, Folder, Item } from './shared'
 
-export type BulkAction = 'folder' | 'collections' | 'trash' | 'restore' | 'purge'
+export type BulkAction = 'folder' | 'collections' | 'archive' | 'unarchive' | 'trash' | 'restore' | 'purge'
 type BulkOutcome = { id: string; item?: Item; code?: string; error?: string }
 type BulkAnswer = { results: BulkOutcome[]; done: number; failed: number }
 

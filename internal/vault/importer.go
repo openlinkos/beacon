@@ -31,7 +31,7 @@ const (
 // ImportFormats lists the formats Import reads.
 var ImportFormats = []string{FormatBitwardenJSON, FormatBitwardenCSV, FormatOnePasswordCSV, FormatChromeCSV, FormatFirefoxCSV, FormatKeePassXML,
 	FormatLastPassCSV, FormatAppleCSV, FormatDashlaneCSV, FormatProtonCSV, FormatNordPassCSV, FormatKeeperCSV, FormatKeePassXCCSV,
-	FormatEnpassJSON, FormatRoboFormCSV, FormatZohoVaultCSV}
+	FormatEnpassJSON, FormatRoboFormCSV, FormatZohoVaultCSV, FormatOnePassword1PUX, FormatOnePassword1PIF, FormatProtonJSON}
 
 // MaxImport is the largest file Import reads.
 const MaxImport = 16 << 20
@@ -65,6 +65,7 @@ type importRecord struct {
 	in        ItemInput
 	folder    string
 	favourite bool
+	archived  bool // archived where it came from: it arrives in the archive
 	history   []PasswordHistory
 	keys      passkeyKeys // the private keys of the login's passkeys
 }
@@ -106,6 +107,12 @@ func parseImport(in ImportInput) ([]importRecord, []ImportProblem, error) {
 		return parseRoboForm(in.Content)
 	case FormatZohoVaultCSV:
 		return parseZohoVault(in.Content)
+	case FormatOnePassword1PUX:
+		return parseOnePux(in.Content)
+	case FormatOnePassword1PIF:
+		return parseOnePIF(in.Content)
+	case FormatProtonJSON:
+		return parseProtonJSON(in.Content)
 	}
 	return nil, nil, inputErr("format is one of " + strings.Join(ImportFormats, ", "))
 }
@@ -446,9 +453,7 @@ func parseCSV(format, content string) ([]importRecord, []ImportProblem, error) {
 			if tags := get(row, "tags"); tags != "" {
 				r.folder = strings.TrimSpace(strings.Split(tags, ",")[0])
 			}
-			if strings.EqualFold(get(row, "archived"), "true") {
-				continue
-			}
+			r.archived = strings.EqualFold(get(row, "archived"), "true")
 		case FormatChromeCSV, FormatFirefoxCSV:
 			u := get(row, "url")
 			name := get(row, "name")
@@ -670,6 +675,9 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 				continue
 			}
 			pr := prefs{Favourite: r.favourite}
+			if r.archived {
+				pr.Archived = st.now
+			}
 			if name, err := folderName(r.folder); err == nil {
 				if folderIDs[name] == "" {
 					f := Folder{ID: newID(), Name: name, CreatedAt: st.now, UpdatedAt: st.now}

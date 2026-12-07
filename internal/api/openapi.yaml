@@ -212,6 +212,7 @@ components:
             collection_ids: {type: array, items: {type: string}}
             folder_id: {type: string, description: "The caller's own folder"}
             favourite: {type: boolean, description: "The caller's own mark"}
+            archived_at: {type: string, format: date-time, description: "When the caller archived it, as Bitwarden's archive: their own mark, as favourite is. Archived items are out of the caller's lists, search and browser extension unless archived=true asks for them"}
             reprompt: {type: boolean, description: "Secrets need the person's password every time"}
             permission: {type: string, enum: [view_without_secrets, view, edit, manage], description: "A person's permission: the strongest their collections give"}
             same_host: {type: boolean, description: "In a list for a page's address (uri): one of the login's addresses that match the page is on the page's own host and port, never only its base domain or an equivalent domain. What a browser extension fills when a page loads"}
@@ -272,8 +273,9 @@ components:
             collection_ids: {type: array, items: {type: string}, description: "Empty: the caller's own vault. Each collection added or removed needs edit there; a shared item never returns to a personal vault"}
             folder_id: {type: string}
             favourite: {type: boolean}
+            archived: {type: boolean, description: "Archive the item for the caller, or take it out of their archive; recorded (vault.item.archive, vault.item.unarchive). Needs only that they see it"}
             generate_key: {type: boolean, description: "An SSH key item: make a new Ed25519 pair"}
-            revision: {type: integer, description: "Required to change anything but folder_id and favourite: the revision last seen"}
+            revision: {type: integer, description: "Required to change anything but folder_id, favourite and archived: the revision last seen"}
     VaultLock:
       type: object
       description: "The vault's lock in the console session: it locks after the timeout without activity in the console, or when the browser restarts"
@@ -357,9 +359,10 @@ components:
       type: object
       additionalProperties: false
       properties:
-        name: {type: string}
+        name: {type: string, description: "A / nests it under the collection named before it, as Bitwarden nests them: Ops/Databases under Ops. Each keeps its own members and permissions"}
         description: {type: string}
         members: {type: array, items: {$ref: "#/components/schemas/VaultMember"}, description: "Replaces the members"}
+        rename_nested: {type: boolean, description: "With a new name: rename the collections nested under the old one that the caller manages too (Ops/Databases to Operations/Databases), each recorded as a change; those the caller does not manage keep their names"}
         revision: {type: integer, description: "Required to change: the revision last seen"}
     VaultFolder:
       type: object
@@ -437,6 +440,7 @@ components:
         updated_at: {type: string, format: date-time}
         expires_at: {type: string, format: date-time}
         deletion_at: {type: string, format: date-time}
+        link_key: {type: string, description: "The Send's key as the browser that made it wrapped it under a key of its own that never leaves it, for that browser to rebuild the link; Beacon cannot open it. Listed only while the vault is unlocked in a console session"}
     VaultSendInput:
       type: object
       additionalProperties: false
@@ -453,14 +457,15 @@ components:
         max_views: {type: integer, minimum: 0, maximum: 10000}
         expires_at: {type: string, format: date-time}
         deletion_at: {type: string, format: date-time, description: "Within 31 days; 7 days when left out"}
+        link_key: {type: string, maxLength: 256, pattern: "^[A-Za-z0-9_.-]*$", description: "The Send's key wrapped by the browser that made it, kept without being read (base64url and dots); empty removes it"}
         revision: {type: integer}
     VaultImportInput:
       type: object
       additionalProperties: false
       required: [format, content]
       properties:
-        format: {type: string, enum: [bitwarden_json, bitwarden_csv, 1password_csv, chrome_csv, firefox_csv, keepass_xml, lastpass_csv, apple_csv, dashlane_csv, protonpass_csv, nordpass_csv, keeper_csv, keepassxc_csv, enpass_json, roboform_csv, zohovault_csv], description: "apple_csv: Apple Passwords and Safari; dashlane_csv: Dashlane's credentials.csv; keeper_csv: Keeper's CSV, which has no header"}
-        content: {type: string, description: "The file's text, at most 16 MiB"}
+        format: {type: string, enum: [bitwarden_json, bitwarden_csv, 1password_csv, 1password_1pux, 1password_1pif, chrome_csv, firefox_csv, keepass_xml, lastpass_csv, apple_csv, dashlane_csv, protonpass_csv, protonpass_json, nordpass_csv, keeper_csv, keepassxc_csv, enpass_json, roboform_csv, zohovault_csv], description: "apple_csv: Apple Passwords and Safari; 1password_1pux: 1Password 8's 1PUX (the zip, or its export.data); 1password_1pif: 1Password 7's 1PIF; dashlane_csv: Dashlane's CSV export, the zip or any one of its files (credentials, secure notes, payments, IDs, personal info); protonpass_json: Proton Pass's unencrypted JSON export, the zip or its data.json; keeper_csv: Keeper's CSV, which has no header"}
+        content: {type: string, description: "The file's text, at most 16 MiB; a zip file base64-encoded"}
         collection_id: {type: string, description: "Empty: the caller's own vault"}
         password: {type: string, description: "A password-protected Bitwarden export's password"}
     VaultImportPreview:
@@ -3285,12 +3290,14 @@ paths:
     get:
       tags: [Governance]
       summary: List items
-      description: "People need their console session or their browser extension's device credential (logins only, never the trash); agents a token or OAuth grant with secrets:use and a grant on the item. Items without their content, by name: a person's own and their collections'; an agent's granted ones (never the trash)."
+      description: "People need their console session or their browser extension's device credential (logins only, never the trash nor the archive); agents a token or OAuth grant with secrets:use and a grant on the item. Items without their content, by name: a person's own and their collections'; an agent's granted ones (never the trash)."
       parameters:
         - {name: type, in: query, schema: {type: string}}
         - {name: folder, in: query, schema: {type: string}, description: "A folder id, or none"}
         - {name: collection, in: query, schema: {type: string}, description: "A collection id, or personal"}
+        - {name: nested, in: query, schema: {type: boolean}, description: "With collection: also the items of the collections nested under it by name (Ops/Databases under Ops) that the caller sees"}
         - {name: favourite, in: query, schema: {type: boolean}}
+        - {name: archived, in: query, schema: {type: boolean}, description: "Only the items the caller archived, out of the trash; without it, a list leaves them out. A browser extension never lists them"}
         - {name: trash, in: query, schema: {type: boolean}}
         - {name: search, in: query, schema: {type: string}}
         - name: uri
@@ -3331,7 +3338,7 @@ paths:
     post:
       tags: [Governance]
       summary: Act on several items at once
-      description: "A person, as Bitwarden's web vault acts on the items chosen in its list: file them in one of their folders (action folder, folder_id, \"\" for none), add them to collections and take them out of others (collections: add_collection_ids, remove_collection_ids; a personal item added to one is shared from then on), move them to the trash (trash), and in the trash bring them back (restore) or delete them for good (purge). Each item is checked as the action on it alone checks it (folder: that the person sees it; collections: edit on it, out of the trash, and edit in each collection it joins or leaves; trash and restore: edit; purge: manage, in the trash) and recorded in the audit log as that records it, one record per item changed; an item already where the action puts it is left as it is. An item that may not be changed keeps its place in results with the code and message the action on it alone would have answered, and the others are changed, all in one transaction. The alert chat hears one line for each kind of change to shared items. An unknown folder or collection answers vault.not_found, an agent vault.denied."
+      description: "A person, as Bitwarden's web vault acts on the items chosen in its list: file them in one of their folders (action folder, folder_id, \"\" for none), add them to collections and take them out of others (collections: add_collection_ids, remove_collection_ids; a personal item added to one is shared from then on), archive them for themselves or take them out of their archive (archive, unarchive: that the person sees the item), move them to the trash (trash), and in the trash bring them back (restore) or delete them for good (purge). Each item is checked as the action on it alone checks it (folder: that the person sees it; collections: edit on it, out of the trash, and edit in each collection it joins or leaves; trash and restore: edit; purge: manage, in the trash) and recorded in the audit log as that records it, one record per item changed; an item already where the action puts it is left as it is. An item that may not be changed keeps its place in results with the code and message the action on it alone would have answered, and the others are changed, all in one transaction. The alert chat hears one line for each kind of change to shared items. An unknown folder or collection answers vault.not_found, an agent vault.denied."
       requestBody:
         required: true
         content:
@@ -3341,7 +3348,7 @@ paths:
               additionalProperties: false
               required: [action, ids]
               properties:
-                action: {type: string, enum: [folder, collections, trash, restore, purge]}
+                action: {type: string, enum: [folder, collections, archive, unarchive, trash, restore, purge]}
                 ids: {type: array, minItems: 1, maxItems: 1000, items: {type: string}}
                 folder_id: {type: string, description: "folder: one of the person's folders, or \"\" for none"}
                 add_collection_ids: {type: array, items: {type: string}}
@@ -4100,7 +4107,7 @@ paths:
     get:
       tags: [Governance]
       summary: The caller's Sends
-      description: "A person."
+      description: "A person, each Send with its link_key unless the vault is locked in this console session."
       responses:
         "200":
           description: The caller's Sends
@@ -4128,7 +4135,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change a Send
-      description: "Its owner, with the revision last seen."
+      description: "Its owner, with the revision last seen: its name, deletion date, expiry, password (set, changed, or removed with an empty one), most views, hidden sender, disabled and link_key; what is left out stays, and its content need not be sent again. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:

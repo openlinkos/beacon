@@ -1,0 +1,75 @@
+{
+  "version": "1.21.2",
+  "userId": "example-user",
+  "encrypted": false,
+  "vaults": {
+    "share-1": {
+      "name": "Personal",
+      "description": "Personal vault",
+      "display": {"color": 0, "icon": 0},
+      "items": [
+        {
+          "itemId": "item-1", "shareId": "share-1", "state": 1, "pinned": true, "createTime": 1764936000, "modifyTime": 1764936000,
+          "data": {
+            "metadata": {"name": "Example Mail", "note": "Recovery codes in the safe", "itemUuid": "a1"},
+            "extraFields": [
+              {"fieldName": "Recovery PIN", "type": "hidden", "data": {"content": "2468"}},
+              {"fieldName": "Account ID", "type": "text", "data": {"content": "A-1001"}}
+            ],
+            "type": "login",
+            "content": {"itemEmail": "alice@example.com", "itemUsername": "alice", "password": "Mail-pass-1", "urls": ["https://mail.example.com", "https://webmail.example.com"], "totpUri": "otpauth://totp/Example%20Mail:alice?secret=JBSWY3DPEHPK3PXP", "passkeys": []}
+          }
+        },
+        {
+          "itemId": "item-2", "shareId": "share-1", "state": 1, "pinned": false,
+          "data": {
+            "metadata": {"name": "Travel card", "note": "Backup card", "itemUuid": "a2"},
+            "extraFields": [],
+            "type": "creditCard",
+            "content": {"cardholderName": "Alice Example", "cardType": 0, "number": "4111111111111111", "verificationNumber": "123", "expirationDate": "062030", "pin": "4321"}
+          }
+        },
+        {
+          "itemId": "item-3", "shareId": "share-1", "state": 2, "pinned": false,
+          "data": {"metadata": {"name": "Old note", "note": "gone", "itemUuid": "a3"}, "extraFields": [], "type": "note", "content": {}}
+        },
+        {
+          "itemId": "item-4", "shareId": "share-1", "state": 1, "pinned": false,
+          "data": {"metadata": {"name": "Shop alias", "note": "", "itemUuid": "a4"}, "extraFields": [], "type": "alias", "content": {}}
+        }
+      ]
+    },
+    "share-2": {
+      "name": "Work",
+      "items": [
+        {
+          "itemId": "item-5", "shareId": "share-2", "state": 1, "pinned": false,
+          "data": {
+            "metadata": {"name": "Alice", "note": "", "itemUuid": "a5"},
+            "extraFields": [],
+            "type": "identity",
+            "content": {"fullName": "Alice Q Example", "email": "alice@example.com", "phoneNumber": "+44 20 7946 0000", "organization": "Example Ltd", "streetAddress": "1 Example Street", "zipOrPostalCode": "EX1 2MP", "city": "Exampleton", "countryOrRegion": "GB", "passportNumber": "123456789"}
+          }
+        },
+        {
+          "itemId": "item-6", "shareId": "share-2", "state": 1, "pinned": false,
+          "data": {
+            "metadata": {"name": "Office Wi-Fi", "note": "Second floor", "itemUuid": "a6"},
+            "extraFields": [],
+            "type": "wifi",
+            "content": {"ssid": "example-office", "password": "Wifi-pass-6", "security": 1}
+          }
+        },
+        {
+          "itemId": "item-7", "shareId": "share-2", "state": 1, "pinned": false,
+          "data": {
+            "metadata": {"name": "Deploy key", "note": "", "itemUuid": "a7"},
+            "extraFields": [],
+            "type": "sshKey",
+            "content": {"privateKey": "example-private-key", "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILY6xHBGHZJ1Iz462MvW/dLWx6wTsXHk4M8heetkZ0oV deploy@example.com"}
+          }
+        }
+      ]
+    }
+  }
+}

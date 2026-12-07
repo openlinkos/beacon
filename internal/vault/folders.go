@@ -41,7 +41,7 @@ func (st *state) folders(user string) []Folder {
 	return out
 }
 
-// Folders lists p's folders by name, each with how many items it holds.
+// Folders lists p's folders by name, each with how many items it holds out of the trash and the archive.
 func (s *Service) Folders(p store.Principal) ([]Folder, error) {
 	var out []Folder
 	err := s.read(p, func(st *state, w who) error {
@@ -52,8 +52,8 @@ func (s *Service) Folders(p store.Principal) ([]Folder, error) {
 		counts := map[string]int{}
 		st.eachItem(func(it *itemRow) {
 			if it.Deleted.IsZero() && st.visible(w, it) && !st.borrowed(w, it) {
-				if f := st.prefs(w.user, it.ID).Folder; f != "" {
-					counts[f]++
+				if pr := st.prefs(w.user, it.ID); pr.Folder != "" && pr.Archived.IsZero() {
+					counts[pr.Folder]++
 				}
 			}
 		})

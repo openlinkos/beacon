@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4d11bd61
+sourceHash: sha256-2ad01dbe
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
 | JumpServer | 42 | 3 | 4 | 11 |
-| Vaultwarden 和 Bitwarden | 44 | 6 | 5 | 2 |
+| Vaultwarden 和 Bitwarden | 47 | 7 | 5 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet、Kubernetes API 和五种数据库（PostgreSQL、MySQL、SQL Server、MongoDB、Redis）以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -270,14 +270,17 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 文件夹 | 是 | 每人自己的，像 Bitwarden 那样按名称嵌套（`Work/Clients`）（[回收站、文件夹和收藏](../guide/vault.md#organise)） |
 | 收藏 | 是 | 每人自己的，共享条目也可以收藏（[存放什么](../guide/vault.md#items)） |
 | 回收站，30 天后清空，可以恢复 | 是 | [回收站、文件夹和收藏](../guide/vault.md#organise) |
+| 归档：不出现在列表、搜索和自动填写里 | 是 | 每个人自己的，和收藏一样，共享条目也可以归档（[回收站、文件夹和收藏](../guide/vault.md#organise)） |
 | 搜索 | 是 | 按名称、用户名、网址等摘要；不搜笔记（[在控制台里](../guide/vault.md#in-the-console)） |
-| 一次处理多个条目 | 是 | 移到文件夹、分配到集合或移出集合、移入回收站、恢复和永久删除，每个条目都按单独操作时的规则检查（[回收站、文件夹和收藏](../guide/vault.md#organise)） |
+| 按列排序列表 | 是 | 按名称、所在位置和最后修改时间，浏览器会记住选择（[在控制台里](../guide/vault.md#in-the-console)） |
+| 一次处理多个条目 | 是 | 移到文件夹、分配到集合或移出集合、归档、移入回收站、恢复和永久删除，每个条目都按单独操作时的规则检查（[回收站、文件夹和收藏](../guide/vault.md#organise)） |
 
 ### 共享 {#sharing}
 
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 集合 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
+| 嵌套集合 | 是 | 和 Bitwarden 一样按名称嵌套（`Ops/Databases` 在 `Ops` 下面），每个集合保留自己的成员和权限（[个人密码库和集合](../guide/vault.md#sharing)） |
 | 用户组 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
 | 集合权限 | 是 | 只看不含密码、查看、编辑和管理（[个人密码库和集合](../guide/vault.md#sharing)） |
 | 角色：所有者、管理员、经理、用户、自定义 | 部分 | Beacon 的所有者和密码库管理员（所有者指定的人或组）管理所有集合，集合上的 `manage` 大致相当于经理；没有自定义角色（[个人密码库和集合](../guide/vault.md#sharing)） |
@@ -303,6 +306,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | --- | --- | --- |
 | 文本 Send：在浏览器里加密，可设密码、查看次数上限、过期和删除日期，可隐藏发送人 | 是 | [Send](../guide/vault.md#send) |
 | 文件 Send | 是 | 和文本一样在浏览器中加密，最大 100 MiB，所有者可以放宽（[Send](../guide/vault.md#send)） |
+| 编辑 Send，再次复制它的链接 | 部分 | 设置可以修改而不动内容；链接只能在创建它的浏览器里再次复制，那个浏览器用自己的密钥包裹保存 Send 的密钥，因为 Beacon 没有一把属于此人、服务器又读不到的密钥（[Send](../guide/vault.md#send)） |
 | 紧急访问：有等待期，可批准或拒绝 | 是 | 授权人通过告警群聊、密码库上方的提示和邮件得知（[紧急访问](../guide/vault.md#emergency-access)） |
 | 紧急接管 | 部分 | 把授权人的个人条目移给联系人；不移交账号本身（[紧急访问](../guide/vault.md#emergency-access)） |
 | 附件，有大小上限 | 是 | 在服务器上加密（[附件](../guide/vault.md#attachments)） |
@@ -311,7 +315,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 从其他密码管理器导入 | 部分 | 十六种格式：Bitwarden 的 JSON 和 CSV，1Password、LastPass、Dashlane、Proton Pass、NordPass、Keeper、RoboForm 和 Zoho Vault 的 CSV，Enpass JSON，KeePass 2 XML 和 KeePassXC CSV，以及 Chrome、Edge、Firefox、Safari 和 Apple 密码的 CSV；Bitwarden 能读的更多（[导入和导出](../guide/vault.md#import-export)） |
+| 从其他密码管理器导入 | 部分 | 十九种格式：Bitwarden 的 JSON 和 CSV，1Password 的 1PUX、1PIF 和 CSV，Dashlane 的整个 CSV 导出，Proton Pass 的 JSON 和 CSV，LastPass、NordPass、Keeper、RoboForm 和 Zoho Vault 的 CSV，Enpass JSON，KeePass 2 XML 和 KeePassXC CSV，以及 Chrome、Edge、Firefox、Safari 和 Apple 密码的 CSV；Bitwarden 能读的更多（[导入和导出](../guide/vault.md#import-export)） |
 | 导出 | 是 | Bitwarden 的 JSON 格式（明文或加密）和它的 CSV（[导入和导出](../guide/vault.md#import-export)） |
 | 导出整个组织的条目 | 是 | 所有者一次导出全部集合，或导出单个集合（[导入和导出](../guide/vault.md#import-export)） |
 
@@ -382,7 +386,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
-- 部分：角色（没有自定义角色）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
+- 部分：角色（没有自定义角色）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；再次复制 Send 的链接（只能在创建它的浏览器里）；导入（十九种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
 - 否：多个组织；YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库。
 
 ## 怎样核对 {#how-to-check}

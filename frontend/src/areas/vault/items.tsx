@@ -18,10 +18,12 @@ import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
 import { lockVault, lockedBy, useLock } from './lock'
-import { ColouredPassword, ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, placeOf, subtitle, typeOf, useManagesVault, usePassword } from './shared'
-import type { Collection, Folder, FolderNode, Item, ItemType, Passkey, TOTPCode } from './shared'
+import { ColouredPassword, ItemIcon, canEdit, canManage, canSeeSecrets, hostOf, itemTypes, nameTree, permissionLabels, placeOf, subtitle, typeOf, useManagesVault, usePassword } from './shared'
+import type { Collection, Folder, Item, ItemType, Passkey, TOTPCode, TreeNode } from './shared'
+import { readSort, sortItems, writeSort } from './sort'
+import type { ListSort, SortKey } from './sort'
 
-const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
+const filterKeys = ['type', 'folder', 'collection', 'favourite', 'archived', 'trash', 'q'] as const
 
 function filterQuery(query: URLSearchParams): string {
   const out = new URLSearchParams()
@@ -38,11 +40,11 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
   const qs = filterQuery(query)
   const filter = {
     type: query.get('type') ?? '', folder: query.get('folder') ?? '', collection: query.get('collection') ?? '',
-    favourite: query.get('favourite') === '1', trash: query.get('trash') === '1', search: query.get('q') ?? '',
+    favourite: query.get('favourite') === '1', archived: query.get('archived') === '1', trash: query.get('trash') === '1', search: query.get('q') ?? '',
   }
   const items = useResource<{ items: Item[] }>('/vault/items', {
     interval: 60_000,
-    query: { type: filter.type, folder: filter.folder, collection: filter.collection, favourite: filter.favourite || undefined, trash: filter.trash || undefined, search: filter.search },
+    query: { type: filter.type, folder: filter.folder, collection: filter.collection, nested: (filter.collection && filter.collection !== 'personal') || undefined, favourite: filter.favourite || undefined, archived: filter.archived || undefined, trash: filter.trash || undefined, search: filter.search },
   })
   const folders = useResource<{ folders: Folder[] }>('/vault/folders')
   const collections = useResource<{ collections: Collection[] }>('/vault/collections')
@@ -88,7 +90,9 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
   }, [search]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const editable = (collections.data?.collections ?? []).filter(c => canEdit(c.permission))
-  const list = items.data?.items ?? []
+  const [sort, setSort] = useState<ListSort>(readSort)
+  const list = useMemo(() => sortItems(items.data?.items ?? [], sort, item => placeOf(t, item, collections.data?.collections ?? [])),
+    [items.data, collections.data, sort, t])
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [bulkDialog, setBulkDialog] = useState<'' | 'folder' | 'collections'>('')
   const [confirm, confirmDialog] = useConfirm()
@@ -125,6 +129,9 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
     : [
       ...((folders.data?.folders.length ?? 0) > 0 ? [{ label: t('Move to folder'), icon: 'folder', onSelect: () => setBulkDialog('folder') }] : []),
       ...(editable.length > 0 ? [{ label: t('Assign to collections'), icon: 'layers', onSelect: () => setBulkDialog('collections') }] : []),
+      filter.archived
+        ? { label: t('Unarchive'), icon: 'archive', onSelect: () => void bulk('unarchive', picked, n => n === 1 ? t('Taken out of the archive') : t('{count} items taken out of the archive', { count: n })).then(after) }
+        : { label: t('Archive'), icon: 'archive', onSelect: () => void bulk('archive', picked, n => n === 1 ? t('Archived') : t('{count} items archived', { count: n })).then(after) },
       {
         label: t('Move to trash'), icon: 'trash', danger: true, onSelect: () => confirm({
           title: picked.length === 1 ? t('Move {name} to the trash?', { name: picked[0].name }) : t('Move {count} items to the trash?', { count: picked.length }),
@@ -134,7 +141,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
         }),
       },
     ]
-  const heading = filter.trash ? t('Trash') : filter.favourite ? t('Favourites')
+  const heading = filter.trash ? t('Trash') : filter.archived ? t('Archive') : filter.favourite ? t('Favourites')
     : filter.type ? t(typeOf(filter.type as ItemType).label)
       : filter.folder ? (filter.folder === 'none' ? t('No folder') : folders.data?.folders.find(f => f.id === filter.folder)?.name ?? t('Folder'))
         : filter.collection ? (filter.collection === 'personal' ? t('My vault') : collections.data?.collections.find(c => c.id === filter.collection)?.name ?? t('Collection'))
@@ -195,12 +202,13 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
                 )
                 : <small className="muted-text">{heading} · {list.length}</small>}
             </div>
+            {list.length > 1 && <SortColumns sort={sort} onSort={next => { setSort(next); writeSort(next) }} />}
           </div>
           {items.loading && <SkeletonRows rows={8} />}
           {items.error && <p className="operation-error">{errorText(items.error)}</p>}
           {!items.loading && list.length === 0 && !items.error && (
-            <EmptyState icon={filter.trash ? 'trash' : 'lock'} title={filter.trash ? t('The trash is empty') : t('No items here')}>
-              {filter.trash ? t('Deleted items stay here for 30 days.') : t('Keep logins, cards, notes, SSH keys and API credentials here. Agents use them only as you allow.')}
+            <EmptyState icon={filter.trash ? 'trash' : filter.archived ? 'archive' : 'lock'} title={filter.trash ? t('The trash is empty') : filter.archived ? t('The archive is empty') : t('No items here')}>
+              {filter.trash ? t('Deleted items stay here for 30 days.') : filter.archived ? t('Archive what you no longer use but want to keep: it leaves your list, your search and the browser extension, without going to the trash.') : t('Keep logins, cards, notes, SSH keys and API credentials here. Agents use them only as you allow.')}
             </EmptyState>
           )}
           <ul className="vault-rows">
@@ -264,7 +272,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
 // ---- filters
 
 function VaultFilters({ filter, folders, collections, onFolders, go }: {
-  filter: { type: string; folder: string; collection: string; favourite: boolean; trash: boolean }
+  filter: { type: string; folder: string; collection: string; favourite: boolean; archived: boolean; trash: boolean }
   folders?: Folder[]
   collections?: Collection[]
   onFolders: () => Promise<void>
@@ -274,8 +282,9 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
   const [confirm, confirmDialog] = useConfirm()
   const [ask, askDialog] = useAsk()
   const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed)
-  const tree = useMemo(() => folderTree(folders ?? []), [folders])
-  const none = !filter.type && !filter.folder && !filter.collection && !filter.favourite && !filter.trash
+  const folderNodes = useMemo(() => nameTree(folders ?? []), [folders])
+  const collectionNodes = useMemo(() => nameTree(collections ?? []), [collections])
+  const none = !filter.type && !filter.folder && !filter.collection && !filter.favourite && !filter.archived && !filter.trash
   const entry = (key: string, label: string, icon: string, current: boolean, changes: Record<string, string>, extra?: ReactNode) => (
     <li key={key}>
       <button type="button" className="vault-filter" aria-current={current ? 'true' : undefined} onClick={() => go(changes)}>
@@ -333,13 +342,14 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
     })
   }
 
-  // folderEntries is a folder and, unless it is collapsed, the folders inside it, each indented a level.
-  function folderEntries(n: FolderNode, depth: number): ReactNode[] {
-    const f = n.folder
+  // branch is a folder or a collection and, unless it is collapsed, those nested inside it, each indented
+  // a level. A collection's filter shows the items of those nested inside it too.
+  function branch(kind: 'folder' | 'collection', n: TreeNode<Folder | Collection>, depth: number): ReactNode[] {
+    const f = n.node
     const open = !collapsed.has(f.id)
-    const current = filter.folder === f.id
+    const current = filter[kind] === f.id
     const out: ReactNode[] = [(
-      <li key={'folder-' + f.id} className="vault-folder" style={{ '--depth': depth } as React.CSSProperties}>
+      <li key={kind + '-' + f.id} className="vault-folder" style={{ '--depth': depth } as React.CSSProperties}>
         {n.children.length > 0
           ? (
             <button type="button" className="vault-folder-caret" aria-expanded={open} onClick={() => toggle(f.id, open)}
@@ -348,20 +358,22 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
             </button>
           )
           : <span className="vault-folder-caret" aria-hidden="true" />}
-        <button type="button" className="vault-filter" aria-current={current ? 'true' : undefined} title={f.name} onClick={() => go({ folder: f.id })}>
-          <Icon name="folder" size="xs" />
+        <button type="button" className="vault-filter" aria-current={current ? 'true' : undefined} title={f.name} onClick={() => go({ [kind]: f.id })}>
+          <Icon name={kind === 'folder' ? 'folder' : 'layers'} size="xs" />
           <span className="vault-folder-label">{n.label}</span>
           <span className="vault-folder-full">{f.name}</span>
           {f.items > 0 && <small className="vault-filter-count">{f.items}</small>}
         </button>
-        <Menu label={t('Actions for {name}', { name: f.name })} items={[
-          { label: t('Add a folder inside'), icon: 'plus', onSelect: () => void addFolder(f) },
-          { label: t('Rename'), icon: 'edit', onSelect: () => void renameFolder(f) },
-          { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => deleteFolder(f, n.children.length > 0) },
-        ]} />
+        {kind === 'folder' && (
+          <Menu label={t('Actions for {name}', { name: f.name })} items={[
+            { label: t('Add a folder inside'), icon: 'plus', onSelect: () => void addFolder(f as Folder) },
+            { label: t('Rename'), icon: 'edit', onSelect: () => void renameFolder(f as Folder) },
+            { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => deleteFolder(f as Folder, n.children.length > 0) },
+          ]} />
+        )}
       </li>
     )]
-    if (open) for (const c of n.children) out.push(...folderEntries(c, depth + 1))
+    if (open) for (const c of n.children) out.push(...branch(kind, c, depth + 1))
     return out
   }
 
@@ -370,6 +382,7 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
       <ul>
         {entry('all', t('All items'), 'lock', none, {})}
         {entry('favourites', t('Favourites'), 'star', filter.favourite, { favourite: '1' })}
+        {entry('archive', t('Archive'), 'archive', filter.archived, { archived: '1' })}
         {entry('trash', t('Trash'), 'trash', filter.trash, { trash: '1' })}
       </ul>
       <h3>{t('Types')}</h3>
@@ -383,13 +396,13 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
         </button>
       </h3>
       <ul className="vault-folder-tree">
-        {tree.map(n => folderEntries(n, 0))}
+        {folderNodes.map(n => branch('folder', n, 0))}
         {entry('folder-none', t('No folder'), 'folder', filter.folder === 'none', { folder: 'none' })}
       </ul>
       <h3>{t('Collections')}</h3>
-      <ul>
+      <ul className="vault-folder-tree">
         {entry('personal', t('My vault'), 'user', filter.collection === 'personal', { collection: 'personal' })}
-        {(collections ?? []).map(c => entry('c-' + c.id, c.name, 'layers', filter.collection === c.id, { collection: c.id }))}
+        {collectionNodes.map(n => branch('collection', n, 0))}
       </ul>
       {confirmDialog}
       {askDialog}
@@ -397,7 +410,7 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
   )
 }
 
-// The folders the person collapsed in the filters, kept in this browser.
+// The folders and collections the person collapsed in the filters, kept in this browser.
 const collapsedKey = 'beacon.vault.collapsed-folders'
 
 function readCollapsed(): Set<string> {
@@ -417,14 +430,52 @@ function writeCollapsed(ids: Set<string>) {
   }
 }
 
+// ---- the list's columns, each sorting it (sort.ts)
+
+const sortColumns: { key: SortKey; label: string; first: 'asc' | 'desc' }[] = [
+  { key: 'name', label: msg('Name'), first: 'asc' },
+  { key: 'where', label: msg('Where'), first: 'asc' },
+  { key: 'edited', label: msg('Last edited'), first: 'desc' },
+]
+
+// SortColumns heads the list's columns: choosing one sorts by it, choosing it again turns the order round.
+function SortColumns({ sort, onSort }: { sort: ListSort; onSort: (s: ListSort) => void }) {
+  const { t } = useI18n()
+  return (
+    <div className="vault-list-columns" role="group" aria-label={t('Sort the list')}>
+      {sortColumns.map(c => {
+        const on = sort.key === c.key
+        const next: ListSort = on ? { key: c.key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: c.first }
+        const column = t(c.label)
+        const label = !on ? t('Sort by {column}', { column }) : sort.dir === 'asc' ? t('{column}, ascending', { column }) : t('{column}, descending', { column })
+        return (
+          <button key={c.key} type="button" className={'vault-sort vault-sort-' + c.key} aria-pressed={on} onClick={() => onSort(next)}
+            aria-label={label} title={label}>
+            <span>{column}</span>
+            {on && <Icon name={sort.dir === 'asc' ? 'arrow-up' : 'arrow-down'} size="xs" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+// shortDate is when an item was last edited, as a column shows it: the day this year, the month before.
+function shortDate(language: string, iso: string): string {
+  const d = new Date(iso)
+  const thisYear = d.getFullYear() === new Date().getFullYear()
+  return new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en-GB', thisYear ? { day: 'numeric', month: 'short' } : { month: 'short', year: 'numeric' }).format(d)
+}
+
 // ---- list rows, with quick copy
 
 // ItemRow is an item in a list; with onPick, a box to choose it for an action on several items; with
-// collections, where it lives (My vault or its collections), as Bitwarden's list shows it.
+// collections, the list's columns: where it lives (My vault or its collections), as Bitwarden's list
+// shows it, and when it was last edited.
 export function ItemRow({ item, active, onOpen, picked, onPick, collections }: {
   item: Item; active: boolean; onOpen: () => void; picked?: boolean; onPick?: (on: boolean) => void; collections?: Collection[]
 }) {
-  const { t } = useI18n()
+  const { t, language, format } = useI18n()
   const [unlock, passwordDialog] = usePassword()
   const sub = subtitle(item)
   const place = collections && placeOf(t, item, collections)
@@ -450,14 +501,15 @@ export function ItemRow({ item, active, onOpen, picked, onPick, collections }: {
   }
 
   return (
-    <li className="vault-row" aria-current={active ? 'true' : undefined} data-picked={picked ? 'true' : undefined}>
+    <li className="vault-row" aria-current={active ? 'true' : undefined} data-picked={picked ? 'true' : undefined} data-columns={collections ? 'true' : undefined}>
       {onPick && <input type="checkbox" className="vault-row-pick" checked={!!picked} aria-label={t('Select {name}', { name: item.name })} onChange={e => onPick(e.target.checked)} />}
       <button type="button" className="vault-row-main" onClick={onOpen}>
         <ItemIcon item={item} />
         <span className="vault-row-text">
           <strong>
-            {item.name}
+            <span>{item.name}</span>
             {item.favourite && <Icon name="star" size="xs" className="vault-star" />}
+            {(item.attachments?.length ?? 0) > 0 && <Icon name="paperclip" size="xs" className="vault-shared" />}
           </strong>
           {(sub || place) && (
             <small>
@@ -466,7 +518,14 @@ export function ItemRow({ item, active, onOpen, picked, onPick, collections }: {
             </small>
           )}
         </span>
-        {(item.attachments?.length ?? 0) > 0 && <Icon name="paperclip" size="xs" className="vault-shared" />}
+        {collections && (
+          <>
+            <span className="vault-row-where">{place && <><Icon name={item.owner ? 'user' : 'layers'} size="xs" /><span>{place}</span></>}</span>
+            <time className="vault-row-when" dateTime={item.updated_at} title={t('Changed {when} by {who}', { when: format.dateTime(item.updated_at), who: item.updated_by || '–' })}>
+              {shortDate(language, item.updated_at)}
+            </time>
+          </>
+        )}
       </button>
       <span className="vault-row-actions">
         {item.summary.username && (
@@ -501,6 +560,8 @@ export const vaultActionWords: Record<string, string> = {
   'vault.item.update': msg('Changed'),
   'vault.item.trash': msg('Moved to the trash'),
   'vault.item.restore': msg('Restored'),
+  'vault.item.archive': msg('Archived, for whoever did it'),
+  'vault.item.unarchive': msg('Taken out of the archive, for whoever did it'),
   'vault.item.clone': msg('Cloned'),
   'vault.item.reveal': msg('Revealed'),
   'vault.item.copy': msg('Copied'),
@@ -617,6 +678,19 @@ export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, o
     }
   }
 
+  // archive puts the item in the person's archive or takes it out: it leaves the list it was opened
+  // from, as in Bitwarden.
+  const archive = async (archived: boolean) => {
+    try {
+      await api.patch(`/vault/items/${item.id}`, { archived })
+      toast(archived ? t('Archived') : t('Taken out of the archive'))
+      onChanged()
+      onBack()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+
   const trash = () => confirm({
     title: t('Move {name} to the trash?', { name: item.name }),
     consequence: t('Agents lose it at once. It can be restored for 30 days, then it is deleted for good.'),
@@ -713,6 +787,7 @@ export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, o
               : item.owner ? <Tag name={t('My vault')} /> : inCollections.map(c => <Tag key={c.id} name={c.name} />)}
             {item.permission && item.permission !== 'manage' && !borrowed && <Tag name={t(permissionLabels[item.permission])} />}
             {item.reprompt && <Tag name={t('Asks for the password')} />}
+            {item.archived_at && !trashed && <Tag name={t('Archived')} />}
             {trashed && <Tag name={t('In the trash')} />}
           </span>
         </div>
@@ -735,6 +810,7 @@ export function ItemDetail({ id, listed, folders, collections, onBack, onEdit, o
             ...(!trashed && !borrowed && onOpen ? [{ label: t('Clone'), icon: 'copy', onSelect: () => setCloning(true) }] : []),
             { label: t('What was done with it'), icon: 'history', onSelect: () => setSection('history') },
             ...(borrowed ? [] : [{ label: t('Who can see it'), icon: 'users', onSelect: () => setSection('access') }]),
+            ...(!trashed && !borrowed ? [{ label: item.archived_at ? t('Unarchive') : t('Archive'), icon: 'archive', onSelect: () => void archive(!item.archived_at) }] : []),
             ...(editable && !trashed ? [{ label: t('Move to trash'), icon: 'trash', danger: true, onSelect: trash }] : []),
             ...(manageable && trashed ? [{ label: t('Delete for good'), icon: 'trash', danger: true, onSelect: purge }] : []),
           ]} />

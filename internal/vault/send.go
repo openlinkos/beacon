@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,15 @@ import (
 // Beacon keeps in SendDir, written as it arrives. The encrypted file is the 12-byte IV followed by the
 // AES-256-GCM ciphertext and its tag, under the same key. Opening the link shows the name and the size
 // without counting a view; downloading the file counts one.
+//
+// The link again: Bitwarden keeps a Send's key encrypted under the person's own key, which its server
+// never sees. Beacon's vault has no such key (the server seals items itself, so that agents can use
+// secrets), and a key made from the person's password would not do either, as the password reaches
+// Beacon at every sign-in. So the browser that makes a Send wraps its key under a key of that browser's
+// own, an AES-256-GCM key kept non-extractable in its IndexedDB, which never leaves it, and Beacon keeps
+// the wrapped key with the Send (link_key) as text it cannot open. Only that browser, signed in as the
+// Send's owner with the vault unlocked (Sends answers link_key only then), rebuilds the link; Beacon,
+// its database and its master key never can.
 
 var (
 	ErrSendGone          = errors.New("this Send does not exist or is no longer available")
@@ -31,6 +41,7 @@ var (
 	ErrSendWrongPassword = errors.New("the Send's password is not right")
 
 	sendsBucket = []byte("vault_sends")
+	linkKeyRE   = regexp.MustCompile(`^[A-Za-z0-9_.-]*$`)
 )
 
 const (
@@ -63,6 +74,7 @@ type sendRow struct {
 	Type         string    `json:"type,omitempty"`      // SendFile, or a text
 	FileSize     int64     `json:"file_size,omitempty"` // the encrypted file's length
 	FileDone     bool      `json:"file_done,omitempty"` // the encrypted file arrived whole
+	LinkKey      string    `json:"link_key,omitempty"`  // the Send's key wrapped by the browser that made it
 	Version      int64     `json:"version"`
 	Created      time.Time `json:"created"`
 	Updated      time.Time `json:"updated"`
@@ -88,12 +100,17 @@ type Send struct {
 	UpdatedAt    time.Time `json:"updated_at"`
 	ExpiresAt    time.Time `json:"expires_at,omitzero"`
 	DeletionAt   time.Time `json:"deletion_at"`
+	// LinkKey is the Send's key as the browser that made it wrapped it, for that browser to rebuild the
+	// link; given only while the vault is unlocked in a console session.
+	LinkKey string `json:"link_key,omitempty"`
 }
 
 // SendInput creates or changes a Send. Ciphertext and IV are base64url (no padding); on a change they
 // may be left out. A password of "" removes it. A file Send says so in Type, with the length of its
-// encrypted file; neither changes afterwards, nor does a file Send's ciphertext.
+// encrypted file; neither changes afterwards, nor does a file Send's ciphertext. LinkKey is the Send's
+// key wrapped by the browser, which Beacon keeps without reading; "" removes it.
 type SendInput struct {
+	LinkKey    *string    `json:"link_key,omitempty"`
 	Type       string     `json:"type,omitempty"`
 	FileSize   *int64     `json:"file_size,omitempty"`
 	Name       *string    `json:"name,omitempty"`
@@ -206,6 +223,12 @@ func (in SendInput) apply(r *sendRow, now time.Time) error {
 			r.PasswordHash = h
 		}
 	}
+	if in.LinkKey != nil {
+		if len(*in.LinkKey) > 256 || !linkKeyRE.MatchString(*in.LinkKey) {
+			return inputErr("link_key is at most 256 characters of base64url and dots")
+		}
+		r.LinkKey = *in.LinkKey
+	}
 	if in.HideSender != nil {
 		r.HideSender = *in.HideSender
 	}
@@ -242,15 +265,22 @@ func (s *Service) sendWrite(ctx context.Context, p store.Principal, fn func(*sta
 	return s.write(ctx, &p, fn)
 }
 
-// Sends lists p's Sends, newest first.
+// Sends lists p's Sends, newest first, each with its wrapped key unless p's vault is locked in the
+// console.
 func (s *Service) Sends(p store.Principal) ([]Send, error) {
 	out := []Send{}
 	if !p.Person() {
 		return nil, ErrDenied
 	}
+	lock, lockable := s.LockState(p)
+	keys := !lockable || !lock.Locked
 	err := s.read(p, func(st *state, w who) error {
 		for _, r := range st.sendsOf(w.user) {
-			out = append(out, r.view(st.now))
+			v := r.view(st.now)
+			if keys {
+				v.LinkKey = r.LinkKey
+			}
+			out = append(out, v)
 		}
 		return nil
 	})
