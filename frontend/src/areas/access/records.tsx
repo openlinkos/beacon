@@ -125,7 +125,7 @@ export function TransfersPage() {
     { key: 'actor', header: t('Who'), render: x => x.actor },
     { key: 'machine', header: t('Machine'), render: x => <span><strong>{x.machine}</strong>{x.account && <small className="muted-text"> {x.account}</small>}</span> },
     { key: 'operation', header: t('Operation'), width: '110px', render: x => <Tag name={operationText[x.operation] ?? x.operation} /> },
-    { key: 'path', header: t('Path'), primary: true, render: x => <code className="mono-text">{x.path}{x.to ? ' → ' + x.to : ''}</code> },
+    { key: 'path', header: t('Path'), primary: true, render: x => <code className="mono-text">{x.path}{x.to ? ' → ' + x.to : ''}{x.mode ? ' → ' + x.mode : ''}</code> },
     { key: 'size', header: t('Size'), width: '90px', render: x => (x.operation === 'upload' || x.operation === 'download' ? bytes(x.size) : '') },
     { key: 'protocol', header: t('Through'), width: '90px', phone: false, render: x => protocolText[x.protocol] ?? x.protocol },
     { key: 'result', header: t('Result'), width: '100px', render: x => <span className={'pill-status ' + transferTone[x.result]} title={x.error}>{resultText[x.result]}</span> },
@@ -159,13 +159,15 @@ export function TransfersPage() {
 }
 
 // CommandDrawer is one command record: who ran it where, how it ended, its output as Beacon has it (the
-// transcript, or the recording between it and the next command) and its session from where it starts.
-function CommandDrawer({ c, onClose }: { c: CommandRecord; onClose: () => void }) {
+// transcript, or the recording between it and the next command) and its session from where it starts. On the
+// session's own page, onPlay plays its replay from the command instead.
+export function CommandDrawer({ c, onClose, onPlay }: { c: CommandRecord; onClose: () => void; onPlay?: () => void }) {
   const { t, format } = useI18n()
   const sql = c.kind === 'sql'
   return (
     <Drawer open wide title={c.machine + (c.account ? ' · ' + c.account : '')} subtitle={c.actor + ' · ' + format.dateTime(c.time)} onClose={onClose}
-      footer={c.session && <a className="button primary" href={href('/sessions/' + enc(c.session)) + (sql ? '' : '#t=' + c.offset)}>
+      footer={onPlay ? !sql && <button type="button" className="button primary" onClick={onPlay}><Icon name="play" size="xs" /><span>{t('Play from here')}</span></button>
+        : c.session && <a className="button primary" href={href('/sessions/' + enc(c.session)) + (sql ? '' : '#t=' + c.offset)}>
         <Icon name={sql ? 'history' : 'play'} size="xs" /><span>{sql ? t('Session') : t('Play from here')}</span>
       </a>}>
       <pre className="mono-block">{c.command}</pre>
@@ -193,6 +195,7 @@ function transferWords(t: (s: string) => string) {
     resultText: { ok: t('Done'), failed: t('Failed'), denied: t('Denied') } as Record<string, string>,
     operationText: {
       upload: t('Upload'), download: t('Download'), remove: t('Delete'), rename: t('Rename'), mkdir: t('New directory'), rmdir: t('Remove directory'),
+      chmod: t('Permissions'),
     } as Record<string, string>,
     protocolText: { sftp: 'SFTP', scp: 'scp', rsync: 'rsync', tool: t('File tool') } as Record<string, string>,
   }
@@ -212,7 +215,7 @@ function TransferDrawer({ x, onClose }: { x: TransferRecord; onClose: () => void
   return (
     <Drawer open wide title={operationText[x.operation] ?? x.operation} subtitle={x.actor + ' · ' + format.dateTime(x.time)} onClose={onClose}
       footer={x.session && <a className="button" href={href('/sessions/' + enc(x.session))}><Icon name="history" size="xs" /><span>{t('Session')}</span></a>}>
-      <pre className="mono-block">{x.path}{x.to ? '\n→ ' + x.to : ''}</pre>
+      <pre className="mono-block">{x.path}{x.to ? '\n→ ' + x.to : ''}{x.mode ? '\n→ ' + x.mode : ''}</pre>
       <dl className="facts facts-3">
         <div><dt>{t('Machine')}</dt><dd>{x.machine}{x.account ? ' · ' + x.account : ''}</dd></div>
         <div><dt>{t('Result')}</dt><dd><span className={'pill-status ' + transferTone[x.result]}>{resultText[x.result]}</span></dd></div>

@@ -89,6 +89,7 @@ type Gate struct {
 	connectors *connectorSet // machines behind NAT connected out to the channel (connector.go)
 	live       liveSet       // the sessions open now, for watchers (live.go)
 	jobs       jobSet        // the jobs running now (jobs.go)
+	visits     visitSet      // the file manager's visits open now (filevisit.go)
 
 	cfgMu    sync.RWMutex
 	leaderMu sync.Mutex
@@ -172,7 +173,8 @@ func New(d Deps) (*Gate, error) {
 		return nil, err
 	}
 	g := &Gate{d: d, key: k, open: map[uint64]tracked{}, parts: map[uint64]tracked{}, adm: newAdmission(), connectors: &connectorSet{by: map[string]*connector{}}, leader: d.Leader,
-		live: liveSet{by: map[string]*liveSession{}}, jobs: jobSet{by: map[string]*runningJob{}}}
+		live: liveSet{by: map[string]*liveSession{}}, jobs: jobSet{by: map[string]*runningJob{}},
+		visits: visitSet{by: map[string]*fileVisit{}}}
 	g.echo = &echoer{g: g, pending: map[string]*batch{}}
 	if m := d.Metrics; m != nil {
 		g.registerConnectorMetrics(m)

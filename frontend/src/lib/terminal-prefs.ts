@@ -1,5 +1,5 @@
-// A person's terminal preferences: the font size, the font and the theme of the console's terminal,
-// kept on their account (PUT /api/v1/me/preferences, given back by GET /api/v1/me), so that every tab
+// A person's terminal preferences: the font size, the font, the theme of the console's terminal and whether
+// selecting copies and a right click pastes, kept on their account (PUT /api/v1/me/preferences, given back by GET /api/v1/me), so that every tab
 // and every browser they sign in to shows the same. The console reads them from /me once and keeps what
 // is chosen since here, for every terminal it opens; a choice is saved a moment after the last change, so
 // that a run of clicks on the font size is one change on record.
@@ -9,7 +9,7 @@ import { useMe } from './session'
 
 export type TerminalFont = '' | 'jetbrains-mono' | 'fira-code' | 'source-code-pro' | 'cascadia-mono' | 'menlo' | 'consolas' | 'dejavu-sans-mono'
 export type TerminalTheme = '' | 'dark' | 'light' | 'solarized-dark' | 'solarized-light' | 'high-contrast'
-export type TerminalPrefs = { font_size?: number; font_family?: TerminalFont; theme?: TerminalTheme }
+export type TerminalPrefs = { font_size?: number; font_family?: TerminalFont; theme?: TerminalTheme; copy_on_select?: boolean }
 
 export const defaultFontSize = 13
 export const fontSizes = { min: 10, max: 24 }

@@ -102,6 +102,19 @@ function ConnectionPill({ m }: { m: Machine }) {
     : <span className="pill-status danger"><Icon name="circle-alert" size="xs" />{t('Disconnected')}</span>
 }
 
+// Connectivity is a machine's last check of SSH, as Beacon keeps it (its own every few minutes, or
+// someone's Check SSH), with what it means and when on hover; or one running from the table now.
+function Connectivity({ m, check }: { m: Machine; check?: Check | 'checking' | string }) {
+  const { t, format } = useI18n()
+  if (check === 'checking') return <span className="pill-status neutral">{t('Checking…')}</span>
+  if (typeof check === 'string') return <span className="pill-status danger" title={check}>{t('Failed')}</span>
+  const c = check ?? m.connectivity
+  if (!c) return <span className="muted-text">{t('Not checked')}</span>
+  const words = (isTelnet(m) && telnetCheckWords[c.status]) || checkWords[c.status]
+  const title = (words ? t(words) + ' ' : '') + t('Checked {when}.', { when: format.relative(c.checked_at) })
+  return <span className={'pill-status ' + (c.status === 'ready' ? 'success' : 'danger')} title={title}>{c.status === 'ready' ? t('Ready') : c.status}</span>
+}
+
 export function MachinesPage({ selected }: { selected?: string }) {
   const { t, format } = useI18n()
   const writer = useCan('machines:write')
@@ -111,6 +124,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
   const group = useQueryParam('group') || ALL
   const state = useQueryParam('state')
   const label = useQueryParam('label')
+  const connectivity = useQueryParam('connectivity')
   const [adding, setAdding] = useState(false)
   const [importing, setImporting] = useState(false)
   const [groupForm, setGroupForm] = useState<MachineGroup | 'new' | null>(null)
@@ -119,6 +133,8 @@ export function MachinesPage({ selected }: { selected?: string }) {
   const me = useMe()
   // the outcome of Check SSH on the machines chosen in the table, by name: as it came, or what failed
   const [checks, setChecks] = useState<Record<string, Check | 'checking' | string>>({})
+  // the machines chosen in the table whose groups or labels are being changed, and how to clear the choice after
+  const [bulk, setBulk] = useState<{ kind: 'groups' | 'labels'; names: string[]; done: () => void } | null>(null)
 
   const machines = list.data?.machines ?? []
   const allGroups = groups.data?.groups ?? []
@@ -139,10 +155,13 @@ export function MachinesPage({ selected }: { selected?: string }) {
       if (state === 'disconnected' && !(m.connector && !m.connected)) return false
       if (state === 'core' && !m.critical) return false
       if (state === 'reachable' && !m.reachable) return false
+      if (connectivity === 'ok' && m.connectivity?.status !== 'ready') return false
+      if (connectivity === 'failed' && (!m.connectivity || m.connectivity.status === 'ready')) return false
+      if (connectivity === 'unchecked' && m.connectivity) return false
       if (lk && (m.labels[lk] === undefined || (lv !== undefined && m.labels[lk] !== lv))) return false
       return true
     })
-  }, [machines, allGroups, group, state, label])
+  }, [machines, allGroups, group, state, label, connectivity])
   const current = allGroups.find(g => g.id === group)
 
   // The table fits its pane: a long name, address or label is cut short with the whole on hover (the name,
@@ -194,6 +213,12 @@ export function MachinesPage({ selected }: { selected?: string }) {
       ),
     },
     {
+      // its last check of SSH, Beacon's every few minutes or someone's, or one running from the table now
+      key: 'connectivity', header: t('Connectivity'),
+      value: m => { const c = checks[m.name] ?? m.connectivity; return typeof c === 'object' ? c.status : c ?? '' },
+      render: m => <Connectivity m={m} check={checks[m.name]} />,
+    },
+    {
       key: 'last', header: t('Last session'), phone: false, className: 'col-last-session',
       value: m => m.last_session?.started ?? '',
       render: m => m.last_session
@@ -203,20 +228,8 @@ export function MachinesPage({ selected }: { selected?: string }) {
         : <span className="muted-text">{t('Never')}</span>,
     },
   ]
-  if (Object.keys(checks).length > 0) {
-    columns.splice(columns.findIndex(c => c.key === 'connection') + 1, 0, {
-      key: 'check', header: t('Check'), value: m => { const c = checks[m.name]; return typeof c === 'object' ? c.status : c ?? '' },
-      render: m => {
-        const c = checks[m.name]
-        if (c === undefined) return null
-        if (c === 'checking') return <span className="pill-status neutral">{t('Checking…')}</span>
-        if (typeof c === 'string') return <span className="pill-status danger" title={c}>{t('Failed')}</span>
-        const words = (isTelnet(m) && telnetCheckWords[c.status]) || checkWords[c.status]
-        return <span className={'pill-status ' + (c.status === 'ready' ? 'success' : 'danger')} title={words ? t(words) : c.status}>{c.status === 'ready' ? t('Ready') : c.status}</span>
-      },
-    })
-  }
-  // checkAll runs Check SSH on the machines chosen, five at a time, each result in its row as it comes.
+  // checkAll runs Check SSH on the machines chosen, five at a time, each result in its row as it comes;
+  // Beacon keeps each as the machine's connectivity, which the list then shows.
   async function checkAll(chosen: Machine[]) {
     const todo = chosen.filter(m => m.reachable)
     if (todo.length < chosen.length) toast(t('{count} of the machines chosen were left out: you may not use them.', { count: chosen.length - todo.length }), 'info')
@@ -234,6 +247,31 @@ export function MachinesPage({ selected }: { selected?: string }) {
       }
     }
     await Promise.all(Array.from({ length: Math.min(5, todo.length) }, worker))
+    await list.reload()
+    setChecks(cs => Object.fromEntries(Object.entries(cs).filter(([, c]) => typeof c === 'string' && c !== 'checking')))
+  }
+  // openAll opens a terminal tab on each machine chosen that one may open a shell on.
+  function openAll(chosen: Machine[]) {
+    const open = chosen.filter(m => m.access.length > 0)
+    if (open.length < chosen.length) toast(t('{count} of the machines chosen were left out: you may not use them.', { count: chosen.length - open.length }), 'info')
+    if (open.length) navigate(href('/terminal?machine=' + open.map(m => enc(m.name)).join(',')))
+  }
+  // removeAll removes the machines chosen, each checked and recorded as its own, after a confirmation.
+  function removeAll(chosen: Machine[], clear: () => void) {
+    const one = chosen.length === 1
+    confirm({
+      title: one ? t('Remove the machine {name}?', { name: chosen[0].name }) : t('Remove {count} machines?', { count: chosen.length }),
+      consequence: one
+        ? t('Beacon forgets it and closes what is open on it; its sessions stay on record. Remove Beacon\'s certificate authority from the machine as well, so that nobody can add it again and reach it.')
+        : t('Beacon forgets them and closes what is open on them; their sessions stay on record. A core machine is removed only by an owner, and a gateway other machines go through stays.'),
+      confirmLabel: one ? t('Remove machine') : t('Remove machines'),
+      run: async () => {
+        const out = await api.post<{ results: MachineResult[] }>('/machines/bulk', { machines: chosen.map(m => m.name), remove: true })
+        reportChange(t, out.results)
+        clear()
+        await list.reload()
+      },
+    })
   }
   if (ssh) {
     columns.push({
@@ -357,9 +395,13 @@ export function MachinesPage({ selected }: { selected?: string }) {
             columns={columns}
             rowKey={m => m.name}
             urlState
-            selectable={ssh}
-            bulkActions={chosen => <>
-              <button type="button" className="button btn-sm" onClick={() => void checkAll(chosen)}><Icon name="shield-check" size="xs" /><span>{t('Check SSH')}</span></button>
+            selectable={ssh || writer}
+            bulkActions={(chosen, clear) => <>
+              {ssh && <button type="button" className="button btn-sm" onClick={() => void checkAll(chosen)}><Icon name="shield-check" size="xs" /><span>{t('Check SSH')}</span></button>}
+              {ssh && <button type="button" className="button btn-sm" onClick={() => openAll(chosen)}><Icon name="terminal" size="xs" /><span>{t('Open in the terminal')}</span></button>}
+              {writer && <button type="button" className="button btn-sm" onClick={() => setBulk({ kind: 'groups', names: chosen.map(m => m.name), done: clear })}><Icon name="folder" size="xs" /><span>{t('Machine groups')}</span></button>}
+              {writer && <button type="button" className="button btn-sm" onClick={() => setBulk({ kind: 'labels', names: chosen.map(m => m.name), done: clear })}><Icon name="layers" size="xs" /><span>{t('Labels')}</span></button>}
+              {writer && <button type="button" className="button btn-sm danger" onClick={() => removeAll(chosen, clear)}><Icon name="trash" size="xs" /><span>{t('Remove')}</span></button>}
               {Object.keys(checks).length > 0 && <button type="button" className="button btn-sm" onClick={() => setChecks({})}>{t('Clear the checks')}</button>}
             </>}
             defaultSort={{ key: 'name', dir: 'asc' }}
@@ -371,6 +413,12 @@ export function MachinesPage({ selected }: { selected?: string }) {
               {chip('core', t('Core'))}
               <input className="filter-input" type="search" value={label} placeholder={t('Label key=value')} aria-label={t('Filter by label')}
                 onChange={e => setQuery({ label: e.target.value })} />
+              <select className="filter-input" value={connectivity} aria-label={t('Filter by connectivity')} onChange={e => setQuery({ connectivity: e.target.value || null })}>
+                <option value="">{t('Any connectivity')}</option>
+                <option value="ok">{t('Ready')}</option>
+                <option value="failed">{t('Failing')}</option>
+                <option value="unchecked">{t('Not checked')}</option>
+              </select>
             </>}
             onRowClick={m => navigate(href('/machines/' + enc(m.name)) + location.search)}
             activeKey={selected}
@@ -396,6 +444,8 @@ export function MachinesPage({ selected }: { selected?: string }) {
           onChanged={async () => { await list.reload() }} />
       )}
       {adding && <AddMachine groups={allGroups} machines={machines} onClose={() => setAdding(false)} onAdded={async name => { await list.reload(); navigate(href('/machines/' + enc(name))) }} />}
+      {bulk && <ChangeMachines kind={bulk.kind} names={bulk.names} groups={allGroups} onClose={() => setBulk(null)}
+        onDone={async results => { setBulk(null); reportChange(t, results); bulk.done(); await list.reload() }} />}
       {groupForm && (
         <GroupForm group={groupForm === 'new' ? undefined : groupForm} parent={groupForm === 'new' && current ? current.id : undefined} groups={allGroups}
           onClose={() => setGroupForm(null)}
@@ -403,6 +453,96 @@ export function MachinesPage({ selected }: { selected?: string }) {
       )}
       {confirmDialog}
     </div>
+  )
+}
+
+type MachineResult = { machine: string; ok: boolean; changed?: boolean; error?: string; code?: string }
+
+// reportChange says what came of a change to several machines: how many changed, and each one refused
+// with why.
+function reportChange(t: (s: string, v?: Record<string, string | number>) => string, results: MachineResult[]) {
+  const failed = results.filter(r => !r.ok)
+  const changed = results.filter(r => r.changed).length
+  if (failed.length === 0) {
+    toast(changed === results.length ? t('{count} machines changed', { count: changed })
+      : changed === 0 ? t('Nothing changed: the {count} machines were already so.', { count: results.length })
+        : t('{changed} of {count} machines changed; the others were already so.', { changed, count: results.length }))
+    return
+  }
+  toast(t('{failed} of {count} machines were not changed: {why}', { failed: failed.length, count: results.length,
+    why: failed.map(r => r.machine + ' (' + (r.error ?? r.code ?? '') + ')').join(t(', ')) }), 'danger')
+}
+
+// ChangeMachines puts the machines chosen in a group or takes them out of one (groups), or gives them a
+// label or takes one away (labels): one call for them all (POST /machines/bulk), each machine checked and
+// recorded as the change to one machine is.
+function ChangeMachines({ kind, names, groups, onClose, onDone }: {
+  kind: 'groups' | 'labels'
+  names: string[]
+  groups: MachineGroup[]
+  onClose: () => void
+  onDone: (results: MachineResult[]) => void | Promise<void>
+}) {
+  const { t } = useI18n()
+  const [add, setAdd] = useState(true)
+  const [group, setGroup] = useState(groups[0]?.id ?? '')
+  const [key, setKey] = useState('')
+  const [value, setValue] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const ready = kind === 'groups' ? !!group : !!key.trim() && (!add || !!value.trim())
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    const body: Record<string, unknown> = { machines: names }
+    if (kind === 'groups') body[add ? 'add_groups' : 'remove_groups'] = [group]
+    else if (add) body.set_labels = { [key.trim()]: value.trim() }
+    else body.remove_labels = [key.trim()]
+    try {
+      const out = await api.post<{ results: MachineResult[] }>('/machines/bulk', body)
+      await onDone(out.results)
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const title = kind === 'groups' ? t('Groups of {count} machines', { count: names.length }) : t('Labels of {count} machines', { count: names.length })
+  return (
+    <Modal open title={title} onClose={onClose}
+      footer={<>
+        <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+        <button type="submit" form="machines-change-form" className="button primary" disabled={busy || !ready}>{t('Change machines')}</button>
+      </>}>
+      <form id="machines-change-form" className="ws-form" onSubmit={save}>
+        <p className="muted-text">{names.join(t(', '))}</p>
+        <div className="segmented-choice" role="radiogroup" aria-label={title}>
+          <label><input type="radio" name="mc-add" checked={add} onChange={() => setAdd(true)} /> {kind === 'groups' ? t('Put them in a group') : t('Give them a label')}</label>
+          <label><input type="radio" name="mc-add" checked={!add} onChange={() => setAdd(false)} /> {kind === 'groups' ? t('Take them out of a group') : t('Take a label away')}</label>
+        </div>
+        {kind === 'groups'
+          ? (
+            <Field label={t('Machine group')} htmlFor="mc-group">
+              {groups.length === 0
+                ? <p className="muted-text">{t('There are no machine groups yet.')}</p>
+                : (
+                  <select id="mc-group" value={group} onChange={e => setGroup(e.target.value)}>
+                    {groups.map(g => <option key={g.id} value={g.id}>{g.path}</option>)}
+                  </select>
+                )}
+            </Field>
+          )
+          : (
+            <>
+              <Field label={t('Key')} htmlFor="mc-key"><input id="mc-key" value={key} autoFocus maxLength={63} spellCheck={false} onChange={e => setKey(e.target.value)} /></Field>
+              {add && <Field label={t('Value')} htmlFor="mc-value"><input id="mc-value" value={value} maxLength={63} spellCheck={false} onChange={e => setValue(e.target.value)} /></Field>}
+            </>
+          )}
+        <p className="field-help">{t('Each machine is checked and recorded as its own change: a core machine is changed only by an owner.')}</p>
+        {error && <p className="operation-error" role="alert">{error}</p>}
+      </form>
+    </Modal>
   )
 }
 
@@ -631,7 +771,9 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
               : t('Beacon keeps no login for {account}: a person types it at the device\'s prompt (what is typed at a password prompt is not recorded), and agents reach the device only if it asks for none.', { account: m.user })}</dd></div>}
             <div><dt>{t('Added')}</dt><dd>{format.dateTime(m.added)}{m.added_by ? ' · ' + m.added_by : ''}</dd></div>
           </dl>
-          {check && <CheckResult check={check} telnet={telnet} />}
+          {check
+            ? <CheckResult check={check} telnet={telnet} />
+            : m.connectivity && <CheckResult check={{ ...m.connectivity, route: '' }} telnet={telnet} />}
           {telnet && (
             <Section title={t('Device login')}>
               <ul className="account-list">

@@ -64,6 +64,9 @@ type MachineView struct {
 	Connector      bool      `json:"connector,omitempty"`
 	Connected      *bool     `json:"connected,omitempty"`
 	ConnectedSince time.Time `json:"connected_since,omitzero"`
+	// Connectivity is its last check, by Beacon every few minutes or by someone's Check SSH; left out
+	// until it is first checked.
+	Connectivity *Connectivity `json:"connectivity,omitempty"`
 }
 
 // AccountView is a machine's account as the API shows it. On a Telnet device, LoginSet says that Beacon
@@ -167,9 +170,12 @@ func (g *Gate) List(who Actor, address string) (Machines, error) {
 	}
 	var cfg strings.Builder
 	host, port, _ := net.SplitHostPort(address)
+	checks := g.d.Store.MachineConnectivity()
 	for _, m := range ms {
 		v := g.view(m, t)
 		v.GatewayFor = users[m.Name]
+		c, checked := checks[m.Name]
+		v.Connectivity = connectivityOf(c, checked)
 		out.Machines = append(out.Machines, v)
 		if v.Reachable && host != "" { // a Telnet device too: ssh opens its shell
 			cfg.WriteString(sshHostConfig(m.Name, m.Name, host, port))
@@ -212,6 +218,8 @@ func (g *Gate) Detail(who Actor, name, address string) (MachineDetail, error) {
 		d.Connector = g.connectorSetup(m)
 	}
 	d.Machine.GatewayFor = g.d.Store.GatewayUsers(m.Name)
+	c, checked := g.d.Store.MachineConnectivity()[m.Name]
+	d.Machine.Connectivity = connectivityOf(c, checked)
 	if len(d.Machine.GatewayFor) > 0 { // what its sshd must allow, said with what it needs
 		note := g.gatewaySetupNote(m, d.Machine.GatewayFor)
 		d.Setup = note + d.Setup
@@ -551,14 +559,21 @@ func (g *Gate) RestoreMachine(ctx context.Context, who Actor, name string, in Ma
 	return g.applyMachineMetadata(ctx, who, name, MachineUpdate{IfVersion: &in.IfVersion}, in.Version)
 }
 
+// patchMachine changes a machine's settings as who may, recording its version and the audit entry; the
+// caller closes what the change ends (Recheck) and tells the chat.
+func (g *Gate) patchMachine(who Actor, name string, in MachineUpdate, restore int64) (before, after store.Machine, err error) {
+	check := func(before, after store.Machine) error { return g.mayEdit(who, before, after) }
+	before, after, err = g.d.Store.PatchMachineMetadata(name, in, restore, who.Name, who.Via, check)
+	return before, after, machineVersionError(name, err)
+}
+
 func (g *Gate) applyMachineMetadata(ctx context.Context, who Actor, name string, in MachineUpdate, restore int64) (MachineView, error) {
 	if g == nil {
 		return MachineView{}, ErrDisabled
 	}
-	check := func(before, after store.Machine) error { return g.mayEdit(who, before, after) }
-	before, m, err := g.d.Store.PatchMachineMetadata(name, in, restore, who.Name, who.Via, check)
+	before, m, err := g.patchMachine(who, name, in, restore)
 	if err != nil {
-		return MachineView{}, machineVersionError(name, err)
+		return MachineView{}, err
 	}
 	if before.MetadataVersion != m.MetadataVersion {
 		g.Recheck() // another account, the critical mark or another route: what was open by whoever no longer reaches it, or on the old route, closes
@@ -590,6 +605,17 @@ func (g *Gate) remove(ctx context.Context, who Actor, name string) error {
 	if g == nil {
 		return ErrDisabled
 	}
+	if err := g.forget(who, name); err != nil {
+		return err
+	}
+	g.Recheck()
+	g.post(ctx, i18n.T(g.lang(), "%s removed machine %s", who.Name, name))
+	return nil
+}
+
+// forget removes a machine as who may, closes its connector's connection and records the removal; the
+// caller closes what was open on it (Recheck) and tells the chat.
+func (g *Gate) forget(who Actor, name string) error {
 	check := func(m store.Machine) error { return g.mayChange(who, machineChange{critical: m.Critical}) }
 	if err := g.d.Store.DeleteMachineIf(name, check); err != nil {
 		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrGatewayInUse) {
@@ -598,9 +624,7 @@ func (g *Gate) remove(ctx context.Context, who Actor, name string) error {
 		return err
 	}
 	g.connectors.close(name)
-	g.Recheck()
 	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_remove", Target: name})
-	g.post(ctx, i18n.T(g.lang(), "%s removed machine %s", who.Name, name))
 	return nil
 }
 

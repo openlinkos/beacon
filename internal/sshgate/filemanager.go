@@ -9,8 +9,8 @@ import (
 	"io"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -19,8 +19,9 @@ import (
 )
 
 // The file manager: the console's browser of a machine's files, over SFTP to the machine as one of its
-// accounts. Each call is a session of its own (metadata only, as SFTP's are) and every file moved,
-// made, renamed or removed is a file transfer. Listing takes upload or download; reading a file
+// accounts. A visit of the console's file manager is one session (metadata only, as SFTP's are;
+// filevisit.go), a call without a visit one of its own, and every file moved, made, renamed or removed is a
+// file transfer. Listing takes upload or download; reading a file
 // download; the rest upload.
 
 // FileEntry is one entry of a directory.
@@ -39,6 +40,10 @@ type Listing struct {
 	Path    string      `json:"path"`
 	Entries []FileEntry `json:"entries"`
 	Session string      `json:"session"`
+	// Count is, when asked for, how many entries it holds at every depth, at most maxTree; More says it
+	// holds more than that.
+	Count *int `json:"count,omitempty"`
+	More  bool `json:"more,omitempty"`
 }
 
 const (
@@ -53,11 +58,13 @@ const (
 	fxNoSuch    = 2
 )
 
-// sftpClient is Beacon's side of SFTP on a session channel.
+// sftpClient is Beacon's side of SFTP on a session channel. Broken says a request or its answer failed
+// to pass, after which the channel is out of step and is not used again.
 type sftpClient struct {
-	ch ssh.Channel
-	r  *bufio.Reader
-	id uint32
+	ch     ssh.Channel
+	r      *bufio.Reader
+	id     uint32
+	broken bool
 }
 
 func (c *sftpClient) send(typ byte, parts ...any) (uint32, error) {
@@ -82,6 +89,9 @@ func (c *sftpClient) send(typ byte, parts ...any) (uint32, error) {
 	}
 	binary.BigEndian.PutUint32(b, uint32(len(b)-4))
 	_, err := c.ch.Write(b)
+	if err != nil {
+		c.broken = true
+	}
 	return c.id, err
 }
 
@@ -89,6 +99,7 @@ func (c *sftpClient) send(typ byte, parts ...any) (uint32, error) {
 func (c *sftpClient) reply() (byte, []byte, error) {
 	p, err := readPacket(c.r)
 	if err != nil {
+		c.broken = true
 		return 0, nil, err
 	}
 	if len(p) < 9 {
@@ -191,141 +202,26 @@ func modeString(perm uint32) (string, string) {
 	return b.String(), typ
 }
 
-// fileSession is one call of the file manager: the session, the SFTP client and how to end both.
-type fileSession struct {
-	s     *session
-	c     *sftpClient
-	done  func()
-	m     store.Machine
-	ended *atomic.Bool
-}
-
-// openFiles opens SFTP on machine as account for who.
-func (g *Gate) openFiles(ctx context.Context, who Actor, machine, account string, label string) (*fileSession, error) {
-	if err := g.requireLeader(); err != nil {
-		return nil, err
-	}
-	m, err := g.admit(who, machine, account)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
-	ended := new(atomic.Bool)
-	var cl *ssh.Client
-	stop := func() {
-		ended.Store(true)
-		cancel()
-		if cl != nil {
-			_ = cl.Close()
-		}
-	}
-	untrack := g.track(stop, who, m.Name, &m)
-	fail := func(err error) (*fileSession, error) { untrack(); cancel(); return nil, err }
-	if err := g.stillCheck(who, m); err != nil {
-		return fail(err)
-	}
-	conn := newID(g.now())
-	if cl, err = g.dial(ctx, m, who, conn); err != nil {
-		return fail(err)
-	}
-	ch, reqs, err := cl.OpenChannel("session", nil)
-	if err != nil {
-		_ = cl.Close()
-		return fail(fmt.Errorf("%w: %v", ErrUnreachable, err)) //nolint:errorlint // one wrapped error is enough
-	}
-	go ssh.DiscardRequests(reqs)
-	if ok, err := ch.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"sftp"})); err != nil || !ok {
-		_ = cl.Close()
-		return fail(fmt.Errorf("%w: the machine has no SFTP server", ErrUnreachable))
-	}
-	s := g.newSession(who, m, conn+"-1")
-	s.terminate = stop
-	if err := s.start("sftp", short(label, 100)); err != nil {
-		_ = cl.Close()
-		return fail(err)
-	}
-	c := &sftpClient{ch: ch, r: bufio.NewReaderSize(ch, 64<<10)}
-	_, err = c.send(fxpInit, uint32(3))
-	if err == nil {
-		_, _, err = c.reply()
-	}
-	if err != nil {
-		s.finish(nil, false)
-		_ = cl.Close()
-		return fail(fmt.Errorf("%w: SFTP did not start: %v", ErrUnreachable, err)) //nolint:errorlint // one wrapped error is enough
-	}
-	fs := &fileSession{s: s, c: c, m: m, ended: ended}
-	fs.done = func() {
-		_ = ch.Close()
-		_ = cl.Close()
-		zero := 0
-		s.finish(&zero, true)
-		untrack()
-		cancel()
-	}
-	return fs, nil
-}
-
 // ListFiles lists a directory of machine as account (none: the default the rules allow); path empty is
 // the account's home.
-func (g *Gate) ListFiles(ctx context.Context, who Actor, machine, account, dir string) (Listing, error) {
-	fs, err := g.openFiles(ctx, who, machine, account, "list "+dir)
+func (g *Gate) ListFiles(ctx context.Context, who Actor, machine, account, visit, dir string) (Listing, error) {
+	fs, err := g.openFiles(ctx, who, machine, account, visit, "list "+dir)
 	if err != nil {
 		return Listing{}, err
 	}
 	defer fs.done()
-	if dir == "" {
-		dir = "."
-	}
-	if _, err := fs.c.send(fxpRealpath, dir); err != nil {
+	if dir, err = fs.c.realpath(dir); err != nil {
 		return Listing{}, err
 	}
-	t, body, err := fs.c.reply()
-	if err != nil {
+	entries, err := fs.c.readDir(dir, maxListing)
+	if err != nil && !errors.Is(err, errTooMany) {
 		return Listing{}, err
 	}
-	if t == fxpStatus {
-		return Listing{}, statusError(body, dir)
+	out := Listing{Machine: fs.m.Name, Account: fs.m.User, Path: dir, Entries: make([]FileEntry, 0, len(entries)), Session: fs.s.record().ID}
+	for _, e := range entries {
+		mode, typ := modeString(e.perm)
+		out.Entries = append(out.Entries, FileEntry{Name: e.name, Type: typ, Size: e.size, Mode: mode, Modified: e.mtime})
 	}
-	if _, rest, ok := sftpUint32(body); ok {
-		if name, _, ok := sftpString(rest); ok {
-			dir = name
-		}
-	}
-	h, err := fs.c.handle(fxpOpendir, dir, dir)
-	if err != nil {
-		return Listing{}, err
-	}
-	out := Listing{Machine: fs.m.Name, Account: fs.m.User, Path: dir, Entries: []FileEntry{}, Session: fs.s.record().ID}
-	for len(out.Entries) < 10000 {
-		if _, err := fs.c.send(fxpReaddir, h); err != nil {
-			return Listing{}, err
-		}
-		t, body, err := fs.c.reply()
-		if err != nil {
-			return Listing{}, err
-		}
-		if t == fxpStatus {
-			break // the end, or a failure: what was read stands
-		}
-		n, rest, _ := sftpUint32(body)
-		for i := uint32(0); i < n; i++ {
-			var name string
-			var ok bool
-			if name, rest, ok = sftpString(rest); !ok {
-				break
-			}
-			_, rest, _ = sftpString(rest) // the long name
-			size, perm, mtime, r := attrs(rest)
-			rest = r
-			if name == "." || name == ".." {
-				continue
-			}
-			mode, typ := modeString(perm)
-			out.Entries = append(out.Entries, FileEntry{Name: name, Type: typ, Size: size, Mode: mode, Modified: mtime})
-		}
-	}
-	_ = fs.c.status(fxpClose, dir, h)
 	sort.Slice(out.Entries, func(i, j int) bool {
 		a, b := out.Entries[i], out.Entries[j]
 		if (a.Type == "dir") != (b.Type == "dir") {
@@ -337,26 +233,20 @@ func (g *Gate) ListFiles(ctx context.Context, who Actor, machine, account, dir s
 }
 
 // DownloadFile streams a file of machine to w, after size tells its length; the transfer is recorded.
-func (g *Gate) DownloadFile(ctx context.Context, who Actor, machine, account, file string, size func(int64), w io.Writer) error {
-	fs, err := g.openFiles(ctx, who, machine, account, "download "+file)
+func (g *Gate) DownloadFile(ctx context.Context, who Actor, machine, account, visit, file string, size func(int64), w io.Writer) error {
+	fs, err := g.openFiles(ctx, who, machine, account, visit, "download "+file)
 	if err != nil {
 		return err
 	}
 	defer fs.done()
 	var n int64
 	err = func() error {
-		if _, err := fs.c.send(fxpStat, file); err != nil {
-			return err
-		}
-		t, body, err := fs.c.reply()
+		st, err := fs.c.stat(file)
 		if err != nil {
 			return err
 		}
-		if t == fxpStatus {
-			return statusError(body, file)
-		}
-		total, perm, _, _ := attrs(body)
-		if _, typ := modeString(perm); typ != "file" {
+		total := st.size
+		if _, typ := modeString(st.perm); typ != "file" {
 			return fmt.Errorf("%w: %s", ErrNotRegular, file)
 		}
 		h, err := fs.c.handle(fxpOpen, file, file, uint32(fxfRead), uint32(0))
@@ -395,19 +285,19 @@ func (g *Gate) DownloadFile(ctx context.Context, who Actor, machine, account, fi
 }
 
 // UploadFile writes r to a file of machine, replacing it; the transfer is recorded.
-func (g *Gate) UploadFile(ctx context.Context, who Actor, machine, account, file string, r io.Reader) (int64, error) {
-	n, _, err := g.uploadFile(ctx, who, machine, account, file, r, false)
+func (g *Gate) UploadFile(ctx context.Context, who Actor, machine, account, visit, file string, r io.Reader) (int64, error) {
+	n, _, err := g.uploadFile(ctx, who, machine, account, visit, file, r, false)
 	return n, err
 }
 
 // uploadFile is UploadFile that also says which session wrote the file, with the account it signed in
 // as: none when it was refused before one opened. With parents, the directories the file goes in are
 // made when they are missing, each a file transfer on record.
-func (g *Gate) uploadFile(ctx context.Context, who Actor, machine, account, file string, r io.Reader, parents bool) (int64, store.SessionRecord, error) {
+func (g *Gate) uploadFile(ctx context.Context, who Actor, machine, account, visit, file string, r io.Reader, parents bool) (int64, store.SessionRecord, error) {
 	if !path.IsAbs(file) {
 		return 0, store.SessionRecord{}, fmt.Errorf("%w: give the file's absolute path", ErrBadInput)
 	}
-	fs, err := g.openFiles(ctx, who, machine, account, "upload "+file)
+	fs, err := g.openFiles(ctx, who, machine, account, visit, "upload "+file)
 	if err != nil {
 		return 0, store.SessionRecord{}, err
 	}
@@ -471,39 +361,60 @@ func (g *Gate) makeParents(fs *fileSession, dir string) {
 	}
 }
 
-// FileOp is a change to a machine's files: mkdir, rename (to To) or remove (a file, or an empty
-// directory).
+// FileOp is a change to a machine's files: mkdir, rename (to To, in any directory: a move), remove (a
+// file, or an empty directory; with Recursive, a directory with all it holds) or chmod (to Mode, in octal:
+// 0755). Visit names the console's visit of the file manager it is part of (filevisit.go).
 type FileOp struct {
-	Op      string `json:"op"`
-	Path    string `json:"path"`
-	To      string `json:"to,omitempty"`
-	Account string `json:"account,omitempty"`
+	Op        string `json:"op"`
+	Path      string `json:"path"`
+	To        string `json:"to,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+	Recursive bool   `json:"recursive,omitempty"`
+	Account   string `json:"account,omitempty"`
+	Visit     string `json:"visit,omitempty"`
 }
 
-// ChangeFiles makes a directory, renames or removes, as account; the operation is recorded.
+// ChangeFiles makes a directory, renames or moves, removes or changes permissions, as account; each
+// file or directory changed is a file transfer on record.
 func (g *Gate) ChangeFiles(ctx context.Context, who Actor, machine string, op FileOp) error {
 	if !path.IsAbs(op.Path) || op.Op == "rename" && !path.IsAbs(op.To) {
 		return fmt.Errorf("%w: give absolute paths", ErrBadInput)
 	}
-	fs, err := g.openFiles(ctx, who, machine, op.Account, op.Op+" "+op.Path)
+	var mode uint64
+	switch op.Op {
+	case "mkdir", "rename", "remove":
+	case "chmod":
+		var err error
+		if mode, err = strconv.ParseUint(op.Mode, 8, 32); err != nil || mode > 0o7777 {
+			return fmt.Errorf("%w: mode is the permissions in octal, 0 to 7777: 0755, say", ErrBadInput)
+		}
+	default:
+		return fmt.Errorf("%w: op is mkdir, rename, remove or chmod", ErrBadInput)
+	}
+	fs, err := g.openFiles(ctx, who, machine, op.Account, op.Visit, op.Op+" "+op.Path)
 	if err != nil {
 		return err
 	}
 	defer fs.done()
+	t := store.TransferRecord{Operation: op.Op, Path: op.Path, To: op.To, Protocol: "sftp"}
 	switch op.Op {
 	case "mkdir":
 		err = fs.c.status(fxpMkdir, op.Path, op.Path, uint32(0))
 	case "rename":
 		err = fs.c.status(fxpRename, op.Path, op.Path, op.To)
+	case "chmod":
+		t.Mode = fmt.Sprintf("%04o", mode)
+		err = fs.c.status(fxpSetstat, op.Path, op.Path, uint32(0x4), uint32(mode))
 	case "remove":
+		if op.Recursive {
+			return g.removeTree(who, fs, op.Path)
+		}
 		if err = fs.c.status(fxpRemove, op.Path, op.Path); err != nil && !errors.Is(err, ErrNoFile) {
 			if rerr := fs.c.status(fxpRmdir, op.Path, op.Path); rerr == nil {
 				err = nil
 			}
 		}
-	default:
-		return fmt.Errorf("%w: op is mkdir, rename or remove", ErrBadInput)
 	}
-	g.writeTransfer(fs.s.record(), store.TransferRecord{Operation: op.Op, Path: op.Path, To: op.To, Protocol: "sftp"}, err)
+	g.writeTransfer(fs.s.record(), t, err)
 	return err
 }

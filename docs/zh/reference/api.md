@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9cfaa0ad
+sourceHash: sha256-622d6dee
 ---
 
 # REST API
@@ -193,7 +193,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/ssh` | `status:read` 或 `machines:ssh` | SSH 通道的状态（是否暂停）、它的主机密钥，以及机器信任的 CA 公钥 |
 | `POST /api/v1/ssh/pause` | `machines:write` | 关掉所有 Agent 在机器上的会话，并拒绝新会话 |
 | `POST /api/v1/ssh/resume` | `machines:write` | 让 Agent 重新能上机器。只有人能恢复通道；Agent 或令牌的凭据得到 `ssh.resume_forbidden`（主机上的 `beacon ssh resume` 也能恢复） |
-| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能以哪些账号使用它（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）、`protocol`（`ssh`，Telnet 设备是 `telnet`，Beacon 为某个账号保存了登录信息时，该账号带 `login_set`）、线路（`gateway` 是它经过的机器，`gateway_for` 是经它连接的机器）和最近一次会话（`last_session`），以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`account`（调用者能以这个账号使用的机器）、`q`。带 `format=ansible` 时，把选中的、调用者能在上面打开会话的机器（不含 Telnet 设备）作为 Ansible 清单（`application/yaml`）返回，供调用者自己的 `ansible-playbook` 经通道使用：每台机器都经通道的公网地址连接，以机器名登录（带 `account` 时为 `account@name`），按机器分组和标签分组；没有设置这个地址时返回 `ssh.no_public_address`（[通过 Beacon 运行 Ansible](../guide/machines.md#ansible)） |
+| `GET /api/v1/machines` | `status:read` 或 `machines:ssh` | 机器列表，带 `accounts`、`platform`、`labels`、`groups`、调用者能以哪些账号使用它（`access`）、连接器的状态（`connector`、`connected`、`connected_since`）、`protocol`（`ssh`，Telnet 设备是 `telnet`，Beacon 为某个账号保存了登录信息时，该账号带 `login_set`）、线路（`gateway` 是它经过的机器，`gateway_for` 是经它连接的机器）、最近一次会话（`last_session`）和 `connectivity`：最近一次 SSH 检查的结果（`status` 为 `ready`，或与 `POST /api/v1/machines/{name}/check` 的回答一样说停在哪一步；以及 `checked_at`），Beacon 大约每五分钟检查每台机器一次，**检查 SSH** 也会更新它，第一次检查之前没有这一项；以及给调用者自己的 ssh 用的一段 `ssh_config` 和一行 `known_hosts`。筛选：`group`（含下级分组）、`label`（`KEY` 或 `KEY=VALUE`）、`state`（`connected`、`disconnected`、`core`、`reachable`）、`connectivity`（`ok`、`failed`、`unchecked`）、`account`（调用者能以这个账号使用的机器）、`q`。带 `format=ansible` 时，把选中的、调用者能在上面打开会话的机器（不含 Telnet 设备）作为 Ansible 清单（`application/yaml`）返回，供调用者自己的 `ansible-playbook` 经通道使用：每台机器都经通道的公网地址连接，以机器名登录（带 `account` 时为 `account@name`），按机器分组和标签分组；没有设置这个地址时返回 `ssh.no_public_address`（[通过 Beacon 运行 Ansible](../guide/machines.md#ansible)） |
 | `POST /api/v1/machines` | `machines:write` | 添加一台机器并固定它的主机密钥，可带 `accounts`、`labels`、`groups`、`databases` 和 `platform`；NAT 后面的机器用 `address: connector`，带上它连出来用的密钥；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在那个网络中的地址（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）；Telnet 设备用 `protocol: telnet`，它有 shell 和提示符处的命令，没有文件，通过地址（默认端口 23）或网关访问，添加时 Beacon 不连接它，它没有主机密钥，也不需要设置（[Telnet 设备](../guide/machines.md#telnet-devices)）。返回机器上需要做的设置（`setup`，NAT 后面的机器是 `connector`）。这一条和下面每一种修改机器的操作都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（`root` 只能由主机上的 `beacon`）；Beacon 自己主机上的地址（回环、链路本地、`localhost`），或那里的网关，需要主机上的 `beacon`，否则为 `machine.forbidden`。在另一台机器的地址上（同一个网关之后，或都不经网关）、或用另一台机器名下的任何一把主机密钥添加，返回 `machine.alias`（[修改机器](permissions.md#changing-machines)）。只和审计条目一起写入（否则为 `audit.not_recorded`），下面的连接器密钥和经连接器学到的主机密钥也一样 |
 | `GET /api/v1/machines/{name}` | `status:read` 或 `machines:ssh` | 一台机器、调用者连它用的 `ssh_config`、所在分组的路径；有 `machines:write` 时还有 `setup`（网关的 `setup` 会说明它的 sshd 要为后面的机器允许什么） |
 | `PATCH /api/v1/machines/{name}` | `machines:write` | 修改机器的 `note`、`critical`、`user`（默认账号）、`accounts`、`platform`、`labels`、`groups`、`databases`（它后面属于数据库的端口，每个是一个 `port` 加 `kind`，`postgres` 或 `mysql`：[连数据库](../guide/machines.md#databases)）或 `gateway`（它的线路：另一台机器，`""` 表示不经网关）。不填的字段保持原样。可用 `if_version` 防止覆盖较新的设置。主机密钥和地址不变。以被移除的账号打开的连接、旧线路上打开的连接会关掉 |
@@ -207,16 +207,19 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `POST /api/v1/machines/{name}/setup` | `machines:write`，且必须是人 | `{username, password \| private_key, passphrase?, sudo_password?}`：登录一次，核对固定的主机密钥，以 root 身份执行机器需要的命令，再检查 SSH；登录信息不会保存（[添加机器](../guide/machines.md#add-a-machine)） |
 | `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、经由哪些规则 |
 | `POST /api/v1/machines/import` | `machines:write`，并能访问全部机器 | 一个 CSV 机器文件（请求体本身，`text/csv`，或 `{"csv": "..."}`）：每一行按添加机器时的规则检查；带 `?commit=true` 时添加没有问题的行，每台固定主机密钥。`{"rows": [...]}` 把预览返回的行发回来（[从文件导入机器](../guide/machines.md#import-machines)）；文件不是机器的 CSV 时返回 `import.bad_file` |
+| `POST /api/v1/machines/bulk` | `machines:write`，并能访问全部机器 | 对多台机器（`machines`，最多 500 台）做同一项修改：放入分组或移出分组（`add_groups`、`remove_groups`），添加或去掉标签（`set_labels`、`remove_labels`；其他标签不变），或者移除它们（`remove`，单独使用）。每台机器都和单独修改一台时一样检查、一样记录（它的设置多一个新版本和一条审计记录，或者一条移除记录；核心机器只有所有者能改）；被拒绝或期间被别人改过的机器（`machine.changed`）在自己的结果里说明，其余照常进行。`results`：每台机器的 `ok`、`changed`（本来就是这样的机器保持不变）、`error` 和 `code`。分组不存在时返回 `group.not_found` |
 | `PUT /api/v1/machines/{name}/favourite`、`DELETE /api/v1/machines/{name}/favourite` | `status:read` 或 `machines:ssh`，并且是人 | 给自己收藏这台机器，或取消收藏；列表里标为 `favourite`，`?state=favourite` 只留下收藏的。只是偏好，不给任何权限 |
 | `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器的某个账号（`account`；不填则用规则允许的默认账号），在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr。每次运行都是一次记录在案的会话，并留下命令记录。在 Telnet 设备上，Beacon 先登录，再在设备提示符处逐行输入命令，返回这些行打印的内容，去掉回显和提示符；`exit_code` 是 null，并带 `note`，`cwd` 和 `stdin` 会被拒绝 |
 | `POST /api/v1/machines/{name}/search` | `machines:ssh` | 在指定的物理项目目录按字面、区分大小写搜索文本。返回路径、行号、摘录、完整性和会话 ID |
 | `GET /api/v1/machines/{name}/files/text` | `machines:ssh` | 文本文件的若干行，带行号（`path`、`offset`、`limit`：默认 2000 行） |
 | `PUT /api/v1/machines/{name}/files/text` | `machines:ssh` | 写入整个文件，最多 1 MiB，需要时创建目录 |
 | `PATCH /api/v1/machines/{name}/files/text` | `machines:ssh` | 替换一段完全一致的文本，一处或全部（`old_string`、`new_string`、`replace_all`）；读取之后文件变过则拒绝 |
-| `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前 |
-| `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或删除（`op`：`mkdir`、`rename`、`remove`；`path`、`to`、`account`），记为文件传输 |
-| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | 下载文件（`path`、`account`），流式传输，记为文件传输 |
-| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | 上传文件：请求体（最多 1 GiB）替换 `path`。记为文件传输 |
+| `GET /api/v1/machines/{name}/files` | `machines:ssh` | 文件管理：经 SFTP 列出一个目录（`path`，默认为账号的主目录；`account`），目录在前。带 `count=true` 时还给出 `count`：它在各层共有多少项（最多 10,000；更多时带 `more`），控制台删除前会说明。带上 `visit`（8 到 64 个字母、数字、短横线和下划线，控制台打开文件管理时生成）时，同一次访问在文件管理任一路由上的所有操作共用一条连接和一个会话（`file manager`），这个会话在访问结束、五分钟内没有任何操作，或像其他会话一样结束时（访问权限结束、暂停开关、有人结束它）结束；不带时，每次调用各是一个会话 |
+| `DELETE /api/v1/machines/{name}/files/visits/{visit}` | `machines:ssh` | 结束你自己的一次文件管理访问，就像控制台在你离开时做的那样：连接关闭，会话结束。无论它是否还开着都返回 `204` |
+| `POST /api/v1/machines/{name}/files` | `machines:ssh` | 创建目录、重命名或移动（`to`，任意目录中的绝对路径）、修改权限（`chmod`，`mode` 为八进制：`0755`）或删除（`op`：`mkdir`、`rename`、`chmod`、`remove`；`path`、`to`、`mode`、`account`、`visit`），记为文件传输（chmod 带它的 `mode`）。`remove` 删除文件或空目录；带 `recursive: true` 时删除目录及其中的全部内容，最多 10,000 项，先删里面的，每个文件记为 `remove`、每个目录记为 `rmdir`；删不掉的留下，错误会说明有几项 |
+| `GET /api/v1/machines/{name}/files/content` | `machines:ssh` | 下载文件（`path`、`account`、`visit`），流式传输，记为文件传输 |
+| `PUT /api/v1/machines/{name}/files/content` | `machines:ssh` | 上传文件：请求体（最多 1 GiB）替换 `path`（`account`、`visit`）。记为文件传输 |
+| `GET /api/v1/machines/{name}/files/archive` | `machines:ssh` | 把一个目录（`path`、`account`、`visit`）下载为 gzip 压缩的 tar，由 Beacon 经 SFTP 流式打包，含其中的文件、目录和链接以及它们的权限和时间；包里的每个文件都记为一次下载，和 SFTP 客户端递归下载留下的记录一样，读不了的文件不打包，它的传输记为失败。目录中超过 10,000 项时，在发送任何内容之前拒绝（`bad_input`） |
 | `GET /api/v1/machine-groups` | `status:read` 或 `machines:ssh` | 机器树：每个分组的 `id`、`name`、`parent`、`path` 和其中机器的数量 |
 | `POST /api/v1/machine-groups` | `machines:write` | 添加分组（`name`、`parent`、`note`），需能访问全部机器 |
 | `PATCH /api/v1/machine-groups/{id}` | `machines:write` | 重命名、移动分组或修改备注；分组不能放到自己下面 |
@@ -231,7 +234,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/sessions` | `status:read` 或 `machines:ssh` | 有权查看的机器上的会话，新的在前，可按 `state`（`live`、`ended`）、`machine`、`actor`、`kind`、`risk`（命令规则移除之前被它标记过的会话）、`from`、`to` 筛选，`before` 取下一页（`limit`，默认 50，最多 1000）。仅有 `status:read` 权限时返回会话元数据。加 `format=csv` 得到 CSV 文件（[导出](#csv-exports)） |
 | `GET /api/v1/sessions/{id}` | `sessions:read` 或 `machines:ssh` | 会话的文字记录：命令的输出，或者交互 shell 的每条命令及其输出、退出码和在录像中的 `offset` |
 | `GET /api/v1/sessions/{id}/recording` | `sessions:read` 或 `machines:ssh` | 录像文件，asciicast v3，可以用 asciinema 回放 |
-| `GET /api/v1/sessions/{id}/commands` | `sessions:read` 或 `machines:ssh` | 会话的命令，每条带在录像中的起点和退出码（命令规则移除之前的记录还带 `risk`）；到数据库的转发则是它最近的 1,000 条 SQL 语句（`kind: sql`），每条带 `database` |
+| `GET /api/v1/sessions/{id}/commands` | `sessions:read` 或 `machines:ssh` | 会话的命令，每条带在录像中的起点和退出码（命令规则移除之前的记录还带 `risk`）；到数据库的转发则是它最近的 1,000 条 SQL 语句（`kind: sql`），每条带 `database`；每条都给出它的命令记录（`record`，即记录的 `seq`），`GET /api/v1/commands/{seq}/output` 读取它的输出 |
 | `GET /api/v1/sessions/{id}/transfers` | `sessions:read` 或 `machines:ssh` | 会话的文件传输 |
 | `POST /api/v1/sessions/{id}/terminate` | `machines:write` 或 `machines:ssh` | 立即结束一个进行中的会话，需给出 `reason`：可由有 `machines:write` 且能看到它的人，或会话自己的主体结束。会话记录、审计日志和聊天会写明是谁、为什么 |
 | `GET /api/v1/sessions/{id}/live` | `sessions:read` 或 `machines:ssh` | 通过 WebSocket（同源）实时观看会话：先是 `header` 消息和已有输出，然后是每个事件（`o` 输出、`r` 调整大小、`m` 命令、`x` 退出；共享的会话还有 `n`，一行关于谁加入或离开的提示，和 `p`，谁在会话里）和 `end`。键入的内容不发送 |
@@ -596,7 +599,7 @@ Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis
 | `POST /api/v1/tokens/{name}/claim` | `accounts:write` | 把一个旧式令牌变成某个 Agent 的令牌（`owner`、`agent`、`preset`），绝不扩大它能做的事 |
 | `DELETE /api/v1/tokens/{name}` | Agent 的令牌：这个 Agent、它的所有者或 owner；其他：`machines:write` | 删除一个令牌。Agent 的令牌由这个 Agent、它的所有者或 owner 删除，和在 Agent 页面上一样。独立令牌只有能上机器（`machines:ssh`）时才能在这里删除，调用者需要 `machines:write`、能访问全部机器，并持有它全部的 scope 和机器（[删除令牌](permissions.md#deleting-tokens)）。它在机器上打开着的会话立即关闭，Agent 保留它的其他凭据。检测点、主机、心跳、规则引擎、变更发送方和指标读取方的令牌只能在中心上吊销。调用者无权删除的令牌，和不存在的令牌得到同样的回答（`token.not_found`） |
 | `GET /api/v1/me` | 不限，或控制台会话 | 调用方：`kind`（`person`、`agent` 或 `token`）、`username`、`display_name`、`role`、`scopes`、机器访问范围、成员所在的 `groups`、`language`、启用了哪些 `features`、`version`、指向文档、本 API 描述、MCP 端点和公开站点（`home`）的 `links`；用控制台会话调用时还有 `csrf` 密钥和会话到期时间 |
-| `PUT /api/v1/me/preferences` | 成员本人，或控制台会话 | 把成员的控制台语言 `language`（`en` 或 `zh`）保存在账号和浏览器里，以及控制台终端的外观 `terminal`：`font_size`（10 到 24）、`font_family`（`jetbrains-mono`、`fira-code`、`source-code-pro`、`cascadia-mono`、`menlo`、`consolas`、`dejavu-sans-mono`）和 `theme`（`dark`、`light`、`solarized-dark`、`solarized-light`、`high-contrast`），留空即 Beacon 的默认。两者可以只给一个；`GET /api/v1/me` 会返回它们。Agent 和令牌没有偏好（`auth.person_required`） |
+| `PUT /api/v1/me/preferences` | 成员本人，或控制台会话 | 把成员的控制台语言 `language`（`en` 或 `zh`）保存在账号和浏览器里，以及控制台终端的外观 `terminal`：`font_size`（10 到 24）、`font_family`（`jetbrains-mono`、`fira-code`、`source-code-pro`、`cascadia-mono`、`menlo`、`consolas`、`dejavu-sans-mono`）和 `theme`（`dark`、`light`、`solarized-dark`、`solarized-light`、`high-contrast`），留空即 Beacon 的默认；以及 `copy_on_select`（选中即复制，右键粘贴；默认关闭）。两者可以只给一个；`GET /api/v1/me` 会返回它们。Agent 和令牌没有偏好（`auth.person_required`） |
 | `GET /api/v1/i18n` | 无 | 控制台查找文字用的词表，语言按 `?lang=`，否则按浏览器的控制台语言：`language`、以英文为键的 `entries`，以及各自用本语言命名的 `languages` |
 | `GET /api/v1/openapi.yaml` | 不需要 | OpenAPI 文档 |
 

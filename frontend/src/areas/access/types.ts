@@ -142,6 +142,8 @@ export type Machine = {
   connected_since?: string
   last_session?: LastSession
   favourite?: boolean // the person starred it
+  // its last check of SSH, by Beacon every few minutes or by Check SSH; none until it is first checked
+  connectivity?: { status: string; checked_at: string }
 }
 
 export type MachineList = { machines: Machine[]; ssh_config?: string; known_hosts?: string }
@@ -259,6 +261,7 @@ export type Participant = { id: string; name: string; share: string; mode: Share
 export type SessionCommand = {
   command: string; offset: number; exit?: number; started: string; ms: number; risk?: string; by?: string
   kind?: string; database?: string; database_user?: string; prepared?: boolean // kind sql: a statement sent through a forward
+  record?: number // its command record, whose output /commands/{seq}/output reads
 }
 
 export type Transcript = Session & {
@@ -305,6 +308,7 @@ export type TransferRecord = {
   operation: string
   path: string
   to?: string
+  mode?: string // a chmod's new permissions, in octal
   size: number
   result: 'ok' | 'failed' | 'denied'
   error?: string
@@ -375,8 +379,8 @@ export type JobSchedule = {
   updated_by?: string
 }
 
-type FileEntry = { name: string; type: 'file' | 'dir' | 'link' | 'other'; size: number; mode: string; modified?: string }
-export type Listing = { machine: string; account: string; path: string; entries: FileEntry[]; session: string }
+export type FileEntry = { name: string; type: 'file' | 'dir' | 'link' | 'other'; size: number; mode: string; modified?: string }
+export type Listing = { machine: string; account: string; path: string; entries: FileEntry[]; session: string; count?: number; more?: boolean }
 
 export function subjectKey(s: Subject): string {
   if (s.kind === 'everyone') return 'everyone'

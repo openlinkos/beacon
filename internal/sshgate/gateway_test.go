@@ -215,14 +215,14 @@ func TestGatewayAddAndReach(t *testing.T) {
 		n.db.mu.Lock()
 		n.db.sftp = server
 		n.db.mu.Unlock()
-		if _, err := e.g.UploadFile(ctx, agent, "db-1", "", n.db.home+"/up.txt", strings.NewReader("over sftp")); err != nil {
+		if _, err := e.g.UploadFile(ctx, agent, "db-1", "", "", n.db.home+"/up.txt", strings.NewReader("over sftp")); err != nil {
 			t.Fatalf("an upload through the gateway: %v", err)
 		}
 		var down bytes.Buffer
-		if err := e.g.DownloadFile(ctx, agent, "db-1", "", n.db.home+"/up.txt", func(int64) {}, &down); err != nil || down.String() != "over sftp" {
+		if err := e.g.DownloadFile(ctx, agent, "db-1", "", "", n.db.home+"/up.txt", func(int64) {}, &down); err != nil || down.String() != "over sftp" {
 			t.Errorf("a download through the gateway: %q %v", down.String(), err)
 		}
-		l, err := e.g.ListFiles(ctx, agent, "db-1", "", n.db.home)
+		l, err := e.g.ListFiles(ctx, agent, "db-1", "", "", n.db.home)
 		if err != nil || !slices.ContainsFunc(l.Entries, func(f FileEntry) bool { return f.Name == "up.txt" }) {
 			t.Errorf("a listing through the gateway: %+v %v", l, err)
 		}

@@ -345,8 +345,8 @@ func terminal(r store.SessionRecord) bool {
 	return r.Kind == "shell"
 }
 
-// Tidy keeps the channel tidy until ctx ends: it forgets sessions older than Keep, with their files, and
-// sends the chat what agents did.
+// Tidy keeps the channel tidy until ctx ends: it forgets sessions older than Keep, with their files,
+// sends the chat what agents did, and checks every machine's SSH on a schedule (watchConnectivity).
 func (g *Gate) Tidy(ctx context.Context) {
 	if g == nil {
 		return
@@ -360,6 +360,7 @@ func (g *Gate) Tidy(ctx context.Context) {
 	schedules := time.NewTicker(15 * time.Second) // scheduled jobs: within a quarter of a minute of their time
 	defer schedules.Stop()
 	g.prune()
+	go g.watchConnectivity(ctx)
 	for {
 		select {
 		case <-ctx.Done():
