@@ -101,3 +101,30 @@ func TestAlertPageUpsideDown(t *testing.T) {
 		}
 	}
 }
+
+// A monitor's change of state on the alert's page is said in words, in both languages: the monitor, the
+// state it took, why and from where; a group's member's names the group it is in.
+func TestAlertPageMonitorChanges(t *testing.T) {
+	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		e := newEnv(t, lang)
+		tr := func(s string, args ...any) string { return i18n.T(lang, s, args...) }
+		tl := bridge.Timeline{Events: []bridge.Event{
+			{At: e.now, Kind: "monitor", Target: "shop", TargetName: "Shop", Result: "down", FailureReason: "connect",
+				Locations: []string{"shop-api"}, LocationNames: []string{"Shop API"}},
+			{At: e.now, Kind: "monitor", Target: "shop-api", TargetName: "Shop API", Result: "down", FailureReason: "connect",
+				Locations: []string{"edge-1", "edge-9"}, LocationNames: []string{"Europe - Frankfurt"}, MemberOf: "shop"},
+			{At: e.now, Kind: "monitor", Target: "shop-web", Result: "up", MemberOf: "shop"},
+		}}
+		rows := e.srv.events(tl, access{}, e.srv.labels(), "", true)
+		want := []eventRow{
+			{Text: tr("Monitor %s: %s", "Shop", tr("Down")), Detail: tr("Connection failed") + " · " + tr("from %s", "Shop API")},
+			{Text: tr("%s, member of %s: %s", "Shop API", "shop", tr("Down")), Detail: tr("Connection failed") + " · " + tr("from %s", "Europe - Frankfurt, edge-9")},
+			{Text: tr("%s, member of %s: %s", "shop-web", "shop", tr("Up"))},
+		}
+		for i, w := range want {
+			if rows[i].Text != w.Text || rows[i].Detail != w.Detail {
+				t.Errorf("%s: %q · %q, want %q · %q", lang, rows[i].Text, rows[i].Detail, w.Text, w.Detail)
+			}
+		}
+	}
+}

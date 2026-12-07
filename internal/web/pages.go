@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
@@ -648,6 +650,8 @@ func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe st
 			}
 		case "heartbeat": // its last success, when the story began
 			row.Text, row.Detail = s.t("Heartbeat %s last succeeded", e.ID), e.Text
+		case "monitor": // a monitor's change of state; in a group's alert, its members' too
+			row.Text, row.Detail = s.monitorChange(e)
 		case "resolved":
 			row.Text = s.t("Alert resolved")
 		default:
@@ -656,6 +660,31 @@ func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe st
 		out = append(out, row)
 	}
 	return out
+}
+
+// monitorChange says a monitor's change of state in words: the monitor, a group's member with the group
+// it is in, and the state it took; then why and where it fails (a group's: its monitors failing).
+func (s *Server) monitorChange(e bridge.Event) (text, detail string) {
+	name, state := cmp.Or(e.TargetName, e.Target), s.monitorStateText(s.Lang, e.Result)
+	text = s.t("Monitor %s: %s", name, state)
+	if e.MemberOf != "" {
+		text = s.t("%s, member of %s: %s", name, e.MemberOf, state)
+	}
+	var why []string
+	if e.FailureReason != "" {
+		why = append(why, monitor.ReasonWords(s.Lang, e.FailureReason))
+	}
+	where := make([]string, len(e.Locations))
+	for i, l := range e.Locations {
+		where[i] = l
+		if i < len(e.LocationNames) && e.LocationNames[i] != "" {
+			where[i] = e.LocationNames[i]
+		}
+	}
+	if len(where) > 0 {
+		why = append(why, s.t("from %s", strings.Join(where, ", ")))
+	}
+	return text, strings.Join(why, " · ")
 }
 
 func (s *Server) hookState(tl bridge.Timeline, phase string) (string, bool) {
