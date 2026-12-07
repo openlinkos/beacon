@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
@@ -46,6 +47,7 @@ var (
 
 const (
 	maxSendCipher   = 48 << 10
+	maxSendNotes    = 1000 // characters of a Send's private note, as Bitwarden's
 	maxSendLifetime = 31 * 24 * time.Hour
 	maxSends        = 200
 
@@ -75,6 +77,8 @@ type sendRow struct {
 	FileSize     int64     `json:"file_size,omitempty"` // the encrypted file's length
 	FileDone     bool      `json:"file_done,omitempty"` // the encrypted file arrived whole
 	LinkKey      string    `json:"link_key,omitempty"`  // the Send's key wrapped by the browser that made it
+	Notes        string    `json:"notes,omitempty"`     // the owner's private note, never the recipient's
+	HideText     bool      `json:"hide_text,omitempty"` // a text Send's text is hidden until the recipient reveals it
 	Version      int64     `json:"version"`
 	Created      time.Time `json:"created"`
 	Updated      time.Time `json:"updated"`
@@ -89,8 +93,10 @@ type Send struct {
 	FileSize     int64     `json:"file_size,omitempty"`     // a file Send's encrypted file, in bytes
 	FileUploaded bool      `json:"file_uploaded,omitempty"` // a file Send's file arrived whole
 	Name         string    `json:"name,omitempty"`
+	Notes        string    `json:"notes,omitempty"` // the owner's private note: never given to the recipient
 	HasPassword  bool      `json:"has_password"`
 	HideSender   bool      `json:"hide_sender"`
+	HideText     bool      `json:"hide_text,omitempty"` // the recipient's page hides the text until asked
 	Disabled     bool      `json:"disabled"`
 	MaxViews     int       `json:"max_views,omitempty"`
 	Views        int       `json:"views"`
@@ -108,12 +114,16 @@ type Send struct {
 // SendInput creates or changes a Send. Ciphertext and IV are base64url (no padding); on a change they
 // may be left out. A password of "" removes it. A file Send says so in Type, with the length of its
 // encrypted file; neither changes afterwards, nor does a file Send's ciphertext. LinkKey is the Send's
-// key wrapped by the browser, which Beacon keeps without reading; "" removes it.
+// key wrapped by the browser, which Beacon keeps without reading; "" removes it. Notes, as Bitwarden's, is
+// the owner's private note, kept with the Send's settings and never given to the recipient; HideText
+// hides a text Send's text on the recipient's page until they reveal it.
 type SendInput struct {
 	LinkKey    *string    `json:"link_key,omitempty"`
 	Type       string     `json:"type,omitempty"`
 	FileSize   *int64     `json:"file_size,omitempty"`
 	Name       *string    `json:"name,omitempty"`
+	Notes      *string    `json:"notes,omitempty"`
+	HideText   *bool      `json:"hide_text,omitempty"`
 	Ciphertext *string    `json:"ciphertext,omitempty"`
 	IV         *string    `json:"iv,omitempty"`
 	Password   *string    `json:"password,omitempty"`
@@ -129,6 +139,7 @@ type SendInput struct {
 // the length of the encrypted file to download.
 type SendAccess struct {
 	Type       string    `json:"type"`
+	HideText   bool      `json:"hide_text,omitempty"` // show the text only when the recipient asks
 	FileSize   int64     `json:"file_size,omitempty"`
 	Ciphertext string    `json:"ciphertext"`
 	IV         string    `json:"iv"`
@@ -151,7 +162,8 @@ func (r *sendRow) kind() string {
 }
 
 func (r *sendRow) view(now time.Time) Send {
-	return Send{ID: r.ID, Type: r.kind(), FileSize: r.FileSize, FileUploaded: r.FileDone, Name: r.Name, HasPassword: r.PasswordHash != "", HideSender: r.HideSender, Disabled: r.Disabled,
+	return Send{ID: r.ID, Type: r.kind(), FileSize: r.FileSize, FileUploaded: r.FileDone, Name: r.Name, Notes: r.Notes, HasPassword: r.PasswordHash != "",
+		HideSender: r.HideSender, HideText: r.HideText, Disabled: r.Disabled,
 		MaxViews: r.MaxViews, Views: r.Views, Available: r.available(now), Revision: r.Version, CreatedAt: r.Created,
 		UpdatedAt: r.Updated, ExpiresAt: r.Expires, DeletionAt: r.Deletion}
 }
@@ -197,6 +209,19 @@ func (in SendInput) apply(r *sendRow, now time.Time) error {
 			return inputErr("a Send's name is at most 200 characters")
 		}
 		r.Name = n
+	}
+	if in.Notes != nil {
+		n := strings.TrimSpace(*in.Notes)
+		if !textOK(n, maxSendNotes*4) || utf8.RuneCountInString(n) > maxSendNotes {
+			return inputErr("a Send's private note is at most 1000 characters")
+		}
+		r.Notes = n
+	}
+	if in.HideText != nil {
+		if *in.HideText && r.kind() == SendFile {
+			return inputErr("hide_text is for a text Send; a file Send shows its file's name and size alone")
+		}
+		r.HideText = *in.HideText
 	}
 	if (in.Ciphertext == nil) != (in.IV == nil) {
 		return inputErr("send the ciphertext and its iv together")
@@ -415,7 +440,7 @@ func (s *Service) AccessSend(ctx context.Context, id, password, from string) (Se
 		if r.Type != SendFile {
 			r.Views++
 		}
-		out = SendAccess{Type: r.kind(), FileSize: r.FileSize, Ciphertext: base64.RawURLEncoding.EncodeToString(r.Ciphertext),
+		out = SendAccess{Type: r.kind(), HideText: r.HideText, FileSize: r.FileSize, Ciphertext: base64.RawURLEncoding.EncodeToString(r.Ciphertext),
 			IV: base64.RawURLEncoding.EncodeToString(r.IV), ExpiresAt: r.Expires, DeletionAt: r.Deletion}
 		if !r.HideSender {
 			out.Sender = r.Owner

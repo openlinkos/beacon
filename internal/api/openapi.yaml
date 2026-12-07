@@ -429,8 +429,10 @@ components:
         file_size: {type: integer, description: "A file Send's encrypted file, in bytes"}
         file_uploaded: {type: boolean, description: "A file Send's file arrived whole; until then its link opens nothing"}
         name: {type: string, description: "The owner's own label; never shown to the recipient"}
+        notes: {type: string, description: "The owner's private note, as Bitwarden's: kept with the Send's settings, never given to the recipient and not part of the encrypted content"}
         has_password: {type: boolean}
         hide_sender: {type: boolean}
+        hide_text: {type: boolean, description: "A text Send's text is hidden on the recipient's page until they reveal it"}
         disabled: {type: boolean}
         max_views: {type: integer}
         views: {type: integer}
@@ -449,10 +451,12 @@ components:
         type: {type: string, enum: [text, file], description: "When made; text when left out"}
         file_size: {type: integer, description: "type file: the encrypted file's length, at most credentials.send_file_max_mib (100 MiB unless set) plus 28 bytes (send.file_too_large), within the person's room (vault.storage_full)"}
         name: {type: string, maxLength: 200}
+        notes: {type: string, maxLength: 1000, description: "The owner's private note, several lines allowed; never given to the recipient, never in the audit log; empty removes it"}
         ciphertext: {type: string}
         iv: {type: string}
         password: {type: string, description: "An access password, kept as argon2id; empty removes it"}
         hide_sender: {type: boolean}
+        hide_text: {type: boolean, description: "Hide a text Send's text until the recipient reveals it; not for a file Send (bad_input)"}
         disabled: {type: boolean}
         max_views: {type: integer, minimum: 0, maximum: 10000}
         expires_at: {type: string, format: date-time}
@@ -4221,7 +4225,7 @@ paths:
           description: Open a Send
           content:
             application/json:
-              schema: {type: object, required: [type, ciphertext, iv, deletion_at], properties: {type: {type: string, enum: [text, file]}, file_size: {type: integer}, ciphertext: {type: string}, iv: {type: string}, sender: {type: string}, expires_at: {type: string, format: date-time}, deletion_at: {type: string, format: date-time}, views_left: {type: integer}}}
+              schema: {type: object, required: [type, ciphertext, iv, deletion_at], properties: {type: {type: string, enum: [text, file]}, hide_text: {type: boolean, description: "Show the text only when the recipient asks"}, file_size: {type: integer}, ciphertext: {type: string}, iv: {type: string}, sender: {type: string}, expires_at: {type: string, format: date-time}, deletion_at: {type: string, format: date-time}, views_left: {type: integer}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/sends/{id}/access/file:
     post:

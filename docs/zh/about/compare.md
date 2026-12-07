@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-30fe7403
+sourceHash: sha256-9fb005ce
 ---
 
 # 与同类产品对比
@@ -305,7 +305,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 文本 Send：在浏览器里加密，可设密码、查看次数上限、过期和删除日期，可隐藏发送人 | 是 | [Send](../guide/vault.md#send) |
+| 文本 Send：在浏览器里加密，可设密码、查看次数上限、过期和删除日期，可隐藏发送人、在点击显示前隐藏文本，并可加私人备注 | 是 | [Send](../guide/vault.md#send) |
 | 文件 Send | 是 | 和文本一样在浏览器中加密，最大 100 MiB，所有者可以放宽（[Send](../guide/vault.md#send)） |
 | 编辑 Send，再次复制它的链接 | 部分 | 设置可以修改而不动内容；链接只能在创建它的浏览器里再次复制，那个浏览器用自己的密钥包裹保存 Send 的密钥，因为 Beacon 没有一把属于此人、服务器又读不到的密钥（[Send](../guide/vault.md#send)） |
 | 紧急访问：有等待期，可批准或拒绝 | 是 | 授权人通过告警群聊、密码库上方的提示和邮件得知（[紧急访问](../guide/vault.md#emergency-access)） |
