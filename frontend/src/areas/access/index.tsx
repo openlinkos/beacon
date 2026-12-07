@@ -7,7 +7,7 @@ import { api } from '../../lib/api'
 import { msg } from '../../lib/i18n'
 import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
-import { ClusterPage, ObjectPage, PodLogsPage, PodTerminalPage } from './cluster'
+import { ClusterPage, ObjectPage, PodFilesPage, PodLogsPage, PodTerminalPage } from './cluster'
 import { ClustersPage } from './clusters'
 import { DatabasesPage } from './databases'
 import { MachinesPage } from './machines'
@@ -59,6 +59,7 @@ export const access: Area = {
     { path: '/clusters/:name/:kind/:namespace/:item', scope: 'kubernetes:access', render: ({ params }) => <ObjectPage cluster={params.name} kind={params.kind} namespace={params.namespace} name={params.item} /> },
     { path: '/clusters/:name/pods/:namespace/:item/logs', scope: 'kubernetes:access', render: ({ params }) => <PodLogsPage cluster={params.name} namespace={params.namespace} pod={params.item} /> },
     { path: '/clusters/:name/pods/:namespace/:item/terminal', scope: 'kubernetes:access', render: ({ params }) => <PodTerminalPage key={[params.name, params.namespace, params.item].join('/')} cluster={params.name} namespace={params.namespace} pod={params.item} /> },
+    { path: '/clusters/:name/pods/:namespace/:item/files', scope: 'kubernetes:access', render: ({ params }) => <PodFilesPage cluster={params.name} namespace={params.namespace} pod={params.item} /> },
     { path: '/databases', scope: read, render: () => <DatabasesPage /> },
     { path: '/sessions', scope: read, render: () => <SessionsPage /> },
     { path: '/sessions/:id', scope: records, render: ({ params }) => <SessionPage key={params.id} id={params.id} /> },

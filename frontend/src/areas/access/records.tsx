@@ -197,7 +197,7 @@ function transferWords(t: (s: string) => string) {
       upload: t('Upload'), download: t('Download'), remove: t('Delete'), rename: t('Rename'), mkdir: t('New directory'), rmdir: t('Remove directory'),
       chmod: t('Permissions'),
     } as Record<string, string>,
-    protocolText: { sftp: 'SFTP', scp: 'scp', rsync: 'rsync', tool: t('File tool') } as Record<string, string>,
+    protocolText: { sftp: 'SFTP', scp: 'scp', rsync: 'rsync', tool: t('File tool'), kube_exec: t('Exec in a pod') } as Record<string, string>,
   }
 }
 

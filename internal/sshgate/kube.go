@@ -173,6 +173,21 @@ func (k *KubeSession) SetPorts(ports []string) {
 	k.g.live.mu.Unlock()
 }
 
+// Transfer files what the console's file manager moved through the session (package kube's files.go):
+// a file transfer on record (Operation, Path, Size and, for an upload, SHA256After), and a marker in the
+// recording, which holds the command and its errors but not the file's content, as an SFTP session's
+// holds none. It comes before Finish.
+func (k *KubeSession) Transfer(t store.TransferRecord, err error) {
+	cast, _, _ := k.s.parts()
+	cast.event("m", fmt.Sprintf("beacon: %s %s, %d bytes", t.Operation, t.Path, t.Size))
+	t.Protocol = KindKubeExec
+	k.g.writeTransfer(k.s.record(), t, err)
+}
+
+// FileMode is a file's permissions as ls shows them (drwxr-xr-x) and its type (file, dir, link or
+// other), from its mode bits as stat gives them.
+func FileMode(perm uint32) (mode, typ string) { return modeString(perm) }
+
 // Stopped reports whether Beacon closed the session itself (a person ended it, or its recording took no
 // more), and why, in the record's words.
 func (k *KubeSession) Stopped() string {

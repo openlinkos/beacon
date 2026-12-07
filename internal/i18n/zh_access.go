@@ -942,4 +942,12 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Leave full screen": "退出全屏",
 	"The browser did not let the terminal fill the screen.":     "浏览器不允许终端全屏显示。",
 	"Alt+Shift+← and → switch tabs; Alt+Shift+1 to 9 go to one": "Alt+Shift+← 和 → 切换标签页；Alt+Shift+1 到 9 跳到对应的标签页",
+
+	// A pod's files: the file manager of a container, by commands Beacon runs in it
+	"The container's working directory": "容器的工作目录",
+	"Beacon runs a command in the container for each listing, download and upload (sh with stat or ls, cat, head), as kubectl cp runs tar there: each is a recorded session in the pod, and each file moved a file transfer.": "每次列目录、下载和上传，Beacon 都在容器里运行一条命令（sh 加 stat 或 ls、cat、head），就像 kubectl cp 在容器里运行 tar：每次都是 Pod 里一个有录像的会话，每个移动的文件都是一条文件传输记录。",
+	"This container cannot be browsed": "无法浏览这个容器",
+	"It has no shell, or not the commands the file manager runs in it (sh, stat or ls, cat, head), as a distroless or scratch image has none: kubectl cp cannot copy from it either. Add an ephemeral container with a shell (kubectl debug), or use the image's own tools.": "它没有 shell，或者没有文件管理器要在里面运行的命令（sh、stat 或 ls、cat、head），distroless 或 scratch 镜像就都没有：kubectl cp 也无法从中复制。请添加一个带 shell 的临时容器（kubectl debug），或使用镜像自带的工具。",
+	"The directory holds more than {count} entries; the first are shown.": "该目录中超过 {count} 项；只显示前面的部分。",
+	"The session that read it": "读取它的会话",
 }

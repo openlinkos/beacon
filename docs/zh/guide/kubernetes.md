@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b1c3f3df
+sourceHash: sha256-0ac27899
 ---
 
 # Kubernetes 集群
@@ -103,12 +103,13 @@ Error from server (Forbidden): beacon: no access rule lets alice / claude-code u
 - **一个对象的页面**：它的 YAML，和 `kubectl get -o yaml` 显示的一样，不含 managed fields。**编辑**把对象显示成 JSON，**应用**原样发送它，是一次更新，和 `kubectl replace` 发送的一样：如果对象在读取之后被改过，集群会拒绝。**删除**会先确认，和任何控制台一样。Deployment 和 StatefulSet 有**伸缩**；Deployment、StatefulSet 和 DaemonSet 有**重启**，它像 `kubectl rollout restart` 那样修改 Pod 模板。
 - **Pod 的日志**：选择容器、看最后多少行、上一个容器的日志和时间戳；**持续跟随**像 `kubectl logs -f` 那样持续输出；搜索只保留匹配的行；**下载**保存完整的日志。
 - **Pod 里的终端**：在你选择的容器里打开一个 shell（除非你写了别的命令，否则是 `sh`），用的是和机器终端相同的终端，带着你的字体和主题。
+- **Pod 的文件**（Pod 页面上的**文件**，或容器旁边的**文件**）：从容器的工作目录开始浏览目录、下载文件、上传文件（选择或拖入，每个都显示进度），和机器的文件管理器一样。容器不讲 SFTP，所以每个操作 Beacon 都在容器里运行一条命令，就像 `kubectl cp` 在那里运行 `tar`：列目录用 `sh` 加 `stat`（没有 `stat` 时用 `ls`），读用 `cat`，写用 `head -c`。没有 shell 的容器（distroless 或 `scratch` 镜像）无法这样浏览，页面会说明这一点：请添加一个带 shell 的临时容器（`kubectl debug`）。通过 API：`GET /api/v1/kubernetes/clusters/prod/pods/NAMESPACE/POD/files` 和 `…/files/content`（[API 参考](../reference/api.md#kubernetes-clusters)），权限范围为 `kubernetes:access`；Agent 经过 Beacon 用 `kubectl cp` 和 `kubectl exec`，记录方式相同。
 
 这些操作每一个都是一次请求，经由控制台通往代理的路，以你的身份走和 `kubectl` 相同的代理：`/api/v1/kubernetes/clusters/prod/proxy/…`，后面是 Kubernetes API 自己在这个集群下的路径（[API 参考](../reference/api.md#kubernetes-clusters)）。它只接受你的控制台会话，必须来自 Beacon 自己的页面，并且每个请求（读也一样）都带上会话的密钥，所以别的页面、或者点开指向它的链接，都拿不到集群的任何东西。从这里开始，就和 `kubectl` 走的路一样：
 
 - 同样的检查：`kubernetes:access` 权限范围、一条选中该集群的访问规则，以及暂停开关；
 - 同样的凭据，也就是 Beacon 保管的那一个，浏览器从来看不到它；
-- 同样的记录：每个请求是一条审计记录（`kube_request`，via 为 `console`），写操作带着正文，其中 Secret 的值已被隐去；终端是一个类型为 `kube_exec` 的会话，会被录制，可以在**会话**里实时观看和结束，并能在那里和时间线上回放。
+- 同样的记录：每个请求是一条审计记录（`kube_request`，via 为 `console`），写操作带着正文，其中 Secret 的值已被隐去；终端是一个类型为 `kube_exec` 的会话，会被录制，可以在**会话**里实时观看和结束，并能在那里和时间线上回放。文件管理器的每次列目录、下载和上传都是一次独立的 exec，用户代理为 `beacon-file-manager`：一个类型为 `kube_exec` 的会话，带着它的命令、错误输出和退出状态，一条命令记录，每个移动的文件还有一条文件传输记录（在**文件传输**里，经由 `在 Pod 中执行`），上传的记录带着写入内容的 SHA-256。录像按原样保存列目录的结果，对文件只保存一个标记，写明传了多少字节，就像 SFTP 会话不保存文件内容一样。
 
 你在集群里能做什么，由集群的 RBAC 决定：针对 Beacon 保管的身份，或者在开启模拟身份时针对你本人；Beacon 不加自己的规则。YAML 会像 `kubectl get -o yaml` 那样显示 Secret 的值（编码后的），前提是集群允许你读取它们。编辑用 JSON，是因为 Kubernetes API 原样接受 JSON，而记录只以 JSON 形式保存写操作的正文；你读到的 YAML 由 Beacon 自己生成，不依赖任何库，Beacon 也不读回 YAML。
 
@@ -172,5 +173,6 @@ subjects:
 - 通过 SPDY 的 exec 和 attach（`kubectl` 1.30 之前，或设置了 `KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false`）会以 `kube.spdy` 被拒绝：Beacon 只在 WebSocket 上记录它们。
 - 除 Pod 的 exec、attach 和端口转发之外的升级请求（例如通过 `proxy` 连到服务的 WebSocket）会以 `kube.upgrade` 被拒绝；普通的 `proxy` 请求可以通过，并会被记录。
 - Pod 里的会话不能共享；可以观看和结束。
-- 控制台浏览的是[在控制台里操作](#console)里列出的那些类型；其他类型（包括自定义资源）用 `kubectl` 访问。控制台没有 Pod 的文件管理器、端口转发，也不能 attach 到正在运行的容器；这些用经过 Beacon 的 `kubectl cp`、`port-forward` 和 `attach` 来做，记录方式同上。
+- 控制台浏览的是[在控制台里操作](#console)里列出的那些类型；其他类型（包括自定义资源）用 `kubectl` 访问。控制台没有端口转发，也不能 attach 到正在运行的容器；这些用经过 Beacon 的 `kubectl port-forward` 和 `attach` 来做，记录方式同上。
+- Pod 的文件管理器能列目录、下载和上传；它不像机器的文件管理器那样能重命名、移动、删除或编辑文件，也不能把目录打包下载；上传只保存写入内容的 SHA-256，不保存差异。其余的用经过 Beacon 的 `kubectl exec` 和 `kubectl cp` 来做，记录方式同上。它需要容器里有 `sh`，以及 `cat` 和 `head`（要显示大小、时间和权限还需要 `stat`；没有它时，`ls` 只给出名称）。
 - 控制台的终端会在你在这个 Pod 里正在进行的会话中找出它打开的那个，用来链接过去；如果同一个容器里同时开着两个 shell，链接可能指向另一个。

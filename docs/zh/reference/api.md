@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f5522d5a
+sourceHash: sha256-76f26d3d
 ---
 
 # REST API
@@ -308,6 +308,8 @@ SSH 检查返回 `200`，包含 `check_id`、`machine`、`route`（`direct` 或 
 | `POST /api/v1/kubernetes/clusters/{name}/check` | `kubernetes:access` 或 `machines:write` | 用 Beacon 保管的凭据向集群请求 `/version`、`/api` 和一次 SelfSubjectReview：`reachable`、`authenticated`、`version`、`user`、`problem`。写入审计（`cluster_check`） |
 | `GET /api/v1/kubernetes/clusters/{name}/kubeconfig` | `kubernetes:access` 或 `machines:write` | 一个服务器地址为 `https://BEACON/k8s/NAME` 的 kubeconfig（YAML）：`namespace`、`token_file`（kubectl 从这个文件读令牌）、`run`（`ALERT/DELIVERY`，写在服务器地址的路径里）。在控制台里的人会得到一个专属的 kubectl 凭据（`lbk_…`，只用于这个集群，12 小时有效），签发它需要最近登录过（`auth.recent_sign_in`），并写入审计（`kube_credential_issue`）；其他调用者得到一个占位符，填入自己已有的 Beacon 令牌 |
 | `GET /api/v1/kubernetes/clusters/{name}/proxy/{path}`、`POST /api/v1/kubernetes/clusters/{name}/proxy/{path}`、`PUT /api/v1/kubernetes/clusters/{name}/proxy/{path}`、`PATCH /api/v1/kubernetes/clusters/{name}/proxy/{path}`、`DELETE /api/v1/kubernetes/clusters/{name}/proxy/{path}` | 控制台会话，限人 | 控制台通往代理的路：`path` 是 Kubernetes API 自己的路径，和 `kubectl` 发到 `/k8s/NAME/…` 的一样，由代理以同样的方式替登录的人处理（`kubernetes:access`、选中该集群的规则、暂停开关、一条 via 为 `console` 的审计记录，exec 记录成会话）。带 bearer 凭据的请求返回 `auth.required`。每个请求（读也一样）都必须来自 Beacon 自己的页面（`auth.cross_origin`），并在 `X-CSRF-Token` 里带上会话的 CSRF 密钥（`auth.csrf`）；exec 的 WebSocket 把它放在 `csrf` 参数里，集群和记录都看不到它。Beacon 自己的拒绝和这里其他接口一样是错误对象；集群的回答原样传回，只保留描述正文的响应头，并加上不执行任何内容的安全策略 |
+| `GET /api/v1/kubernetes/clusters/{name}/pods/{namespace}/{pod}/files` | `kubernetes:access` | Pod 的文件管理器：容器里的一个目录（`container`；`path` 为绝对路径，不给则是容器的工作目录），目录排在前面，每一项有 `name`、`type`、`size`、`mode` 和 `modified`，还有读取它的会话 `session`。Beacon 在容器里运行 `sh` 加 `stat`（或 `ls`），这是一次经过代理的 exec，按 `kubectl` 的方式检查和记录（选中该集群的规则、暂停开关、一条用户代理为 `beacon-file-manager` 的审计记录、一个类型为 `kube_exec` 的会话、一条命令记录）。集群拒绝时返回 `kube.exec_refused` 和集群自己的消息；没有 shell 的容器返回 `kube.no_shell`（422）；容器说的其他错误返回 `kube.file_failed`；运行中被 Beacon 关闭的命令（访问结束、暂停开关、会话被结束）返回 `kube.closed` |
+| `GET /api/v1/kubernetes/clusters/{name}/pods/{namespace}/{pod}/files/content`、`PUT /api/v1/kubernetes/clusters/{name}/pods/{namespace}/{pod}/files/content` | `kubernetes:access` | 下载容器里的一个文件（`cat`；`file.not_found`、`file.not_regular`），或上传一个文件并替换它（请求体带 `Content-Length`，最大 1 GiB，用 `head -c` 写入，所以只讲 `v4.channel.k8s.io` 的集群也能接受）；每次还是一条文件传输记录，上传的记录带着写入内容的 SHA-256。录像只保存一个标记，写明传了多少字节，不保存文件本身 |
 
 代理本身是 `https://BEACON/k8s/CLUSTER/…`，在 17001 端口上，不在 `/api/v1` 下：使用 Kubernetes API 自己的路径和方法，`Authorization: Bearer` 里放 Beacon 令牌（Agent 或独立令牌的 `lbt_…`，或者人的 `lbk_…`；从不接受 OAuth 访问令牌），并需要 `kubernetes:access` 和一条选中该集群的访问规则。`/k8s/CLUSTER/run/ALERT/DELIVERY/…` 或 `X-Beacon-Run` 头写明 Agent 的运行。它像 Kubernetes API 那样回答：拒绝时返回一个 `Status`（`reason` 为 `Forbidden`、`Unauthorized`、`NotFound`…），Beacon 的错误码放在 `details.causes` 里，也放在 `X-Beacon-Code` 头里。exec 和 attach 只升级到 WebSocket（SPDY 返回 `kube.spdy`）；端口转发可以用 WebSocket 或 SPDY。
 

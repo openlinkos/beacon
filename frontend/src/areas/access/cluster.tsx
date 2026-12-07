@@ -1,7 +1,8 @@
 // A Kubernetes cluster in the console, the way Headlamp, Lens or the Kubernetes Dashboard show one: its
 // objects by kind (/clusters/NAME/KIND, filtered by namespace and searched by name), an object's page
 // with its YAML (/clusters/NAME/KIND/NAMESPACE/OBJECT) to edit and apply, delete, scale and restart, a
-// pod's logs (…/logs) and a shell in a pod (…/terminal). The list of clusters stays on its own page
+// pod's logs (…/logs), a shell in a pod (…/terminal) and its files (…/files: through the REST API's file manager,
+// which runs its commands in the container through the same proxy). The list of clusters stays on its own page
 // (clusters.tsx).
 //
 // Every request goes through Beacon's Kubernetes proxy as the person signed in (kube.ts): the access
@@ -11,9 +12,9 @@
 // values; an object's page shows what the API answers, as kubectl get -o yaml does. Edits are JSON,
 // which the API takes as it is and the record keeps with the request.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { DragEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { api, csrf, errorText, useResource } from '../../lib/api'
+import { api, ApiError, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useMe } from '../../lib/session'
@@ -22,8 +23,9 @@ import { copyText, DataTable, EmptyState, PageHeader, Terminal, Tree, toast, use
 import type { Column, TerminalEvent, TreeNode } from '../../ui'
 import { containersOf, forReading, kindGroups, kindOf, kinds, kubeFetch, kubeJSON, listPath, objectPath, pagePath, stateOf, TableAccept, toYAML } from './kube'
 import type { Kind, KubeObject, Table, TableRow } from './kube'
+import { join, putFile, size } from './terminal'
 import { enc } from './types'
-import type { Cluster, Session } from './types'
+import type { Cluster, FileEntry, Session } from './types'
 
 const kubePath = (cluster: string, rest = '') => '/clusters/' + enc(cluster) + rest
 
@@ -379,6 +381,7 @@ function ObjectView({ cluster, kind, namespace, name, listTo }: { cluster: strin
         <div className="page-actions">
           {podPath && <a className="button" href={href(podPath + '/logs')}><Icon name="scroll-text" size="xs" /><span>{t('Logs')}</span></a>}
           {podPath && <a className="button" href={href(podPath + '/terminal')}><Icon name="terminal" size="xs" /><span>{t('Terminal')}</span></a>}
+          {podPath && <a className="button" href={href(podPath + '/files')}><Icon name="folder" size="xs" /><span>{t('Files')}</span></a>}
           {kind.scale && <button type="button" className="button" disabled={busy} onClick={() => void scale()}><Icon name="arrow-up-down" size="xs" /><span>{t('Scale')}</span></button>}
           {kind.restart && <button type="button" className="button" disabled={busy} onClick={() => void restart()}><Icon name="refresh-cw" size="xs" /><span>{t('Restart')}</span></button>}
           {editing === null && <button type="button" className="button" disabled={busy} onClick={() => setEditing(JSON.stringify(forReading(obj), null, 2))}><Icon name="edit" size="xs" /><span>{t('Edit')}</span></button>}
@@ -436,6 +439,7 @@ function Containers({ pod, podPath }: { pod: KubeObject; podPath: string }) {
               <td className="file-actions">
                 <a href={href(podPath + '/logs?container=' + encodeURIComponent(c.name))}>{t('Logs')}</a>
                 {!c.init && <a href={href(podPath + '/terminal?container=' + encodeURIComponent(c.name))}>{t('Terminal')}</a>}
+                {!c.init && <a href={href(podPath + '/files?container=' + encodeURIComponent(c.name))}>{t('Files')}</a>}
               </td>
             </tr>
           ))}
@@ -592,6 +596,158 @@ function Line({ text, find }: { text: string; find: string }) {
   if (!find) return <>{text + '\n'}</>
   const at = text.toLowerCase().indexOf(find)
   return <>{text.slice(0, at)}<mark>{text.slice(at, at + find.length)}</mark>{text.slice(at + find.length) + '\n'}</>
+}
+
+// ---- a pod's files
+
+export function PodFilesPage({ cluster, namespace, pod }: { cluster: string; namespace: string; pod: string }) {
+  const { t } = useI18n()
+  const podPath = kubePath(cluster, '/pods/' + enc(namespace) + '/' + enc(pod))
+  return (
+    <ClusterFrame cluster={cluster} kind="pods"
+      trail={[{ label: t('Pods'), to: kubePath(cluster, '/pods') + '?namespace=' + encodeURIComponent(namespace) }, { label: namespace }, { label: pod, to: podPath }, { label: t('Files') }]}>
+      <PodFiles key={[cluster, namespace, pod].join('/')} cluster={cluster} namespace={namespace} pod={pod} />
+    </ClusterFrame>
+  )
+}
+
+type PodListing = { path: string; entries: FileEntry[]; more?: boolean; session: string }
+type Sending = { name: string; size: number; sent: number; left: number }
+
+// PodFiles browses a container's files as the machines' file manager does: open a directory, download a
+// file, upload files (chosen or dropped, one after another, each with its progress). A container speaks no
+// SFTP, so each is a command Beacon runs in it (sh with stat or ls, cat, head), as kubectl cp runs tar
+// there: a recorded session in the pod, and each file moved a file transfer. A container without a shell
+// cannot be browsed, and the page says so.
+function PodFiles({ cluster, namespace, pod }: { cluster: string; namespace: string; pod: string }) {
+  const { t, format } = useI18n()
+  const { pod: obj, error: podError } = usePod(cluster, namespace, pod)
+  const containers = obj ? containersOf(obj).filter(c => !c.init) : []
+  const container = useQueryParam('container') || containers[0]?.name || ''
+  const [path, setPath] = useState('')
+  const [listing, setListing] = useState<PodListing | null>(null)
+  const [error, setError] = useState<{ code: string; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [sending, setSending] = useState<Sending | null>(null)
+  const [dropping, setDropping] = useState(false)
+  const stop = useRef<AbortController | null>(null)
+  const upload = useRef<HTMLInputElement>(null)
+  const base = '/kubernetes/clusters/' + enc(cluster) + '/pods/' + enc(namespace) + '/' + enc(pod) + '/files'
+
+  async function load(p: string) {
+    setBusy(true)
+    setError(null)
+    try {
+      const l = await api.get<PodListing>(base, { query: { container, path: p } })
+      setListing(l)
+      setPath(l.path)
+    } catch (err) {
+      setError({ code: err instanceof ApiError ? err.code : '', text: errorText(err) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  useEffect(() => {
+    setListing(null)
+    if (container) void load('')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [container])
+
+  // send uploads the files into the directory shown, one after another, until one fails or the person cancels.
+  async function send(files: File[]) {
+    if (files.length === 0 || stop.current || !listing) return
+    const dir = listing.path
+    const ctl = new AbortController()
+    stop.current = ctl
+    let done = 0
+    try {
+      for (const [i, file] of files.entries()) {
+        setSending({ name: file.name, size: file.size, sent: 0, left: files.length - i - 1 })
+        await putFile(apiURL(base + '/content', { container, path: join(dir, file.name) }), file,
+          sent => setSending({ name: file.name, size: file.size, sent, left: files.length - i - 1 }), ctl.signal)
+        done++
+      }
+      toast(files.length === 1 ? t('Uploaded {name}', { name: files[0].name }) : t('Uploaded {count} files', { count: done }))
+    } catch (err) {
+      toast(ctl.signal.aborted ? t('Upload cancelled; {count} files uploaded before it', { count: done }) : errorText(err), ctl.signal.aborted ? 'info' : 'danger')
+    } finally {
+      stop.current = null
+      setSending(null)
+      await load(dir)
+    }
+  }
+
+  const parent = path.replace(/\/[^/]+\/?$/, '') || '/'
+  const dragging = (e: DragEvent) => e.dataTransfer.types.includes('Files')
+  return (
+    <div className={'page-stack file-drop' + (dropping ? ' over' : '')}
+      onDragOver={e => { if (!dragging(e) || !listing) return; e.preventDefault(); setDropping(true) }}
+      onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false) }}
+      onDrop={e => { if (!dragging(e) || !listing) return; e.preventDefault(); setDropping(false); void send([...e.dataTransfer.files]) }}>
+      <div className="file-toolbar">
+        <label>
+          <span className="sr-only">{t('Container')}</span>
+          <select value={container} aria-label={t('Container')} onChange={e => setQuery({ container: e.target.value })}>
+            {containers.map(c => <option key={c.name} value={c.name}>{c.name}</option>)}
+          </select>
+        </label>
+        <form onSubmit={e => { e.preventDefault(); void load(path) }} className="file-path">
+          <button type="button" className="button btn-sm icon-only" aria-label={t('Up')} onClick={() => void load(parent)} disabled={!listing || path === '/'}><Icon name="arrow-up" size="xs" /></button>
+          <input value={path} aria-label={t('Path')} spellCheck={false} placeholder={t('The container\'s working directory')} onChange={e => setPath(e.target.value)} />
+          <button type="submit" className="button btn-sm icon-only" aria-label={t('Refresh')} title={t('Refresh')} disabled={busy || !container}><Icon name="refresh-cw" size="xs" /></button>
+        </form>
+        <button type="button" className="button btn-sm" onClick={() => upload.current?.click()} disabled={!!sending || !listing} title={t('Or drop files here')}><Icon name="upload" size="xs" /><span>{t('Upload')}</span></button>
+        <input ref={upload} type="file" multiple hidden onChange={e => { void send([...(e.target.files ?? [])]); e.target.value = '' }} />
+      </div>
+      <p className="muted-text">{t('Beacon runs a command in the container for each listing, download and upload (sh with stat or ls, cat, head), as kubectl cp runs tar there: each is a recorded session in the pod, and each file moved a file transfer.')}</p>
+      {sending && (
+        <div className="file-progress" role="status">
+          <span className="file-progress-name">{t('Uploading {name}', { name: sending.name })}{sending.left > 0 ? ' · ' + t('{count} more to go', { count: sending.left }) : ''}</span>
+          <progress max={sending.size || 1} value={sending.sent} />
+          <span className="muted-text">{size(sending.sent)} / {size(sending.size)}</span>
+          <button type="button" className="button btn-sm" onClick={() => stop.current?.abort()}>{t('Cancel')}</button>
+        </div>
+      )}
+      {dropping && listing && <p className="file-drop-hint">{t('Drop the files to upload them to {path}', { path: listing.path })}</p>}
+      {podError && <p className="operation-error" role="alert">{podError}</p>}
+      {error && (error.code === 'kube.no_shell'
+        ? (
+          <div className="check-result bad" role="alert">
+            <Icon name="circle-alert" size="xs" />
+            <div className="check-result-body">
+              <strong>{t('This container cannot be browsed')}</strong>
+              <p>{t('It has no shell, or not the commands the file manager runs in it (sh, stat or ls, cat, head), as a distroless or scratch image has none: kubectl cp cannot copy from it either. Add an ephemeral container with a shell (kubectl debug), or use the image\'s own tools.')}</p>
+              <small>{error.text}</small>
+            </div>
+          </div>
+        )
+        : <p className="operation-error" role="alert">{error.text}</p>)}
+      <table className="mini-table file-table">
+        <thead><tr><th>{t('Name')}</th><th>{t('Size')}</th><th className="file-wide">{t('Modified')}</th><th className="file-wide">{t('Permissions')}</th><th /></tr></thead>
+        <tbody>
+          {(listing?.entries ?? []).map(f => (
+            <tr key={f.name}>
+              <td>
+                {f.type === 'dir'
+                  ? <button type="button" className="link-button" onClick={() => void load(join(path, f.name))}><Icon name="folder" size="xs" /> {f.name}</button>
+                  : <span title={f.name}><Icon name={f.type === 'link' ? 'external-link' : 'scroll-text'} size="xs" /> {f.name}</span>}
+              </td>
+              <td>{f.type === 'dir' || !f.mode ? '' : size(f.size)}</td>
+              <td className="file-wide">{f.modified ? format.dateTime(f.modified) : ''}</td>
+              <td className="file-wide"><code className="mono-text">{f.mode}</code></td>
+              <td className="file-actions">
+                {f.type === 'file' && <a className="button btn-sm icon-only" aria-label={t('Download {name}', { name: f.name })} title={t('Download {name}', { name: f.name })} href={apiURL(base + '/content', { container, path: join(path, f.name) })} download={f.name}><Icon name="download" size="xs" /></a>}
+              </td>
+            </tr>
+          ))}
+          {listing && listing.entries.length === 0 && <tr><td colSpan={5} className="muted-text">{t('The directory is empty.')}</td></tr>}
+          {!listing && busy && <tr><td colSpan={5} className="muted-text">{t('Loading…')}</td></tr>}
+        </tbody>
+      </table>
+      {listing?.more && <p className="muted-text">{t('The directory holds more than {count} entries; the first are shown.', { count: format.number(10000) })}</p>}
+      {listing && <p className="muted-text"><a href={href('/sessions/' + enc(listing.session))}>{t('The session that read it')}</a></p>}
+    </div>
+  )
 }
 
 // ---- a shell in a pod
