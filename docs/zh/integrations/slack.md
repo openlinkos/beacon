@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3d5c0e5e
+sourceHash: sha256-6a35ec18
 ---
 
 # 将告警发送到 Slack
@@ -30,6 +30,10 @@ curl -fsS -X POST -H "Authorization: Bearer $BEACON_TOKEN" \
 ### 旧的 Slack 设置 {#the-older-slack-setting}
 
 有通知渠道之前，Slack 是单独的设置：告警分区里的密钥 `slack_webhook_url`，由 `escalation.<severity>.channel: slack` 指定为通知值班人员的路径。它仍然可用，只能通过 REST API（`PATCH /api/v1/settings/alerting`）设置。带通知渠道的版本首次启动时，会用它生成一个默认的 `slack` 渠道。旧设置生效期间，这个渠道不发送。要让渠道接手，在渠道上点**清除旧设置**，或用 `PATCH /api/v1/settings/alerting` 发送 `"secrets": {"slack_webhook_url": ""}`。
+
+## 值班人员用的按钮 {#buttons}
+
+开启**聊天内操作**后，渠道改由你的应用的机器人发消息，不再经过 Webhook，告警消息带上**认领**和**静默**按钮。值班人员直接在 Slack 里点，Beacon 按**设置 › 告警**里**值班人员**的 Slack 成员 ID 认人；别人点了，会被告知只有值班的人可以处理告警，什么也不会发生。按钮操作通过 Socket Mode 传回，所以 Beacon 不需要公网地址。应用需要开启 Socket Mode 并有应用级令牌（`connections:write`），打开交互，还要有一个在告警频道里、带 `chat:write` 的机器人令牌。具体步骤见[在聊天里处理告警](../guide/monitoring.md#chat-actions)。
 
 ## 验证送达与交接 {#verify-delivery-and-handover}
 

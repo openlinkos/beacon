@@ -167,8 +167,10 @@ The self-built app (cards, button callbacks, buzz) and the group's custom bot ([
 | `feishu.callback` | `websocket` or `http` | `websocket` | How the app's button callbacks arrive: Feishu's long connection, or POSTs to `/hooks/feishu` |
 | `secrets.feishu_verification_token`, `secrets.feishu_encrypt_key` | secret | — | Verification token and encrypt key; both required when `feishu.callback` is `http` |
 | `feishu.chat_id` | string | required with the app | The group the alert cards go to |
-| `feishu.on_call` | list | required with the app | The only people who may act on cards, and the ones buzzed on escalation |
-| `feishu.on_call.open_id` | string | — | A person's `ou_…` id |
+| `feishu.on_call` | list | required with the app | The people on call: the only people who may act on alerts from the chat, on cards and on the buttons of Telegram and Slack channels whose actions from the chat are on ([Act on alerts from the chat](../guide/monitoring.md#chat-actions)), and the ones the app buzzes on escalation. Each has a name and at least one of the three ids below; with the app, at least one person has an open id |
+| `feishu.on_call.open_id` | string | — | A person's `ou_…` id in the Feishu app |
+| `feishu.on_call.telegram_id` | string | — | Their Telegram user id, a number |
+| `feishu.on_call.slack_id` | string | — | Their Slack member id (`U…` or `W…`) |
 | `feishu.on_call.name` | string | — | Their name, shown on the cards |
 | `feishu.monthly_budget` | int | `10000` | The app's API calls per month, Feishu's free-plan limit. At least 100 |
 | `secrets.feishu_webhook_url`, `secrets.feishu_webhook_secret` | secret | — | The group's custom bot webhook URL and optional signing secret |
@@ -185,7 +187,7 @@ Send firing and recovery notifications to [a receiver you run](../integrations/n
 
 ## Slack
 
-A notification channel of type `slack` was made from this setting in the same way, and stays quiet while it is set. The secret is in the `alerting` section, which the console's form does not show: a new Slack destination is a notification channel.
+A notification channel of type `slack` was made from this setting in the same way, and stays quiet while it is set. The secret is in the `alerting` section, which the console's form does not show: a new Slack destination is a notification channel. Buttons the people on call press in Slack, with the bot token and the app-level token they need, are a channel's too, as are Telegram's: its setting `actions` and its secrets `bot_token` and `app_token` ([Act on alerts from the chat](../guide/monitoring.md#chat-actions)).
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |

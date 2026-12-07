@@ -322,7 +322,8 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | Type | What it needs |
 | --- | --- |
 | `webhook` | A URL and a signing secret: signed JSON like the [notification webhook](../integrations/notification-webhook.md)'s, at `version` 2, with `title`, `text` and the alert's `monitor`, `service` and `reason` |
-| `slack`, `discord`, `teams`, `google_chat`, `rocket_chat`, `flock`, `wecom` | The incoming webhook URL |
+| `slack` | The incoming webhook URL; or, with actions from the chat on, a bot token, the channel's ID and an app-level token ([Act on alerts from the chat](#chat-actions)) |
+| `discord`, `teams`, `google_chat`, `rocket_chat`, `flock`, `wecom` | The incoming webhook URL |
 | `stackfield` | The URL of a room's Chat Message webhook |
 | `bitrix24` | An inbound webhook's URL with the `im` scope, such as `https://example.bitrix24.com/rest/1/abc123/`, and the chat: `chat` and a group chat's number, such as `chat42`, or a user's number for a personal chat |
 | `mattermost` | The incoming webhook URL, and a channel and a username to post as when you want others than the webhook's (the username only when the server lets integrations override it) |
@@ -330,7 +331,7 @@ Besides the on-call people (cards, the incident chat, phone escalation), alerts 
 | `webex` | A bot's access token and the id of a space the bot is in |
 | `feishu`, `dingtalk` | The group bot's webhook URL, and its signing secret when set. A Lark custom bot's webhook (`open.larksuite.com`) works as `feishu` |
 | `kook` | A bot token and the id of a text channel the bot may post in |
-| `telegram` | A bot token and a chat id |
+| `telegram` | A bot token and a chat id; with actions from the chat on, its messages carry buttons ([Act on alerts from the chat](#chat-actions)) |
 | `email` | An SMTP host, port, security (`starttls`, `tls` or `none`), username, password, sender and recipients |
 | `mailgun` | An API key (or the domain's sending key), the sending domain, a sender, the recipients (comma-separated) and the region (`us` or `eu`) |
 | `sendgrid` | An API key, a verified sender, the recipients and the region (`us`, or `eu` for a subuser in the European region) |
@@ -400,6 +401,54 @@ PagerTree, SIGNL4 and Squadcast are sent no reminders, since another create ther
 Channels are changed by a person, or a standalone credential, with `config:write`; an agent cannot, since a channel sends alerts out of Beacon. The REST routes are in [Notification channels](../reference/api.md#notification-channels).
 
 The notification webhook and Slack settings from before channels became default channels of their kind on the first start, with the same address and secret. While the older setting is still in force, Beacon keeps sending through it, and its channel stays quiet. Choose **Clear the older setting** in the channel's drawer, or clear the setting in the **Alerting** section of **Settings** (or `PATCH /api/v1/settings/alerting` with its secret as `""`), to let the channel take over.
+
+### Act on alerts from the chat {#chat-actions}
+
+A `telegram` or `slack` channel can carry the buttons of a Feishu card. Set **Actions from the chat** to `on` in its form (`"actions": "on"` in its `settings`; `off` by default). Its firing messages and reminders then carry **Acknowledge**, **Silence 1h**, **Silence 4h** and **Silence 24h**, as the alert stands when the message goes out, and the people on call press them in the chat.
+
+- **Who may act**: only the people on call, those under **People on call** in **Settings › Alerting** (`feishu.on_call`). Telegram knows each by their user ID (`telegram_id`), Slack by their member ID (`slack_id`). Anyone else is told *Only the people on call can act on alerts*, and nothing is done.
+- **What a press does**: what the card's button does, as that person. An acknowledgement stops escalation, and takes the alert over from whoever holds it. A silence mutes the alert's group until it ends. Each is in the audit log with the person and `via` `telegram` or `slack`. The Feishu card, when the alert has one, shows it, and the alert chat is told.
+- **What the message then says**: who acknowledged, and until when the alert is silenced. It keeps the buttons that are left: **Acknowledge** goes once a person has acknowledged, the silences once a person has silenced. A button on the message of an earlier firing, or of an alert that has recovered, does nothing.
+- **How the presses arrive**: without a public address. A Telegram bot's come by long polling (`getUpdates`), a Slack app's over Socket Mode. Only the leading instance receives them, so an HA deployment needs nothing more. When Beacon cannot receive them, the channel's drawer says why (`actions_state` and `actions_error` in `GET /api/v1/notification-channels/{id}`), and **Send a test** fails and says so.
+- **What is left out**: a card's **Acknowledge with note**. Add the note on the alert's page in the console.
+
+A channel whose actions are off sends as it always has.
+
+#### Telegram
+
+1. Make a bot with [@BotFather](https://t.me/BotFather) (`/newbot`) and keep its token. Give Beacon a bot of its own: Telegram hands a bot's updates to one reader, and a bot with a webhook set gives none to long polling. Beacon never removes a webhook. If the bot has one, delete it yourself (the Bot API's `deleteWebhook`), or make another bot.
+2. Add the bot to the group that receives alerts, or to the channel as an administrator that may post. The chat's ID is a number: a group's begins with `-`, a supergroup's or a channel's with `-100`. A public chat may be named as `@name` instead.
+3. Ask each responder for their Telegram user ID, a number. Bots such as @userinfobot tell anyone theirs. In **Settings › Alerting**, under **People on call**, give each their **Telegram user ID**.
+4. In **Notification channels**, add a channel of type **Telegram** with the bot token and the chat ID, and set **Actions from the chat** to `on`. **Send a test**. It fails, and says why, when the bot has a webhook set.
+5. Run a [drill](drills.md). Press **Acknowledge** as someone who is not on call, then as someone who is.
+
+#### Slack
+
+1. [Create a Slack app](https://api.slack.com/apps) from scratch, in your workspace.
+2. In **Socket Mode**, turn it on and make an app-level token with the `connections:write` scope (`xapp-…`).
+3. In **Interactivity & Shortcuts**, turn interactivity on. With Socket Mode on, Slack asks for no request URL.
+4. In **OAuth & Permissions**, add the bot token scope `chat:write`. Install the app to the workspace and copy its **Bot User OAuth Token** (`xoxb-…`).
+5. Invite the app to the alert channel (`/invite @your-app`), and copy the channel's ID from its details (`C…`).
+6. Ask each responder for their member ID: in their Slack profile, **⋮** and **Copy member ID** (`U…`). In **Settings › Alerting**, under **People on call**, give each their **Slack member ID**.
+7. In **Notification channels**, add a channel of type **Slack**. Set **Actions from the chat** to `on`, and give the bot token, the channel ID and the app-level token. The channel posts as the bot, so no incoming webhook is needed. **Send a test** posts a message and opens a Socket Mode connection.
+8. Run a drill. Press **Acknowledge** as someone who is not on call (Slack shows them alone that only the people on call can act), then as someone who is.
+
+Give Beacon a Slack app of its own too: Slack spreads an app's presses over every Socket Mode connection the app has, and Beacon's leading instance keeps one.
+
+The same channels through the REST API:
+
+```bash
+curl -fsS -X POST https://status.example.com/api/v1/notification-channels \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "Ops in Telegram", "type": "telegram", "default": true,
+       "settings": {"chat_id": "-1001234567890", "actions": "on"},
+       "secrets": {"bot_token": "123456:…"}}'
+curl -fsS -X POST https://status.example.com/api/v1/notification-channels \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "Ops in Slack", "type": "slack", "default": true,
+       "settings": {"channel_id": "C0123ABCD", "actions": "on"},
+       "secrets": {"bot_token": "xoxb-…", "app_token": "xapp-…"}}'
+```
 
 ### Message templates {#message-templates}
 

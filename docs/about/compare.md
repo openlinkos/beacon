@@ -365,6 +365,7 @@ None of the three does these:
 - **Several locations, and a reason.** A monitor is checked from the probe locations you choose. It is down when at least two locations fail it and they are at least half of those reporting, or when the only location reporting fails it, so one location's bad network among several wakes nobody. Every failed check keeps its reason: `dns`, `connect`, `tls`, `timeout`, `http_status`, `keyword` and the rest. Uptime Kuma checks from the one place it runs ([When a monitor is down](../guide/monitoring.md#evaluation), [Why a check failed](../guide/monitoring.md#reasons)).
 - **Secrets used without being seen.** An agent with a `use` grant on an API credential sends its request through Beacon. Beacon puts the secret in the header and takes it out of the answer ([Agents: use without seeing](../guide/vault.md#agents)).
 - **One timeline.** One call, `get_alert`, returns an alert with each location's result, the changes just before it, the agents woken, the sessions and commands on its machines, and the notes people and agents left, in time order ([The evidence](../guide/on-call.md#the-evidence)).
+- **Acting from the chat.** The people on call acknowledge and silence an alert with buttons on its message in Feishu, Telegram or Slack, received without a public address, and nobody else can: each press is checked against the people on call and audited with who pressed it. Uptime Kuma's notifications only tell ([Act on alerts from the chat](../guide/monitoring.md#chat-actions)).
 
 ## Known gaps
 
@@ -393,7 +394,7 @@ Each part's code is in the repository, with its tests beside it:
 | --- | --- | --- |
 | Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance`, `TestClearStats` |
 | Pages in a real browser | `internal/probe` (`browser.go`, `cdp.go`), `internal/wsconn` (`client.go`), `internal/gateway` (`screenshots.go`), `internal/bridge` (`screenshots.go`) | `TestBrowserChecks`, `TestBrowserWithChromium` (with a Chromium on the machine), `TestScreenshots`, `TestScreenshotEvidence`, `TestMonitorScreenshotTool` |
-| Notification channels | `internal/channels` | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery` |
+| Notification channels | `internal/channels`, `internal/telegram`, `internal/slack`, `internal/bridge` (`chat_actions.go`) | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery`, `TestTelegramPressAcknowledgesForThePersonOnCall`, `TestTelegramWebhookIsReportedNotRemoved`, `TestSlackPressOverSocketMode`, `TestOnlyTheLeaderReceivesPresses`, `TestChatActionAcknowledgesForThePersonOnCall` |
 | Email, invitations and notices | `internal/mail`, `internal/api` | `TestQueueRetriesAndKeepsNoSecret`, `TestNoticesGoOnlyToConfirmedAddresses`, `TestInvitationByEmail`, `TestAddressesConfirmedBeforeNotices`, `TestSignInNotices` |
 | Sign-in: email codes | `internal/api`, `internal/store` | `TestEmailCodeSignIn`, `TestEmailCodeRefusals`, `TestEmailCodesWithoutAMailer`, `TestEmailCodes` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
