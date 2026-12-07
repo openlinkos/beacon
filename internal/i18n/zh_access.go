@@ -868,11 +868,11 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Permissions of {name}":                     "{name} 的权限",
 	"Permissions in octal, such as 755 or 0644": "八进制权限，例如 755 或 0644",
 	"Change permissions":                        "修改权限",
-	"Give the permissions in octal, such as 755 or 0644.":                          "请用八进制给出权限，例如 755 或 0644。",
-	"Permissions of {name} changed to {mode}":                                      "{name} 的权限已改为 {mode}",
-	"Delete {name} and all it holds?":                                              "删除 {name} 及其中的全部内容？",
-	"It is empty.":                                                                 "它是空的。",
-	"The {count} entries in it go with it, each on record; this cannot be undone.": "其中的 {count} 项会一起删除，每项都有记录；此操作无法撤销。",
+	"Give the permissions in octal, such as 755 or 0644.": "请用八进制给出权限，例如 755 或 0644。",
+	"Permissions of {name} changed to {mode}":             "{name} 的权限已改为 {mode}",
+	"Delete {name} and all it holds?":                     "删除 {name} 及其中的全部内容？",
+	"It is empty.":                                        "它是空的。",
+	"The {count} entries in it go with it, each on record; this cannot be undone.":                  "其中的 {count} 项会一起删除，每项都有记录；此操作无法撤销。",
 	"{name} holds more than {count} entries: delete it in a shell, where the command is on record.": "{name} 中超过 {count} 项：请在 shell 里删除它，命令会被记录。",
 
 	// The terminal: copy on select, tabs renamed and duplicated, full screen, shortcuts

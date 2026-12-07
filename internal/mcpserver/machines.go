@@ -55,12 +55,12 @@ func machinesError(err error) error {
 
 type (
 	listMachinesIn struct {
-		Group   string `json:"group,omitempty" jsonschema:"only machines in this machine group (its ID) or the groups under it"`
-		Label   string `json:"label,omitempty" jsonschema:"only machines with this label: KEY or KEY=VALUE"`
-		Query   string `json:"query,omitempty" jsonschema:"only machines whose name, address or note contains this"`
-		Account string `json:"account,omitempty" jsonschema:"only machines you may use as this account; with ansible, the inventory signs in as it (account@machine)"`
+		Group        string `json:"group,omitempty" jsonschema:"only machines in this machine group (its ID) or the groups under it"`
+		Label        string `json:"label,omitempty" jsonschema:"only machines with this label: KEY or KEY=VALUE"`
+		Query        string `json:"query,omitempty" jsonschema:"only machines whose name, address or note contains this"`
+		Account      string `json:"account,omitempty" jsonschema:"only machines you may use as this account; with ansible, the inventory signs in as it (account@machine)"`
 		Connectivity string `json:"connectivity,omitempty" jsonschema:"only machines whose last check of their SSH (connectivity, by Beacon every few minutes or by Check SSH) is ok, failed or unchecked"`
-		Ansible bool   `json:"ansible,omitempty" jsonschema:"also answer ansible_inventory: a YAML inventory of these machines for your own ansible and ansible-playbook through the SSH channel, every task a recorded session"`
+		Ansible      bool   `json:"ansible,omitempty" jsonschema:"also answer ansible_inventory: a YAML inventory of these machines for your own ansible and ansible-playbook through the SSH channel, every task a recorded session"`
 	}
 	runIn struct {
 		Machine    string   `json:"machine,omitempty" jsonschema:"the machine, as list_machines names it"`
