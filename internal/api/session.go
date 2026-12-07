@@ -4,13 +4,13 @@ import (
 	"context"
 	"crypto/subtle"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/wsconn"
 )
 
 // The console calls this API with its signed-in session: the session cookie the console's sign-in set,
@@ -95,15 +95,8 @@ func safeMethod(method string) bool {
 // Sec-Fetch-Site, when it gives one, says same-origin, and its Origin, when it gives one, is this host.
 // A client that gives neither is judged by the cookie's SameSite and, for writes, the CSRF secret.
 func sameOrigin(r *http.Request) bool {
-	if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" {
-		return false
-	}
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" {
-		return true
-	}
-	u, err := url.Parse(origin)
-	return err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host)
+	site := r.Header.Get("Sec-Fetch-Site")
+	return (site == "" || site == "same-origin") && wsconn.SameOrigin(r)
 }
 
 func equalSecret(a, b string) bool {

@@ -11,6 +11,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
+	"github.com/openlinkos/beacon/internal/wsconn"
 )
 
 // The console's session as the server's own pages read it. People sign in on the console (the REST API,
@@ -100,11 +101,12 @@ func toSignIn(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, link.SignInPath(r.URL.RequestURI()), http.StatusSeeOther) //nolint:gosec // G710: always the sign-in page on this site, coming back to this request
 }
 
-// sameOrigin reports whether the browser says the request came from Beacon's own pages; a browser that
-// says nothing is judged by the CSRF secret and the cookie's SameSite alone.
+// sameOrigin reports whether the browser says the request came from Beacon's own pages, as the API judges
+// it: its Sec-Fetch-Site, when it gives one, says same-origin, and its Origin, when it gives one, is this
+// host. A browser that says neither is judged by the CSRF secret and the cookie's SameSite alone.
 func sameOrigin(r *http.Request) bool {
 	site := r.Header.Get("Sec-Fetch-Site")
-	return site == "" || site == "same-origin"
+	return (site == "" || site == "same-origin") && wsconn.SameOrigin(r)
 }
 
 func equal(a, b string) bool {
