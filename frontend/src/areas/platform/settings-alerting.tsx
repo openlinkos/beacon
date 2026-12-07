@@ -16,21 +16,39 @@ type T = (text: string, vars?: Record<string, string | number>) => string
 
 // ---- The people on call
 
-export type OnCaller = { open_id: string; name: string }
+// OnCaller is a person on call: known to the Feishu app by their open ID, and to the Telegram and Slack
+// channels that accept actions from the chat by their user ID there.
+export type OnCaller = { open_id: string; name: string; telegram_id?: string; slack_id?: string }
 
-// onCallProblems checks the people on call as the API does: each has a name and an open ID (ou_…),
-// none twice, and the Feishu app needs at least one.
+// cleanOnCaller is a person on call as the form saves them: every field trimmed.
+export function cleanOnCaller(p: OnCaller): OnCaller {
+  return { open_id: p.open_id.trim(), name: p.name.trim(), telegram_id: (p.telegram_id ?? '').trim(), slack_id: (p.slack_id ?? '').trim() }
+}
+
+// onCallProblems checks the people on call as the API does: each has a name and at least one of an open
+// ID (ou_…), a Telegram user ID (digits) and a Slack member ID (U… or W…), none twice, and the Feishu
+// app needs at least one with an open ID.
 export function onCallProblems(t: T, people: OnCaller[], appSet: boolean): string[] {
   const out: string[] = []
   const seen = new Set<string>()
-  for (const p of people) {
-    const id = p.open_id.trim()
-    if (!id.startsWith('ou_')) out.push(t('{id} is not a Feishu open ID (ou_…).', { id: id || '–' }))
-    else if (seen.has(id)) out.push(t('{id} is listed twice.', { id }))
-    if (!p.name.trim()) out.push(t('{id} needs a name.', { id: id || '–' }))
-    seen.add(id)
+  for (const raw of people) {
+    const p = cleanOnCaller(raw)
+    const ids: [string, string, RegExp, string][] = [
+      ['feishu', p.open_id, /^ou_/, msg('{id} is not a Feishu open ID (ou_…).')],
+      ['telegram', p.telegram_id ?? '', /^[1-9][0-9]{0,19}$/, msg('{id} is not a Telegram user ID (digits).')],
+      ['slack', p.slack_id ?? '', /^[UW][A-Z0-9]{2,20}$/, msg('{id} is not a Slack member ID (U… or W…).')],
+    ]
+    const any = ids.find(([, id]) => id)?.[1]
+    if (!any) out.push(t('{name} needs a Feishu open ID, a Telegram user ID or a Slack member ID.', { name: p.name || '–' }))
+    for (const [chat, id, re, wrong] of ids) {
+      if (!id) continue
+      if (!re.test(id)) out.push(t(wrong, { id }))
+      else if (seen.has(chat + ':' + id)) out.push(t('{id} is listed twice.', { id }))
+      seen.add(chat + ':' + id)
+    }
+    if (!p.name) out.push(t('{id} needs a name.', { id: any || '–' }))
   }
-  if (appSet && people.length === 0) out.push(t('The Feishu app needs at least one person on call: only they may act on its cards.'))
+  if (appSet && !people.some(p => p.open_id.trim())) out.push(t('The Feishu app needs at least one person on call: only they may act on its cards.'))
   return out
 }
 
@@ -45,8 +63,12 @@ export function OnCallPeople({ id, value, onChange, disabled }: { id: string; va
           <input aria-label={t('Name')} placeholder={t('Name')} value={p.name} disabled={disabled} onChange={e => set(i, { name: e.target.value })} />
           <input aria-label={t('Feishu open ID')} placeholder="ou_…" className="mono-input" spellCheck={false} value={p.open_id} disabled={disabled}
             onChange={e => set(i, { open_id: e.target.value })} />
+          <input aria-label={t('Telegram user ID')} placeholder={t('Telegram user ID')} className="mono-input" spellCheck={false} inputMode="numeric"
+            value={p.telegram_id ?? ''} disabled={disabled} onChange={e => set(i, { telegram_id: e.target.value })} />
+          <input aria-label={t('Slack member ID')} placeholder={t('Slack member ID')} className="mono-input" spellCheck={false} value={p.slack_id ?? ''}
+            disabled={disabled} onChange={e => set(i, { slack_id: e.target.value })} />
           {!disabled && (
-            <button type="button" className="icon-btn" aria-label={t('Remove {name}', { name: p.name || p.open_id || '–' })} onClick={() => onChange(value.filter((_, j) => j !== i))}>
+            <button type="button" className="icon-btn" aria-label={t('Remove {name}', { name: p.name || p.open_id || p.telegram_id || p.slack_id || '–' })} onClick={() => onChange(value.filter((_, j) => j !== i))}>
               <Icon name="x" size="sm" />
             </button>
           )}

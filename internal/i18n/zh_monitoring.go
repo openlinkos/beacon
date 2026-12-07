@@ -133,13 +133,18 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 
 	// Settings › Alerting: the people on call.
 	"People on call": "值班人员",
-	"The only people who may act on the app's cards, and the ones it buzzes. Their open IDs (ou_…) are in the Feishu admin console. Required with the app.": "只有他们能操作应用发出的卡片，也是加急提醒的对象。open ID（ou_…）可以在飞书管理后台查到。使用飞书应用时必填。",
-	"Nobody yet.":                          "还没有人。",
-	"Add person":                           "添加人员",
-	"Feishu open ID":                       "飞书 open ID",
-	"{id} is not a Feishu open ID (ou_…).": "{id} 不是飞书 open ID（ou_…）。",
-	"{id} is listed twice.":                "{id} 重复了。",
-	"{id} needs a name.":                   "{id} 需要填写姓名。",
+	"The only people who may act on alerts from the chat: the app's cards, which buzz them, and the buttons of Telegram and Slack channels that accept actions. Open IDs (ou_…) are in the Feishu admin console; a Telegram user ID is a number, a Slack member ID begins with U or W. At least one open ID with the app.": "只有他们能在聊天里处理告警：应用发出的卡片（加急也是加给他们），以及接受聊天操作的 Telegram 和 Slack 渠道上的按钮。open ID（ou_…）可以在飞书管理后台查到；Telegram 用户 ID 是一串数字，Slack 成员 ID 以 U 或 W 开头。使用飞书应用时至少要有一个 open ID。",
+	"Nobody yet.":                               "还没有人。",
+	"Add person":                                "添加人员",
+	"Feishu open ID":                            "飞书 open ID",
+	"Telegram user ID":                          "Telegram 用户 ID",
+	"Slack member ID":                           "Slack 成员 ID",
+	"{id} is not a Feishu open ID (ou_…).":      "{id} 不是飞书 open ID（ou_…）。",
+	"{id} is not a Telegram user ID (digits).":  "{id} 不是 Telegram 用户 ID（一串数字）。",
+	"{id} is not a Slack member ID (U… or W…).": "{id} 不是 Slack 成员 ID（U… 或 W…）。",
+	"{name} needs a Feishu open ID, a Telegram user ID or a Slack member ID.": "{name} 需要飞书 open ID、Telegram 用户 ID 或 Slack 成员 ID 中的至少一个。",
+	"{id} is listed twice.": "{id} 重复了。",
+	"{id} needs a name.":    "{id} 需要填写姓名。",
 	"The Feishu app needs at least one person on call: only they may act on its cards.": "飞书应用至少需要一位值班人员：只有值班人员能操作它的卡片。",
 
 	// The home page.
