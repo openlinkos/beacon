@@ -765,6 +765,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
   const [editing, setEditing] = useState(false)
   const [settingUp, setSettingUp] = useState(false)
   const [loginFor, setLoginFor] = useState<MachineAccountView | null>(null)
+  const [discovering, setDiscovering] = useState(false)
   const [connecting, setConnecting] = useState(false)
   const [check, setCheck] = useState<Check | null>(null)
   // what is being checked: '' the default account, '*' each account, or the account named
@@ -889,11 +890,16 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
               </ul>
             </Section>
           )}
-          {!telnet && <Section title={t('Accounts')} actions={m.reachable && m.access.length > 1 && (
-            <button type="button" className="button btn-sm" onClick={() => void runCheck('*')} disabled={checking !== null}>
-              <Icon name="shield-check" size="xs" /><span>{checking === '*' ? t('Checking…') : t('Check SSH as each')}</span>
+          {!telnet && <Section title={t('Accounts')} actions={m.reachable && m.access.length > 0 && <>
+            <button type="button" className="button btn-sm" onClick={() => setDiscovering(true)}>
+              <Icon name="search" size="xs" /><span>{t('Discover accounts')}</span>
             </button>
-          )}>
+            {m.access.length > 1 && (
+              <button type="button" className="button btn-sm" onClick={() => void runCheck('*')} disabled={checking !== null}>
+                <Icon name="shield-check" size="xs" /><span>{checking === '*' ? t('Checking…') : t('Check SSH as each')}</span>
+              </button>
+            )}
+          </>}>
             <ul className="account-list">
               {m.accounts.map((a, i) => {
                 const g = m.access.find(x => x.account === a.name)
@@ -974,6 +980,8 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
       )}
       {settingUp && m && <SetupMachine name={m.name} onClose={() => setSettingUp(false)} />}
       {connecting && m && <ConnectWithClient machine={m.name} accounts={m.access.map(a => a.account)} onClose={() => setConnecting(false)} />}
+      {discovering && m && <DiscoverAccounts name={m.name} canAdd={writer && me.kind === 'person'} onClose={() => setDiscovering(false)}
+        onAdded={async () => { await Promise.all([detail.reload(), onChanged()]) }} />}
       {loginFor && m && <DeviceLogin name={m.name} account={loginFor} onClose={() => setLoginFor(null)} onSaved={async () => { setLoginFor(null); await Promise.all([detail.reload(), onChanged()]) }} />}
       {editing && m && <EditMachine machine={m} groups={groups} machines={machines} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await Promise.all([detail.reload(), onChanged()]) }} />}
       {confirmDialog}
@@ -1277,6 +1285,83 @@ type SetupAnswer = { machine: string; output: string; check?: Check }
 // SSH. Beacon keeps nothing of the login (POST /machines/{name}/setup).
 // The prompts Beacon waits for when a login does not say otherwise (internal/sshgate/telnet_login.go).
 const defaultPrompts = { login: '(?i)(login|username|user name)\\s*:\\s*$', password: '(?i)password\\s*:\\s*$', shell: '[>#$%]\\s*$' }
+
+type MachineUsers = { machine: string; account: string; session: string; users: { name: string; uid: number; home?: string; shell?: string; system?: boolean; account?: boolean }[] }
+
+// DiscoverAccounts lists the users that exist on a machine, as JumpServer's account discovery does:
+// Beacon reads them through a session on record, as the default account the reader may use (GET
+// /machines/{name}/users), and changes nothing there. The system's own users are left out until asked
+// for. A person who may change the machine adds the users chosen as its accounts, as the bar over the
+// machines does (POST /machines/bulk): no secret, as Beacon signs in with its certificates.
+function DiscoverAccounts({ name, canAdd, onClose, onAdded }: { name: string; canAdd: boolean; onClose: () => void; onAdded: () => Promise<void> }) {
+  const { t } = useI18n()
+  const found = useResource<MachineUsers>('/machines/' + enc(name) + '/users')
+  const [all, setAll] = useState(false)
+  const [chosen, setChosen] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+  const users = found.data?.users ?? []
+  const system = users.filter(u => u.system && !u.account).length
+  const shown = users.filter(u => all || !u.system || u.account)
+  async function add() {
+    setBusy(true)
+    try {
+      const out = await api.post<{ results: { ok: boolean; error?: string }[] }>('/machines/bulk', { machines: [name], add_accounts: chosen.map(n => ({ name: n })) })
+      const refused = out.results.find(r => !r.ok)
+      if (refused) {
+        toast(refused.error ?? '', 'danger')
+        return
+      }
+      toast(t('Accounts added to {name}: {accounts}', { name, accounts: chosen.join(t(', ')) }))
+      if (found.data) found.setData({ ...found.data, users: found.data.users.map(u => (chosen.includes(u.name) ? { ...u, account: true } : u)) })
+      setChosen([])
+      await onAdded()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Modal open title={t('Users on {name}', { name })} onClose={onClose}
+      footer={<>
+        <button type="button" className="button" onClick={onClose}>{t('Close')}</button>
+        {canAdd && <button type="button" className="button primary" disabled={busy || chosen.length === 0} onClick={() => void add()}>{t('Add the accounts chosen ({count})', { count: chosen.length })}</button>}
+      </>}>
+      <div className="page-stack">
+        {found.error ? <p className="operation-error">{errorText(found.error)}</p> : !found.data ? <p className="muted-text">{t('Reading the users…')}</p> : (
+          <>
+            <p className="muted-text">
+              {t('Read as {account} in a session on record, like any command run there; Beacon changes nothing on the machine.', { account: found.data.account })}{' '}
+              <a href={href('/sessions/' + enc(found.data.session))}>{t('The session that read it')}</a>
+            </p>
+            {system > 0 && <label className="check-line"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> {t('Show system users ({count})', { count: system })}</label>}
+            {shown.length === 0 ? <p className="muted-text">{t('No users but the system\'s own.')}</p> : (
+              <ul className="account-list">
+                {shown.map(u => (
+                  <li key={u.name}>
+                    <label className="check-line">
+                      <input type="checkbox" disabled={!canAdd || u.account} checked={u.account || chosen.includes(u.name)}
+                        onChange={e => setChosen(e.target.checked ? [...chosen, u.name] : chosen.filter(x => x !== u.name))} />
+                      <code className="mono-text">{u.name}</code>
+                    </label>
+                    <span className="muted-text">UID {u.uid}{u.shell ? ' · ' + u.shell : ''}{u.home ? ' · ' + u.home : ''}</span>
+                    <span className="account-actions">
+                      {u.account && <Tag name={t('Already an account')} />}
+                      {u.system && <Tag name={t('System user')} />}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="field-help">{canAdd
+              ? t('An account added needs no password: Beacon signs in with its certificates, and the machine\'s own sshd decides whom it lets in.')
+              : t('Adding accounts takes a person who may change the machine.')}</p>
+          </>
+        )}
+      </div>
+    </Modal>
+  )
+}
 
 // DeviceLogin gives Beacon the login of a Telnet device's account, or changes it: write-only, so the
 // form starts empty and a field left empty keeps what Beacon keeps.
