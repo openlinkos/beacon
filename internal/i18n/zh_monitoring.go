@@ -147,6 +147,17 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"{id} needs a name.":    "{id} 需要填写姓名。",
 	"The Feishu app needs at least one person on call: only they may act on its cards.": "飞书应用至少需要一位值班人员：只有值班人员能操作它的卡片。",
 
+	// Notification channels: actions from the chat, in Telegram and Slack.
+	"Actions from the chat":                         "聊天内操作",
+	"App-level token":                               "应用级令牌",
+	"Presses in the chat are not received: {error}": "收不到聊天里的按钮操作：{error}",
+	"On: alerts carry Acknowledge and Silence buttons for the people on call, whose presses come back by long polling; the bot must have no webhook.": "开启后，告警消息带有“认领”和“静默”按钮，供值班人员使用；按钮操作通过长轮询取回，因此机器人不能设置 Webhook。",
+	"Needed unless actions from the chat are on.": "未开启聊天内操作时必填。",
+	"On: alerts are posted by the bot below with Acknowledge and Silence buttons for the people on call, whose presses come back over Socket Mode.": "开启后，告警由下面的机器人发出，带有“认领”和“静默”按钮，供值班人员使用；按钮操作通过 Socket Mode 传回。",
+	"With actions on: the bot token (xoxb-…), with chat:write.":                                                                                     "开启聊天内操作时填写：机器人令牌（xoxb-…），需有 chat:write。",
+	"With actions on: the ID of a channel the bot is in, such as C0123ABCD.":                                                                        "开启聊天内操作时填写：机器人所在频道的 ID，如 C0123ABCD。",
+	"With actions on: an app-level token (xapp-…) with connections:write, for Socket Mode.":                                                         "开启聊天内操作时填写：应用级令牌（xapp-…），需有 connections:write，用于 Socket Mode。",
+
 	// The home page.
 	"Signed webhook wakes your AI agent; get_alert returns probe reasons, changes and machines in one call.": "签名 Webhook 唤醒你的 AI Agent；一次 get_alert 调用就能拿到检测失败原因、变更记录和关联机器。",
 
