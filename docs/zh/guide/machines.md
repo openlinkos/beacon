@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-11543a5b
+sourceHash: sha256-e9501331
 ---
 
 # 给 Agent 一台机器
@@ -109,7 +109,7 @@ docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加�
 
 配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里用一句话说明检查停在哪一步、该查什么，例如连接器已离线，或证书登录未完成，下面附上结果代码（`connector_disconnected`、`host_key_mismatch`、`authentication_incomplete` 等）和时间。审计日志以 `machine_ssh_check` 记录这次检查，以及它登录用的账号。**检测 SSH** 检查机器的默认账号（或你能用的第一个账号）；抽屉的**账号**里，账号旁边的**检查**检查那一个账号（`?account=deploy`），**以每个账号检测 SSH** 逐个检查你能用的每个账号（`?all=true`，回答的 `accounts` 里是每个账号的结果）。一次检测多台：在**机器**页的表格里勾选它们，再点表格上方栏里的**检测 SSH**，Beacon 逐台检测你能使用的机器，每次 5 台，和 JumpServer 对所选资产测试连通性一样。
 
-Beacon 自己也会这样检查每台机器，大约每五分钟一次（**设置 › SSH 通道**里的 `ssh.connectivity_check`：每 5 或 15 分钟、每小时，或从不；由持有通道的实例来做，每次 8 台，访问暂停期间不做），以它的默认账号检查，除非旁边的 `ssh.connectivity_accounts` 设为它的每个账号（`all`：每次检查时每个账号都在 sshd 日志里登录一次，四个账号就是四倍的日志行；默认只有一次），并保存每个账号最近一次的结果和时间，就像 JumpServer 的连通性一列：**机器**页的**连通性**列显示它（**就绪**、停在哪一步的代码，或**未检查**），悬停可看说明和时间；标签旁边的筛选可以只看就绪、失败或未检查的机器；抽屉里也显示它，直到你再检测一次。你自己的**检测 SSH** 也会更新它。这一列是机器默认账号的结果（默认账号检查之前，是任一账号最近的结果）；抽屉的**账号**里，每个账号显示自己的结果，并有一条历史：相同结果的每一段连续检查是一格，悬停可看时间和次数，旁边写着从什么时候起是现在的状态（最多 50 段，30 天内）。`GET /api/v1/machines` 和 MCP 的 `list_machines` 以 `connectivity`（`status`、`checked_at`、`account`）给出它，以 `accounts[].connectivity` 给出每个账号的结果，也可以按它筛选（`connectivity=ok`、`failed` 或 `unchecked`）；`GET /api/v1/machines/{name}` 还以 `accounts[].connectivity_history`（`status`、`from`、`to`、`checks`）给出每个账号的历史。和**检测 SSH** 一样，Beacon 自己的检查不打开会话；它不进审计日志，机器的 sshd 日志里会有它，证书的 key ID 写着 `for beacon via schedule`：每次都是一次登录，所以可以调低频率或关掉。重新添加的机器从未检查开始。
+Beacon 自己也会这样检查每台机器，大约每五分钟一次（**设置 › SSH 通道**里的 `ssh.connectivity_check`：每 5 或 15 分钟、每小时，或从不；由持有通道的实例来做，每次 8 台，访问暂停期间不做），以它的默认账号检查，除非旁边的 `ssh.connectivity_accounts` 设为它的每个账号（`all`：每次检查时每个账号都在 sshd 日志里登录一次，四个账号就是四倍的日志行；默认只有一次），并保存每个账号最近一次的结果和时间，就像 JumpServer 的连通性一列：**机器**页的**连通性**列显示它（**就绪**、停在哪一步的代码，或**未检查**），悬停可看说明和时间；标签旁边的筛选可以只看就绪、失败或未检查的机器，或者某个账号（默认账号或其他账号）最近一次检查失败的机器（**有账号失败**）；抽屉里也显示它，直到你再检测一次。你自己的**检测 SSH** 也会更新它。这一列是机器默认账号的结果（默认账号检查之前，是任一账号最近的结果）；抽屉的**账号**里，每个账号显示自己的结果，并有一条历史：相同结果的每一段连续检查是一格，悬停可看时间和次数，旁边写着从什么时候起是现在的状态（最多 50 段，30 天内）。`GET /api/v1/machines` 和 MCP 的 `list_machines` 以 `connectivity`（`status`、`checked_at`、`account`）给出它，以 `accounts[].connectivity` 给出每个账号的结果，也可以按它筛选（`connectivity=ok`、`failed` 或 `unchecked` 按机器自己的结果；`account_failed` 按它任何一个账号的结果）；`GET /api/v1/machines/{name}` 还以 `accounts[].connectivity_history`（`status`、`from`、`to`、`checks`）给出每个账号的历史。和**检测 SSH** 一样，Beacon 自己的检查不打开会话；它不进审计日志，机器的 sshd 日志里会有它，证书的 key ID 写着 `for beacon via schedule`：每次都是一次登录，所以可以调低频率或关掉。重新添加的机器从未检查开始。
 
 **机器 SSH 已就绪**表示 Beacon 到机器的握手通过。接着用下文的个人连接验证工作站能否访问，以及个人密钥能否登录。证书登录未完成时，检查机器账号、`TrustedUserCAKeys` 和 sshd 日志。主机密钥不匹配时，先核对机器指纹再更新固定密钥。NAT 后的机器需要让连接器登记到正确 sshd 端口的转发。经网关的机器，检查先经过网关，并说明停在哪一跳：网关和它往下那一段是 `gateway_unreachable`、`gateway_host_key_mismatch`、`gateway_refused` 或 `gateway_forward_failed`，机器本身则是通常的结果（[经网关的机器](#machines-behind-a-gateway)）。Telnet 设备上这个按钮是**检测连接**，只看设备有没有应答（[Telnet 设备](#telnet-devices)）。
 

@@ -113,6 +113,9 @@ function Connectivity({ m, check }: { m: Machine; check?: Check | 'checking' | s
   return <CheckPill c={c} telnet={isTelnet(m)} />
 }
 
+// failing is whether a check was made and did not find the machine ready.
+const failing = (c?: ConnectivityCheck) => !!c && c.status !== 'ready'
+
 // CheckPill is a check's outcome: Ready, or where it stopped, with what it means and when on hover.
 function CheckPill({ c, telnet }: { c: ConnectivityCheck; telnet?: boolean }) {
   const { t, format } = useI18n()
@@ -184,6 +187,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
       if (connectivity === 'ok' && m.connectivity?.status !== 'ready') return false
       if (connectivity === 'failed' && (!m.connectivity || m.connectivity.status === 'ready')) return false
       if (connectivity === 'unchecked' && m.connectivity) return false
+      if (connectivity === 'account_failed' && !failing(m.connectivity) && !m.accounts.some(a => failing(a.connectivity))) return false
       if (lk && (m.labels[lk] === undefined || (lv !== undefined && m.labels[lk] !== lv))) return false
       return true
     })
@@ -446,6 +450,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
                 <option value="ok">{t('Ready')}</option>
                 <option value="failed">{t('Failing')}</option>
                 <option value="unchecked">{t('Not checked')}</option>
+                <option value="account_failed">{t('An account failing')}</option>
               </select>
             </>}
             onRowClick={m => navigate(href('/machines/' + enc(m.name)) + location.search)}

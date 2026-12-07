@@ -51,6 +51,9 @@ func TestMachineTools(t *testing.T) {
 	if res, text = call(t, op, "list_machines", map[string]any{"connectivity": "ok"}); res.IsError || strings.Contains(text, `"web-1"`) {
 		t.Errorf("list_machines of the machines ready: %s", text)
 	}
+	if res, text = call(t, op, "list_machines", map[string]any{"connectivity": "account_failed"}); res.IsError || !strings.Contains(text, `"web-1"`) || !strings.Contains(text, `"web-2"`) {
+		t.Errorf("list_machines by an account failing: %s", text)
+	}
 	if res, text = call(t, op, "list_machines", map[string]any{"connectivity": "sometimes"}); !res.IsError || !strings.Contains(text, "bad_input") {
 		t.Errorf("list_machines by a connectivity that is none: %s", text)
 	}
