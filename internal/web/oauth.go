@@ -45,6 +45,7 @@ type consentPage struct {
 	// sign-in reaches none.
 	NoMachines         string
 	Error, Broken      string
+	BrokenWhy          string // what the checks found, in English as an API error: why a client is unknown
 	SignedInAs, Return string
 	CSRF               string // the session's, which the form carries
 
@@ -72,12 +73,17 @@ func consentCSP(w http.ResponseWriter, q oauth.Request) {
 
 func (s *Server) oauthBroken(w http.ResponseWriter, r *http.Request, p *oauth.Problem) {
 	text := s.t("The request is not right, so Beacon stops here; try signing in again from the client.")
+	why := ""
 	if p.Code == "invalid_client" {
 		text = s.t("Beacon does not know this client: a client registers itself, or names its metadata document, before it sends you here.")
+		// such as a metadata document Beacon could not fetch: the person who started the sign-in, and
+		// whoever reads the log, see why, so that they can put it right
+		why = p.Description
+		s.log().Warn("an MCP client's sign-in stopped: Beacon does not know the client", "client_id", r.URL.Query().Get("client_id"), "why", p.Description)
 	} else if strings.Contains(p.Description, "redirect_uri") {
 		text = s.t("The client asked to send you back to an address it did not register, so Beacon stops here.")
 	}
-	page := consentPage{shell: s.bare(r, s.t("Sign in")), L: s.consentLabels(), Heading: s.t("This sign-in cannot go on"), Broken: text}
+	page := consentPage{shell: s.bare(r, s.t("Sign in")), L: s.consentLabels(), Heading: s.t("This sign-in cannot go on"), Broken: text, BrokenWhy: why}
 	s.renderStatus(w, http.StatusBadRequest, consentTmpl, page)
 }
 
