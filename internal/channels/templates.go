@@ -317,11 +317,7 @@ func apply(m Message, titleSrc, bodySrc string, d TemplateData) (Message, error)
 // oneLine makes a title of what a template made: one line of at most n characters.
 func oneLine(s string, n int) string {
 	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == '\r' || r == '\t' }), " ")
-	s = strings.TrimSpace(s)
-	if utf8.RuneCountInString(s) > n {
-		s = string([]rune(s)[:n-1]) + "…"
-	}
-	return s
+	return clip(strings.TrimSpace(s), n)
 }
 
 // Preview is what a channel's templates make of a firing and a recovery, with sample values.

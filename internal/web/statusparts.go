@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/status"
@@ -318,9 +317,7 @@ func (s *Server) statusBadge(w http.ResponseWriter, r *http.Request, name, compo
 		}
 		label, state = c.Title, c.Status
 	}
-	if utf8.RuneCountInString(label) > 40 {
-		label = string([]rune(label)[:39]) + "…"
-	}
+	label = shorten(label, 40)
 	v := &statusView{L: l}
 	public(w, r, "image/svg+xml; charset=utf-8", []byte(badgeLookOf(r.URL.Query()).svg(label, v.stateText(state), badgeColours[state])+"\n"), true)
 }

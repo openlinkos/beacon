@@ -7,7 +7,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
@@ -62,10 +61,7 @@ func (s *Server) monitorBadge(w http.ResponseWriter, r *http.Request) {
 	if lang != i18n.ZH {
 		lang = i18n.EN
 	}
-	label := f.Name
-	if utf8.RuneCountInString(label) > 40 {
-		label = string([]rune(label)[:39]) + "…"
-	}
+	label := shorten(f.Name, 40)
 	value, col := i18n.T(lang, "No data"), monitorBadgeColours["unknown"]
 	share := func(v *float64) {
 		if v != nil {
