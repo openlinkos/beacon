@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.57`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
 | JumpServer | 41 | 3 | 5 | 11 |
-| Vaultwarden and Bitwarden | 44 | 6 | 5 | 2 |
+| Vaultwarden and Bitwarden | 45 | 6 | 5 | 2 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH, Telnet, the Kubernetes API and five databases' (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -274,6 +274,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
 | Collections | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
+| Nested collections | Yes | By name, as in Bitwarden (`Ops/Databases` under `Ops`), each keeping its own members and permissions ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Groups | Yes | [Personal vault and collections](../guide/vault.md#sharing) |
 | Collection permissions | Yes | View without passwords, view, edit and manage ([Personal vault and collections](../guide/vault.md#sharing)) |
 | Roles: owner, admin, manager, user, custom | Partial | Beacon's owners and the vault's admins (people or groups an owner names) manage every collection, and `manage` on a collection is much like a manager; no custom roles ([Personal vault and collections](../guide/vault.md#sharing)) |

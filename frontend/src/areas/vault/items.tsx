@@ -18,8 +18,8 @@ import { ItemEditor } from './editor'
 import { EmergencyBanner } from './emergency'
 import { GrantsPanel } from './grants'
 import { lockVault, lockedBy, useLock } from './lock'
-import { ColouredPassword, ItemIcon, canEdit, canManage, canSeeSecrets, folderTree, hostOf, itemTypes, permissionLabels, placeOf, subtitle, typeOf, useManagesVault, usePassword } from './shared'
-import type { Collection, Folder, FolderNode, Item, ItemType, Passkey, TOTPCode } from './shared'
+import { ColouredPassword, ItemIcon, canEdit, canManage, canSeeSecrets, hostOf, itemTypes, nameTree, permissionLabels, placeOf, subtitle, typeOf, useManagesVault, usePassword } from './shared'
+import type { Collection, Folder, Item, ItemType, Passkey, TOTPCode, TreeNode } from './shared'
 
 const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
 
@@ -42,7 +42,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
   }
   const items = useResource<{ items: Item[] }>('/vault/items', {
     interval: 60_000,
-    query: { type: filter.type, folder: filter.folder, collection: filter.collection, favourite: filter.favourite || undefined, trash: filter.trash || undefined, search: filter.search },
+    query: { type: filter.type, folder: filter.folder, collection: filter.collection, nested: (filter.collection && filter.collection !== 'personal') || undefined, favourite: filter.favourite || undefined, trash: filter.trash || undefined, search: filter.search },
   })
   const folders = useResource<{ folders: Folder[] }>('/vault/folders')
   const collections = useResource<{ collections: Collection[] }>('/vault/collections')
@@ -274,7 +274,8 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
   const [confirm, confirmDialog] = useConfirm()
   const [ask, askDialog] = useAsk()
   const [collapsed, setCollapsed] = useState<Set<string>>(readCollapsed)
-  const tree = useMemo(() => folderTree(folders ?? []), [folders])
+  const folderNodes = useMemo(() => nameTree(folders ?? []), [folders])
+  const collectionNodes = useMemo(() => nameTree(collections ?? []), [collections])
   const none = !filter.type && !filter.folder && !filter.collection && !filter.favourite && !filter.trash
   const entry = (key: string, label: string, icon: string, current: boolean, changes: Record<string, string>, extra?: ReactNode) => (
     <li key={key}>
@@ -333,13 +334,14 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
     })
   }
 
-  // folderEntries is a folder and, unless it is collapsed, the folders inside it, each indented a level.
-  function folderEntries(n: FolderNode, depth: number): ReactNode[] {
-    const f = n.folder
+  // branch is a folder or a collection and, unless it is collapsed, those nested inside it, each indented
+  // a level. A collection's filter shows the items of those nested inside it too.
+  function branch(kind: 'folder' | 'collection', n: TreeNode<Folder | Collection>, depth: number): ReactNode[] {
+    const f = n.node
     const open = !collapsed.has(f.id)
-    const current = filter.folder === f.id
+    const current = filter[kind] === f.id
     const out: ReactNode[] = [(
-      <li key={'folder-' + f.id} className="vault-folder" style={{ '--depth': depth } as React.CSSProperties}>
+      <li key={kind + '-' + f.id} className="vault-folder" style={{ '--depth': depth } as React.CSSProperties}>
         {n.children.length > 0
           ? (
             <button type="button" className="vault-folder-caret" aria-expanded={open} onClick={() => toggle(f.id, open)}
@@ -348,20 +350,22 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
             </button>
           )
           : <span className="vault-folder-caret" aria-hidden="true" />}
-        <button type="button" className="vault-filter" aria-current={current ? 'true' : undefined} title={f.name} onClick={() => go({ folder: f.id })}>
-          <Icon name="folder" size="xs" />
+        <button type="button" className="vault-filter" aria-current={current ? 'true' : undefined} title={f.name} onClick={() => go({ [kind]: f.id })}>
+          <Icon name={kind === 'folder' ? 'folder' : 'layers'} size="xs" />
           <span className="vault-folder-label">{n.label}</span>
           <span className="vault-folder-full">{f.name}</span>
           {f.items > 0 && <small className="vault-filter-count">{f.items}</small>}
         </button>
-        <Menu label={t('Actions for {name}', { name: f.name })} items={[
-          { label: t('Add a folder inside'), icon: 'plus', onSelect: () => void addFolder(f) },
-          { label: t('Rename'), icon: 'edit', onSelect: () => void renameFolder(f) },
-          { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => deleteFolder(f, n.children.length > 0) },
-        ]} />
+        {kind === 'folder' && (
+          <Menu label={t('Actions for {name}', { name: f.name })} items={[
+            { label: t('Add a folder inside'), icon: 'plus', onSelect: () => void addFolder(f as Folder) },
+            { label: t('Rename'), icon: 'edit', onSelect: () => void renameFolder(f as Folder) },
+            { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => deleteFolder(f as Folder, n.children.length > 0) },
+          ]} />
+        )}
       </li>
     )]
-    if (open) for (const c of n.children) out.push(...folderEntries(c, depth + 1))
+    if (open) for (const c of n.children) out.push(...branch(kind, c, depth + 1))
     return out
   }
 
@@ -383,13 +387,13 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
         </button>
       </h3>
       <ul className="vault-folder-tree">
-        {tree.map(n => folderEntries(n, 0))}
+        {folderNodes.map(n => branch('folder', n, 0))}
         {entry('folder-none', t('No folder'), 'folder', filter.folder === 'none', { folder: 'none' })}
       </ul>
       <h3>{t('Collections')}</h3>
-      <ul>
+      <ul className="vault-folder-tree">
         {entry('personal', t('My vault'), 'user', filter.collection === 'personal', { collection: 'personal' })}
-        {(collections ?? []).map(c => entry('c-' + c.id, c.name, 'layers', filter.collection === c.id, { collection: c.id }))}
+        {collectionNodes.map(n => branch('collection', n, 0))}
       </ul>
       {confirmDialog}
       {askDialog}
@@ -397,7 +401,7 @@ function VaultFilters({ filter, folders, collections, onFolders, go }: {
   )
 }
 
-// The folders the person collapsed in the filters, kept in this browser.
+// The folders and collections the person collapsed in the filters, kept in this browser.
 const collapsedKey = 'beacon.vault.collapsed-folders'
 
 function readCollapsed(): Set<string> {

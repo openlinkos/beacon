@@ -141,6 +141,8 @@ Owners create collections and manage all of them, and so do the vault's admins, 
 
 Each permission gives what the one before it gives, and more, so nobody changes an item whose secrets they may not see. A person's permission on a shared item is the strongest their collections give. Folders and favourites need only that the person sees the item. Members who had `edit_except_secrets`, a permission of earlier builds, have `view_without_secrets` instead, from the first start of this version, which the audit log records for each collection.
 
+Collections nest by name, as Bitwarden's do: a collection named `Ops/Databases` sits under `Ops` in the filters, which fold as the folders do, and shows under its whole name where there is no `Ops` you are in. Choosing `Ops` lists the items of the collections under it too, those you are in (`GET /api/v1/vault/items?collection=…&nested=true`). The nesting is only in the names: each collection keeps its own members and permissions, so `manage` on `Ops` gives nothing in `Ops/Databases`. Renaming `Ops` offers to rename the collections under it that you manage, `Ops/Databases` to `Operations/Databases`, each recorded as a change of its own; those you do not manage keep their names.
+
 ## Agents: use without seeing {#agents}
 
 An agent gets nothing in the vault until someone with `manage` gives it a grant on an item or a whole collection, until a time at most 365 days away:

@@ -356,9 +356,10 @@ components:
       type: object
       additionalProperties: false
       properties:
-        name: {type: string}
+        name: {type: string, description: "A / nests it under the collection named before it, as Bitwarden nests them: Ops/Databases under Ops. Each keeps its own members and permissions"}
         description: {type: string}
         members: {type: array, items: {$ref: "#/components/schemas/VaultMember"}, description: "Replaces the members"}
+        rename_nested: {type: boolean, description: "With a new name: rename the collections nested under the old one that the caller manages too (Ops/Databases to Operations/Databases), each recorded as a change; those the caller does not manage keep their names"}
         revision: {type: integer, description: "Required to change: the revision last seen"}
     VaultFolder:
       type: object
@@ -3251,6 +3252,7 @@ paths:
         - {name: type, in: query, schema: {type: string}}
         - {name: folder, in: query, schema: {type: string}, description: "A folder id, or none"}
         - {name: collection, in: query, schema: {type: string}, description: "A collection id, or personal"}
+        - {name: nested, in: query, schema: {type: boolean}, description: "With collection: also the items of the collections nested under it by name (Ops/Databases under Ops) that the caller sees"}
         - {name: favourite, in: query, schema: {type: boolean}}
         - {name: trash, in: query, schema: {type: boolean}}
         - {name: search, in: query, schema: {type: string}}

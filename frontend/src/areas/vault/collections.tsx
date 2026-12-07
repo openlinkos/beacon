@@ -69,7 +69,7 @@ export function CollectionsPage({ selected }: { selected?: string }) {
       />
       {adding && <CollectionDrawer onClose={() => setAdding(false)} onSaved={async c => { setAdding(false); await collections.reload(); navigate(href('/vault/collections/' + c.id)) }} />}
       {selected && collections.data && (open
-        ? <CollectionDrawer key={open.id + open.revision} collection={open} onClose={close} onSaved={async () => { await collections.reload() }}
+        ? <CollectionDrawer key={open.id + open.revision} collection={open} all={collections.data.collections} onClose={close} onSaved={async () => { await collections.reload() }}
           onDeleted={async () => { close(); await collections.reload() }} />
         : (
           <Drawer open title={t('Collection')} onClose={close}>
@@ -83,8 +83,9 @@ export function CollectionsPage({ selected }: { selected?: string }) {
 type Person = { username: string; display_name: string; disabled: boolean }
 type Group = { name: string }
 
-function CollectionDrawer({ collection, onClose, onSaved, onDeleted }: {
+function CollectionDrawer({ collection, all = [], onClose, onSaved, onDeleted }: {
   collection?: Collection
+  all?: Collection[] // every collection the person sees, for those nested under this one
   onClose: () => void
   onSaved: (c: Collection) => void | Promise<void>
   onDeleted?: () => void | Promise<void>
@@ -102,6 +103,11 @@ function CollectionDrawer({ collection, onClose, onSaved, onDeleted }: {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [confirm, confirmDialog] = useConfirm()
+  // Renaming offers to rename the collections nested under it (Ops/Databases under Ops) that the person
+  // manages; each keeps its own members.
+  const nested = collection ? all.filter(c => c.id !== collection.id && c.name.startsWith(collection.name + '/') && canManage(c.permission)) : []
+  const [renameNested, setRenameNested] = useState(true)
+  const renaming = !!collection && name.trim() !== '' && name.trim() !== collection.name && nested.length > 0
 
   const changed = !collection || name !== collection.name || description !== (collection.description ?? '') ||
     JSON.stringify(members) !== JSON.stringify(collection.members) || who.trim() !== ''
@@ -129,7 +135,7 @@ function CollectionDrawer({ collection, onClose, onSaved, onDeleted }: {
     setProblem('')
     try {
       const saved = collection
-        ? await api.patch<Collection>(`/vault/collections/${collection.id}`, { name, description, members, revision: collection.revision })
+        ? await api.patch<Collection>(`/vault/collections/${collection.id}`, { name, description, members, rename_nested: (renaming && renameNested) || undefined, revision: collection.revision })
         : await api.post<Collection>('/vault/collections', { name, description, members })
       toast(collection ? t('{name} saved', { name: saved.name }) : t('{name} added', { name: saved.name }))
       await onSaved(saved)
@@ -171,9 +177,17 @@ function CollectionDrawer({ collection, onClose, onSaved, onDeleted }: {
       <form id="collection-form" className="ws-form" onSubmit={save}>
         {manage && (
           <>
-            <Field label={t('Name')} htmlFor="coll-name">
+            <Field label={t('Name')} htmlFor="coll-name" help={t('A / nests it under another, as in Ops/Databases; it keeps its own members.')}>
               <input id="coll-name" value={name} autoFocus={!collection} onChange={e => setName(e.target.value)} />
             </Field>
+            {renaming && (
+              <label className="checkbox-row">
+                <input type="checkbox" checked={renameNested} onChange={e => setRenameNested(e.target.checked)} />
+                <span>{nested.length === 1
+                  ? t('Rename {name} too', { name: nested[0].name })
+                  : t('Rename the {count} collections nested under it too', { count: nested.length })}</span>
+              </label>
+            )}
             <Field label={t('Description')} htmlFor="coll-description">
               <input id="coll-description" value={description} onChange={e => setDescription(e.target.value)} />
             </Field>

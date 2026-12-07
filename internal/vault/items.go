@@ -162,11 +162,22 @@ type Filter struct {
 	Type       string
 	Folder     string // a folder id, or "none" for items in no folder
 	Collection string // a collection id, or "personal" for the caller's own vault
-	Favourite  bool
-	Trash      bool
-	Search     string
-	URI        string // a web page's address: only logins with an address that matches it (uri.go)
-	RPID       string // a relying party ID: only logins with a passkey for it (passkeys.go)
+	// Nested widens Collection to the collections nested under it by name, as Bitwarden nests them
+	// ("Ops/Databases" under "Ops"), of those the caller sees.
+	Nested    bool
+	Favourite bool
+	Trash     bool
+	Search    string
+	URI       string // a web page's address: only logins with an address that matches it (uri.go)
+	RPID      string // a relying party ID: only logins with a passkey for it (passkeys.go)
+
+	within map[string]bool // Collection with those nested under it, when Nested
+}
+
+// inCollection reports whether an item in collections ids is in the collection f names, or, when
+// Nested, in one nested under it.
+func (f Filter) inCollection(ids []string) bool {
+	return slices.ContainsFunc(ids, func(id string) bool { return id == f.Collection || f.within[id] })
 }
 
 func (f Filter) admits(v Item, it *itemRow) bool {
@@ -179,7 +190,7 @@ func (f Filter) admits(v Item, it *itemRow) bool {
 		f.Folder == "none" && v.FolderID != "",
 		f.Folder != "" && f.Folder != "none" && v.FolderID != f.Folder,
 		f.Collection == "personal" && v.Owner == "",
-		f.Collection != "" && f.Collection != "personal" && !slices.Contains(v.CollectionIDs, f.Collection):
+		f.Collection != "" && f.Collection != "personal" && !f.inCollection(v.CollectionIDs):
 		return false
 	}
 	if f.RPID != "" && (it.Type != TypeLogin || !slices.ContainsFunc(it.Summary.Passkeys, func(k PasskeySummary) bool { return k.RPID == f.RPID })) {
@@ -219,6 +230,9 @@ func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 		}
 		if f.URI != "" && w.person() {
 			pg.equivalent = st.prefsOf(w.user).equivalents(pg.domain)
+		}
+		if f.Nested && w.person() {
+			f.within = st.nestedUnder(w, f.Collection)
 		}
 		st.eachItem(func(it *itemRow) {
 			if !st.visible(w, it) || st.borrowed(w, it) {
