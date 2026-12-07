@@ -121,19 +121,8 @@ func snappyDecode(src []byte, limit int) ([]byte, error) {
 	return dst, nil
 }
 
-// snappyLiterals compresses src as snappy without compressing it: a block of literals, which every
-// snappy decoder reads.
-func snappyLiterals(src []byte) []byte {
-	b := literalBlock(src)
-	out := make([]byte, 0, blockLen(b))
-	for _, p := range b {
-		out = append(out, p...)
-	}
-	return out
-}
-
-// literalBlock is snappyLiterals(src) in pieces, src's among them as they are, so that it is read
-// without being copied.
+// literalBlock is src as snappy without compressing it, a block of literals, which every snappy
+// decoder reads; in pieces, src's among them as they are, so that it is read without being copied.
 func literalBlock(src []byte) net.Buffers {
 	b := net.Buffers{binary.AppendUvarint(nil, uint64(len(src)))}
 	for len(src) > 0 {

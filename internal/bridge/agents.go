@@ -45,7 +45,7 @@ type hooks struct {
 	once sync.Once
 	sem  chan struct{}
 	hc   *http.Client
-	wg   sync.WaitGroup
+	wg   sync.WaitGroup // what the tests wait for
 }
 
 func (h *hooks) init() {
@@ -56,9 +56,6 @@ func (h *hooks) init() {
 		h.hc = &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	})
 }
-
-// waitWakes waits for the calls in flight (for tests).
-func (b *Bridge) waitWakes() { b.hooks.wg.Wait() }
 
 // HookPayload is what a webhook receives. Delivery stays the same when a call is retried, and At is when
 // the event happened, so a receiver can refuse a delivery it has seen or one that is too old. A resolved
