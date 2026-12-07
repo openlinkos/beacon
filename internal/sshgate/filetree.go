@@ -108,7 +108,9 @@ func (c *sftpClient) readDir(dir string, limit int) ([]dirEntry, error) {
 			_, rest, _ = sftpString(rest) // the long name
 			size, perm, mtime, r := attrs(rest)
 			rest = r
-			if name == "." || name == ".." {
+			// a name is one component (SFTP's readdir); one a machine gives with a slash or a NUL would
+			// lead a walk, and the archive's names, out of the directory, as a downloaded tar's "../"
+			if name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 				continue
 			}
 			if len(out) == limit {

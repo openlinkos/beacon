@@ -2,10 +2,13 @@ package sshgate
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
+	"encoding/binary"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -137,3 +140,57 @@ func TestFileManagerTree(t *testing.T) {
 		t.Errorf("what the recursive remove left on record: %q", removed)
 	}
 }
+
+// TestReadDirKeepsToTheDirectory: a name a machine lists with a slash in it (../../etc, a/b) or a NUL is
+// left out, as SFTP lists one component per name: a walk, a removal and an archive stay in the directory.
+func TestReadDirKeepsToTheDirectory(t *testing.T) {
+	client, server := net.Pipe()
+	t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
+	go func() {
+		r := bufio.NewReader(server)
+		listed := false
+		for {
+			p, err := readPacket(r)
+			if err != nil || len(p) < 9 {
+				return
+			}
+			id := p[5:9]
+			answer := func(typ byte, body []byte) {
+				b := binary.BigEndian.AppendUint32(nil, uint32(1+4+len(body)))
+				_, _ = server.Write(append(append(append(b, typ), id...), body...))
+			}
+			str := func(b []byte, s string) []byte { return append(binary.BigEndian.AppendUint32(b, uint32(len(s))), s...) }
+			switch p[4] {
+			case fxpOpendir:
+				answer(102, str(nil, "h"))
+			case fxpReaddir:
+				if listed {
+					answer(fxpStatus, binary.BigEndian.AppendUint32(nil, 1)) // EOF
+					continue
+				}
+				listed = true
+				names := []string{"ok.txt", "../../etc", "a/b", "nul\x00x", ".", ".."}
+				body := binary.BigEndian.AppendUint32(nil, uint32(len(names)))
+				for _, n := range names {
+					body = str(str(body, n), n)
+					body = binary.BigEndian.AppendUint32(body, 0) // no attributes
+				}
+				answer(fxpName, body)
+			default:
+				answer(fxpStatus, binary.BigEndian.AppendUint32(nil, 0))
+			}
+		}
+	}()
+	c := &sftpClient{ch: pipeChannel{client}, r: bufio.NewReader(client)}
+	got, err := c.readDir("/srv", 100)
+	if err != nil || len(got) != 1 || got[0].name != "ok.txt" {
+		t.Fatalf("the listing: %+v %v", got, err)
+	}
+}
+
+// pipeChannel is an ssh.Channel over a connection, for an SFTP client in a test.
+type pipeChannel struct{ net.Conn }
+
+func (pipeChannel) CloseWrite() error                              { return nil }
+func (pipeChannel) SendRequest(string, bool, []byte) (bool, error) { return false, nil }
+func (pipeChannel) Stderr() io.ReadWriter                          { return nil }
