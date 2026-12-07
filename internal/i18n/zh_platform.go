@@ -666,4 +666,8 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	// A screenshot on the timeline.
 	"Screenshot":          "截图",
 	"Open the screenshot": "打开截图",
+
+	// The sign-in page of a Beacon without accounts.
+	"Beacon has no accounts yet. The first, an owner, is made with a one-time link: on the machine Beacon runs on, run": "Beacon 还没有账号。第一个账号（所有者）要用一次性链接创建：在运行 Beacon 的机器上执行",
+	"In the reference deployment: {command}. Beacon also wrote a link to its log when it started.":                       "参考部署里是 {command}。Beacon 启动时也把一个链接写进了日志。",
 }

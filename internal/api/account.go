@@ -40,9 +40,10 @@ func init() {
 
 // PublicRoutes are the routes open without a credential, for the test that keeps the OpenAPI
 // description in step.
-var PublicRoutes = []string{"POST /api/v1/sign-in", "POST /api/v1/sign-in/two-factor"}
+var PublicRoutes = []string{"GET /api/v1/sign-in", "POST /api/v1/sign-in", "POST /api/v1/sign-in/two-factor"}
 
 func (s *Server) registerAccount(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/v1/sign-in", s.signInInfo)
 	mux.HandleFunc("POST /api/v1/sign-in", s.signIn)
 	mux.HandleFunc("POST /api/v1/sign-in/two-factor", s.signInCode)
 	mux.Handle("POST /api/v1/sign-out", s.withSession(s.signOut))
@@ -243,6 +244,14 @@ func fromSameSite(w http.ResponseWriter, r *http.Request) bool {
 // signIn is the first step: {username, password, next}. It answers the finished sign-in, or the second
 // step to take: {status: two_factor, challenge, expires} or {status: two_factor_setup, challenge, expires,
 // secret, otpauth_uri}.
+// signInInfo is what the sign-in page needs before anyone signs in: whether Beacon has no account yet,
+// so that the page says how the first is made (beacon setup on its host) rather than ask for a password
+// nobody has.
+func (s *Server) signInInfo(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]bool{"setup_required": !s.Auth.Store.HasAccounts()})
+}
+
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	if !fromSameSite(w, r) {
 		return
