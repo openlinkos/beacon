@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2ad01dbe
+sourceHash: sha256-a42b4348
 ---
 
 # 与同类产品对比
@@ -20,7 +20,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
-| JumpServer | 42 | 3 | 4 | 11 |
+| JumpServer | 43 | 3 | 4 | 11 |
 | Vaultwarden 和 Bitwarden | 47 | 7 | 5 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet、Kubernetes API 和五种数据库（PostgreSQL、MySQL、SQL Server、MongoDB、Redis）以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
@@ -154,7 +154,8 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 为每个机器账号保存密码和密钥，推送、轮换和发现账号 | 有意不做 | 机器信任 Beacon 的证书颁发机构，每次连接拿到一张五分钟有效的证书，所以没有要保存或轮换的东西（[目标](goals.md#design-goals)第 7 条） |
+| 为每个机器账号保存密码和密钥，推送和轮换 | 有意不做 | 机器信任 Beacon 的证书颁发机构，每次连接拿到一张五分钟有效的证书，所以没有要保存或轮换的东西（[目标](goals.md#design-goals)第 7 条） |
+| 发现机器上的账号 | 是 | 机器页面上的**发现账号**列出机器上已有的用户，以它的默认账号在一个和任何命令一样留有记录的会话里读取（`getent passwd`，或 macOS 的目录服务，或 `/etc/passwd`）；系统自己的用户要求时才列出，已是账号的会标出来；勾选的用户在一次留有记录的修改里添加为它的账号。不收集任何密钥：Beacon 用自己的证书登录，由机器自己的 sshd 决定。REST 和 `list_machines` 也能做（[发现账号](../guide/machines.md#discover-accounts)） |
 | 在机器上创建账号 | 是 | **替我设置**用 root 或能 sudo 的登录信息登录一次，核对已固定的主机密钥后执行这些命令；也可以由人自己执行（[添加机器](../guide/machines.md#add-a-machine)） |
 | 账号模板 | 是 | 一个机器账号（名称和备注）只描述一次，一次性添加到勾选的机器、某个分组或某个标签的机器，每台机器单独检查、单独记录；模板列出有它这个账号的机器，移除模板不会去掉这些账号。模板里没有密钥：机器信任 Beacon 的证书颁发机构（[账号模板](../guide/machines.md#account-templates)） |
 | 连接时临时指定账号，或用与本人同名的账号 | 否 | 只能用为这台机器列出的账号 |
@@ -401,7 +402,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |
 | 登录：邮箱验证码 | `internal/api`、`internal/store` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
-| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、它们的一次性迁移和定时作业） | `TestAccessRules`、`TestAccountsAndUse`、`TestCriticalByLabel`、`TestRuleActionsBecomeUse`、`TestRuleConditionsDropped`、`TestCriticalGrantsBecomeRules`、`TestCommandRulesDropped`、`TestCommandRecords`、`TestLineLog`、`TestTerminateAndWatch`、`TestShareSession`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob`、`TestConnectToken`、`TestConnectTokenEnds`、`TestAnsibleInventory`、`TestAnsibleLikeConnection`、`TestExitStatusBeforeTheEnd`、`TestFileManagerVisitIsOneSession`、`TestFileManagerTree`、`TestScheduledConnectivity`、`TestChangeMachines`、`TestChangeMachinesAccountsAndNote`、`TestAccountTemplates`、`TestConnectivityByAccount`、`TestConnectivityHistoryBounds`、`TestSessionCommandsNameRecords` |
+| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、它们的一次性迁移和定时作业） | `TestAccessRules`、`TestAccountsAndUse`、`TestCriticalByLabel`、`TestRuleActionsBecomeUse`、`TestRuleConditionsDropped`、`TestCriticalGrantsBecomeRules`、`TestCommandRulesDropped`、`TestCommandRecords`、`TestLineLog`、`TestTerminateAndWatch`、`TestShareSession`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob`、`TestConnectToken`、`TestConnectTokenEnds`、`TestAnsibleInventory`、`TestAnsibleLikeConnection`、`TestExitStatusBeforeTheEnd`、`TestFileManagerVisitIsOneSession`、`TestFileManagerTree`、`TestScheduledConnectivity`、`TestChangeMachines`、`TestChangeMachinesAccountsAndNote`、`TestAccountTemplates`、`TestParseUsers`、`TestMachineUsers`、`TestConnectivityByAccount`、`TestConnectivityHistoryBounds`、`TestSessionCommandsNameRecords` |
 | Kubernetes 集群 | `internal/kube`、`internal/store`（集群及其规则和记录）、`internal/api`（控制台通往代理的路） | `TestProxyAuthentication`、`TestProxyHeaders`、`TestRequestRecord`、`TestWriteBodies`、`TestWatchAndPause`、`TestExecRecorded`、`TestRecheckAndTerminate`、`TestConsoleDoor`、`TestConsoleExec`、`TestClusterProxyRoute`、`TestPodFiles`、`TestPodFilesErrors`、`TestPodFilesRoute`、`TestKubeconfig`、`TestImportKubeconfig`、`TestClusterRules` |
 | 数据库 | `internal/sshgate`（`databases.go`、`dbproxy.go`、`dbrun.go`、`dbsession.go`、`dbsqlserver.go`、`dbmongo.go`、`dbredis.go`）、`internal/sqlwire`、`internal/tds`、`internal/bson`、`internal/mongowire`、`internal/resp`、`internal/store`（数据库、它们的登录凭据和规则） | `TestDatabaseForwardPostgres`、`TestDatabaseForwardMySQL`、`TestDatabaseForwardSQLServer`、`TestDatabaseForwardMongo`、`TestDatabaseForwardRedis`、`TestDatabaseForwardRefusals`、`TestRunSQL`、`TestRunCommandEngines`、`TestCheckDatabaseEngines`、`TestDatabaseCancel`、`TestDatabases`、`TestDatabaseEngines`、`TestDatabaseRules`、`TestDatabaseRoutes`、`TestTimelineOfADatabase`、`TestDatabasesOverTheSocket` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports`、`TestPasskeysKept`、`TestPasskeysImportExport` |

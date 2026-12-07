@@ -172,6 +172,16 @@ func (s *Server) checkMachineSSH(w http.ResponseWriter, r *http.Request, who bri
 	writeJSON(w, http.StatusOK, out)
 }
 
+// machineUsers reads the users on a machine (account discovery) through a recorded session of its own.
+func (s *Server) machineUsers(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	out, err := s.SSH.MachineUsers(r.Context(), gateActor(who), r.PathValue("name"))
+	if err != nil {
+		s.gateError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 // setupMachine sets a machine up with a login on it given once (POST, never logged).
 func (s *Server) setupMachine(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in sshgate.SetupInput

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0672778a
+sourceHash: sha256-9d3ccd82
 ---
 
 # 给 Agent 一台机器
@@ -242,6 +242,12 @@ Agent 只能到达它自己的规则和它的所有者的规则都允许的。`b
 ### 账号模板 {#account-templates}
 
 **账号模板**和 JumpServer 的一样，把一个机器账号描述一次：它的名称（`deploy`、`ops`）和它在机器上能做什么的备注。模板不保存密码或密钥，因为机器信任 Beacon 的证书颁发机构。在**账号模板**页，**添加到机器**把它的账号连同备注一次性添加到你勾选的机器、某个分组的机器（包括下级分组）或带某个标签的机器：每台机器都和上面一次修改多台机器时一样单独检查、单独记录（`POST /api/v1/account-templates/{name}/apply`，MCP 里是带 `machines` 和 `template` 的 `save_machine`），已有这个账号的机器保持原样。这个账号仍要在每台机器上存在，并让它的 sshd 为这个账号信任 Beacon 的证书颁发机构（**机器需要的设置**）。模板列出有它这个账号的机器。修改它的备注不会改动任何机器，移除它也不会去掉任何账号：它的机器保留各自的账号，要去掉账号，请在**机器**页勾选机器后用**账号**。
+
+### 发现账号 {#discover-accounts}
+
+机器页面**账号**一栏里的**发现账号**列出机器上已有的用户，和 JumpServer 的账号发现一样。Beacon 以你能使用的默认账号，通过自己的通道运行 `getent passwd || dscacheutil -q user || cat /etc/passwd` 读取它们（macOS 把人的账号放在目录服务里，而不是 `/etc/passwd`）：这是一个和任何命令一样留有记录的会话，有命令记录、回放，告警群里也有一行。它不改动机器上的任何东西。每个用户带着它的 UID、shell 和主目录；看起来属于系统自己的用户（UID 小于 1000，macOS 上小于 500，root 除外；`nobody`；`nologin` 或 `false` 这样的 shell）默认不显示，勾选**显示系统用户**后才列出；已经是这台机器账号的用户会标出来。可以修改这台机器的人勾选要用的用户，点**添加所选账号**：这是对机器的一次修改，和任何账号修改一样记录、审计（`machine_update`，前后的账号），并回显到告警群。添加的账号不需要密码：Beacon 用自己的证书登录，由机器自己的 sshd 决定放谁进来，所以机器的设置必须为新账号信任 Beacon 的证书颁发机构（**机器需要的设置**）。
+
+对应的 API 是 `GET /api/v1/machines/{name}/users`（`machines:ssh`，并能访问这台机器），MCP 里是带 `users` 和机器名的 `list_machines`；之后由人用 `POST /api/v1/machines/bulk` 和 `add_accounts` 添加账号。Telnet 设备没有可读的用户（`machine.telnet`）。
 
 ## 会话、命令和传输 {#sessions}
 

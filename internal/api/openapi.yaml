@@ -991,6 +991,25 @@ components:
       properties:
         name: {type: string, description: The login name}
         note: {type: string, description: What it may do there}
+    MachineUsers:
+      type: object
+      required: [machine, account, session, users]
+      properties:
+        machine: {type: string}
+        account: {type: string, description: The account the session that read them signed in as}
+        session: {type: string, description: "The session that read them, on record as any other (GET /sessions/{id})"}
+        users:
+          type: array
+          items:
+            type: object
+            required: [name, uid]
+            properties:
+              name: {type: string}
+              uid: {type: integer}
+              home: {type: string}
+              shell: {type: string}
+              system: {type: boolean, description: "It looks like the system's own: a UID under 1000 (500 on macOS) other than root's, nobody, or a shell that signs nobody in"}
+              account: {type: boolean, description: "It is one of the machine's accounts in Beacon already"}
     MachineAccountView:
       type: object
       required: [name]
@@ -6654,6 +6673,20 @@ paths:
                         owner: {type: boolean}
                         access: {type: array, items: {$ref: "#/components/schemas/AccountGrant"}}
                         rules: {type: array, items: {type: string}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/users:
+    get:
+      tags: [Machines & SSH]
+      summary: Read the users that exist on a machine (account discovery)
+      description: "Scope: machines:ssh, and an access rule that gives the machine as one of its accounts. Beacon runs getent passwd || dscacheutil -q user || cat /etc/passwd there as the default account the caller may use, a session recorded with its command record as run's is, and answers the users in the order the machine listed them, each marked system when it looks like the system's own (a UID under 1000, or 500 on macOS, root aside; nobody; or a shell such as nologin or false) and account when it is one of the machine's accounts already. Beacon changes nothing on the machine: a person adds those to use as accounts (POST /machines/bulk with add_accounts, or PATCH), which need no secret, as Beacon signs in with its certificates. A Telnet device has none (machine.telnet); a machine that lists none answers file.not_found."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The users on the machine
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MachineUsers"}
         default: {$ref: "#/components/responses/Error"}
   /account-templates:
     get:
