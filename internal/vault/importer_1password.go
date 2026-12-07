@@ -23,9 +23,9 @@ const (
 // zipped reads content as a zip file, which the console sends base64-encoded: the files want names,
 // each at most MaxImport bytes. ok is false when content is not a zip file.
 func zipped(content string, want func(name string) bool) (files map[string][]byte, ok bool, err error) {
-	raw, err := base64.StdEncoding.DecodeString(strings.TrimSpace(content))
-	if err != nil || !bytes.HasPrefix(raw, []byte("PK\x03\x04")) {
-		return nil, false, nil
+	raw, notBase64 := base64.StdEncoding.DecodeString(strings.TrimSpace(content))
+	if isZip := notBase64 == nil && bytes.HasPrefix(raw, []byte("PK\x03\x04")); !isZip {
+		return nil, false, nil // text: the file itself
 	}
 	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
