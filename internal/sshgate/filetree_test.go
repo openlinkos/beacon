@@ -72,6 +72,9 @@ func TestFileManagerTree(t *testing.T) {
 		}
 		body, _ := io.ReadAll(tr)
 		got[h.Name] = string(body) + h.Linkname
+		if h.Name == "logs/" && h.Mode != 0o755 {
+			t.Errorf("the directory archived has its own permissions: %o", h.Mode)
+		}
 	}
 	want := map[string]string{"logs/": "", "logs/a.txt": "first", "logs/sub/": "", "logs/sub/b.txt": "second", "logs/link": "a.txt"}
 	if name != "logs.tar.gz" || len(got) != len(want) {
@@ -83,6 +86,9 @@ func TestFileManagerTree(t *testing.T) {
 		}
 	}
 
+	if err := e.g.DownloadArchive(ctx, who, "box", "", visit, filepath.Join(dir, "a.txt"), func(string) {}, io.Discard); ErrorCode(err) != "bad_input" {
+		t.Errorf("a file archived as a directory: %v", err)
+	}
 	if err := e.g.ChangeFiles(ctx, who, "box", FileOp{Op: "chmod", Path: filepath.Join(dir, "a.txt"), Mode: "0600", Visit: visit}); err != nil {
 		t.Fatal(err)
 	}

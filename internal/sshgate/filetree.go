@@ -62,6 +62,22 @@ func (c *sftpClient) realpath(p string) (string, error) {
 	return p, nil
 }
 
+// stat is p's attributes, a link followed.
+func (c *sftpClient) stat(p string) (dirEntry, error) {
+	if _, err := c.send(fxpStat, p); err != nil {
+		return dirEntry{}, err
+	}
+	t, body, err := c.reply()
+	if err != nil {
+		return dirEntry{}, err
+	}
+	if t == fxpStatus {
+		return dirEntry{}, statusError(body, p)
+	}
+	size, perm, mtime, _ := attrs(body)
+	return dirEntry{name: path.Base(p), size: size, perm: perm, mtime: mtime}, nil
+}
+
 // readDir lists dir, without . and .., up to limit entries (errTooMany, with them, when there are more).
 // A failure part of the way leaves what was read.
 func (c *sftpClient) readDir(dir string, limit int) ([]dirEntry, error) {
@@ -204,6 +220,13 @@ func (g *Gate) DownloadArchive(ctx context.Context, who Actor, machine, account,
 	if dir, err = fs.c.realpath(dir); err != nil {
 		return err
 	}
+	top, err := fs.c.stat(dir)
+	if err != nil {
+		return err
+	}
+	if _, typ := modeString(top.perm); typ != "dir" {
+		return fmt.Errorf("%w: %s is not a directory; download it as a file", ErrBadInput, dir)
+	}
 	entries, err := fs.c.walk(dir, maxTree)
 	switch {
 	case errors.Is(err, errTooMany):
@@ -219,7 +242,7 @@ func (g *Gate) DownloadArchive(ctx context.Context, who Actor, machine, account,
 	zw := gzip.NewWriter(w)
 	tw := tar.NewWriter(zw)
 	name := func(p string) string { return path.Join(base, strings.TrimPrefix(p, dir)) }
-	if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: base + "/", Mode: 0o755, ModTime: time.Now()}); err != nil {
+	if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: base + "/", Mode: int64(top.perm & 0o7777), ModTime: top.mtime}); err != nil {
 		return err
 	}
 	for _, e := range entries {

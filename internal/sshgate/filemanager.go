@@ -241,18 +241,12 @@ func (g *Gate) DownloadFile(ctx context.Context, who Actor, machine, account, vi
 	defer fs.done()
 	var n int64
 	err = func() error {
-		if _, err := fs.c.send(fxpStat, file); err != nil {
-			return err
-		}
-		t, body, err := fs.c.reply()
+		st, err := fs.c.stat(file)
 		if err != nil {
 			return err
 		}
-		if t == fxpStatus {
-			return statusError(body, file)
-		}
-		total, perm, _, _ := attrs(body)
-		if _, typ := modeString(perm); typ != "file" {
+		total := st.size
+		if _, typ := modeString(st.perm); typ != "file" {
 			return fmt.Errorf("%w: %s", ErrNotRegular, file)
 		}
 		h, err := fs.c.handle(fxpOpen, file, file, uint32(fxfRead), uint32(0))
