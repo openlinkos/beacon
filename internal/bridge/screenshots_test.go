@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -223,5 +224,53 @@ func TestAlertTimelineHasItsMonitorsChanges(t *testing.T) {
 	}
 	if tl, err := e.b.Timeline(ctx, GroupID("rule"), ""); err != nil || len(mine(tl.Events)) != 0 {
 		t.Errorf("an alert no monitor raised: %v %v", err, mine(tl.Events))
+	}
+}
+
+// A group monitor's alert has its members' changes of state too, each marked with the group it is in
+// (the alert's, or a group within it), beside the group's own; a monitor in no group of the alert's is
+// not there.
+func TestGroupAlertTimelineHasItsMembersChanges(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	start := time.Date(2026, 10, 30, 1, 58, 0, 0, time.UTC)
+	w := outage("firing")
+	w.CommonLabels["monitor"] = "shop"
+	if err := e.b.HandleWebhook(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	id := GroupID(w.GroupKey)
+	e.b.d.MonitorEvents = func(from, to time.Time) []MonitorChange {
+		return []MonitorChange{ // the newest first
+			{At: start.Add(2 * time.Second), Seq: 5, Monitor: "hub-example-com", Status: "down", Previous: "up", Reason: "timeout", Groups: []string{"hub"}},
+			{At: start.Add(time.Second), Seq: 4, Monitor: "shop", Name: "Shop", Status: "down", Previous: "up", Reason: "connect",
+				Locations: []string{"shop-api"}, Names: []string{"Shop API"}},
+			{At: start, Seq: 3, Monitor: "shop-db", Name: "Shop DB", Status: "down", Previous: "up", Reason: "auth", Groups: []string{"shop-backend", "shop"}},
+			{At: start, Seq: 2, Monitor: "shop-api", Name: "Shop API", Status: "down", Previous: "pending", Reason: "connect",
+				Locations: []string{"edge-1"}, Names: []string{"Germany - Frankfurt"}, Groups: []string{"shop"}},
+		}
+	}
+	tl, err := e.b.Timeline(ctx, id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, ev := range tl.Events {
+		if ev.Kind == KindMonitor {
+			got = append(got, ev.Target+":"+ev.Result+":"+ev.MemberOf)
+		}
+	}
+	if want := "shop-api:down:shop shop-db:down:shop-backend shop:down:"; strings.Join(got, " ") != want {
+		t.Errorf("the group's alert: %v, want %s", got, want)
+	}
+	for _, ev := range tl.Events {
+		if ev.Target == "shop-api" && (ev.TargetName != "Shop API" || ev.Phase != phaseDuring ||
+			ev.Summary != "monitor shop-api, in group shop, became down: connect (edge-1)") {
+			t.Errorf("a member's change: %+v", ev)
+		}
+	}
+	b, _ := json.Marshal(tl.Events)
+	if !strings.Contains(string(b), `"member_of":"shop"`) {
+		t.Errorf("as agents read it: %s", b)
 	}
 }

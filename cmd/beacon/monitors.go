@@ -59,6 +59,7 @@ func monitorChanges(cdb *configdb.Service, e *monitor.Evaluator) func(from, to t
 			c := bridge.MonitorChange{At: ev.At, Seq: ev.Seq, Monitor: ev.Monitor, Status: ev.Status, Previous: ev.Previous, Reason: ev.Reason, Locations: ev.Locations}
 			m, _ := st.Monitor(ev.Monitor)
 			c.Name = m.Name
+			c.Groups = groupsOf(st.Monitor, m)
 			for _, id := range ev.Locations {
 				name := id
 				if member, ok := st.Monitor(id); ok && m.Type == monitor.TypeGroup {
@@ -72,6 +73,15 @@ func monitorChanges(cdb *configdb.Service, e *monitor.Evaluator) func(from, to t
 		}
 		return out
 	}
+}
+
+// groupsOf are the group monitors m is in: its own, then the group that one is in, and so on, each once.
+func groupsOf(find func(id string) (monitor.Monitor, bool), m monitor.Monitor) []string {
+	var out []string
+	for g, ok := find(m.Parent); ok && g.ID != m.ID && !slices.Contains(out, g.ID); g, ok = find(g.Parent) {
+		out = append(out, g.ID)
+	}
+	return out
 }
 
 // recordJudged writes what Beacon judged of the push monitors and groups to VictoriaMetrics, a few
