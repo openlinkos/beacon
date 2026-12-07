@@ -113,6 +113,7 @@ function useSections() {
           { path: 'ssh.public_address', label: t('Public address'), help: t('host:port where people and agents reach the SSH channel, for the ssh configuration Beacon gives them.'), kind: 'text' },
           { path: 'ssh.source_addresses', label: t('Addresses machines see'), help: t('The addresses Beacon connects to machines from, one per line, for their firewalls.'), kind: 'list' },
           { path: 'ssh.keep', label: t('Keep sessions for'), kind: 'duration' },
+          { path: 'ssh.connectivity_check', label: t('Check every machine’s SSH'), help: t('As Check SSH does, with no session: each check is a sign-in in the machine’s sshd log.'), kind: 'select', options: [['5m', t('Every 5 minutes')], ['15m', t('Every 15 minutes')], ['1h', t('Every hour')], ['off', t('Never: only when someone checks')]] },
           { path: 'ssh.recordings', label: t('Recordings go to'), kind: 'select', options: [['dir', t('This machine')], ['s3', t('S3-compatible storage')]] },
           { path: 'ssh.recordings_s3.endpoint', label: t('S3 endpoint'), kind: 'text' },
           { path: 'ssh.recordings_s3.bucket', label: t('S3 bucket'), kind: 'text' },

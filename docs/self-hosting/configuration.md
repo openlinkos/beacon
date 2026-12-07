@@ -19,7 +19,7 @@ Each section of the console's **Settings** is a section of the API. The forms sh
 | --- | --- | --- |
 | **Settings › General** | `general` | `public_url`, `trusted_proxies`, `language` (`zh` or `en`), `timezone`, `branding`, `pages.link_ttl`; through the API only, `links` and `oauth.client_id_documents` |
 | **Settings › Security** | `security` | `security` (`require_two_factor`, `session_lifetime`, `recent_sign_in`) |
-| **Settings › SSH channel** | `ssh` | `ssh` (`public_address`, `source_addresses`, `keep`, `recordings`, `recordings_s3`), with the S3 keys as secrets |
+| **Settings › SSH channel** | `ssh` | `ssh` (`public_address`, `source_addresses`, `keep`, `connectivity_check`, `recordings`, `recordings_s3`), with the S3 keys as secrets |
 | **Settings › Storage** | `storage` | `storage.audit.retention`, `storage.incident_retention`, `victoriametrics` (with its password as a secret); through the API only, `storage.audit.checkpoint_interval` and `gateway.exercise_target` |
 | **Settings › Alerting** | `alerting` | The Feishu app (`feishu.domain`, `feishu.chat_id`, its ID and secret, the people on call `feishu.on_call`) and group bot, `escalation.critical`, `ack_ttl`, Pushover, Bark, healthchecks.io and the `agents` wake hooks; through the API only, `routing`, `escalation` for `warning` and `info`, the rest of `feishu` (`callback`, `monthly_budget`, `webhook_keyword`, the callback's secrets), `changes.keep`, and the older `notification_webhook` and `slack` settings, which [notification channels](../guide/monitoring.md#channels) replace |
 | **Vault › Tools**, for owners | `vault` | `credentials` (`allowed_hosts`, `exposed_password_check`, the attachment limits) |

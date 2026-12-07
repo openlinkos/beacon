@@ -53,17 +53,18 @@ func newGate(boot config.Bootstrap, cfg *config.Config, host, ca ssh.Signer, st 
 		lang = i18n.EN
 	}
 	d := sshgate.Deps{
-		Store:           st,
-		HostKey:         host,
-		CA:              ca,
-		SourceAddresses: cfg.SSH.SourceAddresses,
-		Dir:             filepath.Join(boot.DataDir, "recordings"),
-		Keep:            cfg.SSH.Keep.D(),
-		Lang:            lang,
-		Metrics:         m,
-		Log:             log,
-		PublicAddress:   cfg.SSH.PublicAddress,
-		Pages:           pages,
+		Store:             st,
+		HostKey:           host,
+		CA:                ca,
+		SourceAddresses:   cfg.SSH.SourceAddresses,
+		Dir:               filepath.Join(boot.DataDir, "recordings"),
+		Keep:              cfg.SSH.Keep.D(),
+		ConnectivityEvery: cfg.SSH.ConnectivityEvery(),
+		Lang:              lang,
+		Metrics:           m,
+		Log:               log,
+		PublicAddress:     cfg.SSH.PublicAddress,
+		Pages:             pages,
 	}
 	if bot != nil {
 		d.Bot = bot

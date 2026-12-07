@@ -432,3 +432,26 @@ func TestRemovedSettingsIgnored(t *testing.T) {
 		t.Errorf("ssh.watermark kept after a save: %s", saved.SSH["watermark"])
 	}
 }
+
+// TestConnectivityCheck: how often Beacon checks every machine's SSH on its own is every five minutes
+// unless set, 15m or 1h, or never (off); anything else is refused.
+func TestConnectivityCheck(t *testing.T) {
+	if d := Defaults().SSH.ConnectivityEvery(); d != 5*time.Minute {
+		t.Errorf("by default: %v", d)
+	}
+	for v, want := range map[string]time.Duration{"5m": 5 * time.Minute, "15m": 15 * time.Minute, "1h": time.Hour, "off": -1} {
+		cfg := Defaults()
+		cfg.SSH.ConnectivityCheck = v
+		if _, err := Compile(cfg, Secrets{}); err != nil {
+			t.Errorf("%s: %v", v, err)
+		}
+		if d := cfg.SSH.ConnectivityEvery(); d != want {
+			t.Errorf("%s: %v", v, d)
+		}
+	}
+	cfg := Defaults()
+	cfg.SSH.ConnectivityCheck = "2m"
+	if _, err := Compile(cfg, Secrets{}); err == nil || !strings.Contains(err.Error(), "ssh.connectivity_check") {
+		t.Errorf("2m: %v", err)
+	}
+}

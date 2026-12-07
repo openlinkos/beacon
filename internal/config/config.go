@@ -100,11 +100,14 @@ type RecordingsS3 struct {
 
 // SSH configures the SSH bastion channel and session retention.
 type SSH struct {
-	PublicAddress   string       `json:"public_address"`
-	SourceAddresses []string     `json:"source_addresses"`
-	Keep            Duration     `json:"keep"`
-	Recordings      string       `json:"recordings"`
-	RecordingsS3    RecordingsS3 `json:"recordings_s3"`
+	PublicAddress   string   `json:"public_address"`
+	SourceAddresses []string `json:"source_addresses"`
+	Keep            Duration `json:"keep"`
+	// ConnectivityCheck is how often Beacon checks every machine's SSH on its own, as JumpServer's
+	// connectivity test: 5m, 15m or 1h, or off (only when someone asks).
+	ConnectivityCheck string       `json:"connectivity_check,omitempty"`
+	Recordings        string       `json:"recordings"`
+	RecordingsS3      RecordingsS3 `json:"recordings_s3"`
 }
 
 // Links holds URL templates ({service} and {alertname} are replaced) attached to alerts.
@@ -379,6 +382,7 @@ func (c *Config) defaults(sec Secrets) {
 		c.SSH.Keep = Duration(180 * 24 * time.Hour)
 	}
 	set(&c.SSH.Recordings, "dir")
+	set(&c.SSH.ConnectivityCheck, "5m")
 	if c.Routing.GroupBy == nil {
 		c.Routing.GroupBy = []string{"alertname", "service"}
 	}
@@ -521,6 +525,9 @@ func (c *Config) validate() error {
 	}
 	if c.SSH.Keep.D() < 24*time.Hour {
 		bad("ssh.keep is at least 24h")
+	}
+	if _, ok := connectivityChecks[c.SSH.ConnectivityCheck]; !ok && c.SSH.ConnectivityCheck != "" {
+		bad("ssh.connectivity_check %q: 5m, 15m, 1h or off", c.SSH.ConnectivityCheck)
 	}
 	if n := c.Credentials.AttachmentMaxMiB; n < 0 || n > MaxAttachmentMiB {
 		bad("credentials.attachment_max_mib is 1 to 4096 (0: 100)")
@@ -731,4 +738,15 @@ func (c *Config) Policy(severity string) Policy {
 		return p
 	}
 	return c.Escalation["warning"]
+}
+
+// connectivityChecks are the values of ssh.connectivity_check, and how often each checks; off is -1.
+var connectivityChecks = map[string]time.Duration{"5m": 5 * time.Minute, "15m": 15 * time.Minute, "1h": time.Hour, "off": -1}
+
+// ConnectivityEvery is how often Beacon checks every machine's SSH on its own: -1 when it does not.
+func (s SSH) ConnectivityEvery() time.Duration {
+	if d, ok := connectivityChecks[s.ConnectivityCheck]; ok {
+		return d
+	}
+	return 5 * time.Minute
 }
