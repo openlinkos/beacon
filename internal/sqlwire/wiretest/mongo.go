@@ -1,6 +1,7 @@
 package wiretest
 
 import (
+	"bytes"
 	"crypto/md5"  //nolint:gosec // G501: MongoDB's SCRAM-SHA-1, by definition
 	"crypto/sha1" //nolint:gosec // G505: MongoDB's SCRAM-SHA-1, by definition
 	"crypto/sha256"
@@ -187,8 +188,9 @@ func mongoConn(s *Server, c net.Conn, user, password string) {
 		case !signedIn:
 			answer = mongoFail(13, "Unauthorized", "command "+name+" requires authentication")
 		default:
-			j, _ := bson.ToJSON(doc, 1<<20)
-			s.note(string(j))
+			var j bytes.Buffer
+			_ = bson.AppendJSON(&j, bson.TypeDocument, doc, 1<<20)
+			s.note(j.String())
 			switch name {
 			case "find":
 				switch cmd.Str("find") {

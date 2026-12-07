@@ -469,7 +469,7 @@ func TestReadOnlyLog(t *testing.T) {
 
 func TestAppendTxCommitsWithTheCaller(t *testing.T) {
 	f := open(t, Options{})
-	err := withTx(f.db.WriteHandle(), func(tx *sql.Tx) error {
+	err := f.log.withTx(func(tx *sql.Tx) error {
 		e := Event{Actor: "alice", Action: "a"}
 		if err := f.log.AppendTx(tx, &e); err != nil {
 			return err
@@ -486,7 +486,7 @@ func TestAppendTxCommitsWithTheCaller(t *testing.T) {
 		t.Fatalf("a rolled-back append left %d records", total)
 	}
 	// and commits with the caller
-	if err := withTx(f.db.WriteHandle(), func(tx *sql.Tx) error {
+	if err := f.log.withTx(func(tx *sql.Tx) error {
 		e := Event{Actor: "alice", Action: "a"}
 		return f.log.AppendTx(tx, &e)
 	}); err != nil {

@@ -383,8 +383,8 @@ func TestSNMPCheck(t *testing.T) {
 	}
 	for oid, ok := range map[string]bool{"1.3.6.1": true, ".1.3": true, "2.999": true, "0.0": true, "1.3.": false, "-1.3": false,
 		"1.3.+6": false, " 1.3": false, "": false, "1.3.6.1.2.1.1.3.0 ": false} {
-		if ValidOID(oid) != ok {
-			t.Errorf("ValidOID(%q) = %v", oid, !ok)
+		if _, err := parseOID(oid); (err == nil) != ok {
+			t.Errorf("parseOID(%q): %v", oid, err)
 		}
 	}
 	for _, m := range []Module{{Prober: "snmp"}, {Prober: "snmp", SNMP: SNMPModule{Version: "2"}}} {

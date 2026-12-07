@@ -308,10 +308,10 @@ func TestTerminateAndWatch(t *testing.T) {
 		r, err := e.g.Run(ctx, who, "box", RunInput{Command: "echo started; sleep 20"})
 		done <- result{r, err}
 	}()
-	var live []store.SessionRecord
+	var live []SessionView
 	deadline := time.Now().Add(testWait)
 	for len(live) == 0 && time.Now().Before(deadline) {
-		live = e.g.liveSessions(alice)
+		live, _ = e.g.SessionsFor(alice, SessionFilter{State: "live"})
 		time.Sleep(20 * time.Millisecond)
 	}
 	if len(live) != 1 || live[0].Machine != "box" {

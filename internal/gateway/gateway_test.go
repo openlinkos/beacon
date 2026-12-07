@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -71,18 +70,16 @@ type env struct {
 	deps    Deps      // what the gateway was built with
 }
 
+// Handler builds the gateway's router.
+func Handler(d Deps) http.Handler {
+	_, h := New(d)
+	return h
+}
+
 func newEnv(t *testing.T, withAM bool) *env {
 	t.Helper()
 	d := t.TempDir()
-	cat := filepath.Join(d, "catalog")
-	tg := filepath.Join(d, "targets")
-	for _, p := range []string{cat, tg} {
-		if err := os.Mkdir(p, 0o700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	files := map[string]string{
-		filepath.Join(cat, "c.yaml"): `
+	c, err := catalog.Parse(map[string][]byte{"c.yaml": []byte(`
 locations:
   - {id: edge-a-us1, name: United States - Los Angeles CN2 GIA, region: overseas, network: CN2 GIA, probe: {timeout: 45s, retries: 1}}
   - {id: edge-a-cn1, name: Mainland China - Zhejiang Telecom, region: mainland, network: Telecom}
@@ -94,22 +91,16 @@ heartbeats:
   - {name: edge-backup, max_age: 1h, severity: warning, machine: edge-a-us1}
   - {name: worker-backup, max_age: 1h, severity: warning, machine: worker-us}
   - {name: nas, max_age: 1h, severity: warning}
-`,
-		filepath.Join(tg, "all-web.yaml"):         "- targets: [https://linkos.org/]\n  labels: {module: http_head, service: linkos.org}\n",
-		filepath.Join(tg, "mainland-only.yaml"):   "- targets: [https://cn.example/]\n  labels: {module: http_head, service: cn}\n",
-		filepath.Join(tg, "edge-a-us1-node.yaml"): "- targets: ['203.0.113.1:443']\n  labels: {module: tcp_443, service: node}\n",
-		filepath.Join(tg, "overseas-nodes.yaml"):  "- targets: ['203.0.113.2:443']\n  labels: {module: tcp_443, service: node2}\n",
-	}
-	for p, b := range files {
-		if err := os.WriteFile(p, []byte(b), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	c, err := catalog.Load(cat)
+`)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := targets.Load(tg, []string{"edge-a-us1", "edge-a-cn1", "edge-a-de1"})
+	set, err := targets.Parse(map[string][]byte{
+		"all-web.yaml":         []byte("- targets: [https://linkos.org/]\n  labels: {module: http_head, service: linkos.org}\n"),
+		"mainland-only.yaml":   []byte("- targets: [https://cn.example/]\n  labels: {module: http_head, service: cn}\n"),
+		"edge-a-us1-node.yaml": []byte("- targets: ['203.0.113.1:443']\n  labels: {module: tcp_443, service: node}\n"),
+		"overseas-nodes.yaml":  []byte("- targets: ['203.0.113.2:443']\n  labels: {module: tcp_443, service: node2}\n"),
+	}, []string{"edge-a-us1", "edge-a-cn1", "edge-a-de1"})
 	if err != nil {
 		t.Fatal(err)
 	}

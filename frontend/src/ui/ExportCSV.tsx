@@ -4,16 +4,23 @@
 // (X-Export-Truncated). The file gets a byte-order mark, so that a spreadsheet reads its UTF-8 as UTF-8.
 import { useState } from 'react'
 import { Icon } from '../icons'
-import { ApiError, apiURL, errorText } from '../lib/api'
+import { apiURL, ensureOK, errorText } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { toast } from './Toasts'
 
 type Query = Record<string, string | number | undefined | null>
 
-// fileName is the name the server gave the file, or fallback.
-function fileName(disposition: string | null, fallback: string): string {
-  const m = /filename="?([^";]+)"?/.exec(disposition ?? '')
-  return m ? m[1] : fallback
+// saveFile hands blob to the browser as a download, named as the server's Content-Disposition says, or
+// fallback.
+export function saveFile(blob: Blob, disposition: string | null, fallback: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = /filename="?([^";]+)"?/.exec(disposition ?? '')?.[1] ?? fallback
+  document.body.append(a)
+  a.click()
+  a.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
 }
 
 export function ExportCSV({ path, query }: { path: string; query: Query }) {
@@ -23,22 +30,12 @@ export function ExportCSV({ path, query }: { path: string; query: Query }) {
     setBusy(true)
     try {
       const r = await fetch(apiURL(path, { ...query, format: 'csv' }), { credentials: 'same-origin', headers: { Accept: 'text/csv' } })
-      if (!r.ok) {
-        const body: { code?: string; error?: string } = await r.json().catch(() => ({}))
-        throw new ApiError(r.status, body.code ?? '', body.error ?? r.statusText)
-      }
+      await ensureOK(r)
       const text = await r.text()
       const rows = Number(r.headers.get('X-Export-Rows') ?? 0)
       const total = r.headers.get('X-Total-Count')
       const cut = r.headers.get('X-Export-Truncated') === 'true'
-      const url = URL.createObjectURL(new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' }))
-      const a = document.createElement('a')
-      a.href = url
-      a.download = fileName(r.headers.get('Content-Disposition'), 'beacon-export.csv')
-      document.body.append(a)
-      a.click()
-      a.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      saveFile(new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' }), r.headers.get('Content-Disposition'), 'beacon-export.csv')
       if (cut && total) toast(t('Exported the newest {rows} of {total} rows: an export holds at most 10,000. Narrow the filters to export the rest.', { rows, total }), 'info')
       else if (cut) toast(t('Exported the newest {rows} rows; more match, and an export holds at most 10,000. Narrow the filters to export the rest.', { rows }), 'info')
       else toast(t('Exported {rows} rows.', { rows }))

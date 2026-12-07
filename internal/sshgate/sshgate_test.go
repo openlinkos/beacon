@@ -794,6 +794,9 @@ func TestAdd(t *testing.T) {
 	}
 }
 
+// input takes the bytes the session's own user typed.
+func (l *shellLog) input(p []byte) { l.inputBy(p, nil) }
+
 func TestShellLog(t *testing.T) {
 	l := &shellLog{now: time.Now}
 	feed := func(s string) string {

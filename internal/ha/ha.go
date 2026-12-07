@@ -435,9 +435,6 @@ func (l *Lease) waitTasks(d time.Duration) {
 // ID names this instance, as Run logs it.
 func (l *Lease) ID() string { return l.o.ID }
 
-// Epoch is the epoch of the last successful take; zero before the first one.
-func (l *Lease) Epoch() int64 { return l.epoch.Load() }
-
 // CheckWrite looks at the leader row inside a write transaction (FOR SHARE) and refuses the write
 // when this instance is not the holder at the epoch it last took. Call it at the start of every
 // write transaction when high availability is on. The transaction is given the lease's expiry as

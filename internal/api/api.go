@@ -27,11 +27,10 @@ import (
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
+// openAPI is the API description served at /api/v1/openapi.yaml.
+//
 //go:embed openapi.yaml
 var openAPI []byte
-
-// OpenAPI is the API description served at /api/v1/openapi.yaml.
-func OpenAPI() []byte { return openAPI }
 
 // Server serves the API. SSH is nil when the SSH channel is off; SSHAddress is where agents reach it.
 // Config is the configuration Beacon holds (its routes are in config.go); nil leaves them out.

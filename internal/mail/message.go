@@ -47,8 +47,9 @@ func oneLine(s string) string {
 	return strings.Join(strings.FieldsFunc(s, func(r rune) bool { return r == '\r' || r == '\n' || unicode.IsControl(r) }), " ")
 }
 
-// encodeWord writes text in a header, RFC 2047 encoded when it is not plain ASCII.
-func encodeWord(s string) string {
+// EncodeWord writes text in a header, RFC 2047 encoded when it is not printable ASCII: a mail's, or an
+// HTTP request's to a channel.
+func EncodeWord(s string) string {
 	for _, r := range s {
 		if r > 126 || r < 32 {
 			return mime.QEncoding.Encode("utf-8", s)
@@ -97,7 +98,7 @@ func (m Message) Bytes() ([]byte, error) {
 	header := func(k, v string) { b.WriteString(k + ": " + v + "\r\n") }
 	header("From", from.String())
 	header("To", strings.Join(to, ", "))
-	header("Subject", encodeWord(oneLine(m.Subject)))
+	header("Subject", EncodeWord(oneLine(m.Subject)))
 	header("Date", m.Date.Format(time.RFC1123Z))
 	header("Message-ID", "<"+oneLine(m.ID)+">")
 	header("MIME-Version", "1.0")

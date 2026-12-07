@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"mime"
 	"mime/multipart"
 	"net/http"
 	netmail "net/mail"
@@ -346,7 +345,7 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 		return post(ctx, "bark", http.MethodPost, all["device_url"], "application/json",
 			asJSON(map[string]any{"title": trunc(m.Title, 200), "body": trunc(m.Text, 1000), "url": m.URL}), nil, nil)
 	case "ntfy":
-		h := map[string]string{"Title": encodeHeader(m.Title), "Priority": get(all, "priority", "4"), "Tags": m.Event}
+		h := map[string]string{"Title": beaconmail.EncodeWord(m.Title), "Priority": get(all, "priority", "4"), "Tags": m.Event}
 		if m.URL != "" {
 			h["Click"] = m.URL
 		}
@@ -763,16 +762,6 @@ func clip(s string, n int) string {
 		return s
 	}
 	return string([]rune(s)[:n-1]) + "…"
-}
-
-// encodeHeader keeps a header's value to printable ASCII (RFC 2047 when it is not).
-func encodeHeader(s string) string {
-	for _, r := range s {
-		if r > 126 || r < 32 {
-			return mime.QEncoding.Encode("utf-8", s)
-		}
-	}
-	return s
 }
 
 // sendMail sends the message by SMTP with Beacon's mailer code (package mail), with STARTTLS, implicit

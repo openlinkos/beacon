@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -85,7 +86,7 @@ type LatencySeries struct {
 // step, as the probes wrote them. ok is false when VictoriaMetrics cannot be read.
 func (b *Bridge) MonitorLatency(ctx context.Context, id string, from, to time.Time, step time.Duration) ([]LatencySeries, bool) {
 	rq, ok := b.rt().VM.(RangeQuerier)
-	if !ok || rq == nil || !safeValue(id) {
+	if !ok || rq == nil || !catalog.LabelValueOK(id) {
 		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, evidenceTimeout)

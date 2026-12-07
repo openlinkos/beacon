@@ -143,18 +143,21 @@ type DeviceUser struct {
 	DisplayName string `json:"display_name,omitempty"`
 }
 
-// challengeOK reports whether c is a PKCE S256 challenge: a base64url SHA-256 without padding.
-func challengeOK(c string) bool {
+// PKCEChallengeOK reports whether c is a PKCE S256 challenge: a base64url SHA-256 without padding.
+// The extension's connection and Beacon's OAuth server both take one.
+func PKCEChallengeOK(c string) bool {
 	b, err := base64.RawURLEncoding.DecodeString(c)
 	return err == nil && len(c) == 43 && len(b) == sha256.Size
 }
 
-// verifierOK checks a PKCE code verifier's form (RFC 7636 section 4.1).
-func verifierOK(v string) bool {
-	if len(v) < 43 || len(v) > 128 {
+// PKCEVerified reports whether verifier is a PKCE code verifier (RFC 7636 section 4.1) whose S256
+// challenge is challenge.
+func PKCEVerified(verifier, challenge string) bool {
+	if len(verifier) < 43 || len(verifier) > 128 || strings.ContainsFunc(verifier, func(c rune) bool { return !unreserved(c) }) {
 		return false
 	}
-	return !strings.ContainsFunc(v, func(c rune) bool { return !unreserved(c) })
+	sum := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:]) == challenge
 }
 
 // unreserved reports whether c may be in a code verifier: a letter, a digit, or one of -._~.
@@ -162,9 +165,13 @@ func unreserved(c rune) bool {
 	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("-._~", c)
 }
 
-func pkceS256(verifier string) string {
-	sum := sha256.Sum256([]byte(verifier))
-	return base64.RawURLEncoding.EncodeToString(sum[:])
+// RandomCode is a one-time code: 32 random bytes in base64url without padding.
+func RandomCode() (string, error) {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 func hashDeviceCode(code string) string {
@@ -197,7 +204,7 @@ func (s *Server) authoriseDevice(w http.ResponseWriter, r *http.Request, c Sessi
 	}
 	name, ok := deviceName(in.Name)
 	switch {
-	case !challengeOK(in.Challenge):
+	case !PKCEChallengeOK(in.Challenge):
 		writeError(w, http.StatusBadRequest, "bad_input", "challenge is the base64url SHA-256 of the extension's code verifier (S256), 43 characters")
 		return
 	case !ok:
@@ -207,7 +214,7 @@ func (s *Server) authoriseDevice(w http.ResponseWriter, r *http.Request, c Sessi
 		writeError(w, http.StatusForbidden, "auth.recent_sign_in", "connecting a browser extension needs a recent sign-in; enter your password again (POST /api/v1/sign-in/confirm)")
 		return
 	}
-	code, err := randomCode()
+	code, err := RandomCode()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "upstream", "no code could be made; try again")
 		return
@@ -235,14 +242,6 @@ func (s *Server) authoriseDevice(w http.ResponseWriter, r *http.Request, c Sessi
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"code": code, "expires": expires.UTC()})
-}
-
-func randomCode() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 // deviceToken exchanges an approval's code and the extension's code verifier for a device credential:
@@ -293,7 +292,7 @@ func (s *Server) deviceToken(w http.ResponseWriter, r *http.Request) {
 		invalid()
 		return
 	}
-	if !found || !now.Before(a.expires) || !verifierOK(in.Verifier) || pkceS256(in.Verifier) != a.challenge {
+	if !found || !now.Before(a.expires) || !PKCEVerified(in.Verifier, a.challenge) {
 		invalid()
 		return
 	}

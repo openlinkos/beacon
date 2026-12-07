@@ -103,7 +103,7 @@ func TestAnswers(t *testing.T) {
 // An older gateway, or one without probes on demand, answers 404: the probe then asks again in an hour.
 func TestRequestsWithoutABoard(t *testing.T) {
 	e := newEnv(t, false)
-	cat, _ := catalog.Load(t.TempDir())
+	cat := &catalog.Catalog{}
 	h := Handler(Deps{Auth: &api.Auth{Store: e.st}, Catalog: func() *catalog.Catalog { return cat }, Targets: func() *targets.Set { return &targets.Set{} }})
 	for _, c := range []struct{ method, path string }{{"GET", "/api/v1/agent/requests?wait=0"}, {"POST", "/api/v1/agent/requests/0123456789abcdef"}} {
 		r := httptest.NewRequest(c.method, c.path, strings.NewReader("{}"))

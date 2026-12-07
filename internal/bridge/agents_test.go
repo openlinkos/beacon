@@ -48,6 +48,9 @@ func newHookServer(t *testing.T, statuses ...int) *hookServer {
 	return h
 }
 
+// waitWakes waits for the calls in flight.
+func (b *Bridge) waitWakes() { b.hooks.wg.Wait() }
+
 func fastRetries(t *testing.T) {
 	old := wakeBackoff
 	wakeBackoff = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond, time.Millisecond}

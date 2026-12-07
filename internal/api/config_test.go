@@ -149,7 +149,7 @@ func TestConfigErrorCodes(t *testing.T) {
 			} `yaml:"schemas"`
 		} `yaml:"components"`
 	}
-	if err := yaml.Unmarshal(OpenAPI(), &doc); err != nil {
+	if err := yaml.Unmarshal(openAPI, &doc); err != nil {
 		t.Fatal(err)
 	}
 	for _, code := range []string{"config.not_found", "config.invalid", "config.conflict", "bad_input"} {

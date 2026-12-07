@@ -126,12 +126,6 @@ func (rt *Runtime) Update(vmURL *url.URL, vmTransport http.RoundTripper, rulesTo
 	rt.g.cfgMu.Unlock()
 }
 
-// Handler builds the gateway's router.
-func Handler(d Deps) http.Handler {
-	_, h := New(d)
-	return h
-}
-
 // New builds the gateway's router and a Runtime handle for live settings updates.
 func New(d Deps) (*Runtime, http.Handler) {
 	if d.Now == nil {

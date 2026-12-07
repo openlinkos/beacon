@@ -67,7 +67,7 @@ func (s *Store) RenewToken(name string) (string, Token, error) {
 }
 
 func (s *Store) renewToken(name string, record func(Token) []AuditEntry) (string, Token, error) {
-	secret, err := newSecret()
+	secret, err := newSecret(TokenPrefix)
 	if err != nil {
 		return "", Token{}, err
 	}

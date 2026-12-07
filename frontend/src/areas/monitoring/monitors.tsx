@@ -349,7 +349,7 @@ function beatTip(t: (s: string, v?: Record<string, string | number>) => string, 
   locations: Location[], b: Beat): string {
   const parts = [format.dateTime(b.at), t(statusWord(b.status))]
   if (b.location) parts.push(locationName(locations, b.location))
-  if (b.latency_ms !== undefined) parts.push(format.number(Math.round(b.latency_ms)) + ' ms')
+  if (b.latency_ms !== undefined) parts.push(ms(format, b.latency_ms))
   if (b.reason) parts.push(reasonText(t, b.reason))
   if (b.message) parts.push(b.message)
   if (b.players) parts.push(t('{online} of {max} players', { online: format.number(b.players.online), max: format.number(b.players.max) }))

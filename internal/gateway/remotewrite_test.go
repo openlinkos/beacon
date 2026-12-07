@@ -11,6 +11,16 @@ import (
 	"testing"
 )
 
+// snappyLiterals is literalBlock(src) in one piece.
+func snappyLiterals(src []byte) []byte {
+	b := literalBlock(src)
+	out := make([]byte, 0, blockLen(b))
+	for _, p := range b {
+		out = append(out, p...)
+	}
+	return out
+}
+
 // writeRequest is a remote-write body, compressed, with one series for each list of label names and
 // values, each with one sample.
 func writeRequest(series ...[]string) string {

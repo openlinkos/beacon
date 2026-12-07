@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/status"
@@ -197,8 +196,6 @@ type atomText struct {
 	Text string `xml:",chardata"`
 }
 
-func atomTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
-
 // statusFeed is the page's incidents and maintenance windows as an Atom feed, the newest first.
 func (s *Server) statusFeed(w http.ResponseWriter, r *http.Request, name string, onHost bool) {
 	p, def, err := s.statusOf(r, name)
@@ -230,7 +227,7 @@ func (s *Server) statusFeed(w http.ResponseWriter, r *http.Request, name string,
 		if in.Status == "resolved" {
 			summary = v.L.Resolved
 		}
-		f.Entries = append(f.Entries, atomEntry{ID: absolute(r, in.URL), Title: in.Title, Updated: atomTime(last), Published: atomTime(in.Started),
+		f.Entries = append(f.Entries, atomEntry{ID: absolute(r, in.URL), Title: in.Title, Updated: iso(last), Published: iso(in.Started),
 			Links: []atomLink{{Href: absolute(r, in.URL), Rel: "alternate", Type: "text/html"}}, Summary: summary,
 			Content: atomText{Type: "text", Text: strings.Join(lines, "\n")}})
 		updated = later(updated, last)
@@ -243,15 +240,15 @@ func (s *Server) statusFeed(w http.ResponseWriter, r *http.Request, name string,
 		if mw.Description != "" {
 			text += "\n" + mw.Description
 		}
-		f.Entries = append(f.Entries, atomEntry{ID: pageURL + "#maintenance-" + mw.ID, Title: v.L.maintenanceOf(mw.Title), Updated: atomTime(mw.Starts),
-			Published: atomTime(mw.Starts), Links: []atomLink{{Href: pageURL, Rel: "alternate", Type: "text/html"}},
+		f.Entries = append(f.Entries, atomEntry{ID: pageURL + "#maintenance-" + mw.ID, Title: v.L.maintenanceOf(mw.Title), Updated: iso(mw.Starts),
+			Published: iso(mw.Starts), Links: []atomLink{{Href: pageURL, Rel: "alternate", Type: "text/html"}},
 			Summary: v.componentTitles(mw.Components), Content: atomText{Type: "text", Text: text}})
 		updated = later(updated, mw.Starts)
 	}
 	if updated.IsZero() {
 		updated = p.Updated
 	}
-	f.Updated = atomTime(updated)
+	f.Updated = iso(updated)
 	b, err := xml.MarshalIndent(f, "", "  ")
 	if err != nil {
 		statusNotFound(w)
@@ -320,9 +317,7 @@ func (s *Server) statusBadge(w http.ResponseWriter, r *http.Request, name, compo
 		}
 		label, state = c.Title, c.Status
 	}
-	if utf8.RuneCountInString(label) > 40 {
-		label = string([]rune(label)[:39]) + "…"
-	}
+	label = shorten(label, 40)
 	v := &statusView{L: l}
 	public(w, r, "image/svg+xml; charset=utf-8", []byte(badgeLookOf(r.URL.Query()).svg(label, v.stateText(state), badgeColours[state])+"\n"), true)
 }

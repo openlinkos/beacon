@@ -400,9 +400,6 @@ func (l *shellLog) mark(body string) {
 	}
 }
 
-// input takes the bytes the agent typed.
-func (l *shellLog) input(p []byte) { l.inputBy(p, nil) }
-
 // inputBy takes the bytes by typed: the session's own user when nil, else a participant of a share.
 // Whoever enters the line at the prompt is who the command is by.
 func (l *shellLog) inputBy(p []byte, by *Actor) {

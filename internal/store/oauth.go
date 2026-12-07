@@ -1,8 +1,6 @@
 package store
 
 import (
-	"crypto/rand"
-	"encoding/base32"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -104,14 +102,6 @@ type Issued struct {
 type accessRecord struct {
 	Grant   string    `json:"grant"`
 	Expires time.Time `json:"expires"`
-}
-
-func newSecretWith(prefix string) (string, error) {
-	raw := make([]byte, secretBytes)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	return prefix + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)), nil
 }
 
 // decodeKey reads the JSON value at key into v, reporting whether there was one to read.
@@ -294,7 +284,7 @@ func deleteAccess(tx kv.Tx, match func(accessRecord) bool) (map[string]accessRec
 // (Issued), and forgotten on the way after that.
 func (s *Store) issue(tx kv.Tx, g *Grant, refresh bool) (Issued, error) {
 	now := s.now().UTC()
-	access, err := newSecretWith(AccessPrefix)
+	access, err := newSecret(AccessPrefix)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -303,7 +293,7 @@ func (s *Store) issue(tx kv.Tx, g *Grant, refresh bool) (Issued, error) {
 		out.AccessExpires = g.Expires
 	}
 	if refresh {
-		r, err := newSecretWith(RefreshPrefix)
+		r, err := newSecret(RefreshPrefix)
 		if err != nil {
 			return Issued{}, err
 		}
