@@ -44,7 +44,8 @@ type fakeAPI struct {
 
 	mu       sync.Mutex
 	requests []http.Header
-	watching chan struct{} // closed when a watch ends
+	watching chan struct{}     // closed when a watch ends
+	disk     map[string][]byte // the files of the containers the file manager browses (files_test.go)
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -77,6 +78,7 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		writeJSONBody(w, http.StatusOK, map[string]any{"kind": "Pod", "metadata": map[string]any{"name": "web-1", "namespace": "default"}})
 	})
 	mux.HandleFunc("/api/v1/namespaces/default/pods/web-1/exec", f.exec)
+	mux.HandleFunc("/api/v1/namespaces/default/pods/{pod}/exec", f.files) // files_test.go
 	// a service's page through the API server's proxy: whatever the service answers, as a page would
 	mux.HandleFunc("/api/v1/namespaces/default/services/web/proxy/", func(w http.ResponseWriter, _ *http.Request) {
 		h := w.Header()

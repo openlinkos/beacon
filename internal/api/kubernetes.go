@@ -3,10 +3,13 @@ package api
 import (
 	"errors"
 	"net/http"
+	"path"
 	"strings"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/kube"
+	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -22,7 +25,11 @@ var kubeRoutes = []string{
 	"PATCH /api/v1/kubernetes/clusters/{name}", "DELETE /api/v1/kubernetes/clusters/{name}",
 	"POST /api/v1/kubernetes/clusters/{name}/check", "GET /api/v1/kubernetes/clusters/{name}/kubeconfig",
 	"GET " + clusterProxyRoute, "POST " + clusterProxyRoute, "PUT " + clusterProxyRoute, "PATCH " + clusterProxyRoute, "DELETE " + clusterProxyRoute,
+	"GET " + podFilesRoute, "GET " + podFilesRoute + "/content", "PUT " + podFilesRoute + "/content",
 }
+
+// podFilesRoute is a pod's file manager (podFiles).
+const podFilesRoute = "/api/v1/kubernetes/clusters/{name}/pods/{namespace}/{pod}/files"
 
 // clusterProxyRoute is the console's way to the proxy (clusterProxy), as the API's description names it.
 const clusterProxyRoute = "/api/v1/kubernetes/clusters/{name}/proxy/{path}"
@@ -44,6 +51,9 @@ func (s *Server) registerKube(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/kubernetes/clusters/{name}/check", s.with(kubeUse, s.checkCluster))
 	mux.Handle("GET /api/v1/kubernetes/clusters/{name}/kubeconfig", s.withPrincipal(kubeUse, s.clusterKubeconfig))
 	mux.HandleFunc("/api/v1/kubernetes/clusters/{name}/proxy/{path...}", s.clusterProxy)
+	mux.Handle("GET "+podFilesRoute, s.withPrincipal("kubernetes:access", s.podFiles))
+	mux.Handle("GET "+podFilesRoute+"/content", s.withPrincipal("kubernetes:access", s.downloadPodFile))
+	mux.Handle("PUT "+podFilesRoute+"/content", s.withPrincipal("kubernetes:access", s.uploadPodFile))
 }
 
 // clusterProxy is the console's way to a cluster: the Kubernetes API's own paths and methods under
@@ -101,6 +111,103 @@ func (s *Server) clusterProxy(w http.ResponseWriter, r *http.Request) {
 		r.URL = &u
 	}
 	s.Kube.ServeConsole(w, r, c.Principal, name, rest)
+}
+
+// ---- a pod's files
+
+// podTarget is the container a file manager's request names, and who asks, with the agent run it says it
+// acts for; false when it answered already (the proxy off, a run that does not parse).
+func (s *Server) podTarget(w http.ResponseWriter, r *http.Request, p store.Principal) (kube.Container, sshgate.Actor, bool) {
+	if !s.kubeReady(w) {
+		return kube.Container{}, sshgate.Actor{}, false
+	}
+	who := bridge.ActorOf(p, viaOf(r))
+	run, reason, err := RunOf(r.Header)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+		return kube.Container{}, sshgate.Actor{}, false
+	}
+	who.Run, who.Reason = run, reason
+	return kube.Container{Cluster: r.PathValue("name"), Namespace: r.PathValue("namespace"), Pod: r.PathValue("pod"),
+		Container: r.URL.Query().Get("container")}, gateActor(who), true
+}
+
+// podFileError answers an error of a pod's file manager: Beacon's refusals as the proxy's, the cluster's,
+// the container's, and the channel's own (file.not_found, ssh.evidence_unavailable…).
+func (s *Server) podFileError(w http.ResponseWriter, err error) {
+	if status, code, ok := kube.Problem(err); ok {
+		writeError(w, status, code, err.Error())
+		return
+	}
+	if status, code, ok := gateProblem(err); ok {
+		writeError(w, status, code, err.Error())
+		return
+	}
+	s.kubeError(w, err)
+}
+
+// podFiles lists a directory of a pod's container (?container=, ?path=: none for its working
+// directory), by a command run in it through the proxy, recorded as kubectl's exec is.
+func (s *Server) podFiles(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	t, who, ok := s.podTarget(w, r, p)
+	if !ok {
+		return
+	}
+	l, err := s.Kube.ListPodFiles(r.Context(), who, p, t, r.URL.Query().Get("path"))
+	if err != nil {
+		s.podFileError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, l)
+}
+
+// downloadPodFile streams a file of a pod's container, for up to transferTime; an error before the first
+// byte is answered as JSON, and one after it ends the connection, so that a client is not left with part
+// of a file it takes for the whole.
+func (s *Server) downloadPodFile(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	t, who, ok := s.podTarget(w, r, p)
+	if !ok {
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(transferTime))
+	file := r.URL.Query().Get("path")
+	started := false
+	err := s.Kube.DownloadPodFile(r.Context(), who, p, t, file, func() {
+		started = true
+		h := w.Header()
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("Cache-Control", "no-store")
+		h.Set("Content-Security-Policy", kube.ConsoleCSP)
+		h.Set("Content-Disposition", `attachment; filename="`+strings.ReplaceAll(path.Base(file), `"`, "")+`"`)
+		w.WriteHeader(http.StatusOK)
+	}, w)
+	switch {
+	case err != nil && !started:
+		s.podFileError(w, err)
+	case err != nil:
+		panic(http.ErrAbortHandler)
+	}
+}
+
+// uploadPodFile writes the request's body, of the length it gives and at most kube.MaxPodUpload, to a file
+// of a pod's container, for up to transferTime.
+func (s *Server) uploadPodFile(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	t, who, ok := s.podTarget(w, r, p)
+	if !ok {
+		return
+	}
+	if r.ContentLength < 0 {
+		writeError(w, http.StatusLengthRequired, "bad_input", "an upload to a container gives its length (Content-Length)")
+		return
+	}
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(transferTime))
+	file := r.URL.Query().Get("path")
+	n, err := s.Kube.UploadPodFile(r.Context(), who, p, t, file, r.ContentLength, http.MaxBytesReader(w, r.Body, kube.MaxPodUpload))
+	if err != nil {
+		s.podFileError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": file, "bytes": n})
 }
 
 // kubeError maps the proxy's errors to HTTP answers.

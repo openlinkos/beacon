@@ -192,3 +192,69 @@ func TestClusterProxyRoute(t *testing.T) {
 		}
 	}
 }
+
+// TestPodFilesRoute: a pod's file manager takes a credential with kubernetes:access and a rule that gives
+// the cluster, runs its command through the proxy (here, a cluster that refuses the exec, whose refusal
+// comes back with a code of its own), and is on the record as the proxy's requests are.
+func TestPodFilesRoute(t *testing.T) {
+	e := testutil.New(t)
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"),
+		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	_, _ = rand.Read(key)
+	auth := &Auth{Store: e.Store}
+	svc, err := kube.New(kube.Deps{Store: e.Store, Gate: gate, Key: key, Auth: auth, Log: slog.Default(), LocalClusters: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cluster := newFakeCluster(t)
+	ca := "-----BEGIN CERTIFICATE-----\n" + base64.StdEncoding.EncodeToString(cluster.srv.Certificate().Raw) + "\n-----END CERTIFICATE-----\n"
+	if _, err := svc.Add(context.Background(), sshgate.Actor{Name: "beacon", Via: "cli"},
+		kube.ClusterInput{Name: "prod", Server: cluster.srv.URL, CA: ca, Token: custodied}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	(&Server{Bridge: e.Bridge, SSH: gate, Auth: auth, Log: slog.Default(), Kube: svc}).Register(mux)
+	c := client{t, httptest.NewServer(mux)}
+	t.Cleanup(c.srv.Close)
+	user := e.Token(t, "kubeuser", "kubernetes:access")
+	reader := e.Token(t, "reader", "status:read")
+	files := "/api/v1/kubernetes/clusters/prod/pods/default/web-1/files"
+
+	if code, out := c.do(http.MethodGet, files, reader, ""); code != 403 || out["code"] != "auth.scope" {
+		t.Fatalf("without kubernetes:access: %d %v", code, out)
+	}
+	if code, out := c.do(http.MethodGet, files+"?container=app", user, ""); code != 403 || out["code"] != "kube.forbidden" {
+		t.Fatalf("without a rule: %d %v", code, out)
+	}
+	if _, _, err := e.Store.SaveAccessRule(store.AccessRule{Name: "kubeuser on prod", Subjects: []store.Subject{{Kind: store.SubjectToken, Name: "kubeuser"}},
+		Clusters: store.MachineSelector{Names: []string{"prod"}}}, 0, "test", "cli", nil); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := c.do(http.MethodGet, files+"/content?path=relative", user, ""); code != 400 || out["code"] != "bad_input" {
+		t.Fatalf("a relative path: %d %v", code, out)
+	}
+	if code, out := c.do(http.MethodGet, files+"?container=app&path=/etc", user, ""); code != 400 || out["code"] != "kube.exec_refused" {
+		t.Fatalf("the cluster's refusal: %d %v", code, out)
+	}
+	if code, out := c.do(http.MethodPut, files+"/content?container=app&path=/tmp/x", user, "hello"); code != 400 || out["code"] != "kube.exec_refused" {
+		t.Fatalf("an upload the cluster refuses: %d %v", code, out)
+	}
+	r, query := cluster.last()
+	if r.Header.Get("Authorization") != "Bearer "+custodied || !strings.HasSuffix(r.URL.Path, "/pods/web-1/exec") ||
+		!strings.Contains(query, "container=app") || !strings.Contains(query, "stdin=true") || !strings.Contains(query, "%2Ftmp%2Fx") {
+		t.Fatalf("the cluster got %s?%s", r.URL.Path, query)
+	}
+	var records []store.AuditEntry
+	for _, a := range e.Store.AuditLog(1000) {
+		if a.Action == store.KubeRequestAction {
+			records = append(records, a)
+		}
+	}
+	if len(records) != 3 || records[0].Actor != "kubeuser" || records[0].Kube.Status != 400 || records[0].Kube.Subresource != "exec" {
+		t.Fatalf("the record: %+v", records)
+	}
+}

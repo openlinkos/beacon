@@ -375,14 +375,15 @@ function Appearance({ prefs, onChange, onClose }: { prefs: TerminalPrefs; onChan
   )
 }
 
-function size(n: number): string {
+// size says how many bytes, as the file managers show it (a machine's here, a pod's in cluster.tsx).
+export function size(n: number): string {
   if (n < 1024) return n + ' B'
   if (n < 1 << 20) return (n / 1024).toFixed(1) + ' KiB'
   if (n < 1 << 30) return (n / (1 << 20)).toFixed(1) + ' MiB'
   return (n / (1 << 30)).toFixed(1) + ' GiB'
 }
 
-function join(dir: string, name: string): string {
+export function join(dir: string, name: string): string {
   return (dir.endsWith('/') ? dir : dir + '/') + name
 }
 
@@ -393,9 +394,9 @@ function octal(mode: string): string {
   return n.toString(8).padStart(3, '0')
 }
 
-// putFile writes body to a file of a machine (PUT …/files/content) and reports how much went up; abort
-// stops it. It resolves when the machine has it, and rejects with what Beacon said.
-function putFile(url: string, body: Blob, progress: (sent: number) => void, signal: AbortSignal): Promise<void> {
+// putFile writes body to a file of a machine or a pod's container (PUT …/files/content) and reports how much went up; abort
+// stops it. It resolves when the file is written, and rejects with what Beacon said.
+export function putFile(url: string, body: Blob, progress: (sent: number) => void, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest()
     x.open('PUT', url)
