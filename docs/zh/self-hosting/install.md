@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-822f7e17
+sourceHash: sha256-29720956
 ---
 
 # 装在服务器上
@@ -84,7 +84,7 @@ sudo ./install.sh
 最后应该看到这样的输出：
 
 ```
-Validating with the images of v0.3.0-rc.56 …
+Validating with the images of v0.3.0-rc.57 …
 Waiting for Beacon …
 Waiting for all containers to be healthy …
 
