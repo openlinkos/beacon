@@ -191,7 +191,9 @@ func TestMachineSSHCheckStopsAtDeadlineWithoutClosingConnector(t *testing.T) {
 		out SSHCheck
 		err error
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
+	// long enough for the check's audit entry and access re-read before it dials, on a busy runner with
+	// -race and one read connection; the connector below never answers, so it ends at this deadline
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	done := make(chan attempt, 1)
 	go func() {
