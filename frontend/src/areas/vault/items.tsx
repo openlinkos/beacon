@@ -20,6 +20,8 @@ import { GrantsPanel } from './grants'
 import { lockVault, lockedBy, useLock } from './lock'
 import { ColouredPassword, ItemIcon, canEdit, canManage, canSeeSecrets, hostOf, itemTypes, nameTree, permissionLabels, placeOf, subtitle, typeOf, useManagesVault, usePassword } from './shared'
 import type { Collection, Folder, Item, ItemType, Passkey, TOTPCode, TreeNode } from './shared'
+import { readSort, sortItems, writeSort } from './sort'
+import type { ListSort, SortKey } from './sort'
 
 const filterKeys = ['type', 'folder', 'collection', 'favourite', 'trash', 'q'] as const
 
@@ -88,7 +90,9 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
   }, [search]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const editable = (collections.data?.collections ?? []).filter(c => canEdit(c.permission))
-  const list = items.data?.items ?? []
+  const [sort, setSort] = useState<ListSort>(readSort)
+  const list = useMemo(() => sortItems(items.data?.items ?? [], sort, item => placeOf(t, item, collections.data?.collections ?? [])),
+    [items.data, collections.data, sort, t])
   const [chosen, setChosen] = useState<Set<string>>(new Set())
   const [bulkDialog, setBulkDialog] = useState<'' | 'folder' | 'collections'>('')
   const [confirm, confirmDialog] = useConfirm()
@@ -195,6 +199,7 @@ export function ItemsPage({ selected, query }: { selected?: string; query: URLSe
                 )
                 : <small className="muted-text">{heading} · {list.length}</small>}
             </div>
+            {list.length > 1 && <SortColumns sort={sort} onSort={next => { setSort(next); writeSort(next) }} />}
           </div>
           {items.loading && <SkeletonRows rows={8} />}
           {items.error && <p className="operation-error">{errorText(items.error)}</p>}
@@ -421,14 +426,52 @@ function writeCollapsed(ids: Set<string>) {
   }
 }
 
+// ---- the list's columns, each sorting it (sort.ts)
+
+const sortColumns: { key: SortKey; label: string; first: 'asc' | 'desc' }[] = [
+  { key: 'name', label: msg('Name'), first: 'asc' },
+  { key: 'where', label: msg('Where'), first: 'asc' },
+  { key: 'edited', label: msg('Last edited'), first: 'desc' },
+]
+
+// SortColumns heads the list's columns: choosing one sorts by it, choosing it again turns the order round.
+function SortColumns({ sort, onSort }: { sort: ListSort; onSort: (s: ListSort) => void }) {
+  const { t } = useI18n()
+  return (
+    <div className="vault-list-columns" role="group" aria-label={t('Sort the list')}>
+      {sortColumns.map(c => {
+        const on = sort.key === c.key
+        const next: ListSort = on ? { key: c.key, dir: sort.dir === 'asc' ? 'desc' : 'asc' } : { key: c.key, dir: c.first }
+        const column = t(c.label)
+        const label = !on ? t('Sort by {column}', { column }) : sort.dir === 'asc' ? t('{column}, ascending', { column }) : t('{column}, descending', { column })
+        return (
+          <button key={c.key} type="button" className={'vault-sort vault-sort-' + c.key} aria-pressed={on} onClick={() => onSort(next)}
+            aria-label={label} title={label}>
+            <span>{column}</span>
+            {on && <Icon name={sort.dir === 'asc' ? 'arrow-up' : 'arrow-down'} size="xs" />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+// shortDate is when an item was last edited, as a column shows it: the day this year, the month before.
+function shortDate(language: string, iso: string): string {
+  const d = new Date(iso)
+  const thisYear = d.getFullYear() === new Date().getFullYear()
+  return new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en-GB', thisYear ? { day: 'numeric', month: 'short' } : { month: 'short', year: 'numeric' }).format(d)
+}
+
 // ---- list rows, with quick copy
 
 // ItemRow is an item in a list; with onPick, a box to choose it for an action on several items; with
-// collections, where it lives (My vault or its collections), as Bitwarden's list shows it.
+// collections, the list's columns: where it lives (My vault or its collections), as Bitwarden's list
+// shows it, and when it was last edited.
 export function ItemRow({ item, active, onOpen, picked, onPick, collections }: {
   item: Item; active: boolean; onOpen: () => void; picked?: boolean; onPick?: (on: boolean) => void; collections?: Collection[]
 }) {
-  const { t } = useI18n()
+  const { t, language, format } = useI18n()
   const [unlock, passwordDialog] = usePassword()
   const sub = subtitle(item)
   const place = collections && placeOf(t, item, collections)
@@ -454,14 +497,15 @@ export function ItemRow({ item, active, onOpen, picked, onPick, collections }: {
   }
 
   return (
-    <li className="vault-row" aria-current={active ? 'true' : undefined} data-picked={picked ? 'true' : undefined}>
+    <li className="vault-row" aria-current={active ? 'true' : undefined} data-picked={picked ? 'true' : undefined} data-columns={collections ? 'true' : undefined}>
       {onPick && <input type="checkbox" className="vault-row-pick" checked={!!picked} aria-label={t('Select {name}', { name: item.name })} onChange={e => onPick(e.target.checked)} />}
       <button type="button" className="vault-row-main" onClick={onOpen}>
         <ItemIcon item={item} />
         <span className="vault-row-text">
           <strong>
-            {item.name}
+            <span>{item.name}</span>
             {item.favourite && <Icon name="star" size="xs" className="vault-star" />}
+            {(item.attachments?.length ?? 0) > 0 && <Icon name="paperclip" size="xs" className="vault-shared" />}
           </strong>
           {(sub || place) && (
             <small>
@@ -470,7 +514,14 @@ export function ItemRow({ item, active, onOpen, picked, onPick, collections }: {
             </small>
           )}
         </span>
-        {(item.attachments?.length ?? 0) > 0 && <Icon name="paperclip" size="xs" className="vault-shared" />}
+        {collections && (
+          <>
+            <span className="vault-row-where">{place && <><Icon name={item.owner ? 'user' : 'layers'} size="xs" /><span>{place}</span></>}</span>
+            <time className="vault-row-when" dateTime={item.updated_at} title={t('Changed {when} by {who}', { when: format.dateTime(item.updated_at), who: item.updated_by || '–' })}>
+              {shortDate(language, item.updated_at)}
+            </time>
+          </>
+        )}
       </button>
       <span className="vault-row-actions">
         {item.summary.username && (

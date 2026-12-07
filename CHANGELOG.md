@@ -7,6 +7,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 #### Added and changed
 
 - The vault's collections nest by name, as Bitwarden's do: `Ops/Databases` sits under `Ops` in the items' filters, which fold as the folders do, and choosing `Ops` lists the items of the collections under it too, those you are in. Each keeps its own members and permissions. Renaming `Ops` offers to rename the collections under it that you manage, each recorded. New: `nested=true` on `GET /api/v1/vault/items` and `rename_nested` on `PATCH /api/v1/vault/collections/{id}` ([Personal vault and collections](https://beacon.openlinkos.com/guide/vault#sharing)).
+- The vault's list of items sorts by its columns, as Bitwarden's web vault does: name, where it lives (**My vault** or its collections) and when it was last edited, each with a column of its own on a wide screen; a second click turns the order round, and the browser remembers the choice. Ticking items, **Select all** and the actions on them work as before, in the order shown.
 
 ## 0.3.0
 
