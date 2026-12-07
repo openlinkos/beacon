@@ -853,7 +853,18 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"{failed} of {count} machines were not changed: {why}":                                                "{count} 台机器中有 {failed} 台没有修改：{why}",
 	"Each machine is checked and recorded as its own change: a core machine is changed only by an owner.": "每台机器都单独检查、单独记录：核心机器只有所有者能修改。",
 	"%s removed %d machines: %s":                                                                          "%s 移除了 %d 台机器：%s",
-	"%s changed the groups or labels of %d machines: %s":                                                  "%s 修改了 %d 台机器的分组或标签：%s",
+	"%s changed %d machines: %s":                                                                          "%s 修改了 %d 台机器：%s",
+
+	// Accounts and the note of several machines at once
+	"Accounts of {count} machines": "{count} 台机器的账号",
+	"Note of {count} machines":     "{count} 台机器的备注",
+	"Give them an account":         "给它们添加账号",
+	"Take an account away":         "去掉一个账号",
+	"Give them a note":             "给它们写备注",
+	"Clear their notes":            "清空它们的备注",
+	"A machine that has the account already keeps it as it is. Each machine must have the account and trust Beacon's certificate authority for it: What the machine needs, on its page, says how.": "已有这个账号的机器保持原样。每台机器上都要有这个账号，并为它信任 Beacon 的证书颁发机构：机器页面上的「机器需要的设置」会说明怎么做。",
+	"A machine keeps at least one account; when its default goes, the first account left is its default.":                                                                                          "每台机器至少保留一个账号；去掉默认账号后，剩下的第一个账号成为默认账号。",
+	"Each machine is checked and recorded as its own change: a core machine is changed only by an owner, and accounts only by a person.":                                                           "每台机器都单独检查、单独记录：核心机器只有所有者能修改，账号只有人能修改。",
 
 	// A session's page: each command's output
 	"Output of {command}": "{command} 的输出",

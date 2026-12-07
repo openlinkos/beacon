@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-622d6dee
+sourceHash: sha256-65a8000b
 ---
 
 # REST API
@@ -207,7 +207,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `POST /api/v1/machines/{name}/setup` | `machines:write`，且必须是人 | `{username, password \| private_key, passphrase?, sudo_password?}`：登录一次，核对固定的主机密钥，以 root 身份执行机器需要的命令，再检查 SSH；登录信息不会保存（[添加机器](../guide/machines.md#add-a-machine)） |
 | `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、经由哪些规则 |
 | `POST /api/v1/machines/import` | `machines:write`，并能访问全部机器 | 一个 CSV 机器文件（请求体本身，`text/csv`，或 `{"csv": "..."}`）：每一行按添加机器时的规则检查；带 `?commit=true` 时添加没有问题的行，每台固定主机密钥。`{"rows": [...]}` 把预览返回的行发回来（[从文件导入机器](../guide/machines.md#import-machines)）；文件不是机器的 CSV 时返回 `import.bad_file` |
-| `POST /api/v1/machines/bulk` | `machines:write`，并能访问全部机器 | 对多台机器（`machines`，最多 500 台）做同一项修改：放入分组或移出分组（`add_groups`、`remove_groups`），添加或去掉标签（`set_labels`、`remove_labels`；其他标签不变），或者移除它们（`remove`，单独使用）。每台机器都和单独修改一台时一样检查、一样记录（它的设置多一个新版本和一条审计记录，或者一条移除记录；核心机器只有所有者能改）；被拒绝或期间被别人改过的机器（`machine.changed`）在自己的结果里说明，其余照常进行。`results`：每台机器的 `ok`、`changed`（本来就是这样的机器保持不变）、`error` 和 `code`。分组不存在时返回 `group.not_found` |
+| `POST /api/v1/machines/bulk` | `machines:write`，并能访问全部机器 | 对多台机器（`machines`，最多 500 台）做同一项修改：放入分组或移出分组（`add_groups`、`remove_groups`），添加或去掉标签（`set_labels`、`remove_labels`；其他标签不变），添加或去掉账号（`add_accounts`，每个是 `{name, note}`，机器已有的账号保持原样；`remove_accounts` 按名称去掉，每台机器至少保留一个账号，去掉默认账号后剩下的第一个成为默认账号），设置它们的备注（`note`；`""` 表示清空），或者移除它们（`remove`，单独使用）。每台机器都和单独修改一台时一样检查、一样记录（它的设置多一个新版本和一条审计记录，或者一条移除记录；核心机器只有所有者能改，账号只有人能改）；被拒绝或期间被别人改过的机器（`machine.changed`）在自己的结果里说明，其余照常进行。`results`：每台机器的 `ok`、`changed`（本来就是这样的机器保持不变）、`error` 和 `code`。分组不存在时返回 `group.not_found` |
 | `PUT /api/v1/machines/{name}/favourite`、`DELETE /api/v1/machines/{name}/favourite` | `status:read` 或 `machines:ssh`，并且是人 | 给自己收藏这台机器，或取消收藏；列表里标为 `favourite`，`?state=favourite` 只留下收藏的。只是偏好，不给任何权限 |
 | `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器的某个账号（`account`；不填则用规则允许的默认账号），在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr。每次运行都是一次记录在案的会话，并留下命令记录。在 Telnet 设备上，Beacon 先登录，再在设备提示符处逐行输入命令，返回这些行打印的内容，去掉回显和提示符；`exit_code` 是 null，并带 `note`，`cwd` 和 `stdin` 会被拒绝 |
 | `POST /api/v1/machines/{name}/search` | `machines:ssh` | 在指定的物理项目目录按字面、区分大小写搜索文本。返回路径、行号、摘录、完整性和会话 ID |

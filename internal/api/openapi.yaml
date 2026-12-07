@@ -6376,7 +6376,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Change several machines at once
-      description: "Scope: machines:write, with access to all machines. One change to each machine named, in turn: put them in groups or take them out (add_groups, remove_groups), give or take labels (set_labels, remove_labels; their other labels stay), or remove them (remove, alone). Each machine is checked exactly as the change to one machine is (only an owner changes a core machine) and recorded as its own: a new version of its settings with its audit entry, or its removal's; one refused, or changed by someone else meanwhile (machine.changed), says why in its result while the others go on. A machine already as asked is left as it is. The alert chat hears of the change once. group.not_found for a group that is none."
+      description: "Scope: machines:write, with access to all machines. One change to each machine named, in turn: put them in groups or take them out (add_groups, remove_groups), give or take labels (set_labels, remove_labels; their other labels stay), give or take accounts (add_accounts, each with a note, an account a machine has already staying as it is; remove_accounts, a machine keeping at least one, the first left its default when its default goes), set their note (note; empty clears it), or remove them (remove, alone). Each machine is checked exactly as the change to one machine is (only an owner changes a core machine, and only a person its accounts) and recorded as its own: a new version of its settings with its audit entry, or its removal's; one refused, or changed by someone else meanwhile (machine.changed), says why in its result while the others go on. A machine already as asked is left as it is. The alert chat hears of the change once. group.not_found for a group that is none."
       requestBody:
         required: true
         content:
@@ -6391,6 +6391,9 @@ paths:
                 remove_groups: {type: array, items: {type: string}}
                 set_labels: {type: object, additionalProperties: {type: string}}
                 remove_labels: {type: array, items: {type: string}, description: Label keys}
+                add_accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}}
+                remove_accounts: {type: array, items: {type: string}, description: Account names}
+                note: {type: string, description: The note each machine is to have; empty clears it}
                 remove: {type: boolean}
       responses:
         "200":

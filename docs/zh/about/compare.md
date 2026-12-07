@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-498c97f6
+sourceHash: sha256-30efcc0a
 ---
 
 # 与同类产品对比
@@ -144,7 +144,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | 标签 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 一台机器多个账号 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 连通性测试 | 是 | 在机器页面检测一台，或在表格里勾选多台一次检测，每个结果附一句说明；Beacon 还大约每五分钟检查每台机器，保存最近一次的结果和时间，显示在**连通性**列里，并可筛选，就像 JumpServer 的资产列表那样（[检查机器 SSH](../guide/machines.md#check-machine-ssh)） |
-| 批量操作资产 | 是 | 在表格里勾选的机器可以一起放入或移出分组、添加或去掉标签、移除，或各开一个终端标签页；一次调用完成，每台机器单独检查、单独记录（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
+| 批量操作资产 | 是 | 在表格里勾选的机器可以一起放入或移出分组、添加或去掉标签或账号、设置或清空备注、移除，或各开一个终端标签页；一次调用完成，每台机器单独检查、单独记录（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
 | 跳板机直接连不到的网络里的机器 | 是 | 网关：Beacon 能连上的一台机器像 `ssh -J` 一样为同一网络中的其他机器转接 SSH，这一跳用 Beacon 自己的证书，只需要对目标机器的访问；只有一跳，不能串联（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。或者每台机器各自用 `ssh -R` 连出来（[NAT 后面的机器](../guide/machines.md#machines-behind-nat)） |
 | 从文件批量导入机器 | 是 | CSV 文件，添加之前先逐行检查；在控制台、用 `beacon machine import` 和通过 REST（[从文件导入机器](../guide/machines.md#import-machines)） |
 | 组织：各有自己的机器和人员 | 否 | 一个 Beacon 只有一个团队 |

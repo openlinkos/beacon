@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Added and changed
+
+- The bar over the machines chosen on **Machines** gives them an account with its note or takes one away (**Accounts**), and sets or clears their note (**Note**), as JumpServer's asset list edits accounts and comments in bulk. Each machine is checked as its own edit is (a core machine only by an owner, accounts only by a person) and recorded as its own version and audit entry; a machine that has the account keeps it as it is, and one is never left without an account. `POST /api/v1/machines/bulk` and MCP's `save_machine` with `machines` take `add_accounts`, `remove_accounts` and `note`. The chat says that someone changed so many machines, whatever the change.
+
 ## 0.3.0
 
 ### rc.57 (2026-12-07)

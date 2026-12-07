@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8f5743fe
+sourceHash: sha256-c6a77355
 ---
 
 # MCP 工具
@@ -121,7 +121,7 @@ Beacon 检测的内容（[检测一个服务](../guide/monitoring.md)），以�
 | `edit_file` | `machines:ssh` | 替换文本文件里一段完全一致的文本（`machine`、`path`、`old_string`、`new_string`、`replace_all`）。没设 `replace_all` 时，`old_string` 必须只出现一次；期间文件变过则拒绝，不会覆盖 |
 | `list_sessions` | `status:read` 或 `machines:ssh` | 通过 SSH 通道和工具产生的会话，新的在前（`machine`、`agent`、`state` 为 live 或 ended、`limit`，默认 50）。Beacon 先按凭据的机器范围筛选，再应用条数限制。仅有 `status:read` 权限时返回会话元数据 |
 | `get_session` | `sessions:read` 或 `machines:ssh` | 查询可见会话（`id`），包括已保留的命令输出、可用的交互命令与退出状态及其在录像中的 `offset`，或会话元数据。`page` 字段指向控制台登录入口。给 `command`（命令记录的序号，即 `get_timeline` 给出的；有 `kubernetes:access` 也能读 Pod 里的）时，返回会话记录和 `command_output`：这条命令去掉终端控制码的输出，每次 `offset` 起 `limit` 个字符（默认 30,000，最多 200,000；`next_offset` 接着读），命令的标准错误用 `stream` `stderr`，与 `GET /api/v1/commands/{seq}/output` 相同。给 `transfer`（文件传输的序号）时，返回会话记录和 `file_diff`：文件修改前后的 SHA-256 及统一格式的差异，与 `GET /api/v1/file-transfers/{id}/diff` 相同。此时可以不给 `id` |
-| `save_machine` | `machines:write` | 添加一台机器（`name`、`address`，可选 `user`、`accounts`、`platform`、`labels`、`groups`、`databases`、`critical`、`note`、`replace`；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在网关网络中的地址；Telnet 设备用 `protocol: telnet`，它的登录信息由人在控制台或用 `beacon machine login` 交给 Beacon）并固定它的主机密钥：结果里的 `setup` 说明机器上需要做什么。不给 `address` 时修改已有的机器；不填的字段保持原样，`gateway` 修改它的线路（`""` 表示不经网关），`if_version` 防止覆盖较新的设置；协议只有带 `replace` 重新添加机器时才会改变。修改机器都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（[修改机器](permissions.md#changing-machines)、[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。用 `machines` 代替 `name` 时一次修改多台（最多 500 台）：`add_groups`、`remove_groups`、`set_labels`（其他标签不变）和 `remove_labels`，每台机器单独检查、单独记录，`results` 给出每台的 `ok`、`changed`、`error` 和 `code`，与 `POST /api/v1/machines/bulk` 相同 |
+| `save_machine` | `machines:write` | 添加一台机器（`name`、`address`，可选 `user`、`accounts`、`platform`、`labels`、`groups`、`databases`、`critical`、`note`、`replace`；NAT 后面的机器用 `address: connector`，带上 `connector_key`，可选 `host_key`；Beacon 到不了的网络中的机器用 `gateway`，`address` 填它在网关网络中的地址；Telnet 设备用 `protocol: telnet`，它的登录信息由人在控制台或用 `beacon machine login` 交给 Beacon）并固定它的主机密钥：结果里的 `setup` 说明机器上需要做什么。不给 `address` 时修改已有的机器；不填的字段保持原样，`gateway` 修改它的线路（`""` 表示不经网关），`if_version` 防止覆盖较新的设置；协议只有带 `replace` 重新添加机器时才会改变。修改机器都需要能访问全部机器；核心机器、`critical` 标记或核心网关需要 owner，`beacon` 以外的账号需要人（[修改机器](permissions.md#changing-machines)、[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。用 `machines` 代替 `name` 时一次修改多台（最多 500 台）：`add_groups`、`remove_groups`、`set_labels`（其他标签不变）、`remove_labels`、`add_accounts`（每个是 `{name, note}`；只有人能改账号）、`remove_accounts` 和 `note`（`""` 表示清空），每台机器单独检查、单独记录，`results` 给出每台的 `ok`、`changed`、`error` 和 `code`，与 `POST /api/v1/machines/bulk` 相同 |
 | `remove_machine` | `machines:write` | 移除一台机器（`name`）；它的会话记录保留。其他机器还经它作为网关时，要等它们不再用它才能移除。用 `names` 时一次移除多台，每台单独检查、单独记录：`results` 说明每台的结果，`ok` 表示是否全部移除 |
 
 首次设置 Agent 时，用 `run_command` 执行 `hostname`，确认命令执行成功并查看该会话。
