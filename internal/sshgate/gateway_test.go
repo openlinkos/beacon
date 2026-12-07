@@ -206,7 +206,7 @@ func TestGatewayAddAndReach(t *testing.T) {
 	}
 
 	// Check SSH, hop by hop
-	if c, err := e.g.CheckSSH(ctx, agent, "db-1", ""); err != nil || c.Status != SSHCheckReady || c.Route != "gateway" || c.Gateway != "edge-gw" {
+	if c, err := e.g.CheckSSH(ctx, agent, "db-1", "", ""); err != nil || c.Status != SSHCheckReady || c.Route != "gateway" || c.Gateway != "edge-gw" {
 		t.Errorf("Check SSH through the gateway: %+v %v", c, err)
 	}
 
@@ -274,7 +274,7 @@ func TestGatewayHops(t *testing.T) {
 	}
 	check := func(want SSHCheckStatus) {
 		t.Helper()
-		if c, err := e.g.CheckSSH(ctx, agent, "db-1", ""); err != nil || c.Status != want || c.Route != "gateway" {
+		if c, err := e.g.CheckSSH(ctx, agent, "db-1", "", ""); err != nil || c.Status != want || c.Route != "gateway" {
 			t.Errorf("Check SSH: %+v %v, want %s", c, err, want)
 		}
 	}

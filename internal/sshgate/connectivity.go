@@ -40,22 +40,94 @@ var ErrSSHCheckUnavailable = errors.New("could not prepare or audit the machine 
 var errCheckHostKey = errors.New("the machine presented a different host key")
 
 // SSHCheck reports a point-in-time attempt by Beacon. Ready means the pinned key matched and
-// the machine accepted Beacon's certificate; on a Telnet device, that it answered (telnet.go). The
-// check never asks the machine to open a session. Route is direct, connector or gateway; Gateway names
-// the machine's gateway on the last.
+// the machine accepted Beacon's certificate for Account; on a Telnet device, that it answered
+// (telnet.go). The check never asks the machine to open a session. Route is direct, connector or
+// gateway; Gateway names the machine's gateway on the last. Accounts, when every account was checked,
+// holds each one's check, this one's first.
 type SSHCheck struct {
 	ID        string         `json:"check_id"`
 	Machine   string         `json:"machine"`
+	Account   string         `json:"account"`
 	Route     string         `json:"route"`
 	Gateway   string         `json:"gateway,omitempty"`
 	Status    SSHCheckStatus `json:"status"`
 	CheckedAt time.Time      `json:"checked_at"`
+	Accounts  []SSHCheck     `json:"accounts,omitempty"`
 }
 
-// CheckSSH checks a single enrolled machine through the ordinary SSH authorization and pause
-// policy. A nonempty registration binds the console form to the page that offered the check.
-func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration string) (SSHCheck, error) {
+// CheckSSH checks a single enrolled machine as account (none: the default the caller may use) through
+// the ordinary SSH authorization and pause policy. A nonempty registration binds the console form to the
+// page that offered the check.
+func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration, account string) (SSHCheck, error) {
+	result, err := g.checkSSH(ctx, who, machine, registration, account)
+	if err != nil {
+		return SSHCheck{}, err
+	}
+	g.echo.queue(who.Name, machine, g.checkWords(result))
+	return result, nil
+}
+
+// CheckSSHAccounts checks machine as each of its accounts who may use, one after another (a connector
+// takes one check at a time), and answers the first, the default the caller may use, with every
+// account's check in Accounts. A Telnet device, which Beacon does not sign in to for a check, is checked
+// once. The chat hears of them once.
+func (g *Gate) CheckSSHAccounts(ctx context.Context, who Actor, machine string) (SSHCheck, error) {
 	m, err := g.admitAny(who, machine, "")
+	if err != nil {
+		return SSHCheck{}, err
+	}
+	accounts := []string{m.User}
+	for _, a := range m.AccountNames() {
+		if _, err := g.admitAny(who, machine, a); err == nil && a != m.User && !m.Telnet() {
+			accounts = append(accounts, a)
+		}
+	}
+	checks := make([]SSHCheck, 0, len(accounts))
+	ready := 0
+	for _, a := range accounts {
+		c, err := g.checkSSH(ctx, who, machine, "", a)
+		if err != nil {
+			return SSHCheck{}, err
+		}
+		if c.Status == SSHCheckReady {
+			ready++
+		}
+		checks = append(checks, c)
+	}
+	out := checks[0]
+	out.Accounts = checks
+	text := g.checkWords(out)
+	switch {
+	case len(accounts) > 1 && ready == len(accounts):
+		text = i18n.T(g.lang(), "verified the machine's host key and SSH certificate login as each of its %d accounts", len(accounts))
+	case len(accounts) > 1:
+		text = i18n.T(g.lang(), "could not verify machine SSH as %d of its %d accounts", len(accounts)-ready, len(accounts))
+	}
+	g.echo.queue(who.Name, machine, text)
+	return out, nil
+}
+
+// checkWords is what the chat hears of a check.
+func (g *Gate) checkWords(c SSHCheck) string {
+	telnet := false
+	if m, ok := g.d.Store.Machine(c.Machine); ok {
+		telnet = m.Telnet()
+	}
+	switch {
+	case telnet && c.Status == SSHCheckReady:
+		return i18n.T(g.lang(), "reached the Telnet device, which answered")
+	case telnet:
+		return i18n.T(g.lang(), "could not reach the Telnet device")
+	case c.Status == SSHCheckReady:
+		return i18n.T(g.lang(), "verified the machine's host key and SSH certificate login")
+	}
+	return i18n.T(g.lang(), "could not verify machine SSH")
+}
+
+// checkSSH is CheckSSH without telling the chat: the check, audited before and after, and kept as the
+// account's connectivity.
+func (g *Gate) checkSSH(ctx context.Context, who Actor, machine, registration, account string) (SSHCheck, error) {
+	m, err := g.admitAny(who, machine, account)
 	if err != nil {
 		return SSHCheck{}, err
 	}
@@ -65,8 +137,8 @@ func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration st
 	if err := g.requireLeader(); err != nil {
 		return SSHCheck{}, err
 	}
-	result := SSHCheck{ID: newID(g.now()), Machine: m.Name, Route: m.Route(), Gateway: m.Gateway}
-	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_ssh_check", Target: m.Name, Detail: result.ID + " started"}
+	result := SSHCheck{ID: newID(g.now()), Machine: m.Name, Account: m.User, Route: m.Route(), Gateway: m.Gateway}
+	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_ssh_check", Target: m.Name, Detail: result.ID + " started as " + m.User}
 	if err := g.d.Store.Audit(audit); err != nil {
 		return SSHCheck{}, ErrSSHCheckUnavailable
 	}
@@ -90,7 +162,7 @@ func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration st
 		result.Status = sshCheckInterrupted
 	}
 	result.CheckedAt = g.now().UTC()
-	audit.Detail = result.ID + " " + string(result.Status)
+	audit.Detail = result.ID + " " + string(result.Status) + " as " + m.User
 	if auditErr := g.d.Store.Audit(audit); auditErr != nil {
 		return SSHCheck{}, ErrSSHCheckUnavailable
 	}
@@ -101,16 +173,6 @@ func (g *Gate) CheckSSH(ctx context.Context, who Actor, machine, registration st
 		return SSHCheck{}, ErrSSHCheckUnavailable
 	}
 	g.keepConnectivity(m, result.Status)
-	text := i18n.T(g.lang(), "could not verify machine SSH")
-	switch {
-	case m.Telnet() && result.Status == SSHCheckReady:
-		text = i18n.T(g.lang(), "reached the Telnet device, which answered")
-	case m.Telnet():
-		text = i18n.T(g.lang(), "could not reach the Telnet device")
-	case result.Status == SSHCheckReady:
-		text = i18n.T(g.lang(), "verified the machine's host key and SSH certificate login")
-	}
-	g.echo.queue(who.Name, m.Name, text)
 	return result, nil
 }
 
@@ -258,12 +320,14 @@ func checkTimeout(ctx context.Context, err error, fallback SSHCheckStatus) SSHCh
 	return fallback
 }
 
-// Connectivity is a machine's last check of its SSH, by Beacon on its schedule or by someone's Check SSH,
-// as JumpServer's connectivity column has it: its status, as Check SSH answers it (ready, or where it
-// stopped), and when. A Telnet device's is whether it answered.
+// Connectivity is a check of a machine's SSH, by Beacon on its schedule or by someone's Check SSH, as
+// JumpServer's connectivity column has it: its status, as Check SSH answers it (ready, or where it
+// stopped), when, and as which account. A Telnet device's is whether it answered. A machine's is its
+// default account's last check, or its latest of any account until the default is checked.
 type Connectivity struct {
 	Status    SSHCheckStatus `json:"status"`
 	CheckedAt time.Time      `json:"checked_at"`
+	Account   string         `json:"account,omitempty"`
 }
 
 // ValidConnectivity reports whether want is a filter of connectivity: ok (its last check found it
@@ -285,29 +349,54 @@ func (v MachineView) ConnectivityIs(want string) bool {
 	return true
 }
 
-// connectivityOf is a machine's last check as the store keeps it; nil when it was never checked.
-func connectivityOf(c store.MachineConnectivity, ok bool) *Connectivity {
-	if !ok {
-		return nil
+// withConnectivity gives v its checks as the store keeps them (c; checked false when never checked): the
+// machine's (Connectivity), each account's last, and with history each account's runs of the same
+// outcome, oldest first.
+func withConnectivity(v *MachineView, c store.MachineConnectivity, checked, history bool) {
+	if !checked {
+		return
 	}
-	return &Connectivity{Status: SSHCheckStatus(c.Status), CheckedAt: c.CheckedAt}
+	var latest *Connectivity
+	for i, a := range v.Accounts {
+		run, ok := c.Last(a.Name)
+		if !ok {
+			continue
+		}
+		a.Connectivity = &Connectivity{Status: SSHCheckStatus(run.Status), CheckedAt: run.To, Account: a.Name}
+		if history {
+			a.History = c.Accounts[a.Name]
+		}
+		if latest == nil || run.To.After(latest.CheckedAt) {
+			latest = a.Connectivity
+		}
+		if a.Name == v.User {
+			v.Connectivity = a.Connectivity
+		}
+		v.Accounts[i] = a
+	}
+	switch {
+	case v.Connectivity == nil && latest != nil:
+		v.Connectivity = latest
+	case v.Connectivity == nil && c.Status != "": // kept before checks were kept by account
+		v.Connectivity = &Connectivity{Status: SSHCheckStatus(c.Status), CheckedAt: c.CheckedAt}
+	}
 }
 
-// keepConnectivity keeps status as m's last check, and logs a change of it.
+// keepConnectivity keeps status as the last check of m as its account (m.User), and logs a change of it.
 func (g *Gate) keepConnectivity(m store.Machine, status SSHCheckStatus) {
-	was, err := g.d.Store.SetMachineConnectivity(m.Name, store.MachineConnectivity{Status: string(status), CheckedAt: g.now().UTC(),
-		Registration: m.Registration()})
+	was, checked, err := g.d.Store.SetMachineConnectivity(m.Name, m.Registration(), m.User, string(status), g.now().UTC())
 	switch {
 	case err != nil:
-		g.d.Log.Warn("a machine's connectivity was not kept", "machine", m.Name, "err", err)
-	case was.Status != "" && was.Status != string(status):
-		g.d.Log.Info("a machine's connectivity changed", "machine", m.Name, "was", was.Status, "now", string(status))
+		g.d.Log.Warn("a machine's connectivity was not kept", "machine", m.Name, "account", m.User, "err", err)
+	case checked && was.Status != string(status):
+		g.d.Log.Info("a machine's connectivity changed", "machine", m.Name, "account", m.User, "was", was.Status, "now", string(status))
 	}
 }
 
 // How Beacon checks every machine on its own: every ssh.connectivity_check (connectivityDefault unless
 // set; never when off), give or take a fifth of it up to a minute, the first connectivityFirst after it
-// takes the channel, connectivityAtOnce machines at a time.
+// takes the channel, connectivityAtOnce machines at a time; as each machine's default account, or as each
+// of its accounts when ssh.connectivity_accounts says all.
 const (
 	connectivityDefault = 5 * time.Minute
 	connectivityFirst   = time.Minute
@@ -337,14 +426,17 @@ func (g *Gate) watchConnectivity(ctx context.Context) {
 	}
 }
 
-// CheckConnectivity checks every machine as Check SSH does, connectivityAtOnce at a time, and keeps each
-// one's outcome as its connectivity. Like Check SSH it opens no session: it shows that the machine
-// answers with its pinned host key and accepts Beacon's certificate for its default account. Nothing is
-// checked while the channel is paused or on a standby, and what was kept stays.
+// CheckConnectivity checks every machine as Check SSH does, connectivityAtOnce machines at a time, and
+// keeps each outcome as its account's connectivity. Like Check SSH it opens no session: it shows that the
+// machine answers with its pinned host key and accepts Beacon's certificate for its default account, or
+// for each of its accounts in turn when ssh.connectivity_accounts says all (each a sign-in in its sshd
+// log; a Telnet device, which a check does not sign in to, is checked once). Nothing is checked while the
+// channel is paused or on a standby, and what was kept stays.
 func (g *Gate) CheckConnectivity(ctx context.Context) {
 	if g == nil {
 		return
 	}
+	all := g.connectivityAll()
 	var wg sync.WaitGroup
 	slots := make(chan struct{}, connectivityAtOnce)
 	for _, m := range g.d.Store.Machines() {
@@ -355,12 +447,20 @@ func (g *Gate) CheckConnectivity(ctx context.Context) {
 		if ctx.Err() != nil || g.Paused() || g.requireLeader() != nil {
 			break
 		}
+		accounts := []string{m.User}
+		if all && !m.Telnet() {
+			accounts = m.AccountNames()
+		}
 		wg.Go(func() {
 			defer func() { <-slots }()
-			cctx, cancel := context.WithTimeout(ctx, sshCheckTimeout)
-			defer cancel()
-			status, err := g.checkMachine(cctx, m, scheduled, newID(g.now()))
-			if err == nil && ctx.Err() == nil && !g.Paused() {
+			for _, a := range accounts { // one after another: a connector takes one check at a time
+				m.User = a
+				cctx, cancel := context.WithTimeout(ctx, sshCheckTimeout)
+				status, err := g.checkMachine(cctx, m, scheduled, newID(g.now()))
+				cancel()
+				if err != nil || ctx.Err() != nil || g.Paused() {
+					return
+				}
 				g.keepConnectivity(m, status)
 			}
 		})

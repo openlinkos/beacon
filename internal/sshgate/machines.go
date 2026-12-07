@@ -64,20 +64,25 @@ type MachineView struct {
 	Connector      bool      `json:"connector,omitempty"`
 	Connected      *bool     `json:"connected,omitempty"`
 	ConnectedSince time.Time `json:"connected_since,omitzero"`
-	// Connectivity is its last check, by Beacon every few minutes or by someone's Check SSH; left out
-	// until it is first checked.
+	// Connectivity is its last check, by Beacon every few minutes or by someone's Check SSH: its default
+	// account's, or its latest until the default is checked; left out until it is first checked. Each
+	// account has its own.
 	Connectivity *Connectivity `json:"connectivity,omitempty"`
 }
 
 // AccountView is a machine's account as the API shows it. On a Telnet device, LoginSet says that Beacon
 // keeps a login for it, which it signs in with; the login itself is never shown. The prompts are those
-// Beacon waits for, when they are not the defaults (telnet_login.go).
+// Beacon waits for, when they are not the defaults (telnet_login.go). Connectivity is its last check of
+// SSH, and History, on the machine's own page, its checks in runs of the same outcome, oldest first: at
+// most 50 runs, over 30 days.
 type AccountView struct {
 	store.MachineAccount
-	LoginSet       bool   `json:"login_set,omitempty"`
-	LoginPrompt    string `json:"login_prompt,omitempty"`
-	PasswordPrompt string `json:"password_prompt,omitempty"`
-	ShellPrompt    string `json:"shell_prompt,omitempty"`
+	LoginSet       bool                    `json:"login_set,omitempty"`
+	LoginPrompt    string                  `json:"login_prompt,omitempty"`
+	PasswordPrompt string                  `json:"password_prompt,omitempty"`
+	ShellPrompt    string                  `json:"shell_prompt,omitempty"`
+	Connectivity   *Connectivity           `json:"connectivity,omitempty"`
+	History        []store.ConnectivityRun `json:"connectivity_history,omitempty"`
 }
 
 // accountViews are m's accounts as the API shows them.
@@ -175,7 +180,7 @@ func (g *Gate) List(who Actor, address string) (Machines, error) {
 		v := g.view(m, t)
 		v.GatewayFor = users[m.Name]
 		c, checked := checks[m.Name]
-		v.Connectivity = connectivityOf(c, checked)
+		withConnectivity(&v, c, checked, false)
 		out.Machines = append(out.Machines, v)
 		if v.Reachable && host != "" { // a Telnet device too: ssh opens its shell
 			cfg.WriteString(sshHostConfig(m.Name, m.Name, host, port))
@@ -219,7 +224,7 @@ func (g *Gate) Detail(who Actor, name, address string) (MachineDetail, error) {
 	}
 	d.Machine.GatewayFor = g.d.Store.GatewayUsers(m.Name)
 	c, checked := g.d.Store.MachineConnectivity()[m.Name]
-	d.Machine.Connectivity = connectivityOf(c, checked)
+	withConnectivity(&d.Machine, c, checked, true)
 	if len(d.Machine.GatewayFor) > 0 { // what its sshd must allow, said with what it needs
 		note := g.gatewaySetupNote(m, d.Machine.GatewayFor)
 		d.Setup = note + d.Setup

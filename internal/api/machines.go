@@ -84,6 +84,7 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrRuleChanged, http.StatusConflict, "rule.changed"},
 		{sshgate.ErrDirectRule, http.StatusConflict, "rule.direct"},
 		{sshgate.ErrNoGroup, http.StatusNotFound, "group.not_found"},
+		{sshgate.ErrNoTemplate, http.StatusNotFound, "account_template.not_found"},
 		{sshgate.ErrNoSubject, http.StatusNotFound, "subject.not_found"},
 		{sshgate.ErrNotLive, http.StatusConflict, "session.not_live"},
 		{sshgate.ErrTerminateForbidden, http.StatusForbidden, "session.terminate_forbidden"},
@@ -146,8 +147,24 @@ func (s *Server) sshPause(paused bool) handler {
 	}
 }
 
+// checkMachineSSH checks a machine's SSH as an account (?account=; none: the default the caller may
+// use), or as each of its accounts the caller may use (?all=true).
 func (s *Server) checkMachineSSH(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
-	out, err := s.SSH.CheckSSH(r.Context(), gateActor(who), r.PathValue("name"), "")
+	q := r.URL.Query()
+	var out sshgate.SSHCheck
+	var err error
+	switch all := q.Get("all"); {
+	case all == "true" && q.Get("account") != "":
+		writeError(w, http.StatusBadRequest, "bad_input", "give account, or all, not both")
+		return
+	case all == "true":
+		out, err = s.SSH.CheckSSHAccounts(r.Context(), gateActor(who), r.PathValue("name"))
+	case all != "" && all != "false":
+		writeError(w, http.StatusBadRequest, "bad_input", "all is true or false")
+		return
+	default:
+		out, err = s.SSH.CheckSSH(r.Context(), gateActor(who), r.PathValue("name"), "", q.Get("account"))
+	}
 	if err != nil {
 		s.gateError(w, err)
 		return

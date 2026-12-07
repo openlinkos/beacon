@@ -92,6 +92,7 @@ components:
             machine.changed, machine.version_not_found, machine.gateway_in_use, machine.telnet, machine.telnet_sign_in,
             database.not_found, database.exists, database.changed, database.no_login, database.sign_in, database.unreachable, database.check_unavailable,
             kube.no_cluster, kube.forbidden, kube.plugin, kube.exists, kube.changed, kube.unavailable, kube.paused, kube.credential, kube.spdy, kube.upgrade, kube.unreachable,
+            kube.exec_refused, kube.no_shell, kube.file_failed, kube.closed,
             file.not_found, file.not_regular, file.binary, file.too_large, file.changed, edit.no_match, edit.ambiguous,
             session.not_found, session.recording_unavailable, command.not_found, transfer.not_found,
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, screenshot.not_found, channel.not_found, channel.exists, status.not_found, maintenance.not_found, maintenance.ended,
@@ -105,7 +106,7 @@ components:
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
-            access.denied, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found,
+            access.denied, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found, account_template.not_found,
             session.not_live, session.terminate_forbidden, session.terminated,
             session.share_forbidden, session.not_shareable, session.share_not_found, session.join_forbidden, session.participant_not_found,
             connection_token.not_found,
@@ -926,11 +927,22 @@ components:
         connected: {type: boolean, description: Whether the connector is connected right now; only on connector machines}
         connected_since: {type: string, format: date-time}
         connectivity:
-          type: object
-          description: "Its last check of SSH (a Telnet device's: whether it answered), by Beacon every five minutes or so, or by someone's Check SSH; left out until it is first checked. Opens no session"
-          properties:
-            status: {type: string, description: "ready, or where the check stopped, as POST /machines/{name}/check answers"}
-            checked_at: {type: string, format: date-time}
+          $ref: "#/components/schemas/Connectivity"
+          description: "Its last check of SSH (a Telnet device's: whether it answered), by Beacon every five minutes or so, or by someone's Check SSH: its default account's, or its latest of any account until the default is checked; left out until it is first checked. Opens no session"
+    Connectivity:
+      type: object
+      properties:
+        status: {type: string, description: "ready, or where the check stopped, as POST /machines/{name}/check answers"}
+        checked_at: {type: string, format: date-time}
+        account: {type: string, description: The account the check signed in as}
+    ConnectivityRun:
+      type: object
+      description: Checks of one account in a row with the same outcome
+      properties:
+        status: {type: string}
+        from: {type: string, format: date-time, description: The first check's time}
+        to: {type: string, format: date-time, description: The last check's time}
+        checks: {type: integer}
     MachineHistory:
       type: object
       required: [version, revisions]
@@ -984,6 +996,11 @@ components:
         login_prompt: {type: string, description: "The login prompt Beacon waits for, when not the default"}
         password_prompt: {type: string, description: "The password prompt Beacon waits for, when not the default"}
         shell_prompt: {type: string, description: "The shell prompt Beacon waits for, when not the default"}
+        connectivity: {$ref: "#/components/schemas/Connectivity", description: "Its last check of SSH; left out until it is first checked"}
+        connectivity_history:
+          type: array
+          items: {$ref: "#/components/schemas/ConnectivityRun"}
+          description: "On GET /machines/{name} only: its checks in runs of the same outcome, oldest first; at most 50 runs, and none that ended more than 30 days ago but the last"
     AccountGrant:
       type: object
       description: An account on a machine that its subject may use it as
@@ -1010,6 +1027,26 @@ components:
             properties:
               key: {type: string}
               value: {type: string, description: "None: any value"}
+    MachineResult:
+      type: object
+      description: What came of a change to one of several machines
+      properties:
+        machine: {type: string}
+        ok: {type: boolean}
+        changed: {type: boolean, description: "Its settings changed, or it was removed; a machine already as asked is left as it is"}
+        error: {type: string}
+        code: {type: string, description: "The error's stable code: machine.forbidden, machine.changed, machine.not_found, machine.gateway_in_use, bad_input and the like"}
+    AccountTemplate:
+      type: object
+      description: "A machine account described once, to add to many machines: no secret, as machines trust Beacon's certificate authority"
+      properties:
+        name: {type: string, description: "The account's name: deploy, ops"}
+        note: {type: string, description: What it may do there}
+        created: {type: string, format: date-time}
+        created_by: {type: string}
+        updated: {type: string, format: date-time}
+        updated_by: {type: string}
+        machines: {type: array, items: {type: string}, description: The machines with an account of its name}
     MachineGroup:
       type: object
       properties:
@@ -1629,6 +1666,7 @@ components:
       properties:
         check_id: {type: string, description: Identifier recorded in the machine_ssh_check audit entries.}
         machine: {type: string}
+        account: {type: string, description: The account the check signed in as}
         route: {type: string, enum: [direct, connector, gateway]}
         gateway: {type: string, description: The machine's gateway, on the gateway route}
         status:
@@ -1636,6 +1674,7 @@ components:
           enum: [ready, connector_disconnected, connector_busy, connector_forward_failed, gateway_unreachable, gateway_host_key_mismatch, gateway_refused, gateway_forward_failed, unreachable, host_key_unavailable, host_key_mismatch, handshake_failed, authentication_incomplete, authentication_skipped, timed_out, telnet_silent, telnet_closed]
           description: "Only ready means the machine presented its pinned host key and accepted Beacon's certificate. Through a gateway, gateway_unreachable, gateway_host_key_mismatch and gateway_refused stop at the gateway (it could not be reached, showed another host key than the one pinned, or refused Beacon's certificate), and gateway_forward_failed at its way on to the machine's address (its sshd refused to forward, or nothing answered there). On a Telnet device, Beacon opens the connection, reads the first bytes and sends nothing: ready means the device answered (a banner or its options), telnet_silent that it took the connection but sent nothing within 5 seconds, telnet_closed that it closed it at once, unreachable that the connection failed. Nothing verifies which device answered."
         checked_at: {type: string, format: date-time}
+        accounts: {type: array, items: {$ref: "#/components/schemas/SSHCheck"}, description: "With all: each account's check, this one's first"}
     SearchResult:
       type: object
       required: [machine, directory, matches, limited, session]
@@ -5094,6 +5133,99 @@ paths:
       description: "As POST."
       parameters: *clusterProxyParameters
       responses: *clusterProxyResponses
+  /kubernetes/clusters/{name}/pods/{namespace}/{pod}/files:
+    get:
+      tags: [Machines & SSH]
+      summary: List a directory of a pod's container (the file manager)
+      description: >-
+        Scope: kubernetes:access, and an access rule that selects the cluster. A container speaks no SFTP, so Beacon runs a
+        command in it, as kubectl cp runs tar there: sh -c with cd, pwd, and stat (ls without it), sent as an exec through
+        the Kubernetes proxy with the credential Beacon keeps and checked as kubectl's exec is (the pause switch: kube.paused;
+        no rule: kube.forbidden; the cluster's RBAC, no such pod or container, a container not running:
+        kube.exec_refused, with the cluster's own message). It is recorded as kubectl's exec is: an audit entry for the
+        request (kube_request, user agent beacon-file-manager), a session in the pod (kube_exec) with the command, its output
+        and its exit status, and a command record. A container without sh (a distroless or scratch image) answers
+        kube.no_shell: use kubectl debug to add an ephemeral container with a shell. Agents reach pods with kubectl through
+        Beacon (kubectl cp, kubectl exec), recorded the same way; MCP has no tool for pods.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: namespace, in: path, required: true, schema: {type: string}}
+        - {name: pod, in: path, required: true, schema: {type: string}}
+        - {name: container, in: query, schema: {type: string}, description: "None: the one the cluster picks (the pod's only or default container)"}
+        - {name: path, in: query, schema: {type: string}, description: "An absolute path; none: the container's working directory"}
+      responses:
+        "200":
+          description: The directory, directories first
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  cluster: {type: string}
+                  namespace: {type: string}
+                  pod: {type: string}
+                  container: {type: string}
+                  path: {type: string, description: "As the container resolves it (pwd -P)"}
+                  session: {type: string, description: "The session in the pod that read it"}
+                  more: {type: boolean, description: "It holds more than the 10,000 entries shown"}
+                  entries:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        name: {type: string}
+                        type: {type: string, enum: [file, dir, link, other]}
+                        size: {type: integer, description: "0 when the container has no stat"}
+                        mode: {type: string, description: "As ls shows it; none when the container has no stat"}
+                        modified: {type: string, format: date-time}
+        default: {$ref: "#/components/responses/Error"}
+  /kubernetes/clusters/{name}/pods/{namespace}/{pod}/files/content:
+    get:
+      tags: [Machines & SSH]
+      summary: Download a file of a pod's container (the file manager)
+      description: >-
+        Scope: kubernetes:access, and an access rule that selects the cluster. Beacon runs sh -c with cat in the container
+        (a regular file only: file.not_regular; none there: file.not_found; what else the container says:
+        kube.file_failed), checked and recorded as listing is, and the file is a file transfer (download). The session's
+        recording keeps the command and its errors with a marker of the bytes that passed, not the file's content. An error
+        before the first byte is answered as JSON; one after it ends the connection.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: namespace, in: path, required: true, schema: {type: string}}
+        - {name: pod, in: path, required: true, schema: {type: string}}
+        - {name: container, in: query, schema: {type: string}}
+        - {name: path, in: query, required: true, schema: {type: string}, description: The file's absolute path}
+      responses:
+        "200":
+          description: The file
+          content:
+            application/octet-stream: {}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Machines & SSH]
+      summary: Upload a file to a pod's container (the file manager)
+      description: >-
+        Scope: kubernetes:access, and an access rule that selects the cluster. The body is the file, with its
+        Content-Length, at most 1 GiB; it replaces what is there. Beacon runs sh -c with head -c LENGTH in the container,
+        which needs no end of input, so a cluster that speaks only v4.channel.k8s.io takes it too. Checked and recorded as
+        listing is; the file is a file transfer (upload) with the SHA-256 of what was written.
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: namespace, in: path, required: true, schema: {type: string}}
+        - {name: pod, in: path, required: true, schema: {type: string}}
+        - {name: container, in: query, schema: {type: string}}
+        - {name: path, in: query, required: true, schema: {type: string}, description: The file's absolute path}
+      requestBody:
+        required: true
+        content:
+          application/octet-stream: {}
+      responses:
+        "200":
+          description: Written
+          content:
+            application/json:
+              schema: {type: object, properties: {path: {type: string}, bytes: {type: integer}}}
+        default: {$ref: "#/components/responses/Error"}
   /ssh:
     get:
       tags: [Machines & SSH]
@@ -5336,9 +5468,11 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Check an enrolled machine's SSH handshake
-      description: "Scope: machines:ssh, with access to this machine (not to its gateway). Uses the registered route and pinned host key: through a gateway, the gateway's hop first, with Beacon's own certificate for it. Attempts certificate authentication without opening a machine session. On a Telnet device, opens the TCP connection on the same route, reads the device's first bytes and closes it (Check connection in the console)."
+      description: "Scope: machines:ssh, with access to this machine (not to its gateway). Uses the registered route and pinned host key: through a gateway, the gateway's hop first, with Beacon's own certificate for it. Attempts certificate authentication as an account without opening a machine session: the one named, the default the caller may use, or with all each the caller may use, one after another (a sign-in each in the machine's sshd log). Each check is kept as its account's connectivity, with its history. On a Telnet device, opens the TCP connection on the same route, reads the device's first bytes and closes it (Check connection in the console), once whatever the account."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: account, in: query, schema: {type: string}, description: "The account to check as; none: the default the caller may use. access.denied for one the machine has not, or the caller may not use"}
+        - {name: all, in: query, schema: {type: boolean}, description: "Check as each account the caller may use; the answer is the default's, with each in accounts. Not with account"}
       responses:
         "200":
           description: The handshake observation, including when it fails to verify readiness
@@ -6376,7 +6510,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Change several machines at once
-      description: "Scope: machines:write, with access to all machines. One change to each machine named, in turn: put them in groups or take them out (add_groups, remove_groups), give or take labels (set_labels, remove_labels; their other labels stay), or remove them (remove, alone). Each machine is checked exactly as the change to one machine is (only an owner changes a core machine) and recorded as its own: a new version of its settings with its audit entry, or its removal's; one refused, or changed by someone else meanwhile (machine.changed), says why in its result while the others go on. A machine already as asked is left as it is. The alert chat hears of the change once. group.not_found for a group that is none."
+      description: "Scope: machines:write, with access to all machines. One change to each machine named, in turn: put them in groups or take them out (add_groups, remove_groups), give or take labels (set_labels, remove_labels; their other labels stay), give or take accounts (add_accounts, each with a note, an account a machine has already staying as it is; remove_accounts, a machine keeping at least one, the first left its default when its default goes), set their note (note; empty clears it), or remove them (remove, alone). Each machine is checked exactly as the change to one machine is (only an owner changes a core machine, and only a person its accounts) and recorded as its own: a new version of its settings with its audit entry, or its removal's; one refused, or changed by someone else meanwhile (machine.changed), says why in its result while the others go on. A machine already as asked is left as it is. The alert chat hears of the change once. group.not_found for a group that is none."
       requestBody:
         required: true
         content:
@@ -6391,6 +6525,10 @@ paths:
                 remove_groups: {type: array, items: {type: string}}
                 set_labels: {type: object, additionalProperties: {type: string}}
                 remove_labels: {type: array, items: {type: string}, description: Label keys}
+                add_accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}}
+                remove_accounts: {type: array, items: {type: string}, description: Account names}
+                note: {type: string, description: The note each machine is to have; empty clears it}
+                template: {type: string, description: "An account template's name: its account, with its note, added as add_accounts adds one. account_template.not_found for one that is none"}
                 remove: {type: boolean}
       responses:
         "200":
@@ -6400,16 +6538,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  results:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        machine: {type: string}
-                        ok: {type: boolean}
-                        changed: {type: boolean, description: Its settings changed, or it was removed}
-                        error: {type: string}
-                        code: {type: string, description: "The error's stable code: machine.forbidden, machine.changed, machine.not_found, machine.gateway_in_use, bad_input and the like"}
+                  results: {type: array, items: {$ref: "#/components/schemas/MachineResult"}}
         default: {$ref: "#/components/responses/Error"}
   /machines/import:
     post:
@@ -6517,6 +6646,104 @@ paths:
                         owner: {type: boolean}
                         access: {type: array, items: {$ref: "#/components/schemas/AccountGrant"}}
                         rules: {type: array, items: {type: string}}
+        default: {$ref: "#/components/responses/Error"}
+  /account-templates:
+    get:
+      tags: [Machines & SSH]
+      summary: The account templates, each with its machines
+      description: "Scope: status:read or machines:ssh. A template's machines are those with an account of its name."
+      responses:
+        "200":
+          description: Templates, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates: {type: array, items: {$ref: "#/components/schemas/AccountTemplate"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Add an account template
+      description: "Scope: machines:write, with access to all machines. name is the account's (lower case letters, digits, dots, dashes and underscores, at most 32), note one line of at most 200 characters; root only with beacon on the host. Audited as account_template_add. bad_input for a name taken."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string}
+                note: {type: string}
+      responses:
+        "201":
+          description: The template
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccountTemplate"}
+        default: {$ref: "#/components/responses/Error"}
+  /account-templates/{name}:
+    patch:
+      tags: [Machines & SSH]
+      summary: Change an account template's note
+      description: "Scope: machines:write, with access to all machines. The accounts it added keep their notes; apply it again to add it where it is missing. Audited as account_template_update."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: {type: string}
+      responses:
+        "200":
+          description: The template
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccountTemplate"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove an account template
+      description: "Scope: machines:write, with access to all machines. The accounts it added stay on their machines: kept names them. Audited as account_template_remove."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The machines that keep its account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kept: {type: array, items: {type: string}}
+        default: {$ref: "#/components/responses/Error"}
+  /account-templates/{name}/apply:
+    post:
+      tags: [Machines & SSH]
+      summary: Add a template's account to many machines
+      description: "Scope: machines:write, with access to all machines. The machines selected (by name, by group and the groups under it, by label, or all) each gain the template's account with its note, as POST /machines/bulk with template does: each checked as the change to one machine is (only a person changes accounts, and an owner a core machine's) and recorded as its own version and audit entry; a machine that has the account keeps it as it is. Also audited as account_template_apply. Each machine must still have the account and trust Beacon's certificate authority for it (its setup). account_template.not_found, group.not_found; bad_input when nothing is selected."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/MachineSelector"}
+      responses:
+        "200":
+          description: What came of each machine, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results: {type: array, items: {$ref: "#/components/schemas/MachineResult"}}
         default: {$ref: "#/components/responses/Error"}
   /machine-groups:
     get:

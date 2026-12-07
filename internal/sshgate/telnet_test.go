@@ -666,7 +666,7 @@ func TestTelnetThroughGateway(t *testing.T) {
 	if a.Machine.Gateway != "edge-gw" || a.Machine.Address != "10.0.0.20:23" {
 		t.Errorf("a Telnet device behind a gateway: %+v", a.Machine)
 	}
-	if c, err := e.g.CheckSSH(ctx, consoleAlice, "switch-9", ""); err != nil || c.Status != SSHCheckReady || c.Route != "gateway" {
+	if c, err := e.g.CheckSSH(ctx, consoleAlice, "switch-9", "", ""); err != nil || c.Status != SSHCheckReady || c.Route != "gateway" {
 		t.Errorf("Check connection through the gateway: %+v %v", c, err)
 	}
 	tb := e.openTelnet(t, consoleAlice, "switch-9")
@@ -832,7 +832,7 @@ func TestTelnetCheck(t *testing.T) {
 		if _, err := e.g.Add(ctx, Actor{Name: "root", Via: "cli"}, MachineInput{Name: c.name, Address: addr, Protocol: "telnet"}); err != nil {
 			t.Fatal(err)
 		}
-		got, err := e.g.CheckSSH(ctx, consoleAlice, c.name, "")
+		got, err := e.g.CheckSSH(ctx, consoleAlice, c.name, "", "")
 		if err != nil || got.Status != c.want || got.Route != "direct" {
 			t.Errorf("%s: %+v %v", c.name, got, err)
 		}

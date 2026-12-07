@@ -60,6 +60,7 @@ func newGate(boot config.Bootstrap, cfg *config.Config, host, ca ssh.Signer, st 
 		Dir:               filepath.Join(boot.DataDir, "recordings"),
 		Keep:              cfg.SSH.Keep.D(),
 		ConnectivityEvery: cfg.SSH.ConnectivityEvery(),
+		ConnectivityAll:   cfg.SSH.ConnectivityAll(),
 		Lang:              lang,
 		Metrics:           m,
 		Log:               log,
