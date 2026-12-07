@@ -119,21 +119,23 @@ func (b *Bridge) clock(t time.Time) string {
 }
 
 // dur renders a duration roughly, the way people say it.
-func (b *Bridge) dur(d time.Duration) string {
+func (b *Bridge) dur(d time.Duration) string { return Roughly(b.rt().Lang, d) }
+
+// Roughly renders a duration the way people say it, in l: the cards' and the pages' way.
+func Roughly(l i18n.Lang, d time.Duration) string {
 	switch {
 	case d < time.Minute:
-		return b.t("under a minute")
+		return i18n.T(l, "under a minute")
 	case d < time.Hour:
-		return b.t("%d min", int(d.Minutes()))
+		return i18n.T(l, "%d min", int(d.Minutes()))
 	case d < 24*time.Hour:
 		h, m := int(d.Hours()), int(d.Minutes())%60
 		if m == 0 {
-			return b.t("%d h", h)
+			return i18n.T(l, "%d h", h)
 		}
-		return b.t("%d h %d min", h, m)
+		return i18n.T(l, "%d h %d min", h, m)
 	}
-	days, h := int(d.Hours())/24, int(d.Hours())%24
-	return b.t("%d d %d h", days, h)
+	return i18n.T(l, "%d d %d h", int(d.Hours())/24, int(d.Hours())%24)
 }
 
 func cardHash(g *store.Group) string {

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/status"
@@ -693,7 +694,7 @@ func (v *statusView) incident(in status.Incident, all bool) incidentView {
 	iv.Components = v.componentTitles(in.Components)
 	if in.Resolved != nil {
 		iv.Resolved, iv.ResolvedISO = v.clock(*in.Resolved), in.Resolved.UTC().Format(time.RFC3339)
-		iv.Took = roughly(v.l, in.Resolved.Sub(in.Started))
+		iv.Took = bridge.Roughly(v.l, in.Resolved.Sub(in.Started))
 	}
 	for i, u := range in.Updates {
 		if !all && i >= 3 {
@@ -811,14 +812,14 @@ func (v *statusView) past(p *status.Page) []pastItem {
 		}
 		meta := v.L.startedAt(v.clock(in.Started))
 		if in.Resolved != nil {
-			meta = v.L.lasted(v.clock(in.Started), roughly(v.l, in.Resolved.Sub(in.Started)))
+			meta = v.L.lasted(v.clock(in.Started), bridge.Roughly(v.l, in.Resolved.Sub(in.Started)))
 		}
 		items = append(items, item{in.Started, pastItem{Title: in.Title, Href: v.base + "/incidents/" + in.ID + v.q, Tone: stateTone(in.Impact), Meta: meta}})
 	}
 	for _, w := range p.Maintenance {
 		if w.Status == "completed" {
 			items = append(items, item{w.Starts, pastItem{Title: v.L.maintenanceOf(w.Title), Tone: "info",
-				Meta: v.L.lasted(v.clock(w.Starts), roughly(v.l, w.Ends.Sub(w.Starts)))}})
+				Meta: v.L.lasted(v.clock(w.Starts), bridge.Roughly(v.l, w.Ends.Sub(w.Starts)))}})
 		}
 	}
 	for i := 1; i < len(items); i++ { // newest first; few items
@@ -832,21 +833,4 @@ func (v *statusView) past(p *status.Page) []pastItem {
 		out = append(out, it.pastItem)
 	}
 	return out
-}
-
-// roughly renders a duration the way people say it, in l.
-func roughly(l i18n.Lang, d time.Duration) string {
-	switch {
-	case d < time.Minute:
-		return i18n.T(l, "under a minute")
-	case d < time.Hour:
-		return i18n.T(l, "%d min", int(d.Minutes()))
-	case d < 24*time.Hour:
-		h, m := int(d.Hours()), int(d.Minutes())%60
-		if m == 0 {
-			return i18n.T(l, "%d h", h)
-		}
-		return i18n.T(l, "%d h %d min", h, m)
-	}
-	return i18n.T(l, "%d d %d h", int(d.Hours())/24, int(d.Hours())%24)
 }

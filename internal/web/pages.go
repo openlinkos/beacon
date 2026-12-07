@@ -66,21 +66,7 @@ func (s *Server) short(t time.Time) string { return t.In(s.loc()).Format("01-02 
 func iso(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 
 // dur renders a duration roughly, the way people say it.
-func (s *Server) dur(d time.Duration) string {
-	switch {
-	case d < time.Minute:
-		return s.t("under a minute")
-	case d < time.Hour:
-		return s.t("%d min", int(d.Minutes()))
-	case d < 24*time.Hour:
-		h, m := int(d.Hours()), int(d.Minutes())%60
-		if m == 0 {
-			return s.t("%d h", h)
-		}
-		return s.t("%d h %d min", h, m)
-	}
-	return s.t("%d d %d h", int(d.Hours())/24, int(d.Hours())%24)
-}
+func (s *Server) dur(d time.Duration) string { return bridge.Roughly(s.Lang, d) }
 
 // took renders a command's duration, in milliseconds.
 func (s *Server) took(ms int64) string {
