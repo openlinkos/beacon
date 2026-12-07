@@ -124,7 +124,7 @@ func (e *Evaluator) summary(m Monitor, s *state, beats int, now time.Time) Summa
 			}
 		}
 	}
-	if share, _, ok := s.uptime(now.Add(-24*time.Hour), true); ok {
+	if share, _, ok := s.uptime(now.Add(-24*time.Hour), true, m.every()); ok {
 		out.Uptime24h = fp(share)
 	}
 	cert, domain := s.expiries(now)
@@ -164,11 +164,11 @@ func (e *Evaluator) Uptime(m Monitor, d time.Duration) (share, latencyMS float64
 		return 0, 0, false
 	}
 	if d <= 48*time.Hour {
-		return s.uptime(now.Add(-d), true)
+		return s.uptime(now.Add(-d), true, m.every())
 	}
 	days := int((d + 24*time.Hour - 1) / (24 * time.Hour))
 	today := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
-	return s.uptime(today.AddDate(0, 0, -(days-1)), false)
+	return s.uptime(today.AddDate(0, 0, -(days-1)), false, m.every())
 }
 
 // ClearStats forgets what Beacon counted of a monitor: its latest checks, its hourly and daily uptime and
@@ -297,19 +297,19 @@ func (e *Evaluator) Stats(m Monitor) Stats {
 		return out
 	}
 	today := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
-	if share, lat, ok := s.uptime(now.Add(-24*time.Hour), true); ok {
+	if share, lat, ok := s.uptime(now.Add(-24*time.Hour), true, m.every()); ok {
 		out.Uptime24h = fp(share)
 		if lat > 0 {
 			out.AvgLatency24hMS = fp(lat)
 		}
 	}
-	if share, _, ok := s.uptime(today.AddDate(0, 0, -6), false); ok {
+	if share, _, ok := s.uptime(today.AddDate(0, 0, -6), false, m.every()); ok {
 		out.Uptime7d = fp(share)
 	}
-	if share, _, ok := s.uptime(today.AddDate(0, 0, -29), false); ok {
+	if share, _, ok := s.uptime(today.AddDate(0, 0, -29), false, m.every()); ok {
 		out.Uptime30d = fp(share)
 	}
-	if share, _, ok := s.uptime(today.AddDate(0, 0, -364), false); ok {
+	if share, _, ok := s.uptime(today.AddDate(0, 0, -364), false, m.every()); ok {
 		out.Uptime1y = fp(share)
 	}
 	for _, b := range s.Hours {
@@ -322,11 +322,12 @@ func (e *Evaluator) Stats(m Monitor) Stats {
 		}
 	}
 	for _, b := range s.Days {
-		if b.Start < today.AddDate(0, 0, -89).Unix() || b.Up+b.Down == 0 {
+		up, down := b.times(m.every())
+		if b.Start < today.AddDate(0, 0, -89).Unix() || up+down == 0 {
 			continue
 		}
 		out.DailyUptime = append(out.DailyUptime, DayShare{Day: time.Unix(b.Start, 0).UTC().Format(time.DateOnly),
-			Uptime: float64(b.Up) / float64(b.Up+b.Down), Checks: b.Up + b.Down})
+			Uptime: up / (up + down), Checks: b.Up + b.Down})
 	}
 	for i := len(s.Beats) - 1; i >= 0; i-- {
 		if b := s.Beats[i]; b.OK && b.LatencyMS != nil {
