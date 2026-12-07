@@ -55,6 +55,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- The file manager took a name a machine listed with a slash in it (`../../etc`) as the name of an entry, so that a directory's archive, its removal or its count could reach beyond it, and a downloaded archive could write outside the folder it was unpacked in. SFTP lists one component per name; one with a slash or a NUL is left out.
 - Beacon could stop answering anything that reads its database, signing in included, until it was restarted, once four vault requests came at once, as the vault's items page sends them with an item open: each held one of the database's read connections while it waited for another to read the person's groups. The vault reads them in the transaction it already holds.
 - `beacon agent add`, `beacon agent list` and an agent's page in the console listed what the agent may do without `secrets:use`, which every preset gives, and with `machines:ssh` while the agent reached no machine. They list what its token may do, as `GET /api/v1/me` answers it: the agent view read the preset and the owner's role on its own rather than resolving the agent as its credentials are.
 - An item the vault's **Move to trash** took away stayed open beside the list; it closes, as in Bitwarden.
