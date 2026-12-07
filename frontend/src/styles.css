@@ -1533,6 +1533,10 @@ fieldset legend {
   cursor: pointer;
 }
 
+/* a choice with a line of help beneath its words: the box beside the words */
+.choice:has(> .choice-text) { align-items: flex-start; }
+.choice:has(> .choice-text) > input { margin-top: 2px; }
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
