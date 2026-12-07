@@ -16,18 +16,10 @@ import (
 	"time"
 )
 
-// ToJSON writes a document as plain JSON: documents, arrays, strings, numbers, booleans and null as
-// themselves, an ObjectId in hex, a date in RFC 3339, binary data in base64, a timestamp as its t and i,
-// a decimal128 as its string, a regular expression as /pattern/flags. It is at most limit bytes.
-func ToJSON(doc []byte, limit int) ([]byte, error) {
-	var b bytes.Buffer
-	if err := AppendJSON(&b, TypeDocument, doc, limit); err != nil {
-		return nil, err
-	}
-	return b.Bytes(), nil
-}
-
-// AppendJSON writes a value of type typ as plain JSON (ToJSON), at most limit bytes of it.
+// AppendJSON writes a value of type typ as plain JSON, at most limit bytes of it: documents, arrays,
+// strings, numbers, booleans and null as themselves, an ObjectId in hex, a date in RFC 3339, binary data
+// in base64, a timestamp as its t and i, a decimal128 as its string, a regular expression as
+// /pattern/flags.
 func AppendJSON(w *bytes.Buffer, typ byte, v []byte, limit int) error {
 	return writeJSON(w, typ, v, 0, limit)
 }

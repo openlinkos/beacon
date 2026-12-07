@@ -68,7 +68,7 @@ func TestLeaseTakeover(t *testing.T) {
 	// Quiesce the contender so it cannot insert a new row before we observe the release.
 	stopTwo()
 	waitTwo()
-	if two.Epoch() != 0 {
+	if two.epoch.Load() != 0 {
 		t.Fatal("the standby took leadership while the primary held the lease")
 	}
 	var held bool

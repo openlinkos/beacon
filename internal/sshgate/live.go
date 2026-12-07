@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"sync"
 
@@ -298,27 +297,4 @@ func (g *Gate) Terminate(ctx context.Context, who Actor, id, reason string) erro
 // run with one.
 func withTerminal(rec store.SessionRecord) bool {
 	return rec.PTY != nil && *rec.PTY && (rec.Kind == "shell" || rec.Kind == "exec")
-}
-
-// liveSessions lists the sessions open now that p may see, the newest first.
-func (g *Gate) liveSessions(p store.Principal) []store.SessionRecord {
-	if g == nil {
-		return nil
-	}
-	access := g.d.Store.SessionAccess(p)
-	g.live.mu.Lock()
-	out := make([]store.SessionRecord, 0, len(g.live.by))
-	for _, ls := range g.live.by {
-		if access.Visible(ls.rec) {
-			r := ls.rec
-			r.BytesIn, r.BytesOut = ls.session.in.Load(), ls.session.out.Load()
-			if !access.Details() {
-				r.Command, r.Recording = "", ""
-			}
-			out = append(out, r)
-		}
-	}
-	g.live.mu.Unlock()
-	slices.SortFunc(out, func(a, b store.SessionRecord) int { return strings.Compare(b.ID, a.ID) })
-	return out
 }
