@@ -103,10 +103,16 @@ func toSignIn(w http.ResponseWriter, r *http.Request) {
 
 // sameOrigin reports whether the browser says the request came from Beacon's own pages, as the API judges
 // it: its Sec-Fetch-Site, when it gives one, says same-origin, and its Origin, when it gives one, is this
-// host. A browser that says neither is judged by the CSRF secret and the cookie's SameSite alone.
+// host. A browser that says neither is judged by the CSRF secret and the cookie's SameSite alone. A form
+// sent from a page whose Referrer-Policy is no-referrer, as Beacon's own pages are, carries Origin null
+// (Fetch: "serializing a request origin"), which names no site: it is judged as a browser that sends no
+// Origin is, so the consent form is not refused in the browsers that send it so.
 func sameOrigin(r *http.Request) bool {
 	site := r.Header.Get("Sec-Fetch-Site")
-	return (site == "" || site == "same-origin") && wsconn.SameOrigin(r)
+	if site != "" && site != "same-origin" {
+		return false
+	}
+	return strings.TrimSpace(r.Header.Get("Origin")) == "null" || wsconn.SameOrigin(r)
 }
 
 func equal(a, b string) bool {
