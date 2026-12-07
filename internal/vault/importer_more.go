@@ -885,6 +885,7 @@ type enpassExport struct {
 		TemplateType string        `json:"template_type"`
 		Favorite     int           `json:"favorite"`
 		Trashed      int           `json:"trashed"`
+		Archived     int           `json:"archived"`
 		Folders      []string      `json:"folders"`
 		Fields       []enpassField `json:"fields"`
 	} `json:"items"`
@@ -981,7 +982,7 @@ func parseEnpass(raw []byte) ([]importRecord, []ImportProblem, error) {
 			r.field(f.Label, v, f.Sensitive == 1)
 		}
 		r.in.Notes = ptr(strings.TrimRight(it.Note, " \r\n"))
-		r.favourite = it.Favorite > 0
+		r.favourite, r.archived = it.Favorite > 0, it.Archived > 0
 		if len(it.Folders) > 0 {
 			r.folder = path(it.Folders[0])
 		}

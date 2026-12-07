@@ -65,6 +65,7 @@ type importRecord struct {
 	in        ItemInput
 	folder    string
 	favourite bool
+	archived  bool // archived where it came from: it arrives in the archive
 	history   []PasswordHistory
 	keys      passkeyKeys // the private keys of the login's passkeys
 }
@@ -452,9 +453,7 @@ func parseCSV(format, content string) ([]importRecord, []ImportProblem, error) {
 			if tags := get(row, "tags"); tags != "" {
 				r.folder = strings.TrimSpace(strings.Split(tags, ",")[0])
 			}
-			if strings.EqualFold(get(row, "archived"), "true") {
-				continue
-			}
+			r.archived = strings.EqualFold(get(row, "archived"), "true")
 		case FormatChromeCSV, FormatFirefoxCSV:
 			u := get(row, "url")
 			name := get(row, "name")
@@ -676,6 +675,9 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 				continue
 			}
 			pr := prefs{Favourite: r.favourite}
+			if r.archived {
+				pr.Archived = st.now
+			}
 			if name, err := folderName(r.folder); err == nil {
 				if folderIDs[name] == "" {
 					f := Folder{ID: newID(), Name: name, CreatedAt: st.now, UpdatedAt: st.now}

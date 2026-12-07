@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-bed56a4e
+sourceHash: sha256-871e6d03
 ---
 
 # REST API
@@ -431,7 +431,7 @@ Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis
 
 ### 浏览器扩展 {#browser-extensions}
 
-成员的[浏览器扩展](../guide/vault.md#browser)用自己的设备凭据 `lbd_…` 填写登录信息，以 `Authorization: Bearer` 发送。连接走 OAuth 授权码流程加 PKCE：扩展在一个标签页中打开 `/workspace/connect-extension?challenge=…&state=…&name=…`，成员在那里批准，控制台把一次性的授权码（两分钟内有效）放进这个标签页地址的片段（`/workspace/connect-extension/done#code=…&state=…`），扩展再用自己的 code verifier 换取凭据。这个凭据代表成员本人，只能访问 `GET /api/v1/vault`、`POST /api/v1/vault/verify`、`GET /api/v1/vault/items`（只有登录项）、`POST /api/v1/vault/items/{id}/reveal`（登录项的 `password` 或 `totp`，用于 `copy` 或 `fill`）和 `/api/v1/devices/current`；为了在提交登录表单后提示保存或更新登录项，`POST /api/v1/vault/logins`、`PUT /api/v1/vault/items/{id}/password` 和 `POST /api/v1/vault/items/{id}/password/compare`；为了保存从页面二维码读出的 TOTP 密钥，`PUT /api/v1/vault/items/{id}/totp`；以及为了网站的[通行密钥](../guide/vault.md#passkeys)，`POST /api/v1/vault/passkeys` 和 `POST /api/v1/vault/items/{id}/passkeys/{credential}/sign`。访问其他接口都回答 `auth.device_scope`。它在最后一次使用后保持 30 天，和成员的会话列在一起，也和会话一起结束：设置新密码、重置密码、在其他所有地方退出登录，或账号被停用。查看密钥仍按密码库的规则（最近登录过，每次输入密码的条目要输入密码），并以 `via` `extension` 记入审计日志。
+成员的[浏览器扩展](../guide/vault.md#browser)用自己的设备凭据 `lbd_…` 填写登录信息，以 `Authorization: Bearer` 发送。连接走 OAuth 授权码流程加 PKCE：扩展在一个标签页中打开 `/workspace/connect-extension?challenge=…&state=…&name=…`，成员在那里批准，控制台把一次性的授权码（两分钟内有效）放进这个标签页地址的片段（`/workspace/connect-extension/done#code=…&state=…`），扩展再用自己的 code verifier 换取凭据。这个凭据代表成员本人，只能访问 `GET /api/v1/vault`、`POST /api/v1/vault/verify`、`GET /api/v1/vault/items`（只有登录项，且不含已归档的）、`POST /api/v1/vault/items/{id}/reveal`（登录项的 `password` 或 `totp`，用于 `copy` 或 `fill`）和 `/api/v1/devices/current`；为了在提交登录表单后提示保存或更新登录项，`POST /api/v1/vault/logins`、`PUT /api/v1/vault/items/{id}/password` 和 `POST /api/v1/vault/items/{id}/password/compare`；为了保存从页面二维码读出的 TOTP 密钥，`PUT /api/v1/vault/items/{id}/totp`；以及为了网站的[通行密钥](../guide/vault.md#passkeys)，`POST /api/v1/vault/passkeys` 和 `POST /api/v1/vault/items/{id}/passkeys/{credential}/sign`。访问其他接口都回答 `auth.device_scope`。它在最后一次使用后保持 30 天，和成员的会话列在一起，也和会话一起结束：设置新密码、重置密码、在其他所有地方退出登录，或账号被停用。查看密钥仍按密码库的规则（最近登录过，每次输入密码的条目要输入密码），并以 `via` `extension` 记入审计日志。
 
 | 接口 | 谁 | 做什么 |
 | --- | --- | --- |
@@ -501,11 +501,11 @@ Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis
 | `POST /api/v1/vault/activity` | 本会话 | 此人正在控制台中操作：已解锁的密码库从现在起在超时时长内保持解锁；已锁定的仍保持锁定 |
 | `GET /api/v1/vault/preferences` | 人 | 此人的 `lock_timeout`、自己的 `equivalent_domains`、`global_equivalent_domains`，以及其中被此人排除的（`excluded_global_equivalent_domains`），还有各个邮件转发服务（`forwarders`）及此人是否为它保存了令牌 |
 | `PATCH /api/v1/vault/preferences` | 人 | 修改它们；没有给出的保持不变。`lock_timeout` 为 `1m`、`5m`、`15m`、`30m`、`1h`、`4h` 或 `browser_restart`；`equivalent_domains` 替换此人自己的分组（最多 100 组，每组 2 到 50 个域名）；`excluded_global_equivalent_domains` 按 `id` 替换此人排除的全局分组；`forwarders` 保存、替换或移除（`null`）某个邮件转发服务的 API 令牌（`token`），`addy_io` 和 `forward_email` 还要给出 `domain`，需要密码库已解锁。`GET` 只用 `token_set` 说明是否已保存，从不返回令牌 |
-| `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`；加上 `?nested=true` 时，也包括按名称嵌套在它下面、调用者所在的集合）、`?favourite=true`、`?trash=true`、`?search=`，以及 `?uri=` 一个网页地址：只列出有地址[与它匹配](../guide/vault.md#matching)的登录项，计入此人的等效域名，每项说明是否在页面本身的主机上匹配（`same_host`）；`?rp_id=` 一个依赖方 ID：只列出有它的通行密钥的登录项。Agent 只能看到授权给它的条目，永远看不到回收站；浏览器扩展只能看到登录项 |
+| `GET /api/v1/vault/items` | 人或 Agent | 不含内容的条目，按名称排列；`?type=`、`?folder=`（或 `none`）、`?collection=`（或 `personal`；加上 `?nested=true` 时，也包括按名称嵌套在它下面、调用者所在的集合）、`?favourite=true`、`?archived=true`（只列出调用者归档的条目，其他列表都不含它们）、`?trash=true`、`?search=`，以及 `?uri=` 一个网页地址：只列出有地址[与它匹配](../guide/vault.md#matching)的登录项，计入此人的等效域名，每项说明是否在页面本身的主机上匹配（`same_host`）；`?rp_id=` 一个依赖方 ID：只列出有它的通行密钥的登录项。Agent 只能看到授权给它的条目，永远看不到回收站；浏览器扩展只能看到登录项，且不含已归档的 |
 | `POST /api/v1/vault/items` | 人 | 在自己的密码库或自己可以编辑的集合中添加条目（`type`、`name`、`notes`、`fields`、`login`、`card`、`identity`、`ssh_key`、`api`、`reprompt`、`collection_ids`、`folder_id`、`favourite`、`generate_key`） |
-| `POST /api/v1/vault/items/bulk` | 人 | 对至多 1000 个条目（`ids`）执行同一个操作，就像 Bitwarden 网页版对列表中选中的条目那样：`folder`（`folder_id`，`""` 表示不放入任何文件夹）、`collections`（`add_collection_ids`、`remove_collection_ids`）、`trash`、`restore` 或 `purge`。每个条目都按单独操作时的规则检查和记录；`results` 逐条给出它现在的样子（`item`），或者它保持原样的原因（`code`、`error`），并给出完成（`done`）和未完成（`failed`）的数量 |
+| `POST /api/v1/vault/items/bulk` | 人 | 对至多 1000 个条目（`ids`）执行同一个操作，就像 Bitwarden 网页版对列表中选中的条目那样：`folder`（`folder_id`，`""` 表示不放入任何文件夹）、`collections`（`add_collection_ids`、`remove_collection_ids`）、`archive` 或 `unarchive`（调用者自己的归档）、`trash`、`restore` 或 `purge`。每个条目都按单独操作时的规则检查和记录；`results` 逐条给出它现在的样子（`item`），或者它保持原样的原因（`code`、`error`），并给出完成（`done`）和未完成（`failed`）的数量 |
 | `GET /api/v1/vault/items/{id}` | 人或 Agent | 单个条目及其内容，不含密钥 |
-| `PATCH /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 在给定的 `revision` 上修改条目；没有给出的字段保持不变。修改文件夹和收藏只需要此人能看到该条目 |
+| `PATCH /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 在给定的 `revision` 上修改条目；没有给出的字段保持不变。修改文件夹、收藏和 `archived`（此人自己的归档，会记录下来）只需要此人能看到该条目 |
 | `DELETE /api/v1/vault/items/{id}` | 有 `edit` 权限的人 | 移入回收站 |
 | `POST /api/v1/vault/items/{id}/restore` | 有 `edit` 权限的人 | 从回收站恢复 |
 | `POST /api/v1/vault/items/{id}/purge` | 有 `manage` 权限的人 | 永久删除回收站里的条目 |

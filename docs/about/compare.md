@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.57`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
 | JumpServer | 41 | 3 | 5 | 11 |
-| Vaultwarden and Bitwarden | 46 | 7 | 5 | 2 |
+| Vaultwarden and Bitwarden | 47 | 7 | 5 | 2 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH, Telnet, the Kubernetes API and five databases' (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -266,9 +266,10 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 | Folders | Yes | Each person's own, nested by name as in Bitwarden (`Work/Clients`) ([Trash, folders and favourites](../guide/vault.md#organise)) |
 | Favourites | Yes | Each person's own, shared items included ([What it holds](../guide/vault.md#items)) |
 | A trash, emptied after 30 days, with restore | Yes | [Trash, folders and favourites](../guide/vault.md#organise) |
+| An archive, out of the list, search and filling | Yes | Each person's own, as favourites are, shared items included ([Trash, folders and favourites](../guide/vault.md#organise)) |
 | Search | Yes | By name, username, address and the other summaries; not in notes ([In the console](../guide/vault.md#in-the-console)) |
 | Sorting the list by its columns | Yes | Name, where it lives and when it was last edited, remembered by the browser ([In the console](../guide/vault.md#in-the-console)) |
-| Acting on several items at once | Yes | Moving them to a folder, assigning them to collections or taking them out, the trash, restoring and deleting for good, each item checked as on its own ([Trash, folders and favourites](../guide/vault.md#organise)) |
+| Acting on several items at once | Yes | Moving them to a folder, assigning them to collections or taking them out, the archive, the trash, restoring and deleting for good, each item checked as on its own ([Trash, folders and favourites](../guide/vault.md#organise)) |
 
 ### Sharing
 

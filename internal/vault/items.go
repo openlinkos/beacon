@@ -68,13 +68,16 @@ func (s *Service) unseal(it *itemRow) (Content, error) {
 // Item is an item as people and agents see it. A list leaves out Content; a detail has it without
 // secrets; a reveal has it whole.
 type Item struct {
-	ID                   string     `json:"id"`
-	Type                 string     `json:"type"`
-	Name                 string     `json:"name"`
-	Owner                string     `json:"owner,omitempty"`
-	CollectionIDs        []string   `json:"collection_ids"`
-	FolderID             string     `json:"folder_id,omitempty"`
-	Favourite            bool       `json:"favourite"`
+	ID            string   `json:"id"`
+	Type          string   `json:"type"`
+	Name          string   `json:"name"`
+	Owner         string   `json:"owner,omitempty"`
+	CollectionIDs []string `json:"collection_ids"`
+	FolderID      string   `json:"folder_id,omitempty"`
+	Favourite     bool     `json:"favourite"`
+	// ArchivedAt is when the person archived the item, as Bitwarden's archive: out of their lists, search and
+	// browser extension, unless they ask for the archive; their own, as a favourite is.
+	ArchivedAt           time.Time  `json:"archived_at,omitzero"`
 	Reprompt             bool       `json:"reprompt"`
 	Permission           string     `json:"permission,omitempty"`
 	Grant                *GrantMode `json:"grant,omitempty"`
@@ -103,8 +106,9 @@ type GrantMode struct {
 }
 
 type prefs struct {
-	Folder    string `json:"folder,omitempty"`
-	Favourite bool   `json:"favourite,omitempty"`
+	Folder    string    `json:"folder,omitempty"`
+	Favourite bool      `json:"favourite,omitempty"`
+	Archived  time.Time `json:"archived,omitzero"` // when the person archived it: out of their lists and their browser extension's
 }
 
 func prefKey(user, id string) []byte   { return []byte(user + "\x00i\x00" + id) }
@@ -151,7 +155,7 @@ func (st *state) view(w who, it *itemRow) Item {
 		v.Attachments = attachmentViews(it)
 	}
 	p := st.prefs(w.user, it.ID)
-	v.FolderID, v.Favourite = p.Folder, p.Favourite
+	v.FolderID, v.Favourite, v.ArchivedAt = p.Folder, p.Favourite, p.Archived
 	return v
 }
 
@@ -166,6 +170,7 @@ type Filter struct {
 	// ("Ops/Databases" under "Ops"), of those the caller sees.
 	Nested    bool
 	Favourite bool
+	Archived  bool // only the items the caller archived, out of the trash; without it, none of them
 	Trash     bool
 	Search    string
 	URI       string // a web page's address: only logins with an address that matches it (uri.go)
@@ -181,7 +186,7 @@ func (f Filter) inCollection(ids []string) bool {
 }
 
 func (f Filter) admits(v Item, it *itemRow) bool {
-	if f.Trash != !it.Deleted.IsZero() {
+	if f.Trash != !it.Deleted.IsZero() || !f.Trash && f.Archived != !v.ArchivedAt.IsZero() {
 		return false
 	}
 	switch {
@@ -211,10 +216,10 @@ func (f Filter) admits(v Item, it *itemRow) bool {
 
 // List returns the items p may see that f admits, by name: a person's own and their collections'; an
 // agent's, only those a live grant gives it (never the trash). A browser extension's device credential
-// lists logins only, never the trash.
+// lists logins only, never the trash nor the archive, so that it never offers an archived login.
 func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 	if p.Device() {
-		f.Type, f.Trash = TypeLogin, false
+		f.Type, f.Trash, f.Archived = TypeLogin, false, false
 	}
 	var pg page
 	if f.URI != "" {
@@ -309,6 +314,7 @@ type ItemInput struct {
 	CollectionIDs *[]string `json:"collection_ids,omitempty"`
 	FolderID      *string   `json:"folder_id,omitempty"`
 	Favourite     *bool     `json:"favourite,omitempty"`
+	Archived      *bool     `json:"archived,omitempty"`
 	GenerateKey   bool      `json:"generate_key,omitempty"` // an SSH key item: make a new Ed25519 pair
 	Revision      int64     `json:"revision,omitempty"`
 	Content
@@ -362,7 +368,7 @@ func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string,
 		if err := st.finish(it, &c); err != nil {
 			return err
 		}
-		if err := st.setItemPrefs(w, it.ID, prefs{}, in.FolderID, in.Favourite); err != nil {
+		if err := st.setItemPrefs(w, via, it.ID, prefs{}, in.marks()); err != nil {
 			return err
 		}
 		st.record(w.event(via, "vault.item.create", it.ID, it.Name))
@@ -405,15 +411,38 @@ func (st *state) finish(it *itemRow, c *Content) error {
 	return st.saveItem(it)
 }
 
-func (st *state) setItemPrefs(w who, id string, p prefs, folder *string, favourite *bool) error {
-	if folder != nil {
-		if *folder != "" && st.tx.Get(personal, folderKey(w.user, *folder)) == nil {
+// marks are what a person keeps of their own on an item they see, as ItemInput gives them: its folder,
+// whether it is a favourite and whether it is archived; nil leaves each as it is.
+type marks struct {
+	folder              *string
+	favourite, archived *bool
+}
+
+func (in ItemInput) marks() marks { return marks{in.FolderID, in.Favourite, in.Archived} }
+
+// setItemPrefs sets w's marks m on item id over p; archiving it, or taking it out of the archive, is
+// recorded.
+func (st *state) setItemPrefs(w who, via, id string, p prefs, m marks) error {
+	if m.folder != nil {
+		if *m.folder != "" && st.tx.Get(personal, folderKey(w.user, *m.folder)) == nil {
 			return ErrNotFound
 		}
-		p.Folder = *folder
+		p.Folder = *m.folder
 	}
-	if favourite != nil {
-		p.Favourite = *favourite
+	if m.favourite != nil {
+		p.Favourite = *m.favourite
+	}
+	if m.archived != nil && *m.archived == p.Archived.IsZero() {
+		action := "vault.item.unarchive"
+		p.Archived = time.Time{}
+		if *m.archived {
+			p.Archived, action = st.now, "vault.item.archive"
+		}
+		name := ""
+		if it := st.item(id); it != nil {
+			name = it.Name
+		}
+		st.record(w.event(via, action, id, name))
 	}
 	return st.setPrefs(w.user, id, p)
 }
@@ -428,14 +457,14 @@ func secretOf(c *Content) string {
 	return ""
 }
 
-// UpdateItem changes an item at its current revision. Folder and favourite are the person's own and
+// UpdateItem changes an item at its current revision. Folder, favourite and archive are the person's own and
 // need only that they see the item; the rest needs edit.
 func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id string, in ItemInput) (Item, error) {
 	var out Item
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		if in.contentOnly() {
 			var err error
-			out, err = st.file(w, id, in.FolderID, in.Favourite)
+			out, err = st.file(w, via, id, in.marks())
 			return err
 		}
 		it, err := st.seen(w, id)
@@ -494,7 +523,7 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		if err := st.finish(&next, &c); err != nil {
 			return err
 		}
-		if err := st.setItemPrefs(w, it.ID, st.prefs(w.user, it.ID), in.FolderID, in.Favourite); err != nil {
+		if err := st.setItemPrefs(w, via, it.ID, st.prefs(w.user, it.ID), in.marks()); err != nil {
 			return err
 		}
 		st.record(w.event(via, "vault.item.update", it.ID, next.Name))
@@ -530,14 +559,14 @@ func (st *state) changeable(w who, p store.Principal, it *itemRow) error {
 	return nil
 }
 
-// file puts an item in one of w's folders ("" for none) and marks it w's favourite or not, as given:
-// w's own, which needs only that w sees it.
-func (st *state) file(w who, id string, folder *string, favourite *bool) (Item, error) {
+// file sets w's own marks on an item, as given: its folder ("" for none), whether it is w's favourite,
+// whether w archived it. They are w's own, and need only that w sees the item.
+func (st *state) file(w who, via, id string, m marks) (Item, error) {
 	it, err := st.seen(w, id)
 	if err != nil {
 		return Item{}, err
 	}
-	if err := st.setItemPrefs(w, it.ID, st.prefs(w.user, it.ID), folder, favourite); err != nil {
+	if err := st.setItemPrefs(w, via, it.ID, st.prefs(w.user, it.ID), m); err != nil {
 		return Item{}, err
 	}
 	return st.view(w, it), nil

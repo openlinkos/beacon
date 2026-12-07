@@ -52,6 +52,7 @@ export type Item = Content & {
   collection_ids: string[]
   folder_id?: string
   favourite: boolean
+  archived_at?: string // when the person archived it, for themselves
   reprompt: boolean
   permission?: Permission
   summary: {

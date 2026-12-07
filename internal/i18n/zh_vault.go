@@ -763,6 +763,18 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"{column}, ascending":  "{column}，升序",
 	"{column}, descending": "{column}，降序",
 
+	// the archive
+	"Archive":                                "归档",
+	"Unarchive":                              "取消归档",
+	"Archived":                               "已归档",
+	"{count} items archived":                 "已归档 {count} 个条目",
+	"Taken out of the archive":               "已取消归档",
+	"{count} items taken out of the archive": "已取消归档 {count} 个条目",
+	"The archive is empty":                   "归档是空的",
+	"Archive what you no longer use but want to keep: it leaves your list, your search and the browser extension, without going to the trash.": "把不再使用但想保留的条目归档：它会离开你的列表、搜索和浏览器扩展，但不会进回收站。",
+	"Archived, for whoever did it":                 "已归档（只对操作的人）",
+	"Taken out of the archive, for whoever did it": "已取消归档（只对操作的人）",
+
 	// editing a Send, and copying its link again
 	"Only the browser that made this Send can copy its link again.":                                               "只有创建这个 Send 的浏览器才能再次复制它的链接。",
 	"Copy link: only in the browser that made it":                                                                 "复制链接：只能在创建它的浏览器里",

@@ -62,14 +62,15 @@ type onePasswordItem struct {
 	sections  []onePasswordField
 	history   []PasswordHistory
 	favourite bool
+	archived  bool
 	tags      []string
 }
 
 // onePasswordField is a field of a section: its id, its title, its kind and its value as text.
 type onePasswordField struct {
 	id, title, kind, value string
-	address              *onePasswordAddress
-	sshKey               *struct {
+	address                *onePasswordAddress
+	sshKey                 *struct {
 		PrivateKey string `json:"privateKey"`
 		Metadata   struct {
 			PublicKey   string `json:"publicKey"`
@@ -89,7 +90,7 @@ type onePasswordAddress struct {
 // The categories, as 1PUX numbers them; 1PIF's type names map to them.
 var onePasswordTypes = map[string]string{
 	"001": TypeLogin, "005": TypeLogin, "102": TypeLogin, "109": TypeLogin, "110": TypeLogin, "112": TypeLogin, // login, password, database, router, server, API credential
-	"002": TypeCard, // credit card
+	"002": TypeCard,                                                                                                       // credit card
 	"003": TypeNote, "100": TypeNote, "101": TypeNote, "107": TypeNote, "111": TypeNote, "113": TypeNote, "115": TypeNote, // note, licence, bank account, rewards, email, medical, crypto wallet
 	"004": TypeIdentity, "103": TypeIdentity, "104": TypeIdentity, "105": TypeIdentity, "106": TypeIdentity, "108": TypeIdentity, // identity, driver's licence, outdoor licence, membership, passport, SSN
 	"114": TypeSSHKey,
@@ -116,7 +117,7 @@ func (x onePasswordItem) record() (importRecord, bool) {
 	if typ == TypeLogin {
 		r = newLogin(x.title, x.username, x.password, "", x.urls...)
 	}
-	r.favourite, r.history = x.favourite, x.history
+	r.favourite, r.archived, r.history = x.favourite, x.archived, x.history
 	if len(x.tags) > 0 {
 		r.folder = folderPath(x.tags[0])
 	}
@@ -285,7 +286,7 @@ func parseOnePux(content string) ([]importRecord, []ImportProblem, error) {
 					continue
 				}
 				item := onePasswordItem{category: it.CategoryUUID, title: it.Overview.Title, notes: it.Details.NotesPlain,
-					password: it.Details.Password, favourite: it.FavIndex == 1, tags: it.Overview.Tags}
+					password: it.Details.Password, favourite: it.FavIndex == 1, archived: it.State == "archived", tags: it.Overview.Tags}
 				for _, u := range it.Overview.URLs {
 					item.urls = append(item.urls, u.URL)
 				}
@@ -385,12 +386,12 @@ func nonEmpty(vs ...string) []string {
 // ---- 1PIF: 1Password 7's export, JSON records between ***…*** lines
 
 type onePIF struct {
-	Title          string `json:"title"`
-	Location       string `json:"location"`
-	TypeName       string `json:"typeName"`
-	Trashed        bool   `json:"trashed"`
-	FaveIndex      int    `json:"faveIndex"`
-	OpenContents   struct {
+	Title        string `json:"title"`
+	Location     string `json:"location"`
+	TypeName     string `json:"typeName"`
+	Trashed      bool   `json:"trashed"`
+	FaveIndex    int    `json:"faveIndex"`
+	OpenContents struct {
 		Tags []string `json:"tags"`
 	} `json:"openContents"`
 	SecureContents struct {
