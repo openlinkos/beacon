@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Fixed
+
+- A webhook hook's secret generated on **Settings › Alerting** stayed on the clipboard once copied; it is cleared after 30 seconds, as every other secret copied in the console is.
+
 ## 0.3.0
 
 ### rc.57 (2026-12-07)

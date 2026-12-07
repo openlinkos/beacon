@@ -358,7 +358,7 @@ function HookDrawer({ hook, hooks, version, secret, editable, onClose, onSaved, 
           {generated && (
             <div className="callout callout-warning hook-generated" role="status">
               <p>{t('Shown once. Put it in the receiver\'s secret file before saving; Beacon will not show it again.')}</p>
-              <Mono copy={v => void copyText(v, t('Secret copied'))}>{generated}</Mono>
+              <Mono copy={v => void copyText(v, t('Secret copied'), true)}>{generated}</Mono>
             </div>
           )}
           <Field label={t('Wakes for')} error={fe.severities}>
