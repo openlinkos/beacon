@@ -1,5 +1,5 @@
 // Machines: the bastion. The machines people and agents reach, by group; who may reach what (access
-// rules); the browser terminal with its file manager; the sessions, live and recorded; every command and file transfer; and jobs on several
+// rules); account templates, a machine account added to many machines at once; the browser terminal with its file manager; the sessions, live and recorded; every command and file transfer; and jobs on several
 // machines; the Kubernetes clusters Beacon keeps the credentials of, each with pages of its own to
 // work in it; and the databases it keeps the logins of (PostgreSQL, MySQL, SQL Server, MongoDB, Redis). Every page reads and
 // writes through the REST API.
@@ -7,7 +7,7 @@ import { api } from '../../lib/api'
 import { msg } from '../../lib/i18n'
 import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
-import { ClusterPage, ObjectPage, PodLogsPage, PodTerminalPage } from './cluster'
+import { ClusterPage, ObjectPage, PodFilesPage, PodLogsPage, PodTerminalPage } from './cluster'
 import { ClustersPage } from './clusters'
 import { DatabasesPage } from './databases'
 import { MachinesPage } from './machines'
@@ -16,6 +16,7 @@ import { CommandRecordsPage, JobsPage, TransfersPage } from './records'
 import { SchedulesPage } from './schedules'
 import { LiveSessionPage, SessionPage, SessionsPage } from './sessions'
 import { JoinSessionPage } from './share'
+import { AccountTemplatesPage } from './templates'
 import { TerminalWorkspace } from './terminal'
 import { enc } from './types'
 import type { MachineList, Session } from './types'
@@ -35,6 +36,7 @@ export const access: Area = {
       { key: 'databases', label: msg('Databases'), path: '/databases', icon: 'database', scope: read },
       { key: 'jobs', label: msg('Jobs'), path: '/jobs', icon: 'layers', scope: records },
       { key: 'access-rules', label: msg('Access rules'), path: '/access-rules', icon: 'shield', scope: 'status:read' },
+      { key: 'account-templates', label: msg('Account templates'), path: '/account-templates', icon: 'user', scope: read },
     ],
   }, {
     // What was done on the machines, beside the other records, as JumpServer keeps its audits.
@@ -57,6 +59,7 @@ export const access: Area = {
     { path: '/clusters/:name/:kind/:namespace/:item', scope: 'kubernetes:access', render: ({ params }) => <ObjectPage cluster={params.name} kind={params.kind} namespace={params.namespace} name={params.item} /> },
     { path: '/clusters/:name/pods/:namespace/:item/logs', scope: 'kubernetes:access', render: ({ params }) => <PodLogsPage cluster={params.name} namespace={params.namespace} pod={params.item} /> },
     { path: '/clusters/:name/pods/:namespace/:item/terminal', scope: 'kubernetes:access', render: ({ params }) => <PodTerminalPage key={[params.name, params.namespace, params.item].join('/')} cluster={params.name} namespace={params.namespace} pod={params.item} /> },
+    { path: '/clusters/:name/pods/:namespace/:item/files', scope: 'kubernetes:access', render: ({ params }) => <PodFilesPage cluster={params.name} namespace={params.namespace} pod={params.item} /> },
     { path: '/databases', scope: read, render: () => <DatabasesPage /> },
     { path: '/sessions', scope: read, render: () => <SessionsPage /> },
     { path: '/sessions/:id', scope: records, render: ({ params }) => <SessionPage key={params.id} id={params.id} /> },
@@ -68,6 +71,7 @@ export const access: Area = {
     { path: '/jobs/:id', scope: records, render: ({ params }) => <JobsPage selected={params.id} /> },
     { path: '/job-schedules', scope: records, render: () => <SchedulesPage /> },
     { path: '/access-rules', scope: 'status:read', render: () => <AccessRulesPage /> },
+    { path: '/account-templates', scope: read, render: () => <AccountTemplatesPage /> },
   ],
   redirects: [
     { from: '/machines/:name/terminal', to: '/terminal?machine=:name' },

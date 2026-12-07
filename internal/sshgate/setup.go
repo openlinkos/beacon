@@ -166,7 +166,7 @@ func (g *Gate) SetupMachine(ctx context.Context, who Actor, name string, in Setu
 		return SetupResult{Machine: m.Name, Output: output}, fmt.Errorf("%w: %s: %s", ErrSetupFailed, m.Name, setupSaid(output, runErr))
 	}
 	g.post(ctx, i18n.T(g.lang(), "%s set up machine %s with a login as %s", who.Name, m.Name, in.Username))
-	check, err := g.CheckSSH(context.WithoutCancel(ctx), who, m.Name, "")
+	check, err := g.CheckSSH(context.WithoutCancel(ctx), who, m.Name, "", "")
 	if err != nil {
 		return SetupResult{Machine: m.Name, Output: output}, nil // the setup is done; the check, which failed to run, is left out
 	}

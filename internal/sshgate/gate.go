@@ -47,8 +47,10 @@ type Deps struct {
 	Dir             string        // where recordings and transcripts are kept (Files' default)
 	Keep            time.Duration // how long sessions are kept
 	// ConnectivityEvery is how often Beacon checks every machine's SSH on its own: zero for every five
-	// minutes, negative for never (ssh.connectivity_check).
+	// minutes, negative for never (ssh.connectivity_check). ConnectivityAll has it check each of a
+	// machine's accounts, not only its default (ssh.connectivity_accounts: all).
 	ConnectivityEvery time.Duration
+	ConnectivityAll   bool
 	// Files is where recordings and transcripts are kept: DirFiles under Dir (the default), or an
 	// S3-compatible bucket an HA pair shares (ssh.recordings: s3 in the configuration).
 	Files   Files
@@ -208,6 +210,23 @@ func (g *Gate) SetConnectivityEvery(d time.Duration) {
 	g.cfgMu.Lock()
 	g.d.ConnectivityEvery = d
 	g.cfgMu.Unlock()
+}
+
+// SetConnectivityAccounts sets whether Beacon's own checks check each of a machine's accounts (all) or
+// only its default (ssh.connectivity_accounts).
+func (g *Gate) SetConnectivityAccounts(all bool) {
+	if g == nil {
+		return
+	}
+	g.cfgMu.Lock()
+	g.d.ConnectivityAll = all
+	g.cfgMu.Unlock()
+}
+
+func (g *Gate) connectivityAll() bool {
+	g.cfgMu.RLock()
+	defer g.cfgMu.RUnlock()
+	return g.d.ConnectivityAll
 }
 
 func (g *Gate) connectivityEvery() time.Duration {

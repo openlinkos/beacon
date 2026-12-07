@@ -454,4 +454,18 @@ func TestConnectivityCheck(t *testing.T) {
 	if _, err := Compile(cfg, Secrets{}); err == nil || !strings.Contains(err.Error(), "ssh.connectivity_check") {
 		t.Errorf("2m: %v", err)
 	}
+
+	// as each machine's default account unless all are asked for
+	if Defaults().SSH.ConnectivityAll() || Defaults().SSH.ConnectivityAccounts != "default" {
+		t.Error("every account checked by default")
+	}
+	cfg = Defaults()
+	cfg.SSH.ConnectivityAccounts = "all"
+	if _, err := Compile(cfg, Secrets{}); err != nil || !cfg.SSH.ConnectivityAll() {
+		t.Errorf("all: %v", err)
+	}
+	cfg.SSH.ConnectivityAccounts = "some"
+	if _, err := Compile(cfg, Secrets{}); err == nil || !strings.Contains(err.Error(), "ssh.connectivity_accounts") {
+		t.Errorf("some: %v", err)
+	}
 }

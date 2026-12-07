@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9a9a7144
+sourceHash: sha256-cc83a030
 ---
 
 # 系统设置
@@ -101,6 +101,7 @@ Beacon 首次启动时自动在数据库中生成并加密保存独立的 Ed2551
 | `ssh.source_addresses` | CIDR 段列表 | — | 设置后，证书只从这些地址可用（NAT 后面的机器还加上回环地址）。经网关的机器看到 Beacon 的连接来自网关在它自己网络中的地址，所以它的证书不带来源地址；网关自己的证书仍然带 |
 | `ssh.keep` | 时长 | `4320h`（180 天） | 会话及其录像保留多久。至少 `24h` |
 | `ssh.connectivity_check` | 字符串 | `5m` | Beacon 自己多久检查一次每台机器的 SSH，和**检测 SSH** 一样：`5m`、`15m`、`1h`，或 `off`（只在有人检查时）。每次检查在机器的 sshd 日志里是一次证书登录 |
+| `ssh.connectivity_accounts` | `default` 或 `all` | `default` | 这些检查以哪些账号登录：每台机器的默认账号，或者它的每个账号，逐个检查（每次检查时每个账号都在机器的 sshd 日志里登录一次）。每个账号保存自己最近的结果和历史 |
 | `ssh.recordings` | `dir` 或 `s3` | `dir` | 会话录像存放位置：数据目录下的录像目录，或 S3 兼容存储桶（由 `ssh.recordings_s3` 指定） |
 | `ssh.recordings_s3.endpoint` | URL | — | 桶的地址，如 `https://s3.example.com`，内网 MinIO 用 `http://10.0.0.5:9000`。一律路径风格寻址 |
 | `ssh.recordings_s3.region` | 字符串 | `us-east-1` | 签名用的区域 |

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-21863e5a
+sourceHash: sha256-0672778a
 ---
 
 # 给 Agent 一台机器
@@ -107,9 +107,9 @@ docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加�
 
 ## 检查机器 SSH {#check-machine-ssh}
 
-配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里用一句话说明检查停在哪一步、该查什么，例如连接器已离线，或证书登录未完成，下面附上结果代码（`connector_disconnected`、`host_key_mismatch`、`authentication_incomplete` 等）和时间。审计日志以 `machine_ssh_check` 记录这次检查。一次检测多台：在**机器**页的表格里勾选它们，再点表格上方栏里的**检测 SSH**，Beacon 逐台检测你能使用的机器，每次 5 台，和 JumpServer 对所选资产测试连通性一样。
+配置并重新加载 sshd 后，在**机器**页打开这台机器，在抽屉底部选择**检测 SSH**（`POST /api/v1/machines/{name}/check`）。你需要 `machines:ssh`（值班或更高角色），并且能访问这台机器；两者都有时才会出现这个按钮。Beacon 检查登记的连接路径与固定主机密钥，并尝试用短期证书登录，期间不会打开 shell 或执行命令。抽屉里用一句话说明检查停在哪一步、该查什么，例如连接器已离线，或证书登录未完成，下面附上结果代码（`connector_disconnected`、`host_key_mismatch`、`authentication_incomplete` 等）和时间。审计日志以 `machine_ssh_check` 记录这次检查，以及它登录用的账号。**检测 SSH** 检查机器的默认账号（或你能用的第一个账号）；抽屉的**账号**里，账号旁边的**检查**检查那一个账号（`?account=deploy`），**以每个账号检测 SSH** 逐个检查你能用的每个账号（`?all=true`，回答的 `accounts` 里是每个账号的结果）。一次检测多台：在**机器**页的表格里勾选它们，再点表格上方栏里的**检测 SSH**，Beacon 逐台检测你能使用的机器，每次 5 台，和 JumpServer 对所选资产测试连通性一样。
 
-Beacon 自己也会这样检查每台机器，大约每五分钟一次（**设置 › SSH 通道**里的 `ssh.connectivity_check`：每 5 或 15 分钟、每小时，或从不；由持有通道的实例来做，每次 8 台，访问暂停期间不做），并保存每台机器最近一次的结果和时间，就像 JumpServer 的连通性一列：**机器**页的**连通性**列显示它（**就绪**、停在哪一步的代码，或**未检查**），悬停可看说明和时间；标签旁边的筛选可以只看就绪、失败或未检查的机器；抽屉里也显示它，直到你再检测一次。你自己的**检测 SSH** 也会更新它。`GET /api/v1/machines` 和 MCP 的 `list_machines` 以 `connectivity`（`status`、`checked_at`）给出它，也可以按它筛选（`connectivity=ok`、`failed` 或 `unchecked`）。和**检测 SSH** 一样，Beacon 自己的检查不打开会话；它不进审计日志，机器的 sshd 日志里会有它，证书的 key ID 写着 `for beacon via schedule`：每次都是一次登录，所以可以调低频率或关掉。重新添加的机器从未检查开始。
+Beacon 自己也会这样检查每台机器，大约每五分钟一次（**设置 › SSH 通道**里的 `ssh.connectivity_check`：每 5 或 15 分钟、每小时，或从不；由持有通道的实例来做，每次 8 台，访问暂停期间不做），以它的默认账号检查，除非旁边的 `ssh.connectivity_accounts` 设为它的每个账号（`all`：每次检查时每个账号都在 sshd 日志里登录一次，四个账号就是四倍的日志行；默认只有一次），并保存每个账号最近一次的结果和时间，就像 JumpServer 的连通性一列：**机器**页的**连通性**列显示它（**就绪**、停在哪一步的代码，或**未检查**），悬停可看说明和时间；标签旁边的筛选可以只看就绪、失败或未检查的机器；抽屉里也显示它，直到你再检测一次。你自己的**检测 SSH** 也会更新它。这一列是机器默认账号的结果（默认账号检查之前，是任一账号最近的结果）；抽屉的**账号**里，每个账号显示自己的结果，并有一条历史：相同结果的每一段连续检查是一格，悬停可看时间和次数，旁边写着从什么时候起是现在的状态（最多 50 段，30 天内）。`GET /api/v1/machines` 和 MCP 的 `list_machines` 以 `connectivity`（`status`、`checked_at`、`account`）给出它，以 `accounts[].connectivity` 给出每个账号的结果，也可以按它筛选（`connectivity=ok`、`failed` 或 `unchecked`）；`GET /api/v1/machines/{name}` 还以 `accounts[].connectivity_history`（`status`、`from`、`to`、`checks`）给出每个账号的历史。和**检测 SSH** 一样，Beacon 自己的检查不打开会话；它不进审计日志，机器的 sshd 日志里会有它，证书的 key ID 写着 `for beacon via schedule`：每次都是一次登录，所以可以调低频率或关掉。重新添加的机器从未检查开始。
 
 **机器 SSH 已就绪**表示 Beacon 到机器的握手通过。接着用下文的个人连接验证工作站能否访问，以及个人密钥能否登录。证书登录未完成时，检查机器账号、`TrustedUserCAKeys` 和 sshd 日志。主机密钥不匹配时，先核对机器指纹再更新固定密钥。NAT 后的机器需要让连接器登记到正确 sshd 端口的转发。经网关的机器，检查先经过网关，并说明停在哪一跳：网关和它往下那一段是 `gateway_unreachable`、`gateway_host_key_mismatch`、`gateway_refused` 或 `gateway_forward_failed`，机器本身则是通常的结果（[经网关的机器](#machines-behind-a-gateway)）。Telnet 设备上这个按钮是**检测连接**，只看设备有没有应答（[Telnet 设备](#telnet-devices)）。
 
@@ -223,7 +223,7 @@ shell 的命令和退出状态按输出里的 shell 集成标记切分。shell �
 
 一台机器可以为多个**账号**接受 Beacon 的证书，每个账号带一句说明它在那里能做什么（`deploy`：部署网站；`beacon`：只读）。第一个是默认账号。`beacon machine add … -accounts deploy:deploys` 添加账号，`beacon machine set NAME -accounts …` 修改，Beacon 打印的配置只为这些账号信任它的 CA。机器还可以带**标签**（`env=prod`），并放在**机器分组**里，分组是一棵树（`Production / Databases`）；一台机器可以在多个分组里。
 
-一次处理多台机器，就像 JumpServer 的资产列表那样：在**机器**页的表格里勾选它们，表格上方的栏可以把它们放入分组或移出分组（**机器分组**），给它们添加标签或去掉标签（**标签**），移除它们（**移除**，先确认，确认里会说是几台），或者在你能使用的每台机器上打开一个终端标签页（**在终端中打开**）。一次修改只调用一次（`POST /api/v1/machines/bulk`，MCP 里是带 `machines` 的 `save_machine` 和带 `names` 的 `remove_machine`），每台机器都单独检查、单独记录：它的设置多一个新版本和一条审计记录，核心机器只有所有者能改，期间被别人改过的机器留给你再看一次。提示会说改了几台、哪些没改以及原因；告警群只收到一条消息。
+一次处理多台机器，就像 JumpServer 的资产列表那样：在**机器**页的表格里勾选它们，表格上方的栏可以把它们放入分组或移出分组（**机器分组**），给它们添加标签或去掉标签（**标签**），给它们添加一个带备注的账号或去掉一个账号（**账号**；已有这个账号的机器保持原样，每台机器至少保留一个账号），设置或清空它们的备注（**备注**），移除它们（**移除**，先确认，确认里会说是几台），或者在你能使用的每台机器上打开一个终端标签页（**在终端中打开**）。一次修改只调用一次（`POST /api/v1/machines/bulk`，MCP 里是带 `machines` 的 `save_machine` 和带 `names` 的 `remove_machine`），每台机器都单独检查、单独记录：它的设置多一个新版本和一条审计记录，核心机器只有所有者能改，账号只有人能改，期间被别人改过的机器留给你再看一次。这样添加的账号仍要在每台机器上存在，并让它的 sshd 为这个账号信任 Beacon 的证书颁发机构：机器页面上的**机器需要的设置**会说明怎么做。提示会说改了几台、哪些没改以及原因；告警群只收到一条消息。
 
 **访问规则**决定谁能以哪些账号使用哪些机器。规则写明人、人组成的分组、所有人、Agent 或令牌，按名字、分组、标签选择机器或选择全部机器（包括核心机器），可以写明账号，还可以限定有效期（`-from`、`-until`）或停用。规则的主体以 Beacon 提供的每一种方式使用它选中的东西：shell、命令（`ssh 主机 命令`、`run_command`、作业）、文件（SFTP、`scp`、`rsync`、文件工具和文件管理器）、端口转发，以及在它选中的 [Kubernetes 集群](kubernetes.md)上用 `kubectl`。一个主体能到达的，是它所有规则的总和。详见[访问规则](../reference/permissions.md#access-rules)。
 
@@ -238,6 +238,10 @@ docker exec beacon beacon access reach agent:claude-oncall
 Agent 只能到达它自己的规则和它的所有者的规则都允许的。`beacon machine who edge-1` 列出谁能到达一台机器；控制台里机器抽屉的**谁能访问它**也显示同样的内容。反过来，`beacon access reach` 和**授权规则**页的**查看某人能访问什么**列出一个人、Agent 或令牌能访问什么：逐台机器，以哪些账号，经由它的哪些规则（`GET /api/v1/access?subject=user:bob`）；没有 `machines:write` 时，**我能访问什么**列出你自己的。经网关的机器只需要对它自己的访问：规则不必给任何人网关（[经网关的机器](#machines-behind-a-gateway)）。
 
 用 `ssh -l deploy@edge-1 -p 17002 beacon.example.com` 或 `ssh -p 17002 deploy@edge-1@beacon.example.com` 以某个账号登录；只写机器名时，以规则允许的默认账号登录。用自己的名字代替机器名登录，`ssh -p 17002 alice@beacon.example.com`，会打开一个**菜单**，列出你能打开 shell 的机器：输入文字搜索，用方向键或输入编号选择，按 Enter，规则允许多个账号时再选账号。这个 shell 和其他会话一样；结束后回到菜单。什么都没输入时按 `q`，或按 Ctrl-D，退出菜单，菜单底部那一行也这样写着。不带终端时（`ssh -p 17002 alice@beacon.example.com list`）它打印机器列表和每台的连接方式。
+
+### 账号模板 {#account-templates}
+
+**账号模板**和 JumpServer 的一样，把一个机器账号描述一次：它的名称（`deploy`、`ops`）和它在机器上能做什么的备注。模板不保存密码或密钥，因为机器信任 Beacon 的证书颁发机构。在**账号模板**页，**添加到机器**把它的账号连同备注一次性添加到你勾选的机器、某个分组的机器（包括下级分组）或带某个标签的机器：每台机器都和上面一次修改多台机器时一样单独检查、单独记录（`POST /api/v1/account-templates/{name}/apply`，MCP 里是带 `machines` 和 `template` 的 `save_machine`），已有这个账号的机器保持原样。这个账号仍要在每台机器上存在，并让它的 sshd 为这个账号信任 Beacon 的证书颁发机构（**机器需要的设置**）。模板列出有它这个账号的机器。修改它的备注不会改动任何机器，移除它也不会去掉任何账号：它的机器保留各自的账号，要去掉账号，请在**机器**页勾选机器后用**账号**。
 
 ## 会话、命令和传输 {#sessions}
 

@@ -80,15 +80,15 @@ func TestMachineSSHCheckDirect(t *testing.T) {
 			}
 			// one machine, one record: the next case's machine pins the same host key
 			t.Cleanup(func() { _ = e.st.DeleteMachine(machine.Name) })
-			result, err := e.g.CheckSSH(t.Context(), who, machine.Name, "")
+			result, err := e.g.CheckSSH(t.Context(), who, machine.Name, "", "")
 			if err != nil || result.Status != tt.state || result.Route != "direct" || result.Machine != tt.name ||
 				result.CheckedAt.IsZero() || result.ID == "" {
 				t.Fatalf("SSH check = %+v, %v", result, err)
 			}
 			audit := e.st.AuditLog(2)
 			if len(audit) != 2 || audit[0].Action != "machine_ssh_check" || audit[0].Target != tt.name ||
-				audit[0].Via != "mcp" || audit[0].Actor != who.Name || audit[0].Detail != result.ID+" "+string(tt.state) ||
-				audit[1].Detail != result.ID+" started" {
+				audit[0].Via != "mcp" || audit[0].Actor != who.Name || audit[0].Detail != result.ID+" "+string(tt.state)+" as beacon" ||
+				audit[1].Detail != result.ID+" started as beacon" {
 				t.Fatalf("audit = %+v", audit)
 			}
 		})
@@ -155,13 +155,13 @@ func TestMachineSSHCheckNAT(t *testing.T) {
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
 	connectorKey := signer(t)
 	e.addConnector(t, "nat-box", connectorKey, authorized(e.nat.hostKey))
-	out, err := e.g.CheckSSH(t.Context(), who, "nat-box", "")
+	out, err := e.g.CheckSSH(t.Context(), who, "nat-box", "", "")
 	if err != nil || out.Status != SSHCheckDisconnected || out.Route != "connector" {
 		t.Fatalf("offline connector: %+v, %v", out, err)
 	}
 	channels := &atomic.Int64{}
 	cl := e.connectOutTo(t, "nat-box", connectorKey, readinessSSHD(e.nat.hostKey, e.g.d.CA.PublicKey(), channels))
-	out, err = e.g.CheckSSH(t.Context(), who, "nat-box", "")
+	out, err = e.g.CheckSSH(t.Context(), who, "nat-box", "", "")
 	if err != nil || out.Status != SSHCheckReady || out.Route != "connector" || channels.Load() != 0 {
 		t.Fatalf("connected machine: %+v, %v, downstream channels %d", out, err, channels.Load())
 	}
@@ -197,7 +197,7 @@ func TestMachineSSHCheckStopsAtDeadlineWithoutClosingConnector(t *testing.T) {
 	defer cancel()
 	done := make(chan attempt, 1)
 	go func() {
-		out, err := e.g.CheckSSH(ctx, who, "nat-box", "")
+		out, err := e.g.CheckSSH(ctx, who, "nat-box", "", "")
 		done <- attempt{out, err}
 	}()
 	var pending ssh.NewChannel
@@ -214,7 +214,7 @@ func TestMachineSSHCheckStopsAtDeadlineWithoutClosingConnector(t *testing.T) {
 	case <-time.After(testWait):
 		t.Fatal("the readiness check outlived the deadline without replying")
 	}
-	out, err := e.g.CheckSSH(t.Context(), who, "nat-box", "")
+	out, err := e.g.CheckSSH(t.Context(), who, "nat-box", "", "")
 	if err != nil || out.Status != SSHCheckConnectorBusy {
 		t.Fatalf("retry while connector has an outstanding check: %+v, %v", out, err)
 	}
@@ -238,18 +238,18 @@ func TestMachineSSHCheckAdmissionAndRevocation(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	if _, err := e.g.CheckSSH(t.Context(), who, "box", "a-stale-registration"); !errors.Is(err, ErrMachineChanged) {
+	if _, err := e.g.CheckSSH(t.Context(), who, "box", "a-stale-registration", ""); !errors.Is(err, ErrMachineChanged) {
 		t.Fatalf("stale enrolment should fail: %v", err)
 	}
 	e.g.SetLeader(func() bool { return false })
-	if _, err := e.g.CheckSSH(t.Context(), who, "box", ""); !errors.Is(err, ErrStandby) {
+	if _, err := e.g.CheckSSH(t.Context(), who, "box", "", ""); !errors.Is(err, ErrStandby) {
 		t.Fatalf("standby should fail: %v", err)
 	}
 	e.g.SetLeader(nil)
 	if err := e.g.SetPaused(t.Context(), who, true); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.g.CheckSSH(t.Context(), who, "box", ""); !errors.Is(err, ErrPaused) {
+	if _, err := e.g.CheckSSH(t.Context(), who, "box", "", ""); !errors.Is(err, ErrPaused) {
 		t.Fatalf("paused channel should fail: %v", err)
 	}
 	if dials.Load() != 0 {
@@ -260,7 +260,7 @@ func TestMachineSSHCheckAdmissionAndRevocation(t *testing.T) {
 	}
 	done := make(chan error, 1)
 	go func() {
-		_, err := e.g.CheckSSH(t.Context(), who, "box", "")
+		_, err := e.g.CheckSSH(t.Context(), who, "box", "", "")
 		done <- err
 	}()
 	select {
@@ -280,7 +280,7 @@ func TestMachineSSHCheckAdmissionAndRevocation(t *testing.T) {
 	case <-time.After(testWait):
 		t.Fatal("revocation did not interrupt the upstream connection")
 	}
-	if audit := e.st.AuditLog(1); len(audit) != 1 || !strings.HasSuffix(audit[0].Detail, " interrupted") {
+	if audit := e.st.AuditLog(1); len(audit) != 1 || !strings.HasSuffix(audit[0].Detail, " interrupted as beacon") {
 		t.Fatalf("revoked check audit = %+v", audit)
 	}
 }

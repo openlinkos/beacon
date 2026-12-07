@@ -74,7 +74,7 @@ func TestMachineSSHCheckRESTAndMCP(t *testing.T) {
 		t.Fatalf("REST connector observation = %s, %v", body, err)
 	}
 	audit, _, err := e.Store.AuditQuery(store.AuditFilter{Action: "machine_ssh_check"})
-	if err != nil || len(audit) != 2 || audit[0].Via != "api" || audit[0].Detail != rest.ID+" connector_disconnected" {
+	if err != nil || len(audit) != 2 || audit[0].Via != "api" || audit[0].Detail != rest.ID+" connector_disconnected as beacon" {
 		t.Fatalf("only the permitted checks should be audited: %+v, %v", audit, err)
 	}
 }

@@ -105,9 +105,12 @@ type SSH struct {
 	Keep            Duration `json:"keep"`
 	// ConnectivityCheck is how often Beacon checks every machine's SSH on its own, as JumpServer's
 	// connectivity test: 5m, 15m or 1h, or off (only when someone asks).
-	ConnectivityCheck string       `json:"connectivity_check,omitempty"`
-	Recordings        string       `json:"recordings"`
-	RecordingsS3      RecordingsS3 `json:"recordings_s3"`
+	ConnectivityCheck string `json:"connectivity_check,omitempty"`
+	// ConnectivityAccounts is which accounts of each machine those checks sign in as: default (its
+	// default account) or all (each of its accounts, a sign-in each in its sshd log).
+	ConnectivityAccounts string       `json:"connectivity_accounts,omitempty"`
+	Recordings           string       `json:"recordings"`
+	RecordingsS3         RecordingsS3 `json:"recordings_s3"`
 }
 
 // Links holds URL templates ({service} and {alertname} are replaced) attached to alerts.
@@ -383,6 +386,7 @@ func (c *Config) defaults(sec Secrets) {
 	}
 	set(&c.SSH.Recordings, "dir")
 	set(&c.SSH.ConnectivityCheck, "5m")
+	set(&c.SSH.ConnectivityAccounts, "default")
 	if c.Routing.GroupBy == nil {
 		c.Routing.GroupBy = []string{"alertname", "service"}
 	}
@@ -528,6 +532,9 @@ func (c *Config) validate() error {
 	}
 	if _, ok := connectivityChecks[c.SSH.ConnectivityCheck]; !ok && c.SSH.ConnectivityCheck != "" {
 		bad("ssh.connectivity_check %q: 5m, 15m, 1h or off", c.SSH.ConnectivityCheck)
+	}
+	if a := c.SSH.ConnectivityAccounts; a != "" && a != "default" && a != "all" {
+		bad("ssh.connectivity_accounts %q: default or all", a)
 	}
 	if n := c.Credentials.AttachmentMaxMiB; n < 0 || n > MaxAttachmentMiB {
 		bad("credentials.attachment_max_mib is 1 to 4096 (0: 100)")
@@ -750,3 +757,7 @@ func (s SSH) ConnectivityEvery() time.Duration {
 	}
 	return 5 * time.Minute
 }
+
+// ConnectivityAll reports whether Beacon's own checks sign in as each of a machine's accounts, not only
+// its default.
+func (s SSH) ConnectivityAll() bool { return s.ConnectivityAccounts == "all" }
