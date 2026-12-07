@@ -2,16 +2,10 @@ package vault
 
 import (
 	"crypto/ed25519"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1" //nolint:gosec // RFC 6238 TOTP and the HIBP range API are defined over SHA-1
-	"crypto/sha256"
-	"crypto/sha512"
 	"encoding/base32"
-	"encoding/binary"
 	"encoding/pem"
 	"fmt"
-	"hash"
 	"math"
 	"math/big"
 	"net/url"
@@ -23,6 +17,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/passwords"
+	"github.com/openlinkos/beacon/internal/totp"
 )
 
 // randN is a uniform random number in [0, n) from crypto/rand.
@@ -349,28 +344,10 @@ func ParseTOTP(s string) (TOTP, error) {
 	return t, nil
 }
 
-// At is the code for time now.
+// At is the code for time now, as internal/totp makes it.
 func (t TOTP) At(now time.Time) TOTPCode {
-	counter := uint64(now.Unix()) / uint64(t.Period)
-	var h func() hash.Hash
-	switch t.Algorithm {
-	case "SHA256":
-		h = sha256.New
-	case "SHA512":
-		h = sha512.New
-	default:
-		h = sha1.New
-	}
-	mac := hmac.New(h, t.Secret)
-	var msg [8]byte
-	binary.BigEndian.PutUint64(msg[:], counter)
-	mac.Write(msg[:])
-	sum := mac.Sum(nil)
-	off := sum[len(sum)-1] & 0x0f
-	bin := (uint64(sum[off])&0x7f)<<24 | uint64(sum[off+1])<<16 | uint64(sum[off+2])<<8 | uint64(sum[off+3])
-	code := strconv.FormatUint(bin%uint64(math.Pow10(t.Digits)), 10)
-	code = strings.Repeat("0", t.Digits-len(code)) + code
-	return TOTPCode{Code: code, Period: t.Period, Remaining: t.Period - int(uint64(now.Unix())%uint64(t.Period)), Digits: t.Digits}
+	k := totp.Key{Secret: t.Secret, Algorithm: t.Algorithm, Digits: t.Digits, Period: time.Duration(t.Period) * time.Second}
+	return TOTPCode{Code: k.Code(now), Period: t.Period, Remaining: t.Period - int(now.Unix()%int64(t.Period)), Digits: t.Digits}
 }
 
 func (s *Service) totpNow(secret string) (TOTPCode, error) {

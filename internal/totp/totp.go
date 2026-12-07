@@ -128,8 +128,8 @@ func (k Key) At(step int64) string {
 	mac.Write(msg[:])
 	sum := mac.Sum(nil)
 	off := sum[len(sum)-1] & 0x0f
-	code := binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff
-	mod := uint32(1)
+	code := uint64(binary.BigEndian.Uint32(sum[off:off+4]) & 0x7fffffff)
+	mod := uint64(1) // in 64 bits: ten digits' 10^10 is past 32
 	for range k.Digits {
 		mod *= 10
 	}

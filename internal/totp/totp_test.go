@@ -67,3 +67,17 @@ func TestURI(t *testing.T) {
 		t.Fatalf("uri %s", u)
 	}
 }
+
+// TestTenDigits: a code of ten digits is the whole 31-bit value, padded, whose last eight are the
+// eight-digit code: 10^10 does not fit in 32 bits.
+func TestTenDigits(t *testing.T) {
+	k := Key{Secret: []byte("12345678901234567890"), Algorithm: "SHA1", Period: 30 * time.Second}
+	for _, unix := range []int64{59, 1111111109, 1234567890, 2000000000} {
+		k.Digits = 10
+		ten := k.Code(time.Unix(unix, 0))
+		k.Digits = 8
+		if eight := k.Code(time.Unix(unix, 0)); len(ten) != 10 || !strings.HasSuffix(ten, eight) {
+			t.Errorf("at %d: %s, eight digits %s", unix, ten, eight)
+		}
+	}
+}
