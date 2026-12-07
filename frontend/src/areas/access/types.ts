@@ -107,7 +107,14 @@ type AccountGrant = { account: string }
 export type MachineAccount = { name: string; note?: string }
 // An account as a machine shows it: on a Telnet device, whether Beacon keeps its login (never the login)
 // and the prompts it waits for when they are not the defaults.
-export type MachineAccountView = MachineAccount & { login_set?: boolean; login_prompt?: string; password_prompt?: string; shell_prompt?: string }
+export type MachineAccountView = MachineAccount & {
+  login_set?: boolean; login_prompt?: string; password_prompt?: string; shell_prompt?: string
+  connectivity?: Connectivity // its last check of SSH
+  connectivity_history?: ConnectivityRun[] // on the machine's own page: its checks in runs of the same outcome, oldest first
+}
+// A check of a machine's SSH as an account, and checks of one account in a row with the same outcome.
+export type Connectivity = { status: string; checked_at: string; account?: string }
+export type ConnectivityRun = { status: string; from: string; to: string; checks: number }
 // A port behind a machine that is a database's: forwards to it have their SQL statements recorded.
 export type MachineDatabase = { port: number; kind: string }
 // What Beacon read of a forward to a database (on the forward's session, once it ended).
@@ -142,8 +149,9 @@ export type Machine = {
   connected_since?: string
   last_session?: LastSession
   favourite?: boolean // the person starred it
-  // its last check of SSH, by Beacon every few minutes or by Check SSH; none until it is first checked
-  connectivity?: { status: string; checked_at: string }
+  // its last check of SSH, by Beacon every few minutes or by Check SSH: its default account's (each
+  // account has its own); none until it is first checked
+  connectivity?: Connectivity
 }
 
 export type MachineList = { machines: Machine[]; ssh_config?: string; known_hosts?: string }

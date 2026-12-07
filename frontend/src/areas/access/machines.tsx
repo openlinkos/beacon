@@ -10,12 +10,12 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { DataTable, Drawer, EmptyState, Field, Menu, Modal, PageHeader, Tag, Tree, copyText, toast, useConfirm } from '../../ui'
-import type { Column, TreeNode } from '../../ui'
+import { DataTable, Drawer, EmptyState, Field, HeartbeatBar, Menu, Modal, PageHeader, Tag, Tree, copyText, toast, useConfirm } from '../../ui'
+import type { Beat, Column, TreeNode } from '../../ui'
 import { ConnectWithClient } from './connect'
 import { ImportMachines } from './import'
 import { databaseText, enc, isTelnet, protocolText } from './types'
-import type { AccountTemplate, MachineAccount, MachineAccountView, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
+import type { AccountTemplate, Connectivity as ConnectivityCheck, ConnectivityRun, MachineAccount, MachineAccountView, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
 
 const ALL = '*'
 const NONE = '-'
@@ -105,14 +105,40 @@ function ConnectionPill({ m }: { m: Machine }) {
 // Connectivity is a machine's last check of SSH, as Beacon keeps it (its own every few minutes, or
 // someone's Check SSH), with what it means and when on hover; or one running from the table now.
 function Connectivity({ m, check }: { m: Machine; check?: Check | 'checking' | string }) {
-  const { t, format } = useI18n()
+  const { t } = useI18n()
   if (check === 'checking') return <span className="pill-status neutral">{t('Checking…')}</span>
   if (typeof check === 'string') return <span className="pill-status danger" title={check}>{t('Failed')}</span>
   const c = check ?? m.connectivity
   if (!c) return <span className="muted-text">{t('Not checked')}</span>
-  const words = (isTelnet(m) && telnetCheckWords[c.status]) || checkWords[c.status]
+  return <CheckPill c={c} telnet={isTelnet(m)} />
+}
+
+// CheckPill is a check's outcome: Ready, or where it stopped, with what it means and when on hover.
+function CheckPill({ c, telnet }: { c: ConnectivityCheck; telnet?: boolean }) {
+  const { t, format } = useI18n()
+  const words = (telnet && telnetCheckWords[c.status]) || checkWords[c.status]
   const title = (words ? t(words) + ' ' : '') + t('Checked {when}.', { when: format.relative(c.checked_at) })
   return <span className={'pill-status ' + (c.status === 'ready' ? 'success' : 'danger')} title={title}>{c.status === 'ready' ? t('Ready') : c.status}</span>
+}
+
+// CheckHistory is an account's checks as a bar, one mark for each run of the same outcome (at most 50,
+// over 30 days), the latest on the right, with since when it has been as it is.
+function CheckHistory({ runs }: { runs: ConnectivityRun[] }) {
+  const { t, format } = useI18n()
+  const word = (s: string) => (s === 'ready' ? t('Ready') : s)
+  const beats: Beat[] = runs.map(r => ({
+    status: r.status === 'ready' ? 'up' : 'down', time: r.to,
+    tip: r.checks === 1
+      ? t('{status} at {time}', { status: word(r.status), time: format.dateTime(r.to) })
+      : t('{status} from {from} to {to}, {count} checks', { status: word(r.status), from: format.dateTime(r.from), to: format.dateTime(r.to), count: r.checks }),
+  }))
+  const last = runs[runs.length - 1]
+  return (
+    <div className="account-history">
+      <HeartbeatBar beats={beats} max={50} label={t('Its checks: {count} runs of the same outcome', { count: runs.length })} />
+      <small className="muted-text">{t('{status} since {when}', { status: word(last.status), when: format.relative(last.from) })}</small>
+    </div>
+  )
 }
 
 export function MachinesPage({ selected }: { selected?: string }) {
@@ -644,7 +670,7 @@ function GroupForm({ group, parent, groups, onClose, onSaved }: {
 }
 
 type History = { version: number; revisions: { version: number; time: string; actor: string; via: string; action: string; restored_version?: number; metadata: { user: string; critical: boolean; note: string; accounts?: MachineAccount[]; labels?: Record<string, string>; groups?: string[]; gateway?: string } }[] }
-type Check = { status: string; route: string; gateway?: string; checked_at: string }
+type Check = { status: string; route: string; gateway?: string; checked_at: string; account?: string; accounts?: Check[] }
 
 // What each outcome of Check SSH (POST /machines/{name}/check) means, and what to look at.
 const checkWords: Record<string, string> = {
@@ -687,7 +713,26 @@ function CheckResult({ check, telnet }: { check: Check; telnet?: boolean }) {
       <div className="check-result-body">
         <strong>{title}</strong>
         <p>{words ? t(words) : t('The check stopped at: {status}', { status: check.status })}</p>
-        <small><code>{check.status}</code> · {format.dateTime(check.checked_at)}</small>
+        <small><code>{check.status}</code>{check.account && !telnet && <> · {t('as {account}', { account: check.account })}</>} · {format.dateTime(check.checked_at)}</small>
+      </div>
+    </div>
+  )
+}
+
+// CheckSummary is what came of checking a machine as each of its accounts at once: whether all are ready,
+// and each one's outcome, whose meaning its pill gives on hover.
+function CheckSummary({ checks }: { checks: Check[] }) {
+  const { t, format } = useI18n()
+  const failed = checks.filter(c => c.status !== 'ready').length
+  return (
+    <div className={'check-result ' + (failed ? 'bad' : 'ok')} role="status">
+      <Icon name={failed ? 'circle-alert' : 'check-circle'} size="xs" />
+      <div className="check-result-body">
+        <strong>{failed
+          ? t('Machine SSH needs attention as {failed} of its {count} accounts', { failed, count: checks.length })
+          : t('Machine SSH is ready as each of its {count} accounts', { count: checks.length })}</strong>
+        <p className="tag-list">{checks.map(c => <span key={c.account} className="check-account"><code>{c.account}</code> <CheckPill c={c} /></span>)}</p>
+        <small>{format.dateTime(checks[checks.length - 1].checked_at)}</small>
       </div>
     </div>
   )
@@ -722,7 +767,8 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
   const [loginFor, setLoginFor] = useState<MachineAccountView | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [check, setCheck] = useState<Check | null>(null)
-  const [checking, setChecking] = useState(false)
+  // what is being checked: '' the default account, '*' each account, or the account named
+  const [checking, setChecking] = useState<string | null>(null)
   const [confirm, confirmDialog] = useConfirm()
 
   if (detail.error?.code === 'machine.not_found') {
@@ -733,14 +779,17 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
     )
   }
   const m = detail.data?.machine
-  async function runCheck() {
-    setChecking(true)
+  // runCheck checks the machine's SSH as the default account, as one account, or as each ('*'); each
+  // account's last check and its history then show what came of it
+  async function runCheck(account = '') {
+    setChecking(account)
     try {
-      setCheck(await api.post<Check>('/machines/' + enc(name) + '/check'))
+      setCheck(await api.post<Check>('/machines/' + enc(name) + '/check', undefined, { query: account === '*' ? { all: true } : account ? { account } : undefined }))
+      await Promise.all([detail.reload(), onChanged()])
     } catch (err) {
       toast(errorText(err), 'danger')
     } finally {
-      setChecking(false)
+      setChecking(null)
     }
   }
   function remove() {
@@ -788,7 +837,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
       footer={m && <>
         {writer && <button type="button" className="button danger drawer-foot-start" onClick={remove}><Icon name="trash" size="xs" /><span>{t('Remove')}</span></button>}
         {writer && <button type="button" className="button" onClick={() => setEditing(true)}><Icon name="edit" size="xs" /><span>{t('Edit')}</span></button>}
-        {m.reachable && <button type="button" className="button" onClick={runCheck} disabled={checking}><Icon name="shield-check" size="xs" /><span>{checking ? t('Checking…') : telnet ? t('Check connection') : t('Check SSH')}</span></button>}
+        {m.reachable && <button type="button" className="button" onClick={() => void runCheck()} disabled={checking !== null}><Icon name="shield-check" size="xs" /><span>{checking === '' ? t('Checking…') : telnet ? t('Check connection') : t('Check SSH')}</span></button>}
         {shell && me.kind === 'person' && <button type="button" className="button" onClick={() => setConnecting(true)}><Icon name="key-round" size="xs" /><span>{t('Connect with your own client')}</span></button>}
         {shell && <a className="button primary" href={href('/terminal?machine=' + enc(name) + '&account=' + enc(shell.account))}><Icon name="terminal" size="xs" /><span>{t('Open terminal')}</span></a>}
       </>}>
@@ -819,7 +868,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
             <div><dt>{t('Added')}</dt><dd>{format.dateTime(m.added)}{m.added_by ? ' · ' + m.added_by : ''}</dd></div>
           </dl>
           {check
-            ? <CheckResult check={check} telnet={telnet} />
+            ? (check.accounts?.length ?? 0) > 1 ? <CheckSummary checks={check.accounts!} /> : <CheckResult check={check} telnet={telnet} />
             : m.connectivity && <CheckResult check={{ ...m.connectivity, route: '' }} telnet={telnet} />}
           {telnet && (
             <Section title={t('Device login')}>
@@ -840,7 +889,11 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
               </ul>
             </Section>
           )}
-          {!telnet && <Section title={t('Accounts')}>
+          {!telnet && <Section title={t('Accounts')} actions={m.reachable && m.access.length > 1 && (
+            <button type="button" className="button btn-sm" onClick={() => void runCheck('*')} disabled={checking !== null}>
+              <Icon name="shield-check" size="xs" /><span>{checking === '*' ? t('Checking…') : t('Check SSH as each')}</span>
+            </button>
+          )}>
             <ul className="account-list">
               {m.accounts.map((a, i) => {
                 const g = m.access.find(x => x.account === a.name)
@@ -850,8 +903,16 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
                     {i === 0 && <Tag name={t('Default')} />}
                     {a.note && <span className="muted-text">{a.note}</span>}
                     <span className="account-actions">
+                      {a.connectivity ? <CheckPill c={a.connectivity} /> : <span className="muted-text">{t('Not checked')}</span>}
+                      {g && m.reachable && (
+                        <button type="button" className="button btn-sm" onClick={() => void runCheck(a.name)} disabled={checking !== null}
+                          aria-label={t('Check SSH as {account}', { account: a.name })} title={t('Check SSH as {account}', { account: a.name })}>
+                          {checking === a.name ? t('Checking…') : t('Check')}
+                        </button>
+                      )}
                       {g ? <Tag name={t('You may use it')} /> : <span className="muted-text">{t('You may not use it')}</span>}
                     </span>
+                    {!!a.connectivity_history?.length && <CheckHistory runs={a.connectivity_history} />}
                   </li>
                 )
               })}

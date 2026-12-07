@@ -900,6 +900,18 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"%s added account template %s": "%s 添加了账号模板 %s",
 	"%s removed account template %s; the machines keep the account": "%s 移除了账号模板 %s；机器保留这个账号",
 
+	// Connectivity account by account, with each account's history
+	"verified the machine's host key and SSH certificate login as each of its %d accounts": "已以它的全部 %d 个账号验证机器的主机密钥和 SSH 证书登录",
+	"could not verify machine SSH as %d of its %d accounts":                                "它的 %[2]d 个账号中有 %[1]d 个未能验证机器 SSH",
+	"Its checks: {count} runs of the same outcome":                                         "它的检查：{count} 段相同结果",
+	"{status} at {time}":                           "{time} {status}",
+	"{status} from {from} to {to}, {count} checks": "{from} 至 {to} {status}，共 {count} 次检查",
+	"{status} since {when}":                        "{status}（从{when}起）",
+	"Check SSH as each":                            "以每个账号检测 SSH",
+	"Check SSH as {account}":                       "以 {account} 检测 SSH",
+	"Machine SSH needs attention as {failed} of its {count} accounts": "它的 {count} 个账号中有 {failed} 个的机器 SSH 需要处理",
+	"Machine SSH is ready as each of its {count} accounts":            "以它的全部 {count} 个账号检查，机器 SSH 都已就绪",
+
 	// A session's page: each command's output
 	"Output of {command}": "{command} 的输出",
 

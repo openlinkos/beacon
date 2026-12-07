@@ -261,7 +261,8 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"accounts: run_command with database runs a statement or command there, and forward (an ssh -L on your own connection, signed in as " +
 			"yourself) lets your own psql, mysql, sqlcmd, mongosh or redis-cli sign in as an account without a password; every statement is recorded. " +
 			"connectivity is a machine's last check of its SSH, by Beacon every few minutes: status ready, or where it stopped (unreachable, " +
-			"host_key_mismatch, authentication_incomplete and the like), and checked_at. " +
+			"host_key_mismatch, authentication_incomplete and the like), checked_at and the account it signed in as (its default's); " +
+			"each account has its own last check in accounts[].connectivity. " +
 			"With ansible, ansible_inventory is a YAML inventory of the machines listed for your own ansible-playbook: write it to a file and " +
 			"run ansible-playbook -i FILE; the channel's host key goes in known_hosts as known_hosts says."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listMachinesIn) (*mcp.CallToolResult, sshgate.Machines, error) {
