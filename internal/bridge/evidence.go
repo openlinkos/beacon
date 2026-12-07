@@ -843,22 +843,6 @@ func (b *Bridge) withCommands(ss []SessionView) {
 	}
 }
 
-// silenceMatches reports whether every matcher of s matches labels, as the router decides.
-func silenceMatches(s store.SilenceRecord, labels map[string]string) bool {
-	for _, m := range s.Matchers {
-		v := labels[m.Name]
-		ok := v == m.Value
-		if m.IsRegex {
-			re, err := regexp.Compile("^(?:" + m.Value + ")$")
-			ok = err == nil && re.MatchString(v)
-		}
-		if ok != m.IsEqual {
-			return false
-		}
-	}
-	return len(s.Matchers) > 0
-}
-
 // silences lists the silences that covered g in the window, the oldest first.
 func (b *Bridge) silences(g *store.Group, w Window) []SilenceView {
 	labels := maps.Clone(g.Common)
@@ -868,7 +852,7 @@ func (b *Bridge) silences(g *store.Group, w Window) []SilenceView {
 	maps.Copy(labels, g.Labels)
 	out := []SilenceView{}
 	for _, s := range b.d.Store.SilenceRecords() {
-		if s.StartsAt.After(w.To) || s.EndsAt.Before(w.From) || !silenceMatches(s, labels) {
+		if s.StartsAt.After(w.To) || s.EndsAt.Before(w.From) || !s.Covers(labels) {
 			continue
 		}
 		out = append(out, SilenceView{ID: s.ID, By: s.CreatedBy, Comment: clean(s.Comment, maxLong, true), StartsAt: s.StartsAt, EndsAt: s.EndsAt})

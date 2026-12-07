@@ -405,7 +405,7 @@ func (r *Router) groupOf(labels map[string]string) (string, map[string]string, t
 // mute: muting is the deployment's own rules' business, and a sender may mute only what it sent itself.
 func (r *Router) muted(a *alert, firing []*alert, silences []store.SilenceRecord) bool {
 	for _, s := range silences {
-		if silenceMatches(s, a.labels) {
+		if s.Covers(a.labels) {
 			return true
 		}
 	}
@@ -433,23 +433,6 @@ func (r *Router) muted(a *alert, firing []*alert, silences []store.SilenceRecord
 		}
 	}
 	return false
-}
-
-func silenceMatches(s store.SilenceRecord, labels map[string]string) bool {
-	for _, m := range s.Matchers {
-		v := labels[m.Name]
-		var ok bool
-		if m.IsRegex {
-			re, err := regexp.Compile("^(?:" + m.Value + ")$")
-			ok = err == nil && re.MatchString(v)
-		} else {
-			ok = v == m.Value
-		}
-		if ok != m.IsEqual {
-			return false
-		}
-	}
-	return len(s.Matchers) > 0
 }
 
 func hashOf(members []*alert, muted map[string]bool, now time.Time) string {
