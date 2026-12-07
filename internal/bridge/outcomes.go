@@ -54,7 +54,7 @@ func actorKind(who Actor) string {
 	switch {
 	case prefix == "agent":
 		return "agent"
-	case prefix == "user", who.Key == "" && (who.Via == "feishu" || who.Via == "pushover" || who.Via == "cli"):
+	case prefix == "user", who.Key == "" && (who.Via == "feishu" || who.Via == "telegram" || who.Via == "slack" || who.Via == "pushover" || who.Via == "cli"):
 		return "person"
 	}
 	return "unattributed"

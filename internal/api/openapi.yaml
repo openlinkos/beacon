@@ -2381,6 +2381,8 @@ components:
         monitors: {type: integer, description: Monitors that name it}
         pending: {type: integer, description: Notices waiting to be delivered}
         last_error: {type: string}
+        actions_state: {type: string, enum: [connecting, listening, webhook_set, conflict, failing], description: "For a telegram or slack channel whose actions from the chat are on (settings.actions on): how receiving the presses of its buttons goes on the leading instance; absent on another instance"}
+        actions_error: {type: string, description: "Why the presses of its buttons are not received, never with a token"}
         created: {type: string, format: date-time}
         updated: {type: string, format: date-time}
         by: {type: string}

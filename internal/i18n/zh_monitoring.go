@@ -133,14 +133,30 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 
 	// Settings › Alerting: the people on call.
 	"People on call": "值班人员",
-	"The only people who may act on the app's cards, and the ones it buzzes. Their open IDs (ou_…) are in the Feishu admin console. Required with the app.": "只有他们能操作应用发出的卡片，也是加急提醒的对象。open ID（ou_…）可以在飞书管理后台查到。使用飞书应用时必填。",
-	"Nobody yet.":                          "还没有人。",
-	"Add person":                           "添加人员",
-	"Feishu open ID":                       "飞书 open ID",
-	"{id} is not a Feishu open ID (ou_…).": "{id} 不是飞书 open ID（ou_…）。",
-	"{id} is listed twice.":                "{id} 重复了。",
-	"{id} needs a name.":                   "{id} 需要填写姓名。",
+	"The only people who may act on alerts from the chat: the app's cards, which buzz them, and the buttons of Telegram and Slack channels that accept actions. Open IDs (ou_…) are in the Feishu admin console; a Telegram user ID is a number, a Slack member ID begins with U or W. At least one open ID with the app.": "只有他们能在聊天里处理告警：应用发出的卡片（加急也是加给他们），以及接受聊天操作的 Telegram 和 Slack 渠道上的按钮。open ID（ou_…）可以在飞书管理后台查到；Telegram 用户 ID 是一串数字，Slack 成员 ID 以 U 或 W 开头。使用飞书应用时至少要有一个 open ID。",
+	"Nobody yet.":                               "还没有人。",
+	"Add person":                                "添加人员",
+	"Feishu open ID":                            "飞书 open ID",
+	"Telegram user ID":                          "Telegram 用户 ID",
+	"Slack member ID":                           "Slack 成员 ID",
+	"{id} is not a Feishu open ID (ou_…).":      "{id} 不是飞书 open ID（ou_…）。",
+	"{id} is not a Telegram user ID (digits).":  "{id} 不是 Telegram 用户 ID（一串数字）。",
+	"{id} is not a Slack member ID (U… or W…).": "{id} 不是 Slack 成员 ID（U… 或 W…）。",
+	"{name} needs a Feishu open ID, a Telegram user ID or a Slack member ID.": "{name} 需要飞书 open ID、Telegram 用户 ID 或 Slack 成员 ID 中的至少一个。",
+	"{id} is listed twice.": "{id} 重复了。",
+	"{id} needs a name.":    "{id} 需要填写姓名。",
 	"The Feishu app needs at least one person on call: only they may act on its cards.": "飞书应用至少需要一位值班人员：只有值班人员能操作它的卡片。",
+
+	// Notification channels: actions from the chat, in Telegram and Slack.
+	"Actions from the chat":                         "聊天内操作",
+	"App-level token":                               "应用级令牌",
+	"Presses in the chat are not received: {error}": "收不到聊天里的按钮操作：{error}",
+	"On: alerts carry Acknowledge and Silence buttons for the people on call, whose presses come back by long polling; the bot must have no webhook.": "开启后，告警消息带有“认领”和“静默”按钮，供值班人员使用；按钮操作通过长轮询取回，因此机器人不能设置 Webhook。",
+	"Needed unless actions from the chat are on.": "未开启聊天内操作时必填。",
+	"On: alerts are posted by the bot below with Acknowledge and Silence buttons for the people on call, whose presses come back over Socket Mode.": "开启后，告警由下面的机器人发出，带有“认领”和“静默”按钮，供值班人员使用；按钮操作通过 Socket Mode 传回。",
+	"With actions on: the bot token (xoxb-…), with chat:write.":                                                                                     "开启聊天内操作时填写：机器人令牌（xoxb-…），需有 chat:write。",
+	"With actions on: the ID of a channel the bot is in, such as C0123ABCD.":                                                                        "开启聊天内操作时填写：机器人所在频道的 ID，如 C0123ABCD。",
+	"With actions on: an app-level token (xapp-…) with connections:write, for Socket Mode.":                                                         "开启聊天内操作时填写：应用级令牌（xapp-…），需有 connections:write，用于 Socket Mode。",
 
 	// The home page.
 	"Signed webhook wakes your AI agent; get_alert returns probe reasons, changes and machines in one call.": "签名 Webhook 唤醒你的 AI Agent；一次 get_alert 调用就能拿到检测失败原因、变更记录和关联机器。",

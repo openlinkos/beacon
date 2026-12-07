@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9c6cf740
+sourceHash: sha256-fb7ca37f
 ---
 
 # 检测一个服务
@@ -326,7 +326,8 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | 类型 | 需要什么 |
 | --- | --- |
 | `webhook` | 一个 URL 和签名密钥：签名的 JSON，与[通知 Webhook](../integrations/notification-webhook.md) 的格式相同，`version` 为 2，并带 `title`、`text` 以及告警的 `monitor`、`service` 和 `reason` |
-| `slack`、`discord`、`teams`、`google_chat`、`rocket_chat`、`flock`、`wecom` | 传入 Webhook 的 URL |
+| `slack` | 传入 Webhook 的 URL；开启聊天内操作时，改为机器人令牌、频道 ID 和应用级令牌（[在聊天里处理告警](#chat-actions)） |
+| `discord`、`teams`、`google_chat`、`rocket_chat`、`flock`、`wecom` | 传入 Webhook 的 URL |
 | `stackfield` | 房间的 Chat Message Webhook 的 URL |
 | `bitrix24` | 带 `im` 权限的入站 Webhook 的 URL，如 `https://example.bitrix24.com/rest/1/abc123/`，以及聊天：`chat` 加群聊编号，如 `chat42`；私聊则填用户编号 |
 | `mattermost` | 传入 Webhook 的 URL；想发到 Webhook 自己以外的频道、用别的用户名发帖时，再填频道和用户名（用户名要服务器允许集成覆盖才生效） |
@@ -334,7 +335,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `webex` | 机器人的访问令牌，以及机器人所在空间的 id |
 | `feishu`、`dingtalk` | 群机器人的 Webhook URL，设置了签名时还有签名密钥。Lark 自定义机器人的 Webhook（`open.larksuite.com`）也可以用 `feishu` 发送 |
 | `kook` | 机器人令牌，以及机器人可以发言的文字频道的 id |
-| `telegram` | 机器人令牌和 chat id |
+| `telegram` | 机器人令牌和 chat id；开启聊天内操作时，消息带按钮（[在聊天里处理告警](#chat-actions)） |
 | `email` | SMTP 主机、端口、加密方式（`starttls`、`tls` 或 `none`）、用户名、密码、发件人和收件人 |
 | `mailgun` | API 密钥（或该域名的发信密钥）、发信域名、发件人、收件人（用逗号分隔）和区域（`us` 或 `eu`） |
 | `sendgrid` | API 密钥、已验证的发件人、收件人和区域（`us`，或欧洲区子用户的 `eu`） |
@@ -404,6 +405,54 @@ PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次�
 渠道由人或独立凭据用 `config:write` 修改；Agent 不行，因为渠道会把告警发出 Beacon。REST 接口见[通知渠道](../reference/api.md#notification-channels)。
 
 有通知渠道之前的通知 Webhook 和 Slack 设置，在首次启动时变成了同类型的默认渠道，地址和密钥不变。旧设置还生效时，Beacon 继续通过它发送，它对应的渠道保持安静。在渠道的抽屉里选择**清除旧设置**，或在**设置**的**告警**分区清除这项设置（或者 `PATCH /api/v1/settings/alerting`，把它的密钥设为 `""`），渠道就会接手。
+
+### 在聊天里处理告警 {#chat-actions}
+
+`telegram` 和 `slack` 渠道可以带上飞书卡片上的按钮。在渠道表单里把**聊天内操作**设为 `on`（`settings` 里的 `"actions": "on"`；默认是 `off`）。之后它发出的告警消息和重复提醒会带上**认领**、**静默 1 小时**、**静默 4 小时**和**静默 24 小时**，按消息发出时告警的状态给出，值班人员直接在聊天里点。
+
+- **谁能操作**：只有值班人员，也就是**设置 › 告警**里**值班人员**（`feishu.on_call`）中的人。Telegram 按用户 ID（`telegram_id`）认人，Slack 按成员 ID（`slack_id`）认人。别人点了，会看到“只有值班的人可以处理告警”，什么也不会发生。
+- **点了会怎样**：和卡片上的按钮一样，以这个人的身份操作。认领会停下升级通知，并从当前负责人手里接手告警；静默会屏蔽这个告警组，直到静默结束。每次操作都记入审计日志，带上这个人和 `via` `telegram` 或 `slack`。告警有飞书卡片时，卡片会同步显示，告警群里也会收到消息。
+- **消息随后显示什么**：谁认领了、静默到什么时候。剩下的按钮保留：有人认领后**认领**消失，有人静默后各个静默按钮消失。告警较早一次触发的消息，或已经恢复的告警的消息，点了不会有任何操作。
+- **按钮操作怎么传回来**：不需要公网地址。Telegram 机器人的按钮操作通过长轮询（`getUpdates`）取回，Slack 应用的通过 Socket Mode 传回。只有主实例接收，所以高可用部署不需要额外设置。Beacon 收不到时，渠道的抽屉会说明原因（`GET /api/v1/notification-channels/{id}` 里的 `actions_state` 和 `actions_error`），**发送测试**也会失败并说明。
+- **没有的**：卡片上的**认领并备注**。备注请在控制台的告警页上添加。
+
+聊天内操作关闭的渠道，发送方式和以前完全一样。
+
+#### Telegram
+
+1. 用 [@BotFather](https://t.me/BotFather)（`/newbot`）创建一个机器人，保存它的令牌。给 Beacon 单独用一个机器人：Telegram 只把机器人的更新交给一个读取方，而设置了 Webhook 的机器人不会把任何更新交给长轮询。Beacon 从不删除 Webhook。机器人已经有 Webhook 时，请自己删除（Bot API 的 `deleteWebhook`），或者另建一个机器人。
+2. 把机器人加入接收告警的群组；如果是频道，就设为可以发消息的管理员。聊天 ID 是一个数字：群组的以 `-` 开头，超级群组和频道的以 `-100` 开头。公开的聊天也可以写成 `@name`。
+3. 请每位值班人员提供自己的 Telegram 用户 ID，这是一个数字，@userinfobot 这类机器人可以告诉任何人自己的 ID。在**设置 › 告警**的**值班人员**里，为每个人填上 **Telegram 用户 ID**。
+4. 在**通知渠道**里添加一个 **Telegram** 类型的渠道，填入机器人令牌和聊天 ID，把**聊天内操作**设为 `on`。点**发送测试**。机器人设置了 Webhook 时，测试会失败并说明原因。
+5. 做一次[演练](drills.md)。先用不在值班名单上的人点**认领**，再用值班人员点。
+
+#### Slack
+
+1. 在你的工作区里[从头创建一个 Slack 应用](https://api.slack.com/apps)。
+2. 在 **Socket Mode** 里打开它，并创建一个带 `connections:write` 权限的应用级令牌（`xapp-…`）。
+3. 在 **Interactivity & Shortcuts** 里打开交互。开启了 Socket Mode 时，Slack 不会要求填请求 URL。
+4. 在 **OAuth & Permissions** 里添加机器人令牌权限 `chat:write`。把应用安装到工作区，复制它的 **Bot User OAuth Token**（`xoxb-…`）。
+5. 把应用邀请进告警频道（`/invite @your-app`），在频道详情里复制频道 ID（`C…`）。
+6. 请每位值班人员提供自己的成员 ID：在 Slack 个人资料里点 **⋮**，再点 **Copy member ID**（`U…`）。在**设置 › 告警**的**值班人员**里，为每个人填上 **Slack 成员 ID**。
+7. 在**通知渠道**里添加一个 **Slack** 类型的渠道。把**聊天内操作**设为 `on`，填入机器人令牌、频道 ID 和应用级令牌。渠道以机器人身份发消息，所以不需要传入 Webhook。**发送测试**会发一条消息，并打开一次 Socket Mode 连接。
+8. 做一次演练。先用不在值班名单上的人点**认领**（Slack 只让他自己看到“只有值班的人可以处理告警”），再用值班人员点。
+
+Slack 应用也请给 Beacon 单独用一个：Slack 会把一个应用的按钮操作分摊到它的所有 Socket Mode 连接上，而 Beacon 的主实例只保持一个连接。
+
+通过 REST API 添加同样的渠道：
+
+```bash
+curl -fsS -X POST https://status.example.com/api/v1/notification-channels \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "Ops in Telegram", "type": "telegram", "default": true,
+       "settings": {"chat_id": "-1001234567890", "actions": "on"},
+       "secrets": {"bot_token": "123456:…"}}'
+curl -fsS -X POST https://status.example.com/api/v1/notification-channels \
+  -H "Authorization: Bearer $BEACON_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "Ops in Slack", "type": "slack", "default": true,
+       "settings": {"channel_id": "C0123ABCD", "actions": "on"},
+       "secrets": {"bot_token": "xoxb-…", "app_token": "xapp-…"}}'
+```
 
 ### 消息模板 {#message-templates}
 

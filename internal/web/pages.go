@@ -108,6 +108,10 @@ func (s *Server) via(via string) string {
 	switch via {
 	case "feishu":
 		return s.t("Feishu")
+	case "telegram":
+		return "Telegram"
+	case "slack":
+		return "Slack"
 	case "pushover":
 		return "Pushover"
 	case "mcp":

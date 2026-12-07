@@ -27,6 +27,10 @@ In an HA deployment, upgrade both centres before adding the channel.
 
 Before notification channels, Slack was a setting of its own: the secret `slack_webhook_url` in the alerting section, which `escalation.<severity>.channel: slack` named as the route to people. It still works, and is set only through the REST API (`PATCH /api/v1/settings/alerting`). On the first start of the release with channels, a default `slack` channel was made from it. That channel stays quiet while the setting is in force. To let it take over, use **Clear the older setting** on the channel, or send `"secrets": {"slack_webhook_url": ""}` with `PATCH /api/v1/settings/alerting`.
 
+## Buttons for the people on call {#buttons}
+
+With **Actions from the chat** on, the channel posts as your app's bot instead of through the webhook, and its alerts carry **Acknowledge** and **Silence** buttons. The people on call press them in Slack, each known by their Slack member ID under **People on call** in **Settings › Alerting**; anyone else is told that only the people on call can act, and nothing is done. The presses reach Beacon over Socket Mode, so Beacon needs no public address. The app needs Socket Mode with an app-level token (`connections:write`), interactivity, and a bot token with `chat:write` in the alert channel. [Act on alerts from the chat](../guide/monitoring.md#chat-actions) gives the steps.
+
 ## Verify delivery and handover
 
 Run a [drill](../guide/drills.md) and check the firing and recovery messages in your test channel. The drill's alerts are the `drill` monitor's, so the channel must be a default channel or named by that monitor. Open the alert from the message, sign in with an on-call account and have a second responder confirm they can see the handover on the same incident. The channel's row on **Notification channels** shows what still waits and the last error (`pending` and `last_error` in `GET /api/v1/notification-channels/{id}`). Verify delivery to the actual recipients in Slack.

@@ -34,6 +34,8 @@ type Channel = {
   monitors: number
   pending: number
   last_error?: string
+  actions_state?: string
+  actions_error?: string
   created: string
   updated: string
   by?: string
@@ -48,6 +50,8 @@ const fieldWords: Record<string, string> = {
   webhook_url: msg('Webhook URL'),
   bot_token: msg('Bot token'),
   chat_id: msg('Chat ID'),
+  actions: msg('Actions from the chat'),
+  'slack.app_token': msg('App-level token'),
   api_url: msg('API address'),
   host: msg('SMTP server'),
   port: msg('Port'),
@@ -136,6 +140,12 @@ const fieldHelp: Record<string, string> = {
   'zulip.recipients': msg('Comma-separated email addresses of Zulip users, for a direct message in place of a channel.'),
   'webex.room_id': msg('The ID of a space the bot is in.'),
   'kook.channel_id': msg('The ID of a text channel the bot may post in.'),
+  'telegram.actions': msg('On: alerts carry Acknowledge and Silence buttons for the people on call, whose presses come back by long polling; the bot must have no webhook.'),
+  'slack.webhook_url': msg('Needed unless actions from the chat are on.'),
+  'slack.actions': msg('On: alerts are posted by the bot below with Acknowledge and Silence buttons for the people on call, whose presses come back over Socket Mode.'),
+  'slack.bot_token': msg('With actions on: the bot token (xoxb-…), with chat:write.'),
+  'slack.channel_id': msg('With actions on: the ID of a channel the bot is in, such as C0123ABCD.'),
+  'slack.app_token': msg('With actions on: an app-level token (xapp-…) with connections:write, for Socket Mode.'),
   'pushsafer.private_key': msg('Your Pushsafer private key, or an alias key.'),
   'pushsafer.device': msg('A device ID, a device group ID (gs…), or a for all your devices.'),
   'gorush.device_tokens': msg('Comma-separated device tokens of the app your gorush server pushes to.'),
@@ -525,6 +535,7 @@ function ChannelDrawer({ channel, providers, types, editable, onClose, onSaved, 
           </div>
         )}
         {channel?.last_error && <p className="operation-error">{t('Last delivery failed: {error}', { error: channel.last_error })}</p>}
+        {channel?.actions_error && <p className="operation-error">{t('Presses in the chat are not received: {error}', { error: channel.actions_error })}</p>}
         {test && (
           <p className={test.ok ? 'callout callout-success' : 'operation-error'} role="status">
             <Icon name={test.ok ? 'check-circle' : 'circle-alert'} size="xs" />{' '}
