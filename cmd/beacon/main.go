@@ -501,6 +501,7 @@ func serve(args []string, stderr io.Writer) int {
 		deps.Recheck = gate.Recheck
 	}
 	deps.MonitorEvents = monitorChanges(cdb, evaluator) // for the timeline
+	deps.UpsideDown = func(id string) bool { m, ok := cdb.Monitor(id); return ok && m.UpsideDown }
 
 	var wsMu sync.Mutex
 	var wsCancel context.CancelFunc

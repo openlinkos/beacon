@@ -70,6 +70,7 @@
             {{if .Probe.Rows}}<ul class="ol-list">
               {{range .Probe.Rows}}<li>
                 <span class="ol-list-row"><strong class="ol-list-title">{{.Location}}</strong><span class="ol-badge ol-badge-{{.Tone}}">{{.State}}</span></span>
+                {{if .Note}}<span class="ol-cell-sub">{{.Note}}</span>{{end}}
                 <span class="ol-cell-sub ol-break">{{.Instance}} <span class="ol-mono">{{.Module}}</span></span>
                 {{if .Reason}}<span class="ol-cell-sub ol-break">{{.Reason}}</span>{{end}}
                 {{if .Detail}}<span class="ol-cell-sub">{{.Detail}}</span>{{end}}
@@ -90,7 +91,7 @@
       <tbody>
       {{range .Probes}}<tr>
         <td><span class="ol-cell-title">{{.Location}}</span>{{if .Service}}<span class="ol-cell-sub">{{.Service}}</span>{{end}}</td>
-        <td data-label="{{$.L.Result}}"><span class="ol-badge ol-badge-{{if .OK}}success{{else}}danger{{end}}">{{.State}}</span>{{if .Since}}<span class="ol-cell-sub">{{.Since}}</span>{{end}}</td>
+        <td data-label="{{$.L.Result}}"><span class="ol-badge ol-badge-{{.Tone}}">{{.State}}</span>{{if .Note}}<span class="ol-cell-sub">{{.Note}}</span>{{end}}{{if .Since}}<span class="ol-cell-sub">{{.Since}}</span>{{end}}</td>
         <td data-label="{{$.L.Reason}}">{{.Reason}}{{if .Detail}}<span class="ol-cell-sub">{{.Detail}}</span>{{end}}</td>
         <td data-label="{{$.L.Instance}}"><span class="ol-mono ol-break">{{.Instance}}</span>{{if .Module}}<span class="ol-cell-sub">{{.Module}}</span>{{end}}</td>
       </tr>{{end}}

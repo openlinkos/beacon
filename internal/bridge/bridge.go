@@ -105,6 +105,9 @@ type Deps struct {
 	// MonitorEvents are the monitors' changes of state between from and to, for the timeline; nil
 	// without monitors.
 	MonitorEvents func(from, to time.Time) []MonitorChange
+	// UpsideDown reports whether the monitor of this id is upside down, a passing check making it down,
+	// for the evidence's probe results and the alert's page; nil without monitors.
+	UpsideDown func(monitor string) bool
 	// SSHConfig is the ssh configuration (ssh_config blocks and the known_hosts line) for the principal with
 	// this key (store.Principal.Key) and optional machine; nil without the SSH channel.
 	SSHConfig func(key, machine string) string
