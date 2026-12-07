@@ -107,7 +107,7 @@ func (s *Service) Clone(ctx context.Context, p store.Principal, via, id string, 
 		if err := st.finish(next, &c); err != nil {
 			return err
 		}
-		if err := st.setItemPrefs(w, next.ID, prefs{Folder: st.prefs(w.user, it.ID).Folder}, in.FolderID, nil); err != nil {
+		if err := st.setItemPrefs(w, via, next.ID, prefs{Folder: st.prefs(w.user, it.ID).Folder}, marks{folder: in.FolderID}); err != nil {
 			return err
 		}
 		detail := next.Name + " (" + next.ID + ")"

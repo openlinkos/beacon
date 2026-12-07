@@ -12,10 +12,11 @@ import (
 )
 
 // Acting on several items at once, as Bitwarden's web vault does from its list: filing them in a
-// folder, adding them to collections or taking them out, moving them to the trash, and in the trash
-// restoring them or deleting them for good. Each item is checked as the action on it alone checks it,
-// and recorded as that records it; an item that may not be changed is reported with the reason, and
-// the others are changed, in one transaction. The alert chat hears one line for each kind of change.
+// folder, adding them to collections or taking them out, archiving them or taking them out of the
+// archive, moving them to the trash, and in the trash restoring them or deleting them for good. Each
+// item is checked as the action on it alone checks it, and recorded as that records it; an item that
+// may not be changed is reported with the reason, and the others are changed, in one transaction. The
+// alert chat hears one line for each kind of change.
 
 // Bulk actions.
 const (
@@ -24,6 +25,8 @@ const (
 	BulkTrash       = "trash"
 	BulkRestore     = "restore"
 	BulkPurge       = "purge"
+	BulkArchive     = "archive" // the person's own, as a favourite is
+	BulkUnarchive   = "unarchive"
 )
 
 // MaxBulk is the most items one bulk action takes.
@@ -70,9 +73,9 @@ func (in *BulkInput) check() error {
 		if slices.ContainsFunc(in.AddCollectionIDs, func(id string) bool { return slices.Contains(in.RemoveCollectionIDs, id) }) {
 			return inputErr("a collection is both added and removed")
 		}
-	case BulkTrash, BulkRestore, BulkPurge:
+	case BulkTrash, BulkRestore, BulkPurge, BulkArchive, BulkUnarchive:
 	default:
-		return inputErr("the action is folder, collections, trash, restore or purge")
+		return inputErr("the action is folder, collections, archive, unarchive, trash, restore or purge")
 	}
 	return nil
 }
@@ -103,7 +106,10 @@ func (s *Service) Bulk(ctx context.Context, p store.Principal, via string, in Bu
 			var err error
 			switch in.Action {
 			case BulkFolder:
-				it, err = st.file(w, id, in.FolderID, nil)
+				it, err = st.file(w, via, id, marks{folder: in.FolderID})
+			case BulkArchive, BulkUnarchive:
+				archive := in.Action == BulkArchive
+				it, err = st.file(w, via, id, marks{archived: &archive})
 			case BulkCollections:
 				it, err = st.regroup(w, p, via, id, in.AddCollectionIDs, in.RemoveCollectionIDs)
 			case BulkTrash, BulkRestore:

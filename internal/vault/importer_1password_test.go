@@ -53,7 +53,7 @@ func TestZippedImportFormats(t *testing.T) {
 		card + " folder=finance card=Alice Example/visa/4111111111111111/123/6/2030 field=PIN(hidden):4321 notes=Backup card",
 		"identity Passport id=/" + alice + "////////123456789 field=expiry date(text):2030-12-31",
 		"ssh_key Deploy key notes=Deploy key",
-		note + " notes=Door code 4512",
+		note + " archived notes=Door code 4512",
 	}
 	export := sample(t, "1password_export.data")
 	dashlane := map[string]string{}

@@ -266,7 +266,7 @@ func vaultVerify(w http.ResponseWriter, r *http.Request, p store.Principal, v *v
 func vaultListItems(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
 	q := r.URL.Query()
 	f := vault.Filter{Type: q.Get("type"), Folder: q.Get("folder"), Collection: q.Get("collection"), Nested: q.Get("nested") == "true", Search: q.Get("search"),
-		Favourite: q.Get("favourite") == "true", Trash: q.Get("trash") == "true", URI: q.Get("uri"), RPID: q.Get("rp_id")}
+		Favourite: q.Get("favourite") == "true", Archived: q.Get("archived") == "true", Trash: q.Get("trash") == "true", URI: q.Get("uri"), RPID: q.Get("rp_id")}
 	items, err := v.List(p, f)
 	vaultAnswer(w, http.StatusOK, map[string]any{"items": items}, err)
 }

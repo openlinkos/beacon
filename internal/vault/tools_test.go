@@ -314,7 +314,7 @@ func TestCSVAndKeePassImports(t *testing.T) {
 	}{
 		"bitwarden": {FormatBitwardenCSV, "folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n" +
 			"Work,1,login,Mail,,\"pin: 1\",0,\"https://a.example.com,https://b.example.com\",bob,pw,\nWork,,note,Memo,hello,,,,,,\n", 2},
-		"1password": {FormatOnePasswordCSV, "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nMail,https://mail.example.com,bob,pw,,true,false,Work,n\nOld,,,x,,false,true,,\n", 1},
+		"1password": {FormatOnePasswordCSV, "Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nMail,https://mail.example.com,bob,pw,,true,false,Work,n\nOld,,,x,,false,true,,\n", 2},
 		"chrome":    {FormatChromeCSV, "name,url,username,password,note\nmail.example.com,https://mail.example.com/,bob,pw,\n", 1},
 		"firefox": {FormatFirefoxCSV, `"url","username","password","httpRealm","formActionOrigin","guid","timeCreated","timeLastUsed","timePasswordChanged"` +
 			"\n\"https://mail.example.com\",\"bob\",\"pw\",,\"\",\"{x}\",\"1\",\"1\",\"1\"\n", 1},
@@ -335,6 +335,9 @@ func TestCSVAndKeePassImports(t *testing.T) {
 		if c.format != FormatKeePassXML && c.format != FormatBitwardenCSV && str(recs[0].in.Login.Username) != "bob" {
 			t.Errorf("%s: %+v", name, recs[0].in.Login)
 		}
+	}
+	if recs, _, _ := parseImport(ImportInput{Format: FormatOnePasswordCSV, Content: cases["1password"].content}); recs[0].archived || !recs[1].archived {
+		t.Fatalf("1Password's archived item comes in archived: %+v", recs)
 	}
 	recs, _, _ := parseImport(ImportInput{Format: FormatKeePassXML, Content: cases["keepass"].content})
 	if recs[1].folder != "Servers" || len(recs[0].in.Fields) != 1 || recs[0].in.Fields[0].Type != FieldHidden {

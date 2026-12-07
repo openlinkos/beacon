@@ -21,6 +21,9 @@ func describe(r importRecord) string {
 	if r.favourite {
 		b.WriteString(" fav")
 	}
+	if r.archived {
+		b.WriteString(" archived")
+	}
 	if l := r.in.Login; l != nil && r.in.Type == TypeLogin {
 		add("user", str(l.Username))
 		add("pw", str(l.Password))
