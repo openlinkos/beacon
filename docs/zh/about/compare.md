@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-498c97f6
+sourceHash: sha256-23c05c75
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
 | JumpServer | 41 | 3 | 5 | 11 |
-| Vaultwarden 和 Bitwarden | 44 | 6 | 5 | 2 |
+| Vaultwarden 和 Bitwarden | 45 | 6 | 5 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet、Kubernetes API 和五种数据库（PostgreSQL、MySQL、SQL Server、MongoDB、Redis）以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -278,6 +278,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 集合 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
+| 嵌套集合 | 是 | 和 Bitwarden 一样按名称嵌套（`Ops/Databases` 在 `Ops` 下面），每个集合保留自己的成员和权限（[个人密码库和集合](../guide/vault.md#sharing)） |
 | 用户组 | 是 | [个人密码库和集合](../guide/vault.md#sharing) |
 | 集合权限 | 是 | 只看不含密码、查看、编辑和管理（[个人密码库和集合](../guide/vault.md#sharing)） |
 | 角色：所有者、管理员、经理、用户、自定义 | 部分 | Beacon 的所有者和密码库管理员（所有者指定的人或组）管理所有集合，集合上的 `manage` 大致相当于经理；没有自定义角色（[个人密码库和集合](../guide/vault.md#sharing)） |

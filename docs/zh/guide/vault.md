@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-fa2ab127
+sourceHash: sha256-c02c5923
 ---
 
 # 密码库
@@ -144,6 +144,8 @@ sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome、dist/f
 | `manage` | 还能永久删除条目、重命名集合、更改成员、删除集合，以及把集合或其中的条目授权给 Agent |
 
 每种权限都包含前一种权限能做的一切，并且更多，所以没有人能修改自己看不到其密钥的条目。一个人对共享条目的权限，是此人在该条目所属各集合中得到的最强的那一种。文件夹和收藏只要求此人能看到该条目。在早期构建中拥有 `edit_except_secrets` 权限的成员，从这个版本首次启动起改为 `view_without_secrets`，审计日志为每个集合记下了这一变更。
+
+和 Bitwarden 一样，集合按名称嵌套：名为 `Ops/Databases` 的集合在筛选里位于 `Ops` 下面，可以像文件夹一样折叠；如果没有你所在的 `Ops`，它就以完整名称显示。选中 `Ops` 时，也会列出它下面你所在的那些集合里的条目（`GET /api/v1/vault/items?collection=…&nested=true`）。嵌套只体现在名称上：每个集合保留自己的成员和权限，所以对 `Ops` 的 `manage` 权限不会给你 `Ops/Databases` 里的任何权限。重命名 `Ops` 时，控制台会提出一并重命名它下面你能管理的集合，把 `Ops/Databases` 改成 `Operations/Databases`，每一个都作为一次单独的修改记录下来；你不能管理的集合保留原名。
 
 ## Agent：能用，看不到 {#agents}
 
