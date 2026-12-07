@@ -1,0 +1,3 @@
+type,account_name,account_holder,cc_number,code,expiration_month,expiration_year,routing_number,account_number,country,issuing_bank,note,name
+credit_card,Travel card,Alice Example,4111111111111111,123,06,2030,,,GB,,Backup card,
+bank,Current account,Alice Example,,,,,000000,12345678,GB,Example Bank,,

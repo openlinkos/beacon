@@ -64,7 +64,7 @@ func TestMoreImportFormats(t *testing.T) {
 			"login mail.example.com (alice@example.com) user=alice@example.com pw=Mail-pass-1 totp uri=https://mail.example.com/ notes=Recovery codes\\nin the safe",
 			"login shop.example.com user=alice pw=Shop-pass-2 uri=https://shop.example.com/",
 		}, 0},
-		{FormatDashlaneCSV, "dashlane_credentials.csv", []string{
+		{FormatDashlaneCSV, "dashlane/credentials.csv", []string{
 			mail + " user=alice@example.com pw=Mail-pass-1 totp uri=https://mail.example.com field=username2(text):alice notes=Recovery codes in the safe",
 			"login Example Shop folder=Shopping user=alice pw=Shop-pass-2 uri=https://shop.example.com",
 			"note Wi-Fi notes notes=Guest network is example-guest",
@@ -171,7 +171,7 @@ func TestImportFormatsRefuseOtherFiles(t *testing.T) {
 
 func TestCardExpiry(t *testing.T) {
 	for in, want := range map[string]string{"06/30": "6/2030", "6/2030": "6/2030", "06 / 30": "6/2030", "2030-06": "6/2030", "June,2030": "6/2030",
-		"12-2031": "12/2031", "13/30": "/", ",": "/", "": "/", "soon": "/"} {
+		"12-2031": "12/2031", "062030": "6/2030", "13/30": "/", ",": "/", "": "/", "soon": "/"} {
 		if m, y := expiry(in); m+"/"+y != want {
 			t.Errorf("%q: %s/%s, want %s", in, m, y, want)
 		}

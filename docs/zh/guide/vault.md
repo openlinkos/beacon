@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f37b254a
+sourceHash: sha256-337c7b82
 ---
 
 # 密码库
@@ -228,8 +228,11 @@ Agent 使用 MCP 工具 [`list_secrets`、`use_secret` 和 `read_secret`](../ref
 | --- | --- | --- |
 | LastPass | CSV（`lastpass_csv`） | 带 TOTP 的登录、安全笔记，以及 LastPass 存成笔记的银行卡和地址；文件夹（`grouping`）和收藏 |
 | Apple 密码和 Safari | CSV（`apple_csv`） | 带备注和 TOTP 的登录 |
-| Dashlane | 导出中的 `credentials.csv`（`dashlane_csv`） | 带备注和 TOTP 的登录，类别作为文件夹，其他用户名作为字段 |
+| 1Password 8 | 1PUX，整个 zip 或其中的 `export.data`（`1password_1pux`） | 登录和密码，带 TOTP、密码历史和其他字段，敏感字段为隐藏字段；银行卡、笔记、身份（包括护照、驾照和社会保障号）和 SSH 密钥；第一个标签作为文件夹，以及收藏。不导入 1Password 回收站里的条目；文档的文件留在 1Password |
+| 1Password 7 | 1PIF（`1password_1pif`） | 同上，取自它的记录 |
+| Dashlane | 它的 CSV 导出，整个 zip 或其中任意一个文件（`dashlane_csv`） | 带备注和 TOTP 的登录，类别作为文件夹，其他用户名作为字段；安全笔记；银行卡，以及作为笔记的银行账户（账号为隐藏字段）；护照、驾照和社会保障号作为身份；姓名、邮箱、电话号码和地址作为身份 |
 | Proton Pass | CSV（`protonpass_csv`） | 登录（含每个地址的匹配方式）、笔记、银行卡和身份；每个保险库作为一个文件夹。别名留在 Proton Pass |
+| Proton Pass | 未加密的 JSON：整个 zip 或其中的 `data.json`（`protonpass_json`） | 登录及其全部地址、笔记、银行卡、身份和 SSH 密钥，以及它们的额外字段；Wi-Fi 网络和自定义条目作为笔记；每个保险库作为一个文件夹，置顶的条目作为收藏。不导入 Proton 回收站里的条目；别名留在 Proton Pass |
 | NordPass | CSV（`nordpass_csv`） | 登录及其全部地址、笔记、银行卡、身份、文件夹和自定义字段 |
 | Keeper | CSV，没有表头（`keeper_csv`） | 登录，带文件夹、备注、TOTP 和自定义字段 |
 | KeePassXC | CSV（`keepassxc_csv`） | 带备注和 TOTP 的登录；根组之下的组作为文件夹 |
@@ -237,7 +240,7 @@ Agent 使用 MCP 工具 [`list_secrets`、`use_secret` 和 `read_secret`](../ref
 | RoboForm | CSV（`roboform_csv`） | 登录、安全笔记、文件夹、TOTP 和其他字段 |
 | Zoho Vault | CSV（`zohovault_csv`） | 登录，用户名和密码取自密钥的各行，其余各行作为字段；备注、文件夹、收藏和 TOTP |
 
-每种格式都按 Bitwarden 对应的导入器读取，Proton Pass 的 CSV 则按 Proton 自己的导出程序读取。和 Bitwarden 一样，对自定义字段来说太长或有多行的值放进备注，没有用户名、密码和地址的登录会成为安全笔记；Beacon 读不了的 TOTP 会保存为名为 `TOTP` 的隐藏字段，而不会因此丢掉这个登录。
+每种格式都按 Bitwarden 对应的导入器读取，Proton Pass 的 CSV 则按 Proton 自己的导出程序读取。zip 文件可以直接使用：在控制台里选择它，交给 `beacon vault import`，或者在 API 的 `content` 中以 base64 编码发送。和 Bitwarden 一样，对自定义字段来说太长或有多行的值放进备注，没有用户名、密码和地址的登录会成为安全笔记；Beacon 读不了的 TOTP 会保存为名为 `TOTP` 的隐藏字段，而不会因此丢掉这个登录。
 
 导出把自己的密码库、自己管理的集合，或者由所有者把整个组织，写成 Bitwarden 的 JSON（未加密或受密码保护），或者 Bitwarden 的 CSV。每种方式每次都要输入本人的密码，并会被记录。和 Bitwarden 一样，导出不包含附件（控制台会说明有几个）；请在各条目中下载。
 

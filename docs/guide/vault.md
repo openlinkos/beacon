@@ -224,8 +224,11 @@ Import reads Bitwarden JSON (unencrypted or password-protected) and CSV, 1Passwo
 | --- | --- | --- |
 | LastPass | CSV (`lastpass_csv`) | Logins with TOTP, secure notes, and the cards and addresses LastPass keeps as notes; folders (`grouping`) and favourites |
 | Apple Passwords and Safari | CSV (`apple_csv`) | Logins with notes and TOTP |
-| Dashlane | `credentials.csv` from its export (`dashlane_csv`) | Logins with notes and TOTP, the category as the folder, the other usernames as fields |
+| 1Password 8 | 1PUX, the zip or its `export.data` (`1password_1pux`) | Logins and passwords with TOTP, password history and the other fields, sensitive ones hidden; cards, notes, identities (with passports, driving licences and social security numbers) and SSH keys; the first tag as the folder, favourites. Nothing from 1Password's trash; a document's file stays in 1Password |
+| 1Password 7 | 1PIF (`1password_1pif`) | The same, from its records |
+| Dashlane | Its CSV export, the zip or any one of its files (`dashlane_csv`) | Logins with notes and TOTP, the category as the folder, the other usernames as fields; secure notes; cards, and bank accounts as notes with their numbers hidden; passports, driving licences and social security numbers as identities; names, emails, phone numbers and addresses as identities |
 | Proton Pass | CSV (`protonpass_csv`) | Logins with each address's match, notes, cards and identities; each vault as a folder. Aliases stay in Proton Pass |
+| Proton Pass | JSON, unencrypted: the zip or its `data.json` (`protonpass_json`) | Logins with all their addresses, notes, cards, identities and SSH keys, with their extra fields; Wi-Fi networks and custom items as notes; each vault as a folder, pinned items as favourites. Nothing from Proton's trash; aliases stay in Proton Pass |
 | NordPass | CSV (`nordpass_csv`) | Logins with all their addresses, notes, cards, identities, folders and custom fields |
 | Keeper | CSV, which has no header (`keeper_csv`) | Logins with folders, notes, TOTP and custom fields |
 | KeePassXC | CSV (`keepassxc_csv`) | Logins with notes and TOTP; groups below the root group as folders |
@@ -233,7 +236,7 @@ Import reads Bitwarden JSON (unencrypted or password-protected) and CSV, 1Passwo
 | RoboForm | CSV (`roboform_csv`) | Logins, safe notes, folders, TOTP and the other fields |
 | Zoho Vault | CSV (`zohovault_csv`) | Logins, the username and password taken from the secret's lines and the other lines as fields; notes, folders, favourites and TOTP |
 
-Each is read as Bitwarden's importer for it reads it, Proton Pass's CSV as Proton's own exporter writes it. As in Bitwarden, a value too long or of several lines for a custom field goes to the notes, and a login without a username, a password or an address becomes a secure note; a TOTP Beacon cannot read is kept as a hidden field named `TOTP` rather than losing the login.
+Each is read as Bitwarden's importer for it reads it, Proton Pass's CSV as Proton's own exporter writes it. A zip file is taken as it is: choose it in the console, give it to `beacon vault import`, or send it base64-encoded as the API's `content`. As in Bitwarden, a value too long or of several lines for a custom field goes to the notes, and a login without a username, a password or an address becomes a secure note; a TOTP Beacon cannot read is kept as a hidden field named `TOTP` rather than losing the login.
 
 Export writes a person's own vault, a collection they manage, or, for an owner, the whole organisation, in Bitwarden's JSON, unencrypted or password-protected, or in Bitwarden's CSV. Each needs the person's password every time and is recorded. As in Bitwarden, an export leaves attachments out (the console says how many); download them from each item.
 

@@ -132,14 +132,17 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'bitwarden_json', label: msg('Bitwarden (JSON)'), accept: '.json' },
   { id: 'bitwarden_csv', label: msg('Bitwarden (CSV)'), accept: '.csv' },
   { id: '1password_csv', label: msg('1Password (CSV)'), accept: '.csv' },
+  { id: '1password_1pux', label: msg('1Password 8 (1PUX)'), accept: '.1pux,.zip' },
+  { id: '1password_1pif', label: msg('1Password 7 (1PIF)'), accept: '.1pif' },
   { id: 'chrome_csv', label: msg('Chrome, Edge and other Chromium browsers (CSV)'), accept: '.csv' },
   { id: 'firefox_csv', label: msg('Firefox (CSV)'), accept: '.csv' },
   { id: 'keepass_xml', label: msg('KeePass 2 (XML)'), accept: '.xml' },
   { id: 'keepassxc_csv', label: msg('KeePassXC (CSV)'), accept: '.csv' },
   { id: 'lastpass_csv', label: msg('LastPass (CSV)'), accept: '.csv' },
   { id: 'apple_csv', label: msg('Apple Passwords and Safari (CSV)'), accept: '.csv' },
-  { id: 'dashlane_csv', label: msg('Dashlane (credentials.csv)'), accept: '.csv' },
+  { id: 'dashlane_csv', label: msg('Dashlane (CSV: the zip, or one of its files)'), accept: '.csv,.zip' },
   { id: 'protonpass_csv', label: msg('Proton Pass (CSV)'), accept: '.csv' },
+  { id: 'protonpass_json', label: msg('Proton Pass (JSON: the zip, or its data.json)'), accept: '.json,.zip' },
   { id: 'nordpass_csv', label: msg('NordPass (CSV)'), accept: '.csv' },
   { id: 'keeper_csv', label: msg('Keeper (CSV)'), accept: '.csv' },
   { id: 'enpass_json', label: msg('Enpass (JSON)'), accept: '.json' },
@@ -162,6 +165,7 @@ export function ImportPage() {
   const [target, setTarget] = useState('')
   const [content, setContent] = useState('')
   const [file, setFile] = useState('')
+  const [zipped, setZipped] = useState(false) // the file is a zip (1PUX, Proton's, Dashlane's), sent base64-encoded
   const [password, setPassword] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [done, setDone] = useState<(Preview & { into: string }) | null>(null)
@@ -173,8 +177,13 @@ export function ImportPage() {
 
   async function read(f: File | undefined) {
     if (!f) return
+    const bytes = new Uint8Array(await f.arrayBuffer())
+    const zip = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 3 && bytes[3] === 4
+    let text = ''
+    if (zip) for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
     setFile(f.name)
-    setContent(await f.text())
+    setZipped(zip)
+    setContent(zip ? btoa(text) : new TextDecoder().decode(bytes))
     setPreview(null)
   }
 
@@ -189,6 +198,7 @@ export function ImportPage() {
         setDone({ ...out, into: target })
         setPreview(null)
         setContent('')
+        setZipped(false)
         setFile('')
         void folders.reload()
       } else {
@@ -230,9 +240,13 @@ export function ImportPage() {
               onChange={e => { void read(e.target.files?.[0]); e.target.value = '' }} />
           </label>
         </Field>
-        <Field label={t('Text')} htmlFor="imp-text">
-          <textarea id="imp-text" rows={5} className="mono" value={content} spellCheck={false} onChange={e => { setContent(e.target.value); setPreview(null) }} />
-        </Field>
+        {zipped
+          ? <p className="muted-text">{t('{file} is a zip file: Beacon reads what it needs from it.', { file })}</p>
+          : (
+            <Field label={t('Text')} htmlFor="imp-text">
+              <textarea id="imp-text" rows={5} className="mono" value={content} spellCheck={false} onChange={e => { setContent(e.target.value); setPreview(null) }} />
+            </Field>
+          )}
         {format === 'bitwarden_json' && (
           <Field label={t('Export password')} htmlFor="imp-password" help={t('Only for a password-protected Bitwarden export.')}>
             <SecretInput id="imp-password" value={password} onChange={setPassword} />

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-64e8fdde
+sourceHash: sha256-08348d0e
 ---
 
 # 与同类产品对比
@@ -314,7 +314,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 从其他密码管理器导入 | 部分 | 十六种格式：Bitwarden 的 JSON 和 CSV，1Password、LastPass、Dashlane、Proton Pass、NordPass、Keeper、RoboForm 和 Zoho Vault 的 CSV，Enpass JSON，KeePass 2 XML 和 KeePassXC CSV，以及 Chrome、Edge、Firefox、Safari 和 Apple 密码的 CSV；Bitwarden 能读的更多（[导入和导出](../guide/vault.md#import-export)） |
+| 从其他密码管理器导入 | 部分 | 十九种格式：Bitwarden 的 JSON 和 CSV，1Password 的 1PUX、1PIF 和 CSV，Dashlane 的整个 CSV 导出，Proton Pass 的 JSON 和 CSV，LastPass、NordPass、Keeper、RoboForm 和 Zoho Vault 的 CSV，Enpass JSON，KeePass 2 XML 和 KeePassXC CSV，以及 Chrome、Edge、Firefox、Safari 和 Apple 密码的 CSV；Bitwarden 能读的更多（[导入和导出](../guide/vault.md#import-export)） |
 | 导出 | 是 | Bitwarden 的 JSON 格式（明文或加密）和它的 CSV（[导入和导出](../guide/vault.md#import-export)） |
 | 导出整个组织的条目 | 是 | 所有者一次导出全部集合，或导出单个集合（[导入和导出](../guide/vault.md#import-export)） |
 
@@ -385,7 +385,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
-- 部分：角色（没有自定义角色）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；再次复制 Send 的链接（只能在创建它的浏览器里）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
+- 部分：角色（没有自定义角色）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；再次复制 Send 的链接（只能在创建它的浏览器里）；导入（十九种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
 - 否：多个组织；YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库。
 
 ## 怎样核对 {#how-to-check}
