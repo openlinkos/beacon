@@ -36,8 +36,8 @@ func TestStatusPageItems(t *testing.T) {
 	if all, _ := e.s.Get("", ""); len(all.StatusPages) != 2 {
 		t.Errorf("everything holds the page: %+v", all.StatusPages)
 	}
-	if !strings.Contains(e.s.Summary(), ", 2 status pages") {
-		t.Errorf("summary: %s", e.s.Summary())
+	if !strings.Contains(e.s.summary(), ", 2 status pages") {
+		t.Errorf("summary: %s", e.s.summary())
 	}
 
 	// a monitor labelled with the page backs the component, unless it is internal
@@ -47,7 +47,7 @@ func TestStatusPageItems(t *testing.T) {
 	if got := st.PageServices(p.Components[1]); !slices.Equal(got, []string{"n1"}) {
 		t.Errorf("page services: %v", got)
 	}
-	if w := e.s.Warnings(); len(w) != 0 {
+	if w := e.s.warnings(); len(w) != 0 {
 		t.Errorf("no warnings once targets back every component: %v", w)
 	}
 

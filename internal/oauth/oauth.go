@@ -17,7 +17,6 @@ package oauth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -529,14 +528,6 @@ func (s *Server) resolveClient(ctx context.Context, id string) (store.OAuthClien
 	return c, nil
 }
 
-var challengeOK = func(c string) bool {
-	if len(c) != 43 {
-		return false
-	}
-	_, err := base64.RawURLEncoding.DecodeString(c)
-	return err == nil
-}
-
 // Parse checks an authorization request (its query, or the consent form's fields, which carry it on).
 func (s *Server) Parse(r *http.Request, v url.Values) (Request, *Problem) {
 	q := Request{ClientID: v.Get("client_id"), RedirectURI: v.Get("redirect_uri"), State: v.Get("state"),
@@ -569,7 +560,7 @@ func (s *Server) Parse(r *http.Request, v url.Values) (Request, *Problem) {
 		return bad("invalid_request", "PKCE is required: send code_challenge with code_challenge_method S256")
 	case v.Get("code_challenge_method") != "S256":
 		return bad("invalid_request", "code_challenge_method must be S256")
-	case !challengeOK(q.Challenge):
+	case !api.PKCEChallengeOK(q.Challenge):
 		return bad("invalid_request", "code_challenge is not a base64url SHA-256")
 	case len(q.State) > 1000:
 		return bad("invalid_request", "state is too long")
@@ -638,7 +629,7 @@ func hashCode(code string) string {
 // (within the agent's) until the given time, and returns where to send the person: the client's redirect
 // URI with the code, the state and the issuer (RFC 9207).
 func (s *Server) Code(r *http.Request, q Request, agent, preset string, machines store.MachineAccess, until time.Time) (string, error) {
-	code, err := randomCode()
+	code, err := api.RandomCode()
 	if err != nil {
 		return "", err
 	}
@@ -670,33 +661,7 @@ func (s *Server) Denied(r *http.Request, q Request) string {
 	return p.RedirectURL(s.Issuer(r))
 }
 
-func randomCode() (string, error) {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return base64.RawURLEncoding.EncodeToString(b), nil
-}
-
 // ---- the token endpoint
-
-// verifierOK checks a PKCE code verifier's form (RFC 7636 section 4.1).
-func verifierOK(v string) bool {
-	if len(v) < 43 || len(v) > 128 {
-		return false
-	}
-	for _, c := range v {
-		if !unreserved(c) {
-			return false
-		}
-	}
-	return true
-}
-
-// unreserved reports whether c may be in a code verifier: a letter, a digit, or one of -._~.
-func unreserved(c rune) bool {
-	return c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.ContainsRune("-._~", c)
-}
 
 // clientID is the client a token or revocation request names: in the form, or as the user of HTTP
 // Basic authentication (with an empty secret: Beacon's clients are public).
@@ -814,7 +779,7 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request, id string) {
 		s.fail(r)
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "redirect_uri differs from the authorization request's")
 		return
-	case !verifierOK(verifier) || pkce(verifier) != p.Challenge:
+	case !api.PKCEVerified(verifier, p.Challenge):
 		s.fail(r)
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "code_verifier does not match the code_challenge")
 		return
@@ -832,11 +797,6 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 	s.issued(w, r, in, now)
-}
-
-func pkce(verifier string) string {
-	sum := sha256.Sum256([]byte(verifier))
-	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
 func (s *Server) refresh(w http.ResponseWriter, r *http.Request, id string) {

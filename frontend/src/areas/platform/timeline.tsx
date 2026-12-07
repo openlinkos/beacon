@@ -6,10 +6,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
-import { ApiError, api, apiURL, csrf, errorText } from '../../lib/api'
+import { api, apiURL, csrf, ensureOK, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
-import { EmptyState, PageHeader, SkeletonRows, toast } from '../../ui'
+import { EmptyState, PageHeader, saveFile, SkeletonRows, toast } from '../../ui'
 import { reasonText, StatusPill } from '../monitoring/shared'
 import { vaultActionWords } from '../vault/items'
 
@@ -94,11 +94,6 @@ function exportBody(q: TimelineQuery) {
     run: q.run || undefined, alert: q.alert || undefined, kinds: list(q.kinds) }
 }
 
-function fileName(disposition: string | null): string {
-  const m = /filename="?([^";]+)"?/.exec(disposition ?? '')
-  return m ? m[1] : 'beacon-timeline.zip'
-}
-
 // ExportBundle downloads the incident bundle of what q chooses.
 export function ExportBundle({ query }: { query: TimelineQuery }) {
   const { t } = useI18n()
@@ -110,19 +105,8 @@ export function ExportBundle({ query }: { query: TimelineQuery }) {
         method: 'POST', credentials: 'same-origin', body: JSON.stringify(exportBody(query)),
         headers: { 'Content-Type': 'application/json', Accept: 'application/zip', 'X-CSRF-Token': csrf() },
       })
-      if (!r.ok) {
-        const body: { code?: string; error?: string } = await r.json().catch(() => ({}))
-        throw new ApiError(r.status, body.code ?? '', body.error ?? r.statusText)
-      }
-      const blob = await r.blob()
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = fileName(r.headers.get('Content-Disposition'))
-      document.body.append(a)
-      a.click()
-      a.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      await ensureOK(r)
+      saveFile(await r.blob(), r.headers.get('Content-Disposition'), 'beacon-timeline.zip')
       toast(t('Exported the record of what happened: its manifest lists every file with its SHA-256.'))
     } catch (err) {
       toast(errorText(err), 'danger')

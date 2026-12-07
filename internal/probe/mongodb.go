@@ -67,7 +67,7 @@ func (m *MongoDBModule) check() error {
 		return fmt.Errorf("mongodb.command: at most %d bytes", maxMongoCommand)
 	}
 	if m.Command != "" {
-		b, err := mongoCommandBSON(m.Command)
+		b, err := bson.FromJSON(m.Command)
 		if err != nil {
 			return fmt.Errorf("mongodb.command: %w", err)
 		}
@@ -99,7 +99,7 @@ func (p *Prober) mongodb(ctx context.Context, m MongoDBModule, target string) Re
 		return fail(ReasonConfig, err)
 	}
 	if m.Command != "" && m.command == nil { // a module not made by check
-		if m.command, err = mongoCommandBSON(m.Command); err != nil {
+		if m.command, err = bson.FromJSON(m.Command); err != nil {
 			return fail(ReasonConfig, configError("mongodb.command: %v", err))
 		}
 	}
@@ -226,7 +226,3 @@ func bsonText(typ byte, v []byte) (string, error) {
 	}
 	return b.String(), nil
 }
-
-// mongoCommandBSON turns a command, a JSON object, into a BSON document in the object's own order (as
-// bson.FromJSON reads it). Its first key is the command's name, and $db is the probe's to add.
-func mongoCommandBSON(s string) ([]byte, error) { return bson.FromJSON(s) }

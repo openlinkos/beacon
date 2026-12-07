@@ -96,7 +96,7 @@ func TestChannelTypesInStep(t *testing.T) {
 			} `yaml:"schemas"`
 		} `yaml:"components"`
 	}
-	if err := yaml.Unmarshal(OpenAPI(), &doc); err != nil {
+	if err := yaml.Unmarshal(openAPI, &doc); err != nil {
 		t.Fatal(err)
 	}
 	if got := doc.Components.Schemas.NotificationChannel.Properties.Type.Enum; !slices.Equal(got, channels.Types) {

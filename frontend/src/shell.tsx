@@ -9,6 +9,7 @@ import { useI18n, msg } from './lib/i18n'
 import { can, useMe } from './lib/session'
 import { href, Link, workspacePath } from './lib/router'
 import type { Area, NavGroupKey, NavItem } from './lib/router'
+import { EmptyState } from './ui/bits'
 import { CommandPalette } from './ui/CommandPalette'
 import type { PaletteItem } from './ui/CommandPalette'
 import { setTheme, useTheme } from './theme'
@@ -338,11 +339,8 @@ export function NotFound() {
   return (
     <div className="page-stack">
       <header className="page-heading"><div className="page-heading-title"><h1>{t('Page not found')}</h1></div></header>
-      <div className="empty-state">
-        <span className="empty-state-icon"><Icon name="search" size="md" /></span>
-        <strong>{t('There is no page at this address.')}</strong>
-        <div className="empty-state-action"><Link className="button" href={href('/')}>{t('Go to the overview')}</Link></div>
-      </div>
+      <EmptyState icon="search" title={t('There is no page at this address.')}
+        action={<Link className="button" href={href('/')}>{t('Go to the overview')}</Link>} />
     </div>
   )
 }
@@ -353,11 +351,8 @@ export function NotYours({ scope }: { scope: string }) {
   return (
     <div className="page-stack">
       <header className="page-heading"><div className="page-heading-title"><h1>{t('Not available to you')}</h1></div></header>
-      <div className="empty-state">
-        <span className="empty-state-icon"><Icon name="lock" size="md" /></span>
-        <strong>{t('This page needs {scope}, which your role does not give.', { scope: scope.split('|').join(' / ') })}</strong>
-        <div className="empty-state-action"><Link className="button" href={href('/')}>{t('Go to the overview')}</Link></div>
-      </div>
+      <EmptyState icon="lock" title={t('This page needs {scope}, which your role does not give.', { scope: scope.split('|').join(' / ') })}
+        action={<Link className="button" href={href('/')}>{t('Go to the overview')}</Link>} />
     </div>
   )
 }

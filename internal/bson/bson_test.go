@@ -157,7 +157,8 @@ func FuzzRelaxed(f *testing.F) {
 	f.Fuzz(func(_ *testing.T, b []byte) {
 		var w bytes.Buffer
 		_ = Relaxed(&w, b, 1<<20)
-		_, _ = ToJSON(b, 1<<20)
+		w.Reset()
+		_ = AppendJSON(&w, TypeDocument, b, 1<<20)
 		_, _ = Parse(b)
 	})
 }

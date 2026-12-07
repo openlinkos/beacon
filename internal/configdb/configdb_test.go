@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -87,6 +88,24 @@ type env struct {
 	bot *bot
 }
 
+// check, summary and warnings observe the configuration in force: whether it passes its checks, what
+// it holds, and what it names that Beacon does not know.
+func (s *Service) check() error { return s.state.Load().problem }
+
+func (s *Service) summary() string {
+	st := s.state.Load()
+	out := fmt.Sprintf("%d probe locations, %d monitors, %d resources", len(st.Catalog.Locations), len(st.Monitors), len(st.Catalog.Resources))
+	if p := len(st.Catalog.StatusPages); p > 0 {
+		out += fmt.Sprintf(", %d status pages", p)
+	}
+	return out
+}
+
+func (s *Service) warnings() []string {
+	st := s.state.Load()
+	return append(s.unenrolled(st), pageWarnings(st)...)
+}
+
 func newEnv(t *testing.T) *env {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
@@ -150,7 +169,7 @@ func TestImportLegacyAndExportRoundTrip(t *testing.T) {
 	if n := e.s.Targets().Count(); n != 7 {
 		t.Errorf("targets: %d", n)
 	}
-	if got := e.s.Summary(); got != "2 probe locations, 8 monitors, 2 resources, 1 status pages" {
+	if got := e.s.summary(); got != "2 probe locations, 8 monitors, 2 resources, 1 status pages" {
 		t.Errorf("summary: %s", got)
 	}
 	out, v, err := e.s.Export()
@@ -179,8 +198,8 @@ func TestImportLegacyAndExportRoundTrip(t *testing.T) {
 		t.Fatalf("ReadDir gives back what was written: %v %v", slicesOf(back), err)
 	}
 	s2 := Open(Deps{Store: e.st})
-	if s2.Version() != 1 || s2.Summary() != e.s.Summary() || s2.Check() != nil {
-		t.Errorf("reopened: %d %s %v", s2.Version(), s2.Summary(), s2.Check())
+	if s2.Version() != 1 || s2.summary() != e.s.summary() || s2.check() != nil {
+		t.Errorf("reopened: %d %s %v", s2.Version(), s2.summary(), s2.check())
 	}
 }
 
@@ -205,8 +224,8 @@ func TestMigrateLegacyDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := Open(Deps{Store: e.st})
-	if s.Check() != nil || ids(s.Monitors()) != "backup,example.com" || s.Targets().Count() != 1 {
-		t.Fatalf("served as monitors before the migration: %v %s", s.Check(), ids(s.Monitors()))
+	if s.check() != nil || ids(s.Monitors()) != "backup,example.com" || s.Targets().Count() != 1 {
+		t.Fatalf("served as monitors before the migration: %v %s", s.check(), ids(s.Monitors()))
 	}
 	ch, notes, err := s.Migrate(ctx)
 	if err != nil || ch.Unchanged || ch.Action != "migrate" || len(notes) != 0 {
@@ -467,14 +486,14 @@ func TestReloadAndBadState(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := Open(Deps{Store: e.st})
-	if err := s.Check(); err == nil || !strings.Contains(err.Error(), "earth") {
+	if err := s.check(); err == nil || !strings.Contains(err.Error(), "earth") {
 		t.Errorf("Check: %v", err)
 	}
 	if _, ok := s.Monitor("x"); !ok {
 		t.Error("the rest is served")
 	}
-	if _, err := s.Put(ctx, api, "locations", "a", json.RawMessage(`{"name": "x", "region": "overseas"}`), ""); err != nil || s.Check() != nil {
-		t.Errorf("putting it right: %v %v", err, s.Check())
+	if _, err := s.Put(ctx, api, "locations", "a", json.RawMessage(`{"name": "x", "region": "overseas"}`), ""); err != nil || s.check() != nil {
+		t.Errorf("putting it right: %v %v", err, s.check())
 	}
 	version := e.s.Version()
 	if err := e.st.Close(); err != nil {

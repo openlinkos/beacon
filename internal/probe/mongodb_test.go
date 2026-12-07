@@ -230,8 +230,8 @@ func (s *mongoServer) serve(c net.Conn) {
 				out = mongoFailure(13, "Unauthorized", "Command "+name+" requires authentication")
 				break
 			}
-			j, _ := bson.ToJSON(raw, maxJSONText)
-			s.note(string(j))
+			j, _ := bsonText(bson.TypeDocument, raw)
+			s.note(j)
 			out = s.answer(name, cmd, raw)
 		}
 		if mongoReply(c, h, out) != nil {
@@ -466,7 +466,7 @@ func TestMongoDBModuleCheck(t *testing.T) {
 
 // Commands keep their order and take the smallest number type that holds each number.
 func TestMongoCommandBSON(t *testing.T) {
-	b, err := mongoCommandBSON(`{"z": 1, "a": [2147483647, 2147483648, -2147483649, 1.5, 1e2, true, null, "s"], "m": {"$numberLong": "-5"}}`)
+	b, err := bson.FromJSON(`{"z": 1, "a": [2147483647, 2147483648, -2147483649, 1.5, 1e2, true, null, "s"], "m": {"$numberLong": "-5"}}`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,33 +484,33 @@ func TestMongoCommandBSON(t *testing.T) {
 	if typ, v, _, _ := bsonLookup(b, []pathStep{{key: "m"}}); typ != 0x12 || int64(binary.LittleEndian.Uint64(v)) != -5 {
 		t.Errorf("$numberLong: %x % x", typ, v)
 	}
-	j, err := bson.ToJSON(b, maxJSONText)
-	if err != nil || string(j) != `{"z":1,"a":[2147483647,2147483648,-2147483649,1.5,100,true,null,"s"],"m":-5}` {
+	j, err := bsonText(bson.TypeDocument, b)
+	if err != nil || j != `{"z":1,"a":[2147483647,2147483648,-2147483649,1.5,100,true,null,"s"],"m":-5}` {
 		t.Errorf("as JSON: %s %v", j, err)
 	}
 }
 
 func TestBSONToJSON(t *testing.T) {
-	j, err := bson.ToJSON(serverStatus(), maxJSONText)
+	j, err := bsonText(bson.TypeDocument, serverStatus())
 	want := `{"host":"db1.example.com","version":"7.0.5","uptime":12345.5,"uptimeMillis":12345500123,"localTime":"2026-12-03T09:30:00.123Z",` +
 		`"connections":{"current":42,"available":838818,"totalCreated":1099511627776},"storageEngine":{"name":"wiredTiger","persistent":true},` +
 		`"tags":["a",2,null],"electionId":"65a1b2c3d4e5f60718293a4b","opTime":{"t":1733218200,"i":7},"token":"aGk=","ratio":"1.5","ok":1}`
-	if err != nil || string(j) != want {
+	if err != nil || j != want {
 		t.Errorf("got  %s %v\nwant %s", j, err, want)
 	}
-	if !json.Valid(j) {
+	if !json.Valid([]byte(j)) {
 		t.Error("not JSON")
 	}
 	deep := bson.Document()
 	for range bson.MaxDepth + 1 {
 		deep = bson.Document(bson.Elem(0x03, "d", deep))
 	}
-	if _, err := bson.ToJSON(deep, maxJSONText); err == nil {
+	if _, err := bsonText(bson.TypeDocument, deep); err == nil {
 		t.Error("BSON nested beyond the limit")
 	}
-	odd, err := bson.ToJSON(bson.Document(bson.Double("nan", math.NaN()), bson.Double("inf", math.Inf(-1)), bson.Elem(0x0b, "re", []byte("^a\x00i\x00")),
-		bson.Elem(0x7f, "max", nil)), maxJSONText)
-	if err != nil || string(odd) != `{"nan":"NaN","inf":"-Infinity","re":"/^a/i","max":null}` {
+	odd, err := bsonText(bson.TypeDocument, bson.Document(bson.Double("nan", math.NaN()), bson.Double("inf", math.Inf(-1)),
+		bson.Elem(0x0b, "re", []byte("^a\x00i\x00")), bson.Elem(0x7f, "max", nil)))
+	if err != nil || odd != `{"nan":"NaN","inf":"-Infinity","re":"/^a/i","max":null}` {
 		t.Errorf("odd values: %s %v", odd, err)
 	}
 }
@@ -559,7 +559,7 @@ func FuzzBSON(f *testing.F) {
 	}
 	steps, _ := parseJSONPath("connections.current")
 	f.Fuzz(func(_ *testing.T, b []byte) {
-		_, _ = bson.ToJSON(b, maxJSONText)
+		_, _ = bsonText(bson.TypeDocument, b)
 		_, _ = bson.Parse(b)
 		_, _, _, _ = bsonLookup(b, steps)
 		_ = bsonQuery(&JSONQuery{Path: "$", Operator: "contains", Value: "x"}, b)
@@ -573,11 +573,11 @@ func FuzzMongoCommand(f *testing.F) {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
-		b, err := mongoCommandBSON(s)
+		b, err := bson.FromJSON(s)
 		if err != nil {
 			return
 		}
-		if _, err := bson.ToJSON(b, maxJSONText); err != nil {
+		if _, err := bsonText(bson.TypeDocument, b); err != nil {
 			t.Fatalf("%q: %v", s, err)
 		}
 	})

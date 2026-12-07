@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
+	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/vm"
 )
@@ -193,13 +193,6 @@ func (h *history) forget(now time.Time, loc *time.Location) {
 // perQuery is how many services one query names, so that its URL stays short.
 const perQuery = 40
 
-// safe reports whether a service label's value can go into a query as it is: no quotes, backslashes or
-// control characters, which a label from outside could use to change the query. Pages name their
-// services so (package catalog checks); services found through a page label are checked here.
-func safe(s string) bool {
-	return s != "" && len(s) <= 200 && !strings.ContainsAny(s, "\"\\`") && !strings.ContainsFunc(s, unicode.IsControl)
-}
-
 // query asks VictoriaMetrics for the minutes of svcs from start to until, one point a minute: the point
 // at t is the minute that ends at t; the probes' agreement, or for those in judged what Beacon judged.
 // Every service gets an array, of no data where nothing came back; a service that cannot be put into a
@@ -210,7 +203,7 @@ func query(ctx context.Context, q Querier, svcs []string, judged map[string]bool
 	for _, s := range svcs {
 		out[s] = make([]byte, minutesPerDay)
 		switch {
-		case !safe(s):
+		case !catalog.LabelValueOK(s): // a service found through a page label
 		case judged[s]:
 			byBeacon = append(byBeacon, s)
 		default:

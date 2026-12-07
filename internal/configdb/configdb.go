@@ -219,21 +219,6 @@ func (s *Service) ModuleProtocol(name string) int { return s.state.Load().module
 // Version is the version in force: 0 until the configuration is first changed.
 func (s *Service) Version() int64 { return s.state.Load().Version }
 
-// Check reports whether the configuration in force passes its checks.
-func (s *Service) Check() error { return s.state.Load().problem }
-
-// Summary counts what the configuration in force holds, for logs and the command line.
-func (s *Service) Summary() string { return s.state.Load().Summary() }
-
-// Summary counts what the state holds.
-func (st *State) Summary() string {
-	out := fmt.Sprintf("%d probe locations, %d monitors, %d resources", len(st.Catalog.Locations), len(st.Monitors), len(st.Catalog.Resources))
-	if p := len(st.Catalog.StatusPages); p > 0 {
-		out += fmt.Sprintf(", %d status pages", p)
-	}
-	return out
-}
-
 // commitChecked makes next the configuration, if it passes the checks and changes anything, as one
 // version. The caller holds s.mu. With dryRun the change is worked out but not made. An import is exact.
 // expectVersion (0: none) is the version the change must be made on; maintenance, when set, the status
@@ -304,14 +289,6 @@ func (s *Service) commitChecked(ctx context.Context, who Actor, action, note str
 	}
 	ch.Warnings = warnings
 	return ch, nil
-}
-
-// Warnings lists what the configuration in force names that Beacon does not know: push monitors whose
-// machine is not enrolled on the SSH channel, and status page components whose services no monitor has.
-// They stop no change.
-func (s *Service) Warnings() []string {
-	st := s.state.Load()
-	return append(s.unenrolled(st), pageWarnings(st)...)
 }
 
 // unenrolled lists, as warnings, the monitors in st whose machine the SSH channel does not have.
