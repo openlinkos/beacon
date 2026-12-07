@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Fixed
+
+- **Allow** on the OAuth consent page answered *The form has expired* in Chrome and Firefox since rc.58, so Claude Code, Codex and other MCP clients could not sign in through the browser. The page's `Referrer-Policy: no-referrer` makes those browsers send its form with `Origin: null`, which the check added in rc.58 took for another site's. A form with `Origin: null` is judged by `Sec-Fetch-Site` and the CSRF secret again, and an `Origin` of another site is still refused.
+
 ## 0.3.0
 
 ### rc.58 (2026-12-07)
