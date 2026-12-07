@@ -46,6 +46,9 @@ type Deps struct {
 	SourceAddresses []string
 	Dir             string        // where recordings and transcripts are kept (Files' default)
 	Keep            time.Duration // how long sessions are kept
+	// ConnectivityEvery is how often Beacon checks every machine's SSH on its own: zero for every five
+	// minutes, negative for never (ssh.connectivity_check).
+	ConnectivityEvery time.Duration
 	// Files is where recordings and transcripts are kept: DirFiles under Dir (the default), or an
 	// S3-compatible bucket an HA pair shares (ssh.recordings: s3 in the configuration).
 	Files   Files
@@ -196,6 +199,26 @@ func New(d Deps) (*Gate, error) {
 func (g *Gate) now() time.Time { return g.d.Now() }
 
 // UpdateSettings updates runtime SSH settings without interrupting active sessions.
+// SetConnectivityEvery sets how often Beacon checks every machine's SSH on its own (ssh.connectivity_check):
+// negative for never, zero for every five minutes.
+func (g *Gate) SetConnectivityEvery(d time.Duration) {
+	if g == nil {
+		return
+	}
+	g.cfgMu.Lock()
+	g.d.ConnectivityEvery = d
+	g.cfgMu.Unlock()
+}
+
+func (g *Gate) connectivityEvery() time.Duration {
+	g.cfgMu.RLock()
+	defer g.cfgMu.RUnlock()
+	if g.d.ConnectivityEvery == 0 {
+		return connectivityDefault
+	}
+	return g.d.ConnectivityEvery
+}
+
 func (g *Gate) UpdateSettings(publicAddr string, sourceAddrs []string, keep time.Duration, lang i18n.Lang, bot Poster) {
 	if g == nil {
 		return

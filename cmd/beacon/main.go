@@ -716,6 +716,7 @@ func serve(args []string, stderr io.Writer) int {
 			cdb.UpdateSettings(nextLang, nil)
 		}
 		if gate != nil {
+			gate.SetConnectivityEvery(next.SSH.ConnectivityEvery())
 			var gbot *notify.GroupBot
 			if nbot != nil {
 				gbot = nbot

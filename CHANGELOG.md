@@ -6,6 +6,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Added and changed
 
+- How often Beacon checks every machine's SSH on its own, which each machine's sshd log shows as a sign-in: `ssh.connectivity_check` in **Settings › SSH channel**, every 5 minutes (the default), 15 minutes or hour, or `off`, when only a person's **Check SSH** checks.
 - The vault's generator has a number box beside the slider for a password's length and a passphrase's words, as Bitwarden's has: either sets the other, and a number out of range becomes the nearest one allowed.
 - An import in the vault ends with what came in, as Bitwarden's does: how many items of each type, where they went (**My vault** or the collection) and into which folders, with links to see them. The file is chosen, or dropped, in a box like a file Send's rather than the browser's bare file button.
 - An agent refused by the vault is told how to get what it asked for, through MCP and REST alike. Reading an item granted for use only answers the new code `vault.use_only` (403), saying what the grant allows (`use_secret`, for an API credential) and that a read needs a `read` grant from someone who manages the item, and its owner seeing the item's secrets, rather than "your permission does not allow this"; an item no grant gives it answers `vault.not_found` with how to get one, in the same words whether the item exists or not; a credential without `secrets:use` is told the scope it lacks. MCP's vault tools start each refusal with its code, as the other tools do.

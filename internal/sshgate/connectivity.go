@@ -305,12 +305,13 @@ func (g *Gate) keepConnectivity(m store.Machine, status SSHCheckStatus) {
 	}
 }
 
-// How Beacon checks every machine on its own: every connectivityEvery, give or take a minute, the
-// first connectivityFirst after it takes the channel, connectivityAtOnce machines at a time.
+// How Beacon checks every machine on its own: every ssh.connectivity_check (connectivityDefault unless
+// set; never when off), give or take a fifth of it up to a minute, the first connectivityFirst after it
+// takes the channel, connectivityAtOnce machines at a time.
 const (
-	connectivityEvery  = 5 * time.Minute
-	connectivityFirst  = time.Minute
-	connectivityAtOnce = 8
+	connectivityDefault = 5 * time.Minute
+	connectivityFirst   = time.Minute
+	connectivityAtOnce  = 8
 )
 
 // scheduled is who the checks on Beacon's schedule are by: their certificates' key IDs name it, for the
@@ -326,8 +327,13 @@ func (g *Gate) watchConnectivity(ctx context.Context) {
 			return
 		case <-time.After(wait):
 		}
+		every := g.connectivityEvery()
+		if every < 0 { // off: look at the setting again in a minute
+			wait = time.Minute
+			continue
+		}
 		g.CheckConnectivity(ctx)
-		wait = connectivityEvery + rand.N(time.Minute) //nolint:gosec // G404: a jitter of timing, nothing secret
+		wait = every + rand.N(min(every/5, time.Minute)) //nolint:gosec // G404: a jitter of timing, nothing secret
 	}
 }
 

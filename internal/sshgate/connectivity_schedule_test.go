@@ -99,3 +99,20 @@ func TestScheduledConnectivity(t *testing.T) {
 		t.Error("a machine removed kept its connectivity")
 	}
 }
+
+// TestConnectivityEvery: Beacon checks every machine every five minutes unless ssh.connectivity_check
+// says otherwise, and not at all when it says off, until it is set again.
+func TestConnectivityEvery(t *testing.T) {
+	g := &Gate{}
+	if d := g.connectivityEvery(); d != connectivityDefault {
+		t.Errorf("unset: %v", d)
+	}
+	g.SetConnectivityEvery(time.Hour)
+	if d := g.connectivityEvery(); d != time.Hour {
+		t.Errorf("an hour: %v", d)
+	}
+	g.SetConnectivityEvery(-1)
+	if d := g.connectivityEvery(); d >= 0 {
+		t.Errorf("off: %v", d)
+	}
+}
