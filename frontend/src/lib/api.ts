@@ -82,6 +82,14 @@ async function request<T>(method: string, path: string, body?: unknown, options:
   return (text ? JSON.parse(text) : undefined) as T
 }
 
+// ensureOK throws the ApiError of an answer that is not a success, for the requests made without api:
+// the downloads.
+export async function ensureOK(response: Response): Promise<void> {
+  if (response.ok) return
+  const data: { code?: string; error?: string } = await response.json().catch(() => ({}))
+  throw new ApiError(response.status, data.code ?? '', data.error ?? response.statusText)
+}
+
 export const api = {
   get: <T>(path: string, options?: RequestOptions) => request<T>('GET', path, undefined, options),
   post: <T>(path: string, body?: unknown, options?: RequestOptions) => request<T>('POST', path, body, options),
