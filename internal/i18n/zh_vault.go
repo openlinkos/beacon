@@ -750,4 +750,12 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"A / nests it under another, as in Ops/Databases; it keeps its own members.": "用 / 可以把它放在另一个集合下面，例如 Ops/Databases；它保留自己的成员。",
 	"Rename {name} too": "同时重命名 {name}",
 	"Rename the {count} collections nested under it too": "同时重命名它下面的 {count} 个集合",
+
+	// sorting the list of items
+	"Where":                "位置",
+	"Last edited":          "最后修改",
+	"Sort the list":        "排序列表",
+	"Sort by {column}":     "按{column}排序",
+	"{column}, ascending":  "{column}，升序",
+	"{column}, descending": "{column}，降序",
 }
