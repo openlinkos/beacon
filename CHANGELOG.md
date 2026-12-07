@@ -6,6 +6,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- The pages Beacon renders itself (the landing page at `/`, the OAuth consent page, the status pages and their badges, and the alert, session and recording pages a signed link opens) kept the language, time zone and branding Beacon started with: a change in **Settings › General** reached them only after a restart. They take the settings as they are now. The landing page and the consent page also speak the language the reader chose in the console, else their browser's, before the deployment's (`zh` unless set), as the console does; a status page keeps to its own languages.
 - **Allow** on the OAuth consent page answered *The form has expired* in Chrome and Firefox since rc.58, so Claude Code, Codex and other MCP clients could not sign in through the browser. The page's `Referrer-Policy: no-referrer` makes those browsers send its form with `Origin: null`, which the check added in rc.58 took for another site's. A form with `Origin: null` is judged by `Sec-Fetch-Site` and the CSRF secret again, and an `Origin` of another site is still refused.
 
 ## 0.3.0

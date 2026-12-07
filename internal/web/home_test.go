@@ -88,6 +88,37 @@ func TestRootWithThePageOnItsOwnHost(t *testing.T) {
 	}
 }
 
+// TestPagesFollowTheSettingsAndTheReader: the pages Beacon renders itself take the settings as they are
+// now, not as they were when it started; the landing page speaks the reader's language before the
+// deployment's, and a status page keeps to its own languages in the time zone set now.
+func TestPagesFollowTheSettingsAndTheReader(t *testing.T) {
+	e := newStatusEnv(t)
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Skip("no time zone database:", err)
+	}
+	e.srv.UpdateSettings(i18n.ZH, shanghai, nil, config.Branding{})
+	english, chinese := "Operations infrastructure for people and AI agents", i18n.T(i18n.ZH, "Operations infrastructure for people and AI agents")
+	// the deployment's language for a browser that asks for none
+	if a := e.get("/"); !strings.Contains(a.body, chinese) || strings.Contains(a.body, english) {
+		t.Errorf("the landing page in the deployment's language: %d", a.code)
+	}
+	// the browser's language before the deployment's, for any cache by Accept-Language
+	a := e.do(http.MethodGet, "beacon.example.com", "/", map[string]string{"Accept-Language": "en-GB,en;q=0.9"})
+	if !strings.Contains(a.body, english) || a.header.Get("Vary") != "Accept-Language" || a.header.Get("Cache-Control") != statusMaxAge {
+		t.Errorf("the landing page for an English browser: %v", a.header)
+	}
+	// the language chosen in the console before the browser's, for no shared cache
+	a = e.do(http.MethodGet, "beacon.example.com", "/", map[string]string{"Accept-Language": "zh-CN", "Cookie": langCookie + "=en"})
+	if !strings.Contains(a.body, english) || a.header.Get("Cache-Control") != privateMaxAge {
+		t.Errorf("the landing page in the language chosen: %v", a.header)
+	}
+	// a status page's times in the time zone set now: 10:00 UTC is 18:00 in Shanghai
+	if a := e.get("/status/public"); !strings.Contains(a.body, "2026-11-02 18:00") {
+		t.Errorf("the status page is not in the time zone set now")
+	}
+}
+
 func TestPublicHeaderSignIn(t *testing.T) {
 	e := newStatusEnv(t)
 	signIn := `<a class="ol-btn ol-btn-ghost ol-btn-sm" href="/workspace/">Sign in</a>`
