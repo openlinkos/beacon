@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a239a73e
+sourceHash: sha256-f37b254a
 ---
 
 # 密码库
@@ -188,12 +188,16 @@ Agent 使用 MCP 工具 [`list_secrets`、`use_secret` 和 `read_secret`](../ref
 
 和 Bitwarden 一样，Send 通过链接分享一段文本或一个文件，可设置过期时间、删除日期（最长 31 天）、最大查看次数、可选的密码，以及是否显示发送者。浏览器用一把随机密钥以 AES-256-GCM 加密它，这把密钥只放在链接的片段（`/send/{id}#key`）里，而浏览器从不把片段发给服务器：Beacon 只保存密文和设置，读不了文本、文件，也读不了文件名。显示文本计一次查看；文件的页面显示文件名和大小，每下载一次计一次查看。已停用、已过期或查看次数已用完的 Send 会提示已不再可用，过了删除日期后 Beacon 会连同文件删除它。
 
+和 Bitwarden 一样，Send 菜单里的**编辑**可以修改它的设置，而不动它的文本或文件：名称、删除日期和过期时间、最大查看次数（并显示已经查看了几次）、密码（设置、修改或移除），以及是否显示发送者、是否停用。每次修改都会记录下来。
+
+同一菜单里的**复制链接**可以再次复制链接，但只能在创建这个 Send 的浏览器里。Bitwarden 把 Send 的密钥用此人自己的密钥加密保存，它的服务器从来看不到那把密钥；Beacon 的密码库没有这样的密钥，因为条目由 Beacon 自己封存（这样 Agent 才能在看不到密钥的情况下使用它们），而用你的密码派生的密钥也不行，因为每次登录时密码都会到达 Beacon。所以浏览器为你保留一把自己的密钥：一把设为不可导出的 AES-256-GCM 密钥（页面可以用它，但谁也读不出它），存在浏览器为 Beacon 地址保留的存储里，从不离开浏览器。新 Send 的密钥用它包裹起来，Beacon 把包裹后的密钥和 Send 一起保存，作为它打不开的文本，只交还给你本人，并且只在你的密码库解锁时。Beacon、它数据库的副本和 `master.key` 都无法还原链接；你的另一个浏览器也不行，这个浏览器清除网站数据后同样不行，那时链接就和以前一样，只在你分享给的人手里。这个版本之前创建的 Send 没有包裹后的密钥。
+
 单个文件最大 100 MiB，所有者可以用 `credentials.send_file_max_mib` 修改（最大 4096，在**密码库 › 工具 › 设置**中），它和发送者的附件一起计入 `credentials.attachment_vault_max_mib`。和 Bitwarden 一样，浏览器在内存中加密和解密整个文件。加密后的文件位于 `<data-dir>/vault-sends/`；上传始终没有完成的文件 Send 会在一天后删除。
 
 供控制台和任何其他客户端使用的协议：
 
 1. 用密码学安全的随机数生成器生成 32 字节的密钥和 12 字节的 IV，用 AES-256-GCM 加密 UTF-8 编码的 JSON `{"text": "…"}`（16 字节的认证标签，无附加数据）。
-2. `POST /api/v1/vault/sends`，带上 `ciphertext` 和 `iv`（不带填充的 base64url）以及各项设置。响应中的 `id` 和密钥组成链接 `/send/{id}#{base64url key}`。
+2. `POST /api/v1/vault/sends`，带上 `ciphertext` 和 `iv`（不带填充的 base64url）以及各项设置。响应中的 `id` 和密钥组成链接 `/send/{id}#{base64url key}`。控制台随后发送 `link_key`（`PATCH /api/v1/vault/sends/{id}`）：用浏览器自己的密钥包裹后的 Send 密钥，格式为 `v1.{那把密钥的 id}.{12 字节 IV 和 AES-256-GCM 密文的 base64url}`，附加数据为 `beacon/send-link/v1`、一个零字节和 Send 的 `id`，因此它只对这个 Send 有效；Beacon 原样保存它（最多 256 个 base64url 字符和点），并随 Send 一起列出，其他客户端可以存自己的，也可以不存。
 3. 接收者的页面从片段中读出密钥，`POST /api/v1/vault/sends/{id}/access`（要求时附上 `password`），再用 `iv` 解密 `ciphertext`。
 
 对于文件，第 1 步加密的是 `{"file": {"name": "…", "type": "…", "size": …}}`，并用同一把密钥和一个新的 IV 加密文件本身：加密后的文件是这个 IV，后面跟着密文和认证标签。第 2 步还要带上 `"type": "file"` 和 `file_size`（加密后文件的长度），然后用 `PUT /api/v1/vault/sends/{id}/file` 发送加密后的文件；文件全部到达后链接才能打开。第 3 步中，`access` 返回文件名和大小，不计查看次数；`POST /api/v1/vault/sends/{id}/access/file`（要求时附上 `password`）返回加密后的文件，并计一次查看。

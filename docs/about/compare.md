@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.57`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
 | JumpServer | 41 | 3 | 5 | 11 |
-| Vaultwarden and Bitwarden | 46 | 6 | 5 | 2 |
+| Vaultwarden and Bitwarden | 46 | 7 | 5 | 2 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH, Telnet, the Kubernetes API and five databases' (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -301,6 +301,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 | --- | --- | --- |
 | Text Sends, encrypted in the browser, with a password, a view limit, expiry and deletion dates, and the sender hidden | Yes | [Send](../guide/vault.md#send) |
 | File Sends | Yes | Encrypted in the browser like text, at most 100 MiB unless an owner allows more ([Send](../guide/vault.md#send)) |
+| Editing a Send, and copying its link again | Partial | Its settings change without its content; its link is copied again only in the browser that made it, which keeps the key wrapped under a key of its own, as Beacon holds no key of the person's that its server cannot read ([Send](../guide/vault.md#send)) |
 | Emergency access with a wait time, approved or rejected | Yes | The grantor is told in the alert chat, above their vault and by email ([Emergency access](../guide/vault.md#emergency-access)) |
 | Emergency takeover | Partial | Moves the grantor's personal items to the contact; does not hand over the account itself ([Emergency access](../guide/vault.md#emergency-access)) |
 | Attachments, with size limits | Yes | Encrypted on the server ([Attachments](../guide/vault.md#attachments)) |
@@ -380,7 +381,7 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: roles (no custom roles); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
+- Partial: roles (no custom roles); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); copying a Send's link again (only in the browser that made it); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
 - No: several organisations; YubiKey OTP and Duo; desktop and phone apps; the vault offline.
 
 ## How to check

@@ -437,6 +437,7 @@ components:
         updated_at: {type: string, format: date-time}
         expires_at: {type: string, format: date-time}
         deletion_at: {type: string, format: date-time}
+        link_key: {type: string, description: "The Send's key as the browser that made it wrapped it under a key of its own that never leaves it, for that browser to rebuild the link; Beacon cannot open it. Listed only while the vault is unlocked in a console session"}
     VaultSendInput:
       type: object
       additionalProperties: false
@@ -453,6 +454,7 @@ components:
         max_views: {type: integer, minimum: 0, maximum: 10000}
         expires_at: {type: string, format: date-time}
         deletion_at: {type: string, format: date-time, description: "Within 31 days; 7 days when left out"}
+        link_key: {type: string, maxLength: 256, pattern: "^[A-Za-z0-9_.-]*$", description: "The Send's key wrapped by the browser that made it, kept without being read (base64url and dots); empty removes it"}
         revision: {type: integer}
     VaultImportInput:
       type: object
@@ -4063,7 +4065,7 @@ paths:
     get:
       tags: [Governance]
       summary: The caller's Sends
-      description: "A person."
+      description: "A person, each Send with its link_key unless the vault is locked in this console session."
       responses:
         "200":
           description: The caller's Sends
@@ -4091,7 +4093,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change a Send
-      description: "Its owner, with the revision last seen."
+      description: "Its owner, with the revision last seen: its name, deletion date, expiry, password (set, changed, or removed with an empty one), most views, hidden sender, disabled and link_key; what is left out stays, and its content need not be sent again. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:

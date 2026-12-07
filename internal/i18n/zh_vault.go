@@ -758,4 +758,22 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Sort by {column}":     "按{column}排序",
 	"{column}, ascending":  "{column}，升序",
 	"{column}, descending": "{column}，降序",
+
+	// editing a Send, and copying its link again
+	"Only the browser that made this Send can copy its link again.":                                               "只有创建这个 Send 的浏览器才能再次复制它的链接。",
+	"Copy link: only in the browser that made it":                                                                 "复制链接：只能在创建它的浏览器里",
+	"The key is only in this link. This browser can copy it again from the list of Sends; Beacon cannot read it.": "密钥只在这个链接里。这个浏览器之后可以在 Send 列表里再次复制它；Beacon 无法读取。",
+	"Send saved": "Send 已保存",
+	"Someone changed this Send meanwhile. Close it and open it again.": "这期间有人修改了这个 Send。请关闭后重新打开。",
+	"Edit Send": "编辑 Send",
+	"Its file stays as it was made; make a new Send for another.": "它的文件保持创建时的样子；要分享别的文件，请新建一个 Send。",
+	"Its text stays as it was made; make a new Send for another.": "它的文本保持创建时的样子；要分享别的文本，请新建一个 Send。",
+	"Deleted at":                                      "删除时间",
+	"Within 31 days from now.":                        "从现在起 31 天以内。",
+	"Expires at":                                      "过期时间",
+	"Empty: when it is deleted.":                      "留空：删除时过期。",
+	"0: no limit. Viewed {count} times so far.":       "0：不限次数。目前已查看 {count} 次。",
+	"It has a password. Leave this empty to keep it.": "它设有密码。留空即保留原密码。",
+	"Remove the password":                             "移除密码",
+	"Disabled: nobody can open it":                    "停用：任何人都打不开",
 }
