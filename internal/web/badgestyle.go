@@ -83,9 +83,7 @@ func badgeLookOf(q url.Values) badgeLook {
 			}
 			return r
 		}, strings.TrimSpace(q.Get("label")))
-		if utf8.RuneCountInString(label) > 40 {
-			label = string([]rune(label)[:39]) + "…"
-		}
+		label = shorten(label, 40)
 		l.label = &label
 	}
 	l.labelColour = badgeColour(q.Get("labelColor"))
