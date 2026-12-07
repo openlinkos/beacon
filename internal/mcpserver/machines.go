@@ -63,7 +63,7 @@ type (
 		Account      string `json:"account,omitempty" jsonschema:"only machines you may use as this account; with ansible, the inventory signs in as it (account@machine)"`
 		Connectivity string `json:"connectivity,omitempty" jsonschema:"only machines whose last check of their SSH (connectivity, by Beacon every few minutes or by Check SSH) is ok, failed or unchecked"`
 		Ansible      bool   `json:"ansible,omitempty" jsonschema:"also answer ansible_inventory: a YAML inventory of these machines for your own ansible and ansible-playbook through the SSH channel, every task a recorded session"`
-		Users        string `json:"users,omitempty" jsonschema:"a machine's name: also answer users, the users that exist on it (getent passwd, or macOS's directory, or /etc/passwd), read as the default account you may use in a session recorded like run_command's; each with its uid, home and shell, system when it looks like the system's own (a UID under 1000, root aside, or a shell such as nologin), and account when it is one of the machine's accounts already. Takes machines:ssh"`
+		Users        string `json:"users,omitempty" jsonschema:"a machine's name: also answer users, the users that exist on it (getent passwd, or macOS's directory, or /etc/passwd), read as the default account you may use in a session recorded like run_command's; each with its uid, home and shell, system when it looks like the system's own (a UID under the first given to people, UID_MIN in the machine's /etc/login.defs or else 1000, root aside, or a shell such as nologin), and account when it is one of the machine's accounts already. Takes machines:ssh"`
 	}
 	runIn struct {
 		Machine    string   `json:"machine,omitempty" jsonschema:"the machine, as list_machines names it"`

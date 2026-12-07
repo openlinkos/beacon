@@ -137,6 +137,7 @@
 .account-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .account-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
 .account-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.account-list .account-note { flex-basis: 100%; margin: 0; }
 /* An account's checks of SSH, a mark for each run of the same outcome, on a line of its own under it */
 .account-history { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .account-history .heartbeat { flex: 1 1 180px; }

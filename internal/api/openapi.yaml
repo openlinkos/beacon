@@ -1009,7 +1009,7 @@ components:
               uid: {type: integer}
               home: {type: string}
               shell: {type: string}
-              system: {type: boolean, description: "It looks like the system's own: a UID under 1000 (500 on macOS) other than root's, nobody, or a shell that signs nobody in"}
+              system: {type: boolean, description: "It looks like the system's own: a UID under the first given to people (UID_MIN in /etc/login.defs on Linux, else 1000; 500 on macOS) other than root's, nobody, or a shell that signs nobody in"}
               account: {type: boolean, description: "It is one of the machine's accounts in Beacon already"}
     MachineAccountView:
       type: object
@@ -6683,7 +6683,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Read the users that exist on a machine (account discovery)
-      description: "Scope: machines:ssh, and an access rule that gives the machine as one of its accounts. Beacon runs getent passwd || dscacheutil -q user || cat /etc/passwd there as the default account the caller may use, a session recorded with its command record as run's is, and answers the users in the order the machine listed them, each marked system when it looks like the system's own (a UID under 1000, or 500 on macOS, root aside; nobody; or a shell such as nologin or false) and account when it is one of the machine's accounts already. Beacon changes nothing on the machine: a person adds those to use as accounts (POST /machines/bulk with add_accounts, or PATCH), which need no secret, as Beacon signs in with its certificates. A Telnet device has none (machine.telnet); a machine that lists none answers file.not_found."
+      description: "Scope: machines:ssh, and an access rule that gives the machine as one of its accounts. Beacon runs getent passwd || dscacheutil -q user || cat /etc/passwd there, after reading UID_MIN from /etc/login.defs where there is one, as the default account the caller may use, a session recorded with its command record as run's is, and answers the users in the order the machine listed them, each marked system when it looks like the system's own (a UID under the first given to people, UID_MIN in /etc/login.defs or else 1000, or 500 on macOS, root aside; nobody; or a shell such as nologin or false) and account when it is one of the machine's accounts already. Beacon changes nothing on the machine: a person adds those to use as accounts (POST /machines/bulk with add_accounts, or PATCH), which need no secret, as Beacon signs in with its certificates. A Telnet device has none (machine.telnet); a machine that lists none answers file.not_found."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:

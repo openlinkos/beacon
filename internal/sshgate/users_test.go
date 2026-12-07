@@ -91,6 +91,26 @@ shell: /bin/sh
 	if us := parseUsers("bash: getent: command not found\n"); len(us) != 0 {
 		t.Errorf("no users in an error: %+v", us)
 	}
+
+	// /etc/login.defs says where people's UIDs begin, as usersCommand reads it before the users; a
+	// value that is no UID leaves the default of 1000
+	if !strings.Contains(usersCommand, "/etc/login.defs") || !strings.HasSuffix(usersCommand, "; getent passwd || dscacheutil -q user || cat /etc/passwd") {
+		t.Errorf("the command: %s", usersCommand)
+	}
+	if got, want := words(parseUsers("UID_MIN 500\n"+linux)), "root daemon(system) sshd(system) deploy backup-bot nobody(system) locked(system) alice"; got != want {
+		t.Errorf("UID_MIN 500:\n got %s\nwant %s", got, want)
+	}
+	if got, want := words(parseUsers("UID_MIN 1001\n"+linux)), "root daemon(system) sshd(system) deploy(system) backup-bot(system) nobody(system) locked(system) alice"; got != want {
+		t.Errorf("UID_MIN 1001:\n got %s\nwant %s", got, want)
+	}
+	for _, bad := range []string{"UID_MIN \n", "UID_MIN x\n", "UID_MIN 0\n", "UID_MIN -5\n", "UID_MIN 99999999999\n"} {
+		if got, want := words(parseUsers(bad+linux)), "root daemon(system) sshd(system) deploy backup-bot(system) nobody(system) locked(system) alice"; got != want {
+			t.Errorf("%q:\n got %s\nwant %s", bad, got, want)
+		}
+	}
+	if got := words(parseUsers("UID_MIN 500\nUID_MIN 1001\n" + linux)); !strings.Contains(got, "deploy(system)") {
+		t.Errorf("the last UID_MIN counts: %s", got)
+	}
 }
 
 // Reading a machine's users is a command run through the channel like any other: a session on record,
