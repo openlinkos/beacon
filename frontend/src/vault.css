@@ -116,10 +116,10 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .vault-row[data-columns] .vault-row-text .vault-row-place { display: none; }
 .vault-row[data-columns] .vault-row-actions {
   position: absolute; top: 0; right: 0; bottom: 0; align-items: center; padding-left: 22px; border-radius: 0 var(--radius-md) var(--radius-md) 0;
-  background: linear-gradient(to right, transparent, var(--surface-hover) 18px); pointer-events: none;
+  background: linear-gradient(to right, transparent, var(--surface-hover) 18px), linear-gradient(to right, transparent, var(--surface) 18px); pointer-events: none;
 }
 .vault-row[data-columns][aria-current='true'] .vault-row-actions, .vault-row[data-columns][data-picked='true'] .vault-row-actions {
-  background: linear-gradient(to right, transparent, var(--accent-soft) 18px);
+  background: linear-gradient(to right, transparent, var(--accent-soft) 18px), linear-gradient(to right, transparent, var(--surface) 18px);
 }
 .vault-row[data-columns][aria-current='true']:not(:hover, :focus-within) .vault-row-actions { opacity: 0; }
 .vault-row[data-columns]:hover .vault-row-actions, .vault-row[data-columns]:focus-within .vault-row-actions { pointer-events: auto; }
