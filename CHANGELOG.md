@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Added and changed
+
+- When an MCP client's sign-in stops because Beacon does not know the client, the page says why beneath, as the check found it (`its metadata document could not be fetched: …`), and Beacon's log has it too. Claude Code names itself with a document at `claude.ai` that Beacon fetches, so a Beacon that cannot reach it, or a proxy that answers DNS with a private address, showed only that the client was unknown.
+
 #### Fixed
 
 - The pages Beacon renders itself (the landing page at `/`, the OAuth consent page, the status pages and their badges, and the alert, session and recording pages a signed link opens) kept the language, time zone and branding Beacon started with: a change in **Settings › General** reached them only after a restart. They take the settings as they are now. The landing page and the consent page also speak the language the reader chose in the console, else their browser's, before the deployment's (`zh` unless set), as the console does; a status page keeps to its own languages.
