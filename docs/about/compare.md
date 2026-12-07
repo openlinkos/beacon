@@ -310,7 +310,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
-| Import from other password managers | Partial | Sixteen formats: Bitwarden JSON and CSV, 1Password, LastPass, Dashlane, Proton Pass, NordPass, Keeper, RoboForm and Zoho Vault CSV, Enpass JSON, KeePass 2 XML and KeePassXC CSV, and the CSV of Chrome, Edge, Firefox, Safari and Apple Passwords; Bitwarden reads more ([Import and export](../guide/vault.md#import-export)) |
+| Import from other password managers | Partial | Nineteen formats: Bitwarden JSON and CSV, 1Password 1PUX, 1PIF and CSV, Dashlane's whole CSV export, Proton Pass JSON and CSV, LastPass, NordPass, Keeper, RoboForm and Zoho Vault CSV, Enpass JSON, KeePass 2 XML and KeePassXC CSV, and the CSV of Chrome, Edge, Firefox, Safari and Apple Passwords; Bitwarden reads more ([Import and export](../guide/vault.md#import-export)) |
 | Export | Yes | Bitwarden's JSON, plain or password-protected, and its CSV ([Import and export](../guide/vault.md#import-export)) |
 | Exporting an organisation's items | Yes | Every collection at once, by an owner, or one collection ([Import and export](../guide/vault.md#import-export)) |
 
@@ -381,7 +381,7 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: roles (no custom roles); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); copying a Send's link again (only in the browser that made it); import (sixteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
+- Partial: roles (no custom roles); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); copying a Send's link again (only in the browser that made it); import (nineteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
 - No: several organisations; YubiKey OTP and Duo; desktop and phone apps; the vault offline.
 
 ## How to check

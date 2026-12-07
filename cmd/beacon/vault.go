@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"flag"
 	"fmt"
 	"io"
@@ -63,11 +65,15 @@ func vaultCmd(args []string, stdout, stderr io.Writer) int {
 		if !ok {
 			return 1
 		}
+		text := string(content)
+		if bytes.HasPrefix(content, []byte("PK\x03\x04")) { // a zip file (1PUX, Proton Pass's, Dashlane's) goes base64-encoded
+			text = base64.StdEncoding.EncodeToString(content)
+		}
 		c, ok := dial(stderr)
 		if !ok {
 			return 1
 		}
-		out, err := c.VaultImport(ctx, ctl.VaultImportRequest{Collection: *collection, Format: *format, Content: string(content), Password: password})
+		out, err := c.VaultImport(ctx, ctl.VaultImportRequest{Collection: *collection, Format: *format, Content: text, Password: password})
 		if err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1

@@ -182,7 +182,7 @@ PostgreSQL, MySQL, SQL Server, MongoDB and Redis databases whose logins Beacon k
 
 | Subcommand | Flags | What it does |
 | --- | --- | --- |
-| `import` FILE | `-collection`, `-format`, `-password-file` | Import a file into the collection named (or its id): `-format` is `bitwarden_json`, `bitwarden_csv`, `1password_csv`, `chrome_csv`, `firefox_csv`, `keepass_xml`, `keepassxc_csv`, `lastpass_csv`, `apple_csv`, `dashlane_csv`, `protonpass_csv`, `nordpass_csv`, `keeper_csv`, `enpass_json`, `roboform_csv` or `zohovault_csv`; `-password-file` holds a password-protected Bitwarden export's password. Records that cannot be read are listed and skipped |
+| `import` FILE | `-collection`, `-format`, `-password-file` | Import a file into the collection named (or its id): `-format` is `bitwarden_json`, `bitwarden_csv`, `1password_csv`, `1password_1pux`, `1password_1pif`, `chrome_csv`, `firefox_csv`, `keepass_xml`, `keepassxc_csv`, `lastpass_csv`, `apple_csv`, `dashlane_csv`, `protonpass_csv`, `protonpass_json`, `nordpass_csv`, `keeper_csv`, `enpass_json`, `roboform_csv` or `zohovault_csv` (`1password_1pux`, `protonpass_json` and `dashlane_csv` take the zip file as it is); `-password-file` holds a password-protected Bitwarden export's password. Records that cannot be read are listed and skipped |
 | `export` | `-collection`, `-password-file`, `-out` | Write the collection to `-out` in Bitwarden's password-protected JSON, sealed with the password in `-password-file` |
 | `purge` | | Delete now what the hourly sweep would: items in the trash for 30 days, grants that ended 30 days ago and Sends past their deletion date |
 
