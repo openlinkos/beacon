@@ -173,12 +173,14 @@ type (
 		ConnectorKey string                   `json:"connector_key,omitempty" jsonschema:"a new machine behind NAT: the public key it connects out with (an authorized_keys line)"`
 		HostKey      string                   `json:"host_key,omitempty" jsonschema:"a new machine behind NAT: its sshd host key; left out, Beacon learns it when it first connects"`
 		IfVersion    *int64                   `json:"if_version,omitempty" jsonschema:"changing a machine: refuse if its settings version changed"`
-		// Several machines at once, instead of name: groups and labels added or taken away.
-		Machines     []string          `json:"machines,omitempty" jsonschema:"instead of name, several machines to change at once (at most 500): give add_groups, remove_groups, set_labels or remove_labels; each machine is checked and recorded as its own, and results says what came of each"`
-		AddGroups    []string          `json:"add_groups,omitempty" jsonschema:"with machines: machine group IDs to put them in"`
-		RemoveGroups []string          `json:"remove_groups,omitempty" jsonschema:"with machines: machine group IDs to take them out of"`
-		SetLabels    map[string]string `json:"set_labels,omitempty" jsonschema:"with machines: labels to give them, key to value; their other labels stay"`
-		RemoveLabels []string          `json:"remove_labels,omitempty" jsonschema:"with machines: label keys to take away"`
+		// Several machines at once, instead of name: groups, labels and accounts added or taken away, a note.
+		Machines       []string               `json:"machines,omitempty" jsonschema:"instead of name, several machines to change at once (at most 500): give add_groups, remove_groups, set_labels, remove_labels, add_accounts, remove_accounts or note; each machine is checked and recorded as its own, and results says what came of each"`
+		AddGroups      []string               `json:"add_groups,omitempty" jsonschema:"with machines: machine group IDs to put them in"`
+		RemoveGroups   []string               `json:"remove_groups,omitempty" jsonschema:"with machines: machine group IDs to take them out of"`
+		SetLabels      map[string]string      `json:"set_labels,omitempty" jsonschema:"with machines: labels to give them, key to value; their other labels stay"`
+		RemoveLabels   []string               `json:"remove_labels,omitempty" jsonschema:"with machines: label keys to take away"`
+		AddAccounts    []store.MachineAccount `json:"add_accounts,omitempty" jsonschema:"with machines: accounts to give them, each with a note; an account a machine has already stays as it is. Only a person changes accounts"`
+		RemoveAccounts []string               `json:"remove_accounts,omitempty" jsonschema:"with machines: account names to take away; a machine keeps at least one"`
 		runArgs
 	}
 	// saveMachineOut is a machine added or changed, or what came of each of several machines changed.
@@ -477,8 +479,8 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"what to run on it as root. A machine behind NAT is added with the address connector and the key it connects out with; the " +
 			"result's connector.script is its whole setup. A machine in a network Beacon cannot reach is added with a gateway, another machine " +
 			"there that Beacon reaches, and its address in that network; changing the gateway changes its route. " +
-			"With machines instead of name, several machines at once: put them in groups or take them out, give or take labels, each " +
-			"checked and recorded as its own, and results says what came of each (ok, or its error and code). " +
+			"With machines instead of name, several machines at once: put them in groups or take them out, give or take labels or " +
+			"accounts, set or clear their note, each checked and recorded as its own, and results says what came of each (ok, or its error and code). " +
 			"Changing machines takes machines:write and access to all machines."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMachineIn) (*mcp.CallToolResult, saveMachineOut, error) {
 			who, err := actingGate(ctx, in.runArgs, "machines:write")
@@ -490,7 +492,8 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 					return nil, saveMachineOut{}, errors.New("bad_input: give name, or machines, not both")
 				}
 				out, err := g.Gate.ChangeMachines(ctx, who, sshgate.MachinesChange{Machines: in.Machines, AddGroups: in.AddGroups,
-					RemoveGroups: in.RemoveGroups, SetLabels: in.SetLabels, RemoveLabels: in.RemoveLabels})
+					RemoveGroups: in.RemoveGroups, SetLabels: in.SetLabels, RemoveLabels: in.RemoveLabels, AddAccounts: in.AddAccounts,
+					RemoveAccounts: in.RemoveAccounts, Note: in.Note})
 				return nil, saveMachineOut{Results: out}, machinesError(err)
 			}
 			if in.Name == "" {

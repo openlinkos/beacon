@@ -133,8 +133,8 @@ export function MachinesPage({ selected }: { selected?: string }) {
   const me = useMe()
   // the outcome of Check SSH on the machines chosen in the table, by name: as it came, or what failed
   const [checks, setChecks] = useState<Record<string, Check | 'checking' | string>>({})
-  // the machines chosen in the table whose groups or labels are being changed, and how to clear the choice after
-  const [bulk, setBulk] = useState<{ kind: 'groups' | 'labels'; names: string[]; done: () => void } | null>(null)
+  // the machines chosen in the table whose groups, labels, accounts or note are being changed, and how to clear the choice after
+  const [bulk, setBulk] = useState<{ kind: BulkKind; names: string[]; done: () => void } | null>(null)
 
   const machines = list.data?.machines ?? []
   const allGroups = groups.data?.groups ?? []
@@ -401,6 +401,8 @@ export function MachinesPage({ selected }: { selected?: string }) {
               {ssh && <button type="button" className="button btn-sm" onClick={() => openAll(chosen)}><Icon name="terminal" size="xs" /><span>{t('Open in the terminal')}</span></button>}
               {writer && <button type="button" className="button btn-sm" onClick={() => setBulk({ kind: 'groups', names: chosen.map(m => m.name), done: clear })}><Icon name="folder" size="xs" /><span>{t('Machine groups')}</span></button>}
               {writer && <button type="button" className="button btn-sm" onClick={() => setBulk({ kind: 'labels', names: chosen.map(m => m.name), done: clear })}><Icon name="layers" size="xs" /><span>{t('Labels')}</span></button>}
+              {writer && person && <button type="button" className="button btn-sm" onClick={() => setBulk({ kind: 'accounts', names: chosen.map(m => m.name), done: clear })}><Icon name="user" size="xs" /><span>{t('Accounts')}</span></button>}
+              {writer && <button type="button" className="button btn-sm" onClick={() => setBulk({ kind: 'note', names: chosen.map(m => m.name), done: clear })}><Icon name="edit" size="xs" /><span>{t('Note')}</span></button>}
               {writer && <button type="button" className="button btn-sm danger" onClick={() => removeAll(chosen, clear)}><Icon name="trash" size="xs" /><span>{t('Remove')}</span></button>}
               {Object.keys(checks).length > 0 && <button type="button" className="button btn-sm" onClick={() => setChecks({})}>{t('Clear the checks')}</button>}
             </>}
@@ -473,11 +475,14 @@ function reportChange(t: (s: string, v?: Record<string, string | number>) => str
     why: failed.map(r => r.machine + ' (' + (r.error ?? r.code ?? '') + ')').join(t(', ')) }), 'danger')
 }
 
-// ChangeMachines puts the machines chosen in a group or takes them out of one (groups), or gives them a
-// label or takes one away (labels): one call for them all (POST /machines/bulk), each machine checked and
-// recorded as the change to one machine is.
+type BulkKind = 'groups' | 'labels' | 'accounts' | 'note'
+
+// ChangeMachines puts the machines chosen in a group or takes them out of one (groups), gives them a label
+// or takes one away (labels), gives them an account or takes one away (accounts), or sets or clears their
+// note (note): one call for them all (POST /machines/bulk), each machine checked and recorded as the
+// change to one machine is.
 function ChangeMachines({ kind, names, groups, onClose, onDone }: {
-  kind: 'groups' | 'labels'
+  kind: BulkKind
   names: string[]
   groups: MachineGroup[]
   onClose: () => void
@@ -490,13 +495,15 @@ function ChangeMachines({ kind, names, groups, onClose, onDone }: {
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const ready = kind === 'groups' ? !!group : !!key.trim() && (!add || !!value.trim())
+  const ready = kind === 'groups' ? !!group : kind === 'note' ? !add || !!value.trim() : !!key.trim() && (kind === 'accounts' || !add || !!value.trim())
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
     const body: Record<string, unknown> = { machines: names }
     if (kind === 'groups') body[add ? 'add_groups' : 'remove_groups'] = [group]
+    else if (kind === 'note') body.note = add ? value.trim() : ''
+    else if (kind === 'accounts') body[add ? 'add_accounts' : 'remove_accounts'] = add ? [{ name: key.trim(), note: value.trim() }] : [key.trim()]
     else if (add) body.set_labels = { [key.trim()]: value.trim() }
     else body.remove_labels = [key.trim()]
     try {
@@ -508,7 +515,18 @@ function ChangeMachines({ kind, names, groups, onClose, onDone }: {
       setBusy(false)
     }
   }
-  const title = kind === 'groups' ? t('Groups of {count} machines', { count: names.length }) : t('Labels of {count} machines', { count: names.length })
+  const title = {
+    groups: t('Groups of {count} machines', { count: names.length }),
+    labels: t('Labels of {count} machines', { count: names.length }),
+    accounts: t('Accounts of {count} machines', { count: names.length }),
+    note: t('Note of {count} machines', { count: names.length }),
+  }[kind]
+  const choices = {
+    groups: [t('Put them in a group'), t('Take them out of a group')],
+    labels: [t('Give them a label'), t('Take a label away')],
+    accounts: [t('Give them an account'), t('Take an account away')],
+    note: [t('Give them a note'), t('Clear their notes')],
+  }[kind]
   return (
     <Modal open title={title} onClose={onClose}
       footer={<>
@@ -518,28 +536,41 @@ function ChangeMachines({ kind, names, groups, onClose, onDone }: {
       <form id="machines-change-form" className="ws-form" onSubmit={save}>
         <p className="muted-text">{names.join(t(', '))}</p>
         <div className="segmented-choice" role="radiogroup" aria-label={title}>
-          <label><input type="radio" name="mc-add" checked={add} onChange={() => setAdd(true)} /> {kind === 'groups' ? t('Put them in a group') : t('Give them a label')}</label>
-          <label><input type="radio" name="mc-add" checked={!add} onChange={() => setAdd(false)} /> {kind === 'groups' ? t('Take them out of a group') : t('Take a label away')}</label>
+          <label><input type="radio" name="mc-add" checked={add} onChange={() => setAdd(true)} /> {choices[0]}</label>
+          <label><input type="radio" name="mc-add" checked={!add} onChange={() => setAdd(false)} /> {choices[1]}</label>
         </div>
-        {kind === 'groups'
-          ? (
-            <Field label={t('Machine group')} htmlFor="mc-group">
-              {groups.length === 0
-                ? <p className="muted-text">{t('There are no machine groups yet.')}</p>
-                : (
-                  <select id="mc-group" value={group} onChange={e => setGroup(e.target.value)}>
-                    {groups.map(g => <option key={g.id} value={g.id}>{g.path}</option>)}
-                  </select>
-                )}
-            </Field>
-          )
-          : (
-            <>
-              <Field label={t('Key')} htmlFor="mc-key"><input id="mc-key" value={key} autoFocus maxLength={63} spellCheck={false} onChange={e => setKey(e.target.value)} /></Field>
-              {add && <Field label={t('Value')} htmlFor="mc-value"><input id="mc-value" value={value} maxLength={63} spellCheck={false} onChange={e => setValue(e.target.value)} /></Field>}
-            </>
-          )}
-        <p className="field-help">{t('Each machine is checked and recorded as its own change: a core machine is changed only by an owner.')}</p>
+        {kind === 'groups' && (
+          <Field label={t('Machine group')} htmlFor="mc-group">
+            {groups.length === 0
+              ? <p className="muted-text">{t('There are no machine groups yet.')}</p>
+              : (
+                <select id="mc-group" value={group} onChange={e => setGroup(e.target.value)}>
+                  {groups.map(g => <option key={g.id} value={g.id}>{g.path}</option>)}
+                </select>
+              )}
+          </Field>
+        )}
+        {kind === 'labels' && (
+          <>
+            <Field label={t('Key')} htmlFor="mc-key"><input id="mc-key" value={key} autoFocus maxLength={63} spellCheck={false} onChange={e => setKey(e.target.value)} /></Field>
+            {add && <Field label={t('Value')} htmlFor="mc-value"><input id="mc-value" value={value} maxLength={63} spellCheck={false} onChange={e => setValue(e.target.value)} /></Field>}
+          </>
+        )}
+        {kind === 'accounts' && (
+          <>
+            <Field label={t('Account')} htmlFor="mc-key"><input id="mc-key" value={key} autoFocus maxLength={32} placeholder="deploy" spellCheck={false} onChange={e => setKey(e.target.value.trim())} /></Field>
+            {add && <Field label={t('What it may do')} htmlFor="mc-value"><input id="mc-value" value={value} maxLength={200} placeholder={t('What it may do there')} onChange={e => setValue(e.target.value)} /></Field>}
+            <p className="field-help">{add
+              ? t('A machine that has the account already keeps it as it is. Each machine must have the account and trust Beacon\'s certificate authority for it: What the machine needs, on its page, says how.')
+              : t('A machine keeps at least one account; when its default goes, the first account left is its default.')}</p>
+          </>
+        )}
+        {kind === 'note' && add && (
+          <Field label={t('Note')} htmlFor="mc-value"><input id="mc-value" value={value} autoFocus maxLength={500} onChange={e => setValue(e.target.value)} /></Field>
+        )}
+        <p className="field-help">{kind === 'accounts'
+          ? t('Each machine is checked and recorded as its own change: a core machine is changed only by an owner, and accounts only by a person.')
+          : t('Each machine is checked and recorded as its own change: a core machine is changed only by an owner.')}</p>
         {error && <p className="operation-error" role="alert">{error}</p>}
       </form>
     </Modal>

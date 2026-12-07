@@ -94,6 +94,21 @@ func TestChangeMachinesRoute(t *testing.T) {
 	if code, out := c.do("POST", "/api/v1/machines/bulk", op, `{"machines": ["web"]}`); code != 400 || out["code"] != "bad_input" {
 		t.Errorf("no change: %d %v", code, out)
 	}
+	// a note for all; accounts only by a person, so a token's are refused machine by machine
+	code, out = c.do("POST", "/api/v1/machines/bulk", op, `{"machines": ["web"], "note": " batch "}`)
+	if r, _ := out["results"].([]any); code != 200 || len(r) != 1 || r[0].(map[string]any)["changed"] != true {
+		t.Errorf("a note: %d %v", code, out)
+	}
+	if m, _ := e.Store.Machine("web"); m.Note != "batch" {
+		t.Errorf("web's note: %q", m.Note)
+	}
+	code, out = c.do("POST", "/api/v1/machines/bulk", op, `{"machines": ["web"], "add_accounts": [{"name": "ops", "note": "on call"}]}`)
+	if r, _ := out["results"].([]any); code != 200 || len(r) != 1 || r[0].(map[string]any)["code"] != "machine.forbidden" {
+		t.Errorf("a token's account: %d %v", code, out)
+	}
+	if code, out := c.do("POST", "/api/v1/machines/bulk", op, `{"machines": ["web"], "add_accounts": [{"name": "Bad Name"}]}`); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("an account name that is none: %d %v", code, out)
+	}
 }
 
 // TestFileManagerRoutesRefuse checks what the file manager's routes refuse before reaching the machine,
