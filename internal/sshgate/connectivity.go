@@ -327,7 +327,7 @@ func (g *Gate) watchConnectivity(ctx context.Context) {
 		case <-time.After(wait):
 		}
 		g.CheckConnectivity(ctx)
-		wait = connectivityEvery + rand.N(time.Minute)
+		wait = connectivityEvery + rand.N(time.Minute) //nolint:gosec // G404: a jitter of timing, nothing secret
 	}
 }
 
