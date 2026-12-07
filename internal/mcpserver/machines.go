@@ -42,6 +42,8 @@ func machinesError(err error) error {
 	switch {
 	case errors.Is(err, sshgate.ErrNoGroup):
 		return fmt.Errorf("group.not_found: %w", err)
+	case errors.Is(err, sshgate.ErrNoTemplate):
+		return fmt.Errorf("account_template.not_found: %w", err)
 	case errors.Is(err, sshgate.ErrBadInput):
 		return fmt.Errorf("bad_input: %w", err)
 	}
@@ -181,6 +183,7 @@ type (
 		RemoveLabels   []string               `json:"remove_labels,omitempty" jsonschema:"with machines: label keys to take away"`
 		AddAccounts    []store.MachineAccount `json:"add_accounts,omitempty" jsonschema:"with machines: accounts to give them, each with a note; an account a machine has already stays as it is. Only a person changes accounts"`
 		RemoveAccounts []string               `json:"remove_accounts,omitempty" jsonschema:"with machines: account names to take away; a machine keeps at least one"`
+		Template       string                 `json:"template,omitempty" jsonschema:"with machines: an account template's name (the console's Account templates): give them its account with its note, as add_accounts does"`
 		runArgs
 	}
 	// saveMachineOut is a machine added or changed, or what came of each of several machines changed.
@@ -480,7 +483,8 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"result's connector.script is its whole setup. A machine in a network Beacon cannot reach is added with a gateway, another machine " +
 			"there that Beacon reaches, and its address in that network; changing the gateway changes its route. " +
 			"With machines instead of name, several machines at once: put them in groups or take them out, give or take labels or " +
-			"accounts, set or clear their note, each checked and recorded as its own, and results says what came of each (ok, or its error and code). " +
+			"accounts (an account template's with template), set or clear their note, each checked and recorded as its own, and results says " +
+			"what came of each (ok, or its error and code). " +
 			"Changing machines takes machines:write and access to all machines."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMachineIn) (*mcp.CallToolResult, saveMachineOut, error) {
 			who, err := actingGate(ctx, in.runArgs, "machines:write")
@@ -493,7 +497,7 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 				}
 				out, err := g.Gate.ChangeMachines(ctx, who, sshgate.MachinesChange{Machines: in.Machines, AddGroups: in.AddGroups,
 					RemoveGroups: in.RemoveGroups, SetLabels: in.SetLabels, RemoveLabels: in.RemoveLabels, AddAccounts: in.AddAccounts,
-					RemoveAccounts: in.RemoveAccounts, Note: in.Note})
+					RemoveAccounts: in.RemoveAccounts, Note: in.Note, Template: in.Template})
 				return nil, saveMachineOut{Results: out}, machinesError(err)
 			}
 			if in.Name == "" {

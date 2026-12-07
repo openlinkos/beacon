@@ -16,7 +16,7 @@ It describes Beacon `v0.3.0-rc.57`, and the three as their open-source releases 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
-| JumpServer | 41 | 3 | 5 | 11 |
+| JumpServer | 42 | 3 | 4 | 11 |
 | Vaultwarden and Bitwarden | 44 | 6 | 5 | 2 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH, Telnet, the Kubernetes API and five databases' (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
@@ -152,7 +152,7 @@ Beacon's bastion is for SSH, with Telnet for network devices. It reaches machine
 | --- | --- | --- |
 | Passwords and keys kept for each machine account, pushed, rotated and discovered | By design not | Machines trust Beacon's certificate authority and each connection gets a certificate valid for five minutes, so there is nothing to keep or rotate ([Goals](goals.md#design-goals), goal 7) |
 | Creating the account on the machine | Yes | **Set it up for me** signs in once with a root or sudo login, checks the pinned host key and runs the lines; or a person runs them ([Add a machine](../guide/machines.md#add-a-machine)) |
-| Account templates | No | |
+| Account templates | Yes | A machine account (its name and a note) described once and added to the machines chosen, a group's or a label's at once, each machine checked and recorded as its own change; it lists the machines with its account, and removing it leaves their accounts. No secret in it: machines trust Beacon's certificate authority ([Account templates](../guide/machines.md#account-templates)) |
 | An account named at connection time, or one with the person's own name | No | Only the accounts listed for the machine |
 
 ### Authorisation
@@ -374,7 +374,7 @@ Every row above marked Partial or No, in one place.
 **The bastion, against JumpServer:**
 
 - Partial: command records (exit statuses need bash 4.4, lines inside programs are in the recording only, and no risk levels); databases (PostgreSQL, MySQL, SQL Server, MongoDB and Redis, each as one server; no Oracle or ClickHouse); Ansible (your own `ansible-playbook` through the channel; no playbooks kept or run from the console).
-- No: organisations; account templates; accounts named at connection time; SMS and RADIUS; web applications.
+- No: organisations; accounts named at connection time; SMS and RADIUS; web applications.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
@@ -393,7 +393,7 @@ Each part's code is in the repository, with its tests beside it:
 | Email, invitations and notices | `internal/mail`, `internal/api` | `TestQueueRetriesAndKeepsNoSecret`, `TestNoticesGoOnlyToConfirmedAddresses`, `TestInvitationByEmail`, `TestAddressesConfirmedBeforeNotices`, `TestSignInNotices` |
 | Sign-in: email codes | `internal/api`, `internal/store` | `TestEmailCodeSignIn`, `TestEmailCodeRefusals`, `TestEmailCodesWithoutAMailer`, `TestEmailCodes` |
 | Status pages and badges | `internal/status`, `internal/web` | `TestIncidentsFromAlerts`, `TestStatusJSONFeedBadges`, `TestStatusPageLook`, `TestBadgeLooks` |
-| The bastion | `internal/sshgate`, `internal/store` (access rules, their one-time moves, schedules) | `TestAccessRules`, `TestAccountsAndUse`, `TestCriticalByLabel`, `TestRuleActionsBecomeUse`, `TestRuleConditionsDropped`, `TestCriticalGrantsBecomeRules`, `TestCommandRulesDropped`, `TestCommandRecords`, `TestLineLog`, `TestTerminateAndWatch`, `TestShareSession`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused`, `TestTelnetKeptLogin`, `TestTelnetRun`, `TestTelnetAgentSSH`, `TestTelnetJob`, `TestConnectToken`, `TestConnectTokenEnds`, `TestAnsibleInventory`, `TestAnsibleLikeConnection`, `TestExitStatusBeforeTheEnd`, `TestFileManagerVisitIsOneSession`, `TestFileManagerTree`, `TestScheduledConnectivity`, `TestChangeMachines`, `TestSessionCommandsNameRecords` |
+| The bastion | `internal/sshgate`, `internal/store` (access rules, their one-time moves, schedules) | `TestAccessRules`, `TestAccountsAndUse`, `TestCriticalByLabel`, `TestRuleActionsBecomeUse`, `TestRuleConditionsDropped`, `TestCriticalGrantsBecomeRules`, `TestCommandRulesDropped`, `TestCommandRecords`, `TestLineLog`, `TestTerminateAndWatch`, `TestShareSession`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused`, `TestTelnetKeptLogin`, `TestTelnetRun`, `TestTelnetAgentSSH`, `TestTelnetJob`, `TestConnectToken`, `TestConnectTokenEnds`, `TestAnsibleInventory`, `TestAnsibleLikeConnection`, `TestExitStatusBeforeTheEnd`, `TestFileManagerVisitIsOneSession`, `TestFileManagerTree`, `TestScheduledConnectivity`, `TestChangeMachines`, `TestChangeMachinesAccountsAndNote`, `TestAccountTemplates`, `TestSessionCommandsNameRecords` |
 | Kubernetes clusters | `internal/kube`, `internal/store` (clusters, their rules and records), `internal/api` (the console's way to the proxy) | `TestProxyAuthentication`, `TestProxyHeaders`, `TestRequestRecord`, `TestWriteBodies`, `TestWatchAndPause`, `TestExecRecorded`, `TestRecheckAndTerminate`, `TestConsoleDoor`, `TestConsoleExec`, `TestClusterProxyRoute`, `TestKubeconfig`, `TestImportKubeconfig`, `TestClusterRules` |
 | Databases | `internal/sshgate` (`databases.go`, `dbproxy.go`, `dbrun.go`, `dbsession.go`, `dbsqlserver.go`, `dbmongo.go`, `dbredis.go`), `internal/sqlwire`, `internal/tds`, `internal/bson`, `internal/mongowire`, `internal/resp`, `internal/store` (databases, their logins and rules) | `TestDatabaseForwardPostgres`, `TestDatabaseForwardMySQL`, `TestDatabaseForwardSQLServer`, `TestDatabaseForwardMongo`, `TestDatabaseForwardRedis`, `TestDatabaseForwardRefusals`, `TestRunSQL`, `TestRunCommandEngines`, `TestCheckDatabaseEngines`, `TestDatabaseCancel`, `TestDatabases`, `TestDatabaseEngines`, `TestDatabaseRules`, `TestDatabaseRoutes`, `TestTimelineOfADatabase`, `TestDatabasesOverTheSocket` |
 | The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestMigrateEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports`, `TestPasskeysKept`, `TestPasskeysImportExport` |

@@ -84,6 +84,7 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrRuleChanged, http.StatusConflict, "rule.changed"},
 		{sshgate.ErrDirectRule, http.StatusConflict, "rule.direct"},
 		{sshgate.ErrNoGroup, http.StatusNotFound, "group.not_found"},
+		{sshgate.ErrNoTemplate, http.StatusNotFound, "account_template.not_found"},
 		{sshgate.ErrNoSubject, http.StatusNotFound, "subject.not_found"},
 		{sshgate.ErrNotLive, http.StatusConflict, "session.not_live"},
 		{sshgate.ErrTerminateForbidden, http.StatusForbidden, "session.terminate_forbidden"},

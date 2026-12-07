@@ -162,21 +162,27 @@ type MachineFacts struct {
 
 // Selects reports whether the rule selects m at now.
 func (r AccessRule) Selects(m Machine, f MachineFacts, now time.Time) bool {
-	if r.Machines.All {
-		return true
-	}
-	if slices.Contains(r.Machines.Names, m.Name) {
+	if !r.Machines.All && slices.Contains(r.Machines.Names, m.Name) {
 		u := r.MachineUntil[m.Name]
 		return u.IsZero() || now.Before(u)
 	}
-	for _, g := range r.Machines.Groups {
+	return r.Machines.Selects(m, f)
+}
+
+// Selects reports whether the selector selects m: all machines, m by name, a group m sits in or under,
+// or a label m carries.
+func (s MachineSelector) Selects(m Machine, f MachineFacts) bool {
+	if s.All || slices.Contains(s.Names, m.Name) {
+		return true
+	}
+	for _, g := range s.Groups {
 		for _, d := range f.Descendants[g] {
 			if slices.Contains(m.Groups, d) {
 				return true
 			}
 		}
 	}
-	for _, l := range r.Machines.Labels {
+	for _, l := range s.Labels {
 		if m.HasLabel(l.Key, l.Value) {
 			return true
 		}

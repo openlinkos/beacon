@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-bd60864f
+sourceHash: sha256-97921221
 ---
 
 # 给 Agent 一台机器
@@ -238,6 +238,10 @@ docker exec beacon beacon access reach agent:claude-oncall
 Agent 只能到达它自己的规则和它的所有者的规则都允许的。`beacon machine who edge-1` 列出谁能到达一台机器；控制台里机器抽屉的**谁能访问它**也显示同样的内容。反过来，`beacon access reach` 和**授权规则**页的**查看某人能访问什么**列出一个人、Agent 或令牌能访问什么：逐台机器，以哪些账号，经由它的哪些规则（`GET /api/v1/access?subject=user:bob`）；没有 `machines:write` 时，**我能访问什么**列出你自己的。经网关的机器只需要对它自己的访问：规则不必给任何人网关（[经网关的机器](#machines-behind-a-gateway)）。
 
 用 `ssh -l deploy@edge-1 -p 17002 beacon.example.com` 或 `ssh -p 17002 deploy@edge-1@beacon.example.com` 以某个账号登录；只写机器名时，以规则允许的默认账号登录。用自己的名字代替机器名登录，`ssh -p 17002 alice@beacon.example.com`，会打开一个**菜单**，列出你能打开 shell 的机器：输入文字搜索，用方向键或输入编号选择，按 Enter，规则允许多个账号时再选账号。这个 shell 和其他会话一样；结束后回到菜单。什么都没输入时按 `q`，或按 Ctrl-D，退出菜单，菜单底部那一行也这样写着。不带终端时（`ssh -p 17002 alice@beacon.example.com list`）它打印机器列表和每台的连接方式。
+
+### 账号模板 {#account-templates}
+
+**账号模板**和 JumpServer 的一样，把一个机器账号描述一次：它的名称（`deploy`、`ops`）和它在机器上能做什么的备注。模板不保存密码或密钥，因为机器信任 Beacon 的证书颁发机构。在**账号模板**页，**添加到机器**把它的账号连同备注一次性添加到你勾选的机器、某个分组的机器（包括下级分组）或带某个标签的机器：每台机器都和上面一次修改多台机器时一样单独检查、单独记录（`POST /api/v1/account-templates/{name}/apply`，MCP 里是带 `machines` 和 `template` 的 `save_machine`），已有这个账号的机器保持原样。这个账号仍要在每台机器上存在，并让它的 sshd 为这个账号信任 Beacon 的证书颁发机构（**机器需要的设置**）。模板列出有它这个账号的机器。修改它的备注不会改动任何机器，移除它也不会去掉任何账号：它的机器保留各自的账号，要去掉账号，请在**机器**页勾选机器后用**账号**。
 
 ## 会话、命令和传输 {#sessions}
 

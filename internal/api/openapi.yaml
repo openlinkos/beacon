@@ -105,7 +105,7 @@ components:
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
-            access.denied, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found,
+            access.denied, rule.not_found, rule.changed, rule.direct, group.not_found, subject.not_found, import.bad_file, schedule.not_found, account_template.not_found,
             session.not_live, session.terminate_forbidden, session.terminated,
             session.share_forbidden, session.not_shareable, session.share_not_found, session.join_forbidden, session.participant_not_found,
             connection_token.not_found,
@@ -1010,6 +1010,26 @@ components:
             properties:
               key: {type: string}
               value: {type: string, description: "None: any value"}
+    MachineResult:
+      type: object
+      description: What came of a change to one of several machines
+      properties:
+        machine: {type: string}
+        ok: {type: boolean}
+        changed: {type: boolean, description: "Its settings changed, or it was removed; a machine already as asked is left as it is"}
+        error: {type: string}
+        code: {type: string, description: "The error's stable code: machine.forbidden, machine.changed, machine.not_found, machine.gateway_in_use, bad_input and the like"}
+    AccountTemplate:
+      type: object
+      description: "A machine account described once, to add to many machines: no secret, as machines trust Beacon's certificate authority"
+      properties:
+        name: {type: string, description: "The account's name: deploy, ops"}
+        note: {type: string, description: What it may do there}
+        created: {type: string, format: date-time}
+        created_by: {type: string}
+        updated: {type: string, format: date-time}
+        updated_by: {type: string}
+        machines: {type: array, items: {type: string}, description: The machines with an account of its name}
     MachineGroup:
       type: object
       properties:
@@ -6394,6 +6414,7 @@ paths:
                 add_accounts: {type: array, items: {$ref: "#/components/schemas/MachineAccount"}}
                 remove_accounts: {type: array, items: {type: string}, description: Account names}
                 note: {type: string, description: The note each machine is to have; empty clears it}
+                template: {type: string, description: "An account template's name: its account, with its note, added as add_accounts adds one. account_template.not_found for one that is none"}
                 remove: {type: boolean}
       responses:
         "200":
@@ -6403,16 +6424,7 @@ paths:
               schema:
                 type: object
                 properties:
-                  results:
-                    type: array
-                    items:
-                      type: object
-                      properties:
-                        machine: {type: string}
-                        ok: {type: boolean}
-                        changed: {type: boolean, description: Its settings changed, or it was removed}
-                        error: {type: string}
-                        code: {type: string, description: "The error's stable code: machine.forbidden, machine.changed, machine.not_found, machine.gateway_in_use, bad_input and the like"}
+                  results: {type: array, items: {$ref: "#/components/schemas/MachineResult"}}
         default: {$ref: "#/components/responses/Error"}
   /machines/import:
     post:
@@ -6520,6 +6532,104 @@ paths:
                         owner: {type: boolean}
                         access: {type: array, items: {$ref: "#/components/schemas/AccountGrant"}}
                         rules: {type: array, items: {type: string}}
+        default: {$ref: "#/components/responses/Error"}
+  /account-templates:
+    get:
+      tags: [Machines & SSH]
+      summary: The account templates, each with its machines
+      description: "Scope: status:read or machines:ssh. A template's machines are those with an account of its name."
+      responses:
+        "200":
+          description: Templates, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  templates: {type: array, items: {$ref: "#/components/schemas/AccountTemplate"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Machines & SSH]
+      summary: Add an account template
+      description: "Scope: machines:write, with access to all machines. name is the account's (lower case letters, digits, dots, dashes and underscores, at most 32), note one line of at most 200 characters; root only with beacon on the host. Audited as account_template_add. bad_input for a name taken."
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string}
+                note: {type: string}
+      responses:
+        "201":
+          description: The template
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccountTemplate"}
+        default: {$ref: "#/components/responses/Error"}
+  /account-templates/{name}:
+    patch:
+      tags: [Machines & SSH]
+      summary: Change an account template's note
+      description: "Scope: machines:write, with access to all machines. The accounts it added keep their notes; apply it again to add it where it is missing. Audited as account_template_update."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: {type: string}
+      responses:
+        "200":
+          description: The template
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AccountTemplate"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Machines & SSH]
+      summary: Remove an account template
+      description: "Scope: machines:write, with access to all machines. The accounts it added stay on their machines: kept names them. Audited as account_template_remove."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The machines that keep its account
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  kept: {type: array, items: {type: string}}
+        default: {$ref: "#/components/responses/Error"}
+  /account-templates/{name}/apply:
+    post:
+      tags: [Machines & SSH]
+      summary: Add a template's account to many machines
+      description: "Scope: machines:write, with access to all machines. The machines selected (by name, by group and the groups under it, by label, or all) each gain the template's account with its note, as POST /machines/bulk with template does: each checked as the change to one machine is (only a person changes accounts, and an owner a core machine's) and recorded as its own version and audit entry; a machine that has the account keeps it as it is. Also audited as account_template_apply. Each machine must still have the account and trust Beacon's certificate authority for it (its setup). account_template.not_found, group.not_found; bad_input when nothing is selected."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/MachineSelector"}
+      responses:
+        "200":
+          description: What came of each machine, by name
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results: {type: array, items: {$ref: "#/components/schemas/MachineResult"}}
         default: {$ref: "#/components/responses/Error"}
   /machine-groups:
     get:

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-65a8000b
+sourceHash: sha256-765f7364
 ---
 
 # REST API
@@ -207,7 +207,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `POST /api/v1/machines/{name}/setup` | `machines:write`，且必须是人 | `{username, password \| private_key, passphrase?, sudo_password?}`：登录一次，核对固定的主机密钥，以 root 身份执行机器需要的命令，再检查 SSH；登录信息不会保存（[添加机器](../guide/machines.md#add-a-machine)） |
 | `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、经由哪些规则 |
 | `POST /api/v1/machines/import` | `machines:write`，并能访问全部机器 | 一个 CSV 机器文件（请求体本身，`text/csv`，或 `{"csv": "..."}`）：每一行按添加机器时的规则检查；带 `?commit=true` 时添加没有问题的行，每台固定主机密钥。`{"rows": [...]}` 把预览返回的行发回来（[从文件导入机器](../guide/machines.md#import-machines)）；文件不是机器的 CSV 时返回 `import.bad_file` |
-| `POST /api/v1/machines/bulk` | `machines:write`，并能访问全部机器 | 对多台机器（`machines`，最多 500 台）做同一项修改：放入分组或移出分组（`add_groups`、`remove_groups`），添加或去掉标签（`set_labels`、`remove_labels`；其他标签不变），添加或去掉账号（`add_accounts`，每个是 `{name, note}`，机器已有的账号保持原样；`remove_accounts` 按名称去掉，每台机器至少保留一个账号，去掉默认账号后剩下的第一个成为默认账号），设置它们的备注（`note`；`""` 表示清空），或者移除它们（`remove`，单独使用）。每台机器都和单独修改一台时一样检查、一样记录（它的设置多一个新版本和一条审计记录，或者一条移除记录；核心机器只有所有者能改，账号只有人能改）；被拒绝或期间被别人改过的机器（`machine.changed`）在自己的结果里说明，其余照常进行。`results`：每台机器的 `ok`、`changed`（本来就是这样的机器保持不变）、`error` 和 `code`。分组不存在时返回 `group.not_found` |
+| `POST /api/v1/machines/bulk` | `machines:write`，并能访问全部机器 | 对多台机器（`machines`，最多 500 台）做同一项修改：放入分组或移出分组（`add_groups`、`remove_groups`），添加或去掉标签（`set_labels`、`remove_labels`；其他标签不变），添加或去掉账号（`add_accounts`，每个是 `{name, note}`，机器已有的账号保持原样；`remove_accounts` 按名称去掉，每台机器至少保留一个账号，去掉默认账号后剩下的第一个成为默认账号），设置它们的备注（`note`；`""` 表示清空），添加某个账号模板的账号（`template`），或者移除它们（`remove`，单独使用）。每台机器都和单独修改一台时一样检查、一样记录（它的设置多一个新版本和一条审计记录，或者一条移除记录；核心机器只有所有者能改，账号只有人能改）；被拒绝或期间被别人改过的机器（`machine.changed`）在自己的结果里说明，其余照常进行。`results`：每台机器的 `ok`、`changed`（本来就是这样的机器保持不变）、`error` 和 `code`。分组不存在时返回 `group.not_found` |
 | `PUT /api/v1/machines/{name}/favourite`、`DELETE /api/v1/machines/{name}/favourite` | `status:read` 或 `machines:ssh`，并且是人 | 给自己收藏这台机器，或取消收藏；列表里标为 `favourite`，`?state=favourite` 只留下收藏的。只是偏好，不给任何权限 |
 | `POST /api/v1/machines/{name}/run` | `machines:ssh` | 以机器的某个账号（`account`；不填则用规则允许的默认账号），在 `sh` 里、不分配终端执行一条命令（`command`、`cwd`、`stdin`、`timeout` 秒数，默认 120，最多 600）：返回退出码、stdout 和 stderr。每次运行都是一次记录在案的会话，并留下命令记录。在 Telnet 设备上，Beacon 先登录，再在设备提示符处逐行输入命令，返回这些行打印的内容，去掉回显和提示符；`exit_code` 是 null，并带 `note`，`cwd` 和 `stdin` 会被拒绝 |
 | `POST /api/v1/machines/{name}/search` | `machines:ssh` | 在指定的物理项目目录按字面、区分大小写搜索文本。返回路径、行号、摘录、完整性和会话 ID |
@@ -225,6 +225,11 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `PATCH /api/v1/machine-groups/{id}` | `machines:write` | 重命名、移动分组或修改备注；分组不能放到自己下面 |
 | `DELETE /api/v1/machine-groups/{id}` | `machines:write` | 删除没有下级分组的分组；其中的机器离开它，规则不再选中它 |
 | `POST /api/v1/machine-groups/{id}/machines` | `machines:write` | 把机器放进分组（`add`）或移出（`remove`），每一项都是那台机器设置的一次修改 |
+| `GET /api/v1/account-templates` | `status:read` 或 `machines:ssh` | 账号模板：每个模板的账号 `name`、`note`、谁在什么时候添加的，以及 `machines`，即有这个账号的机器 |
+| `POST /api/v1/account-templates` | `machines:write`，并能访问全部机器 | 添加模板（`name` 是账号名；`note` 一行，最多 200 个字符）。不含任何密钥：机器信任 Beacon 的证书颁发机构。`root` 只能由主机上的 `beacon` 添加 |
+| `PATCH /api/v1/account-templates/{name}` | `machines:write`，并能访问全部机器 | 修改模板的 `note`；已有这个账号的机器保留各自的备注 |
+| `DELETE /api/v1/account-templates/{name}` | `machines:write`，并能访问全部机器 | 移除模板；不改动任何机器，`kept` 列出保留这个账号的机器 |
+| `POST /api/v1/account-templates/{name}/apply` | `machines:write`，并能访问全部机器 | 把模板的账号连同备注添加到选中的机器（`names`、`groups`（包括下级分组）、`labels`（`{key, value}`）或 `all`），与带 `template` 的 `POST /api/v1/machines/bulk` 相同：`results` 给出每台机器的结果，每台单独检查（账号只有人能改，核心机器只有所有者能改）、单独记录；已有这个账号的机器保持原样。另外记一条 `account_template_apply` 审计。`account_template.not_found`、`group.not_found` |
 | `GET /api/v1/access-rules` | `status:read` | 访问规则，带各自的 `state`（`active`、`scheduled`、`expired`、`disabled`）；主体自己的机器访问是单独一条规则（`direct`） |
 | `POST /api/v1/access-rules` | `machines:write` | 添加规则：`name`、`subjects`、`machines`（`all`、`names`、`groups`、`labels`）、`clusters` 和 `databases`（选法相同）、`accounts`、`database_accounts`（数据库的账号；不写就是全部）、`valid_from`、`valid_until`。需要能访问全部机器的人。规则让它的主体使用它选中的机器、集群和数据库，核心机器、集群和数据库与其他一样，不分地址和时间。在这里和 `PATCH` 上，`actions` 照收但不起作用，以兼容旧脚本；`sources` 或 `windows` 里有网段或时段的会被拒绝（`bad_input`），空列表，以及单独的 `time_zone`，照收但不起作用 |
 | `GET /api/v1/access-rules/{id}` | `status:read` | 一条规则 |

@@ -15,7 +15,7 @@ import type { Column, TreeNode } from '../../ui'
 import { ConnectWithClient } from './connect'
 import { ImportMachines } from './import'
 import { databaseText, enc, isTelnet, protocolText } from './types'
-import type { MachineAccount, MachineAccountView, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
+import type { AccountTemplate, MachineAccount, MachineAccountView, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
 
 const ALL = '*'
 const NONE = '-'
@@ -458,11 +458,11 @@ export function MachinesPage({ selected }: { selected?: string }) {
   )
 }
 
-type MachineResult = { machine: string; ok: boolean; changed?: boolean; error?: string; code?: string }
+export type MachineResult = { machine: string; ok: boolean; changed?: boolean; error?: string; code?: string }
 
 // reportChange says what came of a change to several machines: how many changed, and each one refused
 // with why.
-function reportChange(t: (s: string, v?: Record<string, string | number>) => string, results: MachineResult[]) {
+export function reportChange(t: (s: string, v?: Record<string, string | number>) => string, results: MachineResult[]) {
   const failed = results.filter(r => !r.ok)
   const changed = results.filter(r => r.changed).length
   if (failed.length === 0) {
@@ -495,6 +495,9 @@ function ChangeMachines({ kind, names, groups, onClose, onDone }: {
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  // an account template chosen fills the account and its note; the change then names the template
+  const templates = useResource<{ templates: AccountTemplate[] }>(kind === 'accounts' ? '/account-templates' : null)
+  const [template, setTemplate] = useState('')
   const ready = kind === 'groups' ? !!group : kind === 'note' ? !add || !!value.trim() : !!key.trim() && (kind === 'accounts' || !add || !!value.trim())
   async function save(e: FormEvent) {
     e.preventDefault()
@@ -503,6 +506,7 @@ function ChangeMachines({ kind, names, groups, onClose, onDone }: {
     const body: Record<string, unknown> = { machines: names }
     if (kind === 'groups') body[add ? 'add_groups' : 'remove_groups'] = [group]
     else if (kind === 'note') body.note = add ? value.trim() : ''
+    else if (kind === 'accounts' && add && template) body.template = template
     else if (kind === 'accounts') body[add ? 'add_accounts' : 'remove_accounts'] = add ? [{ name: key.trim(), note: value.trim() }] : [key.trim()]
     else if (add) body.set_labels = { [key.trim()]: value.trim() }
     else body.remove_labels = [key.trim()]
@@ -558,8 +562,20 @@ function ChangeMachines({ kind, names, groups, onClose, onDone }: {
         )}
         {kind === 'accounts' && (
           <>
-            <Field label={t('Account')} htmlFor="mc-key"><input id="mc-key" value={key} autoFocus maxLength={32} placeholder="deploy" spellCheck={false} onChange={e => setKey(e.target.value.trim())} /></Field>
-            {add && <Field label={t('What it may do')} htmlFor="mc-value"><input id="mc-value" value={value} maxLength={200} placeholder={t('What it may do there')} onChange={e => setValue(e.target.value)} /></Field>}
+            {add && !!templates.data?.templates.length && (
+              <Field label={t('From an account template')} htmlFor="mc-template">
+                <select id="mc-template" value={template} onChange={e => {
+                  const x = templates.data?.templates.find(y => y.name === e.target.value)
+                  setTemplate(x?.name ?? '')
+                  if (x) { setKey(x.name); setValue(x.note ?? '') }
+                }}>
+                  <option value="">{t('None: give the account here')}</option>
+                  {templates.data.templates.map(x => <option key={x.name} value={x.name}>{x.name}{x.note ? ' · ' + x.note : ''}</option>)}
+                </select>
+              </Field>
+            )}
+            <Field label={t('Account')} htmlFor="mc-key"><input id="mc-key" value={key} autoFocus maxLength={32} placeholder="deploy" spellCheck={false} disabled={add && !!template} onChange={e => setKey(e.target.value.trim())} /></Field>
+            {add && <Field label={t('What it may do')} htmlFor="mc-value"><input id="mc-value" value={value} maxLength={200} placeholder={t('What it may do there')} disabled={!!template} onChange={e => setValue(e.target.value)} /></Field>}
             <p className="field-help">{add
               ? t('A machine that has the account already keeps it as it is. Each machine must have the account and trust Beacon\'s certificate authority for it: What the machine needs, on its page, says how.')
               : t('A machine keeps at least one account; when its default goes, the first account left is its default.')}</p>

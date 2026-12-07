@@ -103,6 +103,22 @@ func TestMachineTools(t *testing.T) {
 	if res, text = call(t, op, "save_machine", map[string]any{"machines": []string{"web-1"}}); !res.IsError || !strings.Contains(text, "bad_input") {
 		t.Errorf("save_machine with machines and no change: %s", text)
 	}
+	// a note for both; an account template's account, which only a person gives, refused machine by machine
+	if res, text = call(t, op, "save_machine", map[string]any{"machines": []string{"web-1", "web-2"}, "note": "batch"}); res.IsError || strings.Contains(text, `"ok":false`) {
+		t.Errorf("save_machine with a note: %s", text)
+	}
+	if m, _ := e.Store.Machine("web-2"); m.Note != "batch" {
+		t.Errorf("web-2's note: %q", m.Note)
+	}
+	if res, text = call(t, op, "save_machine", map[string]any{"machines": []string{"web-1"}, "template": "ghost"}); !res.IsError || !strings.Contains(text, "account_template.not_found") {
+		t.Errorf("save_machine with a template that is none: %s", text)
+	}
+	if _, err := e.Store.SaveAccountTemplate(store.AccountTemplate{Name: "ops"}, true, "ada", "cli"); err != nil {
+		t.Fatal(err)
+	}
+	if res, text = call(t, op, "save_machine", map[string]any{"machines": []string{"web-1"}, "template": "ops"}); res.IsError || !strings.Contains(text, `"code":"machine.forbidden"`) {
+		t.Errorf("save_machine with a template, by a token: %s", text)
+	}
 	if res, text = call(t, op, "save_machine", map[string]any{}); !res.IsError || !strings.Contains(text, "bad_input") {
 		t.Errorf("save_machine without a machine: %s", text)
 	}

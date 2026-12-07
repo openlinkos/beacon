@@ -84,6 +84,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/v1/machine-groups/{id}", s.with("machines:write", s.saveMachineGroup))
 	mux.Handle("DELETE /api/v1/machine-groups/{id}", s.with("machines:write", s.deleteMachineGroup))
 	mux.Handle("POST /api/v1/machine-groups/{id}/machines", s.with("machines:write", s.groupMachines))
+	s.registerAccountTemplates(mux) // account_templates.go
 
 	mux.Handle("GET /api/v1/access-rules", s.with("status:read", s.listAccessRules))
 	mux.Handle("POST /api/v1/access-rules", s.with("machines:write", s.saveAccessRule))
