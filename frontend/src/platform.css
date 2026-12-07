@@ -239,6 +239,20 @@
   margin-top: 2px;
 }
 
+/* The sign-in page of a Beacon without accounts: how the first is made */
+.signin-setup {
+  justify-content: flex-start;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.signin-setup > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--accent);
+}
+.signin-setup p { margin: 0 0 6px; }
+.signin-setup p:last-child { margin-bottom: 0; }
+
 /* Settings › Alerting: the people on call and the agents' hooks */
 .oncall-people { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .oncall-person { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; align-items: center; width: 100%; }

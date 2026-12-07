@@ -6,6 +6,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Added and changed
 
+- The sign-in page of a Beacon without accounts says so, and how the first is made: `beacon setup` on the machine Beacon runs on (`docker exec beacon beacon setup` in the reference deployment), or the link Beacon wrote to its log when it started. Before, a new installation asked for a username and password nobody had. New: `GET /api/v1/sign-in`, without a credential, answers `setup_required` ([The first owner](https://beacon.openlinkos.com/guide/people#the-first-owner)).
 - When an MCP client's sign-in stops because Beacon does not know the client, the page says why beneath, as the check found it (`its metadata document could not be fetched: …`), and Beacon's log has it too. Claude Code names itself with a document at `claude.ai` that Beacon fetches, so a Beacon that cannot reach it, or a proxy that answers DNS with a private address, showed only that the client was unknown.
 
 #### Fixed
