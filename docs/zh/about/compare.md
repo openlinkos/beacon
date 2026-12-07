@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9063783f
+sourceHash: sha256-b0e8c47c
 ---
 
 # 与同类产品对比
@@ -20,7 +20,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
-| JumpServer | 39 | 3 | 5 | 11 |
+| JumpServer | 41 | 3 | 5 | 11 |
 | Vaultwarden 和 Bitwarden | 43 | 6 | 5 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet、Kubernetes API 和五种数据库（PostgreSQL、MySQL、SQL Server、MongoDB、Redis）以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
@@ -143,7 +143,8 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | 嵌套的分组树 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 标签 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 一台机器多个账号 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
-| 连通性测试 | 是 | 在机器页面检测一台，或在表格里勾选多台一次检测，每个结果附一句说明（[检查机器 SSH](../guide/machines.md#check-machine-ssh)） |
+| 连通性测试 | 是 | 在机器页面检测一台，或在表格里勾选多台一次检测，每个结果附一句说明；Beacon 还大约每五分钟检查每台机器，保存最近一次的结果和时间，显示在**连通性**列里，并可筛选，就像 JumpServer 的资产列表那样（[检查机器 SSH](../guide/machines.md#check-machine-ssh)） |
+| 批量操作资产 | 是 | 在表格里勾选的机器可以一起放入或移出分组、添加或去掉标签、移除，或各开一个终端标签页；一次调用完成，每台机器单独检查、单独记录（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
 | 跳板机直接连不到的网络里的机器 | 是 | 网关：Beacon 能连上的一台机器像 `ssh -J` 一样为同一网络中的其他机器转接 SSH，这一跳用 Beacon 自己的证书，只需要对目标机器的访问；只有一跳，不能串联（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。或者每台机器各自用 `ssh -R` 连出来（[NAT 后面的机器](../guide/machines.md#machines-behind-nat)） |
 | 从文件批量导入机器 | 是 | CSV 文件，添加之前先逐行检查；在控制台、用 `beacon machine import` 和通过 REST（[从文件导入机器](../guide/machines.md#import-machines)） |
 | 组织：各有自己的机器和人员 | 否 | 一个 Beacon 只有一个团队 |
@@ -184,11 +185,12 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 多标签，旁边是机器树 | 是 | [页面](../guide/console.md#the-pages) |
-| 文件管理：上传、下载、重命名、删除、新建文件夹 | 是 | 基于 SFTP，每个操作都是一条文件传输记录；一次上传多个文件（选择或拖入），各自显示进度；就地编辑文本文件，保留差异（[页面](../guide/console.md#the-pages)） |
+| 文件管理：上传、下载、重命名、删除、新建文件夹 | 是 | 基于 SFTP，每个操作都是一条文件传输记录；一次上传多个文件（选择或拖入），各自显示进度；就地编辑文本文件，保留差异；目录可以下载为一个 `.tar.gz`，也可以在说明其中有多少项之后连同内容一起删除；可以修改权限；文件可以移到其他目录。一次打开文件管理是一个会话，和 JumpServer 一样（[页面](../guide/console.md#the-pages)） |
 | 字号和终端主题 | 是 | 字号、字体（控制台的等宽字体或另外七种，需已安装）和六种主题（跟随控制台、深色、浅色、Solarized 深色和浅色、高对比度），保存在个人账号里，每个标签页和浏览器都一样（[各个页面](../guide/console.md#the-pages)） |
 | 共享在线会话，让别人也能输入 | 是 | 共享给某个人，或做成任何已登录用户都能用的链接，用于观看或观看并输入，最长 24 小时；加入的人能看到还有谁在会话里，会话自己的使用者可以移除他们或结束共享。共享永远不会给任何人超出其自身权限的访问，录像会写明每段输入是谁打的（[会话、命令和传输](../guide/machines.md#sessions)） |
 | 同时向多个会话输入 | 是 | **在所有标签页输入**，上方有横幅；每个会话各自检查、各自记录（[页面](../guide/console.md#the-pages)） |
 | 分屏 | 是 | **并排**：同时显示两个会话（[页面](../guide/console.md#the-pages)） |
+| 选中即复制、右键粘贴、快捷键和全屏 | 是 | 选中即复制和右键粘贴是保存在本人账号里的选项；Alt+Shift+方向键和数字键切换标签页；标签页可以复制和重命名；终端和它的标签页可以铺满屏幕（[页面](../guide/console.md#the-pages)） |
 | 水印 | 有意不做 | Beacon 记录每条命令和每个会话，而不是拦下它们；能到达哪里，由谁能用什么决定（[目标](goals.md#design-goals)第 6 条） |
 
 ### 会话 {#sessions}
@@ -394,7 +396,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |
 | 登录：邮箱验证码 | `internal/api`、`internal/store` | `TestEmailCodeSignIn`、`TestEmailCodeRefusals`、`TestEmailCodesWithoutAMailer`、`TestEmailCodes` |
 | 状态页和徽章 | `internal/status`、`internal/web` | `TestIncidentsFromAlerts`、`TestStatusJSONFeedBadges`、`TestStatusPageLook`、`TestBadgeLooks` |
-| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、它们的一次性迁移和定时作业） | `TestAccessRules`、`TestAccountsAndUse`、`TestCriticalByLabel`、`TestRuleActionsBecomeUse`、`TestRuleConditionsDropped`、`TestCriticalGrantsBecomeRules`、`TestCommandRulesDropped`、`TestCommandRecords`、`TestLineLog`、`TestTerminateAndWatch`、`TestShareSession`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob`、`TestConnectToken`、`TestConnectTokenEnds`、`TestAnsibleInventory`、`TestAnsibleLikeConnection`、`TestExitStatusBeforeTheEnd` |
+| 跳板机 | `internal/sshgate`、`internal/store`（访问规则、它们的一次性迁移和定时作业） | `TestAccessRules`、`TestAccountsAndUse`、`TestCriticalByLabel`、`TestRuleActionsBecomeUse`、`TestRuleConditionsDropped`、`TestCriticalGrantsBecomeRules`、`TestCommandRulesDropped`、`TestCommandRecords`、`TestLineLog`、`TestTerminateAndWatch`、`TestShareSession`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob`、`TestConnectToken`、`TestConnectTokenEnds`、`TestAnsibleInventory`、`TestAnsibleLikeConnection`、`TestExitStatusBeforeTheEnd`、`TestFileManagerVisitIsOneSession`、`TestFileManagerTree`、`TestScheduledConnectivity`、`TestChangeMachines`、`TestSessionCommandsNameRecords` |
 | Kubernetes 集群 | `internal/kube`、`internal/store`（集群及其规则和记录）、`internal/api`（控制台通往代理的路） | `TestProxyAuthentication`、`TestProxyHeaders`、`TestRequestRecord`、`TestWriteBodies`、`TestWatchAndPause`、`TestExecRecorded`、`TestRecheckAndTerminate`、`TestConsoleDoor`、`TestConsoleExec`、`TestClusterProxyRoute`、`TestKubeconfig`、`TestImportKubeconfig`、`TestClusterRules` |
 | 数据库 | `internal/sshgate`（`databases.go`、`dbproxy.go`、`dbrun.go`、`dbsession.go`、`dbsqlserver.go`、`dbmongo.go`、`dbredis.go`）、`internal/sqlwire`、`internal/tds`、`internal/bson`、`internal/mongowire`、`internal/resp`、`internal/store`（数据库、它们的登录凭据和规则） | `TestDatabaseForwardPostgres`、`TestDatabaseForwardMySQL`、`TestDatabaseForwardSQLServer`、`TestDatabaseForwardMongo`、`TestDatabaseForwardRedis`、`TestDatabaseForwardRefusals`、`TestRunSQL`、`TestRunCommandEngines`、`TestCheckDatabaseEngines`、`TestDatabaseCancel`、`TestDatabases`、`TestDatabaseEngines`、`TestDatabaseRules`、`TestDatabaseRoutes`、`TestTimelineOfADatabase`、`TestDatabasesOverTheSocket` |
 | 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports`、`TestPasskeysKept`、`TestPasskeysImportExport` |
