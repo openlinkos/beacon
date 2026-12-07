@@ -12,8 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
 
+	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vm"
 	"github.com/openlinkos/beacon/internal/web/link"
@@ -395,12 +395,6 @@ func (b *Bridge) evidence(ctx context.Context, g *store.Group, w Window, access 
 
 // ---- probes
 
-// safeValue is a label value that can go into a query as it is: no quotes, backslashes or control
-// characters, which a value from outside could use to change the query.
-func safeValue(s string) bool {
-	return s != "" && len(s) <= 200 && !strings.ContainsAny(s, "\"\\`") && !strings.ContainsFunc(s, unicode.IsControl)
-}
-
 // serviceSelector matches the services' series, or reports that a service cannot be queried safely.
 func serviceSelector(svcs []string) (string, bool) { return labelSelector("service", svcs) }
 
@@ -408,7 +402,7 @@ func serviceSelector(svcs []string) (string, bool) { return labelSelector("servi
 // be queried safely.
 func labelSelector(name string, values []string) (string, bool) {
 	for _, s := range values {
-		if !safeValue(s) {
+		if !catalog.LabelValueOK(s) {
 			return "", false
 		}
 	}

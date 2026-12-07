@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -85,7 +86,7 @@ func prepareMaintenance(now time.Time, in MaintenanceInput) (MaintenanceInput, e
 			return MaintenanceInput{}, fmt.Errorf("%w: give the maintenance a title: what is done, for the status pages", ErrBadInput)
 		case len(svcs) == 0 || len(svcs) > maxMaintenanceSvcs:
 			return MaintenanceInput{}, fmt.Errorf("%w: name the monitors the work touches (1 to %d)", ErrBadInput, maxMaintenanceSvcs)
-		case slices.ContainsFunc(svcs, func(s string) bool { return !safeValue(s) }):
+		case slices.ContainsFunc(svcs, func(s string) bool { return !catalog.LabelValueOK(s) }):
 			return MaintenanceInput{}, fmt.Errorf("%w: a monitor is named by its id, without quotes, backslashes or control characters", ErrBadInput)
 		case !end.After(start) || end.Sub(start) > maxRecurring:
 			return MaintenanceInput{}, fmt.Errorf("%w: ends_at is after starts_at, within a year", ErrBadInput)
@@ -102,7 +103,7 @@ func prepareMaintenance(now time.Time, in MaintenanceInput) (MaintenanceInput, e
 		return MaintenanceInput{}, fmt.Errorf("%w: the title is at most 200 characters", ErrBadInput)
 	case len(svcs) == 0 || len(svcs) > maxMaintenanceSvcs:
 		return MaintenanceInput{}, fmt.Errorf("%w: name the services the work touches (1 to %d, as their probe targets' service label)", ErrBadInput, maxMaintenanceSvcs)
-	case slices.ContainsFunc(svcs, func(s string) bool { return !safeValue(s) }):
+	case slices.ContainsFunc(svcs, func(s string) bool { return !catalog.LabelValueOK(s) }):
 		return MaintenanceInput{}, fmt.Errorf("%w: a service is a service label's value, without quotes, backslashes or control characters", ErrBadInput)
 	case end.IsZero() || !end.After(start):
 		return MaintenanceInput{}, fmt.Errorf("%w: ends_at must be after starts_at and in the future", ErrBadInput)

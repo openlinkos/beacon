@@ -392,9 +392,10 @@ var (
 	alertNameRe = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]{0,99}$`)
 )
 
-// labelValueOK reports whether a service or page label value can name targets on a status page: it is
-// put into queries, so no quotes, backslashes or control characters.
-func labelValueOK(s string) bool {
+// LabelValueOK reports whether a label's value can go into a query as it is: no quotes, backslashes or
+// control characters, which a value from outside could use to change the query. A service or page
+// label value names targets on a status page only so.
+func LabelValueOK(s string) bool {
 	return s != "" && len(s) <= 200 && !strings.ContainsAny(s, "\"\\`") && !strings.ContainsFunc(s, unicode.IsControl)
 }
 
@@ -514,11 +515,11 @@ func (c *Catalog) validateStatusPages(bad func(string, ...any)) {
 				bad("%s names no services: give services (the service labels of its probe targets) or page (a page label on them)", cw)
 			}
 			for _, s := range cm.Services {
-				if !labelValueOK(s) {
+				if !LabelValueOK(s) {
 					bad("%s: service %q cannot name targets (no quotes, backslashes or control characters)", cw, s)
 				}
 			}
-			if cm.Page != "" && !labelValueOK(cm.Page) {
+			if cm.Page != "" && !LabelValueOK(cm.Page) {
 				bad("%s: page %q cannot name targets (no quotes, backslashes or control characters)", cw, cm.Page)
 			}
 		}
