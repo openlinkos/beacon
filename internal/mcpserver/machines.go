@@ -63,6 +63,7 @@ type (
 		Account      string `json:"account,omitempty" jsonschema:"only machines you may use as this account; with ansible, the inventory signs in as it (account@machine)"`
 		Connectivity string `json:"connectivity,omitempty" jsonschema:"only machines whose last check of their SSH (connectivity, by Beacon every few minutes or by Check SSH) is ok, failed or unchecked"`
 		Ansible      bool   `json:"ansible,omitempty" jsonschema:"also answer ansible_inventory: a YAML inventory of these machines for your own ansible and ansible-playbook through the SSH channel, every task a recorded session"`
+		Users        string `json:"users,omitempty" jsonschema:"a machine's name: also answer users, the users that exist on it (getent passwd, or macOS's directory, or /etc/passwd), read as the default account you may use in a session recorded like run_command's; each with its uid, home and shell, system when it looks like the system's own (a UID under 1000, root aside, or a shell such as nologin), and account when it is one of the machine's accounts already. Takes machines:ssh"`
 	}
 	runIn struct {
 		Machine    string   `json:"machine,omitempty" jsonschema:"the machine, as list_machines names it"`
@@ -264,7 +265,9 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"host_key_mismatch, authentication_incomplete and the like), checked_at and the account it signed in as (its default's); " +
 			"each account has its own last check in accounts[].connectivity. " +
 			"With ansible, ansible_inventory is a YAML inventory of the machines listed for your own ansible-playbook: write it to a file and " +
-			"run ansible-playbook -i FILE; the channel's host key goes in known_hosts as known_hosts says."},
+			"run ansible-playbook -i FILE; the channel's host key goes in known_hosts as known_hosts says. " +
+			"With users (a machine's name), users lists the users that exist on that machine, read in a recorded session, and which are its accounts already; " +
+			"a person adds those to use with save_machine (machines and add_accounts)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listMachinesIn) (*mcp.CallToolResult, sshgate.Machines, error) {
 			who, err := gate(ctx, "status:read", "machines:ssh")
 			if err != nil {
@@ -294,6 +297,13 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 					return nil, sshgate.Machines{}, err
 				}
 				l.AnsibleInventory = inv
+			}
+			if in.Users != "" {
+				u, err := g.Gate.MachineUsers(ctx, who, in.Users)
+				if err != nil {
+					return nil, sshgate.Machines{}, sessionToolError(err)
+				}
+				l.Users = &u
 			}
 			return nil, l, nil
 		})

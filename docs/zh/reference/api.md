@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-30a86665
+sourceHash: sha256-35588b59
 ---
 
 # REST API
@@ -206,6 +206,7 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `POST /api/v1/machines/{name}/check` | `machines:ssh` | 检查有权访问的机器的登记路径、主机密钥和证书验证；经网关时先检查网关这一跳（`gateway_unreachable`、`gateway_host_key_mismatch`、`gateway_refused`、`gateway_forward_failed`）。无需请求正文，也无需打开远程会话。以调用者能用的默认账号检查，`?account=NAME` 以这个账号检查，`?all=true` 逐个检查调用者能用的每个账号，回答是默认账号的结果，`accounts` 里是每个账号的结果；`account` 说明是哪个账号。每次检查都作为这个账号的连通性和历史保存。Telnet 设备只检查一次它是否应答连接：`ready`、`telnet_silent` 或 `telnet_closed` |
 | `POST /api/v1/machines/{name}/setup` | `machines:write`，且必须是人 | `{username, password \| private_key, passphrase?, sudo_password?}`：登录一次，核对固定的主机密钥，以 root 身份执行机器需要的命令，再检查 SSH；登录信息不会保存（[添加机器](../guide/machines.md#add-a-machine)） |
 | `GET /api/v1/machines/{name}/access` | `status:read` 或 `machines:ssh`，并且是人或有 `machines:write` | 谁能到达这台机器：每个人、Agent 和令牌，以哪些账号、经由哪些规则 |
+| `GET /api/v1/machines/{name}/users` | `machines:ssh`，并能访问这台机器 | 机器上已有的用户（账号发现），以调用者能使用的默认账号运行 `getent passwd \|\| dscacheutil -q user \|\| cat /etc/passwd` 读取，和 `run` 一样是一个留有记录的会话：`machine`、`account`、`session` 和 `users`，每个用户带 `name`、`uid`、`home`、`shell`、`system`（UID 小于 1000，macOS 上小于 500，root 除外；`nobody`；`nologin` 这样的 shell）和 `account`（已经是它的账号）。它不改动机器上的任何东西；由人用 `POST /api/v1/machines/bulk` 和 `add_accounts` 添加账号。Telnet 设备上是 `machine.telnet`，一个用户也没列出时是 `file.not_found`（[发现账号](../guide/machines.md#discover-accounts)） |
 | `POST /api/v1/machines/import` | `machines:write`，并能访问全部机器 | 一个 CSV 机器文件（请求体本身，`text/csv`，或 `{"csv": "..."}`）：每一行按添加机器时的规则检查；带 `?commit=true` 时添加没有问题的行，每台固定主机密钥。`{"rows": [...]}` 把预览返回的行发回来（[从文件导入机器](../guide/machines.md#import-machines)）；文件不是机器的 CSV 时返回 `import.bad_file` |
 | `POST /api/v1/machines/bulk` | `machines:write`，并能访问全部机器 | 对多台机器（`machines`，最多 500 台）做同一项修改：放入分组或移出分组（`add_groups`、`remove_groups`），添加或去掉标签（`set_labels`、`remove_labels`；其他标签不变），添加或去掉账号（`add_accounts`，每个是 `{name, note}`，机器已有的账号保持原样；`remove_accounts` 按名称去掉，每台机器至少保留一个账号，去掉默认账号后剩下的第一个成为默认账号），设置它们的备注（`note`；`""` 表示清空），添加某个账号模板的账号（`template`），或者移除它们（`remove`，单独使用）。每台机器都和单独修改一台时一样检查、一样记录（它的设置多一个新版本和一条审计记录，或者一条移除记录；核心机器只有所有者能改，账号只有人能改）；被拒绝或期间被别人改过的机器（`machine.changed`）在自己的结果里说明，其余照常进行。`results`：每台机器的 `ok`、`changed`（本来就是这样的机器保持不变）、`error` 和 `code`。分组不存在时返回 `group.not_found` |
 | `PUT /api/v1/machines/{name}/favourite`、`DELETE /api/v1/machines/{name}/favourite` | `status:read` 或 `machines:ssh`，并且是人 | 给自己收藏这台机器，或取消收藏；列表里标为 `favourite`，`?state=favourite` 只留下收藏的。只是偏好，不给任何权限 |

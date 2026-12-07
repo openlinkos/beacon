@@ -13,7 +13,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, SkeletonRows, copyText, toast, useConfirm } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import { ExportBundle, TimelineView } from '../platform/timeline'
-import { GroupMembers, LastPush, LocationTable } from './monitors'
+import { GroupMembers, LastPush, LocationTable, UpsideDownCheck } from './monitors'
 import type { Detail as MonitorDetail } from './monitors'
 import { Chips, locationName, reasonText, Screenshots, severityTone, severityWords, useLocations } from './shared'
 import type { MonitorList, Screenshot } from './shared'
@@ -397,11 +397,14 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
   }
 
   const results = evidence.probes.results
+  // The evidence gives each check as it was made (ok: it passed), as agents read it; an upside-down
+  // monitor counts a passing check as down, and its rows say so
+  const upside = !!mon.data?.upside_down
   // Beacon's own alerts say why and where in words, from what each location sees, rather than in the
   // English description written for chat and agents (from edge-1, edge-2: body)
-  const failing = results.filter(r => !r.ok && !r.stale)
+  const failing = results.filter(r => r.ok === upside && !r.stale)
   const why = failing.length
-    ? [reasonText(t, failing[0].reason), t('from {locations}', { locations: failing.map(r => locationName(locations, r.location)).join(', ') })].filter(Boolean).join(' · ')
+    ? [reasonText(t, upside ? 'upside_down' : failing[0].reason), t('from {locations}', { locations: failing.map(r => locationName(locations, r.location)).join(', ') })].filter(Boolean).join(' · ')
     : !firing ? ''
       : kind !== 'group' ? reasonText(t, mon.data?.state.reason) // a push monitor's, or an upside-down one's
         : (members.data?.monitors ?? []).filter(m => m.state.status === 'down' || m.state.status === 'degraded')
@@ -511,7 +514,7 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
             <h2 className="mon-section-title">{t('What each location sees')}</h2>
             {results.length === 0
               ? (mon.data?.location_results.length
-                ? <LocationTable rows={mon.data.location_results} locations={locations} />
+                ? <LocationTable rows={mon.data.location_results} locations={locations} upsideDown={upside} />
                 : <p className="muted-text">{t('No probe results for this alert.')}</p>)
               : (
                 <div className="mon-table-wrap">
@@ -522,12 +525,14 @@ export function AlertPage({ id, episode }: { id: string; episode?: string }) {
                         <tr key={i}>
                           <td><strong>{locationName(locations, r.location)}</strong>{r.service && <small className="muted-text"> {r.service}</small>}</td>
                           <td>
-                            <span className="mon-pill" data-tone={r.ok ? 'success' : r.stale ? 'neutral' : 'danger'}>
-                              {r.ok ? t('Passing') : r.stale ? t('No recent result') : t('Failing')}
-                            </span>
+                            {upside && !r.stale ? <UpsideDownCheck reached={r.ok} pill /> : (
+                              <span className="mon-pill" data-tone={r.ok ? 'success' : r.stale ? 'neutral' : 'danger'}>
+                                {r.ok ? t('Passing') : r.stale ? t('No recent result') : t('Failing')}
+                              </span>
+                            )}
                           </td>
                           <td data-label={r.ok || !r.reason ? t('Why') : undefined}>{r.ok ? '–' : <>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</>}</td>
-                          <td data-label={t('Failing since')}>{r.failing_since ? format.dateTime(r.failing_since) : '–'}</td>
+                          <td data-label={t('Failing since')}>{r.failing_since && !upside ? format.dateTime(r.failing_since) : '–'}</td>
                           <td data-label={t('Response')}>{r.duration_seconds !== undefined ? format.number(Math.round(r.duration_seconds * 1000)) + ' ms' : '–'}</td>
                         </tr>
                       ))}

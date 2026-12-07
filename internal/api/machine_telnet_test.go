@@ -43,6 +43,9 @@ func TestTelnetMachineRoutes(t *testing.T) {
 	if code, out := c.do(http.MethodGet, "/api/v1/machines/switch-1/files/text?path=/etc/motd", runner, ""); code != 409 || out["code"] != "machine.telnet" {
 		t.Fatalf("read a file on a Telnet device: %d %v", code, out)
 	}
+	if code, out := c.do(http.MethodGet, "/api/v1/machines/switch-1/users", runner, ""); code != 409 || out["code"] != "machine.telnet" {
+		t.Fatalf("read the users of a Telnet device: %d %v", code, out)
+	}
 	if code, out := c.do(http.MethodPatch, "/api/v1/machines/switch-1", writer, `{"protocol":"ssh"}`); code != 400 || out["code"] != "bad_input" {
 		t.Fatalf("patching the protocol: %d %v", code, out)
 	}

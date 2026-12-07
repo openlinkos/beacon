@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7f6508ef
+sourceHash: sha256-40db3e62
 ---
 
 # 还原发生了什么
@@ -32,7 +32,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" \
 
 ## 一个告警的经过 {#an-alert}
 
-告警页面和 `get_alert` 显示它的时间线：从它开始前 30 分钟到现在，或到它恢复后 30 分钟，包括它周围的变更、它的机器上以及处理过它的 Agent 的会话、这些 shell 的命令，以及它的心跳。这就是缩小到这个告警（`alert=ID`）的同一条时间线，分页读取：`get_alert` 里的 `timeline.next` 是读更多的游标。带 `alert` 时，`GET /api/v1/timeline` 和 `get_timeline` 还会加上告警机器上的文件传输、SQL 语句和设置变更。
+告警页面和 `get_alert` 显示它的时间线：从它开始前 30 分钟到现在，或到它恢复后 30 分钟，包括它的监控项的状态变化、它周围的变更、它的机器上以及处理过它的 Agent 的会话、这些 shell 的命令，以及它的心跳。这就是缩小到这个告警（`alert=ID`）的同一条时间线，分页读取：`get_alert` 里的 `timeline.next` 是读更多的游标。带 `alert` 时，`GET /api/v1/timeline` 和 `get_timeline` 还会加上告警机器上的文件传输、SQL 语句和设置变更。
 
 ## 一条命令的输出 {#output}
 

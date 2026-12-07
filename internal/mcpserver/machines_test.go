@@ -129,6 +129,14 @@ func TestMachineTools(t *testing.T) {
 	if _, ok := e.Store.Machine("web-2"); ok {
 		t.Error("web-2 was not removed")
 	}
+
+	// the users on a machine, read as run_command reads (sshgate's TestMachineUsers): none on a Telnet device
+	if err := e.Store.PutMachine(store.Machine{Name: "switch-1", Address: "127.0.0.1:23", User: "admin", Protocol: store.ProtocolTelnet}); err != nil {
+		t.Fatal(err)
+	}
+	if res, text = call(t, op, "list_machines", map[string]any{"users": "switch-1"}); !res.IsError || !strings.Contains(text, "machine.telnet") {
+		t.Errorf("list_machines with the users of a Telnet device: %s", text)
+	}
 }
 
 // TestDatabaseTools: list_machines lists the databases Beacon keeps the logins of that the caller may

@@ -60,14 +60,25 @@ type Event struct {
 	Seq             uint64    `json:"seq,omitempty"`
 }
 
-// bucket counts the checks of an hour or a day: up (or pending, or degraded) and down, and the
-// latency of those that passed.
+// bucket counts the checks of an hour or a day: up (or pending, or degraded) and down, the time each
+// kind speaks for in seconds (UpTime, DownTime), and the latency of those that passed.
 type bucket struct {
 	Start      int64   `json:"s"`
 	Up         int     `json:"u,omitempty"`
 	Down       int     `json:"d,omitempty"`
+	UpTime     float64 `json:"ut,omitempty"`
+	DownTime   float64 `json:"dt,omitempty"`
 	LatencySum float64 `json:"l,omitempty"`
 	LatencyN   int     `json:"n,omitempty"`
+}
+
+// times are the seconds the bucket's checks found the monitor up and down; a bucket kept before Beacon
+// counted time has its checks, each taken as an interval (every).
+func (b bucket) times(every time.Duration) (up, down float64) {
+	if b.UpTime+b.DownTime > 0 {
+		return b.UpTime, b.DownTime
+	}
+	return float64(b.Up) * every.Seconds(), float64(b.Down) * every.Seconds()
 }
 
 // locState is one location's latest result of a monitor and how many failed in a row; a push
@@ -122,7 +133,19 @@ func newState(now time.Time) *state {
 	return &state{Status: StatusUnknown, FirstSeen: now, Locations: map[string]*locState{}, Alerts: map[string]*alertState{}}
 }
 
-func (s *state) addBeat(b Beat) {
+// addBeat keeps a check (every is the monitor's interval) and counts it, with the time it speaks for:
+// since the last check from the same place (a location, or the job's pushes), at most an interval. So
+// the uptime is a share of time rather than of checks: a job pushing every 10 seconds on a minute's
+// interval does not weigh six times the minute it missed, nor does a location retrying every 20
+// seconds while it fails.
+func (s *state) addBeat(b Beat, every time.Duration) {
+	span := every
+	for i := len(s.Beats) - 1; i >= 0; i-- {
+		if s.Beats[i].Location == b.Location {
+			span = min(max(b.At.Sub(s.Beats[i].At), 0), every)
+			break
+		}
+	}
 	s.Beats = append(s.Beats, b)
 	if len(s.Beats) > keepBeats {
 		s.Beats = slices.Delete(s.Beats, 0, len(s.Beats)-keepBeats)
@@ -141,8 +164,10 @@ func (s *state) addBeat(b Beat) {
 		x := &list[len(list)-1]
 		if up {
 			x.Up++
+			x.UpTime += span.Seconds()
 		} else {
 			x.Down++
+			x.DownTime += span.Seconds()
 		}
 		if b.OK && b.LatencyMS != nil {
 			x.LatencySum += *b.LatencyMS
@@ -163,19 +188,20 @@ func (s *state) addEvent(e Event) {
 	}
 }
 
-// uptime is the share of checks that found the monitor up since from, and the average latency of
-// those that passed; ok is false when there were none.
-func (s *state) uptime(from time.Time, hourly bool) (share, latency float64, ok bool) {
+// uptime is the share of the time its checks speak for since from that found the monitor up (every is
+// its interval), and the average latency of those that passed; ok is false when there were none.
+func (s *state) uptime(from time.Time, hourly bool, every time.Duration) (share, latency float64, ok bool) {
 	list := s.Days
 	if hourly {
 		list = s.Hours
 	}
-	up, down, lsum, ln := 0, 0, 0.0, 0
+	up, down, lsum, ln := 0.0, 0.0, 0.0, 0
 	for _, b := range list {
 		if b.Start < from.Unix() {
 			continue
 		}
-		up, down, lsum, ln = up+b.Up, down+b.Down, lsum+b.LatencySum, ln+b.LatencyN
+		u, d := b.times(every)
+		up, down, lsum, ln = up+u, down+d, lsum+b.LatencySum, ln+b.LatencyN
 	}
 	if up+down == 0 {
 		return 0, 0, false
@@ -183,5 +209,5 @@ func (s *state) uptime(from time.Time, hourly bool) (share, latency float64, ok 
 	if ln > 0 {
 		latency = lsum / float64(ln)
 	}
-	return float64(up) / float64(up+down), latency, true
+	return up / (up + down), latency, true
 }

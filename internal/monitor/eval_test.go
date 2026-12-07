@@ -2,6 +2,8 @@ package monitor
 
 import (
 	"maps"
+	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -378,6 +380,71 @@ func TestPushMonitorBeatsEachMissedInterval(t *testing.T) {
 	tick(5 * time.Minute)
 	if b := h.e.Heartbeats("job", "", 2); b[0].Status != StatusPaused || b[1].Status != StatusDown {
 		t.Errorf("paused: one beat for the change, then none: %+v", b)
+	}
+}
+
+// A push monitor's uptime is a share of time, not of beats: a job pushing every 10 seconds on a minute's
+// interval and silent for 10 minutes of an hour was up five sixths of it, not 300 beats of 310. Each
+// beat speaks for the time since the one before it, at most an interval.
+func TestPushUptimeCountsTime(t *testing.T) {
+	h := newHarness(t, Monitor{ID: "job", Type: TypePush, Interval: 60, Severity: "warning"})
+	push := func(d time.Duration) {
+		for end := h.now.Add(d); h.now.Before(end); h.now = h.now.Add(10 * time.Second) {
+			h.e.Observe([]Result{{Monitor: "job", At: h.now, OK: true}})
+			h.e.Tick()
+		}
+	}
+	push(25 * time.Minute)
+	for end := h.now.Add(10 * time.Minute); h.now.Before(end); { // silent: a beat for each minute missed
+		h.now = h.now.Add(10 * time.Second)
+		h.e.Tick()
+	}
+	push(25 * time.Minute)
+	st := h.e.Stats(h.monitors[0])
+	if st.Checks24h != 310 || st.DownChecks24h != 10 {
+		t.Fatalf("beats: %d, %d down", st.Checks24h, st.DownChecks24h)
+	}
+	near := func(got *float64, want float64) bool { return got != nil && math.Abs(*got-want) < 0.005 }
+	if !near(st.Uptime24h, 5.0/6) || !near(st.Uptime7d, 5.0/6) || len(st.DailyUptime) != 1 || !near(&st.DailyUptime[0].Uptime, 5.0/6) {
+		t.Errorf("uptime over 24 hours %v, 7 days %v, the day %+v; want about 5/6, not 300/310", *st.Uptime24h, *st.Uptime7d, st.DailyUptime)
+	}
+	if share, _, ok := h.e.Uptime(h.monitors[0], time.Hour); !ok || !near(&share, 5.0/6) {
+		t.Errorf("a badge's own window: %v", share)
+	}
+}
+
+// A probed monitor's uptime is a share of time too: a location that retries every 20 seconds while it
+// fails does not weigh its failure three times over. Days counted before Beacon counted time take each
+// check as an interval.
+func TestProbedUptimeCountsTime(t *testing.T) {
+	m := web(0)
+	m.RetryInterval = 20
+	h := newHarness(t, m)
+	check := func(ok bool, n int, every time.Duration) {
+		for range n {
+			h.now = h.now.Add(every)
+			h.e.Observe([]Result{{Monitor: "web", Location: "us", At: h.now, OK: ok, Reason: map[bool]string{false: "timeout"}[ok]}})
+		}
+	}
+	start := h.now
+	check(true, 50, time.Minute)
+	check(false, 1, time.Minute) // fails at its interval, then retries sooner
+	down := h.now
+	check(false, 30, 20*time.Second)
+	check(true, 1, 20*time.Second)
+	st := h.e.Stats(h.monitors[0])
+	want := down.Sub(start).Seconds() / h.now.Sub(start).Seconds() // up until it failed
+	if st.Checks24h != 82 || st.Uptime24h == nil || math.Abs(*st.Uptime24h-want) > 0.02 {
+		t.Errorf("uptime %v over %d checks; want about %.3f, not 51/82", *st.Uptime24h, st.Checks24h, want)
+	}
+
+	day := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	old := `{"status":"up","hours":[],"days":[{"s":` + strconv.FormatInt(day.Unix(), 10) + `,"u":3,"d":1}]}`
+	if err := h.store.PutMonitorStates(map[string][]byte{"web": []byte(old)}); err != nil {
+		t.Fatal(err)
+	}
+	if st := h.evaluator().Stats(h.monitors[0]); st.Uptime30d == nil || *st.Uptime30d != 0.75 || len(st.DailyUptime) != 1 || st.DailyUptime[0].Uptime != 0.75 {
+		t.Errorf("a day counted before: %+v", st)
 	}
 }
 

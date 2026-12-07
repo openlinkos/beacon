@@ -794,8 +794,8 @@ components:
               at: {type: string, format: date-time}
               kind:
                 type: string
-                enum: [started, notified, buzzed, pushover, notification, acknowledged, note, silenced, silence_ended, agent, agent_run, change, session, command, heartbeat, screenshot, probe_now, resolved]
-                description: "agent records hook delivery. agent_run records external programme execution. notification records provider acceptance or failure, with event resolved for Feishu recovery or cancel for Pushover cancellation. Acknowledgement is separate. screenshot is what a location's browser saw of the alert's page: type failure or success, text the location and why the check failed, url its image."
+                enum: [started, notified, buzzed, pushover, notification, acknowledged, note, silenced, silence_ended, agent, agent_run, change, session, command, heartbeat, screenshot, monitor, probe_now, resolved]
+                description: "agent records hook delivery. agent_run records external programme execution. notification records provider acceptance or failure, with event resolved for Feishu recovery or cancel for Pushover cancellation. Acknowledgement is separate. screenshot is what a location's browser saw of the alert's page: type failure or success, text the location and why the check failed, url its image. monitor is a change of state of the alert's monitor (its monitor label), with the fields TimelineEvent gives it: result the state it took (up, down, pending, degraded, maintenance, paused), type the one it left, target_name, failure_reason, locations and location_names."
               by: {type: string}
               via: {type: string}
               text: {type: string}
@@ -806,11 +806,11 @@ components:
               id: {type: string}
               until: {type: string, format: date-time}
               event: {type: string, enum: [firing, resolved, cancel]}
-              result: {type: string, enum: [pending, ok, failed, running, succeeded, timed_out, not_started]}
+              result: {type: string, enum: [pending, ok, failed, running, succeeded, timed_out, not_started, up, down, degraded, maintenance, paused, unknown], description: "A notification's or an agent call's outcome; on a monitor's change of state, the state it took"}
               exit: {type: integer}
               url: {type: string, description: "A change's link, the signed link to a session's page where people replay it, or a screenshot's image"}
               related: {type: string, enum: [service, machine, agent]}
-              phase: {type: string, enum: [before, during, after], description: "On changes, sessions, commands and heartbeats: before the group started, while it fired, or after it resolved"}
+              phase: {type: string, enum: [before, during, after], description: "On changes, sessions, commands, heartbeats, screenshots and the monitor's changes of state: before the group started, while it fired, or after it resolved"}
               probes:
                 type: array
                 description: On-demand results per target and expected location
@@ -991,6 +991,25 @@ components:
       properties:
         name: {type: string, description: The login name}
         note: {type: string, description: What it may do there}
+    MachineUsers:
+      type: object
+      required: [machine, account, session, users]
+      properties:
+        machine: {type: string}
+        account: {type: string, description: The account the session that read them signed in as}
+        session: {type: string, description: "The session that read them, on record as any other (GET /sessions/{id})"}
+        users:
+          type: array
+          items:
+            type: object
+            required: [name, uid]
+            properties:
+              name: {type: string}
+              uid: {type: integer}
+              home: {type: string}
+              shell: {type: string}
+              system: {type: boolean, description: "It looks like the system's own: a UID under 1000 (500 on macOS) other than root's, nobody, or a shell that signs nobody in"}
+              account: {type: boolean, description: "It is one of the machine's accounts in Beacon already"}
     MachineAccountView:
       type: object
       required: [name]
@@ -2268,6 +2287,7 @@ components:
         seq: {type: integer, description: "The order Beacon recorded it in among every monitor's changes, which breaks ties of at: a group's change comes after its monitor's that caused it"}
     MonitorStats:
       type: object
+      description: "Uptime is a share of time, 0 to 1: each check speaks for the time since the one before it from the same location (or since the push before it), at most an interval. checks_24h and down_checks_24h count the checks themselves"
       properties:
         uptime_24h: {type: number}
         uptime_7d: {type: number}
@@ -6653,6 +6673,20 @@ paths:
                         owner: {type: boolean}
                         access: {type: array, items: {$ref: "#/components/schemas/AccountGrant"}}
                         rules: {type: array, items: {type: string}}
+        default: {$ref: "#/components/responses/Error"}
+  /machines/{name}/users:
+    get:
+      tags: [Machines & SSH]
+      summary: Read the users that exist on a machine (account discovery)
+      description: "Scope: machines:ssh, and an access rule that gives the machine as one of its accounts. Beacon runs getent passwd || dscacheutil -q user || cat /etc/passwd there as the default account the caller may use, a session recorded with its command record as run's is, and answers the users in the order the machine listed them, each marked system when it looks like the system's own (a UID under 1000, or 500 on macOS, root aside; nobody; or a shell such as nologin or false) and account when it is one of the machine's accounts already. Beacon changes nothing on the machine: a person adds those to use as accounts (POST /machines/bulk with add_accounts, or PATCH), which need no secret, as Beacon signs in with its certificates. A Telnet device has none (machine.telnet); a machine that lists none answers file.not_found."
+      parameters:
+        - {name: name, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The users on the machine
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/MachineUsers"}
         default: {$ref: "#/components/responses/Error"}
   /account-templates:
     get:

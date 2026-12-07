@@ -159,3 +159,69 @@ func TestMonitorChangesInCausalOrder(t *testing.T) {
 		t.Errorf("order: %v, want %s", got, want)
 	}
 }
+
+// An alert's own timeline has its monitor's changes of state, each in the phase of its story it falls in,
+// and no other monitor's; the alert's page reads the same through the timeline narrowed to the alert. A
+// timeline narrowed to a machine, or of an alert no monitor raised, has none.
+func TestAlertTimelineHasItsMonitorsChanges(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	start := time.Date(2026, 10, 30, 1, 58, 0, 0, time.UTC)
+	w := outage("firing")
+	w.CommonLabels["monitor"] = "git-example-com"
+	if err := e.b.HandleWebhook(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	id := GroupID(w.GroupKey)
+	e.b.d.MonitorEvents = func(from, to time.Time) []MonitorChange {
+		return []MonitorChange{ // the newest first
+			{At: start.Add(time.Minute), Seq: 3, Monitor: "hub-example-com", Status: "down", Previous: "up", Reason: "timeout"},
+			{At: start, Seq: 2, Monitor: "git-example-com", Name: "Git", Status: "down", Previous: "pending", Reason: "connect",
+				Locations: []string{"edge-1", "edge-2"}, Names: []string{"Germany - Frankfurt", "Japan - Tokyo"}},
+			{At: start.Add(-time.Minute), Seq: 1, Monitor: "git-example-com", Name: "Git", Status: "pending", Previous: "up"},
+		}
+	}
+	mine := func(evs []Event) []string {
+		var out []string
+		for _, ev := range evs {
+			if ev.Kind == KindMonitor {
+				out = append(out, ev.Target+":"+ev.Result+":"+ev.Phase)
+			}
+		}
+		return out
+	}
+	want := "git-example-com:pending:before git-example-com:down:during"
+	tl, err := e.b.Timeline(ctx, id, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mine(tl.Events); strings.Join(got, " ") != want {
+		t.Errorf("the alert's own timeline: %v, want %s", got, want)
+	}
+	for _, ev := range tl.Events {
+		if ev.Kind == KindMonitor && ev.Result == "down" && (ev.TargetName != "Git" || ev.FailureReason != "connect" ||
+			!slices.Equal(ev.LocationNames, []string{"Germany - Frankfurt", "Japan - Tokyo"}) ||
+			ev.Summary != "monitor git-example-com became down: connect (edge-1, edge-2)") {
+			t.Errorf("the change in parts: %+v", ev)
+		}
+	}
+	page, err := e.b.TimelineTrusted(ctx, TimelineQuery{Alert: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mine(page.Events); strings.Join(got, " ") != want {
+		t.Errorf("the timeline narrowed to the alert: %v, want %s", got, want)
+	}
+	if page, err = e.b.TimelineTrusted(ctx, TimelineQuery{Alert: id, Machines: []string{"pve-us1"}}); err != nil || len(mine(page.Events)) != 0 {
+		t.Errorf("narrowed to a machine: %v %v", err, mine(page.Events))
+	}
+
+	other := hook("firing", "critical", "f2")
+	other.GroupKey, other.GroupLabels["service"], other.CommonLabels["service"] = "rule", "hub-example-com", "hub-example-com"
+	if err := e.b.HandleWebhook(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	if tl, err := e.b.Timeline(ctx, GroupID("rule"), ""); err != nil || len(mine(tl.Events)) != 0 {
+		t.Errorf("an alert no monitor raised: %v %v", err, mine(tl.Events))
+	}
+}
