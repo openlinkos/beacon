@@ -87,6 +87,7 @@ func start(t *testing.T) *beacon {
 type browser struct {
 	b       *beacon
 	cookies map[string]string
+	headers map[string]string // sent with every request, as a browser's Origin
 }
 
 var (
@@ -114,6 +115,9 @@ func (br *browser) do(method, path string, form url.Values) (int, string, http.H
 	}
 	for k, v := range br.cookies {
 		req.AddCookie(&http.Cookie{Name: k, Value: v})
+	}
+	for k, v := range br.headers {
+		req.Header.Set(k, v)
 	}
 	res, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
@@ -586,6 +590,15 @@ func TestFlowChecks(t *testing.T) {
 	if code, _, _ := br.do(http.MethodPost, "/oauth/authorize", nocsrf); code != http.StatusForbidden {
 		t.Errorf("without the CSRF secret: %d", code)
 	}
+	// from another site's page, with the secret: refused, as the API refuses it
+	foreign := cloneValues(form)
+	foreign.Set("decision", "allow")
+	foreign.Set("agent", "test-client")
+	br.headers = map[string]string{"Origin": "https://attacker.example.com"}
+	if code, _, _ := br.do(http.MethodPost, "/oauth/authorize", foreign); code != http.StatusForbidden {
+		t.Errorf("from another site's page: %d", code)
+	}
+	br.headers = nil
 	// deny: back to the client
 	deny := cloneValues(form)
 	deny.Set("decision", "deny")
