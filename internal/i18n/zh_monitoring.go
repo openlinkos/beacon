@@ -591,6 +591,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Upside down: the check passed":                           "反转：检测通过",
 	"Upside down: down when it is reachable":                  "反转：可达时视为故障",
 	"Upside down: up when it is unreachable":                  "反转：不可达时视为正常",
+	"%d reachable, %d unreachable, %d missing":                "可达 %d 项，不可达 %d 项，缺失 %d 项",
 	"Reachable":                                               "可达",
 	"Unreachable":                                             "不可达",
 	"Uptime":                                                  "可用率",

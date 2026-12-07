@@ -680,6 +680,7 @@ components:
                   attempts: {type: integer, description: beacon_probe_attempts}
                   cert_expires: {type: string, format: date-time}
                   last_seen: {type: string, format: date-time, description: The stored observation time. Omitted when it could not be confirmed.}
+                  upside_down: {type: boolean, description: "The monitor it checks is upside down: ok stays the check as it was made, and a passing check makes the monitor down, a failing one up"}
             truncated: {type: boolean}
             queries: {type: array, items: {type: string}, description: "The PromQL used, for a closer look with a metrics:read token on the gateway"}
             error: {type: string}

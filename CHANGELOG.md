@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Fixed
+
+- The alert's page a share link opens showed an upside-down monitor's locations as *OK* and *Failing*, the checks as they were made, while the alert said it was down: it could not see the monitor's settings. It says what each check found and what that makes of the monitor, as the console does (*Reachable · Upside down: down when it is reachable*), its on-demand checks too, in both languages. The evidence's probe results (`GET /api/v1/alerts/{id}`, `get_alert`) say `upside_down: true` for such a monitor, `ok` staying the check as made ([When a monitor is down](https://beacon.openlinkos.com/guide/monitoring#evaluation)).
+
 ## 0.3.0
 
 ### rc.58 (2026-12-07)

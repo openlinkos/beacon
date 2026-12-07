@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3ba13a2d
+sourceHash: sha256-a90ee45a
 ---
 
 # MCP 工具
@@ -74,7 +74,7 @@ bearer_token_env_var = "BEACON_TOKEN"
 | 工具 | 作用域 | 做什么 |
 | --- | --- | --- |
 | `list_alerts` | `status:read` | 某个 `state` 下的告警组，新的在前，带认领人或静默人、升级到了哪一步，以及各状态的数量：`firing`（默认）、`unacknowledged`（正在触发、没人认领、也没被静默）、`silenced`、`resolved`（附上保留的已恢复故障及其结果的一页历史；用 `before` 翻页）或 `all`。可用 `severity`、`service`（监控的 id）、`q`、`since` 和 `limit`（默认 100，最多 500）缩小范围 |
-| `get_alert` | `status:read` | 判断一个告警组需要的一切，一次给全（`id`；`before`：时间窗口从告警组开始前 30 分钟算起，最多 24 小时）。告警组本身：标签、处理手册、认领、静默、升级、备注、唤醒过的 Agent、它的 `episode`，以及它在控制台里那一页的签名链接。证据：每个检测点现在的结果、从什么时候开始失败、为什么失败（`dns`、`connect`、`timeout`、`tls`、`http_status`、`keyword`、`json_query`、`no_push` 等）、耗时、HTTP 状态码、尝试次数和证书到期时间；推送监控的任务和它所在的机器；调用方 SSH 权限范围内为服务指定的机器；同一故障域里的相关告警组；变更事件；人和 Agent 已经做了什么。然后是按时间排列的时间线（每页 300 个事件，`timeline.next` 是读下一页的 `cursor`）、覆盖它的静默，以及它已恢复各次故障的结果。时间线上的每个事件带 `run`、`reason` 和进一步读取用的 ID（`session`、`command`、`transfer`）；`get_timeline` 加上 `alert` 还会列出它的机器上的文件、SQL 语句和审计条目 |
+| `get_alert` | `status:read` | 判断一个告警组需要的一切，一次给全（`id`；`before`：时间窗口从告警组开始前 30 分钟算起，最多 24 小时）。告警组本身：标签、处理手册、认领、静默、升级、备注、唤醒过的 Agent、它的 `episode`，以及它在控制台里那一页的签名链接。证据：每个检测点现在的结果、从什么时候开始失败、为什么失败（`dns`、`connect`、`timeout`、`tls`、`http_status`、`keyword`、`json_query`、`no_push` 等）、耗时、HTTP 状态码、尝试次数和证书到期时间，以及被检测的监控项是反向时的 `upside_down`（`ok` 仍是检测本来的结果）；推送监控的任务和它所在的机器；调用方 SSH 权限范围内为服务指定的机器；同一故障域里的相关告警组；变更事件；人和 Agent 已经做了什么。然后是按时间排列的时间线（每页 300 个事件，`timeline.next` 是读下一页的 `cursor`）、覆盖它的静默，以及它已恢复各次故障的结果。时间线上的每个事件带 `run`、`reason` 和进一步读取用的 ID（`session`、`command`、`transfer`）；`get_timeline` 加上 `alert` 还会列出它的机器上的文件、SQL 语句和审计条目 |
 | `ack_alert` | `alerts:write` | 认领一个正在触发的告警组（`id`、`note`）。Agent 或令牌的认领会被记录，对人的升级照常进行；只有人的认领才会让升级到手机暂停 `ack_ttl` 这么久（默认 4 小时）。在备注里说明正在做什么。`takeover`（只有人可以）和 `expected_ack` 与 REST 相同 |
 | `silence_alert` | `alerts:write` | 静默一个正在触发的告警组（`id`、最长 24 小时的 `duration`、必填的 `comment`），同时认领它。Agent 或令牌的静默会被记录，但仍会通知人。告警组已经静默时，新的静默取代为它设置的那条；Agent 或令牌的静默只记录在由人设置的静默旁边，后者保持有效 |
 | `expire_silence` | `alerts:write` | 立即结束一个静默（`silence_id`，即 `get_alert` 列出的那个），它覆盖的告警重新开始通知 |

@@ -205,11 +205,23 @@ func external(u string) string {
 
 type kv struct{ K, V string }
 
+// probeRow is a location's check. Of an upside-down monitor, State says what the check found (Reachable
+// or Unreachable), in the tone of what that makes of the monitor, and Note says so.
 type probeRow struct {
-	Location, Service, Instance, Module string
-	OK                                  bool
-	State, Since, Reason, Detail, Tone  string
-	Checked, CheckedISO                 string
+	Location, Service, Instance, Module      string
+	OK                                       bool
+	State, Since, Reason, Detail, Tone, Note string
+	Checked, CheckedISO                      string
+}
+
+// upsideDown says a check of an upside-down monitor in words, as the console does: what it found
+// (reached: the check passed) and what that makes of the monitor, in the tone of that.
+func (s *Server) upsideDown(r *probeRow, reached bool) {
+	if reached {
+		r.State, r.Tone, r.Note = s.t("Reachable"), "danger", s.t("Upside down: down when it is reachable")
+	} else {
+		r.State, r.Tone, r.Note = s.t("Unreachable"), "success", s.t("Upside down: up when it is unreachable")
+	}
 }
 
 type relatedRow struct {
@@ -488,6 +500,8 @@ func (s *Server) probes(pe bridge.ProbeEvidence, from time.Time, l labels) []pro
 		switch {
 		case r.Stale:
 			row.State, row.Tone = l.Stale, "warning"
+		case r.UpsideDown:
+			s.upsideDown(&row, r.OK)
 		case r.OK:
 			row.State, row.Tone = l.OK, "success"
 		default:
@@ -498,6 +512,8 @@ func (s *Server) probes(pe bridge.ProbeEvidence, from time.Time, l labels) []pro
 			row.Since = s.t("since before %s", s.clock(from))
 		case !r.OK && r.FailingSince != nil:
 			row.Since = s.t("since %s", s.clock(*r.FailingSince))
+		case r.OK && r.RecoveredAt != nil && r.UpsideDown: // reached again, which is no recovery
+			row.Since = s.t("since %s", s.clock(*r.RecoveredAt))
 		case r.OK && r.RecoveredAt != nil:
 			row.Since = s.t("recovered at %s", s.clock(*r.RecoveredAt))
 		}
@@ -523,6 +539,7 @@ func (s *Server) probes(pe bridge.ProbeEvidence, from time.Time, l labels) []pro
 // events renders the timeline.
 func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe string, firing bool) []eventRow {
 	out := make([]eventRow, 0, len(tl.Events))
+	upside := s.Bridge != nil && s.Bridge.MonitorUpsideDown(tl.Alert.Labels["monitor"])
 	reports := make(map[string]bool)
 	for _, e := range tl.Events {
 		if e.Kind == "agent_run" && e.ID != "" {
@@ -597,7 +614,7 @@ func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe st
 		case "probe_now":
 			row.Text = s.t("%s ran an on-demand check via %s", e.By, s.via(e.Via))
 			row.Anchor = "probe-" + e.ID
-			row.Probe = s.probeEvent(e, l, e.ID == selectedProbe, firing)
+			row.Probe = s.probeEvent(e, l, e.ID == selectedProbe, firing, upside)
 		case "change":
 			row.Text, row.Detail = s.t("Change by %s", e.By), s.changeSummaryText(store.Change{Source: e.By, Kind: e.Type, Summary: e.Text})
 			if e.Type != "" {
@@ -793,7 +810,9 @@ func (s *Server) agentEvent(e bridge.Event) (text, detail string) {
 	return s.t("Delivery to hook %s pending", e.By), ""
 }
 
-func (s *Server) probeEvent(e bridge.Event, l labels, open, firing bool) *probeEvent {
+// probeEvent renders an on-demand check; of an upside-down monitor (upside), each location's check says
+// what it found, and none reached is what would end the alert.
+func (s *Server) probeEvent(e bridge.Event, l labels, open, firing, upside bool) *probeEvent {
 	p := &probeEvent{ID: e.ID, Open: open, ISO: iso(e.At), Completed: s.t("Completed at %s", s.clock(e.At))}
 	if e.By != "" {
 		p.Requested = s.t("Requested by %s", e.By)
@@ -812,17 +831,24 @@ func (s *Server) probeEvent(e bridge.Event, l labels, open, firing bool) *probeE
 			r.State, r.Tone = l.NoResult, "warning"
 			missing++
 		}
+		if upside && (o.Status == "ok" || o.Status == "failed") {
+			s.upsideDown(&r, o.Status == "ok")
+		}
 		if o.HTTPCode > 0 {
 			r.Detail = s.t("HTTP %d", o.HTTPCode)
 		}
 		p.Rows = append(p.Rows, r)
 	}
-	if len(e.Probes) == 0 {
+	up := passed // the checks that make the monitor up
+	switch {
+	case len(e.Probes) == 0:
 		p.Summary = s.t("No observations recorded")
-	} else {
+	case upside:
+		p.Summary, up = s.t("%d reachable, %d unreachable, %d missing", passed, failed, missing), failed
+	default:
 		p.Summary = s.t("%d passed, %d failed, %d missing", passed, failed, missing)
 	}
-	if open && firing && passed > 0 && passed == len(e.Probes) {
+	if open && firing && up > 0 && up == len(e.Probes) {
 		p.RecoveryHint = s.t("The monitoring rule still reports this alert as firing.")
 	}
 	return p
