@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -74,7 +75,7 @@ var Regions = []string{"overseas", "mainland"}
 func Parse(files map[string][]byte, locations []string) (*Set, error) {
 	groups := map[string][]Group{}
 	var errs []error
-	for _, name := range sortedKeys(files) {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if !nameOK(name, locations) {
 			groups[name] = nil // Build says why
 			continue
@@ -98,7 +99,7 @@ func Parse(files map[string][]byte, locations []string) (*Set, error) {
 func Build(files map[string][]Group, locations []string) (*Set, error) {
 	s := &Set{files: map[string][]Group{}}
 	var errs []error
-	for _, name := range sortedKeys(files) {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
 		if !nameOK(name, locations) {
 			errs = append(errs, fmt.Errorf("%s: the name must start with all-, %s- or a location id and a dash",
 				name, strings.Join(Regions, "-, ")))
@@ -123,15 +124,6 @@ func nameOK(name string, locations []string) bool { return scope(name, locations
 // Scope is who probes a file: all, a region or a location id, by the file's name; "" when its name
 // starts with none of them.
 func Scope(name string, locations []string) string { return scope(name, locations) }
-
-func sortedKeys[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
-}
 
 // Groups returns the groups of one file.
 func (s *Set) Groups(file string) []Group { return s.files[file] }
