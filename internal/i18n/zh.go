@@ -368,7 +368,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Note":                             "备注",
 	// machines and the pause switch
 	"Address":              "地址",
-	"Account":              "账户",
+	"Account":              "账号",
 	"Host key":             "主机密钥",
 	"Added":                "添加于",
 	"Last session":         "最近会话",

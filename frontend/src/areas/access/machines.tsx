@@ -492,7 +492,7 @@ export function reportChange(t: (s: string, v?: Record<string, string | number>)
   const failed = results.filter(r => !r.ok)
   const changed = results.filter(r => r.changed).length
   if (failed.length === 0) {
-    toast(changed === results.length ? t('{count} machines changed', { count: changed })
+    toast(changed === results.length ? (changed === 1 ? t('{name} changed', { name: results[0].machine }) : t('{count} machines changed', { count: changed }))
       : changed === 0 ? t('Nothing changed: the {count} machines were already so.', { count: results.length })
         : t('{changed} of {count} machines changed; the others were already so.', { changed, count: results.length }))
     return
