@@ -50,11 +50,8 @@ func TestConfig(t *testing.T) {
 	if again, err := c.ImportConfig(ctx, ImportRequest{Files: out.Files}); err != nil || !again.Unchanged {
 		t.Errorf("an export imports to nothing new: %+v %v", again, err)
 	}
-	if state, err := c.CheckConfig(ctx); err != nil || state.Version != 1 || state.Problem != "" || !strings.HasPrefix(state.Summary, "1 probe locations") {
-		t.Errorf("check: %+v %v", state, err)
-	}
 	r, err := c.RevertConfig(ctx, RevertRequest{Version: 1})
-	if err != nil || r.Reverts != 1 || cfg.Summary() != "0 probe locations, 0 monitors, 0 resources" {
+	if err != nil || r.Reverts != 1 || len(cfg.Catalog().Locations) != 0 || len(cfg.Monitors()) != 0 {
 		t.Fatalf("revert: %+v %v", r, err)
 	}
 	if _, err := c.RevertConfig(ctx, RevertRequest{Version: 9}); err == nil || !strings.Contains(err.Error(), "no change made version 9") {
@@ -70,8 +67,8 @@ func TestConfig(t *testing.T) {
 }
 
 func TestConfigWarnings(t *testing.T) {
-	// a heartbeat naming a machine that is not enrolled is imported, and both the import and the check
-	// say so
+	// a heartbeat naming a machine that is not enrolled is imported, and the import says so until the
+	// machine is enrolled
 	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -88,13 +85,10 @@ func TestConfigWarnings(t *testing.T) {
 	if err != nil || len(ch.Warnings) != 1 || !strings.Contains(ch.Warnings[0], `machine "nas-1", which is not enrolled`) {
 		t.Fatalf("import: %+v %v", ch, err)
 	}
-	if state, err := c.CheckConfig(ctx); err != nil || state.Problem != "" || len(state.Warnings) != 1 {
-		t.Errorf("check: %+v %v", state, err)
-	}
 	if err := st.PutMachine(store.Machine{Name: "nas-1", Address: "nas-1.example.com:22", User: "beacon"}); err != nil {
 		t.Fatal(err)
 	}
-	if state, err := c.CheckConfig(ctx); err != nil || len(state.Warnings) != 0 {
-		t.Errorf("check once the machine is enrolled: %+v %v", state, err)
+	if again, err := c.ImportConfig(ctx, ImportRequest{Files: files}); err != nil || !again.Unchanged || len(again.Warnings) != 0 {
+		t.Errorf("import once the machine is enrolled: %+v %v", again, err)
 	}
 }
