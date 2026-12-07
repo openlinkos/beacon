@@ -136,14 +136,22 @@ func (s *Server) runtime() webRuntime {
 	}
 }
 
-// forRequest returns a shallow request-scoped view of Server with live settings and any browser language preference applied.
-func (s *Server) forRequest(r *http.Request) *Server {
+// current returns a shallow view of Server with the settings as they are now (language, time zone, wake
+// hooks, branding), without any reader's preference: for the public pages any cache may keep, which
+// choose their own language.
+func (s *Server) current() *Server {
 	rt := s.runtime()
 	cp := *s
 	cp.Lang = rt.lang
 	cp.Location = rt.location
 	cp.Hooks = rt.hooks
 	cp.Branding = rt.branding
+	return &cp
+}
+
+// forRequest returns a shallow request-scoped view of Server with live settings and any browser language preference applied.
+func (s *Server) forRequest(r *http.Request) *Server {
+	cp := s.current()
 	if r != nil {
 		// The person's choice (the cookie), else what their browser asks for, else the deployment's.
 		chosen := false
@@ -159,7 +167,13 @@ func (s *Server) forRequest(r *http.Request) *Server {
 			cp.Lang = prefs[0]
 		}
 	}
-	return &cp
+	return cp
+}
+
+// reader serves page on the request's view of the server (forRequest): with the settings as they are
+// now, not as they were when Beacon started, in the language the reader chose or their browser asks for.
+func (s *Server) reader(page func(*Server, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { page(s.forRequest(r), w, r) }
 }
 
 // Register adds the pages' routes to mux: GET / is public (home.go), the console is under /workspace,
@@ -169,11 +183,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	if s != nil && s.live == nil {
 		s.live = new(atomic.Pointer[webRuntime])
 	}
-	mux.HandleFunc("GET /{$}", s.home)
-	mux.HandleFunc("GET "+link.AlertPath("{id}"), s.shared(s.alert))
-	mux.HandleFunc("GET "+link.IncidentPath("{id}", "{episode}"), s.shared(s.alert))
-	mux.HandleFunc("GET "+link.SessionPath("{id}"), s.shared(s.session))
-	mux.HandleFunc("GET "+link.RecordingPath("{id}"), s.recording)
+	mux.HandleFunc("GET /{$}", s.reader((*Server).home))
+	mux.HandleFunc("GET "+link.AlertPath("{id}"), s.shared((*Server).alert))
+	mux.HandleFunc("GET "+link.IncidentPath("{id}", "{episode}"), s.shared((*Server).alert))
+	mux.HandleFunc("GET "+link.SessionPath("{id}"), s.shared((*Server).session))
+	mux.HandleFunc("GET "+link.RecordingPath("{id}"), s.reader((*Server).recording))
 	mux.HandleFunc("GET /static/{file}", s.static)
 	mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) { // what browsers ask for unasked
 		r.URL.Path = "/static/favicon.svg"
@@ -192,11 +206,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 // shared serves an alert's or a session's page to a reader without an account: with a signed link, or a
 // bearer credential. A person signed in, and anyone with neither, goes to the console's page of the
 // same name, where the console asks whoever is not signed in to sign in first.
-func (s *Server) shared(page http.HandlerFunc) http.HandlerFunc {
+func (s *Server) shared(page func(*Server, http.ResponseWriter, *http.Request)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		signed := r.URL.Query().Has(link.Param) && s.viewer(r) == nil
 		if signed || r.Header.Get("Authorization") != "" {
-			page(w, r)
+			page(s.forRequest(r), w, r)
 			return
 		}
 		q := r.URL.Query()
