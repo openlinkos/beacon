@@ -84,6 +84,7 @@ type Service struct {
 	aead cipher.AEAD
 	wake chan struct{}
 	mu   sync.Mutex // one delivery round at a time
+	act  listeners  // the presses of buttons in chats, received while this instance leads (actions.go)
 }
 
 // New opens the channels with the master key.
@@ -122,6 +123,11 @@ type View struct {
 	Created       time.Time `json:"created"`
 	Updated       time.Time `json:"updated"`
 	By            string    `json:"by,omitempty"`
+	// ActionsState is how receiving the presses of its buttons goes, for a Telegram or Slack channel
+	// whose actions are on, on the instance that leads (actions.go): connecting, listening,
+	// webhook_set, conflict or failing; ActionsError says why it receives none.
+	ActionsState string `json:"actions_state,omitempty"`
+	ActionsError string `json:"actions_error,omitempty"`
 }
 
 // Input is a channel to add or change. Secrets holds the secret fields to set; one left out keeps its
@@ -150,6 +156,9 @@ func (s *Service) view(c store.NotificationChannel, notices []store.ChannelNotic
 	}
 	if v.SecretFields == nil {
 		v.SecretFields = []string{}
+	}
+	if channelActionsOn(c) {
+		v.ActionsState, v.ActionsError = s.actionState(c.ID)
 	}
 	if s.d.Monitors != nil {
 		for _, m := range s.d.Monitors() {
@@ -275,6 +284,10 @@ func check(typ string, settings, all map[string]string) error {
 		}
 	}
 	switch typ {
+	case "slack", "telegram":
+		if err := checkActions(typ, all); err != nil {
+			return err
+		}
 	case "email":
 		for _, a := range strings.Split(all["to"], ",") {
 			if a = strings.TrimSpace(a); a != "" {
@@ -610,6 +623,12 @@ func (s *Service) test(ctx context.Context, who Actor, target, name, typ string,
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	err := Send(ctx, typ, settings, sec, m)
+	if err == nil {
+		all := map[string]string{}
+		maps.Copy(all, settings)
+		maps.Copy(all, sec)
+		err = testActions(ctx, typ, all) // the presses of its buttons can come back
+	}
 	res := TestResult{OK: err == nil, DurationMS: time.Since(start).Milliseconds()}
 	result := "ok"
 	if err != nil {

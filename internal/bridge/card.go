@@ -251,24 +251,7 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 		}
 	}
 
-	var state []string
-	if g.Ack != nil {
-		by := mdEscape(cleanLine(g.Ack.By))
-		if g.Ack.StopsEscalation() {
-			state = append(state, b.t("Acknowledged by %s at %s via %s", by, b.clock(g.Ack.At), b.viaName(g.Ack.Via)))
-		} else {
-			state = append(state, b.t("Agent acknowledgement from %s at %s via %s", by, b.clock(g.Ack.At), b.viaName(g.Ack.Via)))
-		}
-		if g.Ack.Note != "" {
-			state = append(state, b.t("Note: %s", mdEscape(clean(g.Ack.Note, maxLine, false))))
-		}
-	}
-	switch {
-	case g.Silence.Pauses(now):
-		state = append(state, b.t("Silenced until %s by %s", b.clock(g.Silence.Until), mdEscape(cleanLine(g.Silence.By))))
-	case g.Silence != nil && now.Before(g.Silence.Until):
-		state = append(state, b.t("Silenced by agent %s until %s; people are still notified", mdEscape(cleanLine(g.Silence.By)), b.clock(g.Silence.Until)))
-	}
+	state := b.handling(g, now, mdEscape)
 	if !g.Buzzed.IsZero() {
 		state = append(state, b.t("Buzzed in Feishu at %s", b.clock(g.Buzzed)))
 	}
@@ -320,6 +303,30 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 		els = append(els, feishu.Hr(), feishu.Row(links...))
 	}
 	return feishu.NewCard(feishu.Header(b.title(g), subtitle, colour, tags...), els...)
+}
+
+// handling says who acknowledged a group (with their note) and until when it is silenced, as cards and
+// the chats' messages show it; quote makes the names and the note safe for where they are shown.
+func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) string) []string {
+	var state []string
+	if g.Ack != nil {
+		by := quote(cleanLine(g.Ack.By))
+		if g.Ack.StopsEscalation() {
+			state = append(state, b.t("Acknowledged by %s at %s via %s", by, b.clock(g.Ack.At), b.viaName(g.Ack.Via)))
+		} else {
+			state = append(state, b.t("Agent acknowledgement from %s at %s via %s", by, b.clock(g.Ack.At), b.viaName(g.Ack.Via)))
+		}
+		if g.Ack.Note != "" {
+			state = append(state, b.t("Note: %s", quote(clean(g.Ack.Note, maxLine, false))))
+		}
+	}
+	switch {
+	case g.Silence.Pauses(now):
+		state = append(state, b.t("Silenced until %s by %s", b.clock(g.Silence.Until), quote(cleanLine(g.Silence.By))))
+	case g.Silence != nil && now.Before(g.Silence.Until):
+		state = append(state, b.t("Silenced by agent %s until %s; people are still notified", quote(cleanLine(g.Silence.By)), b.clock(g.Silence.Until)))
+	}
+	return state
 }
 
 // currentCardAction binds an action to an episode, or to its message for cards sent before episode

@@ -6,6 +6,7 @@
 package config
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -218,11 +219,33 @@ type Feishu struct {
 	WebhookKeyword string     `json:"webhook_keyword"`
 }
 
-// OnCaller is a person authorised to act on Feishu alert cards and receive buzz escalations.
+// OnCaller is a person authorised to act on alerts from the chat and receive buzz escalations: on the
+// Feishu app's cards by their open_id, and on the buttons of Telegram and Slack notification channels
+// that accept actions by their user id there. Each has a name and at least one of the three.
 type OnCaller struct {
-	OpenID string `json:"open_id"`
-	Name   string `json:"name"`
+	OpenID     string `json:"open_id"`
+	Name       string `json:"name"`
+	TelegramID string `json:"telegram_id,omitempty"` // a Telegram user's numeric id
+	SlackID    string `json:"slack_id,omitempty"`    // a Slack member id, such as U0123ABCD
 }
+
+// OnCallerIn finds the person on call whose user id in chat (feishu, telegram or slack) is id.
+func (c *Config) OnCallerIn(chat, id string) (OnCaller, bool) {
+	if c == nil || id == "" {
+		return OnCaller{}, false
+	}
+	for _, p := range c.Feishu.OnCall {
+		if chat == "feishu" && p.OpenID == id || chat == "telegram" && p.TelegramID == id || chat == "slack" && p.SlackID == id {
+			return p, true
+		}
+	}
+	return OnCaller{}, false
+}
+
+var (
+	telegramUserRe = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
+	slackMemberRe  = regexp.MustCompile(`^[UW][A-Z0-9]{2,20}$`)
+)
 
 // Pushover configures emergency iOS push notifications.
 type Pushover struct {
@@ -624,7 +647,7 @@ func (c *Config) validate() error {
 		if f.ChatID == "" {
 			bad("feishu.chat_id is required with the Feishu app: it names the group receiving alert cards")
 		}
-		if len(f.OnCall) == 0 {
+		if !slices.ContainsFunc(f.OnCall, func(p OnCaller) bool { return p.OpenID != "" }) {
 			bad("feishu.on_call needs at least one person: only they may act on cards and receive buzz escalations")
 		}
 	}
@@ -644,17 +667,42 @@ func (c *Config) validate() error {
 		bad("feishu.callback must be websocket or http, not %q", f.Callback)
 	}
 	c.OnCallByID = map[string]OnCaller{}
+	telegram, slack := map[string]bool{}, map[string]bool{}
 	for _, p := range f.OnCall {
-		if !strings.HasPrefix(p.OpenID, "ou_") {
-			bad("feishu.on_call: %q is not an open_id (ou_…)", p.OpenID)
+		who := cmp.Or(p.OpenID, p.TelegramID, p.SlackID)
+		switch {
+		case who == "":
+			bad("feishu.on_call: %q needs a Feishu open_id, a Telegram user id or a Slack member id", p.Name)
+		case p.Name == "":
+			bad("feishu.on_call: %s needs a name", who)
 		}
-		if _, dup := c.OnCallByID[p.OpenID]; dup {
-			bad("feishu.on_call: %s is listed twice", p.OpenID)
+		if p.OpenID != "" {
+			if !strings.HasPrefix(p.OpenID, "ou_") {
+				bad("feishu.on_call: %q is not an open_id (ou_…)", p.OpenID)
+			}
+			if _, dup := c.OnCallByID[p.OpenID]; dup {
+				bad("feishu.on_call: %s is listed twice", p.OpenID)
+			}
+			c.OnCallByID[p.OpenID] = p
 		}
-		if p.Name == "" {
-			bad("feishu.on_call: %s needs a name", p.OpenID)
+		if p.TelegramID != "" {
+			if !telegramUserRe.MatchString(p.TelegramID) {
+				bad("feishu.on_call: telegram_id %q is not a Telegram user id (digits)", p.TelegramID)
+			}
+			if telegram[p.TelegramID] {
+				bad("feishu.on_call: telegram_id %s is listed twice", p.TelegramID)
+			}
+			telegram[p.TelegramID] = true
 		}
-		c.OnCallByID[p.OpenID] = p
+		if p.SlackID != "" {
+			if !slackMemberRe.MatchString(p.SlackID) {
+				bad("feishu.on_call: slack_id %q is not a Slack member id (U… or W…)", p.SlackID)
+			}
+			if slack[p.SlackID] {
+				bad("feishu.on_call: slack_id %s is listed twice", p.SlackID)
+			}
+			slack[p.SlackID] = true
+		}
 	}
 	if f.MonthlyBudget < 100 {
 		bad("feishu.monthly_budget %d is too small; minimum is 100 API calls per month", f.MonthlyBudget)

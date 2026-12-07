@@ -599,35 +599,21 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 	if !g.Firing() {
 		return feishu.Response{Toast: b.t("This alert has already resolved"), ToastKind: "info", Card: b.card(ctx, &g)}
 	}
-	var toast, takenFrom string
 	who := Actor{Name: person.Name, Via: "feishu"}
-	switch act {
-	case "ack", "note":
-		note := ""
-		if act == "note" {
-			note, _ = a.Form["note"].(string)
-			note = strings.TrimSpace(note)
-		}
-		takenFrom = b.ack(&g, who, note)
-		toast = b.t("Acknowledged")
-	case "silence":
-		d, err := time.ParseDuration(fmt.Sprint(a.Value["d"]))
-		if err != nil || d <= 0 || d > maxSilence {
-			return feishu.Response{Toast: b.t("Unknown action"), ToastKind: "error"}
-		}
-		if err := b.silence(ctx, &g, d, who, "from the Feishu card"); err != nil {
-			b.d.Log.Error("silence failed", "group", g.ID, "err", err)
-			return feishu.Response{Toast: b.t("Could not silence: %s", err.Error()), ToastKind: "error"}
-		}
-		toast = b.t("Silenced for %s", b.dur(d))
-	default:
+	note := ""
+	if act == "note" {
+		note, _ = a.Form["note"].(string)
+		note = strings.TrimSpace(note)
+	}
+	d, _ := time.ParseDuration(fmt.Sprint(a.Value["d"])) // a silence's; refused by act when it is not one
+	toast, takenFrom, err := b.act(ctx, &g, who, act, note, d, "from the Feishu card")
+	switch {
+	case errors.Is(err, errUnknownAction):
 		return feishu.Response{Toast: b.t("Unknown action"), ToastKind: "error"}
+	case err != nil:
+		b.d.Log.Error("silence failed", "group", g.ID, "err", err)
+		return feishu.Response{Toast: b.t("Could not silence: %s", err.Error()), ToastKind: "error"}
 	}
-	action := "ack"
-	if act == "silence" {
-		action = "silence"
-	}
-	recordParticipation(&g, who, action, b.now())
 	sessions := b.sessionSummary(&g)
 	card := b.cardWithSessions(ctx, &g, sessions)
 	g.CardAt, g.CardHash = b.now(), cardHash(&g)
@@ -637,12 +623,42 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 	} else {
 		b.submitNewPushoverCancellation(ctx, &g)
 	}
-	audit := store.AuditEntry{Actor: person.Name, Via: "feishu", Action: act, Target: g.ID, Detail: b.title(&g)}
+	b.auditAct(&g, who, act, takenFrom)
+	return feishu.Response{Toast: toast, ToastKind: "success", Card: card}
+}
+
+// errUnknownAction is a press that names no action a chat offers.
+var errUnknownAction = errors.New("unknown action")
+
+// act does to a firing group what a button pressed in a chat asks, as who: acknowledge (ack, or note
+// with the note given) or silence for d with comment. It answers in a few words for whoever pressed,
+// and names whoever an acknowledgement took the alert over from.
+func (b *Bridge) act(ctx context.Context, g *store.Group, who Actor, act, note string, d time.Duration, comment string) (answer, takenFrom string, err error) {
+	switch act {
+	case "ack", "note":
+		takenFrom = b.ack(g, who, note)
+		recordParticipation(g, who, "ack", b.now())
+		return b.t("Acknowledged"), takenFrom, nil
+	case "silence":
+		if d <= 0 || d > maxSilence {
+			return "", "", errUnknownAction
+		}
+		if err := b.silence(ctx, g, d, who, comment); err != nil {
+			return "", "", err
+		}
+		recordParticipation(g, who, "silence", b.now())
+		return b.t("Silenced for %s", b.dur(d)), "", nil
+	}
+	return "", "", errUnknownAction
+}
+
+// auditAct records what a button pressed in a chat did: act, or the takeover an acknowledgement was.
+func (b *Bridge) auditAct(g *store.Group, who Actor, act, takenFrom string) {
+	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: act, Target: g.ID, Detail: b.title(g)}
 	if takenFrom != "" {
-		audit.Action, audit.Detail = "takeover", "from "+takenFrom+": "+b.title(&g)
+		audit.Action, audit.Detail = "takeover", "from "+takenFrom+": "+b.title(g)
 	}
 	_ = b.d.Store.Audit(audit)
-	return feishu.Response{Toast: toast, ToastKind: "success", Card: card}
 }
 
 // ack records who's acknowledgement on the group. Only a person's pauses notifications to people and
@@ -926,7 +942,9 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 func (b *Bridge) onCallIDs() []string {
 	ids := make([]string, 0, len(b.d.Config.Feishu.OnCall))
 	for _, p := range b.d.Config.Feishu.OnCall {
-		ids = append(ids, p.OpenID)
+		if p.OpenID != "" { // someone on call only in Telegram or Slack
+			ids = append(ids, p.OpenID)
+		}
 	}
 	return ids
 }
@@ -1270,6 +1288,10 @@ func (b *Bridge) viaName(via string) string {
 	switch via {
 	case "feishu":
 		return b.t("Feishu")
+	case "telegram":
+		return "Telegram"
+	case "slack":
+		return "Slack"
 	case "pushover":
 		return "Pushover"
 	case "mcp":

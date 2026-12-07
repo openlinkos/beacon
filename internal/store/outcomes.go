@@ -74,7 +74,7 @@ func (p Participation) NamedAcknowledgement() bool {
 		return false
 	}
 	switch p.Via {
-	case "console", "api", "mcp", "feishu":
+	case "console", "api", "mcp", "feishu", "telegram", "slack":
 		return true
 	}
 	return false
