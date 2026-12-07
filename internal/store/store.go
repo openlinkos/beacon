@@ -673,12 +673,12 @@ const TokenPrefix = "lbt_"
 const secretBytes = 32
 
 // newSecret makes a secret: the prefix, then the random bytes in lower-case base32 without padding.
-func newSecret() (string, error) {
+func newSecret(prefix string) (string, error) {
 	raw := make([]byte, secretBytes)
 	if _, err := rand.Read(raw); err != nil {
 		return "", err
 	}
-	return TokenPrefix + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)), nil
+	return prefix + strings.ToLower(base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(raw)), nil
 }
 
 func hashToken(secret string) string {
@@ -720,7 +720,7 @@ func (s *Store) createToken(name, subject string, scopes []string, ttl time.Dura
 	if ttl < time.Hour || ttl > 2*366*24*time.Hour {
 		return "", Token{}, errors.New("a token must expire between 1 hour and 2 years from now")
 	}
-	secret, err := newSecret()
+	secret, err := newSecret(TokenPrefix)
 	if err != nil {
 		return "", Token{}, err
 	}
