@@ -14,7 +14,7 @@ import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Field, PageHeader, toast } from '../../ui'
-import { AgentHooks, OnCallPeople, onCallProblems } from './settings-alerting'
+import { AgentHooks, OnCallPeople, cleanOnCaller, onCallProblems } from './settings-alerting'
 import type { Hook, HookSecret, OnCaller } from './settings-alerting'
 
 type MailStatus = { configured: boolean; queued: number; last_sent?: string; last_error?: string; last_error_at?: string }
@@ -155,7 +155,7 @@ function useSections() {
           { path: '', label: t('App secret'), kind: 'secret', secret: 'feishu_app_secret', configured: 'feishu_app' },
           { path: '', label: t('Group bot webhook URL'), help: t('Without the app, alerts go to a group bot.'), kind: 'secret', secret: 'feishu_webhook_url', configured: 'feishu_group_bot' },
           { path: '', label: t('Group bot signing secret'), kind: 'secret', secret: 'feishu_webhook_secret', configured: 'feishu_group_bot_secret' },
-          { path: 'feishu.on_call', label: t('People on call'), help: t('The only people who may act on the app\'s cards, and the ones it buzzes. Their open IDs (ou_…) are in the Feishu admin console. Required with the app.'), kind: 'people' },
+          { path: 'feishu.on_call', label: t('People on call'), help: t('The only people who may act on alerts from the chat: the app\'s cards, which buzz them, and the buttons of Telegram and Slack channels that accept actions. Open IDs (ou_…) are in the Feishu admin console; a Telegram user ID is a number, a Slack member ID begins with U or W. At least one open ID with the app.'), kind: 'people' },
           { path: 'escalation.critical.channel', label: t('Critical alerts go to'), kind: 'select', options: [['app', t('The Feishu app')], ['webhook', t('The group bot')], ['none', t('Nobody (channels only)')]] },
           { path: 'escalation.critical.buzz', label: t('Buzz the people on call after'), help: t('Unacknowledged, a critical alert buzzes them in Feishu.'), kind: 'duration' },
           { path: 'escalation.critical.pushover', label: t('Call phones with Pushover after'), kind: 'duration' },
@@ -289,7 +289,7 @@ function SectionForm({ id, title, subtitle, fields, extra }: {
     let patch: Record<string, unknown> = {}
     for (const [path, v] of Object.entries(values)) {
       const field = fields.find(f => f.path === path)
-      const clean = field?.kind === 'people' ? (v as OnCaller[]).map(p => ({ open_id: p.open_id.trim(), name: p.name.trim() })) : v
+      const clean = field?.kind === 'people' ? (v as OnCaller[]).map(cleanOnCaller) : v
       patch = merge(patch, patchFor(path, clean))
     }
     const secretPatch = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
