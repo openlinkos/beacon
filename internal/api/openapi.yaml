@@ -794,8 +794,8 @@ components:
               at: {type: string, format: date-time}
               kind:
                 type: string
-                enum: [started, notified, buzzed, pushover, notification, acknowledged, note, silenced, silence_ended, agent, agent_run, change, session, command, heartbeat, screenshot, probe_now, resolved]
-                description: "agent records hook delivery. agent_run records external programme execution. notification records provider acceptance or failure, with event resolved for Feishu recovery or cancel for Pushover cancellation. Acknowledgement is separate. screenshot is what a location's browser saw of the alert's page: type failure or success, text the location and why the check failed, url its image."
+                enum: [started, notified, buzzed, pushover, notification, acknowledged, note, silenced, silence_ended, agent, agent_run, change, session, command, heartbeat, screenshot, monitor, probe_now, resolved]
+                description: "agent records hook delivery. agent_run records external programme execution. notification records provider acceptance or failure, with event resolved for Feishu recovery or cancel for Pushover cancellation. Acknowledgement is separate. screenshot is what a location's browser saw of the alert's page: type failure or success, text the location and why the check failed, url its image. monitor is a change of state of the alert's monitor (its monitor label), with the fields TimelineEvent gives it: result the state it took (up, down, pending, degraded, maintenance, paused), type the one it left, target_name, failure_reason, locations and location_names."
               by: {type: string}
               via: {type: string}
               text: {type: string}
@@ -806,11 +806,11 @@ components:
               id: {type: string}
               until: {type: string, format: date-time}
               event: {type: string, enum: [firing, resolved, cancel]}
-              result: {type: string, enum: [pending, ok, failed, running, succeeded, timed_out, not_started]}
+              result: {type: string, enum: [pending, ok, failed, running, succeeded, timed_out, not_started, up, down, degraded, maintenance, paused, unknown], description: "A notification's or an agent call's outcome; on a monitor's change of state, the state it took"}
               exit: {type: integer}
               url: {type: string, description: "A change's link, the signed link to a session's page where people replay it, or a screenshot's image"}
               related: {type: string, enum: [service, machine, agent]}
-              phase: {type: string, enum: [before, during, after], description: "On changes, sessions, commands and heartbeats: before the group started, while it fired, or after it resolved"}
+              phase: {type: string, enum: [before, during, after], description: "On changes, sessions, commands, heartbeats, screenshots and the monitor's changes of state: before the group started, while it fired, or after it resolved"}
               probes:
                 type: array
                 description: On-demand results per target and expected location
