@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -312,7 +313,7 @@ func applySeed(c *Config, s Seed) {
 		c.SSH.PublicAddress = s.SSHPublicAddress
 	}
 	if len(s.TrustedProxies) > 0 {
-		c.TrustedProxies = slicesCloneStrings(s.TrustedProxies)
+		c.TrustedProxies = slices.Clone(s.TrustedProxies)
 	}
 	if s.Language == "zh" || s.Language == "en" {
 		c.Language = s.Language
@@ -322,25 +323,12 @@ func applySeed(c *Config, s Seed) {
 	}
 }
 
-func slicesClone[T any](in []T) []T {
-	if in == nil {
-		return nil
-	}
-	out := make([]T, len(in))
-	copy(out, in)
-	return out
-}
-
-func slicesCloneStrings(in []string) []string {
-	return slicesClone(in)
-}
-
 func stripRuntime(c Config) Config {
 	c.Secrets = Secrets{}
 	c.Location = nil
 	c.Proxies = nil
 	c.OnCallByID = nil
-	c.Agents = slicesClone(c.Agents)
+	c.Agents = slices.Clone(c.Agents)
 	for i := range c.Agents {
 		c.Agents[i].Secret = ""
 		c.Agents[i].Headers = nil
@@ -354,13 +342,13 @@ func stripRuntime(c Config) Config {
 		}
 		c.Escalation = esc
 	}
-	c.TrustedProxies = slicesCloneStrings(c.TrustedProxies)
-	c.SSH.SourceAddresses = slicesCloneStrings(c.SSH.SourceAddresses)
-	c.Credentials.AllowedHosts = slicesCloneStrings(c.Credentials.AllowedHosts)
-	c.Feishu.OnCall = slicesClone(c.Feishu.OnCall)
-	c.Routing.GroupBy = slicesCloneStrings(c.Routing.GroupBy)
-	c.Routing.Routes = slicesClone(c.Routing.Routes)
-	c.Routing.Inhibit = slicesClone(c.Routing.Inhibit)
+	c.TrustedProxies = slices.Clone(c.TrustedProxies)
+	c.SSH.SourceAddresses = slices.Clone(c.SSH.SourceAddresses)
+	c.Credentials.AllowedHosts = slices.Clone(c.Credentials.AllowedHosts)
+	c.Feishu.OnCall = slices.Clone(c.Feishu.OnCall)
+	c.Routing.GroupBy = slices.Clone(c.Routing.GroupBy)
+	c.Routing.Routes = slices.Clone(c.Routing.Routes)
+	c.Routing.Inhibit = slices.Clone(c.Routing.Inhibit)
 	return c
 }
 
@@ -435,7 +423,7 @@ func (m *Manager) Reload() error {
 	m.raw = savedCfg
 	m.cfg = compiled
 	m.sec = sec
-	hooks := slicesClone(m.hooks)
+	hooks := slices.Clone(m.hooks)
 	m.mu.Unlock()
 	for _, fn := range hooks {
 		fn(compiled)
@@ -558,7 +546,7 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 	m.cfg = compiled
 	m.sec = nextSec
 	view := m.viewLocked()
-	hooks := slicesClone(m.hooks)
+	hooks := slices.Clone(m.hooks)
 	m.mu.Unlock()
 
 	for _, fn := range hooks {
