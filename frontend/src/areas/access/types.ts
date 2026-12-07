@@ -148,6 +148,10 @@ export type Machine = {
 
 export type MachineList = { machines: Machine[]; ssh_config?: string; known_hosts?: string }
 
+// An account template: a machine account described once, to add to many machines; its machines are
+// those with an account of its name.
+export type AccountTemplate = { name: string; note?: string; created: string; created_by?: string; updated?: string; updated_by?: string; machines: string[] }
+
 // GET /api/v1/ssh: whether the SSH channel is on and whether the pause switch is thrown.
 export type SSHState = { enabled: boolean; paused?: boolean; paused_since?: string; address?: string }
 

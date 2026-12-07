@@ -14,7 +14,8 @@ import (
 
 // MachinesChange is one change to several machines at once, as the console's machine list makes it for
 // the machines chosen: groups to put them in or take them out of, labels to set or remove, accounts to
-// add or take away, a note to give them all (empty clears theirs), or Remove to remove them.
+// add (an account template's among them) or take away, a note to give them all (empty clears theirs),
+// or Remove to remove them.
 type MachinesChange struct {
 	Machines       []string               `json:"machines" jsonschema:"the machines, by name"`
 	AddGroups      []string               `json:"add_groups,omitempty" jsonschema:"machine group IDs to put them in"`
@@ -24,6 +25,7 @@ type MachinesChange struct {
 	AddAccounts    []store.MachineAccount `json:"add_accounts,omitempty" jsonschema:"accounts to give them, each with a note on what it may do; an account a machine has already stays as it is"`
 	RemoveAccounts []string               `json:"remove_accounts,omitempty" jsonschema:"account names to take away; a machine keeps at least one, and when its default goes the first left is the default"`
 	Note           *string                `json:"note,omitempty" jsonschema:"a note to give each of them in place of theirs; empty clears it"`
+	Template       string                 `json:"template,omitempty" jsonschema:"an account template's name: give them its account with its note, as add_accounts does"`
 	Remove         bool                   `json:"remove,omitempty" jsonschema:"remove them instead"`
 }
 
@@ -50,6 +52,13 @@ func (g *Gate) ChangeMachines(ctx context.Context, who Actor, c MachinesChange) 
 		return nil, ErrDisabled
 	}
 	names := slices.Compact(slices.Sorted(slices.Values(c.Machines)))
+	if c.Template != "" {
+		t, ok := g.d.Store.AccountTemplate(c.Template)
+		if !ok {
+			return nil, fmt.Errorf("%w %q", ErrNoTemplate, c.Template)
+		}
+		c.AddAccounts = append(slices.Clone(c.AddAccounts), t.Account())
+	}
 	edits := len(c.AddGroups) + len(c.RemoveGroups) + len(c.SetLabels) + len(c.RemoveLabels) + len(c.AddAccounts) + len(c.RemoveAccounts)
 	if c.Note != nil {
 		edits++
@@ -94,6 +103,12 @@ func (g *Gate) ChangeMachines(ctx context.Context, who Actor, c MachinesChange) 
 	if len(done) > 0 {
 		g.Recheck() // what was open on a machine removed, or by whoever a group, label or account no longer lets in, closes
 		list := strings.Join(done, ", ")
+		if c.Template != "" { // each machine's change is on record; this says which template they came from
+			if err := g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "account_template_apply", Target: "account_template:" + c.Template,
+				Detail: fmt.Sprintf("added to %d machines: %s", len(done), list)}); err != nil {
+				g.d.Log.Warn("an account template's use was not audited; each machine's change is", "template", c.Template, "err", err)
+			}
+		}
 		switch {
 		case c.Remove && len(done) == 1:
 			g.post(ctx, i18n.T(g.lang(), "%s removed machine %s", who.Name, list))

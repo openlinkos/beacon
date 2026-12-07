@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-26aab176
+sourceHash: sha256-d728c29e
 ---
 
 # 运维控制台
@@ -59,7 +59,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 先在**概览**查看需要处理的事项。侧栏里每个页面只管一类东西，并以它命名；一样东西能做的事都在它自己的页面里（网页终端在机器里，Agent 的令牌在 Agent 里）。侧栏的分组：
 
 - **监控**：**监控项**、**告警**（已恢复的告警是它的视图）、**静默规则**、**状态页**、**计划维护**、**检测点**和**通知渠道**。
-- **机器**：**机器**、**终端**、**Kubernetes 集群**、**作业**和**授权规则**。
+- **机器**：**机器**、**终端**、**Kubernetes 集群**、**作业**、**授权规则**和**账号模板**。
 - **密码库**：**条目**、**集合**、**Send**、**紧急访问**、**工具**（生成器、导入和导出）和**安全报告**。
 - **审计**：**时间线**（[还原发生了什么](reconstruct.md)）、**会话**、**命令记录**、**文件传输**、**登录日志**、**审计日志**和**变更记录**。
 - **管理**：**成员**、**用户组**、**Agent**、**令牌**、**设置**，以及 **MCP** 和 **API**，即 Agent 和程序怎么连到 Beacon。
@@ -78,7 +78,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/maintenance` | 维护：一次性、直到手动结束、每隔若干天、每周、每月或按 cron |
 | `/workspace/locations`、`/workspace/locations/{id}` | 检测点，带区域、网络和各自现在有多少监控项失败；可以添加、修改和删除，并签发它的检测点令牌 |
 | `/workspace/notifications`、`/workspace/notifications/{id}` | 通知渠道，各带服务商的设置和**发送测试** |
-| `/workspace/machines`、`/workspace/machines/{name}` | 按分组树排列的机器，带标签、账号、连接状态、连通性（最近一次 SSH 检查的结果，Beacon 大约每五分钟检查一次）和最近会话；在表格里勾选多台，可以一次检测、各开一个终端标签页、放入或移出分组、添加或去掉标签，或者移除；机器的抽屉里有谁能访问它、**检测 SSH**、**打开终端**、给你自己的 `ssh` 用的配置、机器需要的设置和设置历史（[机器和访问](machines.md)）。星标标出你收藏的机器，**收藏**把它们放在这棵树和终端的树的最前面（`PUT /api/v1/machines/{name}/favourite`） |
+| `/workspace/machines`、`/workspace/machines/{name}` | 按分组树排列的机器，带标签、账号、连接状态、连通性（最近一次 SSH 检查的结果，Beacon 大约每五分钟检查一次）和最近会话；在表格里勾选多台，可以一次检测、各开一个终端标签页、放入或移出分组、添加或去掉标签或账号、设置或清空备注，或者移除；机器的抽屉里有谁能访问它、**检测 SSH**、**打开终端**、给你自己的 `ssh` 用的配置、机器需要的设置和设置历史（[机器和访问](machines.md)）。星标标出你收藏的机器，**收藏**把它们放在这棵树和终端的树的最前面（`PUT /api/v1/machines/{name}/favourite`） |
 | `/workspace/terminal` | 网页终端：左边是你能访问的机器树，每个会话一个标签，可选登录账号，还有基于 SFTP 的文件管理（`?machine=` 直接打开某台机器）。**文件**以标签页的账号浏览机器：一次上传多个文件（选择或拖进来），每个都显示进度并可**取消**（取消前已传上去的部分会留在机器上）；下载文件，或把一个目录下载为一个 `.tar.gz` 压缩包，由 Beacon 在同一个 SFTP 会话上流式打包，包里的每个文件都记为一次下载；打开不超过 1 MiB 的文本文件编辑并保存；新建目录；在每行的 **…** 菜单里重命名、移到其他目录、修改权限（八进制，如 `755`），以及删除文件，或者在说明其中有多少项之后删除目录及其中的全部内容（最多 10,000 项；更大的目录树请在 shell 里处理）。每一项都是一条文件传输记录（删除的目录记为其中每个文件的 `remove` 和每个目录的 `rmdir`），保存的文件保留差异；以某个账号在一台机器上打开的文件管理是一个 SFTP 会话，在你关闭它、五分钟内没有任何操作，或你的访问权限结束时结束。标签页前面的按钮可以隐藏机器树，腾出空间；在手机上打开标签页后它会自动隐藏；中键点击可以关闭标签页；Alt+Shift+← 和 → 切换到前一个和后一个标签页，Alt+Shift+1 到 9 跳到对应位置的标签页，终端占着键盘时也一样。标签页的会话结束时，标签页会说明，在里面按 Enter 或点**重新连接**会打开一个新会话。工具栏上留着**查找**、字号、**重新连接**、**文件**和**共享**，其余的在 **…** 菜单里：**粘贴**；**复制标签页**，以同一账号在同一台机器上开一个新会话；**重命名标签页**；**全屏**，终端和它的标签页铺满屏幕，按 Esc 退出；**并排**，同时显示两个标签页；**在所有标签页输入**，把你输入的内容发到每个打开的会话，上方有横幅提示，每个会话各自检查、各自记录；**用自己的客户端连接**；以及**终端外观**，选择字号、字体（控制台的等宽字体、JetBrains Mono、Fira Code、Source Code Pro、Cascadia Mono、Menlo、Consolas 或 DejaVu Sans Mono，需已安装）和主题（跟随控制台的浅色或深色，或深色、浅色、Solarized 深色、Solarized 浅色、高对比度），以及**选中即复制，右键粘贴**，和 PuTTY 一样（默认关闭；浏览器会询问一次是否允许 Beacon 读取剪贴板，在没有 https 的地址上不能读取）：每个标签页立即生效，并保存在你的账号里，在你登录的每个浏览器上都一样（`PUT /api/v1/me/preferences`）。**共享**把标签页的会话共享给某个人或做成链接，用于观看或观看并输入，旁边的按钮列出谁加入了，可以移除对方或结束共享（[会话、命令和传输](machines.md#sessions)）。Telnet 设备和其他机器一样在标签页里打开，标着 **Telnet**，没有账号可选，也没有文件管理：Beacon 用它保存的登录信息登录（在机器抽屉的**设备登录信息**里设置），否则由你在它的提示符处登录（[Telnet 设备](machines.md#telnet-devices)） |
 | `/workspace/clusters` | Kubernetes 集群：由 Beacon 保管凭据的集群，显示服务器和凭据类型（从不显示凭据的值）；添加、修改、检查和移除集群，下载带有你自己的 `kubectl` 凭据的 kubeconfig，查看它最近的请求（[Kubernetes 集群](kubernetes.md)）。**打开**进入集群自己的页面 |
 | `/workspace/clusters/{name}/{kind}`、`/workspace/clusters/{name}/{kind}/{namespace}/{object}`、`/workspace/clusters/{name}/pods/{namespace}/{pod}/logs`、`/workspace/clusters/{name}/pods/{namespace}/{pod}/terminal` | 你能使用的集群，以你的身份经由 Beacon 的代理访问：按类型列出它的对象（命名空间、节点、事件、工作负载、Service、Ingress、ConfigMap 以及 Secret 的名称），按命名空间筛选、按名称搜索；对象的 YAML，可以以 JSON 编辑后应用、删除、伸缩或重启；Pod 的日志，可以持续跟随、搜索和下载；Pod 里的终端，会被记录成会话。每个请求都像 `kubectl` 的请求一样留在记录里（[在控制台里操作](kubernetes.md#console)） |
@@ -86,6 +86,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/jobs`、`/workspace/jobs/{id}` | 在多台机器上同时执行的命令，以及每台机器的输出和退出码；或者发送到多台机器同一路径的文件（[向多台机器发送文件](machines.md#send-a-file)） |
 | `/workspace/job-schedules` | 定时作业：每隔若干分钟或按 cron 在机器上运行的命令，每次运行都是一个作业，附最近的运行（[定时作业](machines.md#scheduled-jobs)） |
 | `/workspace/access-rules` | 谁能以哪些账号使用哪些机器，以及哪些 Kubernetes 集群 |
+| `/workspace/account-templates` | 账号模板：一个机器账号（名称和备注）只描述一次，列出有它的机器，并一次性添加到勾选的机器、某个分组或某个标签的机器，每台机器单独检查、单独记录（[账号模板](machines.md#account-templates)） |
 | `/workspace/sessions`、`/workspace/sessions/{id}`、`/workspace/sessions/{id}/live`、`/workspace/sessions/{id}/join/{share}` | 成员和 Agent 的 SSH 会话：在线的可以实时查看、共享或强制断开，结束的可以回放，带命令和文件传输（[见下](#the-sessions-page-and-its-replay)）；上方是**共享给我的**，还有加入后的共享会话；**导出 CSV** |
 | `/workspace/commands`、`/workspace/file-transfers` | 经 Beacon 执行的每条命令，以及谁、在哪台机器、退出码，还有经转发发出的每条 SQL 语句（**SQL 语句**）；每次上传和下载的文件；**导出 CSV** |
 | `/workspace/vault`、`/workspace/vault/items/{id}` | 密码库条目：筛选、可快速复制的列表和打开的条目（[密码库](vault.md#in-the-console)）；`/workspace/vault/collections`、`/sends`、`/emergency-access`、`/tools/generator`、`/tools/import`、`/tools/export` 和 `/reports` 是它的其他页面 |
