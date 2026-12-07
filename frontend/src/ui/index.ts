@@ -10,7 +10,7 @@ export { EmptyState, Field, Menu, Mono, PageHeader, SecretInput, SkeletonRows, S
 export { ExportCSV, saveFile } from './ExportCSV'
 export type { MenuItem, Tone } from './bits'
 export { HeartbeatBar } from './HeartbeatBar'
-export type { BeatStatus } from './HeartbeatBar'
+export type { Beat, BeatStatus } from './HeartbeatBar'
 export { Chart } from './Chart'
 export { Terminal } from './Terminal'
 export type { TerminalEvent, TerminalHandle, TerminalPerson, TerminalPod, TerminalProps, TerminalStatus } from './Terminal'
