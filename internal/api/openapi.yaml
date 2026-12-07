@@ -2268,6 +2268,7 @@ components:
         seq: {type: integer, description: "The order Beacon recorded it in among every monitor's changes, which breaks ties of at: a group's change comes after its monitor's that caused it"}
     MonitorStats:
       type: object
+      description: "Uptime is a share of time, 0 to 1: each check speaks for the time since the one before it from the same location (or since the push before it), at most an interval. checks_24h and down_checks_24h count the checks themselves"
       properties:
         uptime_24h: {type: number}
         uptime_7d: {type: number}
