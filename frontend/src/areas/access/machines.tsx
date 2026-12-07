@@ -258,10 +258,13 @@ export function MachinesPage({ selected }: { selected?: string }) {
   }
   // removeAll removes the machines chosen, each checked and recorded as its own, after a confirmation.
   function removeAll(chosen: Machine[], clear: () => void) {
+    const one = chosen.length === 1
     confirm({
-      title: t('Remove {count} machines?', { count: chosen.length }),
-      consequence: t('Beacon forgets them and closes what is open on them; their sessions stay on record. A core machine is removed only by an owner, and a gateway other machines go through stays.'),
-      confirmLabel: t('Remove machines'),
+      title: one ? t('Remove the machine {name}?', { name: chosen[0].name }) : t('Remove {count} machines?', { count: chosen.length }),
+      consequence: one
+        ? t('Beacon forgets it and closes what is open on it; its sessions stay on record. Remove Beacon\'s certificate authority from the machine as well, so that nobody can add it again and reach it.')
+        : t('Beacon forgets them and closes what is open on them; their sessions stay on record. A core machine is removed only by an owner, and a gateway other machines go through stays.'),
+      confirmLabel: one ? t('Remove machine') : t('Remove machines'),
       run: async () => {
         const out = await api.post<{ results: MachineResult[] }>('/machines/bulk', { machines: chosen.map(m => m.name), remove: true })
         reportChange(t, out.results)
@@ -461,7 +464,8 @@ function reportChange(t: (s: string, v?: Record<string, string | number>) => str
   const failed = results.filter(r => !r.ok)
   const changed = results.filter(r => r.changed).length
   if (failed.length === 0) {
-    toast(t('{changed} of {count} machines changed; the others were already so.', { changed, count: results.length }))
+    toast(changed === results.length ? t('{count} machines changed', { count: changed })
+      : t('{changed} of {count} machines changed; the others were already so.', { changed, count: results.length }))
     return
   }
   toast(t('{failed} of {count} machines were not changed: {why}', { failed: failed.length, count: results.length,

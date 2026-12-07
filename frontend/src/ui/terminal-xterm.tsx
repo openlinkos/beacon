@@ -212,7 +212,8 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
     // With copy on select, what is selected goes to the clipboard, and a right click pastes, as PuTTY does;
     // the browser's own menu stays where the clipboard cannot be read (an address without https).
     const selected = t.onSelectionChange(() => {
-      if (copying.current && t.hasSelection()) void navigator.clipboard?.writeText(t.getSelection()).catch(() => undefined)
+      const text = copying.current ? t.getSelection() : ''
+      if (text) void navigator.clipboard?.writeText(text).catch(() => undefined)
     })
     const rightClick = (e: MouseEvent) => {
       if (!copying.current || readOnly.current || !navigator.clipboard?.readText) return
