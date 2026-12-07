@@ -242,7 +242,7 @@ func (e *Evaluator) Observe(results []Result) {
 			ms := l.LatencyMS
 			b.LatencyMS = &ms
 		}
-		s.addBeat(b)
+		s.addBeat(b, m.every())
 		e.dirty[m.ID] = true
 	}
 }
@@ -283,6 +283,14 @@ func (e *Evaluator) locations() map[string]string {
 	return e.d.Locations()
 }
 
+// every is the monitor's interval: the most time one of its checks speaks for.
+func (m *Monitor) every() time.Duration {
+	if m.Interval <= 0 {
+		return DefaultInterval * time.Second
+	}
+	return time.Duration(m.Interval) * time.Second
+}
+
 // staleAfter is how long a location's last result counts.
 func (m *Monitor) staleAfter() time.Duration {
 	return max(3*time.Duration(m.RetryEvery())*time.Second, time.Duration(m.Interval)*time.Second+2*time.Minute)
@@ -317,7 +325,7 @@ func (e *Evaluator) observePush(m Monitor, s *state, r Result, now time.Time) {
 		v := l.LatencyMS
 		b.LatencyMS = &v
 	}
-	s.addBeat(b)
+	s.addBeat(b, m.every())
 	e.dirty[m.ID] = true
 }
 
@@ -476,7 +484,7 @@ func (e *Evaluator) Tick() {
 		beat := s.Status != before && (m.Type == TypeGroup || s.Status == StatusPaused || s.Status == StatusMaintenance) ||
 			m.groupBeatDue(s, now)
 		if beat {
-			s.addBeat(Beat{At: now, Status: s.Status, OK: s.Status != StatusDown, Reason: s.Reason})
+			s.addBeat(Beat{At: now, Status: s.Status, OK: s.Status != StatusDown, Reason: s.Reason}, m.every())
 		}
 		if beat || missed || s.Status != before {
 			e.dirty[id] = true
@@ -517,7 +525,7 @@ func (e *Evaluator) missedBeats(m Monitor, s *state, now time.Time) bool {
 	}
 	at := last.Add(n * every)
 	status, _, _ := e.judgeState(m, s, at, nil)
-	s.addBeat(Beat{At: at, Status: status, Reason: "no_push"})
+	s.addBeat(Beat{At: at, Status: status, Reason: "no_push"}, every)
 	return true
 }
 

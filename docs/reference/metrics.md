@@ -41,7 +41,7 @@ On `/metrics` (job `beacon` in the reference scrape configuration):
 | `beacon_probe_now_missing_total` | `location` | Locations that did not answer one in time |
 | `beacon_monitor_status` | `monitor`, `type`, `state` | 1 for the state Beacon judged each monitor to be in (`up`, `down`, `degraded`, `pending`, `maintenance`, `paused`, `unknown`), 0 for the others: `beacon_monitor_status{state="down"} == 1` lists what is down |
 | `beacon_monitor_response_seconds` | `monitor`, `type` | The response time of each monitor's latest passing check |
-| `beacon_monitor_uptime_ratio` | `monitor`, `type`, `window` | Each monitor's share of passing checks over `24h`, `7d`, `30d` and `1y`, as Beacon counted them |
+| `beacon_monitor_uptime_ratio` | `monitor`, `type`, `window` | Each monitor's share of time up over `24h`, `7d`, `30d` and `1y`, as Beacon counted its checks, each for the time since the one before it, at most an interval |
 | `beacon_monitor_cert_expiry_timestamp_seconds` | `monitor`, `type` | When the certificate a monitor's checks saw expires |
 | `beacon_monitor_domain_expiry_timestamp_seconds` | `monitor`, `type` | When the domain a monitor's checks looked up expires |
 | `beacon_expected_location` | `location`, `region`, `network` | 1 for every location that should report now: gone silent is a rule away |

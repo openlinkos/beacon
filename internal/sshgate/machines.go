@@ -147,6 +147,9 @@ type Machines struct {
 	// AnsibleInventory is an Ansible inventory of Machines, when MCP's list_machines is asked for one
 	// (ansible.go; the API answers it at /api/v1/machines?format=ansible).
 	AnsibleInventory string `json:"ansible_inventory,omitempty"`
+	// Users are the users on the machine MCP's list_machines names in users (users.go; the API reads
+	// them at /api/v1/machines/{name}/users).
+	Users *MachineUsers `json:"users,omitempty"`
 }
 
 func fingerprint(authorized string) string {
