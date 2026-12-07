@@ -1,9 +1,13 @@
 package sshgate
 
 import (
+	"errors"
 	"net"
+	"slices"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -77,7 +81,7 @@ func TestScheduledConnectivity(t *testing.T) {
 
 	// someone's Check SSH keeps its outcome too
 	time.Sleep(time.Millisecond)
-	if _, err := e.g.CheckSSH(t.Context(), Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}, "box", ""); err != nil {
+	if _, err := e.g.CheckSSH(t.Context(), Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}, "box", "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := connectivity(t, e)["box"]; got == nil || !got.CheckedAt.After(checked) || got.Status != SSHCheckReady {
@@ -97,6 +101,137 @@ func TestScheduledConnectivity(t *testing.T) {
 	}
 	if _, ok := e.st.MachineConnectivity()["box"]; ok {
 		t.Error("a machine removed kept its connectivity")
+	}
+}
+
+// TestConnectivityByAccount checks connectivity account by account: Beacon's own checks sign in as each
+// machine's default account unless the setting says all; Check SSH checks the account asked for, or each
+// the caller may use; each account keeps its last outcome, and its history in runs of the same outcome;
+// the machine's is its default account's.
+func TestConnectivityByAccount(t *testing.T) {
+	e := setup(t)
+	refuseOps := true
+	tg := newTargetWith(t, e.g.d.CA.PublicKey(), func(cfg *ssh.ServerConfig) {
+		accept := cfg.PublicKeyCallback
+		cfg.PublicKeyCallback = func(c ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
+			if c.User() == "ops" && refuseOps {
+				return nil, errors.New("no such user")
+			}
+			return accept(c, k)
+		}
+	}, signer(t))
+	two := store.Machine{Name: "two", Address: tg.addr, User: "beacon", HostKey: authorized(tg.hostKey), Added: time.Now(),
+		Accounts: []store.MachineAccount{{Name: "beacon"}, {Name: "deploy"}, {Name: "ops", Note: "on call"}}}
+	if err := e.st.PutMachine(two); err != nil {
+		t.Fatal(err)
+	}
+	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
+	signIns := func() int {
+		tg.mu.Lock()
+		defer tg.mu.Unlock()
+		return len(tg.keyIDs)
+	}
+	accounts := func() map[string]AccountView {
+		d, err := e.g.Detail(who, "two", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]AccountView{}
+		for _, a := range d.Machine.Accounts {
+			out[a.Name] = a
+		}
+		if c := d.Machine.Connectivity; c == nil || c.Account != "beacon" {
+			t.Errorf("the machine's connectivity is its default account's: %+v", c)
+		}
+		return out
+	}
+
+	// by default, Beacon's own checks sign in as the default account alone
+	e.g.CheckConnectivity(t.Context())
+	if a := accounts(); signIns() != 1 || a["beacon"].Connectivity == nil || a["beacon"].Connectivity.Status != SSHCheckReady ||
+		a["deploy"].Connectivity != nil || a["ops"].Connectivity != nil {
+		t.Fatalf("the default account checked: %d sign-ins, %+v", signIns(), a)
+	}
+	// all: each account, one after another
+	e.g.SetConnectivityAccounts(true)
+	e.g.CheckConnectivity(t.Context())
+	e.g.SetConnectivityAccounts(false)
+	a := accounts()
+	if signIns() != 3 || a["deploy"].Connectivity.Status != SSHCheckReady || a["ops"].Connectivity.Status != SSHCheckAuthenticationIncomplete {
+		t.Fatalf("each account checked: %d sign-ins, %+v", signIns(), a)
+	}
+
+	// Check SSH as an account, and as each
+	c, err := e.g.CheckSSH(t.Context(), who, "two", "", "ops")
+	if err != nil || c.Account != "ops" || c.Status != SSHCheckAuthenticationIncomplete {
+		t.Fatalf("Check SSH as ops: %+v %v", c, err)
+	}
+	if _, err := e.g.CheckSSH(t.Context(), who, "two", "", "nobody"); !errors.Is(err, ErrDenied) {
+		t.Errorf("an account the machine has not: %v", err)
+	}
+	refuseOps = false
+	c, err = e.g.CheckSSHAccounts(t.Context(), who, "two")
+	if err != nil || c.Account != "beacon" || c.Status != SSHCheckReady || len(c.Accounts) != 3 || c.Accounts[2].Account != "ops" || c.Accounts[2].Status != SSHCheckReady {
+		t.Fatalf("Check SSH as each account: %+v %v", c, err)
+	}
+	audit := e.st.AuditLog(6)
+	if len(audit) != 6 || audit[0].Detail != c.Accounts[2].ID+" ready as ops" || audit[5].Detail != c.Accounts[0].ID+" started as beacon" {
+		t.Errorf("each account's check audited: %+v", audit)
+	}
+
+	// each account's history: runs of the same outcome, oldest first
+	a = accounts()
+	ops := a["ops"].History
+	if len(ops) != 2 || ops[0].Status != string(SSHCheckAuthenticationIncomplete) || ops[0].Checks != 2 || ops[1].Status != string(SSHCheckReady) ||
+		ops[1].Checks != 1 || !ops[1].From.Equal(ops[1].To) || ops[0].To.After(ops[1].From) {
+		t.Errorf("ops's history: %+v", ops)
+	}
+	if b := a["beacon"].History; len(b) != 1 || b[0].Checks != 3 {
+		t.Errorf("beacon's history: %+v", b)
+	}
+	if l, err := e.g.List(who, ""); err != nil || l.Machines[slices.IndexFunc(l.Machines, func(v MachineView) bool { return v.Name == "two" })].Accounts[2].History != nil {
+		t.Error("the list carries the history, which is the machine's page's")
+	}
+
+	// an account taken away takes its history with it at the next check
+	if _, _, err := e.g.patchMachine(Actor{Name: "ada", Via: "cli"}, "two", MachineUpdate{Accounts: &[]store.MachineAccount{{Name: "beacon"}, {Name: "deploy"}}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	e.g.CheckConnectivity(t.Context())
+	if _, ok := e.st.MachineConnectivity()["two"].Accounts["ops"]; ok {
+		t.Error("an account taken away kept its history")
+	}
+}
+
+// TestConnectivityHistoryBounds: an account's history keeps at most store.ConnectivityRuns runs, and
+// none that ended more than store.ConnectivityKeep ago but its last.
+func TestConnectivityHistoryBounds(t *testing.T) {
+	e := setup(t)
+	m, _ := e.st.Machine("box")
+	at := time.Now().Add(-40 * 24 * time.Hour)
+	for i := range store.ConnectivityRuns + 10 {
+		status := "ready"
+		if i%2 == 1 {
+			status = "unreachable"
+		}
+		if _, _, err := e.st.SetMachineConnectivity("box", m.Registration(), "beacon", status, at.Add(time.Duration(i)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if runs := e.st.MachineConnectivity()["box"].Accounts["beacon"]; len(runs) != store.ConnectivityRuns {
+		t.Errorf("runs kept: %d", len(runs))
+	}
+	if _, _, err := e.st.SetMachineConnectivity("box", m.Registration(), "beacon", "timed_out", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if runs := e.st.MachineConnectivity()["box"].Accounts["beacon"]; len(runs) != 1 || runs[0].Status != "timed_out" {
+		t.Errorf("runs over 30 days old kept: %+v", runs)
+	}
+	if _, _, err := e.st.SetMachineConnectivity("box", "another-registration", "beacon", "ready", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if runs := e.st.MachineConnectivity()["box"].Accounts["beacon"]; len(runs) != 1 || runs[0].Status != "timed_out" {
+		t.Errorf("a check of an enrolment no longer there kept: %+v", runs)
 	}
 }
 

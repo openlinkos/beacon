@@ -926,11 +926,22 @@ components:
         connected: {type: boolean, description: Whether the connector is connected right now; only on connector machines}
         connected_since: {type: string, format: date-time}
         connectivity:
-          type: object
-          description: "Its last check of SSH (a Telnet device's: whether it answered), by Beacon every five minutes or so, or by someone's Check SSH; left out until it is first checked. Opens no session"
-          properties:
-            status: {type: string, description: "ready, or where the check stopped, as POST /machines/{name}/check answers"}
-            checked_at: {type: string, format: date-time}
+          $ref: "#/components/schemas/Connectivity"
+          description: "Its last check of SSH (a Telnet device's: whether it answered), by Beacon every five minutes or so, or by someone's Check SSH: its default account's, or its latest of any account until the default is checked; left out until it is first checked. Opens no session"
+    Connectivity:
+      type: object
+      properties:
+        status: {type: string, description: "ready, or where the check stopped, as POST /machines/{name}/check answers"}
+        checked_at: {type: string, format: date-time}
+        account: {type: string, description: The account the check signed in as}
+    ConnectivityRun:
+      type: object
+      description: Checks of one account in a row with the same outcome
+      properties:
+        status: {type: string}
+        from: {type: string, format: date-time, description: The first check's time}
+        to: {type: string, format: date-time, description: The last check's time}
+        checks: {type: integer}
     MachineHistory:
       type: object
       required: [version, revisions]
@@ -984,6 +995,11 @@ components:
         login_prompt: {type: string, description: "The login prompt Beacon waits for, when not the default"}
         password_prompt: {type: string, description: "The password prompt Beacon waits for, when not the default"}
         shell_prompt: {type: string, description: "The shell prompt Beacon waits for, when not the default"}
+        connectivity: {$ref: "#/components/schemas/Connectivity", description: "Its last check of SSH; left out until it is first checked"}
+        connectivity_history:
+          type: array
+          items: {$ref: "#/components/schemas/ConnectivityRun"}
+          description: "On GET /machines/{name} only: its checks in runs of the same outcome, oldest first; at most 50 runs, and none that ended more than 30 days ago but the last"
     AccountGrant:
       type: object
       description: An account on a machine that its subject may use it as
@@ -1649,6 +1665,7 @@ components:
       properties:
         check_id: {type: string, description: Identifier recorded in the machine_ssh_check audit entries.}
         machine: {type: string}
+        account: {type: string, description: The account the check signed in as}
         route: {type: string, enum: [direct, connector, gateway]}
         gateway: {type: string, description: The machine's gateway, on the gateway route}
         status:
@@ -1656,6 +1673,7 @@ components:
           enum: [ready, connector_disconnected, connector_busy, connector_forward_failed, gateway_unreachable, gateway_host_key_mismatch, gateway_refused, gateway_forward_failed, unreachable, host_key_unavailable, host_key_mismatch, handshake_failed, authentication_incomplete, authentication_skipped, timed_out, telnet_silent, telnet_closed]
           description: "Only ready means the machine presented its pinned host key and accepted Beacon's certificate. Through a gateway, gateway_unreachable, gateway_host_key_mismatch and gateway_refused stop at the gateway (it could not be reached, showed another host key than the one pinned, or refused Beacon's certificate), and gateway_forward_failed at its way on to the machine's address (its sshd refused to forward, or nothing answered there). On a Telnet device, Beacon opens the connection, reads the first bytes and sends nothing: ready means the device answered (a banner or its options), telnet_silent that it took the connection but sent nothing within 5 seconds, telnet_closed that it closed it at once, unreachable that the connection failed. Nothing verifies which device answered."
         checked_at: {type: string, format: date-time}
+        accounts: {type: array, items: {$ref: "#/components/schemas/SSHCheck"}, description: "With all: each account's check, this one's first"}
     SearchResult:
       type: object
       required: [machine, directory, matches, limited, session]
@@ -5356,9 +5374,11 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Check an enrolled machine's SSH handshake
-      description: "Scope: machines:ssh, with access to this machine (not to its gateway). Uses the registered route and pinned host key: through a gateway, the gateway's hop first, with Beacon's own certificate for it. Attempts certificate authentication without opening a machine session. On a Telnet device, opens the TCP connection on the same route, reads the device's first bytes and closes it (Check connection in the console)."
+      description: "Scope: machines:ssh, with access to this machine (not to its gateway). Uses the registered route and pinned host key: through a gateway, the gateway's hop first, with Beacon's own certificate for it. Attempts certificate authentication as an account without opening a machine session: the one named, the default the caller may use, or with all each the caller may use, one after another (a sign-in each in the machine's sshd log). Each check is kept as its account's connectivity, with its history. On a Telnet device, opens the TCP connection on the same route, reads the device's first bytes and closes it (Check connection in the console), once whatever the account."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
+        - {name: account, in: query, schema: {type: string}, description: "The account to check as; none: the default the caller may use. access.denied for one the machine has not, or the caller may not use"}
+        - {name: all, in: query, schema: {type: boolean}, description: "Check as each account the caller may use; the answer is the default's, with each in accounts. Not with account"}
       responses:
         "200":
           description: The handshake observation, including when it fails to verify readiness

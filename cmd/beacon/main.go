@@ -717,6 +717,7 @@ func serve(args []string, stderr io.Writer) int {
 		}
 		if gate != nil {
 			gate.SetConnectivityEvery(next.SSH.ConnectivityEvery())
+			gate.SetConnectivityAccounts(next.SSH.ConnectivityAll())
 			var gbot *notify.GroupBot
 			if nbot != nil {
 				gbot = nbot
