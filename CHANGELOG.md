@@ -19,6 +19,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- A change made to one machine from the bar on **Machines** said "1 machines changed"; it names the machine. In Chinese, an account was 账户 in some places and 账号 in others; it is 账号 throughout the bastion.
 - The OAuth consent page took a form sent from another site's page as long as it carried the sign-in's CSRF secret and the browser sent no `Sec-Fetch-Site`; it checks the form's `Origin` too, as the API does.
 - A webhook hook's secret generated on **Settings › Alerting** stayed on the clipboard once copied; it is cleared after 30 seconds, as every other secret copied in the console is.
 
