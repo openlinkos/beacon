@@ -199,11 +199,14 @@ func (s *Service) Notify(t bridge.Transition) {
 	}
 }
 
-// Run delivers what is due and sends reminders, until ctx ends. The leading instance runs it.
+// Run delivers what is due, sends reminders and receives the presses of the buttons on alert messages
+// (actions.go), until ctx ends. The leading instance runs it.
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
+	defer s.stopListening()
 	for {
+		s.listen(ctx)
 		s.Deliver(ctx)
 		s.remind()
 		select {
@@ -252,6 +255,9 @@ func (s *Service) Deliver(ctx context.Context) {
 		}
 		var m Message
 		_ = json.Unmarshal(n.Body, &m)
+		if channelActionsOn(c) && s.d.Bridge != nil && (m.Event == "firing" || m.Event == "reminder") {
+			m.Buttons = s.d.Bridge.ChatButtons(m.Alert, m.Episode) // as the alert is now
+		}
 		sec, err := s.unseal(c)
 		if err == nil {
 			sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
