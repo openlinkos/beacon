@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7e401507
+sourceHash: sha256-64e8fdde
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 58 | 8 | 1 | 1 |
 | JumpServer | 41 | 3 | 5 | 11 |
-| Vaultwarden 和 Bitwarden | 46 | 6 | 5 | 2 |
+| Vaultwarden 和 Bitwarden | 46 | 7 | 5 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet、Kubernetes API 和五种数据库（PostgreSQL、MySQL、SQL Server、MongoDB、Redis）以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -305,6 +305,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | --- | --- | --- |
 | 文本 Send：在浏览器里加密，可设密码、查看次数上限、过期和删除日期，可隐藏发送人 | 是 | [Send](../guide/vault.md#send) |
 | 文件 Send | 是 | 和文本一样在浏览器中加密，最大 100 MiB，所有者可以放宽（[Send](../guide/vault.md#send)） |
+| 编辑 Send，再次复制它的链接 | 部分 | 设置可以修改而不动内容；链接只能在创建它的浏览器里再次复制，那个浏览器用自己的密钥包裹保存 Send 的密钥，因为 Beacon 没有一把属于此人、服务器又读不到的密钥（[Send](../guide/vault.md#send)） |
 | 紧急访问：有等待期，可批准或拒绝 | 是 | 授权人通过告警群聊、密码库上方的提示和邮件得知（[紧急访问](../guide/vault.md#emergency-access)） |
 | 紧急接管 | 部分 | 把授权人的个人条目移给联系人；不移交账号本身（[紧急访问](../guide/vault.md#emergency-access)） |
 | 附件，有大小上限 | 是 | 在服务器上加密（[附件](../guide/vault.md#attachments)） |
@@ -384,7 +385,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
-- 部分：角色（没有自定义角色）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
+- 部分：角色（没有自定义角色）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；再次复制 Send 的链接（只能在创建它的浏览器里）；导入（十六种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
 - 否：多个组织；YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库。
 
 ## 怎样核对 {#how-to-check}
