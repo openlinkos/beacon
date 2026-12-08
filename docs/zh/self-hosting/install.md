@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c2552459
+sourceHash: sha256-0187be77
 ---
 
 # 装在服务器上
@@ -213,14 +213,26 @@ claude mcp add --transport http --scope user beacon https://status.example.com/m
 claude mcp login beacon
 ```
 
-也可以在 Claude Code 里通过 `/mcp` 选择 `beacon` 完成登录。在 Beacon 的授权页选择**值班**预设，并选定 `edge-1`。请 Agent 调用 Beacon 的 `whoami`，然后通过 `run_command` 在 `edge-1` 上执行 `hostname`。在**会话**中打开回放，确认操作人显示为 `人 / Agent`。这项检查会用到 Beacon 的 SSH 通道，MCP 客户端无需登记 SSH 密钥。要让 Agent 直接使用 `ssh` 和 `scp`，请[登记独立的 Agent 密钥](../integrations/claude-code.md#connect-with-your-own-ssh-scp-and-rsync)。
+也可以在 Claude Code 里通过 `/mcp` 选择 `beacon` 完成登录。然后检查：
+
+1. **在 Beacon 的授权页**选择**值班**预设，并选定 `edge-1`。
+2. **请 Agent** 调用 Beacon 的 `whoami`，然后通过 `run_command` 在 `edge-1` 上执行 `hostname`。
+3. **打开回放**：在**会话**中打开，确认操作人显示为 `人 / Agent`。
+
+这项检查会用到 Beacon 的 SSH 通道，MCP 客户端无需登记 SSH 密钥。要让 Agent 直接使用 `ssh` 和 `scp`，请[登记独立的 Agent 密钥](../integrations/claude-code.md#connect-with-your-own-ssh-scp-and-rsync)。
 
 - 角色和邀请成员，见[邀请你的团队](../guide/people.md)。
 - Codex、其他客户端和用令牌的无头 Agent，见[接入](../integrations/index.md)。
 
 ## 5. 第一次演练 {#5-the-first-drill}
 
-**接入一个测试接收端。** 使用本指南新建的实例或独立测试实例。在控制台打开**通知渠道**，添加你的测试目的地：Slack、发往你自己的接收端并转发到测试群的带签名 JSON Webhook、Telegram，或 [Beacon 支持的其他种类](../guide/monitoring.md#channels)。把它设为默认渠道，这样没有指定渠道的 `drill` 监控也会送到它。点**测试**：消息必须出现在目的地。使用[飞书或 Lark 应用](../integrations/feishu.md)时，在**设置 › 告警**（或 `PATCH /api/v1/settings/alerting`）里配置它和测试群，并在**严重告警发往**里选**飞书应用**（`escalation.critical.channel: app`）。确保测试者能访问 `public_url`。
+**接入一个测试接收端。** 使用本指南新建的实例或独立测试实例。
+
+1. **添加目的地。** 在控制台打开**通知渠道**，添加你的测试目的地：Slack、发往你自己的接收端并转发到测试群的带签名 JSON Webhook、Telegram，或 [Beacon 支持的其他种类](../guide/monitoring.md#channels)。
+2. **把它设为默认渠道**，这样没有指定渠道的 `drill` 监控也会送到它。
+3. **测试一下。** 点**测试**：消息必须出现在目的地。
+
+使用[飞书或 Lark 应用](../integrations/feishu.md)时，在**设置 › 告警**（或 `PATCH /api/v1/settings/alerting`）里配置它和测试群，并在**严重告警发往**里选**飞书应用**（`escalation.critical.channel: app`）。确保测试者能访问 `public_url`。
 
 ### 在中心上准备第一次唤醒 {#prepare-a-first-wake-on-the-centre}
 
@@ -288,7 +300,11 @@ sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
   -hook reference-drill -chat notification_webhook
 ```
 
-`-chat` 指严重告警通知到人的群聊渠道（`escalation.critical.channel`）：飞书或 Lark 应用用 `app`，它的群机器人用 `webhook`，以及旧设置 `notification_webhook` 和 `slack`。检查会确认生效的签名钩子匹配 `drill` 的严重告警、只用于该测试服务，并且指定了你提供的回报方，也会核对严重告警的群聊渠道，没有配置时直接拒绝：如果测试目的地只是一个通知渠道，跳过这项检查，下面的演练会展示渠道收到的消息。下文的接收端健康检查和演练会验证连接、Agent 登录和实际通知送达。
+`-chat` 指严重告警通知到人的群聊渠道（`escalation.critical.channel`）：飞书或 Lark 应用用 `app`，它的群机器人用 `webhook`，以及旧设置 `notification_webhook` 和 `slack`。
+
+检查会确认生效的签名钩子匹配 `drill` 的严重告警、只用于该测试服务，并且指定了你提供的回报方。它也会核对严重告警的群聊渠道，没有配置时直接拒绝。如果测试目的地只是一个通知渠道，跳过这项检查，下面的演练会展示渠道收到的消息。
+
+下文的接收端健康检查和演练会验证连接、Agent 登录和实际通知送达。
 
 **只给被唤醒的 Agent 一项只读任务。** 内置 `drill` 检测的是 Beacon 自己的 HTTP 端点。第一次演练用独立的提示词明确指定已登记的测试机器。
 
@@ -362,7 +378,11 @@ sudo -u beacon-oncall -H env \
      -evaluationInterval=30s -rule.resendDelay=30s -disableAlertgroupLabel -external.url=http://localhost:17001
    ```
 
-5. **也从别处检查**（可选）。Beacon 从一开始就以自身的检测点 `beacon` 检测每个监控。要多一个地方，在控制台打开**检测点**，选**添加检测点**，再在它的抽屉里选**签发令牌**。在那台机器上把令牌存进文件，用它启动检测程序，并给出 Beacon 给机器用的地址（为此用 `-gateway-listen :17006` 启动 `beacon serve`，让它们连得上）。第一批结果到达时，它会记一条 `the gateway accepted the results`。
+5. **也从别处检查**（可选）。Beacon 从一开始就以自身的检测点 `beacon` 检测每个监控。要多一个地方：
+   - 在控制台打开**检测点**，选**添加检测点**，再在它的抽屉里选**签发令牌**；
+   - 在那台机器上把令牌存进文件，用它启动检测程序，并给出 Beacon 给机器用的地址（为此用 `-gateway-listen :17006` 启动 `beacon serve`，让它们连得上）。
+
+   第一批结果到达时，它会记一条 `the gateway accepted the results`。
 
    ```bash
    beacon-probe agent -gateway http://centre.example.com:17006 -token-file probe.token -state ./probe-state
