@@ -1,6 +1,14 @@
 # Reconstruct what happened
 
-When something goes wrong, a person or an agent finds out why from Beacon's record. Beacon does not stop anyone acting; it keeps what they did. Every session is recorded, every command, SQL statement, file transfer and Kubernetes request has a record, and the audit log keeps every change in a hash chain. This page puts those records back together: one timeline for any window, each command's output, what each file became, which agent run did what and why, and a bundle to hand to someone who was not there.
+When something goes wrong, a person or an agent finds out why from Beacon's record. Beacon does not stop anyone acting; it keeps what they did. Every session is recorded, every command, SQL statement, file transfer and Kubernetes request has a record, and the audit log keeps every change in a hash chain.
+
+This page puts those records back together:
+
+- one timeline for any window;
+- each command's output;
+- what each file became;
+- which agent run did what and why;
+- a bundle to hand to someone who was not there.
 
 What you need: a credential with `status:read` to see alerts, changes and the audit log, and `sessions:read` or `machines:ssh` to see what was done on machines. Each reader sees what the records' own pages show them, no more.
 
@@ -13,7 +21,13 @@ The timeline lists everything Beacon recorded in a window, in time order:
 - sessions on machines and in pods, each command and SQL statement, each file moved;
 - each request to a Kubernetes cluster, each use of the vault, sign-ins, and every other change on the audit log (machines, access rules, monitors, settings).
 
-In the console it is **Audit › Timeline**. Choose a window (the last hour by default, at most 7 days), and narrow it to some machines, a cluster, a person or an agent, an agent run, an alert, or some kinds. Events come grouped by the hour. Each says who did what, how, on what, and, when the actor said so, for which agent run and why. An entry of the audit log is called what it records, such as *Setup link made*, *Signed in to the console* or *Enrolled for the gateway*, with its action (`setup_link`, `console_sign_in`, `enroll`) under the pointer; the API gives the action as the event's `type`. A session or a command has **Replay**, which opens the session's recording at the command. A command has **Output**, a written file **Diff**: both open in place.
+In the console it is **Audit › Timeline**. Choose a window (the last hour by default, at most 7 days), and narrow it to some machines, a cluster, a person or an agent, an agent run, an alert, or some kinds.
+
+Events come grouped by the hour. Each says who did what, how, on what, and, when the actor said so, for which agent run and why.
+
+- An entry of the audit log is called what it records, such as *Setup link made*, *Signed in to the console* or *Enrolled for the gateway*, with its action (`setup_link`, `console_sign_in`, `enroll`) under the pointer. The API gives the action as the event's `type`.
+- A session or a command has **Replay**, which opens the session's recording at the command.
+- A command has **Output**, a written file **Diff**: both open in place.
 
 For scripts and agents it is `GET /api/v1/timeline`, and `get_timeline` over MCP:
 
@@ -28,7 +42,14 @@ A command is placed when its record was written, as it ended. A session that is 
 
 ## An alert's story {#an-alert}
 
-An alert's page, and `get_alert`, show its timeline: from 30 minutes before it started to now, or to 30 minutes after it resolved, with its monitor's changes of state (a group's, its members' too, each with the group it is in as `member_of`), the changes around it, the sessions on its machines and by the agents that acted on it, their shells' commands and its heartbeats. It is the same timeline narrowed to the alert (`alert=ID`), in pages: `timeline.next` in `get_alert` is the cursor for more. With `alert`, `GET /api/v1/timeline` and `get_timeline` add the file transfers, SQL statements and changes of settings on the alert's machines.
+An alert's page, and `get_alert`, show its timeline: from 30 minutes before it started to now, or to 30 minutes after it resolved. It holds:
+
+- its monitor's changes of state (a group's, its members' too, each with the group it is in as `member_of`);
+- the changes around it;
+- the sessions on its machines and by the agents that acted on it, and their shells' commands;
+- its heartbeats.
+
+It is the same timeline narrowed to the alert (`alert=ID`), in pages: `timeline.next` in `get_alert` is the cursor for more. With `alert`, `GET /api/v1/timeline` and `get_timeline` add the file transfers, SQL statements and changes of settings on the alert's machines.
 
 ## A command's output {#output}
 
@@ -108,7 +129,13 @@ The zip holds:
 - `audit/entries.json`: the audit entries as the hash chain keeps them, with their sequence numbers and hashes; `audit/chain.json`: every record from the first entry to the nearest signed checkpoint (or from the checkpoint to the last entry) by its hashes; `audit/checkpoint.json`: that checkpoint;
 - `MANIFEST.json`: who exported it and when, the filters, the SHA-256 of every file, and how to check them.
 
-To check a bundle, compare each file's SHA-256 with the manifest. Hash each audit entry again as the manifest says (a version mark, its sequence and time, and each field with its length, SHA-256) and compare it with `hash`; follow `prev_hash` through `audit/chain.json` to the checkpoint's `head`. An entry with fields you may not see is marked `redacted`: its hash can be followed, not computed. The checkpoint's signature is an HMAC with a key only Beacon holds: `beacon audit verify` on the host checks the whole chain and every signature.
+To check a bundle:
+
+1. **Compare each file's SHA-256** with the manifest.
+2. **Hash each audit entry again** as the manifest says (a version mark, its sequence and time, and each field with its length, SHA-256), and compare it with `hash`. An entry with fields you may not see is marked `redacted`: its hash can be followed, not computed.
+3. **Follow `prev_hash`** through `audit/chain.json` to the checkpoint's `head`.
+
+The checkpoint's signature is an HMAC with a key only Beacon holds: `beacon audit verify` on the host checks the whole chain and every signature.
 
 A bundle holds at most 20,000 events and 256 MiB of files. What does not fit is left out, and the manifest names it (`cut`, `cut_reasons`, `omitted`). It holds what you may see, as the timeline does. The export is on the audit log (`timeline_export`) and the alert chat before the file is sent; if it cannot be recorded, it is not made (`audit.not_recorded`).
 
