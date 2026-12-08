@@ -3115,7 +3115,7 @@ components:
     FileVisit:
       name: visit
       in: query
-      description: "A visit of the file manager, which the console names (8 to 64 letters, digits, dashes and underscores) when it opens on a machine as an account: its operations share one connection and one session"
+      description: "A visit of the file manager, which the console names (8 to 64 letters, digits, dashes and underscores) when it opens on a machine as an account: its operations share one connection and one session, for the agent run and reason it was opened with (a call that names another has a visit of its own)"
       schema: {type: string}
     Note:
       name: note
