@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e635aa9f
+sourceHash: sha256-afaf866b
 ---
 
 # 装在服务器上
@@ -118,7 +118,7 @@ curl https://metrics.example.com/api/v1/targets  # {"code":"auth.required",…}�
 
 两个检测点共 5 分钟。
 
-Beacon 靠多个检测点的一致判断，来区分真正的故障和偶尔的抖动。至少两个检测点检测失败，并且失败的至少占有数据的检测点的一半，才算监控宕机。所以第一个检测点带来数据，第二个检测点才带来告警。
+Beacon 靠多个检测点的一致判断，来区分真正的故障和偶尔的抖动。只有一个检测点有数据时，它检测失败就够了。有多个时，至少两个检测点检测失败，并且失败的至少占有数据的检测点的一半，才算监控宕机。所以第一个检测点带来数据和告警，第二个检测点让单个检测点的网络问题不会惊动任何人。
 
 **登记第一个检测点**。目录里已经有一个检测点 `edge-1`。目录就是 `catalog/locations.yaml`，在首次启动时导入 Beacon 的数据库。在中心上登记这个检测点，把只打印一次的令牌保存到权限受限的临时文件。
 
@@ -199,7 +199,7 @@ On the machine, as root, if not done yet (Beacon's certificates are trusted for 
   echo 'ssh-ed25519 AAAA… beacon-ca' > /etc/ssh/beacon_ca.pub
   printf 'Match User beacon\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\nMatch all\n' > /etc/ssh/sshd_config.d/beacon.conf
   id beacon >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' beacon
-  systemctl reload ssh
+  sshd -t && systemctl reload ssh
 (see docs/guide/machines.md for sudo and for PerSourcePenaltyExemptList)
 ```
 
@@ -353,6 +353,48 @@ sudo -u beacon-oncall -H env \
 3. 结束演练，核对检测结果、已恢复的故障，以及测试群里的恢复消息或飞书卡片更新。随后停止前台接收程序，移除测试钩子，并撤销测试 Agent 和回报令牌。
 
 手机推送和备用通知按[通知渠道专项演练](../guide/drills.md#verify-phone-delivery-and-handover)另行验收。
+
+## 不用 Docker {#without-docker}
+
+上面的参考部署是运行中心的正式方式。不过 Beacon 只是一个二进制文件，所以不用 Docker 也能跑：在工作站上试用，或交给你自己的服务管理器。你要自己运行 compose 文件本来会运行的东西：VictoriaMetrics、Beacon、规则引擎和一个检测点。
+
+发布版附带 Linux（x86_64 和 arm64）上的 `beacon`、`beacon-probe` 和 `beacon-oncall`，以及 `SHA256SUMS`。在其他系统上（比如 macOS），用 Go 和 Node.js 从代码仓库构建：先 `sh scripts/build-workspace.sh`，再 `go build ./cmd/beacon ./cmd/beacon-probe`（[CONTRIBUTING.md](https://github.com/openlinkos/beacon/blob/main/CONTRIBUTING.md#build-and-test)）。
+
+1. **运行 VictoriaMetrics。** 从[它的发布页](https://github.com/VictoriaMetrics/VictoriaMetrics/releases)下载适合你系统的 `victoria-metrics`，版本取 `deploy/compose.yaml` 里写的那个，并用发布里的 `_checksums.txt` 核对。规则引擎从同一发布的 `vmutils` 里取。
+
+   ```bash
+   victoria-metrics-prod -httpListenAddr=127.0.0.1:8428 -storageDataPath=./vm-data -retentionPeriod=400d
+   ```
+
+2. **启动 Beacon。** 这些变量只在第一次启动、数据库为空时作为设置的初始值；之后到**设置**里修改。不设 `BEACON_LANGUAGE` 和 `BEACON_TIMEZONE` 时，消息用中文，时间用 Asia/Shanghai。
+
+   ```bash
+   export BEACON_DATA_DIR="$PWD/beacon-data"
+   BEACON_PUBLIC_URL=http://localhost:17001 BEACON_SSH_PUBLIC_ADDRESS=localhost:17002 \
+   BEACON_VM_URL=http://127.0.0.1:8428 BEACON_LANGUAGE=en BEACON_TIMEZONE=Europe/London \
+     beacon serve -listen 127.0.0.1:17001 -gateway-listen 127.0.0.1:17006 -ssh-listen :17002
+   ```
+
+   其他 `beacon` 命令都通过 `BEACON_DATA_DIR` 找到正在运行的服务，所以在每个要用它们的终端里都导出这个变量。
+
+3. **创建所有者。** `beacon setup` 打印一次性链接。打开它，选好用户名和密码。
+4. **启动规则引擎**，用 `deploy/rules` 里的规则和它的令牌。没有它，Beacon 的日志每分钟都会说 `bridge not ready`，检测点沉默了也不会告警。
+
+   ```bash
+   beacon config rules-token > rules-token && chmod 600 rules-token
+   vmalert-prod -httpListenAddr=127.0.0.1:8880 -rule='deploy/rules/*.yml' \
+     -datasource.url=http://127.0.0.1:8428 -remoteWrite.url=http://127.0.0.1:8428 -remoteRead.url=http://127.0.0.1:8428 \
+     -notifier.url=http://127.0.0.1:17006 -notifier.bearerTokenFile=rules-token \
+     -evaluationInterval=30s -rule.resendDelay=30s -disableAlertgroupLabel -external.url=http://localhost:17001
+   ```
+
+5. **添加检测点。** 在控制台打开**检测点**，选**添加检测点**，再在它的抽屉里选**签发令牌**。把令牌存进文件，用它启动检测程序。第一批结果到达时，它会记一条 `the gateway accepted the results`。
+
+   ```bash
+   beacon-probe agent -gateway http://127.0.0.1:17006 -token-file probe.token -state ./probe-state
+   ```
+
+之后从[第 4 步](#4-the-first-agent)接着做：添加监控项和状态页，再添加机器（[给 Agent 一台机器](../guide/machines.md)）。
 
 ## 接下来 {#what-next}
 
