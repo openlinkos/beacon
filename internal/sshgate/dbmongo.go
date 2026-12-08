@@ -408,6 +408,10 @@ func mongoOutcome(r *dbReading, doc []byte) {
 var mongoPlumbing = []string{"lsid", "$clusterTime", "txnNumber", "$readPreference", "$db", "apiVersion", "apiStrict",
 	"apiDeprecationErrors", "$audit", "$client", "mayBypassWriteBlocking", "autocommit", "startTransaction", "signature"}
 
+// mongoSignInSecrets are the fields of the commands that sign in on a connection that carry the password
+// or what proves it: SASL's payload (PLAIN's holds the password as it is), MONGODB-CR's key.
+var mongoSignInSecrets = map[string][]string{"saslStart": {"payload"}, "saslContinue": {"payload"}, "authenticate": {"key"}}
+
 // mongoSecret is a field whose value looks like a secret: a password, a token, a key.
 var mongoSecret = regexp.MustCompile(`(?i)(passw|^pwd$|secret|token|credential|api_?key|private_?key|access_?key)`)
 
@@ -503,7 +507,11 @@ func mongoRecord(doc []byte, seqs int) string {
 	default:
 		var rest [][]byte
 		for _, f := range fields[1:] {
-			if !slices.Contains(mongoPlumbing, f.name) {
+			switch {
+			case slices.Contains(mongoPlumbing, f.name):
+			case slices.Contains(mongoSignInSecrets[cmd.name], f.name):
+				rest = append(rest, bson.String(f.name, "***"))
+			default:
 				rest = append(rest, bson.Elem(f.typ, f.name, f.v))
 			}
 		}
