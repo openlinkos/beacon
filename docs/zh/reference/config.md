@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-115a3e88
+sourceHash: sha256-6d2c3208
 ---
 
 # 系统设置
@@ -38,7 +38,7 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
 
 ## 服务 {#the-service}
 
-进程监听地址与数据库驱动通过 `beacon serve` 启动参数指定（`-data-dir`、`-listen`、`-gateway-listen`、`-ssh-listen`、`-storage`、`-postgres-dsn-file`、`-ha`、`-ha-name`、`-ha-id`；见[命令行](cli.md)）。空数据库首次启动时，可选的 `BEACON_*` 环境变量（`BEACON_PUBLIC_URL`、`BEACON_SSH_PUBLIC_ADDRESS`、`BEACON_VM_URL`、`BEACON_TRUSTED_PROXIES`、`BEACON_LANGUAGE`、`BEACON_TIMEZONE`）用于写入初始值。
+进程监听地址与数据库驱动通过 `beacon serve` 启动参数指定（`-data-dir`、`-listen`、`-gateway-listen`、`-ssh-listen`、`-storage`、`-postgres-dsn-file`、`-ha`、`-ha-name`、`-ha-id`；见[命令行](cli.md)）。空数据库首次启动时，可选的 `BEACON_*` 环境变量（`BEACON_PUBLIC_URL`、`BEACON_SSH_PUBLIC_ADDRESS`、`BEACON_VM_URL`、`BEACON_TRUSTED_PROXIES`、`BEACON_LANGUAGE`、`BEACON_TIMEZONE`）用于写入初始值。没有给出 `BEACON_LANGUAGE` 和 `BEACON_TIMEZONE` 时，由第一个所有者用一次性链接初始化 Beacon 时所用的浏览器给出；浏览器两样都没给，或有人先改过，就用 Beacon 自己的默认值。
 
 **设置 › 常规**（分区 `general`）里有 `public_url`、`trusted_proxies`、`language` 和 `timezone`。**设置 › 存储**（分区 `storage`）里有两项保留时长；`storage.audit.checkpoint_interval` 用 `PATCH /api/v1/settings/storage` 设置。
 
@@ -46,8 +46,8 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
 | --- | --- | --- | --- |
 | `public_url` | URL | — | Beacon 在反向代理后的公开地址：发出的链接（控制台、一次性链接）和 MCP 客户端登录用的 issuer。Agent 唤醒钩子也需要它 |
 | `trusted_proxies` | 地址或 CIDR 段列表 | — | 前面的反向代理（服务眼中的地址），让 API 看到真实客户端地址 |
-| `language` | `zh` 或 `en` | `zh` | 卡片、聊天消息和控制台的默认语言 |
-| `timezone` | 时区 | `Asia/Shanghai` | 卡片上的时间；状态页历史的每一天从这里的午夜开始 |
+| `language` | `zh` 或 `en` | 第一个所有者浏览器的语言，否则 `zh` | 卡片、聊天消息和控制台的默认语言 |
+| `timezone` | 时区 | 第一个所有者浏览器的时区，否则 `Asia/Shanghai` | 卡片上的时间；状态页历史的每一天从这里的午夜开始 |
 | `storage.audit.checkpoint_interval` | 时长 | `24h` | 审计日志的哈希链多久生成一个签名检查点 |
 | `storage.audit.retention` | 时长 | `8760h` | 审计记录保留多久（365 天）；剪除旧记录后链仍可校验 |
 | `storage.incident_retention` | 时长 | `4320h` | 内部故障摘要从恢复起保留多久（180 天）。详细告警组保留最多七天 |

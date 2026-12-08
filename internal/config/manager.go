@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -244,6 +245,7 @@ func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error)
 
 	var rawCfg Config
 	var cfgBytes []byte
+	var defaulted []string // what the first owner's browser may choose (FirstOwner)
 	if stored.Version > 0 && len(stored.Config) > 0 {
 		if err := json.Unmarshal(stored.Config, &rawCfg); err != nil {
 			return nil, fmt.Errorf("invalid stored settings: %w", err)
@@ -251,6 +253,12 @@ func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error)
 	} else {
 		rawCfg = Defaults()
 		applySeed(&rawCfg, seed)
+		if seed.Language != "zh" && seed.Language != "en" {
+			defaulted = append(defaulted, "language")
+		}
+		if seed.Timezone == "" {
+			defaulted = append(defaulted, "timezone")
+		}
 		cfgBytes, err = json.Marshal(rawCfg)
 		if err != nil {
 			return nil, err
@@ -275,7 +283,7 @@ func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error)
 
 	ver := stored.Version
 	if ver == 0 || len(secretBytes) > 0 || len(sshBytes) > 0 {
-		initVer, err := st.InitSettingsSeeds(cfgBytes, secretBytes, sshBytes)
+		initVer, err := st.InitSettingsSeeds(cfgBytes, secretBytes, sshBytes, defaulted)
 		if err != nil {
 			return nil, err
 		}
@@ -568,6 +576,37 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		fn(compiled)
 	}
 	return compiled, view, nil
+}
+
+// FirstOwner gives a new install the language and time zone of its first owner's browser (lang, en or
+// zh; zone, an IANA time zone; either may be empty) for those of the two its first start took Beacon's
+// defaults for, as the seed did not give them, and that nobody has changed since. It is the first
+// owner's alone: whatever it does, it does once. It answers the version it made, or 0 for none.
+func (m *Manager) FirstOwner(ctx context.Context, actor, lang, zone string) (int64, error) {
+	keys, err := m.store.TakeDefaulted()
+	if err != nil || len(keys) == 0 {
+		return 0, err
+	}
+	defaults := Defaults()
+	m.mu.RLock()
+	next, ver := stripRuntime(m.raw), m.version
+	m.mu.RUnlock()
+	changed := false
+	for _, k := range keys {
+		switch {
+		case k == "language" && next.Language == defaults.Language && (lang == "en" || lang == "zh") && lang != next.Language:
+			next.Language, changed = lang, true
+		case k == "timezone" && next.Timezone == defaults.Timezone && zone != "" && zone != "Local" && zone != next.Timezone:
+			if _, err := time.LoadLocation(zone); err == nil {
+				next.Timezone, changed = zone, true
+			}
+		}
+	}
+	if !changed {
+		return 0, nil
+	}
+	_, view, err := m.Update(ctx, actor, "console", SettingsInput{IfVersion: ver, Settings: &next, Note: "the first owner's browser: language and time zone"})
+	return view.Version, err
 }
 
 // RotateRulesToken generates a fresh 48-character hex rules token, commits it with an audit record,

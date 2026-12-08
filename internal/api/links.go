@@ -120,7 +120,9 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 
 // useLink takes {username, display_name, password} for a setup link or an invitation, {password,
 // revoke_tokens} for a reset. It answers the finished sign-in, as POST /sign-in does, or {status:
-// sign_in} when the person signs in with the second factor next.
+// sign_in} when the person signs in with the second factor next. A setup link also takes the first
+// owner's browser's {language, timezone}, which become the install's own where its first start took
+// Beacon's defaults for them (config.Manager.FirstOwner).
 func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 	if !fromSameSite(w, r) {
 		return
@@ -130,6 +132,8 @@ func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 		DisplayName  string `json:"display_name"`
 		Password     string `json:"password"`
 		RevokeTokens bool   `json:"revoke_tokens"`
+		Language     string `json:"language"`
+		Timezone     string `json:"timezone"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -161,6 +165,13 @@ func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.linkError(w, r, err)
 		return
+	}
+	if l.Kind == store.LinkSetup && s.Settings != nil {
+		if v, err := s.Settings.FirstOwner(r.Context(), a.Username, in.Language, in.Timezone); err != nil {
+			s.Log.Warn("the first owner's language and time zone were not kept", "err", err)
+		} else if v > 0 && s.Bridge != nil {
+			s.Bridge.AnnounceSettingsChange(r.Context(), bridge.Actor{Name: a.Username, Via: "console"}, v)
+		}
 	}
 	if a.HasSecondFactor() || s.Auth.policy().RequireTwoFactor {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "sign_in", "username": a.Username})

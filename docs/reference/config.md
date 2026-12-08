@@ -34,7 +34,7 @@ Durations are written as Go writes them: `30s`, `5m`, `4h`, `720h`. The console'
 
 ## The service
 
-Process listeners and database driver are startup flags on `beacon serve` (`-data-dir`, `-listen`, `-gateway-listen`, `-ssh-listen`, `-storage`, `-postgres-dsn-file`, `-ha`, `-ha-name`, `-ha-id`; see [Command line](cli.md)). On the very first start of an empty database, optional `BEACON_*` seed environment variables (`BEACON_PUBLIC_URL`, `BEACON_SSH_PUBLIC_ADDRESS`, `BEACON_VM_URL`, `BEACON_TRUSTED_PROXIES`, `BEACON_LANGUAGE`, `BEACON_TIMEZONE`) populate initial values.
+Process listeners and database driver are startup flags on `beacon serve` (`-data-dir`, `-listen`, `-gateway-listen`, `-ssh-listen`, `-storage`, `-postgres-dsn-file`, `-ha`, `-ha-name`, `-ha-id`; see [Command line](cli.md)). On the very first start of an empty database, optional `BEACON_*` seed environment variables (`BEACON_PUBLIC_URL`, `BEACON_SSH_PUBLIC_ADDRESS`, `BEACON_VM_URL`, `BEACON_TRUSTED_PROXIES`, `BEACON_LANGUAGE`, `BEACON_TIMEZONE`) populate initial values. Where `BEACON_LANGUAGE` and `BEACON_TIMEZONE` are not given, the first owner's browser gives them, when they set Beacon up with the one-time link; Beacon's own defaults stand where it gives neither, or someone changed them first.
 
 **Settings › General** (section `general`) shows `public_url`, `trusted_proxies`, `language` and `timezone`. **Settings › Storage** (section `storage`) shows the two retentions; `storage.audit.checkpoint_interval` is set with `PATCH /api/v1/settings/storage`.
 
@@ -42,8 +42,8 @@ Process listeners and database driver are startup flags on `beacon serve` (`-dat
 | --- | --- | --- | --- |
 | `public_url` | URL | — | Beacon's external address behind the proxy: the links it hands out (the console, one-time links) and the issuer MCP clients sign in with. Agents' hooks need it |
 | `trusted_proxies` | list of addresses or CIDR ranges | — | The reverse proxy in front, as the service sees it, so the API knows real client addresses |
-| `language` | `zh` or `en` | `zh` | Default language of cards, chat messages and the console |
-| `timezone` | time zone | `Asia/Shanghai` | Times on cards; the days of the status pages' history begin at midnight here |
+| `language` | `zh` or `en` | the first owner's browser's, else `zh` | Default language of cards, chat messages and the console |
+| `timezone` | time zone | the first owner's browser's, else `Asia/Shanghai` | Times on cards; the days of the status pages' history begin at midnight here |
 | `storage.audit.checkpoint_interval` | duration | `24h` | How often the audit log's hash chain gets a signed checkpoint |
 | `storage.audit.retention` | duration | `8760h` | How long audit entries are kept (365 days); the chain stays verifiable after pruning |
 | `storage.incident_retention` | duration | `4320h` | How long private incident outcomes are kept from resolution (180 days). The full resolved alert group stays for up to seven days |
