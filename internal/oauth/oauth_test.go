@@ -45,6 +45,7 @@ func TestMain(m *testing.M) {
 type beacon struct {
 	t     *testing.T
 	url   string
+	srv   *httptest.Server
 	env   *testutil.Env
 	oauth *oauth.Server
 }
@@ -55,7 +56,7 @@ func start(t *testing.T) *beacon {
 	b := &beacon{t: t, env: e}
 	srv := httptest.NewServer(http.NotFoundHandler())
 	t.Cleanup(srv.Close)
-	b.url = srv.URL
+	b.url, b.srv = srv.URL, srv
 	a := &api.Auth{Store: e.Store}
 	b.oauth = &oauth.Server{Store: e.Store, Bridge: e.Bridge, Auth: a, PublicURL: b.url, Log: slog.Default()}
 	w := &web.Server{Bridge: e.Bridge, Auth: a, Pages: &link.Pages{PublicURL: b.url}, Lang: i18n.EN, Location: time.UTC, Store: e.Store, OAuth: b.oauth}

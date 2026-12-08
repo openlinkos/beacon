@@ -7,113 +7,18 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
-	"strconv"
 	"strings"
-	"sync"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/chromium"
 )
 
-// The browser check against a real headless Chromium, when one is found: BEACON_TEST_CHROMIUM, a
-// headless shell or Chromium that Playwright installed, Google Chrome, or one on the PATH. Skipped
-// without one, and with -short.
-
-// findChromium is the path of a Chromium to start, or "".
-func findChromium() string {
-	if p := os.Getenv("BEACON_TEST_CHROMIUM"); p != "" {
-		return p
-	}
-	home, _ := os.UserHomeDir()
-	var candidates []string
-	for _, cache := range []string{filepath.Join(home, "Library", "Caches", "ms-playwright"), filepath.Join(home, ".cache", "ms-playwright")} {
-		for _, pattern := range []string{
-			"chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell",
-			"chromium-*/chrome-mac*/*.app/Contents/MacOS/*",
-			"chromium-*/chrome-linux*/chrome",
-		} {
-			found, _ := filepath.Glob(filepath.Join(cache, pattern))
-			for i := len(found) - 1; i >= 0; i-- { // the newest build first
-				candidates = append(candidates, found[i])
-			}
-		}
-	}
-	candidates = append(candidates, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-		"/Applications/Chromium.app/Contents/MacOS/Chromium")
-	for _, name := range []string{"chrome-headless-shell", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable"} {
-		if p, err := exec.LookPath(name); err == nil {
-			candidates = append(candidates, p)
-		}
-	}
-	for _, c := range candidates {
-		if st, err := os.Stat(c); err == nil && !st.IsDir() && st.Mode()&0o111 != 0 {
-			return c
-		}
-	}
-	return ""
-}
-
-// startChromium starts a headless Chromium with DevTools on a free port of the loopback interface and
-// returns its http:// address; it is stopped when the test ends.
-func startChromium(t *testing.T) string {
-	t.Helper()
-	if testing.Short() {
-		t.Skip("starts a browser")
-	}
-	bin := findChromium()
-	if bin == "" {
-		t.Skip("no Chromium found (set BEACON_TEST_CHROMIUM)")
-	}
-	dir := t.TempDir()
-	args := []string{"--headless=new", "--remote-debugging-port=0", "--remote-debugging-address=127.0.0.1",
-		"--user-data-dir=" + dir, "--no-first-run", "--no-default-browser-check", "--disable-gpu", "--disable-extensions",
-		"--disable-background-networking", "--disable-sync", "--use-mock-keychain", "--password-store=basic", "--mute-audio"}
-	if runtime.GOOS == "linux" {
-		// Linux runners (Ubuntu 24.04 among them) refuse Chromium the user namespaces its sandbox needs; the
-		// browser loads only this test's own pages.
-		args = append(args, "--no-sandbox")
-	}
-	var stderr syncBuffer
-	cmd := exec.Command(bin, append(args, "about:blank")...)
-	cmd.Stderr = &stderr
-	if err := cmd.Start(); err != nil {
-		t.Skipf("cannot start %s: %v", bin, err)
-	}
-	exited := make(chan struct{})
-	go func() {
-		_ = cmd.Wait()
-		close(exited)
-	}()
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		<-exited
-	})
-	deadline := time.Now().Add(90 * time.Second) // a runner's first start of Chromium has taken over 30 seconds
-	for time.Now().Before(deadline) {
-		select {
-		case <-exited: // a browser this machine cannot run: not the check's fault
-			t.Skipf("%s exited before it opened DevTools:\n%s", bin, stderr.tail(2000))
-		default:
-		}
-		if b, err := os.ReadFile(filepath.Join(dir, "DevToolsActivePort")); err == nil {
-			if port, _, ok := strings.Cut(string(b), "\n"); ok {
-				if _, err := strconv.Atoi(port); err == nil {
-					t.Logf("%s on port %s", filepath.Base(bin), port)
-					return "http://127.0.0.1:" + port
-				}
-			}
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatalf("%s did not open DevTools within 90 seconds:\n%s", bin, stderr.tail(2000))
-	return ""
-}
+// The browser check against a real headless Chromium, when one is found (chromium.Find); skipped without
+// one, and with -short.
 
 func TestBrowserWithChromium(t *testing.T) {
-	browser := startChromium(t)
+	browser := chromium.Start(t)
 	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		switch r.URL.Path {
@@ -209,24 +114,4 @@ func TestBrowserWithChromium(t *testing.T) {
 			t.Logf("%s in %v, screenshot %d bytes", r.Reason, r.Duration.Round(time.Millisecond), len(r.Screenshot))
 		})
 	}
-}
-
-// syncBuffer keeps what a browser writes to its standard error, for a test to read while it runs.
-type syncBuffer struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuffer) Write(p []byte) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.b.Write(p)
-}
-
-// tail is the last n bytes written.
-func (s *syncBuffer) tail(n int) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	b := s.b.Bytes()
-	return string(b[max(0, len(b)-n):])
 }
