@@ -103,31 +103,12 @@ function failure(status: number, body: string): ApiError {
   return new ApiError(status, data.code ?? '', data.error ?? String(status))
 }
 
-// uploadAttachment sends file as an attachment of item, telling onProgress how much (0 to 1) has
-// gone; the vault encrypts it as it arrives (POST /vault/items/{id}/attachments?name=).
-export function uploadAttachment(item: string, file: File, onProgress: (fraction: number) => void): Promise<Attachment> {
+// upload sends body to url, telling onProgress how much (0 to 1) has gone, and resolves with Beacon's
+// answer.
+function upload(method: 'POST' | 'PUT', url: string, body: Blob, onProgress: (fraction: number) => void): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', apiURL(`/vault/items/${encodeURIComponent(item)}/attachments`, { name: file.name }))
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-    xhr.setRequestHeader('Accept', 'application/json')
-    if (csrf()) xhr.setRequestHeader('X-CSRF-Token', csrf())
-    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText) as Attachment)
-      else reject(failure(xhr.status, xhr.responseText))
-    }
-    xhr.onerror = () => reject(new ApiError(0, 'network', 'the upload could not reach Beacon'))
-    xhr.send(file)
-  })
-}
-
-// uploadSendFile sends a file Send's encrypted file (PUT /vault/sends/{id}/file), telling onProgress
-// how much (0 to 1) has gone.
-export function uploadSendFile(id: string, body: Blob, onProgress: (fraction: number) => void): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest()
-    xhr.open('PUT', apiURL(`/vault/sends/${encodeURIComponent(id)}/file`))
+    xhr.open(method, url)
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     xhr.setRequestHeader('Accept', 'application/json')
     if (csrf()) xhr.setRequestHeader('X-CSRF-Token', csrf())
@@ -139,6 +120,18 @@ export function uploadSendFile(id: string, body: Blob, onProgress: (fraction: nu
     xhr.onerror = () => reject(new ApiError(0, 'network', 'the upload could not reach Beacon'))
     xhr.send(body)
   })
+}
+
+// uploadAttachment sends file as an attachment of item, telling onProgress how much (0 to 1) has
+// gone; the vault encrypts it as it arrives (POST /vault/items/{id}/attachments?name=).
+export function uploadAttachment(item: string, file: File, onProgress: (fraction: number) => void): Promise<Attachment> {
+  return upload('POST', apiURL(`/vault/items/${encodeURIComponent(item)}/attachments`, { name: file.name }), file, onProgress) as Promise<Attachment>
+}
+
+// uploadSendFile sends a file Send's encrypted file (PUT /vault/sends/{id}/file), telling onProgress
+// how much (0 to 1) has gone.
+export function uploadSendFile(id: string, body: Blob, onProgress: (fraction: number) => void): Promise<unknown> {
+  return upload('PUT', apiURL(`/vault/sends/${encodeURIComponent(id)}/file`), body, onProgress)
 }
 
 // downloadAttachment fetches an attachment (recorded before it is sent) and saves it under its name.
