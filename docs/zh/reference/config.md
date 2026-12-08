@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6d2c3208
+sourceHash: sha256-b4c568ca
 ---
 
 # 系统设置
@@ -38,7 +38,7 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
 
 ## 服务 {#the-service}
 
-进程监听地址与数据库驱动通过 `beacon serve` 启动参数指定（`-data-dir`、`-listen`、`-gateway-listen`、`-ssh-listen`、`-storage`、`-postgres-dsn-file`、`-ha`、`-ha-name`、`-ha-id`；见[命令行](cli.md)）。空数据库首次启动时，可选的 `BEACON_*` 环境变量（`BEACON_PUBLIC_URL`、`BEACON_SSH_PUBLIC_ADDRESS`、`BEACON_VM_URL`、`BEACON_TRUSTED_PROXIES`、`BEACON_LANGUAGE`、`BEACON_TIMEZONE`）用于写入初始值。没有给出 `BEACON_LANGUAGE` 和 `BEACON_TIMEZONE` 时，由第一个所有者用一次性链接初始化 Beacon 时所用的浏览器给出；浏览器两样都没给，或有人先改过，就用 Beacon 自己的默认值。
+进程监听地址与数据库驱动通过 `beacon serve` 启动参数指定（`-data-dir`、`-listen`、`-gateway-listen`、`-ssh-listen`、`-storage`、`-postgres-dsn-file`、`-ha`、`-ha-name`、`-ha-id`；见[命令行](cli.md)）。空数据库首次启动时，可选的 `BEACON_*` 环境变量（`BEACON_PUBLIC_URL`、`BEACON_SSH_PUBLIC_ADDRESS`、`BEACON_VM_URL`、`BEACON_TRUSTED_PROXIES`、`BEACON_LANGUAGE`、`BEACON_TIMEZONE`、`BEACON_BUILTIN_PROBE`：部署自带的检测程序在中心旁边运行时设为 `off`，参考部署和试用部署都是这样）用于写入初始值。没有给出 `BEACON_LANGUAGE` 和 `BEACON_TIMEZONE` 时，由第一个所有者用一次性链接初始化 Beacon 时所用的浏览器给出；浏览器两样都没给，或有人先改过，就用 Beacon 自己的默认值。
 
 **设置 › 常规**（分区 `general`）里有 `public_url`、`trusted_proxies`、`language` 和 `timezone`。**设置 › 存储**（分区 `storage`）里有两项保留时长；`storage.audit.checkpoint_interval` 用 `PATCH /api/v1/settings/storage` 设置。
 
@@ -98,7 +98,7 @@ Beacon 以自己的服务器作为一个独立的检测点 `beacon` 来检查监
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
-| `builtin_probe.enabled` | 布尔 | 新安装为 `true`；在它之前的安装为 `false` | Beacon 是否从自身检查。如果中心的主机上已经有检测程序作为独立的检测点在运行，就关掉它。有监控项点名检测点 `beacon` 时不能关闭；有已存储的检测点用了这个 id 时不能开启 |
+| `builtin_probe.enabled` | 布尔 | 新安装为 `true`，除非由 `BEACON_BUILTIN_PROBE=off` 写入；在它之前的安装为 `false` | Beacon 是否从自身检查。如果中心的主机上已经有检测程序作为独立的检测点在运行，就关掉它。有监控项点名检测点 `beacon` 时不能关闭；有已存储的检测点用了这个 id 时不能开启 |
 | `builtin_probe.name` | 文本 | `Beacon` | 这个检测点的公开名称，状态页和卡片上这样显示：写地点和网络，不写服务商。一行，最多 80 个字符 |
 | `builtin_probe.region` | `overseas` 或 `mainland` | `overseas` | 这个检测点的地区：中心在中国大陆时填 `mainland` |
 
