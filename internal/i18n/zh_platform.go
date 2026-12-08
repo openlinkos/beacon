@@ -355,7 +355,10 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Time zone":               "时区",
 	"Trusted proxies":         "受信任的代理",
 	"VictoriaMetrics address": "VictoriaMetrics 地址",
-	"Where Beacon is, how it speaks and what the public pages say.": "Beacon 的地址、使用的语言，以及公开页面上的内容。",
+	"Where Beacon is, how it speaks and what the public pages say.":                                                                                                              "Beacon 的地址、使用的语言，以及公开页面上的内容。",
+	"Beacon checks the monitors from its own server, as a probe location of its own beside the probes you run elsewhere: nothing to install.":                                    "Beacon 从自己的服务器检查监控项，作为一个独立的检测点，与你在别处运行的检测程序并列：无需安装任何东西。",
+	"Check from Beacon itself, as the location beacon":                                                                                                                           "从 Beacon 自身检查，检测点为 beacon",
+	"Turn it off where a probe already runs on this server as a location of its own, so that one place does not count twice. Monitors reach from here what this server reaches.": "如果这台服务器上已经有检测程序作为独立的检测点在运行，就关掉它，免得同一个地方被算两次。从这里检查时，监控项能访问这台服务器能访问的一切。",
 
 	// Agents.
 	"{name} deleted":                     "已删除 {name}",

@@ -986,4 +986,8 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Mainland is mainland China, overseas anywhere else: Beacon tells a path across the border from an outage.":                                                                                                                               "大陆指中国大陆，海外指其他任何地方：Beacon 借此区分跨境线路问题和真正的故障。",
 	"Shown once. Save it in a file on the location's machine, and start the probe there with it:":                                                                                                                                             "只显示一次。把它存进检测点机器上的一个文件，再在那里用它启动检测程序：",
 	"GATEWAY is Beacon's address for machines: its port 17006, or the host name for machines behind your proxy. On Linux with systemd, probe/install.sh of the reference deployment installs the probe as a service with the same two flags.": "GATEWAY 是 Beacon 给机器用的地址：它的 17006 端口，或你的反向代理后面给机器用的主机名。在带 systemd 的 Linux 上，参考部署里的 probe/install.sh 用同样两个参数把检测程序装成服务。",
+
+	// Beacon's own probe location, in the list of locations.
+	"Beacon's own": "Beacon 自身",
+	"Beacon checks from itself as this location: there is no probe to install and no token. Its name and region, and whether it checks at all, are in the settings.": "Beacon 以这个检测点的身份从自身检查：无需安装检测程序，也没有令牌。它的名称、地区以及是否检查，都在设置里。",
 }

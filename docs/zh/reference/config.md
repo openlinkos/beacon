@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-44123a94
+sourceHash: sha256-115a3e88
 ---
 
 # 系统设置
@@ -14,6 +14,7 @@ sourceHash: sha256-44123a94
 | `security` | **设置 › 安全** | `security` | — |
 | `ssh` | **设置 › SSH 通道** | `ssh` | `s3_access_key_id`、`s3_secret_access_key` |
 | `storage` | **设置 › 存储** | `storage`、`victoriametrics`、`gateway` | `victoriametrics_password` |
+| `probe` | **设置 › 从 Beacon 自身检查** | `builtin_probe` | — |
 | `alerting` | **设置 › 告警** | `routing`、`escalation`、`ack_ttl`、`feishu`、`pushover`、`bark`、`healthchecks`、`agents`、`changes`、`notification_webhook`、`slack` | 飞书、Pushover、Bark、healthchecks.io、通知 Webhook 和 Slack 的密钥，以及 hook 的 `agent_secrets` |
 | `vault` | **密码库 › 工具**里的**密码库设置**（所有者） | `credentials` | `hibp_api_key` |
 | `email` | **设置 › 邮箱** | `email` | `email_password` |
@@ -90,6 +91,16 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
 | `gateway.exercise_target` | HTTPS URL | 空 | 当检测点被分配了 `public_url` 上的内置 `/drill/healthz` 目标时，收集经过验证的演练响应。中心和检测点都需要支持此协议。`beacon drill status` 列出已核实收到主动故障响应的检测点 |
 | `victoriametrics.url` | URL | `http://127.0.0.1:8428` | 检测结果所在处：网关写入，卡片从这里取每个检测点的结果。URL 里不放凭据 |
 | `victoriametrics.username`、`secrets.victoriametrics_password` | 文本、密钥 | 无 | VictoriaMetrics 启用 HTTP 认证时，Beacon 在每次查询和网关读写中附带的 basic auth |
+
+## Beacon 自身的检测点 {#beacons-own-probe-location}
+
+Beacon 以自己的服务器作为一个独立的检测点 `beacon` 来检查监控项，检测程序的代码就在它自己的进程里运行（[检测点](../self-hosting/probes.md#beacons-own-location)）。它需要网关（`-gateway-listen`）。开启期间这个检测点在目录里，但不随文件存储、导出或导入，也不用令牌。**设置 › 从 Beacon 自身检查**（分区 `probe`）里有下面每个键。
+
+| 键 | 类型 | 默认值 | 含义 |
+| --- | --- | --- | --- |
+| `builtin_probe.enabled` | 布尔 | 新安装为 `true`；在它之前的安装为 `false` | Beacon 是否从自身检查。如果中心的主机上已经有检测程序作为独立的检测点在运行，就关掉它。有监控项点名检测点 `beacon` 时不能关闭；有已存储的检测点用了这个 id 时不能开启 |
+| `builtin_probe.name` | 文本 | `Beacon` | 这个检测点的公开名称，状态页和卡片上这样显示：写地点和网络，不写服务商。一行，最多 80 个字符 |
+| `builtin_probe.region` | `overseas` 或 `mainland` | `overseas` | 这个检测点的地区：中心在中国大陆时填 `mainland` |
 
 ## SSH 通道 {#the-ssh-channel}
 

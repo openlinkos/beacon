@@ -153,6 +153,7 @@ type Manager struct {
 	caKey   ssh.Signer
 	sshView SSHIdentityView
 	hooks   []func(*Config)
+	checks  []func(*Config) error
 }
 
 // OpenManager loads or seeds settings, encrypted secrets and SSH keys from st using masterKey.
@@ -359,6 +360,15 @@ func (m *Manager) OnChange(fn func(*Config)) {
 	m.mu.Unlock()
 }
 
+// Check registers a check that a change of the settings must pass besides their own, for what only
+// another part of Beacon can judge: whether the built-in probe's location may come or go, for one. Its
+// error refuses the change as one of the settings' own would.
+func (m *Manager) Check(fn func(*Config) error) {
+	m.mu.Lock()
+	m.checks = append(m.checks, fn)
+	m.mu.Unlock()
+}
+
 // Current returns the compiled immutable Config snapshot and its database version.
 func (m *Manager) Current() (*Config, int64) {
 	m.mu.RLock()
@@ -512,6 +522,11 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		return nil, SettingsView{}, err
 	}
 	compiled, err := Compile(nextCfg, nextSec)
+	for _, check := range m.checks {
+		if err == nil {
+			err = check(compiled)
+		}
+	}
 	if err != nil {
 		m.mu.Unlock()
 		return nil, SettingsView{}, err

@@ -34,6 +34,9 @@ var SettingsSections = map[string]settingsSection{
 	"security": {keys: []string{"security"}},
 	"ssh":      {keys: []string{"ssh"}, secrets: []string{"s3_access_key_id", "s3_secret_access_key"}},
 	"storage":  {keys: []string{"storage", "victoriametrics", "gateway"}, secrets: []string{"victoriametrics_password"}},
+	// probe is Beacon's own probe location (monitoring's): whether Beacon checks from itself, and the
+	// location's public name and region.
+	"probe": {keys: []string{"builtin_probe"}},
 	// vault is the password vault's: the hosts API credentials may be sent to, and whether the reports
 	// may ask Have I Been Pwned.
 	"vault": {keys: []string{"credentials"}, secrets: []string{"hibp_api_key"}},

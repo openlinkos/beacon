@@ -841,11 +841,12 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"This session":          "本次会话",
 	"Connecting…":           "正在连接…",
 	"No SSH keys of yours yet. With one, your own ssh, scp and rsync reach machines through Beacon.": "你还没有 SSH 公钥。添加后，可以用本机的 ssh、scp 和 rsync 通过 Beacon 访问机器。",
-	"General":        "常规",
-	"Storage":        "存储",
-	"Security":       "安全",
-	"Signing secret": "签名密钥",
-	"days":           "天",
+	"General":            "常规",
+	"Storage":            "存储",
+	"Checks from Beacon": "从 Beacon 自身检查",
+	"Security":           "安全",
+	"Signing secret":     "签名密钥",
+	"days":               "天",
 	// round 2: access, interfaces and public pages
 	// round 2: machines, administration and shell
 	// round 2: monitoring

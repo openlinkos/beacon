@@ -42,6 +42,7 @@ type Config struct {
 	Routing         Routing         `json:"routing"`
 	VictoriaMetrics VictoriaMetrics `json:"victoriametrics"`
 	Gateway         Gateway         `json:"gateway"`
+	BuiltinProbe    BuiltinProbe    `json:"builtin_probe"`
 	Storage         Storage         `json:"storage"`
 	SSH             SSH             `json:"ssh"`
 	Links           Links           `json:"links"`
@@ -79,6 +80,21 @@ type VictoriaMetrics struct {
 type Gateway struct {
 	ExerciseTarget string `json:"exercise_target"`
 }
+
+// BuiltinProbe is Beacon's own probe location: the probe's cycle run in Beacon's process, checking the
+// monitors from the centre's network as location BuiltinLocation, beside the locations whose probes run
+// elsewhere. A new install has it on, and checks from its first minute; an install from before it keeps
+// it off, as a probe may run on the centre's host as a location of its own already. Name is the
+// location's public name, as status pages show it, and Region its region (overseas, or mainland for
+// mainland China).
+type BuiltinProbe struct {
+	Enabled bool   `json:"enabled"`
+	Name    string `json:"name,omitempty"`
+	Region  string `json:"region,omitempty"`
+}
+
+// BuiltinLocation is the id of Beacon's own probe location.
+const BuiltinLocation = "beacon"
 
 // AuditStorage configures audit chain checkpointing and retention.
 type AuditStorage struct {
@@ -360,6 +376,7 @@ func Defaults() Config {
 		{Source: map[string]string{"alertname": "ServiceDown"}, Target: map[string]string{"alertname": "ServiceDegraded|MainlandPathDegraded"}, Equal: []string{"service"}},
 		{Source: map[string]string{"severity": "critical"}, Target: map[string]string{"severity": "warning"}, Equal: []string{"alertname", "service"}},
 	}
+	c.BuiltinProbe.Enabled = true // a new install checks from itself at once
 	c.defaults(Secrets{})
 	c.Escalation = nil
 	return c
@@ -454,6 +471,8 @@ func (c *Config) defaults(sec Secrets) {
 	}
 	set(&c.Language, "zh")
 	set(&c.Timezone, "Asia/Shanghai")
+	set(&c.BuiltinProbe.Name, "Beacon")
+	set(&c.BuiltinProbe.Region, "overseas")
 	set(&c.Feishu.Domain, "feishu")
 	set(&c.Feishu.Callback, "websocket")
 	set(&c.Feishu.WebhookKeyword, "Beacon")
@@ -539,6 +558,12 @@ func (c *Config) validate() error {
 		bad("timezone %q is not a time zone such as Asia/Shanghai", c.Timezone)
 	}
 	c.Location = loc
+	if n := c.BuiltinProbe.Name; strings.TrimSpace(n) == "" || utf8.RuneCountInString(n) > 80 || strings.ContainsFunc(n, unicode.IsControl) {
+		bad("builtin_probe.name is the location's public name: one line of at most 80 characters")
+	}
+	if r := c.BuiltinProbe.Region; r != "overseas" && r != "mainland" {
+		bad("builtin_probe.region is overseas or mainland, not %q", r)
+	}
 
 	if c.SSH.PublicAddress != "" {
 		if _, _, err := net.SplitHostPort(c.SSH.PublicAddress); err != nil {

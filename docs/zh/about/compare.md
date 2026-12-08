@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5fca2ad7
+sourceHash: sha256-ecfd4ff3
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 58 | 8 | 1 | 1 |
+| Uptime Kuma | 59 | 8 | 1 | 1 |
 | JumpServer | 43 | 3 | 4 | 11 |
 | Vaultwarden 和 Bitwarden | 47 | 7 | 5 | 2 |
 
@@ -61,6 +61,7 @@ Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期
 
 | Uptime Kuma 有的 | Beacon | 说明 |
 | --- | --- | --- |
+| 在它所在的服务器上检测，不用再装别的 | 是 | Beacon 自身的检测点，新安装默认开启；别处的检测点再添更多检测位置（[Beacon 自身的检测点](../self-hosting/probes.md#beacons-own-location)） |
 | 检测间隔、重试次数、重试间隔和超时 | 是 | [监控类型](../guide/monitoring.md#types) |
 | 持续故障时重复提醒 | 是 | `resend_interval`（[监控什么时候算故障](../guide/monitoring.md#evaluation)） |
 | 反转模式 | 是 | 分组拒绝这一设置：请在组里的监控上设置（[监控什么时候算故障](../guide/monitoring.md#evaluation)） |

@@ -10,6 +10,7 @@ Settings are edited live in the console's **Settings** page (`/workspace/setting
 | `security` | **Settings › Security** | `security` | — |
 | `ssh` | **Settings › SSH channel** | `ssh` | `s3_access_key_id`, `s3_secret_access_key` |
 | `storage` | **Settings › Storage** | `storage`, `victoriametrics`, `gateway` | `victoriametrics_password` |
+| `probe` | **Settings › Checks from Beacon** | `builtin_probe` | — |
 | `alerting` | **Settings › Alerting** | `routing`, `escalation`, `ack_ttl`, `feishu`, `pushover`, `bark`, `healthchecks`, `agents`, `changes`, `notification_webhook`, `slack` | The Feishu, Pushover, Bark, healthchecks.io, notification webhook and Slack secrets, and the hooks' `agent_secrets` |
 | `vault` | **Vault › Tools**, under **Vault settings** (owners) | `credentials` | `hibp_api_key` |
 | `email` | **Settings › Email** | `email` | `email_password` |
@@ -86,6 +87,16 @@ These keys are in the `storage` section. **Settings › Storage** shows Victoria
 | `gateway.exercise_target` | HTTPS URL | empty | Collect verified responses from the built-in `/drill/healthz` target at `public_url`, when that exact target is assigned to a location. The centre and probe must both support the observation protocol. `beacon drill status` lists the locations whose deliberate responses were verified |
 | `victoriametrics.url` | URL | `http://127.0.0.1:8428` | Where the probes' results are: the gateway writes there, and cards show each location's result from it. No credentials in the URL |
 | `victoriametrics.username`, `secrets.victoriametrics_password` | text, secret | none | Basic auth sent with every VictoriaMetrics query and gateway write/read when VictoriaMetrics runs with HTTP authentication |
+
+## Beacon's own probe location
+
+Beacon checks the monitors from its own server as a probe location of its own, `beacon`, with the probe's own code run in its process ([Probe locations](../self-hosting/probes.md#beacons-own-location)). It needs the gateway (`-gateway-listen`). The location is in the catalogue while this is on, though not stored, exported or imported with the files, and it takes no token. **Settings › Checks from Beacon** (section `probe`) shows every key below.
+
+| Key | Type | Default | What it is |
+| --- | --- | --- | --- |
+| `builtin_probe.enabled` | boolean | `true` on a new install; `false` on one from before it | Whether Beacon checks from itself. Turn it off where a probe already runs on the centre's host as a location of its own. Turning it off is refused while a monitor names the location `beacon`, and turning it on while a stored location has that id |
+| `builtin_probe.name` | text | `Beacon` | The location's public name, as status pages and cards show it: a place and a network, never a vendor. One line of at most 80 characters |
+| `builtin_probe.region` | `overseas` or `mainland` | `overseas` | The location's region: `mainland` where the centre is in mainland China |
 
 ## The SSH channel
 

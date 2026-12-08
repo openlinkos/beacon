@@ -19,9 +19,15 @@ Put the locations where your users are, on networks they use. Two locations on t
 
 The catalogue gives every location a `region`: `overseas` or `mainland`. Beacon compares the two. A service unreachable only from mainland China is a path problem, not an outage, and is alerted as one.
 
-The centre itself can be a location, nearly free. The reference deployment publishes the gateway on its loopback interface, so `probe/install.sh -gateway http://127.0.0.1:17006` installs an agent beside the service. It is a fair second location, but a poor first one. When the centre is down, so is the location, so keep at least two locations that are not the centre.
-
 Name locations by place and network, never by vendor, as in `Germany - Frankfurt` on network `BGP`. The name is public: it is shown on the status page and the cards.
+
+## Beacon's own location
+
+The centre checks from itself, with nothing to install. A new install has a location of its own, `beacon`: the probe's own code, run in Beacon's process, checks every monitor from the centre's network and pushes its results through the gateway's own routes. The gateway labels, filters and judges them as any location's, and the location takes no token. It is in the list of locations, marked **Beacon's own**.
+
+**Settings › Checks from Beacon** turns it on or off and gives it its public name and region ([System settings](../reference/config.md#beacons-own-probe-location)). An install from before it keeps it off, since a probe may already run on the centre's host as a location of its own: turn one or the other off, so that one place does not count twice. Monitors reach from here whatever the centre's network reaches.
+
+It is a fair second location, but a poor only one: when the centre is down, so is its location. Put the other locations elsewhere.
 
 ## What the machine needs
 

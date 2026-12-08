@@ -109,6 +109,7 @@ type State struct {
 	Tags     []monitor.TagDef  // by name
 	Targets  *targets.Set      // what the monitors compile to
 	Modules  []byte            // the module file of every monitor, for probes of the newest protocol
+	Builtin  string            // the id of Beacon's own probe location in Catalog, which is not stored (builtin.go)
 
 	entries        map[string][]byte // as stored, by key; never changed once built
 	problem        error             // why the state does not pass the checks, if it does not
@@ -122,9 +123,10 @@ type State struct {
 
 // Service holds the configuration.
 type Service struct {
-	d     Deps
-	mu    sync.Mutex // serialises changes
-	state atomic.Pointer[State]
+	d       Deps
+	mu      sync.Mutex // serialises changes
+	state   atomic.Pointer[State]
+	builtin *catalog.Location // Beacon's own probe location, beside the stored ones; under mu (builtin.go)
 }
 
 // Open loads the configuration from the store. One that no longer passes the checks (a newer Beacon
@@ -141,12 +143,12 @@ func Open(d Deps) *Service {
 	entries, version, err := d.Store.Config()
 	if err != nil {
 		d.Log.Error("the configuration could not be read from the database", "err", err)
-		st := build(map[string][]byte{})
+		st := build(map[string][]byte{}, nil)
 		st.problem = err
 		s.state.Store(st)
 		return s
 	}
-	st := build(entries)
+	st := build(entries, nil)
 	st.Version = version
 	if st.problem != nil {
 		d.Log.Error("the configuration in the database does not pass its checks; serving it until it is put right",
@@ -189,7 +191,7 @@ func (s *Service) reloadLocked() {
 		}
 		return
 	}
-	st := build(entries)
+	st := build(entries, s.builtin)
 	st.Version = version
 	if st.problem != nil {
 		s.d.Log.Error("the configuration in the database does not pass its checks; serving it until it is put right",
@@ -227,7 +229,7 @@ func (s *Service) commitChecked(ctx context.Context, who Actor, action, note str
 	next map[string][]byte, dryRun bool, expectVersion int64, maintenance *uint64,
 ) (store.ConfigChange, error) {
 	cur := s.state.Load()
-	st := build(next)
+	st := build(next, s.builtin)
 	if st.problem != nil {
 		return store.ConfigChange{}, fmt.Errorf("%w: %w", ErrInvalid, st.problem)
 	}

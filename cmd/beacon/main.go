@@ -357,6 +357,10 @@ func serve(args []string, stderr io.Writer) int {
 	)
 
 	cdb := openConfig(cfg, st, bot, log)
+	builtin := &builtinProbe{cdb: cdb, dir: filepath.Join(boot.DataDir, "probe"), log: log,
+		run: slog.New(slog.NewJSONHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn})).With("probe", config.BuiltinLocation)}
+	builtin.set(cfg)
+	mgr.Check(func(c *config.Config) error { return cdb.CheckBuiltin(builtinLocation(c)) })
 	m := metrics.New(version.Version)
 	st.OnAuditFailure(func(e store.AuditEntry, err error) {
 		log.Error("audit entry not written", "action", e.Action, "target", e.Target, "via", e.Via, "err", err)
@@ -720,6 +724,7 @@ func serve(args []string, stderr io.Writer) int {
 		} else {
 			cdb.UpdateSettings(nextLang, nil)
 		}
+		builtin.set(next)
 		if gate != nil {
 			gate.SetConnectivityEvery(next.SSH.ConnectivityEvery())
 			gate.SetConnectivityAccounts(next.SSH.ConnectivityAll())
@@ -899,9 +904,12 @@ func serve(args []string, stderr io.Writer) int {
 	active := func(id string) error {
 		c := cdb.Catalog()
 		l, ok := c.Location(id)
+		cur, _ := mgr.Current()
 		switch {
 		case !ok:
 			return fmt.Errorf("location %s is not in the catalogue", id)
+		case cur.BuiltinProbe.Enabled && id == config.BuiltinLocation:
+			return errors.New(bridge.BuiltinNoToken)
 		case !c.Expected(l, time.Now()):
 			return fmt.Errorf("the machine of location %s has expired", id)
 		}
@@ -994,6 +1002,7 @@ func serve(args []string, stderr io.Writer) int {
 		}
 		go func() { errc <- gs.ListenAndServe() }()
 	}
+	single(builtin.lead(gwRuntime, evaluator.Loaded()))
 	if gate != nil && boot.SSHListen != "" {
 		single(func(lctx context.Context) {
 			ln, err := (&net.ListenConfig{}).Listen(lctx, "tcp", boot.SSHListen)
