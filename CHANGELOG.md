@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.59 (2026-12-08)
+
 #### Added and changed
 
 - A group monitor's alert has its members' changes of state in its timeline, beside the group's own, as an alert has its monitor's: on its page in the console and the one a share link opens, in `get_alert` and in `GET /api/v1/timeline?alert=ID`. Each says which member and the group it is in (`member_of`; a member of a group within the group too), and the page a share link opens says a monitor's change in words (*Shop API, member of shop: Down · Connection failed · from Europe - Frankfurt*) rather than as `monitor` ([When a monitor is down](https://beacon.openlinkos.com/guide/monitoring#evaluation)).
@@ -15,8 +19,6 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 - **Allow** on the OAuth consent page answered *The form has expired* in Chrome and Firefox since rc.58, so Claude Code, Codex and other MCP clients could not sign in through the browser. The page's `Referrer-Policy: no-referrer` makes those browsers send its form with `Origin: null`, which the check added in rc.58 took for another site's. A form with `Origin: null` is judged by `Sec-Fetch-Site` and the CSRF secret again, and an `Origin` of another site is still refused.
 - The alert's page a share link opens showed an upside-down monitor's locations as *OK* and *Failing*, the checks as they were made, while the alert said it was down: it could not see the monitor's settings. It says what each check found and what that makes of the monitor, as the console does (*Reachable · Upside down: down when it is reachable*), its on-demand checks too, in both languages. The evidence's probe results (`GET /api/v1/alerts/{id}`, `get_alert`) say `upside_down: true` for such a monitor, `ok` staying the check as made ([When a monitor is down](https://beacon.openlinkos.com/guide/monitoring#evaluation)).
-
-## 0.3.0
 
 ### rc.58 (2026-12-07)
 
