@@ -137,6 +137,20 @@ func codeFor(t *testing.T, secret string, step int64) string {
 
 func nowStep() int64 { return time.Now().Unix() / 30 }
 
+// TestSignInSaysWhenSetupIsDue: until Beacon has an account, GET /sign-in says so, without a credential,
+// so that the sign-in page points at beacon setup rather than asking for a password nobody has.
+func TestSignInSaysWhenSetupIsDue(t *testing.T) {
+	e, c, _, _ := signInEnv(t)
+	anyone := &browser{c: c}
+	if code, out := anyone.do("GET", "/api/v1/sign-in", ""); code != 200 || out["setup_required"] != true {
+		t.Fatalf("before the first account: %d %v", code, out)
+	}
+	people(t, e)
+	if code, out := anyone.do("GET", "/api/v1/sign-in", ""); code != 200 || out["setup_required"] != false {
+		t.Fatalf("once there is an account: %d %v", code, out)
+	}
+}
+
 func TestSignInWithTwoFactor(t *testing.T) {
 	e, c, pol, _ := signInEnv(t)
 	people(t, e)

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e9501331
+sourceHash: sha256-b17d07a3
 ---
 
 # 给 Agent 一台机器
@@ -44,7 +44,7 @@ CA 的私钥能让持有者进入每一台信任它的机器。它从不离开�
    你会看到：
 
    ```
-   added edge-1 at edge-1.example.net as beacon; its host key is ssh-ed25519 AAAA…
+   added edge-1 at edge-1.example.net:22 as beacon; its host key is SHA256:…
    On the machine, as root, if not done yet (Beacon's certificates are trusted for beacon alone):
      echo 'ssh-ed25519 AAAA… beacon-ca' > /etc/ssh/beacon_ca.pub
      ...
@@ -70,6 +70,8 @@ CA 的私钥能让持有者进入每一台信任它的机器。它从不离开�
    ```
 
 确认 `sshd_config` 已包含 `/etc/ssh/sshd_config.d/*.conf`。重新加载前先运行 `sshd -t`。Debian 和 Ubuntu 的服务名是 `ssh`，RHEL 等发行版使用 `sshd`。
+
+这几行是给 Linux 的。在 Mac 上，到**系统设置 › 通用 › 共享**打开**远程登录**，前两行照写，用**用户与群组**（或 `sysadminctl -addUser`）代替 `useradd` 建账号，用 `launchctl kickstart -k system/com.openssh.sshd` 代替 `systemctl` 重启 sshd。
 
 如果机器上的 OpenSSH 支持 `PerSourcePenaltyExemptList`（9.8 引入），在 `beacon.conf` 开头、`Match` 那一行之前添加 `PerSourcePenaltyExemptList 203.0.113.7`，将示例地址换成中心的来源地址。Beacon 发起的所有连接都从这个地址到达。改完后验证配置并重新加载 sshd。
 

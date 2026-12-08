@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e44c160b
+sourceHash: sha256-0dac4ce6
 ---
 
 # 其他 MCP 客户端
@@ -33,6 +33,14 @@ Beacon 的 MCP server 走流式 HTTP，地址是 `/mcp`，无状态，所以凡�
 curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/me
 ```
 
-回答的是这个令牌以谁的身份行事，内容是持有者看到的样子。MCP 工具 `whoami` 说的是同样的事。
+回答的是这个令牌以谁的身份行事，内容是持有者看到的样子。MCP 工具 `whoami` 说的是同样的事。MCP 本身就是 `POST /mcp` 上的普通 JSON-RPC，所以在配好任何客户端之前，就可以手动调用工具：
+
+```bash
+curl -H "Authorization: Bearer lbt_…" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "run_command", "arguments": {"machine": "edge-1", "command": "hostname"}}}' \
+  https://status.example.com/mcp
+```
+
+结果的 `structuredContent` 里有命令的 `stdout`、`exit_code`，以及它被记录成的 `session`，在**会话**里可以回放。
 
 每个工具都要作用域，每次调用都检查，每次调用都有记录。[MCP 工具](../reference/mcp.md)列出了全部工具和它们需要什么。

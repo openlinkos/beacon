@@ -63,11 +63,12 @@ type landingView struct {
 	NavStatus     string
 }
 
-// home is the site's root.
+// home is the site's root: the default status page, which chooses its own language, or the landing
+// page in the reader's.
 func (s *Server) home(w http.ResponseWriter, r *http.Request) {
 	if s.Status != nil {
 		if def, ok := s.Status.Def(""); ok && def.Host == "" {
-			s.statusPage(w, r, "", false)
+			s.current().statusPage(w, r, "", false)
 			return
 		}
 	}
@@ -89,7 +90,8 @@ func (s *Server) publicBaseURL(r *http.Request) string {
 }
 
 // landing is the page at / without a status page there, showcasing the platform, published status pages
-// and the way into the console and MCP server.
+// and the way into the console and MCP server. It speaks the language ?lang= names, else the reader's
+// (forRequest: the language they chose in the console, else their browser's), else the deployment's.
 func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 	l := s.Lang
 	switch r.URL.Query().Get("lang") {
@@ -103,6 +105,9 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 		L: statusLabelsIn(l), Root: "/", Description: i18n.T(l, "Self-hosted monitoring and SSH access for people and their AI agents.")}
 	v.Mark, v.MarkHero = marks(v.Brand)
 	v.SignIn, v.private = s.consoleLink(r, l, false)
+	if _, err := r.Cookie(langCookie); err == nil {
+		v.private = true // in the language the reader chose, which no shared cache should hand another
+	}
 	v.Powered = s.poweredBy(l)
 	for _, code := range []string{"en", "zh"} {
 		lg := i18n.Lang(code)

@@ -61,6 +61,7 @@ type Agent struct {
 	skipped  string               // the modules last skipped as unreadable, so that they are logged once
 
 	pushMu     sync.Mutex // one push and queue drain at a time
+	pushing    bool       // the last push was accepted, and said so in the log; under pushMu
 	pushErrors atomic.Int64
 	lastPush   atomic.Int64 // unix seconds of the last successful push
 
@@ -624,12 +625,17 @@ func (a *Agent) push(ctx context.Context, batch []byte) error {
 	err := a.send(ctx, gz.Bytes())
 	if err != nil {
 		a.pushErrors.Add(1)
+		a.pushing = false
 		if !permanent(err) {
 			a.enqueue(gz.Bytes())
 		}
 		return err
 	}
 	a.lastPush.Store(a.cfg.Now().Unix())
+	if !a.pushing { // the first push, or the first after failures: whoever runs the agent by hand sees it works
+		a.pushing = true
+		a.cfg.Log.Info("the gateway accepted the results; from now on only failures are logged", "gateway", a.cfg.Gateway)
+	}
 	files, _ := a.queued()
 	for i, f := range files {
 		if i >= 10 { // the rest next time, so a long outage does not delay a cycle much

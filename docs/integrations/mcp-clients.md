@@ -29,6 +29,14 @@ Ask Beacon who the token acts for:
 curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/me
 ```
 
-The answer is who the token acts for, as its holder sees it. The MCP tool `whoami` says the same.
+The answer is who the token acts for, as its holder sees it. The MCP tool `whoami` says the same. MCP itself answers plain JSON-RPC over `POST /mcp`, so you can call a tool by hand before any client is set up:
+
+```bash
+curl -H "Authorization: Bearer lbt_…" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "run_command", "arguments": {"machine": "edge-1", "command": "hostname"}}}' \
+  https://status.example.com/mcp
+```
+
+The result's `structuredContent` has the command's `stdout`, its `exit_code` and the `session` it is recorded as, which **Sessions** replays.
 
 Every tool takes a scope, checked on every call, and every call is recorded. [MCP tools](../reference/mcp.md) lists them all with what they need.

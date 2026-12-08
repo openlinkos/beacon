@@ -36,7 +36,7 @@ Machines are the exception to "everything". An owner reaches every machine and s
 
 2. **Open the link.** It opens **Set Beacon up**. Choose a username, a display name and a password. That account is an owner, and you are signed in.
 
-A link works once, and none works once Beacon has an account. From then on, people join by invitation. Until the first account exists, the sign-in page offers only a token, and says where to find the setup link.
+A link works once, and none works once Beacon has an account. From then on, people join by invitation. Until the first account exists, the sign-in page says so, and that `beacon setup` on the centre prints the link (`GET /api/v1/sign-in` answers `setup_required: true`).
 
 ## Invite people {#invite-people}
 

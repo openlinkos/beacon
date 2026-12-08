@@ -40,7 +40,7 @@ The CA's private key lets whoever holds it into every machine that trusts it. It
    You will see:
 
    ```
-   added edge-1 at edge-1.example.net as beacon; its host key is ssh-ed25519 AAAA…
+   added edge-1 at edge-1.example.net:22 as beacon; its host key is SHA256:…
    On the machine, as root, if not done yet (Beacon's certificates are trusted for beacon alone):
      echo 'ssh-ed25519 AAAA… beacon-ca' > /etc/ssh/beacon_ca.pub
      ...
@@ -66,6 +66,8 @@ The CA's private key lets whoever holds it into every machine that trusts it. It
    ```
 
 Check that `sshd_config` includes `/etc/ssh/sshd_config.d/*.conf`. Run `sshd -t` before reloading. The service is `ssh` on Debian and Ubuntu and `sshd` on distributions such as RHEL.
+
+The lines are for Linux. On a Mac, turn on **Remote Login** under **System Settings › General › Sharing**, write the first two lines as they are, make the account with **Users & Groups** (or `sysadminctl -addUser`) instead of `useradd`, and restart sshd with `launchctl kickstart -k system/com.openssh.sshd` instead of `systemctl`.
 
 If the machine's OpenSSH supports `PerSourcePenaltyExemptList` (introduced in 9.8), add `PerSourcePenaltyExemptList 203.0.113.7` at the top of `beacon.conf`, before the `Match` line, using the centre's source address. All connections from Beacon arrive from that address. Validate and reload sshd after the change.
 

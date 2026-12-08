@@ -16,7 +16,7 @@ Try the loop on your laptop first, move the same thing onto one server, then ext
 | [One server](install.md) | Running it for real | The reference deployment in `deploy/`: `install.sh` starts Beacon, VictoriaMetrics, vmalert and Caddy behind two DNS names, with certificates from Let's Encrypt |
 | [Probe locations and machines](probes.md) | Extending it | `deploy/probe/install.sh` on any small Linux where your users are. Machines are enrolled from the centre, and are reached directly, or from behind NAT through a connection out |
 
-The steps themselves are on the pages that follow this one.
+The steps themselves are on the pages that follow this one. Without Docker, the centre runs from its binaries: [Without Docker](install.md#without-docker).
 
 ## What each part needs
 

@@ -414,6 +414,10 @@ func TestClientIDMetadataDocument(t *testing.T) {
 		if code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(body, "This sign-in cannot go on") {
 			t.Errorf("client_id %s: %d %q", id, code, hd.Get("Location"))
 		}
+		// and says why, so that whoever started the sign-in can put it right
+		if id == doc.URL+"/missing.json" && !strings.Contains(body, "<code>The client is unknown to Beacon: its metadata document answered 404 Not Found</code>") {
+			t.Errorf("an unknown client's page does not say why: %s", body)
+		}
 	}
 
 	// oauth.client_id_documents: false (a Beacon that cannot reach the internet): not offered, not taken

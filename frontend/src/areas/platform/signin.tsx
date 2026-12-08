@@ -6,7 +6,7 @@
 // /sign-in/passkey), which counts as both factors. Setting up an authenticator on the way shows its QR
 // code and then the recovery codes, once. The session's cookie is set by the answer; the console then
 // loads as usual.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { BeaconMark, Icon } from '../../icons'
 import { api, ApiError } from '../../lib/api'
@@ -92,6 +92,11 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
   const [emailSent, setEmailSent] = useState('') // where the email code went, masked
   const [byEmail, setByEmail] = useState(false) // the code entered is the one sent by email
   const canUseKeys = useMemo(() => webauthn.supported(), [])
+  // A Beacon without accounts makes its first with a one-time link from beacon setup, not here.
+  const [setupRequired, setSetupRequired] = useState(false)
+  useEffect(() => {
+    api.get<{ setup_required: boolean }>('/sign-in').then(out => setSetupRequired(out.setup_required), () => {})
+  }, [])
   const methods = step?.status === 'two_factor' ? step.methods ?? ['totp'] : []
   const withEmail = methods.includes('email')
   const emailMode = withEmail && (byEmail || !methods.includes('totp'))
@@ -294,6 +299,16 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
 
   return (
     <AuthLayout title={t('Sign in')}>
+      {setupRequired && !step && !codes && (
+        <div className="notice signin-setup" role="note">
+          <Icon name="info" size="sm" />
+          <div>
+            <p>{t('Beacon has no accounts yet. The first, an owner, is made with a one-time link: on the machine Beacon runs on, run')}</p>
+            <p><code>beacon setup</code></p>
+            <p className="field-help">{t('In the reference deployment: {command}. Beacon also wrote a link to its log when it started.', { command: 'docker exec beacon beacon setup' })}</p>
+          </div>
+        </div>
+      )}
       {error && <p className="operation-error" role="alert">{error}</p>}
       {body}
     </AuthLayout>

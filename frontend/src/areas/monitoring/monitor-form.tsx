@@ -356,7 +356,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             ? t('Choose at least one location: those whose hosts run the container.')
             : m.type === 'browser'
               ? t('Choose at least one location: those whose probes were given a browser. A probe without one fails the check with the reason browser.')
-              : t('Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree.')}</p>
+              : t('Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree, or when the only one reporting fails it.')}</p>
           <div className="mon-checks">
             {locations.map(l => (
               <Check

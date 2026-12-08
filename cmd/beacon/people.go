@@ -48,8 +48,11 @@ func announceSetup(br *bridge.Bridge, st *store.Store, log *slog.Logger) {
 		log.Warn("cannot make the setup link", "err", err)
 		return
 	}
-	log.Warn("Beacon has no accounts yet: open this one-time link within 30 minutes to make the first, an owner; beacon setup prints a new one",
-		"setup_link", l.URL, "expires", l.Expires.Format(time.RFC3339))
+	attrs := []any{"setup_link", l.URL, "expires", l.Expires.Format(time.RFC3339)}
+	if strings.HasPrefix(l.URL, "/") { // as beacon setup says it
+		attrs = append(attrs, "note", "public_url is not set: put Beacon's own address in front of the path")
+	}
+	log.Warn("Beacon has no accounts yet: open this one-time link within 30 minutes to make the first, an owner; beacon setup prints a new one", attrs...)
 }
 
 // sshConfig is the ssh configuration for a principal: a block for each machine it reaches and the

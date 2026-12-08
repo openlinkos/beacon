@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-22e987f0
+sourceHash: sha256-e37819c7
 ---
 
 # 常见问题
@@ -76,6 +76,7 @@ vmui 里这个检测点没有 `probe_success` 序列，或者控制台里某个�
 | `403`、`location.inactive`、`location edge-2 is not in the catalogue` | 目录里没有这个检测点的 id，或者导入的文件里没有它，它被删掉了 | 把它加进目录再导入，或者通过 API 添加（见[检测一个服务](../guide/monitoring.md)） |
 | `403`、`the machine of location edge-2 has expired` | 有一个和检测点同名、类型为 `vps` 的资源，日期已经过了 | 给这个资源续一个新日期 |
 | `cannot fetch from the gateway; using the cached copy` 加连接错误 | 这台机器连不上 `metrics.example.com` 的 443 端口（或网关自己的端口） | 检查 DNS、防火墙，以及 `/etc/beacon-probe/agent.env` 里的地址 |
+| `502`、`upstream`、`VictoriaMetrics did not answer Beacon's gateway` | Beacon 连不上 VictoriaMetrics，存不了结果 | 启动 VictoriaMetrics，或在**设置 › 存储**里设好它的地址；Beacon 的日志写着它试过的地址 |
 
 **登记失败**。登记时也会检查目录。目录里还没有 `edge-2` 时，`beacon enroll probe edge-2` 会报 `location edge-2 is not in the catalogue`。第二次登记会报 `probe-edge-2 is enrolled already; enroll it with -rotate to replace its token`。
 
@@ -178,6 +179,7 @@ API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求
 
 - **`auth.invalid`，`the token is unknown or has expired`**。令牌过期了、被吊销了，或者输错了。也可能是 Agent 被删除了，或者它的所有者被停用了。`beacon token list` 能看到每个令牌的到期时间和上次续期时间，Agent 页面上能看到它的各个凭据。在 Agent 页面上点**新令牌**新建一个（独立令牌用 `beacon token create`）。并让 Agent 能自己续期（见[自动续期的令牌](../integrations/headless.md#tokens-that-renew-themselves)）。
 - **OAuth 客户端要求重新登录**。它的登录被吊销了，或者授权页面上允许的期限到了。从客户端重新登录（Claude Code 里用 `/mcp`，Codex 用 `codex mcp login beacon`）。
+- **授权页面说*这次登录无法继续*，Beacon 不认识这个客户端**。下面一行写着原因。Claude Code 用 `claude.ai` 上的一份文档说明自己，由 Beacon 去取。`could not be fetched` 表示 Beacon 连不上它；`… is not a public address` 表示中心上的代理用它自己的地址回答 DNS（fake-IP 模式）。让 Beacon 直连这个主机，或者把 `oauth.client_id_documents` 设为 `false`（`PATCH /api/v1/settings/general`）：客户端就会自行注册，Claude Code 和 Codex 都会这样做。
 - **令牌续期了，客户端手里还是旧的**。像 `claude mcp add --header` 这样把请求头写死的客户端，会一直用旧密钥。旧密钥在续期十分钟后失效：用新密钥重新添加一次。`contrib/oncall` 里的包装脚本则是每次连接都重新读取令牌文件。
 - **`auth.scope`**。接口或工具需要凭据没有的作用域。提示里写明了是哪个：独立令牌是 `the token lacks the … scope`，Agent 则还会说明它的预设在所有者角色范围内允许什么。在 Agent 页面上修改预设，或者请所有者给你一个允许这样做的角色（见[作用域](../reference/api.md#scopes)）。
 - **`auth.too_many_failures`**。同一个地址（IPv6 按 /64）10 分钟内失败 20 次，这 10 分钟剩下的时间里都会被拦住。常见于客户端拿着打错的令牌、或者过期或撤销超过 7 天的令牌不停重试。同一地址上凭据已经在这里用成功过的客户端照常工作，OAuth 客户端用它在这里拿到的 refresh token 刷新也照常；在这个地址上没用过的凭据要等锁定结束。重启会忘掉哪些凭据在哪里用成功过。网关和 API、MCP、控制台分开计数。各处回答这次锁定的方式不同：

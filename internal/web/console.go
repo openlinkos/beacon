@@ -76,8 +76,8 @@ func (s *Server) registerConsole(mux *http.ServeMux) {
 	mux.HandleFunc("GET /console", toWorkspace)
 	mux.HandleFunc("GET /console/{path...}", toWorkspace)
 	if s.OAuth != nil {
-		mux.HandleFunc("GET /oauth/authorize", s.authorize)
-		mux.HandleFunc("POST /oauth/authorize", s.consent)
+		mux.HandleFunc("GET /oauth/authorize", s.reader((*Server).authorize))
+		mux.HandleFunc("POST /oauth/authorize", s.reader((*Server).consent))
 	}
 }
 

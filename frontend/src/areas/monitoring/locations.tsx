@@ -15,6 +15,9 @@ import type { Location, MonitorList } from './shared'
 
 
 type Row = Location & { failing: number }
+// gatewayPlaceholder stands for the gateway's address in the probe's command: the console does not know
+// the address machines reach it at.
+const gatewayPlaceholder = 'https://GATEWAY'
 // ProbeToken is what GET /tokens says of a probe's token.
 type ProbeToken = { name: string; created: string; created_by?: string; expires: string; expired: boolean }
 
@@ -185,7 +188,7 @@ function LocationDrawer({ location: loc, version, editable, onClose, onSaved, on
             <input id="loc-name" required value={name} placeholder="Germany - Frankfurt" onChange={e => setName(e.target.value)} />
           </Field>
           <div className="form-row">
-            <Field label={t('Region')} htmlFor="loc-region">
+            <Field label={t('Region')} htmlFor="loc-region" help={t('Mainland is mainland China, overseas anywhere else: Beacon tells a path across the border from an outage.')}>
               <select id="loc-region" value={region} onChange={e => setRegion(e.target.value)}>
                 {Object.keys(regionWords).map(r => <option key={r} value={r}>{t(regionWords[r])}</option>)}
               </select>
@@ -206,7 +209,9 @@ function LocationDrawer({ location: loc, version, editable, onClose, onSaved, on
             ? (
               <>
                 <Mono copy={s => void copyText(s, t('Copied'), true)}>{secret}</Mono>
-                <p className="muted-text">{t('Shown once. Give it to beacon-probe agent at this location with -token-file.')}</p>
+                <p className="muted-text">{t('Shown once. Save it in a file on the location\'s machine, and start the probe there with it:')}</p>
+                <Mono copy={s => void copyText(s, t('Copied'))}>{`beacon-probe agent -gateway ${gatewayPlaceholder} -token-file FILE`}</Mono>
+                <p className="muted-text">{t('GATEWAY is Beacon\'s address for machines: its port 17006, or the host name for machines behind your proxy. On Linux with systemd, probe/install.sh of the reference deployment installs the probe as a service with the same two flags.')}</p>
               </>
             )
             : tokens.loading ? <SkeletonRows rows={1} /> : hasToken

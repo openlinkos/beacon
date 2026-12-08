@@ -7568,6 +7568,25 @@ paths:
               schema: {$ref: "#/components/schemas/UserGroup"}
         default: {$ref: "#/components/responses/Error"}
   /sign-in:
+    get:
+      tags: [Identity & Agents]
+      summary: What the sign-in page needs first
+      description: >-
+        No credential. setup_required is true while Beacon has no account: the first, an owner, is made with the
+        one-time link that beacon setup prints on Beacon's host (and that Beacon writes to its log when it
+        starts), not by signing in.
+      security: []
+      responses:
+        "200":
+          description: Whether Beacon has an account yet
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [setup_required]
+                properties:
+                  setup_required: {type: boolean, description: "Beacon has no account yet; beacon setup on its host prints the link that makes the first"}
+        default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Identity & Agents]
       summary: Sign a person in, first step
