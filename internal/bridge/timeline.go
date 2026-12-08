@@ -1000,7 +1000,8 @@ func (b *Bridge) clusterPage(cluster string, k *store.KubeRequest) string {
 }
 
 // recordFilter is what of the command records and file transfers the scope reads: none (ok false),
-// or those of its machines (none: any).
+// or those of its machines (nil: any; none, as of an alert on no machine: none) that its reader may
+// see.
 func (s *scope) recordFilter(rank int, c cursor, n int) (events.Filter, bool) {
 	if !s.recordsOK {
 		return events.Filter{}, false
@@ -1012,6 +1013,7 @@ func (s *scope) recordFilter(rank int, c cursor, n int) (events.Filter, bool) {
 	case s.target() != "":
 		machines = []string{s.target()}
 	case filter != nil:
+		machines = make([]string, 0, len(filter)) // not nil, however few
 		for m := range filter {
 			machines = append(machines, m)
 		}
