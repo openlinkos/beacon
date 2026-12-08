@@ -12,21 +12,10 @@ import { href, setQuery, useQueryParam } from '../../lib/router'
 import { can, useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, saveFile, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
-import { enc } from './types'
+import { enc, labelsOf, labelsText } from './types'
 import type { Cluster, ClusterCheck, KubeRequest, MachineGroup } from './types'
 
 type AuditEntry = { time: string; actor: string; via: string; action: string; target?: string; detail?: string; kube?: KubeRequest }
-
-// labelsText writes labels as k=v, comma-separated, and labelsOf reads them back.
-const labelsText = (l?: Record<string, string>) => Object.entries(l ?? {}).map(([k, v]) => k + '=' + v).join(', ')
-function labelsOf(s: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const part of s.split(',')) {
-    const [k, v] = part.split('=')
-    if (k?.trim() && v?.trim()) out[k.trim()] = v.trim()
-  }
-  return out
-}
 
 export function ClustersPage() {
   const { t } = useI18n()

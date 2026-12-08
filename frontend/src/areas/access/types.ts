@@ -405,6 +405,17 @@ export function enc(s: string): string {
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string
 
+// labelsText writes labels as k=v, comma-separated, and labelsOf reads them back.
+export const labelsText = (l?: Record<string, string>) => Object.entries(l ?? {}).map(([k, v]) => k + '=' + v).join(', ')
+export function labelsOf(s: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const part of s.split(',')) {
+    const [k, v] = part.split('=')
+    if (k?.trim() && v?.trim()) out[k.trim()] = v.trim()
+  }
+  return out
+}
+
 // isTelnet reports whether a machine is a Telnet device.
 export const isTelnet = (m?: { protocol?: string }) => m?.protocol === 'telnet'
 
