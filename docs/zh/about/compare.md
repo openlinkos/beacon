@@ -1,12 +1,12 @@
 ---
-sourceHash: sha256-ecfd4ff3
+sourceHash: sha256-83ebf652
 ---
 
 # 与同类产品对比
 
 Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime Kuma](https://github.com/louislam/uptime-kuma)，跳板机对标 [JumpServer](https://github.com/jumpserver/jumpserver)，密码库对标 [Vaultwarden](https://github.com/dani-garcia/vaultwarden) 及 Bitwarden 的客户端（[目标](goals.md#product-goals-three-pillars)）。这一页列出它们的用户每天用到的功能，并说明 Beacon 做到了多少。
 
-这里说的是 Beacon `v0.3.0-rc.59`，以及三者在 2026 年 12 月时的开源版本：Uptime Kuma 2、JumpServer 4（社区版），以及 Vaultwarden 配合 Bitwarden 的网页版、浏览器扩展和应用。只有 Beacon 的代码确实做到的功能才标**是**，计划中的不算。每一行都链接到讲这个功能的指南，可以照着试；[怎样核对](#how-to-check)说明代码和测试在哪里。
+这里说的是 Beacon `v0.3.0-rc.60`，以及三者在 2026 年 12 月时的开源版本：Uptime Kuma 2、JumpServer 4（社区版），以及 Vaultwarden 配合 Bitwarden 的网页版、浏览器扩展和应用。只有 Beacon 的代码确实做到的功能才标**是**，计划中的不算。每一行都链接到讲这个功能的指南，可以照着试；[怎样核对](#how-to-check)说明代码和测试在哪里。
 
 | 标记 | 含义 |
 | --- | --- |
