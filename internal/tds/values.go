@@ -10,6 +10,9 @@ import (
 	"unicode/utf8"
 )
 
+// maxVariant is the longest sql_variant: its base type, its properties and a value of 8000 bytes.
+const maxVariant = 8016
+
 // Text reads a value of the column's type as text, whatever its type: numbers as numbers, money with
 // four decimal places, dates and times as SQL Server writes them (2006-01-02 15:04:05.123), text as it
 // is (varchar in UTF-8 when it is, else as Latin-1), binary data as 0x and hexadecimal digits, a
@@ -83,6 +86,9 @@ func (t *Tokens) Text(col Column, keep int) (v *string, truncated bool, err erro
 		n, err := t.Length()
 		if err != nil || n == 0 {
 			return nil, false, err
+		}
+		if n > maxVariant {
+			return nil, false, protocolError("a sql_variant of %d bytes", n)
 		}
 		b, err := t.kept(n, 0, nil)
 		if err != nil {
