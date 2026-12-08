@@ -17,6 +17,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### Fixed
 
+- The timeline called every entry of the audit log a *Change of settings*: a setup link made, a sign-in to the console, a probe enrolled, an access rule removed. Each is called what it records (*Setup link made*, *Signed in to the console*, *Enrolled for the gateway*, *Access rule removed*), in both languages, with its action under the pointer; the API keeps the action as the event's `type`, for agents. The filter that chose them, *Configuration*, is *Audit log* ([Reconstruct what happened](https://beacon.openlinkos.com/guide/reconstruct)).
 - The pages Beacon renders itself (the landing page at `/`, the OAuth consent page, the status pages and their badges, and the alert, session and recording pages a signed link opens) kept the language, time zone and branding Beacon started with: a change in **Settings › General** reached them only after a restart. They take the settings as they are now. The landing page and the consent page also speak the language the reader chose in the console, else their browser's, before the deployment's (`zh` unless set), as the console does; a status page keeps to its own languages.
 
 ## 0.3.0
