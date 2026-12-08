@@ -13,6 +13,38 @@ import (
 	"github.com/openlinkos/beacon/internal/resp"
 )
 
+// The passwords Redis's and MongoDB's commands carry are not in their records: Sentinel's, and those a
+// connection signs in with after Beacon has (PLAIN's, as it is; MONGODB-CR's key).
+func TestCommandRecordSecrets(t *testing.T) {
+	for in, want := range map[string]string{
+		"SENTINEL SET mymaster auth-pass n3w-Pa55 quorum 2":   "SENTINEL SET mymaster auth-pass *** quorum 2",
+		"SENTINEL CONFIG SET sentinel-pass n3w-Pa55":          "SENTINEL CONFIG SET sentinel-pass ***",
+		"SENTINEL GET-MASTER-ADDR-BY-NAME auth-pass":          "SENTINEL GET-MASTER-ADDR-BY-NAME auth-pass",
+		"CONFIG SET requirepass n3w-Pa55 maxmemory 100mb":     "CONFIG SET requirepass *** maxmemory 100mb",
+		"ACL SETUSER app on >n3w-Pa55 ~* +@all":               "ACL SETUSER app on >*** ~* +@all",
+		"MIGRATE host 6379 key 0 5000 AUTH2 app n3w-Pa55":     "MIGRATE host 6379 key 0 5000 AUTH2 app ***",
+		`HELLO 3 AUTH app n3w-Pa55 SETNAME "my client"`:       `HELLO 3 AUTH app *** SETNAME "my client"`,
+		"AUTH app n3w-Pa55":                                   "AUTH app ***",
+		"GET auth-pass":                                       "GET auth-pass",
+		"SENTINEL SET mymaster auth-pass":                     "SENTINEL SET mymaster auth-pass",
+		"SENTINEL CONFIG SET sentinel-user app sentinel-pass": "SENTINEL CONFIG SET sentinel-user app sentinel-pass",
+	} {
+		if got := redisRecordLine(in); got != want {
+			t.Errorf("%s:\n got %s\nwant %s", in, got, want)
+		}
+	}
+	for in, want := range map[string]string{
+		`{"saslStart": 1, "mechanism": "PLAIN", "payload": {"$binary": {"base64": "AGFwcABuM3ctUGE1NQ==", "subType": "00"}}}`: `saslStart {"mechanism":"PLAIN","payload":"***"}`,
+		`{"saslContinue": 1, "conversationId": 1, "payload": {"$binary": {"base64": "Yz1iaXdz", "subType": "00"}}}`:           `saslContinue {"conversationId":1,"payload":"***"}`,
+		`{"authenticate": 1, "user": "app", "nonce": "abc", "key": "0123456789abcdef"}`:                                       `authenticate {"user":"app","nonce":"abc","key":"***"}`,
+		`{"find": "events", "filter": {"payload": "kept"}}`:                                                                   `find events {"payload":"kept"}`,
+	} {
+		if got := mongoRecordJSON(in); got != want {
+			t.Errorf("%s:\n got %s\nwant %s", in, got, want)
+		}
+	}
+}
+
 // A client's command costs Beacon what its record keeps of it, however many arguments it has: an AUTH
 // or HELLO with more than any has is refused at once, rather than read whole, and a command's arguments
 // past what the record keeps pass on as they come, counted.

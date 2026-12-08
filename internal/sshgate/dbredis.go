@@ -404,6 +404,9 @@ func (p *redisPump) pass(keep bool) (redisArg, error) {
 // redisSecretConfig are the settings CONFIG SET sets secrets with.
 var redisSecretConfig = []string{"requirepass", "masterauth", "masteruser", "tls-key-file-pass", "tls-client-key-file-pass"}
 
+// redisSentinelSecrets are the options Sentinel's SET and CONFIG SET set secrets with.
+var redisSentinelSecrets = []string{"auth-pass", "sentinel-pass"}
+
 // redisFlags are the options of ZADD, GEOADD and XADD that come before what they add.
 var redisFlags = []string{"NX", "XX", "GT", "LT", "CH", "INCR", "NOMKSTREAM"}
 
@@ -470,6 +473,15 @@ func redisRecord(args []redisArg, total int) (string, bool) {
 				secret(i + 1)
 			case "AUTH2":
 				secret(i + 2)
+			}
+		}
+	case "SENTINEL": // SENTINEL SET master auth-pass x …; SENTINEL CONFIG SET sentinel-pass x …
+		if upper(1) != "SET" && (upper(1) != "CONFIG" || upper(2) != "SET") {
+			break
+		}
+		for i := 3; i+1 < len(args); i += 2 {
+			if slices.Contains(redisSentinelSecrets, strings.ToLower(string(args[i].b))) {
+				secret(i + 1)
 			}
 		}
 	case "SET", "SETNX", "GETSET", "APPEND", "PUBLISH", "SPUBLISH":
