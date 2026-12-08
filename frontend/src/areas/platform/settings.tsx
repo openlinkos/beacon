@@ -1,6 +1,7 @@
 // Settings by section: a list of sections on the left, the section's form on the right (/settings/:section).
 // Each form reads GET /settings/{section} and saves a merge patch of what changed with PATCH
 // /settings/{section} and if_version, so a change made meanwhile is refused rather than overwritten.
+// The probe section (monitoring's) is Beacon's own probe location, which the locations list shows too.
 // The alerting section (monitoring's) is the on-call path to people, with the people on call and the
 // hooks that wake agents (settings-alerting.tsx); notification channels have a page of their own
 // (/notifications). The email section is the system mailer, with how it stands and a test email to the
@@ -14,6 +15,7 @@ import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Field, PageHeader, toast } from '../../ui'
+import { regionWords } from '../monitoring/shared'
 import { AgentHooks, OnCallPeople, cleanOnCaller, onCallProblems } from './settings-alerting'
 import type { Hook, HookSecret, OnCaller } from './settings-alerting'
 
@@ -143,6 +145,15 @@ function useSections() {
           { path: '', label: t('Password'), kind: 'secret', secret: 'email_password', configured: 'email_password' },
           { path: 'email.from', label: t('From address'), help: t('Such as beacon@example.com.'), kind: 'text' },
           { path: 'email.from_name', label: t('From name'), help: t('Empty: the name on the public pages.'), kind: 'text' },
+        ],
+      },
+      // monitoring: Beacon's own probe location
+      {
+        id: 'probe', title: t('Checks from Beacon'), subtitle: t('Beacon checks the monitors from its own server, as a probe location of its own beside the probes you run elsewhere: nothing to install.'),
+        fields: [
+          { path: 'builtin_probe.enabled', label: t('Check from Beacon itself, as the location beacon'), help: t('Turn it off where a probe already runs on this server as a location of its own, so that one place does not count twice. Monitors reach from here what this server reaches.'), kind: 'bool' },
+          { path: 'builtin_probe.name', label: t('Public name'), help: t('Shown on the status pages: a place and a network, never a vendor.'), kind: 'text' },
+          { path: 'builtin_probe.region', label: t('Region'), help: t('Mainland is mainland China, overseas anywhere else: Beacon tells a path across the border from an outage.'), kind: 'select', options: Object.entries(regionWords).map(([v, w]) => [v, t(w)] as [string, string]) },
         ],
       },
       // monitoring: the way to the people on call

@@ -2661,6 +2661,7 @@ components:
       description: The configuration, or one kind of it, with the version in force
       properties:
         version: {type: integer, description: "0 until the first change"}
+        builtin: {type: string, description: "The id of Beacon's own probe location among the locations, when it is on (the settings' builtin_probe, never stored, exported or changed with the configuration)", examples: [beacon]}
         locations: {type: array, items: {$ref: "#/components/schemas/Location"}}
         monitors: {type: array, items: {$ref: "#/components/schemas/Monitor"}}
         resources: {type: array, items: {$ref: "#/components/schemas/Resource"}}
@@ -3070,7 +3071,7 @@ components:
       type: object
       properties:
         version: {type: integer}
-        section: {type: string, enum: [general, security, ssh, storage, alerting, vault, email]}
+        section: {type: string, enum: [general, security, ssh, storage, probe, alerting, vault, email]}
         settings: {type: object, additionalProperties: true}
         configured_secrets: {type: object, additionalProperties: {type: boolean}}
         configured_agent_secrets:
@@ -4429,14 +4430,15 @@ paths:
       description: >-
         Scope: config:write or accounts:write; not an agent. The sections are general (public URL, proxies,
         language, time zone, branding, links, share-link lifetime, OAuth), security (two-factor sign-in required
-        of everyone, session lifetime, recent sign-in window), ssh, storage and alerting (grouping, escalation, the
+        of everyone, session lifetime, recent sign-in window), ssh, storage, probe (builtin_probe: whether Beacon
+        checks from itself as its own probe location, beacon, and that location's public name and region), and alerting (grouping, escalation, the
         Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, agent hooks, change events and the older
         webhook and Slack settings), vault (the hosts API credentials may be sent to, the exposed-password check),
         and email (the system mailer: host, port, security, username, from and from_name, with the secret
         email_password; mail says how it stands). Notification channels live with
         monitoring. Secrets are shown only as configured or not.
       parameters:
-        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault, email]}}
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, probe, alerting, vault, email]}}
       responses:
         "200":
           description: The section
@@ -4456,7 +4458,7 @@ paths:
         patch sends all of it. With if_version, a change made meanwhile is settings.conflict (409). Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
-        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, alerting, vault, email]}}
+        - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, probe, alerting, vault, email]}}
       requestBody:
         required: true
         content:
@@ -7341,6 +7343,7 @@ paths:
                   terminal: {$ref: "#/components/schemas/TerminalPrefs"}
                   email: {type: string, format: email, description: "A person's address for Beacon's own email"}
                   email_verified: {type: boolean, description: "The person confirmed it: security notices go there"}
+                  getting_started_hidden: {type: boolean, description: "A person hid the overview's list of first steps"}
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Identity & Agents]
@@ -7371,11 +7374,12 @@ paths:
   /me/preferences:
     put:
       tags: [Identity & Agents]
-      summary: Keep a person's language and how their terminal looks
+      summary: Keep a person's language, how their terminal looks and whether the overview shows the first steps
       description: >-
         A person's own credential, or the console's session. The console shows itself in the language from then on,
         and its terminal with the font size, font and theme, in every tab and every browser the person signs in to.
-        Give language, terminal or both; what is left out stays (bad_input when both are). terminal replaces the
+        getting_started_hidden hides the overview's list of first steps (true) or shows it again (false), for this
+        person in every browser. Give one or more; what is left out stays (bad_input when all are). terminal replaces the
         terminal preferences whole: a field left out is Beacon's own. An agent or a token has no preferences
         (auth.person_required, 403). Audited (preferences) when something changes.
       requestBody:
@@ -7388,6 +7392,7 @@ paths:
               properties:
                 language: {type: string, enum: [en, zh]}
                 terminal: {$ref: "#/components/schemas/TerminalPrefs"}
+                getting_started_hidden: {type: boolean}
       responses:
         "200":
           description: The preferences
@@ -7398,6 +7403,7 @@ paths:
                 properties:
                   language: {type: string, enum: [en, zh]}
                   terminal: {$ref: "#/components/schemas/TerminalPrefs"}
+                  getting_started_hidden: {type: boolean}
         default: {$ref: "#/components/responses/Error"}
   /i18n:
     get:
@@ -7848,6 +7854,8 @@ paths:
                 display_name: {type: string, maxLength: 64}
                 password: {type: string, minLength: 10}
                 revoke_tokens: {type: boolean, description: "Reset: also revoke the tokens of the person's agents"}
+                language: {type: string, enum: [en, zh], description: "Setup: the first owner's browser's language, which becomes the install's language when its first start was not given one (BEACON_LANGUAGE) and nobody has set it since"}
+                timezone: {type: string, examples: [Europe/London], description: "Setup: the first owner's browser's time zone, kept as language is"}
       responses:
         "200":
           description: Signed in, or sign in next; or, for a verify link, the address confirmed

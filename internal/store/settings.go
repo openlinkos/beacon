@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/binary"
+	"strings"
 
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
@@ -14,6 +15,7 @@ var (
 	keySettingsBody    = []byte("config")
 	keySettingsSecrets = []byte("secrets")
 	keySettingsSSH     = []byte("ssh_keys")
+	keySettingsDefault = []byte("defaulted") // the settings a new install took Beacon's defaults for (TakeDefaulted)
 )
 
 // StoredSettings holds the serialized runtime settings, encrypted secrets and SSH keys from the database.
@@ -46,7 +48,9 @@ func (s *Store) LoadSettings() (StoredSettings, error) {
 }
 
 // InitSettingsSeeds stores initial settings/secrets/SSH keys when absent without requiring a human actor.
-func (s *Store) InitSettingsSeeds(cfgBytes, secretBytes, sshBytes []byte) (int64, error) {
+// defaulted, with the first settings, names those of them that are Beacon's defaults rather than the
+// seed's, for whoever chooses them first (TakeDefaulted).
+func (s *Store) InitSettingsSeeds(cfgBytes, secretBytes, sshBytes []byte, defaulted []string) (int64, error) {
 	var ver int64
 	err := s.db.Update(func(tx kv.Tx) error {
 		if raw := tx.Get(bucketSettings, keySettingsVersion); len(raw) == 8 {
@@ -62,6 +66,11 @@ func (s *Store) InitSettingsSeeds(cfgBytes, secretBytes, sshBytes []byte) (int64
 			if err := tx.Put(bucketSettings, keySettingsBody, cfgBytes); err != nil {
 				return err
 			}
+			if len(defaulted) > 0 {
+				if err := tx.Put(bucketSettings, keySettingsDefault, []byte(strings.Join(defaulted, ","))); err != nil {
+					return err
+				}
+			}
 		}
 		if len(secretBytes) > 0 && len(tx.Get(bucketSettings, keySettingsSecrets)) == 0 {
 			if err := tx.Put(bucketSettings, keySettingsSecrets, secretBytes); err != nil {
@@ -76,6 +85,20 @@ func (s *Store) InitSettingsSeeds(cfgBytes, secretBytes, sshBytes []byte) (int64
 		return nil
 	})
 	return ver, err
+}
+
+// TakeDefaulted names the settings a new install took Beacon's defaults for, and forgets them: they are
+// one person's to choose, the first owner's (config.Manager.FirstOwner).
+func (s *Store) TakeDefaulted() ([]string, error) {
+	var out []string
+	err := s.db.Update(func(tx kv.Tx) error {
+		if v := tx.Get(bucketSettings, keySettingsDefault); len(v) > 0 {
+			out = strings.Split(string(v), ",")
+			return tx.Delete(bucketSettings, keySettingsDefault)
+		}
+		return nil
+	})
+	return out, err
 }
 
 // CommitSettings atomically updates the runtime settings and encrypted secrets, checking expectVersion (>0)

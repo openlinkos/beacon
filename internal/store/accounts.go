@@ -93,6 +93,8 @@ type Account struct {
 	EmailCodes time.Time `json:"email_codes,omitzero"`
 	// Terminal is how the console's terminal looks for them; nil: as Beacon has it.
 	Terminal *TerminalPrefs `json:"terminal,omitempty"`
+	// GettingStartedHidden is set once they hid the overview's list of first steps.
+	GettingStartedHidden bool `json:"getting_started_hidden,omitempty"`
 }
 
 // TerminalPrefs is how a person's terminal in the console looks, in every tab and every browser:

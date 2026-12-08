@@ -3,7 +3,7 @@
 This guide takes you from a bare Linux machine to the parts of Beacon that live on servers. At the end:
 
 - the centre runs on one machine, with you as its owner;
-- two probe locations check your services;
+- your services are checked from the centre itself and from a probe location where your users are;
 - you have previewed and published the service you want users to see;
 - one server is enrolled and you can replay a personal SSH session and an agent’s session;
 - a drill sends an alert to your test chat and you can open and acknowledge the same incident.
@@ -16,7 +16,7 @@ Run the centre’s commands from `/opt/beacon`. Use `sudo` with `docker` if your
 | --- | --- |
 | [0. What you need](#0-what-you-need) | Prepare the machines, DNS names, test chat and agent workstation |
 | [1. Install the centre](#1-install-the-centre) | 3 minutes, of which the script runs for 1 to 2 |
-| [2. The first probe](#2-the-first-probe) | 5 minutes for two locations |
+| [2. The first probe](#2-the-first-probe) | 3 minutes |
 | [3. The first machine](#3-the-first-machine) | 4 minutes |
 | [4. First account, public status and agent](#4-the-first-agent) | About 5 minutes for the client, plus a probe cycle for your first monitor |
 | [5. Test chat, agent wake and recovery](#5-the-first-drill) | Allow for destination and hook setup, then about 10 minutes for the drill |
@@ -28,7 +28,7 @@ For the 30-minute onboarding target, record the time from starting this guide to
 Three words first:
 
 - The **centre** is the machine Beacon runs on.
-- A **probe location** is a small machine somewhere your users are. It runs `beacon-probe`, which checks your services every minute and sends the results to the centre.
+- A **probe location** is a place your services are checked from every minute: the centre itself, and small machines somewhere your users are, each running `beacon-probe`, which sends its results to the centre.
 - A **machine** is a server agents may work on through Beacon.
 
 You need:
@@ -39,7 +39,7 @@ You need:
   - one for machines: `metrics.example.com`, the gateway the probes report to.
 - **Open ports.** Ports 80 and 443 must be reachable from the Internet, for Let's Encrypt and for the traffic. Port 17002 must be reachable from wherever your agents run.
 - **An e-mail address** Let's Encrypt can write to about the certificates. It must be a real one: the installer refuses `example.com` addresses.
-- **A small machine for the first probe location**: any Linux with systemd, on x86_64 or arm64, with 64 MB of memory to spare. A VPS where your users are is best. The centre itself will do for the second location.
+- **A small machine for a probe location**: any Linux with systemd, on x86_64 or arm64, with 64 MB of memory to spare. A VPS where your users are is best. The centre checks from itself as the other location.
 - **A machine agents may work on**, which the centre can reach on its SSH port. The probe machine will do.
 - **An agent** on a workstation with a browser, to sign it in ([step 4](#4-the-first-agent)). For automatic wake, prepare a receiver the centre can reach and an agent CLI that can run under the receiver's Linux account. The local example uses `curl`, `sha256sum` and `openssl`.
 - **A test destination** for human notifications, which you will add as a [notification channel](../guide/monitoring.md#channels): a Slack incoming webhook, a Telegram bot, or a receiver of the signed JSON webhook that relays to a test chat. If you use a Feishu or Lark app, arrange to add its bot and have its version and callback subscription approved.
@@ -99,7 +99,7 @@ curl https://status.example.com/healthz          # ok
 curl https://metrics.example.com/api/v1/targets  # {"code":"auth.required",…}: refused without a token, as it should be
 ```
 
-Then open `https://status.example.com/` in a browser. It is the example status page from `catalog/status_pages.yaml`, saying **No data yet** until the probes report.
+Then open `https://status.example.com/` in a browser. It is the example status page from `catalog/status_pages.yaml`, saying **No data yet** until the first checks, within a minute.
 
 Nobody is notified of anything yet. Without a notification channel or a chat, alerts are recorded and shown in the API, MCP and the console. That is all the next steps need.
 
@@ -112,11 +112,13 @@ If it does not go like this:
 
 ## 2. The first probe
 
-5 minutes for two locations.
+3 minutes.
 
-Beacon tells an outage from a hiccup by agreement. With one location reporting, its failure is enough. With more, a monitor is down only when at least two locations fail it, and they are at least half of the locations reporting. So the first location gives you data and alerts, and the second keeps one location's bad network from waking anyone.
+Beacon tells an outage from a hiccup by agreement. With one location reporting, its failure is enough. With more, a monitor is down only when at least two locations fail it, and they are at least half of the locations reporting.
 
-**Enrol the first location.** The catalogue already holds one location, `edge-1`. The catalogue is `catalog/locations.yaml`, imported into Beacon's database at the first start. On the centre, enrol the location. Save the one-time token into a private temporary file.
+**The centre checks from itself already.** A new install has a probe location of its own, `beacon`, which checks every monitor from the centre's network from its first minute, with nothing to install ([Beacon's own location](probes.md#beacons-own-location)). A location where your users are gives the second view, so that one network's bad day wakes nobody.
+
+**Enrol the location.** The catalogue holds one location to install, `edge-1`. The catalogue is `catalog/locations.yaml`, imported into Beacon's database at the first start. On the centre, enrol the location. Save the one-time token into a private temporary file.
 
 ```bash
 edge_1_token=$(mktemp)
@@ -140,37 +142,9 @@ the gateway at https://metrics.example.com accepted the first push; the location
 
 Once the first push succeeds, remove the temporary file on the centre and its transferred copy. The probe uses the copy installed at `/etc/beacon-probe/token`.
 
-From then on the location checks each monitor the gateway hands it, at the monitor's own interval. Changing what is checked never means touching the probe again.
+From then on both locations check each monitor the gateway hands them, at the monitor's own interval. Changing what is checked never means touching the probe again.
 
-**Add the second location.** Use the centre itself or another small machine. The systemd installer sets up one probe per host. On the centre, use `sudoedit /opt/beacon/catalog/locations.yaml` to add the following below `edge-1`:
-
-```yaml
-  - id: edge-2
-    name: Germany - Frankfurt      # public: name places and networks, never vendors
-    region: overseas
-    network: BGP
-```
-
-**Import the files and enrol it.** Import the files into Beacon, first to see what would change, then for real. Then enrol the new location:
-
-```bash
-docker exec beacon beacon config import /etc/beacon -dry-run
-docker exec beacon beacon config import /etc/beacon -note "second probe location"
-edge_2_token=$(mktemp)
-docker exec beacon beacon enroll probe edge-2 > "$edge_2_token"
-```
-
-The dry run should list one line, `+ location edge-2`, under `would change 1 items (nothing changed):`. The import lists the same under `version 2: import of 1 items`.
-
-**Install the second probe.** For another machine, transfer the `probe/` directory and save the second token there as `edge-2.token`. Run the same HTTPS install command with that file. On the centre itself, use the loopback gateway from the same terminal.
-
-```bash
-sudo sh probe/install.sh -gateway http://127.0.0.1:17006 -token-file "$edge_2_token"
-```
-
-Once the second push succeeds, remove the temporary token file and any transferred copy.
-
-An import replaces the catalogue and the monitors with the files. Complete this import before you add the monitor and public component below. On later imports, use `-dry-run` to catch console, API or MCP changes that the files would remove.
+More locations come the same way: put each in the catalogue, enrol it and install its probe ([Probe locations](probes.md)). Beacon's own location is a setting, not part of the files, so importing them leaves it alone.
 
 - [Monitor a service](../guide/monitoring.md) explains the two ways of changing the configuration, and how to keep them in step.
 - [Probe locations](probes.md) has where to put them, what the machine needs, and what to do when the install does not end like the above.
@@ -216,7 +190,7 @@ Create the first account from the link printed by `docker exec beacon beacon set
 
 ### Choose what users see {#choose-what-users-see}
 
-1. In **Monitors**, add an HTTP monitor. Name it and enter a healthy HTTP or HTTPS endpoint that both probes can reach, checked from every probe location, then save. After a check interval, its page shows a result from each location. See [Add a monitor](../guide/monitoring.md#add-an-http-monitor) for the settings.
+1. In **Monitors**, add an HTTP monitor. Name it and enter a healthy HTTP or HTTPS endpoint that both the centre and the probe machine can reach, checked from every probe location, then save. After a check interval, its page shows a result from each location. See [Add a monitor](../guide/monitoring.md#add-an-http-monitor) for the settings.
 2. In **Status pages**, open the existing `status` page and add a component for the monitor you just added, with a public title such as `API`. Check the incident updates and maintenance that will become visible.
 3. Save, then open `https://status.example.com/status` in a signed-out browser and check the new component. Remove the example components you do not want. Leave at least one component on the page and keep `drill` out of it. These changes apply to the [public status page](../guide/status-pages.md) while the probes keep checking the monitor.
 
@@ -352,7 +326,7 @@ For phone and fallback delivery, use the [separate notification drill](../guide/
 
 ## Without Docker {#without-docker}
 
-The reference deployment above is the supported way to run the centre. Beacon is one binary, though, so it also runs without Docker: on a workstation to try it, or under a service manager of your own. You run what the compose file would have run: VictoriaMetrics, Beacon, the rule engine and a probe.
+The reference deployment above is the supported way to run the centre. Beacon is one binary, though, so it also runs without Docker: on a workstation to try it, or under a service manager of your own. You run what the compose file would have run: VictoriaMetrics, Beacon and the rule engine. Beacon checks from itself, so a probe elsewhere is up to you.
 
 The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux and macOS, on x86_64 and arm64, with `SHA256SUMS` signed by the release workflow (`cosign verify-blob --bundle SHA256SUMS.sigstore.json`). The macOS ones are not notarised: one a browser downloaded runs after `xattr -d com.apple.quarantine beacon` (`curl` leaves no such mark). On another system, build them from a checkout with Go and Node.js: `sh scripts/build-workspace.sh`, then `go build ./cmd/beacon ./cmd/beacon-probe` ([CONTRIBUTING.md](https://github.com/openlinkos/beacon/blob/main/CONTRIBUTING.md#build-and-test)).
 
@@ -362,12 +336,12 @@ The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux and ma
    victoria-metrics-prod -httpListenAddr=127.0.0.1:8428 -storageDataPath=./vm-data -retentionPeriod=400d
    ```
 
-2. **Start Beacon.** The variables seed the settings of an empty database, on the first start only; later you change them under **Settings**. Without `BEACON_LANGUAGE` and `BEACON_TIMEZONE`, messages are in Chinese and times in Asia/Shanghai.
+2. **Start Beacon.** The variables seed the settings of an empty database, on the first start only; later you change them under **Settings**. Without `BEACON_LANGUAGE` and `BEACON_TIMEZONE`, the first owner's browser gives the language and the time zone when they set Beacon up (step 3).
 
    ```bash
    export BEACON_DATA_DIR="$PWD/beacon-data"
    BEACON_PUBLIC_URL=http://localhost:17001 BEACON_SSH_PUBLIC_ADDRESS=localhost:17002 \
-   BEACON_VM_URL=http://127.0.0.1:8428 BEACON_LANGUAGE=en BEACON_TIMEZONE=Europe/London \
+   BEACON_VM_URL=http://127.0.0.1:8428 \
      beacon serve -listen 127.0.0.1:17001 -gateway-listen 127.0.0.1:17006 -ssh-listen :17002
    ```
 
@@ -384,10 +358,10 @@ The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux and ma
      -evaluationInterval=30s -rule.resendDelay=30s -disableAlertgroupLabel -external.url=http://localhost:17001
    ```
 
-5. **Add a probe location.** In the console, open **Probe locations**, choose **Add location**, then **Issue token** in its drawer. Save the token to a file, and start the probe with it. It logs `the gateway accepted the results` when its first results arrive.
+5. **Check from elsewhere too**, if you like. Beacon checks every monitor from its own location, `beacon`, from the start. For a second place, open **Probe locations** in the console, choose **Add location**, then **Issue token** in its drawer. On that machine, save the token to a file and start the probe with it, giving Beacon's address for machines (start `beacon serve` with `-gateway-listen :17006` for them to reach it). It logs `the gateway accepted the results` when its first results arrive.
 
    ```bash
-   beacon-probe agent -gateway http://127.0.0.1:17006 -token-file probe.token -state ./probe-state
+   beacon-probe agent -gateway http://centre.example.com:17006 -token-file probe.token -state ./probe-state
    ```
 
 From there, go on as from [step 4](#4-the-first-agent): add a monitor and a status page, then a machine ([Give agents a machine](../guide/machines.md)).

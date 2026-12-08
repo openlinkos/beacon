@@ -13,7 +13,7 @@ The timeline lists everything Beacon recorded in a window, in time order:
 - sessions on machines and in pods, each command and SQL statement, each file moved;
 - each request to a Kubernetes cluster, each use of the vault, sign-ins, and every other change on the audit log (machines, access rules, monitors, settings).
 
-In the console it is **Audit › Timeline**. Choose a window (the last hour by default, at most 7 days), and narrow it to some machines, a cluster, a person or an agent, an agent run, an alert, or some kinds. Events come grouped by the hour. Each says who did what, how, on what, and, when the actor said so, for which agent run and why. A session or a command has **Replay**, which opens the session's recording at the command. A command has **Output**, a written file **Diff**: both open in place.
+In the console it is **Audit › Timeline**. Choose a window (the last hour by default, at most 7 days), and narrow it to some machines, a cluster, a person or an agent, an agent run, an alert, or some kinds. Events come grouped by the hour. Each says who did what, how, on what, and, when the actor said so, for which agent run and why. An entry of the audit log is called what it records, such as *Setup link made*, *Signed in to the console* or *Enrolled for the gateway*, with its action (`setup_link`, `console_sign_in`, `enroll`) under the pointer; the API gives the action as the event's `type`. A session or a command has **Replay**, which opens the session's recording at the command. A command has **Output**, a written file **Diff**: both open in place.
 
 For scripts and agents it is `GET /api/v1/timeline`, and `get_timeline` over MCP:
 

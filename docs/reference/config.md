@@ -10,6 +10,7 @@ Settings are edited live in the console's **Settings** page (`/workspace/setting
 | `security` | **Settings › Security** | `security` | — |
 | `ssh` | **Settings › SSH channel** | `ssh` | `s3_access_key_id`, `s3_secret_access_key` |
 | `storage` | **Settings › Storage** | `storage`, `victoriametrics`, `gateway` | `victoriametrics_password` |
+| `probe` | **Settings › Checks from Beacon** | `builtin_probe` | — |
 | `alerting` | **Settings › Alerting** | `routing`, `escalation`, `ack_ttl`, `feishu`, `pushover`, `bark`, `healthchecks`, `agents`, `changes`, `notification_webhook`, `slack` | The Feishu, Pushover, Bark, healthchecks.io, notification webhook and Slack secrets, and the hooks' `agent_secrets` |
 | `vault` | **Vault › Tools**, under **Vault settings** (owners) | `credentials` | `hibp_api_key` |
 | `email` | **Settings › Email** | `email` | `email_password` |
@@ -33,7 +34,7 @@ Durations are written as Go writes them: `30s`, `5m`, `4h`, `720h`. The console'
 
 ## The service
 
-Process listeners and database driver are startup flags on `beacon serve` (`-data-dir`, `-listen`, `-gateway-listen`, `-ssh-listen`, `-storage`, `-postgres-dsn-file`, `-ha`, `-ha-name`, `-ha-id`; see [Command line](cli.md)). On the very first start of an empty database, optional `BEACON_*` seed environment variables (`BEACON_PUBLIC_URL`, `BEACON_SSH_PUBLIC_ADDRESS`, `BEACON_VM_URL`, `BEACON_TRUSTED_PROXIES`, `BEACON_LANGUAGE`, `BEACON_TIMEZONE`) populate initial values.
+Process listeners and database driver are startup flags on `beacon serve` (`-data-dir`, `-listen`, `-gateway-listen`, `-ssh-listen`, `-storage`, `-postgres-dsn-file`, `-ha`, `-ha-name`, `-ha-id`; see [Command line](cli.md)). On the very first start of an empty database, optional `BEACON_*` seed environment variables (`BEACON_PUBLIC_URL`, `BEACON_SSH_PUBLIC_ADDRESS`, `BEACON_VM_URL`, `BEACON_TRUSTED_PROXIES`, `BEACON_LANGUAGE`, `BEACON_TIMEZONE`) populate initial values. Where `BEACON_LANGUAGE` and `BEACON_TIMEZONE` are not given, the first owner's browser gives them, when they set Beacon up with the one-time link; Beacon's own defaults stand where it gives neither, or someone changed them first.
 
 **Settings › General** (section `general`) shows `public_url`, `trusted_proxies`, `language` and `timezone`. **Settings › Storage** (section `storage`) shows the two retentions; `storage.audit.checkpoint_interval` is set with `PATCH /api/v1/settings/storage`.
 
@@ -41,8 +42,8 @@ Process listeners and database driver are startup flags on `beacon serve` (`-dat
 | --- | --- | --- | --- |
 | `public_url` | URL | — | Beacon's external address behind the proxy: the links it hands out (the console, one-time links) and the issuer MCP clients sign in with. Agents' hooks need it |
 | `trusted_proxies` | list of addresses or CIDR ranges | — | The reverse proxy in front, as the service sees it, so the API knows real client addresses |
-| `language` | `zh` or `en` | `zh` | Default language of cards, chat messages and the console |
-| `timezone` | time zone | `Asia/Shanghai` | Times on cards; the days of the status pages' history begin at midnight here |
+| `language` | `zh` or `en` | the first owner's browser's, else `zh` | Default language of cards, chat messages and the console |
+| `timezone` | time zone | the first owner's browser's, else `Asia/Shanghai` | Times on cards; the days of the status pages' history begin at midnight here |
 | `storage.audit.checkpoint_interval` | duration | `24h` | How often the audit log's hash chain gets a signed checkpoint |
 | `storage.audit.retention` | duration | `8760h` | How long audit entries are kept (365 days); the chain stays verifiable after pruning |
 | `storage.incident_retention` | duration | `4320h` | How long private incident outcomes are kept from resolution (180 days). The full resolved alert group stays for up to seven days |
@@ -86,6 +87,16 @@ These keys are in the `storage` section. **Settings › Storage** shows Victoria
 | `gateway.exercise_target` | HTTPS URL | empty | Collect verified responses from the built-in `/drill/healthz` target at `public_url`, when that exact target is assigned to a location. The centre and probe must both support the observation protocol. `beacon drill status` lists the locations whose deliberate responses were verified |
 | `victoriametrics.url` | URL | `http://127.0.0.1:8428` | Where the probes' results are: the gateway writes there, and cards show each location's result from it. No credentials in the URL |
 | `victoriametrics.username`, `secrets.victoriametrics_password` | text, secret | none | Basic auth sent with every VictoriaMetrics query and gateway write/read when VictoriaMetrics runs with HTTP authentication |
+
+## Beacon's own probe location
+
+Beacon checks the monitors from its own server as a probe location of its own, `beacon`, with the probe's own code run in its process ([Probe locations](../self-hosting/probes.md#beacons-own-location)). It needs the gateway (`-gateway-listen`). The location is in the catalogue while this is on, though not stored, exported or imported with the files, and it takes no token. **Settings › Checks from Beacon** (section `probe`) shows every key below.
+
+| Key | Type | Default | What it is |
+| --- | --- | --- | --- |
+| `builtin_probe.enabled` | boolean | `true` on a new install; `false` on one from before it | Whether Beacon checks from itself. Turn it off where a probe already runs on the centre's host as a location of its own. Turning it off is refused while a monitor names the location `beacon`, and turning it on while a stored location has that id |
+| `builtin_probe.name` | text | `Beacon` | The location's public name, as status pages and cards show it: a place and a network, never a vendor. One line of at most 80 characters |
+| `builtin_probe.region` | `overseas` or `mainland` | `overseas` | The location's region: `mainland` where the centre is in mainland China |
 
 ## The SSH channel
 

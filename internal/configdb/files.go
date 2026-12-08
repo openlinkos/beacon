@@ -191,8 +191,8 @@ func (s *Service) Export() (Files, int64, error) {
 		return nil
 	}
 	var errs []error
-	if len(st.Catalog.Locations) > 0 {
-		errs = append(errs, write("catalog/locations.yaml", catalog.Catalog{Locations: st.Catalog.Locations}))
+	if locations := st.stored(); len(locations) > 0 {
+		errs = append(errs, write("catalog/locations.yaml", catalog.Catalog{Locations: locations}))
 	}
 	if len(st.Catalog.Resources) > 0 {
 		errs = append(errs, write("catalog/resources.yaml", catalog.Catalog{Resources: st.Catalog.Resources}))

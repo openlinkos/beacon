@@ -2,7 +2,8 @@
 // (/setup, from beacon setup), joining with an invitation (/join), choosing a new password with a reset
 // link (/reset) and confirming an email address (/verify). Each reads what its link is for (GET
 // /api/v1/links/{code}) and uses it (POST), which signs the person in, or sends them to sign in when their
-// account has two-factor sign-in; confirming an address signs nobody in.
+// account has two-factor sign-in; confirming an address signs nobody in. Setting Beacon up sends the
+// browser's language and time zone too, for an install that was not given its own.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError, useResource } from '../../lib/api'
@@ -12,6 +13,19 @@ import { AuthLayout } from './signin'
 type LinkInfo = { kind: 'setup' | 'invite' | 'reset' | 'verify'; role?: string; note?: string; invited_by?: string; user?: string; email?: string; expires: string; tokens?: string[] }
 
 type LinkRoute = 'setup' | 'join' | 'reset' | 'verify'
+
+// browserDefaults are the first owner's browser's language (the first of its languages Beacon speaks,
+// else English) and time zone, which a new install takes for its own where it was not given them.
+function browserDefaults(): { language: string; timezone?: string } {
+  const language = (navigator.languages ?? [navigator.language]).map(l => l.toLowerCase().split('-')[0]).find(l => l === 'zh' || l === 'en') ?? 'en'
+  let timezone: string | undefined
+  try {
+    timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
+  } catch {
+    // no time zone from this browser
+  }
+  return { language, timezone }
+}
 
 export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
   const { t } = useI18n()
@@ -65,7 +79,7 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
     try {
       const body = info?.kind === 'reset'
         ? { password, revoke_tokens: revoke }
-        : { username: username.trim().toLowerCase(), display_name: displayName, password }
+        : { username: username.trim().toLowerCase(), display_name: displayName, password, ...(info?.kind === 'setup' ? browserDefaults() : {}) }
       const out = await api.post<{ status: string }>('/links/' + encodeURIComponent(code), body)
       location.assign(out.status === 'signed_in' ? '/workspace/' : '/workspace/sign-in')
     } catch (err) {
