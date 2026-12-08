@@ -526,7 +526,7 @@ export function Tags({ tags, colours }: { tags?: MonitorTag[]; colours?: Map<str
 
 // screenshotSrc is where the console reads a screenshot's image, with the session's cookie; the time
 // it was taken in the address, so that a newer one is never an older one from the cache.
-export function screenshotSrc(s: Screenshot): string {
+function screenshotSrc(s: Screenshot): string {
   return apiURL('/monitors/' + encodeURIComponent(s.monitor) + '/screenshots/' + encodeURIComponent(s.location) + '/' + s.kind, { at: Date.parse(s.at) || 0 })
 }
 

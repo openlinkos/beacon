@@ -50,7 +50,7 @@ export function useLock(): Lock | null | undefined {
 }
 
 // loadLock reads the lock from GET /vault. An answer that something newer overtook is dropped.
-export async function loadLock(): Promise<void> {
+async function loadLock(): Promise<void> {
   const at = version
   try {
     const status = await api.get<{ lock?: Lock }>('/vault')

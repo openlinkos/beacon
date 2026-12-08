@@ -17,7 +17,7 @@ import type { JobSchedule, MachineGroup, MachineList } from './types'
 type Translate = (key: string, vars?: Record<string, string | number>) => string
 
 // whenText says when a schedule runs.
-export function whenText(t: Translate, s: Pick<JobSchedule, 'cron' | 'every' | 'time_zone'>): string {
+function whenText(t: Translate, s: Pick<JobSchedule, 'cron' | 'every' | 'time_zone'>): string {
   if (s.every) return t('Every {count} minutes', { count: s.every })
   return t('Cron {expression} ({zone})', { expression: s.cron ?? '', zone: s.time_zone || 'UTC' })
 }
