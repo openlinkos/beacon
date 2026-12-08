@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "check": "tsc --noEmit && node --experimental-strip-types --test src/lib/qrdecode.test.mjs src/lib/duration.test.mjs src/areas/vault/sort.test.mjs src/ui/terminal-fit.test.mjs",
+    "check": "tsc --noEmit && node --experimental-strip-types --test src/lib/qrdecode.test.mjs src/lib/duration.test.mjs src/areas/vault/sort.test.mjs src/ui/terminal-fit.test.mjs src/areas/access/types.test.mjs",
     "build": "pnpm check && vite build",
     "preview": "vite preview"
   },

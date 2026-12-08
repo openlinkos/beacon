@@ -14,8 +14,8 @@ import { DataTable, Drawer, EmptyState, Field, HeartbeatBar, Menu, Modal, PageHe
 import type { Beat, Column, TreeNode } from '../../ui'
 import { ConnectWithClient } from './connect'
 import { ImportMachines } from './import'
-import { databaseText, enc, isTelnet, protocolText } from './types'
-import type { AccountTemplate, Connectivity as ConnectivityCheck, ConnectivityRun, MachineAccount, MachineAccountView, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
+import { databaseText, enc, isTelnet, protocolText, ruleName } from './types'
+import type { AccessRule, AccountTemplate, Connectivity as ConnectivityCheck, ConnectivityRun, MachineAccount, MachineAccountView, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
 
 const ALL = '*'
 const NONE = '-'
@@ -765,6 +765,9 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
   const writer = useCan('machines:write')
   const detail = useResource<MachineDetail>('/machines/' + enc(name))
   const reachers = useResource<{ reachers: Reacher[] }>(me.kind === 'person' || writer ? '/machines/' + enc(name) + '/access' : null)
+  const rulesRead = useCan('status:read')
+  const rules = useResource<{ rules: AccessRule[] }>(reachers.data && rulesRead ? '/access-rules' : null) // to name the rules it reaches through
+  const ruleById = useMemo(() => new Map((rules.data?.rules ?? []).map(r => [r.id, r])), [rules.data])
   const [showHistory, setShowHistory] = useState(false)
   const history = useResource<History>(showHistory ? '/machines/' + enc(name) + '/history' : null)
   const [editing, setEditing] = useState(false)
@@ -946,7 +949,7 @@ function MachineDrawer({ name, groups, paths, machines, onClose, onChanged }: {
                     <tr key={r.subject}>
                       <td><Icon name={r.kind === 'agent' ? 'bot' : r.kind === 'token' ? 'key-round' : 'user'} size="xs" /> {r.name}</td>
                       <td>{r.access.map(a => <div key={a.account}><code className="mono-text">{a.account}</code></div>)}</td>
-                      <td>{r.owner ? t('Owner') : r.rules.map(id => <a key={id} href={href('/access-rules?rule=' + enc(id))}>{id}</a>)}</td>
+                      <td>{r.owner ? t('Owner') : r.rules.map(id => <div key={id}><a href={href('/access-rules?rule=' + enc(id))}>{ruleName(t, id, ruleById.get(id))}</a></div>)}</td>
                     </tr>
                   ))}
                   {reachers.data.reachers.length === 0 && <tr><td colSpan={3} className="muted-text">{t('Nobody reaches it yet.')}</td></tr>}
