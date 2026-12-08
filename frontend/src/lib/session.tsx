@@ -35,6 +35,7 @@ export type Me = {
   terminal?: TerminalPrefs // a person's: how the console's terminal looks
   email?: string // a person's address for Beacon's own email
   email_verified?: boolean // they confirmed it: notices go there
+  getting_started_hidden?: boolean // a person hid the overview's first steps
 }
 
 export const MeContext = createContext<Me | null>(null)

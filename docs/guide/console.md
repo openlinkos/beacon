@@ -66,7 +66,7 @@ Your own profile, password, two-factor sign-in, passkeys and security keys, reme
 
 | Page | What it shows |
 | --- | --- |
-| `/workspace/` (`/console`) | Overview across the three products: monitors up, down, pending, in maintenance and paused, alerts awaiting a person, what is firing, maintenance, the machines and who is on them now, the vault's health, and the latest changes of state ([below](#the-overview)) |
+| `/workspace/` (`/console`) | Overview across the three products: a new install's first steps, monitors up, down, pending, in maintenance and paused, alerts awaiting a person, what is firing, maintenance, the machines and who is on them now, the vault's health, and the latest changes of state ([below](#the-overview)) |
 | `/workspace/alerts`, `/workspace/alerts/{id}`, `/workspace/alerts/{id}/episodes/{episode}` | Alerts in the views **Firing**, **Unacknowledged**, **Silenced** and **Resolved** (with the **Incident history**) (`?view=`); each alert's page ([below](#the-alerts-page)) handles acknowledgement, taking over, notes, silences, checking again and share links. `/workspace/incidents` leads here |
 | `/workspace/silences` | Silences: what each covers, why, by whom, until when and its state ([below](#silences-and-maintenance)). `/workspace/alerts?view=silences`, the view it was before, leads here |
 | `/workspace/monitors`, `/workspace/monitors/{id}`, `/workspace/monitors/new` | Monitors of every type with their state, heartbeats, uptime, response times, locations and events; add, edit, clone, pause, resume, check now and remove them ([below](#monitors-and-status-pages)) |
@@ -100,6 +100,7 @@ Your own profile, password, two-factor sign-in, passkeys and security keys, reme
 
 The overview is the first page, across the three products:
 
+- for an owner, until they are done, the first steps that make a new install of use, each ticked from what Beacon holds rather than from clicks and each a link to where it is done: a probe location (Beacon's own counts), a monitor, a notification channel, a status page, a machine, an item in the vault and an agent connected over MCP. **Hide** hides them for good for that person, in every browser (`PUT /api/v1/me/preferences` with `getting_started_hidden`);
 - a warning when critical alerts may not reach people, saying why;
 - how many monitors are up, down, pending, in maintenance and paused, and how many alerts await a person;
 - what is firing, the worst first, with who acknowledged it; and maintenance in force or planned;

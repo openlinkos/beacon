@@ -987,6 +987,24 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Shown once. Save it in a file on the location's machine, and start the probe there with it:":                                                                                                                                             "只显示一次。把它存进检测点机器上的一个文件，再在那里用它启动检测程序：",
 	"GATEWAY is Beacon's address for machines: its port 17006, or the host name for machines behind your proxy. On Linux with systemd, probe/install.sh of the reference deployment installs the probe as a service with the same two flags.": "GATEWAY 是 Beacon 给机器用的地址：它的 17006 端口，或你的反向代理后面给机器用的主机名。在带 systemd 的 Linux 上，参考部署里的 probe/install.sh 用同样两个参数把检测程序装成服务。",
 
+	// The overview's first steps for a new install.
+	"Getting started":             "开始使用",
+	"{done} of {count} done":      "已完成 {done}/{count}",
+	"Check from a probe location": "从检测点检查",
+	"Beacon checks from itself; add a location where your users are.": "Beacon 会从自身检查；再在用户所在的地方加一个检测点。",
+	"Add a monitor": "添加一个监控项",
+	"A website, a port, a database or a job that reports in.":             "一个网站、一个端口、一个数据库，或一个定时上报的任务。",
+	"Add a notification channel":                                          "添加一个通知渠道",
+	"Slack, Telegram, email or a webhook, so that alerts reach people.":   "Slack、Telegram、邮件或 Webhook，让告警送达有关的人。",
+	"Make a status page":                                                  "建一个状态页",
+	"What the public sees of your services.":                              "公众看到的服务状态。",
+	"Add a machine":                                                       "添加一台机器",
+	"People and agents reach it through Beacon, every session recorded.":  "人和 Agent 通过 Beacon 访问它，每个会话都有录像。",
+	"Keep a secret in the vault":                                          "在密码库里存一项机密",
+	"Passwords and keys that agents use without seeing them.":             "Agent 能用却看不到的密码和密钥。",
+	"Connect an agent over MCP":                                           "通过 MCP 接入一个 Agent",
+	"Claude Code, Codex or another client signs in as an agent of yours.": "Claude Code、Codex 或其他客户端以你的 Agent 身份登录。",
+
 	// Beacon's own probe location, in the list of locations.
 	"Beacon's own": "Beacon 自身",
 	"Beacon checks from itself as this location: there is no probe to install and no token. Its name and region, and whether it checks at all, are in the settings.": "Beacon 以这个检测点的身份从自身检查：无需安装检测程序，也没有令牌。它的名称、地区以及是否检查，都在设置里。",
