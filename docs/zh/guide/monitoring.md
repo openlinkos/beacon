@@ -1,12 +1,12 @@
 ---
-sourceHash: sha256-b920c7ff
+sourceHash: sha256-2401e444
 ---
 
 # 检测一个服务
 
 读完这一页，你的一个服务会由你选的每个检测点来检测，由 Beacon 判断它是否故障，每次失败都带着原因。
 
-监控是你唯一需要添加和编辑的东西：检测什么、多久检测一次、从哪里检测、什么时候算故障、通知谁。监控以版本的形式存在 Beacon 的数据库里。每次修改先校验再生效，立即到达检测点（不用重新部署检测点），也都能撤销。按时上报的任务和会到期的东西在下一页：[推送监控与到期资源](heartbeats.md)。
+监控说明检测什么、多久一次、从哪里检测、什么时候算故障、通知谁。每次修改先校验再生效，立即到达检测点（不用重新部署检测点），也都能撤销。按时上报的任务和会到期的东西在下一页：[推送监控与到期资源](heartbeats.md)。
 
 **你需要：**
 
@@ -17,7 +17,10 @@ sourceHash: sha256-b920c7ff
 
 ## 添加监控 {#add-an-http-monitor}
 
-在控制台打开**监控项**，选择**添加监控**。选择类型，填写目标和名字（名字留空时取 URL 的主机名，或者目标本身），再选择检测点、检测间隔，以及连续失败多少次算故障。表单会显示每种类型自己的设置。保存后立即生效：一个间隔之内，监控页面就会有检测结果。
+1. **在控制台打开监控项**，选择**添加监控**。
+2. **选择类型，填写目标和名字。** 名字留空时取 URL 的主机名，或者目标本身。
+3. **选择从哪里、多久检测一次**：检测点、检测间隔，以及连续失败多少次算故障。表单还会显示该类型自己的设置。
+4. **保存。** 立即生效：一个间隔之内，监控页面就会有检测结果。
 
 通过 API，用有 `config:write` 的凭据：
 
@@ -28,13 +31,19 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
        "interval": 60, "retries": 2, "http": {"keyword": "ok"}}'
 ```
 
-你会看到这个监控、新的版本号和这次修改，修改也会回显到告警群。不写 `id` 时，Beacon 用名字生成一个（`shop`）。id 是这个监控一切数据的 `service` 标签：它的结果、告警、状态页组件和静默。Agent 用 MCP 工具 `save_monitor` 做同样的事。
+应答里有这个监控、新的版本号和这次修改，修改也会回显到告警群。Agent 用 MCP 工具 `save_monitor`。不写 `id` 时，Beacon 用名字生成一个（`shop`）。id 是这个监控的结果、告警、状态页组件和静默共用的 `service` 标签。
 
-监控页面上有它的状态、最近检测的条形图、24 小时、30 天和一年的可用率、一小时到一周内按检测点的响应时间、每个检测点的最新结果和原因，以及它的状态变化。可用率按时间算：每次检测代表从同一检测点上一次检测（或上一次推送）以来的时间，最多一个间隔，所以推送比间隔更频繁的任务，或失败时更快重试的检测点，所占的分量不会超过它覆盖的时间。复制会得到一个暂停状态的副本，方便从它改起；多个监控可以一起暂停、恢复或删除。
+**监控页面**显示它的状态、最近检测的条形图、24 小时、30 天和一年的可用率、按检测点的响应时间（一小时到一周）、每个检测点的最新结果和原因，以及它的状态变化。
 
-页面 **…** 菜单里的**清除统计数据**让数字从零开始，比如在你改了监控检测的内容之后。有 `config:write` 时，它清除 Beacon 为这个监控保存的东西：24 小时、30 天和一年的可用率、最近的检测和它们的响应时间，以及状态变化。它现在的状态、每个检测点的最新结果和它的告警不变，所以不会叫醒谁，也不会让告警恢复。检测点写入 VictoriaMetrics 的结果也保留：响应时间图能读到时就从那里读，状态页 90 天的历史也由它算出，所以两者都不变。清除无法撤销。它记入审计日志（`monitor_clear_stats`）并回显到告警群；审计日志写不进去时，以 `audit.not_recorded` 拒绝。对应的 API 是 `DELETE /api/v1/monitors/{id}/stats`；它不是 MCP 工具，所以 Agent 清不掉人要回看的数据。
+- **可用率按时间算。** 每次检测代表从同一检测点上一次检测（或上一次推送）以来的时间，最多一个间隔。推送更频繁、重试更快，所占分量也不会超过它覆盖的时间。
+- **克隆**得到一个暂停状态的副本，方便从它改起。多个监控可以一起暂停、恢复或删除。
+- **清除统计数据**（**…** 菜单，需要 `config:write`）让数字从零开始，比如在你改了监控检测的内容之后。它清除可用率、最近的检测和它们的响应时间，以及状态变化。
 
-如果服务有一台机器供值班人员在中断时登录，把监控指定的机器（`machine`）设为它的 SSH 登记；这需要能访问那台机器。之后新触发的 `ServiceDown` 告警会链接到这台机器。SSH 仍要求值班人员自己的账号和密钥。
+清除后，现在的状态、每个检测点的最新结果和告警都不变，所以不会叫醒谁，也不会让告警恢复。检测点写入 VictoriaMetrics 的结果也保留，所以响应时间图（能读到时从那里读）和状态页 90 天的历史都不变。清除无法撤销。
+
+清除记入审计日志（`monitor_clear_stats`）并回显到告警群；审计日志写不进去时，以 `audit.not_recorded` 拒绝。对应的 API 是 `DELETE /api/v1/monitors/{id}/stats`。它没有 MCP 工具，所以 Agent 清不掉人要回看的数据。
+
+**指定一台机器。** 如果中断时值班人员应该登录某一台机器，把监控指定的机器（`machine`）设为它的 SSH 登记；这需要能访问那台机器。之后新触发的 `ServiceDown` 告警会链接到它。SSH 仍要求值班人员自己的账号和密钥。
 
 ## 监控类型 {#types}
 
@@ -74,31 +83,33 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - `channels`，即接收它通知的[通知渠道](#channels)，以及 `resend_interval`；
 - `paused`、`upside_down`、`cert_expiry_days`、`ip_version`，以及它所属的分组 `parent`。
 
-**IPv4 还是 IPv6。** 默认情况下，检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接它的 IPv6 地址。`ip_version: ip4` 或 `ip6` 只用这一类地址，目标没有这类地址时检测以 `dns` 失败。控制台表单里的对应项是**检测位置**下的 **IP 版本**。`dns` 监控用它能用的方式询问解析服务器，`browser` 监控由浏览器自己解析域名，`docker`、`push` 和 `group` 监控不连接任何地址，所以都不需要这一项。
+**IPv4 还是 IPv6**（`ip_version`；表单里是**检测位置**下的 **IP 版本**）。检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接 IPv6 地址。`ip4` 或 `ip6` 只用这一类地址：目标没有这类地址时以 `dns` 失败。`dns`、`browser`、`docker`、`push` 和 `group` 监控没有这一项。
 
-**HTTP 认证、代理、客户端证书、OAuth 2、数据库、Redis、MQTT、RabbitMQ、Kafka、镜像仓库和 Git 的密码、令牌与私钥，以及 SNMP 团体名和 v3 密码、RADIUS 共享密钥**从不写进监控。`password_file`、`bearer_token_file` 和其他 `*_file` 设置只写各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件名。带路径的值会被拒绝，返回 `config.invalid`，所以有 `config:write` 也无法让检测点读取它机器上的任意文件。
+**密钥从不写进监控。** 密码、令牌、私钥、SNMP 团体名和 RADIUS 共享密钥都是各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件。`password_file`、`bearer_token_file` 和其他 `*_file` 设置只写文件名。带路径的值以 `config.invalid` 拒绝，所以有 `config:write` 也无法让检测点读取别的文件。
 
-**数据库、消息 Broker 和邮件服务器**用它们自己的协议检测，检测点上不装任何驱动。给检测点单独建一个账号，权限只够登录和执行查询。需要知道的几点：
+**数据库、消息 Broker 和邮件服务器**用它们自己的协议检测，检测点上不装任何驱动。给检测点单独建一个账号，权限只够登录和执行查询。
 
-- **TLS。** 设置 `tls` 后，PostgreSQL 和 MySQL 像它们的客户端一样在协议里请求 TLS；服务器不提供时检测失败，原因为 `tls`。证书的到期时间也是检测结果，和 HTTPS 一样，所以 `cert_expiry_days` 会提醒。
-- **PostgreSQL** 用 SCRAM-SHA-256 或 MD5 登录。检测点只在 TLS 上发送明文密码：服务器在明文连接上要求明文密码时，检测失败，原因为 `auth`。
-- **MySQL 和 MariaDB** 用 `mysql_native_password` 或 `caching_sha2_password` 登录。服务器缓存里没有这个密码时，`caching_sha2_password` 需要密码本身。检测点通过 TLS 发送它；没有 TLS 时，像 `mysql --get-server-public-key` 那样向服务器要 RSA 公钥，用它加密后发送。如果线路上有人可能冒充服务器，请使用 TLS。
-- **MongoDB** 询问 `hello`，它不需要登录。给了 `username` 时，检测点接着登录 `auth_source`（默认 `admin`），用 SCRAM-SHA-256；服务器只为该用户提供 SCRAM-SHA-1 时用 SCRAM-SHA-1。检测点还会确认服务器也知道这个密码。登录被拒绝，或者服务器证明不了，以 `auth` 失败。ASCII 以外的密码按原样发送，不做 SASLprep。
-  - 给了 `command`（一个 JSON 对象，第一个键是命令名，如 `{"serverStatus": 1}`）时，检测点在 `database`（默认 `admin`）上执行它。应答不是 `ok: 1` 时以 `banner` 失败，并带上服务器的说法。键保持原来的顺序。整数写成 `int32`，超出范围写成 `int64`；`{"$numberLong": "…"}` 写成 `int64`。
-  - `json_query` 检查命令应答中的一个值（没有命令时检查 `hello` 的应答），和 HTTP 一样，不成立时以 `json_query` 失败。日期读作 RFC 3339（`2026-12-03T09:30:00Z`），ObjectId 读作十六进制，二进制数据读作 base64，decimal 读作文本。整个拿来比较的文档或数组写成 JSON，最多 1 MiB。
-  - 应答最多读 16 MiB，即 MongoDB 自己的上限。
-  - 这些设置属于第五版检测协议：旧的检测点会跳过用到它们的监控（[从哪里检测](#targets)）。
+- **TLS。** 设置 `tls` 后，PostgreSQL 和 MySQL 在协议里请求 TLS；服务器不提供时以 `tls` 失败。和 HTTPS 一样，`cert_expiry_days` 会提醒证书到期。
+- **PostgreSQL** 用 SCRAM-SHA-256 或 MD5 登录。明文密码只在 TLS 上发送；服务器在明文连接上要明文密码时，以 `auth` 失败。
+- **MySQL 和 MariaDB** 用 `mysql_native_password` 或 `caching_sha2_password` 登录。后者需要密码本身时，检测点通过 TLS 发送；没有 TLS 时，用服务器的 RSA 公钥加密后发送（和 `mysql --get-server-public-key` 一样）。线路上有人可能冒充服务器时，请使用 TLS。
+- **MongoDB** 询问 `hello`，它不需要登录。给了 `username` 时，检测点接着用 SCRAM-SHA-256 登录 `auth_source`（默认 `admin`）；服务器只提供 SCRAM-SHA-1 时用它。登录被拒绝，或服务器证明不了自己也知道密码，以 `auth` 失败。密码按原样发送，不做 SASLprep。
+  - `command` 是一个 JSON 对象，第一个键是命令名（`{"serverStatus": 1}`），在 `database`（默认 `admin`）上执行。应答不是 `ok: 1` 时以 `banner` 失败。键保持原有顺序；整数写成 `int32`，超出范围写成 `int64`，`{"$numberLong": "…"}` 也写成 `int64`。
+  - `json_query` 和 HTTP 一样，检查命令应答（或 `hello` 应答）里的一个值。日期读作 RFC 3339（`2026-12-03T09:30:00Z`），ObjectId 读作十六进制，二进制数据读作 base64，decimal 读作文本。整个拿来比较的文档或数组写成 JSON，最多 1 MiB。应答最多读 16 MiB。
+  - `username`、`command` 和 `json_query` 需要第五版检测协议（[从哪里检测](#targets)）。
 - **SMTP** 读取问候语并发送 `EHLO`。不发邮件，也从不登录。
-- **SQL Server、RabbitMQ、Kafka、SNMP、RADIUS 和游戏服务器**见[它们自己的一节](#more-services)。
-- **监控项页面**会说明检测方式：是否使用 TLS、以哪个用户登录、执行的查询和预期的值。
+- **SQL Server、RabbitMQ、Kafka、SNMP、RADIUS 和游戏服务器**有[它们自己的一节](#more-services)。
+- **监控页面**会说明检测方式：是否用 TLS、以哪个用户登录、执行的查询和预期的值。
 
-**gRPC** 监控像 `grpc_health_probe` 那样调用标准健康检查服务，检测点上不装任何 gRPC 库。调用走 TLS，证书的到期时间也是检测结果，所以 `cert_expiry_days` 会提醒。设置 `plaintext` 后改用明文 HTTP/2（h2c），服务器必须不经升级直接接受它。没有健康检查服务的服务器检测失败，原因为 `grpc_unimplemented`；不认识所问 `service` 的服务器，原因为 `grpc_not_found`。其他不是 `OK` 的状态，原因为 `grpc_` 加上状态名；返回的不是 `SERVING` 时，原因为 `not_serving`。
+**gRPC** 监控像 `grpc_health_probe` 那样调用标准健康检查服务。调用走 TLS，`cert_expiry_days` 会提醒证书到期；`plaintext` 改用明文 HTTP/2（h2c），服务器必须不经升级直接接受。
 
-**Ping** 不需要在检测点上装额外的软件。系统允许时它用非特权 ICMP 套接字（Linux 上在 `net.ipv4.ping_group_range` 范围内的用户、macOS、BSD），否则用原始套接字，这需要 root 或 `CAP_NET_RAW`。两者都打不开时，检测失败，原因为 `config`，并说明为什么。
+- 没有健康检查服务时以 `grpc_unimplemented` 失败；服务器不认识所问的 `service` 时以 `grpc_not_found` 失败。
+- 其他不是 `OK` 的状态以 `grpc_` 加状态名失败；返回的不是 `SERVING` 时以 `not_serving` 失败。
+
+**Ping** 不需要额外的软件。系统允许时用非特权 ICMP 套接字（Linux 上在 `net.ipv4.ping_group_range` 范围内的用户、macOS、BSD），否则用原始套接字，这需要 root 或 `CAP_NET_RAW`。两者都打不开时，检测以 `config` 失败并说明原因。
 
 ### 代理、客户端证书、OAuth 2 和 NTLM {#http-options}
 
-`http` 监控可以经代理访问、出示客户端证书、用自己的 CA 校验服务器，以及用 OAuth 2 或 NTLM 登录。这些设置沿用 Prometheus Blackbox Exporter 的名字；它没有 NTLM，NTLM 用 Beacon 自己的名字。在控制台表单里，它们在**认证**和**代理**下面，CA 文件和服务器名称在 **HTTP 请求**下面。
+`http` 监控可以经代理访问、出示客户端证书、信任自己的 CA，以及用 OAuth 2 或 NTLM 登录。这些设置沿用 Prometheus Blackbox Exporter 的名字。在控制台表单里，它们在**认证**和**代理**下面，CA 文件和服务器名称在 **HTTP 请求**下面。
 
 ```json
 "http": {
@@ -110,57 +121,70 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 }
 ```
 
-- **`proxy_url`** 是 `http://`、`https://`、`socks5://` 或 `socks5h://` 代理。用 SOCKS 5 时，两种写法都由代理解析目标的名字。URL 里不写用户名和密码：用户名写在 `proxy_auth` 里，密码由它的 `password_file` 给出。连不上代理，或代理拒绝检测点（密码不对、规则不允许）时，检测失败，原因为 `proxy`。代理连不上目标时，原因为 `connect`，和直接连接目标一样。到 `https://` 代理的 TLS 用检测点自己的根证书校验：监控的 TLS 设置只用于目标。
-- **`tls_config`**：`cert_file` 和 `key_file` 是 PEM 格式的客户端证书和私钥，用于要求双向 TLS 的服务器。两个都要给，也可以把同一个文件写两次。`ca_file` 是服务器证书必须由之签发的 CA，代替系统自带的 CA。`server_name` 是服务器证书上应有的名称，也作为 SNI 发送，用于 URL 写的是地址或另一个主机名的情况。服务器拒绝客户端证书，或服务器自己的证书不符时，检测失败，原因为 `tls`。
-- **`oauth2`** 是客户端凭据授权。检测点以 `client_id` 的身份、用 `client_secret_file` 里的密钥向 `token_url` 申请令牌，再把令牌作为 Bearer 令牌发送。令牌一直沿用到到期前 30 秒；应答没说何时到期时沿用 5 分钟。客户端先用 HTTP Basic 认证；服务器不接受时，再把 id 和密钥放在请求体里。没有 `client_secret_file` 时只发送 id，用于凭证书识别客户端的服务器。`scopes` 和 `endpoint_params`（如 `audience`）随请求一起发送。目标以 401 拒绝沿用的令牌时，检测点重新申请一个，再请求一次。
-- **令牌端点没有给出令牌**时，检测失败，原因为 `oauth2`，并且不会访问目标。检测点经监控的代理访问令牌端点，用自己的根证书和 `ca_file` 校验它的证书，它要求时出示客户端证书。
-- **`ntlm`** 按 IIS、Exchange 或 SharePoint 的 Windows 身份验证的要求，用 NTLMv2 登录，代替 `basic_auth`、`bearer_token_file` 和 `oauth2`：
+- **`proxy_url`**：`http://`、`https://`、`socks5://` 或 `socks5h://` 代理；用 SOCKS 5 时两种写法都由代理解析名字。用户名和密码写在 `proxy_auth`（`username`、`password_file`）里，不写在 URL 里。
+  - 连不上代理，或代理拒绝检测点，以 `proxy` 失败。代理连不上目标时以 `connect` 失败。
+  - `https://` 代理的证书用检测点自己的根证书校验；监控的 TLS 设置只用于目标。
+- **`tls_config`**：`cert_file` 和 `key_file` 是 PEM 格式的客户端证书和私钥，用于双向 TLS（两个都给，或者同一个文件写两次）。`ca_file` 代替系统自带的 CA。`server_name` 是证书上应有的名称（也作为 SNI 发送），用于 URL 写的是地址或另一个主机名的情况。任何一方 TLS 出错都以 `tls` 失败。
+- **`oauth2`**：客户端凭据授权。检测点以 `client_id` 的身份、用 `client_secret_file` 里的密钥向 `token_url` 申请令牌，再作为 Bearer 令牌发送。
+  - 先用 HTTP Basic 认证，不行再把 id 和密钥放进请求体。没有 `client_secret_file` 时只发送 id，用于凭证书识别客户端的服务器。`scopes` 和 `endpoint_params`（如 `audience`）随请求发送。
+  - 令牌沿用到到期前 30 秒（应答没说何时到期时沿用 5 分钟）；目标返回 401 时重新申请一次。
+  - 访问令牌端点也经过监控的代理、同样信任 `ca_file`，它要求时出示客户端证书。令牌端点没给出令牌时以 `oauth2` 失败，并且不会访问目标。
+- **`ntlm`**：用 NTLMv2 登录，即 IIS、Exchange 或 SharePoint 的 Windows 身份验证，代替 `basic_auth`、`bearer_token_file` 和 `oauth2`：
 
   ```json
   "http": {"ntlm": {"username": "probe", "password_file": "ntlm-password", "domain": "EXAMPLE", "workstation": "PROBE-FRA"}}
   ```
 
-  用户名写成 `EXAMPLE\probe` 时可以不写 `domain`；`workstation` 是检测点报给服务器的本机名称，也可以不写。检测点先发出 NTLM 的协商消息，从服务器的 401 里读出质询，再在同一个连接上、用 HTTP/1.1 应答，因为 NTLM 登录的是连接而不是单个请求。密码不会在网络上传输。重定向到 URL 自己的主机时会再次登录；重定向到别的主机时照样跟随，但不在那里登录。
-- **NTLM 登录被拒绝**时，检测失败，原因为 `auth`；服务器不提供 NTLM（只有 Basic，或只有用于 Kerberos 的 Negotiate），或者在质询和应答之间关闭了连接，也是如此。检测点的日志会说明是哪一种。不支持 NTLMv1 和 Kerberos，也不支持要求扩展保护（通道绑定）的站点，IIS 默认不开启扩展保护。
-- **这些文件**和密码一样放在各检测点的密钥目录里，只写文件名。检测点每次检测都会重新读取，所以续期后的证书从下一次检测起生效。
+  - 用户名写成 `EXAMPLE\probe` 时可以不写 `domain`；`workstation` 是检测点报给服务器的本机名称，也可以不写。
+  - 检测点在同一个 HTTP/1.1 连接上应答服务器的质询；密码不会在网络上传输。重定向到同一主机时再次登录，到别的主机时照样跟随，但不登录。
+  - 登录被拒绝、服务器不提供 NTLM（只有 Basic 或只有 Negotiate），或者握手中途关闭连接，都以 `auth` 失败；检测点的日志会说明是哪一种。不支持 NTLMv1、Kerberos 和扩展保护（通道绑定，IIS 默认不开启）。
+- **这些文件**放在各检测点的密钥目录里，只写文件名。检测点每次检测都重新读取，所以续期后的证书从下一次检测起生效。
 
-这些设置属于第五版检测协议：旧的检测点会跳过用到它们的监控（[从哪里检测](#targets)）。
+这些设置需要第五版检测协议（[从哪里检测](#targets)）。
 
 ### SQL Server、RabbitMQ、Kafka、SNMP、RADIUS 和游戏服务器 {#more-services}
 
-这些类型也属于第五版检测协议，旧的检测点会跳过它们（[从哪里检测](#targets)）。每种都用它自己的协议检测，检测点上不多装任何东西。SNMP、RADIUS 和 Source 引擎的查询走 UDP：检测点每秒重发一次请求，直到超时；端口关闭时以 `connect` 失败。
+这些类型需要第五版检测协议（[从哪里检测](#targets)），检测点上不多装任何东西。SNMP、RADIUS 和 Source 引擎的查询走 UDP：每秒重发一次请求，直到超时；端口关闭时以 `connect` 失败。
 
-- **SQL Server** 说 TDS 7.4，用 SQL Server 身份验证登录。设置了 `tls` 时，检测点要求整个连接加密，并检查证书（设置了 `ignore_tls` 时不检查）；证书的到期时间也是结果之一。没有 `tls` 时，检测点按服务器的回答来：服务器不能加密就不加密，服务器关闭了加密就只加密登录，服务器要求加密就全部加密。这几种情况下不检查证书，和 SQL Server 自己的客户端在不加密时的做法一样，因为没有配置证书的服务器会出示一张自签名证书。
+- **SQL Server** 说 TDS 7.4，用 SQL Server 身份验证登录。
+  - 设置了 `tls` 时，整个连接加密，并检查证书（设置了 `ignore_tls` 时不检查）；证书到期时间也是结果之一。没有 `tls` 时，按服务器的要求加密（不加密、只加密登录或全部加密），不检查证书，和 SQL Server 自己的客户端一样。
   - 登录被拒绝时以 `auth` 失败；数据库打不开、查询失败时以 `banner` 失败。
-  - 查询的第一个值支持常见类型：整数、`bit`、`real`、`float`、`decimal` 和字符类型。其他类型在给了 `expected` 时以 `protocol` 失败：请把它转成文本再查，如 `CAST(created AS nvarchar(30))`。给了 `expected` 而没有 `query` 时，执行 `SELECT 1`。
+  - 查询的第一个值支持整数、`bit`、`real`、`float`、`decimal` 和字符类型。其他类型在给了 `expected` 时以 `protocol` 失败：请转成文本再查（`CAST(created AS nvarchar(30))`）。给了 `expected` 而没有 `query` 时执行 `SELECT 1`。
   - 不支持 Windows 和 Microsoft Entra 登录、命名实例（请改写实例的端口）以及 TDS 8 的严格加密。
-- **RabbitMQ** 和 Uptime Kuma 一样，通过管理插件的 HTTP API 检测，用带 `monitoring` 标签的用户登录。检测点询问 `/api/health/checks/alarms` 和 `/api/health/checks/local-alarms`：先问目标所在的节点，前面的失败时再依次问 `nodes` 里的节点，每个节点平分剩下的时间。最后一个节点的失败就是结果。有内存或磁盘告警生效时以 `alarm` 失败；用户被拒绝或没有该标签时以 `auth` 失败；RabbitMQ 早于 3.8.10、没有健康检查时以 `http_status` 失败。
-- **Kafka** 说 Kafka 自己的协议：先 ApiVersions，再 Metadata；Broker 支持时用第 4 版，这样询问主题时绝不会创建它。先问目标，再依次问 `brokers`，每个 Broker 平分剩下的时间。
-  - 没有 `topic` 时，有 Broker 应答即可。给了 `topic` 时，主题必须存在且每个分区都有 Leader，否则以 `topic` 失败。
-  - 设置了 `produce` 时，检测点还会向主题的 0 号分区的 Leader 写入一条内容为 `message`（默认 `beacon-probe`）的消息，Leader 必须接收（需要 Kafka 0.11 或更新）。不该有人写入的主题，不要打开它。
-  - `username` 按 `mechanism` 用 SASL 登录：`plain`（默认）、`scram-sha-256` 或 `scram-sha-512`，与 Broker 监听器的设置一致。用 SCRAM 时密码不经过网络，检测点还会检查 Broker 的最后一条消息，它证明 Broker 也知道这个密码。被拒绝，或者 Broker 证明不了，以 `auth` 失败。除非 Broker 在你自己的网络里，用 `plain` 时请同时打开 `tls`。不支持 OAUTHBEARER、AWS IAM 和 Kerberos（GSSAPI）。
-- **SNMP** 用 SNMP v1、v2c 或 v3 读取一个 OID。v1 和 v2c 的团体名从 `community_file` 读取，不给时为 `public`。SNMP 代理会一声不响地丢掉团体名不认识的请求，所以团体名错误表现为 `timeout`。
-  - 设为 `version: 3` 时，检测点按基于用户的安全模型（USM）以 `username` 登录。`auth_protocol`（`MD5`、`SHA`、`SHA224`、`SHA256`、`SHA384` 或 `SHA512`）加上 `auth_password_file` 里的密码为每条消息做认证（authNoPriv）。`priv_protocol`（`DES`，或表示 AES-128 的 `AES`）加上 `priv_password_file` 里的密码还会加密消息（authPriv）。两者都不给时为 noAuthNoPriv。`context_name` 指定代理默认上下文以外的上下文。密码至少 8 个字符。
-  - 检测点先像 SNMP v3 那样获取代理的引擎 ID、启动次数和时间，并检查应答能用该用户的密钥通过认证。用户不存在、认证密码错误、用户不允许使用该安全级别、应答通不过认证时，以 `auth` 失败；代理不认识该上下文时，以 `banner` 失败。加密密码错误时请求会变成乱码，大多数代理会直接丢弃，所以表现为 `timeout`。
-  - 不支持 AES-192 和 AES-256：厂商扩展它们的密钥有两种互不兼容的做法。
-  - 设置了 `operator`，或只给了 `expected`（即 `==`）时，值必须满足条件，两边都是数字时按数字比较，否则以 `value` 失败。代理没有这个 OID 时以 `no_such_object` 失败。
+- **RabbitMQ** 和 Uptime Kuma 一样，通过管理插件的 HTTP API、用带 `monitoring` 标签的用户检测。
+  - 检测点在目标所在节点上询问 `/api/health/checks/alarms` 和 `/api/health/checks/local-alarms`，前面的失败时再依次问 `nodes` 里的节点，每个节点平分剩下的时间。
+  - 有内存或磁盘告警时以 `alarm` 失败；用户被拒绝或没有该标签时以 `auth` 失败；RabbitMQ 早于 3.8.10（没有健康检查）时以 `http_status` 失败。
+- **Kafka**：先问目标，再依次问 `brokers` 要元数据，每个 Broker 平分剩下的时间。询问主题绝不会创建它。
+  - 给了 `topic` 时，主题必须存在且每个分区都有 Leader，否则以 `topic` 失败。不给时有 Broker 应答即可。
+  - 设置了 `produce` 时，检测点还会向 0 号分区写入一条内容为 `message`（默认 `beacon-probe`）的消息，它的 Leader 必须接收（需要 Kafka 0.11 或更新）。不该有人写入的主题，不要打开它。
+  - `username` 按 `mechanism` 用 SASL 登录：`plain`（默认）、`scram-sha-256` 或 `scram-sha-512`。用 SCRAM 时密码不经过网络，Broker 必须证明自己也知道密码；被拒绝以 `auth` 失败。除非 Broker 在自己专用的网络里，`plain` 只和 `tls` 一起用。不支持 OAUTHBEARER、AWS IAM 和 Kerberos。
+- **SNMP** 用 v1、v2c 或 v3 读取一个 OID。
+  - v1 和 v2c 从 `community_file` 读团体名（不给时为 `public`）。代理会丢掉团体名不认识的请求，所以团体名错误表现为 `timeout`。
+  - v3 以 `username` 登录。`auth_protocol`（`MD5`、`SHA`、`SHA224`、`SHA256`、`SHA384` 或 `SHA512`）加 `auth_password_file` 做认证（authNoPriv）；`priv_protocol`（`DES`，或表示 AES-128 的 `AES`）加 `priv_password_file` 还会加密（authPriv）；两者都不给为 noAuthNoPriv。`context_name` 指定非默认的上下文。密码至少 8 个字符；不支持 AES-192 和 AES-256。
+  - 用户不存在、认证密码错误、用户不允许使用该安全级别，或应答通不过认证，以 `auth` 失败；上下文不存在以 `banner` 失败。加密密码错误通常表现为 `timeout`。
+  - 设置了 `operator`，或只给了 `expected`（即 `==`）时，值必须满足条件（两边都是数字时按数字比较），否则以 `value` 失败。没有这个 OID 时以 `no_such_object` 失败。
   - 数字按数字显示（`TimeTicks` 以百分之一秒为单位），文本按文本显示，其他字节用十六进制显示。数字还会记为 `probe_snmp_value`，可以画图或写规则。
-- **RADIUS** 发送 Access-Request，带上密码（PAP，按 RFC 2865 用共享密钥隐藏）、Message-Authenticator，以及设置了的 `called_station_id` 和 `calling_station_id`，要求返回 Access-Accept。服务器必须把每个检测点的地址登记为客户端，使用 `secret_file` 里的密钥。Access-Reject，以及用别的密钥签名的回答，以 `auth` 失败；Access-Challenge（服务器要的不止密码）以 `banner` 失败。很多服务器会丢掉 Message-Authenticator 校验不通过的请求，所以密钥错误也可能表现为 `timeout`。
-- **游戏服务器**按游戏自己的服务器列表那样查询状态：`minecraft` 用 Java 版的服务器列表查询，`source` 用 Source 引擎的 A2S_INFO 查询，Counter-Strike、Team Fortress 2、Garry’s Mod、Rust 等众多游戏都会应答。每次检测都显示在线人数和人数上限，并记为 `probe_game_players` 和 `probe_game_max_players`。不支持 Minecraft 基岩版和其他游戏自己的协议。
+- **RADIUS** 发送 Access-Request，带上密码（PAP，按 RFC 2865 隐藏）、Message-Authenticator，以及设置了的 `called_station_id` 和 `calling_station_id`，要求返回 Access-Accept。服务器必须把每个检测点的地址登记为客户端，使用 `secret_file` 里的密钥。
+  - Access-Reject，或用别的密钥签名的回答，以 `auth` 失败；Access-Challenge（服务器要的不止密码）以 `banner` 失败。密钥错误也可能表现为 `timeout`。
+- **游戏服务器**按游戏自己的服务器列表那样查询：`minecraft`（Java 版的服务器列表查询）或 `source`（A2S_INFO，Counter-Strike、Team Fortress 2、Garry’s Mod、Rust 等众多游戏都会应答）。每次检测都显示在线人数和人数上限，并记为 `probe_game_players` 和 `probe_game_max_players`。不支持 Minecraft 基岩版和其他游戏自己的协议。
 
 ### Docker 容器 {#docker}
 
-`docker` 监控检查某个容器是否在检测点自己的主机上运行。`locations` 里的每个检测点都向它所在机器上的 Docker Engine 发一个请求：`GET /containers/{name}/json`。容器正在运行（没有暂停、也不在重启）时算正常；容器配置了健康检查时，还要是健康的。没有这个容器时检测失败，原因为 `not_found`；容器已退出、暂停或正在重启时为 `not_running`；健康检查显示 `starting` 或 `unhealthy` 时为 `unhealthy`。docker 监控必须写 `locations`，不接受 `regions`：主机上没有运行这个容器的检测点会认为它不存在。
+`docker` 监控检查某个容器是否在检测点自己的主机上运行。`locations` 里的每个检测点向本机的 Docker Engine 发一个请求：`GET /containers/{name}/json`。
 
-监控只写容器名。检测点问哪个 Docker Engine，由检测点自己设置，从不由中心决定：`beacon-probe -docker-host`，默认 `unix:///var/run/docker.sock`；Engine 或套接字代理在 TCP 上监听（不带 TLS）时用 `tcp://127.0.0.1:2375`。没有访问权限时，检测失败，原因为 `connect`（这个地址上没有 Engine）或 `config`（检测点无权打开套接字）。
+- **正常**：容器正在运行（没有暂停、也不在重启）；配置了健康检查时还要是健康的。
+- **故障**：`not_found`（没有这个容器）、`not_running`（已退出、暂停或正在重启）或 `unhealthy`（健康检查显示 `starting` 或 `unhealthy`）。
+- **从哪里检测**：只能写 `locations`，不能写 `regions`，因为没有运行这个容器的主机会认为它不存在。
+
+检测点问哪个 Engine，由检测点自己设置，从不由中心决定：`beacon-probe -docker-host`，默认 `unix:///var/run/docker.sock`；Engine 或套接字代理在 TCP 上监听（不带 TLS）时用 `tcp://127.0.0.1:2375`。没有访问权限时，以 `connect`（这个地址上没有东西）或 `config`（检测点无权打开套接字）失败。
 
 **把 Docker 套接字交给检测点之前**，先弄清楚这意味着什么：
 
 - **能访问套接字就等于主机上的 root。** 能写这个套接字的人就能启动特权容器。把 `beacon-probe` 用户加进 `docker` 组，就把这个能力交给了检测点，以及任何接管了它的人。
-- **检测点只读。** 它只发 `GET /containers/{name}/json` 这一种请求，而且会检查容器名（只能是字母、数字、点、短横线和下划线），所以监控没法让它去问别的。返回内容里有容器的配置，包括环境变量；检测点只保留状态，不会把其他内容发给中心。
+- **检测点只读。** 它只发 `GET /containers/{name}/json`，并检查容器名（只能是字母、数字、点、短横线和下划线）。返回内容包括容器的环境变量；检测点只保留状态，不会把其他内容发给中心。
 - **有 `config:write` 的人**仍然可以知道某个名字的容器在那台主机上是否存在、是否在运行。
 
-所以，不要把套接字本身交给检测点，而是给它一个**只允许查看容器的套接字代理**，并且只监听回环接口。比如用 nginx：
+所以给检测点一个**只允许查看容器的套接字代理**，并且只监听回环接口。比如用 nginx：
 
 ```nginx
 server {
@@ -173,37 +197,40 @@ server {
 }
 ```
 
-然后用 `-docker-host tcp://127.0.0.1:2375` 启动检测点：用参考部署的 unit 时，在 `/etc/beacon-probe/agent.env` 里加上 `BEACON_PROBE_DOCKER_HOST=tcp://127.0.0.1:2375` 并重启。如果改为直接读 Engine 自己的 socket，unit 还需要 socket 所属的组（`systemctl edit beacon-probe`，`SupplementaryGroups=docker`）。允许 `/containers` 下所有 `GET` 的通用代理也会返回日志、从容器里拷出文件；请把它限制在 `/json`。
+然后用 `-docker-host tcp://127.0.0.1:2375` 启动检测点（用参考部署的 unit 时，在 `/etc/beacon-probe/agent.env` 里写 `BEACON_PROBE_DOCKER_HOST=tcp://127.0.0.1:2375`）并重启。允许 `/containers` 下所有 `GET` 的通用代理也会返回日志、从容器里拷出文件；请把它限制在 `/json`。如果改为直接读 Engine 自己的套接字，unit 还需要套接字所属的组（`systemctl edit beacon-probe`，`SupplementaryGroups=docker`）。
 
 ### 真实浏览器里的页面 {#browser}
 
-`browser` 监控像人的浏览器那样加载页面，连同页面脚本一起运行：在每个检测地点的真实 Chromium 里加载，和 Uptime Kuma 的浏览器引擎监控一样。普通 HTTP 请求判断不了的页面用它：内容由脚本填充的页面，或者脚本运行之后才显示出错的页面。
+`browser` 监控在每个检测点的真实 Chromium 里加载页面，连同页面脚本一起运行，和 Uptime Kuma 的浏览器引擎监控一样。普通 HTTP 请求判断不了的页面用它：内容由脚本填充的页面，或者脚本运行之后才显示出错的页面。
 
 ```json
 {"id": "shop", "name": "Shop", "type": "browser", "target": "https://shop.example.com/", "locations": ["edge-1", "edge-2"],
  "timeout": 30, "browser": {"keyword": "Add to basket", "viewport_width": 390, "viewport_height": 844}}
 ```
 
-- **怎样算通过。** 主文档的状态码在接受范围内（`accepted_status`，与 `http` 相同；默认 `200-299`），页面在超时前触发 load 事件；设置了 `keyword` 时，页面脚本运行后的文字里有这个关键字。加 `keyword_absent` 表示文字里不能有它，加 `keyword_regex` 表示关键字是正则表达式。load 事件之后，检测点等页面的网络安静半秒（最多等五秒）再读文字；必须出现的关键字还没出现时，每秒再读一次，直到时间用完。
+- **怎样算通过。** 主文档的状态码在接受范围内（默认 `200-299`），页面在超时前触发 load 事件；设置了 `keyword` 时，脚本运行后的页面文字里要有它。`keyword_absent` 和 `keyword_regex` 与 `http` 相同。
+- **什么时候读文字**：load 事件之后，页面网络安静半秒时（最多等五秒）读一次；必须出现的关键字还没出现时，每秒再读一次。
 - **响应时间**就是加载时间：从请求页面到它的 load 事件。
-- **检测为什么失败。** `dns`、`connect`、`timeout`、`tls`、`redirects` 和 `proxy` 来自 Chromium 给出的网络错误。`timeout` 也表示页面没能按时加载完。`http_status` 表示状态码不在接受范围内。`body` 表示关键字没有出现，`keyword` 表示不该出现的关键字出现了。`browser` 表示检测点没有浏览器，或者连不上、驱动不了配给它的浏览器，所以浏览器坏了绝不会被当成网站坏了。
-- **每次检测**都打开一个自己的浏览器上下文，不带上次的 Cookie 和缓存，使用给定的视口（默认 1280×720，最大 1920×1080）。`ignore_tls` 接受任何证书。浏览器监控不需要 `ip_version`，也没有自己的请求头、凭据或代理。
-- **从哪里检测。** 浏览器监控要写明 `locations` 或 `regions`：即检测点配有浏览器的那些。没有浏览器的检测点以 `browser` 判定检测失败。
-- 这些监控属于第六版检测协议：旧的检测点会跳过它们（[从哪里检测](#targets)）。
+- **每次检测**都打开一个新的浏览器上下文，不带 Cookie 和缓存，使用给定的视口（默认 1280×720，最大 1920×1080）。`ignore_tls` 接受任何证书。没有 `ip_version`，也没有自己的请求头、凭据或代理。
+- **从哪里检测**：检测点配有浏览器的那些 `locations` 或 `regions`。需要第六版检测协议（[从哪里检测](#targets)）。
 
-**浏览器所见。** 检测失败时，检测点把浏览器停下时页面的截图发给 Beacon：视口的 JPEG，最大 1 MiB。持续失败期间每五分钟再发一张，恢复通过时发一张，通过期间每小时发一张。对每个检测地点，Beacon 保留最近一次失败和最近一次通过的截图，直到有更新的一张取代它，或者这个监控、这个检测地点不再用浏览器检测这个页面，或者过了 30 天。截图是证据，不是检测结果：网关收不下的截图不会留着以后再发。
+失败原因：`dns`、`connect`、`timeout`、`tls`、`redirects` 和 `proxy` 来自 Chromium 的网络错误，`timeout` 也表示页面没能按时加载完。`http_status` 是状态码不被接受；`body` 是关键字没出现；`keyword` 是不该出现的关键字出现了。`browser` 表示检测点没有浏览器，或者连不上、驱动不了它，所以浏览器坏了绝不会被当成网站坏了。
 
-- **在控制台里**，监控页面的**浏览器所见**显示这些截图，告警页面显示在告警时间窗口内拍下的截图。
-- **通过 API**，`GET /api/v1/monitors/{id}` 在 `screenshots` 下列出它们，每张带图片的 `url`：`GET /api/v1/monitors/{id}/screenshots/{location}/failure`（或 `success`），需要 `status:read`。
-- **在告警的证据里**，`get_alert` 列出在告警时间窗口内拍下的截图，时间线里每张截图都有一条 `screenshot` 事件。
-- **智能体查看截图**用 MCP 工具 `get_monitor`，加 `screenshot: "failure"`（用 `location` 选哪个检测地点的）：回答里带着这张图片。
+**浏览器所见。** 检测失败时，检测点把浏览器停下时视口的截图发给 Beacon（JPEG，最大 1 MiB）。持续失败期间每五分钟再发一张，恢复通过时发一张，通过期间每小时发一张。
 
-**给检测点配一个浏览器。** 检测点不运行浏览器，也不内置浏览器：它常驻内存约 15 MB，做不到。它驱动配给它的浏览器，用 DevTools 协议通信。用哪个浏览器在检测点上设置，绝不由中心决定：`beacon-probe -browser`，用参考部署的 unit 时则在 `/etc/beacon-probe/agent.env` 里设 `BEACON_PROBE_BROWSER`。取值是下面两种之一：
+对每个检测点，Beacon 保留最近一次失败和最近一次通过的截图，最多 30 天，前提是这个监控和检测点仍在用浏览器检测这个页面。网关收不下的截图不会留着以后再发。在这些地方查看：
 
-- `http://127.0.0.1:9222`：用 `--remote-debugging-port=9222` 启动的 Chromium。每次检测前，检测点向它询问 DevTools 地址（`/json/version`），这个地址在浏览器重启后会变。Chromium 只回答用 IP 地址或 `localhost` 发来的询问，不回答用主机名发来的。
+- **控制台**：监控页面的**浏览器所见**；告警页面显示在告警时间窗口内拍下的截图。
+- **API**：`GET /api/v1/monitors/{id}` 在 `screenshots` 下列出它们，每张带图片的 `url`：`GET /api/v1/monitors/{id}/screenshots/{location}/failure`（或 `success`），需要 `status:read`。
+- **告警的证据**：`get_alert` 列出告警时间窗口内的截图，时间线里每张都有一条 `screenshot` 事件。
+- **Agent**：MCP 工具 `get_monitor` 加 `screenshot: "failure"`（用 `location` 选哪个检测点的），回答里带着这张图片。
+
+**给检测点配一个浏览器。** 检测点自己没有浏览器；它通过 DevTools 协议驱动配给它的浏览器。在检测点上设置，绝不由中心决定：`beacon-probe -browser`，用参考部署的 unit 时则在 `/etc/beacon-probe/agent.env` 里设 `BEACON_PROBE_BROWSER`。取值是下面两种之一：
+
+- `http://127.0.0.1:9222`：用 `--remote-debugging-port=9222` 启动的 Chromium。每次检测前，检测点向它询问 DevTools 地址（`/json/version`）。Chromium 只回答用 IP 地址或 `localhost` 发来的询问，不回答用主机名发来的。
 - `ws://…` 或 `wss://…`：浏览器的 DevTools WebSocket 本身，例如浏览器服务提供的地址。
 
-浏览器需要的内存比检测点多得多：几百 MB，页面复杂时更多。把它放在内存充裕的检测点主机上，或者放在检测点能访问的另一台机器上。用 Docker 时，[browserless](https://github.com/browserless/browserless) 可以运行一个：
+浏览器需要几百 MB 内存，页面复杂时更多：把它放在内存充裕的主机上，和检测点在一起，或者放在检测点能访问的机器上。用 Docker 时，[browserless](https://github.com/browserless/browserless) 可以运行一个：
 
 ```bash
 docker run -d --name chromium --restart unless-stopped -p 127.0.0.1:3000:3000 \
@@ -219,9 +246,9 @@ chromium --headless=new --remote-debugging-address=127.0.0.1 --remote-debugging-
 
 检测点设 `BEACON_PROBE_BROWSER=http://127.0.0.1:9222`。然后重启检测点。
 
-- **DevTools 端口只给检测点用。** 能连上它的人就能驱动浏览器：打开浏览器能访问的地址，读到浏览器读到的内容。让它只监听回环接口，或者只有检测点能访问的网络；服务支持令牌时设上令牌。检测点的日志从不显示地址里的查询参数，令牌就放在那里。
-- **一次两个页面。** 一个检测点最多同时让它的浏览器加载两个页面。检测要等轮到自己才开始计时。
-- **检测点占用多少。** 每个页面最多占一张截图（1 MiB）和页面文字（一百万个字符），截图发出后不再保留。
+- **DevTools 端口只给检测点用。** 能连上它的人就能驱动浏览器，打开和读取浏览器能访问的一切。让它只监听回环接口或只有检测点能访问的网络；服务支持令牌时设上令牌，检测点的日志从不显示它。
+- **一次两个页面。** 一个检测点的浏览器最多同时加载两个页面；轮到某次检测时才开始计时。
+- **检测点占用的内存**：每个页面最多一张截图（1 MiB，发出后不再保留）和页面文字（一百万个字符）。
 
 ## 监控什么时候算故障 {#evaluation}
 
@@ -232,8 +259,8 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 - **部分故障**：有检测点失败，但还不够算故障。
 - **恢复**：第一次成功打破上面的条件，就算恢复。
 - 连续三个间隔（且至少两分钟）没有任何上报的检测点不计入。
-- **推送监控**：任务错过的间隔数超过 `retries`，或连续这么多次上报 `down`，就算故障。每错过一个间隔就是一次心跳，它的心跳条和可用率都会计入。
-- **分组**取成员里最差的状态；成员部分故障时，分组算故障。它自己不做检测：每次状态变化时，以及每个间隔，它都按这个状态记一次心跳，它的心跳条和可用率按这些心跳计算。
+- **推送监控**：任务错过的间隔数超过 `retries`，或连续这么多次上报 `down`，就算故障。每错过一个间隔就是一次心跳，心跳条和可用率都会计入。
+- **分组**取成员里最差的状态；成员部分故障时，分组算故障。它自己不做检测：每次状态变化时，以及每个间隔，它都按这个状态记一次心跳，心跳条和可用率按这些心跳计算。
 
 状态有 `up`、`down`、`pending`、`degraded`、`maintenance`、`paused` 和 `unknown`（还没有结果）。
 
@@ -245,9 +272,14 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 | `CertificateExpiring` | 证书在 `cert_expiry_days` 天内到期 | `warning`，7 天内转 `critical` |
 | `DomainExpiring` | `rdap` 监控的域名在 `cert_expiry_days` 天内到期 | `warning`，7 天内转 `critical` |
 
-这些告警发给值班的人、卡片、Agent 的钩子和[通知渠道](#channels)，监控恢复时随之恢复。每条都带原因和失败的检测点，[证据](on-call.md#the-evidence)里有每个检测点的结果。分组的告警改为列出组里失败的监控，并用文字说明原因（`Shop is down: Shop API (Connection failed), Shop web (Unexpected HTTP status).`），注解 `members` 按 id 带原因代码列出它们（`shop-api: connect, shop-web: http_status`）；它的 `reason` 取状态最差的那个监控的。它的时间线在自己的状态变化旁边还有成员的状态变化，每条标明所在的分组（`member_of`）。告警页面和通知渠道用读者的语言说同样的内容。
+这些告警发给值班的人、卡片、Agent 的钩子和[通知渠道](#channels)，监控恢复时随之恢复。每条都带原因和失败的检测点；[证据](on-call.md#the-evidence)里有每个检测点的结果。告警页面和通知渠道用读者的语言来说。
 
-- **反向**（`upside_down: true`）把每次检测反过来：失败算正常，通过算故障。用于必须保持不可达的东西。它的告警页面（控制台里的，以及分享链接打开的那一页）和位置列表会说明每个位置的检测发现了什么、这对监控项意味着什么（*可达 · 反转：可达时视为故障*）；证据里保留检测本来的结果，所以 Agent 读到的是 `ok: true`，结果上带着 `upside_down: true`，旁边是告警的原因 `upside_down`。分组没有自己的反向模式，因为它的状态来自组里的监控：请在组里的监控上设置。要求分组反向的修改会以 `config.invalid` 拒绝，控制台的表单也不提供这一项。
+**分组的告警**列出组里失败的监控和原因（`Shop is down: Shop API (Connection failed), Shop web (Unexpected HTTP status).`）。注解 `members` 按 id 带原因代码列出它们（`shop-api: connect, shop-web: http_status`），它的 `reason` 取状态最差的那个监控的。它的时间线在自己的状态变化旁边还有成员的状态变化，每条用 `member_of` 标明所在的分组。
+
+- **反向**（`upside_down: true`）把每次检测反过来：失败算正常，通过算故障。用于必须保持不可达的东西。
+  - 告警页面（控制台里的，以及分享链接打开的）说明每个检测点发现了什么、这对监控意味着什么（*可达 · 反转：可达时视为故障*）。
+  - 证据里保留检测本来的结果：Agent 读到的是 `ok: true` 加上 `upside_down: true`，旁边是告警的原因 `upside_down`。
+  - 分组不能反向；请在组里的监控上设置。要求分组反向的修改以 `config.invalid` 拒绝，表单也不提供这一项。
 - **暂停**的监控不检测，它的告警随之恢复。
 - 人安排的**维护**期间，相关监控处于 `maintenance` 状态并保持安静（[维护](#maintenance)）。
 - **提醒**：设置了 `resend_interval` 时，监控持续故障期间，每隔这么多次检测就再通知一次通知渠道。
@@ -262,11 +294,22 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 推送和分组监控不由检测点检测。检测点在下一次拉取时（一分钟内）拿到修改，并按每个监控自己的间隔检测。
 
-检测点会跳过它不能检测的监控，也不为它们上报任何结果。第一版检测协议的检测点继续检测自己能描述的 HTTP、TCP、镜像仓库、Git 和 RDAP 监控（按它们自己的间隔），跳过 ping、DNS、关键字和 JSON 查询、请求体、认证和 TLS 选项。第二版的检测点也检测这些，但跳过数据库、消息 Broker 和邮件服务器的监控（`postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp`）。第三版的检测点这些也检测，但跳过 `grpc` 和 `docker`。第四版的检测点这些也检测，但跳过使用代理、客户端证书、`ca_file` 或 `server_name`，OAuth 2 或 NTLM 的 HTTP 监控，`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game` 监控，设了 `topic` 的 MQTT 监控，以及设了 `username`、`command` 或 `json_query` 的 MongoDB 监控。第五版的检测点这些也检测，但跳过 `browser` 监控。升级某个检测点上的 `beacon-probe`，它就会全部检测。
+检测点会跳过它不能检测的监控，也不为它们上报任何结果。每一版检测协议都能检测上一版能检测的，并且增加：
+
+| 检测协议 | 增加 |
+| --- | --- |
+| 1 | 它能描述的 `http`、`tcp`、`registry`、`git` 和 `rdap` 监控，按检测点自己的周期而不是监控的间隔检测 |
+| 2 | `ping` 和 `dns`；关键字和 JSON 查询、请求体、认证和 TLS 选项 |
+| 3 | `postgres`、`mysql`、`mongodb`、`redis`、`mqtt` 和 `smtp` |
+| 4 | `grpc` 和 `docker` |
+| 5 | 使用代理、客户端证书、`ca_file` 或 `server_name`、OAuth 2 或 NTLM 的 HTTP；`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game`；设了 `topic` 的 MQTT；设了 `username`、`command` 或 `json_query` 的 MongoDB |
+| 6 | `browser` |
+
+升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
 ## 添加检测点 {#locations}
 
-一个检测点就是一台运行 `beacon-probe agent` 的机器。先把它加进目录，再到那台机器上安装检测程序。登记一个目录里没有的 id 会失败。Beacon 自身的检测点 `beacon` 不用这样添加：它在 Beacon 里运行，由**设置 › 从 Beacon 自身检查**开关和命名（[Beacon 自身的检测点](../self-hosting/probes.md#beacons-own-location)）。
+一个检测点就是一台运行 `beacon-probe agent` 的机器。先把它加进目录，再到那台机器上安装检测程序；登记一个目录里没有的 id 会失败。Beacon 自身的检测点 `beacon` 在 Beacon 里运行，不用这样添加：由**设置 › 从 Beacon 自身检查**开关和命名（[Beacon 自身的检测点](../self-hosting/probes.md#beacons-own-location)）。
 
 ```bash
 curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -274,9 +317,11 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
   -d '{"name": "Germany - Frankfurt", "region": "overseas", "network": "BGP", "probe": {"timeout": "30s"}}'
 ```
 
-你会看到新的版本号和这个条目，修改也会回显到告警群。控制台的**检测点**页面列出每个检测点，带区域、网络和现在有多少监控项从它那里失败。**添加检测点**和上面的请求做同样的事，检测点的抽屉可以修改或删除它。同时有 `machines:write` 时，检测点还没有令牌时，它的**检测点令牌**一栏有**签发令牌**；有了令牌后，改为替换它的**生成新令牌**（会先确认：检测点会立即无法再用旧令牌推送）；密钥只显示一次。
+应答里有新的版本号和这个条目，修改也会回显到告警群。
 
-网关给检测点写入的所有数据打上目录里的 `location`、`region`、`network` 和 `host` 标签，以及 `job="probe"`。这些会覆盖检测点自报的任何同名标签。
+控制台的**检测点**页面列出每个检测点，带地区、网络和现在有多少监控从它那里失败。**添加检测点**和上面的请求做同样的事，检测点的抽屉可以修改或删除它。同时有 `machines:write` 时，抽屉的**检测点令牌**一栏提供**签发令牌**；已有令牌时改为**生成新令牌**：确认之后，检测点立即无法再用旧令牌推送。密钥只显示一次。
+
+网关给检测点写入的所有数据打上目录里的 `location`、`region`、`network` 和 `host` 标签，以及 `job="probe"`，覆盖检测点自报的同名标签。
 
 - `region`（`overseas` 或 `mainland`）让 Beacon 能区分线路问题和服务中断。
 - `name` 是公开的，显示在[状态页](status-pages.md)上。按地点和网络命名检测点，不要写服务商。
@@ -317,7 +362,9 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `push_down` | 推送监控的任务上报了 `down` |
 | `upside_down` | 检测通过，而监控项是反转的 |
 
-不想等下一个间隔，可以在监控项页面选择**立即检测**，发送 `POST /api/v1/probe-now` 并以监控项的 id 作为 `service`（`{"service": "shop"}`，需要 `alerts:write`），或用 MCP 工具 `probe_now`：所有检测点立即检测，在等待时间内给出结果（默认 45 秒，最多 90 秒）。推送、分组和已暂停的监控项不会被检测（`monitor.not_probed`）。某个监控只在一个检测点总是失败时，[某个目标一直失败](../self-hosting/troubleshooting.md#a-target-always-fails)逐个讲解原因。
+**立即检测。** 不想等下一个间隔，可以在监控页面选择**立即检测**，发送 `POST /api/v1/probe-now` 并以监控的 id 作为 `service`（`{"service": "shop"}`，需要 `alerts:write`），或用 MCP 工具 `probe_now`。所有检测点立即检测，在等待时间内给出结果（默认 45 秒，最多 90 秒）。推送、分组和已暂停的监控不会被检测（`monitor.not_probed`）。
+
+某个监控只在一个检测点总是失败时，[某个目标一直失败](../self-hosting/troubleshooting.md#a-target-always-fails)逐个讲解原因。
 
 ## 通知渠道 {#channels}
 
@@ -378,9 +425,10 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `smsc` | SMSC 的登录名和密码、接收方、需要时已登记的发送方名称，以及站点（默认 `https://smsc.ru`，或你所在国家的，如 `https://smsc.kz`） |
 | `smseagle` | [SMSEagle](https://www.smseagle.eu) 设备的地址、允许发送短信的 API 访问令牌（API v2）和接收方 |
 
-邮件服务把标题作为主题，把消息连同链接作为纯文本（Brevo 必须有 HTML，所以也发一份 HTML），从发件人发给每个收件人。短信网关把标题、消息和链接作为一条短信发送；手机号用国际格式，如 `+15551234567`。Octopush 的短信作为事务性告警发送，不需要退订说明。
+- **邮件服务**把标题作为主题，把消息连同链接作为纯文本（Brevo 必须有 HTML，所以也发一份 HTML），从发件人发给每个收件人。
+- **短信网关**把标题、消息和链接作为一条短信发送。手机号用国际格式，如 `+15551234567`。Octopush 的短信作为事务性告警发送，不需要退订说明。
 
-事件管理工具里，一条告警对应一个事件：触发时打开，提醒落在同一个事件上，恢复时关闭。事件按告警和它的这一轮命名，即 `beacon-<告警>-<轮次>`，所以恢复关闭的正是触发时打开的那个，告警下一轮触发则是新的事件：
+**事件管理工具**里，一条告警对应一个事件：触发时打开，提醒落在同一个事件上，恢复时关闭。事件的键是 `beacon-<告警>-<轮次>`，所以告警下一轮触发是新的事件：
 
 | 工具 | 触发 | 恢复 | 事件的键，作为 |
 | --- | --- | --- | --- |
@@ -392,52 +440,56 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `pagertree` | `create` | `resolve` | `Id` |
 | `signl4` | `X-S4-Status` 为 `new` | `X-S4-Status` 为 `resolved` | `X-S4-ExternalID` |
 | `squadcast` | `trigger` | `resolve` | `event_id` |
-| `alerta` | 新建告警，监控项作为它的 `resource` | 严重程度 `normal`，状态 `closed` | `event` |
+| `alerta` | 新建告警，监控作为它的 `resource` | 严重程度 `normal`，状态 `closed` | `event` |
 | `keep` | `status` 为 `firing` | `status` 为 `resolved` | `fingerprint` |
 
-PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次会打开第二个事件。严重告警对应 PagerDuty、Alerta 和 Keep 的 `critical`、Opsgenie 和 Squadcast 的 `P1`，警告对应 `warning` 和 `P3`。**发送测试**会在每个工具里打开一个事件，需要你在那边关闭：PagerDuty 和 Keep 的严重程度为 `info`，Opsgenie 和 Squadcast 的为 `P5`，Alerta 的为 `informational`。在 Splunk On-Call，测试是时间线上的一条 `INFO` 消息，不会打开事件。
+- **提醒**：PagerTree、SIGNL4 和 Squadcast 不发提醒，因为在那边再创建一次会打开第二个事件。
+- **严重程度**：严重告警对应 PagerDuty、Alerta 和 Keep 的 `critical`、Opsgenie 和 Squadcast 的 `P1`；警告对应 `warning` 和 `P3`。
+- **测试**：**发送测试**会打开一个事件，需要你在工具里关闭：PagerDuty 和 Keep 的严重程度为 `info`，Opsgenie 和 Squadcast 的为 `P5`，Alerta 的为 `informational`。在 Splunk On-Call，测试是时间线上的一条 `INFO` 消息，不会打开事件。
 
-- **密钥**（带令牌的 URL、密码、机器人令牌）用主密钥封存，之后不再显示。控制台只显示哪些已设置。修改时没给出的密钥保持不变。
-- **哪些渠道收到告警**：监控的 `channels`。没有指定渠道的监控的告警，以及不属于任何监控的告警，发到默认渠道，即勾选了**默认：新监控项使用此渠道**的渠道。新监控没有指定自己的渠道时，会用默认渠道。**现在加到所有监控项**在保存时把一个渠道加到所有监控上，**关闭：不发送**关掉一个渠道。
-- **说什么**：触发和恢复，用配置的语言，带监控、用文字说明的原因、按名称列出的失败检测点和事故链接（`严重 · HTTP 状态码不符 · 来自 Germany - Frankfurt, Japan - Tokyo`；分组的消息按名称列出失败的监控和原因：`严重 · Shop API：连接失败、Shop web：HTTP 状态码不符`）；监控要求时，持续故障期间还会发提醒。渠道可以用自己的措辞（[消息模板](#message-templates)）。
-- **投递**：消息在数据库里的队列中等待。失败的消息一分钟后重试，之后间隔翻倍，最长一小时，一天后放弃。重启不会丢消息。列表显示每个渠道有多少消息在等待、最近一次投递是否失败；渠道的抽屉显示最近一次错误。
+所有渠道都是这样：
 
-渠道由人或独立凭据用 `config:write` 修改；Agent 不行，因为渠道会把告警发出 Beacon。REST 接口见[通知渠道](../reference/api.md#notification-channels)。
+- **密钥**（带令牌的 URL、密码、机器人令牌）用主密钥封存，之后不再显示；控制台只显示哪些已设置。修改时没给出的密钥保持不变。
+- **哪些渠道收到告警**：监控的 `channels`。没有指定渠道的监控的告警，以及不属于任何监控的告警，发到默认渠道，即勾选了**默认：新监控项使用此渠道**的渠道；新监控没有指定自己的渠道时也用它们。**现在加到所有监控项**在保存时把渠道加到所有监控上，**关闭：不发送**关掉一个渠道。
+- **说什么**：触发、恢复，以及监控要求时的提醒，用配置的语言。每条都写明监控、用文字说明的原因和失败的检测点，并附事故链接（`严重 · HTTP 状态码不符 · 来自 Germany - Frankfurt, Japan - Tokyo`）。分组的消息按名称列出失败的监控和原因（`严重 · Shop API：连接失败、Shop web：HTTP 状态码不符`）。渠道可以用自己的措辞（[消息模板](#message-templates)）。
+- **投递**：消息在数据库里的队列中等待，所以重启不会丢消息。失败的消息一分钟后重试，之后间隔翻倍，最长一小时，一天后放弃。列表显示每个渠道有多少消息在等待、最近一次投递是否失败；抽屉显示最近一次错误。
 
-有通知渠道之前的通知 Webhook 和 Slack 设置，在首次启动时变成了同类型的默认渠道，地址和密钥不变。旧设置还生效时，Beacon 继续通过它发送，它对应的渠道保持安静。在渠道的抽屉里选择**清除旧设置**，或在**设置**的**告警**分区清除这项设置（或者 `PATCH /api/v1/settings/alerting`，把它的密钥设为 `""`），渠道就会接手。
+渠道由人或独立凭据用 `config:write` 修改。Agent 不行，因为渠道会把告警发出 Beacon。REST 接口见[通知渠道](../reference/api.md#notification-channels)。
+
+**有渠道之前的设置。** 旧的通知 Webhook 和 Slack 设置在首次启动时变成了同类型的默认渠道，地址和密钥不变。旧设置还生效时，Beacon 继续通过它发送，对应的渠道保持安静。要让渠道接手，在它的抽屉里选择**清除旧设置**，或在**设置**的**告警**分区清除这项设置（或者 `PATCH /api/v1/settings/alerting`，把它的密钥设为 `""`）。
 
 ### 在聊天里处理告警 {#chat-actions}
 
-`telegram` 和 `slack` 渠道可以带上飞书卡片上的按钮。在渠道表单里把**聊天内操作**设为 `on`（`settings` 里的 `"actions": "on"`；默认是 `off`）。之后它发出的告警消息和重复提醒会带上**认领**、**静默 1 小时**、**静默 4 小时**和**静默 24 小时**，按消息发出时告警的状态给出，值班人员直接在聊天里点。
+`telegram` 和 `slack` 渠道可以带上飞书卡片上的按钮。在渠道表单里把**聊天内操作**设为 `on`（`settings` 里的 `"actions": "on"`；默认 `off`）。之后它发出的告警消息和提醒会带上**认领**、**静默 1 小时**、**静默 4 小时**和**静默 24 小时**，按消息发出时告警的状态给出，值班人员直接在聊天里点。
 
-- **谁能操作**：只有值班人员，也就是**设置 › 告警**里**值班人员**（`feishu.on_call`）中的人。Telegram 按用户 ID（`telegram_id`）认人，Slack 按成员 ID（`slack_id`）认人。别人点了，会看到“只有值班的人可以处理告警”，什么也不会发生。
-- **点了会怎样**：和卡片上的按钮一样，以这个人的身份操作。认领会停下升级通知，并从当前负责人手里接手告警；静默会屏蔽这个告警组，直到静默结束。每次操作都记入审计日志，带上这个人和 `via` `telegram` 或 `slack`。告警有飞书卡片时，卡片会同步显示，告警群里也会收到消息。
-- **消息随后显示什么**：谁认领了、静默到什么时候。剩下的按钮保留：有人认领后**认领**消失，有人静默后各个静默按钮消失。告警较早一次触发的消息，或已经恢复的告警的消息，点了不会有任何操作。
-- **按钮操作怎么传回来**：不需要公网地址。Telegram 机器人的按钮操作通过长轮询（`getUpdates`）取回，Slack 应用的通过 Socket Mode 传回。只有主实例接收，所以高可用部署不需要额外设置。Beacon 收不到时，渠道的抽屉会说明原因（`GET /api/v1/notification-channels/{id}` 里的 `actions_state` 和 `actions_error`），**发送测试**也会失败并说明。
+- **谁能操作**：只有**设置 › 告警**里**值班人员**（`feishu.on_call`）中的人。Telegram 按用户 ID（`telegram_id`）认人，Slack 按成员 ID（`slack_id`）认人。别人点了，会看到“只有值班的人可以处理告警”，什么也不会发生。
+- **点了会怎样**：和卡片上的按钮一样，以这个人的身份操作。认领会停下升级通知并接手告警；静默会屏蔽这个告警组，直到静默结束。每次操作都记入审计日志，带上这个人和 `via` `telegram` 或 `slack`；告警有飞书卡片时卡片会同步显示，告警群里也会收到消息。
+- **消息随后显示什么**：谁认领了、静默到什么时候。有人认领后**认领**消失，有人静默后各个静默按钮消失。较早一次触发的消息或已恢复的告警的消息上的按钮，点了不起作用。
+- **按钮操作怎么传回来**：不需要公网地址，Telegram 用长轮询（`getUpdates`），Slack 用 Socket Mode。只有主实例接收，所以高可用部署不需要额外设置。Beacon 收不到时，抽屉会说明原因（`GET /api/v1/notification-channels/{id}` 里的 `actions_state` 和 `actions_error`），**发送测试**也会失败并说明。
 - **没有的**：卡片上的**认领并备注**。备注请在控制台的告警页上添加。
 
 聊天内操作关闭的渠道，发送方式和以前完全一样。
 
 #### Telegram
 
-1. 用 [@BotFather](https://t.me/BotFather)（`/newbot`）创建一个机器人，保存它的令牌。给 Beacon 单独用一个机器人：Telegram 只把机器人的更新交给一个读取方，而设置了 Webhook 的机器人不会把任何更新交给长轮询。Beacon 从不删除 Webhook。机器人已经有 Webhook 时，请自己删除（Bot API 的 `deleteWebhook`），或者另建一个机器人。
-2. 把机器人加入接收告警的群组；如果是频道，就设为可以发消息的管理员。聊天 ID 是一个数字：群组的以 `-` 开头，超级群组和频道的以 `-100` 开头。公开的聊天也可以写成 `@name`。
-3. 请每位值班人员提供自己的 Telegram 用户 ID，这是一个数字，@userinfobot 这类机器人可以告诉任何人自己的 ID。在**设置 › 告警**的**值班人员**里，为每个人填上 **Telegram 用户 ID**。
-4. 在**通知渠道**里添加一个 **Telegram** 类型的渠道，填入机器人令牌和聊天 ID，把**聊天内操作**设为 `on`。点**发送测试**。机器人设置了 Webhook 时，测试会失败并说明原因。
-5. 做一次[演练](drills.md)。先用不在值班名单上的人点**认领**，再用值班人员点。
+1. **创建机器人**：用 [@BotFather](https://t.me/BotFather)（`/newbot`）创建，保存它的令牌。给 Beacon 单独用一个机器人：Telegram 只把机器人的更新交给一个读取方，而设置了 Webhook 的机器人不会把更新交给长轮询。Beacon 从不删除 Webhook：请自己删除（`deleteWebhook`），或者另建一个机器人。
+2. **把机器人加进去**：加入接收告警的群组；如果是频道，就设为可以发消息的管理员。聊天 ID 是一个数字：群组的以 `-` 开头，超级群组和频道的以 `-100` 开头。公开的聊天也可以写成 `@name`。
+3. **填写每位值班人员的 Telegram 用户 ID**：这是一个数字，@userinfobot 这类机器人可以告诉任何人自己的 ID。在**设置 › 告警**的**值班人员**里填上。
+4. **添加渠道**：在**通知渠道**里添加 **Telegram** 类型的渠道，填入机器人令牌和聊天 ID，把**聊天内操作**设为 `on`。点**发送测试**；机器人设置了 Webhook 时，测试会失败并说明原因。
+5. **做一次[演练](drills.md)。** 先用不在值班名单上的人点**认领**，再用值班人员点。
 
 #### Slack
 
-1. 在你的工作区里[从头创建一个 Slack 应用](https://api.slack.com/apps)。
-2. 在 **Socket Mode** 里打开它，并创建一个带 `connections:write` 权限的应用级令牌（`xapp-…`）。
-3. 在 **Interactivity & Shortcuts** 里打开交互。开启了 Socket Mode 时，Slack 不会要求填请求 URL。
-4. 在 **OAuth & Permissions** 里添加机器人令牌权限 `chat:write`。把应用安装到工作区，复制它的 **Bot User OAuth Token**（`xoxb-…`）。
-5. 把应用邀请进告警频道（`/invite @your-app`），在频道详情里复制频道 ID（`C…`）。
-6. 请每位值班人员提供自己的成员 ID：在 Slack 个人资料里点 **⋮**，再点 **Copy member ID**（`U…`）。在**设置 › 告警**的**值班人员**里，为每个人填上 **Slack 成员 ID**。
-7. 在**通知渠道**里添加一个 **Slack** 类型的渠道。把**聊天内操作**设为 `on`，填入机器人令牌、频道 ID 和应用级令牌。渠道以机器人身份发消息，所以不需要传入 Webhook。**发送测试**会发一条消息，并打开一次 Socket Mode 连接。
-8. 做一次演练。先用不在值班名单上的人点**认领**（Slack 只让他自己看到“只有值班的人可以处理告警”），再用值班人员点。
+1. **在你的工作区里[从头创建一个 Slack 应用](https://api.slack.com/apps)。**
+2. **在 Socket Mode 里**打开它，并创建一个带 `connections:write` 权限的应用级令牌（`xapp-…`）。
+3. **在 Interactivity & Shortcuts 里**打开交互。开启了 Socket Mode 时，Slack 不会要求填请求 URL。
+4. **在 OAuth & Permissions 里**添加机器人令牌权限 `chat:write`。把应用安装到工作区，复制它的 **Bot User OAuth Token**（`xoxb-…`）。
+5. **把应用邀请进告警频道**（`/invite @your-app`），在频道详情里复制频道 ID（`C…`）。
+6. **填写每位值班人员的成员 ID**（在 Slack 个人资料里点 **⋮** › **Copy member ID**，`U…`）：在**设置 › 告警**的**值班人员**里填为 **Slack 成员 ID**。
+7. **添加渠道**：在**通知渠道**里添加 **Slack** 类型的渠道，把**聊天内操作**设为 `on`，填入机器人令牌、频道 ID 和应用级令牌。渠道以机器人身份发消息，所以不需要传入 Webhook。**发送测试**会发一条消息，并打开一次 Socket Mode 连接。
+8. **做一次演练。** 先用不在值班名单上的人点**认领**（Slack 只让他自己看到“只有值班的人可以处理告警”），再用值班人员点。
 
-Slack 应用也请给 Beacon 单独用一个：Slack 会把一个应用的按钮操作分摊到它的所有 Socket Mode 连接上，而 Beacon 的主实例只保持一个连接。
+Slack 应用也请给 Beacon 单独用一个：Slack 会把一个应用的按钮操作分摊到它的所有 Socket Mode 连接上，而 Beacon 只保持一个。
 
 通过 REST API 添加同样的渠道：
 
@@ -456,7 +508,7 @@ curl -fsS -X POST https://status.example.com/api/v1/notification-channels \
 
 ### 消息模板 {#message-templates}
 
-渠道可以自己决定消息怎么写：一个**标题**和一个**消息正文**，在渠道表单的**自定义消息内容**里设置（API 中是 `title_template` 和 `body_template`）。它们用于触发、恢复和重复提醒。留空时，渠道照旧说它一直说的话。输入时，表单会显示它们对一个示例监控的触发和恢复生成什么，不能用的模板无法保存。
+渠道可以自己决定消息怎么写：一个**标题**和一个**消息正文**，在渠道表单的**自定义消息内容**里设置（API 中是 `title_template` 和 `body_template`）。它们用于触发、恢复和提醒；留空时，渠道照旧说它一直说的话。输入时，表单会预览一个示例监控的触发和恢复，不能用的模板无法保存。
 
 花括号里的占位符会被替换成对应的值：
 
@@ -482,11 +534,14 @@ curl -fsS -X POST https://status.example.com/api/v1/notification-channels \
 {url}
 ```
 
-除此之外都不允许：没有 `range`，不能用别的模板，也不能用 `printf`、`call` 或其他函数，所以模板执行得快，也只能说出这些值里有的东西。标题只有一行，至多 300 字符，生成至多 250 字符；正文至多 4000 字符，生成至多 4000 字符。正文自己决定链接放在哪里：在想放的地方写 `{url}`，Beacon 不再给纯文本消息加自己的链接。Slack、Pushover、Pushbullet、Pushsafer、Bark、ntfy 和 Techulus Push 的链接按钮，PagerDuty 的 `client_url`，Grafana OnCall 的 `link_to_upstream_details`，Keep 的 `url`，以及签名 webhook 的 JSON 字段（`alert.url` 等）保持不变。如果发送时模板出错，渠道照旧用它平常的措辞，并记录这次失败。
+- **除此之外都不允许**：没有 `range`，不能用别的模板，也不能用 `printf`、`call` 或其他函数。
+- **长度**：标题只有一行，至多 300 字符，生成至多 250 字符；正文至多 4000 字符，生成至多 4000 字符。
+- **链接**：在正文里想放链接的地方写 `{url}`；Beacon 不再给纯文本消息加自己的链接。正文以外的链接保持不变：Slack、Pushover、Pushbullet、Pushsafer、Bark、ntfy 和 Techulus Push 的链接，PagerDuty 的 `client_url`，Grafana OnCall 的 `link_to_upstream_details`，Keep 的 `url`，以及签名 webhook 的 JSON 字段（`alert.url` 等）。
+- **模板出错**：渠道照旧用它平常的措辞，并记录这次失败。
 
 ## 维护 {#maintenance}
 
-维护是对一些监控的计划内工作。在控制台打开**维护**，选择监控和策略：
+维护是对一些监控的计划内工作。在控制台打开**计划维护**，选择监控和策略：
 
 | 策略 | 何时生效 |
 | --- | --- |
@@ -497,7 +552,7 @@ curl -fsS -X POST https://status.example.com/api/v1/notification-channels \
 | `monthly` | 在每月选定的日子（或最后一天），从某个时刻起，持续若干分钟 |
 | `cron` | 在五个字段的 cron 表达式给出的时刻，持续若干分钟 |
 
-周期性的维护有时区（默认 UTC）和结束日期，不写就是一年后。通过 API：
+周期性的维护有时区（默认 UTC）和结束日期（不写就是一年后）。通过 API：
 
 ```bash
 curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -506,9 +561,9 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
        "schedule": {"strategy": "weekly", "weekdays": [0], "start_time": "02:00", "minutes": 30, "timezone": "Europe/Berlin"}}'
 ```
 
-维护生效期间，它的监控处于 `maintenance` 状态，不发告警；[状态页](status-pages.md#maintenance)会提前公告并显示它。结束维护，或在开始前取消，告警就恢复。安排和结束都记入审计日志，并回显到告警群。
-
-Agent 或独立令牌安排的维护只公告、不让任何东西安静：期间出的问题照样叫醒人。只有人安排的维护才会让监控保持安静。
+- **维护生效期间**，它的监控处于 `maintenance` 状态，不发告警。[状态页](status-pages.md#maintenance)会提前公告并显示它。
+- **结束维护**，或在开始前取消，告警就恢复。安排和结束都记入审计日志，并回显到告警群。
+- **只有人安排的维护才让监控保持安静。** Agent 或独立令牌安排的维护会公告，但期间出的问题照样叫醒人。
 
 ## 徽章 {#badges}
 
@@ -518,7 +573,11 @@ Agent 或独立令牌安排的维护只公告、不让任何东西安静：期�
 https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 ```
 
-`kind` 是 `status`（默认）、`uptime`（24 小时）、`uptime-7d`、`uptime-30d`、`uptime-1y`、`response`（最近一次检测的毫秒数）、`avg-response`（24 小时平均）、`cert`（证书剩余天数）或 `domain`（域名剩余天数）。`uptime` 和 `avg-response` 可以用 `duration` 自定时段：按 Uptime Kuma 徽章的写法给小时数（`720`），或写成小时或天（`72h`、`14d`），最长一年。超过两天的时段按整天算，包括今天。徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。`?lang=zh` 用中文显示文字。在控制台里，状态页编辑器中组件的 **…** 菜单里有**徽章**：每一种徽章按你选的样式、文字和颜色显示现在的样子，以及可以复制的 Markdown。
+- **`kind`**：`status`（默认）、`uptime`（24 小时）、`uptime-7d`、`uptime-30d`、`uptime-1y`、`response`（最近一次检测的毫秒数）、`avg-response`（24 小时平均）、`cert`（证书剩余天数）或 `domain`（域名剩余天数）。
+- **`duration`** 给 `uptime` 和 `avg-response` 自定时段：按 Uptime Kuma 徽章的写法给小时数（`720`），或写成小时或天（`72h`、`14d`），最长一年。超过两天的时段按整天算，包括今天。
+- **`lang=zh`** 用中文显示文字。
+
+徽章说的不会比状态页多，所以没有公开状态页展示的监控没有徽章。在控制台里，状态页编辑器中组件的 **…** 菜单里有**徽章**：每一种徽章按你选的样式、文字和颜色显示现在的样子，并附可复制的 Markdown。
 
 地址还可以设置徽章的外观，和 [shields.io](https://shields.io/badges) 的徽章以及 Uptime Kuma 的一样：
 
@@ -529,7 +588,7 @@ https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime
 | `labelColor` | 左边的颜色 |
 | `color` | 值的颜色，代替状态的颜色 |
 
-颜色可以是十六进制（`dfb317`、`#dfb317` 或 `#abc`），也可以是 shields.io 的颜色名：`brightgreen`、`green`、`yellowgreen`、`yellow`、`orange`、`red`、`blue`、`grey`、`lightgrey`、`success`、`important`、`critical`、`informational` 和 `inactive`。上面的文字用深色或白色，取看得清的那个。读不懂的参数照原样处理，所以徽章总能画出来：
+颜色可以是十六进制（`dfb317`、`#dfb317` 或 `#abc`），也可以是 shields.io 的颜色名：`brightgreen`、`green`、`yellowgreen`、`yellow`、`orange`、`red`、`blue`、`grey`、`lightgrey`、`success`、`important`、`critical`、`informational` 和 `inactive`。上面的文字用深色或白色，取看得清的那个。读不懂的值会被忽略，所以徽章总能画出来：
 
 ```
 https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime&style=for-the-badge&label=shop&color=blue
@@ -539,9 +598,9 @@ https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime&sty
 
 ## 修改时不踩到别人 {#change-it-without-stepping-on-anyone}
 
-每次修改，不管从哪个入口来，都和整份配置一起校验。通不过的修改被拒绝，返回 `config.invalid`，什么都不会改。修改需要 `config:write`。只把它给你愿意让他修改 Beacon 监控内容的人（[作用域](../reference/api.md#scopes)）。
+每次修改，不管从哪个入口来，都和整份配置一起校验。通不过的修改以 `config.invalid` 拒绝，什么都不会改。修改需要 `config:write`：只把它给你愿意让他修改 Beacon 监控内容的人（[作用域](../reference/api.md#scopes)）。
 
-1. **写明你改的是哪个版本。** 先读、再想、再写的 Agent 应该传 `if_version`。这样它永远不会覆盖别人在此期间做的修改：
+1. **写明你改的是哪个版本。** 先读、再想、再写的 Agent 应该传 `if_version`，这样永远不会覆盖别人在此期间做的修改：
 
    ```bash
    curl -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -549,7 +608,7 @@ https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime&sty
      -d '{"retries": 3}'
    ```
 
-   如果已有更新的版本生效，修改被拒绝，返回 `config.conflict`。重新读一遍，再重新决定。
+   如果已有更新的版本生效，修改以 `config.conflict` 拒绝。重新读一遍，再重新决定。
 
 2. **看历史，撤销修改。** 每次修改都是一个版本，记下谁改的、经哪个入口、备注是什么。保留最近 10,000 个：
 
@@ -558,7 +617,7 @@ https://status.example.com/status/public/monitors/shop/badge.svg?kind=uptime&sty
    docker exec beacon beacon config revert 12
    ```
 
-   之后的修改动过其中某一项时，撤销会被拒绝，返回 `config.conflict`。先撤销那一次。
+   之后的修改动过其中某一项时，撤销以 `config.conflict` 拒绝。先撤销那一次。
 
 ## 文件的导入与导出 {#files-import-and-export}
 
@@ -576,7 +635,9 @@ docker exec beacon beacon config import /etc/beacon -note "ops repository at 4f2
 - 要么文件是源头，每次修改都是一次导入；
 - 要么 Beacon 是源头，文件是导出的结果。
 
-导入也能读有监控之前的布局：检测目标集（`targets/*.yaml`）、模块文件（`targets/modules.yml`）和目录里的心跳。它按模块把每个目标变成对应类型的监控，从目标集名字指定的检测点检测；把每个心跳变成推送监控。只有一个目标的服务，用服务名做监控的 id，状态页、静默和告警历史都还能找到它。有多个目标的服务，每个目标一个监控，状态页组件随之更新。这个版本首次启动时，也会把数据库里原有的内容这样转换一次，作为历史里的一次修改；再次启动不会改动任何东西。
+**有监控之前的布局**也能导入：检测目标集（`targets/*.yaml`）、模块文件（`targets/modules.yml`）和目录里的心跳。
+
+每个目标按模块变成对应类型的监控，从目标集名字指定的检测点检测；每个心跳变成推送监控。只有一个目标的服务用服务名做监控的 id，状态页、静默和告警历史都还能找到它；有多个目标的服务每个目标一个监控，状态页组件随之更新。这个版本首次启动时，把数据库里原有的内容这样转换了一次，作为历史里的一次修改。
 
 Beacon 用空数据库启动时，会导入一次这些文件。之后，只有自上次导入以来没有通过 Beacon 做过任何修改，`SIGHUP` 才会重新导入（[配置](../self-hosting/configuration.md)）。
 
