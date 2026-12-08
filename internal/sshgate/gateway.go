@@ -96,7 +96,7 @@ func (g *Gate) gatewayClient(ctx context.Context, gw, m store.Machine, who Actor
 	if err != nil {
 		return nil, gatewayUnreachable(gw.Name, err)
 	}
-	if !local && !gw.Connector() && reachedLocal(nc) {
+	if !local && !gw.Connector() && ReachedLocal(nc) {
 		_ = nc.Close()
 		return nil, errLocalGateway(gw)
 	}
@@ -257,7 +257,7 @@ func (g *Gate) gatewaySetupNote(gw store.Machine, users []string) string {
 		"# PermitOpen, if set, must list %s\n", strings.Join(users, ", "), gw.User, strings.Join(addrs, " "))
 }
 
-// localGateway reports whether gw is dialled at Beacon's own host or its link (localHost).
+// localGateway reports whether gw is dialled at Beacon's own host or its link (LocalHost).
 func localGateway(gw store.Machine) bool {
 	if gw.Connector() {
 		return false
@@ -266,7 +266,7 @@ func localGateway(gw store.Machine) bool {
 	if err != nil {
 		h = gw.Address
 	}
-	return localHost(h)
+	return LocalHost(h)
 }
 
 // errLocalGateway refuses a gateway on Beacon's own host to anyone but beacon on the host.
@@ -311,7 +311,7 @@ func (g *Gate) mayRoute(who Actor, before, after store.Machine) error {
 		if err != nil {
 			h = after.Address
 		}
-		if !after.Connector() && localHost(h) {
+		if !after.Connector() && LocalHost(h) {
 			return errLocal(after.Address)
 		}
 		return nil
