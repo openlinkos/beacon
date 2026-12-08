@@ -24,8 +24,8 @@ Beacon serves the pages itself, and readers do not sign in.
 
 ## Create a public page {#create-a-public-page}
 
-1. Sign in at `/workspace` on Beacon's main host and open **Status pages**. Select **Add status page**: a name such as `customer-status` for its address, a title your users will recognise, and the monitors to show. Each becomes a component; give it a public title of its own when its monitor's name is internal.
-2. Edit the page in place: its description, logo, footer, groups of components, a pinned announcement and whether components show their certificates' days left. Review the incident updates and maintenance announcements the page will make public: it shows incidents on its monitors, with updates from notes that begin with `public:`.
+1. **Add the page.** Sign in at `/workspace` on Beacon's main host and open **Status pages**. Select **Add status page**: a name such as `customer-status` for its address, a title your users will recognise, and the monitors to show. Each becomes a component; give it a public title of its own when its monitor's name is internal.
+2. **Edit the page in place**: its description, logo, footer, groups of components, a pinned announcement and whether components show their certificates' days left. Review the incident updates and maintenance announcements the page will make public. It shows incidents on its monitors, with updates from notes that begin with `public:`.
 3. **Publish**, then open `/status/customer-status` in a signed-out browser and check its title, components, incidents and maintenance. A browser may cache the earlier response for up to 30 seconds. The change is a version in the configuration history and can be reverted.
 
 On an installation with no status pages, the first page is the default at `/` and `/status`. An additional page has its own `/status/<name>` address and keeps the existing default in place; set `default: true` on the page you want as the default [in its definition](#define-your-own-page).
@@ -43,7 +43,9 @@ From top to bottom, a page shows:
 
 - **The overall state** in one line: all systems operational, a component down or partly down, maintenance in progress, or no data yet.
 - **Active incidents**, with their updates; **maintenance**, ongoing and scheduled.
-- **Components**, each with its state now and a bar of the last 90 days (on a phone, the last 30 days). One cell is a day: operational, partial outage, outage, maintenance or no data. Open **Daily history** to read each date, state and availability across all 90 days on any screen. Under it, as Uptime Kuma's pages show a monitor's latest beats, a row of the last 30 minutes one by one, in the same colours; the minute just ended is left out, as the probes may not have reported it yet.
+- **Components**, each with its state now and a bar of the last 90 days (on a phone, the last 30 days). One cell is a day: operational, partial outage, outage, maintenance or no data.
+  - Open **Daily history** to read each date, state and availability across all 90 days, on any screen.
+  - Under it, a row of the last 30 minutes one by one, in the same colours, as Uptime Kuma's pages show a monitor's latest beats. The minute just ended is left out, as the probes may not have reported it yet.
 - **The last 30 days**: the incidents and maintenance that ended, each linking to its own page (`/status/<name>/incidents/<id>`).
 - **The probe locations** by their public names, and **Sign in** to the console.
 
@@ -147,7 +149,9 @@ When a service of the layout from before monitors became several monitors, the c
 
 ### Languages
 
-Every text (`title`, `description`, a group's or a link's `title`) is one string for every language, or one per language: `{en: Status, zh: …}`. A page in two languages has a language menu in its header. Its pages and links take `?lang=zh`. In the console, **Languages** at the foot of the page's editor sets `languages`; a page made in the Chinese console starts in Chinese.
+Every text (`title`, `description`, a group's or a link's `title`) is one string for every language, or one per language: `{en: Status, zh: …}`. A page in two languages has a language menu in its header. Its pages and links take `?lang=zh`.
+
+In the console, **Languages** at the foot of the page's editor sets `languages`. A page made in the Chinese console starts in Chinese.
 
 Without `?lang=`, readers see the page:
 
@@ -206,7 +210,11 @@ An incident's updates, the newest first:
 - The **notes** that people and agents leave on the alert group.
 - **Resolved**, when the alert resolved.
 
-Detected and Resolved say what found the incident, in the page's language. For a probed monitor, the probes: they see it failing from some, or from at least half, of their locations, and then working again. A push monitor is checked from no location: its scheduled job has not reported in time, or reported a failure, and then reports in again. A group follows its monitors: at least one of its parts is failing, and then they work again.
+Detected and Resolved say what found the incident, in the page's language:
+
+- **A probed monitor**: the probes. They see it failing from some, or from at least half, of their locations, and then working again.
+- **A push monitor** is checked from no location. Its scheduled job has not reported in time, or reported a failure, and then reports in again.
+- **A group** follows its monitors. At least one of its parts is failing, and then they work again.
 
 Notes are written for the people working the alert. So by default only those that begin with `public:` are published, without the prefix. A page with `notes: all` publishes every note.
 
@@ -220,7 +228,12 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ## Maintenance
 
-Maintenance is planned work on some monitors ([Maintenance](monitoring.md#maintenance)): once, until ended, or recurring weekly, monthly or by a cron expression. The pages announce it ahead of time, show its components in maintenance while it is in force, and mark those days. Recurring maintenance shows its next occurrence. Maintenance until ended says it lasts until the work is done, rather than naming an end, and once ended is listed with the time it ended.
+Maintenance is planned work on some monitors ([Maintenance](monitoring.md#maintenance)): once, until ended, or recurring weekly, monthly or by a cron expression. The pages:
+
+- announce it ahead of time;
+- show its components in maintenance while it is in force, and mark those days;
+- show recurring maintenance's next occurrence;
+- say that maintenance until ended lasts until the work is done, rather than naming an end. Once ended, it is listed with the time it ended.
 
 | To | REST | MCP tool |
 | --- | --- | --- |
@@ -244,11 +257,20 @@ A silence a person made another way (`POST /api/v1/alerts/{id}/silence`, `beacon
 
 ## In the browser {#in-the-browser}
 
-A page open in a browser reads its state again every 5 minutes without reloading, so a wall screen or a tab left open stays current. It fetches its own address and puts the new content in place, keeping where the reader has scrolled to and which day histories are open; it waits while the tab is hidden. `refresh_seconds` sets how often, 30 to 86400 seconds. The script that does it is Beacon's own file (`/static/status-refresh.js`); without script the page is the same, only not refreshed.
+A page open in a browser reads its state again every 5 minutes without reloading, so a wall screen or a tab left open stays current.
 
-**Hide from search engines.** With `noindex: true` (**Hide from search engines** in the console's editor) the page, its incidents, its JSON and its feed carry `X-Robots-Tag: noindex, nofollow`, and the HTML a `robots` meta tag. `robots.txt` still lets crawlers read the page, since one that may not read it never sees the `noindex` and may list its address from links elsewhere. The page stays public: anyone with its address can read it.
+- It fetches its own address and puts the new content in place, keeping where the reader has scrolled to and which day histories are open.
+- It waits while the tab is hidden.
+- `refresh_seconds` sets how often, 30 to 86400 seconds.
+- The script that does it is Beacon's own file (`/static/status-refresh.js`). Without script the page is the same, only not refreshed.
 
-**Custom CSS.** `css` (**Custom CSS** in the editor) restyles the page and its incidents, and no other page. Beacon serves it as a stylesheet of its own, `/status/<name>/style.css` (`/style.css` on the page's own host), after its own, so its rules win. The pages' Content-Security-Policy stays as it is: styles, fonts and script from Beacon only, nothing inline. So that the page cannot be made to load anything, a stylesheet is refused when it holds:
+**Hide from search engines.** With `noindex: true` (**Hide from search engines** in the console's editor), the page, its incidents, its JSON and its feed carry `X-Robots-Tag: noindex, nofollow`, and the HTML a `robots` meta tag.
+
+`robots.txt` still lets crawlers read the page: one that may not read it never sees the `noindex`, and may list its address from links elsewhere. The page stays public: anyone with its address can read it.
+
+**Custom CSS.** `css` (**Custom CSS** in the editor) restyles the page and its incidents, and no other page. Beacon serves it as a stylesheet of its own, `/status/<name>/style.css` (`/style.css` on the page's own host), after its own, so its rules win.
+
+The pages' Content-Security-Policy stays as it is: styles, fonts and script from Beacon only, nothing inline. So that the page cannot be made to load anything, a stylesheet is refused when it holds:
 
 - `url(`, `image(`, `image-set(`, `cross-fade(`, `element(` or `src(`, in any case: images and fonts from elsewhere, and tracking pixels;
 - `@import`, `@font-face` or `@namespace`;
@@ -281,7 +303,9 @@ It can also hide what visitors need, such as the state of a component, or the li
       site_id: status.example.com
 ```
 
-The page loads that service's script, and its Content-Security-Policy adds that service's address to what scripts may load and fetch, and no other. Google Analytics and Matomo need starting: Beacon's own small script (`/static/status-analytics.js`) does it from the page, so there is still no inline script. The service sees every reader of the page and incident pages. Say so wherever your site says what it collects.
+The page loads that service's script. Its Content-Security-Policy adds that service's address to what scripts may load and fetch, and no other. Google Analytics and Matomo need starting: Beacon's own small script (`/static/status-analytics.js`) does it from the page, so there is still no inline script.
+
+The service sees every reader of the page and incident pages. Say so wherever your site says what it collects.
 
 ## A host of its own
 
@@ -324,7 +348,11 @@ An agent gets the same JSON with `GET /api/v1/status/<name>` (`status:read`). It
 
 ## Branding
 
-Every public page says what it runs on. The footer has the line **Powered by Beacon, open source**, linking to [beacon.openlinkos.com](https://beacon.openlinkos.com/) and to the code on [GitHub](https://github.com/openlinkos/beacon). A team that wants its status pages to carry only its own name may leave the line out: an owner clears **Say "Powered by Beacon" on the public pages** in **Settings › General** (`branding.powered_by`). **Name on the public pages** there (`branding.title`) names the page at `/` when there is no status page (`Beacon` when left out). With the REST API:
+Every public page says what it runs on. The footer has the line **Powered by Beacon, open source**, linking to [beacon.openlinkos.com](https://beacon.openlinkos.com/) and to the code on [GitHub](https://github.com/openlinkos/beacon).
+
+A team that wants its status pages to carry only its own name may leave the line out. An owner clears **Say "Powered by Beacon" on the public pages** in **Settings › General** (`branding.powered_by`). **Name on the public pages** there (`branding.title`) names the page at `/` when there is no status page (`Beacon` when left out).
+
+With the REST API:
 
 ```bash
 curl -X PATCH https://status.example.com/api/v1/settings/general \
@@ -336,7 +364,12 @@ curl -X PATCH https://status.example.com/api/v1/settings/general \
 
 `powered_by` is for the public pages only. The console always shows Beacon's version and the project's links ([Review what agents did](console.md)).
 
-A page is computed at most every 30 seconds. Every answer is public and cacheable (`Cache-Control: public, max-age=30` and an `ETag`), so a browser or an edge cache asks again cheaply and gets `304 Not Modified`. A page asked for by someone signed in is `private, max-age=30`, so no shared cache keeps it. Unlike the console's pages, status pages are not marked `noindex` unless they ask to be ([In the browser](#in-the-browser)).
+How the pages are served:
+
+- A page is computed at most every 30 seconds.
+- Every answer is public and cacheable (`Cache-Control: public, max-age=30` and an `ETag`), so a browser or an edge cache asks again cheaply and gets `304 Not Modified`.
+- A page asked for by someone signed in is `private, max-age=30`, so no shared cache keeps it.
+- Unlike the console's pages, status pages are not marked `noindex` unless they ask to be ([In the browser](#in-the-browser)).
 
 ## Check it
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c24a09c5
+sourceHash: sha256-19c8eeaf
 ---
 
 # 演练一次故障
@@ -40,7 +40,14 @@ docker exec beacon beacon drill fail 15m
 
 ### 查看已验证的演练 {#recognise-a-verified-exercise}
 
-要在故障历史中标记演练，将 `gateway.exercise_target` 设置为 `drill` 监控所用的 Beacon 自身 `/drill/healthz` HTTPS 地址。控制台的设置表单里没有这一项：由所有者用 `PATCH /api/v1/settings/storage` 设置，带上 `GET /api/v1/settings/storage` 回答的 `if_version`，以及 `{"settings": {"gateway": {"exercise_target": "https://status.example.com/drill/healthz"}}}`。检查该目标的检测点需运行支持演练凭据的版本，并使用含 `beacon_rule_active_at` 注释的参考 `ServiceDown` 规则。Beacon 会用已登记检测点提交的观测凭据与规则窗口中的原始样本，核对规则首次达到故障判定时的故障响应。证据匹配时，这次故障的结果带有 `origin: exercise` 和演练编号（`exercise_run`），见 `GET /api/v1/alerts/{id}` 和 `GET /api/v1/alerts?state=resolved` 的历史部分。`beacon drill status` 列出演练响应已核实的检测点。
+要在故障历史中标记演练，将 `gateway.exercise_target` 设置为 `drill` 监控所用的 Beacon 自身 `/drill/healthz` HTTPS 地址。控制台的设置表单里没有这一项。由所有者用 `PATCH /api/v1/settings/storage` 设置，带上 `GET /api/v1/settings/storage` 回答的 `if_version`，以及 `{"settings": {"gateway": {"exercise_target": "https://status.example.com/drill/healthz"}}}`。
+
+另外还需要：
+
+- 检查该目标的检测点运行支持演练凭据的版本；
+- 含 `beacon_rule_active_at` 注释的参考 `ServiceDown` 规则。
+
+Beacon 会用已登记检测点提交的观测凭据与规则窗口中的原始样本，核对规则首次达到故障判定时的故障响应。证据匹配时，这次故障的结果带有 `origin: exercise` 和演练编号（`exercise_run`），见 `GET /api/v1/alerts/{id}` 和 `GET /api/v1/alerts?state=resolved` 的历史部分。`beacon drill status` 列出演练响应已核实的检测点。
 
 普通的端点故障、旧版探针、样本不匹配或证据缺失，都可能使来源未确认。来源对应已记录的首次故障判定。后续故障与恢复经过可查看同一事件的时间线。
 
@@ -84,7 +91,14 @@ docker exec beacon beacon drill off
 
 ## 验证手机送达和交接 {#verify-phone-delivery-and-handover}
 
-由所有者准备一个独立的 Beacon 测试实例，确保有两个检测点在上报，且测试手机能访问 `public_url`。只使用测试接收端和凭据，[邀请](people.md#invite-people)两位拥有 `oncall` 角色的值班人，并设置 `service: '^drill$'` 来限定测试钩子。若只验收手机推送，请在**设置 › 告警**中把**严重告警发往**设为**不通知值班人员（仅渠道）**（`escalation.critical.channel: none`），并在同一处配置手机渠道和延时。下例把测试 [Bark 接收端](../reference/config.md#pushover-bark-and-healthchecksio)填为 **Bark 设备 URL**，**Bark 通知手机的时间**设为 `20s`。用 REST API，以所有者身份：
+由所有者准备一个独立的 Beacon 测试实例，确保有两个检测点在上报，且测试手机能访问 `public_url`。然后：
+
+- 只使用测试接收端和凭据。
+- [邀请](people.md#invite-people)两位拥有 `oncall` 角色的值班人。
+- 设置 `service: '^drill$'` 来限定测试钩子。
+- 若只验收手机推送，请在**设置 › 告警**中把**严重告警发往**设为**不通知值班人员（仅渠道）**（`escalation.critical.channel: none`）。在同一处配置手机渠道和延时。
+
+下例把测试 [Bark 接收端](../reference/config.md#pushover-bark-and-healthchecksio)填为 **Bark 设备 URL**，**Bark 通知手机的时间**设为 `20s`。用 REST API，以所有者身份：
 
 ```bash
 curl -X PATCH https://status.example.com/api/v1/settings/alerting \
@@ -97,13 +111,30 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
 
 `if_version` 是 `GET /api/v1/settings/alerting` 回答的版本号。改动立即生效，无需重启。在**设置 › 告警**中，或在 `GET /api/v1/settings/alerting` 回答的 `escalation` 里，核对首发渠道和手机推送延时。
 
-1. **找到首次告警。** 先确认演练服务正常，再让测试钩子接收请求（例如返回 HTTP 202），接收后不执行操作。演练时长须覆盖规则评估和最长的手机推送延时。例如延时为 15 分钟时，运行 `docker exec beacon beacon drill fail 30m`。约五分钟内，在**告警**中找到 `drill` 的严重 `ServiceDown`，或从已配置的测试群打开通知。记录告警 ID 和开始时间，并在时间线确认钩子受理。若要验证钩子受理后程序执行失败，请启用[执行结果上报](../integrations/headless.md#report-programme-execution)，让测试程序以非零状态退出，再核对钩子受理和程序执行失败两条记录。
-2. **等待定时推送。** 预期推送到达前，让告警保持触发，暂不静默或认领。在时间线记录服务商受理时间。验收手机时，再记录通知实际出现在设备上的时间。从 Pushover 或 Bark 链接登录，核对告警 ID 和开始时间。测试接收端返回 `2xx` 可验证 Beacon 提交和告警链接。设备在告警仍触发时实际显示推送，才算通过手机送达验收。
-3. **交接并验证恢复。** 第一位值班人认领告警（告警页面上的**认领**，或飞书卡片上的**认领并备注**），并添加备注，写下看到的情况和待检查事项。第二位值班人用自己的账号登录并打开同一告警，核对前一位的备注和各地失败情况，再点**接手**并填写**交接备注**。时间线应显示两人的名字和备注，第二次认领应写明是从第一位值班人手中接手。运行 `docker exec beacon beacon drill off`，点**重新检测**，确认检测和告警恢复。若已配置聊天渠道，也请在那里核对恢复。
+1. **找到首次告警。** 先确认演练服务正常，再让测试钩子接收请求（例如返回 HTTP 202），接收后不执行操作。演练时长须覆盖规则评估和最长的手机推送延时：例如延时为 15 分钟时，运行 `docker exec beacon beacon drill fail 30m`。
+
+   约五分钟内，在**告警**中找到 `drill` 的严重 `ServiceDown`，或从已配置的测试群打开通知。记录告警 ID 和开始时间，并在时间线确认钩子受理。
+
+   若要验证钩子受理后程序执行失败，请启用[执行结果上报](../integrations/headless.md#report-programme-execution)，让测试程序以非零状态退出，再核对钩子受理和程序执行失败两条记录。
+2. **等待定时推送。** 预期推送到达前，让告警保持触发，暂不静默或认领。在时间线记录服务商受理时间。验收手机时，再记录通知实际出现在设备上的时间。
+
+   从 Pushover 或 Bark 链接登录，核对告警 ID 和开始时间。测试接收端返回 `2xx` 可验证 Beacon 提交和告警链接。设备在告警仍触发时实际显示推送，才算通过手机送达验收。
+3. **交接并验证恢复。** 第一位值班人认领告警（告警页面上的**认领**，或飞书卡片上的**认领并备注**），并添加备注，写下看到的情况和待检查事项。
+
+   第二位值班人用自己的账号登录并打开同一告警。他核对前一位的备注和各地失败情况，再点**接手**并填写**交接备注**。时间线应显示两人的名字和备注，第二次认领应写明是从第一位值班人手中接手。
+
+   运行 `docker exec beacon beacon drill off`，点**重新检测**，确认检测和告警恢复。若已配置聊天渠道，也请在那里核对恢复。
 
 ### 验证飞书备用渠道 {#verify-feishu-fallback}
 
-另起一轮演练，配置测试用的[飞书应用和自定义群机器人](../integrations/feishu.md)。等告警恢复后，将测试应用移出测试群并保留自定义机器人。确认严重告警渠道仍为 `app`，再次启动演练。在时间线核对应用提交失败，并确认群里收到备用消息。如果失败后立刻提交了 Pushover，这是备用通知，时间线会单独记录。打开机器人消息链接，登录并核对告警开始时间是否属于这一轮。结束演练并恢复测试应用。若要验证钩子拒绝唤醒，另做一轮，保留测试应用并让测试钩子返回 HTTP 503，检查失败记录和人工渠道的实际送达。
+另起一轮演练，配置测试用的[飞书应用和自定义群机器人](../integrations/feishu.md)。
+
+1. **把应用移出群。** 等告警恢复后，将测试应用移出测试群并保留自定义机器人。确认严重告警渠道仍为 `app`，再次启动演练。
+2. **核对备用渠道。** 在时间线核对应用提交失败，并确认群里收到备用消息。如果失败后立刻提交了 Pushover，这是备用通知，时间线会单独记录。
+3. **打开机器人消息链接**，登录并核对告警开始时间是否属于这一轮。
+4. **结束演练**并恢复测试应用。
+
+若要验证钩子拒绝唤醒，另做一轮，保留测试应用并让测试钩子返回 HTTP 503，检查失败记录和人工渠道的实际送达。
 
 ## 检查一下 {#check-it}
 

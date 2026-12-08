@@ -83,7 +83,12 @@ KUBECONFIG=~/.kube/beacon-prod kubectl get deploy
 
 A person downloads one from the cluster's drawer in the console (**Download kubeconfig**). It holds a credential of their own for `kubectl` (`lbk_…`), for that cluster alone, valid for 12 hours. Issuing it takes a recent sign-in, and it ends with the person's sessions: a new password, signing out everywhere or disabling the account ends it.
 
-An agent woken for an alert can name its run, so that the record ties its requests to it: put `/run/ALERT/DELIVERY` after the cluster in the server (`?run=ALERT/DELIVERY` when asking for the kubeconfig), or send the `X-Beacon-Run: ALERT/DELIVERY` header. The header also takes one id of the agent's own, and `X-Beacon-Reason` says why, in one line: the request's record, and its sessions in pods, keep both as given, as the REST API, MCP and the SSH channel do ([Pass the run back](on-call.md#pass-the-run-back)). Neither header goes on to the cluster.
+An agent woken for an alert can name its run, so that the record ties its requests to it:
+
+- put `/run/ALERT/DELIVERY` after the cluster in the server (`?run=ALERT/DELIVERY` when asking for the kubeconfig);
+- or send the `X-Beacon-Run: ALERT/DELIVERY` header, which also takes one id of the agent's own.
+
+`X-Beacon-Reason` says why, in one line. The request's record, and its sessions in pods, keep both as given, as the REST API, MCP and the SSH channel do ([Pass the run back](on-call.md#pass-the-run-back)). Neither header goes on to the cluster.
 
 When Beacon refuses a request, `kubectl` prints Beacon's reason as the cluster's own errors are printed:
 
@@ -95,19 +100,34 @@ Error from server (Forbidden): beacon: no access rule lets alice / claude-code u
 
 A person works with a cluster in the browser too, as with Headlamp, Lens or the Kubernetes Dashboard. **Kubernetes clusters** lists the clusters; **Open**, beside one you may use, opens its pages:
 
-- **Its objects, kind by kind** (`/workspace/clusters/prod/pods`): namespaces, nodes and events; pods, Deployments, StatefulSets, DaemonSets, Jobs and CronJobs; Services and Ingresses; ConfigMaps and Secrets. A list has the columns `kubectl get` prints, as the cluster's API server prints them (a pod's ready containers, status, restarts, age and node), is filtered by namespace and searched by name. A list of Secrets has their names, types and how many values they hold, never the values.
-- **An object's page**: its YAML, as `kubectl get -o yaml` shows it, without the managed fields. **Edit** shows the object as JSON, which **Apply** sends as it is, an update as `kubectl replace` sends one: the cluster refuses it if the object changed since it was read. **Delete** asks first, as any console does. A Deployment or a StatefulSet has **Scale**; a Deployment, a StatefulSet or a DaemonSet has **Restart**, which changes its pod template as `kubectl rollout restart` does.
+- **Its objects, kind by kind** (`/workspace/clusters/prod/pods`): namespaces, nodes and events; pods, Deployments, StatefulSets, DaemonSets, Jobs and CronJobs; Services and Ingresses; ConfigMaps and Secrets.
+
+  A list has the columns `kubectl get` prints, as the cluster's API server prints them (a pod's ready containers, status, restarts, age and node). It is filtered by namespace and searched by name. A list of Secrets has their names, types and how many values they hold, never the values.
+- **An object's page**: its YAML, as `kubectl get -o yaml` shows it, without the managed fields.
+  - **Edit** shows the object as JSON, which **Apply** sends as it is, an update as `kubectl replace` sends one: the cluster refuses it if the object changed since it was read.
+  - **Delete** asks first, as any console does.
+  - A Deployment or a StatefulSet has **Scale**; a Deployment, a StatefulSet or a DaemonSet has **Restart**, which changes its pod template as `kubectl rollout restart` does.
 - **A pod's logs**: choose the container, how many of the last lines, the previous container's logs and timestamps; **Follow** streams them as `kubectl logs -f` does; search keeps the lines that match; **Download** saves the whole log.
 - **A terminal in a pod**: a shell in the container you choose (`sh` unless you name another command), in the same terminal as the machines' terminal, with your font and theme.
-- **A pod's files** (**Files** on the pod's page, or beside a container): browse the container's directories from its working directory, download a file and upload files (chosen or dropped, each with its progress), as the machines' file manager does. A container speaks no SFTP, so Beacon runs a command in it for each, as `kubectl cp` runs `tar` there: `sh` with `stat` (or `ls` without it) to list, `cat` to read, `head -c` to write. A container without a shell, a distroless or `scratch` image, cannot be browsed this way, and the page says so: add an ephemeral container with one (`kubectl debug`). Through the API: `GET /api/v1/kubernetes/clusters/prod/pods/NAMESPACE/POD/files` and `…/files/content` ([API reference](../reference/api.md#kubernetes-clusters)), with the scope `kubernetes:access`; agents use `kubectl cp` and `kubectl exec` through Beacon, recorded the same way.
+- **A pod's files** (**Files** on the pod's page, or beside a container): browse the container's directories from its working directory, download a file and upload files (chosen or dropped, each with its progress), as the machines' file manager does.
 
-Every one of these is a request through the same proxy as `kubectl`'s, for you, by the console's way to it: `/api/v1/kubernetes/clusters/prod/proxy/…`, the Kubernetes API's own path under the cluster ([API reference](../reference/api.md#kubernetes-clusters)). It takes only your console session, from Beacon's own pages and with the session's secret on every request, reads too, so no other page, and no link followed to it, gets anything of a cluster. From there it is `kubectl`'s way:
+  A container speaks no SFTP, so Beacon runs a command in it for each, as `kubectl cp` runs `tar` there: `sh` with `stat` (or `ls` without it) to list, `cat` to read, `head -c` to write. A container without a shell, a distroless or `scratch` image, cannot be browsed this way, and the page says so: add an ephemeral container with one (`kubectl debug`).
+
+  Through the API: `GET /api/v1/kubernetes/clusters/prod/pods/NAMESPACE/POD/files` and `…/files/content` ([API reference](../reference/api.md#kubernetes-clusters)), with the scope `kubernetes:access`. Agents use `kubectl cp` and `kubectl exec` through Beacon, recorded the same way.
+
+Every one of these is a request through the same proxy as `kubectl`'s, for you, by the console's way to it: `/api/v1/kubernetes/clusters/prod/proxy/…`, the Kubernetes API's own path under the cluster ([API reference](../reference/api.md#kubernetes-clusters)). It takes only your console session, from Beacon's own pages, with the session's secret on every request, reads too. So no other page, and no link followed to it, gets anything of a cluster. From there it is `kubectl`'s way:
 
 - the same checks: the scope `kubernetes:access`, an access rule that selects the cluster, and the pause switch;
 - the same credential, the one Beacon keeps, which the browser never sees;
-- the same record: each request an audit entry (`kube_request`, via `console`), a write with its body and Secrets' values redacted; the terminal a session of kind `kube_exec`, recorded, watched live and ended in **Sessions**, replayed there and on the timeline. Each listing, download and upload of the file manager is an exec of its own, with the user agent `beacon-file-manager`: a session of kind `kube_exec` with its command, its errors and its exit status, a command record, and for each file moved a file transfer (**File transfers**, through `Exec in a pod`), an upload's with the SHA-256 of what was written. The recording keeps a listing as it came, and of a file only a marker with how many bytes passed, as an SFTP session keeps none of a file.
+- the same record:
+  - each request an audit entry (`kube_request`, via `console`), a write with its body and Secrets' values redacted;
+  - the terminal a session of kind `kube_exec`, recorded, watched live and ended in **Sessions**, replayed there and on the timeline;
+  - each listing, download and upload of the file manager an exec of its own, with the user agent `beacon-file-manager`: a session of kind `kube_exec` with its command, its errors and its exit status, and a command record;
+  - for each file moved, a file transfer (**File transfers**, through `Exec in a pod`), an upload's with the SHA-256 of what was written. The recording keeps a listing as it came, and of a file only a marker with how many bytes passed, as an SFTP session keeps none of a file.
 
-What a cluster lets you do is its RBAC's, for the identity Beacon keeps or, with impersonation, for you: Beacon adds no rule of its own. The YAML shows a Secret's values as `kubectl get -o yaml` does, encoded, when the cluster lets you read them. An edit is JSON because the Kubernetes API takes JSON as it is and the record keeps a write's body only as JSON; Beacon writes the YAML you read itself, without a library, and does not read YAML back.
+What a cluster lets you do is its RBAC's, for the identity Beacon keeps or, with impersonation, for you: Beacon adds no rule of its own. The YAML shows a Secret's values as `kubectl get -o yaml` does, encoded, when the cluster lets you read them.
+
+An edit is JSON because the Kubernetes API takes JSON as it is, and the record keeps a write's body only as JSON. Beacon writes the YAML you read itself, without a library, and does not read YAML back.
 
 On the timeline, a request to a cluster, a session in a pod and a command there name the `cluster` and carry a `page`, the console's page of what they touched: the object a request named, a pod's logs for its logs, the kind it listed, the session's pod, or the cluster. **Open in the cluster** follows it.
 
@@ -115,10 +135,18 @@ On the timeline, a request to a cluster, a session in a pod and a command there 
 
 Everything is read through the routes the record already has, so a person or an agent can reconstruct what happened:
 
-- **Every request** is an audit entry (`GET /api/v1/audit?action=kube_request&target=cluster:prod`) with who (the person, or `person / agent`), `via` `kube` (`console` for the console's), and in its `kube` field the cluster, the verb as Kubernetes reads it (`get`, `list`, `watch`, `create`, `patch`, `delete`…), the API group, version, resource, subresource, namespace and name, the path, the status the cluster answered, the duration, the bytes, the agent run and the `kubectl` version. A refused request has the code Beacon refused it with.
+- **Every request** is an audit entry (`GET /api/v1/audit?action=kube_request&target=cluster:prod`) with who (the person, or `person / agent`) and `via` `kube` (`console` for the console's). Its `kube` field holds:
+  - the cluster, and the verb as Kubernetes reads it (`get`, `list`, `watch`, `create`, `patch`, `delete`…);
+  - the API group, version, resource, subresource, namespace and name, and the path;
+  - the status the cluster answered, the duration and the bytes;
+  - the agent run and the `kubectl` version.
+
+  A refused request has the code Beacon refused it with.
 - **Watches and logs followed** have an entry as they start (`kube_stream`) and one as they end, with how long they streamed.
 - **Writes** (`create`, `update`, `patch`, `delete`) keep their body, as JSON. Every Secret's `data` and `stringData` values, the `kubectl.kubernetes.io/last-applied-configuration` annotation of a Secret (which repeats them), every value of a JSON patch to a Secret and every TokenReview's token are replaced by `(redacted)`. A body over 128 KiB, or not JSON (protobuf, YAML), is not kept; `body_omitted` says why. Answers are never kept.
-- **exec and attach** are sessions of the bastion (kind `kube_exec` or `kube_attach`, machine `cluster:prod`, with `namespace`, `pod` and `container`): recorded as asciicast v3 with what was typed (stdin), printed (stdout and stderr) and every resize, and the exit status. They show in **Sessions**, can be watched live and ended there (`POST /api/v1/sessions/{id}/terminate`), and replay as SSH sessions do. The command an exec runs is a command record (`GET /api/v1/commands?kind=kube_exec`). Nothing passes unrecorded: a recording that cannot be written, or reaches its 16 MiB limit, closes the session.
+- **exec and attach** are sessions of the bastion (kind `kube_exec` or `kube_attach`, machine `cluster:prod`, with `namespace`, `pod` and `container`). They are recorded as asciicast v3 with what was typed (stdin), printed (stdout and stderr) and every resize, and the exit status.
+
+  They show in **Sessions**, can be watched live and ended there (`POST /api/v1/sessions/{id}/terminate`), and replay as SSH sessions do. The command an exec runs is a command record (`GET /api/v1/commands?kind=kube_exec`). Nothing passes unrecorded: a recording that cannot be written, or reaches its 16 MiB limit, closes the session.
 - **port-forward** is a session of kind `kube_port_forward` with its pod, its duration and the bytes each way. Its data is not read. The ports are recorded when the request names them; `kubectl` names them inside its SPDY streams, which Beacon passes without reading, so for `kubectl port-forward` the record has the pod but not the port.
 
 The audit entries' detail, path and body are shown to owners and to whoever may use the cluster with a scope that reads sessions; anyone else with `status:read` sees who did what to which resource, without them. Sessions in pods are seen by owners and by whoever a rule gives the cluster.
