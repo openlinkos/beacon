@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-13e62424
+sourceHash: sha256-2edef74e
 ---
 
 # 跑在 PostgreSQL 上
@@ -135,7 +135,9 @@ docker compose exec -T postgres pg_dump -U beacon -Fc beacon > /opt/beacon-backu
 - 同样的连接串；
 - 放在同一个对象存储桶里的录像。
 
-两台都以 `-ha`（或 `BEACON_HA=true`）和各自的 `-ha-id` 运行 `beacon serve`。对象存储在共享的设置里设一次：在**设置 › SSH 通道**把**会话录像存放在**设为 S3 兼容存储，或用 `PATCH /api/v1/settings/ssh` 设置 `ssh.recordings: s3`（见[系统设置](../reference/config.md#the-ssh-channel)）。前面的负载均衡把流量发给 `/healthz` 返回 200 的那台。请求即使到了备用实例，令牌也要先从数据库里重新读出才会被接受，所以在主实例上撤销或修改的令牌，在备用实例上也立即生效。
+两台都以 `-ha`（或 `BEACON_HA=true`）和各自的 `-ha-id` 运行 `beacon serve`。对象存储在共享的设置里设一次：在**设置 › SSH 通道**把**会话录像存放在**设为 S3 兼容存储，或用 `PATCH /api/v1/settings/ssh` 设置 `ssh.recordings: s3`（见[系统设置](../reference/config.md#the-ssh-channel)）。
+
+前面的负载均衡把流量发给 `/healthz` 返回 200 的那台。请求即使到了备用实例，令牌也要先从数据库里重新读出才会被接受，所以在主实例上撤销或修改的令牌，在备用实例上也立即生效。
 
 ## 接下来 {#what-next}
 
