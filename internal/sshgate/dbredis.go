@@ -26,7 +26,8 @@ import (
 // passed on with the kept login in place of what the client gave, so that the server answers it in its
 // turn and the connection stays signed in as the account. Each command is recorded before its last
 // bytes go on, so that its reply is told by the reader of the server's bytes, which reads each reply's
-// type and size, and not its value.
+// type and size, and not its value. The server's replies pass to the client through redisReplies
+// (dbredisreply.go), which hides the passwords and hashes CONFIG GET and ACL answer.
 //
 // What a command's record keeps: its name and its arguments, quoted as redis-cli shows them, except the
 // values a command writes (SET's value, HSET's, LPUSH's, MSET's, XADD's fields' values, PUBLISH's
@@ -72,9 +73,10 @@ func (g *Gate) forwardRedis(ctx context.Context, client *chanConn, who Actor, d 
 		return sqlwire.Connect(sctx, server, l, d.Default, nil)
 	}, refuse, nil, func(l sqlwire.Login, _ *sqlwire.Conn) dbProtocol {
 		return newPullProtocol(l.User, d.Default, nil, readRedisReplies)
-	}, func(l sqlwire.Login) dbPump {
-		p := &redisPump{in: in, login: l}
-		return p.run
+	}, func(l sqlwire.Login) dbRelay {
+		replies := &redisReplies{}
+		p := &redisPump{in: in, login: l, replies: replies}
+		return dbRelay{pump: p.run, answers: replies.relay}
 	})
 }
 
@@ -163,10 +165,11 @@ type redisArg struct {
 
 // redisPump relays a client's commands to the server, reading each: the client's side of the relay.
 type redisPump struct {
-	in    *bufio.Reader
-	out   *bufio.Writer
-	tap   *dbTap
-	login sqlwire.Login // what AUTH and HELLO … AUTH are passed on with
+	in      *bufio.Reader
+	out     *bufio.Writer
+	tap     *dbTap
+	login   sqlwire.Login // what AUTH and HELLO … AUTH are passed on with
+	replies *redisReplies // told of each command before its last bytes go on (nil: none)
 }
 
 // run relays the client's commands until the client ends, or what it sends is not Redis's protocol. It
@@ -225,9 +228,14 @@ func (p *redisPump) one() error {
 	}
 	if line[0] != '*' { // an inline command, sent on as an array
 		words, err := resp.Split(string(line))
-		if err != nil || len(words) == 0 {
+		if err == nil && len(words) == 0 {
+			return nil // spaces alone: Redis passes over them too
+		}
+		if err != nil {
+			// the server's to refuse; how it reads the line, and so what it answers, Beacon cannot tell
 			p.tap.sent(dbStatement{text: recordText(unreadable(string(line)))}, false)
-			_, err = p.out.Write(append(line, '\r', '\n')) // the server's to refuse
+			p.replies.ask(askUntracks)
+			_, err = p.out.Write(append(line, '\r', '\n'))
 			return err
 		}
 		args := make([]redisArg, len(words))
@@ -293,6 +301,7 @@ func (p *redisPump) one() error {
 	}
 	text, untracked := redisRecord(args, n)
 	p.tap.sent(dbStatement{text: text}, untracked)
+	p.replies.ask(redisAskOf(args))
 	_, err = p.out.WriteString("\r\n")
 	return err
 }
@@ -302,6 +311,7 @@ func (p *redisPump) one() error {
 func (p *redisPump) whole(args []redisArg) error {
 	text, untracked := redisRecord(args, len(args))
 	p.tap.sent(dbStatement{text: text}, untracked)
+	p.replies.ask(redisAskOf(args))
 	words := make([]string, len(args))
 	for i, a := range args {
 		words[i] = string(a.b)
@@ -406,13 +416,22 @@ func (p *redisPump) pass(keep bool) (redisArg, error) {
 // redisSecretConfig are the settings CONFIG SET sets secrets with.
 var redisSecretConfig = []string{"requirepass", "masterauth", "masteruser", "tls-key-file-pass", "tls-client-key-file-pass"}
 
-// redisConfigSecrets is the reply, as JSON, of the command line, with the values of the settings that
-// hold secrets as *** when the line is CONFIG GET: requirepass is the password Beacon keeps for an
-// account that is Redis's default user, and no answer or record holds a password. Any other reply is
-// as it is.
-func redisConfigSecrets(line string, reply json.RawMessage) json.RawMessage {
+// redisReplySecrets is the reply, as JSON, of the command line, with what holds passwords hidden, as a
+// forward hides it (dbredisreply.go): when the line is CONFIG GET, the values of the settings that hold
+// them as *** (requirepass is the password Beacon keeps for an account that is Redis's default user);
+// ACL GETUSER's password hashes as ***; and the hashes in ACL LIST's lines, each character after the #
+// as *. No answer or record holds a password. Any other reply is as it is.
+func redisReplySecrets(line string, reply json.RawMessage) json.RawMessage {
 	words, err := resp.Split(line)
-	if err != nil || len(words) < 2 || !strings.EqualFold(words[0], "CONFIG") || !strings.EqualFold(words[1], "GET") {
+	if err != nil {
+		return reply
+	}
+	args := make([]redisArg, len(words))
+	for i, w := range words {
+		args[i] = redisArg{b: []byte(w)}
+	}
+	mask := redisAskOf(args).mask()
+	if mask == maskNone {
 		return reply
 	}
 	d := json.NewDecoder(bytes.NewReader(reply))
@@ -421,23 +440,38 @@ func redisConfigSecrets(line string, reply json.RawMessage) json.RawMessage {
 	if d.Decode(&v) != nil {
 		return reply
 	}
-	secret := func(name, value any) bool {
-		n, _ := name.(string)
-		s, _ := value.(string)
-		return s != "" && slices.Contains(redisSecretConfig, strings.ToLower(n))
+	hidden := func(name string, value any) any {
+		if !secretName(mask, strings.ToLower(name)) {
+			return value
+		}
+		switch t := value.(type) {
+		case string:
+			if t != "" {
+				return "***"
+			}
+		case []any: // a user's passwords
+			for i := range t {
+				t[i] = "***"
+			}
+		}
+		return value
 	}
 	switch t := v.(type) {
-	case []any: // RESP2's: each setting's name, then its value
-		for i := 0; i+1 < len(t); i += 2 {
-			if secret(t[i], t[i+1]) {
-				t[i+1] = "***"
+	case []any:
+		for i := range t {
+			switch s, _ := t[i].(string); {
+			case mask == maskACLList:
+				if s != "" {
+					t[i] = aclLineHidden(s)
+				}
+			case i%2 == 1: // RESP2's: each name, then its value
+				name, _ := t[i-1].(string)
+				t[i] = hidden(name, t[i])
 			}
 		}
 	case map[string]any: // RESP3's map
 		for k, value := range t {
-			if secret(k, value) {
-				t[k] = "***"
-			}
+			t[k] = hidden(k, value)
 		}
 	default:
 		return reply
@@ -459,8 +493,8 @@ var redisFlags = []string{"NX", "XX", "GT", "LT", "CH", "INCR", "NOMKSTREAM"}
 
 // redisRecord is a command of total arguments, its name among them, as its record keeps it (redis-cli's
 // quoting, the values it writes as their sizes, secrets as ***; args are its first, those kept), and
-// whether it untracks its answers: SUBSCRIBE and its like, MONITOR, CLIENT REPLY OFF or SKIP, after
-// which the server sends what no command asked for.
+// whether it untracks its answers: SUBSCRIBE and its like, MONITOR, CLIENT REPLY OFF or SKIP, REPLCONF
+// and the others after which replies can no longer be told apart (redisAskOf).
 func redisRecord(args []redisArg, total int) (string, bool) {
 	upper := func(i int) string {
 		if i < len(args) {
@@ -600,14 +634,7 @@ func redisRecord(args []redisArg, total int) (string, bool) {
 	if cut {
 		fmt.Fprintf(&b, " … [beacon: %d arguments in all]", max(total, len(args))-1)
 	}
-	untracked := false
-	switch name {
-	case "SUBSCRIBE", "PSUBSCRIBE", "SSUBSCRIBE", "MONITOR", "SYNC", "PSYNC":
-		untracked = true
-	case "CLIENT":
-		untracked = upper(1) == "REPLY" && (upper(2) == "OFF" || upper(2) == "SKIP")
-	}
-	return b.String(), untracked
+	return b.String(), redisAskOf(args) == askUntracks
 }
 
 // argBytes is argument i's bytes, or nil.

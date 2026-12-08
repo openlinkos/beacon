@@ -176,8 +176,8 @@ func (g *Gate) mongoSignIn(ctx context.Context, client *chanConn, in *bufio.Read
 			bson.Binary("payload", nil), bson.Double("ok", 1)))
 	}, func(l sqlwire.Login, _ *sqlwire.Conn) dbProtocol {
 		return newPullProtocol(l.User, database, readMongoRequests, readMongoReplies)
-	}, func(sqlwire.Login) dbPump {
-		return func(tap *dbTap, server io.Writer) int64 {
+	}, func(sqlwire.Login) dbRelay {
+		return dbRelay{pump: func(tap *dbTap, server io.Writer) int64 {
 			var n int64
 			if first != nil { // the command that asked for the sign-in goes first
 				tap.feed(false, first)
@@ -187,7 +187,7 @@ func (g *Gate) mongoSignIn(ctx context.Context, client *chanConn, in *bufio.Read
 				n = int64(len(first))
 			}
 			return n + copyTapped(server, in, tap, false)
-		}
+		}}
 	})
 }
 

@@ -4,6 +4,11 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Fixed
+
+- A Redis client of one's own through the SSH channel (`ssh -L`) was answered by `CONFIG GET` the values of the settings that hold passwords, `requirepass` among them, which is the password Beacon keeps for a database's default user; and `ACL GETUSER` and `ACL LIST` answered the password hashes, through `run_command` too. Those values are hidden now wherever the answer goes, in a transaction's too: `***`, and a hash in an `ACL LIST` line as `#` followed by `*`s ([What is recorded](https://beacon.openlinkos.com/guide/databases#record)).
+- A Redis command sent after `UNSUBSCRIBE`, `REPLCONF` or `SCRIPT DEBUG` through the SSH channel could be recorded with another command's reply. The commands after them are recorded without one, as after `SUBSCRIBE`; a line of spaces alone, which Redis passes over, is no longer recorded.
+
 ## 0.3.0
 
 ### rc.61 (2026-12-09)

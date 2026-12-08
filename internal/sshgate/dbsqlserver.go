@@ -55,8 +55,8 @@ func (g *Gate) forwardSQLServer(ctx context.Context, client *chanConn, who Actor
 			name = database
 		}
 		return newPullProtocol(l.User, name, readTDSRequests, readTDSReplies)
-	}, func(sqlwire.Login) dbPump {
-		return func(tap *dbTap, server io.Writer) int64 { return copyTDSPackets(server, client, tap) }
+	}, func(sqlwire.Login) dbRelay {
+		return dbRelay{pump: func(tap *dbTap, server io.Writer) int64 { return copyTDSPackets(server, client, tap) }}
 	})
 }
 
