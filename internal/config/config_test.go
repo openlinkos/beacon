@@ -484,3 +484,15 @@ func TestPoweredByShown(t *testing.T) {
 		t.Fatal("switched off, it stays off")
 	}
 }
+
+// TestBuiltinProbeSeed: a new install checks from Beacon itself unless BEACON_BUILTIN_PROBE=off seeded it,
+// as the reference and try deployments do, their probes running beside the centre.
+func TestBuiltinProbeSeed(t *testing.T) {
+	for seed, want := range map[string]bool{"": true, "off": false, "0": false, "false": false, "on": true} {
+		c := Defaults()
+		applySeed(&c, Seed{BuiltinProbe: seed})
+		if c.BuiltinProbe.Enabled != want {
+			t.Errorf("BEACON_BUILTIN_PROBE=%q: enabled %v", seed, c.BuiltinProbe.Enabled)
+		}
+	}
+}

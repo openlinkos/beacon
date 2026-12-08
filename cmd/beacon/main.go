@@ -76,8 +76,9 @@ func usage(w io.Writer) {
   beacon serve [-data-dir DIR] [-listen :17001] [-gateway-listen :17006] [-ssh-listen :17002]
                                               run the service (all settings live in the database); on
                                               its first start, BEACON_PUBLIC_URL, BEACON_VM_URL,
-                                              BEACON_SSH_PUBLIC_ADDRESS, BEACON_LANGUAGE (zh or en) and
-                                              BEACON_TIMEZONE seed them. The other commands reach it
+                                              BEACON_SSH_PUBLIC_ADDRESS, BEACON_LANGUAGE (zh or en),
+                                              BEACON_TIMEZONE and BEACON_BUILTIN_PROBE (off where
+                                              probes of its own run) seed them. The other commands reach it
                                               through -data-dir: set BEACON_DATA_DIR to the same
   beacon config import DIR [-dry-run] [-note TEXT]
                                               make DIR/catalog and DIR/monitors the catalogue and the

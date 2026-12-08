@@ -41,6 +41,8 @@ services:
       BEACON_PUBLIC_URL: http://localhost:17001
       BEACON_SSH_PUBLIC_ADDRESS: localhost:17002
       BEACON_VM_URL: http://victoriametrics:8428
+      # the probe below checks from beside it, so Beacon's own location stays off
+      BEACON_BUILTIN_PROBE: "off"
     ports:
       - 127.0.0.1:17001:17001
       - 127.0.0.1:17002:17002

@@ -50,6 +50,9 @@ type Seed struct {
 	TrustedProxies          []string
 	Language                string
 	Timezone                string
+	// BuiltinProbe is BEACON_BUILTIN_PROBE: off for a deployment that runs probes of its own beside the
+	// centre, as the reference and try deployments do; "" keeps a new install's default, on.
+	BuiltinProbe string
 }
 
 func envOr(key, fallback string) string {
@@ -219,5 +222,6 @@ func readSeedFromEnv() Seed {
 		TrustedProxies:          proxies,
 		Language:                strings.TrimSpace(os.Getenv("BEACON_LANGUAGE")),
 		Timezone:                strings.TrimSpace(os.Getenv("BEACON_TIMEZONE")),
+		BuiltinProbe:            strings.ToLower(strings.TrimSpace(os.Getenv("BEACON_BUILTIN_PROBE"))),
 	}
 }

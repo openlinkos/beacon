@@ -330,6 +330,12 @@ func applySeed(c *Config, s Seed) {
 	if s.Timezone != "" {
 		c.Timezone = s.Timezone
 	}
+	switch s.BuiltinProbe {
+	case "off", "0", "false":
+		c.BuiltinProbe.Enabled = false
+	case "on", "1", "true":
+		c.BuiltinProbe.Enabled = true
+	}
 }
 
 func stripRuntime(c Config) Config {

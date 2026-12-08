@@ -46,6 +46,8 @@ services:
       BEACON_TRUSTED_PROXIES: 172.30.17.10
       BEACON_LANGUAGE: en
       BEACON_TIMEZONE: UTC
+      # its probes run beside it (probe/install.sh), so Beacon's own location stays off
+      BEACON_BUILTIN_PROBE: "off"
     ports:
       - 127.0.0.1:17001:17001
       - 127.0.0.1:17006:17006

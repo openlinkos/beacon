@@ -34,7 +34,7 @@ Durations are written as Go writes them: `30s`, `5m`, `4h`, `720h`. The console'
 
 ## The service
 
-Process listeners and database driver are startup flags on `beacon serve` (`-data-dir`, `-listen`, `-gateway-listen`, `-ssh-listen`, `-storage`, `-postgres-dsn-file`, `-ha`, `-ha-name`, `-ha-id`; see [Command line](cli.md)). On the very first start of an empty database, optional `BEACON_*` seed environment variables (`BEACON_PUBLIC_URL`, `BEACON_SSH_PUBLIC_ADDRESS`, `BEACON_VM_URL`, `BEACON_TRUSTED_PROXIES`, `BEACON_LANGUAGE`, `BEACON_TIMEZONE`) populate initial values. Where `BEACON_LANGUAGE` and `BEACON_TIMEZONE` are not given, the first owner's browser gives them, when they set Beacon up with the one-time link; Beacon's own defaults stand where it gives neither, or someone changed them first.
+Process listeners and database driver are startup flags on `beacon serve` (`-data-dir`, `-listen`, `-gateway-listen`, `-ssh-listen`, `-storage`, `-postgres-dsn-file`, `-ha`, `-ha-name`, `-ha-id`; see [Command line](cli.md)). On the very first start of an empty database, optional `BEACON_*` seed environment variables (`BEACON_PUBLIC_URL`, `BEACON_SSH_PUBLIC_ADDRESS`, `BEACON_VM_URL`, `BEACON_TRUSTED_PROXIES`, `BEACON_LANGUAGE`, `BEACON_TIMEZONE`, `BEACON_BUILTIN_PROBE`: `off` where probes of the deployment's own run beside the centre, as the reference and try deployments' do) populate initial values. Where `BEACON_LANGUAGE` and `BEACON_TIMEZONE` are not given, the first owner's browser gives them, when they set Beacon up with the one-time link; Beacon's own defaults stand where it gives neither, or someone changed them first.
 
 **Settings › General** (section `general`) shows `public_url`, `trusted_proxies`, `language` and `timezone`. **Settings › Storage** (section `storage`) shows the two retentions; `storage.audit.checkpoint_interval` is set with `PATCH /api/v1/settings/storage`.
 
@@ -94,7 +94,7 @@ Beacon checks the monitors from its own server as a probe location of its own, `
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
-| `builtin_probe.enabled` | boolean | `true` on a new install; `false` on one from before it | Whether Beacon checks from itself. Turn it off where a probe already runs on the centre's host as a location of its own. Turning it off is refused while a monitor names the location `beacon`, and turning it on while a stored location has that id |
+| `builtin_probe.enabled` | boolean | `true` on a new install, unless `BEACON_BUILTIN_PROBE=off` seeded it; `false` on one from before it | Whether Beacon checks from itself. Turn it off where a probe already runs on the centre's host as a location of its own. Turning it off is refused while a monitor names the location `beacon`, and turning it on while a stored location has that id |
 | `builtin_probe.name` | text | `Beacon` | The location's public name, as status pages and cards show it: a place and a network, never a vendor. One line of at most 80 characters |
 | `builtin_probe.region` | `overseas` or `mainland` | `overseas` | The location's region: `mainland` where the centre is in mainland China |
 
