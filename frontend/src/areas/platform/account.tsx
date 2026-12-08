@@ -9,7 +9,7 @@ import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { useCan, useMe } from '../../lib/session'
+import { roleName, useCan, useMe } from '../../lib/session'
 import { DataTable, Field, Modal, Mono, PageHeader, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { VaultLockSection } from '../vault/lock'
@@ -30,11 +30,6 @@ export function device(ua = ''): string {
   const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : ua.split(/[ /]/)[0] || '?'
   const system = /iPhone|iPad/.test(ua) ? 'iOS' : /Android/.test(ua) ? 'Android' : /Mac OS X/.test(ua) ? 'macOS' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ''
   return system ? `${browser} · ${system}` : browser
-}
-
-// roleName says a role in the console's words.
-export function roleName(t: (s: string) => string, role?: string): string {
-  return ({ viewer: t('Viewer'), oncall: t('On call'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[role ?? ''] ?? (role || '')
 }
 
 export function useMethodName(): (m?: string) => string {

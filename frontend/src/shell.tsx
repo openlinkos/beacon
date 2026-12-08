@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { BeaconMark, Icon } from './icons'
 import { api } from './lib/api'
 import { useI18n, msg } from './lib/i18n'
-import { can, useMe } from './lib/session'
+import { can, roleName, useMe } from './lib/session'
 import { href, Link, workspacePath } from './lib/router'
 import type { Area, NavGroupKey, NavItem } from './lib/router'
 import { EmptyState } from './ui/bits'
@@ -165,7 +165,7 @@ export function Shell({ areas, homeHref, children }: { areas: Area[]; homeHref: 
   // The page's heading names it; the top bar says where it sits: the sidebar group ("Monitoring").
   const name = me.display_name || me.username || me.name
   const initial = (name || 'B').trim().slice(0, 1).toUpperCase()
-  const who = me.kind === 'person' ? [me.username !== name ? me.username : '', me.role ? roleName(me.role, t) : ''].filter(Boolean).join(' · ') : t('Token')
+  const who = me.kind === 'person' ? [me.username !== name ? me.username : '', roleName(t, me.role)].filter(Boolean).join(' · ') : t('Token')
 
   const paletteItems: PaletteItem[] = useMemo(() => {
     const items: PaletteItem[] = []
@@ -321,16 +321,6 @@ export function Shell({ areas, homeHref, children }: { areas: Area[]; homeHref: 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems} providers={providers} />
     </div>
   )
-}
-
-function roleName(role: string, t: (text: string) => string): string {
-  switch (role) {
-    case 'viewer': return t('Viewer')
-    case 'oncall': return t('On call')
-    case 'operator': return t('Operator')
-    case 'owner': return t('Owner')
-  }
-  return role
 }
 
 // NotFound is an address the console has no page for.

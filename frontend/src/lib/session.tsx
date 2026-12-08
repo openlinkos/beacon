@@ -58,3 +58,8 @@ export function can(me: Me | null, scope?: string): boolean {
 export function useCan(scope?: string): boolean {
   return can(useContext(MeContext), scope)
 }
+
+// roleName says a role in the console's words.
+export function roleName(t: (s: string) => string, role?: string): string {
+  return ({ viewer: t('Viewer'), oncall: t('On call'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[role ?? ''] ?? (role || '')
+}
