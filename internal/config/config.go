@@ -425,6 +425,10 @@ func (c *Config) defaults(sec Secrets) {
 		c.SSH.Keep = Duration(180 * 24 * time.Hour)
 	}
 	set(&c.SSH.Recordings, "dir")
+	if c.Branding.PoweredBy == nil { // unset is on: say so, as Settings shows it
+		on := true
+		c.Branding.PoweredBy = &on
+	}
 	set(&c.SSH.ConnectivityCheck, "5m")
 	set(&c.SSH.ConnectivityAccounts, "default")
 	if c.Routing.GroupBy == nil {

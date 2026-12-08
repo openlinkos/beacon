@@ -469,3 +469,18 @@ func TestConnectivityCheck(t *testing.T) {
 		t.Errorf("some: %v", err)
 	}
 }
+
+// TestPoweredByShown: "Powered by Beacon" is on unless switched off, and the settings say so rather than
+// leaving it out, so that Settings shows it ticked as the public pages show it.
+func TestPoweredByShown(t *testing.T) {
+	c := Defaults()
+	if c.Branding.PoweredBy == nil || !*c.Branding.PoweredBy || !c.Branding.Powered() {
+		t.Fatalf("by default: %v", c.Branding.PoweredBy)
+	}
+	off := false
+	c.Branding.PoweredBy = &off
+	c.defaults(Secrets{})
+	if c.Branding.Powered() {
+		t.Fatal("switched off, it stays off")
+	}
+}
