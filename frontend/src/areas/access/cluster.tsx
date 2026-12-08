@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, apiURL, csrf, errorText, useResource } from '../../lib/api'
+import { bytesText } from '../../lib/bytes'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useMe } from '../../lib/session'
@@ -23,7 +24,7 @@ import { copyText, DataTable, EmptyState, PageHeader, saveFile, Terminal, Tree, 
 import type { Column, TerminalEvent, TreeNode } from '../../ui'
 import { containersOf, forReading, kindGroups, kindOf, kinds, kubeFetch, kubeJSON, listPath, objectPath, pagePath, stateOf, TableAccept, toYAML } from './kube'
 import type { Kind, KubeObject, Table, TableRow } from './kube'
-import { join, putFile, size } from './terminal'
+import { join, putFile } from './terminal'
 import { enc } from './types'
 import type { Cluster, FileEntry, Session } from './types'
 
@@ -699,7 +700,7 @@ function PodFiles({ cluster, namespace, pod }: { cluster: string; namespace: str
         <div className="file-progress" role="status">
           <span className="file-progress-name">{t('Uploading {name}', { name: sending.name })}{sending.left > 0 ? ' · ' + t('{count} more to go', { count: sending.left }) : ''}</span>
           <progress max={sending.size || 1} value={sending.sent} />
-          <span className="muted-text">{size(sending.sent)} / {size(sending.size)}</span>
+          <span className="muted-text">{bytesText(sending.sent)} / {bytesText(sending.size)}</span>
           <button type="button" className="button btn-sm" onClick={() => stop.current?.abort()}>{t('Cancel')}</button>
         </div>
       )}
@@ -727,7 +728,7 @@ function PodFiles({ cluster, namespace, pod }: { cluster: string; namespace: str
                   ? <button type="button" className="link-button" onClick={() => void load(join(path, f.name))}><Icon name="folder" size="xs" /> {f.name}</button>
                   : <span title={f.name}><Icon name={f.type === 'link' ? 'external-link' : 'scroll-text'} size="xs" /> {f.name}</span>}
               </td>
-              <td>{f.type === 'dir' || !f.mode ? '' : size(f.size)}</td>
+              <td>{f.type === 'dir' || !f.mode ? '' : bytesText(f.size)}</td>
               <td className="file-wide">{f.modified ? format.dateTime(f.modified) : ''}</td>
               <td className="file-wide"><code className="mono-text">{f.mode}</code></td>
               <td className="file-actions">

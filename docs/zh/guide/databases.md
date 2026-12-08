@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-85efd916
+sourceHash: sha256-203534eb
 ---
 
 # 数据库
@@ -202,6 +202,7 @@ redis-cli -p 16379
   - 第一条命令里的用户名指定账号（`redis-cli --user ro --pass beacon` 发送 `AUTH ro beacon`）；没有用户名时，Beacon 选你能用的那一个。客户端想等多久，Beacon 就等这第一条命令多久，就像 `redis-cli` 等你敲入一行。
   - 每条 `AUTH`，以及 `HELLO` 里的 `AUTH`，都换上 Beacon 保管的登录凭据、而不是客户端给的内容再转发。这样服务器照常回答它，连接也一直以这个账号登录。
   - `-n` 和 `SELECT` 照常选择数据库。
+  - 服务器的回复按它发出的原样返回，只有 Beacon 保管的密码除外：`CONFIG GET` 把保存密码的设置（`requirepass`、`masterauth` 之类）答成 `***`，无论用什么模式；`ACL GETUSER` 和 `ACL LIST` 答出的密码哈希会被隐去，和 [run_command 一样](#record)，事务的 `EXEC` 里也是。在 `SUBSCRIBE`、`MONITOR`、`CLIENT REPLY OFF` 之类的命令之后，后面的回复无法再和命令一一对应，这时凡是形如上述回答的回复，都同样隐去。
 
 ## 执行一条语句 {#run}
 
@@ -291,7 +292,7 @@ REST API 对应的是 `POST /api/v1/databases/orders/run`，参数有：
   - SQL Server 的 `sp_addlogin`、`sp_password` 及同类存储过程；
   - MongoDB 的 `createUser` 和 `updateUser`（`pwd`），以及在已打开的连接上的登录。
 
-  经 Beacon 运行时（`run_command`、`POST /api/v1/databases/{name}/run`），Redis 的 `CONFIG GET` 把这些设置的值答成 `***`，回答和保存的输出里都是。超过 16 KiB 的语句会被截断，并带上标记。
+  Redis 的 `CONFIG GET` 把这些设置的值答成 `***`，`ACL GETUSER` 把密码哈希答成 `***`，`ACL LIST` 把每个哈希答成 `#` 后跟一串 `*`：经 Beacon 运行时（`run_command`、`POST /api/v1/databases/{name}/run`），回答和保存的输出里都是；经 SSH 通道用你自己的客户端时也是。超过 16 KiB 的语句会被截断，并带上标记。
 - **没有记录就不放行。** Beacon 在途中读到每一条语句，连接会等记录跟上，而不是抢在记录前面。录像写不进去，或者达到 16 MiB 的上限，会话就会关闭。
 
 覆盖这个数据库的人（所有者，或者有规则给了它的人），在有读取会话的权限范围时，能看到它的会话和语句；其他人看不到。

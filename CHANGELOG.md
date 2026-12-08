@@ -4,6 +4,21 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Fixed
+
+- A Redis client of one's own through the SSH channel (`ssh -L`) was answered by `CONFIG GET` the values of the settings that hold passwords, `requirepass` among them, which is the password Beacon keeps for a database's default user; and `ACL GETUSER` and `ACL LIST` answered the password hashes, through `run_command` too. Those values are hidden now wherever the answer goes, in a transaction's too: `***`, and a hash in an `ACL LIST` line as `#` followed by `*`s ([What is recorded](https://beacon.openlinkos.com/guide/databases#record)).
+- A Redis command sent after `UNSUBSCRIBE`, `REPLCONF` or `SCRIPT DEBUG` through the SSH channel could be recorded with another command's reply. The commands after them are recorded without one, as after `SUBSCRIBE`; a line of spaces alone, which Redis passes over, is no longer recorded.
+- The timeline of an alert that names no machine (`GET /api/v1/timeline?alert=ID`, `get_timeline` with `alert`) showed every file transfer and SQL statement in its window that the reader could see, as if the alert were about all of them. It now shows none; an alert about machines shows theirs, as the reader may see them, as before.
+- Switching tabs in the browser terminal, or changing its font size, shrank the shell of each tab in the background to 20 columns by 5 rows, which garbled what it drew, its recording and its live watch. A tab in the background keeps its size, and fits the terminal again when it is shown.
+- The console showed the scope `kubernetes:access` as it is on an agent's or a token's page, where it says what every other scope allows in words. It says *Use Kubernetes clusters* now, in both languages.
+- A machine's **Who can reach it** gave the access rules each person, agent and token reaches it through by their ids (`everyone-machines`, `direct:agent:fixer`). It names them as **Access rules** does, a subject's own access as *fixer: own machine access*.
+- The overview's live sessions named who was on a machine by their credential's key (`user:olivia → web-2`). They name the person or the agent as the sessions' pages do (`olivia → web-2`).
+- A page of **Settings** opened by its address by someone whose role gives neither `config:write` nor `accounts:write` showed the page with every request refused. It says the page needs one of them, as the console's other pages do for a role that does not give them.
+- A monitor's uptime over a year had no colour, where its uptime over 24 hours and 30 days are green, amber or red by how much of the time it was up. It takes its colour as they do.
+- The console wrote sizes three ways: the records page in MiB at most (a gibibyte as *1024.0 MiB*), the file managers up to GiB with one decimal, the vault with two. Every page writes them one way now, in binary units with one decimal (*1.0 GiB*), and a size just under a unit as one of it rather than *1024.0 KiB*.
+- The browser terminal's *No session open* sat flush under its toolbar: the space meant above it was set for an element the page no longer has. It sits lower, as intended.
+- A statement's error, as its record keeps it, was cut at 500 characters before its line breaks and runs of spaces were made one space on PostgreSQL, SQL Server and MongoDB, and after on MySQL, so a message with many of them kept less of itself on the first three. Every engine's is made one line first, then cut.
+
 ## 0.3.0
 
 ### rc.61 (2026-12-09)

@@ -16,6 +16,7 @@ const scopeWords: Record<string, string> = {
   'accounts:write': msg('Manage people and agents'),
   'secrets:use': msg('Use vault items granted to it'),
   'alerts:report': msg('Report agent runs'),
+  'kubernetes:access': msg('Use Kubernetes clusters'),
   'probe:write': msg('Send probe results'),
   'host:write': msg('Send host metrics'),
   'heartbeat:write': msg('Send heartbeats'),

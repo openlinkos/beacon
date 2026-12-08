@@ -157,7 +157,7 @@ export function OverviewPage() {
                       <li key={x.id}>
                         <span className="mon-pill" data-tone="success">{t('Live')}</span>
                         <a href={href('/sessions/' + encodeURIComponent(x.id) + '/live')} onClick={go('/sessions/' + encodeURIComponent(x.id) + '/live')}>
-                          {(x.principal || x.agent) + ' → ' + x.machine}
+                          {(x.agent || x.principal) + ' → ' + x.machine}
                         </a>
                         <small className="muted-text">{format.relative(x.started)}</small>
                       </li>
@@ -267,6 +267,8 @@ function FirstSteps({ monitors, machines }: { monitors: number; machines: number
 }
 
 type OverviewMachine = { name: string; connector?: boolean; connected?: boolean }
+// agent is whose the session is, as the sessions' pages name them (olivia, olivia / claude, a token's
+// name); principal the credential's key (user:olivia), which people do not read.
 type OverviewSession = { id: string; agent: string; principal?: string; machine: string; started: string }
 type OverviewReport = { checked: number; weak: unknown[]; reused: { count: number }[] }
 

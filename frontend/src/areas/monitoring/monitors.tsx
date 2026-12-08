@@ -597,7 +597,7 @@ function MonitorDetail({ id, colours, names, members, onChanged }: {
         {m.type !== 'group' && <StatCard label={t('Average response')} {...msCard(format, st.avg_latency_24h_ms)} hint={t('24 hours')} />}
         <StatCard label={t('Uptime')} value={percent(format, st.uptime_24h)} hint={t('24 hours')} tone={uptimeTone(st.uptime_24h)} />
         <StatCard label={t('Uptime')} value={percent(format, st.uptime_30d)} hint={t('30 days')} tone={uptimeTone(st.uptime_30d)} />
-        <StatCard label={t('Uptime')} value={percent(format, st.uptime_1y)} hint={t('1 year')} />
+        <StatCard label={t('Uptime')} value={percent(format, st.uptime_1y)} hint={t('1 year')} tone={uptimeTone(st.uptime_1y)} />
         {st.cert_days_left !== undefined && (
           <StatCard label={t('Certificate')} value={st.cert_days_left} unit={t('days')} hint={format.date(st.cert_expires_at)} tone={st.cert_days_left < 14 ? 'warning' : undefined} />
         )}

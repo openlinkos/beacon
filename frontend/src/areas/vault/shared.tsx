@@ -85,14 +85,6 @@ export type EmergencyAccess = {
 }
 export type EmergencyLists = { trusted: EmergencyAccess[]; designated: EmergencyAccess[]; all?: EmergencyAccess[] }
 
-// formatBytes is a file's size in binary units, as the limits are given.
-export function formatBytes(n: number): string {
-  if (n < 1024) return n + ' B'
-  if (n < 1 << 20) return (n / 1024).toFixed(1) + ' KiB'
-  if (n < 1 << 30) return (n / (1 << 20)).toFixed(1) + ' MiB'
-  return (n / (1 << 30)).toFixed(2) + ' GiB'
-}
-
 function failure(status: number, body: string): ApiError {
   let data: { code?: string; error?: string } = {}
   try {

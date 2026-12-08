@@ -2,6 +2,8 @@ package wiretest
 
 import (
 	"bufio"
+	"cmp"
+	"crypto/sha256"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -18,10 +20,12 @@ import (
 // Redis is a fake Redis server wanting user (an ACL user; "" for the password alone, requirepass's, as a
 // Redis before 6 wants it: AUTH with a user name too is the wrong number of arguments) and password,
 // over TLS from the start when cfg is given. It speaks RESP 2, and RESP 3 after HELLO 3, and knows AUTH,
-// HELLO, PING, SELECT, SET, GET, DEL, INCR, RPUSH, LRANGE, HSET, HGETALL, KEYS, INFO, CONFIG SET, ACL
-// SETUSER, SUBSCRIBE (one message after it), DEBUG SLEEP and QUIT; a user called reader may not run INFO,
-// as an ACL user with +@read and +@connection alone may not. Saw notes each AUTH's user ("auth USER",
-// "auth" for the password alone) and each other command's words, after the sign-in.
+// HELLO, PING, SELECT, SET, GET, DEL, INCR, RPUSH, LRANGE, HSET, HGETALL, KEYS, INFO, CONFIG SET and GET
+// (requirepass is the password, as for a Redis whose default user it is), ACL SETUSER, GETUSER and LIST
+// (the password's SHA-256 among the user's rules), SUBSCRIBE (one message after it), DEBUG SLEEP and
+// QUIT; a user called reader may not run INFO, as an ACL user with +@read and +@connection alone may
+// not. Saw notes each AUTH's user ("auth USER", "auth" for the password alone) and each other command's
+// words, after the sign-in.
 func Redis(t *testing.T, user, password string, cfg *tls.Config) *Server {
 	t.Helper()
 	db := &redisData{data: map[string]string{}, lists: map[string][]string{}, hashes: map[string]map[string]string{}}
@@ -211,15 +215,42 @@ func redisConn(s *Server, c net.Conn, user, password string, db *redisData) {
 			case "INFO":
 				bulk("# Server\r\nredis_version:7.2.4\r\nredis_mode:standalone\r\n")
 			case "CONFIG", "ACL":
-				if name == "CONFIG" && len(args) > 1 && strings.EqualFold(args[1], "GET") { // as Redis answers CONFIG GET *: requirepass is the password
-					array(4)
+				sub := ""
+				if len(args) > 1 {
+					sub = strings.ToUpper(args[1])
+				}
+				hash := fmt.Sprintf("%x", sha256.Sum256([]byte(password)))
+				switch {
+				case name == "CONFIG" && sub == "GET": // as Redis answers CONFIG GET *: requirepass is the password
+					if resp3 {
+						put("%2\r\n")
+					} else {
+						array(4)
+					}
 					bulk("requirepass")
 					bulk(password)
 					bulk("maxmemory")
 					bulk("0")
-					break
+				case name == "ACL" && sub == "GETUSER": // the user's password hashes, as Redis answers them
+					if resp3 {
+						put("%3\r\n")
+					} else {
+						array(6)
+					}
+					bulk("flags")
+					array(1)
+					bulk("on")
+					bulk("passwords")
+					array(1)
+					bulk(hash)
+					bulk("commands")
+					bulk("+@all")
+				case name == "ACL" && sub == "LIST":
+					array(1)
+					bulk("user " + cmp.Or(user, "default") + " on #" + hash + " ~* &* +@all")
+				default:
+					put("+OK\r\n")
 				}
-				put("+OK\r\n")
 			case "SUBSCRIBE":
 				array(3)
 				bulk("subscribe")

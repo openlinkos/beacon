@@ -7,9 +7,10 @@ import { useRef, useState } from 'react'
 import type { DragEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
+import { bytesText } from '../../lib/bytes'
 import { useI18n } from '../../lib/i18n'
 import { toast, useConfirm } from '../../ui'
-import { downloadAttachment, formatBytes, uploadAttachment } from './shared'
+import { downloadAttachment, uploadAttachment } from './shared'
 import type { Attachment, Item } from './shared'
 
 type Upload = { key: number; name: string; progress: number; error?: string }
@@ -31,7 +32,7 @@ export function useAttachmentUploads(item: string, enabled: boolean, onDone: () 
     for (const file of Array.from(files)) {
       const key = ++seq.current
       if (max > 0 && file.size > max) {
-        setUploads(u => [...u, { key, name: file.name, progress: 0, error: t('Larger than {limit}, the most one attachment may hold', { limit: formatBytes(max) }) }])
+        setUploads(u => [...u, { key, name: file.name, progress: 0, error: t('Larger than {limit}, the most one attachment may hold', { limit: bytesText(max) }) }])
         continue
       }
       setUploads(u => [...u, { key, name: file.name, progress: 0 }])
@@ -127,7 +128,7 @@ export function AttachmentsSection({ item, canUpload, canDownload, canDelete, up
               <span className="vault-attachment-text">
                 <span className="vault-attachment-name">{a.name}</span>
                 <small className="muted-text">
-                  {t('{size}, uploaded {when} by {who}', { size: formatBytes(a.size), when: format.dateTime(a.uploaded_at), who: a.uploaded_by || '–' })}
+                  {t('{size}, uploaded {when} by {who}', { size: bytesText(a.size), when: format.dateTime(a.uploaded_at), who: a.uploaded_by || '–' })}
                 </small>
               </span>
               <span className="vault-value-actions">
