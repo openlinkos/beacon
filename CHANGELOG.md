@@ -16,6 +16,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A page of **Settings** opened by its address by someone whose role gives neither `config:write` nor `accounts:write` showed the page with every request refused. It says the page needs one of them, as the console's other pages do for a role that does not give them.
 - A monitor's uptime over a year had no colour, where its uptime over 24 hours and 30 days are green, amber or red by how much of the time it was up. It takes its colour as they do.
 - The console wrote sizes three ways: the records page in MiB at most (a gibibyte as *1024.0 MiB*), the file managers up to GiB with one decimal, the vault with two. Every page writes them one way now, in binary units with one decimal (*1.0 GiB*), and a size just under a unit as one of it rather than *1024.0 KiB*.
+- A statement's error, as its record keeps it, was cut at 500 characters before its line breaks and runs of spaces were made one space on PostgreSQL, SQL Server and MongoDB, and after on MySQL, so a message with many of them kept less of itself on the first three. Every engine's is made one line first, then cut.
 
 ## 0.3.0
 
