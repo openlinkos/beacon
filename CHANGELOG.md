@@ -7,6 +7,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 #### Fixed
 
 - A probe token enrolled for a location before Beacon's own probe location took its id (`beacon`) still wrote as that location once Beacon's own was turned on. Only the probe in Beacon's process speaks for its own location now; the gateway refuses such a token (`location.inactive`) for as long as Beacon's own location is on.
+- A file manager's visit to a machine named by an agent for one run kept recording what later calls for another run or reason did there as the first run's, under its reason. Each run and reason now has a visit and a session of its own, so every file moved is on record with the run it was for.
 
 ## 0.3.0
 

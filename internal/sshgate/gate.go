@@ -179,7 +179,7 @@ func New(d Deps) (*Gate, error) {
 	}
 	g := &Gate{d: d, key: k, open: map[uint64]tracked{}, parts: map[uint64]tracked{}, adm: newAdmission(), connectors: &connectorSet{by: map[string]*connector{}}, leader: d.Leader,
 		live: liveSet{by: map[string]*liveSession{}}, jobs: jobSet{by: map[string]*runningJob{}},
-		visits: visitSet{by: map[string]*fileVisit{}}}
+		visits: visitSet{by: map[visitKey]*fileVisit{}}}
 	g.echo = &echoer{g: g, pending: map[string]*batch{}}
 	if m := d.Metrics; m != nil {
 		g.registerConnectorMetrics(m)
