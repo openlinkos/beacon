@@ -14,6 +14,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A machine's **Who can reach it** gave the access rules each person, agent and token reaches it through by their ids (`everyone-machines`, `direct:agent:fixer`). It names them as **Access rules** does, a subject's own access as *fixer: own machine access*.
 - The overview's live sessions named who was on a machine by their credential's key (`user:olivia → web-2`). They name the person or the agent as the sessions' pages do (`olivia → web-2`).
 - A page of **Settings** opened by its address by someone whose role gives neither `config:write` nor `accounts:write` showed the page with every request refused. It says the page needs one of them, as the console's other pages do for a role that does not give them.
+- A monitor's uptime over a year had no colour, where its uptime over 24 hours and 30 days are green, amber or red by how much of the time it was up. It takes its colour as they do.
 
 ## 0.3.0
 
