@@ -58,7 +58,12 @@ What you do:
 
    Use the files your `config.yaml` named in `ssh.host_key_file`, `ssh.ca_key_file` and `rules.token_file`. The two SSH keys are taken only together. With a password on VictoriaMetrics, add `BEACON_VM_USER` and `BEACON_VM_PASSWORD_FILE`. These are read on that first start only.
 2. **Upgrade** as [below](#upgrade-the-centre). `beacon ssh status` then names the host key your machines already pin.
-3. **Enter the rest of `config.yaml` in the settings**: the Feishu app and group bot, escalation, Pushover, Bark and healthchecks.io in **Settings › Alerting**; links and branding in **Settings › General**; the SSH channel's retention and recordings in **Settings › SSH channel**. The agents' hooks go under **Agent hooks** on the same page. Keys the forms do not show, such as `routing` and the rest of `feishu`, go in with `PATCH /api/v1/settings/{section}` or `PUT /api/v1/settings` ([System settings](../reference/config.md) lists every key and its section). Add the old notification webhook and Slack destinations as [notification channels](../guide/monitoring.md#channels).
+3. **Enter the rest of `config.yaml` in the settings**:
+   - the Feishu app and group bot, escalation, Pushover, Bark and healthchecks.io in **Settings › Alerting**, and the agents' hooks under **Agent hooks** on the same page;
+   - links and branding in **Settings › General**;
+   - the SSH channel's retention and recordings in **Settings › SSH channel**.
+
+   Keys the forms do not show, such as `routing` and the rest of `feishu`, go in with `PATCH /api/v1/settings/{section}` or `PUT /api/v1/settings` ([System settings](../reference/config.md) lists every key and its section). Add the old notification webhook and Slack destinations as [notification channels](../guide/monitoring.md#channels).
 4. **Tidy up** once the settings are in: remove the three variables and the `secrets` mount from the `beacon` service, and keep `config.yaml` and the old secret files only as long as you need them. The keys now live in the database, sealed under `master.key` ([Backup and restore](backup.md)); vmalert keeps reading `secrets/rules-token`, which `install.sh` writes.
 
 ### From 0.3.0-rc.53 or earlier: monitors, channels, the vault and access rules {#to-monitors}
@@ -66,7 +71,9 @@ What you do:
 The first start of a release with monitors changes the configuration once, on whichever instance first holds the leader lease. Starting again changes nothing. What moves by itself:
 
 - **Target sets, the module file and heartbeats become monitors**, as one change in `beacon config history` (`heartbeats, target sets and modules became monitors`). A service with one target keeps its name as the monitor's id, so status pages, silences and alert history still find it. A heartbeat becomes a push monitor of its name ([Push monitors](../guide/heartbeats.md#heartbeats)).
-- **The notification webhook and Slack settings become default [notification channels](../guide/monitoring.md#channels)** with the same address and secret. While the older setting is still set, Beacon keeps sending through it and the channel stays quiet. Clear the setting (**Clear the older setting** on the channel, under **Notification channels**, or `PATCH /api/v1/settings/alerting` with its secrets as `""`) to let the channel take over. Receivers of the signed webhook then get the channel's payload, `version` 2: `delivery`, `event`, `at`, `title`, `text` and `alert` (`id`, `episode`, `severity`, `monitor`, `service`, `reason`, `url`). Update them before you clear the setting.
+- **The notification webhook and Slack settings become default [notification channels](../guide/monitoring.md#channels)** with the same address and secret. While the older setting is still set, Beacon keeps sending through it and the channel stays quiet.
+
+  Clear the setting (**Clear the older setting** on the channel, under **Notification channels**, or `PATCH /api/v1/settings/alerting` with its secrets as `""`) to let the channel take over. Receivers of the signed webhook then get the channel's payload, `version` 2: `delivery`, `event`, `at`, `title`, `text` and `alert` (`id`, `episode`, `severity`, `monitor`, `service`, `reason`, `url`). Update them before you clear the setting.
 - **Team credentials become vault items**, keeping their ids and their agents' grants, each in a collection named after its old vault ([The vault](../guide/vault.md)). The rollback anchor stays at `team-credentials/epochs` in the data directory.
 - **Each token's, agent's and person's own machine list becomes an access rule of its own** ([Access rules](../reference/permissions.md#access-rules)). `-machines` on `beacon agent add` and `beacon token create` still sets it.
 
@@ -162,7 +169,9 @@ So upgrade the centre first, and the probe locations whenever convenient. [Probe
    sudo ./install.sh
    ```
 
-2. **The database is no obstacle.** Records written by the newer release keep fields the older one simply does not read. Nothing is rewritten on the way back. Two exceptions: going back to a version from before monitors ([From 0.3.0-rc.53 or earlier](#to-monitors)) needs the backup; going back to a version from before explicit machine access leaves every token, agent and OAuth sign-in without SSH machines until you upgrade again ([To explicit machine access](#to-explicit-machine-access)). Credentials that version creates or changes reach no machine after the next upgrade until they are given access again.
+2. **The database is no obstacle.** Records written by the newer release keep fields the older one simply does not read. Nothing is rewritten on the way back. Two exceptions:
+   - going back to a version from before monitors ([From 0.3.0-rc.53 or earlier](#to-monitors)) needs the backup;
+   - going back to a version from before explicit machine access leaves every token, agent and OAuth sign-in without SSH machines until you upgrade again ([To explicit machine access](#to-explicit-machine-access)). Credentials that version creates or changes reach no machine after the next upgrade until they are given access again.
 3. **Put back the deployment files**, if you also took new ones in step 2. The copy made there restores them: `sudo cp -a /opt/beacon.bak/. /opt/beacon/`.
 4. **Beyond that**, [restore from the backup](backup.md#restore).
 
