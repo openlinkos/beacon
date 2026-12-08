@@ -53,8 +53,11 @@ type Message struct {
 
 // Field is one field of a provider's form: a setting, or a secret kept sealed.
 type Field struct {
-	Name     string   `json:"name"`
-	Secret   bool     `json:"secret,omitempty"`
+	Name   string `json:"name"`
+	Secret bool   `json:"secret,omitempty"`
+	// Signs marks a secret that only signs what is sent (an HMAC key), never sent itself: a change of the
+	// channel's address keeps it, as no receiver learns it from a signature.
+	Signs    bool     `json:"signs,omitempty"`
 	Required bool     `json:"required,omitempty"`
 	Kind     string   `json:"kind,omitempty"` // url, email, number, choice
 	Choices  []string `json:"choices,omitempty"`
@@ -65,15 +68,15 @@ type Field struct {
 // actions from the chat on through a bot (its token and the channel's id), and takes presses over Socket
 // Mode with an app-level token (actions.go).
 var Providers = map[string][]Field{
-	"webhook":  {{Name: "url", Secret: true, Required: true, Kind: "url"}, {Name: "signing_secret", Secret: true, Required: true}},
+	"webhook":  {{Name: "url", Secret: true, Required: true, Kind: "url"}, {Name: "signing_secret", Secret: true, Signs: true, Required: true}},
 	"slack":    {{Name: "webhook_url", Secret: true, Kind: "url"}, actionsField, {Name: "bot_token", Secret: true}, {Name: "channel_id"}, {Name: "app_token", Secret: true}},
 	"discord":  {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
 	"telegram": {{Name: "bot_token", Secret: true, Required: true}, {Name: "chat_id", Required: true}, {Name: "api_url", Kind: "url", Default: "https://api.telegram.org"}, actionsField},
 	"teams":    {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
 	"email": {{Name: "host", Required: true}, {Name: "port", Kind: "number", Default: "587"}, {Name: "security", Kind: "choice", Choices: []string{"starttls", "tls", "none"}, Default: "starttls"},
 		{Name: "username"}, {Name: "password", Secret: true}, {Name: "from", Required: true, Kind: "email"}, {Name: "to", Required: true}},
-	"feishu":   {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}, {Name: "sign_secret", Secret: true}},
-	"dingtalk": {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}, {Name: "sign_secret", Secret: true}},
+	"feishu":   {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}, {Name: "sign_secret", Secret: true, Signs: true}},
+	"dingtalk": {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}, {Name: "sign_secret", Secret: true, Signs: true}},
 	"wecom":    {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
 	"pushover": {{Name: "user_key", Secret: true, Required: true}, {Name: "app_token", Secret: true, Required: true},
 		{Name: "priority", Kind: "choice", Choices: []string{"-2", "-1", "0", "1"}, Default: "0"}, {Name: "api_url", Kind: "url", Default: "https://api.pushover.net"}},

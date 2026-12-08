@@ -245,21 +245,36 @@ func TestChannelFormKeepsSavedSecretsAtTheirAddress(t *testing.T) {
 		t.Errorf("sent: %s", got)
 	}
 
-	// a secret that is itself the address: a new URL takes the signing secret with it
+	// a secret that only signs is never sent: a new webhook URL keeps the signing secret, as a receiver
+	// learns nothing of the key from its signatures (and Send a test already has Beacon sign a message)
 	rcv := &receiver{}
 	hook, other := rcv.server(t), rcv.server(t)
 	if _, err := s.Save(ctx, who, Input{Name: "Ops hook", Type: "webhook", Secrets: map[string]string{"url": hook.URL, "signing_secret": "s3cret"}}, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.TestForm(ctx, who, Input{ID: "ops-hook", Secrets: map[string]string{"url": other.URL + "/x"}}); !errors.Is(err, ErrBadInput) ||
-		!strings.Contains(err.Error(), "signing_secret") {
-		t.Errorf("a new webhook URL with the saved signing secret: %v", err)
+	if res, err := s.TestForm(ctx, who, Input{ID: "ops-hook", Secrets: map[string]string{"url": other.URL + "/x"}}); err != nil || !res.OK {
+		t.Errorf("a new webhook URL with the saved signing secret: %+v %v", res, err)
 	}
 	if _, err := s.TestForm(ctx, who, Input{ID: "ops-hook", Secrets: map[string]string{"url": hook.URL, "signing_secret": ""}}); err != nil {
 		t.Errorf("the saved URL typed again keeps the saved signing secret: %v", err)
 	}
-	if len(rcv.bodies) != 1 {
+	if len(rcv.bodies) != 2 {
 		t.Errorf("webhook tests sent: %d", len(rcv.bodies))
+	}
+}
+
+// A secret that only signs (a webhook's signing_secret) is never sent: moving the channel keeps it, as
+// moving a receiver does not change the key it checks signatures with.
+func TestChannelMoveKeepsASigningSecret(t *testing.T) {
+	s, _, _ := newService(t, nil, map[string]bool{})
+	ctx := context.Background()
+	who := Actor{Name: "alice", Via: "api"}
+	if _, err := s.Save(ctx, who, Input{Name: "Hook", Type: "webhook", Secrets: map[string]string{"url": "https://hooks.example.com/a",
+		"signing_secret": "k3y-0123456789abcdef"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Save(ctx, who, Input{ID: "hook", Name: "Hook", Secrets: map[string]string{"url": "https://hooks.example.com/b"}}, true); err != nil {
+		t.Fatalf("a new URL keeps the signing secret: %v", err)
 	}
 }
 
