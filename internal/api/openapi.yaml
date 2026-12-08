@@ -9418,7 +9418,7 @@ paths:
     put:
       tags: [Monitoring]
       summary: Change a notification channel
-      description: "Scope: config:write, by a person or a standalone credential. Secrets left out keep their values; one given as an empty string is cleared. Its type cannot change."
+      description: "Scope: config:write, by a person or a standalone credential. Secrets left out keep their values while the channel sends where it did: a change of address (a URL, or a mail server's host, port or security) gives its secrets again (bad_input), as a kept secret goes only where it was kept for. One given as an empty string is cleared. Its type cannot change."
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true

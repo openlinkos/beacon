@@ -364,7 +364,7 @@ When a monitor always fails from one location only, [A target always fails](../s
 
 ## Notification channels {#channels}
 
-Besides the on-call people (cards, the incident chat, phone escalation), alerts can go to notification channels. In the console, open **Notification channels** and choose **Add channel**. **Send a test** sends a message at once with what the form says, before you save it. A channel is one of:
+Besides the on-call people (cards, the incident chat, phone escalation), alerts can go to notification channels. In the console, open **Notification channels** and choose **Add channel**. **Send a test** sends a message at once with what the form says, before you save it. A saved channel's secrets go only where it was saved to send them: when you change its URL, or a mail server's host, port or security, give its secrets again to test or save it. A channel is one of:
 
 | Type | What it needs |
 | --- | --- |

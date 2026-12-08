@@ -10,6 +10,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A file manager's visit to a machine named by an agent for one run kept recording what later calls for another run or reason did there as the first run's, under its reason. Each run and reason now has a visit and a session of its own, so every file moved is on record with the run it was for.
 - A directory downloaded from the file manager as a `.tar.gz` could hold a link and a directory of the same name when the machine listed that name twice, which some tools extract through the link, out of the directory. A name listed again is left out of the listing, the archive and a recursive removal.
 - **Send a test** on a saved notification channel's form used the channel's saved secrets even when the form had changed where the channel sends (its URL, or the mail server's host, port or security), so a test could carry them to an address they were never saved for. Such a test now asks for the secrets again (`bad_input`); a form that sends where the channel does still uses the saved ones.
+- Changing a saved notification channel's address (its URL, or the mail server's host, port or security) kept its secrets, which then went to the new address. A change of address now needs the secrets given again (`bad_input` otherwise), as a database's kept logins already go only where they were kept for; other changes keep them as before.
 
 ## 0.3.0
 
