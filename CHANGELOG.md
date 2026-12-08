@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Fixed
+
+- A probe token enrolled for a location before Beacon's own probe location took its id (`beacon`) still wrote as that location once Beacon's own was turned on. Only the probe in Beacon's process speaks for its own location now; the gateway refuses such a token (`location.inactive`) for as long as Beacon's own location is on.
+
 ## 0.3.0
 
 ### rc.60 (2026-12-08)
