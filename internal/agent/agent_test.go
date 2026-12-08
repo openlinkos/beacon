@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -277,6 +278,8 @@ func TestRetriesOnlyWithoutAnAnswer(t *testing.T) {
 
 func TestQueueWhenTheGatewayFails(t *testing.T) {
 	a, gw, _ := newAgent(t)
+	var logged bytes.Buffer
+	a.cfg.Log = slog.New(slog.NewTextHandler(&logged, nil))
 	gw.set(http.StatusBadGateway)
 	for range 3 {
 		if err := a.Cycle(context.Background()); err == nil {
@@ -295,6 +298,18 @@ func TestQueueWhenTheGatewayFails(t *testing.T) {
 	}
 	if files, _ := a.queued(); len(files) != 0 {
 		t.Fatalf("queue left %d", len(files))
+	}
+	// the first push accepted says so, once, and the first after failures again: someone running the
+	// agent by hand sees that it works
+	accepted := func() int { return strings.Count(logged.String(), "the gateway accepted the results") }
+	if err := a.Cycle(context.Background()); err != nil || accepted() != 1 {
+		t.Fatalf("accepted logged %d times: %v", accepted(), err)
+	}
+	gw.set(http.StatusBadGateway)
+	_ = a.Cycle(context.Background())
+	gw.set(0)
+	if err := a.Cycle(context.Background()); err != nil || accepted() != 2 {
+		t.Fatalf("accepted logged %d times after a failure: %v", accepted(), err)
 	}
 	// a refusal is not queued: retrying cannot fix it
 	gw.set(http.StatusForbidden)
