@@ -683,6 +683,16 @@ func (p Principal) Name() string {
 	return p.Token
 }
 
+// RanBy reports whether actor, as Name gives it (and so the audit log), is who: the whole name, or the
+// person or the agent of "person / agent".
+func RanBy(actor, who string) bool {
+	if actor == who {
+		return true
+	}
+	person, agent, ok := strings.Cut(actor, " / ")
+	return ok && (person == who || agent == who)
+}
+
 // Key names the principal for a later look-up (Store.Principal): user:NAME, agent:NAME or token:NAME.
 func (p Principal) Key() string {
 	switch {
