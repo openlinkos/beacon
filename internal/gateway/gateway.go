@@ -47,6 +47,9 @@ import (
 type Deps struct {
 	Auth    *api.Auth
 	Catalog func() *catalog.Catalog
+	// Builtin is the id of Beacon's own probe location, "" while it is off: its probe reaches the
+	// gateway in process (local.go), and no token from the network speaks for it. nil: there is none.
+	Builtin func() string
 	Targets func() *targets.Set
 	// Modules is the probe module file for a probe of the protocol it asks with (0: the first): the
 	// modules it can read. ModuleProtocol says which protocol a module needs, so that a probe gets only
@@ -250,8 +253,23 @@ func (g *gateway) with(route string, scopes []string, h handler) http.Handler {
 		if !admitted(rec, wait, err) {
 			return
 		}
+		if g.builtin(t) {
+			fail(rec, http.StatusForbidden, "location.inactive", "location "+t.Subject+" is Beacon's own: its probe runs in Beacon, and no token speaks for it")
+			return
+		}
 		serve(rec, r, t, scopes, h)
 	})
+}
+
+// builtin reports whether t, a token from the network, is a probe's for Beacon's own probe location,
+// such as one enrolled for a stored location of that id before Beacon's own took it: only the probe in
+// Beacon's process writes as that location.
+func (g *gateway) builtin(t store.Token) bool {
+	if g.Builtin == nil || t.Subject == "" || !t.Has("probe:write") {
+		return false
+	}
+	id := g.Builtin()
+	return id != "" && id == t.Subject
 }
 
 // admitted answers a credential the lockout or the check refused: 429 with the wait, or 401.
