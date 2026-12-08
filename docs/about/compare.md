@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.59`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 58 | 8 | 1 | 1 |
+| Uptime Kuma | 59 | 8 | 1 | 1 |
 | JumpServer | 43 | 3 | 4 | 11 |
 | Vaultwarden and Bitwarden | 47 | 7 | 5 | 2 |
 
@@ -57,6 +57,7 @@ Beacon also checks container registries, Git repositories and when a domain's re
 
 | What Uptime Kuma has | Beacon | Notes |
 | --- | --- | --- |
+| Checks from the server it runs on, with nothing else to install | Yes | Beacon's own probe location, on for a new install; probe locations elsewhere add places to check from ([Beacon's own location](../self-hosting/probes.md#beacons-own-location)) |
 | Interval, retries, retry interval and timeout | Yes | [Monitor types](../guide/monitoring.md#types) |
 | Reminders while a monitor stays down | Yes | `resend_interval` ([When a monitor is down](../guide/monitoring.md#evaluation)) |
 | Upside-down mode | Yes | A group refuses it: set it on the monitors in the group ([When a monitor is down](../guide/monitoring.md#evaluation)) |

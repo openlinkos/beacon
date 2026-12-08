@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e5b14b4d
+sourceHash: sha256-b1e2c075
 ---
 # 在本机试一试
 
@@ -82,7 +82,7 @@ localhost 上的明文 http 在这里没有问题。控制台的 cookie 是 `Sec
 Beacon 现在有什么在告警？
 ```
 
-Agent 会调用 `list_monitors`，用它返回的结果回答。没有 firing 的告警：演示服务正常，检测点在汇报。
+Agent 会调用 `list_monitors`，用它返回的结果回答。没有 firing 的告警：演示服务正常，检测点都在汇报。
 
 这就是 Agent 平时的视角。凌晨三点问同一句话，答案就是你马上要制造的那条告警。
 
@@ -104,9 +104,9 @@ demo-web 宕了。用 Beacon：取证据，通过 SSH 通道在机器上修复�
 
 你会看到 Agent 走完 Beacon 存在的那个闭环：
 
-1. `get_alert` 返回告警和检测点的结果：位置 `edge-1`、原因 `connect`、连接被拒。Agent 先留下第一条备注。
+1. `get_alert` 返回告警和检测点的结果：位置 `edge-1` 和 `beacon`（Beacon 自身）、原因 `connect`、连接被拒。Agent 先留下第一条备注。
 2. 在机器 `demo` 上 `run_command`，发现网页服务停了，用 `start-web` 把它拉起来。这次连接用的是一张五分钟有效的证书，Agent 从头到尾不持有密钥。
-3. `probe_now` 让检测点立刻复测目标。结果是成功。
+3. `probe_now` 让各检测点立刻复测目标。结果是成功。
 4. `add_note` 留下哪里坏了、Agent 做了什么，以及没有人需要接着处理。
 
 ## 看它恢复，回放 Agent 做过的事 {#replay}
@@ -132,7 +132,7 @@ docker compose down -v
 
 ## 检查一下 {#check}
 
-- 建账号的链接打开的是 **Set Beacon up**。控制台总览显示一个检测点在汇报。
+- 建账号的链接打开的是 **Set Beacon up**。控制台总览显示两个检测点在汇报：`edge-1`，以及 Beacon 从自身检查用的 `beacon`。
 - Claude Code 的 `/mcp` 里 `beacon` 是已连接。Agent 用 Beacon 自己的摘要回答了告警问题。
 - `stop-web` 之后大约一分钟内出现告警。Agent 修复后，告警组经检测点确认恢复。
 

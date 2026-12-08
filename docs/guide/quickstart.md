@@ -79,7 +79,7 @@ In Claude Code:
 What is alerting on Beacon right now?
 ```
 
-The agent calls `list_monitors` and answers with what it returns. Nothing is firing: the demo service is up and the probe location is reporting.
+The agent calls `list_monitors` and answers with what it returns. Nothing is firing: the demo service is up and the probe locations are reporting.
 
 This is the agent's normal view. The same question works at 3 a.m., and then the answer is the alert you are about to make.
 
@@ -101,9 +101,9 @@ demo-web is down. Use Beacon: get the evidence, repair the service on the machin
 
 You will see the agent work the loop Beacon exists for:
 
-1. `get_alert` returns the alert with the probe's result: location `edge-1`, reason `connect`, connection refused. The agent leaves a first note.
+1. `get_alert` returns the alert with the probes' results: locations `edge-1` and `beacon` (Beacon's own), reason `connect`, connection refused. The agent leaves a first note.
 2. `run_command` on the machine `demo` finds the web server down, and starts it again with `start-web`. The connection uses a five-minute certificate, and the agent never holds a key.
-3. `probe_now` makes the location probe the target again at once. The result comes back a success.
+3. `probe_now` makes the locations probe the target again at once. The result comes back a success.
 4. `add_note` leaves what was wrong, what the agent did, and that nothing remains for a person.
 
 ## Watch it recover, and replay what the agent did {#replay}
@@ -129,7 +129,7 @@ This removes the containers, the volumes (Beacon's database, the metrics, the re
 
 ## Check yourself {#check}
 
-- The setup link opened **Set Beacon up**. The console's overview shows one probe location reporting.
+- The setup link opened **Set Beacon up**. The console's overview shows two probe locations reporting: `edge-1`, and `beacon`, from which Beacon checks itself.
 - `/mcp` in Claude Code lists `beacon` as connected. The agent answered the alerting question with Beacon's own summary.
 - After `stop-web`, the alert appeared within about a minute. After the agent's repair, the group was resolved with the probes' agreement.
 

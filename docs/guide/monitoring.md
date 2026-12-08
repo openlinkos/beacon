@@ -6,7 +6,7 @@ A monitor is the one thing you add and edit: what to check, how often, from wher
 
 **You need:**
 
-- A centre with at least one probe location reporting. To add one, see [Probe locations](../self-hosting/probes.md).
+- A centre with at least one probe location reporting. A new install checks from itself ([Beacon's own location](../self-hosting/probes.md#beacons-own-location)); to add more, see [Probe locations](../self-hosting/probes.md).
 - A console account or credential with `config:write`. Reads take `status:read`.
 
 The reference deployment runs commands as `docker exec beacon beacon …`.
@@ -262,7 +262,7 @@ A probe skips the monitors it cannot check, and reports nothing for them. Probes
 
 ## Add a probe location {#locations}
 
-A location is one machine running `beacon-probe agent`. Add it to the catalogue first, then install the probe there. Enrolling an id that the catalogue lacks fails.
+A location is one machine running `beacon-probe agent`. Add it to the catalogue first, then install the probe there. Enrolling an id that the catalogue lacks fails. Beacon's own location, `beacon`, is not added this way: it runs in Beacon, and **Settings › Checks from Beacon** turns it on and names it ([Beacon's own location](../self-hosting/probes.md#beacons-own-location)).
 
 ```bash
 curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \

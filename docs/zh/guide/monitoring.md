@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-241b534f
+sourceHash: sha256-b920c7ff
 ---
 
 # 检测一个服务
@@ -10,7 +10,7 @@ sourceHash: sha256-241b534f
 
 **你需要：**
 
-- 一个至少有一个检测点在上报的中心。添加检测点见[检测点](../self-hosting/probes.md)。
+- 一个至少有一个检测点在上报的中心。新安装会从自身检查（[Beacon 自身的检测点](../self-hosting/probes.md#beacons-own-location)）；要添加更多，见[检测点](../self-hosting/probes.md)。
 - 一个有 `config:write` 的控制台账号或凭据。读取需要 `status:read`。
 
 参考部署里命令都通过 `docker exec beacon beacon …` 执行。
@@ -266,7 +266,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 
 ## 添加检测点 {#locations}
 
-一个检测点就是一台运行 `beacon-probe agent` 的机器。先把它加进目录，再到那台机器上安装检测程序。登记一个目录里没有的 id 会失败。
+一个检测点就是一台运行 `beacon-probe agent` 的机器。先把它加进目录，再到那台机器上安装检测程序。登记一个目录里没有的 id 会失败。Beacon 自身的检测点 `beacon` 不用这样添加：它在 Beacon 里运行，由**设置 › 从 Beacon 自身检查**开关和命名（[Beacon 自身的检测点](../self-hosting/probes.md#beacons-own-location)）。
 
 ```bash
 curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \

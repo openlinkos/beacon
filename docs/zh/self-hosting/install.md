@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4b956851
+sourceHash: sha256-29e85154
 ---
 
 # 装在服务器上
@@ -7,7 +7,7 @@ sourceHash: sha256-4b956851
 这篇指南带你从一台空的 Linux 机器开始，装好 Beacon 里住在服务器上的那些部分。做完之后：
 
 - 中心跑在一台机器上，你是它的所有者；
-- 两个检测点在检测你的服务；
+- 中心自身和一个放在用户附近的检测点在检测你的服务；
 - 已预览并发布了要向用户展示的服务；
 - 已登记一台机器，你能回放个人 SSH 会话和 Agent 会话；
 - 演练告警送达你的测试群，你能打开并认领同一条告警。
@@ -20,7 +20,7 @@ sourceHash: sha256-4b956851
 | --- | --- |
 | [0. 需要准备什么](#0-what-you-need) | 准备机器、域名、测试群和 Agent 工作站 |
 | [1. 安装中心](#1-install-the-centre) | 3 分钟，其中脚本运行 1 到 2 分钟 |
-| [2. 第一个检测点](#2-the-first-probe) | 两个检测点共 5 分钟 |
+| [2. 第一个检测点](#2-the-first-probe) | 3 分钟 |
 | [3. 第一台机器](#3-the-first-machine) | 4 分钟 |
 | [4. 首个账号、公开状态和 Agent](#4-the-first-agent) | 接入客户端约 5 分钟，首个监控需再等一个检测周期 |
 | [5. 测试群、唤醒 Agent 和恢复](#5-the-first-drill) | 预留接收端和钩子配置时间，之后演练约 10 分钟 |
@@ -32,7 +32,7 @@ sourceHash: sha256-4b956851
 先说三个词：
 
 - **中心**是运行 Beacon 的那台机器。
-- **检测点**是放在用户附近的一台小机器。上面运行 `beacon-probe`，每分钟检测一次你的服务，把结果发给中心。
+- **检测点**是每分钟检测一次你的服务的地方：中心自身，以及放在用户附近、运行 `beacon-probe` 的小机器，它们把结果发给中心。
 - **机器**指 Agent 可以通过 Beacon 登录、干活的服务器。
 
 需要准备：
@@ -43,7 +43,7 @@ sourceHash: sha256-4b956851
   - 一个给机器用：`metrics.example.com`，检测点上报数据的网关。
 - **开放的端口**。80 和 443 端口要能从公网访问，申请证书和日常访问都要用。17002 端口要能从 Agent 所在的地方访问。
 - **一个邮箱地址**，Let's Encrypt 会往这里发证书相关的通知。必须是真实地址：安装脚本不接受 `example.com` 的邮箱。
-- **一台小机器做第一个检测点**：任何带 systemd 的 Linux，x86_64 或 arm64，有 64 MB 空闲内存即可。最好是放在用户所在地区的 VPS。第二个检测点可以直接用中心。
+- **一台小机器做检测点**：任何带 systemd 的 Linux，x86_64 或 arm64，有 64 MB 空闲内存即可。最好是放在用户所在地区的 VPS。中心自身就是另一个检测点。
 - **一台给 Agent 干活的机器**，中心能连到它的 SSH 端口。用检测点那台也可以。
 - **一个 Agent**，装在工作站上，工作站要有浏览器，用来给它登录（[第 4 步](#4-the-first-agent)）。要自动唤醒 Agent，请准备一个中心可访问的接收器，并确保 Agent 的命令行程序能以接收器的 Linux 账户运行。同机示例使用 `curl`、`sha256sum` 和 `openssl`。
 - **人工通知的测试目的地**，之后作为[通知渠道](../guide/monitoring.md#channels)添加：Slack 传入 Webhook、Telegram 机器人，或接收带签名 JSON Webhook 并转发到测试群的接收端。使用飞书或 Lark 应用时，请提前安排把机器人加进群，并让应用的版本和回调订阅通过审批。
@@ -103,7 +103,7 @@ curl https://status.example.com/healthz          # ok
 curl https://metrics.example.com/api/v1/targets  # {"code":"auth.required",…}：没带令牌就被拒绝，这是对的
 ```
 
-然后在浏览器里打开 `https://status.example.com/`。看到的是 `catalog/status_pages.yaml` 里的示例状态页，检测点上报数据之前，它显示 **No data yet**。
+然后在浏览器里打开 `https://status.example.com/`。看到的是 `catalog/status_pages.yaml` 里的示例状态页，第一批检测结果到来之前（一分钟内），它显示 **No data yet**。
 
 现在还不会通知任何人。没有通知渠道或聊天工具时，告警只记录下来，在 API、MCP 和控制台里能看到。接下来几步用这些就够了。
 
@@ -116,11 +116,13 @@ curl https://metrics.example.com/api/v1/targets  # {"code":"auth.required",…}�
 
 ## 2. 第一个检测点 {#2-the-first-probe}
 
-两个检测点共 5 分钟。
+3 分钟。
 
-Beacon 靠多个检测点的一致判断，来区分真正的故障和偶尔的抖动。只有一个检测点有数据时，它检测失败就够了。有多个时，至少两个检测点检测失败，并且失败的至少占有数据的检测点的一半，才算监控宕机。所以第一个检测点带来数据和告警，第二个检测点让单个检测点的网络问题不会惊动任何人。
+Beacon 靠多个检测点的一致判断，来区分真正的故障和偶尔的抖动。只有一个检测点有数据时，它检测失败就够了。有多个时，至少两个检测点检测失败，并且失败的至少占有数据的检测点的一半，才算监控宕机。
 
-**登记第一个检测点**。目录里已经有一个检测点 `edge-1`。目录就是 `catalog/locations.yaml`，在首次启动时导入 Beacon 的数据库。在中心上登记这个检测点，把只打印一次的令牌保存到权限受限的临时文件。
+**中心已经在从自身检查了**。新安装自带一个检测点 `beacon`，从第一分钟起就从中心的网络检测每个监控，什么都不用装（[Beacon 自身的检测点](probes.md#beacons-own-location)）。再放一个在用户附近的检测点，就有了第二个视角，某个网络出问题时不会惊动任何人。
+
+**登记检测点**。目录里有一个要安装的检测点 `edge-1`。目录就是 `catalog/locations.yaml`，在首次启动时导入 Beacon 的数据库。在中心上登记这个检测点，把只打印一次的令牌保存到权限受限的临时文件。
 
 ```bash
 edge_1_token=$(mktemp)
@@ -144,37 +146,9 @@ the gateway at https://metrics.example.com accepted the first push; the location
 
 确认首次推送成功后，删除中心上的临时文件和传到检测点的副本。检测程序使用已安装在 `/etc/beacon-probe/token` 的令牌。
 
-从此这个检测点按每个监控自己的间隔，检测网关交给它的监控。以后改检测内容，都不用再动检测点。
+从此两个检测点按每个监控自己的间隔，检测网关交给它们的监控。以后改检测内容，都不用再动检测点。
 
-**添加第二个检测点**。可以使用中心或另一台小机器。systemd 安装脚本在每台主机上安装一个检测程序。在中心运行 `sudoedit /opt/beacon/catalog/locations.yaml`，在 `edge-1` 下添加：
-
-```yaml
-  - id: edge-2
-    name: Germany - Frankfurt      # 公开显示：写地点和网络，不写厂商
-    region: overseas
-    network: BGP
-```
-
-**导入文件，登记新检测点**。把文件导入 Beacon：先预演一遍看会改什么，再正式导入。然后登记新的检测点：
-
-```bash
-docker exec beacon beacon config import /etc/beacon -dry-run
-docker exec beacon beacon config import /etc/beacon -note "second probe location"
-edge_2_token=$(mktemp)
-docker exec beacon beacon enroll probe edge-2 > "$edge_2_token"
-```
-
-预演应该在 `would change 1 items (nothing changed):` 下面列出一行 `+ location edge-2`。正式导入则在 `version 2: import of 1 items` 下面列出同样一行。
-
-**安装第二个检测程序**。如果使用另一台机器，将 `probe/` 目录传过去，并把第二个令牌存为 `edge-2.token`。使用前面的 HTTPS 安装命令，令牌参数换成该文件。如果装在中心本机，就在同一个终端用回环地址安装。
-
-```bash
-sudo sh probe/install.sh -gateway http://127.0.0.1:17006 -token-file "$edge_2_token"
-```
-
-确认第二个检测点推送成功后，删除临时令牌文件和传过去的副本。
-
-导入会用文件替换目录和监控。请先完成这次导入，再添加下文的监控和公开组件。以后导入前，先用 `-dry-run` 检查是否会覆盖文件中没有的控制台、API 或 MCP 修改。
+更多检测点照此添加：先放进目录，再登记、安装检测程序（[检测点位置](probes.md)）。Beacon 自身的检测点是一项设置，不在文件里，所以导入文件不会动它。
 
 - 两种修改配置的方式，以及怎样让它们保持一致，见[检测一个服务](../guide/monitoring.md)。
 - 检测点放在哪里、机器需要什么、安装不顺利时怎么办，见[检测点位置](probes.md)。
@@ -220,7 +194,7 @@ On the machine, as root, if not done yet (Beacon's certificates are trusted for 
 
 ### 选择对用户公开的服务 {#choose-what-users-see}
 
-1. 在**监控**中添加一个 HTTP 监控。填写名字和两个检测点均可访问的正常 HTTP 或 HTTPS 端点，从所有检测点检测，再保存。一个检测间隔之后，它的页面会显示每个检测点的结果。各项设置见[添加监控](../guide/monitoring.md#add-an-http-monitor)。
+1. 在**监控**中添加一个 HTTP 监控。填写名字和中心与检测点机器都能访问的正常 HTTP 或 HTTPS 端点，从所有检测点检测，再保存。一个检测间隔之后，它的页面会显示每个检测点的结果。各项设置见[添加监控](../guide/monitoring.md#add-an-http-monitor)。
 2. 在**状态页**中打开现有的 `status` 页面，为刚添加的监控添加一个组件，公开标题如 `API`。核对将公开的事件进展和维护公告。
 3. 保存，然后在未登录的浏览器里打开 `https://status.example.com/status`，核对新组件。移除不需要的示例组件。至少保留一个组件，别将 `drill` 加入页面。这些操作会更新[公开状态页](../guide/status-pages.md)，检测点仍会继续检测这个监控。
 
@@ -356,7 +330,7 @@ sudo -u beacon-oncall -H env \
 
 ## 不用 Docker {#without-docker}
 
-上面的参考部署是运行中心的正式方式。不过 Beacon 只是一个二进制文件，所以不用 Docker 也能跑：在工作站上试用，或交给你自己的服务管理器。你要自己运行 compose 文件本来会运行的东西：VictoriaMetrics、Beacon、规则引擎和一个检测点。
+上面的参考部署是运行中心的正式方式。不过 Beacon 只是一个二进制文件，所以不用 Docker 也能跑：在工作站上试用，或交给你自己的服务管理器。你要自己运行 compose 文件本来会运行的东西：VictoriaMetrics、Beacon 和规则引擎。Beacon 会从自身检查，所以要不要在别处放检测点由你决定。
 
 发布版附带 Linux（x86_64 和 arm64）上的 `beacon`、`beacon-probe` 和 `beacon-oncall`，以及 `SHA256SUMS`。在其他系统上（比如 macOS），用 Go 和 Node.js 从代码仓库构建：先 `sh scripts/build-workspace.sh`，再 `go build ./cmd/beacon ./cmd/beacon-probe`（[CONTRIBUTING.md](https://github.com/openlinkos/beacon/blob/main/CONTRIBUTING.md#build-and-test)）。
 
@@ -388,10 +362,10 @@ sudo -u beacon-oncall -H env \
      -evaluationInterval=30s -rule.resendDelay=30s -disableAlertgroupLabel -external.url=http://localhost:17001
    ```
 
-5. **添加检测点。** 在控制台打开**检测点**，选**添加检测点**，再在它的抽屉里选**签发令牌**。把令牌存进文件，用它启动检测程序。第一批结果到达时，它会记一条 `the gateway accepted the results`。
+5. **也从别处检查**（可选）。Beacon 从一开始就以自身的检测点 `beacon` 检测每个监控。要多一个地方，在控制台打开**检测点**，选**添加检测点**，再在它的抽屉里选**签发令牌**。在那台机器上把令牌存进文件，用它启动检测程序，并给出 Beacon 给机器用的地址（为此用 `-gateway-listen :17006` 启动 `beacon serve`，让它们连得上）。第一批结果到达时，它会记一条 `the gateway accepted the results`。
 
    ```bash
-   beacon-probe agent -gateway http://127.0.0.1:17006 -token-file probe.token -state ./probe-state
+   beacon-probe agent -gateway http://centre.example.com:17006 -token-file probe.token -state ./probe-state
    ```
 
 之后从[第 4 步](#4-the-first-agent)接着做：添加监控项和状态页，再添加机器（[给 Agent 一台机器](../guide/machines.md)）。
