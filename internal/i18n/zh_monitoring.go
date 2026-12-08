@@ -979,7 +979,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"No monitor is in the group yet. Choose the group under Group in a monitor’s form.": "组内还没有监控项。在监控项的表单里，把“分组”选为这个组。",
 
 	// A probe location's drawer: its region, and how its probe starts with the token just made.
-	"Mainland is mainland China, overseas anywhere else: Beacon tells a path across the border from an outage.": "大陆指中国大陆，海外指其他任何地方：Beacon 借此区分跨境线路问题和真正的故障。",
-	"Shown once. Save it in a file on the location's machine, and start the probe there with it:":              "只显示一次。把它存进检测点机器上的一个文件，再在那里用它启动检测程序：",
+	"Mainland is mainland China, overseas anywhere else: Beacon tells a path across the border from an outage.":                                                                                                                               "大陆指中国大陆，海外指其他任何地方：Beacon 借此区分跨境线路问题和真正的故障。",
+	"Shown once. Save it in a file on the location's machine, and start the probe there with it:":                                                                                                                                             "只显示一次。把它存进检测点机器上的一个文件，再在那里用它启动检测程序：",
 	"GATEWAY is Beacon's address for machines: its port 17006, or the host name for machines behind your proxy. On Linux with systemd, probe/install.sh of the reference deployment installs the probe as a service with the same two flags.": "GATEWAY 是 Beacon 给机器用的地址：它的 17006 端口，或你的反向代理后面给机器用的主机名。在带 systemd 的 Linux 上，参考部署里的 probe/install.sh 用同样两个参数把检测程序装成服务。",
 }
