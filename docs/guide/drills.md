@@ -36,7 +36,14 @@ Starting a drill and ending it are both change events. So the alert's evidence s
 
 ### Recognise a verified exercise {#recognise-a-verified-exercise}
 
-To record an exercise in incident history, set `gateway.exercise_target` to the HTTPS URL of Beacon's own `/drill/healthz` used by the `drill` monitor. The console's settings form does not show it: an owner sets it with `PATCH /api/v1/settings/storage`, the `if_version` that `GET /api/v1/settings/storage` answers, and `{"settings": {"gateway": {"exercise_target": "https://status.example.com/drill/healthz"}}}`. Use a Beacon release with exercise receipts on each location that checks it, and the reference `ServiceDown` rule with its `beacon_rule_active_at` annotation. Beacon verifies the deliberately failed responses at the rule's first failing quorum, using observations submitted by the enrolled locations and the raw samples in the rule window. When that evidence agrees, the episode's outcome carries `origin: exercise` and the exercise run (`exercise_run`), in `GET /api/v1/alerts/{id}` and in the history of `GET /api/v1/alerts?state=resolved`. `beacon drill status` lists the locations whose deliberate responses were verified.
+To record an exercise in incident history, set `gateway.exercise_target` to the HTTPS URL of Beacon's own `/drill/healthz` used by the `drill` monitor. The console's settings form does not show it. An owner sets it with `PATCH /api/v1/settings/storage`, the `if_version` that `GET /api/v1/settings/storage` answers, and `{"settings": {"gateway": {"exercise_target": "https://status.example.com/drill/healthz"}}}`.
+
+You also need:
+
+- a Beacon release with exercise receipts on each location that checks it;
+- the reference `ServiceDown` rule with its `beacon_rule_active_at` annotation.
+
+Beacon verifies the deliberately failed responses at the rule's first failing quorum, using observations submitted by the enrolled locations and the raw samples in the rule window. When that evidence agrees, the episode's outcome carries `origin: exercise` and the exercise run (`exercise_run`), in `GET /api/v1/alerts/{id}` and in the history of `GET /api/v1/alerts?state=resolved`. `beacon drill status` lists the locations whose deliberate responses were verified.
 
 Ordinary endpoint failures, older probe versions, mismatched samples and missing evidence can leave the origin unknown. The origin describes the recorded first quorum. Use the episode timeline to review later failures and what restored the service.
 
@@ -80,7 +87,14 @@ For timed pushes and a two-person handover, follow [Verify phone delivery and ha
 
 ## Verify phone delivery and handover {#verify-phone-delivery-and-handover}
 
-An owner prepares a separate Beacon test instance with two reporting locations and a `public_url` reachable from the test phone. Use only test destinations and credentials, [invite](people.md#invite-people) two people with the `oncall` role, and scope the test hook with `service: '^drill$'`. For a phone-only drill, set **Critical alerts go to** to **Nobody (channels only)** in **Settings › Alerting** (`escalation.critical.channel: none`), and configure the phone route and its delay in the same section. This example uses a test [Bark endpoint](../reference/config.md#pushover-bark-and-healthchecksio) as **Bark device URL**, with **Notify phones with Bark after** set to `20s`. With the REST API, as an owner:
+An owner prepares a separate Beacon test instance with two reporting locations and a `public_url` reachable from the test phone. Then:
+
+- Use only test destinations and credentials.
+- [Invite](people.md#invite-people) two people with the `oncall` role.
+- Scope the test hook with `service: '^drill$'`.
+- For a phone-only drill, set **Critical alerts go to** to **Nobody (channels only)** in **Settings › Alerting** (`escalation.critical.channel: none`). Configure the phone route and its delay in the same section.
+
+This example uses a test [Bark endpoint](../reference/config.md#pushover-bark-and-healthchecksio) as **Bark device URL**, with **Notify phones with Bark after** set to `20s`. With the REST API, as an owner:
 
 ```bash
 curl -X PATCH https://status.example.com/api/v1/settings/alerting \
@@ -93,13 +107,30 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
 
 `if_version` is the version `GET /api/v1/settings/alerting` answers. The change applies at once, with nothing to restart. Confirm the initial route and the phone delay in **Settings › Alerting**, or in the `escalation` that `GET /api/v1/settings/alerting` answers.
 
-1. **Find the initial incident.** Start with a healthy drill and a test hook that accepts the request (for example, HTTP 202) without acting. Allow enough time for the rules and the longest phone delay. For a 15-minute delay, run `docker exec beacon beacon drill fail 30m`. Within about five minutes, look for the critical `ServiceDown` for `drill` in **Alerts**, or open the notification if a test chat is also configured. Record the alert ID and start time, and check the timeline for hook acceptance. To rehearse a failure after the hook accepts the request, use a harness [with execution reporting](../integrations/headless.md#report-programme-execution) and a test programme that exits with a nonzero code. Check for both hook acceptance and the failed execution result.
-2. **Wait for the scheduled push.** Leave the incident firing and unacknowledged until the expected pushes arrive. Record the provider acceptance in the timeline and, when testing with a phone, the time the notification appeared on the device. Sign in from the Pushover or Bark link and compare the alert ID and start time. A test receiver returning `2xx` verifies Beacon's submission and the incident link. A phone delivery passes when the intended device displays the notification while the incident is still firing.
-3. **Hand over and verify recovery.** The first person acknowledges (**Acknowledge** on the alert page, or **Acknowledge with note** on a Feishu card) and adds a note with what they saw and what still needs checking. The second person signs in separately, opens the same alert, checks the first person's note and the location failures, then selects **Take over the alert** and leaves a **Handover note**. The timeline should show both names and notes, and the second acknowledgement should name the first person as the one it took over from. Run `docker exec beacon beacon drill off`, use **Check again**, and check that the probes and incident show recovery. If you configured a chat route, check recovery there as well.
+1. **Find the initial incident.** Start with a healthy drill and a test hook that accepts the request (for example, HTTP 202) without acting. Allow enough time for the rules and the longest phone delay: for a 15-minute delay, run `docker exec beacon beacon drill fail 30m`.
+
+   Within about five minutes, look for the critical `ServiceDown` for `drill` in **Alerts**, or open the notification if a test chat is also configured. Record the alert ID and start time, and check the timeline for hook acceptance.
+
+   To rehearse a failure after the hook accepts the request, use a harness [with execution reporting](../integrations/headless.md#report-programme-execution) and a test programme that exits with a nonzero code. Check for both hook acceptance and the failed execution result.
+2. **Wait for the scheduled push.** Leave the incident firing and unacknowledged until the expected pushes arrive. Record the provider acceptance in the timeline and, when testing with a phone, the time the notification appeared on the device.
+
+   Sign in from the Pushover or Bark link and compare the alert ID and start time. A test receiver returning `2xx` verifies Beacon's submission and the incident link. A phone delivery passes when the intended device displays the notification while the incident is still firing.
+3. **Hand over and verify recovery.** The first person acknowledges (**Acknowledge** on the alert page, or **Acknowledge with note** on a Feishu card) and adds a note with what they saw and what still needs checking.
+
+   The second person signs in separately and opens the same alert. They check the first person's note and the location failures, then select **Take over the alert** and leaves a **Handover note**. The timeline should show both names and notes, and the second acknowledgement should name the first person as the one it took over from.
+
+   Run `docker exec beacon beacon drill off`, use **Check again**, and check that the probes and incident show recovery. If you configured a chat route, check recovery there as well.
 
 ### Verify Feishu fallback {#verify-feishu-fallback}
 
-Use a separate run with the test [Feishu app and custom group bot](../integrations/feishu.md) configured. After recovery, remove the test app from the test group and keep its custom bot. Confirm the critical route is still `app` and repeat the drill. Check for the failed app submission in the timeline and the fallback message in the group. An immediate Pushover submission from this failure is fallback and has its own timeline entry. Follow the bot's link, sign in, and check that the alert's start time belongs to this run. End the drill and restore the test app. To check a hook rejecting the wake itself, run a separate drill with the test app in place and the test hook returning HTTP 503. Check the failed attempt and human delivery.
+Use a separate run with the test [Feishu app and custom group bot](../integrations/feishu.md) configured.
+
+1. **Take the app out.** After recovery, remove the test app from the test group and keep its custom bot. Confirm the critical route is still `app` and repeat the drill.
+2. **Check the fallback.** Look for the failed app submission in the timeline and the fallback message in the group. An immediate Pushover submission from this failure is fallback and has its own timeline entry.
+3. **Follow the bot's link**, sign in, and check that the alert's start time belongs to this run.
+4. **End the drill** and restore the test app.
+
+To check a hook rejecting the wake itself, run a separate drill with the test app in place and the test hook returning HTTP 503. Check the failed attempt and human delivery.
 
 ## Check it
 
