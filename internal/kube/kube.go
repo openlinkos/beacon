@@ -233,20 +233,7 @@ func manager(p store.Principal) bool { return p.Has("machines:write") && p.IsAll
 // name given: only beacon on the host adds one there (the dialer checks the address reached too).
 func localServer(server string) bool {
 	u, err := store.CheckClusterServer(server)
-	if err != nil {
-		return false
-	}
-	h := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
-		return true
-	}
-	ip, err := netip.ParseAddr(h)
-	return err == nil && localIP(ip)
-}
-
-func localIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	return ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.Is4() && ip.As4()[0] == 0
+	return err == nil && sshgate.LocalHost(u.Hostname())
 }
 
 // ---- clusters as the API shows them

@@ -135,9 +135,8 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .vault-item-icon {
   flex: none; display: inline-flex; align-items: center; justify-content: center;
   border-radius: var(--radius-md); background: var(--surface-hover); color: var(--muted); font-weight: 650;
+  width: 34px; height: 34px; font-size: 14px;
 }
-.vault-icon-md { width: 34px; height: 34px; font-size: 14px; }
-.vault-icon-sm { width: 26px; height: 26px; font-size: 12px; }
 .vault-type-login { background: var(--accent-soft); color: var(--accent); }
 .vault-type-card { background: var(--warning-soft); color: var(--warning); }
 .vault-type-identity { background: var(--success-soft); color: var(--success); }

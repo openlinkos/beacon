@@ -369,17 +369,7 @@ func (s *scope) wants(kind string) bool { return s.kinds[classOf(kind)] }
 
 // keep reports whether an event's actor and run are those asked for.
 func (s *scope) keep(e Event) bool {
-	return (s.actor == "" || ranBy(e.By, s.actor)) && (s.run == "" || e.Run == s.run)
-}
-
-// ranBy reports whether actor (as the audit log names it) is who: the whole name, or the person or the
-// agent of "person / agent".
-func ranBy(actor, who string) bool {
-	if actor == who {
-		return true
-	}
-	person, agent, ok := strings.Cut(actor, " / ")
-	return ok && (person == who || agent == who)
+	return (s.actor == "" || store.RanBy(e.By, s.actor)) && (s.run == "" || e.Run == s.run)
 }
 
 // TimelineRecords reads a page of the timeline q chooses, as p may see it.
@@ -930,7 +920,7 @@ func (b *Bridge) sessionEvents(s *scope, c cursor, n int) []Event {
 			filter != nil && !filter[r.Machine],
 			s.cluster != "" && r.Cluster != s.cluster,
 			s.database != "" && r.Machine != store.DatabaseTarget(s.database),
-			s.actor != "" && !ranBy(r.Agent, s.actor),
+			s.actor != "" && !store.RanBy(r.Agent, s.actor),
 			s.run != "" && r.Run != s.run:
 			return false
 		}
@@ -1237,7 +1227,7 @@ func (b *Bridge) signInEvents(s *scope, c cursor, n int) []Event {
 	f := events.Filter{From: s.from, To: s.to, Ascending: true, Limit: n, ActorOrPart: s.actor}
 	c.filter(rankSignIn, &f)
 	if s.signIns != "*" {
-		if s.actor != "" && !ranBy(s.signIns, s.actor) {
+		if s.actor != "" && !store.RanBy(s.signIns, s.actor) {
 			return nil
 		}
 		f.Actor, f.ActorOrPart = s.signIns, ""

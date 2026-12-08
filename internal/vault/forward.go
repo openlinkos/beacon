@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -165,7 +166,7 @@ func (s *Service) setForwarders(r *prefsRow, user string, in map[string]*Forward
 		}
 		if f.Domain != nil && *f.Domain != old.Domain {
 			next.Domain = strings.TrimSpace(*f.Domain)
-			changed = append(changed, svc.name+": domain "+cmpOr(next.Domain, "none"))
+			changed = append(changed, svc.name+": domain "+cmp.Or(next.Domain, "none"))
 		}
 		switch {
 		case len(next.Token) == 0:
@@ -373,7 +374,7 @@ func simpleLogin(ctx context.Context, s *Service, f forwarder, req aliasRequest)
 		Email string `json:"email"`
 	}
 	err := s.call(ctx, f, http.MethodPost, address, map[string]string{"Authentication": req.token}, map[string]string{"note": req.description}, &out)
-	return cmpOr(out.Alias, out.Email), err
+	return cmp.Or(out.Alias, out.Email), err
 }
 
 // addy.io: POST /api/v1/aliases with a bearer token, at the person's domain.

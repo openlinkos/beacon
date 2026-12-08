@@ -321,7 +321,7 @@ func (g *Gate) Job(p store.Principal, id string) (store.Job, error) {
 	return j, nil
 }
 
-// JobFilter narrows a list of jobs: State, Actor (RanBy) and Schedule (the runs of one).
+// JobFilter narrows a list of jobs: State, Actor (store.RanBy) and Schedule (the runs of one).
 type JobFilter struct {
 	State, Actor, Schedule string
 	Limit                  int
@@ -339,7 +339,7 @@ func (g *Gate) Jobs(p store.Principal, f JobFilter) ([]store.Job, error) {
 		if rj := g.jobs.get(j.ID); rj != nil {
 			j = g.jobView(rj)
 		}
-		return (f.State == "" || j.State == f.State) && (f.Actor == "" || RanBy(j.Actor, f.Actor)) && (f.Schedule == "" || j.Schedule == f.Schedule) && g.mayJob(p, &j)
+		return (f.State == "" || j.State == f.State) && (f.Actor == "" || store.RanBy(j.Actor, f.Actor)) && (f.Schedule == "" || j.Schedule == f.Schedule) && g.mayJob(p, &j)
 	})
 	for i := range out {
 		if rj := g.jobs.get(out[i].ID); rj != nil {

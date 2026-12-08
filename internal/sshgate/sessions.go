@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
@@ -62,16 +61,6 @@ func (g *Gate) file(t Transcript) error {
 	return writeEvidence(g.d.Files, t.Recording+".json", b)
 }
 
-// RanBy reports whether a session's actor (as the audit log names it) is who: the whole name, or the
-// person or the agent of "person / agent".
-func RanBy(actor, who string) bool {
-	if actor == who {
-		return true
-	}
-	person, agent, ok := strings.Cut(actor, " / ")
-	return ok && (person == who || agent == who)
-}
-
 // SessionFilter narrows a list of sessions. Agent matches who ran them: "person / agent", the agent or
 // the person alone, or a token's name.
 type SessionFilter struct {
@@ -112,7 +101,7 @@ func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) []Sess
 	}
 	rs := g.d.Store.Sessions(min(f.Limit, MaxSessionsListed), func(r store.SessionRecord) bool {
 		live := g.Live(r.ID)
-		return (f.Machine == "" || r.Machine == f.Machine) && (f.Agent == "" || RanBy(r.Agent, f.Agent)) &&
+		return (f.Machine == "" || r.Machine == f.Machine) && (f.Agent == "" || store.RanBy(r.Agent, f.Agent)) &&
 			(f.Kind == "" || r.Kind == f.Kind) && (f.Risk == "" || r.Risk == f.Risk) &&
 			(f.State == "" || f.State == "live" && live || f.State == "ended" && !live) &&
 			(f.From.IsZero() || !r.Started.Before(f.From)) && (f.To.IsZero() || r.Started.Before(f.To)) &&

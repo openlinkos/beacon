@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"cmp"
 	"encoding/csv"
 	"encoding/json"
 	"maps"
@@ -393,15 +394,15 @@ func parseDashlaneCSV(content string) ([]importRecord, []ImportProblem, error) {
 
 // dashlanePayment is a row of payments.csv: a card, or a bank account as a note with its numbers hidden.
 func dashlanePayment(t table, row []string) importRecord {
-	name := cmpOr(t.get(row, "account_name"), t.get(row, "name"))
+	name := cmp.Or(t.get(row, "account_name"), t.get(row, "name"))
 	if t.get(row, "type") != "credit_card" {
-		r := newRecord(TypeNote, cmpOr(name, t.get(row, "issuing_bank")))
+		r := newRecord(TypeNote, cmp.Or(name, t.get(row, "issuing_bank")))
 		r.field("Account holder", t.get(row, "account_holder"), false)
 		r.field("Account number", t.get(row, "account_number"), true)
 		r.field("Routing number", t.get(row, "routing_number"), true)
 		r.field("Bank", t.get(row, "issuing_bank"), false)
 		r.field("Country", t.get(row, "country"), false)
-		r.in.Notes = ptr(cmpOr(str(r.in.Notes), t.get(row, "note")))
+		r.in.Notes = ptr(cmp.Or(str(r.in.Notes), t.get(row, "note")))
 		return r
 	}
 	r := newRecord(TypeCard, name)
@@ -415,7 +416,7 @@ func dashlanePayment(t table, row []string) importRecord {
 // identity with its number where Beacon keeps that kind.
 func dashlaneID(t table, row []string) importRecord {
 	kind, number := t.get(row, "type"), t.get(row, "number")
-	r := newRecord(TypeIdentity, cmpOr(t.get(row, "name"), kind))
+	r := newRecord(TypeIdentity, cmp.Or(t.get(row, "name"), kind))
 	first, middle, last := splitName(t.get(row, "name"))
 	id := &Identity{FirstName: ptr(first), MiddleName: ptr(middle), LastName: ptr(last)}
 	switch kind {
@@ -440,7 +441,7 @@ func dashlaneID(t table, row []string) importRecord {
 // identity.
 func dashlanePersonal(t table, row []string) importRecord {
 	full := strings.Join(nonEmpty(t.get(row, "first_name"), t.get(row, "middle_name"), t.get(row, "last_name")), " ")
-	r := newRecord(TypeIdentity, cmpOr(t.get(row, "item_name"), cmpOr(full, t.get(row, "type"))))
+	r := newRecord(TypeIdentity, cmp.Or(t.get(row, "item_name"), cmp.Or(full, t.get(row, "type"))))
 	r.in.Identity = &Identity{Title: ptr(t.get(row, "title")), FirstName: ptr(t.get(row, "first_name")), MiddleName: ptr(t.get(row, "middle_name")),
 		LastName: ptr(t.get(row, "last_name")), Username: ptr(t.get(row, "login")), Email: ptr(t.get(row, "email")), Phone: ptr(t.get(row, "phone_number")),
 		Address1: ptr(t.get(row, "address")), Address2: ptr(strings.Join(nonEmpty(t.get(row, "address_building"), t.get(row, "address_apartment"), t.get(row, "address_floor")), ", ")),
@@ -526,7 +527,7 @@ func parseProton(content string) ([]importRecord, []ImportProblem, error) {
 		case "login", "":
 			username, email := t.get(row, "username"), t.get(row, "email")
 			if !t.has("email") || username == "" { // the oldest exports hold the email in username
-				username, email = cmpOr(username, email), ""
+				username, email = cmp.Or(username, email), ""
 			}
 			r = newLogin(name, username, t.get(row, "password"), t.get(row, "totp"))
 			var modes []struct {
@@ -574,7 +575,7 @@ func parseProton(content string) ([]importRecord, []ImportProblem, error) {
 				first, middle, last = splitName(x.FullName)
 			}
 			r.in.Identity = &Identity{FirstName: ptr(first), MiddleName: ptr(middle), LastName: ptr(last), Email: ptr(x.Email),
-				Phone: ptr(x.PhoneNumber), Company: ptr(cmpOr(x.Organization, x.Company)), Address1: ptr(x.StreetAddress),
+				Phone: ptr(x.PhoneNumber), Company: ptr(cmp.Or(x.Organization, x.Company)), Address1: ptr(x.StreetAddress),
 				PostalCode: ptr(x.ZipOrPostalCode), City: ptr(x.City), State: ptr(x.StateOrProvince), Country: ptr(x.CountryOrRegion),
 				SSN: ptr(x.SocialSecurityNumber), PassportNumber: ptr(x.PassportNumber), LicenseNumber: ptr(x.LicenseNumber)}
 			r.in.Notes = ptr(x.Note)
@@ -682,7 +683,7 @@ func parseProtonJSON(content string) ([]importRecord, []ImportProblem, error) {
 			var r importRecord
 			switch it.Data.Type {
 			case "login":
-				username, email := cmpOr(c.ItemUsername, c.Username), c.ItemEmail
+				username, email := cmp.Or(c.ItemUsername, c.Username), c.ItemEmail
 				if username == "" {
 					username, email = email, ""
 				}
@@ -700,7 +701,7 @@ func parseProtonJSON(content string) ([]importRecord, []ImportProblem, error) {
 					first, middle, last = splitName(c.FullName)
 				}
 				r.in.Identity = &Identity{FirstName: ptr(first), MiddleName: ptr(middle), LastName: ptr(last), Email: ptr(c.Email),
-					Phone: ptr(c.PhoneNumber), Company: ptr(cmpOr(c.Organization, c.Company)), Address1: ptr(c.StreetAddress),
+					Phone: ptr(c.PhoneNumber), Company: ptr(cmp.Or(c.Organization, c.Company)), Address1: ptr(c.StreetAddress),
 					PostalCode: ptr(c.ZipOrPostalCode), City: ptr(c.City), State: ptr(c.StateOrProvince), Country: ptr(c.CountryOrRegion),
 					SSN: ptr(c.SocialSecurityNumber), PassportNumber: ptr(c.PassportNumber), LicenseNumber: ptr(c.LicenseNumber)}
 			case "sshKey":
@@ -737,13 +738,6 @@ func (r *importRecord) protonField(f protonField) {
 		return
 	}
 	r.field(f.FieldName, f.Data.Content, f.Type == "hidden")
-}
-
-func cmpOr(a, b string) string {
-	if a != "" {
-		return a
-	}
-	return b
 }
 
 // withName is r named after an address's host.

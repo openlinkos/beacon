@@ -341,12 +341,6 @@ function NewJob({ again, onClose, onStarted }: { again?: Job; onClose: () => voi
   )
 }
 
-function size(n: number): string {
-  if (n < 1024) return n + ' B'
-  if (n < 1 << 20) return (n / 1024).toFixed(1) + ' KiB'
-  return (n / (1 << 20)).toFixed(1) + ' MiB'
-}
-
 // SendFile uploads a file once and has Beacon write it to the same path on each machine chosen, over
 // SFTP, as the access rules' upload action allows on each: a job of its own.
 function SendFile({ onClose, onStarted }: { onClose: () => void; onStarted: (j: Job) => void | Promise<void> }) {
@@ -388,7 +382,7 @@ function SendFile({ onClose, onStarted }: { onClose: () => void; onStarted: (j: 
         <button type="submit" form="send-file" className="button primary" disabled={busy || !file || !target.startsWith('/') || (picked.length === 0 && !group)}><Icon name="upload" size="xs" /><span>{t('Send')}</span></button>
       </>}>
       <form id="send-file" className="ws-form" onSubmit={send}>
-        <Field label={t('File')} htmlFor="sf-file" help={file ? t('{size}; at most 64 MiB.', { size: size(file.size) }) : t('At most 64 MiB.')}>
+        <Field label={t('File')} htmlFor="sf-file" help={file ? t('{size}; at most 64 MiB.', { size: bytes(file.size) }) : t('At most 64 MiB.')}>
           <input id="sf-file" type="file" onChange={e => setFile(e.target.files?.[0] ?? null)} />
         </Field>
         <Field label={t('Path on each machine')} htmlFor="sf-path" help={t('Absolute. Ending in /, a directory, where the file keeps its name: {path}', { path: where })}>
@@ -436,7 +430,7 @@ function JobDrawer({ id, onClose, onChanged, onRunAgain }: { id: string; onClose
       {job.error && <p className="operation-error">{errorText(job.error)}</p>}
       {j?.file && (
         <dl className="job-file">
-          <dt>{t('File')}</dt><dd><code className="mono-text">{j.file.name}</code> · {size(j.file.size)}</dd>
+          <dt>{t('File')}</dt><dd><code className="mono-text">{j.file.name}</code> · {bytes(j.file.size)}</dd>
           <dt>{t('Path on each machine')}</dt><dd><code className="mono-text">{j.file.path}</code></dd>
           <dt>SHA-256</dt><dd><code className="mono-text">{j.file.sha256}</code></dd>
         </dl>

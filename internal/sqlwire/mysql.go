@@ -404,17 +404,17 @@ type myOK struct {
 // affected, the last insert ID, the status flags, the warnings and the info string.
 func (c *Conn) parseOK(pkt []byte) (myOK, bool) {
 	var ok myOK
-	affected, rest, good := lenenc(pkt[1:])
+	affected, rest, good := MyLenenc(pkt[1:])
 	if !good {
 		return ok, false
 	}
-	if _, rest, good = lenenc(rest); !good || len(rest) < 4 {
+	if _, rest, good = MyLenenc(rest); !good || len(rest) < 4 {
 		return ok, false
 	}
 	ok.affected, ok.status = affected, binary.LittleEndian.Uint16(rest)
 	rest = rest[4:]
 	if c.caps&MyClientSessionTrack != 0 {
-		if n, after, good := lenenc(rest); good && uint64(len(after)) >= n {
+		if n, after, good := MyLenenc(rest); good && uint64(len(after)) >= n {
 			rest = after[:n]
 		} else {
 			rest = nil
@@ -472,7 +472,7 @@ func (c *Conn) myQuery(statement string, lim Limits) (Result, error) {
 // myResultSet reads a result set whose first packet (its column count) is first: the columns'
 // definitions, an EOF, the rows, an EOF (or an ERR). It says whether more results follow.
 func (c *Conn) myResultSet(first []byte, r *Result, lim Limits) (bool, error) {
-	n, rest, ok := lenenc(first)
+	n, rest, ok := MyLenenc(first)
 	if !ok || n == 0 || n > maxColumns || len(rest) != 0 {
 		return false, fmt.Errorf("%w: an unreadable result", ErrProtocol)
 	}
@@ -532,7 +532,7 @@ func myRow(pkt []byte, columns int) ([][]byte, bool) {
 			pkt = pkt[1:]
 			continue
 		}
-		n, rest, ok := lenenc(pkt)
+		n, rest, ok := MyLenenc(pkt)
 		if !ok || uint64(len(rest)) < n {
 			return nil, false
 		}
@@ -548,7 +548,7 @@ func myColumn(pkt []byte) (Column, bool) {
 	var col Column
 	rest := pkt
 	for i := range 6 {
-		n, after, ok := lenenc(rest)
+		n, after, ok := MyLenenc(rest)
 		if !ok || uint64(len(after)) < n {
 			return col, false
 		}
@@ -557,7 +557,7 @@ func myColumn(pkt []byte) (Column, bool) {
 		}
 		rest = after[n:]
 	}
-	if _, after, ok := lenenc(rest); ok && len(after) >= 7 {
+	if _, after, ok := MyLenenc(rest); ok && len(after) >= 7 {
 		col.Type = myTypeName(after[6])
 		return col, true
 	}
@@ -581,8 +581,9 @@ func myTypeName(t byte) string {
 	return "type " + strconv.Itoa(int(t))
 }
 
-// lenenc reads a length-encoded integer: its value, and what follows it.
-func lenenc(b []byte) (uint64, []byte, bool) {
+// MyLenenc reads a MySQL length-encoded integer: its value, and what follows it; false for NULL (0xfb),
+// an error's mark (0xff) or too few bytes.
+func MyLenenc(b []byte) (uint64, []byte, bool) {
 	if len(b) == 0 {
 		return 0, nil, false
 	}

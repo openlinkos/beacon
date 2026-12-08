@@ -155,7 +155,7 @@ func readHello(client io.Reader) (MyHello, error) {
 func skipAuthData(b []byte, caps uint32) ([]byte, bool) {
 	switch {
 	case caps&MyClientPluginAuthLenenc != 0:
-		n, rest, ok := lenenc(b)
+		n, rest, ok := MyLenenc(b)
 		if !ok || uint64(len(rest)) < n {
 			return nil, false
 		}

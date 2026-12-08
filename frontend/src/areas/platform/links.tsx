@@ -8,6 +8,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
+import { roleName } from '../../lib/session'
 import { AuthLayout } from './signin'
 
 type LinkInfo = { kind: 'setup' | 'invite' | 'reset' | 'verify'; role?: string; note?: string; invited_by?: string; user?: string; email?: string; expires: string; tokens?: string[] }
@@ -40,7 +41,6 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
   const [confirmed, setConfirmed] = useState(false)
 
   const heading = { setup: t('Set Beacon up'), join: t('Join Beacon'), reset: t('Choose a new password'), verify: t('Confirm your email address') }[route]
-  const roleName = (role?: string) => ({ viewer: t('Viewer'), oncall: t('On call'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[role ?? ''] ?? role ?? ''
   const roleHelp = (role?: string) => ({
     viewer: t('Sees everything: alerts, machines, sessions and their replays, the configuration, the audit log.'),
     oncall: t('Acts on alerts and reaches machines through the SSH channel.'),
@@ -136,7 +136,7 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
 
   let intro = ''
   if (info.kind === 'setup') intro = t('Make the first account. It is an owner: it invites people, sets their roles and manages every agent.')
-  else if (info.kind === 'invite') intro = t('{by} invites you as {role}: {help}', { by: info.invited_by ?? '', role: roleName(info.role), help: roleHelp(info.role) })
+  else if (info.kind === 'invite') intro = t('{by} invites you as {role}: {help}', { by: info.invited_by ?? '', role: roleName(t, info.role), help: roleHelp(info.role) })
   else intro = t("For {user}. Every console sign-in of this account ends, and so does every OAuth sign-in of its agents. The account's own SSH keys are removed, and what was open with them closes: add a key again afterwards.", { user: info.user ?? '' })
 
   return (

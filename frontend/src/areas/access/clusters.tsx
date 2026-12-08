@@ -6,27 +6,16 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
-import { ApiError, api, apiURL, errorText, useResource } from '../../lib/api'
+import { ApiError, api, apiURL, ensureOK, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
 import { can, useCan, useMe } from '../../lib/session'
-import { DataTable, Drawer, EmptyState, Field, PageHeader, Tag, toast, useConfirm } from '../../ui'
+import { DataTable, Drawer, EmptyState, Field, PageHeader, saveFile, Tag, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
-import { enc } from './types'
+import { enc, labelsOf, labelsText } from './types'
 import type { Cluster, ClusterCheck, KubeRequest, MachineGroup } from './types'
 
 type AuditEntry = { time: string; actor: string; via: string; action: string; target?: string; detail?: string; kube?: KubeRequest }
-
-// labelsText writes labels as k=v, comma-separated, and labelsOf reads them back.
-const labelsText = (l?: Record<string, string>) => Object.entries(l ?? {}).map(([k, v]) => k + '=' + v).join(', ')
-function labelsOf(s: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const part of s.split(',')) {
-    const [k, v] = part.split('=')
-    if (k?.trim() && v?.trim()) out[k.trim()] = v.trim()
-  }
-  return out
-}
 
 export function ClustersPage() {
   const { t } = useI18n()
@@ -166,16 +155,8 @@ function ClusterDrawer({ cluster, editable, onClose, onSaved }: { cluster?: Clus
         setConfirming(false); setPassword(''); setCode('')
       }
       const resp = await fetch(apiURL('/kubernetes/clusters/' + enc(cluster.name) + '/kubeconfig'), { credentials: 'same-origin', headers: { Accept: 'application/yaml' } })
-      if (!resp.ok) {
-        const data: { code?: string; error?: string } = await resp.json().catch(() => ({}))
-        throw new ApiError(resp.status, data.code ?? '', data.error ?? resp.statusText)
-      }
-      const url = URL.createObjectURL(await resp.blob())
-      const a = document.createElement('a')
-      a.href = url
-      a.download = 'beacon-' + cluster.name + '.kubeconfig'
-      a.click()
-      URL.revokeObjectURL(url)
+      await ensureOK(resp)
+      saveFile(await resp.blob(), 'beacon-' + cluster.name + '.kubeconfig')
       toast(t('Kubeconfig downloaded: it holds a credential of yours for this cluster, valid for 12 hours'))
     } catch (err) {
       if (err instanceof ApiError && err.code === 'auth.recent_sign_in') setConfirming(true)

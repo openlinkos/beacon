@@ -47,9 +47,9 @@ func aliasError(why string) error {
 	return fmt.Errorf("%w: %s; one machine has one record (a machine cloned from another's image needs host keys of its own: ssh-keygen -A after removing /etc/ssh/ssh_host_*)", ErrAlias, why)
 }
 
-// localHost reports whether host, a host name or an IP address, is Beacon's own host or its link: a
+// LocalHost reports whether host, a host name or an IP address, is Beacon's own host or its link: a
 // loopback, unspecified or link-local address (0.0.0.0/8 included), localhost or a name under .localhost.
-func localHost(host string) bool {
+func LocalHost(host string) bool {
 	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
 	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
 		return true
@@ -63,9 +63,9 @@ func localIP(ip netip.Addr) bool {
 	return ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.Is4() && ip.As4()[0] == 0
 }
 
-// reachedLocal reports whether the connection Beacon opened to add a machine reached a local address
-// (localHost), whatever name it was given.
-func reachedLocal(nc net.Conn) bool {
+// ReachedLocal reports whether a connection Beacon opened, to a machine or a cluster, reached a local
+// address (LocalHost), whatever name it was given.
+func ReachedLocal(nc net.Conn) bool {
 	a, ok := nc.RemoteAddr().(*net.TCPAddr)
 	if !ok {
 		return false
