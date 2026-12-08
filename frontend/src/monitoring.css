@@ -41,6 +41,16 @@
 .mon-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
 .mon-plain { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
 .mon-plain li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* The overview's first steps: each a link to where it is done, those done ticked. */
+.mon-steps-head { display: flex; align-items: baseline; gap: 8px; }
+.mon-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.mon-steps a { display: flex; align-items: flex-start; gap: 10px; height: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); color: inherit; text-decoration: none; }
+.mon-steps a:hover { border-color: var(--border-strong); background: var(--surface-hover); }
+.mon-steps [data-done] a { color: var(--muted); }
+.mon-steps [data-done] svg { flex: none; color: var(--success); margin-top: 1px; }
+.mon-step-mark { flex: none; width: 16px; height: 16px; margin-top: 2px; border: 1.5px solid var(--border-strong); border-radius: 50%; }
+.mon-step-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mon-step-text small { color: var(--muted); font-size: 12.5px; }
 .mon-alert-title { display: flex; flex-direction: column; min-width: 0; }
 .mon-alert-title strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 .mon-alert-state { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }

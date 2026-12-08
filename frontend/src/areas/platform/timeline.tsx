@@ -61,17 +61,86 @@ export type TimelineQuery = {
 const kindNames: [string, string][] = [
   ['alert', msg('Alerts')], ['note', msg('Notes')], ['change', msg('Changes')], ['monitor', msg('Monitors')], ['session', msg('Sessions')],
   ['command', msg('Commands')], ['sql', msg('SQL statements')], ['file', msg('File transfers')], ['kube', msg('Kubernetes requests')],
-  ['secret', msg('Vault')], ['sign_in', msg('Sign-ins')], ['config', msg('Configuration')],
+  ['secret', msg('Vault')], ['sign_in', msg('Sign-ins')], ['config', msg('Audit log')],
 ]
 
-// What each kind of event is called.
+// What each kind of event is called: an entry of the audit log by its action (auditWords), else this.
 const eventNames: Record<string, string> = {
   started: msg('Started'), resolved: msg('Resolved'), acknowledged: msg('Acknowledged'), note: msg('Note'),
   silenced: msg('Silenced'), silence_ended: msg('Silence ended'), probe_now: msg('Checked again'),
   session: msg('Session'), command: msg('Command'), change: msg('Deployed change'), heartbeat: msg('Heartbeat'),
   agent: msg('Agent woken'), agent_run: msg('Agent run'), notified: msg('People notified'),
   monitor: msg('Monitor'), screenshot: msg('Screenshot'), sql: msg('SQL'), file: msg('File'), kube: msg('Kubernetes'), secret: msg('Vault'),
-  sign_in: msg('Sign-in'), config: msg('Change of settings'), buzzed: msg('Buzzed'), pushover: msg('Pushover'), notification: msg('Notification'),
+  sign_in: msg('Sign-in'), config: msg('Audit entry'), alert: msg('Alert'), buzzed: msg('Buzzed'), pushover: msg('Pushover'), notification: msg('Notification'),
+}
+
+// auditWords say what an entry of the audit log records, by its action, for people; the action itself
+// stays the event's type in the API, for agents and scripts, and the label's title here.
+const auditWords: Record<string, string> = {
+  // people and sign-in
+  console_sign_in: msg('Signed in to the console'), console_sign_out: msg('Signed out of the console'),
+  setup_link: msg('Setup link made'), setup: msg('First owner made'), user_join: msg('Joined with an invitation'),
+  user_invite: msg('Invitation made'), user_invite_withdraw: msg('Invitation withdrawn'),
+  user_reset_link: msg('Password reset link made'), user_reset_withdraw: msg('Password reset link withdrawn'),
+  user_reset: msg('Password reset'), user_password: msg('Password changed'), user_profile: msg('Display name changed'),
+  user_update: msg('Account changed'), user_role: msg('Role changed'), user_enable: msg('Account enabled'),
+  user_disable: msg('Account disabled'), user_delete: msg('Account removed'), user_sessions_end: msg('Console sign-ins ended'),
+  user_email: msg('Email address changed'), user_email_confirm: msg('Email address confirmed'), preferences: msg('Preferences changed'),
+  two_factor_enable: msg('Two-factor sign-in turned on'), two_factor_replace: msg('Authenticator replaced'),
+  two_factor_disable: msg('Two-factor sign-in turned off'), two_factor_recovery_codes: msg('Recovery codes made'),
+  two_factor_email_enable: msg('Email codes turned on'), two_factor_email_disable: msg('Email codes turned off'),
+  two_factor_reset: msg('Second factors reset'), webauthn_add: msg('Passkey added'), webauthn_remove: msg('Passkey removed'),
+  remembered_device_add: msg('Device remembered'), remembered_device_remove: msg('Remembered device forgotten'),
+  extension_connect: msg('Browser extension connected'), extension_disconnect: msg('Browser extension disconnected'),
+  mail_test: msg('Test email sent'), group_create: msg('Group made'), group_delete: msg('Group removed'), group_update: msg('Group changed'),
+  group_member_add: msg('Group member added'), group_member_remove: msg('Group member removed'),
+  // tokens and enrolment
+  create_token: msg('Token made'), revoke_token: msg('Token revoked'), token_renew: msg('Token renewed'), token_claim: msg('Token claimed'),
+  token_machines: msg('Token\'s machines changed'), token_ssh_key_add: msg('SSH key added to a token'), token_ssh_key_remove: msg('SSH key removed from a token'),
+  enroll: msg('Enrolled for the gateway'), enroll_rotate: msg('Enrolled again with a new token'),
+  push_token: msg('Push token made'), push_token_rotate: msg('Push token replaced'),
+  // settings and configuration
+  'settings.update': msg('Settings changed'), config_import: msg('Configuration imported'), config_put: msg('Configuration changed'),
+  config_delete: msg('Configuration item removed'), config_revert: msg('Configuration reverted'), config_migrate: msg('Configuration migrated'),
+  monitor_clear_stats: msg('Monitor\'s statistics cleared'), drill: msg('Drill'), migrate: msg('Database migrated'),
+  // machines and the SSH channel
+  machine_add: msg('Machine added'), machine_remove: msg('Machine removed'), machine_update: msg('Machine changed'),
+  machine_restore: msg('Machine restored'), machine_import: msg('Machines imported'), machine_setup: msg('Machine set up'),
+  machine_host_key: msg('Host key pinned'), machine_host_key_refused: msg('Host key refused'), machine_connector: msg('Connector key set'),
+  machine_ssh_check: msg('SSH checked'), machine_login_set: msg('Device login set'), machine_login_clear: msg('Device login cleared'),
+  machine_group_add: msg('Machine group made'), machine_group_update: msg('Machine group changed'), machine_group_remove: msg('Machine group removed'),
+  account_template_add: msg('Account template made'), account_template_update: msg('Account template changed'),
+  account_template_remove: msg('Account template removed'), account_template_apply: msg('Account template applied'),
+  access_rule_add: msg('Access rule made'), access_rule_update: msg('Access rule changed'), access_rule_remove: msg('Access rule removed'),
+  access_rule_migrate: msg('Access rules migrated'), machine_access_migrate: msg('Machine access migrated'), machine_access_end: msg('Machine access ended'),
+  command_rules_remove: msg('Command rules removed'), ssh_pause: msg('SSH access paused'), ssh_resume: msg('SSH access resumed'),
+  ssh_refused: msg('SSH connection refused'), ssh_share: msg('Session shared'), ssh_share_join: msg('Joined a shared session'),
+  ssh_share_leave: msg('Left a shared session'), ssh_share_remove: msg('Removed from a shared session'), ssh_share_end: msg('Session sharing ended'),
+  ssh_terminate: msg('Session ended'), connection_token_create: msg('Connection token made'), connection_token_revoke: msg('Connection token revoked'),
+  connection_token_use: msg('Connection token used'), ssh_key_add: msg('SSH key added'), ssh_key_remove: msg('SSH key removed'),
+  job_start: msg('Job started'), job_stop: msg('Job stopped'), job_send_file: msg('File sent to machines'),
+  job_schedule_add: msg('Job schedule made'), job_schedule_update: msg('Job schedule changed'), job_schedule_remove: msg('Job schedule removed'),
+  job_schedule_refused: msg('Scheduled job refused'),
+  // databases and clusters
+  database_add: msg('Database added'), database_replace: msg('Database replaced'), database_update: msg('Database changed'),
+  database_remove: msg('Database removed'), database_login_set: msg('Database login set'), database_login_clear: msg('Database login cleared'),
+  database_check: msg('Database checked'), cluster_add: msg('Cluster added'), cluster_replace: msg('Cluster replaced'),
+  cluster_update: msg('Cluster changed'), cluster_remove: msg('Cluster removed'), cluster_check: msg('Cluster checked'),
+  kube_credential_issue: msg('kubeconfig issued'),
+  // alerts, maintenance and notifications
+  ack: msg('Acknowledged'), takeover: msg('Alert taken over'), note: msg('Acknowledged with a note'), silence: msg('Silenced'),
+  expire_silence: msg('Silence ended'), add_note: msg('Note'), probe_now: msg('Checked again'), wake_agent: msg('Agent woken'),
+  report_agent_run: msg('Agent run reported'), notify_people: msg('People notified'), pushover_cancel: msg('Pushover emergency cancelled'),
+  maintenance: msg('Maintenance set'), end_maintenance: msg('Maintenance ended'), timeline_export: msg('Timeline exported'),
+  create_page_link: msg('Share link made'), revoke_page_links: msg('Share links revoked'),
+  channel_add: msg('Notification channel added'), channel_change: msg('Notification channel changed'),
+  channel_remove: msg('Notification channel removed'), channel_test: msg('Notification channel tested'),
+  channel_give_up: msg('Notification given up'), mail_give_up: msg('Email given up'),
+  // agents and apps
+  agent_create: msg('Agent made'), agent_update: msg('Agent changed'), agent_delete: msg('Agent removed'),
+  agent_token: msg('Agent token issued'), agent_hook_test: msg('Agent hook tested'),
+  oauth_allow: msg('App allowed to sign in'), oauth_deny: msg('App sign-in refused'), oauth_revoke: msg('App sign-in revoked'),
+  oauth_token_revoke: msg('App token revoked'), oauth_replay: msg('App sign-in revoked for a reused code'),
 }
 
 // toInput is an RFC 3339 time as a datetime-local input shows it, in the browser's time; fromInput the way back.
@@ -201,14 +270,17 @@ function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => voi
   // A vault event's target is its item's id: the item's name is its text, and the id opens it. What was
   // done to it, and to settings, is the event's type: in words where the vault has them.
   const vaultItem = e.kind === 'secret' && e.target && /^vault\.(item|attachment|passkey)\./.test(e.type ?? '') ? e.target : ''
-  const action = (e.kind === 'secret' || e.kind === 'config') && e.type ? (vaultActionWords[e.type] ? t(vaultActionWords[e.type]) : e.type) : ''
+  // An audit entry is called what it records (auditWords), with its action in the title; one whose action
+  // has no words yet, and the vault's, say their action beside what the entry is.
+  const audited = e.audit !== undefined && e.type && auditWords[e.type] && e.kind !== 'secret' && e.kind !== 'kube'
+  const action = (e.kind === 'secret' || (e.kind === 'config' && !audited)) && e.type ? (vaultActionWords[e.type] ? t(vaultActionWords[e.type]) : e.type) : ''
   const words = shotWords(t, e) || changeWords(t, e)
   return (
     <li className="tl-event" data-kind={e.kind}>
       <time dateTime={e.at} title={format.dateTime(e.at)}>{format.time(e.at)}</time>
       <div className="tl-body">
         <div className="tl-line">
-          <span className="tl-kind">{eventNames[e.kind] ? t(eventNames[e.kind]) : e.kind}</span>
+          <span className="tl-kind" title={audited ? e.type : undefined}>{audited ? t(auditWords[e.type!]) : eventNames[e.kind] ? t(eventNames[e.kind]) : e.kind}</span>
           {action && (vaultActionWords[e.type ?? ''] ? <span>{action}</span> : <code className="mono-text">{action}</code>)}
           {e.by && <span className="tl-who"><Icon name={e.by.includes(' / ') ? 'bot' : 'user'} size="xs" />{e.by}</span>}
           {e.via && <small className="muted-text">{e.via}</small>}

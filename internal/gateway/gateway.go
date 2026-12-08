@@ -106,7 +106,8 @@ type gateway struct {
 
 // Runtime controls a live gateway handler's runtime configuration without restarting its listener.
 type Runtime struct {
-	g *gateway
+	g   *gateway
+	mux http.Handler
 }
 
 // Update atomically swaps the VictoriaMetrics proxy, rules engine token and built-in exercise target.
@@ -170,7 +171,7 @@ func New(d Deps) (*Runtime, http.Handler) {
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		fail(w, http.StatusNotFound, "not_found", "no such endpoint on the metrics gateway")
 	})
-	return &Runtime{g: g}, mux
+	return &Runtime{g: g, mux: mux}, mux
 }
 
 // vmDown is what a machine is told when VictoriaMetrics does not answer the gateway: where to look, for
@@ -236,6 +237,10 @@ func (g *gateway) with(route string, scopes []string, h handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec, done := g.counted(route, w)
 		defer done()
+		if t, ok := r.Context().Value(localToken{}).(store.Token); ok { // Beacon's own probe (local.go)
+			serve(rec, r, t, scopes, h)
+			return
+		}
 		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || secret == "" {
 			fail(rec, http.StatusUnauthorized, "auth.required", "send a bearer token")

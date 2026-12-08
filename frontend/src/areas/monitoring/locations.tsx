@@ -1,5 +1,6 @@
 // Probe locations: the places the checks run from. A table page (with how many monitors fail from each
-// now) whose rows open a drawer to see or change one, and to issue its probe's token. REST:
+// now) whose rows open a drawer to see or change one, and to issue its probe's token. Beacon's own
+// location (the list's builtin) runs its probe in Beacon: the settings name it, and it has no token. REST:
 // /config/locations (with if_version), /monitors (for the failing counts), /enrolments.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -14,7 +15,7 @@ import { regionWords } from './shared'
 import type { Location, MonitorList } from './shared'
 
 
-type Row = Location & { failing: number }
+type Row = Location & { failing: number; builtin: boolean }
 // gatewayPlaceholder stands for the gateway's address in the probe's command: the console does not know
 // the address machines reach it at.
 const gatewayPlaceholder = 'https://GATEWAY'
@@ -24,19 +25,24 @@ type ProbeToken = { name: string; created: string; created_by?: string; expires:
 export function LocationsPage({ selected }: { selected?: string }) {
   const { t } = useI18n()
   const canWrite = useCan('config:write')
-  const list = useResource<{ version: number; locations?: Location[] }>('/config/locations', { interval: 60_000 })
+  const list = useResource<{ version: number; builtin?: string; locations?: Location[] }>('/config/locations', { interval: 60_000 })
   const monitors = useResource<MonitorList>('/monitors', { interval: 30_000 })
   const [adding, setAdding] = useState(false)
   const failing = new Map<string, number>()
   for (const m of monitors.data?.monitors ?? []) for (const l of m.state.failing ?? []) failing.set(l, (failing.get(l) ?? 0) + 1)
-  const rows: Row[] | undefined = list.data && (list.data.locations ?? []).map(l => ({ ...l, failing: failing.get(l.id) ?? 0 }))
+  const rows: Row[] | undefined = list.data && (list.data.locations ?? []).map(l => ({ ...l, failing: failing.get(l.id) ?? 0, builtin: l.id === list.data?.builtin }))
   const close = () => navigate(href('/locations'))
   const open = selected ? rows?.find(l => l.id === selected) : undefined
 
   const columns: Column<Row>[] = [
     {
       key: 'name', header: t('Location'), primary: true, value: l => l.name + ' ' + l.id,
-      render: l => <span className="mon-alert-title"><strong>{l.name || l.id}</strong><small className="muted-text">{l.id}</small></span>,
+      render: l => (
+        <span className="mon-alert-title">
+          <strong>{l.name || l.id}</strong>
+          <small className="muted-text">{l.id}{l.builtin && <> · <span className="mon-pill">{t('Beacon\'s own')}</span></>}</small>
+        </span>
+      ),
     },
     { key: 'region', header: t('Region'), value: l => l.region, render: l => t(regionWords[l.region] ?? l.region) },
     { key: 'network', header: t('Network'), phone: false },
@@ -71,7 +77,7 @@ export function LocationsPage({ selected }: { selected?: string }) {
       />
       {adding && <LocationDrawer version={list.data?.version ?? 0} editable onClose={() => setAdding(false)} onSaved={async id => { setAdding(false); await list.reload(); navigate(href('/locations/' + encodeURIComponent(id))) }} />}
       {selected && list.data && (open
-        ? <LocationDrawer key={open.id} location={open} version={list.data.version} editable={canWrite} onClose={close} onSaved={async () => { await list.reload() }} onDeleted={async () => { close(); await list.reload() }} />
+        ? <LocationDrawer key={open.id} location={open} version={list.data.version} editable={canWrite && !open.builtin} onClose={close} onSaved={async () => { await list.reload() }} onDeleted={async () => { close(); await list.reload() }} />
         : <Drawer open title={selected} onClose={close}><EmptyState icon="search" title={t('There is no location {id}.', { id: selected })} /></Drawer>)}
     </div>
   )
@@ -120,7 +126,7 @@ function LocationDrawer({ location: loc, version, editable, onClose, onSaved, on
       if (timeout) probe.timeout = timeout
       if (retries) probe.retries = Number(retries)
       // Keep what this form does not show (a CDN node's address and rotation).
-      const { failing: _failing, ...kept } = loc ?? ({} as Partial<Row>)
+      const { failing: _failing, builtin: _builtin, ...kept } = loc ?? ({} as Partial<Row>)
       await api.put('/config/locations/' + encodeURIComponent(key),
         { ...kept, id: key, name: name.trim(), region, network: network.trim() || undefined, probe: Object.keys(probe).length ? probe : undefined },
         { query: { if_version: version } })
@@ -177,7 +183,7 @@ function LocationDrawer({ location: loc, version, editable, onClose, onSaved, on
         <button type="submit" form="location-form" className="button primary" disabled={busy || !changed || !name.trim() || (!loc && !id.trim())}>{loc ? t('Save') : t('Add location')}</button>
       </>
     )}>
-      <form id="location-form" className="ws-form" onSubmit={save}>
+      {!loc?.builtin && <form id="location-form" className="ws-form" onSubmit={save}>
         <fieldset disabled={!editable} className="mon-fieldset">
           {!loc && (
             <Field label={t('ID')} htmlFor="loc-id" help={t('Lower-case, such as edge-2. The probe enrols with it; it cannot be changed.')}>
@@ -201,8 +207,15 @@ function LocationDrawer({ location: loc, version, editable, onClose, onSaved, on
           </div>
         </fieldset>
         {problem && <p className="operation-error" role="alert">{problem}</p>}
-      </form>
-      {loc && canEnrol && (
+      </form>}
+      {loc?.builtin && (
+        <section className="mon-card">
+          <h3 className="mon-section-title">{t('Beacon\'s own')}</h3>
+          <p className="muted-text">{t('Beacon checks from itself as this location: there is no probe to install and no token. Its name and region, and whether it checks at all, are in the settings.')}</p>
+          <a className="button btn-sm" href={href('/settings/probe')}>{t('Checks from Beacon')}</a>
+        </section>
+      )}
+      {loc && !loc.builtin && canEnrol && (
         <section className="mon-card">
           <h3 className="mon-section-title">{t('Probe token')}</h3>
           {secret

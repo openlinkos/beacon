@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -153,6 +154,14 @@ var enrollKinds = map[string]string{
 
 const enrollTTL = 2 * 365 * 24 * time.Hour
 
+// BuiltinNoToken is why Beacon's own probe location gets no token: its probe runs in Beacon.
+const BuiltinNoToken = "location " + config.BuiltinLocation + " is Beacon's own: its probe runs in Beacon and needs no token"
+
+// builtinLocation reports whether location is Beacon's own probe location under cfg.
+func builtinLocation(cfg *config.Config, location string) bool {
+	return cfg != nil && cfg.BuiltinProbe.Enabled && location == config.BuiltinLocation
+}
+
 // EnrolledNode is the new gateway token issued for a probe location, host, heartbeat sender or rule engine.
 type EnrolledNode struct {
 	Secret string      `json:"secret"`
@@ -183,6 +192,8 @@ func (b *Bridge) EnrollNode(ctx context.Context, who Actor, kind, subject string
 		switch {
 		case !exists:
 			return EnrolledNode{}, fmt.Errorf("%w: location %s is not in the catalogue", ErrBadInput, subject)
+		case builtinLocation(b.rt().Config, subject):
+			return EnrolledNode{}, fmt.Errorf("%w: %s", ErrBadInput, BuiltinNoToken)
 		case !c.Expected(l, b.now()) && !l.Standby:
 			return EnrolledNode{}, fmt.Errorf("%w: the machine of location %s has expired", ErrBadInput, subject)
 		}

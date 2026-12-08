@@ -34,7 +34,7 @@ Machines are the exception to "everything". An owner reaches every machine and s
    docker exec beacon beacon setup
    ```
 
-2. **Open the link.** It opens **Set Beacon up**. Choose a username, a display name and a password. That account is an owner, and you are signed in.
+2. **Open the link.** It opens **Set Beacon up**. Choose a username, a display name and a password. That account is an owner, and you are signed in. Unless Beacon was started with `BEACON_LANGUAGE` and `BEACON_TIMEZONE`, your browser's language and time zone become Beacon's own, for cards, chat messages and times; **Settings › General** changes them.
 
 A link works once, and none works once Beacon has an account. From then on, people join by invitation. Until the first account exists, the sign-in page says so, and that `beacon setup` on the centre prints the link (`GET /api/v1/sign-in` answers `setup_required: true`).
 

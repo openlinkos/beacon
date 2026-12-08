@@ -74,6 +74,9 @@ type Evaluator struct {
 	states map[string]*state
 	dirty  map[string]bool
 	seq    uint64
+
+	loaded   chan struct{} // closed once Run has read the states (Loaded)
+	loadOnce sync.Once
 }
 
 // New makes an evaluator with the states the store holds.
@@ -87,10 +90,14 @@ func New(d Deps) *Evaluator {
 	if d.Runbooks == "" {
 		d.Runbooks = "https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/"
 	}
-	e := &Evaluator{d: d, states: map[string]*state{}, dirty: map[string]bool{}}
+	e := &Evaluator{d: d, states: map[string]*state{}, dirty: map[string]bool{}, loaded: make(chan struct{})}
 	e.Reload()
 	return e
 }
+
+// Loaded is closed once Run has read the monitors' states from the store, as it does when it starts:
+// results observed before then are lost to that reading, so a probe in Beacon's own process waits for it.
+func (e *Evaluator) Loaded() <-chan struct{} { return e.loaded }
 
 // Reload reads the states from the store, as a new leader does.
 func (e *Evaluator) Reload() {
@@ -155,6 +162,7 @@ func (e *Evaluator) Flush() {
 // instance runs it.
 func (e *Evaluator) Run(ctx context.Context, tick time.Duration) {
 	e.Reload()
+	e.loadOnce.Do(func() { close(e.loaded) })
 	t := time.NewTicker(tick)
 	defer t.Stop()
 	flush := time.NewTicker(30 * time.Second)

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d31d5730
+sourceHash: sha256-3e391bc2
 ---
 
 # 邀请你的团队
@@ -38,7 +38,7 @@ sourceHash: sha256-d31d5730
    docker exec beacon beacon setup
    ```
 
-2. **打开链接。** 它打开**Set Beacon up**。选一个用户名、显示名和密码。这个账号是所有者，且你已登录。
+2. **打开链接。** 它打开**Set Beacon up**。选一个用户名、显示名和密码。这个账号是所有者，且你已登录。除非启动 Beacon 时给了 `BEACON_LANGUAGE` 和 `BEACON_TIMEZONE`，你浏览器的语言和时区就成为 Beacon 自己的，用于卡片、聊天消息和时间；可在**设置 › 常规**里修改。
 
 链接只生效一次，Beacon 有了账号之后任何链接都不再有效。从那时起，成员凭邀请加入。第一个账号存在之前，登录页会说明这一点，并提示在中心上运行 `beacon setup` 打印链接（`GET /api/v1/sign-in` 回答 `setup_required: true`）。
 

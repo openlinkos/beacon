@@ -32,7 +32,7 @@ func entryKey(kind, key string) string { return kind + "/" + key }
 
 // build makes the state from entries. It is always usable; problem says why it does not pass the
 // checks, if it does not.
-func build(entries map[string][]byte) *State {
+func build(entries map[string][]byte, builtin *catalog.Location) *State {
 	st := &State{entries: entries, Catalog: &catalog.Catalog{}, monitorIdx: map[string]int{}, moduleProtocol: map[string]int{}}
 	var errs []error
 	legacy := monitor.Legacy{Sets: map[string][]targets.Group{}}
@@ -94,6 +94,14 @@ func build(entries map[string][]byte) *State {
 		}
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s %s: %w", kind, key, err))
+		}
+	}
+	if builtin != nil {
+		if _, stored := st.Catalog.Location(builtin.ID); stored {
+			errs = append(errs, fmt.Errorf("location %s: %w", builtin.ID, errBuiltinTaken))
+		} else {
+			st.Catalog.Locations = append(st.Catalog.Locations, *builtin)
+			st.Builtin = builtin.ID
 		}
 	}
 	if err := st.Catalog.Validate(); err != nil {
@@ -391,8 +399,11 @@ func strict(raw json.RawMessage, what string, v any) error {
 }
 
 // View is the configuration, or a part of it, in the shapes of its files, with the version in force.
+// Builtin, beside the locations, is the id of Beacon's own probe location among them: the settings', not
+// the files' (builtin.go).
 type View struct {
 	Version     int64                `json:"version"`
+	Builtin     string               `json:"builtin,omitempty"`
 	Locations   []catalog.Location   `json:"locations,omitzero"`
 	Resources   []catalog.Resource   `json:"resources,omitzero"`
 	Monitors    []monitor.Monitor    `json:"monitors,omitzero"`
@@ -417,6 +428,7 @@ func (s *Service) Get(kind, key string) (View, error) {
 	v := View{Version: st.Version}
 	found := false
 	if want(KindLocation) {
+		v.Builtin = st.Builtin
 		v.Locations = []catalog.Location{}
 		for _, l := range st.Catalog.Locations {
 			if pick(l.ID) {
@@ -501,6 +513,9 @@ func (s *Service) putIf(ctx context.Context, who Actor, kind, key string, value 
 	if err := expect(cur, version); err != nil {
 		return store.ConfigChange{}, err
 	}
+	if err := cur.notBuiltin(k, key); err != nil {
+		return store.ConfigChange{}, err
+	}
 	next := maps.Clone(cur.entries)
 	if next == nil {
 		next = map[string][]byte{}
@@ -534,6 +549,9 @@ func (s *Service) DeleteIf(ctx context.Context, who Actor, kind, key, note strin
 	defer s.mu.Unlock()
 	cur := s.state.Load()
 	if err := expect(cur, version); err != nil {
+		return store.ConfigChange{}, err
+	}
+	if err := cur.notBuiltin(k, key); err != nil {
 		return store.ConfigChange{}, err
 	}
 	if _, ok := cur.entries[entryKey(k, key)]; !ok {
