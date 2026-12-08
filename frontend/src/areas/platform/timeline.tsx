@@ -176,7 +176,7 @@ export function ExportBundle({ query }: { query: TimelineQuery }) {
         headers: { 'Content-Type': 'application/json', Accept: 'application/zip', 'X-CSRF-Token': csrf() },
       })
       await ensureOK(r)
-      saveFile(await r.blob(), r.headers.get('Content-Disposition'), 'beacon-timeline.zip')
+      saveFile(await r.blob(), 'beacon-timeline.zip', r.headers.get('Content-Disposition'))
       toast(t('Exported the record of what happened: its manifest lists every file with its SHA-256.'))
     } catch (err) {
       toast(errorText(err), 'danger')

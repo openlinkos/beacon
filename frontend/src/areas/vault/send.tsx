@@ -11,7 +11,7 @@ import { Icon, BeaconMark } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useMe } from '../../lib/session'
-import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SecretInput, Tag, copyText, toast, useConfirm } from '../../ui'
+import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SecretInput, Tag, copyText, saveFile, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { heldHere, unwrapLinkKey, wrapLinkKey } from './sendlink'
 import { formatBytes, fromBase64URL, toBase64URL, uploadSendFile } from './shared'
@@ -436,18 +436,6 @@ type Access = {
   ciphertext: string; iv: string; sender?: string; expires_at?: string; deletion_at: string; views_left?: number
 }
 
-// saveBlob offers a decrypted file to the recipient under its own name.
-function saveBlob(name: string, blob: Blob) {
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = name || 'download'
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
-}
-
 // PublicSendPage is a Send's link, outside the console: it asks before opening, then decrypts in the
 // browser with the key in the fragment. Showing a text counts a view; a file shows its name and size,
 // and downloading it counts.
@@ -521,7 +509,7 @@ export function PublicSendPage({ id }: { id: string }) {
       let at = 0
       for (const c of chunks) { blob.set(c, at); at += c.length }
       const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: blob.subarray(0, 12) }, await importKey(), blob.subarray(12))
-      saveBlob(shown.file.name, new Blob([plain], { type: shown.file.type || 'application/octet-stream' }))
+      saveFile(new Blob([plain], { type: shown.file.type || 'application/octet-stream' }), shown.file.name || 'download')
       setDownloaded(true)
       if (shown.access.views_left !== undefined) setShown({ ...shown, access: { ...shown.access, views_left: Math.max(0, shown.access.views_left - 1) } })
     } catch (err) {

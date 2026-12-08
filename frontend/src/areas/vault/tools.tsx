@@ -8,12 +8,12 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, Link, useLocation, workspacePath } from '../../lib/router'
 import { useMe } from '../../lib/session'
-import { DataTable, EmptyState, Field, PageHeader, SecretInput, StatCard, Tag, copyText, toast } from '../../ui'
+import { DataTable, EmptyState, Field, PageHeader, SecretInput, StatCard, Tag, copyText, saveFile, toast } from '../../ui'
 import type { Column } from '../../ui'
 import { PasswordOptionsForm, RangeField } from './editor'
 import { ForwarderSettings, GeneratorHistory, UsernameOptionsForm, useUsername, useUsernameOptions } from './generator'
 import { lockedBy } from './lock'
-import { ColouredPassword, useManagesVault, canEdit, canManage, defaultPasswordOptions, downloadText, generatePassword, placeOf, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
+import { ColouredPassword, useManagesVault, canEdit, canManage, defaultPasswordOptions, generatePassword, placeOf, rememberGenerated, strengthOf, typeOf, usePassword } from './shared'
 import type { Collection, Folder, GeneratedKind, ItemType, PasswordOptions, Permission, VaultPreferences } from './shared'
 
 // ---- generator
@@ -346,7 +346,7 @@ export function ExportPage() {
         format, password, export_password: format === 'encrypted_json' ? exportPassword : undefined,
         ...(scope === organisation ? { organization: true } : { collection_id: scope || undefined }),
       })
-      downloadText(out.filename, out.content, format === 'csv' ? 'text/csv' : 'application/json')
+      saveFile(new Blob([out.content], { type: format === 'csv' ? 'text/csv' : 'application/json' }), out.filename)
       toast(out.items === 1 ? t('1 item exported') : t('{count} items exported', { count: out.items }))
       if (out.items_left_out) toast(out.items_left_out === 1 ? t('1 card, identity or SSH key is not in the CSV file: export JSON for it') : t('{count} cards, identities and SSH keys are not in the CSV file: export JSON for them', { count: out.items_left_out }), 'info')
       if (out.attachments_left_out) toast(out.attachments_left_out === 1 ? t('1 attachment is not in the file: download it from its item') : t('{count} attachments are not in the file: download them from their items', { count: out.attachments_left_out }), 'info')

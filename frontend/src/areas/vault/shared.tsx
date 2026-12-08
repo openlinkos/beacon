@@ -7,7 +7,7 @@ import { Icon } from '../../icons'
 import { api, ApiError, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import type { I18n } from '../../lib/i18n'
-import { Field, Modal } from '../../ui'
+import { Field, Modal, saveFile } from '../../ui'
 import { lockedBy } from './lock'
 
 export type ItemType = 'login' | 'note' | 'card' | 'identity' | 'ssh_key' | 'api'
@@ -150,14 +150,7 @@ export async function downloadAttachment(item: string, a: Attachment, password?:
     method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify(password ? { password } : {}),
   })
   if (!res.ok) throw failure(res.status, await res.text())
-  const url = URL.createObjectURL(await res.blob())
-  const link = document.createElement('a')
-  link.href = url
-  link.download = a.name
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  saveFile(await res.blob(), a.name)
 }
 
 export type Folder = { id: string; name: string; items: number }
@@ -535,18 +528,6 @@ export function strengthOf(bits: number): { label: string; tone: 'danger' | 'war
   if (bits < 45) return { label: msg('Weak'), tone: 'danger' }
   if (bits < 64) return { label: msg('Fair'), tone: 'warning' }
   return { label: msg('Strong'), tone: 'success' }
-}
-
-// downloadText saves text as a file in the browser.
-export function downloadText(filename: string, text: string, type = 'application/json') {
-  const url = URL.createObjectURL(new Blob([text], { type }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 // base64url without padding, as the Send API takes it.
