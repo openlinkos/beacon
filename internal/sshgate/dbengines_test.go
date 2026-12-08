@@ -567,6 +567,21 @@ func TestRunCommandEngines(t *testing.T) {
 	if c, _ := e.st.CommandRecord(r.Command); c.Command != "AUTH [beacon: not read as a command, 29 bytes]" {
 		t.Errorf("an unbalanced quote's record: %+v", c)
 	}
+	// CONFIG GET answers requirepass, the password Beacon keeps for the default user: neither the answer
+	// nor the output holds it
+	r, err = e.g.RunSQL(ctx, who, "orders", SQLInput{Statement: "config get *"})
+	if err != nil || string(r.Reply) != `["requirepass","***","maxmemory","0"]` {
+		t.Fatalf("CONFIG GET: %s %+v %v", r.Reply, r, err)
+	}
+	if out, err := e.g.CommandOutputFor(ctx, p(e), r.Command, "", 0, 0); err != nil || strings.Contains(out.Output, "r3dis-pw-Pa55") || !strings.Contains(out.Output, `"***"`) {
+		t.Errorf("CONFIG GET's output: %+v %v", out, err)
+	}
+	if got := redisConfigSecrets("CONFIG GET requirepass", json.RawMessage(`{"requirepass":"pw","maxmemory":"0"}`)); string(got) != `{"maxmemory":"0","requirepass":"***"}` {
+		t.Errorf("CONFIG GET's map in RESP3: %s", got)
+	}
+	if got := redisConfigSecrets("GET requirepass", json.RawMessage(`"pw"`)); string(got) != `"pw"` {
+		t.Errorf("another command's reply: %s", got)
+	}
 	e.noSecrets(t, "r3dis-pw-Pa55", "pa55-given-by-hand", "pa55-unbalanced")
 
 	mongo := wiretest.Mongo(t, "orders_ro", "m0ngo-pw-Pa55", nil)

@@ -14,6 +14,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A Redis client's connection through the SSH channel could make Beacon hold as much memory as the commands it sent, however long: Beacon now keeps only what a command's record needs, and passes the rest on as it comes.
 - A SQL Server client's request through the SSH channel, or a server's answer, could make Beacon set aside far more memory than it sent, by the length it gave a `sql_variant` value. A length beyond what SQL Server allows is now refused as not SQL Server's protocol.
 - The record of a database's statements kept the passwords a few commands carry: SQL Server's `sp_addlogin`, `sp_password`, `sp_setapprole` and the like, given by position or as `@passwd`; a MongoDB sign-in on a connection already open (its SASL payload, which PLAIN's carries the password in); and Redis Sentinel's `auth-pass` and `sentinel-pass`. They are hidden as `***`, as the other passwords statements set are.
+- Redis's `CONFIG GET` run through Beacon (`run_command`, `POST /api/v1/databases/{name}/run`) answered, and kept in the command's output, the values of the settings that hold passwords, `requirepass` among them, which is the password Beacon keeps for a database's default user. Those values are `***` now, in the answer and in the output ([What is recorded](https://beacon.openlinkos.com/guide/databases#record)).
 
 ## 0.3.0
 
