@@ -2,7 +2,9 @@ package sshgate
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -403,6 +405,51 @@ func (p *redisPump) pass(keep bool) (redisArg, error) {
 
 // redisSecretConfig are the settings CONFIG SET sets secrets with.
 var redisSecretConfig = []string{"requirepass", "masterauth", "masteruser", "tls-key-file-pass", "tls-client-key-file-pass"}
+
+// redisConfigSecrets is the reply, as JSON, of the command line, with the values of the settings that
+// hold secrets as *** when the line is CONFIG GET: requirepass is the password Beacon keeps for an
+// account that is Redis's default user, and no answer or record holds a password. Any other reply is
+// as it is.
+func redisConfigSecrets(line string, reply json.RawMessage) json.RawMessage {
+	words, err := resp.Split(line)
+	if err != nil || len(words) < 2 || !strings.EqualFold(words[0], "CONFIG") || !strings.EqualFold(words[1], "GET") {
+		return reply
+	}
+	d := json.NewDecoder(bytes.NewReader(reply))
+	d.UseNumber()
+	var v any
+	if d.Decode(&v) != nil {
+		return reply
+	}
+	secret := func(name, value any) bool {
+		n, _ := name.(string)
+		s, _ := value.(string)
+		return s != "" && slices.Contains(redisSecretConfig, strings.ToLower(n))
+	}
+	switch t := v.(type) {
+	case []any: // RESP2's: each setting's name, then its value
+		for i := 0; i+1 < len(t); i += 2 {
+			if secret(t[i], t[i+1]) {
+				t[i+1] = "***"
+			}
+		}
+	case map[string]any: // RESP3's map
+		for k, value := range t {
+			if secret(k, value) {
+				t[k] = "***"
+			}
+		}
+	default:
+		return reply
+	}
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if e.Encode(v) != nil {
+		return reply
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
+}
 
 // redisSentinelSecrets are the options Sentinel's SET and CONFIG SET set secrets with.
 var redisSentinelSecrets = []string{"auth-pass", "sentinel-pass"}
