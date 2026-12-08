@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.60 (2026-12-08)
+
 #### Added and changed
 
 - Releases carry `beacon`, `beacon-probe` and `beacon-oncall` for macOS too (darwin, amd64 and arm64), beside Linux's, in `SHA256SUMS` with the rest: a Mac runs the centre without Docker from the release ([Without Docker](https://beacon.openlinkos.com/self-hosting/install#without-docker)).
@@ -24,8 +28,6 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A new Beacon started without `BEACON_LANGUAGE` and `BEACON_TIMEZONE` spoke Chinese and kept Asia/Shanghai's time whoever set it up. The first owner's browser now gives both when they use the setup link: its language (English unless it asks for Chinese first) and its time zone become Beacon's, for cards, chat messages and times, unless the variables gave them or someone changed them first. The setup page sends them as `language` and `timezone` with `POST /api/v1/links/{code}`, and the change is in the audit log as the first owner's ([The first owner](https://beacon.openlinkos.com/guide/people#the-first-owner)).
 - The timeline called every entry of the audit log a *Change of settings*: a setup link made, a sign-in to the console, a probe enrolled, an access rule removed. Each is called what it records (*Setup link made*, *Signed in to the console*, *Enrolled for the gateway*, *Access rule removed*), in both languages, with its action under the pointer; the API keeps the action as the event's `type`, for agents. The filter that chose them, *Configuration*, is *Audit log* ([Reconstruct what happened](https://beacon.openlinkos.com/guide/reconstruct)).
 - The pages Beacon renders itself (the landing page at `/`, the OAuth consent page, the status pages and their badges, and the alert, session and recording pages a signed link opens) kept the language, time zone and branding Beacon started with: a change in **Settings › General** reached them only after a restart. They take the settings as they are now. The landing page and the consent page also speak the language the reader chose in the console, else their browser's, before the deployment's (`zh` unless set), as the console does; a status page keeps to its own languages.
-
-## 0.3.0
 
 ### rc.59 (2026-12-08)
 
