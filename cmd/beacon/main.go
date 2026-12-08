@@ -74,10 +74,14 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 func usage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
   beacon serve [-data-dir DIR] [-listen :17001] [-gateway-listen :17006] [-ssh-listen :17002]
-                                              run the service (all settings live in the database)
+                                              run the service (all settings live in the database); on
+                                              its first start, BEACON_PUBLIC_URL, BEACON_VM_URL,
+                                              BEACON_SSH_PUBLIC_ADDRESS, BEACON_LANGUAGE (zh or en) and
+                                              BEACON_TIMEZONE seed them. The other commands reach it
+                                              through -data-dir: set BEACON_DATA_DIR to the same
   beacon config import DIR [-dry-run] [-note TEXT]
-                                              make DIR/catalog, DIR/targets and DIR/targets/modules.yml
-                                              the catalogue, probe targets and modules, as one change
+                                              make DIR/catalog and DIR/monitors the catalogue and the
+                                              monitors, as one change (DIR/targets, the older layout, too)
   beacon config export DIR                    write them there in the same layout
   beacon config history [-limit 20] | config revert VERSION [-note TEXT]
   beacon config rules-token [-rotate]         print or rotate the rule engine's bearer token
