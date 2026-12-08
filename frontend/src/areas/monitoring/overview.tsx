@@ -1,15 +1,17 @@
-// Overview: the console's first page, across the three products. How many monitors are up, down, paused
-// or in maintenance, what is firing and who has it, the latest changes of state, maintenance in force or
-// planned, and whether the way to people is ready; the machines and who is on them now; the vault's
-// health. REST: /monitors (counts, maintenance, alerting), /alerts, /monitors/events, /machines,
-// /sessions?state=live, /vault/reports.
+// Overview: the console's first page, across the three products. For whoever sets Beacon up, its first
+// steps until they are done (FirstSteps). How many monitors are up, down, paused or in maintenance, what
+// is firing and who has it, the latest changes of state, maintenance in force or planned, and whether
+// the way to people is ready; the machines and who is on them now; the vault's health. REST: /monitors
+// (counts, maintenance, alerting), /alerts, /monitors/events, /machines, /sessions?state=live,
+// /vault/reports.
+import { useState } from 'react'
 import type { MouseEvent } from 'react'
 import { Icon } from '../../icons'
-import { useResource } from '../../lib/api'
+import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { EmptyState, PageHeader, SkeletonRows, StatCard } from '../../ui'
+import { EmptyState, PageHeader, SkeletonRows, StatCard, toast } from '../../ui'
 import { alertTitle } from './alerts'
 import type { Alert } from './alerts'
 import { describe } from './maintenance'
@@ -72,6 +74,7 @@ export function OverviewPage() {
           <Icon name="triangle-alert" size="xs" /> {t('Alerts may not reach people: {why}', { why: (alerting.not_ready ?? []).map(w => (readinessWords.includes(w) ? t(w) : w)).join('; ') })}
         </p>
       )}
+      {list.data && machines.data && <FirstSteps monitors={list.data.total} machines={machines.data.machines.length} />}
       {list.loading ? <SkeletonRows rows={2} /> : list.data?.total === 0 ? (
         <EmptyState icon="activity" title={t('No monitors yet')} action={canAdd && (
           <button type="button" className="button primary" onClick={() => navigate(href('/monitors/new'))}>
@@ -188,6 +191,78 @@ export function OverviewPage() {
         <EventList events={events.data?.events} names={names} format={format} />
       </section>
     </div>
+  )
+}
+
+// firstSteps are what a new install needs to be of use, in the order they come: a place to check from
+// (Beacon's own location counts), something to check, someone to tell, something for the public to see,
+// a machine to reach, a secret to keep and an agent to work through it.
+const firstSteps = [
+  { key: 'location', title: msg('Check from a probe location'), help: msg('Beacon checks from itself; add a location where your users are.'), path: '/locations' },
+  { key: 'monitor', title: msg('Add a monitor'), help: msg('A website, a port, a database or a job that reports in.'), path: '/monitors/new' },
+  { key: 'channel', title: msg('Add a notification channel'), help: msg('Slack, Telegram, email or a webhook, so that alerts reach people.'), path: '/notifications' },
+  { key: 'status', title: msg('Make a status page'), help: msg('What the public sees of your services.'), path: '/status-pages' },
+  { key: 'machine', title: msg('Add a machine'), help: msg('People and agents reach it through Beacon, every session recorded.'), path: '/machines' },
+  { key: 'vault', title: msg('Keep a secret in the vault'), help: msg('Passwords and keys that agents use without seeing them.'), path: '/vault' },
+  { key: 'agent', title: msg('Connect an agent over MCP'), help: msg('Claude Code, Codex or another client signs in as an agent of yours.'), path: '/mcp' },
+] as const
+
+// FirstSteps is a new install's list of first steps for whoever sets Beacon up (an owner), each ticked
+// from what Beacon holds rather than from clicks, and each a link to where it is done. It is gone once
+// every step is done, and for good once the person hides it (PUT /me/preferences, in every browser).
+function FirstSteps({ monitors, machines }: { monitors: number; machines: number }) {
+  const { t } = useI18n()
+  const me = useMe()
+  const admin = useCan('accounts:write')
+  const configures = useCan('config:write')
+  const owner = admin && configures && me.kind === 'person'
+  const [hidden, setHidden] = useState(!!me.getting_started_hidden)
+  const show = owner && !hidden
+  const locations = useResource<{ locations?: unknown[] }>(show ? '/config/locations' : null)
+  const channels = useResource<{ channels?: unknown[] }>(show ? '/notification-channels' : null)
+  const pages = useResource<{ status_pages?: unknown[] }>(show ? '/config/status_pages' : null)
+  const items = useResource<{ items?: unknown[] }>(show && me.features.vault ? '/vault/items' : null)
+  const agents = useResource<{ agents?: unknown[] }>(show ? '/agents' : null)
+  if (!show || [locations, channels, pages, agents].some(r => !r.data) || (me.features.vault && !items.data && !items.error)) return null
+  const done: Record<string, boolean> = {
+    location: (locations.data?.locations?.length ?? 0) > 0, monitor: monitors > 0, channel: (channels.data?.channels?.length ?? 0) > 0,
+    status: (pages.data?.status_pages?.length ?? 0) > 0, machine: machines > 0, vault: (items.data?.items?.length ?? 0) > 0,
+    agent: (agents.data?.agents?.length ?? 0) > 0,
+  }
+  const steps = firstSteps.filter(s => s.key !== 'vault' || me.features.vault)
+  const count = steps.filter(s => done[s.key]).length
+  if (count === steps.length) return null
+  async function hide() {
+    try {
+      await api.put('/me/preferences', { getting_started_hidden: true })
+      setHidden(true)
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    }
+  }
+  return (
+    <section className="mon-card" aria-labelledby="first-steps">
+      <div className="mon-card-head">
+        <span className="mon-steps-head">
+          <h2 className="mon-section-title" id="first-steps">{t('Getting started')}</h2>
+          <small className="muted-text">{t('{done} of {count} done', { done: count, count: steps.length })}</small>
+        </span>
+        <button type="button" className="link-button" onClick={() => void hide()}>{t('Hide')}</button>
+      </div>
+      <ol className="mon-steps">
+        {steps.map(s => (
+          <li key={s.key} data-done={done[s.key] || undefined}>
+            <a href={href(s.path)} onClick={e => { e.preventDefault(); navigate(href(s.path)) }}>
+              {done[s.key] ? <Icon name="check-circle" size="sm" /> : <span className="mon-step-mark" aria-hidden="true" />}
+              <span className="mon-step-text">
+                <strong>{t(s.title)}</strong>
+                <small>{done[s.key] ? t('Done') : t(s.help)}</small>
+              </span>
+            </a>
+          </li>
+        ))}
+      </ol>
+    </section>
   )
 }
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ef5caba9
+sourceHash: sha256-7ebb9e02
 ---
 
 # 运维控制台
@@ -70,7 +70,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 | 页面 | 显示什么 |
 | --- | --- |
-| `/workspace/`（`/console`） | 三块功能的概览：正常、故障、等待中、维护中和已暂停的监控项数，待认领的告警，触发中的告警，计划维护，机器和现在谁在机器上，密码库的健康状况，以及最近的状态变化（[见下](#the-overview)） |
+| `/workspace/`（`/console`） | 三块功能的概览：新安装的头几步，正常、故障、等待中、维护中和已暂停的监控项数，待认领的告警，触发中的告警，计划维护，机器和现在谁在机器上，密码库的健康状况，以及最近的状态变化（[见下](#the-overview)） |
 | `/workspace/alerts`、`/workspace/alerts/{id}`、`/workspace/alerts/{id}/episodes/{episode}` | 按视图列出告警：**触发中**、**待认领**、**已静默**和**已恢复**（带**故障记录**）（`?view=`）；每个告警自己的页面（[见下](#the-alerts-page)）处理认领、接手、备注、静默、重新检测和分享链接。`/workspace/incidents` 会转到这里 |
 | `/workspace/silences` | 静默规则：各覆盖什么、为什么、由谁设置、到什么时候，以及状态（[见下](#silences-and-maintenance)）。它以前是告警的一个视图，旧地址 `/workspace/alerts?view=silences` 会转到这里 |
 | `/workspace/monitors`、`/workspace/monitors/{id}`、`/workspace/monitors/new` | 各种类型的监控项，带状态、心跳、可用率、响应时间、检测点和事件；可以添加、编辑、克隆、暂停、恢复、立即检测和删除（[见下](#monitors-and-status-pages)） |
@@ -104,6 +104,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 概览是第一页，覆盖三块功能：
 
+- 对所有者，在做完之前，显示让新安装用起来的几步，每一步都按 Beacon 里实际有什么来打勾，而不是按点击，并链接到完成它的地方：一个检测点（Beacon 自身的也算）、一个监控项、一个通知渠道、一个状态页、一台机器、密码库里的一项，以及通过 MCP 接入的一个 Agent。**隐藏**会对这个人永久隐藏它们，在每个浏览器上都一样（`PUT /api/v1/me/preferences`，带 `getting_started_hidden`）；
 - 严重告警可能到不了人时给出警告，并说明原因；
 - 正常、故障、等待中、维护中和已暂停的监控项各有多少，多少告警在等人认领；
 - 触发中的告警，最严重的在前，以及谁认领了；生效中或计划中的维护；

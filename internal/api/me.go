@@ -69,6 +69,9 @@ type Me struct {
 	// Email is a person's address for Beacon's own email, and EmailVerified whether they confirmed it.
 	Email         string `json:"email,omitempty"`
 	EmailVerified bool   `json:"email_verified,omitempty"`
+
+	// GettingStartedHidden is set once a person hid the overview's list of first steps.
+	GettingStartedHidden bool `json:"getting_started_hidden,omitempty"`
 }
 
 // MeLinks are where the console points people for more.
@@ -164,6 +167,7 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 			out.Email, out.EmailVerified = acc.Email, mail.Confirmed(acc)
 			t := terminalOf(acc)
 			out.Terminal = &t
+			out.GettingStartedHidden = acc.GettingStartedHidden
 		}
 	}
 	if lang == "" {
@@ -206,17 +210,18 @@ func (s *Server) callerLanguage(r *http.Request, acc store.Account) i18n.Lang {
 }
 
 // setPreferences keeps what the body names of a person's preferences: the console's language, how the
-// console's terminal looks, or both; what it leaves out stays as it was.
+// console's terminal looks, whether the overview hides its first steps; what it leaves out stays as it was.
 func (s *Server) setPreferences(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	var in struct {
-		Language *string              `json:"language"`
-		Terminal *store.TerminalPrefs `json:"terminal"`
+		Language             *string              `json:"language"`
+		Terminal             *store.TerminalPrefs `json:"terminal"`
+		GettingStartedHidden *bool                `json:"getting_started_hidden"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.Language == nil && in.Terminal == nil {
-		writeError(w, http.StatusBadRequest, "bad_input", "give language, terminal or both")
+	if in.Language == nil && in.Terminal == nil && in.GettingStartedHidden == nil {
+		writeError(w, http.StatusBadRequest, "bad_input", "give language, terminal, getting_started_hidden or more of them")
 		return
 	}
 	var lang i18n.Lang
@@ -235,12 +240,12 @@ func (s *Server) setPreferences(w http.ResponseWriter, r *http.Request, p store.
 		}
 	}
 	_, console := sessionOf(r)
-	if !p.Person() && (!console || in.Terminal != nil) {
+	if !p.Person() && (!console || in.Terminal != nil || in.GettingStartedHidden != nil) {
 		writeError(w, http.StatusForbidden, "auth.person_required", "preferences belong to people's accounts; an agent or a token has none")
 		return
 	}
 	if p.Person() {
-		err := s.Bridge.SetPreferences(p, viaOf(r), lang, in.Terminal)
+		err := s.Bridge.SetPreferences(p, viaOf(r), lang, in.Terminal, in.GettingStartedHidden)
 		switch {
 		case errors.Is(err, bridge.ErrUnrecorded):
 			writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
@@ -264,6 +269,7 @@ func (s *Server) setPreferences(w http.ResponseWriter, r *http.Request, p store.
 	}
 	if p.Person() && hasAccount {
 		out["terminal"] = terminalOf(acc)
+		out["getting_started_hidden"] = acc.GettingStartedHidden
 	}
 	writeJSON(w, http.StatusOK, out)
 }

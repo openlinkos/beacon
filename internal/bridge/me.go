@@ -21,10 +21,11 @@ func (b *Bridge) OwnAccount(p store.Principal) (store.Account, bool) {
 }
 
 // SetPreferences keeps the preferences of the person p is: the console's language (en or zh; "" leaves
-// it) and how the console's terminal looks (nil leaves it; the zero value is Beacon's own look), audited
-// (preferences) when they change. An agent or a token has no preferences of its own (ErrForbidden); a
-// terminal preference the console does not offer is store.ErrBadTerminalPrefs.
-func (b *Bridge) SetPreferences(p store.Principal, via string, lang i18n.Lang, term *store.TerminalPrefs) error {
+// it), how the console's terminal looks (nil leaves it; the zero value is Beacon's own look) and whether
+// the overview hides its first steps (nil leaves it), audited (preferences) when they change. An agent or
+// a token has no preferences of its own (ErrForbidden); a terminal preference the console does not offer
+// is store.ErrBadTerminalPrefs.
+func (b *Bridge) SetPreferences(p store.Principal, via string, lang i18n.Lang, term *store.TerminalPrefs, hideFirstSteps *bool) error {
 	if !p.Person() {
 		return fmt.Errorf("%w: preferences belong to people's accounts", ErrForbidden)
 	}
@@ -44,6 +45,9 @@ func (b *Bridge) SetPreferences(p store.Principal, via string, lang i18n.Lang, t
 				a.Terminal = &t
 			}
 		}
+		if hideFirstSteps != nil {
+			a.GettingStartedHidden = *hideFirstSteps
+		}
 		return nil
 	}, func(before, after store.Account) []store.AuditEntry {
 		var changed []string
@@ -52,6 +56,9 @@ func (b *Bridge) SetPreferences(p store.Principal, via string, lang i18n.Lang, t
 		}
 		if t0, t1 := terminalText(before.Terminal), terminalText(after.Terminal); t0 != t1 {
 			changed = append(changed, "terminal "+t1)
+		}
+		if before.GettingStartedHidden != after.GettingStartedHidden {
+			changed = append(changed, fmt.Sprintf("getting started hidden %t", after.GettingStartedHidden))
 		}
 		if len(changed) == 0 {
 			return nil
