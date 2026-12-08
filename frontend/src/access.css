@@ -252,6 +252,7 @@ main:has(> .terminal-workspace) { width: 100%; padding: 0; }
 .terminal-banner > .icon, .terminal-banner > code { flex: none; }
 .terminal-banner > code { margin-left: auto; white-space: nowrap; }
 .terminal-stage { flex: 1; min-height: 0; position: relative; padding: 6px; }
+.terminal-stage > .empty-state { margin-top: 10vh; }
 .terminal-slot { position: absolute; inset: 6px; }
 .terminal-slot[hidden] { display: none; }
 .terminal-banner.warning { background: var(--warning-soft); color: var(--warning); }
