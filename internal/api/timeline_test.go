@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/sshgate"
@@ -212,6 +213,49 @@ func TestTimelineRoutes(t *testing.T) {
 	agent := w.e.Token(t, "vault-only", "secrets:use")
 	if code, _, _ := w.raw(t, "GET", "/api/v1/timeline", agent, ""); code != 403 {
 		t.Errorf("without a scope that reads the record: %d", code)
+	}
+}
+
+// An alert's timeline brings the records of its own machines alone, as its reader may see them: an
+// alert on no machine none of the file transfers and statements in its window; an alert on db its
+// statement on db, but nothing of web, and nothing at all to a reader limited to web.
+func TestAlertTimelineRecords(t *testing.T) {
+	w := recordSetup(t)
+	at := time.Now().UTC().Add(-5 * time.Minute)
+	if err := w.e.Store.RecordCommands([]store.CommandRecord{{Time: at, Session: w.db, Actor: "auditor", Via: "ssh", Kind: store.KindSQL,
+		Machine: "db", Command: "SELECT 1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.e.Store.RecordTransfer(store.TransferRecord{Time: at, Session: w.web, Actor: "auditor", Via: "mcp", Machine: "web",
+		Operation: "upload", Path: "/etc/motd", Size: 3, Result: "ok", Protocol: "tool"}); err != nil {
+		t.Fatal(err)
+	}
+	records := func(token, alert string) []string {
+		t.Helper()
+		var out []string
+		for _, ev := range timelineOf(t, w, token, "alert="+alert).Events {
+			if ev.Kind == "file" || ev.Kind == "sql" || ev.Kind == "command" {
+				out = append(out, ev.Kind+" on "+ev.Machine)
+			}
+		}
+		return out
+	}
+	for name, token := range map[string]string{"auditor": w.auditor, "limited": w.limited} {
+		if got := records(token, testutil.GroupID()); len(got) > 0 { // its labels name no machine
+			t.Errorf("an alert on no machine, to %s: %v", name, got)
+		}
+	}
+	const key = `{}:{alertname="DiskFull",machine="db"}`
+	if err := w.e.Bridge.HandleWebhook(t.Context(), alertmanager.Webhook{Version: "4", GroupKey: key, Status: "firing",
+		CommonLabels: map[string]string{"alertname": "DiskFull", "machine": "db", "severity": "warning"},
+		Alerts:       []alertmanager.Alert{{Status: "firing", Fingerprint: "d", StartsAt: time.Now()}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := records(w.auditor, bridge.GroupID(key)); strings.Join(got, ", ") != "sql on db" {
+		t.Errorf("an alert on db, to the auditor: %v", got)
+	}
+	if got := records(w.limited, bridge.GroupID(key)); len(got) > 0 {
+		t.Errorf("an alert on db, to a reader limited to web: %v", got)
 	}
 }
 

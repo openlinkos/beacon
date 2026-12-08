@@ -137,6 +137,40 @@ func TestReconstructThroughMCP(t *testing.T) {
 	}
 }
 
+// An alert on no machine brings no machine's records through MCP: get_timeline narrowed to it, and
+// get_alert's own timeline, hold none of the file transfers and statements in its window.
+func TestAlertTimelineWithoutMachinesThroughMCP(t *testing.T) {
+	e := testutil.New(t)
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: t.TempDir(), Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.PutMachine(store.Machine{Name: "web-1", Address: "127.0.0.1:1", User: "beacon"}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Now().UTC().Add(-5 * time.Minute)
+	if err := e.Store.RecordCommands([]store.CommandRecord{{Time: at, Session: "s1", Actor: "alice", Via: "ssh", Kind: store.KindSQL, Machine: "web-1",
+		Command: "SELECT 1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.RecordTransfer(store.TransferRecord{Time: at, Session: "s1", Actor: "alice", Via: "mcp", Machine: "web-1", Operation: "upload",
+		Path: "/etc/motd", Result: "ok", Protocol: "tool"}); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(Handler(e.Bridge, SSH{Gate: gate}, &api.Auth{Store: e.Store}, slog.Default()))
+	defer srv.Close()
+	reader := connect(t, srv.URL, e.Token(t, "reader", "status:read", "sessions:read"))
+	if _, text := call(t, reader, "get_timeline", map[string]any{"kinds": []string{"file", "sql"}}); !strings.Contains(text, "/etc/motd") {
+		t.Fatalf("the records are not in the window's timeline: %s", text)
+	}
+	for tool, args := range map[string]map[string]any{"get_timeline": {"alert": testutil.GroupID()}, "get_alert": {"id": testutil.GroupID()}} {
+		res, text := call(t, reader, tool, args)
+		if res.IsError || strings.Contains(text, "/etc/motd") || strings.Contains(text, "SELECT 1") {
+			t.Errorf("%s of an alert on no machine: %s", tool, text)
+		}
+	}
+}
+
 func connectWith(t *testing.T, url string, hc *http.Client) *mcp.ClientSession {
 	t.Helper()
 	cs, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(context.Background(),
