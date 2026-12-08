@@ -400,7 +400,7 @@ func redisRecordLine(line string) string {
 	for i, w := range words {
 		args[i] = redisArg{b: []byte(w), size: len(w)}
 	}
-	text, _ := redisRecord(args)
+	text, _ := redisRecord(args, len(args))
 	return text
 }
 

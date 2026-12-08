@@ -2,13 +2,70 @@ package sshgate
 
 import (
 	"bufio"
+	"bytes"
+	"fmt"
 	"io"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/resp"
 )
+
+// A client's command costs Beacon what its record keeps of it, however many arguments it has: an AUTH
+// or HELLO with more than any has is refused at once, rather than read whole, and a command's arguments
+// past what the record keeps pass on as they come, counted.
+func TestRedisPumpBounds(t *testing.T) {
+	off := &dbTap{}
+	off.off.Store(true)
+
+	r, w := io.Pipe()
+	defer func() { _ = w.Close() }()
+	go func() { _, _ = io.WriteString(w, "*1000000\r\n$4\r\nAUTH\r\n") }() // and nothing more
+	p := &redisPump{in: bufio.NewReaderSize(r, redisLine), out: bufio.NewWriter(io.Discard), tap: off}
+	done := make(chan error, 1)
+	go func() { done <- p.one() }()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Error("an AUTH of a million arguments was taken")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("an AUTH of a million arguments was read whole")
+	}
+
+	const args, size = 2048, 8 << 10 // 16 MiB of arguments
+	value := strings.Repeat("v", size)
+	var cmd strings.Builder
+	fmt.Fprintf(&cmd, "*%d\r\n$5\r\nRPUSH\r\n$1\r\nk\r\n", args+2)
+	for range args {
+		fmt.Fprintf(&cmd, "$%d\r\n%s\r\n", size, value)
+	}
+	sent := cmd.String()
+	var server bytes.Buffer
+	server.Grow(len(sent))
+	p = &redisPump{in: bufio.NewReaderSize(strings.NewReader(sent), redisLine), out: bufio.NewWriterSize(&server, 64<<10), tap: off}
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	if err := p.one(); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	if took := after.TotalAlloc - before.TotalAlloc; took > 4<<20 {
+		t.Errorf("relaying 16 MiB of arguments took %d MiB", took>>20)
+	}
+	_ = p.out.Flush()
+	if server.String() != sent {
+		t.Errorf("the server had %d bytes of the %d sent", server.Len(), len(sent))
+	}
+
+	kept := []redisArg{{b: []byte("RPUSH"), size: 5}, {b: []byte("k"), size: 1}, {size: 3, big: true}}
+	if text, _ := redisRecord(kept, 10); text != "RPUSH k [3 bytes] … [beacon: 9 arguments in all]" {
+		t.Errorf("the record of a command kept in part: %q", text)
+	}
+}
 
 // The user a Redis client's first command names, read as its bytes come: AUTH's, HELLO's AUTH's, an
 // inline AUTH's; none for another command, whose bytes Beacon does not wait for.
