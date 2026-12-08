@@ -31,9 +31,26 @@ func fakeDNS(t *testing.T, rcode byte, answers func(q []byte) []byte, truncated 
 		out = append(out, q[12:end]...)
 		return append(out, body...)
 	}
-	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	// a truncated answer sends the client to TCP on the same port: take a port free for both, as another
+	// test may hold the TCP port of the number UDP was given
+	var pc net.PacketConn
+	var ln net.Listener
+	for range 50 {
+		var err error
+		if pc, err = net.ListenPacket("udp", "127.0.0.1:0"); err != nil {
+			t.Fatal(err)
+		}
+		if !truncated {
+			break
+		}
+		if ln, err = net.Listen("tcp", pc.LocalAddr().String()); err == nil {
+			break
+		}
+		_ = pc.Close()
+		pc = nil
+	}
+	if pc == nil {
+		t.Fatal("no port free for both UDP and TCP")
 	}
 	t.Cleanup(func() { _ = pc.Close() })
 	go func() {
@@ -52,10 +69,6 @@ func fakeDNS(t *testing.T, rcode byte, answers func(q []byte) []byte, truncated 
 		}
 	}()
 	if truncated {
-		ln, err := net.Listen("tcp", pc.LocalAddr().String())
-		if err != nil {
-			t.Fatal(err)
-		}
 		t.Cleanup(func() { _ = ln.Close() })
 		go func() {
 			for {
