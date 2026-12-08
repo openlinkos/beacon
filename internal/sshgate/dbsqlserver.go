@@ -338,10 +338,12 @@ func readTDSReplies(p *pullProtocol, in io.Reader) error {
 	}
 }
 
-// cutMessage is a server's message on one line, at most 500 characters.
+// cutMessage is a server's message on one line, then cut at 500 characters: every engine's (PostgreSQL's,
+// MySQL's, SQL Server's, MongoDB's).
 func cutMessage(msg string) string {
-	if r := []rune(strings.ToValidUTF8(msg, "?")); len(r) > 500 {
+	msg = strings.Join(strings.Fields(strings.ToValidUTF8(msg, "?")), " ")
+	if r := []rune(msg); len(r) > 500 {
 		msg = string(r[:500]) + "…"
 	}
-	return strings.Join(strings.Fields(msg), " ")
+	return msg
 }
