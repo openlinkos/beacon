@@ -30,7 +30,7 @@ func TestBackendGetsItsOwnCredentials(t *testing.T) {
 		req := httptest.NewRequest("GET", "/api/v1/query?query=up", nil)
 		req.Header.Set("Authorization", "Bearer the-callers-token")
 		rec := httptest.NewRecorder()
-		proxy(u, tc.transport).ServeHTTP(rec, req)
+		proxy(u, tc.transport, nil).ServeHTTP(rec, req)
 		if rec.Code != http.StatusNoContent || len(got) != 1 || got[0] != tc.want {
 			t.Fatalf("with %v: %d, VictoriaMetrics saw %q, want %q", tc.transport, rec.Code, got, tc.want)
 		}

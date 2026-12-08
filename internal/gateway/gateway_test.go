@@ -1,8 +1,11 @@
 package gateway
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -188,6 +191,31 @@ func TestProbeWriteIsLabelledByTheGateway(t *testing.T) {
 	if !strings.Contains(scrape(e), `beacon_gateway_last_write_timestamp_seconds{subject="edge-a-us1"}`) ||
 		!strings.Contains(scrape(e), `beacon_gateway_requests_total{route="write",code="204"} 1`) {
 		t.Fatalf("metrics:\n%s", scrape(e))
+	}
+}
+
+// TestWriteWithoutVictoriaMetrics: when VictoriaMetrics does not answer, the machine is told where to look
+// and Beacon's log says what failed, once a minute at most, whatever the machines keep sending.
+func TestWriteWithoutVictoriaMetrics(t *testing.T) {
+	e := newEnv(t, false)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down, _ := url.Parse("http://" + ln.Addr().String())
+	_ = ln.Close() // nothing answers there now
+	var logged bytes.Buffer
+	e.deps.VM, e.deps.Log = down, slog.New(slog.NewTextHandler(&logged, nil))
+	e.h = Handler(e.deps)
+	for range 3 {
+		rec := e.do("POST", "/api/v1/write", e.probe, writeRequest([]string{"__name__", "probe_success"}))
+		code(t, rec, http.StatusBadGateway, "upstream")
+		if !strings.Contains(rec.Body.String(), "VictoriaMetrics did not answer") || !strings.Contains(rec.Body.String(), "victoriametrics.url") {
+			t.Fatalf("the machine is not told where to look: %s", rec.Body)
+		}
+	}
+	if n := strings.Count(logged.String(), "VictoriaMetrics did not answer the gateway"); n != 1 || !strings.Contains(logged.String(), down.Host) {
+		t.Fatalf("logged %d times: %s", n, logged.String())
 	}
 }
 
