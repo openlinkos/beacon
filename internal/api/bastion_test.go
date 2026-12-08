@@ -90,6 +90,47 @@ func TestMachineConnectivity(t *testing.T) {
 	}
 }
 
+// TestMachinesByAFailingAccount checks the filter of the machines where any account's last check failed,
+// another than the default's too, where failed looks at the default's alone.
+func TestMachinesByAFailingAccount(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh")
+	at := time.Now().UTC()
+	for _, k := range []struct{ machine, account, status string }{
+		{"web", "deploy", "ready"}, {"web", "beacon", "authentication_incomplete"}, // the default ready, another not
+		{"db", "beacon", "ready"},
+	} {
+		m, _ := e.Store.Machine(k.machine)
+		if _, _, err := e.Store.SetMachineConnectivity(k.machine, m.Registration(), k.account, k.status, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	names := func(q string) string {
+		code, out := c.do("GET", "/api/v1/machines?connectivity="+q, op, "")
+		if code != 200 {
+			t.Fatalf("%s: %d %v", q, code, out)
+		}
+		var got []string
+		for _, m := range out["machines"].([]any) {
+			got = append(got, m.(map[string]any)["name"].(string))
+		}
+		return strings.Join(got, " ")
+	}
+	if got := names("account_failed"); got != "web" {
+		t.Errorf("an account failing: %q", got)
+	}
+	if got := names("failed"); got != "" {
+		t.Errorf("the default failing: %q", got)
+	}
+	if got := names("ok"); got != "db web" {
+		t.Errorf("the default ready: %q", got)
+	}
+	if code, out := c.do("GET", "/api/v1/machines?connectivity=accounts", op, ""); code != 400 || out["code"] != "bad_input" ||
+		!strings.Contains(out["error"].(string), "account_failed") {
+		t.Errorf("a filter that is none: %d %v", code, out)
+	}
+}
+
 // TestChangeMachinesRoute checks one change to several machines: what came of each, the core machine
 // refused to whoever is not an owner while the other changes.
 func TestChangeMachinesRoute(t *testing.T) {

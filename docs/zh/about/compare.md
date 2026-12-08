@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-590cf807
+sourceHash: sha256-9fb005ce
 ---
 
 # 与同类产品对比
@@ -143,7 +143,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | 嵌套的分组树 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 标签 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
 | 一台机器多个账号 | 是 | [账号、分组和访问规则](../guide/machines.md#access-rules) |
-| 连通性测试 | 是 | 在机器页面检测一台，或在表格里勾选多台一次检测，每个结果附一句说明；Beacon 还大约每五分钟检查每台机器，保存最近一次的结果和时间，显示在**连通性**列里，并可筛选，就像 JumpServer 的资产列表那样。也按账号检查，就像 JumpServer 的账号那样：在机器页面检查一个账号或每个账号，设置后 Beacon 自己的检查也逐个检查每个账号，保存每个账号最近的结果和 30 天内的状态变化历史（[检查机器 SSH](../guide/machines.md#check-machine-ssh)） |
+| 连通性测试 | 是 | 在机器页面检测一台，或在表格里勾选多台一次检测，每个结果附一句说明；Beacon 还大约每五分钟检查每台机器，保存最近一次的结果和时间，显示在**连通性**列里，并可筛选（也能只看有账号失败的机器），就像 JumpServer 的资产列表那样。也按账号检查，就像 JumpServer 的账号那样：在机器页面检查一个账号或每个账号，设置后 Beacon 自己的检查也逐个检查每个账号，保存每个账号最近的结果和 30 天内的状态变化历史（[检查机器 SSH](../guide/machines.md#check-machine-ssh)） |
 | 批量操作资产 | 是 | 在表格里勾选的机器可以一起放入或移出分组、添加或去掉标签或账号、设置或清空备注、移除，或各开一个终端标签页；一次调用完成，每台机器单独检查、单独记录（[账号、分组和访问规则](../guide/machines.md#access-rules)） |
 | 跳板机直接连不到的网络里的机器 | 是 | 网关：Beacon 能连上的一台机器像 `ssh -J` 一样为同一网络中的其他机器转接 SSH，这一跳用 Beacon 自己的证书，只需要对目标机器的访问；只有一跳，不能串联（[经网关的机器](../guide/machines.md#machines-behind-a-gateway)）。或者每台机器各自用 `ssh -R` 连出来（[NAT 后面的机器](../guide/machines.md#machines-behind-nat)） |
 | 从文件批量导入机器 | 是 | CSV 文件，添加之前先逐行检查；在控制台、用 `beacon machine import` 和通过 REST（[从文件导入机器](../guide/machines.md#import-machines)） |
@@ -155,7 +155,7 @@ Beacon 的跳板机做 SSH，另为网络设备提供 Telnet。它用五分钟�
 | JumpServer 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 为每个机器账号保存密码和密钥，推送和轮换 | 有意不做 | 机器信任 Beacon 的证书颁发机构，每次连接拿到一张五分钟有效的证书，所以没有要保存或轮换的东西（[目标](goals.md#design-goals)第 7 条） |
-| 发现机器上的账号 | 是 | 机器页面上的**发现账号**列出机器上已有的用户，以它的默认账号在一个和任何命令一样留有记录的会话里读取（`getent passwd`，或 macOS 的目录服务，或 `/etc/passwd`）；系统自己的用户要求时才列出，已是账号的会标出来；勾选的用户在一次留有记录的修改里添加为它的账号。不收集任何密钥：Beacon 用自己的证书登录，由机器自己的 sshd 决定。REST 和 `list_machines` 也能做（[发现账号](../guide/machines.md#discover-accounts)） |
+| 发现机器上的账号 | 是 | 机器页面上的**发现账号**列出机器上已有的用户，以它的默认账号在一个和任何命令一样留有记录的会话里读取（`getent passwd`，或 macOS 的目录服务，或 `/etc/passwd`）；系统自己的用户（低于机器在 `/etc/login.defs` 里的 `UID_MIN`）要求时才列出，已是账号的会标出来；勾选的用户在一次留有记录的修改里添加为它的账号。不收集任何密钥：Beacon 用自己的证书登录，由机器自己的 sshd 决定。REST 和 `list_machines` 也能做（[发现账号](../guide/machines.md#discover-accounts)） |
 | 在机器上创建账号 | 是 | **替我设置**用 root 或能 sudo 的登录信息登录一次，核对已固定的主机密钥后执行这些命令；也可以由人自己执行（[添加机器](../guide/machines.md#add-a-machine)） |
 | 账号模板 | 是 | 一个机器账号（名称和备注）只描述一次，一次性添加到勾选的机器、某个分组或某个标签的机器，每台机器单独检查、单独记录；模板列出有它这个账号的机器，移除模板不会去掉这些账号。模板里没有密钥：机器信任 Beacon 的证书颁发机构（[账号模板](../guide/machines.md#account-templates)） |
 | 连接时临时指定账号，或用与本人同名的账号 | 否 | 只能用为这台机器列出的账号 |
@@ -305,7 +305,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 文本 Send：在浏览器里加密，可设密码、查看次数上限、过期和删除日期，可隐藏发送人 | 是 | [Send](../guide/vault.md#send) |
+| 文本 Send：在浏览器里加密，可设密码、查看次数上限、过期和删除日期，可隐藏发送人、在点击显示前隐藏文本，并可加私人备注 | 是 | [Send](../guide/vault.md#send) |
 | 文件 Send | 是 | 和文本一样在浏览器中加密，最大 100 MiB，所有者可以放宽（[Send](../guide/vault.md#send)） |
 | 编辑 Send，再次复制它的链接 | 部分 | 设置可以修改而不动内容；链接只能在创建它的浏览器里再次复制，那个浏览器用自己的密钥包裹保存 Send 的密钥，因为 Beacon 没有一把属于此人、服务器又读不到的密钥（[Send](../guide/vault.md#send)） |
 | 紧急访问：有等待期，可批准或拒绝 | 是 | 授权人通过告警群聊、密码库上方的提示和邮件得知（[紧急访问](../guide/vault.md#emergency-access)） |

@@ -116,6 +116,9 @@ type Event struct {
 	TargetName    string   `json:"target_name,omitempty"`
 	Locations     []string `json:"locations,omitempty"`
 	LocationNames []string `json:"location_names,omitempty"`
+	// MemberOf, in a group monitor's alert, marks a change of one of its members (Target): the group the
+	// member is in, the alert's own or one in it.
+	MemberOf string `json:"member_of,omitempty"`
 
 	rank int    // its source's place among events at the same moment
 	key  string // its place within its source
@@ -818,7 +821,8 @@ func (b *Bridge) changeEvents(s *scope, c cursor) []Event {
 
 // MonitorChange is a monitor's change of state, for the timeline (Deps.MonitorEvents): Name is the
 // monitor's, Names what Locations are called (the probe locations' public names, or a group's monitors'
-// names), in the same order; Seq is the order it was recorded in among every monitor's changes.
+// names), in the same order; Seq is the order it was recorded in among every monitor's changes. Groups
+// are the group monitors it is in: its own, then the group that one is in, and so on.
 type MonitorChange struct {
 	At        time.Time
 	Seq       uint64
@@ -829,11 +833,12 @@ type MonitorChange struct {
 	Reason    string
 	Locations []string
 	Names     []string
+	Groups    []string
 }
 
 // monitorEvents are the monitors' changes of state in the window: not on any machine, so left out when
-// the timeline is narrowed to some; an alert's are its own monitors', in the phase of its story each
-// falls in.
+// the timeline is narrowed to some; an alert's are its own monitors', and a group's members' with the
+// group each is in (MemberOf), in the phase of its story each falls in.
 func (b *Bridge) monitorEvents(s *scope) []Event {
 	if s.only != nil || s.target() != "" || s.actor != "" || s.run != "" {
 		return nil
@@ -850,7 +855,8 @@ func (b *Bridge) monitorEvents(s *scope) []Event {
 	}
 	var out []Event
 	for i, m := range changes { // the newest first
-		if m.At.Before(s.from) || m.At.After(s.to) || mine != nil && !slices.Contains(mine, m.Monitor) {
+		member := mine != nil && !slices.Contains(mine, m.Monitor)
+		if m.At.Before(s.from) || m.At.After(s.to) || member && !slices.ContainsFunc(m.Groups, func(g string) bool { return slices.Contains(mine, g) }) {
 			continue
 		}
 		text := cleanLine(m.Reason)
@@ -867,6 +873,9 @@ func (b *Bridge) monitorEvents(s *scope) []Event {
 		}
 		if s.group != nil {
 			e.Phase = phase(s.group, m.At)
+		}
+		if member {
+			e.MemberOf = cleanLine(m.Groups[0])
 		}
 		out = append(out, e)
 	}
@@ -1312,6 +1321,9 @@ func summary(e Event) string {
 		s = "change from " + who + where + ": " + e.Text
 	case "monitor":
 		s = "monitor " + e.Target + " became " + e.Result
+		if e.MemberOf != "" {
+			s = "monitor " + e.Target + ", in group " + e.MemberOf + ", became " + e.Result
+		}
 		if e.Text != "" {
 			s += ": " + e.Text
 		}

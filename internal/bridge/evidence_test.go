@@ -299,6 +299,39 @@ func TestEvidenceFreshnessUsesStoredObservations(t *testing.T) {
 	}
 }
 
+// An upside-down monitor's results keep each check as it was made (ok: it passed) and say that the monitor
+// is upside down, so that a reader knows a passing check is what makes it down; another service's do not.
+func TestEvidenceUpsideDown(t *testing.T) {
+	e := newEnv(t)
+	if err := e.b.HandleWebhook(t.Context(), outage("firing")); err != nil {
+		t.Fatal(err)
+	}
+	recent := e.now.Add(-10 * time.Second)
+	v := &rangeVM{series: []vm.Series{{Labels: probeLabels("edge-1"), Points: points(e.now.Add(-time.Minute), 1, 1)}}}
+	v.now = storedProbe("edge-1", recent, 1)
+	e.b.d.VM = v
+	id := GroupID(outage("firing").GroupKey)
+	ev, err := e.b.Evidence(t.Context(), id, "")
+	if err != nil || len(ev.Probes.Results) != 1 || ev.Probes.Results[0].UpsideDown {
+		t.Fatalf("without monitors: %+v %v", ev.Probes, err)
+	}
+	e.b.d.UpsideDown = func(id string) bool { return id == "git-example-com" }
+	ev, err = e.b.Evidence(t.Context(), id, "")
+	if err != nil || len(ev.Probes.Results) != 1 {
+		t.Fatalf("evidence: %+v %v", ev.Probes, err)
+	}
+	if r := ev.Probes.Results[0]; !r.OK || !r.UpsideDown {
+		t.Errorf("an upside-down monitor's check: %+v", r)
+	}
+	b, _ := json.Marshal(ev.Probes.Results[0])
+	if !strings.Contains(string(b), `"ok":true`) || !strings.Contains(string(b), `"upside_down":true`) {
+		t.Errorf("as agents read it: %s", b)
+	}
+	if !e.b.MonitorUpsideDown("git-example-com") || e.b.MonitorUpsideDown("hub-example-com") || e.b.MonitorUpsideDown("") {
+		t.Error("MonitorUpsideDown")
+	}
+}
+
 func TestEvidenceRefusesUnsafeServices(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

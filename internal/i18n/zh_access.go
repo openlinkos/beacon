@@ -963,4 +963,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"Accounts added to {name}: {accounts}": "已为 {name} 添加账号：{accounts}",
 	"An account added needs no password: Beacon signs in with its certificates, and the machine's own sshd decides whom it lets in.": "添加的账号不需要密码：Beacon 用自己的证书登录，由机器自己的 sshd 决定放谁进来。",
 	"Adding accounts takes a person who may change the machine.":                                                                     "添加账号需要一位可以修改这台机器的人。",
+	"An account failing":                       "有账号失败",
+	"Only {command} on the host may add root.": "只有主机上的 {command} 可以添加 root。",
 }

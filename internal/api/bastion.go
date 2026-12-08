@@ -172,8 +172,9 @@ func (s *Server) lastSessions(p store.Principal) map[string]*lastSession {
 }
 
 // machineFilter reads ?group=ID (and the groups under it), ?label=KEY or KEY=VALUE, ?state=connected,
-// disconnected, core or reachable, ?connectivity=ok, failed or unchecked (its last check), ?account=
-// (machines the caller may use as this account) and ?q= (a part of the name, address or note).
+// disconnected, core or reachable, ?connectivity=ok, failed or unchecked (its last check) or
+// account_failed (the last check as any of its accounts), ?account= (machines the caller may use as this
+// account) and ?q= (a part of the name, address or note).
 func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool, error) {
 	q := r.URL.Query()
 	var groups []string
@@ -193,7 +194,7 @@ func (s *Server) machineFilter(r *http.Request) (func(sshgate.MachineView) bool,
 	}
 	connectivity := q.Get("connectivity")
 	if !sshgate.ValidConnectivity(connectivity) {
-		return nil, errors.New("connectivity is ok, failed or unchecked")
+		return nil, sshgate.ErrConnectivityFilter
 	}
 	return func(v sshgate.MachineView) bool {
 		switch {
