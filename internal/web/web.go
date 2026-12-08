@@ -347,7 +347,7 @@ func (s *Server) alert(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, bridge.ErrNotFound) && episode != "" && s.Console() {
 			if _, err := s.Bridge.ArchivedIncidentID(id, episode); err == nil {
 				w.Header().Set("Cache-Control", "private, no-store")
-				http.Redirect(w, r, link.SignInPath(link.IncidentPath(id, episode)), http.StatusSeeOther)
+				http.Redirect(w, r, link.SignInPath(link.IncidentPath(id, episode)), http.StatusSeeOther) //nolint:gosec // G710: always the sign-in page on this site, coming back to an incident whose episode was checked
 				return
 			}
 		}
