@@ -116,9 +116,6 @@ func machineAccess(in []string, before store.MachineAccess) (store.MachineAccess
 // audit entry could not be written.
 var errUnrecorded = errors.New("the audit log cannot be written now, so nothing was changed; try again once it can")
 
-// DrillKey is where the drill's end is stored.
-const DrillKey = "drill"
-
 // MaxDrill is the longest a drill may run.
 const MaxDrill = 2 * time.Hour
 

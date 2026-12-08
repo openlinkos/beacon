@@ -62,10 +62,6 @@ var Types = []string{TypeHTTP, TypeBrowser, TypeTCP, TypePing, TypeDNS, TypePush
 	TypeMQTT, TypeRabbitMQ, TypeKafka, TypeSMTP, TypeGRPC, TypeDocker, TypeSNMP, TypeRADIUS, TypeGame, TypeRegistry, TypeGit, TypeRDAP,
 	TypeGroup}
 
-// ServiceTypes are the types that speak a service's own protocol to a host, on its usual port unless
-// the target names another.
-var ServiceTypes = []string{TypePostgres, TypeMySQL, TypeMongoDB, TypeRedis, TypeMQTT, TypeSMTP}
-
 // Severities are the alert levels a monitor may have.
 var Severities = []string{"critical", "warning", "info"}
 
