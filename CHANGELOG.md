@@ -12,6 +12,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - **Send a test** on a saved notification channel's form used the channel's saved secrets even when the form had changed where the channel sends (its URL, or the mail server's host, port or security), so a test could carry them to an address they were never saved for. Such a test now asks for the secrets again (`bad_input`); a form that sends where the channel does still uses the saved ones.
 - Changing a saved notification channel's address (its URL, or the mail server's host, port or security) kept its secrets, which then went to the new address. A change of address now needs the secrets given again (`bad_input` otherwise), as a database's kept logins already go only where they were kept for; other changes keep them as before.
 - A Redis client's connection through the SSH channel could make Beacon hold as much memory as the commands it sent, however long: Beacon now keeps only what a command's record needs, and passes the rest on as it comes.
+- A SQL Server client's request through the SSH channel, or a server's answer, could make Beacon set aside far more memory than it sent, by the length it gave a `sql_variant` value. A length beyond what SQL Server allows is now refused as not SQL Server's protocol.
 
 ## 0.3.0
 
