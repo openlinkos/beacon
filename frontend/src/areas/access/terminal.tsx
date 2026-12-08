@@ -11,6 +11,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { DragEvent, FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
+import { bytesText } from '../../lib/bytes'
 import { useI18n } from '../../lib/i18n'
 import { href, setQuery, useQueryParam } from '../../lib/router'
 import { useMe } from '../../lib/session'
@@ -375,14 +376,6 @@ function Appearance({ prefs, onChange, onClose }: { prefs: TerminalPrefs; onChan
   )
 }
 
-// size says how many bytes, as the file managers show it (a machine's here, a pod's in cluster.tsx).
-export function size(n: number): string {
-  if (n < 1024) return n + ' B'
-  if (n < 1 << 20) return (n / 1024).toFixed(1) + ' KiB'
-  if (n < 1 << 30) return (n / (1 << 20)).toFixed(1) + ' MiB'
-  return (n / (1 << 30)).toFixed(1) + ' GiB'
-}
-
 export function join(dir: string, name: string): string {
   return (dir.endsWith('/') ? dir : dir + '/') + name
 }
@@ -581,7 +574,7 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
           <div className="file-progress" role="status">
             <span className="file-progress-name">{t('Uploading {name}', { name: sending.name })}{queued > 0 ? ' · ' + t('{count} more to go', { count: queued }) : ''}</span>
             <progress max={sending.size || 1} value={sending.sent} />
-            <span className="muted-text">{size(sending.sent)} / {size(sending.size)}</span>
+            <span className="muted-text">{bytesText(sending.sent)} / {bytesText(sending.size)}</span>
             <button type="button" className="button btn-sm" onClick={() => stop.current?.abort()}>{t('Cancel')}</button>
           </div>
         )}
@@ -599,7 +592,7 @@ function FileManager({ machine, account, onClose }: { machine: string; account: 
                       ? <button type="button" className="link-button" title={t('Edit {name}', { name: f.name })} onClick={() => setEditing(join(path, f.name))}><Icon name="scroll-text" size="xs" /> {f.name}</button>
                       : <span><Icon name={f.type === 'link' ? 'external-link' : 'scroll-text'} size="xs" /> {f.name}</span>}
                 </td>
-                <td>{f.type === 'dir' ? '' : size(f.size)}</td>
+                <td>{f.type === 'dir' ? '' : bytesText(f.size)}</td>
                 <td className="file-wide">{f.modified ? format.dateTime(f.modified) : ''}</td>
                 <td className="file-wide"><code className="mono-text">{f.mode}</code></td>
                 <td className="file-actions">

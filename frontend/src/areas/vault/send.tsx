@@ -9,12 +9,13 @@ import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon, BeaconMark } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
+import { bytesText } from '../../lib/bytes'
 import { useI18n } from '../../lib/i18n'
 import { useMe } from '../../lib/session'
 import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SecretInput, Tag, copyText, saveFile, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
 import { heldHere, unwrapLinkKey, wrapLinkKey } from './sendlink'
-import { formatBytes, fromBase64URL, toBase64URL, uploadSendFile } from './shared'
+import { fromBase64URL, toBase64URL, uploadSendFile } from './shared'
 
 type Send = {
   id: string; type: 'text' | 'file'; file_size?: number; file_uploaded?: boolean
@@ -111,7 +112,7 @@ export function SendsPage() {
     },
     {
       key: 'kind', header: t('What'), width: '130px', phone: false, value: s => (s.type === 'file' ? s.file_size ?? 0 : 0),
-      render: s => (s.type === 'file' ? t('File, {size}', { size: formatBytes(Math.max(0, (s.file_size ?? 0) - fileOverhead)) }) : t('Text')),
+      render: s => (s.type === 'file' ? t('File, {size}', { size: bytesText(Math.max(0, (s.file_size ?? 0) - fileOverhead)) }) : t('Text')),
     },
     {
       key: 'state', header: t('State'), width: '160px', value: s => (s.available ? 1 : 0),
@@ -272,14 +273,14 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: { ur
             </Field>
           )
           : (
-            <Field label={t('File')} htmlFor="send-file" error={tooLarge ? t('The file is larger than {size}, the most a Send may share.', { size: formatBytes(limit) }) : undefined}
-              help={t('At most {size}. Encrypted in this browser before it leaves it; its name is encrypted too.', { size: formatBytes(limit) })}>
+            <Field label={t('File')} htmlFor="send-file" error={tooLarge ? t('The file is larger than {size}, the most a Send may share.', { size: bytesText(limit) }) : undefined}
+              help={t('At most {size}. Encrypted in this browser before it leaves it; its name is encrypted too.', { size: bytesText(limit) })}>
               <label className="vault-file-drop" data-dragging={dragging || undefined} data-chosen={file ? true : undefined}
                 onDragOver={e => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)}
                 onDrop={e => { e.preventDefault(); setDragging(false); if (!busy && e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]) }}>
                 <Icon name={file ? 'paperclip' : 'upload'} size="sm" />
                 <span>{file ? file.name : t('Choose a file, or drop it here')}</span>
-                {file && <small className="muted-text">{formatBytes(file.size)}</small>}
+                {file && <small className="muted-text">{bytesText(file.size)}</small>}
                 <input id="send-file" type="file" className="sr-only" disabled={busy} onChange={e => setFile(e.target.files?.[0] ?? null)} />
               </label>
             </Field>
@@ -571,7 +572,7 @@ export function PublicSendPage({ id }: { id: string }) {
               <span className="send-file-icon" aria-hidden="true"><Icon name="paperclip" size="sm" /></span>
               <span className="send-file-text">
                 <strong>{shown.file.name}</strong>
-                <small className="muted-text">{formatBytes(shown.file.size)}</small>
+                <small className="muted-text">{bytesText(shown.file.size)}</small>
               </span>
               <button type="button" className="button primary" disabled={download !== null || shown.access.views_left === 0} onClick={() => void fetchFile()}>
                 <Icon name="download" size="xs" /><span>{t('Download')}</span>

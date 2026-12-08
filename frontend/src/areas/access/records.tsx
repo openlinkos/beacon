@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
+import { bytesText } from '../../lib/bytes'
 import { useI18n } from '../../lib/i18n'
 import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
@@ -102,12 +103,6 @@ export function CommandRecordsPage() {
   )
 }
 
-function bytes(n: number): string {
-  if (n < 1024) return n + ' B'
-  if (n < 1 << 20) return (n / 1024).toFixed(1) + ' KiB'
-  return (n / (1 << 20)).toFixed(1) + ' MiB'
-}
-
 export function TransfersPage() {
   const { t, format } = useI18n()
   const q = useQueryParam('q')
@@ -126,7 +121,7 @@ export function TransfersPage() {
     { key: 'machine', header: t('Machine'), render: x => <span><strong>{x.machine}</strong>{x.account && <small className="muted-text"> {x.account}</small>}</span> },
     { key: 'operation', header: t('Operation'), width: '110px', render: x => <Tag name={operationText[x.operation] ?? x.operation} /> },
     { key: 'path', header: t('Path'), primary: true, render: x => <code className="mono-text">{x.path}{x.to ? ' → ' + x.to : ''}{x.mode ? ' → ' + x.mode : ''}</code> },
-    { key: 'size', header: t('Size'), width: '90px', render: x => (x.operation === 'upload' || x.operation === 'download' ? bytes(x.size) : '') },
+    { key: 'size', header: t('Size'), width: '90px', render: x => (x.operation === 'upload' || x.operation === 'download' ? bytesText(x.size) : '') },
     { key: 'protocol', header: t('Through'), width: '90px', phone: false, render: x => protocolText[x.protocol] ?? x.protocol },
     { key: 'result', header: t('Result'), width: '100px', render: x => <span className={'pill-status ' + transferTone[x.result]} title={x.error}>{resultText[x.result]}</span> },
   ]
@@ -220,7 +215,7 @@ function TransferDrawer({ x, onClose }: { x: TransferRecord; onClose: () => void
         <div><dt>{t('Machine')}</dt><dd>{x.machine}{x.account ? ' · ' + x.account : ''}</dd></div>
         <div><dt>{t('Result')}</dt><dd><span className={'pill-status ' + transferTone[x.result]}>{resultText[x.result]}</span></dd></div>
         <div><dt>{t('Through')}</dt><dd>{protocolText[x.protocol] ?? x.protocol}</dd></div>
-        {(x.operation === 'upload' || x.operation === 'download') && <div><dt>{t('Size')}</dt><dd>{bytes(x.size)}</dd></div>}
+        {(x.operation === 'upload' || x.operation === 'download') && <div><dt>{t('Size')}</dt><dd>{bytesText(x.size)}</dd></div>}
       </dl>
       {x.error && <p className="operation-error">{x.error}</p>}
       {(x.diff || x.diff_omitted || x.sha256_after) && (
@@ -382,7 +377,7 @@ function SendFile({ onClose, onStarted }: { onClose: () => void; onStarted: (j: 
         <button type="submit" form="send-file" className="button primary" disabled={busy || !file || !target.startsWith('/') || (picked.length === 0 && !group)}><Icon name="upload" size="xs" /><span>{t('Send')}</span></button>
       </>}>
       <form id="send-file" className="ws-form" onSubmit={send}>
-        <Field label={t('File')} htmlFor="sf-file" help={file ? t('{size}; at most 64 MiB.', { size: bytes(file.size) }) : t('At most 64 MiB.')}>
+        <Field label={t('File')} htmlFor="sf-file" help={file ? t('{size}; at most 64 MiB.', { size: bytesText(file.size) }) : t('At most 64 MiB.')}>
           <input id="sf-file" type="file" onChange={e => setFile(e.target.files?.[0] ?? null)} />
         </Field>
         <Field label={t('Path on each machine')} htmlFor="sf-path" help={t('Absolute. Ending in /, a directory, where the file keeps its name: {path}', { path: where })}>
@@ -430,7 +425,7 @@ function JobDrawer({ id, onClose, onChanged, onRunAgain }: { id: string; onClose
       {job.error && <p className="operation-error">{errorText(job.error)}</p>}
       {j?.file && (
         <dl className="job-file">
-          <dt>{t('File')}</dt><dd><code className="mono-text">{j.file.name}</code> · {bytes(j.file.size)}</dd>
+          <dt>{t('File')}</dt><dd><code className="mono-text">{j.file.name}</code> · {bytesText(j.file.size)}</dd>
           <dt>{t('Path on each machine')}</dt><dd><code className="mono-text">{j.file.path}</code></dd>
           <dt>SHA-256</dt><dd><code className="mono-text">{j.file.sha256}</code></dd>
         </dl>
