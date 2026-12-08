@@ -9,6 +9,7 @@ import '@xterm/xterm/css/xterm.css'
 import { terminalFonts } from '../lib/terminal-prefs'
 import type { TerminalFont, TerminalTheme } from '../lib/terminal-prefs'
 import { useThemeVersion } from '../lib/theme-version'
+import { fitShown } from './terminal-fit'
 import type { TerminalEvent, TerminalPerson, TerminalProps } from './Terminal'
 
 // Beacon's pages allow no inline style (Content-Security-Policy style-src 'self'), and xterm's DOM
@@ -227,13 +228,10 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
       if (channels.current) ws.send(kubeFrame(chanResize, encoder.encode(JSON.stringify({ Width: cols, Height: rows }))))
       else ws.send(JSON.stringify({ type: 'resize', cols, rows }))
     })
+    // A tab put in the background has no size: it keeps its own until shown, and is fitted then.
     const observer = new ResizeObserver(() => {
       if (follows.current) return // a watched or joined session keeps its own size
-      try {
-        fitAddon.fit()
-      } catch {
-        // Not laid out yet.
-      }
+      fitShown(fitAddon, el)
     })
     observer.observe(el)
     onHandle?.({
@@ -275,11 +273,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
     if (!t) return
     t.options.fontSize = fontSize
     t.options.fontFamily = fontFor(fontFamily)
-    try {
-      fit.current?.fit()
-    } catch {
-      // Not laid out yet.
-    }
+    fitShown(fit.current, host.current)
   }, [fontSize, fontFamily])
 
   // Watching a live session, or joining one someone shared: its output as it comes, at its size, from the
@@ -378,11 +372,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
     if (!t || !pod || watch || joinSession) return
     readOnly.current = false
     t.options.disableStdin = false
-    try {
-      fit.current?.fit()
-    } catch {
-      // Not laid out yet.
-    }
+    fitShown(fit.current, host.current)
     t.reset()
     const report = events.current ?? (() => undefined)
     report({ status: 'connecting' })
@@ -453,11 +443,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
     const t = term.current
     if (!t || pod || watch || joinSession) return
     readOnly.current = false
-    try {
-      fit.current?.fit()
-    } catch {
-      // Not laid out yet.
-    }
+    fitShown(fit.current, host.current)
     t.reset()
     const report = events.current ?? (() => undefined)
     report({ status: 'connecting' })

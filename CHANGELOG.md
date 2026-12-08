@@ -9,6 +9,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A Redis client of one's own through the SSH channel (`ssh -L`) was answered by `CONFIG GET` the values of the settings that hold passwords, `requirepass` among them, which is the password Beacon keeps for a database's default user; and `ACL GETUSER` and `ACL LIST` answered the password hashes, through `run_command` too. Those values are hidden now wherever the answer goes, in a transaction's too: `***`, and a hash in an `ACL LIST` line as `#` followed by `*`s ([What is recorded](https://beacon.openlinkos.com/guide/databases#record)).
 - A Redis command sent after `UNSUBSCRIBE`, `REPLCONF` or `SCRIPT DEBUG` through the SSH channel could be recorded with another command's reply. The commands after them are recorded without one, as after `SUBSCRIBE`; a line of spaces alone, which Redis passes over, is no longer recorded.
 - The timeline of an alert that names no machine (`GET /api/v1/timeline?alert=ID`, `get_timeline` with `alert`) showed every file transfer and SQL statement in its window that the reader could see, as if the alert were about all of them. It now shows none; an alert about machines shows theirs, as the reader may see them, as before.
+- Switching tabs in the browser terminal, or changing its font size, shrank the shell of each tab in the background to 20 columns by 5 rows, which garbled what it drew, its recording and its live watch. A tab in the background keeps its size, and fits the terminal again when it is shown.
 
 ## 0.3.0
 
