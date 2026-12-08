@@ -209,14 +209,26 @@ claude mcp add --transport http --scope user beacon https://status.example.com/m
 claude mcp login beacon
 ```
 
-You can also authenticate by selecting `beacon` in `/mcp` inside Claude Code. On Beacon's consent page, choose the **On call** preset and select `edge-1`. Ask the Agent to call Beacon's `whoami` and then `run_command` on `edge-1` with the command `hostname`. Open its replay in **Sessions** and check that the actor is `person / agent`. This check uses Beacon's SSH channel without registering a key for the MCP client. For the agent's own `ssh` and `scp`, set up a [separate agent key](../integrations/claude-code.md#connect-with-your-own-ssh-scp-and-rsync).
+You can also authenticate by selecting `beacon` in `/mcp` inside Claude Code. Then check it:
+
+1. **On Beacon's consent page**, choose the **On call** preset and select `edge-1`.
+2. **Ask the Agent** to call Beacon's `whoami`, and then `run_command` on `edge-1` with the command `hostname`.
+3. **Open its replay** in **Sessions** and check that the actor is `person / agent`.
+
+This check uses Beacon's SSH channel without registering a key for the MCP client. For the agent's own `ssh` and `scp`, set up a [separate agent key](../integrations/claude-code.md#connect-with-your-own-ssh-scp-and-rsync).
 
 - Roles and invitations are in [Invite your team](../guide/people.md).
 - Codex, other clients and headless agents with tokens are in [Integrations](../integrations/index.md).
 
 ## 5. The first drill
 
-**Connect one test destination.** Use the fresh instance from this guide or a separate test instance. In the console, open **Notification channels** and add your test destination: Slack, a signed JSON webhook to a receiver you run that relays to your test group, Telegram, or another of the [kinds Beacon sends to](../guide/monitoring.md#channels). Make it a default channel, so that the drill, whose monitor names no channels, reaches it. Press **Test**: the message must arrive in the destination. For the [Feishu or Lark app](../integrations/feishu.md), set it up in **Settings › Alerting** (or `PATCH /api/v1/settings/alerting`) with its test chat, and choose **The Feishu app** under **Critical alerts go to** (`escalation.critical.channel: app`). Keep `public_url` reachable by the testers.
+**Connect one test destination.** Use the fresh instance from this guide or a separate test instance.
+
+1. **Add the destination.** In the console, open **Notification channels** and add your test destination: Slack, a signed JSON webhook to a receiver you run that relays to your test group, Telegram, or another of the [kinds Beacon sends to](../guide/monitoring.md#channels).
+2. **Make it a default channel**, so that the drill, whose monitor names no channels, reaches it.
+3. **Test it.** Press **Test**: the message must arrive in the destination.
+
+For the [Feishu or Lark app](../integrations/feishu.md), set it up in **Settings › Alerting** (or `PATCH /api/v1/settings/alerting`) with its test chat, and choose **The Feishu app** under **Critical alerts go to** (`escalation.critical.channel: app`). Keep `public_url` reachable by the testers.
 
 ### Prepare a first wake on the centre {#prepare-a-first-wake-on-the-centre}
 
@@ -284,7 +296,11 @@ sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
   -hook reference-drill -chat notification_webhook
 ```
 
-`-chat` names the route critical alerts take to people (`escalation.critical.channel`): `app` for the Feishu or Lark app, `webhook` for its group bot, or the older `notification_webhook` and `slack` settings. The check confirms that the active signed hook matches critical alerts for `drill`, is limited to that test service and names the reporter you supplied. It also checks the configured critical chat route, and refuses when there is none: with only a notification channel as your test destination, skip this check, since the drill below shows the channel's message. The receiver health check and drill below verify the connection, Agent sign-in and actual notification delivery.
+`-chat` names the route critical alerts take to people (`escalation.critical.channel`): `app` for the Feishu or Lark app, `webhook` for its group bot, or the older `notification_webhook` and `slack` settings.
+
+The check confirms that the active signed hook matches critical alerts for `drill`, is limited to that test service and names the reporter you supplied. It also checks the configured critical chat route, and refuses when there is none. With only a notification channel as your test destination, skip this check, since the drill below shows the channel's message.
+
+The receiver health check and drill below verify the connection, Agent sign-in and actual notification delivery.
 
 **Give the awake Agent one read-only task.** The built-in `drill` probes Beacon's HTTP endpoint. Name the enrolled test machine explicitly in a separate prompt for this first run.
 
@@ -358,7 +374,11 @@ The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux and ma
      -evaluationInterval=30s -rule.resendDelay=30s -disableAlertgroupLabel -external.url=http://localhost:17001
    ```
 
-5. **Check from elsewhere too**, if you like. Beacon checks every monitor from its own location, `beacon`, from the start. For a second place, open **Probe locations** in the console, choose **Add location**, then **Issue token** in its drawer. On that machine, save the token to a file and start the probe with it, giving Beacon's address for machines (start `beacon serve` with `-gateway-listen :17006` for them to reach it). It logs `the gateway accepted the results` when its first results arrive.
+5. **Check from elsewhere too**, if you like. Beacon checks every monitor from its own location, `beacon`, from the start. For a second place:
+   - open **Probe locations** in the console, choose **Add location**, then **Issue token** in its drawer;
+   - on that machine, save the token to a file and start the probe with it, giving Beacon's address for machines (start `beacon serve` with `-gateway-listen :17006` for them to reach it).
+
+   It logs `the gateway accepted the results` when its first results arrive.
 
    ```bash
    beacon-probe agent -gateway http://centre.example.com:17006 -token-file probe.token -state ./probe-state

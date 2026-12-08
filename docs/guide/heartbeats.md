@@ -40,7 +40,9 @@ Neither is probed. A job reports in to a push monitor, and Beacon watches the da
 
    This turns a late job into something an agent can act on. The [evidence](on-call.md#the-evidence) of its alert then names the machine. It lists the sessions and changes on it, including those just before the alert: the session that stopped the job's timer, say.
 
-When the job misses its interval, the monitor is pending; when it has missed more intervals than its `retries`, it is down with the reason `no_push`, and `ServiceDown` fires. The next report brings it back up. Each interval missed adds a beat to its heartbeat bar, pending and then down, as Uptime Kuma's do, so that its uptime counts the time the job was silent. While Beacon itself is stopped, no job can report to it: that time counts as one interval missed, not as many.
+When the job misses its interval, the monitor is pending. When it has missed more intervals than its `retries`, it is down with the reason `no_push`, and `ServiceDown` fires. The next report brings it back up.
+
+Each interval missed adds a beat to its heartbeat bar, pending and then down, as Uptime Kuma's do, so that its uptime counts the time the job was silent. While Beacon itself is stopped, no job can report to it: that time counts as one interval missed, not as many.
 
 ## Heartbeats from before monitors {#heartbeats}
 

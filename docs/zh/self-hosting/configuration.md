@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2c41bd89
+sourceHash: sha256-7585a58c
 ---
 
 # 配置
@@ -13,7 +13,15 @@ Beacon 将所有运行配置和加密密钥保存在自身数据库中，不再�
 
 ## 启动参数与初始环境变量 {#startup-flags-and-seed-variables}
 
-`beacon serve` 只需要数据目录（`-data-dir`，默认 `/var/lib/beacon`）、监听端口参数（`-listen`、`-gateway-listen`、`-ssh-listen`），以及在 PostgreSQL 上的 `-storage postgres -postgres-dsn-file FILE`（见[跑在 PostgreSQL 上](postgres.md)）。每个参数都有对应的环境变量：`BEACON_DATA_DIR`、`BEACON_LISTEN`、`BEACON_GATEWAY_LISTEN`、`BEACON_SSH_LISTEN`、`BEACON_STORAGE_DRIVER`、`BEACON_POSTGRES_DSN_FILE`。空数据库首次启动时，`compose.yaml` 通过环境变量（`BEACON_PUBLIC_URL`、`BEACON_SSH_PUBLIC_ADDRESS`、`BEACON_VM_URL`、`BEACON_TRUSTED_PROXIES`、`BEACON_LANGUAGE`、`BEACON_TIMEZONE`，以及 `BEACON_BUILTIN_PROBE: "off"`，因为它的检测程序在中心旁边运行）写入初始值，开箱即可在 Caddy 后工作。这些变量只用来初始化空数据库：之后的修改在设置里做，改 `compose.yaml` 不起作用。
+`beacon serve` 只需要：
+
+- 数据目录（`-data-dir`，默认 `/var/lib/beacon`）；
+- 监听端口参数（`-listen`、`-gateway-listen`、`-ssh-listen`）；
+- 在 PostgreSQL 上，`-storage postgres -postgres-dsn-file FILE`（见[跑在 PostgreSQL 上](postgres.md)）。
+
+每个参数都有对应的环境变量：`BEACON_DATA_DIR`、`BEACON_LISTEN`、`BEACON_GATEWAY_LISTEN`、`BEACON_SSH_LISTEN`、`BEACON_STORAGE_DRIVER`、`BEACON_POSTGRES_DSN_FILE`。
+
+空数据库首次启动时，`compose.yaml` 通过环境变量（`BEACON_PUBLIC_URL`、`BEACON_SSH_PUBLIC_ADDRESS`、`BEACON_VM_URL`、`BEACON_TRUSTED_PROXIES`、`BEACON_LANGUAGE`、`BEACON_TIMEZONE`，以及 `BEACON_BUILTIN_PROBE: "off"`，因为它的检测程序在中心旁边运行）写入初始值，开箱即可在 Caddy 后工作。这些变量只用来初始化空数据库：之后的修改在设置里做，改 `compose.yaml` 不起作用。
 
 [系统设置参考](../reference/config.md)逐项列出所有运行参数和密钥字段。
 
