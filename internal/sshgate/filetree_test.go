@@ -143,6 +143,8 @@ func TestFileManagerTree(t *testing.T) {
 
 // TestReadDirKeepsToTheDirectory: a name a machine lists with a slash in it (../../etc, a/b) or a NUL is
 // left out, as SFTP lists one component per name: a walk, a removal and an archive stay in the directory.
+// A name listed again is left out too: an archive never has a link and a directory of one name, which
+// an extractor would follow out of the directory.
 func TestReadDirKeepsToTheDirectory(t *testing.T) {
 	client, server := net.Pipe()
 	t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
@@ -169,7 +171,7 @@ func TestReadDirKeepsToTheDirectory(t *testing.T) {
 					continue
 				}
 				listed = true
-				names := []string{"ok.txt", "../../etc", "a/b", "nul\x00x", ".", ".."}
+				names := []string{"ok.txt", "../../etc", "a/b", "nul\x00x", ".", "..", "ok.txt"}
 				body := binary.BigEndian.AppendUint32(nil, uint32(len(names)))
 				for _, n := range names {
 					body = str(str(body, n), n)

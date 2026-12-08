@@ -53,3 +53,30 @@ func TestLocalProbe(t *testing.T) {
 
 	code(t, e.do("GET", "/api/v1/targets", "", ""), http.StatusUnauthorized, "auth.required")
 }
+
+// A token from the network for the location Beacon's own probe now is, such as one enrolled for a stored
+// location of that id before, is refused on every route a probe uses; the probe in Beacon is not.
+func TestBuiltinLocationRefusesTokens(t *testing.T) {
+	e := newEnv(t, false)
+	builtin := "edge-a-us1"
+	e.deps.Builtin = func() string { return builtin }
+	rt, h := New(e.deps)
+	e.h = h
+	for _, r := range []struct{ method, path, body string }{
+		{"GET", "/api/v1/targets", ""},
+		{"GET", "/api/v1/agent", ""},
+		{"POST", "/api/v1/import/prometheus", "probe_success 1 1793436000000\n"},
+		{"GET", "/api/v1/agent/requests", ""},
+	} {
+		code(t, e.do(r.method, r.path, e.probe, r.body), http.StatusForbidden, "location.inactive")
+	}
+	code(t, e.do("GET", "/api/v1/targets", e.probe2, ""), http.StatusOK, "") // another location's
+	resp, err := (&http.Client{Transport: rt.Local(builtin)}).Get("http://beacon/api/v1/targets")
+	if err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("Beacon's own probe: %v %v", resp, err)
+	}
+	_ = resp.Body.Close()
+
+	builtin = "" // turned off: the location's own token reads again
+	code(t, e.do("GET", "/api/v1/targets", e.probe, ""), http.StatusOK, "")
+}

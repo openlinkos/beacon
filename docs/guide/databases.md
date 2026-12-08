@@ -283,10 +283,11 @@ Everything is read through the routes the record already has, so a person or an 
 
   A secret a statement or command sets is recorded as `***`, as far as can be told:
   - a literal after `PASSWORD`, `SECRET` or `IDENTIFIED BY` (`CREATE LOGIN app WITH PASSWORD = '***'`), to the end of the statement when its quote does not close, and `***` too in the server's message about the statement, which may quote it;
-  - Redis's `AUTH` and `HELLO … AUTH`, `CONFIG SET requirepass` and `masterauth`, `ACL SETUSER`'s passwords and hashes (`>***`), and `MIGRATE`'s `AUTH`;
-  - MongoDB's `createUser` and `updateUser` (`pwd`).
+  - Redis's `AUTH` and `HELLO … AUTH`, `CONFIG SET requirepass` and `masterauth`, `ACL SETUSER`'s passwords and hashes (`>***`), `MIGRATE`'s `AUTH`, and Sentinel's `auth-pass` and `sentinel-pass`;
+  - SQL Server's `sp_addlogin`, `sp_password` and the procedures like them;
+  - MongoDB's `createUser` and `updateUser` (`pwd`), and a sign-in on a connection already open.
 
-  A statement over 16 KiB is cut, with a marker.
+  Run through Beacon (`run_command`, `POST /api/v1/databases/{name}/run`), Redis's `CONFIG GET` answers those settings' values as `***`, in the answer and in the output kept. A statement over 16 KiB is cut, with a marker.
 - **Nothing passes unrecorded.** Beacon reads every statement on its way, and the connection waits for the record rather than outrun it. A recording that cannot be written, or reaches its 16 MiB limit, closes the session.
 
 Who covers a database (an owner, or a rule that gives it) sees its sessions and statements, with the scopes that read sessions; anyone else does not.

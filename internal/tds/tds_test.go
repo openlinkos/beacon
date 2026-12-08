@@ -10,9 +10,11 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"math/big"
 	"net"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -115,6 +117,15 @@ func TestText(t *testing.T) {
 	v, cut, err := values(append(le16(len(long)), long...)).Text(Column{Type: 0xe7, Size: 200}, 20)
 	if err != nil || !cut || *v != strings.Repeat("x", 10) {
 		t.Errorf("kept: %q %t %v", *v, cut, err)
+	}
+	// a sql_variant longer than any is not TDS, and its length costs nothing: a client's RPC parameter
+	// says it as a server's row does
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, _, err = values(le32(64<<20), []byte{0x38, 0}).Text(Column{Type: 0x62}, 100)
+	runtime.ReadMemStats(&after)
+	if !errors.Is(err, ErrProtocol) || after.TotalAlloc-before.TotalAlloc > 1<<20 {
+		t.Errorf("a sql_variant of 64 MiB: %v, %d bytes taken", err, after.TotalAlloc-before.TotalAlloc)
 	}
 }
 

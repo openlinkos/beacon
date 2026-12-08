@@ -203,6 +203,9 @@ func (s *Service) reloadLocked() {
 // Catalog is the catalogue in force.
 func (s *Service) Catalog() *catalog.Catalog { return s.state.Load().Catalog }
 
+// Builtin is the id of Beacon's own probe location while it is in the catalogue in force, or "".
+func (s *Service) Builtin() string { return s.state.Load().Builtin }
+
 // Targets are the probe targets in force: what the monitors compile to.
 func (s *Service) Targets() *targets.Set { return s.state.Load().Targets }
 

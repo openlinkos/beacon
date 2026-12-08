@@ -182,3 +182,41 @@ func TestFileManagerVisitEndsWhenIdle(t *testing.T) {
 	}
 	waitEnded(t, e, l.Session)
 }
+
+// TestFileManagerVisitKeepsEachRun checks that a call naming another agent run, or another reason, than
+// the visit was opened with is not recorded as the earlier one's: it has a visit of its own.
+func TestFileManagerVisitKeepsEachRun(t *testing.T) {
+	e := setup(t)
+	visitSFTP(t, e)
+	ctx := context.Background()
+	home := e.tg.home
+	const visit = "visit-runs"
+	first := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code", Run: "alert-1/delivery-1", Reason: "look at the logs"}
+	l, err := e.g.ListFiles(ctx, first, "box", "", visit, home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := first
+	second.Run, second.Reason = "alert-2/delivery-2", "clear the disk"
+	if _, err := e.g.UploadFile(ctx, second, "box", "", visit, home+"/b.txt", strings.NewReader("x")); err != nil {
+		t.Fatal(err)
+	}
+	moves, _, _ := e.st.TransferRecords(store.RecordFilter{Limit: 100})
+	var up *store.TransferRecord
+	for i := range moves {
+		if moves[i].Operation == store.TransferUpload {
+			up = &moves[i]
+		}
+	}
+	if up == nil {
+		t.Fatal("the upload is not on record")
+	}
+	if up.Run != second.Run || up.Reason != second.Reason || up.Session == l.Session {
+		t.Errorf("an upload for another run is recorded as the visit's first run: run %q reason %q session %s (the first's %s)",
+			up.Run, up.Reason, up.Session, l.Session)
+	}
+	// ending the visit ends it whatever run the call to end it names
+	e.g.EndFileVisit(Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}, "box", visit)
+	waitEnded(t, e, l.Session)
+	waitEnded(t, e, up.Session)
+}

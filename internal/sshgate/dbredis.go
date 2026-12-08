@@ -2,7 +2,9 @@ package sshgate
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -37,6 +39,14 @@ const (
 	redisLine    = 64 << 10 // the longest line read: a length, an inline command
 	redisKeep    = 16 << 10 // an argument kept for the record; a longer one is passed on as it comes
 	redisMaxArgs = 1 << 24  // the most arguments a command has
+	// What of one command is kept for its record, which keeps maxStatement bytes of it: its first
+	// arguments, up to redisKeptBytes of them in all and redisKeptArgs of them; the rest pass on as they
+	// come, counted.
+	redisKeptBytes = 4 * maxStatement
+	redisKeptArgs  = 4096
+	// redisSignInArgs is the most arguments of an AUTH or HELLO, which is read whole before it goes on
+	// (HELLO's are at most six).
+	redisSignInArgs = 16
 )
 
 // forwardRedis serves a Redis client's connection to d.
@@ -242,6 +252,9 @@ func (p *redisPump) one() error {
 		return errors.New("a command's name over 16 KiB")
 	}
 	if name := strings.ToUpper(string(first.b)); name == "AUTH" || name == "HELLO" {
+		if n-1 > redisSignInArgs {
+			return fmt.Errorf("%s with %d arguments", name, n-1)
+		}
 		args := []redisArg{first}
 		for range n - 1 {
 			a, err := p.bulk()
@@ -256,8 +269,9 @@ func (p *redisPump) one() error {
 		return p.whole(args)
 	}
 	// the command goes on as it comes, its last line end held back until it is recorded: the server
-	// cannot answer before it has it
+	// cannot answer before it has it. What its record keeps of it is kept; the rest is counted
 	args := []redisArg{first}
+	kept := first.size
 	if _, err := fmt.Fprintf(p.out, "*%d\r\n$%d\r\n", n, first.size); err != nil {
 		return err
 	}
@@ -268,13 +282,16 @@ func (p *redisPump) one() error {
 		if _, err := p.out.WriteString("\r\n"); err != nil {
 			return err
 		}
-		a, err := p.pass()
+		a, err := p.pass(len(args) < redisKeptArgs && kept < redisKeptBytes)
 		if err != nil {
 			return err
 		}
-		args = append(args, a)
+		if len(args) < redisKeptArgs {
+			args = append(args, a)
+		}
+		kept += len(a.b)
 	}
-	text, untracked := redisRecord(args)
+	text, untracked := redisRecord(args, n)
 	p.tap.sent(dbStatement{text: text}, untracked)
 	_, err = p.out.WriteString("\r\n")
 	return err
@@ -283,7 +300,7 @@ func (p *redisPump) one() error {
 // whole relays a command read whole (inline, AUTH, HELLO): recorded as the client sent it, passed on
 // with the kept login in place of what the client gave AUTH.
 func (p *redisPump) whole(args []redisArg) error {
-	text, untracked := redisRecord(args)
+	text, untracked := redisRecord(args, len(args))
 	p.tap.sent(dbStatement{text: text}, untracked)
 	words := make([]string, len(args))
 	for i, a := range args {
@@ -349,9 +366,9 @@ func (p *redisPump) length() (int, error) {
 	return n, nil
 }
 
-// pass relays an argument without its line end: kept when it is at most redisKeep bytes, else passed on
-// as it comes.
-func (p *redisPump) pass() (redisArg, error) {
+// pass relays an argument without its line end: kept when keep says so and it is at most redisKeep
+// bytes, else passed on as it comes.
+func (p *redisPump) pass(keep bool) (redisArg, error) {
 	n, err := p.length()
 	if err != nil {
 		return redisArg{}, err
@@ -360,7 +377,7 @@ func (p *redisPump) pass() (redisArg, error) {
 		return redisArg{}, err
 	}
 	a := redisArg{size: n}
-	if n <= redisKeep {
+	if keep && n <= redisKeep {
 		a.b = make([]byte, n)
 		if _, err := io.ReadFull(p.in, a.b); err != nil {
 			return redisArg{}, err
@@ -389,13 +406,62 @@ func (p *redisPump) pass() (redisArg, error) {
 // redisSecretConfig are the settings CONFIG SET sets secrets with.
 var redisSecretConfig = []string{"requirepass", "masterauth", "masteruser", "tls-key-file-pass", "tls-client-key-file-pass"}
 
+// redisConfigSecrets is the reply, as JSON, of the command line, with the values of the settings that
+// hold secrets as *** when the line is CONFIG GET: requirepass is the password Beacon keeps for an
+// account that is Redis's default user, and no answer or record holds a password. Any other reply is
+// as it is.
+func redisConfigSecrets(line string, reply json.RawMessage) json.RawMessage {
+	words, err := resp.Split(line)
+	if err != nil || len(words) < 2 || !strings.EqualFold(words[0], "CONFIG") || !strings.EqualFold(words[1], "GET") {
+		return reply
+	}
+	d := json.NewDecoder(bytes.NewReader(reply))
+	d.UseNumber()
+	var v any
+	if d.Decode(&v) != nil {
+		return reply
+	}
+	secret := func(name, value any) bool {
+		n, _ := name.(string)
+		s, _ := value.(string)
+		return s != "" && slices.Contains(redisSecretConfig, strings.ToLower(n))
+	}
+	switch t := v.(type) {
+	case []any: // RESP2's: each setting's name, then its value
+		for i := 0; i+1 < len(t); i += 2 {
+			if secret(t[i], t[i+1]) {
+				t[i+1] = "***"
+			}
+		}
+	case map[string]any: // RESP3's map
+		for k, value := range t {
+			if secret(k, value) {
+				t[k] = "***"
+			}
+		}
+	default:
+		return reply
+	}
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	if e.Encode(v) != nil {
+		return reply
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n"))
+}
+
+// redisSentinelSecrets are the options Sentinel's SET and CONFIG SET set secrets with.
+var redisSentinelSecrets = []string{"auth-pass", "sentinel-pass"}
+
 // redisFlags are the options of ZADD, GEOADD and XADD that come before what they add.
 var redisFlags = []string{"NX", "XX", "GT", "LT", "CH", "INCR", "NOMKSTREAM"}
 
-// redisRecord is a command as its record keeps it (redis-cli's quoting, the values it writes as their
-// sizes, secrets as ***), and whether it untracks its answers: SUBSCRIBE and its like, MONITOR, CLIENT
-// REPLY OFF or SKIP, after which the server sends what no command asked for.
-func redisRecord(args []redisArg) (string, bool) {
+// redisRecord is a command of total arguments, its name among them, as its record keeps it (redis-cli's
+// quoting, the values it writes as their sizes, secrets as ***; args are its first, those kept), and
+// whether it untracks its answers: SUBSCRIBE and its like, MONITOR, CLIENT REPLY OFF or SKIP, after
+// which the server sends what no command asked for.
+func redisRecord(args []redisArg, total int) (string, bool) {
 	upper := func(i int) string {
 		if i < len(args) {
 			return strings.ToUpper(string(args[i].b))
@@ -456,6 +522,15 @@ func redisRecord(args []redisArg) (string, bool) {
 				secret(i + 2)
 			}
 		}
+	case "SENTINEL": // SENTINEL SET master auth-pass x …; SENTINEL CONFIG SET sentinel-pass x …
+		if upper(1) != "SET" && (upper(1) != "CONFIG" || upper(2) != "SET") {
+			break
+		}
+		for i := 3; i+1 < len(args); i += 2 {
+			if slices.Contains(redisSentinelSecrets, strings.ToLower(string(args[i].b))) {
+				secret(i + 1)
+			}
+		}
 	case "SET", "SETNX", "GETSET", "APPEND", "PUBLISH", "SPUBLISH":
 		values(2, 0)
 	case "SETEX", "PSETEX", "SETRANGE", "HSETNX", "LSET", "LREM", "RESTORE", "JSON.SET":
@@ -505,6 +580,7 @@ func redisRecord(args []redisArg) (string, bool) {
 	}
 	var b strings.Builder
 	b.WriteString(name)
+	cut := total > len(args)
 	for i, a := range args[1:] {
 		b.WriteByte(' ')
 		h, hidden := hide[i+1]
@@ -517,9 +593,12 @@ func redisRecord(args []redisArg) (string, bool) {
 			b.WriteString(resp.Quote(string(a.b)))
 		}
 		if b.Len() > maxStatement {
-			fmt.Fprintf(&b, " … [beacon: %d arguments in all]", len(args)-1)
+			cut = true
 			break
 		}
+	}
+	if cut {
+		fmt.Fprintf(&b, " … [beacon: %d arguments in all]", max(total, len(args))-1)
 	}
 	untracked := false
 	switch name {

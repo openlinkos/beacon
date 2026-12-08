@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-86881b69
+sourceHash: sha256-85efd916
 ---
 
 # 数据库
@@ -287,10 +287,11 @@ REST API 对应的是 `POST /api/v1/databases/orders/run`，参数有：
 
   语句或命令设置的机密尽可能记录成 `***`：
   - `PASSWORD`、`SECRET` 或 `IDENTIFIED BY` 之后的字面量（`CREATE LOGIN app WITH PASSWORD = '***'`），引号没有闭合时直到语句结尾；服务器关于这条语句的消息可能引用它，其中也记成 `***`；
-  - Redis 的 `AUTH` 和 `HELLO … AUTH`、`CONFIG SET requirepass` 和 `masterauth`、`ACL SETUSER` 的密码和哈希（`>***`），以及 `MIGRATE` 的 `AUTH`；
-  - MongoDB 的 `createUser` 和 `updateUser`（`pwd`）。
+  - Redis 的 `AUTH` 和 `HELLO … AUTH`、`CONFIG SET requirepass` 和 `masterauth`、`ACL SETUSER` 的密码和哈希（`>***`）、`MIGRATE` 的 `AUTH`，以及 Sentinel 的 `auth-pass` 和 `sentinel-pass`；
+  - SQL Server 的 `sp_addlogin`、`sp_password` 及同类存储过程；
+  - MongoDB 的 `createUser` 和 `updateUser`（`pwd`），以及在已打开的连接上的登录。
 
-  超过 16 KiB 的语句会被截断，并带上标记。
+  经 Beacon 运行时（`run_command`、`POST /api/v1/databases/{name}/run`），Redis 的 `CONFIG GET` 把这些设置的值答成 `***`，回答和保存的输出里都是。超过 16 KiB 的语句会被截断，并带上标记。
 - **没有记录就不放行。** Beacon 在途中读到每一条语句，连接会等记录跟上，而不是抢在记录前面。录像写不进去，或者达到 16 MiB 的上限，会话就会关闭。
 
 覆盖这个数据库的人（所有者，或者有规则给了它的人），在有读取会话的权限范围时，能看到它的会话和语句；其他人看不到。

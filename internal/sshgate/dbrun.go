@@ -183,6 +183,9 @@ func (g *Gate) RunSQL(ctx context.Context, who Actor, name string, in SQLInput) 
 	if res.Error != nil && !jsonReply(d.Engine) { // a server's message may repeat a password the statement sets
 		res.Error.Message = scrubSecrets(stmt, res.Error.Message)
 	}
+	if d.Engine == store.DatabaseRedis && res.Reply != nil { // CONFIG GET answers the passwords Redis keeps
+		res.Reply = redisConfigSecrets(stmt, res.Reply)
+	}
 	terminate() // the connection is the statement's alone
 	out := SQLResult{Database: d.Name, Account: account, Name: database, Ms: ms, Session: ds.id()}
 	f := dbStatement{text: stmt, at: started, ms: ms, answered: qerr == nil}
@@ -400,7 +403,7 @@ func redisRecordLine(line string) string {
 	for i, w := range words {
 		args[i] = redisArg{b: []byte(w), size: len(w)}
 	}
-	text, _ := redisRecord(args)
+	text, _ := redisRecord(args, len(args))
 	return text
 }
 

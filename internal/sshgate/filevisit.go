@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -41,7 +40,7 @@ var fileVisitIdle = 5 * time.Minute
 // pause switch, a person ending its session.
 type fileVisit struct {
 	g      *Gate
-	key    string // its place among the visits; none for a visit of one operation
+	key    visitKey // its place among the visits; none (no visit) for a visit of one operation
 	m      store.Machine
 	ended  atomic.Bool
 	once   sync.Once
@@ -59,13 +58,19 @@ type fileVisit struct {
 // visitSet is the visits of the file manager open now, by who, machine, account and visit.
 type visitSet struct {
 	mu sync.Mutex
-	by map[string]*fileVisit
+	by map[visitKey]*fileVisit
 }
 
 // visitKey is where a visit sits: only the principal that opened it, with the same credential, finds it
-// again.
-func visitKey(who Actor, machine, account, visit string) string {
-	return strings.Join([]string{who.Key, who.Cred, machine, account, visit}, "\x00")
+// again, and only for the agent run and reason it was opened for, which its session and every transfer
+// in it are recorded with; a call for another run or reason has a visit of its own.
+type visitKey struct {
+	principal, cred, run, reason string
+	machine, account, visit      string
+}
+
+func keyOf(who Actor, machine, account, visit string) visitKey {
+	return visitKey{principal: who.Key, cred: who.Cred, run: who.Run, reason: who.Reason, machine: machine, account: account, visit: visit}
 }
 
 // validVisit reports whether a visit's id, which the console makes, is one: 8 to 64 letters, digits,
@@ -99,9 +104,9 @@ func (g *Gate) openFiles(ctx context.Context, who Actor, machine, account, visit
 	if err != nil {
 		return nil, err
 	}
-	key := ""
+	var key visitKey
 	if visit != "" {
-		key = visitKey(who, m.Name, m.User, visit)
+		key = keyOf(who, m.Name, m.User, visit)
 		g.visits.mu.Lock()
 		v := g.visits.by[key]
 		g.visits.mu.Unlock()
@@ -119,7 +124,7 @@ func (g *Gate) openFiles(ctx context.Context, who Actor, machine, account, visit
 	if err != nil {
 		return nil, err
 	}
-	if key != "" {
+	if key.visit != "" {
 		g.visits.mu.Lock()
 		if g.visits.by[key] == nil { // else another operation opened the visit meanwhile: this one is of one operation
 			v.key = key
@@ -230,7 +235,7 @@ func (v *fileVisit) take(ctx context.Context) (*fileSession, error) {
 			c.broken = true
 		}
 		v.give(c)
-		if v.key == "" {
+		if v.key.visit == "" {
 			v.close()
 		}
 	}}, nil
@@ -268,7 +273,7 @@ func (v *fileVisit) close() {
 	v.once.Do(func() {
 		v.ended.Store(true)
 		v.cancel()
-		if v.key != "" {
+		if v.key.visit != "" {
 			v.g.visits.mu.Lock()
 			if v.g.visits.by[v.key] == v {
 				delete(v.g.visits.by, v.key)
@@ -301,17 +306,17 @@ func (v *fileVisit) finish() {
 	}
 }
 
-// EndFileVisit ends who's visit of the file manager on machine as the person leaves it: its connection
-// closes and its session ends. A visit that is not open, or not who's, is left alone.
+// EndFileVisit ends who's visit of the file manager on machine as the person leaves it, whatever runs it
+// was used for: its connection closes and its session ends. A visit that is not open, or not who's, is
+// left alone.
 func (g *Gate) EndFileVisit(who Actor, machine, visit string) {
 	if g == nil || visit == "" {
 		return
 	}
-	prefix := strings.Join([]string{who.Key, who.Cred, machine}, "\x00") + "\x00"
 	g.visits.mu.Lock()
 	var ending []*fileVisit
 	for k, v := range g.visits.by {
-		if strings.HasPrefix(k, prefix) && strings.HasSuffix(k, "\x00"+visit) {
+		if k.principal == who.Key && k.cred == who.Cred && k.machine == machine && k.visit == visit {
 			ending = append(ending, v)
 		}
 	}

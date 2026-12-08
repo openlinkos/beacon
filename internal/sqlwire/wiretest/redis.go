@@ -211,6 +211,14 @@ func redisConn(s *Server, c net.Conn, user, password string, db *redisData) {
 			case "INFO":
 				bulk("# Server\r\nredis_version:7.2.4\r\nredis_mode:standalone\r\n")
 			case "CONFIG", "ACL":
+				if name == "CONFIG" && len(args) > 1 && strings.EqualFold(args[1], "GET") { // as Redis answers CONFIG GET *: requirepass is the password
+					array(4)
+					bulk("requirepass")
+					bulk(password)
+					bulk("maxmemory")
+					bulk("0")
+					break
+				}
 				put("+OK\r\n")
 			case "SUBSCRIBE":
 				array(3)
