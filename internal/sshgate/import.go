@@ -299,7 +299,7 @@ func (g *Gate) checkImport(who Actor, rows []ImportRow) {
 					problem("the address %s is on line %d already", addr, first)
 				}
 				addrs[addr] = r.Line
-				if h, _, _ := net.SplitHostPort(addr); !local && localHost(h) {
+				if h, _, _ := net.SplitHostPort(addr); !local && LocalHost(h) {
 					problem("%s is this host's own address or link; only beacon machine import on the host adds a machine there", addr)
 				}
 				if why := g.d.Store.MachineAlias(store.Machine{Name: r.Name, Address: addr}); why != "" {

@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -111,7 +110,7 @@ func (s *Service) connFor(c store.Cluster) (*clusterConn, error) {
 		if err != nil {
 			return nil, err
 		}
-		if !allowLocal && reachedLocal(nc) {
+		if !allowLocal && sshgate.ReachedLocal(nc) {
 			_ = nc.Close()
 			return nil, fmt.Errorf("%s reaches this host's own address or link; only a cluster beacon kube added on the host may", addr)
 		}
@@ -126,16 +125,6 @@ func (s *Service) connFor(c store.Cluster) (*clusterConn, error) {
 	s.conns[c.Name] = cc
 	s.mu.Unlock()
 	return cc, nil
-}
-
-// reachedLocal reports whether nc reached a loopback, unspecified or link-local address.
-func reachedLocal(nc net.Conn) bool {
-	a, ok := nc.RemoteAddr().(*net.TCPAddr)
-	if !ok {
-		return false
-	}
-	ip, ok := netip.AddrFromSlice(a.IP)
-	return ok && localIP(ip)
 }
 
 // target is the cluster's URL for path (escaped, as it came) and query.

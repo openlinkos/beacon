@@ -283,7 +283,7 @@ func (g *Gate) localDatabase(d store.Database, local bool) error {
 	if d.Via != "" || local || g.d.LocalMachines {
 		return nil
 	}
-	if host, _, err := net.SplitHostPort(d.Address); err == nil && localHost(host) {
+	if host, _, err := net.SplitHostPort(d.Address); err == nil && LocalHost(host) {
 		return fmt.Errorf("%w: %s is this host's own address or link; only beacon on the host adds a database there, or reach it through the machine it runs on", ErrForbidden, d.Address)
 	}
 	return nil
@@ -545,7 +545,7 @@ func (g *Gate) dialDatabase(ctx context.Context, d store.Database, who Actor, co
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s at %s: %v", ErrDatabaseUnreachable, d.Name, d.Address, err) //nolint:errorlint // one wrapped error is enough
 		}
-		if !d.Local && !g.d.LocalMachines && reachedLocal(nc) {
+		if !d.Local && !g.d.LocalMachines && ReachedLocal(nc) {
 			_ = nc.Close()
 			return nil, fmt.Errorf("%w: %s leads to this host's own address; only beacon on the host adds a database there", ErrForbidden, d.Address)
 		}
