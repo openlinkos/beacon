@@ -508,7 +508,8 @@ func errCarried(names []string) error {
 }
 
 // Save adds a channel (no id: one made from its name) or changes one (id given and existing, when
-// existing is true). Secrets left out keep their values.
+// existing is true). Secrets left out keep their values, while the channel sends where it did: a change
+// of address gives the secrets again (carried).
 func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) (View, error) {
 	in.Name, in.Type = strings.TrimSpace(in.Name), strings.ToLower(strings.TrimSpace(in.Type))
 	if in.Name == "" || len(in.Name) > 100 || strings.ContainsAny(in.Name, "\r\n") {
@@ -549,6 +550,9 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	current, err := s.unseal(c)
 	if err != nil {
 		return View{}, err
+	}
+	if names := carried(in, c, current, false); existing && len(names) > 0 {
+		return View{}, errCarried(names)
 	}
 	settings, err := fill(in, current, false)
 	if err != nil {

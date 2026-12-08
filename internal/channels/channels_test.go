@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -259,6 +260,37 @@ func TestChannelFormKeepsSavedSecretsAtTheirAddress(t *testing.T) {
 	}
 	if len(rcv.bodies) != 1 {
 		t.Errorf("webhook tests sent: %d", len(rcv.bodies))
+	}
+}
+
+// A change to a saved channel keeps its secrets only while it sends where it did.
+func TestChannelChangeKeepsSecretsAtTheirAddress(t *testing.T) {
+	s, _, _ := newService(t, nil, map[string]bool{})
+	ctx := context.Background()
+	who := Actor{Name: "alice", Via: "api"}
+	if _, err := s.Save(ctx, who, Input{Name: "Mail", Type: "email", Settings: map[string]string{"host": "smtp.example.com", "from": "beacon@example.com",
+		"to": "ops@example.com", "username": "beacon"}, Secrets: map[string]string{"password": "s3cret"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	same := map[string]string{"host": "smtp.example.com", "port": "587", "from": "beacon@example.com", "to": "oncall@example.com", "username": "beacon"}
+	if _, err := s.Save(ctx, who, Input{ID: "mail", Name: "Mail", Settings: same}, true); err != nil {
+		t.Fatalf("a change that sends where the channel did keeps the password: %v", err)
+	}
+	for _, change := range []map[string]string{{"host": "smtp.example.net"}, {"port": "2525"}, {"security": "none"}} {
+		settings := map[string]string{"host": "smtp.example.com", "from": "beacon@example.com", "to": "ops@example.com", "username": "beacon"}
+		maps.Copy(settings, change)
+		if _, err := s.Save(ctx, who, Input{ID: "mail", Name: "Mail", Settings: settings}, true); !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "password") {
+			t.Errorf("%v with the kept password: %v", change, err)
+		}
+		if _, err := s.Save(ctx, who, Input{ID: "mail", Name: "Mail", Settings: settings, Secrets: map[string]string{"password": "n3w"}}, true); err != nil {
+			t.Errorf("%v with a password given: %v", change, err)
+		}
+		if _, err := s.Save(ctx, who, Input{ID: "mail", Name: "Mail", Settings: same, Secrets: map[string]string{"password": "s3cret"}}, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if v, err := s.Get("mail"); err != nil || v.Settings["host"] != "smtp.example.com" {
+		t.Errorf("the channel: %+v %v", v, err)
 	}
 }
 
