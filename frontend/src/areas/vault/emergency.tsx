@@ -18,7 +18,7 @@ import type { Collection, EmergencyAccess, EmergencyLevel, EmergencyLists, Item 
 
 const path = '/vault/emergency-access'
 
-export const levelLabels: Record<EmergencyLevel, string> = {
+const levelLabels: Record<EmergencyLevel, string> = {
   view: msg('Can view'),
   takeover: msg('Can take over'),
 }

@@ -22,7 +22,7 @@ import type { Participant, SessionShare, ShareMode } from './types'
 type T = I18n['t']
 
 // cappedText says why someone only watches though the share lets them type: their own access.
-export function cappedText(t: T, code: string | undefined, yours: boolean): string {
+function cappedText(t: T, code: string | undefined, yours: boolean): string {
   switch (code) {
     case 'access.denied':
       return yours ? t('The access rules do not give you a shell on this machine as this account') : t('Their access rules give them no shell on this machine as this account.')
