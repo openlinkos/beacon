@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8575783a
+sourceHash: sha256-42b26013
 ---
 
 # REST API
@@ -178,10 +178,10 @@ Beacon 检测的内容，以监控的形式存在（[检测一个服务](../guid
 | `GET /api/v1/notification-channels` | `status:read` 或 `config:write` | 所有渠道，带引用它的监控数、待投递的通知和最近一次错误；`types` 和 `providers` 给出每种渠道的字段 |
 | `POST /api/v1/notification-channels` | `config:write` | 添加一个渠道：`name`、`type`、`settings`、`secrets`、`default`（新监控和不属于任何监控的告警会用它）、`disabled`，以及把它加到所有监控上的 `apply_to_all` |
 | `GET /api/v1/notification-channels/{id}` | `status:read` 或 `config:write` | 一个渠道 |
-| `PUT /api/v1/notification-channels/{id}` | `config:write` | 修改一个渠道；发送地址不变时，没给出的密钥保留原值（改了 URL，或邮件服务器的主机、端口、加密方式，要重新填入密钥），给出 `""` 的被清除，类型不能改 |
+| `PUT /api/v1/notification-channels/{id}` | `config:write` | 修改一个渠道；发送地址不变时，没给出的密钥保留原值（改了 URL，或邮件服务器的主机、端口、加密方式，要重新填入密钥；只用来签名的密钥不会发出去，保留不变），给出 `""` 的被清除，类型不能改 |
 | `DELETE /api/v1/notification-channels/{id}` | `config:write` | 删除一个渠道和等着发给它的通知 |
 | `POST /api/v1/notification-channels/{id}/test` | `config:write` | 立即发一条测试消息：`ok`、`error`（服务商的应答，不含地址或密钥）和 `duration_ms` |
-| `POST /api/v1/notification-channels/test` | `config:write` | 同上，但用渠道表单里的内容，不必先保存：`type`、`settings`、`secrets` 和 `name`，按保存时的规则检查。带上已保存渠道的 `id` 时，没给或为空的密钥用该渠道自己的；但表单改了发送地址（URL，或邮件服务器的主机、端口、加密方式）时，要重新填入密钥。什么都不保存 |
+| `POST /api/v1/notification-channels/test` | `config:write` | 同上，但用渠道表单里的内容，不必先保存：`type`、`settings`、`secrets` 和 `name`，按保存时的规则检查。带上已保存渠道的 `id` 时，没给或为空的密钥用该渠道自己的；但表单改了发送地址（URL，或邮件服务器的主机、端口、加密方式）时，要重新填入密钥，只用来签名的密钥除外，它不会发出去。什么都不保存 |
 | `POST /api/v1/notification-channels/preview` | `config:write` | `title_template` 和 `body_template` 对一个示例监控的 `firing` 和 `resolved` 消息生成什么；`bad_input` 说明它们哪里不对。渠道把模板存为 `title_template` 和 `body_template`（[消息模板](../guide/monitoring.md#message-templates)） |
 
 ## 机器与会话 {#machines-and-sessions}

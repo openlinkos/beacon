@@ -9418,7 +9418,7 @@ paths:
     put:
       tags: [Monitoring]
       summary: Change a notification channel
-      description: "Scope: config:write, by a person or a standalone credential. Secrets left out keep their values while the channel sends where it did: a change of address (a URL, or a mail server's host, port or security) gives its secrets again (bad_input), as a kept secret goes only where it was kept for. One given as an empty string is cleared. Its type cannot change."
+      description: "Scope: config:write, by a person or a standalone credential. Secrets left out keep their values while the channel sends where it did: a change of address (a URL, or a mail server's host, port or security) gives its secrets again (bad_input), but for a signing secret, which is never sent, as a kept secret goes only where it was kept for. One given as an empty string is cleared. Its type cannot change."
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true
@@ -9488,7 +9488,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Send a test message through a channel's form, before it is saved
-      description: "Scope: config:write, by a person or a standalone credential. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id), while the form sends where the channel does: a form that changes an address (a URL, or a mail server's host, port or security) gives the channel's secrets again (bad_input), as they go only where the channel was saved to send them. Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
+      description: "Scope: config:write, by a person or a standalone credential. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id), while the form sends where the channel does: a form that changes an address (a URL, or a mail server's host, port or security) gives the channel's secrets again (bad_input), as they go only where the channel was saved to send them; a signing secret, which is never sent, stays. Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
       requestBody:
         required: true
         content:

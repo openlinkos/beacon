@@ -471,7 +471,7 @@ func addressField(f Field) bool {
 }
 
 // carried names the secrets of the saved channel c (saved) that a form for it would send to an address
-// other than the one they were saved with: the form changes an address field and leaves those secrets
+// other than the one they were saved with (a secret that only signs, Signs, is never sent, and stays): the form changes an address field and leaves those secrets
 // to be the saved ones (left out, or with keep given empty). A saved channel's secrets go only where it
 // was saved to send them: with another address, they are given again.
 func carried(in Input, c store.NotificationChannel, saved map[string]string, keep bool) []string {
@@ -494,7 +494,7 @@ func carried(in Input, c store.NotificationChannel, saved map[string]string, kee
 	}
 	var names []string
 	for _, f := range Providers[c.Type] {
-		if f.Secret && saved[f.Name] != "" && kept(f.Name) {
+		if f.Secret && !f.Signs && saved[f.Name] != "" && kept(f.Name) {
 			names = append(names, f.Name)
 		}
 	}
