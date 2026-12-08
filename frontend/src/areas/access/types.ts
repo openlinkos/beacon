@@ -446,3 +446,11 @@ export function ruleTitle(t: Translate, r: AccessRule): string {
   if (r.id === 'everyone-machines' && r.name === 'Everyone: all machines') return t('Everyone: all machines')
   return r.name
 }
+
+// ruleName names the access rule id as ruleTitle does, from the rule r when it is at hand; else from the
+// id, which says whose own machine access a subject's is (direct:agent:NAME).
+export function ruleName(t: Translate, id: string, r?: AccessRule): string {
+  if (r) return ruleTitle(t, r)
+  const own = /^direct:(?:user|agent|token):(.+)$/.exec(id)
+  return own ? t('{subject}: own machine access', { subject: own[1] }) : id
+}

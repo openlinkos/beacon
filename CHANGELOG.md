@@ -11,6 +11,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - The timeline of an alert that names no machine (`GET /api/v1/timeline?alert=ID`, `get_timeline` with `alert`) showed every file transfer and SQL statement in its window that the reader could see, as if the alert were about all of them. It now shows none; an alert about machines shows theirs, as the reader may see them, as before.
 - Switching tabs in the browser terminal, or changing its font size, shrank the shell of each tab in the background to 20 columns by 5 rows, which garbled what it drew, its recording and its live watch. A tab in the background keeps its size, and fits the terminal again when it is shown.
 - The console showed the scope `kubernetes:access` as it is on an agent's or a token's page, where it says what every other scope allows in words. It says *Use Kubernetes clusters* now, in both languages.
+- A machine's **Who can reach it** gave the access rules each person, agent and token reaches it through by their ids (`everyone-machines`, `direct:agent:fixer`). It names them as **Access rules** does, a subject's own access as *fixer: own machine access*.
 
 ## 0.3.0
 
