@@ -13,6 +13,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - The console showed the scope `kubernetes:access` as it is on an agent's or a token's page, where it says what every other scope allows in words. It says *Use Kubernetes clusters* now, in both languages.
 - A machine's **Who can reach it** gave the access rules each person, agent and token reaches it through by their ids (`everyone-machines`, `direct:agent:fixer`). It names them as **Access rules** does, a subject's own access as *fixer: own machine access*.
 - The overview's live sessions named who was on a machine by their credential's key (`user:olivia → web-2`). They name the person or the agent as the sessions' pages do (`olivia → web-2`).
+- A page of **Settings** opened by its address by someone whose role gives neither `config:write` nor `accounts:write` showed the page with every request refused. It says the page needs one of them, as the console's other pages do for a role that does not give them.
 
 ## 0.3.0
 

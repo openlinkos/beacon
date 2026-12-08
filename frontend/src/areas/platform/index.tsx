@@ -70,7 +70,7 @@ export const platform: Area = {
     { path: '/timeline', scope: timelineScope, render: () => <TimelinePage /> },
     { path: '/sign-ins', render: () => <SignInsPage /> },
     { path: '/changes', scope: 'status:read', render: () => <ChangesPage /> },
-    { path: '/settings/:section', render: ({ params }) => <SettingsPage section={params.section} /> },
+    { path: '/settings/:section', scope: 'config:write|accounts:write', render: ({ params }) => <SettingsPage section={params.section} /> },
     { path: '/mcp', render: () => <McpPage /> },
     { path: '/api', render: () => <ApiPage /> },
   ],
