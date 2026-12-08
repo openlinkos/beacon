@@ -733,6 +733,24 @@ func TestScrubSecrets(t *testing.T) {
 	}
 }
 
+// TestServerMessagesCut: a server's message is kept the same way whichever the engine: on one line,
+// then cut at 500 characters, so that a message with many line breaks keeps as much of itself as any.
+func TestServerMessagesCut(t *testing.T) {
+	msg := strings.Repeat("near \n\t  ", 120) // 120 words, 599 characters on one line
+	want := strings.Repeat("near ", 100) + "…"
+	if got := cutMessage(msg); got != want {
+		t.Errorf("cut:\n got %q\nwant %q", got, want)
+	}
+	pg := append([]byte("SERROR\x00C42601\x00M"), msg...) // PostgreSQL's ErrorResponse
+	if _, got := pgFields(append(pg, 0, 0)); got != want {
+		t.Errorf("PostgreSQL's:\n got %q\nwant %q", got, want)
+	}
+	my := append([]byte{0xff, 0x28, 0x04, '#'}, "42000"+msg...) // MySQL's ERR packet: 1064, its SQLSTATE
+	if got := myErr(my); got != "1064 42000 "+want {
+		t.Errorf("MySQL's:\n got %q\nwant %q", got, "1064 42000 "+want)
+	}
+}
+
 func TestSQLText(t *testing.T) {
 	for in, want := range map[string]string{
 		"SELECT 1":                    "SELECT 1",

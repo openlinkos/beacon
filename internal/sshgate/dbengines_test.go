@@ -7,11 +7,13 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"math/big"
 	"net"
@@ -576,13 +578,26 @@ func TestRunCommandEngines(t *testing.T) {
 	if out, err := e.g.CommandOutputFor(ctx, p(e), r.Command, "", 0, 0); err != nil || strings.Contains(out.Output, "r3dis-pw-Pa55") || !strings.Contains(out.Output, `"***"`) {
 		t.Errorf("CONFIG GET's output: %+v %v", out, err)
 	}
-	if got := redisConfigSecrets("CONFIG GET requirepass", json.RawMessage(`{"requirepass":"pw","maxmemory":"0"}`)); string(got) != `{"maxmemory":"0","requirepass":"***"}` {
+	if got := redisReplySecrets("CONFIG GET requirepass", json.RawMessage(`{"requirepass":"pw","maxmemory":"0"}`)); string(got) != `{"maxmemory":"0","requirepass":"***"}` {
 		t.Errorf("CONFIG GET's map in RESP3: %s", got)
 	}
-	if got := redisConfigSecrets("GET requirepass", json.RawMessage(`"pw"`)); string(got) != `"pw"` {
+	if got := redisReplySecrets("GET requirepass", json.RawMessage(`"pw"`)); string(got) != `"pw"` {
 		t.Errorf("another command's reply: %s", got)
 	}
-	e.noSecrets(t, "r3dis-pw-Pa55", "pa55-given-by-hand", "pa55-unbalanced")
+	// ACL GETUSER and ACL LIST answer the password's hash: neither the answer nor the output holds it
+	hash := fmt.Sprintf("%x", sha256.Sum256([]byte("r3dis-pw-Pa55")))
+	r, err = e.g.RunSQL(ctx, who, "orders", SQLInput{Statement: "ACL GETUSER orders_ro"})
+	if err != nil || string(r.Reply) != `["flags",["on"],"passwords",["***"],"commands","+@all"]` {
+		t.Fatalf("ACL GETUSER: %s %+v %v", r.Reply, r, err)
+	}
+	r, err = e.g.RunSQL(ctx, who, "orders", SQLInput{Statement: "acl list"})
+	if err != nil || string(r.Reply) != `["user orders_ro on #`+strings.Repeat("*", 64)+` ~* &* +@all"]` {
+		t.Fatalf("ACL LIST: %s %+v %v", r.Reply, r, err)
+	}
+	if got := redisReplySecrets("ACL GETUSER app", json.RawMessage(`{"flags":["on"],"passwords":["`+hash+`"],"commands":"+@all"}`)); string(got) != `{"commands":"+@all","flags":["on"],"passwords":["***"]}` {
+		t.Errorf("ACL GETUSER's map in RESP3: %s", got)
+	}
+	e.noSecrets(t, "r3dis-pw-Pa55", "pa55-given-by-hand", "pa55-unbalanced", hash)
 
 	mongo := wiretest.Mongo(t, "orders_ro", "m0ngo-pw-Pa55", nil)
 	e = engineEnv(t, store.DatabaseMongoDB, mongo.Addr, "orders_ro", "m0ngo-pw-Pa55", "shop")

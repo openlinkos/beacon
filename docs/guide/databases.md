@@ -198,6 +198,7 @@ Each engine's client signs in its own way, and Beacon answers each:
   - The first one's user names the account (`redis-cli --user ro --pass beacon` sends `AUTH ro beacon`); with none, Beacon takes the one you may use. Beacon waits for that first command as long as the client likes, as `redis-cli` waits for a line typed.
   - Each `AUTH`, and `HELLO`'s `AUTH`, is passed on with the login Beacon keeps in place of what the client gave. So the server answers it in its turn, and the connection stays signed in as the account.
   - `-n` and `SELECT` choose the database as usual.
+  - The server's replies come back as it sent them, but for the passwords Beacon keeps: `CONFIG GET` answers the settings that hold one (`requirepass`, `masterauth` and the like) as `***`, whatever the pattern, and `ACL GETUSER` and `ACL LIST` answer the password hashes hidden, as [run_command does](#record), in a transaction's `EXEC` too. After `SUBSCRIBE`, `MONITOR`, `CLIENT REPLY OFF` and the like, which leave the replies that follow impossible to pair with their commands, any reply shaped like one of those answers is hidden the same way.
 
 ## Run a statement {#run}
 
@@ -287,7 +288,7 @@ Everything is read through the routes the record already has, so a person or an 
   - SQL Server's `sp_addlogin`, `sp_password` and the procedures like them;
   - MongoDB's `createUser` and `updateUser` (`pwd`), and a sign-in on a connection already open.
 
-  Run through Beacon (`run_command`, `POST /api/v1/databases/{name}/run`), Redis's `CONFIG GET` answers those settings' values as `***`, in the answer and in the output kept. A statement over 16 KiB is cut, with a marker.
+  Redis's `CONFIG GET` answers those settings' values as `***`, `ACL GETUSER` its password hashes as `***`, and `ACL LIST` each hash as `#` followed by `*`s: run through Beacon (`run_command`, `POST /api/v1/databases/{name}/run`), in the answer and in the output kept, and to your own client through the SSH channel. A statement over 16 KiB is cut, with a marker.
 - **Nothing passes unrecorded.** Beacon reads every statement on its way, and the connection waits for the record rather than outrun it. A recording that cannot be written, or reaches its 16 MiB limit, closes the session.
 
 Who covers a database (an owner, or a rule that gives it) sees its sessions and statements, with the scopes that read sessions; anyone else does not.

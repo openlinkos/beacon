@@ -577,9 +577,5 @@ func myErr(p []byte) string {
 	if len(msg) >= 6 && msg[0] == '#' {
 		state, msg = dbName(string(msg[1:6])), msg[6:]
 	}
-	text := strings.Join(strings.Fields(strings.ToValidUTF8(string(msg), "?")), " ")
-	if r := []rune(text); len(r) > 500 {
-		text = string(r[:500]) + "…"
-	}
-	return strings.TrimSpace(strconv.Itoa(int(code)) + " " + state + " " + text)
+	return strings.TrimSpace(strconv.Itoa(int(code)) + " " + state + " " + cutMessage(string(msg)))
 }
