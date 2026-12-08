@@ -417,8 +417,3 @@ func (g *Gate) SessionEvidenceFor(ctx context.Context, p store.Principal, id str
 func (g *Gate) CommandOutputPage(ctx context.Context, c store.CommandRecord, r store.SessionRecord, stream string, offset int) (CommandOutput, error) {
 	return g.commandOutput(ctx, c, r, stream, offset, MaxOutputLimit, "")
 }
-
-// TransferDiffOf reads what transfer t kept, for a caller that has checked who may see its session.
-func (g *Gate) TransferDiffOf(ctx context.Context, t store.TransferRecord) FileDiff {
-	return g.transferDiff(ctx, t)
-}

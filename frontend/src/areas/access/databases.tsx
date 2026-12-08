@@ -14,7 +14,7 @@ import { href, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Drawer, EmptyState, Field, PageHeader, copyText, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
-import { databaseText, enc, isTelnet } from './types'
+import { databaseText, enc, isTelnet, labelsOf, labelsText } from './types'
 import type { CommandRecord, Database, DatabaseAccount, DatabaseCheck, MachineGroup, MachineList, SQLResult } from './types'
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string
@@ -32,17 +32,6 @@ const localPort: Record<Engine, string> = { postgres: '15432', mysql: '13306', s
 
 // jsonReply reports whether an engine answers with a reply (as JSON) rather than rows.
 const jsonReply = (e: Engine) => e === 'mongodb' || e === 'redis'
-
-// labelsText writes labels as k=v, comma-separated, and labelsOf reads them back.
-const labelsText = (l?: Record<string, string>) => Object.entries(l ?? {}).map(([k, v]) => k + '=' + v).join(', ')
-function labelsOf(s: string): Record<string, string> {
-  const out: Record<string, string> = {}
-  for (const part of s.split(',')) {
-    const [k, v] = part.split('=')
-    if (k?.trim() && v?.trim()) out[k.trim()] = v.trim()
-  }
-  return out
-}
 
 // tlsText says in words how Beacon speaks to a database's server.
 function tlsText(t: Translate, mode: TLSMode): string {

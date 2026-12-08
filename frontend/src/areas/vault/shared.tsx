@@ -7,7 +7,7 @@ import { Icon } from '../../icons'
 import { api, ApiError, apiURL, csrf, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import type { I18n } from '../../lib/i18n'
-import { Field, Modal } from '../../ui'
+import { Field, Modal, saveFile } from '../../ui'
 import { lockedBy } from './lock'
 
 export type ItemType = 'login' | 'note' | 'card' | 'identity' | 'ssh_key' | 'api'
@@ -103,31 +103,12 @@ function failure(status: number, body: string): ApiError {
   return new ApiError(status, data.code ?? '', data.error ?? String(status))
 }
 
-// uploadAttachment sends file as an attachment of item, telling onProgress how much (0 to 1) has
-// gone; the vault encrypts it as it arrives (POST /vault/items/{id}/attachments?name=).
-export function uploadAttachment(item: string, file: File, onProgress: (fraction: number) => void): Promise<Attachment> {
+// upload sends body to url, telling onProgress how much (0 to 1) has gone, and resolves with Beacon's
+// answer.
+function upload(method: 'POST' | 'PUT', url: string, body: Blob, onProgress: (fraction: number) => void): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', apiURL(`/vault/items/${encodeURIComponent(item)}/attachments`, { name: file.name }))
-    xhr.setRequestHeader('Content-Type', 'application/octet-stream')
-    xhr.setRequestHeader('Accept', 'application/json')
-    if (csrf()) xhr.setRequestHeader('X-CSRF-Token', csrf())
-    xhr.upload.onprogress = e => { if (e.lengthComputable) onProgress(e.loaded / e.total) }
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) resolve(JSON.parse(xhr.responseText) as Attachment)
-      else reject(failure(xhr.status, xhr.responseText))
-    }
-    xhr.onerror = () => reject(new ApiError(0, 'network', 'the upload could not reach Beacon'))
-    xhr.send(file)
-  })
-}
-
-// uploadSendFile sends a file Send's encrypted file (PUT /vault/sends/{id}/file), telling onProgress
-// how much (0 to 1) has gone.
-export function uploadSendFile(id: string, body: Blob, onProgress: (fraction: number) => void): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest()
-    xhr.open('PUT', apiURL(`/vault/sends/${encodeURIComponent(id)}/file`))
+    xhr.open(method, url)
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     xhr.setRequestHeader('Accept', 'application/json')
     if (csrf()) xhr.setRequestHeader('X-CSRF-Token', csrf())
@@ -141,6 +122,18 @@ export function uploadSendFile(id: string, body: Blob, onProgress: (fraction: nu
   })
 }
 
+// uploadAttachment sends file as an attachment of item, telling onProgress how much (0 to 1) has
+// gone; the vault encrypts it as it arrives (POST /vault/items/{id}/attachments?name=).
+export function uploadAttachment(item: string, file: File, onProgress: (fraction: number) => void): Promise<Attachment> {
+  return upload('POST', apiURL(`/vault/items/${encodeURIComponent(item)}/attachments`, { name: file.name }), file, onProgress) as Promise<Attachment>
+}
+
+// uploadSendFile sends a file Send's encrypted file (PUT /vault/sends/{id}/file), telling onProgress
+// how much (0 to 1) has gone.
+export function uploadSendFile(id: string, body: Blob, onProgress: (fraction: number) => void): Promise<unknown> {
+  return upload('PUT', apiURL(`/vault/sends/${encodeURIComponent(id)}/file`), body, onProgress)
+}
+
 // downloadAttachment fetches an attachment (recorded before it is sent) and saves it under its name.
 // password is the person's own, for a reprompt item.
 export async function downloadAttachment(item: string, a: Attachment, password?: string): Promise<void> {
@@ -150,14 +143,7 @@ export async function downloadAttachment(item: string, a: Attachment, password?:
     method: 'POST', headers, credentials: 'same-origin', body: JSON.stringify(password ? { password } : {}),
   })
   if (!res.ok) throw failure(res.status, await res.text())
-  const url = URL.createObjectURL(await res.blob())
-  const link = document.createElement('a')
-  link.href = url
-  link.download = a.name
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  saveFile(await res.blob(), a.name)
 }
 
 export type Folder = { id: string; name: string; items: number }
@@ -297,10 +283,10 @@ export function hostOf(uri?: string): string {
 }
 
 // ItemIcon is an item's type icon, or the first letter of a login's site.
-export function ItemIcon({ item, size = 'md' }: { item: Pick<Item, 'type' | 'name'>; size?: 'sm' | 'md' }) {
+export function ItemIcon({ item }: { item: Pick<Item, 'type' | 'name'> }) {
   const meta = typeOf(item.type)
   return (
-    <span className={`vault-item-icon vault-type-${item.type} vault-icon-${size}`} aria-hidden="true">
+    <span className={`vault-item-icon vault-type-${item.type}`} aria-hidden="true">
       {item.type === 'login' ? <span>{(item.name.trim()[0] || '?').toUpperCase()}</span> : <Icon name={meta.icon} size="sm" />}
     </span>
   )
@@ -535,18 +521,6 @@ export function strengthOf(bits: number): { label: string; tone: 'danger' | 'war
   if (bits < 45) return { label: msg('Weak'), tone: 'danger' }
   if (bits < 64) return { label: msg('Fair'), tone: 'warning' }
   return { label: msg('Strong'), tone: 'success' }
-}
-
-// downloadText saves text as a file in the browser.
-export function downloadText(filename: string, text: string, type = 'application/json') {
-  const url = URL.createObjectURL(new Blob([text], { type }))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = filename
-  document.body.appendChild(a)
-  a.click()
-  a.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 // base64url without padding, as the Send API takes it.

@@ -3,6 +3,7 @@ package vault
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"io"
@@ -130,7 +131,7 @@ func (x onePasswordItem) record() (importRecord, bool) {
 		return true
 	}
 	for _, f := range x.sections {
-		name := cmpOr(f.title, f.id)
+		name := cmp.Or(f.title, f.id)
 		switch {
 		case f.kind == "totp" && typ == TypeLogin && r.in.Login.TOTP == nil:
 			r.in.Login.TOTP = ptr(strings.TrimSpace(f.value))
@@ -296,9 +297,9 @@ func parseOnePux(content string) ([]importRecord, []ImportProblem, error) {
 				for _, f := range it.Details.LoginFields {
 					switch f.Designation {
 					case "username":
-						item.username = cmpOr(item.username, f.Value)
+						item.username = cmp.Or(item.username, f.Value)
 					case "password":
-						item.password = cmpOr(item.password, f.Value)
+						item.password = cmp.Or(item.password, f.Value)
 					}
 				}
 				for _, s := range it.Details.Sections {
@@ -449,9 +450,9 @@ func parseOnePIF(content string) ([]importRecord, []ImportProblem, error) {
 		for _, f := range x.SecureContents.Fields {
 			switch f.Designation {
 			case "username":
-				item.username = cmpOr(item.username, f.Value)
+				item.username = cmp.Or(item.username, f.Value)
 			case "password":
-				item.password = cmpOr(item.password, f.Value)
+				item.password = cmp.Or(item.password, f.Value)
 			}
 		}
 		for _, s := range x.SecureContents.Sections {

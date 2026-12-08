@@ -31,9 +31,6 @@ const (
 	None     = "none"     // no TLS: only for a relay on the same host or network
 )
 
-// Securities are the choices of Security, the default first.
-var Securities = []string{StartTLS, TLS, None}
-
 // Server is a mail server and how to sign in to it. Port 0 is 587; an empty Security is StartTLS; no
 // Username signs in as nobody.
 type Server struct {

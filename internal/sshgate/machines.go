@@ -384,7 +384,7 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 	// gateway's. Behind a gateway elsewhere, a local address is the gateway's own host.
 	local := cli(who) || g.d.LocalMachines
 	switch {
-	case in.Gateway == "" && !local && localHost(h):
+	case in.Gateway == "" && !local && LocalHost(h):
 		return Added{}, errLocal(addr)
 	case in.Gateway != "" && !local && localGateway(gw):
 		return Added{}, errLocalGateway(gw)
@@ -645,7 +645,7 @@ func (g *Gate) hostKeys(ctx context.Context, addr string, local bool) (hostKeySe
 		if err != nil {
 			return nil, err
 		}
-		if !local && reachedLocal(nc) { // a name for this host's own address
+		if !local && ReachedLocal(nc) { // a name for this host's own address
 			_ = nc.Close()
 			return nil, errLocal(addr)
 		}

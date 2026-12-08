@@ -216,7 +216,7 @@ func (g *Gate) reachTelnet(ctx context.Context, m store.Machine, who Actor, conn
 		return nil, fmt.Errorf("%w: %s at %s: %v", ErrTelnetUnreachable, m.Name, m.Address, err) //nolint:errorlint // one wrapped error is enough
 	}
 	host, _, _ := net.SplitHostPort(m.Address)
-	if !g.d.LocalMachines && !localHost(host) && reachedLocal(nc) {
+	if !g.d.LocalMachines && !LocalHost(host) && ReachedLocal(nc) {
 		_ = nc.Close()
 		return nil, fmt.Errorf("%w: %s at %s reached this host's own address or link; Beacon opens no Telnet connection to its own host", ErrForbidden, m.Name, m.Address)
 	}

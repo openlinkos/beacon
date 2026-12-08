@@ -19,7 +19,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { href, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { defaultFontSize, useTerminalPrefs } from '../../lib/terminal-prefs'
-import { copyText, DataTable, EmptyState, PageHeader, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
+import { copyText, DataTable, EmptyState, PageHeader, saveFile, Terminal, Tree, toast, useAsk, useConfirm } from '../../ui'
 import type { Column, TerminalEvent, TreeNode } from '../../ui'
 import { containersOf, forReading, kindGroups, kindOf, kinds, kubeFetch, kubeJSON, listPath, objectPath, pagePath, stateOf, TableAccept, toYAML } from './kube'
 import type { Kind, KubeObject, Table, TableRow } from './kube'
@@ -542,12 +542,7 @@ function PodLogs({ cluster, namespace, pod }: { cluster: string; namespace: stri
   async function download() {
     try {
       const resp = await kubeFetch(cluster, 'GET', path, { accept: 'text/plain, */*', query: query(true) })
-      const url = URL.createObjectURL(await resp.blob())
-      const a = document.createElement('a')
-      a.href = url
-      a.download = pod + '-' + container + (previous ? '-previous' : '') + '.log'
-      a.click()
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+      saveFile(await resp.blob(), pod + '-' + container + (previous ? '-previous' : '') + '.log')
     } catch (err) {
       toast(errorText(err), 'danger')
     }

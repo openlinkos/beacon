@@ -11,12 +11,12 @@
 import { ApiError, apiURL, csrf } from '../../lib/api'
 import { msg } from '../../lib/i18n'
 
-export const kubeRoot = (cluster: string) => '/kubernetes/clusters/' + encodeURIComponent(cluster) + '/proxy'
+const kubeRoot = (cluster: string) => '/kubernetes/clusters/' + encodeURIComponent(cluster) + '/proxy'
 
 type Query = Record<string, string | number | boolean | undefined | null>
 
 // proxyURL is the address of path (the Kubernetes API's, from its first slash) on cluster, with query.
-export function proxyURL(cluster: string, path: string, query?: Query): string {
+function proxyURL(cluster: string, path: string, query?: Query): string {
   return apiURL(kubeRoot(cluster) + path, query)
 }
 

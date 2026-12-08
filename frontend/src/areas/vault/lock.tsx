@@ -12,6 +12,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
+import { durationMillis } from '../../lib/duration'
 import { msg, useI18n } from '../../lib/i18n'
 import { useMe } from '../../lib/session'
 import * as webauthn from '../../lib/webauthn'
@@ -49,7 +50,7 @@ export function useLock(): Lock | null | undefined {
 }
 
 // loadLock reads the lock from GET /vault. An answer that something newer overtook is dropped.
-export async function loadLock(): Promise<void> {
+async function loadLock(): Promise<void> {
   const at = version
   try {
     const status = await api.get<{ lock?: Lock }>('/vault')
@@ -123,15 +124,6 @@ let sending = false
 let watchers = 0
 let stopWatching: (() => void) | null = null
 
-// durationOf is a timeout ("15m", "1h", "1h30m") in milliseconds, or null for one without a time
-// (browser_restart).
-function durationOf(timeout: string): number | null {
-  if (!/^(\d+[hms])+$/.test(timeout)) return null
-  let ms = 0
-  for (const [, n, unit] of timeout.matchAll(/(\d+)([hms])/g)) ms += Number(n) * (unit === 'h' ? 3_600_000 : unit === 'm' ? 60_000 : 1000)
-  return ms > 0 ? ms : null
-}
-
 // latestActivity is the last activity in any of the browser's tabs.
 function latestActivity(): number {
   let shared = 0
@@ -146,8 +138,8 @@ function latestActivity(): number {
 // expired reports whether the open vault has gone its whole time without activity.
 function expired(now: number): boolean {
   if (!current || current.locked) return false
-  const limit = durationOf(current.timeout)
-  return limit !== null && now - latestActivity() >= limit
+  const limit = durationMillis(current.timeout) // null for browser_restart, which has no time
+  return !!limit && now - latestActivity() >= limit
 }
 
 // onActivity notes the person's activity, at most once a second. Activity after the time ran out, such
@@ -180,8 +172,8 @@ async function tick() {
     await lockVault()
     return
   }
-  const limit = durationOf(current.timeout)
-  const every = Math.min(60_000, limit === null ? 60_000 : limit / 3)
+  const limit = durationMillis(current.timeout)
+  const every = Math.min(60_000, limit ? limit / 3 : 60_000)
   if (!unsent || now - lastSent < every) return
   unsent = false
   lastSent = now

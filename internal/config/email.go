@@ -27,9 +27,6 @@ type Email struct {
 // Email security choices.
 var emailSecurities = []string{"starttls", "tls", "none"}
 
-// On reports whether a mail server and a sender are set.
-func (e Email) On() bool { return e.Host != "" && e.From != "" }
-
 func (e *Email) defaults() {
 	if e.Port == 0 {
 		e.Port = 587
