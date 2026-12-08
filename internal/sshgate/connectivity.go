@@ -5,6 +5,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -330,21 +331,31 @@ type Connectivity struct {
 	Account   string         `json:"account,omitempty"`
 }
 
-// ValidConnectivity reports whether want is a filter of connectivity: ok (its last check found it
-// ready), failed (it did not), unchecked, or none for any.
+// ConnectivityFilters are the filters of connectivity: ok (its last check found it ready), failed (it
+// did not), unchecked, and account_failed (the last check of any of its accounts did not, the default's
+// or another's); none is any.
+var ConnectivityFilters = []string{"ok", "failed", "unchecked", "account_failed"}
+
+// ErrConnectivityFilter is the answer to a filter of connectivity that is none of them.
+var ErrConnectivityFilter = errors.New("connectivity is ok, failed, unchecked or account_failed")
+
+// ValidConnectivity reports whether want is a filter of connectivity (ConnectivityFilters), or none.
 func ValidConnectivity(want string) bool {
-	return want == "" || want == "ok" || want == "failed" || want == "unchecked"
+	return want == "" || slices.Contains(ConnectivityFilters, want)
 }
 
 // ConnectivityIs reports whether v's last check is as want (ValidConnectivity) says.
 func (v MachineView) ConnectivityIs(want string) bool {
+	failed := func(c *Connectivity) bool { return c != nil && c.Status != SSHCheckReady }
 	switch want {
 	case "ok":
 		return v.Connectivity != nil && v.Connectivity.Status == SSHCheckReady
 	case "failed":
-		return v.Connectivity != nil && v.Connectivity.Status != SSHCheckReady
+		return failed(v.Connectivity)
 	case "unchecked":
 		return v.Connectivity == nil
+	case "account_failed":
+		return failed(v.Connectivity) || slices.ContainsFunc(v.Accounts, func(a AccountView) bool { return failed(a.Connectivity) })
 	}
 	return true
 }

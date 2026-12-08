@@ -4,6 +4,17 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Added and changed
+
+- A group monitor's alert has its members' changes of state in its timeline, beside the group's own, as an alert has its monitor's: on its page in the console and the one a share link opens, in `get_alert` and in `GET /api/v1/timeline?alert=ID`. Each says which member and the group it is in (`member_of`; a member of a group within the group too), and the page a share link opens says a monitor's change in words (*Shop API, member of shop: Down · Connection failed · from Europe - Frankfurt*) rather than as `monitor` ([When a monitor is down](https://beacon.openlinkos.com/guide/monitoring#evaluation)).
+- **Discover accounts** reads where a Linux machine's people's UIDs begin, `UID_MIN` in its `/etc/login.defs`, in the same recorded command, rather than taking 1000 for every machine, so that the users it marks as the system's are those the machine counts so (1000 still where the file is missing or says nothing). Its list marks `root` as what only `beacon machine` on the host may add, rather than letting the add fail ([Discover accounts](https://beacon.openlinkos.com/guide/machines#discover-accounts)).
+- The connectivity filter on **Machines** narrows the list to the machines where any account failed its last check, the default or another (**An account failing**), where **Failing** looks at the machine's default account alone: `GET /api/v1/machines?connectivity=account_failed`, and `list_machines` with `connectivity: account_failed` ([Check machine SSH](https://beacon.openlinkos.com/guide/machines#check-machine-ssh)).
+- Sends, as Bitwarden's, take a private note and can hide a text until the recipient shows it ([Send](https://beacon.openlinkos.com/guide/vault#send)). The note (`notes`, at most 1000 characters), in the new and edit forms and under the Send's name in the list, is its owner's alone: it is kept with the Send's settings rather than in what the link encrypts, never reaches the recipient and is never in the audit log. **Hide the text until the recipient shows it** (`hide_text`, a text Send's) has the recipient's page show the text only after **Show the text**, its **Copy** working either way. The browser encrypts the content as before.
+
+#### Fixed
+
+- The alert's page a share link opens showed an upside-down monitor's locations as *OK* and *Failing*, the checks as they were made, while the alert said it was down: it could not see the monitor's settings. It says what each check found and what that makes of the monitor, as the console does (*Reachable · Upside down: down when it is reachable*), its on-demand checks too, in both languages. The evidence's probe results (`GET /api/v1/alerts/{id}`, `get_alert`) say `upside_down: true` for such a monitor, `ok` staying the check as made ([When a monitor is down](https://beacon.openlinkos.com/guide/monitoring#evaluation)).
+
 ## 0.3.0
 
 ### rc.58 (2026-12-07)

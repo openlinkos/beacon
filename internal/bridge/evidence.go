@@ -172,6 +172,9 @@ type ProbeResult struct {
 	Attempts            int            `json:"attempts,omitempty"` // beacon_probe_attempts
 	CertExpires         *time.Time     `json:"cert_expires,omitempty"`
 	LastSeen            time.Time      `json:"last_seen,omitzero"` // the stored sample time, when available
+	// UpsideDown says that the monitor it checks is upside down: OK is the check as it was made, and a
+	// passing check makes that monitor down, a failing one up.
+	UpsideDown bool `json:"upside_down,omitempty"`
 }
 
 // RelatedAlert is another firing alert group in the same failure domain, or of the same service.
@@ -560,7 +563,8 @@ func (b *Bridge) Probes(ctx context.Context, svcs []string, w Window, limit int)
 	}
 
 	locations, failing := map[string]bool{}, map[string]bool{}
-	for _, r := range results {
+	for key, r := range results {
+		r.UpsideDown = b.MonitorUpsideDown(key.service) // a monitor's results carry its id as their service
 		pe.Results = append(pe.Results, *r)
 		locations[r.Location] = true
 		if !r.OK && !r.LastSeen.IsZero() {
@@ -580,6 +584,12 @@ func (b *Bridge) Probes(ctx context.Context, svcs []string, w Window, limit int)
 	pe.Locations = len(locations)
 	pe.Failing = slices.Sorted(maps.Keys(failing))
 	return pe
+}
+
+// MonitorUpsideDown reports whether the monitor of this id is upside down: a passing check makes it
+// down, a failing one up. False for anything that is not a monitor.
+func (b *Bridge) MonitorUpsideDown(id string) bool {
+	return id != "" && b.d.UpsideDown != nil && b.d.UpsideDown(id)
 }
 
 func newProbeResult(labels map[string]string, multipleServices bool) *ProbeResult {

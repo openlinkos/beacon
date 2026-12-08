@@ -305,6 +305,7 @@ button.vault-folder-caret:focus-visible { outline: 2px solid var(--accent); outl
 .send-head h1 { margin: 0; font-size: 18px; }
 .send-text { margin: 0; padding: 14px; max-height: 50vh; overflow: auto; border-radius: var(--radius-md); background: var(--surface-hover); font-family: var(--font-mono); font-size: 13.5px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .send-actions { display: flex; gap: 8px; }
+.send-text-hidden { letter-spacing: 2px; color: var(--muted); user-select: none; }
 .vault-file-drop { display: flex; align-items: center; gap: 10px; padding: 16px; border: 1px dashed var(--border-strong); border-radius: var(--radius-md); background: var(--surface-subtle); color: var(--muted); cursor: pointer; }
 .vault-file-drop:hover, .vault-file-drop[data-dragging] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .vault-file-drop:focus-within { outline: 2px solid var(--accent-ring, var(--accent)); outline-offset: 1px; }

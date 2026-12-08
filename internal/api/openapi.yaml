@@ -429,8 +429,10 @@ components:
         file_size: {type: integer, description: "A file Send's encrypted file, in bytes"}
         file_uploaded: {type: boolean, description: "A file Send's file arrived whole; until then its link opens nothing"}
         name: {type: string, description: "The owner's own label; never shown to the recipient"}
+        notes: {type: string, description: "The owner's private note, as Bitwarden's: kept with the Send's settings, never given to the recipient and not part of the encrypted content"}
         has_password: {type: boolean}
         hide_sender: {type: boolean}
+        hide_text: {type: boolean, description: "A text Send's text is hidden on the recipient's page until they reveal it"}
         disabled: {type: boolean}
         max_views: {type: integer}
         views: {type: integer}
@@ -449,10 +451,12 @@ components:
         type: {type: string, enum: [text, file], description: "When made; text when left out"}
         file_size: {type: integer, description: "type file: the encrypted file's length, at most credentials.send_file_max_mib (100 MiB unless set) plus 28 bytes (send.file_too_large), within the person's room (vault.storage_full)"}
         name: {type: string, maxLength: 200}
+        notes: {type: string, maxLength: 1000, description: "The owner's private note, several lines allowed; never given to the recipient, never in the audit log; empty removes it"}
         ciphertext: {type: string}
         iv: {type: string}
         password: {type: string, description: "An access password, kept as argon2id; empty removes it"}
         hide_sender: {type: boolean}
+        hide_text: {type: boolean, description: "Hide a text Send's text until the recipient reveals it; not for a file Send (bad_input)"}
         disabled: {type: boolean}
         max_views: {type: integer, minimum: 0, maximum: 10000}
         expires_at: {type: string, format: date-time}
@@ -680,6 +684,7 @@ components:
                   attempts: {type: integer, description: beacon_probe_attempts}
                   cert_expires: {type: string, format: date-time}
                   last_seen: {type: string, format: date-time, description: The stored observation time. Omitted when it could not be confirmed.}
+                  upside_down: {type: boolean, description: "The monitor it checks is upside down: ok stays the check as it was made, and a passing check makes the monitor down, a failing one up"}
             truncated: {type: boolean}
             queries: {type: array, items: {type: string}, description: "The PromQL used, for a closer look with a metrics:read token on the gateway"}
             error: {type: string}
@@ -1008,7 +1013,7 @@ components:
               uid: {type: integer}
               home: {type: string}
               shell: {type: string}
-              system: {type: boolean, description: "It looks like the system's own: a UID under 1000 (500 on macOS) other than root's, nobody, or a shell that signs nobody in"}
+              system: {type: boolean, description: "It looks like the system's own: a UID under the first given to people (UID_MIN in /etc/login.defs on Linux, else 1000; 500 on macOS) other than root's, nobody, or a shell that signs nobody in"}
               account: {type: boolean, description: "It is one of the machine's accounts in Beacon already"}
     MachineAccountView:
       type: object
@@ -1239,7 +1244,8 @@ components:
         agent, agent_run, probe_now, resolved (the kind alert), note, change, heartbeat, monitor or screenshot (the kind monitor),
         session, command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
         A monitor's change of state says the state it took in result and the one it left in type, the monitor's name in target_name,
-        and why and where in parts: failure_reason, locations and location_names. A screenshot says its check in parts: location,
+        and why and where in parts: failure_reason, locations and location_names; in a group monitor's alert, a member's says the
+        group it is in as member_of. A screenshot says its check in parts: location,
         location_name, failure_reason and http_status.
       properties:
         at: {type: string, format: date-time}
@@ -1273,6 +1279,7 @@ components:
         target_name: {type: string, description: "A monitor's name, on its change of state"}
         locations: {type: array, items: {type: string}, description: "On a monitor's change of state, the locations failing by id; a group's: its monitors failing"}
         location_names: {type: array, items: {type: string}, description: "The same by name: the locations' public names, or the group's monitors' names"}
+        member_of: {type: string, description: "In a group monitor's alert, a member's change of state: the group it is in, the alert's own or a group within it"}
         http_status: {type: integer, description: "The status of a screenshot's page"}
     TimelinePage:
       type: object
@@ -4218,7 +4225,7 @@ paths:
           description: Open a Send
           content:
             application/json:
-              schema: {type: object, required: [type, ciphertext, iv, deletion_at], properties: {type: {type: string, enum: [text, file]}, file_size: {type: integer}, ciphertext: {type: string}, iv: {type: string}, sender: {type: string}, expires_at: {type: string, format: date-time}, deletion_at: {type: string, format: date-time}, views_left: {type: integer}}}
+              schema: {type: object, required: [type, ciphertext, iv, deletion_at], properties: {type: {type: string, enum: [text, file]}, hide_text: {type: boolean, description: "Show the text only when the recipient asks"}, file_size: {type: integer}, ciphertext: {type: string}, iv: {type: string}, sender: {type: string}, expires_at: {type: string, format: date-time}, deletion_at: {type: string, format: date-time}, views_left: {type: integer}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/sends/{id}/access/file:
     post:
@@ -5300,7 +5307,7 @@ paths:
         - {name: group, in: query, schema: {type: string}, description: A machine group's ID; the groups under it count}
         - {name: label, in: query, schema: {type: string}, description: "KEY or KEY=VALUE"}
         - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, core, reachable, favourite]}, description: "favourite: the machines the person asking starred"}
-        - {name: connectivity, in: query, schema: {type: string, enum: [ok, failed, unchecked]}, description: "By the last check of their SSH: ready, not ready, or never checked"}
+        - {name: connectivity, in: query, schema: {type: string, enum: [ok, failed, unchecked, account_failed]}, description: "By the last check of their SSH: ready, not ready, or never checked; account_failed: the last check as any of their accounts not ready, the default's or another's"}
         - {name: account, in: query, schema: {type: string}, description: "The machines the caller may use as this account; an Ansible inventory then signs in as account@machine"}
         - {name: q, in: query, schema: {type: string}, description: A part of the name, address or note}
         - {name: format, in: query, schema: {type: string, enum: [json, ansible], default: json}, description: "ansible: an Ansible inventory instead of JSON"}
@@ -6680,7 +6687,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Read the users that exist on a machine (account discovery)
-      description: "Scope: machines:ssh, and an access rule that gives the machine as one of its accounts. Beacon runs getent passwd || dscacheutil -q user || cat /etc/passwd there as the default account the caller may use, a session recorded with its command record as run's is, and answers the users in the order the machine listed them, each marked system when it looks like the system's own (a UID under 1000, or 500 on macOS, root aside; nobody; or a shell such as nologin or false) and account when it is one of the machine's accounts already. Beacon changes nothing on the machine: a person adds those to use as accounts (POST /machines/bulk with add_accounts, or PATCH), which need no secret, as Beacon signs in with its certificates. A Telnet device has none (machine.telnet); a machine that lists none answers file.not_found."
+      description: "Scope: machines:ssh, and an access rule that gives the machine as one of its accounts. Beacon runs getent passwd || dscacheutil -q user || cat /etc/passwd there, after reading UID_MIN from /etc/login.defs where there is one, as the default account the caller may use, a session recorded with its command record as run's is, and answers the users in the order the machine listed them, each marked system when it looks like the system's own (a UID under the first given to people, UID_MIN in /etc/login.defs or else 1000, or 500 on macOS, root aside; nobody; or a shell such as nologin or false) and account when it is one of the machine's accounts already. Beacon changes nothing on the machine: a person adds those to use as accounts (POST /machines/bulk with add_accounts, or PATCH), which need no secret, as Beacon signs in with its certificates. A Telnet device has none (machine.telnet); a machine that lists none answers file.not_found."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:

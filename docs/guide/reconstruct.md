@@ -28,7 +28,7 @@ A command is placed when its record was written, as it ended. A session that is 
 
 ## An alert's story {#an-alert}
 
-An alert's page, and `get_alert`, show its timeline: from 30 minutes before it started to now, or to 30 minutes after it resolved, with its monitor's changes of state, the changes around it, the sessions on its machines and by the agents that acted on it, their shells' commands and its heartbeats. It is the same timeline narrowed to the alert (`alert=ID`), in pages: `timeline.next` in `get_alert` is the cursor for more. With `alert`, `GET /api/v1/timeline` and `get_timeline` add the file transfers, SQL statements and changes of settings on the alert's machines.
+An alert's page, and `get_alert`, show its timeline: from 30 minutes before it started to now, or to 30 minutes after it resolved, with its monitor's changes of state (a group's, its members' too, each with the group it is in as `member_of`), the changes around it, the sessions on its machines and by the agents that acted on it, their shells' commands and its heartbeats. It is the same timeline narrowed to the alert (`alert=ID`), in pages: `timeline.next` in `get_alert` is the cursor for more. With `alert`, `GET /api/v1/timeline` and `get_timeline` add the file transfers, SQL statements and changes of settings on the alert's machines.
 
 ## A command's output {#output}
 

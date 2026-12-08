@@ -2,6 +2,7 @@ package vault
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -102,4 +103,58 @@ func TestEditSend(t *testing.T) {
 	if list, _ := e.v.Sends(bob); list[0].LinkKey != "" {
 		t.Fatal("the link key was not removed")
 	}
+}
+
+// TestSendNotesAndHiddenText: a Send's private note, as Bitwarden's, is its owner's alone: listed to them,
+// changed and cleared by an edit, never given to whoever opens the link and never in the audit log. A
+// text Send may hide its text until the recipient reveals it, which the recipient's page is told; a file
+// Send may not.
+func TestSendNotesAndHiddenText(t *testing.T) {
+	e := newEnv(t)
+	b64 := base64.RawURLEncoding.EncodeToString
+	ct, iv := make([]byte, 40), make([]byte, 12)
+	const note = "for the contractor, rotate after the move"
+	snd, err := e.v.CreateSend(e.ctx, e.bob, "console", SendInput{Name: s("door"), Notes: s("  " + note + "\n"), HideText: b(true),
+		Ciphertext: s(b64(ct)), IV: s(b64(iv))})
+	if err != nil || snd.Notes != note || !snd.HideText {
+		t.Fatalf("made: %+v %v", snd, err)
+	}
+	if list, _ := e.v.Sends(e.bob); len(list) != 1 || list[0].Notes != note || !list[0].HideText {
+		t.Fatalf("the owner's list: %+v", list)
+	}
+	opened, err := e.v.AccessSend(e.ctx, snd.ID, "", "192.0.2.1")
+	if err != nil || !opened.HideText {
+		t.Fatalf("the recipient is told to hide the text: %+v %v", opened, err)
+	}
+	if raw, _ := json.Marshal(opened); strings.Contains(string(raw), "contractor") || strings.Contains(string(raw), "notes") {
+		t.Fatalf("the recipient got the private note: %s", raw)
+	}
+
+	two := "line one\nline two"
+	got, err := e.v.UpdateSend(e.ctx, e.bob, "console", snd.ID, SendInput{Revision: snd.Revision, Notes: &two, HideText: b(false)})
+	if err != nil || got.Notes != two || got.HideText {
+		t.Fatalf("edited: %+v %v", got, err)
+	}
+	if opened, err := e.v.AccessSend(e.ctx, snd.ID, "", "192.0.2.1"); err != nil || opened.HideText {
+		t.Fatalf("shown at once again: %+v %v", opened, err)
+	}
+	if got, err = e.v.UpdateSend(e.ctx, e.bob, "console", snd.ID, SendInput{Revision: got.Revision, Notes: s("")}); err != nil || got.Notes != "" {
+		t.Fatalf("cleared: %+v %v", got, err)
+	}
+	_, err = e.v.UpdateSend(e.ctx, e.bob, "console", snd.ID, SendInput{Revision: got.Revision, Notes: s(strings.Repeat("n", 1001))})
+	want(t, err, ErrInput, "a note over 1000 characters")
+	_, err = e.v.UpdateSend(e.ctx, e.bob, "console", snd.ID, SendInput{Revision: got.Revision, Notes: s("bell\a")})
+	want(t, err, ErrInput, "a note with a control character")
+	if got, err := e.v.UpdateSend(e.ctx, e.bob, "console", snd.ID, SendInput{Revision: got.Revision, Notes: s(strings.Repeat("é", 1000))}); err != nil || got.Notes == "" {
+		t.Fatalf("1000 characters of any script: %v", err)
+	}
+	for _, a := range e.db.AuditLog(200) {
+		if strings.Contains(a.Detail, "contractor") || strings.Contains(a.Detail, "line one") {
+			t.Fatalf("the private note is in the audit log: %+v", a)
+		}
+	}
+
+	size := int64(64)
+	_, err = e.v.CreateSend(e.ctx, e.bob, "console", SendInput{Type: SendFile, FileSize: &size, HideText: b(true), Ciphertext: s(b64(ct)), IV: s(b64(iv))})
+	want(t, err, ErrInput, "a file Send's text hidden")
 }

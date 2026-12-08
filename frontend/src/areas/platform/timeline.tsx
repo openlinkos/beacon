@@ -20,6 +20,7 @@ export type TimelineEvent = {
   cluster?: string; page?: string // on a Kubernetes cluster: its name, and the console's page of what the event touched there
   location?: string; location_name?: string; failure_reason?: string; http_status?: number // a screenshot's check, in parts
   target_name?: string; locations?: string[]; location_names?: string[] // a monitor's change: its name, and where it fails (a group's: its monitors)
+  member_of?: string // in a group monitor's alert, a member's change: the group it is in
 }
 
 // shotWords says a screenshot's check in words: where, why it failed and the page's status (Germany -
@@ -212,6 +213,7 @@ function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => voi
           {e.by && <span className="tl-who"><Icon name={e.by.includes(' / ') ? 'bot' : 'user'} size="xs" />{e.by}</span>}
           {e.via && <small className="muted-text">{e.via}</small>}
           {(e.machine || e.target) && !vaultItem && <small className="muted-text">· {e.machine || e.target_name || e.target}</small>}
+          {e.member_of && <small className="muted-text">{t('member of {group}', { group: e.member_of })}</small>}
           {e.exit !== undefined && <span className={'exit ' + (e.exit === 0 ? 'ok' : 'bad')}>{e.exit}</span>}
           {e.result && e.kind !== 'command' && (e.kind === 'monitor' ? <StatusPill status={e.result} /> : <small className="muted-text">{e.result}</small>)}
         </div>

@@ -113,6 +113,9 @@ function Connectivity({ m, check }: { m: Machine; check?: Check | 'checking' | s
   return <CheckPill c={c} telnet={isTelnet(m)} />
 }
 
+// failing is whether a check was made and did not find the machine ready.
+const failing = (c?: ConnectivityCheck) => !!c && c.status !== 'ready'
+
 // CheckPill is a check's outcome: Ready, or where it stopped, with what it means and when on hover.
 function CheckPill({ c, telnet }: { c: ConnectivityCheck; telnet?: boolean }) {
   const { t, format } = useI18n()
@@ -184,6 +187,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
       if (connectivity === 'ok' && m.connectivity?.status !== 'ready') return false
       if (connectivity === 'failed' && (!m.connectivity || m.connectivity.status === 'ready')) return false
       if (connectivity === 'unchecked' && m.connectivity) return false
+      if (connectivity === 'account_failed' && !failing(m.connectivity) && !m.accounts.some(a => failing(a.connectivity))) return false
       if (lk && (m.labels[lk] === undefined || (lv !== undefined && m.labels[lk] !== lv))) return false
       return true
     })
@@ -446,6 +450,7 @@ export function MachinesPage({ selected }: { selected?: string }) {
                 <option value="ok">{t('Ready')}</option>
                 <option value="failed">{t('Failing')}</option>
                 <option value="unchecked">{t('Not checked')}</option>
+                <option value="account_failed">{t('An account failing')}</option>
               </select>
             </>}
             onRowClick={m => navigate(href('/machines/' + enc(m.name)) + location.search)}
@@ -1300,6 +1305,8 @@ function DiscoverAccounts({ name, canAdd, onClose, onAdded }: { name: string; ca
   const [chosen, setChosen] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const users = found.data?.users ?? []
+  // what a person reads beside root, with the command in its own type: the words before it, and after it
+  const onlyHost = t('Only {command} on the host may add root.').split('{command}')
   const system = users.filter(u => u.system && !u.account).length
   const shown = users.filter(u => all || !u.system || u.account)
   async function add() {
@@ -1337,20 +1344,25 @@ function DiscoverAccounts({ name, canAdd, onClose, onAdded }: { name: string; ca
             {system > 0 && <label className="check-line"><input type="checkbox" checked={all} onChange={e => setAll(e.target.checked)} /> {t('Show system users ({count})', { count: system })}</label>}
             {shown.length === 0 ? <p className="muted-text">{t('No users but the system\'s own.')}</p> : (
               <ul className="account-list">
-                {shown.map(u => (
-                  <li key={u.name}>
-                    <label className="check-line">
-                      <input type="checkbox" disabled={!canAdd || u.account} checked={u.account || chosen.includes(u.name)}
-                        onChange={e => setChosen(e.target.checked ? [...chosen, u.name] : chosen.filter(x => x !== u.name))} />
-                      <code className="mono-text">{u.name}</code>
-                    </label>
-                    <span className="muted-text">UID {u.uid}{u.shell ? ' · ' + u.shell : ''}{u.home ? ' · ' + u.home : ''}</span>
-                    <span className="account-actions">
-                      {u.account && <Tag name={t('Already an account')} />}
-                      {u.system && <Tag name={t('System user')} />}
-                    </span>
-                  </li>
-                ))}
+                {shown.map(u => {
+                  // root is added by beacon machine on the host alone: the console offers it to nobody
+                  const root = u.name === 'root' && !u.account
+                  return (
+                    <li key={u.name}>
+                      <label className="check-line">
+                        <input type="checkbox" disabled={!canAdd || u.account || root} checked={u.account || chosen.includes(u.name)}
+                          onChange={e => setChosen(e.target.checked ? [...chosen, u.name] : chosen.filter(x => x !== u.name))} />
+                        <code className="mono-text">{u.name}</code>
+                      </label>
+                      <span className="muted-text">UID {u.uid}{u.shell ? ' · ' + u.shell : ''}{u.home ? ' · ' + u.home : ''}</span>
+                      <span className="account-actions">
+                        {u.account && <Tag name={t('Already an account')} />}
+                        {u.system && <Tag name={t('System user')} />}
+                      </span>
+                      {root && canAdd && <small className="field-help account-note">{onlyHost[0]}<code className="mono-text">beacon machine</code>{onlyHost[1]}</small>}
+                    </li>
+                  )
+                })}
               </ul>
             )}
             <p className="field-help">{canAdd
