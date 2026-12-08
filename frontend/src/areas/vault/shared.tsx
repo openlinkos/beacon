@@ -297,10 +297,10 @@ export function hostOf(uri?: string): string {
 }
 
 // ItemIcon is an item's type icon, or the first letter of a login's site.
-export function ItemIcon({ item, size = 'md' }: { item: Pick<Item, 'type' | 'name'>; size?: 'sm' | 'md' }) {
+export function ItemIcon({ item }: { item: Pick<Item, 'type' | 'name'> }) {
   const meta = typeOf(item.type)
   return (
-    <span className={`vault-item-icon vault-type-${item.type} vault-icon-${size}`} aria-hidden="true">
+    <span className={`vault-item-icon vault-type-${item.type}`} aria-hidden="true">
       {item.type === 'login' ? <span>{(item.name.trim()[0] || '?').toUpperCase()}</span> : <Icon name={meta.icon} size="sm" />}
     </span>
   )
