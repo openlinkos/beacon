@@ -1,5 +1,6 @@
 # Release process (.github/workflows/release.yml runs it when a v* tag is pushed):
-#   - binaries and archives for linux/amd64 and arm64 (the Feishu SDK does not build for 32-bit platforms):
+#   - binaries and archives for linux and darwin (macOS), amd64 and arm64 (the Feishu SDK does not build for
+#     32-bit platforms); the image takes the linux ones:
 #     beacon (the service), beacon-probe (the probe agent, its own archive, also in the image) and
 #     beacon-oncall (the harness that runs an agent when Beacon wakes it; its own archive, not in the image),
 #     reproducible builds (-trimpath, timestamps taken from the commit time);
@@ -22,7 +23,7 @@ builds:
     binary: beacon
     env:
       - CGO_ENABLED=0
-    goos: [linux]
+    goos: [linux, darwin]
     goarch: [amd64, arm64]
     flags:
       - -trimpath
@@ -37,7 +38,7 @@ builds:
     binary: beacon-probe
     env:
       - CGO_ENABLED=0
-    goos: [linux]
+    goos: [linux, darwin]
     goarch: [amd64, arm64]
     flags:
       - -trimpath
@@ -52,7 +53,7 @@ builds:
     binary: beacon-oncall
     env:
       - CGO_ENABLED=0
-    goos: [linux]
+    goos: [linux, darwin]
     goarch: [amd64, arm64]
     flags:
       - -trimpath

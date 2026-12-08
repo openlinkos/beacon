@@ -354,7 +354,7 @@ For phone and fallback delivery, use the [separate notification drill](../guide/
 
 The reference deployment above is the supported way to run the centre. Beacon is one binary, though, so it also runs without Docker: on a workstation to try it, or under a service manager of your own. You run what the compose file would have run: VictoriaMetrics, Beacon, the rule engine and a probe.
 
-The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux on x86_64 and arm64, with `SHA256SUMS`. On another system, macOS for one, build them from a checkout with Go and Node.js: `sh scripts/build-workspace.sh`, then `go build ./cmd/beacon ./cmd/beacon-probe` ([CONTRIBUTING.md](https://github.com/openlinkos/beacon/blob/main/CONTRIBUTING.md#build-and-test)).
+The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux and macOS, on x86_64 and arm64, with `SHA256SUMS` signed by the release workflow (`cosign verify-blob --bundle SHA256SUMS.sigstore.json`). The macOS ones are not notarised: one a browser downloaded runs after `xattr -d com.apple.quarantine beacon` (`curl` leaves no such mark). On another system, build them from a checkout with Go and Node.js: `sh scripts/build-workspace.sh`, then `go build ./cmd/beacon ./cmd/beacon-probe` ([CONTRIBUTING.md](https://github.com/openlinkos/beacon/blob/main/CONTRIBUTING.md#build-and-test)).
 
 1. **Run VictoriaMetrics.** Download `victoria-metrics` for your system from [its releases](https://github.com/VictoriaMetrics/VictoriaMetrics/releases), at the version `deploy/compose.yaml` names, and check it against the release's `_checksums.txt`. Take `vmutils` from the same release for the rule engine.
 
