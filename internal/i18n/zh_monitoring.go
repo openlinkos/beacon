@@ -282,7 +282,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"every {interval}":                         "每 {interval}",
 	"Every location checked again":             "所有检测点已重新检测",
 	"Every monitor is on the page already.":    "所有监控项都已在页面上。",
-	"Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree.": "不选则使用所有检测点。至少两个、且不少于有结果检测点一半的检测点一致时，监控项才算故障。",
+	"Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree, or when the only one reporting fails it.": "不选则使用所有检测点。至少两个、且不少于有结果检测点一半的检测点一致时，或者只有一个检测点有结果且它检测失败时，监控项才算故障。",
 	"Every severity": "所有级别",
 	"Every tag":      "所有标签",
 	"Every type":     "所有类型",
@@ -510,7 +510,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Add a group of components":                                       "添加分组",
 	"Shown on the public status pages.":                               "显示在公开状态页上。",
 	"Shown on the status pages: a place and a network, never a vendor.":                                                             "显示在状态页上：写地点和网络，不写供应商。",
-	"Shown once. Give it to beacon-probe agent at this location with -token-file.":                                                  "只显示一次。在此检测点通过 -token-file 交给 beacon-probe agent。",
 	"Shown once. The job calls this path on the gateway (port 17006) with GET or POST; add ?status=down&msg=… to report a failure.": "只显示一次。任务用 GET 或 POST 调用网关（端口 17006）上的此路径；加上 ?status=down&msg=… 报告失败。",
 	"Silence a firing alert from its page while someone works on it.":                                                               "有人处理时，可在告警页面上静默正在触发的告警。",
 	"Silence this alert":                     "静默此告警",
@@ -982,4 +981,9 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"from %s":                                       "来自 %s",
 	"gRPC status %s":                                "gRPC 状态 %s",
 	"No monitor is in the group yet. Choose the group under Group in a monitor’s form.": "组内还没有监控项。在监控项的表单里，把“分组”选为这个组。",
+
+	// A probe location's drawer: its region, and how its probe starts with the token just made.
+	"Mainland is mainland China, overseas anywhere else: Beacon tells a path across the border from an outage.":                                                                                                                               "大陆指中国大陆，海外指其他任何地方：Beacon 借此区分跨境线路问题和真正的故障。",
+	"Shown once. Save it in a file on the location's machine, and start the probe there with it:":                                                                                                                                             "只显示一次。把它存进检测点机器上的一个文件，再在那里用它启动检测程序：",
+	"GATEWAY is Beacon's address for machines: its port 17006, or the host name for machines behind your proxy. On Linux with systemd, probe/install.sh of the reference deployment installs the probe as a service with the same two flags.": "GATEWAY 是 Beacon 给机器用的地址：它的 17006 端口，或你的反向代理后面给机器用的主机名。在带 systemd 的 Linux 上，参考部署里的 probe/install.sh 用同样两个参数把检测程序装成服务。",
 }

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-65aba6c6
+sourceHash: sha256-7729dd22
 ---
 
 # REST API
@@ -403,6 +403,7 @@ Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis
 
 | 接口 | 谁 | 做什么 |
 | --- | --- | --- |
+| `GET /api/v1/sign-in` | 任何人 | 登录页最先需要的信息：`setup_required`，Beacon 还没有账号时为 true。第一个账号（所有者）用 `beacon setup` 在中心上打印的链接创建，而不是靠登录 |
 | `POST /api/v1/sign-in` | 任何人 | 第一步：`username`、`password` 和 `next`（本站路径；`/oauth/authorize…` 表示为 MCP 客户端授权而登录）。回答已完成的登录（`status: signed_in`、`user`、`csrf`、`expires`、`session`）或第二步（`auth.bad_credentials`、`auth.disabled`、`auth.too_many_failures`） |
 | `POST /api/v1/sign-in/two-factor` | 任何人 | 第二步：`challenge` 和 `code`，或 `challenge` 和密钥的 `credential`；`method` 为 `email` 时是发到邮箱的验证码（没有身份验证器应用的账号不带 `method` 也行）；带 `remember` 时，这个浏览器 30 天内跳过第二步。每个验证码只能用一次；输错返回 `auth.bad_code`，邮箱验证码已过期或从未发出返回 `auth.code_expired`，密钥未通过返回 `auth.bad_key`，错满五次或过了五分钟，这次登录就结束（`auth.challenge_expired`）。密钥的挑战已用过或已过期时返回 `webauthn.challenge_expired` |
 | `POST /api/v1/sign-in/two-factor/email` | 任何人 | 为第二步发送邮箱验证码：给出第一步的 `challenge`。六位数字发到已确认的地址，十分钟内有效，只有最新的有效，只保存绑定到这次登录的 SHA-256；验证码有效期间这次登录保持打开。回答发往的地址（打码的 `email`）、`expires`、`next_at`，以及还能发几个（`left`）。一次登录最多五个，间隔 30 秒，同一账号十分钟内最多十个（`two_factor.email_limit`、`two_factor.email_too_soon`）；`two_factor.email_off`、`two_factor.email_unavailable` |

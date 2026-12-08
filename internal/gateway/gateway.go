@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/api"
@@ -115,7 +116,7 @@ func (rt *Runtime) Update(vmURL *url.URL, vmTransport http.RoundTripper, rulesTo
 	}
 	var px *httputil.ReverseProxy
 	if vmURL != nil && vmURL.Host != "" {
-		px = proxy(vmURL, vmTransport)
+		px = proxy(vmURL, vmTransport, rt.g.Log)
 	}
 	h := sha256.Sum256([]byte(rulesToken))
 	rt.g.cfgMu.Lock()
@@ -138,7 +139,7 @@ func New(d Deps) (*Runtime, http.Handler) {
 	g.rulesTokenPresent = d.RulesToken != ""
 	g.rulesHash = sha256.Sum256([]byte(d.RulesToken))
 	if d.VM != nil && d.VM.Host != "" {
-		g.vm = proxy(d.VM, d.VMTransport)
+		g.vm = proxy(d.VM, d.VMTransport, d.Log)
 	}
 	if d.Metrics != nil {
 		d.Metrics.Register("beacon_gateway_last_write_timestamp_seconds", "When a probe location or host last wrote through the gateway", "gauge", g.lastWrites)
@@ -172,9 +173,15 @@ func New(d Deps) (*Runtime, http.Handler) {
 	return &Runtime{g: g}, mux
 }
 
+// vmDown is what a machine is told when VictoriaMetrics does not answer the gateway: where to look, for
+// whoever reads the machine's log. The code stays upstream.
+const vmDown = "VictoriaMetrics did not answer Beacon's gateway: check that it runs at the address in Beacon's settings (Settings › Storage, victoriametrics.url); Beacon's log says what failed"
+
 // proxy forwards to base, keeping the path and the query that the handler set, and never the token. The
-// path is the handler's alone: not the request's own spelling of it (RawPath).
-func proxy(base *url.URL, transport http.RoundTripper) *httputil.ReverseProxy {
+// path is the handler's alone: not the request's own spelling of it (RawPath). When base does not answer,
+// log hears why, at most once a minute.
+func proxy(base *url.URL, transport http.RoundTripper, log *slog.Logger) *httputil.ReverseProxy {
+	var logged atomic.Int64 // when the last failure was logged, unix seconds
 	return &httputil.ReverseProxy{
 		Transport: transport,
 		Rewrite: func(r *httputil.ProxyRequest) {
@@ -192,7 +199,12 @@ func proxy(base *url.URL, transport http.RoundTripper) *httputil.ReverseProxy {
 				fail(w, http.StatusBadRequest, refused.code, refused.msg)
 				return
 			}
-			fail(w, http.StatusBadGateway, "upstream", "the backend did not answer")
+			if now := time.Now().Unix(); log != nil && now-logged.Load() >= 60 {
+				logged.Store(now)
+				log.Warn("VictoriaMetrics did not answer the gateway: what machines send is not stored until it does",
+					"victoriametrics", base.Redacted(), "err", err)
+			}
+			fail(w, http.StatusBadGateway, "upstream", vmDown)
 		},
 	}
 }
@@ -587,7 +599,7 @@ func (g *gateway) read(pattern string) handler {
 func (g *gateway) serveVM(w http.ResponseWriter, r *http.Request) {
 	px := g.vmProxy()
 	if px == nil {
-		fail(w, http.StatusBadGateway, "upstream", "the backend did not answer")
+		fail(w, http.StatusBadGateway, "upstream", vmDown)
 		return
 	}
 	px.ServeHTTP(w, r)

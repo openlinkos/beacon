@@ -4,6 +4,20 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Added and changed
+
+- The sign-in page of a Beacon without accounts says so, and how the first is made: `beacon setup` on the machine Beacon runs on (`docker exec beacon beacon setup` in the reference deployment), or the link Beacon wrote to its log when it started. Before, a new installation asked for a username and password nobody had. New: `GET /api/v1/sign-in`, without a credential, answers `setup_required` ([The first owner](https://beacon.openlinkos.com/guide/people#the-first-owner)).
+- [On a server](https://beacon.openlinkos.com/self-hosting/install#without-docker) has a section for running the centre without Docker, from the binaries: VictoriaMetrics, `beacon serve` with the variables that seed its settings, the rule engine and a probe, as the compose file runs them. The guides also say what to do on a Mac for a machine's sshd, how to call an MCP tool by hand with `curl`, and what *VictoriaMetrics did not answer* and an unknown MCP client mean; the first probe location gives alerts as well as data, as Beacon judges it, and `beacon machine add` is shown as it prints.
+- `beacon help` says which environment variables seed the settings on the first start of `beacon serve` (`BEACON_PUBLIC_URL`, `BEACON_VM_URL`, `BEACON_SSH_PUBLIC_ADDRESS`, `BEACON_LANGUAGE`, `BEACON_TIMEZONE`) and that the other commands find the service through `BEACON_DATA_DIR`; `config import` is described with the monitors (`DIR/monitors`) rather than the older targets layout. The setup link Beacon logs at its first start says, as `beacon setup` does, when it is a path that needs Beacon's address in front of it.
+- A probe location's drawer says how to start its probe with the token it just made (`beacon-probe agent -gateway https://GATEWAY -token-file FILE`, what the gateway's address is, and `probe/install.sh` for a systemd service), and what its region means (mainland China, or anywhere else). The monitor form says that a monitor is down also when the only location reporting fails it, as Beacon judges it.
+- `beacon-probe agent` logs when the gateway first accepts its results, and again when it does after failures (`the gateway accepted the results; from now on only failures are logged`). Run by hand, it said nothing while it worked, so there was no telling it did.
+- When VictoriaMetrics does not answer, the gateway tells the probe or machine that VictoriaMetrics did not answer and where its address is set (**Settings › Storage**, `victoriametrics.url`), rather than *the backend did not answer*, and Beacon's log says what failed, once a minute at most. The code is still `upstream`.
+- When an MCP client's sign-in stops because Beacon does not know the client, the page says why beneath, as the check found it (`its metadata document could not be fetched: …`), and Beacon's log has it too. Claude Code names itself with a document at `claude.ai` that Beacon fetches, so a Beacon that cannot reach it, or a proxy that answers DNS with a private address, showed only that the client was unknown.
+
+#### Fixed
+
+- The pages Beacon renders itself (the landing page at `/`, the OAuth consent page, the status pages and their badges, and the alert, session and recording pages a signed link opens) kept the language, time zone and branding Beacon started with: a change in **Settings › General** reached them only after a restart. They take the settings as they are now. The landing page and the consent page also speak the language the reader chose in the console, else their browser's, before the deployment's (`zh` unless set), as the console does; a status page keeps to its own languages.
+
 ## 0.3.0
 
 ### rc.59 (2026-12-08)

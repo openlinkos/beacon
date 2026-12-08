@@ -60,29 +60,31 @@ const (
 	privateMaxAge = "private, max-age=30"
 )
 
+// registerStatus adds the status pages, their JSON, feeds and badges, each served with the settings as
+// they are now (current), the time zone included.
 func (s *Server) registerStatus(mux *http.ServeMux) {
 	mux.HandleFunc("GET /robots.txt", s.robots)
 	if s.Status == nil {
 		return
 	}
-	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) { s.statusPage(w, r, "", false) })
-	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, r *http.Request) { s.statusJSON(w, r, "") })
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) { s.current().statusPage(w, r, "", false) })
+	mux.HandleFunc("GET /status.json", func(w http.ResponseWriter, r *http.Request) { s.current().statusJSON(w, r, "") })
 	mux.HandleFunc("GET /status/{file}", func(w http.ResponseWriter, r *http.Request) {
 		if name, ok := strings.CutSuffix(r.PathValue("file"), ".json"); ok {
-			s.statusJSON(w, r, name)
+			s.current().statusJSON(w, r, name)
 			return
 		}
-		s.statusPage(w, r, r.PathValue("file"), false)
+		s.current().statusPage(w, r, r.PathValue("file"), false)
 	})
-	mux.HandleFunc("GET /status/{name}/feed.atom", func(w http.ResponseWriter, r *http.Request) { s.statusFeed(w, r, r.PathValue("name"), false) })
-	mux.HandleFunc("GET /status/{name}/style.css", func(w http.ResponseWriter, r *http.Request) { s.statusCSS(w, r, r.PathValue("name")) })
-	mux.HandleFunc("GET /status/{name}/badge.svg", func(w http.ResponseWriter, r *http.Request) { s.statusBadge(w, r, r.PathValue("name"), "") })
-	mux.HandleFunc("GET /status/{name}/monitors/{monitor}/badge.svg", s.monitorBadge)
+	mux.HandleFunc("GET /status/{name}/feed.atom", func(w http.ResponseWriter, r *http.Request) { s.current().statusFeed(w, r, r.PathValue("name"), false) })
+	mux.HandleFunc("GET /status/{name}/style.css", func(w http.ResponseWriter, r *http.Request) { s.current().statusCSS(w, r, r.PathValue("name")) })
+	mux.HandleFunc("GET /status/{name}/badge.svg", func(w http.ResponseWriter, r *http.Request) { s.current().statusBadge(w, r, r.PathValue("name"), "") })
+	mux.HandleFunc("GET /status/{name}/monitors/{monitor}/badge.svg", func(w http.ResponseWriter, r *http.Request) { s.current().monitorBadge(w, r) })
 	mux.HandleFunc("GET /status/{name}/components/{component}/badge.svg", func(w http.ResponseWriter, r *http.Request) {
-		s.statusBadge(w, r, r.PathValue("name"), r.PathValue("component"))
+		s.current().statusBadge(w, r, r.PathValue("name"), r.PathValue("component"))
 	})
 	mux.HandleFunc("GET /status/{name}/incidents/{id}", func(w http.ResponseWriter, r *http.Request) {
-		s.statusIncident(w, r, r.PathValue("name"), r.PathValue("id"), false)
+		s.current().statusIncident(w, r, r.PathValue("name"), r.PathValue("id"), false)
 	})
 }
 
@@ -106,6 +108,7 @@ func (s *Server) Hosts(next http.Handler) http.Handler {
 			http.Error(w, "405 method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
+		s := s.current() // the settings as they are now
 		p := r.URL.Path
 		switch {
 		case p == "/":

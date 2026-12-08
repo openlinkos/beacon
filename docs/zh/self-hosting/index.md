@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b3d78288
+sourceHash: sha256-5e264396
 ---
 
 # 部署形态
@@ -20,7 +20,7 @@ Beacon 是自托管的，有三种运行形态，层层递进。本页比较这�
 | [单机生产](install.md) | 正式使用 | `deploy/` 里的参考部署：`install.sh` 在两个域名后面启动 Beacon、VictoriaMetrics、vmalert 和 Caddy，证书由 Let's Encrypt 签发 |
 | [检测点与机器](probes.md) | 扩展 | 在用户所在的任何一台小 Linux 上运行 `deploy/probe/install.sh`。机器从中心登记接入，由中心直连，或在 NAT 后反向连出 |
 
-具体步骤在本页之后的各页。
+具体步骤在本页之后的各页。不用 Docker 时，中心直接用二进制文件运行：[不用 Docker](install.md#without-docker)。
 
 ## 每个部分需要什么 {#what-each-part-needs}
 
