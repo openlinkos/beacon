@@ -972,6 +972,7 @@ func serve(args []string, stderr io.Writer) int {
 		gdeps := gateway.Deps{
 			Auth:           auth,
 			Catalog:        cdb.Catalog,
+			Builtin:        cdb.Builtin,
 			Targets:        cdb.Targets,
 			Modules:        cdb.ModulesFor,
 			ModuleProtocol: cdb.ModuleProtocol,

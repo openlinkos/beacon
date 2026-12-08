@@ -174,10 +174,10 @@ Where alerts are told besides the on-call people ([Notification channels](../gui
 | `GET /api/v1/notification-channels` | `status:read` or `config:write` | The channels, with how many monitors name each, what waits to be delivered and the last error; `types` and `providers` give every provider's fields |
 | `POST /api/v1/notification-channels` | `config:write` | Add a channel: `name`, `type`, `settings`, `secrets`, `default` (new monitors and alerts of no monitor get it), `disabled`, and `apply_to_all` to add it to every monitor |
 | `GET /api/v1/notification-channels/{id}` | `status:read` or `config:write` | One channel |
-| `PUT /api/v1/notification-channels/{id}` | `config:write` | Change a channel; a secret left out keeps its value, one given as `""` is cleared, and the type stays |
+| `PUT /api/v1/notification-channels/{id}` | `config:write` | Change a channel; a secret left out keeps its value while the channel sends where it did (a change of its URL, or of a mail server's host, port or security, gives its secrets again), one given as `""` is cleared, and the type stays |
 | `DELETE /api/v1/notification-channels/{id}` | `config:write` | Remove a channel and what waits for it |
 | `POST /api/v1/notification-channels/{id}/test` | `config:write` | Send a test message now: `ok`, `error` (the provider's answer, never an address or a secret) and `duration_ms` |
-| `POST /api/v1/notification-channels/test` | `config:write` | The same with a channel's form, before it is saved: `type`, `settings`, `secrets` and `name`, checked as a save checks them. With the `id` of a saved channel, a secret left out or empty is the channel's own. Nothing is saved |
+| `POST /api/v1/notification-channels/test` | `config:write` | The same with a channel's form, before it is saved: `type`, `settings`, `secrets` and `name`, checked as a save checks them. With the `id` of a saved channel, a secret left out or empty is the channel's own, unless the form changes where it sends (a URL, or a mail server's host, port or security): then its secrets are given again. Nothing is saved |
 | `POST /api/v1/notification-channels/preview` | `config:write` | What `title_template` and `body_template` make of a `firing` and a `resolved` message of a sample monitor; `bad_input` says what is wrong with them. A channel keeps its templates as `title_template` and `body_template` ([Message templates](../guide/monitoring.md#message-templates)) |
 
 ## Machines and sessions

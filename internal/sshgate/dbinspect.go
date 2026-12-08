@@ -550,17 +550,30 @@ func copyTapped(dst io.Writer, src io.Reader, tap *dbTap, server bool) int64 {
 
 // secretLiteral finds the literal a statement sets a password or a secret with: PASSWORD 'x', PASSWORD =
 // 'x', PASSWORD('x'), MASTER_PASSWORD = 'x', OLD_PASSWORD = N'x' and the like, SECRET = 'x' (SQL
-// Server's credentials), SET PASSWORD FOR user = 'x', IDENTIFIED BY 'x' and IDENTIFIED WITH plugin BY or
-// AS 'x'. A literal without its closing quote runs to the end of the text, as the server reads it.
-var secretLiteral = regexp.MustCompile(`(?i)(\b\w*(?:password|secret)\s*(?:=\s*)?(?:password\s*\(\s*)?|` +
+// Server's credentials), @passwd = 'x' (sp_addlogin's), SET PASSWORD FOR user = 'x', IDENTIFIED BY 'x'
+// and IDENTIFIED WITH plugin BY or AS 'x'. A literal without its closing quote runs to the end of the
+// text, as the server reads it.
+var secretLiteral = regexp.MustCompile(`(?i)(\b\w*(?:password|passwd|secret)\s*(?:=\s*)?(?:password\s*\(\s*)?|` +
 	`\bpassword\s+for\s+\S+?\s*=\s*(?:password\s*\(\s*)?|` +
 	`\bidentified\s+(?:with\s+\S+\s+)?(?:by|as)\s+(?:password\s*\(\s*)?)` +
 	`([en]?'(?:[^'\\]|\\.|'')*(?:'|\z)|"(?:[^"\\]|\\.|"")*(?:"|\z))`)
+
+// sqlLiteral is a quoted literal, as secretLiteral reads one.
+const sqlLiteral = `'(?:[^'\\]|\\.|'')*(?:'|\z)|"(?:[^"\\]|\\.|"")*(?:"|\z)`
+
+// secretCall finds a call of a SQL Server procedure that takes a password among its arguments, by
+// position as well as by name (sp_addlogin 'app', 'x'; sp_password NULL, 'x', 'app'), up to the end of
+// its line or statement; every literal it is given is hidden, since which is the password cannot be told.
+var secretCall = regexp.MustCompile(`(?i)\bsp_(?:addlogin|password|setapprole|approlepassword|addapprole|addlinkedsrvlogin)\b` +
+	`(?:[^;'"\n]|` + sqlLiteral + `)*`)
+
+var quotedLiteral = regexp.MustCompile(sqlLiteral)
 
 // sqlText is a statement's text as it is recorded: valid UTF-8 without control characters other than
 // tabs and line breaks, the literals that set passwords hidden as far as they can be told, and cut at
 // maxStatement bytes, with a marker that says how long it was.
 func sqlText(raw string) string {
+	raw = secretCall.ReplaceAllStringFunc(raw, func(call string) string { return quotedLiteral.ReplaceAllString(call, "'***'") })
 	return recordText(secretLiteral.ReplaceAllString(raw, "${1}'***'"))
 }
 

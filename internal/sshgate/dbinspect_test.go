@@ -745,8 +745,14 @@ func TestSQLText(t *testing.T) {
 		"SELECT password FROM users":                                     "SELECT password FROM users",
 		"ALTER ROLE app PASSWORD 'no closing quote":                      "ALTER ROLE app PASSWORD '***'",
 		"CREATE LOGIN app WITH PASSWORD = N'it''s; GO":                   "CREATE LOGIN app WITH PASSWORD = '***'",
-		"SELECT 1;\x1b[2J\x00 -- \xff":                                   "SELECT 1;�[2J� -- �",
-		"SELECT\n\t1":                                                    "SELECT\n\t1",
+		// SQL Server's procedures that take a password by position too
+		"EXEC sp_addlogin 'app', 'n3w-Pa55word'":                                 "EXEC sp_addlogin '***', '***'",
+		"exec sp_password NULL, N'n3w-Pa55word', 'app'; SELECT 'kept'":           "exec sp_password NULL, N'***', '***'; SELECT 'kept'",
+		"EXEC sp_addlogin @loginame = 'app', @passwd = 'n3w-Pa55word'":           "EXEC sp_addlogin @loginame = '***', @passwd = '***'",
+		"EXEC sp_setapprole 'role', 'pa;55word'\nSELECT 'kept'":                  "EXEC sp_setapprole '***', '***'\nSELECT 'kept'",
+		"EXEC master.dbo.sp_addlinkedsrvlogin 'srv', 'false', NULL, 'u', 'pa55'": "EXEC master.dbo.sp_addlinkedsrvlogin '***', '***', NULL, '***', '***'",
+		"SELECT 1;\x1b[2J\x00 -- \xff":                                           "SELECT 1;�[2J� -- �",
+		"SELECT\n\t1":                                                            "SELECT\n\t1",
 	} {
 		if got := sqlText(in); got != want {
 			t.Errorf("sqlText(%q) = %q, want %q", in, got, want)
