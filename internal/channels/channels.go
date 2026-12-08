@@ -464,6 +464,49 @@ func fill(in Input, current map[string]string, keep bool) (map[string]string, er
 	return settings, check(in.Type, settings, all)
 }
 
+// addressField reports whether a field says where a channel sends, and so where its secrets go: an
+// address (a setting or a secret of kind url) or the mail server's host, port and security.
+func addressField(f Field) bool {
+	return f.Kind == "url" || f.Name == "host" || f.Name == "port" || f.Name == "security"
+}
+
+// carried names the secrets of the saved channel c (saved) that a form for it would send to an address
+// other than the one they were saved with: the form changes an address field and leaves those secrets
+// to be the saved ones (left out, or with keep given empty). A saved channel's secrets go only where it
+// was saved to send them: with another address, they are given again.
+func carried(in Input, c store.NotificationChannel, saved map[string]string, keep bool) []string {
+	kept := func(name string) bool {
+		v, given := in.Secrets[name]
+		return !given || keep && strings.TrimSpace(v) == ""
+	}
+	moved := false
+	for _, f := range Providers[c.Type] {
+		switch {
+		case !addressField(f):
+		case f.Secret:
+			moved = moved || !kept(f.Name) && strings.TrimSpace(in.Secrets[f.Name]) != saved[f.Name]
+		default:
+			moved = moved || get(in.Settings, f.Name, f.Default) != get(c.Settings, f.Name, f.Default)
+		}
+	}
+	if !moved {
+		return nil
+	}
+	var names []string
+	for _, f := range Providers[c.Type] {
+		if f.Secret && saved[f.Name] != "" && kept(f.Name) {
+			names = append(names, f.Name)
+		}
+	}
+	return names
+}
+
+// errCarried refuses a form that would send a saved channel's secrets to another address.
+func errCarried(names []string) error {
+	return fmt.Errorf("%w: the form sends somewhere other than the saved channel does: give %s again, as a saved channel's secrets go only where it was saved to send them",
+		ErrBadInput, strings.Join(names, ", "))
+}
+
 // Save adds a channel (no id: one made from its name) or changes one (id given and existing, when
 // existing is true). Secrets left out keep their values.
 func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) (View, error) {
@@ -577,7 +620,8 @@ func (s *Service) Test(ctx context.Context, who Actor, id string) (TestResult, e
 
 // TestForm sends a test message with a channel's form as it stands, before it is saved, as Test does:
 // its type, settings and secrets, checked as a save checks them. With the id of a saved channel, a
-// secret left empty is the channel's own and the type is the channel's. Nothing is saved.
+// secret left empty is the channel's own and the type is the channel's, while the form sends where the
+// channel does: one that changes an address gives the secrets again (carried). Nothing is saved.
 func (s *Service) TestForm(ctx context.Context, who Actor, in Input) (TestResult, error) {
 	in.Name, in.Type = strings.TrimSpace(in.Name), strings.ToLower(strings.TrimSpace(in.Type))
 	if len(in.Name) > 100 || strings.ContainsAny(in.Name, "\r\n") {
@@ -601,6 +645,9 @@ func (s *Service) TestForm(ctx context.Context, who Actor, in Input) (TestResult
 		var err error
 		if sec, err = s.unseal(c); err != nil {
 			return TestResult{OK: false, Error: err.Error()}, nil //nolint:nilerr // as in Test
+		}
+		if names := carried(in, c, sec, true); len(names) > 0 {
+			return TestResult{}, errCarried(names)
 		}
 	}
 	settings, err := fill(in, sec, true)

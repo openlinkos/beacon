@@ -188,6 +188,80 @@ func TestChannelForm(t *testing.T) {
 	}
 }
 
+// A saved channel's secrets go only where it was saved to send them: a form that changes where it sends
+// gives them again before a test.
+func TestChannelFormKeepsSavedSecretsAtTheirAddress(t *testing.T) {
+	s, _, _ := newService(t, nil, map[string]bool{})
+	ctx := context.Background()
+	who := Actor{Name: "alice", Via: "api"}
+	var mu sync.Mutex
+	var paths []string
+	record := func() *httptest.Server {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			paths = append(paths, r.URL.Path)
+			mu.Unlock()
+			_, _ = io.WriteString(w, `{"ok": true, "result": {}}`)
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	saved, elsewhere := record(), record()
+	if _, err := s.Save(ctx, who, Input{Name: "Ops chat", Type: "telegram", Settings: map[string]string{"chat_id": "42", "api_url": saved.URL},
+		Secrets: map[string]string{"bot_token": "123:s3cret"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	sent := func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		return strings.Join(paths, " ")
+	}
+
+	// the same address: the saved token stands in for the one left empty
+	if res, err := s.TestForm(ctx, who, Input{ID: "ops-chat", Settings: map[string]string{"chat_id": "43", "api_url": saved.URL},
+		Secrets: map[string]string{"bot_token": ""}}); err != nil || !res.OK {
+		t.Fatalf("a form for the same address: %+v %v", res, err)
+	}
+	// another address with the token left empty or out: refused, and nothing is sent anywhere
+	for _, in := range []Input{
+		{ID: "ops-chat", Settings: map[string]string{"chat_id": "42", "api_url": elsewhere.URL}, Secrets: map[string]string{"bot_token": " "}},
+		{ID: "ops-chat", Settings: map[string]string{"chat_id": "42", "api_url": elsewhere.URL}},
+		{ID: "ops-chat", Settings: map[string]string{"chat_id": "42"}}, // the default address, not the saved one
+	} {
+		if _, err := s.TestForm(ctx, who, in); !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "bot_token") {
+			t.Errorf("a form for another address with the saved token: %v", err)
+		}
+	}
+	if got := sent(); got != "/bot123:s3cret/sendMessage" {
+		t.Fatalf("the saved token went elsewhere: %s", got)
+	}
+	// another address with a token typed in the form: that token, and only it, goes there
+	if res, err := s.TestForm(ctx, who, Input{ID: "ops-chat", Settings: map[string]string{"chat_id": "42", "api_url": elsewhere.URL},
+		Secrets: map[string]string{"bot_token": "999:typed"}}); err != nil || !res.OK {
+		t.Fatalf("a form for another address with its own token: %+v %v", res, err)
+	}
+	if got := sent(); got != "/bot123:s3cret/sendMessage /bot999:typed/sendMessage" {
+		t.Errorf("sent: %s", got)
+	}
+
+	// a secret that is itself the address: a new URL takes the signing secret with it
+	rcv := &receiver{}
+	hook, other := rcv.server(t), rcv.server(t)
+	if _, err := s.Save(ctx, who, Input{Name: "Ops hook", Type: "webhook", Secrets: map[string]string{"url": hook.URL, "signing_secret": "s3cret"}}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.TestForm(ctx, who, Input{ID: "ops-hook", Secrets: map[string]string{"url": other.URL + "/x"}}); !errors.Is(err, ErrBadInput) ||
+		!strings.Contains(err.Error(), "signing_secret") {
+		t.Errorf("a new webhook URL with the saved signing secret: %v", err)
+	}
+	if _, err := s.TestForm(ctx, who, Input{ID: "ops-hook", Secrets: map[string]string{"url": hook.URL, "signing_secret": ""}}); err != nil {
+		t.Errorf("the saved URL typed again keeps the saved signing secret: %v", err)
+	}
+	if len(rcv.bodies) != 1 {
+		t.Errorf("webhook tests sent: %d", len(rcv.bodies))
+	}
+}
+
 func TestOlderSettingsBecomeQuietTwins(t *testing.T) {
 	twins := map[string]bool{TwinWebhook: true}
 	s, st, now := newService(t, nil, twins)
