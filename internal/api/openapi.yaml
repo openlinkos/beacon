@@ -7850,6 +7850,8 @@ paths:
                 display_name: {type: string, maxLength: 64}
                 password: {type: string, minLength: 10}
                 revoke_tokens: {type: boolean, description: "Reset: also revoke the tokens of the person's agents"}
+                language: {type: string, enum: [en, zh], description: "Setup: the first owner's browser's language, which becomes the install's language when its first start was not given one (BEACON_LANGUAGE) and nobody has set it since"}
+                timezone: {type: string, examples: [Europe/London], description: "Setup: the first owner's browser's time zone, kept as language is"}
       responses:
         "200":
           description: Signed in, or sign in next; or, for a verify link, the address confirmed

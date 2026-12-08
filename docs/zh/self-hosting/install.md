@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-29e85154
+sourceHash: sha256-c79ed2d2
 ---
 
 # 装在服务器上
@@ -340,12 +340,12 @@ sudo -u beacon-oncall -H env \
    victoria-metrics-prod -httpListenAddr=127.0.0.1:8428 -storageDataPath=./vm-data -retentionPeriod=400d
    ```
 
-2. **启动 Beacon。** 这些变量只在第一次启动、数据库为空时作为设置的初始值；之后到**设置**里修改。不设 `BEACON_LANGUAGE` 和 `BEACON_TIMEZONE` 时，消息用中文，时间用 Asia/Shanghai。
+2. **启动 Beacon。** 这些变量只在第一次启动、数据库为空时作为设置的初始值；之后到**设置**里修改。不设 `BEACON_LANGUAGE` 和 `BEACON_TIMEZONE` 时，由第一个所有者初始化 Beacon 时所用浏览器的语言和时区决定（第 3 步）。
 
    ```bash
    export BEACON_DATA_DIR="$PWD/beacon-data"
    BEACON_PUBLIC_URL=http://localhost:17001 BEACON_SSH_PUBLIC_ADDRESS=localhost:17002 \
-   BEACON_VM_URL=http://127.0.0.1:8428 BEACON_LANGUAGE=en BEACON_TIMEZONE=Europe/London \
+   BEACON_VM_URL=http://127.0.0.1:8428 \
      beacon serve -listen 127.0.0.1:17001 -gateway-listen 127.0.0.1:17006 -ssh-listen :17002
    ```
 

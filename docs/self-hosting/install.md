@@ -336,12 +336,12 @@ The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux on x86
    victoria-metrics-prod -httpListenAddr=127.0.0.1:8428 -storageDataPath=./vm-data -retentionPeriod=400d
    ```
 
-2. **Start Beacon.** The variables seed the settings of an empty database, on the first start only; later you change them under **Settings**. Without `BEACON_LANGUAGE` and `BEACON_TIMEZONE`, messages are in Chinese and times in Asia/Shanghai.
+2. **Start Beacon.** The variables seed the settings of an empty database, on the first start only; later you change them under **Settings**. Without `BEACON_LANGUAGE` and `BEACON_TIMEZONE`, the first owner's browser gives the language and the time zone when they set Beacon up (step 3).
 
    ```bash
    export BEACON_DATA_DIR="$PWD/beacon-data"
    BEACON_PUBLIC_URL=http://localhost:17001 BEACON_SSH_PUBLIC_ADDRESS=localhost:17002 \
-   BEACON_VM_URL=http://127.0.0.1:8428 BEACON_LANGUAGE=en BEACON_TIMEZONE=Europe/London \
+   BEACON_VM_URL=http://127.0.0.1:8428 \
      beacon serve -listen 127.0.0.1:17001 -gateway-listen 127.0.0.1:17006 -ssh-listen :17002
    ```
 
