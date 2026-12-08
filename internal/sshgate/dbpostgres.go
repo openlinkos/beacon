@@ -324,8 +324,5 @@ func pgFields(body []byte) (code, msg string) {
 		}
 		body = rest
 	}
-	if r := []rune(strings.ToValidUTF8(msg, "?")); len(r) > 500 {
-		msg = string(r[:500]) + "…"
-	}
-	return code, strings.Join(strings.Fields(msg), " ")
+	return code, cutMessage(msg)
 }
