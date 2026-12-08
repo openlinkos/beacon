@@ -87,6 +87,7 @@ func (c *sftpClient) readDir(dir string, limit int) ([]dirEntry, error) {
 	}
 	defer func() { _ = c.status(fxpClose, dir, h) }()
 	var out []dirEntry
+	seen := map[string]bool{}
 	for {
 		if _, err := c.send(fxpReaddir, h); err != nil {
 			return out, err
@@ -109,10 +110,13 @@ func (c *sftpClient) readDir(dir string, limit int) ([]dirEntry, error) {
 			size, perm, mtime, r := attrs(rest)
 			rest = r
 			// a name is one component (SFTP's readdir); one a machine gives with a slash or a NUL would
-			// lead a walk, and the archive's names, out of the directory, as a downloaded tar's "../"
-			if name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+			// lead a walk, and the archive's names, out of the directory, as a downloaded tar's "../"; and
+			// a name is listed once: one given again, as a link and then a directory, would have the
+			// archive hold files under the link, which an extractor follows out of the directory
+			if name == "." || name == ".." || strings.ContainsAny(name, "/\x00") || seen[name] {
 				continue
 			}
+			seen[name] = true
 			if len(out) == limit {
 				return out, errTooMany
 			}
