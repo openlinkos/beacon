@@ -114,7 +114,7 @@ If it does not go like this:
 
 5 minutes for two locations.
 
-Beacon tells an outage from a hiccup by agreement. A monitor is down only when at least two locations fail it, and they are at least half of the locations reporting. So the first location gives you data, and the second gives you alerts.
+Beacon tells an outage from a hiccup by agreement. With one location reporting, its failure is enough. With more, a monitor is down only when at least two locations fail it, and they are at least half of the locations reporting. So the first location gives you data and alerts, and the second keeps one location's bad network from waking anyone.
 
 **Enrol the first location.** The catalogue already holds one location, `edge-1`. The catalogue is `catalog/locations.yaml`, imported into Beacon's database at the first start. On the centre, enrol the location. Save the one-time token into a private temporary file.
 
@@ -195,7 +195,7 @@ On the machine, as root, if not done yet (Beacon's certificates are trusted for 
   echo 'ssh-ed25519 AAAA… beacon-ca' > /etc/ssh/beacon_ca.pub
   printf 'Match User beacon\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\nMatch all\n' > /etc/ssh/sshd_config.d/beacon.conf
   id beacon >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' beacon
-  systemctl reload ssh
+  sshd -t && systemctl reload ssh
 (see docs/guide/machines.md for sudo and for PerSourcePenaltyExemptList)
 ```
 
@@ -349,6 +349,48 @@ sudo -u beacon-oncall -H env \
 3. End the drill and check the probe results, the resolved incident and the recovery message or Feishu card in the test destination. Stop the foreground harness afterwards. Remove the test hook and revoke the test agent and reporter credentials when finished.
 
 For phone and fallback delivery, use the [separate notification drill](../guide/drills.md#verify-phone-delivery-and-handover).
+
+## Without Docker {#without-docker}
+
+The reference deployment above is the supported way to run the centre. Beacon is one binary, though, so it also runs without Docker: on a workstation to try it, or under a service manager of your own. You run what the compose file would have run: VictoriaMetrics, Beacon, the rule engine and a probe.
+
+The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux on x86_64 and arm64, with `SHA256SUMS`. On another system, macOS for one, build them from a checkout with Go and Node.js: `sh scripts/build-workspace.sh`, then `go build ./cmd/beacon ./cmd/beacon-probe` ([CONTRIBUTING.md](https://github.com/openlinkos/beacon/blob/main/CONTRIBUTING.md#build-and-test)).
+
+1. **Run VictoriaMetrics.** Download `victoria-metrics` for your system from [its releases](https://github.com/VictoriaMetrics/VictoriaMetrics/releases), at the version `deploy/compose.yaml` names, and check it against the release's `_checksums.txt`. Take `vmutils` from the same release for the rule engine.
+
+   ```bash
+   victoria-metrics-prod -httpListenAddr=127.0.0.1:8428 -storageDataPath=./vm-data -retentionPeriod=400d
+   ```
+
+2. **Start Beacon.** The variables seed the settings of an empty database, on the first start only; later you change them under **Settings**. Without `BEACON_LANGUAGE` and `BEACON_TIMEZONE`, messages are in Chinese and times in Asia/Shanghai.
+
+   ```bash
+   export BEACON_DATA_DIR="$PWD/beacon-data"
+   BEACON_PUBLIC_URL=http://localhost:17001 BEACON_SSH_PUBLIC_ADDRESS=localhost:17002 \
+   BEACON_VM_URL=http://127.0.0.1:8428 BEACON_LANGUAGE=en BEACON_TIMEZONE=Europe/London \
+     beacon serve -listen 127.0.0.1:17001 -gateway-listen 127.0.0.1:17006 -ssh-listen :17002
+   ```
+
+   Every other `beacon` command reaches the running service through `BEACON_DATA_DIR`, so export it in each terminal you use them from.
+
+3. **Make the owner.** `beacon setup` prints the one-time link. Open it, and choose your username and password.
+4. **Start the rule engine** with the rules in `deploy/rules` and its token. Without it, Beacon's log says `bridge not ready` every minute, and a probe location that falls silent raises no alert.
+
+   ```bash
+   beacon config rules-token > rules-token && chmod 600 rules-token
+   vmalert-prod -httpListenAddr=127.0.0.1:8880 -rule='deploy/rules/*.yml' \
+     -datasource.url=http://127.0.0.1:8428 -remoteWrite.url=http://127.0.0.1:8428 -remoteRead.url=http://127.0.0.1:8428 \
+     -notifier.url=http://127.0.0.1:17006 -notifier.bearerTokenFile=rules-token \
+     -evaluationInterval=30s -rule.resendDelay=30s -disableAlertgroupLabel -external.url=http://localhost:17001
+   ```
+
+5. **Add a probe location.** In the console, open **Probe locations**, choose **Add location**, then **Issue token** in its drawer. Save the token to a file, and start the probe with it. It logs `the gateway accepted the results` when its first results arrive.
+
+   ```bash
+   beacon-probe agent -gateway http://127.0.0.1:17006 -token-file probe.token -state ./probe-state
+   ```
+
+From there, go on as from [step 4](#4-the-first-agent): add a monitor and a status page, then a machine ([Give agents a machine](../guide/machines.md)).
 
 ## What next
 
