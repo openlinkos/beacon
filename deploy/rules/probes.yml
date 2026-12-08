@@ -12,13 +12,16 @@ groups:
     interval: 30s
     rules:
       # Beacon exports beacon_expected_location for every location in the catalogue whose machine has not
-      # expired; one that sends no probe_success for 10 minutes is down. The window leaves room for pushes
-      # that travel slowly.
+      # expired; one that sends nothing for 10 minutes is down: neither results (probe_success) nor its own
+      # state (beacon_probe_targets, in every push, also when it has nothing to check, as a new Beacon's own
+      # location has). The window leaves room for pushes that travel slowly.
       - alert: ProbeLocationDown
         expr: |
           max by (location, region, network) (beacon_expected_location{job="beacon"} == 1)
           unless on (location)
           count by (location) (count_over_time(probe_success{job="probe"}[10m]))
+          unless on (location)
+          count by (location) (count_over_time(beacon_probe_targets{job="probe"}[10m]))
         for: 5m
         labels:
           severity: warning
