@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.61 (2026-12-09)
+
 #### Fixed
 
 - A probe token enrolled for a location before Beacon's own probe location took its id (`beacon`) still wrote as that location once Beacon's own was turned on. Only the probe in Beacon's process speaks for its own location now; the gateway refuses such a token (`location.inactive`) for as long as Beacon's own location is on.
@@ -15,8 +19,6 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A SQL Server client's request through the SSH channel, or a server's answer, could make Beacon set aside far more memory than it sent, by the length it gave a `sql_variant` value. A length beyond what SQL Server allows is now refused as not SQL Server's protocol.
 - The record of a database's statements kept the passwords a few commands carry: SQL Server's `sp_addlogin`, `sp_password`, `sp_setapprole` and the like, given by position or as `@passwd`; a MongoDB sign-in on a connection already open (its SASL payload, which PLAIN's carries the password in); and Redis Sentinel's `auth-pass` and `sentinel-pass`. They are hidden as `***`, as the other passwords statements set are.
 - Redis's `CONFIG GET` run through Beacon (`run_command`, `POST /api/v1/databases/{name}/run`) answered, and kept in the command's output, the values of the settings that hold passwords, `requirepass` among them, which is the password Beacon keeps for a database's default user. Those values are `***` now, in the answer and in the output ([What is recorded](https://beacon.openlinkos.com/guide/databases#record)).
-
-## 0.3.0
 
 ### rc.60 (2026-12-08)
 
