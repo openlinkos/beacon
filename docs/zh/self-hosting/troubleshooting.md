@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e37819c7
+sourceHash: sha256-98e3cdee
 ---
 
 # 常见问题
@@ -10,7 +10,7 @@ Beacon 的提示会说明出了什么问题，通常也会说明怎么解决。�
 
 命令以参考部署为准，在中心的 `/opt/beacon` 下执行。其他部署方式去掉 `docker exec beacon`，直接运行 `beacon`。
 
-大多数问题，看这三个地方就能找到答案：
+大多数问题，看这四个地方就能找到答案：
 
 - **日志**。`docker compose logs beacon`（服务日志，每行一个 JSON）和 `docker compose logs vmalert`。检测点机器上是 `journalctl -u beacon-probe -n 50`。
 - **监控的页面**，控制台上或 `GET /api/v1/monitors/{id}`（MCP 工具 `get_monitor`）：Beacon 判定了什么，以及每个检测点最近的结果和原因。
@@ -58,9 +58,12 @@ Beacon 的提示会说明出了什么问题，通常也会说明怎么解决。�
 
 ### 改了设置却没有生效 {#a-setting-does-not-take-effect}
 
-**原因**。设置存在 Beacon 的数据库里，保存即生效（见[配置](configuration.md)）。`compose.yaml` 里的 `BEACON_*` 变量只用来初始化空数据库，之后再改它们不起作用。没通过校验的保存会整个被拒绝：`settings.invalid`（422）写明是哪个字段，`settings.conflict`（409）说明有人先保存了更新的版本。
+**原因**。设置存在 Beacon 的数据库里，保存即生效（见[配置](configuration.md)）。`compose.yaml` 里的 `BEACON_*` 变量只用来初始化空数据库，之后再改它们不起作用。没通过校验的保存会整个被拒绝：
 
-**怎么办**。在控制台**设置**里存放它的那个分区（常规、安全、SSH 通道、存储或告警）里改，或者基于你读到的版本调用 `PATCH /api/v1/settings/{section}` 或 `PUT /api/v1/settings`（哪个分区存放什么，见[配置](configuration.md)）。轮换规则引擎的令牌之后，运行 `sudo ./install.sh`，让 `vmalert` 读到新令牌。
+- `settings.invalid`（422）写明是哪个字段；
+- `settings.conflict`（409）说明有人先保存了更新的版本。
+
+**怎么办**。在控制台**设置**里存放它的那个分区改：常规、安全、SSH 通道、存储或告警。或者基于你读到的版本调用 `PATCH /api/v1/settings/{section}` 或 `PUT /api/v1/settings`（哪个分区存放什么，见[配置](configuration.md)）。轮换规则引擎的令牌之后，运行 `sudo ./install.sh`，让 `vmalert` 读到新令牌。
 
 ## 检测点 {#probes}
 
@@ -80,7 +83,7 @@ vmui 里这个检测点没有 `probe_success` 序列，或者控制台里某个�
 
 **登记失败**。登记时也会检查目录。目录里还没有 `edge-2` 时，`beacon enroll probe edge-2` 会报 `location edge-2 is not in the catalogue`。第二次登记会报 `probe-edge-2 is enrolled already; enroll it with -rotate to replace its token`。
 
-**检测点在上报，但你的某个监控不在其中**。由谁检测，取决于监控的 `locations` 和 `regions`（见[从哪里检测](../guide/monitoring.md#targets)）：两者都不写就是所有检测点。比监控所在版本更旧的检测点会跳过 ping、DNS 和较新的 HTTP 选项；请升级它。改动在一分钟内生效。
+**检测点在上报，但你的某个监控不在其中**。由谁检测，取决于监控的 `locations` 和 `regions`；两者都不写，就是所有检测点（见[从哪里检测](../guide/monitoring.md#targets)）。比监控所在版本更旧的检测点会跳过 ping、DNS 和较新的 HTTP 选项；请升级它。改动在一分钟内生效。
 
 **数据来得晚，或者一阵一阵地来**。检查检测点机器的时钟。检测结果带时间戳，时钟没有和 NTP 同步时，`probe/install.sh` 会给出警告。
 
@@ -116,7 +119,9 @@ sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/be
 2. **失败的时间够不够长**？检测点连续失败的次数超过监控的 `retries`，才算这个检测点失败，每次失败后隔 `retry_interval` 再检测；在此之前监控处于 `pending`。`ServiceDegraded`（至少两个但不到一半的检测点失败）和 `MainlandPathDegraded` 要等 5 分钟。`probe_now`，或者在监控页面上发起检测，会让每个检测点立即检测一次。
 3. **是不是暂停了或在维护中**？暂停的监控不检测，它的告警会恢复。人安排的维护窗口让对应监控处于 `maintenance`，保持安静。
 4. **是不是被压下去了**？匹配这条告警的静默会让它不发通知：看 `beacon silence list`。抑制规则会在另一条告警触发时压住这一条。参考部署里，同一服务的 `ServiceDown` 会压住 `ServiceDegraded` 和 `MainlandPathDegraded`。
-5. **规则引擎的告警**（`ProbeLocationDown`、`ResourceExpiring` 和你自己的规则）：vmalert 连得上 Beacon 吗？收不到它的告警时，`GET /api/v1/monitors` 里的 `alerting` 会显示 `no Watchdog from the rule engine since start` 或 `the Watchdog from the rule engine stopped`。然后看 `docker compose logs vmalert`。它的 notifier 必须指向网关（`-notifier.url=http://beacon:17006`），并带上 `install.sh` 导出到 `secrets/rules-token` 的规则令牌。有 `alerts:send` 的令牌发的是它自己的告警，它的 Watchdog 不算数。
+5. **规则引擎的告警**（`ProbeLocationDown`、`ResourceExpiring` 和你自己的规则）：vmalert 连得上 Beacon 吗？收不到它的告警时，`GET /api/v1/monitors` 里的 `alerting` 会显示 `no Watchdog from the rule engine since start` 或 `the Watchdog from the rule engine stopped`。
+
+   然后看 `docker compose logs vmalert`。它的 notifier 必须指向网关（`-notifier.url=http://beacon:17006`），并带上 `install.sh` 导出到 `secrets/rules-token` 的规则令牌。有 `alerts:send` 的令牌发的是它自己的告警，它的 Watchdog 不算数。
 
 **演练期间**，`curl -i https://status.example.com/drill/healthz` 应该返回 `503` 和 `drill`。`beacon drill status` 显示演练到什么时候结束。参考部署的 `drill` 监控连续四次检测失败才判定宕机，也就是 `beacon drill fail` 之后三到四分钟。
 
@@ -128,13 +133,23 @@ sudo -u beacon-probe /opt/beacon-probe/bin/beacon-probe run -modules /var/lib/be
 - **通知渠道出错了**。渠道页面会显示仍在 `pending` 的通知和 `last_error`（比如 `webhook: HTTP 401`），日志里有 `a notification channel did not take a notice; trying again`。Beacon 会在一天之内以逐渐拉长的间隔重试。
 - **飞书应用出错了**。日志里有 `feishu card failed; falling back`。`GET /api/v1/monitors` 里的 `alerting` 会列出 `the Feishu long connection is down`、`a Feishu API call failed in the last 10 minutes` 或 `the Feishu API budget for this month is used up`。
 - **发给了自定义机器人**。`info` 级别的告警发给群里的自定义机器人，是纯文本消息，不是卡片。应用用掉 `feishu.monthly_budget` 的 70% 之后，警告级别的告警也是这样。
-- **还未收到紧急通知**。按参考配置，严重告警没有被人认领且没有静默时，会在 10 分钟后向飞书提交加急通知，15 分钟后向 Pushover 提交紧急通知。符合升级条件期间，提交失败会每分钟重试。告警时间线会记录渠道 API 何时接收请求，设备上的认领是单独的事件。人认领后，升级通知暂停 `ack_ttl`（默认 4 小时）。
+- **还未收到紧急通知**。按参考配置，严重告警没有被人认领且没有静默时，会逐级升级：
+  - 10 分钟后向飞书提交加急通知，15 分钟后向 Pushover 提交紧急通知；
+  - 符合升级条件期间，提交失败会每分钟重试；
+  - 告警时间线会记录渠道 API 何时接收请求；设备上的认领是单独的事件。
+
+  人认领后，升级通知暂停 `ack_ttl`（默认 4 小时）。
 
 ### Agent 没有被叫醒 {#the-agent-is-not-woken}
 
 告警触发了，钩子对应的 Agent 却什么也没做。先看这个告警的调用记录：`get_alert` 里的 `agents` 列出每次调用的状态、HTTP 状态码、尝试次数和错误。在控制台里，告警的时间线把每次调用显示为**已叫醒 Agent**。
 
-- **一次调用都没有**。钩子只响应它列出的级别（默认 `[critical]`）。设了 `service` 的话，正则表达式必须匹配整个 `service` 标签。钩子只在新告警组第一次发出通知时调用，所以你加钩子之前就已经在触发的告警组，不会叫醒它。钩子是设置项（`GET /api/v1/settings` 里的 `agents`），控制台里没有它的页面：保存即生效。
+- **一次调用都没有**。钩子只在这些时候调用：
+  - 告警级别是它列出的级别（默认 `[critical]`）；
+  - 设了 `service` 的话，正则表达式匹配整个 `service` 标签；
+  - 新告警组第一次发出通知时，所以你加钩子之前就已经在触发的告警组，不会叫醒它。
+
+  钩子是设置项（`GET /api/v1/settings` 里的 `agents`），控制台里没有它的页面：保存即生效。
 - **`beacon-oncall` 返回 401**。它的日志里有 `refused`，`reason` 是：
   - `bad signature`：接收程序的 `-secret-file` 和钩子的密钥（设置里的 `agent_secrets`）不一致；
   - `no signature`；
@@ -151,7 +166,7 @@ Agent 的 ssh 失败，或者 `run_command` 之类的工具返回错误。通道
 | Agent 看到 | 原因 | 怎么办 |
 | --- | --- | --- |
 | `Permission denied (publickey)` | ssh 出示的密钥不属于任何此刻能用通道的 Agent 或令牌：从没登记过、Agent 没有还能用的凭据、它的预设不给 `machines:ssh`，或者它的所有者已停用 | 让 Agent 用 `POST /api/v1/ssh-keys` 登记，或者在 Agent 页面上加上（**添加 SSH 公钥**）；再在 Agent 页面上确认它有能用的凭据，以及它的预设 |
-| `beacon: you may not reach the machine: the agent lacks the machines:ssh scope`（`machine.forbidden`） | Agent 的预设或所有者的角色不给 `machines:ssh` | 在 Agent 页面上把预设改为**值班**或**运维**（不能超出所有者的角色）；独立令牌则新建一个带这个作用域的 |
+| `beacon: you may not reach the machine: the agent lacks the machines:ssh scope`（`machine.forbidden`） | Agent 的预设或所有者的角色不给 `machines:ssh` | 在 Agent 页面上把预设改为**值班**或**操作员**（不能超出所有者的角色）；独立令牌则新建一个带这个作用域的 |
 | `beacon: no such machine called "edge-3"; machines you reach: edge-1, edge-2`（`machine.not_found`） | 用户名不是任何一台机器的名字 | 看 `beacon machine list`；ssh 的用户名就是机器名 |
 | `beacon: you may not reach the machine edge-2; machines you reach: edge-1`（`machine.forbidden`） | 没有授权规则把这台机器给 Agent（对 Agent 来说，还要给它的所有者），或者它所用的 OAuth 登录只限其他机器 | 加一条写明这台机器、它的分组或它带的标签的授权规则（控制台的**授权规则**，或 `beacon access add`）；OAuth 登录则从客户端重新登录并勾选它。机器的**谁能访问它**列出起作用的规则 |
 | `beacon: access to machines is paused since …`（`ssh.paused`） | 有人暂停了通道 | 和暂停它的人确认后，执行 `beacon ssh resume` |
@@ -171,18 +186,33 @@ Agent 的 ssh 失败，或者 `run_command` 之类的工具返回错误。通道
 还有两种情况：
 
 - **所有 Agent 同时连不上同一台机器**，此前连续失败过几次。可能是 OpenSSH 的惩罚机制（9.8 及以后的版本）限制了中心的地址，而所有 Agent 都从这个地址连过来。在机器的 `beacon.conf` 里加上带中心地址的 `PerSourcePenaltyExemptList`（见[添加机器](../guide/machines.md#add-a-machine)）。
-- **连接不应答，直接被关闭**。同一个地址 10 分钟内握手失败 20 次后，通道在这 10 分钟剩下的时间里，对这个地址的连接一律不应答、直接关闭。尚未登录的连接达到 64 个，或者来自这个地址的达到 10 个时，也是如此。IPv6 地址按 /64 计。`beacon_ssh_connections_refused_total` 按原因统计这类连接。
+- **连接不应答，直接被关闭**。通道在这些时候对一个地址的连接一律不应答、直接关闭：
+  - 这个地址 10 分钟内握手失败 20 次后，这 10 分钟剩下的时间里；
+  - 尚未登录的连接达到 64 个，或者来自这个地址的达到 10 个时。
+
+  IPv6 地址按 /64 计。`beacon_ssh_connections_refused_total` 按原因统计这类连接。
 
 ### Agent 的凭据被拒绝 {#the-agents-credential-is-refused}
 
 API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求重新登录。
 
-- **`auth.invalid`，`the token is unknown or has expired`**。令牌过期了、被吊销了，或者输错了。也可能是 Agent 被删除了，或者它的所有者被停用了。`beacon token list` 能看到每个令牌的到期时间和上次续期时间，Agent 页面上能看到它的各个凭据。在 Agent 页面上点**新令牌**新建一个（独立令牌用 `beacon token create`）。并让 Agent 能自己续期（见[自动续期的令牌](../integrations/headless.md#tokens-that-renew-themselves)）。
+- **`auth.invalid`，`the token is unknown or has expired`**。令牌过期了、被吊销了，或者输错了。也可能是 Agent 被删除了，或者它的所有者被停用了。
+  - `beacon token list` 能看到每个令牌的到期时间和上次续期时间，Agent 页面上能看到它的各个凭据。
+  - 在 Agent 页面上点**新令牌**新建一个（独立令牌用 `beacon token create`）。
+  - 让 Agent 能自己续期（见[自动续期的令牌](../integrations/headless.md#tokens-that-renew-themselves)）。
 - **OAuth 客户端要求重新登录**。它的登录被吊销了，或者授权页面上允许的期限到了。从客户端重新登录（Claude Code 里用 `/mcp`，Codex 用 `codex mcp login beacon`）。
-- **授权页面说*这次登录无法继续*，Beacon 不认识这个客户端**。下面一行写着原因。Claude Code 用 `claude.ai` 上的一份文档说明自己，由 Beacon 去取。`could not be fetched` 表示 Beacon 连不上它；`… is not a public address` 表示中心上的代理用它自己的地址回答 DNS（fake-IP 模式）。让 Beacon 直连这个主机，或者把 `oauth.client_id_documents` 设为 `false`（`PATCH /api/v1/settings/general`）：客户端就会自行注册，Claude Code 和 Codex 都会这样做。
+- **授权页面说*这次登录无法继续*，Beacon 不认识这个客户端**。下面一行写着原因。Claude Code 用 `claude.ai` 上的一份文档说明自己，由 Beacon 去取：
+  - `could not be fetched` 表示 Beacon 连不上它；
+  - `… is not a public address` 表示中心上的代理用它自己的地址回答 DNS（fake-IP 模式）。
+
+  让 Beacon 直连这个主机，或者把 `oauth.client_id_documents` 设为 `false`（`PATCH /api/v1/settings/general`）。客户端就会自行注册，Claude Code 和 Codex 都会这样做。
 - **令牌续期了，客户端手里还是旧的**。像 `claude mcp add --header` 这样把请求头写死的客户端，会一直用旧密钥。旧密钥在续期十分钟后失效：用新密钥重新添加一次。`contrib/oncall` 里的包装脚本则是每次连接都重新读取令牌文件。
 - **`auth.scope`**。接口或工具需要凭据没有的作用域。提示里写明了是哪个：独立令牌是 `the token lacks the … scope`，Agent 则还会说明它的预设在所有者角色范围内允许什么。在 Agent 页面上修改预设，或者请所有者给你一个允许这样做的角色（见[作用域](../reference/api.md#scopes)）。
-- **`auth.too_many_failures`**。同一个地址（IPv6 按 /64）10 分钟内失败 20 次，这 10 分钟剩下的时间里都会被拦住。常见于客户端拿着打错的令牌、或者过期或撤销超过 7 天的令牌不停重试。同一地址上凭据已经在这里用成功过的客户端照常工作，OAuth 客户端用它在这里拿到的 refresh token 刷新也照常；在这个地址上没用过的凭据要等锁定结束。重启会忘掉哪些凭据在哪里用成功过。网关和 API、MCP、控制台分开计数。各处回答这次锁定的方式不同：
+- **`auth.too_many_failures`**。同一个地址（IPv6 按 /64）10 分钟内失败 20 次，这 10 分钟剩下的时间里都会被拦住。常见于客户端拿着打错的令牌、或者过期或撤销超过 7 天的令牌不停重试。
+
+  同一地址上凭据已经在这里用成功过的客户端照常工作，OAuth 客户端用它在这里拿到的 refresh token 刷新也照常。在这个地址上没用过的凭据要等锁定结束。重启会忘掉哪些凭据在哪里用成功过。
+
+  网关和 API、MCP、控制台分开计数。各处回答这次锁定的方式不同：
   - REST API 和网关回答 `auth.too_many_failures`。消息里写明还要等多久，响应带 `Retry-After`；
   - `POST /oauth/token` 回答 429 `too_many_requests`（OAuth 自己的错误码），`error_description` 里是同一段等待，响应同样带 `Retry-After`；
   - MCP 回答 401，因为它用的库没有 429。正文里写明要等多久，响应也带 `Retry-After`。
@@ -204,7 +234,11 @@ API 或 MCP 返回 401 或 403。或者 MCP 客户端说连不上，或者要求
 
 - `Wrong username or password.`（「用户名或密码不对。」）：两者有一个不对，提示对两种情况都一样。忘了密码，请所有者给一个重设链接（**成员**页面，或 `beacon user reset NAME`）。
 - `This account is disabled; an owner can enable it.`（「这个账号已停用；所有者可以重新启用。」）：所有者在**成员**页面上启用它，或者执行 `beacon user enable NAME`。
-- `Too many failed sign-ins; try again in a few minutes.`（「登录失败的次数太多，请过几分钟再试。」）：这个用户名 10 分钟内密码错了 10 次，不论来自哪里，其中 3 次来自你的地址；或者你的地址 10 分钟内失败了 20 次。没有输错过这个用户名的其他地址仍然可以登录，所以本人从自己的地址可以登录。回答里的 `Retry-After` 说明还要等多久。一次性链接的表单（初始化、邀请、重设）也是这一句。
+- `Too many failed sign-ins; try again in a few minutes.`（「登录失败的次数太多，请过几分钟再试。」）：触到了两个限制之一：
+  - 这个用户名 10 分钟内密码错了 10 次，不论来自哪里，其中 3 次来自你的地址；
+  - 你的地址 10 分钟内失败了 20 次。
+
+  没有输错过这个用户名的其他地址仍然可以登录，所以本人从自己的地址可以登录。回答里的 `Retry-After` 说明还要等多久。一次性链接的表单（初始化、邀请、重设）也是这一句。
 - **登录看似成功，却又回到登录页**：浏览器没有保存会话的 cookie。控制台的 cookie 带 `Secure`，必须通过 HTTPS（或 `localhost`）打开；用普通 HTTP 打开，登录永远留不住。请通过 `public_url` 上的 TLS 代理访问。
 
 人只能用自己的账号登录；令牌打不开控制台。

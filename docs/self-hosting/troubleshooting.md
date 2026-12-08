@@ -6,7 +6,7 @@ Beacon's messages say what went wrong, and usually how to put it right. The quot
 
 The commands assume the reference deployment, run from `/opt/beacon` on the centre. Elsewhere, drop `docker exec beacon` and run `beacon` itself.
 
-Three places answer most questions:
+Four places answer most questions:
 
 - **The logs.** `docker compose logs beacon` (the service's log, in JSON lines) and `docker compose logs vmalert`. On a probe machine, `journalctl -u beacon-probe -n 50`.
 - **The monitor's page** in the console, or `GET /api/v1/monitors/{id}` (the MCP tool `get_monitor`): what Beacon judged, and each location's latest result and reason.
@@ -54,9 +54,12 @@ A command such as `beacon token list` fails with `cannot reach the running servi
 
 ### A setting does not take effect
 
-**Why.** Settings live in Beacon's database and take effect when they are saved ([Configuration](configuration.md)). The `BEACON_*` variables in `compose.yaml` only seed an empty database, so editing them later changes nothing. A save that does not pass is refused whole: `settings.invalid` (422) says which field, and `settings.conflict` (409) that someone saved a newer version first.
+**Why.** Settings live in Beacon's database and take effect when they are saved ([Configuration](configuration.md)). The `BEACON_*` variables in `compose.yaml` only seed an empty database, so editing them later changes nothing. A save that does not pass is refused whole:
 
-**What to do.** Change it in the section of the console's **Settings** that holds it (General, Security, SSH channel, Storage or Alerting), or with `PATCH /api/v1/settings/{section}` or `PUT /api/v1/settings` from the version you read ([Configuration](configuration.md) says which section holds what). After rotating the rule engine's token, run `sudo ./install.sh` so that `vmalert` reads the new one.
+- `settings.invalid` (422) says which field;
+- `settings.conflict` (409) says that someone saved a newer version first.
+
+**What to do.** Change it in the section of the console's **Settings** that holds it: General, Security, SSH channel, Storage or Alerting. Or use `PATCH /api/v1/settings/{section}` or `PUT /api/v1/settings` from the version you read ([Configuration](configuration.md) says which section holds what). After rotating the rule engine's token, run `sudo ./install.sh` so that `vmalert` reads the new one.
 
 ## Probes
 
@@ -76,7 +79,7 @@ On the probe machine, `journalctl -u beacon-probe -n 50` says why:
 
 **Enrolling fails.** Enrolling also checks the catalogue. `beacon enroll probe edge-2` fails with `location edge-2 is not in the catalogue` until it is there. The second time, it fails with `probe-edge-2 is enrolled already; enroll it with -rotate to replace its token`.
 
-**A location reports, but one of your monitors is missing from it.** The monitor's `locations` and `regions` decide who checks it ([Where it is checked from](../guide/monitoring.md#targets)): neither is every location. A probe older than the monitors' release skips ping, DNS and the newer HTTP options; upgrade it. A probe picks up a change within a minute.
+**A location reports, but one of your monitors is missing from it.** The monitor's `locations` and `regions` decide who checks it; with neither, every location does ([Where it is checked from](../guide/monitoring.md#targets)). A probe older than the monitors' release skips ping, DNS and the newer HTTP options; upgrade it. A probe picks up a change within a minute.
 
 **Results arrive late or in bursts.** Check the probe machine's clock. Results carry timestamps, and `probe/install.sh` warns when the clock is not synchronised with NTP.
 
@@ -112,7 +115,9 @@ You expected an alert, and `GET /api/v1/alerts` (or `list_alerts`) has none. Fol
 2. **Long enough?** A location fails a monitor once it has failed more times in a row than the monitor's `retries`, checked again after `retry_interval`; until then the monitor is `pending`. `ServiceDegraded` (at least two locations but fewer than half) and `MainlandPathDegraded` wait 5 minutes. `probe_now`, or a check from the monitor's page, has every location check it at once.
 3. **Is it paused or in maintenance?** A paused monitor is not checked, and its alerts resolve. A person's maintenance window keeps its monitors in `maintenance`, quiet.
 4. **Is it muted?** A silence matching the alert keeps it from notifying: `beacon silence list`. An inhibition rule mutes an alert while another fires. In the reference deployment, `ServiceDown` mutes `ServiceDegraded` and `MainlandPathDegraded` for the same service.
-5. **For the rule engine's alerts** (`ProbeLocationDown`, `ResourceExpiring` and rules of your own): does vmalert reach Beacon? When its alerts do not arrive, `alerting` in `GET /api/v1/monitors` says `no Watchdog from the rule engine since start` or `the Watchdog from the rule engine stopped`. Then read `docker compose logs vmalert`. Its notifier must point at the gateway (`-notifier.url=http://beacon:17006`) with the rules token that `install.sh` exports to `secrets/rules-token`. A token with `alerts:send` posts alerts of its own, and its Watchdog does not count.
+5. **For the rule engine's alerts** (`ProbeLocationDown`, `ResourceExpiring` and rules of your own): does vmalert reach Beacon? When its alerts do not arrive, `alerting` in `GET /api/v1/monitors` says `no Watchdog from the rule engine since start` or `the Watchdog from the rule engine stopped`.
+
+   Then read `docker compose logs vmalert`. Its notifier must point at the gateway (`-notifier.url=http://beacon:17006`) with the rules token that `install.sh` exports to `secrets/rules-token`. A token with `alerts:send` posts alerts of its own, and its Watchdog does not count.
 
 **During a drill**, `curl -i https://status.example.com/drill/healthz` must answer `503` with `drill` while it runs. `beacon drill status` says until when. The reference `drill` monitor is down after four failed checks in a row, three to four minutes after `beacon drill fail`.
 
@@ -124,13 +129,23 @@ The alert is in `list_alerts`, but no card, no message and no phone call came.
 - **A notification channel failed.** Its page shows the notices still `pending` and the `last_error` (such as `webhook: HTTP 401`), and the log says `a notification channel did not take a notice; trying again`. Beacon tries again with growing pauses for a day.
 - **The Feishu app failed.** The log says `feishu card failed; falling back`. `alerting` in `GET /api/v1/monitors` lists `the Feishu long connection is down`, `a Feishu API call failed in the last 10 minutes` or `the Feishu API budget for this month is used up`.
 - **It went to the custom bot.** `info` alerts go to the group's custom bot, as plain messages, not cards. So do warnings, once the app has used 70% of `feishu.monthly_budget`.
-- **No page yet.** With the reference delays, a critical alert without a human acknowledgement or an active silence submits a Feishu urgent alert after 10 minutes and a Pushover page after 15. Failed escalation submissions retry at one-minute intervals while the alert remains eligible. The alert timeline shows when the provider's API accepted a submission. The device acknowledgement is a separate event. A human acknowledgement pauses escalation for `ack_ttl` (4 hours by default).
+- **No page yet.** With the reference delays, a critical alert without a human acknowledgement or an active silence escalates:
+  - it submits a Feishu urgent alert after 10 minutes, and a Pushover page after 15;
+  - failed submissions retry at one-minute intervals while the alert remains eligible;
+  - the alert timeline shows when the provider's API accepted a submission; the device acknowledgement is a separate event.
+
+  A human acknowledgement pauses escalation for `ack_ttl` (4 hours by default).
 
 ### The agent is not woken
 
 An alert fired, and the hook's agent did nothing. Look at the alert's calls first: `agents` in `get_alert` gives each call's status, HTTP status, attempts and error. In the console, the alert's timeline shows each call as **Agent woken**.
 
-- **No call at all.** A hook is called only for the severities it lists (`[critical]` by default). With `service`, it is called only when the regular expression matches the whole `service` label. It is called when a new alert group is first notified, so a group that was already firing when you added the hook does not wake it. Hooks are settings (`agents` in `GET /api/v1/settings`), with no page in the console: a change takes effect when it is saved.
+- **No call at all.** A hook is called:
+  - only for the severities it lists (`[critical]` by default);
+  - with `service`, only when the regular expression matches the whole `service` label;
+  - when a new alert group is first notified, so a group that was already firing when you added the hook does not wake it.
+
+  Hooks are settings (`agents` in `GET /api/v1/settings`), with no page in the console: a change takes effect when it is saved.
 - **401 from `beacon-oncall`.** Its log says `refused`, with a `reason`:
   - `bad signature`: the harness's `-secret-file` and the hook's secret (`agent_secrets` in the settings) differ;
   - `no signature`;
@@ -167,18 +182,33 @@ The agent's ssh fails, or a tool such as `run_command` returns an error. The cha
 Two more cases:
 
 - **Every agent fails on one machine at once**, after a run of failed attempts. OpenSSH's penalties (9.8 and later) may have caught the centre's address, from which every agent arrives. Add `PerSourcePenaltyExemptList` with the centre's address to the machine's `beacon.conf` ([Add a machine](../guide/machines.md#add-a-machine)).
-- **Connections close without an answer.** After 20 failed handshakes within 10 minutes from one address, the channel closes that address's connections without an answer for the rest of those 10 minutes. It does the same while 64 connections, or 10 from that address, have yet to sign in. An IPv6 address counts by its /64. `beacon_ssh_connections_refused_total` counts such connections by reason.
+- **Connections close without an answer.** The channel closes an address's connections without an answer:
+  - for the rest of 10 minutes after 20 failed handshakes from it within those 10 minutes;
+  - while 64 connections, or 10 from that address, have yet to sign in.
+
+  An IPv6 address counts by its /64. `beacon_ssh_connections_refused_total` counts such connections by reason.
 
 ### The agent's credential is refused
 
 The API or MCP answers 401 or 403. Or the MCP client says it cannot connect, or asks to sign in again.
 
-- **`auth.invalid`, `the token is unknown or has expired`.** The token expired, was revoked, or is mistyped. Or the agent was deleted, or its owner disabled. `beacon token list` shows each token's expiry and last renewal, and the agent's page its credentials. Make a new token with **New token** on the agent's page (`beacon token create` for a token of its own). Give the agent a way to renew it ([Tokens that renew themselves](../integrations/headless.md#tokens-that-renew-themselves)).
+- **`auth.invalid`, `the token is unknown or has expired`.** The token expired, was revoked, or is mistyped. Or the agent was deleted, or its owner disabled.
+  - `beacon token list` shows each token's expiry and last renewal, and the agent's page its credentials.
+  - Make a new token with **New token** on the agent's page (`beacon token create` for a token of its own).
+  - Give the agent a way to renew it ([Tokens that renew themselves](../integrations/headless.md#tokens-that-renew-themselves)).
 - **An OAuth client asks to sign in again.** Its sign-in was revoked, or the time allowed on the consent page is up. Sign in again from the client (`/mcp` in Claude Code, `codex mcp login beacon`).
-- **The consent page says *This sign-in cannot go on*, Beacon does not know the client.** The line beneath says why. Claude Code names itself with a document at `claude.ai` that Beacon fetches. `could not be fetched` means Beacon cannot reach it; `… is not a public address` means a proxy on the centre answers DNS with addresses of its own (a fake-IP mode). Let Beacon reach the host directly, or set `oauth.client_id_documents` to `false` (`PATCH /api/v1/settings/general`): the clients then register themselves, which Claude Code and Codex do.
+- **The consent page says *This sign-in cannot go on*, Beacon does not know the client.** The line beneath says why. Claude Code names itself with a document at `claude.ai` that Beacon fetches:
+  - `could not be fetched` means Beacon cannot reach it;
+  - `… is not a public address` means a proxy on the centre answers DNS with addresses of its own (a fake-IP mode).
+
+  Let Beacon reach the host directly, or set `oauth.client_id_documents` to `false` (`PATCH /api/v1/settings/general`). The clients then register themselves, which Claude Code and Codex do.
 - **A renewed token that the client no longer has.** A client registered with a fixed header, as `claude mcp add --header` does, keeps the old secret. That stops working ten minutes after a renewal: add it again with the new secret. The wrappers in `contrib/oncall` read the token file on every connection instead.
 - **`auth.scope`.** The route or tool needs a scope the credential does not have. The message names it: `the token lacks the … scope` for a token of its own, and for an agent what its preset within its owner's role allows. Change the agent's preset on its page, or ask an owner for a role that allows it ([Scopes](../reference/api.md#scopes)).
-- **`auth.too_many_failures`.** 20 failed attempts from one address (an IPv6 /64) within 10 minutes block it for the rest of those 10 minutes. A client retrying with a mistyped token causes it, or with a token that expired or was revoked more than 7 days ago. Clients at the same address whose credentials already worked there keep working, and so does an OAuth client refreshing with the refresh token it got there. A credential new to that address waits until the lockout ends. A restart forgets which credentials worked where. The gateway counts apart from the API, MCP and the console. Each part answers the lockout its own way:
+- **`auth.too_many_failures`.** 20 failed attempts from one address (an IPv6 /64) within 10 minutes block it for the rest of those 10 minutes. A client retrying with a mistyped token causes it, or with a token that expired or was revoked more than 7 days ago.
+
+  Clients at the same address whose credentials already worked there keep working, and so does an OAuth client refreshing with the refresh token it got there. A credential new to that address waits until the lockout ends. A restart forgets which credentials worked where.
+
+  The gateway counts apart from the API, MCP and the console. Each part answers the lockout its own way:
   - the REST API and the gateway answer `auth.too_many_failures`. The message says how long is left, and the response carries `Retry-After`;
   - `POST /oauth/token` answers 429 `too_many_requests` (the OAuth error code), with the same wait in `error_description` and the same header;
   - MCP answers with a 401, because its library has no 429. The text names the wait, and the response carries `Retry-After`.
@@ -200,7 +230,11 @@ The sign-in page at `/workspace/sign-in` says why:
 
 - `Wrong username or password.`: one of the two is wrong; the answer is the same for both. A lost password takes a reset link from an owner (**People**, or `beacon user reset NAME`).
 - `This account is disabled; an owner can enable it.`: an owner enables it on **People**, or with `beacon user enable NAME`.
-- `Too many failed sign-ins; try again in a few minutes.`: 10 wrong passwords for this username within 10 minutes, from anywhere, and 3 of them from your address; or 20 failures from your address within 10 minutes. Another address that has not got the username wrong can still sign in, so the person can sign in from their own. The answer's `Retry-After` says how long is left. The account forms (setup, invitation, reset) say the same.
+- `Too many failed sign-ins; try again in a few minutes.`: one of two limits was reached:
+  - 10 wrong passwords for this username within 10 minutes, from anywhere, and 3 of them from your address;
+  - 20 failures from your address within 10 minutes.
+
+  Another address that has not got the username wrong can still sign in, so the person can sign in from their own. The answer's `Retry-After` says how long is left. The account forms (setup, invitation, reset) say the same.
 - **The sign-in seems to work, and the sign-in page comes back**: the browser did not keep the session's cookie. The console's cookies are `Secure`, so it must be opened over HTTPS (or on `localhost`); over plain HTTP signing in never holds. Open it through the TLS proxy at `public_url`.
 
 People sign in with their accounts only; a token does not open the console.
