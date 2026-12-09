@@ -71,14 +71,14 @@ func (t table) rest(r *importRecord, row []string, known ...string) {
 }
 
 // secretName reports whether a field's name says it holds a secret: one of Bitwarden's names for a
-// password, or a name with password, secret, passphrase or PIN in it.
+// password, or a name with a word such as password, secret, PIN, TOTP or private in it.
 func secretName(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
-	if slices.Contains(passwordNames, n) || n == "cvv" || n == "cvc" {
+	if slices.Contains(passwordNames, n) {
 		return true
 	}
 	for _, w := range strings.FieldsFunc(n, func(r rune) bool { return r == ' ' || r == '_' || r == '-' || r == '.' }) {
-		if slices.Contains([]string{"password", "passwort", "secret", "passphrase", "pin", "cvv", "cvc", "pwd"}, w) {
+		if slices.Contains([]string{"password", "passwort", "pass", "pwd", "secret", "passphrase", "pin", "cvv", "cvc", "totp", "otp", "private"}, w) {
 			return true
 		}
 	}

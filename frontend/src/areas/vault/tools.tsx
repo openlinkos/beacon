@@ -159,6 +159,9 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'myki_csv', label: msg('Myki (CSV)'), accept: '.csv' },
   { id: 'buttercup_csv', label: msg('Buttercup (CSV)'), accept: '.csv' },
   { id: 'padlock_csv', label: msg('Padlock (CSV)'), accept: '.csv' },
+  { id: 'psono_json', label: msg('Psono (JSON)'), accept: '.json' },
+  { id: 'passwordboss_json', label: msg('Password Boss (JSON)'), accept: '.json' },
+  { id: 'kaspersky_txt', label: msg('Kaspersky Password Manager (TXT)'), accept: '.txt' },
 ]
 
 type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number; attachments?: number; collections?: string[] }

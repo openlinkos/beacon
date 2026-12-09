@@ -34,7 +34,8 @@ var ImportFormats = []string{FormatBitwardenJSON, FormatBitwardenCSV, FormatOneP
 	FormatLastPassCSV, FormatAppleCSV, FormatDashlaneCSV, FormatProtonCSV, FormatNordPassCSV, FormatKeeperCSV, FormatKeePassXCCSV,
 	FormatEnpassJSON, FormatRoboFormCSV, FormatZohoVaultCSV, FormatOnePassword1PUX, FormatOnePassword1PIF, FormatProtonJSON,
 	FormatKeePass1XML, FormatSafeInCloudXML, FormatStickyXML, FormatPasswordDepotXML,
-	FormatPassboltCSV, FormatMSecureCSV, FormatAviraCSV, FormatTrueKeyCSV, FormatMykiCSV, FormatButtercupCSV, FormatPadlockCSV}
+	FormatPassboltCSV, FormatMSecureCSV, FormatAviraCSV, FormatTrueKeyCSV, FormatMykiCSV, FormatButtercupCSV, FormatPadlockCSV,
+	FormatPsonoJSON, FormatPasswordBossJSON, FormatKasperskyTXT}
 
 // MaxImport is the largest file Import reads.
 const MaxImport = 16 << 20
@@ -150,6 +151,12 @@ func parseImport(in ImportInput) ([]importRecord, []ImportProblem, error) {
 		return parseButtercup(in.Content)
 	case FormatPadlockCSV:
 		return parsePadlock(in.Content)
+	case FormatPsonoJSON:
+		return parsePsono(in.Content)
+	case FormatPasswordBossJSON:
+		return parsePasswordBoss(in.Content)
+	case FormatKasperskyTXT:
+		return parseKaspersky(in.Content)
 	}
 	return nil, nil, inputErr("format is one of " + strings.Join(ImportFormats, ", "))
 }

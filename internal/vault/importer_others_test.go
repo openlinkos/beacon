@@ -128,6 +128,56 @@ func TestCSVImportFormats(t *testing.T) {
 	}
 }
 
+// TestJSONAndTextImportFormats: Psono and Password Boss (its current export and the older one) JSON,
+// and Kaspersky Password Manager's text export, as Bitwarden's importers read them.
+func TestJSONAndTextImportFormats(t *testing.T) {
+	checkImports(t, []importCase{
+		{"Psono", FormatPsonoJSON, "psono.json", []string{
+			"login Example Shop 2FA totp notes=Backup codes in the safe",
+			"note Office door notes=Door code 4512",
+			"note Deploy settings field=REGION(text):eu-west field=API_SECRET(hidden):Api-secret-8 notes=For the staging deploy",
+			"note Mail key field=Name(text):Alice Example field=Email(text):alice@example.com field=Private key(hidden):-----BEGIN PGP PRIVATE KEY BLOCK-----\nexample\n-----END PGP PRIVATE KEY BLOCK----- notes=-----BEGIN PGP PUBLIC KEY BLOCK-----\\nexample\\n-----END PGP PUBLIC KEY BLOCK-----",
+			"login Example Docs uri=https://docs.example.com",
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com field=auto_submit(boolean):true field=url_filter(text):mail.example.com notes=Recovery codes in the safe",
+			"login Example VPN folder=Email/Work user=alice pw=Vpn-pass-6",
+		}, 0},
+		{"Password Boss", FormatPasswordBossJSON, "passwordboss.json", []string{
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 totp uri=https://mail.example.com field=email(text):alice.backup@example.com field=accountType(text):personal field=Recovery PIN(hidden):2468 field=Account ID(text):A-1001 field=Tags(text):personal, mail notes=Recovery codes in the safe",
+			"card Travel card card=Alice Example//4111111111111111/123/6/2030 field=Issuing Bank(text):Example Bank field=PIN(hidden):4321 notes=Backup card",
+			"note Office door notes=Door code 4512",
+		}, 0},
+		{"Password Boss's older export", FormatPasswordBossJSON, "passwordboss_legacy.json", []string{
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com field=Account ID(text):A-1001 notes=Recovery codes\\nin the safe",
+			"card Travel card card=Alice Example//4111111111111111/123/6/2030",
+		}, 0},
+		{"Kaspersky", FormatKasperskyTXT, "kaspersky.txt", []string{
+			"login Example Mail: Personal user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com notes=Recovery codes in the safe\\nand a second line",
+			"login Example Shop user=alice pw=Shop-pass-2 uri=https://shop.example.com",
+			"login Example VPN user=alice pw=Vpn-pass-6",
+			"note Office door notes=Door code 4512\\nBack door: 7788",
+		}, 0},
+	})
+	// A TOTP of another period, length and algorithm is kept with them.
+	recs, _, err := parseImport(ImportInput{Format: FormatPsonoJSON, Content: sample(t, "psono.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if totp, err := ParseTOTP(str(recs[0].in.Login.TOTP)); err != nil || totp.Period != 60 || totp.Digits != 8 || totp.Algorithm != "SHA256" {
+		t.Fatalf("TOTP: %+v %v", totp, err)
+	}
+	for _, c := range []struct{ format, content string }{
+		{FormatPsonoJSON, sample(t, "enpass.json")},
+		{FormatPsonoJSON, "[]"},
+		{FormatPasswordBossJSON, sample(t, "psono.json")},
+		{FormatKasperskyTXT, sample(t, "lastpass.csv")},
+		{FormatKasperskyTXT, sample(t, "psono.json")},
+	} {
+		if _, _, err := parseImport(ImportInput{Format: c.format, Content: c.content}); !errors.Is(err, ErrInput) {
+			t.Errorf("%s read another file: %v", c.format, err)
+		}
+	}
+}
+
 // TestKeePassImportFormats:KeePass 1.x's XML export, and KeePassX's CSV, which the KeePassXC reader reads.
 func TestKeePassImportFormats(t *testing.T) {
 	checkImports(t, []importCase{

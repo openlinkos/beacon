@@ -1,0 +1,38 @@
+Websites
+
+Website name: Example Mail
+Website URL: https://mail.example.com
+Login name: Personal
+Login: alice@example.com
+Password: Mail-pass-1
+Comment: Recovery codes in the safe
+and a second line
+
+---
+
+Website name: Example Shop
+Website URL: https://shop.example.com
+Login name:
+Login: alice
+Password: Shop-pass-2
+Comment:
+
+---
+
+Applications
+
+Application: Example VPN
+Login name:
+Login: alice
+Password: Vpn-pass-6
+Comment:
+
+---
+
+Notes
+
+Name: Office door
+Text: Door code 4512
+Back door: 7788
+
+---
