@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.62 (2026-12-09)
+
 #### Fixed
 
 - A Redis client of one's own through the SSH channel (`ssh -L`) was answered by `CONFIG GET` the values of the settings that hold passwords, `requirepass` among them, which is the password Beacon keeps for a database's default user; and `ACL GETUSER` and `ACL LIST` answered the password hashes, through `run_command` too. Those values are hidden now wherever the answer goes, in a transaction's too: `***`, and a hash in an `ACL LIST` line as `#` followed by `*`s ([What is recorded](https://beacon.openlinkos.com/guide/databases#record)).
@@ -18,8 +22,6 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - The console wrote sizes three ways: the records page in MiB at most (a gibibyte as *1024.0 MiB*), the file managers up to GiB with one decimal, the vault with two. Every page writes them one way now, in binary units with one decimal (*1.0 GiB*), and a size just under a unit as one of it rather than *1024.0 KiB*.
 - The browser terminal's *No session open* sat flush under its toolbar: the space meant above it was set for an element the page no longer has. It sits lower, as intended.
 - A statement's error, as its record keeps it, was cut at 500 characters before its line breaks and runs of spaces were made one space on PostgreSQL, SQL Server and MongoDB, and after on MySQL, so a message with many of them kept less of itself on the first three. Every engine's is made one line first, then cut.
-
-## 0.3.0
 
 ### rc.61 (2026-12-09)
 
