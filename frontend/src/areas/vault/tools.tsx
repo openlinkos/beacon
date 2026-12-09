@@ -167,6 +167,7 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'pwsafe_xml', label: msg('Password Safe (XML)'), accept: '.xml' },
   { id: 'codebook_csv', label: msg('Codebook (CSV)'), accept: '.csv' },
   { id: 'logmeonce_csv', label: msg('LogMeOnce (CSV)'), accept: '.csv' },
+  { id: 'passman_json', label: msg('Passman for Nextcloud (JSON)'), accept: '.json' },
 ]
 
 type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number; attachments?: number; collections?: string[] }

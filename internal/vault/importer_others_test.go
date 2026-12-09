@@ -150,6 +150,10 @@ func TestJSONAndTextImportFormats(t *testing.T) {
 			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com field=Account ID(text):A-1001 notes=Recovery codes\\nin the safe",
 			"card Travel card card=Alice Example//4111111111111111/123/6/2030",
 		}, 0},
+		{"Passman", FormatPassmanJSON, "passman.json", []string{
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 totp uri=https://mail.example.com field=Email(text):alice.backup@example.com field=Recovery PIN(hidden):2468 field=Account ID(text):A-1001 notes=Recovery codes in the safe",
+			"login Example Shop user=alice@example.com pw=Shop-pass-2 uri=https://shop.example.com",
+		}, 1},
 		{"Kaspersky", FormatKasperskyTXT, "kaspersky.txt", []string{
 			"login Example Mail: Personal user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com notes=Recovery codes in the safe\\nand a second line",
 			"login Example Shop user=alice pw=Shop-pass-2 uri=https://shop.example.com",
@@ -169,6 +173,8 @@ func TestJSONAndTextImportFormats(t *testing.T) {
 		{FormatPsonoJSON, sample(t, "enpass.json")},
 		{FormatPsonoJSON, "[]"},
 		{FormatPasswordBossJSON, sample(t, "psono.json")},
+		{FormatPassmanJSON, sample(t, "psono.json")},
+		{FormatPassmanJSON, "[]"},
 		{FormatKasperskyTXT, sample(t, "lastpass.csv")},
 		{FormatKasperskyTXT, sample(t, "psono.json")},
 	} {
