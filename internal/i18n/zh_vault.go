@@ -684,6 +684,9 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Enpass (JSON)":                                             "Enpass（JSON）",
 	"RoboForm (CSV)":                                            "RoboForm（CSV）",
 	"Zoho Vault (CSV)":                                          "Zoho Vault（CSV）",
+	"SafeInCloud (XML)":                                         "SafeInCloud（XML）",
+	"Sticky Password (XML)":                                     "Sticky Password（XML）",
+	"Password Depot 17 (XML)":                                   "Password Depot 17（XML）",
 
 	// forwarded email aliases in the username generator
 	"Forwarded email alias": "转发邮箱别名",
