@@ -66,7 +66,7 @@ func vaultCmd(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		text := string(content)
-		if bytes.HasPrefix(content, []byte("PK\x03\x04")) { // a zip file (1PUX, Proton Pass's, Dashlane's) goes base64-encoded
+		if bytes.HasPrefix(content, []byte("PK\x03\x04")) { // a zip file (Bitwarden's, 1PUX, Proton Pass's, Dashlane's) goes base64-encoded
 			text = base64.StdEncoding.EncodeToString(content)
 		}
 		c, ok := dial(stderr)

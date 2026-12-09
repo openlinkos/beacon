@@ -21,16 +21,46 @@ const (
 	FormatOnePassword1PIF = "1password_1pif"
 )
 
-// zipped reads content as a zip file, which the console sends base64-encoded: the files want names,
-// each at most MaxImport bytes. ok is false when content is not a zip file.
-func zipped(content string, want func(name string) bool) (files map[string][]byte, ok bool, err error) {
+// openZip reads content as a zip file, which the console sends base64-encoded; ok is false when
+// content is not a zip file.
+func openZip(content string) (zr *zip.Reader, ok bool, err error) {
 	raw, notBase64 := base64.StdEncoding.DecodeString(strings.TrimSpace(content))
 	if isZip := notBase64 == nil && bytes.HasPrefix(raw, []byte("PK\x03\x04")); !isZip {
 		return nil, false, nil // text: the file itself
 	}
-	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	zr, err = zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		return nil, true, inputErr("the zip file cannot be read")
+	}
+	return zr, true, nil
+}
+
+// errZipTooBig is a zip file holding more than an import reads of it.
+var errZipTooBig = inputErr("the zip file holds more than the vault imports at once (16 MiB a file)")
+
+// readZipped is a file of a zip, at most MaxImport bytes once unpacked.
+func readZipped(f *zip.File) ([]byte, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, inputErr("the zip file cannot be read")
+	}
+	defer func() { _ = rc.Close() }()
+	b, err := io.ReadAll(io.LimitReader(rc, MaxImport+1))
+	if err != nil {
+		return nil, inputErr("the zip file cannot be read")
+	}
+	if len(b) > MaxImport {
+		return nil, errZipTooBig
+	}
+	return b, nil
+}
+
+// zipped reads content as a zip file, which the console sends base64-encoded: the files want names,
+// each at most MaxImport bytes and together twice that. ok is false when content is not a zip file.
+func zipped(content string, want func(name string) bool) (files map[string][]byte, ok bool, err error) {
+	zr, ok, err := openZip(content)
+	if !ok || err != nil {
+		return nil, ok, err
 	}
 	files = map[string][]byte{}
 	total := 0
@@ -38,14 +68,12 @@ func zipped(content string, want func(name string) bool) (files map[string][]byt
 		if f.FileInfo().IsDir() || !want(f.Name) {
 			continue
 		}
-		rc, err := f.Open()
+		b, err := readZipped(f)
 		if err != nil {
-			return nil, true, inputErr("the zip file cannot be read")
+			return nil, true, err
 		}
-		b, err := io.ReadAll(io.LimitReader(rc, MaxImport+1))
-		_ = rc.Close()
-		if total += len(b); err != nil || len(b) > MaxImport || total > 2*MaxImport {
-			return nil, true, inputErr("the zip file holds more than the vault imports at once (16 MiB a file)")
+		if total += len(b); total > 2*MaxImport {
+			return nil, true, errZipTooBig
 		}
 		files[f.Name] = b
 	}

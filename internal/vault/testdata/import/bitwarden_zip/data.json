@@ -1,0 +1,97 @@
+{
+  "encrypted": false,
+  "folders": [
+    {"id": "5b1c6e2a-0d7e-4a1b-9c33-0f5f2a9c1e01", "name": "Email"}
+  ],
+  "items": [
+    {
+      "id": "3f0c2b8e-6c1d-4f7a-8a55-1c2d3e4f5a01",
+      "organizationId": null,
+      "folderId": "5b1c6e2a-0d7e-4a1b-9c33-0f5f2a9c1e01",
+      "type": 1,
+      "reprompt": 0,
+      "name": "Example Mail",
+      "notes": "Recovery codes attached",
+      "favorite": true,
+      "login": {
+        "uris": [{"match": null, "uri": "https://mail.example.com"}],
+        "username": "alice@example.com",
+        "password": "Mail-pass-1",
+        "totp": null
+      },
+      "collectionIds": null
+    },
+    {
+      "id": "3f0c2b8e-6c1d-4f7a-8a55-1c2d3e4f5a02",
+      "organizationId": null,
+      "folderId": null,
+      "type": 2,
+      "reprompt": 0,
+      "name": "Lease: flat 2",
+      "notes": "Signed copy attached",
+      "favorite": false,
+      "secureNote": {"type": 0},
+      "collectionIds": null
+    },
+    {
+      "id": "3f0c2b8e-6c1d-4f7a-8a55-1c2d3e4f5a03",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "Router",
+      "notes": null,
+      "favorite": false,
+      "login": {"uris": [{"match": null, "uri": "https://router.example.com"}], "username": "admin", "password": "Router-pass-3", "totp": null},
+      "collectionIds": null
+    },
+    {
+      "id": "3f0c2b8e-6c1d-4f7a-8a55-1c2d3e4f5a04",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "Router",
+      "notes": "The spare one",
+      "favorite": false,
+      "login": {"uris": [{"match": null, "uri": "https://router2.example.com"}], "username": "admin", "password": "Router-pass-4", "totp": null},
+      "collectionIds": null
+    },
+    {
+      "id": "3f0c2b8e-6c1d-4f7a-8a55-1c2d3e4f5a05",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "Example Shop",
+      "notes": null,
+      "favorite": false,
+      "login": {"uris": [{"match": null, "uri": "https://shop.example.com"}], "username": "alice", "password": "Shop-pass-2", "totp": null},
+      "collectionIds": null
+    },
+    {
+      "id": "3f0c2b8e-6c1d-4f7a-8a55-1c2d3e4f5a06",
+      "organizationId": null,
+      "folderId": null,
+      "type": 1,
+      "reprompt": 0,
+      "name": "Example Shop",
+      "notes": "The old account",
+      "favorite": false,
+      "login": {"uris": [{"match": null, "uri": "https://shop.example.com"}], "username": "alice.old", "password": "Shop-pass-0", "totp": null},
+      "collectionIds": null
+    },
+    {
+      "id": "3f0c2b8e-6c1d-4f7a-8a55-1c2d3e4f5a07",
+      "organizationId": null,
+      "folderId": null,
+      "type": 2,
+      "reprompt": 0,
+      "name": "Office door",
+      "notes": "Door code 4512",
+      "favorite": false,
+      "secureNote": {"type": 0},
+      "collectionIds": null
+    }
+  ]
+}
