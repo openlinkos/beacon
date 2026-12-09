@@ -17,7 +17,7 @@ It describes Beacon `v0.3.0-rc.62`, and the three as their open-source releases 
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 59 | 8 | 1 | 1 |
 | JumpServer | 43 | 3 | 4 | 11 |
-| Vaultwarden and Bitwarden | 47 | 7 | 5 | 2 |
+| Vaultwarden and Bitwarden | 48 | 6 | 5 | 2 |
 
 Beacon is closest to the three where they meet what agents need: checks of HTTP and common services, SSH, a record of every session, and shared logins. It falls short at the edges of each: the less common monitor types and notification services, the protocols beyond SSH, Telnet, the Kubernetes API and five databases' (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), and the apps around a password manager (desktop, phone, command line). [Known gaps](#known-gaps) lists every shortfall.
 
@@ -313,7 +313,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
-| Import from other password managers | Partial | Nineteen formats: Bitwarden JSON and CSV, 1Password 1PUX, 1PIF and CSV, Dashlane's whole CSV export, Proton Pass JSON and CSV, LastPass, NordPass, Keeper, RoboForm and Zoho Vault CSV, Enpass JSON, KeePass 2 XML and KeePassXC CSV, and the CSV of Chrome, Edge, Firefox, Safari and Apple Passwords; Bitwarden reads more ([Import and export](../guide/vault.md#import-export)) |
+| Import from other password managers | Yes | Thirty-nine formats, each read as Bitwarden reads it: Bitwarden JSON (and its zip with attachments) and CSV; 1Password 1PUX (each vault a collection when imported into one), 1PIF and CSV; Dashlane's whole CSV export; Proton Pass JSON and CSV; LastPass, Passbolt, NordPass, Keeper, RoboForm, Zoho Vault, mSecure, Avira, True Key, Myki, Buttercup, Padlock, Codebook, LogMeOnce, Delinea Secret Server and Netwrix Password Secure CSV; Enpass, Psono, Password Boss and Passman JSON; KeePass 2 and 1.x, SafeInCloud, Sticky Password, Password Depot and Password Safe XML; KeePassXC and KeePassX CSV; Kaspersky's text export; and the CSV of Chrome, Edge, Firefox, Safari and Apple Passwords. Bitwarden also reads KeePass's `.kdbx` itself, Keeper's JSON and Enpass's CSV, whose other exports Beacon reads, and the files of a dozen small or closed managers ([Import and export](../guide/vault.md#import-export)) |
 | Export | Yes | Bitwarden's JSON, plain or password-protected, and its CSV ([Import and export](../guide/vault.md#import-export)) |
 | Exporting an organisation's items | Yes | Every collection at once, by an owner, or one collection ([Import and export](../guide/vault.md#import-export)) |
 
@@ -385,7 +385,7 @@ Every row above marked Partial or No, in one place.
 
 **The vault, against Vaultwarden and Bitwarden:**
 
-- Partial: roles (no custom roles); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); copying a Send's link again (only in the browser that made it); import (nineteen formats); the browser extension (no stores, no Safari); the command line (on the host only).
+- Partial: roles (no custom roles); forwarded email aliases (no DuckDuckGo, no self-hosted servers); emergency takeover (items, not the account); copying a Send's link again (only in the browser that made it); the browser extension (no stores, no Safari); the command line (on the host only).
 - No: several organisations; YubiKey OTP and Duo; desktop and phone apps; the vault offline.
 
 ## How to check
@@ -403,7 +403,7 @@ Each part's code is in the repository, with its tests beside it:
 | The bastion | `internal/sshgate`, `internal/store` (access rules, their one-time moves, schedules) | `TestAccessRules`, `TestAccountsAndUse`, `TestCriticalByLabel`, `TestRuleActionsBecomeUse`, `TestRuleConditionsDropped`, `TestCriticalGrantsBecomeRules`, `TestCommandRulesDropped`, `TestCommandRecords`, `TestLineLog`, `TestTerminateAndWatch`, `TestShareSession`, `TestJobs`, `TestScheduledJobs`, `TestSendFile`, `TestImportMachines`, `TestGatewayAddAndReach`, `TestGatewayHops`, `TestTelnetSession`, `TestTelnetRefused`, `TestTelnetKeptLogin`, `TestTelnetRun`, `TestTelnetAgentSSH`, `TestTelnetJob`, `TestConnectToken`, `TestConnectTokenEnds`, `TestAnsibleInventory`, `TestAnsibleLikeConnection`, `TestExitStatusBeforeTheEnd`, `TestFileManagerVisitIsOneSession`, `TestFileManagerTree`, `TestScheduledConnectivity`, `TestChangeMachines`, `TestChangeMachinesAccountsAndNote`, `TestAccountTemplates`, `TestParseUsers`, `TestMachineUsers`, `TestConnectivityByAccount`, `TestConnectivityHistoryBounds`, `TestSessionCommandsNameRecords` |
 | Kubernetes clusters | `internal/kube`, `internal/store` (clusters, their rules and records), `internal/api` (the console's way to the proxy) | `TestProxyAuthentication`, `TestProxyHeaders`, `TestRequestRecord`, `TestWriteBodies`, `TestWatchAndPause`, `TestExecRecorded`, `TestRecheckAndTerminate`, `TestConsoleDoor`, `TestConsoleExec`, `TestClusterProxyRoute`, `TestPodFiles`, `TestPodFilesErrors`, `TestPodFilesRoute`, `TestKubeconfig`, `TestImportKubeconfig`, `TestClusterRules` |
 | Databases | `internal/sshgate` (`databases.go`, `dbproxy.go`, `dbrun.go`, `dbsession.go`, `dbsqlserver.go`, `dbmongo.go`, `dbredis.go`), `internal/sqlwire`, `internal/tds`, `internal/bson`, `internal/mongowire`, `internal/resp`, `internal/store` (databases, their logins and rules) | `TestDatabaseForwardPostgres`, `TestDatabaseForwardMySQL`, `TestDatabaseForwardSQLServer`, `TestDatabaseForwardMongo`, `TestDatabaseForwardRedis`, `TestDatabaseForwardRefusals`, `TestRunSQL`, `TestRunCommandEngines`, `TestCheckDatabaseEngines`, `TestDatabaseCancel`, `TestDatabases`, `TestDatabaseEngines`, `TestDatabaseRules`, `TestDatabaseRoutes`, `TestTimelineOfADatabase`, `TestDatabasesOverTheSocket` |
-| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestMigrateEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports`, `TestPasskeysKept`, `TestPasskeysImportExport` |
+| The vault | `internal/vault`, `contrib/browser-extension` | `TestCollectionPermissions`, `TestMigrateEditExceptSecrets`, `TestPreferences`, `TestVaultLock`, `TestAgentGrants`, `TestSends`, `TestEmergencyAccessLifecycle`, `TestImportExportRoundTrip`, `TestMoreImportFormats`, `TestCSVImportFormats`, `TestXMLImportFormats`, `TestJSONAndTextImportFormats`, `TestTeamImportFormats`, `TestImportBitwardenZip`, `TestImportOnePasswordVaultsAsCollections`, `TestExportTheOrganisation`, `TestLinkedFields`, `TestForwardedEmailAliases`, `TestReports`, `TestPasskeysKept`, `TestPasskeysImportExport` |
 | The timeline | `internal/bridge` | `TestTimeline` |
 | The console | `frontend/src/areas`: monitoring, access, vault and platform | No unit tests of its own; `internal/web` tests what serves it |
 
