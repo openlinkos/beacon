@@ -1,0 +1,4 @@
+Example Mail|810974637,Login,Email,Recovery codes\nin the safe,Website|2|https://mail.example.com,Username|7|alice@example.com,Password|8|Mail-pass-1,Security answer|9|blue,
+Example Shop|188987444,Web Logins,Unassigned,,Website|2|https://shop.example.com,Username|7|alice || shop,Password|8|Shop|pass|2,
+Travel card|155089404,Credit Card,Finance,Backup card,Card Number|12|4111111111111111,Expiration Date|11|06/2030,Security Code|9|123,Name on Card|0|Alice Example,PIN|9|4321,Issuing Bank|0|Example Bank,Phone Number|4|,
+Current account|155089405,Bank Accounts,Finance,,Account Number|12|12345678,Branch|0|Exampleton,

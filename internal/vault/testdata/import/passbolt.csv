@@ -1,0 +1,3 @@
+url,username,password,totp,extra,name,grouping,fav
+https://mail.example.com,alice@example.com,Mail-pass-1,JBSWY3DPEHPK3PXP,Recovery codes in the safe,Example Mail,Email,0
+https://shop.example.com,alice,Shop-pass-2,,,Example Shop,Shopping/Online,0

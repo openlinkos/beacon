@@ -1,0 +1,2 @@
+nickname,url,username,password,additionalInfo,twofaSecret,status,tags
+Example Mail,https://mail.example.com,alice@example.com,Mail-pass-1,Recovery codes in the safe,JBSWY3DPEHPK3PXP,active,personal
