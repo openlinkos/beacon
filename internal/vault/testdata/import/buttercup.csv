@@ -1,0 +1,3 @@
+!group_id,!group_name,title,username,password,URL,note,id,Recovery PIN,otp,Account ID
+1,Email,Example Mail,alice@example.com,Mail-pass-1,https://mail.example.com,Recovery codes in the safe,e1,2468,otpauth://totp/Example:alice?secret=JBSWY3DPEHPK3PXP,A-1001
+2,Shopping/Online,Example Shop,alice,Shop-pass-2,https://shop.example.com,,e2,,,

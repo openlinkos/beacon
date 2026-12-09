@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<passwordsafe delimiter="»" Database="example.psafe3" Format="0x030d">
+	<entry id="1">
+		<group>Personal.Email</group>
+		<title>Example Mail</title>
+		<username>alice</username>
+		<email>alice@example.com</email>
+		<password>Mail-pass-1</password>
+		<url>https://mail.example.com</url>
+		<notes>Recovery codes»in the safe</notes>
+		<uuid>4d9a9420ac7c4a8ae688762eac8871a1</uuid>
+	</entry>
+	<entry id="2">
+		<title>Example Shop</title>
+		<username></username>
+		<email>alice@example.com</email>
+		<password>Shop-pass-2</password>
+		<url>https://shop.example.com</url>
+	</entry>
+</passwordsafe>

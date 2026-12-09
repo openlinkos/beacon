@@ -1,0 +1,32 @@
+[
+  {
+    "credential_id": 1,
+    "guid": "0A1B2C3D-0000-4000-8000-000000000001",
+    "label": "Example Mail",
+    "description": "Recovery codes in the safe",
+    "tags": [{"text": "Email"}, {"text": "Personal"}],
+    "email": "alice.backup@example.com",
+    "username": "alice@example.com",
+    "password": "Mail-pass-1",
+    "url": "https://mail.example.com",
+    "otp": {"secret": "JBSWY3DPEHPK3PXP", "issuer": "Example"},
+    "custom_fields": [
+      {"label": "Recovery PIN", "value": "2468", "secret": true, "field_type": "password"},
+      {"label": "Account ID", "value": "A-1001", "secret": false, "field_type": "text"},
+      {"label": "Scan", "value": {"filename": "scan.pdf", "size": 4}, "secret": false, "field_type": "file"}
+    ],
+    "files": []
+  },
+  {
+    "credential_id": 2,
+    "label": "Example Shop",
+    "description": "",
+    "tags": [],
+    "email": "alice@example.com",
+    "username": "",
+    "password": "Shop-pass-2",
+    "url": "https://shop.example.com",
+    "otp": {},
+    "custom_fields": []
+  }
+]

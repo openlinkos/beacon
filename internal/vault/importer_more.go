@@ -34,11 +34,18 @@ const (
 // table is a CSV file: its rows and, unless it has none, its header's columns by lower-case name.
 type table struct {
 	col  map[string]int
+	head []string // the header as written
 	rows [][]string
 }
 
 func readTable(content string, header bool) (table, error) {
+	return readTableSep(content, header, ',')
+}
+
+// readTableSep reads a file whose columns sep separates.
+func readTableSep(content string, header bool, sep rune) (table, error) {
 	cr := csv.NewReader(strings.NewReader(strings.TrimPrefix(content, "\ufeff")))
+	cr.Comma = sep
 	cr.FieldsPerRecord = -1
 	cr.LazyQuotes = true
 	rows, err := cr.ReadAll()
@@ -53,9 +60,35 @@ func readTable(content string, header bool) (table, error) {
 				t.col[name] = i
 			}
 		}
-		t.rows = rows[1:]
+		t.head, t.rows = rows[0], rows[1:]
 	}
 	return t, nil
+}
+
+// rest keeps the row's cells in the columns not known, in their order, as custom fields, hidden when
+// the column's name says it holds a secret: a column Beacon has no place for is not dropped.
+func (t table) rest(r *importRecord, row []string, known ...string) {
+	for i, h := range t.head {
+		name := strings.ToLower(strings.TrimSpace(h))
+		if i < len(row) && t.col[name] == i && name != "" && !slices.Contains(known, name) {
+			r.field(strings.TrimSpace(h), row[i], secretName(name))
+		}
+	}
+}
+
+// secretName reports whether a field's name says it holds a secret: one of Bitwarden's names for a
+// password, or a name with a word such as password, secret, PIN, TOTP or private in it.
+func secretName(name string) bool {
+	n := strings.ToLower(strings.TrimSpace(name))
+	if slices.Contains(passwordNames, n) {
+		return true
+	}
+	for _, w := range strings.FieldsFunc(n, func(r rune) bool { return r == ' ' || r == '_' || r == '-' || r == '.' }) {
+		if slices.Contains([]string{"password", "passwort", "pass", "pwd", "secret", "passphrase", "pin", "cvv", "cvc", "totp", "otp", "private"}, w) {
+			return true
+		}
+	}
+	return false
 }
 
 // need says which column a file of the format lacks; each entry may name alternatives, "a|b".
@@ -126,10 +159,15 @@ func (r *importRecord) noteIfEmpty() {
 }
 
 // field adds a custom field; a value too long or of several lines goes to the notes instead, as
-// Bitwarden's importers put it.
+// Bitwarden's importers put it, except a hidden one, which stays a hidden field as long as a field's
+// value may be (5000 bytes), out of plain sight.
 func (r *importRecord) field(name, value string, hidden bool) {
 	name = strings.TrimSpace(name)
 	if strings.TrimSpace(value) == "" {
+		return
+	}
+	if hidden && utf8.RuneCountInString(name) <= 200 && textOK(value, 5000) {
+		r.secret(name, value) // a secret stays hidden, of as many lines as it has, rather than in the notes
 		return
 	}
 	if utf8.RuneCountInString(value) > 200 || strings.ContainsAny(strings.TrimSpace(value), "\r\n") || utf8.RuneCountInString(name) > 200 {
@@ -839,14 +877,15 @@ func parseKeeper(content string) ([]importRecord, []ImportProblem, error) {
 	return out, nil, nil
 }
 
-// ---- KeePassXC CSV: "Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created"
+// ---- KeePassXC CSV: "Group","Title","Username","Password","URL","Notes","TOTP","Icon","Last Modified","Created";
+// and KeePassX's, its first six columns, which Bitwarden's importer reads without the group too
 
 func parseKeePassXC(content string) ([]importRecord, []ImportProblem, error) {
 	t, err := readTable(content, true)
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := t.need("group", "title", "username", "password", "url", "notes"); err != nil {
+	if err := t.need("title", "username", "password", "url"); err != nil {
 		return nil, nil, err
 	}
 	var out []importRecord
@@ -860,6 +899,7 @@ func parseKeePassXC(content string) ([]importRecord, []ImportProblem, error) {
 		if _, path, ok := strings.Cut(t.get(row, "group"), "/"); ok {
 			r.folder = path
 		}
+		t.rest(&r, row, "group", "title", "username", "password", "url", "notes", "totp", "icon", "last modified", "created")
 		out = append(out, r)
 	}
 	return out, nil, nil
@@ -1039,12 +1079,13 @@ func parseRoboForm(content string) ([]importRecord, []ImportProblem, error) {
 // ---- Zoho Vault CSV: "Password Name","Description","Password URL","SecretData","Notes","CustomData",
 // "Tags","Classification","Favorite","TOTP","Folder Name"
 
-// The names Zoho Vault's secret lines give a username and a password, as Bitwarden's importer knows them.
+// The names a field of a username, a password or an address goes by, as Bitwarden's importers know
+// them: Zoho Vault's secret lines and Padlock's columns name theirs so.
 var (
-	zohoUsernames = []string{"user", "name", "user name", "username", "login name", "email", "e-mail", "id", "userid", "user id",
+	usernameNames = []string{"user", "name", "user name", "username", "login name", "email", "e-mail", "id", "userid", "user id",
 		"login", "form_loginname", "wpname", "mail", "loginid", "login id", "log", "personlogin", "first name", "last name",
 		"card#", "account #", "member", "member #", "nom", "benutzername"}
-	zohoPasswords = []string{"password", "pass word", "passphrase", "pass phrase", "pass", "code", "code word", "codeword",
+	passwordNames = []string{"password", "pass word", "passphrase", "pass phrase", "pass", "code", "code word", "codeword",
 		"secret", "secret word", "personpwd", "key", "keyword", "key word", "keyphrase", "key phrase", "form_pw", "wppassword",
 		"pin", "pwd", "pw", "pword", "passwd", "p", "serial", "serial#", "license key", "reg #", "passwort"}
 )
@@ -1072,9 +1113,9 @@ func parseZohoVault(content string) ([]importRecord, []ImportProblem, error) {
 				}
 				l := r.in.Login
 				switch lower := strings.ToLower(key); {
-				case l.Username == nil && slices.Contains(zohoUsernames, lower):
+				case l.Username == nil && slices.Contains(usernameNames, lower):
 					l.Username = ptr(strings.TrimSpace(value))
-				case l.Password == nil && slices.Contains(zohoPasswords, lower):
+				case l.Password == nil && slices.Contains(passwordNames, lower):
 					l.Password = ptr(value)
 				default:
 					r.field(key, value, false)
