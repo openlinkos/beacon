@@ -46,13 +46,21 @@ probe_duration_seconds{monitor="half",instance="https://y.example/"} 0.1 1793500
 probe_success{monitor="mc",instance="mc.example.com"} 1 1793500000000
 probe_game_players{monitor="mc",instance="mc.example.com"} 3 1793500000000
 probe_game_max_players{monitor="mc",instance="mc.example.com"} 20 1793500000000
+probe_success{monitor="nas",instance="nas"} 1 1793500000000
+probe_tailscale_direct{monitor="nas",instance="nas"} 0 1793500000000
+probe_success{monitor="nas2",instance="nas2"} 1 1793500000000
+probe_tailscale_direct{monitor="nas2",instance="nas2"} 1 1793500000000
 `
 	vmURL := e.deps.VM
 	e.deps.VM = nil // VictoriaMetrics is not there: the results still count
 	e.h = Handler(e.deps)
 	e.do("POST", "/api/v1/import/prometheus", e.probe, body)
-	if len(o.results) != 2 {
+	if len(o.results) != 4 {
 		t.Fatalf("results: %+v", o.results)
+	}
+	// a tailscale ping's path comes with its result
+	if r, d := o.results[2], o.results[3]; r.Monitor != "nas" || r.Path != monitor.PathRelayed || d.Path != monitor.PathDirect || o.results[0].Path != "" {
+		t.Fatalf("tailscale results: %+v %+v", r, d)
 	}
 	r := o.results[0]
 	if r.Monitor != "web" || r.Location != "edge-a-us1" || r.OK || r.Reason != "http_status" || r.HTTPStatus != 503 ||

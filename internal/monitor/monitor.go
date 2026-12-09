@@ -1,8 +1,7 @@
 // Package monitor is what a person adds and edits to watch a service: a monitor of one type (HTTP, a
-// page in a real browser, TCP, ping, DNS, push, a database, a message broker or a mail server, gRPC
-// health, a Docker container, an SNMP agent, a RADIUS server, a game server, registry, git, RDAP, or a
-// group of other monitors),
-// how often it is checked and from which probe
+// page in a real browser, TCP, ping, a Tailscale ping, DNS, push, a database, a message broker or a
+// mail server, gRPC health, a Docker container, an SNMP agent, a RADIUS server, a game server,
+// registry, git, RDAP, or a group of other monitors), how often it is checked and from which probe
 // locations, when it counts as down, and which notification channels hear of it.
 //
 // Monitors live in Beacon's configuration (package configdb), with its versions, history and revert.
@@ -58,7 +57,7 @@ const (
 )
 
 // Types lists the types of monitor, in the order the console offers them.
-var Types = []string{TypeHTTP, TypeBrowser, TypeTCP, TypePing, TypeDNS, TypePush, TypePostgres, TypeMySQL, TypeSQLServer, TypeMongoDB, TypeRedis,
+var Types = []string{TypeHTTP, TypeBrowser, TypeTCP, TypePing, TypeTailscale, TypeDNS, TypePush, TypePostgres, TypeMySQL, TypeSQLServer, TypeMongoDB, TypeRedis,
 	TypeMQTT, TypeRabbitMQ, TypeKafka, TypeSMTP, TypeGRPC, TypeDocker, TypeSNMP, TypeRADIUS, TypeGame, TypeRegistry, TypeGit, TypeRDAP,
 	TypeGroup}
 
@@ -557,6 +556,7 @@ func (m *Monitor) Normalize() {
 		}
 	}
 	m.normalizeDocker()
+	m.normalizeTailscale()
 	if m.Type == TypeGroup || m.Type == TypePush {
 		m.Target = ""
 		m.Timeout, m.Locations, m.Regions, m.IPVersion = 0, nil, nil, ""
@@ -703,6 +703,7 @@ func (m *Monitor) Check(k Known) error {
 	m.checkTarget(bad)
 	m.checkSettings(bad)
 	m.checkDocker(bad, k)
+	m.checkTailscale(bad)
 	return errors.Join(errs...)
 }
 

@@ -35,7 +35,7 @@ type (
 	listMonitorsIn struct {
 		Status string `json:"status,omitempty" jsonschema:"only monitors in these states, comma-separated: up, down, pending, degraded, maintenance, paused, unknown"`
 		Tag    string `json:"tag,omitempty" jsonschema:"only monitors with this tag (name, or name:value)"`
-		Type   string `json:"type,omitempty" jsonschema:"only monitors of this type: http, browser, tcp, ping, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap, group"`
+		Type   string `json:"type,omitempty" jsonschema:"only monitors of this type: http, browser, tcp, ping, tailscale, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap, group"`
 		Query  string `json:"q,omitempty" jsonschema:"text in the id, name, target or description"`
 		Beats  int    `json:"beats,omitempty" jsonschema:"with each monitor, its latest checks, up to 50"`
 	}
@@ -46,7 +46,7 @@ type (
 		Location   string `json:"location,omitempty" jsonschema:"with screenshot, the probe location whose screenshot to see"`
 	}
 	saveMonitorIn struct {
-		Monitor   map[string]any `json:"monitor" jsonschema:"the whole monitor: type, target, name, interval, retries, locations, tags, settings of its type (http, browser, tcp, ping, dns, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap; http also takes proxy_url, proxy_auth, tls_config and oauth2 with the Blackbox Exporter's fields, and ntlm (username, password_file, domain, workstation); passwords, keys and client secrets only as *_file, a file name in the probes' secrets directory; a docker monitor's target is a container's name, checked on each of its locations' own hosts, or with docker.host on a Docker host of GET /api/v1/config/docker_hosts); without an id a new one gets one from its name"`
+		Monitor   map[string]any `json:"monitor" jsonschema:"the whole monitor: type, target, name, interval, retries, locations, tags, settings of its type (http, browser, tcp, ping, dns, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap; http also takes proxy_url, proxy_auth, tls_config and oauth2 with the Blackbox Exporter's fields, and ntlm (username, password_file, domain, workstation); passwords, keys and client secrets only as *_file, a file name in the probes' secrets directory; a docker monitor's target is a container's name, checked on each of its locations' own hosts, or with docker.host on a Docker host of GET /api/v1/config/docker_hosts; a tailscale monitor's target is a tailnet node, pinged from locations whose hosts are in the tailnet); without an id a new one gets one from its name"`
 		IfVersion int64          `json:"if_version,omitempty" jsonschema:"the version you last saw (list_monitors returns it): refused with config.conflict when a later one is in force"`
 		Note      string         `json:"note,omitempty" jsonschema:"why; kept with the change and shown in the alert chat"`
 	}

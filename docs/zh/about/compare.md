@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9d5877d7
+sourceHash: sha256-7dfd1907
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 60 | 7 | 1 | 1 |
+| Uptime Kuma | 61 | 7 | 0 | 1 |
 | JumpServer | 43 | 3 | 4 | 11 |
 | Vaultwarden 和 Bitwarden | 47 | 7 | 5 | 2 |
 
@@ -53,7 +53,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | SNMP | 是 | 用 v1、v2c 或 v3 读取一个 OID（认证用 MD5、SHA-1 或 SHA-2，加密用 DES 或 AES-128），可对值设条件（[SNMP](../guide/monitoring.md#more-services)） |
 | 游戏服务器（Steam、GameDig） | 部分 | Minecraft（Java 版）和 Source 引擎的 A2S_INFO，显示在线人数；GameDig 支持数百种游戏（[游戏服务器](../guide/monitoring.md#more-services)） |
 | 真实浏览器（Chromium） | 是 | 每个检测地点配一个 Chromium，在检测点主机上或别处的浏览器服务里，用 DevTools 协议驱动：检测状态码、渲染后文字里的关键字和加载时间，并把浏览器所见的截图作为证据，显示在监控页面、告警证据和 `get_monitor` 里（[真实浏览器里的页面](../guide/monitoring.md#browser)） |
-| Tailscale Ping | 否 | |
+| Tailscale Ping | 是 | 从主机加入了 tailnet 的每个检测点，通过它自己的 Tailscale（`tailscaled` 的本地 API，或 `tailscale` 命令）发出，带延迟，并注明路径是直连还是经 DERP 中继（[Tailscale ping](../guide/monitoring.md#tailscale)） |
 
 Beacon 另外还能检测容器镜像仓库、Git 仓库和域名注册的到期时间（[盯住会到期的东西](../guide/heartbeats.md#watch-things-that-expire)）。
 
@@ -380,7 +380,6 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 **监控，对比 Uptime Kuma：**
 
 - 部分：JSON 查询（点分路径，不是 JSONata）；gRPC（只调用健康检查服务）；Kafka（不能用 AWS IAM 登录）；游戏服务器（只有 Minecraft 和 Source 引擎）；通知服务（58 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
-- 否：Tailscale 监控。
 
 **跳板机，对比 JumpServer：**
 
@@ -400,6 +399,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | --- | --- | --- |
 | 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance`、`TestClearStats` |
 | Docker 主机 | `internal/catalog`（`docker.go`）、`internal/monitor`（`docker.go`）、`internal/probe`（`docker.go`） | `TestDockerHost`（用 TLS 和客户端证书、通过 TCP 访问的假 Engine）、`TestDockerHosts` |
+| Tailscale ping | `internal/probe`（`tailscale.go`）、`internal/monitor`（`tailscale.go`） | `TestTailscale`（Unix 套接字上的假 `tailscaled` 本地 API）、`TestTailscaleCommand`（假的 `tailscale` 命令）、`TestTailscaleMonitor`、`TestTailscalePathInBeats` |
 | 真实浏览器里的页面 | `internal/probe`（`browser.go`、`cdp.go`）、`internal/wsconn`（`client.go`）、`internal/gateway`（`screenshots.go`）、`internal/bridge`（`screenshots.go`） | `TestBrowserChecks`、`TestBrowserWithChromium`（机器上有 Chromium 时）、`TestScreenshots`、`TestScreenshotEvidence`、`TestMonitorScreenshotTool` |
 | 通知渠道 | `internal/channels`、`internal/telegram`、`internal/slack`、`internal/bridge`（`chat_actions.go`） | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery`、`TestTelegramPressAcknowledgesForThePersonOnCall`、`TestTelegramWebhookIsReportedNotRemoved`、`TestSlackPressOverSocketMode`、`TestOnlyTheLeaderReceivesPresses`、`TestChatActionAcknowledgesForThePersonOnCall` |
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |

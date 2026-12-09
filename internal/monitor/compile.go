@@ -270,6 +270,8 @@ func (m *Monitor) moduleWith(dockerHosts map[string]probe.DockerModule) (*probe.
 		}
 	case TypeBrowser:
 		m.browserModule(mod)
+	case TypeTailscale:
+		// nothing more: the target names the node, and each probe's host its Tailscale
 	default:
 		if !m.moduleFifth(mod, ip) {
 			return nil, fmt.Errorf("a %s monitor is not probed", m.Type)

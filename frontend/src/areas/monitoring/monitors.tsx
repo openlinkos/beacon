@@ -353,6 +353,7 @@ function beatTip(t: (s: string, v?: Record<string, string | number>) => string, 
   if (b.reason) parts.push(reasonText(t, b.reason))
   if (b.message) parts.push(b.message)
   if (b.players) parts.push(t('{online} of {max} players', { online: format.number(b.players.online), max: format.number(b.players.max) }))
+  if (b.path) parts.push(b.path === 'direct' ? t('direct') : t('relayed'))
   return parts.join(' · ')
 }
 

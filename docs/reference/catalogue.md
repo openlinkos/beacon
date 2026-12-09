@@ -52,7 +52,7 @@ locations:
 monitors:
   - id: shop                    # lower-case letters, digits, dots, underscores and dashes
     name: Shop
-    type: http                  # http, tcp, ping, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap or group
+    type: http                  # http, browser, tcp, ping, tailscale, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap or group
     target: https://shop.example.com/healthz
     interval: 60                # seconds between checks
     retries: 2                  # failed checks in a row before a location fails it
@@ -72,8 +72,8 @@ tags:
 | --- | --- | --- |
 | `id` | string | Lower-case letters, digits, dots, underscores and dashes, at most 63 characters; unique. Made from the name when left out. The `service` label of the monitor's results and alerts |
 | `name`, `description` | string | What people read; at most 150 and 2000 characters |
-| `type` | string | Required: `http`, `tcp`, `ping`, `dns`, `push`, `postgres`, `mysql`, `sqlserver`, `mongodb`, `redis`, `mqtt`, `rabbitmq`, `kafka`, `smtp`, `grpc`, `docker`, `snmp`, `radius`, `game`, `registry`, `git`, `rdap` or `group` |
-| `target` | string | An `http` or `https` URL (`http`, `registry`, `git`; `rabbitmq`: the first node's management URL), `host:port` (`tcp`, `grpc`), a host (`ping`), a name (`dns`), a host or `host:port` (`postgres`, `mysql`, `sqlserver`, `mongodb`, `redis`, `mqtt`, `kafka`, `smtp`, `snmp`, `radius`, `game`; each has its usual port), a container's name or id (`docker`) or a domain (`rdap`); none for `push` and `group` |
+| `type` | string | Required: `http`, `browser`, `tcp`, `ping`, `tailscale`, `dns`, `push`, `postgres`, `mysql`, `sqlserver`, `mongodb`, `redis`, `mqtt`, `rabbitmq`, `kafka`, `smtp`, `grpc`, `docker`, `snmp`, `radius`, `game`, `registry`, `git`, `rdap` or `group` |
+| `target` | string | An `http` or `https` URL (`http`, `browser`, `registry`, `git`; `rabbitmq`: the first node's management URL), `host:port` (`tcp`, `grpc`), a host (`ping`), a tailnet node's address, MagicDNS name or host name (`tailscale`), a name (`dns`), a host or `host:port` (`postgres`, `mysql`, `sqlserver`, `mongodb`, `redis`, `mqtt`, `kafka`, `smtp`, `snmp`, `radius`, `game`; each has its usual port), a container's name or id (`docker`) or a domain (`rdap`); none for `push` and `group` |
 | `parent` | string | The `group` monitor it belongs to; groups may not loop |
 | `interval` | seconds | 60 by default; at least 20, at most a day (a `push` monitor's, 31 days) |
 | `timeout` | seconds | 20 by default, shorter than the interval, at most 120 |
@@ -164,7 +164,7 @@ A monitor that names a Docker host compiles to a module of probe protocol 7 with
 
 Results use the Blackbox Exporter's metric names (`probe_success`, `probe_duration_seconds`, `probe_http_status_code`, `probe_ssl_earliest_cert_expiry`). Two more say why a check failed (`probe_failure_info{reason}`) and how many tries it took (`beacon_probe_attempts`). The reasons are in [Why a check failed](../guide/monitoring.md#reasons).
 
-A `grpc` check also gives `probe_grpc_status_code` and `probe_grpc_healthcheck_response{serving_status}`, as the Blackbox Exporter does, and a `docker` check `probe_docker_container_state{state}`. An `snmp` check whose value is a number gives it as `probe_snmp_value`, and a `game` check gives `probe_game_players` and `probe_game_max_players`.
+A `grpc` check also gives `probe_grpc_status_code` and `probe_grpc_healthcheck_response{serving_status}`, as the Blackbox Exporter does, and a `docker` check `probe_docker_container_state{state}`. An `snmp` check whose value is a number gives it as `probe_snmp_value`, a `game` check gives `probe_game_players` and `probe_game_max_players`, and a `tailscale` check `probe_tailscale_latency_seconds` and `probe_tailscale_direct` (1 for a direct path, 0 for one relayed through DERP).
 
 `password_file`, `bearer_token_file` and the other `*_file` fields (an HTTP module's `tls_config` `ca_file`, `cert_file` and `key_file`, `oauth2` `client_secret_file`, and a Docker host's `ca_file`, `cert_file` and `key_file`) name a file in the probe's secrets directory: a name such as `git-password`, never a path. The directory is `/etc/beacon-probe/secrets`, unless `beacon-probe` is started with `-secrets-dir`. A value with a path separator or `..`, an absolute path, or a control character is refused (`config.invalid`). So `config:write` cannot have a probe read any file on its machine. A probe handed such a module by an older Beacon refuses each probe that would read it, and reads nothing.
 

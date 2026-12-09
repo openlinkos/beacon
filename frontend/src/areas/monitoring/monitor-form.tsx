@@ -21,7 +21,7 @@ import type {
 type Channel = { id: string; name: string; type: string; default: boolean; disabled: boolean }
 
 const typeIcons: Record<MonitorType, string> = {
-  http: 'globe', browser: 'monitor', tcp: 'plug', ping: 'radio', dns: 'search', push: 'upload', postgres: 'database', mysql: 'cylinder', sqlserver: 'server',
+  http: 'globe', browser: 'monitor', tcp: 'plug', ping: 'radio', tailscale: 'radar', dns: 'search', push: 'upload', postgres: 'database', mysql: 'cylinder', sqlserver: 'server',
   mongodb: 'leaf', redis: 'database-zap', mqtt: 'radio-tower', rabbitmq: 'inbox', kafka: 'workflow', smtp: 'mail', grpc: 'heart-pulse',
   docker: 'container', snmp: 'network', radius: 'key-round', game: 'gamepad', registry: 'layers', git: 'git-commit', rdap: 'calendar-clock',
   group: 'group',
@@ -32,6 +32,7 @@ const targetHelp: Partial<Record<MonitorType, string>> = {
   browser: 'https://shop.example.com/',
   tcp: 'example.com:443',
   ping: 'example.com',
+  tailscale: 'nas',
   dns: 'example.com',
   postgres: 'db.example.com',
   mysql: 'db.example.com',
@@ -204,6 +205,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             htmlFor="mon-target"
             help={isService(m.type) ? t('Port {port} when left out.', { port: servicePort(m) ?? '' })
               : m.type === 'docker' ? t('Its name or ID, as docker ps shows it.')
+              : m.type === 'tailscale' ? t('Its Tailscale address, MagicDNS name or host name, as tailscale status shows it.')
               : m.type === 'rabbitmq' ? t('The first node’s management API, which the management plugin serves on port 15672.')
               : m.type === 'game' ? (m.game?.protocol === 'source' ? t('Port {port} when left out.', { port: 27015 })
                 : t('Port 25565, or the name’s SRV record, when left out.'))
@@ -244,6 +246,12 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
           <Field label={t('Packets')} htmlFor="mon-packets">
             <input id="mon-packets" type="number" min={1} max={10} value={m.ping?.packets ?? ''} placeholder="3" onChange={e => set('ping', clean({ packets: num(e.target.value) }))} />
           </Field>
+        </Section>
+      )}
+      {m.type === 'tailscale' && (
+        <Section title={t(typeWords.tailscale)}>
+          <p className="muted-text">{t('Each location you choose below pings the node through the Tailscale on its own host, as tailscale ping does: up on a pong. The response time is the pong’s, and each check says whether the path was direct or relayed through DERP.')}</p>
+          <p className="muted-text">{t('The probe asks tailscaled’s local API on its socket, which any local user may use, or else runs the tailscale command; it needs no key of its own.')}</p>
         </Section>
       )}
       {m.type === 'dns' && (
@@ -353,7 +361,9 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             ? t('Choose at least one location: those whose hosts run the container.')
             : m.type === 'browser'
               ? t('Choose at least one location: those whose probes were given a browser. A probe without one fails the check with the reason browser.')
-              : t('Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree, or when the only one reporting fails it.')}</p>
+              : m.type === 'tailscale'
+                ? t('Choose at least one location: those whose hosts are in the tailnet. A probe without Tailscale fails the check with the reason tailscale.')
+                : t('Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree, or when the only one reporting fails it.')}</p>
           <div className="mon-checks">
             {locations.map(l => (
               <Check
@@ -366,7 +376,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             ))}
             {locations.length === 0 && <p className="muted-text">{t('No probe location is registered yet.')}</p>}
           </div>
-          {(m.type !== 'docker' || !!m.docker?.host) && m.type !== 'dns' && m.type !== 'browser' && (
+          {(m.type !== 'docker' || !!m.docker?.host) && m.type !== 'dns' && m.type !== 'browser' && m.type !== 'tailscale' && (
             <Field label={t('IP version')} htmlFor="mon-ip" help={t('Which addresses of the target the probes connect to.')}>
               <select id="mon-ip" value={m.ip_version ?? ''} onChange={e => set('ip_version', e.target.value || undefined)}>
                 <option value="">{t('IPv4, or IPv6 when there is no IPv4 address')}</option>
@@ -1225,6 +1235,7 @@ function targetLabel(t: (s: string) => string, type: MonitorType): string {
     case 'docker': return t('Container')
     case 'tcp': case 'grpc': case 'game': return t('Host and port')
     case 'ping': case 'dns': return t('Host name')
+    case 'tailscale': return t('Node')
   }
   return isService(type) ? t('Host and port') : t('URL')
 }
@@ -1296,6 +1307,6 @@ function tidy(m: Monitor): Monitor {
     if (k !== m.type) delete out[k]
   }
   if (m.type === 'push' || m.type === 'group') delete out.target
-  if (m.type === 'push' || m.type === 'group' || (m.type === 'docker' && !m.docker?.host) || m.type === 'dns' || m.type === 'browser') delete out.ip_version
+  if (m.type === 'push' || m.type === 'group' || (m.type === 'docker' && !m.docker?.host) || m.type === 'dns' || m.type === 'browser' || m.type === 'tailscale') delete out.ip_version
   return out
 }

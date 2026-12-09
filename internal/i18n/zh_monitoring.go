@@ -976,6 +976,16 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"http://, https://, socks5:// or socks5h://, without a user or password. The probes go straight to the target when left empty.": "http://、https://、socks5:// 或 socks5h://，不含用户名和密码。留空时检测点直接访问目标。",
 	"When the proxy asks the probes to sign in.":                                                                                    "代理要求检测点登录时填写。",
 
+	// Tailscale pings.
+	"Tailscale ping":            "Tailscale ping",
+	"No Tailscale at the probe": "检测点没有 Tailscale",
+	"direct":                    "直连",
+	"relayed":                   "经中继",
+	"Its Tailscale address, MagicDNS name or host name, as tailscale status shows it.": "它的 Tailscale 地址、MagicDNS 名称或主机名，与 tailscale status 显示的一致。",
+	"Each location you choose below pings the node through the Tailscale on its own host, as tailscale ping does: up on a pong. The response time is the pong’s, and each check says whether the path was direct or relayed through DERP.": "下面选择的每个检测点都会像 tailscale ping 一样，通过自己主机上的 Tailscale 去 ping 这个节点：收到 pong 即为正常。响应时间就是 pong 的往返时间，每次检测都会注明路径是直连还是经 DERP 中继。",
+	"The probe asks tailscaled’s local API on its socket, which any local user may use, or else runs the tailscale command; it needs no key of its own.":                                                                                   "检测点通过套接字询问 tailscaled 的本地 API（任何本地用户都可以用），没有套接字时改为运行 tailscale 命令；它不需要自己的密钥。",
+	"Choose at least one location: those whose hosts are in the tailnet. A probe without Tailscale fails the check with the reason tailscale.":                                                                                             "至少选择一个检测点：所在主机加入了这个 tailnet 的检测点。没有 Tailscale 的检测点会以 tailscale 为原因判定检测失败。",
+
 	// Browser monitors and what their browsers saw.
 	"Browser (Chromium)":      "浏览器（Chromium）",
 	"No browser at the probe": "检测点没有浏览器",

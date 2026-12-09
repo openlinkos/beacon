@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a55af880
+sourceHash: sha256-b924783b
 ---
 
 # 目录文件格式 {#the-catalogue}
@@ -56,7 +56,7 @@ locations:
 monitors:
   - id: shop                    # 小写字母、数字、点、下划线和连字符
     name: Shop
-    type: http                  # http、tcp、ping、dns、push、postgres、mysql、sqlserver、mongodb、redis、mqtt、rabbitmq、kafka、smtp、grpc、docker、snmp、radius、game、registry、git、rdap 或 group
+    type: http                  # http、browser、tcp、ping、tailscale、dns、push、postgres、mysql、sqlserver、mongodb、redis、mqtt、rabbitmq、kafka、smtp、grpc、docker、snmp、radius、game、registry、git、rdap 或 group
     target: https://shop.example.com/healthz
     interval: 60                # 两次检测之间的秒数
     retries: 2                  # 连续失败多少次后，一个检测点才判定失败
@@ -76,8 +76,8 @@ tags:
 | --- | --- | --- |
 | `id` | 字符串 | 小写字母、数字、点、下划线和连字符，至多 63 字符；不得重复。不写时用名字生成。是监控的结果和告警的 `service` 标签 |
 | `name`、`description` | 字符串 | 给人读的；至多 150 和 2000 字符 |
-| `type` | 字符串 | 必填：`http`、`tcp`、`ping`、`dns`、`push`、`postgres`、`mysql`、`sqlserver`、`mongodb`、`redis`、`mqtt`、`rabbitmq`、`kafka`、`smtp`、`grpc`、`docker`、`snmp`、`radius`、`game`、`registry`、`git`、`rdap` 或 `group` |
-| `target` | 字符串 | `http` 或 `https` URL（`http`、`registry`、`git`；`rabbitmq` 为第一个节点的管理 URL）、`host:port`（`tcp`、`grpc`）、主机（`ping`）、名字（`dns`）、主机或 `host:port`（`postgres`、`mysql`、`sqlserver`、`mongodb`、`redis`、`mqtt`、`kafka`、`smtp`、`snmp`、`radius`、`game`；各有默认端口）、容器的名称或 ID（`docker`）或域名（`rdap`）；`push` 和 `group` 没有 |
+| `type` | 字符串 | 必填：`http`、`browser`、`tcp`、`ping`、`tailscale`、`dns`、`push`、`postgres`、`mysql`、`sqlserver`、`mongodb`、`redis`、`mqtt`、`rabbitmq`、`kafka`、`smtp`、`grpc`、`docker`、`snmp`、`radius`、`game`、`registry`、`git`、`rdap` 或 `group` |
+| `target` | 字符串 | `http` 或 `https` URL（`http`、`browser`、`registry`、`git`；`rabbitmq` 为第一个节点的管理 URL）、`host:port`（`tcp`、`grpc`）、主机（`ping`）、tailnet 节点的地址、MagicDNS 名称或主机名（`tailscale`）、名字（`dns`）、主机或 `host:port`（`postgres`、`mysql`、`sqlserver`、`mongodb`、`redis`、`mqtt`、`kafka`、`smtp`、`snmp`、`radius`、`game`；各有默认端口）、容器的名称或 ID（`docker`）或域名（`rdap`）；`push` 和 `group` 没有 |
 | `parent` | 字符串 | 它所属的 `group` 监控；分组不能成环 |
 | `interval` | 秒 | 默认 60；至少 20，至多一天（`push` 监控至多 31 天） |
 | `timeout` | 秒 | 默认 20，短于间隔，至多 120 |
@@ -168,7 +168,7 @@ docker_hosts:
 
 结果沿用 Blackbox Exporter 的指标名（`probe_success`、`probe_duration_seconds`、`probe_http_status_code`、`probe_ssl_earliest_cert_expiry`）。另有两个说明检测为什么失败（`probe_failure_info{reason}`）和试了几次（`beacon_probe_attempts`）。原因见[检测为什么失败](../guide/monitoring.md#reasons)。
 
-`grpc` 检测还给出 `probe_grpc_status_code` 和 `probe_grpc_healthcheck_response{serving_status}`，和 Blackbox Exporter 一样；`docker` 检测给出 `probe_docker_container_state{state}`。`snmp` 检测的值是数字时给出 `probe_snmp_value`；`game` 检测给出 `probe_game_players` 和 `probe_game_max_players`。
+`grpc` 检测还给出 `probe_grpc_status_code` 和 `probe_grpc_healthcheck_response{serving_status}`，和 Blackbox Exporter 一样；`docker` 检测给出 `probe_docker_container_state{state}`。`snmp` 检测的值是数字时给出 `probe_snmp_value`；`game` 检测给出 `probe_game_players` 和 `probe_game_max_players`；`tailscale` 检测给出 `probe_tailscale_latency_seconds` 和 `probe_tailscale_direct`（直连为 1，经 DERP 中继为 0）。
 
 `password_file`、`bearer_token_file` 和其他 `*_file` 字段（HTTP 模块 `tls_config` 的 `ca_file`、`cert_file`、`key_file`，`oauth2` 的 `client_secret_file`，以及 Docker 主机的 `ca_file`、`cert_file`、`key_file`）写的是检测程序密钥目录里的文件名，比如 `git-password`，绝不是路径。目录是 `/etc/beacon-probe/secrets`，除非 `beacon-probe` 启动时带了 `-secrets-dir`。带路径分隔符或 `..`、绝对路径、控制字符的值会被拒绝（`config.invalid`）。所以有 `config:write` 也无法让检测点读取它机器上的任意文件。旧版 Beacon 交给检测点这样的模块时，检测点拒绝每一次要读它的检测，什么都不读。
 

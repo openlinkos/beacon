@@ -7,7 +7,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { Tag } from '../../ui'
 import type { BeatStatus, Tone } from '../../ui'
 
-export type MonitorType = 'http' | 'browser' | 'tcp' | 'ping' | 'dns' | 'push' | 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt'
+export type MonitorType = 'http' | 'browser' | 'tcp' | 'ping' | 'tailscale' | 'dns' | 'push' | 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt'
   | 'rabbitmq' | 'kafka' | 'smtp' | 'grpc' | 'docker' | 'snmp' | 'radius' | 'game' | 'registry' | 'git' | 'rdap' | 'group'
 
 // A browser monitor loads its page in the Chromium each probe was given: the statuses that pass, a
@@ -203,7 +203,7 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
 }
 
 export type Beat = {
-  at: string; status: string; ok: boolean; location?: string; latency_ms?: number; reason?: string; message?: string; players?: { online: number; max: number }
+  at: string; status: string; ok: boolean; location?: string; latency_ms?: number; reason?: string; message?: string; players?: { online: number; max: number }; path?: 'direct' | 'relayed'
 }
 
 type MonitorState = {
@@ -361,6 +361,7 @@ export const typeWords: Record<MonitorType, string> = {
   browser: msg('Browser (Chromium)'),
   tcp: msg('TCP port'),
   ping: msg('Ping'),
+  tailscale: msg('Tailscale ping'),
   dns: msg('DNS'),
   push: msg('Push'),
   postgres: msg('PostgreSQL'),
@@ -421,6 +422,7 @@ const reasonWords: Record<string, string> = {
   no_such_object: msg('No such OID'),
   value: msg('Value did not match'),
   browser: msg('No browser at the probe'),
+  tailscale: msg('No Tailscale at the probe'),
 }
 
 // reasonText says a reason in words; a gRPC status's (grpc_unavailable) names the status.
