@@ -3,6 +3,7 @@ package vault
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"maps"
 	"os"
 	"path"
@@ -48,7 +49,7 @@ func parseBitwardenImport(content, password string) ([]importRecord, []ImportPro
 	if data == nil {
 		return nil, nil, inputErr("the zip file is not Bitwarden's export with attachments: it holds no data.json")
 	}
-	raw, err := readZipped(data)
+	raw, err := readZipped(data, MaxImport)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -158,9 +159,13 @@ func attachZipped(recs []importRecord, root string, files []*zip.File, read int)
 				problems = append(problems, ImportProblem{Name: f.Name, Message: "an attachment was left out: an item has at most 100 attachments"})
 				continue
 			}
-			b, err := readZipped(f)
-			if err == nil && read+len(b) > 2*MaxImport {
-				err = errZipTooBig
+			// What is unpacked stays within what an import reads, however many files the zip holds.
+			var b []byte
+			err = errZipTooBig
+			if limit := min(MaxImport, 2*MaxImport-read); limit > 0 {
+				if b, err = readZipped(f, limit); errors.Is(err, errZipTooBig) {
+					read += limit // what was unpacked of it counts
+				}
 			}
 			if err != nil {
 				problems = append(problems, ImportProblem{Name: f.Name, Message: "an attachment was left out: " + err.Error()})

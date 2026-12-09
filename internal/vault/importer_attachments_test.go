@@ -134,3 +134,27 @@ func attachmentFiles(t *testing.T, e *env) []string {
 	})
 	return out
 }
+
+// TestImportBitwardenZipUnpacksWithinLimit: however many files a zip holds, no more of it is unpacked
+// than an import reads, and the files beyond that are left out as problems.
+func TestImportBitwardenZipUnpacksWithinLimit(t *testing.T) {
+	big := strings.Repeat("\x00", MaxImport/2+1)
+	files := map[string]string{
+		"data.json": `{"encrypted":false,"folders":[],"items":[{"id":"b1","type":2,"name":"Big","secureNote":{"type":0}}]}`,
+	}
+	for _, n := range []string{"1", "2", "3", "4", "5"} {
+		files["attachments/Big/"+n+".bin"] = big
+	}
+	recs, problems, err := parseImport(ImportInput{Format: FormatBitwardenJSON, Content: zipOf(t, files)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 1 || len(recs[0].files) != 3 || len(problems) != 2 {
+		t.Fatalf("files %d, problems %+v", len(recs[0].files), problems)
+	}
+	for _, p := range problems {
+		if !strings.Contains(p.Message, "holds more than the vault imports at once") {
+			t.Fatalf("problem: %+v", p)
+		}
+	}
+}
