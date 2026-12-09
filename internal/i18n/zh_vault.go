@@ -694,6 +694,9 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Myki (CSV)":                                                "Myki（CSV）",
 	"Buttercup (CSV)":                                           "Buttercup（CSV）",
 	"Padlock (CSV)":                                             "Padlock（CSV）",
+	"Psono (JSON)":                                              "Psono（JSON）",
+	"Password Boss (JSON)":                                      "Password Boss（JSON）",
+	"Kaspersky Password Manager (TXT)":                          "卡巴斯基密码管理器（TXT）",
 
 	// forwarded email aliases in the username generator
 	"Forwarded email alias": "转发邮箱别名",

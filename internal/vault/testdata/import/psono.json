@@ -1,0 +1,88 @@
+{
+  "folders": [
+    {
+      "name": "Email",
+      "items": [
+        {
+          "type": "website_password",
+          "name": "Example Mail",
+          "autosubmit": true,
+          "urlfilter": "mail.example.com",
+          "website_password_title": "Example Mail",
+          "website_password_url": "https://mail.example.com",
+          "website_password_username": "alice@example.com",
+          "website_password_password": "Mail-pass-1",
+          "website_password_notes": "Recovery codes in the safe",
+          "website_password_auto_submit": true,
+          "website_password_url_filter": "mail.example.com",
+          "create_date": "2025-12-01T10:00:00.000000Z",
+          "write_date": "2025-12-01T10:00:00.000000Z",
+          "callback_url": "",
+          "callback_user": "",
+          "callback_pass": ""
+        }
+      ],
+      "folders": [
+        {
+          "name": "Work",
+          "items": [
+            {
+              "type": "application_password",
+              "name": "Example VPN",
+              "application_password_title": "Example VPN",
+              "application_password_username": "alice",
+              "application_password_password": "Vpn-pass-6",
+              "application_password_notes": "",
+              "create_date": "2025-12-01T10:01:00.000000Z",
+              "write_date": "2025-12-01T10:01:00.000000Z"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "items": [
+    {
+      "type": "totp",
+      "name": "Example Shop 2FA",
+      "totp_title": "Example Shop 2FA",
+      "totp_period": 60,
+      "totp_algorithm": "SHA256",
+      "totp_digits": 8,
+      "totp_code": "JBSWY3DPEHPK3PXP",
+      "totp_notes": "Backup codes in the safe"
+    },
+    {
+      "type": "note",
+      "name": "Office door",
+      "note_title": "Office door",
+      "note_notes": "Door code 4512"
+    },
+    {
+      "type": "environment_variables",
+      "name": "Deploy settings",
+      "environment_variables_title": "Deploy settings",
+      "environment_variables_variables": [
+        {"key": "REGION", "value": "eu-west"},
+        {"key": "API_SECRET", "value": "Api-secret-8"}
+      ],
+      "environment_variables_notes": "For the staging deploy"
+    },
+    {
+      "type": "mail_gpg_own_key",
+      "name": "Mail key",
+      "mail_gpg_own_key_title": "Mail key",
+      "mail_gpg_own_key_email": "alice@example.com",
+      "mail_gpg_own_key_name": "Alice Example",
+      "mail_gpg_own_key_public": "-----BEGIN PGP PUBLIC KEY BLOCK-----\nexample\n-----END PGP PUBLIC KEY BLOCK-----",
+      "mail_gpg_own_key_private": "-----BEGIN PGP PRIVATE KEY BLOCK-----\nexample\n-----END PGP PRIVATE KEY BLOCK-----"
+    },
+    {
+      "type": "bookmark",
+      "name": "Example Docs",
+      "bookmark_title": "Example Docs",
+      "bookmark_url": "https://docs.example.com",
+      "bookmark_notes": ""
+    }
+  ]
+}
