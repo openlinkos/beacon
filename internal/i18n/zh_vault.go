@@ -669,7 +669,8 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"A linked field's name is the page's field, by its id, name, label or placeholder; the browser extension fills the login's username or password there.": "关联字段的名称是网页上的字段，按其 id、name、标签或占位文字匹配；浏览器扩展会在那里填入此登录的用户名或密码。",
 
 	// more import formats
-	"KeePassXC (CSV)":                                           "KeePassXC（CSV）",
+	"KeePassXC and KeePassX (CSV)":                              "KeePassXC 和 KeePassX（CSV）",
+	"KeePass 1.x (XML)":                                         "KeePass 1.x（XML）",
 	"LastPass (CSV)":                                            "LastPass（CSV）",
 	"Apple Passwords and Safari (CSV)":                          "Apple 密码和 Safari（CSV）",
 	"Dashlane (CSV: the zip, or one of its files)":              "Dashlane（CSV：整个 zip，或其中一个文件）",
