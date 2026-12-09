@@ -141,7 +141,13 @@ export type Monitor = {
 }
 
 // gameWords name the game query protocols.
-export const gameWords: Record<string, string> = { minecraft: msg('Minecraft (Java edition)'), source: msg('Source engine (A2S_INFO)') }
+export const gameWords: Record<string, string> = {
+  minecraft: msg('Minecraft (Java edition)'), bedrock: msg('Minecraft (Bedrock edition)'), source: msg('Source engine (A2S_INFO)'),
+  quake3: msg('id Tech 3 (Quake III, Call of Duty, Urban Terror)'), fivem: msg('FiveM and RedM'),
+}
+
+// gamePorts are the ports a game monitor's probe uses when the target names none.
+export const gamePorts: Record<string, number> = { source: 27015, bedrock: 19132, quake3: 27960, fivem: 30120 }
 
 // serviceSummary says, in a few words, how a service, gRPC or Docker monitor checks: over TLS, as whom,
 // what it wants.

@@ -53,7 +53,7 @@ const (
 	TypeKafka     = "kafka"     // Kafka brokers answer (the topic has leaders; a record is written)
 	TypeSNMP      = "snmp"      // an SNMP agent gives an OID's value (that meets a condition)
 	TypeRADIUS    = "radius"    // a RADIUS server accepts a sign-in
-	TypeGame      = "game"      // a game server (Minecraft, Source engine) answers its status query
+	TypeGame      = "game"      // a game server (Minecraft, Source engine, id Tech 3, FiveM) answers its status query
 )
 
 // Types lists the types of monitor, in the order the console offers them.

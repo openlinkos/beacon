@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-16a898aa
+sourceHash: sha256-01b29259
 ---
 
 # 检测一个服务
@@ -69,7 +69,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `docker` | 容器的名称或 ID | 容器正在运行（在检测它的每个检测点自己的主机上，或在指定的 Docker 主机上）；容器配置了健康检查时，还要是健康的 | `docker`：`host`，一台 [Docker 主机](#docker-hosts)；不指定时，`locations` 写运行该容器的主机上的检测点（[Docker 容器](#docker)） |
 | `snmp` | 主机，或 `host:port`（默认 UDP 161） | 代理给出该 OID 的值；设置了条件时，值要满足条件 | `snmp`：`version`（`1`，默认 `2c`，或 `3`）、`community_file`（v1 和 v2c；不给时用 `public`）、`oid`、`operator`（同 `json_query`）和 `expected`；v3 还有 `username`、`auth_protocol` 和 `auth_password_file`、`priv_protocol` 和 `priv_password_file`、`context_name`（[SNMP](#more-services)） |
 | `radius` | 主机，或 `host:port`（默认 UDP 1812） | 服务器对 Access-Request 回答 Access-Accept | `radius`：`username`、`password_file`、`secret_file`（共享密钥）、`nas_identifier`（默认 `beacon-probe`）、`called_station_id`、`calling_station_id`（[RADIUS](#more-services)） |
-| `game` | 主机，或 `host:port` | 游戏服务器应答状态查询；每次检测都显示在线人数和人数上限 | `game`：`protocol`，`minecraft`（Java 版，默认 TCP 25565 或该域名的 SRV 记录）或 `source`（Source 引擎的 A2S_INFO，默认 UDP 27015）（[游戏服务器](#more-services)） |
+| `game` | 主机，或 `host:port` | 游戏服务器应答状态查询；每次检测都显示在线人数和人数上限 | `game`：`protocol`：`minecraft`（Java 版，默认 TCP 25565 或该域名的 SRV 记录）、`bedrock`（Minecraft 基岩版，UDP 19132）、`source`（Source 引擎的 A2S_INFO，UDP 27015）、`quake3`（id Tech 3 的 `getstatus`，UDP 27960）或 `fivem`（FiveM 和 RedM，TCP 30120 上的 HTTP）（[游戏服务器](#more-services)） |
 | `registry` | 镜像仓库的 `https` URL | 仓库能给出镜像的 manifest | `registry`：`repository`、`reference`、`username`、`password_file` |
 | `git` | 仓库的 `https` URL | 仓库返回它的 refs | `git`：`username`、`password_file` |
 | `rdap` | 域名 | 域名已注册；读出它的到期时间 | `rdap`：`server`（默认 `https://rdap.org`） |
@@ -167,7 +167,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
   - 数字按数字显示（`TimeTicks` 以百分之一秒为单位），文本按文本显示，其他字节用十六进制显示。数字还会记为 `probe_snmp_value`，可以画图或写规则。
 - **RADIUS** 发送 Access-Request，带上密码（PAP，按 RFC 2865 隐藏）、Message-Authenticator，以及设置了的 `called_station_id` 和 `calling_station_id`，要求返回 Access-Accept。服务器必须把每个检测点的地址登记为客户端，使用 `secret_file` 里的密钥。
   - Access-Reject，或用别的密钥签名的回答，以 `auth` 失败；Access-Challenge（服务器要的不止密码）以 `banner` 失败。密钥错误也可能表现为 `timeout`。
-- **游戏服务器**按游戏自己的服务器列表那样查询：`minecraft`（Java 版的服务器列表查询）或 `source`（A2S_INFO，Counter-Strike、Team Fortress 2、Garry’s Mod、Rust 等众多游戏都会应答）。每次检测都显示在线人数和人数上限，并记为 `probe_game_players` 和 `probe_game_max_players`。不支持 Minecraft 基岩版和其他游戏自己的协议。
+- **游戏服务器**按游戏自己的服务器列表那样查询：`minecraft`（Java 版的服务器列表查询）、`bedrock`（基岩版的 RakNet unconnected ping）、`source`（A2S_INFO，Counter-Strike、Team Fortress 2、Garry’s Mod、Rust 等众多游戏都会应答）、`quake3`（`getstatus`，Quake III Arena、OpenArena、Urban Terror、Wolfenstein: Enemy Territory、Call of Duty 1 到 4 等 id Tech 3 游戏都会应答）或 `fivem`（FiveM 或 RedM 服务器的 `/info.json` 和 `/players.json`）。每次检测都显示在线人数和人数上限，并记为 `probe_game_players` 和 `probe_game_max_players`；不公开玩家列表的 FiveM 服务器算正常，只是不显示人数。不支持其他游戏自己的协议。`bedrock`、`quake3` 和 `fivem` 需要探测协议 7（[从哪里检测](#targets)）。
 
 ### Docker 容器 {#docker}
 
@@ -341,7 +341,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 | 4 | `grpc` 和 `docker` |
 | 5 | 使用代理、客户端证书、`ca_file` 或 `server_name`、OAuth 2 或 NTLM 的 HTTP；`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game`；设了 `topic` 的 MQTT；设了 `username`、`command` 或 `json_query` 的 MongoDB |
 | 6 | `browser` |
-| 7 | Docker 主机上的 `docker`；`tailscale` |
+| 7 | Docker 主机上的 `docker`；`tailscale`；`protocol` 为 `bedrock`、`quake3` 或 `fivem` 的 `game` |
 
 升级某个检测点上的 `beacon-probe`，它就会全部检测。
 

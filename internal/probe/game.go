@@ -17,7 +17,7 @@ import (
 
 // ---- game
 
-// Game servers, in the two query protocols most servers answer:
+// Game servers, in the query protocols most servers answer:
 //
 //   - minecraft, Minecraft Java edition's server list ping (the status a client shows in its server
 //     list): over TCP, a handshake asking for the status state, then a status request; the answer is
@@ -26,11 +26,19 @@ import (
 //   - source, the Source engine's A2S_INFO query (Counter-Strike, Team Fortress 2, Garry's Mod, Rust,
 //     ARK and the many servers that speak it): over UDP (27015 when the target names no port); a
 //     server that answers with a challenge is asked again with it, as the protocol has done since 2020.
+//   - bedrock (protocol 7), Minecraft Bedrock edition's server list: RakNet's unconnected ping over UDP
+//     (19132), answered by an unconnected pong whose server id holds the players.
+//   - quake3 (protocol 7), id Tech 3's getstatus (Quake III Arena, OpenArena, Urban Terror,
+//     Wolfenstein: Enemy Territory, Call of Duty 1 to 4, Jedi Academy and others): over UDP (27960); the
+//     answer lists the server's settings, sv_maxclients among them, and a line for each player.
+//   - fivem (protocol 7), a FiveM or RedM server's own HTTP endpoints on its game port (TCP 30120):
+//     /info.json for its settings (sv_maxClients), /players.json for the players.
 //
 // Up when the server answers with its status; the players are results (probe_game_players and
-// probe_game_max_players). Failures: dns, connect and timeout as for any connection (a Source server
-// that is down shows as a timeout, or as connect when its port is closed); protocol when what answers
-// does not speak the game's protocol.
+// probe_game_max_players), left out when the server does not say. Failures: dns, connect and timeout
+// as for any connection (a server on UDP that is down shows as a timeout, or as connect when its port
+// is closed); protocol when what answers does not speak the game's protocol; http_status when a FiveM
+// server's /info.json answers otherwise than 200.
 
 func (g *GameModule) check() error {
 	if g.Protocol != "" && !slices.Contains(GameProtocols, g.Protocol) {
@@ -39,9 +47,10 @@ func (g *GameModule) check() error {
 	return nil
 }
 
-// gameStatus is what a game server says of itself.
+// gameStatus is what a game server says of itself. noPlayers: it did not say how many play.
 type gameStatus struct {
 	players, maxPlayers int
+	noPlayers           bool
 }
 
 func (p *Prober) game(ctx context.Context, m GameModule, target string) Result {
@@ -52,11 +61,20 @@ func (p *Prober) game(ctx context.Context, m GameModule, target string) Result {
 		st, err = p.minecraft(ctx, m.IPConfig, target)
 	case "source":
 		st, err = p.source(ctx, m.IPConfig, target)
+	case "bedrock":
+		st, err = p.bedrock(ctx, m.IPConfig, target)
+	case "quake3":
+		st, err = p.quake3(ctx, m.IPConfig, target)
+	case "fivem":
+		st, err = p.fivem(ctx, m.IPConfig, target)
 	default:
 		err = configError("game.protocol %q", m.Protocol)
 	}
 	if err != nil {
 		return failed(ctx, Result{}, err)
+	}
+	if st.noPlayers {
+		return Result{Success: true}
 	}
 	return Result{Success: true, Samples: []Sample{
 		{Name: "probe_game_players", Value: float64(st.players)},

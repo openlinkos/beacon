@@ -20,12 +20,13 @@
 // options, 3 for the service probers, 4 for grpc and docker, 5 for HTTP through a proxy, with a client
 // certificate or a CA of its own, with OAuth 2 and with NTLM (transport.go, oauth2.go, ntlm.go), for a
 // MongoDB sign-in or command of its own, and for the rabbitmq, kafka, sqlserver, snmp, radius and game
-// probers, 6 for browser, 7 for a docker module that names a Docker Engine on TCP (DockerModule) and for
-// tailscale. The gateway hands it, and the targets that use it, only to a probe that asks with that
-// protocol or a later one (?protocol=7), so that an older probe, which refuses a module file with
-// fields it does not know or skips a module of a prober it does not know, keeps checking everything
-// else and reports no failure for what it cannot check. A probe of this version reads each module on
-// its own (ParseModulesLenient) and skips one it cannot read.
+// probers, 6 for browser, 7 for a docker module that names a Docker Engine on TCP (DockerModule), for
+// tailscale and for the game protocols bedrock, quake3 and fivem. The gateway hands it, and the targets
+// that use it, only to a probe that asks with that protocol or a later one (?protocol=7), so that an
+// older probe, which refuses a module file with fields it does not know or skips a module of a prober
+// (or a game protocol) it does not know, keeps checking everything else and reports no failure for what
+// it cannot check. A probe of this version reads each module on its own (ParseModulesLenient) and skips
+// one it cannot read.
 package probe
 
 import (
@@ -501,15 +502,20 @@ func (d *DockerModule) check() error {
 
 // GameModule asks a game server for its status in the game's own protocol: minecraft, Minecraft Java
 // edition's server list ping (TCP 25565 when the target names no port), or source, the Source engine's
-// A2S_INFO query (UDP 27015). Up when the server answers; the players online and the most it takes are
-// results (probe_game_players, probe_game_max_players).
+// A2S_INFO query (UDP 27015); from the seventh protocol also bedrock, Minecraft Bedrock edition's
+// unconnected ping (UDP 19132), quake3, id Tech 3's getstatus (UDP 27960), or fivem, a FiveM or RedM
+// server's info.json and players.json (HTTP on TCP 30120). Up when the server answers; the players
+// online and the most it takes are results (probe_game_players, probe_game_max_players).
 type GameModule struct {
 	IPConfig `yaml:",inline"`
 	Protocol string `yaml:"protocol,omitempty"`
 }
 
 // GameProtocols are the game query protocols a game probe speaks.
-var GameProtocols = []string{"minecraft", "source"}
+var GameProtocols = []string{"minecraft", "source", "bedrock", "quake3", "fivem"}
+
+// SeventhGameProtocols are the game query protocols of the seventh probe protocol.
+var SeventhGameProtocols = []string{"bedrock", "quake3", "fivem"}
 
 // BrowserModule loads the target, an http:// or https:// URL, in a real browser (browser.go) and
 // wants the main document's status to be one of ValidStatusCodes (any 2xx without them), the page to
@@ -588,11 +594,11 @@ func (d Duration) IsZero() bool { return d == 0 }
 // prober or a field added with ping and DNS, 3 for a service prober, 4 for grpc and docker, 5 for an
 // HTTP proxy, client certificate, CA, server name, OAuth 2 or NTLM, an MQTT topic, a MongoDB sign-in,
 // command or JSON query, and for the fifth protocol's probers, 6 for the browser prober, 7 for a Docker
-// Engine on TCP and the tailscale prober.
+// Engine on TCP, the tailscale prober and the game protocols bedrock, quake3 and fivem.
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
-	case m.Docker != (DockerModule{}), slices.Contains(SeventhProbers, m.Prober):
+	case m.Docker != (DockerModule{}), slices.Contains(SeventhProbers, m.Prober), slices.Contains(SeventhGameProtocols, m.Game.Protocol):
 		return 7
 	case slices.Contains(SixthProbers, m.Prober):
 		return 6
