@@ -159,10 +159,15 @@ func (r *importRecord) noteIfEmpty() {
 }
 
 // field adds a custom field; a value too long or of several lines goes to the notes instead, as
-// Bitwarden's importers put it.
+// Bitwarden's importers put it, except a hidden one, which stays a hidden field as long as a field's
+// value may be (5000 bytes), out of plain sight.
 func (r *importRecord) field(name, value string, hidden bool) {
 	name = strings.TrimSpace(name)
 	if strings.TrimSpace(value) == "" {
+		return
+	}
+	if hidden && utf8.RuneCountInString(name) <= 200 && textOK(value, 5000) {
+		r.secret(name, value) // a secret stays hidden, of as many lines as it has, rather than in the notes
 		return
 	}
 	if utf8.RuneCountInString(value) > 200 || strings.ContainsAny(strings.TrimSpace(value), "\r\n") || utf8.RuneCountInString(name) > 200 {
