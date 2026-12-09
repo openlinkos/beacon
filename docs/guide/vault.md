@@ -337,11 +337,14 @@ Name a teammate as a **trusted emergency contact**, who can reach your personal 
 
 **Import** reads these into your own vault or a collection you may edit:
 
-- Bitwarden JSON (unencrypted or password-protected) and CSV;
-- 1Password CSV, Chrome, Edge and other Chromium browsers' CSV, Firefox CSV and KeePass 2 XML;
+- Bitwarden JSON (unencrypted or password-protected), the zip Bitwarden exports with attachments, and CSV;
+- 1Password CSV, the CSV of Chrome, Edge and the other Chromium browsers (Brave, Opera, Vivaldi, Arc), Firefox CSV and KeePass 2 XML;
 - the other password managers' exports below.
 
-Before anything changes, a preview shows the items of each type, the folders, and which records it cannot read and why. Folders are made by name. Afterwards the page says what came in: items by type, where they went (**My vault** or the collection) and into which folders, with links.
+Before anything changes, a preview shows the items of each type, the attachments, the folders and collections, and which records it cannot read and why. Folders are made by name. Afterwards the page says what came in: items by type, where they went (**My vault** or the collection) and into which folders, with links.
+
+- **Attachments.** Bitwarden's zip (`bitwarden_json`, the zip as it is) holds `data.json` and, under `attachments/`, a folder of each item's files. Each file becomes an attachment of its item, encrypted as an upload is, within the same limits: the largest file, the vault's room and 100 an item. Bitwarden names each folder after its item, and a second item of the same name's with `_1`, counting only items that have files. So when several items share a name and not all of them have files, which folder is whose cannot be told: the preview lists those files as left out, with any file beyond the limits, and the rest comes in.
+- **1Password's vaults.** A 1PUX imported into a collection brings each 1Password vault into a collection nested under it, `Team/Private` under `Team`. A collection of that name you may edit is used; otherwise an owner makes it, with the members of the collection chosen, and it is recorded and echoed as making one is. If you may not make collections, the items of a vault without one go into the collection chosen. Into your own vault, the first tag is the folder.
 
 | From | The file | What comes in |
 | --- | --- | --- |
@@ -354,12 +357,32 @@ Before anything changes, a preview shows the items of each type, the folders, an
 | Proton Pass | JSON, unencrypted: the zip or its `data.json` (`protonpass_json`) | Logins with all their addresses, notes, cards, identities and SSH keys, with their extra fields; Wi-Fi networks and custom items as notes; each vault as a folder, pinned items as favourites. Nothing from Proton's trash; aliases stay in Proton Pass |
 | NordPass | CSV (`nordpass_csv`) | Logins with all their addresses, notes, cards, identities, folders and custom fields |
 | Keeper | CSV, which has no header (`keeper_csv`) | Logins with folders, notes, TOTP and custom fields |
-| KeePassXC | CSV (`keepassxc_csv`) | Logins with notes and TOTP; groups below the root group as folders |
+| KeePassXC and KeePassX | CSV (`keepassxc_csv`) | Logins with notes and TOTP; groups below the root group as folders |
+| KeePass 1.x | XML (`keepass1_xml`) | Logins with notes, the group and the groups above it as the folder, an expiry as a field |
 | Enpass | JSON (`enpass_json`) | Logins, cards and notes with nested folders, favourites, TOTP and the other fields, sensitive ones hidden; nothing from Enpass's trash |
 | RoboForm | CSV (`roboform_csv`) | Logins, safe notes, folders, TOTP and the other fields |
 | Zoho Vault | CSV (`zohovault_csv`) | Logins, the username and password taken from the secret's lines and the other lines as fields; notes, folders, favourites and TOTP |
+| Passbolt | Its *CSV (LastPass)* export (`passbolt_csv`) | As LastPass's |
+| SafeInCloud | XML (`safeincloud_xml`) | Logins (the first login field the username, websites the addresses, the one-time password the TOTP, the password named as one the password, other secrets hidden fields), cards, notes and the other fields; the first label as the folder, starred cards as favourites. Templates and deleted cards stay out |
+| Sticky Password | XML (`stickypassword_xml`) | Logins with their account's name, address and comments, and a login's remark as a field; groups as folders |
+| Password Depot 17 | XML, unencrypted (`passworddepot_xml`) | Passwords, remote desktops, PuTTY, TeamViewer, banking (its TANs hidden), certificates and encrypted files as logins; cards; identities; licences, information and documents as notes; custom fields of their kind (hidden, dates, yes or no); groups as folders, favourites |
+| Password Safe | XML (`pwsafe_xml`) | Logins with notes, the email as the username when there is none; the group's levels as folders |
+| mSecure | CSV, which has no header (`msecure_csv`) | Logins, cards, and the other types as notes named with their type; every field, secure ones hidden; folders |
+| Avira Password Manager | CSV (`avira_csv`) | Logins, with the secondary username |
+| True Key | CSV (`truekey_csv`) | Logins, cards, notes, and the other kinds as notes with their fields; favourites |
+| Myki | Any one of its CSV files (`myki_csv`) | Logins with TOTP, two-factor codes, cards, identities, and ID cards as identities with their passport, driving licence or social security number |
+| Buttercup | CSV (`buttercup_csv`) | Logins with their group as the folder, an `otpauth://` property as the TOTP, the other properties as fields |
+| Padlock | CSV (`padlock_csv`) | Logins by their columns' names, the other columns as fields; the first tag as the folder |
+| Codebook | CSV (`codebook_csv`) | Logins with TOTP, phone, PIN (hidden) and the other fields; categories as folders, favourites |
+| LogMeOnce | CSV (`logmeonce_csv`) | Logins with their group as the folder |
+| Delinea Secret Server | CSV (`delinea_csv`) | Secrets with a URL as logins, others as notes, the template's other fields as fields; folders |
+| Netwrix Password Secure | CSV, separated by semicolons (`netwrix_csv`) | Logins with TOTP and all their addresses, the other columns as fields; the organisational unit as the folder |
+| Psono | JSON, unencrypted (`psono_json`) | Website and application passwords, bookmarks and TOTP entries as logins; notes, environment variables and GPG keys (the private key hidden) as notes; nested folders |
+| Password Boss | JSON, unencrypted, the current export or the older one (`passwordboss_json`) | Logins with TOTP, cards with their PIN hidden, notes, custom fields, tags and folders |
+| Passman (Nextcloud) | JSON (`passman_json`) | Logins with TOTP and custom fields, the first tag as the folder. Files stay in Passman |
+| Kaspersky Password Manager | TXT (`kaspersky_txt`) | Websites and applications as logins, notes |
 
-Each is read as Bitwarden's importer reads it; Proton Pass's CSV as Proton's exporter writes it. A zip is taken as it is: in the console, with `beacon vault import`, or base64-encoded as the API's `content`. A custom field's value too long or of several lines goes to the notes. A login without a username, password or address becomes a secure note. A TOTP Beacon cannot read is kept as a hidden field named `TOTP`.
+Each is read as Bitwarden's importer reads it; Proton Pass's CSV as Proton's exporter writes it, KeePass 1.x's XML as keepass.info describes it. A zip is taken as it is: in the console, with `beacon vault import`, or base64-encoded as the API's `content`. A field or column the reader has no place for is kept as a custom field, hidden when its name says it holds a secret. A plain custom field's value too long or of several lines goes to the notes; a hidden one stays a hidden field. A login without a username, password or address becomes a secure note. A TOTP Beacon cannot read is kept as a hidden field named `TOTP`.
 
 **Export** writes your own vault, a collection you manage or, for an owner, the whole organisation. The format is Bitwarden's JSON, unencrypted or password-protected, or Bitwarden's CSV. Each export asks for your password and is recorded. Attachments are left out (the console says how many); download them from each item.
 

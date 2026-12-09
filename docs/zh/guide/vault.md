@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-698e2218
+sourceHash: sha256-f63b73d0
 ---
 
 # 密码库
@@ -341,11 +341,14 @@ Send 菜单里的**编辑**修改设置而不动内容：名称和私人备注�
 
 **导入**可以把以下格式导入你自己的密码库或你可以编辑的集合：
 
-- Bitwarden JSON（未加密或受密码保护）和 CSV；
-- 1Password CSV、Chrome 和 Edge 等 Chromium 系浏览器的 CSV、Firefox CSV、KeePass 2 XML；
+- Bitwarden JSON（未加密或受密码保护）、Bitwarden 导出的带附件的 zip，以及 CSV；
+- 1Password CSV、Chrome 和 Edge 等 Chromium 系浏览器（Brave、Opera、Vivaldi、Arc）的 CSV、Firefox CSV、KeePass 2 XML；
 - 下表中其他密码管理器的导出文件。
 
-做任何改动之前，预览会显示每种类型的条目数、文件夹，以及哪些记录读不了、原因是什么。文件夹按名称创建。导入完成后，页面会说明导入了什么：每种类型的条目数、导入到了哪里（**我的密码库**或那个集合）、放进了哪些文件夹，并附有链接。
+做任何改动之前，预览会显示每种类型的条目数、附件数、文件夹和集合，以及哪些记录读不了、原因是什么。文件夹按名称创建。导入完成后，页面会说明导入了什么：每种类型的条目数、导入到了哪里（**我的密码库**或那个集合）、放进了哪些文件夹，并附有链接。
+
+- **附件。** Bitwarden 的 zip（`bitwarden_json`，直接用 zip 文件）里有 `data.json`，以及 `attachments/` 下每个条目一个文件夹的文件。每个文件都成为对应条目的附件，像上传一样加密，限制也相同：单个文件的大小上限、密码库的空间和每个条目 100 个。Bitwarden 按条目名称给文件夹命名，同名的第二个条目加 `_1`，只数有文件的条目。所以几个条目同名而并非每个都有文件时，分不清哪个文件夹属于谁：预览会把这些文件和超出限制的文件列为未导入，其余照常导入。
+- **1Password 的保险库。** 把 1PUX 导入到某个集合时，每个 1Password 保险库会进入嵌套在它下面的一个集合，例如 `Team` 下的 `Team/Private`。如果已有这个名称、你可以编辑的集合，就用它；否则由所有者新建，成员与所选集合相同，并像新建集合一样记录和回显。如果你不能新建集合，没有对应集合的保险库里的条目会进入所选集合。导入到你自己的密码库时，第一个标签作为文件夹。
 
 | 来源 | 文件 | 导入的内容 |
 | --- | --- | --- |
@@ -358,12 +361,32 @@ Send 菜单里的**编辑**修改设置而不动内容：名称和私人备注�
 | Proton Pass | 未加密的 JSON：整个 zip 或其中的 `data.json`（`protonpass_json`） | 登录及其全部地址、笔记、银行卡、身份和 SSH 密钥，以及它们的额外字段；Wi-Fi 网络和自定义条目作为笔记；每个保险库作为一个文件夹，置顶的条目作为收藏。不导入 Proton 回收站里的条目；别名留在 Proton Pass |
 | NordPass | CSV（`nordpass_csv`） | 登录及其全部地址、笔记、银行卡、身份、文件夹和自定义字段 |
 | Keeper | CSV，没有表头（`keeper_csv`） | 登录，带文件夹、备注、TOTP 和自定义字段 |
-| KeePassXC | CSV（`keepassxc_csv`） | 带备注和 TOTP 的登录；根组之下的组作为文件夹 |
+| KeePassXC 和 KeePassX | CSV（`keepassxc_csv`） | 带备注和 TOTP 的登录；根组之下的组作为文件夹 |
+| KeePass 1.x | XML（`keepass1_xml`） | 带备注的登录，所在组及其上级组作为文件夹，到期时间作为字段 |
 | Enpass | JSON（`enpass_json`） | 登录、银行卡和笔记，带嵌套文件夹、收藏、TOTP 和其他字段，敏感字段为隐藏字段；不导入 Enpass 回收站里的条目 |
 | RoboForm | CSV（`roboform_csv`） | 登录、安全笔记、文件夹、TOTP 和其他字段 |
 | Zoho Vault | CSV（`zohovault_csv`） | 登录，用户名和密码取自密钥的各行，其余各行作为字段；备注、文件夹、收藏和 TOTP |
+| Passbolt | 它的 *CSV (LastPass)* 导出（`passbolt_csv`） | 同 LastPass |
+| SafeInCloud | XML（`safeincloud_xml`） | 登录（第一个登录字段作为用户名，网站作为地址，一次性密码作为 TOTP，名称表明是密码的那个作为密码，其他机密为隐藏字段）、银行卡、笔记和其他字段；第一个标签作为文件夹，加星的卡片作为收藏。不导入模板和已删除的卡片 |
+| Sticky Password | XML（`stickypassword_xml`） | 登录，带所属账户的名称、地址和备注，登录的附注作为字段；分组作为文件夹 |
+| Password Depot 17 | 未加密的 XML（`passworddepot_xml`） | 密码、远程桌面、PuTTY、TeamViewer、网银（TAN 为隐藏字段）、证书和加密文件作为登录；银行卡；身份；许可证、信息和文档作为笔记；自定义字段保留其类型（隐藏、日期、是/否）；分组作为文件夹，以及收藏 |
+| Password Safe | XML（`pwsafe_xml`） | 带备注的登录，没有用户名时以邮箱作为用户名；组的各级作为文件夹 |
+| mSecure | CSV，没有表头（`msecure_csv`） | 登录、银行卡，其他类型作为以类型命名的笔记；保留每个字段，安全字段为隐藏字段；文件夹 |
+| Avira Password Manager | CSV（`avira_csv`） | 登录，带第二用户名 |
+| True Key | CSV（`truekey_csv`） | 登录、银行卡、笔记，其他种类作为带字段的笔记；收藏 |
+| Myki | 它的任意一个 CSV 文件（`myki_csv`） | 带 TOTP 的登录、双重验证码、银行卡、身份，以及作为身份的证件（护照、驾照或社会保障号） |
+| Buttercup | CSV（`buttercup_csv`） | 登录，分组作为文件夹，`otpauth://` 属性作为 TOTP，其他属性作为字段 |
+| Padlock | CSV（`padlock_csv`） | 按列名读取的登录，其他列作为字段；第一个标签作为文件夹 |
+| Codebook | CSV（`codebook_csv`） | 带 TOTP、电话、PIN（隐藏）和其他字段的登录；类别作为文件夹，以及收藏 |
+| LogMeOnce | CSV（`logmeonce_csv`） | 登录，分组作为文件夹 |
+| Delinea Secret Server | CSV（`delinea_csv`） | 有 URL 的机密作为登录，其他作为笔记，模板的其他字段作为字段；文件夹 |
+| Netwrix Password Secure | 以分号分隔的 CSV（`netwrix_csv`） | 带 TOTP 和全部地址的登录，其他列作为字段；组织单元作为文件夹 |
+| Psono | 未加密的 JSON（`psono_json`） | 网站和应用密码、书签和 TOTP 条目作为登录；笔记、环境变量和 GPG 密钥（私钥为隐藏字段）作为笔记；嵌套文件夹 |
+| Password Boss | 未加密的 JSON，现在的或较早的导出（`passwordboss_json`） | 带 TOTP 的登录、银行卡（PIN 为隐藏字段）、笔记、自定义字段、标签和文件夹 |
+| Passman（Nextcloud） | JSON（`passman_json`） | 带 TOTP 和自定义字段的登录，第一个标签作为文件夹。文件留在 Passman |
+| 卡巴斯基密码管理器 | TXT（`kaspersky_txt`） | 网站和应用作为登录，以及笔记 |
 
-每种格式都按 Bitwarden 对应的导入器读取，Proton Pass 的 CSV 则按 Proton 自己的导出程序读取。zip 文件可以直接使用：在控制台里选择、交给 `beacon vault import`，或在 API 的 `content` 中以 base64 编码发送。对自定义字段来说太长或有多行的值放进备注。没有用户名、密码和地址的登录会成为安全笔记。Beacon 读不了的 TOTP 保存为名为 `TOTP` 的隐藏字段。
+每种格式都按 Bitwarden 对应的导入器读取，Proton Pass 的 CSV 则按 Proton 自己的导出程序读取，KeePass 1.x 的 XML 按 keepass.info 的说明读取。zip 文件可以直接使用：在控制台里选择、交给 `beacon vault import`，或在 API 的 `content` 中以 base64 编码发送。读取时无处安放的字段或列保存为自定义字段，名称表明是机密的为隐藏字段。普通自定义字段的值太长或有多行时放进备注；隐藏字段的值仍保存为隐藏字段。没有用户名、密码和地址的登录会成为安全笔记。Beacon 读不了的 TOTP 保存为名为 `TOTP` 的隐藏字段。
 
 **导出**写出你自己的密码库、你管理的集合，或者（所有者）整个组织。格式是 Bitwarden 的 JSON（未加密或受密码保护），或 Bitwarden 的 CSV。每次导出都要输入你的密码，并会被记录。导出不包含附件（控制台会说明有几个），请在各条目中下载。
 

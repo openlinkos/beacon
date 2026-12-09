@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b2c3f8c7
+sourceHash: sha256-759b158c
 ---
 
 # 与同类产品对比
@@ -21,7 +21,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | --- | --- | --- | --- | --- |
 | Uptime Kuma | 59 | 8 | 1 | 1 |
 | JumpServer | 43 | 3 | 4 | 11 |
-| Vaultwarden 和 Bitwarden | 47 | 7 | 5 | 2 |
+| Vaultwarden 和 Bitwarden | 48 | 6 | 5 | 2 |
 
 三者与 Agent 需要的东西重合的地方，Beacon 最接近它们：HTTP 和常见服务的检测、SSH、每次会话的记录、共享的登录信息。差距在三者各自的边缘：不常用的监控类型和通知服务、SSH、Telnet、Kubernetes API 和五种数据库（PostgreSQL、MySQL、SQL Server、MongoDB、Redis）以外的协议、密码管理器周边的应用（桌面端、手机端、命令行）。[已知差距](#known-gaps)列出了全部不足。
 
@@ -317,7 +317,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
-| 从其他密码管理器导入 | 部分 | 十九种格式：Bitwarden 的 JSON 和 CSV，1Password 的 1PUX、1PIF 和 CSV，Dashlane 的整个 CSV 导出，Proton Pass 的 JSON 和 CSV，LastPass、NordPass、Keeper、RoboForm 和 Zoho Vault 的 CSV，Enpass JSON，KeePass 2 XML 和 KeePassXC CSV，以及 Chrome、Edge、Firefox、Safari 和 Apple 密码的 CSV；Bitwarden 能读的更多（[导入和导出](../guide/vault.md#import-export)） |
+| 从其他密码管理器导入 | 是 | 三十九种格式，每种都按 Bitwarden 的读法读取：Bitwarden 的 JSON（以及带附件的 zip）和 CSV；1Password 的 1PUX（导入到集合时，每个保险库成为一个集合）、1PIF 和 CSV；Dashlane 的整个 CSV 导出；Proton Pass 的 JSON 和 CSV；LastPass、Passbolt、NordPass、Keeper、RoboForm、Zoho Vault、mSecure、Avira、True Key、Myki、Buttercup、Padlock、Codebook、LogMeOnce、Delinea Secret Server 和 Netwrix Password Secure 的 CSV；Enpass、Psono、Password Boss 和 Passman 的 JSON；KeePass 2 和 1.x、SafeInCloud、Sticky Password、Password Depot 和 Password Safe 的 XML；KeePassXC 和 KeePassX 的 CSV；卡巴斯基的文本导出；以及 Chrome、Edge、Firefox、Safari 和 Apple 密码的 CSV。Bitwarden 还能直接读 KeePass 的 `.kdbx`、Keeper 的 JSON 和 Enpass 的 CSV（Beacon 读这几家的其他导出），以及十来个小众或已停止服务的密码管理器的文件（[导入和导出](../guide/vault.md#import-export)） |
 | 导出 | 是 | Bitwarden 的 JSON 格式（明文或加密）和它的 CSV（[导入和导出](../guide/vault.md#import-export)） |
 | 导出整个组织的条目 | 是 | 所有者一次导出全部集合，或导出单个集合（[导入和导出](../guide/vault.md#import-export)） |
 
@@ -389,7 +389,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 **密码库，对比 Vaultwarden 和 Bitwarden：**
 
-- 部分：角色（没有自定义角色）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；再次复制 Send 的链接（只能在创建它的浏览器里）；导入（十九种格式）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
+- 部分：角色（没有自定义角色）；转发服务的邮箱别名（没有 DuckDuckGo，不支持自建服务器）；紧急接管（移交条目，不是账号）；再次复制 Send 的链接（只能在创建它的浏览器里）；浏览器扩展（不在应用商店，没有 Safari 版）；命令行（只能在主机上）。
 - 否：多个组织；YubiKey OTP 和 Duo；桌面和手机应用；离线使用密码库。
 
 ## 怎样核对 {#how-to-check}
@@ -407,7 +407,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 跳板机 | `internal/sshgate`、`internal/store`（访问规则、它们的一次性迁移和定时作业） | `TestAccessRules`、`TestAccountsAndUse`、`TestCriticalByLabel`、`TestRuleActionsBecomeUse`、`TestRuleConditionsDropped`、`TestCriticalGrantsBecomeRules`、`TestCommandRulesDropped`、`TestCommandRecords`、`TestLineLog`、`TestTerminateAndWatch`、`TestShareSession`、`TestJobs`、`TestScheduledJobs`、`TestSendFile`、`TestImportMachines`、`TestGatewayAddAndReach`、`TestGatewayHops`、`TestTelnetSession`、`TestTelnetRefused`、`TestTelnetKeptLogin`、`TestTelnetRun`、`TestTelnetAgentSSH`、`TestTelnetJob`、`TestConnectToken`、`TestConnectTokenEnds`、`TestAnsibleInventory`、`TestAnsibleLikeConnection`、`TestExitStatusBeforeTheEnd`、`TestFileManagerVisitIsOneSession`、`TestFileManagerTree`、`TestScheduledConnectivity`、`TestChangeMachines`、`TestChangeMachinesAccountsAndNote`、`TestAccountTemplates`、`TestParseUsers`、`TestMachineUsers`、`TestConnectivityByAccount`、`TestConnectivityHistoryBounds`、`TestSessionCommandsNameRecords` |
 | Kubernetes 集群 | `internal/kube`、`internal/store`（集群及其规则和记录）、`internal/api`（控制台通往代理的路） | `TestProxyAuthentication`、`TestProxyHeaders`、`TestRequestRecord`、`TestWriteBodies`、`TestWatchAndPause`、`TestExecRecorded`、`TestRecheckAndTerminate`、`TestConsoleDoor`、`TestConsoleExec`、`TestClusterProxyRoute`、`TestPodFiles`、`TestPodFilesErrors`、`TestPodFilesRoute`、`TestKubeconfig`、`TestImportKubeconfig`、`TestClusterRules` |
 | 数据库 | `internal/sshgate`（`databases.go`、`dbproxy.go`、`dbrun.go`、`dbsession.go`、`dbsqlserver.go`、`dbmongo.go`、`dbredis.go`）、`internal/sqlwire`、`internal/tds`、`internal/bson`、`internal/mongowire`、`internal/resp`、`internal/store`（数据库、它们的登录凭据和规则） | `TestDatabaseForwardPostgres`、`TestDatabaseForwardMySQL`、`TestDatabaseForwardSQLServer`、`TestDatabaseForwardMongo`、`TestDatabaseForwardRedis`、`TestDatabaseForwardRefusals`、`TestRunSQL`、`TestRunCommandEngines`、`TestCheckDatabaseEngines`、`TestDatabaseCancel`、`TestDatabases`、`TestDatabaseEngines`、`TestDatabaseRules`、`TestDatabaseRoutes`、`TestTimelineOfADatabase`、`TestDatabasesOverTheSocket` |
-| 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports`、`TestPasskeysKept`、`TestPasskeysImportExport` |
+| 密码库 | `internal/vault`、`contrib/browser-extension` | `TestCollectionPermissions`、`TestMigrateEditExceptSecrets`、`TestPreferences`、`TestVaultLock`、`TestAgentGrants`、`TestSends`、`TestEmergencyAccessLifecycle`、`TestImportExportRoundTrip`、`TestMoreImportFormats`、`TestCSVImportFormats`、`TestXMLImportFormats`、`TestJSONAndTextImportFormats`、`TestTeamImportFormats`、`TestImportBitwardenZip`、`TestImportOnePasswordVaultsAsCollections`、`TestExportTheOrganisation`、`TestLinkedFields`、`TestForwardedEmailAliases`、`TestReports`、`TestPasskeysKept`、`TestPasskeysImportExport` |
 | 时间线 | `internal/bridge` | `TestTimeline` |
 | 控制台 | `frontend/src/areas`：monitoring、access、vault 和 platform | 自身没有单元测试；`internal/web` 测试提供它的部分 |
 

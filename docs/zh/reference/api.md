@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-42b26013
+sourceHash: sha256-026e8066
 ---
 
 # REST API
@@ -564,8 +564,8 @@ Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis
 | `PUT /api/v1/vault/sends/{id}/file` | 创建它的人 | 上传文件 Send 加密后的文件，只能一次：请求体正好 `file_size` 字节。文件到达后链接才能打开 |
 | `POST /api/v1/vault/sends/{id}/access` | 不需要 | 打开 Send：返回 `type`、`ciphertext`、`iv`、`sender`（未隐藏时）、`hide_text`（接收者点击后才显示文本）、日期和剩余查看次数，从不返回私人备注。打开文本计一次查看；文件 Send 返回加密的文件名和大小以及 `file_size`，不计查看 |
 | `POST /api/v1/vault/sends/{id}/access/file` | 不需要 | 文件 Send 加密后的文件，有密码时附上 `password`。计一次查看 |
-| `POST /api/v1/vault/import/preview` | 人 | 文件（`format`、`content`、`collection_id`、`password`）里有什么、哪些无法导入，不做任何改动 |
-| `POST /api/v1/vault/import` | 人 | 导入到自己的密码库或自己可以编辑的集合 |
+| `POST /api/v1/vault/import/preview` | 人 | 文件（`format`、`content`、`collection_id`、`password`）里有什么、哪些无法导入，不做任何改动：每种类型的条目数、`attachments`（Bitwarden 的 zip）、`folders`，以及 1Password 的保险库要进入的、嵌套在所选集合下的 `collections` |
+| `POST /api/v1/vault/import` | 人 | 导入到自己的密码库或自己可以编辑的集合，连同附件，以及所有者为 1Password 的保险库新建的集合 |
 | `POST /api/v1/vault/export` | 人 | 以 Bitwarden 的 JSON（`format` 为 `json`，或 `encrypted_json` 并附 `export_password`）或 CSV（`csv`：只含登录和安全笔记，其余的数量见 `items_left_out`）导出自己的密码库、自己管理的集合（`collection_id`），或由所有者导出全部集合（`organization: true`）；需要 `password` |
 | `GET /api/v1/vault/reports` | 人 | 弱密码、重复使用的密码、不安全的密码和旧密码；检查开启时，用 `?exposed=true` 查看已泄露的密码；开启 `credentials.two_factor_directory_check` 后还有没开两步验证的登录。`?old_days=`（默认 365） |
 | `POST /api/v1/vault/reports/breaches` | 人 | `{account}`：Have I Been Pwned 所知的该账号出现过的泄露事件，以及调用者应当修改的登录；需要所有者提供的 `hibp_api_key` |
