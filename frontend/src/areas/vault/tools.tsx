@@ -129,7 +129,7 @@ export function GeneratorPage() {
 // ---- import
 
 const formats: { id: string; label: string; accept: string }[] = [
-  { id: 'bitwarden_json', label: msg('Bitwarden (JSON)'), accept: '.json' },
+  { id: 'bitwarden_json', label: msg('Bitwarden (JSON, or the zip with attachments)'), accept: '.json,.zip' },
   { id: 'bitwarden_csv', label: msg('Bitwarden (CSV)'), accept: '.csv' },
   { id: '1password_csv', label: msg('1Password (CSV)'), accept: '.csv' },
   { id: '1password_1pux', label: msg('1Password 8 (1PUX)'), accept: '.1pux,.zip' },
@@ -150,7 +150,7 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'zohovault_csv', label: msg('Zoho Vault (CSV)'), accept: '.csv' },
 ]
 
-type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number }
+type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number; attachments?: number }
 
 // useCollectionsWhere are the person's collections whose permission passes allowed.
 function useCollectionsWhere(allowed: (p: Permission) => boolean) {
@@ -165,7 +165,7 @@ export function ImportPage() {
   const [target, setTarget] = useState('')
   const [content, setContent] = useState('')
   const [file, setFile] = useState('')
-  const [zipped, setZipped] = useState(false) // the file is a zip (1PUX, Proton's, Dashlane's), sent base64-encoded
+  const [zipped, setZipped] = useState(false) // the file is a zip (Bitwarden's, 1PUX, Proton's, Dashlane's), sent base64-encoded
   const [password, setPassword] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [done, setDone] = useState<(Preview & { into: string }) | null>(null)
@@ -268,6 +268,7 @@ export function ImportPage() {
           <h2>{t('What the file holds')}</h2>
           <div className="stat-row">
             {Object.entries(preview.by_type).map(([type, n]) => <StatCard key={type} label={t(typeOf(type as ItemType).label)} value={String(n)} />)}
+            {(preview.attachments ?? 0) > 0 && <StatCard label={t('Attachments')} value={String(preview.attachments)} />}
             <StatCard label={t('Cannot be imported')} value={String(preview.problems.length)} tone={preview.problems.length ? 'warning' : 'neutral'} />
           </div>
           {preview.folders.length > 0 && <p>{t('Folders: {names}', { names: preview.folders.join(', ') })}</p>}
@@ -297,6 +298,7 @@ function ImportDone({ done, collections, folders }: { done: Preview & { into: st
       <h2>{t('What came in')}</h2>
       <div className="stat-row">
         {Object.entries(done.by_type).map(([type, count]) => <StatCard key={type} label={t(typeOf(type as ItemType).label)} value={String(count)} />)}
+        {(done.attachments ?? 0) > 0 && <StatCard label={t('Attachments')} value={String(done.attachments)} />}
         {done.problems.length > 0 && <StatCard label={t('Cannot be imported')} value={String(done.problems.length)} tone="warning" />}
       </div>
       <p>

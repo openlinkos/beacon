@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -59,6 +60,8 @@ type ImportPreview struct {
 	Names    []string        `json:"names"` // the first 50
 	Problems []ImportProblem `json:"problems"`
 	Imported int             `json:"imported,omitempty"`
+	// Attachments is how many files the items bring (Bitwarden's zip).
+	Attachments int `json:"attachments,omitempty"`
 }
 
 type importRecord struct {
@@ -68,6 +71,10 @@ type importRecord struct {
 	archived  bool // archived where it came from: it arrives in the archive
 	history   []PasswordHistory
 	keys      passkeyKeys // the private keys of the login's passkeys
+	// source is the item's id in the file, by which Bitwarden's zip may name its attachments' folder.
+	source string
+	files  []importFile // its attachments (Bitwarden's zip)
+	id     string       // the new item's id, chosen before the import when it has files
 }
 
 func newRecord(typ, name string) importRecord {
@@ -82,7 +89,7 @@ func parseImport(in ImportInput) ([]importRecord, []ImportProblem, error) {
 	}
 	switch in.Format {
 	case FormatBitwardenJSON:
-		return parseBitwardenJSON([]byte(in.Content), in.Password)
+		return parseBitwardenImport(in.Content, in.Password)
 	case FormatBitwardenCSV, FormatOnePasswordCSV, FormatChromeCSV, FormatFirefoxCSV:
 		return parseCSV(in.Format, in.Content)
 	case FormatKeePassXML:
@@ -371,7 +378,7 @@ func parseBitwardenJSON(raw []byte, password string) ([]importRecord, []ImportPr
 		if it.FolderID != nil {
 			r.folder = folders[*it.FolderID]
 		}
-		r.favourite = it.Favorite
+		r.favourite, r.source = it.Favorite, it.ID
 		out = append(out, r)
 	}
 	return out, problems, nil
@@ -627,6 +634,14 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 	if len(ok) > 5000 {
 		return ImportPreview{}, inputErr("an import has at most 5000 items")
 	}
+	out.Problems = append(out.Problems, s.fitFiles(ok)...)
+	var written []string // the attachments' files, written before the transaction as an upload's are
+	if !preview {
+		if written, err = s.writeImportFiles(ok); err != nil {
+			dropImportFiles(written, true)
+			return ImportPreview{}, err
+		}
+	}
 	err = s.writeWith(ctx, resolve, func(st *state, w who) error {
 		if !w.person() {
 			return ErrDenied
@@ -641,6 +656,10 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 		if err := st.place(w, probe, target); err != nil {
 			return err
 		}
+		out.Problems = append(out.Problems, st.fitVault(probe.Owner, ok)...)
+		for _, r := range ok {
+			out.Attachments += len(r.files)
+		}
 		if preview {
 			return nil
 		}
@@ -651,10 +670,13 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 			}
 		}
 		for _, r := range ok {
-			it := &itemRow{ID: newID(), Schema: schema, Type: r.in.Type, Name: strings.TrimSpace(str(r.in.Name)), Owner: probe.Owner,
+			it := &itemRow{ID: cmp.Or(r.id, newID()), Schema: schema, Type: r.in.Type, Name: strings.TrimSpace(str(r.in.Name)), Owner: probe.Owner,
 				Collections: probe.Collections, Version: 1, Created: st.now, CreatedBy: w.name(), Updated: st.now, UpdatedBy: w.name()}
 			if r.in.Reprompt != nil {
 				it.Reprompt = *r.in.Reprompt
+			}
+			for _, f := range r.files {
+				it.Attachments = append(it.Attachments, attachmentRow{ID: f.id, Name: f.name, Size: int64(len(f.data)), Key: f.key, Uploaded: st.now, UploadedBy: w.name()})
 			}
 			c := r.in.Content
 			c.PasswordHistory = r.history[:min(len(r.history), historyKeep)]
@@ -692,13 +714,22 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 				return err
 			}
 		}
+		if err := s.nameImportFiles(ok); err != nil {
+			return err
+		}
 		out.Imported = len(ok)
-		st.record(w.event(via, "vault.import", in.CollectionID, in.Format+": "+itoa(len(ok))+" items"))
+		detail := in.Format + ": " + itoa(len(ok)) + " items"
+		if out.Attachments > 0 {
+			detail += ", " + itoa(out.Attachments) + " attachments"
+		}
+		st.record(w.event(via, "vault.import", in.CollectionID, detail))
 		if in.CollectionID != "" {
 			st.tell(i18n.T(st.lang, "%s imported %d items into vault collection %s via %s", w.name(), len(ok), st.colls[in.CollectionID].Name, via))
 		}
 		return nil
 	})
+	// The files the import named stay; the others go, and all of them when it did not commit.
+	dropImportFiles(written, err != nil && !errors.Is(err, ErrAnchorPending))
 	if err != nil {
 		return ImportPreview{}, err
 	}
