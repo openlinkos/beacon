@@ -152,6 +152,13 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'safeincloud_xml', label: msg('SafeInCloud (XML)'), accept: '.xml' },
   { id: 'stickypassword_xml', label: msg('Sticky Password (XML)'), accept: '.xml' },
   { id: 'passworddepot_xml', label: msg('Password Depot 17 (XML)'), accept: '.xml' },
+  { id: 'passbolt_csv', label: msg('Passbolt (CSV, as LastPass)'), accept: '.csv' },
+  { id: 'msecure_csv', label: msg('mSecure (CSV)'), accept: '.csv' },
+  { id: 'avira_csv', label: msg('Avira Password Manager (CSV)'), accept: '.csv' },
+  { id: 'truekey_csv', label: msg('True Key (CSV)'), accept: '.csv' },
+  { id: 'myki_csv', label: msg('Myki (CSV)'), accept: '.csv' },
+  { id: 'buttercup_csv', label: msg('Buttercup (CSV)'), accept: '.csv' },
+  { id: 'padlock_csv', label: msg('Padlock (CSV)'), accept: '.csv' },
 ]
 
 type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number; attachments?: number; collections?: string[] }

@@ -687,6 +687,13 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"SafeInCloud (XML)":                                         "SafeInCloud（XML）",
 	"Sticky Password (XML)":                                     "Sticky Password（XML）",
 	"Password Depot 17 (XML)":                                   "Password Depot 17（XML）",
+	"Passbolt (CSV, as LastPass)":                               "Passbolt（CSV，LastPass 格式）",
+	"mSecure (CSV)":                                             "mSecure（CSV）",
+	"Avira Password Manager (CSV)":                              "Avira Password Manager（CSV）",
+	"True Key (CSV)":                                            "True Key（CSV）",
+	"Myki (CSV)":                                                "Myki（CSV）",
+	"Buttercup (CSV)":                                           "Buttercup（CSV）",
+	"Padlock (CSV)":                                             "Padlock（CSV）",
 
 	// forwarded email aliases in the username generator
 	"Forwarded email alias": "转发邮箱别名",

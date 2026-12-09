@@ -78,6 +78,56 @@ func TestXMLImportFormats(t *testing.T) {
 	}
 }
 
+// TestCSVImportFormats: Passbolt, mSecure, Avira, True Key, Myki, Buttercup and Padlock, as Bitwarden's
+// importers read them, the columns they have no place for kept as custom fields.
+func TestCSVImportFormats(t *testing.T) {
+	checkImports(t, []importCase{
+		{"Passbolt", FormatPassboltCSV, "passbolt.csv", []string{
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 totp uri=https://mail.example.com notes=Recovery codes in the safe",
+			"login Example Shop folder=Shopping/Online user=alice pw=Shop-pass-2 uri=https://shop.example.com",
+		}, 0},
+		{"mSecure", FormatMSecureCSV, "msecure.csv", []string{
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com field=Security answer(hidden):blue notes=Recovery codes\\nin the safe",
+			"login Example Shop user=alice || shop pw=Shop|pass|2 uri=https://shop.example.com",
+			"card Travel card folder=Finance card=Alice Example//4111111111111111/123/6/2030 field=PIN(hidden):4321 field=Issuing Bank(text):Example Bank notes=Backup card",
+			"note Bank Accounts: Current account folder=Finance field=Account Number(hidden):12345678 field=Branch(text):Exampleton",
+		}, 0},
+		{"Avira", FormatAviraCSV, "avira.csv", []string{
+			"login Example Mail user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com field=Secondary username(text):alice",
+			"login shop.example.com user=alice pw=Shop-pass-2 uri=https://shop.example.com",
+		}, 0},
+		{"True Key", FormatTrueKeyCSV, "truekey.csv", []string{
+			"login Example Mail fav user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com notes=Recovery codes in the safe",
+			"card Travel card card=Alice Example//4111111111111111//6/2030 notes=Backup card",
+			"note Office door notes=Door code 4512",
+			"note Driving licence field=number(text):DL-1234 notes=Renew in May",
+		}, 0},
+		{"Myki accounts", FormatMykiCSV, "myki/accounts.csv", []string{
+			"login Example Mail user=alice@example.com pw=Mail-pass-1 totp uri=https://mail.example.com field=tags(text):personal notes=Recovery codes in the safe",
+		}, 0},
+		{"Myki cards", FormatMykiCSV, "myki/cards.csv", []string{"card Travel card card=Alice Example//4111111111111111/123/6/2030 notes=Backup card"}, 0},
+		{"Myki ID cards", FormatMykiCSV, "myki/idcards.csv", []string{
+			"identity Passport id=/Alice/Q/Example/////GB///123456789 field=idIssuanceDate(text):01/01/2025 field=idExpirationDate(text):01/01/2035",
+			"identity Tax number id=/Alice/Q/Example/////GB/// field=Tax Number(hidden):TX-555",
+		}, 0},
+		{"Buttercup", FormatButtercupCSV, "buttercup.csv", []string{
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 totp uri=https://mail.example.com field=Recovery PIN(hidden):2468 field=Account ID(text):A-1001 notes=Recovery codes in the safe",
+			"login Example Shop folder=Shopping/Online user=alice pw=Shop-pass-2 uri=https://shop.example.com",
+		}, 0},
+		{"Padlock", FormatPadlockCSV, "padlock.csv", []string{
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com field=Recovery PIN(hidden):2468 field=Account ID(text):A-1001",
+			"login Example Shop user=alice pw=Shop-pass-2 uri=https://shop.example.com",
+		}, 0},
+	})
+	// Each refuses a Chrome export, which is none of them.
+	chrome := "name,url,username,password,note\nmail.example.com,https://mail.example.com/,bob,pw,\n"
+	for _, f := range []string{FormatMSecureCSV, FormatAviraCSV, FormatTrueKeyCSV, FormatMykiCSV, FormatButtercupCSV, FormatPadlockCSV, FormatPassboltCSV} {
+		if _, _, err := parseImport(ImportInput{Format: f, Content: chrome}); !errors.Is(err, ErrInput) {
+			t.Errorf("%s read a Chrome export: %v", f, err)
+		}
+	}
+}
+
 // TestKeePassImportFormats:KeePass 1.x's XML export, and KeePassX's CSV, which the KeePassXC reader reads.
 func TestKeePassImportFormats(t *testing.T) {
 	checkImports(t, []importCase{
