@@ -79,12 +79,14 @@ type Resource struct {
 // ExpiresAt is the expiry date (midnight UTC), once the catalogue is validated.
 func (r Resource) ExpiresAt() time.Time { return r.expires }
 
-// Catalog is the loaded catalogue. StatusPages are the public status pages (status.go).
+// Catalog is the loaded catalogue. StatusPages are the public status pages (status.go), DockerHosts the
+// Docker Engines docker monitors may name (docker.go).
 type Catalog struct {
 	Locations   []Location   `yaml:"locations,omitempty" json:"locations"`
 	Heartbeats  []Heartbeat  `yaml:"heartbeats,omitempty" json:"heartbeats"`
 	Resources   []Resource   `yaml:"resources,omitempty" json:"resources"`
 	StatusPages []StatusPage `yaml:"status_pages,omitempty" json:"status_pages,omitempty"`
+	DockerHosts []DockerHost `yaml:"docker_hosts,omitempty" json:"docker_hosts,omitempty"`
 }
 
 var (
@@ -112,6 +114,7 @@ func Parse(files map[string][]byte) (*Catalog, error) {
 		c.Heartbeats = append(c.Heartbeats, part.Heartbeats...)
 		c.Resources = append(c.Resources, part.Resources...)
 		c.StatusPages = append(c.StatusPages, part.StatusPages...)
+		c.DockerHosts = append(c.DockerHosts, part.DockerHosts...)
 	}
 	return c, c.Validate()
 }
@@ -186,6 +189,7 @@ func (c *Catalog) Validate() error {
 		r.expires = t
 	}
 	c.validateStatusPages(bad)
+	c.validateDockerHosts(bad, seen)
 	return errors.Join(errs...)
 }
 

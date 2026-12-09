@@ -1,7 +1,10 @@
 package probe
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -160,5 +163,105 @@ func TestDockerEndpoint(t *testing.T) {
 		if ValidContainer(name) != ok {
 			t.Errorf("ValidContainer(%q) = %v", name, !ok)
 		}
+	}
+}
+
+// TestDockerHost: a module that names an Engine on TCP, as a Docker host of Beacon's catalogue does, with
+// TLS and a client certificate from the secrets directory; what goes wrong on the way says why, and the
+// probe's own Engine is never asked.
+func TestDockerHost(t *testing.T) {
+	ca := newTestCA(t)
+	serverPair, _, _ := ca.issue(t, 2, false, "docker.example.test")
+	_, clientCert, clientKey := ca.issue(t, 3, true)
+	clientCAs := x509.NewCertPool()
+	clientCAs.AddCert(ca.cert)
+	srv := httptest.NewUnstartedServer(fakeEngine(t))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{serverPair}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: clientCAs,
+		MinVersion: tls.VersionTLS12}
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0) // the handshakes refused on purpose
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	plain := httptest.NewServer(fakeEngine(t))
+	t.Cleanup(plain.Close)
+
+	dir := t.TempDir()
+	writeSecret(t, dir, "docker-ca.pem", ca.pem)
+	writeSecret(t, dir, "docker-cert.pem", clientCert)
+	writeSecret(t, dir, "docker-key.pem", clientKey)
+	writeSecret(t, dir, "garbage.pem", "rubbish-in-the-file")
+	p := &Prober{SecretsDir: dir, DockerHost: "unix:///nonexistent/docker.sock"} // the module's Engine, never this one
+	host := "tcp://" + srv.Listener.Addr().String()
+	full := TLSConfig{CAFile: "docker-ca.pem", CertFile: "docker-cert.pem", KeyFile: "docker-key.pem", ServerName: "docker.example.test"}
+	try := func(d DockerModule, target string) Result {
+		t.Helper()
+		m := Module{Prober: "docker", Docker: d}
+		if err := m.check(); err != nil {
+			t.Fatalf("%+v: %v", d, err)
+		}
+		if m.Protocol() != 7 {
+			t.Errorf("a module naming an Engine is of protocol 7, not %d", m.Protocol())
+		}
+		return runService(t, p, m, target)
+	}
+	r := try(DockerModule{Host: host, TLS: true, TLSConfig: &full}, "web")
+	if !r.Success || !hasCertExpiry(r) || !hasSample(r, "probe_docker_container_state", `state="running"`, 1) {
+		t.Fatalf("over TLS with the client certificate: %+v", r)
+	}
+	wantReason(t, "an unhealthy container", try(DockerModule{Host: host, TLS: true, TLSConfig: &full}, "sick"), ReasonUnhealthy)
+	wantReason(t, "no such container", try(DockerModule{Host: host, TLS: true, TLSConfig: &full}, "gone"), ReasonNotFound)
+	wantReason(t, "an Engine without TLS", try(DockerModule{Host: "tcp://" + plain.Listener.Addr().String()}, "web"), "")
+	wantReason(t, "http:// for a host", try(DockerModule{Host: "http://" + plain.Listener.Addr().String()}, "stopped"), ReasonNotRunning)
+	for what, c := range map[string]TLSConfig{
+		"no client certificate": {CAFile: "docker-ca.pem", ServerName: "docker.example.test"},
+		"no CA":                 {CertFile: "docker-cert.pem", KeyFile: "docker-key.pem", ServerName: "docker.example.test"},
+		"another server name":   {CAFile: "docker-ca.pem", CertFile: "docker-cert.pem", KeyFile: "docker-key.pem", ServerName: "www.example.test"},
+	} {
+		wantReason(t, what, try(DockerModule{Host: host, TLS: true, TLSConfig: &c}, "web"), ReasonTLS)
+	}
+	insecure := TLSConfig{InsecureSkipVerify: true, CertFile: "docker-cert.pem", KeyFile: "docker-key.pem"}
+	wantReason(t, "the Engine's certificate unchecked", try(DockerModule{Host: host, TLS: true, TLSConfig: &insecure}, "web"), "")
+	for what, c := range map[string]TLSConfig{
+		"a missing CA":         {CAFile: "missing.pem"},
+		"a CA that is not PEM": {CAFile: "garbage.pem"},
+		"a key of another":     {CertFile: "docker-cert.pem", KeyFile: "garbage.pem"},
+	} {
+		r := try(DockerModule{Host: host, TLS: true, TLSConfig: &c}, "web")
+		if r.Success || r.Reason != ReasonConfig || !strings.Contains(r.Detail, "docker.tls_config") ||
+			strings.Contains(r.Detail, "PRIVATE KEY") || strings.Contains(r.Detail, "rubbish") {
+			t.Errorf("%s: %+v", what, r)
+		}
+	}
+	wantReason(t, "plain HTTP to an Engine behind TLS", try(DockerModule{Host: host}, "web"), ReasonHTTPStatus)
+	gone := closedAddr(t)
+	r = try(DockerModule{Host: "tcp://" + gone}, "web")
+	if r.Reason != ReasonConnect || !strings.Contains(r.Detail, "no Docker Engine at tcp://"+gone) {
+		t.Errorf("nothing listening: %+v", r)
+	}
+
+	// what a module may not say
+	for what, d := range map[string]DockerModule{
+		"a Unix socket":           {Host: "unix:///var/run/docker.sock"},
+		"a path":                  {Host: "/var/run/docker.sock"},
+		"no port":                 {Host: "tcp://docker.example.com"},
+		"https://":                {Host: "https://docker.example.com:2376"},
+		"TLS files without TLS":   {Host: "tcp://docker.example.com:2376", TLSConfig: &TLSConfig{CAFile: "docker-ca.pem"}},
+		"a certificate alone":     {Host: "tcp://docker.example.com:2376", TLS: true, TLSConfig: &TLSConfig{CertFile: "docker-cert.pem"}},
+		"TLS without an Engine":   {TLS: true},
+		"an address family alone": {IPConfig: IPConfig{PreferredIPProtocol: "ip4"}},
+	} {
+		m := Module{Prober: "docker", Docker: d}
+		if m.check() == nil {
+			t.Errorf("%s: taken", what)
+		}
+	}
+	if m := (Module{Prober: "tcp", Docker: DockerModule{Host: "tcp://docker.example.com:2376"}}); m.check() == nil {
+		t.Error("docker settings on another prober: taken")
+	}
+	path := Module{Prober: "docker", Docker: DockerModule{Host: "tcp://docker.example.com:2376", TLS: true, TLSConfig: &TLSConfig{CAFile: "/etc/ssl/ca.pem"}}}
+	if err := CheckSecretFiles(&Modules{Modules: map[string]*Module{"m": &path}}); err == nil || !strings.Contains(err.Error(), "docker.tls_config.ca_file") {
+		t.Errorf("a path for the CA: %v", err)
+	}
+	if r := runService(t, p, path, "web"); r.Reason != ReasonConfig {
+		t.Errorf("a probe reads no path a module names: %+v", r)
 	}
 }

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b2c3f8c7
+sourceHash: sha256-9d5877d7
 ---
 
 # 与同类产品对比
@@ -19,7 +19,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 
 | 对比对象 | 是 | 部分 | 否 | 有意不做 |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 59 | 8 | 1 | 1 |
+| Uptime Kuma | 60 | 7 | 1 | 1 |
 | JumpServer | 43 | 3 | 4 | 11 |
 | Vaultwarden 和 Bitwarden | 47 | 7 | 5 | 2 |
 
@@ -38,7 +38,7 @@ Beacon 的三个部分各以一个开源产品为标准：监控对标 [Uptime K
 | Ping | 是 | [监控类型](../guide/monitoring.md#types) |
 | DNS 记录，可指定解析服务器 | 是 | A、AAAA、CNAME、MX、NS、TXT、SRV、PTR、CAA 和 SOA（[监控类型](../guide/monitoring.md#types)） |
 | Push：任务主动上报 | 是 | [推送监控](../guide/heartbeats.md#make-a-push-monitor) |
-| Docker 容器 | 部分 | 问的是每个检测点所在主机上的 Docker Engine；Beacon 不保存一份可去询问的 Docker 主机列表（[Docker 容器](../guide/monitoring.md#docker)） |
+| Docker 容器 | 是 | 问每个检测点自己主机上的 Engine，或者每个监控项从 Beacon 的列表里选一台 Docker 主机：在 TCP 上监听的 Engine，可用 TLS 和客户端证书，证书文件留在检测点上。套接字路径是检测点自己的设置，不在这份列表里（[Docker 容器](../guide/monitoring.md#docker)） |
 | 监控项分组 | 是 | 在监控列表里，组内的监控列在分组下面，可以收起；分组这一行有它自己的心跳条，并列出组内正常和故障的监控数（[监控类型](../guide/monitoring.md#types)） |
 | PostgreSQL、MySQL 和 MariaDB、Redis | 是 | 用各自的协议检测，可带查询和期望值（[监控类型](../guide/monitoring.md#types)） |
 | MongoDB | 是 | 发 `hello`，可要求是主节点；用 SCRAM 登录，执行自定义命令，并用 JSON 查询检查它的应答（[监控类型](../guide/monitoring.md#types)） |
@@ -379,7 +379,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 
 **监控，对比 Uptime Kuma：**
 
-- 部分：JSON 查询（点分路径，不是 JSONata）；Docker（只问检测点自己的主机）；gRPC（只调用健康检查服务）；Kafka（不能用 AWS IAM 登录）；游戏服务器（只有 Minecraft 和 Source 引擎）；通知服务（58 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
+- 部分：JSON 查询（点分路径，不是 JSONata）；gRPC（只调用健康检查服务）；Kafka（不能用 AWS IAM 登录）；游戏服务器（只有 Minecraft 和 Source 引擎）；通知服务（58 种，对方约 90 种）；语言（英文和中文）；历史保留多久（在 VictoriaMetrics 上设置）。
 - 否：Tailscale 监控。
 
 **跳板机，对比 JumpServer：**
@@ -399,6 +399,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | 部分 | 代码 | 先读这些测试 |
 | --- | --- | --- |
 | 监控项及其判定 | `internal/monitor`、`internal/monitors`、`internal/probe` | `TestQuorumOfLocations`、`TestDownAfterRetriesUpOnFirstSuccess`、`TestUpsideDownPauseMaintenance`、`TestClearStats` |
+| Docker 主机 | `internal/catalog`（`docker.go`）、`internal/monitor`（`docker.go`）、`internal/probe`（`docker.go`） | `TestDockerHost`（用 TLS 和客户端证书、通过 TCP 访问的假 Engine）、`TestDockerHosts` |
 | 真实浏览器里的页面 | `internal/probe`（`browser.go`、`cdp.go`）、`internal/wsconn`（`client.go`）、`internal/gateway`（`screenshots.go`）、`internal/bridge`（`screenshots.go`） | `TestBrowserChecks`、`TestBrowserWithChromium`（机器上有 Chromium 时）、`TestScreenshots`、`TestScreenshotEvidence`、`TestMonitorScreenshotTool` |
 | 通知渠道 | `internal/channels`、`internal/telegram`、`internal/slack`、`internal/bridge`（`chat_actions.go`） | `TestChannelsDeliverAndRetry`、`TestTemplatesUsedForFiringAndRecovery`、`TestTelegramPressAcknowledgesForThePersonOnCall`、`TestTelegramWebhookIsReportedNotRemoved`、`TestSlackPressOverSocketMode`、`TestOnlyTheLeaderReceivesPresses`、`TestChatActionAcknowledgesForThePersonOnCall` |
 | 邮件、邀请和通知 | `internal/mail`、`internal/api` | `TestQueueRetriesAndKeepsNoSecret`、`TestNoticesGoOnlyToConfirmedAddresses`、`TestInvitationByEmail`、`TestAddressesConfirmedBeforeNotices`、`TestSignInNotices` |

@@ -137,6 +137,7 @@ export type Monitor = {
   radius?: RADIUSSettings
   game?: GameSettings
   browser?: BrowserSettings
+  docker?: { host?: string }
 }
 
 // gameWords name the game query protocols.
@@ -154,7 +155,7 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
     if (keys.length) out.push(t('metadata {keys}', { keys: keys.join(', ') }))
     return out
   }
-  if (m.type === 'docker') return [t('on each location’s own host')]
+  if (m.type === 'docker') return [m.docker?.host ? t('on Docker host {name}', { name: m.docker.host }) : t('on each location’s own host')]
   if (m.type === 'browser') {
     const b = m.browser ?? {}
     if (b.keyword) out.push(b.keyword_absent ? t('without {keyword}', { keyword: b.keyword }) : t('with {keyword}', { keyword: b.keyword }))
@@ -272,6 +273,17 @@ export type Location = {
   network?: string
   standby?: boolean
   probe?: { timeout?: string; retries?: number }
+}
+
+// DockerHost is a Docker Engine on TCP that docker monitors may name (GET /config/docker_hosts); its TLS
+// files are names in the probes' secrets directory.
+export type DockerHost = {
+  name: string; address: string; tls?: boolean; ignore_tls?: boolean; ca_file?: string; cert_file?: string; key_file?: string; server_name?: string
+}
+
+export function useDockerHosts(on = true) {
+  const r = useResource<{ version: number; docker_hosts?: DockerHost[] }>(on ? '/config/docker_hosts' : null)
+  return { ...r, hosts: r.data?.docker_hosts ?? [] }
 }
 
 // The states, in the order the console lists them (Uptime Kuma's: what needs a person first, paused

@@ -86,7 +86,8 @@ type Result struct {
 // Prober runs probes. RootCAs is nil for the system's roots and Resolver nil for the system's resolver
 // (tests set their own). SecretsDir is the one directory the files modules name (password_file) are read
 // from (secrets.go); empty for DefaultSecretsDir. DockerHost is the Docker Engine the docker prober asks
-// (docker.go), as the probe's operator configured it; empty for DefaultDockerHost. Browser is the
+// (docker.go) when a module names none on TCP, as the probe's operator configured it; empty for
+// DefaultDockerHost. Browser is the
 // DevTools address of the Chromium the browser prober drives (browser.go), as the operator configured
 // it; empty for none. A Prober keeps the OAuth 2 tokens it gets between probes (oauth2.go) and the
 // browser's turns, so one is meant to run them all; use it by pointer.
@@ -158,7 +159,7 @@ func (p *Prober) run(ctx context.Context, m *Module, target, challenge string, a
 	case "grpc":
 		r = p.grpc(ctx, m.GRPC, target)
 	case "docker":
-		r = p.docker(ctx, target)
+		r = p.docker(ctx, m.Docker, target)
 	case "rabbitmq":
 		r = p.rabbitmq(ctx, m.RabbitMQ, target)
 	case "kafka":

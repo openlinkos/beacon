@@ -147,8 +147,9 @@ type Monitor struct {
 	MQTT     *MQTT     `json:"mqtt,omitempty" yaml:"mqtt,omitempty"`
 	SMTP     *SMTP     `json:"smtp,omitempty" yaml:"smtp,omitempty"`
 	GRPC     *GRPC     `json:"grpc,omitempty" yaml:"grpc,omitempty"`
-	// A docker monitor has no settings of its own: its target names the container, and each probe
-	// asks the Docker Engine its operator gave it.
+	// Docker names the Docker host whose Engine a docker monitor asks (docker.go); without one, each
+	// probe asks the Engine its operator gave it.
+	Docker *Docker `json:"docker,omitempty" yaml:"docker,omitempty"`
 
 	// The fifth probe protocol's types (fifth.go).
 	SQLServer *SQL      `json:"sqlserver,omitempty" yaml:"sqlserver,omitempty"`
@@ -555,10 +556,7 @@ func (m *Monitor) Normalize() {
 			g.Metadata = nil
 		}
 	}
-	if m.Type == TypeDocker {
-		// the container's name as the Engine shows it (/web) or as people say it (web)
-		m.Target, m.IPVersion = strings.TrimPrefix(m.Target, "/"), ""
-	}
+	m.normalizeDocker()
 	if m.Type == TypeGroup || m.Type == TypePush {
 		m.Target = ""
 		m.Timeout, m.Locations, m.Regions, m.IPVersion = 0, nil, nil, ""
@@ -590,11 +588,13 @@ func tidy(in []string) []string {
 	return out
 }
 
-// Known is what a monitor's references are checked against: the probe locations (id to region) and
-// the other monitors (id to type).
+// Known is what a monitor's references are checked against: the probe locations (id to region), the
+// other monitors (id to type) and the Docker hosts (name to what a probe needs to ask its Engine). A nil
+// map is not checked; Compile needs the Docker hosts the monitors name.
 type Known struct {
-	Locations map[string]string
-	Monitors  map[string]string
+	Locations   map[string]string
+	Monitors    map[string]string
+	DockerHosts map[string]probe.DockerModule
 }
 
 // Check checks a normalised monitor. The error says what to put right, in words for whoever sent it.
@@ -702,6 +702,7 @@ func (m *Monitor) Check(k Known) error {
 	}
 	m.checkTarget(bad)
 	m.checkSettings(bad)
+	m.checkDocker(bad, k)
 	return errors.Join(errs...)
 }
 
@@ -872,8 +873,7 @@ func (m *Monitor) checkSettings(bad func(string, ...any)) {
 	m.checkServices(bad)
 }
 
-// checkServices checks the settings of the database, broker and mail server types, gRPC's, and where
-// a Docker container is looked for.
+// checkServices checks the settings of the database, broker and mail server types and gRPC's.
 func (m *Monitor) checkServices(bad func(string, ...any)) {
 	oneLine := func(field, s string, n int) {
 		if len(s) > n || strings.ContainsFunc(s, unicode.IsControl) {
@@ -945,10 +945,6 @@ func (m *Monitor) checkServices(bad func(string, ...any)) {
 		if err := pm.Check(); err != nil {
 			bad("%v", err)
 		}
-	}
-	if m.Type == TypeDocker && (len(m.Locations) == 0 || len(m.Regions) > 0) {
-		bad("locations: name the probe locations whose hosts run the container, and no region: " +
-			"each location asks its own host's Docker Engine")
 	}
 	m.checkFifth(bad)
 	m.checkBrowser(bad)
@@ -1063,6 +1059,7 @@ func (m Monitor) Clone() Monitor {
 		g.Metadata = maps.Clone(m.GRPC.Metadata)
 		c.GRPC = &g
 	}
+	c.Docker = clonePtr(m.Docker)
 	m.cloneFifth(&c)
 	m.cloneBrowser(&c)
 	return c

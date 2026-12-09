@@ -11,9 +11,9 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// The configuration's routes: the catalogue (locations, resources and status pages), each read and
-// changed in the shape of its file, and the history of changes with revert. Monitors and tags have
-// their own routes (monitors.go).
+// The configuration's routes: the catalogue (locations, resources, status pages and Docker hosts), each
+// read and changed in the shape of its file, and the history of changes with revert. Monitors and tags
+// have their own routes (monitors.go).
 
 type configKind struct{ kind, list, param string }
 
@@ -21,6 +21,7 @@ var configKinds = []configKind{
 	{configdb.KindLocation, "locations", "id"},
 	{configdb.KindResource, "resources", "name"},
 	{configdb.KindStatus, "status_pages", "name"},
+	{configdb.KindDocker, "docker_hosts", "name"},
 }
 
 func configRoutes() []string {

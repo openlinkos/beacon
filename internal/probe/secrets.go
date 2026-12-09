@@ -65,6 +65,10 @@ func (m *Module) secretFiles() []secretFile {
 	if n := m.HTTP.NTLM; n != nil {
 		out = append(out, secretFile{"http.ntlm.password_file", n.PasswordFile})
 	}
+	if c := m.Docker.TLSConfig; c != nil {
+		out = append(out, secretFile{"docker.tls_config.ca_file", c.CAFile}, secretFile{"docker.tls_config.cert_file", c.CertFile},
+			secretFile{"docker.tls_config.key_file", c.KeyFile})
+	}
 	return out
 }
 

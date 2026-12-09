@@ -12,9 +12,9 @@
 //
 // The files modules name (password_file) are read from the secrets directory only, by name; a module
 // that names a path is refused (reason config) and nothing outside the directory is ever read. The
-// Docker Engine that docker modules ask about their containers is -docker-host, and the Chromium that
-// browser modules load their pages in is -browser, both the operator's choice: a module names only the
-// container, or the page.
+// Docker Engine on the probe's own host that docker modules ask about their containers is -docker-host,
+// and the Chromium that browser modules load their pages in is -browser, both the operator's choice: a
+// module names the container, or the page, and at most a Docker Engine on TCP, never a socket.
 package main
 
 import (
@@ -56,8 +56,9 @@ func usage(w io.Writer) {
   beacon-probe version
 The files modules name (password_file and every other *_file) are read from the secrets directory
 only, by file name.
-Docker containers are asked of -docker-host only (unix:///path or tcp://host:port), never of an
-address a module names; the probe only reads, with GET /containers/{name}/json.
+Docker containers on the probe's own host are asked of -docker-host (unix:///path or tcp://host:port);
+a module may name only a Docker host of Beacon's, an Engine on TCP, never a socket. The probe only
+reads, with GET /containers/{name}/json.
 Pages of browser modules are loaded in the Chromium at -browser only, its DevTools address: such as
 http://127.0.0.1:9222 for one started with --remote-debugging-port=9222, or ws://browserless:3000?token=…
 for a browser service. The probe runs no browser of its own.

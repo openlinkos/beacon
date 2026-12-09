@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c1906a57
+sourceHash: sha256-a55af880
 ---
 
 # 目录文件格式 {#the-catalogue}
@@ -12,7 +12,7 @@ API 和 MCP 收发的也是同样的形状，只是用 JSON。通不过的修改
 
 | 文件 | 放什么 |
 | --- | --- |
-| `catalog/*.yaml` | 目录：检测点位置、到期资源、状态页 |
+| `catalog/*.yaml` | 目录：检测点位置、到期资源、状态页、Docker 主机 |
 | `monitors/*.yaml` | 监控和标签颜色，放在 `monitors` 和 `tags` 下 |
 | `targets/*.yaml`、`targets/modules.yml` | 只有导入会读：有监控之前的检测目标集合和模块，转换成监控（[有监控之前](#before-monitors)） |
 
@@ -83,7 +83,7 @@ tags:
 | `timeout` | 秒 | 默认 20，短于间隔，至多 120 |
 | `retries`、`retry_interval` | 整数、秒 | 重试至多 10 次；重试间隔默认同检测间隔 |
 | `resend_interval` | 整数 | 持续故障期间，每隔这么多次检测再提醒一次通知渠道；0 表示不提醒 |
-| `locations`、`regions` | 列表 | 检测点 id，以及 `overseas` 或 `mainland`；都不写就是所有检测点。`docker` 监控必须写 `locations`（运行该容器的主机上的检测点），不接受 `regions` |
+| `locations`、`regions` | 列表 | 检测点 id，以及 `overseas` 或 `mainland`；都不写就是所有检测点。不指定 Docker 主机的 `docker` 监控必须写 `locations`（运行该容器的主机上的检测点），不接受 `regions` |
 | `tags` | 列表 | 至多 20 个，每个是 `name` 加可选的 `value` |
 | `channels` | 列表 | 通知渠道的 id |
 | `paused`、`upside_down` | 布尔 | 不检测；失败算正常 |
@@ -92,7 +92,7 @@ tags:
 | `failure_domain`、`labels` | 字符串、映射 | 结果和告警上的更多标签，比如 `page` 和 `visibility`；至多 20 个，不能是 Beacon 自己设的 |
 | `machine` | `name`、`registration` | 指定的机器；除 `push` 外都要写 `registration` |
 | `ip_version` | `ip4` 或 `ip6` | 使用哪种地址 |
-| `http`、`tcp`、`ping`、`dns`、`postgres`、`mysql`、`sqlserver`、`mongodb`、`redis`、`mqtt`、`rabbitmq`、`kafka`、`smtp`、`grpc`、`snmp`、`radius`、`game`、`registry`、`git`、`rdap` | 映射 | 该类型的设置，见[监控类型](../guide/monitoring.md#types)；其他类型的设置会被丢掉 |
+| `http`、`tcp`、`ping`、`dns`、`postgres`、`mysql`、`sqlserver`、`mongodb`、`redis`、`mqtt`、`rabbitmq`、`kafka`、`smtp`、`grpc`、`docker`、`snmp`、`radius`、`game`、`registry`、`git`、`rdap` | 映射 | 该类型的设置，见[监控类型](../guide/monitoring.md#types)；其他类型的设置会被丢掉 |
 
 标签的 `color` 是 `#rrggbb`。每个监控都编译成检测点读取的内容：一个检测目标和一个模块 `monitor-<id>`，放在目标集合 `all-monitors`、`<region>-monitors` 或 `<location>-monitors` 里。
 
@@ -139,13 +139,38 @@ resources:
 | `notes` | `public` 或 `all` | 哪些备注作为更新发布：以 `public:` 开头的（默认）或全部 |
 | `links`、`menu` | 链接 | 只接受 `https`、`http` 或 `mailto` 链接 |
 
+## Docker 主机 {#docker-hosts}
+
+`docker` 监控可以指定的、在 TCP 上监听的 Docker Engine（`docker: {host: build-1}`），用来代替各检测点自己主机上的 Engine（[在 Docker 主机上](../guide/monitoring.md#docker-hosts)）。
+
+```yaml
+docker_hosts:
+  - name: build-1
+    address: tcp://docker-1.example.com:2376
+    tls: true
+    ca_file: docker-ca.pem
+    cert_file: docker-cert.pem
+    key_file: docker-key.pem
+```
+
+| 字段 | 类型 | 规则 |
+| --- | --- | --- |
+| `name` | 字符串 | 小写字母、数字和短横线，最多 63 个字符；不能重复 |
+| `address` | `tcp://host:port` | 必填；从不是 Unix 套接字 |
+| `tls` | 布尔 | 与 `docker --tlsverify` 一样，用 TLS 连接 Engine |
+| `ca_file`、`cert_file`、`key_file` | 文件名 | 配合 `tls`：PEM 格式的 CA、客户端证书和私钥，放在各检测点的密钥目录里；`cert_file` 和 `key_file` 要一起写 |
+| `server_name` | 主机名 | 配合 `tls`：Engine 证书上必须带的名称；默认是地址中的主机名 |
+| `ignore_tls` | 布尔 | 配合 `tls`：不校验 Engine 的证书；此时不接受 `ca_file` |
+
+指定了 Docker 主机的监控项会编译成探测协议 7 的模块，带上这台主机的地址和文件名。
+
 ## 检测结果 {#probe-results}
 
 结果沿用 Blackbox Exporter 的指标名（`probe_success`、`probe_duration_seconds`、`probe_http_status_code`、`probe_ssl_earliest_cert_expiry`）。另有两个说明检测为什么失败（`probe_failure_info{reason}`）和试了几次（`beacon_probe_attempts`）。原因见[检测为什么失败](../guide/monitoring.md#reasons)。
 
 `grpc` 检测还给出 `probe_grpc_status_code` 和 `probe_grpc_healthcheck_response{serving_status}`，和 Blackbox Exporter 一样；`docker` 检测给出 `probe_docker_container_state{state}`。`snmp` 检测的值是数字时给出 `probe_snmp_value`；`game` 检测给出 `probe_game_players` 和 `probe_game_max_players`。
 
-`password_file`、`bearer_token_file` 和其他 `*_file` 字段（HTTP 模块 `tls_config` 的 `ca_file`、`cert_file`、`key_file`，以及 `oauth2` 的 `client_secret_file`）写的是检测程序密钥目录里的文件名，比如 `git-password`，绝不是路径。目录是 `/etc/beacon-probe/secrets`，除非 `beacon-probe` 启动时带了 `-secrets-dir`。带路径分隔符或 `..`、绝对路径、控制字符的值会被拒绝（`config.invalid`）。所以有 `config:write` 也无法让检测点读取它机器上的任意文件。旧版 Beacon 交给检测点这样的模块时，检测点拒绝每一次要读它的检测，什么都不读。
+`password_file`、`bearer_token_file` 和其他 `*_file` 字段（HTTP 模块 `tls_config` 的 `ca_file`、`cert_file`、`key_file`，`oauth2` 的 `client_secret_file`，以及 Docker 主机的 `ca_file`、`cert_file`、`key_file`）写的是检测程序密钥目录里的文件名，比如 `git-password`，绝不是路径。目录是 `/etc/beacon-probe/secrets`，除非 `beacon-probe` 启动时带了 `-secrets-dir`。带路径分隔符或 `..`、绝对路径、控制字符的值会被拒绝（`config.invalid`）。所以有 `config:write` 也无法让检测点读取它机器上的任意文件。旧版 Beacon 交给检测点这样的模块时，检测点拒绝每一次要读它的检测，什么都不读。
 
 ## 有监控之前 {#before-monitors}
 
@@ -166,7 +191,7 @@ resources:
 | 文件或请求体里有未知字段 | 拒绝，`config.invalid`，什么都不会变 |
 | 检测点、监控、资源或状态页列出两次 | 拒绝，`config.invalid` |
 | 监控的目标与类型不符，或设置超出范围 | 拒绝，`config.invalid`，并写明字段 |
-| 监控写了不存在的检测点或分组 | 拒绝，`config.invalid` |
+| 监控写了不存在的检测点、分组或 Docker 主机，或者删除了仍有监控指定的 Docker 主机 | 拒绝，`config.invalid` |
 | `password_file`、`bearer_token_file` 或其他 `*_file` 字段不是纯文件名 | 拒绝，`config.invalid` |
 | 代理的 URL 里带用户名或密码 | 拒绝，`config.invalid`，且不复述这个 URL |
 | 指定了 SSH 通道没有的机器（写入；导入和回退接受） | 写入被拒绝，导入或回退附一条警告 |

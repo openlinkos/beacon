@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4126e8d6
+sourceHash: sha256-ea9fdd91
 ---
 
 # 检测一个服务
@@ -65,7 +65,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `kafka` | 一个 Broker：主机，或 `host:port`（默认 9092） | 有 Broker 应答；给了 `topic` 时，主题存在且每个分区都有 Leader；设置了 `produce` 时，还要成功写入一条消息 | `kafka`：`brokers`（其他 Broker，依次询问）、`topic`、`tls`、`ignore_tls`、`username`、`password_file` 和 `mechanism`（默认 `plain`，或 `scram-sha-256`、`scram-sha-512`）、`produce`、`message`（[Kafka](#more-services)） |
 | `smtp` | 主机，或 `host:port`（默认 25，`tls` 时 465） | 服务器以 220 问候，并以 2xx 应答 `EHLO`；要求时先完成 `STARTTLS` | `smtp`：`starttls`（服务器必须提供）、`tls`（一开始就用 TLS）、`ignore_tls` |
 | `grpc` | `host:port` | 标准健康检查服务 `grpc.health.v1.Health/Check` 返回 `SERVING` | `grpc`：`service`（默认检查整个服务器）、`plaintext`（用明文 HTTP/2，即 h2c，而不是 TLS）、`ignore_tls`、`metadata`（作为请求头发送：键用小写，不能是 `grpc-…`） |
-| `docker` | 容器的名称或 ID | 在检测它的每个检测点自己的主机上，容器正在运行；容器配置了健康检查时，还要是健康的 | 没有自己的设置；`locations` 写运行该容器的主机上的检测点（[Docker 容器](#docker)） |
+| `docker` | 容器的名称或 ID | 容器正在运行（在检测它的每个检测点自己的主机上，或在指定的 Docker 主机上）；容器配置了健康检查时，还要是健康的 | `docker`：`host`，一台 [Docker 主机](#docker-hosts)；不指定时，`locations` 写运行该容器的主机上的检测点（[Docker 容器](#docker)） |
 | `snmp` | 主机，或 `host:port`（默认 UDP 161） | 代理给出该 OID 的值；设置了条件时，值要满足条件 | `snmp`：`version`（`1`，默认 `2c`，或 `3`）、`community_file`（v1 和 v2c；不给时用 `public`）、`oid`、`operator`（同 `json_query`）和 `expected`；v3 还有 `username`、`auth_protocol` 和 `auth_password_file`、`priv_protocol` 和 `priv_password_file`、`context_name`（[SNMP](#more-services)） |
 | `radius` | 主机，或 `host:port`（默认 UDP 1812） | 服务器对 Access-Request 回答 Access-Accept | `radius`：`username`、`password_file`、`secret_file`（共享密钥）、`nas_identifier`（默认 `beacon-probe`）、`called_station_id`、`calling_station_id`（[RADIUS](#more-services)） |
 | `game` | 主机，或 `host:port` | 游戏服务器应答状态查询；每次检测都显示在线人数和人数上限 | `game`：`protocol`，`minecraft`（Java 版，默认 TCP 25565 或该域名的 SRV 记录）或 `source`（Source 引擎的 A2S_INFO，默认 UDP 27015）（[游戏服务器](#more-services)） |
@@ -170,13 +170,15 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 
 ### Docker 容器 {#docker}
 
-`docker` 监控检查某个容器是否在检测点自己的主机上运行。`locations` 里的每个检测点向本机的 Docker Engine 发一个请求：`GET /containers/{name}/json`。
+`docker` 监控向 Docker Engine 询问某个容器是否在运行：问各检测点自己主机上的 Engine，或者问一台 [Docker 主机](#docker-hosts)，即 Beacon 列表里一个在 TCP 上监听的 Engine。两种情况下检测点都只发一个请求：`GET /containers/{name}/json`。
 
 - **正常**：容器正在运行（没有暂停、也不在重启）；配置了健康检查时还要是健康的。
 - **故障**：`not_found`（没有这个容器）、`not_running`（已退出、暂停或正在重启）或 `unhealthy`（健康检查显示 `starting` 或 `unhealthy`）。
-- **从哪里检测**：只能写 `locations`，不能写 `regions`，因为没有运行这个容器的主机会认为它不存在。
+- **从哪里检测**：问各检测点自己的主机时，只能写 `locations`，不能写 `regions`，因为没有运行这个容器的主机会认为它不存在。问 Docker 主机时，任何检测点或区域都可以，也可以不写（所有检测点）。
 
-检测点问哪个 Engine，由检测点自己设置，从不由中心决定：`beacon-probe -docker-host`，默认 `unix:///var/run/docker.sock`；Engine 或套接字代理在 TCP 上监听（不带 TLS）时用 `tcp://127.0.0.1:2375`。没有访问权限时，以 `connect`（这个地址上没有东西）或 `config`（检测点无权打开套接字）失败。
+#### 在各检测点自己的主机上
+
+检测点自己问哪个 Engine，由检测点自己设置，从不由中心决定：`beacon-probe -docker-host`，默认 `unix:///var/run/docker.sock`；Engine 或套接字代理在 TCP 上监听（不带 TLS）时用 `tcp://127.0.0.1:2375`。没有访问权限时，以 `connect`（这个地址上没有东西）或 `config`（检测点无权打开套接字）失败。
 
 **把 Docker 套接字交给检测点之前**，先弄清楚这意味着什么：
 
@@ -198,6 +200,29 @@ server {
 ```
 
 然后用 `-docker-host tcp://127.0.0.1:2375` 启动检测点（用参考部署的 unit 时，在 `/etc/beacon-probe/agent.env` 里写 `BEACON_PROBE_DOCKER_HOST=tcp://127.0.0.1:2375`）并重启。允许 `/containers` 下所有 `GET` 的通用代理也会返回日志、从容器里拷出文件；请把它限制在 `/json`。如果改为直接读 Engine 自己的套接字，unit 还需要套接字所属的组（`systemctl edit beacon-probe`，`SupplementaryGroups=docker`）。
+
+#### 在 Docker 主机上 {#docker-hosts}
+
+Docker 主机是一个在 TCP 上监听的 Engine，写法同 `DOCKER_HOST=tcp://…`，通常带 TLS 和客户端证书（`dockerd --tlsverify`）。可以在控制台的 **Docker 主机** 里添加，也可以用 `PUT /api/v1/config/docker_hosts/{name}`，或者写进目录文件：
+
+```yaml
+docker_hosts:
+  - name: build-1
+    address: tcp://docker-1.example.com:2376
+    tls: true
+    ca_file: docker-ca.pem       # 各检测点密钥目录中的文件，写文件名
+    cert_file: docker-cert.pem
+    key_file: docker-key.pem
+```
+
+然后在监控项表单的 **Docker 主机** 里选择它（`docker: {host: build-1}`）。检测这个监控项的每个检测点都会去问这个 Engine。
+
+- **TLS 的用法与 `docker --tlsverify` 相同。** 检测点用 `ca_file`（不填时用检测点自带的根证书）校验 Engine 的证书，证书上须带 `server_name`（不填时为地址中的主机名）；设了 `ignore_tls` 则不校验。检测点出示 `cert_file` 和 `key_file` 里的客户端证书。这些都是各检测点[密钥目录](../reference/catalogue.md#probe-results)中的文件名，和 HTTP 监控的客户端证书一样：把 Docker 客户端用的三个文件（`ca.pem`、`cert.pem`、`key.pem`）复制到检测这个监控项的每个检测点上。私钥留在检测点的机器上；Beacon 的数据库只保存文件名，任何应答和日志都不会显示文件内容。
+- **Docker 主机从不是 Unix 套接字。** 检测点打开哪个套接字仍由检测点的运维人员决定，所以有 `config:write` 的人没法让检测点打开它所在机器上的套接字。
+- **修改 Docker 主机**会立即改变所有指定它的监控项。有监控项指定它时，Beacon 拒绝删除它。
+- **Engine 信任的客户端证书在 Engine 上什么都能做**，和套接字一样。条件允许时，改为在 Engine 前面放上文那个只允许查看容器的代理，用 TLS 和 `ssl_verify_client on` 监听，把这个代理作为 Docker 主机。
+
+检测点问不到 Engine 时，检测会失败并说明原因：`dns` 或 `connect`（这个地址上没有 Engine，详情里写着地址）、`timeout`、`tls`（Engine 的证书校验不通过，或者 Engine 拒绝了检测点的证书）、`config`（密钥目录里缺文件，或者文件不是 PEM 格式的证书和私钥）、`http_status`（Engine 启用了 TLS，却没有用 TLS 去问）。Engine 证书的到期时间和 HTTPS 一样会记录下来，所以 `cert_expiry_days` 会在它到期前提醒。低于协议 7 的检测点拿不到这个监控项，也不会为它上报任何结果。
 
 ### 真实浏览器里的页面 {#browser}
 
@@ -304,6 +329,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 | 4 | `grpc` 和 `docker` |
 | 5 | 使用代理、客户端证书、`ca_file` 或 `server_name`、OAuth 2 或 NTLM 的 HTTP；`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game`；设了 `topic` 的 MQTT；设了 `username`、`command` 或 `json_query` 的 MongoDB |
 | 6 | `browser` |
+| 7 | Docker 主机上的 `docker` |
 
 升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
@@ -336,7 +362,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | --- | --- |
 | `dns` | 名字解析不出来 |
 | `dns_answer` | 名字解析出来了，但不是预期的结果 |
-| `connect` | 连接被拒绝或被重置，或者检测点的 `-docker-host` 上没有 Docker Engine 应答 |
+| `connect` | 连接被拒绝或被重置，或者检测点的 `-docker-host`、Docker 主机的地址上没有 Docker Engine 应答 |
 | `proxy` | 连不上监控的代理，或代理拒绝了检测点（密码不对、规则不允许） |
 | `timeout` | 没有按时应答 |
 | `tls` | TLS 握手或证书出错 |

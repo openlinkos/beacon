@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Added and changed
+
+- Docker hosts: a `docker` monitor may name an Engine on TCP from Beacon's list (**Docker hosts** in the console, `docker_hosts` in the catalogue, `/api/v1/config/docker_hosts`) instead of asking the Engine on each location's own host, and is then checked from any locations. With TLS, the probes check the Engine's certificate and present a client certificate, as `docker --tlsverify` does; the CA, certificate and key are file names in the probes' secrets directory, so no key is kept in Beacon. A Docker host is never a Unix socket, which stays the probe's own setting (`-docker-host`). This is probe protocol 7: a probe of an older version is not given such a monitor, and reports nothing for it ([On a Docker host](https://beacon.openlinkos.com/guide/monitoring#docker-hosts)).
+
 ## 0.3.0
 
 ### rc.62 (2026-12-09)
