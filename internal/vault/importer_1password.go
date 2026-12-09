@@ -15,22 +15,54 @@ import (
 // 1Password's own exports, read as Bitwarden's importers read them: the 1PUX file of 1Password 8 (a
 // zip holding export.data, JSON) and the 1PIF file of 1Password 7 and earlier (JSON records between
 // separator lines). Both carry an item's category, its login fields, its sections of typed fields, its
-// notes, password history, favourite and tags; the first tag becomes the folder, as in Bitwarden.
+// notes, password history, favourite and tags; the first tag becomes the folder, as in Bitwarden. A
+// 1PUX's items keep the vault they were in, which an import into a collection makes a collection
+// nested under it (importCollections).
 const (
 	FormatOnePassword1PUX = "1password_1pux"
 	FormatOnePassword1PIF = "1password_1pif"
 )
 
-// zipped reads content as a zip file, which the console sends base64-encoded: the files want names,
-// each at most MaxImport bytes. ok is false when content is not a zip file.
-func zipped(content string, want func(name string) bool) (files map[string][]byte, ok bool, err error) {
+// openZip reads content as a zip file, which the console sends base64-encoded; ok is false when
+// content is not a zip file.
+func openZip(content string) (zr *zip.Reader, ok bool, err error) {
 	raw, notBase64 := base64.StdEncoding.DecodeString(strings.TrimSpace(content))
 	if isZip := notBase64 == nil && bytes.HasPrefix(raw, []byte("PK\x03\x04")); !isZip {
 		return nil, false, nil // text: the file itself
 	}
-	zr, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	zr, err = zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
 	if err != nil {
 		return nil, true, inputErr("the zip file cannot be read")
+	}
+	return zr, true, nil
+}
+
+// errZipTooBig is a zip file holding more than an import reads of it.
+var errZipTooBig = inputErr("the zip file holds more than the vault imports at once (16 MiB a file)")
+
+// readZipped is a file of a zip, at most limit bytes once unpacked: no more of it is unpacked.
+func readZipped(f *zip.File, limit int) ([]byte, error) {
+	rc, err := f.Open()
+	if err != nil {
+		return nil, inputErr("the zip file cannot be read")
+	}
+	defer func() { _ = rc.Close() }()
+	b, err := io.ReadAll(io.LimitReader(rc, int64(limit)+1))
+	if err != nil {
+		return nil, inputErr("the zip file cannot be read")
+	}
+	if len(b) > limit {
+		return nil, errZipTooBig
+	}
+	return b, nil
+}
+
+// zipped reads content as a zip file, which the console sends base64-encoded: the files want names,
+// each at most MaxImport bytes and together twice that. ok is false when content is not a zip file.
+func zipped(content string, want func(name string) bool) (files map[string][]byte, ok bool, err error) {
+	zr, ok, err := openZip(content)
+	if !ok || err != nil {
+		return nil, ok, err
 	}
 	files = map[string][]byte{}
 	total := 0
@@ -38,15 +70,11 @@ func zipped(content string, want func(name string) bool) (files map[string][]byt
 		if f.FileInfo().IsDir() || !want(f.Name) {
 			continue
 		}
-		rc, err := f.Open()
+		b, err := readZipped(f, min(MaxImport, 2*MaxImport-total))
 		if err != nil {
-			return nil, true, inputErr("the zip file cannot be read")
+			return nil, true, err
 		}
-		b, err := io.ReadAll(io.LimitReader(rc, MaxImport+1))
-		_ = rc.Close()
-		if total += len(b); err != nil || len(b) > MaxImport || total > 2*MaxImport {
-			return nil, true, inputErr("the zip file holds more than the vault imports at once (16 MiB a file)")
-		}
+		total += len(b)
 		files[f.Name] = b
 	}
 	return files, true, nil
@@ -226,6 +254,9 @@ func onePasswordIdentity(id *Identity, category, field, value string) bool {
 type onePux struct {
 	Accounts []struct {
 		Vaults []struct {
+			Attrs struct {
+				Name string `json:"name"`
+			} `json:"attrs"`
 			Items []struct {
 				FavIndex     int    `json:"favIndex"`
 				Trashed      bool   `json:"trashed"`
@@ -317,6 +348,7 @@ func parseOnePux(content string) ([]importRecord, []ImportProblem, error) {
 					problems = append(problems, ImportProblem{Record: n, Name: it.Overview.Title, Message: "a 1Password document's file stays in 1Password"})
 					continue
 				}
+				r.collection = v.Attrs.Name
 				out = append(out, r)
 			}
 		}

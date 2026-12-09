@@ -468,7 +468,7 @@ components:
       additionalProperties: false
       required: [format, content]
       properties:
-        format: {type: string, enum: [bitwarden_json, bitwarden_csv, 1password_csv, 1password_1pux, 1password_1pif, chrome_csv, firefox_csv, keepass_xml, lastpass_csv, apple_csv, dashlane_csv, protonpass_csv, protonpass_json, nordpass_csv, keeper_csv, keepassxc_csv, enpass_json, roboform_csv, zohovault_csv], description: "apple_csv: Apple Passwords and Safari; 1password_1pux: 1Password 8's 1PUX (the zip, or its export.data); 1password_1pif: 1Password 7's 1PIF; dashlane_csv: Dashlane's CSV export, the zip or any one of its files (credentials, secure notes, payments, IDs, personal info); protonpass_json: Proton Pass's unencrypted JSON export, the zip or its data.json; keeper_csv: Keeper's CSV, which has no header"}
+        format: {type: string, enum: [bitwarden_json, bitwarden_csv, 1password_csv, 1password_1pux, 1password_1pif, chrome_csv, firefox_csv, keepass_xml, lastpass_csv, apple_csv, dashlane_csv, protonpass_csv, protonpass_json, nordpass_csv, keeper_csv, keepassxc_csv, enpass_json, roboform_csv, zohovault_csv, keepass1_xml, safeincloud_xml, stickypassword_xml, passworddepot_xml, passbolt_csv, msecure_csv, avira_csv, truekey_csv, myki_csv, buttercup_csv, padlock_csv, psono_json, passwordboss_json, kaspersky_txt, delinea_csv, netwrix_csv, pwsafe_xml, codebook_csv, logmeonce_csv, passman_json], description: "bitwarden_json: Bitwarden's JSON export, or its zip with attachments (data.json and an attachments folder); apple_csv: Apple Passwords and Safari; 1password_1pux: 1Password 8's 1PUX (the zip, or its export.data); 1password_1pif: 1Password 7's 1PIF; dashlane_csv: Dashlane's CSV export, the zip or any one of its files (credentials, secure notes, payments, IDs, personal info); protonpass_json: Proton Pass's unencrypted JSON export, the zip or its data.json; keeper_csv: Keeper's CSV, which has no header; keepassxc_csv: KeePassXC's CSV, and KeePassX's; keepass1_xml: KeePass 1.x's XML; passworddepot_xml: Password Depot 17's unencrypted XML; passbolt_csv: Passbolt's CSV (LastPass) export; msecure_csv: mSecure's CSV, which has no header; myki_csv: any one of Myki's CSV files; passwordboss_json: Password Boss's unencrypted JSON, current or older; kaspersky_txt: Kaspersky Password Manager's text export; delinea_csv: Delinea Secret Server's CSV; netwrix_csv: Netwrix Password Secure's CSV, separated by semicolons; pwsafe_xml: Password Safe's (pwsafe.org) XML"}
         content: {type: string, description: "The file's text, at most 16 MiB; a zip file base64-encoded"}
         collection_id: {type: string, description: "Empty: the caller's own vault"}
         password: {type: string, description: "A password-protected Bitwarden export's password"}
@@ -480,6 +480,8 @@ components:
         by_type: {type: object, additionalProperties: {type: integer}}
         folders: {type: array, items: {type: string}}
         names: {type: array, items: {type: string}, description: "The first 50"}
+        attachments: {type: integer, description: "The files the items bring, from Bitwarden's zip export with attachments"}
+        collections: {type: array, items: {type: string}, description: "Imported into a collection: the collections nested under it that 1Password's vaults go to (1password_1pux), made by an owner when there is none of the name"}
         problems:
           type: array
           items:

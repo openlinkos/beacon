@@ -1,0 +1,3 @@
+Organisationseinheit;DataTags;Beschreibung;Benutzername;Passwort;Internetseite;Informationen;One-Time Passwort;EMail-Adresse
+Email;mail;Example Mail;alice@example.com;Mail-pass-1;https://mail.example.com;Recovery codes in the safe;JBSWY3DPEHPK3PXP;alice@example.com
+Servers;;Router;admin;Router-pass-3;https://router.example.com;;;

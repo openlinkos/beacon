@@ -1,0 +1,2 @@
+nickname,status,tags,cardNumber,cardName,exp_month,exp_year,cvv,additionalInfo
+Travel card,active,,4111111111111111,Alice Example,06,30,123,Backup card

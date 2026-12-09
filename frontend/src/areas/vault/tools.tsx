@@ -129,7 +129,7 @@ export function GeneratorPage() {
 // ---- import
 
 const formats: { id: string; label: string; accept: string }[] = [
-  { id: 'bitwarden_json', label: msg('Bitwarden (JSON)'), accept: '.json' },
+  { id: 'bitwarden_json', label: msg('Bitwarden (JSON, or the zip with attachments)'), accept: '.json,.zip' },
   { id: 'bitwarden_csv', label: msg('Bitwarden (CSV)'), accept: '.csv' },
   { id: '1password_csv', label: msg('1Password (CSV)'), accept: '.csv' },
   { id: '1password_1pux', label: msg('1Password 8 (1PUX)'), accept: '.1pux,.zip' },
@@ -137,7 +137,8 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'chrome_csv', label: msg('Chrome, Edge and other Chromium browsers (CSV)'), accept: '.csv' },
   { id: 'firefox_csv', label: msg('Firefox (CSV)'), accept: '.csv' },
   { id: 'keepass_xml', label: msg('KeePass 2 (XML)'), accept: '.xml' },
-  { id: 'keepassxc_csv', label: msg('KeePassXC (CSV)'), accept: '.csv' },
+  { id: 'keepass1_xml', label: msg('KeePass 1.x (XML)'), accept: '.xml' },
+  { id: 'keepassxc_csv', label: msg('KeePassXC and KeePassX (CSV)'), accept: '.csv' },
   { id: 'lastpass_csv', label: msg('LastPass (CSV)'), accept: '.csv' },
   { id: 'apple_csv', label: msg('Apple Passwords and Safari (CSV)'), accept: '.csv' },
   { id: 'dashlane_csv', label: msg('Dashlane (CSV: the zip, or one of its files)'), accept: '.csv,.zip' },
@@ -148,9 +149,28 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'enpass_json', label: msg('Enpass (JSON)'), accept: '.json' },
   { id: 'roboform_csv', label: msg('RoboForm (CSV)'), accept: '.csv' },
   { id: 'zohovault_csv', label: msg('Zoho Vault (CSV)'), accept: '.csv' },
+  { id: 'safeincloud_xml', label: msg('SafeInCloud (XML)'), accept: '.xml' },
+  { id: 'stickypassword_xml', label: msg('Sticky Password (XML)'), accept: '.xml' },
+  { id: 'passworddepot_xml', label: msg('Password Depot 17 (XML)'), accept: '.xml' },
+  { id: 'passbolt_csv', label: msg('Passbolt (CSV, as LastPass)'), accept: '.csv' },
+  { id: 'msecure_csv', label: msg('mSecure (CSV)'), accept: '.csv' },
+  { id: 'avira_csv', label: msg('Avira Password Manager (CSV)'), accept: '.csv' },
+  { id: 'truekey_csv', label: msg('True Key (CSV)'), accept: '.csv' },
+  { id: 'myki_csv', label: msg('Myki (CSV)'), accept: '.csv' },
+  { id: 'buttercup_csv', label: msg('Buttercup (CSV)'), accept: '.csv' },
+  { id: 'padlock_csv', label: msg('Padlock (CSV)'), accept: '.csv' },
+  { id: 'psono_json', label: msg('Psono (JSON)'), accept: '.json' },
+  { id: 'passwordboss_json', label: msg('Password Boss (JSON)'), accept: '.json' },
+  { id: 'kaspersky_txt', label: msg('Kaspersky Password Manager (TXT)'), accept: '.txt' },
+  { id: 'delinea_csv', label: msg('Delinea Secret Server (CSV)'), accept: '.csv' },
+  { id: 'netwrix_csv', label: msg('Netwrix Password Secure (CSV)'), accept: '.csv' },
+  { id: 'pwsafe_xml', label: msg('Password Safe (XML)'), accept: '.xml' },
+  { id: 'codebook_csv', label: msg('Codebook (CSV)'), accept: '.csv' },
+  { id: 'logmeonce_csv', label: msg('LogMeOnce (CSV)'), accept: '.csv' },
+  { id: 'passman_json', label: msg('Passman for Nextcloud (JSON)'), accept: '.json' },
 ]
 
-type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number }
+type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number; attachments?: number; collections?: string[] }
 
 // useCollectionsWhere are the person's collections whose permission passes allowed.
 function useCollectionsWhere(allowed: (p: Permission) => boolean) {
@@ -165,7 +185,7 @@ export function ImportPage() {
   const [target, setTarget] = useState('')
   const [content, setContent] = useState('')
   const [file, setFile] = useState('')
-  const [zipped, setZipped] = useState(false) // the file is a zip (1PUX, Proton's, Dashlane's), sent base64-encoded
+  const [zipped, setZipped] = useState(false) // the file is a zip (Bitwarden's, 1PUX, Proton's, Dashlane's), sent base64-encoded
   const [password, setPassword] = useState('')
   const [preview, setPreview] = useState<Preview | null>(null)
   const [done, setDone] = useState<(Preview & { into: string }) | null>(null)
@@ -268,13 +288,18 @@ export function ImportPage() {
           <h2>{t('What the file holds')}</h2>
           <div className="stat-row">
             {Object.entries(preview.by_type).map(([type, n]) => <StatCard key={type} label={t(typeOf(type as ItemType).label)} value={String(n)} />)}
+            {(preview.attachments ?? 0) > 0 && <StatCard label={t('Attachments')} value={String(preview.attachments)} />}
             <StatCard label={t('Cannot be imported')} value={String(preview.problems.length)} tone={preview.problems.length ? 'warning' : 'neutral'} />
           </div>
+          {(preview.collections ?? []).length > 0 && <p>{t('Collections: {names}', { names: preview.collections!.join(', ') })}</p>}
           {preview.folders.length > 0 && <p>{t('Folders: {names}', { names: preview.folders.join(', ') })}</p>}
           {preview.names.length > 0 && <p className="muted-text">{preview.names.join(' · ')}{preview.total > preview.names.length ? ' …' : ''}</p>}
           {preview.problems.length > 0 && (
             <ul className="vault-problems">
-              {preview.problems.map((p, i) => <li key={i}><strong>{t('Record {n}', { n: p.record })}</strong> {p.name} — {p.message}</li>)}
+              {preview.problems.map((p, i) => (
+                // A problem with a file of a zip, rather than a record, is named by the file alone.
+                <li key={i}>{p.record > 0 && <strong>{t('Record {n}', { n: p.record })}</strong>} {p.record > 0 ? p.name : <code>{p.name}</code>} — {p.message}</li>
+              ))}
             </ul>
           )}
         </section>
@@ -297,12 +322,14 @@ function ImportDone({ done, collections, folders }: { done: Preview & { into: st
       <h2>{t('What came in')}</h2>
       <div className="stat-row">
         {Object.entries(done.by_type).map(([type, count]) => <StatCard key={type} label={t(typeOf(type as ItemType).label)} value={String(count)} />)}
+        {(done.attachments ?? 0) > 0 && <StatCard label={t('Attachments')} value={String(done.attachments)} />}
         {done.problems.length > 0 && <StatCard label={t('Cannot be imported')} value={String(done.problems.length)} tone="warning" />}
       </div>
       <p>
         {n === 1 ? t('1 item went into {place}.', { place }) : t('{count} items went into {place}.', { count: n, place })}{' '}
         <a href={there}>{t('See them')}</a>
       </p>
+      {(done.collections ?? []).length > 0 && <p>{t('Collections: {names}', { names: done.collections!.join(', ') })}</p>}
       {done.folders.length > 0 && (
         <p>
           {t('In your folders:')}{' '}

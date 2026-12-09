@@ -1,0 +1,5 @@
+"kind","autologin","favorite","hexColor","name","note","password","protectedWithPassword","subdomainOnly","type","url","login","memo","title","cardholder","number","expiryDate","document_content","tk_export_version"
+"login","true","true","#ff0000","Example Mail","","Mail-pass-1","false","false","","https://mail.example.com","alice@example.com","Recovery codes in the safe","","","","","","2"
+"cc","","false","","","Backup card","","","","","","","","Travel card","Alice Example","4111111111111111","2030-06-01T00:00:00Z","","2"
+"note","","false","","","","","","","","","","","Office door","","","","Door code 4512","2"
+"drivers","","false","","","Renew in May","","","","","","","","Driving licence","","DL-1234","","","2"

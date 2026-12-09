@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f75d5aad
+sourceHash: sha256-943a1153
 ---
 
 # 命令行
@@ -186,7 +186,7 @@ docker exec beacon beacon token list
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `import` FILE | `-collection`、`-format`、`-password-file` | 把文件导入指定名称（或 id）的集合：`-format` 为 `bitwarden_json`、`bitwarden_csv`、`1password_csv`、`1password_1pux`、`1password_1pif`、`chrome_csv`、`firefox_csv`、`keepass_xml`、`keepassxc_csv`、`lastpass_csv`、`apple_csv`、`dashlane_csv`、`protonpass_csv`、`protonpass_json`、`nordpass_csv`、`keeper_csv`、`enpass_json`、`roboform_csv` 或 `zohovault_csv`（`1password_1pux`、`protonpass_json` 和 `dashlane_csv` 可以直接用 zip 文件）；`-password-file` 存放受密码保护的 Bitwarden 导出文件的密码。读不了的记录会列出并跳过 |
+| `import` FILE | `-collection`、`-format`、`-password-file` | 把文件导入指定名称（或 id）的集合：`-format` 为 `bitwarden_json`、`bitwarden_csv`、`1password_csv`、`1password_1pux`、`1password_1pif`、`chrome_csv`、`firefox_csv`、`keepass_xml`、`keepassxc_csv`、`lastpass_csv`、`apple_csv`、`dashlane_csv`、`protonpass_csv`、`protonpass_json`、`nordpass_csv`、`keeper_csv`、`enpass_json`、`roboform_csv`、`zohovault_csv`、`keepass1_xml`、`safeincloud_xml`、`stickypassword_xml`、`passworddepot_xml`、`pwsafe_xml`、`passbolt_csv`、`msecure_csv`、`avira_csv`、`truekey_csv`、`myki_csv`、`buttercup_csv`、`padlock_csv`、`codebook_csv`、`logmeonce_csv`、`delinea_csv`、`netwrix_csv`、`psono_json`、`passwordboss_json`、`passman_json` 或 `kaspersky_txt`（`bitwarden_json`、`1password_1pux`、`protonpass_json` 和 `dashlane_csv` 可以直接用 zip 文件；Bitwarden 的 zip 带上附件，每个 1Password 保险库进入嵌套在指定集合下的一个集合）；`-password-file` 存放受密码保护的 Bitwarden 导出文件的密码。读不了的记录会列出并跳过 |
 | `export` | `-collection`、`-password-file`、`-out` | 把集合以 Bitwarden 受密码保护的 JSON 写到 `-out`，用 `-password-file` 中的密码加密 |
 | `purge` | | 立即删除每小时清理本会删除的内容：在回收站里满 30 天的条目、结束满 30 天的授权，以及超过删除日期的 Send |
 

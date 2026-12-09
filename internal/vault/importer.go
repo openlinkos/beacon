@@ -2,6 +2,7 @@ package vault
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -31,7 +32,11 @@ const (
 // ImportFormats lists the formats Import reads.
 var ImportFormats = []string{FormatBitwardenJSON, FormatBitwardenCSV, FormatOnePasswordCSV, FormatChromeCSV, FormatFirefoxCSV, FormatKeePassXML,
 	FormatLastPassCSV, FormatAppleCSV, FormatDashlaneCSV, FormatProtonCSV, FormatNordPassCSV, FormatKeeperCSV, FormatKeePassXCCSV,
-	FormatEnpassJSON, FormatRoboFormCSV, FormatZohoVaultCSV, FormatOnePassword1PUX, FormatOnePassword1PIF, FormatProtonJSON}
+	FormatEnpassJSON, FormatRoboFormCSV, FormatZohoVaultCSV, FormatOnePassword1PUX, FormatOnePassword1PIF, FormatProtonJSON,
+	FormatKeePass1XML, FormatSafeInCloudXML, FormatStickyXML, FormatPasswordDepotXML,
+	FormatPassboltCSV, FormatMSecureCSV, FormatAviraCSV, FormatTrueKeyCSV, FormatMykiCSV, FormatButtercupCSV, FormatPadlockCSV,
+	FormatPsonoJSON, FormatPasswordBossJSON, FormatKasperskyTXT,
+	FormatDelineaCSV, FormatNetwrixCSV, FormatPasswordSafeXML, FormatCodebookCSV, FormatLogMeOnceCSV, FormatPassmanJSON}
 
 // MaxImport is the largest file Import reads.
 const MaxImport = 16 << 20
@@ -59,6 +64,11 @@ type ImportPreview struct {
 	Names    []string        `json:"names"` // the first 50
 	Problems []ImportProblem `json:"problems"`
 	Imported int             `json:"imported,omitempty"`
+	// Attachments is how many files the items bring (Bitwarden's zip).
+	Attachments int `json:"attachments,omitempty"`
+	// Collections are the collections nested under the one imported into that the file's vaults
+	// (1Password's) go to, made when there is none of the name.
+	Collections []string `json:"collections,omitempty"`
 }
 
 type importRecord struct {
@@ -68,6 +78,13 @@ type importRecord struct {
 	archived  bool // archived where it came from: it arrives in the archive
 	history   []PasswordHistory
 	keys      passkeyKeys // the private keys of the login's passkeys
+	// source is the item's id in the file, by which Bitwarden's zip may name its attachments' folder.
+	source string
+	files  []importFile // its attachments (Bitwarden's zip)
+	id     string       // the new item's id, chosen before the import when it has files
+	// collection is the vault it was in (1Password's), which an import into a collection makes a
+	// collection nested under that one (importCollections).
+	collection string
 }
 
 func newRecord(typ, name string) importRecord {
@@ -82,7 +99,7 @@ func parseImport(in ImportInput) ([]importRecord, []ImportProblem, error) {
 	}
 	switch in.Format {
 	case FormatBitwardenJSON:
-		return parseBitwardenJSON([]byte(in.Content), in.Password)
+		return parseBitwardenImport(in.Content, in.Password)
 	case FormatBitwardenCSV, FormatOnePasswordCSV, FormatChromeCSV, FormatFirefoxCSV:
 		return parseCSV(in.Format, in.Content)
 	case FormatKeePassXML:
@@ -113,6 +130,46 @@ func parseImport(in ImportInput) ([]importRecord, []ImportProblem, error) {
 		return parseOnePIF(in.Content)
 	case FormatProtonJSON:
 		return parseProtonJSON(in.Content)
+	case FormatKeePass1XML:
+		return parseKeePass1(in.Content)
+	case FormatSafeInCloudXML:
+		return parseSafeInCloud(in.Content)
+	case FormatStickyXML:
+		return parseStickyPassword(in.Content)
+	case FormatPasswordDepotXML:
+		return parsePasswordDepot(in.Content)
+	case FormatPassboltCSV:
+		return parseLastPass(in.Content)
+	case FormatMSecureCSV:
+		return parseMSecure(in.Content)
+	case FormatAviraCSV:
+		return parseAvira(in.Content)
+	case FormatTrueKeyCSV:
+		return parseTrueKey(in.Content)
+	case FormatMykiCSV:
+		return parseMyki(in.Content)
+	case FormatButtercupCSV:
+		return parseButtercup(in.Content)
+	case FormatPadlockCSV:
+		return parsePadlock(in.Content)
+	case FormatPsonoJSON:
+		return parsePsono(in.Content)
+	case FormatPasswordBossJSON:
+		return parsePasswordBoss(in.Content)
+	case FormatKasperskyTXT:
+		return parseKaspersky(in.Content)
+	case FormatDelineaCSV:
+		return parseDelinea(in.Content)
+	case FormatNetwrixCSV:
+		return parseNetwrix(in.Content)
+	case FormatPasswordSafeXML:
+		return parsePasswordSafe(in.Content)
+	case FormatCodebookCSV:
+		return parseCodebook(in.Content)
+	case FormatLogMeOnceCSV:
+		return parseLogMeOnce(in.Content)
+	case FormatPassmanJSON:
+		return parsePassman(in.Content)
 	}
 	return nil, nil, inputErr("format is one of " + strings.Join(ImportFormats, ", "))
 }
@@ -371,7 +428,7 @@ func parseBitwardenJSON(raw []byte, password string) ([]importRecord, []ImportPr
 		if it.FolderID != nil {
 			r.folder = folders[*it.FolderID]
 		}
-		r.favourite = it.Favorite
+		r.favourite, r.source = it.Favorite, it.ID
 		out = append(out, r)
 	}
 	return out, problems, nil
@@ -627,6 +684,14 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 	if len(ok) > 5000 {
 		return ImportPreview{}, inputErr("an import has at most 5000 items")
 	}
+	out.Problems = append(out.Problems, s.fitFiles(ok)...)
+	var written []string // the attachments' files, written before the transaction as an upload's are
+	if !preview {
+		if written, err = s.writeImportFiles(ok); err != nil {
+			dropImportFiles(written, true)
+			return ImportPreview{}, err
+		}
+	}
 	err = s.writeWith(ctx, resolve, func(st *state, w who) error {
 		if !w.person() {
 			return ErrDenied
@@ -641,6 +706,15 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 		if err := st.place(w, probe, target); err != nil {
 			return err
 		}
+		out.Problems = append(out.Problems, st.fitVault(probe.Owner, ok)...)
+		for _, r := range ok {
+			out.Attachments += len(r.files)
+		}
+		vaults, names, err := st.importCollections(w, via, in.CollectionID, ok, preview)
+		if err != nil {
+			return err
+		}
+		out.Collections = names
 		if preview {
 			return nil
 		}
@@ -651,10 +725,16 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 			}
 		}
 		for _, r := range ok {
-			it := &itemRow{ID: newID(), Schema: schema, Type: r.in.Type, Name: strings.TrimSpace(str(r.in.Name)), Owner: probe.Owner,
+			it := &itemRow{ID: cmp.Or(r.id, newID()), Schema: schema, Type: r.in.Type, Name: strings.TrimSpace(str(r.in.Name)), Owner: probe.Owner,
 				Collections: probe.Collections, Version: 1, Created: st.now, CreatedBy: w.name(), Updated: st.now, UpdatedBy: w.name()}
+			if id := vaults[r.collection]; id != "" {
+				it.Collections = []string{id}
+			}
 			if r.in.Reprompt != nil {
 				it.Reprompt = *r.in.Reprompt
+			}
+			for _, f := range r.files {
+				it.Attachments = append(it.Attachments, attachmentRow{ID: f.id, Name: f.name, Size: int64(len(f.data)), Key: f.key, Uploaded: st.now, UploadedBy: w.name()})
 			}
 			c := r.in.Content
 			c.PasswordHistory = r.history[:min(len(r.history), historyKeep)]
@@ -692,15 +772,73 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 				return err
 			}
 		}
+		if err := s.nameImportFiles(ok); err != nil {
+			return err
+		}
 		out.Imported = len(ok)
-		st.record(w.event(via, "vault.import", in.CollectionID, in.Format+": "+itoa(len(ok))+" items"))
+		detail := in.Format + ": " + itoa(len(ok)) + " items"
+		if out.Attachments > 0 {
+			detail += ", " + itoa(out.Attachments) + " attachments"
+		}
+		st.record(w.event(via, "vault.import", in.CollectionID, detail))
 		if in.CollectionID != "" {
 			st.tell(i18n.T(st.lang, "%s imported %d items into vault collection %s via %s", w.name(), len(ok), st.colls[in.CollectionID].Name, via))
 		}
 		return nil
 	})
+	// The files the import named stay; the others go, and all of them when it did not commit.
+	dropImportFiles(written, err != nil && !errors.Is(err, ErrAnchorPending))
 	if err != nil {
 		return ImportPreview{}, err
 	}
 	return out, nil
+}
+
+// importCollections gives each vault the records came from (1Password's) a collection nested under
+// parent, the collection imported into, named "<parent>/<vault>" as collections nest: one of that name
+// w may edit, or for an owner, who may make collections, a new one with parent's members, so that the
+// items reach whom the import would have given them to. A vault without one stays in parent. It
+// returns each vault's collection, and the names of those the records go to; a preview makes none.
+func (st *state) importCollections(w who, via, parent string, recs []importRecord, preview bool) (map[string]string, []string, error) {
+	p := st.colls[parent]
+	if p == nil {
+		return nil, nil, nil
+	}
+	ids := map[string]string{}
+	var names []string
+	for _, r := range recs {
+		vault := strings.TrimSpace(r.collection)
+		if _, seen := ids[vault]; seen || vault == "" {
+			continue
+		}
+		ids[vault] = ""
+		name, err := validName(p.Name + "/" + vault)
+		if err != nil {
+			continue
+		}
+		var found *Collection
+		for _, c := range st.colls {
+			if c.Name == name && st.collAccess(w, c.ID).canEdit() && (found == nil || c.ID < found.ID) {
+				found = c
+			}
+		}
+		switch {
+		case found != nil:
+			ids[vault] = found.ID
+		case !w.owner:
+			continue
+		case !preview:
+			c := Collection{ID: newID(), Name: name, Members: slices.Clone(p.Members), Version: 1, Created: st.now, CreatedBy: w.name(), Updated: st.now}
+			st.colls[c.ID] = &c
+			if err := st.save(collectionKey+c.ID, c); err != nil {
+				return nil, nil, err
+			}
+			st.record(w.event(via, "vault.collection.create", c.ID, c.Name))
+			st.tell(i18n.T(st.lang, "%s created vault collection %s via %s", w.name(), c.Name, via))
+			ids[vault] = c.ID
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return ids, names, nil
 }

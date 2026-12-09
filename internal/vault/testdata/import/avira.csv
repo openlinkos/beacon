@@ -1,0 +1,3 @@
+name,website,username,secondary_username,password
+Example Mail,https://mail.example.com,alice@example.com,alice,Mail-pass-1
+,https://shop.example.com,,alice,Shop-pass-2

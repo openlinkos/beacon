@@ -1,0 +1,4 @@
+name,url,username,password,group,note
+Example Mail,https://mail.example.com,alice@example.com,Mail-pass-1,Email,Recovery codes in the safe
+,https://nameless.example.com,bob,pw,,
+Example Shop,https://shop.example.com,alice,Shop-pass-2,,

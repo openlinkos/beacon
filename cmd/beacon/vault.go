@@ -66,7 +66,7 @@ func vaultCmd(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		text := string(content)
-		if bytes.HasPrefix(content, []byte("PK\x03\x04")) { // a zip file (1PUX, Proton Pass's, Dashlane's) goes base64-encoded
+		if bytes.HasPrefix(content, []byte("PK\x03\x04")) { // a zip file (Bitwarden's, 1PUX, Proton Pass's, Dashlane's) goes base64-encoded
 			text = base64.StdEncoding.EncodeToString(content)
 		}
 		c, ok := dial(stderr)
@@ -79,6 +79,12 @@ func vaultCmd(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		fmt.Fprintf(stdout, "imported %d items into %s\n", out.Imported, *collection)
+		if out.Attachments > 0 {
+			fmt.Fprintf(stdout, "with %d attachments\n", out.Attachments)
+		}
+		if len(out.Collections) > 0 {
+			fmt.Fprintf(stdout, "the vaults went into the collections %s\n", strings.Join(out.Collections, ", "))
+		}
 		for _, p := range out.Problems {
 			fmt.Fprintf(stdout, "skipped record %d %s: %s\n", p.Record, p.Name, p.Message)
 		}

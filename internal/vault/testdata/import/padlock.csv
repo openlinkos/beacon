@@ -1,0 +1,3 @@
+name,tags,url,username,password,Recovery PIN,Account ID
+Example Mail,"Email,Personal",https://mail.example.com,alice@example.com,Mail-pass-1,2468,A-1001
+Example Shop,,https://shop.example.com,alice,Shop-pass-2,,
