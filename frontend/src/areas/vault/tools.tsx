@@ -149,6 +149,9 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'enpass_json', label: msg('Enpass (JSON)'), accept: '.json' },
   { id: 'roboform_csv', label: msg('RoboForm (CSV)'), accept: '.csv' },
   { id: 'zohovault_csv', label: msg('Zoho Vault (CSV)'), accept: '.csv' },
+  { id: 'safeincloud_xml', label: msg('SafeInCloud (XML)'), accept: '.xml' },
+  { id: 'stickypassword_xml', label: msg('Sticky Password (XML)'), accept: '.xml' },
+  { id: 'passworddepot_xml', label: msg('Password Depot 17 (XML)'), accept: '.xml' },
 ]
 
 type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number; attachments?: number; collections?: string[] }

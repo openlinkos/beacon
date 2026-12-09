@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<database>
+    <label name="Email" id="1"></label>
+    <label name="Finance" id="2"></label>
+    <card title="Web Account" id="100" symbol="web_site" color="gray" template="true" autofill="on">
+        <field name="Login" type="login" autofill="username"></field>
+        <field name="Password" type="password" autofill="current-password"></field>
+    </card>
+    <card title="Example Mail" id="200" symbol="web_site" color="blue" star="true" autofill="on">
+        <field name="Email" type="login" autofill="username">alice@example.com</field>
+        <field name="Password" type="password" autofill="current-password">Mail-pass-1</field>
+        <field name="Website" type="website" autofill="url">https://mail.example.com</field>
+        <field name="One-time password" type="one_time_password" autofill="one-time-code">JBSWY3DPEHPK3PXP</field>
+        <field name="Recovery key" type="secret" autofill="off">Recovery-key-7</field>
+        <field name="Account ID" type="text" autofill="off">A-1001</field>
+        <notes>Recovery codes in the safe</notes>
+        <label_id>1</label_id>
+    </card>
+    <card title="Example Shop" id="201" symbol="web_site" color="blue" autofill="on">
+        <field name="Login" type="login" autofill="username">alice</field>
+        <field name="Secret login data" type="password" autofill="current-password">Shop-pass-2</field>
+        <field name="Website" type="website" autofill="url">https://shop.example.com</field>
+    </card>
+    <card title="Travel card" id="202" symbol="visa" color="blue" autofill="on">
+        <field name="Number" type="number" autofill="cc-number">4111111111111111</field>
+        <field name="Owner" type="text" autofill="cc-name">Alice Example</field>
+        <field name="Expires" type="expiry" autofill="cc-exp">06/30</field>
+        <field name="CVV" type="pin" autofill="cc-csc">123</field>
+        <field name="PIN" type="pin" autofill="off">4321</field>
+        <label_id>2</label_id>
+    </card>
+    <card title="Passport" id="203" symbol="passport" color="purple" autofill="off">
+        <field name="Number" type="number" autofill="off">123456789</field>
+        <field name="Name" type="text" autofill="off">Alice Example</field>
+    </card>
+    <card title="Office door" id="204" symbol="note" color="yellow" type="note" autofill="off">
+        <notes>Door code 4512</notes>
+    </card>
+    <card title="Old account" id="205" symbol="web_site" color="gray" deleted="true" autofill="on">
+        <field name="Login" type="login" autofill="username">alice.old</field>
+    </card>
+</database>
