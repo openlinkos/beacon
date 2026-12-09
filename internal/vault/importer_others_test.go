@@ -178,6 +178,48 @@ func TestJSONAndTextImportFormats(t *testing.T) {
 	}
 }
 
+// TestTeamImportFormats: Delinea Secret Server, Netwrix Password Secure, Password Safe, Codebook and
+// LogMeOnce, as Bitwarden's importers read them.
+func TestTeamImportFormats(t *testing.T) {
+	checkImports(t, []importCase{
+		{"Delinea", FormatDelineaCSV, "delinea.csv", []string{
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com notes=Recovery codes in the safe",
+			"note db1 folder=Servers/Databases field=Username(text):postgres field=Password(hidden):Db-pass-4 field=Domain(text):example.com field=Machine(text):db1.example.com notes=Primary database",
+		}, 0},
+		{"Netwrix", FormatNetwrixCSV, "netwrix.csv", []string{
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 totp uri=https://mail.example.com field=DataTags(text):mail field=EMail-Adresse(text):alice@example.com notes=Recovery codes in the safe",
+			"login Router folder=Servers user=admin pw=Router-pass-3 uri=https://router.example.com",
+		}, 0},
+		{"Password Safe", FormatPasswordSafeXML, "pwsafe.xml", []string{
+			"login Example Mail folder=Personal/Email user=alice pw=Mail-pass-1 uri=https://mail.example.com field=Email(text):alice@example.com notes=Recovery codes\\nin the safe",
+			"login Example Shop user=alice@example.com pw=Shop-pass-2 uri=https://shop.example.com",
+		}, 0},
+		{"Codebook", FormatCodebookCSV, "codebook.csv", []string{
+			"login Example Mail folder=Email fav user=alice pw=Mail-pass-1 totp uri=https://mail.example.com field=Email(text):alice@example.com field=PIN(hidden):2468 notes=Recovery codes in the safe",
+			"login Example Shop folder=Shopping user=alice@example.com pw=Shop-pass-2 uri=https://shop.example.com field=Phone(text):+44 20 7946 0000 field=Account(text):A-1001 field=Date(text):2025-12-01",
+		}, 0},
+		{"LogMeOnce", FormatLogMeOnceCSV, "logmeonce.csv", []string{
+			"login Example Mail folder=Email user=alice@example.com pw=Mail-pass-1 uri=https://mail.example.com field=note(text):Recovery codes in the safe",
+			"login Example Shop user=alice pw=Shop-pass-2 uri=https://shop.example.com",
+		}, 0},
+	})
+	// A Netwrix export with each row quoted once more as a whole is read inside.
+	wrapped := "\"Organisationseinheit;Beschreibung;Benutzername;Passwort\"\n\"Email;\"\"Example Mail\"\";alice;Mail-pass-1\"\n"
+	recs, _, err := parseImport(ImportInput{Format: FormatNetwrixCSV, Content: wrapped})
+	if err != nil || len(recs) != 1 || describe(recs[0]) != "login Example Mail folder=Email user=alice pw=Mail-pass-1" {
+		t.Fatalf("wrapped Netwrix: %v %v", recs, err)
+	}
+	chrome := "name,url,username,password,note\nmail.example.com,https://mail.example.com/,bob,pw,\n"
+	for _, c := range []struct{ format, content string }{
+		{FormatDelineaCSV, chrome}, {FormatNetwrixCSV, chrome}, {FormatCodebookCSV, chrome}, {FormatLogMeOnceCSV, chrome},
+		{FormatPasswordSafeXML, sample(t, "keepass1.xml")},
+	} {
+		if _, _, err := parseImport(ImportInput{Format: c.format, Content: c.content}); !errors.Is(err, ErrInput) {
+			t.Errorf("%s read another file: %v", c.format, err)
+		}
+	}
+}
+
 // TestKeePassImportFormats:KeePass 1.x's XML export, and KeePassX's CSV, which the KeePassXC reader reads.
 func TestKeePassImportFormats(t *testing.T) {
 	checkImports(t, []importCase{

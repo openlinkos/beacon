@@ -39,7 +39,13 @@ type table struct {
 }
 
 func readTable(content string, header bool) (table, error) {
+	return readTableSep(content, header, ',')
+}
+
+// readTableSep reads a file whose columns sep separates.
+func readTableSep(content string, header bool, sep rune) (table, error) {
 	cr := csv.NewReader(strings.NewReader(strings.TrimPrefix(content, "\ufeff")))
+	cr.Comma = sep
 	cr.FieldsPerRecord = -1
 	cr.LazyQuotes = true
 	rows, err := cr.ReadAll()

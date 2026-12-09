@@ -1,0 +1,3 @@
+Entry,Category,Favorite,Username,Email,Password,TOTP,Website,Phone,PIN,Account,Date,Note
+Example Mail,Email,True,alice,alice@example.com,Mail-pass-1,JBSWY3DPEHPK3PXP,https://mail.example.com,,2468,,,Recovery codes in the safe
+Example Shop,Shopping,False,,alice@example.com,Shop-pass-2,,https://shop.example.com,+44 20 7946 0000,,A-1001,2025-12-01,
