@@ -226,6 +226,22 @@ func TestTeamImportFormats(t *testing.T) {
 	}
 }
 
+// TestImportedSecretsStayHidden: a hidden field's value of several lines, or long, stays a hidden field
+// rather than going to the notes as a plain one's does.
+func TestImportedSecretsStayHidden(t *testing.T) {
+	r := newRecord(TypeNote, "Deploy key")
+	key := "-----BEGIN OPENSSH PRIVATE KEY-----\n" + strings.Repeat("A", 300) + "\n-----END OPENSSH PRIVATE KEY-----"
+	r.field("Private key", key, true)
+	r.field("Comment", "line one\nline two", false)
+	r.field("Huge", strings.Repeat("x", 6000), true) // beyond a field: the notes, as before
+	if len(r.in.Fields) != 1 || r.in.Fields[0].Type != FieldHidden || str(r.in.Fields[0].Value) != key {
+		t.Fatalf("fields: %+v", r.in.Fields)
+	}
+	if n := str(r.in.Notes); !strings.HasPrefix(n, "Comment: line one\nline two\nHuge: x") || strings.Contains(n, "PRIVATE KEY") {
+		t.Fatalf("notes: %q", n[:min(len(n), 80)])
+	}
+}
+
 // TestKeePassImportFormats:KeePass 1.x's XML export, and KeePassX's CSV, which the KeePassXC reader reads.
 func TestKeePassImportFormats(t *testing.T) {
 	checkImports(t, []importCase{
