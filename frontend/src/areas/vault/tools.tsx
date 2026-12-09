@@ -296,7 +296,10 @@ export function ImportPage() {
           {preview.names.length > 0 && <p className="muted-text">{preview.names.join(' · ')}{preview.total > preview.names.length ? ' …' : ''}</p>}
           {preview.problems.length > 0 && (
             <ul className="vault-problems">
-              {preview.problems.map((p, i) => <li key={i}><strong>{t('Record {n}', { n: p.record })}</strong> {p.name} — {p.message}</li>)}
+              {preview.problems.map((p, i) => (
+                // A problem with a file of a zip, rather than a record, is named by the file alone.
+                <li key={i}>{p.record > 0 && <strong>{t('Record {n}', { n: p.record })}</strong>} {p.record > 0 ? p.name : <code>{p.name}</code>} — {p.message}</li>
+              ))}
             </ul>
           )}
         </section>
