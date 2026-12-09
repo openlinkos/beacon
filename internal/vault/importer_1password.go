@@ -40,18 +40,18 @@ func openZip(content string) (zr *zip.Reader, ok bool, err error) {
 // errZipTooBig is a zip file holding more than an import reads of it.
 var errZipTooBig = inputErr("the zip file holds more than the vault imports at once (16 MiB a file)")
 
-// readZipped is a file of a zip, at most MaxImport bytes once unpacked.
-func readZipped(f *zip.File) ([]byte, error) {
+// readZipped is a file of a zip, at most limit bytes once unpacked: no more of it is unpacked.
+func readZipped(f *zip.File, limit int) ([]byte, error) {
 	rc, err := f.Open()
 	if err != nil {
 		return nil, inputErr("the zip file cannot be read")
 	}
 	defer func() { _ = rc.Close() }()
-	b, err := io.ReadAll(io.LimitReader(rc, MaxImport+1))
+	b, err := io.ReadAll(io.LimitReader(rc, int64(limit)+1))
 	if err != nil {
 		return nil, inputErr("the zip file cannot be read")
 	}
-	if len(b) > MaxImport {
+	if len(b) > limit {
 		return nil, errZipTooBig
 	}
 	return b, nil
@@ -70,13 +70,11 @@ func zipped(content string, want func(name string) bool) (files map[string][]byt
 		if f.FileInfo().IsDir() || !want(f.Name) {
 			continue
 		}
-		b, err := readZipped(f)
+		b, err := readZipped(f, min(MaxImport, 2*MaxImport-total))
 		if err != nil {
 			return nil, true, err
 		}
-		if total += len(b); total > 2*MaxImport {
-			return nil, true, errZipTooBig
-		}
+		total += len(b)
 		files[f.Name] = b
 	}
 	return files, true, nil
