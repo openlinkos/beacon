@@ -14,6 +14,7 @@ import (
 const (
 	FormatPsonoJSON        = "psono_json"
 	FormatPasswordBossJSON = "passwordboss_json"
+	FormatPassmanJSON      = "passman_json"
 )
 
 // member is a key of a JSON object and its value.
@@ -372,6 +373,63 @@ func passwordBossCustom(r *importRecord, raw json.RawMessage) {
 			r.field(f.Name, jsonText(f.Value), secretName(f.Name))
 		}
 	}
+}
+
+// ---- Passman (Nextcloud) JSON: an array of credentials, each with its label, username, email,
+// password, url, description, otp, tags and custom fields
+
+func parsePassman(content string) ([]importRecord, []ImportProblem, error) {
+	var creds []struct {
+		Label       string `json:"label"`
+		Username    string `json:"username"`
+		Email       string `json:"email"`
+		Password    string `json:"password"`
+		URL         string `json:"url"`
+		Description string `json:"description"`
+		OTP         *struct {
+			Secret string `json:"secret"`
+		} `json:"otp"`
+		Tags []struct {
+			Text string `json:"text"`
+		} `json:"tags"`
+		CustomFields []struct {
+			Label     string          `json:"label"`
+			Value     json.RawMessage `json:"value"`
+			FieldType string          `json:"field_type"`
+		} `json:"custom_fields"`
+	}
+	if err := json.Unmarshal([]byte(content), &creds); err != nil || len(creds) == 0 {
+		return nil, nil, inputErr("the file is not a Passman JSON export")
+	}
+	var out []importRecord
+	var problems []ImportProblem
+	for i, c := range creds {
+		username, email := c.Username, c.Email
+		if strings.TrimSpace(username) == "" {
+			username, email = email, ""
+		}
+		totp := ""
+		if c.OTP != nil {
+			totp = c.OTP.Secret
+		}
+		r := newLogin(c.Label, username, c.Password, totp, c.URL)
+		r.field("Email", email, false)
+		r.note(c.Description)
+		for _, f := range c.CustomFields {
+			switch f.FieldType {
+			case "text", "password":
+				r.field(f.Label, jsonText(f.Value), f.FieldType == "password")
+			case "file":
+				problems = append(problems, ImportProblem{Record: i + 1, Name: c.Label, Message: "a file in Passman stays in Passman: " + f.Label})
+			}
+		}
+		if len(c.Tags) > 0 {
+			r.folder = folderPath(c.Tags[0].Text)
+		}
+		r.noteIfEmpty()
+		out = append(out, r)
+	}
+	return out, problems, nil
 }
 
 // dateOK reports whether s is a card's expiry or a date.

@@ -702,6 +702,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Password Safe (XML)":                                       "Password Safe（XML）",
 	"Codebook (CSV)":                                            "Codebook（CSV）",
 	"LogMeOnce (CSV)":                                           "LogMeOnce（CSV）",
+	"Passman for Nextcloud (JSON)":                              "Nextcloud 的 Passman（JSON）",
 
 	// forwarded email aliases in the username generator
 	"Forwarded email alias": "转发邮箱别名",
