@@ -62,6 +62,9 @@ type ImportPreview struct {
 	Imported int             `json:"imported,omitempty"`
 	// Attachments is how many files the items bring (Bitwarden's zip).
 	Attachments int `json:"attachments,omitempty"`
+	// Collections are the collections nested under the one imported into that the file's vaults
+	// (1Password's) go to, made when there is none of the name.
+	Collections []string `json:"collections,omitempty"`
 }
 
 type importRecord struct {
@@ -75,6 +78,9 @@ type importRecord struct {
 	source string
 	files  []importFile // its attachments (Bitwarden's zip)
 	id     string       // the new item's id, chosen before the import when it has files
+	// collection is the vault it was in (1Password's), which an import into a collection makes a
+	// collection nested under that one (importCollections).
+	collection string
 }
 
 func newRecord(typ, name string) importRecord {
@@ -660,6 +666,11 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 		for _, r := range ok {
 			out.Attachments += len(r.files)
 		}
+		vaults, names, err := st.importCollections(w, via, in.CollectionID, ok, preview)
+		if err != nil {
+			return err
+		}
+		out.Collections = names
 		if preview {
 			return nil
 		}
@@ -672,6 +683,9 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 		for _, r := range ok {
 			it := &itemRow{ID: cmp.Or(r.id, newID()), Schema: schema, Type: r.in.Type, Name: strings.TrimSpace(str(r.in.Name)), Owner: probe.Owner,
 				Collections: probe.Collections, Version: 1, Created: st.now, CreatedBy: w.name(), Updated: st.now, UpdatedBy: w.name()}
+			if id := vaults[r.collection]; id != "" {
+				it.Collections = []string{id}
+			}
 			if r.in.Reprompt != nil {
 				it.Reprompt = *r.in.Reprompt
 			}
@@ -734,4 +748,53 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 		return ImportPreview{}, err
 	}
 	return out, nil
+}
+
+// importCollections gives each vault the records came from (1Password's) a collection nested under
+// parent, the collection imported into, named "<parent>/<vault>" as collections nest: one of that name
+// w may edit, or for an owner, who may make collections, a new one with parent's members, so that the
+// items reach whom the import would have given them to. A vault without one stays in parent. It
+// returns each vault's collection, and the names of those the records go to; a preview makes none.
+func (st *state) importCollections(w who, via, parent string, recs []importRecord, preview bool) (map[string]string, []string, error) {
+	p := st.colls[parent]
+	if p == nil {
+		return nil, nil, nil
+	}
+	ids := map[string]string{}
+	var names []string
+	for _, r := range recs {
+		vault := strings.TrimSpace(r.collection)
+		if _, seen := ids[vault]; seen || vault == "" {
+			continue
+		}
+		ids[vault] = ""
+		name, err := validName(p.Name + "/" + vault)
+		if err != nil {
+			continue
+		}
+		var found *Collection
+		for _, c := range st.colls {
+			if c.Name == name && st.collAccess(w, c.ID).canEdit() && (found == nil || c.ID < found.ID) {
+				found = c
+			}
+		}
+		switch {
+		case found != nil:
+			ids[vault] = found.ID
+		case !w.owner:
+			continue
+		case !preview:
+			c := Collection{ID: newID(), Name: name, Members: slices.Clone(p.Members), Version: 1, Created: st.now, CreatedBy: w.name(), Updated: st.now}
+			st.colls[c.ID] = &c
+			if err := st.save(collectionKey+c.ID, c); err != nil {
+				return nil, nil, err
+			}
+			st.record(w.event(via, "vault.collection.create", c.ID, c.Name))
+			st.tell(i18n.T(st.lang, "%s created vault collection %s via %s", w.name(), c.Name, via))
+			ids[vault] = c.ID
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return ids, names, nil
 }

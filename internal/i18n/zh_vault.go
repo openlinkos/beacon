@@ -395,6 +395,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"See them":                         "查看",
 	"In your folders:":                 "放进了你的文件夹：",
 	"Folders: {names}":                 "文件夹：{names}",
+	"Collections: {names}":             "集合：{names}",
 	"Record {n}":                       "第 {n} 条",
 	"The two export passwords differ.": "两次输入的导出密码不一致。",
 	"{count} items exported":           "已导出 {count} 个条目",

@@ -15,7 +15,9 @@ import (
 // 1Password's own exports, read as Bitwarden's importers read them: the 1PUX file of 1Password 8 (a
 // zip holding export.data, JSON) and the 1PIF file of 1Password 7 and earlier (JSON records between
 // separator lines). Both carry an item's category, its login fields, its sections of typed fields, its
-// notes, password history, favourite and tags; the first tag becomes the folder, as in Bitwarden.
+// notes, password history, favourite and tags; the first tag becomes the folder, as in Bitwarden. A
+// 1PUX's items keep the vault they were in, which an import into a collection makes a collection
+// nested under it (importCollections).
 const (
 	FormatOnePassword1PUX = "1password_1pux"
 	FormatOnePassword1PIF = "1password_1pif"
@@ -254,6 +256,9 @@ func onePasswordIdentity(id *Identity, category, field, value string) bool {
 type onePux struct {
 	Accounts []struct {
 		Vaults []struct {
+			Attrs struct {
+				Name string `json:"name"`
+			} `json:"attrs"`
 			Items []struct {
 				FavIndex     int    `json:"favIndex"`
 				Trashed      bool   `json:"trashed"`
@@ -345,6 +350,7 @@ func parseOnePux(content string) ([]importRecord, []ImportProblem, error) {
 					problems = append(problems, ImportProblem{Record: n, Name: it.Overview.Title, Message: "a 1Password document's file stays in 1Password"})
 					continue
 				}
+				r.collection = v.Attrs.Name
 				out = append(out, r)
 			}
 		}
