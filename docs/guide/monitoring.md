@@ -65,7 +65,7 @@ Clearing is recorded in the audit log (`monitor_clear_stats`) and echoed to the 
 | `docker` | A container's name or id | The container runs, on the host of each location that checks it or on the Docker host named, and, when it has a health check, is healthy | `docker`: `host`, a [Docker host](#docker-hosts); without one, `locations` names the locations whose hosts run it ([Docker containers](#docker)) |
 | `snmp` | A host, or `host:port` (UDP 161 by default) | The agent gives the OID's value, which meets the condition when one is set | `snmp`: `version` (`1`, `2c` by default, or `3`), `community_file` (v1 and v2c; `public` without one), `oid`, `operator` (as for `json_query`) and `expected`; for v3, `username`, `auth_protocol` and `auth_password_file`, `priv_protocol` and `priv_password_file`, `context_name` ([SNMP](#more-services)) |
 | `radius` | A host, or `host:port` (UDP 1812 by default) | The server answers an Access-Request with Access-Accept | `radius`: `username`, `password_file`, `secret_file` (the shared secret), `nas_identifier` (`beacon-probe` by default), `called_station_id`, `calling_station_id` ([RADIUS](#more-services)) |
-| `game` | A host, or `host:port` | The game server answers its status query; the players online and the most it takes are shown on each check | `game`: `protocol`, `minecraft` (Java edition, TCP 25565 or the name's SRV record by default) or `source` (the Source engine's A2S_INFO, UDP 27015 by default) ([Game servers](#more-services)) |
+| `game` | A host, or `host:port` | The game server answers its status query; the players online and the most it takes are shown on each check | `game`: `protocol`: `minecraft` (Java edition, TCP 25565 or the name's SRV record by default), `bedrock` (Minecraft Bedrock edition, UDP 19132), `source` (the Source engine's A2S_INFO, UDP 27015), `quake3` (id Tech 3's `getstatus`, UDP 27960) or `fivem` (FiveM and RedM, HTTP on TCP 30120) ([Game servers](#more-services)) |
 | `registry` | The registry's `https` URL | The registry serves the image's manifest | `registry`: `repository`, `reference`, `username`, `password_file` |
 | `git` | The repository's `https` URL | The repository answers with its refs | `git`: `username`, `password_file` |
 | `rdap` | A domain | The domain is registered; its expiry is read | `rdap`: `server` (`https://rdap.org` by default) |
@@ -163,7 +163,7 @@ These types need probe protocol 5 ([Where it is checked from](#targets)), and ad
   - Numbers show as numbers (`TimeTicks` in hundredths of a second), text as text, other bytes in hex. A number is also kept as `probe_snmp_value`, to chart or write rules on.
 - **RADIUS** sends an Access-Request with the password (PAP, as RFC 2865 hides it), a Message-Authenticator, and `called_station_id` and `calling_station_id` when set, and wants Access-Accept. The server must know each probe location's address as a client, with the secret in `secret_file`.
   - Access-Reject, or an answer signed with another secret, fails with `auth`; Access-Challenge (more than a password wanted), with `banner`. A wrong secret can also show as `timeout`.
-- **Game servers** are asked as the game's own server list asks: `minecraft` (Java edition's server list ping) or `source` (A2S_INFO, which Counter-Strike, Team Fortress 2, Garry's Mod, Rust and many others answer). Players online and the maximum are shown on each check and kept as `probe_game_players` and `probe_game_max_players`. Minecraft Bedrock and other games' own protocols are not supported.
+- **Game servers** are asked as the game's own server list asks: `minecraft` (Java edition's server list ping), `bedrock` (Bedrock edition's RakNet unconnected ping), `source` (A2S_INFO, which Counter-Strike, Team Fortress 2, Garry's Mod, Rust and many others answer), `quake3` (`getstatus`, which Quake III Arena, OpenArena, Urban Terror, Wolfenstein: Enemy Territory, Call of Duty 1 to 4 and other id Tech 3 games answer) or `fivem` (a FiveM or RedM server's `/info.json` and `/players.json`). Players online and the maximum are shown on each check and kept as `probe_game_players` and `probe_game_max_players`; a FiveM server that keeps its players to itself is up without them. Other games' own protocols are not supported. `bedrock`, `quake3` and `fivem` need probe protocol 7 ([Where it is checked from](#targets)).
 
 ### Docker containers {#docker}
 
@@ -337,7 +337,7 @@ A probe skips the monitors it cannot check, and reports nothing for them. Each p
 | 4 | `grpc` and `docker` |
 | 5 | HTTP with a proxy, a client certificate, a `ca_file` or `server_name`, OAuth 2 or NTLM; `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game`; MQTT with a `topic`; MongoDB with a `username`, `command` or `json_query` |
 | 6 | `browser` |
-| 7 | `docker` on a Docker host; `tailscale` |
+| 7 | `docker` on a Docker host; `tailscale`; `game` with `bedrock`, `quake3` or `fivem` |
 
 Upgrade `beacon-probe` on a location to have it check them all.
 

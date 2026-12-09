@@ -10,7 +10,7 @@ import { useI18n } from '../../lib/i18n'
 import { href, navigate } from '../../lib/router'
 import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
 import {
-  gameWords, kafkaMechanisms, monitorTypes, providerWords, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols,
+  gamePorts, gameWords, kafkaMechanisms, monitorTypes, providerWords, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols,
   typeWords, useDockerHosts, useLocations,
 } from './shared'
 import type {
@@ -207,7 +207,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
               : m.type === 'docker' ? t('Its name or ID, as docker ps shows it.')
               : m.type === 'tailscale' ? t('Its Tailscale address, MagicDNS name or host name, as tailscale status shows it.')
               : m.type === 'rabbitmq' ? t('The first node’s management API, which the management plugin serves on port 15672.')
-              : m.type === 'game' ? (m.game?.protocol === 'source' ? t('Port {port} when left out.', { port: 27015 })
+              : m.type === 'game' ? (m.game?.protocol && gamePorts[m.game.protocol] ? t('Port {port} when left out.', { port: gamePorts[m.game.protocol] })
                 : t('Port 25565, or the name’s SRV record, when left out.'))
               : undefined}
           >
@@ -302,7 +302,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
       {m.type === 'game' && (
         <Section title={t(typeWords.game)}>
           <Field label={t('Game')} htmlFor="mon-game-protocol"
-            help={t('Minecraft: Java edition’s server list ping, over TCP. Source engine: the A2S_INFO query that Counter-Strike, Team Fortress 2, Garry’s Mod, Rust and many others answer, over UDP.')}>
+            help={t('Minecraft: Java edition’s server list ping, over TCP; Bedrock edition’s unconnected ping, over UDP. Source engine: the A2S_INFO query that Counter-Strike, Team Fortress 2, Garry’s Mod, Rust and many others answer, over UDP. id Tech 3: getstatus, over UDP. FiveM and RedM: the server’s info.json and players.json, over HTTP.')}>
             <select id="mon-game-protocol" required value={m.game?.protocol ?? ''} onChange={e => set('game', clean({ protocol: e.target.value || undefined }))}>
               <option value="">{t('Choose…')}</option>
               {Object.entries(gameWords).map(([k, w]) => <option key={k} value={k}>{t(w)}</option>)}
