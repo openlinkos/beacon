@@ -3,8 +3,9 @@ package i18n
 // zhMonitoring holds the Chinese for monitors, alerts, notifications, status pages and maintenance.
 var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some of which mention tokens; no credential here
 	// Configuration echoes: the kinds of item.
-	"monitor": "监控项",
-	"tag":     "标签",
+	"monitor":     "监控项",
+	"tag":         "标签",
+	"Docker host": "Docker 主机",
 
 	// Monitor states.
 	"Degraded": "部分故障",
@@ -690,6 +691,30 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"The probe calls grpc.health.v1.Health/Check and wants SERVING.":                                                                                                                                    "检测点调用 grpc.health.v1.Health/Check，要求它返回 SERVING。",
 	"Each location you choose below asks the Docker Engine on its own host whether the container runs and, when it has a health check, whether it is healthy.":                                          "下面选择的每个检测点会询问它所在主机上的 Docker Engine：容器是否在运行；容器配置了健康检查时，还要确认它是否健康。",
 	"The probe needs read access to the Docker socket. Rather than the socket itself, give it a socket proxy that allows only container inspection, and name the proxy with beacon-probe -docker-host.": "检测点需要读取 Docker 套接字。不要把套接字本身交给它，而是给它一个只允许查看容器的套接字代理，并用 beacon-probe -docker-host 指定这个代理。",
+	// Docker hosts: Engines on TCP that docker monitors may name
+	"Docker hosts":                           "Docker 主机",
+	"Add Docker host":                        "添加 Docker 主机",
+	"Remove Docker host":                     "删除 Docker 主机",
+	"Search Docker hosts":                    "搜索 Docker 主机",
+	"No Docker hosts yet":                    "还没有 Docker 主机",
+	"Docker host {name} added":               "已添加 Docker 主机 {name}",
+	"Docker host {name} saved":               "已保存 Docker 主机 {name}",
+	"Docker host {name} removed":             "已删除 Docker 主机 {name}",
+	"Remove the Docker host {name}?":         "删除 Docker 主机 {name}？",
+	"There is no Docker host {name}.":        "没有名为 {name} 的 Docker 主机。",
+	"on Docker host {name}":                  "在 Docker 主机 {name} 上",
+	"TLS, client certificate":                "TLS，客户端证书",
+	"The probes’ own roots when left empty.": "留空时使用检测点自带的根证书。",
+	"The address’s host when left empty.":    "留空时使用地址中的主机名。",
+	"The Engine on each location’s own host": "各检测点自己主机上的 Engine",
+	"Docker Engines on TCP that docker monitors may ask, in place of the Engine on each location’s own host.":                                                              "Docker 容器监控项可以询问的、通过 TCP 访问的 Docker Engine，用来代替各检测点自己主机上的 Engine。",
+	"Without one, a docker monitor asks the Docker Engine on the host of each location that checks it.":                                                                    "没有 Docker 主机时，Docker 容器监控项会询问检测它的每个检测点所在主机上的 Docker Engine。",
+	"Lower-case, such as build-1. Monitors name the host with it; it cannot be changed.":                                                                                   "小写，如 build-1。监控项用它指定这台主机；之后不能修改。",
+	"The Engine on TCP, as DOCKER_HOST names it: 2376 with TLS, 2375 without.":                                                                                             "通过 TCP 访问的 Engine，写法同 DOCKER_HOST：使用 TLS 时端口通常是 2376，不使用时是 2375。",
+	"As docker --tlsverify: the probes check the Engine’s certificate and show it their own. The files are names in each probe’s secrets directory, never their contents.": "与 docker --tlsverify 一样：检测点校验 Engine 的证书，并向它出示自己的证书。这里填写的是各检测点密钥目录中的文件名，不是文件内容。",
+	"Monitors that name it must name another first, or ask the Engine on each location’s own host.":                                                                        "指定了它的监控项要先改为指定别的 Docker 主机，或者改为询问各检测点自己主机上的 Engine。",
+	"An Engine on TCP that every location you choose asks, perhaps over TLS.":                                                                                              "通过 TCP 访问的 Engine，由你选择的每个检测点去询问，可以使用 TLS。",
+	"Each location that checks it asks this Engine whether the container runs and, when it has a health check, whether it is healthy.":                                     "检测它的每个检测点都会询问这个 Engine：容器是否在运行；容器配置了健康检查时，还要确认它是否健康。",
 	// monitors of SQL Server, RabbitMQ, Kafka, SNMP, RADIUS and game servers
 	"Microsoft SQL Server":             "Microsoft SQL Server",
 	"RabbitMQ":                         "RabbitMQ",

@@ -29,6 +29,12 @@ func ModuleName(id string) string { return "monitor-" + id }
 // probe location's id to its region, to give a monitor scoped to a region and to some locations of
 // another one each location once.
 func Compile(ms []Monitor, locations map[string]string) (Compiled, error) {
+	return Known{Locations: locations}.Compile(ms)
+}
+
+// Compile is Compile with k's locations, and its Docker hosts for the docker monitors that name one.
+func (k Known) Compile(ms []Monitor) (Compiled, error) {
+	locations := k.Locations
 	c := Compiled{Sets: map[string][]targets.Group{}, Modules: map[string]*probe.Module{}}
 	var errs []error
 	for i := range ms {
@@ -36,7 +42,7 @@ func Compile(ms []Monitor, locations map[string]string) (Compiled, error) {
 		if !m.Probed() {
 			continue
 		}
-		mod, err := m.Module()
+		mod, err := m.moduleWith(k.DockerHosts)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("monitor %s: %w", m.ID, err))
 			continue
@@ -128,8 +134,12 @@ func sqlModule(ip probe.IPConfig, s *SQL) probe.SQLModule {
 		PasswordFile: q.PasswordFile, Query: q.Query, Expect: q.Expected}
 }
 
-// Module is the probe module that checks the monitor, checked as a module file's are.
-func (m *Monitor) Module() (*probe.Module, error) {
+// Module is the probe module that checks the monitor, checked as a module file's are. A docker monitor
+// that names a Docker host has none without the hosts: Known.Compile gives it.
+func (m *Monitor) Module() (*probe.Module, error) { return m.moduleWith(nil) }
+
+// moduleWith is Module, with the Docker hosts a docker monitor may name.
+func (m *Monitor) moduleWith(dockerHosts map[string]probe.DockerModule) (*probe.Module, error) {
 	mod := &probe.Module{Prober: m.Type, Timeout: probe.Duration(time.Duration(m.Timeout) * time.Second)}
 	ip := m.ipConfig()
 	switch m.Type {
@@ -255,7 +265,9 @@ func (m *Monitor) Module() (*probe.Module, error) {
 		mod.GRPC = probe.GRPCModule{IPConfig: ip, ServiceTLS: serviceTLS(!g.Plaintext, g.IgnoreTLS), Service: g.Service,
 			Metadata: maps.Clone(g.Metadata)}
 	case TypeDocker:
-		// nothing more: the target names the container, and the probe's operator the Docker Engine
+		if err := m.dockerModule(mod, ip, dockerHosts); err != nil {
+			return nil, err
+		}
 	case TypeBrowser:
 		m.browserModule(mod)
 	default:

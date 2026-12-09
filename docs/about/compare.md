@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.62`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 59 | 8 | 1 | 1 |
+| Uptime Kuma | 60 | 7 | 1 | 1 |
 | JumpServer | 43 | 3 | 4 | 11 |
 | Vaultwarden and Bitwarden | 47 | 7 | 5 | 2 |
 
@@ -34,7 +34,7 @@ Beacon is closest to the three where they meet what agents need: checks of HTTP 
 | Ping | Yes | [Monitor types](../guide/monitoring.md#types) |
 | DNS records, with a chosen resolver | Yes | A, AAAA, CNAME, MX, NS, TXT, SRV, PTR, CAA and SOA ([Monitor types](../guide/monitoring.md#types)) |
 | Push: a job reports in | Yes | [Push monitors](../guide/heartbeats.md#make-a-push-monitor) |
-| Docker container | Partial | Asks the Docker Engine on each probe's own host; Beacon keeps no list of Docker hosts to ask ([Docker containers](../guide/monitoring.md#docker)) |
+| Docker container | Yes | The Engine on each probe location's own host, or a Docker host chosen per monitor from Beacon's list: an Engine on TCP, with TLS and a client certificate whose files stay on the probes. A socket path is the probe's own setting, not one of the list's ([Docker containers](../guide/monitoring.md#docker)) |
 | A group of monitors | Yes | Its monitors listed under it in the list of monitors, folded until opened; its row has its own heartbeat bar and counts its monitors up and down ([Monitor types](../guide/monitoring.md#types)) |
 | PostgreSQL, MySQL and MariaDB, Redis | Yes | In their own protocols, with an optional query and expected value ([Monitor types](../guide/monitoring.md#types)) |
 | MongoDB | Yes | Asks `hello` and can require the primary; signs in with SCRAM, runs a command of your own and checks its reply with a JSON query ([Monitor types](../guide/monitoring.md#types)) |
@@ -375,7 +375,7 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); Docker (each probe's own host only); gRPC (health service only); Kafka (no AWS IAM sign-in); game servers (Minecraft and the Source engine only); notification services (58 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
+- Partial: JSON queries (a path, not JSONata); gRPC (health service only); Kafka (no AWS IAM sign-in); game servers (Minecraft and the Source engine only); notification services (58 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
 - No: Tailscale monitors.
 
 **The bastion, against JumpServer:**
@@ -395,6 +395,7 @@ Each part's code is in the repository, with its tests beside it:
 | Part | Code | Tests to read first |
 | --- | --- | --- |
 | Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance`, `TestClearStats` |
+| Docker hosts | `internal/catalog` (`docker.go`), `internal/monitor` (`docker.go`), `internal/probe` (`docker.go`) | `TestDockerHost` (a fake Engine over TCP with TLS and client certificates), `TestDockerHosts` |
 | Pages in a real browser | `internal/probe` (`browser.go`, `cdp.go`), `internal/wsconn` (`client.go`), `internal/gateway` (`screenshots.go`), `internal/bridge` (`screenshots.go`) | `TestBrowserChecks`, `TestBrowserWithChromium` (with a Chromium on the machine), `TestScreenshots`, `TestScreenshotEvidence`, `TestMonitorScreenshotTool` |
 | Notification channels | `internal/channels`, `internal/telegram`, `internal/slack`, `internal/bridge` (`chat_actions.go`) | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery`, `TestTelegramPressAcknowledgesForThePersonOnCall`, `TestTelegramWebhookIsReportedNotRemoved`, `TestSlackPressOverSocketMode`, `TestOnlyTheLeaderReceivesPresses`, `TestChatActionAcknowledgesForThePersonOnCall` |
 | Email, invitations and notices | `internal/mail`, `internal/api` | `TestQueueRetriesAndKeepsNoSecret`, `TestNoticesGoOnlyToConfirmedAddresses`, `TestInvitationByEmail`, `TestAddressesConfirmedBeforeNotices`, `TestSignInNotices` |

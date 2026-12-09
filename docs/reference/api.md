@@ -360,6 +360,10 @@ The probe locations, expiring resources and status pages, each item in the shape
 | `GET /api/v1/config/status_pages/{name}` | `status:read` or `config:write` | One status page's definition |
 | `PUT /api/v1/config/status_pages/{name}` | `config:write` | Add or replace a status page; components whose monitors do not exist are taken, with a warning |
 | `DELETE /api/v1/config/status_pages/{name}` | `config:write` | Remove a status page |
+| `GET /api/v1/config/docker_hosts` | `status:read` or `config:write` | The Docker hosts `docker` monitors may name, by name ([On a Docker host](../guide/monitoring.md#docker-hosts)) |
+| `GET /api/v1/config/docker_hosts/{name}` | `status:read` or `config:write` | One Docker host |
+| `PUT /api/v1/config/docker_hosts/{name}` | `config:write` | Add or replace a Docker host; its TLS files are file names in the probes' secrets directory |
+| `DELETE /api/v1/config/docker_hosts/{name}` | `config:write` | Remove a Docker host; refused while a monitor names it |
 | `GET /api/v1/config/history` | `status:read` or `config:write` | Changes, newest first, without their values (`kind`, `key`, `before` a version, `limit` at most 1000); the latest 10,000 are kept |
 | `GET /api/v1/config/history/{version}` | `status:read` or `config:write` | One change, with every item's value before and after |
 | `POST /api/v1/config/history/{version}/revert` | `config:write` | Undo one change as a new change; `config.conflict` when a later change touched one of its items |

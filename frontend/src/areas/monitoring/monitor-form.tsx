@@ -11,10 +11,10 @@ import { href, navigate } from '../../lib/router'
 import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
 import {
   gameWords, kafkaMechanisms, monitorTypes, providerWords, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols,
-  typeWords, useLocations,
+  typeWords, useDockerHosts, useLocations,
 } from './shared'
 import type {
-  BrowserSettings, GRPCSettings, HTTPSettings, KafkaSettings, MongoSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings,
+  BrowserSettings, DockerHost, GRPCSettings, HTTPSettings, KafkaSettings, MongoSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings,
   RADIUSSettings, ServiceType, SNMPSettings, SQLSettings, TagView,
 } from './shared'
 
@@ -57,8 +57,9 @@ function isService(type: MonitorType): type is ServiceType {
 }
 
 // usesTLS says whether the monitor's check speaks TLS, and so has a certificate to warn of.
-function usesTLS(m: Monitor): boolean {
+function usesTLS(m: Monitor, dockerHosts: DockerHost[] = []): boolean {
   if (m.type === 'http' || m.type === 'tcp') return true
+  if (m.type === 'docker') return !!dockerHosts.find(h => h.name === m.docker?.host)?.tls
   if (m.type === 'grpc') return !m.grpc?.plaintext
   if (m.type === 'rabbitmq') return [m.target ?? '', ...(m.rabbitmq?.nodes ?? [])].some(u => u.startsWith('https://'))
   if (!isService(m.type)) return false
@@ -104,6 +105,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
   const [problem, setProblem] = useState('')
   const [pushPath, setPushPath] = useState('')
   const { locations } = useLocations()
+  const { hosts: dockerHosts } = useDockerHosts(m.type === 'docker')
   const tags = useResource<{ tags: TagView[] }>('/tags')
   const channels = useResource<{ channels: Channel[] }>('/notification-channels')
   const changed = JSON.stringify(m) !== JSON.stringify(initial)
@@ -306,12 +308,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
       )}
       {m.type === 'mongodb' && <MongoSection value={m.mongodb} onChange={v => set('mongodb', clean(v))} />}
       {m.type === 'grpc' && <GRPCSection value={m.grpc} onChange={v => set('grpc', clean(v))} />}
-      {m.type === 'docker' && (
-        <Section title={t(typeWords.docker)}>
-          <p className="muted-text">{t('Each location you choose below asks the Docker Engine on its own host whether the container runs and, when it has a health check, whether it is healthy.')}</p>
-          <p className="muted-text">{t('The probe needs read access to the Docker socket. Rather than the socket itself, give it a socket proxy that allows only container inspection, and name the proxy with beacon-probe -docker-host.')}</p>
-        </Section>
-      )}
+      {m.type === 'docker' && <DockerSection value={m.docker} onChange={v => setM(x => ({ ...x, docker: clean(v), ip_version: v.host ? x.ip_version : undefined }))} />}
       {m.type === 'smtp' && (
         <Section title={t(typeWords.smtp)}>
           <Field label={t('Security')} htmlFor="mon-smtp-security">
@@ -352,7 +349,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
 
       {probes && (
         <Section title={t('From where')}>
-          <p className="muted-text">{m.type === 'docker'
+          <p className="muted-text">{m.type === 'docker' && !m.docker?.host
             ? t('Choose at least one location: those whose hosts run the container.')
             : m.type === 'browser'
               ? t('Choose at least one location: those whose probes were given a browser. A probe without one fails the check with the reason browser.')
@@ -369,7 +366,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
             ))}
             {locations.length === 0 && <p className="muted-text">{t('No probe location is registered yet.')}</p>}
           </div>
-          {m.type !== 'docker' && m.type !== 'dns' && m.type !== 'browser' && (
+          {(m.type !== 'docker' || !!m.docker?.host) && m.type !== 'dns' && m.type !== 'browser' && (
             <Field label={t('IP version')} htmlFor="mon-ip" help={t('Which addresses of the target the probes connect to.')}>
               <select id="mon-ip" value={m.ip_version ?? ''} onChange={e => set('ip_version', e.target.value || undefined)}>
                 <option value="">{t('IPv4, or IPv6 when there is no IPv4 address')}</option>
@@ -391,7 +388,7 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
           <Field label={t('Remind every (checks)')} htmlFor="mon-resend" help={t('While it stays down; never when left empty.')}>
             <input id="mon-resend" type="number" min={0} max={1000} value={m.resend_interval ?? ''} onChange={e => set('resend_interval', num(e.target.value))} />
           </Field>
-          {usesTLS(m) && (
+          {usesTLS(m, dockerHosts) && (
             <Field label={t('Certificate warning (days)')} htmlFor="mon-cert" help={t('Warn this many days before the certificate expires.')}>
               <input id="mon-cert" type="number" min={0} max={365} value={m.cert_expiry_days ?? ''} placeholder="14" onChange={e => set('cert_expiry_days', num(e.target.value))} />
             </Field>
@@ -812,6 +809,35 @@ function GRPCSection({ value, onChange }: { value?: GRPCSettings; onChange: (v: 
           onChange={e => patch({ metadata: lowerKeys(headers(e.target.value)) })} />
       </Field>
       <p className="muted-text">{t('The probe calls grpc.health.v1.Health/Check and wants SERVING.')}</p>
+    </Section>
+  )
+}
+
+// DockerSection chooses the Engine a docker monitor asks: a Docker host's, from every location that
+// checks it, or the one on each location's own host.
+function DockerSection({ value, onChange }: { value?: { host?: string }; onChange: (v: { host?: string }) => void }) {
+  const { t } = useI18n()
+  const { hosts, loading } = useDockerHosts()
+  const host = value?.host ?? ''
+  const known = hosts.some(h => h.name === host)
+  return (
+    <Section title={t(typeWords.docker)}>
+      <Field label={t('Docker host')} htmlFor="mon-docker-host"
+        help={<>{t('An Engine on TCP that every location you choose asks, perhaps over TLS.')} <a href={href('/docker-hosts')}>{t('Docker hosts')}</a></>}>
+        <select id="mon-docker-host" value={host} onChange={e => onChange({ host: e.target.value || undefined })}>
+          <option value="">{t('The Engine on each location’s own host')}</option>
+          {hosts.map(h => <option key={h.name} value={h.name}>{h.name} ({h.address})</option>)}
+          {host && !known && !loading && <option value={host}>{host}</option>}
+        </select>
+      </Field>
+      {host
+        ? <p className="muted-text">{t('Each location that checks it asks this Engine whether the container runs and, when it has a health check, whether it is healthy.')}</p>
+        : (
+          <>
+            <p className="muted-text">{t('Each location you choose below asks the Docker Engine on its own host whether the container runs and, when it has a health check, whether it is healthy.')}</p>
+            <p className="muted-text">{t('The probe needs read access to the Docker socket. Rather than the socket itself, give it a socket proxy that allows only container inspection, and name the proxy with beacon-probe -docker-host.')}</p>
+          </>
+        )}
     </Section>
   )
 }
@@ -1266,10 +1292,10 @@ function clean<T extends object>(o: T): T | undefined {
 // tidy sends what the type uses, without the empty parts.
 function tidy(m: Monitor): Monitor {
   const out: Monitor = { ...m }
-  for (const k of ['http', 'browser', 'tcp', 'ping', 'dns', 'registry', 'git', 'rdap', 'grpc', 'rabbitmq', 'game', ...serviceTypes] as const) {
+  for (const k of ['http', 'browser', 'tcp', 'ping', 'dns', 'registry', 'git', 'rdap', 'grpc', 'rabbitmq', 'game', 'docker', ...serviceTypes] as const) {
     if (k !== m.type) delete out[k]
   }
   if (m.type === 'push' || m.type === 'group') delete out.target
-  if (m.type === 'push' || m.type === 'group' || m.type === 'docker' || m.type === 'dns' || m.type === 'browser') delete out.ip_version
+  if (m.type === 'push' || m.type === 'group' || (m.type === 'docker' && !m.docker?.host) || m.type === 'dns' || m.type === 'browser') delete out.ip_version
   return out
 }

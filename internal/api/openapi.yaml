@@ -1927,6 +1927,22 @@ components:
         kind: {type: string, enum: [vps, domain, cert, token, service]}
         expires: {type: string, format: date, examples: ["2027-04-02"]}
         note: {type: string}
+    DockerHost:
+      type: object
+      description: >-
+        A Docker Engine on TCP that docker monitors may name: every location that checks such a monitor asks it, in place of
+        the Engine on its own host (docs/guide/monitoring.md#docker)
+      additionalProperties: false
+      required: [address]
+      properties:
+        name: {type: string, description: "Lower-case letters, digits and dashes; taken from the path when left out"}
+        address: {type: string, examples: ["tcp://docker.example.com:2376"], description: "tcp://host:port; never a Unix socket"}
+        tls: {type: boolean, description: "Speak TLS to the Engine, as docker --tlsverify does"}
+        ignore_tls: {type: boolean, description: "With tls: do not check the Engine's certificate"}
+        ca_file: {type: string, description: "With tls: a file name in the probes' secrets directory holding the CA the Engine's certificate must chain to; the probes' roots when left out"}
+        cert_file: {type: string, description: "With tls: a file name in the probes' secrets directory holding the client certificate, with key_file"}
+        key_file: {type: string, description: "With tls: a file name in the probes' secrets directory holding the client certificate's key"}
+        server_name: {type: string, description: "With tls: the name the Engine's certificate must carry; the address's host when left out"}
     Monitor:
       type: object
       description: "A monitor: what Beacon checks, how often, from where, when it counts as down, and who hears of it (docs/guide/monitoring.md)"
@@ -1936,7 +1952,7 @@ components:
         id: {type: string, description: "Lower-case letters, digits, dots, underscores and dashes; the service label of its results and alerts. Made from the name when left out on create"}
         name: {type: string, description: What people read}
         type: {type: string, enum: [http, browser, tcp, ping, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap, group]}
-        target: {type: string, description: "An http(s) URL (http, browser, registry, git; rabbitmq: the first node's management URL), host:port (tcp, grpc), a host (ping), the name to resolve (dns), a host or host:port (postgres 5432, mysql 3306, sqlserver 1433, mongodb 27017, redis 6379, mqtt 1883 or 8883 with TLS, kafka 9092, smtp 25 or 465 with TLS, snmp 161, radius 1812, game: minecraft 25565 or its SRV record, source 27015, when no port is given), a container's name or id on each location's own host (docker) or a domain (rdap); none for push and group"}
+        target: {type: string, description: "An http(s) URL (http, browser, registry, git; rabbitmq: the first node's management URL), host:port (tcp, grpc), a host (ping), the name to resolve (dns), a host or host:port (postgres 5432, mysql 3306, sqlserver 1433, mongodb 27017, redis 6379, mqtt 1883 or 8883 with TLS, kafka 9092, smtp 25 or 465 with TLS, snmp 161, radius 1812, game: minecraft 25565 or its SRV record, source 27015, when no port is given), a container's name or id, on each location's own host or the Docker host it names (docker) or a domain (rdap); none for push and group"}
         description: {type: string}
         parent: {type: string, description: A group monitor this one belongs to}
         interval: {type: integer, minimum: 20, description: "Seconds between checks (for push, how often the job must report); default 60"}
@@ -1944,7 +1960,7 @@ components:
         retries: {type: integer, minimum: 0, maximum: 10, description: Failed checks in a row retried before it is down}
         retry_interval: {type: integer, minimum: 20, description: "Seconds to the next check after a failure; default the interval"}
         resend_interval: {type: integer, minimum: 0, description: "Remind the notification channels every so many checks while down; 0 does not"}
-        locations: {type: array, items: {type: string}, description: "Probe location ids; with regions empty, every location. A docker monitor names the locations whose hosts run the container, and no region; a browser monitor names the locations or regions whose probes have a browser"}
+        locations: {type: array, items: {type: string}, description: "Probe location ids; with regions empty, every location. A docker monitor that names no Docker host names the locations whose hosts run the container, and no region; a browser monitor names the locations or regions whose probes have a browser"}
         regions: {type: array, items: {type: string, enum: [overseas, mainland]}}
         tags:
           type: array
@@ -2127,6 +2143,12 @@ components:
             plaintext: {type: boolean, description: "HTTP/2 in clear text (h2c) rather than over TLS"}
             ignore_tls: {type: boolean, description: Do not check the certificate}
             metadata: {type: object, additionalProperties: {type: string}, description: "Sent as request headers: lower-case keys, not grpc-…; at most 30"}
+        docker:
+          type: object
+          description: "Where a docker monitor asks: a Docker host's Engine, from every location that checks it; left out, each location asks the Engine on its own host"
+          additionalProperties: false
+          properties:
+            host: {type: string, description: "A Docker host's name (GET /config/docker_hosts)"}
         sqlserver: {$ref: "#/components/schemas/MonitorSQL"}
         rabbitmq:
           type: object
@@ -2667,6 +2689,7 @@ components:
         resources: {type: array, items: {$ref: "#/components/schemas/Resource"}}
         tags: {type: array, items: {type: object, properties: {name: {type: string}, color: {type: string}}}}
         status_pages: {type: array, items: {$ref: "#/components/schemas/StatusPageDefinition"}}
+        docker_hosts: {type: array, items: {$ref: "#/components/schemas/DockerHost"}}
     ConfigChange:
       type: object
       description: One change to the configuration, a version
@@ -7157,6 +7180,50 @@ paths:
       tags: [Monitoring]
       summary: Remove a status page
       description: "Scope: config:write"
+      parameters: [{$ref: "#/components/parameters/Name"}, {$ref: "#/components/parameters/Note"}, {$ref: "#/components/parameters/IfVersion"}]
+      responses:
+        "200": {$ref: "#/components/responses/ConfigChange"}
+        default: {$ref: "#/components/responses/Error"}
+  /config/docker_hosts:
+    get:
+      tags: [Monitoring]
+      summary: The Docker hosts docker monitors may name, by name
+      description: "Scope: status:read or config:write"
+      responses:
+        "200": {$ref: "#/components/responses/Config"}
+        default: {$ref: "#/components/responses/Error"}
+  /config/docker_hosts/{name}:
+    get:
+      tags: [Monitoring]
+      summary: One Docker host, as PUT takes it
+      description: "Scope: status:read or config:write"
+      parameters: [{$ref: "#/components/parameters/Name"}]
+      responses:
+        "200":
+          description: The Docker host
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/DockerHost"}
+        default: {$ref: "#/components/responses/Error"}
+    put:
+      tags: [Monitoring]
+      summary: Add or replace a Docker host
+      description: >-
+        Scope: config:write. Every docker monitor that names it asks its Engine from then on, at once; its TLS files are
+        file names in the probes' secrets directory, never their contents
+      parameters: [{$ref: "#/components/parameters/Name"}, {$ref: "#/components/parameters/Note"}, {$ref: "#/components/parameters/IfVersion"}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/DockerHost"}
+      responses:
+        "200": {$ref: "#/components/responses/ConfigChange"}
+        default: {$ref: "#/components/responses/Error"}
+    delete:
+      tags: [Monitoring]
+      summary: Remove a Docker host
+      description: "Scope: config:write. Refused with config.invalid while a monitor names it"
       parameters: [{$ref: "#/components/parameters/Name"}, {$ref: "#/components/parameters/Note"}, {$ref: "#/components/parameters/IfVersion"}]
       responses:
         "200": {$ref: "#/components/responses/ConfigChange"}

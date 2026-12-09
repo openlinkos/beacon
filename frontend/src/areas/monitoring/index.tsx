@@ -1,4 +1,4 @@
-// Monitoring: monitors, alerts, silences, status pages, maintenance, probe locations and notification
+// Monitoring: monitors, alerts, silences, status pages, maintenance, probe locations, Docker hosts and notification
 // channels, and the overview, all on the REST API (/api/v1). Each page's module says what it shows.
 import { api, useResource } from '../../lib/api'
 import { msg } from '../../lib/i18n'
@@ -6,6 +6,7 @@ import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
 import { AlertPage, AlertsPage, alertTitle } from './alerts'
 import type { Alert } from './alerts'
+import { DockerHostsPage } from './docker-hosts'
 import { LocationsPage } from './locations'
 import { MaintenancePage } from './maintenance'
 import { MonitorFormPage } from './monitor-form'
@@ -39,6 +40,7 @@ export const monitoring: Area = {
       { key: 'status-pages', label: msg('Status pages'), path: '/status-pages', icon: 'globe', scope: 'status:read|config:write' },
       { key: 'maintenance', label: msg('Maintenance'), path: '/maintenance', icon: 'wrench', scope: 'status:read' },
       { key: 'locations', label: msg('Probe locations'), path: '/locations', icon: 'map-pin', scope: 'status:read|config:write' },
+      { key: 'docker-hosts', label: msg('Docker hosts'), path: '/docker-hosts', icon: 'container', scope: 'status:read|config:write' },
       { key: 'notifications', label: msg('Notification channels'), path: '/notifications', icon: 'bell', scope: 'status:read|config:write' },
     ],
   }],
@@ -57,6 +59,8 @@ export const monitoring: Area = {
     { path: '/maintenance', scope: 'status:read', render: () => <MaintenancePage /> },
     { path: '/locations', scope: 'status:read|config:write', render: () => <LocationsPage /> },
     { path: '/locations/:id', scope: 'status:read|config:write', render: ({ params }) => <LocationsPage selected={params.id} /> },
+    { path: '/docker-hosts', scope: 'status:read|config:write', render: () => <DockerHostsPage /> },
+    { path: '/docker-hosts/:name', scope: 'status:read|config:write', render: ({ params }) => <DockerHostsPage selected={params.name} /> },
     { path: '/notifications', scope: 'status:read|config:write', render: () => <NotificationsPage /> },
     { path: '/notifications/:id', scope: 'status:read|config:write', render: ({ params }) => <NotificationsPage selected={params.id} /> },
   ],

@@ -61,7 +61,7 @@ Clearing is recorded in the audit log (`monitor_clear_stats`) and echoed to the 
 | `kafka` | A broker: a host, or `host:port` (9092 by default) | A broker answers; with `topic`, the topic exists with a leader for every partition; with `produce`, a record is written to it | `kafka`: `brokers` (further brokers, asked in turn), `topic`, `tls`, `ignore_tls`, `username`, `password_file` and `mechanism` (`plain` by default, `scram-sha-256` or `scram-sha-512`), `produce`, `message` ([Kafka](#more-services)) |
 | `smtp` | A host, or `host:port` (25 by default, 465 with `tls`) | The server greets with 220 and answers `EHLO` with 2xx, after `STARTTLS` when asked | `smtp`: `starttls` (the server must offer it), `tls` (TLS from the start), `ignore_tls` |
 | `grpc` | `host:port` | The standard health service, `grpc.health.v1.Health/Check`, answers `SERVING` | `grpc`: `service` (the server as a whole by default), `plaintext` (HTTP/2 in clear text, h2c, rather than over TLS), `ignore_tls`, `metadata` (request headers: lower-case keys, never `grpc-…`) |
-| `docker` | A container's name or id | The container runs on the host of each location that checks it and, when it has a health check, is healthy | None of its own; `locations` names the locations whose hosts run it ([Docker containers](#docker)) |
+| `docker` | A container's name or id | The container runs, on the host of each location that checks it or on the Docker host named, and, when it has a health check, is healthy | `docker`: `host`, a [Docker host](#docker-hosts); without one, `locations` names the locations whose hosts run it ([Docker containers](#docker)) |
 | `snmp` | A host, or `host:port` (UDP 161 by default) | The agent gives the OID's value, which meets the condition when one is set | `snmp`: `version` (`1`, `2c` by default, or `3`), `community_file` (v1 and v2c; `public` without one), `oid`, `operator` (as for `json_query`) and `expected`; for v3, `username`, `auth_protocol` and `auth_password_file`, `priv_protocol` and `priv_password_file`, `context_name` ([SNMP](#more-services)) |
 | `radius` | A host, or `host:port` (UDP 1812 by default) | The server answers an Access-Request with Access-Accept | `radius`: `username`, `password_file`, `secret_file` (the shared secret), `nas_identifier` (`beacon-probe` by default), `called_station_id`, `calling_station_id` ([RADIUS](#more-services)) |
 | `game` | A host, or `host:port` | The game server answers its status query; the players online and the most it takes are shown on each check | `game`: `protocol`, `minecraft` (Java edition, TCP 25565 or the name's SRV record by default) or `source` (the Source engine's A2S_INFO, UDP 27015 by default) ([Game servers](#more-services)) |
@@ -166,13 +166,15 @@ These types need probe protocol 5 ([Where it is checked from](#targets)), and ad
 
 ### Docker containers {#docker}
 
-A `docker` monitor asks whether a container runs on the probe location's own host. Each location in its `locations` sends its Docker Engine one request, `GET /containers/{name}/json`.
+A `docker` monitor asks a Docker Engine whether a container runs: the Engine on each probe location's own host, or a [Docker host](#docker-hosts), an Engine on TCP that Beacon keeps in its list. Either way the probe sends one request, `GET /containers/{name}/json`.
 
 - **Up**: the container is running (not paused or restarting) and, when it has a health check, healthy.
 - **Down**: `not_found` (no such container), `not_running` (exited, paused or restarting) or `unhealthy` (its health check says `starting` or `unhealthy`).
-- **Where**: `locations` only, no `regions`, since a host that does not run the container would find it missing.
+- **Where**: on each location's own host, `locations` only, no `regions`, since a host that does not run the container would find it missing. On a Docker host, any locations or regions, or every location.
 
-Which Engine a probe asks is set on the probe, never from the centre: `beacon-probe -docker-host`, `unix:///var/run/docker.sock` by default, or `tcp://127.0.0.1:2375` for an Engine or socket proxy on TCP without TLS. Without access, the check fails with `connect` (nothing at the address) or `config` (the probe may not open the socket).
+#### On each location's own host
+
+Which Engine a probe asks of its own is set on the probe, never from the centre: `beacon-probe -docker-host`, `unix:///var/run/docker.sock` by default, or `tcp://127.0.0.1:2375` for an Engine or socket proxy on TCP without TLS. Without access, the check fails with `connect` (nothing at the address) or `config` (the probe may not open the socket).
 
 **Before you give a probe the Docker socket**, know what it means:
 
@@ -194,6 +196,29 @@ server {
 ```
 
 Then start the probe with `-docker-host tcp://127.0.0.1:2375` (with the reference unit, `BEACON_PROBE_DOCKER_HOST=tcp://127.0.0.1:2375` in `/etc/beacon-probe/agent.env`) and restart it. A general-purpose proxy that allows every `GET` under `/containers` also serves logs and copies files out; limit it to `/json`. To read the Engine's own socket instead, the unit needs the socket's group (`systemctl edit beacon-probe`, `SupplementaryGroups=docker`).
+
+#### On a Docker host {#docker-hosts}
+
+A Docker host is an Engine that listens on TCP, as `DOCKER_HOST=tcp://…` names it, usually behind TLS with client certificates (`dockerd --tlsverify`). Add it on **Docker hosts** in the console, through `PUT /api/v1/config/docker_hosts/{name}`, or in the catalogue's files:
+
+```yaml
+docker_hosts:
+  - name: build-1
+    address: tcp://docker-1.example.com:2376
+    tls: true
+    ca_file: docker-ca.pem       # files in each probe's secrets directory, by name
+    cert_file: docker-cert.pem
+    key_file: docker-key.pem
+```
+
+Then choose it under **Docker host** in the monitor's form (`docker: {host: build-1}`). Every location that checks the monitor asks that Engine.
+
+- **TLS works as `docker --tlsverify` does.** The probe checks the Engine's certificate against `ca_file` (its own roots without one) for `server_name` (the address's host without one), or not at all with `ignore_tls`, and presents the client certificate in `cert_file` and `key_file`. These are file names in each probe's [secrets directory](../reference/catalogue.md#probe-results), as an HTTP monitor's client certificate is: copy the three files Docker's client uses (`ca.pem`, `cert.pem`, `key.pem`) to every location that checks the monitor. The keys stay on the probes' machines; Beacon's database holds only the names, and no answer or log shows what the files hold.
+- **A Docker host is never a Unix socket.** The socket a probe opens stays its operator's choice, so whoever has `config:write` cannot have a probe open a socket on its machine.
+- **Changing a Docker host** changes every monitor that names it, at once. Beacon refuses to remove one while a monitor names it.
+- **A client certificate the Engine trusts can do anything on it**, as the socket can. Where you can, put the inspection-only proxy above in front of the Engine instead, listening with TLS and `ssl_verify_client on`, and make that the Docker host.
+
+When a probe cannot ask the Engine, the check fails and says why: `dns` or `connect` (no Engine at the address, which the detail names), `timeout`, `tls` (the Engine's certificate does not check out, or the Engine refused the probe's), `config` (a file missing from the secrets directory, or not a certificate and its key in PEM), `http_status` (an Engine behind TLS asked without it). The Engine's certificate's expiry is kept as for HTTPS, so `cert_expiry_days` warns before it runs out. A probe older than protocol 7 is not given the monitor, and reports nothing for it.
 
 ### Pages in a real browser {#browser}
 
@@ -300,6 +325,7 @@ A probe skips the monitors it cannot check, and reports nothing for them. Each p
 | 4 | `grpc` and `docker` |
 | 5 | HTTP with a proxy, a client certificate, a `ca_file` or `server_name`, OAuth 2 or NTLM; `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game`; MQTT with a `topic`; MongoDB with a `username`, `command` or `json_query` |
 | 6 | `browser` |
+| 7 | `docker` on a Docker host |
 
 Upgrade `beacon-probe` on a location to have it check them all.
 
@@ -332,7 +358,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | --- | --- |
 | `dns` | The name did not resolve |
 | `dns_answer` | The name resolved, but not to what was expected |
-| `connect` | The connection was refused or reset, or no Docker Engine answers at the probe's `-docker-host` |
+| `connect` | The connection was refused or reset, or no Docker Engine answers at the probe's `-docker-host` or at a Docker host's address |
 | `proxy` | The monitor's proxy could not be reached, or refused the probe (its password, its rules) |
 | `timeout` | No answer in time |
 | `tls` | The TLS handshake or the certificate failed |

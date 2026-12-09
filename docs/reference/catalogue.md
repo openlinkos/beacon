@@ -8,7 +8,7 @@ The API and MCP take and return the same shapes, as JSON. A change that would no
 
 | Files | Hold |
 | --- | --- |
-| `catalog/*.yaml` | The catalogue: probe locations, expiring resources, status pages |
+| `catalog/*.yaml` | The catalogue: probe locations, expiring resources, status pages, Docker hosts |
 | `monitors/*.yaml` | The monitors and the tags' colours, under `monitors` and `tags` |
 | `targets/*.yaml`, `targets/modules.yml` | Read by an import only: target sets and modules from before monitors, turned into monitors ([Before monitors](#before-monitors)) |
 
@@ -79,7 +79,7 @@ tags:
 | `timeout` | seconds | 20 by default, shorter than the interval, at most 120 |
 | `retries`, `retry_interval` | integer, seconds | At most 10 retries; the retry interval is the interval by default |
 | `resend_interval` | integer | Remind the channels every so many checks while down; 0 does not |
-| `locations`, `regions` | lists | Probe location ids, and `overseas` or `mainland`; neither is every location. A `docker` monitor needs `locations`, those whose hosts run the container, and takes no `regions` |
+| `locations`, `regions` | lists | Probe location ids, and `overseas` or `mainland`; neither is every location. A `docker` monitor that names no Docker host needs `locations`, those whose hosts run the container, and takes no `regions` |
 | `tags` | list | At most 20, each a `name` and an optional `value` |
 | `channels` | list | Notification channel ids |
 | `paused`, `upside_down` | bool | Not checked; a failing check counts as up |
@@ -88,7 +88,7 @@ tags:
 | `failure_domain`, `labels` | string, map | More labels on its results and alerts, such as `page` and `visibility`; at most 20, never one Beacon sets |
 | `machine` | `name`, `registration` | The designated machine; `registration` is needed except for `push` |
 | `ip_version` | `ip4` or `ip6` | Which address family to use |
-| `http`, `tcp`, `ping`, `dns`, `postgres`, `mysql`, `sqlserver`, `mongodb`, `redis`, `mqtt`, `rabbitmq`, `kafka`, `smtp`, `grpc`, `snmp`, `radius`, `game`, `registry`, `git`, `rdap` | maps | The type's settings, as [Monitor types](../guide/monitoring.md#types) lists them; those of another type are dropped |
+| `http`, `tcp`, `ping`, `dns`, `postgres`, `mysql`, `sqlserver`, `mongodb`, `redis`, `mqtt`, `rabbitmq`, `kafka`, `smtp`, `grpc`, `docker`, `snmp`, `radius`, `game`, `registry`, `git`, `rdap` | maps | The type's settings, as [Monitor types](../guide/monitoring.md#types) lists them; those of another type are dropped |
 
 A tag's `color` is `#rrggbb`. Every monitor compiles to what the probes read: a target and a module `monitor-<id>`, in the target sets `all-monitors`, `<region>-monitors` or `<location>-monitors`.
 
@@ -135,13 +135,38 @@ A status page is part of the catalogue, under `status_pages`, so it is changed, 
 | `notes` | `public` or `all` | Which notes are published as updates: those that begin with `public:` (the default), or all |
 | `links`, `menu` | links | `https`, `http` or `mailto` links only |
 
+## Docker hosts
+
+Docker Engines on TCP that `docker` monitors may name (`docker: {host: build-1}`), in place of the Engine on each location's own host ([On a Docker host](../guide/monitoring.md#docker-hosts)).
+
+```yaml
+docker_hosts:
+  - name: build-1
+    address: tcp://docker-1.example.com:2376
+    tls: true
+    ca_file: docker-ca.pem
+    cert_file: docker-cert.pem
+    key_file: docker-key.pem
+```
+
+| Field | Type | Rules |
+| --- | --- | --- |
+| `name` | string | Lower-case letters, digits and dashes, at most 63 characters; unique |
+| `address` | `tcp://host:port` | Required; never a Unix socket |
+| `tls` | bool | Speak TLS to the Engine, as `docker --tlsverify` does |
+| `ca_file`, `cert_file`, `key_file` | file names | With `tls`: the CA, client certificate and key, in PEM, in each probe's secrets directory; `cert_file` and `key_file` together |
+| `server_name` | host name | With `tls`: the name the Engine's certificate must carry; the address's host by default |
+| `ignore_tls` | bool | With `tls`: do not check the Engine's certificate; takes no `ca_file` |
+
+A monitor that names a Docker host compiles to a module of probe protocol 7 with the host's address and files.
+
 ## Probe results
 
 Results use the Blackbox Exporter's metric names (`probe_success`, `probe_duration_seconds`, `probe_http_status_code`, `probe_ssl_earliest_cert_expiry`). Two more say why a check failed (`probe_failure_info{reason}`) and how many tries it took (`beacon_probe_attempts`). The reasons are in [Why a check failed](../guide/monitoring.md#reasons).
 
 A `grpc` check also gives `probe_grpc_status_code` and `probe_grpc_healthcheck_response{serving_status}`, as the Blackbox Exporter does, and a `docker` check `probe_docker_container_state{state}`. An `snmp` check whose value is a number gives it as `probe_snmp_value`, and a `game` check gives `probe_game_players` and `probe_game_max_players`.
 
-`password_file`, `bearer_token_file` and the other `*_file` fields (an HTTP module's `tls_config` `ca_file`, `cert_file` and `key_file`, and `oauth2` `client_secret_file`) name a file in the probe's secrets directory: a name such as `git-password`, never a path. The directory is `/etc/beacon-probe/secrets`, unless `beacon-probe` is started with `-secrets-dir`. A value with a path separator or `..`, an absolute path, or a control character is refused (`config.invalid`). So `config:write` cannot have a probe read any file on its machine. A probe handed such a module by an older Beacon refuses each probe that would read it, and reads nothing.
+`password_file`, `bearer_token_file` and the other `*_file` fields (an HTTP module's `tls_config` `ca_file`, `cert_file` and `key_file`, `oauth2` `client_secret_file`, and a Docker host's `ca_file`, `cert_file` and `key_file`) name a file in the probe's secrets directory: a name such as `git-password`, never a path. The directory is `/etc/beacon-probe/secrets`, unless `beacon-probe` is started with `-secrets-dir`. A value with a path separator or `..`, an absolute path, or a control character is refused (`config.invalid`). So `config:write` cannot have a probe read any file on its machine. A probe handed such a module by an older Beacon refuses each probe that would read it, and reads nothing.
 
 ## Before monitors {#before-monitors}
 
@@ -162,7 +187,7 @@ Every change passes these checks, whatever it comes through: a put, a delete, an
 | An unknown field in a file or a body | Refused, `config.invalid`, nothing changes |
 | A location, monitor, resource or status page listed twice | Refused, `config.invalid` |
 | A monitor's target that does not fit its type, or a setting out of range | Refused, `config.invalid`, with the field |
-| A monitor naming a location or a group that does not exist | Refused, `config.invalid` |
+| A monitor naming a location, a group or a Docker host that does not exist, or a Docker host removed while a monitor names it | Refused, `config.invalid` |
 | A `password_file`, `bearer_token_file` or other `*_file` field that is not a plain file name | Refused, `config.invalid` |
 | A proxy's URL with a user or password in it | Refused, `config.invalid`, without repeating the URL |
 | A designated machine the SSH channel does not have (a put; an import and a revert take one) | Refused for a put, a warning for an import or a revert |
