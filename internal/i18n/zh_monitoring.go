@@ -3,8 +3,9 @@ package i18n
 // zhMonitoring holds the Chinese for monitors, alerts, notifications, status pages and maintenance.
 var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some of which mention tokens; no credential here
 	// Configuration echoes: the kinds of item.
-	"monitor": "监控项",
-	"tag":     "标签",
+	"monitor":     "监控项",
+	"tag":         "标签",
+	"Docker host": "Docker 主机",
 
 	// Monitor states.
 	"Degraded": "部分故障",
@@ -690,6 +691,30 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"The probe calls grpc.health.v1.Health/Check and wants SERVING.":                                                                                                                                    "检测点调用 grpc.health.v1.Health/Check，要求它返回 SERVING。",
 	"Each location you choose below asks the Docker Engine on its own host whether the container runs and, when it has a health check, whether it is healthy.":                                          "下面选择的每个检测点会询问它所在主机上的 Docker Engine：容器是否在运行；容器配置了健康检查时，还要确认它是否健康。",
 	"The probe needs read access to the Docker socket. Rather than the socket itself, give it a socket proxy that allows only container inspection, and name the proxy with beacon-probe -docker-host.": "检测点需要读取 Docker 套接字。不要把套接字本身交给它，而是给它一个只允许查看容器的套接字代理，并用 beacon-probe -docker-host 指定这个代理。",
+	// Docker hosts: Engines on TCP that docker monitors may name
+	"Docker hosts":                           "Docker 主机",
+	"Add Docker host":                        "添加 Docker 主机",
+	"Remove Docker host":                     "删除 Docker 主机",
+	"Search Docker hosts":                    "搜索 Docker 主机",
+	"No Docker hosts yet":                    "还没有 Docker 主机",
+	"Docker host {name} added":               "已添加 Docker 主机 {name}",
+	"Docker host {name} saved":               "已保存 Docker 主机 {name}",
+	"Docker host {name} removed":             "已删除 Docker 主机 {name}",
+	"Remove the Docker host {name}?":         "删除 Docker 主机 {name}？",
+	"There is no Docker host {name}.":        "没有名为 {name} 的 Docker 主机。",
+	"on Docker host {name}":                  "在 Docker 主机 {name} 上",
+	"TLS, client certificate":                "TLS，客户端证书",
+	"The probes’ own roots when left empty.": "留空时使用检测点自带的根证书。",
+	"The address’s host when left empty.":    "留空时使用地址中的主机名。",
+	"The Engine on each location’s own host": "各检测点自己主机上的 Engine",
+	"Docker Engines on TCP that docker monitors may ask, in place of the Engine on each location’s own host.":                                                              "Docker 容器监控项可以询问的、通过 TCP 访问的 Docker Engine，用来代替各检测点自己主机上的 Engine。",
+	"Without one, a docker monitor asks the Docker Engine on the host of each location that checks it.":                                                                    "没有 Docker 主机时，Docker 容器监控项会询问检测它的每个检测点所在主机上的 Docker Engine。",
+	"Lower-case, such as build-1. Monitors name the host with it; it cannot be changed.":                                                                                   "小写，如 build-1。监控项用它指定这台主机；之后不能修改。",
+	"The Engine on TCP, as DOCKER_HOST names it: 2376 with TLS, 2375 without.":                                                                                             "通过 TCP 访问的 Engine，写法同 DOCKER_HOST：使用 TLS 时端口通常是 2376，不使用时是 2375。",
+	"As docker --tlsverify: the probes check the Engine’s certificate and show it their own. The files are names in each probe’s secrets directory, never their contents.": "与 docker --tlsverify 一样：检测点校验 Engine 的证书，并向它出示自己的证书。这里填写的是各检测点密钥目录中的文件名，不是文件内容。",
+	"Monitors that name it must name another first, or ask the Engine on each location’s own host.":                                                                        "指定了它的监控项要先改为指定别的 Docker 主机，或者改为询问各检测点自己主机上的 Engine。",
+	"An Engine on TCP that every location you choose asks, perhaps over TLS.":                                                                                              "通过 TCP 访问的 Engine，由你选择的每个检测点去询问，可以使用 TLS。",
+	"Each location that checks it asks this Engine whether the container runs and, when it has a health check, whether it is healthy.":                                     "检测它的每个检测点都会询问这个 Engine：容器是否在运行；容器配置了健康检查时，还要确认它是否健康。",
 	// monitors of SQL Server, RabbitMQ, Kafka, SNMP, RADIUS and game servers
 	"Microsoft SQL Server":             "Microsoft SQL Server",
 	"RabbitMQ":                         "RabbitMQ",
@@ -753,9 +778,12 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Calling-Station-Id": "Calling-Station-Id",
 	"Sent when given, for a server whose policies ask for it.":                "填了就发送，供策略需要它的服务器使用。",
 	"How the probe names itself to the server; beacon-probe when left empty.": "检测点向服务器报出的名称；留空时为 beacon-probe。",
-	"The probe sends an Access-Request with the password (PAP) and wants Access-Accept. The server must know each probe location’s address as a client with this secret.":               "检测点用密码（PAP）发送 Access-Request，要求返回 Access-Accept。服务器必须把每个检测点的地址登记为使用这个密钥的客户端。",
-	"Minecraft: Java edition’s server list ping, over TCP. Source engine: the A2S_INFO query that Counter-Strike, Team Fortress 2, Garry’s Mod, Rust and many others answer, over UDP.": "Minecraft：Java 版的服务器列表查询，走 TCP。Source 引擎：Counter-Strike、Team Fortress 2、Garry’s Mod、Rust 等众多游戏都支持的 A2S_INFO 查询，走 UDP。",
-	"Port 25565, or the name’s SRV record, when left out.":                                                     "不填时用该域名的 SRV 记录，没有则用端口 25565。",
+	"The probe sends an Access-Request with the password (PAP) and wants Access-Accept. The server must know each probe location’s address as a client with this secret.":                                                                                                                                                                 "检测点用密码（PAP）发送 Access-Request，要求返回 Access-Accept。服务器必须把每个检测点的地址登记为使用这个密钥的客户端。",
+	"Minecraft: Java edition’s server list ping, over TCP; Bedrock edition’s unconnected ping, over UDP. Source engine: the A2S_INFO query that Counter-Strike, Team Fortress 2, Garry’s Mod, Rust and many others answer, over UDP. id Tech 3: getstatus, over UDP. FiveM and RedM: the server’s info.json and players.json, over HTTP.": "Minecraft：Java 版的服务器列表查询，走 TCP；基岩版的 unconnected ping，走 UDP。Source 引擎：Counter-Strike、Team Fortress 2、Garry’s Mod、Rust 等众多游戏都支持的 A2S_INFO 查询，走 UDP。id Tech 3：getstatus，走 UDP。FiveM 和 RedM：服务器的 info.json 和 players.json，走 HTTP。",
+	"Minecraft (Bedrock edition)":                          "Minecraft（基岩版）",
+	"id Tech 3 (Quake III, Call of Duty, Urban Terror)":    "id Tech 3（Quake III、Call of Duty、Urban Terror）",
+	"FiveM and RedM":                                       "FiveM 和 RedM",
+	"Port 25565, or the name’s SRV record, when left out.": "不填时用该域名的 SRV 记录，没有则用端口 25565。",
 	"Up when the server answers with its status; the players online and the most it takes show on each check.": "服务器返回状态即算正常；每次检测都会显示在线人数和人数上限。",
 	"topic {topic}":             "主题 {topic}",
 	"writes to {topic}":         "写入 {topic}",
@@ -950,6 +978,16 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"The name the server’s certificate must carry, when it is not the URL’s host.":                                                  "服务器证书上应有的名称，与 URL 中的主机名不同时填写。",
 	"http://, https://, socks5:// or socks5h://, without a user or password. The probes go straight to the target when left empty.": "http://、https://、socks5:// 或 socks5h://，不含用户名和密码。留空时检测点直接访问目标。",
 	"When the proxy asks the probes to sign in.":                                                                                    "代理要求检测点登录时填写。",
+
+	// Tailscale pings.
+	"Tailscale ping":            "Tailscale ping",
+	"No Tailscale at the probe": "检测点没有 Tailscale",
+	"direct":                    "直连",
+	"relayed":                   "经中继",
+	"Its Tailscale address, MagicDNS name or host name, as tailscale status shows it.": "它的 Tailscale 地址、MagicDNS 名称或主机名，与 tailscale status 显示的一致。",
+	"Each location you choose below pings the node through the Tailscale on its own host, as tailscale ping does: up on a pong. The response time is the pong’s, and each check says whether the path was direct or relayed through DERP.": "下面选择的每个检测点都会像 tailscale ping 一样，通过自己主机上的 Tailscale 去 ping 这个节点：收到 pong 即为正常。响应时间就是 pong 的往返时间，每次检测都会注明路径是直连还是经 DERP 中继。",
+	"The probe asks tailscaled’s local API on its socket, which any local user may use, or else runs the tailscale command; it needs no key of its own.":                                                                                   "检测点通过套接字询问 tailscaled 的本地 API（任何本地用户都可以用），没有套接字时改为运行 tailscale 命令；它不需要自己的密钥。",
+	"Choose at least one location: those whose hosts are in the tailnet. A probe without Tailscale fails the check with the reason tailscale.":                                                                                             "至少选择一个检测点：所在主机加入了这个 tailnet 的检测点。没有 Tailscale 的检测点会以 tailscale 为原因判定检测失败。",
 
 	// Browser monitors and what their browsers saw.
 	"Browser (Chromium)":      "浏览器（Chromium）",

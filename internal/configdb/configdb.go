@@ -40,6 +40,7 @@ const (
 	KindMonitor  = "monitor"
 	KindTag      = "tag"
 	KindStatus   = "status_page" // a public status page, in the catalogue (statuspages.go)
+	KindDocker   = "docker_host" // a Docker Engine docker monitors may name, in the catalogue
 
 	// What a database from before monitors holds, read only to become monitors.
 	kindHeartbeat = "heartbeat"
@@ -47,14 +48,14 @@ const (
 	kindModule    = "module"
 )
 
-var kinds = []string{KindLocation, KindResource, KindMonitor, KindTag, KindStatus}
+var kinds = []string{KindLocation, KindResource, KindMonitor, KindTag, KindStatus, KindDocker}
 
 // Lists are the names of the kinds' lists in the files and the API.
 var Lists = map[string]string{KindLocation: "locations", KindResource: "resources", KindMonitor: "monitors",
-	KindTag: "tags", KindStatus: "status_pages"}
+	KindTag: "tags", KindStatus: "status_pages", KindDocker: "docker_hosts"}
 
 // kindsHint says what a kind may be, for the errors that refuse one.
-const kindsHint = "kind is one of locations, resources, monitors, tags, status_pages"
+const kindsHint = "kind is one of locations, resources, monitors, tags, status_pages, docker_hosts"
 
 // Kind reads a kind as people write it, singular or plural: location or locations.
 func Kind(s string) (string, bool) {

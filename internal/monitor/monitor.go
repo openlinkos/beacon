@@ -1,8 +1,7 @@
 // Package monitor is what a person adds and edits to watch a service: a monitor of one type (HTTP, a
-// page in a real browser, TCP, ping, DNS, push, a database, a message broker or a mail server, gRPC
-// health, a Docker container, an SNMP agent, a RADIUS server, a game server, registry, git, RDAP, or a
-// group of other monitors),
-// how often it is checked and from which probe
+// page in a real browser, TCP, ping, a Tailscale ping, DNS, push, a database, a message broker or a
+// mail server, gRPC health, a Docker container, an SNMP agent, a RADIUS server, a game server,
+// registry, git, RDAP, or a group of other monitors), how often it is checked and from which probe
 // locations, when it counts as down, and which notification channels hear of it.
 //
 // Monitors live in Beacon's configuration (package configdb), with its versions, history and revert.
@@ -54,11 +53,11 @@ const (
 	TypeKafka     = "kafka"     // Kafka brokers answer (the topic has leaders; a record is written)
 	TypeSNMP      = "snmp"      // an SNMP agent gives an OID's value (that meets a condition)
 	TypeRADIUS    = "radius"    // a RADIUS server accepts a sign-in
-	TypeGame      = "game"      // a game server (Minecraft, Source engine) answers its status query
+	TypeGame      = "game"      // a game server (Minecraft, Source engine, id Tech 3, FiveM) answers its status query
 )
 
 // Types lists the types of monitor, in the order the console offers them.
-var Types = []string{TypeHTTP, TypeBrowser, TypeTCP, TypePing, TypeDNS, TypePush, TypePostgres, TypeMySQL, TypeSQLServer, TypeMongoDB, TypeRedis,
+var Types = []string{TypeHTTP, TypeBrowser, TypeTCP, TypePing, TypeTailscale, TypeDNS, TypePush, TypePostgres, TypeMySQL, TypeSQLServer, TypeMongoDB, TypeRedis,
 	TypeMQTT, TypeRabbitMQ, TypeKafka, TypeSMTP, TypeGRPC, TypeDocker, TypeSNMP, TypeRADIUS, TypeGame, TypeRegistry, TypeGit, TypeRDAP,
 	TypeGroup}
 
@@ -147,8 +146,9 @@ type Monitor struct {
 	MQTT     *MQTT     `json:"mqtt,omitempty" yaml:"mqtt,omitempty"`
 	SMTP     *SMTP     `json:"smtp,omitempty" yaml:"smtp,omitempty"`
 	GRPC     *GRPC     `json:"grpc,omitempty" yaml:"grpc,omitempty"`
-	// A docker monitor has no settings of its own: its target names the container, and each probe
-	// asks the Docker Engine its operator gave it.
+	// Docker names the Docker host whose Engine a docker monitor asks (docker.go); without one, each
+	// probe asks the Engine its operator gave it.
+	Docker *Docker `json:"docker,omitempty" yaml:"docker,omitempty"`
 
 	// The fifth probe protocol's types (fifth.go).
 	SQLServer *SQL      `json:"sqlserver,omitempty" yaml:"sqlserver,omitempty"`
@@ -555,10 +555,8 @@ func (m *Monitor) Normalize() {
 			g.Metadata = nil
 		}
 	}
-	if m.Type == TypeDocker {
-		// the container's name as the Engine shows it (/web) or as people say it (web)
-		m.Target, m.IPVersion = strings.TrimPrefix(m.Target, "/"), ""
-	}
+	m.normalizeDocker()
+	m.normalizeTailscale()
 	if m.Type == TypeGroup || m.Type == TypePush {
 		m.Target = ""
 		m.Timeout, m.Locations, m.Regions, m.IPVersion = 0, nil, nil, ""
@@ -590,11 +588,13 @@ func tidy(in []string) []string {
 	return out
 }
 
-// Known is what a monitor's references are checked against: the probe locations (id to region) and
-// the other monitors (id to type).
+// Known is what a monitor's references are checked against: the probe locations (id to region), the
+// other monitors (id to type) and the Docker hosts (name to what a probe needs to ask its Engine). A nil
+// map is not checked; Compile needs the Docker hosts the monitors name.
 type Known struct {
-	Locations map[string]string
-	Monitors  map[string]string
+	Locations   map[string]string
+	Monitors    map[string]string
+	DockerHosts map[string]probe.DockerModule
 }
 
 // Check checks a normalised monitor. The error says what to put right, in words for whoever sent it.
@@ -702,6 +702,8 @@ func (m *Monitor) Check(k Known) error {
 	}
 	m.checkTarget(bad)
 	m.checkSettings(bad)
+	m.checkDocker(bad, k)
+	m.checkTailscale(bad)
 	return errors.Join(errs...)
 }
 
@@ -872,8 +874,7 @@ func (m *Monitor) checkSettings(bad func(string, ...any)) {
 	m.checkServices(bad)
 }
 
-// checkServices checks the settings of the database, broker and mail server types, gRPC's, and where
-// a Docker container is looked for.
+// checkServices checks the settings of the database, broker and mail server types and gRPC's.
 func (m *Monitor) checkServices(bad func(string, ...any)) {
 	oneLine := func(field, s string, n int) {
 		if len(s) > n || strings.ContainsFunc(s, unicode.IsControl) {
@@ -945,10 +946,6 @@ func (m *Monitor) checkServices(bad func(string, ...any)) {
 		if err := pm.Check(); err != nil {
 			bad("%v", err)
 		}
-	}
-	if m.Type == TypeDocker && (len(m.Locations) == 0 || len(m.Regions) > 0) {
-		bad("locations: name the probe locations whose hosts run the container, and no region: " +
-			"each location asks its own host's Docker Engine")
 	}
 	m.checkFifth(bad)
 	m.checkBrowser(bad)
@@ -1063,6 +1060,7 @@ func (m Monitor) Clone() Monitor {
 		g.Metadata = maps.Clone(m.GRPC.Metadata)
 		c.GRPC = &g
 	}
+	c.Docker = clonePtr(m.Docker)
 	m.cloneFifth(&c)
 	m.cloneBrowser(&c)
 	return c

@@ -69,6 +69,11 @@ func build(entries map[string][]byte, builtin *catalog.Location) *State {
 			if err = json.Unmarshal(v, &p); err == nil {
 				st.Catalog.StatusPages = append(st.Catalog.StatusPages, p)
 			}
+		case KindDocker:
+			var h catalog.DockerHost
+			if err = json.Unmarshal(v, &h); err == nil {
+				st.Catalog.DockerHosts = append(st.Catalog.DockerHosts, h)
+			}
 		case KindMonitor:
 			var m monitor.Monitor
 			if err = json.Unmarshal(v, &m); err == nil {
@@ -133,7 +138,10 @@ func (st *State) index() []error {
 	for _, l := range st.Catalog.Locations {
 		regions[l.ID] = l.Region
 	}
-	known := monitor.Known{Locations: regions, Monitors: map[string]string{}}
+	known := monitor.Known{Locations: regions, Monitors: map[string]string{}, DockerHosts: map[string]probe.DockerModule{}}
+	for _, h := range st.Catalog.DockerHosts {
+		known.DockerHosts[h.Name] = h.Module()
+	}
 	for i, m := range st.Monitors {
 		if _, dup := st.monitorIdx[m.ID]; dup {
 			errs = append(errs, fmt.Errorf("monitor %s is listed twice", m.ID))
@@ -160,7 +168,7 @@ func (st *State) index() []error {
 		}
 		seen[t.Name] = true
 	}
-	compiled, err := monitor.Compile(st.Monitors, regions)
+	compiled, err := known.Compile(st.Monitors)
 	if err != nil {
 		errs = append(errs, err)
 	}
@@ -374,6 +382,19 @@ func set(entries map[string][]byte, kind, key string, raw json.RawMessage) error
 			return err
 		}
 		v = p
+	case KindDocker:
+		var h catalog.DockerHost
+		if err := strict(raw, "Docker host {name, address, tls, ...}", &h); err != nil {
+			return err
+		}
+		if h.Name == "" {
+			h.Name = key
+		}
+		if err := same("name", h.Name); err != nil {
+			return err
+		}
+		h.Address, h.ServerName = strings.TrimSpace(h.Address), strings.ToLower(strings.TrimSpace(h.ServerName))
+		v = h
 	default:
 		return fmt.Errorf("%w: unknown kind %q", ErrBadInput, kind)
 	}
@@ -409,6 +430,7 @@ type View struct {
 	Monitors    []monitor.Monitor    `json:"monitors,omitzero"`
 	Tags        []monitor.TagDef     `json:"tags,omitzero"`
 	StatusPages []catalog.StatusPage `json:"status_pages,omitzero"`
+	DockerHosts []catalog.DockerHost `json:"docker_hosts,omitzero"`
 }
 
 // Get returns the configuration (kind ""), the list of one kind, or one item (kind and key) in its list.
@@ -465,6 +487,14 @@ func (s *Service) Get(kind, key string) (View, error) {
 		for _, p := range st.Catalog.StatusPages {
 			if pick(p.Name) {
 				v.StatusPages, found = append(v.StatusPages, p), true
+			}
+		}
+	}
+	if want(KindDocker) {
+		v.DockerHosts = []catalog.DockerHost{}
+		for _, h := range st.Catalog.DockerHosts {
+			if pick(h.Name) {
+				v.DockerHosts, found = append(v.DockerHosts, h), true
 			}
 		}
 	}

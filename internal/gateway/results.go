@@ -24,7 +24,7 @@ import (
 // probeMetrics are the samples a probe result is made of.
 var probeMetrics = map[string]bool{"probe_success": true, "probe_duration_seconds": true, "probe_failure_info": true,
 	"probe_http_status_code": true, "probe_ssl_earliest_cert_expiry": true, "probe_domain_expiry_timestamp_seconds": true,
-	"probe_game_players": true, "probe_game_max_players": true}
+	"probe_game_players": true, "probe_game_max_players": true, "probe_tailscale_direct": true}
 
 // collector gathers the results in one import.
 type collector struct {
@@ -101,6 +101,11 @@ func (c *collector) observe(s textSample) {
 			r.Players.Online = int(s.value)
 		} else {
 			r.Players.Max = int(s.value)
+		}
+	case "probe_tailscale_direct":
+		r.Path = monitor.PathRelayed
+		if s.value == 1 {
+			r.Path = monitor.PathDirect
 		}
 	}
 }

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-260c0853
+sourceHash: sha256-4e648487
 ---
 
 # 指标与告警规则 {#metrics-and-alert-rules}
@@ -61,7 +61,7 @@ sourceHash: sha256-260c0853
 
 ## 检测结果 {#the-probes-results}
 
-检测结果沿用 Blackbox Exporter 的指标名，为谁写的规则都能用：`probe_success`、`probe_duration_seconds`、`probe_http_status_code`、`probe_ssl_earliest_cert_expiry`。另有两个：`probe_failure_info{reason}` 说明失败原因，`beacon_probe_attempts` 说明试了几次。gRPC 检测还有 Blackbox Exporter 的 `probe_grpc_status_code` 和 `probe_grpc_healthcheck_response{serving_status}`，Docker 检测还有 `probe_docker_container_state{state}`，值是数字的 SNMP 检测还有 `probe_snmp_value`，游戏服务器检测还有 `probe_game_players` 和 `probe_game_max_players`。
+检测结果沿用 Blackbox Exporter 的指标名，为谁写的规则都能用：`probe_success`、`probe_duration_seconds`、`probe_http_status_code`、`probe_ssl_earliest_cert_expiry`。另有两个：`probe_failure_info{reason}` 说明失败原因，`beacon_probe_attempts` 说明试了几次。gRPC 检测还有 Blackbox Exporter 的 `probe_grpc_status_code` 和 `probe_grpc_healthcheck_response{serving_status}`，Docker 检测还有 `probe_docker_container_state{state}`，值是数字的 SNMP 检测还有 `probe_snmp_value`，游戏服务器检测还有 `probe_game_players` 和 `probe_game_max_players`，Tailscale ping 还有 `probe_tailscale_latency_seconds` 和 `probe_tailscale_direct`（直连为 1，经 DERP 中继为 0）。
 
 网关给每个结果打上目录里的 `location`、`region`、`network` 和 `host` 标签，以及 `job="probe"`。监控的标签（`service` 和 `monitor`，都是它的 id，以及 `severity`、`failure_domain`、`module` 和它自己的 `labels`）直达规则和卡片。
 

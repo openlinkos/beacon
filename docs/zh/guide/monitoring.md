@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4126e8d6
+sourceHash: sha256-01b29259
 ---
 
 # 检测一个服务
@@ -53,6 +53,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `browser` | `http` 或 `https` URL | 页面在超时前于真实的 Chromium 中加载完成，主文档的状态码在接受范围内（默认 `200-299`），设置了关键字时，页面脚本运行后的文字里有这个关键字 | `browser`：`accepted_status`、`keyword`（加 `keyword_absent` 表示不能出现，加 `keyword_regex` 表示是正则表达式）、`ignore_tls`、`viewport_width` 和 `viewport_height`（默认 1280×720）；`locations` 或 `regions` 须是检测点配有浏览器的那些（[真实浏览器里的页面](#browser)） |
 | `tcp` | `host:port` | 端口接受连接 | `tcp`：`tls`、`ignore_tls`、`query_response`（依次 `send` 的行和 `expect` 的正则表达式） |
 | `ping` | 主机名或地址 | ICMP echo 有回应 | `ping`：`packets`（1 到 10） |
+| `tailscale` | tailnet 里的节点：它的 Tailscale 地址、MagicDNS 名称或主机名 | 节点回应了像 `tailscale ping` 那样经 tailnet 发出的 ping；每次检测都显示延迟，以及路径是直连还是经 DERP 中继 | 没有自己的设置；`locations` 或 `regions` 写主机加入了 tailnet 的检测点（[Tailscale ping](#tailscale)） |
 | `dns` | 要解析的名字 | 名字能解析；给了 `expected` 时解析结果要是其中之一。按写下的名字查询，不会附加检测点的搜索域 | `dns`：`record_type`（`A`、`AAAA`、`CNAME`、`MX`、`NS`、`TXT`、`SRV`、`PTR`、`CAA` 或 `SOA`；CAA 记录可以按 `0 issue "letsencrypt.org"`、`issue letsencrypt.org` 或 `letsencrypt.org` 与 `expected` 匹配，SOA 记录按主名称服务器或完整内容匹配）、`resolver`（默认用各检测点自己的）、`expected` |
 | `push` | 无 | 任务至少每个间隔上报一次 | 一个令牌，只显示一次（[推送监控](heartbeats.md)） |
 | `postgres` | 主机，或 `host:port`（默认 5432） | 没有 `username` 时，服务器应答启动消息即可，要求输入密码也算。有 `username` 时，检测点登录并执行查询，给了 `expected` 时结果要与它相同 | `postgres`：`tls`、`ignore_tls`、`username`、`database`、`password_file`、`query`（默认 `SELECT 1`）、`expected`（第一行的第一个值） |
@@ -65,10 +66,10 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 | `kafka` | 一个 Broker：主机，或 `host:port`（默认 9092） | 有 Broker 应答；给了 `topic` 时，主题存在且每个分区都有 Leader；设置了 `produce` 时，还要成功写入一条消息 | `kafka`：`brokers`（其他 Broker，依次询问）、`topic`、`tls`、`ignore_tls`、`username`、`password_file` 和 `mechanism`（默认 `plain`，或 `scram-sha-256`、`scram-sha-512`）、`produce`、`message`（[Kafka](#more-services)） |
 | `smtp` | 主机，或 `host:port`（默认 25，`tls` 时 465） | 服务器以 220 问候，并以 2xx 应答 `EHLO`；要求时先完成 `STARTTLS` | `smtp`：`starttls`（服务器必须提供）、`tls`（一开始就用 TLS）、`ignore_tls` |
 | `grpc` | `host:port` | 标准健康检查服务 `grpc.health.v1.Health/Check` 返回 `SERVING` | `grpc`：`service`（默认检查整个服务器）、`plaintext`（用明文 HTTP/2，即 h2c，而不是 TLS）、`ignore_tls`、`metadata`（作为请求头发送：键用小写，不能是 `grpc-…`） |
-| `docker` | 容器的名称或 ID | 在检测它的每个检测点自己的主机上，容器正在运行；容器配置了健康检查时，还要是健康的 | 没有自己的设置；`locations` 写运行该容器的主机上的检测点（[Docker 容器](#docker)） |
+| `docker` | 容器的名称或 ID | 容器正在运行（在检测它的每个检测点自己的主机上，或在指定的 Docker 主机上）；容器配置了健康检查时，还要是健康的 | `docker`：`host`，一台 [Docker 主机](#docker-hosts)；不指定时，`locations` 写运行该容器的主机上的检测点（[Docker 容器](#docker)） |
 | `snmp` | 主机，或 `host:port`（默认 UDP 161） | 代理给出该 OID 的值；设置了条件时，值要满足条件 | `snmp`：`version`（`1`，默认 `2c`，或 `3`）、`community_file`（v1 和 v2c；不给时用 `public`）、`oid`、`operator`（同 `json_query`）和 `expected`；v3 还有 `username`、`auth_protocol` 和 `auth_password_file`、`priv_protocol` 和 `priv_password_file`、`context_name`（[SNMP](#more-services)） |
 | `radius` | 主机，或 `host:port`（默认 UDP 1812） | 服务器对 Access-Request 回答 Access-Accept | `radius`：`username`、`password_file`、`secret_file`（共享密钥）、`nas_identifier`（默认 `beacon-probe`）、`called_station_id`、`calling_station_id`（[RADIUS](#more-services)） |
-| `game` | 主机，或 `host:port` | 游戏服务器应答状态查询；每次检测都显示在线人数和人数上限 | `game`：`protocol`，`minecraft`（Java 版，默认 TCP 25565 或该域名的 SRV 记录）或 `source`（Source 引擎的 A2S_INFO，默认 UDP 27015）（[游戏服务器](#more-services)） |
+| `game` | 主机，或 `host:port` | 游戏服务器应答状态查询；每次检测都显示在线人数和人数上限 | `game`：`protocol`：`minecraft`（Java 版，默认 TCP 25565 或该域名的 SRV 记录）、`bedrock`（Minecraft 基岩版，UDP 19132）、`source`（Source 引擎的 A2S_INFO，UDP 27015）、`quake3`（id Tech 3 的 `getstatus`，UDP 27960）或 `fivem`（FiveM 和 RedM，TCP 30120 上的 HTTP）（[游戏服务器](#more-services)） |
 | `registry` | 镜像仓库的 `https` URL | 仓库能给出镜像的 manifest | `registry`：`repository`、`reference`、`username`、`password_file` |
 | `git` | 仓库的 `https` URL | 仓库返回它的 refs | `git`：`username`、`password_file` |
 | `rdap` | 域名 | 域名已注册；读出它的到期时间 | `rdap`：`server`（默认 `https://rdap.org`） |
@@ -83,7 +84,7 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
 - `channels`，即接收它通知的[通知渠道](#channels)，以及 `resend_interval`；
 - `paused`、`upside_down`、`cert_expiry_days`、`ip_version`，以及它所属的分组 `parent`。
 
-**IPv4 还是 IPv6**（`ip_version`；表单里是**检测位置**下的 **IP 版本**）。检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接 IPv6 地址。`ip4` 或 `ip6` 只用这一类地址：目标没有这类地址时以 `dns` 失败。`dns`、`browser`、`docker`、`push` 和 `group` 监控没有这一项。
+**IPv4 还是 IPv6**（`ip_version`；表单里是**检测位置**下的 **IP 版本**）。检测点连接目标的 IPv4 地址；目标没有 IPv4 地址时连接 IPv6 地址。`ip4` 或 `ip6` 只用这一类地址：目标没有这类地址时以 `dns` 失败。`dns`、`browser`、`tailscale`、`push` 和 `group` 监控没有这一项，问各检测点自己主机的 `docker` 监控也没有。
 
 **密钥从不写进监控。** 密码、令牌、私钥、SNMP 团体名和 RADIUS 共享密钥都是各检测点密钥目录（默认 `/etc/beacon-probe/secrets`）里的文件。`password_file`、`bearer_token_file` 和其他 `*_file` 设置只写文件名。带路径的值以 `config.invalid` 拒绝，所以有 `config:write` 也无法让检测点读取别的文件。
 
@@ -166,17 +167,19 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
   - 数字按数字显示（`TimeTicks` 以百分之一秒为单位），文本按文本显示，其他字节用十六进制显示。数字还会记为 `probe_snmp_value`，可以画图或写规则。
 - **RADIUS** 发送 Access-Request，带上密码（PAP，按 RFC 2865 隐藏）、Message-Authenticator，以及设置了的 `called_station_id` 和 `calling_station_id`，要求返回 Access-Accept。服务器必须把每个检测点的地址登记为客户端，使用 `secret_file` 里的密钥。
   - Access-Reject，或用别的密钥签名的回答，以 `auth` 失败；Access-Challenge（服务器要的不止密码）以 `banner` 失败。密钥错误也可能表现为 `timeout`。
-- **游戏服务器**按游戏自己的服务器列表那样查询：`minecraft`（Java 版的服务器列表查询）或 `source`（A2S_INFO，Counter-Strike、Team Fortress 2、Garry’s Mod、Rust 等众多游戏都会应答）。每次检测都显示在线人数和人数上限，并记为 `probe_game_players` 和 `probe_game_max_players`。不支持 Minecraft 基岩版和其他游戏自己的协议。
+- **游戏服务器**按游戏自己的服务器列表那样查询：`minecraft`（Java 版的服务器列表查询）、`bedrock`（基岩版的 RakNet unconnected ping）、`source`（A2S_INFO，Counter-Strike、Team Fortress 2、Garry’s Mod、Rust 等众多游戏都会应答）、`quake3`（`getstatus`，Quake III Arena、OpenArena、Urban Terror、Wolfenstein: Enemy Territory、Call of Duty 1 到 4 等 id Tech 3 游戏都会应答）或 `fivem`（FiveM 或 RedM 服务器的 `/info.json` 和 `/players.json`）。每次检测都显示在线人数和人数上限，并记为 `probe_game_players` 和 `probe_game_max_players`；不公开玩家列表的 FiveM 服务器算正常，只是不显示人数。不支持其他游戏自己的协议。`bedrock`、`quake3` 和 `fivem` 需要探测协议 7（[从哪里检测](#targets)）。
 
 ### Docker 容器 {#docker}
 
-`docker` 监控检查某个容器是否在检测点自己的主机上运行。`locations` 里的每个检测点向本机的 Docker Engine 发一个请求：`GET /containers/{name}/json`。
+`docker` 监控向 Docker Engine 询问某个容器是否在运行：问各检测点自己主机上的 Engine，或者问一台 [Docker 主机](#docker-hosts)，即 Beacon 列表里一个在 TCP 上监听的 Engine。两种情况下检测点都只发一个请求：`GET /containers/{name}/json`。
 
 - **正常**：容器正在运行（没有暂停、也不在重启）；配置了健康检查时还要是健康的。
 - **故障**：`not_found`（没有这个容器）、`not_running`（已退出、暂停或正在重启）或 `unhealthy`（健康检查显示 `starting` 或 `unhealthy`）。
-- **从哪里检测**：只能写 `locations`，不能写 `regions`，因为没有运行这个容器的主机会认为它不存在。
+- **从哪里检测**：问各检测点自己的主机时，只能写 `locations`，不能写 `regions`，因为没有运行这个容器的主机会认为它不存在。问 Docker 主机时，任何检测点或区域都可以，也可以不写（所有检测点）。
 
-检测点问哪个 Engine，由检测点自己设置，从不由中心决定：`beacon-probe -docker-host`，默认 `unix:///var/run/docker.sock`；Engine 或套接字代理在 TCP 上监听（不带 TLS）时用 `tcp://127.0.0.1:2375`。没有访问权限时，以 `connect`（这个地址上没有东西）或 `config`（检测点无权打开套接字）失败。
+#### 在各检测点自己的主机上
+
+检测点自己问哪个 Engine，由检测点自己设置，从不由中心决定：`beacon-probe -docker-host`，默认 `unix:///var/run/docker.sock`；Engine 或套接字代理在 TCP 上监听（不带 TLS）时用 `tcp://127.0.0.1:2375`。没有访问权限时，以 `connect`（这个地址上没有东西）或 `config`（检测点无权打开套接字）失败。
 
 **把 Docker 套接字交给检测点之前**，先弄清楚这意味着什么：
 
@@ -198,6 +201,40 @@ server {
 ```
 
 然后用 `-docker-host tcp://127.0.0.1:2375` 启动检测点（用参考部署的 unit 时，在 `/etc/beacon-probe/agent.env` 里写 `BEACON_PROBE_DOCKER_HOST=tcp://127.0.0.1:2375`）并重启。允许 `/containers` 下所有 `GET` 的通用代理也会返回日志、从容器里拷出文件；请把它限制在 `/json`。如果改为直接读 Engine 自己的套接字，unit 还需要套接字所属的组（`systemctl edit beacon-probe`，`SupplementaryGroups=docker`）。
+
+#### 在 Docker 主机上 {#docker-hosts}
+
+Docker 主机是一个在 TCP 上监听的 Engine，写法同 `DOCKER_HOST=tcp://…`，通常带 TLS 和客户端证书（`dockerd --tlsverify`）。可以在控制台的 **Docker 主机** 里添加，也可以用 `PUT /api/v1/config/docker_hosts/{name}`，或者写进目录文件：
+
+```yaml
+docker_hosts:
+  - name: build-1
+    address: tcp://docker-1.example.com:2376
+    tls: true
+    ca_file: docker-ca.pem       # 各检测点密钥目录中的文件，写文件名
+    cert_file: docker-cert.pem
+    key_file: docker-key.pem
+```
+
+然后在监控项表单的 **Docker 主机** 里选择它（`docker: {host: build-1}`）。检测这个监控项的每个检测点都会去问这个 Engine。
+
+- **TLS 的用法与 `docker --tlsverify` 相同。** 检测点用 `ca_file`（不填时用检测点自带的根证书）校验 Engine 的证书，证书上须带 `server_name`（不填时为地址中的主机名）；设了 `ignore_tls` 则不校验。检测点出示 `cert_file` 和 `key_file` 里的客户端证书。这些都是各检测点[密钥目录](../reference/catalogue.md#probe-results)中的文件名，和 HTTP 监控的客户端证书一样：把 Docker 客户端用的三个文件（`ca.pem`、`cert.pem`、`key.pem`）复制到检测这个监控项的每个检测点上。私钥留在检测点的机器上；Beacon 的数据库只保存文件名，任何应答和日志都不会显示文件内容。
+- **Docker 主机从不是 Unix 套接字。** 检测点打开哪个套接字仍由检测点的运维人员决定，所以有 `config:write` 的人没法让检测点打开它所在机器上的套接字。
+- **修改 Docker 主机**会立即改变所有指定它的监控项。有监控项指定它时，Beacon 拒绝删除它。
+- **Engine 信任的客户端证书在 Engine 上什么都能做**，和套接字一样。条件允许时，改为在 Engine 前面放上文那个只允许查看容器的代理，用 TLS 和 `ssl_verify_client on` 监听，把这个代理作为 Docker 主机。
+
+检测点问不到 Engine 时，检测会失败并说明原因：`dns` 或 `connect`（这个地址上没有 Engine，详情里写着地址）、`timeout`、`tls`（Engine 的证书校验不通过，或者 Engine 拒绝了检测点的证书）、`config`（密钥目录里缺文件，或者文件不是 PEM 格式的证书和私钥）、`http_status`（Engine 启用了 TLS，却没有用 TLS 去问）。Engine 证书的到期时间和 HTTPS 一样会记录下来，所以 `cert_expiry_days` 会在它到期前提醒。低于协议 7 的检测点拿不到这个监控项，也不会为它上报任何结果。
+
+### Tailscale ping {#tailscale}
+
+`tailscale` 监控像 `tailscale ping` 一样 ping 你 tailnet 里的一个节点，从它的每个检测点发出，这些检测点的主机都要加入了这个 tailnet。这是 Tailscale 自己的 ping，由节点上的 `tailscaled` 直接回应，所以不管节点的防火墙放行什么，它都能说明节点经 tailnet 是否可达。
+
+- **目标**：节点的 Tailscale 地址（`100.101.102.103`）、MagicDNS 名称（`nas.tail1234.ts.net`）或主机名（`nas`），与 `tailscale status` 列出的一致。
+- **正常**：在超时之内收到 pong。pong 的延迟就是响应时间，每次检测都会注明 pong 是**直连**来的还是**经中继**（DERP 或对等中继）来的；`probe_tailscale_direct` 为 1 或 0，可以写进告警规则，`probe_tailscale_latency_seconds` 是延迟。路径经中继时，检测点会像 `tailscale ping` 等待直连那样，每隔一秒再 ping 最多两次。
+- **故障**：`no_reply`（超时之前没有 pong）、`dns`（没有这个名字的节点）、`connect`（没有这个地址的节点）或 `tailscale`（检测点所在主机没有 Tailscale、Tailscale 没有运行，或者拒绝了检测点）。
+- **从哪里检测**：`locations` 或 `regions` 写主机加入了 tailnet 的检测点。中心所在主机加入了 tailnet 时，Beacon 自己的检测点也可以。
+
+Beacon 里不用设置任何与 Tailscale 有关的东西：每个检测点问的都是自己主机上的 Tailscale。它通过 Unix 套接字访问 `tailscaled` 的本地 API：Linux 上是 `/var/run/tailscale/tailscaled.sock`，macOS 上开源版 `tailscaled` 是 `/var/run/tailscaled.socket`，或者是 `beacon-probe -tailscale-socket` 指定的套接字（用参考部署的 unit 时，在 `/etc/beacon-probe/agent.env` 里写 `BEACON_PROBE_TAILSCALE_SOCKET`）。`tailscaled` 允许任何本地用户 ping 和读取状态，所以检测点不需要 root、不需要加入什么组，也不需要自己的密钥；在容器里运行的检测点需要把这个套接字挂载进去。没有套接字时（例如 Windows，或者 macOS 上的应用版），检测点改为运行它在 PATH 里找到的 `tailscale` 命令，发同样的 ping。检测点只发 ping，不会改动 Tailscale 的任何东西。
 
 ### 真实浏览器里的页面 {#browser}
 
@@ -304,6 +341,7 @@ Beacon 根据检测点推送的结果，自己判断每个监控：
 | 4 | `grpc` 和 `docker` |
 | 5 | 使用代理、客户端证书、`ca_file` 或 `server_name`、OAuth 2 或 NTLM 的 HTTP；`sqlserver`、`rabbitmq`、`kafka`、`snmp`、`radius` 和 `game`；设了 `topic` 的 MQTT；设了 `username`、`command` 或 `json_query` 的 MongoDB |
 | 6 | `browser` |
+| 7 | Docker 主机上的 `docker`；`tailscale`；`protocol` 为 `bedrock`、`quake3` 或 `fivem` 的 `game` |
 
 升级某个检测点上的 `beacon-probe`，它就会全部检测。
 
@@ -336,7 +374,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | --- | --- |
 | `dns` | 名字解析不出来 |
 | `dns_answer` | 名字解析出来了，但不是预期的结果 |
-| `connect` | 连接被拒绝或被重置，或者检测点的 `-docker-host` 上没有 Docker Engine 应答 |
+| `connect` | 连接被拒绝或被重置，或者检测点的 `-docker-host`、Docker 主机的地址上没有 Docker Engine 应答 |
 | `proxy` | 连不上监控的代理，或代理拒绝了检测点（密码不对、规则不允许） |
 | `timeout` | 没有按时应答 |
 | `tls` | TLS 握手或证书出错 |
@@ -347,7 +385,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `json_query` | JSON 查询不成立 |
 | `protocol` | 应答的类型不对：不是 JSON，不是该数据库、消息 Broker、邮件服务器、SNMP 代理、RADIUS 或游戏服务器的协议，或者不是基于 HTTP/2 的 gRPC |
 | `banner` | 服务器没说出预期的内容：一行 TCP 回应、一个错误、一次拒绝，或者与 `expected` 不同的值 |
-| `no_reply` | ping 没有收到 echo 回应 |
+| `no_reply` | ping 没有收到 echo 回应，或者 Tailscale ping 没有收到 pong |
 | `auth`、`manifest` | 凭据被拒绝（数据库、Redis、MQTT Broker、RabbitMQ、Kafka、RADIUS 服务器、镜像仓库、Docker 套接字代理、NTLM 登录）或服务器不提供 NTLM，或者镜像仓库没有这个 manifest |
 | `alarm` | RabbitMQ 节点有内存或磁盘告警生效，在集群里或在节点本身 |
 | `topic` | Kafka 主题不存在或出错，有分区没有 Leader，或者它的 Leader 拒绝了写入的消息 |
@@ -357,6 +395,7 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 | `not_serving` | gRPC 健康检查服务应答了，但不是 `SERVING` |
 | `not_found`、`not_running`、`unhealthy` | Docker Engine 没有这个容器；容器没有运行（检测点日志和 `probe_docker_container_state` 会说明是已退出、暂停还是正在重启）；容器的健康检查不是 `healthy` |
 | `browser` | 检测点没有浏览器（`-browser`），或者连不上、驱动不了配给它的浏览器（[真实浏览器里的页面](#browser)） |
+| `tailscale` | 检测点所在主机没有 Tailscale（没有本地 API 套接字，也没有 `tailscale` 命令）、Tailscale 没有运行，或者拒绝了检测点（[Tailscale ping](#tailscale)） |
 | `config` | 监控或检测点无法执行这次检测 |
 | `no_push` | 推送监控的任务没有按时上报 |
 | `push_down` | 推送监控的任务上报了 `down` |

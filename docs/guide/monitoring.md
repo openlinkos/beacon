@@ -49,6 +49,7 @@ Clearing is recorded in the audit log (`monitor_clear_stats`) and echoed to the 
 | `browser` | An `http` or `https` URL | The page loads in a real Chromium within the timeout, its main document answers with an accepted status (`200-299` by default), and the keyword is in its text once its scripts ran, when set | `browser`: `accepted_status`, `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `ignore_tls`, `viewport_width` and `viewport_height` (1280 by 720 by default); `locations` or `regions` whose probes have a browser ([Pages in a real browser](#browser)) |
 | `tcp` | `host:port` | The port accepts a connection | `tcp`: `tls`, `ignore_tls`, `query_response` (lines to `send` and to `expect`, a regular expression, in turn) |
 | `ping` | A host name or address | An ICMP echo is answered | `ping`: `packets` (1 to 10) |
+| `tailscale` | A tailnet node: its Tailscale address, MagicDNS name or host name | The node answers a ping through the tailnet, as `tailscale ping` sends it; the latency, and whether the path was direct or relayed through DERP, show on each check | None of its own; `locations` or `regions` whose hosts are in the tailnet ([Tailscale ping](#tailscale)) |
 | `dns` | The name to resolve | The name resolves, to one of `expected` when given. It is asked for as written, never with the probe's search domains appended | `dns`: `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `SRV`, `PTR`, `CAA` or `SOA`; a CAA record matches `expected` as `0 issue "letsencrypt.org"`, `issue letsencrypt.org` or `letsencrypt.org`, a SOA record as its primary name server or in full), `resolver` (each probe's own by default), `expected` |
 | `push` | None | A job reports in at least every interval | A token, shown once ([Push monitors](heartbeats.md)) |
 | `postgres` | A host, or `host:port` (5432 by default) | Without `username`, the server answers the startup message, even by asking for a password. With it, the probe signs in and the query runs, returning `expected` when given | `postgres`: `tls`, `ignore_tls`, `username`, `database`, `password_file`, `query` (`SELECT 1` by default), `expected` (the first value of the first row) |
@@ -61,10 +62,10 @@ Clearing is recorded in the audit log (`monitor_clear_stats`) and echoed to the 
 | `kafka` | A broker: a host, or `host:port` (9092 by default) | A broker answers; with `topic`, the topic exists with a leader for every partition; with `produce`, a record is written to it | `kafka`: `brokers` (further brokers, asked in turn), `topic`, `tls`, `ignore_tls`, `username`, `password_file` and `mechanism` (`plain` by default, `scram-sha-256` or `scram-sha-512`), `produce`, `message` ([Kafka](#more-services)) |
 | `smtp` | A host, or `host:port` (25 by default, 465 with `tls`) | The server greets with 220 and answers `EHLO` with 2xx, after `STARTTLS` when asked | `smtp`: `starttls` (the server must offer it), `tls` (TLS from the start), `ignore_tls` |
 | `grpc` | `host:port` | The standard health service, `grpc.health.v1.Health/Check`, answers `SERVING` | `grpc`: `service` (the server as a whole by default), `plaintext` (HTTP/2 in clear text, h2c, rather than over TLS), `ignore_tls`, `metadata` (request headers: lower-case keys, never `grpc-…`) |
-| `docker` | A container's name or id | The container runs on the host of each location that checks it and, when it has a health check, is healthy | None of its own; `locations` names the locations whose hosts run it ([Docker containers](#docker)) |
+| `docker` | A container's name or id | The container runs, on the host of each location that checks it or on the Docker host named, and, when it has a health check, is healthy | `docker`: `host`, a [Docker host](#docker-hosts); without one, `locations` names the locations whose hosts run it ([Docker containers](#docker)) |
 | `snmp` | A host, or `host:port` (UDP 161 by default) | The agent gives the OID's value, which meets the condition when one is set | `snmp`: `version` (`1`, `2c` by default, or `3`), `community_file` (v1 and v2c; `public` without one), `oid`, `operator` (as for `json_query`) and `expected`; for v3, `username`, `auth_protocol` and `auth_password_file`, `priv_protocol` and `priv_password_file`, `context_name` ([SNMP](#more-services)) |
 | `radius` | A host, or `host:port` (UDP 1812 by default) | The server answers an Access-Request with Access-Accept | `radius`: `username`, `password_file`, `secret_file` (the shared secret), `nas_identifier` (`beacon-probe` by default), `called_station_id`, `calling_station_id` ([RADIUS](#more-services)) |
-| `game` | A host, or `host:port` | The game server answers its status query; the players online and the most it takes are shown on each check | `game`: `protocol`, `minecraft` (Java edition, TCP 25565 or the name's SRV record by default) or `source` (the Source engine's A2S_INFO, UDP 27015 by default) ([Game servers](#more-services)) |
+| `game` | A host, or `host:port` | The game server answers its status query; the players online and the most it takes are shown on each check | `game`: `protocol`: `minecraft` (Java edition, TCP 25565 or the name's SRV record by default), `bedrock` (Minecraft Bedrock edition, UDP 19132), `source` (the Source engine's A2S_INFO, UDP 27015), `quake3` (id Tech 3's `getstatus`, UDP 27960) or `fivem` (FiveM and RedM, HTTP on TCP 30120) ([Game servers](#more-services)) |
 | `registry` | The registry's `https` URL | The registry serves the image's manifest | `registry`: `repository`, `reference`, `username`, `password_file` |
 | `git` | The repository's `https` URL | The repository answers with its refs | `git`: `username`, `password_file` |
 | `rdap` | A domain | The domain is registered; its expiry is read | `rdap`: `server` (`https://rdap.org` by default) |
@@ -79,7 +80,7 @@ Every type shares:
 - `channels`, the [notification channels](#channels) that hear of it, and `resend_interval`;
 - `paused`, `upside_down`, `cert_expiry_days`, `ip_version` and `parent`, the group it belongs to.
 
-**IPv4 or IPv6** (`ip_version`; **IP version** under **From where**). A probe connects to the target's IPv4 address, or its IPv6 address when it has no IPv4 one. `ip4` or `ip6` uses that family alone: a target without such an address fails with `dns`. `dns`, `browser`, `docker`, `push` and `group` monitors take none.
+**IPv4 or IPv6** (`ip_version`; **IP version** under **From where**). A probe connects to the target's IPv4 address, or its IPv6 address when it has no IPv4 one. `ip4` or `ip6` uses that family alone: a target without such an address fails with `dns`. `dns`, `browser`, `tailscale`, `push` and `group` monitors take none, nor does `docker` on each location's own host.
 
 **Secrets are never in the monitor.** Passwords, tokens, keys, SNMP communities and RADIUS shared secrets are files in each probe's secrets directory (`/etc/beacon-probe/secrets` by default). `password_file`, `bearer_token_file` and the other `*_file` settings give the file's name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any other file.
 
@@ -162,17 +163,19 @@ These types need probe protocol 5 ([Where it is checked from](#targets)), and ad
   - Numbers show as numbers (`TimeTicks` in hundredths of a second), text as text, other bytes in hex. A number is also kept as `probe_snmp_value`, to chart or write rules on.
 - **RADIUS** sends an Access-Request with the password (PAP, as RFC 2865 hides it), a Message-Authenticator, and `called_station_id` and `calling_station_id` when set, and wants Access-Accept. The server must know each probe location's address as a client, with the secret in `secret_file`.
   - Access-Reject, or an answer signed with another secret, fails with `auth`; Access-Challenge (more than a password wanted), with `banner`. A wrong secret can also show as `timeout`.
-- **Game servers** are asked as the game's own server list asks: `minecraft` (Java edition's server list ping) or `source` (A2S_INFO, which Counter-Strike, Team Fortress 2, Garry's Mod, Rust and many others answer). Players online and the maximum are shown on each check and kept as `probe_game_players` and `probe_game_max_players`. Minecraft Bedrock and other games' own protocols are not supported.
+- **Game servers** are asked as the game's own server list asks: `minecraft` (Java edition's server list ping), `bedrock` (Bedrock edition's RakNet unconnected ping), `source` (A2S_INFO, which Counter-Strike, Team Fortress 2, Garry's Mod, Rust and many others answer), `quake3` (`getstatus`, which Quake III Arena, OpenArena, Urban Terror, Wolfenstein: Enemy Territory, Call of Duty 1 to 4 and other id Tech 3 games answer) or `fivem` (a FiveM or RedM server's `/info.json` and `/players.json`). Players online and the maximum are shown on each check and kept as `probe_game_players` and `probe_game_max_players`; a FiveM server that keeps its players to itself is up without them. Other games' own protocols are not supported. `bedrock`, `quake3` and `fivem` need probe protocol 7 ([Where it is checked from](#targets)).
 
 ### Docker containers {#docker}
 
-A `docker` monitor asks whether a container runs on the probe location's own host. Each location in its `locations` sends its Docker Engine one request, `GET /containers/{name}/json`.
+A `docker` monitor asks a Docker Engine whether a container runs: the Engine on each probe location's own host, or a [Docker host](#docker-hosts), an Engine on TCP that Beacon keeps in its list. Either way the probe sends one request, `GET /containers/{name}/json`.
 
 - **Up**: the container is running (not paused or restarting) and, when it has a health check, healthy.
 - **Down**: `not_found` (no such container), `not_running` (exited, paused or restarting) or `unhealthy` (its health check says `starting` or `unhealthy`).
-- **Where**: `locations` only, no `regions`, since a host that does not run the container would find it missing.
+- **Where**: on each location's own host, `locations` only, no `regions`, since a host that does not run the container would find it missing. On a Docker host, any locations or regions, or every location.
 
-Which Engine a probe asks is set on the probe, never from the centre: `beacon-probe -docker-host`, `unix:///var/run/docker.sock` by default, or `tcp://127.0.0.1:2375` for an Engine or socket proxy on TCP without TLS. Without access, the check fails with `connect` (nothing at the address) or `config` (the probe may not open the socket).
+#### On each location's own host
+
+Which Engine a probe asks of its own is set on the probe, never from the centre: `beacon-probe -docker-host`, `unix:///var/run/docker.sock` by default, or `tcp://127.0.0.1:2375` for an Engine or socket proxy on TCP without TLS. Without access, the check fails with `connect` (nothing at the address) or `config` (the probe may not open the socket).
 
 **Before you give a probe the Docker socket**, know what it means:
 
@@ -194,6 +197,40 @@ server {
 ```
 
 Then start the probe with `-docker-host tcp://127.0.0.1:2375` (with the reference unit, `BEACON_PROBE_DOCKER_HOST=tcp://127.0.0.1:2375` in `/etc/beacon-probe/agent.env`) and restart it. A general-purpose proxy that allows every `GET` under `/containers` also serves logs and copies files out; limit it to `/json`. To read the Engine's own socket instead, the unit needs the socket's group (`systemctl edit beacon-probe`, `SupplementaryGroups=docker`).
+
+#### On a Docker host {#docker-hosts}
+
+A Docker host is an Engine that listens on TCP, as `DOCKER_HOST=tcp://…` names it, usually behind TLS with client certificates (`dockerd --tlsverify`). Add it on **Docker hosts** in the console, through `PUT /api/v1/config/docker_hosts/{name}`, or in the catalogue's files:
+
+```yaml
+docker_hosts:
+  - name: build-1
+    address: tcp://docker-1.example.com:2376
+    tls: true
+    ca_file: docker-ca.pem       # files in each probe's secrets directory, by name
+    cert_file: docker-cert.pem
+    key_file: docker-key.pem
+```
+
+Then choose it under **Docker host** in the monitor's form (`docker: {host: build-1}`). Every location that checks the monitor asks that Engine.
+
+- **TLS works as `docker --tlsverify` does.** The probe checks the Engine's certificate against `ca_file` (its own roots without one) for `server_name` (the address's host without one), or not at all with `ignore_tls`, and presents the client certificate in `cert_file` and `key_file`. These are file names in each probe's [secrets directory](../reference/catalogue.md#probe-results), as an HTTP monitor's client certificate is: copy the three files Docker's client uses (`ca.pem`, `cert.pem`, `key.pem`) to every location that checks the monitor. The keys stay on the probes' machines; Beacon's database holds only the names, and no answer or log shows what the files hold.
+- **A Docker host is never a Unix socket.** The socket a probe opens stays its operator's choice, so whoever has `config:write` cannot have a probe open a socket on its machine.
+- **Changing a Docker host** changes every monitor that names it, at once. Beacon refuses to remove one while a monitor names it.
+- **A client certificate the Engine trusts can do anything on it**, as the socket can. Where you can, put the inspection-only proxy above in front of the Engine instead, listening with TLS and `ssl_verify_client on`, and make that the Docker host.
+
+When a probe cannot ask the Engine, the check fails and says why: `dns` or `connect` (no Engine at the address, which the detail names), `timeout`, `tls` (the Engine's certificate does not check out, or the Engine refused the probe's), `config` (a file missing from the secrets directory, or not a certificate and its key in PEM), `http_status` (an Engine behind TLS asked without it). The Engine's certificate's expiry is kept as for HTTPS, so `cert_expiry_days` warns before it runs out. A probe older than protocol 7 is not given the monitor, and reports nothing for it.
+
+### Tailscale ping {#tailscale}
+
+A `tailscale` monitor pings a node of your tailnet as `tailscale ping` does, from each of its locations, whose hosts are in the tailnet. The ping is Tailscale's own, which the node's `tailscaled` answers itself, so it says whether the node is reachable over the tailnet whatever its firewall lets in.
+
+- **Target**: the node's Tailscale address (`100.101.102.103`), its MagicDNS name (`nas.tail1234.ts.net`) or its host name (`nas`), as `tailscale status` lists them.
+- **Up**: a pong within the timeout. Its latency is the response time, and each check says whether the pong came **direct** or **relayed** (through DERP or a peer relay); `probe_tailscale_direct` is 1 or 0 for alert rules, `probe_tailscale_latency_seconds` the latency. While the path is relayed, the probe pings up to twice more, a second apart, as `tailscale ping` does until the path is direct.
+- **Down**: `no_reply` (no pong in time), `dns` (no node of that name), `connect` (no node with that address) or `tailscale` (the probe's host has no Tailscale, it is not running, or it refused the probe).
+- **Where**: `locations` or `regions` whose hosts are in the tailnet. Beacon's own location counts when the centre's host is.
+
+Nothing about Tailscale is set in Beacon: each probe asks the Tailscale on its own host. It talks to `tailscaled`'s local API on its Unix socket, `/var/run/tailscale/tailscaled.sock` on Linux and `/var/run/tailscaled.socket` for the open-source `tailscaled` on macOS, or the one `beacon-probe -tailscale-socket` names (with the reference unit, `BEACON_PROBE_TAILSCALE_SOCKET` in `/etc/beacon-probe/agent.env`). `tailscaled` lets any local user ping and read its status, so the probe needs no root, no group and no key of its own; a probe in a container needs the socket mounted in. Where there is no socket, as on Windows or with the macOS app, the probe runs the `tailscale` command it finds on its path instead, with the same pings. The probe only pings: it changes nothing in Tailscale.
 
 ### Pages in a real browser {#browser}
 
@@ -300,6 +337,7 @@ A probe skips the monitors it cannot check, and reports nothing for them. Each p
 | 4 | `grpc` and `docker` |
 | 5 | HTTP with a proxy, a client certificate, a `ca_file` or `server_name`, OAuth 2 or NTLM; `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game`; MQTT with a `topic`; MongoDB with a `username`, `command` or `json_query` |
 | 6 | `browser` |
+| 7 | `docker` on a Docker host; `tailscale`; `game` with `bedrock`, `quake3` or `fivem` |
 
 Upgrade `beacon-probe` on a location to have it check them all.
 
@@ -332,7 +370,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | --- | --- |
 | `dns` | The name did not resolve |
 | `dns_answer` | The name resolved, but not to what was expected |
-| `connect` | The connection was refused or reset, or no Docker Engine answers at the probe's `-docker-host` |
+| `connect` | The connection was refused or reset, or no Docker Engine answers at the probe's `-docker-host` or at a Docker host's address |
 | `proxy` | The monitor's proxy could not be reached, or refused the probe (its password, its rules) |
 | `timeout` | No answer in time |
 | `tls` | The TLS handshake or the certificate failed |
@@ -343,7 +381,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `json_query` | The JSON query did not hold |
 | `protocol` | An answer of the wrong kind: not JSON, not the protocol of the database, broker, mail server, SNMP agent, RADIUS or game server, or not gRPC over HTTP/2 |
 | `banner` | A server did not say what was expected: a TCP line, an error, a refusal, or a value other than `expected` |
-| `no_reply` | No echo reply to a ping |
+| `no_reply` | No echo reply to a ping, or no pong to a Tailscale ping |
 | `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, RabbitMQ, Kafka, a RADIUS server, a registry, a Docker socket proxy, an NTLM sign-in) or a server offers no NTLM, or a registry has no such manifest |
 | `alarm` | A RabbitMQ node has a memory or disk alarm in effect, in the cluster or on the node |
 | `topic` | A Kafka topic is missing or in error, has a partition without a leader, or its leader refused the record written to it |
@@ -353,6 +391,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `not_serving` | The gRPC health service answered, but not `SERVING` |
 | `not_found`, `not_running`, `unhealthy` | The Docker Engine has no such container; it is not running (the probe's log and `probe_docker_container_state` say whether exited, paused or restarting); its health check does not say `healthy` |
 | `browser` | The probe has no browser (`-browser`), or cannot reach or drive the one it was given ([Pages in a real browser](#browser)) |
+| `tailscale` | The probe's host has no Tailscale (no local API socket, no `tailscale` command), it is not running, or it refused the probe ([Tailscale ping](#tailscale)) |
 | `config` | The monitor or the probe cannot run the check |
 | `no_push` | A push monitor's job did not report in time |
 | `push_down` | A push monitor's job reported `down` |

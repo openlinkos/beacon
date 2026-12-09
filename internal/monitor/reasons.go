@@ -72,6 +72,8 @@ func ReasonWords(l i18n.Lang, reason string) string {
 		return i18n.T(l, "Value did not match")
 	case "browser":
 		return i18n.T(l, "No browser at the probe")
+	case "tailscale":
+		return i18n.T(l, "No Tailscale at the probe")
 	}
 	if status, ok := strings.CutPrefix(reason, "grpc_"); ok && status != "" {
 		return i18n.T(l, "gRPC status %s", strings.ToUpper(status))

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-026e8066
+sourceHash: sha256-151e2bd2
 ---
 
 # REST API
@@ -364,6 +364,10 @@ Beacon 保管登录凭据的 PostgreSQL、MySQL、SQL Server、MongoDB 和 Redis
 | `GET /api/v1/config/status_pages/{name}` | `status:read` 或 `config:write` | 一个状态页的定义 |
 | `PUT /api/v1/config/status_pages/{name}` | `config:write` | 添加或替换一个状态页；组件引用的监控还不存在时照样接受，并给出警告 |
 | `DELETE /api/v1/config/status_pages/{name}` | `config:write` | 删除一个状态页 |
+| `GET /api/v1/config/docker_hosts` | `status:read` 或 `config:write` | `docker` 监控可以指定的 Docker 主机，按名字（[在 Docker 主机上](../guide/monitoring.md#docker-hosts)） |
+| `GET /api/v1/config/docker_hosts/{name}` | `status:read` 或 `config:write` | 一台 Docker 主机 |
+| `PUT /api/v1/config/docker_hosts/{name}` | `config:write` | 添加或替换一台 Docker 主机；TLS 文件写的是检测点密钥目录里的文件名 |
+| `DELETE /api/v1/config/docker_hosts/{name}` | `config:write` | 删除一台 Docker 主机；有监控指定它时拒绝 |
 | `GET /api/v1/config/history` | `status:read` 或 `config:write` | 修改记录，新的在前，不带具体的值（`kind`、`key`、`before` 一个版本号、`limit` 最多 1000）；保留最近 10,000 次 |
 | `GET /api/v1/config/history/{version}` | `status:read` 或 `config:write` | 一次修改，带每一项改前和改后的值 |
 | `POST /api/v1/config/history/{version}/revert` | `config:write` | 以一次新修改的方式撤销某次修改；之后的修改动过其中某一项时返回 `config.conflict` |

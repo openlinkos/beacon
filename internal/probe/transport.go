@@ -103,37 +103,38 @@ type tlsFiles struct {
 	certs []tls.Certificate
 }
 
-// readTLSFiles reads the module's TLS files from the secrets directory. Its errors are the module's
-// (reason config), and never hold what the files hold.
-func (p *Prober) readTLSFiles(c *TLSConfig) (tlsFiles, error) {
+// readTLSFiles reads the module's TLS files from the secrets directory; field is where they are in the
+// module, such as http.tls_config. Its errors are the module's (reason config), and never hold what the
+// files hold.
+func (p *Prober) readTLSFiles(field string, c *TLSConfig) (tlsFiles, error) {
 	var f tlsFiles
 	if c == nil {
 		return f, nil
 	}
 	if c.CAFile != "" {
-		b, err := p.secret("http.tls_config.ca_file", c.CAFile)
+		b, err := p.secret(field+".ca_file", c.CAFile)
 		if err != nil {
 			return f, err
 		}
 		pool := x509.NewCertPool()
 		if !pool.AppendCertsFromPEM([]byte(b)) {
-			return f, errors.New("http.tls_config.ca_file: no certificate in PEM in it")
+			return f, errors.New(field + ".ca_file: no certificate in PEM in it")
 		}
 		f.ca, f.caPEM = pool, []byte(b)
 	}
 	if c.CertFile != "" || c.KeyFile != "" {
-		cert, err := p.secret("http.tls_config.cert_file", c.CertFile)
+		cert, err := p.secret(field+".cert_file", c.CertFile)
 		if err != nil {
 			return f, err
 		}
-		key, err := p.secret("http.tls_config.key_file", c.KeyFile)
+		key, err := p.secret(field+".key_file", c.KeyFile)
 		if err != nil {
 			return f, err
 		}
 		pair, err := tls.X509KeyPair([]byte(cert), []byte(key))
 		if err != nil {
 			// The standard library's errors say what is wrong, never what the files hold.
-			return f, fmt.Errorf("http.tls_config: cert_file and key_file are not a certificate and its key in PEM: %w", err)
+			return f, fmt.Errorf("%s: cert_file and key_file are not a certificate and its key in PEM: %w", field, err)
 		}
 		f.certs = []tls.Certificate{pair}
 	}

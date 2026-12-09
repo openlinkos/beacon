@@ -47,7 +47,7 @@ Lists show the newest first, 50 to a page. Every filter is in the URL, so every 
 
 Each page manages one kind of thing and is named after it; what a thing can do is on its own page (the browser terminal is part of a machine, an agent's tokens part of the agent). The sidebar's groups:
 
-- **Monitoring**: **Monitors**, **Alerts** (with resolved alerts as a view), **Silences**, **Status pages**, **Maintenance**, **Probe locations** and **Notification channels**.
+- **Monitoring**: **Monitors**, **Alerts** (with resolved alerts as a view), **Silences**, **Status pages**, **Maintenance**, **Probe locations**, **Docker hosts** and **Notification channels**.
 - **Machines**: **Machines**, **Terminal**, **Kubernetes clusters**, **Jobs**, **Access rules** and **Account templates**.
 - **Vault**: **Items**, **Collections**, **Send**, **Emergency access**, **Tools** (the generator, import and export) and **Reports**.
 - **Audit**: the **Timeline** ([Reconstruct what happened](reconstruct.md)), **Sessions**, **Command records**, **File transfers**, **Sign-ins**, the **Audit log** and **Changes**.
@@ -64,6 +64,7 @@ Each page manages one kind of thing and is named after it; what a thing can do i
 | `/workspace/status-pages`, `/workspace/status-pages/{name}` | Public status pages, edited and published in place ([below](#monitors-and-status-pages)) |
 | `/workspace/maintenance` | Maintenance: once, until ended, every so many days, weekly, monthly or by cron ([below](#silences-and-maintenance)) |
 | `/workspace/locations`, `/workspace/locations/{id}` | Probe locations with their region, network and how many monitors fail from each, and their probes' tokens ([below](#monitors-and-status-pages)) |
+| `/workspace/docker-hosts`, `/workspace/docker-hosts/{name}` | Docker hosts with their address, TLS and how many monitors name each ([On a Docker host](monitoring.md#docker-hosts)) |
 | `/workspace/notifications`, `/workspace/notifications/{id}` | Notification channels, each with its provider's settings and **Send a test** |
 | `/workspace/machines`, `/workspace/machines/{name}` | Machines in their tree of groups, with labels, accounts, connection, connectivity (Beacon's last check of SSH, about every five minutes) and last session. Select several to check them, open each in a terminal tab, put them in or out of a group, add or remove a label or an account, set or clear their note, or remove them. A machine's drawer has who can reach it, **Check SSH** (as its default account, or per account under **Accounts**, each with its last check and a bar of its history), **Open terminal**, the configuration for your own `ssh`, what the machine needs and its [settings history](#machine-settings-history) ([Machines and access](machines.md)). A star marks a favourite; **Favourites** lists them first, here and in the terminal (`PUT /api/v1/machines/{name}/favourite`) |
 | `/workspace/terminal` | The web terminal and its file manager ([below](#the-terminal)) |
@@ -115,10 +116,11 @@ Choose a monitor to see beside the list:
 
 With `config:write`, add, edit, clone, pause, resume and remove monitors, one or several at once, and clear a monitor's statistics ([Add a monitor](monitoring.md#add-an-http-monitor)). Every change is a version in the configuration history. With `alerts:write`, **Check now** has every location check the monitor at once.
 
-**Notification channels**, **Maintenance** and **Probe locations** have pages of their own ([Notification channels](monitoring.md#channels), [Maintenance](monitoring.md#maintenance), [Add a probe location](monitoring.md#locations)):
+**Notification channels**, **Maintenance**, **Probe locations** and **Docker hosts** have pages of their own ([Notification channels](monitoring.md#channels), [Maintenance](monitoring.md#maintenance), [Add a probe location](monitoring.md#locations), [On a Docker host](monitoring.md#docker-hosts)):
 
 - **A channel's drawer** has its provider's settings; a new channel with no name is named after its kind. It hides a secret as you type it (**Show** reads it back) and never shows it once saved; a secret left empty keeps the saved one. **Send a test** sends the form as it stands, before saving.
 - **A probe location's drawer** changes or removes it (`config:write`). With `machines:write` as well, its **Probe token** section has **Issue token**, or, once issued, its dates and **Make a new token**. Making one stops the old token at once, so it asks first; the secret is shown once.
+- **A Docker host's drawer** changes or removes it (`config:write`): its address, and with **Over TLS** the names of its certificate, key and CA files in the probes' secrets directory. A host a monitor names cannot be removed.
 
 **Status pages** lists the public pages with their address and number of components; **Open** shows one as the public sees it. With `config:write`, **Add status page** makes one from a name, a title and the monitors to show. Its editor is laid out like the page: logo, title, description, **Pin an announcement**, groups of components, footer, custom domain, languages and the rest. **Publish** saves, **Open page** shows it, and a component's **…** menu has **Badges** ([Publish a status page](status-pages.md)).
 

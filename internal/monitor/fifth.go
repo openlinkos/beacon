@@ -70,7 +70,9 @@ type RADIUS struct {
 }
 
 // Game asks the game server at the target for its status in Protocol: minecraft (Java edition's server
-// list ping) or source (the Source engine's A2S_INFO).
+// list ping), source (the Source engine's A2S_INFO), and from the seventh probe protocol bedrock
+// (Minecraft Bedrock edition's unconnected ping), quake3 (id Tech 3's getstatus) or fivem (a FiveM or
+// RedM server's info.json and players.json).
 type Game struct {
 	Protocol string `json:"protocol,omitempty" yaml:"protocol,omitempty"`
 }
