@@ -55,6 +55,7 @@ const (
 	ReasonNoSuch     = "no_such_object" // an SNMP agent has no such OID
 	ReasonValue      = "value"          // an SNMP value did not meet the condition
 	ReasonBrowser    = "browser"        // the probe has no browser, or cannot reach or drive the one it was given
+	ReasonTailscale  = "tailscale"      // the probe's host has no Tailscale, it is not running, or it refused the probe
 )
 
 // Reasons lists every failure reason, for the console's filters and the documentation: a gRPC
@@ -62,7 +63,7 @@ const (
 var Reasons = append([]string{ReasonDNS, ReasonConnect, ReasonTimeout, ReasonTLS, ReasonNotSSL, ReasonHTTPStatus, ReasonBody,
 	ReasonBanner, ReasonProtocol, ReasonAuth, ReasonManifest, ReasonConfig, ReasonKeyword, ReasonJSON, ReasonNoReply,
 	ReasonDNSAnswer, ReasonRedirects, ReasonNotServing, ReasonNotFound, ReasonNotRunning, ReasonUnhealthy, ReasonProxy, ReasonOAuth2,
-	ReasonAlarm, ReasonTopic, ReasonNoSuch, ReasonValue, ReasonBrowser},
+	ReasonAlarm, ReasonTopic, ReasonNoSuch, ReasonValue, ReasonBrowser, ReasonTailscale},
 	grpcReasons()...)
 
 // Sample is one line of the result: name{labels} value. Type is gauge unless set (counter).
@@ -87,18 +88,21 @@ type Result struct {
 // (tests set their own). SecretsDir is the one directory the files modules name (password_file) are read
 // from (secrets.go); empty for DefaultSecretsDir. DockerHost is the Docker Engine the docker prober asks
 // (docker.go) when a module names none on TCP, as the probe's operator configured it; empty for
-// DefaultDockerHost. Browser is the
-// DevTools address of the Chromium the browser prober drives (browser.go), as the operator configured
-// it; empty for none. A Prober keeps the OAuth 2 tokens it gets between probes (oauth2.go) and the
-// browser's turns, so one is meant to run them all; use it by pointer.
+// DefaultDockerHost. Browser is the DevTools address of the Chromium the browser prober drives
+// (browser.go), as the operator configured it; empty for none. TailscaleSocket is tailscaled's local
+// API socket the tailscale prober asks (tailscale.go), as the operator configured it; empty for the
+// usual sockets, then the tailscale command. A Prober keeps the OAuth 2 tokens it gets between probes
+// (oauth2.go) and the browser's turns, so one is meant to run them all; use it by pointer.
 type Prober struct {
-	RootCAs    *x509.CertPool
-	Resolver   *net.Resolver
-	UserAgent  string
-	SecretsDir string
-	DockerHost string
-	Browser    string
+	RootCAs         *x509.CertPool
+	Resolver        *net.Resolver
+	UserAgent       string
+	SecretsDir      string
+	DockerHost      string
+	Browser         string
+	TailscaleSocket string
 
+	tailscaleCLI string // the tailscale command, found when empty (tests set their own)
 	tokens       tokens
 	browserOnce  sync.Once
 	browserSlots chan struct{}
@@ -174,10 +178,12 @@ func (p *Prober) run(ctx context.Context, m *Module, target, challenge string, a
 		r = p.game(ctx, m.Game, target)
 	case "browser":
 		r = p.browser(ctx, m.Browser, target)
+	case "tailscale":
+		r = p.tailscale(ctx, target)
 	default:
 		r = Result{Reason: ReasonConfig, Detail: "unknown prober " + m.Prober}
 	}
-	if r.Duration == 0 { // the browser's is the page's load time, not the check's
+	if r.Duration == 0 { // the browser's is the page's load time, the tailnet's ping its pong's, not the check's
 		r.Duration = time.Since(start)
 	}
 	if !r.Success && r.Reason == "" {
@@ -382,6 +388,8 @@ var helps = map[string]string{
 	"probe_docker_container_state":          "The container's state (1 for the one it is in)",
 	"probe_game_players":                    "The players on the game server",
 	"probe_game_max_players":                "The most players the game server takes",
+	"probe_tailscale_latency_seconds":       "How long the tailnet node took to answer the ping",
+	"probe_tailscale_direct":                "Whether the node answered directly (1) or through a relay, DERP or a peer relay (0)",
 	"probe_snmp_value":                      "The value of the SNMP object, when it is a number",
 }
 

@@ -6,25 +6,26 @@
 // services people run beside their websites: Redis, PostgreSQL, MySQL, MongoDB, MQTT and SMTP, each
 // spoken with the standard library alone (services.go and a file per service), a gRPC server's
 // standard health service (grpc.go), a container on the probe's own host (docker.go), and RabbitMQ,
-// Kafka, Microsoft SQL Server, SNMP, RADIUS and game servers (a file each), again by hand; and a page
-// loaded in a real browser the probe is given, driven over the DevTools protocol (browser.go, cdp.go).
+// Kafka, Microsoft SQL Server, SNMP, RADIUS and game servers (a file each), again by hand; a page
+// loaded in a real browser the probe is given, driven over the DevTools protocol (browser.go, cdp.go);
+// and a node of the tailnet the probe's host is in, pinged through its Tailscale (tailscale.go).
 //
 // The module file is the Blackbox Exporter's format for the http, tcp and icmp probers (the subset this
 // package implements; anything else is an error rather than silently ignored), plus Beacon's dns,
-// registry, git, rdap, service, grpc, docker, rabbitmq, kafka, sqlserver, snmp, radius, game and
-// browser probers and a few fields of its own (json_query, max_redirects).
+// registry, git, rdap, service, grpc, docker, rabbitmq, kafka, sqlserver, snmp, radius, game, browser
+// and tailscale probers and a few fields of its own (json_query, max_redirects).
 //
 // Monitors compile to modules (package monitor). A module that uses a prober or a field added after the
 // first probe protocol is of a later protocol (Module.Protocol): 2 for ping, DNS and the HTTP and TCP
 // options, 3 for the service probers, 4 for grpc and docker, 5 for HTTP through a proxy, with a client
 // certificate or a CA of its own, with OAuth 2 and with NTLM (transport.go, oauth2.go, ntlm.go), for a
 // MongoDB sign-in or command of its own, and for the rabbitmq, kafka, sqlserver, snmp, radius and game
-// probers, 6 for browser, 7 for a docker module that names a Docker Engine on TCP (DockerModule). The
-// gateway hands it, and the targets that use it, only to a probe that asks with that protocol or a later
-// one (?protocol=7), so that an older probe, which refuses a module file
-// with fields it does not know or skips a module of a prober it does not know, keeps checking
-// everything else and reports no failure for what it cannot check. A probe of this version reads each
-// module on its own (ParseModulesLenient) and skips one it cannot read.
+// probers, 6 for browser, 7 for a docker module that names a Docker Engine on TCP (DockerModule) and for
+// tailscale. The gateway hands it, and the targets that use it, only to a probe that asks with that
+// protocol or a later one (?protocol=7), so that an older probe, which refuses a module file with
+// fields it does not know or skips a module of a prober it does not know, keeps checking everything
+// else and reports no failure for what it cannot check. A probe of this version reads each module on
+// its own (ParseModulesLenient) and skips one it cannot read.
 package probe
 
 import (
@@ -42,7 +43,7 @@ import (
 
 // Probers are the kinds of check.
 var Probers = []string{"http", "tcp", "icmp", "dns", "registry", "git", "rdap", "redis", "postgres", "mysql", "mongodb", "mqtt", "smtp",
-	"grpc", "docker", "rabbitmq", "kafka", "sqlserver", "snmp", "radius", "game", "browser"}
+	"grpc", "docker", "rabbitmq", "kafka", "sqlserver", "snmp", "radius", "game", "browser", "tailscale"}
 
 // LegacyProbers are the probers of the first probe protocol, which every probe understands.
 var LegacyProbers = []string{"http", "tcp", "registry", "git", "rdap"}
@@ -60,6 +61,10 @@ var FifthProbers = []string{"rabbitmq", "kafka", "sqlserver", "snmp", "radius", 
 
 // SixthProbers are the probers of the sixth probe protocol: a page in a real browser.
 var SixthProbers = []string{"browser"}
+
+// SeventhProbers are the probers of the seventh probe protocol: a node of the tailnet, pinged through
+// the probe's host's Tailscale.
+var SeventhProbers = []string{"tailscale"}
 
 // Protocol is the newest probe protocol this package speaks: a probe asks the gateway for its modules
 // and targets with ?protocol=Protocol.
@@ -583,11 +588,11 @@ func (d Duration) IsZero() bool { return d == 0 }
 // prober or a field added with ping and DNS, 3 for a service prober, 4 for grpc and docker, 5 for an
 // HTTP proxy, client certificate, CA, server name, OAuth 2 or NTLM, an MQTT topic, a MongoDB sign-in,
 // command or JSON query, and for the fifth protocol's probers, 6 for the browser prober, 7 for a Docker
-// Engine on TCP.
+// Engine on TCP and the tailscale prober.
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
-	case m.Docker != (DockerModule{}):
+	case m.Docker != (DockerModule{}), slices.Contains(SeventhProbers, m.Prober):
 		return 7
 	case slices.Contains(SixthProbers, m.Prober):
 		return 6

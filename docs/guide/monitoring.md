@@ -49,6 +49,7 @@ Clearing is recorded in the audit log (`monitor_clear_stats`) and echoed to the 
 | `browser` | An `http` or `https` URL | The page loads in a real Chromium within the timeout, its main document answers with an accepted status (`200-299` by default), and the keyword is in its text once its scripts ran, when set | `browser`: `accepted_status`, `keyword` (with `keyword_absent` it must not appear, with `keyword_regex` it is a regular expression), `ignore_tls`, `viewport_width` and `viewport_height` (1280 by 720 by default); `locations` or `regions` whose probes have a browser ([Pages in a real browser](#browser)) |
 | `tcp` | `host:port` | The port accepts a connection | `tcp`: `tls`, `ignore_tls`, `query_response` (lines to `send` and to `expect`, a regular expression, in turn) |
 | `ping` | A host name or address | An ICMP echo is answered | `ping`: `packets` (1 to 10) |
+| `tailscale` | A tailnet node: its Tailscale address, MagicDNS name or host name | The node answers a ping through the tailnet, as `tailscale ping` sends it; the latency, and whether the path was direct or relayed through DERP, show on each check | None of its own; `locations` or `regions` whose hosts are in the tailnet ([Tailscale ping](#tailscale)) |
 | `dns` | The name to resolve | The name resolves, to one of `expected` when given. It is asked for as written, never with the probe's search domains appended | `dns`: `record_type` (`A`, `AAAA`, `CNAME`, `MX`, `NS`, `TXT`, `SRV`, `PTR`, `CAA` or `SOA`; a CAA record matches `expected` as `0 issue "letsencrypt.org"`, `issue letsencrypt.org` or `letsencrypt.org`, a SOA record as its primary name server or in full), `resolver` (each probe's own by default), `expected` |
 | `push` | None | A job reports in at least every interval | A token, shown once ([Push monitors](heartbeats.md)) |
 | `postgres` | A host, or `host:port` (5432 by default) | Without `username`, the server answers the startup message, even by asking for a password. With it, the probe signs in and the query runs, returning `expected` when given | `postgres`: `tls`, `ignore_tls`, `username`, `database`, `password_file`, `query` (`SELECT 1` by default), `expected` (the first value of the first row) |
@@ -79,7 +80,7 @@ Every type shares:
 - `channels`, the [notification channels](#channels) that hear of it, and `resend_interval`;
 - `paused`, `upside_down`, `cert_expiry_days`, `ip_version` and `parent`, the group it belongs to.
 
-**IPv4 or IPv6** (`ip_version`; **IP version** under **From where**). A probe connects to the target's IPv4 address, or its IPv6 address when it has no IPv4 one. `ip4` or `ip6` uses that family alone: a target without such an address fails with `dns`. `dns`, `browser`, `docker`, `push` and `group` monitors take none.
+**IPv4 or IPv6** (`ip_version`; **IP version** under **From where**). A probe connects to the target's IPv4 address, or its IPv6 address when it has no IPv4 one. `ip4` or `ip6` uses that family alone: a target without such an address fails with `dns`. `dns`, `browser`, `tailscale`, `push` and `group` monitors take none, nor does `docker` on each location's own host.
 
 **Secrets are never in the monitor.** Passwords, tokens, keys, SNMP communities and RADIUS shared secrets are files in each probe's secrets directory (`/etc/beacon-probe/secrets` by default). `password_file`, `bearer_token_file` and the other `*_file` settings give the file's name only. A value with a path in it is refused with `config.invalid`, so `config:write` cannot have a probe read any other file.
 
@@ -220,6 +221,17 @@ Then choose it under **Docker host** in the monitor's form (`docker: {host: buil
 
 When a probe cannot ask the Engine, the check fails and says why: `dns` or `connect` (no Engine at the address, which the detail names), `timeout`, `tls` (the Engine's certificate does not check out, or the Engine refused the probe's), `config` (a file missing from the secrets directory, or not a certificate and its key in PEM), `http_status` (an Engine behind TLS asked without it). The Engine's certificate's expiry is kept as for HTTPS, so `cert_expiry_days` warns before it runs out. A probe older than protocol 7 is not given the monitor, and reports nothing for it.
 
+### Tailscale ping {#tailscale}
+
+A `tailscale` monitor pings a node of your tailnet as `tailscale ping` does, from each of its locations, whose hosts are in the tailnet. The ping is Tailscale's own, which the node's `tailscaled` answers itself, so it says whether the node is reachable over the tailnet whatever its firewall lets in.
+
+- **Target**: the node's Tailscale address (`100.101.102.103`), its MagicDNS name (`nas.tail1234.ts.net`) or its host name (`nas`), as `tailscale status` lists them.
+- **Up**: a pong within the timeout. Its latency is the response time, and each check says whether the pong came **direct** or **relayed** (through DERP or a peer relay); `probe_tailscale_direct` is 1 or 0 for alert rules, `probe_tailscale_latency_seconds` the latency. While the path is relayed, the probe pings up to twice more, a second apart, as `tailscale ping` does until the path is direct.
+- **Down**: `no_reply` (no pong in time), `dns` (no node of that name), `connect` (no node with that address) or `tailscale` (the probe's host has no Tailscale, it is not running, or it refused the probe).
+- **Where**: `locations` or `regions` whose hosts are in the tailnet. Beacon's own location counts when the centre's host is.
+
+Nothing about Tailscale is set in Beacon: each probe asks the Tailscale on its own host. It talks to `tailscaled`'s local API on its Unix socket, `/var/run/tailscale/tailscaled.sock` on Linux and `/var/run/tailscaled.socket` for the open-source `tailscaled` on macOS, or the one `beacon-probe -tailscale-socket` names (with the reference unit, `BEACON_PROBE_TAILSCALE_SOCKET` in `/etc/beacon-probe/agent.env`). `tailscaled` lets any local user ping and read its status, so the probe needs no root, no group and no key of its own; a probe in a container needs the socket mounted in. Where there is no socket, as on Windows or with the macOS app, the probe runs the `tailscale` command it finds on its path instead, with the same pings. The probe only pings: it changes nothing in Tailscale.
+
 ### Pages in a real browser {#browser}
 
 A `browser` monitor loads its page in a real Chromium at each of its locations, scripts and all, as Uptime Kuma's browser engine monitor does. Use it for a page a plain HTTP request cannot judge: one a script fills in, or one that shows an error only once its scripts ran.
@@ -325,7 +337,7 @@ A probe skips the monitors it cannot check, and reports nothing for them. Each p
 | 4 | `grpc` and `docker` |
 | 5 | HTTP with a proxy, a client certificate, a `ca_file` or `server_name`, OAuth 2 or NTLM; `sqlserver`, `rabbitmq`, `kafka`, `snmp`, `radius` and `game`; MQTT with a `topic`; MongoDB with a `username`, `command` or `json_query` |
 | 6 | `browser` |
-| 7 | `docker` on a Docker host |
+| 7 | `docker` on a Docker host; `tailscale` |
 
 Upgrade `beacon-probe` on a location to have it check them all.
 
@@ -369,7 +381,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `json_query` | The JSON query did not hold |
 | `protocol` | An answer of the wrong kind: not JSON, not the protocol of the database, broker, mail server, SNMP agent, RADIUS or game server, or not gRPC over HTTP/2 |
 | `banner` | A server did not say what was expected: a TCP line, an error, a refusal, or a value other than `expected` |
-| `no_reply` | No echo reply to a ping |
+| `no_reply` | No echo reply to a ping, or no pong to a Tailscale ping |
 | `auth`, `manifest` | The credentials were refused (a database, Redis, an MQTT broker, RabbitMQ, Kafka, a RADIUS server, a registry, a Docker socket proxy, an NTLM sign-in) or a server offers no NTLM, or a registry has no such manifest |
 | `alarm` | A RabbitMQ node has a memory or disk alarm in effect, in the cluster or on the node |
 | `topic` | A Kafka topic is missing or in error, has a partition without a leader, or its leader refused the record written to it |
@@ -379,6 +391,7 @@ Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_
 | `not_serving` | The gRPC health service answered, but not `SERVING` |
 | `not_found`, `not_running`, `unhealthy` | The Docker Engine has no such container; it is not running (the probe's log and `probe_docker_container_state` say whether exited, paused or restarting); its health check does not say `healthy` |
 | `browser` | The probe has no browser (`-browser`), or cannot reach or drive the one it was given ([Pages in a real browser](#browser)) |
+| `tailscale` | The probe's host has no Tailscale (no local API socket, no `tailscale` command), it is not running, or it refused the probe ([Tailscale ping](#tailscale)) |
 | `config` | The monitor or the probe cannot run the check |
 | `no_push` | A push monitor's job did not report in time |
 | `push_down` | A push monitor's job reported `down` |

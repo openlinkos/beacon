@@ -1951,8 +1951,8 @@ components:
       properties:
         id: {type: string, description: "Lower-case letters, digits, dots, underscores and dashes; the service label of its results and alerts. Made from the name when left out on create"}
         name: {type: string, description: What people read}
-        type: {type: string, enum: [http, browser, tcp, ping, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap, group]}
-        target: {type: string, description: "An http(s) URL (http, browser, registry, git; rabbitmq: the first node's management URL), host:port (tcp, grpc), a host (ping), the name to resolve (dns), a host or host:port (postgres 5432, mysql 3306, sqlserver 1433, mongodb 27017, redis 6379, mqtt 1883 or 8883 with TLS, kafka 9092, smtp 25 or 465 with TLS, snmp 161, radius 1812, game: minecraft 25565 or its SRV record, source 27015, when no port is given), a container's name or id, on each location's own host or the Docker host it names (docker) or a domain (rdap); none for push and group"}
+        type: {type: string, enum: [http, browser, tcp, ping, tailscale, dns, push, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap, group]}
+        target: {type: string, description: "An http(s) URL (http, browser, registry, git; rabbitmq: the first node's management URL), host:port (tcp, grpc), a host (ping), a tailnet node's Tailscale address, MagicDNS name or host name (tailscale), the name to resolve (dns), a host or host:port (postgres 5432, mysql 3306, sqlserver 1433, mongodb 27017, redis 6379, mqtt 1883 or 8883 with TLS, kafka 9092, smtp 25 or 465 with TLS, snmp 161, radius 1812, game: minecraft 25565 or its SRV record, source 27015, when no port is given), a container's name or id, on each location's own host or the Docker host it names (docker) or a domain (rdap); none for push and group"}
         description: {type: string}
         parent: {type: string, description: A group monitor this one belongs to}
         interval: {type: integer, minimum: 20, description: "Seconds between checks (for push, how often the job must report); default 60"}
@@ -1960,7 +1960,7 @@ components:
         retries: {type: integer, minimum: 0, maximum: 10, description: Failed checks in a row retried before it is down}
         retry_interval: {type: integer, minimum: 20, description: "Seconds to the next check after a failure; default the interval"}
         resend_interval: {type: integer, minimum: 0, description: "Remind the notification channels every so many checks while down; 0 does not"}
-        locations: {type: array, items: {type: string}, description: "Probe location ids; with regions empty, every location. A docker monitor that names no Docker host names the locations whose hosts run the container, and no region; a browser monitor names the locations or regions whose probes have a browser"}
+        locations: {type: array, items: {type: string}, description: "Probe location ids; with regions empty, every location. A docker monitor that names no Docker host names the locations whose hosts run the container, and no region; a browser monitor names the locations or regions whose probes have a browser, a tailscale monitor those whose hosts are in the tailnet"}
         regions: {type: array, items: {type: string, enum: [overseas, mainland]}}
         tags:
           type: array
@@ -2302,6 +2302,7 @@ components:
           properties:
             online: {type: integer}
             max: {type: integer}
+        path: {type: string, enum: [direct, relayed], description: "How a tailscale ping's pong came: straight from the node, or relayed through DERP or a peer relay"}
     MonitorEvent:
       type: object
       description: A change of a monitor's state
