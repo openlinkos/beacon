@@ -16,15 +16,18 @@ import (
 
 // ---- docker
 
-// Docker: whether a container on the probe's own host runs, asked of the Docker Engine's API with one
-// GET /containers/{name}/json. The module names only the container (the target); which Engine the
-// probe asks, a Unix socket or a TCP address such as a socket proxy's, is its operator's choice
-// (beacon-probe -docker-host), never the centre's. The probe only reads: it sends no other request.
-// Up when the container is running (not paused or restarting) and, when it has a health check,
-// healthy. Failures: not_found (no such container), not_running (its state in the detail and in
-// probe_docker_container_state), unhealthy (starting or unhealthy), connect (no Engine at the
-// address), config (the probe may not open the socket, or the address is wrong), auth (the Engine or a
-// proxy refused the request), http_status and protocol for other answers.
+// Docker: whether a container runs, asked of the Docker Engine's API with one
+// GET /containers/{name}/json. The target names the container. The Engine is the probe's own unless the
+// module names one (DockerModule, protocol 7): which Engine the probe asks of its own, a Unix socket or
+// a TCP address such as a socket proxy's, is its operator's choice (beacon-probe -docker-host), never
+// the centre's; a module names only an Engine on TCP, a Docker host of Beacon's catalogue, perhaps over
+// TLS with a client certificate from the secrets directory. The probe only reads: it sends no other
+// request. Up when the container is running (not paused or restarting) and, when it has a health
+// check, healthy. Failures: not_found (no such container), not_running (its state in the detail and in
+// probe_docker_container_state), unhealthy (starting or unhealthy), dns, connect and timeout (no Engine
+// at the address), tls (the Engine's certificate, or the probe's, refused), config (the probe may not
+// open the socket, the address is wrong, or the TLS files are missing), auth (the Engine or a proxy
+// refused the request), http_status and protocol for other answers.
 
 // DefaultDockerHost is the Docker Engine a probe asks unless its operator names another.
 const DefaultDockerHost = "unix:///var/run/docker.sock"
@@ -91,9 +94,56 @@ type dockerContainer struct {
 	}
 }
 
-func (p *Prober) docker(ctx context.Context, target string) Result {
+func (p *Prober) docker(ctx context.Context, m DockerModule, target string) Result {
 	if !ValidContainer(target) {
 		return fail(ReasonConfig, fmt.Errorf("%q is not a container's name or id", target))
+	}
+	tr, base, err := p.dockerEngine(m)
+	if err != nil {
+		return fail(ReasonConfig, err)
+	}
+	defer tr.CloseIdleConnections()
+	req, err := p.request(ctx, http.MethodGet, base+"/containers/"+url.PathEscape(strings.TrimPrefix(target, "/"))+"/json", nil)
+	if err != nil {
+		return fail(ReasonConfig, err)
+	}
+	resp, err := (&http.Client{Transport: tr}).Do(req) //nolint:bodyclose // drain closes the body
+	if err != nil {
+		return fail(classify(ctx, err), err)
+	}
+	body := drain(resp.Body, maxDockerAnswer+1)
+	r := dockerAnswer(resp.StatusCode, resp.Status, body, target)
+	if v, ok := certExpiry(resp.TLS); ok { // an Engine behind TLS: its certificate expires too
+		r.Samples = append(r.Samples, Sample{Name: "probe_ssl_earliest_cert_expiry", Value: v})
+	}
+	return r
+}
+
+// dockerEngine is the transport to the Engine the module names, or else to the probe's own, and the
+// base of its API's URLs. Its error is the module's or the operator's (reason config).
+func (p *Prober) dockerEngine(m DockerModule) (*http.Transport, string, error) {
+	if m.Host != "" { // a Docker host of the catalogue, on TCP: dialled as any target is, perhaps over TLS
+		network, addr, err := DockerEndpoint(m.Host)
+		if err != nil || network != "tcp" {
+			return nil, "", fmt.Errorf("docker.host %q: tcp://host:port", m.Host)
+		}
+		dial := p.dial(m.IPConfig)
+		tr := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := dial(ctx, network, addr)
+			if se := (*stepError)(nil); errors.As(err, &se) && se.reason == ReasonConnect {
+				return nil, &stepError{ReasonConnect, fmt.Errorf("no Docker Engine at %s: %w", m.Host, se.err)}
+			}
+			return c, err
+		}}
+		if !m.TLS {
+			return tr, "http://" + addr, nil
+		}
+		files, err := p.readTLSFiles("docker.tls_config", m.TLSConfig)
+		if err != nil {
+			return nil, "", err
+		}
+		tr.TLSClientConfig = p.targetTLS(m.TLSConfig, files)
+		return tr, "https://" + addr, nil
 	}
 	host := p.DockerHost
 	if host == "" {
@@ -101,13 +151,13 @@ func (p *Prober) docker(ctx context.Context, target string) Result {
 	}
 	network, addr, err := DockerEndpoint(host)
 	if err != nil {
-		return fail(ReasonConfig, err)
+		return nil, "", err
 	}
 	base := "http://" + addr
 	if network == "unix" {
 		base = "http://docker"
 	}
-	tr := &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+	return &http.Transport{DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		var d net.Dialer
 		c, err := d.DialContext(ctx, network, addr)
 		switch {
@@ -119,25 +169,19 @@ func (p *Prober) docker(ctx context.Context, target string) Result {
 			return nil, &stepError{ReasonConfig, fmt.Errorf("the probe may not open the Docker socket %s: %w", addr, err)}
 		}
 		return nil, &stepError{ReasonConnect, fmt.Errorf("no Docker Engine at %s: %w", host, err)}
-	}}
-	defer tr.CloseIdleConnections()
-	req, err := p.request(ctx, http.MethodGet, base+"/containers/"+url.PathEscape(strings.TrimPrefix(target, "/"))+"/json", nil)
-	if err != nil {
-		return fail(ReasonConfig, err)
-	}
-	resp, err := (&http.Client{Transport: tr}).Do(req) //nolint:bodyclose // drain closes the body
-	if err != nil {
-		return fail(classify(ctx, err), err)
-	}
-	body := drain(resp.Body, maxDockerAnswer+1)
-	switch resp.StatusCode {
+	}}, base, nil
+}
+
+// dockerAnswer judges the Engine's answer about the container.
+func dockerAnswer(code int, status string, body []byte, target string) Result {
+	switch code {
 	case http.StatusOK:
 	case http.StatusNotFound:
 		return fail(ReasonNotFound, fmt.Errorf("no container %s: %s", target, dockerMessage(body)))
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fail(ReasonAuth, fmt.Errorf("the Docker Engine refused to describe %s (%s): %s", target, resp.Status, dockerMessage(body)))
+		return fail(ReasonAuth, fmt.Errorf("the Docker Engine refused to describe %s (%s): %s", target, status, dockerMessage(body)))
 	default:
-		return fail(ReasonHTTPStatus, fmt.Errorf("the Docker Engine answered %s: %s", resp.Status, dockerMessage(body)))
+		return fail(ReasonHTTPStatus, fmt.Errorf("the Docker Engine answered %s: %s", status, dockerMessage(body)))
 	}
 	if len(body) > maxDockerAnswer {
 		return fail(ReasonProtocol, fmt.Errorf("a description of the container longer than %d bytes", maxDockerAnswer))

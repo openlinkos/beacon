@@ -7,7 +7,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { Tag } from '../../ui'
 import type { BeatStatus, Tone } from '../../ui'
 
-export type MonitorType = 'http' | 'browser' | 'tcp' | 'ping' | 'dns' | 'push' | 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt'
+export type MonitorType = 'http' | 'browser' | 'tcp' | 'ping' | 'tailscale' | 'dns' | 'push' | 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt'
   | 'rabbitmq' | 'kafka' | 'smtp' | 'grpc' | 'docker' | 'snmp' | 'radius' | 'game' | 'registry' | 'git' | 'rdap' | 'group'
 
 // A browser monitor loads its page in the Chromium each probe was given: the statuses that pass, a
@@ -137,10 +137,17 @@ export type Monitor = {
   radius?: RADIUSSettings
   game?: GameSettings
   browser?: BrowserSettings
+  docker?: { host?: string }
 }
 
 // gameWords name the game query protocols.
-export const gameWords: Record<string, string> = { minecraft: msg('Minecraft (Java edition)'), source: msg('Source engine (A2S_INFO)') }
+export const gameWords: Record<string, string> = {
+  minecraft: msg('Minecraft (Java edition)'), bedrock: msg('Minecraft (Bedrock edition)'), source: msg('Source engine (A2S_INFO)'),
+  quake3: msg('id Tech 3 (Quake III, Call of Duty, Urban Terror)'), fivem: msg('FiveM and RedM'),
+}
+
+// gamePorts are the ports a game monitor's probe uses when the target names none.
+export const gamePorts: Record<string, number> = { source: 27015, bedrock: 19132, quake3: 27960, fivem: 30120 }
 
 // serviceSummary says, in a few words, how a service, gRPC or Docker monitor checks: over TLS, as whom,
 // what it wants.
@@ -154,7 +161,7 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
     if (keys.length) out.push(t('metadata {keys}', { keys: keys.join(', ') }))
     return out
   }
-  if (m.type === 'docker') return [t('on each location’s own host')]
+  if (m.type === 'docker') return [m.docker?.host ? t('on Docker host {name}', { name: m.docker.host }) : t('on each location’s own host')]
   if (m.type === 'browser') {
     const b = m.browser ?? {}
     if (b.keyword) out.push(b.keyword_absent ? t('without {keyword}', { keyword: b.keyword }) : t('with {keyword}', { keyword: b.keyword }))
@@ -202,7 +209,7 @@ export function serviceSummary(t: (s: string, v?: Record<string, string | number
 }
 
 export type Beat = {
-  at: string; status: string; ok: boolean; location?: string; latency_ms?: number; reason?: string; message?: string; players?: { online: number; max: number }
+  at: string; status: string; ok: boolean; location?: string; latency_ms?: number; reason?: string; message?: string; players?: { online: number; max: number }; path?: 'direct' | 'relayed'
 }
 
 type MonitorState = {
@@ -272,6 +279,17 @@ export type Location = {
   network?: string
   standby?: boolean
   probe?: { timeout?: string; retries?: number }
+}
+
+// DockerHost is a Docker Engine on TCP that docker monitors may name (GET /config/docker_hosts); its TLS
+// files are names in the probes' secrets directory.
+export type DockerHost = {
+  name: string; address: string; tls?: boolean; ignore_tls?: boolean; ca_file?: string; cert_file?: string; key_file?: string; server_name?: string
+}
+
+export function useDockerHosts(on = true) {
+  const r = useResource<{ version: number; docker_hosts?: DockerHost[] }>(on ? '/config/docker_hosts' : null)
+  return { ...r, hosts: r.data?.docker_hosts ?? [] }
 }
 
 // The states, in the order the console lists them (Uptime Kuma's: what needs a person first, paused
@@ -349,6 +367,7 @@ export const typeWords: Record<MonitorType, string> = {
   browser: msg('Browser (Chromium)'),
   tcp: msg('TCP port'),
   ping: msg('Ping'),
+  tailscale: msg('Tailscale ping'),
   dns: msg('DNS'),
   push: msg('Push'),
   postgres: msg('PostgreSQL'),
@@ -409,6 +428,7 @@ const reasonWords: Record<string, string> = {
   no_such_object: msg('No such OID'),
   value: msg('Value did not match'),
   browser: msg('No browser at the probe'),
+  tailscale: msg('No Tailscale at the probe'),
 }
 
 // reasonText says a reason in words; a gRPC status's (grpc_unavailable) names the status.

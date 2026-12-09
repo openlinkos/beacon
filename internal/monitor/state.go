@@ -39,7 +39,15 @@ type Beat struct {
 	Reason    string    `json:"reason,omitempty"`
 	Message   string    `json:"message,omitempty"` // what a push said
 	Players   *Players  `json:"players,omitempty"` // what a game server said of its players
+	Path      string    `json:"path,omitempty"`    // how a tailscale ping's pong came: PathDirect or PathRelayed
 }
+
+// The paths a tailscale ping's pong comes by: straight from the node, or relayed through DERP or a peer
+// relay (probe_tailscale_direct).
+const (
+	PathDirect  = "direct"
+	PathRelayed = "relayed"
+)
 
 // Players are the players on a game server and the most it takes, as a game monitor's check found.
 type Players struct {

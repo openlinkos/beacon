@@ -122,7 +122,7 @@ func TestFifthTypes(t *testing.T) {
 		"radius: a username and the shared": {ID: "a", Type: TypeRADIUS, Target: "radius.example.com", RADIUS: &RADIUS{Username: "u"}},
 		"radius.secret_file":                {ID: "a", Type: TypeRADIUS, Target: "radius.example.com", RADIUS: &RADIUS{Username: "u", SecretFile: "../secret"}},
 		"game: the protocol":                {ID: "a", Type: TypeGame, Target: "mc.example.com"},
-		"game.protocol must be":             {ID: "a", Type: TypeGame, Target: "mc.example.com", Game: &Game{Protocol: "quake3"}},
+		"game.protocol must be":             {ID: "a", Type: TypeGame, Target: "mc.example.com", Game: &Game{Protocol: "quake2"}},
 	} {
 		if err := check(&m); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: %v", want, err)

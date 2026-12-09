@@ -6,24 +6,27 @@
 // services people run beside their websites: Redis, PostgreSQL, MySQL, MongoDB, MQTT and SMTP, each
 // spoken with the standard library alone (services.go and a file per service), a gRPC server's
 // standard health service (grpc.go), a container on the probe's own host (docker.go), and RabbitMQ,
-// Kafka, Microsoft SQL Server, SNMP, RADIUS and game servers (a file each), again by hand; and a page
-// loaded in a real browser the probe is given, driven over the DevTools protocol (browser.go, cdp.go).
+// Kafka, Microsoft SQL Server, SNMP, RADIUS and game servers (a file each), again by hand; a page
+// loaded in a real browser the probe is given, driven over the DevTools protocol (browser.go, cdp.go);
+// and a node of the tailnet the probe's host is in, pinged through its Tailscale (tailscale.go).
 //
 // The module file is the Blackbox Exporter's format for the http, tcp and icmp probers (the subset this
 // package implements; anything else is an error rather than silently ignored), plus Beacon's dns,
-// registry, git, rdap, service, grpc, docker, rabbitmq, kafka, sqlserver, snmp, radius, game and
-// browser probers and a few fields of its own (json_query, max_redirects).
+// registry, git, rdap, service, grpc, docker, rabbitmq, kafka, sqlserver, snmp, radius, game, browser
+// and tailscale probers and a few fields of its own (json_query, max_redirects).
 //
 // Monitors compile to modules (package monitor). A module that uses a prober or a field added after the
 // first probe protocol is of a later protocol (Module.Protocol): 2 for ping, DNS and the HTTP and TCP
 // options, 3 for the service probers, 4 for grpc and docker, 5 for HTTP through a proxy, with a client
 // certificate or a CA of its own, with OAuth 2 and with NTLM (transport.go, oauth2.go, ntlm.go), for a
 // MongoDB sign-in or command of its own, and for the rabbitmq, kafka, sqlserver, snmp, radius and game
-// probers, 6 for browser. The gateway hands it, and the targets that use it, only to a probe that asks
-// with that protocol or a later one (?protocol=6), so that an older probe, which refuses a module file
-// with fields it does not know or skips a module of a prober it does not know, keeps checking
-// everything else and reports no failure for what it cannot check. A probe of this version reads each
-// module on its own (ParseModulesLenient) and skips one it cannot read.
+// probers, 6 for browser, 7 for a docker module that names a Docker Engine on TCP (DockerModule), for
+// tailscale and for the game protocols bedrock, quake3 and fivem. The gateway hands it, and the targets
+// that use it, only to a probe that asks with that protocol or a later one (?protocol=7), so that an
+// older probe, which refuses a module file with fields it does not know or skips a module of a prober
+// (or a game protocol) it does not know, keeps checking everything else and reports no failure for what
+// it cannot check. A probe of this version reads each module on its own (ParseModulesLenient) and skips
+// one it cannot read.
 package probe
 
 import (
@@ -41,7 +44,7 @@ import (
 
 // Probers are the kinds of check.
 var Probers = []string{"http", "tcp", "icmp", "dns", "registry", "git", "rdap", "redis", "postgres", "mysql", "mongodb", "mqtt", "smtp",
-	"grpc", "docker", "rabbitmq", "kafka", "sqlserver", "snmp", "radius", "game", "browser"}
+	"grpc", "docker", "rabbitmq", "kafka", "sqlserver", "snmp", "radius", "game", "browser", "tailscale"}
 
 // LegacyProbers are the probers of the first probe protocol, which every probe understands.
 var LegacyProbers = []string{"http", "tcp", "registry", "git", "rdap"}
@@ -60,9 +63,13 @@ var FifthProbers = []string{"rabbitmq", "kafka", "sqlserver", "snmp", "radius", 
 // SixthProbers are the probers of the sixth probe protocol: a page in a real browser.
 var SixthProbers = []string{"browser"}
 
+// SeventhProbers are the probers of the seventh probe protocol: a node of the tailnet, pinged through
+// the probe's host's Tailscale.
+var SeventhProbers = []string{"tailscale"}
+
 // Protocol is the newest probe protocol this package speaks: a probe asks the gateway for its modules
 // and targets with ?protocol=Protocol.
-const Protocol = 6
+const Protocol = 7
 
 // Modules are the named ways to probe a target.
 type Modules struct {
@@ -89,8 +96,9 @@ type Module struct {
 	MQTT     MQTTModule    `yaml:"mqtt,omitempty"`
 	SMTP     SMTPModule    `yaml:"smtp,omitempty"`
 
-	// Protocol 4: gRPC health. The docker prober has no settings: the target names the container, and
-	// the probe's operator, never a module, says which Docker Engine it asks (Prober.DockerHost).
+	// Protocol 4: gRPC health. The docker prober needs no settings: the target names the container, and
+	// the probe asks the Docker Engine its operator gave it (Prober.DockerHost); from protocol 7, Docker
+	// may name an Engine on TCP to ask instead.
 	GRPC GRPCModule `yaml:"grpc,omitempty"`
 
 	// Protocol 5: further services.
@@ -104,6 +112,9 @@ type Module struct {
 	// Protocol 6: a page in a real browser. Which browser the probe drives is its operator's choice
 	// (Prober.Browser), never a module's.
 	Browser BrowserModule `yaml:"browser,omitempty"`
+
+	// Protocol 7: a Docker Engine on TCP, with TLS, for the docker prober.
+	Docker DockerModule `yaml:"docker,omitempty"`
 }
 
 // IPConfig chooses the address family: ip4 or ip6 (default ip6, as in the Blackbox Exporter), with or
@@ -156,10 +167,10 @@ type BasicAuth struct {
 }
 
 // TLSConfig changes how a server's certificate is checked. The files and the server name are of the
-// fifth protocol and for the http prober only: CAFile is the CA the server's certificate must chain to
-// (in place of the system's), CertFile and KeyFile the client certificate the probe presents (both, in
-// PEM), all three files in the probe's secrets directory; ServerName is the name the certificate must
-// carry, sent in SNI, in place of the URL's host.
+// fifth protocol and for the http prober only (and, from the seventh, a docker module's Engine): CAFile
+// is the CA the server's certificate must chain to (in place of the system's), CertFile and KeyFile the
+// client certificate the probe presents (both, in PEM), all three files in the probe's secrets
+// directory; ServerName is the name the certificate must carry, sent in SNI, in place of the URL's host.
 type TLSConfig struct {
 	InsecureSkipVerify bool   `yaml:"insecure_skip_verify,omitempty"`
 	CAFile             string `yaml:"ca_file,omitempty"`
@@ -446,17 +457,65 @@ type RADIUSModule struct {
 	CallingStationID string `yaml:"calling_station_id,omitempty"`
 }
 
+// DockerModule names a Docker Engine on TCP that the docker prober asks in place of the probe's own:
+// Host is tcp://host:port, as a Docker host in Beacon's catalogue gives it. With TLS the probe speaks TLS
+// to it, as docker --tlsverify does: the Engine's certificate is checked against TLSConfig's CAFile (the
+// probe's roots without one) for ServerName (the host's name without one), or not at all with
+// InsecureSkipVerify, and the probe presents the client certificate in CertFile and KeyFile; the files
+// are in the probe's secrets directory. Without Host, the probe asks its operator's Engine
+// (Prober.DockerHost): a module never names a Unix socket, so that whoever changes the configuration
+// cannot have a probe open a socket on its host.
+type DockerModule struct {
+	IPConfig  `yaml:",inline"`
+	Host      string     `yaml:"host,omitempty"`
+	TLS       bool       `yaml:"tls,omitempty"`
+	TLSConfig *TLSConfig `yaml:"tls_config,omitempty"`
+}
+
+// check checks a docker module's Engine. Its errors name the fields as the module file does.
+func (d *DockerModule) check() error {
+	if d.Host == "" {
+		if *d != (DockerModule{}) {
+			return errors.New("docker: tls, tls_config and the IP version go with docker.host, an Engine on TCP")
+		}
+		return nil
+	}
+	if network, _, err := DockerEndpoint(d.Host); err != nil || network != "tcp" {
+		return fmt.Errorf("docker.host %q: tcp://host:port, an Engine on TCP; the probe's own Engine, on its socket, is its operator's "+
+			"(beacon-probe -docker-host), never a module's", d.Host)
+	}
+	if p := d.PreferredIPProtocol; p != "" && p != "ip4" && p != "ip6" {
+		return fmt.Errorf("preferred_ip_protocol must be ip4 or ip6, not %q", p)
+	}
+	if c := d.TLSConfig; c != nil {
+		switch {
+		case !d.TLS:
+			return errors.New("docker.tls_config needs docker.tls")
+		case (c.CertFile == "") != (c.KeyFile == ""):
+			return errors.New("docker.tls_config: cert_file and key_file go together (they may name the same file)")
+		case c.ServerName != "" && !validServerName(c.ServerName):
+			return fmt.Errorf("docker.tls_config.server_name %q: a host name such as docker.example.com", c.ServerName)
+		}
+	}
+	return nil
+}
+
 // GameModule asks a game server for its status in the game's own protocol: minecraft, Minecraft Java
 // edition's server list ping (TCP 25565 when the target names no port), or source, the Source engine's
-// A2S_INFO query (UDP 27015). Up when the server answers; the players online and the most it takes are
-// results (probe_game_players, probe_game_max_players).
+// A2S_INFO query (UDP 27015); from the seventh protocol also bedrock, Minecraft Bedrock edition's
+// unconnected ping (UDP 19132), quake3, id Tech 3's getstatus (UDP 27960), or fivem, a FiveM or RedM
+// server's info.json and players.json (HTTP on TCP 30120). Up when the server answers; the players
+// online and the most it takes are results (probe_game_players, probe_game_max_players).
 type GameModule struct {
 	IPConfig `yaml:",inline"`
 	Protocol string `yaml:"protocol,omitempty"`
 }
 
 // GameProtocols are the game query protocols a game probe speaks.
-var GameProtocols = []string{"minecraft", "source"}
+var GameProtocols = []string{"minecraft", "source", "bedrock", "quake3", "fivem"}
+
+// SeventhGameProtocols are the game query protocols of the seventh probe protocol.
+var SeventhGameProtocols = []string{"bedrock", "quake3", "fivem"}
 
 // BrowserModule loads the target, an http:// or https:// URL, in a real browser (browser.go) and
 // wants the main document's status to be one of ValidStatusCodes (any 2xx without them), the page to
@@ -534,10 +593,13 @@ func (d Duration) IsZero() bool { return d == 0 }
 // Protocol is the probe protocol a probe needs to run the module: 1 for what every probe knows, 2 for a
 // prober or a field added with ping and DNS, 3 for a service prober, 4 for grpc and docker, 5 for an
 // HTTP proxy, client certificate, CA, server name, OAuth 2 or NTLM, an MQTT topic, a MongoDB sign-in,
-// command or JSON query, and for the fifth protocol's probers, 6 for the browser prober.
+// command or JSON query, and for the fifth protocol's probers, 6 for the browser prober, 7 for a Docker
+// Engine on TCP, the tailscale prober and the game protocols bedrock, quake3 and fivem.
 func (m *Module) Protocol() int {
 	h := m.HTTP
 	switch {
+	case m.Docker != (DockerModule{}), slices.Contains(SeventhProbers, m.Prober), slices.Contains(SeventhGameProtocols, m.Game.Protocol):
+		return 7
 	case slices.Contains(SixthProbers, m.Prober):
 		return 6
 	case h.ProxyURL != "", h.ProxyAuth != nil, h.OAuth2 != nil, h.NTLM != nil, h.TLSConfig.fifth(), slices.Contains(FifthProbers, m.Prober), m.MQTT.Topic != "", m.MongoDB.fifth(),
@@ -691,7 +753,7 @@ func (m *Module) check() error {
 	for _, c := range []*TLSConfig{m.TCP.TLSConfig, m.Redis.TLSConfig, m.Postgres.TLSConfig, m.MySQL.TLSConfig, m.MongoDB.TLSConfig,
 		m.MQTT.TLSConfig, m.SMTP.TLSConfig, m.GRPC.TLSConfig, m.RabbitMQ.TLSConfig, m.Kafka.TLSConfig, m.SQLServer.TLSConfig} {
 		if c.fifth() {
-			return errors.New("tls_config: ca_file, cert_file, key_file and server_name are for the http prober only")
+			return errors.New("tls_config: ca_file, cert_file, key_file and server_name are for the http prober only, and docker.tls_config")
 		}
 	}
 	for i := range m.TCP.QueryResponse {
@@ -729,6 +791,12 @@ func (m *Module) check() error {
 		return err
 	}
 	if err := m.Browser.check(); err != nil {
+		return err
+	}
+	if m.Prober != "docker" && m.Docker != (DockerModule{}) {
+		return errors.New("docker: the settings of the docker prober alone")
+	}
+	if err := m.Docker.check(); err != nil {
 		return err
 	}
 	if m.HTTP.Method == "" {

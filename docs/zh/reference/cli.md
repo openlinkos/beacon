@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-943a1153
+sourceHash: sha256-a4656521
 ---
 
 # 命令行
@@ -210,14 +210,14 @@ docker exec beacon beacon token list
 
 ## beacon-probe
 
-探针 Agent（[检测点位置](../self-hosting/probes.md)）。模块在 `password_file` 和其他 `*_file` 字段里指名的文件只从 `-secrets-dir`（默认 `/etc/beacon-probe/secrets`）按文件名读取。模块写了路径会被拒绝。`docker` 模块只问 `-docker-host` 上的 Docker Engine（默认 `unix:///var/run/docker.sock`；在 TCP 上监听且不带 TLS 的，比如套接字代理，写 `tcp://host:port`），从不问中心给的地址（[Docker 容器](../guide/monitoring.md#docker)）。`browser` 模块只在 `-browser` 指定的 Chromium 里加载页面（默认取 `BEACON_PROBE_BROWSER`，留空表示没有）：用 `--remote-debugging-port` 启动的写 `http://host:port`，或者写它的 DevTools WebSocket 的 `ws://` 或 `wss://` 地址，例如浏览器服务提供的；没有浏览器时以 `browser` 失败（[真实浏览器里的页面](../guide/monitoring.md#browser)）。
+探针 Agent（[检测点位置](../self-hosting/probes.md)）。模块在 `password_file` 和其他 `*_file` 字段里指名的文件只从 `-secrets-dir`（默认 `/etc/beacon-probe/secrets`）按文件名读取。模块写了路径会被拒绝。`docker` 模块问检测点自己主机上的 Docker Engine 时，问的是 `-docker-host`（默认 `unix:///var/run/docker.sock`；在 TCP 上监听且不带 TLS 的，比如套接字代理，写 `tcp://host:port`）；中心最多给出一台 Docker 主机，即在 TCP 上监听的 Engine，从不给套接字（[Docker 容器](../guide/monitoring.md#docker)）。`browser` 模块只在 `-browser` 指定的 Chromium 里加载页面（默认取 `BEACON_PROBE_BROWSER`，留空表示没有）：用 `--remote-debugging-port` 启动的写 `http://host:port`，或者写它的 DevTools WebSocket 的 `ws://` 或 `wss://` 地址，例如浏览器服务提供的；没有浏览器时以 `browser` 失败（[真实浏览器里的页面](../guide/monitoring.md#browser)）。`tailscale` 模块通过检测点所在主机上的 Tailscale 发 ping：`-tailscale-socket` 指定的 `tailscaled` 本地 API（默认取 `BEACON_PROBE_TAILSCALE_SOCKET`；留空时用 `/var/run/tailscale/tailscaled.sock`、`/run/tailscale/tailscaled.sock` 或 `/var/run/tailscaled.socket`），没有时用 `tailscale` 命令；两者都没有时以 `tailscale` 失败（[Tailscale ping](../guide/monitoring.md#tailscale)）。
 
 | 子命令 | 参数 | 作用 |
 | --- | --- | --- |
-| `agent` | `-gateway`、`-token-file`、`-state`、`-interval`、`-textfile`、`-proc`、`-listen`、`-secrets-dir`、`-docker-host`、`-browser` | 推送模式：从网关（`-gateway`）拉取目标和模块，每 `-interval`（默认 `1m`）检测一轮并推送结果。网关够不着时，结果在 `-state`（默认 `/var/lib/beacon-probe`）里的磁盘队列中排队。`-token-file`（默认 `/etc/beacon-probe/token`）存 `beacon enroll probe` 发的令牌。`-textfile`（默认 `/var/lib/beacon-probe/textfile`）读 `*.prom` 文件，即心跳。`-proc`（默认 `/proc`）采集主机自身指标。`-listen`（默认 `127.0.0.1:17009`，留空关闭）上提供 `/healthz` 和 `/metrics` 供手工查看 |
-| `serve` | `-listen`、`-modules`、`-textfile`、`-proc`、`-secrets-dir`、`-docker-host`、`-browser` | 拉取模式，像 Blackbox Exporter：给抓取方应答 `/probe` 和 `/metrics`。`-modules`（默认 `/etc/beacon-probe/modules.yml`）在 SIGHUP 时重载 |
+| `agent` | `-gateway`、`-token-file`、`-state`、`-interval`、`-textfile`、`-proc`、`-listen`、`-secrets-dir`、`-docker-host`、`-browser`、`-tailscale-socket` | 推送模式：从网关（`-gateway`）拉取目标和模块，每 `-interval`（默认 `1m`）检测一轮并推送结果。网关够不着时，结果在 `-state`（默认 `/var/lib/beacon-probe`）里的磁盘队列中排队。`-token-file`（默认 `/etc/beacon-probe/token`）存 `beacon enroll probe` 发的令牌。`-textfile`（默认 `/var/lib/beacon-probe/textfile`）读 `*.prom` 文件，即心跳。`-proc`（默认 `/proc`）采集主机自身指标。`-listen`（默认 `127.0.0.1:17009`，留空关闭）上提供 `/healthz` 和 `/metrics` 供手工查看 |
+| `serve` | `-listen`、`-modules`、`-textfile`、`-proc`、`-secrets-dir`、`-docker-host`、`-browser`、`-tailscale-socket` | 拉取模式，像 Blackbox Exporter：给抓取方应答 `/probe` 和 `/metrics`。`-modules`（默认 `/etc/beacon-probe/modules.yml`）在 SIGHUP 时重载 |
 | `check` | `-modules` | 校验模块文件，按中心导入时的同样规则 |
-| `run` MODULE TARGET | `-modules`、`-secrets-dir`、`-docker-host`、`-browser`、`-screenshot` | 检测一次并打印结果；`-screenshot FILE` 把 `browser` 模块的浏览器所见写成 JPEG，无论检测通过与否 |
+| `run` MODULE TARGET | `-modules`、`-secrets-dir`、`-docker-host`、`-browser`、`-tailscale-socket`、`-screenshot` | 检测一次并打印结果；`-screenshot FILE` 把 `browser` 模块的浏览器所见写成 JPEG，无论检测通过与否 |
 | `version` | | 版本、提交和构建 |
 
 ## beacon-oncall

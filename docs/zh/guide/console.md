@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-82fe0347
+sourceHash: sha256-34d7d181
 ---
 
 # 运维控制台
@@ -51,7 +51,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 每个页面只管一类东西，并以它命名；一样东西能做的事都在它自己的页面里（网页终端在机器里，Agent 的令牌在 Agent 里）。侧栏的分组：
 
-- **监控**：**监控项**、**告警**（已恢复的告警是它的视图）、**静默规则**、**状态页**、**计划维护**、**检测点**和**通知渠道**。
+- **监控**：**监控项**、**告警**（已恢复的告警是它的视图）、**静默规则**、**状态页**、**计划维护**、**检测点**、**Docker 主机**和**通知渠道**。
 - **机器**：**机器**、**终端**、**Kubernetes 集群**、**作业**、**授权规则**和**账号模板**。
 - **密码库**：**条目**、**集合**、**Send**、**紧急访问**、**工具**（生成器、导入和导出）和**安全报告**。
 - **审计**：**时间线**（[还原发生了什么](reconstruct.md)）、**会话**、**命令记录**、**文件传输**、**登录日志**、**审计日志**和**变更记录**。
@@ -68,6 +68,7 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 | `/workspace/status-pages`、`/workspace/status-pages/{name}` | 公开状态页，就地编辑并发布（[见下](#monitors-and-status-pages)） |
 | `/workspace/maintenance` | 维护：一次性、直到手动结束、每隔若干天、每周、每月或按 cron（[见下](#silences-and-maintenance)） |
 | `/workspace/locations`、`/workspace/locations/{id}` | 检测点，带区域、网络和各自现在有多少监控项失败，以及检测点令牌（[见下](#monitors-and-status-pages)） |
+| `/workspace/docker-hosts`、`/workspace/docker-hosts/{name}` | Docker 主机，带地址、TLS 和各自被多少监控项指定（[在 Docker 主机上](monitoring.md#docker-hosts)） |
 | `/workspace/notifications`、`/workspace/notifications/{id}` | 通知渠道，各带服务商的设置和**发送测试** |
 | `/workspace/machines`、`/workspace/machines/{name}` | 按分组树排列的机器，带标签、账号、连接方式、连通性（Beacon 最近一次 SSH 检查的结果，大约每五分钟一次）和最近会话。勾选多台，可以一次检测、各开一个终端标签页、放入或移出分组、添加或去掉标签或账号、设置或清空备注，或者移除。机器的抽屉里有谁能访问它、**检测 SSH**（以默认账号检查，或在**账号**里逐个检查，每个账号带最近一次结果和一条历史）、**打开终端**、给你自己的 `ssh` 用的配置、机器需要的设置和[设置历史](#machine-settings-history)（[机器和访问](machines.md)）。星标标出收藏的机器，**收藏**把它们排在这里和终端的最前面（`PUT /api/v1/machines/{name}/favourite`） |
 | `/workspace/terminal` | 网页终端和文件管理（[见下](#the-terminal)） |
@@ -119,10 +120,11 @@ Agent 通过 [REST API](../reference/api.md) 和 [MCP 工具](../reference/mcp.m
 
 有 `config:write` 时，可以添加、编辑、复制、暂停、恢复和删除监控，一次一个或一次多个，也可以清除一个监控的统计数据（[添加监控](monitoring.md#add-an-http-monitor)）。每次修改都是配置历史里的一个版本。有 `alerts:write` 时，**立即检测**让每个检测点马上检测这个监控一次。
 
-**通知渠道**、**计划维护**和**检测点**各有自己的页面（[通知渠道](monitoring.md#channels)、[维护](monitoring.md#maintenance)、[添加检测点](monitoring.md#locations)）：
+**通知渠道**、**计划维护**、**检测点**和**Docker 主机**各有自己的页面（[通知渠道](monitoring.md#channels)、[维护](monitoring.md#maintenance)、[添加检测点](monitoring.md#locations)、[在 Docker 主机上](monitoring.md#docker-hosts)）：
 
 - **渠道的抽屉**里是服务商的设置；新渠道不填名称时，以它的类型命名。密钥输入时是隐藏的（**显示**可以查看刚输入的内容），保存之后不再显示；留空的密钥沿用已保存的那份。**发送测试**按表单当前的内容发一条消息，不必先保存。
 - **检测点的抽屉**可以修改或删除它（`config:write`）。同时有 `machines:write` 时，它的**检测点令牌**一栏有**签发令牌**；签发之后显示签发和过期时间，以及**生成新令牌**。生成新令牌会让旧令牌立即失效，所以会先确认；密钥只显示一次。
+- **Docker 主机的抽屉**可以修改或删除它（`config:write`）：它的地址，以及勾选**使用 TLS** 后，证书、私钥和 CA 在检测点密钥目录里的文件名。有监控项指定的主机不能删除。
 
 **状态页**列出公开页面，带地址和组件数；**打开**按公众看到的样子显示页面。有 `config:write` 时，**添加状态页**用名称、标题和要显示的监控项创建一个。它的编辑器与页面本身布局相同：logo、标题、描述、**置顶公告**、组件分组、页脚、自定义域名、语言等。**发布**保存，**打开页面**查看，组件的 **…** 菜单里有**徽章**（[发布状态页](status-pages.md)）。
 

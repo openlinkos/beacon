@@ -140,6 +140,16 @@ func TestGamePlayersInBeats(t *testing.T) {
 	}
 }
 
+// A tailscale ping's path comes with its check: direct, or relayed through DERP.
+func TestTailscalePathInBeats(t *testing.T) {
+	h := newHarness(t, Monitor{ID: "nas", Type: TypeTailscale, Target: "nas", Locations: []string{"us"}, Severity: "warning"})
+	h.now = h.now.Add(time.Minute)
+	h.e.Observe([]Result{{Monitor: "nas", Location: "us", At: h.now, OK: true, Latency: 31 * time.Millisecond, Path: PathRelayed}})
+	if b := h.e.Heartbeats("nas", "", 1); len(b) != 1 || b[0].Path != PathRelayed || b[0].LatencyMS == nil || *b[0].LatencyMS != 31 {
+		t.Errorf("beats: %+v", b)
+	}
+}
+
 func TestDownAfterRetriesUpOnFirstSuccess(t *testing.T) {
 	h := newHarness(t, web(1))
 	h.check("web", map[string]bool{"us": true})

@@ -24,10 +24,10 @@ import (
 )
 
 // Files is a configuration as files, by their path in an import or export directory, with forward
-// slashes: catalog/*.yaml (probe locations, resources and status pages, which may be split over several
-// files) and monitors/*.yaml (monitors and tags, under the keys monitors and tags). An import also reads
-// the layout from before monitors, targets/*.yaml (target sets), targets/modules.yml (the module file)
-// and heartbeats in the catalogue, and turns it into monitors (monitor.FromLegacy).
+// slashes: catalog/*.yaml (probe locations, resources, status pages and Docker hosts, which may be split
+// over several files) and monitors/*.yaml (monitors and tags, under the keys monitors and tags). An
+// import also reads the layout from before monitors, targets/*.yaml (target sets), targets/modules.yml
+// (the module file) and heartbeats in the catalogue, and turns it into monitors (monitor.FromLegacy).
 type Files map[string]string
 
 // ModulesFile is the path of the module file of the layout from before monitors.
@@ -133,6 +133,9 @@ func (f Files) entries() (map[string][]byte, error) {
 	for _, r := range c.Resources {
 		put(entryKey(KindResource, r.Name), r)
 	}
+	for _, h := range c.DockerHosts {
+		put(entryKey(KindDocker, h.Name), h)
+	}
 	for _, p := range c.StatusPages {
 		for i := range p.Components {
 			var svcs []string
@@ -199,6 +202,9 @@ func (s *Service) Export() (Files, int64, error) {
 	}
 	if len(st.Catalog.StatusPages) > 0 {
 		errs = append(errs, write("catalog/status_pages.yaml", catalog.Catalog{StatusPages: st.Catalog.StatusPages}))
+	}
+	if len(st.Catalog.DockerHosts) > 0 {
+		errs = append(errs, write("catalog/docker_hosts.yaml", catalog.Catalog{DockerHosts: st.Catalog.DockerHosts}))
 	}
 	if len(st.Monitors) > 0 || len(st.Tags) > 0 {
 		errs = append(errs, write(MonitorsFile, monitorFile{Monitors: st.Monitors, Tags: st.Tags}))

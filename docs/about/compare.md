@@ -15,7 +15,7 @@ It describes Beacon `v0.3.0-rc.62`, and the three as their open-source releases 
 
 | Compared with | Yes | Partial | No | By design not |
 | --- | --- | --- | --- | --- |
-| Uptime Kuma | 59 | 8 | 1 | 1 |
+| Uptime Kuma | 61 | 7 | 0 | 1 |
 | JumpServer | 43 | 3 | 4 | 11 |
 | Vaultwarden and Bitwarden | 48 | 6 | 5 | 2 |
 
@@ -34,7 +34,7 @@ Beacon is closest to the three where they meet what agents need: checks of HTTP 
 | Ping | Yes | [Monitor types](../guide/monitoring.md#types) |
 | DNS records, with a chosen resolver | Yes | A, AAAA, CNAME, MX, NS, TXT, SRV, PTR, CAA and SOA ([Monitor types](../guide/monitoring.md#types)) |
 | Push: a job reports in | Yes | [Push monitors](../guide/heartbeats.md#make-a-push-monitor) |
-| Docker container | Partial | Asks the Docker Engine on each probe's own host; Beacon keeps no list of Docker hosts to ask ([Docker containers](../guide/monitoring.md#docker)) |
+| Docker container | Yes | The Engine on each probe location's own host, or a Docker host chosen per monitor from Beacon's list: an Engine on TCP, with TLS and a client certificate whose files stay on the probes. A socket path is the probe's own setting, not one of the list's ([Docker containers](../guide/monitoring.md#docker)) |
 | A group of monitors | Yes | Its monitors listed under it in the list of monitors, folded until opened; its row has its own heartbeat bar and counts its monitors up and down ([Monitor types](../guide/monitoring.md#types)) |
 | PostgreSQL, MySQL and MariaDB, Redis | Yes | In their own protocols, with an optional query and expected value ([Monitor types](../guide/monitoring.md#types)) |
 | MongoDB | Yes | Asks `hello` and can require the primary; signs in with SCRAM, runs a command of your own and checks its reply with a JSON query ([Monitor types](../guide/monitoring.md#types)) |
@@ -47,9 +47,9 @@ Beacon is closest to the three where they meet what agents need: checks of HTTP 
 | RabbitMQ | Yes | The management API's health checks, on each node in turn ([RabbitMQ](../guide/monitoring.md#more-services)) |
 | RADIUS | Yes | An Access-Request with PAP, the NAS identifier and the station ids ([RADIUS](../guide/monitoring.md#more-services)) |
 | SNMP | Yes | Gets one OID with v1, v2c or v3 (authentication with MD5, SHA-1 or SHA-2, privacy with DES or AES-128), with a condition on its value ([SNMP](../guide/monitoring.md#more-services)) |
-| Game servers (Steam, GameDig) | Partial | Minecraft (Java edition) and the Source engine's A2S_INFO, with the players online; GameDig knows hundreds of games ([Game servers](../guide/monitoring.md#more-services)) |
+| Game servers (Steam, GameDig) | Partial | Five query protocols, with the players online: Minecraft (Java and Bedrock editions), the Source engine's A2S_INFO, id Tech 3's `getstatus` (Quake III, Call of Duty 1 to 4, Urban Terror, Wolfenstein: Enemy Territory) and FiveM and RedM; GameDig knows hundreds of games and their own protocols ([Game servers](../guide/monitoring.md#more-services)) |
 | A real browser (Chromium) | Yes | A Chromium given to each probe location, on its host or a browser service elsewhere, driven over the DevTools protocol: the status, a keyword in the rendered text and the load time, with a screenshot of what the browser saw kept as evidence on the monitor's page, in the alert's evidence and in `get_monitor` ([Pages in a real browser](../guide/monitoring.md#browser)) |
-| Tailscale ping | No | |
+| Tailscale ping | Yes | From each location whose host is in the tailnet, through its own Tailscale (`tailscaled`'s local API, or the `tailscale` command), with the latency and whether the path was direct or relayed through DERP ([Tailscale ping](../guide/monitoring.md#tailscale)) |
 
 Beacon also checks container registries, Git repositories and when a domain's registration expires ([Watch things that expire](../guide/heartbeats.md#watch-things-that-expire)).
 
@@ -375,8 +375,7 @@ Every row above marked Partial or No, in one place.
 
 **Monitoring, against Uptime Kuma:**
 
-- Partial: JSON queries (a path, not JSONata); Docker (each probe's own host only); gRPC (health service only); Kafka (no AWS IAM sign-in); game servers (Minecraft and the Source engine only); notification services (58 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
-- No: Tailscale monitors.
+- Partial: JSON queries (a path, not JSONata); gRPC (health service only); Kafka (no AWS IAM sign-in); game servers (five protocols: Minecraft Java and Bedrock, Source, id Tech 3, FiveM); notification services (58 against about 90); languages (English and Chinese); how long history is kept (set on VictoriaMetrics).
 
 **The bastion, against JumpServer:**
 
@@ -395,6 +394,9 @@ Each part's code is in the repository, with its tests beside it:
 | Part | Code | Tests to read first |
 | --- | --- | --- |
 | Monitors and their verdict | `internal/monitor`, `internal/monitors`, `internal/probe` | `TestQuorumOfLocations`, `TestDownAfterRetriesUpOnFirstSuccess`, `TestUpsideDownPauseMaintenance`, `TestClearStats` |
+| Docker hosts | `internal/catalog` (`docker.go`), `internal/monitor` (`docker.go`), `internal/probe` (`docker.go`) | `TestDockerHost` (a fake Engine over TCP with TLS and client certificates), `TestDockerHosts` |
+| Tailscale pings | `internal/probe` (`tailscale.go`), `internal/monitor` (`tailscale.go`) | `TestTailscale` (a fake `tailscaled` local API on a Unix socket), `TestTailscaleCommand` (a fake `tailscale` command), `TestTailscaleMonitor`, `TestTailscalePathInBeats` |
+| Game servers | `internal/probe` (`game.go`, `game_more.go`) | `TestGameMinecraft`, `TestGameSource`, `TestGameBedrock`, `TestGameQuake3`, `TestGameFiveM` (fake servers over TCP, UDP and HTTP) |
 | Pages in a real browser | `internal/probe` (`browser.go`, `cdp.go`), `internal/wsconn` (`client.go`), `internal/gateway` (`screenshots.go`), `internal/bridge` (`screenshots.go`) | `TestBrowserChecks`, `TestBrowserWithChromium` (with a Chromium on the machine), `TestScreenshots`, `TestScreenshotEvidence`, `TestMonitorScreenshotTool` |
 | Notification channels | `internal/channels`, `internal/telegram`, `internal/slack`, `internal/bridge` (`chat_actions.go`) | `TestChannelsDeliverAndRetry`, `TestTemplatesUsedForFiringAndRecovery`, `TestTelegramPressAcknowledgesForThePersonOnCall`, `TestTelegramWebhookIsReportedNotRemoved`, `TestSlackPressOverSocketMode`, `TestOnlyTheLeaderReceivesPresses`, `TestChatActionAcknowledgesForThePersonOnCall` |
 | Email, invitations and notices | `internal/mail`, `internal/api` | `TestQueueRetriesAndKeepsNoSecret`, `TestNoticesGoOnlyToConfirmedAddresses`, `TestInvitationByEmail`, `TestAddressesConfirmedBeforeNotices`, `TestSignInNotices` |

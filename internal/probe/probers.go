@@ -45,7 +45,7 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	files, err := p.readTLSFiles(m.TLSConfig)
+	files, err := p.readTLSFiles("http.tls_config", m.TLSConfig)
 	if err != nil {
 		return fail(ReasonConfig, err)
 	}
