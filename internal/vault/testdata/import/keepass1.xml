@@ -1,0 +1,60 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<pwlist>
+<pwentry>
+	<group>Email</group>
+	<title>Example Mail</title>
+	<username>alice@example.com</username>
+	<url>https://mail.example.com</url>
+	<password>Mail-pass-1</password>
+	<notes>Recovery codes in the safe</notes>
+	<uuid>4d9a9420ac7c4a8ae688762eac8871a1</uuid>
+	<image>0</image>
+	<creationtime>2025-12-01T10:00:00</creationtime>
+	<lastmodtime>2025-12-01T10:00:00</lastmodtime>
+	<lastaccesstime>2025-12-01T10:00:00</lastaccesstime>
+	<expiretime expires="false">2999-12-28T23:59:59</expiretime>
+</pwentry>
+<pwentry>
+	<group tree="Internet\Shopping">Online</group>
+	<title>Example Shop</title>
+	<username>alice</username>
+	<url>https://shop.example.com</url>
+	<password>Shop-&lt;pass&gt;-2</password>
+	<notes>Two lines
+of notes</notes>
+	<uuid>bddda53fad29037bba34e7e42923c672</uuid>
+	<image>1</image>
+	<creationtime>2025-12-01T10:01:00</creationtime>
+	<lastmodtime>2025-12-01T10:01:00</lastmodtime>
+	<lastaccesstime>2025-12-01T10:01:00</lastaccesstime>
+	<expiretime expires="true">2030-06-30T23:59:59</expiretime>
+</pwentry>
+<pwentry>
+	<group>General</group>
+	<title>Office door</title>
+	<username></username>
+	<url></url>
+	<password></password>
+	<notes>Door code 4512</notes>
+	<uuid>c2674112d67f2787e822d845cde52853</uuid>
+	<image>0</image>
+	<creationtime>2025-12-01T10:02:00</creationtime>
+	<lastmodtime>2025-12-01T10:02:00</lastmodtime>
+	<lastaccesstime>2025-12-01T10:02:00</lastaccesstime>
+	<expiretime expires="false">2999-12-28T23:59:59</expiretime>
+</pwentry>
+<pwentry>
+	<group>General</group>
+	<title>Meta-Info</title>
+	<username>SYSTEM</username>
+	<url>$</url>
+	<password></password>
+	<notes>KPX_GROUP_TREE_STATE</notes>
+	<uuid>00000000000000000000000000000000</uuid>
+	<image>0</image>
+	<creationtime>2025-12-01T10:03:00</creationtime>
+	<lastmodtime>2025-12-01T10:03:00</lastmodtime>
+	<lastaccesstime>2025-12-01T10:03:00</lastaccesstime>
+	<expiretime expires="false">2999-12-28T23:59:59</expiretime>
+</pwentry>
+</pwlist>
