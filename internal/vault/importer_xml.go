@@ -18,6 +18,7 @@ const (
 	FormatSafeInCloudXML   = "safeincloud_xml"
 	FormatStickyXML        = "stickypassword_xml"
 	FormatPasswordDepotXML = "passworddepot_xml"
+	FormatPasswordSafeXML  = "pwsafe_xml" //nolint:gosec // G101: a format name
 )
 
 // ---- KeePass 1.x XML: a <pwlist> of <pwentry>, each in its group, the groups above it in the
@@ -521,4 +522,45 @@ func passwordDepotField(r *importRecord, card *Card, identity *Identity, f *xmlN
 		hidden := typ == "1" || get("visible") == "0" || secretName(label) || strings.HasSuffix(strings.ToLower(label), "pin")
 		r.field(label, value, hidden)
 	}
+}
+
+// ---- Password Safe (pwsafe.org) XML: a <passwordsafe> of <entry>s, each with its group (levels
+// separated by .), title, username, email, password, url and notes, the notes' line breaks written as
+// the passwordsafe's delimiter
+
+func parsePasswordSafe(content string) ([]importRecord, []ImportProblem, error) {
+	var doc struct {
+		XMLName   xml.Name `xml:"passwordsafe"`
+		Delimiter string   `xml:"delimiter,attr"`
+		Entries   []struct {
+			Group    string `xml:"group"`
+			Title    string `xml:"title"`
+			Username string `xml:"username"`
+			Email    string `xml:"email"`
+			Password string `xml:"password"`
+			URL      string `xml:"url"`
+			Notes    string `xml:"notes"`
+		} `xml:"entry"`
+	}
+	if err := xml.Unmarshal([]byte(content), &doc); err != nil {
+		return nil, nil, inputErr("the file is not a Password Safe XML export")
+	}
+	var out []importRecord
+	for _, e := range doc.Entries {
+		username, email := e.Username, e.Email
+		if strings.TrimSpace(username) == "" {
+			username, email = email, ""
+		}
+		r := newLogin(e.Title, username, e.Password, "", e.URL)
+		notes := e.Notes
+		if doc.Delimiter != "" {
+			notes = strings.ReplaceAll(notes, doc.Delimiter, "\n")
+		}
+		r.note(notes)
+		r.field("Email", email, false)
+		r.folder = folderPath(strings.ReplaceAll(e.Group, ".", "/"))
+		r.noteIfEmpty()
+		out = append(out, r)
+	}
+	return out, nil, nil
 }

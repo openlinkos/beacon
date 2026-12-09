@@ -19,6 +19,10 @@ const (
 	FormatMykiCSV      = "myki_csv"
 	FormatButtercupCSV = "buttercup_csv"
 	FormatPadlockCSV   = "padlock_csv"
+	FormatDelineaCSV   = "delinea_csv"
+	FormatNetwrixCSV   = "netwrix_csv"
+	FormatCodebookCSV  = "codebook_csv"
+	FormatLogMeOnceCSV = "logmeonce_csv"
 )
 
 // uriNames are the names a column of an address goes by, as Bitwarden's importers know them.
@@ -341,6 +345,152 @@ func parsePadlock(content string) ([]importRecord, []ImportProblem, error) {
 			r.folder = folderPath(tag)
 		}
 		r.noteIfEmpty()
+		out = append(out, r)
+	}
+	return out, nil, nil
+}
+
+// ---- Delinea Secret Server CSV: "Secret Name", then the template's fields, each a column: a secret
+// with a URL is a login (Username, Password, URL), any other a note; Folder and Notes
+
+func parseDelinea(content string) ([]importRecord, []ImportProblem, error) {
+	t, err := readTable(content, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := t.need("secret name"); err != nil {
+		return nil, nil, err
+	}
+	var out []importRecord
+	for _, row := range t.rows {
+		if blank(row) {
+			continue
+		}
+		name := t.get(row, "secret name")
+		var r importRecord
+		used := []string{"secret name", "folder", "notes"}
+		if strings.TrimSpace(t.get(row, "url")) != "" {
+			r = newLogin(name, t.get(row, "username"), t.get(row, "password"), "", t.get(row, "url"))
+			used = append(used, "username", "password", "url")
+		} else {
+			r = newRecord(TypeNote, name)
+		}
+		r.note(t.get(row, "notes"))
+		r.folder = folderPath(t.get(row, "folder"))
+		t.rest(&r, row, used...)
+		out = append(out, r)
+	}
+	return out, nil, nil
+}
+
+// ---- Netwrix Password Secure CSV: columns separated by ;, named as Bitwarden's importer knows them
+// (Beschreibung, Benutzername, Passwort…), each row at times quoted once more as a whole
+
+var (
+	netwrixFolder   = []string{"organisationseinheit", "organisational unit"}
+	netwrixName     = []string{"beschreibung"}
+	netwrixUsername = []string{"benutzername"}
+	netwrixPassword = []string{"passwort"}
+	netwrixURI      = []string{"internetseite", "internetadresse", "webseite", "webseite1", "website", "webmail", "web page", "url"}
+	netwrixNotes    = []string{"informationen", "kommentare"}
+	netwrixTOTP     = []string{"one-time passwort"}
+)
+
+func parseNetwrix(content string) ([]importRecord, []ImportProblem, error) {
+	t, err := readTableSep(content, true, ';')
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(t.head) == 1 && strings.Contains(t.head[0], ";") { // every row quoted as a whole: read inside
+		lines := []string{t.head[0]}
+		for _, row := range t.rows {
+			lines = append(lines, row[0])
+		}
+		if t, err = readTableSep(strings.Join(lines, "\n"), true, ';'); err != nil {
+			return nil, nil, err
+		}
+	}
+	if err := t.need(strings.Join(netwrixName, "|")); err != nil {
+		return nil, nil, err
+	}
+	first := func(row []string, names []string) string {
+		for _, n := range names {
+			if v := t.get(row, n); strings.TrimSpace(v) != "" {
+				return v
+			}
+		}
+		return ""
+	}
+	var out []importRecord
+	for _, row := range t.rows {
+		if blank(row) {
+			continue
+		}
+		var uris []string
+		for _, n := range netwrixURI {
+			uris = append(uris, t.get(row, n))
+		}
+		r := newLogin(first(row, netwrixName), first(row, netwrixUsername), first(row, netwrixPassword), first(row, netwrixTOTP), uris...)
+		r.note(first(row, netwrixNotes))
+		r.folder = folderPath(first(row, netwrixFolder))
+		t.rest(&r, row, slices.Concat(netwrixFolder, netwrixName, netwrixUsername, netwrixPassword, netwrixURI, netwrixNotes, netwrixTOTP)...)
+		r.noteIfEmpty()
+		out = append(out, r)
+	}
+	return out, nil, nil
+}
+
+// ---- Codebook CSV: Entry,Category,Favorite,Username,Email,Password,TOTP,Website,Note, and its other
+// fields (Phone, PIN, Account, Date…)
+
+func parseCodebook(content string) ([]importRecord, []ImportProblem, error) {
+	t, err := readTable(content, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := t.need("entry", "password"); err != nil {
+		return nil, nil, err
+	}
+	var out []importRecord
+	for _, row := range t.rows {
+		if blank(row) {
+			continue
+		}
+		username, email := t.get(row, "username"), t.get(row, "email")
+		used := []string{"entry", "category", "favorite", "username", "password", "totp", "website", "note"}
+		if strings.TrimSpace(username) == "" {
+			username = email
+			used = append(used, "email")
+		}
+		r := newLogin(t.get(row, "entry"), username, t.get(row, "password"), t.get(row, "totp"), t.get(row, "website"))
+		r.note(t.get(row, "note"))
+		r.folder = folderPath(t.get(row, "category"))
+		r.favourite = strings.EqualFold(t.get(row, "favorite"), "true")
+		t.rest(&r, row, used...)
+		r.noteIfEmpty()
+		out = append(out, r)
+	}
+	return out, nil, nil
+}
+
+// ---- LogMeOnce CSV: name,url,username,password,group, and what else it writes
+
+func parseLogMeOnce(content string) ([]importRecord, []ImportProblem, error) {
+	t, err := readTable(content, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := t.need("name", "url", "username", "password", "group"); err != nil {
+		return nil, nil, err
+	}
+	var out []importRecord
+	for _, row := range t.rows {
+		if strings.TrimSpace(t.get(row, "name")) == "" {
+			continue // as Bitwarden's importer leaves them out
+		}
+		r := newLogin(t.get(row, "name"), t.get(row, "username"), t.get(row, "password"), "", t.get(row, "url"))
+		r.folder = folderPath(t.get(row, "group"))
+		t.rest(&r, row, "name", "url", "username", "password", "group")
 		out = append(out, r)
 	}
 	return out, nil, nil

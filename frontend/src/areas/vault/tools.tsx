@@ -162,6 +162,11 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'psono_json', label: msg('Psono (JSON)'), accept: '.json' },
   { id: 'passwordboss_json', label: msg('Password Boss (JSON)'), accept: '.json' },
   { id: 'kaspersky_txt', label: msg('Kaspersky Password Manager (TXT)'), accept: '.txt' },
+  { id: 'delinea_csv', label: msg('Delinea Secret Server (CSV)'), accept: '.csv' },
+  { id: 'netwrix_csv', label: msg('Netwrix Password Secure (CSV)'), accept: '.csv' },
+  { id: 'pwsafe_xml', label: msg('Password Safe (XML)'), accept: '.xml' },
+  { id: 'codebook_csv', label: msg('Codebook (CSV)'), accept: '.csv' },
+  { id: 'logmeonce_csv', label: msg('LogMeOnce (CSV)'), accept: '.csv' },
 ]
 
 type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number; attachments?: number; collections?: string[] }

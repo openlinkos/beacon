@@ -697,6 +697,11 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Psono (JSON)":                                              "Psono（JSON）",
 	"Password Boss (JSON)":                                      "Password Boss（JSON）",
 	"Kaspersky Password Manager (TXT)":                          "卡巴斯基密码管理器（TXT）",
+	"Delinea Secret Server (CSV)":                               "Delinea Secret Server（CSV）",
+	"Netwrix Password Secure (CSV)":                             "Netwrix Password Secure（CSV）",
+	"Password Safe (XML)":                                       "Password Safe（XML）",
+	"Codebook (CSV)":                                            "Codebook（CSV）",
+	"LogMeOnce (CSV)":                                           "LogMeOnce（CSV）",
 
 	// forwarded email aliases in the username generator
 	"Forwarded email alias": "转发邮箱别名",
