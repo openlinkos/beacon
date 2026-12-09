@@ -150,7 +150,7 @@ const formats: { id: string; label: string; accept: string }[] = [
   { id: 'zohovault_csv', label: msg('Zoho Vault (CSV)'), accept: '.csv' },
 ]
 
-type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number; attachments?: number }
+type Preview = { total: number; by_type: Record<string, number>; folders: string[]; names: string[]; problems: { record: number; name?: string; message: string }[]; imported?: number; attachments?: number; collections?: string[] }
 
 // useCollectionsWhere are the person's collections whose permission passes allowed.
 function useCollectionsWhere(allowed: (p: Permission) => boolean) {
@@ -271,6 +271,7 @@ export function ImportPage() {
             {(preview.attachments ?? 0) > 0 && <StatCard label={t('Attachments')} value={String(preview.attachments)} />}
             <StatCard label={t('Cannot be imported')} value={String(preview.problems.length)} tone={preview.problems.length ? 'warning' : 'neutral'} />
           </div>
+          {(preview.collections ?? []).length > 0 && <p>{t('Collections: {names}', { names: preview.collections!.join(', ') })}</p>}
           {preview.folders.length > 0 && <p>{t('Folders: {names}', { names: preview.folders.join(', ') })}</p>}
           {preview.names.length > 0 && <p className="muted-text">{preview.names.join(' · ')}{preview.total > preview.names.length ? ' …' : ''}</p>}
           {preview.problems.length > 0 && (
@@ -305,6 +306,7 @@ function ImportDone({ done, collections, folders }: { done: Preview & { into: st
         {n === 1 ? t('1 item went into {place}.', { place }) : t('{count} items went into {place}.', { count: n, place })}{' '}
         <a href={there}>{t('See them')}</a>
       </p>
+      {(done.collections ?? []).length > 0 && <p>{t('Collections: {names}', { names: done.collections!.join(', ') })}</p>}
       {done.folders.length > 0 && (
         <p>
           {t('In your folders:')}{' '}

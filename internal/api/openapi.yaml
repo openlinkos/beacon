@@ -481,6 +481,7 @@ components:
         folders: {type: array, items: {type: string}}
         names: {type: array, items: {type: string}, description: "The first 50"}
         attachments: {type: integer, description: "The files the items bring, from Bitwarden's zip export with attachments"}
+        collections: {type: array, items: {type: string}, description: "Imported into a collection: the collections nested under it that 1Password's vaults go to (1password_1pux), made by an owner when there is none of the name"}
         problems:
           type: array
           items:
