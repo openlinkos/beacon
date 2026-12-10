@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e2b75a2e
+sourceHash: sha256-fe335c21
 ---
 
 # 与同类产品对比
@@ -345,7 +345,7 @@ Beacon 的密码库沿用 Bitwarden 的模型，有两处有意的不同：Beaco
 | Bitwarden 有的 | Beacon | 说明 |
 | --- | --- | --- |
 | 网页版密码库 | 是 | [在控制台里](../guide/vault.md#in-the-console) |
-| 浏览器扩展 | 部分 | 支持 Chrome、Edge 和 Firefox，从仓库构建；不在浏览器的应用商店里，也没有 Safari 版（[安装](../guide/vault.md#browser-install)） |
+| 浏览器扩展 | 部分 | 支持 Chrome、Edge 和 Firefox，每个发布版都附带打包好的 zip；不在浏览器的应用商店里，也没有 Safari 版（[安装](../guide/vault.md#browser-install)） |
 | 列出、复制和填写当前网页的登录，有快捷键和登录框里的图标 | 是 | [使用](../guide/vault.md#browser-use) |
 | 提示保存新登录，或更新改过的密码 | 是 | 打开后在网页中显示提示条；登录时能否判断密码已更改，取决于你是否在 15 分钟内输入过 Beacon 密码（[使用](../guide/vault.md#browser-use)） |
 | 网页加载时自动填写 | 是 | 默认关闭，附有 Bitwarden 的警告；只填写 `https` 网页唯一的那个登录，且它保存的正是该网页的主机（[使用](../guide/vault.md#browser-use)） |

@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### Added and changed
+
+- Each release carries the browser extension, zipped for Chrome and Edge (`beacon-extension_VERSION_chrome.zip`) and for Firefox (`beacon-extension_VERSION_firefox.zip`) and listed in its signed `SHA256SUMS`, so it no longer has to be built from a checkout. Chromium shows the release's whole version (`version_name`) ([Install](https://beacon.openlinkos.com/guide/vault#browser-install)).
+
 ## 0.3.0
 
 ### rc.63 (2026-12-10)

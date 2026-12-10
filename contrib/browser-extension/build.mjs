@@ -2,7 +2,9 @@
 // dependency of its own: each script is bundled on its own as an IIFE (content scripts and Firefox's
 // background cannot be modules), the pages, styles and locales are copied, the icons are drawn here, and
 // the manifest is written for Chromium (Chrome, Edge) and for Firefox. Output: dist/chrome, dist/firefox
-// and a zip of each. Run it through scripts/build-extension.sh, which type-checks first.
+// and a zip of each. Run it through scripts/build-extension.sh, which type-checks first. A release passes
+// its version (0.3.0-rc.63): the manifests carry its numbers, which is all a browser takes, and Chromium's
+// shows the whole of it as version_name.
 
 import { deflateRawSync, deflateSync } from 'node:zlib'
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -109,7 +111,14 @@ for (const size of [16, 32, 48, 128]) writeFileSync(join(stage, 'icons', `${size
 // ---- a manifest for each browser
 
 const manifest = JSON.parse(readFileSync(join(here, 'manifest.json'), 'utf8'))
+const release = (process.argv[2] ?? '').replace(/^v/, '')
+if (release) {
+  const numbers = /^(\d+)\.(\d+)\.(\d+)/.exec(release)
+  if (!numbers) throw new Error(`the version ${release} does not start with three numbers`)
+  manifest.version = numbers.slice(1).join('.')
+}
 const firefox = structuredClone(manifest)
+if (release && release !== manifest.version) manifest.version_name = release
 firefox.background = { scripts: ['background.js'] }
 firefox.permissions = firefox.permissions.filter(p => p !== 'offscreen')
 firefox.browser_specific_settings = { gecko: { id: 'browser-extension@beacon.openlinkos.com', strict_min_version: '128.0' } }

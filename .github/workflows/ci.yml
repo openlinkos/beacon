@@ -247,10 +247,6 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      # The browser extension (contrib/browser-extension) is built with the console's toolchain set up
-      # above: type-checked, bundled for Chromium and Firefox, and zipped.
-      - name: build the browser extension
-        run: sh scripts/build-extension.sh
       - uses: anchore/sbom-action/download-syft@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -258,6 +254,13 @@ jobs:
           distribution: goreleaser
           version: v2.18.3
           args: release --snapshot --clean --skip=sign
+      # The before hooks built the browser extension (type-checked, bundled for Chromium and Firefox,
+      # tested and zipped); a release attaches its zips, listed in SHA256SUMS as the snapshot's are.
+      - name: check the extension's zips
+        run: |
+          grep -E ' beacon-extension_[^ ]+_(chrome|firefox)\.zip$' dist/SHA256SUMS
+          test "$(grep -cE ' beacon-extension_[^ ]+_(chrome|firefox)\.zip$' dist/SHA256SUMS)" = 2
+          unzip -p contrib/browser-extension/dist/beacon-extension-chrome.zip manifest.json | grep '"version_name"'
       - name: check the images
         run: |
           docker images ghcr.io/openlinkos/beacon

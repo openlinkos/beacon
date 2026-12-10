@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f63b73d0
+sourceHash: sha256-18f688a9
 ---
 
 # 密码库
@@ -49,14 +49,16 @@ Beacon 的浏览器扩展支持 Chrome、Edge 和 Firefox，只和你的 Beacon 
 
 ### 安装 {#browser-install}
 
-在仓库的检出目录中构建，和控制台一样需要 Node.js 和 pnpm，不增加任何依赖：
+每个[发布版](https://github.com/openlinkos/beacon/releases)都附带打包好的扩展：Chrome 和 Edge 用 `beacon-extension_版本_chrome.zip`，Firefox 用 `beacon-extension_版本_firefox.zip`。两者都列在发布版签名的 `SHA256SUMS` 里，像校验程序一样校验它们（[安装](../self-hosting/install.md#without-docker)）。
+
+- **Chrome 和 Edge**：解压，打开 `chrome://extensions`（`edge://extensions`），打开**开发者模式**，选择**加载已解压的扩展程序**，选中解压后的文件夹。
+- **Firefox**：打开 `about:debugging#/runtime/this-firefox`，选择**临时载入附加组件**，选中这个 zip。临时附加组件在 Firefox 关闭时就会移除；要长期使用，请在 addons.mozilla.org 上以“自行分发”方式为自己签名这个 zip。
+
+也可以在仓库的检出目录中自己构建，和控制台一样需要 Node.js 和 pnpm，不增加任何依赖：
 
 ```sh
 sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome、dist/firefox 和两个 zip
 ```
-
-- **Chrome 和 Edge**：打开 `chrome://extensions`（`edge://extensions`），打开**开发者模式**，选择**加载已解压的扩展程序**，选中 `contrib/browser-extension/dist/chrome`（或解压后的文件夹）。
-- **Firefox**：打开 `about:debugging#/runtime/this-firefox`，选择**临时载入附加组件**，选中 `contrib/browser-extension/dist/firefox` 中的 `manifest.json`。临时附加组件在 Firefox 关闭时就会移除；要长期使用，请在 addons.mozilla.org 上以“自行分发”方式为自己签名这个 zip。
 
 ### 连接 {#browser-connect}
 
