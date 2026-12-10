@@ -90,7 +90,7 @@ pnpm --dir docs build          # verify bilingual docs, reference parity and lin
 One REST API serves the console, scripts and agents; MCP has 28 tools named after what agents already do. People sign in with two-factor codes; every sign-in is logged. What remains, in order:
 
 1. **Real delivery and handover** (goals 1 and 4). Rehearse an outage end to end on the reference deployment with real chat and phone recipients, a failed agent run and a handover to the next shift's account.
-2. **The extension and clients** (goal 3). Publish the browser extension to the stores and ship its build with releases; Bitwarden-compatible mobile and desktop clients are not planned.
+2. **The extension and clients** (goal 3). Publish the browser extension to the stores (each release carries its zips); Bitwarden-compatible mobile and desktop clients are not planned.
 3. **In-chat actions** in more chats (goal 10). Feishu, Telegram and Slack have them; next are the chats that deliver a press without a public address, and the trial of Telegram's and Slack's with a real bot and app.
 
 ## Git

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a235cea7
+sourceHash: sha256-bec51c9d
 ---
 
 # 装在服务器上
@@ -348,7 +348,7 @@ sudo -u beacon-oncall -H env \
 
 上面的参考部署是运行中心的正式方式。不过 Beacon 只是一个二进制文件，所以不用 Docker 也能跑：在工作站上试用，或交给你自己的服务管理器。你要自己运行 compose 文件本来会运行的东西：VictoriaMetrics、Beacon 和规则引擎。Beacon 会从自身检查，所以要不要在别处放检测点由你决定。
 
-发布版附带 Linux 和 macOS（x86_64 和 arm64）上的 `beacon`、`beacon-probe` 和 `beacon-oncall`，以及由发布流程签名的 `SHA256SUMS`（`cosign verify-blob --bundle SHA256SUMS.sigstore.json`）。macOS 上的程序没有经过公证：用浏览器下载的，要先 `xattr -d com.apple.quarantine beacon` 才能运行（用 `curl` 下载的没有这个标记）。在其他系统上，用 Go 和 Node.js 从代码仓库构建：先 `sh scripts/build-workspace.sh`，再 `go build ./cmd/beacon ./cmd/beacon-probe`（[CONTRIBUTING.md](https://github.com/openlinkos/beacon/blob/main/CONTRIBUTING.md#build-and-test)）。
+发布版附带 Linux 和 macOS（x86_64 和 arm64）上的 `beacon`、`beacon-probe` 和 `beacon-oncall`，[浏览器扩展](../guide/vault.md#browser-install)的 zip，以及由发布流程签名的 `SHA256SUMS`（`cosign verify-blob --bundle SHA256SUMS.sigstore.json`）。macOS 上的程序没有经过公证：用浏览器下载的，要先 `xattr -d com.apple.quarantine beacon` 才能运行（用 `curl` 下载的没有这个标记）。在其他系统上，用 Go 和 Node.js 从代码仓库构建：先 `sh scripts/build-workspace.sh`，再 `go build ./cmd/beacon ./cmd/beacon-probe`（[CONTRIBUTING.md](https://github.com/openlinkos/beacon/blob/main/CONTRIBUTING.md#build-and-test)）。
 
 1. **运行 VictoriaMetrics。** 从[它的发布页](https://github.com/VictoriaMetrics/VictoriaMetrics/releases)下载适合你系统的 `victoria-metrics`，版本取 `deploy/compose.yaml` 里写的那个，并用发布里的 `_checksums.txt` 核对。规则引擎从同一发布的 `vmutils` 里取。
 

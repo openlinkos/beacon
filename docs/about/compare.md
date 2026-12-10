@@ -341,7 +341,7 @@ Beacon's vault follows Bitwarden's model, with two deliberate differences: Beaco
 | What Bitwarden has | Beacon | Notes |
 | --- | --- | --- |
 | A web vault | Yes | [In the console](../guide/vault.md#in-the-console) |
-| A browser extension | Partial | Chrome, Edge and Firefox, built from the repository; not in the browsers' stores, and none for Safari ([Install](../guide/vault.md#browser-install)) |
+| A browser extension | Partial | Chrome, Edge and Firefox, zipped with each release; not in the browsers' stores, and none for Safari ([Install](../guide/vault.md#browser-install)) |
 | Listing, copying and filling the page's logins, with a shortcut and an icon in login fields | Yes | [Use](../guide/vault.md#browser-use) |
 | Offering to save a new login, or to update a changed password | Yes | A bar in the page, once switched on; a changed password is told at sign-in within 15 minutes of entering your Beacon password ([Use](../guide/vault.md#browser-use)) |
 | Filling when a page loads | Yes | Off at first, with Bitwarden's warning; only an `https` page's one login, saved for its very host ([Use](../guide/vault.md#browser-use)) |

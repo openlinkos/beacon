@@ -45,14 +45,16 @@ Beacon's browser extension works in Chrome, Edge and Firefox, and talks only to 
 
 ### Install {#browser-install}
 
-Build it from a checkout with Node.js and pnpm, as for the console; it adds no dependency:
+Each [release](https://github.com/openlinkos/beacon/releases) carries the extension zipped for Chrome and Edge (`beacon-extension_VERSION_chrome.zip`) and for Firefox (`beacon-extension_VERSION_firefox.zip`). Both are listed in the release's signed `SHA256SUMS`, so check them as you would the binaries ([Install](../self-hosting/install.md#without-docker)).
+
+- **Chrome and Edge**: unzip it, open `chrome://extensions` (`edge://extensions`), switch on **Developer mode**, choose **Load unpacked** and pick the unzipped folder.
+- **Firefox**: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick the zip. A temporary add-on goes when Firefox closes; to keep it, sign the zip for your own use on addons.mozilla.org ("On your own").
+
+To build it from a checkout instead, you need Node.js and pnpm, as for the console; it adds no dependency:
 
 ```sh
 sh scripts/build-extension.sh   # contrib/browser-extension/dist/chrome, dist/firefox and the two zips
 ```
-
-- **Chrome and Edge**: open `chrome://extensions` (`edge://extensions`), switch on **Developer mode**, choose **Load unpacked** and pick `contrib/browser-extension/dist/chrome` (or the unzipped folder).
-- **Firefox**: open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on** and pick `manifest.json` in `contrib/browser-extension/dist/firefox`. A temporary add-on goes when Firefox closes; to keep it, sign the zip for your own use on addons.mozilla.org ("On your own").
 
 ### Connect {#browser-connect}
 
