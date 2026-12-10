@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.63 (2026-12-10)
+
 #### Added and changed
 
 - The vault imports twenty more password managers' exports, each read as Bitwarden's importer reads it, by hand: KeePass 1.x XML (`keepass1_xml`, as keepass.info describes it), SafeInCloud XML (`safeincloud_xml`), Sticky Password XML (`stickypassword_xml`), Password Depot 17's unencrypted XML (`passworddepot_xml`), Password Safe XML (`pwsafe_xml`), Passbolt's CSV (LastPass) export (`passbolt_csv`), mSecure CSV (`msecure_csv`), Avira CSV (`avira_csv`), True Key CSV (`truekey_csv`), any of Myki's CSV files (`myki_csv`), Buttercup CSV (`buttercup_csv`), Padlock CSV (`padlock_csv`), Codebook CSV (`codebook_csv`), LogMeOnce CSV (`logmeonce_csv`), Delinea Secret Server CSV (`delinea_csv`), Netwrix Password Secure CSV (`netwrix_csv`), Psono JSON (`psono_json`), Password Boss JSON, current or older (`passwordboss_json`), Passman JSON (`passman_json`) and Kaspersky Password Manager's text export (`kaspersky_txt`); and KeePassX's CSV through `keepassxc_csv`. Logins come with their addresses, TOTP, notes, folders and favourites where the file has them, cards and identities where it does, and every field or column the reader has no place for is kept as a custom field, hidden when its name says it holds a secret ([Import and export](https://beacon.openlinkos.com/guide/vault#import-export)).
@@ -16,8 +20,6 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 #### Fixed
 
 - An imported custom field marked hidden (a SafeInCloud secret, a Proton Pass or Enpass hidden field, a 1Password concealed one) whose value was of several lines or more than 200 characters was put in the item's notes, in plain sight, as Bitwarden's importers put it. It stays a hidden field now, up to a field's 5000 bytes.
-
-## 0.3.0
 
 ### rc.62 (2026-12-09)
 
