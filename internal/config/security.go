@@ -16,7 +16,8 @@ type Security struct {
 	// SessionLifetime is how long a console sign-in lasts: 1h to 30 days, 12h by default.
 	SessionLifetime Duration `json:"session_lifetime"`
 	// RecentSignIn is how long a sign-in, or entering the password again, counts as recent for
-	// sensitive actions (revealing a secret, exporting, changing two-factor sign-in): 1m to 12h, 10m
+	// sensitive actions (changing two-factor sign-in, passkeys or an email
+	// address, issuing a kubeconfig or a connection token): 1m to 12h, 10m
 	// by default.
 	RecentSignIn Duration `json:"recent_sign_in"`
 }
