@@ -7,9 +7,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -769,5 +771,256 @@ func TestConcurrentAppendVerifyPrune(t *testing.T) {
 	}
 	if _, err := f.log.Verify(); err != nil {
 		t.Fatalf("final verify: %v", err)
+	}
+}
+
+func TestTallies(t *testing.T) {
+	f := open(t, Options{})
+	start := f.now
+	for _, e := range []struct {
+		after         time.Duration
+		actor, object string
+		action        string
+	}{
+		{-time.Minute, "alice", "web", "exec"}, // before the start: not in the first slot
+		{0, "alice", "web", "exec"},
+		{29 * time.Minute, "alice", "web", "exec"},
+		{29 * time.Minute, "alice", "db", "exec"},
+		{29 * time.Minute, "bob", "web", "exec"},
+		{30 * time.Minute, "alice", "web", "exec"},
+		{95 * time.Minute, "alice", "web", "shell"},
+		{95 * time.Minute, "alice", "web", "exec"},
+		{3 * time.Hour, "alice", "web", "exec"}, // after the end
+	} {
+		if _, err := f.log.Append(Event{Time: start.Add(e.after), Actor: e.actor, Object: e.object, Action: e.action}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := f.log.Tallies(t.Context(), Filter{To: start.Add(2 * time.Hour), NotActions: []string{"shell"}, Limit: 1, Offset: 3}, start, 30*time.Minute)
+	want := []Tally{{0, "alice", "db", 1}, {0, "alice", "web", 2}, {0, "bob", "web", 1}, {1, "alice", "web", 1}, {3, "alice", "web", 1}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("tallies: %v %v, want %v", got, err, want)
+	}
+	if got, err := f.log.Tallies(t.Context(), Filter{Objects: []string{"db"}}, start, time.Hour); err != nil || len(got) != 1 || got[0].N != 1 {
+		t.Errorf("on db: %v %v", got, err)
+	}
+	if _, err := f.log.Tallies(t.Context(), Filter{}, start, 0); err == nil {
+		t.Error("a slot without a width")
+	}
+}
+
+// TestText looks for a text in objects and details, but not in details whoever searches may not read.
+func TestText(t *testing.T) {
+	f := open(t, Options{})
+	for _, e := range []Event{
+		{Actor: "alice", Action: "exec", Object: "web", Detail: "cat /etc/shadow"},
+		{Actor: "alice / claude", Action: "exec_refused", Object: "db", Detail: "cat /etc/shadow"},
+		{Actor: "alicia", Action: "kube_request", Object: "cluster:prod", Detail: "get shadow"},
+		{Actor: "bob / alice", Action: "ack", Object: "a1b2", Detail: "100% full"},
+		{Actor: "bob", Action: "ack", Object: "shadow_1", Detail: "disk"},
+		{Actor: "bob", Action: "ack", Object: "a1b2", Detail: "disk"},
+	} {
+		if _, err := f.log.Append(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec := Hidden{Actions: []string{"exec", "exec_refused"}}
+	for name, c := range map[string]struct {
+		f    Filter
+		want []uint64
+	}{
+		"object and detail":        {Filter{Text: "shadow"}, []uint64{5, 3, 2, 1}},
+		"hidden details":           {Filter{Text: "shadow", TextHides: []Hidden{exec, {ActionPrefix: "kube_"}}}, []uint64{5}},
+		"hidden but for one":       {Filter{Text: "shadow", TextHides: []Hidden{{Actions: exec.Actions, Except: map[string]time.Time{"db": {}}}, {ActionPrefix: "kube_", Except: map[string]time.Time{"cluster:prod": {}}}}}, []uint64{5, 3, 2}},
+		"the object of a hidden":   {Filter{Text: "web", TextHides: []Hidden{exec}}, []uint64{1}},
+		"named objects":            {Filter{Text: "shadow", TextObjects: []string{"a1b2"}, TextHides: []Hidden{exec, {ActionPrefix: "kube_"}}}, []uint64{6, 5, 4}},
+		"with another filter":      {Filter{Text: "disk", Actor: "bob", TextObjects: []string{"a1b2"}, Limit: 1}, []uint64{6}},
+		"a percent sign":           {Filter{Text: "0%"}, []uint64{4}},
+		"an underscore":            {Filter{Text: "w_1"}, []uint64{5}},
+		"a person and their agent": {Filter{Person: "alice"}, []uint64{2, 1}},
+		"hides nothing":            {Filter{Text: "shadow", TextHides: []Hidden{{}}}, []uint64{5, 3, 2, 1}},
+	} {
+		got, _, err := f.log.Query(c.f)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		var seqs []uint64
+		for _, e := range got {
+			seqs = append(seqs, e.Seq)
+		}
+		if !slices.Equal(seqs, c.want) {
+			t.Errorf("%s: %v, want %v", name, seqs, c.want)
+		}
+	}
+	got, err := f.log.Objects(t.Context(), Filter{Actions: []string{"ack"}})
+	if err != nil || len(got) != 2 {
+		t.Errorf("the objects of ack: %+v %v", got, err)
+	}
+}
+
+// TestListed: a log read as a list gives the newest first by when things began, not by when they were
+// written, finds a field of the context in the case it was written in and those that failed, by indexes;
+// a log that had the plain index on object loses it for theirs, and its chain still verifies.
+func TestListed(t *testing.T) {
+	f := open(t, Options{})
+	start := f.now
+	for i, e := range []Event{
+		{Time: start.Add(3 * time.Minute), Object: "web", Action: "exec", Context: `{"session":"s1","account":"root","exit":0}`},
+		{Time: start, Object: "web", Action: "shell", Context: `{"session":"s2","account":"Root","exit":0,"ms":12}`}, // began first, ended last
+		{Time: start.Add(3 * time.Minute), Object: "db", Action: "job", Context: `{"session":"s3","account":"root","exit":127,"ms":3}`},
+		{Time: start.Add(time.Minute), Object: "db", Action: "exec", Context: `{"session":"s4","error":"not run"}`},
+		{Time: start.Add(2 * time.Minute), Object: "nas", Action: "exec", Context: `{"session":"s5","account":"root","reason":"\"error\":\" and \"exit\":3,"}`},
+	} {
+		if _, err := f.log.Append(e); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	listed, err := Open(f.db.Handle(), f.db.WriteHandle(), "audit_events", Options{Dialect: f.log.dialect, Listed: true, Now: f.log.now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		f    Filter
+		want []uint64
+	}{
+		"as written":             {Filter{}, []uint64{5, 4, 3, 2, 1}},
+		"as they began":          {Filter{ByTime: true}, []uint64{3, 1, 5, 4, 2}},
+		"a page of it":           {Filter{ByTime: true, Limit: 2, Offset: 1}, []uint64{1, 5}},
+		"on two machines":        {Filter{ByTime: true, Objects: []string{"web", "db"}}, []uint64{3, 1, 4, 2}},
+		"a page of theirs":       {Filter{ByTime: true, Objects: []string{"web", "db"}, Limit: 2, Offset: 1}, []uint64{1, 4}},
+		"failed on theirs":       {Filter{ByTime: true, Objects: []string{"web", "db"}, ContextFailed: true}, []uint64{3, 4}},
+		"past its end":           {Filter{ByTime: true, Offset: 5}, nil},
+		"oldest first":           {Filter{Ascending: true}, []uint64{2, 4, 5, 1, 3}},
+		"an account":             {Filter{ByTime: true, ContextHolds: []string{`"account":"root"`}}, []uint64{3, 1, 5}},
+		"in another case":        {Filter{ContextHolds: []string{`"account":"Root"`}}, []uint64{2}},
+		"an account, a session":  {Filter{ContextHolds: []string{`"account":"root"`, `"session":"s1"`}}, []uint64{1}},
+		"failed":                 {Filter{ByTime: true, ContextFailed: true}, []uint64{3, 4}}, // not s5, whose reason only quotes the words
+		"failed, no job":         {Filter{ContextFailed: true, NotActions: []string{"job"}}, []uint64{4}},
+		"written up to a record": {Filter{ByTime: true, MaxSeq: 3}, []uint64{3, 1, 2}},
+	} {
+		got, _, err := listed.Query(c.f)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		var seqs []uint64
+		for _, e := range got {
+			seqs = append(seqs, e.Seq)
+		}
+		if !slices.Equal(seqs, c.want) {
+			t.Errorf("%s: %v, want %v", name, seqs, c.want)
+		}
+	}
+	if n, err := listed.CountByField(t.Context(), Filter{NotActions: []string{"job"}}, "session"); err != nil || !maps.Equal(n, map[string]int{"s1": 1, "s2": 1, "s4": 1, "s5": 1}) {
+		t.Errorf("counted by session: %v %v", n, err)
+	}
+	if n, err := listed.CountByField(t.Context(), Filter{}, "account"); err != nil || len(n) != 0 { // not the first field
+		t.Errorf("counted by a field that is not the first: %v %v", n, err)
+	}
+	if _, err := listed.Append(Event{Object: "web"}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := listed.Verify(); err != nil || r.Events != 6 {
+		t.Errorf("the chain: %+v %v", r, err)
+	}
+	if listed.dialect == PostgreSQL { // whose planner reads a table this small whole
+		return
+	}
+	plan := func(f Filter, order string) string {
+		cond, args := f.where(SQLite)
+		rows, err := listed.read.Query(`EXPLAIN QUERY PLAN SELECT * FROM "audit_events" WHERE `+cond+order, args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		out := ""
+		for rows.Next() {
+			var a, b, c int
+			var detail string
+			if err := rows.Scan(&a, &b, &c, &detail); err != nil {
+				t.Fatal(err)
+			}
+			out += detail + "\n"
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		f     Filter
+		index string
+	}{
+		"every record":     {Filter{NotActions: []string{"job", "beacon"}}, "audit_events_time"},
+		"on some machines": {Filter{Objects: []string{"web", "db"}, NotActions: []string{"job"}}, "audit_events_listed"},
+		"failed":           {Filter{ContextFailed: true}, "audit_events_failed"},
+		"failed on some":   {Filter{ContextFailed: true, Objects: []string{"web", "db"}}, "audit_events_failed"},
+	} {
+		newest := " ORDER BY time DESC, seq DESC LIMIT 50"
+		if c.f.ContextFailed { // as Query asks
+			newest = " ORDER BY +time DESC, seq DESC LIMIT 50"
+		}
+		if got := plan(c.f, newest); !strings.Contains(got, c.index) {
+			t.Errorf("%s: read by\n%s, want %s", name, got, c.index)
+		}
+	}
+	if got := plan(Filter{Objects: []string{"web"}}, ""); strings.Contains(got, "audit_events_object") {
+		t.Errorf("the old index is still there:\n%s", got)
+	}
+}
+
+// TestSince: the records of an object from before its time are left out, of each object by itself, whichever
+// way the log is read; the records of an object without a time are all there.
+func TestSince(t *testing.T) {
+	f := open(t, Options{Listed: true})
+	start := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
+	for i, object := range []string{"web", "db", "cache", "web", "db", "cache"} { // each twice, three hours apart
+		if _, err := f.log.Append(Event{Time: start.Add(time.Duration(i) * time.Hour), Actor: "alice", Action: "exec", Object: object, Detail: "cat /etc/shadow", Context: `{"session":"` + object + `"}`}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := map[string]time.Time{"web": start.Add(3 * time.Hour), "db": start.Add(2 * time.Hour), "cache": {}}
+	for i := range 2500 { // names nothing was ever done on
+		since[fmt.Sprintf("edge-%d", i)] = start.Add(24 * time.Hour)
+	}
+	want := []uint64{6, 5, 4, 3}
+	seqs := func(q Filter) (out []uint64) {
+		t.Helper()
+		got, n, err := f.log.Query(q)
+		if err != nil || n != len(got) {
+			t.Fatalf("%d of %d, %v", len(got), n, err)
+		}
+		for _, e := range got {
+			out = append(out, e.Seq)
+		}
+		return out
+	}
+	if got := seqs(Filter{Since: since}); !slices.Equal(got, want) {
+		t.Errorf("since: %v, want %v", got, want)
+	}
+	if got := seqs(Filter{Since: since, Objects: []string{"web"}}); !slices.Equal(got, []uint64{4}) {
+		t.Errorf("since, one object: %v", got)
+	}
+	counts, err := f.log.CountByField(t.Context(), Filter{Since: since}, "session")
+	if err != nil || counts["web"] != 1 || counts["db"] != 1 || counts["cache"] != 2 {
+		t.Errorf("counted by a field: %v %v", counts, err)
+	}
+	tallies, err := f.log.Tallies(t.Context(), Filter{Since: since}, start, 24*time.Hour)
+	if err != nil || len(tallies) != 3 || tallies[0].N != 2 || tallies[1].N != 1 || tallies[2].N != 1 {
+		t.Errorf("tallies: %+v %v", tallies, err)
+	}
+	objects, err := f.log.Objects(t.Context(), Filter{Since: map[string]time.Time{"web": start.Add(24 * time.Hour)}})
+	if err != nil || len(objects) != 2 {
+		t.Errorf("objects: %+v %v", objects, err)
+	}
+	if len(since) != 2503 {
+		t.Error("the caller's times were changed")
+	}
+	// a detail hidden except on an object, from its time on
+	hides := []Hidden{{Actions: []string{"exec"}, Except: map[string]time.Time{"web": start.Add(3 * time.Hour), "db": {}}}}
+	if got := seqs(Filter{Text: "shadow", TextHides: hides}); !slices.Equal(got, []uint64{5, 4, 2}) {
+		t.Errorf("looked for in the details that may be read: %v", got)
+	}
+	for i, hidden := range []bool{true, false, true, false, false, true} {
+		object := []string{"web", "db", "cache"}[i%3]
+		if got := hides[0].Hides("exec", object, start.Add(time.Duration(i)*time.Hour)); got != hidden {
+			t.Errorf("record %d on %s: hidden %t", i+1, object, got)
+		}
 	}
 }

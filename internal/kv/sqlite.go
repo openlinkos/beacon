@@ -19,8 +19,9 @@ import (
 // SQLiteOptions is how a SQLite database is opened. The defaults are what a deployment should
 // keep: WAL (readers never wait for the writer), synchronous FULL (every commit is on the disk
 // before it answers), BEGIN IMMEDIATE for writes (the lock is taken before the first statement,
-// never upgraded mid-transaction). A WAL database is one main file plus its -wal and -shm side
-// files, and cannot live on a network file system.
+// never upgraded mid-transaction), secure_delete ON (what is deleted or replaced is overwritten with
+// zeros: a command record may hold a password). A WAL database is one main file plus its -wal and
+// -shm side files, and cannot live on a network file system.
 type SQLiteOptions struct {
 	// Path is the database file. Default beside the caller's choice: there is none here, the
 	// caller always names it (the service uses <data_dir>/beacon.db).
@@ -53,6 +54,7 @@ type SQLite struct {
 	read  *sql.DB
 	lock  *os.File
 	path  string
+	log   string // the DSN of the connection that empties the write-ahead log (EmptyLog)
 }
 
 // OpenSQLite opens or creates the database at o.Path.
@@ -114,12 +116,15 @@ func OpenSQLite(o SQLiteOptions) (*SQLite, error) {
 		_ = s.Close()
 		return nil, err
 	}
+	s.log = dsn([2]string{"_pragma", "busy_timeout(" + busyMS(emptyLogWait) + ")"},
+		[2]string{"_pragma", "synchronous(" + o.Synchronous + ")"})
 	// the writer: one connection, BEGIN IMMEDIATE, WAL and synchronous FULL
 	if s.write, err = sql.Open("sqlite", dsn(
 		[2]string{"_txlock", "immediate"},
 		[2]string{"_pragma", "busy_timeout(" + busyMS(o.BusyTimeout) + ")"},
 		[2]string{"_pragma", "journal_mode(" + o.JournalMode + ")"},
 		[2]string{"_pragma", "synchronous(" + o.Synchronous + ")"},
+		[2]string{"_pragma", "secure_delete(ON)"},
 	)); err != nil {
 		_ = s.Close()
 		return nil, err
@@ -306,6 +311,48 @@ func (s *SQLite) Close() error {
 		}
 	}
 	return err
+}
+
+// How EmptyLog waits: emptyLogWait for a reader or a writer in its way, which is as long as it holds up a
+// write, and emptyLogPause before it tries again, emptyLogTries times in all.
+const (
+	emptyLogWait  = 50 * time.Millisecond
+	emptyLogPause = 100 * time.Millisecond
+	emptyLogTries = 10
+)
+
+// EmptyLog empties the write-ahead log, which holds what was deleted until later writes take its place,
+// and reports whether it could: not while a view keeps reading what was before. It has a connection of
+// its own, so writes go on: first what the log has goes into the database without a lock, then the log
+// is cut with next to nothing left to copy.
+func (s *SQLite) EmptyLog(ctx context.Context) (bool, error) {
+	if s.write == nil || s.JournalMode() != "wal" {
+		return true, nil
+	}
+	db, err := sql.Open("sqlite", s.log)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = db.Close() }()
+	db.SetMaxOpenConns(1)
+	checkpoint := func(mode string) (bool, error) {
+		var busy, pages, copied int
+		err := db.QueryRowContext(ctx, "PRAGMA wal_checkpoint("+mode+")").Scan(&busy, &pages, &copied)
+		return err == nil && busy == 0, err
+	}
+	for try := 1; ; try++ {
+		if _, err := checkpoint("PASSIVE"); err != nil {
+			return false, err
+		}
+		if done, err := checkpoint("TRUNCATE"); done || err != nil || try == emptyLogTries {
+			return done, err
+		}
+		select {
+		case <-ctx.Done():
+			return false, ctx.Err()
+		case <-time.After(emptyLogPause):
+		}
+	}
 }
 
 // JournalMode reports the database's journal mode (lower case, as SQLite names it).

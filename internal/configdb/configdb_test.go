@@ -500,7 +500,7 @@ func TestReloadAndBadState(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.s.Reload()
-	if e.s.Version() != version || !strings.Contains(e.bot.last(), "could not reload") {
+	if e.s.Version() != version || !strings.Contains(e.bot.last(), "configuration from the database failed") {
 		t.Fatalf("a failed read keeps what is in memory: %d %q", e.s.Version(), e.bot.last())
 	}
 }
