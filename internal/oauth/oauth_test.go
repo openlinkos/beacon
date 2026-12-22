@@ -325,7 +325,7 @@ func TestMCPClientSignsIn(t *testing.T) {
 		t.Errorf("audit: %+v", entries)
 	}
 	b.env.Bot.Texts = append(b.env.Bot.Texts, "")
-	if !strings.Contains(strings.Join(b.env.Bot.Texts, "\n"), "bob allowed Claude Code to use Beacon as agent claude-code (On call)") {
+	if !strings.Contains(strings.Join(b.env.Bot.Texts, "\n"), "bob allowed Claude Code to use Beacon as agent claude-code (User)") {
 		t.Errorf("chat: %v", b.env.Bot.Texts)
 	}
 	// what the agent does is recorded as bob's agent
@@ -412,7 +412,7 @@ func TestClientIDMetadataDocument(t *testing.T) {
 	for _, id := range []string{doc.URL + "/other.json", doc.URL + "/missing.json", "http://127.0.0.1/client.json"} {
 		q := authorizeQuery(id, "http://127.0.0.1:5/callback", "s", challenge("v"+strings.Repeat("x", 50)), "")
 		code, body, hd := br.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil)
-		if code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(body, "This sign-in cannot go on") {
+		if code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(body, "Sign-in stopped") {
 			t.Errorf("client_id %s: %d %q", id, code, hd.Get("Location"))
 		}
 		// and says why, so that whoever started the sign-in can put it right
@@ -562,7 +562,7 @@ func TestFlowChecks(t *testing.T) {
 	plain.Set("code_challenge_method", "plain")
 	badRequests := map[string]url.Values{"invalid_target": wrong, "invalid_request": noPKCE, "invalid_request ": plain}
 	for want, bad := range badRequests {
-		if code, body, hd := br.do(http.MethodGet, "/oauth/authorize?"+bad.Encode(), nil); code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(body, "This sign-in cannot go on") {
+		if code, body, hd := br.do(http.MethodGet, "/oauth/authorize?"+bad.Encode(), nil); code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(body, "Sign-in stopped") {
 			t.Errorf("%s before any consent: %d %q", want, code, hd.Get("Location"))
 		}
 	}
@@ -688,7 +688,7 @@ func TestFlowChecks(t *testing.T) {
 	if _, ok := b.env.Store.Authenticate(next["access_token"].(string)); ok {
 		t.Error("the grant outlives a replayed refresh token")
 	}
-	if !strings.Contains(strings.Join(b.env.Bot.Texts, "\n"), "A used refresh token of agent test-client") {
+	if !strings.Contains(strings.Join(b.env.Bot.Texts, "\n"), "Sign-in of agent test-client") {
 		t.Errorf("the chat was not told of the replay: %v", b.env.Bot.Texts)
 	}
 

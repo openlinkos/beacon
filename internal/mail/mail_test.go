@@ -270,7 +270,7 @@ func TestQueueRetriesAndKeepsNoSecret(t *testing.T) {
 	if from, _ := netmail.ParseAddress(p.header.Get("From")); from == nil || from.Name != "Beacon Example" {
 		t.Errorf("the sender is named after the Beacon: %q", p.header.Get("From"))
 	}
-	for _, want := range []string{"Alice (alice) invites you to join Beacon Example at https://beacon.example.com as On call.", url,
+	for _, want := range []string{"Alice (alice) invites you to join Beacon Example at https://beacon.example.com as User.", url,
 		"until 2026-12-04 17:00 (UTC+08:00)", note} {
 		if !strings.Contains(p.text, want) {
 			t.Errorf("the text lacks %q:\n%s", want, p.text)
@@ -329,11 +329,11 @@ func TestNoticesGoOnlyToConfirmedAddresses(t *testing.T) {
 	}
 	p := parse(t, msgs[0].Data)
 	// in Bob's language
-	if got, want := decode(t, p.header.Get("Subject")), i18n.T(i18n.ZH, "A passkey or security key was added to your account on %s", "Beacon Example"); got != want {
+	if got, want := decode(t, p.header.Get("Subject")), i18n.T(i18n.ZH, "A passkey was added to your account on %s", "Beacon Example"); got != want {
 		t.Errorf("subject in Chinese: %q, want %q", got, want)
 	}
 	for _, want := range []string{
-		i18n.T(i18n.ZH, "A passkey or security key named %s was added to your account %s on %s.", "YubiKey <5>", "bob", "Beacon Example"),
+		i18n.T(i18n.ZH, "A passkey named %s was added to your account %s on %s.", "YubiKey <5>", "bob", "Beacon Example"),
 		i18n.T(i18n.ZH, "If you did not add it, remove it on My account, change your password, and tell an owner."),
 		"2026-12-03 17:00 (UTC+08:00)", "203.0.113.7", "Chrome · macOS",
 	} {
@@ -465,10 +465,10 @@ func TestSendTest(t *testing.T) {
 		t.Fatal("the test was not sent")
 	}
 	p := parse(t, msgs[0].Data)
-	if decode(t, p.header.Get("Subject")) != "Test email from Beacon Example" || !strings.Contains(p.text, "alice sent it from Settings › Email.") {
+	if decode(t, p.header.Get("Subject")) != "Test email from Beacon Example" || !strings.Contains(p.text, "alice sent it from System settings › Email.") {
 		t.Errorf("the test message: %q\n%s", p.header.Get("Subject"), p.text)
 	}
-	// a server that cannot be reached is said plainly, and kept for Settings › Email
+	// a server that cannot be reached is said plainly, and kept for System settings › Email
 	f.m.Configure(Settings{Server: Server{Host: "127.0.0.1", Port: 1, Security: None}, From: "beacon@example.com", PublicURL: "https://beacon.example.com"})
 	err := f.m.SendTest(context.Background(), "alice@example.com", "alice", i18n.EN)
 	if err == nil || err.Error() != "cannot connect to the mail server" {
