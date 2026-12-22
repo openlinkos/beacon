@@ -1,6 +1,6 @@
 # The try environment
 
-Beacon's whole loop on one machine, in Docker, without a domain or a certificate: Beacon, VictoriaMetrics, vmalert, one probe location and a demo machine (Alpine with sshd and a small web server), all published on the loopback interface. [docs/guide/quickstart.md](../../docs/guide/quickstart.md) walks through it in ten minutes: break the demo service, watch the alert, let an agent or person repair it through the SSH channel, replay what happened.
+Beacon, VictoriaMetrics, vmalert, one probe location and a demo machine in Docker, on the loopback interface, without a domain or a certificate. [docs/guide/quickstart.md](../../docs/guide/quickstart.md) walks through it.
 
 ```bash
 sh up.sh
@@ -10,7 +10,7 @@ sh up.sh
 
 | Path | What |
 | --- | --- |
-| `compose.yaml`, `.env` | The five containers, on 127.0.0.1: 17001 (the console, REST API, MCP), 17002 (the SSH channel), 18080 (the demo service) |
+| `compose.yaml`, `.env` | The five containers, on 127.0.0.1: 17001 (the console, REST API, MCP), 17002 (SSH), 18080 (the demo service) |
 | System settings (`/workspace/settings`) | Runtime settings stored in Beacon's database and editable in the console |
 | `catalog/`, `monitors/` | The one location and the demo service's monitor, checked every 20 seconds; imported on the first start. Beacon judges it itself |
 | `rules/`, `rules/tests/` | The rules with the shortened waits: the probe location gone quiet, and the Watchdog (`vmalert-tool unittest --disableAlertgroupLabel --files 'deploy/try/rules/tests/*.yml'`) |

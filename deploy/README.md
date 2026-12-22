@@ -22,7 +22,7 @@ sudo ./install.sh        # asks for the two names and the address; or sudo env S
 | Path | What |
 | --- | --- |
 | `compose.yaml`, `.env` | The four containers, pinned versions; Beacon's version and the host names |
-| System settings (`/workspace/settings`, `/api/v1/settings`), notification channels (`/api/v1/notification-channels`) | All runtime settings, escalation policies, Agent wake hooks and the channels alerts go to, stored encrypted in Beacon's database and hot-reloaded on save |
+| Settings in the console (`/api/v1/settings`), notification channels (`/api/v1/notification-channels`) | All runtime settings, escalation policies, healing rules and the channels alerts go to, stored encrypted in Beacon's database and hot-reloaded on save |
 | `catalog/` | Starter probe locations, expiring resources ([docs/guide/heartbeats.md](../docs/guide/heartbeats.md)) and the public status page ([docs/guide/status-pages.md](../docs/guide/status-pages.md)); imported into Beacon's database on the first install |
 | `monitors/` | The starter monitors (`monitors.yaml`: Beacon itself, the drill and a service of yours to replace, with commented examples of other types; [docs/guide/monitoring.md](../docs/guide/monitoring.md)); imported likewise. Beacon judges them itself |
 | `rules/`, `rules/tests/` | vmalert's rules for what only the metrics show (a probe location gone quiet, resources about to expire, CDN rotations, the pipeline itself) and their unit tests (`vmalert-tool unittest --disableAlertgroupLabel --files 'rules/tests/*.yml'`) |
@@ -36,4 +36,4 @@ Everyday commands run inside the Beacon container: `docker exec beacon beacon to
 
 Runtime settings, secrets, the catalogue and the monitors all live in Beacon's database and are changed through the console, REST API, MCP or `beacon config`; the files in `catalog/` and `monitors/` are for `config import` and `config export` if you choose to export snapshots to git. An import still reads `targets/` and heartbeats from before monitors, and turns them into monitors.
 
-`smoke.sh` rehearses all of this on a disposable runner (the `deploy` workflow): a fresh installation, the drill through Beacon's own judgement to a signed agent wake, recovery, sessions, page links, the vault, a cold backup and restore, and a handover between two people. With `BEACON_SMOKE_FROM_CHECKOUT=1` it builds the pinned version from the checkout instead of pulling it, until that release is published.
+`smoke.sh` rehearses all of this on a disposable runner (the `deploy` workflow): a fresh installation, the drill through Beacon's own judgement to a signed HTTP callback, recovery, sessions, page links, the vault, a cold backup and restore, and one person taking an alert over from another. With `BEACON_SMOKE_FROM_CHECKOUT=1` it builds the pinned version from the checkout instead of pulling it, until that release is published.

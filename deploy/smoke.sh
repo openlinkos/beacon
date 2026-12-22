@@ -233,7 +233,7 @@ printf '::add-mask::%s\n' "$hook_secret_val"
   > "$work/oncall.log" 2>&1 &
 oncall_pid=$!
 hook_health() { docker compose exec -T caddy wget -q -O /dev/null "http://$host:22301/healthz"; }
-wait_for 'Beacon network can reach the private on-call harness' 15 hook_health
+wait_for 'Beacon network can reach the private alert receiver' 15 hook_health
 if curl -fsS --noproxy '*' --max-time 2 "http://$host:22301/healthz" >/dev/null 2>&1; then
   echo 'The private hook accepted a connection outside the Beacon bridge.' >&2
   exit 1
@@ -241,15 +241,15 @@ fi
 hook_rejection=$(docker compose exec -T caddy wget -S -O /dev/null \
   --header 'X-Beacon-Signature: sha256=00' --post-data '{}' "http://$host:22301/beacon" 2>&1 || true)
 if [[ $(sed -n 's/^ *HTTP\/[0-9.]* \([0-9]*\).*/\1/p' <<< "$hook_rejection" | tail -1) != 401 ]]; then
-  printf 'Expected the private on-call harness to reject a bad signature with HTTP 401.\n%s\n' "$hook_rejection" >&2
+  printf 'Expected the private alert receiver to reject a bad signature with HTTP 401.\n%s\n' "$hook_rejection" >&2
   exit 1
 fi
 test ! -e "$work/hook.json"
-printf 'Private on-call harness rejected a bad signature from the Beacon network (HTTP 401).\n'
+printf 'The private alert receiver rejected a bad signature from the Beacon network (HTTP 401).\n'
 hook_secrets_json=$(jq -nc --arg s "$hook_secret_val" '{agent_secrets: {"smoke-oncall": {secret: $s}}}')
 update_settings ".credentials.allowed_hosts = [\"127.0.0.1:1\"] | .agents = [{name: \"smoke-oncall\", kind: \"webhook\", severities: [\"critical\"], service: \"drill\", url: \"http://$host:22301/beacon\", reporter: \"token:$reporter_name\"}]" "$hook_secrets_json"
 centre_health() { curl -fsS "$status_url/healthz" >/dev/null; }
-wait_for 'Reference centre is ready with its on-call hook' 45 centre_health
+wait_for 'Reference centre is ready with its healing rule' 45 centre_health
 test "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $reporter_token" "$status_url/api/v1/alerts")" = 403
 
 # The one-time setup link opens the console's setup page, which makes the owner through REST and signs them in.
@@ -404,7 +404,7 @@ hook_firing() {
 }
 wait_for 'Signed drill alert started the Agent fixture' "$((drill_started + 300 - SECONDS))" hook_firing
 (( SECONDS <= drill_started + 300 ))
-printf 'The on-call harness started the Agent fixture %ss after the injected failure\n' "$((SECONDS - drill_started))"
+printf 'The alert receiver started the Agent fixture %ss after the injected failure\n' "$((SECONDS - drill_started))"
 
 # The episode the hook named, open now and kept after it resolves and after a cold restore: REST and MCP.
 retained_started_episode() {
