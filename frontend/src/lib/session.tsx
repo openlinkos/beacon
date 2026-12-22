@@ -61,5 +61,19 @@ export function useCan(scope?: string): boolean {
 
 // roleName says a role in the console's words.
 export function roleName(t: (s: string) => string, role?: string): string {
-  return ({ viewer: t('Viewer'), oncall: t('On call'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[role ?? ''] ?? (role || '')
+  return ({ viewer: t('Viewer'), oncall: t('User'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[role ?? ''] ?? (role || '')
+}
+
+const tabOf = 'beacon.tab-of'
+
+// keepTab holds what a browser tab keeps for itself (the generator's history) to one person: whoever signs
+// in after them in the same tab finds nothing. Without a name, nobody is signed in any more.
+export function keepTab(name = '') {
+  try {
+    if (sessionStorage.getItem(tabOf) === name) return
+    sessionStorage.clear()
+    if (name) sessionStorage.setItem(tabOf, name)
+  } catch {
+    // no storage, nothing kept
+  }
 }

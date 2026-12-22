@@ -6,6 +6,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
+import { addShell } from '../lib/panels'
 import { terminalFonts } from '../lib/terminal-prefs'
 import type { TerminalFont, TerminalTheme } from '../lib/terminal-prefs'
 import { useThemeVersion } from '../lib/theme-version'
@@ -65,8 +66,8 @@ function openWithAdoptedStyles(open: () => void): () => void {
 }
 
 const darkPalette = {
-  black: '#1e293b', red: '#f87171', green: '#34d399', yellow: '#fbbf24', blue: '#60a5fa', magenta: '#c084fc', cyan: '#22d3ee', white: '#e2e8f0',
-  brightBlack: '#64748b', brightRed: '#fca5a5', brightGreen: '#6ee7b7', brightYellow: '#fde68a', brightBlue: '#93c5fd', brightMagenta: '#d8b4fe', brightCyan: '#67e8f9', brightWhite: '#f8fafc',
+  black: '#2c2e32', red: '#f0795b', green: '#7fcfa6', yellow: '#e3bd74', blue: '#8fb8e8', magenta: '#c9a2e6', cyan: '#82cbd2', white: '#d6d7da',
+  brightBlack: '#7d8086', brightRed: '#ff9b80', brightGreen: '#a5e3c3', brightYellow: '#f2d598', brightBlue: '#b3d1f5', brightMagenta: '#dfc1f5', brightCyan: '#a8e0e6', brightWhite: '#edeef0',
 }
 const lightPalette = {
   black: '#0f172a', red: '#b91c1c', green: '#047857', yellow: '#a16207', blue: '#1d4ed8', magenta: '#7e22ce', cyan: '#0e7490', white: '#cbd5e1',
@@ -81,7 +82,7 @@ const solarized = {
 
 // The themes a person may choose instead of following the console's.
 const fixedThemes: Record<Exclude<TerminalTheme, ''>, ITheme> = {
-  'dark': { ...darkPalette, background: '#0f172a', foreground: '#e2e8f0', cursor: '#60a5fa', cursorAccent: '#0f172a', selectionBackground: 'rgba(96, 165, 250, 0.35)' },
+  'dark': { ...darkPalette, background: '#0c0d0f', foreground: '#d6d7da', cursor: '#edeef0', cursorAccent: '#0c0d0f', selectionBackground: 'rgba(237, 238, 240, 0.2)' },
   'light': { ...lightPalette, background: '#ffffff', foreground: '#0f172a', cursor: '#2563eb', cursorAccent: '#ffffff', selectionBackground: 'rgba(37, 99, 235, 0.22)' },
   'solarized-dark': { ...solarized, background: '#002b36', foreground: '#839496', cursor: '#93a1a1', cursorAccent: '#002b36', selectionBackground: 'rgba(147, 161, 161, 0.3)' },
   'solarized-light': { ...solarized, background: '#fdf6e3', foreground: '#657b83', cursor: '#586e75', cursorAccent: '#fdf6e3', selectionBackground: 'rgba(88, 110, 117, 0.25)' },
@@ -97,7 +98,7 @@ function themeFor(mode: 'light' | 'dark', chosen?: TerminalTheme): ITheme {
   const css = getComputedStyle(document.documentElement)
   const v = (name: string) => css.getPropertyValue(name).trim()
   if (mode === 'dark') {
-    return { ...darkPalette, background: v('--code-bg'), foreground: v('--code-ink'), cursor: v('--accent'), cursorAccent: v('--code-bg'), selectionBackground: 'rgba(96, 165, 250, 0.35)' }
+    return { ...darkPalette, background: v('--code-bg'), foreground: v('--ink'), cursor: v('--accent'), cursorAccent: v('--code-bg'), selectionBackground: 'rgba(96, 165, 250, 0.35)' }
   }
   return { ...lightPalette, background: v('--surface'), foreground: v('--ink'), cursor: v('--accent'), cursorAccent: v('--surface'), selectionBackground: 'rgba(37, 99, 235, 0.22)' }
 }
@@ -112,7 +113,7 @@ type Server = {
 type Followed = {
   type?: string; data?: string; cols?: number; rows?: number; code?: string; error?: string
   participants?: TerminalPerson[]; you?: TerminalPerson
-  session?: { machine: string; account?: string; agent: string; principal?: string }
+  session?: { machine: string; account?: string; agent: string; principal?: string; pty?: boolean }
 }
 
 // A monospace stack with CJK monospace fallbacks, so that Chinese cells keep their width.
@@ -163,6 +164,8 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
   const channels = useRef(false) // the socket speaks Kubernetes' channels (a shell in a pod)
   const events = useRef(onEvent)
   events.current = onEvent
+  const failure = useRef(failedText) // its words change with the language, which must not end a session
+  failure.current = failedText
   const inputs = useRef(onInput)
   inputs.current = onInput
   const copying = useRef(copyOnSelect)
@@ -273,7 +276,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
     if (!t) return
     t.options.fontSize = fontSize
     t.options.fontFamily = fontFor(fontFamily)
-    fitShown(fit.current, host.current)
+    if (!follows.current) fitShown(fit.current, host.current)
   }, [fontSize, fontFamily])
 
   // Watching a live session, or joining one someone shared: its output as it comes, at its size, from the
@@ -314,6 +317,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
       if (msg.type === 'header') {
         if (msg.cols && msg.rows) t.resize(msg.cols, msg.rows)
         const s = msg.session
+        t.options.convertEol = !!s && !s.pty // without a terminal on the machine, a line ends with a line feed alone
         state = {
           status: 'connected', sessionId: live, participants: msg.participants ?? [], you: msg.you,
           session: s ? { machine: s.machine, account: s.account, agent: s.agent, principal: s.principal } : undefined,
@@ -343,13 +347,13 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
         report({ ...state, status: 'closed' })
       } else if (msg.type === 'error') {
         failed = true
-        report({ status: 'error', sessionId: live, error: { text: failedText, code: msg.code, technical: msg.error } })
+        report({ status: 'error', sessionId: live, error: { text: failure.current, code: msg.code, technical: msg.error } })
       }
     }
     ws.onerror = () => {
       if (!opened && !failed) {
         failed = true
-        report({ status: 'error', error: { text: failedText } })
+        report({ status: 'error', error: { text: failure.current } })
       }
     }
     ws.onclose = () => {
@@ -363,7 +367,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
       ws.close()
       if (socket.current === ws) socket.current = null
     }
-  }, [watch, joinSession, joinShare, joinCode, csrf, connectKey, failedText])
+  }, [watch, joinSession, joinShare, joinCode, csrf, connectKey])
 
   // A shell in a pod: one exec per pod, container, command and connectKey, recorded by Beacon's proxy.
   const podKey = pod ? JSON.stringify(pod) : ''
@@ -391,8 +395,10 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
     let opened = false
     let failed = false
     let exit: number | undefined
+    let ended = () => {}
     ws.onopen = () => {
       opened = true
+      ended = addShell()
       ws.send(kubeFrame(chanResize, encoder.encode(JSON.stringify({ Width: t.cols, Height: t.rows }))))
       report({ status: 'connected' })
       t.focus()
@@ -420,15 +426,17 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
     ws.onerror = () => {
       if (!opened && !failed) {
         failed = true
-        report({ status: 'error', error: { text: failedText } })
+        report({ status: 'error', error: { text: failure.current } })
       }
     }
     ws.onclose = () => {
+      ended()
       readOnly.current = true
       t.options.disableStdin = true
       if (!failed) report({ status: 'closed', exit })
     }
     return () => {
+      ended()
       ws.onclose = null
       ws.onerror = null
       ws.close()
@@ -436,7 +444,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
       channels.current = false
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [podKey, watch, joinSession, csrf, connectKey, failedText])
+  }, [podKey, watch, joinSession, csrf, connectKey])
 
   // One connection per machine, account and connectKey.
   useEffect(() => {
@@ -459,6 +467,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
     let ready: TerminalEvent = { status: 'connected' } // as it was when ready, for who joined to change
     let people: TerminalPerson[] | undefined
     const now = (): TerminalEvent => ({ ...ready, participants: people })
+    let ended = () => {}
     ws.onopen = () => { opened = true }
     ws.onmessage = event => {
       if (event.data instanceof ArrayBuffer) {
@@ -473,6 +482,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
       }
       session = msg.sessionId ?? session
       if (msg.type === 'ready') {
+        ended = addShell()
         ready = { status: 'connected', sessionId: session, user: msg.user }
         report(now())
         t.focus()
@@ -481,7 +491,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
         report(now())
       } else if (msg.type === 'error') {
         failed = true
-        report({ status: 'error', sessionId: session, error: { text: msg.message || failedText, code: msg.code, technical: msg.error } })
+        report({ status: 'error', sessionId: session, error: { text: msg.message || failure.current, code: msg.code, technical: msg.error } })
       } else if (msg.type === 'exit') {
         report({ status: 'closed', sessionId: session })
       }
@@ -490,19 +500,21 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
       // Refused before it opened (signed out, or no permission): say so rather than show a blank screen.
       if (!opened && !failed) {
         failed = true
-        report({ status: 'error', error: { text: failedText } })
+        report({ status: 'error', error: { text: failure.current } })
       }
     }
     ws.onclose = () => {
+      ended()
       if (!failed) report({ status: 'closed', sessionId: session })
     }
     return () => {
+      ended()
       ws.onclose = null
       ws.onerror = null
       ws.close()
       if (socket.current === ws) socket.current = null
     }
-  }, [machine, podKey, watch, joinSession, csrf, account, connectKey, failedText])
+  }, [machine, podKey, watch, joinSession, csrf, account, connectKey])
 
   return (
     <div className="terminal-frame" ref={frame}>

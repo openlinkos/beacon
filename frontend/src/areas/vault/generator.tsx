@@ -3,13 +3,14 @@
 // Bitwarden's), the forwarding services' API tokens, and the history of what was generated, which stays
 // in this browser tab.
 import { useEffect, useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { Field, Modal, SecretInput, Tag, copyText, toast } from '../../ui'
-import { ColouredPassword, defaultUsernameOptions, generateUsername, historyLength, rememberGenerated, usePassword, usernameKinds, useGeneratorHistory } from './shared'
-import type { Forwarder, GeneratedKind, UsernameOptions, VaultPreferences } from './shared'
+import { leave } from '../../lib/panels'
+import { Card, DataTable, Dialog, EmptyState, Field, Fold, Mark, SecretInput, copyText, toast } from '../../ui'
+import { FirstClick, StatePill, ColouredPassword, defaultUsernameOptions, generateUsername, rememberGenerated, strengthOf, usePassword, usernameKinds, useGeneratorHistory } from './shared'
+import type { Forwarder, GeneratedEntry, GeneratedKind, UsernameOptions, VaultPreferences } from './shared'
 
 const optionsKey = 'beacon.vault.username-options'
 
@@ -80,13 +81,12 @@ export function UsernameOptionsForm({ o, onChange, idPrefix = 'gen', forwarders,
   forwarders?: Forwarder[]; website?: string; onWebsite?: (v: string) => void; onCreate?: () => void; creating?: boolean
 }) {
   const { t } = useI18n()
-  const kind = usernameKinds.find(k => k.kind === o.kind) ?? usernameKinds[0]
   const own = useResource<VaultPreferences>(forwarders || o.kind !== 'forwarded' ? null : '/vault/preferences')
   const services = forwarders ?? own.data?.forwarders ?? []
   const chosen = services.find(f => f.service === o.forwarder)
   return (
     <div className="vault-generator-options">
-      <Field label={t('Type')} htmlFor={idPrefix + '-username-kind'} help={t(kind.help)}>
+      <Field label={t('Type')} htmlFor={idPrefix + '-username-kind'}>
         <select id={idPrefix + '-username-kind'} value={o.kind} onChange={e => onChange({ ...o, kind: e.target.value as UsernameOptions['kind'] })}>
           {usernameKinds.map(k => <option key={k.kind} value={k.kind}>{t(k.label)}</option>)}
         </select>
@@ -112,14 +112,14 @@ export function UsernameOptionsForm({ o, onChange, idPrefix = 'gen', forwarders,
       {o.kind === 'forwarded' && (
         <>
           <Field label={t('Service')} htmlFor={idPrefix + '-username-forwarder'}
-            help={chosen && !chosen.token_set ? t('No API token is saved for {name} yet: save one under Forwarding services on the Generator page.', { name: chosen.name }) : undefined}>
+            help={chosen && !chosen.token_set ? t('Save a token for {name} on the Generator page first', { name: chosen.name }) : undefined}>
             <select id={idPrefix + '-username-forwarder'} value={o.forwarder} onChange={e => onChange({ ...o, forwarder: e.target.value })}>
               <option value="">{t('Choose a service')}</option>
               {services.map(f => <option key={f.service} value={f.service}>{f.token_set ? f.name : t('{name} (no token)', { name: f.name })}</option>)}
             </select>
           </Field>
           {onWebsite && (
-            <Field label={t('Website')} htmlFor={idPrefix + '-username-website'} help={t('The site the alias is for, written in its description at the service.')}>
+            <Field label={t('Website')} htmlFor={idPrefix + '-username-website'}>
               <input id={idPrefix + '-username-website'} spellCheck={false} placeholder="https://example.com" value={website ?? ''} onChange={e => onWebsite(e.target.value)} />
             </Field>
           )}
@@ -136,76 +136,85 @@ export function UsernameOptionsForm({ o, onChange, idPrefix = 'gen', forwarders,
   )
 }
 
-// ForwarderSettings saves the person's API tokens for the email forwarding services in their vault
-// preferences. Beacon keeps each sealed and never shows it again, only whether one is saved.
+// Strength is how hard what was made is to guess: a line filled as far as its bits reach, and a word under it, with
+// what can be done beside them. A username has none, only the line.
+export function Strength({ bits, children }: { bits?: number; children: ReactNode }) {
+  const { t } = useI18n()
+  const words = bits === undefined ? null : strengthOf(bits)
+  return (
+    <div className="vault-strength" data-tone={words?.tone}>
+      <i aria-hidden="true"><b style={{ width: Math.min(100, Math.round((bits ?? 0) / 1.28)) + '%' }} /></i>
+      {words && <><span className={'pill-status ' + words.tone}>{t(words.label)}</span><small>{t('{bits} bits', { bits: bits! })}</small></>}
+      <span className="vault-strength-end">{children}</span>
+    </div>
+  )
+}
+
+// ForwarderSettings lists the email forwarding services; a row opens the dialog that saves the person's API token
+// for it in their vault preferences. Beacon keeps each sealed and never shows it again, only whether one is saved.
 export function ForwarderSettings({ preferences }: { preferences: ReturnType<typeof useResource<VaultPreferences>> }) {
   const { t } = useI18n()
-  const [editing, setEditing] = useState<string | null>(null)
+  const [editing, setEditing] = useState<Forwarder | null>(null)
+  return (
+    <>
+      <h2>{t('Forwarding services')}</h2>
+      <DataTable label={t('Forwarding services')} rows={preferences.data?.forwarders} loading={preferences.loading} error={preferences.error && errorText(preferences.error)}
+        rowKey={f => f.service} search={false} pageSize={0} onRowClick={setEditing}
+        columns={[
+          { key: 'name', header: t('Service'), primary: true, render: f => <span className="vault-name"><Mark icon="mail" size="sm" quiet /><span className="vault-name-text"><strong>{f.name}</strong>{f.domain && <small>{f.domain}</small>}</span></span> },
+          { key: 'token_set', header: t('API token'), value: f => (f.token_set ? 0 : 1), render: f => <StatePill tone={f.token_set ? 'success' : 'neutral'}>{f.token_set ? t('Token saved') : t('No token')}</StatePill> },
+        ]} />
+      {editing && <ForwarderDialog key={editing.service} service={editing} onClose={() => setEditing(null)} onSaved={p => { preferences.setData(p); setEditing(null) }} />}
+    </>
+  )
+}
+
+function ForwarderDialog({ service: f, onClose, onSaved }: { service: Forwarder; onClose: () => void; onSaved: (p: VaultPreferences) => void }) {
+  const { t } = useI18n()
   const [token, setToken] = useState('')
-  const [domain, setDomain] = useState('')
+  const [domain, setDomain] = useState(f.domain ?? '')
+  const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
   const [unlock, passwordDialog] = usePassword()
-  const list = preferences.data?.forwarders ?? []
 
-  async function save(service: string, body: { token: string; domain?: string } | null, e?: FormEvent) {
-    e?.preventDefault()
+  async function save(body: { token: string; domain?: string } | null) {
     setBusy(true)
+    setProblem('')
     try {
-      const out = await unlock(() => api.patch<VaultPreferences>('/vault/preferences', { forwarders: { [service]: body } }))
-      if (out) {
-        preferences.setData(out)
-        setEditing(null)
-        setToken('')
-        toast(body ? t('API token saved') : t('API token removed'))
-      }
+      const out = await unlock(() => api.patch<VaultPreferences>('/vault/preferences', { forwarders: { [f.service]: body } }))
+      if (!out) return setBusy(false)
+      toast(body ? t('API token saved') : t('API token removed'))
+      onSaved(out)
     } catch (err) {
-      toast(errorText(err), 'danger')
-    } finally {
-      setBusy(false)
+      setBusy(false) // not after a success: the form stays shut until it is gone
+      setProblem(errorText(err))
     }
   }
+  const submit = (e: FormEvent) => { e.preventDefault(); void save({ token: token.trim(), ...(f.needs_domain ? { domain: domain.trim() } : {}) }) }
 
   return (
-    <section className="panel panel-pad vault-forwarders">
-      <h2>{t('Forwarding services')}</h2>
-      <p className="muted-text">{t('Your API token for each service, kept sealed in your vault preferences. Beacon\'s server uses it only to ask the service for a new alias, and never shows it again.')}</p>
-      {preferences.error && <p className="operation-error">{errorText(preferences.error)}</p>}
-      <ul className="vault-forwarder-list">
-        {list.map(f => (
-          <li key={f.service}>
-            <div className="vault-forwarder-head">
-              <strong>{f.name}</strong>
-              {f.token_set ? <Tag name={t('Token saved')} value={f.domain} /> : <span className="muted-text">{t('No token')}</span>}
-              <span className="vault-domain-actions">
-                <button type="button" className="button btn-sm" disabled={busy} onClick={() => { setEditing(f.service); setToken(''); setDomain(f.domain ?? '') }}>
-                  {f.token_set ? t('Replace') : t('Add a token')}
-                </button>
-                {f.token_set && <button type="button" className="button btn-sm" disabled={busy} onClick={() => void save(f.service, null)}>{t('Remove')}</button>}
-              </span>
-            </div>
-            {editing === f.service && (
-              <form className="ws-form" onSubmit={e => void save(f.service, { token: token.trim(), ...(f.needs_domain ? { domain: domain.trim() } : {}) }, e)}>
-                <div className="form-row">
-                  <Field label={t('API token')} htmlFor={'fwd-token-' + f.service}>
-                    <SecretInput id={'fwd-token-' + f.service} value={token} onChange={setToken} />
-                  </Field>
-                  {f.needs_domain && (
-                    <Field label={t('Domain')} htmlFor={'fwd-domain-' + f.service} help={t('The domain the service makes your addresses at.')}>
-                      <input id={'fwd-domain-' + f.service} spellCheck={false} placeholder="example.com" value={domain} onChange={e => setDomain(e.target.value)} />
-                    </Field>
-                  )}
-                </div>
-                <div className="form-actions">
-                  <button type="button" className="button" onClick={() => setEditing(null)}>{t('Cancel')}</button>
-                  <button type="submit" className="button primary" disabled={busy || !token.trim() || (!!f.needs_domain && !domain.trim())}>{t('Save')}</button>
-                </div>
-              </form>
-            )}
-          </li>
-        ))}
-      </ul>
+    <Dialog title={f.name} onClose={onClose}
+      footer={(
+        <>
+          {f.token_set && <button type="button" className="button danger dialog-foot-start" disabled={busy} onClick={() => void save(null)}>{t('Remove token')}</button>}
+          <button type="button" className="button" disabled={busy} onClick={() => leave(onClose)}>{t('Cancel')}</button>
+          <button type="submit" form="vault-forwarder-form" className="button primary" disabled={busy || !token.trim() || (!!f.needs_domain && !domain.trim())}>{t('Save')}</button>
+        </>
+      )}>
+      <FirstClick />
+      <form id="vault-forwarder-form" className="ws-form" onSubmit={submit}>
+        <Field label={f.token_set ? t('New API token') : t('API token')} htmlFor="fwd-token">
+          <SecretInput id="fwd-token" value={token} onChange={setToken} />
+        </Field>
+        {f.needs_domain && (
+          <Field label={t('Domain')} htmlFor="fwd-domain">
+            <input id="fwd-domain" spellCheck={false} placeholder="example.com" value={domain} onChange={e => setDomain(e.target.value)} />
+          </Field>
+        )}
+        {problem && <p className="operation-error" role="alert">{problem}</p>}
+      </form>
       {passwordDialog}
-    </section>
+    </Dialog>
   )
 }
 
@@ -217,78 +226,54 @@ export function UsernameGeneratorInline({ onUse, website = '' }: { onUse: (value
   const { out, problem, again, busy } = useUsername(o, website)
   return (
     <div className="vault-generator-inline">
-      <div className="vault-generated">
-        <span className="mono">{out?.value ?? (problem || (o.kind === 'forwarded' ? t('Create an alias: each one is made at your service.') : t('Fill in the options below.')))}</span>
-        <button type="button" className="icon-button" aria-label={t('Generate again')} title={t('Generate again')} disabled={busy} onClick={again}>
+      <output className="vault-result" data-empty={out ? undefined : 'true'}>{out?.value ?? (problem || (o.kind === 'forwarded' ? t('No alias yet') : t('Fill in the options below.')))}</output>
+      <Strength>
+        <button type="button" className="button btn-sm icon-only" aria-label={t('Generate again')} title={t('Generate again')} disabled={busy} onClick={again}>
           <Icon name="refresh-cw" size="xs" />
         </button>
-      </div>
-      <UsernameOptionsForm o={o} onChange={setO} idPrefix="inline" onCreate={again} creating={busy} />
-      <div className="vault-generated-foot">
-        <HistoryButton />
-        <button type="button" className="button primary btn-sm" disabled={!out}
+        <button type="button" className="button btn-sm" disabled={!out}
           onClick={() => { if (out) { rememberGenerated(out.value, 'username'); onUse(out.value) } }}>{t('Use this username')}</button>
-      </div>
+      </Strength>
+      <UsernameOptionsForm o={o} onChange={setO} idPrefix="inline" onCreate={again} creating={busy} />
+      <GeneratorHistory />
     </div>
   )
 }
 
 const kindLabels: Record<GeneratedKind, string> = { password: msg('Password'), passphrase: msg('Passphrase'), username: msg('Username') }
 
-// GeneratorHistory lists what was copied or used from the generator in this tab, newest first.
-export function GeneratorHistory({ bare = false }: { bare?: boolean }) {
+// HistoryList is what was copied or used from the generator in this tab, newest first.
+function HistoryList({ list }: { list: GeneratedEntry[] }) {
   const { t, format } = useI18n()
-  const [list, clear] = useGeneratorHistory()
-  const body = (
-    <>
-      <p className="muted-text">{t('The last {count} values you copied or used, kept only in this browser tab and never sent to Beacon. Closing the tab clears them.', { count: historyLength })}</p>
-      {list.length === 0
-        ? <p className="muted-text vault-history-empty">{t('Nothing copied or used yet.')}</p>
-        : (
-          <ul className="vault-generated-history">
-            {list.map(x => (
-              <li key={x.at + x.value}>
-                <span className="mono">{x.kind === 'username' ? x.value : <ColouredPassword value={x.value} />}</span>
-                <small className="muted-text">{t(kindLabels[x.kind])} · <time dateTime={x.at} title={format.dateTime(x.at)}>{format.relative(x.at)}</time></small>
-                <button type="button" className="icon-button" aria-label={t('Copy')} title={t('Copy')}
-                  onClick={() => void copyText(x.value, t('Copied; the clipboard clears in 30 seconds'), true)}>
-                  <Icon name="copy" size="xs" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      <div className="form-actions">
-        <button type="button" className="button btn-sm" disabled={list.length === 0} onClick={clear}>
-          <Icon name="trash" size="xs" /><span>{t('Clear history')}</span>
-        </button>
-      </div>
-    </>
-  )
-  if (bare) return body
   return (
-    <section className="panel panel-pad vault-generator-history" aria-label={t('Generator history')}>
-      <h2>{t('Generator history')}</h2>
-      {body}
-    </section>
+    <ul className="vault-generated-history">
+      {list.map(x => (
+        <li key={x.at + x.value}>
+          <span className="mono">{x.kind === 'username' ? x.value : <ColouredPassword value={x.value} />}</span>
+          <small className="muted-text">{t(kindLabels[x.kind])} · <time dateTime={x.at} title={format.dateTime(x.at)}>{format.relative(x.at)}</time></small>
+          <button type="button" className="icon-button" aria-label={t('Copy')} title={t('Copy')}
+            onClick={() => void copyText(x.value, t('Copied for 30 seconds'), true)}>
+            <Icon name="copy" size="xs" />
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
 
-// HistoryButton opens the generator's history from the item form.
-export function HistoryButton() {
+// GeneratorHistoryCard is the history on the Generator page, GeneratorHistory in the item's form.
+export function GeneratorHistoryCard() {
   const { t } = useI18n()
-  const [open, setOpen] = useState(false)
+  const [list, clear] = useGeneratorHistory()
   return (
-    <>
-      <button type="button" className="button btn-sm" onClick={() => setOpen(true)}>
-        <Icon name="history" size="xs" /><span>{t('History')}</span>
-      </button>
-      {open && (
-        <Modal open title={t('Generator history')} onClose={() => setOpen(false)}
-          footer={<button type="button" className="button" onClick={() => setOpen(false)}>{t('Close')}</button>}>
-          <GeneratorHistory bare />
-        </Modal>
-      )}
-    </>
+    <Card title={t('Generator history')} actions={list.length > 0 && <button type="button" className="button btn-sm" onClick={clear}>{t('Clear history')}</button>}>
+      {list.length === 0 ? <EmptyState icon="history" title={t('No history')} /> : <HistoryList list={list} />}
+    </Card>
   )
+}
+
+export function GeneratorHistory() {
+  const { t } = useI18n()
+  const [list] = useGeneratorHistory()
+  return list.length > 0 && <Fold title={t('Generator history')} count={list.length}><HistoryList list={list} /></Fold>
 }

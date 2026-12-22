@@ -1,0 +1,80 @@
+/* The terminals: the screen itself, wherever one is, and the terminals open on the machines' page. */
+
+.terminal-frame { position: relative; width: 100%; height: 100%; min-height: 0; }
+.terminal { width: 100%; height: 100%; min-height: 0; }
+.terminal .xterm { height: 100%; }
+.terminal .xterm-viewport { background: transparent !important; } /* its own style is on the element */
+
+/* what it has to say, over the screen */
+.terminal-banner { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: var(--danger-soft); color: var(--danger); font-size: 13px; }
+.terminal-banner.info { background: var(--surface-hover); color: var(--ink-2); }
+.terminal-banner.warning { background: var(--warning-soft); color: var(--warning); }
+.terminal-banner > .icon, .terminal-banner > code { flex: none; }
+.terminal-banner > code { margin-left: auto; white-space: nowrap; }
+.terminal-banner .button { margin-left: auto; }
+:is(.tab-body, .dialog-body) > .terminal-banner { flex: none; border-radius: var(--radius-md); }
+
+/* ---- the tabs: the list of machines, and a tab for each terminal */
+.terminal-tabs { position: relative; z-index: 9; flex: none; display: flex; align-items: center; gap: 4px; height: 54px; padding: 0 12px; }
+.terminal-tabs-row { display: flex; align-items: center; gap: 2px; min-width: 0; padding: 2px; overflow-x: auto; scrollbar-width: none; }
+.terminal-tab { flex: none; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 10px; border-radius: var(--radius-sm); color: var(--muted); font-size: 13px; white-space: nowrap; cursor: pointer; transition: background 140ms ease, color 140ms ease; }
+.terminal-tab:has(> .tab-close) { padding-right: 6px; }
+.terminal-tab:hover { color: var(--ink); }
+.terminal-tab[aria-selected='true'] { background: var(--surface-hover); color: var(--ink); }
+.terminal-tab small { color: var(--muted-2); font-size: 12px; }
+.tab-close { display: inline-flex; padding: 3px; border: 0; border-radius: 4px; background: none; color: var(--muted-2); cursor: pointer; }
+.tab-close:hover { background: var(--surface-hover); color: var(--ink); }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.dot.connected { background: var(--alive); }
+.dot.error { background: var(--ember); }
+.dot.connecting { background: var(--wait); }
+.terminal-new { position: relative; flex: none; }
+.terminal-pick { --grow: 0 0; top: calc(100% + 6px); left: 0; width: min(320px, calc(100vw - 32px)); }
+.terminal-pick[data-end] { --grow: 100% 0; right: 0; left: auto; }
+.terminal-pick .search-input-wrap { flex: none; width: 100%; }
+.terminal-pick ul { max-height: min(340px, 50vh); margin: 5px 0 0; padding: 0; overflow-y: auto; list-style: none; }
+.terminal-pick .menu-item > span { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; }
+.terminal-pick .menu-item > small { overflow: hidden; text-overflow: ellipsis; color: var(--muted-2); }
+.terminal-pick .menu-item[aria-selected='true'] { background: var(--surface-hover); color: var(--ink); }
+
+/* ---- a terminal and what is done with it: dark in either theme, so its tokens are the dark theme's */
+.terminals {
+  --tint: 0.96 0.006 264; --lift: 0.222 0.006 264; --surface: var(--screen); --surface-subtle: var(--screen); --canvas: var(--screen);
+  --surface-hover: oklch(var(--tint) / 0.055); --raised: oklch(var(--lift)); --border: oklch(var(--tint) / 0.09); --border-strong: oklch(var(--tint) / 0.17);
+  --ink: oklch(0.95 0.003 264); --ink-2: oklch(0.81 0.006 264); --muted: oklch(0.68 0.009 264); --muted-2: oklch(0.63 0.01 264);
+  --accent: var(--ink); --accent-ink: oklch(0.18 0.005 264); --accent-hover: oklch(1 0 0); --accent-soft: oklch(var(--tint) / 0.08);
+  --fill: oklch(0.94 0.003 264); --fill-ink: var(--accent-ink); --fill-hover: oklch(1 0 0);
+  --button: oklch(var(--tint) / 0.05); --button-hover: oklch(var(--tint) / 0.1); --field: oklch(var(--tint) / 0.035); --chip: oklch(var(--tint) / 0.1); --chip-shadow: none;
+  --success: oklch(0.79 0.13 155); --warning: oklch(0.83 0.125 80); --danger: oklch(0.74 0.16 26); --danger-soft: oklch(0.68 0.2 26 / 0.15); --info: oklch(0.78 0.1 256); --alive: oklch(0.75 0.155 155);
+  container: sheet / inline-size; display: flex; flex-direction: column; height: 100%; overflow: hidden;
+  color: var(--ink); color-scheme: dark; background: var(--surface);
+}
+.terminal-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; }
+.terminal-toolbar :is(.button, select) { background-color: transparent; color: var(--muted); }
+.terminal-toolbar :is(.button, select):hover { background-color: var(--surface-hover); color: var(--ink); }
+.terminal-toolbar .menu > .button.icon-only { width: 28px; min-height: 28px; }
+.terminal-toolbar select { height: 26px; min-height: 0; padding-block: 0; }
+.terminal-session { max-width: 13ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.toolbar-gap { flex: 1; }
+.toolbar-group { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.terminal-find input { width: 130px; height: 26px; min-height: 0; padding: 3px 8px; font-size: 12.5px; }
+.font-size { min-width: 2ch; font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: center; }
+@container sheet (max-width: 700px) {
+  .terminal-toolbar { position: relative; flex-wrap: nowrap; }
+  .toolbar-group.terminal-font, .terminal-session, .terminal-find { display: none; }
+}
+@container sheet (max-width: 440px) { .terminal-toolbar .button:has(> .icon) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+
+.terminal-stage { position: relative; flex: 1; min-height: 0; }
+.terminal-slot { position: absolute; inset: 6px 4px 8px 14px; }
+.terminal-slot[hidden] { display: none; }
+.terminal-slot.empty-pane { display: flex; align-items: center; justify-content: center; padding: 12px; text-align: center; }
+/* side by side: two tabs, the one in focus outlined */
+.split > .terminal-slot { padding: 6px 2px 6px 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.split > .terminal-slot.left { inset: 6px calc(50% + 3px) 8px 8px; }
+.split > .terminal-slot.right { inset: 6px 8px 8px calc(50% + 3px); }
+.split > .terminal-slot.focused { border-color: oklch(var(--tint) / 0.36); }
+@media (max-width: 900px) {
+  .split > .terminal-slot.left { inset: 6px 6px calc(50% + 3px) 6px; }
+  .split > .terminal-slot.right { inset: calc(50% + 3px) 6px 6px 6px; }
+}

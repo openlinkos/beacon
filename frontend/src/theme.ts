@@ -1,9 +1,11 @@
 import { useSyncExternalStore } from 'react'
+import { move } from './lib/motion'
 
 export type ThemeMode = 'system' | 'light' | 'dark'
 
 const storageKey = 'beacon-theme'
 const themeEvent = 'beacon-theme-change'
+const system = matchMedia('(prefers-color-scheme: dark)')
 
 function readStored(): ThemeMode {
   try {
@@ -17,11 +19,7 @@ function readStored(): ThemeMode {
 
 function applyTheme(mode: ThemeMode) {
   const root = document.documentElement
-  if (mode === 'system') {
-    delete root.dataset.theme
-  } else {
-    root.dataset.theme = mode
-  }
+  root.dataset.theme = mode === 'system' ? (system.matches ? 'dark' : 'light') : mode
 }
 
 export function setTheme(mode: ThemeMode) {
@@ -30,8 +28,10 @@ export function setTheme(mode: ThemeMode) {
   } catch {
     // Ignore storage errors.
   }
-  applyTheme(mode)
-  dispatchEvent(new Event(themeEvent))
+  move('theme', () => {
+    applyTheme(mode)
+    dispatchEvent(new Event(themeEvent))
+  })
 }
 
 function subscribe(callback: () => void) {
@@ -50,3 +50,4 @@ export function useTheme(): [ThemeMode, (mode: ThemeMode) => void] {
 
 // Apply stored preference immediately at module load to avoid flash on navigation.
 applyTheme(readStored())
+system.addEventListener('change', () => applyTheme(readStored()))

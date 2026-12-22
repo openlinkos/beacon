@@ -117,6 +117,7 @@ export const kinds: Kind[] = [
   { id: 'secrets', label: msg('Secrets'), kind: 'Secret', api: '/api/v1', namespaced: true, group: 'configuration', icon: 'key-round' },
 ]
 
+// The groups of kinds, each with the colour its objects' pages have.
 export const kindGroups: { id: Kind['group']; label: string }[] = [
   { id: 'cluster', label: msg('Cluster') },
   { id: 'workloads', label: msg('Workloads') },
@@ -232,4 +233,18 @@ export function containersOf(pod: KubeObject): { name: string; image?: string; i
 export function stateOf(s?: ContainerStatus): string {
   const [state, detail] = Object.entries(s?.state ?? {})[0] ?? []
   return state ? state + (detail?.reason ? ' · ' + detail.reason : '') : ''
+}
+
+// podState is how a pod is, in the word kubectl get shows: its phase, or why a container of it does not run.
+export function podState(pod: KubeObject): string {
+  type Statuses = { phase?: string; reason?: string; containerStatuses?: ContainerStatus[]; initContainerStatuses?: ContainerStatus[] }
+  const status = (pod.status ?? {}) as Statuses
+  if ((pod.metadata as { deletionTimestamp?: string }).deletionTimestamp) return 'Terminating'
+  const why = (s?: ContainerStatus) => s?.state?.waiting?.reason ?? s?.state?.terminated?.reason
+  const starting = status.initContainerStatuses?.find(s => !s.state?.running && s.state?.terminated?.exitCode !== 0 && why(s) && why(s) !== 'PodInitializing')
+  if (starting) return 'Init:' + why(starting)
+  const containers = status.containerStatuses ?? []
+  const stopped = containers.map(why).find(Boolean)
+  if (stopped && !(stopped === 'Completed' && containers.some(s => s.state?.running))) return stopped
+  return status.reason || status.phase || ''
 }

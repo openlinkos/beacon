@@ -1,19 +1,22 @@
 // Emergency access, as in Bitwarden: the people you trust to reach your personal vault when you
 // cannot, and the people who trust you. A contact accepts, may later ask for access, and gets it when
 // you approve or when the wait you chose runs out without you rejecting it. View lets them read your
-// personal items; take over also lets them move all of them into their own vault or a collection.
-// REST under /api/v1/vault/emergency-access; owners also see everyone's.
+// personal items; take over also lets them move all of them into their own vault or a collection. A row of one's
+// own contacts opens the contact (contacts/{id}), whose access and wait are changed there; a vault open to the
+// person has a page of its own. REST under /api/v1/vault/emergency-access; owners also see everyone's.
 import { useState } from 'react'
-import type { FormEvent } from 'react'
+import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
+import { leave, shut } from '../../lib/panels'
 import { href, Link, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
-import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SkeletonRows, toast, useConfirm } from '../../ui'
+import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Menu, ObjectPage, PageHeader, Who, toast, useConfirm, useDraft } from '../../ui'
 import type { Column } from '../../ui'
-import { ItemDetail, ItemRow } from './items'
-import { canEdit, usePassword } from './shared'
+import { ItemDialog } from './item'
+import { useItemColumns } from './items'
+import { FirstClick, canEdit, usePassword } from './shared'
 import type { Collection, EmergencyAccess, EmergencyLevel, EmergencyLists, Item } from './shared'
 
 const path = '/vault/emergency-access'
@@ -25,7 +28,7 @@ const levelLabels: Record<EmergencyLevel, string> = {
 
 const levelHelp: Record<EmergencyLevel, string> = {
   view: msg('Reads your personal items, without changing them.'),
-  takeover: msg('Reads your personal items, and can move all of them into their own vault or a collection, which takes them out of yours.'),
+  takeover: msg('Can also move all your personal items out of your vault.'),
 }
 
 const waits = [1, 2, 3, 7, 14, 30, 60, 90]
@@ -40,17 +43,20 @@ function Days({ days }: { days: number }) {
   return <>{days === 1 ? t('1 day') : t('{count} days', { count: days })}</>
 }
 
+// Side is who looks at a relationship: whose vault it is, their contact, or an owner of the team.
+type Side = 'grantor' | 'grantee' | 'owner'
+
 // Status is a relationship's state as a pill with words, from one side's point of view.
-function Status({ r, side }: { r: EmergencyAccess; side: 'grantor' | 'grantee' | 'owner' }) {
+function Status({ r, side }: { r: EmergencyAccess; side: Side }) {
   const { t, format } = useI18n()
   const pill = (tone: string, label: string) => (
-    <span className="signal" data-tone={tone}><span className="signal-dot" aria-hidden="true" />{label}</span>
+    <span className={'pill-status ' + tone}>{label}</span>
   )
   if (!r.valid) {
     return (
       <span className="vault-emergency-status">
         {pill('danger', t('No longer valid'))}
-        <small className="muted-text">{t('An account it names was removed or made again; it gives nothing.')}</small>
+        <small className="muted-text">{t('An account in it was removed or made again.')}</small>
       </span>
     )
   }
@@ -58,7 +64,7 @@ function Status({ r, side }: { r: EmergencyAccess; side: 'grantor' | 'grantee' |
   let note = ''
   switch (r.status) {
     case 'invited':
-      main = pill('', t('Invited'))
+      main = pill('neutral', t('Invited'))
       note = side === 'grantee' ? t('Waiting for you to accept') : t('Waiting for {name} to accept', { name: r.grantee })
       break
     case 'accepted':
@@ -138,7 +144,7 @@ export function EmergencyBanner() {
             </span>
             <span className="vault-emergency-banner-actions">
               <button type="button" className="button" disabled={busy === r.id} onClick={() => void act(r, 'reject')}>{t('Reject')}</button>
-              <button type="button" className="button primary" disabled={busy === r.id} onClick={() => void act(r, 'approve')}>{t('Approve')}</button>
+              <button type="button" className="button" disabled={busy === r.id} onClick={() => void act(r, 'approve')}>{t('Approve')}</button>
             </span>
           </div>
         )
@@ -160,7 +166,7 @@ export function EmergencyBanner() {
 
 // ---- the page
 
-export function EmergencyAccessPage() {
+export function EmergencyAccessPage({ contact, vault, item }: { contact?: string; vault?: string; item?: string }) {
   const { t } = useI18n()
   const me = useMe()
   const lists = useEmergency(60_000)
@@ -168,9 +174,10 @@ export function EmergencyAccessPage() {
   const people = useResource<{ users: { username: string; display_name: string; disabled?: boolean }[] }>(me.role === 'owner' ? '/users' : null)
   const [unlock, passwordDialog] = usePassword()
   const [confirm, confirmDialog] = useConfirm()
-  const [editing, setEditing] = useState<EmergencyAccess | 'new' | null>(null)
-  const [takeover, setTakeover] = useState<EmergencyAccess | null>(null)
+  const [adding, setAdding] = useState(false) // not toggles: a double click leaves them open
+  const [takeover, setTakeover] = useState('') // whose vault, by the relationship's id
   const [busy, setBusy] = useState('')
+  const closeContact = () => navigate(href(path))
 
   async function act(r: EmergencyAccess, action: string, done: string) {
     setBusy(r.id)
@@ -193,116 +200,117 @@ export function EmergencyAccessPage() {
     run: async () => {
       await api.del(`${path}/${encodeURIComponent(r.id)}`)
       toast(t('Removed'))
+      if (contact === r.id) closeContact()
       await lists.reload()
     },
   })
+
+  // answers are what the person may do about a relationship now, in its row and in its dialog. In the row they show
+  // without the pointer, unlike the small buttons of other lists.
+  const answers = (r: EmergencyAccess, side: Side): ReactNode => side === 'grantor'
+    ? (
+      <>
+        {r.valid && r.status === 'requested' && (
+          <>
+            <button type="button" className="button" disabled={busy === r.id} onClick={() => void act(r, 'reject', t('Request from {name} rejected', { name: r.grantee }))}>{t('Reject')}</button>
+            <button type="button" className="button" disabled={busy === r.id} onClick={() => void act(r, 'approve', t('Access granted to {name}', { name: r.grantee }))}>{t('Approve')}</button>
+          </>
+        )}
+        {r.status === 'approved' && (
+          <button type="button" className="button" disabled={busy === r.id} onClick={() => void act(r, 'reject', t('Access revoked'))}>{t('Revoke access')}</button>
+        )}
+      </>
+    )
+    : side === 'grantee' && r.valid && (
+      <>
+        {r.status === 'invited' && (
+          <button type="button" className="button" disabled={busy === r.id} onClick={() => void act(r, 'accept', t('You are now an emergency contact of {name}', { name: r.grantor }))}>{t('Accept')}</button>
+        )}
+        {r.status === 'accepted' && (
+          <button type="button" className="button" disabled={busy === r.id} onClick={() => void act(r, 'request', t('Access requested'))}>{t('Ask for access')}</button>
+        )}
+        {r.status === 'approved' && (
+          <>
+            <Link href={href(`${path}/${encodeURIComponent(r.id)}`)} className="button">{t('Open vault')}</Link>
+            {r.level === 'takeover' && <button type="button" className="button danger" onClick={() => setTakeover(r.id)}>{t('Take over')}</button>}
+          </>
+        )}
+      </>
+    )
+  const menu = (r: EmergencyAccess, side: Side) => side !== 'owner' && (
+    <Menu label={t('Actions for {name}', { name: side === 'grantor' ? r.grantee : r.grantor })} items={[
+      { label: side === 'grantee' && r.status === 'invited' ? t('Decline') : t('Remove'), icon: 'trash', danger: true, onSelect: () => remove(r, side === 'grantor') },
+    ]} />
+  )
 
   const common: Column<EmergencyAccess>[] = [
     { key: 'level', header: t('Access'), render: r => t(levelLabels[r.level]), value: r => r.level, width: '130px' },
     { key: 'wait_days', header: t('Wait time'), render: r => <Days days={r.wait_days} />, value: r => r.wait_days, width: '110px' },
   ]
   const trustedColumns: Column<EmergencyAccess>[] = [
-    { key: 'grantee', header: t('Contact'), primary: true, render: r => <strong>{r.grantee}</strong> },
+    { key: 'grantee', header: t('Contact'), primary: true, render: r => <Who name={r.grantee} /> },
     ...common,
     { key: 'status', header: t('State'), render: r => <Status r={r} side="grantor" />, value: r => r.status },
-    {
-      key: 'actions', header: '', sortable: false, searchable: false, align: 'end', render: r => (
-        <span className="vault-emergency-actions">
-          {r.valid && r.status === 'requested' && (
-            <>
-              <button type="button" className="button btn-sm" disabled={busy === r.id} onClick={() => void act(r, 'reject', t('Request from {name} rejected', { name: r.grantee }))}>{t('Reject')}</button>
-              <button type="button" className="button primary btn-sm" disabled={busy === r.id} onClick={() => void act(r, 'approve', t('Access granted to {name}', { name: r.grantee }))}>{t('Approve')}</button>
-            </>
-          )}
-          {r.status === 'approved' && (
-            <button type="button" className="button btn-sm" disabled={busy === r.id} onClick={() => void act(r, 'reject', t('Access revoked'))}>{t('Revoke access')}</button>
-          )}
-          <Menu label={t('Actions for {name}', { name: r.grantee })} items={[
-            ...(r.valid && (r.status === 'invited' || r.status === 'accepted') ? [{ label: t('Edit'), icon: 'edit', onSelect: () => setEditing(r) }] : []),
-            { label: t('Remove'), icon: 'trash', danger: true, onSelect: () => remove(r, true) },
-          ]} />
-        </span>
-      ),
-    },
+    { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', render: r => <span className="vault-emergency-actions">{answers(r, 'grantor')}{menu(r, 'grantor')}</span> },
   ]
   const designatedColumns: Column<EmergencyAccess>[] = [
-    { key: 'grantor', header: t('Vault of'), primary: true, render: r => <strong>{r.grantor}</strong> },
+    { key: 'grantor', header: t('Vault of'), primary: true, render: r => <Who name={r.grantor} /> },
     ...common,
     { key: 'status', header: t('State'), render: r => <Status r={r} side="grantee" />, value: r => r.status },
-    {
-      key: 'actions', header: '', sortable: false, searchable: false, align: 'end', render: r => (
-        <span className="vault-emergency-actions">
-          {r.valid && r.status === 'invited' && (
-            <button type="button" className="button primary btn-sm" disabled={busy === r.id} onClick={() => void act(r, 'accept', t('You are now an emergency contact of {name}', { name: r.grantor }))}>{t('Accept')}</button>
-          )}
-          {r.valid && r.status === 'accepted' && (
-            <button type="button" className="button btn-sm" disabled={busy === r.id} onClick={() => void act(r, 'request', t('Access requested'))}>{t('Ask for access')}</button>
-          )}
-          {r.valid && r.status === 'approved' && (
-            <>
-              <Link href={href(`${path}/${encodeURIComponent(r.id)}`)} className="button btn-sm">{t('Open vault')}</Link>
-              {r.level === 'takeover' && <button type="button" className="button danger btn-sm" onClick={() => setTakeover(r)}>{t('Take over')}</button>}
-            </>
-          )}
-          <Menu label={t('Actions for {name}', { name: r.grantor })} items={[
-            { label: r.status === 'invited' ? t('Decline') : t('Remove'), icon: 'trash', danger: true, onSelect: () => remove(r, false) },
-          ]} />
-        </span>
-      ),
-    },
+    { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', render: r => <span className="vault-emergency-actions">{answers(r, 'grantee')}{menu(r, 'grantee')}</span> },
   ]
   const allColumns: Column<EmergencyAccess>[] = [
-    { key: 'grantor', header: t('Vault of'), primary: true },
-    { key: 'grantee', header: t('Contact') },
+    { key: 'grantor', header: t('Vault of'), primary: true, render: r => <Who name={r.grantor} /> },
+    { key: 'grantee', header: t('Contact'), render: r => <Who name={r.grantee} /> },
     ...common,
     { key: 'status', header: t('State'), render: r => <Status r={r} side="owner" />, value: r => r.status },
   ]
 
   const data = lists.data
+  // the team's, without the person's own, which stand in the two lists above
+  const others = (data?.all ?? []).filter(r => r.grantor !== me.username && r.grantee !== me.username)
+  const shown = data?.trusted.find(r => r.id === contact)
+  const taken = data?.designated.find(r => r.id === takeover)
   return (
-    <div className="page-stack">
+    <div className="page-stack vault-lists">
       <PageHeader title={t('Emergency access')}
-        subtitle={t('People you trust to reach your personal vault when you cannot, after a wait you choose. Shared collections are never reached this way.')}
         actions={(
-          <button type="button" className="button primary" onClick={() => setEditing('new')}>
+          <button type="button" className="button primary" onClick={() => setAdding(true)}>
             <Icon name="user-plus" size="xs" />
             <span>{t('Add emergency contact')}</span>
           </button>
         )} />
       {lists.error && <p className="operation-error">{errorText(lists.error)}</p>}
-      {lists.loading && <SkeletonRows rows={4} />}
-      {data && (
+      <h2>{t('Trusted emergency contacts')}</h2>
+      <DataTable label={t('Trusted emergency contacts')} rows={data?.trusted} loading={lists.loading} columns={trustedColumns} rowKey={r => r.id} search={false} pageSize={0}
+        onRowClick={r => navigate(href(`${path}/contacts/${encodeURIComponent(r.id)}`))} activeKey={contact}
+        empty={<EmptyState icon="life-buoy" title={t('No emergency contacts')} />} />
+      <h2>{t('Designated as emergency contact')}</h2>
+      <DataTable label={t('Designated as emergency contact')} rows={data?.designated} loading={lists.loading} columns={designatedColumns} rowKey={r => r.id} search={false} pageSize={0}
+        empty={<EmptyState icon="users" title={t('Nobody has named you')} />} />
+      {others.length > 0 && (
         <>
-          <section className="vault-emergency-section">
-            <h2>{t('Trusted emergency contacts')}</h2>
-            <p className="muted-text">{t('You are told when one asks for access, here and in the alert chat, and can approve or reject it. If you do neither, access is granted when the wait runs out.')}</p>
-            <DataTable label={t('Trusted emergency contacts')} rows={data.trusted} columns={trustedColumns} rowKey={r => r.id} search={false} pageSize={0}
-              empty={<EmptyState icon="life-buoy" title={t('No emergency contacts yet')}>{t('Name someone of the team who should reach your personal vault if you cannot.')}</EmptyState>} />
-          </section>
-          <section className="vault-emergency-section">
-            <h2>{t('Designated as emergency contact')}</h2>
-            <p className="muted-text">{t('People who trust you with their vault. Asking for access tells them; every look and every takeover is recorded.')}</p>
-            <DataTable label={t('Designated as emergency contact')} rows={data.designated} columns={designatedColumns} rowKey={r => r.id} search={false} pageSize={0}
-              empty={<EmptyState icon="users" title={t('Nobody has named you yet')}>{t('When someone names you as their emergency contact, it shows here to accept.')}</EmptyState>} />
-          </section>
-          {data.all && (
-            <section className="vault-emergency-section">
-              <h2>{t('Everyone in the team')}</h2>
-              <p className="muted-text">{t('For owners: every emergency access in the team. Seeing them gives you no access.')}</p>
-              <DataTable label={t('Everyone in the team')} rows={data.all} columns={allColumns} rowKey={r => r.id} pageSize={0}
-                searchPlaceholder={t('Search people')}
-                empty={<EmptyState icon="life-buoy" title={t('No emergency access in the team')} />} />
-            </section>
-          )}
+          <h2>{t('Everyone in the team')}</h2>
+          <DataTable label={t('Everyone in the team')} rows={others} columns={allColumns} rowKey={r => r.id} search={false} />
         </>
       )}
-      {editing && (
-        <ContactDialog current={editing === 'new' ? undefined : editing} people={(people.data?.users ?? []).filter(p => !p.disabled && p.username !== me.username)}
-          unlock={unlock} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await lists.reload() }} />
+      {shown && (
+        <ContactDialog key={shown.id} current={shown} unlock={unlock} menu={menu(shown, 'grantor')} answers={answers(shown, 'grantor')}
+          onClose={closeContact} onSaved={async () => { closeContact(); await lists.reload() }} />
       )}
-      {takeover && (
-        <TakeoverDialog r={takeover} collections={(collections.data?.collections ?? []).filter(c => canEdit(c.permission))}
-          onClose={() => setTakeover(null)} onDone={async () => { setTakeover(null); await lists.reload() }} />
+      {contact && data && !shown && (
+        <Dialog title={t('Emergency access')} onClose={closeContact}><EmptyState icon="life-buoy" title={t('This contact is not here')} /></Dialog>
+      )}
+      {adding && (
+        <ContactDialog people={(people.data?.users ?? []).filter(p => !p.disabled && p.username !== me.username)}
+          unlock={unlock} onClose={() => setAdding(false)} onSaved={async () => { setAdding(false); await lists.reload() }} />
+      )}
+      {taken && (
+        <TakeoverForm r={taken} collections={(collections.data?.collections ?? []).filter(c => canEdit(c.permission))}
+          onClose={() => setTakeover('')} onDone={async () => { setTakeover(''); await lists.reload(); if (vault) navigate(href('/vault')) }} />
+      )}
+      {vault && data && (
+        <OpenVault r={data.designated.find(r => r.id === vault)} id={vault} selected={item} onTakeover={() => setTakeover(vault)} />
       )}
       {passwordDialog}
       {confirmDialog}
@@ -310,82 +318,96 @@ export function EmergencyAccessPage() {
   )
 }
 
-function ContactDialog({ current, people, unlock, onClose, onSaved }: {
+// ContactDialog adds a contact (no current), or shows one: how it stands, what may be done about it and, for who
+// has asked for nothing yet, the access and the wait, to change.
+function ContactDialog({ current, people = [], unlock, menu, answers, onClose, onSaved }: {
   current?: EmergencyAccess
-  people: { username: string; display_name: string }[]
+  people?: { username: string; display_name: string }[]
   unlock: <T>(call: (password?: string) => Promise<T>, reprompt?: boolean) => Promise<T | null>
+  menu?: ReactNode
+  answers?: ReactNode
   onClose: () => void
   onSaved: () => Promise<void>
 }) {
   const { t } = useI18n()
   const [grantee, setGrantee] = useState(current?.grantee ?? '')
-  const [level, setLevel] = useState<EmergencyLevel>(current?.level ?? 'view')
-  const [wait, setWait] = useState(current?.wait_days ?? 7)
+  const draft = useDraft({ level: current?.level ?? 'view', wait_days: current?.wait_days ?? 7 }, current?.revision)
+  const { value: { level, wait_days: wait }, set } = draft
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
+  const editable = !current || (current.valid && (current.status === 'invited' || current.status === 'accepted'))
+  const days = (n: number) => (n === 1 ? t('1 day') : t('{count} days', { count: n }))
+  const changed = !current || draft.changed
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setProblem('')
     try {
-      const out = await unlock(() => current
-        ? api.patch(`${path}/${encodeURIComponent(current.id)}`, { level, wait_days: wait, revision: current.revision })
-        : api.post(path, { grantee: grantee.trim(), level, wait_days: wait }))
-      if (out === null) return
+      const out = await unlock(() => draft.save((own, revision) => current
+        ? api.patch(`${path}/${encodeURIComponent(current.id)}`, { ...own, revision })
+        : api.post(path, { grantee: grantee.trim(), level, wait_days: wait })))
+      if (out === null) return setBusy(false)
       toast(current ? t('{name} saved', { name: current.grantee }) : t('{name} is invited as your emergency contact', { name: grantee.trim() }))
       await onSaved()
     } catch (err) {
+      setBusy(false) // not after a success: the form stays shut until it is gone
       setProblem(errorText(err))
-    } finally {
-      setBusy(false)
     }
   }
 
   return (
-    <Modal open title={current ? t('Change {name}', { name: current.grantee }) : t('Add emergency contact')} onClose={onClose}
-      footer={(
+    <Dialog title={current ? current.grantee : t('Add emergency contact')} actions={menu} onClose={onClose}
+      footer={editable && (
         <>
-          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-          <button type="submit" form="vault-emergency-form" className="button primary" disabled={busy || (!current && grantee.trim() === '')}>
+          <button type="button" className="button" onClick={() => leave(onClose)} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="vault-emergency-form" className="button primary" disabled={busy || !changed || (!current && grantee.trim() === '')}>
             {current ? t('Save') : t('Invite')}
           </button>
         </>
       )}>
-      <form id="vault-emergency-form" className="ws-form" onSubmit={submit}>
-        {!current && (
-          <Field label={t('Person')} htmlFor="vault-emergency-person" help={t('Their user name in Beacon. They accept the invitation in their own console.')}>
-            <input id="vault-emergency-person" list="vault-emergency-people" value={grantee} autoFocus autoComplete="off" spellCheck={false}
-              onChange={e => setGrantee(e.target.value)} />
-            <datalist id="vault-emergency-people">
-              {people.map(p => <option key={p.username} value={p.username}>{p.display_name}</option>)}
-            </datalist>
+      <FirstClick />
+      {current && (
+        <dl className="facts">
+          {!editable && <div><dt>{t('Access')}</dt><dd>{t(levelLabels[current.level])}</dd></div>}
+          {!editable && <div><dt>{t('Wait time')}</dt><dd><Days days={current.wait_days} /></dd></div>}
+          <div><dt>{t('State')}</dt><dd><Status r={current} side="grantor" /></dd></div>
+        </dl>
+      )}
+      {answers && <div className="vault-emergency-answers">{answers}</div>}
+      {editable && (
+        <form id="vault-emergency-form" className="ws-form" onSubmit={submit}>
+          {!current && (
+            <Field label={t('Member')} htmlFor="vault-emergency-person">
+              <input id="vault-emergency-person" list="vault-emergency-people" value={grantee} autoFocus autoComplete="off" spellCheck={false}
+                onChange={e => setGrantee(e.target.value)} />
+              <datalist id="vault-emergency-people">
+                {people.map(p => <option key={p.username} value={p.username}>{p.display_name}</option>)}
+              </datalist>
+            </Field>
+          )}
+          <fieldset className="vault-section">
+            <legend>{t('Access')}</legend>
+            {(['view', 'takeover'] as EmergencyLevel[]).map(l => (
+              <label key={l} className="choice">
+                <input type="radio" name="vault-emergency-level" checked={level === l} onChange={() => set({ level: l })} />
+                <span className="choice-text"><span>{t(levelLabels[l])}</span><small className="field-help">{t(levelHelp[l])}</small></span>
+              </label>
+            ))}
+          </fieldset>
+          <Field label={t('Wait time')} htmlFor="vault-emergency-wait" help={t('Access is granted if you do not answer a request within this time.')}>
+            <select id="vault-emergency-wait" value={wait} onChange={e => set({ wait_days: Number(e.target.value) })}>
+              {waits.map(d => <option key={d} value={d}>{days(d)}</option>)}
+            </select>
           </Field>
-        )}
-        <fieldset className="vault-section">
-          <legend>{t('Access')}</legend>
-          {(['view', 'takeover'] as EmergencyLevel[]).map(l => (
-            <label key={l} className="vault-emergency-level">
-              <input type="radio" name="vault-emergency-level" checked={level === l} onChange={() => setLevel(l)} />
-              <span>
-                <strong>{t(levelLabels[l])}</strong>
-                <small className="muted-text">{t(levelHelp[l])}</small>
-              </span>
-            </label>
-          ))}
-        </fieldset>
-        <Field label={t('Wait time')} htmlFor="vault-emergency-wait" help={t('How long a request waits for your answer before access is granted by itself.')}>
-          <select id="vault-emergency-wait" value={wait} onChange={e => setWait(Number(e.target.value))}>
-            {waits.map(d => <option key={d} value={d}>{d === 1 ? t('1 day') : t('{count} days', { count: d })}</option>)}
-          </select>
-        </Field>
-        {problem && <p className="operation-error" role="alert">{problem}</p>}
-      </form>
-    </Modal>
+          <FormProblem draft={draft} labels={{ level: [t('Access'), l => t(levelLabels[l])], wait_days: [t('Wait time'), days] }} error={problem} />
+        </form>
+      )}
+    </Dialog>
   )
 }
 
-function TakeoverDialog({ r, collections, onClose, onDone }: {
+function TakeoverForm({ r, collections, onClose, onDone }: {
   r: EmergencyAccess
   collections: Collection[]
   onClose: () => void
@@ -407,23 +429,22 @@ function TakeoverDialog({ r, collections, onClose, onDone }: {
       toast(out.items === 1 ? t('1 item moved to {where}', { where }) : t('{count} items moved to {where}', { count: out.items, where }))
       await onDone()
     } catch (err) {
+      setBusy(false) // not after a success: the form stays shut until it is gone
       setProblem(errorText(err))
-    } finally {
-      setBusy(false)
     }
   }
 
   return (
-    <Modal open title={t('Take over the vault of {name}', { name: r.grantor })} onClose={onClose}
+    <Dialog title={t('Take over the vault of {name}', { name: r.grantor })} onClose={onClose}
       footer={(
         <>
-          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="button" className="button" onClick={() => leave(onClose)} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" form="vault-takeover-form" className="button danger" disabled={busy || password === ''}>{t('Take over')}</button>
         </>
       )}>
       <form id="vault-takeover-form" className="ws-form" onSubmit={submit}>
         <p className="callout callout-warning">
-          {t('Every personal item of {name}, those in the trash too, moves to {where}, with its files and history. {name} no longer has them, and their agents lose their grants on them. Beacon cannot undo this.', { name: r.grantor, where })}
+          {t('Every personal item of {name} moves to {where} for good, and their agents lose their grants.', { name: r.grantor, where })}
         </p>
         <Field label={t('Move the items to')} htmlFor="vault-takeover-to">
           <select id="vault-takeover-to" value={destination} onChange={e => setDestination(e.target.value)}>
@@ -435,75 +456,43 @@ function TakeoverDialog({ r, collections, onClose, onDone }: {
           <input id="vault-takeover-password" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} />
         </Field>
       </form>
-    </Modal>
+    </Dialog>
   )
 }
 
 // ---- a vault opened through emergency access
 
-export function EmergencyVaultPage({ id, selected }: { id: string; selected?: string }) {
+function OpenVault({ r, id, selected, onTakeover }: { r?: EmergencyAccess; id: string; selected?: string; onTakeover: () => void }) {
   const { t } = useI18n()
-  const lists = useEmergency()
-  const r = lists.data?.designated.find(x => x.id === id)
-  const open = r?.valid && r.status === 'approved'
-  const items = useResource<{ items: Item[] }>(open ? `${path}/${encodeURIComponent(id)}/items` : null)
-  const collections = useResource<{ collections: Collection[] }>(r?.level === 'takeover' ? '/vault/collections' : null)
-  const [search, setSearch] = useState('')
-  const [takeover, setTakeover] = useState(false)
+  const open = !!r?.valid && r.status === 'approved'
   const base = `${path}/${encodeURIComponent(id)}`
-
-  if (lists.loading) return <SkeletonRows rows={6} />
+  const items = useResource<{ items: Item[] }>(open ? base + '/items' : null)
+  const [columns, passwordDialog] = useItemColumns()
+  const close = () => navigate(href(path))
   if (!r || !open) {
-    return (
-      <div className="page-stack">
-        <PageHeader title={t('Emergency access')} />
-        <EmptyState icon="lock" title={t('This vault is not open to you')}
-          action={<Link href={href(path)} className="button">{t('Back to emergency access')}</Link>}>
-          {r ? t('Access to it has not been granted, or it was revoked.') : t('You are not an emergency contact for it, or it was removed.')}
-        </EmptyState>
-      </div>
-    )
+    return <ObjectPage title={t('Emergency access')} onClose={close}><EmptyState icon="lock" title={t('This vault is not open to you')} /></ObjectPage>
   }
-  const q = search.trim().toLowerCase()
-  const list = (items.data?.items ?? []).filter(i => !q || i.name.toLowerCase().includes(q) || (i.summary.username ?? '').toLowerCase().includes(q))
   return (
-    <div className="vault-page" data-open={selected ? 'true' : undefined}>
-      <PageHeader title={t('The vault of {name}', { name: r.grantor })}
-        subtitle={t('Read only, through emergency access. Every item you reveal and every file you download is recorded.')}
-        actions={(
-          <span className="vault-new">
-            <Link href={href(path)} className="button">{t('Emergency access')}</Link>
-            {r.level === 'takeover' && <button type="button" className="button danger" onClick={() => setTakeover(true)}>{t('Take over')}</button>}
-          </span>
-        )} />
-      <div className="vault-layout vault-layout-two">
-        <section className="vault-list" aria-label={t('Items')}>
-          <div className="vault-list-head">
-            <label className="search-input-wrap">
-              <Icon name="search" size="xs" />
-              <input type="search" value={search} placeholder={t('Search the vault')} aria-label={t('Search the vault')} onChange={e => setSearch(e.target.value)} />
-            </label>
-            <small className="muted-text">{t('Items')} · {list.length}</small>
-          </div>
-          {items.loading && <SkeletonRows rows={6} />}
-          {items.error && <p className="operation-error">{errorText(items.error)}</p>}
-          {!items.loading && list.length === 0 && !items.error && <EmptyState icon="lock" title={t('No items here')} />}
-          <ul className="vault-rows">
-            {list.map(item => (
-              <ItemRow key={item.id} item={item} active={item.id === selected} onOpen={() => navigate(href(`${base}/items/${encodeURIComponent(item.id)}`))} />
-            ))}
-          </ul>
-        </section>
-        <section className="vault-detail">
-          {selected
-            ? <ItemDetail key={selected} id={selected} folders={[]} collections={[]} borrowed onBack={() => navigate(href(base))} onEdit={() => undefined} onChanged={() => undefined} />
-            : <EmptyState icon="lock" title={t('No item open')}>{t('Choose an item to see it.')}</EmptyState>}
-        </section>
-      </div>
-      {takeover && (
-        <TakeoverDialog r={r} collections={(collections.data?.collections ?? []).filter(c => canEdit(c.permission))}
-          onClose={() => setTakeover(false)} onDone={async () => { setTakeover(false); navigate(href('/vault')) }} />
+    <ObjectPage title={t('The vault of {name}', { name: r.grantor })} mark={<Mark icon="lock" size="lg" />} meta={<Status r={r} side="grantee" />} onClose={close}
+      actions={r.level === 'takeover' && <button type="button" className="button danger" onClick={onTakeover}>{t('Take over')}</button>}>
+      <DataTable
+        label={t('Items')}
+        rows={items.data?.items}
+        loading={items.loading}
+        error={items.error && errorText(items.error)}
+        columns={columns}
+        rowKey={i => i.id}
+        defaultSort={{ key: 'name', dir: 'asc' }}
+        searchPlaceholder={t('Search the vault')}
+        onRowClick={i => navigate(href(`${base}/items/${encodeURIComponent(i.id)}`))}
+        activeKey={selected}
+        empty={<EmptyState icon="lock" title={t('No items')} />}
+      />
+      {selected && (
+        <ItemDialog id={selected} listed={items.data?.items.find(i => i.id === selected)} folders={[]} collections={[]} borrowed
+          onClose={() => shut(() => navigate(href(base)))} onChanged={() => undefined} />
       )}
-    </div>
+      {passwordDialog}
+    </ObjectPage>
   )
 }

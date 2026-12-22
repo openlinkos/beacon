@@ -13,11 +13,14 @@ terminal and live sessions are the API's WebSockets (`/api/v1/machines/{name}/te
   `src/areas/index.ts` lists them; the sidebar's groups and their order are in `src/shell.tsx`.
 - `src/lib/`: `api.ts` (`api.get/post/put/patch/del`, `ApiError`, `useResource`), `i18n.tsx`
   (`t()`, `msg()`, formatters), `router.tsx`, `session.tsx` (`useMe`, `useCan`).
-- `src/ui/`: the shared components (DataTable, Drawer, Modal and useConfirm, Tree, Tag, Toasts,
+- `src/ui/`: the shared components (DataTable, Dialog, Modal and useConfirm, Tree, Tag, Toasts,
   EmptyState, StatCard, HeartbeatBar, Chart, Terminal, CommandPalette), exported from
   `src/ui/index.ts`. `src/areas/platform/groups.tsx` is the worked example of a page.
-- Styles: tokens and shared components in `src/styles.css`; each area's own in
-  `src/monitoring.css`, `src/access.css`, `src/vault.css` and `src/platform.css`.
+- Styles: the shared ones in `src/styles/` (`tokens.css`, with the rules of the look at its head,
+  `base.css`, `controls.css`, `frame.css`, `parts.css`, `table.css`, `overlay.css`,
+  `terminal.css`, `motion.css`); each area's own in `src/access.css`, `src/monitoring.css`,
+  `src/vault.css`, `src/platform.css` and `src/overview.css`. `src/main.tsx` imports them in this
+  order. A property of a part is set in one place: change it there, do not lay a rule over it.
 - Text is English passed to `t('…')` (or marked `msg('…')`), with `{name}` placeholders; the
   Chinese goes in the area's part of `internal/i18n/zh_*.go`, which `TestCatalogue` checks.
 

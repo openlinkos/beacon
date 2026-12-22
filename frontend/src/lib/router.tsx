@@ -4,17 +4,18 @@
 //
 //   export const monitoring: Area = {
 //     id: 'monitoring',
-//     nav: [{ group: 'monitoring', items: [{ key: 'monitors', label: msg('Monitors'), path: '/monitors', icon: 'activity', scope: 'status:read' }] }],
+//     nav: [{ key: 'monitors', label: msg('Monitors'), path: '/monitors', icon: 'activity', scope: 'status:read' }],
 //     routes: [{ path: '/monitors', render: () => <MonitorsPage /> }, { path: '/monitors/:id', render: ({ params }) => <MonitorPage id={params.id} /> }],
 //     redirects: [{ from: '/checks/:id', to: '/monitors/:id' }],
 //     palette: [monitorsProvider],
 //   }
 //
 // Paths are relative to /workspace unless a route says absolute (a public page such as /send/:id); a
-// route with shell: false renders without the console's frame (sidebar, top bar), and public: true
+// route with shell: false renders without the console's frame (the bar, the menu), and public: true
 // renders without signing in.
+import { createContext, useContext } from 'react'
 import type { ComponentType, ReactNode } from 'react'
-import { base, Link, navigate, useLocation } from '../navigation'
+import { base, Link, listAddress, navigate, useLocation } from '../navigation'
 import type { Me } from './session'
 import type { PaletteProvider } from '../ui/CommandPalette'
 
@@ -48,14 +49,13 @@ export type NavItem = {
   scope?: string // 'a|b'; the item shows only to whoever has one of them
   when?: (me: Me) => boolean // any other condition, such as a person rather than a token
   badge?: ComponentType // a count beside the label, which reads its own data
-  order?: number // its place in a group that several areas fill; the rest keep the areas' order
+  under?: string[] // other addresses that are part of it
 }
-
-export type NavGroupKey = 'top' | 'monitoring' | 'machines' | 'vault' | 'audit' | 'administration'
 
 export type Area = {
   id: string
-  nav?: { group: NavGroupKey; items: NavItem[] }[]
+  nav?: NavItem[] // views.ts says in which view and group each shows
+  unlisted?: NavItem[] // pages opened from another, without a place in the menu: the search finds them
   routes: RouteDef[]
   redirects?: Redirect[]
   palette?: PaletteProvider[]
@@ -141,7 +141,7 @@ export function resolve(areas: Area[], url: URL): Match | null {
       const path = route.absolute ? url.pathname : inside
       if (path === null) continue
       const params = matchPath(route.path, path === '' ? '/' : path)
-      if (params) return { route, ctx: { params, query: url.searchParams, hash: url.hash, path } }
+      if (params) return { route, ctx: { params, query: queryOf(url), hash: url.hash, path } }
     }
   }
   return null
@@ -172,7 +172,32 @@ export function setQuery(changes: Record<string, string | null>, push = false) {
   if (next !== location.pathname + location.search + location.hash) navigate(next, !push)
 }
 
-// useQueryParam is one query parameter of the current address.
+// Own is whether what is drawn belongs to an object's page, whose address is its own: that page's path under
+// /workspace where another object's page may lie over it, else true. The list under it reads its filters where it
+// left them.
+export const Own = createContext<string | boolean>(false)
+
+function queryOf(url: URL): URLSearchParams {
+  const all = new URLSearchParams(listAddress()?.search)
+  for (const [k, v] of url.searchParams) all.set(k, v)
+  return all
+}
+
+// ownQuery is the query of an object's page: under another's, the one it was left with.
+export function ownQuery(url: URL, own: string | boolean): URLSearchParams {
+  if (typeof own !== 'string' || workspacePath(url.pathname) === own) return url.searchParams
+  const list = listAddress()
+  return list && workspacePath(list.pathname) === own ? list.searchParams : new URLSearchParams()
+}
+
+// useQuery is the query of the current address, and under an object's page the list's too.
+export function useQuery(): URLSearchParams {
+  const url = new URL(useLocation())
+  const own = useContext(Own)
+  return own ? ownQuery(url, own) : queryOf(url)
+}
+
+// useQueryParam is one of its parameters.
 export function useQueryParam(name: string): string {
-  return new URL(useLocation()).searchParams.get(name) ?? ''
+  return useQuery().get(name) ?? ''
 }

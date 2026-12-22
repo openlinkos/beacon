@@ -1,18 +1,20 @@
-// Groups: teams of people that access rules and shared vault collections name at once. A table page
-// (search, sort, bulk delete) whose rows open a drawer to see or edit one group; the address carries
-// the open group (/groups/ops), so back, forward and links work. Everything goes through the REST API
-// (GET/POST /groups, PATCH/DELETE /groups/{name}), and its error codes say which field is wrong.
-//
-// This page is the worked example for the areas: copy its shape.
-import { useEffect, useMemo, useState } from 'react'
+// Groups: teams of people that access rules and shared vault collections name at once. A row opens the group's page
+// (/groups/:name): its members, each leading to their own page, and the access rules that name it. A dialog adds
+// one or changes its description and members. Everything goes through the REST API (GET/POST /groups, PATCH/DELETE
+// /groups/{name}), and its error codes say which field is wrong.
+import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
+import { useOpen } from '../../lib/panels'
 import { href, navigate } from '../../lib/router'
 import { useCan } from '../../lib/session'
-import { DataTable, Drawer, EmptyState, Field, Menu, PageHeader, Tag, toast, useConfirm } from '../../ui'
+import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Menu, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
 import type { Column } from '../../ui'
+import { enc, ruleTitle } from '../access/types'
+import type { AccessRule } from '../access/types'
+import { Avatar, NamedMark, PersonName, RolePill } from './parts'
 
 type Group = {
   name: string
@@ -22,6 +24,7 @@ type Group = {
   created_by?: string
   updated: string
   updated_by?: string
+  version: number
 }
 
 type Person = { username: string; display_name: string; role: string; disabled: boolean }
@@ -31,18 +34,20 @@ export function GroupsPage({ selected }: { selected?: string }) {
   const admin = useCan('accounts:write')
   const groups = useResource<{ groups: Group[] }>('/groups', { interval: 30_000 })
   const people = useResource<{ users: Person[] }>(admin ? '/users' : null)
-  const [adding, setAdding] = useState(false)
+  const [adding, toggleAdding, closeAdding] = useOpen()
   const [confirm, confirmDialog] = useConfirm()
 
   const names = useMemo(() => new Map((people.data?.users ?? []).map(p => [p.username, p.display_name])), [people.data])
+  const [editing, toggleEditing, closeEditing] = useOpen()
   const open = selected ? groups.data?.groups.find(g => g.name === selected) : undefined
+  const show = (g: Group) => navigate(href('/groups/' + encodeURIComponent(g.name)) + location.search)
   const close = () => navigate(href('/groups') + location.search)
 
   function remove(list: Group[], done?: () => void) {
     const one = list.length === 1
     confirm({
       title: one ? t('Delete the group {name}?', { name: list[0].name }) : t('Delete {count} groups?', { count: list.length }),
-      consequence: t('Access rules and vault collections that name a deleted group no longer reach its members through it. The people themselves are not changed.'),
+      consequence: t('Access rules and collections that name it no longer reach its members.'),
       confirmLabel: one ? t('Delete group') : t('Delete groups'),
       run: async () => {
         for (const g of list) await api.del(`/groups/${encodeURIComponent(g.name)}`)
@@ -60,12 +65,7 @@ export function GroupsPage({ selected }: { selected?: string }) {
       header: t('Name'),
       primary: true,
       width: '28%',
-      render: g => (
-        <span className="group-name">
-          <strong>{g.name}</strong>
-          {g.description && <small>{g.description}</small>}
-        </span>
-      ),
+      render: g => <NamedMark icon="users" name={g.name} sub={g.description} />,
       value: g => g.name + ' ' + (g.description ?? ''),
     },
     {
@@ -76,9 +76,9 @@ export function GroupsPage({ selected }: { selected?: string }) {
       render: g => g.members.length === 0
         ? <span className="muted-text">{t('No members')}</span>
         : (
-          <span className="tag-list">
-            {g.members.slice(0, 4).map(m => <Tag key={m} name={names.get(m) || m} />)}
-            {g.members.length > 4 && <Tag name={t('+{count} more', { count: g.members.length - 4 })} />}
+          <span className="member-stack">
+            {g.members.slice(0, 5).map(m => <span key={m} title={names.get(m) || m}><Avatar username={m} name={names.get(m)} /></span>)}
+            <span>{g.members.length === 1 ? names.get(g.members[0]) || g.members[0] : g.members.length}</span>
           </span>
         ),
     },
@@ -99,20 +99,12 @@ export function GroupsPage({ selected }: { selected?: string }) {
       searchable: false,
       align: 'end',
       width: '56px',
-      render: g => (
-        <Menu
-          label={t('Actions for {name}', { name: g.name })}
-          items={[
-            { label: t('Edit'), icon: 'edit', onSelect: () => navigate(href('/groups/' + encodeURIComponent(g.name))) },
-            { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => remove([g]) },
-          ]}
-        />
-      ),
+      render: g => <Menu label={t('Actions for {name}', { name: g.name })} items={[{ label: t('Delete'), icon: 'trash', danger: true, onSelect: () => remove([g]) }]} />,
     })
   }
 
   const addButton = admin && (
-    <button type="button" className="button primary" onClick={() => setAdding(true)}>
+    <button type="button" className="button primary" aria-expanded={!!adding} onClick={() => toggleAdding()}>
       <Icon name="plus" size="xs" />
       <span>{t('Add group')}</span>
     </button>
@@ -122,7 +114,6 @@ export function GroupsPage({ selected }: { selected?: string }) {
     <div className="page-stack">
       <PageHeader
         title={t('Groups')}
-        subtitle={t('Teams of people that access rules and shared vault collections can name at once.')}
         actions={addButton}
       />
       <DataTable
@@ -142,70 +133,125 @@ export function GroupsPage({ selected }: { selected?: string }) {
             <span>{t('Delete')}</span>
           </button>
         )}
-        onRowClick={g => navigate(href('/groups/' + encodeURIComponent(g.name)) + location.search)}
+        onRowClick={show}
         activeKey={selected}
-        empty={
-          <EmptyState icon="users" title={t('No groups yet')} action={addButton}>
-            {t('Make a group for each team, so that access to machines and shared credentials can be given to the team rather than to each person.')}
-          </EmptyState>
-        }
+        empty={<EmptyState icon="users" title={t('No groups')} action={addButton} />}
       />
+      {selected && groups.data && (
+        <GroupPage key={selected} name={selected} group={open} people={people.data?.users} admin={admin} onClose={close}
+          onEdit={() => toggleEditing()} onDelete={() => open && remove([open])} />
+      )}
+      {open && editing && (
+        <GroupDialog key={'edit ' + open.name} group={open} people={people.data?.users} onClose={closeEditing}
+          onSaved={g => { closeEditing(); groups.setData(d => ({ groups: (d?.groups ?? []).map(x => (x.name === g.name ? g : x)) })) }} />
+      )}
       {adding && (
-        <GroupDrawer
+        <GroupDialog
           people={people.data?.users}
-          onClose={() => setAdding(false)}
+          onClose={closeAdding}
           onSaved={async g => {
-            setAdding(false)
+            closeAdding()
             await groups.reload()
-            navigate(href('/groups/' + encodeURIComponent(g.name)))
+            show(g)
           }}
         />
-      )}
-      {selected && groups.data && (
-        open
-          ? <GroupDrawer key={open.name} group={open} people={people.data?.users} editable={admin} onClose={close} onDelete={() => remove([open])}
-            onSaved={async g => { groups.setData(d => ({ groups: (d?.groups ?? []).map(x => (x.name === g.name ? g : x)) })) }} />
-          : <MissingGroup name={selected} onClose={close} />
       )}
       {confirmDialog}
     </div>
   )
 }
 
-function MissingGroup({ name, onClose }: { name: string; onClose: () => void }) {
-  const { t } = useI18n()
+function GroupPage({ name, group, people, admin, onClose, onEdit, onDelete }: {
+  name: string
+  group?: Group
+  people?: Person[]
+  admin: boolean
+  onClose: () => void
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  const { t, format } = useI18n()
+  const rules = useResource<{ rules: AccessRule[] }>('/access-rules')
+  const mark = <Mark icon="users" size="lg" />
+  if (!group) return <ObjectPage title={name} mark={mark} onClose={onClose}><EmptyState icon="search" title={t('No group called {name}', { name })} /></ObjectPage>
+  const known = new Map((people ?? []).map(p => [p.username, p]))
+  const members = group.members.map(m => known.get(m) ?? { username: m, display_name: m, role: '', disabled: false })
+  const naming = rules.data?.rules.filter(r => r.subjects.some(s => s.kind === 'group' && s.name === name))
+  const columns: Column<Person>[] = [
+    {
+      key: 'name', header: t('Name'), primary: true, value: p => (p.display_name || p.username) + ' ' + p.username,
+      render: p => <PersonName username={p.username} name={p.display_name}>{p.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}</PersonName>,
+    },
+  ]
+  if (admin) columns.push({ key: 'role', header: t('Role'), width: '160px', value: p => p.role, render: p => <RolePill role={p.role} /> })
+  // only who manages people opens one
+  const opens: { onRowClick: (p: Person) => void } | { onRowClick?: undefined } = admin ? { onRowClick: p => navigate(href('/people/' + enc(p.username))) } : {}
+  const edit = admin && <button type="button" className="button primary" onClick={onEdit}><Icon name="edit" size="xs" /><span>{t('Edit')}</span></button>
   return (
-    <Drawer open title={name} onClose={onClose}>
-      <EmptyState icon="search" title={t('There is no group called {name}.', { name })}>
-        {t('It may have been deleted.')}
-      </EmptyState>
-    </Drawer>
+    <ObjectPage
+      title={group.name}
+      mark={mark}
+      meta={<>{group.description && <span>{group.description}</span>}<span>{t('Updated {when} by {who}', { when: format.relative(group.updated), who: group.updated_by || '–' })}</span></>}
+      actions={edit}
+      menu={admin ? [{ label: t('Delete group'), icon: 'trash', danger: true, onSelect: onDelete }] : undefined}
+      onClose={onClose}
+      tabs={[
+        {
+          key: 'members', label: t('Members'), count: group.members.length,
+          render: () => (
+            <DataTable
+              label={t('Members')}
+              rows={members}
+              search={members.length > 10}
+              rowKey={p => p.username}
+              defaultSort={{ key: 'name', dir: 'asc' }}
+              columns={columns}
+              {...opens}
+              empty={<EmptyState icon="user" title={t('No members')} action={edit} />}
+            />
+          ),
+        },
+        {
+          key: 'rules', label: t('Access rules'), count: naming?.length,
+          render: () => (
+            <DataTable
+              label={t('Access rules')}
+              rows={naming}
+              loading={rules.loading}
+              error={rules.error && errorText(rules.error)}
+              search={(naming?.length ?? 0) > 10}
+              rowKey={r => r.id}
+              defaultSort={{ key: 'name', dir: 'asc' }}
+              columns={[
+                { key: 'name', header: t('Name'), primary: true, value: r => ruleTitle(t, r), render: r => <NamedMark icon="shield-check" name={ruleTitle(t, r)} sub={r.description} /> },
+                { key: 'accounts', header: t('Accounts'), value: r => (r.accounts ?? []).join(' '), render: r => r.accounts?.length ? <span className="tag-list">{r.accounts.map(a => <code key={a} className="mono-text">{a}</code>)}</span> : <span className="muted-text">{t('All')}</span> },
+                { key: 'by', header: t('Updated by'), phone: false, value: r => r.updated_by || r.created_by || '', render: r => r.updated_by || r.created_by ? <Who name={(r.updated_by || r.created_by)!} /> : '—' },
+              ]}
+              onRowClick={r => navigate(href('/access-rules?rule=' + enc(r.id)))}
+              empty={<EmptyState icon="shield-check" title={t('No access rules')} />}
+            />
+          ),
+        },
+      ]}
+    />
   )
 }
 
-// GroupDrawer makes a group (no group given) or shows and edits one.
-function GroupDrawer({ group, people, editable = true, onClose, onSaved, onDelete }: {
+// GroupDialog makes a group (no group given) or changes one.
+function GroupDialog({ group, people, onClose, onSaved }: {
   group?: Group
   people?: Person[]
-  editable?: boolean
   onClose: () => void
   onSaved: (g: Group) => void | Promise<void>
-  onDelete?: () => void
 }) {
-  const { t, format } = useI18n()
+  const { t } = useI18n()
   const [name, setName] = useState(group?.name ?? '')
-  const [description, setDescription] = useState(group?.description ?? '')
-  const [members, setMembers] = useState<string[]>(group?.members ?? [])
+  const draft = useDraft({ description: group?.description ?? '', members: group?.members ?? [] }, group?.version)
+  const { value: { description, members }, set } = draft
   const [filter, setFilter] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<{ field: 'name' | 'members' | 'form'; text: string } | null>(null)
 
-  useEffect(() => {
-    setMembers(group?.members ?? [])
-    setDescription(group?.description ?? '')
-  }, [group])
-
-  const changed = !group || description.trim() !== (group.description ?? '') || members.join() !== group.members.join()
   const q = filter.trim().toLowerCase()
   const candidates = (people ?? [])
     .filter(p => !p.disabled || members.includes(p.username))
@@ -216,52 +262,30 @@ function GroupDrawer({ group, people, editable = true, onClose, onSaved, onDelet
     setBusy(true)
     setProblem(null)
     try {
-      const saved = group
-        ? await api.patch<Group>(`/groups/${encodeURIComponent(group.name)}`, { description, members })
-        : await api.post<Group>('/groups', { name: name.trim(), description, members })
+      const saved = await draft.save((own, version) => group
+        ? api.patch<Group>(`/groups/${encodeURIComponent(group.name)}`, { ...own, if_version: version })
+        : api.post<Group>('/groups', { name: name.trim(), description, members }))
       toast(group ? t('Group {name} saved', { name: saved.name }) : t('Group {name} added', { name: saved.name }))
       await onSaved(saved)
     } catch (err) {
       const code = err instanceof ApiError ? err.code : ''
       if (code === 'group.exists') setProblem({ field: 'name', text: t('A group with this name exists already.') })
-      else if (code === 'bad_input' && !group) setProblem({ field: 'name', text: t('Use 2 to 64 lower-case letters, digits, dots, dashes and underscores, starting with a letter or a digit.') })
-      else if (code === 'group.member_unknown') setProblem({ field: 'members', text: t('Someone chosen no longer has an account; reload the page.') })
+      else if (code === 'bad_input' && !group) setProblem({ field: 'name', text: t('2 to 64 lower-case letters, digits, dots, dashes or underscores, starting with a letter or digit.') })
+      else if (code === 'group.member_unknown') setProblem({ field: 'members', text: t('Someone chosen no longer has an account. Reload the page.') })
       else setProblem({ field: 'form', text: errorText(err) })
     } finally {
       setBusy(false)
     }
   }
 
-  const title = group ? group.name : t('Add group')
-  if (!editable && group) {
-    return (
-      <Drawer open title={title} subtitle={group.description} onClose={onClose}>
-        <Field label={t('Members')}>
-          {group.members.length
-            ? <span className="tag-list">{group.members.map(m => <Tag key={m} name={m} />)}</span>
-            : <span className="muted-text">{t('No members')}</span>}
-        </Field>
-        <p className="muted-text">{t('Updated {when} by {who}', { when: format.dateTime(group.updated), who: group.updated_by || '–' })}</p>
-      </Drawer>
-    )
-  }
-
   return (
-    <Drawer
-      open
-      title={title}
-      subtitle={group ? t('Updated {when} by {who}', { when: format.dateTime(group.updated), who: group.updated_by || '–' }) : undefined}
+    <Dialog
+      title={group ? t('Edit {name}', { name: group.name }) : t('Add group')}
       onClose={onClose}
       footer={
         <>
-          {group && onDelete && (
-            <button type="button" className="button danger drawer-foot-start" onClick={onDelete} disabled={busy}>
-              <Icon name="trash" size="xs" />
-              <span>{t('Delete group')}</span>
-            </button>
-          )}
           <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-          <button type="submit" form="group-form" className="button primary" disabled={busy || !changed || (!group && name.trim() === '')}>
+          <button type="submit" form="group-form" className="button primary" disabled={busy || (group ? !draft.changed : name.trim() === '')}>
             {group ? t('Save') : t('Add group')}
           </button>
         </>
@@ -275,7 +299,7 @@ function GroupDrawer({ group, people, editable = true, onClose, onSaved, onDelet
           </Field>
         )}
         <Field label={t('Description')} htmlFor="group-description">
-          <input id="group-description" value={description} maxLength={200} onChange={e => setDescription(e.target.value)} />
+          <input id="group-description" value={description} maxLength={200} onChange={e => set({ description: e.target.value })} />
         </Field>
         <Field label={t('Members ({count})', { count: members.length })} error={problem?.field === 'members' ? problem.text : undefined}>
           <div className="member-picker">
@@ -293,13 +317,9 @@ function GroupDrawer({ group, people, editable = true, onClose, onSaved, onDelet
                         <input
                           type="checkbox"
                           checked={members.includes(p.username)}
-                          onChange={e => setMembers(m => (e.target.checked ? [...m, p.username].sort() : m.filter(x => x !== p.username)))}
+                          onChange={e => set({ members: e.target.checked ? [...members, p.username].sort() : members.filter(x => x !== p.username) })}
                         />
-                        <span className="member-name">
-                          <strong>{p.display_name || p.username}</strong>
-                          {p.display_name !== p.username && <small>{p.username}</small>}
-                        </span>
-                        {p.disabled && <Tag name={t('Disabled')} />}
+                        <PersonName username={p.username} name={p.display_name}>{p.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}</PersonName>
                       </label>
                     </li>
                   ))}
@@ -308,8 +328,8 @@ function GroupDrawer({ group, people, editable = true, onClose, onSaved, onDelet
               )}
           </div>
         </Field>
-        {problem?.field === 'form' && <p className="operation-error" role="alert">{problem.text}</p>}
+        <FormProblem draft={draft} labels={{ description: t('Description'), members: t('Members') }} error={problem?.field === 'form' && problem.text} />
       </form>
-    </Drawer>
+    </Dialog>
   )
 }

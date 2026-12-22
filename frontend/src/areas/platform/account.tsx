@@ -1,22 +1,22 @@
-// My account: the profile, the email address, the password, two-factor sign-in, email codes, passkeys
-// and security keys, remembered devices, one's own SSH keys, the console sessions, the vault's lock and
-// the browser extensions, as sections of one page (settings skeleton without the section list: it is
-// one person's).
+// My account, on cards: the profile (name, email address) and how one signs in (password, two-factor sign-in,
+// email codes), each on a row with how it stands, changed in a dialog; then passkeys and security keys, one's own SSH
+// keys, the devices signed in, connection tokens, remembered devices and browser extensions, a list each.
 // All on REST: PATCH /me, /me/email/verify, PUT /me/password, /me/two-factor, /me/two-factor/email,
-// /me/passkeys, /me/remembered-devices, /me/sessions, /ssh-keys, /vault/preferences.
+// /me/passkeys, /me/remembered-devices, /me/sessions, /ssh-keys.
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
+import { useOpen } from '../../lib/panels'
 import { roleName, useCan, useMe } from '../../lib/session'
-import { DataTable, Field, Modal, Mono, PageHeader, toast, useConfirm } from '../../ui'
+import { DataTable, Dialog, Field, Mono, PageHeader, toast, useConfirm } from '../../ui'
 import type { Column } from '../../ui'
-import { VaultLockSection } from '../vault/lock'
-import { EmailSection } from './email'
+import { EmailRow } from './email'
 import { BrowserExtensionsSection } from './extension'
+import { SettingRow, SettingsGroup, SettingsPage } from './parts'
 import { PasskeysSection, RememberedDevicesSection } from './passkeys'
-import { EmailCodesSection, TwoFactorSection } from './twofactor'
+import { EmailCodesRow, TwoFactorRow } from './twofactor'
 
 export type SessionRow = {
   id: string; kind?: string; name?: string; current: boolean; address?: string; user_agent?: string; method?: string; created: string; last_seen?: string; expires: string
@@ -42,11 +42,11 @@ export function useMethodName(): (m?: string) => string {
   } as Record<string, string>)[m ?? ''] ?? (m || '')
 }
 
-const isToken = (s: SessionRow) => s.kind === 'connection_token'
+export const isToken = (s: SessionRow) => s.kind === 'connection_token'
 
-// SessionsTable lists a person's sessions: the console's sign-ins and browser extensions (an extension shown
-// by the name it gave), and below them, apart, their connection tokens, which are no sign-in of a device
-// but a password for their own SSH client (ConnectionTokensTable).
+// SessionsTable lists the devices a person is signed in on: the console's sign-ins and browser extensions (an
+// extension shown by the name it gave). Their connection tokens, which are no sign-in of a device but a password for
+// their own SSH client, are another list (ConnectionTokensTable).
 export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionRow[]; loading?: boolean; onEnd?: (s: SessionRow) => void; label: string }) {
   const { t, format } = useI18n()
   const methodName = useMethodName()
@@ -56,7 +56,7 @@ export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionR
       render: s => (
         <span className="session-device">
           <strong>{s.kind === 'extension' ? s.name : device(s.user_agent)}</strong>
-          {s.kind === 'extension' && <span className="state-pill" data-tone="info">{t('Browser extension')}</span>}
+          {s.kind === 'extension' && <span className="tag">{t('Browser extension')}</span>}
           {s.current && <span className="state-pill" data-tone="success">{t('This session')}</span>}
         </span>
       ),
@@ -74,19 +74,13 @@ export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionR
   }
   // This session first, then the newest: ten to a page, as someone signed in from scripts has many.
   const sorted = rows && rows.filter(s => !isToken(s)).sort((a, b) => Number(b.current) - Number(a.current) || Date.parse(b.created) - Date.parse(a.created))
-  const tokens = rows?.filter(isToken) ?? []
-  return (
-    <>
-      <DataTable label={label} rows={sorted} loading={loading} columns={columns} rowKey={s => s.id} search={false} pageSize={10} />
-      {tokens.length > 0 && <ConnectionTokensTable tokens={tokens} onEnd={onEnd} />}
-    </>
-  )
+  return <DataTable label={label} rows={sorted} loading={loading} columns={columns} rowKey={s => s.id} search={false} pageSize={10} />
 }
 
 // ConnectionTokensTable lists connection tokens: what each signs in to (a machine, as one of its accounts),
 // when it was made, how many of the sign-ins it allows it has made and the latest, and when it ends; one
 // that signs in no more, its sign-ins made or its first not made in time, says so.
-function ConnectionTokensTable({ tokens, onEnd }: { tokens: SessionRow[]; onEnd?: (s: SessionRow) => void }) {
+export function ConnectionTokensTable({ tokens, onEnd }: { tokens: SessionRow[]; onEnd?: (s: SessionRow) => void }) {
   const { t, format } = useI18n()
   const now = Date.now()
   const when = (d: string) => <time className="nowrap" dateTime={d} title={format.dateTime(d)}>{format.relative(d)}</time>
@@ -121,19 +115,14 @@ function ConnectionTokensTable({ tokens, onEnd }: { tokens: SessionRow[]; onEnd?
     })
   }
   const sorted = [...tokens].sort((a, b) => Date.parse(b.created) - Date.parse(a.created))
-  return (
-    <div className="session-tokens">
-      <h3>{t('Connection tokens')}</h3>
-      <DataTable label={t('Connection tokens')} rows={sorted} columns={columns} rowKey={s => s.id} search={false} pageSize={10} />
-    </div>
-  )
+  return <DataTable label={t('Connection tokens')} rows={sorted} columns={columns} rowKey={s => s.id} search={false} pageSize={10} />
 }
 
 function passwordProblem(err: unknown, t: (s: string) => string): string {
   if (err instanceof ApiError) {
     if (err.code === 'auth.bad_password') return t('The current password is wrong.')
-    if (err.code === 'password.weak') return err.message.includes('shorter') ? t('Use at least 10 characters.') : err.message.includes('username') ? t('The password cannot be the username.') : t('That password is one of the commonest; choose another.')
-    if (err.code === 'auth.too_many_failures') return t('Too many failed sign-ins; try again in a few minutes.')
+    if (err.code === 'password.weak') return err.message.includes('shorter') ? t('Use at least 10 characters.') : err.message.includes('username') ? t('The password cannot be the username.') : t('That password is too common. Choose another.')
+    if (err.code === 'auth.too_many_failures') return t('Too many failed sign-ins. Try again in a few minutes.')
   }
   return errorText(err)
 }
@@ -145,11 +134,8 @@ export function AccountPage() {
   const sessions = useResource<{ sessions: SessionRow[] }>(me.kind === 'person' ? '/me/sessions' : null, { interval: 60_000 })
   const keys = useResource<{ keys: Key[] }>(canSSH ? '/ssh-keys' : null)
   const [confirm, confirmDialog] = useConfirm()
-  const [displayName, setDisplayName] = useState(me.display_name ?? '')
-  const [pw, setPw] = useState({ current: '', next: '', again: '' })
-  const [pwError, setPwError] = useState('')
-  const [keyForm, setKeyForm] = useState<{ key: string; comment: string } | null>(null)
-  const [keyError, setKeyError] = useState('')
+  const [name, setName] = useState(me.display_name ?? '')
+  const [open, toggle, close] = useOpen<'name' | 'password' | 'key'>()
   const [devicesChanged, setDevicesChanged] = useState(0)
   const [rememberedChanged, setRememberedChanged] = useState(0)
   const secondFactorChanged = () => setRememberedChanged(n => n + 1)
@@ -160,37 +146,9 @@ export function AccountPage() {
     return (
       <div className="page-stack">
         <PageHeader title={t('My account')} />
-        <p>{t('You signed in with a token, {name}. People sign in with an account: an owner invites you from People, or with beacon user invite on the host.', { name: me.name })}</p>
+        <p>{t('You signed in with the token {name}, not an account.', { name: me.name })}</p>
       </div>
     )
-  }
-
-  async function saveProfile(e: FormEvent) {
-    e.preventDefault()
-    try {
-      await api.patch('/me', { display_name: displayName })
-      toast(t('Saved'))
-    } catch (err) {
-      toast(errorText(err), 'danger')
-    }
-  }
-
-  async function changePassword(e: FormEvent) {
-    e.preventDefault()
-    setPwError('')
-    if (pw.next !== pw.again) {
-      setPwError(t('The passwords differ.'))
-      return
-    }
-    try {
-      await api.put('/me/password', { current_password: pw.current, new_password: pw.next })
-      setPw({ current: '', next: '', again: '' })
-      toast(t('Password changed; your other sessions ended.'))
-      void sessions.reload()
-      secondFactorChanged()
-    } catch (err) {
-      setPwError(passwordProblem(err, t))
-    }
   }
 
   function endSession(s: SessionRow) {
@@ -209,29 +167,15 @@ export function AccountPage() {
 
   function endOthers() {
     confirm({
-      title: t('Sign out everywhere else?'),
-      consequence: t('Every other browser signed in as you has to sign in again. This one stays.'),
-      confirmLabel: t('Sign out everywhere else'),
+      title: t('Sign out elsewhere?'),
+      consequence: t('Every other browser has to sign in again.'),
+      confirmLabel: t('Sign out elsewhere'),
       run: async () => {
         const out = await api.del<{ ended: number }>('/me/sessions')
         toast(t('{count} sessions ended', { count: out.ended }))
         await sessions.reload()
       },
     })
-  }
-
-  async function addKey(e: FormEvent) {
-    e.preventDefault()
-    if (!keyForm) return
-    setKeyError('')
-    try {
-      await api.post('/ssh-keys', { key: keyForm.key.trim(), comment: keyForm.comment.trim() })
-      setKeyForm(null)
-      toast(t('SSH key added'))
-      await keys.reload()
-    } catch (err) {
-      setKeyError(err instanceof ApiError && err.code === 'key.exists' ? t('This key is registered to someone else already; use a key of your own.') : errorText(err))
-    }
   }
 
   function removeKey(k: Key) {
@@ -246,119 +190,194 @@ export function AccountPage() {
     })
   }
 
-  const others = (sessions.data?.sessions ?? []).filter(s => !s.current).length
+  // a browser extension has its own list below
+  const signedIn = sessions.data?.sessions.filter(s => !isToken(s) && s.kind !== 'extension')
+  const tokens = sessions.data?.sessions.filter(isToken) ?? []
 
   return (
-    <div className="page-stack settings-width">
-      <PageHeader title={t('My account')} subtitle={t('{username} · {role}', { username: me.username ?? '', role: roleName(t, me.role) })} />
+    <div className="page-stack">
+      <PageHeader title={t('My account')} meta={t('{username} · {role}', { username: me.username ?? '', role: roleName(t, me.role) })} />
 
-      <section className="page-section" id="profile">
-        <div className="section-heading"><h2>{t('Profile')}</h2></div>
-        <form className="admin-form" onSubmit={e => void saveProfile(e)}>
-          <Field label={t('Display name')} help={t('How the console shows you; the audit log keeps your username, {username}.', { username: me.username ?? '' })} htmlFor="display-name">
-            <input id="display-name" value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength={64} autoComplete="name" />
-          </Field>
-          <div className="form-actions">
-            <button type="submit" className="button primary" disabled={displayName === (me.display_name ?? '')}>{t('Save')}</button>
-          </div>
-        </form>
-      </section>
+      <SettingsPage>
+        <SettingsGroup title={t('Profile')}>
+          <SettingRow id="profile" label={t('Display name')} value={name || <span className="muted-text">{t('None')}</span>}
+            actions={<button type="button" className="button btn-sm" onClick={() => toggle('name')}>{t('Edit')}</button>} />
+          <EmailRow />
+        </SettingsGroup>
+        <SettingsGroup title={t('Sign-in')}>
+          <SettingRow id="password" label={t('Password')}
+            actions={<button type="button" className="button btn-sm" onClick={() => toggle('password')}>{t('Change password')}</button>} />
+          <TwoFactorRow onChange={secondFactorChanged} changed={rememberedChanged} />
+          <EmailCodesRow onChange={secondFactorChanged} changed={rememberedChanged} />
+        </SettingsGroup>
 
-      <EmailSection />
+        <PasskeysSection onChange={secondFactorChanged} />
 
-      <section className="page-section" id="password">
-        <div className="section-heading"><h2>{t('Password')}</h2></div>
-        <form className="admin-form" onSubmit={e => void changePassword(e)}>
-          {pwError && <p className="operation-error" role="alert">{pwError}</p>}
-          <Field label={t('Current password')} htmlFor="pw-current">
-            <input id="pw-current" type="password" value={pw.current} onChange={e => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" required />
-          </Field>
-          <div className="form-grid">
-            <Field label={t('New password')} help={t('At least 10 characters.')} htmlFor="pw-new">
-              <input id="pw-new" type="password" value={pw.next} onChange={e => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" minLength={10} required />
-            </Field>
-            <Field label={t('New password again')} htmlFor="pw-again">
-              <input id="pw-again" type="password" value={pw.again} onChange={e => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" minLength={10} required />
-            </Field>
-          </div>
-          <div className="form-actions">
-            <button type="submit" className="button primary" disabled={!pw.current || !pw.next}>{t('Change password')}</button>
-          </div>
-        </form>
-      </section>
-
-      <TwoFactorSection onChange={secondFactorChanged} changed={rememberedChanged} />
-
-      <EmailCodesSection onChange={secondFactorChanged} changed={rememberedChanged} />
-
-      <PasskeysSection onChange={secondFactorChanged} />
-
-      <RememberedDevicesSection changed={rememberedChanged} />
-
-      <section className="page-section account-keys" id="ssh-keys">
-        <div className="section-heading">
-          <h2>{t('SSH keys')}</h2>
-          {canSSH && (
-            <button type="button" className="button btn-sm" onClick={() => { setKeyError(''); setKeyForm({ key: '', comment: '' }) }}>
-              <Icon name="plus" size="xs" /><span>{t('Add SSH key')}</span>
-            </button>
-          )}
-        </div>
-        {!canSSH ? <p className="field-help">{t('Your role does not reach machines, so you have no SSH keys here.')}</p> : (
-          <DataTable
-            label={t('SSH keys')}
-            rows={keys.data?.keys}
-            loading={keys.loading}
-            search={false}
-            pageSize={0}
-            rowKey={k => k.fingerprint}
-            columns={[
-              { key: 'fingerprint', header: t('Fingerprint'), primary: true, render: k => <Mono>{k.fingerprint}</Mono> },
-              { key: 'comment', header: t('Comment'), render: k => k.comment || '—' },
-              { key: 'added', header: t('Added'), render: k => k.added ? format.date(k.added) : '—', phone: false },
-              { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px', render: k => <button type="button" className="button btn-sm danger" onClick={() => removeKey(k)}>{t('Remove')}</button> },
-            ]}
-            empty={<p className="field-help">{t('No SSH keys of yours yet. With one, your own ssh, scp and rsync reach machines through Beacon.')}</p>}
-          />
+        {canSSH && (
+          <SettingsGroup id="ssh-keys" title={t('SSH keys')} actions={<button type="button" className="button btn-sm" onClick={() => toggle('key')}><Icon name="plus" size="xs" /><span>{t('Add SSH key')}</span></button>}>
+            <DataTable
+              label={t('SSH keys')}
+              rows={keys.data?.keys}
+              loading={keys.loading}
+              search={false}
+              pageSize={0}
+              rowKey={k => k.fingerprint}
+              columns={[
+                { key: 'fingerprint', header: t('Fingerprint'), primary: true, render: k => <Mono>{k.fingerprint}</Mono> },
+                { key: 'comment', header: t('Comment'), render: k => k.comment || '—' },
+                { key: 'added', header: t('Added'), render: k => k.added ? format.date(k.added) : '—', phone: false },
+                { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px', render: k => <button type="button" className="button btn-sm danger" onClick={() => removeKey(k)}>{t('Remove')}</button> },
+              ]}
+              empty={<p className="data-none">{t('No SSH keys')}</p>}
+            />
+          </SettingsGroup>
         )}
-      </section>
 
-      <section className="page-section" id="sessions">
-        <div className="section-heading">
-          <h2>{t('Sessions')}</h2>
-          {others > 0 && <button type="button" className="button btn-sm" onClick={endOthers}>{t('Sign out everywhere else')}</button>}
-        </div>
-        <SessionsTable label={t('Sessions')} rows={sessions.data?.sessions} loading={sessions.loading} onEnd={endSession} />
-      </section>
+        <SettingsGroup id="sessions" title={t('Signed-in devices')} actions={(signedIn?.length ?? 0) > 1 && <button type="button" className="button btn-sm" onClick={endOthers}>{t('Sign out elsewhere')}</button>}>
+          <SessionsTable label={t('Signed-in devices')} rows={signedIn} loading={sessions.loading} onEnd={endSession} />
+        </SettingsGroup>
 
-      {me.features.vault && <VaultLockSection />}
+        {tokens.length > 0 && <SettingsGroup title={t('Connection tokens')}><ConnectionTokensTable tokens={tokens} onEnd={endSession} /></SettingsGroup>}
 
-      <BrowserExtensionsSection changed={devicesChanged} onChange={() => void sessions.reload()} />
+        <RememberedDevicesSection changed={rememberedChanged} />
 
-      <Modal
-        open={keyForm !== null}
-        title={t('Add SSH key')}
-        onClose={() => setKeyForm(null)}
-        footer={(
-          <>
-            <button type="button" className="button" onClick={() => setKeyForm(null)}>{t('Cancel')}</button>
-            <button type="submit" form="key-form" className="button primary" disabled={!keyForm?.key.trim()}>{t('Add SSH key')}</button>
-          </>
-        )}
-      >
-        {keyForm && (
-          <form id="key-form" className="admin-form" onSubmit={e => void addKey(e)}>
-            {keyError && <p className="operation-error" role="alert">{keyError}</p>}
-            <Field label={t('Public key')} help={t('An authorized_keys line, such as the content of ~/.ssh/id_ed25519.pub; never a private key.')} htmlFor="key-line">
-              <textarea id="key-line" className="mono-textarea" rows={4} value={keyForm.key} onChange={e => setKeyForm({ ...keyForm, key: e.target.value })} required />
-            </Field>
-            <Field label={t('Comment')} htmlFor="key-comment">
-              <input id="key-comment" value={keyForm.comment} onChange={e => setKeyForm({ ...keyForm, comment: e.target.value })} maxLength={100} />
-            </Field>
-          </form>
-        )}
-      </Modal>
+        <BrowserExtensionsSection changed={devicesChanged} onChange={() => void sessions.reload()} />
+      </SettingsPage>
+
+      {open === 'name' && <NameDialog name={name} onClose={close} onSaved={n => { setName(n); close() }} />}
+      {open === 'password' && <PasswordDialog onClose={close} onSaved={() => { close(); void sessions.reload(); secondFactorChanged() }} />}
+      {open === 'key' && <KeyDialog path="/ssh-keys" onClose={close} onAdded={async () => { close(); await keys.reload() }} />}
       {confirmDialog}
     </div>
+  )
+}
+
+function NameDialog({ name: was, onClose, onSaved }: { name: string; onClose: () => void; onSaved: (name: string) => void }) {
+  const { t } = useI18n()
+  const [name, setName] = useState(was)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await api.patch('/me', { display_name: name })
+      toast(t('Saved'))
+      onSaved(name.trim())
+    } catch (err) {
+      setError(errorText(err))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title={t('Display name')} onClose={onClose}
+      footer={(
+        <>
+          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="name-form" className="button primary" disabled={busy || name === was}>{t('Save')}</button>
+        </>
+      )}>
+      <form id="name-form" className="admin-form" onSubmit={e => void save(e)}>
+        {error && <p className="operation-error" role="alert">{error}</p>}
+        <Field label={t('Display name')} htmlFor="display-name">
+          <input id="display-name" value={name} onChange={e => setName(e.target.value)} maxLength={64} autoComplete="name" />
+        </Field>
+      </form>
+    </Dialog>
+  )
+}
+
+function PasswordDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const { t } = useI18n()
+  const [pw, setPw] = useState({ current: '', next: '', again: '' })
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    setError('')
+    if (pw.next !== pw.again) {
+      setError(t('The passwords differ.'))
+      return
+    }
+    setBusy(true)
+    try {
+      await api.put('/me/password', { current_password: pw.current, new_password: pw.next })
+      toast(t('Password changed. Your other sessions ended.'))
+      onSaved()
+    } catch (err) {
+      setError(passwordProblem(err, t))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title={t('Change password')} onClose={onClose}
+      footer={(
+        <>
+          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="password-form" className="button primary" disabled={busy || !pw.current || !pw.next || !pw.again}>{t('Change password')}</button>
+        </>
+      )}>
+      <form id="password-form" className="admin-form" onSubmit={e => void save(e)}>
+        {error && <p className="operation-error" role="alert">{error}</p>}
+        <Field label={t('Current password')} htmlFor="pw-current">
+          <input id="pw-current" type="password" value={pw.current} onChange={e => setPw({ ...pw, current: e.target.value })} autoComplete="current-password" required />
+        </Field>
+        <Field label={t('New password')} help={t('At least 10 characters.')} htmlFor="pw-new">
+          <input id="pw-new" type="password" value={pw.next} onChange={e => setPw({ ...pw, next: e.target.value })} autoComplete="new-password" minLength={10} required />
+        </Field>
+        <Field label={t('New password again')} htmlFor="pw-again">
+          <input id="pw-again" type="password" value={pw.again} onChange={e => setPw({ ...pw, again: e.target.value })} autoComplete="new-password" minLength={10} required />
+        </Field>
+      </form>
+    </Dialog>
+  )
+}
+
+// KeyDialog adds an SSH key: one's own (/ssh-keys) or an agent's.
+export function KeyDialog({ path, onClose, onAdded }: { path: string; onClose: () => void; onAdded: () => void | Promise<void> }) {
+  const { t } = useI18n()
+  const [key, setKey] = useState('')
+  const [comment, setComment] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function add(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await api.post(path, { key: key.trim(), comment: comment.trim() })
+      toast(t('SSH key added'))
+      await onAdded()
+    } catch (err) {
+      setError(err instanceof ApiError && err.code === 'key.exists' ? t('This key belongs to someone else. Use your own.') : errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title={t('Add SSH key')} onClose={onClose}
+      footer={(
+        <>
+          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="key-form" className="button primary" disabled={busy || !key.trim()}>{t('Add SSH key')}</button>
+        </>
+      )}>
+      <form id="key-form" className="admin-form" onSubmit={e => void add(e)}>
+        {error && <p className="operation-error" role="alert">{error}</p>}
+        <Field label={t('Public key')} help={t('Such as the content of ~/.ssh/id_ed25519.pub, never a private key.')} htmlFor="key-line">
+          <textarea id="key-line" className="mono-textarea" rows={4} value={key} autoFocus onChange={e => setKey(e.target.value)} required />
+        </Field>
+        <Field label={t('Comment')} htmlFor="key-comment">
+          <input id="key-comment" value={comment} onChange={e => setComment(e.target.value)} maxLength={100} />
+        </Field>
+      </form>
+    </Dialog>
   )
 }

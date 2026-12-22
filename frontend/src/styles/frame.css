@@ -1,0 +1,174 @@
+/* The frame: the bar, the menu of the function in use, and the sheet with the page or an object's page. */
+
+.desk { position: relative; isolation: isolate; display: flex; flex-direction: column; height: 100dvh; overflow: clip; background: var(--canvas); }
+.skip { position: fixed; top: -64px; left: 16px; z-index: 60; padding: 8px 14px; border-radius: var(--radius-sm); background: var(--fill); color: var(--fill-ink); font-weight: 500; }
+.skip:focus { top: 12px; }
+
+/* ---- the bar */
+.bar { flex: none; position: relative; z-index: 30; display: flex; align-items: center; gap: 8px; height: 50px; padding: 0 12px 0 14px; }
+.bar-mark { flex: none; display: grid; place-items: center; width: 30px; height: 30px; margin-right: 10px; border-radius: var(--radius-md); transition: background 140ms ease; }
+.bar-mark:hover { background: var(--surface-hover); }
+[data-lit] .bar-mark .beacon-core { animation: lit 2.6s ease-in-out infinite; }
+.bar-nav { flex: 1 1 auto; min-width: 0; margin: -4px; padding: 4px; overflow-x: auto; scrollbar-width: none; } /* room for the ring around what has the focus */
+.bar-row { display: flex; align-items: center; width: max-content; }
+.bar-function { position: relative; display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 7px; font-size: 14px; font-weight: 450; color: var(--muted); white-space: nowrap; transition: color 140ms ease; }
+.bar-function:is(:hover, [aria-current]) { color: var(--ink); }
+.bar-function[aria-current] { font-weight: 500; }
+.menu-gap { flex: none; width: 1px; height: 14px; margin: 0 11px; background: var(--border-strong); }
+.bar .bar-paused { flex: none; padding: 5px 10px; border-radius: 7px; background: var(--danger-soft); color: var(--danger); font-size: 12.5px; }
+.bar-search { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 0; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--line-inside); color: var(--muted); font-size: 13px; cursor: pointer; transition: color 140ms ease, background 140ms ease; }
+.bar-search:hover { background: var(--surface-hover); color: var(--ink); }
+.bar-search kbd { margin-left: 22px; font-size: 12px; color: var(--muted-2); }
+
+/* a number beside a name; in the bar it takes no room, so that nothing moves when one comes or goes */
+.nav-count { color: var(--danger); font-size: 12px; font-weight: 500; line-height: 1; font-variant-numeric: tabular-nums; }
+.nav-count[data-tone='live'] { color: var(--success); }
+.bar-function .nav-count { position: absolute; left: calc(100% - 11px); top: 6px; font-size: 11px; }
+
+.account { position: relative; flex: none; margin-left: 2px; }
+.account-button { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: var(--fill); color: var(--fill-ink); font-size: 12px; font-weight: 500; cursor: pointer; transition: box-shadow 140ms ease, transform 160ms var(--ease); }
+.account-button:is(:hover, [aria-expanded='true'], [aria-current]) { box-shadow: 0 0 0 3px oklch(var(--tint) / 0.12); }
+.account-menu { right: 0; top: calc(100% + 8px); width: 236px; padding: 6px; }
+.account-menu p { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 8px 10px 10px; }
+.account-menu small { color: var(--muted); font-size: 12px; }
+.account-look { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; margin: 6px 0; padding: 8px 6px 8px 10px; border-block: 1px solid var(--border); font-size: 13px; color: var(--ink-2); }
+.account-look > .look-choice { justify-self: end; }
+
+/* ---- the menu: the pages of the function in use */
+.pages { flex: none; display: flex; flex-direction: column; width: 200px; padding: 4px 10px 10px 12px; overflow-y: auto; scrollbar-width: none; }
+.pages h2 { margin: 4px 10px 8px; font-size: 13px; color: var(--muted); }
+.pages h3 { margin: 18px 10px 6px; font-size: 12px; font-weight: 400; color: var(--muted-2); white-space: nowrap; }
+.pages .menu-gap { width: auto; height: 1px; margin: 9px 10px; background: var(--border); }
+.pages-list { flex: none; display: flex; flex-direction: column; gap: 1px; padding-bottom: 14px; }
+.pages-item { position: relative; display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border-radius: 7px; color: var(--menu); white-space: nowrap; transition: color 140ms ease; }
+.pages-item:focus-visible { outline-offset: -2px; border-radius: 9px; }
+.pages-item > span:not(.nav-count) { overflow: hidden; text-overflow: ellipsis; }
+.pages-item .icon { flex: none; color: var(--muted-2); transition: color 140ms ease; }
+.pages-item .nav-count { margin-left: auto; }
+.pages-item:is(:hover, [aria-current]) { color: var(--ink); }
+.pages-item[aria-current] { font-weight: 500; }
+.pages-item[aria-current] .icon { color: var(--ink); }
+.pages-fold { margin: auto 0 0 4px; }
+.pages[data-enter] .pages-item { animation: page-name-in 320ms var(--ease) calc(var(--i) * 16ms) both; }
+@media (min-width: 901px) {
+  .pages[data-folded] { width: 42px; }
+  .pages[data-folded] .pages-item { justify-content: center; padding: 0; }
+  .pages[data-folded] :is(.pages-item > span:not(.nav-count), h2) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .pages[data-folded] .nav-count { position: absolute; top: 4px; right: 3px; font-size: 10.5px; }
+  .pages[data-folded] h3 { height: 1px; margin: 9px 10px; overflow: hidden; background: var(--border); color: transparent; }
+  .pages[data-folded] .pages-fold { margin-left: 5px; }
+}
+
+/* ---- the sheet: the page, and an object's own page over it. --in is the room at its sides */
+.sheets { flex: 1; min-height: 0; display: flex; padding: 0 8px 8px 0; }
+.sheets > .abreast:first-child { margin-left: 8px; }
+.abreast { position: relative; flex: 1; display: flex; min-width: 0; min-height: 0; border-radius: 12px; background: var(--surface); box-shadow: var(--line), 0 1px 3px oklch(0.2 0.01 264 / 0.04); overflow: clip; }
+.desk main, .object-page { --in: 24px; container: sheet / inline-size; min-width: 0; min-height: 0; padding: 0 var(--in) var(--in); outline: 0; overflow: auto; background: var(--surface); }
+.desk main { flex: 1 1 0; min-width: 340px; }
+.object-place { display: contents; }
+.object-page { position: absolute; z-index: 5; inset: 0; }
+.abreast:has(.object-page) > main, .object-page:has(+ .object-page) { visibility: hidden; }
+
+/* what narrows a list: a column at its left */
+.with-side { display: flex; height: calc(100% + var(--in)); min-height: 100%; margin: 0 calc(var(--in) * -1) calc(var(--in) * -1); }
+.side-list { flex: none; width: 208px; padding: 12px 10px; overflow-y: auto; }
+.with-side > .side-list { border-right: 1px solid var(--border); }
+.with-side > .page-stack { --in: 20px; container: sheet / inline-size; flex: 1; min-width: 0; padding-inline: var(--in); }
+
+/* ---- a page: its name, what it can do and what narrows its list on one row, then its parts. A list that ends the
+   page keeps to the window, and scrolls inside itself */
+.page-stack { display: flex; flex-direction: column; gap: 16px; padding-bottom: 24px; }
+.page-stack > :first-child:not(.page-heading, .crumbs) { margin-top: 14px; }
+.page-heading { display: flex; align-items: center; gap: 10px; min-height: 56px; margin-bottom: -4px; }
+.page-heading-copy { flex: none; display: flex; align-items: center; gap: 12px; min-width: 0; max-width: 55%; margin-right: 6px; }
+.page-heading-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.page-heading h1 { margin: 0; font-size: 17px; font-weight: 560; line-height: 1.25; letter-spacing: -0.012em; white-space: nowrap; }
+.page-heading-meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12.5px; }
+.page-actions { flex: none; display: flex; align-items: center; gap: 8px; }
+.page-actions > .primary { order: -1; }
+.page-tools { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.page-tools .data-toolbar { flex: 1; flex-wrap: nowrap; justify-content: flex-end; gap: 6px; padding: 0; }
+.page-tools .search-input-wrap { flex: 0 1 240px; max-width: none; transition: flex-basis 260ms var(--ease-sheet); }
+.page-tools .search-input-wrap:focus-within { flex-basis: 340px; }
+.page-tools .search-input-wrap input { box-shadow: var(--line-inside); }
+@media (min-width: 761px) {
+  main > .page-stack:has(> .data-table:last-of-type):not(:has(> .settings-page)) { height: calc(100% + var(--in)); margin-bottom: calc(var(--in) * -1); padding-bottom: 0; }
+  .with-side > .page-stack:has(> .data-table:last-of-type) { height: 100%; padding-bottom: 0; }
+  .page-stack > .data-table { min-height: 0; }
+  :is(main, .with-side) > .page-stack > .data-table > .data-scroll { min-height: 92px; overflow: auto; }
+  /* little room: the search is its icon until it is used */
+  @container sheet (max-width: 560px) {
+    .page-tools .search-input-wrap:not(:focus-within):has(> input:placeholder-shown) { flex: 0 0 30px; }
+    .page-tools .search-input-wrap:not(:focus-within):has(> input:placeholder-shown) input { padding-right: 0; cursor: pointer; }
+    .page-tools .search-input-wrap:not(:focus-within) input::placeholder { color: transparent; }
+    .page-tools .search-input-wrap:focus-within { flex: 1 0 150px; }
+    .page-tools:has(.search-input-wrap:focus-within) .filter-pop > .button span { display: none; }
+  }
+}
+@container sheet (max-width: 400px) { .page-tools .filter-pop > .button > span { display: none; } }
+/* what a page can do keeps its icon; its words are still read aloud */
+@container sheet (max-width: 500px) { .page-actions .button:not(.primary, .danger, .data-filters .button):has(> .icon) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+
+/* ---- an object's page: back to its list, its name, what can be done with it */
+.crumbs { display: flex; margin: 12px 0 -8px; }
+.crumbs button { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-left: -8px; padding: 0 10px 0 8px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 13px; cursor: pointer; transition: background 140ms ease, color 140ms ease; }
+.crumbs button:hover { background: var(--surface-hover); color: var(--ink); }
+.crumbs .icon { transition: transform 200ms var(--ease); }
+.crumbs button:hover .icon { transform: translateX(-2px); }
+.object-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
+.object-name { flex: 1 1 260px; min-width: 0; }
+.object-name > div { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.object-name h1 { width: fit-content; margin: 0; font-size: 20px; font-weight: 560; line-height: 1.3; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.object-name > p { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.object-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* ---- a narrower window: the menu is a row under the bar, and one sheet has the whole width */
+@media (max-width: 1280px) { .pages { width: 172px; } }
+@media (max-width: 1080px) { .bar-search :is(span, kbd) { display: none; } }
+@media (max-width: 900px) {
+  .bar { flex-wrap: wrap; height: auto; padding: 8px 10px; }
+  .bar-nav { order: 5; flex: 1 1 100%; }
+  .bar-search { margin-left: auto; }
+  .pages { width: auto; margin: -4px 0 0; padding: 2px 8px; overflow-x: auto; }
+  .pages-list { flex-direction: row; align-items: center; width: max-content; }
+  .pages-item .icon, .pages :is(h2, h3), .pages-fold { display: none; }
+  .pages .menu-gap { width: 1px; height: 14px; margin: 0 8px; }
+  .sheets { flex-direction: column; gap: 6px; padding: 0; }
+  .sheets > .abreast:first-child { margin-left: 0; }
+  .abreast { border-radius: 12px 12px 0 0; }
+  .desk main, .object-page { --in: 14px; }
+  .desk main { min-width: 0; }
+  .with-side { flex-direction: column; }
+  .side-list { width: auto; max-height: 30vh; }
+}
+@media (max-width: 760px) {
+  .page-heading { flex-wrap: wrap; gap: 8px; padding-block: 12px 8px; }
+  .page-heading-copy { flex: 0 1 auto; justify-content: center; min-height: 30px; max-width: 100%; }
+  .page-actions { margin-left: auto; }
+  .page-tools { order: 3; flex: 1 1 100%; }
+  .page-tools:empty { display: none; }
+  .page-tools .search-input-wrap, .page-tools .search-input-wrap:focus-within { flex: 1 1 auto; }
+  .with-side > .page-stack { --in: 14px; }
+}
+@media (max-width: 640px) {
+  .bar-function { padding: 0 10px; }
+  .bar .menu-gap { margin: 0 6px; }
+  .page-tools:not(:empty, :has(.search-input-wrap)) { order: 0; flex: 0 0 auto; margin-left: auto; }
+  .page-actions + .page-tools:not(:empty, :has(.search-input-wrap)) { margin-left: 0; }
+  .page-tools .search-input-wrap { flex: 1 1 100%; }
+  .object-actions { width: 100%; }
+  .object-actions > .primary { order: -1; }
+}
+
+/* a row that goes on past the window's edge fades there */
+@property --fade-start { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fade-end { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@supports (animation-timeline: scroll()) {
+  @media (max-width: 900px) { .bar-nav, .pages, .vault-filters { mask-image: linear-gradient(to right, transparent, black var(--fade-start), black calc(100% - var(--fade-end)), transparent); animation: edges linear both; animation-timeline: scroll(self x); } }
+}
+@keyframes edges { 0% { --fade-start: 0px; --fade-end: 36px; } 12%, 88% { --fade-start: 36px; --fade-end: 36px; } 100% { --fade-start: 36px; --fade-end: 0px; } }
+
+/* ---- before anything is known */
+.boot-screen { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; min-height: 100vh; padding: 28px 32px 48px; color: var(--muted); font-weight: 600; }
+@media (max-width: 920px) { .boot-screen { padding: 20px 16px 36px; } }
+.boot-mark { width: 36px; height: 36px; }

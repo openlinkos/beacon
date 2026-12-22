@@ -3,13 +3,13 @@
 // the channel as ACCOUNT@MACHINE and nothing else; it is shown once, with the lines to copy, the channel's
 // host key and how long it lasts. The person's tokens for the machine are listed, each revocable, which
 // closes what it opened. Making one asks for the password again when the sign-in is not recent. Used from
-// the machine's drawer and the terminal's toolbar.
+// the machine's page and the terminal.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { ApiError, api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { Field, Modal, copyText, toast, useConfirm } from '../../ui'
+import { Dialog, Field, copyText, toast, useConfirm } from '../../ui'
 import { enc } from './types'
 
 export type ConnectToken = {
@@ -91,20 +91,25 @@ export function ConnectWithClient({ machine, accounts, account, onClose }: {
   )
 
   return (
-    <Modal open wide title={t('Connect to {name} with your own client', { name: machine })} onClose={onClose}
-      footer={<button type="button" className="button primary" onClick={onClose}>{t('Done')}</button>}>
+    <Dialog wide title={t('Connection token')} subtitle={machine} onClose={onClose}
+      footer={issued
+        ? <>
+          <button type="button" className="button" onClick={() => setIssued(null)}>{t('Make another')}</button>
+          <button type="button" className="button primary" onClick={onClose}>{t('Done')}</button>
+        </>
+        : <button type="submit" form="connection-token" className="button primary" disabled={busy || !acc || (confirming && !password)}><Icon name="key-round" size="xs" /><span>{t('Make connection token')}</span></button>}>
       {issued ? (
         <div className="ws-form">
-          <p>{t('The password is shown only now; Beacon keeps only its hash. Paste it when your client asks for the password or the connection token.')}</p>
+          <p>{t('Copy the password now: it is not shown again.')}</p>
           <div className="field-pair">
             {line(t('User name'), issued.token.user)}
             {line(t('Password'), issued.password, true)}
           </div>
           <p className="muted-text">{issued.token.uses === 1
-            ? t('Sign in by {first}. It signs in once and ends {expires}; what it opened closes then.', {
+            ? t('Sign in by {first}. One sign-in, until {expires}.', {
               first: format.time(issued.token.first_use), expires: format.dateTime(issued.token.expires),
             })
-            : t('Sign in for the first time by {first}. It signs in up to {count} times and ends {expires}; what it opened closes then.', {
+            : t('Sign in first by {first}. Up to {count} sign-ins, until {expires}.', {
               first: format.time(issued.token.first_use), count: issued.token.uses, expires: format.dateTime(issued.token.expires),
             })}</p>
           {issued.commands ? (
@@ -112,20 +117,16 @@ export function ConnectWithClient({ machine, accounts, account, onClose }: {
               {line('ssh', issued.commands.ssh)}
               {line('sftp', issued.commands.sftp)}
               {line(t('scp (FILE is the file to send)'), issued.commands.scp)}
-              {line(t('A forwarded port, to a database on the machine (ssh -L)'), issued.commands.forward)}
-              {line(t('The channel\'s host key, for known_hosts'), issued.known_hosts)}
+              {line(t('Port forward (ssh -L)'), issued.commands.forward)}
+              {line('known_hosts', issued.known_hosts)}
             </>
           ) : (
-            <p className="muted-text">{t('Beacon has no public address for the SSH channel (Settings › SSH channel), so it cannot write the lines to copy: connect to the channel\'s port as {user}.', { user: issued.token.user })}</p>
+            <p className="muted-text">{t('No public address (Bastion › SSH access): connect to the SSH channel’s port as {user}.', { user: issued.token.user })}</p>
           )}
-          <p className="muted-text">{t('When your client asks whether to trust the channel, its host key\'s fingerprint is {fingerprint}.', { fingerprint: issued.host_key_fingerprint })}</p>
-          <div className="form-actions">
-            <button type="button" className="button btn-sm" onClick={() => setIssued(null)}><Icon name="plus" size="xs" /><span>{t('Make another')}</span></button>
-          </div>
+          <p className="muted-text">{t('Host key fingerprint: {fingerprint}', { fingerprint: issued.host_key_fingerprint })}</p>
         </div>
       ) : (
-        <form className="ws-form" onSubmit={make}>
-          <p className="muted-text">{t('A connection token is a password for your own ssh, sftp, scp or any SSH client, for this machine as one account and nothing else. The session is yours, checked against the access rules and recorded like any other.')}</p>
+        <form id="connection-token" className="ws-form" data-free onSubmit={make}>
           <div className="connect-choices">
             <Field label={t('Account')} htmlFor="ct-account">
               <select id="ct-account" value={acc} onChange={e => setAcc(e.target.value)} disabled={accounts.length < 2}>
@@ -145,7 +146,7 @@ export function ConnectWithClient({ machine, accounts, account, onClose }: {
           </div>
           {confirming && (
             <>
-              <p className="muted-text">{t('A connection token needs a recent sign-in: enter your password again.')}</p>
+              <p className="muted-text">{t('Enter your password again to make one.')}</p>
               <div className="field-pair">
                 <Field label={t('Password')} htmlFor="ct-password"><input id="ct-password" type="password" autoComplete="current-password" value={password} autoFocus onChange={e => setPassword(e.target.value)} /></Field>
                 <Field label={t('Code')} htmlFor="ct-code" help={t('If you sign in with a second step.')}><input id="ct-code" inputMode="numeric" autoComplete="one-time-code" value={code} onChange={e => setCode(e.target.value)} /></Field>
@@ -153,13 +154,10 @@ export function ConnectWithClient({ machine, accounts, account, onClose }: {
             </>
           )}
           {error && <p className="operation-error" role="alert">{error}</p>}
-          <div className="form-actions">
-            <button type="submit" className="button primary" disabled={busy || !acc || (confirming && !password)}><Icon name="key-round" size="xs" /><span>{t('Make connection token')}</span></button>
-          </div>
         </form>
       )}
       {mine.length > 0 && (
-        <section className="drawer-section">
+        <section className="dialog-section">
           <header><h3>{t('Your connection tokens for {name}', { name: machine })}</h3></header>
           <table className="mini-table">
             <thead><tr><th>{t('User name')}</th><th>{t('Ends')}</th><th>{t('Times used')}</th><th /></tr></thead>
@@ -177,6 +175,6 @@ export function ConnectWithClient({ machine, accounts, account, onClose }: {
         </section>
       )}
       {confirmDialog}
-    </Modal>
+    </Dialog>
   )
 }

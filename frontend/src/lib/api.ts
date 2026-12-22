@@ -3,6 +3,9 @@
 // it). Answers are JSON; an error is an ApiError with the HTTP status and the API's stable code, which
 // forms match on to say what is wrong (internal/api/openapi.yaml lists the codes).
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { refusal } from './refusals'
+
+export { say } from './refusals'
 
 const apiRoot = '/api/v1'
 
@@ -53,6 +56,9 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn
 }
 
+// changedMeanwhile are the codes of a change made from an older version than the object now has.
+const changedMeanwhile = /^(rule|machine|database|kube|group|agent|user|channel|maintenance)\.changed$|^(config|settings|vault)\.conflict$/
+
 async function request<T>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json', ...options.headers }
   let payload: string | undefined
@@ -75,6 +81,8 @@ async function request<T>(method: string, path: string, body?: unknown, options:
     // A wrong or expired two-factor code (auth.bad_code, auth.code_expired) is the request's fault; any
     // other 401 ends the session.
     if (response.status === 401 && data.code !== 'auth.bad_code' && data.code !== 'auth.code_expired') onUnauthorized?.()
+    // What someone else changed is read again, so that the form that was refused can say what it is now.
+    if (method !== 'GET' && changedMeanwhile.test(data.code ?? '')) await refresh(path.startsWith('/settings/') ? path : path.slice(0, path.lastIndexOf('/')))
     throw new ApiError(response.status, data.code ?? '', data.error ?? response.statusText)
   }
   if (response.status === 204) return undefined as T
@@ -98,6 +106,17 @@ export const api = {
   del: <T>(path: string, options?: RequestOptions, body?: unknown) => request<T>('DELETE', path, body, options),
 }
 
+// pending counts the first answers a page waits for (lib/motion.ts lets a page come in with them).
+let first = 0
+export function pending(): number { return first }
+
+// refresh reads again, now, everything on screen that was read from path or below it (/alerts: the list,
+// its counts in the menu, the open alert): for the action that changed it, rather than at their next turn.
+const readers = new Set<(path: string) => Promise<void> | undefined>()
+export async function refresh(path: string): Promise<void> {
+  await Promise.all([...readers].map(read => read(apiURL(path))))
+}
+
 type Resource<T> = {
   data: T | undefined
   error: ApiError | undefined
@@ -113,12 +132,16 @@ export function useResource<T>(path: string | null, options: { interval?: number
   const key = path === null ? null : apiURL(path, options.query)
   const [state, setState] = useState<{ key: string | null; data?: T; error?: ApiError }>({ key })
   const controller = useRef<AbortController | null>(null)
+  const asked = useRef<string | null>(null)
 
   const load = useCallback(async () => {
     if (key === null) return
     controller.current?.abort()
     const c = new AbortController()
     controller.current = c
+    const isFirst = asked.current !== key
+    asked.current = key
+    if (isFirst) first++
     try {
       const data = await request<T>('GET', key, undefined, { signal: c.signal })
       if (!c.signal.aborted) setState({ key, data })
@@ -126,6 +149,8 @@ export function useResource<T>(path: string | null, options: { interval?: number
       if (c.signal.aborted) return
       const error = err instanceof ApiError ? err : new ApiError(0, 'network', String(err))
       setState(prev => ({ key, data: prev.key === key ? prev.data : undefined, error }))
+    } finally {
+      if (isFirst) first--
     }
   }, [key])
 
@@ -133,6 +158,14 @@ export function useResource<T>(path: string | null, options: { interval?: number
     void load()
     return () => controller.current?.abort()
   }, [load])
+
+  useEffect(() => {
+    if (key === null) return
+    const own = key.split('?')[0]
+    const read = (path: string) => (own === path || own.startsWith(path + '/') ? load() : undefined)
+    readers.add(read)
+    return () => { readers.delete(read) }
+  }, [load, key])
 
   useEffect(() => {
     if (!options.interval || key === null) return
@@ -155,9 +188,10 @@ export function useResource<T>(path: string | null, options: { interval?: number
   }
 }
 
-// errorText is what a person reads for err: the API's own words, which are English and say how to put
-// the problem right.
+// errorText is what a person reads for err: our words in their language for what the API refuses
+// (refusals.ts), and the API's own, which are English, where there are none.
 export function errorText(err: unknown): string {
+  if (err instanceof ApiError) return refusal(err.status, err.code, err.message)
   if (err instanceof Error) return err.message
   return String(err)
 }

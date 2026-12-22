@@ -1,13 +1,19 @@
-// Changes: what changed around the alerts. Deploys and other change events from CI, Flux and Beacon
-// itself (GET /changes), then the versions of the monitoring configuration (GET /config/history), each
-// opened in a drawer with what it changed (GET /config/history/{version}) and reverted from there by
-// whoever may change the configuration (POST /config/history/{version}/revert).
-import { useEffect, useMemo, useState } from 'react'
+// Changes: what changed around the alerts, one list for each kind: deploys and other change events, from CI, Flux
+// and Beacon itself (GET /changes), and the versions of the monitoring configuration (GET /config/history,
+// ?view=configuration). Each is narrowed as every list of records is. A record unfolds (?change=ID, ?version=N unfold
+// one): a version with what it changed, line by line (GET /config/history/{version}), and, for whoever may change the
+// configuration, Revert.
+import { useEffect, useState } from 'react'
 import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
+import { href, navigate, useQueryParam } from '../../lib/router'
 import { useCan } from '../../lib/session'
-import { DataTable, Drawer, EmptyState, Mono, PageHeader, toast, useConfirm } from '../../ui'
+import { viaText } from '../../lib/words'
+import {
+  Choose, ClearFilters, DataTable, Mark, Moment, Mono, NoRecords, PageHeader, setFilter, SkeletonRows, Tabs, TimeRange, toast, useAsked, useConfirm, useFilters, useTimeRange, Who,
+} from '../../ui'
 import type { Column } from '../../ui'
+import { WhoFilter } from '../access/filters'
 
 type Change = {
   id: string; time: string; source: string; kind: string; service?: string; machine?: string
@@ -16,21 +22,24 @@ type Change = {
 type ConfigItem = { kind: string; key: string; op: string; before?: unknown; after?: unknown }
 type Version = { version: number; time: string; actor: string; via: string; action: string; reverts?: number; note?: string; items: ConfigItem[] }
 
-const ranges = [
-  { value: '24h', label: msg('Last 24 hours') },
-  { value: '168h', label: msg('Last 7 days') },
-  { value: '720h', label: msg('Last 30 days') },
-]
-
-const kindWords: Record<string, string> = {
-  deploy: msg('Deploy'), start: msg('Service start'), drill: msg('Alert drill'), rollback: msg('Rollback'),
-  config: msg('Configuration change'), change: msg('Other change'),
+// The kinds of change, each with its name and mark.
+const kinds: Record<string, [string, string]> = {
+  deploy: [msg('Deploy'), 'upload'], start: [msg('Service start'), 'play'], drill: [msg('Alert drill'), 'bell'],
+  rollback: [msg('Rollback'), 'corner-down-left'], config: [msg('Configuration change'), 'settings'], change: [msg('Other change'), 'git-commit'],
+}
+// What was done to a part of the monitoring configuration.
+const opMarks: Record<string, string> = {
+  added: 'plus', changed: 'edit', put: 'edit', removed: 'minus', delete: 'minus', import: 'upload', revert: 'corner-down-left',
 }
 const itemWords: Record<string, string> = {
   location: msg('Probe location'), locations: msg('Probe location'), resource: msg('Expiring resource'), resources: msg('Expiring resource'),
-  status_page: msg('Status page'), status_pages: msg('Status page'), monitor: msg('Monitor'), monitors: msg('Monitor'),
+  docker_host: msg('Docker host'), docker_hosts: msg('Docker host'),
+  tag: msg('Tag'), tags: msg('Tag'), status_page: msg('Status page'), status_pages: msg('Status page'), monitor: msg('Monitor'), monitors: msg('Monitor'),
   heartbeat: msg('Heartbeat'), heartbeats: msg('Heartbeat'), targets: msg('Target set'), module: msg('Check profile'), modules: msg('Check profile'),
 }
+// partText names a kind of the configuration's parts.
+export const partText = (t: (s: string) => string, kind: string) => (itemWords[kind] ? t(itemWords[kind]) : kind)
+
 const opWords: Record<string, string> = {
   added: msg('Add item'), changed: msg('Modify item'), put: msg('Modify item'), removed: msg('Remove item'), delete: msg('Remove item'),
   import: msg('Import items'), revert: msg('Revert version'),
@@ -59,55 +68,76 @@ function diff(a: string[], b: string[]): { op: string; text: string }[] {
 }
 
 function Deploys() {
-  const { t, format } = useI18n()
-  const [since, setSince] = useState('168h')
-  const changes = useResource<{ changes: Change[] }>('/changes', { query: { since, limit: 500 }, interval: 60_000 })
+  const { t } = useI18n()
+  const { change: asked, range, from, kind: ofKind, source: ofSource } = useAsked('change', 'range', 'from', 'kind', 'source')
+  const changes = useResource<{ changes: Change[] }>('/changes', { query: { ...useTimeRange(), limit: 500 }, interval: 60_000 })
+  const all = changes.data?.changes
+  const rows = all?.filter(c => (!ofKind || c.kind === ofKind) && (!ofSource || c.source === ofSource))
+  const { count, clear } = useFilters(['range', 'from', 'to', 'kind', 'source'])
+  const known = !!rows?.some(c => c.id === asked)
+  // the one a link asks for may be older than the last week
+  useEffect(() => { if (asked && all && !known && range !== '30d' && !from) setFilter({ range: '30d' }) }, [asked, all, known, range, from])
   const summary = (c: Change) => {
     if (c.source !== 'beacon') return c.summary
     const started = /^Beacon (\S+) started(?:, after (\S+?))?\.$/.exec(c.summary)
     if (started) return started[2] ? t('Beacon {version} started, after {previous}', { version: started[1], previous: started[2] }) : t('Beacon {version} started', { version: started[1] })
     return c.summary
   }
-  const kind = (c: Change) => (kindWords[c.kind] ? t(kindWords[c.kind]) : c.kind)
+  const kind = (c: Change) => (kinds[c.kind] ? t(kinds[c.kind][0]) : c.kind)
+  const source = (c: Change) => (c.source === 'beacon' ? 'Beacon' : c.source)
+  const poster = (c: Change) => (c.posted_by.toLowerCase() === c.source.toLowerCase() ? '' : c.posted_by)
   const columns: Column<Change>[] = [
-    { key: 'time', header: t('Time'), value: c => c.time, render: c => <span title={format.dateTime(c.time)}>{format.relative(c.time)}</span>, width: '150px', searchable: false },
-    { key: 'kind', header: t('Kind'), value: kind, render: c => <strong>{kind(c)}</strong>, primary: true },
-    { key: 'target', header: t('Target'), value: c => c.service || c.machine || '', render: c => c.service || c.machine || '—' },
-    { key: 'summary', header: t('Summary'), value: c => summary(c) + ' ' + (c.revision ?? '') + ' ' + (c.object ?? ''), render: c => (c.url && /^https?:\/\//.test(c.url) ? <a href={c.url} target="_blank" rel="noopener noreferrer">{summary(c)}</a> : summary(c)) },
-    { key: 'source', header: t('Source'), value: c => c.source, render: c => <><Mono>{c.source === 'beacon' ? 'Beacon' : c.source}</Mono>{c.posted_by && c.posted_by.toLowerCase() !== c.source.toLowerCase() && <span className="row-sub">{c.posted_by}</span>}</> },
+    {
+      key: 'summary', header: t('Summary'), value: c => summary(c) + ' ' + (c.revision ?? '') + ' ' + (c.object ?? ''), primary: true, className: 'cell-line',
+      render: c => <span className="log-action"><Mark icon={kinds[c.kind]?.[1] ?? 'git-commit'} size="sm" /><strong>{summary(c)}</strong></span>,
+    },
+    { key: 'source', header: t('Source'), value: source },
+    { key: 'target', header: t('Target'), value: c => c.service || c.machine || '', render: c => <span className="nowrap">{c.service || c.machine}</span> },
+    { key: 'kind', header: t('Kind'), value: kind, render: c => <span className="nowrap">{kind(c)}</span> },
+    { key: 'time', header: t('Time'), value: c => c.time, render: c => <Moment at={c.time} />, searchable: false },
   ]
+  const sources = [...new Set((all ?? []).map(c => c.source))].sort()
   return (
-    <section className="page-section" id="deploys" aria-labelledby="deploys-title">
-      <div className="section-heading">
-        <h2 id="deploys-title">{t('Deploys')}</h2>
-        <select value={since} onChange={e => setSince(e.target.value)} aria-label={t('Time range')}>
-          {ranges.map(r => <option key={r.value} value={r.value}>{t(r.label)}</option>)}
-        </select>
-      </div>
-      {changes.error ? <EmptyState icon="triangle-alert" title={errorText(changes.error)} /> : (
-        <DataTable
-          label={t('Deploys')}
-          rows={changes.data?.changes}
-          rowKey={c => c.id}
-          columns={columns}
-          search
-          defaultSort={{ key: 'time', dir: 'desc' }}
-          empty={<EmptyState icon="history" title={t('No changes in this time')}>{t('CI, Flux and scripts send deploys and other changes to the gateway; alerts show the ones around them.')}</EmptyState>}
-        />
+    <DataTable
+      label={t('Deploys')}
+      rows={rows}
+      loading={changes.loading}
+      error={changes.error && errorText(changes.error)}
+      rowKey={c => c.id}
+      columns={columns.map(c => ({ ...c, sortable: false }))}
+      filterRow={count}
+      filters={<>
+        <TimeRange />
+        <Choose label={t('Source')} value={ofSource} choices={[{ options: sources.map(x => [x, x === 'beacon' ? 'Beacon' : x]) }]} onChange={v => setFilter({ source: v })} />
+        <Choose label={t('Kind')} value={ofKind} choices={[{ options: Object.entries(kinds).map(([k, [name]]) => [k, t(name)]) }]} onChange={v => setFilter({ kind: v })} />
+        <ClearFilters count={count} onClear={clear} />
+      </>}
+      expand={c => (
+        <dl className="facts-line">
+          {c.service && <div><dt>{t('Service')}</dt><dd>{c.service}</dd></div>}
+          {c.machine && <div><dt>{t('Machine')}</dt><dd>{c.machine}</dd></div>}
+          {c.object && <div><dt>{t('Object')}</dt><dd><Mono>{c.object}</Mono></dd></div>}
+          {c.revision && <div><dt>{t('Revision')}</dt><dd><Mono>{c.revision}</Mono></dd></div>}
+          <div><dt>{t('Source')}</dt><dd>{source(c)}{poster(c) && ' · ' + poster(c)}</dd></div>
+          {c.url && /^https?:\/\//.test(c.url) && <div><dt>{t('Link')}</dt><dd><a href={c.url} target="_blank" rel="noopener noreferrer">{c.url}</a></dd></div>}
+        </dl>
       )}
-    </section>
+      unfolded={known ? asked : undefined}
+      empty={<NoRecords icon="git-commit" what={t('No changes in this time')} narrowed={count > 0} onClear={clear} />}
+    />
   )
 }
 
-function VersionDrawer({ version, onClose, onReverted }: { version: number; onClose: () => void; onReverted: () => void }) {
-  const { t, format } = useI18n()
+// VersionDetail is what a version changed, each part of the configuration as a diff, and what it was changed through.
+function VersionDetail({ version, onReverted }: { version: number; onReverted: () => void }) {
+  const { t } = useI18n()
   const canRevert = useCan('config:write')
   const change = useResource<Version>('/config/history/' + version)
   const [confirm, dialog] = useConfirm()
   const v = change.data
   const revert = () => confirm({
     title: t('Revert version {n}?', { n: version }),
-    consequence: t('Beacon makes a new version that puts back what this one changed. The probes pick it up at once.'),
+    consequence: t('A new version undoes this one, and the probes pick it up at once.'),
     confirmLabel: t('Revert'),
     danger: true,
     run: async () => {
@@ -116,79 +146,96 @@ function VersionDrawer({ version, onClose, onReverted }: { version: number; onCl
       onReverted()
     },
   })
+  if (change.error && !v) return <p className="operation-error" role="alert">{errorText(change.error)}</p>
+  if (!v) return <SkeletonRows rows={2} />
   return (
-    <Drawer open title={t('Version {n}', { n: version })} onClose={onClose}
-      footer={canRevert && v && <button type="button" className="button danger" onClick={revert}>{t('Revert')}</button>}>
-      {change.error && <p className="operation-error">{errorText(change.error)}</p>}
-      {v && (
-        <div className="admin-form">
-          <p className="muted-text">{format.dateTime(v.time)} · {v.actor}{v.note ? ' · ' + v.note : ''}</p>
-          {v.items.map(it => (
-            <div key={it.kind + '/' + it.key} className="diff-block">
-              <strong>{t(opWords[it.op] ?? it.op)} · {itemWords[it.kind] ? t(itemWords[it.kind]) : it.kind}: <Mono>{it.key}</Mono></strong>
-              <pre className="change-diff">{diff(lines(it.before), lines(it.after)).map((l, i) => (
-                <span key={i} data-tone={l.op === '+' ? 'success' : l.op === '-' ? 'danger' : undefined}>{l.op + ' ' + l.text}</span>
-              ))}</pre>
-            </div>
-          ))}
+    <>
+      <dl className="facts-line"><div><dt>{t('Through')}</dt><dd>{viaText(t, v.via)}</dd></div></dl>
+      {v.items.map(it => (
+        <div key={it.kind + '/' + it.key} className="diff-block">
+          <strong>{t(opWords[it.op] ?? it.op)} · {partText(t, it.kind)} <Mono>{it.key}</Mono></strong>
+          <pre className="change-diff">{diff(lines(it.before), lines(it.after)).map((l, i) => (
+            <span key={i} data-tone={l.op === '+' ? 'success' : l.op === '-' ? 'danger' : undefined}>{l.op + ' ' + l.text}</span>
+          ))}</pre>
         </div>
-      )}
+      ))}
+      {canRevert && <div><button type="button" className="button btn-sm danger" onClick={revert}>{t('Revert')}</button></div>}
       {dialog}
-    </Drawer>
+    </>
   )
 }
 
+// the kinds of the configuration's parts that a version is looked for by
+const itemKinds = ['monitor', 'status_page', 'location', 'docker_host', 'resource', 'tag']
+
 function Versions() {
-  const { t, format } = useI18n()
-  const [before, setBefore] = useState<number[]>([])
-  const [open, setOpen] = useState(0)
+  const { t } = useI18n()
+  const asked = Number(useQueryParam('version')) || 0
+  const query = { ...useAsked('person', 'actor', 'kind'), ...useTimeRange('') } // few a month: any time
+  const { count, clear } = useFilters(['range', 'from', 'to', 'person', 'actor', 'kind'])
+  const narrowed = JSON.stringify(query)
+  const [paged, setPaged] = useState<{ of: string; before: number[] }>({ of: '', before: [] })
+  const before = paged.of === narrowed ? paged.before : [] // another list begins at its newest
+  const setBefore = (next: number[]) => setPaged({ of: narrowed, before: next })
   const page = before[before.length - 1]
-  const history = useResource<{ changes: Version[] }>('/config/history', { query: { before: page, limit: 50 } })
+  const history = useResource<{ changes: Version[] }>('/config/history', { query: { ...query, before: page, limit: 50 } })
   const rows = history.data?.changes
-  const older = rows && rows.length === 50 ? rows[rows.length - 1].version : 0
-  const what = (v: Version) => v.items.map(it => `${t(opWords[it.op] ?? it.op)} ${itemWords[it.kind] ? t(itemWords[it.kind]) : it.kind} ${it.key}`).join(', ') || t(opWords[v.action] ?? v.action)
+  const oldest = rows?.length ? rows[rows.length - 1].version : 0
+  const older = rows?.length === 50 ? oldest : 0
+  useEffect(() => { if (asked && older && asked < older && !before.length) setBefore([asked + 1]) }, [asked, older]) // eslint-disable-line react-hooks/exhaustive-deps
+  const what = (v: Version) => v.items.map(it => `${t(opWords[it.op] ?? it.op)} ${partText(t, it.kind)} ${it.key}`).join(', ') || t(opWords[v.action] ?? v.action)
+  const mark = (v: Version) => opMarks[v.reverts ? 'revert' : v.items.length === 1 ? v.items[0].op : v.action] ?? 'layers'
   const columns: Column<Version>[] = [
-    { key: 'version', header: t('Version'), value: v => v.version, render: v => <strong>{t('Version {n}', { n: v.version })}</strong>, width: '120px', primary: true },
-    { key: 'time', header: t('Time'), value: v => v.time, render: v => <span title={format.dateTime(v.time)}>{format.relative(v.time)}</span>, width: '150px' },
-    { key: 'who', header: t('Who'), value: v => v.actor, render: v => <>{v.actor}<span className="row-sub">{v.via}</span></> },
-    { key: 'what', header: t('What changed'), value: what, render: v => <>{what(v)}{v.note && <span className="row-sub">{v.note}</span>}</> },
+    { key: 'what', header: t('What changed'), primary: true, className: 'cell-line', render: v => <span className="log-action"><Mark icon={mark(v)} size="sm" /><span className="group-name"><strong>{what(v)}</strong>{v.note && <small>{v.note}</small>}</span></span> },
+    { key: 'who', header: t('Done by'), render: v => <Who name={v.actor} /> },
+    { key: 'version', header: t('Version'), align: 'end', render: v => <span className="nowrap">#{v.version}</span>, keep: true },
+    { key: 'time', header: t('Time'), render: v => <Moment at={v.time} /> },
   ]
   return (
-    <section className="page-section" id="versions" aria-labelledby="versions-title">
-      <div className="section-heading"><h2 id="versions-title">{t('Monitoring configuration versions')}</h2></div>
-      {history.error ? <EmptyState icon="triangle-alert" title={errorText(history.error)} /> : (
-        <DataTable label={t('Monitoring configuration versions')} rows={rows} rowKey={v => String(v.version)} columns={columns}
-          onRowClick={v => setOpen(v.version)} activeKey={open ? String(open) : undefined} pageSize={0} defaultSort={{ key: 'version', dir: 'desc' }}
-          empty={<EmptyState icon="layers" title={t('No versions yet')} />} />
-      )}
-      {(before.length > 0 || older > 0) && (
-        <nav className="pager">
+    <DataTable
+      label={t('Monitoring configuration')}
+      rows={rows}
+      loading={history.loading}
+      error={history.error && errorText(history.error)}
+      rowKey={v => String(v.version)}
+      columns={columns.map(c => ({ ...c, sortable: false }))}
+      pageSize={0}
+      search={false}
+      filterRow={count}
+      filters={<>
+        <TimeRange standard="" />
+        <WhoFilter />
+        <Choose label={t('Kind')} value={query.kind} choices={[{ options: itemKinds.map(k => [k, partText(t, k)]) }]} onChange={v => setFilter({ kind: v })} />
+        <ClearFilters count={count} onClear={clear} />
+      </>}
+      expand={v => <VersionDetail version={v.version} onReverted={() => { setBefore([]); void history.reload() }} />}
+      unfolded={rows?.some(v => v.version === asked) ? String(asked) : undefined}
+      footer={(before.length > 0 || older > 0) && (
+        <>
           <span />
           <div className="pager-btns">
-            {before.length > 0 && <button type="button" className="button btn-sm" onClick={() => setBefore(b => b.slice(0, -1))}>{t('Newer')}</button>}
-            {older > 0 && <button type="button" className="button btn-sm" onClick={() => setBefore(b => [...b, older])}>{t('Older')}</button>}
+            <button type="button" className="button btn-sm" disabled={!before.length} onClick={() => setBefore(before.slice(0, -1))}>{t('Newer')}</button>
+            <button type="button" className="button btn-sm" disabled={!older} onClick={() => setBefore([...before, older])}>{t('Older')}</button>
           </div>
-        </nav>
+        </>
       )}
-      {open > 0 && <VersionDrawer version={open} onClose={() => setOpen(0)} onReverted={() => { setOpen(0); setBefore([]); void history.reload() }} />}
-    </section>
+      empty={<NoRecords icon="layers" what={t('No versions yet')} narrowed={count > 0} onClear={clear} />}
+    />
   )
 }
 
 export function ChangesPage() {
   const { t } = useI18n()
-  // An address with #versions opens at the versions.
-  const hash = useMemo(() => location.hash, [])
-  useEffect(() => {
-    if (hash !== '#versions') return
-    const timer = window.setTimeout(() => document.getElementById('versions')?.scrollIntoView(), 300)
-    return () => window.clearTimeout(timer)
-  }, [hash])
+  const version = useQueryParam('version')
+  const view = useQueryParam('view') || (version ? 'configuration' : 'deploys')
+  // an older address of the versions
+  useEffect(() => { if (location.hash === '#versions') navigate(href('/changes?view=configuration'), true) }, [])
   return (
     <div className="page-stack">
-      <PageHeader title={t('Changes')} subtitle={t('Deploys and other changes around the alerts, and every version of the monitoring configuration.')} />
-      <Deploys />
-      <Versions />
+      <PageHeader title={t('Changes')} />
+      <Tabs label={t('Changes')} items={[{ key: 'deploys', label: t('Deploys') }, { key: 'configuration', label: t('Monitoring configuration') }]} value={view}
+        onChange={key => setFilter({ view: key === 'deploys' ? null : key, change: null, version: null, range: null, from: null, to: null, person: null, actor: null, kind: null, source: null })} />
+      {view === 'configuration' ? <Versions key="versions" /> : <Deploys key="deploys" />}
     </div>
   )
 }
