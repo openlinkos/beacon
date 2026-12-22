@@ -1,17 +1,19 @@
-// The monitor form (/monitors/new, /monitors/:id/edit): the type first, then what to check, how often
-// and from where, what counts as up, who is told, and the type's own settings, in sections. Saving sends
-// the whole monitor (POST /monitors, or PUT /monitors/{id} with the version it was read at); the API's
-// config.invalid says which field is wrong, in words.
-import { useEffect, useMemo, useState } from 'react'
+// The monitor form (/monitors/new, /monitors/:id/edit), a dialog over the list or over the monitor's page: the type
+// first, then what to check, how often and from where, what counts as up, who is told, and the type's own
+// settings, in sections. Saving sends the whole monitor (POST /monitors, or PUT /monitors/{id} with the version it
+// was read at); the API's config.invalid says which field is wrong, in words.
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { href, navigate } from '../../lib/router'
-import { EmptyState, Field, PageHeader, SkeletonRows, Tag, copyText, toast } from '../../ui'
+import { href, Link } from '../../lib/router'
+import { Changed, Dialog, EmptyState, Field, Mark, Mono, SkeletonRows, Tag, copyText, leave, toast, useDraft } from '../../ui'
+import type { Labels } from '../../ui'
+import { bindingOf, machineChange, namesMachine } from './machine-binding'
+import type { EnrolledMachine, MachineBinding } from './machine-binding'
 import {
   gamePorts, gameWords, kafkaMechanisms, monitorTypes, providerWords, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols,
-  typeWords, useDockerHosts, useLocations,
+  typeMarks, typeWords, useDockerHosts, useLocations,
 } from './shared'
 import type {
   BrowserSettings, DockerHost, GRPCSettings, HTTPSettings, KafkaSettings, MongoSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings,
@@ -19,13 +21,6 @@ import type {
 } from './shared'
 
 type Channel = { id: string; name: string; type: string; default: boolean; disabled: boolean }
-
-const typeIcons: Record<MonitorType, string> = {
-  http: 'globe', browser: 'monitor', tcp: 'plug', ping: 'radio', tailscale: 'radar', dns: 'search', push: 'upload', postgres: 'database', mysql: 'cylinder', sqlserver: 'server',
-  mongodb: 'leaf', redis: 'database-zap', mqtt: 'radio-tower', rabbitmq: 'inbox', kafka: 'workflow', smtp: 'mail', grpc: 'heart-pulse',
-  docker: 'container', snmp: 'network', radius: 'key-round', game: 'gamepad', registry: 'layers', git: 'git-commit', rdap: 'calendar-clock',
-  group: 'group',
-}
 
 const targetHelp: Partial<Record<MonitorType, string>> = {
   http: 'https://example.com/healthz',
@@ -82,15 +77,30 @@ function blank(type: MonitorType): Monitor {
   return { id: '', name: '', type, interval: type === 'push' ? 300 : 60, retries: 1, severity: 'critical' }
 }
 
-export function MonitorFormPage({ id }: { id?: string }) {
+// MonitorForm is the form of the monitor id, or a new one's; onClose closes it, and onSaved shows what was saved.
+export function MonitorForm({ id, list, onClose, onSaved }: { id?: string; list?: MonitorList; onClose: () => void; onSaved: (id: string) => void | Promise<void> }) {
   const { t } = useI18n()
-  const list = useResource<MonitorList>('/monitors')
-  const existing = id ? list.data?.monitors.find(m => m.id === id) : undefined
-  if (id && list.loading) return <SkeletonRows rows={10} />
-  if (id && list.data && !existing) {
-    return <EmptyState icon="search" title={t('There is no monitor called {name}.', { name: id })}>{t('It may have been removed.')}</EmptyState>
+  const existing = id ? list?.monitors.find(m => m.id === id) : undefined
+  if (!list || (id && !existing)) {
+    return (
+      <Dialog title={id ?? t('Add monitor')} onClose={onClose}>
+        {list ? <EmptyState icon="search" title={t('No monitor called {name}', { name: id! })} /> : <SkeletonRows rows={10} />}
+      </Dialog>
+    )
   }
-  return <MonitorForm key={id ?? 'new'} existing={existing} version={list.data?.version ?? 0} monitors={list.data?.monitors ?? []} />
+  return <Form existing={existing} version={list.version} monitors={list.monitors} onClose={onClose} onSaved={onSaved} />
+}
+
+// monitorLabels name a monitor's fields where someone else changed them; what is a type's own is under the type's name.
+function monitorLabels(t: (s: string) => string, channels: Channel[]): Labels<Monitor> {
+  const own = Object.fromEntries(monitorTypes.map(x => [x, t(typeWords[x])]))
+  return {
+    ...own, id: t('ID'), name: t('Name'), type: [t('Type'), x => t(typeWords[x])], target: t('Target'), description: t('Description'), parent: t('Group'), interval: t('Check every (seconds)'),
+    timeout: t('Timeout (seconds)'), retries: t('Retries'), retry_interval: t('Retry every (seconds)'), resend_interval: t('Remind every (checks)'), locations: t('Probe locations'),
+    regions: [t('Region'), list => (list ?? []).map(r => t(regionWords[r] ?? r)).join(t(', '))], tags: t('Tag'), paused: t('Paused'), upside_down: t('Upside down: up when the check fails'),
+    channels: [t('Notification channels'), ids => (ids ?? []).map(id => channels.find(c => c.id === id)?.name ?? id).join(t(', '))], cert_expiry_days: t('Certificate warning (days)'),
+    severity: [t('Severity'), s => t(severityWords[s] ?? s)], failure_domain: t('Failure domain'), labels: t('Labels'), machine: t('Machine'), ip_version: t('IP version'),
+  } as Labels<Monitor>
 }
 
 function strip(m: MonitorItem): Monitor {
@@ -98,18 +108,28 @@ function strip(m: MonitorItem): Monitor {
   return rest
 }
 
-function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; version: number; monitors: MonitorItem[] }) {
+function Form({ existing, version, monitors, onClose, onSaved }: {
+  existing?: MonitorItem
+  version: number
+  monitors: MonitorItem[]
+  onClose: () => void
+  onSaved: (id: string) => void | Promise<void>
+}) {
   const { t } = useI18n()
-  const initial = useMemo(() => (existing ? strip(existing) : blank('http')), [existing])
-  const [m, setM] = useState<Monitor>(initial)
+  const draft = useDraft<Monitor>(existing ? strip(existing) : blank('http'), version)
+  const { value: m, set: setM } = draft
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  const [pushPath, setPushPath] = useState('')
+  const [added, setAdded] = useState<{ id: string; pushPath: string } | null>(null) // a push monitor, with its address
+  const outcome = useRef<HTMLParagraphElement>(null) // comes last in a long form: it is brought into view
+  // A new monitor begins with its type: on a phone the dialog's first field, the name, would scroll it away.
+  useEffect(() => { if (!existing && innerWidth < 760) document.querySelector<HTMLElement>('.kind[aria-checked=true]')?.focus() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, as it opens
+  useEffect(() => { if (problem) outcome.current?.scrollIntoView({ block: 'nearest' }) }, [problem])
   const { locations } = useLocations()
   const { hosts: dockerHosts } = useDockerHosts(m.type === 'docker')
   const tags = useResource<{ tags: TagView[] }>('/tags')
   const channels = useResource<{ channels: Channel[] }>('/notification-channels')
-  const changed = JSON.stringify(m) !== JSON.stringify(initial)
+  const machines = useResource<{ machines: EnrolledMachine[] }>('/machines')
   const groups = monitors.filter(x => x.type === 'group' && x.id !== m.id)
 
   useEffect(() => {
@@ -131,305 +151,289 @@ function MonitorForm({ existing, version, monitors }: { existing?: MonitorItem; 
     setProblem('')
     try {
       const body = tidy({ ...m, name: m.name.trim() || fallbackName })
-      const out = existing
-        ? await api.put<{ monitor: { id: string } }>('/monitors/' + encodeURIComponent(existing.id), body, { query: { if_version: version } })
-        : await api.post<{ monitor: { id: string }; push_token?: { secret: string } }>('/monitors', body)
+      const out = await draft.save<{ monitor: { id: string }; push_token?: { secret: string } }>((_, version) => existing
+        ? api.put('/monitors/' + encodeURIComponent(existing.id), body, { query: { if_version: version } })
+        : api.post('/monitors', body))
       toast(existing ? t('Monitor {name} saved', { name: body.name }) : t('Monitor {name} added', { name: body.name }))
-      const added = out as { monitor: { id: string }; push_token?: { secret: string } }
-      if (!existing && added.push_token) {
-        setPushPath('/api/v1/push/' + added.push_token.secret)
-        return
-      }
-      navigate(href('/monitors/' + encodeURIComponent(out.monitor.id)))
+      const token = out.push_token
+      if (!existing && token) setAdded({ id: out.monitor.id, pushPath: '/api/v1/push/' + token.secret })
+      else await onSaved(out.monitor.id)
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'config.conflict') setProblem(t('Someone changed the monitors meanwhile. Reload the page and make your change again.'))
-      else setProblem(errorText(err))
+      if (err instanceof ApiError && err.code === 'config.conflict' && err.message.includes('machine enrolment')) {
+        await machines.reload()
+        setProblem(t('The machine was removed or added again. Choose it again.'))
+      } else setProblem(errorText(err))
     } finally {
       setBusy(false)
     }
   }
 
-  if (pushPath) {
+  if (added) {
+    const done = () => void onSaved(added.id)
     return (
-      <div className="page-stack mon-form-page">
-        <PageHeader title={t('Monitor {name} added', { name: m.name })} />
-        <section className="mon-card">
-          <h2 className="mon-section-title">{t('Push address')}</h2>
-          <p>{t('The job reports with GET or POST to this path on the gateway (port 17006). The token is shown only now.')}</p>
-          <p><code className="mon-code">{pushPath}</code> <button type="button" className="button btn-sm" onClick={() => void copyText(pushPath, t('Copied'), true)}>{t('Copy')}</button></p>
-          <p className="muted-text">{t('Add ?status=down&msg=… to report a failure, and &ping=… for how long the job took in milliseconds.')}</p>
-          <button type="button" className="button primary" onClick={() => navigate(href('/monitors'))}>{t('Done')}</button>
-        </section>
-      </div>
+      <Dialog title={t('Push address')} subtitle={m.name} onClose={done}
+        footer={<button type="button" className="button primary" onClick={done}>{t('Done')}</button>}>
+        <Mono copy={s => void copyText(s, t('Copied'), true)}>{added.pushPath}</Mono>
+        <p className="muted-text">{t('Shown once. The job calls it with GET or POST on port 17006.')}</p>
+        <p className="muted-text">{t('Add ?status=down&msg=… to report a failure, and &ping=… for how long the job took in milliseconds.')}</p>
+      </Dialog>
     )
   }
 
-  const cancel = () => navigate(href(existing ? '/monitors/' + encodeURIComponent(existing.id) : '/monitors'))
   return (
-    <form className="page-stack mon-form-page" onSubmit={save}>
-      <PageHeader title={existing ? t('Edit {name}', { name: existing.name }) : t('Add monitor')} />
-
-      <Section title={t('Type')}>
-        <div className="mon-types" role="radiogroup" aria-label={t('Type')}>
-          {monitorTypes.map(ty => (
-            <button
-              key={ty}
-              type="button"
-              role="radio"
-              aria-checked={m.type === ty}
-              className="mon-type"
-              disabled={!!existing && existing.type !== ty}
-              onClick={() => setM(x => ({ ...blank(ty), ...keepCommon(x), type: ty }))}
-            >
-              <Icon name={typeIcons[ty]} size="sm" />
-              <span>{t(typeWords[ty])}</span>
-            </button>
-          ))}
-        </div>
-      </Section>
-
-      <Section title={t('What to check')}>
-        <div className="form-row">
-          <Field label={t('Name')} htmlFor="mon-name" help={fallbackName ? t('{name} when left empty.', { name: fallbackName }) : undefined}>
-            <input id="mon-name" required={!fallbackName} maxLength={150} value={m.name} placeholder={fallbackName} onChange={e => set('name', e.target.value)} />
-          </Field>
-          {!existing && (
-            <Field label={t('ID')} htmlFor="mon-id" help={t('Lower-case; from the name when left empty. It names the monitor in alerts and cannot be changed.')}>
-              <input id="mon-id" value={m.id} spellCheck={false} autoComplete="off" onChange={e => set('id', e.target.value.toLowerCase())} />
-            </Field>
-          )}
-        </div>
-        {m.type !== 'push' && m.type !== 'group' && (
-          <Field
-            label={targetLabel(t, m.type)}
-            htmlFor="mon-target"
-            help={isService(m.type) ? t('Port {port} when left out.', { port: servicePort(m) ?? '' })
-              : m.type === 'docker' ? t('Its name or ID, as docker ps shows it.')
-              : m.type === 'tailscale' ? t('Its Tailscale address, MagicDNS name or host name, as tailscale status shows it.')
-              : m.type === 'rabbitmq' ? t('The first node’s management API, which the management plugin serves on port 15672.')
-              : m.type === 'game' ? (m.game?.protocol && gamePorts[m.game.protocol] ? t('Port {port} when left out.', { port: gamePorts[m.game.protocol] })
-                : t('Port 25565, or the name’s SRV record, when left out.'))
-              : undefined}
-          >
-            <input id="mon-target" required value={m.target ?? ''} placeholder={targetHelp[m.type]} spellCheck={false} onChange={e => set('target', e.target.value.trim())} />
-          </Field>
-        )}
-        <Field label={t('Description')} htmlFor="mon-description">
-          <textarea id="mon-description" rows={2} maxLength={2000} value={m.description ?? ''} onChange={e => set('description', e.target.value || undefined)} />
-        </Field>
-        {groups.length > 0 && (
-          <Field label={t('Group')} htmlFor="mon-parent">
-            <select id="mon-parent" value={m.parent ?? ''} onChange={e => set('parent', e.target.value || undefined)}>
-              <option value="">{t('None')}</option>
-              {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
-            </select>
-          </Field>
-        )}
-      </Section>
-
-      {m.type === 'http' && (
-        <>
-          <HTTPSection m={m} setHTTP={setHTTP} />
-          <HTTPAuthSection m={m} setHTTP={setHTTP} />
-          <ProxySection m={m} setHTTP={setHTTP} />
-        </>
-      )}
-      {m.type === 'browser' && <BrowserSection value={m.browser} onChange={v => set('browser', clean(v))} />}
-      {m.type === 'tcp' && (
-        <Section title={t('TCP')}>
-          <Check label={t('Over TLS')} checked={!!m.tcp?.tls} onChange={v => set('tcp', clean({ ...m.tcp, tls: v || undefined }))} />
-          {m.tcp?.tls && <Check label={t('Accept any certificate')} checked={!!m.tcp?.ignore_tls} onChange={v => set('tcp', clean({ ...m.tcp, ignore_tls: v || undefined }))} />}
+    <Dialog title={existing ? t('Edit {name}', { name: existing.name }) : t('Add monitor')} wide onClose={onClose} footer={(
+      <>
+        <button type="button" className="button" onClick={() => leave(onClose)} disabled={busy}>{t('Cancel')}</button>
+        <button type="submit" form="monitor-form" className="button primary" disabled={busy || (!!existing && !draft.changed)}>{existing ? t('Save') : t('Add monitor')}</button>
+      </>
+    )}>
+      <form id="monitor-form" className="mon-form" onSubmit={save}>
+        <Section title={t('Type')}>
+          {existing
+            ? <span className="kind-kept"><Mark icon={typeMarks[existing.type].icon} hue={typeMarks[existing.type].hue} size="sm" quiet /><span>{t(typeWords[existing.type])}</span></span>
+            : (
+              <div className="kind-list" role="radiogroup" aria-label={t('Type')}>
+                {monitorTypes.map(ty => (
+                  <button key={ty} type="button" role="radio" aria-checked={m.type === ty} className="kind" onClick={() => setM(x => ({ ...blank(ty), ...keepCommon(x), type: ty, machine: namesMachine(ty) ? x.machine : undefined }))}>
+                    <Mark icon={typeMarks[ty].icon} hue={typeMarks[ty].hue} size="sm" quiet />
+                    <span>{t(typeWords[ty])}</span>
+                  </button>
+                ))}
+              </div>
+            )}
         </Section>
-      )}
-      {m.type === 'ping' && (
-        <Section title={t('Ping')}>
-          <Field label={t('Packets')} htmlFor="mon-packets">
-            <input id="mon-packets" type="number" min={1} max={10} value={m.ping?.packets ?? ''} placeholder="3" onChange={e => set('ping', clean({ packets: num(e.target.value) }))} />
-          </Field>
-        </Section>
-      )}
-      {m.type === 'tailscale' && (
-        <Section title={t(typeWords.tailscale)}>
-          <p className="muted-text">{t('Each location you choose below pings the node through the Tailscale on its own host, as tailscale ping does: up on a pong. The response time is the pong’s, and each check says whether the path was direct or relayed through DERP.')}</p>
-          <p className="muted-text">{t('The probe asks tailscaled’s local API on its socket, which any local user may use, or else runs the tailscale command; it needs no key of its own.')}</p>
-        </Section>
-      )}
-      {m.type === 'dns' && (
-        <Section title={t('DNS')}>
+
+        <Section title={t('What to check')}>
           <div className="form-row">
-            <Field label={t('Record type')} htmlFor="mon-rr">
-              <select id="mon-rr" value={m.dns?.record_type ?? 'A'} onChange={e => set('dns', clean({ ...m.dns, record_type: e.target.value === 'A' ? undefined : e.target.value }))}>
-                {dnsTypes.map(x => <option key={x}>{x}</option>)}
-              </select>
+            <Field label={t('Name')} htmlFor="mon-name" help={fallbackName ? t('{name} when left empty.', { name: fallbackName }) : undefined}>
+              <input id="mon-name" required={!fallbackName} maxLength={150} value={m.name} placeholder={fallbackName} onChange={e => set('name', e.target.value)} />
             </Field>
-            <Field label={t('Resolver')} htmlFor="mon-resolver" help={t('Such as 1.1.1.1:53; the probe’s own when left empty.')}>
-              <input id="mon-resolver" value={m.dns?.resolver ?? ''} spellCheck={false} onChange={e => set('dns', clean({ ...m.dns, resolver: e.target.value || undefined }))} />
-            </Field>
-          </div>
-          <Field label={t('Expected answers')} htmlFor="mon-expected" help={t('One per line; any answer passes when left empty.')}>
-            <textarea id="mon-expected" rows={2} value={(m.dns?.expected ?? []).join('\n')} onChange={e => set('dns', clean({ ...m.dns, expected: lines(e.target.value) }))} />
-          </Field>
-        </Section>
-      )}
-      {m.type === 'registry' && (
-        <Section title={t('Container registry')}>
-          <div className="form-row">
-            <Field label={t('Repository')} htmlFor="mon-repo"><input id="mon-repo" required value={m.registry?.repository ?? ''} placeholder="library/nginx" onChange={e => set('registry', { ...m.registry, repository: e.target.value })} /></Field>
-            <Field label={t('Tag or digest')} htmlFor="mon-ref"><input id="mon-ref" value={m.registry?.reference ?? ''} placeholder="latest" onChange={e => set('registry', { ...m.registry!, reference: e.target.value || undefined })} /></Field>
-          </div>
-          <Credentials value={m.registry} onChange={v => set('registry', { repository: m.registry?.repository ?? '', reference: m.registry?.reference, ...v })} />
-        </Section>
-      )}
-      {m.type === 'git' && (
-        <Section title={t('Git repository')}>
-          <Credentials value={m.git} onChange={v => set('git', clean(v))} />
-        </Section>
-      )}
-      {m.type === 'rdap' && (
-        <Section title={t('Domain expiry')}>
-          <Field label={t('RDAP server')} htmlFor="mon-rdap" help={t('The registry’s own, from the IANA list, when left empty.')}>
-            <input id="mon-rdap" value={m.rdap?.server ?? ''} placeholder="https://rdap.example.com" onChange={e => set('rdap', clean({ server: e.target.value || undefined }))} />
-          </Field>
-        </Section>
-      )}
-      {(m.type === 'postgres' || m.type === 'mysql' || m.type === 'sqlserver') && (
-        <SQLSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'postgres' | 'mysql' | 'sqlserver', clean(v))} />
-      )}
-      {m.type === 'rabbitmq' && <RabbitMQSection value={m.rabbitmq} https={usesTLS(m)} onChange={v => set('rabbitmq', clean(v))} />}
-      {m.type === 'kafka' && <KafkaSection value={m.kafka} onChange={v => set('kafka', clean(v))} />}
-      {m.type === 'snmp' && <SNMPSection value={m.snmp} onChange={v => set('snmp', clean(v))} />}
-      {m.type === 'radius' && <RADIUSSection value={m.radius} onChange={v => set('radius', clean(v))} />}
-      {m.type === 'game' && (
-        <Section title={t(typeWords.game)}>
-          <Field label={t('Game')} htmlFor="mon-game-protocol"
-            help={t('Minecraft: Java edition’s server list ping, over TCP; Bedrock edition’s unconnected ping, over UDP. Source engine: the A2S_INFO query that Counter-Strike, Team Fortress 2, Garry’s Mod, Rust and many others answer, over UDP. id Tech 3: getstatus, over UDP. FiveM and RedM: the server’s info.json and players.json, over HTTP.')}>
-            <select id="mon-game-protocol" required value={m.game?.protocol ?? ''} onChange={e => set('game', clean({ protocol: e.target.value || undefined }))}>
-              <option value="">{t('Choose…')}</option>
-              {Object.entries(gameWords).map(([k, w]) => <option key={k} value={k}>{t(w)}</option>)}
-            </select>
-          </Field>
-          <p className="muted-text">{t('Up when the server answers with its status; the players online and the most it takes show on each check.')}</p>
-        </Section>
-      )}
-      {(m.type === 'redis' || m.type === 'mqtt') && (
-        <LoginSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'redis' | 'mqtt', clean(v))} />
-      )}
-      {m.type === 'mongodb' && <MongoSection value={m.mongodb} onChange={v => set('mongodb', clean(v))} />}
-      {m.type === 'grpc' && <GRPCSection value={m.grpc} onChange={v => set('grpc', clean(v))} />}
-      {m.type === 'docker' && <DockerSection value={m.docker} onChange={v => setM(x => ({ ...x, docker: clean(v), ip_version: v.host ? x.ip_version : undefined }))} />}
-      {m.type === 'smtp' && (
-        <Section title={t(typeWords.smtp)}>
-          <Field label={t('Security')} htmlFor="mon-smtp-security">
-            <select id="mon-smtp-security" value={m.smtp?.starttls ? 'starttls' : m.smtp?.tls ? 'tls' : 'none'}
-              onChange={e => set('smtp', clean({ ...m.smtp, starttls: e.target.value === 'starttls' || undefined, tls: e.target.value === 'tls' || undefined }))}>
-              <option value="none">{t('None')}</option>
-              <option value="starttls">STARTTLS</option>
-              <option value="tls">{t('TLS from the start (port 465)')}</option>
-            </select>
-          </Field>
-          {(m.smtp?.tls || m.smtp?.starttls) && (
-            <Check label={t('Accept any certificate')} checked={!!m.smtp?.ignore_tls} onChange={v => set('smtp', clean({ ...m.smtp, ignore_tls: v || undefined }))} />
-          )}
-          <p className="muted-text">{t('The probe reads the greeting and says EHLO; it sends no mail and never signs in.')}</p>
-        </Section>
-      )}
-
-      <Section title={t('How often')}>
-        <div className="form-row">
-          <Field label={m.type === 'push' ? t('Expect a push every (seconds)') : t('Check every (seconds)')} htmlFor="mon-interval">
-            <input id="mon-interval" type="number" min={20} required value={m.interval} onChange={e => set('interval', num(e.target.value) ?? 60)} />
-          </Field>
-          <Field label={t('Retries')} htmlFor="mon-retries" help={t('Failed checks in a row, beyond the first, before it is down.')}>
-            <input id="mon-retries" type="number" min={0} max={10} value={m.retries} onChange={e => set('retries', num(e.target.value) ?? 0)} />
-          </Field>
-          {probes && (
-            <Field label={t('Retry every (seconds)')} htmlFor="mon-retry">
-              <input id="mon-retry" type="number" min={20} value={m.retry_interval ?? ''} placeholder={String(m.interval)} onChange={e => set('retry_interval', num(e.target.value))} />
-            </Field>
-          )}
-          {probes && (
-            <Field label={t('Timeout (seconds)')} htmlFor="mon-timeout">
-              <input id="mon-timeout" type="number" min={1} max={120} value={m.timeout ?? ''} placeholder="20" onChange={e => set('timeout', num(e.target.value))} />
-            </Field>
-          )}
-        </div>
-      </Section>
-
-      {probes && (
-        <Section title={t('From where')}>
-          <p className="muted-text">{m.type === 'docker' && !m.docker?.host
-            ? t('Choose at least one location: those whose hosts run the container.')
-            : m.type === 'browser'
-              ? t('Choose at least one location: those whose probes were given a browser. A probe without one fails the check with the reason browser.')
-              : m.type === 'tailscale'
-                ? t('Choose at least one location: those whose hosts are in the tailnet. A probe without Tailscale fails the check with the reason tailscale.')
-                : t('Every probe location when none is chosen. A monitor is down when at least two locations, and half of those reporting, agree, or when the only one reporting fails it.')}</p>
-          <div className="mon-checks">
-            {locations.map(l => (
-              <Check
-                key={l.id}
-                label={l.name || l.id}
-                hint={t(regionWords[l.region] ?? l.region)}
-                checked={(m.locations ?? []).includes(l.id)}
-                onChange={v => set('locations', toggle(m.locations, l.id, v))}
-              />
-            ))}
-            {locations.length === 0 && <p className="muted-text">{t('No probe location is registered yet.')}</p>}
-          </div>
-          {(m.type !== 'docker' || !!m.docker?.host) && m.type !== 'dns' && m.type !== 'browser' && m.type !== 'tailscale' && (
-            <Field label={t('IP version')} htmlFor="mon-ip" help={t('Which addresses of the target the probes connect to.')}>
-              <select id="mon-ip" value={m.ip_version ?? ''} onChange={e => set('ip_version', e.target.value || undefined)}>
-                <option value="">{t('IPv4, or IPv6 when there is no IPv4 address')}</option>
-                <option value="ip4">{t('IPv4 only')}</option>
-                <option value="ip6">{t('IPv6 only')}</option>
-              </select>
-            </Field>
-          )}
-        </Section>
-      )}
-
-      <Section title={t('Alerts')}>
-        <div className="form-row">
-          <Field label={t('Severity')} htmlFor="mon-severity">
-            <select id="mon-severity" value={m.severity} onChange={e => set('severity', e.target.value)}>
-              {severities.map(s => <option key={s} value={s}>{t(severityWords[s])}</option>)}
-            </select>
-          </Field>
-          <Field label={t('Remind every (checks)')} htmlFor="mon-resend" help={t('While it stays down; never when left empty.')}>
-            <input id="mon-resend" type="number" min={0} max={1000} value={m.resend_interval ?? ''} onChange={e => set('resend_interval', num(e.target.value))} />
-          </Field>
-          {usesTLS(m, dockerHosts) && (
-            <Field label={t('Certificate warning (days)')} htmlFor="mon-cert" help={t('Warn this many days before the certificate expires.')}>
-              <input id="mon-cert" type="number" min={0} max={365} value={m.cert_expiry_days ?? ''} placeholder="14" onChange={e => set('cert_expiry_days', num(e.target.value))} />
-            </Field>
-          )}
-        </div>
-        {m.type !== 'group' && (
-          <Check label={t('Upside down: up when the check fails')} checked={!!m.upside_down} onChange={v => set('upside_down', v || undefined)} />
-        )}
-        <Field label={t('Notification channels')}>
-          <div className="mon-checks">
-            {(channels.data?.channels ?? []).map(c => {
-              const kind = t(providerWords[c.type] ?? c.type) // a channel named after its kind says it once
-              return <Check key={c.id} label={c.name} hint={kind !== c.name ? kind : undefined} checked={(m.channels ?? []).includes(c.id)} onChange={v => set('channels', toggle(m.channels, c.id, v))} />
-            })}
-            {channels.data && channels.data.channels.length === 0 && (
-              <p className="muted-text">{t('No notification channel yet: alerts reach the people on call only.')}</p>
+            {!existing && (
+              <Field label={t('ID')} htmlFor="mon-id" help={t('Lower-case, from the name when left empty, and fixed once saved.')}>
+                <input id="mon-id" value={m.id} spellCheck={false} autoComplete="off" onChange={e => set('id', e.target.value.toLowerCase())} />
+              </Field>
             )}
           </div>
-        </Field>
-      </Section>
+          {m.type !== 'push' && m.type !== 'group' && (
+            <Field
+              label={targetLabel(t, m.type)}
+              htmlFor="mon-target"
+              help={isService(m.type) ? t('Port {port} when left out.', { port: servicePort(m) ?? '' })
+                : m.type === 'docker' ? t('Its name or ID, as docker ps shows it.')
+                : m.type === 'tailscale' ? t('A Tailscale address or name, as tailscale status shows it.')
+                : m.type === 'rabbitmq' ? t('The management API, usually on port 15672.')
+                : m.type === 'game' ? (m.game?.protocol && gamePorts[m.game.protocol] ? t('Port {port} when left out.', { port: gamePorts[m.game.protocol] })
+                  : t('Port 25565, or the name’s SRV record, when left out.'))
+                : undefined}
+            >
+              <input id="mon-target" required value={m.target ?? ''} placeholder={targetHelp[m.type]} spellCheck={false} onChange={e => set('target', e.target.value.trim())} />
+            </Field>
+          )}
+          <Field label={t('Description')} htmlFor="mon-description">
+            <textarea id="mon-description" rows={2} maxLength={2000} value={m.description ?? ''} onChange={e => set('description', e.target.value || undefined)} />
+          </Field>
+          {groups.length > 0 && (
+            <Field label={t('Group')} htmlFor="mon-parent">
+              <select id="mon-parent" value={m.parent ?? ''} onChange={e => set('parent', e.target.value || undefined)}>
+                <option value="">{t('None')}</option>
+                {groups.map(g => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+            </Field>
+          )}
+          {(namesMachine(m.type) || m.machine) && <MachineField value={m.machine} machines={machines.data?.machines} onChange={v => set('machine', v)} />}
+        </Section>
 
-      <Section title={t('Tags')}>
-        <TagEditor value={m.tags ?? []} known={tags.data?.tags ?? []} onChange={v => set('tags', v.length ? v : undefined)} />
-      </Section>
+        {m.type === 'http' && (
+          <>
+            <HTTPSection m={m} setHTTP={setHTTP} />
+            <HTTPAuthSection m={m} setHTTP={setHTTP} />
+            <ProxySection m={m} setHTTP={setHTTP} />
+          </>
+        )}
+        {m.type === 'browser' && <BrowserSection value={m.browser} onChange={v => set('browser', clean(v))} />}
+        {m.type === 'tcp' && (
+          <Section title={t('TCP')}>
+            <Check label={t('Over TLS')} checked={!!m.tcp?.tls} onChange={v => set('tcp', clean({ ...m.tcp, tls: v || undefined }))} />
+            {m.tcp?.tls && <Check label={t('Accept any certificate')} checked={!!m.tcp?.ignore_tls} onChange={v => set('tcp', clean({ ...m.tcp, ignore_tls: v || undefined }))} />}
+          </Section>
+        )}
+        {m.type === 'ping' && (
+          <Section title={t('Ping')}>
+            <Field label={t('Packets')} htmlFor="mon-packets">
+              <input id="mon-packets" type="number" min={1} max={10} value={m.ping?.packets ?? ''} placeholder="1" onChange={e => set('ping', clean({ packets: num(e.target.value) }))} />
+            </Field>
+          </Section>
+        )}
+        {m.type === 'dns' && (
+          <Section title={t('DNS')}>
+            <div className="form-row">
+              <Field label={t('Record type')} htmlFor="mon-rr">
+                <select id="mon-rr" value={m.dns?.record_type ?? 'A'} onChange={e => set('dns', clean({ ...m.dns, record_type: e.target.value === 'A' ? undefined : e.target.value }))}>
+                  {dnsTypes.map(x => <option key={x}>{x}</option>)}
+                </select>
+              </Field>
+              <Field label={t('Resolver')} htmlFor="mon-resolver" help={t('Such as 1.1.1.1:53, the probe’s own when left empty.')}>
+                <input id="mon-resolver" value={m.dns?.resolver ?? ''} spellCheck={false} onChange={e => set('dns', clean({ ...m.dns, resolver: e.target.value || undefined }))} />
+              </Field>
+            </div>
+            <Field label={t('Expected answers')} htmlFor="mon-expected" help={t('One per line, any answer passes when left empty.')}>
+              <textarea id="mon-expected" rows={2} value={(m.dns?.expected ?? []).join('\n')} onChange={e => set('dns', clean({ ...m.dns, expected: lines(e.target.value) }))} />
+            </Field>
+          </Section>
+        )}
+        {m.type === 'registry' && (
+          <Section title={t('Container registry')}>
+            <div className="form-row">
+              <Field label={t('Repository')} htmlFor="mon-repo"><input id="mon-repo" required value={m.registry?.repository ?? ''} placeholder="library/nginx" onChange={e => set('registry', { ...m.registry, repository: e.target.value })} /></Field>
+              <Field label={t('Version')} htmlFor="mon-ref"><input id="mon-ref" value={m.registry?.reference ?? ''} placeholder="latest" onChange={e => set('registry', { ...m.registry!, reference: e.target.value || undefined })} /></Field>
+            </div>
+            <Credentials value={m.registry} onChange={v => set('registry', { repository: m.registry?.repository ?? '', reference: m.registry?.reference, ...v })} />
+          </Section>
+        )}
+        {m.type === 'git' && (
+          <Section title={t('Git repository')}>
+            <Credentials value={m.git} onChange={v => set('git', clean(v))} />
+          </Section>
+        )}
+        {m.type === 'rdap' && (
+          <Section title={t('Domain expiry')}>
+            <Field label={t('RDAP server')} htmlFor="mon-rdap" help={t('Asks rdap.org when left empty.')}>
+              <input id="mon-rdap" value={m.rdap?.server ?? ''} placeholder="https://rdap.example.com" onChange={e => set('rdap', clean({ server: e.target.value || undefined }))} />
+            </Field>
+          </Section>
+        )}
+        {(m.type === 'postgres' || m.type === 'mysql' || m.type === 'sqlserver') && (
+          <SQLSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'postgres' | 'mysql' | 'sqlserver', clean(v))} />
+        )}
+        {m.type === 'rabbitmq' && <RabbitMQSection value={m.rabbitmq} https={usesTLS(m)} onChange={v => set('rabbitmq', clean(v))} />}
+        {m.type === 'kafka' && <KafkaSection value={m.kafka} onChange={v => set('kafka', clean(v))} />}
+        {m.type === 'snmp' && <SNMPSection value={m.snmp} onChange={v => set('snmp', clean(v))} />}
+        {m.type === 'radius' && <RADIUSSection value={m.radius} onChange={v => set('radius', clean(v))} />}
+        {m.type === 'game' && (
+          <Section title={t(typeWords.game)}>
+            <Field label={t('Game')} htmlFor="mon-game-protocol">
+              <select id="mon-game-protocol" required value={m.game?.protocol ?? ''} onChange={e => set('game', clean({ protocol: e.target.value || undefined }))}>
+                <option value="">{t('Choose…')}</option>
+                {Object.entries(gameWords).map(([k, w]) => <option key={k} value={k}>{t(w)}</option>)}
+              </select>
+            </Field>
+          </Section>
+        )}
+        {(m.type === 'redis' || m.type === 'mqtt') && (
+          <LoginSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'redis' | 'mqtt', clean(v))} />
+        )}
+        {m.type === 'mongodb' && <MongoSection value={m.mongodb} onChange={v => set('mongodb', clean(v))} />}
+        {m.type === 'grpc' && <GRPCSection value={m.grpc} onChange={v => set('grpc', clean(v))} />}
+        {m.type === 'docker' && <DockerSection value={m.docker} onChange={v => setM(x => ({ ...x, docker: clean(v), ip_version: v.host ? x.ip_version : undefined }))} />}
+        {m.type === 'smtp' && (
+          <Section title={t(typeWords.smtp)}>
+            <Field label={t('Security')} htmlFor="mon-smtp-security">
+              <select id="mon-smtp-security" value={m.smtp?.starttls ? 'starttls' : m.smtp?.tls ? 'tls' : 'none'}
+                onChange={e => set('smtp', clean({ ...m.smtp, starttls: e.target.value === 'starttls' || undefined, tls: e.target.value === 'tls' || undefined }))}>
+                <option value="none">{t('None')}</option>
+                <option value="starttls">STARTTLS</option>
+                <option value="tls">{t('TLS from the start (port 465)')}</option>
+              </select>
+            </Field>
+            {(m.smtp?.tls || m.smtp?.starttls) && (
+              <Check label={t('Accept any certificate')} checked={!!m.smtp?.ignore_tls} onChange={v => set('smtp', clean({ ...m.smtp, ignore_tls: v || undefined }))} />
+            )}
+          </Section>
+        )}
 
-      <div className="mon-form-foot">
-        {problem && <p className="operation-error mon-form-problem" role="alert">{problem}</p>}
-        <button type="button" className="button" onClick={cancel} disabled={busy}>{t('Cancel')}</button>
-        <button type="submit" className="button primary" disabled={busy || (!!existing && !changed)}>{existing ? t('Save') : t('Add monitor')}</button>
-      </div>
-    </form>
+        <Section title={t('How often')}>
+          <div className="form-row">
+            <Field label={m.type === 'push' ? t('Expect a push every (seconds)') : t('Check every (seconds)')} htmlFor="mon-interval">
+              <input id="mon-interval" type="number" min={20} required value={m.interval} onChange={e => set('interval', num(e.target.value) ?? 60)} />
+            </Field>
+            <Field label={t('Retries')} htmlFor="mon-retries" help={t('Failed checks in a row, beyond the first, before it is down.')}>
+              <input id="mon-retries" type="number" min={0} max={10} value={m.retries} onChange={e => set('retries', num(e.target.value) ?? 0)} />
+            </Field>
+            {probes && (
+              <Field label={t('Retry every (seconds)')} htmlFor="mon-retry">
+                <input id="mon-retry" type="number" min={20} value={m.retry_interval ?? ''} placeholder={String(m.interval)} onChange={e => set('retry_interval', num(e.target.value))} />
+              </Field>
+            )}
+            {probes && (
+              <Field label={t('Timeout (seconds)')} htmlFor="mon-timeout">
+                <input id="mon-timeout" type="number" min={1} max={120} value={m.timeout ?? ''} placeholder="20" onChange={e => set('timeout', num(e.target.value))} />
+              </Field>
+            )}
+          </div>
+        </Section>
+
+        {probes && (
+          <Section title={t('From where')}>
+            <p className="muted-text">{m.type === 'docker' && !m.docker?.host
+              ? t('Choose the locations whose hosts run the container.')
+              : m.type === 'browser'
+                ? t('Choose the locations whose probes have a browser.')
+                : m.type === 'tailscale'
+                  ? t('Choose the locations whose hosts are in the tailnet.')
+                  : t('Every location when none is chosen.')}</p>
+            <div className="mon-checks">
+              {locations.map(l => (
+                <Check
+                  key={l.id}
+                  label={l.name || l.id}
+                  hint={t(regionWords[l.region] ?? l.region)}
+                  checked={(m.locations ?? []).includes(l.id)}
+                  onChange={v => set('locations', toggle(m.locations, l.id, v))}
+                />
+              ))}
+              {locations.length === 0 && <p className="muted-text">{t('No probe locations')}</p>}
+            </div>
+            {(m.type !== 'docker' || !!m.docker?.host) && m.type !== 'dns' && m.type !== 'browser' && m.type !== 'tailscale' && (
+              <Field label={t('IP version')} htmlFor="mon-ip">
+                <select id="mon-ip" value={m.ip_version ?? ''} onChange={e => set('ip_version', e.target.value || undefined)}>
+                  <option value="">{t('IPv4 first')}</option>
+                  <option value="ip4">{t('IPv4 only')}</option>
+                  <option value="ip6">{t('IPv6 only')}</option>
+                </select>
+              </Field>
+            )}
+          </Section>
+        )}
+
+        <Section title={t('Alerts')}>
+          <div className="form-row">
+            <Field label={t('Severity')} htmlFor="mon-severity">
+              <select id="mon-severity" value={m.severity} onChange={e => set('severity', e.target.value)}>
+                {severities.map(s => <option key={s} value={s}>{t(severityWords[s])}</option>)}
+              </select>
+            </Field>
+            <Field label={t('Remind every (checks)')} htmlFor="mon-resend" help={t('Never when left empty.')}>
+              <input id="mon-resend" type="number" min={0} max={1000} value={m.resend_interval ?? ''} onChange={e => set('resend_interval', num(e.target.value))} />
+            </Field>
+            {usesTLS(m, dockerHosts) && (
+              <Field label={t('Certificate warning (days)')} htmlFor="mon-cert">
+                <input id="mon-cert" type="number" min={0} max={365} value={m.cert_expiry_days ?? ''} placeholder="14" onChange={e => set('cert_expiry_days', num(e.target.value))} />
+              </Field>
+            )}
+          </div>
+          {m.type !== 'group' && (
+            <Check label={t('Upside down: up when the check fails')} checked={!!m.upside_down} onChange={v => set('upside_down', v || undefined)} />
+          )}
+          <Field label={t('Notification channels')}>
+            <div className="mon-checks">
+              {(channels.data?.channels ?? []).map(c => {
+                const kind = t(providerWords[c.type] ?? c.type) // a channel named after its kind says it once
+                return <Check key={c.id} label={c.name} hint={kind !== c.name ? kind : undefined} checked={(m.channels ?? []).includes(c.id)} onChange={v => set('channels', toggle(m.channels, c.id, v))} />
+              })}
+              {channels.data && channels.data.channels.length === 0 && (
+                <p className="muted-text">{t('No notification channel yet: alerts go by the notification rules only.')}</p>
+              )}
+            </div>
+          </Field>
+        </Section>
+
+        <Section title={t('Tags')}>
+          <TagEditor value={m.tags ?? []} known={tags.data?.tags ?? []} onChange={v => set('tags', v.length ? v : undefined)} />
+        </Section>
+
+        {draft.theirs ? <Changed draft={draft} labels={monitorLabels(t, channels.data?.channels ?? [])} /> : problem && <p ref={outcome} className="operation-error" role="alert">{problem}</p>}
+      </form>
+    </Dialog>
   )
 }
 
@@ -480,7 +484,7 @@ function HTTPSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
           <Field label={t('Path')} htmlFor="mon-jpath" help={t('Such as status or data.items[0].state')}>
             <input id="mon-jpath" required value={h.json_query?.path ?? ''} spellCheck={false} onChange={e => setHTTP({ json_query: { ...h.json_query!, path: e.target.value } })} />
           </Field>
-          <Field label={t('Operator')} htmlFor="mon-jop">
+          <Field label={t('Comparison')} htmlFor="mon-jop">
             <select id="mon-jop" value={h.json_query?.operator ?? '=='} onChange={e => setHTTP({ json_query: { ...h.json_query!, operator: e.target.value === '==' ? undefined : e.target.value } })}>
               {operators.map(o => <option key={o}>{o}</option>)}
             </select>
@@ -501,10 +505,10 @@ function HTTPSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
       )}
       <Check label={t('Accept any certificate')} checked={!!h.ignore_tls} onChange={v => setHTTP({ ignore_tls: v || undefined })} />
       <div className="form-row">
-        <Field label={t('CA file')} htmlFor="mon-ca" help={t('The CA the server’s certificate must chain to, in place of the system’s: a file name in the probes’ secrets directory.')}>
+        <Field label={t('CA file')} htmlFor="mon-ca" help={t('A PEM file name in the probes’ secrets directory, used instead of the system’s CAs.')}>
           <input id="mon-ca" value={h.tls_config?.ca_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => setTLS({ ca_file: e.target.value.trim() || undefined })} />
         </Field>
-        <Field label={t('Server name')} htmlFor="mon-sni" help={t('The name the server’s certificate must carry, when it is not the URL’s host.')}>
+        <Field label={t('Server name')} htmlFor="mon-sni" help={t('The URL’s host when left empty.')}>
           <input id="mon-sni" value={h.tls_config?.server_name ?? ''} placeholder="api.example.com" spellCheck={false} autoComplete="off"
             onChange={e => setTLS({ server_name: e.target.value.trim() || undefined })} />
         </Field>
@@ -555,7 +559,7 @@ function HTTPAuthSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
       </Field>
       {method === 'basic' && (
         <div className="form-row">
-          <Field label={t('User')} htmlFor="mon-buser">
+          <Field label={t('Username')} htmlFor="mon-buser">
             <input id="mon-buser" required value={h.basic_auth?.username ?? ''} autoComplete="off" onChange={e => setHTTP({ basic_auth: { ...h.basic_auth, username: e.target.value } })} />
           </Field>
           <SecretFile id="mon-bpass" value={h.basic_auth?.password_file} onChange={password_file => setHTTP({ basic_auth: { username: h.basic_auth?.username ?? '', password_file } })} />
@@ -568,7 +572,7 @@ function HTTPAuthSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
       )}
       {method === 'oauth2' && (
         <>
-          <Field label={t('Token URL')} htmlFor="mon-oauth-url" help={t('The probes get a token here, send it as the bearer token and keep it until shortly before it expires.')}>
+          <Field label={t('Token URL')} htmlFor="mon-oauth-url">
             <input id="mon-oauth-url" required value={o?.token_url ?? ''} placeholder="https://auth.example.com/oauth/token" spellCheck={false} autoComplete="off"
               onChange={e => setOAuth({ token_url: e.target.value.trim() })} />
           </Field>
@@ -576,8 +580,7 @@ function HTTPAuthSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
             <Field label={t('Client ID')} htmlFor="mon-oauth-id">
               <input id="mon-oauth-id" required value={o?.client_id ?? ''} spellCheck={false} autoComplete="off" onChange={e => setOAuth({ client_id: e.target.value.trim() })} />
             </Field>
-            <Field label={t('Client secret file')} htmlFor="mon-oauth-secret"
-              help={t('A file name in the probes’ secrets directory, never the secret. Leave it empty for a client known by its certificate alone.')}>
+            <Field label={t('Client secret file')} htmlFor="mon-oauth-secret" help={t('A file name in the probes’ secrets directory, never the secret.')}>
               <input id="mon-oauth-secret" value={o?.client_secret_file ?? ''} spellCheck={false} autoComplete="off"
                 onChange={e => setOAuth({ client_secret_file: e.target.value.trim() || undefined })} />
             </Field>
@@ -602,16 +605,16 @@ function HTTPAuthSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
       {method === 'ntlm' && (
         <>
           <div className="form-row">
-            <Field label={t('User')} htmlFor="mon-ntlm-user">
+            <Field label={t('Username')} htmlFor="mon-ntlm-user">
               <input id="mon-ntlm-user" required value={n?.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => setNTLM({ username: e.target.value })} />
             </Field>
             <SecretFile id="mon-ntlm-pass" value={n?.password_file} onChange={password_file => setNTLM({ password_file })} />
           </div>
           <div className="form-row">
-            <Field label={t('Windows domain')} htmlFor="mon-ntlm-domain" help={t('Such as EXAMPLE. Leave it empty when the user is written as {example}.', { example: 'DOMAIN\\user' })}>
+            <Field label={t('Windows domain')} htmlFor="mon-ntlm-domain" help={t('Such as EXAMPLE, or empty for a user written as {example}.', { example: 'DOMAIN\\user' })}>
               <input id="mon-ntlm-domain" value={n?.domain ?? ''} spellCheck={false} autoComplete="off" onChange={e => setNTLM({ domain: e.target.value.trim() || undefined })} />
             </Field>
-            <Field label={t('Workstation')} htmlFor="mon-ntlm-ws" help={t('The name the probes give their machine; it may be left empty.')}>
+            <Field label={t('Workstation')} htmlFor="mon-ntlm-ws">
               <input id="mon-ntlm-ws" value={n?.workstation ?? ''} spellCheck={false} autoComplete="off" onChange={e => setNTLM({ workstation: e.target.value.trim() || undefined })} />
             </Field>
           </div>
@@ -623,10 +626,10 @@ function HTTPAuthSection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
       }} />
       {mtls && (
         <div className="form-row">
-          <Field label={t('Certificate file')} htmlFor="mon-cert-file" help={t('In PEM: a file name in the probes’ secrets directory.')}>
+          <Field label={t('Certificate file')} htmlFor="mon-cert-file" help={t('A PEM file name in the probes’ secrets directory.')}>
             <input id="mon-cert-file" required value={h.tls_config?.cert_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => setTLS({ cert_file: e.target.value.trim() || undefined })} />
           </Field>
-          <Field label={t('Key file')} htmlFor="mon-key" help={t('In PEM; it may be the certificate’s own file.')}>
+          <Field label={t('Key file')} htmlFor="mon-key" help={t('A PEM file name, which may be the certificate file.')}>
             <input id="mon-key" required value={h.tls_config?.key_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => setTLS({ key_file: e.target.value.trim() || undefined })} />
           </Field>
         </div>
@@ -641,8 +644,7 @@ function ProxySection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
   const h = m.http ?? {}
   return (
     <Section title={t('Proxy')}>
-      <Field label={t('Proxy URL')} htmlFor="mon-proxy"
-        help={t('http://, https://, socks5:// or socks5h://, without a user or password. The probes go straight to the target when left empty.')}>
+      <Field label={t('Proxy URL')} htmlFor="mon-proxy" help={t('http://, https://, socks5:// or socks5h://, without a user or password.')}>
         <input id="mon-proxy" value={h.proxy_url ?? ''} placeholder="http://proxy.example.com:3128" spellCheck={false} autoComplete="off" onChange={e => {
           const v = e.target.value.trim()
           setHTTP({ proxy_url: v || undefined, proxy_auth: v ? h.proxy_auth : undefined })
@@ -650,7 +652,7 @@ function ProxySection({ m, setHTTP }: { m: Monitor; setHTTP: SetHTTP }) {
       </Field>
       {h.proxy_url && (
         <div className="form-row">
-          <Field label={t('Proxy user')} htmlFor="mon-proxy-user" help={t('When the proxy asks the probes to sign in.')}>
+          <Field label={t('Proxy user')} htmlFor="mon-proxy-user">
             <input id="mon-proxy-user" value={h.proxy_auth?.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => {
               const username = e.target.value.trim()
               setHTTP({ proxy_auth: username ? { ...h.proxy_auth, username } : undefined })
@@ -669,7 +671,7 @@ function Credentials({ value, onChange }: { value?: { username?: string; passwor
   const { t } = useI18n()
   return (
     <div className="form-row">
-      <Field label={t('User')} htmlFor="mon-cuser"><input id="mon-cuser" autoComplete="off" value={value?.username ?? ''} onChange={e => onChange({ ...value, username: e.target.value || undefined })} /></Field>
+      <Field label={t('Username')} htmlFor="mon-cuser"><input id="mon-cuser" autoComplete="off" value={value?.username ?? ''} onChange={e => onChange({ ...value, username: e.target.value || undefined })} /></Field>
       <Field label={t('Password file')} htmlFor="mon-cpass" help={t('A file name in the probes’ secrets directory, never the password.')}>
         <input id="mon-cpass" value={value?.password_file ?? ''} onChange={e => onChange({ ...value, password_file: e.target.value || undefined })} />
       </Field>
@@ -706,7 +708,7 @@ function SQLSection({ type, value, onChange }: { type: 'postgres' | 'mysql' | 's
     <Section title={t(typeWords[type])}>
       <TLSChecks value={v} onChange={patch} />
       <div className="form-row">
-        <Field label={t('User')} htmlFor="mon-sql-user" help={t('Leave empty to check only that the server answers; with a user, the probe signs in and runs the query.')}>
+        <Field label={t('Username')} htmlFor="mon-sql-user" help={t('Leave empty to check only that the server answers.')}>
           <input id="mon-sql-user" value={v.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => {
             const username = e.target.value.trim() || undefined
             onChange(username ? { ...v, username } : { tls: v.tls, ignore_tls: v.ignore_tls })
@@ -722,12 +724,12 @@ function SQLSection({ type, value, onChange }: { type: 'postgres' | 'mysql' | 's
       {v.username && (
         <div className="form-row">
           <Field label={t('Query to run')} htmlFor="mon-sql-query"
-            help={type === 'postgres' ? t('Run after signing in; SELECT 1 when left empty.')
-              : type === 'sqlserver' ? t('Run after signing in; signing in is enough when left empty.')
-              : t('Run after signing in; a ping when left empty.')}>
+            help={type === 'postgres' ? t('{name} when left empty.', { name: 'SELECT 1' })
+              : type === 'sqlserver' ? t('Only signs in when left empty.')
+              : t('Only pings when left empty.')}>
             <input id="mon-sql-query" value={v.query ?? ''} placeholder="SELECT 1" spellCheck={false} onChange={e => patch({ query: e.target.value || undefined })} />
           </Field>
-          <Field label={t('Expected first value')} htmlFor="mon-sql-expected" help={t('The first value of the first row; any answer passes when left empty.')}>
+          <Field label={t('Expected first value')} htmlFor="mon-sql-expected" help={t('Any answer passes when left empty.')}>
             <input id="mon-sql-expected" value={v.expected ?? ''} spellCheck={false} onChange={e => patch({ expected: e.target.value || undefined })} />
           </Field>
         </div>
@@ -751,9 +753,8 @@ function BrowserSection({ value, onChange }: { value?: BrowserSettings; onChange
   const preset = viewports.findIndex(v => v.width === b.viewport_width && v.height === b.viewport_height)
   return (
     <Section title={t(typeWords.browser)}>
-      <p className="muted-text">{t('Each location you choose below loads the page in the Chromium its probe was given (beacon-probe -browser), scripts and all. The response time is the time the page takes to load.')}</p>
       <div className="form-row">
-        <Field label={t('Accepted status codes')} htmlFor="mon-browser-codes" help={t('Of the page itself, comma-separated, such as 200-299, 301.')}>
+        <Field label={t('Accepted status codes')} htmlFor="mon-browser-codes" help={t('Comma-separated, such as 200-299, 301.')}>
           <input id="mon-browser-codes" value={(b.accepted_status ?? []).join(', ')} placeholder="200-299" onChange={e => patch({ accepted_status: list(e.target.value) })} />
         </Field>
         <Field label={t('Viewport')} htmlFor="mon-browser-viewport">
@@ -777,7 +778,7 @@ function BrowserSection({ value, onChange }: { value?: BrowserSettings; onChange
           </Field>
         </div>
       )}
-      <Field label={t('The page’s text must')} htmlFor="mon-browser-match" help={t('Its text once its scripts ran, as a person sees it.')}>
+      <Field label={t('The page’s text must')} htmlFor="mon-browser-match">
         <select id="mon-browser-match" value={mode} onChange={e => {
           const v = e.target.value as typeof mode
           setMode(v)
@@ -796,7 +797,6 @@ function BrowserSection({ value, onChange }: { value?: BrowserSettings; onChange
         </div>
       )}
       <Check label={t('Accept any certificate')} checked={!!b.ignore_tls} onChange={v => patch({ ignore_tls: v || undefined })} />
-      <p className="muted-text">{t('When a check fails, the probe keeps a screenshot of what the browser saw, shown on the monitor’s page and in the alert’s evidence.')}</p>
     </Section>
   )
 }
@@ -808,17 +808,15 @@ function GRPCSection({ value, onChange }: { value?: GRPCSettings; onChange: (v: 
   const patch = (p: Partial<GRPCSettings>) => onChange({ ...v, ...p })
   return (
     <Section title={t(typeWords.grpc)}>
-      <Field label={t('Service name')} htmlFor="mon-grpc-service"
-        help={t('As the server registers it with its health service, such as shop.Orders; the whole server when left empty.')}>
+      <Field label={t('Service name')} htmlFor="mon-grpc-service" help={t('Such as shop.Orders, the whole server when left empty.')}>
         <input id="mon-grpc-service" value={v.service ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ service: e.target.value.trim() || undefined })} />
       </Field>
       <Check label={t('Without TLS (h2c)')} checked={!!v.plaintext} onChange={on => patch({ plaintext: on || undefined, ignore_tls: on ? undefined : v.ignore_tls })} />
       {!v.plaintext && <Check label={t('Accept any certificate')} checked={!!v.ignore_tls} onChange={on => patch({ ignore_tls: on || undefined })} />}
-      <Field label={t('Metadata')} htmlFor="mon-grpc-metadata" help={t('One per line, as key: value, the key in lower case. Sent with the call.')}>
+      <Field label={t('Metadata')} htmlFor="mon-grpc-metadata" help={t('One per line, as key: value.')}>
         <textarea id="mon-grpc-metadata" rows={2} spellCheck={false} value={Object.entries(v.metadata ?? {}).map(([k, x]) => `${k}: ${x}`).join('\n')}
           onChange={e => patch({ metadata: lowerKeys(headers(e.target.value)) })} />
       </Field>
-      <p className="muted-text">{t('The probe calls grpc.health.v1.Health/Check and wants SERVING.')}</p>
     </Section>
   )
 }
@@ -833,21 +831,14 @@ function DockerSection({ value, onChange }: { value?: { host?: string }; onChang
   return (
     <Section title={t(typeWords.docker)}>
       <Field label={t('Docker host')} htmlFor="mon-docker-host"
-        help={<>{t('An Engine on TCP that every location you choose asks, perhaps over TLS.')} <a href={href('/docker-hosts')}>{t('Docker hosts')}</a></>}>
+        help={<Link href={href('/docker-hosts')}>{t('Docker hosts')}</Link>}>
         <select id="mon-docker-host" value={host} onChange={e => onChange({ host: e.target.value || undefined })}>
           <option value="">{t('The Engine on each location’s own host')}</option>
           {hosts.map(h => <option key={h.name} value={h.name}>{h.name} ({h.address})</option>)}
           {host && !known && !loading && <option value={host}>{host}</option>}
         </select>
       </Field>
-      {host
-        ? <p className="muted-text">{t('Each location that checks it asks this Engine whether the container runs and, when it has a health check, whether it is healthy.')}</p>
-        : (
-          <>
-            <p className="muted-text">{t('Each location you choose below asks the Docker Engine on its own host whether the container runs and, when it has a health check, whether it is healthy.')}</p>
-            <p className="muted-text">{t('The probe needs read access to the Docker socket. Rather than the socket itself, give it a socket proxy that allows only container inspection, and name the proxy with beacon-probe -docker-host.')}</p>
-          </>
-        )}
+      {!host && <p className="muted-text">{t('Give the probe a socket proxy that only allows inspection (beacon-probe -docker-host).')}</p>}
     </Section>
   )
 }
@@ -862,15 +853,15 @@ function LoginSection({ type, value, onChange }: { type: 'redis' | 'mqtt'; value
     <Section title={t(typeWords[type])}>
       <TLSChecks value={v} onChange={patch} />
       <div className="form-row">
-        <Field label={t('User')} htmlFor="mon-login-user"
-          help={type === 'redis' ? t('An ACL user; the default user when left empty.') : t('Anonymous when left empty.')}>
+        <Field label={t('Username')} htmlFor="mon-login-user"
+          help={type === 'redis' ? t('The default user when left empty.') : t('Anonymous when left empty.')}>
           <input id="mon-login-user" value={v.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ username: e.target.value.trim() || undefined })} />
         </Field>
         <SecretFile id="mon-login-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />
       </div>
       {type === 'mqtt' && (
         <>
-          <Field label={t('Topic')} htmlFor="mon-mqtt-topic" help={t('Subscribe and wait for a message within the timeout (a retained one comes at once). Empty: the connection alone.')}>
+          <Field label={t('Topic')} htmlFor="mon-mqtt-topic" help={t('Empty checks only the connection, else a message must arrive within the timeout.')}>
             <input id="mon-mqtt-topic" value={v.topic ?? ''} spellCheck={false} placeholder="home/lights/#"
               onChange={e => patch(e.target.value.trim() ? { topic: e.target.value.trim() } : { topic: undefined, keyword: undefined, json_query: undefined })} />
           </Field>
@@ -896,7 +887,7 @@ function LoginSection({ type, value, onChange }: { type: 'redis' | 'mqtt'; value
                   <Field label={t('Path')} htmlFor="mon-mqtt-jpath" help={t('Such as status or data.items[0].state')}>
                     <input id="mon-mqtt-jpath" required value={v.json_query.path} spellCheck={false} onChange={e => patch({ json_query: { ...v.json_query!, path: e.target.value } })} />
                   </Field>
-                  <Field label={t('Operator')} htmlFor="mon-mqtt-jop">
+                  <Field label={t('Comparison')} htmlFor="mon-mqtt-jop">
                     <select id="mon-mqtt-jop" value={v.json_query.operator ?? '=='} onChange={e => patch({ json_query: { ...v.json_query!, operator: e.target.value === '==' ? undefined : e.target.value } })}>
                       {operators.map(o => <option key={o}>{o}</option>)}
                     </select>
@@ -921,18 +912,17 @@ function RabbitMQSection({ value, https, onChange }: { value?: RabbitMQSettings;
   const patch = (p: Partial<RabbitMQSettings>) => onChange({ ...v, ...p })
   return (
     <Section title={t(typeWords.rabbitmq)}>
-      <Field label={t('Other nodes')} htmlFor="mon-rabbit-nodes" help={t('Their management URLs, one per line, asked in turn while those before them fail.')}>
+      <Field label={t('Other nodes')} htmlFor="mon-rabbit-nodes" help={t('Management URLs, one per line, tried in order.')}>
         <textarea id="mon-rabbit-nodes" rows={2} spellCheck={false} placeholder="https://rabbit-2.example.com:15672" value={(v.nodes ?? []).join('\n')}
           onChange={e => patch({ nodes: lines(e.target.value) })} />
       </Field>
       <div className="form-row">
-        <Field label={t('User')} htmlFor="mon-rabbit-user" help={t('A user with the monitoring tag.')}>
+        <Field label={t('Username')} htmlFor="mon-rabbit-user" help={t('A user with the monitoring tag.')}>
           <input id="mon-rabbit-user" required value={v.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ username: e.target.value.trim() || undefined })} />
         </Field>
         <SecretFile id="mon-rabbit-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />
       </div>
       {https && <Check label={t('Accept any certificate')} checked={!!v.ignore_tls} onChange={on => patch({ ignore_tls: on || undefined })} />}
-      <p className="muted-text">{t('The probe asks each node’s health checks for alarms in the cluster and on the node, and is up when a node answers ok to both.')}</p>
     </Section>
   )
 }
@@ -944,13 +934,13 @@ function KafkaSection({ value, onChange }: { value?: KafkaSettings; onChange: (v
   const patch = (p: Partial<KafkaSettings>) => onChange({ ...v, ...p })
   return (
     <Section title={t(typeWords.kafka)}>
-      <Field label={t('Other brokers')} htmlFor="mon-kafka-brokers" help={t('One per line, as host:port, asked in turn while those before them fail.')}>
+      <Field label={t('Other brokers')} htmlFor="mon-kafka-brokers" help={t('One per line, as host:port, tried in order.')}>
         <textarea id="mon-kafka-brokers" rows={2} spellCheck={false} placeholder="kafka-2.example.com:9092" value={(v.brokers ?? []).join('\n')}
           onChange={e => patch({ brokers: lines(e.target.value) })} />
       </Field>
       <TLSChecks value={v} onChange={patch} />
       <div className="form-row">
-        <Field label={t('User')} htmlFor="mon-kafka-user" help={t('Signs in with SASL; no sign-in when left empty.')}>
+        <Field label={t('Username')} htmlFor="mon-kafka-user" help={t('Anonymous when left empty.')}>
           <input id="mon-kafka-user" value={v.username ?? ''} spellCheck={false} autoComplete="off"
             onChange={e => {
               const username = e.target.value.trim() || undefined
@@ -958,7 +948,7 @@ function KafkaSection({ value, onChange }: { value?: KafkaSettings; onChange: (v
             }} />
         </Field>
         {v.username && (
-          <Field label={t('Mechanism')} htmlFor="mon-kafka-mechanism" help={t('As the brokers’ listener is set: sasl.enabled.mechanisms.')}>
+          <Field label={t('Mechanism')} htmlFor="mon-kafka-mechanism" help={t('As in sasl.enabled.mechanisms.')}>
             <select id="mon-kafka-mechanism" value={v.mechanism ?? ''} onChange={e => patch({ mechanism: e.target.value || undefined })}>
               {Object.entries(kafkaMechanisms).map(([k, w]) => <option key={k} value={k}>{w}</option>)}
             </select>
@@ -966,7 +956,7 @@ function KafkaSection({ value, onChange }: { value?: KafkaSettings; onChange: (v
         )}
         {v.username && <SecretFile id="mon-kafka-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />}
       </div>
-      <Field label={t('Topic')} htmlFor="mon-kafka-topic" help={t('Must exist with a leader for every partition; the check never creates it. Any answer from a broker passes when left empty.')}>
+      <Field label={t('Topic')} htmlFor="mon-kafka-topic" help={t('An existing topic, or empty to accept any answer from a broker.')}>
         <input id="mon-kafka-topic" value={v.topic ?? ''} spellCheck={false} autoComplete="off"
           onChange={e => {
             const topic = e.target.value.trim() || undefined
@@ -974,11 +964,11 @@ function KafkaSection({ value, onChange }: { value?: KafkaSettings; onChange: (v
           }} />
       </Field>
       {v.topic && (
-        <Check label={t('Also write a record to the topic')} hint={t('To its first partition, whose leader must take it.')} checked={!!v.produce}
+        <Check label={t('Also write a record to the topic')} checked={!!v.produce}
           onChange={on => patch({ produce: on || undefined, message: on ? v.message : undefined })} />
       )}
       {v.topic && v.produce && (
-        <Field label={t('Message')} htmlFor="mon-kafka-message" help={t('The record’s value; beacon-probe when left empty.')}>
+        <Field label={t('Message')} htmlFor="mon-kafka-message" help={t('{name} when left empty.', { name: 'beacon-probe' })}>
           <input id="mon-kafka-message" value={v.message ?? ''} spellCheck={false} onChange={e => patch({ message: e.target.value || undefined })} />
         </Field>
       )}
@@ -1009,12 +999,12 @@ function SNMPSection({ value, onChange }: { value?: SNMPSettings; onChange: (v: 
           </select>
         </Field>
         {!v3 && (
-          <Field label={t('Community file')} htmlFor="mon-snmp-community" help={t('A file name in the probes’ secrets directory holding the community; public when left empty.')}>
+          <Field label={t('Community file')} htmlFor="mon-snmp-community" help={t('A file name in the probes’ secrets directory, public when left empty.')}>
             <input id="mon-snmp-community" value={v.community_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ community_file: e.target.value.trim() || undefined })} />
           </Field>
         )}
         {v3 && (
-          <Field label={t('User')} htmlFor="mon-snmp-user">
+          <Field label={t('Username')} htmlFor="mon-snmp-user">
             <input id="mon-snmp-user" required maxLength={32} value={v.username ?? ''} spellCheck={false} autoComplete="off"
               onChange={e => patch({ username: e.target.value.trim() || undefined })} />
           </Field>
@@ -1023,7 +1013,7 @@ function SNMPSection({ value, onChange }: { value?: SNMPSettings; onChange: (v: 
       {v3 && (
         <>
           <div className="form-row">
-            <Field label={t('Authentication protocol')} htmlFor="mon-snmp-auth" help={t('None is noAuthNoPriv; with a protocol, each message is signed with the user’s key.')}>
+            <Field label={t('Authentication protocol')} htmlFor="mon-snmp-auth" help={t('None means noAuthNoPriv.')}>
               <select id="mon-snmp-auth" value={v.auth_protocol ?? ''}
                 onChange={e => patch(e.target.value
                   ? { auth_protocol: e.target.value }
@@ -1039,7 +1029,7 @@ function SNMPSection({ value, onChange }: { value?: SNMPSettings; onChange: (v: 
           </div>
           {v.auth_protocol && (
             <div className="form-row">
-              <Field label={t('Privacy protocol')} htmlFor="mon-snmp-priv" help={t('With a protocol, each message is also encrypted (authPriv). AES is AES-128.')}>
+              <Field label={t('Privacy protocol')} htmlFor="mon-snmp-priv" help={t('AES is AES-128.')}>
                 <select id="mon-snmp-priv" value={v.priv_protocol ?? ''}
                   onChange={e => patch(e.target.value ? { priv_protocol: e.target.value } : { priv_protocol: undefined, priv_password_file: undefined })}>
                   <option value="">{t('None')}</option>
@@ -1058,7 +1048,7 @@ function SNMPSection({ value, onChange }: { value?: SNMPSettings; onChange: (v: 
           </Field>
         </>
       )}
-      <Field label={t('OID')} htmlFor="mon-snmp-oid" help={t('In numbers, such as 1.3.6.1.2.1.1.3.0 for the uptime.')}>
+      <Field label={t('OID')} htmlFor="mon-snmp-oid">
         <input id="mon-snmp-oid" required value={v.oid ?? ''} placeholder="1.3.6.1.2.1.1.3.0" spellCheck={false} autoComplete="off" onChange={e => patch({ oid: e.target.value.trim() || undefined })} />
       </Field>
       <div className="form-row">
@@ -1074,11 +1064,6 @@ function SNMPSection({ value, onChange }: { value?: SNMPSettings; onChange: (v: 
           </Field>
         )}
       </div>
-      <p className="muted-text">
-        {v3
-          ? t('A wrong privacy password garbles the request, which most agents drop, so it shows as a timeout.')
-          : t('An agent drops a request with a community it does not know, so a wrong community shows as a timeout.')}
-      </p>
     </Section>
   )
 }
@@ -1094,7 +1079,7 @@ function MongoSection({ value, onChange }: { value?: MongoSettings; onChange: (v
       <TLSChecks value={v} onChange={patch} />
       <Check label={t('Up only while it is the writable primary')} checked={!!v.require_primary} onChange={on => patch({ require_primary: on || undefined })} />
       <div className="form-row">
-        <Field label={t('User')} htmlFor="mon-mongo-user" help={t('Signs in with SCRAM-SHA-256, or SCRAM-SHA-1 where the server offers only that; no sign-in when left empty.')}>
+        <Field label={t('Username')} htmlFor="mon-mongo-user" help={t('Anonymous when left empty.')}>
           <input id="mon-mongo-user" value={v.username ?? ''} spellCheck={false} autoComplete="off"
             onChange={e => {
               const username = e.target.value.trim() || undefined
@@ -1103,14 +1088,13 @@ function MongoSection({ value, onChange }: { value?: MongoSettings; onChange: (v
         </Field>
         {v.username && <SecretFile id="mon-mongo-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />}
         {v.username && (
-          <Field label={t('Authentication database')} htmlFor="mon-mongo-authsource" help={t('Where the user is defined; admin when left empty.')}>
+          <Field label={t('Authentication database')} htmlFor="mon-mongo-authsource">
             <input id="mon-mongo-authsource" value={v.auth_source ?? ''} placeholder="admin" spellCheck={false} autoComplete="off"
               onChange={e => patch({ auth_source: e.target.value.trim() || undefined })} />
           </Field>
         )}
       </div>
-      <Field label={t('Command')} htmlFor="mon-mongo-command"
-        help={t('A JSON object whose first key is the command’s name, run after signing in; it must answer ok: 1. hello alone when left empty.')}>
+      <Field label={t('Command')} htmlFor="mon-mongo-command" help={t('The reply must have ok: 1, and hello runs when left empty.')}>
         <textarea id="mon-mongo-command" rows={2} spellCheck={false} placeholder='{"serverStatus": 1}' value={v.command ?? ''}
           onChange={e => {
             const command = e.target.value.trim() ? e.target.value : undefined
@@ -1118,18 +1102,18 @@ function MongoSection({ value, onChange }: { value?: MongoSettings; onChange: (v
           }} />
       </Field>
       {v.command && (
-        <Field label={t('Database name')} htmlFor="mon-mongo-db" help={t('Where the command runs; admin when left empty.')}>
+        <Field label={t('Database name')} htmlFor="mon-mongo-db">
           <input id="mon-mongo-db" value={v.database ?? ''} placeholder="admin" spellCheck={false} autoComplete="off" onChange={e => patch({ database: e.target.value.trim() || undefined })} />
         </Field>
       )}
-      <Check label={t('Check a value in the reply')} hint={t('With a JSON query of the command’s reply, or of hello’s without a command.')} checked={!!q}
+      <Check label={t('Check a value in the reply')} checked={!!q}
         onChange={on => patch({ json_query: on ? (q ?? { path: '', value: '' }) : undefined })} />
       {q && (
         <div className="form-row">
           <Field label={t('Path')} htmlFor="mon-mongo-jpath" help={t('Such as connections.current or repl.hosts[0]')}>
             <input id="mon-mongo-jpath" required value={q.path} spellCheck={false} onChange={e => patch({ json_query: { ...q, path: e.target.value } })} />
           </Field>
-          <Field label={t('Operator')} htmlFor="mon-mongo-jop">
+          <Field label={t('Comparison')} htmlFor="mon-mongo-jop">
             <select id="mon-mongo-jop" value={q.operator ?? '=='} onChange={e => patch({ json_query: { ...q, operator: e.target.value === '==' ? undefined : e.target.value } })}>
               {operators.map(o => <option key={o}>{o}</option>)}
             </select>
@@ -1151,7 +1135,7 @@ function RADIUSSection({ value, onChange }: { value?: RADIUSSettings; onChange: 
   return (
     <Section title={t(typeWords.radius)}>
       <div className="form-row">
-        <Field label={t('User')} htmlFor="mon-radius-user">
+        <Field label={t('Username')} htmlFor="mon-radius-user">
           <input id="mon-radius-user" required value={v.username ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ username: e.target.value.trim() || undefined })} />
         </Field>
         <SecretFile id="mon-radius-pass" value={v.password_file} onChange={password_file => patch({ password_file })} />
@@ -1160,20 +1144,59 @@ function RADIUSSection({ value, onChange }: { value?: RADIUSSettings; onChange: 
         <Field label={t('Shared secret file')} htmlFor="mon-radius-secret" help={t('A file name in the probes’ secrets directory, never the secret.')}>
           <input id="mon-radius-secret" required value={v.secret_file ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ secret_file: e.target.value.trim() || undefined })} />
         </Field>
-        <Field label={t('NAS identifier')} htmlFor="mon-radius-nas" help={t('How the probe names itself to the server; beacon-probe when left empty.')}>
+        <Field label={t('NAS identifier')} htmlFor="mon-radius-nas" help={t('{name} when left empty.', { name: 'beacon-probe' })}>
           <input id="mon-radius-nas" value={v.nas_identifier ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ nas_identifier: e.target.value.trim() || undefined })} />
         </Field>
       </div>
       <div className="form-row">
-        <Field label={t('Called-Station-Id')} htmlFor="mon-radius-called" help={t('Sent when given, for a server whose policies ask for it.')}>
+        <Field label={t('Called-Station-Id')} htmlFor="mon-radius-called">
           <input id="mon-radius-called" value={v.called_station_id ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ called_station_id: e.target.value.trim() || undefined })} />
         </Field>
-        <Field label={t('Calling-Station-Id')} htmlFor="mon-radius-calling" help={t('Sent when given, for a server whose policies ask for it.')}>
+        <Field label={t('Calling-Station-Id')} htmlFor="mon-radius-calling">
           <input id="mon-radius-calling" value={v.calling_station_id ?? ''} spellCheck={false} autoComplete="off" onChange={e => patch({ calling_station_id: e.target.value.trim() || undefined })} />
         </Field>
       </div>
-      <p className="muted-text">{t('The probe sends an Access-Request with the password (PAP) and wants Access-Accept. The server must know each probe location’s address as a client with this secret.')}</p>
+      <p className="muted-text">{t('The server must list each probe location as a client with this secret.')}</p>
     </Section>
+  )
+}
+
+const MANY = 20 // machines, from which on they are searched rather than read through
+
+// MachineField chooses the machine what is checked runs on, of those the person may name. Its registration goes with
+// it: a machine removed or added again since is another, and is said to be.
+function MachineField({ value, machines, onChange }: { value?: MachineBinding; machines?: EnrolledMachine[]; onChange: (v?: MachineBinding) => void }) {
+  const { t } = useI18n()
+  const [typed, setTyped] = useState(value?.name ?? '')
+  const names = useMemo(() => (machines ?? []).filter(m => m.registration).map(m => m.name).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), [machines])
+  if (!names.length && !value) return null
+  const change = machineChange(value, machines)
+  const kept = !!value && change !== 'removed' && !names.includes(value.name) // it takes access to the machine to name another
+  return (
+    <Field label={t('Machine')} htmlFor="mon-machine" help={change ? undefined : t('Linked in its alerts, and where self-healing can run a job.')}>
+      {names.length > MANY && !kept
+        ? (
+          <>
+            <input id="mon-machine" type="search" list="mon-machines" value={typed} placeholder={t('Search machines')} autoComplete="off" spellCheck={false}
+              ref={el => el?.setCustomValidity(typed && !value ? t('Choose a machine from the list.') : '')}
+              onChange={e => { setTyped(e.target.value); onChange(bindingOf(e.target.value.trim(), machines)) }} />
+            <datalist id="mon-machines">{names.map(n => <option key={n} value={n} />)}</datalist>
+          </>
+        )
+        : (
+          <select id="mon-machine" value={value?.name ?? ''} disabled={kept} onChange={e => onChange(bindingOf(e.target.value, machines))}>
+            <option value="">{t('None')}</option>
+            {value && !names.includes(value.name) && <option value={value.name}>{value.name}</option>}
+            {names.map(n => <option key={n} value={n}>{n}</option>)}
+          </select>
+        )}
+      {change === 'removed' && <small className="form-field-error">{t('This machine was removed.')}</small>}
+      {change === 'again' && (
+        <small className="form-field-error">
+          {t('This machine was added again since.')} <button type="button" className="link-button" onClick={() => onChange(bindingOf(value!.name, machines))}>{t('Choose it again')}</button>
+        </small>
+      )}
+    </Field>
   )
 }
 
@@ -1212,7 +1235,7 @@ function TagEditor({ value, known, onChange }: { value: MonitorTag[]; known: Tag
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <fieldset className="mon-card mon-form-section">
+    <fieldset className="mon-form-section">
       <legend className="mon-section-title">{title}</legend>
       {children}
     </fieldset>

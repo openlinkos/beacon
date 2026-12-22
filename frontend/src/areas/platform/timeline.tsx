@@ -1,25 +1,33 @@
 // The timeline: what happened, in time order, for any window, from every record Beacon keeps (GET
 // /api/v1/timeline), narrowed by machine, cluster, actor, agent run, alert and kind; each event with who
 // acted, the agent run and its reason, and what to read next: a session's replay, a command's output, a
-// file's diff. Export downloads the incident bundle of what the filters choose. The alert's page shows the
-// same view, fixed to its alert.
-import { useEffect, useMemo, useState } from 'react'
+// file's diff. Export downloads the incident bundle of what the filters choose. It has no place in the menu: an
+// alert, a person, an agent, a machine and the search lead here, and the way back is above its title. The alert's
+// page shows the same view, fixed to its alert.
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, apiURL, csrf, ensureOK, errorText } from '../../lib/api'
+import { jobEventText } from '../../lib/healing'
 import { msg, useI18n } from '../../lib/i18n'
-import { href, setQuery, useQueryParam } from '../../lib/router'
-import { EmptyState, PageHeader, saveFile, SkeletonRows, toast } from '../../ui'
-import { reasonText, StatusPill } from '../monitoring/shared'
+import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
+import { useCan } from '../../lib/session'
+import { viaText } from '../../lib/words'
+import { copyText, EmptyState, Filters, PageHeader, saveFile, SkeletonRows, toast, Who } from '../../ui'
+import { transferWords } from '../access/records'
+import { reasonText, severityWords, StatusPill } from '../monitoring/shared'
 import { vaultActionWords } from '../vault/items'
+import { useMethodName } from './account'
+import { BackTo } from './parts'
 
 export type TimelineEvent = {
   at: string; kind: string; by?: string; via?: string; text?: string; type?: string; machine?: string; target?: string; service?: string
   result?: string; exit?: number; run?: string; reason?: string; summary?: string; alert?: string; session?: string; command?: number
-  transfer?: number; audit?: number; offset?: number; diff?: boolean; url?: string
+  from?: string; transfer?: number; audit?: number; offset?: number; diff?: boolean; url?: string
   cluster?: string; page?: string // on a Kubernetes cluster: its name, and the console's page of what the event touched there
   location?: string; location_name?: string; failure_reason?: string; http_status?: number // a screenshot's check, in parts
   target_name?: string; locations?: string[]; location_names?: string[] // a monitor's change: its name, and where it fails (a group's: its monitors)
+  rule?: string; rule_name?: string; job?: string; machines?: string[] // a run of a saved job for an alert: its healing rule, its run and where
   member_of?: string // in a group monitor's alert, a member's change: the group it is in
 }
 
@@ -34,7 +42,7 @@ function shotWords(t: (s: string, v?: Record<string, string | number>) => string
 // Germany - Frankfurt, Japan - Tokyo (a group's monitors, by name); '' for an event that does not give them.
 function changeWords(t: (s: string, v?: Record<string, string | number>) => string, e: TimelineEvent): string {
   if (e.kind !== 'monitor' || (e.failure_reason === undefined && e.locations === undefined)) return ''
-  const where = (e.locations ?? []).map((l, i) => e.location_names?.[i] || l).join(', ')
+  const where = (e.locations ?? []).map((l, i) => e.location_names?.[i] || l).join(t(', '))
   return [reasonText(t, e.failure_reason), where ? t('from {locations}', { locations: where }) : ''].filter(Boolean).join(' · ')
 }
 
@@ -67,9 +75,9 @@ const kindNames: [string, string][] = [
 // What each kind of event is called: an entry of the audit log by its action (auditWords), else this.
 const eventNames: Record<string, string> = {
   started: msg('Started'), resolved: msg('Resolved'), acknowledged: msg('Acknowledged'), note: msg('Note'),
-  silenced: msg('Silenced'), silence_ended: msg('Silence ended'), probe_now: msg('Checked again'),
+  silenced: msg('Silenced'), silence_ended: msg('Silence ended'), severity_raised: msg('Severity raised'), alert_added: msg('Alert added'), probe_now: msg('Checked again'),
   session: msg('Session'), command: msg('Command'), change: msg('Deployed change'), heartbeat: msg('Heartbeat'),
-  agent: msg('Agent woken'), agent_run: msg('Agent run'), notified: msg('People notified'),
+  agent: msg('Healing rule'), job: msg('Job'), agent_run: msg('Agent run'), notified: msg('People notified'),
   monitor: msg('Monitor'), screenshot: msg('Screenshot'), sql: msg('SQL'), file: msg('File'), kube: msg('Kubernetes'), secret: msg('Vault'),
   sign_in: msg('Sign-in'), config: msg('Audit entry'), alert: msg('Alert'), buzzed: msg('Buzzed'), pushover: msg('Pushover'), notification: msg('Notification'),
 }
@@ -118,9 +126,10 @@ const auditWords: Record<string, string> = {
   ssh_share_leave: msg('Left a shared session'), ssh_share_remove: msg('Removed from a shared session'), ssh_share_end: msg('Session sharing ended'),
   ssh_terminate: msg('Session ended'), connection_token_create: msg('Connection token made'), connection_token_revoke: msg('Connection token revoked'),
   connection_token_use: msg('Connection token used'), ssh_key_add: msg('SSH key added'), ssh_key_remove: msg('SSH key removed'),
-  job_start: msg('Job started'), job_stop: msg('Job stopped'), job_send_file: msg('File sent to machines'),
-  job_schedule_add: msg('Job schedule made'), job_schedule_update: msg('Job schedule changed'), job_schedule_remove: msg('Job schedule removed'),
-  job_schedule_refused: msg('Scheduled job refused'),
+  kube_request: msg('Kubernetes request'),
+  job_start: msg('Run started'), job_stop: msg('Run stopped'), job_send_file: msg('File sent to machines'),
+  job_schedule_add: msg('Job saved'), job_schedule_update: msg('Job changed'), job_schedule_remove: msg('Job removed'),
+  job_schedule_refused: msg('Job refused'),
   // databases and clusters
   database_add: msg('Database added'), database_replace: msg('Database replaced'), database_update: msg('Database changed'),
   database_remove: msg('Database removed'), database_login_set: msg('Database login set'), database_login_clear: msg('Database login cleared'),
@@ -129,19 +138,55 @@ const auditWords: Record<string, string> = {
   kube_credential_issue: msg('kubeconfig issued'),
   // alerts, maintenance and notifications
   ack: msg('Acknowledged'), takeover: msg('Alert taken over'), note: msg('Acknowledged with a note'), silence: msg('Silenced'),
-  expire_silence: msg('Silence ended'), add_note: msg('Note'), probe_now: msg('Checked again'), wake_agent: msg('Agent woken'),
+  expire_silence: msg('Silence ended'), add_note: msg('Note'), probe_now: msg('Checked again'), wake_agent: msg('Healing rule called'), healing_not_run: msg('Healing rule not run'),
   report_agent_run: msg('Agent run reported'), notify_people: msg('People notified'), pushover_cancel: msg('Pushover emergency cancelled'),
-  maintenance: msg('Maintenance set'), end_maintenance: msg('Maintenance ended'), timeline_export: msg('Timeline exported'),
+  maintenance: msg('Maintenance set'), maintenance_update: msg('Maintenance changed'), end_maintenance: msg('Maintenance ended'), timeline_export: msg('Timeline exported'),
   create_page_link: msg('Share link made'), revoke_page_links: msg('Share links revoked'),
   channel_add: msg('Notification channel added'), channel_change: msg('Notification channel changed'),
   channel_remove: msg('Notification channel removed'), channel_test: msg('Notification channel tested'),
   channel_give_up: msg('Notification given up'), mail_give_up: msg('Email given up'),
   // agents and apps
   agent_create: msg('Agent made'), agent_update: msg('Agent changed'), agent_delete: msg('Agent removed'),
-  agent_token: msg('Agent token issued'), agent_hook_test: msg('Agent hook tested'),
+  agent_token: msg('Agent token issued'), agent_hook_test: msg('Healing rule tested'),
   oauth_allow: msg('App allowed to sign in'), oauth_deny: msg('App sign-in refused'), oauth_revoke: msg('App sign-in revoked'),
   oauth_token_revoke: msg('App token revoked'), oauth_replay: msg('App sign-in revoked for a reused code'),
 }
+
+// vaultWords say what was done in the vault: to an item (vaultActionWords), and to the rest of it.
+const vaultWords: Record<string, string> = {
+  ...vaultActionWords,
+  'vault.item.purge': msg('Deleted for good'), 'vault.collection.create': msg('Collection made'),
+  'vault.collection.update': msg('Collection changed'), 'vault.collection.delete': msg('Collection removed'),
+  'vault.folder.create': msg('Folder made'), 'vault.folder.rename': msg('Folder renamed'), 'vault.folder.delete': msg('Folder removed'),
+  'vault.grant.create': msg('Agent access given'), 'vault.grant.revoke': msg('Agent access ended'), 'vault.send.create': msg('Send made'),
+  'vault.send.update': msg('Send changed'), 'vault.send.delete': msg('Send removed'), 'vault.send.access': msg('Send opened'),
+  'vault.send.upload': msg('Send file uploaded'), 'vault.emergency.invite': msg('Emergency contact added'),
+  'vault.emergency.remove': msg('Emergency contact removed'), 'vault.emergency.accept': msg('Emergency access accepted'),
+  'vault.emergency.request': msg('Emergency access requested'), 'vault.emergency.approve': msg('Emergency access approved'),
+  'vault.emergency.auto_approve': msg('Emergency access approved after the wait'), 'vault.emergency.reject': msg('Emergency access refused'),
+  'vault.emergency.revoke': msg('Emergency access withdrawn'), 'vault.emergency.update': msg('Emergency access changed'),
+  'vault.emergency.view': msg('Read through emergency access'), 'vault.emergency.takeover': msg('Vault taken over'),
+  'vault.export': msg('Items exported'), 'vault.import': msg('Items imported'), 'vault.generate.alias': msg('Email alias made'),
+  'vault.preferences': msg('Vault preferences changed'), 'vault.migrate': msg('Vault migrated'), 'vault.purge': msg('Old trash deleted'),
+  'vault.report.breaches': msg('Breaches checked'), 'vault.report.exposed': msg('Exposed passwords checked'),
+}
+
+// ownKinds are the actions that are events of their own in the timeline, by what they are called there.
+const ownKinds: [RegExp, string][] = [
+  [/^(ssh|telnet|kube)_exec$/, 'command'], [/^ssh_(file|sftp)$/, 'file'], [/^kube_/, 'kube'], [/^(ssh_(shell|subsystem|forward)|telnet_shell|database_session)$/, 'session'],
+]
+
+// auditText says what an entry of the audit log records, by its action, as the timeline says it; '' for an
+// action that has no words.
+export function auditText(t: (s: string) => string, action: string): string {
+  if (auditWords[action]) return t(auditWords[action])
+  if (vaultWords[action]) return t('Vault') + ' · ' + t(vaultWords[action])
+  const kind = ownKinds.find(([re]) => re.test(action))?.[1]
+  return kind ? t(eventNames[kind]) : ''
+}
+
+// auditActions are the actions with words of their own, for the log's filter.
+export const auditActions = [...Object.keys(auditWords), ...Object.keys(vaultWords)]
 
 // toInput is an RFC 3339 time as a datetime-local input shows it, in the browser's time; fromInput the way back.
 function toInput(iso: string): string {
@@ -164,6 +209,11 @@ function exportBody(q: TimelineQuery) {
     run: q.run || undefined, alert: q.alert || undefined, kinds: list(q.kinds) }
 }
 
+// timelineOf is the timeline narrowed to what q names, over the last day unless it says when.
+export function timelineOf(q: Record<string, string>): string {
+  return href('/timeline?' + new URLSearchParams({ from: new Date(Date.now() - 86400_000).toISOString().replace(/\.\d{3}Z$/, 'Z'), ...q }).toString())
+}
+
 // ExportBundle downloads the incident bundle of what q chooses.
 export function ExportBundle({ query }: { query: TimelineQuery }) {
   const { t } = useI18n()
@@ -177,7 +227,7 @@ export function ExportBundle({ query }: { query: TimelineQuery }) {
       })
       await ensureOK(r)
       saveFile(await r.blob(), 'beacon-timeline.zip', r.headers.get('Content-Disposition'))
-      toast(t('Exported the record of what happened: its manifest lists every file with its SHA-256.'))
+      toast(t('Timeline exported'))
     } catch (err) {
       toast(errorText(err), 'danger')
     } finally {
@@ -186,45 +236,59 @@ export function ExportBundle({ query }: { query: TimelineQuery }) {
   }
   return (
     <button type="button" className="button" onClick={() => void run()} disabled={busy}
-      title={t('A zip with the timeline, recordings, transcripts, command outputs, diffs and the audit entries with their chain')}>
+      title={t('Export as a zip')}>
       <Icon name="download" size="xs" /><span>{t('Export')}</span>
     </button>
   )
 }
 
-// CommandOutput reads a command's output, a page at a time.
-export function CommandOutput({ seq }: { seq: number }) {
+// CommandOutput is a command's output on the terminal's ground, read a page at a time, under the command itself where
+// it is given (command). Without a record to read it from, it says so (none).
+export function CommandOutput({ seq, command, none }: { seq?: number; command?: string; none?: string }) {
   const { t } = useI18n()
-  const [text, setText] = useState('')
+  const [text, setText] = useState<string>() // undefined until the first page has come
   const [note, setNote] = useState('')
-  const [next, setNext] = useState<number | undefined>(0)
+  const [next, setNext] = useState<number | undefined>()
   const [stderr, setStderr] = useState(0)
   const [stream, setStream] = useState('')
   const [error, setError] = useState('')
-  async function load(offset: number, which: string, reset: boolean) {
+  const [busy, setBusy] = useState(false)
+  async function load(offset: number, which: string) {
+    setBusy(true)
     try {
       const out = await api.get<{ output: string; next_offset?: number; note?: string; stderr_chars?: number }>(
         '/commands/' + seq + '/output', { query: { offset, limit: 20000, stream: which } })
-      setText(prev => (reset ? '' : prev) + out.output)
+      setText(prev => (offset ? prev ?? '' : '') + out.output)
       setNext(out.next_offset)
       setNote(out.note ?? '')
+      setError('')
       if (which === '') setStderr(out.stderr_chars ?? 0)
     } catch (err) {
       setError(errorText(err))
+    } finally {
+      setBusy(false)
     }
   }
-  useEffect(() => { void load(0, '', true) }, [seq]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (error) return <p className="error-text">{error}</p>
+  useEffect(() => { if (seq !== undefined) void load(0, '') }, [seq]) // eslint-disable-line react-hooks/exhaustive-deps
+  const said = seq === undefined ? none : text === undefined ? !error && t('Loading…') : !text && (note ? t('No output kept') : t('It printed nothing.'))
   return (
     <div className="tl-detail">
-      {note && <p className="muted-text">{note}</p>}
-      {text ? <pre className="tl-output">{text}</pre> : !note && <p className="muted-text">{t('It printed nothing.')}</p>}
-      <div className="tl-detail-actions">
-        {next !== undefined && next > 0 && <button type="button" className="button btn-sm" onClick={() => void load(next, stream, false)}>{t('Show more')}</button>}
-        {stderr > 0 && stream === '' && (
-          <button type="button" className="button btn-sm" onClick={() => { setStream('stderr'); void load(0, 'stderr', true) }}>{t('Show stderr')}</button>
-        )}
+      <div className="printout" tabIndex={0} role="group" aria-label={t('Output')}>
+        {command !== undefined && <pre className="printout-command">{command}</pre>}
+        {command !== undefined && <button type="button" className="icon-btn" aria-label={t('Copy')} title={t('Copy')} onClick={() => void copyText(command, t('Copied'))}><Icon name="copy" size="xs" /></button>}
+        {text && <pre>{text}</pre>}
+        {said && <p title={note || undefined}>{said}</p>}
       </div>
+      {error && <p className="operation-error" role="alert">{error}</p>}
+      {(!!next || stderr > 0) && (
+        <div className="tl-detail-actions">
+          {!!next && <button type="button" className="button btn-sm" disabled={busy} onClick={() => void load(next, stream)}>{t('Show more')}</button>}
+          {stderr > 0 && (
+            <button type="button" className="button btn-sm" aria-pressed={stream === 'stderr'} disabled={busy}
+              onClick={() => { const which = stream === '' ? 'stderr' : ''; setStream(which); void load(0, which) }}>{t('Show stderr')}</button>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -238,7 +302,7 @@ export function FileDiff({ seq }: { seq: number }) {
     api.get<{ diff?: string; note?: string; sha256_before?: string; sha256_after?: string }>('/file-transfers/' + seq + '/diff')
       .then(setD).catch(err => setError(errorText(err)))
   }, [seq])
-  if (error) return <p className="error-text">{error}</p>
+  if (error) return <p className="operation-error" role="alert">{error}</p>
   if (!d) return <SkeletonRows rows={2} />
   return (
     <div className="tl-detail">
@@ -261,8 +325,13 @@ export function FileDiff({ seq }: { seq: number }) {
   )
 }
 
-function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => void }) {
+// signInEntries are the entries of the audit log that the sign-in log has too: a timeline with both shows one.
+const signInEntries = ['console_sign_in', 'extension_connect', 'connection_token_use']
+
+function EventRow({ e, run, onRun }: { e: TimelineEvent; run?: string; onRun?: (run: string) => void }) {
   const { t, format } = useI18n()
+  const methodName = useMethodName()
+  const records = useCan('sessions:read|machines:ssh')
   const [open, setOpen] = useState(false)
   const expandable = (e.command && (e.kind === 'command' || e.kind === 'sql' || (e.kind === 'session' && e.type === 'exec'))) || (e.kind === 'file' && e.diff && e.transfer) ||
     (e.kind === 'screenshot' && e.url)
@@ -273,54 +342,64 @@ function EventRow({ e, onRun }: { e: TimelineEvent; onRun?: (run: string) => voi
   // An audit entry is called what it records (auditWords), with its action in the title; one whose action
   // has no words yet, and the vault's, say their action beside what the entry is.
   const audited = e.audit !== undefined && e.type && auditWords[e.type] && e.kind !== 'secret' && e.kind !== 'kube'
-  const action = (e.kind === 'secret' || (e.kind === 'config' && !audited)) && e.type ? (vaultActionWords[e.type] ? t(vaultActionWords[e.type]) : e.type) : ''
-  const words = shotWords(t, e) || changeWords(t, e)
+  const action = (e.kind === 'secret' || (e.kind === 'config' && !audited)) && e.type ? (vaultWords[e.type] ? t(vaultWords[e.type]) : e.type) : ''
+  const ran = e.kind === 'job' ? jobEventText(t, e) : undefined
+  const words = (ran && [ran.title, ran.detail].filter(Boolean).join(' · ')) || shotWords(t, e) || changeWords(t, e) ||
+    (e.kind === 'severity_raised' && e.from && e.result ? t('{from} to {to}', { from: t(severityWords[e.from] ?? e.from), to: t(severityWords[e.result] ?? e.result) }) : '')
+  const facts = ran ? '' : [
+    e.via && (e.kind === 'sign_in' ? methodName(e.via) : viaText(t, e.via)),
+    !vaultItem && (e.machine || e.target_name || e.target),
+    e.member_of && t('member of {group}', { group: e.member_of }),
+    !['command', 'monitor', 'sign_in', 'severity_raised'].includes(e.kind) && e.result,
+  ].filter(Boolean).join(' · ')
   return (
     <li className="tl-event" data-kind={e.kind}>
       <time dateTime={e.at} title={format.dateTime(e.at)}>{format.time(e.at)}</time>
-      <div className="tl-body">
+      <span className="tl-kind" title={audited ? e.type : undefined}>{audited ? t(auditWords[e.type!]) : eventNames[e.kind] ? t(eventNames[e.kind]) : e.kind}</span>
+      <span className="tl-who">{e.by && <Who name={e.by} />}</span>
+      <div className="tl-what">
         <div className="tl-line">
-          <span className="tl-kind" title={audited ? e.type : undefined}>{audited ? t(auditWords[e.type!]) : eventNames[e.kind] ? t(eventNames[e.kind]) : e.kind}</span>
-          {action && (vaultActionWords[e.type ?? ''] ? <span>{action}</span> : <code className="mono-text">{action}</code>)}
-          {e.by && <span className="tl-who"><Icon name={e.by.includes(' / ') ? 'bot' : 'user'} size="xs" />{e.by}</span>}
-          {e.via && <small className="muted-text">{e.via}</small>}
-          {(e.machine || e.target) && !vaultItem && <small className="muted-text">· {e.machine || e.target_name || e.target}</small>}
-          {e.member_of && <small className="muted-text">{t('member of {group}', { group: e.member_of })}</small>}
+          {action && (vaultWords[e.type ?? ''] ? <span>{action}</span> : <code>{action}</code>)}
+          {(words || e.text) && (e.kind === 'command' || e.kind === 'sql' || e.kind === 'session'
+            ? <code className="tl-text">{e.text}</code>
+            : vaultItem && /^vault\.item\./.test(e.type ?? '')
+              ? <Link className="tl-text" href={href('/vault/items/' + encodeURIComponent(vaultItem))}>{e.text}</Link>
+              : <span className="tl-text">{e.kind === 'file' && e.type ? (transferWords(t).operationText[e.type] ?? e.type) + ' ' : ''}{words || e.text}</span>)}
+          {facts && <span className="tl-facts">{facts}</span>}
           {e.exit !== undefined && <span className={'exit ' + (e.exit === 0 ? 'ok' : 'bad')}>{e.exit}</span>}
-          {e.result && e.kind !== 'command' && (e.kind === 'monitor' ? <StatusPill status={e.result} /> : <small className="muted-text">{e.result}</small>)}
+          {e.result && (e.kind === 'monitor' ? <StatusPill status={e.result} />
+            : e.kind === 'sign_in' && <span className={'pill-status ' + (e.result === 'success' ? 'success' : 'danger')}>{e.result === 'success' ? t('Succeeded') : t('Failed')}</span>)}
         </div>
-        {(words || e.text) && (e.kind === 'command' || e.kind === 'sql' || e.kind === 'session'
-          ? <code className="mono-text tl-text">{e.text}</code>
-          : vaultItem && /^vault\.item\./.test(e.type ?? '')
-            ? <a className="tl-text" href={href('/vault/items/' + encodeURIComponent(vaultItem))}>{e.text}</a>
-            : <span className="tl-text">{e.kind === 'file' && e.type ? e.type + ' ' : ''}{words || e.text}</span>)}
         {(e.run || e.reason) && (
           <div className="tl-run">
             {e.run && (onRun
-              ? <button type="button" className="filter-chip" onClick={() => onRun(e.run!)} title={t('Everything this agent run did')}>{t('run {run}', { run: e.run })}</button>
+              ? <button type="button" className={'filter-chip' + (e.run === run ? ' active' : '')} aria-pressed={e.run === run} onClick={() => onRun(e.run!)} title={t('Everything this agent run did')}>{t('run {run}', { run: e.run })}</button>
               : <span className="filter-chip">{t('run {run}', { run: e.run })}</span>)}
             {e.reason && <span className="tl-reason">{t('why: {reason}', { reason: e.reason })}</span>}
           </div>
         )}
-        <div className="tl-actions">
-          {replay && <a className="link-button" href={replay}><Icon name="play" size="xs" />{t('Replay')}</a>}
-          {e.alert && <a className="link-button" href={href('/alerts/' + encodeURIComponent(e.alert))}>{t('Open the alert')}</a>}
-          {e.page && consolePage(e.page) && <a className="link-button" href={consolePage(e.page)}><Icon name="container" size="xs" />{t('Open in the cluster')}</a>}
-          {expandable && (
-            <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>
-              <Icon name={open ? 'chevron-up' : 'chevron-down'} size="xs" />{e.kind === 'file' ? t('Diff') : e.kind === 'screenshot' ? t('What the browser saw') : t('Output')}
-            </button>
-          )}
-          {e.kind === 'screenshot' && e.url && (
-            <a className="link-button" href={ownPath(e.url, e.at)} target="_blank" rel="noopener noreferrer"><Icon name="external-link" size="xs" />{t('Open the screenshot')}</a>
-          )}
-        </div>
-        {open && e.kind === 'file' && e.transfer && <FileDiff seq={e.transfer} />}
-        {open && e.kind === 'screenshot' && e.url && (
-          <img className="tl-shot" src={ownPath(e.url, e.at)} loading="lazy" alt={t('What the browser saw')} />
-        )}
-        {open && e.kind !== 'file' && e.command && <CommandOutput seq={e.command} />}
       </div>
+      <div className="tl-actions">
+        {replay && <Link className="link-button" href={replay}>{t('Replay')}</Link>}
+        {e.kind === 'job' && e.job && records && <Link className="link-button" href={href('/jobs/' + encodeURIComponent(e.job))}>{t('Details')}</Link>}
+        {e.alert && <Link className="link-button" href={href('/alerts/' + encodeURIComponent(e.alert))}>{t('Open the alert')}</Link>}
+        {e.page && consolePage(e.page) && <Link className="link-button" href={consolePage(e.page)}>{t('Open in the cluster')}</Link>}
+        {e.kind === 'screenshot' && e.url && (
+          <a className="link-button" href={ownPath(e.url, e.at)} target="_blank" rel="noopener noreferrer">{t('Open the screenshot')}</a>
+        )}
+        {expandable && (
+          <button type="button" className="link-button" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {e.kind === 'file' ? t('Diff') : e.kind === 'screenshot' ? t('What the browser saw') : t('Output')}<Icon name={open ? 'chevron-up' : 'chevron-down'} size="xs" />
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className="tl-open">
+          {e.kind === 'file' && e.transfer ? <FileDiff seq={e.transfer} />
+            : e.kind === 'screenshot' && e.url ? <img className="tl-shot" src={ownPath(e.url, e.at)} loading="lazy" alt={t('What the browser saw')} />
+              : e.command && <CommandOutput seq={e.command} />}
+        </div>
+      )}
     </li>
   )
 }
@@ -333,23 +412,36 @@ export function TimelineView({ query, onRun }: { query: TimelineQuery; onRun?: (
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const key = JSON.stringify(query)
+  const asked = useRef<AbortController | null>(null) // what is read now: only the answer to the last question counts
   async function load(cursor: string | undefined) {
+    asked.current?.abort()
+    const c = new AbortController()
+    asked.current = c
     setBusy(true)
     try {
-      const page = await api.get<Page>('/timeline', { query: { ...query, cursor, limit: 200 } })
+      const page = await api.get<Page>('/timeline', { query: { ...query, cursor, limit: 200 }, signal: c.signal })
+      if (c.signal.aborted) return
       setEvents(prev => (cursor ? [...(prev ?? []), ...page.events] : page.events))
       setNext(page.next)
       setError('')
     } catch (err) {
-      setError(errorText(err))
+      if (!c.signal.aborted) setError(errorText(err))
     } finally {
-      setBusy(false)
+      if (!c.signal.aborted) setBusy(false)
     }
   }
-  useEffect(() => { setEvents(undefined); void load(undefined) }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    setEvents(undefined)
+    setError('')
+    void load(undefined)
+    return () => asked.current?.abort()
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => {
     const out: { hour: string; events: TimelineEvent[] }[] = []
+    const kinds = (query.kinds ?? '').split(',').filter(Boolean)
+    const both = !kinds.length || kinds.includes('sign_in')
     for (const e of events ?? []) {
+      if (both && e.kind === 'config' && signInEntries.includes(e.type ?? '')) continue
       const d = new Date(e.at)
       d.setMinutes(0, 0, 0)
       const hour = d.toISOString()
@@ -357,21 +449,37 @@ export function TimelineView({ query, onRun }: { query: TimelineQuery; onRun?: (
       out[out.length - 1].events.push(e)
     }
     return out
-  }, [events])
-  if (error) return <p className="error-text">{error}</p>
+  }, [events, query.kinds])
+  if (error && !events) return <p className="operation-error" role="alert">{error}</p>
   if (!events) return <SkeletonRows rows={5} />
-  if (events.length === 0) return <EmptyState icon="history" title={t('Nothing on record here')}>{t('Nothing you may see happened in this window. Widen it, or loosen the filters.')}</EmptyState>
+  if (events.length === 0) return <EmptyState icon="history" title={t('Nothing on record here')} />
   return (
     <div className="tl">
       {groups.map(g => (
         <section key={g.hour} className="tl-hour">
           <h3 className="tl-hour-title">{format.dateTime(g.hour)}</h3>
-          <ol className="tl-events">{g.events.map((e, i) => <EventRow key={g.hour + i} e={e} onRun={onRun} />)}</ol>
+          <ol className="tl-events">{g.events.map((e, i) => <EventRow key={g.hour + i} e={e} run={query.run} onRun={onRun} />)}</ol>
         </section>
       ))}
+      {error && <p className="operation-error" role="alert">{error}</p>}
       {next && <button type="button" className="button" disabled={busy} onClick={() => void load(next)}>{t('Show later events')}</button>}
     </div>
   )
+}
+
+// useBack is where the timeline of query was opened from: the alert, agent, person or machine it is about, else the
+// operation log.
+function useBack(query: TimelineQuery): { label: string; path: string } {
+  const { t } = useI18n()
+  const people = useCan('accounts:write')
+  const at = encodeURIComponent
+  if (query.alert) return { label: t('Alert'), path: '/alerts/' + at(query.alert) }
+  const agent = query.actor?.split(' / ')[1]
+  if (agent) return { label: agent, path: '/agents/' + at(agent) }
+  if (query.actor && people) return { label: query.actor, path: '/people/' + at(query.actor) }
+  if (query.machine && !query.machine.includes(',')) return { label: query.machine, path: '/machines/' + at(query.machine) }
+  if (query.cluster) return { label: query.cluster, path: '/clusters/' + at(query.cluster) }
+  return { label: t('Audit log'), path: '/audit' }
 }
 
 export function TimelinePage() {
@@ -381,6 +489,7 @@ export function TimelinePage() {
     actor: useQueryParam('actor'), run: useQueryParam('run'), alert: useQueryParam('alert'), kinds: useQueryParam('kinds'),
   }
   const kinds = new Set((query.kinds ?? '').split(',').filter(Boolean))
+  const back = useBack(query)
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
     const f = new FormData(e.currentTarget)
@@ -396,10 +505,9 @@ export function TimelinePage() {
   }
   return (
     <div className="page-stack">
+      <BackTo label={back.label} onClick={() => navigate(href(back.path))} />
       <PageHeader title={t('Timeline')}
-        subtitle={t('What happened, in time order, from every record Beacon keeps: alerts, changes, sessions, commands, files, cluster requests, the vault and settings. Narrow it to a machine, an actor or an agent run, read a command\'s output or a file\'s diff, and export it all.')}
-        actions={<ExportBundle query={query} />} />
-      <form className="tl-filters" onSubmit={submit} key={JSON.stringify(query)}>
+        actions={<><Filters count={[query.from, query.to, query.machine, query.cluster, query.actor, query.run, query.alert].filter(Boolean).length}><form className="tl-filters" onSubmit={submit} key={JSON.stringify(query)}>
         <label>{t('From')}<input name="from" type="datetime-local" defaultValue={query.from ? toInput(query.from) : ''} /></label>
         <label>{t('Until')}<input name="to" type="datetime-local" defaultValue={query.to ? toInput(query.to) : ''} /></label>
         <input name="machine" type="search" defaultValue={query.machine} placeholder={t('Machines')} aria-label={t('Machines')} />
@@ -408,14 +516,14 @@ export function TimelinePage() {
         <input name="run" type="search" defaultValue={query.run} placeholder={t('Agent run')} aria-label={t('Agent run')} />
         <input name="alert" type="search" defaultValue={query.alert} placeholder={t('Alert')} aria-label={t('Alert')} />
         <button type="submit" className="button btn-sm"><Icon name="search" size="xs" /><span>{t('Show')}</span></button>
-      </form>
+        <p className="muted-text">{t('Last hour by default, at most 7 days.')}</p>
+      </form></Filters><ExportBundle query={query} /></>} />
       <div className="tl-kinds" role="group" aria-label={t('Kinds')}>
         {kindNames.map(([k, name]) => (
           <button key={k} type="button" className={'filter-chip' + (kinds.has(k) ? ' active' : '')} aria-pressed={kinds.has(k)} onClick={() => toggle(k)}>{t(name)}</button>
         ))}
       </div>
-      <p className="muted-text">{query.from || query.to || query.run || query.alert ? '' : t('The last hour, unless you choose a window (at most 7 days).')}</p>
-      <TimelineView query={query} onRun={run => setQuery({ run })} />
+      <TimelineView query={query} onRun={run => setQuery({ run: run === query.run ? null : run })} />
     </div>
   )
 }

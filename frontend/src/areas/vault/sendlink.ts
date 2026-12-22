@@ -4,7 +4,7 @@
 // key of its own for each person, an AES-256-GCM key made non-extractable and kept in IndexedDB, which
 // never leaves it: a new Send's key is wrapped under it, and Beacon keeps the wrapped key with the Send
 // (link_key) as text it cannot open. Only this browser rebuilds the link, and Beacon gives link_key only
-// to the Send's owner with the vault unlocked. link_key is "v1.{browser key id}.{iv and ciphertext}",
+// to the Send's owner. link_key is "v1.{browser key id}.{iv and ciphertext}",
 // base64url, the IV 12 bytes, with "beacon/send-link/v1", a zero byte and the Send's id as additional data,
 // so that a wrapped key opens only for its own Send.
 

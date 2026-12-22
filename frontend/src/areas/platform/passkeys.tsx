@@ -1,4 +1,4 @@
-// Passkeys and security keys, and remembered devices, as sections of My account. A key is made by the
+// Passkeys (a security key is one kind), and remembered devices, on cards of My account. A key is made by the
 // browser (navigator.credentials.create(), lib/webauthn) with the options POST /me/passkeys/options
 // gives, and kept with POST /me/passkeys; Beacon keeps its public key only. Adding and removing a key
 // take a recent sign-in: when the API asks for one (auth.recent_sign_in), the person enters their
@@ -12,6 +12,7 @@ import { useI18n } from '../../lib/i18n'
 import * as webauthn from '../../lib/webauthn'
 import { DataTable, Field, Modal, Mono, toast, useConfirm } from '../../ui'
 import { device } from './account'
+import { SettingsGroup } from './parts'
 import { codeError, SecondFactorCode } from './twofactor'
 import type { TwoFactorStatus } from './twofactor'
 
@@ -49,10 +50,10 @@ export function PasskeysSection({ onChange }: { onChange?: () => void }) {
     switch (err.code) {
       case 'auth.bad_password': case 'auth.bad_code': case 'auth.code_expired': case 'auth.too_many_failures': return codeError(err, t)
       case 'webauthn.exists': return t('This key is registered already.')
-      case 'webauthn.challenge_expired': return t('The key took too long to answer; try again.')
-      case 'webauthn.unavailable': return t('Passkeys are not set up on this Beacon: an owner sets its public URL first.')
-      case 'webauthn.too_many': return t('You have 20 keys already; remove one first.')
-      case 'two_factor.required': return t('The owner requires two-factor sign-in, so your last key stays; set up an authenticator app or email codes first.')
+      case 'webauthn.challenge_expired': return t('The key took too long to answer. Try again.')
+      case 'webauthn.unavailable': return t('Passkeys need the public address, which an owner sets in System settings.')
+      case 'webauthn.too_many': return t('You have 20 keys already. Remove one first.')
+      case 'two_factor.required': return t('Two-factor sign-in is required. Set up an authenticator app or email codes first.')
       default: return errorText(err)
     }
   }
@@ -93,30 +94,19 @@ export function PasskeysSection({ onChange }: { onChange?: () => void }) {
 
   const keys = list.data?.passkeys
   const title = !flow ? '' : flow.action === 'remove' ? t('Remove {name}?', { name: flow.key.name })
-    : flow.kind === 'passkey' ? t('Add a passkey') : t('Add a security key')
+    : flow.kind === 'passkey' ? t('Add passkey') : t('Add security key')
 
   return (
-    <section className="page-section" id="passkeys">
-      <div className="section-heading">
-        <h2>{t('Passkeys and security keys')}</h2>
-        {available && supported && (
-          <div className="page-actions">
-            <button type="button" className="button btn-sm" onClick={() => open({ action: 'add', kind: 'passkey' })}>
-              <Icon name="plus" size="xs" /><span>{t('Add a passkey')}</span>
-            </button>
-            <button type="button" className="button btn-sm" onClick={() => open({ action: 'add', kind: 'security_key' })}>
-              <Icon name="key-round" size="xs" /><span>{t('Add a security key')}</span>
-            </button>
-          </div>
-        )}
-      </div>
-      <p className="field-help">
-        {t('A passkey signs you in by itself, with your fingerprint, face or PIN. A security key, or a passkey, is also a second step after your password. Beacon keeps only their public keys.')}
-        {list.data && !available && ' ' + t('Passkeys are not set up on this Beacon: an owner sets its public URL first.')}
-        {available && !supported && ' ' + t('This browser cannot use passkeys or security keys.')}
-      </p>
-      <DataTable
-        label={t('Passkeys and security keys')}
+    <SettingsGroup id="passkeys" title={t('Passkeys')} actions={available && supported && (
+      <>
+        <button type="button" className="button btn-sm" onClick={() => open({ action: 'add', kind: 'security_key' })}><Icon name="key-round" size="xs" /><span>{t('Add security key')}</span></button>
+        <button type="button" className="button btn-sm" onClick={() => open({ action: 'add', kind: 'passkey' })}><Icon name="plus" size="xs" /><span>{t('Add passkey')}</span></button>
+      </>
+    )}>
+      {list.data && !available && <p className="setting-line">{t('Passkeys need the public address, which an owner sets in System settings.')}</p>}
+      {available && !supported && <p className="setting-line">{t('This browser cannot use passkeys.')}</p>}
+      {(available || !!keys?.length) && <DataTable
+        label={t('Passkeys')}
         rows={keys}
         loading={list.loading}
         search={false}
@@ -128,7 +118,7 @@ export function PasskeysSection({ onChange }: { onChange?: () => void }) {
             render: k => (
               <span className="session-device">
                 <strong>{k.name}</strong>
-                <span className="state-pill" data-tone="info">{k.discoverable ? t('Passkey') : t('Security key')}</span>
+                <span className="tag">{k.discoverable ? t('Passkey') : t('Security key')}</span>
               </span>
             ),
           },
@@ -139,8 +129,8 @@ export function PasskeysSection({ onChange }: { onChange?: () => void }) {
             render: k => <button type="button" className="button btn-sm danger" onClick={() => open({ action: 'remove', key: k })}>{t('Remove')}</button>,
           },
         ]}
-        empty={<p className="field-help">{t('No passkeys or security keys yet.')}</p>}
-      />
+        empty={<p className="data-none">{t('No passkeys')}</p>}
+      />}
       <Modal
         open={flow !== null}
         title={title}
@@ -157,16 +147,11 @@ export function PasskeysSection({ onChange }: { onChange?: () => void }) {
         {flow && (
           <form id="passkey-form" className="admin-form" onSubmit={e => void submit(e)} aria-busy={busy}>
             {error && <p className="operation-error" role="alert">{error}</p>}
-            {flow.action === 'remove' && <p>{t('It no longer signs you in. Keep another second factor if you need one.')}</p>}
+            {flow.action === 'remove' && <p>{t('It no longer signs you in.')}</p>}
             {flow.action === 'add' && !confirming && (
-              <>
-                <p>{flow.kind === 'passkey'
-                  ? t('Your browser asks where to keep the passkey: this device, your phone, or a password manager.')
-                  : t('Your browser asks you to insert or touch your security key.')}</p>
-                <Field label={t('Name')} help={t('So that you know which one it is, such as YubiKey or Work laptop.')} htmlFor="passkey-name">
-                  <input id="passkey-name" value={name} onChange={e => setName(e.target.value)} maxLength={64} autoFocus />
-                </Field>
-              </>
+              <Field label={t('Name')} help={t('Such as YubiKey or Work laptop.')} htmlFor="passkey-name">
+                <input id="passkey-name" value={name} onChange={e => setName(e.target.value)} maxLength={64} autoFocus />
+              </Field>
             )}
             {confirming && (
               <>
@@ -180,7 +165,7 @@ export function PasskeysSection({ onChange }: { onChange?: () => void }) {
           </form>
         )}
       </Modal>
-    </section>
+    </SettingsGroup>
   )
 }
 
@@ -219,12 +204,7 @@ export function RememberedDevicesSection({ changed }: { changed: number }) {
   }
 
   return (
-    <section className="page-section" id="remembered-devices">
-      <div className="section-heading">
-        <h2>{t('Remembered devices')}</h2>
-        {rows && rows.length > 0 && <button type="button" className="button btn-sm" onClick={forgetAll}>{t('Forget all')}</button>}
-      </div>
-      <p className="field-help">{t('Browsers where you ticked Remember this device skip the second step for 30 days; the password is still asked. A new password, or turning two-factor sign-in off, forgets them all.')}</p>
+    <SettingsGroup id="remembered-devices" title={t('Remembered devices')} actions={!!rows?.length && <button type="button" className="button btn-sm" onClick={forgetAll}>{t('Forget all')}</button>}>
       <DataTable
         label={t('Remembered devices')}
         rows={rows}
@@ -251,9 +231,9 @@ export function RememberedDevicesSection({ changed }: { changed: number }) {
             render: d => <button type="button" className="button btn-sm" onClick={() => forget(d)}>{t('Forget')}</button>,
           },
         ]}
-        empty={<p className="field-help">{t('No remembered devices.')}</p>}
+        empty={<p className="data-none">{t('No remembered devices')}</p>}
       />
       {confirmDialog}
-    </section>
+    </SettingsGroup>
   )
 }

@@ -1,0 +1,100 @@
+// Tests of what an entry of the operation log says (entries.ts). That its wordings are the Go code's is held by
+// internal/i18n/entries_test.go.
+//
+// Run with: node --experimental-strip-types --test src/areas/platform/entries.test.mjs.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { entryWords } from './entries.ts'
+
+const words = {
+  t: (text, vars = {}) => text.replace(/\{(\w+)\}/g, (_, name) => String(vars[name])),
+  role: r => ({ viewer: 'Viewer', oncall: 'User', readonly: 'Read only' })[r] ?? r, scope: s => ({ 'probe:write': 'Send probe results' })[s] ?? s,
+  part: k => ({ monitor: 'Monitor' })[k] ?? k, time: x => (x.length === 10 ? 'THAT DAY' : 'THEN'), duration: ms => ms / 60_000 + ' min', bytes: n => n + ' B', fault: x => x, why: r => r,
+}
+const says = (action, target, detail, target_name) => { const w = entryWords({ seq: 1, time: '', actor: 'ana', via: 'console', action, target, detail, target_name }, words); return [w.name, w.detail] }
+
+test('an object that is only an id has the name the log gives it, or none', () => {
+  assert.deepEqual(says('ack', '52a765f932ed', '', 'Shop is down'), ['Shop is down', ''])
+  assert.deepEqual(says('ack', '52a765f932ed', ''), ['', ''])
+  assert.deepEqual(says('vault.item.copy', 'ef2db727dd83cad658b61f00ad5791d8', 'password', 'Console'), ['Console', 'Password'])
+  assert.deepEqual(says('vault.item.update', 'ef2db727dd83cad658b61f00ad5791d8', undefined), ['', ''])
+  assert.deepEqual(says('vault.send.access', 'UHsMf8vn0YVGzA-NUPxSOw', 'view 1'), ['', 'view 1'])
+  assert.deepEqual(says('create_page_link', 'session/20261222-104106-d74a68-1', ''), ['', ''])
+})
+
+test('a name in the detail is the object', () => {
+  assert.deepEqual(says('access_rule_add', 'rule:ar-376eb07a33', '"db \\"main\\"": user:ana,group:ops -> db-01,label:env=prod as every account; until 2026-12-29T13:40:34Z; disabled'),
+    ['db "main"', 'ana, User group ops → db-01, env=prod as Every account · until THEN · Off'])
+  assert.deepEqual(says('access_rule_add', 'rule:ar-376eb07a33', '"ops": everyone -> all as ops,root -> clusters shop -> databases cache as every account'),
+    ['ops', 'Everyone → all as ops, root, Cluster shop, Database cache as Every account'])
+  assert.deepEqual(says('access_rule_remove', 'rule:ar-376eb07a33', '"k8s": user:ana -> clusters all'), ['k8s', 'ana → Cluster all'])
+  assert.deepEqual(says('job_schedule_add', 'schedule:js-376eb07a33', '"disk": cron 0 9 * * * Asia/Shanghai on db-01,web-01 as ana: df -h; uptime'), ['disk', 'Cron 0 9 * * * (Asia/Shanghai) · db-01, web-01 · df -h; uptime'])
+  assert.deepEqual(says('job_schedule_remove', 'schedule:js-376eb07a33', '"disk": by hand on group:web as ana; disabled: df -h'), ['disk', 'By hand · machine group web · Off · df -h'])
+  assert.deepEqual(says('vault.item.trash', '743b833d27138fe8c9d18e02c3786e00', 'Console'), ['Console', ''])
+  assert.deepEqual(says('vault.item.clone', 'b6fe76ed1595d587cb643a445295ad9e', 'as 743b833d27138fe8c9d18e02c3786e00, without secrets', 'Console'), ['Console', 'without secrets'])
+  assert.deepEqual(says('job_start', '20261222-122331-3e7d51', '2 machines: df -h\nuptime; ls'), ['df -h\nuptime; ls', '2 machines'])
+  assert.deepEqual(says('job_send_file', '20261222-102624-56117a', 'hello.txt (26 bytes, sha256 bd6de4abad1e) to /srv/ on 2 machines'), ['hello.txt', '/srv/ · 26 B · 2 machines'])
+  assert.deepEqual(says('maintenance', 'm-db50237668aeb923', 'api from 2026-12-22T12:07:44Z to 2026-12-22T16:07:44Z: Upgrade'), ['Upgrade', 'api · THEN – THEN'])
+  assert.deepEqual(says('maintenance_update', 'm-db50237668aeb923', 'api from 2026-12-22T12:07:44Z to 2026-12-22T16:07:44Z: Upgrade (db) (monitors api -> api,shop; description)'), ['Upgrade (db)', 'api · THEN – THEN · Monitors api → api,shop · Description'])
+  assert.deepEqual(says('channel_add', 'channel-2', 'webhook: Operations'), ['Operations', 'webhook'])
+  assert.deepEqual(says('channel_test', '', 'the form, unsaved: webhook: Operations: ok'), ['Operations', 'webhook · not saved · Delivered'])
+  assert.deepEqual(says('channel_test', 'feishu_app', 'the form, unsaved: feishu_app: Feishu app: ok'), ['Feishu app', 'not saved · Delivered'])
+  assert.deepEqual(says('vault.grant.create', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'bot use until 2026-12-29T13:40:34Z on Console'), ['Console', 'bot · use · Until THEN'])
+  assert.deepEqual(says('vault.emergency.request', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'to ana\'s vault (takeover, 7 days), granted at 2026-12-29T13:40:34Z unless rejected'), ['ana\'s vault', 'Can take over · waits 7 days · granted at THEN unless refused'])
+})
+
+test('a detail says it in the person\'s words, without ids', () => {
+  assert.deepEqual(says('console_sign_out', 'lin', '411e188795a29a27'), ['lin', ''])
+  assert.deepEqual(says('console_sign_out', 'lin', 'other sessions: 3'), ['lin', '3 other sign-ins ended'])
+  assert.deepEqual(says('machine_ssh_check', 'web-01', '20261222-103617-d2b5ea started as ops'), ['web-01', 'Account ops · check started'])
+  assert.deepEqual(says('machine_ssh_check', 'web-01', '20261222-103617-d2b5ea host_key_mismatch as ops'), ['web-01', 'Account ops · Host key changed'])
+  assert.deepEqual(says('database_check', 'database:shop', '20261222-103617-d2b5ea account app: unreachable'), ['shop', 'Account app · Unreachable'])
+  assert.deepEqual(says('ssh_share', 'web-02', '20261222-120838-618650-1 (ana): share e3759d2b185a with chen, to watch and type, until 2026-12-22 13:08 UTC'), ['web-02', 'ana\'s session, shared with chen to watch and type until THEN'])
+  assert.deepEqual(says('ssh_share', 'web-02', '20261222-120838-618650-1 (ana / bot): share e3759d2b185a with a link, to watch, until 2026-12-22 13:08 CST'), ['web-02', 'ana / bot\'s session, shared with a link to watch until 2026-12-22 13:08 CST'])
+  assert.deepEqual(says('ssh_share_leave', 'web-02', '20261222-120838-618650-1 (ana): left'), ['web-02', 'ana\'s session'])
+  assert.deepEqual(says('ssh_terminate', 'web-02', '20261222-120838-618650-1 (ana): too long; ask me'), ['web-02', 'ana\'s session · too long; ask me'])
+  assert.deepEqual(says('ssh_refused', 'web-09', 'no such machine; 4 more not recorded'), ['web-09', 'No such machine · 4 more not recorded'])
+  assert.deepEqual(says('kube_credential_issue', 'cluster:shop', 'a credential for kubectl c168aebf1ec77575, until 2026-12-22T22:38:21Z'), ['shop', 'Until THEN'])
+  assert.deepEqual(says('cluster_check', 'cluster:shop', 'reachable true, authenticated true, v1.34.2'), ['shop', 'Ready · v1.34.2'])
+  assert.deepEqual(says('cluster_check', 'cluster:shop', 'reachable false, authenticated false: dial tcp: i/o timeout'), ['shop', 'Unreachable · dial tcp: i/o timeout'])
+  assert.deepEqual(says('user_invite', 'ac5f1c300b0b25de', 'viewer '), ['', 'Viewer'])
+  assert.deepEqual(says('user_invite', 'ac5f1c300b0b25de', 'viewer Ana, night shift, sent by email to ana@example.com'), ['Ana, night shift', 'Viewer · emailed to ana@example.com'])
+  assert.deepEqual(says('agent_create', 'bot', 'ana oncall named web-01 (until 2026-12-31 10:00Z), web-02'), ['bot', 'Owner ana · User · web-01, until THEN, web-02'])
+  assert.deepEqual(says('agent_update', 'bot', 'oncall none -> readonly all'), ['bot', 'User · No machines → Read only · All machines except core ones'])
+  assert.deepEqual(says('agent_token', 'bot', 'bot expires 2027-03-22'), ['bot', 'Until THAT DAY'])
+  assert.deepEqual(says('machine_add', 'web-01', '192.0.2.7:22 SHA256:9ukEmFuGlPSLi03hJRg26PeP82jh7bTmE93aAy2NR9s'), ['web-01', '192.0.2.7:22'])
+  assert.deepEqual(says('machine_add', 'web-01', 'connector SHA256:rWNh3sGa0+sQcRQ/x43H2/HefoMNsxeVxC1907lnb90'), ['web-01', 'Connector'])
+  assert.deepEqual(says('machine_update', 'web-01', 'version 20; note "a; b" -> ""; critical false -> true; user ops -> ops; accounts ops,root -> ops'), ['web-01', 'Note a; b → – · Core No → Yes · Accounts ops,root → ops'])
+  assert.deepEqual(says('machine_update', 'web-01', 'version 21; note "" -> ""; critical false -> false; user ops -> ops; groups  -> web; gateway edge -> '), ['web-01', 'Machine group – → web · Gateway edge → –'])
+  assert.deepEqual(says('machine_update', 'switch-1', 'version 22; note "" -> ""; critical false -> false; user ops -> ops; gateway edge -> core; kept logins forgotten (the route changed)'), ['switch-1', 'Gateway edge → core · kept logins deleted'])
+  assert.deepEqual(says('machine_login_clear', 'switch-1', 'kept logins forgotten (edge was registered again with another host key)'), ['switch-1', 'edge was registered again with another host key'])
+  assert.deepEqual(says('database_add', 'database:shop', 'postgres at db.example.com:5432; TLS require; TLS name db; accounts app,ro'), ['shop', 'postgres db.example.com:5432 · TLS, certificate not checked · TLS server name db · Accounts app,ro'])
+  assert.deepEqual(says('database_update', 'database:shop', 'accounts app; groups '), ['shop', 'Accounts app · Machine group –'])
+  assert.deepEqual(says('silence', '52a765f932ed', '1h30m0s: working; back soon', 'Shop is down'), ['Shop is down', '90 min · working; back soon'])
+  assert.deepEqual(says('probe_now', '52a765f932ed', '9f1c2d3e: 1 OK, 2 failing (http_status, timeout), 1 did not answer', 'Shop is down'), ['Shop is down', '1 OK · 2 failing (http_status, timeout) · 1 did not answer'])
+  assert.deepEqual(says('enroll', 'probe-tokyo', 'probe:write'), ['probe-tokyo', 'Send probe results'])
+  assert.deepEqual(says('vault.send.create', '0aed713903320aed', 'a file of 6428 bytes, encrypted'), ['', 'a file of 6428 B'])
+  assert.deepEqual(says('vault.send.create', '0aed713903320aed', 'notes (a file of 6428 bytes, encrypted)'), ['notes', 'a file of 6428 B'])
+  assert.deepEqual(says('config_put', 'monitor shop', 'version 32: clone of api'), ['Monitor shop', 'version 32 · clone of api'])
+})
+
+test('what has no wording keeps its text', () => {
+  assert.deepEqual(says('add_note', '52a765f932ed', 'restarted it; left alone for now', 'Shop is down'), ['Shop is down', 'restarted it; left alone for now'])
+  assert.deepEqual(says('user_profile', 'ana', 'all: 3'), ['ana', 'all: 3'])
+  assert.deepEqual(says('something_new', 'web-01', 'to watch and type, until 2026-12-22T22:38:21Z'), ['web-01', 'to watch and type, until THEN'])
+  assert.deepEqual(says('machine_ssh_check', 'web-01', '20261222-103617-d2b5ea in some new words'), ['web-01', 'in some new words'])
+  assert.deepEqual(says('machine_remove', 'app-20261222', ''), ['app-20261222', ''])
+  assert.deepEqual(says('config_delete', 'status_page main', 'edited by hand'), ['status_page main', 'edited by hand'])
+})
+
+test('a change of the settings names its healing rules', () => {
+  assert.deepEqual(says('settings.update', 'system', 'settings; healing rule "Café; bar" added; healing rule "clean" switched off: tidy'), ['', 'Healing rule Café; bar added · Healing rule clean switched off'])
+  assert.deepEqual(says('settings.update', 'system', 'settings; healing rule "clean" renamed "Nettoyé"'), ['', 'Healing rule clean renamed Nettoyé'])
+  assert.deepEqual(says('settings.update', 'system', 'settings; secrets(vm_token)'), ['', ''])
+})
+
+test('a healing rule that did not run says why and where', () => {
+  assert.deepEqual(says('healing_not_run', 'g1', '"restart": skipped (job.running) web-1, web-2', 'web-1 down'), ['web-1 down', 'restart · job.running · web-1, web-2'])
+  assert.deepEqual(says('healing_not_run', 'g1', '"restart": refused (alert.no_machine)', 'web-1 down'), ['web-1 down', 'restart · alert.no_machine'])
+})

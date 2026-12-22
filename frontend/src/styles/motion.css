@@ -1,0 +1,40 @@
+/* Movement: what the parts' animations are, and going from one place to another (lib/motion.ts). */
+
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes row-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes unfold { from { opacity: 0; clip-path: inset(0 0 100% 0); transform: translateY(-6px); } to { clip-path: inset(0); } }
+@keyframes page-name-in { from { opacity: 0; transform: translateX(calc(var(--across, 1) * 14px)); } }
+@keyframes wipe { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes lit { 50% { opacity: 0.45; } }
+@keyframes skeleton-shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+
+/* ---- between places: only what moves is named, and the rest changes at once */
+:root { view-transition-name: none; }
+::view-transition { pointer-events: none; }
+::view-transition-group(*) { animation-duration: 360ms; animation-timing-function: var(--ease-sheet); }
+
+:root[data-move='page'] :is(main, .object-page) { view-transition-name: page; }
+:root[data-move='page'] .abreast:has(.object-page) > main { view-transition-name: none; }
+::view-transition-old(page) { animation: page-out 120ms ease both; }
+::view-transition-new(page) { animation: page-in 340ms var(--ease) both; }
+@keyframes page-out { to { opacity: 0; transform: translate(calc(var(--across) * -10px), calc(var(--along) * -8px)); } }
+@keyframes page-in { from { opacity: 0; transform: translate(calc(var(--across) * 26px), calc(var(--along) * 18px)); filter: blur(3px); } }
+
+/* an object's page comes up over its list, and goes back down */
+:root:is([data-move='open'], [data-move='close'], [data-move='swap']) .object-page { view-transition-name: object; }
+:root[data-move] .object-page:has(+ .object-page) { view-transition-name: none; }
+::view-transition-new(object) { animation: rise 340ms var(--ease) both; }
+::view-transition-old(object) { animation: fade-out 130ms ease both; }
+::view-transition-group(subject) { z-index: 9; animation-duration: 400ms; }
+::view-transition-old(subject), ::view-transition-new(subject) { height: 100%; width: auto; }
+@keyframes fade-out { to { opacity: 0; } }
+
+/* light and dark: the new one spreads from the button pressed */
+:root[data-move='theme'] { view-transition-name: root; }
+:root[data-move='theme']::view-transition-old(root) { animation: none; }
+:root[data-move='theme']::view-transition-new(root) { animation: spread 620ms var(--ease-across) both; mix-blend-mode: normal; }
+@keyframes spread { from { clip-path: circle(0 at var(--from-x) var(--from-y)); } to { clip-path: circle(150vmax at var(--from-x) var(--from-y)); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-property: opacity, color, background-color !important; }
+}

@@ -1,140 +1,212 @@
-// The console's frame around every signed-in page: the sidebar with the areas' navigation in
-// collapsible groups, the top bar (where the page sits, the command palette, MCP), the footer, and the
-// keys that work everywhere: Cmd/Ctrl-K opens the palette, / goes to the page's search.
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+// The console's frame around every signed-in page: the bar with the functions, the search and the account;
+// under it, the menu of the function in use, the page, and an object's own page over the list it was chosen from. The terminals stay here,
+// whatever the page, so that their sessions go on. Keys that work everywhere: Cmd/Ctrl-K opens the search, /
+// goes to the page's own.
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { BeaconMark, Icon } from './icons'
-import { api } from './lib/api'
-import { useI18n, msg } from './lib/i18n'
-import { can, roleName, useMe } from './lib/session'
-import { href, Link, workspacePath } from './lib/router'
-import type { Area, NavGroupKey, NavItem } from './lib/router'
+import { api, useResource } from './lib/api'
+import { useI18n } from './lib/i18n'
+import { moveBetween, setOrder } from './lib/motion'
+import { depart, leave } from './lib/panels'
+import { can, roleName, useMe, keepTab } from './lib/session'
+import type { Me } from './lib/session'
+import { href, Link, navigate, workspacePath } from './lib/router'
+import type { Area, NavItem } from './lib/router'
+import { keepScreen, setPlace, useTerminals } from './lib/stage'
+import { refusedText } from './lib/words'
 import { EmptyState } from './ui/bits'
+import { Current } from './ui/Page'
+import { Glide } from './ui/Glide'
+import { Leaving } from './ui/Modal'
+import { TerminalWorkspace } from './areas/access/terminal'
+import { administration, functions, personal } from './views'
+import type { PageGroup } from './views'
 import { CommandPalette } from './ui/CommandPalette'
 import type { PaletteItem } from './ui/CommandPalette'
 import { setTheme, useTheme } from './theme'
 import type { ThemeMode } from './theme'
 
-const groupOrder: NavGroupKey[] = ['top', 'monitoring', 'machines', 'vault', 'audit', 'administration']
-const groupLabels: Record<NavGroupKey, string> = {
-  top: '',
-  monitoring: msg('Monitoring'),
-  machines: msg('Machines'),
-  vault: msg('Vault'),
-  audit: msg('Audit'),
-  administration: msg('Administration'),
-}
+type Group = { key: string; label: string; items: NavItem[]; parts: { label?: string; items: NavItem[] }[] }
 
-type Group = { key: NavGroupKey; label: string; items: NavItem[] }
-
-// useNavigation is the areas' navigation in the fixed group order, as far as me may see it.
-function useNavigation(areas: Area[]): Group[] {
-  const me = useMe()
-  return useMemo(() => {
-    const groups = new Map<NavGroupKey, NavItem[]>()
-    for (const area of areas) {
-      for (const part of area.nav ?? []) {
-        const items = part.items.filter(it => can(me, it.scope) && (!it.when || it.when(me)))
-        groups.set(part.group, [...(groups.get(part.group) ?? []), ...items])
-      }
-    }
-    return groupOrder
-      .map(key => ({ key, label: groupLabels[key], items: [...(groups.get(key) ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) }))
-      .filter(g => g.items.length > 0)
-  }, [areas, me])
-}
-
-function isCurrent(item: NavItem, path: string | null): boolean {
-  if (path === null) return false
-  return item.path === '/' ? path === '/' : path === item.path || path.startsWith(item.path + '/')
+// groupsFor is the groups with the pages me may see, or with every page without me, without the groups that have none.
+function groupsFor(groups: PageGroup[], areas: Area[], me?: Me): Group[] {
+  const items = new Map(areas.flatMap(a => a.nav ?? []).filter(it => !me || (can(me, it.scope) && (!it.when || it.when(me)))).map(it => [it.key, it]))
+  return groups
+    .map(g => {
+      const parts = g.parts.map(part => ({ label: part.label, items: part.pages.flatMap(key => items.get(key) ?? []) })).filter(part => part.items.length > 0)
+      return { key: g.key, label: g.label, parts, items: parts.flatMap(part => part.items) }
+    })
+    .filter(g => g.items.length > 0)
 }
 
 // currentKey is the item the path belongs to: the one with the longest path that holds it, so that
 // /vault/collections is Collections, not Items at /vault.
-function currentKey(nav: Group[], path: string | null): string {
+function currentKey(groups: Group[], path: string | null): string {
   let key = ''
   let length = -1
-  for (const group of nav) {
-    for (const item of group.items) {
-      if (isCurrent(item, path) && item.path.length > length) {
+  for (const item of groups.flatMap(g => g.items)) {
+    for (const own of [item.path, ...(item.under ?? [])]) {
+      if (path !== null && (path === own || path.startsWith(own + '/')) && own.length > length) {
         key = item.key
-        length = item.path.length
+        length = own.length
       }
     }
   }
   return key
 }
 
-const collapsedKey = 'beacon-nav-collapsed'
-
-function readCollapsed(): Set<string> {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(collapsedKey) ?? '[]') as string[])
-  } catch {
-    return new Set()
-  }
+// useInView keeps the current choice of a row in sight where the row is wider than the window (the menu
+// too is a row in a narrow one).
+function useInView(current: string | undefined) {
+  const row = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const el = row.current
+    const on = el?.querySelector<HTMLElement>('[aria-current]')
+    if (!el || !on || el.scrollWidth <= el.clientWidth) return
+    const box = el.getBoundingClientRect()
+    const at = on.getBoundingClientRect()
+    if (at.left < box.left + 24 || at.right > box.right - 24) el.scrollLeft += at.left - box.left - (box.width - at.width) / 2
+  }, [current])
+  return row
 }
 
-function ThemeToggle() {
+// FunctionLink is one name in the bar; it opens the first of its pages.
+function FunctionLink({ group, current }: { group: Group; current: boolean }) {
   const { t } = useI18n()
-  const [mode, setMode] = useTheme()
-  const options: { value: ThemeMode; icon: string; label: string }[] = [
-    { value: 'light', icon: 'sun', label: t('Light') },
-    { value: 'dark', icon: 'moon', label: t('Dark') },
-    { value: 'system', icon: 'monitor', label: t('System') },
-  ]
+  const Badge = group.items.find(it => it.badge && it.key === 'alerts')?.badge
   return (
-    <div className="theme-switch" role="group" aria-label={t('Theme')}>
-      {options.map(opt => (
-        <button
-          key={opt.value}
-          type="button"
-          className={`theme-btn${mode === opt.value ? ' is-active' : ''}`}
-          aria-pressed={mode === opt.value}
-          title={opt.label}
-          aria-label={opt.label}
-          onClick={() => setMode(opt.value)}
-        >
-          <Icon name={opt.icon} size="xs" />
-        </button>
-      ))}
+    <Link href={href(group.items[0].path)} className="bar-function" aria-current={current ? 'page' : undefined}>
+      <span>{t(group.label)}</span>
+      {Badge && <Badge />}
+    </Link>
+  )
+}
+
+// Pages is the menu of the function in use. Its names come in one after another from the side the function
+// lies on; within one function only the mark moves. The button at its foot folds it to its icons and back, which
+// the browser remembers.
+function Pages({ group, current }: { group: Group; current: string }) {
+  const { t } = useI18n()
+  const row = useInView(current)
+  const [enter] = useState(() => (document.documentElement.dataset.move === 'page' ? 'true' : undefined))
+  const [folded, setFolded] = useState(() => localStorage.getItem('beacon-menu') === 'folded')
+  const fold = () => {
+    localStorage.setItem('beacon-menu', folded ? 'open' : 'folded')
+    setFolded(!folded)
+  }
+  const foldLabel = folded ? t('Unfold the menu') : t('Fold the menu')
+  let i = 0
+  return (
+    <nav className="pages" aria-label={t(group.label)} ref={row} data-enter={enter} data-folded={folded ? 'true' : undefined}>
+      <Glide className="pages-list" role="presentation">
+        {group.key === 'personal' && <h2>{t(group.label)}</h2>}
+        {group.parts.map((part, n) => (
+          <Fragment key={part.items[0].key}>
+            {part.label ? <h3>{t(part.label)}</h3> : n > 0 && <i className="menu-gap" aria-hidden="true" />}
+            {part.items.map(item => {
+              const Count = item.badge
+              return (
+                <Link key={item.key} href={href(item.path)} className="pages-item" style={{ '--i': i++ } as CSSProperties} title={folded ? t(item.label) : undefined} aria-current={item.key === current ? 'page' : undefined}>
+                  <Icon name={item.icon} size="sm" /><span>{t(item.label)}</span>
+                  {Count && <Count />}
+                </Link>
+              )
+            })}
+          </Fragment>
+        ))}
+      </Glide>
+      <button type="button" className="icon-btn pages-fold" aria-pressed={folded} aria-label={foldLabel} title={foldLabel} onClick={fold}><Icon name="panel-left" size="sm" /></button>
+    </nav>
+  )
+}
+
+const themes: { value: ThemeMode; icon: string }[] = [{ value: 'light', icon: 'sun' }, { value: 'dark', icon: 'moon' }, { value: 'system', icon: 'monitor' }]
+
+// Account is the person's menu at the end of the bar: their settings, how the console looks, and signing out.
+function Account({ areas, own, current }: { areas: Area[]; own?: Group; current: boolean }) {
+  const me = useMe()
+  const { t, language, languages, setLanguage } = useI18n()
+  const [mode, setMode] = useTheme()
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  const path = workspacePath(location.pathname)
+  useEffect(() => setOpen(false), [path, areas])
+  useEffect(() => {
+    if (!open) return
+    const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', esc)
+    return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', esc) }
+  }, [open])
+  const name = me.display_name || me.username || me.name
+  const themeNames: Record<ThemeMode, string> = { light: t('Light'), dark: t('Dark'), system: t('System') }
+  async function signOut() {
+    await api.post('/sign-out').catch(() => undefined)
+    keepTab()
+    depart(() => location.assign(href('/sign-in')))
+  }
+  return (
+    <div className="account" ref={root}>
+      <button type="button" className="account-button" aria-haspopup="true" aria-expanded={open} aria-current={current ? 'true' : undefined} aria-label={name} onClick={() => setOpen(o => !o)}>
+        {(name || 'B').trim().slice(0, 1).toUpperCase()}
+      </button>
+      {open && (
+        <div className="account-menu">
+          <p><strong>{name}</strong><small>{me.kind === 'person' ? roleName(t, me.role) : t('Token')}</small></p>
+          {own && <div><Link href={href(own.items[0].path)}>{t(own.label)}</Link></div>}
+          <div className="account-look">
+            <span>{t('Theme')}</span>
+            <Glide className="look-choice" label={t('Theme')}>
+              {themes.map(x => (
+                <button key={x.value} type="button" aria-pressed={mode === x.value} title={themeNames[x.value]} aria-label={themeNames[x.value]} onClick={() => setMode(x.value)}>
+                  <Icon name={x.icon} size="xs" />
+                </button>
+              ))}
+            </Glide>
+            <span>{t('Language')}</span>
+            <Glide className="look-choice" label={t('Language')}>
+              {languages.map(l => <button key={l.code} type="button" aria-pressed={l.code === language} onClick={() => void setLanguage(l.code)}>{l.name}</button>)}
+            </Glide>
+          </div>
+          <div>
+            <a href={me.links.docs} target="_blank" rel="noopener">{t('Documentation')}</a>
+            <button type="button" onClick={() => leave(() => void signOut())}>{t('Sign out')}</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
 
-export function Shell({ areas, homeHref, children }: { areas: Area[]; homeHref: string; children: ReactNode }) {
+export function Shell({ areas, children }: { areas: Area[]; homeHref: string; children: ReactNode }) {
   const me = useMe()
   const { t, language, languages, setLanguage } = useI18n()
-  const other = languages.find(l => l.code !== language) ?? { code: language === 'zh' ? 'en' : 'zh', name: language === 'zh' ? 'English' : 'zh' }
-  const nav = useNavigation(areas)
+  const other = languages.find(l => l.code !== language)
   const path = workspacePath(location.pathname)
-  const menu = useRef<HTMLElement>(null)
-  const [paletteOpen, setPaletteOpen] = useState(false)
-  const [collapsed, setCollapsed] = useState(readCollapsed)
-
-  function closeMenu() {
-    if (menu.current?.matches(':popover-open')) menu.current.hidePopover()
-  }
-
-  function toggleGroup(key: string) {
-    setCollapsed(prev => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      try {
-        localStorage.setItem(collapsedKey, JSON.stringify([...next]))
-      } catch {
-        // The choice lasts for this page only.
-      }
-      return next
-    })
-  }
+  const main = useMemo(() => groupsFor(functions, areas, me), [areas, me])
+  const admin = useMemo(() => groupsFor(administration, areas, me), [areas, me])
+  const own = useMemo(() => groupsFor([personal], areas, me)[0], [areas, me])
+  const all = useMemo(() => [...main, ...admin, ...(own ? [own] : [])], [main, admin, own])
+  // A page the menu does not list for me, such as a probe location opened from a monitor, still stands in its function.
+  const every = useMemo(() => groupsFor([...functions, ...administration, personal], areas), [areas])
+  const current = currentKey(every, path)
+  const group = all.find(g => g.key === every.find(e => e.items.some(it => it.key === current))?.key)
+  const item = group?.items.find(it => it.key === current)
+  const here = useMemo(() => (item ? { icon: item.icon, label: item.label } : null), [item?.icon, item?.label])
+  const [searching, setSearching] = useState(false)
+  const terminals = useTerminals()
+  const mayConnect = me.kind === 'person' && can(me, 'machines:ssh')
+  const firing = useResource<{ alerts: unknown[] }>(can(me, 'status:read') ? '/alerts' : null, { interval: 15_000, query: { state: 'firing' } })
+  useEffect(() => setOrder([['/'], ...all.map(g => g.items.map(it => it.path))]), [all])
+  const functionsRow = useInView(group?.key)
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        setPaletteOpen(open => !open)
+        setSearching(open => !open)
         return
       }
       const target = event.target as HTMLElement | null
@@ -151,175 +223,63 @@ export function Shell({ areas, homeHref, children }: { areas: Area[]; homeHref: 
     return () => removeEventListener('keydown', onKeyDown)
   }, [])
 
-  let activeGroup = ''
-  const current = currentKey(nav, path)
-  for (const group of nav) {
-    if (group.items.some(item => item.key === current)) activeGroup = group.label ? t(group.label) : ''
-  }
+  // The page's own scroll starts at the top on another page; an object opened beside a list moves nothing.
+  const page = useRef<HTMLElement>(null)
+  const last = useRef(path)
+  useEffect(() => {
+    if (moveBetween(last.current ?? '', path ?? '')?.kind === 'page') page.current?.scrollTo(0, 0)
+    last.current = path
+  }, [path])
 
-  // signOut ends the session (POST /api/v1/sign-out) and goes to the sign-in page.
-  async function signOut() {
-    await api.post('/sign-out').catch(() => undefined)
-    location.assign(href('/sign-in'))
-  }
-  // The page's heading names it; the top bar says where it sits: the sidebar group ("Monitoring").
-  const name = me.display_name || me.username || me.name
-  const initial = (name || 'B').trim().slice(0, 1).toUpperCase()
-  const who = me.kind === 'person' ? [me.username !== name ? me.username : '', roleName(t, me.role)].filter(Boolean).join(' · ') : t('Token')
-
-  const paletteItems: PaletteItem[] = useMemo(() => {
-    const items: PaletteItem[] = []
-    for (const group of nav) {
-      for (const item of group.items) {
-        items.push({ id: item.key, label: t(item.label), group: group.label ? t(group.label) : 'Beacon', icon: item.icon, href: href(item.path) })
-      }
-    }
-    items.push(
-      { id: 'account', label: t('My account'), group: 'Beacon', icon: 'user', href: href('/account') },
-      { id: 'theme-light', label: t('Light theme'), group: t('Commands'), icon: 'sun', run: () => setTheme('light') },
-      { id: 'theme-dark', label: t('Dark theme'), group: t('Commands'), icon: 'moon', run: () => setTheme('dark') },
-      { id: 'theme-system', label: t('Theme as the system'), group: t('Commands'), icon: 'monitor', run: () => setTheme('system') },
-      { id: 'language', label: other.name, group: t('Commands'), icon: 'globe', run: () => void setLanguage(other.code) },
-      { id: 'docs', label: t('Documentation'), group: t('Commands'), icon: 'book-open', run: () => window.open(me.links.docs, '_blank', 'noopener') },
-      { id: 'openapi', label: t('OpenAPI description'), group: t('Commands'), icon: 'external-link', run: () => window.open(me.links.openapi, '_blank', 'noopener') },
-    )
-    return items
-  }, [nav, t, other.code, other.name, setLanguage, me.links])
-
-  const providers = useMemo(
-    () => areas.flatMap(a => a.palette ?? []).filter(p => can(me, p.scope)),
-    [areas, me],
-  )
+  const unlisted = useMemo(() => areas.flatMap(a => a.unlisted ?? []).filter(it => can(me, it.scope) && (!it.when || it.when(me))).map(item => {
+    const key = currentKey(all, item.path)
+    return { item, label: all.find(g => g.items.some(it => it.key === key))?.label }
+  }), [areas, all, me])
+  const paletteItems: PaletteItem[] = useMemo(() => [
+    { id: 'overview', label: t('Overview'), group: t('Pages'), icon: 'layout-dashboard', run: () => navigate(href('/')) },
+    ...all.flatMap(g => g.items.map(item => ({ id: item.key, label: t(item.label), sub: t(g.label), group: t('Pages'), icon: item.icon, run: () => navigate(href(item.path)) }))),
+    ...unlisted.map(({ item, label }) => ({ id: item.key, label: t(item.label), sub: label && t(label), group: t('Pages'), icon: item.icon, run: () => navigate(href(item.path)) })),
+    { id: 'theme-light', label: t('Light theme'), group: t('Commands'), icon: 'sun', run: () => setTheme('light') },
+    { id: 'theme-dark', label: t('Dark theme'), group: t('Commands'), icon: 'moon', run: () => setTheme('dark') },
+    { id: 'theme-system', label: t('System theme'), group: t('Commands'), icon: 'monitor', run: () => setTheme('system') },
+    ...(other ? [{ id: 'language', label: other.name, group: t('Commands'), icon: 'globe', run: () => void setLanguage(other.code) }] : []),
+    { id: 'docs', label: t('Documentation'), group: t('Commands'), icon: 'book-open', run: () => window.open(me.links.docs, '_blank', 'noopener') },
+    { id: 'openapi', label: t('OpenAPI description'), group: t('Commands'), icon: 'external-link', run: () => window.open(me.links.openapi, '_blank', 'noopener') },
+  ], [all, unlisted, t, other, setLanguage, me.links])
+  const providers = useMemo(() => areas.flatMap(a => a.palette ?? []).filter(p => can(me, p.scope)), [areas, me])
 
   return (
-    <div className="app-frame">
+    <Current.Provider value={here}>
+    <div className="desk" data-lit={firing.data?.alerts.length ? 'true' : undefined}>
       <a className="skip" href="#main">{t('Skip to content')}</a>
-      <aside ref={menu} id="navigation" className="sidebar" popover="auto" aria-label={t('Menu')}>
-        <div className="sidebar-heading">
-          <Link href={href('/')} className="brand" onClick={closeMenu}>
-            <BeaconMark />
-            <span className="brand-name">Beacon</span>
-          </Link>
-          <button className="mobile-close" type="button" popoverTarget="navigation" popoverTargetAction="hide" aria-label={t('Close')}>
-            <Icon name="x" size="sm" />
-          </button>
-        </div>
-
-        <nav className="sidebar-nav" aria-label={t('Menu')}>
-          {nav.map(group => {
-            const holdsCurrent = group.items.some(it => it.key === current)
-            const open = !group.label || !collapsed.has(group.key) || holdsCurrent
-            return (
-              <div className="nav-group" key={group.key}>
-                {group.label && (
-                  <button
-                    type="button"
-                    className="nav-group-toggle"
-                    aria-expanded={open}
-                    aria-controls={'nav-' + group.key}
-                    onClick={() => toggleGroup(group.key)}
-                  >
-                    <span>{t(group.label)}</span>
-                    <Icon name={open ? 'chevron-down' : 'chevron-right'} size="xs" />
-                  </button>
-                )}
-                <div id={'nav-' + group.key} className="nav-group-items" hidden={!open}>
-                  {group.items.map(item => {
-                    const Badge = item.badge
-                    return (
-                      <Link
-                        key={item.key}
-                        href={href(item.path)}
-                        className="nav-item"
-                        aria-current={item.key === current ? 'page' : undefined}
-                        onClick={closeMenu}
-                      >
-                        <Icon name={item.icon || 'chevron-right'} size="sm" />
-                        <span className="nav-item-label">{t(item.label)}</span>
-                        {Badge && <Badge />}
-                      </Link>
-                    )
-                  })}
-                </div>
-              </div>
-            )
-          })}
+      <header className="bar">
+        <Link href={href('/')} className="bar-mark" tabIndex={-1} aria-hidden="true"><BeaconMark /></Link>
+        <nav className="bar-nav" aria-label={t('Menu')} ref={functionsRow}>
+          <Glide className="bar-row" role="presentation">
+            <Link href={href('/')} className="bar-function" aria-current={path === '/' ? 'page' : undefined}><span>{t('Overview')}</span></Link>
+            {main.map(g => <FunctionLink key={g.key} group={g} current={g === group} />)}
+            {admin.length > 0 && <i className="menu-gap" aria-hidden="true" />}
+            {admin.map(g => <FunctionLink key={g.key} group={g} current={g === group} />)}
+          </Glide>
         </nav>
-
-        <div className="sidebar-footer">
-          <div className="account-card">
-            <Link className="account-identity" href={href('/account')} aria-label={t('My account')} onClick={closeMenu}>
-              <span className="account-avatar" aria-hidden="true">{initial}</span>
-              <span className="account-copy" title={who ? `${name} · ${who}` : name}>
-                <strong>{name}</strong>
-                {who && <small>{who}</small>}
-              </span>
-            </Link>
-            <button className="icon-btn" type="button" title={t('Sign out')} aria-label={t('Sign out')} onClick={() => void signOut()}>
-              <Icon name="log-out" size="xs" />
-            </button>
-          </div>
-          <div className="sidebar-meta">
-            <ThemeToggle />
-            <button
-              type="button"
-              className="lang-btn"
-              title={t('Language')}
-              aria-label={t('Language')}
-              onClick={() => void setLanguage(other.code)}
-            >
-              {other.name}
-            </button>
-            <div className="sidebar-links">
-              <a href={homeHref} title={t('Public home')} aria-label={t('Public home')}><Icon name="home" size="xs" /></a>
-              <a href={me.links.docs} target="_blank" rel="noopener" title={t('Documentation')} aria-label={t('Documentation')}><Icon name="book-open" size="xs" /></a>
-            </div>
-          </div>
+        {me.features.ssh_paused && <Link href={href(all.some(g => g.items.some(it => it.key === 'ssh-access')) ? '/ssh-access' : '/machines')} className="bar-paused">{t('Access to machines is paused')}</Link>}
+        <button className="bar-search" type="button" onClick={() => setSearching(true)}>
+          <Icon name="search" size="xs" /><span>{t('Search')}</span><kbd>⌘K</kbd>
+        </button>
+        <Account areas={areas} own={own} current={!!own && own === group} />
+      </header>
+      <div className="sheets">
+        {group && <Pages key={group.key} group={group} current={current} />}
+        <div className="abreast">
+        <main id="main" tabIndex={-1} ref={page}>{children}</main>
+        <div className="object-place" ref={setPlace} />
+        {mayConnect && (terminals.started || path === '/terminal') && <><TerminalWorkspace /><div ref={keepScreen} hidden /></>}
         </div>
-      </aside>
-
-      <div className="stage">
-        <header className="topbar">
-          <div className="topbar-left">
-            <button className="icon-btn nav-toggle" type="button" popoverTarget="navigation" aria-label={t('Menu')}>
-              <Icon name="menu" size="sm" />
-            </button>
-            <Link className="mobile-brand" href={href('/')}><BeaconMark /><span>Beacon</span></Link>
-            {activeGroup && <span className="topbar-crumb topbar-group">{activeGroup}</span>}
-            {me.features.ssh_paused && (
-              <Link href={href('/machines')}>
-                <span className="signal" data-tone="danger">
-                  <span className="signal-dot" aria-hidden="true" />
-                  <span>{t('Access to machines is paused')}</span>
-                </span>
-              </Link>
-            )}
-          </div>
-          <div className="topbar-right">
-            <button className="jump-trigger" type="button" onClick={() => setPaletteOpen(true)}>
-              <Icon name="search" size="xs" />
-              <span>{t('Go to…')}</span>
-              <kbd>⌘K</kbd>
-            </button>
-            <Link className="topbar-chip" href={href('/mcp')}>
-              <Icon name="plug" size="xs" />
-              <span>MCP</span>
-            </Link>
-          </div>
-        </header>
-        <main id="main" tabIndex={-1}>{children}</main>
-        <footer className="workspace-footer">
-          <span>{me.version ? 'Beacon ' + (/^\d/.test(me.version) ? 'v' + me.version : me.version) : 'Beacon'}</span>
-          <div className="workspace-footer-links">
-            <a href={homeHref}>{t('Public home')}</a>
-            <a href={me.links.docs} target="_blank" rel="noopener">{t('Documentation')}</a>
-            <a href={me.links.repo} target="_blank" rel="noopener">GitHub</a>
-          </div>
-        </footer>
       </div>
-
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems} providers={providers} />
+      <Leaving />
+      <CommandPalette open={searching} onClose={() => setSearching(false)} items={paletteItems} providers={providers} />
     </div>
+    </Current.Provider>
   )
 }
 
@@ -328,20 +288,18 @@ export function NotFound() {
   const { t } = useI18n()
   return (
     <div className="page-stack">
-      <header className="page-heading"><div className="page-heading-title"><h1>{t('Page not found')}</h1></div></header>
-      <EmptyState icon="search" title={t('There is no page at this address.')}
+      <EmptyState icon="search" title={t('No page at this address')}
         action={<Link className="button" href={href('/')}>{t('Go to the overview')}</Link>} />
     </div>
   )
 }
 
-// NotYours is a page whose scope the person lacks.
+// NotYours is a page the person's role does not let them open. The scope is its title, for the administrator they ask.
 export function NotYours({ scope }: { scope: string }) {
   const { t } = useI18n()
   return (
-    <div className="page-stack">
-      <header className="page-heading"><div className="page-heading-title"><h1>{t('Not available to you')}</h1></div></header>
-      <EmptyState icon="lock" title={t('This page needs {scope}, which your role does not give.', { scope: scope.split('|').join(' / ') })}
+    <div className="page-stack" title={scope.split('|').join(' / ')}>
+      <EmptyState icon="lock" title={refusedText(t, scope)}
         action={<Link className="button" href={href('/')}>{t('Go to the overview')}</Link>} />
     </div>
   )

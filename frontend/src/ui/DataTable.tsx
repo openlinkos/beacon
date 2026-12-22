@@ -1,13 +1,19 @@
 // DataTable is a list of objects of one kind: a toolbar (search, filter chips, actions), sortable
 // columns under a sticky header, pages, row selection with a bar of bulk actions, an empty state, and
-// on a phone each row as a card. Search, sort and page may live in the address (urlState), so that
-// back, forward and links keep them.
-import { useEffect, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, MouseEvent, ReactNode } from 'react'
+// on a phone each row as a card. A click on a row opens its object (onRowClick), or, for a record, unfolds the rest
+// of it under the row and folds it again (expand). Where the window is narrow the columns that do not fit are left
+// out. Search, sort and page may live in the address (urlState), so that back, forward and links keep them. The
+// filters stand behind a button in the page's heading, or, where a list is read by them (filterRow), in sight in a
+// row over it.
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
 import { useI18n } from '../lib/i18n'
-import { setQuery, useLocation } from '../lib/router'
+import { openRow } from '../lib/panels'
+import { setQuery, useQuery } from '../lib/router'
 import { SkeletonRows } from './bits'
+import { useAway } from './RecordFilters'
 
 export type Column<T> = {
   key: string
@@ -20,6 +26,7 @@ export type Column<T> = {
   width?: string // a CSS width, such as '30%' or '120px'
   primary?: boolean // the card's title on a phone
   phone?: boolean // false: left out of the card on a phone
+  keep?: boolean // among the last to be left out where the table is narrow; a state is by itself
   className?: string // on the column's header and cells, for a page's own styles (a column left out where the table is narrow)
 }
 
@@ -32,19 +39,27 @@ export type DataTableProps<T> = {
   rowKey: (row: T) => string
   loading?: boolean
   error?: string
-  search?: boolean
+  search?: boolean | ReactNode // its own field in the search's place, where the server does the searching
   searchPlaceholder?: string
   filters?: ReactNode // filter chips beside the search
+  filterRow?: number // the filters in a row over the list, how many of them are set; on a phone behind their button
   actions?: ReactNode // on the toolbar's right
   pageSize?: number // default 50; 0 shows every row
-  selectable?: boolean
+  selectable?: boolean | 'phone' // 'phone': on a phone too, where a card otherwise has no box
   bulkActions?: (selected: T[], clear: () => void) => ReactNode
-  onRowClick?: (row: T) => void
-  activeKey?: string // the row whose detail is open
+  activeKey?: string // the row whose object is open
+  footer?: ReactNode // under the rows, in the card: the pages of a list the server cuts
   empty?: ReactNode // when there are no rows at all: an EmptyState
   defaultSort?: Sort
   urlState?: boolean // keep search (q), sort and page in the address
-}
+} & Opens<T>
+
+// Opens is what a click on a row does: it opens the row's object, in its page or in a dialog, or it unfolds the
+// record under the row (unfolded is the one a link asked for).
+type Opens<T> =
+  | { onRowClick: (row: T) => void; expand?: undefined; unfolded?: undefined }
+  | { onRowClick?: undefined; expand: (row: T) => ReactNode; unfolded?: string }
+  | { onRowClick?: undefined; expand?: undefined; unfolded?: undefined }
 
 function cellValue<T>(col: Column<T>, row: T): string | number | null | undefined {
   if (col.value) return col.value(row)
@@ -53,24 +68,47 @@ function cellValue<T>(col: Column<T>, row: T): string | number | null | undefine
 }
 
 function interactive(target: EventTarget | null): boolean {
-  return target instanceof Element && !!target.closest('a, button, input, select, textarea, label, [role=menu]')
+  return target instanceof Element && !!target.closest('a, button, input, select, textarea, label, [role=menu], .data-check')
+}
+
+// Filters is a button that opens the list's filters, with how many narrow the list now.
+export function Filters({ count, children }: { count: number; children: ReactNode }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const root = useAway<HTMLDivElement>(open, () => setOpen(false))
+  return (
+    <div className="filter-pop" ref={root}>
+      <button type="button" className="button" aria-expanded={open} data-on={count > 0 ? 'true' : undefined} onClick={() => setOpen(o => !o)}>
+        <Icon name="sliders" size="xs" /><span>{t('Filters')}</span>{count > 0 && <b>{count}</b>}
+      </button>
+      {open && <div className="data-filters">{children}</div>}
+    </div>
+  )
+}
+
+// usePhone is whether the rows are cards.
+const phone = matchMedia('(max-width: 760px)')
+const usePhone = () => useSyncExternalStore(l => { phone.addEventListener('change', l); return () => phone.removeEventListener('change', l) }, () => phone.matches)
+
+function inHead(head: HTMLElement | null, bar: ReactNode): ReactNode {
+  return head ? createPortal(bar, head) : bar
 }
 
 export function DataTable<T>(props: DataTableProps<T>) {
-  const { label, rows, columns, rowKey, loading, error, search = true, searchPlaceholder, filters, actions,
-    pageSize = 50, selectable, bulkActions, onRowClick, activeKey, empty, defaultSort, urlState } = props
+  const { label, rows, columns, rowKey, loading, error, search = true, searchPlaceholder, filters, filterRow, actions,
+    pageSize = 50, selectable, bulkActions, onRowClick, expand, unfolded, footer, activeKey, empty, defaultSort, urlState } = props
   const { t, language } = useI18n()
-  const url = new URL(useLocation())
+  const params = useQuery()
 
   const [localQuery, setLocalQuery] = useState('')
   const [localSort, setLocalSort] = useState<Sort | undefined>(defaultSort)
   const [localPage, setLocalPage] = useState(1)
-  const query = urlState ? url.searchParams.get('q') ?? '' : localQuery
-  const sortParam = url.searchParams.get('sort') ?? ''
+  const query = urlState ? params.get('q') ?? '' : localQuery
+  const sortParam = params.get('sort') ?? ''
   const sort: Sort | undefined = urlState
     ? (sortParam ? { key: sortParam.replace(/^-/, ''), dir: sortParam.startsWith('-') ? 'desc' : 'asc' } : defaultSort)
     : localSort
-  const page = urlState ? Math.max(1, Number(url.searchParams.get('page')) || 1) : localPage
+  const page = urlState ? Math.max(1, Number(params.get('page')) || 1) : localPage
 
   const setSearch = (q: string) => (urlState ? setQuery({ q, page: null }) : (setLocalQuery(q), setLocalPage(1)))
   const setSort = (s: Sort) => (urlState ? setQuery({ sort: (s.dir === 'desc' ? '-' : '') + s.key }) : setLocalSort(s))
@@ -128,20 +166,86 @@ export function DataTable<T>(props: DataTableProps<T>) {
     return next
   })
 
+  const [folds, setFolds] = useState<Set<string>>(() => new Set(unfolded ? [unfolded] : []))
+  useEffect(() => { if (unfolded) setFolds(prev => new Set(prev).add(unfolded)) }, [unfolded])
   const open = (row: T, e: MouseEvent | KeyboardEvent) => {
-    if (!onRowClick || interactive(e.target)) return
+    if ((!onRowClick && !expand) || interactive(e.target)) return
     if ('key' in e && e.key !== 'Enter') return
-    onRowClick(row)
+    if (String(getSelection() ?? '') && e.type === 'click') return // the end of a selection of its text
+    if (onRowClick) return openRow('open', () => onRowClick(row))
+    const key = rowKey(row)
+    setFolds(prev => {
+      const next = new Set(prev)
+      if (!next.delete(key)) next.add(key)
+      return next
+    })
   }
 
-  const nothing = !loading && !error && (rows?.length ?? 0) === 0
+  // Where the table is narrow, only the columns that fit are shown: the name, what can be done, a state, then
+  // the others in their order.
+  const scroll = useRef<HTMLDivElement>(null)
+  const needs = useRef(new Map<string, number>())
+  const [out, setOut] = useState<string | null>(null) // the columns left out; null where there is room for all
+  const fit = () => {
+    const box = scroll.current
+    const table = box?.querySelector('table')
+    if (!box || !table || getComputedStyle(table).display !== 'table') return setOut(null)
+    const room = box.clientWidth
+    if (room >= 760) return setOut(null)
+    for (const th of table.querySelectorAll<HTMLElement>('th[data-key]')) {
+      const at = [...th.parentElement!.children].indexOf(th) + 1
+      const cells = [...table.querySelectorAll<HTMLElement>(`tbody tr:nth-child(-n + 20) > td:nth-child(${at}) > .data-cell`)]
+      const width = Math.max(48, ...cells.map(c => c.scrollWidth || c.getBoundingClientRect().width))
+      needs.current.set(th.dataset.key!, Math.max(width, needs.current.get(th.dataset.key!) ?? 0))
+    }
+    const need = (c: Column<T>) => Math.min(needs.current.get(c.key) ?? 110, 170) + 20
+    const rank = (c: Column<T>) => (c === primary ? 0 : c.align === 'end' && !c.header ? 1 : c.keep ? 2 : /^(state|status)$/.test(c.key) ? 3 : 4)
+    let left = room - (selectable ? 32 : 0) - (expand ? 32 : 0)
+    const gone: string[] = []
+    for (const c of [...columns].sort((a, b) => rank(a) - rank(b))) {
+      const w = c === primary ? 200 : need(c)
+      if (rank(c) < 2 || (gone.length === 0 && w <= left)) left -= w
+      else gone.push(c.key)
+    }
+    setOut(gone.join(' '))
+  }
+  const latestFit = useRef(fit)
+  latestFit.current = fit
+  useLayoutEffect(() => { latestFit.current() })
+  useEffect(() => {
+    const el = scroll.current
+    if (!el) return
+    const watch = new ResizeObserver(() => latestFit.current())
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [rows === undefined, (rows?.length ?? 0) === 0])
+
+  // The first list of a page puts its search and filters in the page's heading.
+  const root = useRef<HTMLElement>(null)
+  const [head, setHead] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    const near = root.current?.parentElement
+    const page = near?.classList.contains('table-pane') ? near.parentElement : near // a list in a section of the page keeps its own
+    const el = page?.classList.contains('page-stack') ? page.querySelector<HTMLElement>(':scope > .page-heading > .page-tools') : null
+    if (!el || el.dataset.taken) return
+    el.dataset.taken = 'true'
+    setHead(el)
+    return () => { delete el.dataset.taken; setHead(null) }
+  }, [])
+
   const primary = columns.find(c => c.primary) ?? columns[0]
+  const nothing = !loading && !error && (rows?.length ?? 0) === 0
+  const gone = new Set(out?.split(' '))
+  const seen = columns.filter(c => !gone.has(c.key))
+  // the filters: behind their button, in a row of their own under the heading, or beside the search
+  const small = usePhone()
+  const filtersAre = filterRow === undefined ? (head ? 'behind' : 'beside') : small ? 'behind' : head ? 'under' : 'beside'
 
   return (
-    <section className="data-table" aria-label={label}>
-      {(search || filters || actions) && (
+    <section className="data-table" aria-label={label} ref={root}>
+      {(search || filters || actions) && inHead(head, (
         <div className="data-toolbar">
-          {search && (
+          {search !== true ? search : (
             <label className="search-input-wrap data-search">
               <Icon name="search" size="xs" />
               <input
@@ -155,28 +259,25 @@ export function DataTable<T>(props: DataTableProps<T>) {
               <kbd aria-hidden="true">/</kbd>
             </label>
           )}
-          {filters && <div className="data-filters">{filters}</div>}
+          {filters && filtersAre === 'behind' && (
+            <Filters count={filterRow ?? [...params].filter(([k, v]) => !['q', 'sort', 'page', 'view'].includes(k) && v !== activeKey).length}>{filters}</Filters>
+          )}
+          {filters && filtersAre === 'beside' && <div className="data-filters">{filters}</div>}
           {actions && <div className="data-actions">{actions}</div>}
         </div>
-      )}
-
-      {selectable && selectedRows.length > 0 && (
-        <div className="bulk-bar" role="region" aria-label={t('Selected rows')}>
-          <span>{t('{count} selected', { count: selectedRows.length })}</span>
-          <div className="bulk-actions">{bulkActions?.(selectedRows, clear)}</div>
-          <button type="button" className="button btn-sm" onClick={clear}>{t('Clear selection')}</button>
-        </div>
-      )}
+      ))}
+      {filters && filtersAre === 'under' && <div className="data-toolbar"><div className="data-filters">{filters}</div></div>}
 
       {error && <p className="operation-error" role="alert">{error}</p>}
       {loading && !rows && <SkeletonRows />}
-      {nothing && (empty ?? <p className="data-none">{t('Nothing here yet.')}</p>)}
+      {nothing && (empty ?? <p className="data-none">{t('Nothing here')}</p>)}
 
       {rows && rows.length > 0 && (
-        <div className="data-scroll">
-          <table className="data-grid">
+        <div className="data-scroll" ref={scroll}>
+          <table className="data-grid" data-narrow={out === null ? undefined : 'true'}>
             <thead>
               <tr>
+                {expand && <th className="data-unfold" scope="col"><span className="sr-only">{t('Details')}</span></th>}
                 {selectable && (
                   <th className="data-check" scope="col">
                     <input
@@ -192,12 +293,13 @@ export function DataTable<T>(props: DataTableProps<T>) {
                     />
                   </th>
                 )}
-                {columns.map(col => {
+                {seen.map(col => {
                   const sortable = col.sortable !== false
                   const dir = sort?.key === col.key ? sort.dir : undefined
                   return (
                     <th
                       key={col.key}
+                      data-key={col.key}
                       scope="col"
                       className={col.className}
                       style={col.width ? { width: col.width } : undefined}
@@ -220,20 +322,33 @@ export function DataTable<T>(props: DataTableProps<T>) {
               </tr>
             </thead>
             <tbody>
-              {visible.map(row => {
+              {visible.map((row, i) => {
                 const key = rowKey(row)
+                const isOpen = expand ? folds.has(key) : undefined
                 return (
+                  <Fragment key={key}>
                   <tr
-                    key={key}
-                    tabIndex={onRowClick ? 0 : undefined}
-                    data-clickable={onRowClick ? 'true' : undefined}
+                    tabIndex={onRowClick || expand ? 0 : undefined}
+                    data-clickable={onRowClick || expand ? 'true' : undefined}
+                    data-row={key}
+                    data-unfolded={isOpen ? 'true' : undefined}
+                    style={{ '--i': Math.min(i, 14) } as CSSProperties}
+                    aria-current={activeKey === key ? 'true' : undefined}
                     data-active={activeKey === key ? 'true' : undefined}
                     data-selected={selected.has(key) ? 'true' : undefined}
                     onClick={e => open(row, e)}
                     onKeyDown={e => open(row, e)}
                   >
+                    {expand && (
+                      <td className="data-unfold">
+                        <button type="button" className="icon-btn" aria-expanded={isOpen} aria-label={isOpen ? t('Fold') : t('Details')}
+                          onClick={() => setFolds(prev => { const next = new Set(prev); if (!next.delete(key)) next.add(key); return next })}>
+                          <Icon name="chevron-right" size="xs" />
+                        </button>
+                      </td>
+                    )}
                     {selectable && (
-                      <td className="data-check">
+                      <td className={selectable === 'phone' ? 'data-check on-phone' : 'data-check'} onClick={e => { if (e.target === e.currentTarget) toggle(key) }}>
                         <input
                           type="checkbox"
                           checked={selected.has(key)}
@@ -242,7 +357,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
                         />
                       </td>
                     )}
-                    {columns.map(col => (
+                    {seen.map(col => (
                       <td
                         key={col.key}
                         className={col.className}
@@ -255,16 +370,18 @@ export function DataTable<T>(props: DataTableProps<T>) {
                       </td>
                     ))}
                   </tr>
+                  {expand && isOpen && <tr className="data-detail"><td colSpan={seen.length + 1 + (selectable ? 1 : 0)}><div className="data-detail-body">{expand(row)}</div></td></tr>}
+                  </Fragment>
                 )
               })}
             </tbody>
           </table>
-          {visible.length === 0 && <p className="data-none">{t('Nothing matches the search.')}</p>}
+          {visible.length === 0 && <p className="data-none">{t('No matches')}</p>}
         </div>
       )}
 
       {pageSize > 0 && shown.length > pageSize && (
-        <nav className="data-pager" aria-label={t('Pages')}>
+        <nav className="data-pager" aria-label={t('Pagination')}>
           <span>{t('{from}–{to} of {total}', { from: (current - 1) * pageSize + 1, to: Math.min(current * pageSize, shown.length), total: shown.length })}</span>
           <div className="pager-btns">
             <button type="button" className="button btn-sm" disabled={current <= 1} onClick={() => setPage(current - 1)}>
@@ -275,6 +392,16 @@ export function DataTable<T>(props: DataTableProps<T>) {
             </button>
           </div>
         </nav>
+      )}
+
+      {footer && <div className="data-pager">{footer}</div>}
+
+      {selectable && selectedRows.length > 0 && (
+        <div className="bulk-bar" role="region" aria-label={t('Selected rows')}>
+          <span>{t('{count} selected', { count: selectedRows.length })}</span>
+          <div className="bulk-actions">{bulkActions?.(selectedRows, clear)}</div>
+          <button type="button" className="button btn-sm" onClick={clear}>{t('Clear selection')}</button>
+        </div>
       )}
     </section>
   )
