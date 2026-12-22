@@ -1,22 +1,22 @@
 ---
-sourceHash: sha256-ef0b0572
+sourceHash: sha256-1b8632d3
 ---
 
-# 推送监控与到期资源
+# 推送监控
 
-读完这一页，你的定时任务（备份、清理）必须按时上报，否则告警就触发。会到期的东西（域名、租的机器）在到期前提醒你。
-
-这两样都不靠检测点去测。任务向推送监控上报，到期的东西由 Beacon 盯着日期。本页接着[检测一个服务](monitoring.md)，那里讲了监控和 Beacon 怎么判断它们。
+定时任务向推送监控上报，没有按时上报就触发告警。登记了到期日期的资源，Beacon 会在到期前提醒。
 
 **你需要：**
 
-- 运行中的 Beacon。
-- 一个要盯的任务。
-- 一个有 `config:write` 的凭据：控制台，或者令牌。
+- 一个有 `config:write` 的控制台账号或令牌；要指定任务所在的机器，还需要 `machines:write` 和这台机器的访问权限。
 
-## 建一个推送监控 {#make-a-push-monitor}
+## 添加推送监控 {#make-a-push-monitor}
 
-1. **添加一个 `push` 类型的监控。** 它的 `interval` 是任务至少多久上报一次，20 秒到 31 天。它的 `retries` 是最多可以错过几个间隔才算故障：
+1. **添加一个 `push` 类型的监控项。** `interval` 是任务最长多久上报一次，20 秒到 31 天。`retries` 是最多可以错过几个间隔，超过就算故障。
+
+   在控制台打开**监控 › 监控项**，点**添加监控项**，类型选**推送**，然后保存。随后的对话框显示**推送地址**，只显示一次：`/api/v1/push/` 加令牌，在网关上（端口 17006）。要换新地址，在监控项的 **…** 菜单里选**新的推送令牌**，旧地址立即失效。
+
+   用 API 添加：
 
    ```bash
    curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -24,17 +24,17 @@ sourceHash: sha256-ef0b0572
      -d '{"id": "nas-backup", "type": "push", "interval": 93600, "severity": "warning", "description": "Nightly backup of the NAS"}'
    ```
 
-   应答里有 `push_token.secret`（只显示一次）和 `push_path`。把密钥保存在任务运行的地方。`POST /api/v1/monitors/nas-backup/push-token` 会重新签发一个，旧的随即失效。
+   响应里有 `push_token.secret`（只显示一次）和 `push_path`。请把密钥保存在运行任务的地方。`POST /api/v1/monitors/nas-backup/push-token` 会重新签发一个，旧的随即失效。
 
-2. **让任务上报。** 任务最后向网关发一个请求，令牌放在路径里：
+2. **让任务上报。** 在任务最后向网关发一个请求，令牌放在路径里：
 
    ```bash
    restic backup … && curl -fsS "https://metrics.example.com/api/v1/push/$PUSH_TOKEN?status=up&msg=OK"
    ```
 
-   `status` 是 `up`（默认）或 `down`，`msg` 是监控页面上显示的一行文字，`ping` 是以毫秒计的耗时。`POST /api/v1/push` 改为把令牌作为 bearer 发送，适合不想把令牌放进 URL 的任务。失败的任务可以上报 `status=down`：重试次数用完后监控立即算故障，不用等间隔过去。
+   `status` 是 `up`（默认）或 `down`，`msg` 是在监控项详情里显示的一行文字（最多 200 字节），`ping` 是以毫秒计的耗时。不想把令牌放进 URL 时，用 `POST /api/v1/push`，令牌作为 Bearer 令牌发送。任务失败时可以上报 `status=down`：连续上报 `down` 的次数超过 `retries` 时，监控项算故障，不用等间隔过去。
 
-3. **写明它所在的机器**，如果任务跑在 [SSH 通道](machines.md)能到达的机器上。把监控的 `machine` 设为那台已登记的机器：
+3. **指定运行任务的机器**，前提是它已在[堡垒机](machines.md)登记：在监控项的表单里选择**机器**，或用 API 设置 `machine`：
 
    ```bash
    curl -X PATCH -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -42,17 +42,17 @@ sourceHash: sha256-ef0b0572
      -d '{"machine": {"name": "nas-1"}}'
    ```
 
-   这样，任务迟到就变成 Agent 能处理的事。它的告警的[证据](on-call.md#the-evidence)会写出这台机器，列出这台机器上的会话和变更，包括告警之前刚发生的：比如停掉任务定时器的那次会话。
+   任务没有按时上报时，[告警](on-call.md#the-evidence)里会写明这台机器，并列出这台机器上的会话和变更，包括告警之前刚发生的。
 
-任务错过一个间隔时，监控处于 pending。错过的间隔数超过 `retries` 时，它算故障，原因是 `no_push`，`ServiceDown` 触发。下一次上报就让它恢复。
+任务错过一个间隔时，监控项变为**等待中**。错过的间隔数超过 `retries` 时算故障，原因是 `no_push`，触发 `ServiceDown`。下一次上报后恢复。
 
-每错过一个间隔，它的心跳条上就多一次心跳，先是 pending，然后是故障，和 Uptime Kuma 一样，这样它的可用率会把任务沉默的时间算进去。Beacon 自己停着的时候，任务没法向它上报：这段时间只算错过一个间隔，而不是很多个。
+Beacon 停止运行期间，任务无法上报。停止时间超过允许错过的间隔时，监控项算故障，下一次上报后恢复；心跳条和可用率只把这段时间计为错过一个间隔。
 
-## 有监控之前的心跳 {#heartbeats}
+## 旧版本的心跳 {#heartbeats}
 
-这个版本首次启动时，目录里的心跳变成了推送监控：心跳的名字做监控的 id，`max_age` 做间隔，级别、描述和机器照搬。原来的上报方式照常可用：
+升级后首次启动时，目录里的心跳会变成推送监控：心跳的名称作为监控项的 id，`max_age` 作为间隔，级别、描述和机器不变。原来的上报方式仍然可用：
 
-- 心跳的令牌（`beacon enroll heartbeat nas-backup`）向同名的推送监控上报，可以用推送接口，也可以像以前一样导入样本：
+- 心跳的令牌（`beacon enroll heartbeat nas-backup`）向同名的推送监控上报，可以用推送接口，也可以继续导入样本：
 
   ```bash
   curl -fsS -H "Authorization: Bearer $TOKEN" --data-binary \
@@ -60,11 +60,11 @@ sourceHash: sha256-ef0b0572
     https://metrics.example.com/api/v1/import/prometheus
   ```
 
-- 在装了检测程序的机器上，参考部署装好的 `beacon-heartbeat` 脚本把样本写进检测程序读取的目录（`restic backup … && beacon-heartbeat nas-backup`）。只有推送监控的 `machine` 写的是这台检测程序的机器（检测点的位置，或主机的名字）时，它才算数。检测点或主机替别的机器、或替没写机器的监控发来的样本，网关会丢弃。
+- 在装了拨测程序的机器上，用参考部署安装的 `beacon-heartbeat` 脚本，把样本写进拨测程序读取的目录（`restic backup … && beacon-heartbeat nas-backup`）。推送监控的 `machine` 必须是这台机器（拨测节点的 id，或主机的名称），否则网关会丢弃样本。
 
-## 盯住会到期的东西 {#watch-things-that-expire}
+## 到期提醒 {#watch-things-that-expire}
 
-只记名字、种类和日期，不记价格。`ResourceExpiring` 在到期前 30 天预警，7 天前转紧急：
+填写名称、种类和到期日期，不要填价格。`ResourceExpiring` 在到期前 30 天发出警告，前 7 天转为严重：
 
 ```bash
 curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -74,35 +74,35 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 
 `kind` 是 `vps`、`domain`、`cert`、`token` 或 `service`。
 
-和检测点同名的 `vps` 同时决定这个检测点的期限。过了日期，它就不再算「应当上报」，令牌也写不进数据。改成新日期就恢复。
+与拨测节点同名的 `vps` 到期后，这个拨测节点不再计入应当上报的拨测节点，它的令牌也不能再写入数据。填入新日期后恢复。
 
-续租，或有意放弃。然后把新日期写进来，告警就结束。
+续期后填入新日期；不再使用的资源，从目录里删除。告警随之结束。
 
-域名和证书也可以读出来，而不是手写：`rdap` 监控读域名的到期时间，HTTPS 或 TLS 监控读证书的。设置了 `cert_expiry_days` 后，`DomainExpiring` 或 `CertificateExpiring` 会提前这么多天预警（[监控什么时候算故障](monitoring.md#evaluation)）。
+域名和证书的到期时间可以自动读取：`rdap` 监控项读取域名的到期时间，HTTPS 或 TLS 监控项读取证书的到期时间。设置 `cert_expiry_days` 后，`DomainExpiring` 或 `CertificateExpiring` 会提前这么多天提醒（[监控项什么时候算故障](monitoring.md#evaluation)）。
 
 ## 检查一下 {#check-it}
 
-任务跑过一次之后，打开推送监控的页面。它显示**正常**，带任务的消息和最近一次上报的时间。或者问 API：
+任务运行一次之后，打开推送监控的详情，确认它显示**正常**。也可以用 API 查询：
 
 ```bash
 curl -H "Authorization: Bearer $TOKEN" "https://status.example.com/api/v1/monitors/nas-backup/heartbeats?limit=1"
 ```
 
-你会看到一次检测，`ok: true`，带着那条消息。
+响应里应有一次检测，带 `ok: true`。
 
-不想等一整晚，也能看到告警这一侧：
+验证告警：
 
-1. **加一个 `interval: 60` 的推送监控**，配一个每分钟跑一次的任务。
-2. **停掉任务。** 一分钟后监控处于 pending，重试用完后算故障，`ServiceDown` 触发，证据里有那台机器。
+1. **添加一个 `interval: 60` 的推送监控**，配一个每分钟运行一次的任务。
+2. **停掉任务。** 一分钟后监控项变为**等待中**，错过的间隔数超过 `retries` 后算故障，触发 `ServiceDown`。
 
-不工作时：
+遇到问题时：
 
-- **推送监控一直没有上报。** 任务连不到网关，或者用的是旧令牌。令牌不对的推送会被拒绝，返回 `auth.invalid`。
-- **检测程序发的心跳一直没有上报。** 推送监控没写机器，或者写的是别的机器。把 `machine` 设成检测程序所在的检测点或主机；中心上的 `beacon_gateway_samples_dropped_total{reason="heartbeat"}` 统计被丢弃的样本。
-- **修改被拒绝，返回 `config.invalid`。** 通常是写了 SSH 通道没有的机器：[修改被拒绝，返回 config.conflict 或 config.invalid](../self-hosting/troubleshooting.md#a-change-is-refused-with-configconflict-or-configinvalid)。
-- **告警根本没来。** 见[告警一直没来](../self-hosting/troubleshooting.md#an-alert-never-arrives)。
+- **推送监控一直没有上报。** 任务连不上网关，或者用的是旧令牌。令牌不对的推送会被拒绝，返回 `auth.invalid`。
+- **拨测程序发的心跳没有上报。** 推送监控没有指定机器，或者指定了别的机器。把 `machine` 设为拨测程序所在的拨测节点或主机；中心上的指标 `beacon_gateway_samples_dropped_total{reason="heartbeat"}` 统计被丢弃的样本。
+- **修改被拒绝，返回 `config.invalid`。** 通常是指定的机器没有在堡垒机登记，见[配置修改被拒绝](../self-hosting/troubleshooting.md#a-change-is-refused-with-configconflict-or-configinvalid)。
+- **没有收到告警。** 见[一直没有告警](../self-hosting/troubleshooting.md#an-alert-never-arrives)。
 
 ## 下一步 {#next}
 
-- [让 Agent 值班](on-call.md)：任务迟到会叫醒一个已经知道该查哪台机器的 Agent。
-- [检测一个服务](monitoring.md)：从用户所在的地方检测的监控。
+- [授权 Agent 处理告警](on-call.md)
+- [监控服务](monitoring.md)

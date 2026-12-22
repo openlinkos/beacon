@@ -23,7 +23,7 @@ title=$(sed -n 's/^title: //p' "$(dirname "$0")/zh/index.md" | head -n 1)
 test -n "$title"
 has /zh/ "$title"
 has /zh/ 'lang="zh-CN"'
-has /guide/on-call 'Put an agent on call'
+has /guide/on-call 'Self-healing'
 has /guide/using-beacon 'Using Beacon'
 has /self-hosting/install 'On a server'
 has /guide/quickstart 'Try it on your laptop'

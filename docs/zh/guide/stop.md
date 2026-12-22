@@ -1,82 +1,61 @@
 ---
-sourceHash: sha256-b5f3a001
+sourceHash: sha256-307fef93
 ---
 
-# 停下 Agent，暂停一切
+# 暂停访问
 
-读完这一页，你就知道 Beacon 的每一个刹车，以及每一个会关掉什么：
+停用某一个 Agent，或暂停人和 Agent 通过堡垒机的全部访问。
 
-- **停下单个 Agent 的那些开关**：吊销令牌、吊销登录、删除密钥、收窄预设、停用所有者；
-- **一次停下全部的那一个**：通道暂停。
+每个人都可以停用自己的 Agent。停用别人的 Agent，或停用成员，需要所有者账号。暂停访问需要角色带有 `machines:write`（[邀请成员](people.md)）。命令在中心上执行，参考部署里写作 `docker exec beacon beacon …`。
 
-哪一个都不靠运气。Agent 能做什么，在每个请求上重新计算。答案一变，它在机器上打开着的一切立刻关闭。
+## 停用一个 Agent {#stop-one-agent}
 
-你需要一个所有者账号，或一个角色带 `machines:write`、能扳暂停开关的人（[邀请你的团队](people.md)）。命令在中心上执行，参考部署里是 `docker exec beacon beacon …`。
-
-## 停下一个 Agent {#stop-one-agent}
-
-想停多少，就选哪个开关：
-
-| 开关 | 怎么扳 | 会关掉什么 |
+| 操作 | 怎么做 | 会关闭什么 |
 | --- | --- | --- |
-| 吊销令牌 | Agent 页面上的**Revoke**，或 `beacon token revoke NAME`。控制台的**Tokens**页删除能到达机器的令牌，限持有 `machines:write`、并持有该令牌全部权限的人（[删除令牌](../reference/permissions.md#deleting-tokens)） | 令牌从下一个请求起被拒绝。用它打开的东西（连接、转发端口、工具调用）立刻关闭，Agent 用它登记的密钥一并消失 |
-| 吊销 OAuth 登录 | Agent 页面上的**Revoke**，或客户端自己登出（`claude mcp logout beacon`） | 同上，作用于这次登录打开的东西。客户端得重新登录 |
-| 删除 SSH 密钥 | Agent 的页面，或 `DELETE /api/v1/agents/{name}/ssh-keys` | 用这把密钥登录的连接关闭 |
-| 删除 Agent | `beacon agent remove NAME`，或它的页面 | 它的全部凭据（令牌、登录、密钥），及这些凭据打开的一切。它做过的事留在记录里 |
-| 收窄 Agent | 它的页面，或中心上的 `beacon agent machines`：从它自己的机器访问里去掉一台，或把预设降到 `machines:ssh` 以下。点名它的授权规则，在**授权规则**页或用 `beacon access` 收窄、停用或删除 | 它在不再能到达的机器上打开的东西关闭。其余照常 |
-| 停用个人 SSH 密钥 | 在**我的账号**的 **SSH 密钥**下点**移除** | 用这把密钥登录的连接关闭 |
-| 停下所有者 | `beacon user disable NAME`，或 `beacon user role NAME viewer`（[改角色、停用某个成员](people.md#change-a-role-disable-someone)） | 本人及其 Agent 的 SSH 连接关闭。停用账号还会结束此人的控制台登录 |
+| 吊销令牌 | Agent 详情的**凭据**里的**吊销**，或 `beacon token revoke NAME`。能访问机器的令牌，也可以由有 `machines:write` 并持有该令牌全部权限的人，在**令牌**页的 **…** 菜单里点**吊销**（[删除令牌](../reference/permissions.md#deleting-tokens)） | 令牌从下一个请求起被拒绝。用它打开的连接、转发端口和工具调用立即关闭，Agent 用它登记的密钥一并删除 |
+| 吊销 OAuth 登录 | Agent 详情的**凭据 › OAuth 登录**下的**吊销**，或在客户端退出登录（`claude mcp logout beacon`） | 这次登录打开的连接、转发端口和工具调用。客户端需要重新登录 |
+| 删除 SSH 密钥 | Agent 详情的**凭据 › SSH 密钥**下的**移除**，或 `DELETE /api/v1/agents/{name}/ssh-keys` | 用这把密钥登录的连接 |
+| 删除 Agent | Agent 详情里的 **… › 删除 Agent**，或 `beacon agent remove NAME` | 它的全部凭据（令牌、登录、密钥）和用这些凭据打开的连接。操作记录保留 |
+| 缩小 Agent 的权限 | 在它的详情里点**编辑**，移除一台机器（或在中心上用 `beacon agent machines`），或选一个没有 `machines:ssh` 的**角色**。写明这个 Agent 的授权规则，在**授权规则**页或用 `beacon access` 修改、停用或删除 | 它在不能再使用的机器上打开的连接。其余不受影响 |
+| 停用个人 SSH 密钥 | 在**我的账号**的 **SSH 密钥**下点**移除** | 用这把密钥登录的连接 |
+| 停用所有者 | 在**成员**页打开此人的详情，点 **… › 停用**，或点**编辑**降低**角色**；或用 `beacon user disable NAME`、`beacon user role NAME viewer`（[邀请成员](people.md#change-a-role-disable-someone)） | 本人和其 Agent 的 SSH 连接。停用账号还会结束此人的控制台登录 |
 
-吊销令牌也会结束用它登录的控制台会话。吊销你正用来登录的那个令牌，你会被登出。
+吊销令牌也会结束用它登录的控制台会话。
 
-只想停下一个会话、而不是停下整个 Agent 时，在**会话**页上点**结束会话**，或用 `beacon ssh terminate SESSION -reason TEXT`，它会立即关闭；记录里写明是谁结束的、为什么（[会话、命令和传输](machines.md#sessions)）。
+只结束一个会话时，在会话详情里点**结束会话**，或运行 `beacon ssh terminate SESSION -reason TEXT`（[会话](machines.md#sessions)）。
 
-Agent 做过的事（会话、录像、备注）保留 `ssh.keep`（180 天）。停下 Agent 永远不会删除记录。
+停用 Agent 不会删除它的会话、录像和备注，这些记录保留 `ssh.keep`（180 天）。以上操作记入操作日志（`revoke_token`、`ssh_pause`、`user_disable` 等）。
 
-Beacon 每分钟还会检查一遍期间过期的凭据。所以过了有效期的令牌不需要谁动手，也会关掉它打开着的东西。
+Beacon 每分钟检查一次过期的凭据，用过期凭据打开的连接会关闭。
 
-## 暂停整条通道 {#pause-the-whole-channel}
+## 暂停全部访问 {#pause-the-whole-channel}
 
-暂停 SSH 通道可以同时停止人和 Agent 的访问。通道会关闭正在进行的客户端会话，并拒绝新会话，直到恢复。可以从命令行、控制台的**机器**页、API 或 MCP 暂停。只有人（在控制台上）或主机上的 `beacon ssh resume` 能恢复：Agent 或令牌来恢复会被拒绝，返回 `ssh.resume_forbidden`，所以 Agent 撤不掉这道刹车。
+暂停会关闭人和 Agent 正在进行的会话，并拒绝新会话，直到恢复。暂停用**堡垒机 › SSH 访问**里的**暂停全部 SSH 访问**、命令行或 API。操作员在这一页看到状态和按钮，所有者还能修改下面的设置。只有人（用这一页或**机器**页的**恢复 SSH 访问**，或 API）或主机上的 `beacon ssh resume` 能恢复；Agent 或令牌恢复会被拒绝，返回 `ssh.resume_forbidden`。
 
 ```bash
 docker exec beacon beacon ssh pause     # 恢复是 ssh resume
 ```
 
-你会看到 `access to machines is paused since …`。`ssh status` 显示当前状态，控制台**Machines**页机器列表上方的开关也一样。
+你会看到 `access to machines is paused since …`。用 `ssh status` 查看当前状态。
 
 暂停期间：
 
-- ssh（人的或 Agent 的）会收到 `beacon: access to machines is paused since …; a person resumes it with beacon ssh resume`；
-- MCP 工具和 API 也被同样的话拒绝；
-- 监控不受影响：检测点照常汇报，告警照常到达。
+- 通过 ssh 登录会收到 `beacon: access to machines is paused since …; a person resumes it with beacon ssh resume`；
+- MCP 工具和 API 会以同样的消息被拒绝；
+- 通过 Beacon 使用 `kubectl` 会以 `kube.paused` 被拒绝；由 Beacon 保存登录信息的数据库也不能使用，消息同上；
+- 监控不受影响。
 
-暂停记入审计日志。API 路由是 `POST /api/v1/ssh/pause` 和 `/resume`，主机上是 `beacon ssh pause` 和 `resume`；控制台的开关调用的就是它们。两者都要 `machines:write`，恢复还要是人，并都回显到告警群，所以通道暂停不会没人注意到。
-
-暂停是整个机群的刹车。上面的开关只停一个 Agent，不停别人。
-
-## 关掉什么，什么时候关 {#what-closes-and-when}
-
-上面所有开关底下是同一个机制。Beacon 重新读一遍谁现在能做什么：
-
-- 令牌或登录的 scope；
-- Agent 的预设；
-- 所有者的角色；
-- 机器访问和授权规则。
-
-答案不再允许的部分（连接、转发端口、工具调用）立刻关闭，不等 Agent 再请求什么。正在执行命令的 Agent 会发现应答被截断。再试下一条命令则被拒绝，原因写在拒绝里。
-
-这里的任何一项都不会停掉录像和审计。被开关关掉的会话保有其记录和回放。扳了哪个开关（`revoke_token`、`ssh_pause`、`user_disable`）、是谁扳的，都在审计日志里。
+API 是 `POST /api/v1/ssh/pause` 和 `/resume`。两者都需要 `machines:write`，都记入操作日志并同步到告警群。
 
 ## 检查一下 {#check-it}
 
-1. **暂停通道，让 Agent 执行一条命令。** 它会被上面那句话拒绝。**Machines**页和 `beacon ssh status` 都显示通道自何时起暂停。
-2. **恢复之后，吊销某个 Agent 手里的一把令牌。** 在**Sessions**页上看它打开着的会话关闭。会话标记为已结束，回放完好。
+1. **暂停访问，再让 Agent 运行一条命令。** 命令应被拒绝，并返回上面的消息。
+2. **恢复访问，再吊销某个 Agent 的一个令牌。** 它打开着的会话应在**会话**页上标记为已结束。
 
-Agent 因为别的原因连不上机器时，[Agent 连不上机器](../self-hosting/troubleshooting.md#the-agent-cannot-reach-a-machine)列出了每条消息和对应的处理。
+Agent 因为其他原因连不上机器时，见[Agent 连不上机器](../self-hosting/troubleshooting.md#the-agent-cannot-reach-a-machine)。
 
 ## 下一步 {#next}
 
-- [邀请你的团队](people.md)：这些开关所收窄的角色与预设。
-- [给 Agent 一台机器](machines.md)：被暂停的那条通道，以及它期间的记录。
-- [复查 Agent 做了什么](console.md)：被停下的 Agent 留下的会话，回放也在。
+- [邀请成员](people.md)
+- [管理机器](machines.md)
+- [控制台](console.md)

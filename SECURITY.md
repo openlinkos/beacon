@@ -30,7 +30,7 @@ The latest minor release (`vX.Y`), and its release candidates, receive fixes. Ol
 
 In scope:
 
-- the service `beacon`: the REST API and MCP server, the gateway for machines, alert routing and delivery (Feishu, Pushover, Bark, healthchecks.io), the hooks that wake agents, and the SSH channel (sign-in, certificates, recordings, the tools);
+- the service `beacon`: the REST API and MCP server, the gateway for machines, alert routing and delivery (Feishu, Pushover, Bark, healthchecks.io), the healing rules, and the SSH channel (sign-in, certificates, recordings, the tools);
 - the probe agent `beacon-probe`: the probers, the push to the gateway, what it reads from the machine;
 - the deployment files under `deploy/`: the compose project, the Caddyfile, the rules, the install scripts and the systemd unit;
 - the release pipeline: the signatures, SBOMs and provenance of the published binaries and image.
