@@ -466,7 +466,7 @@ func TestShareSessionOverSSH(t *testing.T) {
 // session through a share names them in the transcript and its record; the session's own user's
 // commands name nobody, whoever typed part of the line.
 func TestShellLogNamesWhoEntered(t *testing.T) {
-	l := &shellLog{now: time.Now}
+	l := newShellLog(nil, time.Now, 80, 24)
 	var ended []string
 	l.ended = func(c Command) {
 		if c.By != "" {
@@ -474,13 +474,13 @@ func TestShellLogNamesWhoEntered(t *testing.T) {
 		}
 	}
 	bob := Actor{Name: "bob", Key: "user:bob"}
-	l.output([]byte("\x1b]133;A\a$ \x1b]133;B\a"))
-	l.input([]byte("echo "))
+	l.output([]byte("\x1b]133;A;aid=beacon\a$ \x1b]133;B;aid=beacon\a"))
+	l.typed("echo ")
 	l.inputBy([]byte("hi\r"), &bob)
-	l.output([]byte("\x1b]133;C;echo hi\ahi\r\n\x1b]133;D;0\a\x1b]133;A\a$ \x1b]133;B\a"))
+	l.output([]byte("\x1b]133;C;aid=beacon;echo hi\ahi\r\n\x1b]133;D;0;aid=beacon\a\x1b]133;A;aid=beacon\a$ \x1b]133;B;aid=beacon\a"))
 	l.inputBy([]byte("upt"), &bob)
-	l.input([]byte("ime\r"))
-	l.output([]byte("\x1b]133;C;uptime\aup\r\n\x1b]133;D;0\a"))
+	l.typed("ime\r")
+	l.output([]byte("\x1b]133;C;aid=beacon;uptime\aup\r\n\x1b]133;D;0;aid=beacon\a"))
 	cs, _ := l.done()
 	if len(cs) != 2 || cs[0].By != "bob" || cs[0].byKey != "user:bob" || cs[1].By != "" {
 		t.Errorf("commands %+v", cs)

@@ -61,7 +61,7 @@ func TestLinksFromTheRuleEngineOnly(t *testing.T) {
 		if v := e.b.view(&g); v.Runbook != tc.runbook || v.Dashboard != tc.dashboard {
 			t.Errorf("%q: view %s %s", tc.sender, v.Runbook, v.Dashboard)
 		}
-		ev := e.b.evidence(ctx, &g, e.b.window(&g, defaultBefore), nil)
+		ev := e.b.evidence(ctx, &g, e.b.window(&g, defaultBefore), nil, nil)
 		if ev.Links.Runbook != tc.runbook || ev.Links.Dashboard != tc.dashboard {
 			t.Errorf("%q: evidence links %+v", tc.sender, ev.Links)
 		}

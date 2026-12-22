@@ -10,6 +10,7 @@ import "slices"
 // The areas MCP groups its tools in, as the console names its pages.
 const (
 	DomainIdentity = "identity"
+	DomainOverview = "overview"
 	DomainAlerts   = "alerts"
 	DomainMonitors = "monitors"
 	DomainMachines = "machines"
@@ -25,7 +26,8 @@ type toolDef struct {
 }
 
 var tools = map[string]toolDef{
-	"whoami": {DomainIdentity, "read", "GET /api/v1/me", nil},
+	"whoami":       {DomainIdentity, "read", "GET /api/v1/me", nil},
+	"get_overview": {DomainOverview, "read", "GET /api/v1/overview", nil},
 
 	"list_alerts":    {DomainAlerts, "read", "GET /api/v1/alerts", []string{"status:read"}},
 	"get_alert":      {DomainAlerts, "read", "GET /api/v1/alerts/{id}", []string{"status:read"}},
@@ -43,6 +45,7 @@ var tools = map[string]toolDef{
 
 	"list_machines":  {DomainMachines, "read", "GET /api/v1/machines", []string{"status:read", "machines:ssh"}},
 	"run_command":    {DomainMachines, "destructive", "POST /api/v1/machines/{name}/run", []string{"machines:ssh"}},
+	"run_job":        {DomainMachines, "destructive", "POST /api/v1/alerts/{id}/jobs", []string{"machines:ssh"}},
 	"get_job":        {DomainMachines, "read", "GET /api/v1/jobs/{id}", []string{"sessions:read", "machines:ssh"}},
 	"read_file":      {DomainMachines, "read", "GET /api/v1/machines/{name}/files/text", []string{"machines:ssh"}},
 	"write_file":     {DomainMachines, "destructive", "PUT /api/v1/machines/{name}/files/text", []string{"machines:ssh"}},
@@ -88,13 +91,13 @@ type MCPPromptSpec struct {
 }
 
 // MCPPrompts are the MCP prompts: workflows a person starts from their MCP client (a slash command in
-// Claude Code), the same steps the on-call harness gives an agent it wakes.
+// Claude Code), the same steps beacon-oncall gives an agent it wakes.
 func MCPPrompts() []MCPPromptSpec {
 	return []MCPPromptSpec{
 		{
 			Name: "triage_alert", Title: "Triage a firing alert", Domain: DomainAlerts,
 			Description: "Investigate an alert from its evidence, look at the machines it names, and leave a finding note.",
-			Arguments:   []MCPPromptArg{{Name: "alert_id", Description: "The alert group's id, from list_alerts or the wake", Required: true}},
+			Arguments:   []MCPPromptArg{{Name: "alert_id", Description: "The alert group's id, from list_alerts or the notification", Required: true}},
 		},
 		{
 			Name: "verify_recovery", Title: "Verify recovery", Domain: DomainAlerts,

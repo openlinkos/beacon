@@ -219,7 +219,7 @@ func TestTelegramPressAcknowledgesForThePersonOnCall(t *testing.T) {
 	if _, err := s.Save(ctx, who, Input{ID: v.ID, Name: "Ops chat", Default: true, Settings: map[string]string{"chat_id": "-100123", "api_url": srv.URL, "actions": "on"}}, true); err != nil {
 		t.Fatal(err)
 	}
-	_ = e.Store.SetReminded(g.ID, time.Time{})
+	_ = e.Store.SetReminded(g.ID, store.Reminders{})
 	notifyFiring(s, g)
 	s.Deliver(ctx)
 	sent := f.last("sendMessage")
@@ -236,7 +236,7 @@ func TestTelegramPressAcknowledgesForThePersonOnCall(t *testing.T) {
 	// someone else is refused, and nothing is done
 	f.press(999, ack, text)
 	eventually(t, "the answer to a stranger", func() bool { return f.count("answerCallbackQuery") == 1 })
-	if a := f.last("answerCallbackQuery"); a["text"] != "Only the people on call can act on alerts" || a["show_alert"] != true {
+	if a := f.last("answerCallbackQuery"); a["text"] != "Only recipients can act on alerts" || a["show_alert"] != true {
 		t.Errorf("answer to a stranger: %v", a)
 	}
 	if now, _ := e.Store.Group(g.ID); now.Ack != nil || f.count("editMessageText") != 0 {
@@ -515,7 +515,7 @@ func TestSlackPressOverSocketMode(t *testing.T) {
 	f.press(t, conn, "env-1", "U0STRANGER", ack, message)
 	eventually(t, "the envelope acknowledged", func() bool { return f.acked("env-1") })
 	eventually(t, "the stranger told", func() bool { return f.count("chat.postEphemeral") == 1 })
-	if eph := f.last("chat.postEphemeral"); eph["user"] != "U0STRANGER" || eph["text"] != "Only the people on call can act on alerts" {
+	if eph := f.last("chat.postEphemeral"); eph["user"] != "U0STRANGER" || eph["text"] != "Only recipients can act on alerts" {
 		t.Errorf("ephemeral: %v", eph)
 	}
 	if now, _ := e.Store.Group(g.ID); now.Ack != nil || f.count("chat.update") != 0 {

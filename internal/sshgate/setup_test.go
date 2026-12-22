@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,17 +87,19 @@ func TestSetupMachine(t *testing.T) {
 			t.Errorf("%+v: %v", bad, err)
 		}
 	}
-	setups := 0
+	var setups []string
 	for _, a := range e.st.AuditLog(100) {
 		if strings.Contains(a.Detail, "hunter2") || strings.Contains(a.Detail, "sudo-pw") {
 			t.Errorf("a password in the audit: %+v", a)
 		}
 		if a.Action == "machine_setup" {
-			setups++
+			setups = append(setups, a.Actor+" "+a.Target+": "+a.Detail)
 		}
 	}
-	if setups != 3 { // root, sudo, and the wrong sudo password
-		t.Errorf("%d setups in the audit", setups)
+	slices.Sort(setups)
+	const ran = "alice fresh: ran Beacon's setup script as "
+	if want := []string{ran + "admin with sudo", ran + "admin with sudo, failed", ran + "root"}; !slices.Equal(setups, want) { // the failed one: the wrong sudo password
+		t.Errorf("the setups in the audit: %q", setups)
 	}
 	if chat := e.bot.all(); strings.Contains(chat, "hunter2") || strings.Contains(chat, "sudo-pw") || !strings.Contains(chat, "set up machine fresh") {
 		t.Errorf("the chat: %s", chat)

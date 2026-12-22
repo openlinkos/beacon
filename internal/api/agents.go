@@ -42,6 +42,7 @@ type agentBody struct {
 	MachineAccess *string   `json:"machine_access"`
 	Machines      *[]string `json:"machines"`
 	Expires       string    `json:"expires"`
+	IfVersion     *int64    `json:"if_version"` // of a change: the version the agent was read at
 }
 
 // agentError maps an agent operation's error. notFound is the code for an agent that does not exist;
@@ -52,6 +53,8 @@ func (s *Server) agentError(w http.ResponseWriter, err error, notFound string) {
 		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
 	case errors.Is(err, store.ErrExists):
 		writeError(w, http.StatusConflict, "agent.exists", err.Error())
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "agent.changed", "the agent changed since it was read; read it again")
 	case errors.Is(err, store.ErrNotFound):
 		if notFound == "" {
 			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
@@ -129,7 +132,7 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, who bridge.
 
 func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in agentBody
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !goodVersion(w, in.IfVersion) {
 		return
 	}
 	machines, err := bridge.MachineChoice(in.MachineAccess, in.Machines)
@@ -137,7 +140,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		s.agentError(w, err, "agent.not_found")
 		return
 	}
-	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Preset: in.Preset, Scopes: in.Scopes, Machines: machines})
+	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Preset: in.Preset, Scopes: in.Scopes, Machines: machines, IfVersion: in.IfVersion})
 	if err != nil {
 		s.agentError(w, err, "agent.not_found")
 		return

@@ -1,0 +1,150 @@
+/* The look of the pages Beacon serves itself, which is the console's (frontend/src/desk.css): the public
+   status pages (status.css beside this), the pages a link opens, consent and messages (beacon.css).
+   - A neutral ground, and white sheets with a thin line on it. No shadow but under what opens over the page.
+   - Ink says and does: words, and the button that acts. Colour is a state (a dot and its word), a link or data.
+   - Two weights; text from 12 to 24; curves of 6, 8, 10 and 14.
+   The parts are the design system's classes (ol/ui.css), whose rules are in cascade layers, so that a rule
+   here wins; they take their colours from its variables, which a status page's own stylesheet may set. */
+
+@font-face { font-family: "Geist UI"; src: url("ol/fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 560; font-display: swap; }
+@font-face {
+  font-family: "Geist UI ZH"; src: url("ol/fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 560; font-display: swap;
+  unicode-range: U+0000-00B6, U+00B8-2013, U+2015-2017, U+2020-2025, U+2027-2FFF; /* quotes, dashes and the middle dot come from the Chinese font */
+}
+@font-face { font-family: "Han UI"; src: local("PingFangSC-Regular"), local("PingFang SC Regular"); font-weight: 100 470; }
+@font-face { font-family: "Han UI"; src: local("PingFangSC-Medium"), local("PingFang SC Medium"); font-weight: 480 900; }
+
+:root {
+  --bc-ground: light-dark(oklch(0.972 0.0025 264), oklch(0.143 0.004 264));
+  --bc-sheet: light-dark(oklch(1 0 0), oklch(0.178 0.005 264));
+  --bc-raised: light-dark(oklch(1 0 0), oklch(0.222 0.006 264));
+  --bc-ink: light-dark(oklch(0.205 0.008 264), oklch(0.95 0.003 264));
+  --bc-ink-2: light-dark(oklch(0.36 0.01 264), oklch(0.81 0.006 264));
+  --bc-muted: light-dark(oklch(0.505 0.011 264), oklch(0.68 0.009 264));
+  --bc-faint: light-dark(oklch(0.535 0.011 264), oklch(0.64 0.01 264));
+  --bc-line: light-dark(oklch(0.22 0.012 264 / 0.09), oklch(0.96 0.006 264 / 0.09));
+  --bc-line-strong: light-dark(oklch(0.22 0.012 264 / 0.16), oklch(0.96 0.006 264 / 0.17));
+  --bc-line-field: light-dark(oklch(0.22 0.012 264 / 0.24), oklch(0.96 0.006 264 / 0.24));
+  --bc-wash: light-dark(oklch(0.22 0.012 264 / 0.045), oklch(0.96 0.006 264 / 0.055));
+  --bc-link: light-dark(oklch(0.53 0.205 260), oklch(0.72 0.13 256));
+  --bc-fill: light-dark(oklch(0.235 0.008 264), oklch(0.94 0.003 264));
+  --bc-fill-hover: light-dark(oklch(0.34 0.01 264), oklch(1 0 0));
+  --bc-fill-ink: light-dark(oklch(1 0 0), oklch(0.18 0.005 264));
+  /* a state: its dot, its word, its bar and the band behind what is wrong now */
+  --bc-ember: light-dark(oklch(0.6 0.225 25), oklch(0.68 0.2 26));
+  --bc-over: 0 0 0 1px var(--bc-line), 0 2px 4px light-dark(oklch(0.2 0.01 264 / 0.04), transparent), 0 12px 32px -8px light-dark(oklch(0.2 0.01 264 / 0.18), oklch(0 0 0 / 0.7));
+
+  --ol-color-shell: var(--bc-ground);
+  --ol-color-bg: var(--bc-ground);
+  --ol-color-bg-subtle: var(--bc-wash);
+  --ol-color-surface: var(--bc-sheet);
+  --ol-color-surface-overlay: var(--bc-raised);
+  --ol-color-fill: var(--bc-wash);
+  --ol-color-fill-subtle: transparent;
+  --ol-color-fill-hover: var(--bc-wash);
+  --ol-color-fg: var(--bc-ink);
+  --ol-color-fg-muted: var(--bc-muted);
+  --ol-color-fg-subtle: var(--bc-faint);
+  --ol-color-border: var(--bc-line);
+  --ol-color-border-strong: var(--bc-line-strong);
+  --ol-color-border-input: var(--bc-line-field);
+  --ol-color-border-input-hover: light-dark(oklch(0.22 0.012 264 / 0.4), oklch(0.96 0.006 264 / 0.4));
+  --ol-color-success-solid: light-dark(oklch(0.66 0.155 154), oklch(0.75 0.155 155));
+  --ol-color-success-text: light-dark(oklch(0.48 0.115 155), oklch(0.79 0.13 155));
+  --ol-color-success-bg: light-dark(oklch(0.7 0.15 155 / 0.12), oklch(0.78 0.14 155 / 0.12));
+  --ol-color-warning-solid: light-dark(oklch(0.77 0.155 75), oklch(0.8 0.15 78));
+  --ol-color-warning-text: light-dark(oklch(0.5 0.11 68), oklch(0.83 0.125 80));
+  --ol-color-warning-bg: light-dark(oklch(0.8 0.15 80 / 0.17), oklch(0.82 0.13 80 / 0.13));
+  --ol-color-danger-solid: var(--bc-ember);
+  --ol-color-danger-text: light-dark(oklch(0.52 0.205 26), oklch(0.74 0.16 26));
+  --ol-color-danger-bg: light-dark(oklch(0.6 0.225 25 / 0.08), oklch(0.68 0.2 26 / 0.15));
+  --ol-color-info-solid: light-dark(oklch(0.6 0.17 260), oklch(0.7 0.14 256));
+  --ol-color-info-text: light-dark(oklch(0.5 0.17 260), oklch(0.78 0.1 256));
+  --ol-color-info-bg: light-dark(oklch(0.6 0.17 260 / 0.09), oklch(0.7 0.14 256 / 0.15));
+
+  --ol-radius-xs: 4px;
+  --ol-radius-sm: 6px;
+  --ol-radius-md: 8px;
+  --ol-radius-lg: 10px;
+  --ol-radius-xl: 14px;
+  --ol-size-control-sm: 1.875rem;
+  --ol-size-control-lg: 2.25rem;
+  --ol-font-weight-semibold: 560;
+  --ol-font-weight-bold: 560;
+  --ol-font-size-xs: 0.75rem;
+  --ol-font-size-2xl: 1.25rem;
+  --ol-line-height-2xl: 1.75rem;
+  --ol-font-family-sans: "Geist UI", "Han UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --ol-font-family-sans-zh: "Geist UI ZH", "Han UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+}
+
+@media (prefers-contrast: more) {
+  :root { --bc-line: var(--bc-line-field); --bc-line-strong: var(--bc-muted); --bc-muted: var(--bc-ink); --bc-faint: var(--bc-ink); }
+}
+
+/* Links, and what is chosen. The design system gives every brand an accent of its own; here it is the
+   console's blue, or the --ol-accent that a page's own stylesheet sets. */
+body, [data-brand] {
+  --ol-color-accent-text: var(--ol-accent, var(--bc-link));
+  --ol-color-accent-solid: var(--ol-accent, var(--bc-link));
+  --ol-color-accent-solid-hover: var(--ol-accent, var(--bc-link));
+  --ol-color-accent-bg: color-mix(in oklab, var(--ol-accent, var(--bc-link)) 9%, transparent);
+  --ol-color-accent-on-solid: light-dark(oklch(1 0 0), oklch(0.16 0.01 264));
+  --ol-color-focus-ring: var(--ol-accent, var(--bc-link));
+  --ol-color-selection: oklch(0.7 0.14 262 / 0.3);
+}
+
+body { font-synthesis: none; font-feature-settings: "cv02", "cv03", "cv04", "cv11"; letter-spacing: 0.002em; }
+h1, h2, h3, strong, b { font-weight: 560; }
+h1, h2, h3 { letter-spacing: -0.01em; }
+:lang(zh) :is(h1, h2, h3) { letter-spacing: 0; }
+:not(pre) > code { padding: 0; background: none; }
+[tabindex="-1"]:focus { outline: none; }
+.ol-hint { font-size: 0.8125rem; line-height: 1.25rem; }
+.ol-text-pre { overflow-wrap: anywhere; }
+time, .ol-num { font-variant-numeric: tabular-nums; }
+
+/* the mark */
+.ol-brand { gap: 0.625rem; font-size: 0.9375rem; font-weight: 500; letter-spacing: 0; }
+.ol-brand-accent { fill: var(--bc-ember); }
+
+/* buttons: ink for the one that acts, a sheet with a line for the others */
+.ol-btn { gap: 0.375rem; border: 0; border-radius: var(--ol-radius-md); font-size: 0.8125rem; font-weight: 450; transition: background 120ms ease, color 120ms ease; }
+.ol-btn:active { transform: none; }
+.ol-btn-primary { --ol-btn-bg: var(--bc-fill); --ol-btn-bg-hover: var(--bc-fill-hover); --ol-btn-bg-active: var(--bc-fill); --ol-btn-fg: var(--bc-fill-ink); --ol-btn-shadow: none; font-weight: 500; }
+.ol-btn-secondary { --ol-btn-bg: light-dark(var(--bc-sheet), oklch(0.96 0.006 264 / 0.05)); --ol-btn-bg-hover: light-dark(oklch(0.97 0.002 264), oklch(0.96 0.006 264 / 0.1)); --ol-btn-bg-active: var(--ol-btn-bg-hover); --ol-btn-fg: var(--bc-ink); --ol-btn-shadow: inset 0 0 0 1px var(--bc-line-strong); }
+.ol-btn-ghost { --ol-btn-fg: var(--bc-muted); }
+.ol-btn-lg { font-size: 0.875rem; }
+
+/* a state is a dot and its word; a word without a tone has no dot */
+.ol-badge, .ol-status { --bc-dot: var(--bc-line-field); display: inline-flex; align-items: center; gap: 0.4375rem; height: auto; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--bc-ink-2); font-size: 0.8125rem; font-weight: 400; line-height: 1.25rem; white-space: nowrap; }
+.ol-badge-success, .ol-status-success { --bc-dot: var(--ol-color-success-solid); }
+.ol-badge-warning, .ol-status-warning { --bc-dot: var(--ol-color-warning-solid); }
+.ol-badge-info, .ol-status-info { --bc-dot: var(--ol-color-info-solid); }
+.ol-badge-danger, .ol-status-danger { --bc-dot: var(--ol-color-danger-solid); color: var(--ol-color-danger-text); font-weight: 500; }
+.ol-badge > .ol-dot, .ol-status > .ol-dot, .ol-badge:is(.ol-badge-success, .ol-badge-warning, .ol-badge-info, .ol-badge-danger):not(:has(> .ol-dot))::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--bc-dot); }
+
+/* sheets, and what lies on them */
+.ol-panel, .ol-panel > .ol-list, .ol-list { box-shadow: none; }
+.ol-panel { border-radius: var(--ol-radius-lg); }
+.ol-panel-header { min-height: 0; padding: 1rem 1.25rem 0; border: 0; }
+.ol-panel-title { font-size: 0.875rem; font-weight: 560; line-height: 1.375rem; }
+.ol-panel-body { padding: 0.75rem 1.25rem 1.125rem; }
+.ol-table-wrap { border: 0; border-radius: 0; background: none; }
+.ol-table { --ol-cell-padding-inline: 1.25rem; }
+.ol-table th { background: none; color: var(--bc-faint); font-weight: 400; }
+.ol-table tbody tr:hover { background: none; }
+.ol-cell-title { font-weight: 450; }
+.ol-cell-sub { color: var(--bc-muted); font-size: 0.75rem; }
+.ol-dl dt { color: var(--bc-muted); font-weight: 400; }
+
+/* a menu opens over the page */
+.ol-menu { border: 0; border-radius: var(--ol-radius-lg); background: var(--bc-raised); box-shadow: var(--bc-over); }
+.ol-menu-item { border-radius: var(--ol-radius-sm); }
+.ol-menu-item[aria-current="true"] { background: var(--ol-color-accent-bg); color: var(--ol-color-accent-text); font-weight: 450; }
+
+.ol-skip-link { background: var(--bc-fill); color: var(--bc-fill-ink); }
+
+@media (forced-colors: active) {
+  .ol-badge::before, .ol-dot { forced-color-adjust: none; }
+}

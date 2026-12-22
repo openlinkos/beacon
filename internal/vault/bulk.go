@@ -167,7 +167,7 @@ func (st *state) regroup(w who, p store.Principal, via, id string, add, remove [
 	if err := st.saveItem(&next); err != nil {
 		return Item{}, err
 	}
-	st.record(w.event(via, "vault.item.update", it.ID, next.Name))
+	st.record(w.itemEvent(via, "vault.item.update", &next, next.Name, ""))
 	st.echo(w, "vault.item.update", &next, via)
 	return st.view(w, &next), nil
 }

@@ -158,5 +158,5 @@ func (s *Store) PruneScreenshots(keep func(monitor, location string) bool, befor
 	if err != nil {
 		return 0, err
 	}
-	return len(gone), nil
+	return s.deleted(len(gone), nil)
 }

@@ -7,27 +7,29 @@ import (
 	"io"
 	"math"
 	"regexp"
-	"strconv"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
-// maxRecording caps what one recording takes: the bytes that passed (input, output and the commands
-// marked), counted as they were sent, plus each event's few bytes of framing. The file is larger when
-// what passed is binary, since asciicast's JSON escapes it, by at most six times (a control byte becomes
-// \u00XX). Nothing passes unrecorded: the event that does not fit is neither recorded nor passed on, and
-// the session is closed, its recording ending with a marker that says so. The last recordingReserve
-// bytes are kept for that marker and the exit status. A recording whose file cannot be written closes
-// its session too, whatever is left of the cap.
+// maxRecording caps what one recording takes: the bytes that passed (output, a command's stdin and the
+// commands marked), counted as they were sent, plus each event's few bytes of framing. The file is larger
+// when what passed is binary, since asciicast's JSON escapes it, by at most six times (a control byte
+// becomes \u00XX). Nothing passes once it is full: the event that does not fit is neither recorded nor
+// passed on, what is typed is not passed on either, and the session is closed, its recording ending with a
+// marker that says so. The last recordingReserve bytes are kept for that marker and the exit status. A
+// recording whose file cannot be written closes its session too, whatever is left of the cap.
 const (
 	maxRecording     = 16 << 20
 	recordingReserve = 1 << 10
 )
 
 // recorder writes a session as asciicast v3: a header line, then [interval, code, data] events, the
-// interval counted from the previous event. Codes: o output, i input, r resize, m marker (a command
-// starts), x exit status.
+// interval counted from the previous event. Codes: o output, i what is sent without a terminal (a command's
+// stdin), r resize, m marker (a command starts), x exit status. What is typed into a terminal is not recorded: the recording is what the
+// screen showed, and a password typed at a prompt was not shown.
 type recorder struct {
 	mu    sync.Mutex
 	f     io.WriteCloser
@@ -35,10 +37,20 @@ type recorder struct {
 	last  time.Time
 	used  int64 // of maxRecording: the header, then each event's data as it passed and its framing
 	full  bool
-	err   error // the first write that failed; nothing more is recorded, so nothing more passes
+	err   error     // the first write that failed; nothing more is recorded, so nothing more passes
+	size  int64     // the bytes of the whole lines in the file
+	kept  bool      // the file is sealed with them, though a write failed
+	begun [3][]byte // of each stream, the bytes of a character whose others are still to come
 	now   func() time.Time
 	tap   func(LiveEvent) // watchers of the live session (live.go): every event but what is typed
 }
+
+// The streams of a session, whose characters are put together apart.
+const (
+	streamOut = iota
+	streamErr
+	streamIn
+)
 
 // newRecorder writes the asciicast to w, whose making and closing (a file under the recordings
 // directory, an upload that Close sends) is the store's business.
@@ -58,7 +70,8 @@ func newRecorder(w io.WriteCloser, cols, rows int, command, title string, now fu
 	return r, nil
 }
 
-// close seals complete lines only. A failed local capture is never published as a replay.
+// close seals complete lines only. When a write failed, those before it are sealed all the same (kept),
+// and close says why the recording has no more.
 func (r *recorder) close() error {
 	if r == nil {
 		return nil
@@ -68,11 +81,12 @@ func (r *recorder) close() error {
 	if r.f == nil {
 		return r.err
 	}
+	r.flush()
 	f := r.f
 	r.f = nil
 	if r.err != nil {
-		if a, ok := f.(interface{ Abandon() error }); ok {
-			_ = a.Abandon()
+		if k, ok := f.(interface{ Keep(size int64) error }); ok {
+			r.kept = k.Keep(r.size) == nil
 		} else {
 			_ = f.Close()
 		}
@@ -108,13 +122,76 @@ func (r *recorder) write(b []byte, cost int64, last bool) bool {
 		r.err = err
 		return false
 	}
+	r.size += int64(len(b))
 	return true
+}
+
+// pass records what passed on one of the session's streams, and reports whether it may, as event does. The
+// bytes of a character that has not come whole are recorded with its others.
+func (r *recorder) pass(stream int, p []byte) bool {
+	if r == nil {
+		return true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.err != nil || r.f == nil || r.full {
+		return false
+	}
+	data := p
+	if len(r.begun[stream]) > 0 {
+		data = slices.Concat(r.begun[stream], p)
+	}
+	n := len(data) - cutCharacter(data)
+	if n > 0 && !r.put(streamCode(stream), string(data[:n]), false) {
+		return false
+	}
+	r.begun[stream] = bytes.Clone(data[n:])
+	return true
+}
+
+func streamCode(stream int) string {
+	if stream == streamIn {
+		return "i"
+	}
+	return "o"
+}
+
+// cutCharacter is how many bytes at the end of p are the beginning of a character.
+func cutCharacter(p []byte) int {
+	for n := 1; n < utf8.UTFMax && n <= len(p); n++ {
+		if b := p[len(p)-n:]; utf8.RuneStart(b[0]) {
+			if utf8.FullRune(b) {
+				return 0
+			}
+			return n
+		}
+	}
+	return 0
+}
+
+// flush records the characters that never came whole, as the last of what passed. They fit in the reserve.
+func (r *recorder) flush() {
+	for i, b := range r.begun {
+		if r.begun[i] = nil; len(b) > 0 {
+			r.put(streamCode(i), string(b), true)
+		}
+	}
 }
 
 // event records one event and reports false when it was not recorded (the recording is full, or its
 // file failed): what it records must not pass.
 func (r *recorder) event(code, data string) bool {
 	return r.add(code, data, false)
+}
+
+// takes reports whether the recording takes more, for what passes and is not recorded.
+func (r *recorder) takes() bool {
+	if r == nil {
+		return true
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.err == nil && r.f != nil && !r.full
 }
 
 // final records one of the last events of a session: the exit status, or the marker that the
@@ -129,6 +206,14 @@ func (r *recorder) add(code, data string, last bool) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if last {
+		r.flush()
+	}
+	return r.put(code, data, last)
+}
+
+// put is add with mu held.
+func (r *recorder) put(code, data string, last bool) bool {
 	if r.err != nil || r.f == nil || r.full && !last {
 		return false
 	}
@@ -189,8 +274,9 @@ func (r *recorder) truncated() bool {
 	return r.full
 }
 
-// Command is one command run at an interactive shell's prompt, as the shell-integration marks delimit
-// it. Inputs are the lines typed into the program while it ran (into psql, say).
+// Command is one line entered in a terminal, whatever read it (screen.go). Inputs are the lines entered
+// inside it, into psql, say, as the terminal showed them; each is a command of its own too, whose Within
+// names this one.
 type Command struct {
 	Command string    `json:"command"`
 	Inputs  []string  `json:"inputs,omitempty"`
@@ -204,6 +290,8 @@ type Command struct {
 	// through a share; byKey is their principal.
 	By    string `json:"by,omitempty"`
 	byKey string
+	// Within is the command it was entered inside, sudo -i say; empty at the machine's own shell.
+	Within string `json:"within,omitempty"`
 	// Kind is sql for a statement sent to a database through a forward, with the database and the user
 	// it went to, and whether it was prepared (its parameters are not recorded).
 	Kind         string `json:"kind,omitempty"`
@@ -217,245 +305,6 @@ type Command struct {
 
 // maxText caps the text a transcript keeps of one stream or one command's output.
 const maxText = 1 << 20
-
-// shellLog follows the marks an interactive bash prints when Beacon starts it (OSC 133, as terminals'
-// shell integration: A a prompt starts, B typing starts, C;command the command runs, D;status it ended),
-// strips them from what the agent sees, and lists the commands. The command line comes from the shell;
-// what was typed since the prompt stands in when the shell does not say (its history is off, say).
-type shellLog struct {
-	mu       sync.Mutex
-	state    byte // 0 idle, 'B' typing a command, 'C' a command runs
-	marked   bool // a mark has come: the shell integration works
-	typed    strings.Builder
-	line     strings.Builder
-	cur      *Command
-	full     bool
-	carry    []byte
-	rec      *recorder
-	now      func() time.Time
-	commands []Command
-	// entered is who pressed Enter on the line typed at the prompt: nil for the session's own user, else
-	// a participant of a share.
-	entered *Actor
-	// ended is told each command as it ends; it may be nil. It is called with mu held.
-	ended func(Command)
-	// byLine lists each line entered as a command while no mark has come (enteredLine): a Telnet device
-	// prints no marks. Its commands have no exit status, and their records are the line log's.
-	byLine bool
-}
-
-// integrated reports whether the shell integration's marks have come.
-func (l *shellLog) integrated() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.marked
-}
-
-// atPrompt reports whether what is typed now is a command line at the prompt: always until a mark has
-// come, since it cannot be told.
-func (l *shellLog) atPrompt() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return !l.marked || l.state != 'C'
-}
-
-// enteredLine takes a line entered at a terminal whose shell prints no marks, by by (nil: the session's
-// own user), when the log goes by lines (byLine): the command of the line before ends, and this one
-// starts, its output what the device prints until the next line is entered.
-func (l *shellLog) enteredLine(line string, by *Actor) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !l.byLine || l.marked {
-		return
-	}
-	l.endLine()
-	l.cur = &Command{Command: line, Started: l.now(), Offset: l.rec.offset()}
-	if by != nil {
-		l.cur.By, l.cur.byKey = by.Name, by.Key
-	}
-	l.state = 'C'
-	l.rec.event("m", line)
-}
-
-// endLine ends the command of the line entered last (lineOutput). mu is held.
-func (l *shellLog) endLine() {
-	if l.cur == nil {
-		return
-	}
-	c := *l.cur
-	c.Ms = l.now().Sub(c.Started).Milliseconds()
-	c.Output = lineOutput(c, true)
-	l.commands = append(l.commands, c)
-	l.cur = nil
-}
-
-// lineOutput is what the device printed after a line entered: without the device's echo of the line,
-// when it came after the line was sent whole (pasted, say), and, once the next line is entered (next),
-// without its last line, the prompt that next line was typed at.
-func lineOutput(c Command, next bool) string {
-	out := strings.TrimLeft(strings.TrimPrefix(clean(c.Output), c.Command), "\n")
-	if next {
-		if i := strings.LastIndexByte(out, '\n'); i >= 0 {
-			out = out[:i]
-		} else {
-			out = ""
-		}
-	}
-	return strings.TrimRight(out, " \t\n")
-}
-
-var markStart = []byte("\x1b]133;")
-
-// maxMark is the longest mark kept whole across reads: a C mark carries the command line.
-const maxMark = 64 << 10
-
-// output takes bytes from the shell and returns them without the marks.
-func (l *shellLog) output(p []byte) []byte {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	data := append(append([]byte(nil), l.carry...), p...)
-	l.carry = nil
-	var out []byte
-	for {
-		i := bytes.Index(data, markStart)
-		if i < 0 {
-			k := 0
-			for n := min(len(data), len(markStart)-1); n > 0; n-- {
-				if bytes.HasPrefix(markStart, data[len(data)-n:]) {
-					k = n
-					break
-				}
-			}
-			out = append(out, l.plain(data[:len(data)-k])...)
-			l.carry = append([]byte(nil), data[len(data)-k:]...)
-			return out
-		}
-		out = append(out, l.plain(data[:i])...)
-		rest := data[i+len(markStart):]
-		end := bytes.IndexAny(rest, "\x07\x1b")
-		if end < 0 || (rest[end] == 0x1b && end+1 >= len(rest)) {
-			if len(rest) > maxMark { // not a mark of ours after all
-				out = append(out, l.plain(data[i:])...)
-				return out
-			}
-			l.carry = append([]byte(nil), data[i:]...)
-			return out
-		}
-		skip := end + 1
-		if rest[end] == 0x1b {
-			skip = end + 2
-		}
-		l.mark(string(rest[:end]))
-		data = rest[skip:]
-	}
-}
-
-func (l *shellLog) plain(b []byte) []byte {
-	if l.state == 'C' && l.cur != nil {
-		room := maxText - len(l.cur.Output)
-		if len(b) > room {
-			l.full = true
-		}
-		l.cur.Output += string(b[:min(len(b), room)])
-	}
-	return b
-}
-
-func (l *shellLog) mark(body string) {
-	l.marked = true
-	switch {
-	case body == "A": // a new prompt; a prompt redrawn (after a resize, say) repeats only B
-		l.state = 'B'
-		l.typed.Reset()
-		l.entered = nil
-	case body == "B":
-		l.state = 'B'
-	case body == "C" || strings.HasPrefix(body, "C;"):
-		cmd := strings.TrimSpace(strings.TrimPrefix(body, "C;"))
-		if body == "C" || cmd == "" {
-			cmd = strings.TrimSpace(strings.ReplaceAll(l.typed.String(), "\r", "\n"))
-		}
-		l.cur = &Command{Command: cmd, Started: l.now(), Offset: l.rec.offset()}
-		if by := l.entered; by != nil {
-			l.cur.By, l.cur.byKey = by.Name, by.Key
-		}
-		l.entered = nil
-		l.state = 'C'
-		l.line.Reset()
-		l.rec.event("m", cmd)
-	case strings.HasPrefix(body, "D"):
-		if l.state == 'C' && l.cur != nil {
-			if n, err := strconv.Atoi(strings.TrimPrefix(body, "D;")); err == nil {
-				l.cur.Exit = &n
-			}
-			l.cur.Ms = l.now().Sub(l.cur.Started).Milliseconds()
-			l.cur.Output = clean(l.cur.Output)
-			l.commands = append(l.commands, *l.cur)
-			if l.ended != nil {
-				l.ended(*l.cur)
-			}
-			l.cur = nil
-		}
-		l.state = 0
-	}
-}
-
-// inputBy takes the bytes by typed: the session's own user when nil, else a participant of a share.
-// Whoever enters the line at the prompt is who the command is by.
-func (l *shellLog) inputBy(p []byte, by *Actor) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.byLine && !l.marked { // each line is a command of its own (enteredLine)
-		return
-	}
-	switch l.state {
-	case 'B':
-		room := maxText - l.typed.Len()
-		if len(p) > room {
-			l.full = true
-		}
-		l.typed.Write(p[:min(len(p), room)])
-		if bytes.ContainsAny(p, "\r\n") {
-			l.entered = nil
-			if by != nil {
-				who := *by
-				l.entered = &who
-			}
-		}
-	case 'C':
-		if l.cur == nil {
-			return
-		}
-		for _, c := range string(p) {
-			if c == '\r' || c == '\n' {
-				if s := strings.TrimSpace(l.line.String()); s != "" {
-					l.cur.Inputs = append(l.cur.Inputs, s)
-				}
-				l.line.Reset()
-				continue
-			}
-			l.line.WriteRune(c)
-		}
-	}
-}
-
-// done returns the commands, with the one still running (when the shell ended inside it).
-func (l *shellLog) done() ([]Command, bool) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	out := append([]Command(nil), l.commands...)
-	if l.cur != nil {
-		c := *l.cur
-		if l.byLine && !l.marked {
-			c.Output = lineOutput(c, false)
-		} else {
-			c.Output = clean(c.Output)
-		}
-		c.Ms = l.now().Sub(c.Started).Milliseconds()
-		out = append(out, c)
-	}
-	return out, l.full
-}
 
 var escapes = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[@-Z\\^_=>]`)
 
@@ -494,55 +343,106 @@ func clean(s string) string {
 // before they are shown, and so does this, in the output events only. The file keeps what was sent, as
 // the transcript does.
 func replayable(rc io.ReadCloser) io.ReadCloser {
-	return &crlfReader{src: bufio.NewReader(rc), c: rc}
+	cr := false // the last output byte was \r
+	return newCastReader(rc, func(line []byte) []byte {
+		ev, code := castEvent(line)
+		var data string
+		if code != "o" || json.Unmarshal(ev[2], &data) != nil {
+			return line
+		}
+		var b strings.Builder
+		for i := 0; i < len(data); i++ {
+			if data[i] == '\n' && !cr {
+				b.WriteByte('\r')
+			}
+			b.WriteByte(data[i])
+			cr = data[i] == '\r'
+		}
+		if b.Len() == len(data) {
+			return line
+		}
+		out, _ := json.Marshal(b.String())
+		return castLine(ev[0], ev[1], out)
+	})
 }
 
-type crlfReader struct {
-	src *bufio.Reader
-	c   io.Closer
-	buf []byte
-	cr  bool // the last output byte was \r
-	err error
+// withoutKeys is a recording without its input events, each event at its own time still. Recordings made
+// before Beacon stopped recording what is typed into a terminal hold every key, and so the passwords typed
+// at the prompts of sudo, su or mysql, which the screen never showed. Those files are evidence and stay as
+// they were sealed, so whoever is handed one, or a part of one, is handed it through this.
+func withoutKeys(rc io.ReadCloser) io.ReadCloser {
+	version, passed := 0, 0.0 // the seconds of the events left out since the last one kept
+	return newCastReader(rc, func(line []byte) []byte {
+		if len(line) == 0 || line[0] != '[' {
+			var header struct {
+				Version int `json:"version"`
+			}
+			if version == 0 && json.Unmarshal(line, &header) == nil {
+				version = header.Version
+			}
+			return line
+		}
+		ev, code := castEvent(line)
+		var at float64
+		if ev == nil || json.Unmarshal(ev[0], &at) != nil {
+			return nil // a line cut short may be of an input event
+		}
+		if code == "i" {
+			passed += at
+			return nil
+		}
+		var name string
+		if code == "m" && json.Unmarshal(ev[2], &name) == nil && strings.Contains(name, "\r\n") { // a command of several lines
+			ev[2], _ = json.Marshal(newLines(name))
+			line = castLine(ev[0], ev[1], ev[2])
+		}
+		if passed == 0 || version < 3 { // before version 3 an event has the time since the start
+			return line
+		}
+		interval, _ := json.Marshal(math.Round((at+passed)*1e6) / 1e6)
+		passed = 0
+		return castLine(interval, ev[1], ev[2])
+	})
 }
 
-func (r *crlfReader) Read(p []byte) (int, error) {
+// castEvent is an event's line of a recording, taken apart; none when it is not one.
+func castEvent(line []byte) (ev []json.RawMessage, code string) {
+	if len(line) == 0 || line[0] != '[' || json.Unmarshal(line, &ev) != nil || len(ev) != 3 || json.Unmarshal(ev[1], &code) != nil {
+		return nil, ""
+	}
+	return ev, code
+}
+
+func castLine(interval, code, data []byte) []byte {
+	return slices.Concat([]byte{'['}, interval, []byte{','}, code, []byte{','}, data, []byte("]\n"))
+}
+
+// castReader reads a recording with each of its lines made another, or left out.
+type castReader struct {
+	src  *bufio.Reader
+	c    io.Closer
+	line func([]byte) []byte
+	buf  []byte
+	err  error
+}
+
+func newCastReader(rc io.ReadCloser, line func([]byte) []byte) *castReader {
+	return &castReader{src: bufio.NewReader(rc), c: rc, line: line}
+}
+
+func (r *castReader) Read(p []byte) (int, error) {
 	for len(r.buf) == 0 {
 		if r.err != nil {
 			return 0, r.err
 		}
 		var line []byte
-		line, r.err = r.src.ReadBytes('\n')
-		r.buf = r.event(line)
+		if line, r.err = r.src.ReadBytes('\n'); len(line) > 0 {
+			r.buf = r.line(line)
+		}
 	}
 	n := copy(p, r.buf)
 	r.buf = r.buf[n:]
 	return n, nil
 }
 
-func (r *crlfReader) Close() error { return r.c.Close() }
-
-// event returns one line of the recording with its output's bare \n made \r\n; the header and the
-// other events as they are.
-func (r *crlfReader) event(line []byte) []byte {
-	var ev []json.RawMessage
-	if len(line) == 0 || line[0] != '[' || json.Unmarshal(line, &ev) != nil || len(ev) != 3 {
-		return line
-	}
-	var code, data string
-	if json.Unmarshal(ev[1], &code) != nil || code != "o" || json.Unmarshal(ev[2], &data) != nil {
-		return line
-	}
-	var b strings.Builder
-	for i := 0; i < len(data); i++ {
-		if data[i] == '\n' && !r.cr {
-			b.WriteByte('\r')
-		}
-		b.WriteByte(data[i])
-		r.cr = data[i] == '\r'
-	}
-	if b.Len() == len(data) {
-		return line
-	}
-	out, _ := json.Marshal(b.String())
-	return append(append(append(append(append(append([]byte{'['}, ev[0]...), ','), ev[1]...), ','), out...), ']', '\n')
-}
+func (r *castReader) Close() error { return r.c.Close() }

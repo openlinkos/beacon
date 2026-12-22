@@ -375,7 +375,7 @@ func TestAlertPage(t *testing.T) {
 	for _, want := range []string{
 		`<html lang="en">`, "git.example.com is down &lt;script&gt;", "Firing", "Critical", "Since 2026-11-02 09:50:00 (10 min)",
 		"No answer from 2 locations", "edge-1", "claude-code", "restarting the relay &lt;script&gt;", // the note
-		"Timeline", "Alert started", "left a note via MCP", "SSH session history",
+		"Timeline", "Alert started", "left a note via MCP", "Sign in to act on this alert",
 		"Agents reach machines", "This link is valid until 2026-11-02 11:00:00", `data-brand="beacon"`,
 		"No probe results in the window", `<dt>note</dt><dd class="ol-mono ol-break">&lt;script&gt;alert(1)&lt;/script&gt;</dd>`,
 	} {
@@ -413,7 +413,7 @@ func TestSessionPage(t *testing.T) {
 		`<script src="/static/asciinema-player.min.js?v=`, `<script src="/static/beacon-player.js?v=`,
 		`<link rel="stylesheet" href="/static/asciinema-player.css?v=`, `id="player"`, `data-src="/console/sessions/` + sessionID + `/recording?s=`,
 		`data-error="The recording could not be loaded"`, "Download the recording",
-		"split by marks in its output, which programs in the session can also print: a guide only",
+		"Commands are parsed from the shell&#39;s output, which a program can fake.",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the page lacks %q", want)
@@ -453,28 +453,31 @@ func TestSessionEvidenceExplainsIndependentCaptureStates(t *testing.T) {
 		labels     []string
 		replayable bool
 	}{
-		{"legacy readable", func(*store.SessionRecord) {}, []string{"This older session has no recording capture status.", "This older session has no transcript capture status."}, true},
+		{"legacy readable", func(*store.SessionRecord) {}, []string{"Capture status unknown"}, true},
 		{"truncated replay only", func(r *store.SessionRecord) {
 			r.RecordingState, r.TranscriptState = store.EvidenceTruncated, store.EvidenceUnavailable
-		}, []string{"Beacon saved only part of the recording.", "The command transcript could not be saved or loaded."}, true},
+		}, []string{"Truncated", "Unavailable"}, true},
 		{"closed at the recording limit", func(r *store.SessionRecord) {
 			r.RecordingState, r.TranscriptState, r.Stopped = store.EvidenceTruncated, store.EvidenceComplete, store.StoppedRecordingLimit
-		}, []string{"Beacon closed this session when its recording reached its size limit."}, true},
+		}, []string{"Session closed: the recording reached its size limit."}, true},
 		{"closed when the recording failed", func(r *store.SessionRecord) {
 			r.RecordingState, r.TranscriptState, r.Stopped = store.EvidenceUnavailable, store.EvidenceComplete, store.StoppedRecordingFailed
-		}, []string{"Beacon closed this session when its recording could not be written."}, false},
+		}, []string{"Session closed: the recording could not be written."}, false},
+		{"interrupted as Beacon stopped", func(r *store.SessionRecord) {
+			r.RecordingState, r.TranscriptState, r.Stopped = store.EvidenceTruncated, store.EvidenceUnavailable, store.StoppedInterrupted
+		}, []string{"Interrupted", "Truncated"}, true},
 		{"failed replay", func(r *store.SessionRecord) {
 			r.RecordingState, r.TranscriptState = store.EvidenceUnavailable, store.EvidenceComplete
-		}, []string{"Beacon could not save a usable recording.", "systemctl restart relay"}, false},
+		}, []string{"Unavailable", "systemctl restart relay"}, false},
 		{"missing backing files", func(r *store.SessionRecord) {
 			r.Recording, r.RecordingState, r.TranscriptState = "2026/11/02/missing", store.EvidenceComplete, store.EvidenceComplete
-		}, []string{"The recording cannot be opened from storage.", "The command transcript could not be saved or loaded."}, false},
+		}, []string{"The recording cannot be opened from storage.", "Unavailable"}, false},
 		{"metadata-only transfer", func(r *store.SessionRecord) {
 			r.Kind, r.RecordingState, r.TranscriptState = "sftp", store.EvidenceMetadataOnly, store.EvidenceMetadataOnly
-		}, []string{"Metadata only", "This session type has no command transcript."}, false},
+		}, []string{"Metadata only", "No transcript for this kind of session"}, false},
 		{"metadata-only shell transcript", func(r *store.SessionRecord) {
 			r.RecordingState, r.TranscriptState = store.EvidenceComplete, store.EvidenceMetadataOnly
-		}, []string{"This shell provided no structured command records."}, true},
+		}, []string{"No command records from this shell"}, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			rec := legacy
@@ -584,7 +587,7 @@ func TestChinesePage(t *testing.T) {
 	e := newEnv(t, i18n.ZH)
 	code, body, _ := e.get(e.link(link.AlertPath(e.id)), "")
 	if code != 200 || !strings.Contains(body, `<html lang="zh-CN">`) || !strings.Contains(body, i18n.T(i18n.ZH, "Timeline")) ||
-		!strings.Contains(body, i18n.T(i18n.ZH, "Firing")) || !strings.Contains(body, i18n.T(i18n.ZH, "This link opens this alert. Sign in to respond or see related alerts and SSH session history.")) {
+		!strings.Contains(body, i18n.T(i18n.ZH, "Firing")) || !strings.Contains(body, i18n.T(i18n.ZH, "Sign in to act on this alert")) {
 		t.Errorf("Chinese page: %d", code)
 	}
 	code, body, _ = e.get(e.link(link.SessionPath(sessionID)), "")

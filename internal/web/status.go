@@ -370,7 +370,7 @@ func cssAddress(def catalog.StatusPage, base string) string {
 // Beacon (nil when the configuration leaves it out).
 type statusView struct {
 	Lang, Title, Name, Brand, Version string
-	Mark, MarkHero, Icons             template.HTML
+	Mark, Icons                       template.HTML
 	SignIn                            *linkView
 	Powered                           *powered
 	P                                 *status.Page
@@ -389,7 +389,8 @@ type statusView struct {
 	Active                            []incidentView
 	Ongoing, Upcoming                 []windowView
 	Groups                            []componentGroup
-	Past                              []pastItem
+	UpcomingID                        string // the anchor of what is planned: maintenance, unless what goes on now has it
+	Past                              []pastDay
 	Incident                          *incidentView
 	Locations                         int
 	LocationCount                     string // "3 probe locations"
@@ -519,13 +520,20 @@ type updateView struct {
 }
 
 type windowView struct {
+	L                                statusLabels
 	Title, Description, Components   string
 	Starts, StartsISO, Ends, EndsISO string
 	UntilEnded                       bool
 }
 
+// pastDay is a day of the page's last 30 on which something ended up in the past, with what began on it.
+type pastDay struct {
+	Day   string
+	Items []pastItem
+}
+
 type pastItem struct {
-	Day, Title, Href, Tone, Meta string
+	Title, Href, Tone, Meta string
 }
 
 // statusView builds the view of a page for a request: on its own host, or under /status. bare is the
@@ -561,7 +569,7 @@ func (s *Server) statusView(r *http.Request, p *status.Page, def catalog.StatusP
 	}
 	v := &statusView{Lang: l.HTML(), Title: p.Title, Name: p.Title, Brand: brand, Version: s.version(), Icons: statusSprite, P: p, L: statusLabelsIn(l),
 		Root: root + q, Canonical: canonical, Feed: base + "/feed.atom", JSON: jsonPath, Description: p.Description, Locations: len(p.Locations), LocationCount: locationCount(l, len(p.Locations))}
-	v.Mark, v.MarkHero = marks(brand)
+	v.Mark = mark(brand)
 	v.Refresh, v.NoIndex, v.CSS, v.Analytics = def.Refresh(), def.NoIndex, cssAddress(def, base), analyticsOf(def.Analytics)
 	v.SignIn, v.private = s.consoleLink(r, l, onHost)
 	v.Powered = s.poweredBy(l)
@@ -617,6 +625,10 @@ func (s *Server) statusView(r *http.Request, p *status.Page, def catalog.StatusP
 		case "scheduled":
 			v.Upcoming = append(v.Upcoming, wv)
 		}
+	}
+	v.UpcomingID = "maintenance"
+	if len(v.Ongoing) > 0 {
+		v.UpcomingID = "scheduled"
 	}
 	if def.ShowCertExpiry && s.MonitorFigures != nil {
 		v.certDays = func(c status.Component) *int {
@@ -747,7 +759,7 @@ func joinList(l i18n.Lang, items []string) string {
 }
 
 func (v *statusView) window(w status.Window) windowView {
-	return windowView{Title: w.Title, Description: w.Description, Components: v.componentTitles(w.Components),
+	return windowView{L: v.L, Title: w.Title, Description: w.Description, Components: v.componentTitles(w.Components),
 		Starts: v.clock(w.Starts), StartsISO: w.Starts.UTC().Format(time.RFC3339), Ends: v.clock(w.Ends), EndsISO: w.Ends.UTC().Format(time.RFC3339),
 		UntilEnded: w.UntilEnded}
 }
@@ -802,38 +814,40 @@ func (v *statusView) componentGroups(p *status.Page) []componentGroup {
 	return out
 }
 
-// past lists what ended in the last 30 days, incidents and maintenance, the newest first.
-func (v *statusView) past(p *status.Page) []pastItem {
+// past lists what ended in the last 30 days, incidents and maintenance, by the day it began on, the
+// newest first.
+func (v *statusView) past(p *status.Page) []pastDay {
 	type item struct {
 		at time.Time
 		pastItem
 	}
+	at := func(t time.Time) string { return t.In(v.loc).Format("15:04 MST") } // the day heads its items
 	var items []item
 	for _, in := range p.Incidents {
 		if in.Status != "resolved" {
 			continue
 		}
-		meta := v.L.startedAt(v.clock(in.Started))
+		meta := v.L.startedAt(at(in.Started))
 		if in.Resolved != nil {
-			meta = v.L.lasted(v.clock(in.Started), bridge.Roughly(v.l, in.Resolved.Sub(in.Started)))
+			meta = v.L.lasted(at(in.Started), bridge.Roughly(v.l, in.Resolved.Sub(in.Started)))
 		}
 		items = append(items, item{in.Started, pastItem{Title: in.Title, Href: v.base + "/incidents/" + in.ID + v.q, Tone: stateTone(in.Impact), Meta: meta}})
 	}
 	for _, w := range p.Maintenance {
 		if w.Status == "completed" {
 			items = append(items, item{w.Starts, pastItem{Title: v.L.maintenanceOf(w.Title), Tone: "info",
-				Meta: v.L.lasted(v.clock(w.Starts), bridge.Roughly(v.l, w.Ends.Sub(w.Starts)))}})
+				Meta: v.L.lasted(at(w.Starts), bridge.Roughly(v.l, w.Ends.Sub(w.Starts)))}})
 		}
 	}
-	for i := 1; i < len(items); i++ { // newest first; few items
-		for j := i; j > 0 && items[j].at.After(items[j-1].at); j-- {
-			items[j], items[j-1] = items[j-1], items[j]
-		}
-	}
-	out := make([]pastItem, 0, len(items))
+	slices.SortStableFunc(items, func(a, b item) int { return b.at.Compare(a.at) })
+	var out []pastDay
 	for _, it := range items {
-		it.Day = it.at.In(v.loc).Format(time.DateOnly)
-		out = append(out, it.pastItem)
+		day := it.at.In(v.loc).Format(time.DateOnly)
+		if n := len(out); n == 0 || out[n-1].Day != day {
+			out = append(out, pastDay{Day: day})
+		}
+		d := &out[len(out)-1]
+		d.Items = append(d.Items, it.pastItem)
 	}
 	return out
 }

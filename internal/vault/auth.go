@@ -10,6 +10,10 @@ import (
 
 var kvRangeAll = kv.Range{}
 
+// inConsole reports whether p is a person signed in to the console: the vault is open to them there for
+// as long as they are.
+func inConsole(p store.Principal) bool { return p.Person() && !p.Device() && p.SessionProof() != "" }
+
 // checkPassword checks a person's password, a few failures at most per quarter hour, and counts a
 // right one as a re-authentication of the console session.
 func (s *Service) checkPassword(p store.Principal, password string) (time.Time, error) {

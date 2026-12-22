@@ -348,3 +348,47 @@ func TestSpoolTidyKeepsDirectoriesReservedForANewCapture(t *testing.T) {
 		t.Fatalf("the idle spool did not clear the empty directory: %v", err)
 	}
 }
+
+// A capture a killed instance left is sealed when it is asked for, up to its last whole line, and then
+// published as any other; one that another instance keeps is not here.
+func TestSpoolRecoversAnInterruptedCapture(t *testing.T) {
+	var got atomic.Value
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPut {
+			http.NotFound(w, r)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		got.Store(r.URL.Path + " " + string(b))
+	}))
+	defer srv.Close()
+	dir := t.TempDir()
+	w, err := newSpool(t, srv.URL, dir).CreateStaged(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(w, "one\ntwo\nthr"); err != nil {
+		t.Fatal(err)
+	}
+	st := newSpool(t, srv.URL, dir)
+	if found, err := st.Recover("2026/11/04/elsewhere.cast"); found || err != nil {
+		t.Errorf("another's: %v, %v", found, err)
+	}
+	for range 2 { // asked again, it is there already
+		if found, err := st.Recover(sample); !found || err != nil {
+			t.Fatalf("its own: %v, %v", found, err)
+		}
+	}
+	if b, err := st.ReadFile(sample); string(b) != "one\ntwo\n" || err != nil {
+		t.Errorf("it holds %q, %v", b, err)
+	}
+	if err := st.RetryPending(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := got.Load().(string); v != "/evidence/"+sample+" one\ntwo\n" || st.Publication(sample) != "uploaded" {
+		t.Errorf("published %q, %s", v, st.Publication(sample))
+	}
+	if found, err := st.Recover(sample); !found || err != nil {
+		t.Errorf("once uploaded: %v, %v", found, err)
+	}
+}

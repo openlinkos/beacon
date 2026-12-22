@@ -240,6 +240,10 @@ func TestTelnetSignInFails(t *testing.T) {
 		if ErrorCode(err) != "machine.telnet_sign_in" {
 			t.Errorf("%s: the code %s", c.machine, ErrorCode(err))
 		}
+		recs, _, _ := e.st.CommandRecords(store.RecordFilter{Machine: c.machine})
+		if len(recs) != 1 || recs[0].Command != "show version" || recs[0].Exit != nil || !strings.HasPrefix(recs[0].Error, "not run: ") || !strings.Contains(recs[0].Error, c.says) {
+			t.Errorf("%s: the record of the command that did not run: %+v", c.machine, recs)
+		}
 	}
 	if _, err := e.tryTelnet(consoleAlice, "wrong"); err != nil { // the terminal opens, and the session ends saying why
 		t.Fatal(err)

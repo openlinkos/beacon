@@ -56,15 +56,20 @@ func (b *Bridge) queuePushoverCancellation(g *store.Group) {
 		b.d.Log.Warn("cannot verify the Pushover destination for cancellation", "group", g.ID, "episode", g.Episode)
 		return
 	}
+	g.PushoverCancelID, g.PushoverCancelStatus = b.cancelPage(g, g.Episode, g.Receipt, route, expires), "pending"
+}
+
+// cancelPage queues the end of a page that rings until expires, and answers the cancellation's id.
+func (b *Bridge) cancelPage(g *store.Group, episode, receipt, route string, expires time.Time) string {
 	if len(g.PushoverCancellations) >= keepNotifications {
 		g.PushoverCancellations = g.PushoverCancellations[1:]
 		b.d.Log.Warn("discarded oldest pending Pushover cancellation", "group", g.ID)
 	}
 	id := newDelivery()
-	g.PushoverCancelID, g.PushoverCancelStatus = id, "pending"
 	g.PushoverCancellations = append(g.PushoverCancellations, store.PushoverCancellation{
-		ID: id, Episode: g.Episode, Receipt: g.Receipt, RouteID: route, ExpiresAt: expires,
+		ID: id, Episode: episode, Receipt: receipt, RouteID: route, ExpiresAt: expires,
 	})
+	return id
 }
 
 func (b *Bridge) expirePushoverCancellations(g *store.Group, now time.Time) bool {
@@ -83,47 +88,69 @@ func (b *Bridge) expirePushoverCancellations(g *store.Group, now time.Time) bool
 
 // submitNewPushoverCancellation keeps the first attempt prompt after the caller saves the intent.
 // Repeated actions reuse the same intent and leave retries to leader upkeep.
-func (b *Bridge) submitNewPushoverCancellation(ctx context.Context, g *store.Group) {
-	if n := len(g.PushoverCancellations); n > 0 {
-		last := g.PushoverCancellations[n-1]
-		if last.ID == g.PushoverCancelID && last.RetryAt.IsZero() {
-			b.sendPushoverCancellation(ctx, g, n-1, b.now())
-		}
+func (b *Bridge) submitNewPushoverCancellation(g *store.Group) {
+	if n := len(g.PushoverCancellations); n > 0 && g.PushoverCancellations[n-1].RetryAt.IsZero() {
+		b.sendPushoverCancellation(g, g.PushoverCancellations[n-1], b.now())
 	}
 }
 
-// sendPushoverCancellation requires a persisted receipt and route. The caller holds mu.
-func (b *Bridge) sendPushoverCancellation(ctx context.Context, g *store.Group, index int, now time.Time) bool {
-	n := g.PushoverCancellations[index]
-	if ctx.Err() != nil || b.d.Pushover == nil || n.RouteID == "" || n.RouteID != b.deliveryRoutes["pushover"] ||
-		n.RetryAt.After(now) || !n.ExpiresAt.After(now) {
+func (b *Bridge) cancellationDue(n store.PushoverCancellation, now time.Time) bool {
+	return b.d.Pushover != nil && n.RouteID != "" && n.RouteID == b.deliveryRoutes["pushover"] && !n.RetryAt.After(now) && n.ExpiresAt.After(now)
+}
+
+// sendPushoverCancellation has a page stop ringing, when that is due. The caller holds mu and saves g.
+func (b *Bridge) sendPushoverCancellation(g *store.Group, n store.PushoverCancellation, now time.Time) bool {
+	what := "cancel " + n.ID
+	if !b.cancellationDue(n, now) || b.lanes.find(func(d *delivery) bool { return d.group == g.ID && d.what == what }) != nil {
 		return false
 	}
+	b.dispatch(g, delivery{lane: lanePhone, what: what, within: upkeepWithin, make: func(_ context.Context, _ *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
+		return b.makeCancellation(g, n.ID)
+	}})
+	return true
+}
+
+// makeCancellation requires a persisted receipt and route.
+func (b *Bridge) makeCancellation(g *store.Group, id string) (func(context.Context) error, func(*store.Group, error) bool) {
+	at := func(g *store.Group) int {
+		return slices.IndexFunc(g.PushoverCancellations, func(n store.PushoverCancellation) bool { return n.ID == id })
+	}
+	i, now := at(g), b.now()
+	if i < 0 || !b.cancellationDue(g.PushoverCancellations[i], now) {
+		return nil, nil
+	}
+	n := g.PushoverCancellations[i]
 	// Persist the next eligible time before the call. A restart after an ambiguous result
 	// must keep the backoff and retry only this receipt.
-	g.PushoverCancellations[index].RetryAt = now.Add(notificationRetry)
-	if err := b.d.Store.PutGroup(*g); err != nil {
-		g.PushoverCancellations[index].RetryAt = n.RetryAt
+	g.PushoverCancellations[i].RetryAt = now.Add(notificationRetry)
+	if err := b.keep(*g, nil); err != nil {
 		b.d.Log.Error("schedule Pushover cancellation", "group", g.ID, "episode", n.Episode, "err", err)
-		return false
+		return nil, nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, min(5*time.Second, n.ExpiresAt.Sub(now)))
-	defer cancel()
-
-	result := "ok"
-	err := b.d.Pushover.Cancel(ctx, n.Receipt)
-	if err == nil {
-		g.PushoverCancellations = slices.Delete(g.PushoverCancellations, index, index+1)
-		if n.ID == g.PushoverCancelID {
-			g.PushoverCancelStatus = "confirmed"
+	phone, lasts := b.d.Pushover, n.ExpiresAt.Sub(now)
+	call := func(ctx context.Context) error {
+		ctx, cancel := context.WithTimeout(ctx, lasts)
+		defer cancel()
+		return phone.Cancel(ctx, n.Receipt)
+	}
+	return call, func(g *store.Group, err error) bool {
+		result := "ok"
+		if err == nil {
+			if i := at(g); i >= 0 {
+				g.PushoverCancellations = slices.Delete(g.PushoverCancellations, i, i+1)
+			}
+			if n.ID == g.PushoverCancelID {
+				g.PushoverCancelStatus = "confirmed"
+			}
+			b.count("pushover-cancel", "ok")
+		} else {
+			result = "failed"
+			b.count("pushover-cancel", "error")
+			b.d.Log.Warn("Pushover cancellation submission failed", "group", g.ID, "episode", n.Episode)
 		}
-		b.count("pushover-cancel", "ok")
-	} else {
-		result = "failed"
-		b.count("pushover-cancel", "error")
-		b.d.Log.Warn("Pushover cancellation submission failed", "group", g.ID, "episode", n.Episode)
-	}
-	if err == nil || n.RetryAt.IsZero() {
+		if err != nil && !n.RetryAt.IsZero() {
+			return false
+		}
 		if n.Episode == g.Episode {
 			appendNotification(g, store.Notification{At: b.now(), Channel: "pushover", Event: "cancel", Result: result, RouteID: n.RouteID})
 		}
@@ -138,9 +165,10 @@ func (b *Bridge) sendPushoverCancellation(ctx context.Context, g *store.Group, i
 		}
 		if err := b.d.Store.PutGroupAndAudit(*g, nil, entry); err != nil {
 			b.d.Log.Error("save Pushover cancellation", "group", g.ID, "episode", n.Episode, "err", err)
+			return true
 		}
+		return false
 	}
-	return true
 }
 
 func (b *Bridge) retryPushoverCancellation(ctx context.Context, groups []store.Group, now time.Time) {
@@ -157,16 +185,15 @@ func (b *Bridge) retryPushoverCancellation(ctx context.Context, groups []store.G
 		if !g.Firing() && now.Sub(g.ResolvedAt) > keepResolved {
 			continue // already archived by this tick
 		}
-		expired := b.expirePushoverCancellations(g, now)
-		for j := range g.PushoverCancellations {
-			if b.sendPushoverCancellation(ctx, g, j, now) {
-				b.pushoverCancelCursor = (index + 1) % len(groups)
-				return
+		if b.expirePushoverCancellations(g, now) {
+			if err := b.keep(*g, nil); err != nil {
+				b.d.Log.Error("save expired Pushover cancellations", "group", g.ID, "err", err)
 			}
 		}
-		if expired {
-			if err := b.d.Store.PutGroup(*g); err != nil {
-				b.d.Log.Error("save expired Pushover cancellations", "group", g.ID, "err", err)
+		for _, n := range g.PushoverCancellations {
+			if b.sendPushoverCancellation(g, n, now) {
+				b.pushoverCancelCursor = (index + 1) % len(groups)
+				return
 			}
 		}
 	}

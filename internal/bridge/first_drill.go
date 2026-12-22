@@ -19,8 +19,8 @@ type DrillHookCheck struct {
 
 // CheckDrillHook checks only the named hook and only for its configured reporter.
 func (b *Bridge) CheckDrillHook(name string, who Actor) (DrillHookCheck, error) {
-	hook, ok := b.hook(name)
-	if !ok || !b.agentReporter(name, hook.Reporter, who) {
+	hook, ok := b.ruleCalled(name)
+	if !ok || !b.agentReporter(hook.Key(), hook.Reporter, who) {
 		return DrillHookCheck{}, ErrDrillHookNotFound
 	}
 	group := store.Group{Severity: "critical", Labels: map[string]string{"service": "drill"}}
@@ -34,7 +34,7 @@ func (b *Bridge) CheckDrillHook(name string, who Actor) (DrillHookCheck, error) 
 	}
 	return DrillHookCheck{
 		SignedWebhook: hook.Kind == "webhook" && hook.Secret != "",
-		MatchesDrill:  b.takes(hook, &group, "firing"),
+		MatchesDrill:  hook.On() && b.takes(hook, &group, "firing"),
 		DrillOnly:     hook.Service == "drill" || hook.Service == "^drill$",
 		CriticalChat:  chat,
 	}, nil

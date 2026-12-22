@@ -92,7 +92,7 @@ func TestAttachmentRoundTrip(t *testing.T) {
 		t.Fatal(list, err)
 	}
 	acts := e.actions(it.ID)
-	if !hasAction(acts, "bob vault.attachment.upload report 0.pdf (0 bytes)") || !hasAction(acts, "bob vault.attachment.download report 1.pdf") {
+	if !hasAction(acts, "bob vault.attachment.upload 0 bytes") || !hasAction(acts, "bob vault.attachment.download") || hasAction(acts, ".pdf") {
 		t.Fatalf("audit: %v", acts)
 	}
 
@@ -129,7 +129,7 @@ func TestAttachmentRoundTrip(t *testing.T) {
 	if _, err := e.download(e.bob, it.ID, list[0].ID, ""); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a deleted attachment: %v", err)
 	}
-	if !hasAction(e.actions(it.ID), "bob vault.attachment.delete report 0.pdf") {
+	if !hasAction(e.actions(it.ID), "bob vault.attachment.delete") {
 		t.Fatal("delete not recorded")
 	}
 
@@ -197,15 +197,10 @@ func TestAttachmentPermissions(t *testing.T) {
 	_, err = e.v.AddAttachment(e.ctx, e.alice, "console", mine.ID, "x.txt", 1, strings.NewReader("x"))
 	want(t, err, ErrNotFound, "an owner uploading to a personal vault")
 
-	// A download is a reveal: the vault unlocked, and the password again for a reprompt item.
+	// A download is a reveal: the password again for a reprompt item, and nothing else in the console.
 	e.advance(RecentWindow + time.Minute)
-	_, err = e.download(e.bob, it.ID, a.ID, "")
-	want(t, err, ErrLocked, "download long after sign-in")
-	_, err = e.download(e.bob, it.ID, a.ID, "password-of-bob")
-	want(t, err, ErrLocked, "download with the password, the vault locked")
-	e.fresh(e.bob)
 	if _, err := e.download(e.bob, it.ID, a.ID, ""); err != nil {
-		t.Fatal(err)
+		t.Fatal("a download long after sign-in:", err)
 	}
 	cur, _ := e.v.Get(e.alice, it.ID)
 	if _, err := e.v.UpdateItem(e.ctx, e.alice, "console", it.ID, ItemInput{Reprompt: b2(true), Revision: cur.Revision}); err != nil {

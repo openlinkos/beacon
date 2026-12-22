@@ -120,7 +120,7 @@ func (s *Server) withSession(h func(w http.ResponseWriter, r *http.Request, c Se
 
 // Recent reports whether p, a person in a console session (store.Principal.InConsoleSession), signed in
 // or entered their password again within the security settings' recent sign-in window, or within, when
-// that is shorter. The vault takes it as its vault.Reauth.
+// that is shorter. The vault keeps a window of its own.
 func (a *Auth) Recent(p store.Principal, within time.Duration) bool {
 	d := a.policy().RecentSignIn
 	if within > 0 && within < d {
@@ -223,7 +223,6 @@ func (s *Server) finish(w http.ResponseWriter, r *http.Request, step Step, next 
 	}
 	s.signInNotice(r, step, newBrowser)
 	http.SetCookie(w, s.sessionCookie(id, cs.Expires))
-	s.unlockAtSignIn(w, step.Account.Username, id)
 	_ = s.Auth.Store.Audit(store.AuditEntry{Time: s.Auth.now(), Actor: step.Account.Username, Via: "console", Action: "console_sign_in",
 		Detail: step.Method + ", until " + cs.Expires.UTC().Format(time.RFC3339)})
 	views := bridge.SignInSessionViews([]store.ConsoleSession{cs}, cs.Hash)
@@ -324,7 +323,6 @@ func (s *Server) signInCode(w http.ResponseWriter, r *http.Request) {
 func (s *Server) signOut(w http.ResponseWriter, _ *http.Request, c Session) {
 	_ = s.Auth.Store.DeleteConsoleSession(c.ID)
 	http.SetCookie(w, s.sessionCookie("", time.Time{}))
-	http.SetCookie(w, vaultCookie(""))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -600,7 +598,6 @@ func (s *Server) endMySession(w http.ResponseWriter, r *http.Request, c Session)
 	_ = s.Auth.Store.Audit(store.AuditEntry{Time: s.Auth.now(), Actor: c.Principal.Name(), Via: "console", Action: "console_sign_out", Target: c.Account.Username, Detail: id})
 	if id == c.Session.ID() {
 		http.SetCookie(w, s.sessionCookie("", time.Time{}))
-		http.SetCookie(w, vaultCookie(""))
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -692,6 +689,24 @@ func pageParams(w http.ResponseWriter, q url.Values, limit, offset *int) bool {
 			return false
 		}
 		*offset = n
+	}
+	return true
+}
+
+// maxExcluded is how many names one exclude leaves out at most.
+const maxExcluded = 100
+
+// excludeParam reads exclude, the comma-separated names of what a list leaves out: kinds of session
+// or of command record, actions of the audit log. A name nothing has leaves nothing out.
+func excludeParam(w http.ResponseWriter, q url.Values, into *[]string) bool {
+	for _, v := range strings.Split(q.Get("exclude"), ",") {
+		if v = strings.TrimSpace(v); v != "" && !slices.Contains(*into, v) {
+			*into = append(*into, v)
+		}
+		if len(*into) > maxExcluded {
+			writeError(w, http.StatusBadRequest, "bad_input", "exclude takes at most "+strconv.Itoa(maxExcluded)+" names")
+			return false
+		}
 	}
 	return true
 }

@@ -266,6 +266,7 @@ type MachineGroup struct {
 	Note      string    `json:"note,omitempty"`
 	Created   time.Time `json:"created"`
 	CreatedBy string    `json:"created_by,omitempty"`
+	Version   int64     `json:"version"` // moves with the name, the parent and the note (versions.go)
 }
 
 // MachineGroups lists the machine groups, by path.
@@ -361,6 +362,11 @@ func MachineGroupID(name string) string {
 // SaveMachineGroup adds a group (no ID yet: one is made from its name) or changes one: its name, note and
 // parent. The change and its audit entry are one write.
 func (s *Store) SaveMachineGroup(g MachineGroup, actor, via string) (MachineGroup, error) {
+	return s.SaveMachineGroupAtVersion(g, nil, actor, via)
+}
+
+// SaveMachineGroupAtVersion is SaveMachineGroup for whoever read the group at ifVersion (CheckVersion).
+func (s *Store) SaveMachineGroupAtVersion(g MachineGroup, ifVersion *int64, actor, via string) (MachineGroup, error) {
 	g.Name = strings.TrimSpace(g.Name)
 	g.Note = strings.TrimSpace(g.Note)
 	if g.Name == "" || utf8.RuneCountInString(g.Name) > 64 || strings.ContainsAny(g.Name, "/\r\n") {
@@ -379,7 +385,7 @@ func (s *Store) SaveMachineGroup(g MachineGroup, actor, via string) (MachineGrou
 			for i := 2; tx.Get(bucketMachineGroups, []byte(g.ID)) != nil; i++ {
 				g.ID = fmt.Sprintf("%s-%d", base, i)
 			}
-			g.Created, g.CreatedBy = s.now().UTC(), actor
+			g.Created, g.CreatedBy, g.Version = s.now().UTC(), actor, 1
 		} else {
 			v := tx.Get(bucketMachineGroups, []byte(g.ID))
 			if v == nil {
@@ -389,7 +395,13 @@ func (s *Store) SaveMachineGroup(g MachineGroup, actor, via string) (MachineGrou
 			if err := json.Unmarshal(v, &old); err != nil {
 				return err
 			}
-			g.Created, g.CreatedBy = old.Created, old.CreatedBy
+			if err := CheckVersion(ifVersion, old.Version); err != nil {
+				return err
+			}
+			g.Created, g.CreatedBy, g.Version = old.Created, old.CreatedBy, old.Version
+			if g != old {
+				g.Version++
+			}
 		}
 		others := slices.DeleteFunc(slices.Clone(groups), func(o MachineGroup) bool { return o.ID == g.ID })
 		if g.Parent != "" {

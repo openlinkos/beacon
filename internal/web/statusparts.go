@@ -36,7 +36,7 @@ func statusLabelsIn(l i18n.Lang) statusLabels {
 		Skip: i18n.T(l, "Skip to content"), OnThisPage: i18n.T(l, "On this page"), Language: i18n.T(l, "Language"),
 		Components: i18n.T(l, "Components"), Maintenance: i18n.T(l, "Maintenance"),
 		ActiveIncidents: i18n.T(l, "Active incidents"), Ongoing: i18n.T(l, "Ongoing"), Scheduled: i18n.T(l, "Scheduled"),
-		Past: i18n.T(l, "The last 30 days"), NoPast: i18n.T(l, "No incidents in the last 30 days."), Updates: i18n.T(l, "Updates"),
+		Past: i18n.T(l, "The last 30 days"), NoPast: i18n.T(l, "No incidents in the last 30 days"), Updates: i18n.T(l, "Updates"),
 		Operational: i18n.T(l, "Operational"), Degraded: i18n.T(l, "Partial outage"), Down: i18n.T(l, "Outage"),
 		InMaintenance: i18n.T(l, "Under maintenance"), NoData: i18n.T(l, "No data"), Resolved: i18n.T(l, "Resolved"),
 		Detected: i18n.T(l, "Detected"), Acknowledged: i18n.T(l, "Investigating"), Update: i18n.T(l, "Update"),
@@ -66,7 +66,7 @@ func (s statusLabels) strip(days int, avail string, down, degraded, maint int) s
 	if avail == "" {
 		avail = s.NoData
 	}
-	return i18n.T(s.l, "The last %d days: %s available; an outage on %d of them, a partial outage on %d, maintenance on %d",
+	return i18n.T(s.l, "Last %d days: %s available, an outage on %d, a partial outage on %d, maintenance on %d",
 		days, avail, down, degraded, maint)
 }
 
@@ -76,7 +76,7 @@ func (s statusLabels) LastMinutes(n int) string { return i18n.T(s.l, "Last %d mi
 func (s statusLabels) minute(at, state string) string { return i18n.T(s.l, "%s: %s", at, state) }
 
 func (s statusLabels) recentStrip(minutes, down, degraded, maint int) string {
-	return i18n.T(s.l, "The last %d minutes: an outage in %d of them, a partial outage in %d, maintenance in %d", minutes, down, degraded, maint)
+	return i18n.T(s.l, "Last %d minutes: an outage in %d, a partial outage in %d, maintenance in %d", minutes, down, degraded, maint)
 }
 
 // certificate says how long a component's certificate has left.
@@ -101,33 +101,25 @@ func (s statusLabels) maintenanceOf(title string) string {
 	return i18n.T(s.l, "Maintenance: %s", title)
 }
 
-func (s statusLabels) Checked(n int) string {
-	return i18n.T(s.l, "Checked every minute from %d probe locations; an outage is what at least two of them, and at least half, agree on.", n)
-}
-
 // ---- marks and icons
 
-// The brands' marks, as the design system draws them: Beacon's fire and its signal, and the family's
-// two linked rings. The hero's version is drawn for the dark panel.
+// The brands' marks: Beacon's fire and its signal, as the console draws it (frontend/src/icons.tsx), and
+// the family's two linked rings.
 const (
-	beaconMark = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14.358 35.491A15 15 0 0 1 14.358 12.509" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><path d="M33.642 12.509A15 15 0 0 1 33.642 35.491" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><circle cx="24" cy="24" r="6" class="ol-brand-accent"/></svg>`
-	beaconHero = `<svg class="ol-rings-mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M14.358 35.491A15 15 0 0 1 14.358 12.509" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path d="M33.642 12.509A15 15 0 0 1 33.642 35.491" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><circle cx="24" cy="24" r="6" class="ol-brand-accent"/></svg>`
+	beaconMark = `<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="1.6" opacity=".28"/><circle cx="12" cy="12" r="5.5" fill="none" stroke="currentColor" stroke-width="1.75" opacity=".72"/><circle cx="12" cy="12" r="2.6" class="ol-brand-accent"/></svg>`
 	ringsMark  = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M26.227 20.144A10 10 0 1 1 20.662 14.695" fill="none" stroke="currentColor" stroke-width="5.5" stroke-linecap="round"/><path class="ol-brand-accent-line" d="M21.773 27.856A10 10 0 1 1 27.338 33.305" fill="none" stroke-width="5.5" stroke-linecap="round"/></svg>`
-	ringsHero  = `<svg class="ol-rings-mark" viewBox="0 0 48 48" aria-hidden="true"><path d="M25.912 19.463A10 10 0 1 1 21.349 14.995" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"/><path class="ol-brand-accent-line" d="M22.088 28.537A10 10 0 1 1 26.651 33.005" fill="none" stroke-width="4" stroke-linecap="round"/></svg>`
 )
 
-// marks are a brand's mark for the header and for the hero.
-func marks(brand string) (template.HTML, template.HTML) {
+// mark is a brand's mark.
+func mark(brand string) template.HTML {
 	if brand == "beacon" {
-		return template.HTML(beaconMark), template.HTML(beaconHero) //nolint:gosec // G203: constant markup
+		return template.HTML(beaconMark) //nolint:gosec // G203: constant markup
 	}
-	return template.HTML(ringsMark), template.HTML(ringsHero) //nolint:gosec // G203: constant markup
+	return template.HTML(ringsMark) //nolint:gosec // G203: constant markup
 }
 
 // statusIcons are the icons the status pages and public landing page draw.
-var statusIcons = []string{"languages", "chevron-down", "circle-check", "triangle-alert", "circle-x", "wrench", "circle-help",
-	"bot", "user", "users", "arrow-left", "arrow-right", "arrow-up-right", "menu", "activity", "calendar", "clock",
-	"external-link", "log-in", "terminal", "server", "shield-check", "globe", "zap", "book-open", "layers", "signal"}
+var statusIcons = []string{"chevron-down", "arrow-left", "arrow-right", "activity", "terminal", "shield-check"}
 
 // statusSprite is the hidden <svg> of the status pages' icons, from the vendored set.
 var statusSprite = func() template.HTML {
@@ -240,7 +232,7 @@ func (s *Server) statusFeed(w http.ResponseWriter, r *http.Request, name string,
 		if mw.Description != "" {
 			text += "\n" + mw.Description
 		}
-		f.Entries = append(f.Entries, atomEntry{ID: pageURL + "#maintenance-" + mw.ID, Title: v.L.maintenanceOf(mw.Title), Updated: iso(mw.Starts),
+		f.Entries = append(f.Entries, atomEntry{ID: pageURL + "#maintenance-" + mw.FeedID(), Title: v.L.maintenanceOf(mw.Title), Updated: iso(mw.Starts),
 			Published: iso(mw.Starts), Links: []atomLink{{Href: pageURL, Rel: "alternate", Type: "text/html"}},
 			Summary: v.componentTitles(mw.Components), Content: atomText{Type: "text", Text: text}})
 		updated = later(updated, mw.Starts)

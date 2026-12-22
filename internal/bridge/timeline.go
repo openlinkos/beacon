@@ -44,8 +44,9 @@ type Timeline struct {
 	Next       string          `json:"next,omitempty"`
 }
 
-// Event is one entry of a timeline. Kind is started, notified, buzzed, pushover, notification, acknowledged, note,
-// silenced, silence_ended, agent, agent_run, change, session, command (one run at a shell's prompt, or one
+// Event is one entry of a timeline. Kind is started, severity_raised (From the severity before, Result the one
+// it took), alert_added (another alert began to fire in the group: Text which), notified, buzzed, pushover, notification, acknowledged, note,
+// silenced, silence_ended, agent, agent_run, job (a saved job run for the alert), change, session, command (one run at a shell's prompt, or one
 // command record), heartbeat (its last success), probe_now, resolved, monitor (a monitor's change of state:
 // Result the state it took, Type the one it left, Text why and where, and the same in parts in TargetName,
 // FailureReason, Locations and LocationNames), screenshot (what a location's browser saw of a monitor's
@@ -116,6 +117,15 @@ type Event struct {
 	TargetName    string   `json:"target_name,omitempty"`
 	Locations     []string `json:"locations,omitempty"`
 	LocationNames []string `json:"location_names,omitempty"`
+	// A run of a saved job for the alert (kind job): By is whose rights it ran with, Rule the healing rule that
+	// ran it (none: by hand), TargetName the saved job, Machines where, Result how it went (pending, running,
+	// ok, failed, skipped or refused), FailureReason the stable code of why not, and Job the run in the
+	// execution history, once it started.
+	Rule     string   `json:"rule,omitempty"`
+	RuleName string   `json:"rule_name,omitempty"` // what the rule was called then, when that is not its ID
+	Job      string   `json:"job,omitempty"`
+	Machines []string `json:"machines,omitempty"`
+
 	// MemberOf, in a group monitor's alert, marks a change of one of its members (Target): the group the
 	// member is in, the alert's own or one in it.
 	MemberOf string `json:"member_of,omitempty"`
@@ -125,7 +135,7 @@ type Event struct {
 }
 
 // The kinds a timeline can be narrowed to (TimelineQuery.Kinds). Each event's kind falls in one: the
-// alert's own events (started, notified, acknowledged, silenced, agent, resolved…) in alert, a heartbeat's
+// alert's own events (started, notified, acknowledged, silenced, agent, job, resolved…) in alert, a heartbeat's
 // last success in monitor.
 const (
 	KindAlert   = "alert"
@@ -152,7 +162,7 @@ var alertKinds = []string{KindAlert, KindNote, KindChange, KindSession, KindComm
 // classOf is the kind a timeline is narrowed by that an event of kind falls in.
 func classOf(kind string) string {
 	switch kind {
-	case "started", "notified", "buzzed", "pushover", "notification", "acknowledged", "silenced", "silence_ended", "agent", "agent_run",
+	case "started", "severity_raised", "alert_added", "notified", "buzzed", "pushover", "notification", "acknowledged", "silenced", "silence_ended", "agent", "agent_run", "job",
 		"probe_now", "resolved":
 		return KindAlert
 	case "heartbeat", "screenshot":
@@ -326,7 +336,7 @@ type scope struct {
 	p          store.Principal
 	status     bool                 // alerts, changes, monitors and the audit log
 	access     *store.SessionAccess // sessions; nil: trusted
-	records    []string             // command records and file transfers of these machines; nil: any
+	records    *store.RecordScope   // which command records and file transfers; nil: any
 	recordsOK  bool
 	signIns    string // the person whose sign-ins it sees; "*" every one; "" none
 	limit      int
@@ -620,6 +630,12 @@ func (b *Bridge) ownEvents(g *store.Group, w Window) []Event {
 			add(rankNotified, e.Event)
 		}
 	}
+	for _, r := range g.Rises {
+		add(rankStarted, Event{At: r.At, Kind: "severity_raised", From: r.From, Result: r.To})
+	}
+	for _, j := range g.Joins {
+		add(rankStarted, Event{At: j.At, Kind: "alert_added", Text: b.addedWords(j, asIs)})
+	}
 	for _, a := range g.PriorAcks {
 		add(rankAck, Event{At: a.At, Kind: "acknowledged", By: a.By, Via: a.Via, Type: a.Kind, From: a.From, Text: clean(a.Note, maxLong, true),
 			Run: a.Run, Reason: a.Reason})
@@ -643,12 +659,17 @@ func (b *Bridge) ownEvents(g *store.Group, w Window) []Event {
 		if !c.Done.IsZero() {
 			at = c.Done
 		}
+		if c.Kind == store.KindJob {
+			add(rankAgent, Event{At: at, Kind: "job", By: c.By, Rule: c.Hook, RuleName: c.HookName, ID: c.Delivery, Result: c.Status, Text: cleanLine(c.Error),
+				TargetName: c.JobName, FailureReason: c.Reason, Job: c.Job, Machines: c.Machines})
+			continue
+		}
 		run := g.ID + "/" + c.Delivery
-		add(rankAgent, Event{At: at, Kind: "agent", By: c.Hook, Type: c.Kind, Event: c.Event, ID: c.Delivery, Result: c.Status, Text: cleanLine(c.Error),
+		add(rankAgent, Event{At: at, Kind: "agent", By: c.Called(), Type: c.Kind, Event: c.Event, ID: c.Delivery, Result: c.Status, Text: cleanLine(c.Error),
 			Run: run})
 		for _, r := range []*store.AgentRun{c.RunStart, c.Run} {
 			if r != nil {
-				add(rankAgent, Event{At: r.At, Kind: "agent_run", By: c.Hook, Via: r.Via, Type: c.Kind,
+				add(rankAgent, Event{At: r.At, Kind: "agent_run", By: c.Called(), Via: r.Via, Type: c.Kind,
 					Event: c.Event, ID: c.Delivery, Result: r.Status, Exit: r.ExitCode, Run: run})
 			}
 		}
@@ -695,6 +716,9 @@ func (b *Bridge) alertEvents(ctx context.Context, s *scope) []Event {
 			continue
 		}
 		r, _ := b.d.Store.Session(v.ID)
+		if r.Job != "" && slices.ContainsFunc(g.Agents, func(c store.AgentCall) bool { return c.Job == r.Job }) {
+			continue // the run says it, and leads to it
+		}
 		e := Event{At: v.Started, Kind: "session", By: v.Agent, Via: v.Via, Type: v.Kind, Machine: v.Machine, Text: v.Command, ID: v.ID,
 			Exit: v.Exit, URL: v.Page, Related: v.Related, Phase: v.Phase, Session: v.ID, Replay: v.Page, Run: r.Run, Reason: r.Reason,
 			rank: rankSession, key: fmt.Sprintf("%06d", i)}
@@ -741,16 +765,11 @@ func (b *Bridge) oneCommand(r store.SessionRecord) (uint64, float64) {
 	if r.ID == "" || r.Kind != "exec" {
 		return 0, 0
 	}
-	recs, _, err := b.d.Store.CommandRecordsOn(store.RecordFilter{Machine: r.Machine, From: r.Started, To: endOf(r), Limit: 50}, nil)
-	if err != nil {
+	recs, _, err := b.d.Store.CommandRecordsOn(store.RecordFilter{Session: r.ID, Limit: 1}, nil)
+	if err != nil || len(recs) == 0 {
 		return 0, 0
 	}
-	for _, c := range recs {
-		if c.Session == r.ID {
-			return c.Seq, c.Offset
-		}
-	}
-	return 0, 0
+	return recs[0].Seq, recs[0].Offset
 }
 
 // commandSeqs are the command records of a shell's commands, as the transcript lists them: the record
@@ -760,27 +779,19 @@ func (b *Bridge) commandSeqs(r store.SessionRecord, cs []ShellCommand) []uint64 
 	if r.ID == "" || len(cs) == 0 {
 		return out
 	}
-	recs, _, err := b.d.Store.CommandRecordsOn(store.RecordFilter{Machine: r.Machine, From: r.Started, To: endOf(r), Limit: 1000}, nil)
+	recs, _, err := b.d.Store.CommandRecordsOn(store.RecordFilter{Session: r.ID, Limit: 1000}, nil)
 	if err != nil {
 		return out
 	}
 	for i, c := range cs {
 		for _, rec := range recs {
-			if rec.Session == r.ID && math.Abs(rec.Offset-c.Offset) < 0.002 {
+			if math.Abs(rec.Offset-c.Offset) < 0.002 {
 				out[i] = rec.Seq
 				break
 			}
 		}
 	}
 	return out
-}
-
-// endOf is a little after a session ended, or a day ahead for one still open.
-func endOf(r store.SessionRecord) time.Time {
-	if r.Ended.IsZero() {
-		return time.Now().Add(24 * time.Hour)
-	}
-	return r.Ended.Add(time.Minute)
 }
 
 // ---- changes and monitors
@@ -1023,9 +1034,12 @@ func (s *scope) recordFilter(rank int, c cursor, n int) (events.Filter, bool) {
 	case s.records == nil:
 		f.Objects = machines
 	case machines == nil:
-		f.Objects = s.records
+		f.Objects = s.records.Machines
 	default:
-		f.Objects = slices.DeleteFunc(machines, func(m string) bool { return !slices.Contains(s.records, m) })
+		f.Objects = slices.DeleteFunc(machines, func(m string) bool { return !slices.Contains(s.records.Machines, m) })
+	}
+	if s.records != nil {
+		f.Since = s.records.Since
 	}
 	if (s.records != nil || machines != nil) && len(f.Objects) == 0 {
 		return f, false
@@ -1060,6 +1074,8 @@ func (b *Bridge) commandEvents(s *scope, c cursor, n int) []Event {
 			ID: r.Session, Session: r.Session, Command: r.Seq, Run: r.Run, Reason: r.Reason, rank: rankCommand, key: seqKey(r.Seq)}
 		if r.Kind == store.KindSQL {
 			e.Kind, e.Type, e.Target = KindSQL, "sql", cleanLine(strings.Trim(r.DatabaseUser+"@"+r.Database, "@"))
+		} else if r.Error != "" { // it did not run, and why
+			e.Result = cleanLine(r.Error)
 		}
 		if cluster, ok := store.TargetCluster(r.Machine); ok {
 			e.Machine, e.Target = "", "cluster "+cluster
@@ -1099,11 +1115,32 @@ func (b *Bridge) fileEvents(s *scope, c cursor, n int) []Event {
 		if t.To != "" {
 			text += " -> " + t.To
 		}
+		if set := attributesSet(t); set != "" {
+			text += " (" + set + ")"
+		}
 		out = append(out, Event{At: t.Time, Kind: KindFile, By: t.Actor, Via: t.Via, Type: t.Operation, Machine: t.Machine, Text: cleanLine(text),
 			Result: t.Result, ID: t.Session, Session: t.Session, Transfer: t.Seq, Diff: t.Diff, Run: t.Run, Reason: t.Reason,
 			rank: rankFile, key: seqKey(t.Seq)})
 	}
 	return out
+}
+
+// attributesSet says what a file transfer set on its file: mode 0600, owner 1000:1000.
+func attributesSet(t store.TransferRecord) string {
+	var out []string
+	if t.Mode != "" {
+		out = append(out, "mode "+t.Mode)
+	}
+	if t.Owner != "" {
+		out = append(out, "owner "+t.Owner)
+	}
+	if t.NewSize != nil {
+		out = append(out, fmt.Sprintf("size %d", *t.NewSize))
+	}
+	if !t.Modified.IsZero() {
+		out = append(out, "modified "+t.Modified.UTC().Format(time.RFC3339))
+	}
+	return strings.Join(out, ", ")
 }
 
 // ---- the audit log and the sign-ins
@@ -1113,7 +1150,7 @@ func (b *Bridge) fileEvents(s *scope, c cursor, n int) []Event {
 var (
 	sessionActions = []string{"ssh_exec", "ssh_shell", "ssh_file", "ssh_sftp", "ssh_subsystem", "ssh_forward", "telnet_shell", "telnet_exec",
 		"kube_exec", "kube_attach", "kube_port_forward", "database_session"}
-	alertActions = []string{"ack", "silence", "expire_silence", "probe_now", "report_agent_run", "wake_agent", "add_note"}
+	alertActions = []string{"ack", "silence", "expire_silence", "probe_now", "report_agent_run", "wake_agent", "add_note", "healing_not_run"}
 	kubeActions  = []string{store.KubeRequestAction, store.KubeStreamAction}
 )
 
@@ -1280,7 +1317,7 @@ func summary(e Event) string {
 	case "notified":
 		s = "people were told on " + e.Via
 	case "buzzed":
-		s = "the people on call were buzzed in Feishu"
+		s = "the recipients were buzzed in Feishu"
 	case "pushover":
 		s = "a Pushover emergency went out (" + e.Result + ")"
 	case "notification":
@@ -1299,8 +1336,23 @@ func summary(e Event) string {
 		}
 	case "silence_ended":
 		s = "a silence ended"
+	case "severity_raised":
+		s = "the severity rose from " + e.From + " to " + e.Result
+	case "alert_added":
+		s = "another alert began to fire in the group: " + e.Text
 	case "agent":
-		s = "hook " + who + " woke an agent (" + e.Event + "): " + e.Result
+		s = "healing rule " + who + " called an agent (" + e.Event + "): " + e.Result
+	case "job":
+		s = who + " ran job " + e.TargetName + ": " + e.Result
+		if e.Rule != "" {
+			s = "healing rule " + e.RuleCalled() + ", job " + e.TargetName + ": " + e.Result
+		}
+		if len(e.Machines) > 0 {
+			s += ", on " + strings.Join(e.Machines, ", ")
+		}
+		if e.Text != "" {
+			s += ": " + e.Text
+		}
 	case "agent_run":
 		s = "the agent run reported " + e.Result + exit
 	case "probe_now":
@@ -1331,6 +1383,9 @@ func summary(e Event) string {
 		}
 	case KindCommand:
 		s = who + " ran " + e.Text + where + exit
+		if e.Result != "" { // not run: why
+			s = who + " asked for " + e.Text + where + ": " + e.Result
+		}
 	case KindSQL:
 		s = who + " sent SQL" + where + ": " + e.Text
 	case KindFile:

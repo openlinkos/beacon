@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"slices"
 	"strings"
@@ -84,8 +85,8 @@ type Gate struct {
 
 	mu   sync.Mutex
 	open map[uint64]tracked // what is open on the channel: agent connections, tool calls
-	// parts are the sessions and forwarded ports inside an agent's connection, each with what it does,
-	// so that a rule that stops allowing it closes it while the connection may go on.
+	// parts are the sessions and forwarded ports inside an agent's connection, and whoever watches or
+	// joined a live session, so that access that ends closes each while the rest goes on.
 	parts map[uint64]tracked
 	seq   atomic.Uint64
 	adm   *admission // the SSH port's limits before sign-in, and the audit of refused connections
@@ -94,7 +95,9 @@ type Gate struct {
 	connectors *connectorSet // machines behind NAT connected out to the channel (connector.go)
 	live       liveSet       // the sessions open now, for watchers (live.go)
 	jobs       jobSet        // the jobs running now (jobs.go)
+	savedRuns  sync.Mutex    // starts one run of a saved job at a time (schedules.go, alertjobs.go)
 	visits     visitSet      // the file manager's visits open now (filevisit.go)
+	filing     filing        // the sessions open here, not on record as ended yet (ending.go)
 
 	cfgMu    sync.RWMutex
 	leaderMu sync.Mutex
@@ -113,6 +116,8 @@ type Actor struct {
 	Cred   string // the credential it came with: token:NAME, grant:ID, key:FINGERPRINT or connect:ID (a connection token); none for the console and the command line
 	Run    string
 	Reason string
+	// Address is the IP the client connected to Beacon from, which the sessions it opens keep.
+	Address string
 }
 
 // Errors the API and MCP turn into answers. They are wrapped with details.
@@ -372,6 +377,21 @@ func (g *Gate) trackPart(closer func(), who Actor, pinned *store.Machine) func()
 	}
 }
 
+// trackWatcher is track for someone who watches a live session or joined one, for as long as still
+// reports true.
+func (g *Gate) trackWatcher(closer func(), who Actor, still func() bool) func() {
+	id := g.seq.Add(1)
+	untrack := func() {
+		g.mu.Lock()
+		delete(g.parts, id)
+		g.mu.Unlock()
+	}
+	g.mu.Lock()
+	g.parts[id] = tracked{close: func() { closer(); untrack() }, who: who, check: still}
+	g.mu.Unlock()
+	return untrack
+}
+
 // Recheck closes at once what is open on the channel (connections and tool calls) for whoever may no
 // longer reach its machine: a token revoked or expired, an agent deleted or given fewer machines or a
 // weaker preset, an OAuth grant revoked, an account disabled or demoted so that its agents lose
@@ -383,27 +403,11 @@ func (g *Gate) Recheck() int {
 		return 0
 	}
 	g.mu.Lock()
-	items := make([]tracked, 0, len(g.open))
-	for _, t := range g.open {
-		items = append(items, t)
-	}
-	parts := make([]tracked, 0, len(g.parts))
-	for _, t := range g.parts {
-		parts = append(parts, t)
-	}
+	items, parts := slices.Collect(maps.Values(g.open)), slices.Collect(maps.Values(g.parts))
 	g.mu.Unlock()
-	n := 0
-	for _, t := range items {
-		if !g.still(t) {
-			t.close()
-			n++
-		}
-	}
-	for _, t := range parts { // what the connection does, whether or not the connection may go on
-		if !g.still(t) {
-			t.close()
-		}
-	}
+	items, parts = slices.DeleteFunc(items, g.still), slices.DeleteFunc(parts, g.still)
+	n := len(items)
+	closeEach(slices.Concat(items, parts)) // the parts, whether or not their connection may go on
 	if n > 0 {
 		g.d.Log.Info("closed sessions on the SSH channel whose access ended", "count", n)
 	}
@@ -447,15 +451,10 @@ func sameMachine(was, cur store.Machine) bool {
 // closeAll closes everything open on the channel and reports how many.
 func (g *Gate) closeAll() int {
 	g.mu.Lock()
-	closers := make([]func(), 0, len(g.open))
-	for _, c := range g.open {
-		closers = append(closers, c.close)
-	}
+	items := slices.Collect(maps.Values(g.open))
 	g.mu.Unlock()
-	for _, c := range closers {
-		c()
-	}
-	return len(closers)
+	closeEach(items)
+	return len(items)
 }
 
 // Paused reports whether access through the SSH channel is paused.
@@ -791,7 +790,7 @@ func (g *Gate) Serve(ctx context.Context, ln net.Listener) error {
 	g.InterruptJobs() // this instance holds the channel now: what ran before it did, on any instance, ran no further
 	context.AfterFunc(ctx, func() {
 		_ = ln.Close()
-		if n := g.closeAll(); n > 0 {
+		if n := g.interrupt(); n > 0 {
 			g.d.Log.Info("closed what was open on the SSH channel: this instance stopped serving it", "count", n)
 		}
 	})
@@ -863,7 +862,7 @@ func (g *Gate) serveConn(ctx context.Context, nc net.Conn, cfg *ssh.ServerConfig
 		g.serveConnector(sc, chans, reqs, name) // a machine's own connection: not an agent's, so not tracked for the pause switch
 		return
 	}
-	who := Actor{Name: sc.Permissions.Extensions["name"], Via: "ssh", Key: sc.Permissions.Extensions["principal"], Cred: sc.Permissions.Extensions["cred"]}
+	who := Actor{Name: sc.Permissions.Extensions["name"], Via: "ssh", Key: sc.Permissions.Extensions["principal"], Cred: sc.Permissions.Extensions["cred"], Address: remoteIP(nc)}
 	token := sc.Permissions.Extensions["connect"] != "" // signed in with a connection token: its user name alone, never the menu
 	if token {
 		if until := g.tokenUsed(sc, who, remoteIP(nc)); !until.IsZero() { // what it opened closes when it ends, if Recheck has not closed it already

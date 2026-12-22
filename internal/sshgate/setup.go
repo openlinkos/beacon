@@ -155,7 +155,11 @@ func (g *Gate) SetupMachine(ctx context.Context, who Actor, name string, in Setu
 	if len(output) > setupOutputMax {
 		output = output[len(output)-setupOutputMax:]
 	}
-	detail := "as " + in.Username
+	by := in.Username
+	if by != rootUser {
+		by += " with sudo"
+	}
+	detail := "ran Beacon's setup script as " + by
 	if runErr != nil {
 		detail += ", failed"
 	}

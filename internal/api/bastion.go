@@ -86,7 +86,6 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("PATCH /api/v1/machine-groups/{id}", s.with("machines:write", s.saveMachineGroup))
 	mux.Handle("DELETE /api/v1/machine-groups/{id}", s.with("machines:write", s.deleteMachineGroup))
 	mux.Handle("POST /api/v1/machine-groups/{id}/machines", s.with("machines:write", s.groupMachines))
-	s.registerAccountTemplates(mux) // account_templates.go
 
 	mux.Handle("GET /api/v1/access-rules", s.with("status:read", s.listAccessRules))
 	mux.Handle("POST /api/v1/access-rules", s.with("machines:write", s.saveAccessRule))
@@ -434,11 +433,12 @@ func (s *Server) listMachineGroups(w http.ResponseWriter, _ *http.Request, _ bri
 
 func (s *Server) saveMachineGroup(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {
-		Name   *string `json:"name"`
-		Parent *string `json:"parent"`
-		Note   *string `json:"note"`
+		Name      *string `json:"name"`
+		Parent    *string `json:"parent"`
+		Note      *string `json:"note"`
+		IfVersion *int64  `json:"if_version"`
 	}
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !goodVersion(w, in.IfVersion) {
 		return
 	}
 	g := store.MachineGroup{ID: r.PathValue("id")}
@@ -459,7 +459,7 @@ func (s *Server) saveMachineGroup(w http.ResponseWriter, r *http.Request, who br
 	if in.Note != nil {
 		g.Note = *in.Note
 	}
-	v, err := s.SSH.SaveMachineGroup(r.Context(), gateActor(who), g)
+	v, err := s.SSH.SaveMachineGroupAtVersion(r.Context(), gateActor(who), g, in.IfVersion)
 	if err != nil {
 		s.gateError(w, err)
 		return
@@ -640,22 +640,17 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Pr
 	if !ok {
 		return
 	}
-	limit := 50
+	limit, offset := 50, 0
 	if asCSV {
-		var offset int
 		if !exportParams(w, q, &limit, &offset) {
 			return
 		}
-	} else if v := q.Get("limit"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 || n > 1000 {
-			writeError(w, http.StatusBadRequest, "bad_input", "limit is 1 to 1000")
-			return
-		}
-		limit = n
+	} else if !pageParams(w, q, &limit, &offset) {
+		return
 	}
-	f := sshgate.SessionFilter{Machine: q.Get("machine"), Agent: q.Get("actor"), Limit: limit, State: q.Get("state"), Kind: q.Get("kind"),
-		Risk: q.Get("risk"), Before: q.Get("before")}
+	// a page by its number has the total beside it, for which every session is looked at
+	f := sshgate.SessionFilter{Machine: q.Get("machine"), Agent: q.Get("actor"), Person: q.Get("person"), Limit: limit, Offset: offset,
+		Count: !asCSV && q.Get("offset") != "", State: q.Get("state"), Kind: q.Get("kind"), Risk: q.Get("risk"), Before: q.Get("before")}
 	if f.Agent == "" {
 		f.Agent = q.Get("agent")
 	}
@@ -663,17 +658,18 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Pr
 		writeError(w, http.StatusBadRequest, "bad_input", "state is live or ended")
 		return
 	}
-	if !readTimes(w, q, &f.From, &f.To) {
+	if !excludeParam(w, q, &f.Exclude) || !readTimes(w, q, &f.From, &f.To) {
 		return
 	}
 	if asCSV {
 		f.Limit = limit + 1 // one more, to tell that the export was cut
 	}
-	ss, err := s.SSH.SessionsFor(p, f)
+	page, err := s.SSH.SessionPage(r.Context(), p, f)
 	if err != nil {
 		s.gateError(w, err)
 		return
 	}
+	ss := page.Sessions
 	if asCSV {
 		truncated := len(ss) > limit
 		ss = ss[:min(len(ss), limit)]
@@ -681,17 +677,20 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request, p store.Pr
 		for _, v := range ss {
 			rows = append(rows, []string{v.ID, csvTime(v.Started), csvTime(v.Ended), v.Agent, v.Principal, v.Via, v.Machine, v.Account,
 				v.Kind, v.Command, strconv.FormatBool(v.Live), csvInt(v.Exit), strconv.FormatInt(v.BytesIn, 10),
-				strconv.FormatInt(v.BytesOut, 10), strconv.Itoa(v.Commands), v.Risk, v.Stopped, v.StoppedBy, v.StopReason, v.Job})
+				strconv.FormatInt(v.BytesOut, 10), strconv.Itoa(v.Commands), v.Risk, v.Stopped, v.StoppedBy, v.StopReason, v.Job, v.Address})
 		}
 		writeCSV(w, "sessions", []string{"id", "started", "ended", "agent", "principal", "via", "machine", "account", "kind", "command",
-			"live", "exit", "bytes_in", "bytes_out", "commands", "risk", "stopped", "stopped_by", "stop_reason", "job"}, rows, -1, truncated)
+			"live", "exit", "bytes_in", "bytes_out", "commands", "risk", "stopped", "stopped_by", "stop_reason", "job", "address"}, rows, -1, truncated)
 		return
 	}
 	next := ""
 	if len(ss) == limit {
 		next = ss[len(ss)-1].ID
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"sessions": ss, "next": next})
+	writeJSON(w, http.StatusOK, struct {
+		sshgate.SessionPage
+		Next string `json:"next"`
+	}{page, next})
 }
 
 // readTimes reads ?from= and ?to=, RFC 3339.
@@ -846,11 +845,22 @@ func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.
 	if !ok {
 		return
 	}
+	q := r.URL.Query()
+	f.Account, f.Session = q.Get("account"), q.Get("session")
+	if !excludeParam(w, q, &f.Exclude) {
+		return
+	}
+	switch q.Get("result") {
+	case "":
+	case "failed":
+		f.Failed = true
+	default:
+		writeError(w, http.StatusBadRequest, "bad_input", "result is failed")
+		return
+	}
 	if asCSV {
 		start, limit := f.Offset, f.Limit
-		if f.To.IsZero() { // what comes in while the export reads its pages does not move them
-			f.To = time.Now()
-		}
+		f.MaxSeq = s.SSH.Store().LastCommand() // what is recorded while the export reads its pages does not move them
 		out, total, err := exportPages(start, limit, func(offset, n int) ([]store.CommandRecord, int, error) {
 			f.Offset, f.Limit = offset, n
 			return s.SSH.CommandRecords(p, f)
@@ -863,19 +873,19 @@ func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.
 		for _, c := range out {
 			rows = append(rows, []string{strconv.FormatUint(c.Seq, 10), csvTime(c.Time), c.Actor, c.Person, c.Agent, c.Principal, c.Via, c.Kind,
 				c.Machine, c.Account, c.Command, csvInt(c.Exit), strconv.FormatInt(c.Ms, 10), c.Risk, c.Rule, c.Session,
-				strconv.FormatFloat(c.Offset, 'f', -1, 64), c.Database, c.DatabaseUser, csvBool(c.Prepared), csvInt64(c.Rows), c.Error})
+				strconv.FormatFloat(c.Offset, 'f', -1, 64), c.Database, c.DatabaseUser, csvBool(c.Prepared), csvInt64(c.Rows), c.Error, c.Within})
 		}
 		writeCSV(w, "commands", []string{"seq", "time", "actor", "person", "agent", "principal", "via", "kind", "machine", "account",
-			"command", "exit", "duration_ms", "risk", "rule", "session", "offset", "database", "database_user", "prepared", "rows", "error"}, rows, total,
+			"command", "exit", "duration_ms", "risk", "rule", "session", "offset", "database", "database_user", "prepared", "rows", "error", "within"}, rows, total,
 			start+len(out) < total)
 		return
 	}
-	out, total, err := s.SSH.CommandRecords(p, f)
+	out, err := s.SSH.Commands(p, f)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "records.unavailable", "the command records cannot be read")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"commands": out, "total": total})
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store.Principal) {
@@ -902,11 +912,20 @@ func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store
 		}
 		rows := make([][]string, 0, len(out))
 		for _, x := range out {
+			size, modified := "", ""
+			if x.NewSize != nil {
+				size = strconv.FormatInt(*x.NewSize, 10)
+			}
+			if !x.Modified.IsZero() {
+				modified = csvTime(x.Modified)
+			}
 			rows = append(rows, []string{strconv.FormatUint(x.Seq, 10), csvTime(x.Time), x.Actor, x.Person, x.Agent, x.Principal, x.Via,
-				x.Machine, x.Account, x.Operation, x.Path, x.To, strconv.FormatInt(x.Size, 10), x.Result, x.Error, x.Protocol, x.Session, x.Mode})
+				x.Machine, x.Account, x.Operation, x.Path, x.To, strconv.FormatInt(x.Size, 10), x.Result, x.Error, x.Protocol, x.Session, x.Mode,
+				x.Owner, size, modified})
 		}
 		writeCSV(w, "file-transfers", []string{"seq", "time", "actor", "person", "agent", "principal", "via", "machine", "account",
-			"operation", "path", "to", "size", "result", "error", "protocol", "session", "mode"}, rows, total, start+len(out) < total)
+			"operation", "path", "to", "size", "result", "error", "protocol", "session", "mode",
+			"owner", "new_size", "modified"}, rows, total, start+len(out) < total)
 		return
 	}
 	out, total, err := s.SSH.TransferRecords(p, f)
@@ -921,7 +940,9 @@ func (s *Server) transferRecords(w http.ResponseWriter, r *http.Request, p store
 
 func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	q := r.URL.Query()
-	f := sshgate.JobFilter{State: q.Get("state"), Actor: q.Get("actor"), Schedule: q.Get("schedule")}
+	f := sshgate.JobFilter{State: q.Get("state"), Actor: q.Get("actor"), Person: q.Get("person"), Machine: q.Get("machine"), Schedule: q.Get("schedule"),
+		Rule: q.Get("rule"), Alert: q.Get("alert"),
+		Search: strings.TrimSpace(q.Get("q")), Failed: q.Get("result") == "failed", Count: q.Get("offset") != ""}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 500 {
@@ -930,12 +951,21 @@ func (s *Server) listJobs(w http.ResponseWriter, r *http.Request, p store.Princi
 		}
 		f.Limit = n
 	}
-	out, err := s.SSH.Jobs(p, f)
+	if q.Get("result") != "" && !f.Failed {
+		writeError(w, http.StatusBadRequest, "bad_input", "result is failed")
+		return
+	}
+	limit := 0 // of a page: read above
+	q.Del("limit")
+	if !pageParams(w, q, &limit, &f.Offset) || !readTimes(w, q, &f.From, &f.To) {
+		return
+	}
+	out, err := s.SSH.JobPage(p, f)
 	if err != nil {
 		s.gateError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"jobs": out})
+	writeJSON(w, http.StatusOK, out)
 }
 
 // sendFile sends the body, a file, to the same path on several machines: ?path= (a directory when it

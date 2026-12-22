@@ -13,6 +13,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/api"
+	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
@@ -81,6 +82,41 @@ func TestMonitorTools(t *testing.T) {
 	}
 	if res, text := call(t, write, "delete_monitor", map[string]any{"id": "shop", "note": "closed"}); res.IsError || !strings.Contains(text, `"action":"delete"`) {
 		t.Errorf("delete_monitor: %s", text)
+	}
+}
+
+// schedule_maintenance plans, changes with id at the version last seen, and ends with end.
+func TestScheduleMaintenanceTool(t *testing.T) {
+	e := testutil.New(t)
+	cfg := configdb.Open(configdb.Deps{Store: e.Store, Bot: e.Bot, Lang: i18n.EN})
+	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithMonitors(&monitors.Service{Config: cfg, Bridge: e.Bridge})))
+	defer srv.Close()
+	c := connect(t, srv.URL, e.Token(t, "codex", "status:read", "maintenance:write"))
+	res, text := call(t, c, "schedule_maintenance", map[string]any{"monitors": []string{"shop"}, "title": "Backup", "strategy": "manual"})
+	ws := e.Bridge.MaintenanceWindows()
+	if res.IsError || len(ws) != 1 {
+		t.Fatalf("plan: %s", text)
+	}
+	change := map[string]any{"id": ws[0].ID, "if_version": 1, "monitors": []string{"shop", "api"}, "title": "Backups", "strategy": "weekly", "weekdays": []int{0}, "start_time": "02:00", "minutes": 30}
+	if res, text := call(t, c, "schedule_maintenance", change); res.IsError || !strings.Contains(text, `"version":2`) || !strings.Contains(text, `"title":"Backups"`) || !strings.Contains(text, `"strategy":"weekly"`) {
+		t.Errorf("change: %s", text)
+	}
+	if res, text := call(t, c, "schedule_maintenance", change); !res.IsError || !strings.Contains(text, "maintenance.changed") {
+		t.Errorf("a lost update: %s", text)
+	}
+	person := bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	own, err := e.Bridge.ScheduleMaintenance(context.Background(), person, bridge.MaintenanceInput{Services: []string{"shop"}, Title: "Upgrade", EndsAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, text := call(t, c, "schedule_maintenance", map[string]any{"id": own.ID, "monitors": []string{"shop"}, "title": "Upgrade", "strategy": "manual"}); !res.IsError || !strings.Contains(text, "maintenance.by_person") {
+		t.Errorf("a person's: %s", text)
+	}
+	if res, text := call(t, c, "schedule_maintenance", map[string]any{"end": ws[0].ID, "id": ws[0].ID}); !res.IsError {
+		t.Errorf("end and id at once: %s", text)
+	}
+	if res, text := call(t, c, "schedule_maintenance", map[string]any{"end": ws[0].ID}); res.IsError || !strings.Contains(text, `"ended":`) {
+		t.Errorf("end: %s", text)
 	}
 }
 

@@ -14,14 +14,15 @@ import (
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
-// Scheduled jobs: a person's command on machines, run on a schedule (a cron expression in a time zone,
-// or every so many minutes) as a job of its own each time, always as the person who made it and only as
-// far as they may still reach the machines, checked afresh at each run. The schedule keeps the history
-// of its runs; each run is a normal job, with each machine's run a recorded session.
+// Saved jobs: a person's command on machines, kept under a name and run by hand or on a schedule (a cron
+// expression in a time zone, or every so many minutes), as a job of its own each time, always as the
+// person who made it and only as far as they may still reach the machines, checked afresh at each run.
+// The saved job keeps the history of its runs; each run is a normal job, with each machine's run a
+// recorded session.
 
 var bucketJobSchedules = []byte("job_schedules")
 
-// MaxScheduleRuns is how many runs a schedule keeps in its history; the jobs themselves are kept as
+// MaxScheduleRuns is how many runs a saved job keeps in its history; the jobs themselves are kept as
 // long as jobs are.
 const MaxScheduleRuns = 50
 
@@ -32,7 +33,7 @@ const (
 	RunSkipped = "skipped" // the run before was still going
 )
 
-// ScheduleRun is one time a schedule came due.
+// ScheduleRun is one time a saved job came due, or was run by hand.
 type ScheduleRun struct {
 	At    time.Time `json:"at"`
 	Job   string    `json:"job,omitempty"`
@@ -40,9 +41,10 @@ type ScheduleRun struct {
 	Error string    `json:"error,omitempty"`
 }
 
-// JobSchedule is a command run on machines on a schedule: Cron (five fields in TimeZone, UTC when none)
-// or Every (minutes). Creator is the principal that made it (user:NAME) and runs it; Next is its next
-// run while it is enabled.
+// JobSchedule is a saved job: a command run on machines, on a schedule given as Cron (five fields in
+// TimeZone, UTC when none) or Every (minutes), or only by hand when it has neither. Creator is the
+// principal that made it (user:NAME) and runs it; Enabled is whether its schedule starts it, and Next its
+// next run while it does.
 type JobSchedule struct {
 	ID          string        `json:"id"`
 	Name        string        `json:"name"`
@@ -66,8 +68,8 @@ type JobSchedule struct {
 	UpdatedBy   string        `json:"updated_by,omitempty"`
 }
 
-// ErrBadSchedule is a schedule that cannot be kept.
-var ErrBadSchedule = errors.New("invalid schedule")
+// ErrBadSchedule is a saved job that cannot be kept.
+var ErrBadSchedule = errors.New("invalid job")
 
 func (j JobSchedule) location() (*time.Location, error) {
 	if j.TimeZone == "" {
@@ -76,17 +78,17 @@ func (j JobSchedule) location() (*time.Location, error) {
 	return time.LoadLocation(j.TimeZone)
 }
 
-// CheckSchedule says what is wrong with a schedule's own fields, if anything.
+// CheckSchedule says what is wrong with a saved job's own fields, if anything.
 func CheckSchedule(j JobSchedule) error {
 	switch {
 	case strings.TrimSpace(j.Name) == "" || utf8.RuneCountInString(j.Name) > 100 || strings.ContainsAny(j.Name, "\r\n"):
-		return fmt.Errorf("%w: a schedule's name is 1 to 100 characters on one line", ErrBadSchedule)
+		return fmt.Errorf("%w: a job's name is 1 to 100 characters on one line", ErrBadSchedule)
 	case strings.TrimSpace(j.Command) == "" || len(j.Command) > 16<<10:
 		return fmt.Errorf("%w: command is 1 byte to 16 KiB", ErrBadSchedule)
 	case len(j.Machines)+len(j.Groups) == 0:
 		return fmt.Errorf("%w: name the machines, or machine groups", ErrBadSchedule)
-	case (j.Cron == "") == (j.Every == 0):
-		return fmt.Errorf("%w: give cron (five fields) or every (minutes), one of them", ErrBadSchedule)
+	case j.Cron != "" && j.Every != 0:
+		return fmt.Errorf("%w: give cron (five fields) or every (minutes), not both; neither for a job run by hand", ErrBadSchedule)
 	case j.Every != 0 && (j.Every < 1 || j.Every > 7*24*60):
 		return fmt.Errorf("%w: every is 1 to 10080 minutes", ErrBadSchedule)
 	case j.Timeout < 0 || j.Timeout > 600:
@@ -103,9 +105,16 @@ func CheckSchedule(j JobSchedule) error {
 	return nil
 }
 
+// Scheduled reports whether the job has a schedule; one without is run by hand.
+func (j JobSchedule) Scheduled() bool { return j.Cron != "" || j.Every != 0 }
+
 // NextRun is the first run after after: the next minute the cron expression matches in the schedule's
-// time zone (within a year), or after plus Every minutes. Zero when there is none.
+// time zone (within a year), or after plus Every minutes. Zero when there is none, as for a job run by
+// hand.
 func (j JobSchedule) NextRun(after time.Time) time.Time {
+	if !j.Scheduled() {
+		return time.Time{}
+	}
 	if j.Every > 0 {
 		return after.Add(time.Duration(j.Every) * time.Minute).Truncate(time.Second)
 	}
@@ -145,7 +154,7 @@ func putSchedule(tx kv.Tx, j JobSchedule) error {
 	return tx.Put(bucketJobSchedules, []byte(j.ID), b)
 }
 
-// JobSchedules lists the schedules, by name.
+// JobSchedules lists the saved jobs, by name.
 func (s *Store) JobSchedules() []JobSchedule {
 	var out []JobSchedule
 	_ = s.db.View(func(tx kv.Tx) error {
@@ -162,7 +171,7 @@ func (s *Store) JobSchedules() []JobSchedule {
 	return out
 }
 
-// JobSchedule returns the schedule with id.
+// JobSchedule returns the saved job with id.
 func (s *Store) JobSchedule(id string) (JobSchedule, bool) {
 	var j JobSchedule
 	ok := false
@@ -173,11 +182,11 @@ func (s *Store) JobSchedule(id string) (JobSchedule, bool) {
 	return j, ok
 }
 
-// ScheduleCheck decides, in the same transaction, whether a schedule may change from before (nil: a new
+// ScheduleCheck decides, in the same transaction, whether a saved job may change from before (nil: a new
 // one) to after (nil: removed).
 type ScheduleCheck func(before, after *JobSchedule) error
 
-// SaveJobSchedule adds a schedule (no ID) or replaces one at version ifVersion (0: whatever it is), with
+// SaveJobSchedule adds a saved job (no ID) or replaces one at version ifVersion (0: whatever it is), with
 // its next run worked out afresh; the change and its audit entry are one write. The history of runs and
 // who made it are kept.
 func (s *Store) SaveJobSchedule(j JobSchedule, ifVersion int64, actor, via string, check ScheduleCheck) (before *JobSchedule, after JobSchedule, err error) {
@@ -194,7 +203,7 @@ func (s *Store) SaveJobSchedule(j JobSchedule, ifVersion int64, actor, via strin
 		} else {
 			old, ok := getSchedule(tx, j.ID)
 			if !ok {
-				return fmt.Errorf("%w: no schedule %q", ErrNotFound, j.ID)
+				return fmt.Errorf("%w: no saved job %q", ErrNotFound, j.ID)
 			}
 			if ifVersion != 0 && ifVersion != old.Version {
 				return ErrConflict
@@ -222,13 +231,13 @@ func (s *Store) SaveJobSchedule(j JobSchedule, ifVersion int64, actor, via strin
 	return before, after, err
 }
 
-// DeleteJobSchedule removes a schedule; its jobs stay on record.
+// DeleteJobSchedule removes a saved job; its runs stay on record.
 func (s *Store) DeleteJobSchedule(id, actor, via string, check ScheduleCheck) (JobSchedule, error) {
 	var old JobSchedule
 	err := s.db.Update(func(tx kv.Tx) error {
 		var ok bool
 		if old, ok = getSchedule(tx, id); !ok {
-			return fmt.Errorf("%w: no schedule %q", ErrNotFound, id)
+			return fmt.Errorf("%w: no saved job %q", ErrNotFound, id)
 		}
 		if check != nil {
 			if err := check(&old, nil); err != nil {
@@ -244,7 +253,7 @@ func (s *Store) DeleteJobSchedule(id, actor, via string, check ScheduleCheck) (J
 	return old, nil
 }
 
-// DueSchedules lists the enabled schedules whose next run is at or before now.
+// DueSchedules lists the enabled jobs whose next run is at or before now.
 func (s *Store) DueSchedules(now time.Time) []JobSchedule {
 	var out []JobSchedule
 	for _, j := range s.JobSchedules() {
@@ -255,31 +264,47 @@ func (s *Store) DueSchedules(now time.Time) []JobSchedule {
 	return out
 }
 
-// RecordScheduleRun keeps a run in the schedule's history and moves its next run on from now, when the
-// schedule still exists at version (a schedule changed meanwhile has worked out its own next run).
-func (s *Store) RecordScheduleRun(id string, version int64, run ScheduleRun, now time.Time) (JobSchedule, error) {
+// TakeScheduleRun takes the run that j, as read, is due for, before it starts: its next run moves on from
+// now, and only whoever moved it starts it. So no run starts twice, whether two instances saw it due or
+// Beacon stopped in the middle. It reports false when the run was taken already, or the job was changed or
+// removed meanwhile.
+func (s *Store) TakeScheduleRun(j JobSchedule, now time.Time) (bool, error) {
+	taken := false
+	err := s.db.Update(func(tx kv.Tx) error {
+		cur, ok := getSchedule(tx, j.ID)
+		if taken = ok && cur.Enabled && cur.Version == j.Version && cur.Next.Equal(j.Next); !taken {
+			return nil
+		}
+		cur.Next = cur.NextRun(now)
+		return putSchedule(tx, cur)
+	})
+	return taken && err == nil, err
+}
+
+// RecordScheduleRun keeps a run in the saved job's history.
+func (s *Store) RecordScheduleRun(id string, run ScheduleRun) (JobSchedule, error) {
 	var j JobSchedule
 	err := s.db.Update(func(tx kv.Tx) error {
 		var ok bool
 		if j, ok = getSchedule(tx, id); !ok {
-			return fmt.Errorf("%w: no schedule %q", ErrNotFound, id)
+			return fmt.Errorf("%w: no saved job %q", ErrNotFound, id)
 		}
 		j.Runs = append([]ScheduleRun{run}, j.Runs...)
 		if len(j.Runs) > MaxScheduleRuns {
 			j.Runs = j.Runs[:MaxScheduleRuns]
-		}
-		if j.Version == version && j.Enabled {
-			j.Next = j.NextRun(now)
 		}
 		return putSchedule(tx, j)
 	})
 	return j, err
 }
 
-// scheduleSummary says a schedule in a line, for the audit log.
+// scheduleSummary says a saved job in a line, for the audit log.
 func scheduleSummary(j JobSchedule) string {
-	when := "every " + fmt.Sprint(j.Every) + " minutes"
-	if j.Cron != "" {
+	when := "by hand"
+	switch {
+	case j.Every != 0:
+		when = "every " + fmt.Sprint(j.Every) + " minutes"
+	case j.Cron != "":
 		zone := j.TimeZone
 		if zone == "" {
 			zone = "UTC"

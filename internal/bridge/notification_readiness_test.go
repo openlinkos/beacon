@@ -23,7 +23,7 @@ func TestDeliveryReadinessMatchesPersistedDestination(t *testing.T) {
 	deps.Config = &oldConfig
 	oldBridge := New(deps)
 	g := store.Group{ID: GroupID("delivery readiness"), Severity: "critical", Status: "firing", StartsAt: e.now}
-	oldBridge.recordNotification(&g, channel, nil)
+	oldBridge.noteTry(&g, channel, oldBridge.deliveryRoutes[channel], nil)
 	if err := deps.Store.PutGroup(g); err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestDeliveryReadinessMatchesPersistedDestination(t *testing.T) {
 		t.Fatalf("the former destination's acceptance was promoted to current: %+v", a)
 	}
 	e.now = e.now.Add(2 * time.Second)
-	newBridge.recordNotification(&g, channel, errors.New("fixture rejected delivery"))
+	newBridge.noteTry(&g, channel, newBridge.deliveryRoutes[channel], errors.New("fixture rejected delivery"))
 	if err := deps.Store.PutGroup(g); err != nil {
 		t.Fatal(err)
 	}

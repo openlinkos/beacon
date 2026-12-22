@@ -1,6 +1,3 @@
-{{define "content"}}<div class="ol-empty">
-  <span class="ol-empty-icon">{{icon "circle-alert"}}</span>
-  <p class="ol-empty-title">{{.Heading}}</p>
-  <p class="ol-empty-text">{{.Text}}</p>
-  <a class="ol-btn ol-btn-secondary" href="{{.BackHref}}">{{icon "layout-dashboard"}}{{.Back}}</a>
-</div>{{end}}
+{{define "content"}}<h1 class="ol-auth-title">{{.Heading}}</h1>
+      <p class="bc-message">{{.Text}}</p>
+      <a class="ol-btn ol-btn-secondary ol-btn-lg" href="{{.BackHref}}">{{.Back}}</a>{{end}}

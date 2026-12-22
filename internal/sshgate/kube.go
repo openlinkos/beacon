@@ -81,6 +81,7 @@ type KubeTarget struct {
 	Kind, Command                      string
 	TTY                                bool
 	Cols, Rows                         int
+	Beacon                             bool // Beacon's own command, for one of its pages: listing or copying a pod's files
 }
 
 // where is the target as the record's account names it: namespace/pod, and /container when named.
@@ -116,7 +117,13 @@ func (g *Gate) OpenKubeSession(who Actor, t KubeTarget, terminate func()) (*Kube
 	now := g.now()
 	s := &session{g: g, who: who, cols: t.Cols, rows: t.Rows, pty: t.TTY, rec: store.SessionRecord{ID: newID(now), Agent: who.Name,
 		Principal: who.Key, Credential: who.Cred, Via: who.Via, Machine: store.ClusterTarget(t.Cluster), Account: t.where(),
-		Cluster: t.Cluster, Namespace: t.Namespace, Pod: t.Pod, Container: t.Container, Started: now.UTC(), Run: who.Run, Reason: who.Reason}}
+		Cluster: t.Cluster, Namespace: t.Namespace, Pod: t.Pod, Container: t.Container, Started: now.UTC(), Run: who.Run, Reason: who.Reason, Address: who.Address}}
+	if t.Kind == KindKubeExec && t.Command != "" {
+		s.recordAs = KindKubeExec
+		if t.Beacon {
+			s.recordAs = store.KindBeacon
+		}
+	}
 	s.terminate = terminate
 	s.stop = func(error) { terminate() }
 	if err := s.start(t.Kind, t.Command); err != nil {
@@ -128,7 +135,8 @@ func (g *Gate) OpenKubeSession(who Actor, t KubeTarget, terminate func()) (*Kube
 // ID is the session's id.
 func (k *KubeSession) ID() string { return k.s.rec.ID }
 
-// Input records what is sent to the pod (stdin) and reports whether it may pass: not once the
+// Input takes what is sent to the pod, recorded when it is a command's stdin rather than typed into a
+// terminal, and reports whether it may pass: not once the
 // recording takes no more, which closes the session.
 func (k *KubeSession) Input(p []byte) bool { return k.s.input(p) }
 
@@ -140,12 +148,7 @@ func (k *KubeSession) Output(p []byte, stderr bool) bool {
 
 // Resize records the terminal's new size and reports whether it may pass.
 func (k *KubeSession) Resize(cols, rows int) bool {
-	cast, _, _ := k.s.parts()
-	if cast.event("r", fmt.Sprintf("%dx%d", cols, rows)) {
-		return true
-	}
-	k.s.halt()
-	return false
+	return k.s.resize(cols, rows)
 }
 
 // Traffic counts what passed through a session recorded by its metadata (a port-forward): in to the
@@ -200,10 +203,11 @@ func (k *KubeSession) Stopped() string {
 // returns its record: the transcript beside the recording, the record, the audit log, the chat, and a
 // command record for an exec.
 func (k *KubeSession) Finish(exit *int) store.SessionRecord {
+	defer k.g.working()()
 	t := k.s.finish(exit, true)
 	rec := t.SessionRecord
-	if rec.Kind == KindKubeExec && rec.Command != "" {
-		k.g.recordCommand(k.s.who, rec, KindKubeExec, rec.Command, 0, exit, rec.Ended.Sub(rec.Started).Milliseconds())
+	if k.s.recordAs != "" {
+		k.g.recordCommand(k.s.who, rec, k.s.recordAs, rec.Command, 0, exit, rec.Ended.Sub(rec.Started).Milliseconds())
 	}
 	return rec
 }

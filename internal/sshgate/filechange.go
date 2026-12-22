@@ -255,6 +255,19 @@ func (p *patched) write(offset int64, data []byte) {
 	copy(p.buf[offset:], data)
 }
 
+// cut makes the file size bytes long: shorter, or longer with zeroes.
+func (p *patched) cut(size int64) {
+	switch {
+	case p.large:
+	case size > maxDiffFile:
+		p.large = true
+	case size <= int64(len(p.buf)):
+		p.buf = p.buf[:size]
+	default:
+		p.buf = append(p.buf, make([]byte, int(size)-len(p.buf))...)
+	}
+}
+
 func (p *patched) into(fc *fileChange) {
 	fc.afterKnown = true
 	if p.large {
@@ -265,10 +278,12 @@ func (p *patched) into(fc *fileChange) {
 }
 
 // streamed follows what is written to a file in order from its start, hashing it and keeping its first
-// maxDiffFile bytes; a write elsewhere makes what was written unknown.
+// maxDiffFile bytes; a write elsewhere makes what was written unknown, and so does a file left longer
+// than what was written (end).
 type streamed struct {
 	h     hash.Hash
 	next  int64
+	end   int64
 	kept  []byte
 	large bool
 	lost  bool
@@ -287,6 +302,7 @@ func (s *streamed) write(offset int64, data []byte) {
 	}
 	s.h.Write(data)
 	s.next += int64(len(data))
+	s.end = max(s.end, s.next)
 	if !s.large {
 		if len(s.kept)+len(data) > maxDiffFile {
 			s.large, s.kept = true, nil
@@ -296,10 +312,25 @@ func (s *streamed) write(offset int64, data []byte) {
 	}
 }
 
+// cut makes the file size bytes long. A client may say how long it will be before it writes it all.
+func (s *streamed) cut(size int64) {
+	switch {
+	case s.lost:
+	case size >= s.next:
+		s.end = size
+	case s.large: // what is left of it is not kept
+		s.lost = true
+	default:
+		s.kept, s.next, s.end = s.kept[:size], size, size
+		s.h = sha256.New()
+		s.h.Write(s.kept)
+	}
+}
+
 // into fills fc's after with what was streamed.
 func (s *streamed) into(fc *fileChange) {
 	fc.afterKnown = true
-	if s.lost {
+	if s.lost || s.end > s.next {
 		fc.afterUnknown = true
 		return
 	}

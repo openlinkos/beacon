@@ -4,22 +4,27 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
 // launcher starts an interactive shell for a session with a terminal. With bash, it marks the prompt,
-// the start of each command with the command line (from the history, which is why HISTCONTROL is
-// cleared) and its end with the exit status (OSC 133, as terminals' shell integration does), after
-// reading the login files as a login shell would; without bash, it starts the user's shell. It is run
-// by the user's login shell, so it is plain POSIX sh. The marks need PS0, from bash 4.4: an older bash
-// (bash 4.2 of RHEL 7, 3.2 of macOS) marks nothing, so that its typed lines are recorded as any other
-// shell's are, rather than a prompt with no command ever marked.
+// the start of each command with the command line (from the history, which is why HISTCONTROL and
+// HISTIGNORE are cleared) and its end with the exit status (OSC 133, as terminals' shell integration
+// does, each with aid=beacon, which tells it from the marks a shell prints of its own), after reading the
+// login files as a login shell would; without bash, it starts the user's shell. It is run by the user's
+// login shell, so it is plain POSIX sh. The marks need PS0, from bash 4.4: an older bash (bash 4.2 of
+// RHEL 7, 3.2 of macOS) marks nothing, so that its lines are read from the screen as any other shell's
+// are (screen.go), rather than a prompt with no command ever marked.
 const launcher = `if command -v bash >/dev/null 2>&1 && f=$(mktemp 2>/dev/null); then
 cat > "$f" <<'BEACON_RC'
 rm -f -- "$BEACON_RC"; unset BEACON_RC
@@ -29,11 +34,11 @@ elif [ -f ~/.bash_login ]; then . ~/.bash_login
 elif [ -f ~/.profile ]; then . ~/.profile
 fi
 if [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 4 ]; }; then
-HISTCONTROL=
-__beacon_prompt() { printf '\033]133;D;%s\007\033]133;A\007' "$?"; }
-__beacon_command() { local c; c=$(HISTTIMEFORMAT= builtin history 1); c=${c#*[0-9]  }; c=${c//$'\a'/}; c=${c//$'\e'/}; printf '\033]133;C;%s\007' "$c"; }
+HISTCONTROL= HISTIGNORE=
+__beacon_prompt() { printf '\033]133;D;%s;aid=beacon\007\033]133;A;aid=beacon\007' "$?"; }
+__beacon_command() { local c; c=$(HISTTIMEFORMAT= builtin history 1); c=${c#*[0-9]  }; c=${c//$'\a'/}; c=${c//$'\e'/}; printf '\033]133;C;aid=beacon;%s\007' "$c"; }
 PROMPT_COMMAND="__beacon_prompt${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
-PS1="$PS1"'\[\033]133;B\007\]'
+PS1="$PS1"'\[\033]133;B;aid=beacon\007\]'
 PS0='$(__beacon_command)'"${PS0:-}"
 fi
 BEACON_RC
@@ -55,10 +60,13 @@ type session struct {
 	stop      func(why error)
 	terminate func()
 	notify    func(msg string)
+	// recordAs is the kind of the command record of the one command the session runs: exec, job, beacon
+	// (Beacon's own, for one of its pages) or kube_exec; none for a shell, a copy and a file tool. Set
+	// before it starts.
+	recordAs string
 	// who is the actor whose session it is, for the command records of its shell.
 	who Actor
-	// typing passes one typist's input at a time to the line log, the recording and the machine, in
-	// that order: the session's own user's, and that of whoever joined it through a share (share.go).
+	// typing passes one typist's input at a time to the shell's log and the machine, in that order: the session's own user's, and that of whoever joined it through a share (share.go).
 	typing sync.Mutex
 	// peopleNote tells a frontend that shows the session (the console's terminal) who joined it through
 	// a share, whenever that changes; may be nil.
@@ -67,24 +75,22 @@ type session struct {
 	mu         sync.Mutex
 	started    bool
 	finished   bool
-	stopped    string // closed by Beacon, and why: store.StoppedRecordingLimit, StoppedRecordingFailed, StoppedTerminated
+	stopped    string // closed by Beacon, and why: store.StoppedRecordingLimit, StoppedRecordingFailed, StoppedUnread, StoppedTerminated, StoppedInterrupted
 	stoppedBy  string
 	stopReason string
 	cast       *recorder
 	shell      *shellLog
-	// write passes typed input to the machine once it takes it (nil before), and lineLog takes a
-	// terminal's lines as they are entered (nil without a shell on a terminal): typeIn uses both.
-	write   func([]byte) error
-	lineLog *lineLog
-	// hide tells what is typed at a Telnet device's password prompt, which is neither recorded nor
-	// screened, and writeHidden passes it to the device (telnet.go); both nil over SSH. lines has the
-	// transcript take each line entered as a command, for a shell that prints no marks (a Telnet
-	// device's); set before start.
+	sent       *sentLines // of a shell without a terminal
+	// commands writes the records of the shell's commands, one after another.
+	commands inOrder
+	// write passes typed input to the machine once it takes it (nil before): typeIn's.
+	write func([]byte) error
+	// hide tells what is typed at a Telnet device's password prompt, which the capture does not see, and
+	// writeHidden passes it to the device (telnet.go); both nil over SSH.
 	hide        *telnetSecrets
 	writeHidden func([]byte) error
-	lines       bool
 	// ran are the lines a command typed at a Telnet device's prompt, each with its output (telnet_run.go):
-	// the transcript's commands of a session without a shell.
+	// the transcript's commands of a session without a shell; and those sent to a shell without a terminal.
 	ran []Command
 	// typist is whose input the recording took last: none for the session's own user, else the name of
 	// a participant (share.go); joined lists who joined through a share, for the record.
@@ -104,7 +110,7 @@ type session struct {
 func (g *Gate) newSession(who Actor, m store.Machine, id string) *session {
 	return &session{g: g, who: who, rec: store.SessionRecord{ID: id, Agent: who.Name, Principal: who.Key, Credential: who.Cred,
 		Via: who.Via, Machine: m.Name, Account: m.User, MachineRegistration: m.Registration(), Critical: m.Critical, Gateway: m.Gateway,
-		Protocol: m.Protocol, Started: g.now().UTC(), Run: who.Run, Reason: who.Reason}}
+		Protocol: m.Protocol, Started: g.now().UTC(), Run: who.Run, Reason: who.Reason, Address: who.Address}}
 }
 
 // setRun names the agent run the session is for and why (an ssh client's BEACON_RUN and BEACON_REASON),
@@ -182,7 +188,7 @@ func (s *session) start(kind, command string) error {
 	if metadataOnlyRecording(kind) {
 		rec.RecordingState = store.EvidenceMetadataOnly
 	}
-	if commandKind(kind) || (kind == "shell" && pty) || kind == KindDatabase {
+	if commandKind(kind) || kind == "shell" || kind == KindDatabase {
 		rec.TranscriptState = store.EvidenceCapturing
 	}
 
@@ -215,30 +221,142 @@ func (s *session) start(kind, command string) error {
 		s.abandonEvidence(w)
 		return s.startError("write recording header", err)
 	}
+	if !s.g.filing.begin(rec.ID) { // Beacon is stopping: its record could not be finished
+		s.abandonEvidence(w)
+		return ErrEvidenceUnavailable
+	}
 	if err := s.g.d.Store.PutSession(rec); err != nil {
+		s.g.filing.end(rec.ID)
 		s.abandonEvidence(w)
 		return s.startError("store initial session record", err)
 	}
 	s.rec, s.cast, s.started = rec, cast, true
-	if kind == "shell" && pty {
-		s.shell = &shellLog{rec: s.cast, now: s.g.now, byLine: s.lines}
+	if pty && (kind == "shell" || commandKind(kind)) {
+		s.shell = newShellLog(s.cast, s.g.now, cols, rows)
+		if kind != "shell" && !aShell(command) {
+			s.shell.base = command
+		}
 		s.watchShell()
+	} else if kind == "shell" {
+		s.sent = &sentLines{}
 	}
 	s.g.goLive(s, cast)
 	return nil
 }
 
-// watchShell has the shell's commands, as its integration reports them, recorded as they end. A command
-// someone entered through a share has a record of theirs. s.mu is held.
+// watchShell has the commands of the session's terminal recorded as they end. A command someone entered
+// through a share has a record of theirs. s.mu is held.
 func (s *session) watchShell() {
-	g, who := s.g, s.who
+	g, who, rec := s.g, s.who, s.rec
 	s.shell.ended = func(c Command) {
-		rec := s.rec    // mu is not held here: the shell's lock is
-		if c.By != "" { // someone who joined through a share: not the session's run
-			rec.Agent, rec.Principal, rec.Run, rec.Reason = c.By, c.byKey, "", ""
-		}
-		go g.recordCommand(who, rec, "shell", c.Command, c.Offset, c.Exit, c.Ms)
+		s.commands.do(func() { g.writeCommand(who, enteredBy(rec, c), lineRecord(c)) })
 	}
+	s.shell.fault = func(v any, stack []byte) {
+		g.d.Log.Error("a terminal's commands could not be followed; its session goes on", "session", rec.ID, "fault", v, "stack", string(stack))
+	}
+}
+
+// enteredBy is the session's record as whoever entered c has it: someone who joined through a share is
+// not the session's run.
+func enteredBy(rec store.SessionRecord, c Command) store.SessionRecord {
+	if c.By != "" {
+		rec.Agent, rec.Principal, rec.Run, rec.Reason = c.By, c.byKey, "", ""
+	}
+	return rec
+}
+
+// lineRecord is the record of a line entered in a terminal.
+func lineRecord(c Command) store.CommandRecord {
+	return store.CommandRecord{Kind: "shell", Command: c.Command, Within: c.Within, Time: c.Started.UTC(), Offset: c.Offset, Exit: c.Exit, Ms: c.Ms}
+}
+
+// inOrder runs what it is given one after another, beside whoever gives it.
+type inOrder struct {
+	mu   sync.Mutex
+	todo []func()
+	busy bool
+	wg   sync.WaitGroup
+}
+
+func (q *inOrder) do(f func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.todo = append(q.todo, f)
+	if !q.busy {
+		q.busy = true
+		q.wg.Go(q.run)
+	}
+}
+
+func (q *inOrder) run() {
+	for {
+		q.mu.Lock()
+		if len(q.todo) == 0 {
+			q.busy = false
+			q.mu.Unlock()
+			return
+		}
+		f := q.todo[0]
+		q.todo = q.todo[1:]
+		q.mu.Unlock()
+		f()
+	}
+}
+
+// wait returns once all of it has run.
+func (q *inOrder) wait() { q.wg.Wait() }
+
+// runningCommands are the commands running now in the sessions open on the channel, as their records will
+// have them once they end: without a sequence number, an exit status or a duration, newest first.
+func (g *Gate) runningCommands() []store.CommandRecord {
+	g.live.mu.Lock()
+	open := slices.Collect(maps.Values(g.live.by))
+	g.live.mu.Unlock()
+	var out []store.CommandRecord
+	for _, ls := range open {
+		if ls.session != nil {
+			out = append(out, ls.session.running()...)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b store.CommandRecord) int { return b.Time.Compare(a.Time) })
+	return out
+}
+
+// running are the session's commands running now: its own, and those entered in its terminal.
+func (s *session) running() []store.CommandRecord {
+	s.mu.Lock()
+	rec, who, shell := s.rec, s.who, s.shell
+	done := s.finished
+	s.mu.Unlock()
+	if done {
+		return nil
+	}
+	var out []store.CommandRecord
+	if s.recordAs != "" {
+		out = append(out, commandRecord(who, rec, store.CommandRecord{Kind: s.recordAs, Command: rec.Command, Time: rec.Started}))
+	}
+	if shell != nil {
+		for _, c := range shell.running() {
+			r := lineRecord(c)
+			r.Ms = 0
+			out = append(out, commandRecord(who, enteredBy(rec, c), r))
+		}
+	}
+	return out
+}
+
+// resize takes the terminal's new size: recorded, then given to the screen its lines are read from. It
+// reports false once the session takes no more, which ends it.
+func (s *session) resize(cols, rows int) bool {
+	cast, shell, _ := s.parts()
+	if !cast.event("r", fmt.Sprintf("%dx%d", cols, rows)) {
+		s.halt()
+		return false
+	}
+	if shell != nil && cols > 0 && rows > 0 {
+		shell.resize(cols, rows)
+	}
+	return true
 }
 
 func metadataOnlyRecording(kind string) bool {
@@ -271,7 +389,8 @@ func (s *session) parts() (*recorder, *shellLog, string) {
 
 // input takes what the agent sends: typed into a terminal, or a command's stdin. It reports whether p may
 // pass to the machine: not once the recording is full or cannot be written, which closes the session, so
-// that nothing reaches the machine unrecorded.
+// that nothing happens on the machine unrecorded. A command's stdin is recorded; what is typed into a
+// terminal is not, since only the screen tells what of it may be seen: a password was typed too.
 func (s *session) input(p []byte) bool { return s.inputBy(nil, p) }
 
 // inputBy is input typed by by: the session's own user when nil, else a participant of a share. When the
@@ -298,13 +417,20 @@ func (s *session) inputBy(by *Actor, p []byte) bool {
 			s.typist = name
 		}
 	}
-	ok = ok && s.cast.event("i", string(p))
+	if s.pty {
+		ok = ok && s.cast.takes()
+	} else {
+		ok = ok && s.cast.pass(streamIn, p)
+	}
 	if ok {
 		s.in.Add(int64(len(p)))
 		if s.shell != nil {
 			s.shell.inputBy(p, by)
-		} else if commandKind(s.rec.Kind) { // the transcript keeps a command's stdin
+		} else if commandKind(s.rec.Kind) || s.sent != nil { // the transcript keeps a command's stdin; a terminal shows what of it may be seen
 			s.keep(&s.stdin, p)
+		}
+		if s.sent != nil {
+			s.sentCommands(s.sent.take(p))
 		}
 	}
 	s.mu.Unlock()
@@ -312,6 +438,21 @@ func (s *session) inputBy(by *Actor, p []byte) bool {
 		s.halt()
 	}
 	return ok
+}
+
+// sentCommands puts the commands sent to a shell without a terminal on record as they come. When each ran,
+// and what came of it, nothing says. s.mu is held.
+func (s *session) sentCommands(lines []string) {
+	g, who, rec := s.g, s.who, s.rec
+	for _, line := range lines {
+		c := Command{Command: line, Started: g.now(), Offset: s.cast.offset()}
+		if len(s.ran) < maxCommands {
+			s.ran = append(s.ran, c)
+		} else {
+			s.cut = true
+		}
+		s.commands.do(func() { g.writeCommand(who, rec, lineRecord(c)) })
+	}
 }
 
 // typistName is the name a typist goes by in the recording: none for the session's own user.
@@ -330,15 +471,14 @@ type typist struct {
 }
 
 // typeIn passes what was typed into the session's terminal to the machine, by its own user (by nil) or
-// by a participant: its lines logged, recorded, then written. What is typed at a Telnet device's
-// password prompt (hide) is written without being logged or recorded: the recording says only that input was hidden. One typist's input goes through at a
-// time, in order. It reports false once the session takes no more: its recording failed, or the
-// machine's side of it closed.
+// by a participant: seen by the capture, then written. What is typed at a Telnet device's password prompt
+// (hide) is written without. One typist's input goes through at a time, in order. It reports false once the
+// session takes no more: its recording failed, or the machine's side of it closed.
 func (s *session) typeIn(by *typist, p []byte) bool {
 	s.typing.Lock()
 	defer s.typing.Unlock()
 	s.mu.Lock()
-	lines, write, hide, writeHidden := s.lineLog, s.write, s.hide, s.writeHidden
+	write, hide, writeHidden := s.write, s.hide, s.writeHidden
 	s.mu.Unlock()
 	if write == nil { // the machine takes no input yet
 		return true
@@ -348,21 +488,18 @@ func (s *session) typeIn(by *typist, p []byte) bool {
 		who = &by.who
 	}
 	for len(p) > 0 {
-		part, hidden, first := p, false, false
+		part, hidden := p, false
 		if hide != nil { // a line at a time, each hidden or not
 			var n int
-			n, hidden, first = hide.next(p)
+			n, hidden = hide.next(p)
 			part = p[:n]
 		}
 		p = p[len(part):]
 		if hidden {
-			if !s.hiddenInput(who, len(part), first) || writeHidden(part) != nil {
+			if !s.hiddenInput(len(part)) || writeHidden(part) != nil {
 				return false
 			}
 			continue
-		}
-		if lines != nil {
-			lines.takeAs(by, part)
 		}
 		if !s.inputBy(who, part) || write(part) != nil {
 			return false
@@ -371,25 +508,15 @@ func (s *session) typeIn(by *typist, p []byte) bool {
 	return true
 }
 
-// hiddenInput counts n bytes typed at a password prompt by by (the session's own user when nil), which
-// are not recorded: the recording has a marker instead, at the start of each hidden line (first). It
-// reports false once the session takes no more.
-func (s *session) hiddenInput(by *Actor, n int, first bool) bool {
+// hiddenInput counts n bytes typed at a password prompt, which the capture does not see. It reports false
+// once the session takes no more.
+func (s *session) hiddenInput(n int) bool {
 	s.mu.Lock()
-	if s.finished {
-		s.mu.Unlock()
-		return false
-	}
-	ok := true
-	if first {
-		label := typistName(by)
-		if label == "" {
-			label = s.rec.Agent
-		}
-		ok = s.cast.event("m", "beacon: "+label+" typed at a password prompt; not recorded")
-	}
+	ok := !s.finished
 	if ok {
-		s.in.Add(int64(n))
+		if ok = s.cast.takes(); ok {
+			s.in.Add(int64(n))
+		}
 	}
 	s.mu.Unlock()
 	if !ok {
@@ -398,11 +525,10 @@ func (s *session) hiddenInput(by *Actor, n int, first bool) bool {
 	return ok
 }
 
-// takeInput lets typeIn write to the machine with w, a terminal's lines taken by lines (nil: none).
-func (s *session) takeInput(w io.Writer, lines *lineLog) {
+// takeInput lets typeIn write to the machine with w.
+func (s *session) takeInput(w io.Writer) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.lineLog = lines
 	s.write = func(p []byte) error {
 		_, err := w.Write(p)
 		return err
@@ -436,22 +562,28 @@ func (s *session) output(p []byte, stderr bool) ([]byte, bool) {
 		s.out.Add(int64(len(p)))
 		return p, true
 	}
-	if !cast.event("o", string(p)) {
+	stream, b := streamOut, &s.stdout
+	if stderr {
+		stream, b = streamErr, &s.stderr
+	}
+	if !cast.pass(stream, p) {
 		s.halt()
 		return nil, false
 	}
 	s.out.Add(int64(len(p)))
+	shown := p
 	if shell != nil && !stderr {
-		return shell.output(p), true
+		if shown = shell.output(p); kind == "shell" {
+			return shown, true
+		}
 	}
 	s.mu.Lock()
-	b := &s.stdout
-	if stderr {
-		b = &s.stderr
-	}
 	s.keep(b, p)
+	if s.sent != nil {
+		s.sent.said(p, stderr)
+	}
 	s.mu.Unlock()
-	return p, true
+	return shown, true
 }
 
 // errUnrecorded stops a copy whose next bytes were not recorded; the session says why (stopped).
@@ -529,6 +661,9 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 		return Transcript{}
 	}
 	s.finished = true
+	if s.sent != nil {
+		s.sentCommands(s.sent.end())
+	}
 	rec, cast, shell, cut, ran := s.rec, s.cast, s.shell, s.cut, s.ran
 	raw, stderr, stdin := s.stdout.String(), s.stderr.String(), s.stdin.String()
 	rec.Stopped, rec.StoppedBy, rec.StopReason = s.stopped, s.stoppedBy, s.stopReason
@@ -542,41 +677,53 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 	}
 	s.mu.Unlock()
 	defer s.g.endLive(rec.ID)
+	defer s.g.filing.end(rec.ID)
 
 	rec.Exit = exit
 	rec.BytesIn, rec.BytesOut = s.in.Load(), s.out.Load()
 	if exit != nil && rec.RecordingState != store.EvidenceMetadataOnly {
 		cast.final("x", fmt.Sprint(*exit))
 	}
-	if err := cast.close(); err != nil {
+	err := cast.close()
+	ended := err != nil || cast.truncated() // before the session did
+	switch {
+	case err != nil && (!cast.kept || rec.RecordingState == store.EvidenceMetadataOnly):
 		rec.RecordingState = store.EvidenceUnavailable
 		s.g.d.Log.Error("SSH recording could not be sealed", "session", rec.ID, "err", err)
-	} else if rec.RecordingState != store.EvidenceMetadataOnly {
+	case rec.RecordingState == store.EvidenceMetadataOnly:
+	case ended:
+		rec.RecordingState = store.EvidenceTruncated
+	default:
 		rec.RecordingState = store.EvidenceComplete
-		if cast.truncated() {
-			rec.RecordingState = store.EvidenceTruncated
-		}
 	}
 
 	t := Transcript{textTruncated: cut}
 	if shell != nil {
-		t.Commands, t.textTruncated = shell.done()
+		var more bool
+		t.Commands, more = shell.done()
+		s.commands.wait()
+		t.textTruncated = cut || more
 		t.CommandsAdvisory = len(t.Commands) > 0
 		rec.Commands = len(t.Commands)
-		if len(t.Commands) == 0 {
+		if len(t.Commands) == 0 && rec.Kind == "shell" {
 			rec.TranscriptState = store.EvidenceMetadataOnly
 		}
-	} else if commandKind(rec.Kind) {
+	}
+	if commandKind(rec.Kind) || s.sent != nil {
 		t.raw = raw
 		t.Stdin, t.Stdout, t.Stderr = clean(stdin), clean(raw), clean(stderr)
-		t.Commands, rec.Commands = ran, len(ran)
+		if shell == nil {
+			s.commands.wait()
+			t.Commands, rec.Commands = ran, len(ran)
+			t.CommandsAdvisory = s.sent != nil && len(ran) > 0
+		}
 	} else if rec.Kind == KindDatabase { // its statements, each with what came of it
 		t.Commands, rec.Commands = ran, len(ran)
 		if rec.Database != nil {
 			rec.Commands = rec.Database.Statements
 		}
 	}
-	t.Truncated = t.textTruncated || cast.truncated()
+	t.Truncated = t.textTruncated || ended
 	if rec.TranscriptState != store.EvidenceMetadataOnly {
 		rec.TranscriptState = store.EvidenceComplete
 		if t.textTruncated {
@@ -595,16 +742,7 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 	if err := s.g.d.Store.PutSession(rec); err != nil {
 		s.g.d.Log.Error("session record was not stored", "session", rec.ID, "err", err)
 	}
-	action := "ssh_" + rec.Kind
-	if rec.Cluster != "" { // in a pod: kube_exec, kube_attach or kube_port_forward
-		action = rec.Kind
-	}
-	if rec.Protocol == store.ProtocolTelnet {
-		action = "telnet_" + rec.Kind
-	}
-	if _, ok := store.TargetDatabase(rec.Machine); ok {
-		action = "database_session"
-	}
+	action := sessionAction(rec)
 	if !reachedTarget {
 		action += "_refused"
 	}
@@ -618,6 +756,88 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 		s.g.echo.add(rec)
 	}
 	return t
+}
+
+// maxCommand is how many characters of a command its record keeps.
+const maxCommand = 4000
+
+// commandText is a command as its record keeps it: its new lines and its spaces are its own (a pasted
+// block, a heredoc), without the line break that ended it. Of one longer than maxCommand it has the
+// beginning and the end: what a command does can stand after anything.
+func commandText(s string) string {
+	s = strings.TrimRight(s, "\r\n")
+	if len(s) <= maxCommand || utf8.RuneCountInString(s) <= maxCommand {
+		return s
+	}
+	return shortened(s, maxCommand/2, maxCommand/2-50)
+}
+
+// leftRe is what stands in the place of what is left out of a text.
+var leftRe = regexp.MustCompile(` … \[(\d+) characters left out\] … `)
+
+// shortened is s with head characters of its beginning and tail of its end, saying how many are left out,
+// those left out of it before among them.
+func shortened(s string, head, tail int) string {
+	r := []rune(s)
+	if len(r) <= head+tail {
+		return s
+	}
+	mid := string(r[head : len(r)-tail])
+	return fmt.Sprintf("%s … [%d characters left out] … %s", string(r[:head]), utf8.RuneCountInString(leftRe.ReplaceAllString(mid, ""))+leftOut(mid), string(r[len(r)-tail:]))
+}
+
+// leftOut is how many characters s says are left out of it.
+func leftOut(s string) (n int) {
+	for _, m := range leftRe.FindAllStringSubmatch(s, -1) {
+		k, _ := strconv.Atoi(m[1])
+		n += k
+	}
+	return n
+}
+
+// cutText is a text of any length: its beginning and its end, and how much there is between them.
+type cutText struct {
+	head, tail []byte
+	left       int // characters
+}
+
+// The bytes a cutText keeps of the beginning and of the end.
+const (
+	cutHead = maxMark
+	cutTail = 32 << 10
+)
+
+func (c *cutText) add(p []byte) {
+	n := 0
+	if len(c.tail) == 0 {
+		n = min(max(cutHead-len(c.head), 0), len(p))
+		c.head = append(c.head, p[:n]...)
+	}
+	c.tail = append(c.tail, p[n:]...)
+	if over := len(c.tail) - cutTail; over > 0 && len(c.tail) >= 2*cutTail {
+		c.drop(over)
+	}
+}
+
+func (c *cutText) drop(n int) {
+	for _, b := range c.tail[:n] {
+		if utf8.RuneStart(b) {
+			c.left++
+		}
+	}
+	c.tail = append(c.tail[:0], c.tail[n:]...)
+}
+
+func (c *cutText) empty() bool { return len(c.head)+len(c.tail) == 0 }
+
+func (c *cutText) String() string {
+	if over := len(c.tail) - cutTail; over > 0 {
+		c.drop(over)
+	}
+	if c.left == 0 {
+		return string(c.head) + string(c.tail)
+	}
+	return fmt.Sprintf("%s … [%d characters left out] … %s", strings.ToValidUTF8(string(c.head), ""), c.left, strings.ToValidUTF8(string(c.tail), ""))
 }
 
 func short(s string, n int) string {

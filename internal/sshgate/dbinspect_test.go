@@ -338,7 +338,8 @@ func TestForwardPostgresEncrypted(t *testing.T) {
 	}
 }
 
-// Garbage and huge messages stop the reading, never the forward: the bytes on both sides stay the same.
+// Garbage stops the reading, never the forward, and a huge statement neither, which is recorded cut: the
+// bytes on both sides stay the same.
 func TestForwardPostgresGarbageAndHuge(t *testing.T) {
 	e := setup(t)
 	reply := noise(300<<10, 4)
@@ -364,11 +365,12 @@ func TestForwardPostgresGarbageAndHuge(t *testing.T) {
 	})
 	huge.same(t, sent, got)
 	rec = e.forwardRecord(t, huge.port)
-	if d := rec.Database; d == nil || d.Unrecorded != store.UnrecordedTooLarge || d.Statements != 1 || d.Name != "app" {
+	if d := rec.Database; d == nil || d.Unrecorded != "" || d.Statements != 3 || d.Name != "app" {
 		t.Fatalf("huge: %+v", d)
 	}
-	if s := e.statements(t, rec.ID); len(s) != 1 || s[0].Command != "SELECT 'before'" {
-		t.Fatalf("statements around a huge one: %+v", s)
+	cut := fmt.Sprintf(" … [beacon: cut at 16 KiB of %d bytes]", len(big))
+	if s := e.statements(t, rec.ID); len(s) != 3 || s[0].Command != "SELECT 'before'" || s[1].Command != big[:maxStatement]+cut || s[2].Command != "SELECT 'after'" {
+		t.Fatalf("statements around a huge one: %.200v", s)
 	}
 
 	// a port that is not declared is relayed and not read at all
@@ -567,11 +569,13 @@ func TestForwardMySQLEncryptedGarbageAndHuge(t *testing.T) {
 	})
 	huge.same(t, sent, got)
 	rec := e.forwardRecord(t, huge.port)
-	if d := rec.Database; d == nil || d.Unrecorded != store.UnrecordedTooLarge || d.Statements != 2 {
+	if d := rec.Database; d == nil || d.Unrecorded != "" || d.Statements != 4 {
 		t.Fatalf("huge: %+v", d)
 	}
-	if s := e.statements(t, rec.ID); len(s) != 2 || s[1].Command != "SELECT 'between'" {
-		t.Fatalf("statements around a huge one: %+v", s)
+	cut := fmt.Sprintf(" … [beacon: cut at 16 KiB of %d bytes]", 2<<20+len("SELECT ''"))
+	if s := e.statements(t, rec.ID); len(s) != 4 || s[1].Command != "SELECT 'between'" || !strings.HasPrefix(s[2].Command, "SELECT 'yyy") ||
+		!strings.HasSuffix(s[2].Command, cut) || s[3].Command != "SELECT 'after'" {
+		t.Fatalf("statements around a huge one: %.200v", s)
 	}
 }
 

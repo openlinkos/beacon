@@ -55,6 +55,8 @@ func (s *Server) peopleError(w http.ResponseWriter, err error, notFound string) 
 		writeError(w, http.StatusConflict, "user.last_owner", err.Error())
 	case errors.Is(err, store.ErrExists):
 		writeError(w, http.StatusConflict, "key.exists", err.Error())
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "user.changed", "the account changed since it was read; read it again")
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, notFound, err.Error())
 	case errors.Is(err, store.ErrTwoFactorOff):
@@ -99,7 +101,7 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request, who bridge.Acto
 
 func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in bridge.UserChange
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !goodVersion(w, in.IfVersion) {
 		return
 	}
 	u, err := s.Bridge.UpdateUser(r.Context(), who, r.PathValue("name"), in)

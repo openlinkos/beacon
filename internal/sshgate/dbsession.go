@@ -38,6 +38,7 @@ type dbSession struct {
 	user, name string // the server's user Beacon signed in as, and the database on the server now
 	statements int
 	untrack    func()
+	ended      chan struct{} // closed as Beacon ends the session (until)
 }
 
 // dbStill is what keeps a connection to d as account open for who: the database is the one it was (its
@@ -65,14 +66,19 @@ func (g *Gate) openDBSession(who Actor, d store.Database, account, command strin
 	now := g.now()
 	s := &session{g: g, who: who, cols: 120, rows: 40, rec: store.SessionRecord{ID: newID(now), Agent: who.Name, Principal: who.Key,
 		Credential: who.Cred, Via: who.Via, Machine: store.DatabaseTarget(d.Name), Account: account, Critical: d.Critical, Gateway: d.Via,
-		Started: now.UTC(), Run: who.Run, Reason: who.Reason, Database: &store.ForwardDatabase{Kind: d.Engine}}}
-	s.terminate = terminate
-	s.stop = func(error) { terminate() }
+		Started: now.UTC(), Address: who.Address, Run: who.Run, Reason: who.Reason, Database: &store.ForwardDatabase{Kind: d.Engine}}}
+	ended := make(chan struct{})
+	end := sync.OnceFunc(func() { // neither side is waited for long from then on (until)
+		close(ended)
+		go terminate()
+	})
+	s.terminate = end
+	s.stop = func(error) { end() }
 	if err := s.start(KindDatabase, command); err != nil {
 		return nil, err
 	}
-	ds := &dbSession{g: g, s: s, d: d, account: account}
-	ds.untrack = g.TrackKube(terminate, who, g.dbStill(who, d, account))
+	ds := &dbSession{g: g, s: s, d: d, account: account, ended: ended}
+	ds.untrack = g.TrackKube(end, who, g.dbStill(who, d, account))
 	return ds, nil
 }
 
@@ -104,9 +110,11 @@ func crlf(s string) string {
 // could not be written).
 func (ds *dbSession) statement(f dbStatement, answer string) uint64 {
 	s := ds.s
-	text := sqlText(f.text)
+	text := ""
 	if ds.d.Engine == store.DatabaseRedis || ds.d.Engine == store.DatabaseMongoDB {
-		text = recordText(f.text) // a command as its reader wrote it, its secrets out already
+		text = recordTextOf(f.text, max(f.size, len(f.text)), f.size > 0) // a command as its reader wrote it, its secrets out already
+	} else {
+		text = sqlTextOf(f.text, f.size)
 	}
 	ds.mu.Lock()
 	user, database := ds.user, ds.name
@@ -124,7 +132,7 @@ func (ds *dbSession) statement(f dbStatement, answer string) uint64 {
 	if len(echo) > maxDBEcho {
 		echo = short(echo, maxDBEcho) + " … [beacon: the record keeps more]"
 	}
-	ok := cast.event("i", echo+"\n") && cast.event("o", crlf(ds.prompt(database)+echo+"\n"+answer+"\n"))
+	ok := cast.event("o", crlf(ds.prompt(database)+echo+"\n"+answer+"\n"))
 	if !ok {
 		s.halt()
 	}
@@ -151,6 +159,29 @@ func (ds *dbSession) statement(f dbStatement, answer string) uint64 {
 		return 0
 	}
 	return seq
+}
+
+// unread ends a session Beacon can read no further, for why (a store.Unrecorded* reason, which its record
+// says too): nothing runs on a connection signed in with a login Beacon keeps without a record.
+func (ds *dbSession) unread(why string) {
+	ds.g.d.Log.Warn("a database session could not be read further; closed", "session", ds.id(), "database", ds.d.Name, "why", why)
+	ds.halt(store.StoppedUnread, "beacon: what came next could not be read; Beacon closed the session")
+}
+
+// halt ends the session from Beacon's side: its record says why (a store.Stopped* value), and its recording
+// ends with note.
+func (ds *dbSession) halt(stopped, note string) {
+	s := ds.s
+	s.mu.Lock()
+	first := s.stopped == ""
+	if first {
+		s.stopped = stopped
+	}
+	s.mu.Unlock()
+	if cast, _, _ := s.parts(); first && cast != nil {
+		cast.final("m", note)
+	}
+	s.terminate()
 }
 
 // outcomeLine is what the recording and the transcript say of a statement the caller's own client sent:

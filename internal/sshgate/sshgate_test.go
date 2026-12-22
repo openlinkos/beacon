@@ -58,6 +58,7 @@ type target struct {
 	network         map[string]string  // addresses in the target's own network: where a forward to each goes (a gateway's private addresses)
 	prohibit        bool               // refuse every forward, as an sshd with AllowTcpForwarding no does
 	sftp            string             // the sftp-server it runs for the sftp subsystem; none: it has no SFTP server
+	refuse          string             // the command whose request it refuses, as an sshd that will not run it does
 	exitDelay       time.Duration      // how long a command's exit status follows the end of its output (sshd sends it soon after, or before)
 	forwardRequests atomic.Int64
 }
@@ -213,6 +214,13 @@ func (tg *target) serve(nc net.Conn) {
 				case "exec", "shell":
 					var p struct{ Command string }
 					_ = ssh.Unmarshal(r.Payload, &p)
+					tg.mu.Lock()
+					refused := tg.refuse != "" && p.Command == tg.refuse
+					tg.mu.Unlock()
+					if refused {
+						_ = r.Reply(false, nil)
+						continue
+					}
 					args := []string{"-c", p.Command}
 					if r.Type == "shell" {
 						args = []string{"-l"}
@@ -641,7 +649,7 @@ func TestShellTypeAhead(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(tr.Commands) < 2 || tr.Commands[0].Command != "echo one" || tr.Commands[1].Command != "ls /nope" ||
-		*tr.Commands[0].Exit != 0 || *tr.Commands[1].Exit == 0 {
+		tr.Commands[0].Exit == nil || *tr.Commands[0].Exit != 0 || tr.Commands[1].Exit == nil || *tr.Commands[1].Exit == 0 {
 		t.Errorf("commands %+v (agent saw %q)", tr.Commands, out.String())
 	}
 }
@@ -794,11 +802,11 @@ func TestAdd(t *testing.T) {
 	}
 }
 
-// input takes the bytes the session's own user typed.
-func (l *shellLog) input(p []byte) { l.inputBy(p, nil) }
+// typed takes the bytes the session's own user typed.
+func (l *shellLog) typed(s string) { l.inputBy([]byte(s), nil) }
 
 func TestShellLog(t *testing.T) {
-	l := &shellLog{now: time.Now}
+	l := newShellLog(nil, time.Now, 80, 24)
 	feed := func(s string) string {
 		var out []byte
 		for i := 0; i < len(s); i += 3 { // in pieces, to cut marks apart
@@ -806,20 +814,22 @@ func TestShellLog(t *testing.T) {
 		}
 		return string(out)
 	}
-	seen := feed("\x1b]133;D;0\a\x1b]133;A\a$ \x1b]133;B\a")
-	l.input([]byte("ls /x\n"))
-	seen += feed("ls /x\r\n\x1b]133;C\afile\r\n\x1b]133;D;2\a\x1b]133;A\a$ \x1b]133;B\a")
-	seen += feed("$ \x1b]133;B\a") // a prompt redrawn after a resize
-	l.input([]byte("ps"))          // typed ahead, or not at all: the shell names the command
-	seen += feed("\x1b]133;C;psql\apsql> ")
-	l.input([]byte("select 1;\n"))
-	seen += feed("1\r\n\x1b]133;D;0\a")
+	const prompt = "\x1b]133;A;aid=beacon\a$ \x1b]133;B;aid=beacon\a"
+	seen := feed("\x1b]133;D;0;aid=beacon\a" + prompt)
+	l.typed("ls /x\n")
+	seen += feed("ls /x\r\n\x1b]133;C;aid=beacon\afile\r\n\x1b]133;D;2;aid=beacon\a" + prompt)
+	seen += feed("\r$ \x1b]133;B;aid=beacon\a") // a prompt redrawn after a resize
+	l.typed("\x1b[A\n")                         // from the history: the shell names the command
+	seen += feed("psql\r\n\x1b]133;C;aid=beacon;psql\apsql> ")
+	l.typed("select 1;\n")
+	seen += feed("select 1;\r\n1\r\n\x1b]133;D;0;aid=beacon\a")
 	if strings.Contains(seen, "\x1b]133") {
 		t.Errorf("marks leaked: %q", seen)
 	}
 	cs, _ := l.done()
-	if len(cs) != 2 || cs[0].Command != "ls /x" || *cs[0].Exit != 2 || cs[0].Output != "file\n" ||
-		cs[1].Command != "psql" || len(cs[1].Inputs) != 1 || cs[1].Inputs[0] != "select 1;" {
+	if len(cs) != 3 || cs[0].Command != "ls /x" || *cs[0].Exit != 2 || cs[0].Output != "file\n" ||
+		cs[1].Command != "psql" || len(cs[1].Inputs) != 1 || cs[1].Inputs[0] != "select 1;" ||
+		cs[2].Command != "select 1;" || cs[2].Within != "psql" || cs[2].Output != "1" || cs[2].Exit != nil {
 		t.Errorf("commands %+v", cs)
 	}
 }

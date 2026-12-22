@@ -13,8 +13,9 @@ import (
 // encryption that the server answers with one byte: S or G, and the rest is encrypted; N, and the client
 // goes on in the clear. A client may also start TLS at once (PostgreSQL 17's direct TLS), or send a
 // cancel request, which carries no statement. After the startup message every message is a type byte
-// and a length: a simple query (Q) and a parse (P, with the statement of a prepared statement) are
-// statements; passwords (p), bound parameters (B), COPY data (d) and the rest are passed over unread.
+// and a length: a simple query (Q), a parse (P, with the statement of a prepared statement) and a
+// function call (F, which runs a function by its number) are statements; passwords (p), bound parameters
+// (B), COPY data (d) and the rest are passed over unread.
 
 const (
 	pgSSLRequest    = 80877103
@@ -38,6 +39,7 @@ type postgres struct {
 	in    unit   // the client's packet or message being read
 	typ   byte   // the type of the message whose body is being read; 0 while a header is
 	skip  int64  // bytes of a message passed over still to come
+	after int64  // those to pass over once what is kept of the message is read
 
 	// The server's messages, for a reader of the answers: the one being read, its type (0 while its
 	// header is), the bytes of it passed over still to come, and those to pass over once what is kept
@@ -182,7 +184,7 @@ func (p *postgres) startup(b []byte) {
 func (p *postgres) message() {
 	if p.typ != 0 {
 		p.body(p.typ, p.in.buf)
-		p.typ = 0
+		p.typ, p.skip, p.after = 0, p.after, 0
 		p.in.want(5)
 		return
 	}
@@ -194,22 +196,28 @@ func (p *postgres) message() {
 	}
 	switch t {
 	case 'Q', 'P':
-		switch {
-		case n-4 > maxDBMessage:
-			p.r.stop(store.UnrecordedTooLarge)
-		case n == 4: // a statement needs at least its NUL
+		if n == 4 { // a statement needs at least its NUL
 			p.r.stop(store.UnrecordedUnknown)
-		default:
-			p.typ = t
-			p.in.want(int(n - 4))
+			return
 		}
+		keep := min(n-4, maxDBMessage)
+		p.typ, p.after = t, n-4-keep
+		p.in.want(int(keep))
+	case 'F': // a function's number, then its arguments
+		if n < 8 {
+			p.r.stop(store.UnrecordedUnknown)
+			return
+		}
+		p.typ, p.after = t, n-8
+		p.in.want(4)
 	case 'S': // sync: the extended protocol's messages since the last one have their answer
 		p.r.sync()
 		p.skip = n - 4
 		p.in.want(5)
-	case 'B', 'C', 'c', 'd', 'D', 'E', 'f', 'F', 'H', 'p', 'X':
-		// bind, close, COPY done and data, describe, execute, COPY failed, a function call, flush, a
-		// password or other answer to the server's authentication, sync, terminate: no statement
+	case 'B', 'C', 'c', 'd', 'D', 'E', 'f', 'H', 'p', 'X':
+		// bind, close, COPY done and data, describe, execute (of a statement recorded as it was
+		// prepared), COPY failed, flush, a password or other answer to the server's authentication,
+		// terminate: no statement
 		p.skip = n - 4
 		p.in.want(5)
 	default:
@@ -217,23 +225,38 @@ func (p *postgres) message() {
 	}
 }
 
-// body reads a simple query (its text, ended by a NUL) or a parse (the statement's name, then its
-// text, each ended by a NUL, then the parameters' types, which are not needed).
+// body reads a simple query (its text, ended by a NUL), a parse (the statement's name, then its text, each
+// ended by a NUL, then the parameters' types, which are not needed), of either the first maxDBMessage
+// bytes, or a function call's number.
 func (p *postgres) body(t byte, b []byte) {
+	if t == 'F' {
+		call := "-- a function call, of the function numbered " + strconv.FormatUint(uint64(binary.BigEndian.Uint32(b)), 10) + " (pg_proc's oid)"
+		p.r.statementIn([]byte(call), false, true)
+		return
+	}
+	why := store.UnrecordedUnknown
+	if p.after > 0 {
+		why = store.UnrecordedTooLarge
+	}
 	if t == 'P' {
 		_, rest, ok := cutNUL(b)
 		if !ok {
-			p.r.stop(store.UnrecordedUnknown)
+			p.r.stop(why)
 			return
 		}
 		b = rest
 	}
 	q, _, ok := cutNUL(b)
-	if !ok {
-		p.r.stop(store.UnrecordedUnknown)
+	size := 0
+	switch {
+	case ok:
+	case p.after > 0: // the rest of the text is passed over
+		size = len(b) + int(p.after) - 1
+	default:
+		p.r.stop(why)
 		return
 	}
-	p.r.statementIn(q, t == 'P', t == 'Q')
+	p.r.statementOf(q, size, t == 'P', t == 'Q')
 }
 
 // serverMessages reads the server's messages, for a reader of the answers: a command completed (its tag

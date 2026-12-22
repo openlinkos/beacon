@@ -6,7 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"math"
 	"regexp"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
@@ -45,6 +49,8 @@ type SessionView struct {
 	store.SessionRecord
 	Page string `json:"page,omitempty"`
 	Live bool   `json:"live"`
+	// RecordingAvailable is whether there is a recording to play, for who may play it (SessionPage).
+	RecordingAvailable *bool `json:"recording_available,omitempty"`
 }
 
 // page is the signed link to a session's page; "" without a public URL.
@@ -52,9 +58,42 @@ func (g *Gate) page(id string) string { return g.d.Pages.Session(id) }
 
 var idRe = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}(-[0-9]+)?$`)
 
+// sealedTranscript is a transcript as its file keeps it. InputsShown says that its commands' inputs are
+// what the terminal showed. Those of older transcripts are the keys that were typed, and so is the stdin of
+// a command that had a terminal: passwords typed at a prompt are among them. The files stay as they were
+// sealed, and nobody is handed that part of them (withoutKeys does the same for a recording).
+type sealedTranscript struct {
+	Transcript
+	InputsShown bool `json:"inputs_shown,omitempty"`
+}
+
+// readTranscript reads a transcript's file for whoever may read it, and says whether that is another than
+// the file holds: one without its keys.
+func readTranscript(data []byte, r store.SessionRecord) (t Transcript, changed bool, err error) {
+	var saved sealedTranscript
+	if err := json.Unmarshal(data, &saved); err != nil {
+		return Transcript{}, false, err
+	}
+	if t = saved.Transcript; saved.InputsShown {
+		return t, false, nil
+	}
+	if terminal(r) && t.Stdin != "" {
+		t.Stdin, changed = "", true
+	}
+	for i := range t.Commands {
+		if text := newLines(t.Commands[i].Command); text != t.Commands[i].Command { // as a mark carried it
+			t.Commands[i].Command, changed = text, true
+		}
+		if len(t.Commands[i].Inputs) > 0 {
+			t.Commands[i].Inputs, changed = nil, true
+		}
+	}
+	return t, changed, nil
+}
+
 // file seals the structured transcript independently of the recording.
 func (g *Gate) file(t Transcript) error {
-	b, err := json.MarshalIndent(t, "", "  ")
+	b, err := json.MarshalIndent(sealedTranscript{Transcript: t, InputsShown: true}, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -62,16 +101,27 @@ func (g *Gate) file(t Transcript) error {
 }
 
 // SessionFilter narrows a list of sessions. Agent matches who ran them: "person / agent", the agent or
-// the person alone, or a token's name.
+// the person alone, or a token's name. Person is a person, with their agents.
 type SessionFilter struct {
 	Machine string
 	Agent   string
+	Person  string
 	Limit   int
-	// State is live (open now) or ended; Kind exec, shell, sftp, forward, file…; Risk high; From and To
-	// bound when it started; Before is a session ID to list from (the next page).
+	Offset  int
+	// Count has every match counted, not only looked for until the page is full.
+	Count bool
+	// State is live (open now) or ended; Kind exec, shell, sftp, forward, file…, and Exclude the kinds to
+	// leave out (exec: every session of one command, see oneCommand); Risk high; From and To bound when it
+	// started; Before is a session ID to list from (the next page).
 	State, Kind, Risk string
+	Exclude           []string
 	From, To          time.Time
 	Before            string
+}
+
+// ofPerson reports whether actor is person, or an agent of theirs.
+func ofPerson(actor, person string) bool {
+	return actor == person || strings.HasPrefix(actor, person+" / ")
 }
 
 // Sessions lists sessions for a trusted caller, newest first.
@@ -79,7 +129,8 @@ func (g *Gate) Sessions(f SessionFilter) ([]SessionView, error) {
 	if g == nil {
 		return nil, ErrDisabled
 	}
-	return g.sessionViews(f, nil), nil
+	views, _ := g.sessionViews(f, nil)
+	return views, nil
 }
 
 // SessionsFor lists sessions visible to p. The machine scope is applied before the result limit.
@@ -88,25 +139,138 @@ func (g *Gate) SessionsFor(p store.Principal, f SessionFilter) ([]SessionView, e
 		return nil, ErrDisabled
 	}
 	access := g.d.Store.SessionAccess(p)
-	return g.sessionViews(f, &access), nil
+	views, _ := g.sessionViews(f, &access)
+	return views, nil
+}
+
+// SessionPage is a page of the sessions, and how many match when the filter asks for it.
+type SessionPage struct {
+	Sessions []SessionView `json:"sessions"`
+	Total    *int          `json:"total,omitempty"`
+}
+
+// SessionPage lists sessions as SessionsFor does. For who may read sessions in detail, each also says how
+// many commands its command records count (Commands), which an open one's record does not yet, and whether
+// there is a recording to play.
+func (g *Gate) SessionPage(ctx context.Context, p store.Principal, f SessionFilter) (SessionPage, error) {
+	if g == nil {
+		return SessionPage{}, ErrDisabled
+	}
+	access := g.d.Store.SessionAccess(p)
+	views, total := g.sessionViews(f, &access)
+	out := SessionPage{Sessions: views}
+	if f.Count {
+		out.Total = &total
+	}
+	scope, ok := g.d.Store.RecordScope(p)
+	if !ok || !access.Details() {
+		return out, nil
+	}
+	rs := make([]store.SessionRecord, len(views))
+	for i, v := range views {
+		rs[i] = v.SessionRecord
+	}
+	counts, err := g.d.Store.CommandsOf(ctx, rs, scope)
+	if err != nil {
+		return SessionPage{}, err
+	}
+	for i := range views {
+		v := &views[i]
+		v.Commands = max(v.Commands, counts[v.ID]) // the record's own, of a session whose commands are no longer kept
+		v.RecordingAvailable = new(!v.Live && replays(v.SessionRecord))
+	}
+	return out, nil
+}
+
+// SessionsStartedFor gives each the sessions p may see that started from from until to, one command's
+// left out, as the console's list of sessions has them (Exclude exec): for counting them, without a list.
+func (g *Gate) SessionsStartedFor(p store.Principal, from, to time.Time, each func(store.SessionRecord)) error {
+	if g == nil {
+		return ErrDisabled
+	}
+	access := g.d.Store.SessionAccess(p)
+	g.d.Store.SessionsStarted(from, to, 1, func(r store.SessionRecord) bool {
+		if !oneCommand(r) && access.Visible(r) {
+			each(r)
+		}
+		return false
+	})
+	return nil
+}
+
+// LiveFor lists the sessions open now that p may see, one command's left out, newest first, at most
+// limit: what SessionsFor lists as live, without looking through the ended ones.
+func (g *Gate) LiveFor(p store.Principal, limit int) ([]SessionView, error) {
+	if g == nil {
+		return nil, ErrDisabled
+	}
+	access := g.d.Store.SessionAccess(p)
+	g.live.mu.Lock()
+	ids := slices.Sorted(maps.Keys(g.live.by))
+	g.live.mu.Unlock()
+	out := []SessionView{}
+	for _, id := range slices.Backward(ids) { // an ID begins with the second it started
+		if len(out) >= limit {
+			break
+		}
+		r, ok := g.d.Store.Session(id)
+		if !ok || oneCommand(r) || !access.Visible(r) {
+			continue
+		}
+		if !access.Details() {
+			r.Command, r.Recording, r.Address = "", "", ""
+		}
+		out = append(out, SessionView{SessionRecord: r, Live: true})
+	}
+	return out, nil
+}
+
+// oneCommand tells the sessions that were one command, a line of the command records: a command on a machine,
+// a statement run on a database, a command in a pod without a terminal.
+func oneCommand(r store.SessionRecord) bool {
+	switch r.Kind {
+	case "exec":
+		return true
+	case KindDatabase:
+		return r.Command != ""
+	case KindKubeExec:
+		return r.Command != "" && r.PTY != nil && !*r.PTY
+	}
+	return false
 }
 
 // MaxSessionsListed is the most sessions one list holds: an export's 10,000, and one more to tell that
 // there were more.
 const MaxSessionsListed = 10001
 
-func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) []SessionView {
+func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) (views []SessionView, total int) {
 	if f.Limit <= 0 {
 		f.Limit = 50
 	}
-	rs := g.d.Store.Sessions(min(f.Limit, MaxSessionsListed), func(r store.SessionRecord) bool {
+	f.Limit = min(f.Limit, MaxSessionsListed)
+	var rs []store.SessionRecord
+	matches := func(r store.SessionRecord) bool {
 		live := g.Live(r.ID)
 		return (f.Machine == "" || r.Machine == f.Machine) && (f.Agent == "" || store.RanBy(r.Agent, f.Agent)) &&
-			(f.Kind == "" || r.Kind == f.Kind) && (f.Risk == "" || r.Risk == f.Risk) &&
+			(f.Person == "" || ofPerson(r.Agent, f.Person)) &&
+			(f.Kind == "" || r.Kind == f.Kind) && !slices.Contains(f.Exclude, r.Kind) && (!oneCommand(r) || !slices.Contains(f.Exclude, "exec")) && (f.Risk == "" || r.Risk == f.Risk) &&
 			(f.State == "" || f.State == "live" && live || f.State == "ended" && !live) &&
 			(f.From.IsZero() || !r.Started.Before(f.From)) && (f.To.IsZero() || r.Started.Before(f.To)) &&
 			(f.Before == "" || r.ID < f.Before) &&
 			(access == nil || access.Visible(r))
+	}
+	enough := f.Offset + f.Limit
+	if f.Count { // to the end, for the total
+		enough = math.MaxInt
+	}
+	g.d.Store.Sessions(enough, func(r store.SessionRecord) bool {
+		if !matches(r) {
+			return false
+		}
+		if total++; total > f.Offset && len(rs) < f.Limit {
+			rs = append(rs, r)
+		}
+		return !f.Count
 	})
 	out := make([]SessionView, 0, len(rs))
 	for _, r := range rs {
@@ -117,11 +281,11 @@ func (g *Gate) sessionViews(f SessionFilter, access *store.SessionAccess) []Sess
 		case access.Details():
 			view.Page = g.sessionSignIn(r.ID)
 		default:
-			view.Command, view.Recording = "", ""
+			view.Command, view.Recording, view.Address = "", "", ""
 		}
 		out = append(out, view)
 	}
-	return out
+	return out, total
 }
 
 // Session returns a session's transcript for a trusted caller; an open session has only its record.
@@ -208,7 +372,10 @@ func (g *Gate) transcript(ctx context.Context, r store.SessionRecord, page strin
 		data, err = g.d.Files.ReadFile(name)
 	}
 	var saved Transcript
-	if err != nil || json.Unmarshal(data, &saved) != nil || !transcriptMatches(r, saved) {
+	if err == nil {
+		saved, _, err = readTranscript(data, r)
+	}
+	if err != nil || !transcriptMatches(r, saved) {
 		t.TranscriptState = store.EvidenceUnavailable
 		return t
 	}
@@ -298,7 +465,8 @@ func (g *Gate) openRecording(ctx context.Context, r store.SessionRecord) (io.Rea
 	return f, nil
 }
 
-// openRecordingFile opens a finished session's recording as it was sealed.
+// openRecordingFile opens a finished session's recording for whoever may read it: as it was sealed, but
+// for the keys that older recordings hold (withoutKeys). Every reader of a recording comes through here.
 func (g *Gate) openRecordingFile(ctx context.Context, r store.SessionRecord) (io.ReadCloser, error) {
 	if r.Recording == "" || r.Ended.IsZero() {
 		return nil, ErrRecordingUnavailable
@@ -321,7 +489,7 @@ func (g *Gate) openRecordingFile(ctx context.Context, r store.SessionRecord) (io
 	if err != nil {
 		return nil, ErrRecordingUnavailable
 	}
-	return f, nil
+	return withoutKeys(f), nil
 }
 
 // terminal reports whether a session had a terminal. Sessions recorded before Beacon kept it had one
@@ -414,6 +582,11 @@ func (g *Gate) prune() {
 	}
 	if jobs := g.d.Store.PruneJobs(g.now().Add(-keep)); jobs > 0 {
 		g.d.Log.Info("old jobs forgotten", "jobs", jobs)
+	}
+	if done, err := g.d.Store.Forget(context.Background()); err != nil {
+		g.d.Log.Warn("the database's log was not emptied of what was deleted; the next tidy tries again", "err", err)
+	} else if !done {
+		g.d.Log.Info("the database's log is in use, and still holds what was deleted until the next tidy")
 	}
 }
 

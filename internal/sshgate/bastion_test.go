@@ -133,24 +133,176 @@ func TestCommandRecords(t *testing.T) {
 	}
 }
 
-// TestLineLog: without the shell integration, each line typed into a terminal is a command record as it
-// was entered, its edits applied; keys that enter nothing make none.
-func TestLineLog(t *testing.T) {
+// TestCommandSessionsHaveRecords: every ended session of one command (kind exec) has its command on
+// record, however it ended: with a terminal, failed, timed out, ended by a person, of a job, refused by
+// the machine, or closed before the command was sent. One that did not run says so, without an exit
+// status. A copy with scp is a file transfer instead, refused or not.
+func TestCommandSessionsHaveRecords(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	ctx := context.Background()
+	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
+
+	ask := func(cmd string, pty bool) error { // as a client's ssh does
+		t.Helper()
+		cl, err := e.client(t, "box", e.agentKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = cl.Close() }() // the test machine keeps the channel open after refusing: end it with the connection
+		s, err := cl.NewSession()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pty {
+			if err := s.RequestPty("xterm", 24, 80, ssh.TerminalModes{}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return s.Run(cmd)
+	}
+	if err := ask("echo with a terminal", true); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"reboot", "scp -t /tmp/x"} {
+		e.tg.mu.Lock()
+		e.tg.refuse = cmd
+		e.tg.mu.Unlock()
+		if err := ask(cmd, false); err == nil {
+			t.Errorf("the machine refused %q, and the client was not told", cmd)
+		}
+	}
+	if r, err := e.g.Run(ctx, who, "box", RunInput{Command: "exit 3"}); err != nil || *r.ExitCode != 3 {
+		t.Fatalf("a command that fails: %+v %v", r, err)
+	}
+	if r, err := e.g.Run(ctx, who, "box", RunInput{Command: "sleep 4", Timeout: 1}); err != nil || !r.TimedOut {
+		t.Fatalf("a command that takes too long: %+v %v", r, err)
+	}
+	alice := Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	code, _, err := e.st.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := e.g.runCommand(ctx, who, "box", RunInput{Command: "sleep 5"}, run{started: func(id string) {
+		go func() {
+			for e.g.Terminate(ctx, alice, id, "enough") != nil {
+				time.Sleep(10 * time.Millisecond)
+			}
+		}()
+	}}); !errors.Is(err, ErrTerminated) && !errors.Is(err, ErrForbidden) { // before the command was sent, or while it ran
+		t.Errorf("a command ended by a person: %v", err)
+	}
+	for job, cmd := range map[string]string{"": "echo never", "job-1": "echo never, in a job"} {
+		stopped, stop := context.WithCancel(ctx)
+		if _, _, err := e.g.runCommand(stopped, who, "box", RunInput{Command: cmd}, run{job: job, started: func(string) { stop() }}); !errors.Is(err, context.Canceled) {
+			t.Errorf("a command stopped before it was sent: %v", err)
+		}
+	}
+	p, _ := e.g.principal(who)
+	j, err := e.g.StartJob(ctx, who, JobInput{Command: "echo a job", Machines: []string{"box"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j, err = e.g.WaitJob(ctx, p, j.ID, testWait); err != nil || j.State != store.JobDone {
+		t.Fatalf("the job: %+v %v", j, err)
+	}
+
+	kinds := map[string]string{"echo with a terminal": "exec", "reboot": "exec", "exit 3": "exec", "sleep 4": "exec", "sleep 5": "exec",
+		"echo never": "exec", "echo never, in a job": "job", "echo a job": "job"}
+	sessions := waitSessions(t, e.st, len(kinds)+1)
+	if len(sessions) != len(kinds)+1 {
+		t.Fatalf("%d sessions, want %d: %+v", len(sessions), len(kinds)+1, sessions)
+	}
+	var recs []store.CommandRecord
+	waitFor(t, "a record of every command", func() bool {
+		recs, _, _ = e.st.CommandRecords(store.RecordFilter{})
+		return len(recs) >= len(kinds)
+	})
+	bySession := map[string]store.CommandRecord{}
+	for _, c := range recs {
+		if _, twice := bySession[c.Session]; twice {
+			t.Errorf("two records of one command: %+v", c)
+		}
+		bySession[c.Session] = c
+	}
+	for _, s := range sessions {
+		c, ok := bySession[s.ID]
+		if s.Command == "scp -t /tmp/x" {
+			if ok {
+				t.Errorf("a copy is on record as a command: %+v", c)
+			}
+			continue
+		}
+		if s.Kind != "exec" || !ok || c.Command != s.Command || c.Kind != kinds[s.Command] || c.Machine != "box" || c.Actor != "claude-code" {
+			t.Errorf("session %+v: its record %+v (%t)", s, c, ok)
+		}
+		switch s.Command {
+		case "reboot", "echo never", "echo never, in a job":
+			if c.Exit != nil || !strings.HasPrefix(c.Error, "not run: ") {
+				t.Errorf("a command that did not run: %+v", c)
+			}
+		case "sleep 5": // ended before it was sent, or while it ran
+			if c.Exit != nil {
+				t.Errorf("a command ended by a person: %+v", c)
+			}
+		default:
+			if c.Error != "" {
+				t.Errorf("a command that ran: %+v", c)
+			}
+		}
+	}
+	var moves []store.TransferRecord
+	waitFor(t, "the copy", func() bool {
+		moves, _, _ = e.st.TransferRecords(store.RecordFilter{})
+		return len(moves) == 1
+	})
+	if m := moves[0]; m.Result != store.TransferFailed || m.Path != "/tmp/x" || m.Error != errNotTaken.Error() {
+		t.Errorf("a copy the machine refused: %+v", m)
+	}
+}
+
+// TestLineRecords: without the shell integration, each line entered in a terminal is a command record of
+// what the screen showed, its edits applied and one from the history written out; a line that was not
+// shown is none.
+func TestLineRecords(t *testing.T) {
 	e := setup(t)
 	m, _ := e.st.Machine("box")
 	s := e.g.newSession(Actor{Name: "claude-code", Key: "token:claude-code"}, m, "20261130-120000-abcdef-1")
-	l := &lineLog{g: e.g, who: s.who, m: m, s: s}
-	l.take([]byte("ls -l\r"))
-	l.take([]byte("rebx\x7foot now\r"))
-	l.take([]byte("\x1b[A\r"))
+	s.pty = true
+	if err := s.start("shell", ""); err != nil {
+		t.Fatal(err)
+	}
+	s.output([]byte("$ "), false)
+	for _, x := range [][2]string{
+		{"ls -l\r", "ls -l\r\ntotal 0\r\n$ "}, {"rebx\x7foot now\r", "rebx\b \boot now\r\n$ "}, {"\x1b[A\r", "reboot now\r\n$ "},
+		{"sudo -v\r", "sudo -v\r\nPassword: "}, {"hunter2\r", "\r\n$ "}, {"\r", "\r\n$ "},
+	} {
+		if !s.input([]byte(x[0])) {
+			t.Fatal("input refused")
+		}
+		s.output([]byte(x[1]), false)
+	}
+	tr := s.finish(nil, true)
 	recs, total, err := e.st.CommandRecords(store.RecordFilter{})
-	if err != nil || total != 2 {
+	if err != nil || total != 4 {
 		t.Fatalf("command records: %d %v %+v", total, err, recs)
 	}
-	got := []string{recs[0].Command, recs[1].Command}
-	slices.Sort(got)
-	if !slices.Equal(got, []string{"ls -l", "reboot now"}) || recs[0].Kind != "shell" || recs[0].Actor != "claude-code" {
-		t.Errorf("the lines recorded: %+v", recs)
+	var got, listed []string
+	for _, r := range recs {
+		got = append(got, r.Command)
+		if r.Kind != "shell" || r.Actor != "claude-code" || r.Exit != nil {
+			t.Errorf("a line's record: %+v", r)
+		}
+	}
+	for _, c := range tr.Commands {
+		listed = append(listed, c.Command)
+	}
+	slices.Reverse(got) // they are listed newest first
+	if want := []string{"ls -l", "reboot now", "reboot now", "sudo -v"}; !slices.Equal(got, want) || !slices.Equal(listed, want) || tr.Commands[0].Output != "total 0" {
+		t.Errorf("the lines recorded: %q, in the transcript %+v", got, tr.Commands)
 	}
 }
 
@@ -210,12 +362,10 @@ func TestSFTPFilter(t *testing.T) {
 	client := writerFunc(func(p []byte) error { mu.Lock(); defer mu.Unlock(); toClient.Write(p); return nil })
 	f := newSFTPFilter(e.g, who, m, s, client, nil)
 
-	// the client asks: open for reading, then a read, a close; then, once its rule is gone, open for
-	// writing and remove (refused)
+	// the client asks: open for reading, then, with the handle the server gives, a read and a close; then,
+	// once its rule is gone, open for writing and remove (refused)
 	var fromClient, later bytes.Buffer
 	for _, p := range [][]byte{
-		packet(fxpInit, 0, uint32(3)),
-		packet(fxpOpen, 1, "/etc/hosts", uint32(fxfRead), uint32(0)),
 		packet(fxpRead, 2, "h1", uint64(0), uint32(32768)),
 		packet(fxpClose, 3, "h1"),
 	} {
@@ -228,6 +378,8 @@ func TestSFTPFilter(t *testing.T) {
 		later.Write(p)
 	}
 	var toServer bytes.Buffer
+	f.fromClient(bytes.NewReader(append(packet(fxpInit, 0, uint32(3)), packet(fxpOpen, 1, "/etc/hosts", uint32(fxfRead), uint32(0))...)), &toServer)
+	f.fromServer(bytes.NewReader(append(packet(fxpVersion, 0, uint32(3)), packet(fxpHandle, 1, "h1")...)))
 	f.fromClient(&fromClient, &toServer)
 	for _, r := range e.st.AccessRules() {
 		if r.Name == "box" {
@@ -253,8 +405,6 @@ func TestSFTPFilter(t *testing.T) {
 	// the server answers
 	var fromServer bytes.Buffer
 	for _, p := range [][]byte{
-		packet(fxpVersion, 0, uint32(3)),
-		packet(fxpHandle, 1, "h1"),
 		packet(fxpData, 2, "127.0.0.1 localhost\n"),
 		packet(fxpStatus, 3, uint32(fxOK), "", ""),
 	} {
@@ -414,6 +564,36 @@ func TestJobs(t *testing.T) {
 	}
 	if list, _ := e.g.Jobs(p, JobFilter{}); len(list) != 2 || list[0].Results[0].Output != "" {
 		t.Errorf("the list: %+v", list)
+	}
+}
+
+// TestMenuResizedAfterItsInput: a terminal that changes its size as its input ends closes the menu, and
+// nothing more.
+func TestMenuResizedAfterItsInput(t *testing.T) {
+	e := setup(t)
+	for range 30 {
+		cl, err := e.client(t, "claude-code", e.agentKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ch, reqs, err := cl.OpenChannel("session", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go ssh.DiscardRequests(reqs)
+		if ok, err := ch.SendRequest("shell", true, nil); err != nil || !ok {
+			t.Fatal(ok, err)
+		}
+		size := ssh.Marshal(struct{ Cols, Rows, W, H uint32 }{90, 30, 0, 0})
+		for range 20 {
+			_, _ = ch.SendRequest("window-change", false, size)
+		}
+		_ = ch.CloseWrite()
+		for range 20 {
+			_, _ = ch.SendRequest("window-change", false, size)
+		}
+		_, _ = io.Copy(io.Discard, ch) // until Beacon closes it
+		_ = cl.Close()
 	}
 }
 

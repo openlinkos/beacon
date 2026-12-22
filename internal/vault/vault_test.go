@@ -67,13 +67,7 @@ func person(t *testing.T, db *store.Store, name, role string) store.Principal {
 	if !ok {
 		t.Fatal("no principal")
 	}
-	// Signing in unlocks the vault in the browser, as the API's sign-in does.
-	p = p.InConsoleSession(session)
-	key, err := db.UnlockVault(p, time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p.WithVaultKey(key)
+	return p.InConsoleSession(session)
 }
 
 func newEnv(t *testing.T) *env {
@@ -190,22 +184,17 @@ func TestRecentSignInAndReprompt(t *testing.T) {
 	if _, err := e.v.Reveal(e.ctx, e.bob, "console", it.ID, RevealInput{Password: "password-of-bob"}); err != nil {
 		t.Fatal(err)
 	}
-	// In the console the vault locks after the timeout without activity (15 minutes unless the person
-	// chose otherwise); the password alone, which counts as a recent sign-in, does not unlock it.
-	e.advance(RecentWindow + time.Minute)
-	_, err = e.v.Reveal(e.ctx, e.bob, "console", plain.ID, RevealInput{})
-	want(t, err, ErrLocked, "reveal long after sign-in")
-	_, err = e.v.ItemTOTP(e.ctx, e.bob, "console", plain.ID, "")
-	want(t, err, ErrLocked, "totp long after sign-in")
+	// In the console the vault is open for as long as the person is signed in.
+	e.advance(5 * RecentWindow)
+	if _, err := e.v.Reveal(e.ctx, e.bob, "console", plain.ID, RevealInput{}); err != nil {
+		t.Fatal("a reveal long after sign-in:", err)
+	}
+	if _, err := e.v.ItemTOTP(e.ctx, e.bob, "console", plain.ID, ""); err != nil {
+		t.Fatal("a code long after sign-in:", err)
+	}
 	until, err := e.v.Verify(e.bob, "password-of-bob")
 	if err != nil || !until.After(e.clock()) {
 		t.Fatal(until, err)
-	}
-	_, err = e.v.Reveal(e.ctx, e.bob, "console", plain.ID, RevealInput{Password: "password-of-bob"})
-	want(t, err, ErrLocked, "a password does not unlock the vault")
-	e.fresh(e.bob)
-	if _, err := e.v.Reveal(e.ctx, e.bob, "console", plain.ID, RevealInput{}); err != nil {
-		t.Fatal(err)
 	}
 	// Reprompt asks every time, even just after a re-entered password.
 	_, err = e.v.Reveal(e.ctx, e.bob, "console", it.ID, RevealInput{})

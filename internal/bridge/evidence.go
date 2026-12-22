@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -185,7 +186,11 @@ type RelatedAlert struct {
 	Service  string    `json:"service,omitempty"`
 	StartsAt time.Time `json:"starts_at"`
 	Acked    bool      `json:"acknowledged"`
-	Why      string    `json:"why"` // failure_domain=<value>, or service
+	// AckedBy is who has it, and AckedKind what they are: person, or agent or unattributed, whose
+	// acknowledgement leaves people notified (acknowledged is false).
+	AckedBy   string `json:"acknowledged_by,omitempty"`
+	AckedKind string `json:"acknowledged_kind,omitempty"`
+	Why       string `json:"why"` // machine=<name>, failure_domain=<value>, or service
 }
 
 // ChangeView is a change event in the window; Related says whether it is about the group's service or
@@ -334,13 +339,13 @@ func (b *Bridge) brief(g *store.Group) AlertBrief {
 // Evidence gathers what an agent needs to judge the alert group id, over a window that opens before
 // (30m by default, at most 24h) ahead of the group's start.
 func (b *Bridge) Evidence(ctx context.Context, id, before string) (Evidence, error) {
-	return b.readEvidence(ctx, id, before, nil)
+	return b.readEvidence(ctx, id, before, nil, func(string) bool { return true })
 }
 
 // EvidenceFor applies the authenticated principal's machine and session scopes to the evidence.
 func (b *Bridge) EvidenceFor(ctx context.Context, p store.Principal, id, before string) (Evidence, error) {
 	access := b.d.Store.SessionAccess(p)
-	ev, err := b.readEvidence(ctx, id, before, &access)
+	ev, err := b.readEvidence(ctx, id, before, &access, func(m string) bool { return !p.NoMachines() && p.Reaches(m) })
 	if err != nil || p.NoMachines() {
 		return ev, err
 	}
@@ -355,7 +360,7 @@ func (b *Bridge) EvidenceFor(ctx context.Context, p store.Principal, id, before 
 	return ev, nil
 }
 
-func (b *Bridge) readEvidence(ctx context.Context, id, before string, access *store.SessionAccess) (Evidence, error) {
+func (b *Bridge) readEvidence(ctx context.Context, id, before string, access *store.SessionAccess, reaches func(machine string) bool) (Evidence, error) {
 	d, err := parseBefore(before)
 	if err != nil {
 		return Evidence{}, err
@@ -364,10 +369,11 @@ func (b *Bridge) readEvidence(ctx context.Context, id, before string, access *st
 	if !ok {
 		return Evidence{}, ErrNotFound
 	}
-	return b.evidence(ctx, &g, b.window(&g, d), access), nil
+	return b.evidence(ctx, &g, b.window(&g, d), access, reaches), nil
 }
 
-func (b *Bridge) evidence(ctx context.Context, g *store.Group, w Window, access *store.SessionAccess) Evidence {
+// evidence reads the group's evidence. reaches are the machines whose alerts the reader may know to be related.
+func (b *Bridge) evidence(ctx context.Context, g *store.Group, w Window, access *store.SessionAccess, reaches func(machine string) bool) Evidence {
 	machines := b.machines(g)
 	done := b.done(g, w, machines, access)
 	if access == nil || access.Details() {
@@ -385,11 +391,11 @@ func (b *Bridge) evidence(ctx context.Context, g *store.Group, w Window, access 
 			"probes.results[].module", "probes.results[].reason", "probes.results[].reasons", "probes.error",
 			"heartbeats[].description", "heartbeats[].error",
 			"designated_machines[].service",
-			"related[].title", "related[].service", "related[].why", "changes[].source", "changes[].kind", "changes[].summary", "changes[].service", "changes[].object", "changes[].url",
+			"related[].title", "related[].service", "related[].why", "related[].acknowledged_by", "changes[].source", "changes[].kind", "changes[].summary", "changes[].service", "changes[].object", "changes[].url",
 			"changes[].revision", "changes[].severity", "changes[].machine", "done.ack.note", "done.silences[].comment", "done.notes[].text",
 			"done.agents[].error", "done.sessions[].command", "done.sessions[].shell_commands[].command", "screenshots[].reason",
 			"links.runbook", "links.dashboard"),
-		Probes: b.probeEvidence(ctx, g, w), Heartbeats: b.heartbeats(ctx, g, w), Related: b.related(g),
+		Probes: b.probeEvidence(ctx, g, w), Heartbeats: b.heartbeats(ctx, g, w), Related: b.related(g, reaches),
 		Screenshots: b.screenshotsIn(b.groupServices(g), w),
 		Changes:     b.changesAround(g, w, machines), Done: done, Links: b.links(g),
 		LinkedMachines: explicit, MonitorMachines: designated,
@@ -668,16 +674,23 @@ func story(r *ProbeResult, pts []vm.Point) {
 // ---- related alerts, changes and what was done
 
 // related lists the other firing groups that share a failure domain or a service with g.
-func (b *Bridge) related(g *store.Group) []RelatedAlert {
+func (b *Bridge) related(g *store.Group, reaches func(machine string) bool) []RelatedAlert {
 	out := []RelatedAlert{}
 	domains, svcs := labelValues(g, "failure_domain"), b.groupServices(g)
+	machines := slices.DeleteFunc(b.alertMachines(g), func(m string) bool { return !reaches(m) })
 	for _, o := range b.d.Store.Groups() {
 		if o.ID == g.ID || !o.Firing() {
 			continue
 		}
 		why := ""
+		for _, m := range b.alertMachines(&o) {
+			if slices.Contains(machines, m) {
+				why = "machine=" + m
+				break
+			}
+		}
 		for _, d := range labelValues(&o, "failure_domain") {
-			if slices.Contains(domains, d) {
+			if why == "" && slices.Contains(domains, d) {
 				why = "failure_domain=" + cleanLine(d)
 				break
 			}
@@ -688,13 +701,17 @@ func (b *Bridge) related(g *store.Group) []RelatedAlert {
 		if why == "" {
 			continue
 		}
-		out = append(out, RelatedAlert{ID: o.ID, Title: cleanLine(b.title(&o)), Severity: o.Severity, Service: cleanLine(b.service(&o)),
-			StartsAt: o.StartsAt, Acked: o.Ack.StopsEscalation(), Why: why})
-		if len(out) == maxRelated {
-			break
+		r := RelatedAlert{ID: o.ID, Title: cleanLine(b.title(&o)), Severity: o.Severity, Service: cleanLine(b.service(&o)),
+			StartsAt: o.StartsAt, Acked: o.Ack.StopsEscalation(), Why: why}
+		if o.Ack != nil {
+			r.AckedBy, r.AckedKind = cleanLine(o.Ack.By), cmp.Or(o.Ack.Kind, "person") // older ones name no kind
 		}
+		out = append(out, r)
 	}
-	return out
+	sort.SliceStable(out, func(i, j int) bool {
+		return strings.HasPrefix(out[i].Why, "machine=") && !strings.HasPrefix(out[j].Why, "machine=")
+	})
+	return out[:min(len(out), maxRelated)]
 }
 
 // machines are the machines g's labels name, and those the catalogue names for its heartbeats.

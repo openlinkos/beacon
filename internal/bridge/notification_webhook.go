@@ -46,6 +46,9 @@ func (b *Bridge) queueWebhook(g *store.Group, channel, event string) {
 		if event == "resolved" {
 			state = b.t("Resolved")
 		}
+		if again := b.telling(g, asIs); again != "" {
+			title += "\n" + again
+		}
 		notice.Body = notify.SlackMessage(state+" · "+b.severityName(g.Severity)+"\n"+title, target, b.t("Open alert"))
 	} else {
 		notice.Body, _ = json.Marshal(webhookNotice{
@@ -55,6 +58,10 @@ func (b *Bridge) queueWebhook(g *store.Group, channel, event string) {
 	}
 	queue := webhookQueue(g, channel)
 	*queue = append(*queue, notice)
+	if event == EventFiring && g.Telling != "" {
+		event = g.Telling
+	}
+	b.recordQueued(g, channel, event, webhookNoticeID(notice), notice.At)
 }
 
 func webhookQueue(g *store.Group, channel string) *[]store.WebhookNotice {
@@ -144,7 +151,7 @@ func (b *Bridge) expireWebhooks(g *store.Group, channel string, now time.Time) b
 		return true
 	}
 	*queue = before[n:]
-	if err := b.d.Store.PutGroup(*g); err != nil {
+	if err := b.keep(*g, nil); err != nil {
 		*queue = before
 		b.d.Log.Error("expire notification webhooks", "group", g.ID, "channel", channel, "err", err)
 		return false
@@ -201,9 +208,10 @@ func (b *Bridge) finishWebhook(ctx context.Context, id, channel string, notice s
 	}
 	b.count(channel, result)
 	if current {
-		b.recordNotification(&g, channel, sendErr)
+		b.noteTry(&g, channel, b.deliveryRoutes[channel], sendErr)
 	}
-	if err := b.d.Store.PutGroup(g); err != nil {
+	b.recordSent(g.ID, webhookNoticeID(notice), sendErr, now)
+	if err := b.keep(g, nil); err != nil {
 		b.d.Log.Error("save notification webhook result", "group", g.ID, "err", err)
 		return
 	}

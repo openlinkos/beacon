@@ -18,7 +18,7 @@ func TestSaveLoginFromAPage(t *testing.T) {
 	if str(r.Login.Password) != "Fresh-Pass-1" {
 		t.Fatalf("the password: %+v", r.Login)
 	}
-	if a := e.actions(it.ID); !hasAction(a, "bob vault.item.create example.com") {
+	if a := e.actions(it.ID); !hasAction(a, "bob vault.item.create") || hasAction(a, "example.com") {
 		t.Errorf("recorded: %v", a)
 	}
 	if it, err := e.v.SaveLogin(e.ctx, e.bob, "extension", LoginInput{Name: "Mail", URI: "http://mail.example.com/", Password: "p"}); err != nil || it.Name != "Mail" || it.Summary.Username != "" {
@@ -81,9 +81,9 @@ func TestSetAndComparePassword(t *testing.T) {
 		}
 	}
 	e.advance(RecentWindow + time.Minute)
-	_, err = e.v.ComparePassword(e.bob, own.ID, "x")
-	want(t, err, ErrLocked, "long after the sign-in")
-	e.fresh(e.bob)
+	if changed, err := e.v.ComparePassword(e.bob, own.ID, "x"); err != nil || !changed {
+		t.Fatalf("long after the sign-in: %v %v", changed, err)
+	}
 
 	// set: with edit, keeping the old password in the history
 	got, err := e.v.SetPassword(e.ctx, e.bob, "extension", own.ID, "Correct-Horse-10")

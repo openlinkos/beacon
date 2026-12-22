@@ -26,8 +26,22 @@ type LiveEvent struct {
 	Participants []Participant `json:"participants,omitempty"`
 }
 
-// liveBacklog is how much output a watcher who joins late is given first, so the screen makes sense.
-const liveBacklog = 256 << 10
+// liveBacklog is how much output a watcher who joins late is given first, so the screen makes sense: as
+// few events, output that follows output in one of at most livePiece. liveEvents is how many they are at
+// most, which leaves a watcher's channel (liveQueue) room for what comes next.
+const (
+	liveBacklog = 256 << 10
+	livePiece   = 16 << 10
+	liveEvents  = 512
+	liveQueue   = 1024
+)
+
+// backlogEvent is an event of the backlog, its data still growing.
+type backlogEvent struct {
+	typ  string
+	t    float64
+	data []byte
+}
 
 // liveSession is a session open on the channel.
 type liveSession struct {
@@ -35,7 +49,7 @@ type liveSession struct {
 	rec     store.SessionRecord
 	cols    int
 	rows    int
-	backlog []LiveEvent
+	backlog []backlogEvent
 	size    int
 	subs    map[chan LiveEvent]struct{}
 	session *session
@@ -112,10 +126,14 @@ func (ls *liveSession) publish(e LiveEvent) {
 			ls.cols, ls.rows = c, r
 		}
 	}
-	ls.backlog = append(ls.backlog, e)
+	if n := len(ls.backlog); n > 0 && e.Type == "o" && ls.backlog[n-1].typ == "o" && len(ls.backlog[n-1].data)+len(e.Data) <= livePiece {
+		ls.backlog[n-1].data = append(ls.backlog[n-1].data, e.Data...)
+	} else {
+		ls.backlog = append(ls.backlog, backlogEvent{typ: e.Type, t: e.T, data: []byte(e.Data)})
+	}
 	ls.size += len(e.Data)
-	for ls.size > liveBacklog && len(ls.backlog) > 1 {
-		ls.size -= len(ls.backlog[0].Data)
+	for (ls.size > liveBacklog || len(ls.backlog) > liveEvents) && len(ls.backlog) > 1 {
+		ls.size -= len(ls.backlog[0].data)
 		ls.backlog = ls.backlog[1:]
 	}
 	for c := range ls.subs {
@@ -142,7 +160,7 @@ type LiveHeader struct {
 // comes, ending with end. The channel closes when the session ends, ctx ends, or the follower falls
 // behind. It reports false for a session that has ended.
 func (ls *liveSession) follow(ctx context.Context) (LiveHeader, chan LiveEvent, bool) {
-	c := make(chan LiveEvent, 1024)
+	c := make(chan LiveEvent, liveQueue)
 	people := ls.participants() // before ls.mu (share.go)
 	ls.mu.Lock()
 	if ls.subs == nil {
@@ -151,10 +169,7 @@ func (ls *liveSession) follow(ctx context.Context) (LiveHeader, chan LiveEvent, 
 	}
 	h := LiveHeader{Type: "header", Session: ls.rec, Cols: ls.cols, Rows: ls.rows, Participants: people}
 	for _, e := range ls.backlog {
-		if len(c) == cap(c)-1 {
-			break
-		}
-		c <- e
+		c <- LiveEvent{Type: e.typ, T: e.t, Data: string(e.data)}
 	}
 	ls.subs[c] = struct{}{}
 	ls.mu.Unlock()
@@ -195,16 +210,30 @@ func (ls *liveSession) announce(e LiveEvent) {
 	}
 }
 
+// watches reports whether p may watch the live session with record rec: see it in detail.
+func (g *Gate) watches(p store.Principal, rec store.SessionRecord) bool {
+	access := g.d.Store.SessionAccess(p)
+	return access.Details() && access.Visible(rec)
+}
+
+// stillWatches is watches for who as they are now, with a credential that still works.
+func (g *Gate) stillWatches(who Actor, rec store.SessionRecord) bool {
+	p, ok := g.livePrincipal(who)
+	return ok && g.watches(p, rec)
+}
+
+// watcherLeaves is what someone in a session sees last when their access to it ended.
+var watcherLeaves = LiveEvent{Type: "n", Data: "beacon: your access to this machine ended"}
+
 // Watch follows a live session that p may see in detail: the header, then the output so far (up to
 // liveBacklog), then each event as it comes, ending with end. The channel closes when the session ends,
-// ctx ends, or the watcher falls behind.
+// ctx ends, the watcher falls behind, or p may see it no longer (Recheck).
 func (g *Gate) Watch(ctx context.Context, p store.Principal, id string) (LiveHeader, <-chan LiveEvent, error) {
 	if g == nil {
 		return LiveHeader{}, nil, ErrDisabled
 	}
-	access := g.d.Store.SessionAccess(p)
 	ls := g.live.get(id)
-	if ls == nil || !access.Details() || !access.Visible(ls.rec) {
+	if ls == nil || !g.watches(p, ls.rec) {
 		if _, err := g.sessionRecordFor(p, id); err != nil {
 			return LiveHeader{}, nil, err
 		}
@@ -214,6 +243,9 @@ func (g *Gate) Watch(ctx context.Context, p store.Principal, id string) (LiveHea
 	if !ok {
 		return LiveHeader{}, nil, fmt.Errorf("%w: %s", ErrNotLive, id)
 	}
+	who, rec := Actor{Name: p.Name(), Key: p.Key(), Cred: p.Cred()}, h.Session
+	untrack := g.trackWatcher(func() { ls.unfollow(c, watcherLeaves) }, who, func() bool { return g.stillWatches(who, rec) })
+	context.AfterFunc(ctx, untrack)
 	return h, c, nil
 }
 
@@ -285,7 +317,7 @@ func (g *Gate) Terminate(ctx context.Context, who Actor, id, reason string) erro
 		n(fmt.Sprintf("beacon: %s ended this session: %s", who.Name, reason))
 	}
 	if ls.session.terminate != nil {
-		ls.session.terminate()
+		closeEach([]tracked{{close: ls.session.terminate}})
 	}
 	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ssh_terminate", Target: ls.rec.Machine,
 		Detail: id + " (" + ls.rec.Agent + "): " + reason})

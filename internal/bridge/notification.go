@@ -26,7 +26,23 @@ func latestNotification(g *store.Group, channel string) store.Notification {
 	return store.Notification{}
 }
 
-func (b *Bridge) recordNotification(g *store.Group, channel string, err error) time.Time {
+// recordDelivery notes a try at telling the recipients about g by a provider, in the record of notifications
+// and, when it told them what they are told now, on the group; it answers when it was. route is the
+// destination it went to.
+func (b *Bridge) recordDelivery(d *delivery, g *store.Group, route string, err error) time.Time {
+	if d.tells(g) {
+		now := b.noteTry(g, d.what, route, err)
+		b.recordTry(g, d.what, err, now)
+		return now
+	}
+	now, then := b.now(), *g
+	then.Episode, then.NotifiedAt, then.Telling = d.episode, d.notified, d.telling
+	b.recordTry(&then, d.what, err, now)
+	return now
+}
+
+// noteTry is the group's own note of a try, which its escalation and its timeline go by.
+func (b *Bridge) noteTry(g *store.Group, channel, route string, err error) time.Time {
 	now := b.now()
 	result := "ok"
 	if err != nil {
@@ -37,7 +53,7 @@ func (b *Bridge) recordNotification(g *store.Group, channel string, err error) t
 	if !chatAccepted && (prev.Result != result || prev.At.Before(g.NotifiedAt)) {
 		_ = b.d.Store.Audit(store.AuditEntry{Time: now, Actor: "beacon", Via: channel, Action: "notify_people", Target: g.ID, Detail: result})
 	}
-	appendNotification(g, store.Notification{At: now, Channel: channel, Result: result, RouteID: b.deliveryRoutes[channel]})
+	appendNotification(g, store.Notification{At: now, Channel: channel, Result: result, RouteID: route})
 	return now
 }
 

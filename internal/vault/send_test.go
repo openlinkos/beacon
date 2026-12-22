@@ -11,7 +11,7 @@ import (
 // TestEditSend: a Send's settings change after it is made, without its content: deletion date, expiry,
 // password set, changed and removed, the most views, the sender hidden and disabled, at its revision and
 // by its owner only. Its link key, which the browser that made it wrapped, is kept as given, listed to
-// its owner while the vault is unlocked, and never in the audit log.
+// its owner, and never in the audit log.
 func TestEditSend(t *testing.T) {
 	e := newEnv(t)
 	b64 := base64.RawURLEncoding.EncodeToString
@@ -78,29 +78,20 @@ func TestEditSend(t *testing.T) {
 	_, err = e.v.UpdateSend(e.ctx, e.agent, "mcp", snd.ID, SendInput{Revision: 1, MaxViews: intp(5)})
 	want(t, err, ErrDenied, "an agent")
 
-	// The link key stays through the edits, is listed only while the vault is unlocked, and is in no audit record.
-	e.db.LockVault(e.bob)
-	if list, _ := e.v.Sends(e.bob); len(list) != 1 || list[0].LinkKey != "" {
-		t.Fatalf("a locked vault lists no link key: %+v", list)
-	}
-	key, err := e.db.UnlockVault(e.bob, time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	bob := e.bob.WithVaultKey(key)
-	list, _ = e.v.Sends(bob)
+	// The link key stays through the edits, is listed to the Send's owner, and is in no audit record.
+	list, _ = e.v.Sends(e.bob)
 	if len(list) != 1 || list[0].LinkKey != wrapped {
-		t.Fatalf("unlocked again: %+v", list)
+		t.Fatalf("the link key after the edits: %+v", list)
 	}
 	for _, a := range e.db.AuditLog(200) {
 		if strings.Contains(a.Detail, "c2VhbGVk") {
 			t.Fatalf("the link key is in the audit log: %+v", a)
 		}
 	}
-	if got, err := e.v.UpdateSend(e.ctx, bob, "console", snd.ID, SendInput{Revision: list[0].Revision, LinkKey: s("")}); err != nil || got.LinkKey != "" {
+	if got, err := e.v.UpdateSend(e.ctx, e.bob, "console", snd.ID, SendInput{Revision: list[0].Revision, LinkKey: s("")}); err != nil || got.LinkKey != "" {
 		t.Fatalf("remove the link key: %+v %v", got, err)
 	}
-	if list, _ := e.v.Sends(bob); list[0].LinkKey != "" {
+	if list, _ := e.v.Sends(e.bob); list[0].LinkKey != "" {
 		t.Fatal("the link key was not removed")
 	}
 }

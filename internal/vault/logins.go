@@ -110,8 +110,8 @@ func (s *Service) SetTOTP(ctx context.Context, p store.Principal, via, id, totp 
 }
 
 // ComparePassword says whether password differs from a login's own, without either leaving Beacon: a
-// browser extension asks before it offers to update a login. It asks what a reveal asks (view, a recent
-// sign-in, and never a reprompt item without the person's password, which the extension does not give)
+// browser extension asks before it offers to update a login. It asks what a reveal asks (view, from an
+// extension a recent sign-in, and never a reprompt item without the person's password, which the extension does not give)
 // and counts towards the reveals' limit. Nothing leaves, so nothing is recorded.
 func (s *Service) ComparePassword(p store.Principal, id, password string) (changed bool, err error) {
 	if !p.Person() {

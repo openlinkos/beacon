@@ -23,7 +23,7 @@ import (
 
 // ErrNoPublicAddress is an inventory asked for while the channel's public address is not set: it is
 // where Ansible connects.
-var ErrNoPublicAddress = errors.New("the SSH channel's public address is not set (Settings › SSH channel, ssh.public_address), and the inventory needs it")
+var ErrNoPublicAddress = errors.New("the SSH channel's public address is not set (Bastion › SSH access, ssh.public_address), and the inventory needs it")
 
 // AnsibleRemoteTmp is where Ansible keeps its temporary files on a machine: in the account's own home,
 // as by default. Ansible expands its default, ~/.ansible/tmp, as ~ANSIBLE_USER, and ansible_user here

@@ -464,12 +464,13 @@ func (p Principal) UsesCluster(c Cluster) bool {
 	return p.Has(ClusterKubeScope) && p.Grant == "" && p.CoversCluster(c)
 }
 
-// ClustersCovered lists the names of the clusters p covers (CoversCluster): for showing what it may see.
-func (s *Store) ClustersCovered(p Principal) []string {
-	var out []string
+// ClustersCovered are the clusters p covers (CoversCluster) by name, each with when it was added: for
+// showing what it may see, which begins there.
+func (s *Store) ClustersCovered(p Principal) map[string]time.Time {
+	out := map[string]time.Time{}
 	for _, c := range s.Clusters() {
 		if p.CoversCluster(c) {
-			out = append(out, c.Name)
+			out[c.Name] = c.Added
 		}
 	}
 	return out

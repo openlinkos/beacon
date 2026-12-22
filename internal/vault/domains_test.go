@@ -116,7 +116,7 @@ func TestPreferences(t *testing.T) {
 
 	// the defaults
 	pr, err := e.v.Preferences(e.bob)
-	if err != nil || pr.LockTimeout != DefaultLockTimeout || len(pr.Equivalent) != 0 || len(pr.Excluded) != 0 || len(pr.Global) != len(globalEquivalents) {
+	if err != nil || len(pr.Equivalent) != 0 || len(pr.Excluded) != 0 || len(pr.Global) != len(globalEquivalents) {
 		t.Fatalf("the defaults: %+v %v", pr, err)
 	}
 
@@ -154,12 +154,10 @@ func TestPreferences(t *testing.T) {
 	}
 
 	// what is left out stays; refused input changes nothing
-	if pr, err = e.v.SetPreferences(e.ctx, e.bob, "console", PreferencesInput{LockTimeout: s("1h")}); err != nil || pr.LockTimeout != "1h" || len(pr.Equivalent) != 1 {
-		t.Fatalf("the timeout: %+v %v", pr, err)
+	if pr, err = e.v.SetPreferences(e.ctx, e.bob, "console", PreferencesInput{Excluded: &[]string{}}); err != nil || len(pr.Excluded) != 0 || len(pr.Equivalent) != 1 {
+		t.Fatalf("no group excluded: %+v %v", pr, err)
 	}
 	for what, in := range map[string]PreferencesInput{
-		"never":               {LockTimeout: s("never")},
-		"an unknown timeout":  {LockTimeout: s("2h")},
 		"an unknown group":    {Excluded: &[]string{"nobody"}},
 		"a name of one label": {Equivalent: &[][]string{{"localhost", "example.com"}}},
 		"one site alone":      {Equivalent: &[][]string{{"example.com", "www.example.com"}}},
@@ -170,7 +168,7 @@ func TestPreferences(t *testing.T) {
 		_, err := e.v.SetPreferences(e.ctx, e.bob, "console", in)
 		want(t, err, ErrInput, what)
 	}
-	_, err = e.v.SetPreferences(e.ctx, e.agent, "api", PreferencesInput{LockTimeout: s("1h")})
+	_, err = e.v.SetPreferences(e.ctx, e.agent, "api", PreferencesInput{Excluded: &[]string{"google"}})
 	want(t, err, ErrDenied, "an agent")
 	_, err = e.v.Preferences(e.agent)
 	want(t, err, ErrDenied, "an agent's preferences")
@@ -181,7 +179,7 @@ func TestPreferences(t *testing.T) {
 	}
 	e.advance(time.Minute)
 	bob2 := person(t, e.db, "bob", "operator")
-	if pr, err := e.v.Preferences(bob2); err != nil || pr.LockTimeout != DefaultLockTimeout || len(pr.Excluded) != 0 || len(pr.Equivalent) != 0 {
+	if pr, err := e.v.Preferences(bob2); err != nil || len(pr.Excluded) != 0 || len(pr.Equivalent) != 0 {
 		t.Fatalf("a new bob: %+v %v", pr, err)
 	}
 }

@@ -823,13 +823,13 @@ func (p Principal) DatabaseAccounts(d Database) []string {
 	return out
 }
 
-// DatabasesCovered lists the names of the databases p covers (CoversDatabase): for showing what it may
-// see.
-func (s *Store) DatabasesCovered(p Principal) []string {
-	var out []string
+// DatabasesCovered are the databases p covers (CoversDatabase) by name, each with when it was added: for
+// showing what it may see, which begins there.
+func (s *Store) DatabasesCovered(p Principal) map[string]time.Time {
+	out := map[string]time.Time{}
 	for _, d := range s.Databases() {
 		if p.CoversDatabase(d) {
-			out = append(out, d.Name)
+			out[d.Name] = d.Added
 		}
 	}
 	return out

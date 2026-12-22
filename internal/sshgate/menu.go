@@ -124,6 +124,10 @@ func (g *Gate) menuSession(ctx context.Context, nc ssh.NewChannel, who Actor) {
 	}
 	defer func() { _ = ch.Close() }()
 	events := make(chan ShellEvent, 64)
+	var input struct { // whether the client's input has ended, which closes events: a new size may still come
+		sync.Mutex
+		ended bool
+	}
 	var size struct {
 		sync.Mutex
 		cols, rows int
@@ -154,10 +158,14 @@ func (g *Gate) menuSession(ctx context.Context, nc ssh.NewChannel, who Actor) {
 					size.Lock()
 					size.cols, size.rows = c, rr
 					size.Unlock()
-					select {
-					case events <- ShellEvent{Resize: true, Cols: c, Rows: rr}:
-					default:
+					input.Lock()
+					if !input.ended {
+						select {
+						case events <- ShellEvent{Resize: true, Cols: c, Rows: rr}:
+						default:
+						}
 					}
+					input.Unlock()
 				}
 			case "shell", "exec":
 				if !started {
@@ -196,7 +204,10 @@ func (g *Gate) menuSession(ctx context.Context, nc ssh.NewChannel, who Actor) {
 				events <- ShellEvent{Input: append([]byte(nil), buf[:n]...)}
 			}
 			if err != nil {
+				input.Lock()
+				input.ended = true
 				close(events)
+				input.Unlock()
 				return
 			}
 		}

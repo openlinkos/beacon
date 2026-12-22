@@ -33,7 +33,7 @@ func TestDevicePasskeys(t *testing.T) {
 	acc := mustAccount(t, d.e.Store, "alice")
 	sid, _, _ := d.e.Store.CreateAccountSession(acc, time.Hour, store.SessionInfo{})
 	p, _ := d.e.Store.AccountPrincipal("alice")
-	p = unlockedIn(t, d.e.Store, p.InConsoleSession(sid))
+	p = p.InConsoleSession(sid)
 
 	// The site: a page on login.example.com whose relying party ID is example.com.
 	rp := webauthn.RelyingParty{ID: "example.com", Origin: "https://login.example.com"}
@@ -118,7 +118,7 @@ func TestDevicePasskeys(t *testing.T) {
 			actions = append(actions, e.Action+" "+e.Detail)
 		}
 	}
-	if strings.Join(actions, ",") != "vault.passkey.sign example.com,vault.passkey.sign example.com,vault.passkey.create example.com,vault.item.create Example" {
+	if strings.Join(actions, ",") != "vault.passkey.sign ,vault.passkey.sign ,vault.passkey.create ,vault.item.create " {
 		t.Fatalf("the records: %v", actions)
 	}
 

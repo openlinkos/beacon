@@ -61,6 +61,11 @@ func (w legacyCapture) Sync() error {
 	return nil
 }
 
+// Keep keeps nothing: such a file cannot be cut to size.
+func (w legacyCapture) Keep(int64) error {
+	return errors.Join(errors.ErrUnsupported, w.Abandon())
+}
+
 func (w legacyCapture) Abandon() error { return errors.Join(w.Close(), w.remove()) }
 
 func writeEvidence(f Files, name string, data []byte) error {
@@ -86,6 +91,9 @@ func writeEvidence(f Files, name string, data []byte) error {
 type DirFiles struct {
 	Dir string
 }
+
+// activeSuffix names the file a capture is written to until it is sealed.
+const activeSuffix = "..capture"
 
 // checkName keeps names relative and inside the tree.
 func checkName(name string) error {
@@ -113,7 +121,20 @@ func (d DirFiles) CreateStaged(name string) (filecapture.Capture, error) {
 		return nil, err
 	}
 	path := filepath.Join(d.Dir, filepath.FromSlash(name))
-	return filecapture.Create(d.Dir, path+"..capture", path)
+	return filecapture.Create(d.Dir, path+activeSuffix, path)
+}
+
+// Recover seals the capture of name that a Beacon that was killed left, up to its last whole line, and
+// reports whether name can be read now: sealed here, or before.
+func (d DirFiles) Recover(name string) (bool, error) {
+	if err := checkName(name); err != nil {
+		return false, err
+	}
+	path := filepath.Join(d.Dir, filepath.FromSlash(name))
+	if info, err := os.Lstat(path); err == nil {
+		return info.Mode().IsRegular(), nil
+	}
+	return filecapture.Recover(d.Dir, path+activeSuffix, path)
 }
 
 // WriteFile implements Files.
@@ -150,11 +171,10 @@ func (d DirFiles) Remove(name string) error {
 		return err
 	}
 	path := filepath.Join(d.Dir, filepath.FromSlash(name))
-	if err := os.Remove(path); err != nil {
-		if !errors.Is(err, os.ErrNotExist) {
+	for _, p := range []string{path + activeSuffix, path} { // a capture never sealed goes with it
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		return nil // removing what is not there is no error, as prune treats it
 	}
 	dropEmptyDirs(filepath.Dir(path), d.Dir)
 	return nil

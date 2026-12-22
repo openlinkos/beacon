@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -204,19 +205,39 @@ func (b *Bridge) WithdrawResetLinks(ctx context.Context, who Actor, username str
 	return n, nil
 }
 
-// SignIns reads the sign-in log: an administrator (an owner, a standalone token with accounts:write)
-// reads everyone's; a person only their own, whatever the filter names. Agents read none.
-func (b *Bridge) SignIns(who Actor, f store.SignInFilter) ([]store.SignIn, int, error) {
+// signInsOf narrows f to what who may read of the sign-in log: an administrator (an owner, a standalone
+// token with accounts:write) reads everyone's; a person only their own, whatever the filter names. Agents
+// read none.
+func (b *Bridge) signInsOf(who Actor, f store.SignInFilter) (store.SignInFilter, error) {
 	if !b.admin(who) {
 		p, ok := b.caller(who)
 		if !ok || !p.Person() {
-			return nil, 0, fmt.Errorf("%w: the sign-in log is for people and administrators", ErrForbidden)
+			return f, fmt.Errorf("%w: the sign-in log is for people and administrators", ErrForbidden)
 		}
 		f.Username = p.User
+	}
+	return f, nil
+}
+
+// SignIns reads the sign-in log, as much of it as who may read (signInsOf).
+func (b *Bridge) SignIns(who Actor, f store.SignInFilter) ([]store.SignIn, int, error) {
+	f, err := b.signInsOf(who, f)
+	if err != nil {
+		return nil, 0, err
 	}
 	out, total, err := b.d.Store.SignIns(f)
 	if out == nil {
 		out = []store.SignIn{}
 	}
 	return out, total, err
+}
+
+// FailedSignIns counts the sign-ins that failed from start to end, by slots of width, in what who may read
+// of the sign-in log.
+func (b *Bridge) FailedSignIns(ctx context.Context, who Actor, start, end time.Time, width time.Duration) ([]events.Tally, error) {
+	f, err := b.signInsOf(who, store.SignInFilter{To: end})
+	if err != nil {
+		return nil, err
+	}
+	return b.d.Store.SignInTallies(ctx, f, start, width)
 }

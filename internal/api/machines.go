@@ -17,7 +17,7 @@ import (
 // The SSH channel's routes: machines, the tools that work on them, sessions, the pause switch.
 
 func gateActor(who bridge.Actor) sshgate.Actor {
-	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, Run: who.Run, Reason: who.Reason}
+	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, Run: who.Run, Reason: who.Reason, Address: who.Address}
 }
 
 // gateError maps the channel's errors to HTTP answers.
@@ -84,7 +84,7 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrRuleChanged, http.StatusConflict, "rule.changed"},
 		{sshgate.ErrDirectRule, http.StatusConflict, "rule.direct"},
 		{sshgate.ErrNoGroup, http.StatusNotFound, "group.not_found"},
-		{sshgate.ErrNoTemplate, http.StatusNotFound, "account_template.not_found"},
+		{sshgate.ErrGroupChanged, http.StatusConflict, "group.changed"},
 		{sshgate.ErrNoSubject, http.StatusNotFound, "subject.not_found"},
 		{sshgate.ErrNotLive, http.StatusConflict, "session.not_live"},
 		{sshgate.ErrTerminateForbidden, http.StatusForbidden, "session.terminate_forbidden"},
@@ -95,6 +95,7 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrJoinForbidden, http.StatusForbidden, "session.join_forbidden"},
 		{sshgate.ErrNoParticipant, http.StatusNotFound, "session.participant_not_found"},
 		{sshgate.ErrNoJob, http.StatusNotFound, "job.not_found"},
+		{sshgate.ErrJobGoesOn, http.StatusConflict, "job.running"},
 		{sshgate.ErrNoSchedule, http.StatusNotFound, "schedule.not_found"},
 		{sshgate.ErrDisconnected, http.StatusServiceUnavailable, "machine.disconnected"},
 		{sshgate.ErrPersonOnly, http.StatusForbidden, "auth.person_required"},

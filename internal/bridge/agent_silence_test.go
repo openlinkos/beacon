@@ -49,7 +49,7 @@ func TestAgentSilenceKeepsEscalating(t *testing.T) {
 		t.Fatalf("an agent's silence cancelled the emergency: cancelled %v, %+v", e.push.cancelled, g)
 	}
 	card := cardText(e.b.card(ctx, &g))
-	if !strings.Contains(card, "Silenced by agent alex / oncall") || !strings.Contains(card, "people are still notified") ||
+	if !strings.Contains(card, "Silenced by agent alex / oncall") || !strings.Contains(card, "people still notified") ||
 		!strings.Contains(card, `"a":"silence"`) {
 		t.Errorf("the card under an agent's silence: %s", card)
 	}

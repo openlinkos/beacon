@@ -21,6 +21,7 @@ var ErrNotMember = errors.New("the person is not in the group")
 type GroupChange struct {
 	Description *string   `json:"description"`
 	Members     *[]string `json:"members"`
+	IfVersion   *int64    `json:"if_version"` // the version it was read at (store.CheckVersion)
 }
 
 // groupError gives a store error about a group as the bridge's.
@@ -30,7 +31,8 @@ func groupError(err error, action, name string) error {
 		return nil
 	case errors.Is(err, store.ErrUnrecorded):
 		return unrecorded(action, name)
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrExists), errors.Is(err, store.ErrNoSuchPerson), errors.Is(err, ErrNotMember):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrExists), errors.Is(err, store.ErrConflict),
+		errors.Is(err, store.ErrNoSuchPerson), errors.Is(err, ErrNotMember):
 		return err
 	case errors.Is(err, store.ErrBadGroupName), errors.Is(err, store.ErrBadGroupDescription):
 		return fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
@@ -88,6 +90,9 @@ func (b *Bridge) UpdateUserGroup(ctx context.Context, who Actor, name string, ch
 		return store.UserGroup{}, err
 	}
 	g, err := b.d.Store.UpdateUserGroup(name, who.Name, func(g *store.UserGroup) error {
+		if err := store.CheckVersion(ch.IfVersion, g.Version); err != nil {
+			return err
+		}
 		if ch.Description != nil {
 			g.Description = *ch.Description
 		}

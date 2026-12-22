@@ -20,7 +20,8 @@ import (
 // device's accounts (the names the access rules go by) and signs in with it for whoever connects
 // (sshgate's telnet_login.go). The user name and password are sealed together with a key derived from
 // the master key (SetMachineLoginKey), bound to the device, its registration and the account: a device
-// registered again, or an account it no longer has, keeps no login. They are written, never shown: what
+// registered again or reached through another machine, or an account it no longer has, keeps no login, as
+// Telnet shows it to whatever it goes through. They are written, never shown: what
 // is shown is that a login is kept, and the prompts Beacon waits for.
 
 var bucketMachineLogins = []byte("machine-logins")
@@ -256,9 +257,10 @@ func machineLoginIn(tx kv.Tx, m Machine, account string) (MachineLogin, bool) {
 }
 
 // dropMachineLogins forgets, in tx, the logins kept for the machine called name that keep (given the
-// account) says go: all of them when keep is nil. A machine removed or registered again keeps none, and
-// one that loses an account loses its login, so that neither comes back with the name.
-func dropMachineLogins(tx kv.Tx, name string, keep func(account string) bool) error {
+// account) says go, and says how many: all of them when keep is nil. A machine removed, registered again or
+// reached through another gateway keeps none, and one that loses an account loses its login, so that neither
+// comes back with the name.
+func dropMachineLogins(tx kv.Tx, name string, keep func(account string) bool) (int, error) {
 	var gone [][]byte
 	tx.Range(bucketMachineLogins, kv.Range{Prefix: append([]byte(name), 0)}, func(k, v []byte) bool {
 		var l MachineLogin
@@ -269,6 +271,47 @@ func dropMachineLogins(tx kv.Tx, name string, keep func(account string) bool) er
 	})
 	for _, k := range gone {
 		if err := tx.Delete(bucketMachineLogins, k); err != nil {
+			return 0, err
+		}
+	}
+	return len(gone), nil
+}
+
+// sameMachine reports whether b, registered in a's place, is the machine a was: it has one of its host keys,
+// which Beacon checks each time it goes through it. Where it is reached does not matter.
+func sameMachine(a, b Machine) bool {
+	theirs := a.hostKeyIDs()
+	return slices.ContainsFunc(b.hostKeyIDs(), func(id string) bool { return slices.Contains(theirs, id) })
+}
+
+// dropLoginsThrough forgets, in tx, the logins Beacon types through the machine called m.Name, now that m,
+// another machine, has the name: those of the Telnet devices whose gateway it is and of the databases reached
+// through it (at an address that may be the machine's own). again says the name was registered before.
+func (s *Store) dropLoginsThrough(tx kv.Tx, raw *sql.Tx, m Machine, again bool, via string) error {
+	detail := "kept logins forgotten (" + m.Name + " was registered again with another host key)"
+	if !again {
+		detail = "kept logins forgotten (" + m.Name + " was removed and registered again)"
+	}
+	for _, name := range gatewayUsers(tx, m.Name) {
+		n, err := dropMachineLogins(tx, name, nil)
+		if err == nil && n > 0 {
+			err = s.appendRecords(raw, []AuditEntry{{Actor: m.AddedBy, Via: via, Action: "machine_login_clear", Target: name, Detail: detail}})
+		}
+		if err != nil {
+			return err
+		}
+	}
+	for _, d := range databases(tx) {
+		if d.Via != m.Name || !slices.ContainsFunc(d.Accounts, func(a DatabaseAccount) bool { return len(a.Sealed) > 0 }) {
+			continue
+		}
+		for i := range d.Accounts {
+			d.Accounts[i].Sealed, d.Accounts[i].Set, d.Accounts[i].SetBy = nil, time.Time{}, ""
+		}
+		if err := putDatabase(tx, d); err != nil {
+			return err
+		}
+		if err := s.appendRecords(raw, []AuditEntry{{Actor: m.AddedBy, Via: via, Action: "database_login_clear", Target: DatabaseTarget(d.Name), Detail: detail}}); err != nil {
 			return err
 		}
 	}

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -248,7 +249,7 @@ func TestStatusPageRenders(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<html lang="en">`, `data-brand="linkos-status"`, `class="ol-site-header"`, `class="ol-hero bc-status-hero"`, `class="ol-site-footer"`,
-		`<meta name="viewport" content="width=device-width, initial-scale=1">`, `href="/static/status.css?v=test"`,
+		`<meta name="viewport" content="width=device-width, initial-scale=1">`, `href="/static/pages.css?v=test"`, `href="/static/status.css?v=test"`,
 		"Example Status", "API &lt;img src=x onerror=alert(1)&gt; is down", "Outage: API &lt;img",
 		"Fixing it &lt;script&gt;alert(1)&lt;/script&gt;",
 		`class="ol-uptime ol-uptime-lg bc-uptime" role="img"`, `class="ol-uptime-down"`, `class="ol-uptime-ok"`,
@@ -257,7 +258,7 @@ func TestStatusPageRenders(t *testing.T) {
 		`popovertarget="family"`, "Free public services", `href="https://mirrors.example.com/"`, `href="mailto:abuse@example.com"`,
 		`hreflang="zh-CN" href="/status/public?lang=zh"`, `rel="canonical" href="https://uptime.example.com/"`,
 		`<link rel="alternate" type="application/atom+xml"`, "Registries", "Germany - Frankfurt",
-		`href="/status/public/incidents/` + e.incident + `"`, `<symbol id="i-languages"`,
+		`href="/status/public/incidents/` + e.incident + `"`, `<symbol id="i-chevron-down"`,
 	} {
 		if !strings.Contains(a.body, want) {
 			t.Errorf("the page lacks %s", want)
@@ -270,10 +271,10 @@ func TestStatusPageRenders(t *testing.T) {
 		t.Error("the status page rendered decorative descriptions")
 	}
 	noInlineScripts(t, a.body)
-	if n := strings.Count(a.body, `<span class="ol-uptime-`) + strings.Count(a.body, `<span title="`); n != 2*(status.Days+status.RecentMinutes) {
+	if n := strings.Count(a.body, `<span class="ol-uptime-`) + strings.Count(a.body, `<span data-tip="`); n != 2*(status.Days+status.RecentMinutes) {
 		t.Errorf("%d cells for two components, want %d: 90 days and 30 minutes each", n, 2*(status.Days+status.RecentMinutes))
 	}
-	if strings.Count(a.body, `<span class="bc-recent-label">Last 30 minutes</span><div class="ol-uptime bc-recent-cells" role="img" aria-label="The last 30 minutes: `) != 2 {
+	if strings.Count(a.body, `<span class="bc-recent-label">Last 30 minutes</span><div class="ol-uptime bc-recent-cells" role="img" aria-label="Last 30 minutes: `) != 2 {
 		t.Error("each component's last minutes, one by one")
 	}
 	// public, cacheable, indexed, under a CSP that allows Beacon's own files and nothing inline
@@ -315,7 +316,7 @@ func TestStatusIncidentPage(t *testing.T) {
 	if a.code != http.StatusOK {
 		t.Fatalf("incident: %d %s", a.code, a.body)
 	}
-	for _, want := range []string{"Outage: API &lt;img", "Fixing it &lt;script&gt;", `<symbol id="i-bot"`, "Agent", "Detected", "Ongoing", `href="/status/public"`} {
+	for _, want := range []string{"Outage: API &lt;img", "Fixing it &lt;script&gt;", `<symbol id="i-arrow-left"`, "Agent", "Detected", "Ongoing", `href="/status/public"`} {
 		if !strings.Contains(a.body, want) {
 			t.Errorf("the incident's page lacks %s", want)
 		}
@@ -568,6 +569,48 @@ func TestStatusPageShowsCertificateExpiry(t *testing.T) {
 	if a.code != 200 || !strings.Contains(a.body, `<span class="ol-badge ol-badge-warning bc-cert">Certificate: 12 days left</span>`) ||
 		strings.Count(a.body, "bc-cert") != 1 {
 		t.Errorf("certificate expiry: %d", a.code)
+	}
+}
+
+// TestPastByDay: what is over stands under the day it began on, in the page's time zone, incidents and
+// maintenance together and the newest first; what still goes on is not among it.
+func TestPastByDay(t *testing.T) {
+	at := func(s string) time.Time {
+		d, err := time.Parse(time.RFC3339, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	ended := func(s string) *time.Time { d := at(s); return &d }
+	v := &statusView{L: statusLabelsIn(i18n.EN), l: i18n.EN, loc: time.FixedZone("CST", 8*3600), base: "/status/public", q: "?lang=en"}
+	days := v.past(&status.Page{
+		Incidents: []status.Incident{
+			{ID: "now", Title: "Going on", Status: "active", Impact: status.Down, Started: at("2026-11-03T01:00:00Z")},
+			{ID: "b", Title: "Second", Status: "resolved", Impact: status.Degraded, Started: at("2026-11-01T17:00:00Z"), Resolved: ended("2026-11-01T17:30:00Z")},
+			{ID: "a", Title: "First", Status: "resolved", Impact: status.Down, Started: at("2026-11-01T15:00:00Z"), Resolved: ended("2026-11-01T16:00:00Z")},
+		},
+		Maintenance: []status.Window{
+			{Title: "Upgrade", Status: "completed", Starts: at("2026-11-02T03:00:00Z"), Ends: at("2026-11-02T04:00:00Z")},
+			{Title: "Later", Status: "scheduled", Starts: at("2026-11-09T03:00:00Z"), Ends: at("2026-11-09T04:00:00Z")},
+		},
+	})
+	var got []string
+	for _, d := range days {
+		for _, it := range d.Items {
+			got = append(got, d.Day+" "+it.Title+" "+it.Tone+" "+it.Href)
+		}
+	}
+	want := []string{
+		"2026-11-02 Maintenance: Upgrade info ",
+		"2026-11-02 Second warning /status/public/incidents/b?lang=en",
+		"2026-11-01 First danger /status/public/incidents/a?lang=en",
+	}
+	if len(days) != 2 || !slices.Equal(got, want) {
+		t.Errorf("%d days: %q, want %q", len(days), got, want)
+	}
+	if m := days[1].Items[0].Meta; !strings.HasPrefix(m, "23:00 CST") {
+		t.Errorf("the day heads its items, and each says its time: %q", m)
 	}
 }
 

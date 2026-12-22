@@ -23,7 +23,7 @@ import (
 
 // custodyDB is a fake database server that wants one user and password, and answers a few statements:
 // SELECT 1 (one row), SELECT bad (an error), UPDATE t SET x = 1 (three rows), SELECT sleep (an answer
-// that takes two seconds). seen holds what it saw: the user and the parameters each connection signed in
+// that takes two seconds), SELECT flood (rows without an end). seen holds what it saw: the user and the parameters each connection signed in
 // with, the statements, and cancel requests.
 type custodyDB struct {
 	addr string
@@ -142,6 +142,11 @@ func pgCustodyServer(t *testing.T, user, password string) *custodyDB {
 			case "SELECT sleep":
 				time.Sleep(2 * time.Second)
 				_, _ = c.Write(pgMsg('C', cstr("SELECT 0")))
+			case "SELECT flood": // rows without an end
+				row := pgMsg('D', be16(1), be32(8<<10), make([]byte, 8<<10))
+				for err := error(nil); err == nil; {
+					_, err = c.Write(row)
+				}
 			default:
 				_, _ = c.Write(pgMsg('E', []byte("SERROR\x00C42703\x00Mcolumn \"bad\" does not exist\x00\x00")))
 			}

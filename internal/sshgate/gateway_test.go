@@ -516,7 +516,7 @@ func TestGatewayRoute(t *testing.T) {
 	if !audited(e.st, "machine_update", "db-1", "gateway edge-gw -> none") {
 		t.Errorf("the audit log: %+v", e.st.AuditLog(5))
 	}
-	if !strings.Contains(e.bot.all(), "changed machine db-1: Beacon reaches it at 10.0.0.12:22, through no gateway") {
+	if !strings.Contains(e.bot.all(), "changed machine db-1: 10.0.0.12:22, no gateway") {
 		t.Errorf("the chat: %s", e.bot.all())
 	}
 	// the connection opened on the old route opens nothing more
