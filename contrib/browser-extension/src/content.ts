@@ -27,57 +27,61 @@ type OfferResult = { done: boolean; id?: string; name?: string }
 const maxIcons = 4
 const css = `
 :host { all: initial; }
-.icon { all: initial; box-sizing: border-box; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; cursor: pointer; color: #2563eb; background: transparent; }
-.icon:hover, .icon:focus-visible { background: rgba(37, 99, 235, 0.12); outline: none; }
+.core { fill: #e82532; }
+.icon { all: initial; box-sizing: border-box; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; cursor: pointer; color: #6d7178; background: transparent; }
+.icon:hover, .icon:focus-visible { background: rgba(109, 113, 120, 0.16); outline: none; }
 .icon svg { width: 16px; height: 16px; }
-.menu { all: initial; box-sizing: border-box; display: block; min-width: 240px; max-width: 320px; padding: 4px; border-radius: 10px; border: 1px solid #e2e8f0; background: #fff; color: #0f172a;
-  box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.22); font: 13px/1.35 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
-.menu button { all: initial; box-sizing: border-box; display: block; width: 100%; padding: 7px 10px; border-radius: 6px; cursor: pointer; font: inherit; color: inherit; }
-.menu button:hover, .menu button:focus-visible { background: #f1f5f9; outline: none; }
+.menu { all: initial; box-sizing: border-box; display: block; min-width: 240px; max-width: 320px; padding: 5px; border-radius: 10px; background: #fff; color: #15171b;
+  box-shadow: 0 0 0 1px rgba(24, 27, 32, 0.09), 0 2px 4px rgba(20, 22, 26, 0.04), 0 12px 32px -8px rgba(20, 22, 26, 0.18); font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+.menu button { all: initial; box-sizing: border-box; display: block; width: 100%; padding: 6px 10px; border-radius: 6px; cursor: pointer; font: inherit; color: inherit; }
+.menu button:hover, .menu button:focus-visible { background: rgba(24, 27, 32, 0.06); outline: none; }
 .menu button[disabled] { opacity: .5; cursor: default; }
-.menu strong { display: block; font-weight: 600; }
-.menu span { display: block; color: #5b6b80; font-size: 12px; }
-.menu p { margin: 0; padding: 7px 10px; color: #5b6b80; }
-.menu .open { color: #2563eb; border-top: 1px solid #e2e8f0; border-radius: 0 0 6px 6px; margin-top: 4px; }
+.menu strong { display: block; font-weight: 500; }
+.menu span { display: block; color: #61656b; font-size: 12px; }
+.menu p { margin: 0; padding: 6px 10px; color: #61656b; }
+.menu .open { margin-top: 5px; color: #0f62df; box-shadow: 0 -3px 0 -2px rgba(24, 27, 32, 0.09); }
 @media (prefers-color-scheme: dark) {
-  .icon { color: #3b82f6; }
-  .menu { background: #111827; color: #f1f5f9; border-color: #1e293b; }
-  .menu button:hover, .menu button:focus-visible { background: #182235; }
-  .menu span, .menu p { color: #94a3b8; }
-  .menu .open { color: #60a5fa; border-color: #1e293b; }
+  .core { fill: #fc5852; }
+  .menu { background: #1a1b1e; color: #edeef0; box-shadow: 0 0 0 1px rgba(240, 241, 244, 0.17), 0 16px 40px -8px rgba(0, 0, 0, 0.7); }
+  .menu button:hover, .menu button:focus-visible { background: rgba(240, 241, 244, 0.08); }
+  .menu span, .menu p { color: #95989e; }
+  .menu .open { color: #6ca7f5; box-shadow: 0 -3px 0 -2px rgba(240, 241, 244, 0.12); }
 }
-.bar { all: initial; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; width: 360px; max-width: calc(100vw - 24px); padding: 14px 14px 12px;
-  border-radius: 12px; border: 1px solid #e2e8f0; background: #fff; color: #0f172a; box-shadow: 0 20px 50px -12px rgba(15, 23, 42, 0.28);
-  font: 13px/1.4 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
-.bar .head { display: flex; align-items: center; gap: 8px; }
-.bar .head svg { width: 20px; height: 20px; color: #2563eb; flex: none; }
-.bar .head strong { flex: 1; font-weight: 600; font-size: 14px; }
-.bar .x { all: initial; box-sizing: border-box; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; cursor: pointer; color: #5b6b80; font: 18px/1 sans-serif; }
-.bar .x:hover, .bar .x:focus-visible { background: #f1f5f9; outline: none; }
-.bar .what { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 8px; background: #f8fafc; }
-.bar .what b { font-weight: 600; overflow-wrap: anywhere; }
-.bar .what span { color: #5b6b80; font-size: 12px; overflow-wrap: anywhere; }
+.bar { all: initial; box-sizing: border-box; display: flex; flex-direction: column; gap: 12px; width: 360px; max-width: calc(100vw - 24px); padding: 16px;
+  border-radius: 14px; background: #fff; color: #15171b; box-shadow: 0 0 0 1px rgba(24, 27, 32, 0.09), 0 2px 4px rgba(20, 22, 26, 0.04), 0 12px 32px -8px rgba(20, 22, 26, 0.24);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+.bar .head { display: flex; align-items: center; gap: 9px; }
+.bar .head svg { width: 20px; height: 20px; flex: none; }
+.bar .head strong { flex: 1; font-weight: 560; font-size: 14px; }
+.bar .x { all: initial; box-sizing: border-box; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; cursor: pointer; color: #61656b; font: 18px/1 sans-serif; }
+.bar .x:hover, .bar .x:focus-visible { background: rgba(24, 27, 32, 0.08); outline: none; }
+.bar .what { display: flex; flex-direction: column; gap: 1px; padding: 8px 12px; border-radius: 8px; background: rgba(24, 27, 32, 0.045); }
+.bar .what b { font-weight: 500; overflow-wrap: anywhere; }
+.bar .what span { color: #61656b; font-size: 12px; overflow-wrap: anywhere; }
 .bar .actions { display: flex; justify-content: flex-end; gap: 8px; }
-.bar .btn { all: initial; box-sizing: border-box; display: inline-flex; align-items: center; padding: 6px 12px; border-radius: 8px; border: 1px solid #e2e8f0; cursor: pointer;
-  font: 600 13px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; color: #0f172a; background: #fff; }
-.bar .btn:hover, .bar .btn:focus-visible { background: #f1f5f9; outline: none; }
-.bar .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
-.bar .btn.primary:hover, .bar .btn.primary:focus-visible { background: #1d4ed8; }
+.bar .btn { all: initial; box-sizing: border-box; display: inline-flex; align-items: center; min-height: 30px; padding: 0 12px; border-radius: 8px; box-shadow: inset 0 0 0 1px rgba(24, 27, 32, 0.16); cursor: pointer;
+  font: 450 13px/1.3 -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; color: #15171b; background: transparent; }
+.bar .btn:hover { background: rgba(24, 27, 32, 0.045); }
+.bar .btn:focus-visible { outline: 2px solid #0f62df; outline-offset: 2px; }
+.bar .btn.primary { background: #1c1e22; box-shadow: none; color: #fff; font-weight: 500; }
+.bar .btn.primary:hover { background: #35383d; }
 .bar .btn[disabled] { opacity: .6; cursor: default; }
-.bar .note { margin: 0; color: #5b6b80; font-size: 12px; }
-.bar .note.ok { color: #047857; }
-.bar .note.bad { color: #b91c1c; }
+.bar .note { margin: 0; color: #61656b; font-size: 12px; }
+.bar .note.ok { color: #0b703f; }
+.bar .note.bad { color: #c40f1e; }
 @media (prefers-color-scheme: dark) {
-  .bar { background: #111827; color: #f1f5f9; border-color: #1e293b; }
-  .bar .head svg { color: #3b82f6; }
-  .bar .x { color: #94a3b8; }
-  .bar .x:hover, .bar .x:focus-visible, .bar .btn:hover, .bar .btn:focus-visible { background: #182235; }
-  .bar .what { background: #0b1220; }
-  .bar .what span, .bar .note { color: #94a3b8; }
-  .bar .btn { background: #111827; color: #f1f5f9; border-color: #1e293b; }
-  .bar .btn.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
-  .bar .note.ok { color: #34d399; }
-  .bar .note.bad { color: #f87171; }
+  .bar { background: #1a1b1e; color: #edeef0; box-shadow: 0 0 0 1px rgba(240, 241, 244, 0.17), 0 16px 40px -8px rgba(0, 0, 0, 0.7); }
+  .bar .x { color: #95989e; }
+  .bar .x:hover, .bar .x:focus-visible { background: rgba(240, 241, 244, 0.1); }
+  .bar .what { background: rgba(240, 241, 244, 0.055); }
+  .bar .what span, .bar .note { color: #95989e; }
+  .bar .btn { color: #edeef0; box-shadow: inset 0 0 0 1px rgba(240, 241, 244, 0.17); }
+  .bar .btn:hover { background: rgba(240, 241, 244, 0.055); }
+  .bar .btn:focus-visible { outline-color: #6ca7f5; }
+  .bar .btn.primary { background: #eaebed; box-shadow: none; color: #101214; }
+  .bar .btn.primary:hover { background: #fff; }
+  .bar .note.ok { color: #6fd395; }
+  .bar .note.bad { color: #ff7e74; }
 }`
 // markSVG is Beacon's mark, built element by element: a page's Trusted Types policy may refuse innerHTML.
 function markSVG(): SVGSVGElement {
@@ -96,7 +100,7 @@ function markSVG(): SVGSVGElement {
       c.setAttribute('stroke-width', width)
       c.setAttribute('opacity', opacity)
     } else {
-      c.setAttribute('fill', 'currentColor')
+      c.setAttribute('class', 'core')
     }
     svg.append(c)
   }
@@ -139,8 +143,14 @@ function exposed(el: Element | null): boolean {
   return true
 }
 
-function trusted(e: MouseEvent, host: HTMLElement, field: HTMLElement): boolean {
-  return e.isTrusted && exposed(host) && exposed(field) && document.elementFromPoint(e.clientX, e.clientY) === host
+// pressed reports whether e is a person's own press of button, in host's shadow, with nothing of the page's hiding
+// the host or lying over the place pressed. A press with the keyboard has no place of its own (detail 0, at 0,0):
+// what counts then is the middle of the button.
+function pressed(e: MouseEvent, host: HTMLElement, button: HTMLElement): boolean {
+  if (!e.isTrusted || !exposed(host)) return false
+  const r = button.getBoundingClientRect()
+  const [x, y] = e.detail === 0 ? [r.left + r.width / 2, r.top + r.height / 2] : [e.clientX, e.clientY]
+  return document.elementFromPoint(x, y) === host
 }
 
 function shown(el: HTMLInputElement): boolean {
@@ -191,7 +201,7 @@ async function openMenu(field: HTMLInputElement): Promise<void> {
       user.textContent = item.username
       b.append(name, user)
       b.addEventListener('click', e => {
-        if (!trusted(e, host, field)) return
+        if (!pressed(e, host, b) || !exposed(field)) return
         closeMenu()
         void send({ type: 'inlineFill', id: item.id })
       })
@@ -251,7 +261,7 @@ function decorate(field: HTMLInputElement): void {
   host.addEventListener('click', e => {
     e.preventDefault()
     e.stopPropagation()
-    if (!trusted(e, host, field)) return
+    if (!pressed(e, host, button) || !exposed(field)) return
     if (menuHost) closeMenu()
     else void openMenu(field)
   })
@@ -333,10 +343,6 @@ function closeBar(): void {
   window.clearTimeout(barTimer)
   barHost?.remove()
   barHost = null
-}
-
-function trustedClick(e: MouseEvent, host: HTMLElement): boolean {
-  return e.isTrusted && exposed(host) && document.elementFromPoint(e.clientX, e.clientY) === host
 }
 
 function errorKey(code: string): string {
@@ -428,7 +434,7 @@ function showOffer(offer: OfferView): void {
       const open = button('offerOpen')
       const id = r.value.id
       open.addEventListener('click', e => {
-        if (!trustedClick(e, host)) return
+        if (!pressed(e, host, open)) return
         closeBar()
         void send({ type: 'openItem', id })
       })
@@ -436,9 +442,9 @@ function showOffer(offer: OfferView): void {
     }
     barTimer = window.setTimeout(closeBar, 8000)
   }
-  x.addEventListener('click', e => { if (trustedClick(e, host)) void act('dismiss') })
-  never?.addEventListener('click', e => { if (trustedClick(e, host)) void act('never') })
-  go.addEventListener('click', e => { if (trustedClick(e, host)) void act(save ? 'save' : 'update') })
+  x.addEventListener('click', e => { if (pressed(e, host, x)) void act('dismiss') })
+  never?.addEventListener('click', e => { if (pressed(e, host, never)) void act('never') })
+  go.addEventListener('click', e => { if (pressed(e, host, go)) void act(save ? 'save' : 'update') })
   host.addEventListener('keydown', e => { if (e.key === 'Escape') void act('dismiss') })
 }
 
