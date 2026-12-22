@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -540,4 +541,115 @@ func TestSQLiteOwnerOnly(t *testing.T) {
 		}
 	}
 	check(old)
+}
+
+// TestSQLiteDeletedIsGone: what is deleted or replaced leaves nothing in the database's file, and nothing
+// in its log once that is emptied; writes go on meanwhile, and a view that still reads what was before
+// puts it off without holding them up.
+func TestSQLiteDeletedIsGone(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "x.db")
+	db, err := OpenSQLite(SQLiteOptions{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	// keys in order, as those of records are: rows put in between others are moved from page to page, and
+	// SQLite can leave a copy of one in the unused part of a page, which only VACUUM clears
+	b, key := []byte("b"), func(i int) []byte { return fmt.Appendf(nil, "%05d", i) }
+	long := strings.Repeat("a password, ", 2000) // over several pages
+	write := func(fn func(tx Tx) error) {
+		t.Helper()
+		if err := db.Update(fn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(func(tx Tx) error {
+		for i := range 20000 {
+			v := fmt.Sprintf("password %05d of a row", i)
+			if i%1000 == 0 {
+				v = long + v
+			}
+			if err := tx.Put(b, key(i), []byte(v)); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	held := func() (n int) {
+		for _, side := range []string{"", "-wal"} {
+			data, err := os.ReadFile(path + side)
+			if err != nil {
+				t.Fatal(err)
+			}
+			n += bytes.Count(data, []byte("password"))
+		}
+		return n
+	}
+	if done, err := db.EmptyLog(t.Context()); err != nil || !done || held() < 20000 {
+		t.Fatalf("filled: %v %v, held %d times", done, err, held())
+	}
+	write(func(tx Tx) error {
+		for i := range 20000 {
+			var err error
+			if i%3 == 0 {
+				err = tx.Put(b, key(i), []byte("replaced"))
+			} else {
+				err = tx.Delete(b, key(i))
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	reading, read := make(chan struct{}), make(chan struct{})
+	var view sync.WaitGroup
+	view.Go(func() {
+		_ = db.View(func(tx Tx) error {
+			_ = tx.Get(b, key(0))
+			close(reading)
+			<-read
+			return nil
+		})
+	})
+	<-reading
+	write(func(tx Tx) error { return tx.Put(b, []byte("after"), []byte("the view began")) })
+	stop, slowest := make(chan struct{}), time.Duration(0)
+	var writer sync.WaitGroup
+	writer.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+			began := time.Now()
+			if err := db.Update(func(tx Tx) error { return tx.Put(b, []byte("meanwhile"), []byte("x")) }); err != nil {
+				t.Errorf("a write meanwhile: %v", err)
+				return
+			}
+			slowest = max(slowest, time.Since(began))
+		}
+	})
+	done, err := db.EmptyLog(t.Context())
+	close(stop)
+	writer.Wait()
+	if done || err != nil {
+		t.Errorf("emptied with a view open: %v %v", done, err)
+	}
+	if slowest > 2*time.Second {
+		t.Errorf("a write waited %v", slowest)
+	}
+	close(read)
+	view.Wait()
+	if done, err := db.EmptyLog(t.Context()); err != nil || !done {
+		t.Fatalf("after the view: %v %v", done, err)
+	}
+	if n := held(); n != 0 {
+		t.Errorf("the files still hold what was deleted, %d times", n)
+	}
+	if fi, err := os.Stat(path + "-wal"); err != nil || fi.Size() != 0 {
+		t.Errorf("the log: %v %v", fi, err)
+	}
+	t.Logf("the slowest write meanwhile took %v", slowest)
 }

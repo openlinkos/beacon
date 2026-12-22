@@ -25,7 +25,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -130,13 +132,24 @@ type Filter struct {
 	Reason                          string   // exactly
 	DetailContains                  string   // a substring of the detail, as typed
 	Objects                         []string // any of these objects (none: any object)
+	// Since leaves out the records of these objects from before a time: of a name used again, what was
+	// done on the one before.
+	Since map[string]time.Time
 	// ContextContains is a substring of the context, as typed: a record's JSON fields, such as
 	// `"run":"ALERT/DELIVERY"`.
 	ContextContains string
+	// ContextHolds are substrings the context holds, each of them and in this case: a record's JSON fields
+	// again, `"account":"root"`. ContextFailed keeps the records whose context says what they record
+	// failed: an exit status that is not 0 ("exit"), or an error ("error").
+	ContextHolds  []string
+	ContextFailed bool
 	// Seq is the one record with this sequence number; MinSeq and MaxSeq bound the sequence (0: open).
 	Seq, MinSeq, MaxSeq uint64
 	// Ascending returns the records oldest first, by time and then sequence, instead of newest first.
 	Ascending bool
+	// ByTime returns the newest first by time and then sequence, instead of by sequence alone: for records
+	// written when what they record ended, and read by when it began.
+	ByTime bool
 	// After, when set, keeps the records that come after a place in that order: a later time, or the
 	// same time and a later sequence. AfterTime is that time; AfterSeq is that sequence.
 	After     bool
@@ -148,6 +161,121 @@ type Filter struct {
 	// and NotActionPrefix those whose action does, or does not, begin with it.
 	Actions, NotActions           []string
 	ActionPrefix, NotActionPrefix string
+	// Person is the actor, or the person in "person / agent".
+	Person string
+	// Text is a part of the object or of the detail, as typed; the records of TextObjects match it too.
+	// The details TextHides names are not looked in: a search would tell what whoever searches may not
+	// read; the records with the sequence numbers TextSeqs match all the same.
+	Text        string
+	TextObjects []string
+	TextHides   []Hidden
+	TextSeqs    []uint64
+	// Uncounted leaves out how many records match in all, which takes reading every one of them.
+	Uncounted bool
+}
+
+// Hidden names records whose detail someone may not read: those with one of Actions, or with an action
+// that begins with ActionPrefix, except on the objects Except, each from its time on.
+type Hidden struct {
+	Actions      []string
+	ActionPrefix string
+	Except       map[string]time.Time
+}
+
+// Hides reports whether h names the detail of a record of action on object at a time.
+func (h Hidden) Hides(action, object string, at time.Time) bool {
+	if !slices.Contains(h.Actions, action) && (h.ActionPrefix == "" || !strings.HasPrefix(action, h.ActionPrefix)) {
+		return false
+	}
+	since, ok := h.Except[object]
+	return !ok || at.Before(since)
+}
+
+func (h Hidden) where() (string, []any) {
+	cond, args := "1=0", []any(nil)
+	if len(h.Actions) > 0 {
+		cond, args = in("action", h.Actions, false)
+	}
+	if h.ActionPrefix != "" {
+		cond, args = "("+cond+` OR action LIKE ? ESCAPE '\')`, append(args, like(h.ActionPrefix)+"%")
+	}
+	if len(h.Except) > 0 {
+		c, a := in("object", slices.Sorted(maps.Keys(h.Except)), false)
+		before, x := beforeTheirTime(h.Except)
+		cond, args = "("+cond+") AND NOT ("+c+" AND NOT "+before+")", append(append(args, a...), x...)
+	}
+	return cond, args
+}
+
+// beforeTheirTime is the condition that a record is one of the objects in since and from before that
+// object's time.
+func beforeTheirTime(since map[string]time.Time) (string, []any) {
+	var b strings.Builder
+	args := make([]any, 0, 2*len(since))
+	b.WriteString("time < CASE object")
+	for _, o := range slices.Sorted(maps.Keys(since)) {
+		b.WriteString(" WHEN ? THEN CAST(? AS BIGINT)")
+		args = append(args, o, nanos(since[o]))
+	}
+	b.WriteString(" ELSE CAST(0 AS BIGINT) END")
+	return "(" + b.String() + ")", args
+}
+
+// nanos is a time as the log keeps it; the zero time is before them all.
+func nanos(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixNano()
+}
+
+// olderOnly keeps of f.Since the objects that have a record from before their time, found by index: a name
+// is seldom used twice, and the condition on time is asked of every record looked at.
+func (l *Log) olderOnly(ctx context.Context, f *Filter) error {
+	if len(f.Since) == 0 {
+		return nil
+	}
+	since := f.Since
+	f.Since = map[string]time.Time{}
+	names := slices.Sorted(maps.Keys(since))
+	for part := range slices.Chunk(names, 1000) {
+		args := make([]any, 0, 2*len(part))
+		for _, o := range part {
+			args = append(args, o, nanos(since[o]))
+		}
+		rows, err := l.read.QueryContext(ctx, l.q(`WITH named (name, since) AS (VALUES `+strings.TrimSuffix(strings.Repeat("(CAST(? AS TEXT), CAST(? AS BIGINT)),", len(part)), ",")+
+			`) SELECT name FROM named WHERE EXISTS (SELECT 1 FROM "`+l.table+`" WHERE object = named.name AND time < named.since)`), args...)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var o string
+			if err := rows.Scan(&o); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			f.Since[o] = since[o]
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// holds is the condition that the context has a substring in it, in the case it is written in (SQLite's
+// LIKE takes one for the other).
+func (d Dialect) holds(what string) string {
+	if d == PostgreSQL {
+		return "strpos(context, " + what + ") > 0"
+	}
+	return "instr(context, " + what + ") > 0"
+}
+
+// failed is the condition of Filter.ContextFailed. It is written out, without arguments, so that the
+// index of those that failed serves it.
+func (d Dialect) failed() string {
+	return "(" + d.holds(`'"exit":'`) + " AND NOT " + d.holds(`'"exit":0,'`) + " AND NOT " + d.holds(`'"exit":0}'`) + " OR " + d.holds(`'"error":"'`) + ")"
 }
 
 // like escapes s for a LIKE pattern with \ as its escape.
@@ -176,6 +304,9 @@ type Options struct {
 	// all could re-sign; the key hierarchy that comes with the vault replaces this with a key
 	// derived from the root key, and SignerID names whichever is in use.
 	SignKey []byte
+	// Listed gives the log the indexes a list of its records is read by, with filters and in the order of
+	// time: by object, time and action, and those that failed (Filter.ContextFailed).
+	Listed bool
 	// SignerID names the key in the checkpoints it signs ("generated" for the one made here).
 	SignerID string
 	// CheckpointInterval is how often a checkpoint is written as records arrive; 24h by default.
@@ -216,6 +347,7 @@ type Log struct {
 	dialect     Dialect
 	key         []byte
 	signer      string
+	listed      bool
 	interval    time.Duration
 	retention   time.Duration
 	now         func() time.Time
@@ -249,7 +381,7 @@ func Open(read, write *sql.DB, name string, o Options) (*Log, error) {
 	if o.SignerID == "" {
 		o.SignerID = "generated"
 	}
-	l := &Log{read: read, write: write, table: name, dialect: o.Dialect, interval: o.CheckpointInterval, retention: o.Retention, now: o.Now}
+	l := &Log{read: read, write: write, table: name, dialect: o.Dialect, listed: o.Listed, interval: o.CheckpointInterval, retention: o.Retention, now: o.Now}
 	if err := l.create(); err != nil {
 		return nil, err
 	}
@@ -290,6 +422,10 @@ func (l *Log) create() error {
 	} else {
 		rowid = " WITHOUT ROWID"
 	}
+	object := `CREATE INDEX IF NOT EXISTS "` + l.table + `_object" ON "` + l.table + `" (object)`
+	if l.listed { // with both, SQLite takes it, not the one below, for a list of several objects
+		object = `DROP INDEX IF EXISTS "` + l.table + `_object"`
+	}
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS "` + l.table + `" (
 			seq ` + integer + ` PRIMARY KEY,
@@ -309,7 +445,7 @@ func (l *Log) create() error {
 		)`,
 		`CREATE INDEX IF NOT EXISTS "` + l.table + `_time" ON "` + l.table + `" (time)`,
 		`CREATE INDEX IF NOT EXISTS "` + l.table + `_actor" ON "` + l.table + `" (actor)`,
-		`CREATE INDEX IF NOT EXISTS "` + l.table + `_object" ON "` + l.table + `" (object)`,
+		object,
 		`CREATE TABLE IF NOT EXISTS event_checkpoints (
 			log TEXT NOT NULL,
 			seq ` + integer + ` NOT NULL,
@@ -337,6 +473,11 @@ func (l *Log) create() error {
 			signature TEXT NOT NULL,
 			PRIMARY KEY (log, seq)
 		)` + rowid,
+	}
+	if l.listed {
+		stmts = append(stmts,
+			`CREATE INDEX IF NOT EXISTS "`+l.table+`_listed" ON "`+l.table+`" (object, time, action)`,
+			`CREATE INDEX IF NOT EXISTS "`+l.table+`_failed" ON "`+l.table+`" (object, time, action) WHERE `+l.dialect.failed())
 	}
 	for _, s := range stmts {
 		if _, err := tx.ExecContext(ctx, s); err != nil {
@@ -527,40 +668,53 @@ func (l *Log) AppendAll(es []Event) error {
 	if len(es) == 0 {
 		return nil
 	}
-	return l.withTx(func(tx *sql.Tx) error {
-		for _, e := range es { // a copy each attempt: a retry starts from the head as it is then
-			if err := l.AppendTx(tx, &e); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return l.withTx(func(tx *sql.Tx) error { return l.appendTx(tx, slices.Clone(es)) }) // a copy each attempt: a retry starts from the head as it is then
 }
+
+// insertRows is how many records one statement of AppendAll writes at most: many small ones, such as the
+// SQL statements of one piece of a forward, would each cost a round trip to the database otherwise.
+const insertRows = 100
 
 // AppendTx adds e inside a transaction the caller holds (a use and its record commit together);
 // the transaction is not committed here, so the caller can add more to it first. On PostgreSQL it
 // takes a per-log advisory lock first so two writers cannot both read the same head.
 func (l *Log) AppendTx(tx *sql.Tx, e *Event) error {
+	es := []Event{*e}
+	err := l.appendTx(tx, es)
+	*e = es[0]
+	return err
+}
+
+// appendTx adds es in their order, filling in the sequence and the hashes of each.
+func (l *Log) appendTx(tx *sql.Tx, es []Event) error {
 	ctx := context.Background()
 	if err := l.lockAppend(ctx, tx); err != nil {
 		return err
 	}
-	if e.Time.IsZero() {
-		e.Time = l.now().UTC()
-	} else {
-		e.Time = e.Time.UTC()
-	}
-	hseq, hhash, err := l.head(tx)
+	seq, hash, err := l.head(tx)
 	if err != nil {
 		return err
 	}
-	e.Seq = hseq + 1
-	e.Hash = sum(hhash, e)
-	if _, err := tx.ExecContext(ctx, l.q(`INSERT INTO "`+l.table+`"
-		(seq, time, actor, on_behalf, via, action, object, detail, reason, context, ip, client, hash, prev_hash)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
-		e.Seq, e.Time.UnixNano(), e.Actor, e.OnBehalf, e.Via, e.Action, e.Object, e.Detail, e.Reason, e.Context, e.IP, e.Client, e.Hash, e.PrevHash); err != nil {
-		return err
+	const row = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+	for some := range slices.Chunk(es, insertRows) {
+		args := make([]any, 0, 14*len(some))
+		for i := range some {
+			e := &some[i]
+			if e.Time.IsZero() {
+				e.Time = l.now()
+			}
+			e.Time = e.Time.UTC()
+			seq++
+			e.Seq = seq
+			e.Hash = sum(hash, e)
+			hash = e.Hash
+			args = append(args, e.Seq, e.Time.UnixNano(), e.Actor, e.OnBehalf, e.Via, e.Action, e.Object, e.Detail, e.Reason, e.Context, e.IP, e.Client, e.Hash, e.PrevHash)
+		}
+		if _, err := tx.ExecContext(ctx, l.q(`INSERT INTO "`+l.table+`"
+			(seq, time, actor, on_behalf, via, action, object, detail, reason, context, ip, client, hash, prev_hash)
+			VALUES `+row+strings.Repeat(", "+row, len(some)-1)), args...); err != nil {
+			return err
+		}
 	}
 	// a checkpoint when due, covering everything since the last one
 	last, ok, err := l.lastCheckpoint(tx)
@@ -568,7 +722,7 @@ func (l *Log) AppendTx(tx *sql.Tx, e *Event) error {
 		return err
 	}
 	if !ok || l.now().Sub(last.Time) >= l.interval {
-		if _, err := l.checkpointTx(tx, e.Seq, e.Hash, last); err != nil {
+		if _, err := l.checkpointTx(tx, seq, hash, last); err != nil {
 			return err
 		}
 	}
@@ -626,20 +780,9 @@ func (l *Log) Checkpoint() (Checkpoint, error) {
 	return out, err
 }
 
-// Query returns the records matching f, newest first, and how many match in all.
-func (l *Log) Query(f Filter) ([]Event, int, error) {
-	if f.Limit <= 0 {
-		f.Limit = 100
-	}
-	if f.Ascending { // a timeline's page and the one after it
-		f.Limit = min(f.Limit, 5000)
-	} else {
-		f.Limit = min(f.Limit, 1000)
-	}
-	if f.Offset < 0 {
-		f.Offset = 0
-	}
-	where, args := []string{"1=1"}, []any{}
+// where is the condition f makes of a log's columns, with its arguments, in dialect d.
+func (f Filter) where(d Dialect) (cond string, args []any) {
+	where := []string{"1=1"}
 	if f.Actor != "" {
 		where, args = append(where, "actor = ?"), append(args, f.Actor)
 	}
@@ -656,6 +799,10 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 			args = append(args, o)
 		}
 	}
+	if len(f.Since) > 0 {
+		c, a := beforeTheirTime(f.Since)
+		where, args = append(where, "NOT "+c), append(args, a...)
+	}
 	if f.DetailContains != "" {
 		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.DetailContains)
 		where, args = append(where, `detail LIKE ? ESCAPE '\'`), append(args, "%"+esc+"%")
@@ -663,6 +810,12 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 	if f.ContextContains != "" {
 		esc := strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(f.ContextContains)
 		where, args = append(where, `context LIKE ? ESCAPE '\'`), append(args, "%"+esc+"%")
+	}
+	for _, part := range f.ContextHolds {
+		where, args = append(where, d.holds("?")), append(args, part)
+	}
+	if f.ContextFailed {
+		where = append(where, d.failed())
 	}
 	if f.Seq != 0 {
 		where, args = append(where, "seq = ?"), append(args, f.Seq)
@@ -680,6 +833,30 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 	if f.ActorOrPart != "" {
 		where = append(where, `(actor = ? OR actor LIKE ? ESCAPE '\' OR actor LIKE ? ESCAPE '\')`)
 		args = append(args, f.ActorOrPart, like(f.ActorOrPart)+" / %", "% / "+like(f.ActorOrPart))
+	}
+	if f.Person != "" {
+		where, args = append(where, `(actor = ? OR actor LIKE ? ESCAPE '\')`), append(args, f.Person, like(f.Person)+" / %")
+	}
+	if f.Text != "" {
+		text := "%" + like(f.Text) + "%"
+		detail := `detail LIKE ? ESCAPE '\'`
+		a := []any{text, text}
+		for _, h := range f.TextHides {
+			c, x := h.where()
+			detail, a = detail+" AND NOT ("+c+")", append(a, x...)
+		}
+		c := `object LIKE ? ESCAPE '\' OR ` + detail
+		if len(f.TextObjects) > 0 {
+			o, x := in("object", f.TextObjects, false)
+			c, a = c+" OR "+o, append(a, x...)
+		}
+		if len(f.TextSeqs) > 0 {
+			c += " OR seq IN (" + strings.TrimSuffix(strings.Repeat("?,", len(f.TextSeqs)), ",") + ")"
+			for _, seq := range f.TextSeqs {
+				a = append(a, seq)
+			}
+		}
+		where, args = append(where, "("+c+")"), append(args, a...)
 	}
 	if len(f.Actions) > 0 {
 		c, a := in("action", f.Actions, false)
@@ -714,24 +891,58 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 	} else {
 		where = append(where, selection...)
 	}
-	cond := ""
 	for i, w := range where {
 		if i > 0 {
 			cond += " AND "
 		}
 		cond += w
 	}
-	var total int
-	if err := l.read.QueryRowContext(context.Background(), l.q(`SELECT COUNT(*) FROM "`+l.table+`" WHERE `+cond), args...).Scan(&total); err != nil {
+	return cond, args
+}
+
+// Query returns the records matching f, newest first, and how many match in all (0 when f is Uncounted).
+func (l *Log) Query(f Filter) ([]Event, int, error) {
+	if f.Limit <= 0 {
+		f.Limit = 100
+	}
+	if f.Ascending { // a timeline's page and the one after it
+		f.Limit = min(f.Limit, 5000)
+	} else {
+		f.Limit = min(f.Limit, 1000)
+	}
+	if f.Offset < 0 {
+		f.Offset = 0
+	}
+	if err := l.olderOnly(context.Background(), &f); err != nil {
 		return nil, 0, err
 	}
+	cond, args := f.where(l.dialect)
+	var total int
+	if !f.Uncounted {
+		if err := l.read.QueryRowContext(context.Background(), l.q(`SELECT COUNT(*) FROM "`+l.table+`" WHERE `+cond), args...).Scan(&total); err != nil {
+			return nil, 0, err
+		}
+		if total <= f.Offset { // nothing on this page: not looked for again
+			return nil, total, nil
+		}
+	}
 	order := "seq DESC"
-	if f.Ascending {
+	switch {
+	case f.Ascending:
 		order = "time ASC, seq ASC"
+	case f.ByTime && f.ContextFailed: // +: found by the index of those that failed, not by reading back in time for them
+		order = "+time DESC, seq DESC"
+	case f.ByTime:
+		order = "time DESC, seq DESC"
+	}
+	rest := `WHERE ` + cond + ` ORDER BY ` + order + ` LIMIT ? OFFSET ?`
+	if f.ByTime && len(f.Objects) > 1 {
+		// the records of several objects have to be sorted: the page is chosen from the index alone, and
+		// only its records are read, not all there are
+		rest = `WHERE seq IN (SELECT seq FROM "` + l.table + `" ` + rest + `) ORDER BY +time DESC, seq DESC`
 	}
 	rows, err := l.read.QueryContext(context.Background(), l.q(`SELECT seq, time, actor, on_behalf, via, action, object, detail, reason, context, ip, client, hash, prev_hash
-		FROM "`+l.table+`" WHERE `+cond+` ORDER BY `+order+` LIMIT ? OFFSET ?`),
-		append(args, f.Limit, f.Offset)...)
+		FROM "`+l.table+`" `+rest), append(args, f.Limit, f.Offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -747,6 +958,98 @@ func (l *Log) Query(f Filter) ([]Event, int, error) {
 		out = append(out, e)
 	}
 	return out, total, rows.Err()
+}
+
+// Objects returns the objects of the records f selects, each once with every action it was the object of:
+// f's limit, offset and order are not looked at.
+func (l *Log) Objects(ctx context.Context, f Filter) ([]Event, error) {
+	if err := l.olderOnly(ctx, &f); err != nil {
+		return nil, err
+	}
+	cond, args := f.where(l.dialect)
+	rows, err := l.read.QueryContext(ctx, l.q(`SELECT DISTINCT action, object FROM "`+l.table+`" WHERE `+cond), args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Event
+	for rows.Next() {
+		var e Event
+		if err := rows.Scan(&e.Action, &e.Object); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// CountByField counts the records f selects by the value of field, a string that is the first of their
+// context's JSON, without reading them: f's limit, offset and order are not looked at.
+func (l *Log) CountByField(ctx context.Context, f Filter, field string) (map[string]int, error) {
+	head := `{"` + field + `":"`
+	at := "instr"
+	if l.dialect == PostgreSQL {
+		at = "strpos"
+	}
+	from := strconv.Itoa(len(head) + 1)
+	if err := l.olderOnly(ctx, &f); err != nil {
+		return nil, err
+	}
+	cond, args := f.where(l.dialect)
+	rows, err := l.read.QueryContext(ctx, l.q(`SELECT substr(context, `+from+`, `+at+`(substr(context, `+from+`), '"') - 1), COUNT(*) FROM "`+l.table+`" WHERE `+cond+
+		` AND substr(context, 1, `+strconv.Itoa(len(head))+`) = ? GROUP BY 1`), append(args, head)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]int{}
+	for rows.Next() {
+		var value string
+		var n int
+		if err := rows.Scan(&value, &n); err != nil {
+			return nil, err
+		}
+		out[value] = n
+	}
+	return out, rows.Err()
+}
+
+// Tally is how many records of one actor on one object fall in one slot of time.
+type Tally struct {
+	Slot          int // whole widths after the start Tallies counted from
+	Actor, Object string
+	N             int
+}
+
+// Tallies counts the records f selects from start on, by slots of width, actor and object, without
+// reading them: f's limit, offset and order are not looked at. Its rows are as many as the actors and
+// objects that did something in each slot.
+func (l *Log) Tallies(ctx context.Context, f Filter, start time.Time, width time.Duration) ([]Tally, error) {
+	if width <= 0 {
+		return nil, errors.New("a slot's width is more than nothing")
+	}
+	if f.From.Before(start) { // a time before start would fall in the first slot too: whole numbers round to zero
+		f.From = start
+	}
+	if err := l.olderOnly(ctx, &f); err != nil {
+		return nil, err
+	}
+	cond, args := f.where(l.dialect)
+	rows, err := l.read.QueryContext(ctx, l.q(`SELECT (time - ?) / ?, actor, object, COUNT(*) FROM "`+l.table+`" WHERE `+cond+` GROUP BY 1, 2, 3 ORDER BY 1, 2, 3`),
+		append([]any{start.UnixNano(), width.Nanoseconds()}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []Tally
+	for rows.Next() {
+		var t Tally
+		if err := rows.Scan(&t.Slot, &t.Actor, &t.Object, &t.N); err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
 }
 
 // Prune removes the records older than retention, writing a checkpoint over them first so the

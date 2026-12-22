@@ -128,6 +128,15 @@ type Service struct {
 	mu      sync.Mutex // serialises changes
 	state   atomic.Pointer[State]
 	builtin *catalog.Location // Beacon's own probe location, beside the stored ones; under mu (builtin.go)
+	// monitorsCheck, when set, is a check a change of the monitors must pass besides the configuration's own.
+	monitorsCheck atomic.Pointer[func(before, after []monitor.Monitor) error]
+}
+
+// CheckMonitors registers a check that a change of the monitors must pass besides their own, for what only
+// another part of Beacon can judge: whether their alerts reach anybody at every hour, for one. Its error
+// refuses the change as one of the configuration's own would.
+func (s *Service) CheckMonitors(fn func(before, after []monitor.Monitor) error) {
+	s.monitorsCheck.Store(&fn)
 }
 
 // Open loads the configuration from the store. One that no longer passes the checks (a newer Beacon
@@ -185,7 +194,7 @@ func (s *Service) reloadLocked() {
 	if err != nil {
 		s.d.Log.Error("the configuration could not be reloaded from the database; keeping the catalogue in memory", "err", err)
 		if s.d.Bot != nil {
-			text := i18n.T(s.d.Lang, "Beacon could not reload the configuration from the database; the catalogue in memory is unchanged.")
+			text := i18n.T(s.d.Lang, "Reloading the configuration from the database failed: the running configuration is unchanged.")
 			if sendErr := s.d.Bot.Send(context.Background(), text); sendErr != nil {
 				s.d.Log.Warn("echo to the alert chat failed", "err", sendErr)
 			}
@@ -248,6 +257,11 @@ func (s *Service) commitChecked(ctx context.Context, who Actor, action, note str
 	exact := action == "import"
 	if len(items) == 0 && (!exact || maps.EqualFunc(cur.entries, next, bytes.Equal)) {
 		return store.ConfigChange{Version: cur.Version, Action: action, Items: []store.ConfigItem{}, Unchanged: true, Warnings: warnings}, nil
+	}
+	if check := s.monitorsCheck.Load(); check != nil {
+		if err := (*check)(cur.Monitors, st.Monitors); err != nil {
+			return store.ConfigChange{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
 	}
 	if dryRun {
 		ch.Warnings = warnings
