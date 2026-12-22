@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"context"
 	"crypto/cipher"
 	"crypto/ed25519"
@@ -138,6 +139,9 @@ type SettingsInput struct {
 	Settings  *Config        `json:"settings,omitempty"`
 	Secrets   *SecretUpdates `json:"secrets,omitempty"`
 	Note      string         `json:"note,omitempty"`
+	// By is the person changing them (store.Principal.Key: user:NAME) when they may run jobs, for the healing
+	// rules that run one with their rights; none for a token, an import or the command line.
+	By string `json:"-"`
 }
 
 // Manager coordinates reading, encrypting, validating and hot-reloading Beacon's database settings.
@@ -465,13 +469,13 @@ func (m *Manager) View() SettingsView {
 func (m *Manager) viewLocked() SettingsView {
 	agentStatus := map[string]AgentSecretStatus{}
 	for _, a := range m.raw.Agents {
-		as := m.sec.AgentSecrets[a.Name]
+		as := m.sec.AgentSecrets[a.Key()]
 		var names []string
 		for k := range as.Headers {
 			names = append(names, k)
 		}
 		sort.Strings(names)
-		agentStatus[a.Name] = AgentSecretStatus{
+		agentStatus[a.Key()] = AgentSecretStatus{
 			HasSecret:   as.Secret != "",
 			HeaderNames: names,
 		}
@@ -530,12 +534,24 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 			nextCfg.Escalation = nil
 		}
 	}
+	giveRuleIDs(nextCfg.Agents, m.raw.Agents)
+	if err := m.ownJobRules(nextCfg.Agents, in.By); err != nil {
+		m.mu.Unlock()
+		return nil, SettingsView{}, err
+	}
+	if err := carriedSecrets(nextCfg.Agents, m.raw.Agents, m.sec.AgentSecrets, in.Secrets); err != nil {
+		m.mu.Unlock()
+		return nil, SettingsView{}, err
+	}
 	nextSec, changedSecrets, err := applySecretUpdates(m.sec, in.Secrets, nextCfg.Agents)
 	if err != nil {
 		m.mu.Unlock()
 		return nil, SettingsView{}, err
 	}
 	compiled, err := Compile(nextCfg, nextSec)
+	if err == nil {
+		err = carriedSettings(m.cfg, compiled, m.sec, in.Secrets)
+	}
 	for _, check := range m.checks {
 		if err == nil {
 			err = check(compiled)
@@ -560,7 +576,7 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		m.mu.Unlock()
 		return nil, SettingsView{}, err
 	}
-	detail := buildAuditDetail(in.Settings != nil, changedSecrets, in.Note)
+	detail := buildAuditDetail(in.Settings != nil, changedSecrets, ruleChanges(m.raw.Agents, cleanCfg.Agents), in.Note)
 	expect := m.version
 	ver, err := m.store.CommitSettings(actor, via, detail, expect, cfgBytes, secBytes)
 	if err != nil {
@@ -582,6 +598,79 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		fn(compiled)
 	}
 	return compiled, view, nil
+}
+
+// giveRuleIDs gives each rule of next without an ID one: the ID of the rule in old that has its name, so
+// that who writes the whole list by names, as before there were IDs, keeps each rule's secrets; else its
+// name, when that can be a key and is nobody's; else one made here.
+func giveRuleIDs(next, old []Agent) {
+	taken := map[string]bool{}
+	for i := range next {
+		next[i].ID, next[i].Name = strings.TrimSpace(next[i].ID), strings.TrimSpace(next[i].Name)
+		taken[next[i].ID] = true
+	}
+	for i := range next {
+		a := &next[i]
+		if a.ID != "" || a.Name == "" {
+			continue
+		}
+		id := a.Name
+		if j := slices.IndexFunc(old, func(o Agent) bool { return o.Name == a.Name }); j >= 0 {
+			id = old[j].Key()
+		}
+		for !agentIDRe.MatchString(id) || taken[id] {
+			b := make([]byte, 4)
+			_, _ = rand.Read(b)
+			id = "hr-" + hex.EncodeToString(b)
+		}
+		a.ID, taken[id] = id, true
+	}
+}
+
+// ruleKey is the ID of the rule in rules that key names, by its ID or by its name; key itself when none is.
+func ruleKey(rules []Agent, key string) string {
+	if slices.ContainsFunc(rules, func(a Agent) bool { return a.Key() == key }) {
+		return key
+	}
+	if i := slices.IndexFunc(rules, func(a Agent) bool { return a.Name == key }); i >= 0 {
+		return rules[i].Key()
+	}
+	return key
+}
+
+// ownJobRules says of each rule of the kind job in next with whose rights it runs (SavedBy). One that does
+// what it did keeps whom it had, so anyone who may change the settings switches it off and on; one that is
+// new, or does something else, takes by, a person, whose own the job must be: only a job's maker changes
+// what it runs, so nobody's command runs with another person's rights.
+func (m *Manager) ownJobRules(next []Agent, by string) error {
+	for i := range next {
+		a := &next[i]
+		a.SavedBy = ""
+		if a.Kind != RuleJob {
+			continue
+		}
+		if len(a.Severities) == 0 {
+			a.Severities = []string{"critical"}
+		}
+		if a.Machines == "" {
+			a.Machines = OnJobMachines
+		}
+		if j := slices.IndexFunc(m.raw.Agents, func(old Agent) bool { return old.sameWork(*a) }); j >= 0 {
+			a.SavedBy = m.raw.Agents[j].SavedBy
+			continue
+		}
+		if a.Job == "" {
+			continue // Compile says so
+		}
+		if by == "" {
+			return fmt.Errorf("agents.%s.job: a rule that runs a job is added and changed by the person whose job it is, signed in and with machines:ssh", a.Name)
+		}
+		if j, ok := m.store.JobSchedule(a.Job); !ok || j.Creator != by {
+			return fmt.Errorf("agents.%s.job: you have no saved job %q; a rule runs only a job of the person who saves it", a.Name, a.Job)
+		}
+		a.SavedBy = by
+	}
+	return nil
 }
 
 // FirstOwner gives a new install the language and time zone of its first owner's browser (lang, en or
@@ -672,7 +761,8 @@ func applySecretUpdates(cur Secrets, up *SecretUpdates, agents []Agent) (Secrets
 		apply(&out.BarkURL, up.BarkURL, "bark_url")
 		apply(&out.HealthchecksBridgeURL, up.HealthchecksBridgeURL, "healthchecks_bridge_url")
 
-		for hookName, au := range up.AgentSecrets {
+		for name, au := range up.AgentSecrets {
+			hookName := ruleKey(agents, name)
 			as := out.AgentSecrets[hookName]
 			changed := false
 			if au.Secret != nil {
@@ -685,7 +775,7 @@ func applySecretUpdates(cur Secrets, up *SecretUpdates, agents []Agent) (Secrets
 			if au.Headers != nil {
 				hdrs, err := ParseHeaders(*au.Headers)
 				if err != nil {
-					return Secrets{}, nil, fmt.Errorf("agents.%s.headers: %w", hookName, err)
+					return Secrets{}, nil, fmt.Errorf("agents.%s.headers: %w", name, err)
 				}
 				as.Headers = hdrs
 				changed = true
@@ -703,10 +793,10 @@ func applySecretUpdates(cur Secrets, up *SecretUpdates, agents []Agent) (Secrets
 			}
 		}
 	}
-	// Prune secrets belonging to hooks removed from Settings.Agents.
+	// Prune secrets belonging to rules removed from Settings.Agents, or that run a job now, which has none.
 	keep := map[string]bool{}
 	for _, a := range agents {
-		keep[a.Name] = true
+		keep[a.Key()] = a.Kind != RuleJob
 	}
 	for name := range out.AgentSecrets {
 		if !keep[name] {
@@ -717,7 +807,40 @@ func applySecretUpdates(cur Secrets, up *SecretUpdates, agents []Agent) (Secrets
 	return out, touched, nil
 }
 
-func buildAuditDetail(changedSettings bool, changedSecrets []string, note string) string {
+// ruleChanges names the healing rules a change of the settings adds, changes, switches or removes: what
+// runs by itself is in the audit log by its name.
+func ruleChanges(old, next []Agent) []string {
+	var out []string
+	for _, a := range next {
+		i := slices.IndexFunc(old, func(o Agent) bool { return o.Key() == a.Key() })
+		if i < 0 {
+			out = append(out, fmt.Sprintf("healing rule %q added", a.Name))
+			continue
+		}
+		was, is := old[i], a
+		if was.Name != is.Name {
+			out = append(out, fmt.Sprintf("healing rule %q renamed %q", was.Name, is.Name))
+		}
+		was.Enabled, is.Enabled, was.Name, is.Name, was.ID, is.ID = nil, nil, "", "", "", ""
+		if !bytes.Equal(mustJSON(was), mustJSON(is)) {
+			out = append(out, fmt.Sprintf("healing rule %q changed", a.Name))
+		}
+		switch {
+		case a.On() && !old[i].On():
+			out = append(out, fmt.Sprintf("healing rule %q switched on", a.Name))
+		case !a.On() && old[i].On():
+			out = append(out, fmt.Sprintf("healing rule %q switched off", a.Name))
+		}
+	}
+	for _, o := range old {
+		if !slices.ContainsFunc(next, func(a Agent) bool { return a.Key() == o.Key() }) {
+			out = append(out, fmt.Sprintf("healing rule %q removed", o.Name))
+		}
+	}
+	return out
+}
+
+func buildAuditDetail(changedSettings bool, changedSecrets, rules []string, note string) string {
 	var parts []string
 	if changedSettings {
 		parts = append(parts, "settings")
@@ -728,6 +851,7 @@ func buildAuditDetail(changedSettings bool, changedSecrets []string, note string
 	if len(parts) == 0 {
 		parts = append(parts, "settings")
 	}
+	parts = append(parts, rules...)
 	out := strings.Join(parts, "; ")
 	if n := strings.TrimSpace(note); n != "" {
 		out += ": " + n

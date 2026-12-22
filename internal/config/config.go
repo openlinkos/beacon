@@ -235,7 +235,7 @@ type Feishu struct {
 	WebhookKeyword string     `json:"webhook_keyword"`
 }
 
-// OnCaller is a person authorised to act on alerts from the chat and receive buzz escalations: on the
+// OnCaller is a recipient: a person who may act on alerts from the chat and receives buzz escalations: on the
 // Feishu app's cards by their open_id, and on the buttons of Telegram and Slack notification channels
 // that accept actions by their user id there. Each has a name and at least one of the three.
 type OnCaller struct {
@@ -245,7 +245,7 @@ type OnCaller struct {
 	SlackID    string `json:"slack_id,omitempty"`    // a Slack member id, such as U0123ABCD
 }
 
-// OnCallerIn finds the person on call whose user id in chat (feishu, telegram or slack) is id.
+// OnCallerIn finds the recipient whose user id in chat (feishu, telegram or slack) is id.
 func (c *Config) OnCallerIn(chat, id string) (OnCaller, bool) {
 	if c == nil || id == "" {
 		return OnCaller{}, false
@@ -363,6 +363,9 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// sameThing are the labels that a critical alert and the warning it mutes have in common on a new install.
+var sameThing = []string{"alertname", "service", "machine", "host", "instance"}
+
 // Defaults returns a fresh Config populated with production defaults.
 func Defaults() Config {
 	var c Config
@@ -374,7 +377,7 @@ func Defaults() Config {
 	}
 	c.Routing.Inhibit = []Inhibit{
 		{Source: map[string]string{"alertname": "ServiceDown"}, Target: map[string]string{"alertname": "ServiceDegraded|MainlandPathDegraded"}, Equal: []string{"service"}},
-		{Source: map[string]string{"severity": "critical"}, Target: map[string]string{"severity": "warning"}, Equal: []string{"alertname", "service"}},
+		{Source: map[string]string{"severity": "critical"}, Target: map[string]string{"severity": "warning"}, Equal: slices.Clone(sameThing)},
 	}
 	c.BuiltinProbe.Enabled = true // a new install checks from itself at once
 	c.defaults(Secrets{})

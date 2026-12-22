@@ -40,7 +40,7 @@ func TestOnCallInTelegramAndSlack(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	// without the app, people on call in Telegram or Slack alone are enough
+	// without the app, recipients in Telegram or Slack alone are enough
 	cfg = Defaults()
 	cfg.Feishu.OnCall = []OnCaller{{Name: "Bob", TelegramID: "1002"}}
 	if _, err := Compile(cfg, Secrets{}); err != nil {
