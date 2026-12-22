@@ -30,7 +30,7 @@ export function h<K extends keyof HTMLElementTagNameMap>(tag: K, attrs: Attrs = 
 
 // The icons: static SVG of our own, never data from outside.
 const paths: Record<string, string> = {
-  mark: '<circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6" opacity="0.28"/><circle cx="12" cy="12" r="5.5" stroke="currentColor" stroke-width="1.75" opacity="0.72"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/>',
+  mark: '<circle cx="12" cy="12" r="9.5" stroke="currentColor" stroke-width="1.6" opacity="0.28"/><circle cx="12" cy="12" r="5.5" stroke="currentColor" stroke-width="1.75" opacity="0.72"/><circle class="core" cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
   key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m10.7 12.3 9.8-9.8M17 6l3 3M14.5 8.5l2 2"/>',
   clock: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',

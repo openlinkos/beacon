@@ -357,7 +357,6 @@ function showCode(results: HTMLElement, item: Item): void {
 function renderNotConnected(): void {
   document.getElementById('host')!.textContent = ''
   main.replaceChildren(h('div', { class: 'welcome' },
-    icon('mark', 'mark large'),
     h('p', {}, t('popupNotConnected')),
     h('button', { type: 'button', class: 'button primary', onclick: () => void chrome.runtime.openOptionsPage().then(() => window.close()) }, t('openSettings'))))
 }
