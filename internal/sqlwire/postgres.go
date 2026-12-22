@@ -214,7 +214,9 @@ func (c *Conn) pgAuthenticate(l Login, overTLS bool) error {
 			if !ok || !ok2 {
 				return fmt.Errorf("%w: an unreadable ParameterStatus", ErrProtocol)
 			}
-			c.params = append(c.params, [2]string{string(name), string(value)})
+			if !c.addParam(string(name), string(value)) {
+				return fmt.Errorf("%w: more parameters than a PostgreSQL server has", ErrProtocol)
+			}
 			if string(name) == "server_version" {
 				c.version = string(value)
 			}
@@ -271,6 +273,7 @@ func pgServerError(body []byte) *ServerError {
 		if !ok {
 			break
 		}
+		v = v[:min(len(v), maxError)]
 		switch field {
 		case 'C':
 			e.Code = string(v)
@@ -329,7 +332,7 @@ func (c *Conn) pgQuery(statement string, lim Limits) (Result, error) {
 		case 'C':
 			begin()
 			tag, _, _ := cutNUL(body)
-			r.Tag = string(tag)
+			r.Tag = string(tag[:min(len(tag), maxError)])
 			if n, ok := tagCount(r.Tag); ok {
 				r.RowCount = n
 			}
@@ -376,11 +379,24 @@ func (c *Conn) pgQuery(statement string, lim Limits) (Result, error) {
 func (c *Conn) setParam(name, value string) {
 	for i := range c.params {
 		if c.params[i][0] == name {
-			c.params[i][1] = value
+			c.params[i][1] = value[:min(len(value), 1<<10)] // each of them may be said again and again
 			return
 		}
 	}
+	_ = c.addParam(name, value)
+}
+
+// addParam keeps a ParameterStatus, unless the server has said too many of them, or too long ones.
+func (c *Conn) addParam(name, value string) bool {
+	size := len(name) + len(value) + 2*valueCost
+	for _, p := range c.params {
+		size += len(p[0]) + len(p[1]) + 2*valueCost
+	}
+	if size > maxNames {
+		return false
+	}
 	c.params = append(c.params, [2]string{name, value})
+	return true
 }
 
 // tagCount is the last number of a command tag (SELECT 3, INSERT 0 5): the rows the statement returned

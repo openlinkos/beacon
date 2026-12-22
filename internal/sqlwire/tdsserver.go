@@ -56,7 +56,7 @@ func TDSAccept(client net.Conn) (tds.Login7, error) {
 		return tds.Login7{}, fmt.Errorf("%w: %w", ErrClient, err)
 	case sspi:
 		return login, fmt.Errorf("%w: Windows authentication is not answered: sign in with a user name, the account's, and any password", ErrClient)
-	case login.TDSVersion < minTDSVersion && login.TDSVersion>>24 == 0x07:
+	case login.TDSVersion < minTDSVersion: // its requests have no headers, and their first characters would be read as those
 		return login, fmt.Errorf("%w: the client speaks a TDS older than 7.2", ErrClient)
 	}
 	if login.TDSVersion > tds.Version74 {

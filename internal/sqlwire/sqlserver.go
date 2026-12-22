@@ -227,6 +227,7 @@ func (c *Conn) tdsQuery(statement string, lim Limits) (Result, error) {
 			if cols == nil {
 				return Result{}, fmt.Errorf("%w: a row without its columns", ErrProtocol)
 			}
+			used += valueCost * (1 + len(cols)) // as Result.keep counts them
 			keep := !r.Truncated && len(r.Rows) < lim.Rows && used < lim.Bytes
 			row := make([]*string, len(cols))
 			err := t.Row(cols, kind == tds.TokenNBCRow, func(i int, null bool) error {

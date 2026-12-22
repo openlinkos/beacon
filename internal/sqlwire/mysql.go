@@ -43,6 +43,7 @@ const (
 	MyClientPluginAuthLenenc uint32 = 1 << 21
 	MyClientSessionTrack     uint32 = 1 << 23
 	MyClientDeprecateEOF     uint32 = 1 << 24
+	MyClientOptionalMetadata uint32 = 1 << 25 // results without their columns' definitions, which the reader of a relay counts on
 	MyClientZstdCompression  uint32 = 1 << 26
 	MyClientQueryAttributes  uint32 = 1 << 27
 	MyClientMultiFactorAuth  uint32 = 1 << 28
@@ -381,7 +382,7 @@ func myServerError(pkt []byte) *ServerError {
 	if len(msg) >= 6 && msg[0] == '#' {
 		e.State, msg = string(msg[1:6]), msg[6:]
 	}
-	e.Message = string(msg)
+	e.Message = string(msg[:min(len(msg), maxError)])
 	return e
 }
 
@@ -477,6 +478,7 @@ func (c *Conn) myResultSet(first []byte, r *Result, lim Limits) (bool, error) {
 		return false, fmt.Errorf("%w: an unreadable result", ErrProtocol)
 	}
 	r.Columns = make([]Column, 0, n)
+	names := 0
 	for range n {
 		pkt, err := c.myRead(maxSignIn)
 		if err != nil {
@@ -485,6 +487,9 @@ func (c *Conn) myResultSet(first []byte, r *Result, lim Limits) (bool, error) {
 		col, ok := myColumn(pkt)
 		if !ok {
 			return false, fmt.Errorf("%w: an unreadable column definition", ErrProtocol)
+		}
+		if names += len(col.Name); names > maxNames {
+			return false, fmt.Errorf("%w: columns whose names are over %d bytes", ErrProtocol, maxNames)
 		}
 		r.Columns = append(r.Columns, col)
 	}

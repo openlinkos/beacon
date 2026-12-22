@@ -79,6 +79,10 @@ const (
 	maxSignIn  = 1 << 20  // a message or packet while signing in, or a client's answer to a greeting
 	maxStartup = 10000    // a PostgreSQL startup packet: the server's own limit
 	maxColumns = 1 << 16  // the columns of a result
+	maxNames   = 1 << 20  // the bytes of a result's columns' names, and of the parameters a server says of itself
+	maxError   = 64 << 10 // the bytes kept of each part of a server's error
+	// valueCost is what a value takes in a Result beside its own bytes: its pointer and its string.
+	valueCost = 24
 )
 
 // Conn is Beacon's connection to a database server, signed in. It is not safe for concurrent use.
@@ -173,7 +177,7 @@ func (c *Conn) Raw() (net.Conn, []byte) {
 // Limits bound what a Result keeps.
 type Limits struct {
 	Rows  int // rows kept in the Result; 0: 1000
-	Bytes int // bytes of values kept; 0: 1 MiB
+	Bytes int // bytes of values kept, each counted with valueCost more; 0: 1 MiB
 }
 
 func (l Limits) orDefaults() Limits {
@@ -227,10 +231,10 @@ type Result struct {
 	Error     *ServerError `json:"error,omitempty"`
 }
 
-// keep adds a row to r when the limits leave room for it, its values' size counted in *used; once a row
-// is not kept, no later one is, so that the rows kept are the first ones.
+// keep adds a row to r when the limits leave room for it, what its values take counted in *used, a NULL's
+// place too (valueCost); once a row is not kept, no later one is, so that the rows kept are the first ones.
 func (r *Result) keep(lim Limits, used *int, values [][]byte) {
-	size := 0
+	size := valueCost * (1 + len(values))
 	for _, v := range values {
 		size += len(v)
 	}
