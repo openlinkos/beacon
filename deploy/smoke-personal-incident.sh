@@ -17,7 +17,7 @@ smoke_personal_session() {
       .kind == "exec" and .command == "id -un" and .exit == 0 and .recording_state == "complete")) | .id'
 }
 
-# An on-call person opens the incident from its link, adds their own SSH key, reaches the incident's machine
+# A person opens the incident from its link, adds their own SSH key, reaches the incident's machine
 # with their own ssh, and finds the recorded session on the same incident: all as the console does, through
 # REST with their session.
 smoke_personal_incident() (
@@ -95,7 +95,7 @@ CONFIG
   remote_user=$(timeout 25s ssh -F "$personal_dir/ssh-config" -nT beacon-target id -un)
   test "$remote_user" = beacon
 
-  wait_for 'The direct SSH session was recorded under the on-call account' 18 smoke_personal_session "$person" > "$personal_dir/session"
+  wait_for 'The direct SSH session was recorded under their account' 18 smoke_personal_session "$person" > "$personal_dir/session"
   session=$(head -1 "$personal_dir/session")
   [[ "$session" =~ ^[0-9]{8}-[0-9]{6}-[0-9a-f]{6}-[0-9]+$ ]]
   # Back on the incident, the person finds their own session there and replays it.
@@ -111,5 +111,5 @@ CONFIG
   fixture_open=false
   wait_for 'The isolated info incident resolved' 15 smoke_personal_group resolved > "$personal_dir/resolved"
   test "$(head -1 "$personal_dir/group")" = "$(head -1 "$personal_dir/resolved")"
-  printf 'Personal SSH first-use passed: the on-call account returned to the same incident and replayed its own command.\n'
+  printf 'Personal SSH first-use passed: the person returned to the same incident and replayed its own command.\n'
 )

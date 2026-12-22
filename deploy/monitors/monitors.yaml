@@ -30,7 +30,7 @@ monitors:
 
   # The drill. `beacon drill fail 15m` makes /drill/healthz answer 503, which every location then sees as a
   # critical outage of the monitor "drill": the whole chain is rehearsed (Beacon's judgement, routing, the
-  # card, the agent woken, acknowledgement, silence, recovery) without touching a real service. `drill off`
+  # card, the agent notified, acknowledgement, silence, recovery) without touching a real service. `drill off`
   # ends it; 200 otherwise. A location fails it after four failed checks in a row, 50 seconds apart: by then
   # its last success is more than three minutes old, the window in which Beacon verifies, with the gateway's
   # exercise_target set to this URL, that every failure was the rehearsal's, and marks the incident as an
@@ -69,7 +69,7 @@ monitors:
       max_redirects: 0
       require_tls: true
 
-  # More kinds, to copy (docs/guide/monitoring.md lists every type and setting):
+  # More kinds, to copy (docs/reference/monitors.md lists every type and setting):
   #
   # A health endpoint whose body must say it is healthy (a keyword, or a JSON query):
   # - id: api
