@@ -1,17 +1,10 @@
 # How Beacon works
 
-This page gives you the shape of Beacon: one diagram, the words the rest of the guide uses, and the two paths that matter.
-
-- **An alert's path**, from a service breaking to people and agents hearing of it.
-- **An agent's path**, from being woken to leaving a note on the alert.
-
-[Architecture](../about/architecture.md) tells the same story in full detail, for when something needs looking into.
-
-## The whole picture
+## The parts {#the-parts}
 
 <div class="bd-wrap">
 <svg class="bd" viewBox="0 0 960 400" role="img" aria-labelledby="bd-title">
-  <title id="bd-title">How Beacon fits: probes, CI and Flux report to Beacon; Beacon keeps metrics and rules in VictoriaMetrics and vmalert, sends cards and phone calls to the people on call, wakes agents, and lets them reach machines through its SSH channel.</title>
+  <title id="bd-title">Probes, CI and Flux report to Beacon. Metrics and rules live in VictoriaMetrics and vmalert. People and agents receive alerts from Beacon and reach machines through its bastion.</title>
   <defs>
     <marker id="bd-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse" orient="auto">
       <path class="bd-line" d="M2 1.5 L8 5 L2 8.5" />
@@ -21,11 +14,11 @@ This page gives you the shape of Beacon: one diagram, the words the rest of the 
   <text class="bd-title" x="115" y="64" text-anchor="middle">Probes</text>
   <text class="bd-text" x="115" y="84" text-anchor="middle">beacon-probe at each location</text>
   <rect class="bd-box" x="1" y="158" width="228" height="84" rx="12" />
-  <text class="bd-title" x="115" y="194" text-anchor="middle">CI and Flux</text>
+  <text class="bd-title" x="115" y="194" text-anchor="middle">CI, Flux</text>
   <text class="bd-text" x="115" y="214" text-anchor="middle">deployments, reconciliations</text>
   <rect class="bd-box" x="1" y="288" width="228" height="84" rx="12" />
   <text class="bd-title" x="115" y="324" text-anchor="middle">VictoriaMetrics, vmalert</text>
-  <text class="bd-text" x="115" y="344" text-anchor="middle">metrics and rules</text>
+  <text class="bd-text" x="115" y="344" text-anchor="middle">metrics, rules</text>
   <rect class="bd-core" x="350" y="4" width="260" height="392" rx="16" />
   <text class="bd-name" x="480" y="40" text-anchor="middle">Beacon</text>
   <text class="bd-mono" x="480" y="60" text-anchor="middle">beacon serve</text>
@@ -33,26 +26,26 @@ This page gives you the shape of Beacon: one diagram, the words the rest of the 
   <text class="bd-title" x="480" y="101" text-anchor="middle">Gateway</text>
   <text class="bd-text" x="480" y="118" text-anchor="middle">for machines · port 17006</text>
   <rect class="bd-part" x="370" y="142" width="220" height="50" rx="10" />
-  <text class="bd-title" x="480" y="163" text-anchor="middle">Router</text>
-  <text class="bd-text" x="480" y="180" text-anchor="middle">groups, inhibits, silences</text>
+  <text class="bd-title" x="480" y="163" text-anchor="middle">Alert routing</text>
+  <text class="bd-text" x="480" y="180" text-anchor="middle">grouping, inhibition, silences</text>
   <rect class="bd-part" x="370" y="204" width="220" height="50" rx="10" />
-  <text class="bd-title" x="480" y="225" text-anchor="middle">Bridge</text>
-  <text class="bd-text" x="480" y="242" text-anchor="middle">cards, escalation, hooks</text>
+  <text class="bd-title" x="480" y="225" text-anchor="middle">Alert notifications</text>
+  <text class="bd-text" x="480" y="242" text-anchor="middle">people, channels, agents</text>
   <rect class="bd-part" x="370" y="266" width="220" height="50" rx="10" />
-  <text class="bd-title" x="480" y="287" text-anchor="middle">API and MCP</text>
-  <text class="bd-text" x="480" y="304" text-anchor="middle">people and agents · port 17001</text>
+  <text class="bd-title" x="480" y="287" text-anchor="middle">API, MCP</text>
+  <text class="bd-text" x="480" y="304" text-anchor="middle">people, agents · port 17001</text>
   <rect class="bd-part" x="370" y="328" width="220" height="50" rx="10" />
-  <text class="bd-title" x="480" y="349" text-anchor="middle">SSH channel</text>
-  <text class="bd-text" x="480" y="366" text-anchor="middle">every session recorded · port 17002</text>
+  <text class="bd-title" x="480" y="349" text-anchor="middle">Bastion</text>
+  <text class="bd-text" x="480" y="366" text-anchor="middle">SSH · port 17002</text>
   <rect class="bd-box" x="731" y="28" width="228" height="84" rx="12" />
-  <text class="bd-title" x="845" y="64" text-anchor="middle">People on call</text>
-  <text class="bd-text" x="845" y="84" text-anchor="middle">cards in the chat, phones</text>
+  <text class="bd-title" x="845" y="64" text-anchor="middle">People</text>
+  <text class="bd-text" x="845" y="84" text-anchor="middle">chat, phone</text>
   <rect class="bd-box" x="731" y="158" width="228" height="84" rx="12" />
   <text class="bd-title" x="845" y="194" text-anchor="middle">Agents</text>
   <text class="bd-text" x="845" y="214" text-anchor="middle">Claude Code, Codex, …</text>
   <rect class="bd-box" x="731" y="288" width="228" height="84" rx="12" />
   <text class="bd-title" x="845" y="324" text-anchor="middle">Machines</text>
-  <text class="bd-text" x="845" y="344" text-anchor="middle">5-minute certificates, NAT too</text>
+  <text class="bd-text" x="845" y="344" text-anchor="middle">direct, or behind NAT</text>
   <path class="bd-line" d="M238 62 H342" marker-end="url(#bd-arrow)" />
   <text class="bd-text" x="290" y="54" text-anchor="middle">results</text>
   <path class="bd-line" d="M342 78 H238" marker-end="url(#bd-arrow)" />
@@ -64,11 +57,11 @@ This page gives you the shape of Beacon: one diagram, the words the rest of the 
   <path class="bd-line" d="M238 338 H342" marker-end="url(#bd-arrow)" />
   <text class="bd-text" x="290" y="354" text-anchor="middle">alerts</text>
   <path class="bd-line" d="M618 62 H722" marker-end="url(#bd-arrow)" />
-  <text class="bd-text" x="670" y="54" text-anchor="middle">cards, calls</text>
+  <text class="bd-text" x="670" y="54" text-anchor="middle">notifications</text>
   <path class="bd-line" d="M722 78 H618" marker-end="url(#bd-arrow)" />
-  <text class="bd-text" x="670" y="94" text-anchor="middle">ack, silence</text>
+  <text class="bd-text" x="670" y="94" text-anchor="middle">acknowledge, silence</text>
   <path class="bd-line" d="M618 192 H722" marker-end="url(#bd-arrow)" />
-  <text class="bd-text" x="670" y="184" text-anchor="middle">a hook wakes</text>
+  <text class="bd-text" x="670" y="184" text-anchor="middle">webhooks</text>
   <path class="bd-line" d="M722 208 H618" marker-end="url(#bd-arrow)" />
   <text class="bd-text" x="670" y="224" text-anchor="middle">REST, MCP, ssh</text>
   <path class="bd-line" d="M618 330 H722" marker-end="url(#bd-arrow)" />
@@ -76,60 +69,36 @@ This page gives you the shape of Beacon: one diagram, the words the rest of the 
 </svg>
 </div>
 
-Three flows cross it:
+See [Architecture](../about/architecture.md) for what each part does.
 
-- **Results go up.** Each probe checks the targets the centre hands it. It pushes the results through the gateway into VictoriaMetrics.
-- **Alerts come back.** Beacon judges each monitor from the results, and vmalert evaluates the other rules. The router groups what fires, and the bridge tells people, the notification channels and agents.
-- **Agents come in.** They use REST and MCP for the evidence and the notes, and the SSH channel to reach the machines.
+## Terms {#terms}
 
-## The words
-
-| Word | Meaning |
+| Term | Meaning |
 | --- | --- |
-| centre | The `beacon` service and the machine it runs on. Probes push to it, people and agents sign in to it, and VictoriaMetrics and vmalert sit beside it. |
-| probe location | A small machine running `beacon-probe`, near your users, that checks the monitors the centre hands it and pushes the results back. |
-| monitor | What Beacon checks, and how: HTTP, TCP, ping, DNS, a push from a job, a registry, a Git repository, a domain, or a group of monitors. It says from which locations, how often and when it counts as down. |
-| machine | A server enrolled with Beacon, reached by agents through the SSH channel: directly, or through a connector when it sits behind NAT. |
-| person | Someone with an account of their own on this Beacon, in a role. |
-| owner | The person an agent acts for. The agent never does more than this person's role allows. |
-| role | What a person may do. Each role adds to the ones below it: viewer sees everything, on call also works alerts and reaches machines, operator also manages machines and maintenance, owner also changes the configuration and the team. |
-| agent | A program that acts for one person: Claude Code, Codex, a CI job. One identity over SSH, REST and MCP. It signs in with MCP's OAuth or a token. |
-| preset | What a new agent may do: read only, on call or operator. It is chosen when the agent is made, always within its owner's role. |
-| SSH channel | Beacon's SSH door, port 17002. The agent's own `ssh`, `scp` and `rsync` go through it. Each connection gets a certificate valid for five minutes, and every session is recorded. |
-| evidence | What `get_alert` returns in one call: each location's result and the reason it failed, the other alerts in the same failure domain, the changes just before, and what people and agents have already done. |
-| session | One visit to a machine through the channel: a shell, a single command, a file transfer, a forwarded port. Recorded end to end. |
-| replay | A session's recording played back in the browser, with each command's exit status. |
-| console | The pages people sign in to: alerts with their evidence and timeline, machines, sessions with their replays, people and agents, the configuration and its history, the audit log. |
-| status page | The public page Beacon serves itself: components, their state and history, incidents, maintenance windows. |
-| catalogue | Where the rest of what Beacon watches is kept: probe locations, expiring resources, status pages. It lives in the database beside the monitors, and every change to it is a version. |
-| push monitor | A monitor for a job that must report in often enough, such as a backup or a scheduled task. When it is late, an alert fires. |
-| silence | Matching alerts muted for a while, from a card, the console or the command line, with a reason and an end. |
-| maintenance | Planned work on some monitors, once or recurring, announced ahead on the status page. Its monitors stay quiet, and the components it covers show as in maintenance, while it lasts. |
-| alert | What Beacon or the rules raise when they see trouble, grouped and routed by Beacon: to the chat as a card, to phones when nobody answers, and to agents as a hook. |
-| drill | A rehearsed outage. `beacon drill fail` makes Beacon's own drill service fail on purpose, and you watch the loop run, with you or an agent in it. |
+| centre | The machine that runs the `beacon` service. |
+| probe location | A machine that runs `beacon-probe` and checks services from where it is. |
+| monitor | One thing to check: its type, target, locations, interval, and when it counts as down. |
+| push monitor | A monitor for a job that must report in on time, such as a backup. |
+| alert | Raised when a monitor or a rule finds a problem. Related alerts are grouped. |
+| silence | Suppresses notifications of matching alerts until an end time. |
+| maintenance | Planned work. Its monitors send no notifications while it lasts, and the status page announces it. |
+| status page | The public page of your services' state, history, incidents and maintenance. |
+| drill | A test outage, made with `beacon drill fail`. |
+| machine | A server or network device enrolled in Beacon, reached directly, through a gateway, or behind NAT. |
+| access rule | Who may use which machines, clusters and databases, as which accounts. |
+| session | One sign-in to a machine through the bastion, with its recording. |
+| vault item | A login, note, card, identity, SSH key or API credential. |
+| collection | Vault items shared with people and groups. |
+| role | What a person may do: viewer, user, operator or owner. |
+| agent | A program a person has authorised to take over their work, such as Claude Code or Codex. |
+| preset | What an agent may do: read only, user or operator, within its owner's role. |
+| audit log | Who changed what, and when. |
 
-## An alert's path
+## How an alert is handled {#how-an-alert-is-handled}
 
-1. **The probes check.** Every minute, each probe checks the targets the centre handed it. It pushes the results, with the reason for every failure, and VictoriaMetrics keeps them.
-2. **Beacon decides.** It judges every monitor as results arrive. A monitor counts as down only when several locations agree, so one location's bad network wakes nobody.
-3. **Beacon groups.** Beacon does Alertmanager's job itself. Alerts are grouped, and a new group waits half a minute for its fellows. Inhibition and silences mute what they match.
-4. **People hear of it.** A new group becomes a card in the chat. A critical one that nobody acknowledges is buzzed after 10 minutes and phoned after 15.
-5. **Agents wake.** The same group fires the hooks that wake agents. They run beside the delivery, which never waits for them.
-6. **The alert resolves.** When the probes succeed again, the rule engine sees it and the alert resolves.
-
-## An agent's path
-
-An agent acts for one person, its owner. It never does more than that person's role allows, and the role is read again on every request.
-
-1. **It signs in once.** Woken by a hook, or asked by its person, it signs in with MCP's OAuth through the browser, or with a token. That one identity opens every door: the same calls over REST and MCP, the same machines over SSH.
-2. **It gathers the facts.** `get_alert` gathers the whole story in one answer. `probe_now` asks every location to check again at once.
-3. **It writes.** `add_note`, `ack_alert` and `silence_alert` write. Every write is audited and echoed to the chat.
-4. **It works on machines.** Machine work goes through the SSH channel, with the agent's own `ssh` and `scp`, or with Beacon's tools (`run_command`, `search_files`, `read_file`, `write_file`, `edit_file`). Each connection gets a five-minute certificate, and each session a recording.
-
-When an agent's access ends, what it has open closes at once. A revoked credential ends it, and so does a demoted owner. `beacon ssh pause` closes everything, for everyone.
-
-## Where to read more
-
-- [Architecture](../about/architecture.md): every part in detail, with what runs where, where the state lives and the rules each part keeps.
-- [Put an agent on call](on-call.md) and [Give agents a machine](machines.md): the two paths above, as things you do.
-- [Using Beacon](using-beacon.md): every other task.
+1. Probe locations check each monitor at its interval and report the result and the reason of a failure.
+2. A monitor checked from several locations is down when at least two, and half of those reporting, fail it.
+3. Beacon groups related alerts and waits 30 seconds for more before the first notification, 5 seconds for a critical outage. Alerts that a silence or maintenance matches send none.
+4. Notifications go to the recipients and the notification channels. Healing rules run, and the agents you authorised are called.
+5. A critical alert nobody acknowledges is sent as a Feishu urgent message after 10 minutes and through Pushover after 15, when these are configured. Change the times under **Monitoring › Notification rules**.
+6. The alert resolves when the checks succeed.

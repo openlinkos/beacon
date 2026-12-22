@@ -1,52 +1,23 @@
 # On a server
 
-This guide takes you from a bare Linux machine to the parts of Beacon that live on servers. At the end:
+Starting from a bare Linux machine, install the centre, one probe location and one machine, then run a drill. For a trial only, [try it on your laptop](../guide/quickstart.md).
 
-- the centre runs on one machine, with you as its owner;
-- your services are checked from the centre itself and from a probe location where your users are;
-- you have previewed and published the service you want users to see;
-- one server is enrolled and you can replay a personal SSH session and an agent’s session;
-- a drill sends an alert to your test chat and you can open and acknowledge the same incident.
-
-The guide is written for someone who runs a few servers, has root on a machine with Docker, and uses an agent on a workstation. To see the whole loop before you commit a server, [try it on your laptop](../guide/quickstart.md) first.
-
-Run the centre’s commands from `/opt/beacon`. Use `sudo` with `docker` if your user needs it to access the Docker socket. Run workstation commands as your own user.
-
-| Step | Time |
-| --- | --- |
-| [0. What you need](#0-what-you-need) | Prepare the machines, DNS names, test chat and agent workstation |
-| [1. Install the centre](#1-install-the-centre) | 3 minutes, of which the script runs for 1 to 2 |
-| [2. The first probe](#2-the-first-probe) | 3 minutes |
-| [3. The first machine](#3-the-first-machine) | 4 minutes |
-| [4. First account, public status and agent](#4-the-first-agent) | About 5 minutes for the client, plus a probe cycle for your first monitor |
-| [5. Test chat, agent wake and recovery](#5-the-first-drill) | Allow for destination and hook setup, then about 10 minutes for the drill |
-
-For the 30-minute onboarding target, record the time from starting this guide to seeing the recovery in your test destination. Record DNS and any app approval waits separately.
+Run the centre's commands from `/opt/beacon`. Use `sudo` with `docker` if your user needs it to access the Docker socket. Run workstation commands as your own user.
 
 ## 0. What you need
 
-Three words first:
-
-- The **centre** is the machine Beacon runs on.
-- A **probe location** is a place your services are checked from every minute: the centre itself, and small machines somewhere your users are, each running `beacon-probe`, which sends its results to the centre.
-- A **machine** is a server agents may work on through Beacon.
-
-You need:
-
-- **The centre**: Linux with 2 CPUs, 4 GB of memory and 40 GB of disk; [Docker Engine](https://docs.docker.com/engine/install/) with Docker Compose v2; the OpenSSH client (`ssh-keygen`).
+- **The centre**, the machine Beacon runs on: Linux with 2 CPUs, 4 GB of memory and 40 GB of disk; [Docker Engine](https://docs.docker.com/engine/install/) with Docker Compose v2; the OpenSSH client (`ssh-keygen`).
 - **Two DNS names** pointing at the centre:
   - one for people and agents: `status.example.com` below. It serves the API, MCP, the console, the status page, and the SSH channel on port 17002.
   - one for machines: `metrics.example.com`, the gateway the probes report to.
-- **Open ports.** Ports 80 and 443 must be reachable from the Internet, for Let's Encrypt and for the traffic. Port 17002 must be reachable from wherever your agents run.
+- **Open ports.** Ports 80 and 443 must be reachable from the Internet, for Let's Encrypt and for the traffic. Port 17002 must be reachable from wherever your people and agents are.
 - **An e-mail address** Let's Encrypt can write to about the certificates. It must be a real one: the installer refuses `example.com` addresses.
-- **A small machine for a probe location**: any Linux with systemd, on x86_64 or arm64, with 64 MB of memory to spare. A VPS where your users are is best. The centre checks from itself as the other location.
-- **A machine agents may work on**, which the centre can reach on its SSH port. The probe machine will do.
-- **An agent** on a workstation with a browser, to sign it in ([step 4](#4-the-first-agent)). For automatic wake, prepare a receiver the centre can reach and an agent CLI that can run under the receiver's Linux account. The local example uses `curl`, `sha256sum` and `openssl`.
-- **A test destination** for human notifications, which you will add as a [notification channel](../guide/monitoring.md#channels): a Slack incoming webhook, a Telegram bot, or a receiver of the signed JSON webhook that relays to a test chat. If you use a Feishu or Lark app, arrange to add its bot and have its version and callback subscription approved.
+- **A small machine for a probe location**: any Linux with systemd, on x86_64 or arm64, with 64 MB of memory to spare. A VPS where your users are is best.
+- **A machine to sign in to**, which the centre can reach on its SSH port. The probe machine will do.
+- **An agent** on a workstation with a browser, to sign it in ([step 4](#4-the-first-agent)). To have an agent notified of alerts, prepare a receiver the centre can reach and an agent CLI that can run under the receiver's Linux account. The example on the centre uses `curl`, `jq`, `sha256sum` and `openssl`.
+- **A test destination** for notifications to people, which you will add as a [notification channel](../guide/monitoring.md#channels): a Slack incoming webhook, a Telegram bot, or a receiver of the signed JSON webhook that relays to a test chat. If you use a Feishu or Lark app, arrange to add its bot and have its version and callback subscription approved.
 
 ## 1. Install the centre
-
-3 minutes.
 
 **Fetch the reference deployment.** On the centre, fetch it and look at the release it names:
 
@@ -56,7 +27,7 @@ sudo cp -r beacon/deploy /opt/beacon && cd /opt/beacon
 grep BEACON_VERSION .env.example
 ```
 
-Keep the release pinned by `BEACON_VERSION` for this walkthrough. That pin matches the shipped rules, monitors and probe installer. The installer copies `.env.example` to `.env` on its first run. See [Upgrades](upgrade.md) when you are ready to change versions.
+Keep the release pinned by `BEACON_VERSION` for the first installation: the shipped rules, monitors and probe installer match it. To change versions later, see [Upgrades](upgrade.md).
 
 **Run the installer:**
 
@@ -66,18 +37,7 @@ sudo ./install.sh
 
 The script asks for the two host names and the e-mail address. To run it unattended, give them in the environment: `sudo env STATUS_HOST=… METRICS_HOST=… ACME_EMAIL=… ./install.sh`.
 
-Then it does the rest:
-
-- copies `.env.example` to `.env`;
-- puts your names into the starter monitors (`monitors/monitors.yaml`);
-- validates the compose file, the Caddyfile and the rules, each with its own image;
-- pulls the four images (Beacon, VictoriaMetrics, vmalert and Caddy) and starts Beacon, which generates its keys and the rule engine's token and keeps them encrypted in its database, never leaving the machine;
-- exports the rule engine's token for vmalert, checks the starter catalogue and monitors with a dry run and imports them;
-- starts vmalert and Caddy, and waits until all four are healthy and the rule engine's first alert has reached Beacon.
-
-It took 69 seconds on a well-connected host. Allow one to two minutes on a 2-CPU machine with ordinary bandwidth, most of it pulling images.
-
-You should see it end like this:
+It copies `.env.example` to `.env`, starts Beacon, VictoriaMetrics, vmalert and Caddy, imports the starter catalogue and monitors, and waits until all four containers are healthy. It usually takes one to two minutes. At the end it prints this, then the next steps:
 
 ```
 Validating with the images of v0.3.0-rc.63 …
@@ -90,8 +50,6 @@ Beacon is up (69s).
   status.example.com:17002            the SSH channel
 ```
 
-After it come the next steps, which are the steps of this guide.
-
 **Check both host names**, from anywhere:
 
 ```bash
@@ -99,26 +57,22 @@ curl https://status.example.com/healthz          # ok
 curl https://metrics.example.com/api/v1/targets  # {"code":"auth.required",…}: refused without a token, as it should be
 ```
 
-Then open `https://status.example.com/` in a browser. It is the example status page from `catalog/status_pages.yaml`, saying **No data yet** until the first checks, within a minute.
+Then open `https://status.example.com/` in a browser. It is the example status page, saying **No data yet** until the first probe reports ([step 2](#2-the-first-probe)).
 
-Nobody is notified of anything yet. Without a notification channel or a chat, alerts are recorded and shown in the API, MCP and the console. That is all the next steps need.
+There is no notification channel yet, so alerts are only recorded and shown in the console, the API and MCP.
 
 If it does not go like this:
 
-- **`install.sh: …` and it stops**: the message says what is missing (root, Docker, Compose v2, a real e-mail address, two different host names). Or it says which file does not validate, with the command that shows why: the compose file, the Caddyfile, the rules, or the starter catalogue and monitors.
+- **`install.sh: …` and it stops**: the message says what is missing (root, Docker, Compose v2, a real e-mail address, two different host names). Or it says which file does not validate, with the command that shows why.
 - **`curl` fails on TLS**: the first certificate takes up to a minute after the start. If it still fails, check that both names resolve to the centre and that ports 80 and 443 are open. `docker compose logs caddy` says what Let's Encrypt answered.
 
 [deploy/README.md](https://github.com/openlinkos/beacon/blob/main/deploy/README.md) says where each file of the deployment is.
 
 ## 2. The first probe
 
-3 minutes.
+Nothing is checked until a probe location reports. Install the first one where your users are. Beacon can also check from the centre itself; the reference deployment starts with that switched off ([Beacon's own location](probes.md#beacons-own-location)).
 
-Beacon tells an outage from a hiccup by agreement. With one location reporting, its failure is enough. With more, a monitor is down only when at least two locations fail it, and they are at least half of the locations reporting.
-
-**The centre checks from itself already.** A new install has a probe location of its own, `beacon`, which checks every monitor from the centre's network from its first minute, with nothing to install ([Beacon's own location](probes.md#beacons-own-location)). A location where your users are gives the second view, so that one network's bad day wakes nobody.
-
-**Enrol the location.** The catalogue holds one location to install, `edge-1`. The catalogue is `catalog/locations.yaml`, imported into Beacon's database at the first start. On the centre, enrol the location. Save the one-time token into a private temporary file.
+**Enrol the location.** The starter catalogue holds one location to install, `edge-1`. On the centre, enrol it and save the one-time token into a private temporary file:
 
 ```bash
 edge_1_token=$(mktemp)
@@ -127,13 +81,13 @@ docker exec beacon beacon enroll probe edge-1 > "$edge_1_token"
 
 You should see `enrolled probe-edge-1 (probe:write, expires …); the token above is not shown again`. The file at `$edge_1_token` holds a line starting with `lbt_`.
 
-**Install the probe.** Transfer `/opt/beacon/probe/` and the file at `$edge_1_token` to a private directory on the probe machine over SSH. Save the file as `edge-1.token` there. From that directory, run this as root.
+**Install the probe.** Transfer `/opt/beacon/probe/` and the file at `$edge_1_token` to a private directory on the probe machine over SSH. Save the file as `edge-1.token` there. From that directory, run this as root:
 
 ```bash
 sh probe/install.sh -gateway https://metrics.example.com -token-file edge-1.token
 ```
 
-About 10 seconds later it ends with:
+It ends with:
 
 ```
 edge-1: beacon-probe beacon …; installed: token agent.env beacon-probe beacon-probe.service beacon-heartbeat; 13 MB resident
@@ -142,18 +96,11 @@ the gateway at https://metrics.example.com accepted the first push; the location
 
 Once the first push succeeds, remove the temporary file on the centre and its transferred copy. The probe uses the copy installed at `/etc/beacon-probe/token`.
 
-From then on both locations check each monitor the gateway hands them, at the monitor's own interval. Changing what is checked never means touching the probe again.
-
 More locations come the same way: put each in the catalogue, enrol it and install its probe ([Probe locations](probes.md)). Beacon's own location is a setting, not part of the files, so importing them leaves it alone.
 
-- [Monitor a service](../guide/monitoring.md) explains the two ways of changing the configuration, and how to keep them in step.
-- [Probe locations](probes.md) has where to put them, what the machine needs, and what to do when the install does not end like the above.
-
-**Check what arrives.** Once you have an account ([step 4](#4-the-first-agent)), the console's **Monitors** page shows each monitor's state and each location's latest result. VictoriaMetrics' own UI is on the centre at `http://127.0.0.1:8428/vmui`. From your workstation, reach it through `ssh -N -L 8428:127.0.0.1:8428 centre`. `probe_success` has one series per location and monitor, 1 for success. The public page at `https://status.example.com/` now shows its components' state.
+**Check what arrives.** Once you have an account ([step 4](#4-the-first-agent)), the console's **Monitors** page shows each monitor's state and each location's latest result. VictoriaMetrics' own UI is on the centre at `http://127.0.0.1:8428/vmui`. From your workstation, reach it through `ssh -N -L 8428:127.0.0.1:8428 centre`. `probe_success` has one series per location and monitor, 1 for success.
 
 ## 3. The first machine
-
-4 minutes, for a machine agents will work on.
 
 **Add the machine.** On the centre:
 
@@ -161,7 +108,7 @@ More locations come the same way: put each in the catalogue, enrol it and instal
 docker exec beacon beacon machine add edge-1 edge-1.example.net -note "the first probe machine"
 ```
 
-Beacon connects once and pins the machine's host key. From now on it will refuse any other key for this machine. Then it prints what the machine needs:
+Beacon connects once and pins the machine's host key; from then on it refuses any other key for this machine. Then it prints what the machine needs:
 
 ```
 added edge-1 at edge-1.example.net:22 as beacon; its host key is SHA256:…
@@ -177,32 +124,32 @@ On the machine, as root, if not done yet (Beacon's certificates are trusted for 
 
 If `machine add` fails with `the machine cannot be reached`, the centre cannot open a connection to the machine's SSH port. Allow it in the machine's firewall. For a machine behind NAT, add it the other way round, as [Machines behind NAT](../guide/machines.md#machines-behind-nat) describes.
 
-Two more settings are worth making now rather than later:
+Make two more settings:
 
-- **What the `beacon` account may do is the real boundary.** Give it only what the work needs, for example in `/etc/sudoers.d/beacon`: `beacon ALL=(root) NOPASSWD: /usr/bin/systemctl restart beacon-probe, /usr/bin/journalctl`.
+- **Limit what the `beacon` account may do.** Its rights on the machine decide what people and agents can do once signed in. Give it only what the work needs, for example in `/etc/sudoers.d/beacon`: `beacon ALL=(root) NOPASSWD: /usr/bin/systemctl restart beacon-probe, /usr/bin/journalctl`.
 - **Exempt the centre from OpenSSH's penalties** if the machine supports `PerSourcePenaltyExemptList` (introduced in 9.8). Add `PerSourcePenaltyExemptList 203.0.113.7` to `beacon.conf` with the centre's source address, then validate and reload sshd.
 
-[Give agents a machine](../guide/machines.md) has the rest.
+[Manage machines](../guide/machines.md) has the rest.
 
-## 4. The first agent
+## 4. The first account {#4-the-first-agent}
 
-Create the first account from the link printed by `docker exec beacon beacon setup` on the centre. Open the link on your workstation and create the owner account. If the centre already has an owner, sign in at `https://status.example.com/workspace` and use that account instead.
+On the centre, run `docker exec beacon beacon setup`. Open the one-time link it prints on your workstation and create the owner account. If the centre already has an owner, sign in at `https://status.example.com/workspace` and use that account instead.
 
 ### Choose what users see {#choose-what-users-see}
 
-1. In **Monitors**, add an HTTP monitor. Name it and enter a healthy HTTP or HTTPS endpoint that both the centre and the probe machine can reach, checked from every probe location, then save. After a check interval, its page shows a result from each location. See [Add a monitor](../guide/monitoring.md#add-an-http-monitor) for the settings.
-2. In **Status pages**, open the existing `status` page and add a component for the monitor you just added, with a public title such as `API`. Check the incident updates and maintenance that will become visible.
-3. Save, then open `https://status.example.com/status` in a signed-out browser and check the new component. Remove the example components you do not want. Leave at least one component on the page and keep `drill` out of it. These changes apply to the [public status page](../guide/status-pages.md) while the probes keep checking the monitor.
+1. In **Monitors**, add an HTTP monitor. Name it and enter a healthy HTTP or HTTPS endpoint that the probe machine can reach, checked from every probe location, then save. After a check interval, its page shows a result from each location. See [Add a monitor](../guide/monitoring.md#add-an-http-monitor) for the settings.
+2. In **Status pages**, open the existing `status` page, add the monitor you just added with **Add monitors**, and give its component a public title such as `API`. Check the incident updates and maintenance that will become visible.
+3. Choose **Publish**, then open `https://status.example.com/status` in a signed-out browser and check the new component. Remove the example components you do not want. Leave at least one component on the page and keep `drill` out of it.
 
-For a separate page, follow [Create a public page](../guide/status-pages.md#create-a-public-page). This installation's example remains the default while you publish a page at its own named address.
+For a separate page, follow [Create a public page](../guide/status-pages.md#create-a-public-page).
 
-### Connect yourself and the agent {#connect-yourself-and-the-agent}
+### Connect the first machine {#connect-yourself-and-the-agent}
 
-**Check the machine from Beacon.** On a release with [Check machine SSH](../guide/machines.md#check-machine-ssh), open **Machines**, select `edge-1` and press **Check SSH**. A ready result confirms that the pinned host key matched and the machine accepted Beacon's certificate.
+**Check the machine from Beacon.** Open **Machines**, select `edge-1` and press **Check SSH** ([Check machine SSH](../guide/machines.md#check-machine-ssh)). **Machine SSH is ready** confirms that the pinned host key matched and the machine accepted Beacon's certificate.
 
 **Check personal SSH.** Follow [Connect as yourself](../guide/machines.md#connect-as-yourself) to register your personal key and run `hostname` on `edge-1`. Replay the session in **Sessions** and check that it shows your username.
 
-**Connect the agent's MCP client.** On the workstation, follow [Codex's MCP sign-in](../integrations/codex.md) if you use Codex. For Claude Code, add the server and sign in through the browser.
+**Connect the agent's MCP client.** On the workstation, follow [Codex's MCP sign-in](../integrations/codex.md) if you use Codex. For Claude Code, add the server and sign in through the browser:
 
 ```bash
 claude mcp add --transport http --scope user beacon https://status.example.com/mcp
@@ -211,30 +158,30 @@ claude mcp login beacon
 
 You can also authenticate by selecting `beacon` in `/mcp` inside Claude Code. Then check it:
 
-1. **On Beacon's consent page**, choose the **On call** preset and select `edge-1`.
-2. **Ask the Agent** to call Beacon's `whoami`, and then `run_command` on `edge-1` with the command `hostname`.
+1. **On Beacon's consent page**, choose the **User** preset and select `edge-1`.
+2. **Ask the agent** to call Beacon's `whoami`, and then `run_command` on `edge-1` with the command `hostname`.
 3. **Open its replay** in **Sessions** and check that the actor is `person / agent`.
 
-This check uses Beacon's SSH channel without registering a key for the MCP client. For the agent's own `ssh` and `scp`, set up a [separate agent key](../integrations/claude-code.md#connect-with-your-own-ssh-scp-and-rsync).
+The MCP client needs no SSH key of its own. For the agent's own `ssh` and `scp`, set up a [separate agent key](../integrations/claude-code.md#connect-with-your-own-ssh-scp-and-rsync).
 
 - Roles and invitations are in [Invite your team](../guide/people.md).
 - Codex, other clients and headless agents with tokens are in [Integrations](../integrations/index.md).
 
 ## 5. The first drill
 
-**Connect one test destination.** Use the fresh instance from this guide or a separate test instance.
+Use the fresh instance from this guide or a separate test instance.
 
-1. **Add the destination.** In the console, open **Notification channels** and add your test destination: Slack, a signed JSON webhook to a receiver you run that relays to your test group, Telegram, or another of the [kinds Beacon sends to](../guide/monitoring.md#channels).
-2. **Make it a default channel**, so that the drill, whose monitor names no channels, reaches it.
-3. **Test it.** Press **Test**: the message must arrive in the destination.
+1. **Add the destination.** In the console, open **Monitoring › Notification channels** and add your test destination: Slack, a signed JSON webhook to a receiver you run that relays to your test group, Telegram, or another of the [kinds Beacon sends to](../guide/monitoring.md#channels).
+2. **Tick Default for new monitors**, so that the drill, whose monitor names no channels, reaches it.
+3. **Test it.** Press **Send a test**: the message must arrive in the destination.
 
-For the [Feishu or Lark app](../integrations/feishu.md), set it up in **Settings › Alerting** (or `PATCH /api/v1/settings/alerting`) with its test chat, and choose **The Feishu app** under **Critical alerts go to** (`escalation.critical.channel: app`). Keep `public_url` reachable by the testers.
+For the [Feishu or Lark app](../integrations/feishu.md), set it up in **Monitoring › Notification channels** (or `PATCH /api/v1/settings/alerting`) with its test chat, and choose **Feishu app** under **Critical alerts go to** in **Monitoring › Notification rules** (`escalation.critical.channel: app`). Keep `public_url` reachable by the testers.
 
-### Prepare a first wake on the centre {#prepare-a-first-wake-on-the-centre}
+### Let an agent handle the drill {#prepare-a-first-wake-on-the-centre}
 
-[Install the matching `beacon-oncall` release](../integrations/headless.md#install-the-matching-linux-release). The example below uses the private Docker bridge and Claude Code. You can also [use your own receiver or Agent](../guide/on-call.md#wake-an-agent).
+[Install the matching `beacon-oncall` release](../integrations/headless.md#install-the-matching-linux-release). The example below uses the private Docker bridge and Claude Code. You can also [use your own receiver or agent](../guide/on-call.md#wake-an-agent).
 
-**Prepare the account and credentials.** Change `alice` to your Beacon username from step 4. Keep the agent limited to the enrolled test machine `edge-1`: `-machines edge-1` gives it an access rule of its own for that machine alone. The separate Linux user `beacon-oncall` will run the receiver and the Agent CLI.
+**Prepare the account and credentials.** Change `alice` to your Beacon username from step 4. Keep the agent limited to the enrolled test machine `edge-1`: `-machines edge-1` gives it an access rule of its own for that machine alone. The separate Linux user `beacon-oncall` will run the receiver and the agent CLI.
 
 ```sh
 (
@@ -252,9 +199,9 @@ For the [Feishu or Lark app](../integrations/feishu.md), set it up in **Settings
 )
 ```
 
-**Sign in to your model provider.** Set up Claude Code or Codex as the Linux user created above. The guide includes the sign-in and status commands for both and the way to pass an API key to the foreground receiver. [Sign in as the receiver user](../integrations/headless.md#sign-in-as-the-receiver-user)
+**Sign in to your model provider.** Set up Claude Code or Codex as the Linux user created above. See [Sign in as the receiver user](../integrations/headless.md#sign-in-as-the-receiver-user).
 
-**Check the first-drill credentials.** Use the matching release with `beacon-oncall check` (rc.44 or later). Set the address to Beacon’s `public_url` and use the name after `token:` in the hook's `reporter` setting. Run as the same Linux user that will receive the hook.
+**Check the credentials.** Use the matching release with `beacon-oncall check` (rc.44 or later). Set the address to Beacon's `public_url` and use the name after `token:` in the healing rule's `reporter`. Run as the Linux user that `beacon-oncall` runs as.
 
 ```sh
 sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
@@ -263,9 +210,9 @@ sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
   -reporter reference-drill-reporter -report-token-file /etc/beacon-oncall/run-report-token
 ```
 
-The check reads the current Agent and reporter credentials from the centre. It confirms the Agent belongs to the expected owner, has the scopes needed for the drill and is limited to its enrolled machine. The reporter must be a separate token granted only `alerts:report`. It also checks the SSH channel is open and reports a disconnected connector. The drill below verifies a signed wake, an actual run and delivery to the test chat.
+The check confirms that the agent belongs to the expected person, has the scopes needed for the drill and is limited to its enrolled machine. The reporter must be a separate token granted only `alerts:report`. The check also reports an SSH channel that is not open and a machine that is offline.
 
-**Configure the hook.** Follow the [private bridge address and firewall steps](../guide/on-call.md#a-private-receiver-on-the-centre) to set `beacon_gateway`. Use its printed URL in the example. Hooks are settings (`agents`, with their secrets in `agent_secrets`). Add this one under **Agent hooks** in **Settings › Alerting**, or, as here, through `PUT /api/v1/settings` with a short-lived settings token. It takes effect as soon as it is saved.
+**Add the healing rule.** Follow the [private bridge address and firewall steps](../guide/on-call.md#a-private-receiver-on-the-centre) to set `beacon_gateway`. Use its printed URL in the example. Add the rule under **Monitoring › Self-healing**, with the kind **HTTP callback**, or, as here, with a short-lived settings token through `PUT /api/v1/settings` (the field `agents`, with the secret in `agent_secrets`). It takes effect as soon as it is saved.
 
 ```sh
 (
@@ -273,7 +220,7 @@ The check reads the current Agent and reporter credentials from the centre. It c
   admin=$(docker exec beacon beacon token create reference-drill-settings -scopes accounts:write,config:write -expires 1h)
   secret=$(sudo cat /etc/beacon-oncall/hook-secret)
   current=$(curl -fsS -H "Authorization: Bearer $admin" https://status.example.com/api/v1/settings)
-  jq -nc --argjson cur "$current" --arg secret "$secret" --arg url http://172.20.0.1:17007/beacon '
+  jq -nc --argjson cur "$current" --arg secret "$secret" --arg url http://172.30.17.1:17007/beacon '
     {if_version: $cur.version,
      settings: ($cur.settings | .agents += [{name: "reference-drill", kind: "webhook", url: $url,
        severities: ["critical"], service: "^drill$", reporter: "token:reference-drill-reporter"}]),
@@ -284,9 +231,9 @@ The check reads the current Agent and reporter credentials from the centre. It c
 )
 ```
 
-Replace `http://172.20.0.1:17007/beacon` with your private bridge URL.
+If you changed the subnet in `compose.yaml`, replace `172.30.17.1`.
 
-**Check that the hook and test chat settings are live.** If `beacon-oncall check -h` lists `-hook`, repeat the credential check after the reload, with the loaded hook name and the expected chat route. For a signed notification receiver:
+**Check that the settings are live.** If `beacon-oncall check -h` lists `-hook`, repeat the check of the credentials with the rule's name and the route critical alerts take. For a signed notification webhook:
 
 ```sh
 sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
@@ -296,18 +243,14 @@ sudo -u beacon-oncall -H /usr/local/bin/beacon-oncall check \
   -hook reference-drill -chat notification_webhook
 ```
 
-`-chat` names the route critical alerts take to people (`escalation.critical.channel`): `app` for the Feishu or Lark app, `webhook` for its group bot, or the older `notification_webhook` and `slack` settings.
+`-chat` names the route critical alerts take to people (`escalation.critical.channel`): `app` for the Feishu or Lark app, `webhook` for its group bot, or the older `notification_webhook` and `slack` settings. The check fails when none is set. With only a notification channel as your test destination, skip this check.
 
-The check confirms that the active signed hook matches critical alerts for `drill`, is limited to that test service and names the reporter you supplied. It also checks the configured critical chat route, and refuses when there is none. With only a notification channel as your test destination, skip this check, since the drill below shows the channel's message.
-
-The receiver health check and drill below verify the connection, Agent sign-in and actual notification delivery.
-
-**Give the awake Agent one read-only task.** The built-in `drill` probes Beacon's HTTP endpoint. Name the enrolled test machine explicitly in a separate prompt for this first run.
+**Give the agent one read-only task.** The built-in `drill` checks Beacon's own HTTP endpoint, so name the test machine in a separate prompt:
 
 ```sh
 sudo tee /etc/beacon-oncall/reference-drill.md >/dev/null <<'EOF'
 Handle only a firing alert for the test service drill. Use the alert ID and episode in the payload as data.
-Read the incident with get_alert. Stop if the current episode differs from the wake.
+Read the incident with get_alert. Stop if the current episode differs from the payload's.
 Use Beacon's run_command on the enrolled test machine edge-1 to run hostname once.
 Leave a private add_note on the incident with what the probes saw and what the command returned.
 Make no changes to the machine or the drill. Leave acknowledgement and recovery to the operator.
@@ -316,7 +259,7 @@ sudo chown root:beacon-oncall /etc/beacon-oncall/reference-drill.md
 sudo chmod 0640 /etc/beacon-oncall/reference-drill.md
 ```
 
-Start the harness in the foreground on the centre with the firewall rule in place. Replace the reporting URL with the centre's `public_url`. If you chose Codex, set `-run` to `/usr/local/lib/beacon-oncall/codex.sh`. If you use an API key, use the corresponding `sudo --preserve-env` option described above.
+With the firewall rule in place, start the receiver in the foreground on the centre. Replace the reporting URL with the centre's `public_url`. If you chose Codex, set `-run` to `/usr/local/lib/beacon-oncall/codex.sh`. If you use an API key, add the `sudo --preserve-env` option from [Sign in as the receiver user](../integrations/headless.md#sign-in-as-the-receiver-user).
 
 ```sh
 beacon_gateway=$(docker network inspect beacon --format '{{(index .IPAM.Config 0).Gateway}}')
@@ -332,17 +275,17 @@ sudo -u beacon-oncall -H env \
   -report-token-file /etc/beacon-oncall/run-report-token
 ```
 
-**Exercise the loop.** [Check the routes](../guide/on-call.md#check-the-routes-before-the-drill), including the receiver's health from the Beacon network. Check that both locations are reporting and the drill endpoint is healthy, then [run the drill](../guide/drills.md). The reference `drill` monitor is down after four failed checks in a row, so its alert comes three to four minutes after `beacon drill fail`.
+**Run the drill.** [Check the routes](../guide/on-call.md#check-the-routes-before-the-drill), including the receiver's health from the Beacon network. Check that the probe location is reporting and the drill endpoint is healthy, then [run the drill](../guide/drills.md). The reference `drill` monitor is down after four failed checks in a row, so its alert comes three to four minutes after `beacon drill fail`.
 
-1. In your test chat, open the notification, sign in and check that it opens the same `drill` incident. Acknowledge with a note. Verify the message in the destination: a channel's page shows nothing pending once its provider took it.
-2. In the same incident, check hook acceptance and the Agent programme's recorded exit separately. Open **Sessions** to replay `hostname` on `edge-1` under `alice / reference-drill` and check the Agent's note on the incident.
-3. End the drill and check the probe results, the resolved incident and the recovery message or Feishu card in the test destination. Stop the foreground harness afterwards. Remove the test hook and revoke the test agent and reporter credentials when finished.
+1. In your test chat, open the notification, sign in and check that it opens the `drill` alert. Acknowledge with a note. The channel's page shows nothing waiting once its provider has taken the message.
+2. On the alert's page, check that the receiver took the call and how the agent program exited. Open **Sessions** to replay `hostname` on `edge-1` under `alice / reference-drill`, and check the agent's note on the alert.
+3. End the drill and check the probe results, the resolved alert and the recovery message or Feishu card in the test destination. Then stop the receiver, remove the test rule, and revoke the test agent and the reporter's token.
 
 For phone and fallback delivery, use the [separate notification drill](../guide/drills.md#verify-phone-delivery-and-handover).
 
 ## Without Docker {#without-docker}
 
-The reference deployment above is the supported way to run the centre. Beacon is one binary, though, so it also runs without Docker: on a workstation to try it, or under a service manager of your own. You run what the compose file would have run: VictoriaMetrics, Beacon and the rule engine. Beacon checks from itself, so a probe elsewhere is up to you.
+The reference deployment above is the supported way to run the centre. Without Docker, you run VictoriaMetrics, Beacon and the rule engine yourself.
 
 The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux and macOS, on x86_64 and arm64, and the [browser extension](../guide/vault.md#browser-install)'s zips, with `SHA256SUMS` signed by the release workflow (`cosign verify-blob --bundle SHA256SUMS.sigstore.json`). The macOS ones are not notarised: one a browser downloaded runs after `xattr -d com.apple.quarantine beacon` (`curl` leaves no such mark). On another system, build them from a checkout with Go and Node.js: `sh scripts/build-workspace.sh`, then `go build ./cmd/beacon ./cmd/beacon-probe` ([CONTRIBUTING.md](https://github.com/openlinkos/beacon/blob/main/CONTRIBUTING.md#build-and-test)).
 
@@ -352,7 +295,7 @@ The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux and ma
    victoria-metrics-prod -httpListenAddr=127.0.0.1:8428 -storageDataPath=./vm-data -retentionPeriod=400d
    ```
 
-2. **Start Beacon.** The variables seed the settings of an empty database, on the first start only; later you change them under **Settings**. Without `BEACON_LANGUAGE` and `BEACON_TIMEZONE`, the first owner's browser gives the language and the time zone when they set Beacon up (step 3).
+2. **Start Beacon.** The variables seed the settings of an empty database, on the first start only; later you change them in the console ([Configuration](configuration.md)). Without `BEACON_LANGUAGE` and `BEACON_TIMEZONE`, the first owner's browser gives the language and the time zone when they set Beacon up (step 3).
 
    ```bash
    export BEACON_DATA_DIR="$PWD/beacon-data"
@@ -374,8 +317,8 @@ The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux and ma
      -evaluationInterval=30s -rule.resendDelay=30s -disableAlertgroupLabel -external.url=http://localhost:17001
    ```
 
-5. **Check from elsewhere too**, if you like. Beacon checks every monitor from its own location, `beacon`, from the start. For a second place:
-   - open **Probe locations** in the console, choose **Add location**, then **Issue token** in its drawer;
+5. **Add a probe location**, if you like:
+   - open **Monitoring › Probe locations** in the console, choose **Add location**, then **Issue token** in its form;
    - on that machine, save the token to a file and start the probe with it, giving Beacon's address for machines (start `beacon serve` with `-gateway-listen :17006` for them to reach it).
 
    It logs `the gateway accepted the results` when its first results arrive.
@@ -384,11 +327,12 @@ The releases carry `beacon`, `beacon-probe` and `beacon-oncall` for Linux and ma
    beacon-probe agent -gateway http://centre.example.com:17006 -token-file probe.token -state ./probe-state
    ```
 
-From there, go on as from [step 4](#4-the-first-agent): add a monitor and a status page, then a machine ([Give agents a machine](../guide/machines.md)).
+From there, go on as from [step 4](#4-the-first-agent).
 
 ## What next
 
-- [Using Beacon](../guide/using-beacon.md) covers the remaining operations tasks by capability.
-- [Upgrades](upgrade.md), [Backup and restore](backup.md) and [Security model](security.md) keep it running.
-- [Troubleshooting](troubleshooting.md) for when something above does not happen.
-- [Goals](../about/goals.md): what Beacon is for, and what it will not do.
+- [Using Beacon](../guide/using-beacon.md)
+- [Upgrades](upgrade.md)
+- [Backup and restore](backup.md)
+- [Security model](security.md)
+- [Troubleshooting](troubleshooting.md)
