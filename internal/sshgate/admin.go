@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -23,6 +25,9 @@ var ErrNoRule = errors.New("no such rule")
 
 // ErrNoGroup is a machine group that does not exist.
 var ErrNoGroup = errors.New("no such machine group")
+
+// ErrGroupChanged refuses a save of a machine group made from an earlier version of it.
+var ErrGroupChanged = errors.New("the group changed since it was read; read it again")
 
 // mayRule reports whether who may change access rules.
 func (g *Gate) mayRule(who Actor) error {
@@ -300,6 +305,12 @@ func (g *Gate) groupView(id string) (MachineGroupView, error) {
 
 // SaveMachineGroup adds a group (no ID) or renames, moves or notes one.
 func (g *Gate) SaveMachineGroup(ctx context.Context, who Actor, gr store.MachineGroup) (MachineGroupView, error) {
+	return g.SaveMachineGroupAtVersion(ctx, who, gr, nil)
+}
+
+// SaveMachineGroupAtVersion is SaveMachineGroup for whoever read the group at ifVersion
+// (store.CheckVersion).
+func (g *Gate) SaveMachineGroupAtVersion(ctx context.Context, who Actor, gr store.MachineGroup, ifVersion *int64) (MachineGroupView, error) {
 	if g == nil {
 		return MachineGroupView{}, ErrDisabled
 	}
@@ -307,7 +318,10 @@ func (g *Gate) SaveMachineGroup(ctx context.Context, who Actor, gr store.Machine
 		return MachineGroupView{}, err
 	}
 	adding := gr.ID == ""
-	saved, err := g.d.Store.SaveMachineGroup(gr, who.Name, who.Via)
+	saved, err := g.d.Store.SaveMachineGroupAtVersion(gr, ifVersion, who.Name, who.Via)
+	if errors.Is(err, store.ErrConflict) {
+		return MachineGroupView{}, ErrGroupChanged
+	}
 	if err != nil {
 		return MachineGroupView{}, storeError(err, ErrNoGroup)
 	}
@@ -383,30 +397,217 @@ func compact(s []string) []string {
 
 // ---- records of commands and transfers, as a principal may see them
 
-// recordFilter narrows f to what p may see: an owner everything; anyone else the records of the machines
-// enrolled now that it covers, and of the clusters it covers (store.ClusterTarget). The list is never
-// nil for anyone but an owner, so that covering nothing sees nothing.
-func (g *Gate) recordFilter(p store.Principal, f store.RecordFilter) (store.RecordFilter, []string, bool) {
-	machines, ok := g.d.Store.RecordScope(p)
-	return f, machines, ok
-}
-
-// CommandRecords lists the command records p may see, newest first, and how many match.
+// CommandRecords lists the command records p may see, newest first by the time they started, and how many
+// match. Each says what is there of its session: whether it is open, has ended or is gone, and whether it
+// has a recording to play.
 func (g *Gate) CommandRecords(p store.Principal, f store.RecordFilter) ([]store.CommandRecord, int, error) {
-	f, machines, ok := g.recordFilter(p, f)
+	scope, ok := g.d.Store.RecordScope(p)
 	if !ok {
 		return []store.CommandRecord{}, 0, nil
 	}
-	return g.d.Store.CommandRecordsOn(f, machines)
+	out, total, err := g.d.Store.CommandRecordsOn(f, scope)
+	g.ofSessions(out)
+	return out, total, err
 }
 
-// TransferRecords lists the file transfers p may see, newest first, and how many match.
+// RunningCommands lists the commands that run now in the open sessions, as CommandRecords lists those with
+// a record: the ones p may see and f selects, newest first.
+func (g *Gate) RunningCommands(p store.Principal, f store.RecordFilter) []store.CommandRecord {
+	out := []store.CommandRecord{}
+	scope, ok := g.d.Store.RecordScope(p)
+	if !ok {
+		return out
+	}
+	for _, c := range g.runningCommands() {
+		if scope.Holds(c.Machine, c.Time) && f.Running(c) {
+			c.Seq, c.Running, c.SessionState, c.RecordingAvailable = 0, true, store.SessionLive, new(false)
+			out = append(out, c)
+		}
+	}
+	slices.SortStableFunc(out, func(a, b store.CommandRecord) int { return b.Time.Compare(a.Time) })
+	return out
+}
+
+// CommandList is a page of the command records, how many match in all, and, on the first page, the
+// commands that run now (not nil there, however few).
+type CommandList struct {
+	Commands []store.CommandRecord `json:"commands"`
+	Total    int                   `json:"total"`
+	Running  []store.CommandRecord `json:"running,omitzero"`
+}
+
+// Commands lists the command records p may see and f selects, with those that run now on the first page:
+// what the API and MCP answer.
+func (g *Gate) Commands(p store.Principal, f store.RecordFilter) (CommandList, error) {
+	if g == nil {
+		return CommandList{}, ErrDisabled
+	}
+	var running []store.CommandRecord
+	if f.Offset == 0 { // read first: one that ends meanwhile is in both, and left out below, rather than in neither
+		running = g.RunningCommands(p, f)
+	}
+	out, total, err := g.CommandRecords(p, f)
+	if err != nil {
+		return CommandList{}, err
+	}
+	running = slices.DeleteFunc(running, func(c store.CommandRecord) bool {
+		return slices.ContainsFunc(out, func(r store.CommandRecord) bool {
+			return r.Session == c.Session && math.Abs(r.Offset-c.Offset) < 0.002
+		})
+	})
+	return CommandList{Commands: out, Total: total, Running: running}, nil
+}
+
+// ofSessions says of each record what is there of its session, from one read of the sessions they name.
+func (g *Gate) ofSessions(cs []store.CommandRecord) {
+	ids := make([]string, len(cs))
+	for i, c := range cs {
+		ids[i] = c.Session
+	}
+	of := g.d.Store.SessionsOf(ids)
+	for i := range cs {
+		r, there := of[cs[i].Session]
+		cs[i].SessionState = g.sessionState(r, there)
+		cs[i].RecordingAvailable = new(there && replays(r))
+	}
+}
+
+// sessionState is live, ended or gone, for session r, if it is there.
+func (g *Gate) sessionState(r store.SessionRecord, there bool) string {
+	switch {
+	case !there:
+		return store.SessionGone
+	case g.Live(r.ID):
+		return store.SessionLive
+	}
+	return store.SessionEnded
+}
+
+// CommandsApart are the kinds of command record a list of what people and agents ran leaves out unless
+// it is asked for them: a job's commands, which are in the run history, and Beacon's own.
+var CommandsApart = []string{"job", store.KindBeacon}
+
+// CommandTallies counts the command records p may see from start to end, the kinds in exclude left out, by
+// slots of width, who ran them and on what machine.
+func (g *Gate) CommandTallies(ctx context.Context, p store.Principal, exclude []string, start, end time.Time, width time.Duration) ([]events.Tally, error) {
+	if g == nil {
+		return nil, ErrDisabled
+	}
+	scope, ok := g.d.Store.RecordScope(p)
+	if !ok {
+		return nil, nil
+	}
+	return g.d.Store.CommandTallies(ctx, scope, exclude, start, end, width)
+}
+
+// TransferRecords lists the file transfers p may see, newest first, and how many match, each with what is
+// there of its session.
 func (g *Gate) TransferRecords(p store.Principal, f store.RecordFilter) ([]store.TransferRecord, int, error) {
-	f, machines, ok := g.recordFilter(p, f)
+	scope, ok := g.d.Store.RecordScope(p)
 	if !ok {
 		return []store.TransferRecord{}, 0, nil
 	}
-	return g.d.Store.TransferRecordsOn(f, machines)
+	out, total, err := g.d.Store.TransferRecordsOn(f, scope)
+	if err != nil {
+		return nil, 0, err
+	}
+	ids := make([]string, len(out))
+	for i, t := range out {
+		ids[i] = t.Session
+	}
+	of := g.d.Store.SessionsOf(ids)
+	for i := range out {
+		r, there := of[out[i].Session]
+		out[i].SessionState = g.sessionState(r, there)
+	}
+	return out, total, nil
+}
+
+// TransferTallies counts the file transfers p may see from start to end, by slots of width, who made them
+// and on what machine.
+func (g *Gate) TransferTallies(ctx context.Context, p store.Principal, start, end time.Time, width time.Duration) ([]events.Tally, error) {
+	if g == nil {
+		return nil, ErrDisabled
+	}
+	scope, ok := g.d.Store.RecordScope(p)
+	if !ok {
+		return nil, nil
+	}
+	return g.d.Store.TransferTallies(ctx, scope, start, end, width)
+}
+
+// JobsStartedFor gives each the runs of jobs p may see that were created from from until to, as Jobs
+// lists them, the newest first and without what their machines printed, until it returns false: for
+// counting them, without a list.
+func (g *Gate) JobsStartedFor(p store.Principal, from, to time.Time, each func(store.Job) bool) error {
+	if g == nil {
+		return ErrDisabled
+	}
+	access := g.d.Store.SessionAccess(p)
+	g.d.Store.JobsBack(from, to, func(j store.Job) bool {
+		if rj := g.jobs.get(j.ID); rj != nil {
+			j = g.jobView(rj)
+		}
+		return !g.seesJob(p, access, j) || each(j)
+	})
+	return nil
+}
+
+// seesJob is what mayJob answers, for many jobs: it reads no more sessions than it takes.
+func (g *Gate) seesJob(p store.Principal, access store.SessionAccess, j store.Job) bool {
+	if p.Key() == j.Principal {
+		return true
+	}
+	return access.Details() && slices.ContainsFunc(j.Results, func(r store.JobResult) bool {
+		if p.IsEvery() || !p.Covers(r.Machine) {
+			return p.IsEvery()
+		}
+		return access.Visible(g.jobSession(j, r))
+	})
+}
+
+// jobSession is the session of a job on one of its machines, or, when it is not kept any more or never
+// began, one as old as the job: it says of no enrolment that it is the machine's current one.
+func (g *Gate) jobSession(j store.Job, r store.JobResult) store.SessionRecord {
+	if rec, ok := g.d.Store.Session(r.Session); ok {
+		return rec
+	}
+	return store.SessionRecord{Machine: r.Machine, Started: j.Created}
+}
+
+// MayReadJobs says of each entry of the operation log about a job (job_*) whether p may read its detail,
+// which tells what was run: as they read the job (Job) or the saved job (Schedule). What a saved job
+// removed since ran, whoever oversees them reads; what a job no longer kept ran, whoever reads the
+// sessions of every machine.
+func (g *Gate) MayReadJobs(p store.Principal, entries []store.AuditEntry) []bool {
+	out := make([]bool, len(entries))
+	if g == nil {
+		return out
+	}
+	access, known := g.d.Store.SessionAccess(p), map[string]bool{}
+	for i, e := range entries {
+		may, ok := known[e.Target]
+		if !ok {
+			if id, saved := strings.CutPrefix(e.Target, "schedule:"); saved {
+				s, kept := g.d.Store.JobSchedule(id)
+				may = mayOversee(p) || kept && maySee(Actor{Key: p.Key()}, p, s)
+			} else if j, kept := g.d.Store.Job(e.Target); kept {
+				may = g.seesJob(p, access, j)
+			} else {
+				may = access.Details() && !p.MachinesLimited()
+			}
+			known[e.Target] = may
+		}
+		out[i] = may
+	}
+	return out
+}
+
+// JobFailed reports whether a machine failed, timed out or was refused in a job's run.
+func JobFailed(j store.Job) bool {
+	return slices.ContainsFunc(j.Results, func(r store.JobResult) bool {
+		return r.State == "failed" || r.State == "timed_out" || r.State == "refused"
+	})
 }
 
 // maxSessionCommands is how many command records a session's list of commands reads, the newest.
@@ -422,8 +623,7 @@ func (g *Gate) SessionCommands(ctx context.Context, p store.Principal, id string
 		return nil, err
 	}
 	t := g.transcript(ctx, r, "")
-	recs, _, _ := g.d.Store.CommandRecordsOn(store.RecordFilter{Machine: r.Machine, From: r.Started, Limit: maxSessionCommands, To: endOr(r.Ended)}, nil)
-	recs = slices.DeleteFunc(recs, func(c store.CommandRecord) bool { return c.Session != id })
+	recs, _, _ := g.d.Store.CommandRecordsOn(store.RecordFilter{Session: id, Limit: maxSessionCommands}, nil)
 	slices.Reverse(recs) // oldest first, as the commands are
 	out := []Command{}
 	switch {
@@ -435,21 +635,21 @@ func (g *Gate) SessionCommands(ctx context.Context, p store.Principal, id string
 			c.Output = ""
 			out = append(out, c)
 		}
-	case (r.Kind == "exec" || r.Kind == KindKubeExec) && r.Command != "":
+	case (r.Kind == "exec" || r.Kind == KindKubeExec && (!terminal(r) || len(recs) == 0)) && r.Command != "":
 		c := Command{Command: r.Command, Exit: r.Exit, Started: r.Started, Risk: r.Risk}
 		if !r.Ended.IsZero() {
 			c.Ms = r.Ended.Sub(r.Started).Milliseconds()
 		}
 		out = append(out, c)
 	}
-	// A shell without the integration: the lines typed, as recorded. A forward: the statements sent through
-	// it to a database.
-	if len(out) == 0 && (r.Kind == "shell" || r.Kind == "forward") {
+	// A terminal still open, or one whose transcript has no lines: the lines entered so far, as recorded. A
+	// forward, and an open connection to a database: the statements sent through it.
+	if len(out) == 0 {
 		for _, c := range recs {
 			if r.Kind == "forward" && c.Kind != store.KindSQL {
 				continue
 			}
-			cmd := Command{Command: c.Command, Exit: c.Exit, Started: c.Time, Offset: c.Offset, Risk: c.Risk, Record: c.Seq}
+			cmd := Command{Command: c.Command, Within: c.Within, Exit: c.Exit, Started: c.Time, Ms: c.Ms, Offset: c.Offset, Risk: c.Risk, Record: c.Seq}
 			if c.Principal != r.Principal { // typed by someone who joined it through a share
 				cmd.By = c.Actor
 			}
@@ -462,17 +662,28 @@ func (g *Gate) SessionCommands(ctx context.Context, p store.Principal, id string
 		slices.SortStableFunc(out, func(a, b Command) int { return a.Started.Compare(b.Started) })
 		return out, nil
 	}
-	// the transcript's commands and the records were written of the same commands, in the same order
+	nameRecords(out, recs)
+	return out, nil
+}
+
+// nameRecords gives each of a transcript's commands the record written of it: the one that starts where
+// it does, with its text or with another (records kept a command's text on one line once), and then, for
+// commands without a place in the recording, the first left with its text.
+func nameRecords(cs []Command, recs []store.CommandRecord) {
+	at := func(c Command, r store.CommandRecord) bool { return math.Abs(c.Offset-r.Offset) < 0.002 }
+	text := func(c Command, r store.CommandRecord) bool { return commandText(c.Command) == r.Command }
 	used := make([]bool, len(recs))
-	for i := range out {
-		for j, c := range recs {
-			if !used[j] && c.Command == short(out[i].Command, 4000) {
-				out[i].Record, used[j] = c.Seq, true
-				break
+	for _, same := range []func(Command, store.CommandRecord) bool{
+		func(c Command, r store.CommandRecord) bool { return at(c, r) && text(c, r) }, at, text,
+	} {
+		for i := range cs {
+			for j := 0; j < len(recs) && cs[i].Record == 0; j++ {
+				if !used[j] && same(cs[i], recs[j]) {
+					cs[i].Record, used[j] = recs[j].Seq, true
+				}
 			}
 		}
 	}
-	return out, nil
 }
 
 // SessionTransfers lists a session's file transfers as p may see them.

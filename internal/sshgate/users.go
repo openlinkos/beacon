@@ -10,7 +10,8 @@ import (
 )
 
 // Account discovery, as JumpServer's: the users that exist on a machine, read through the channel as a
-// command any person could type, in a session recorded like any other, so that a person can choose
+// command any person could type, in a session recorded like any other, its command record of the kind
+// beacon since Beacon, not the person, gave the command (store.KindBeacon), so that a person can choose
 // which become the machine's accounts. Beacon reads; it changes nothing on the machine, and an account
 // added needs no secret: Beacon signs in with its certificates and the machine's own sshd decides.
 
@@ -55,7 +56,7 @@ func (g *Gate) MachineUsers(ctx context.Context, who Actor, machine string) (Mac
 	if m, ok := g.d.Store.Machine(machine); ok && m.Telnet() {
 		return MachineUsers{}, fmt.Errorf("%w: %s is a Telnet device: Beacon reads no users there", ErrTelnet, m.Name)
 	}
-	t, _, err := g.runCommand(ctx, who, machine, RunInput{Command: usersCommand, Timeout: 30}, run{})
+	t, _, err := g.runCommand(ctx, who, machine, RunInput{Command: usersCommand, Timeout: 30}, run{beacon: true})
 	if err != nil {
 		return MachineUsers{}, err
 	}

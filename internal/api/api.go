@@ -72,6 +72,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerVault(mux)
 	mux.Handle("GET /api/v1/alerts", s.withPrincipal("status:read", s.listAlerts))
 	mux.Handle("GET /api/v1/alerts/{id}", s.withPrincipal("status:read", s.getAlert))
+	mux.Handle("GET /api/v1/alerts/{id}/notifications", s.with("status:read", s.alertNotifications))
+	mux.Handle("POST /api/v1/alerts/bulk", s.with("alerts:write", s.bulkAlerts))
 	mux.Handle("POST /api/v1/alerts/{id}/silence", s.with("alerts:write", s.silenceAlert))
 	mux.Handle("POST /api/v1/alerts/{id}/ack", s.with("alerts:write", s.ackAlert))
 	mux.Handle("POST /api/v1/alerts/{id}/notes", s.with("alerts:write", s.addNote))
@@ -84,6 +86,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 
 	s.registerBastion(mux)       // bastion.go: machines, rules, sessions, records, jobs, the pause switch
 	s.registerConnectTokens(mux) // connect_tokens.go: people's own SSH clients with a connection token
+	s.registerOverview(mux)      // overview.go: the console's overview
 	s.registerTimeline(mux)      // timeline.go: what happened, a command's output, a file's diff, the incident bundle
 	s.registerKube(mux)          // kubernetes.go: clusters, their check and kubeconfigs
 	s.registerDatabases(mux)     // databases.go: databases Beacon keeps the logins of, and SQL on them
@@ -100,12 +103,13 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerShareLinks(mux)
 	mux.Handle("POST /api/v1/probe-now", s.with("alerts:write", s.probeNow))
 	s.registerStatus(mux)
+	s.registerHealing(mux)
 }
 
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.
 var Routes = []string{
-	"GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "POST /api/v1/alerts/{id}/ack",
-	"GET /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
+	"GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "GET /api/v1/alerts/{id}/notifications", "POST /api/v1/alerts/{id}/ack",
+	"POST /api/v1/alerts/bulk", "GET /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
 	"POST /api/v1/alerts/{id}/silence", "POST /api/v1/alerts/{id}/notes", "GET /api/v1/changes",
 	"PUT /api/v1/alerts/{id}/agent-runs/{delivery}", "GET /api/v1/agent-hooks/{name}/first-drill",
 	"POST /api/v1/probe-now",
@@ -140,15 +144,24 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 // the scopes in "a|b"; h is given who it is, as the audit log names it.
 func (s *Server) with(scope string, h handler) http.Handler {
 	return s.withPrincipal(scope, func(w http.ResponseWriter, r *http.Request, p store.Principal) {
-		who := bridge.ActorOf(p, viaOf(r))
-		run, reason, err := RunOf(r.Header)
+		who, err := s.actor(r, p)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 			return
 		}
-		who.Run, who.Reason = run, reason
 		h(w, r, who)
 	})
+}
+
+// actor is p as it acts with this request: what it came through, its agent run and reason, its address.
+func (s *Server) actor(r *http.Request, p store.Principal) (bridge.Actor, error) {
+	who := bridge.ActorOf(p, viaOf(r))
+	run, reason, err := RunOf(r.Header)
+	if err != nil {
+		return bridge.Actor{}, err
+	}
+	who.Run, who.Reason, who.Address = run, reason, s.clientAddress(r)
+	return who, nil
 }
 
 // RunOf reads the agent run a request says it acts for (X-Beacon-Run: ALERT/DELIVERY, or one id of its
@@ -223,6 +236,16 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// goodVersion checks the if_version of a change, if it gives one; it answers a bad one itself. 0 is the
+// version of a record that has not been saved since it has versions.
+func goodVersion(w http.ResponseWriter, ifVersion *int64) bool {
+	if ifVersion != nil && *ifVersion < 0 {
+		writeError(w, http.StatusBadRequest, "bad_input", "if_version must be non-negative")
+		return false
+	}
+	return true
+}
+
 // opError maps bridge errors to HTTP answers.
 func (s *Server) opError(w http.ResponseWriter, err error) {
 	switch {
@@ -277,56 +300,80 @@ func (s *Server) expireSilence(w http.ResponseWriter, r *http.Request, who bridg
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// audit reads the audit log: actor, action, target (the object touched), from and to (RFC 3339), limit
-// (1 to 1000, 100 by default) and offset; newest first, with the total that match. As CSV, the entries
-// those filters select, up to an export's cap.
+// audit reads the audit log: actor, action, exclude (actions to leave out), target (the object touched),
+// from and to (RFC 3339), limit (1 to 1000, 100 by default) and offset; newest first, with the total that
+// match. As CSV, the entries those filters select, up to an export's cap.
 func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	q := r.URL.Query()
 	asCSV, ok := wantsCSV(w, r)
 	if !ok {
 		return
 	}
-	f := store.AuditFilter{Limit: 100, Actor: q.Get("actor"), Action: q.Get("action"), Target: q.Get("target")}
+	f := store.AuditFilter{Limit: 100, Actor: q.Get("actor"), Action: q.Get("action"), Target: q.Get("target"), Person: q.Get("person"), Text: strings.TrimSpace(q.Get("q"))}
+	if !excludeParam(w, q, &f.Exclude) {
+		return
+	}
 	if asCSV {
 		if !exportParams(w, q, &f.Limit, &f.Offset) || !timeParams(w, q, &f.From, &f.To) {
 			return
 		}
-		s.exportAudit(w, p, f)
+		s.exportAudit(w, r, p, f)
 		return
 	}
 	if !pageParams(w, q, &f.Limit, &f.Offset) || !timeParams(w, q, &f.From, &f.To) {
 		return
 	}
-	entries, total, err := s.Bridge.AuditQuery(f)
+	names, err := s.auditNames(r.Context(), p, &f)
+	var search *bridge.AuditSearch
+	if err == nil {
+		search, err = s.Bridge.SearchAudit(p, f)
+	}
+	var entries []store.AuditEntry
+	total := 0
+	if err == nil {
+		entries, total, err = search.Page(f.Offset, f.Limit)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "audit.unavailable", "the audit log cannot be read")
 		return
 	}
 	s.Bridge.FilterSessionAudit(p, entries)
+	names.fill(entries)
 	if entries == nil {
 		entries = []store.AuditEntry{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"entries": entries, "total": total})
+	out := map[string]any{"entries": entries, "total": total}
+	if search.Cut {
+		out["truncated"] = true
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // exportAudit answers with the audit entries f selects as CSV, as p may read them.
-func (s *Server) exportAudit(w http.ResponseWriter, p store.Principal, f store.AuditFilter) {
+func (s *Server) exportAudit(w http.ResponseWriter, r *http.Request, p store.Principal, f store.AuditFilter) {
 	start := f.Offset
 	if f.To.IsZero() { // what comes in while the export reads its pages does not move them
 		f.To = time.Now()
 	}
-	entries, total, err := exportPages(start, f.Limit, func(offset, n int) ([]store.AuditEntry, int, error) {
-		f.Offset, f.Limit = offset, n
-		return s.Bridge.AuditQuery(f)
-	})
+	names, err := s.auditNames(r.Context(), p, &f)
+	var search *bridge.AuditSearch
+	if err == nil {
+		search, err = s.Bridge.SearchAudit(p, f)
+	}
+	var entries []store.AuditEntry
+	total := 0
+	if err == nil {
+		entries, total, err = exportPages(start, f.Limit, search.Page)
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "audit.unavailable", "the audit log cannot be read")
 		return
 	}
 	s.Bridge.FilterSessionAudit(p, entries)
+	names.fill(entries)
 	rows := make([][]string, 0, len(entries))
 	for _, e := range entries {
-		rows = append(rows, []string{csvTime(e.Time), e.Actor, e.Via, e.Action, e.Target, e.Detail})
+		rows = append(rows, []string{csvTime(e.Time), e.Actor, e.Via, e.Action, e.Target, e.Detail, e.TargetName})
 	}
-	writeCSV(w, "audit", []string{"time", "actor", "via", "action", "target", "detail"}, rows, total, start+len(entries) < total)
+	writeCSV(w, "audit", []string{"time", "actor", "via", "action", "target", "detail", "target_name"}, rows, total, search.Cut || start+len(entries) < total)
 }

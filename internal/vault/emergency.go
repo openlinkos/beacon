@@ -654,7 +654,8 @@ func (s *Service) TakeOver(ctx context.Context, p store.Principal, via, id strin
 					ended++
 				}
 			}
-			st.record(w.event(via, "vault.item.takeover", it.ID, "from "+r.Grantor+"'s vault to "+dest))
+			from := "from " + r.Grantor + "'s vault to "
+			st.record(w.itemEvent(via, "vault.item.takeover", &next, from+dest, from+dest))
 		}
 		next := *r
 		next.TakenOver, next.TakenOverItems, next.Updated = st.now, len(moved), st.now
@@ -662,11 +663,14 @@ func (s *Service) TakeOver(ctx context.Context, p store.Principal, via, id strin
 		if err := st.saveEmergency(&next); err != nil {
 			return err
 		}
+		if in.CollectionID != "" {
+			dest = "a collection" // which one, each item's own entry says, to whoever sees it
+		}
 		detail := itoa(len(moved)) + " items of " + r.Grantor + "'s vault to " + dest
 		if ended > 0 {
 			detail += "; " + itoa(ended) + " agents' grants on them ended"
 		}
-		st.record(w.event(via, "vault.emergency.takeover", r.ID, detail))
+		st.record(marked(w.event(via, "vault.emergency.takeover", r.ID, detail), store.VaultOpen))
 		st.tell(i18n.T(st.lang, "%s took over %d items of the vault of %s through emergency access via %s", w.name(), len(moved), r.Grantor, via))
 		out.Items = len(moved)
 		return nil

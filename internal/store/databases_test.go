@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/secrets"
@@ -229,7 +230,7 @@ func TestDatabaseRules(t *testing.T) {
 	}
 
 	// sessions and records: whoever covers the database sees them
-	rec := SessionRecord{ID: "20261206-120000-abcdef", Agent: "carol", Principal: "user:carol", Via: "ssh", Machine: DatabaseTarget("orders"), Kind: "database", Account: "ro"}
+	rec := SessionRecord{ID: "20261206-120000-abcdef", Started: orders.Added.Add(time.Minute), Agent: "carol", Principal: "user:carol", Via: "ssh", Machine: DatabaseTarget("orders"), Kind: "database", Account: "ro"}
 	if !s.SessionAccess(carol).Visible(rec) {
 		t.Fatal("carol does not see her session on orders")
 	}
@@ -238,7 +239,10 @@ func TestDatabaseRules(t *testing.T) {
 	if s.SessionAccess(dave).Visible(rec) {
 		t.Fatal("dave sees a session on a database no rule gives him")
 	}
-	if scope, ok := s.RecordScope(carol); !ok || !slices.Contains(scope, DatabaseTarget("orders")) {
+	if scope, ok := s.RecordScope(dave); !ok || scope == nil || len(scope.Machines) != 0 {
+		t.Fatalf("dave's records, whom no rule gives anything: %#v, where nil is every record", scope)
+	}
+	if scope, ok := s.RecordScope(carol); !ok || !slices.Contains(scope.Machines, DatabaseTarget("orders")) {
 		t.Fatalf("carol's records: %v", scope)
 	}
 	b, _ := json.Marshal(s.AccessRules())

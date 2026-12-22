@@ -41,6 +41,7 @@ type UserView struct {
 	Email         string   `json:"email,omitempty"`
 	EmailVerified bool     `json:"email_verified"`
 	Agents        []string `json:"agents,omitempty"`
+	Version       int64    `json:"version"`
 	// The person's own machine access: every machine for an owner; all machines, as their access rules
 	// give them, for anyone else.
 	MachineAccessView
@@ -110,6 +111,7 @@ type AgentView struct {
 	Client    string           `json:"client,omitempty"`
 	Created   time.Time        `json:"created"`
 	CreatedBy string           `json:"created_by,omitempty"`
+	Version   int64            `json:"version"`
 }
 
 // Snippet is a ready-made way to connect an agent: a command or a configuration block.
@@ -151,6 +153,8 @@ type UserChange struct {
 	// Email gives the person an email address ("" removes it), unconfirmed until they open the link
 	// sent there (SetEmail).
 	Email *string `json:"email,omitempty"`
+	// IfVersion is the version the account was read at (store.CheckVersion).
+	IfVersion *int64 `json:"if_version,omitempty"`
 }
 
 // roleName is how the chat names a role.
@@ -159,7 +163,7 @@ func (b *Bridge) roleName(role string) string {
 	case "viewer":
 		return b.t("Viewer")
 	case "oncall":
-		return b.t("On call")
+		return b.t("User")
 	case "operator":
 		return b.t("Operator")
 	case "owner":
@@ -174,7 +178,7 @@ func (b *Bridge) presetName(preset string) string {
 	case "readonly":
 		return b.t("Read only")
 	case "oncall":
-		return b.t("On call")
+		return b.t("User")
 	case "operator":
 		return b.t("Operator")
 	case store.PresetCustom:
@@ -348,10 +352,16 @@ func linkView(l store.AccountLink, u string) LinkView {
 		Email: l.Email}
 }
 
+// userView is an account as people see it, with the machines its access rules give it now (none while it is
+// disabled), not the most its role would let them give.
 func (b *Bridge) userView(a store.Account) UserView {
+	access := store.NamedAccess()
+	if p, ok := b.d.Store.AccountPrincipal(a.Username); ok {
+		access = p.MachineAccess
+	}
 	v := UserView{Username: a.Username, DisplayName: a.DisplayName, Role: a.Role, FeishuOpenID: a.FeishuOpenID, Created: a.Created,
-		CreatedBy: a.CreatedBy, LastSignIn: a.LastSignIn, Disabled: a.Disabled, TwoFactor: a.HasSecondFactor(), MachineAccessView: AccessView(a.MachineAccess().Live(b.now())),
-		Email: a.Email, EmailVerified: mail.Confirmed(a)}
+		CreatedBy: a.CreatedBy, LastSignIn: a.LastSignIn, Disabled: a.Disabled, TwoFactor: a.HasSecondFactor(), MachineAccessView: AccessView(access.Live(b.now())),
+		Email: a.Email, EmailVerified: mail.Confirmed(a), Version: a.Version}
 	for _, ag := range b.d.Store.Agents(a.Username) {
 		v.Agents = append(v.Agents, ag.Name)
 	}
@@ -467,6 +477,9 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 	if !ok {
 		return UserView{}, fmt.Errorf("%w: no account %q", store.ErrNotFound, username)
 	}
+	if err := store.CheckVersion(ch.IfVersion, before.Version); err != nil {
+		return UserView{}, err
+	}
 	if ch.Email != nil {
 		if _, err := store.CleanEmail(*ch.Email); err != nil {
 			return UserView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
@@ -482,6 +495,9 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 	}
 	recorded := map[string]bool{} // the entries written with the change
 	a, err := b.d.Store.UpdateAccountRecorded(username, func(a *store.Account) error {
+		if err := store.CheckVersion(ch.IfVersion, a.Version); err != nil {
+			return err
+		}
 		if a.Role != before.Role || a.Disabled != before.Disabled {
 			return fmt.Errorf("%w: %s changed meanwhile; look again and retry", ErrBadInput, username)
 		}
@@ -517,7 +533,7 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
 		return UserView{}, unrecorded("user_change", username)
-	case errors.Is(err, store.ErrLastOwner), errors.Is(err, store.ErrNotFound), errors.Is(err, ErrBadInput):
+	case errors.Is(err, store.ErrLastOwner), errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrConflict), errors.Is(err, ErrBadInput):
 		return UserView{}, err
 	case err != nil:
 		return UserView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
@@ -544,7 +560,11 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_update", Target: username})
 	}
 	if ch.Email != nil {
-		return b.SetEmail(ctx, who, username, *ch.Email)
+		var ifVersion *int64
+		if ch.IfVersion != nil { // the address is a write of its own, held to what the one above left
+			ifVersion = &a.Version
+		}
+		return b.setEmail(ctx, who, username, *ch.Email, ifVersion)
 	}
 	return b.userView(a), nil
 }
@@ -716,7 +736,7 @@ func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string)
 
 func (b *Bridge) agentView(a store.Agent) AgentView {
 	v := AgentView{Name: a.Name, Owner: a.Owner, Actor: a.Owner + " / " + a.Name, Preset: a.Preset, Wanted: a.Wanted(), Scopes: []string{},
-		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Created: a.Created, CreatedBy: a.CreatedBy}
+		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Created: a.Created, CreatedBy: a.CreatedBy, Version: a.Version}
 	if p, ok := b.d.Store.AgentPrincipalAnyway(a.Name); ok {
 		v.Scopes = append(v.Scopes, p.Scopes...)
 	}
@@ -838,6 +858,8 @@ type AgentUpdate struct {
 	Machines *store.MachineAccess
 	Forever  []string
 	Scopes   []string
+	// IfVersion is the version the agent was read at (store.CheckVersion).
+	IfVersion *int64
 }
 
 // UpdateAgent sets what an agent may do and the machines it reaches, for its owner or an admin. The
@@ -849,6 +871,9 @@ type AgentUpdate struct {
 func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up AgentUpdate) (AgentView, error) {
 	a, err := b.manageableAgent(who, name)
 	if err != nil {
+		return AgentView{}, err
+	}
+	if err := store.CheckVersion(up.IfVersion, a.Version); err != nil {
 		return AgentView{}, err
 	}
 	owner, ok := b.d.Store.Account(a.Owner)
@@ -893,6 +918,9 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	// changed: one that changed meanwhile is refused, to be looked at again.
 	before := agentChangeText(a)
 	a, err = b.d.Store.UpdateAgentRecorded(name, func(x *store.Agent) error {
+		if err := store.CheckVersion(up.IfVersion, x.Version); err != nil {
+			return err
+		}
 		if agentChangeText(*x) != before {
 			return fmt.Errorf("agent %s changed meanwhile; look again and retry", name)
 		}
@@ -912,6 +940,8 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
 		return AgentView{}, unrecorded("agent_update", name)
+	case errors.Is(err, store.ErrConflict):
+		return AgentView{}, err
 	case err != nil:
 		return AgentView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 	}
@@ -1129,9 +1159,9 @@ func capEnds(access, within store.MachineAccess) store.MachineAccess {
 func (b *Bridge) OAuthReplayed(ctx context.Context, agent, client, what string) {
 	b.Recheck()
 	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: "beacon", Via: "oauth", Action: "oauth_replay", Target: agent, Detail: client + " " + what})
-	text := b.t("A used authorization code of agent %s (%s) was sent again; Beacon revoked that sign-in", agent, clean(client, maxShort, false))
+	text := b.t("Sign-in of agent %s (%s) revoked: a used authorization code was sent again", agent, clean(client, maxShort, false))
 	if what == "refresh_token" {
-		text = b.t("A used refresh token of agent %s (%s) was sent again; Beacon revoked that sign-in", agent, clean(client, maxShort, false))
+		text = b.t("Sign-in of agent %s (%s) revoked: a used refresh token was sent again", agent, clean(client, maxShort, false))
 	}
 	b.echo(ctx, text)
 }
@@ -1299,7 +1329,7 @@ func (b *Bridge) Snippets(secret, agent string) []Snippet {
 	out := []Snippet{
 		{Key: "claude-code", Title: "Claude Code", Text: fmt.Sprintf(`claude mcp add --transport http beacon %s/mcp --header "Authorization: Bearer %s"`, base, secret)},
 		{Key: "codex", Title: "Codex", Text: fmt.Sprintf("export BEACON_TOKEN=%s\ncodex mcp add beacon --url %s/mcp --bearer-token-env-var BEACON_TOKEN", secret, base)},
-		{Key: "curl", Title: "curl", Text: fmt.Sprintf(`curl -H "Authorization: Bearer %s" %s/api/v1/token`, secret, base)},
+		{Key: "curl", Title: "curl", Text: fmt.Sprintf(`curl -H "Authorization: Bearer %s" %s/api/v1/me`, secret, base)},
 	}
 	if s := b.SSHConfig(agent); s != "" {
 		out = append(out, Snippet{Key: "ssh", Title: "~/.ssh/config", Text: s})

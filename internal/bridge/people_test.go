@@ -127,7 +127,7 @@ func TestPeopleOperations(t *testing.T) {
 		}
 	}
 	chat := strings.Join(e.Bot.Texts, "\n")
-	for _, want := range []string{"bob made agent ci for bob (On call) via the console", "bob / ci added SSH key", "bob revoked token ci via the console", "cli:root changed the role of bob to Viewer via the command line"} {
+	for _, want := range []string{"bob made agent ci for bob (User) via the console", "bob / ci added SSH key", "bob revoked token ci via the console", "cli:root changed the role of bob to Viewer via the command line"} {
 		if !strings.Contains(chat, want) {
 			t.Errorf("the chat lacks %q:\n%s", want, chat)
 		}

@@ -175,13 +175,27 @@ func (s *Service) CreateGrant(ctx context.Context, p store.Principal, via string
 			return err
 		}
 		out = st.grantView(g)
-		target := out.ItemName + out.CollectionName
-		detail := a.Name + " " + g.Mode + " until " + g.Until.Format(time.RFC3339) + " on " + target
-		st.record(w.event(via, "vault.grant.create", g.ID, detail))
+		target, mark := st.grantTarget(g, out)
+		detail := a.Name + " " + g.Mode + " until " + g.Until.Format(time.RFC3339) + " on "
+		st.record(marked(w.event(via, "vault.grant.create", g.ID, detail+target), mark))
+		if mark == store.VaultOpen {
+			target = i18n.T(st.lang, "a personal item")
+		}
 		st.tell(i18n.T(st.lang, "%s let agent %s %s %s until %s via %s", w.name(), a.Name, g.Mode, target, g.Until.Format(time.RFC3339), via))
 		return nil
 	})
 	return out, err
+}
+
+// personalItem is what the audit log and the chat call an item in someone's own vault.
+const personalItem = "a personal item"
+
+// grantTarget is what the audit log says a grant is on, with the entry's mark.
+func (st *state) grantTarget(g *Grant, v GrantView) (target, mark string) {
+	if it := st.item(g.Item); g.Item != "" && (it == nil || it.Owner != "") {
+		return personalItem, store.VaultOpen
+	}
+	return v.ItemName + v.CollectionName, store.VaultShared
 }
 
 // RevokeGrant ends a grant at once: whoever manages what it names, or the agent's owner, may.
@@ -197,8 +211,11 @@ func (s *Service) RevokeGrant(ctx context.Context, p store.Principal, via, id st
 		v := st.grantView(g)
 		st.drop(grantKey + id)
 		delete(st.grants, id)
-		target := v.ItemName + v.CollectionName
-		st.record(w.event(via, "vault.grant.revoke", id, g.Agent+" on "+target))
+		target, mark := st.grantTarget(g, v)
+		st.record(marked(w.event(via, "vault.grant.revoke", id, g.Agent+" on "+target), mark))
+		if mark == store.VaultOpen {
+			target = i18n.T(st.lang, "a personal item")
+		}
 		st.tell(i18n.T(st.lang, "%s revoked agent %s's access to %s via %s", w.name(), g.Agent, target, via))
 		return nil
 	})

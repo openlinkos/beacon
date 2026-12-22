@@ -1,4 +1,5 @@
 {{define "scripts"}}{{range .Events}}{{if and .Probe .Probe.Open}}<script src="/static/beacon-probe-result.js?v={{$.Version}}" defer></script>{{end}}{{end}}{{end}}
+{{define "actions"}}{{template "sign-in" .}}{{end}}
 {{define "content"}}<div class="bc-incident-layout">
 <section class="ol-panel bc-alert-response" data-state="{{.StatusClass}}" aria-labelledby="alert-response">
   <div class="ol-panel-body bc-alert-response-body">
@@ -13,10 +14,6 @@
       {{if .Service}}<p class="ol-hint">{{.L.Service}} <strong>{{.Service}}</strong></p>
       {{else if .Services}}<p class="ol-cluster">{{range .Services}}<span class="ol-badge">{{.}}</span>{{end}}</p>{{end}}
     </div>
-    {{if .SignInHref}}<div class="ol-stack">
-      {{if .SharedViewHint}}<p class="ol-hint" id="alert-share-view">{{.SharedViewHint}}</p>{{end}}
-      <div><a class="ol-btn ol-btn-primary" href="{{.SignInHref}}"{{if .SharedViewHint}} aria-describedby="alert-share-view"{{end}}>{{iconSm "log-in"}}{{.L.SignIn}}</a></div>
-    </div>{{end}}
     {{if or .LatestNote .Handover.Preview}}<div class="bc-alert-note-previews">
       {{with .LatestNote}}<div class="bc-alert-note-preview" role="group" aria-labelledby="alert-latest-note">
         <div class="ol-cluster">
@@ -50,15 +47,15 @@
 </section>
 <div class="bc-incident-evidence">
 <nav class="bc-section-links" aria-label="{{.L.Details}}">
-  <a href="#timeline">{{iconSm "clock"}}{{.L.Timeline}}</a>
-  <a href="#alert-evidence">{{iconSm "activity"}}{{.L.Probes}}</a>
-  {{if not .SharedViewHint}}<a href="#alert-sessions">{{iconSm "terminal"}}{{.L.Sessions}}</a>{{end}}
-  <a href="#alert-notes">{{iconSm "pencil"}}{{.L.Notes}}</a>
+  <a href="#timeline">{{.L.Timeline}}</a>
+  <a href="#alert-evidence">{{.L.Probes}}</a>
+  {{if not .SharedViewHint}}<a href="#alert-sessions">{{.L.Sessions}}</a>{{end}}
+  <a href="#alert-notes">{{.L.Notes}}</a>
 </nav>
   {{if .Description}}<p class="ol-text-prose">{{.Description}}</p>{{end}}
 
   <section class="ol-panel bc-incident-timeline" id="timeline" tabindex="-1" aria-labelledby="alert-timeline">
-    <div class="ol-panel-header"><h2 class="ol-panel-title" id="alert-timeline">{{icon "clock"}} {{.L.Timeline}}</h2></div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title" id="alert-timeline">{{.L.Timeline}}</h2></div>
     <div class="ol-table-wrap"><table class="ol-table ol-table-compact ol-table-stack">
       <thead><tr><th>{{.L.Time}}</th><th>{{.L.What}}</th></tr></thead>
       <tbody>
@@ -84,7 +81,7 @@
   </section>
 
   <section class="ol-panel" id="alert-evidence" tabindex="-1">
-    <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "activity"}} {{.L.Probes}}</h2></div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Probes}}</h2></div>
     {{if .Probes}}
     <div class="ol-table-wrap"><table class="ol-table ol-table-compact ol-table-stack">
       <thead><tr><th>{{.L.Location}}</th><th>{{.L.Result}}</th><th>{{.L.Reason}}</th><th>{{.L.Instance}}</th></tr></thead>
@@ -106,12 +103,12 @@
   </section>
 
   {{if not .SharedViewHint}}<section class="ol-panel" id="alert-sessions" tabindex="-1">
-    <div class="ol-panel-header bc-alert-sessions-header"><h2 class="ol-panel-title">{{icon "terminal"}} {{.L.SessionsOn}}</h2>{{if .SessionsLine}}<span class="ol-badge">{{.SessionsLine}}</span>{{end}}</div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Sessions}}</h2>{{if .SessionsLine}}<span class="ol-badge">{{.SessionsLine}}</span>{{end}}</div>
     {{if .SessionsHint}}<div class="ol-panel-body"><p class="ol-hint">{{.SessionsHint}}</p></div>{{end}}
     {{if .Sessions}}
     <ul class="ol-list">
     {{range .Sessions}}<li>
-      <span class="ol-list-row"><span class="ol-list-title">{{.Agent}} <span class="ol-subtle">{{.Via}}</span> {{.Machine}}</span><a class="ol-btn ol-btn-secondary ol-btn-xs" href="{{.Href}}">{{iconSm "history"}}{{$.L.Replay}}</a></span>
+      <span class="ol-list-row"><span class="ol-list-title">{{.Agent}} <span class="ol-subtle">{{.Via}}</span> {{.Machine}}</span><a class="ol-btn ol-btn-secondary ol-btn-xs" href="{{.Href}}">{{$.L.Replay}}</a></span>
       <span class="ol-list-meta"><span>{{.Kind}}</span><span>{{.Started}}</span>{{if .Open}}<span class="ol-badge ol-badge-info">{{$.L.Open}}</span>{{else if .Duration}}<span>{{.Duration}}</span>{{end}}{{if .Exit}}<span class="ol-badge ol-badge-{{if .Failed}}danger{{else}}success{{end}}">{{.Exit}}</span>{{end}}</span>
       {{if .Command}}<div class="ol-code ol-code-wrap"><pre><code>{{.Command}}</code></pre></div>{{end}}
       {{if .Commands}}<div class="ol-table-wrap"><table class="ol-table ol-table-compact">
@@ -123,7 +120,7 @@
   </section>{{end}}
 
   <section class="ol-panel" id="alert-notes" tabindex="-1" aria-labelledby="alert-notes-heading">
-    <div class="ol-panel-header"><h2 class="ol-panel-title" id="alert-notes-heading">{{icon "message-square"}} {{.L.Notes}}</h2></div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title" id="alert-notes-heading">{{.L.Notes}}</h2></div>
     {{if .Notes}}<ul class="ol-list">{{range .Notes}}<li>
       <span class="ol-list-row"><span class="ol-list-title">{{.By}}</span><time class="ol-list-value" datetime="{{.ISO}}">{{.At}}</time></span>
       <span class="ol-list-meta"><span>{{.Via}}</span></span>
@@ -133,7 +130,7 @@
   </section>
 
   {{if or .Runbook .Dashboard}}<section class="ol-panel">
-    <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "triangle-alert"}} {{.L.Details}}</h2></div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Details}}</h2></div>
     <div class="ol-panel-body">
       <p class="ol-cluster">
         {{if .Runbook}}<a class="ol-btn ol-btn-secondary ol-btn-sm" href="{{.Runbook}}" rel="noopener noreferrer">{{.L.Runbook}}</a>{{end}}
@@ -143,7 +140,7 @@
   </section>{{end}}
 
   <section class="ol-panel">
-    <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "bot"}} {{.L.Agents}}</h2></div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Agents}}</h2></div>
     <div class="ol-panel-body">
       {{if .Channel}}<p class="ol-status{{if .Paused}} ol-status-danger{{else}} ol-status-success{{end}}"><span class="ol-dot"></span>{{.Channel}}</p>{{end}}
       {{range .Agents}}<p>{{.}}</p>{{end}}
@@ -153,7 +150,7 @@
   </section>
 
   {{if .Related}}<section class="ol-panel">
-    <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "shield-alert"}} {{.L.Related}}</h2></div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Related}}</h2></div>
     <ul class="ol-list">{{range .Related}}<li>
       <span class="ol-list-row"><a class="ol-list-title" href="{{.Href}}">{{.Title}}</a><span class="ol-badge ol-badge-{{.SeverityClass}}">{{.Severity}}</span></span>
       <span class="ol-list-meta"><span>{{.Why}}</span></span>
@@ -161,7 +158,7 @@
   </section>{{end}}
 
   <section class="ol-panel">
-    <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "history"}} {{.L.Changes}}</h2></div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Changes}}</h2></div>
     {{if .Changes}}<ul class="ol-list">{{range .Changes}}<li>
       <span class="ol-list-row"><span class="ol-list-title">{{if .Href}}<a href="{{.Href}}" rel="noopener noreferrer">{{.Summary}}</a>{{else}}{{.Summary}}{{end}}</span></span>
       <span class="ol-list-meta"><span>{{.At}}</span><span>{{.Source}}</span><span>{{.Kind}}</span>{{if .About}}<span>{{.About}}</span>{{end}}</span>
@@ -170,8 +167,8 @@
   </section>
 
   <section class="ol-panel">
-    <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "list-filter"}} {{.L.Labels}}</h2></div>
-    <div class="ol-panel-body"><dl class="ol-dl ol-dl-stack">{{range .Labels}}<dt>{{.K}}</dt><dd class="ol-mono ol-break">{{.V}}</dd>{{end}}</dl></div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Labels}}</h2></div>
+    <div class="ol-panel-body"><dl class="ol-dl">{{range .Labels}}<dt>{{.K}}</dt><dd class="ol-mono ol-break">{{.V}}</dd>{{end}}</dl></div>
   </section>
 </div>
 </div>{{end}}

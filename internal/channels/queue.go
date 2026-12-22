@@ -3,26 +3,48 @@ package channels
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"maps"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
 // Delivery: a transition becomes one notice per channel of its monitor (or the default channels), in
-// the queue in the database; the leading instance sends what is due every few seconds, and a notice
-// that fails is tried again after a minute, then after growing pauses, until a day has passed.
+// the queue in the database; the leading instance sends what is due every few seconds, each channel by
+// itself and in order, and a notice that fails is tried again after a minute, then after growing pauses, until a day has passed.
 
 const (
 	giveUpAfter = 24 * time.Hour
 	firstRetry  = time.Minute
 	maxRetry    = time.Hour
-	atOnce      = 8
+	lanesAtOnce = 32 // channels that send at the same time
+	// maxReminder is the longest pause between two reminders, unless the monitor asks for a longer one.
+	maxReminder = 24 * time.Hour
+	// afterHold is how soon after an acknowledgement or a silence ends a reminder may follow: the end of
+	// a silence is told by a notice of its own, which comes first.
+	afterHold = time.Minute
 )
+
+// perMinute is how many messages a minute a provider takes from one channel, by the channel's kind.
+// DingTalk takes nothing for ten minutes once it had more.
+var perMinute = map[string]int{"dingtalk": 20, "wecom": 20, "telegram": 20, "discord": 30, "slack": 60, "feishu": 100}
+
+const perMinuteOther = 90
+
+func most(typ string) int {
+	if n := perMinute[typ]; n > 0 {
+		return n
+	}
+	return perMinuteOther
+}
 
 // routes are the channels a transition goes to: its monitor's, or the default ones; never a disabled
 // channel or a twin whose setting is still in force.
@@ -32,12 +54,8 @@ func (s *Service) routes(t bridge.Transition) []store.NotificationChannel {
 	if ok {
 		named = m.Channels
 	}
-	twins := s.twins()
 	var out []store.NotificationChannel
-	for _, c := range s.d.Store.Channels() {
-		if c.Disabled || (c.Twin != "" && twins[c.Twin]) {
-			continue
-		}
+	for _, c := range s.speaking() {
 		if (len(named) > 0 && slices.Contains(named, c.ID)) || (len(named) == 0 && c.Default) {
 			out = append(out, c)
 		}
@@ -45,12 +63,25 @@ func (s *Service) routes(t bridge.Transition) []store.NotificationChannel {
 	return out
 }
 
-// RouteNames names the channels a service's alerts go to: its monitor's, or with "" (or a service whose
-// monitor names none) the default ones.
+// speaking are the channels that send at all: not disabled, nor a twin whose setting is still in force.
+func speaking(chs []store.NotificationChannel, twins map[string]bool) []store.NotificationChannel {
+	return slices.DeleteFunc(chs, func(c store.NotificationChannel) bool {
+		return c.Disabled || c.Twin != "" && twins[c.Twin]
+	})
+}
+
+func (s *Service) speaking() []store.NotificationChannel {
+	return speaking(s.d.Store.Channels(), s.twins())
+}
+
+// RouteNames names the channels a service's critical alerts go to: its monitor's, or with "" (or a
+// service whose monitor names none) the default ones.
 func (s *Service) RouteNames(service string) []string {
 	var names []string
 	for _, c := range s.routes(bridge.Transition{Service: service}) {
-		names = append(names, c.Name)
+		if len(c.Severities) == 0 || slices.Contains(c.Severities, "critical") {
+			names = append(names, c.Name)
+		}
 	}
 	return names
 }
@@ -77,17 +108,35 @@ func (s *Service) message(t bridge.Transition) Message {
 		Reason: t.Reason, URL: t.URL, At: s.d.Now(), Delivery: newID()}
 	severity := s.severity(t.Severity)
 	switch t.Event {
-	case "resolved":
+	case bridge.EventResolved:
 		m.Title = i18n.T(s.lang(), "[Resolved] %s", t.Title)
 		m.Text = i18n.T(s.lang(), "Resolved after %s.", (t.ResolvedAt.Sub(t.StartsAt)).Round(time.Second).String())
-	case "reminder":
+	case bridge.EventReminder, bridge.EventSilenceEnded, bridge.EventAckEnded:
 		m.Title = i18n.T(s.lang(), "[Still firing] %s", t.Title)
 		m.Text = i18n.T(s.lang(), "%s since %s.", severity, t.StartsAt.UTC().Format("2006-01-02 15:04 UTC"))
+		switch t.Event {
+		case bridge.EventSilenceEnded:
+			m.Text = i18n.T(s.lang(), "Silence ended") + " · " + m.Text
+		case bridge.EventAckEnded:
+			m.Text = i18n.T(s.lang(), "Acknowledgement ended") + " · " + m.Text
+		}
 	default:
 		// what fails and where, in words: Critical · Unexpected HTTP status · from Frankfurt, Tokyo; for a
 		// group, its monitors failing by name and why: Critical · Shop API: Connection failed, Shop web: …
 		m.Title = i18n.T(s.lang(), "[Firing] %s", t.Title)
 		m.Text = severity
+		switch t.Event {
+		case bridge.EventSeverityRaised:
+			m.Title, m.Was = i18n.T(s.lang(), "[Severity raised] %s", t.Title), t.Was
+			if t.Was != "" {
+				m.Text = i18n.T(s.lang(), "%s to %s", s.severity(t.Was), severity)
+			}
+		case bridge.EventAlertAdded:
+			m.Title = i18n.T(s.lang(), "[Alert added] %s", t.Title)
+		}
+		if t.Added != "" && t.Event != bridge.EventFiring {
+			m.Text += " · " + i18n.T(s.lang(), "New: %s", t.Added)
+		}
 		switch members := s.memberWords(t); {
 		case members != "":
 			m.Text += " · " + members
@@ -161,42 +210,149 @@ func (s *Service) templateData(t bridge.Transition, m Message) TemplateData {
 	return d
 }
 
-// Notify queues a transition for its channels; the bridge calls it (Bridge.OnTransition).
-func (s *Service) Notify(t bridge.Transition) {
-	chs := s.routes(t)
-	if len(chs) == 0 {
-		return
+// Prepare is what a transition's channels are to be told, each with its row in the record of notifications;
+// the bridge stores it with the alert (Bridge.OnTransition), and then calls Wake.
+func (s *Service) Prepare(t bridge.Transition) store.ChannelQueue {
+	h := s.heard(t.Group, t.Episode)
+	q := s.prepare(t, s.told(t, h), h)
+	switch {
+	case t.Event == bridge.EventResolved:
+		q.Reminders = map[string]store.Reminders{t.Group: {}}
+	case len(q.Notices) > 0:
+		q.Reminders = map[string]store.Reminders{t.Group: {Last: s.d.Now()}}
 	}
-	msg := s.message(t)
-	plain, _ := json.Marshal(msg)
-	now := s.d.Now()
-	ns := make([]store.ChannelNotice, 0, len(chs))
-	for _, c := range chs {
-		body := plain
-		if c.TitleTemplate != "" || c.BodyTemplate != "" {
-			m, err := apply(msg, c.TitleTemplate, c.BodyTemplate, s.templateData(t, msg))
-			if err != nil {
-				s.d.Log.Warn("a notification channel's template failed; its usual words are sent", "channel", c.ID, "err", err)
-			}
-			body, _ = json.Marshal(m)
-		}
-		ns = append(ns, store.ChannelNotice{ID: now.UTC().Format("20060102T150405.000000000") + "-" + newID(), Channel: c.ID, Event: t.Event,
-			Group: t.Group, Body: body, Created: now, NextAt: now})
-	}
-	if err := s.d.Store.QueueNotices(ns); err != nil {
-		s.d.Log.Error("notification channel notices could not be queued", "group", t.Group, "err", err)
-		return
-	}
-	switch t.Event {
-	case "firing":
-		_ = s.d.Store.SetReminded(t.Group, now)
-	case "resolved":
-		_ = s.d.Store.SetReminded(t.Group, time.Time{})
-	}
+	return q
+}
+
+// Wake has what waits sent at once.
+func (s *Service) Wake() {
 	select {
 	case s.wake <- struct{}{}:
 	default:
 	}
+}
+
+// Notify queues a transition for its channels, on its own.
+func (s *Service) Notify(t bridge.Transition) { s.queue(s.Prepare(t)) }
+
+// queue stores what channels are to be told, and says whether anything is.
+func (s *Service) queue(q store.ChannelQueue) bool {
+	if err := s.d.Store.QueueNotices(q); err != nil {
+		s.d.Log.Error("notification channel notices could not be queued", "err", err)
+		return false
+	}
+	if len(q.Notices) > 0 {
+		s.Wake()
+	}
+	return len(q.Notices) > 0
+}
+
+// prepare is what channels are to be told of a transition. One that does not take it, by its severities or
+// its hours, has a row that says so and nothing to send, and of a reminder not even that. A recovery goes
+// to all of them.
+func (s *Service) prepare(t bridge.Transition, chs []store.NotificationChannel, h heard) (q store.ChannelQueue) {
+	now := s.d.Now()
+	msg := s.message(t)
+	for _, c := range chs {
+		n := store.ChannelNotice{ID: store.NoticeID(now, newID()), Channel: c.ID, Event: t.Event, Group: t.Group, Created: now, NextAt: now}
+		if t.Event != bridge.EventResolved {
+			if n.LastErr = s.limit(c, t.Severity, now); n.LastErr != "" {
+				if t.Event != bridge.EventReminder {
+					q.Rows = append(q.Rows, record(n, c, msg, store.NoticeSkipped))
+				}
+				continue
+			}
+		}
+		m := msg
+		if c.TitleTemplate != "" || c.BodyTemplate != "" {
+			var err error
+			if m, err = apply(msg, c.TitleTemplate, c.BodyTemplate, s.templateData(t, msg)); err != nil {
+				s.d.Log.Warn("a notification channel's template failed; its usual words are sent", "channel", c.ID, "err", err)
+			}
+		}
+		m.First = !h.told[c.ID]
+		n.Body, _ = json.Marshal(m)
+		q.Notices = append(q.Notices, n)
+		q.Rows = append(q.Rows, record(n, c, m, store.NoticeWaiting))
+	}
+	return q
+}
+
+// heard is what an alert's episode has in the record of notifications for its channels.
+type heard struct {
+	kept   bool                                // it has rows of channels
+	told   map[string]bool                     // the channels that were told, or are being told
+	last   map[string]store.NotificationRecord // each channel's newest row
+	caught map[string]time.Time                // the channels told last because their hours began, and when
+}
+
+func (s *Service) heard(alert, episode string) heard {
+	h := heard{told: map[string]bool{}, last: map[string]store.NotificationRecord{}, caught: map[string]time.Time{}}
+	rows, err := s.d.Store.ChannelNotifications(alert, episode)
+	if err != nil {
+		s.d.Log.Error("cannot read which channels were told of an alert; it goes to all of its channels", "group", alert, "err", err)
+	}
+	seen := map[string]int{}
+	for _, r := range rows { // the newest first
+		h.kept = true
+		h.told[r.Channel] = h.told[r.Channel] || r.Result != store.NoticeSkipped
+		switch seen[r.Channel]++; {
+		case seen[r.Channel] == 1:
+			h.last[r.Channel] = r
+		case seen[r.Channel] == 2 && notInHours(r) && !notInHours(h.last[r.Channel]):
+			h.caught[r.Channel] = h.last[r.Channel].At
+		}
+	}
+	return h
+}
+
+// notInHours reports whether a row says that its channel was not told because of its hours.
+func notInHours(r store.NotificationRecord) bool {
+	return r.Result == store.NoticeSkipped && r.Error == notItsHours
+}
+
+// told are the channels that hear of a transition: its routes, or for a recovery those that were told of
+// the episode it ends, whatever the monitor names and the channels take since.
+func (s *Service) told(t bridge.Transition, h heard) []store.NotificationChannel {
+	if t.Event != bridge.EventResolved || !h.kept { // or it fired before Beacon kept the record
+		return s.routes(t)
+	}
+	return slices.DeleteFunc(s.speaking(), func(c store.NotificationChannel) bool { return !h.told[c.ID] })
+}
+
+// catchUp tells the channels whose hours have begun of an alert that fires since before them, unless
+// they were told of all there was to tell, and reports whether any was told.
+func (s *Service) catchUp(t bridge.Transition) bool {
+	now := s.d.Now()
+	chs := slices.DeleteFunc(s.routes(t), func(c store.NotificationChannel) bool { return len(c.Hours) == 0 || s.limit(c, t.Severity, now) != "" })
+	if len(chs) == 0 {
+		return false
+	}
+	h := s.heard(t.Group, t.Episode)
+	queued := false
+	for _, c := range chs {
+		if last := h.last[c.ID]; notInHours(last) {
+			t.Event = last.Event
+			if !h.told[c.ID] {
+				t.Event = bridge.EventFiring
+			}
+			queued = s.queue(s.prepare(t, []store.NotificationChannel{c}, h)) || queued
+		}
+	}
+	return queued
+}
+
+// record is a notice's row in the record of notifications.
+func record(n store.ChannelNotice, c store.NotificationChannel, m Message, result string) store.NotificationRecord {
+	r := store.NotificationRecord{ID: n.ID, Alert: n.Group, Episode: m.Episode, Event: n.Event, To: store.NoticeToChannel, Channel: n.Channel,
+		Name: c.Name, Type: c.Type, At: n.Created, Severity: m.Severity, Result: result, Attempts: n.Attempts, TriedAt: n.TriedAt, Error: n.LastErr}
+	if n.Event != bridge.EventResolved {
+		r.Incident = m.Incident
+	}
+	if result == store.NoticeRetrying {
+		r.NextAt = n.NextAt
+	}
+	return r
 }
 
 // Run delivers what is due, sends reminders and receives the presses of the buttons on alert messages
@@ -205,9 +361,10 @@ func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	defer s.stopListening()
+	defer s.sending.Wait()
 	for {
 		s.listen(ctx)
-		s.Deliver(ctx)
+		s.dispatch(ctx)
 		s.remind()
 		select {
 		case <-ctx.Done():
@@ -218,65 +375,229 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Deliver sends the notices that are due, a few at a time, in the order they were queued: a notice
-// waits behind an earlier one of the same alert to the same channel, so that a channel never hears of
-// a recovery before the firing it ends.
+// Deliver sends the notices that are due, and waits until it is done.
 func (s *Service) Deliver(ctx context.Context) {
-	s.mu.Lock()
+	s.dispatch(ctx)
+	s.sending.Wait()
+}
+
+// dispatch has each channel that has notices waiting send them, several channels at once and each by
+// itself, so that a provider that does not answer keeps no other channel waiting.
+func (s *Service) dispatch(ctx context.Context) {
+	s.saveKept()
+	s.mu.Lock() // before the notices are read, or one that a channel just sent would go to it again
 	defer s.mu.Unlock()
-	now := s.d.Now()
-	sent := 0
-	channels := map[string]store.NotificationChannel{}
-	for _, c := range s.d.Store.Channels() {
-		channels[c.ID] = c
-	}
-	waiting := map[string]bool{} // channel and group with an earlier notice not delivered yet
+	byChannel := map[string][]store.ChannelNotice{}
 	for _, n := range s.d.Store.Notices() {
-		if sent >= atOnce || ctx.Err() != nil {
-			return
+		byChannel[n.Channel] = append(byChannel[n.Channel], n)
+	}
+	for id, ns := range byChannel {
+		l := s.lanes[id]
+		if l == nil {
+			l = &lane{}
+			s.lanes[id] = l
 		}
-		key := n.Channel + "\x00" + n.Group
-		if waiting[key] {
+		if l.busy {
+			l.again = true
+			continue
+		}
+		l.busy = true
+		s.sending.Add(1)
+		go func() {
+			defer s.sending.Done()
+			select {
+			case s.slots <- struct{}{}:
+				s.deliver(ctx, id, ns, l)
+				<-s.slots
+			case <-ctx.Done():
+			}
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if l.again {
+				s.Wake()
+			}
+			l.busy, l.again = false, false
+		}()
+	}
+}
+
+// saveKept has the alerts and notices that the database refused saved once it takes them.
+func (s *Service) saveKept() {
+	err := s.d.Store.SaveKept()
+	switch was := s.unsaved.Swap(err != nil); {
+	case err != nil && !was:
+		s.d.Log.Error("the database takes no writes; alerts and notices are kept in memory until it does", "err", err)
+	case err == nil && was:
+		s.d.Log.Info("the database takes writes again; the alerts and notices kept in memory are in it")
+	}
+}
+
+// lane is a channel's deliveries. Only the one under way reads and writes sent and until.
+type lane struct {
+	busy  bool        // one is under way
+	again bool        // more may have come since it began
+	sent  []time.Time // when the messages of the last minute were sent
+	until time.Time   // the provider asked for a pause until then
+}
+
+// free reports whether the channel's provider takes another message now.
+func (l *lane) free(typ string, now time.Time) bool {
+	l.sent = slices.DeleteFunc(l.sent, func(at time.Time) bool { return now.Sub(at) >= time.Minute })
+	return !now.Before(l.until) && len(l.sent) < most(typ)
+}
+
+// spare reports whether the provider takes another message now and half of what it takes in a minute is left.
+func (l *lane) spare(typ string, now time.Time) bool {
+	return l.free(typ, now) && len(l.sent) < most(typ)/2
+}
+
+// incident is which of an episode's incidents in an incident tool a message is about, as the record of
+// notifications has them: the newest, or one more for what must call people again. It is chosen when the
+// message is first sent: a channel sends one at a time, so no two take the same number, and one whose
+// result was lost asks for the same incident once more.
+func (s *Service) incident(n store.ChannelNotice, typ string, m Message) (int, error) {
+	rows, err := s.d.Store.ChannelNotifications(n.Group, m.Episode)
+	if err != nil {
+		return 0, err
+	}
+	newest, higher := 0, false // higher: the severity is above all that the newest was told
+	for _, r := range rows {
+		number := r.Incident
+		if number == 0 && r.Attempts > 0 {
+			number = 1 // from before the numbers were kept, when an episode had one incident
+		}
+		if r.Channel != n.Channel || r.ID == n.ID || number == 0 || number < newest {
+			continue
+		}
+		above := slices.Contains(config.Severities, r.Severity) && slices.Index(config.Severities, m.Severity) < slices.Index(config.Severities, r.Severity)
+		higher = above && (higher || number > newest)
+		newest = number
+	}
+	switch m.Event {
+	case bridge.EventAlertAdded, bridge.EventSilenceEnded, bridge.EventAckEnded:
+		return newest + 1, nil
+	case bridge.EventSeverityRaised:
+		if typ == "alerta" && higher {
+			return newest, nil
+		}
+		return newest + 1, nil
+	}
+	return max(newest, 1), nil
+}
+
+// send sends a message. A recovery closes each of the episode's incidents in an incident tool, the newest
+// first, as long as half of what the tool takes in a minute is left for other alerts. It reports whether
+// all is sent; m.Incident is then the next to close.
+func (s *Service) send(ctx context.Context, c store.NotificationChannel, sec map[string]string, m *Message, l *lane) (bool, error) {
+	for {
+		sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		err := Send(sctx, c.Type, c.Settings, sec, *m)
+		cancel()
+		if err != nil || m.Event != bridge.EventResolved || m.Incident <= 1 {
+			return true, err
+		}
+		m.Incident--
+		now := s.d.Now()
+		if l.sent = append(l.sent, now); !l.spare(c.Type, now) {
+			return false, nil
+		}
+	}
+}
+
+// deliver sends a channel's notices that are due, one after the other in the order they were queued: one
+// waits behind an earlier one of the same alert, so that a channel never hears of a recovery before the
+// firing it ends.
+func (s *Service) deliver(ctx context.Context, id string, ns []store.ChannelNotice, l *lane) {
+	waiting := map[string]bool{} // the alerts with an earlier notice not delivered yet
+	for _, n := range ns {
+		now := s.d.Now()
+		if waiting[n.Group] {
 			continue
 		}
 		if n.NextAt.After(now) {
-			waiting[key] = true
+			waiting[n.Group] = true
 			continue
 		}
-		c, ok := channels[n.Channel]
-		if !ok || now.Sub(n.Created) > giveUpAfter {
-			if ok {
-				s.d.Log.Warn("a notification channel notice was given up after a day", "channel", n.Channel, "event", n.Event, "last_error", n.LastErr)
-				_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: "beacon", Via: "channel", Action: "channel_give_up", Target: n.Channel,
-					Detail: n.Event + " " + n.Group + ": " + n.LastErr})
-			}
-			_ = s.d.Store.FinishNotice(n, true)
+		c, ok := s.d.Store.Channel(id)
+		if !ok {
+			s.finish(n, true, store.NotificationRecord{})
 			continue
 		}
 		var m Message
 		_ = json.Unmarshal(n.Body, &m)
-		if channelActionsOn(c) && s.d.Bridge != nil && (m.Event == "firing" || m.Event == "reminder") {
-			m.Buttons = s.d.Bridge.ChatButtons(m.Alert, m.Episode) // as the alert is now
-		}
-		sec, err := s.unseal(c)
-		if err == nil {
-			sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			err = Send(sctx, c.Type, c.Settings, sec, m)
-			cancel()
-		}
-		sent++
-		if err == nil {
-			_ = s.d.Store.FinishNotice(n, true)
+		if now.Sub(n.Created) > giveUpAfter {
+			s.d.Log.Warn("a notification channel notice was given up after a day", "channel", n.Channel, "event", n.Event, "last_error", n.LastErr)
+			_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: "beacon", Via: "channel", Action: "channel_give_up", Target: n.Channel,
+				Detail: n.Event + " " + n.Group + ": " + n.LastErr})
+			s.finish(n, true, record(n, c, m, store.NoticeGivenUp))
 			continue
 		}
-		waiting[key] = true
+		if n.Event == bridge.EventReminder && !s.reminds(n.Group, now) {
+			s.finish(n, true, record(n, c, m, store.NoticeWithdrawn))
+			continue
+		}
+		if !l.free(c.Type, now) {
+			return
+		}
+		if channelActionsOn(c) && s.d.Bridge != nil && m.Event != bridge.EventResolved && m.Event != "test" {
+			m.Buttons = s.d.Bridge.ChatButtons(m.Alert, m.Episode) // as the alert is now
+		}
+		if incidentTools[c.Type] && m.Incident == 0 {
+			var err error
+			if m.Incident, err = s.incident(n, c.Type, m); err != nil {
+				s.d.Log.Error("cannot read which incidents an alert has open; its message waits", "channel", n.Channel, "group", n.Group, "err", err)
+				waiting[n.Group] = true
+				continue
+			}
+		}
+		sec, err := s.unseal(c)
+		all := true
+		if err == nil {
+			all, err = s.send(ctx, c, sec, &m, l)
+		}
+		if err != nil && ctx.Err() != nil {
+			return // this instance stops or leads no more, and does not know whether it arrived
+		}
+		if errors.Is(err, errOpenAlready) {
+			n.LastErr = "open_already"
+			s.finish(n, true, record(n, c, m, store.NoticeSkipped))
+			continue
+		}
+		if m.Incident > 0 {
+			n.Body, _ = json.Marshal(m)
+		}
+		if !all {
+			waiting[n.Group] = true
+			s.finish(n, false, record(n, c, m, store.NoticeWaiting))
+			continue
+		}
+		l.sent = append(l.sent, now)
 		n.Attempts++
-		n.LastErr = err.Error()
-		wait := firstRetry << min(n.Attempts-1, 6)
-		n.NextAt = now.Add(min(wait, maxRetry))
-		_ = s.d.Store.FinishNotice(n, false)
+		n.TriedAt = now
+		if err == nil {
+			n.LastErr = ""
+			s.finish(n, true, record(n, c, m, store.NoticeDelivered))
+			continue
+		}
+		waiting[n.Group] = true
+		n.LastErr = bridge.NoticeError(err, slices.Collect(maps.Values(sec))...)
+		wait := min(firstRetry<<min(n.Attempts-1, 6), maxRetry)
+		if refused := (*errSend)(nil); errors.As(err, &refused) && refused.status == http.StatusTooManyRequests {
+			if refused.after > 0 {
+				wait = min(refused.after, maxRetry)
+			}
+			l.until = now.Add(wait)
+		}
+		n.NextAt = now.Add(wait)
+		s.finish(n, false, record(n, c, m, store.NoticeRetrying))
 		s.d.Log.Warn("a notification channel did not take a notice; trying again", "channel", n.Channel, "event", n.Event,
-			"attempts", n.Attempts, "err", err)
+			"attempts", n.Attempts, "err", n.LastErr)
+	}
+}
+
+func (s *Service) finish(n store.ChannelNotice, done bool, row store.NotificationRecord) {
+	if err := s.d.Store.FinishNotice(n, done, row); err != nil {
+		s.d.Log.Error("the result of a notification could not be kept; it may be sent again", "channel", n.Channel, "event", n.Event, "group", n.Group, "err", err)
 	}
 }
 
@@ -292,28 +613,79 @@ func (s *Service) severity(sev string) string {
 	return sev
 }
 
+// held reports whether a person's acknowledgement or silence holds an alert, so that nobody is reminded
+// of it. An agent's or a token's holds nothing back.
+func held(g bridge.GroupView, now time.Time) bool {
+	return g.Ack.StopsEscalation() || g.Silence.Pauses(now)
+}
+
+// reminds reports whether a reminder that waits to be sent still says something: the alert fires and
+// nobody holds it.
+func (s *Service) reminds(group string, now time.Time) bool {
+	if s.d.Bridge == nil {
+		return true
+	}
+	g, err := s.d.Bridge.Group(group)
+	return err != nil || g.Status == "firing" && !held(g, now)
+}
+
+// reminderPause is how long after a channel was last told of an alert a reminder follows, once it had
+// sent reminders: every, and twice as long after each, up to a day.
+func reminderPause(every time.Duration, sent int) time.Duration {
+	for ; sent > 0 && every < maxReminder; sent-- {
+		every = min(2*every, maxReminder)
+	}
+	return every
+}
+
 // remind queues a reminder for each firing alert of a monitor that asks for reminders (every so many
-// checks while it is down) once that long has passed since its channels were last told.
+// checks while it is down) once that long has passed since its channels were last told, and twice as long
+// after each reminder. While a person's acknowledgement or silence holds the alert there are none; when
+// it ends they go on, from the first pause again.
+//
+// Before that it tells the channels whose hours have begun of what fires (catchUp).
 func (s *Service) remind() {
 	if s.d.Bridge == nil || s.d.Monitors == nil {
 		return
 	}
 	now := s.d.Now()
 	for _, g := range s.d.Bridge.Groups(true) {
+		if g.Quiet {
+			continue // nobody was told of it yet
+		}
 		t := s.d.Bridge.TransitionOf(g)
+		if !held(g, now) && s.catchUp(t) && s.d.Store.Reminded(g.ID).Last.IsZero() {
+			_ = s.d.Store.SetReminded(g.ID, store.Reminders{Last: now})
+		}
 		m, ok := s.monitor(t)
 		if !ok || m.ResendInterval <= 0 || m.Paused {
 			continue
 		}
 		every := time.Duration(m.ResendInterval*m.Interval) * time.Second
-		last := s.d.Store.Reminded(g.ID)
-		if last.IsZero() {
-			last = g.StartsAt
+		r := s.d.Store.Reminded(g.ID)
+		if r.Last.IsZero() {
+			r.Last = g.StartsAt
 		}
-		if now.Sub(last) < every {
-			continue
+		switch hold := held(g, now); {
+		case hold && !r.Held:
+			r.Held = true
+			_ = s.d.Store.SetReminded(g.ID, r)
+		case hold:
+		case r.Held:
+			r.Held, r.Sent = false, 0
+			if soonest := now.Add(afterHold - every); r.Last.Before(soonest) {
+				r.Last = soonest
+			}
+			_ = s.d.Store.SetReminded(g.ID, r)
+		case now.Sub(r.Last) >= reminderPause(every, r.Sent):
+			// one that no channel takes now goes out as soon as one does; a channel whose hours just began was
+			// told then, and is reminded a pause after that
+			h := s.heard(t.Group, t.Episode)
+			chs := slices.DeleteFunc(s.told(t, h), func(c store.NotificationChannel) bool { return now.Sub(h.caught[c.ID]) < every })
+			if q := s.prepare(t, chs, h); len(q.Notices) > 0 {
+				q.Reminders = map[string]store.Reminders{g.ID: {Last: now, Sent: r.Sent + 1}}
+				s.queue(q)
+			}
 		}
-		s.Notify(t)
-		_ = s.d.Store.SetReminded(g.ID, now)
 	}
 }

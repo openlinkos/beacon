@@ -68,7 +68,7 @@ type HookPayload struct {
 	Alert      AlertBrief  `json:"alert"`
 	Links      AlertLinks  `json:"links"`
 	FiringCall *FiringCall `json:"firing_call,omitempty"`
-	Hint       string      `json:"hint"`
+	Hint       string      `json:"hint,omitempty"` // for an agent; none on a job's standard input
 	Untrusted  Untrusted   `json:"untrusted"`
 }
 
@@ -86,12 +86,12 @@ type FiringCall struct {
 const recentFiring = 10 * time.Minute
 
 const (
-	hintFiring = "Beacon woke you for this alert group. Get its evidence and timeline in one call: the MCP tool get_alert with " +
+	hintFiring = "This alert group fired. Get its evidence and timeline in one call: the MCP tool get_alert with " +
 		"alert.id, or GET links.alert with a token that has status:read. add_note leaves what you find or do on the alert, " +
 		"for people to see; probe_now checks again from every location after a fix. Beacon does not decide what to do: you do."
 	hintResolved = "This alert group has resolved. get_alert shows what happened, in its timeline; add_note leaves a closing note for people to see."
 	// hintResolvedSoon is the hint when the firing call is recent: the agent's earlier run may still be at work.
-	hintResolvedSoon = "This alert group has resolved soon after Beacon woke you for it (firing_call), so the run that call started " +
+	hintResolvedSoon = "This alert group has resolved soon after the call that told you of it (firing_call), so the run that call started " +
 		"may still be finishing its notes. Read get_alert first, its notes and timeline included, and leave a closing note with add_note only " +
 		"if what it says is not there yet."
 )
@@ -112,7 +112,7 @@ func newDelivery() string {
 // that were woken for it and asked to hear of the end.
 func (b *Bridge) takes(h config.Agent, g *store.Group, event string) bool {
 	if event == "resolved" {
-		return h.Resolved && slices.ContainsFunc(g.Agents, func(c store.AgentCall) bool { return c.Hook == h.Name && c.Event == "firing" })
+		return h.Resolved && slices.ContainsFunc(g.Agents, func(c store.AgentCall) bool { return c.Hook == h.Key() && c.Event == "firing" })
 	}
 	if !slices.Contains(h.Severities, g.Severity) {
 		return false
@@ -136,10 +136,10 @@ func (b *Bridge) takes(h config.Agent, g *store.Group, event string) bool {
 // is on the timeline when the agent is told.
 func (b *Bridge) wake(g *store.Group, event string) {
 	for _, h := range b.d.Config.Agents {
-		if !b.takes(h, g, event) {
+		if h.Kind == config.RuleJob || !h.On() || !b.takes(h, g, event) { // a job's: heal
 			continue
 		}
-		c := store.AgentCall{Hook: h.Name, Kind: h.Kind, Event: event, Delivery: newDelivery(), Status: "pending", At: b.now(), Reporter: h.Reporter}
+		c := store.AgentCall{Hook: h.Key(), HookName: ruleName(h), Kind: h.Kind, Event: event, Delivery: newDelivery(), Status: "pending", At: b.now(), Reporter: h.Reporter}
 		if d := h.ResolvedWait(); event == "resolved" && d > 0 {
 			c.Due = c.At.Add(d)
 		}
@@ -161,11 +161,11 @@ func (b *Bridge) hookBody(g *store.Group, h config.Agent, c store.AgentCall) []b
 		}
 		v = dispatch{Ref: h.Ref, Inputs: inputs}
 	} else {
-		p := HookPayload{Delivery: c.Delivery, Event: c.Event, At: c.At, Hook: h.Name, Alert: b.brief(g), Links: b.links(g),
+		p := HookPayload{Delivery: c.Delivery, Event: c.Event, At: c.At, Hook: h.Key(), Alert: b.brief(g), Links: b.links(g),
 			Hint: hintFiring + b.heartbeatHint(g), Untrusted: untrusted("alert.title", "alert.description", "alert.service", "alert.services", "alert.labels",
 				"links.runbook", "links.dashboard")}
 		if c.Event == "resolved" {
-			p.Hint, p.FiringCall = hintResolved, firingCall(g, h.Name, c.At)
+			p.Hint, p.FiringCall = hintResolved, firingCall(g, h.Key(), c.At)
 			if p.FiringCall != nil && p.FiringCall.Recent {
 				p.Hint = hintResolvedSoon
 			}
@@ -317,7 +317,7 @@ func (b *Bridge) send(ctx context.Context, h config.Agent, c store.AgentCall, bo
 // echoed to the chat, and the card shows it.
 func (b *Bridge) recordCall(ctx context.Context, groupID string, c store.AgentCall) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.release(ctx)
 	g, ok := b.d.Store.Group(groupID)
 	i := -1
 	if ok {
@@ -330,8 +330,8 @@ func (b *Bridge) recordCall(ctx context.Context, groupID string, c store.AgentCa
 	// A runner can report before the webhook response is recorded, or during a transport retry.
 	c.Run, c.RunStart = g.Agents[i].Run, g.Agents[i].RunStart
 	g.Agents[i] = c
-	if c.Status != "pending" && c.Event == "firing" && g.Firing() && b.patchAllowed(&g, false) {
-		b.patch(ctx, &g)
+	if c.Status != "pending" && c.Event == "firing" && g.Firing() {
+		b.showCard(&g)
 	}
 	if err := b.saveGroup(g); err != nil {
 		b.d.Log.Error("save group", "err", err)
@@ -355,7 +355,7 @@ func (b *Bridge) recordArchivedCall(group string, call store.AgentCall, detail s
 				return true, nil, nil
 			}
 			entry := store.AuditEntry{Time: b.now(), Actor: "beacon", Via: "hook", Action: "wake_agent", Target: o.ID,
-				Detail: fmt.Sprintf("%s (%s, %s): %s, %d attempts (delivery %s)", d.Hook, call.Kind, d.Event, detail, d.Attempts, d.ID)}
+				Detail: fmt.Sprintf("%s (%s, %s): %s, %d attempts (delivery %s)", d.Called(), call.Kind, d.Event, detail, d.Attempts, d.ID)}
 			return true, &entry, nil
 		})
 	if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -370,29 +370,50 @@ func (b *Bridge) called(ctx context.Context, g *store.Group, c store.AgentCall, 
 		outcome = "failed: " + c.Error
 	}
 	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: "beacon", Via: "hook", Action: "wake_agent", Target: g.ID,
-		Detail: fmt.Sprintf("%s (%s, %s): %s, %d attempts", c.Hook, c.Kind, c.Event, outcome, c.Attempts)})
+		Detail: fmt.Sprintf("%s (%s, %s): %s, %d attempts", c.Called(), c.Kind, c.Event, outcome, c.Attempts)})
 	if !echo {
 		return
 	}
 	title := chatSafe(b.title(g))
 	switch {
 	case c.Status != "ok":
-		b.echo(ctx, b.t("Delivery to hook %s for \"%s\" failed: %s", c.Hook, title, chatSafe(c.Error)))
+		b.echo(ctx, b.t("Delivery to callback %s for \"%s\" failed: %s", chatSafe(c.Called()), title, chatSafe(c.Error)))
 	case c.Event == "resolved":
-		b.echo(ctx, b.t("Delivered recovery notice for \"%s\" to hook %s", title, c.Hook))
+		b.echo(ctx, b.t("Delivered recovery notice for \"%s\" to callback %s", title, chatSafe(c.Called())))
 	default:
-		b.echo(ctx, b.t("Delivered alert to hook %s for \"%s\"", c.Hook, title))
+		b.echo(ctx, b.t("Delivered alert to callback %s for \"%s\"", chatSafe(c.Called()), title))
 	}
 }
 
-// hook is the configured hook called name.
-func (b *Bridge) hook(name string) (config.Agent, bool) {
+// ruleName is what a rule's records keep of its name beside its ID: nothing when both are alike.
+func ruleName(h config.Agent) string {
+	if h.Name == h.Key() {
+		return ""
+	}
+	return h.Name
+}
+
+// hook is the healing rule with this ID.
+func (b *Bridge) hook(id string) (config.Agent, bool) {
 	agents := b.rt().Config.Agents
-	i := slices.IndexFunc(agents, func(h config.Agent) bool { return h.Name == name })
+	i := slices.IndexFunc(agents, func(h config.Agent) bool { return h.Key() == id })
 	if i < 0 {
 		return config.Agent{}, false
 	}
 	return agents[i], true
+}
+
+// ruleCalled is the healing rule a caller of the API names: by its ID, or by its name, which no other rule
+// has for its ID (config.Config).
+func (b *Bridge) ruleCalled(name string) (config.Agent, bool) {
+	if h, ok := b.hook(name); ok {
+		return h, true
+	}
+	agents := b.rt().Config.Agents
+	if i := slices.IndexFunc(agents, func(h config.Agent) bool { return h.Name == name }); i >= 0 {
+		return agents[i], true
+	}
+	return config.Agent{}, false
 }
 
 // resumeWakes takes up the calls a restart interrupted: one still pending is tried again when it was
@@ -401,9 +422,9 @@ func (b *Bridge) resumeWakes(ctx context.Context) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, g := range b.d.Store.Groups() {
-		changed := false
+		changed := b.resumeHealing(ctx, &g)
 		for i, c := range g.Agents {
-			if c.Status != "pending" {
+			if c.Status != "pending" || c.Kind == store.KindJob {
 				continue
 			}
 			h, ok := b.hook(c.Hook)

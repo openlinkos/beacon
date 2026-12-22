@@ -200,3 +200,22 @@ func TestMonitorRoutes(t *testing.T) {
 		t.Errorf("probe now without probes to ask: %d %v", code, out)
 	}
 }
+
+// A healing rule's services are chosen from the monitors, by name, and what alerts name besides.
+func TestRuleServices(t *testing.T) {
+	e, c, _ := setupMonitors(t)
+	admin := e.Token(t, "admin", "status:read", "accounts:write", "config:write")
+	if code, out := c.do("POST", "/api/v1/monitors", admin, `{"id": "pay", "name": "Payments", "type": "http", "target": "https://example.com/"}`); code != 201 {
+		t.Fatalf("create: %d %v", code, out)
+	}
+	code, out := c.do("GET", "/api/v1/healing-rules", admin, "")
+	list, _ := out["services"].([]any)
+	if code != 200 || len(list) == 0 || list[0].(map[string]any)["service"] != "pay" || list[0].(map[string]any)["name"] != "Payments" {
+		t.Fatalf("services: %d %v", code, out)
+	}
+	for _, s := range list[1:] {
+		if s := s.(map[string]any); s["service"] == "pay" || s["service"] == "" || s["name"] != nil {
+			t.Errorf("a service only alerts name: %v", s)
+		}
+	}
+}

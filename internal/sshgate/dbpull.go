@@ -63,6 +63,7 @@ type feed struct {
 	need chan struct{}
 	done chan struct{}
 	cur  []byte
+	over bool // the connection ended: what the reader was in the midst of never came whole
 }
 
 // newFeed starts read on a goroutine of its own, and waits until it wants bytes (or has ended). A read
@@ -79,10 +80,12 @@ func newFeed(p *pullProtocol, read func(io.Reader) error) *feed {
 		}()
 		err := read(f)
 		switch {
-		case err == nil, errors.Is(err, io.EOF):
+		case err == nil, f.over:
 			p.r.stop("")
 		case errors.Is(err, errTooLarge):
 			p.r.stop(store.UnrecordedTooLarge)
+		case errors.Is(err, errCompressed):
+			p.r.stop(store.UnrecordedCompressed)
 		default:
 			p.r.stop(store.UnrecordedUnknown)
 		}
@@ -102,6 +105,7 @@ func (f *feed) Read(b []byte) (int, error) {
 		f.need <- struct{}{}
 		p, ok := <-f.in
 		if !ok {
+			f.over = true
 			return 0, io.EOF
 		}
 		f.cur = p

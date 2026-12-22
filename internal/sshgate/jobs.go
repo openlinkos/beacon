@@ -1,9 +1,11 @@
 package sshgate
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -37,13 +39,14 @@ type JobInput struct {
 	Timeout    int      `json:"timeout,omitempty"`
 	Background bool     `json:"-"`
 
-	schedule string // the schedule (store.JobSchedule) whose run this is
-	files    bool   // a file sent (sendfile.go): a Telnet device in a group, which has no files, is passed by
+	schedule string            // the saved job (store.JobSchedule) whose run this is
+	trigger  *store.JobTrigger // the alert it runs for (alertjobs.go)
+	stdin    string            // each command's standard input; a Telnet device has none
+	files    bool              // a file sent (sendfile.go): a Telnet device in a group, which has no files, is passed by
 }
 
-// JobRan is a machine's state in a job when the command ran to its end on a Telnet device, which reports
-// no exit status.
-const JobRan = "done"
+// JobRan is the state of a Telnet device in a job whose command ran to its end (store.JobRan).
+const JobRan = store.JobRan
 
 // ErrNoJob is a job that does not exist, or that the caller may not see.
 var ErrNoJob = errors.New("no such job")
@@ -52,7 +55,7 @@ type runningJob struct {
 	mu      sync.Mutex
 	job     store.Job
 	cancel  context.CancelFunc
-	stopped bool
+	stopped string // cut short, and how: store.JobStopped by someone, store.JobInterrupted as Beacon stops
 	done    chan struct{}
 }
 
@@ -122,7 +125,7 @@ func (g *Gate) StartJob(ctx context.Context, who Actor, in JobInput) (store.Job,
 	in.Timeout = min(in.Timeout, int(maxTimeout/time.Second))
 	now := g.now().UTC()
 	j := store.Job{ID: newID(now), Command: in.Command, Cwd: in.Cwd, Timeout: in.Timeout, Actor: who.Name, Principal: who.Key, Via: who.Via,
-		Background: in.Background, State: store.JobRunning, Created: now, Schedule: in.schedule}
+		Background: in.Background, State: store.JobRunning, Created: now, Schedule: in.schedule, Trigger: in.trigger}
 	for _, m := range machines {
 		j.Results = append(j.Results, store.JobResult{Machine: m, State: "pending"})
 	}
@@ -130,13 +133,17 @@ func (g *Gate) StartJob(ctx context.Context, who Actor, in JobInput) (store.Job,
 		return store.Job{}, ErrEvidenceUnavailable
 	}
 	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "job_start", Target: j.ID,
-		Detail: fmt.Sprintf("%d machines: %s", len(machines), short(in.Command, 200))})
+		Detail: fmt.Sprintf("%d machines: %s", len(machines), short(in.Command, 200)), Run: who.Run, Reason: who.Reason})
 	jctx, cancel := context.WithCancel(context.Background())
 	rj := &runningJob{job: j, cancel: cancel, done: make(chan struct{})}
 	g.jobs.mu.Lock()
 	g.jobs.by[j.ID] = rj
 	g.jobs.mu.Unlock()
-	go g.runJob(jctx, who, in, rj)
+	filed := g.working()
+	go func() {
+		defer filed()
+		g.runJob(jctx, who, in, rj)
+	}()
 	return g.jobView(rj), nil
 }
 
@@ -165,8 +172,8 @@ func (g *Gate) runJob(ctx context.Context, who Actor, in JobInput, rj *runningJo
 	wg.Wait()
 	rj.mu.Lock()
 	rj.job.State, rj.job.Ended = store.JobDone, g.now().UTC()
-	if rj.stopped {
-		rj.job.State = store.JobStopped
+	if rj.stopped != "" {
+		rj.job.State = rj.stopped
 	}
 	j := rj.job
 	j.Results = slices.Clone(rj.job.Results)
@@ -204,7 +211,7 @@ func (g *Gate) runJobMachine(ctx context.Context, who Actor, in JobInput, rj *ru
 	}
 	machine := rj.job.Results[i].Machine
 	if ctx.Err() != nil {
-		update(func(r *store.JobResult) { r.State = store.JobStopped })
+		update(func(r *store.JobResult) { r.State = cmp.Or(rj.stopped, store.JobStopped) })
 		return
 	}
 	update(func(r *store.JobResult) { r.State, r.Started = "running", g.now().UTC() })
@@ -223,7 +230,11 @@ func (g *Gate) runJobMachine(ctx context.Context, who Actor, in JobInput, rj *ru
 		}
 		r.Output, r.Truncated = clean(out.String()), cut
 	}
-	t, timedOut, err := g.runCommand(ctx, who, machine, RunInput{Command: in.Command, Cwd: in.Cwd, Timeout: in.Timeout, Account: in.Account},
+	stdin := in.stdin
+	if m, ok := g.d.Store.Machine(machine); ok && m.Telnet() {
+		stdin = ""
+	}
+	t, timedOut, err := g.runCommand(ctx, who, machine, RunInput{Command: in.Command, Cwd: in.Cwd, Stdin: stdin, Timeout: in.Timeout, Account: in.Account},
 		run{job: rj.job.ID, tap: tap, started: func(id string) { update(func(r *store.JobResult) { r.Session = id }) }})
 	rj.mu.Lock()
 	stopped := rj.stopped
@@ -235,8 +246,8 @@ func (g *Gate) runJobMachine(ctx context.Context, who Actor, in JobInput, rj *ru
 			r.Ms = t.Ended.Sub(t.Started).Milliseconds()
 		}
 		switch {
-		case stopped && (err != nil || timedOut || t.Exit == nil):
-			r.State = store.JobStopped
+		case stopped != "" && (err != nil || timedOut || t.Exit == nil):
+			r.State = stopped
 		case err != nil:
 			r.State, r.Error, r.Code = "refused", err.Error(), ErrorCode(err)
 			if t.ID != "" {
@@ -286,14 +297,7 @@ func (g *Gate) mayJob(p store.Principal, j *store.Job) bool {
 	seen := false
 	for i := range j.Results {
 		r := &j.Results[i]
-		rec, ok := g.d.Store.Session(r.Session)
-		if !ok {
-			rec = store.SessionRecord{Machine: r.Machine, Started: j.Created}
-			if m, found := g.d.Store.Machine(r.Machine); found {
-				rec.MachineRegistration, rec.Critical = m.Registration(), m.Critical
-			}
-		}
-		if access.Visible(rec) {
+		if access.Visible(g.jobSession(*j, *r)) {
 			seen = true
 		} else {
 			r.Output, r.Error = "", ""
@@ -321,34 +325,72 @@ func (g *Gate) Job(p store.Principal, id string) (store.Job, error) {
 	return j, nil
 }
 
-// JobFilter narrows a list of jobs: State, Actor (store.RanBy) and Schedule (the runs of one).
+// JobFilter narrows a list of jobs: State, Actor (store.RanBy), Person (a person, with their agents),
+// Machine (one it ran on), Schedule (the runs of one saved job), Rule and Alert (those a healing rule started,
+// those run for one alert group), Search (a part of the command, or of the
+// file's name or path), Failed (JobFailed), and From and To, which bound when it was created. Count has
+// every match counted, not only looked for until the page is full.
 type JobFilter struct {
-	State, Actor, Schedule string
-	Limit                  int
+	State, Actor, Person, Machine, Schedule, Rule, Alert, Search string
+	Failed                                                       bool
+	From, To                                                     time.Time
+	Limit, Offset                                                int
+	Count                                                        bool
+}
+
+func (f JobFilter) matches(j store.Job) bool {
+	has := func(s string) bool { return strings.Contains(strings.ToLower(s), strings.ToLower(f.Search)) }
+	return (f.State == "" || j.State == f.State) && (f.Actor == "" || store.RanBy(j.Actor, f.Actor)) && (f.Person == "" || ofPerson(j.Actor, f.Person)) &&
+		(f.Schedule == "" || j.Schedule == f.Schedule) && (f.Rule == "" || j.Trigger != nil && j.Trigger.Rule == f.Rule) &&
+		(f.Alert == "" || j.Trigger != nil && j.Trigger.Alert == f.Alert) && (!f.Failed || JobFailed(j)) &&
+		(f.Machine == "" || slices.ContainsFunc(j.Results, func(r store.JobResult) bool { return r.Machine == f.Machine })) &&
+		(f.Search == "" || has(j.Command) || j.File != nil && (has(j.File.Name) || has(j.File.Path)))
+}
+
+// JobPage is a page of the jobs, and how many match when the filter asks for it.
+type JobPage struct {
+	Jobs  []store.Job `json:"jobs"`
+	Total *int        `json:"total,omitempty"`
 }
 
 // Jobs lists the jobs p may see, the newest first.
 func (g *Gate) Jobs(p store.Principal, f JobFilter) ([]store.Job, error) {
-	if g == nil {
-		return nil, ErrDisabled
-	}
+	out, err := g.JobPage(p, f)
+	return out.Jobs, err
+}
+
+// JobPage lists the jobs p may see, the newest first, without what their machines printed: get_job gives
+// that.
+func (g *Gate) JobPage(p store.Principal, f JobFilter) (JobPage, error) {
 	if f.Limit <= 0 || f.Limit > 500 {
 		f.Limit = 50
 	}
-	out := g.d.Store.Jobs(f.Limit, func(j store.Job) bool {
-		if rj := g.jobs.get(j.ID); rj != nil {
-			j = g.jobView(rj)
+	var ids []string
+	total := 0
+	err := g.JobsStartedFor(p, f.From, f.To, func(j store.Job) bool {
+		if f.matches(j) {
+			if total++; total > f.Offset && len(ids) < f.Limit {
+				ids = append(ids, j.ID)
+			}
 		}
-		return (f.State == "" || j.State == f.State) && (f.Actor == "" || store.RanBy(j.Actor, f.Actor)) && (f.Schedule == "" || j.Schedule == f.Schedule) && g.mayJob(p, &j)
+		return f.Count || len(ids) < f.Limit
 	})
-	for i := range out {
-		if rj := g.jobs.get(out[i].ID); rj != nil {
-			out[i] = g.jobView(rj)
+	if err != nil {
+		return JobPage{}, err
+	}
+	out := JobPage{Jobs: []store.Job{}}
+	if f.Count {
+		out.Total = &total
+	}
+	for _, id := range ids {
+		j, err := g.Job(p, id)
+		if err != nil { // gone since
+			continue
 		}
-		g.mayJob(p, &out[i])
-		for k := range out[i].Results { // a list says how each machine went; get_job gives the output
-			out[i].Results[k].Output = ""
+		for k := range j.Results {
+			j.Results[k].Output = ""
 		}
+		out.Jobs = append(out.Jobs, j)
 	}
 	return out, nil
 }
@@ -375,7 +417,7 @@ func (g *Gate) StopJob(ctx context.Context, who Actor, id string) (store.Job, er
 		return j, nil // it has ended
 	}
 	rj.mu.Lock()
-	rj.stopped, rj.job.StoppedBy = true, who.Name
+	rj.stopped, rj.job.StoppedBy = store.JobStopped, who.Name
 	rj.mu.Unlock()
 	rj.cancel()
 	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "job_stop", Target: id})
@@ -399,13 +441,28 @@ func (g *Gate) WaitJob(ctx context.Context, p store.Principal, id string, d time
 	return g.Job(p, id)
 }
 
+// interrupt stops the running jobs because Beacon stops, which their records then say.
+func (s *jobSet) interrupt() {
+	s.mu.Lock()
+	running := slices.Collect(maps.Values(s.by))
+	s.mu.Unlock()
+	for _, rj := range running {
+		rj.mu.Lock()
+		if rj.stopped == "" {
+			rj.stopped = store.JobInterrupted
+		}
+		rj.mu.Unlock()
+		rj.cancel()
+	}
+}
+
 // InterruptJobs marks the jobs that were running when Beacon stopped as interrupted; main calls it at
 // start.
 func (g *Gate) InterruptJobs() {
 	if g == nil {
 		return
 	}
-	if n, err := g.d.Store.InterruptJobs(); err != nil {
+	if n, err := g.d.Store.InterruptJobs(func(id string) bool { return g.jobs.get(id) != nil }); err != nil {
 		g.d.Log.Warn("jobs left running could not be marked interrupted", "err", err)
 	} else if n > 0 {
 		g.d.Log.Info("jobs that were running when Beacon stopped are marked interrupted", "jobs", n)
@@ -424,6 +481,7 @@ func ErrorCode(err error) string {
 		{ErrRecordingLimit, "ssh.recording_limit"}, {ErrEvidenceUnavailable, "ssh.evidence_unavailable"},
 		{ErrRecordingFailed, "ssh.evidence_unavailable"}, {ErrTerminated, "session.terminated"}, {ErrStandby, "ssh.standby"},
 		{ErrMachineChanged, "machine.changed"}, {ErrBadInput, "bad_input"}, {ErrExists, "machine.exists"}, {ErrAlias, "machine.alias"},
+		{ErrJobGoesOn, "job.running"}, {ErrJobLimit, "job.limit"}, {ErrNoSchedule, "schedule.not_found"}, {ErrDisabled, "ssh.disabled"},
 		{ErrTelnet, "machine.telnet"}, {ErrTelnetSignIn, "machine.telnet_sign_in"}, {ErrGatewayInUse, "machine.gateway_in_use"},
 	} {
 		if errors.Is(err, e.err) {

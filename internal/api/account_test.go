@@ -26,21 +26,10 @@ import (
 type browser struct {
 	c        client
 	cookie   string
-	vault    string // the vault's unlock in this browser (VaultCookie)
 	remember string // this browser remembered for the second step (RememberCookie)
 	csrf     string
 	agent    string
 	headers  map[string]string
-}
-
-// unlockedIn is p, in a console session, with the vault unlocked in its browser, as signing in leaves it.
-func unlockedIn(t *testing.T, st *store.Store, p store.Principal) store.Principal {
-	t.Helper()
-	key, err := st.UnlockVault(p, time.Time{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p.WithVaultKey(key)
 }
 
 func (b *browser) do(method, path, body string) (int, map[string]any) {
@@ -51,9 +40,6 @@ func (b *browser) do(method, path, body string) (int, map[string]any) {
 	}
 	if b.cookie != "" {
 		req.Header.Set("Cookie", ConsoleCookie+"="+b.cookie)
-	}
-	if b.vault != "" {
-		req.Header.Add("Cookie", VaultCookie+"="+b.vault)
 	}
 	if b.remember != "" {
 		req.Header.Add("Cookie", RememberCookie+"="+b.remember)
@@ -79,12 +65,6 @@ func (b *browser) do(method, path, body string) (int, map[string]any) {
 				b.c.t.Errorf("the session cookie: %+v", ck)
 			}
 			b.cookie = ck.Value
-		}
-		if ck.Name == VaultCookie {
-			if !ck.HttpOnly || !ck.Secure || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/" || !ck.Expires.IsZero() || ck.MaxAge > 0 {
-				b.c.t.Errorf("the vault's cookie: %+v", ck)
-			}
-			b.vault = ck.Value
 		}
 		if ck.Name == RememberCookie {
 			if !ck.HttpOnly || !ck.Secure || ck.SameSite != http.SameSiteLaxMode || ck.Path != "/" || ck.Value != "" && ck.MaxAge < 29*24*3600 {

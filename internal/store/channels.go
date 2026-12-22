@@ -2,20 +2,23 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
-// Notification channels (package channels): where alerts are told besides the on-call people, each with
+// Notification channels (package channels): where alerts are told besides the recipients, each with
 // its provider's settings and its secrets sealed with the master key; and the notices waiting to be
 // delivered to them, kept until delivered or given up, so that a restart loses none.
 var (
 	bucketChannels      = []byte("notification-channels")
 	bucketChannelQueue  = []byte("notification-queue")
 	bucketChannelMarked = []byte("notification-reminders")
+	bucketChannelFailed = []byte("notification-failures")
 )
 
 // NotificationChannel is one channel. Secrets is the sealed JSON of its secret fields; SecretFields
@@ -39,6 +42,58 @@ type NotificationChannel struct {
 	Created       time.Time `json:"created"`
 	Updated       time.Time `json:"updated"`
 	By            string    `json:"by,omitempty"`
+	// Severities and Hours limit what the channel takes: alerts of these severities, that are told in
+	// these hours. None: all.
+	Severities []string       `json:"severities,omitempty"`
+	Hours      []ChannelHours `json:"hours,omitempty"`
+	Version    int64          `json:"version"` // moves with every save (versions.go)
+}
+
+// ChannelHours are hours of the week, in Beacon's time zone: from StartTime to EndTime (HH:MM) on each of
+// Weekdays (0 Sunday to 6; none: every day), or to EndTime of the day after when it is not later than
+// StartTime.
+type ChannelHours struct {
+	Weekdays  []int  `json:"weekdays,omitempty"`
+	StartTime string `json:"start_time"`
+	EndTime   string `json:"end_time"`
+}
+
+const (
+	dayMinutes  = 24 * 60
+	WeekMinutes = 7 * dayMinutes // a week begins on Sunday at 00:00
+)
+
+// Check says what is wrong with the hours, if anything.
+func (h ChannelHours) Check() error {
+	if !hhmm.MatchString(h.StartTime) || !hhmm.MatchString(h.EndTime) {
+		return errors.New("start_time and end_time are HH:MM")
+	}
+	for i, d := range h.Weekdays {
+		if d < 0 || d > 6 || slices.Contains(h.Weekdays[:i], d) {
+			return errors.New("weekdays are 0 (Sunday) to 6, each once")
+		}
+	}
+	return nil
+}
+
+// Each calls fn with every minute of the week that is in the hours.
+func (h ChannelHours) Each(fn func(minute int)) {
+	of := func(clock string) int {
+		t, _ := time.Parse("15:04", clock)
+		return t.Hour()*60 + t.Minute()
+	}
+	start, length := of(h.StartTime), of(h.EndTime)-of(h.StartTime)
+	if length <= 0 {
+		length += dayMinutes
+	}
+	for d := range 7 {
+		if len(h.Weekdays) > 0 && !slices.Contains(h.Weekdays, d) {
+			continue
+		}
+		for m := range length {
+			fn((d*dayMinutes + start + m) % WeekMinutes)
+		}
+	}
 }
 
 // ChannelNotice is a message waiting for a channel.
@@ -51,13 +106,14 @@ type ChannelNotice struct {
 	Created  time.Time       `json:"created"`
 	NextAt   time.Time       `json:"next_at"`
 	Attempts int             `json:"attempts,omitempty"`
+	TriedAt  time.Time       `json:"tried_at,omitzero"`
 	LastErr  string          `json:"last_error,omitempty"`
 }
 
 // Channels lists the channels, by name.
 func (s *Store) Channels() []NotificationChannel {
 	var out []NotificationChannel
-	_ = s.db.View(func(tx kv.Tx) error {
+	_ = s.view(func(tx kv.Tx) error {
 		tx.Range(bucketChannels, kv.Range{}, func(_, v []byte) bool {
 			var c NotificationChannel
 			if json.Unmarshal(v, &c) == nil {
@@ -77,7 +133,7 @@ func (s *Store) Channels() []NotificationChannel {
 func (s *Store) Channel(id string) (NotificationChannel, bool) {
 	var c NotificationChannel
 	found := false
-	_ = s.db.View(func(tx kv.Tx) error {
+	_ = s.view(func(tx kv.Tx) error {
 		if v := tx.Get(bucketChannels, []byte(id)); v != nil {
 			found = json.Unmarshal(v, &c) == nil
 		}
@@ -86,33 +142,59 @@ func (s *Store) Channel(id string) (NotificationChannel, bool) {
 	return c, found
 }
 
-// PutChannel stores a channel and its audit entry together.
-func (s *Store) PutChannel(c NotificationChannel, entry AuditEntry) error {
-	b, err := json.Marshal(c)
+// PutChannel stores a channel, and then its audit entry; ifVersion is the version it was read at, if it
+// matters (CheckVersion).
+func (s *Store) PutChannel(c NotificationChannel, ifVersion *int64, entry AuditEntry) error {
+	err := s.update(func(tx kv.Tx) error {
+		var old NotificationChannel
+		decodeKey(tx, bucketChannels, []byte(c.ID), &old)
+		if err := CheckVersion(ifVersion, old.Version); err != nil {
+			return err
+		}
+		c.Version = old.Version + 1
+		b, err := json.Marshal(c)
+		if err != nil {
+			return err
+		}
+		return tx.Put(bucketChannels, []byte(c.ID), b)
+	})
 	if err != nil {
-		return err
-	}
-	if err := s.db.Update(func(tx kv.Tx) error { return tx.Put(bucketChannels, []byte(c.ID), b) }); err != nil {
 		return err
 	}
 	return s.Audit(entry)
 }
 
-// DeleteChannel removes a channel, and what waits for it.
+// DeleteChannel removes a channel, and what waits for it, whose rows in the record of notifications then
+// say so.
 func (s *Store) DeleteChannel(id string, entry AuditEntry) error {
-	err := s.db.Update(func(tx kv.Tx) error {
+	err := s.update(func(tx kv.Tx) error {
 		var gone [][]byte
+		var rows []NotificationRecord
 		tx.Range(bucketChannelQueue, kv.Range{}, func(k, v []byte) bool {
 			var n ChannelNotice
 			if json.Unmarshal(v, &n) == nil && n.Channel == id {
 				gone = append(gone, append([]byte(nil), k...))
+				rows = append(rows, NotificationRecord{ID: n.ID, Alert: n.Group})
 			}
 			return true
 		})
+		for _, r := range rows {
+			v := tx.Get(bucketNotificationRecords, noticeKey(r.Alert, r.ID))
+			if v == nil || json.Unmarshal(v, &r) != nil {
+				continue
+			}
+			r.Result, r.NextAt = NoticeWithdrawn, time.Time{}
+			if err := putNotice(tx, r); err != nil {
+				return err
+			}
+		}
 		for _, k := range gone {
 			if err := tx.Delete(bucketChannelQueue, k); err != nil {
 				return err
 			}
+		}
+		if err := tx.Delete(bucketChannelFailed, []byte(id)); err != nil {
+			return err
 		}
 		return tx.Delete(bucketChannels, []byte(id))
 	})
@@ -122,29 +204,18 @@ func (s *Store) DeleteChannel(id string, entry AuditEntry) error {
 	return s.Audit(entry)
 }
 
-// QueueNotices stores notices to deliver.
-func (s *Store) QueueNotices(ns []ChannelNotice) error {
-	if len(ns) == 0 {
+// QueueNotices stores notices to deliver, with their rows in the record of notifications.
+func (s *Store) QueueNotices(q ChannelQueue) error {
+	if len(q.Notices) == 0 && len(q.Rows) == 0 && len(q.Reminders) == 0 {
 		return nil
 	}
-	return s.db.Update(func(tx kv.Tx) error {
-		for _, n := range ns {
-			b, err := json.Marshal(n)
-			if err != nil {
-				return err
-			}
-			if err := tx.Put(bucketChannelQueue, []byte(n.ID), b); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
+	return s.keep(q.put)
 }
 
 // Notices lists the notices waiting, the oldest first.
 func (s *Store) Notices() []ChannelNotice {
 	var out []ChannelNotice
-	_ = s.db.View(func(tx kv.Tx) error {
+	_ = s.view(func(tx kv.Tx) error {
 		tx.Range(bucketChannelQueue, kv.Range{}, func(_, v []byte) bool {
 			var n ChannelNotice
 			if json.Unmarshal(v, &n) == nil {
@@ -158,9 +229,17 @@ func (s *Store) Notices() []ChannelNotice {
 	return out
 }
 
-// FinishNotice removes a delivered (or abandoned) notice, or stores it for another try.
-func (s *Store) FinishNotice(n ChannelNotice, done bool) error {
-	return s.db.Update(func(tx kv.Tx) error {
+// FinishNotice removes a delivered (or abandoned) notice, or stores it for another try, and writes its
+// row in the record of notifications; a try that failed counts among the channel's failures, and one that
+// arrived ends them.
+func (s *Store) FinishNotice(n ChannelNotice, done bool, row NotificationRecord) error {
+	return s.keep(func(tx kv.Tx) error {
+		if err := putNotice(tx, row); err != nil {
+			return err
+		}
+		if err := countFailure(tx, n.Channel, row); err != nil {
+			return err
+		}
 		if done {
 			return tx.Delete(bucketChannelQueue, []byte(n.ID))
 		}
@@ -172,22 +251,97 @@ func (s *Store) FinishNotice(n ChannelNotice, done bool) error {
 	})
 }
 
-// Reminded is when a firing group's channels were last told of it (its firing, or a reminder).
-func (s *Store) Reminded(group string) time.Time {
-	var t time.Time
-	_ = s.db.View(func(tx kv.Tx) error {
-		t, _ = time.Parse(time.RFC3339Nano, string(tx.Get(bucketChannelMarked, []byte(group))))
-		return nil
-	})
-	return t
+// ChannelFailure is what a channel failed at since something last arrived by it: how many sends in a row,
+// since when, and why the last one did. It outlives the notices, which are given up after a day.
+type ChannelFailure struct {
+	Tries int       `json:"tries"`
+	Since time.Time `json:"since"`
+	Error string    `json:"error,omitempty"`
 }
 
-// SetReminded records when a group's channels were told of it; a zero time forgets it.
-func (s *Store) SetReminded(group string, at time.Time) error {
-	return s.db.Update(func(tx kv.Tx) error {
-		if at.IsZero() {
-			return tx.Delete(bucketChannelMarked, []byte(group))
-		}
-		return tx.Put(bucketChannelMarked, []byte(group), []byte(at.UTC().Format(time.RFC3339Nano)))
+func countFailure(tx kv.Tx, channel string, row NotificationRecord) error {
+	switch row.Result {
+	case NoticeDelivered:
+		return tx.Delete(bucketChannelFailed, []byte(channel))
+	case NoticeRetrying:
+	default:
+		return nil
+	}
+	f := ChannelFailure{Since: row.TriedAt}
+	if v := tx.Get(bucketChannelFailed, []byte(channel)); v != nil {
+		_ = json.Unmarshal(v, &f)
+	}
+	f.Tries++
+	f.Error = row.Error
+	b, err := json.Marshal(f)
+	if err != nil {
+		return err
+	}
+	return tx.Put(bucketChannelFailed, []byte(channel), b)
+}
+
+// ChannelFailures are the failures of the channels that have any, by the channel's id.
+func (s *Store) ChannelFailures() map[string]ChannelFailure {
+	out := map[string]ChannelFailure{}
+	_ = s.view(func(tx kv.Tx) error {
+		tx.Range(bucketChannelFailed, kv.Range{}, func(k, v []byte) bool {
+			var f ChannelFailure
+			if json.Unmarshal(v, &f) == nil {
+				out[string(k)] = f
+			}
+			return true
+		})
+		return nil
 	})
+	return out
+}
+
+// ClearChannelFailure forgets a channel's failures: a test arrived, or it sends elsewhere now.
+func (s *Store) ClearChannelFailure(channel string) error {
+	return s.update(func(tx kv.Tx) error { return tx.Delete(bucketChannelFailed, []byte(channel)) })
+}
+
+// Reminders is where the reminders of a firing group stand: when its channels were last told of it (its
+// firing, a change or a reminder), how many reminders they had since the last that was not one, and
+// whether someone holds the alert, so that none is sent.
+type Reminders struct {
+	Last time.Time
+	Sent int
+	Held bool
+}
+
+// Reminded reads where a group's reminders stand. Older versions kept only the time.
+func (s *Store) Reminded(group string) Reminders {
+	var r Reminders
+	_ = s.view(func(tx kv.Tx) error {
+		f := strings.Fields(string(tx.Get(bucketChannelMarked, []byte(group))))
+		if len(f) > 0 {
+			r.Last, _ = time.Parse(time.RFC3339Nano, f[0])
+		}
+		if len(f) > 1 {
+			r.Sent, _ = strconv.Atoi(f[1])
+		}
+		r.Held = len(f) > 2 && f[2] == "held"
+		return nil
+	})
+	return r
+}
+
+// SetReminded records where a group's reminders stand; a zero Last forgets them.
+func (s *Store) SetReminded(group string, r Reminders) error {
+	return s.keep(func(tx kv.Tx) error { return putReminders(tx, group, r) })
+}
+
+func putReminders(tx kv.Tx, group string, r Reminders) error {
+	if r.Last.IsZero() {
+		return tx.Delete(bucketChannelMarked, []byte(group))
+	}
+	v := r.Last.UTC().Format(time.RFC3339Nano)
+	if r.Sent > 0 || r.Held {
+		v += " " + strconv.Itoa(r.Sent)
+	}
+	if r.Held {
+		v += " held"
+	}
+	return tx.Put(bucketChannelMarked, []byte(group), []byte(v))
 }

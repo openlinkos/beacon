@@ -32,12 +32,16 @@ func (s *Server) registerSettings(mux *http.ServeMux) {
 // lives in.
 func (s *Server) testAgentHook(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	if p.Agent != "" || !p.Has("config:write") {
-		writeError(w, http.StatusForbidden, "auth.scope", "testing an agent hook requires an owner or standalone credential with accounts:write and config:write")
+		writeError(w, http.StatusForbidden, "auth.scope", "testing a healing rule requires an owner or standalone credential with accounts:write and config:write")
 		return
 	}
 	out, err := s.Bridge.TestHook(r.Context(), bridge.ActorOf(p, viaOf(r)), r.PathValue("name"))
 	if errors.Is(err, bridge.ErrNoHook) {
-		writeError(w, http.StatusNotFound, "agent_hook.not_found", err.Error()+"; save the hook before testing it")
+		writeError(w, http.StatusNotFound, "agent_hook.not_found", err.Error()+"; save the rule before testing it")
+		return
+	}
+	if errors.Is(err, bridge.ErrBadInput) {
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 		return
 	}
 	if err != nil {
@@ -72,14 +76,19 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 	if !readBody(w, r, &in, 256<<10) {
 		return
 	}
+	in.By = settingsBy(p)
 	who := bridge.ActorOf(p, viaOf(r))
+	warning := s.watchAlerts()
 	_, view, err := s.Settings.Update(r.Context(), who.Name, "api", in)
 	switch {
 	case err == nil:
 		if s.Bridge != nil {
 			s.Bridge.AnnounceSettingsChange(r.Context(), who, view.Version)
 		}
-		writeJSON(w, http.StatusOK, view)
+		writeJSON(w, http.StatusOK, struct {
+			config.SettingsView
+			Warning string `json:"warning,omitempty"`
+		}{view, warning()})
 	case errors.Is(err, config.ErrSettingsConflict):
 		writeError(w, http.StatusConflict, "settings.conflict", err.Error())
 	case errors.Is(err, store.ErrUnrecorded):

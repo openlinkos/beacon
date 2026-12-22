@@ -32,11 +32,9 @@ func (b *Bridge) refreshSessionCards(ctx context.Context, groups []store.Group, 
 		if sessions.fingerprint() == g.CardSessionHash {
 			continue
 		}
-		patchCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		g.CardSessionAttemptAt = now
-		b.patchWithSessions(patchCtx, &g, sessions)
-		cancel()
-		if err := b.d.Store.PutGroup(g); err != nil {
+		b.drawCard(&g)
+		if err := b.keep(g, nil); err != nil {
 			b.d.Log.Error("save session card state", "group", g.ID, "err", err)
 		}
 		return

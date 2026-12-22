@@ -20,7 +20,7 @@ type Publication struct {
 func listedMaintenance(windows []window, now time.Time) []Window {
 	var out []Window
 	for _, w := range windows {
-		if w.Status != "completed" || now.Sub(w.Ends) <= recent {
+		if !w.unlisted && (w.Status != "completed" || now.Sub(w.Ends) <= recent) {
 			out = append(out, w.Window)
 		}
 	}

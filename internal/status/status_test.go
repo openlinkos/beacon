@@ -827,6 +827,118 @@ func TestAgentMaintenanceHidesNothing(t *testing.T) {
 	}
 }
 
+// Changed while in force, a window keeps its start and what it covered until then; a monitor taken out alerts
+// again and one added is planned work only from now on, on the page's history too.
+func TestMaintenanceChangedInForce(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	who := bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	begin := e.now
+	m, err := e.b.ScheduleMaintenance(ctx, who, bridge.MaintenanceInput{Services: []string{"api.example.com"}, EndsAt: begin.Add(time.Hour), Title: "Database upgrade"})
+	if err != nil || m.Version != 1 {
+		t.Fatalf("planned: %+v %v", m, err)
+	}
+	// both are down for the ten minutes before the change
+	e.now = begin.Add(30 * time.Minute)
+	for _, svc := range []string{"api.example.com", "ghcr.example.com"} {
+		e.state[svc] = between(e.now.Add(-10*time.Minute), e.now, minDown)
+	}
+	in := bridge.MaintenanceInput{Services: []string{"ghcr.example.com"}, StartsAt: begin.Add(-time.Hour), EndsAt: begin.Add(2 * time.Hour), Title: "Mirror upgrade"}
+	if _, err := e.b.UpdateMaintenance(ctx, m.ID, who, in, 7); !errors.Is(err, bridge.ErrMaintenanceChanged) {
+		t.Errorf("another version: %v", err)
+	}
+	agent := bridge.Actor{Name: "alice / claude", Via: "mcp", Key: "agent:claude"}
+	if _, err := e.b.UpdateMaintenance(ctx, m.ID, agent, in, 0); !errors.Is(err, bridge.ErrPersonsMaintenance) {
+		t.Errorf("an agent changes a person's: %v", err)
+	}
+	was := m.Silences
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, who, in, 1); err != nil {
+		t.Fatal(err)
+	}
+	if !m.StartsAt.Equal(begin) || !m.EndsAt.Equal(begin.Add(2*time.Hour)) || m.Version != 2 || m.UpdatedBy != "alice" || !m.Updated.Equal(e.now) || m.CreatedBy != "alice" {
+		t.Errorf("it keeps its start: %+v", m)
+	}
+	if n := len(e.am.Created); n != 2 || e.am.Created[1]["service"] != "ghcr.example.com" || !slices.Equal(e.am.Expired, was) || len(m.Silences) != 2 {
+		t.Errorf("silences made %v, ended %v, its own %v", e.am.Created, e.am.Expired, m.Silences)
+	}
+	if e.b.InMaintenance("api.example.com", e.now) || !e.b.InMaintenance("ghcr.example.com", e.now) {
+		t.Error("the monitor taken out alerts again, the one added is quiet")
+	}
+	e.now = e.now.Add(5 * time.Minute)
+	p := e.page("public", "")
+	if len(p.Maintenance) != 1 || p.Maintenance[0].Title != "Mirror upgrade" || !p.Maintenance[0].Starts.Equal(begin) || p.Maintenance[0].Status != "active" {
+		t.Errorf("one window on the page: %+v", p.Maintenance)
+	}
+	down := func(name string) (n int) {
+		for _, x := range component(t, p, name).Recent {
+			if x.Status == Down {
+				n++
+			}
+		}
+		return n
+	}
+	if n := down("api"); n != 0 {
+		t.Errorf("what was planned work then stays so: %d minutes down", n)
+	}
+	if n := down("mirrors"); n != 10 {
+		t.Errorf("an outage before it was added stays an outage: %d minutes down", n)
+	}
+	if c := component(t, p, "mirrors"); c.Status != Maintenance {
+		t.Errorf("in maintenance now: %s", c.Status)
+	}
+
+	// put off: it leaves force until then, and once called off its past stays planned work
+	in.StartsAt, in.EndsAt = e.now.Add(time.Hour), e.now.Add(2*time.Hour)
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, who, in, 0); err != nil || !m.StartsAt.Equal(in.StartsAt) || e.b.InMaintenance("ghcr.example.com", e.now) || len(m.Covered) != 2 {
+		t.Errorf("put off: %+v %v", m, err)
+	}
+	if m, err = e.b.EndMaintenance(ctx, m.ID, who); err != nil || !m.Cancelled || m.Version != 4 {
+		t.Errorf("called off: %+v %v", m, err)
+	}
+	if p = e.page("public", ""); len(p.Maintenance) != 0 || down("api") != 0 {
+		t.Errorf("called off, off the page: %+v, %d minutes down", p.Maintenance, down("api"))
+	}
+	if _, err := e.b.UpdateMaintenance(ctx, m.ID, who, in, 0); !errors.Is(err, bridge.ErrMaintenanceEnded) {
+		t.Errorf("one that ended: %v", err)
+	}
+	if got := e.st.AuditLog(10); len(got) < 3 || got[2].Action != "maintenance_update" || !strings.Contains(got[2].Detail, `title "Database upgrade" -> "Mirror upgrade"; monitors api.example.com -> ghcr.example.com; ends `) {
+		t.Errorf("audited: %+v", got)
+	}
+}
+
+// An agent changes its own maintenance; once a person changes it, it is the person's and quiets its monitors.
+// Recurring maintenance keeps the day it counts from, and may run a year on from the change.
+func TestMaintenanceTakenOver(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	agent, person := bridge.Actor{Name: "alice / claude", Via: "mcp", Key: "agent:claude"}, bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	in := bridge.MaintenanceInput{Services: []string{"api.example.com"}, Title: "Backups",
+		Schedule: &store.MaintenanceSchedule{Strategy: store.MaintenanceInterval, IntervalDays: 3, StartTime: "00:00", Minutes: 1440}}
+	m, err := e.b.ScheduleMaintenance(ctx, agent, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	began := m.StartsAt
+	e.now = e.now.Add(300 * 24 * time.Hour)
+	in.Title = "Nightly backups"
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, agent, in, m.Version); err != nil || !m.ByAgent || !m.StartsAt.Equal(began) || !m.EndsAt.After(e.now.Add(365*24*time.Hour)) {
+		t.Fatalf("an agent changes its own: %+v %v", m, err)
+	}
+	if e.b.InMaintenance("api.example.com", e.now) || !m.ActiveAt(e.now) {
+		t.Fatal("announced only")
+	}
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, person, in, m.Version); err != nil || m.ByAgent || !m.CoversFrom.Equal(e.now) || len(m.Covered) != 2 || !m.Covered[0].ByAgent || !m.Covered[1].ByAgent {
+		t.Fatalf("a person's now, from now on: %+v %v", m, err)
+	}
+	if !e.b.InMaintenance("api.example.com", e.now) {
+		t.Error("a person's quiets its monitors")
+	}
+	in.EndsAt = e.now.Add(-time.Hour)
+	if _, err := e.b.UpdateMaintenance(ctx, m.ID, person, in, 0); !errors.Is(err, bridge.ErrBadInput) {
+		t.Errorf("an end that has passed: %v", err)
+	}
+}
+
 func TestMaintenanceChecks(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -876,4 +988,113 @@ func TestRunBesidePages(t *testing.T) {
 	wg.Wait()
 	cancel()
 	<-done
+}
+
+// TestRecurringMaintenanceInHistory: each time recurring maintenance was in force is in the history as a
+// single window is, by the schedule and the monitors it had then, and stays there once it has ended.
+func TestRecurringMaintenanceInHistory(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	who := bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	planned := e.now // 2 November, 10:00
+	daily := func(at string) bridge.MaintenanceInput {
+		return bridge.MaintenanceInput{Services: []string{"api.example.com"}, Title: "Backup at " + at,
+			Schedule: &store.MaintenanceSchedule{Strategy: store.MaintenanceInterval, IntervalDays: 1, StartTime: at, Minutes: 30}}
+	}
+	// the service is down for ten minutes at 02:00 and for seven at 05:00, every day
+	down := func(ts time.Time) byte {
+		if h, m := ts.Hour(), ts.Minute(); h == 2 && m > 0 && m <= 10 || h == 5 && m > 0 && m <= 7 {
+			return minDown
+		}
+		return minOK
+	}
+	e.state["api.example.com"], e.state["ghcr.example.com"] = down, down
+	history := func(name string) map[string]Day {
+		out := map[string]Day{}
+		if err := e.s.refresh(ctx, 0); err != nil { // as Run does at the start
+			t.Fatal(err)
+		}
+		e.s.mu.Lock()
+		clear(e.s.pages)
+		e.s.mu.Unlock()
+		p, err := e.s.Page(ctx, "public", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range component(t, p, name).History {
+			out[d.Date] = d
+		}
+		return out
+	}
+	want := func(name string, minutes map[string]int) {
+		t.Helper()
+		h := history(name)
+		for date, n := range minutes {
+			if d := h[date]; d.DownMinutes != n || d.Maintenance != (n != 17) {
+				t.Errorf("%s on %s: %d minutes down, maintenance %v; want %d", name, date, d.DownMinutes, d.Maintenance, n)
+			}
+		}
+	}
+	m, err := e.b.ScheduleMaintenance(ctx, who, daily("02:00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.now = planned.Add(10 * 24 * time.Hour) // 12 November
+	want("api", map[string]int{"2026-11-02": 17, "2026-11-03": 7, "2026-11-12": 7})
+
+	// at 05:00 from now on: the days before keep what they had
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, who, daily("05:00"), m.Version); err != nil || len(m.Covered) != 1 {
+		t.Fatalf("changed: %+v %v", m, err)
+	}
+	e.now = e.now.Add(3 * 24 * time.Hour) // 15 November
+	want("api", map[string]int{"2026-11-02": 17, "2026-11-03": 7, "2026-11-12": 7, "2026-11-13": 10, "2026-11-15": 10})
+
+	// another monitor in its place, in the middle of an occurrence
+	e.now = time.Date(2026, 11, 16, 5, 4, 0, 0, time.UTC)
+	in := daily("05:00")
+	in.Services = []string{"ghcr.example.com"}
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, who, in, m.Version); err != nil || len(m.Covered) != 3 {
+		t.Fatalf("another monitor: %+v %v", m, err)
+	}
+	e.now = time.Date(2026, 11, 18, 10, 0, 0, 0, time.UTC)
+	want("api", map[string]int{"2026-11-15": 10, "2026-11-17": 17})
+	if d := history("api")["2026-11-16"]; !d.Maintenance || d.DownMinutes <= 10 || d.DownMinutes >= 17 {
+		t.Errorf("covered until it was taken out: %+v", d)
+	}
+	want("mirrors", map[string]int{"2026-11-15": 17, "2026-11-17": 10, "2026-11-18": 10})
+
+	// the next one, the first listed, is the same entry of the feed as once it has ended
+	if w := e.page("public", "").Maintenance[0]; w.ID != m.ID || w.Status != "scheduled" || w.FeedID() != m.ID+"-20261119T0500Z" {
+		t.Errorf("the next one: %+v, %s in the feed", w, w.FeedID())
+	}
+
+	// a new name alone changes nothing of the past, and an end leaves it as it was
+	in.Title = "Mirror backup"
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, who, in, m.Version); err != nil || len(m.Covered) != 3 {
+		t.Fatalf("renamed: %+v %v", m, err)
+	}
+	if m, err = e.b.EndMaintenance(ctx, m.ID, who); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(2 * 24 * time.Hour) // 20 November
+	want("mirrors", map[string]int{"2026-11-15": 17, "2026-11-17": 10, "2026-11-18": 10, "2026-11-19": 17})
+	want("api", map[string]int{"2026-11-03": 7, "2026-11-12": 7, "2026-11-13": 10})
+
+	// the page lists the latest of them, each once
+	p, ids := e.page("public", ""), map[string]bool{}
+	for _, w := range p.Maintenance {
+		if ids[w.ID] || w.FeedID() != w.ID || w.Status != "completed" || !strings.HasPrefix(w.ID, m.ID+"-2026") {
+			t.Errorf("listed: %+v", w)
+		}
+		ids[w.ID] = true
+	}
+	if w := p.Maintenance; len(w) != maxPastTimes || w[0].Title != "Mirror backup" || !w[0].Starts.Equal(time.Date(2026, 11, 18, 5, 0, 0, 0, time.UTC)) ||
+		w[0].Ends.Sub(w[0].Starts) != 30*time.Minute || w[len(w)-1].Title != "Backup at 02:00" {
+		t.Errorf("%d listed: %+v", len(w), w)
+	}
+	e.now = planned.Add(80 * 24 * time.Hour)
+	if w := e.page("public", "").Maintenance; len(w) != 0 {
+		t.Errorf("after 30 days: %+v", w)
+	}
+	want("api", map[string]int{"2026-11-03": 7})
 }

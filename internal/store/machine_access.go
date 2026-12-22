@@ -532,7 +532,8 @@ func (s *Store) TidyMachineAccess(now time.Time) ([]MachineAccessChange, error) 
 				Object: kind + ":" + name, Detail: "access ended to " + strings.Join(ended, ", ") + "; now " + a.String()})
 			return true
 		}
-		var gone [][]byte // subjects' own rules left with no machine
+		var gone [][]byte     // subjects' own rules left with no machine
+		var narrowed []string // agents whose own machines these were
 		for _, r := range accessRules(tx) {
 			var ended []string
 			for m, u := range r.MachineUntil {
@@ -549,6 +550,9 @@ func (s *Store) TidyMachineAccess(now time.Time) ([]MachineAccessChange, error) 
 				delete(r.MachineUntil, m)
 			}
 			kind, name := ruleOwner(r)
+			if kind == "agent" {
+				narrowed = append(narrowed, name)
+			}
 			access := ruleAccess(r)
 			switch {
 			case r.Direct() && access.None():
@@ -570,6 +574,14 @@ func (s *Store) TidyMachineAccess(now time.Time) ([]MachineAccessChange, error) 
 		for _, k := range gone {
 			if err := tx.Delete(bucketAccessRules, k); err != nil {
 				return err
+			}
+		}
+		for _, name := range narrowed { // a form that still names the machine would give it back, for good
+			if a, ok := getAgent(tx, name); ok {
+				a.Version++
+				if err := putAgent(tx, a); err != nil {
+					return err
+				}
 			}
 		}
 		tx.Range(bucketGrants, kv.Range{}, func(k, v []byte) bool {

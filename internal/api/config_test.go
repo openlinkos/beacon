@@ -86,6 +86,7 @@ func TestConfigRoutes(t *testing.T) {
 		"bad version":   {"POST", "/api/v1/config/history/x/revert", ``, 400, "bad_input"},
 		"bad limit":     {"GET", "/api/v1/config/history?limit=0", ``, 400, "bad_input"},
 		"bad kind":      {"GET", "/api/v1/config/history?kind=robots", ``, 400, "bad_input"},
+		"bad from":      {"GET", "/api/v1/config/history?from=soon", ``, 400, "bad_input"},
 	} {
 		if code, out := c.do(tc.method, tc.path, write, tc.body); code != tc.status || out["code"] != tc.code {
 			t.Errorf("%s: %d %v", name, code, out)
@@ -113,6 +114,12 @@ func TestConfigRoutes(t *testing.T) {
 	}
 	if code, out := c.do("GET", "/api/v1/config/history?limit=1", read, ""); code != 200 || len(out["changes"].([]any)) != 1 || out["changes"].([]any)[0].(map[string]any)["version"] != float64(3) {
 		t.Errorf("latest change: %d %v", code, out)
+	}
+	who := changes[0].(map[string]any)["actor"].(string)
+	for q, want := range map[string]int{"person=" + who: 3, "person=" + who[:2]: 0, "person=" + who + "&from=2020-01-01T00:00:00Z": 3, "from=2020-01-01T00:00:00Z&to=2021-01-01T00:00:00Z": 0} {
+		if code, out := c.do("GET", "/api/v1/config/history?"+q, read, ""); code != 200 || len(out["changes"].([]any)) != want {
+			t.Errorf("%s: %d %v", q, code, out)
+		}
 	}
 	if code, out := c.do("GET", "/api/v1/config/history/1", read, ""); code != 200 || out["items"].([]any)[0].(map[string]any)["after"] == nil {
 		t.Errorf("one change: %d %v", code, out)

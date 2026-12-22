@@ -29,7 +29,7 @@ func cloneName(name string) string {
 
 // Clone copies an item as a new one: everything the person may see of it, its secrets only when they
 // may reveal them (view or more), never its attachments, its passkeys or its password history. Copying secrets asks
-// what a reveal asks: a recent sign-in, and the password again for a reprompt item. An item seen through
+// what a reveal asks: the password again for a reprompt item. An item seen through
 // emergency access, an item in the trash, an agent and a browser extension cannot be cloned. Recorded
 // on both items.
 func (s *Service) Clone(ctx context.Context, p store.Principal, via, id string, in CloneInput) (Item, error) {
@@ -110,13 +110,14 @@ func (s *Service) Clone(ctx context.Context, p store.Principal, via, id string, 
 		if err := st.setItemPrefs(w, via, next.ID, prefs{Folder: st.prefs(w.user, it.ID).Folder}, marks{folder: in.FolderID}); err != nil {
 			return err
 		}
-		detail := next.Name + " (" + next.ID + ")"
+		// each by the other's id: who sees one may not see the other
+		detail := "as " + next.ID
 		if !withSecrets {
 			detail += ", without secrets"
 		}
 		st.uses = gated
-		st.record(w.event(via, "vault.item.clone", it.ID, detail))
-		st.record(w.event(via, "vault.item.create", next.ID, next.Name+" (a clone of "+it.Name+")"))
+		st.record(w.itemEvent(via, "vault.item.clone", it, detail, detail))
+		st.record(w.itemEvent(via, "vault.item.create", next, next.Name+" (a clone of "+it.ID+")", "a clone of "+it.ID))
 		st.echo(w, "vault.item.clone", it, via)
 		st.echo(w, "vault.item.create", next, via)
 		out = st.view(w, next)

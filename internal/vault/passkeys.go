@@ -41,9 +41,9 @@ import (
 // reports and the site's challenge, and signs only for a relying party ID that is the origin's host or a
 // registrable suffix of it, as a browser allows, so that each signature names the site it is for.
 //
-// Using a passkey asks what revealing a secret asks: in the console, the vault unlocked; from the browser
-// extension, a sign-in or the password entered again within the last 15 minutes; and the password every
-// time for a reprompt login. That is the user verification Beacon reports to the site.
+// Making and using a passkey asks for a sign-in, or the password entered again, within the last 15
+// minutes, in the console as in the browser extension, and for the password every time for a reprompt
+// login (vouch). That is the user verification Beacon reports to the site.
 
 // AAGUID is Beacon's authenticator AAGUID, 6d094b3d-4673-465d-8f5a-7ca3d2f4a387, in every passkey it makes.
 var AAGUID = [16]byte{0x6d, 0x09, 0x4b, 0x3d, 0x46, 0x73, 0x46, 0x5d, 0x8f, 0x5a, 0x7c, 0xa3, 0xd2, 0xf4, 0xa3, 0x87}
@@ -360,12 +360,7 @@ func (s *Service) CreatePasskey(ctx context.Context, p store.Principal, via stri
 	if err := s.limits.take("reveal:"+p.Key(), 60, 10*time.Minute); err != nil {
 		return PasskeyCreated{}, err
 	}
-	if in.ItemID != "" {
-		err = s.gate(p, in.ItemID, in.Password)
-	} else {
-		err = s.prove(p, false, in.Password)
-	}
-	if err != nil {
+	if err := s.vouch(p, in.ItemID, in.Password); err != nil {
 		return PasskeyCreated{}, err
 	}
 
@@ -421,7 +416,7 @@ func (s *Service) CreatePasskey(ctx context.Context, p store.Principal, via stri
 			next = &itemRow{ID: newID(), Schema: schema, Type: TypeLogin, Name: name, Owner: w.user, Created: st.now, CreatedBy: w.name(),
 				Updated: st.now, UpdatedBy: w.name(), Version: 1}
 			c = Content{Login: &Login{Username: ptr(pk.UserName), URIs: []URI{{URI: origin}}}}
-			st.record(w.event(via, "vault.item.create", next.ID, next.Name))
+			st.record(w.itemEvent(via, "vault.item.create", next, next.Name, ""))
 		} else {
 			it := st.item(in.ItemID)
 			switch {
@@ -459,7 +454,7 @@ func (s *Service) CreatePasskey(ctx context.Context, p store.Principal, via stri
 		if err := st.finish(next, &c); err != nil {
 			return err
 		}
-		st.record(w.event(via, "vault.passkey.create", next.ID, rpID))
+		st.record(w.itemEvent(via, "vault.passkey.create", next, rpID, ""))
 		st.echo(w, "vault.passkey.create", next, via)
 		out.Item = st.view(w, next)
 		return nil
@@ -502,6 +497,21 @@ type PasskeyAssertion struct {
 	ClientExtensionResults  map[string]any           `json:"clientExtensionResults"`
 }
 
+// vouch checks what Beacon tells a site when it answers for a passkey, that the person was verified: what a
+// reveal of the login asks (none: a new login), and a recent sign-in, which a console session left open is
+// not.
+func (s *Service) vouch(p store.Principal, id, password string) error {
+	if id != "" {
+		if err := s.gate(p, id, password); err != nil {
+			return err
+		}
+	}
+	if !s.recent(p) {
+		return ErrReauth
+	}
+	return nil
+}
+
 // PasskeyAssertionResponse is an assertion's response.
 type PasskeyAssertionResponse struct {
 	ClientDataJSON    webauthn.Bytes `json:"clientDataJSON"`
@@ -524,7 +534,7 @@ func (s *Service) SignPasskey(ctx context.Context, p store.Principal, via, id, c
 	if err := s.limits.take("reveal:"+p.Key(), 60, 10*time.Minute); err != nil {
 		return PasskeyAssertion{}, err
 	}
-	if err := s.gate(p, id, in.Password); err != nil {
+	if err := s.vouch(p, id, in.Password); err != nil {
 		return PasskeyAssertion{}, err
 	}
 	var out PasskeyAssertion
@@ -584,7 +594,7 @@ func (s *Service) SignPasskey(ctx context.Context, p store.Principal, via, id, c
 			return err
 		}
 		st.uses = true
-		st.record(w.event(via, "vault.passkey.sign", it.ID, rpID))
+		st.record(w.itemEvent(via, "vault.passkey.sign", it, rpID, ""))
 		return nil
 	})
 	if err != nil {
@@ -637,7 +647,7 @@ func (s *Service) DeletePasskey(ctx context.Context, p store.Principal, via, id,
 		if err := st.finish(&next, &c); err != nil {
 			return err
 		}
-		st.record(w.event(via, "vault.passkey.delete", it.ID, rp))
+		st.record(w.itemEvent(via, "vault.passkey.delete", it, rp, ""))
 		st.echo(w, "vault.passkey.delete", &next, via)
 		out = st.view(w, &next)
 		return nil

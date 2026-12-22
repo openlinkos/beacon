@@ -108,7 +108,7 @@ func (s *Service) CreateFolder(ctx context.Context, p store.Principal, via, name
 			return inputErr("a person has at most 500 folders")
 		}
 		out = Folder{ID: newID(), Name: name, CreatedAt: st.now, UpdatedAt: st.now}
-		st.record(w.event(via, "vault.folder.create", out.ID, name))
+		st.record(marked(w.event(via, "vault.folder.create", out.ID, ""), store.VaultOpen))
 		return st.putFolder(w.user, out)
 	})
 	return out, err
@@ -130,7 +130,7 @@ func (s *Service) RenameFolder(ctx context.Context, p store.Principal, via, id, 
 		old := out.Name
 		all := st.folders(w.user)
 		out.Name, out.UpdatedAt = name, st.now
-		st.record(w.event(via, "vault.folder.rename", id, name))
+		st.record(marked(w.event(via, "vault.folder.rename", id, ""), store.VaultOpen))
 		if err := st.putFolder(w.user, out); err != nil {
 			return err
 		}
@@ -146,7 +146,7 @@ func (s *Service) RenameFolder(ctx context.Context, p store.Principal, via, id, 
 			if strings.Count(f.Name, "/") >= maxFolderDepth || utf8.RuneCountInString(f.Name) > maxFolderName {
 				return inputErr("a folder inside it would be nested more than 10 levels deep or have a name longer than 400 characters")
 			}
-			st.record(w.event(via, "vault.folder.rename", f.ID, f.Name))
+			st.record(marked(w.event(via, "vault.folder.rename", f.ID, ""), store.VaultOpen))
 			if err := st.putFolder(w.user, f); err != nil {
 				return err
 			}
@@ -180,7 +180,7 @@ func (s *Service) DeleteFolder(ctx context.Context, p store.Principal, via, id s
 				return err
 			}
 		}
-		st.record(w.event(via, "vault.folder.delete", id, f.Name))
+		st.record(marked(w.event(via, "vault.folder.delete", id, ""), store.VaultOpen))
 		return st.tx.Delete(personal, folderKey(w.user, id))
 	})
 }

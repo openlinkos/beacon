@@ -589,9 +589,9 @@ func (g *Gate) applyMachineMetadata(ctx context.Context, who Actor, name string,
 		case restore > 0:
 			g.post(ctx, i18n.T(g.lang(), "%s restored machine %s to settings from version %d", who.Name, m.Name, restore))
 		case m.Gateway != before.Gateway && m.Gateway == "":
-			g.post(ctx, i18n.T(g.lang(), "%s changed machine %s: Beacon reaches it at %s, through no gateway", who.Name, m.Name, m.Address))
+			g.post(ctx, i18n.T(g.lang(), "%s changed machine %s: %s, no gateway", who.Name, m.Name, m.Address))
 		case m.Gateway != before.Gateway:
-			g.post(ctx, i18n.T(g.lang(), "%s changed machine %s: Beacon reaches it at %s through the gateway %s", who.Name, m.Name, m.Address, m.Gateway))
+			g.post(ctx, i18n.T(g.lang(), "%s changed machine %s: %s through the gateway %s", who.Name, m.Name, m.Address, m.Gateway))
 		default:
 			g.post(ctx, i18n.T(g.lang(), "%s changed machine %s", who.Name, m.Name))
 		}

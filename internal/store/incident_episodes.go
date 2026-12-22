@@ -66,7 +66,7 @@ func (s *Store) IncidentEpisodeRecords(ctx context.Context, q IncidentEpisodeFil
 		out = slices.Insert(out, i, row)
 	}
 
-	err := s.db.View(func(tx kv.Tx) error {
+	err := s.view(func(tx kv.Tx) error {
 		var readErr error
 		// Recovery cannot precede a valid start time. Use the retained archive's existing time key to
 		// skip earlier rows without loading them for the daily accounting view.

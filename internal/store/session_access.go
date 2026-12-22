@@ -2,8 +2,10 @@ package store
 
 import (
 	"encoding/json"
+	"slices"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
@@ -16,8 +18,8 @@ type SessionAccess struct {
 	every     bool
 	all       bool
 	machines  map[string]sessionMachine // the enrolled machines the principal covers
-	clusters  map[string]bool           // the clusters it covers (Principal.CoversCluster), for their sessions in pods
-	databases map[string]bool           // the databases it covers (Principal.CoversDatabase), for their sessions
+	clusters  map[string]time.Time      // the clusters it covers (Principal.CoversCluster), and when each was added, for their sessions in pods
+	databases map[string]time.Time      // the databases it covers (Principal.CoversDatabase), and when each was added, for their sessions
 }
 
 type sessionMachine struct {
@@ -36,14 +38,7 @@ func (s *Store) SessionAccess(p Principal) SessionAccess {
 		access.every = true
 		return access
 	}
-	access.clusters = map[string]bool{}
-	for _, name := range s.ClustersCovered(p) {
-		access.clusters[name] = true
-	}
-	access.databases = map[string]bool{}
-	for _, name := range s.DatabasesCovered(p) {
-		access.databases[name] = true
-	}
+	access.clusters, access.databases = s.ClustersCovered(p), s.DatabasesCovered(p)
 	if p.NoMachines() {
 		return access
 	}
@@ -72,7 +67,8 @@ func (s *Store) SessionAccess(p Principal) SessionAccess {
 
 // Visible reports whether the principal may see the record's session metadata. An owner sees every
 // session. Anyone else sees the sessions of the current enrolments their access covers; with access to
-// all machines also those of machines no longer enrolled, and of their earlier enrolments.
+// all machines also those of machines no longer enrolled, and of their earlier enrolments. Of a cluster or
+// a database they cover they see the sessions since it was added: the name may have been another's before.
 func (a SessionAccess) Visible(r SessionRecord) bool {
 	switch {
 	case !a.metadata:
@@ -81,10 +77,12 @@ func (a SessionAccess) Visible(r SessionRecord) bool {
 		return true
 	}
 	if cluster, ok := TargetCluster(r.Machine); ok { // a session in a pod: whoever covers its cluster now
-		return a.clusters[cluster]
+		added, covered := a.clusters[cluster]
+		return covered && !r.Started.Before(added)
 	}
 	if database, ok := TargetDatabase(r.Machine); ok { // a session on a database: whoever covers it now
-		return a.databases[database]
+		added, covered := a.databases[database]
+		return covered && !r.Started.Before(added)
 	}
 	m, ok := a.machines[r.Machine]
 	if !ok {
@@ -108,28 +106,59 @@ func (a SessionAccess) Visible(r SessionRecord) bool {
 // it can see. Check Visible even when Details is true.
 func (a SessionAccess) Details() bool { return a.details }
 
-// ClusterTargets are the record's names (ClusterTarget) of the clusters whose sessions in pods the
-// principal sees, for narrowing records to what it may see; nil for an owner, who sees all of them.
-func (a SessionAccess) ClusterTargets() []string {
-	if a.every || !a.metadata {
-		return nil
-	}
-	out := make([]string, 0, len(a.clusters))
-	for c := range a.clusters {
-		out = append(out, ClusterTarget(c))
-	}
-	return out
+// RecordScope is which command records and file transfers someone may see: those of the machines named,
+// and of the clusters and databases (ClusterTarget, DatabaseTarget), of each from a time on when it has
+// one. A nil RecordScope is an owner's, and Beacon's own: every record.
+type RecordScope struct {
+	Machines []string
+	Since    map[string]time.Time
 }
 
-// DatabaseTargets are the record's names (DatabaseTarget) of the databases whose sessions the principal
-// sees, for narrowing records to what it may see; nil for an owner, who sees all of them.
-func (a SessionAccess) DatabaseTargets() []string {
-	if a.every || !a.metadata {
-		return nil
+// Holds reports whether a record of machine at a time is in the scope.
+func (r *RecordScope) Holds(machine string, at time.Time) bool {
+	return r == nil || slices.Contains(r.Machines, machine) && !at.Before(r.Since[machine])
+}
+
+// none reports whether the scope holds no record at all.
+func (r *RecordScope) none() bool { return r != nil && len(r.Machines) == 0 }
+
+// narrow has f select the records of the scope only.
+func (r *RecordScope) narrow(f *events.Filter) {
+	if r != nil {
+		f.Objects, f.Since = r.Machines, r.Since
 	}
-	out := make([]string, 0, len(a.databases))
-	for d := range a.databases {
-		out = append(out, DatabaseTarget(d))
+}
+
+// RecordScope is what of the command records and file transfers p may see: nothing (ok false) without
+// the scopes that read sessions; every record for an owner (nil); anyone else the records of the machines
+// enrolled now that it covers, and of the clusters and databases it covers, never nil, so that covering
+// nothing sees nothing. As its sessions (SessionAccess.Visible), they are those since the machine, the
+// cluster or the database was added: the name may have been another's before. With access to all machines
+// a machine's earlier enrolments are among them.
+func (s *Store) RecordScope(p Principal) (*RecordScope, bool) {
+	access := s.SessionAccess(p)
+	if !access.Details() {
+		return nil, false
 	}
-	return out
+	if p.IsEvery() {
+		return nil, true
+	}
+	out := &RecordScope{Machines: []string{}, Since: map[string]time.Time{}}
+	add := func(name string, added time.Time) {
+		out.Machines, out.Since[name] = append(out.Machines, name), added
+	}
+	for name, m := range access.machines {
+		out.Machines = append(out.Machines, name)
+		if !access.all {
+			out.Since[name] = m.added
+		}
+	}
+	for name, added := range access.clusters {
+		add(ClusterTarget(name), added)
+	}
+	for name, added := range access.databases {
+		add(DatabaseTarget(name), added)
+	}
+	slices.Sort(out.Machines)
+	return out, true
 }

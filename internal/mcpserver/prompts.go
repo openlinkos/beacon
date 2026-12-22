@@ -11,7 +11,7 @@ import (
 )
 
 // The MCP prompts: the two workflows a person starts from their MCP client (a slash command in Claude
-// Code) when they work an alert with an agent beside them. They are the steps the on-call harness gives
+// Code) when they work an alert with an agent beside them. They are the steps beacon-oncall gives
 // an agent it wakes (contrib/oncall/prompt.md), in short.
 
 func promptText(desc, text string) *mcp.GetPromptResult {

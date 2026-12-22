@@ -114,7 +114,7 @@ shell: /bin/sh
 }
 
 // Reading a machine's users is a command run through the channel like any other: a session on record,
-// with its command record, signed in as the default account the caller may use. Its answer says which
+// with its command record, of the kind beacon, signed in as the default account the caller may use. Its answer says which
 // users are the machine's accounts already. A Telnet device has none to read, and a caller without
 // access to the machine reads nothing.
 func TestMachineUsers(t *testing.T) {
@@ -144,7 +144,7 @@ func TestMachineUsers(t *testing.T) {
 	}
 	waitFor(t, "its command record", func() bool {
 		recs, _, _ := e.st.CommandRecords(store.RecordFilter{Machine: "box"})
-		return len(recs) == 1 && recs[0].Command == usersCommand && recs[0].Session == out.Session
+		return len(recs) == 1 && recs[0].Command == usersCommand && recs[0].Session == out.Session && recs[0].Kind == store.KindBeacon
 	})
 
 	if _, err := e.g.MachineUsers(ctx, Actor{Name: "nobody", Via: "api", Key: "token:nobody"}, "box"); err == nil {

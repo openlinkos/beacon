@@ -222,7 +222,8 @@ func (s *Service) AddAttachment(ctx context.Context, p store.Principal, via, id,
 		if err := st.saveItem(&next); err != nil {
 			return err
 		}
-		st.record(w.event(via, "vault.attachment.upload", it.ID, name+" ("+strconv.FormatInt(n, 10)+" bytes)"))
+		size := strconv.FormatInt(n, 10) + " bytes"
+		st.record(w.itemEvent(via, "vault.attachment.upload", it, name+" ("+size+")", size))
 		st.echo(w, "vault.attachment.upload", &next, via)
 		if err := os.Rename(part, final); err != nil {
 			s.d.Log.Error("cannot keep an attachment's file", "err", err)
@@ -417,8 +418,8 @@ type fileReader struct {
 func (r fileReader) Close() error { return r.f.Close() }
 
 // OpenAttachment gives a person an item's file, after its audit record is committed. As for a reveal,
-// they need view on the item (view without secrets is not enough), a recent sign-in, and their
-// password again for a reprompt item. The reader fails if the file was tampered with.
+// they need view on the item (view without secrets is not enough), and their password again for a
+// reprompt item. The reader fails if the file was tampered with.
 func (s *Service) OpenAttachment(ctx context.Context, p store.Principal, via, id, aid, password string) (Attachment, io.ReadCloser, error) {
 	if !p.Person() {
 		return Attachment{}, nil, ErrDenied
@@ -444,7 +445,7 @@ func (s *Service) OpenAttachment(ctx context.Context, p store.Principal, via, id
 		}
 		a = it.Attachments[i]
 		st.uses = true
-		st.record(w.event(via, "vault.attachment.download", it.ID, a.Name+st.borrowedNote(w, it)))
+		st.record(w.itemEvent(via, "vault.attachment.download", it, a.Name, strings.TrimPrefix(st.borrowedNote(w, it), " ")))
 		return nil
 	})
 	if err != nil {
@@ -492,7 +493,7 @@ func (s *Service) DeleteAttachment(ctx context.Context, p store.Principal, via, 
 		if err := st.saveItem(&next); err != nil {
 			return err
 		}
-		st.record(w.event(via, "vault.attachment.delete", it.ID, a.Name))
+		st.record(w.itemEvent(via, "vault.attachment.delete", it, a.Name, ""))
 		st.echo(w, "vault.attachment.delete", &next, via)
 		path := st.s.filePath(id, a.ID)
 		st.after = append(st.after, func() { _ = os.Remove(path) })

@@ -1,0 +1,522 @@
+package bridge
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/feishu"
+	"github.com/openlinkos/beacon/internal/router"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// routed is a bridge behind the router it has in a running Beacon, with what the notification channels
+// were told of.
+type routed struct {
+	*env
+	t    *testing.T
+	r    *router.Router
+	told []Transition
+}
+
+var alice = Actor{Name: "Alice", Via: "console", Key: "user:alice"}
+
+func newRouted(t *testing.T) *routed {
+	t.Helper()
+	e := &routed{env: newEnv(t), t: t}
+	e.r = router.New(router.Config{GroupBy: []string{"alertname", "service"}, GroupInterval: 2 * time.Minute, ResolveTimeout: 5 * time.Minute},
+		e.st, e.b, func() time.Time { return e.now }, nil)
+	e.b.d.AM = e.r
+	e.b.OnTransition(func(tr Transition) store.ChannelQueue { e.told = append(e.told, tr); return store.ChannelQueue{} }, func() {})
+	return e
+}
+
+// post sends the certificate's alert as the monitor does, firing or ended, and lets the router deliver.
+func (e *routed) post(sev string, firing bool) {
+	e.t.Helper()
+	p := router.Postable{Labels: map[string]string{"alertname": "CertificateExpiring", "service": "shop", "severity": sev}, StartsAt: e.now, EndsAt: e.now}
+	if firing {
+		p.EndsAt, p.Annotations = e.now.Add(48*time.Hour), map[string]string{"summary": "The certificate of Shop expires (" + sev + ")"}
+	}
+	if err := e.r.Ingest("", []router.Postable{p}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+func (e *routed) after(d time.Duration) {
+	e.now = e.now.Add(d)
+	e.r.Flush(context.Background())
+	e.b.Tick(context.Background())
+}
+
+func (e *routed) group() store.Group {
+	e.t.Helper()
+	gs := e.st.Groups()
+	if len(gs) != 1 {
+		e.t.Fatalf("one group expected, got %d", len(gs))
+	}
+	return gs[0]
+}
+
+// heard is what the channels were told since the last call, by event and severity.
+func (e *routed) heard() string {
+	var out []string
+	for _, tr := range e.told {
+		s := tr.Event + " " + tr.Severity
+		if tr.Was != "" {
+			s += " was " + tr.Was
+		}
+		out = append(out, s)
+	}
+	e.told = nil
+	return strings.Join(out, ", ")
+}
+
+func (e *routed) kinds() []string {
+	e.t.Helper()
+	tl, err := e.b.Timeline(context.Background(), e.group().ID, "")
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	var out []string
+	for _, ev := range tl.Events {
+		out = append(out, ev.Kind)
+	}
+	return out
+}
+
+func count(kinds []string, kind string) int {
+	n := 0
+	for _, k := range kinds {
+		if k == kind {
+			n++
+		}
+	}
+	return n
+}
+
+// A severity that rises is told to channels and recipients, an acknowledgement of the lower one no
+// longer holds, and escalation starts again. A fall says nothing.
+func TestSeverityRises(t *testing.T) {
+	e := newRouted(t)
+	ctx := context.Background()
+	e.post("warning", true)
+	e.after(time.Second)
+	if g := e.group(); g.Severity != "warning" || len(e.fs.sends) != 1 || e.heard() != "firing warning" {
+		t.Fatalf("firing: %s, %d cards", g.Severity, len(e.fs.sends))
+	}
+	if _, err := e.b.Ack(ctx, e.group().ID, alice, "after lunch"); err != nil {
+		t.Fatal(err)
+	}
+
+	e.now = e.now.Add(10 * time.Minute)
+	e.post("warning", false)
+	e.post("critical", true)
+	e.after(time.Second)
+	g := e.group()
+	if g.Severity != "critical" || g.Ack != nil {
+		t.Fatalf("a rise: %s, acknowledged %+v", g.Severity, g.Ack)
+	}
+	if got := e.heard(); got != "severity_raised critical was warning" {
+		t.Errorf("channels were told %q", got)
+	}
+	if len(e.fs.sends) != 2 {
+		t.Fatalf("a rise sends a new card, got %d", len(e.fs.sends))
+	}
+	if c := cardText(e.fs.sends[1]); !strings.Contains(c, `"template":"red"`) || !strings.Contains(c, "Severity raised from Warning to Critical") || !strings.Contains(c, "Acknowledge") {
+		t.Errorf("card: %s", c)
+	}
+	e.after(5 * time.Second)
+	if last := cardText(e.fs.patches[len(e.fs.patches)-1]); !strings.Contains(last, `"template":"grey"`) || strings.Contains(last, `"a":"ack"`) {
+		t.Errorf("the first card is out of date: %s", last)
+	}
+	if k := e.kinds(); count(k, "severity_raised") != 1 || count(k, "acknowledged") != 1 {
+		t.Errorf("timeline: %v", k)
+	}
+	e.after(11 * time.Minute)
+	e.after(5 * time.Minute)
+	if len(e.fs.buzzes) != 1 || len(e.push.sent) != 1 || !strings.Contains(e.push.sent[0].Title, "Critical") {
+		t.Errorf("escalation after a rise: %d buzzes, %d pages", len(e.fs.buzzes), len(e.push.sent))
+	}
+
+	// acknowledged as critical, it falls and rises again: who has it knows
+	if r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_a", MessageID: "om_2", Value: map[string]any{"a": "ack", "g": g.ID, "e": g.Episode}}); r.ToastKind != "success" {
+		t.Fatalf("the new card's button: %+v", r)
+	}
+	e.post("critical", false)
+	e.post("warning", true)
+	e.after(3 * time.Minute)
+	if g := e.group(); g.Severity != "warning" || g.Ack == nil || e.heard() != "" || len(e.fs.sends) != 2 {
+		t.Errorf("a fall: %s, %+v, %d cards", g.Severity, g.Ack, len(e.fs.sends))
+	}
+	e.post("critical", true)
+	e.after(3 * time.Minute)
+	if g := e.group(); g.Severity != "critical" || g.Ack == nil || e.heard() != "" || len(e.fs.sends) != 2 {
+		t.Errorf("a rise to what was acknowledged: %s, %+v, %d cards", g.Severity, g.Ack, len(e.fs.sends))
+	}
+	e.post("critical", false)
+	e.post("warning", false)
+	e.after(3 * time.Minute)
+	if g := e.group(); g.Firing() || g.Severity != "critical" || e.heard() != "resolved critical" {
+		t.Errorf("resolved: %+v", g)
+	}
+}
+
+// The severity of a group is the worst that fires in it.
+func TestSeverityIsTheWorstFiring(t *testing.T) {
+	e := newRouted(t)
+	e.post("warning", true)
+	e.post("critical", true)
+	e.after(time.Second)
+	if g := e.group(); g.Severity != "critical" || e.heard() != "firing critical" {
+		t.Errorf("severity %s", g.Severity)
+	}
+}
+
+// A phone that rings for the lower severity rings on for the higher one.
+func TestSeverityRisesWhileThePhoneRings(t *testing.T) {
+	e := newRouted(t)
+	p := e.b.d.Config.Escalation["warning"]
+	p.Pushover = config.Duration(5 * time.Minute)
+	e.b.d.Config.Escalation["warning"] = p
+	e.post("warning", true)
+	e.after(time.Second)
+	e.after(6 * time.Minute)
+	if len(e.push.sent) != 1 {
+		t.Fatalf("%d pages", len(e.push.sent))
+	}
+	e.post("critical", true)
+	e.after(time.Second)
+	if len(e.push.sent) != 2 || !strings.Contains(e.push.sent[1].Title, "Critical") || len(e.push.cancelled) != 1 {
+		t.Errorf("pages %d, cancelled %v", len(e.push.sent), e.push.cancelled)
+	}
+}
+
+// A rise that the chat did not take is sent again, and the earlier card stays the alert's until then.
+func TestSeverityRiseIsRetried(t *testing.T) {
+	e := newRouted(t)
+	ctx := context.Background()
+	e.b.d.Bot = nil
+	e.post("warning", true)
+	e.after(time.Second)
+	e.fs.fail = true
+	e.now = e.now.Add(10 * time.Minute)
+	e.post("critical", true)
+	e.after(time.Second)
+	if g := e.group(); g.Channel != "app" || g.MessageID != "om_1" || len(e.fs.sends) != 1 {
+		t.Fatalf("not taken: %s %s, %d cards", g.Channel, g.MessageID, len(e.fs.sends))
+	}
+	e.fs.fail = false
+	e.after(30 * time.Second)
+	if len(e.fs.sends) != 1 {
+		t.Fatal("tried again too soon")
+	}
+	e.after(40 * time.Second)
+	e.after(40 * time.Second)
+	if g := e.group(); g.MessageID != "om_2" || len(e.fs.sends) != 2 || !strings.Contains(cardText(e.fs.sends[1]), "Severity raised from Warning to Critical") {
+		t.Fatalf("tried again: %s, %d cards", g.MessageID, len(e.fs.sends))
+	}
+	e.after(5 * time.Minute)
+	if len(e.fs.sends) != 2 || e.heard() != "firing warning, severity_raised critical was warning" {
+		t.Errorf("told more than once: %d cards", len(e.fs.sends))
+	}
+	if _, err := e.b.Ack(ctx, e.group().ID, alice, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(4*time.Hour + time.Minute)
+	e.b.Tick(ctx) // the acknowledgement lapses: people are told, and escalation starts over
+	e.b.Tick(ctx)
+	if g := e.group(); g.Ack != nil || len(e.fs.sends) != 3 {
+		t.Errorf("after ack_ttl: %+v, %d cards", g.Ack, len(e.fs.sends))
+	}
+}
+
+// When a silence ends, by itself or by hand, and the alert still fires, the acknowledgement the silence
+// made ends too: people are told once, and escalation starts again.
+func TestSilenceEndsWhileFiring(t *testing.T) {
+	for _, byHand := range []bool{false, true} {
+		e := newRouted(t)
+		ctx := context.Background()
+		e.post("critical", true)
+		e.after(time.Second)
+		e.heard()
+		v, err := e.b.Silence(ctx, e.group().ID, time.Hour, alice, "deploying")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.after(30 * time.Minute)
+		if e.heard() != "" || len(e.fs.sends) != 1 || len(e.fs.buzzes) != 0 {
+			t.Fatal("told while silenced")
+		}
+		if byHand {
+			if err := e.b.ExpireSilence(ctx, v.Silence.ID, alice); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			e.after(30*time.Minute + time.Second)
+		}
+		g := e.group()
+		if g.Silence != nil || g.Ack != nil {
+			t.Errorf("by hand %v: silence %+v, acknowledged %+v", byHand, g.Silence, g.Ack)
+		}
+		if got := e.heard(); got != "silence_ended critical" {
+			t.Errorf("by hand %v: channels were told %q", byHand, got)
+		}
+		if len(e.fs.sends) != 2 || !strings.Contains(cardText(e.fs.sends[len(e.fs.sends)-1]), "Silence ended") {
+			t.Errorf("by hand %v: %d cards", byHand, len(e.fs.sends))
+		}
+		e.after(5 * time.Minute)
+		if e.heard() != "" || len(e.fs.sends) != 2 {
+			t.Errorf("by hand %v: told again", byHand)
+		}
+		e.after(6 * time.Minute)
+		e.after(5 * time.Minute)
+		if len(e.fs.buzzes) != 1 || len(e.push.sent) != 1 {
+			t.Errorf("by hand %v: escalation: %d buzzes, %d pages", byHand, len(e.fs.buzzes), len(e.push.sent))
+		}
+		if k := e.kinds(); count(k, "silenced") != 1 || count(k, "silence_ended") != 1 {
+			t.Errorf("by hand %v: timeline %v", byHand, k)
+		}
+	}
+}
+
+// What a person acknowledged apart from the silence stays acknowledged when the silence ends.
+func TestAcknowledgementApartFromASilence(t *testing.T) {
+	for _, first := range []string{"ack", "silence"} {
+		e := newRouted(t)
+		ctx := context.Background()
+		e.post("critical", true)
+		e.after(time.Second)
+		e.heard()
+		id := e.group().ID
+		steps := []func() error{
+			func() error { _, err := e.b.Ack(ctx, id, alice, "on it"); return err },
+			func() error { _, err := e.b.Silence(ctx, id, time.Hour, alice, "deploying"); return err },
+		}
+		if first == "silence" {
+			slices.Reverse(steps)
+		}
+		for _, step := range steps {
+			if err := step(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.after(time.Hour + time.Second)
+		if g := e.group(); g.Silence != nil || g.Ack == nil || g.Ack.Note != "on it" || e.heard() != "" || len(e.fs.sends) != 1 {
+			t.Errorf("%s first: silence %+v, acknowledged %+v, %d cards", first, g.Silence, g.Ack, len(e.fs.sends))
+		}
+	}
+}
+
+// A silence that ends while another person's covers the alert tells nobody until that one ends.
+func TestSilenceEndsUnderAnother(t *testing.T) {
+	e := newRouted(t)
+	ctx := context.Background()
+	e.post("critical", true)
+	e.after(time.Second)
+	e.heard()
+	if _, err := e.b.Silence(ctx, e.group().ID, time.Hour, alice, "deploying"); err != nil {
+		t.Fatal(err)
+	}
+	start := e.now
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, start, start.Add(3*time.Hour), "Bob", "moving the shop"); err != nil {
+		t.Fatal(err)
+	}
+	e.after(time.Hour + time.Second)
+	if g := e.group(); !g.Silence.Pauses(e.now) || g.Silence.By != "Bob" || e.heard() != "" || len(e.fs.sends) != 1 {
+		t.Fatalf("under another: %+v, %d cards", g.Silence, len(e.fs.sends))
+	}
+	e.after(2 * time.Hour)
+	if g := e.group(); g.Silence != nil || g.Ack != nil || e.heard() != "silence_ended critical" || len(e.fs.sends) != 2 {
+		t.Errorf("the last one ended: %+v, %d cards", g.Silence, len(e.fs.sends))
+	}
+}
+
+// A silence that ends, by itself or by hand, while recurring maintenance covers the alert tells people
+// when the maintenance is over.
+func TestSilenceEndsDuringMaintenance(t *testing.T) {
+	for _, byHand := range []bool{false, true} {
+		e := newRouted(t)
+		ctx := context.Background()
+		e.post("critical", true)
+		e.after(time.Second)
+		e.heard()
+		if _, err := e.b.ScheduleMaintenance(ctx, alice, MaintenanceInput{Title: "Nightly", Services: []string{"shop"}, StartsAt: e.now,
+			Schedule: &store.MaintenanceSchedule{Strategy: store.MaintenanceInterval, IntervalDays: 1, StartTime: "02:30", Minutes: 90, TimeZone: "UTC"}}); err != nil {
+			t.Fatal(err)
+		}
+		v, err := e.b.Silence(ctx, e.group().ID, time.Hour, alice, "deploying")
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.after(45 * time.Minute) // 02:45
+		if byHand {
+			if err := e.b.ExpireSilence(ctx, v.Silence.ID, alice); err != nil {
+				t.Fatal(err)
+			}
+		}
+		e.after(30 * time.Minute)
+		e.after(30 * time.Minute) // 03:45
+		if got := e.heard(); got != "" || len(e.fs.sends) != 1 || len(e.fs.buzzes) != 0 {
+			t.Fatalf("by hand %v: told during maintenance: %q, %d cards", byHand, got, len(e.fs.sends))
+		}
+		e.after(16 * time.Minute)
+		if got := e.heard(); got != "silence_ended critical" || len(e.fs.sends) != 2 {
+			t.Errorf("by hand %v: after maintenance: %q, %d cards", byHand, got, len(e.fs.sends))
+		}
+	}
+}
+
+// An agent's silence paused nobody, so its end tells nobody.
+func TestAgentSilenceEnds(t *testing.T) {
+	e := newRouted(t)
+	e.post("critical", true)
+	e.after(time.Second)
+	e.heard()
+	if _, err := e.b.Silence(context.Background(), e.group().ID, time.Hour, Actor{Name: "bot", Via: "api", Key: "agent:bot"}, "restarting"); err != nil {
+		t.Fatal(err)
+	}
+	e.after(time.Hour + time.Second)
+	if g := e.group(); g.Silence != nil || g.Ack != nil || e.heard() != "" || len(e.fs.sends) != 1 {
+		t.Errorf("silence %+v, acknowledged %+v, %d cards", g.Silence, g.Ack, len(e.fs.sends))
+	}
+}
+
+// A silence of the lower severity alone does not hold a rise; one of the whole alert does, and its end
+// tells the severity it has by then.
+func TestSeverityRisesUnderASilence(t *testing.T) {
+	for _, whole := range []bool{false, true} {
+		e := newRouted(t)
+		ctx := context.Background()
+		e.post("warning", true)
+		e.after(time.Second)
+		e.heard()
+		labels := map[string]string{"service": "shop"}
+		if !whole {
+			labels["severity"] = "warning"
+		}
+		if _, err := e.b.SilenceLabels(ctx, labels, time.Hour, alice, "known"); err != nil {
+			t.Fatal(err)
+		}
+		e.after(10 * time.Minute)
+		e.post("critical", true)
+		e.after(time.Second)
+		if whole {
+			if e.heard() != "" || len(e.fs.sends) != 1 {
+				t.Fatal("told while silenced")
+			}
+			e.after(time.Hour)
+		}
+		if g := e.group(); g.Severity != "critical" || g.Silence != nil || g.Ack != nil || e.heard() != "severity_raised critical was warning" || len(e.fs.sends) != 2 {
+			t.Errorf("whole %v: %s, silence %+v, acknowledged %+v, %d cards", whole, g.Severity, g.Silence, g.Ack, len(e.fs.sends))
+		}
+	}
+}
+
+// An alert that fires while a person's silence covers it is listed as firing and silenced, and nobody is
+// told. When the silence ends, people are told of it as of a new alert, and it stays the same incident.
+func TestFiresAgainUnderASilence(t *testing.T) {
+	e := newRouted(t)
+	ctx := context.Background()
+	e.post("critical", true)
+	e.after(time.Second)
+	if _, err := e.b.Silence(ctx, e.group().ID, time.Hour, alice, "deploying"); err != nil {
+		t.Fatal(err)
+	}
+	first := e.group().Episode
+	e.after(5 * time.Minute)
+	e.post("critical", false)
+	e.after(time.Second)
+	if g := e.group(); g.Firing() || e.heard() != "firing critical, resolved critical" {
+		t.Fatalf("resolved: %+v", g)
+	}
+
+	e.after(time.Minute)
+	e.post("critical", true)
+	e.after(time.Second)
+	g := e.group()
+	if !g.Firing() || !g.Silence.Pauses(e.now) || g.Silence.By != "Alice" || g.Episode == first {
+		t.Fatalf("fires again under the silence: %s, silence %+v", g.Status, g.Silence)
+	}
+	if v := e.b.Groups(true); len(v) != 1 || v[0].Silence == nil {
+		t.Errorf("listed: %+v", v)
+	}
+	if in := e.b.Incidents(); len(in) != 0 {
+		t.Errorf("a status page shows what people were not told of: %+v", in)
+	}
+	if _, err := e.b.AddNote(ctx, g.ID, alice, "the deployment broke it"); err != nil {
+		t.Fatal(err)
+	}
+	e.after(20 * time.Minute)
+	if e.heard() != "" || len(e.fs.sends) != 1 || len(e.fs.buzzes)+len(e.push.sent) != 0 {
+		t.Fatalf("told while silenced: %d cards, %d buzzes", len(e.fs.sends), len(e.fs.buzzes))
+	}
+
+	e.after(34*time.Minute + 30*time.Second) // the silence is over
+	e.after(5 * time.Second)
+	again := e.group()
+	if again.Episode != g.Episode || len(again.Notes) != 1 || again.Silence != nil || !again.StartsAt.Equal(g.StartsAt) {
+		t.Errorf("after the silence: %+v", again)
+	}
+	if got := e.heard(); got != "firing critical" || len(e.fs.sends) != 2 {
+		t.Errorf("after the silence: told %q, %d cards", got, len(e.fs.sends))
+	}
+	e.after(11 * time.Minute)
+	if e.heard() != "" || len(e.fs.sends) != 2 || len(e.fs.buzzes) != 1 {
+		t.Errorf("escalation: %d cards, %d buzzes", len(e.fs.sends), len(e.fs.buzzes))
+	}
+}
+
+// An alert that fires and recovers under a silence is an incident on record, of which nobody hears.
+func TestRecoversUnderASilence(t *testing.T) {
+	e := newRouted(t)
+	ctx := context.Background()
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, e.now, e.now.Add(3*time.Hour), "Bob", "moving the shop"); err != nil {
+		t.Fatal(err)
+	}
+	e.post("warning", true)
+	e.after(time.Second)
+	if g := e.group(); !g.Firing() || g.Severity != "warning" || g.Silence.By != "Bob" {
+		t.Fatalf("under a silence made before: %+v", g)
+	}
+	e.after(10 * time.Minute)
+	e.post("critical", true)
+	e.after(time.Second)
+	if g := e.group(); g.Severity != "critical" || len(g.Rises) != 1 {
+		t.Errorf("a rise: %s, %+v", g.Severity, g.Rises)
+	}
+	// a restart keeps it as it is
+	e.r = router.New(router.Config{GroupBy: []string{"alertname", "service"}, GroupInterval: 2 * time.Minute, ResolveTimeout: 5 * time.Minute},
+		e.st, e.b, func() time.Time { return e.now }, nil)
+	e.b.d.AM = e.r
+	e.r.Restore(e.st.Groups())
+	e.after(time.Second)
+	e.post("critical", false)
+	e.post("warning", false)
+	e.after(time.Second)
+	if g := e.group(); g.Firing() || g.Severity != "critical" || e.heard() != "" || len(e.fs.sends)+len(e.fs.patches) != 0 {
+		t.Errorf("recovered: %s %s, %d cards", g.Status, g.Severity, len(e.fs.sends))
+	}
+}
+
+// What a person acknowledged while it was silenced is theirs when the silence ends.
+func TestAcknowledgedUnderASilence(t *testing.T) {
+	e := newRouted(t)
+	ctx := context.Background()
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "shop"}, e.now, e.now.Add(time.Hour), "Bob", "moving the shop"); err != nil {
+		t.Fatal(err)
+	}
+	e.post("critical", true)
+	e.after(time.Second)
+	if _, err := e.b.Ack(ctx, e.group().ID, alice, "on it"); err != nil {
+		t.Fatal(err)
+	}
+	e.after(time.Hour)
+	e.after(5 * time.Second)
+	if g := e.group(); g.Ack == nil || g.Silence != nil || e.heard() != "" || len(e.fs.sends) != 0 {
+		t.Errorf("acknowledged %+v, silence %+v, %d cards", g.Ack, g.Silence, len(e.fs.sends))
+	}
+}

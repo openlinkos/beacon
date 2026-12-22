@@ -1,4 +1,4 @@
-// Package channels is where alerts are told besides the on-call people: notification channels of
+// Package channels is where alerts are told besides the recipients: notification channels of
 // forty-one kinds (a signed JSON webhook; Slack, Discord, Telegram, Microsoft Teams, Google Chat,
 // Mattermost, Rocket.Chat, Zulip, Webex and Flock; email; a Feishu (or Lark), DingTalk or WeCom group
 // bot, KOOK, ServerChan, PushPlus and PushDeer; Pushover, Pushbullet, Pushsafer, Bark, ntfy, Gotify,
@@ -11,11 +11,12 @@
 // delivered, retried with growing pauses for a day, so that a restart or an outage of a provider loses
 // nothing.
 //
-// The on-call path (the Feishu app's cards, the incident chat, Pushover and Bark escalation) is the
+// The notification rules' path (the Feishu app's cards, the incident chat, Pushover and Bark escalation) is the
 // bridge's and stays as it is: channels tell, people are paged there.
 package channels
 
 import (
+	"cmp"
 	"context"
 	"crypto/cipher"
 	"crypto/rand"
@@ -32,10 +33,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/secrets"
@@ -47,6 +50,7 @@ var (
 	ErrNotFound = errors.New("no such notification channel")
 	ErrBadInput = errors.New("bad input")
 	ErrExists   = errors.New("a notification channel has that id")
+	ErrChanged  = errors.New("the channel changed since it was read; read it again")
 )
 
 // sealContext binds a channel's sealed secrets to the channel.
@@ -67,10 +71,14 @@ type Deps struct {
 	Twins func() map[string]bool
 	// LocationName names a probe location for people, by its id; nil: the id.
 	LocationName func(id string) string
+	// Zone is the time zone of the channels' hours; nil: UTC.
+	Zone func() *time.Location
 	// Lang is the language messages are written in (the chat's); nil: English.
 	Lang func() i18n.Lang
-	Now  func() time.Time
-	Log  *slog.Logger
+	// Feishu makes the Feishu app a test sends with; nil: Feishu's own API.
+	Feishu func(appID, appSecret, domain string) feishu.API
+	Now    func() time.Time
+	Log    *slog.Logger
 }
 
 // Actor is who changes channels.
@@ -83,8 +91,15 @@ type Service struct {
 	d    Deps
 	aead cipher.AEAD
 	wake chan struct{}
-	mu   sync.Mutex // one delivery round at a time
-	act  listeners  // the presses of buttons in chats, received while this instance leads (actions.go)
+	// Each channel sends by itself (queue.go): lanes are theirs, slots bound how many send at once.
+	mu      sync.Mutex
+	lanes   map[string]*lane
+	slots   chan struct{}
+	sending sync.WaitGroup
+	unsaved atomic.Bool // the database took no writes when last asked
+	// changing holds back a change of the channels while another is checked and stored (limits.go).
+	changing sync.Mutex
+	act      listeners // the presses of buttons in chats, received while this instance leads (actions.go)
 }
 
 // New opens the channels with the master key.
@@ -99,7 +114,7 @@ func New(d Deps) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Service{d: d, aead: a, wake: make(chan struct{}, 1)}, nil
+	return &Service{d: d, aead: a, wake: make(chan struct{}, 1), lanes: map[string]*lane{}, slots: make(chan struct{}, lanesAtOnce)}, nil
 }
 
 // View is a channel as people and agents read it: its settings and the names of its secrets that are
@@ -120,6 +135,7 @@ type View struct {
 	Monitors      int       `json:"monitors"` // monitors that name it
 	Pending       int       `json:"pending"`  // notices waiting
 	LastError     string    `json:"last_error,omitempty"`
+	Failures      int       `json:"failures,omitempty"` // sends that failed in a row, until one arrives
 	Created       time.Time `json:"created"`
 	Updated       time.Time `json:"updated"`
 	By            string    `json:"by,omitempty"`
@@ -128,6 +144,14 @@ type View struct {
 	// webhook_set, conflict or failing; ActionsError says why it receives none.
 	ActionsState string `json:"actions_state,omitempty"`
 	ActionsError string `json:"actions_error,omitempty"`
+	// Severities and Hours are what it takes (limits.go); none: every severity, at any hour.
+	Severities []string             `json:"severities,omitempty"`
+	Hours      []store.ChannelHours `json:"hours,omitempty"`
+	// LastFor is what it is the last one for (unheard.go): without it, critical alerts would reach nobody.
+	// Warning says, in the answer to a change, which of them reach nobody now.
+	LastFor []string `json:"last_for,omitempty"`
+	Warning string   `json:"warning,omitempty"`
+	Version int64    `json:"version"`
 }
 
 // Input is a channel to add or change. Secrets holds the secret fields to set; one left out keeps its
@@ -145,12 +169,17 @@ type Input struct {
 	BodyTemplate  string `json:"body_template,omitempty"`
 	// ApplyToAll adds the channel to every monitor.
 	ApplyToAll bool `json:"apply_to_all,omitempty"`
+	// Severities and Hours limit what the channel takes (limits.go); left out, it takes everything.
+	Severities []string             `json:"severities,omitempty"`
+	Hours      []store.ChannelHours `json:"hours,omitempty"`
+	// IfVersion is the version the channel was read at (store.CheckVersion); a new one has none.
+	IfVersion *int64 `json:"if_version,omitempty"`
 }
 
-func (s *Service) view(c store.NotificationChannel, notices []store.ChannelNotice, twins map[string]bool) View {
+func (s *Service) view(c store.NotificationChannel, n standing) View {
 	v := View{ID: c.ID, Name: c.Name, Type: c.Type, Settings: c.Settings, SecretFields: c.SecretFields, Default: c.Default,
-		Disabled: c.Disabled, Twin: c.Twin, Quiet: c.Twin != "" && twins[c.Twin], TitleTemplate: c.TitleTemplate, BodyTemplate: c.BodyTemplate,
-		Created: c.Created, Updated: c.Updated, By: c.By}
+		Disabled: c.Disabled, Twin: c.Twin, Quiet: c.Twin != "" && n.twins[c.Twin], TitleTemplate: c.TitleTemplate, BodyTemplate: c.BodyTemplate,
+		Created: c.Created, Updated: c.Updated, By: c.By, Severities: c.Severities, Hours: c.Hours, Version: c.Version}
 	if v.Settings == nil {
 		v.Settings = map[string]string{}
 	}
@@ -167,13 +196,29 @@ func (s *Service) view(c store.NotificationChannel, notices []store.ChannelNotic
 			}
 		}
 	}
-	for _, n := range notices {
-		if n.Channel == c.ID {
+	for _, x := range n.notices {
+		if x.Channel == c.ID {
 			v.Pending++
-			v.LastError = n.LastErr
+			v.LastError = cmp.Or(v.LastError, x.LastErr)
 		}
 	}
+	if f := n.failures[c.ID]; f.Tries > 0 {
+		v.Failures, v.LastError = f.Tries, f.Error
+	}
+	v.LastFor = n.lastFor[c.ID]
 	return v
+}
+
+// standing is how the channels stand, as their views say it.
+type standing struct {
+	notices  []store.ChannelNotice
+	failures map[string]store.ChannelFailure
+	twins    map[string]bool
+	lastFor  map[string][]string
+}
+
+func (s *Service) standing() standing {
+	return standing{notices: s.d.Store.Notices(), failures: s.d.Store.ChannelFailures(), twins: s.twins(), lastFor: s.lastFor()}
 }
 
 func (s *Service) twins() map[string]bool {
@@ -183,12 +228,15 @@ func (s *Service) twins() map[string]bool {
 	return s.d.Twins()
 }
 
+// Zone names the time zone of the channels' hours.
+func (s *Service) Zone() string { return s.zone().String() }
+
 // List lists the channels, by name.
 func (s *Service) List() []View {
-	notices, twins := s.d.Store.Notices(), s.twins()
+	n := s.standing()
 	out := []View{}
 	for _, c := range s.d.Store.Channels() {
-		out = append(out, s.view(c, notices, twins))
+		out = append(out, s.view(c, n))
 	}
 	return out
 }
@@ -199,7 +247,7 @@ func (s *Service) Get(id string) (View, error) {
 	if !ok {
 		return View{}, fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
-	return s.view(c, s.d.Store.Notices(), s.twins()), nil
+	return s.view(c, s.standing()), nil
 }
 
 // Defaults are the ids of the default channels, for new monitors.
@@ -464,29 +512,39 @@ func fill(in Input, current map[string]string, keep bool) (map[string]string, er
 	return settings, check(in.Type, settings, all)
 }
 
-// addressField reports whether a field says where a channel sends, and so where its secrets go: an
-// address (a setting or a secret of kind url) or the mail server's host, port and security.
-func addressField(f Field) bool {
-	return f.Kind == "url" || f.Name == "host" || f.Name == "port" || f.Name == "security"
+// sameDestination reports whether a channel whose field f was was and is now still sends to the same
+// server (secrets.SameDestination): f is an address, a setting or a secret of kind url, or the region
+// whose server it goes to.
+func sameDestination(f Field, was, now string) bool {
+	switch {
+	case f.Kind == "url":
+		return secrets.SameDestination(was, now)
+	case f.Name == "region":
+		return was == now
+	}
+	return true
 }
 
-// carried names the secrets of the saved channel c (saved) that a form for it would send to an address
-// other than the one they were saved with (a secret that only signs, Signs, is never sent, and stays): the form changes an address field and leaves those secrets
-// to be the saved ones (left out, or with keep given empty). A saved channel's secrets go only where it
-// was saved to send them: with another address, they are given again.
+// mailServer is where an email channel sends.
+func mailServer(settings map[string]string) secrets.MailServer {
+	return secrets.MailServer{Host: get(settings, "host", ""), Port: get(settings, "port", "587"), Security: get(settings, "security", "starttls")}
+}
+
+// carried names the secrets of the saved channel c (saved) that a form for it would send to another
+// destination than the one they were saved for: the form changes where the channel sends and leaves those
+// secrets to be the saved ones (left out, or with keep given empty). A secret that only signs (Signs) is
+// never sent, and stays.
 func carried(in Input, c store.NotificationChannel, saved map[string]string, keep bool) []string {
 	kept := func(name string) bool {
 		v, given := in.Secrets[name]
 		return !given || keep && strings.TrimSpace(v) == ""
 	}
-	moved := false
+	moved := c.Type == "email" && !mailServer(c.Settings).Same(mailServer(in.Settings))
 	for _, f := range Providers[c.Type] {
-		switch {
-		case !addressField(f):
-		case f.Secret:
-			moved = moved || !kept(f.Name) && strings.TrimSpace(in.Secrets[f.Name]) != saved[f.Name]
-		default:
-			moved = moved || get(in.Settings, f.Name, f.Default) != get(c.Settings, f.Name, f.Default)
+		if f.Secret {
+			moved = moved || !kept(f.Name) && !sameDestination(f, saved[f.Name], strings.TrimSpace(in.Secrets[f.Name]))
+		} else {
+			moved = moved || !sameDestination(f, get(c.Settings, f.Name, f.Default), get(in.Settings, f.Name, f.Default))
 		}
 	}
 	if !moved {
@@ -501,15 +559,14 @@ func carried(in Input, c store.NotificationChannel, saved map[string]string, kee
 	return names
 }
 
-// errCarried refuses a form that would send a saved channel's secrets to another address.
+// errCarried refuses a form that would send a saved channel's secrets to another destination.
 func errCarried(names []string) error {
-	return fmt.Errorf("%w: the form sends somewhere other than the saved channel does: give %s again, as a saved channel's secrets go only where it was saved to send them",
-		ErrBadInput, strings.Join(names, ", "))
+	return fmt.Errorf("%w: "+secrets.GiveAgain, ErrBadInput, strings.Join(names, ", "))
 }
 
 // Save adds a channel (no id: one made from its name) or changes one (id given and existing, when
 // existing is true). Secrets left out keep their values, while the channel sends where it did: a change
-// of address gives the secrets again (carried).
+// of its destination gives the secrets again (carried).
 func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) (View, error) {
 	in.Name, in.Type = strings.TrimSpace(in.Name), strings.ToLower(strings.TrimSpace(in.Type))
 	if in.Name == "" || len(in.Name) > 100 || strings.ContainsAny(in.Name, "\r\n") {
@@ -522,6 +579,9 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 		if !ok {
 			return View{}, fmt.Errorf("%w: %q", ErrNotFound, in.ID)
 		}
+		if store.CheckVersion(in.IfVersion, old.Version) != nil {
+			return View{}, ErrChanged
+		}
 		c = old
 		if in.Type == "" {
 			in.Type = c.Type
@@ -530,6 +590,7 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 			return View{}, fmt.Errorf("%w: a channel's type cannot change; add another channel", ErrBadInput)
 		}
 	} else {
+		in.IfVersion = nil
 		if in.ID == "" {
 			in.ID = slug(in.Name)
 			for n := 2; ; n++ {
@@ -554,10 +615,12 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	if names := carried(in, c, current, false); existing && len(names) > 0 {
 		return View{}, errCarried(names)
 	}
+	saved := maps.Clone(current)
 	settings, err := fill(in, current, false)
 	if err != nil {
 		return View{}, err
 	}
+	moved := !maps.Equal(saved, current) || !maps.Equal(c.Settings, settings)
 	in.TitleTemplate, in.BodyTemplate = strings.TrimSpace(in.TitleTemplate), strings.TrimRightFunc(in.BodyTemplate, unicode.IsSpace)
 	if err := CheckTemplates(in.TitleTemplate, in.BodyTemplate); err != nil {
 		return View{}, err
@@ -569,12 +632,25 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	c.Name, c.Type, c.Settings, c.Secrets, c.SecretFields = in.Name, in.Type, settings, box, names
 	c.Default, c.Disabled, c.Updated, c.By = in.Default, in.Disabled, now, who.Name
 	c.TitleTemplate, c.BodyTemplate = in.TitleTemplate, in.BodyTemplate
+	if c.Severities, c.Hours, err = checkLimits(in.Severities, in.Hours); err != nil {
+		return View{}, err
+	}
+	applied := ""
+	if in.ApplyToAll && s.d.Apply != nil {
+		applied = c.ID
+	}
 	action := "channel_add"
 	if existing {
 		action = "channel_change"
 	}
-	if err := s.d.Store.PutChannel(c, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: action, Target: c.ID,
-		Detail: c.Type + ": " + c.Name}); err != nil {
+	warning := s.Watch()
+	err = s.change(c.ID, &c, applied, func() error {
+		return s.d.Store.PutChannel(c, in.IfVersion, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: action, Target: c.ID, Detail: c.Type + ": " + c.Name})
+	})
+	if errors.Is(err, store.ErrConflict) {
+		return View{}, ErrChanged
+	}
+	if err != nil {
 		return View{}, err
 	}
 	s.echo(ctx, i18n.T(s.lang(), "%s saved notification channel %s (%s) via %s", who.Name, c.Name, c.Type, who.Via))
@@ -583,23 +659,34 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 			return View{}, err
 		}
 	}
-	return s.Get(c.ID)
+	if existing && moved {
+		_ = s.d.Store.ClearChannelFailure(c.ID) // where it sends now has failed nothing yet
+	}
+	v, err := s.Get(c.ID)
+	v.Warning = warning()
+	return v, err
 }
 
-// Delete removes a channel and what waits for it. Monitors that named it keep the name, which then
-// tells nothing; the configuration's checks do not refuse it.
-func (s *Service) Delete(ctx context.Context, who Actor, id string) error {
+// Delete removes a channel and what waits for it, and says which critical alerts reach nobody without it
+// (Watch). Monitors that named it keep the name, which then tells nothing; the configuration's checks do
+// not refuse it.
+func (s *Service) Delete(ctx context.Context, who Actor, id string) (string, error) {
 	c, ok := s.d.Store.Channel(id)
 	if !ok {
-		return fmt.Errorf("%w: %q", ErrNotFound, id)
+		return "", fmt.Errorf("%w: %q", ErrNotFound, id)
 	}
-	if err := s.d.Store.DeleteChannel(id, store.AuditEntry{Time: s.d.Now(), Actor: who.Name, Via: who.Via, Action: "channel_remove",
-		Target: id, Detail: c.Type + ": " + c.Name}); err != nil {
-		return err
+	warning := s.Watch()
+	if err := s.change(id, nil, "", func() error {
+		return s.d.Store.DeleteChannel(id, store.AuditEntry{Time: s.d.Now(), Actor: who.Name, Via: who.Via, Action: "channel_remove", Target: id, Detail: c.Type + ": " + c.Name})
+	}); err != nil {
+		return "", err
 	}
 	s.echo(ctx, i18n.T(s.lang(), "%s removed notification channel %s via %s", who.Name, c.Name, who.Via))
-	return nil
+	return warning(), nil
 }
+
+// testTimeout is how long a test may take.
+const testTimeout = 20 * time.Second
 
 // TestResult is what a test of a channel found.
 type TestResult struct {
@@ -619,7 +706,11 @@ func (s *Service) Test(ctx context.Context, who Actor, id string) (TestResult, e
 	if err != nil {
 		return TestResult{OK: false, Error: err.Error()}, nil //nolint:nilerr // secrets that cannot be opened fail the test, which says why
 	}
-	return s.test(ctx, who, c.ID, c.Name, c.Type, c.Settings, sec, ""), nil
+	res := s.test(ctx, who, c.ID, c.Name, c.Type, c.Settings, sec, "")
+	if res.OK {
+		_ = s.d.Store.ClearChannelFailure(c.ID)
+	}
+	return res, nil
 }
 
 // TestForm sends a test message with a channel's form as it stands, before it is saved, as Test does:
@@ -667,26 +758,36 @@ func (s *Service) TestForm(ctx context.Context, who Actor, in Input) (TestResult
 // test sends the test message and records it in the audit log (on target, with how it went after
 // note), never with a secret.
 func (s *Service) test(ctx context.Context, who Actor, target, name, typ string, settings, sec map[string]string, note string) TestResult {
-	now := s.d.Now()
-	m := Message{Event: "test", Title: i18n.T(s.lang(), "Test from Beacon"), Text: i18n.T(s.lang(), "%s sent this test to notification channel %s.", who.Name, name),
-		At: now, Delivery: newID()}
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	err := Send(ctx, typ, settings, sec, m)
-	if err == nil {
+	return s.try(ctx, who, target, name, typ, note, slices.Collect(maps.Values(sec)), func(ctx context.Context, m Message) error {
+		if err := Send(ctx, typ, settings, sec, m); err != nil {
+			return err
+		}
 		all := map[string]string{}
 		maps.Copy(all, settings)
 		maps.Copy(all, sec)
-		err = testActions(ctx, typ, all) // the presses of its buttons can come back
-	}
+		return testActions(ctx, typ, all) // the presses of its buttons can come back
+	})
+}
+
+// try is test for any way of sending the message; secrets are what no error may show.
+func (s *Service) try(ctx context.Context, who Actor, target, name, typ, note string, secrets []string, send func(context.Context, Message) error) TestResult {
+	now := s.d.Now()
+	m := Message{Event: "test", Title: i18n.T(s.lang(), "Test from Beacon"), Text: i18n.T(s.lang(), "%s sent this test to notification channel %s.", who.Name, i18n.T(s.lang(), name)),
+		At: now, Delivery: newID()}
+	start := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, testTimeout)
+	defer cancel()
+	err := send(ctx, m)
 	res := TestResult{OK: err == nil, DurationMS: time.Since(start).Milliseconds()}
 	result := "ok"
 	if err != nil {
-		res.Error, result = err.Error(), "failed: "+err.Error()
+		res.Error = bridge.NoticeError(err, secrets...)
+		result = "failed: " + res.Error
 	}
 	if note != "" {
 		result = note + typ + ": " + name + ": " + result
+	} else if _, rule := ruleNames[typ]; rule {
+		result = typ + ": " + name + ": " + result
 	}
 	_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "channel_test", Target: target, Detail: result})
 	return res

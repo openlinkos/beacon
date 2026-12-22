@@ -69,11 +69,6 @@ func (s *Service) Export(ctx context.Context, p store.Principal, via string, in 
 	if err := in.check(); err != nil {
 		return Exported{}, err
 	}
-	if Lockable(p) {
-		if err := s.unlocked(p); err != nil {
-			return Exported{}, err
-		}
-	}
 	if _, err := s.checkPassword(p, in.Password); err != nil {
 		return Exported{}, err
 	}

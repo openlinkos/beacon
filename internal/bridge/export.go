@@ -111,31 +111,36 @@ func (b *Bridge) AuditProofFor(p store.Principal, seqs []uint64) (AuditProof, er
 		high = batch[len(batch)-1].Seq - 1
 	}
 	slices.Reverse(records)
+	var wanted []events.Event
 	for _, e := range records {
 		out.Links = append(out.Links, ChainLink{Seq: e.Seq, PrevHash: e.PrevHash, Hash: e.Hash})
 		if want[e.Seq] {
-			out.Entries = append(out.Entries, b.chainEntry(p, e))
+			wanted = append(wanted, e)
 		}
 	}
+	out.Entries = b.chainEntries(p, wanted)
 	return out, nil
 }
 
-// chainEntry is e as p may see it: whole, or with what the audit log's route would not show taken out,
-// and marked so.
-func (b *Bridge) chainEntry(p store.Principal, e events.Event) ChainEntry {
-	whole := store.AuditEntryOf(e)
-	shown := []store.AuditEntry{whole}
-	if whole.Kube != nil {
-		k := *whole.Kube
-		shown[0].Kube = &k
+// chainEntries are records as p may see them: whole, or with what the audit log's route would not show
+// taken out, and marked so.
+func (b *Bridge) chainEntries(p store.Principal, records []events.Event) []ChainEntry {
+	shown := make([]store.AuditEntry, 0, len(records))
+	for _, e := range records {
+		shown = append(shown, store.AuditEntryOf(e))
 	}
 	b.FilterSessionAudit(p, shown)
-	out := ChainEntry{Event: e, TimeUnixNano: e.Time.UnixNano()}
-	if shown[0].Detail != whole.Detail || !reflect.DeepEqual(shown[0].Kube, whole.Kube) {
-		out.Detail, out.Context, out.Redacted = shown[0].Detail, "", true
+	var all []ChainEntry
+	for i, e := range records {
+		whole, may := store.AuditEntryOf(e), shown[i]
+		out := ChainEntry{Event: e, TimeUnixNano: e.Time.UnixNano()}
+		if may.Detail != whole.Detail || may.Reason != whole.Reason || !reflect.DeepEqual(may.Kube, whole.Kube) {
+			out.Detail, out.Context, out.Redacted = may.Detail, "", true
+		}
+		if e.IP != "" || e.Client != "" { // where a call came from: the audit log's route does not show it
+			out.IP, out.Client, out.Redacted = "", "", true
+		}
+		all = append(all, out)
 	}
-	if e.IP != "" || e.Client != "" { // where a call came from: the audit log's route does not show it
-		out.IP, out.Client, out.Redacted = "", "", true
-	}
-	return out
+	return all
 }

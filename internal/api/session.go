@@ -62,8 +62,7 @@ func (s *Server) serveSession(w http.ResponseWriter, r *http.Request, cs Console
 	case scope != "" && !slices.ContainsFunc(strings.Split(scope, "|"), cs.Principal.Has):
 		writeError(w, http.StatusForbidden, "auth.scope", ScopeProblem(cs.Principal, scope))
 	default:
-		// with the browser's vault unlock, which the vault checks before a secret leaves it (vault_lock.go)
-		h(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, cs)), cs.Principal.WithVaultKey(vaultKeyOf(r)))
+		h(w, r.WithContext(context.WithValue(r.Context(), sessionKey{}, cs)), cs.Principal)
 	}
 }
 

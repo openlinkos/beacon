@@ -69,7 +69,7 @@ func meta(m map[string]string, key string) string {
 }
 
 // fluxChangeOf maps Flux's event to a change. The service and machine it concerns come from the event's
-// metadata (an Alert's eventMetadata, such as service: hub-linkos-io) or else from the provider's
+// metadata (an Alert's eventMetadata, such as service: shop-web) or else from the provider's
 // address (?service=…&machine=…).
 func fluxChangeOf(ev fluxEvent, service, machine string) store.Change {
 	kind := ev.Reason

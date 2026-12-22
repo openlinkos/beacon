@@ -148,7 +148,7 @@ func TestRecordingKeepsShellMarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var seen []byte
-	for _, chunk := range []string{"\x1b]133;A\a$ \x1b]133;B\a", "ls\r\n\x1b]133;C;ls\afile\r\n\x1b]133;D;0\a"} {
+	for _, chunk := range []string{"\x1b]133;A;aid=beacon\a$ \x1b]133;B;aid=beacon\a", "ls\r\n\x1b]133;C;aid=beacon;ls\afile\r\n\x1b]133;D;0;aid=beacon\a"} {
 		out, ok := s.output([]byte(chunk), false)
 		if !ok {
 			t.Fatal("output refused")
@@ -166,7 +166,7 @@ func TestRecordingKeepsShellMarks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(b, []byte(`\u001b]133;C;ls\u0007file`)) {
+	if !bytes.Contains(b, []byte(`\u001b]133;C;aid=beacon;ls\u0007file`)) {
 		t.Fatalf("the recording lost the raw output:\n%s", b)
 	}
 	if saved, err := e.g.Session(tr.ID); err != nil || !saved.CommandsAdvisory {

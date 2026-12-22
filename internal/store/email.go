@@ -51,6 +51,11 @@ func CleanEmail(s string) (string, error) {
 // new one once it is confirmed. It returns the account before and after; record gives the audit entries
 // written with a change.
 func (s *Store) SetEmail(username, email string, record Record[Account]) (before, after Account, err error) {
+	return s.SetEmailAtVersion(username, email, nil, record)
+}
+
+// SetEmailAtVersion is SetEmail for whoever read the account at ifVersion (CheckVersion).
+func (s *Store) SetEmailAtVersion(username, email string, ifVersion *int64, record Record[Account]) (before, after Account, err error) {
 	email, err = CleanEmail(email)
 	if err != nil {
 		return Account{}, Account{}, err
@@ -60,6 +65,9 @@ func (s *Store) SetEmail(username, email string, record Record[Account]) (before
 		if !ok {
 			return ErrNotFound
 		}
+		if err := CheckVersion(ifVersion, a.Version); err != nil {
+			return err
+		}
 		before, after = a, a
 		if a.Email == email {
 			return nil
@@ -68,6 +76,7 @@ func (s *Store) SetEmail(username, email string, record Record[Account]) (before
 			return ErrEmailCodesNeedAddress
 		}
 		a.Email, a.EmailVerified = email, time.Time{}
+		a.Version++
 		if err := deleteLinks(tx, func(l AccountLink) bool { return l.Kind == LinkVerify && l.User == username }); err != nil {
 			return err
 		}

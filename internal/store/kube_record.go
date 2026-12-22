@@ -63,15 +63,26 @@ type auditContext struct {
 	Kube   *KubeRequest `json:"kube,omitempty"`
 	Run    string       `json:"run,omitempty"`
 	Reason string       `json:"reason,omitempty"`
+	Vault  string       `json:"vault,omitempty"`
 }
+
+// What an entry about the vault says of its own detail (AuditEntry.Vault; internal/vault's audit.go).
+const (
+	VaultShared   = "shared"   // it is about an item in a collection, for whoever sees the item
+	VaultPersonal = "personal" // it may tell something of an item in someone's own vault, for them alone
+	VaultOpen     = "open"     // it tells nothing private
+)
+
+// VaultContext is the context of an event about the vault: VaultShared, VaultPersonal or VaultOpen.
+func VaultContext(vault string) string { return contextOf(AuditEntry{Vault: vault}) }
 
 // contextOf is an audit entry's context as the event keeps it; none for an entry with nothing there.
 func contextOf(e AuditEntry) string {
-	c := auditContext{Kube: e.Kube, Run: e.Run, Reason: e.Reason}
+	c := auditContext{Kube: e.Kube, Run: e.Run, Reason: e.Reason, Vault: e.Vault}
 	if c.Kube != nil && c.Kube.Run == c.Run && c.Kube.Reason == c.Reason {
 		c.Run, c.Reason = "", "" // the request has them
 	}
-	if c.Kube == nil && c.Run == "" && c.Reason == "" {
+	if c.Kube == nil && c.Run == "" && c.Reason == "" && c.Vault == "" {
 		return ""
 	}
 	b, err := json.Marshal(c)
@@ -90,7 +101,7 @@ func entryOf(e events.Event) AuditEntry {
 	if strings.HasPrefix(e.Context, `{"`) {
 		var c auditContext
 		if json.Unmarshal([]byte(e.Context), &c) == nil {
-			out.Kube, out.Run, out.Reason = c.Kube, c.Run, c.Reason
+			out.Kube, out.Run, out.Reason, out.Vault = c.Kube, c.Run, c.Reason, c.Vault
 			if c.Kube != nil && out.Run == "" && out.Reason == "" {
 				out.Run, out.Reason = c.Kube.Run, c.Kube.Reason
 			}

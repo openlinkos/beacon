@@ -45,7 +45,17 @@ func (c *conn) session(nc ssh.NewChannel) {
 		_ = tch.Close()
 		return
 	}
+	defer c.g.working()()
 	s := c.g.newSession(c.who, c.machine, c.next())
+	// end closes the machine's side at once and waits for nobody: from then on neither side is waited for
+	// long (until).
+	ended := make(chan struct{})
+	end := sync.OnceFunc(func() {
+		close(ended)
+		go func() { _ = tch.Close() }()
+	})
+	stderr := &oneWriter{w: ach.Stderr()} // the machine's, and what Beacon says
+	var says notices
 	// When the recording is full or cannot be written, stop ends the operation on the machine, then tells
 	// the agent why; stopping is held meanwhile, so that the end of the agent's output does not overtake
 	// the reason.
@@ -53,20 +63,20 @@ func (c *conn) session(nc ssh.NewChannel) {
 	s.stop = func(why error) {
 		stopping.Lock()
 		defer stopping.Unlock()
-		_ = tch.Close()
+		end()
+		text := fmt.Sprintf("beacon: %v\n", why)
 		if errors.Is(why, ErrRecordingLimit) {
-			_, _ = fmt.Fprintf(ach.Stderr(), "beacon: %v (%d MiB)\n", why, maxRecording>>20)
-		} else {
-			_, _ = fmt.Fprintf(ach.Stderr(), "beacon: %v\n", why)
+			text = fmt.Sprintf("beacon: %v (%d MiB)\n", why, maxRecording>>20)
 		}
+		says.say(func() { _, _ = stderr.Write([]byte(text)) })
 	}
-	s.terminate = func() { _ = tch.Close() }
+	s.terminate = end
 	s.notify = func(msg string) {
 		nl := "\n"
 		if s.pty {
 			nl = "\r\n"
 		}
-		_, _ = fmt.Fprintf(ach.Stderr(), "%s%s%s", nl, msg, nl)
+		says.say(func() { _, _ = stderr.Write([]byte(nl + msg + nl)) })
 	}
 	var untrackMu sync.Mutex
 	untrack := func() {}
@@ -79,7 +89,6 @@ func (c *conn) session(nc ssh.NewChannel) {
 	var op struct {
 		sync.Mutex
 		transfer transferCommand
-		lines    *lineLog
 		filter   *sftpFilter
 	}
 	// The target can close as soon as it accepts a short command. Keep that close behind
@@ -106,7 +115,7 @@ func (c *conn) session(nc ssh.NewChannel) {
 				name, value, ours, bad := runEnv(payload)
 				switch {
 				case bad:
-					_, _ = ach.Stderr().Write([]byte(badRun))
+					_, _ = stderr.Write([]byte(badRun))
 				case ours:
 					if name == store.RunEnv {
 						s.setRun(value, "")
@@ -120,6 +129,12 @@ func (c *conn) session(nc ssh.NewChannel) {
 				}
 				continue
 			case "pty-req":
+				if operationSent { // what runs has none, and is recorded so
+					if r.WantReply {
+						_ = r.Reply(false, nil)
+					}
+					continue
+				}
 				var p struct {
 					Term                 string
 					Cols, Rows, Wpx, Hpx uint32
@@ -130,8 +145,7 @@ func (c *conn) session(nc ssh.NewChannel) {
 				}
 			case "window-change":
 				var p struct{ Cols, Rows, Wpx, Hpx uint32 }
-				if cast, _, _ := s.parts(); ssh.Unmarshal(payload, &p) == nil && !cast.event("r", fmt.Sprintf("%dx%d", p.Cols, p.Rows)) {
-					s.halt()
+				if ssh.Unmarshal(payload, &p) == nil && !s.resize(int(p.Cols), int(p.Rows)) {
 					if r.WantReply {
 						_ = r.Reply(false, nil)
 					}
@@ -156,9 +170,11 @@ func (c *conn) session(nc ssh.NewChannel) {
 					startErr = s.start("shell", "")
 					if s.pty {
 						typ, payload = "exec", ssh.Marshal(struct{ Command string }{launcher})
-						op.lines = &lineLog{g: c.g, who: c.who, m: c.machine, s: s}
 					}
 				case "exec":
+					if transfer.op == "" {
+						s.recordAs = "exec"
+					}
 					startErr = s.start("exec", arg)
 				case "subsystem":
 					startErr = s.start(subsystemKind(arg), short(arg, 100))
@@ -170,7 +186,7 @@ func (c *conn) session(nc ssh.NewChannel) {
 				if startErr == nil {
 					m := c.machine
 					untrackMu.Lock()
-					untrack = c.g.trackPart(func() { _ = tch.Close() }, c.who, &m)
+					untrack = c.g.trackPart(end, c.who, &m)
 					untrackMu.Unlock()
 				}
 			}
@@ -230,12 +246,12 @@ func (c *conn) session(nc ssh.NewChannel) {
 		select {
 		case <-admitted:
 			op.Lock()
-			filter, lines := op.filter, op.lines
+			filter := op.filter
 			op.Unlock()
 			if filter != nil {
 				filter.fromClient(ach, tch)
 			} else {
-				copyInput(tch, ach, s, lines)
+				copyInput(tch, ach, s)
 			}
 			_ = tch.CloseWrite()
 		case <-requestsDone:
@@ -247,29 +263,34 @@ func (c *conn) session(nc ssh.NewChannel) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		relay(ach.Stderr(), tch.Stderr(), func(p []byte) ([]byte, bool) { return s.output(p, true) })
+		relay(stderr, tch.Stderr(), func(p []byte) ([]byte, bool) { return s.output(p, true) })
 	}()
-	<-firstOf(admitted, requestsDone, done)
-	op.Lock()
-	filter := op.filter
-	op.Unlock()
-	if filter != nil {
-		filter.fromServer(tch)
-	} else {
-		relay(ach, tch, func(p []byte) ([]byte, bool) { return s.output(p, false) })
+	if !until(ended, func() {
+		<-firstOf(admitted, requestsDone, done)
+		op.Lock()
+		filter := op.filter
+		op.Unlock()
+		if filter != nil {
+			filter.fromServer(tch)
+		} else {
+			relay(ach, tch, func(p []byte) ([]byte, bool) { return s.output(p, false) })
+		}
+		wg.Wait()
+		// The machine's exit status goes before the end of its output, as sshd sends it. A client whose input
+		// has ended closes the channel as soon as the output ends (OpenSSH's does, and so every multiplexed
+		// ssh, sftp and scp of Ansible's), and the channel then takes no request: an exit status sent after
+		// the end would be lost, and the client would report the command as failed.
+		<-forwarded
+		stopping.Lock()
+		says.wait()
+		_ = ach.CloseWrite()
+		stopping.Unlock()
+		close(copied)
+		<-done
+		_ = tch.Close()
+	}) {
+		go func() { _ = ach.Close() }()
 	}
-	wg.Wait()
-	// The machine's exit status goes before the end of its output, as sshd sends it. A client whose input
-	// has ended closes the channel as soon as the output ends (OpenSSH's does, and so every multiplexed
-	// ssh, sftp and scp of Ansible's), and the channel then takes no request: an exit status sent after
-	// the end would be lost, and the client would report the command as failed.
-	<-forwarded
-	stopping.Lock()
-	_ = ach.CloseWrite()
-	stopping.Unlock()
-	close(copied)
-	<-done
-	_ = tch.Close()
 	// Channel.Close sends the closing packet, but a peer can leave its input reader blocked
 	// by never acknowledging. Join normal teardown without delaying evidence indefinitely.
 	select {
@@ -277,15 +298,16 @@ func (c *conn) session(nc ssh.NewChannel) {
 	case <-time.After(250 * time.Millisecond):
 	}
 	t := s.finish(exit.Load(), reachedTarget.Load())
+	op.Lock()
+	filter, transfer := op.filter, op.transfer
+	op.Unlock()
 	if filter != nil {
 		filter.finish()
 	}
-	if !reachedTarget.Load() || t.ID == "" {
+	if t.ID == "" {
 		return
 	}
-	op.Lock()
-	transfer := op.transfer
-	op.Unlock()
+	reached := reachedTarget.Load()
 	switch {
 	case transfer.op != "":
 		size := t.BytesIn
@@ -293,10 +315,15 @@ func (c *conn) session(nc ssh.NewChannel) {
 			size = t.BytesOut
 		}
 		var failed error
-		if t.Exit == nil || *t.Exit != 0 {
+		switch {
+		case !reached:
+			failed = errNotTaken
+		case t.Exit == nil || *t.Exit != 0:
 			failed = errors.New("the copy did not finish")
 		}
 		c.g.writeTransfer(t.SessionRecord, store.TransferRecord{Operation: transfer.op, Path: transfer.path, Size: size, Protocol: transfer.protocol}, failed)
+	case t.Kind == "exec" && !reached:
+		c.g.recordNotRun(c.who, t.SessionRecord, "exec", errNotTaken)
 	case t.Kind == "exec":
 		c.g.recordCommand(c.who, t.SessionRecord, "exec", t.Command, 0, t.Exit, t.Ended.Sub(t.Started).Milliseconds())
 	}
@@ -316,11 +343,10 @@ func firstOf(a, b, c <-chan struct{}) <-chan struct{} {
 	return out
 }
 
-// copyInput passes what the agent sends to the machine as the recording takes it, a terminal's lines
-// logged as they are entered (lines, nil without a terminal). From then on, whoever joins the session
-// through a share and may type writes to the machine too (share.go).
-func copyInput(dst io.Writer, src io.Reader, s *session, lines *lineLog) {
-	s.takeInput(dst, lines)
+// copyInput passes what the agent sends to the machine as the recording takes it. From then on, whoever
+// joins the session through a share and may type writes to the machine too (share.go).
+func copyInput(dst io.Writer, src io.Reader, s *session) {
+	s.takeInput(dst)
 	defer s.stopInput()
 	buf := make([]byte, 32<<10)
 	for {
@@ -373,9 +399,15 @@ func (c *conn) forward(nc ssh.NewChannel) {
 		return
 	}
 	m := c.machine
-	untrack := c.g.trackPart(func() { _ = tch.Close(); _ = ach.Close() }, c.who, &m)
+	ended := make(chan struct{})
+	end := sync.OnceFunc(func() {
+		close(ended)
+		go func() { _ = tch.Close() }()
+		go func() { _ = ach.Close() }()
+	})
+	untrack := c.g.trackPart(end, c.who, &m)
 	defer untrack()
-	s.terminate = func() { _ = tch.Close(); _ = ach.Close() }
+	s.terminate = end
 	go ssh.DiscardRequests(areqs)
 	go ssh.DiscardRequests(treqs)
 	var tap *dbTap
@@ -388,14 +420,16 @@ func (c *conn) forward(nc ssh.NewChannel) {
 		_ = tch.CloseWrite()
 		close(done)
 	}()
-	s.out.Add(copyTapped(ach, tch, tap, true))
-	_ = ach.CloseWrite()
-	select {
-	case <-done:
-	case <-time.After(time.Minute):
-	}
-	_ = ach.Close()
-	_ = tch.Close()
+	until(ended, func() {
+		copyTapped(counted{ach, &s.out}, tch, tap, true)
+		_ = ach.CloseWrite()
+		select {
+		case <-done:
+		case <-time.After(time.Minute):
+		}
+		_ = ach.Close()
+		_ = tch.Close()
+	})
 	if tap != nil {
 		s.setDatabase(tap.finish())
 	}

@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -112,7 +113,13 @@ func TestEvidenceRoutes(t *testing.T) {
 			t.Errorf("changes: %s is not marked untrusted: %v", f, out["untrusted"])
 		}
 	}
-	for _, q := range []string{"since=soon", "limit=x", "limit=0"} {
+	at := url.QueryEscape(out["changes"].([]any)[0].(map[string]any)["time"].(string))
+	for q, want := range map[string]int{"from=" + at: 1, "from=" + at + "&to=" + at: 1, "to=2020-01-01T00:00:00Z&from=2019-01-01T00:00:00Z": 0} {
+		if code, out := c.do("GET", "/api/v1/changes?"+q, read, ""); code != 200 || len(out["changes"].([]any)) != want {
+			t.Errorf("%s: %d %v", q, code, out)
+		}
+	}
+	for _, q := range []string{"since=soon", "limit=x", "limit=0", "from=soon", "since=1h&from=2020-01-01T00:00:00Z"} {
 		if code, out := c.do("GET", "/api/v1/changes?"+q, read, ""); code != 400 || out["code"] != "bad_input" {
 			t.Errorf("%s: %d %v", q, code, out)
 		}
@@ -175,4 +182,39 @@ func evidenceGet(c client, path, token string) (int, map[string]any) {
 	code, out := c.do("GET", path, token, "")
 	ev, _ := out["evidence"].(map[string]any)
 	return code, ev
+}
+
+// The record of an alert's notifications: who was told, by which provider, and how it went, a page at a time.
+func TestAlertNotifications(t *testing.T) {
+	e := testutil.New(t)
+	c := serveTestAPI(t, e)
+	read, probe := e.Token(t, "reader", "status:read"), e.Token(t, "other", "metrics:read")
+	path := "/api/v1/alerts/" + testutil.GroupID() + "/notifications"
+	if err := e.Store.PutNotification(store.NotificationRecord{ID: store.NoticeID(time.Now().Add(time.Minute), "ops"), Alert: testutil.GroupID(), Episode: "aaaaaaaaaaaaaaaa", Event: "firing",
+		To: store.NoticeToChannel, Channel: "ops", Name: "Ops", Type: "slack", At: time.Now(), Result: store.NoticeSkipped, Error: "hours"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := c.do("GET", path, probe, ""); code != 403 {
+		t.Errorf("without status:read: %d %v", code, out)
+	}
+	code, out := c.do("GET", path+"?limit=1", read, "")
+	rows, _ := out["notifications"].([]any)
+	if code != 200 || len(rows) != 1 || rows[0].(map[string]any)["result"] != "skipped" || rows[0].(map[string]any)["error"] != "hours" || out["before"] == nil {
+		t.Fatalf("the newest: %d %v", code, out)
+	}
+	code, out = c.do("GET", path+"?limit=1&before="+url.QueryEscape(out["before"].(string)), read, "")
+	if rows, _ = out["notifications"].([]any); code != 200 || len(rows) != 1 || rows[0].(map[string]any)["channel"] != "webhook" || rows[0].(map[string]any)["result"] != "delivered" || out["before"] != nil {
+		t.Errorf("the one before it: %d %v", code, out)
+	}
+	if code, out = c.do("GET", path+"?episode=aaaaaaaaaaaaaaaa", read, ""); code != 200 || len(out["notifications"].([]any)) != 1 {
+		t.Errorf("of one incident: %d %v", code, out)
+	}
+	for query, want := range map[string]int{"?limit=0": 400, "?limit=x": 400, "?before=x": 400, "?episode=x": 400} {
+		if code, out := c.do("GET", path+query, read, ""); code != want || out["code"] != "bad_input" {
+			t.Errorf("%s: %d %v", query, code, out)
+		}
+	}
+	if code, out := c.do("GET", "/api/v1/alerts/0123456789ab/notifications", read, ""); code != 404 || out["code"] != "alert.not_found" {
+		t.Errorf("no such alert: %d %v", code, out)
+	}
 }

@@ -11,7 +11,8 @@
 //
 // After a restart the router knows nothing of alerts yet; Restore gives it the groups that were firing,
 // so that an alert that resolved while the service was down is resolved once resolve_timeout passes
-// without the rule engine resending it.
+// without the rule engine resending it. A sender other than the rule engine may post an alert once: it is
+// stored before Ingest returns and until people are told of it, and Restore takes it up again.
 package router
 
 import (
@@ -91,6 +92,9 @@ func (l Labels) match(labels map[string]string) bool {
 // Sink takes the groups: the bridge.
 type Sink interface {
 	HandleWebhook(ctx context.Context, w alertmanager.Webhook) error
+	// HandleSilenced takes a group that nobody was told of, since a person's silence covers all that fires
+	// in it, and the end of one. When the silence ends first, HandleWebhook takes the group as a new one.
+	HandleSilenced(ctx context.Context, w alertmanager.Webhook, by store.SilenceRecord) error
 	Watchdog()
 }
 
@@ -108,6 +112,8 @@ type alert struct {
 	labels, annotations map[string]string
 	startsAt, endsAt    time.Time
 	generatorURL        string
+	early               bool // it was last posted while this instance did not lead
+	waiting             bool // it is stored until people are told of it (store.WaitingAlert)
 }
 
 type group struct {
@@ -116,8 +122,10 @@ type group struct {
 	firstSeen time.Time
 	lastSent  time.Time
 	sentHash  string
-	notified  bool      // a firing notification was delivered
-	retryAt   time.Time // after a failed delivery, not before this
+	told      map[string]bool // the alerts firing when it was last delivered, by fingerprint
+	notified  bool            // a firing notification was delivered
+	silenced  string          // while none was: the silence and the alerts HandleSilenced last took
+	retryAt   time.Time       // after a failed delivery, not before this
 }
 
 // retryAfter is the wait after a failed delivery.
@@ -134,6 +142,7 @@ type Router struct {
 	mu       sync.Mutex
 	alerts   map[string]*alert
 	groups   map[string]*group
+	leads    bool                 // from Restore until Run ends
 	cappedAt map[string]time.Time // when a sender's capped alerts were last logged, by sender and reason
 }
 
@@ -206,13 +215,17 @@ const SenderLabel = "sender"
 // Ingest takes posted alerts: the rule engine's when sender is "", otherwise those of the alerts:send
 // token called sender. The Watchdog and alerts of severity none are the rule engine's alone; a sender's
 // are dropped. A sender's alerts are held to SenderAlerts and SenderGroups, and its resolved alerts the
-// router does not know are passed over: there is nothing of its to resolve.
+// router does not know are passed over: there is nothing of its to resolve. A sender's firing alerts are
+// stored until people are told of them; when that fails Ingest returns ErrNotKept, and the sender should
+// post them again.
 func (r *Router) Ingest(sender string, in []Postable) error {
 	if len(in) > MaxAlerts {
 		return fmt.Errorf("at most %d alerts per request", MaxAlerts)
 	}
 	now := r.now()
 	watchdog := false
+	var wait []*alert
+	var end []string
 	r.mu.Lock()
 	alerts, groups := r.held(sender, now)
 	for _, p := range in {
@@ -272,7 +285,7 @@ func (r *Router) Ingest(sender string, in []Postable) error {
 		if len(p.Annotations) > 0 || !resolving {
 			a.annotations = p.Annotations
 		}
-		a.labels, a.generatorURL = p.Labels, p.GeneratorURL
+		a.labels, a.generatorURL, a.early = p.Labels, p.GeneratorURL, !r.leads
 		a.endsAt = p.EndsAt
 		if a.endsAt.IsZero() {
 			a.endsAt = now.Add(r.cfg.ResolveTimeout)
@@ -280,12 +293,53 @@ func (r *Router) Ingest(sender string, in []Postable) error {
 		if key, labels, _ := r.groupOf(a.labels); r.groups[key] == nil && now.Before(a.endsAt) {
 			r.groups[key] = &group{key: key, labels: labels, firstSeen: now} // group_wait counts from here
 		}
+		switch key, _, _ := r.groupOf(a.labels); {
+		case sender == "":
+		case !now.Before(a.endsAt):
+			if a.waiting {
+				a.waiting, end = false, append(end, fp)
+			}
+		case !r.groups[key].told[fp]:
+			a.waiting, wait = true, append(wait, a)
+		}
 	}
+	err := r.keepWaiting(wait, end)
 	r.mu.Unlock()
 	if watchdog && r.sink != nil {
 		r.sink.Watchdog()
 	}
+	if err != nil {
+		return fmt.Errorf("%w: %w", ErrNotKept, err)
+	}
 	return nil
+}
+
+// ErrNotKept is what Ingest returns when a sender's alerts could not be stored.
+var ErrNotKept = errors.New("the alerts could not be stored; send them again")
+
+// keepWaiting stores the alerts of wait until people are told of them, each with the time its group is
+// counted from, and forgets those of end; r.mu is held, so that Flush tells of none before it is stored.
+func (r *Router) keepWaiting(wait []*alert, end []string) error {
+	add := make([]store.WaitingAlert, 0, len(wait))
+	for _, a := range wait {
+		key, _, _ := r.groupOf(a.labels)
+		add = append(add, store.WaitingAlert{Fingerprint: a.fp, Labels: a.labels, Annotations: a.annotations, StartsAt: a.startsAt,
+			EndsAt: a.endsAt, GeneratorURL: a.generatorURL, Since: r.groups[key].firstSeen})
+	}
+	return r.store.KeepWaiting(add, end)
+}
+
+// notWaiting forgets alerts as waiting, since people were told of them or they ended; r.mu is held.
+func (r *Router) notWaiting(fps []string) {
+	var end []string
+	for _, fp := range fps {
+		if a := r.alerts[fp]; a != nil && a.waiting {
+			a.waiting, end = false, append(end, fp)
+		}
+	}
+	if err := r.keepWaiting(nil, end); err != nil {
+		r.log.Error("forgetting alerts that people were told of", "err", err)
+	}
 }
 
 // held is how many firing alerts and groups sender holds ("" holds none: the rule engine is not capped);
@@ -335,11 +389,42 @@ func Reserved(labels map[string]string) bool {
 	return labels["alertname"] == "Watchdog" || labels["severity"] == "none"
 }
 
-// Restore takes the groups the bridge had firing before a restart.
+// Restore takes the groups the bridge had firing before a restart, or under another leader. What the
+// router held in an earlier lead of its own is dropped: a group told of then may have ended and begun
+// again since. An alert posted before this, while the lead began, is kept. A sender's alerts that people
+// were not told of yet are taken up from the store, and last resolve_timeout at least, as those of the
+// groups do: one that ended meanwhile is told of all the same.
 func (r *Router) Restore(groups []store.Group) {
 	now := r.now()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	maps.DeleteFunc(r.alerts, func(_ string, a *alert) bool { return !a.early })
+	clear(r.groups)
+	for _, w := range r.store.WaitingAlerts() {
+		a := r.alerts[w.Fingerprint]
+		if a == nil {
+			a = &alert{fp: w.Fingerprint, labels: w.Labels, annotations: w.Annotations, startsAt: w.StartsAt, endsAt: w.EndsAt,
+				generatorURL: w.GeneratorURL}
+			if least := now.Add(r.cfg.ResolveTimeout); a.endsAt.Before(least) {
+				a.endsAt = least
+			}
+			r.alerts[a.fp] = a
+		}
+		a.waiting = true
+		key, labels, _ := r.groupOf(a.labels)
+		if g := r.groups[key]; g == nil {
+			r.groups[key] = &group{key: key, labels: labels, firstSeen: w.Since}
+		} else if w.Since.Before(g.firstSeen) {
+			g.firstSeen = w.Since
+		}
+	}
+	for _, a := range r.alerts {
+		a.early = false
+		if key, labels, _ := r.groupOf(a.labels); r.groups[key] == nil {
+			r.groups[key] = &group{key: key, labels: labels, firstSeen: now}
+		}
+	}
+	r.leads = true
 	for _, g := range groups {
 		if !g.Firing() {
 			continue
@@ -351,14 +436,24 @@ func (r *Router) Restore(groups []store.Group) {
 			}
 			a := &alert{fp: Fingerprint(sa.Labels), labels: sa.Labels, annotations: sa.Annotations, startsAt: sa.StartsAt,
 				endsAt: now.Add(r.cfg.ResolveTimeout), generatorURL: sa.GeneratorURL}
-			r.alerts[a.fp] = a
+			if r.alerts[a.fp] == nil {
+				r.alerts[a.fp] = a
+			}
 			members = append(members, a)
 		}
 		if len(members) == 0 {
 			continue
 		}
 		key, labels, _ := r.groupOf(members[0].labels)
-		r.groups[key] = &group{key: key, labels: labels, firstSeen: g.StartsAt, lastSent: now, notified: true,
+		told := make(map[string]bool, len(members))
+		for _, a := range members {
+			told[a.fp] = true
+		}
+		if g.Quiet {
+			r.groups[key] = &group{key: key, labels: labels, firstSeen: g.StartsAt, told: told, silenced: "before the restart"}
+			continue
+		}
+		r.groups[key] = &group{key: key, labels: labels, firstSeen: g.StartsAt, lastSent: now, notified: true, told: told,
 			sentHash: hashOf(members, map[string]bool{}, now)}
 	}
 }
@@ -403,6 +498,8 @@ func (r *Router) groupOf(labels map[string]string) (string, map[string]string, t
 // muted reports whether a firing alert is inhibited by another firing alert or matched by an active silence.
 // An alert inhibits only when it is the rule engine's or comes from the same sender as the alert it would
 // mute: muting is the deployment's own rules' business, and a sender may mute only what it sent itself.
+// Of two alerts that are each a rule's source and target, neither mutes the other: people would hear of
+// none.
 func (r *Router) muted(a *alert, firing []*alert, silences []store.SilenceRecord) bool {
 	for _, s := range silences {
 		if s.Covers(a.labels) {
@@ -413,8 +510,9 @@ func (r *Router) muted(a *alert, firing []*alert, silences []store.SilenceRecord
 		if !in.Target.match(a.labels) {
 			continue
 		}
+		both := in.Source.match(a.labels)
 		for _, src := range firing {
-			if src.fp == a.fp || !in.Source.match(src.labels) {
+			if src.fp == a.fp || !in.Source.match(src.labels) || both && in.Target.match(src.labels) {
 				continue
 			}
 			if s := src.labels[SenderLabel]; s != "" && s != a.labels[SenderLabel] {
@@ -457,7 +555,8 @@ func (r *Router) Flush(ctx context.Context) {
 		g    *group
 		hook alertmanager.Webhook
 		hash string
-		done bool // resolved: forget the group once delivered
+		done bool                 // resolved: forget the group once delivered
+		by   *store.SilenceRecord // nobody is told: the silence that covers it
 	}
 	var due []send
 
@@ -478,13 +577,20 @@ func (r *Router) Flush(ctx context.Context) {
 		alerts []*alert
 		wait   time.Duration
 		live   bool
+		still  time.Duration // the wait of the muted ones
 	}
 	members := map[string]groupMembers{}
 	for _, a := range r.alerts {
 		key, labels, wait := r.groupOf(a.labels)
 		m := members[key]
 		m.alerts = append(m.alerts, a)
-		if now.Before(a.endsAt) && !muted[a.fp] {
+		switch {
+		case !now.Before(a.endsAt):
+		case muted[a.fp]:
+			if m.still == 0 || wait < m.still {
+				m.still = wait
+			}
+		default:
 			if !m.live || wait < m.wait {
 				m.wait = wait
 			}
@@ -510,25 +616,65 @@ func (r *Router) Flush(ctx context.Context) {
 		case !m.live && g.notified && !anyFiring(ms, now):
 			due = append(due, send{g: g, hook: r.webhook(g, ms, muted, now, "resolved"), hash: h, done: true})
 		case !m.live && !g.notified && !anyFiring(ms, now):
+			if g.silenced != "" {
+				due = append(due, send{g: g, hook: r.webhook(g, ms, nil, now, "resolved"), hash: h, done: true, by: &store.SilenceRecord{}})
+				continue
+			}
 			r.forget(g, ms) // fired and resolved (or stayed muted) before it was ever sent
+		case !m.live && !g.notified && now.Sub(g.firstSeen) >= m.still:
+			if by := covering(ms, silences, now); by != nil {
+				if key := by.ID + ":" + hashOf(ms, nil, now); key != g.silenced {
+					due = append(due, send{g: g, hook: r.webhook(g, ms, nil, now, "firing"), hash: key, by: by})
+				}
+			}
 		}
 	}
 	r.mu.Unlock()
 
 	for _, d := range due {
-		err := r.sink.HandleWebhook(ctx, d.hook)
+		var err error
+		if d.by != nil {
+			err = r.sink.HandleSilenced(ctx, d.hook, *d.by)
+		} else {
+			err = r.sink.HandleWebhook(ctx, d.hook)
+		}
 		r.mu.Lock()
 		if err != nil {
 			d.g.retryAt = now.Add(retryAfter)
 			r.log.Error("delivering an alert group failed", "group", d.g.key, "err", err)
 		} else {
-			d.g.lastSent, d.g.sentHash, d.g.notified = now, d.hash, true
+			if d.by != nil {
+				d.g.silenced = d.hash
+			} else {
+				d.g.lastSent, d.g.sentHash, d.g.notified = now, d.hash, true
+			}
+			d.g.told = make(map[string]bool, len(d.hook.Alerts))
+			told := make([]string, 0, len(d.hook.Alerts))
+			for _, a := range d.hook.Alerts {
+				d.g.told[a.Fingerprint] = a.Status == "firing"
+				told = append(told, a.Fingerprint)
+			}
+			r.notWaiting(told)
 			if d.done {
 				r.forget(d.g, members[d.g.key].alerts)
 			}
 		}
 		r.mu.Unlock()
 	}
+}
+
+// covering is the silence that covers every firing alert of ms and ends last; nil when none covers all.
+func covering(ms []*alert, silences []store.SilenceRecord, now time.Time) *store.SilenceRecord {
+	var out *store.SilenceRecord
+	for _, s := range silences {
+		if out != nil && !s.EndsAt.After(out.EndsAt) {
+			continue
+		}
+		if !slices.ContainsFunc(ms, func(a *alert) bool { return now.Before(a.endsAt) && !s.Covers(a.labels) }) {
+			out = &s
+		}
+	}
+	return out
 }
 
 func anyFiring(ms []*alert, now time.Time) bool {
@@ -543,16 +689,23 @@ func anyFiring(ms []*alert, now time.Time) bool {
 // forget drops a group and its resolved alerts (with r.mu held).
 func (r *Router) forget(g *group, ms []*alert) {
 	now := r.now()
+	var ended []string
 	for _, a := range ms {
 		if !now.Before(a.endsAt) {
-			delete(r.alerts, a.fp)
+			ended = append(ended, a.fp)
 		}
+	}
+	r.notWaiting(ended)
+	for _, fp := range ended {
+		delete(r.alerts, fp)
 	}
 	delete(r.groups, g.key)
 }
 
 // webhook builds the payload Alertmanager would have sent: the firing alerts that are not muted, or,
-// for a resolved group, its alerts as resolved.
+// for a resolved group, its alerts as resolved. What the group has in common is what its firing alerts
+// have (for a resolved group, those firing when it was last told of): an alert that ended does not
+// describe it, so that a warning a critical alert took the place of leaves the group critical.
 func (r *Router) webhook(g *group, ms []*alert, muted map[string]bool, now time.Time, status string) alertmanager.Webhook {
 	w := alertmanager.Webhook{Version: "4", GroupKey: g.key, Status: status, Receiver: "beacon", GroupLabels: maps.Clone(g.labels)}
 	for _, a := range ms {
@@ -569,8 +722,17 @@ func (r *Router) webhook(g *group, ms []*alert, muted map[string]bool, now time.
 		w.Alerts = append(w.Alerts, alertmanager.Alert{Status: st, Labels: a.labels, Annotations: a.annotations, StartsAt: a.startsAt,
 			EndsAt: a.endsAt, GeneratorURL: a.generatorURL, Fingerprint: a.fp})
 	}
-	w.CommonLabels = common(w.Alerts, func(a alertmanager.Alert) map[string]string { return a.Labels })
-	w.CommonAnnotations = common(w.Alerts, func(a alertmanager.Alert) map[string]string { return a.Annotations })
+	of := slices.DeleteFunc(slices.Clone(w.Alerts), func(a alertmanager.Alert) bool {
+		if status == "firing" {
+			return a.Status != "firing"
+		}
+		return !g.told[a.Fingerprint]
+	})
+	if len(of) == 0 {
+		of = w.Alerts
+	}
+	w.CommonLabels = common(of, func(a alertmanager.Alert) map[string]string { return a.Labels })
+	w.CommonAnnotations = common(of, func(a alertmanager.Alert) map[string]string { return a.Annotations })
 	return w
 }
 
@@ -590,8 +752,16 @@ func common(as []alertmanager.Alert, get func(alertmanager.Alert) map[string]str
 	return out
 }
 
-// Run flushes every five seconds until ctx ends.
+// Run flushes every five seconds until ctx ends, as the lead does, and forgets what it held then: the
+// next leader has it from the store.
 func (r *Router) Run(ctx context.Context) {
+	defer func() {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.leads = false
+		clear(r.alerts)
+		clear(r.groups)
+	}()
 	t := time.NewTicker(5 * time.Second)
 	defer t.Stop()
 	for {

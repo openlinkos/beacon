@@ -127,7 +127,7 @@ func (s *Server) podTarget(w http.ResponseWriter, r *http.Request, p store.Princ
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 		return kube.Container{}, sshgate.Actor{}, false
 	}
-	who.Run, who.Reason = run, reason
+	who.Run, who.Reason, who.Address = run, reason, s.clientAddress(r)
 	return kube.Container{Cluster: r.PathValue("name"), Namespace: r.PathValue("namespace"), Pod: r.PathValue("pod"),
 		Container: r.URL.Query().Get("container")}, gateActor(who), true
 }

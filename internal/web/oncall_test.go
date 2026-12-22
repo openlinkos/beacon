@@ -38,7 +38,7 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 	response := alertResponse(t, e.shared(path))
 	for _, want := range []string{
 		"Awaiting human acknowledgement", "Notification accepted by the group bot",
-		`class="ol-status ol-status-danger" href="#timeline"><span class="ol-dot" aria-hidden="true"></span>Agent hook delivery failed.`,
+		`class="ol-status ol-status-danger" href="#timeline"><span class="ol-dot" aria-hidden="true"></span>Callback delivery failed.`,
 	} {
 		if !strings.Contains(response, want) {
 			t.Errorf("the response lacks %q", want)
@@ -50,7 +50,7 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 	}
 	response = alertResponse(t, e.shared(path))
 	if !strings.Contains(response, "Awaiting a person. Agent acknowledgement") ||
-		strings.Contains(response, "Acknowledgement note") || strings.Contains(response, "New escalations are paused") {
+		strings.Contains(response, "Acknowledgement note") || strings.Contains(response, "Escalation paused") {
 		t.Fatal("an Agent acknowledgement implied a human handover or paused escalation")
 	}
 
@@ -59,7 +59,7 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 		t.Fatalf("could not acknowledge the alert: %v", err)
 	}
 	response = alertResponse(t, e.shared(path))
-	if !strings.Contains(response, "Read full acknowledgement note") || !strings.Contains(response, "&lt;script&gt;alert(1)&lt;/script&gt;") ||
+	if !strings.Contains(response, "Show full note") || !strings.Contains(response, "&lt;script&gt;alert(1)&lt;/script&gt;") ||
 		strings.Contains(response, hostile) {
 		t.Fatal("the current handover does not expose its full text safely")
 	}
@@ -67,7 +67,7 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 	response = alertResponse(t, e.shared(path))
-	if !strings.Contains(response, "Silenced until 2026-11-02 11:00:00 by duty") || strings.Contains(response, "New escalations are paused") {
+	if !strings.Contains(response, "Silenced until 2026-11-02 11:00:00 by duty") || strings.Contains(response, "Escalation paused") {
 		t.Fatal("the response did not show the active silence")
 	}
 	g, _ = e.st.Group(e.id)
@@ -76,7 +76,7 @@ func TestAlertResponseKeepsNotificationAndOwnershipSeparate(t *testing.T) {
 		t.Fatal(err)
 	}
 	response = alertResponse(t, e.shared(path))
-	if strings.Contains(response, "Acknowledgement note") || strings.Contains(response, "Agent hook delivery failed.") {
+	if strings.Contains(response, "Acknowledgement note") || strings.Contains(response, "Callback delivery failed.") {
 		t.Fatal("a resolved alert showed handover or wake delivery as current")
 	}
 }
@@ -141,8 +141,8 @@ func TestAlertTimelineDistinguishesAgentExecutionFromHookAcceptance(t *testing.T
 	}}
 	rows := e.srv.events(tl, access{}, e.srv.labels(), "", true)
 	want := []struct{ title, detail string }{
-		{"Alert delivered to hook legacy-hook", "No Agent program report recorded."},
-		{"Alert delivered to hook responder", ""},
+		{"Alert delivered to callback legacy-hook", "No report from the agent program"},
+		{"Alert delivered to callback responder", ""},
 		{"Agent program for the alert trigger (responder)", "Running"},
 		{"Agent program for the alert trigger (responder)", "Failed (exit 1)"},
 		{"Agent program for the alert trigger (other)", "Timed out"},
@@ -184,7 +184,7 @@ func TestAlertResponseShowsAgentProgramWithoutChangingIncidentStatus(t *testing.
 	}
 	a := render()
 	response := alertResponse(t, a)
-	for _, want := range []string{"Awaiting human acknowledgement", "A hook accepted the alert.", "Agent program for the alert trigger (oncall)",
+	for _, want := range []string{"Awaiting human acknowledgement", "A callback accepted the alert.", "Agent program for the alert trigger (oncall)",
 		"Completed", "exit 0", `href="#agent-run-d1-succeeded"`} {
 		if !strings.Contains(response, want) {
 			t.Errorf("the response lacks %q", want)
@@ -192,7 +192,7 @@ func TestAlertResponseShowsAgentProgramWithoutChangingIncidentStatus(t *testing.
 	}
 	if !strings.Contains(a.body, `id="agent-run-d1-succeeded" tabindex="-1"`) ||
 		!strings.Contains(a.body, `<span class="ol-badge ol-badge-danger">Firing</span>`) ||
-		strings.Contains(response, "No Agent program report recorded.") {
+		strings.Contains(response, "No report from the agent program") {
 		t.Fatal("a completed program did not link to its report or altered the firing alert")
 	}
 
@@ -201,14 +201,14 @@ func TestAlertResponseShowsAgentProgramWithoutChangingIncidentStatus(t *testing.
 	ev.Alert.Status = "resolved"
 	tl.Events = append(tl.Events, bridge.Event{Kind: "agent", Event: "resolved", By: "oncall", Result: "ok", ID: "recovery", At: e.now})
 	response = alertResponse(t, render())
-	if !strings.Contains(response, "A hook accepted the recovery notice.") || !strings.Contains(response, "No Agent program report recorded.") ||
+	if !strings.Contains(response, "A callback accepted the recovery notice.") || !strings.Contains(response, "No report from the agent program") ||
 		strings.Contains(response, "Completed") {
 		t.Fatal("the earlier run appeared as the recovery program's result")
 	}
 	tl.Events = append(tl.Events, bridge.Event{Kind: "agent_run", Event: "resolved", By: "oncall", Result: "not_started", ID: "recovery", At: e.now})
 	response = alertResponse(t, render())
 	if !strings.Contains(response, "Agent program for the recovery notice (oncall)") || !strings.Contains(response, "Did not start") ||
-		strings.Contains(response, "No Agent program report recorded.") || strings.Contains(response, "exit 0") {
+		strings.Contains(response, "No report from the agent program") || strings.Contains(response, "exit 0") {
 		t.Fatal("the recovery report was omitted or acquired an exit code from an earlier run")
 	}
 }
@@ -229,7 +229,7 @@ func TestAlertSeparatesPassingOnDemandCheckFromRuleRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := e.link(link.AlertPath(e.id))
-	const hint = "The monitoring rule still reports this alert as firing."
+	const hint = "The alert is still firing"
 	viewer := e.browser()
 	passed := viewer.get(path + "&probe=passed")
 	if passed.code != http.StatusOK || strings.Count(passed.body, hint) != 1 ||

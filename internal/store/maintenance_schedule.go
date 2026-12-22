@@ -91,10 +91,36 @@ func (s *MaintenanceSchedule) Check() error {
 	return nil
 }
 
+// String is the schedule in a few words, for the operation log.
+func (s *MaintenanceSchedule) String() string {
+	if s == nil {
+		return MaintenanceOnce
+	}
+	zone := s.TimeZone
+	if zone == "" {
+		zone = "UTC"
+	}
+	list := func(n []int) string { return strings.ReplaceAll(strings.Trim(fmt.Sprint(n), "[]"), " ", ",") }
+	switch s.Strategy {
+	case MaintenanceInterval:
+		return fmt.Sprintf("every %d days at %s %s for %d minutes", s.IntervalDays, s.StartTime, zone, s.Minutes)
+	case MaintenanceWeekly:
+		return fmt.Sprintf("weekdays %s at %s %s for %d minutes", list(s.Weekdays), s.StartTime, zone, s.Minutes)
+	case MaintenanceMonthly:
+		return fmt.Sprintf("days %s of the month at %s %s for %d minutes", list(s.DaysOfMonth), s.StartTime, zone, s.Minutes)
+	case MaintenanceCron:
+		return fmt.Sprintf("cron %s %s for %d minutes", s.Cron, zone, s.Minutes)
+	}
+	return s.Strategy
+}
+
 func (s *MaintenanceSchedule) recurs() bool {
 	return s != nil && (s.Strategy == MaintenanceInterval || s.Strategy == MaintenanceWeekly || s.Strategy == MaintenanceMonthly ||
 		s.Strategy == MaintenanceCron)
 }
+
+// Recurs reports whether the maintenance has more times than one.
+func (m Maintenance) Recurs() bool { return m.Schedule.recurs() }
 
 func (s *MaintenanceSchedule) location() (*time.Location, error) {
 	if s.TimeZone == "" {
@@ -225,6 +251,71 @@ func (m Maintenance) ActiveAt(at time.Time) bool {
 		}
 	}
 	return false
+}
+
+// MaintenanceTime is a time maintenance was in force.
+type MaintenanceTime struct{ From, To time.Time }
+
+// Times are when the maintenance is in force between from and to, as ActiveAt says it: the oldest first,
+// with occurrences that overlap or follow at once as one.
+func (m Maintenance) Times(from, to time.Time) []MaintenanceTime {
+	if from.Before(m.StartsAt) {
+		from = m.StartsAt
+	}
+	if to.After(m.End()) {
+		to = m.End()
+	}
+	if m.Cancelled || !to.After(from) {
+		return nil
+	}
+	if !m.Schedule.recurs() {
+		return []MaintenanceTime{{From: from, To: to}}
+	}
+	loc, err := m.Schedule.location()
+	if err != nil {
+		return nil
+	}
+	var c *cron
+	if m.Schedule.Strategy == MaintenanceCron {
+		if c, err = parseCron(m.Schedule.Cron); err != nil {
+			return nil
+		}
+	}
+	length := time.Duration(m.Schedule.Minutes) * time.Minute
+	var out []MaintenanceTime
+	for t := from.Add(-length).Truncate(time.Minute).Add(time.Minute); t.Before(to); t = t.Add(time.Minute) {
+		local := t.In(loc)
+		if !m.Schedule.startsWithin(local.Hour(), c) {
+			t = t.Add(time.Duration(59-local.Minute()) * time.Minute) // on to the next hour
+			continue
+		}
+		if !m.Schedule.starts(local, c, m.StartsAt) {
+			continue
+		}
+		x := MaintenanceTime{From: t, To: t.Add(length)}
+		if x.From.Before(from) {
+			x.From = from
+		}
+		if x.To.After(to) {
+			x.To = to
+		}
+		if n := len(out); n > 0 && !x.From.After(out[n-1].To) {
+			out[n-1].To = x.To
+		} else {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// startsWithin reports whether an occurrence can start within the hour of a day.
+func (s *MaintenanceSchedule) startsWithin(hour int, c *cron) bool {
+	if s.Strategy == MaintenanceCron {
+		return c != nil && c.hour[hour]
+	}
+	h, _, _ := strings.Cut(s.StartTime, ":")
+	n, err := strconv.Atoi(h)
+	return err == nil && n == hour
 }
 
 // nextInterval is Occurrence for maintenance every so many days, found by counting rather than by

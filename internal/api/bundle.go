@@ -2,14 +2,16 @@ package api
 
 import (
 	"archive/zip"
-	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -46,7 +48,7 @@ type BundleFile struct {
 	SHA256 string `json:"sha256"`
 }
 
-// BundleOmission is a file a bundle left out, and why.
+// BundleOmission is a file a bundle left out, or files of a directory, and why.
 type BundleOmission struct {
 	Name string `json:"name"`
 	Why  string `json:"why"`
@@ -92,8 +94,15 @@ type bundle struct {
 	left    int
 	files   []BundleFile
 	omitted []BundleOmission
-	cut     bool
+	cut     bool // it reached its bound
+	missed  bool // something was not there to add
 	err     error
+}
+
+// miss names what a bundle would hold and was not there to add.
+func (b *bundle) miss(name, why string) {
+	b.omitted = append(b.omitted, BundleOmission{Name: name, Why: why})
+	b.missed = true
 }
 
 // add writes a file, or leaves it out when the bundle has no room for it.
@@ -199,8 +208,14 @@ func (s *Server) exportTimeline(w http.ResponseWriter, r *http.Request, p store.
 		}
 		for _, e := range evs {
 			if e.Kind == bridge.KindFile && e.Diff && e.Transfer != 0 {
-				if d, err := s.SSH.TransferDiffFor(ctx, p, e.Transfer); err == nil && d.Diff != "" {
-					b.add("diffs/"+strconv.FormatUint(e.Transfer, 10)+".diff", []byte(d.Diff))
+				name := "diffs/" + strconv.FormatUint(e.Transfer, 10) + ".diff"
+				switch d, err := s.SSH.TransferDiffFor(ctx, p, e.Transfer); {
+				case err != nil:
+					b.miss(name, "the file transfer was deleted, or its detail is not open to whoever made the export")
+				case d.Diff == "":
+					b.miss(name, cmp.Or(d.Note, "the diff is empty"))
+				default:
+					b.add(name, []byte(d.Diff))
 				}
 			}
 		}
@@ -237,6 +252,9 @@ func (s *Server) exportTimeline(w http.ResponseWriter, r *http.Request, p store.
 	if b.cut {
 		why = append(why, fmt.Sprintf("the bundle reached its bound of %d bytes: the files under omitted are left out", maxBundleBytes))
 	}
+	if b.missed {
+		why = append(why, "some of what the timeline names was not there to read: omitted says what and why")
+	}
 	b.write("MANIFEST.json", manifest(b, who, in, first.Window, len(evs), len(sessions), why))
 	if b.err == nil {
 		b.err = b.zw.Close()
@@ -272,60 +290,64 @@ func exportDetail(in TimelineInput, w bridge.Window, events int) string {
 }
 
 // bundleSession adds a session's recording, its transcript and its commands' outputs, when p may see
-// its detail.
+// its detail. What is not there to add is named.
 func (s *Server) bundleSession(ctx context.Context, b *bundle, p store.Principal, id string) {
+	dir := "sessions/" + id + "/"
 	ev, err := s.SSH.SessionEvidenceFor(ctx, p, id)
 	if err != nil {
+		b.miss(dir, "the session was deleted, or its detail is not open to whoever made the export")
 		return
-	}
-	dir := "sessions/" + id + "/"
-	if ev.Recording != nil {
-		data, err := io.ReadAll(io.LimitReader(ev.Recording, int64(b.left)+1))
-		_ = ev.Recording.Close()
-		if err == nil {
-			b.add(dir+"recording.cast", data)
-		}
-	}
-	if ev.Transcript != nil {
-		b.add(dir+"transcript.json", ev.Transcript)
 	}
 	r := ev.Record
-	end := r.Ended
-	if end.IsZero() {
-		end = time.Now()
-	}
-	recs, _, err := s.SSH.Store().CommandRecordsOn(store.RecordFilter{Machine: r.Machine, From: r.Started, To: end.Add(time.Minute), Limit: 1000}, nil)
-	if err != nil {
-		return
-	}
-	for _, c := range recs {
-		if c.Session != id || c.Kind == store.KindSQL && r.Kind != sshgate.KindDatabase { // a forward to a machine's port keeps no output
-			continue
+	unread := func(state store.EvidenceState) string {
+		if r.Ended.IsZero() {
+			return "the session is still open"
 		}
-		name := dir + "commands/" + strconv.FormatUint(c.Seq, 10)
-		if text := allOutput(ctx, s.SSH, c, r, ""); text != "" {
-			b.add(name+".txt", []byte(text))
-		}
-		if text := allOutput(ctx, s.SSH, c, r, sshgate.StreamStderr); text != "" {
-			b.add(name+".stderr.txt", []byte(text))
-		}
+		return "it cannot be read (" + cmp.Or(string(state), "unknown") + ")"
 	}
-}
-
-// allOutput is the whole of one stream of a command's output.
-func allOutput(ctx context.Context, g *sshgate.Gate, c store.CommandRecord, r store.SessionRecord, stream string) string {
-	var out bytes.Buffer
-	offset := 0
-	for range 1000 {
-		page, err := g.CommandOutputPage(ctx, c, r, stream, offset)
+	switch {
+	case ev.Recording != nil:
+		data, err := io.ReadAll(io.LimitReader(ev.Recording, int64(b.left)+1))
+		_ = ev.Recording.Close()
 		if err != nil {
-			return out.String()
-		}
-		out.WriteString(page.Output)
-		if page.NextOffset == nil {
+			b.miss(dir+"recording.cast", unread(r.RecordingState))
 			break
 		}
-		offset = *page.NextOffset
+		b.add(dir+"recording.cast", data)
+	case r.Recording != "" && r.RecordingState != store.EvidenceMetadataOnly:
+		b.miss(dir+"recording.cast", unread(r.RecordingState))
 	}
-	return out.String()
+	switch {
+	case ev.Transcript != nil:
+		b.add(dir+"transcript.json", ev.Transcript)
+	case r.Recording != "" && r.TranscriptState != store.EvidenceMetadataOnly:
+		b.miss(dir+"transcript.json", unread(r.TranscriptState))
+	}
+	missing := map[string]int{} // how many outputs are not there, by why
+	err = s.SSH.SessionOutputs(ctx, r, func(c store.CommandRecord, out, stderr sshgate.CommandOutput) {
+		if c.Kind == store.KindSQL && r.Kind != sshgate.KindDatabase { // a forward to a machine's port keeps no output
+			return
+		}
+		if out.Source == sshgate.SourceNone {
+			missing[out.Note]++
+			return
+		}
+		name := dir + "commands/" + strconv.FormatUint(c.Seq, 10)
+		if out.Output != "" {
+			b.add(name+".txt", []byte(out.Output))
+		}
+		if stderr.Output != "" {
+			b.add(name+".stderr.txt", []byte(stderr.Output))
+		}
+	})
+	for _, why := range slices.Sorted(maps.Keys(missing)) {
+		commands := "commands"
+		if missing[why] == 1 {
+			commands = "command"
+		}
+		b.miss(dir+"commands/", fmt.Sprintf("the output of %d %s: %s", missing[why], commands, why))
+	}
+	if err != nil {
+		b.miss(dir+"commands/", "the session's command records could not be read to the end")
+	}
 }

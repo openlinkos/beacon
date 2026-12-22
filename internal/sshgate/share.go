@@ -484,10 +484,10 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 	ls.sharing.Unlock()
 
 	after := context.WithoutCancel(ctx) // for what is said as they leave, once their place has ended
-	untrack := func() {}
-	if mode == ShareType { // Recheck closes it when their access to the machine ends
-		untrack = g.trackPart(func() { g.part(after, ls, pt, Actor{}, partAccess) }, who, &m)
-	}
+	rec := ls.rec
+	untrack := g.trackWatcher(func() { g.part(after, ls, pt, Actor{}, partAccess) }, who, func() bool { // Recheck
+		return g.stillWatches(who, rec) && (mode != ShareType || g.stillCheck(who, m) == nil)
+	})
 	line := "beacon: " + pt.Name + " joined the session to " + modeWords(mode)
 	if !cast.event("m", line) {
 		s.halt()

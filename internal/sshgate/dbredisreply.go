@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/openlinkos/beacon/internal/resp"
 )
 
 // A Redis server's replies to a client through a forward. Beacon reads each as it passes and passes it on
@@ -17,7 +19,9 @@ import (
 // that hold passwords in CONFIG GET's answer (requirepass, which is the password Beacon keeps for an
 // account that is Redis's default user, masterauth and the like), written ***; the password hashes in
 // ACL GETUSER's answer, written ***; and those in ACL LIST's lines, each character after its # written
-// *, the line keeping its length. These are the replies run_command masks too (redisReplySecrets).
+// *, the line keeping its length. These are the replies run_command masks too (redisReplySecrets). And an
+// error that answers a sign-in passed on with the kept login is cut where it repeats what was sent (a
+// Redis before 6 answers HELLO with "unknown command", and its arguments).
 //
 // Each reply answers the oldest command sent and not yet answered, as the client's commands are read
 // (redisPump.answers): pipelined commands are answered in turn, a push (RESP 3's >) and an attribute
@@ -40,6 +44,7 @@ const (
 	askExec
 	askDiscard
 	askReset
+	askSignIn   // AUTH, or a HELLO with it, passed on with the kept login
 	askUntracks // its replies, and those after it, can no longer be told apart
 )
 
@@ -97,6 +102,7 @@ const (
 	maskACLList           // users' lines: the hashes in each are hidden
 	maskACLLine           // a user's line: the hashes in it are hidden
 	maskSecret            // hidden whole: a string as ***, and every string within it
+	maskSignIn            // the answer to a sign-in: an error that repeats the sign-in is cut
 	maskAny               // any of these, read where each stands
 )
 
@@ -109,9 +115,15 @@ func (a redisAsk) mask() redisMask {
 		return maskACLUser
 	case askACLList:
 		return maskACLList
+	case askSignIn:
+		return maskSignIn
 	}
 	return maskNone
 }
+
+// maxRedisAsked is how many commands may wait for their replies (and be queued in a transaction) before
+// replies are no longer told apart.
+const maxRedisAsked = 1 << 20
 
 // redisNameMax is the longest string kept as the name of the value after it: a setting's.
 const redisNameMax = 32
@@ -122,6 +134,9 @@ type redisReplies struct {
 	mu    sync.Mutex
 	asked []redisAsk // the commands sent and not yet answered, oldest first
 	lost  bool       // replies can no longer be told apart: each is read as maskAny
+	// signed says a sign-in with the kept login was sent, whose password is password
+	signed   bool
+	password string
 
 	// the server's side alone: whether a transaction is open, and how each command queued in it is
 	// answered in EXEC's reply
@@ -139,9 +154,35 @@ func (r *redisReplies) ask(a redisAsk) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.signed = r.signed || a == askSignIn
+	if len(r.asked) == maxRedisAsked {
+		r.lose()
+	}
 	if !r.lost {
 		r.asked = append(r.asked, a)
 	}
+}
+
+// signInError is a line that answers a sign-in with the kept login, or in m == maskAny may, without what
+// it repeats of the sign-in: cut where a server lists the arguments it was given, or where the password
+// begins. Among replies that cannot be told apart only the list is looked for: what the client wrote
+// itself, cut as the password is, would tell it that it guessed right.
+func (r *redisReplies) signInError(line string, m redisMask) (string, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.signed || m != maskSignIn && m != maskAny {
+		return line, false
+	}
+	i := strings.Index(line, "args beginning with")
+	if m == maskSignIn && r.password != "" {
+		if k := strings.Index(line, r.password[:min(4, len(r.password))]); k >= 0 && (i < 0 || k < i) {
+			i = k
+		}
+	}
+	if i < 0 {
+		return line, false
+	}
+	return line[:i] + "***", true
 }
 
 // isLost reports whether replies can no longer be told apart.
@@ -188,7 +229,13 @@ func (r *redisReplies) answer(line string) (redisMask, []redisMask) {
 		r.inTx, r.tx = false, nil
 	case r.inTx:
 		if line == "+QUEUED" {
+			if len(r.tx) == maxRedisAsked {
+				r.lose()
+				return maskAny, nil
+			}
 			r.tx = append(r.tx, a.mask())
+		} else if a == askSignIn { // refused, rather than queued
+			return maskSignIn, nil
 		}
 	default:
 		return a.mask(), nil
@@ -373,6 +420,9 @@ func (r *redisReplies) value(raw []byte, line string, m redisMask, each []redisM
 		if n <= 0 {
 			return "", typ != '|', nil // an empty attribute describes the value after it
 		}
+		if len(*stack) == resp.MaxDepth {
+			return "", false, fmt.Errorf("%w: nested deeper than %d", errRedisReply, resp.MaxDepth)
+		}
 		if each != nil && int64(len(each)) != n { // EXEC answered other than as its commands were queued
 			r.mu.Lock()
 			r.lose()
@@ -399,6 +449,17 @@ func (r *redisReplies) value(raw []byte, line string, m redisMask, each []redisM
 		return r.str(raw, typ, n, m, named, top)
 	case '+', '-', ':', ',', '(', '#', '_':
 		long := raw[len(raw)-1] != '\n' // a line longer than Beacon reads at once: its first part
+		if typ == '-' || typ == '+' && m == maskSignIn {
+			if cut, repeats := r.signInError(line, m); repeats {
+				if _, err := r.w.WriteString(cut + "\r\n"); err != nil {
+					return "", true, err
+				}
+				if long {
+					return "", true, r.restOfLine(io.Discard)
+				}
+				return "", true, nil
+			}
+		}
 		if typ == '+' && m == maskSecret && len(rest) > 0 {
 			if _, err := r.w.WriteString("+***\r\n"); err != nil {
 				return "", true, err
@@ -434,6 +495,22 @@ func (r *redisReplies) str(raw []byte, typ byte, n int64, m redisMask, named, to
 		}
 		return "", true, r.end(top, io.Discard)
 	}
+	if typ == '!' && (m == maskSignIn || m == maskAny) && n > 0 { // an error, as a line would have it
+		b, err := r.rd.Peek(int(min(n, 4<<10)))
+		if err != nil {
+			return "", false, cutShortErr(err)
+		}
+		if cut, repeats := r.signInError("-"+string(b), m); repeats || n > 4<<10 && m == maskSignIn {
+			if _, err := r.w.WriteString(strings.Map(oneLineRune, cut) + "\r\n"); err != nil {
+				return "", false, err
+			}
+			if _, err := io.CopyN(io.Discard, r.rd, n); err != nil {
+				return "", false, cutShortErr(err)
+			}
+			return "", true, r.end(top, io.Discard)
+		}
+		raw = fmt.Appendf(nil, "!%d\r\n", n) // the read may have overwritten it
+	}
 	if _, err := r.w.Write(raw); err != nil {
 		return "", false, err
 	}
@@ -449,6 +526,14 @@ func (r *redisReplies) str(raw []byte, typ byte, n int64, m redisMask, named, to
 		return "", false, err
 	}
 	return name, true, r.end(top, r.w)
+}
+
+// oneLineRune is r, or a space for a line's end.
+func oneLineRune(r rune) rune {
+	if r == '\r' || r == '\n' {
+		return ' '
+	}
+	return r
 }
 
 // startsWith reports whether what comes next starts with p.

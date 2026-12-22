@@ -12,12 +12,7 @@ import (
 // The icons the server's pages draw, all from the design system's set (static/ol/icons.json, Lucide). Every
 // page carries them as one hidden sprite of symbols, so that an icon is <use href="#i-name"> and nothing
 // is fetched for it; TestIcons checks that each exists in the set and is plain shapes.
-var iconNames = []string{
-	"activity", "bot", "circle-alert", "circle-check", "clock", "download", "history", "layout-dashboard",
-	"list-filter", "log-in", "menu", "message-square", "pencil", "server", "shield-alert", "terminal",
-	"triangle-alert", "x", "zap", "users", "user", "link", "shield-check", "globe", "signal", "wrench",
-	"calendar", "panel-left", "book-open",
-}
+var iconNames = []string{"download"}
 
 // iconShape is what a symbol may hold: the plain shapes Lucide draws with, and their geometry.
 var iconShape = regexp.MustCompile(`^(\s*<(path|circle|rect|line|polyline|polygon|ellipse)(\s+[a-z][a-z0-9-]*="[-0-9a-zA-Z .,]*")*\s*/>)*\s*$`)

@@ -27,7 +27,10 @@ import (
 // turn and the connection stays signed in as the account. Each command is recorded before its last
 // bytes go on, so that its reply is told by the reader of the server's bytes, which reads each reply's
 // type and size, and not its value. The server's replies pass to the client through redisReplies
-// (dbredisreply.go), which hides the passwords and hashes CONFIG GET and ACL answer.
+// (dbredisreply.go), which hides the passwords and hashes CONFIG GET and ACL answer, and what a server's
+// refusal of a sign-in repeats of it. What is not a command Beacon reads as Redis does ends the session: a
+// HELLO with an AUTH in it that Beacon would not find where Redis does, or the other way round, is not
+// passed on with the kept login.
 //
 // What a command's record keeps: its name and its arguments, quoted as redis-cli shows them, except the
 // values a command writes (SET's value, HSET's, LPUSH's, MSET's, XADD's fields' values, PUBLISH's
@@ -74,7 +77,7 @@ func (g *Gate) forwardRedis(ctx context.Context, client *chanConn, who Actor, d 
 	}, refuse, nil, func(l sqlwire.Login, _ *sqlwire.Conn) dbProtocol {
 		return newPullProtocol(l.User, d.Default, nil, readRedisReplies)
 	}, func(l sqlwire.Login) dbRelay {
-		replies := &redisReplies{}
+		replies := &redisReplies{password: l.Password}
 		p := &redisPump{in: in, login: l, replies: replies}
 		return dbRelay{pump: p.run, answers: replies.relay}
 	})
@@ -172,8 +175,14 @@ type redisPump struct {
 	replies *redisReplies // told of each command before its last bytes go on (nil: none)
 }
 
-// run relays the client's commands until the client ends, or what it sends is not Redis's protocol. It
-// returns the bytes it read. The kept login is forgotten as it ends.
+// errRedisCommand is what a client sends that is not a command Beacon can read as the server does.
+var errRedisCommand = errors.New("not a Redis command Beacon reads")
+
+// errUnsent is a command not passed on, since it could not be recorded.
+var errUnsent = errors.New("not recorded, and not passed on")
+
+// run relays the client's commands until the client ends, or what it sends is not Redis's protocol, which
+// ends the session. It returns the bytes it read. The kept login is forgotten as it ends.
 func (p *redisPump) run(tap *dbTap, server io.Writer) int64 {
 	cr := &countingReader{r: p.in}
 	p.in = bufio.NewReaderSize(cr, redisLine)
@@ -185,11 +194,16 @@ func (p *redisPump) run(tap *dbTap, server io.Writer) int64 {
 				break
 			}
 		}
-		if p.one() != nil {
+		if err := p.one(); err != nil {
+			switch { // what is held of the command goes no further
+			case errors.Is(err, errRedisCommand):
+				p.tap.stop(store.UnrecordedUnknown)
+			case errors.Is(err, errTooLarge):
+				p.tap.stop(store.UnrecordedTooLarge)
+			}
 			break
 		}
 	}
-	_ = p.out.Flush()
 	return cr.n
 }
 
@@ -209,7 +223,7 @@ func (c *countingReader) Read(b []byte) (int, error) {
 func (p *redisPump) line() ([]byte, error) {
 	line, err := p.in.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {
-		return nil, fmt.Errorf("a line over %d bytes", redisLine)
+		return nil, fmt.Errorf("%w: a line over %d bytes", errTooLarge, redisLine)
 	}
 	if err != nil {
 		return nil, err
@@ -232,8 +246,13 @@ func (p *redisPump) one() error {
 			return nil // spaces alone: Redis passes over them too
 		}
 		if err != nil {
+			if bytes.IndexByte(line, 0) >= 0 { // where Redis takes the line to end
+				return fmt.Errorf("%w: an inline command with a NUL", errRedisCommand)
+			}
 			// the server's to refuse; how it reads the line, and so what it answers, Beacon cannot tell
-			p.tap.sent(dbStatement{text: recordText(unreadable(string(line)))}, false)
+			if !p.tap.sent(dbStatement{text: recordText(unreadable(string(line)))}, false) {
+				return errUnsent
+			}
 			p.replies.ask(askUntracks)
 			_, err = p.out.Write(append(line, '\r', '\n'))
 			return err
@@ -246,7 +265,7 @@ func (p *redisPump) one() error {
 	}
 	n, err := strconv.Atoi(string(line[1:]))
 	if err != nil || n > redisMaxArgs {
-		return fmt.Errorf("not Redis's protocol: %.40q", line)
+		return fmt.Errorf("%w: %.40q", errRedisCommand, line)
 	}
 	if n <= 0 {
 		_, err := p.out.Write(append(line, '\r', '\n'))
@@ -257,11 +276,11 @@ func (p *redisPump) one() error {
 		return err
 	}
 	if first.big {
-		return errors.New("a command's name over 16 KiB")
+		return fmt.Errorf("%w: a command's name over 16 KiB", errRedisCommand)
 	}
 	if name := strings.ToUpper(string(first.b)); name == "AUTH" || name == "HELLO" {
 		if n-1 > redisSignInArgs {
-			return fmt.Errorf("%s with %d arguments", name, n-1)
+			return fmt.Errorf("%w: %s with %d arguments", errRedisCommand, name, n-1)
 		}
 		args := []redisArg{first}
 		for range n - 1 {
@@ -270,7 +289,7 @@ func (p *redisPump) one() error {
 				return err
 			}
 			if a.big {
-				return errors.New("an argument of AUTH or HELLO over 16 KiB")
+				return fmt.Errorf("%w: an argument of AUTH or HELLO over 16 KiB", errRedisCommand)
 			}
 			args = append(args, a)
 		}
@@ -300,7 +319,9 @@ func (p *redisPump) one() error {
 		kept += len(a.b)
 	}
 	text, untracked := redisRecord(args, n)
-	p.tap.sent(dbStatement{text: text}, untracked)
+	if !p.tap.sent(dbStatement{text: text}, untracked) {
+		return errUnsent
+	}
 	p.replies.ask(redisAskOf(args))
 	_, err = p.out.WriteString("\r\n")
 	return err
@@ -309,39 +330,68 @@ func (p *redisPump) one() error {
 // whole relays a command read whole (inline, AUTH, HELLO): recorded as the client sent it, passed on
 // with the kept login in place of what the client gave AUTH.
 func (p *redisPump) whole(args []redisArg) error {
-	text, untracked := redisRecord(args, len(args))
-	p.tap.sent(dbStatement{text: text}, untracked)
-	p.replies.ask(redisAskOf(args))
 	words := make([]string, len(args))
 	for i, a := range args {
 		words[i] = string(a.b)
 	}
-	_, err := p.out.Write(resp.AppendCommand(nil, redisSignInAs(words, p.login)...))
+	sent, signsIn, err := redisSignInAs(words, p.login)
+	if err != nil {
+		return err
+	}
+	text, untracked := redisRecord(args, len(args))
+	if !p.tap.sent(dbStatement{text: text}, untracked) {
+		return errUnsent
+	}
+	ask := redisAskOf(args)
+	if signsIn {
+		ask = askSignIn
+	}
+	p.replies.ask(ask)
+	_, err = p.out.Write(resp.AppendCommand(nil, sent...))
 	return err
 }
 
-// redisSignInAs is a command with AUTH's user and password, and HELLO's AUTH's, the kept login's.
-func redisSignInAs(args []string, l sqlwire.Login) []string {
+// redisSignInAs is a command with AUTH's user and password, and HELLO's AUTH's, the kept login's, and
+// whether that is in it. A HELLO that says AUTH anywhere is taken only as Redis's own documentation has it
+// (HELLO protover [AUTH user password] [SETNAME name]): in any other, Redis might find the AUTH elsewhere,
+// and answer with the word where Beacon put the password.
+func redisSignInAs(args []string, l sqlwire.Login) (sent []string, signsIn bool, err error) {
 	switch strings.ToUpper(args[0]) {
 	case "AUTH":
-		return sqlwire.RedisAuth(l)
+		return sqlwire.RedisAuth(l), true, nil
 	case "HELLO":
-		out := []string{args[0]}
-		for i := 1; i < len(args); i++ {
-			if strings.EqualFold(args[i], "AUTH") && i+2 < len(args) {
+		says := slices.ContainsFunc(args[1:], func(a string) bool {
+			a, _, _ = strings.Cut(a, "\x00") // as Redis compares its options, up to a NUL
+			return strings.EqualFold(a, "AUTH")
+		})
+		if !says {
+			return args, false, nil
+		}
+		odd := fmt.Errorf("%w: a HELLO with AUTH in other than its place", errRedisCommand)
+		if _, err := strconv.ParseUint(args[1], 10, 31); err != nil {
+			return nil, false, odd
+		}
+		sent = append(sent, args[:2]...)
+		named := false
+		for i := 2; i < len(args); {
+			switch {
+			case strings.EqualFold(args[i], "AUTH") && i+2 < len(args) && !signsIn:
 				user := l.User
 				if user == "" {
 					user = "default" // the password alone (requirepass) is the user default's
 				}
-				out = append(out, args[i], user, l.Password)
+				sent, signsIn = append(sent, args[i], user, l.Password), true
+				i += 3
+			case strings.EqualFold(args[i], "SETNAME") && i+1 < len(args) && !named:
+				sent, named = append(sent, args[i], args[i+1]), true
 				i += 2
-				continue
+			default:
+				return nil, false, odd
 			}
-			out = append(out, args[i])
 		}
-		return out
+		return sent, true, nil
 	}
-	return args
+	return args, false, nil
 }
 
 // bulk reads an argument: kept when it is at most redisKeep bytes, else passed over (big).
@@ -371,7 +421,7 @@ func (p *redisPump) length() (int, error) {
 	}
 	n, err := strconv.Atoi(strings.TrimPrefix(string(line), "$"))
 	if err != nil || len(line) == 0 || line[0] != '$' || n < 0 {
-		return 0, fmt.Errorf("not Redis's protocol: %.40q", line)
+		return 0, fmt.Errorf("%w: %.40q", errRedisCommand, line)
 	}
 	return n, nil
 }
@@ -406,7 +456,7 @@ func (p *redisPump) pass(keep bool) (redisArg, error) {
 		return redisArg{}, err
 	}
 	if end != [2]byte{'\r', '\n'} {
-		return redisArg{}, errors.New("an argument without its line end")
+		return redisArg{}, fmt.Errorf("%w: an argument without its line end", errRedisCommand)
 	}
 	return a, nil
 }

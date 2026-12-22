@@ -201,10 +201,8 @@ func TestConsoleExec(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"i","typed in the browser\r"`, `"r","120x40"`} {
-		if !strings.Contains(string(cast), want) {
-			t.Fatalf("the recording lacks %s:\n%s", want, cast)
-		}
+	if !strings.Contains(string(cast), `"r","120x40"`) || strings.Contains(string(cast), `,"i",`) {
+		t.Fatalf("the recording lacks the size, or holds what was typed:\n%s", cast)
 	}
 	waitFor(t, func() bool { return len(e.kubeEntries(t, store.KubeRequestAction)) == 1 })
 	if k := e.kubeEntries(t, store.KubeRequestAction)[0]; k.Via != ViaConsole || k.Kube.Session != r.ID || k.Kube.Status != http.StatusSwitchingProtocols {

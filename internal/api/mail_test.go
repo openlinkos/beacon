@@ -66,7 +66,7 @@ func newMailEnv(t *testing.T) mailEnv {
 	return mailEnv{e: e, c: client{t, srv}, m: m, srv: mailtest.NewServer(t), mgr: mgr}
 }
 
-// setMailServer saves Settings › Email with the test mail server, as an owner's token.
+// setMailServer saves System settings › Email with the test mail server, as an owner's token.
 func (env mailEnv) setMailServer(t *testing.T, admin string) {
 	t.Helper()
 	ver := env.mgr.View().Version
@@ -179,7 +179,7 @@ func TestEmailSettingsAndTest(t *testing.T) {
 		t.Fatalf("the test reached alice: %+v", msgs)
 	}
 	subject, text := textOf(t, msgs[1].Data)
-	if subject != "Test email from Beacon" || !strings.Contains(text, "alice sent it from Settings › Email.") || strings.Contains(msgs[1].Data, "smtp-password") {
+	if subject != "Test email from Beacon" || !strings.Contains(text, "alice sent it from System settings › Email.") || strings.Contains(msgs[1].Data, "smtp-password") {
 		t.Errorf("the test message: %q\n%s", subject, text)
 	}
 	if code, out := c.do("GET", "/api/v1/audit?action=mail_test", admin, ""); code != http.StatusOK || out["total"] != float64(1) {
@@ -368,7 +368,7 @@ func TestSignInNotices(t *testing.T) {
 		t.Fatalf("one notice, for the new kind of browser: %d", len(msgs))
 	}
 	subject, text := textOf(t, msgs[0].Data)
-	if subject != "New sign-in to your account on Beacon" || !strings.Contains(text, "from a browser it had not been signed in from before") ||
+	if subject != "New sign-in to your account on Beacon" || !strings.Contains(text, "from a new browser") ||
 		!strings.Contains(text, "Chrome · macOS") || !strings.Contains(text, "127.0.0.1") {
 		t.Errorf("the notice: %q\n%s", subject, text)
 	}

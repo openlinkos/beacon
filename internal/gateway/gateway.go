@@ -179,7 +179,7 @@ func New(d Deps) (*Runtime, http.Handler) {
 
 // vmDown is what a machine is told when VictoriaMetrics does not answer the gateway: where to look, for
 // whoever reads the machine's log. The code stays upstream.
-const vmDown = "VictoriaMetrics did not answer Beacon's gateway: check that it runs at the address in Beacon's settings (Settings › Storage, victoriametrics.url); Beacon's log says what failed"
+const vmDown = "VictoriaMetrics did not answer Beacon's gateway: check that it runs at the address in Beacon's settings (System settings › Storage, victoriametrics.url); Beacon's log says what failed"
 
 // proxy forwards to base, keeping the path and the query that the handler set, and never the token. The
 // path is the handler's alone: not the request's own spelling of it (RawPath). When base does not answer,
@@ -731,7 +731,10 @@ func (g *gateway) ingest(w http.ResponseWriter, r *http.Request, sender string, 
 		}
 		in = g.capPost(sender, kept)
 	}
-	if err := g.Alerts(sender, in); err != nil {
+	if err := g.Alerts(sender, in); errors.Is(err, router.ErrNotKept) {
+		fail(w, http.StatusServiceUnavailable, "alerts.not_kept", router.ErrNotKept.Error())
+		return
+	} else if err != nil {
 		fail(w, http.StatusBadRequest, "bad_input", err.Error())
 		return
 	}

@@ -317,6 +317,7 @@ type ItemInput struct {
 	Archived      *bool     `json:"archived,omitempty"`
 	GenerateKey   bool      `json:"generate_key,omitempty"` // an SSH key item: make a new Ed25519 pair
 	Revision      int64     `json:"revision,omitempty"`
+	Password      string    `json:"password,omitempty"` // the person's own, to turn Reprompt off
 	Content
 }
 
@@ -371,7 +372,7 @@ func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string,
 		if err := st.setItemPrefs(w, via, it.ID, prefs{}, in.marks()); err != nil {
 			return err
 		}
-		st.record(w.event(via, "vault.item.create", it.ID, it.Name))
+		st.record(w.itemEvent(via, "vault.item.create", it, it.Name, ""))
 		st.echo(w, "vault.item.create", it, via)
 		out = st.view(w, it)
 		return nil
@@ -438,11 +439,11 @@ func (st *state) setItemPrefs(w who, via, id string, p prefs, m marks) error {
 		if *m.archived {
 			p.Archived, action = st.now, "vault.item.archive"
 		}
-		name := ""
 		if it := st.item(id); it != nil {
-			name = it.Name
+			st.record(w.itemEvent(via, action, it, it.Name, ""))
+		} else { // one of this change, not saved yet
+			st.record(marked(w.event(via, action, id, ""), store.VaultOpen))
 		}
-		st.record(w.event(via, action, id, name))
 	}
 	return st.setPrefs(w.user, id, p)
 }
@@ -458,8 +459,14 @@ func secretOf(c *Content) string {
 }
 
 // UpdateItem changes an item at its current revision. Folder, favourite and archive are the person's own and
-// need only that they see the item; the rest needs edit.
+// need only that they see the item; the rest needs edit. An item that asks for the password every time asks
+// for it to stop asking too, or a session left open could turn that off and reveal it.
 func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id string, in ItemInput) (Item, error) {
+	if in.Reprompt != nil && !*in.Reprompt {
+		if err := s.gate(p, id, in.Password); err != nil {
+			return Item{}, err
+		}
+	}
 	var out Item
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		if in.contentOnly() {
@@ -526,7 +533,7 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 		if err := st.setItemPrefs(w, via, it.ID, st.prefs(w.user, it.ID), in.marks()); err != nil {
 			return err
 		}
-		st.record(w.event(via, "vault.item.update", it.ID, next.Name))
+		st.record(w.itemEvent(via, "vault.item.update", &next, next.Name, ""))
 		st.echo(w, "vault.item.update", &next, via)
 		out = st.view(w, &next)
 		return nil
@@ -705,7 +712,7 @@ func (st *state) setTrashed(w who, via, id string, trash bool) (Item, error) {
 	if err := st.saveItem(&next); err != nil {
 		return Item{}, err
 	}
-	st.record(w.event(via, action, it.ID, it.Name))
+	st.record(w.itemEvent(via, action, it, it.Name, ""))
 	st.echo(w, action, &next, via)
 	return st.view(w, &next), nil
 }
@@ -728,7 +735,7 @@ func (st *state) purge(w who, via, id string) error {
 		return inputErr("move the item to the trash before deleting it for good")
 	}
 	st.purgeItem(it)
-	st.record(w.event(via, "vault.item.purge", it.ID, it.Name))
+	st.record(w.itemEvent(via, "vault.item.purge", it, it.Name, ""))
 	st.echo(w, "vault.item.purge", it, via)
 	return nil
 }
@@ -771,7 +778,7 @@ type RevealInput struct {
 }
 
 // Reveal returns an item whole, with its password history and current TOTP code, after its audit
-// record is committed. A person needs view and a recent sign-in (and their password again for a
+// record is committed. A person needs view and what gate asks (their password again for a
 // reprompt item); an agent needs a live read grant and gives a reason.
 func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string, in RevealInput) (Item, error) {
 	in.Reason = strings.TrimSpace(in.Reason)
@@ -819,7 +826,7 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 			action, detail = "vault.item.read", in.Reason
 		}
 		st.uses = true
-		st.record(w.event(via, action, it.ID, detail))
+		st.record(w.innerEvent(via, action, it, detail))
 		if w.agent != nil {
 			st.echo(w, action, it, via)
 		}
@@ -873,9 +880,9 @@ func (s *Service) deviceReveal(out Item, c Content, field string) Item {
 	return out
 }
 
-// gate checks what a person must prove before a secret leaves the vault: in the console, the vault
-// unlocked there (lock.go); from a browser extension, a recent sign-in; and their password again for a
-// reprompt item.
+// gate checks what a person must prove before a secret leaves the vault: in the console, being signed
+// in is enough; from a browser extension, a recent sign-in; and their password again for a reprompt
+// item.
 func (s *Service) gate(p store.Principal, id, password string) error {
 	if !p.Person() {
 		return nil
@@ -901,13 +908,8 @@ func (s *Service) prove(p store.Principal, reprompt bool, password string) error
 	if !p.Person() {
 		return nil
 	}
-	if Lockable(p) {
-		if err := s.unlocked(p); err != nil {
-			return err
-		}
-		if !reprompt {
-			return nil
-		}
+	if inConsole(p) && !reprompt {
+		return nil
 	}
 	if reprompt {
 		if password == "" {

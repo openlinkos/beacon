@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
@@ -13,6 +14,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,11 +27,17 @@ import (
 // exec, attach and port-forward. kubectl asks to upgrade the connection: to WebSocket with one of the
 // channel protocols (v5.channel.k8s.io from kubectl 1.30 for exec and attach, and for port-forward from
 // 1.31, which tunnels SPDY inside it), or to SPDY/3.1 (older kubectl). Beacon sends the upgrade on to
-// the cluster with its own credential, and once the cluster agrees, relays the two connections frame by
-// frame: each WebSocket message of an exec or an attach is read for its channel (stdin, stdout, stderr,
-// the error channel with the exit status, resizes) and recorded in the session before it passes on.
-// SPDY is refused for exec and attach, whose streams Beacon would not record; a port-forward's data is
-// not read, so it passes over either, recorded by its metadata (the pod, the ports and the bytes).
+// the cluster with its own credential, and once the cluster agrees, relays the two connections: each
+// message of an exec or an attach is read for its channel (stdin, stdout, stderr, the error channel with
+// the exit status, resizes) and recorded in the session before it passes on. SPDY is refused for exec
+// and attach, whose streams Beacon would not record; a port-forward's data is not read, so it passes
+// over either, recorded by its metadata (the pod, the ports and the bytes).
+//
+// Nothing of an exec or an attach reaches the other side but what was recorded. What passes is a new
+// frame, whole, made from what Beacon read, never the frames that came: a cluster may read those
+// otherwise. The API server (k8s.io/apimachinery's wsstream over golang.org/x/net/websocket) goes by the
+// protocol agreed and never by a frame's kind, takes each fragment for a message of its own and an
+// opcode it does not know for data. What can be read in more ways than one ends the stream.
 
 // Channel numbers of the channel protocols.
 const (
@@ -41,7 +49,7 @@ const (
 	chanClose  = 255
 )
 
-// maxFrame bounds one WebSocket frame, and maxMessage one message, that Beacon reads.
+// maxFrame bounds one WebSocket frame, and maxMessage one message, that Beacon reads and holds.
 const (
 	maxFrame   = 16 << 20
 	maxMessage = 16 << 20
@@ -105,7 +113,7 @@ func (c *call) upgrade(w http.ResponseWriter, r *http.Request, path string) {
 	ws, spdy := proto == "websocket", strings.HasPrefix(proto, "spdy/")
 	kind := sessionKind(c.req.Subresource)
 	switch {
-	case !c.req.Pod():
+	case !plainStreamPath(c.req):
 		c.refuse(w, &refusal{http.StatusBadRequest, "BadRequest", "kube.upgrade",
 			"Beacon relays an upgraded connection only for a pod's exec, attach and portforward"})
 		return
@@ -125,6 +133,12 @@ func (c *call) upgrade(w http.ResponseWriter, r *http.Request, path string) {
 	defer stop()
 	defer shut.close()
 
+	// What is typed into a terminal is not recorded, since the terminal echoes what of it may be seen.
+	// An exec has the terminal it asks for; for an attach the cluster goes by the container.
+	terminal := asksTerminal(r.URL.Query())
+	if terminal && kind == sshgate.KindKubeAttach {
+		terminal = c.containerTerminal(r)
+	}
 	backend, br, resp, err := c.dialUpgrade(r, path, shut)
 	if err != nil {
 		c.rec.Status, c.rec.Error = http.StatusBadGateway, clip(errorText(err), 300)
@@ -141,9 +155,16 @@ func (c *call) upgrade(w http.ResponseWriter, r *http.Request, path string) {
 		c.audit(store.KubeRequestAction)
 		return
 	}
+	var protocol channelProtocol
+	if kind != sshgate.KindKubePortForward {
+		if protocol, err = agreed(resp.Header); err != nil {
+			c.refuse(w, &refusal{http.StatusBadGateway, "ServiceUnavailable", "kube.upgrade", "cluster " + c.cluster.Name + " " + err.Error()})
+			return
+		}
+	}
 	q := r.URL.Query()
 	target := sshgate.KubeTarget{Cluster: c.cluster.Name, Namespace: c.req.Namespace, Pod: c.req.Name, Container: q.Get("container"), Kind: kind,
-		TTY: q.Get("tty") == "true" || q.Get("tty") == "1"}
+		TTY: terminal}
 	if kind == sshgate.KindKubeExec {
 		target.Command = quoteWords(q["command"])
 	}
@@ -178,15 +199,11 @@ func (c *call) upgrade(w http.ResponseWriter, r *http.Request, path string) {
 	if ports := q["ports"]; kind == sshgate.KindKubePortForward && len(ports) > 0 {
 		sess.SetPorts(ports)
 	}
-	protocol := strings.ToLower(resp.Header.Get("Sec-WebSocket-Protocol"))
 	var exit *int
-	switch {
-	case ws && kind != sshgate.KindKubePortForward:
+	if kind == sshgate.KindKubePortForward {
+		c.relayPortForward(sess, crw.Reader, client, br, backend, shut)
+	} else {
 		exit = c.relayChannels(sess, protocol, crw.Reader, client, br, backend, shut)
-	case ws && strings.Contains(protocol, "spdy"): // a port-forward tunnelling SPDY in WebSocket
-		c.relayPortForward(sess, crw.Reader, client, br, backend, shut, true)
-	default:
-		c.relayPortForward(sess, crw.Reader, client, br, backend, shut, false)
 	}
 	rec := sess.Finish(exit)
 	c.rec.BytesIn, c.rec.BytesOut = rec.BytesIn, rec.BytesOut
@@ -236,56 +253,129 @@ func (c *call) dialUpgrade(r *http.Request, path string, shut *closer) (net.Conn
 	return tc, br, resp, nil
 }
 
+// plainStreamPath reports whether r is to a pod's exec, attach or portforward by its plain path and
+// nothing more: a path with more in it (.../portforward/../exec) may be one stream to Beacon and, once
+// something on the way has tidied it, another to the cluster.
+func plainStreamPath(r Request) bool {
+	return r.Pod() && dnsLabel.MatchString(r.Namespace) && dnsSubdomain.MatchString(r.Name) &&
+		r.Path == "/api/v1/namespaces/"+r.Namespace+"/pods/"+r.Name+"/"+r.Subresource
+}
+
+// asksTerminal reports whether an exec or an attach asks for a terminal, as the API server reads its
+// query: any value but 0 and false does.
+func asksTerminal(q url.Values) bool {
+	v := q["tty"]
+	return len(v) > 0 && v[0] != "0" && !strings.EqualFold(v[0], "false")
+}
+
+// containerTerminal reports whether the container an attach names has a terminal, which it has from its
+// start on or never: the pod says so. A pod that cannot be read, or that has no such container, counts
+// as one without.
+func (c *call) containerTerminal(r *http.Request) bool {
+	ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
+	defer cancel()
+	req := (&http.Request{Method: http.MethodGet, URL: c.cc.target("/api/v1/namespaces/"+c.req.Namespace+"/pods/"+c.req.Name, ""),
+		Header: c.header(http.Header{"Accept": {"application/json"}, "User-Agent": r.Header["User-Agent"]})}).WithContext(ctx)
+	resp, err := c.cc.transport.RoundTrip(req)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	type container struct {
+		Name string `json:"name"`
+		TTY  bool   `json:"tty"`
+	}
+	var pod struct {
+		Spec struct {
+			Containers          []container `json:"containers"`
+			InitContainers      []container `json:"initContainers"`
+			EphemeralContainers []container `json:"ephemeralContainers"`
+		} `json:"spec"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, maxMessage)).Decode(&pod) != nil {
+		return false
+	}
+	name := r.URL.Query().Get("container")
+	if name == "" { // the cluster takes the pod's only container, and asks for a name otherwise
+		return len(pod.Spec.Containers) == 1 && pod.Spec.Containers[0].TTY
+	}
+	for _, of := range [][]container{pod.Spec.Containers, pod.Spec.InitContainers, pod.Spec.EphemeralContainers} {
+		for _, k := range of {
+			if k.Name == name {
+				return k.TTY
+			}
+		}
+	}
+	return false
+}
+
 // ---- WebSocket frames
 
-// frame is one WebSocket frame: as it came (Raw, masked if it was) and what it carries.
+// Opcodes of RFC 6455, and the most a control frame carries.
+const (
+	opContinuation = 0x0
+	opText         = 0x1
+	opBinary       = 0x2
+	opClose        = 0x8
+	opPing         = 0x9
+	opPong         = 0xa
+
+	maxControl = 125
+)
+
+// violation is what one side sent that Beacon does not relay, in words: the stream ends there.
+type violation string
+
+func (v violation) Error() string { return string(v) }
+
+// errUnrecorded stops a stream whose next message was not recorded: the session says why.
+var errUnrecorded = errors.New("not recorded")
+
+// frame is one WebSocket frame, unmasked.
 type frame struct {
-	raw     []byte
 	fin     bool
 	op      byte
+	masked  bool
 	payload []byte
 }
 
 // readFrame reads one frame from r.
 func readFrame(r *bufio.Reader) (frame, error) {
-	var hdr [14]byte
+	var hdr [8]byte
 	if _, err := io.ReadFull(r, hdr[:2]); err != nil {
 		return frame{}, err
 	}
-	f := frame{fin: hdr[0]&0x80 != 0, op: hdr[0] & 0x0f}
-	masked := hdr[1]&0x80 != 0
+	if hdr[0]&0x70 != 0 { // an extension's, which Beacon never agrees to: compressed data, for one
+		return frame{}, violation("a frame with a reserved bit set")
+	}
+	f := frame{fin: hdr[0]&0x80 != 0, op: hdr[0] & 0x0f, masked: hdr[1]&0x80 != 0}
 	n := uint64(hdr[1] & 0x7f)
-	hl := 2
 	switch n {
 	case 126:
-		if _, err := io.ReadFull(r, hdr[2:4]); err != nil {
+		if _, err := io.ReadFull(r, hdr[:2]); err != nil {
 			return frame{}, err
 		}
-		n, hl = uint64(binary.BigEndian.Uint16(hdr[2:4])), 4
+		n = uint64(binary.BigEndian.Uint16(hdr[:2]))
 	case 127:
-		if _, err := io.ReadFull(r, hdr[2:10]); err != nil {
+		if _, err := io.ReadFull(r, hdr[:8]); err != nil {
 			return frame{}, err
 		}
-		n, hl = binary.BigEndian.Uint64(hdr[2:10]), 10
-	}
-	if masked {
-		if _, err := io.ReadFull(r, hdr[hl:hl+4]); err != nil {
-			return frame{}, err
-		}
-		hl += 4
+		n = binary.BigEndian.Uint64(hdr[:8])
 	}
 	if n > maxFrame {
-		return frame{}, fmt.Errorf("a WebSocket frame of %d bytes is over Beacon's limit", n)
+		return frame{}, violation(fmt.Sprintf("a frame of %d bytes, over the limit of %d", n, maxFrame))
 	}
-	f.raw = make([]byte, hl+int(n))
-	copy(f.raw, hdr[:hl])
-	if _, err := io.ReadFull(r, f.raw[hl:]); err != nil {
+	var key [4]byte
+	if f.masked {
+		if _, err := io.ReadFull(r, key[:]); err != nil {
+			return frame{}, err
+		}
+	}
+	f.payload = make([]byte, n)
+	if _, err := io.ReadFull(r, f.payload); err != nil {
 		return frame{}, err
 	}
-	f.payload = f.raw[hl:]
-	if masked {
-		f.payload = bytes.Clone(f.payload)
-		key := hdr[hl-4 : hl]
+	if f.masked {
 		for i := range f.payload {
 			f.payload[i] ^= key[i%4]
 		}
@@ -293,121 +383,276 @@ func readFrame(r *bufio.Reader) (frame, error) {
 	return f, nil
 }
 
-// errUnrecorded stops a stream whose next message was not recorded: the session says why.
-var errUnrecorded = errors.New("not recorded")
+// writeFrame writes one whole frame, masked as a client's are or not, as a server's.
+func writeFrame(w io.Writer, op byte, payload []byte, mask bool) error {
+	b := make([]byte, 0, 14+len(payload))
+	b = append(b, 0x80|op)
+	switch n := len(payload); {
+	case n < 126:
+		b = append(b, byte(n))
+	case n < 1<<16:
+		b = binary.BigEndian.AppendUint16(append(b, 126), uint16(n))
+	default:
+		b = binary.BigEndian.AppendUint64(append(b, 127), uint64(n))
+	}
+	if !mask {
+		_, err := w.Write(append(b, payload...))
+		return err
+	}
+	b[1] |= 0x80
+	var key [4]byte
+	_, _ = rand.Read(key[:])
+	b = append(b, key[:]...)
+	at := len(b)
+	b = append(b, payload...)
+	for i := range payload {
+		b[at+i] ^= key[i%4]
+	}
+	_, err := w.Write(b)
+	return err
+}
 
-// pumpFrames copies WebSocket frames from src to dst, handing each whole message (op, data) to message
-// before its frames pass: a message it does not record stops the copy. Control frames pass at once.
-func pumpFrames(src *bufio.Reader, dst io.Writer, message func(op byte, data []byte) bool) error {
-	var held [][]byte
-	var op byte
+// messages reads the messages one side of a WebSocket sends, whole, and holds that side to the
+// standard: what it forbids, another reader may take for something else.
+type messages struct {
+	r       *bufio.Reader
+	masked  bool                                // a client's frames are masked, a server's are not
+	control func(op byte, payload []byte) error // takes each close, ping and pong as it comes
+	closed  bool
+}
+
+// next reads the next message.
+func (m *messages) next() ([]byte, error) {
 	var msg []byte
+	started := false
 	for {
-		f, err := readFrame(src)
+		f, err := readFrame(m.r)
+		switch {
+		case err != nil:
+			return nil, err
+		case f.masked != m.masked:
+			return nil, violation("a frame masked as the other side's are")
+		case f.op > opBinary && f.op < opClose || f.op > opPong:
+			return nil, violation(fmt.Sprintf("a frame with opcode %d", f.op))
+		case f.op >= opClose:
+			if !f.fin || len(f.payload) > maxControl {
+				return nil, violation("a control frame in fragments or over 125 bytes")
+			}
+			m.closed = m.closed || f.op == opClose
+			if err := m.control(f.op, f.payload); err != nil {
+				return nil, err
+			}
+			continue
+		case m.closed:
+			return nil, violation("a message after its close")
+		case f.op == opContinuation && !started:
+			return nil, violation("a fragment that continues nothing")
+		case f.op != opContinuation && started:
+			return nil, violation("a message inside another")
+		case len(msg)+len(f.payload) > maxMessage:
+			return nil, violation(fmt.Sprintf("a message over %d bytes", maxMessage))
+		}
+		if !started && f.fin {
+			return f.payload, nil
+		}
+		started = true
+		msg = append(msg, f.payload...)
+		if f.fin {
+			return msg, nil
+		}
+	}
+}
+
+// ---- the channel protocols
+
+// channelProtocol is how a channel protocol writes a message: the channel as a byte before the data, in
+// a binary frame, or in base64 (text) the channel as a digit before the data in base64. The protocol
+// alone says so, as in the cluster, not the kind of the frame a message came in: the official Python
+// client sends a string in a text frame under the binary ones.
+type channelProtocol struct {
+	base64 bool
+	closes bool // channel 255 says that the stream named after it has ended (v5)
+}
+
+// channelProtocols are the protocols Beacon reads, by name; without one agreed a cluster speaks the
+// first.
+var channelProtocols = map[string]channelProtocol{
+	"":                         {},
+	"channel.k8s.io":           {},
+	"v2.channel.k8s.io":        {},
+	"v3.channel.k8s.io":        {},
+	"v4.channel.k8s.io":        {},
+	"v5.channel.k8s.io":        {closes: true},
+	"base64.channel.k8s.io":    {base64: true},
+	"v4.base64.channel.k8s.io": {base64: true},
+}
+
+// agreed reads the cluster's answer to an exec's or an attach's upgrade: the channel protocol it chose,
+// or why Beacon cannot read what follows.
+func agreed(answer http.Header) (channelProtocol, error) {
+	names := answer.Values("Sec-WebSocket-Protocol")
+	name := ""
+	if len(names) > 0 {
+		name = names[0]
+	}
+	p, known := channelProtocols[name]
+	switch {
+	case !strings.EqualFold(answer.Get("Upgrade"), "websocket"):
+		return p, fmt.Errorf("answered with an upgrade to %q, not to WebSocket", clip(answer.Get("Upgrade"), 100))
+	case len(answer.Values("Sec-WebSocket-Extensions")) > 0:
+		return p, errors.New("answered with a WebSocket extension Beacon did not ask for")
+	case !known || len(names) > 1:
+		return p, fmt.Errorf("answered with a protocol Beacon cannot record: %s", clip(strings.Join(names, ", "), 100))
+	}
+	return p, nil
+}
+
+// open reads a message, which is not empty: its channel and its data.
+func (p channelProtocol) open(msg []byte) (byte, []byte, error) {
+	if !p.base64 {
+		return msg[0], msg[1:], nil
+	}
+	data, err := base64.StdEncoding.DecodeString(string(msg[1:]))
+	if err != nil {
+		return 0, nil, violation("a message that is not base64, which the protocol asks for")
+	}
+	return msg[0] - '0', data, nil
+}
+
+// seal writes data on a channel as a message, in the kind of frame the protocol uses.
+func (p channelProtocol) seal(ch byte, data []byte) (op byte, msg []byte) {
+	if p.base64 {
+		return opText, base64.StdEncoding.AppendEncode([]byte{'0' + ch}, data)
+	}
+	return opBinary, append([]byte{ch}, data...)
+}
+
+// recording is what an exec's or an attach's messages are recorded in: each reports whether what it
+// took may pass.
+type recording interface {
+	Input(p []byte) bool
+	Output(p []byte, stderr bool) bool
+	Resize(cols, rows int) bool
+}
+
+// relayInput relays the client's messages, read from r, to the cluster until the client ends or sends
+// what does not pass: each is recorded in rec, and send gets what was recorded.
+func (p channelProtocol) relayInput(rec recording, r *bufio.Reader, send func(op byte, payload []byte) error) error {
+	from := &messages{r: r, masked: true, control: send}
+	for {
+		msg, err := from.next()
 		if err != nil {
 			return err
 		}
-		if f.op >= 0x8 { // close, ping, pong
-			if _, err := dst.Write(f.raw); err != nil {
+		if len(msg) == 0 { // says nothing, and keeps the connection from idling
+			if err := send(opBinary, nil); err != nil {
 				return err
 			}
 			continue
 		}
-		if f.op != 0 {
-			op, msg, held = f.op, msg[:0], held[:0]
-		}
-		held = append(held, f.raw)
-		msg = append(msg, f.payload...)
-		if len(msg) > maxMessage {
-			return fmt.Errorf("a WebSocket message over %d bytes", maxMessage)
-		}
-		if !f.fin {
-			continue
-		}
-		if !message(op, msg) {
-			return errUnrecorded
-		}
-		for _, raw := range held {
-			if _, err := dst.Write(raw); err != nil {
-				return err
+		ch, data, err := p.open(msg)
+		switch {
+		case err != nil:
+			return err
+		case ch == chanStdin:
+			if len(data) > 0 && !rec.Input(data) {
+				return errUnrecorded
 			}
+		case ch == chanResize:
+			var size struct{ Width, Height uint16 }
+			if json.Unmarshal(data, &size) != nil || size.Width == 0 || size.Height == 0 {
+				continue // no size: the cluster could not read it either, or would pass over it
+			}
+			if !rec.Resize(int(size.Width), int(size.Height)) {
+				return errUnrecorded
+			}
+			data = fmt.Appendf(nil, `{"Width":%d,"Height":%d}`, size.Width, size.Height)
+		case p.ends(ch, data):
+		default:
+			return violation(fmt.Sprintf("a message on channel %d, no channel of a client's", ch))
 		}
-		held, msg = held[:0], nil
+		if err := send(p.seal(ch, data)); err != nil {
+			return err
+		}
 	}
 }
 
-// channelOf reads a channel protocol's message: its channel and its data. The base64 protocols send
-// text, the channel as a digit and the data in base64; the others binary, the channel as a byte.
-func channelOf(protocol string, op byte, msg []byte) (int, []byte, bool) {
-	if len(msg) == 0 {
-		return 0, nil, false
-	}
-	if strings.Contains(protocol, "base64") || op == 0x1 {
-		ch := int(msg[0]) - '0'
-		data, err := base64.StdEncoding.DecodeString(string(msg[1:]))
+// relayOutput relays the cluster's messages to the client in the same way, and sets exit to the status
+// the error channel gives.
+func (p channelProtocol) relayOutput(rec recording, r *bufio.Reader, send func(op byte, payload []byte) error, exit **int) error {
+	from := &messages{r: r, control: send}
+	for {
+		msg, err := from.next()
 		if err != nil {
-			return ch, msg[1:], true
+			return err
 		}
-		return ch, data, true
+		if len(msg) == 0 {
+			continue
+		}
+		ch, data, err := p.open(msg)
+		switch {
+		case err != nil:
+			return err
+		case len(data) == 0 && ch <= chanError && ch != chanStdin: // the cluster's first message, which says that it is ready
+		case ch == chanStdout || ch == chanStderr:
+			if !rec.Output(data, ch == chanStderr) {
+				return errUnrecorded
+			}
+		case ch == chanError:
+			status, text := exitOf(data)
+			if status != nil {
+				*exit = status
+			}
+			if text != "" && !rec.Output([]byte(text+"\n"), true) {
+				return errUnrecorded
+			}
+		case p.ends(ch, data):
+		default:
+			return violation(fmt.Sprintf("a message on channel %d, no channel of a cluster's", ch))
+		}
+		if err := send(p.seal(ch, data)); err != nil {
+			return err
+		}
 	}
-	return int(msg[0]), msg[1:], true
 }
 
-// relayChannels relays an exec or an attach, recording each message's channel, and returns the exit
-// status the cluster reported on the error channel, if any.
-func (c *call) relayChannels(sess *sshgate.KubeSession, protocol string, cr *bufio.Reader, client net.Conn, br *bufio.Reader,
+// ends reports whether a message says that a stream has ended (v5): 255, and the stream's channel alone.
+func (p channelProtocol) ends(ch byte, data []byte) bool {
+	return p.closes && ch == chanClose && len(data) == 1 && data[0] <= chanResize
+}
+
+// relayChannels relays an exec or an attach, recording each message before it passes, and returns the
+// exit status the cluster reported on the error channel, if any. A side that sends what Beacon does not
+// relay ends the stream: the request's record says so, and the client's close.
+func (c *call) relayChannels(sess *sshgate.KubeSession, p channelProtocol, cr *bufio.Reader, client net.Conn, br *bufio.Reader,
 	backend net.Conn, shut *closer) *int {
-	var mu sync.Mutex
-	var exit *int
-	fromClient := func(op byte, msg []byte) bool {
-		ch, data, ok := channelOf(protocol, op, msg)
-		if !ok || len(data) == 0 {
-			return true
-		}
-		switch ch {
-		case chanStdin:
-			return sess.Input(data)
-		case chanResize:
-			var size struct{ Width, Height int }
-			if json.Unmarshal(data, &size) == nil && size.Width > 0 && size.Height > 0 {
-				return sess.Resize(size.Width, size.Height)
-			}
-		}
-		return true
+	var mu sync.Mutex // one frame to the client at a time, from the cluster or about what the client sent
+	var refused string
+	toClient := func(op byte, payload []byte) error {
+		mu.Lock()
+		defer mu.Unlock()
+		return writeFrame(client, op, payload, false)
 	}
-	fromCluster := func(op byte, msg []byte) bool {
-		ch, data, ok := channelOf(protocol, op, msg)
-		if !ok || len(data) == 0 {
-			return true
-		}
-		switch ch {
-		case chanStdout:
-			return sess.Output(data, false)
-		case chanStderr:
-			return sess.Output(data, true)
-		case chanError:
-			code, text := exitOf(data)
+	toCluster := func(op byte, payload []byte) error { return writeFrame(backend, op, payload, true) }
+	end := func(side string, err error) {
+		var v violation
+		if errors.As(err, &v) {
+			_ = client.SetWriteDeadline(time.Now().Add(time.Second)) // also for one that reads nothing
 			mu.Lock()
-			if code != nil {
-				exit = code
+			if refused == "" {
+				refused = "the " + side + " sent " + v.Error()
+				_ = writeFrame(client, opClose, append([]byte{0x03, 0xea}, clip(refused, maxControl-5)...), false) // 1002, a protocol error
 			}
 			mu.Unlock()
-			if text != "" {
-				return sess.Output([]byte(text+"\n"), true)
-			}
 		}
-		return true
-	}
-	var wg sync.WaitGroup
-	wg.Go(func() {
-		_ = pumpFrames(cr, backend, fromClient)
 		shut.close()
-	})
-	_ = pumpFrames(br, client, fromCluster)
-	shut.close()
+	}
+	var exit *int
+	var wg sync.WaitGroup
+	wg.Go(func() { end("client", p.relayInput(sess, cr, toCluster)) })
+	end("cluster", p.relayOutput(sess, br, toClient, &exit))
 	wg.Wait()
-	mu.Lock()
-	defer mu.Unlock()
+	c.rec.Error = refused
 	return exit
 }
 
@@ -456,16 +701,11 @@ func (c counter) Write(p []byte) (int, error) {
 // way. The ports are in the record when the request names them (?ports=); kubectl names them inside its
 // SPDY streams (raw, or tunnelled in WebSocket), which pass unread.
 func (c *call) relayPortForward(sess *sshgate.KubeSession, cr *bufio.Reader, client net.Conn, br *bufio.Reader, backend net.Conn,
-	shut *closer, tunnelled bool) {
+	shut *closer) {
 	var in, out atomic.Int64
-	toCluster := io.Writer(counter{backend, &in})
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		if tunnelled {
-			_ = pumpFrames(cr, toCluster, func(byte, []byte) bool { return true })
-		} else {
-			_, _ = io.Copy(toCluster, cr)
-		}
+		_, _ = io.Copy(counter{backend, &in}, cr)
 		shut.close()
 	})
 	_, _ = io.Copy(counter{client, &out}, br)

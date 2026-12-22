@@ -28,7 +28,7 @@ const fluxSample = `{
   "reason": "ReconciliationSucceeded",
   "metadata": {
     "kustomize.toolkit.fluxcd.io/revision": "main@sha1:731f7eaddfb6af01cb2173e18f0f75b0ba780ef1",
-    "service": "hub-linkos-io"
+    "service": "shop-web"
   },
   "reportingController": "kustomize-controller",
   "reportingInstance": "kustomize-controller-7f5c6f8b8d-4lr7x"
@@ -41,13 +41,13 @@ func TestFluxChange(t *testing.T) {
 	}
 	c := fluxChangeOf(ev, "ignored", "edge-1")
 	if c.Source != "flux" || c.Kind != "ReconciliationSucceeded" || c.Object != "Kustomization/flux-system/apps" || c.Severity != "info" ||
-		c.Revision != "main@sha1:731f7eaddfb6af01cb2173e18f0f75b0ba780ef1" || c.Service != "hub-linkos-io" || c.Machine != "edge-1" ||
+		c.Revision != "main@sha1:731f7eaddfb6af01cb2173e18f0f75b0ba780ef1" || c.Service != "shop-web" || c.Machine != "edge-1" ||
 		!c.Time.Equal(time.Date(2026, 11, 2, 8, 41, 7, 0, time.UTC)) || !strings.HasPrefix(c.Summary, "Deployment/apps/hub configured") {
 		t.Fatalf("mapped: %+v", c)
 	}
 	ev.Metadata = map[string]string{"summary": "prod cluster"}
 	ev.Reason = ""
-	if c := fluxChangeOf(ev, "git-linkos-io", ""); c.Kind != "event" || c.Service != "git-linkos-io" || !strings.HasPrefix(c.Summary, "prod cluster: ") {
+	if c := fluxChangeOf(ev, "shop-api", ""); c.Kind != "event" || c.Service != "shop-api" || !strings.HasPrefix(c.Summary, "prod cluster: ") {
 		t.Fatalf("without a reason, service from the address: %+v", c)
 	}
 }
@@ -71,7 +71,7 @@ func TestChangeRoutes(t *testing.T) {
 		return rec
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	rec := do("/api/v1/changes", flux, `{"source":"github-actions","kind":"deploy","service":"hub-linkos-io","summary":"hub v2.1","url":"https://ci.example/runs/1","time":"`+now+`"}`)
+	rec := do("/api/v1/changes", flux, `{"source":"github-actions","kind":"deploy","service":"shop-web","summary":"hub v2.1","url":"https://ci.example/runs/1","time":"`+now+`"}`)
 	code(t, rec, http.StatusCreated, "")
 	var c store.Change
 	if err := json.Unmarshal(rec.Body.Bytes(), &c); err != nil || c.ID == "" || c.PostedBy != "flux" || c.Summary != "hub v2.1" {
