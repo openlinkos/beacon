@@ -68,8 +68,8 @@ type Event struct {
 	Seq             uint64    `json:"seq,omitempty"`
 }
 
-// bucket counts the checks of an hour or a day: up (or pending, or degraded) and down, the time each
-// kind speaks for in seconds (UpTime, DownTime), and the latency of those that passed.
+// bucket counts the checks of an hour or a day: up (or degraded, or pending outside an outage) and down,
+// the time each kind speaks for in seconds (UpTime, DownTime), and the latency of those that passed.
 type bucket struct {
 	Start      int64   `json:"s"`
 	Up         int     `json:"u,omitempty"`
@@ -118,6 +118,7 @@ type state struct {
 	Since     time.Time            `json:"since,omitzero"`
 	Reason    string               `json:"reason,omitempty"`
 	Failing   []string             `json:"failing,omitempty"`
+	Before    *held                `json:"before,omitempty"` // while pending: the state the retry interrupted
 	Locations map[string]*locState `json:"locations,omitempty"`
 	// Push monitors: the last push that said up, and when the monitor was first seen (a job that
 	// never reports is late from then).
@@ -137,6 +138,37 @@ type state struct {
 	Alerts map[string]*alertState `json:"alerts,omitempty"`
 }
 
+// held is a state a retry interrupted: what it was, since when, why, and the locations (or, of a group,
+// the monitors) failing in it.
+type held struct {
+	Status  string    `json:"status"`
+	Since   time.Time `json:"since,omitzero"`
+	Reason  string    `json:"reason,omitempty"`
+	Failing []string  `json:"failing,omitempty"`
+}
+
+// outage is the outage the monitor is in, nil for none. A retry does not end one: a monitor that was down
+// and has a check failing within its retries is down until it is up.
+func (s *state) outage() *held {
+	switch {
+	case s.Status == StatusDown:
+		return &held{Status: s.Status, Since: s.Since, Reason: s.Reason, Failing: s.Failing}
+	case s.Status == StatusPending && s.Before != nil && s.Before.Status == StatusDown:
+		return s.Before
+	}
+	return nil
+}
+
+// judgedAt is the time at which a result of time at, that arrives now, is judged: its own, so that what a
+// probe tells after a break is dated when it was. But one from before the monitor's state began could not
+// be known when Beacon decided that state, and changes it only now; so does one of a clock ahead of ours.
+func (s *state) judgedAt(at, now time.Time) time.Time {
+	if at.Before(s.Since) || at.After(now) {
+		return now
+	}
+	return at
+}
+
 func newState(now time.Time) *state {
 	return &state{Status: StatusUnknown, FirstSeen: now, Locations: map[string]*locState{}, Alerts: map[string]*alertState{}}
 }
@@ -145,31 +177,46 @@ func newState(now time.Time) *state {
 // since the last check from the same place (a location, or the job's pushes), at most an interval. So
 // the uptime is a share of time rather than of checks: a job pushing every 10 seconds on a minute's
 // interval does not weigh six times the minute it missed, nor does a location retrying every 20
-// seconds while it fails.
+// seconds while it fails. One that arrives late takes its place by its time, and speaks for none when a
+// later one from the same place has already.
 func (s *state) addBeat(b Beat, every time.Duration) {
-	span := every
+	span, place, overtaken := every, len(s.Beats), false
 	for i := len(s.Beats) - 1; i >= 0; i-- {
-		if s.Beats[i].Location == b.Location {
-			span = min(max(b.At.Sub(s.Beats[i].At), 0), every)
+		here := s.Beats[i].Location == b.Location
+		if s.Beats[i].At.After(b.At) {
+			place, overtaken = i, overtaken || here
+		} else if here {
+			span = min(b.At.Sub(s.Beats[i].At), every)
 			break
 		}
 	}
-	s.Beats = append(s.Beats, b)
+	if overtaken {
+		span = 0
+	}
+	s.Beats = slices.Insert(s.Beats, place, b)
 	if len(s.Beats) > keepBeats {
 		s.Beats = slices.Delete(s.Beats, 0, len(s.Beats)-keepBeats)
 	}
 	if b.Status == StatusMaintenance || b.Status == StatusPaused || b.Status == StatusUnknown {
 		return
 	}
-	up := b.Status != StatusDown
+	up := b.Status != StatusDown && (b.Status != StatusPending || s.outage() == nil)
 	add := func(list []bucket, start int64, keep int) []bucket {
-		if len(list) == 0 || list[len(list)-1].Start != start {
-			list = append(list, bucket{Start: start})
-			if len(list) > keep {
-				list = slices.Delete(list, 0, len(list)-keep)
+		i := len(list)
+		for i > 0 && list[i-1].Start > start {
+			i--
+		}
+		if i == 0 || list[i-1].Start != start {
+			list = slices.Insert(list, i, bucket{Start: start})
+			i++
+			if n := len(list) - keep; n > 0 {
+				list = slices.Delete(list, 0, n)
+				if i -= n; i < 1 {
+					return list // older than what is kept
+				}
 			}
 		}
-		x := &list[len(list)-1]
+		x := &list[i-1]
 		if up {
 			x.Up++
 			x.UpTime += span.Seconds()
@@ -196,16 +243,17 @@ func (s *state) addEvent(e Event) {
 	}
 }
 
-// uptime is the share of the time its checks speak for since from that found the monitor up (every is
-// its interval), and the average latency of those that passed; ok is false when there were none.
-func (s *state) uptime(from time.Time, hourly bool, every time.Duration) (share, latency float64, ok bool) {
+// uptime is the share of the time its checks speak for since from, and before to unless it is zero, that
+// found the monitor up (every is its interval), and the average latency of those that passed; ok is false
+// when there were none.
+func (s *state) uptime(from, to time.Time, hourly bool, every time.Duration) (share, latency float64, ok bool) {
 	list := s.Days
 	if hourly {
 		list = s.Hours
 	}
 	up, down, lsum, ln := 0.0, 0.0, 0.0, 0
 	for _, b := range list {
-		if b.Start < from.Unix() {
+		if b.Start < from.Unix() || !to.IsZero() && b.Start >= to.Unix() {
 			continue
 		}
 		u, d := b.times(every)

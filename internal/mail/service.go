@@ -34,8 +34,8 @@ const sealDomain = "beacon/mail-queue/v1"
 
 // Errors of the mailer.
 var (
-	// ErrOff means no mail server is set in Settings › Email.
-	ErrOff = errors.New("no mail server is set: an owner sets one in Settings › Email")
+	// ErrOff means no mail server is set in System settings › Email.
+	ErrOff = errors.New("no mail server is set: an owner sets one in System settings › Email")
 	// ErrQueueFull means too many messages are waiting for the mail server already.
 	ErrQueueFull = errors.New("too many messages are waiting for the mail server; try again later")
 	// ErrNoAddress means the person has no email address, or none they confirmed, to send to.
@@ -129,7 +129,7 @@ func (s *Service) poke() {
 	}
 }
 
-// Status is how the mailer stands, for Settings › Email: whether it is set, how many messages wait,
+// Status is how the mailer stands, for System settings › Email: whether it is set, how many messages wait,
 // when one last went, and the last failure (without anything the server said).
 type Status struct {
 	Configured  bool      `json:"configured"`
@@ -225,7 +225,7 @@ func (s *Service) Run(ctx context.Context) {
 
 // Deliver sends the messages that are due, a few at a time, the oldest first. A message the server does
 // not take waits a minute, then longer, and is given up after a day, or dropped once it is of no more use
-// (a code that expired); each failure is logged and kept for Settings › Email, never with the address or
+// (a code that expired); each failure is logged and kept for System settings › Email, never with the address or
 // anything the server answered.
 func (s *Service) Deliver(ctx context.Context) {
 	if s == nil {
@@ -311,7 +311,7 @@ func (s *Service) send(ctx context.Context, set Settings, env envelope) error {
 }
 
 // SendTest sends a test message to one address at once, not through the queue, and says what came of
-// it: by is who asked, as the message names them. The outcome is kept for Settings › Email.
+// it: by is who asked, as the message names them. The outcome is kept for System settings › Email.
 func (s *Service) SendTest(ctx context.Context, to, by string, lang i18n.Lang) error {
 	if !s.Enabled() {
 		return ErrOff

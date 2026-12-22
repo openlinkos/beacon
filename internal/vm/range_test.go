@@ -46,3 +46,23 @@ func TestQueryAtAndRange(t *testing.T) {
 		t.Error("a nil client queries nothing")
 	}
 }
+
+// The times of a range asked for exactly are not moved for the cache.
+func TestQueryRangeExact(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Query().Get("nocache"))
+		_, _ = w.Write([]byte(`{"status":"success","data":{"resultType":"matrix","result":[]}}`))
+	}))
+	defer srv.Close()
+	c, at := New(srv.URL, nil), time.Unix(1793613600, 0)
+	if _, err := c.QueryRange(t.Context(), "up", at.Add(-time.Hour), at, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.QueryRangeExact(t.Context(), "up", at.Add(-time.Hour), at, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if len(asked) != 2 || asked[0] != "" || asked[1] != "1" {
+		t.Errorf("nocache: %q", asked)
+	}
+}

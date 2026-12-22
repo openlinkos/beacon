@@ -52,15 +52,15 @@ func codeLetter(set Settings, lang i18n.Lang, username string, c Code) (letter, 
 	case CodeSignIn:
 		l.Subject = i18n.T(lang, "Your code to sign in to %s", title)
 		l.Lines = []string{i18n.T(lang, "Enter this code to finish signing in to your account %s on %s:", username, title)}
-		after = i18n.T(lang, "If you are not signing in, someone has your password: change it at once on My account, and tell an owner. The code alone signs nobody in.")
+		after = i18n.T(lang, "If this is not you, someone has your password: change it now and tell an owner.")
 	case CodeEnable:
 		l.Subject = i18n.T(lang, "Your code to turn on email codes for %s", title)
-		l.Lines = []string{i18n.T(lang, "Enter this code on My account to turn on email codes for your account %s on %s. Signing in may then ask for a code sent to this address.", username, title)}
-		after = i18n.T(lang, "If you did not ask for this, someone is signed in as you: change your password at once, and tell an owner.")
+		l.Lines = []string{i18n.T(lang, "Enter this code on My account to turn on email codes for your account %s on %s.", username, title)}
+		after = i18n.T(lang, "If this is not you, someone is signed in as you: change your password now and tell an owner.")
 	case CodeConfirm:
 		l.Subject = i18n.T(lang, "Your code to confirm a sensitive action on %s", title)
-		l.Lines = []string{i18n.T(lang, "Enter this code with your password to confirm a sensitive action as %s on %s, such as unlocking the vault or changing how you sign in:", username, title)}
-		after = i18n.T(lang, "If you did not ask for this, someone is signed in as you: change your password at once, and tell an owner.")
+		l.Lines = []string{i18n.T(lang, "Enter this code with your password to confirm a sensitive action as %s on %s:", username, title)}
+		after = i18n.T(lang, "If this is not you, someone is signed in as you: change your password now and tell an owner.")
 	default:
 		return letter{}, false
 	}
@@ -72,11 +72,11 @@ func codeLetter(set Settings, lang i18n.Lang, username string, c Code) (letter, 
 		l.Facts = append(l.Facts, fact{i18n.T(lang, "Browser"), b})
 	}
 	l.After = []string{after, i18n.T(lang, "Give this code to nobody: Beacon never asks for it by phone, chat or email.")}
-	l.Footer = []string{i18n.T(lang, "%s sent this code for the account %s, only to the address you confirmed.", title, username)}
+	l.Footer = []string{i18n.T(lang, "Sent by %s to the confirmed address of %s.", title, username)}
 	if set.PublicURL != "" {
-		l.Footer = append(l.Footer, i18n.T(lang, "Beacon never asks for your password by email, and its notices have no link that signs you in: open Beacon yourself at %s.", set.PublicURL))
+		l.Footer = append(l.Footer, i18n.T(lang, "No email from Beacon asks for your password or signs you in: open %s yourself.", set.PublicURL))
 	} else {
-		l.Footer = append(l.Footer, i18n.T(lang, "Beacon never asks for your password by email, and its notices have no link that signs you in: open Beacon yourself."))
+		l.Footer = append(l.Footer, i18n.T(lang, "No email from Beacon asks for your password or signs you in: open Beacon yourself."))
 	}
 	return l, true
 }

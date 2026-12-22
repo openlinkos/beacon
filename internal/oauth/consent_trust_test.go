@@ -43,7 +43,7 @@ func TestAuthorizeErrorsRedirectOnlyToAllowedClients(t *testing.T) {
 
 	br.signIn("bob")
 	code, body, hd := br.do(http.MethodGet, "/oauth/authorize?"+bad.Encode(), nil)
-	if code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(body, "This sign-in cannot go on") {
+	if code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(body, "Sign-in stopped") {
 		t.Errorf("a client bob never allowed: %d %q", code, hd.Get("Location"))
 	}
 
@@ -143,7 +143,7 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	if m == nil || m[1] == "claude-code" || !strings.HasPrefix(m[1], "claude-code-") {
 		t.Errorf("the agent offered for a client that names itself after an existing agent: %v", m)
 	}
-	if !strings.Contains(page, "It registered itself with Beacon at") || !strings.Contains(page, "anyone can register a client under any name") {
+	if !strings.Contains(page, "It registered itself at") || !strings.Contains(page, "as anyone can under any name") {
 		t.Errorf("the page does not say the client registered itself: %s", page)
 	}
 	if !strings.Contains(page, "to the website https://client.example.com, not to a program on this computer") {
@@ -172,7 +172,7 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	// a client on the loopback: no warning about a website
 	_, reg = register(t, b, `{"redirect_uris": ["http://127.0.0.1:41000/callback"], "client_name": "Local"}`)
 	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+authorizeQuery(reg["client_id"].(string), "http://127.0.0.1:41000/callback", "s", challenge(strings.Repeat("v", 50)), "").Encode(), nil)
-	if strings.Contains(page, "not to a program on this computer") || !strings.Contains(page, "Whatever you answer, Beacon sends you back to http://127.0.0.1:41000") {
+	if strings.Contains(page, "not to a program on this computer") || !strings.Contains(page, "Either answer returns you to http://127.0.0.1:41000") {
 		t.Errorf("a loopback client's page: %s", page)
 	}
 
@@ -187,7 +187,7 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	b.oauth.Fetch = doc.Client()
 	host := strings.TrimPrefix(doc.URL, "https://")
 	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+authorizeQuery(docURL, "http://localhost:5555/callback", "s", challenge(strings.Repeat("v", 50)), "").Encode(), nil)
-	if !strings.Contains(page, "what a document on "+host+" says") {
+	if !strings.Contains(page, "from a document on "+host) {
 		t.Errorf("a document client's page does not name the document's host %s: %s", host, page)
 	}
 	if m := agentFieldRe.FindStringSubmatch(page); m == nil || m[1] == "claude-code" || m[1] == made {

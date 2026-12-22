@@ -12,9 +12,10 @@ import (
 )
 
 // JudgedMetric is the series the centre writes to VictoriaMetrics, once a minute, of the monitors no
-// probe reports, push monitors and groups: 1 while up (or retrying), 0 while down, nothing while paused,
-// in maintenance or not yet known. Its job is beacon, which no machine can write as. The status pages
-// read these monitors' history from it, as they read the probes' agreement for the others.
+// probe reports, push monitors and groups: 1 while up (or retrying, unless it was down before), 0 while
+// down, nothing while paused, in maintenance or not yet known. Its job is beacon, which no machine can
+// write as. The status pages read these monitors' history from it, as they read the probes' agreement for
+// the others.
 const JudgedMetric = "beacon_monitor_up"
 
 // Judged is JudgedMetric at at for each push monitor and group, in the Prometheus text format.
@@ -29,11 +30,10 @@ func (e *Evaluator) Judged(at time.Time) []byte {
 			continue
 		}
 		v := 1
-		switch s.Status {
-		case StatusUp, StatusPending:
-		case StatusDown, StatusDegraded:
+		switch {
+		case s.Status == StatusDegraded || s.outage() != nil:
 			v = 0
-		default:
+		case s.Status != StatusUp && s.Status != StatusPending:
 			continue
 		}
 		fmt.Fprintf(&b, "%s%s %d %d\n", JudgedMetric, metrics.Labels("job", "beacon", "monitor", m.ID, "service", m.ID), v, at.UnixMilli())

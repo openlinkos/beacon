@@ -93,17 +93,17 @@ func notice(set Settings, lang i18n.Lang, username string, n Notice) (letter, bo
 		l.Subject = i18n.T(lang, "New sign-in to your account on %s", title)
 		switch {
 		case n.NewBrowser:
-			lines = append(lines, i18n.T(lang, "Someone signed in to your account %s on %s from a browser it had not been signed in from before.", username, title))
+			lines = append(lines, i18n.T(lang, "Someone signed in to your account %s on %s from a new browser.", username, title))
 			if n.Remembered {
-				lines = append(lines, i18n.T(lang, "That browser was also remembered: for 30 days it skips the second step of signing in."))
+				lines = append(lines, i18n.T(lang, "The browser was remembered and skips two-factor sign-in for 30 days."))
 			}
 		case n.Remembered:
-			lines = append(lines, i18n.T(lang, "Someone signed in to your account %s on %s and had the browser remembered: for 30 days it skips the second step of signing in.", username, title))
+			lines = append(lines, i18n.T(lang, "Someone signed in to your account %s on %s and had the browser remembered for 30 days.", username, title))
 		default:
 			return letter{}, false
 		}
 		lines = append(lines, i18n.T(lang, "If this was you, there is nothing to do."))
-		after = i18n.T(lang, "If it was not, change your password at once: that signs out every other session and forgets the remembered browsers. Then tell an owner.")
+		after = i18n.T(lang, "If not, change your password now, which signs out everywhere else, and tell an owner.")
 	case NoticePassword:
 		l.Subject = i18n.T(lang, "The password of your account on %s was changed", title)
 		if n.ResetLink {
@@ -111,71 +111,71 @@ func notice(set Settings, lang i18n.Lang, username string, n Notice) (letter, bo
 		} else {
 			lines = append(lines, i18n.T(lang, "The password of your account %s on %s was changed.", username, title))
 		}
-		after = i18n.T(lang, "If you did not change it, ask an owner for a password reset link at once, and tell them this happened.")
+		after = i18n.T(lang, "If this was not you, ask an owner for a password reset link now.")
 	case NoticeTwoFactorOff:
 		l.Subject = i18n.T(lang, "Two-factor sign-in was turned off for your account on %s", title)
 		if n.By != "" {
-			lines = append(lines, i18n.T(lang, "%s reset two-factor sign-in for your account %s on %s: your authenticator app, passkeys, security keys, email codes and remembered browsers were removed.", n.By, username, title))
+			lines = append(lines, i18n.T(lang, "%s reset two-factor sign-in for your account %s on %s, removing every second step and remembered browser.", n.By, username, title))
 		} else {
 			lines = append(lines, i18n.T(lang, "The authenticator app was turned off as a second step of signing in to your account %s on %s.", username, title))
 		}
 		after = i18n.T(lang, "If you did not do or ask for this, change your password at once, set two-factor sign-in up again on My account, and tell an owner.")
 	case NoticeEmailCodesOn:
 		l.Subject = i18n.T(lang, "Email codes were turned on for your account on %s", title)
-		lines = append(lines, i18n.T(lang, "Email codes were turned on as a second step of signing in to your account %s on %s: signing in may now ask for a code sent to this address.", username, title))
+		lines = append(lines, i18n.T(lang, "Email codes are now a second step of signing in to your account %s on %s.", username, title))
 		after = i18n.T(lang, "If you did not do this, change your password at once, turn email codes off on My account, and tell an owner.")
 	case NoticeEmailCodesOff:
 		l.Subject = i18n.T(lang, "Email codes were turned off for your account on %s", title)
 		lines = append(lines, i18n.T(lang, "Email codes were turned off as a second step of signing in to your account %s on %s.", username, title))
 		after = i18n.T(lang, "If you did not do or ask for this, change your password at once, set two-factor sign-in up again on My account, and tell an owner.")
 	case NoticeKeyAdded:
-		l.Subject = i18n.T(lang, "A passkey or security key was added to your account on %s", title)
-		lines = append(lines, i18n.T(lang, "A passkey or security key named %s was added to your account %s on %s.", n.Name, username, title))
+		l.Subject = i18n.T(lang, "A passkey was added to your account on %s", title)
+		lines = append(lines, i18n.T(lang, "A passkey named %s was added to your account %s on %s.", n.Name, username, title))
 		after = i18n.T(lang, "If you did not add it, remove it on My account, change your password, and tell an owner.")
 	case NoticeKeyRemoved:
-		l.Subject = i18n.T(lang, "A passkey or security key was removed from your account on %s", title)
-		lines = append(lines, i18n.T(lang, "The passkey or security key named %s was removed from your account %s on %s.", n.Name, username, title))
+		l.Subject = i18n.T(lang, "A passkey was removed from your account on %s", title)
+		lines = append(lines, i18n.T(lang, "The passkey %s was removed from your account %s on %s.", n.Name, username, title))
 		after = i18n.T(lang, "If you did not remove it, change your password at once and tell an owner.")
 	case NoticeEmergencyRequested:
 		l.Subject = i18n.T(lang, "%s asked for emergency access to your vault on %s", n.Name, title)
 		if n.Takeover {
-			lines = append(lines, i18n.T(lang, "%s, your emergency contact, asked for emergency access to your vault on %s, to view and take over your personal items.", n.Name, title))
+			lines = append(lines, i18n.T(lang, "%s, your emergency contact, asked to view and take over your vault on %s.", n.Name, title))
 		} else {
-			lines = append(lines, i18n.T(lang, "%s, your emergency contact, asked for emergency access to your vault on %s, to view your personal items.", n.Name, title))
+			lines = append(lines, i18n.T(lang, "%s, your emergency contact, asked to view your vault on %s.", n.Name, title))
 		}
-		lines = append(lines, i18n.T(lang, "Access is granted by itself at %s unless you reject the request in the vault, under Emergency access.", when(n.GrantsAt, set.Location)))
+		lines = append(lines, i18n.T(lang, "Access starts at %s unless you reject it in the vault, under Emergency access.", when(n.GrantsAt, set.Location)))
 		after = i18n.T(lang, "If you do not expect this, reject the request and talk to %s.", n.Name)
 	case NoticeEmergencyApproved:
 		l.Subject = i18n.T(lang, "%s granted you emergency access to their vault on %s", n.Name, title)
 		if n.Takeover {
-			lines = append(lines, i18n.T(lang, "%s approved your request: you may now view and take over their personal items in the vault, under Emergency access.", n.Name))
+			lines = append(lines, i18n.T(lang, "%s approved your request to view and take over their vault: open it under Emergency access.", n.Name))
 		} else {
-			lines = append(lines, i18n.T(lang, "%s approved your request: you may now view their personal items in the vault, under Emergency access.", n.Name))
+			lines = append(lines, i18n.T(lang, "%s approved your request to view their vault: open it under Emergency access.", n.Name))
 		}
 		after = i18n.T(lang, "What you open there is recorded. If you did not ask for this access, tell %s.", n.Name)
 	case NoticeEmergencyGranted:
 		l.Subject = i18n.T(lang, "Your emergency access to the vault of %s on %s is granted", n.Name, title)
 		if n.Takeover {
-			lines = append(lines, i18n.T(lang, "The wait of %d days ran out without %s rejecting your request: you may now view and take over their personal items in the vault, under Emergency access.", n.WaitDays, n.Name))
+			lines = append(lines, i18n.T(lang, "%[2]s did not reject your request within %[1]d days: you may now view and take over their vault.", n.WaitDays, n.Name))
 		} else {
-			lines = append(lines, i18n.T(lang, "The wait of %d days ran out without %s rejecting your request: you may now view their personal items in the vault, under Emergency access.", n.WaitDays, n.Name))
+			lines = append(lines, i18n.T(lang, "%[2]s did not reject your request within %[1]d days: you may now view their vault.", n.WaitDays, n.Name))
 		}
 		after = i18n.T(lang, "What you open there is recorded.")
 	case NoticeEmergencyLapsed:
 		l.Subject = i18n.T(lang, "%s now has emergency access to your vault on %s", n.Name, title)
 		if n.Takeover {
-			lines = append(lines, i18n.T(lang, "You did not reject the request of %s within the wait of %d days, so they may now view and take over your personal items.", n.Name, n.WaitDays))
+			lines = append(lines, i18n.T(lang, "%s may now view and take over your vault: you did not reject the request within %d days.", n.Name, n.WaitDays))
 		} else {
-			lines = append(lines, i18n.T(lang, "You did not reject the request of %s within the wait of %d days, so they may now view your personal items.", n.Name, n.WaitDays))
+			lines = append(lines, i18n.T(lang, "%s may now view your vault: you did not reject the request within %d days.", n.Name, n.WaitDays))
 		}
-		after = i18n.T(lang, "If this is not what you want, revoke the access at once in the vault, under Emergency access.")
+		after = i18n.T(lang, "If this is not what you want, revoke it now in the vault, under Emergency access.")
 	case NoticeEmailChanged:
 		l.Subject = i18n.T(lang, "The email address of your account on %s was changed", title)
 		switch {
 		case n.Email == "" && n.By != "":
-			lines = append(lines, i18n.T(lang, "%s removed the email address of your account %s on %s: Beacon sends this address nothing more.", n.By, username, title))
+			lines = append(lines, i18n.T(lang, "%s removed the email address of your account %s on %s.", n.By, username, title))
 		case n.Email == "":
-			lines = append(lines, i18n.T(lang, "The email address of your account %s on %s was removed: Beacon sends this address nothing more.", username, title))
+			lines = append(lines, i18n.T(lang, "The email address of your account %s on %s was removed.", username, title))
 		case n.By != "":
 			lines = append(lines, i18n.T(lang, "%s changed the email address of your account %s on %s from this address to %s.", n.By, username, title, n.Email))
 		default:
@@ -197,11 +197,11 @@ func notice(set Settings, lang i18n.Lang, username string, n Notice) (letter, bo
 		l.Facts = append(l.Facts, fact{i18n.T(lang, "Browser"), b})
 	}
 	l.After = []string{after}
-	l.Footer = []string{i18n.T(lang, "This is a security notice from %s for the account %s. It goes only to the address you confirmed.", title, username)}
+	l.Footer = []string{i18n.T(lang, "Security notice from %s for %s, sent only to the confirmed address.", title, username)}
 	if set.PublicURL != "" {
-		l.Footer = append(l.Footer, i18n.T(lang, "Beacon never asks for your password by email, and its notices have no link that signs you in: open Beacon yourself at %s.", set.PublicURL))
+		l.Footer = append(l.Footer, i18n.T(lang, "No email from Beacon asks for your password or signs you in: open %s yourself.", set.PublicURL))
 	} else {
-		l.Footer = append(l.Footer, i18n.T(lang, "Beacon never asks for your password by email, and its notices have no link that signs you in: open Beacon yourself."))
+		l.Footer = append(l.Footer, i18n.T(lang, "No email from Beacon asks for your password or signs you in: open Beacon yourself."))
 	}
 	return l, true
 }
