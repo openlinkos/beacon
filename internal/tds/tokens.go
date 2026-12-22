@@ -333,7 +333,12 @@ func (t *Tokens) TypeInfo() (Column, error) {
 	if err != nil {
 		return Column{}, err
 	}
-	col := Column{Type: byte(typ)}
+	return t.TypeInfoOf(byte(typ))
+}
+
+// TypeInfoOf reads the rest of a TYPE_INFO whose type has been read.
+func (t *Tokens) TypeInfoOf(typ byte) (col Column, err error) {
+	col.Type = typ
 	switch typ {
 	case 0x1f, 0x30, 0x32, 0x34, 0x38, 0x7f, 0x3a, 0x3b, 0x3c, 0x3d, 0x3e, 0x7a, 0x28:
 		// of a fixed length, and date
