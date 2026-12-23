@@ -77,7 +77,6 @@ func (s *Store) UserGroups() []UserGroup {
 }
 
 func userGroups(tx kv.ROTx) []UserGroup {
-	// Collect the names first: PostgreSQL cannot read inside a range it is still walking.
 	var names []string
 	tx.Range(bucketUserGroups, kv.Range{}, func(k, _ []byte) bool {
 		names = append(names, string(k))

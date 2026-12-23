@@ -65,6 +65,7 @@ func TestRefreshTokensKeepsTheTableWhenTheReadFails(t *testing.T) {
 			return err
 		})
 	})
+	reads.expected.Store(true)
 	if err := s.RefreshTokens(); err == nil {
 		t.Fatal("refresh should fail when the table is gone")
 	}

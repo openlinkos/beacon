@@ -53,7 +53,8 @@ func (c Changes) Over(tx Tx) Tx { return &changedTx{Tx: tx, c: c} }
 
 type changedTx struct {
 	Tx
-	c Changes
+	c      Changes
+	writes int // how many changes were made, for a Range whose callback makes one
 }
 
 var errNotInMemory = errors.New("not without the database")
@@ -72,6 +73,7 @@ func (t *changedTx) set(bucket, key, value []byte) error {
 		t.c[string(bucket)] = keys
 	}
 	keys[string(key)] = value
+	t.writes++
 	return nil
 }
 
@@ -92,29 +94,43 @@ func (t *changedTx) Count(bucket []byte) (n int) {
 
 // Range walks the database and the changes together, in the order of their keys.
 func (t *changedTx) Range(bucket []byte, r Range, fn func(k, v []byte) bool) {
-	changed := t.c[string(bucket)]
-	var keys []string
-	for k := range changed {
-		at := bytes.Compare([]byte(k), r.Start)
-		if bytes.HasPrefix([]byte(k), r.Prefix) && (len(r.Start) == 0 || at >= 0 && !r.Reverse || at < 0 && r.Reverse) {
-			keys = append(keys, k)
+	var at []byte     // the key fn was last called for; nil before the first
+	var keys []string // the changed keys the walk has yet to come to, in its order
+	writes := -1      // when keys was read
+	read := func() {
+		if writes == t.writes {
+			return
+		}
+		keys, writes = keys[:0], t.writes
+		for k := range t.c[string(bucket)] {
+			key := []byte(k)
+			start, on := bytes.Compare(key, r.Start), bytes.Compare(key, at)
+			if bytes.HasPrefix(key, r.Prefix) &&
+				(len(r.Start) == 0 || start >= 0 && !r.Reverse || start < 0 && r.Reverse) &&
+				(at == nil || on > 0 && !r.Reverse || on < 0 && r.Reverse) {
+				keys = append(keys, k)
+			}
+		}
+		slices.Sort(keys)
+		if r.Reverse {
+			slices.Reverse(keys)
 		}
 	}
-	slices.Sort(keys)
-	if r.Reverse {
-		slices.Reverse(keys)
-	}
 	stopped := false
+	visit := func(k, v []byte) bool {
+		at = k
+		stopped = !fn(k, v)
+		return !stopped
+	}
 	// the changed keys that come before one of the database's, or with nil all that are left
 	before := func(k []byte) bool {
-		for len(keys) > 0 {
-			if at := bytes.Compare([]byte(keys[0]), k); k != nil && (at >= 0 && !r.Reverse || at <= 0 && r.Reverse) {
+		for read(); len(keys) > 0; read() {
+			if to := bytes.Compare([]byte(keys[0]), k); k != nil && (to >= 0 && !r.Reverse || to <= 0 && r.Reverse) {
 				return true
 			}
 			next := keys[0]
 			keys = keys[1:]
-			if v := changed[next]; v != nil && !fn([]byte(next), bytes.Clone(v)) {
-				stopped = true
+			if v := t.c[string(bucket)][next]; v != nil && !visit([]byte(next), bytes.Clone(v)) {
 				return false
 			}
 		}
@@ -124,14 +140,11 @@ func (t *changedTx) Range(bucket []byte, r Range, fn func(k, v []byte) bool) {
 		if !before(k) {
 			return false
 		}
-		if _, ok := changed[string(k)]; ok {
-			if keys = keys[1:]; changed[string(k)] == nil { // the changed key is the next one: before stopped at it
-				return true
-			}
-			v = bytes.Clone(changed[string(k)])
+		if v, ok := t.c[string(bucket)][string(k)]; ok {
+			keys = keys[1:] // the changed key is the next one: before stopped at it
+			return v == nil || visit(k, bytes.Clone(v))
 		}
-		stopped = !fn(k, v)
-		return !stopped
+		return visit(k, v)
 	})
 	if !stopped {
 		before(nil)

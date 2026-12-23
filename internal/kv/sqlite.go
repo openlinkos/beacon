@@ -230,13 +230,13 @@ func lockError(err error) error {
 func (s *SQLite) View(fn func(Tx) error) error {
 	tx, err := s.read.BeginTx(context.Background(), nil)
 	if err != nil {
-		return err
+		return readFailed(err)
 	}
-	st := &sqliteTx{tx: tx}
+	st := &sqliteTx{sqlTx{tx: tx}}
 	err = fn(st)
 	if st.err != nil {
 		_ = tx.Rollback()
-		return st.err
+		return readFailed(st.err)
 	}
 	if err != nil {
 		_ = tx.Rollback()
@@ -254,7 +254,7 @@ func (s *SQLite) Update(fn func(Tx) error) error {
 	if err != nil {
 		return lockError(err)
 	}
-	st := &sqliteTx{tx: tx, write: true}
+	st := &sqliteTx{sqlTx{tx: tx, write: true}}
 	err = fn(st)
 	if st.err != nil {
 		_ = tx.Rollback()
@@ -278,7 +278,7 @@ func (s *SQLite) UpdateBoth(fn func(tx Tx, raw *sql.Tx) error) error {
 	if err != nil {
 		return lockError(err)
 	}
-	st := &sqliteTx{tx: tx, write: true}
+	st := &sqliteTx{sqlTx{tx: tx, write: true}}
 	err = fn(st, tx)
 	if st.err != nil {
 		_ = tx.Rollback()
@@ -427,18 +427,7 @@ func (s *SQLite) Handle() *sql.DB { return s.read }
 // it can span the key-value space and the event tables at once.
 func (s *SQLite) WriteHandle() *sql.DB { return s.write }
 
-type sqliteTx struct {
-	tx    *sql.Tx
-	write bool
-	err   error // first read or write that failed; later calls no-op and Update/View return it
-}
-
-func (t *sqliteTx) fail(err error) error {
-	if t.err == nil {
-		t.err = err
-	}
-	return t.err
-}
+type sqliteTx struct{ sqlTx }
 
 func (t *sqliteTx) Get(bucket, key []byte) []byte {
 	if t.err != nil {
@@ -473,6 +462,7 @@ func (t *sqliteTx) Put(bucket, key, value []byte) error {
 	if err != nil {
 		return t.fail(err)
 	}
+	t.changed(bucket, key)
 	return nil
 }
 
@@ -485,6 +475,7 @@ func (t *sqliteTx) Delete(bucket, key []byte) error {
 	if err != nil {
 		return t.fail(err)
 	}
+	t.changed(bucket, key)
 	return nil
 }
 
@@ -498,58 +489,6 @@ func prefixEnd(prefix []byte) []byte {
 		}
 	}
 	return nil
-}
-
-func (t *sqliteTx) Range(bucket []byte, r Range, fn func(k, v []byte) bool) {
-	if t.err != nil {
-		return
-	}
-	ctx := context.Background()
-	q := "SELECT k, v FROM kv WHERE bucket = ?"
-	args := []any{string(bucket)}
-	if len(r.Prefix) > 0 {
-		q += " AND k >= ?"
-		args = append(args, r.Prefix)
-		if end := prefixEnd(r.Prefix); end != nil {
-			q += " AND k < ?"
-			args = append(args, end)
-		}
-	}
-	if len(r.Start) > 0 {
-		if r.Reverse {
-			q += " AND k < ?"
-		} else {
-			q += " AND k >= ?"
-		}
-		args = append(args, r.Start)
-	}
-	if r.Reverse {
-		q += " ORDER BY k DESC"
-	} else {
-		q += " ORDER BY k ASC"
-	}
-	rows, err := t.tx.QueryContext(ctx, q, args...)
-	if err != nil {
-		_ = t.fail(err)
-		return
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var k, v []byte
-		if err := rows.Scan(&k, &v); err != nil {
-			_ = t.fail(err)
-			return
-		}
-		if v == nil {
-			v = []byte{}
-		}
-		if !fn(k, v) {
-			return
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = t.fail(err)
-	}
 }
 
 func (t *sqliteTx) Count(bucket []byte) int {
@@ -623,6 +562,7 @@ func (t *sqliteTx) CompareAndSwap(bucket, key, old, value []byte) error {
 	if !t.write {
 		return errors.New("a compare-and-swap runs only in an Update")
 	}
+	defer t.changed(bucket, key)
 	switch {
 	case old == nil && value == nil:
 		_, err := t.tx.ExecContext(ctx, "DELETE FROM kv WHERE bucket = ? AND k = ?", string(bucket), key)

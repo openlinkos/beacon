@@ -847,8 +847,6 @@ func (s *Store) pendingLinks(kind string) []AccountLink {
 			}
 			return true
 		})
-		// The makers are read after the walk: a PostgreSQL transaction runs no other statement while a
-		// Range has its rows open.
 		for _, l := range links {
 			if linkMakerMay(tx, l, now) == nil {
 				out = append(out, l)

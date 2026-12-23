@@ -1,18 +1,12 @@
 package store
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestIncidentEpisodeRecordsReadRestoredAndArchivedStateTogether(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "episodes.db")
-	db, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = db.Close() }()
+	db, path := open(t)
 	now := time.Now().UTC()
 	const group = "0123456789ab"
 	const open, closed = "1111111111111111", "2222222222222222"
@@ -25,10 +19,11 @@ func TestIncidentEpisodeRecordsReadRestoredAndArchivedStateTogether(t *testing.T
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	db, err = Open(path)
+	db, err := reopen(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = db.Close() }()
 	rows, err := db.IncidentEpisodeRecords(t.Context(), IncidentEpisodeFilter{Since: now.Add(-24 * time.Hour), Until: now,
 		RetainedFrom: now.Add(-48 * time.Hour), Severity: "critical", Limit: 2})
 	if err != nil || len(rows) != 2 || rows[0].Episode != open || rows[0].Current == nil ||

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
@@ -665,6 +666,8 @@ type Principal struct {
 	MachineAccess
 	Subject string    `json:"subject,omitempty"`
 	Expires time.Time `json:"expires,omitzero"`
+	// Lang is the language of who reads the answer, where the request says it; empty: Beacon's own.
+	Lang i18n.Lang `json:"-"`
 
 	proof  credentialProof
 	owner  bool          // a person whose role is owner

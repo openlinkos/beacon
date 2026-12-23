@@ -235,7 +235,7 @@ func (s *Store) connectTokenLive(user, id string) bool {
 			found = json.Unmarshal(v, &x) == nil && x.Kind == SessionConnect && x.User == user && x.ID() == id && now.Before(x.Expires)
 			return !found
 		})
-		if found { // read after the walk: PostgreSQL reads nothing inside a range it is still walking
+		if found {
 			a, ok := getAccount(tx, user)
 			live = ok && !a.Disabled
 		}
