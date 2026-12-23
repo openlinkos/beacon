@@ -8284,7 +8284,8 @@ paths:
         No credential. A setup link (beacon setup), an invitation, a password reset link or the link that
         confirms an email address (verify), without its code: its kind, an invitation's role, note, who made
         it and the address it was sent to, the account a reset or a confirmation is for, the address a verify
-        link confirms, and the tokens of the person's agents a new password leaves working. A link that does not work is link.not_found
+        link confirms, the tokens of the person's agents a new password leaves working, and what of the
+        install's language and time zone a setup link takes. A link that does not work is link.not_found
         (404: used already, or wrong; counts as a failed attempt from the address), link.expired or
         link.withdrawn (410: whoever made it may no longer make such a link); a setup link once Beacon has
         an account is setup.done (409). Too many failures from the address: auth.too_many_failures (429).
@@ -8306,6 +8307,7 @@ paths:
                   email: {type: string, format: email, description: "Where an invitation was sent; the address a verify link confirms"}
                   expires: {type: string, format: date-time}
                   tokens: {type: array, items: {type: string}}
+                  choose: {type: array, items: {type: string, enum: [language, timezone]}, description: "Setup: what the first owner chooses for the install, as its first start was not given it (BEACON_LANGUAGE, BEACON_TIMEZONE) and nobody has set it since"}
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Identity & Agents]
@@ -8336,8 +8338,8 @@ paths:
                 display_name: {type: string, maxLength: 64}
                 password: {type: string, minLength: 10}
                 revoke_tokens: {type: boolean, description: "Reset: also revoke the tokens of the person's agents"}
-                language: {type: string, enum: [en, zh], description: "Setup: the first owner's browser's language, which becomes the install's language when its first start was not given one (BEACON_LANGUAGE) and nobody has set it since"}
-                timezone: {type: string, examples: [Europe/London], description: "Setup: the first owner's browser's time zone, kept as language is"}
+                language: {type: string, enum: [en, zh], description: "Setup: the install's language, where choose of the link names it. The setup page offers the browser's"}
+                timezone: {type: string, examples: [Europe/London], description: "Setup: the install's time zone, where choose of the link names it. One Beacon does not know is ignored"}
       responses:
         "200":
           description: Signed in, or sign in next; or, for a verify link, the address confirmed
