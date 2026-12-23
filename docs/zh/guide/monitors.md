@@ -35,7 +35,7 @@ TCP 端口、数据库、Docker 容器等，在同一个窗口里换类型。各
 3. 任务成功后访问这个地址：
 
    ```bash
-   /usr/local/bin/backup.sh && curl -fsS "推送地址"
+   /usr/local/bin/backup.sh && curl -fsS --retry 5 "推送地址"
    ```
 
 地址末尾加上 `?status=down&msg=磁盘已满`，可以直接报告失败。

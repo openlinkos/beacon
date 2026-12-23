@@ -18,12 +18,12 @@ export const words = {
     tokyo: '东京', frankfurt: '法兰克福',
     www: '官网', shop: '商城', pay: '支付接口', api: '开放接口', login: '登录', search: '搜索', img: '图片', docs: '帮助中心', admin: '管理后台', db: '主数据库', cache: '缓存', backup: '每晚备份',
     ops: '运维群', phone: '李然的手机', page: 'Example 服务状态', pageAbout: '商城和接口的运行情况。', site: '网站', dev: '接口',
-    rulesOwner: '管理员', rulesOps: '网站维护', rulesDB: '数据库查询', opsGroup: '运维组',
+    rulesOps: '网站维护', rulesDB: '数据库升级', opsGroup: '运维组',
     disk: '检查磁盘', restart: '重启商城', prune: '清理镜像', heal: '商城故障时重启', healAgent: '接口故障时通知 Claude Code',
     daily: '日常登录', release: '发布', readonly: '只读查询', app: '应用账号', cluster: '商城集群', shopDB: '订单库', reports: '报表库', cacheDB: '购物车缓存',
     team: '运维', office: '办公', domain: '域名注册商', cloud: '云控制台', shopAdmin: '商城管理后台', shopTest: '商城测试账号', sms: '短信服务', mailbox: '公司邮箱', deployKey: '发布密钥', wifi: '办公室 Wi-Fi', card: '公司信用卡', git: '代码仓库', bank: '网上银行', status: '状态页短信接口',
     ackNote: '我来看，搜索服务的索引在重建。', agentFound: '三个拨测节点都收到 502。api-1 的根目录写满，接口写不了日志，/var/log/api/debug.log 有 36 GB。', agentNote: '清空 debug.log 并重启后，接口恢复。日志轮转已改为每天一次，超过 1 GB 就切割。',
-    publicNote: 'public: 接口服务器的磁盘写满，已清理并恢复。', reason: '开放接口无法访问，检查服务', reasonFix: '清空写满磁盘的日志，重启服务', reasonRotate: '改为每天轮转，避免再次写满', reasonPrune: '构建机磁盘用到 93%，清理旧镜像',
+    publicNote: 'public: 接口服务器的磁盘写满，已清理并恢复。', reason: '开放接口无法访问，检查服务', reasonFix: '清空写满磁盘的日志，重启服务', reasonRotate: '改为每天轮转，避免再次写满', reasonPrune: '构建机磁盘用到 93%，清理旧镜像', reasonShop: '商城两次返回 502，查找原因',
     upgrade: '升级帮助中心', upgradeAbout: '期间页面可能打不开。', dbWork: '数据库版本升级',
     // only typed into forms, by pictures.mjs
     blog: '博客', blogWord: '最新文章', chat: '客服群', singapore: '新加坡', temporary: '临时查日志',
@@ -33,12 +33,12 @@ export const words = {
     tokyo: 'Tokyo', frankfurt: 'Frankfurt',
     www: 'Website', shop: 'Shop', pay: 'Payments', api: 'Public API', login: 'Sign-in', search: 'Search', img: 'Images', docs: 'Help centre', admin: 'Back office', db: 'Main database', cache: 'Cache', backup: 'Nightly backup',
     ops: 'Ops chat', phone: "Ana's phone", page: 'Example status', pageAbout: 'How the shop and the API are doing.', site: 'Website', dev: 'For developers',
-    rulesOwner: 'Administrators', rulesOps: 'Web maintenance', rulesDB: 'Database queries', opsGroup: 'Operations',
+    rulesOps: 'Web maintenance', rulesDB: 'Database upgrade', opsGroup: 'Operations',
     disk: 'Check disks', restart: 'Restart the shop', prune: 'Clean up images', heal: 'Restart the shop', healAgent: 'Call Claude Code',
     daily: 'Daily work', release: 'Releases', readonly: 'Read only', app: 'The application', cluster: 'The shop', shopDB: 'Orders', reports: 'Reports', cacheDB: 'Carts',
     team: 'Operations', office: 'Office', domain: 'Domain registrar', cloud: 'Cloud console', shopAdmin: 'Shop back office', shopTest: 'Shop test account', sms: 'Text messages', mailbox: 'Company mail', deployKey: 'Deploy key', wifi: 'Office Wi-Fi', card: 'Company card', git: 'Code hosting', bank: 'Online banking', status: 'Status text API',
     ackNote: 'On it. The search index is being rebuilt.', agentFound: 'All three locations get a 502. The disk of api-1 is full, so the API cannot write its log: /var/log/api/debug.log has grown to 36 GB.', agentNote: 'Emptied debug.log and restarted; the API is back. Logs now rotate daily, or at 1 GB.',
-    publicNote: "public: The API server's disk was full. It has been cleared and the API is back.", reason: 'The public API is down, looking at the service', reasonFix: 'Empty the log that filled the disk and restart', reasonRotate: 'Rotate daily so the disk does not fill again', reasonPrune: 'The build machine is at 93%, removing old images',
+    publicNote: "public: The API server's disk was full. It has been cleared and the API is back.", reason: 'The public API is down, looking at the service', reasonFix: 'Empty the log that filled the disk and restart', reasonRotate: 'Rotate daily so the disk does not fill again', reasonPrune: 'The build machine is at 93%, removing old images', reasonShop: 'The shop answered 502 twice, finding out why',
     upgrade: 'Help centre upgrade', upgradeAbout: 'Pages may not open meanwhile.', dbWork: 'Database upgrade',
     blog: 'Blog', blogWord: 'Latest posts', chat: 'Support chat', singapore: 'Singapore', temporary: 'Reading logs for a day',
   },
@@ -134,10 +134,8 @@ export async function seed(world) {
     for (const [a] of accounts) await owner.put(`/databases/${name}/accounts/${a}/login`, { user: a, password: 'made-up-' + a })
   }
   for (const r of (await owner.get('/access-rules')).rules) await owner.call('DELETE', '/access-rules/' + r.id)
-  const all = { all: true }
-  await owner.post('/access-rules', { name: t.rulesOwner, subjects: [{ kind: 'person', name: who.owner }], machines: all, clusters: all, databases: all, enabled: true })
   await owner.post('/access-rules', { name: t.rulesOps, subjects: [{ kind: 'group', name: 'ops' }], machines: { groups: [group.web] }, accounts: ['beacon', 'deploy'], clusters: { names: ['shop'] }, enabled: true })
-  await owner.post('/access-rules', { name: t.rulesDB, subjects: [{ kind: 'person', name: who.friend }], databases: { names: ['orders'] }, database_accounts: ['ro'], enabled: true })
+  await owner.post('/access-rules', { name: t.rulesDB, subjects: [{ kind: 'person', name: who.friend }], machines: { names: ['db-1'] }, accounts: ['beacon'], valid_until: new Date(world.at(-8, '18:00')).toISOString(), enabled: true })
   say('the machines are added')
 
   // where to check from, whom to tell, what to check
@@ -154,7 +152,7 @@ export async function seed(world) {
   await sleep(4000)
   const web = (id, host, path, ms, more = {}) => ({ id, type: 'http', target: `https://${host}.example.com${path}`, interval: 60, retries: 1, retry_interval: 20, severity: 'critical', cert_expiry_days: 14, ms, ...more })
   const list = [
-    web('www', 'www', '/', 84), web('shop', 'shop', '/', 132, { machine: 'web-1' }), web('pay', 'pay', '/healthz', 61), web('api', 'api', '/healthz', 38, { machine: 'api-1' }), web('login', 'login', '/', 47),
+    web('www', 'www', '/', 84), web('shop', 'shop', '/', 34, { machine: 'web-1' }), web('pay', 'pay', '/healthz', 61), web('api', 'api', '/healthz', 38, { machine: 'api-1' }), web('login', 'login', '/', 47),
     web('search', 'search', '/healthz', 165, { machine: 'web-1' }), web('img', 'img', '/', 22, { severity: 'warning' }), web('docs', 'docs', '/', 55, { severity: 'warning' }), web('admin', 'admin', '/', 118, { severity: 'warning' }),
     { id: 'db', type: 'tcp', target: 'db-1.example.com:5432', interval: 60, retries: 1, severity: 'critical', ms: 1.4 }, { id: 'cache', type: 'tcp', target: 'cache-1.example.com:6379', interval: 60, retries: 1, severity: 'critical', ms: 0.9 },
     { id: 'backup', type: 'push', interval: 90000, retries: 0, severity: 'warning', ms: 0 },
@@ -198,7 +196,7 @@ export async function seed(world) {
   // the agents
   const token = {}
   for (const [name, by] of [['claude-code', owner], ['codex', friend]]) {
-    await by.post('/agents', { name, preset: by === owner ? 'operator' : 'oncall', machine_access: 'named', machines: by === owner ? ['web-1', 'web-2', 'api-1', 'ci-1'] : ['web-1', 'web-2'] })
+    await by.post('/agents', { name, preset: by === owner ? 'operator' : 'oncall', machine_access: 'named', machines: by === owner ? ['web-1', 'api-1', 'ci-1'] : ['web-1', 'web-2'] })
     token[name] = (await by.post(`/agents/${name}/tokens`, { expires: '90d' })).secret
   }
   writeFileSync(world.path('tokens.json'), JSON.stringify(token))
@@ -241,17 +239,22 @@ export async function seed(world) {
     }
   }
   const back = async () => { await owner.signIn(); await friend.signIn() }
-  const fails = async (site, day, time) => { // once every location has checked since the clock moved
+  const fails = async (site, day, time, first) => { // once every location has checked since the clock moved
     world.set(world.at(day, time) - 30e3)
     await back()
     await sleep(30000)
-    await world.site(site, 'down')
+    if (first) { // one location sees it before the others do
+      await world.site(site, 'down-' + first)
+      for (let i = 0; (await owner.get('/monitors/' + site)).state.status !== 'degraded'; i++) { if (i > 100) throw new Error(site + ' is not degraded'); await sleep(1000) }
+      await sleep(15000)
+    }
+    await world.site(site, first ? 'down-23' : 'down')
     return await firing(site)
   }
   const later = seconds => world.set(world.now() + seconds * 1000)
 
   await days(11, 9)
-  await fails('shop', 8, '11:05'); say('the shop fails, and the healing rule restarts it')
+  await fails('shop', 8, '11:05', 3); say('the shop fails, and the healing rule restarts it')
   await firing('shop', true)
   await days(7, 5)
 
@@ -275,8 +278,18 @@ export async function seed(world) {
   say('the API is back')
   await days(4, 3)
 
-  await fails('shop', 2, '19:32'); say('the shop fails again')
+  await fails('shop', 2, '19:32', 2); say('the shop fails again')
   await firing('shop', true)
+  // three of them find out why: it has too little memory
+  world.set(world.at(2, '19:41')); await back()
+  await friend.terminal('web-1', 'beacon', ['docker compose -f /srv/shop/compose.yaml ps', "grep -c ' 502 ' /var/log/nginx/access.log"])
+  for (const [time, command] of [['19:46', "journalctl -k -g 'out of memory' -n 2 --no-pager"], ['19:47', 'docker stats --no-stream shop-web-1']]) {
+    world.set(world.at(2, time) + 14e3)
+    await agent(world, token['claude-code'], 'run_command', { machine: 'web-1', command, reason: t.reasonShop })
+    await sleep(2500)
+  }
+  world.set(world.at(2, '19:52'))
+  await owner.terminal('web-1', 'deploy', ["sed -i 's/512m/1g/' /srv/shop/compose.yaml", 'docker compose -f /srv/shop/compose.yaml up -d', 'curl -fsS https://shop.example.com/healthz'])
   await days(2, 2)
 
   // yesterday
@@ -307,7 +320,7 @@ export async function seed(world) {
   world.set(world.at(0, '15:06'))
   const plan = (id, ...o) => o.map(([d, time, minutes, reason, only]) => ({ At: new Date(world.at(d, time)).toISOString(), Minutes: minutes, Reason: reason, Only: only ?? '' }))
   const outages = {
-    www: plan('www', [52, '09:20', 14, 'timeout']), shop: plan('shop', [71, '20:10', 38, 'http_status'], [44, '13:25', 9, 'timeout'], [23, '21:47', 17, 'http_status']), pay: plan('pay', [36, '16:02', 22, 'connect']), api: plan('api', [61, '04:40', 51, 'http_status'], [29, '02:12', 12, 'http_status']),
+    www: plan('www', [52, '09:20', 14, 'timeout']), shop: plan('shop', [23, '21:47', 17, 'http_status']), pay: plan('pay', [36, '16:02', 22, 'connect']), api: plan('api', [61, '04:40', 51, 'http_status'], [29, '02:12', 12, 'http_status']),
     login: [], search: plan('search', [58, '11:00', 26, 'timeout'], [33, '15:20', 41, 'timeout'], [19, '10:31', 18, 'timeout'], [6, '14:05', 23, 'timeout'], [1, '17:42', 12, 'timeout']), img: plan('img', [40, '03:15', 33, 'connect'], [5, '12:00', 900, 'timeout', 'tokyo']), docs: plan('docs', [27, '08:10', 64, 'connect']),
     admin: plan('admin', [47, '18:30', 120, 'http_status'], [14, '09:05', 35, 'timeout']), db: plan('db', [71, '20:08', 11, 'connect']), cache: [], backup: [],
   }

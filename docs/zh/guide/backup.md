@@ -1,0 +1,77 @@
+---
+sourceHash: sha256-00000000
+---
+
+# 备份
+
+## 备份 {#steps}
+
+在 `compose.yaml` 所在的目录运行。
+
+1. 取出密钥文件，只需一次：
+
+   ```bash
+   docker compose cp beacon:/var/lib/beacon/master.key .
+   ```
+
+   把 `master.key` 保存到别处，不要和备份放在一起。没有它，备份打不开。
+
+2. 备份：
+
+   ```bash
+   mkdir -p -m 700 backup && cp compose.yaml backup/
+   docker compose stop beacon
+   docker run --rm --volumes-from beacon -v "$PWD/backup":/backup alpine \
+     tar -czf /backup/beacon-$(date +%F).tgz --exclude=master.key -C /var/lib/beacon .
+   docker compose start beacon
+   ```
+
+3. 把 `backup` 目录和 `.env` 复制到另一台机器。
+
+备份里有账号、设置、监控项、机器、密码库和录像。备份时 Beacon 停几秒，正在进行的登录会断开。
+
+## 恢复 {#restore}
+
+1. 新建目录，放入 `compose.yaml`、`.env`、`master.key` 和备份，把备份改名为 `beacon.tgz`。
+
+   在原来的服务器上恢复时，先删除现有的数据：
+
+   ```bash
+   docker compose down && docker volume rm beacon_beacon-data
+   ```
+
+2. 恢复并启动：
+
+   ```bash
+   docker compose up --no-start
+   docker run --rm --volumes-from beacon -v "$PWD":/backup alpine sh -c '
+     cd /var/lib/beacon && tar -xzf /backup/beacon.tgz &&
+     cp /backup/master.key . && chown -R 65532:65532 .'
+   docker compose up -d
+   ```
+
+## 检查 {#check}
+
+```bash
+docker compose exec beacon beacon storage check
+```
+
+再用原来的账号登录，打开密码库里的一个条目，回放一个会话。都正常，备份就可用。
+
+在另一台机器上试恢复时，如果原来的 Beacon 还在运行，两边都会发告警。检查完就运行 `docker compose down`。
+
+## 监控历史 {#metrics}
+
+可用率和响应时间存在另一个卷里。不备份它，恢复后这两项从头开始。
+
+```bash
+docker compose stop victoriametrics
+docker run --rm -v beacon_victoriametrics-data:/storage -v "$PWD/backup":/backup alpine \
+  tar -czf /backup/metrics-$(date +%F).tgz -C /storage .
+docker compose start victoriametrics
+```
+
+## 接下来 {#next}
+
+- [监控每晚的备份](monitors.md#push)
+- [升级](upgrade.md)

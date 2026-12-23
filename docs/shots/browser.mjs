@@ -52,20 +52,21 @@ const find = (selector, text) => `((all, text) => text === undefined ? all[0]
 
 export class Page {
   constructor(browser, world, session, target) { Object.assign(this, { browser, world, session, target }) }
-  static async open(browser, world, { width = 1180, height = 900, url = 'about:blank' } = {}) {
+  static async open(browser, world, { width = 1180, height = 900, url = 'about:blank', theme = 'light' } = {}) {
     const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' })
     const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true })
     const page = new Page(browser, world, sessionId, targetId)
-    await page.prepare(width, height)
+    await page.prepare(width, height, theme)
     if (url !== 'about:blank') await page.go(url)
     return page
   }
   send(method, params) { return this.browser.send(method, params, this.session) }
-  async prepare(width, height) {
+  async prepare(width, height, theme) {
     await this.send('Page.enable')
-    await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: false })
-    await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
+    await this.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: width < 600 })
+    await this.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }, { name: 'prefers-reduced-motion', value: 'reduce' }] })
     await this.send('Emulation.setTimezoneOverride', { timezoneId: this.world.zone })
+    await this.send('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.setItem('beacon-theme', ${JSON.stringify(theme)}) } catch {}` })
     // the page's clock is the world's
     await this.send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
       const ahead = ${this.world.shift * 1000}, Real = Date

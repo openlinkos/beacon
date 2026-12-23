@@ -31,7 +31,7 @@ Be told when the nightly backup did not run:
 3. Have the job request that address when it succeeds:
 
    ```bash
-   /usr/local/bin/backup.sh && curl -fsS "PUSH_ADDRESS"
+   /usr/local/bin/backup.sh && curl -fsS --retry 5 "PUSH_ADDRESS"
    ```
 
 To report a failure at once, add `?status=down&msg=disk+full` to the address.

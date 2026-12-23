@@ -33,7 +33,7 @@ description: 几个地方一起看着你的服务。出了故障，你、同事�
 <template #wide>
 
 <HomeShot name="monitor" inset alt="监控项的页面：最近几次检测、90 天可用率，以及三个拨测节点测得的响应时间" />
-<HomeShot name="changes" inset over alt="状态变化：只有上海失败时是部分故障，上海和新加坡都失败才是故障" />
+<HomeShot name="changes" inset over alt="状态变化：只有东京失败时是部分故障，东京和法兰克福都失败才是故障" />
 
 </template>
 
@@ -48,7 +48,7 @@ description: 几个地方一起看着你的服务。出了故障，你、同事�
 <template #side>
 
 ```sh
-ssh -p 17002 ops@web-01@beacon.example.com
+ssh -p 17002 ops@web-1@beacon.example.com
 kubectl --context shop get pods
 psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 ```
@@ -71,7 +71,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 
 <template #side>
 
-<HomeShot name="grant" alt="密码库里的一条 API 凭据，正要授权给 ops-agent：使用但看不到，30 天" />
+<HomeShot name="grant" alt="密码库里的一条 API 凭据，正要授权给 claude-code：使用但看不到，30 天" />
 
 </template>
 
@@ -109,7 +109,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 
 <template #wide>
 
-<HomeShot name="timeline" inset alt="web-01 上的命令时间线：同事的、Agent 的（写着原因）和管理员的" />
+<HomeShot name="timeline" inset alt="web-1 上的命令时间线：同事的、Agent 的（写着原因）和管理员的" />
 
 </template>
 

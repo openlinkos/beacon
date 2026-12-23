@@ -126,6 +126,30 @@ $ docker compose ps
 NAME           IMAGE            STATUS       PORTS
 shop-web-1     shop:2.18.1      Up 4 hours   8080/tcp
 shop-cache-1   redis:8-alpine   Up 12 days   6379/tcp
+$ docker compose -f /srv/shop/compose.yaml ps
+~250
+NAME           IMAGE            STATUS         PORTS
+shop-web-1     shop:2.18.0      Up 7 minutes   8080/tcp
+shop-cache-1   redis:8-alpine   Up 10 days     6379/tcp
+$ grep -c ' 502 ' /var/log/nginx/access.log
+~120
+214
+$ journalctl -k -g 'out of memory' -n 2 --no-pager
+~180
+{{ago "6d8h40m" "Jan 02 15:04:05"}} web-1 kernel: Memory cgroup out of memory: Killed process 31877 (node)
+{{ago "13m" "Jan 02 15:04:05"}} web-1 kernel: Memory cgroup out of memory: Killed process 48211 (node)
+$ docker stats --no-stream shop-web-1
+~1100
+NAME         CPU %   MEM USAGE / LIMIT   MEM %    PIDS
+shop-web-1   6.12%   471.3MiB / 512MiB   92.05%   23
+$ sed -i 's/512m/1g/' /srv/shop/compose.yaml
+~60
+$ docker compose -f /srv/shop/compose.yaml up -d
+~300
+\e[34m[+]\e[0m Running 2/2
+~1200
+ \e[32m✔\e[0m Container shop-cache-1  Running        0.0s
+ \e[32m✔\e[0m Container shop-web-1    Started        1.4s
 $ docker compose -f /srv/shop/compose.yaml restart web
 ~400
 \e[34m[+]\e[0m Restarting 1/1
@@ -158,6 +182,7 @@ services:
     image: registry.example.com/shop:2.18.1
     ports: ["8080:8080"]
     env_file: .env
+    mem_limit: 1g
     restart: unless-stopped
   cache:
     image: redis:8-alpine
