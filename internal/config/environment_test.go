@@ -70,7 +70,7 @@ func TestEnvironmentChangedLater(t *testing.T) {
 	if c, _ = m.Current(); len(changed) != 0 || c.PublicURL != "https://status.example.com" {
 		t.Fatalf("the console's address: changed %v, %q", changed, c.PublicURL)
 	}
-	if m, changed = start(Seed{}); len(changed) != 0 {
+	if _, changed = start(Seed{}); len(changed) != 0 {
 		t.Fatalf("no variables: %v", changed)
 	}
 	m, changed = start(server)
@@ -90,7 +90,9 @@ func TestEnvironmentChangedLater(t *testing.T) {
 func TestEnvironmentOfAnOlderInstall(t *testing.T) {
 	start := restarts(t)
 	m, _ := start(Seed{})
-	set(t, m, func(c *Config) { c.PublicURL, c.TrustedProxies = "https://beacon.example.com", []string{"172.30.17.10"} })
+	set(t, m, func(c *Config) {
+		c.PublicURL, c.TrustedProxies = "https://beacon.example.com", []string{"172.30.17.10"}
+	})
 	if _, err := m.store.SwapString(environmentSeen, ""); err != nil {
 		t.Fatal(err)
 	}
