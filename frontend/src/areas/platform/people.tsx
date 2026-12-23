@@ -7,7 +7,7 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
-import { useI18n } from '../../lib/i18n'
+import { msg, useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { fullURL, href, Link, navigate } from '../../lib/router'
 import { roleName, useMe } from '../../lib/session'
@@ -26,11 +26,36 @@ type User = {
   username: string; display_name: string; role: string; created: string; created_by?: string; last_sign_in?: string
   disabled: boolean; two_factor: boolean; agents?: string[]; email?: string; email_verified?: boolean
   version: number
+  vault_items?: number // of one person (GET /users/NAME): how many items their personal vault holds
 }
 type OneTimeLink = { id: string; kind: string; role?: string; note?: string; user?: string; url?: string; created: string; created_by?: string; expires: string; email?: string }
 type Users = { users: User[]; invitations: OneTimeLink[]; reset_links: OneTimeLink[] }
 
 const roles = ['viewer', 'oncall', 'operator', 'owner']
+
+// what each role may do; each may do what the one before it may
+const roleHelp: Record<string, string> = {
+  viewer: msg('Sees alerts, machines, sessions and replays'),
+  oncall: msg('Also handles alerts and uses authorised machines and clusters'),
+  operator: msg('Also manages machines and schedules maintenance'),
+  owner: msg('Everything, with people, agents and settings'),
+}
+
+function RoleField({ id, value, disabled, help, onChange }: { id: string; value: string; disabled?: boolean; help?: string; onChange: (role: string) => void }) {
+  const { t } = useI18n()
+  return (
+    <Field label={t('Role')} help={help}>
+      <div className="choice-list" role="radiogroup" aria-label={t('Role')}>
+        {roles.map(r => (
+          <label key={r} className="choice">
+            <input type="radio" name={id} checked={value === r} disabled={disabled} onChange={() => onChange(r)} />
+            <span className="choice-text"><span>{roleName(t, r)}</span><small className="field-help">{t(roleHelp[r])}</small></span>
+          </label>
+        ))}
+      </div>
+    </Field>
+  )
+}
 
 function problem(err: unknown, t: (s: string, v?: Record<string, string>) => string): string {
   if (err instanceof ApiError) {
@@ -175,11 +200,7 @@ function InviteDialog({ onClose, onMade }: { onClose: () => void; onMade: () => 
       )}>
       <form id="invite-form" className="admin-form" onSubmit={e => void invite(e)}>
         {error && <p className="operation-error" role="alert">{error}</p>}
-        <Field label={t('Role')} htmlFor="invite-role">
-          <select id="invite-role" value={role} onChange={e => setRole(e.target.value)}>
-            {roles.map(r => <option key={r} value={r}>{roleName(t, r)}</option>)}
-          </select>
-        </Field>
+        <RoleField id="invite-role" value={role} onChange={setRole} />
         <Field label={t('Note')} htmlFor="invite-note">
           <input id="invite-note" value={note} onChange={e => setNote(e.target.value)} maxLength={200} />
         </Field>
@@ -217,12 +238,19 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
   const own = agents.data?.agents.filter(a => a.owner === user.username)
   const memberOf = groups.data?.groups.filter(g => g.members.includes(user.username)) ?? []
 
+  // changed reads again what a role, or being disabled, changes: the person, what they may use, where they are signed in
+  function changed() {
+    onChanged()
+    void access.reload()
+    void sessions.reload()
+  }
+
   // act does something to the person and says it was done, or what is wrong
   async function act(does: () => Promise<unknown>, done: string) {
     try {
       await does()
       toast(done)
-      onChanged()
+      changed()
     } catch (err) {
       toast(problem(err, t), 'danger')
     }
@@ -234,6 +262,24 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
       consequence: t('Every console session of theirs ends. They can sign in again.'),
       confirmLabel: t('Sign out everywhere'),
       run: async () => { const out = await api.del<{ ended: number }>(path + '/sessions'); toast(t('{count} sessions ended', { count: out.ended })); await sessions.reload() },
+    })
+  }
+
+  // remove asks with how many items their vault holds: those go for good with the account
+  async function remove() {
+    let items: number | undefined
+    try {
+      items = (await api.get<User>(path)).vault_items
+    } catch (err) {
+      return toast(problem(err, t), 'danger')
+    }
+    confirm({
+      title: t('Remove {name}?', { name: user.username }),
+      consequence: !items ? t('Deletes their account, agents and personal vault for good.')
+        : items === 1 ? t('Deletes their account, their agents and the one item in their personal vault for good.')
+          : t('Deletes their account, their agents and the {count} items in their personal vault for good.', { count: items }),
+      confirmLabel: t('Remove person'),
+      run: async () => { await api.del(path); toast(t('{name} removed', { name: user.username })); onClose(); onChanged() },
     })
   }
 
@@ -267,12 +313,7 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
           run: () => act(() => api.patch(path, { disabled: true }), t('{name} disabled', { name: user.username })),
         }),
     }, {
-      label: t('Remove'), icon: 'trash', danger: true, onSelect: () => confirm({
-        title: t('Remove {name}?', { name: user.username }),
-        consequence: t('Removes their account and agents for good. What they did stays on record.'),
-        confirmLabel: t('Remove person'),
-        run: async () => { await api.del(path); toast(t('{name} removed', { name: user.username })); onClose(); onChanged() },
-      }),
+      label: t('Remove'), icon: 'trash', danger: true, onSelect: () => void remove(),
     }] : []),
   ]
 
@@ -319,7 +360,7 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
           { key: 'sign-ins', label: t('Sign-ins'), render: () => <SignInTable username={user.username} /> },
         ]}
       />
-      {editing && <EditPerson user={user} self={self} onClose={closeEditing} onSaved={() => { closeEditing(); onChanged() }} />}
+      {editing && <EditPerson user={user} self={self} onClose={closeEditing} onSaved={() => { closeEditing(); changed() }} />}
       {reset && <LinkDialog title={t('Password reset link')} link={reset} onClose={() => setReset(null)} />}
       {confirmDialog}
     </>
@@ -361,11 +402,7 @@ function EditPerson({ user, self, onClose, onSaved }: { user: User; self: boolea
       )}>
       <form id="person-form" className="admin-form" onSubmit={e => void save(e)}>
         <FormProblem draft={draft} labels={{ role: [t('Role'), r => roleName(t, r)], email: t('Email address') }} error={error} />
-        <Field label={t('Role')} htmlFor="person-role" help={self ? t('Another owner changes your role.') : undefined}>
-          <select id="person-role" value={role} disabled={self} onChange={e => set({ role: e.target.value })}>
-            {roles.map(r => <option key={r} value={r}>{roleName(t, r)}</option>)}
-          </select>
-        </Field>
+        <RoleField id="person-role" value={role} disabled={self} help={self ? t('Another owner changes your role.') : undefined} onChange={r => set({ role: r })} />
         <Field label={t('Email address')} help={t('Empty removes it.')} htmlFor="person-email">
           <input id="person-email" type="email" value={email} onChange={e => set({ email: e.target.value })} maxLength={254} autoComplete="off" />
         </Field>

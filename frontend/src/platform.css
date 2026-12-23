@@ -52,6 +52,7 @@
 .settings-group-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .settings-group-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .settings-group-body > :is(.button, .operation-error) { align-self: flex-start; }
+.setting-link { justify-self: start; padding: 6px 0; font-size: 13px; line-height: 20px; }
 .setting-line { margin: 0; padding: 6px 0; font-size: 13px; line-height: 20px; color: var(--muted); }
 .settings-group .data-table { margin: 0 -12px; }
 .settings-group .data-grid thead :is(tr, th) { background: none; }

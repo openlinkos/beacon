@@ -179,6 +179,7 @@ func fromGroup(id, name, set string, g targets.Group, target string, l Legacy) (
 			}
 		}
 	}
+	certDays, domainDays := DefaultCertDays, DefaultDomainDays
 	switch mod.Prober {
 	case "http":
 		m.Type = TypeHTTP
@@ -212,7 +213,7 @@ func fromGroup(id, name, set string, g targets.Group, target string, l Legacy) (
 		fifthFromModule(h, s)
 		m.HTTP = s
 		if strings.HasPrefix(target, "https://") {
-			m.CertExpiryDays = 14
+			m.CertExpiryDays = &certDays
 		}
 	case "tcp":
 		m.Type = TypeTCP
@@ -223,7 +224,7 @@ func fromGroup(id, name, set string, g targets.Group, target string, l Legacy) (
 		}
 		m.TCP = t
 		if t.TLS {
-			m.CertExpiryDays = 14
+			m.CertExpiryDays = &certDays
 		}
 	case "icmp":
 		m.Type = TypePing
@@ -240,19 +241,19 @@ func fromGroup(id, name, set string, g targets.Group, target string, l Legacy) (
 		if m.Registry.Reference == "latest" {
 			m.Registry.Reference = ""
 		}
-		m.CertExpiryDays = 14
+		m.CertExpiryDays = &certDays
 	case "git":
 		m.Type = TypeGit
 		ipVersion(mod.Git.IPConfig)
 		m.Git = &Git{Username: mod.Git.Username, PasswordFile: mod.Git.PasswordFile}
-		m.CertExpiryDays = 14
+		m.CertExpiryDays = &certDays
 	case "rdap":
 		m.Type = TypeRDAP
 		ipVersion(mod.RDAP.IPConfig)
 		if mod.RDAP.Server != "" && mod.RDAP.Server != "https://rdap.org" {
 			m.RDAP = &RDAP{Server: mod.RDAP.Server}
 		}
-		m.CertExpiryDays = 30
+		m.CertExpiryDays = &domainDays
 		m.Interval, m.Timeout, m.Retries = 3600, 30, 2
 	}
 	m.Normalize()

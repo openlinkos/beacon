@@ -10,12 +10,13 @@ import { msg, useI18n } from '../../lib/i18n'
 import { href, Link, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { EmptyState, PageHeader, SkeletonRows, Who } from '../../ui'
+import { checkName } from '../access/machines'
 import { isOwnAlert } from '../monitoring/alerts'
 import type { Alert } from '../monitoring/alerts'
 import { reasonText } from '../monitoring/shared'
 import type { MonitorList } from '../monitoring/shared'
 import { Activity } from './activity'
-import type { Figure, Kind } from './activity'
+import type { Figure, Kind, Query } from './activity'
 import { FirstSteps } from './first-steps'
 
 // readinessWords are the reasons Beacon gives when alerts may not reach people (bridge.Ready), so that
@@ -32,6 +33,9 @@ const readinessWords = [
 ]
 
 const ranges = [[1, msg('24 hours')], [7, msg('7 days')], [30, msg('30 days')]] as const
+// inRange is the overview's range as a list of records has it, so that a number leads to what it counts.
+const inRange: Record<number, Query> = { 1: { range: '24h' }, 7: {}, 30: { range: '30d' } }
+const listOf = (path: string, own: Query = {}) => (time: Query) => { const q = new URLSearchParams({ ...own, ...time }).toString(); return path + (q && '?' + q) }
 const listed = 8 // how many rows a list has before the rest is asked for
 
 type Figures = { uptime?: Figure; outages?: Figure; sessions?: Figure; commands?: Figure; transfers?: Figure; jobs?: Figure; sign_in_failures?: Figure }
@@ -80,10 +84,10 @@ export function OverviewPage() {
 
   const f = data.figures
   const kinds = ([
-    ['sessions', t('Sessions'), f.sessions, '/sessions', t('View sessions')],
-    ['commands', t('Commands'), f.commands, '/commands', t('View commands')],
-    ['transfers', t('File transfers'), f.transfers, '/file-transfers', t('View file transfers')],
-    ['jobs', t('Jobs'), f.jobs, '/jobs', t('View execution history')],
+    ['sessions', t('Sessions'), f.sessions, listOf('/sessions', { state: 'ended' }), t('View sessions')],
+    ['commands', t('Commands'), f.commands, listOf('/commands'), t('View commands')],
+    ['transfers', t('File transfers'), f.transfers, listOf('/file-transfers'), t('View file transfers')],
+    ['jobs', t('Jobs'), f.jobs, listOf('/jobs'), t('View execution history')],
   ] as const).flatMap(([key, label, figure, to, more]): Kind[] => (figure ? [{ key, label, figure, to, more }] : []))
   // who can reach no machine and has been on none is shown nothing of the bastion, rather than noughts
   const bastion = kinds.length > 0 && (!!data.machines?.total || kinds.some(k => k.figure.value))
@@ -101,9 +105,9 @@ export function OverviewPage() {
       {bastion ? (
         <div className="ov-main">
           <div>
-            <Activity kinds={kinds} from={Date.parse(data.from)} to={Date.parse(data.to)} bucket={data.bucket_seconds * 1000} />
+            <Activity kinds={kinds} time={inRange[days]} from={Date.parse(data.from)} to={Date.parse(data.to)} bucket={data.bucket_seconds * 1000} />
             <div className="ov-pair">
-              <Ranking title={t('Most active users')} rows={(data.people?.top ?? []).map(p => ({ ...p, key: p.name, to: '/sessions?state=ended&actor=' + encodeURIComponent(p.name), label: <Who name={p.name} kind={p.kind} /> }))} />
+              <Ranking title={t('Most active users')} rows={(data.people?.top ?? []).map(p => ({ ...p, key: p.name, to: listOf('/sessions', { state: 'ended', actor: p.name })(inRange[days]), label: <Who name={p.name} kind={p.kind} /> }))} />
               <Ranking title={t('Most used machines')} rows={(data.machines?.top ?? []).map(m => ({ ...m, key: m.name, to: '/machines/' + encodeURIComponent(m.name), label: <b>{m.name}</b> }))} />
             </div>
           </div>
@@ -113,7 +117,7 @@ export function OverviewPage() {
           </aside>
         </div>
       ) : handle}
-      <Strip figures={f} />
+      <Strip figures={f} time={inRange[days]} />
     </div>
   )
 }
@@ -152,7 +156,7 @@ function ToHandle({ down, alerts, rows, vault }: { down: MonitorList['monitors']
     if (a.kind === 'certificate') return left < 0 ? t('Certificate expired') : t('Certificate expires in {count} days', { count: left })
     if (a.kind === 'domain') return left < 0 ? t('Domain expired') : t('Domain expires in {count} days', { count: left })
     if (a.kind === 'token') return left < 0 ? t('Token expired') : t('Token expires in {count} days', { count: left })
-    if (a.kind === 'machine') return a.status === 'host_key_mismatch' ? t('Host key changed') : t('Cannot connect')
+    if (a.kind === 'machine') return checkName(t, a.status ?? '')
     if (a.kind === 'job') return a.status === 'refused' ? t('Cannot run') : t('Job failed')
     if (a.kind === 'rule') return a.status === 'failing' ? t('Runs keep failing') : t('Cannot run')
     if (a.kind === 'location') return a.status === 'expired' ? t('Machine expired') : t('Probe offline')
@@ -164,7 +168,7 @@ function ToHandle({ down, alerts, rows, vault }: { down: MonitorList['monitors']
   const lines: { key: string; to: string; icon: string; name: string; text: string; tone?: 'danger' | 'warning'; at?: string }[] = [
     ...down.map(m => {
       const alert = alerts.find(a => isOwnAlert(a) && a.service === m.id)
-      return { key: 'm' + m.id, to: alert ? '/alerts/' + encodeURIComponent(alert.id) : '/monitors/' + encodeURIComponent(m.id), icon: 'activity', name: m.name, text: reasonText(t, m.state.reason) || t('Down'), tone: 'danger' as const, at: m.state.since && lasting(m.state.since) }
+      return { key: 'm' + m.id, to: alert ? '/alerts/' + encodeURIComponent(alert.id) : '/monitors/' + encodeURIComponent(m.id), icon: 'activity', name: m.name, text: reasonText(t, m.state.reason, m.state) || t('Down'), tone: 'danger' as const, at: m.state.since && lasting(m.state.since) }
     }),
     // (Beacon's own alert is its monitor's, and stays open a moment after the monitor is up again)
     ...alerts.filter(a => !isOwnAlert(a)).map(a => ({ key: 'a' + a.id, to: '/alerts/' + encodeURIComponent(a.id), icon: 'triangle-alert', name: a.title, text: t('Alerting'), tone: 'danger' as const, at: lasting(a.starts_at) })),
@@ -241,13 +245,13 @@ function Ranking({ title, rows }: { title: string; rows: (Use & { key: string; t
 }
 
 // Strip is monitoring and the sign-ins in a line of numbers at the end.
-function Strip({ figures: f }: { figures: Figures }) {
+function Strip({ figures: f, time }: { figures: Figures; time: Query }) {
   const { t, format } = useI18n()
   const count = (n: number) => format.number(Math.round(n))
   const cells = [
     { key: 'uptime', label: t('Uptime'), figure: f.uptime, to: '/monitors', text: (n: number) => format.number(n, { maximumFractionDigits: 2 }), unit: '%', better: 1 },
     { key: 'outages', label: t('Outages'), figure: f.outages, to: '/alerts', text: count, unit: '', better: -1 },
-    { key: 'failures', label: t('Failed sign-ins'), figure: f.sign_in_failures, to: '/sign-ins', text: count, unit: '', better: -1 },
+    { key: 'failures', label: t('Failed sign-ins'), figure: f.sign_in_failures, to: listOf('/sign-ins')(time), text: count, unit: '', better: -1 },
   ].filter(c => c.figure && c.figure.value !== null)
   if (!cells.length) return null
   return (

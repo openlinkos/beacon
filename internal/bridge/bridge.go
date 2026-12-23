@@ -99,8 +99,9 @@ type Deps struct {
 	ProbeNow *probenow.Board
 	// Pages builds the signed links to the pages people open from the chat (pages.go); nil: no links.
 	Pages *link.Pages
-	// ShellCommands reads, from a finished session's transcript, the commands run at an interactive
-	// shell's prompt with their exit statuses; nil without the SSH channel.
+	// ShellCommands reads the commands run at an interactive shell's prompt with their exit statuses, from
+	// the session's transcript, or as they were recorded so far when it is still open; nil without the SSH
+	// channel.
 	ShellCommands func(sessionID string) []ShellCommand
 	// MonitorEvents are the monitors' changes of state between from and to, for the timeline; nil
 	// without monitors.

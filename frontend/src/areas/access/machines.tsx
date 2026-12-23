@@ -22,6 +22,7 @@ import { Card, DataTable, Dialog, EmptyState, Field, Fold, FormProblem, Heartbea
 import type { Beat, Column, Labels, MenuItem, TreeNode } from '../../ui'
 import { ConnectWithClient } from './connect'
 import { ImportMachines } from './import'
+import { barredBy } from './reach'
 import { CommandTable } from './records'
 import { SessionPage, SessionTable } from './sessions'
 import { SessionTabs } from './terminal'
@@ -103,7 +104,7 @@ const failing = (c?: ConnectivityCheck) => !!c && c.status !== 'ready'
 
 // checkName is an outcome of Check SSH in a word or two: Ready, where it stopped, or Failed for one this
 // console does not know yet.
-function checkName(t: (text: string) => string, status: string): string {
+export function checkName(t: (text: string) => string, status: string): string {
   if (status === 'ready') return t('Ready')
   return checkNames[status] ? t(checkNames[status]) : t('Failed')
 }
@@ -169,6 +170,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
   const person = me.kind === 'person'
   // The terminals: which are open, the one shown, and the way back to the list as it was filtered.
   const mayConnect = person && ssh
+  const barred = barredBy(me)
   const { open, active, waiting } = useTerminals()
   const shell = terminals ? open.find(x => x.id === active) : undefined
   const wanted = useQueryParam('machine')
@@ -434,7 +436,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
       <div className="page-stack">
       <PageHeader
         title={t('Machines')}
-        meta={tree ? undefined : group === FAV ? t('Favourites') : current?.path}
+        meta={[!tree && (group === FAV ? t('Favourites') : current?.path), barred && (barred === 'role' ? t('Your role cannot connect') : t('No access rule lets you connect'))].filter(Boolean).join(' · ') || undefined}
         actions={writer && (
           <>
             <button type="button" className="button primary" aria-expanded={form === 'add'} onClick={() => toggleForm('add')}>
@@ -891,6 +893,7 @@ function MachinePage({ name, groups, paths, machines, onClose, onChanged }: {
     })
   }
   const shell = me.kind === 'person' && ssh ? m?.access[0] : undefined // the account Connect uses
+  const barred = m && me.kind === 'person' && !shell && (barredBy(me) === 'role' ? t('Your role cannot connect') : t('No access rule lets you connect')) // why Connect is missing
   const telnet = isTelnet(m)
   const script = writer ? detail.data?.connector?.script ?? detail.data?.setup : undefined
   const ready = m?.connectivity?.status === 'ready'
@@ -954,6 +957,7 @@ function MachinePage({ name, groups, paths, machines, onClose, onChanged }: {
         {shell && <button type="button" className="button" aria-expanded={form === 'token'} onClick={() => toggleForm('token')}><Icon name="key-round" size="xs" /><span>{t('Get connection token')}</span></button>}
         {writer && <button type="button" className="button" aria-expanded={form === 'edit'} onClick={() => toggleForm('edit')}><Icon name="edit" size="xs" /><span>{t('Edit')}</span></button>}
         {shell && <button type="button" className="button primary" onClick={() => openTerminal(name, shell.account)}><Icon name="terminal" size="xs" /><span>{t('Connect')}</span></button>}
+        {barred && <span className="muted-text">{barred}</span>}
       </>}
       tabs={m && [
         { key: 'basic', label: t('Basic'), render: () => basic },

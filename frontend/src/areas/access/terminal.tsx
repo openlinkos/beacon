@@ -18,7 +18,7 @@ import { useI18n } from '../../lib/i18n'
 import { href, Link, setQuery, useLocation, useQueryParam, workspacePath } from '../../lib/router'
 import { closeTerminal, openTerminal, setTerminals, showTerminal, takeRequests, terminalScreen, useTerminals } from '../../lib/stage'
 import type { OpenTerminal } from '../../lib/stage'
-import { useMe } from '../../lib/session'
+import { useCan, useMe } from '../../lib/session'
 import { defaultFontSize, fontSizes, terminalFonts, terminalThemes, useTerminalPrefs } from '../../lib/terminal-prefs'
 import type { TerminalFont, TerminalPrefs, TerminalTheme } from '../../lib/terminal-prefs'
 import { Dialog, Field, Menu, Terminal, toast, useAsk, useConfirm, useOpen } from '../../ui'
@@ -38,6 +38,9 @@ const connecting: TerminalEvent = { status: 'connecting' }
 
 // over is a session that ended or never began.
 const over = (x: OpenTerminal) => x.event.status === 'closed' || x.event.status === 'error'
+
+// unready are the refusals of a machine that is not set up yet, or no longer: its Setup tab has what to run on it.
+const unready = new Set(['machine.auth_refused', 'machine.disconnected'])
 
 // ended takes a session a person ended (session.terminated) as closed rather than failed: nothing went
 // wrong, and the banner still says who ended it.
@@ -154,6 +157,7 @@ type Tool = 'files' | 'token' | 'appearance'
 export function TerminalWorkspace() {
   const { t } = useI18n()
   const me = useMe()
+  const keeper = useCan('machines:write')
   const list = useResource<MachineList>('/machines', { interval: 60_000 })
   const showing = workspacePath(new URL(useLocation()).pathname) === '/terminal'
   const wantMachine = useQueryParam('machine')
@@ -365,6 +369,7 @@ export function TerminalWorkspace() {
           <Icon name="circle-alert" size="xs" />
           <span>{current.event.error.text}</span>
           {current.event.error.code && <code className="mono-text">{current.event.error.code}</code>}
+          {keeper && unready.has(current.event.error.code ?? '') && <Link className="button btn-sm" href={href('/machines/' + enc(current.machine) + '?tab=setup')} onClick={leaveFull}><span>{t('Set up machine')}</span></Link>}
         </div>
       )}
       {current?.event.status === 'closed' && (

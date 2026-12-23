@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f24611d2
+sourceHash: sha256-2ecbcfe1
 ---
 
 # 通知渠道类型
@@ -10,7 +10,7 @@ sourceHash: sha256-f24611d2
 
 | 类型 | 需要什么 |
 | --- | --- |
-| `webhook` | 一个 URL 和签名密钥：发送签名的 JSON，格式见[通过 Webhook 接收告警](../integrations/notification-webhook.md)，`version` 为 2，并带 `title`、`text` 以及告警的 `monitor`、`service` 和 `reason` |
+| `webhook` | 一个 URL 和签名密钥：发送签名的 JSON，格式见[通过 Webhook 接收告警](../integrations/notification-webhook.md)，`version` 为 2，并带 `title`、`text` 以及告警的 `monitor`、`service`、`reason`、`seen` 和 `expected`（[失败原因](monitors.md#reasons)） |
 | `slack` | 传入 Webhook 的 URL；开启聊天内操作时，改为机器人令牌、频道 ID 和应用级令牌（[在聊天里处理告警](../guide/monitoring.md#chat-actions)） |
 | `discord`、`teams`、`google_chat`、`rocket_chat`、`flock`、`wecom` | 传入 Webhook 的 URL |
 | `stackfield` | 房间的 Chat Message Webhook 的 URL |

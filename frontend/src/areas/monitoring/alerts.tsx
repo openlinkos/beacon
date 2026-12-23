@@ -6,7 +6,7 @@
 // healing rules' runs, who was notified). What each location sees is on its monitor's page. The silences that cover
 // no alert now are under the silenced ones (silences.tsx). REST: /alerts, /alerts/{id}, /alerts/bulk, /silences,
 // /probe-now, /audit.
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, refresh, useResource } from '../../lib/api'
@@ -19,10 +19,11 @@ import type { Column, MenuItem } from '../../ui'
 import { ExportBundle, TimelineView } from '../platform/timeline'
 import { HealingRuns, jobEventText, RunJob } from './alert-job'
 import type { HealingCall } from './alert-job'
+import type { Checked } from './checked'
 import { NotifyRecords } from './alert-notices'
 import { ExpiryModal } from './expiry'
-import { locationName, reasonText, RowName, Screenshots, SeverityPill, severityWords, useLocations } from './shared'
-import type { MonitorItem, MonitorList, Screenshot } from './shared'
+import { afterDoubleClick, locationName, reasonText, RowName, Screenshots, SeverityPill, severityWords, useCheckedToast, useLocations } from './shared'
+import type { Facts, MonitorItem, MonitorList, Screenshot } from './shared'
 import { Silences, useStandingSilences } from './silences'
 import type { Silence } from './silences'
 
@@ -199,8 +200,16 @@ export function AlertsPage({ query, selected, episode, silence }: {
   const canWrite = useCan('alerts:write')
   const [silencing, setSilencing] = useState<{ alerts: Alert[]; done: () => void }>()
   const list = useResource<AlertList>('/alerts', { interval: 15_000, query: { state: view === 'resolved' ? 'firing' : view, severity, limit: 500 } })
-  const past = useResource<AlertList>('/alerts', { interval: 60_000, query: { state: 'resolved', limit: 200 } })
+  const past = useResource<AlertList>('/alerts', { interval: 15_000, query: { state: 'resolved', limit: 200 } })
   const counts = list.data?.counts
+  // an alert that left the firing ones is among those that are over at once
+  const { reload: rereadPast } = past
+  const fires = counts && [counts.firing, ...(list.data?.alerts ?? []).map(a => a.id)].join()
+  const seen = useRef(fires)
+  useEffect(() => {
+    if (seen.current !== undefined && fires !== undefined && seen.current !== fires) void rereadPast()
+    seen.current = fires ?? seen.current
+  }, [fires, rereadPast])
   const history = past.data?.history
   const standing = useStandingSilences(view === 'silenced', (list.data?.alerts ?? []).flatMap(a => a.silence?.id ?? []), silence)
   const open = (id: string, episode?: string) => navigate(href(alertPath(id, episode)) + location.search)
@@ -425,7 +434,9 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const [dating, toggleDating, closeDating] = useOpen()
   const [running, toggleRunning, closeRunning] = useOpen()
   const [takingOver, setTakingOver] = useState(false)
+  const [acked, setAcked] = useState(false) // on this page, just now: the button's place is kept
   const { locations } = useLocations()
+  const say = useCheckedToast()
   const [busy, setBusy] = useState(false)
   const [confirm, confirmDialog] = useConfirm()
   // The alert's monitor, when a monitor raised it. No probe checks a group or a push monitor: it offers no
@@ -480,18 +491,18 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
     })
   }
 
-  async function act(fn: () => Promise<unknown>, done: string): Promise<boolean> {
+  async function act(fn: () => Promise<unknown>, done?: string): Promise<boolean> {
     setBusy(true)
     try {
       await fn()
-      toast(done)
+      if (done) toast(done)
       await reread()
       return true
     } catch (err) {
       toast(err instanceof ApiError && err.code === 'incident.changed' ? t('The alert changed meanwhile. Read it again.') : errorText(err), 'danger')
       return false
     } finally {
-      setBusy(false)
+      afterDoubleClick(() => setBusy(false))
     }
   }
 
@@ -520,11 +531,12 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   // made (ok: it passed): an upside-down monitor counts a passing one as down.
   const upside = !!mon.data?.upside_down
   const failing = evidence.probes.results.filter(r => r.ok === upside && !r.stale)
+  const facts = (r: ProbeResult): Facts => (mon.data?.state.reason === r.reason ? mon.data?.state : undefined) ?? (r.http_status ? { seen: String(r.http_status) } : {})
   const why = !firing ? [] : (failing.length
-    ? [reasonText(t, upside ? 'upside_down' : failing[0].reason), t('from {locations}', { locations: failing.map(r => locationName(locations, r.location)).join(t(', ')) })]
-    : kind !== 'group' ? [reasonText(t, mon.data?.state.reason)] // a push monitor's, or an upside-down one's
+    ? [reasonText(t, upside ? 'upside_down' : failing[0].reason, facts(failing[0])), t('from {locations}', { locations: failing.map(r => locationName(locations, r.location)).join(t(', ')) })]
+    : kind !== 'group' ? [reasonText(t, mon.data?.state.reason, mon.data?.state)] // a push monitor's, or an upside-down one's
       : [(members.data?.monitors ?? []).filter(m => m.state.status === 'down' || m.state.status === 'degraded')
-        .map(m => (m.state.reason ? t('{monitor}: {reason}', { monitor: m.name, reason: reasonText(t, m.state.reason) }) : m.name)).join(' · ')]).filter(Boolean)
+        .map(m => (m.state.reason ? t('{monitor}: {reason}', { monitor: m.name, reason: reasonText(t, m.state.reason, m.state) }) : m.name)).join(' · ')]).filter(Boolean)
   const probed = !mon.loading && (mon.data ? kind !== 'group' && kind !== 'push' && !mon.data.paused : evidence.probes.results.length > 0)
   const failures = (evidence.screenshots ?? []).filter(s => s.kind === 'failure')
   const canDate = mayDate && a.labels.alertname === 'ResourceExpiring' && !!a.service // the service of its alerts is the resource
@@ -607,7 +619,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
       meta={isOwnAlert(a) ? undefined : a.description}
       actions={firing && (canWrite || canRun || canDate) && <>
         {canWrite && probed && (
-          <button type="button" className="button" disabled={busy} onClick={() => void act(() => api.post('/probe-now', { alert_id: a.id, ...(a.episode ? { expected_episode: a.episode } : {}), wait: 45 }), t('Every location checked again'))}>
+          <button type="button" className="button" disabled={busy} onClick={() => void act(async () => say(await api.post<Checked>('/probe-now', { alert_id: a.id, ...(a.episode ? { expected_episode: a.episode } : {}), wait: 45 }), upside))}>
             <Icon name="refresh-cw" size="xs" /><span>{t('Check again')}</span>
           </button>
         )}
@@ -627,10 +639,11 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
           </button>
         )}
         {canWrite && !a.ack && (
-          <button type="button" className="button primary" disabled={busy} onClick={() => void act(() => api.post(path + '/ack', {}), t('Acknowledged'))}>
+          <button type="button" className="button primary" disabled={busy} onClick={() => void act(async () => { await api.post(path + '/ack', {}); setAcked(true) }, t('Acknowledged'))}>
             <Icon name="check" size="xs" /><span>{t('Acknowledge')}</span>
           </button>
         )}
+        {canWrite && a.ack && acked && !canTakeOver && <button type="button" className="button" disabled><Icon name="check" size="xs" /><span>{t('Acknowledged')}</span></button>}
         {canTakeOver && (
           <button type="button" className="button primary" disabled={busy} onClick={() => setTakingOver(true)}>
             <Icon name="user" size="xs" /><span>{t('Take over alert')}</span>
@@ -718,7 +731,7 @@ function ProbeResults({ results }: { results: ProbeResult[] }) {
               <tr key={i}>
                 <td><strong>{locationName(locations, r.location)}</strong>{r.service && <small className="muted-text"> {r.service}</small>}</td>
                 <td><span className={'pill-status ' + (r.ok ? 'success' : r.stale ? 'neutral' : 'danger')}>{r.ok ? t('Passing') : r.stale ? t('No recent result') : t('Failing')}</span></td>
-                <td data-label={r.ok || !r.reason ? t('Why') : undefined}>{r.ok ? '–' : <>{reasonText(t, r.reason) || '–'}{r.http_status ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</>}</td>
+                <td data-label={r.ok || !r.reason ? t('Why') : undefined}>{r.ok ? '–' : <>{reasonText(t, r.reason, r.http_status ? { seen: String(r.http_status) } : undefined) || '–'}{r.http_status && r.reason !== 'http_status' ? <small className="muted-text"> HTTP {r.http_status}</small> : null}</>}</td>
                 <td className="nowrap" data-label={t('Failing since')}>{r.failing_since ? format.dateTime(r.failing_since) : '–'}</td>
                 <td className="nowrap" data-end="" data-label={t('Response')}>{r.duration_seconds !== undefined ? format.number(Math.round(r.duration_seconds * 1000)) + ' ms' : '–'}</td>
               </tr>
@@ -769,6 +782,7 @@ function AlertTimeline({ alert: a }: { alert: Alert }) {
   const { t } = useI18n()
   const [only, setOnly] = useState(false)
   const notes = a.notes?.length ?? 0
+  const live = !a.resolved_at || Date.now() - Date.parse(a.resolved_at) < 3600_000 // whoever repaired it may still be on the machine
   return (
     <Card title={t('Timeline')} actions={<>
       {notes > 0 && (
@@ -780,7 +794,7 @@ function AlertTimeline({ alert: a }: { alert: Alert }) {
       <Link className="button" href={href(around(a.starts_at, a.resolved_at))}>{t('Full timeline')}</Link>
       <ExportBundle query={{ alert: a.id }} />
     </>}>
-      <TimelineView key={[a.status, a.ack_version, a.silence?.id, notes].join()} query={{ alert: a.id, kinds: only && notes ? 'note' : undefined }} onRun={run => navigate(href('/timeline?run=' + encodeURIComponent(run)))} />
+      <TimelineView key={[a.status, a.ack_version, a.silence?.id, notes].join()} every={live ? 15_000 : undefined} query={{ alert: a.id, kinds: only && notes ? 'note' : undefined }} onRun={run => navigate(href('/timeline?run=' + encodeURIComponent(run)))} />
     </Card>
   )
 }

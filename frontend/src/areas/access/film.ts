@@ -36,3 +36,9 @@ export function filmClock(cast: string, limit: number): FilmClock {
     toSession: t => { const i = before(film, t); return session[i] + Math.max(0, t - film[i]) },
   }
 }
+
+// momentOf is the second of the session an address names (#t=SECONDS), at which its film starts; null when it names none.
+export function momentOf(hash: string): number | null {
+  const at = /^#t=(\d+(?:\.\d+)?)$/.exec(hash)?.[1]
+  return at === undefined ? null : Number(at)
+}

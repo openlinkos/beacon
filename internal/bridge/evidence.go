@@ -382,6 +382,10 @@ func (b *Bridge) readEvidence(ctx context.Context, l i18n.Lang, id, before strin
 func (b *Bridge) evidence(ctx context.Context, l i18n.Lang, g *store.Group, w Window, access *store.SessionAccess, reaches func(machine string) bool) Evidence {
 	machines := b.machines(g)
 	done := b.done(g, w, machines, access)
+	named := b.namedMachines(g)
+	done.Machines = slices.DeleteFunc(slices.Clone(machines), func(m string) bool { // a monitor's machine is told to whoever reaches it
+		return !slices.Contains(named, m) && (reaches == nil || !reaches(m))
+	})
 	if access == nil || access.Details() {
 		b.withCommands(done.Sessions)
 	}
@@ -720,8 +724,25 @@ func (b *Bridge) related(l i18n.Lang, g *store.Group, reaches func(machine strin
 	return out[:min(len(out), maxRelated)]
 }
 
-// machines are the machines g's labels name, and those the catalogue names for its heartbeats.
+// machines are where the work on g was done: the machines its alerts name, and those its monitors are on.
 func (b *Bridge) machines(g *store.Group) []string {
+	out := b.namedMachines(g)
+	for _, a := range g.Alerts { // those that ended too: what was done about them stays theirs
+		if m := b.machineOf(g, a); m.reason == "" {
+			out = append(out, m.name)
+		}
+	}
+	for _, l := range g.MonitorMachines { // where its monitor was when it opened, wherever the monitor is now
+		if m, ok := b.d.Store.Machine(l.Name); ok && m.Registration() == l.Registration {
+			out = append(out, l.Name)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// namedMachines are the machines g's labels name, and those the catalogue names for its heartbeats.
+func (b *Bridge) namedMachines(g *store.Group) []string {
 	out := []string{}
 	for _, l := range machineLabels {
 		for _, v := range labelValues(g, l) {
@@ -836,9 +857,9 @@ func keepSessions(rs []store.SessionRecord, start time.Time, machines []string) 
 	return out
 }
 
-// withCommands adds to the shell sessions listed the commands their transcripts say were run at the
-// prompt, with their exit statuses: the last maxShellCommands of each, for at most maxShells sessions,
-// those before the alert first, then the latest.
+// withCommands adds to the shell sessions listed the commands run at the prompt, with their exit statuses,
+// from their transcripts, or as recorded so far in one still open: the last maxShellCommands of each, for
+// at most maxShells sessions, those before the alert first, then the latest.
 func (b *Bridge) withCommands(ss []SessionView) {
 	if b.d.ShellCommands == nil {
 		return
@@ -857,17 +878,37 @@ func (b *Bridge) withCommands(ss []SessionView) {
 	n := 0
 	for _, i := range order {
 		s := &ss[i]
-		if s.Kind != "shell" || s.Commands == 0 || s.Ended == nil {
+		if s.Kind != "shell" || s.Commands == 0 && s.Ended != nil {
 			continue
 		}
 		if n++; n > maxShells {
 			return
 		}
-		cs := b.d.ShellCommands(s.ID)
+		var cs []ShellCommand
+		if s.Ended == nil {
+			cs = b.commandsSoFar(s.ID)
+		} else {
+			cs = b.d.ShellCommands(s.ID)
+		}
 		for _, c := range cs[max(0, len(cs)-maxShellCommands):] {
 			s.ShellCommands = append(s.ShellCommands, ShellCommand{Command: cleanLine(c.Command), Exit: c.Exit, Started: c.Started, Offset: c.Offset})
 		}
 	}
+}
+
+// commandsSoFar are the last commands recorded of a shell still open, whose transcript is not written yet.
+func (b *Bridge) commandsSoFar(session string) []ShellCommand {
+	recs, _, err := b.d.Store.CommandRecordsOn(store.RecordFilter{Session: session, Limit: maxShellCommands}, nil)
+	if err != nil {
+		b.d.Log.Warn("an open session's commands were not read", "session", session, "err", err)
+	}
+	out := make([]ShellCommand, 0, len(recs))
+	for _, r := range slices.Backward(recs) { // the newest first
+		if r.Kind == "shell" {
+			out = append(out, ShellCommand{Command: r.Command, Exit: r.Exit, Started: r.Time, Offset: r.Offset})
+		}
+	}
+	return out
 }
 
 // silences lists the silences that covered g in the window, the oldest first.

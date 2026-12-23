@@ -310,7 +310,7 @@ Name a teammate as a **trusted emergency contact**, who can reach your personal 
 - You can revoke access or remove the contact at any time; a finished takeover stays done.
 - Each look is recorded as emergency access. The vault they open is read-only.
 - Shared collections are never reached, and agents get nothing this way. Owners see every relationship under **Everyone in the team**, which gives them no access.
-- A removed account remade under the same name gets nothing. If the grantor's account is removed, the contact still reaches what is left.
+- Removing an account deletes its personal vault and ends its emergency access, on both sides. To keep the items, have a contact take them over first. A new account of the same name gets nothing.
 
 ## Import and export {#import-export}
 

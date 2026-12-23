@@ -26,6 +26,7 @@ export type TimelineEvent = {
   from?: string; transfer?: number; audit?: number; offset?: number; diff?: boolean; url?: string
   cluster?: string; page?: string // on a Kubernetes cluster: its name, and the console's page of what the event touched there
   location?: string; location_name?: string; failure_reason?: string; http_status?: number // a screenshot's check, in parts
+  seen?: string; expected?: string // what a monitor's check saw and expected
   target_name?: string; locations?: string[]; location_names?: string[] // a monitor's change: its name, and where it fails (a group's: its monitors)
   rule?: string; rule_name?: string; job?: string; machines?: string[] // a run of a saved job for an alert: its healing rule, its run and where
   member_of?: string // in a group monitor's alert, a member's change: the group it is in
@@ -43,7 +44,7 @@ function shotWords(t: (s: string, v?: Record<string, string | number>) => string
 function changeWords(t: (s: string, v?: Record<string, string | number>) => string, e: TimelineEvent): string {
   if (e.kind !== 'monitor' || (e.failure_reason === undefined && e.locations === undefined)) return ''
   const where = (e.locations ?? []).map((l, i) => e.location_names?.[i] || l).join(t(', '))
-  return [reasonText(t, e.failure_reason), where ? t('from {locations}', { locations: where }) : ''].filter(Boolean).join(' · ')
+  return [reasonText(t, e.failure_reason, e), where ? t('from {locations}', { locations: where }) : ''].filter(Boolean).join(' · ')
 }
 
 // consolePage is a page of the console Beacon named (absolute when it knows its address) as a link here.
@@ -92,7 +93,7 @@ const auditWords: Record<string, string> = {
   user_reset_link: msg('Password reset link made'), user_reset_withdraw: msg('Password reset link withdrawn'),
   user_reset: msg('Password reset'), user_password: msg('Password changed'), user_profile: msg('Display name changed'),
   user_update: msg('Account changed'), user_role: msg('Role changed'), user_enable: msg('Account enabled'),
-  user_disable: msg('Account disabled'), user_delete: msg('Account removed'), user_sessions_end: msg('Console sign-ins ended'),
+  user_disable: msg('Account disabled'), user_delete: msg('Account removed'), name_forget: msg('Leftovers deleted'), user_sessions_end: msg('Console sign-ins ended'),
   user_email: msg('Email address changed'), user_email_confirm: msg('Email address confirmed'), preferences: msg('Preferences changed'),
   two_factor_enable: msg('Two-factor sign-in turned on'), two_factor_replace: msg('Authenticator replaced'),
   two_factor_disable: msg('Two-factor sign-in turned off'), two_factor_recovery_codes: msg('Recovery codes made'),
@@ -167,7 +168,7 @@ const vaultWords: Record<string, string> = {
   'vault.emergency.revoke': msg('Emergency access withdrawn'), 'vault.emergency.update': msg('Emergency access changed'),
   'vault.emergency.view': msg('Read through emergency access'), 'vault.emergency.takeover': msg('Vault taken over'),
   'vault.export': msg('Items exported'), 'vault.import': msg('Items imported'), 'vault.generate.alias': msg('Email alias made'),
-  'vault.preferences': msg('Vault preferences changed'), 'vault.migrate': msg('Vault migrated'), 'vault.purge': msg('Old trash deleted'),
+  'vault.names_found': msg('Items older than the account'), 'vault.preferences': msg('Vault preferences changed'), 'vault.migrate': msg('Vault migrated'), 'vault.purge': msg('Old trash deleted'),
   'vault.report.breaches': msg('Breaches checked'), 'vault.report.exposed': msg('Exposed passwords checked'),
 }
 
@@ -335,7 +336,7 @@ function EventRow({ e, run, onRun }: { e: TimelineEvent; run?: string; onRun?: (
   const [open, setOpen] = useState(false)
   const expandable = (e.command && (e.kind === 'command' || e.kind === 'sql' || (e.kind === 'session' && e.type === 'exec'))) || (e.kind === 'file' && e.diff && e.transfer) ||
     (e.kind === 'screenshot' && e.url)
-  const replay = e.session ? href('/sessions/' + encodeURIComponent(e.session)) + (e.offset !== undefined ? '#t=' + e.offset : '') : ''
+  const replay = e.session ? href('/sessions/' + encodeURIComponent(e.session)) + '?tab=replay' + (e.offset !== undefined ? '#t=' + e.offset : '') : ''
   // A vault event's target is its item's id: the item's name is its text, and the id opens it. What was
   // done to it, and to settings, is the event's type: in words where the vault has them.
   const vaultItem = e.kind === 'secret' && e.target && /^vault\.(item|attachment|passkey)\./.test(e.type ?? '') ? e.target : ''
@@ -406,8 +407,9 @@ function EventRow({ e, run, onRun }: { e: TimelineEvent; run?: string; onRun?: (
   )
 }
 
-// TimelineView is the timeline query chooses, in pages, grouped by the hour.
-export function TimelineView({ query, onRun }: { query: TimelineQuery; onRun?: (run: string) => void }) {
+// TimelineView is the timeline query chooses, in pages, grouped by the hour. Where every is given, its first page is
+// read again after so many milliseconds, until a later page is asked for.
+export function TimelineView({ query, onRun, every }: { query: TimelineQuery; onRun?: (run: string) => void; every?: number }) {
   const { t, format } = useI18n()
   const [events, setEvents] = useState<TimelineEvent[] | undefined>()
   const [next, setNext] = useState<string | undefined>()
@@ -415,10 +417,12 @@ export function TimelineView({ query, onRun }: { query: TimelineQuery; onRun?: (
   const [busy, setBusy] = useState(false)
   const key = JSON.stringify(query)
   const asked = useRef<AbortController | null>(null) // what is read now: only the answer to the last question counts
+  const paged = useRef(false)
   async function load(cursor: string | undefined) {
     asked.current?.abort()
     const c = new AbortController()
     asked.current = c
+    paged.current = !!cursor
     setBusy(true)
     try {
       const page = await api.get<Page>('/timeline', { query: { ...query, cursor, limit: 200 }, signal: c.signal })
@@ -438,6 +442,11 @@ export function TimelineView({ query, onRun }: { query: TimelineQuery; onRun?: (
     void load(undefined)
     return () => asked.current?.abort()
   }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!every) return
+    const timer = setInterval(() => { if (!document.hidden && !paged.current) void load(undefined) }, every)
+    return () => clearInterval(timer)
+  }, [key, every]) // eslint-disable-line react-hooks/exhaustive-deps
   const groups = useMemo(() => {
     const out: { hour: string; events: TimelineEvent[] }[] = []
     const kinds = (query.kinds ?? '').split(',').filter(Boolean)

@@ -126,7 +126,7 @@ export function PasskeysSection({ onChange }: { onChange?: () => void }) {
           { key: 'last_used', header: t('Last used'), render: k => k.last_used ? <time dateTime={k.last_used} title={format.dateTime(k.last_used)}>{format.relative(k.last_used)}</time> : t('Never'), phone: false },
           {
             key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
-            render: k => <button type="button" className="button btn-sm danger" onClick={() => open({ action: 'remove', key: k })}>{t('Remove')}</button>,
+            render: k => <button type="button" className="button btn-sm danger stays" onClick={() => open({ action: 'remove', key: k })}>{t('Remove')}</button>,
           },
         ]}
         empty={<p className="data-none">{t('No passkeys')}</p>}
@@ -228,7 +228,7 @@ export function RememberedDevicesSection({ changed }: { changed: number }) {
           { key: 'expires', header: t('Until'), render: d => format.date(d.expires), phone: false },
           {
             key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
-            render: d => <button type="button" className="button btn-sm" onClick={() => forget(d)}>{t('Forget')}</button>,
+            render: d => <button type="button" className="button btn-sm stays" onClick={() => forget(d)}>{t('Forget')}</button>,
           },
         ]}
         empty={<p className="data-none">{t('No remembered devices')}</p>}

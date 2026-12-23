@@ -7,6 +7,7 @@ import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { leave } from '../../lib/panels'
+import { usernameOf } from '../../lib/people'
 import { useMe } from '../../lib/session'
 import { Dialog, Field, FormProblem, Who, toast, useConfirm, useDraft } from '../../ui'
 import { GrantsPanel } from './grants'
@@ -46,6 +47,7 @@ export function CollectionDialog({ collection, all = [], onClose, onSaved }: {
   const [perm, setPerm] = useState<Permission>('view')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const [unknown, setUnknown] = useState('') // why who was typed is nobody to add
   const [confirm, confirmDialog] = useConfirm()
   // Renaming offers to rename the collections nested under it (Ops/Databases under Ops) that the person
   // manages; each keeps its own members.
@@ -55,16 +57,31 @@ export function CollectionDialog({ collection, all = [], onClose, onSaved }: {
 
   const changed = !collection || draft.changed || who.trim() !== ''
 
-  // withTyped is the members with the person or @group typed in the field, not yet added, at perm.
-  function withTyped(): Member[] {
+  // withTyped is the members with the person or @group typed in the field, not yet added, at perm: a person by
+  // their username, also when it is their display name that was typed. null, and why, when it is nobody.
+  function withTyped(): Member[] | null {
     const raw = who.trim()
     if (!raw) return members
     const group = raw.startsWith('@')
-    const m: Member = { kind: group ? 'group' : 'person', name: group ? raw.slice(1) : raw, permission: perm }
+    let name: string | undefined = group ? raw.slice(1) : raw
+    if (group && groups.data && !groups.data.groups.some(g => g.name === name)) {
+      setUnknown(t('There is no group called {name}.', { name }))
+      return null
+    }
+    if (!group && people.data) { // whoever has no list of people types usernames, and the server checks them
+      name = usernameOf(people.data.users, raw)
+      if (!name) {
+        setUnknown(name === '' ? t('Several people are called {name}. Enter the username.', { name: raw }) : t('There is no user called {name}.', { name: raw }))
+        return null
+      }
+    }
+    const m: Member = { kind: group ? 'group' : 'person', name, permission: perm }
     return [...members.filter(x => !(x.kind === m.kind && x.name === m.name)), m]
   }
   function addMember() {
-    set({ members: withTyped() })
+    const next = withTyped()
+    if (!next) return
+    set({ members: next })
     setWho('')
   }
 
@@ -72,6 +89,7 @@ export function CollectionDialog({ collection, all = [], onClose, onSaved }: {
     e.preventDefault()
     // one typed and left without Add is meant to be a member too, as a picker that keeps what was typed
     const members = withTyped()
+    if (!members) return
     const more = who.trim() !== ''
     set({ members })
     setWho('')
@@ -163,7 +181,8 @@ export function CollectionDialog({ collection, all = [], onClose, onSaved }: {
             <>
               <div className="vault-member-add">
                 <input list="vault-member-choices" value={who} placeholder={t('Username or @group')} aria-label={t('Member')}
-                  onChange={e => setWho(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addMember() } }} />
+                  aria-invalid={unknown !== '' || undefined}
+                  onChange={e => { setWho(e.target.value); setUnknown('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addMember() } }} />
                 <datalist id="vault-member-choices">
                   {(people.data?.users ?? []).filter(p => !p.disabled).map(p => <option key={p.username} value={p.username}>{p.display_name}</option>)}
                   {(groups.data?.groups ?? []).map(g => <option key={'@' + g.name} value={'@' + g.name}>{t('Group')}</option>)}
@@ -173,7 +192,7 @@ export function CollectionDialog({ collection, all = [], onClose, onSaved }: {
                 </select>
                 <button type="button" className="button" onClick={addMember} disabled={who.trim() === ''}>{t('Add')}</button>
               </div>
-              <small className="field-help">{t(permissionHelp[perm])}</small>
+              {unknown ? <small className="form-field-error" role="alert">{unknown}</small> : <small className="field-help">{t(permissionHelp[perm])}</small>}
             </>
           )}
         </section>

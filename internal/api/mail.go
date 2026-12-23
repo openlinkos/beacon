@@ -142,10 +142,11 @@ func (s *Server) newBrowser(r *http.Request, username string) bool {
 	if !s.Mail.Enabled() {
 		return false
 	}
-	if a, ok := s.Auth.Store.Account(username); !ok || !mail.Confirmed(a) {
+	a, ok := s.Auth.Store.Account(username)
+	if !ok || !mail.Confirmed(a) {
 		return false
 	}
-	list, _, err := s.Auth.Store.SignIns(store.SignInFilter{Username: username, Result: store.SignInSuccess, Limit: 1000})
+	list, _, err := s.Auth.Store.SignIns(store.SignInFilter{Username: username, From: a.Created, Result: store.SignInSuccess, Limit: 1000})
 	if err != nil {
 		return false
 	}

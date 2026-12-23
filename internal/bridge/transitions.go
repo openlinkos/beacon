@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -23,21 +24,23 @@ const (
 // its recovery, as the notification channels (package channels) are told of it: what to say and where
 // it leads. Its text is made from labels, so it is cleaned.
 type Transition struct {
-	Event      string    `json:"event"`
-	Group      string    `json:"group"`
-	Episode    string    `json:"episode"`
-	Severity   string    `json:"severity"`
-	Was        string    `json:"was,omitempty"` // the severity before, for severity_raised
-	Title      string    `json:"title"`
-	Service    string    `json:"service,omitempty"`
-	Monitor    string    `json:"monitor,omitempty"`
-	Reason     string    `json:"reason,omitempty"`
-	Locations  string    `json:"locations,omitempty"` // the probe locations failing, by id, comma-separated
-	Members    string    `json:"members,omitempty"`   // a group's monitors failing, by id with the reason: shop-api: connect, shop-web: http_status
-	Added      string    `json:"added,omitempty"`     // the alerts that joined the group, by their titles, for alert_added
-	URL        string    `json:"url,omitempty"`
-	StartsAt   time.Time `json:"starts_at"`
-	ResolvedAt time.Time `json:"resolved_at,omitzero"`
+	Event         string    `json:"event"`
+	Group         string    `json:"group"`
+	Episode       string    `json:"episode"`
+	Severity      string    `json:"severity"`
+	Was           string    `json:"was,omitempty"` // the severity before, for severity_raised
+	Title         string    `json:"title"`
+	Service       string    `json:"service,omitempty"`
+	Monitor       string    `json:"monitor,omitempty"`
+	Reason        string    `json:"reason,omitempty"`
+	monitor.Facts           // what its check saw and expected, where the reason alone hides it
+	Locations     string    `json:"locations,omitempty"`    // the probe locations failing, by id, comma-separated
+	Members       string    `json:"members,omitempty"`      // a group's monitors failing, by id with the reason: shop-api: connect, shop-web: http_status
+	MembersHTTP   string    `json:"members_http,omitempty"` // and by id with the HTTP status that reason saw: shop-web: 502
+	Added         string    `json:"added,omitempty"`        // the alerts that joined the group, by their titles, for alert_added
+	URL           string    `json:"url,omitempty"`
+	StartsAt      time.Time `json:"starts_at"`
+	ResolvedAt    time.Time `json:"resolved_at,omitzero"`
 }
 
 // OnTransition makes prepare hear of every new firing episode, of its rises in severity, added alerts and
@@ -126,7 +129,8 @@ func (b *Bridge) transitionFrom(g *store.Group, event, was string) {
 func (b *Bridge) transitionOf(g *store.Group) Transition {
 	t := Transition{Group: g.ID, Episode: g.Episode, Severity: g.Severity, Title: cleanLine(b.title(g)),
 		Service: cleanLine(b.service(g)), Monitor: cleanLine(g.Common["monitor"]), Reason: cleanLine(g.Annotations["reason"]),
-		Locations: cleanLine(g.Annotations["locations"]), Members: cleanLine(g.Annotations["members"]), URL: b.notificationPage(g), StartsAt: g.StartsAt, ResolvedAt: g.ResolvedAt}
+		Locations: cleanLine(g.Annotations["locations"]), Members: cleanLine(g.Annotations["members"]),
+		MembersHTTP: cleanLine(g.Annotations["members_http"]), Facts: monitor.Facts{Seen: cleanLine(g.Annotations["seen"]), Expected: cleanLine(g.Annotations["expected"])}, URL: b.notificationPage(g), StartsAt: g.StartsAt, ResolvedAt: g.ResolvedAt}
 	if n, r := len(g.Joins), len(g.Rises); n > 0 && g.Firing() && (r == 0 || !g.Joins[n-1].At.Before(g.Rises[r-1].At)) {
 		t.Added = b.addedWords(g.Joins[n-1], cleanLine)
 	}

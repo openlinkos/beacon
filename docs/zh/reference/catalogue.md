@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f943bc4d
+sourceHash: sha256-29f639f5
 ---
 
 # 目录文件 {#the-catalogue}
@@ -83,7 +83,7 @@ tags:
 | `tags` | 列表 | 最多 20 个，每个有 `name` 和可选的 `value` |
 | `channels` | 列表 | 通知渠道的 id |
 | `paused`、`upside_down` | 布尔 | 暂停检测；反转：检测失败算正常 |
-| `cert_expiry_days` | 整数 | 证书（`rdap` 为域名）到期前多少天提醒，最多 365；0 表示不提醒 |
+| `cert_expiry_days` | 整数 | 证书（`rdap` 为域名）到期前多少天提醒，最多 365；0 表示不提醒。不写时 `rdap` 为 30，其他类型为 0 |
 | `severity` | `critical`、`warning` 或 `info` | 告警的级别；默认 `critical` |
 | `failure_domain`、`labels` | 字符串、映射 | 附加到结果和告警上的标签，例如 `page` 和 `visibility`；最多 20 个，不能与 Beacon 自己设置的标签重名 |
 | `machine` | `name`、`registration` | 指定的机器；除 `push` 外都要写 `registration` |

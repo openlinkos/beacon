@@ -856,6 +856,20 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"{name} holds more than {count} entries: delete it in a shell.":                                    "{name} 中超过 {count} 项：请在 shell 里删除。",
 	"Revoke all links": "撤销全部链接",
 
+	// What an access rule does not do, and why one cannot connect
+	"“{rule}” already gives {name} more.":            "“{rule}”已经给了 {name} 更多权限。",
+	"{name} has the Viewer role and cannot connect.": "{name} 的角色是只读，不能连接。",
+	"Your role cannot connect":                       "你的角色不能连接",
+	"No access rule lets you connect":                "没有授权规则允许你连接",
+	"Set up machine":                                 "接入机器",
+
+	// Where a list of records looked, and a longer time to look in
+	"Last 24 hours":       "最近 24 小时",
+	"Last {count} days":   "最近 {count} 天",
+	"Show {count} days":   "查看近 {count} 天",
+	"Show a year":         "查看近一年",
+	"Starts at {command}": "从 {command} 开始播放",
+
 	// Check SSH's outcomes, as the machines table names them
 	"Connector offline":      "机器离线",
 	"Connector busy":         "正在检测",

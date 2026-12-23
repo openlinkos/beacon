@@ -148,6 +148,9 @@ td[data-primary] > .data-cell > .record-text > code { color: var(--ink); }
 .job-result { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; font-size: 13.5px; text-align: start; }
 button.job-result { cursor: pointer; }
 .job-result > .icon { flex: none; color: var(--muted-2); transition: transform 200ms var(--ease), color 90ms ease; }
+.job-head { display: flex; align-items: center; gap: 14px; }
+.job-head > .job-result { flex: 1; min-width: 0; }
+.job-head > :is(a, .button) { flex: none; font-size: 13px; }
 .job-result:hover > .icon { color: var(--ink); }
 .job-result[aria-expanded='true'] > .icon { transform: rotate(90deg); }
 .job-result strong { flex: 0 1 160px; min-width: 0; overflow: hidden; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
@@ -158,7 +161,6 @@ button.job-result { cursor: pointer; }
 .job-output { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 0 0 16px 58px; animation: rise 220ms var(--ease) both; }
 .job-output > * { max-width: 100%; margin: 0; }
 .job-output > :is(.mono-block, .operation-error) { width: 100%; }
-.job-output > a { font-size: 13px; }
 .data-detail-body > .detail-link { align-self: flex-start; }
 
 .job-last { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; }
@@ -189,6 +191,12 @@ button.job-result { cursor: pointer; }
 .rule-all { display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .rule-all + .row-editor-row, .check-line ~ .row-editor-row { align-items: center; }
 .rule-subject { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
+.rule-name { display: grid; gap: 2px; min-width: 0; }
+.rule-notes { display: grid; gap: 2px; color: var(--muted); font-size: 12.5px; font-weight: 400; white-space: normal; }
+.rule-notes small { font-size: inherit; }
+
+/* ---- the terminal's banner: the way to set a machine up beside what refused it */
+.terminal-banner > code + .button { margin-left: 0; }
 
 /* ---- sessions: the live list's two actions are what it is for, always there */
 .session-actions { display: inline-flex; gap: 4px; }

@@ -35,25 +35,32 @@ On its first start, Beacon makes the channel's host key and the certificate auth
    ```
    added edge-1 at edge-1.example.net:22 as beacon; its host key is SHA256:…
    On the machine, as root, if not done yet (Beacon's certificates are trusted for beacon alone):
-     echo 'ssh-ed25519 AAAA… beacon-ca' > /etc/ssh/beacon_ca.pub
+     (
+     set -e
      ...
+     )
    ```
 
 2. **On the machine, as root**, run the lines it printed:
 
-   ```bash
-   echo 'ssh-ed25519 AAAA… beacon-ca' > /etc/ssh/beacon_ca.pub   # the line machine add printed; beacon machine ca prints it again
-   printf 'Match User beacon\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\nMatch all\n' > /etc/ssh/sshd_config.d/beacon.conf
-   id beacon >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' beacon   # the account Beacon's certificates name
-   systemctl reload ssh
-   ```
+   - `/etc/ssh/beacon_ca.pub` gets Beacon's certificate authority (`beacon machine ca` prints it again).
+   - The account `beacon` is made if it is missing.
+   - `/etc/ssh/sshd_config.d/beacon.conf` gets:
 
-   The `Match User` block trusts Beacon's CA for that one account: the machine itself refuses certificates for any other, `root` included. A machine added with `-user` names that account here; after changing the account in Beacon, run this line again. Check that `sshd_config` includes `/etc/ssh/sshd_config.d/*.conf`, and run `sshd -t` before reloading. The service is `ssh` on Debian and Ubuntu, `sshd` on RHEL and the like.
+     ```
+     Match User beacon
+       TrustedUserCAKeys /etc/ssh/beacon_ca.pub
+     Match all
+     ```
+
+   - `sshd -t` checks the configuration, then `ssh` or `sshd` is reloaded. If sshd refuses the configuration, the lines stop, put `beacon.conf` back as it was and do not reload.
+
+   The `Match User` block trusts Beacon's CA for that one account: the machine itself refuses certificates for any other, `root` included. A machine added with `-user` names that account here; after changing the account in Beacon, run the lines again. Check that `sshd_config` includes `/etc/ssh/sshd_config.d/*.conf`.
 
    **Or let Beacon do it**: **Run setup**, under **Setup** on the machine's page, is for someone who may change the machine (a person; an owner for a core machine).
 
    - Give once a login that may act as root: `root`, or a sudo account, with its password or private key (and the sudo password if sudo asks for another).
-   - Beacon signs in, checks the pinned host key (sending nothing otherwise), runs these lines as root, reloads `ssh` or `sshd` and checks machine SSH.
+   - Beacon signs in, checks the pinned host key (sending nothing otherwise), runs these lines as root and checks machine SSH.
    - It keeps nothing of the login. The audit records only who set the machine up, as which account.
    - REST: `POST /api/v1/machines/{name}/setup`; `machine.setup_failed` says what the machine said.
 
@@ -63,7 +70,7 @@ On its first start, Beacon makes the channel's host key and the certificate auth
    beacon ALL=(root) NOPASSWD: /usr/bin/systemctl restart relay, /usr/bin/journalctl
    ```
 
-**On a Mac**, turn on **Remote Login** under **System Settings › General › Sharing** and write the first two lines as they are. Make the account with **Users & Groups** (or `sysadminctl -addUser`), and restart sshd with `launchctl kickstart -k system/com.openssh.sshd`.
+**On a Mac**, turn on **Remote Login** under **System Settings › General › Sharing** and write `/etc/ssh/beacon_ca.pub` and `/etc/ssh/sshd_config.d/beacon.conf` by hand, as above. Make the account with **Users & Groups** (or `sysadminctl -addUser`), and restart sshd with `launchctl kickstart -k system/com.openssh.sshd`.
 
 **OpenSSH 9.8 or later**: add `PerSourcePenaltyExemptList 203.0.113.7`, with the centre's source address, at the top of `beacon.conf` before the `Match` line. Validate and reload sshd.
 
@@ -117,7 +124,7 @@ After reloading sshd, choose **Check SSH** on the machine's page (`POST /api/v1/
 - **Check SSH** checks the default account (or the first you may use); **Check SSH** in an account's **…** menu under **Accounts** checks that one (`?account=deploy`); **Check all accounts** checks each you may use (`?all=true`).
 - For many machines, tick them on **Machines**, then choose **Check SSH** in the bar: five at a time. This also takes `machines:write`.
 
-**Beacon also checks every machine on a schedule**, set by **Interval** under **Connectivity check** in **Bastion › SSH access** (`ssh.connectivity_check`: `5m`, the default, `15m`, `1h` or `off`). It checks the default account, or every account when **Accounts to check** (`ssh.connectivity_accounts`) is `all`. It runs eight at a time, not while access is paused, and is not audited. Each check is a sign-in in the machine's sshd log (key ID `for beacon via schedule`).
+**Beacon also checks every machine on a schedule**, set by **Interval** under **Connectivity check** in **Bastion › SSH access** (`ssh.connectivity_check`: `5m`, the default, `15m`, `1h` or `off`). It checks the default account, or every account when **Accounts to check** (`ssh.connectivity_accounts`) is `all`. It runs eight at a time, not while access is paused, and is not audited. Each check is a sign-in in the machine's sshd log (key ID `for beacon via schedule`). Anyone's successful sign-in through Beacon counts as a passed check of that account.
 
 For someone with `machines:write`, **Machines** shows the outcome in the **Last check** column (**Ready**, where it stopped, or **Not checked**) and filters by it, including **An account failing**. The machine's page shows each account's outcome and a bar of its history: one mark for checks in a row with the same outcome, the last 30. `GET /api/v1/machines` and `list_machines` give it as `connectivity` and filter by it ([REST API](../reference/api.md#machines-and-sessions)).
 
@@ -250,7 +257,7 @@ Through the API it is `POST /api/v1/machines/bulk`; over MCP, `save_machine` wit
 
 **Access rules** say who may use which machines, as which accounts. A rule names people, groups, everyone, agents or tokens; selects machines by name, group, label or all (core ones included); and may name accounts, have a time limit (`-from`, `-until`) or be switched off.
 
-A rule gives every way in: a shell, commands (`ssh HOST COMMAND`, `run_command`, jobs), files (SFTP, `scp`, `rsync`, the file tools and manager), forwarded ports, and `kubectl` on the [Kubernetes clusters](kubernetes.md) it selects. What a subject reaches is the sum of its rules ([Access rules](../reference/permissions.md#access-rules)).
+A rule gives every way in: a shell, commands (`ssh HOST COMMAND`, `run_command`, jobs), files (SFTP, `scp`, `rsync`, the file tools and manager), forwarded ports, and `kubectl` on the [Kubernetes clusters](kubernetes.md) it selects. What a subject reaches is the sum of its rules ([Access rules](../reference/permissions.md#access-rules)). The list and the form name another rule that already gives someone in this one more, and anyone in it whose role cannot connect.
 
 ```bash
 docker exec beacon beacon machine group add Production
@@ -485,7 +492,7 @@ A machine Beacon cannot reach (behind NAT or an outbound-only firewall) connects
    docker exec beacon beacon machine add edge-9 connector -key "ssh-ed25519 AAAA… beacon connector edge-9" -note "office NAS"
    ```
 
-   You will see `added edge-9 as a connector machine (user beacon): it connects out to Beacon with ssh -R; …` and a script. Run it on the machine as root: it sets up the CA and the `beacon` account, a `beacon-connector` user and a systemd unit with `Restart=always`.
+   You will see `added edge-9 as a connector machine (user beacon): it connects out to Beacon with ssh -R; …` and a script. Run it on the machine as root: it sets up the CA and the `beacon` account, a `beacon-connector` user and a systemd unit with `Restart=always`. `PerSourcePenaltyExemptList 127.0.0.1,::1` is written only where the machine's sshd knows it (OpenSSH 9.8 and later). If sshd refuses its configuration, the script stops, puts `beacon.conf` back as it was and does not reload.
 
    The host key is pinned: give it with `-host-key`, or Beacon learns its Ed25519 key at the first connection (audited, and told to the chat). A machine without an Ed25519 key needs its key given, by a person or `beacon machine` on the host. Before the first session, Beacon records the machine's other host keys (`machine_host_key`), and refuses it if one belongs to another machine or the given key is not among them (`machine_host_key_refused`).
 

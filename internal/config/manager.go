@@ -309,6 +309,7 @@ func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error)
 	m.hostKey = hostSigner
 	m.caKey = caSigner
 	m.sshView = sshView
+	st.KeepNames(m.forgetNames)
 	return m, nil
 }
 

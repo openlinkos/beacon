@@ -455,7 +455,7 @@ func monitorWhy(l i18n.Lang, f ownFacts) string {
 	}
 	var parts []string
 	if reason != "" {
-		parts = append(parts, monitor.ReasonWords(l, reason))
+		parts = append(parts, monitor.Why(l, reason, monitor.Facts{Seen: f.annotations["seen"], Expected: f.annotations["expected"]}))
 	}
 	if from != "" {
 		parts = append(parts, i18n.T(l, "from %s", from))
