@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.64 (2026-12-23)
+
 #### Upgrade
 
 - **Upgrade:** `event` in the signed webhook, and `{event}` in message templates, has four new values: `severity_raised`, `silence_ended`, `alert_added` and `ack_ended`. Handle them, or treat one you do not know as `firing`.
@@ -170,8 +174,6 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - The `curl` command `beacon agent add` prints checks the token with `GET /api/v1/me` instead of the deprecated `/api/v1/token`.
 - In a monitor's form, **Packets** shows 1 and **RDAP server** names rdap.org, which is what the probe uses when they are left empty.
 - The error code `token.not_revocable`, which nothing sent any more, is no longer in the API's list.
-
-## 0.3.0
 
 ### rc.63 (2026-12-10)
 
