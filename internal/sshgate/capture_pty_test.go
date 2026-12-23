@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -384,6 +385,9 @@ func TestCaptureShells(t *testing.T) {
 						case "backslash":
 							want = []string{"echo a b"}
 						}
+					}
+					if sh.name == "dash" && runtime.GOOS == "linux" && c.name == "a program's pager, and all at once" {
+						want = []string{pager} // the terminal shows nothing of what came while less read the keys, and dash has no line editor to
 					}
 					if want == nil { // a shell inside, which cannot be told when it has the same prompt
 						want = []string{"/bin/sh", "echo inside", "exit", "echo outside"}
