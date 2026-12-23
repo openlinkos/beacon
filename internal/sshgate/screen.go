@@ -143,6 +143,7 @@ type shellLog struct {
 	rec      *recorder
 	now      func() time.Time
 	commands []Command
+	begun    int  // how many began
 	kept     int  // the length of their outputs
 	full     bool // something was cut
 	closed   bool
@@ -1615,7 +1616,8 @@ func (r *running) lineless(back int) bool {
 }
 
 func (l *shellLog) newCommand(text, within string, by *Actor, at time.Time) *running {
-	r := &running{Command: Command{Command: text, Within: within, Started: at, Offset: l.rec.offset()}}
+	l.begun++
+	r := &running{Command: Command{Command: text, Within: within, Started: at, Offset: l.rec.offset(), begun: l.begun}}
 	if by != nil {
 		r.By, r.byKey = by.Name, by.Key
 	}
@@ -2105,7 +2107,7 @@ func (l *shellLog) done() ([]Command, bool) {
 		l.wind()
 	}
 	out := slices.Clone(l.commands)
-	slices.SortStableFunc(out, func(a, b Command) int { return a.Started.Compare(b.Started) })
+	slices.SortFunc(out, func(a, b Command) int { return cmp.Or(a.Started.Compare(b.Started), a.begun-b.begun) })
 	return out, l.full
 }
 
