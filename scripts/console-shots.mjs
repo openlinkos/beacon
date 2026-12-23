@@ -4,8 +4,8 @@
 //   BEACON_USER=ada BEACON_PASSWORD=… node scripts/console-shots.mjs [-url http://127.0.0.1:17001]
 //     [-out DIR] [-width 1440] [-theme light|dark] [-lang en|zh] [PATH…]
 //
-// It signs in as a person without two-factor sign-in (a throwaway account on a test Beacon, such as
-// deploy/try's), starts a headless Chrome or Chromium (CHROME names its binary), opens each page with that
+// It signs in as a person without two-factor sign-in (a throwaway account on a test Beacon),
+// starts a headless Chrome or Chromium (CHROME names its binary), opens each page with that
 // session and writes one PNG per page, the whole page up to 4000 pixels high. Without PATHs it takes every
 // page of the navigation, into DIR (beacon-shots in the system's temporary folder unless -out names one).
 // Nothing beyond Node 22 and a Chrome: the DevTools protocol over Node's WebSocket.

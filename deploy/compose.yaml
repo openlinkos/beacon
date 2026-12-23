@@ -46,8 +46,9 @@ services:
 configs:
   caddyfile:
     content: |
-      ${BEACON_PUBLIC_URL:-http://localhost:17001} {
+      ${CADDY_SITES:-${BEACON_PUBLIC_URL:-http://localhost:17001}} {
         encode zstd gzip
+        header Strict-Transport-Security max-age=31536000
         reverse_proxy beacon:17001
       }
 
