@@ -93,6 +93,17 @@ var readPaths = []string{
 	"GET /api/v1/metadata", "GET /api/v1/status/{what}", "GET /api/v1/export", "GET /api/v1/rules", "GET /api/v1/alerts",
 }
 
+// MachineRoutes are what machines call, which Beacon's own address answers as well as the gateway's port
+// (package server). The reads of the metrics store are the port's alone: some of their paths are the REST
+// API's there.
+var MachineRoutes = []string{
+	"POST /api/v1/write", "GET /api/v1/targets", "GET /api/v1/modules", "GET /api/v1/agent",
+	"GET /api/v1/agent/requests", "POST /api/v1/agent/requests/{id}", "POST /api/v1/import/prometheus",
+	"GET /api/v1/push/{token}", "POST /api/v1/push/{token}", "POST /api/v1/push",
+	"POST /api/v2/alerts", "POST /api/v1/changes", "POST /api/v1/changes/flux",
+	"POST " + exercise.ObservationPath, "POST " + targets.ScreenshotPath,
+}
+
 type gateway struct {
 	Deps
 	cfgMu             sync.RWMutex

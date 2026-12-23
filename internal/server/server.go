@@ -1,7 +1,8 @@
 // Package server routes the service's HTTP requests: health and readiness, metrics (direct
 // connections only), Feishu's HTTP callbacks, the drill check, the REST API, the MCP endpoint and the
 // pages (the public ones at the root, the console under /console), and the Kubernetes proxy under
-// /k8s/. Machines (probes, the rule engine) use the gateway's own listener.
+// /k8s/. What machines send (probes, jobs that push, alerts and changes) is the gateway's, which has a
+// listener of its own and is answered here too, so that one address serves everybody.
 package server
 
 import (
@@ -40,9 +41,17 @@ type Deps struct {
 	// OAuth is Beacon's authorization server for MCP clients: its metadata, registration, token and
 	// revocation endpoints (the console serves /oauth/authorize); nil leaves them out.
 	OAuth *oauth.Server
+	// Machines is the gateway, which answers MachineRoutes here as on its own port: with the same tokens,
+	// limits and count of refused tries. nil leaves them out.
+	Machines      http.Handler
+	MachineRoutes []string
 	// Kube is the Kubernetes proxy, served under /k8s/ (package kube); nil leaves it out.
 	Kube http.Handler
 }
+
+// MachineReadTimeout is how long a machine may take to send what it has: a queue that built up while its
+// network was away, over a slow line.
+const MachineReadTimeout = time.Minute
 
 // CSP for everything the service serves itself; the pages bring their own.
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -108,6 +117,15 @@ func Handler(d Deps) http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	d.API.Register(mux)
+	if d.Machines != nil {
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(MachineReadTimeout))
+			d.Machines.ServeHTTP(w, r)
+		})
+		for _, route := range d.MachineRoutes {
+			mux.Handle(route, h)
+		}
+	}
 	mux.Handle("/mcp", d.MCP)
 	if d.Kube != nil {
 		mux.Handle("/k8s/", d.Kube)
