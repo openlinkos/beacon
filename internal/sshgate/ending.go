@@ -293,9 +293,9 @@ func (g *Gate) shut() (sessions, work int) {
 }
 
 // interrupt closes everything open because this instance stops serving the channel, which the sessions'
-// and the jobs' records then say. It reports how many connections and calls it closed.
+// and the jobs' records then say. It reports how many connections and calls it closed. The sessions are
+// marked before anything ends: a job's, ended with its job, would otherwise be filed without the reason.
 func (g *Gate) interrupt() int {
-	g.jobs.interrupt()
 	g.live.mu.Lock()
 	open := slices.Collect(maps.Values(g.live.by))
 	g.live.mu.Unlock()
@@ -307,5 +307,6 @@ func (g *Gate) interrupt() int {
 		}
 		s.mu.Unlock()
 	}
+	g.jobs.interrupt()
 	return g.closeAll()
 }
