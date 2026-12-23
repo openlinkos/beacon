@@ -93,7 +93,7 @@ func (n *auditNames) of(action, target string) string {
 func (n *auditNames) alert(id string) string {
 	title, ok := n.alerts[id]
 	if !ok {
-		title = n.s.Bridge.AlertTitle(id)
+		title = n.s.Bridge.AlertTitle(n.p.Lang, id)
 		n.alerts[id] = title
 	}
 	return title

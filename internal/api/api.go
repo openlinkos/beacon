@@ -179,6 +179,11 @@ func RunOf(h http.Header) (run, reason string, err error) {
 // (session.go).
 func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r *http.Request, p store.Principal)) http.Handler {
 	h := func(w http.ResponseWriter, r *http.Request, p store.Principal) {
+		if _, console := sessionOf(r); console && s.Console != nil {
+			p.Lang = s.Console.Language(r)
+		} else if s.Bridge != nil {
+			p.Lang = s.Bridge.ReaderLang(p, r.Header.Get("Accept-Language"))
+		}
 		next(w, s.withClient(r), p)
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

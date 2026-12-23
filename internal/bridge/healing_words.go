@@ -78,7 +78,7 @@ func runReason(lang i18n.Lang, reason, text string) string {
 		return i18n.T(lang, "The account may not run jobs")
 	case "access.denied":
 		return i18n.T(lang, "No access to the machine")
-	case "ssh.paused":
+	case codePaused:
 		return i18n.T(lang, "Access to machines is paused")
 	case codeDisabled:
 		return i18n.T(lang, "The bastion is off")

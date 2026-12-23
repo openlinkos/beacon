@@ -411,9 +411,9 @@ func (b *Bridge) page(ctx context.Context, s *scope, from string) (TimelinePage,
 	}
 	evs, next := b.collect(ctx, s, c)
 	out := TimelinePage{Window: Window{From: s.from, To: s.to}, Kinds: s.kindList(), Events: evs, Next: next,
-		Untrusted: timelineUntrusted("alert.title", "alert.description", "alert.service", "alert.services", "alert.labels")}
+		Untrusted: timelineUntrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels")}
 	if s.group != nil {
-		brief := b.brief(s.group)
+		brief := b.brief(s.p.Lang, s.group)
 		out.Alert = &brief
 	}
 	return out, nil
@@ -600,7 +600,7 @@ func (b *Bridge) groupEvents(ctx context.Context, s *scope) []Event {
 		if filter != nil && !slices.ContainsFunc(b.machines(&g), func(m string) bool { return filter[m] }) {
 			continue
 		}
-		title := cleanLine(b.title(&g))
+		title := cleanLine(b.titleIn(s.p.Lang, &g))
 		for _, e := range b.ownEvents(&g, Window{From: s.from, To: s.to}) {
 			if e.At.Before(s.from) || e.At.After(s.to) || !s.keep(e) {
 				continue
@@ -1457,8 +1457,8 @@ func (b *Bridge) alertTimelineOf(ctx context.Context, p *store.Principal, g *sto
 		return Timeline{}, err
 	}
 	evs, next := b.collect(ctx, s, c)
-	return Timeline{Alert: b.brief(g), Window: s.window, Heartbeats: b.heartbeats(ctx, g, s.window), Events: evs, Next: next,
-		Untrusted: timelineUntrusted("alert.title", "alert.description", "alert.service", "alert.services", "alert.labels",
+	return Timeline{Alert: b.brief(s.p.Lang, g), Window: s.window, Heartbeats: b.heartbeats(ctx, g, s.window), Events: evs, Next: next,
+		Untrusted: timelineUntrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels",
 			"heartbeats[].description", "heartbeats[].error")}, nil
 }
 

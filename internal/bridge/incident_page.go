@@ -18,5 +18,5 @@ func (b *Bridge) IncidentPageFor(ctx context.Context, id, episode string, p stor
 	if err != nil {
 		return GroupView{}, Evidence{}, Timeline{}, err
 	}
-	return b.view(&g), b.evidence(ctx, &g, w, &access, func(m string) bool { return !p.NoMachines() && p.Reaches(m) }), tl, nil
+	return b.view(p.Lang, &g), b.evidence(ctx, p.Lang, &g, w, &access, func(m string) bool { return !p.NoMachines() && p.Reaches(m) }), tl, nil
 }

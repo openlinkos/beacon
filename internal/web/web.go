@@ -341,6 +341,7 @@ func (s *Server) alert(w http.ResponseWriter, r *http.Request) {
 		notFound(w)
 		return
 	}
+	a.Principal.Lang = s.Lang // the page's
 	g, ev, tl, err := s.Bridge.IncidentPageFor(r.Context(), id, episode, a.Principal)
 	if err != nil {
 		// An incident kept only in history is the console's, for whoever signs in.
