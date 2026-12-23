@@ -1,256 +1,309 @@
+---
+description: "Every command of beacon and beacon-probe, with an example and its flags."
+pageClass: rf-page
+---
+
+<script setup>
+import CliHelp from '../.vitepress/reference/CliHelp.vue'
+</script>
+
 # Command line
 
-Every command and flag of Beacon's three binaries:
-
-- `beacon` is the service, and the commands that run it and administer the running service.
-- `beacon-probe` is the probe agent that runs on every probe location.
-- `beacon-oncall` runs on the agent's machine and starts the agent when Beacon notifies it.
-
-Each answers `version` (the version, commit and build) and `help` (the whole usage).
-
-## beacon
-
-`serve` runs the service. Every other command talks to the running service over its admin socket in the data directory. That is `/var/lib/beacon` by default, or `BEACON_DATA_DIR` when that is set. So run them inside the container:
+Run `beacon` in Beacon's container, on its host. It acts as the owner of everything, and asks for no sign-in.
 
 ```bash
-docker exec beacon beacon token list
+docker compose exec beacon beacon machine list
 ```
+
+`-h` after a command prints its flags. A flag that takes `@FILE` reads the file, and `-password-file -` reads standard input. Add `-T` after `exec` when you pipe something in. Without Docker, set `BEACON_DATA_DIR` to the service's data directory.
+
+## Machines {#machine}
 
 | Command | What it does |
 | --- | --- |
-| `serve` | Run the service: the console, the API and MCP, the alert router and notification, the gateway and the SSH channel. Takes `-data-dir` (default `/var/lib/beacon`), `-listen` (`:17001`), `-gateway-listen` (`:17006` or `off`), `-ssh-listen` (`:17002` or `off`), `-storage` (`sqlite` or `postgres`), `-postgres-dsn-file`, `-ha`, `-ha-name` and `-ha-id`. All runtime settings live in the database ([System settings](config.md)) |
-| `config` | The configuration in the database and the rule engine's token: [import, export, history, revert, rules-token](#beacon-config) |
-| `setup` | Print the one-time link that makes the first account, an owner, valid 30 minutes |
-| `user` | People: [list, invite, disable, enable, role, reset, two-factor-reset](#beacon-setup-user-agent) |
-| `agent` | Agents of a person: [add, list, machines, remove](#beacon-setup-user-agent) |
-| `token` | Credentials: [create, list, revoke, ssh-key, machines, claim](#beacon-token) |
-| `machine` | Machines: [add, import, set, login, who, group, connector, list, remove, ca](#beacon-machine-ssh) |
-| `access` | Access rules: [list, add, remove, enable, disable, reach](#beacon-machine-ssh) |
-| `ssh` | The SSH channel: [pause, resume, status, terminate](#beacon-machine-ssh) |
-| `kube` | Kubernetes clusters whose credentials Beacon keeps: [add, list, remove, check, config](#beacon-kube) |
-| `database` | Databases whose logins Beacon keeps: [add, set, login, list, remove](#beacon-database) |
-| `enroll` | A gateway token for a machine or a rule engine: [probe, host, heartbeat, rules](#beacon-enroll-silence-drill) |
-| `silence` | Silences: [create, list, expire](#beacon-enroll-silence-drill) |
-| `vault` | The vault's collections on the host: [import, export, purge](#beacon-vault) |
-| `drill` | Rehearse an outage: [fail, off, status](#beacon-enroll-silence-drill) |
-| `audit` | The audit log's chain: [verify](#beacon-audit-storage) |
-| `storage` | The database's health: [check](#beacon-audit-storage); the move to PostgreSQL: [migrate](#beacon-audit-storage) |
-| `healthcheck` | Exit 0 when the service answers; the image's health check. Takes `-url` (default `http://127.0.0.1:17001/livez`, which is 200 on a healthy standby; `/healthz` is the load balancer's check and is 503 there) |
-| `version` | The version, commit and build |
-| `help` | The whole usage, with the roles, presets and scopes |
+| `beacon machine add web-1 203.0.113.10` | Add a machine and pin its host key. It prints what to run on the machine |
+| `beacon machine add web-2 10.0.0.12 -gateway web-1` | A machine reached through another one |
+| `beacon machine add home connector -key @home.pub` | A machine behind NAT, which connects out itself |
+| `beacon machine import machines.csv -commit` | Add machines from a CSV file (`name`, `address`, `accounts`, `groups`, `labels`, `note`). Without `-commit`, only check it |
+| `beacon machine list` | List the machines |
+| `beacon machine set web-1 -labels env=prod` | Change a machine. Each flag replaces the whole setting, and `-` clears it |
+| `beacon machine login switch-1 -username admin -password-file -` | Keep the login of a Telnet device |
+| `beacon machine connector home -key @home.pub` | Change the key a machine connects out with |
+| `beacon machine who web-1` | Show who may use a machine, by which rule |
+| `beacon machine remove web-1` | Remove a machine. Its sessions stay |
+| `beacon machine ca` | Print the key machines trust (`TrustedUserCAKeys`) |
+| `beacon machine group list` | List the machine groups with their IDs |
+| `beacon machine group add web -parent ID` | Add a group, under another with `-parent` |
+| `beacon machine group put ID web-1 web-2` | Put machines in a group |
+| `beacon machine group take ID web-2` | Take machines out of it |
+| `beacon machine group remove ID` | Remove a group. Its machines stay |
 
-### beacon config
+<CliHelp of="machine" />
 
-The catalogue and the monitors live in the database ([Monitor a service](../guide/monitoring.md)). These commands change them as one versioned change. `import` reads `DIR/catalog` and `DIR/monitors`, the layout `export` writes, and also the layout from before monitors (`DIR/targets` and `DIR/targets/modules.yml`), turned into monitors.
+## Access rules {#access}
 
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `import` DIR | `-dry-run`, `-note` | Make DIR's files the catalogue and the monitors, as one change. `-dry-run` says what would change and changes nothing; `-note` says why, kept with the change and shown in the alert chat |
-| `export` DIR | | Write the configuration there in the same layout, and remove files the configuration does not hold |
-| `history` | `-limit` | The changes: version, time, who, via, action, note. `-limit` (default 20) says how many |
-| `revert` VERSION | `-note` | Go back to a version from `history` |
-| `rules-token` | `-rotate` | Print the rule engine's bearer token on standard output, or generate and store a new one with `-rotate` |
-
-### beacon setup, user, agent
-
-People's own accounts and their agents ([Invite your team](../guide/people.md)). One-time links and token secrets print once, on standard output. Everything else goes to standard error.
-
-**`beacon user`** — the people:
-
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `list` | | People, their roles, the machines they reach and their agents, and invitations not yet used |
-| `invite` | `-role`, `-note` | A one-time link to join as a role. `-role` is one of `viewer`, `oncall`, `operator`, `owner`; `-note` says who it is for |
-| `disable` NAME, `enable` NAME | | Stop or restore someone's sign-in |
-| `role` NAME ROLE | | Change the role; their sessions and agents follow at once |
-| `reset` NAME | | A one-time link to choose a new password; their console sign-ins and their agents' OAuth sign-ins end then, and their agents' tokens keep working unless revoked |
-| `two-factor-reset` NAME | | Take two-factor sign-in off the account of someone who lost their authenticator and recovery codes; their console sessions end, and they set it up again at their next sign-in when the owner requires it |
-
-**`beacon agent`** — a person's agents:
-
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `add` NAME | `-owner`, `-preset`, `-scopes`, `-machines`, `-expires`, `-ssh-key` | An agent of a person and its first token, with the snippets that use it. `-owner` names the person; `-preset` is `readonly`, `oncall` or `operator`, the strongest the owner's role allows; `-scopes` gives custom scopes instead of a preset; `-machines` the machines it reaches as a machine list (below), none when left out; `-expires` (default `365d`); `-ssh-key` adds a public key for the channel, a key or `@FILE` |
-| `list` | | Every agent: owner, preset, what it may do, machine access, tokens, OAuth sign-ins, keys |
-| `machines` NAME LIST | | Set the machines an agent reaches, as a machine list (below) |
-| `remove` NAME | | Remove an agent, with its tokens, OAuth sign-ins and keys |
-
-A **machine list** is `all`, `none`, or machine names, separated by commas. `all` is every machine, critical ones included, and machines added later. Each name can end in `@END`, when its access ends: a duration (`72h`, `30d`), a date (`2026-12-31`), a time in RFC 3339, or `never`. A machine named already keeps its end unless another is given ([Machine access](permissions.md#machine-access)).
-
-### beacon token
-
-Credentials with scopes by name, for machines and scripts. Agents' tokens come from [beacon agent](#beacon-setup-user-agent) or the console. The secret of a new token prints once, on standard output.
-
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `create` NAME | `-scopes`, `-expires`, `-ssh-key`, `-machines` | A token. `-scopes` (default `status:read`), comma-separated; `-expires` (default `365d`); `-ssh-key` a public key for the channel, a key or `@FILE`; `-machines` the machines it reaches, as a [machine list](#beacon-setup-user-agent), none when left out |
-| `list` | | Every token: scopes, machine access, expiry, lifetime, when renewed, who made it |
-| `revoke` NAME | | Delete a token at once |
-| `ssh-key` NAME `add` KEY | | Add a public key to a token (`@FILE` reads it from a file) |
-| `ssh-key` NAME `remove` FINGERPRINT | | Remove one of a token's keys |
-| `machines` NAME LIST | | The machines a token reaches through the channel, as a [machine list](#beacon-setup-user-agent): `all` for every machine, machines added later included, or names, each of which may end |
-| `claim` NAME | `-owner`, `-agent`, `-preset` | Make a legacy token an agent of a person. `-owner` names the person; `-agent` names the agent (the token's own name by default); `-preset` is `readonly`, `oncall`, `operator` or `custom` (it keeps its scopes), never one that asks for a scope the token does not hold |
-
-### beacon machine, ssh
-
-Machines, their groups, access rules and the SSH channel ([Manage machines](../guide/machines.md)), as `beacon` on the host: it may do all of it, critical machines included. `add` prints what the machine needs on its side.
-
-**`beacon machine`**:
-
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `add` NAME HOST[:PORT] | `-protocol`, `-gateway`, `-user`, `-accounts`, `-labels`, `-groups`, `-databases`, `-platform`, `-critical`, `-note`, `-replace`, `-key`, `-host-key` | Pin a machine's host key and reach it at its address. `-gateway` names another machine Beacon reaches it through, as `ssh -J` does, for a machine in a network Beacon cannot reach: HOST[:PORT] is then its address in the gateway's network ([Machines behind a gateway](../guide/machines.md#machines-behind-a-gateway)). `-user` is the default account on the machine (default `beacon`); `-accounts` more accounts, `name` or `name:note`, comma-separated (the setup it prints trusts Beacon's certificates for those accounts alone); `-labels` `key=value` pairs; `-groups` the machine groups it sits in; `-databases` the ports behind it that are databases, `port=postgres` or `port=mysql`, comma-separated, whose forwards have their SQL statements recorded (none: 5432 and 3306 are read as theirs; [Reach a database](../guide/machines.md#databases)); `-platform` `linux` or `other`; `-critical` marks it critical (core): only an owner changes it, or the mark; `-note` says what it is; `-replace` pins the host key of a machine that is added already. `-protocol telnet` adds a Telnet device, a shell and commands but no files: port 23 by default, at its address or through `-gateway`, with no host key and no setup; like the address, the protocol changes only with `-replace`, which forgets the login Beacon keeps ([Telnet devices](../guide/machines.md#telnet-devices)) |
-| `add` NAME connector | the same | A machine behind NAT, which connects out to Beacon with `ssh -R`; `-key` is the public key it connects with, `-host-key` its host key (learned at its first connection when left out) |
-| `import` FILE | `-commit` | Check a CSV file of machines row by row (`name`, `address`, `accounts`, `groups`, `labels`, `note`); with `-commit`, add the rows without problems and print what remains on them ([Import machines from a file](../guide/machines.md#import-machines)) |
-| `set` NAME | `-accounts`, `-labels`, `-groups`, `-databases`, `-platform`, `-note`, `-critical`, `-gateway` | Change a machine's settings: each flag given replaces that setting (`-labels -`, `-groups -` and `-databases -` clear them; `-critical true` or `false`; `-gateway MACHINE` changes its route, `-gateway -` has Beacon dial its address itself) |
-| `login` NAME | `-account`, `-username`, `-password-file`, `-login-prompt`, `-password-prompt`, `-shell-prompt`, `-clear` | Keep the login Beacon signs in to a Telnet device with, for an account (`-account`; none: its default one): `-username` its user name, `-password-file FILE` its password, read from the file or with `-` from standard input, never from the command line; the prompts are regular expressions (`""` for the default). A flag left out keeps what is kept. `-clear` forgets it, and so does registering the device again, changing its gateway, or registering its gateway again with another host key. Beacon never shows it again ([Telnet devices](../guide/machines.md#telnet-devices)) |
-| `who` NAME | | Who reaches the machine: each person, agent and token, as which accounts, through which rules |
-| `group` | `-parent` | The machine tree: `group list`, `group add NAME [-parent ID]`, `group remove ID`, `group put ID MACHINE…` and `group take ID MACHINE…` |
-| `connector` NAME | `-key` | Set or change the key a connector machine connects out with |
-| `list` | | Every machine: address (with `via GATEWAY` for a machine behind a gateway, and `(telnet)` for a Telnet device), accounts, groups, host key, whether a connector is connected |
-| `remove` NAME | | Remove a machine |
-| `ca` | | The certificate authority key machines trust (`TrustedUserCAKeys`) |
-
-**`beacon access`** — who may use which machines, as which accounts, and which Kubernetes clusters and databases ([Access rules](permissions.md#access-rules)):
-
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `list` | | Every access rule: subjects, machines, accounts, clusters, databases with their accounts, state |
-| `add` | `-name`, `-subjects`, `-machines`, `-clusters`, `-databases`, `-database-accounts`, `-accounts`, `-from`, `-until`, `-actions` | Add a rule. `-subjects` is `everyone`, `user:NAME`, `group:NAME`, `agent:NAME`, `token:NAME`, comma-separated; `-machines` is `all`, machine names, `group:ID`, `label:KEY=VALUE`; `-clusters` selects Kubernetes clusters the same way, which the subjects use with kubectl ([Kubernetes clusters](../guide/kubernetes.md#access)); `-databases` selects databases Beacon keeps the logins of the same way, and `-database-accounts` the databases' accounts it allows (every one when left out; [Databases](../guide/databases.md#access)); `-accounts` the machines' accounts it allows (every one when left out); `-from` and `-until` RFC 3339 times. `-actions` is taken and ignored, as earlier scripts send it |
-| `remove` ID, `enable` ID, `disable` ID | | Remove a rule, or switch it on or off |
-| `reach` SUBJECT | | What a subject (`user:NAME`, `agent:NAME`, `token:NAME`) reaches now, machine by machine |
-
-**`beacon ssh`** — pausing access, and ending sessions ([Pause access](../guide/stop.md)):
-
-| Subcommand | What it does |
+| Command | What it does |
 | --- | --- |
-| `pause` | Stop everyone's access to machines, clusters and databases at once, people's and agents' |
-| `resume` | Allow it again |
-| `status` | Whether the channel is on, paused since when, and its host key |
-| `terminate` SESSION `-reason` TEXT | End a live session now; its record, the audit log and the chat say why |
+| `beacon access add -name dba -subjects group:dba -machines label:role=db -accounts postgres` | Add an access rule |
+| `beacon access list` | List the rules with their IDs |
+| `beacon access reach user:alice` | Show what someone may use now |
+| `beacon access disable ID` | Switch a rule off |
+| `beacon access enable ID` | Switch it on |
+| `beacon access remove ID` | Remove it |
 
-### beacon kube {#beacon-kube}
+<CliHelp of="access" />
 
-Kubernetes clusters whose credentials Beacon keeps ([Kubernetes clusters](../guide/kubernetes.md)), as `beacon` on the host: it may add a cluster at this host's own address and change a critical one. A value given as `@FILE` is read from the file.
+## SSH access {#ssh}
 
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `add` NAME | `-server`, `-ca`, `-insecure`, `-tls-server-name`, `-token`, `-client-cert`, `-client-key`, `-kubeconfig`, `-context`, `-impersonate`, `-labels`, `-groups`, `-critical`, `-note`, `-replace` | Add a cluster: its API server (`-server`, https), the CA bundle it chains to (`-ca`, PEM; none: the system's roots) or `-insecure` to check no certificate, the name to check it for (`-tls-server-name`), and the credential Beacon keeps: `-token`, or `-client-cert` and `-client-key`. Or `-kubeconfig FILE` alone, of which `-context`'s cluster and user are taken (its current context when left out; a user that runs a plugin is refused). `-impersonate` names who acts to the cluster; `-labels` `key=value` pairs and `-groups` machine group IDs, for rules to select it by; `-critical` marks it critical (core): only an owner changes it, or the mark; `-replace` replaces a cluster of the same name |
-| `list` | | Every cluster: server, the kind of credential, impersonation, critical, its URL through Beacon |
-| `remove` NAME | | Remove a cluster and its credential; what is open on it closes |
-| `check` NAME | | Ask the cluster for its version and whether it takes the credential Beacon keeps |
-| `config` NAME | `-namespace`, `-token-file`, `-run`, `-ca` | Print a kubeconfig that reaches the cluster through Beacon: its server is Beacon's public URL with `/k8s/NAME`, its user a placeholder for a Beacon token or `-token-file` for where kubectl reads it; `-run` `ALERT/DELIVERY` names an agent run in the server; `-ca` Beacon's own CA bundle, when its certificate is not a public one |
-
-### beacon database {#beacon-database}
-
-PostgreSQL, MySQL, SQL Server, MongoDB and Redis databases whose logins Beacon keeps ([Databases](../guide/databases.md)), as `beacon` on the host: it may add a database at this host's own address (as only `beacon machine add` on the host adds a machine there), change a critical one and keep an account's login. A value given as `@FILE` is read from the file.
-
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `add` NAME | `-engine`, `-address`, `-accounts`, `-via`, `-tls`, `-ca`, `-tls-server-name`, `-default-database`, `-auth-source`, `-labels`, `-groups`, `-critical`, `-note`, `-replace` | Add a database: `-engine` `postgres`, `mysql` (MariaDB too), `sqlserver`, `mongodb` or `redis`, `-address` `HOST` or `HOST:PORT` (by default 5432, 3306, 1433, 27017 or 6379), `-accounts` its accounts, `name` or `name:note`, comma-separated, the names clients and access rules use. `-via` names the machine Beacon reaches it through (none: Beacon's own host); `-tls` is `off` (the default), `require` or `verify`, with `-ca` the PEM bundle its certificate chains to (none: the system's roots) and `-tls-server-name` the name to check it for; `-default-database` the database a client that names none signs in to (for Redis, a number); `-auth-source` MongoDB's database its users are defined in (none: `admin`); `-labels` `key=value` pairs and `-groups` machine group IDs, for rules to select it by; `-critical` marks it critical (core); `-replace` adds it again in place of the database of its name, without its logins. It prints the commands that keep a login and give access |
-| `set` NAME | `-address`, `-via`, `-tls`, `-ca`, `-tls-server-name`, `-default-database`, `-auth-source`, `-accounts`, `-labels`, `-groups`, `-critical`, `-note` | Change what the flags give, the rest staying; `-` clears a value (`-via -`: Beacon's own host). A new address, route or TLS forgets every login Beacon kept for it, and an account left out of `-accounts` loses its own |
-| `login` NAME | `-account`, `-user`, `-password-file`, `-clear` | Keep the login Beacon signs in to an account with (`-account`; on a database of one account it may be left out): `-user` the server's user name, `-password-file FILE` its password, read from the file or with `-` from standard input, never from the command line. A flag left out keeps what is kept. `-clear` forgets it, and so does registering the machine the database is reached through again with another host key. Beacon never shows it again |
-| `list` | | Every database: engine, address, the machine it goes through, TLS, its accounts and whether a login is kept for each, groups, note |
-| `remove` NAME | | Remove a database and the logins kept for it; what is open on it closes, and its sessions stay on record |
-
-### beacon enroll, silence, drill
-
-**`beacon enroll`** — a machine's gateway token, printed once and alone on standard output, so a deploy script can pass it straight to the machine:
-
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `probe` NAME | `-rotate` | A probe location's token, with the scopes to push results and fetch what to check |
-| `host` NAME | `-rotate` | A host's token, to push its own metrics |
-| `heartbeat` NAME | `-rotate` | A job's token, to push heartbeats |
-| `rules` NAME | `-rotate` | A rule engine sender token with `alerts:send` |
-
-`-rotate` replaces the token of a machine that is enrolled already. If the audit log cannot be written, nothing changes and the old token keeps working.
-
-**`beacon silence`**:
-
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `create` | `-matchers`, `-alert`, `-duration`, `-comment` | Stop notifying alerts that carry the given labels: `-matchers` as `alertname=X,service=Y`, or `-alert` with an alert group's id. `-duration` (at most 24h) and `-comment` are required |
-| `list` | | Silences active and pending, ending soonest first |
-| `expire` ID | | End a silence now, so the alerts it covered notify again |
-
-**`beacon drill`** — rehearse an outage ([Rehearse an outage](../guide/drills.md)):
-
-| Subcommand | What it does |
+| Command | What it does |
 | --- | --- |
-| `fail` 15m | Make `/drill/healthz` answer 503 for that long, and watch the alerts fire |
-| `off` | End the drill |
-| `status` | Whether a drill runs and until when |
+| `beacon ssh status` | Show whether access is on, and the host key |
+| `beacon ssh pause` | Stop everyone's access to machines, clusters and databases |
+| `beacon ssh resume` | Allow it again |
+| `beacon ssh terminate SESSION -reason "wrong machine"` | End a live session |
 
-### beacon vault {#beacon-vault}
+<CliHelp of="ssh" />
 
-**`beacon vault`** — the [vault](../guide/vault.md)'s collections, recorded as the command line's user. It never reaches people's personal vaults:
+## Kubernetes clusters {#kube}
 
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `import` FILE | `-collection`, `-format`, `-password-file` | Import a file into the collection named (or its id): `-format` is `bitwarden_json`, `bitwarden_csv`, `1password_csv`, `1password_1pux`, `1password_1pif`, `chrome_csv`, `firefox_csv`, `keepass_xml`, `keepassxc_csv`, `lastpass_csv`, `apple_csv`, `dashlane_csv`, `protonpass_csv`, `protonpass_json`, `nordpass_csv`, `keeper_csv`, `enpass_json`, `roboform_csv`, `zohovault_csv`, `keepass1_xml`, `safeincloud_xml`, `stickypassword_xml`, `passworddepot_xml`, `pwsafe_xml`, `passbolt_csv`, `msecure_csv`, `avira_csv`, `truekey_csv`, `myki_csv`, `buttercup_csv`, `padlock_csv`, `codebook_csv`, `logmeonce_csv`, `delinea_csv`, `netwrix_csv`, `psono_json`, `passwordboss_json`, `passman_json` or `kaspersky_txt` (`bitwarden_json`, `1password_1pux`, `protonpass_json` and `dashlane_csv` take the zip file as it is; Bitwarden's brings its attachments, and each 1Password vault goes into a collection nested under the one named); `-password-file` holds a password-protected Bitwarden export's password. Records that cannot be read are listed and skipped |
-| `export` | `-collection`, `-password-file`, `-out` | Write the collection to `-out` in Bitwarden's password-protected JSON, sealed with the password in `-password-file` |
-| `purge` | | Delete now what the hourly sweep would: items in the trash for 30 days, grants that ended 30 days ago and Sends past their deletion date |
-
-### beacon audit, storage
-
-**`beacon audit`** and **`beacon storage`** read the database itself, whether or not the service runs. Each takes `-data-dir`, `-storage` and `-postgres-dsn-file`:
-
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `audit verify` | `-from-seq` | Walk the audit log's hash chain — from the checkpoint covering `-from-seq`, or over everything still present — and say where it broke (exit 1) or how much it verified |
-| `storage check` | | The database's health: the backend's own check (SQLite's integrity check, or every table on PostgreSQL), what each bucket holds, and the audit chain's verification |
-| `storage migrate` | `-to`, `-postgres-dsn-file` | Move the SQLite database into the PostgreSQL one `-postgres-dsn-file` names, in one transaction with the counts checked before it commits. The SQLite file is kept, and keeps serving until `beacon serve` runs with `-storage postgres`. Rolling back is leaving `-storage` at `sqlite` (what was written to PostgreSQL after the move is not in the SQLite file). `-to postgres` is the destination today. Stop the service first: the steps are in [Run on PostgreSQL](../self-hosting/postgres.md) |
-
-## beacon-probe
-
-The probe agent ([Probe locations](../self-hosting/probes.md)).
-
-- **Secret files**: a module's `password_file` and other `*_file` fields hold a file name, read from `-secrets-dir` only (default `/etc/beacon-probe/secrets`). A module that names a path is refused.
-- **`docker` modules**: `-docker-host` is the Docker Engine on the probe's own host (default from `BEACON_PROBE_DOCKER_HOST`, else `unix:///var/run/docker.sock`; `tcp://host:port` for one listening on TCP without TLS, such as a socket proxy). The centre can name only a Docker host on TCP, not a socket ([Docker containers](monitors.md#docker)).
-- **`browser` modules**: `-browser` is the Chromium that loads their pages (default from `BEACON_PROBE_BROWSER`, empty for none): `http://host:port` of one started with `--remote-debugging-port`, or the `ws://` or `wss://` address of its DevTools WebSocket, such as a browser service's. Without one they fail with `browser` ([Pages in a real browser](monitors.md#browser)).
-- **`tailscale` modules**: `-tailscale-socket` is `tailscaled`'s local API (default from `BEACON_PROBE_TAILSCALE_SOCKET`; empty for `/var/run/tailscale/tailscaled.sock`, `/run/tailscale/tailscaled.sock` or `/var/run/tailscaled.socket`). Without it they use the `tailscale` command; without either they fail with `tailscale` ([Tailscale ping](monitors.md#tailscale)).
-
-| Subcommand | Flags | What it does |
-| --- | --- | --- |
-| `agent` | `-gateway`, `-token-file`, `-state`, `-interval`, `-textfile`, `-proc`, `-listen`, `-secrets-dir`, `-docker-host`, `-browser`, `-tailscale-socket` | Push mode: fetch targets and modules from the gateway (`-gateway`), probe every `-interval` (default `1m`) and push the results. A queue on disk in `-state` (default `/var/lib/beacon-probe`) holds them when the gateway cannot be reached. `-token-file` (default `/etc/beacon-probe/token`) holds the token from `beacon enroll probe`. `-textfile` (default `/var/lib/beacon-probe/textfile`) reads `*.prom` files, heartbeats. `-proc` (default `/proc`) reads the host's own metrics. `-listen` (default `127.0.0.1:17009`, empty for none) serves `/healthz` and `/metrics` for a look by hand |
-| `serve` | `-listen`, `-modules`, `-textfile`, `-proc`, `-secrets-dir`, `-docker-host`, `-browser`, `-tailscale-socket` | Pull mode, like the Blackbox Exporter: answer `/probe` and `/metrics` for a scraper. `-modules` (default `/etc/beacon-probe/modules.yml`) reloads on SIGHUP |
-| `check` | `-modules` | Validate the module file, as the centre checks it on import |
-| `run` MODULE TARGET | `-modules`, `-secrets-dir`, `-docker-host`, `-browser`, `-tailscale-socket`, `-screenshot` | Probe once and print the result; `-screenshot FILE` writes what a `browser` module's browser saw, a JPEG, whether the check passed or failed |
-| `version` | | The version, commit and build |
-
-## beacon-oncall
-
-Runs on the agent's machine ([Notify agents by webhook](../integrations/webhooks.md)). It takes Beacon's signed webhook and answers at once. Then it starts the program named by `-run` through `/bin/sh -c`, with the payload on standard input and the alert in `BEACON_*` environment variables.
-
-| Flag | Default | What it does |
-| --- | --- | --- |
-| `-listen` | `:17007` | The address to take Beacon's webhook on |
-| `-secret-file` | required | The file with the healing rule's signing secret, the same value as its `agent_secrets.<name>.secret` in Beacon's settings |
-| `-run` | required | The program for firing events |
-| `-run-resolved` | none | The program for resolved events; without it they are acknowledged and nothing runs |
-| `-report-url` | none | Fixed HTTPS base URL for programme execution reports. Set both report flags |
-| `-report-token-file` | none | The file with the separate `alerts:report` credential named by the healing rule |
-| `-concurrency` | `2` | Programs running at once; the rest wait. At most 32 |
-| `-timeout` | `30m` | The time a program gets before its process group is killed |
-| `-log-dir` | `/var/lib/beacon-oncall/logs` | Each run's output, as `<time>-<delivery>.log` |
-| `-keep` | `720h` | Logs older than this are removed; `0` keeps them all |
-
-### Check a first drill
-
-`beacon-oncall check` reads the centre's current credentials and SSH enrolment before the [first drill](../self-hosting/install.md#prepare-a-first-wake-on-the-centre). Run it as the Linux user that `beacon-oncall` runs as. `-hook` and `-chat` are optional; the other flags are required.
-
-| Flag | What it expects |
+| Command | What it does |
 | --- | --- |
-| `-url` | The centre's public base URL |
-| `-owner`, `-agent` | The Beacon account and the agent's name |
-| `-machine` | The one enrolled machine selected for the drill |
-| `-agent-token-file` | The agent's token file |
-| `-reporter` | The token name following `token:` in the healing rule's `reporter` |
-| `-report-token-file` | The receiver's separate `alerts:report` token file |
-| `-hook` | Optional. The name of the healing rule to check before the drill |
-| `-chat` | Optional, with `-hook`. The chat route expected for critical alerts |
+| `beacon kube add prod -server https://203.0.113.20:6443 -ca @ca.crt -token @token` | Add a cluster with a token, or with `-client-cert` and `-client-key` |
+| `beacon kube add prod -kubeconfig config -context prod` | Add one from a kubeconfig. It takes no `exec` or `auth-provider` |
+| `beacon kube list` | List the clusters |
+| `beacon kube check prod` | Check that the cluster answers and takes the credential |
+| `beacon kube config prod > prod.yaml` | Print a kubeconfig that goes through Beacon |
+| `beacon kube remove prod` | Remove a cluster and its credential |
 
-The check exits with status 1 when a credential or the machine does not pass.
+<CliHelp of="kube" />
 
-`beacon-oncall version` prints the version, commit and build. The wrappers around Claude Code and Codex, and the unit that runs it, are in `contrib/oncall` in the repository.
+### Credentials {#kube-credentials}
+
+| | |
+| --- | --- |
+| Token | A ServiceAccount's, or another that does not expire soon |
+| Client certificate | With its key, both PEM |
+| Where it goes | Only to the server it was given for. A new server needs the credential again |
+| A cluster on Beacon's own host | Added with this command only |
+| Who acts, in the cluster's own log | With `-impersonate`, and a credential that may impersonate: the user `beacon:alice` in the groups `beacon:people` and `beacon:group:GROUP`, or `beacon:agent:claude-code` in `beacon:agents` and `beacon:agents-of:alice`. Otherwise, the credential's own user |
+| kubectl | 1.30 or later for `exec`, 1.31 or later for `port-forward` |
+
+## Databases {#database}
+
+| Command | What it does |
+| --- | --- |
+| `beacon database add orders -engine postgres -address 10.0.0.15 -accounts app,report` | Add a database. The [engines and their fields](#database-engines) are below |
+| `beacon database login orders -account report -user report -password-file -` | Keep the login of an account. The password is typed or piped, never an argument |
+| `beacon database list` | List the databases, and which accounts have a login |
+| `beacon database set orders -tls verify -ca @ca.crt` | Change a database. A new address, route or TLS mode forgets its logins |
+| `beacon database remove orders` | Remove a database and its logins |
+
+<CliHelp of="database" />
+
+### Database engines {#database-engines}
+
+| Engine | `-engine` | Port | Signs in with |
+| --- | --- | --- | --- |
+| PostgreSQL | `postgres` | 5432 | SCRAM-SHA-256, MD5; a plain password over TLS only |
+| MySQL, MariaDB | `mysql` | 3306 | `caching_sha2_password`, `mysql_native_password`; `mysql_clear_password` over TLS only |
+| SQL Server | `sqlserver` | 1433 | SQL Server authentication |
+| MongoDB 3.6 or later | `mongodb` | 27017 | SCRAM-SHA-256, SCRAM-SHA-1 |
+| Redis | `redis` | 6379 | An ACL user; `default` for a server with `requirepass` |
+
+Kerberos, LDAP, Windows sign-in and client certificates are not supported.
+
+| Field | Default | Values |
+| --- | --- | --- |
+| `-via` | Beacon's own host | A machine reached over SSH, not a Telnet device |
+| `-tls` | `off` | `require` encrypts, `verify` checks the certificate too |
+| `-ca` | The system's roots | PEM, for `verify` |
+| `-tls-server-name` | The address's host | The name the certificate is checked for |
+| `-default-database` | None | The database for a client that names none. A number for Redis |
+| `-auth-source` | `admin` | MongoDB: where its users are defined |
+
+One run answers 100 rows (at most 1,000) and may take 60 seconds (at most 600). The logins are forgotten when the address, the route or TLS changes, and when the machine it goes through gets a new host key.
+
+## People {#user}
+
+| Command | What it does |
+| --- | --- |
+| `beacon setup` | Print the link that makes the first account |
+| `beacon user invite -role oncall` | Print a link that invites someone |
+| `beacon user list` | List people, and invitations that are open |
+| `beacon user role alice operator` | Change someone's role |
+| `beacon user disable alice` | Stop someone from signing in |
+| `beacon user enable alice` | Let them sign in again |
+| `beacon user reset alice` | Print a link to choose a new password |
+| `beacon user two-factor-reset alice` | Remove the second step of someone who lost it |
+
+<CliHelp of="setup user" />
+
+## Agents {#agent}
+
+| Command | What it does |
+| --- | --- |
+| `beacon agent add claude-code -owner alice -preset readonly` | Make an agent and print its token |
+| `beacon agent list` | List the agents |
+| `beacon agent machines claude-code web-1,web-2@72h` | Set the machines an agent may use, each until an end if it has one |
+| `beacon agent remove claude-code` | Remove an agent with its tokens and keys |
+
+<CliHelp of="agent" />
+
+## Tokens {#token}
+
+| Command | What it does |
+| --- | --- |
+| `beacon token create report -scopes status:read -expires 90d` | Make a token and print it |
+| `beacon token list` | List the tokens |
+| `beacon token revoke report` | Delete a token |
+| `beacon token machines report web-1` | Set the machines a token may use |
+| `beacon token ssh-key report add @key.pub` | Let a key sign in to SSH as the token. `remove FINGERPRINT` takes it away |
+| `beacon token claim report -owner alice` | Turn a token into an agent of a person |
+
+<CliHelp of="token" />
+
+## Enrolment {#enroll}
+
+| Command | What it does |
+| --- | --- |
+| `beacon enroll probe tokyo` | Print the token of a probe location |
+| `beacon enroll host db-1` | Print the token of a host that sends its metrics |
+| `beacon enroll heartbeat backup` | Print the token of a push monitor |
+| `beacon enroll rules vmalert-2 -rotate` | Print the token of a rule engine. `-rotate` replaces the one there is, for the others too |
+
+<CliHelp of="enroll" />
+
+## Configuration {#config}
+
+| Command | What it does |
+| --- | --- |
+| `beacon config export backup` | Write the monitoring configuration to a folder, as [YAML](catalogue.md) |
+| `beacon config import backup -dry-run` | Replace them with a folder's. `-dry-run` only says what would change |
+| `beacon config history` | List the changes with their versions |
+| `beacon config revert 41` | Go back to a version |
+| `beacon config rules-token` | Print the rule engine's token. `-rotate` makes a new one |
+
+<CliHelp of="config" />
+
+## Silences {#silence}
+
+| Command | What it does |
+| --- | --- |
+| `beacon silence create -matchers service=shop -duration 2h -comment "new release"` | Silence the alerts with these labels, for at most 24 hours |
+| `beacon silence list` | List the silences |
+| `beacon silence expire ID` | End one |
+
+<CliHelp of="silence" />
+
+## Vault {#vault}
+
+| Command | What it does |
+| --- | --- |
+| `beacon vault import -collection Ops -format bitwarden_json export.json` | Import a file into a collection |
+| `beacon vault export -collection Ops -password-file password -out ops.json` | Export a collection, sealed with a password |
+| `beacon vault purge` | Delete now what has been in the trash for 30 days, and expired Sends |
+
+<CliHelp of="vault" />
+
+Formats: `bitwarden_json`, `bitwarden_csv`, `1password_1pux`, `1password_1pif`, `1password_csv`, `apple_csv`, `avira_csv`, `buttercup_csv`, `chrome_csv`, `codebook_csv`, `dashlane_csv`, `delinea_csv`, `enpass_json`, `firefox_csv`, `kaspersky_txt`, `keepass_xml`, `keepass1_xml`, `keepassxc_csv`, `keeper_csv`, `lastpass_csv`, `logmeonce_csv`, `msecure_csv`, `myki_csv`, `netwrix_csv`, `nordpass_csv`, `padlock_csv`, `passbolt_csv`, `passman_json`, `passwordboss_json`, `passworddepot_xml`, `protonpass_csv`, `protonpass_json`, `psono_json`, `pwsafe_xml`, `roboform_csv`, `safeincloud_xml`, `stickypassword_xml`, `truekey_csv`, `zohovault_csv`.
+
+## Storage {#storage}
+
+| Command | What it does |
+| --- | --- |
+| `beacon storage check` | Check the database |
+| `beacon storage migrate -to postgres -postgres-dsn-file dsn` | Copy the SQLite database to PostgreSQL. Stop the service first |
+| `beacon audit verify` | Check that the audit log was not altered. Exits with 1 when it was |
+
+<CliHelp of="storage audit" />
+
+## Drill {#drill}
+
+| Command | What it does |
+| --- | --- |
+| `beacon drill fail 15m` | Let the test address `/drill/healthz` fail, to see the alerts arrive |
+| `beacon drill status` | Show whether a drill runs |
+| `beacon drill off` | End it |
+| `beacon healthcheck` | Exit with 0 when the service answers |
+| `beacon version` | Print the version |
+
+<CliHelp of="drill healthcheck version" />
+
+## beacon serve {#serve}
+
+The container's own command. Every other setting is in the [console](config.md).
+
+| Flag | Variable | Default | What it is |
+| --- | --- | --- | --- |
+| `-data-dir` | `BEACON_DATA_DIR` | `/var/lib/beacon` | The directory with the database, `master.key` and the recordings |
+| `-listen` | `BEACON_LISTEN` | `:17001` | The console, the REST API and MCP |
+| `-gateway-listen` | `BEACON_GATEWAY_LISTEN` | `:17006` | The [address for machines](api.md#the-gateway), or `off` |
+| `-ssh-listen` | `BEACON_SSH_LISTEN` | `:17002` | SSH, or `off` |
+| `-storage` | `BEACON_STORAGE_DRIVER` | `sqlite` | `sqlite` or `postgres` |
+| `-postgres-dsn-file` | `BEACON_POSTGRES_DSN_FILE` | | The file with PostgreSQL's connection string |
+| `-ha` | `BEACON_HA` | `false` | Share a lease with a standby, on PostgreSQL |
+| `-ha-name` | `BEACON_HA_NAME` | `beacon` | The lease's name, the same on both |
+| `-ha-id` | `BEACON_HA_ID` | Host name, process and a random part | This instance's name |
+
+### First start {#first-start}
+
+These set the first values of a new Beacon. Later, the [console](config.md) changes them. The last four can also be read from a file, with `_FILE` after the name.
+
+| Variable | What it sets |
+| --- | --- |
+| `BEACON_PUBLIC_URL` | `public_url` |
+| `BEACON_SSH_PUBLIC_ADDRESS` | `ssh.public_address` |
+| `BEACON_TRUSTED_PROXIES` | `trusted_proxies`, separated by commas |
+| `BEACON_LANGUAGE` | `language` |
+| `BEACON_TIMEZONE` | `timezone` |
+| `BEACON_BUILTIN_PROBE` | `builtin_probe.enabled`, `on` or `off` |
+| `BEACON_VM_URL` | `victoriametrics.url` |
+| `BEACON_VM_USER` | `victoriametrics.username` |
+| `BEACON_VM_PASSWORD` | `secrets.victoriametrics_password` |
+| `BEACON_RULES_TOKEN` | The rule engine's token, at least 24 characters |
+| `BEACON_SSH_HOST_KEY` | The SSH host key of an earlier installation |
+| `BEACON_SSH_CA_KEY` | The key its machines trust |
+
+## beacon-probe {#beacon-probe}
+
+Runs at each [probe location](../guide/probes.md).
+
+| Command | What it does |
+| --- | --- |
+| `beacon-probe agent -gateway https://metrics.example.com` | Check what Beacon asks for and send the results |
+| `beacon-probe run -modules modules.yml http_2xx https://shop.example.com` | Check once and print the result |
+| `beacon-probe check -modules modules.yml` | Check a module file |
+| `beacon-probe serve -modules modules.yml` | Answer `/probe` and `/metrics`, for a Prometheus of your own |
+| `beacon-probe version` | Print the version |
+
+| Flag | Default | What it is |
+| --- | --- | --- |
+| `-gateway` | | Beacon's address for machines |
+| `-token-file` | `/etc/beacon-probe/token` | The token from `beacon enroll probe` |
+| `-interval` | `1m` | How often to check |
+| `-state` | `/var/lib/beacon-probe` | What waits to be sent while Beacon cannot be reached, 64 MB at most |
+| `-textfile` | `/var/lib/beacon-probe/textfile` | A folder of `*.prom` files to send along |
+| `-secrets-dir` | `/etc/beacon-probe/secrets` | The files that modules name in `password_file` and the like |
+| `-docker-host` | `unix:///var/run/docker.sock` | [Docker](monitors.md#docker). Also `BEACON_PROBE_DOCKER_HOST` |
+| `-browser` | | [Chromium](monitors.md#browser). Also `BEACON_PROBE_BROWSER` |
+| `-tailscale-socket` | Its usual place | [Tailscale](monitors.md#tailscale). Also `BEACON_PROBE_TAILSCALE_SOCKET` |
+| `-listen` | `127.0.0.1:17009` | `/healthz` and `/metrics` of the probe |
+| `-proc` | `/proc` | Where the host's metrics are read |
+| `-modules` | `/etc/beacon-probe/modules.yml` | The module file of `run`, `check` and `serve` |
+| `-screenshot` | | With `run`: the file for what the browser saw, a JPEG |
+
+## beacon-oncall {#beacon-oncall}
+
+Runs on the agent's computer and starts the agent when an alert fires. Its [flags](webhooks.md#beacon-oncall) are with the webhooks. `beacon-oncall check` tests its credentials before the first alert, and exits with 1 when one does not work.
+
+| Flag of `check` | What it is |
+| --- | --- |
+| `-url` | Beacon's address |
+| `-owner` | The person the agent acts for |
+| `-agent` | The agent's name |
+| `-agent-token-file` | The file with its token |
+| `-machine` | A machine it may use |
+| `-reporter` | The name of the token that reports how a run went |
+| `-report-token-file` | The file with that token |
+| `-hook` | A healing rule to check too |
+| `-chat` | With `-hook`: where its alerts must go |

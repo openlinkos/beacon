@@ -1,0 +1,119 @@
+{
+  "zone": "Asia/Shanghai",
+  "machine": "web-1",
+  "account": "ops",
+  "actor": "chen / claude-code",
+  "monitor": [
+    {
+      "at": "2026-12-23T18:09:03.007Z",
+      "state": "degraded",
+      "locations": [
+        "singapore"
+      ]
+    },
+    {
+      "at": "2026-12-23T18:09:09.092Z",
+      "state": "down",
+      "locations": [
+        "sao-paulo",
+        "singapore",
+        "tokyo"
+      ]
+    },
+    {
+      "at": "2026-12-23T18:10:12.036Z",
+      "state": "degraded",
+      "locations": [
+        "sao-paulo",
+        "singapore"
+      ]
+    },
+    {
+      "at": "2026-12-23T18:10:12.036Z",
+      "state": "up"
+    }
+  ],
+  "told": {
+    "at": "2026-12-23T18:09:19.394Z",
+    "channel": "Ops chat"
+  },
+  "called": {
+    "at": "2026-12-23T18:09:19.397Z"
+  },
+  "session": {
+    "at": "2026-12-23T18:09:26.939Z",
+    "id": "20261223-180926-753d90-1"
+  },
+  "commands": [
+    {
+      "at": "2026-12-23T18:09:28.393Z",
+      "command": "curl -sI https://shop.example.com/",
+      "exit": 7
+    },
+    {
+      "at": "2026-12-23T18:09:31.883Z",
+      "command": "systemctl --failed",
+      "exit": 0
+    },
+    {
+      "at": "2026-12-23T18:09:36.524Z",
+      "command": "journalctl -u nginx -n 12 --no-pager -o cat",
+      "exit": 0
+    },
+    {
+      "at": "2026-12-23T18:09:39.668Z",
+      "command": "ls -l /etc/nginx/ssl",
+      "exit": 0
+    },
+    {
+      "at": "2026-12-23T18:09:44.792Z",
+      "command": "journalctl -u renew-certificate -n 12 --no-pager -o cat",
+      "exit": 0
+    },
+    {
+      "at": "2026-12-23T18:09:48.534Z",
+      "command": "grep -rn shop-202 /etc/nginx",
+      "exit": 2
+    },
+    {
+      "at": "2026-12-23T18:09:51.459Z",
+      "command": "openssl x509 -in /etc/nginx/ssl/shop-2027.crt -noout -subject -dates",
+      "exit": 0
+    },
+    {
+      "at": "2026-12-23T18:10:02.148Z",
+      "command": "grep -n ssl_cert /etc/nginx/conf.d/shop.conf",
+      "exit": 0
+    },
+    {
+      "at": "2026-12-23T18:10:05.105Z",
+      "command": "sudo nginx -t",
+      "exit": 0
+    },
+    {
+      "at": "2026-12-23T18:10:08.290Z",
+      "command": "sudo systemctl start nginx",
+      "exit": 0
+    },
+    {
+      "at": "2026-12-23T18:10:11.988Z",
+      "command": "curl -sI https://shop.example.com/",
+      "exit": 0
+    },
+    {
+      "at": "2026-12-23T18:10:14.815Z",
+      "command": "exit"
+    }
+  ],
+  "files": [
+    {
+      "at": "2026-12-23T18:09:58.041Z",
+      "path": "/etc/nginx/conf.d/shop.conf",
+      "added": 2,
+      "removed": 2
+    }
+  ],
+  "resolved": {
+    "at": "2026-12-23T18:10:19.391Z"
+  }
+}

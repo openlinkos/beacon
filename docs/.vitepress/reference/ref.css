@@ -1,0 +1,117 @@
+/* The reference: lines that open, and what they hold. Ink on the page's ground; the only colour is a link's. */
+
+.rf-filter { position: sticky; top: calc(var(--vp-nav-height) + var(--vp-layout-top-height, 0px)); z-index: 5; display: flex; align-items: center; gap: 16px; margin: 24px 0 0; padding: 12px 0; background: var(--vp-c-bg); }
+.rf-filter input { flex: 1; min-width: 0; height: 40px; padding: 0 12px; border: 1px solid var(--vp-c-border); border-radius: 6px; background: var(--vp-c-bg); color: var(--vp-c-text-1); font-size: 15px; }
+.rf-filter input::placeholder { color: var(--vp-c-text-2); }
+.rf-filter input:focus-visible { outline: 2px solid var(--vp-c-text-1); outline-offset: -1px; }
+.rf-filter span { color: var(--vp-c-text-2); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rf-filter a { font-size: 13px; white-space: nowrap; }
+/* under the bar with the menu and the outline, which a narrower window has */
+@media (max-width: 1279px) { .rf-filter { top: calc(var(--vp-nav-height) + 48px); } }
+@media (max-width: 959px) { .rf-filter { top: 48px; } }
+@media (max-width: 639px) { .rf-filter input { font-size: 16px; } .rf-filter a { display: none; } }
+
+.vp-doc .rf-list { margin: 0 0 32px; }
+.vp-doc .rf-list > h3 { margin: 32px 0 12px; }
+.rf-row { border-top: 1px solid var(--vp-c-divider); scroll-margin-top: calc(var(--vp-nav-height) + 80px); }
+.rf-row:last-child { border-bottom: 1px solid var(--vp-c-divider); }
+.rf-row > summary { display: grid; grid-template-columns: 52px minmax(0, 11fr) minmax(0, 9fr) 16px; align-items: baseline; gap: 0 12px; padding: 9px 4px; cursor: pointer; list-style: none; }
+.vp-doc .rf-row > summary { margin: 0; }
+.rf-row > summary::-webkit-details-marker { display: none; }
+.rf-row > summary:has(.rf-name) { grid-template-columns: minmax(0, 3fr) minmax(0, 8fr) 16px; }
+.rf-row > summary:hover { background: var(--vp-c-bg-soft); }
+.rf-row > summary:focus-visible { outline: 2px solid var(--vp-c-text-1); outline-offset: -2px; }
+.rf-method { font-family: var(--vp-font-family-mono); font-size: 12px; font-weight: 600; color: var(--vp-c-text-1); }
+.rf-method[data-method='GET'] { font-weight: 400; color: var(--vp-c-text-2); }
+.vp-doc .rf-path { padding: 0; background: none; color: var(--vp-c-text-1); font-size: 13px; overflow-wrap: anywhere; }
+.rf-path i { font-style: normal; color: var(--vp-c-text-2); }
+.rf-what { color: var(--vp-c-text-2); font-size: 14px; line-height: 1.5; }
+.rf-what em { font-style: normal; }
+.vp-doc .rf-link { color: var(--vp-c-text-3); text-decoration: none; opacity: 0; }
+.rf-row > summary:hover .rf-link, .rf-link:focus-visible { opacity: 1; }
+@media (hover: none) { .vp-doc .rf-link { opacity: 1; } }
+.rf-row[open] > summary .rf-what { color: var(--vp-c-text-1); }
+
+.rf-body { padding: 4px 4px 24px 68px; font-size: 14px; }
+.rf-body:has(> .rf-who > span > a), .rf-row > summary:has(.rf-name) + .rf-body { padding-left: 4px; }
+.vp-doc .rf-body p { margin: 8px 0; line-height: 1.6; overflow-wrap: anywhere; }
+.vp-doc .rf-body h4 { margin: 24px 0 4px; font-size: 13px; font-weight: 600; }
+.vp-doc .rf-body h4 span { margin-left: 8px; font-weight: 400; color: var(--vp-c-text-2); }
+.vp-doc .rf-who { color: var(--vp-c-text-2); }
+.rf-who > span { display: block; }
+.rf-wait { color: var(--vp-c-text-2); }
+.rf-again { text-decoration: underline; color: var(--vp-c-text-1); }
+
+.vp-doc ul.rf-fields { margin: 0; padding: 0; list-style: none; }
+.vp-doc .rf-fields > li { margin: 0; padding: 8px 0; border-top: 1px solid var(--vp-c-divider); }
+.vp-doc .rf-fields > li:first-child { border-top: 0; }
+.rf-field { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 13px; color: var(--vp-c-text-2); }
+.vp-doc .rf-field > code { padding: 0; background: none; color: var(--vp-c-text-1); font-size: 13px; font-weight: 600; }
+.rf-must { color: var(--vp-c-text-1); }
+.vp-doc .rf-fields p { margin: 2px 0 0; font-size: 14px; line-height: 1.55; }
+.vp-doc .rf-values { display: flex; flex-wrap: wrap; gap: 4px; color: var(--vp-c-text-2); }
+.vp-doc .rf-values code { font-size: 12px; }
+.vp-doc .rf-more, .vp-doc .rf-help { margin: 6px 0 0; }
+.rf-more > summary, .rf-help > summary { width: fit-content; color: var(--vp-c-text-2); font-size: 13px; cursor: pointer; }
+.rf-more > summary:hover, .rf-help > summary:hover { color: var(--vp-c-text-1); }
+.vp-doc .rf-more > .rf-fields { margin-left: 4px; padding-left: 14px; border-left: 1px solid var(--vp-c-divider); }
+
+.vp-doc .rf-help { margin: -8px 0 32px; }
+.rf-command { padding: 12px 0; border-bottom: 1px solid var(--vp-c-divider); }
+.vp-doc .rf-command pre { margin: 0 0 4px; font-family: var(--vp-font-family-mono); font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rf-command .rf-fields { padding-left: 16px !important; }
+
+.rf-table { overflow-x: auto; }
+.vp-doc .rf-table table { display: table; width: 100%; }
+.vp-doc .rf-table td:first-child { white-space: nowrap; }
+@media (max-width: 639px) {
+  .rf-row > summary { grid-template-columns: 52px minmax(0, 1fr) 16px; }
+  .rf-row > summary:has(.rf-name) { grid-template-columns: minmax(0, 1fr) 16px; }
+  .rf-row > summary .rf-link { grid-column: -2; grid-row: 1; }
+  .rf-row > summary .rf-what { grid-column: 2 / -2; }
+  .rf-row > summary:has(.rf-name) .rf-what { grid-column: 1 / -2; }
+  .rf-body { padding-left: 4px; }
+  .vp-doc .rf-table td:first-child { white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* The tables of the reference pages (pageClass: rf-page): lines between the rows, names in ink. */
+@media (min-width: 1280px) { .rf-page .VPDoc.has-aside .content-container { max-width: 752px; } }
+.rf-page .vp-doc :not(pre) > code { color: var(--vp-c-text-1); }
+.rf-page .vp-doc a > code { color: inherit; }
+@media (min-width: 640px) { .rf-page .vp-doc :is(p, li) > code { white-space: nowrap; } }
+.rf-page .vp-doc table { display: table; width: 100%; margin: 16px 0 24px; font-size: 14px; line-height: 1.55; }
+.rf-page .vp-doc table :is(tr, tr:nth-child(2n)) { border: 0; border-bottom: 1px solid var(--vp-c-divider); background: none; }
+.rf-page .vp-doc table :is(th, td) { padding: 9px 16px 9px 0; border: 0; background: none; text-align: left; vertical-align: top; font-size: 14px; }
+.rf-page .vp-doc table :is(th, td):last-child { padding-right: 0; }
+.rf-page .vp-doc table th { color: var(--vp-c-text-2); font-size: 13px; font-weight: 400; }
+.rf-page .vp-doc table thead:not(:has(th:not(:empty))) { display: none; }
+.rf-page .vp-doc table td > code { padding: 0; background: none; font-size: 13px; overflow-wrap: anywhere; }
+.rf-page .vp-doc table td > strong { font-weight: 500; }
+.rf-page .vp-doc table td > strong + br + code { color: var(--vp-c-text-2); font-size: 12px; }
+.rf-page .vp-doc table:has(th:nth-child(4)) { table-layout: fixed; }
+.rf-page .vp-doc table:has(th:nth-child(4)) th:nth-child(1) { width: 30%; }
+.rf-page .vp-doc table:has(th:nth-child(4)) th:nth-child(2) { width: 16%; }
+.rf-page .vp-doc table:has(th:nth-child(4)) th:nth-child(3) { width: 23%; }
+/* names too long for a column that finds its own width */
+.rf-names-page .vp-doc table:has(th:nth-child(3)) { table-layout: fixed; }
+.rf-names-page .vp-doc table:not(:has(th:nth-child(4))) th:nth-child(1) { width: 46%; }
+.rf-names-page .vp-doc table:not(:has(th:nth-child(4))) th:nth-child(2) { width: 18%; }
+.rf-names-page .vp-doc table:has(th:nth-child(4)) :is(th:nth-child(2), th:nth-child(3)) { width: 14%; }
+/* commands: each with what it does under it, for beside it a browser breaks a flag after its dash */
+.rf-page .vp-doc table:has(+ .rf-help) :is(tbody, tr, td) { display: block; padding: 0; }
+.rf-page .vp-doc table:has(+ .rf-help) thead { display: none; }
+.rf-page .vp-doc table:has(+ .rf-help) tr { padding: 9px 0; }
+.rf-page .vp-doc table:has(+ .rf-help) td + td { margin-top: 2px; color: var(--vp-c-text-2); }
+.rf-page .vp-doc table + .rf-help { margin: -12px 0 32px; }
+@media (max-width: 639px) {
+  .rf-page .vp-doc table :is(table, tbody, tr, td) { display: block; }
+  .rf-page .vp-doc table thead { display: none; }
+  .rf-page .vp-doc table tr { padding: 10px 0; }
+  .rf-page .vp-doc table td { padding: 0; }
+  .rf-page .vp-doc table td:empty { display: none; }
+  .rf-page .vp-doc table td + td { margin-top: 2px; color: var(--vp-c-text-2); }
+  .rf-fields-page .vp-doc table:has(th:nth-child(4)) td:is(:nth-child(2), :nth-child(3))::before { content: 'Default: '; }
+  .rf-fields-page .vp-doc table:has(th:nth-child(4)) td:nth-child(3)::before { content: 'Values: '; }
+  :lang(zh) .rf-fields-page .vp-doc table:has(th:nth-child(4)) td:nth-child(2)::before { content: '默认：'; }
+  :lang(zh) .rf-fields-page .vp-doc table:has(th:nth-child(4)) td:nth-child(3)::before { content: '取值：'; }
+}
