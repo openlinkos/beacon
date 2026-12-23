@@ -23,6 +23,8 @@
 - Beacon 停了几分钟再启动后，不会因为一个拨测节点先报告失败就判定故障，会等其他节点上报。新建和恢复的监控项也一样。
 - VictoriaMetrics 没有响应时，监控项照常判定。
 - 高分辨率屏幕上，图表坐标轴的数字清晰可读。
+- 缺少密钥文件时，Beacon 会说明缺少 `master.key`，不再给已有的数据写一个新密钥。
+- `beacon storage migrate` 会把全部数据搬到 PostgreSQL。此前密码库、数据库、通知渠道、命令记录、文件传输等会留在 `beacon.db` 里。
 
 #### 升级前注意
 
@@ -30,6 +32,7 @@
 - 使用 vmalert 时，`ProbeLocationDown` 和 `ResourceExpiring` 仍然各是一条告警。你在这两条规则里添加的标签不再保留，用到这些标签的静默和通知规则需要修改。
 - 不再使用 vmalert 时，在**系统设置 › 存储**里关闭**Watchdog 中断时提醒**。
 - 经过反向代理时，`/readyz` 不再说明未就绪的原因。请在服务器上访问 17001 端口。
+- 用以前的版本搬到 PostgreSQL 的，请保留 `beacon.db`，没有搬走的数据还在里面。
 - 仓库里不再有 `deploy/install.sh`、`deploy/Caddyfile`、`deploy/.env.example`、`deploy/try/`、`deploy/catalog/` 和 `deploy/monitors/`。
 
 ### rc.65 (2026-12-23)

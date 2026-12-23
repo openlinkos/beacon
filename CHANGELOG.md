@@ -32,6 +32,7 @@
 - With vmalert, `ProbeLocationDown` and `ResourceExpiring` stay one alert each. A label that your copy of these rules adds is dropped: change silences and notification rules that go by it.
 - Without vmalert, turn off **Warn when its Watchdog stops** in **System settings › Storage**.
 - Through a proxy, `/readyz` no longer says why Beacon is not ready. Ask port 17001 on the server.
+- If you moved to PostgreSQL with an earlier version, keep `beacon.db`: what stayed behind is still in it.
 - `deploy/install.sh`, `deploy/Caddyfile`, `deploy/.env.example`, `deploy/try/`, `deploy/catalog/` and `deploy/monitors/` are gone from the repository.
 
 ### rc.65 (2026-12-23)
