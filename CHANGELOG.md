@@ -10,35 +10,28 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 #### New
 
-- Beacon installs from one file: copy `compose.yaml`, run `docker compose up -d`, and open the link that `docker compose exec beacon beacon setup` prints.
-- On a server, `BEACON_PUBLIC_URL` in `.env` names the address, and `COMPOSE_PROFILES=https` adds Caddy with its certificate.
-- vmalert is optional. Beacon tells by itself of a silent probe location and of what is about to expire; `compose.vmalert.yaml` adds vmalert for rules of your own.
-- One address serves people, agents, probes and jobs: port 17001 also answers what port 17006 does, except metrics queries.
-- A probe location starts with one `docker run` command, which **Probe locations** and `beacon enroll probe` give.
-- A push monitor gives the whole address its job calls, `push_url` in the API.
-- The page that makes the first account asks for the language and the time zone.
-- `BEACON_PUBLIC_URL`, `BEACON_SSH_PUBLIC_ADDRESS` and `BEACON_TRUSTED_PROXIES` take effect each time you change them, not only on the first start.
-- `docker` in `BEACON_TRUSTED_PROXIES` stands for the networks of Beacon's own container.
-- **Warn when its Watchdog stops**, in **System settings › Storage**, turns itself on with a rule engine's first Watchdog.
+- Install from one file: download `compose.yaml` and run `docker compose up -d`. Nothing to clone.
+- On a server, two lines in `.env` give your domain and HTTPS with a certificate.
+- The page of the first account asks for the language and the time zone.
+- A probe location starts with one `docker run` command, which **Probe locations** gives.
+- vmalert is optional. Beacon itself tells of a silent probe location and of what is about to expire.
+- One port, 17001, serves people, agents, probe locations and scheduled jobs.
+- A push monitor shows the whole address its job calls, `push_url` in the API.
+- The addresses and trusted proxies in `.env` take effect each time you change them.
 - The console says when it is opened over plain HTTP, where a browser does not keep a sign-in.
 
 #### Fixed
 
-- After Beacon was away for some minutes, a monitor that fails at one location no longer goes down because that location reports first.
-- A monitor just made or resumed no longer goes down because the first location to report fails.
+- After Beacon was away for some minutes, one failing location no longer takes a monitor down before the others have reported. The same for a monitor just made or resumed.
 - Monitors are judged while VictoriaMetrics does not answer.
 - Figures on a chart's axes are readable on high-resolution screens.
 
 #### Before you upgrade
 
-- An installation made with `install.sh` goes on as it is: raise `BEACON_VERSION` in its `.env` and run `docker compose pull && docker compose up -d`.
-- To move it to the new `compose.yaml`, put that file in place of the old one, write `BEACON_PUBLIC_URL`, `COMPOSE_PROFILES=https` and `CADDY_SITES` with both host names into `.env`, and run `docker compose up -d --remove-orphans`.
-- After that move, scripts that query metrics with `metrics:read` need a host name of their own that Caddy sends to port 17006.
-- vmalert may go on with the rule files you have. `ProbeLocationDown` and `ResourceExpiring`, which Beacon now judges too, stay one alert each, in your rule's words, and nobody is told twice.
-- Beacon drops labels that your copy of these two rules adds. A silence or a notification rule that goes by such a label needs another.
-- Beacon judges these two even if you took their rules out.
-- If you take vmalert away, turn off **Warn when its Watchdog stops**. Rules of your own need vmalert.
-- Through a proxy, `/readyz` no longer says why Beacon is not ready. Ask port 17001 itself, or read `alerting` in `GET /api/v1/monitors`.
+- An installation made with `install.sh` goes on as it is: raise `BEACON_VERSION` in its `.env`, then run `docker compose pull && docker compose up -d`. To move it to the one file, see [Deployment](https://beacon.openlinkos.com/reference/deployment#from-install-sh).
+- With vmalert, `ProbeLocationDown` and `ResourceExpiring` stay one alert each. A label that your copy of these rules adds is dropped: change silences and notification rules that go by it.
+- Without vmalert, turn off **Warn when its Watchdog stops** in **System settings › Storage**.
+- Through a proxy, `/readyz` no longer says why Beacon is not ready. Ask port 17001 on the server.
 - `deploy/install.sh`, `deploy/Caddyfile`, `deploy/.env.example`, `deploy/try/`, `deploy/catalog/` and `deploy/monitors/` are gone from the repository.
 
 ### rc.65 (2026-12-23)
