@@ -5,7 +5,8 @@
 #   bash deploy/smoke-docs.sh postgresql        move to PostgreSQL; back up and restore there
 #   bash deploy/smoke-docs.sh victoriametrics   a VictoriaMetrics of one's own
 #   bash deploy/smoke-docs.sh vmalert           rules of one's own
-# What was kept is proved by an item of the vault with its password and its file, and by the recording of a session.
+# What was kept is proved by an item of the vault with its password and its file, and by a command on a machine with the
+# recording of its session.
 set -euo pipefail
 
 part=${1:?backup, postgresql, victoriametrics or vmalert}
@@ -93,6 +94,7 @@ there() { # there NAME: what add made, whole
     jq -e --rawfile password "$kept/password" '.login.password == $password' >/dev/null
   api POST "/vault/items/$(cat "$kept/item")/attachments/$(cat "$kept/attachment")/download" --data '{}' | cmp - "$kept/file"
   recording "$1" | cmp - "$kept/recording"
+  api GET "/commands?session=$(cat "$kept/session")" | jq -e --arg command "echo made-$1" 'any(.commands[]; .command == $command)' >/dev/null
   passed "There, whole: $1"
 }
 gone() { # gone NAME: nothing of it is there
