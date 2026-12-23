@@ -26,7 +26,7 @@ export const words = {
     publicNote: 'public: 接口服务器的磁盘写满，已清理并恢复。', reason: '开放接口无法访问，检查服务', reasonFix: '清空写满磁盘的日志，重启服务', reasonRotate: '改为每天轮转，避免再次写满', reasonPrune: '构建机磁盘用到 93%，清理旧镜像', reasonShop: '商城两次返回 502，查找原因',
     upgrade: '升级帮助中心', upgradeAbout: '期间页面可能打不开。', dbWork: '数据库版本升级',
     // only typed into forms, by pictures.mjs
-    blog: '博客', blogWord: '最新文章', chat: '客服群', singapore: '新加坡', temporary: '临时查日志',
+    blog: '博客', blogWord: '最新文章', singapore: '新加坡', temporary: '临时查日志',
   },
   en: {
     owner: 'Ana', friend: 'Tom', web: 'Web', data: 'Data', edge: 'Edge', build: 'Build',
@@ -40,7 +40,7 @@ export const words = {
     ackNote: 'On it. The search index is being rebuilt.', agentFound: 'All three locations get a 502. The disk of api-1 is full, so the API cannot write its log: /var/log/api/debug.log has grown to 36 GB.', agentNote: 'Emptied debug.log and restarted; the API is back. Logs now rotate daily, or at 1 GB.',
     publicNote: "public: The API server's disk was full. It has been cleared and the API is back.", reason: 'The public API is down, looking at the service', reasonFix: 'Empty the log that filled the disk and restart', reasonRotate: 'Rotate daily so the disk does not fill again', reasonPrune: 'The build machine is at 93%, removing old images', reasonShop: 'The shop answered 502 twice, finding out why',
     upgrade: 'Help centre upgrade', upgradeAbout: 'Pages may not open meanwhile.', dbWork: 'Database upgrade',
-    blog: 'Blog', blogWord: 'Latest posts', chat: 'Support chat', singapore: 'Singapore', temporary: 'Reading logs for a day',
+    blog: 'Blog', blogWord: 'Latest posts', singapore: 'Singapore', temporary: 'Reading logs for a day',
   },
 }
 

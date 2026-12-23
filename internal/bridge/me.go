@@ -20,6 +20,20 @@ func (b *Bridge) OwnAccount(p store.Principal) (store.Account, bool) {
 	return b.d.Store.Account(p.User)
 }
 
+// ReaderLang is the language to answer p in: the person's own choice (an agent's person's), else what the
+// client asks for in Accept-Language; empty, Beacon's own, when neither says. The console has its own.
+func (b *Bridge) ReaderLang(p store.Principal, acceptLanguage string) i18n.Lang {
+	if acc, ok := b.OwnAccount(p); ok {
+		if l, ok := i18n.Parse(acc.Language); ok {
+			return l
+		}
+	}
+	if prefs := i18n.Preferred(acceptLanguage); len(prefs) > 0 {
+		return prefs[0]
+	}
+	return ""
+}
+
 // SetPreferences keeps the preferences of the person p is: the console's language (en or zh; "" leaves
 // it), how the console's terminal looks (nil leaves it; the zero value is Beacon's own look) and whether
 // the overview hides its first steps (nil leaves it), audited (preferences) when they change. An agent or

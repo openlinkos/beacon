@@ -847,8 +847,6 @@ func (s *Store) pendingLinks(kind string) []AccountLink {
 			}
 			return true
 		})
-		// The makers are read after the walk: a PostgreSQL transaction runs no other statement while a
-		// Range has its rows open.
 		for _, l := range links {
 			if linkMakerMay(tx, l, now) == nil {
 				out = append(out, l)
@@ -915,9 +913,10 @@ func (s *Store) join(code, username, displayName, password string, record func(A
 	}
 	now := s.now().UTC()
 	var a Account
-	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
-		l, ok := getLink(tx, code)
-		if !ok || (l.Kind != LinkSetup && l.Kind != LinkInvite) {
+	var l AccountLink
+	may := func(tx kv.Tx) error {
+		var ok bool
+		if l, ok = getLink(tx, code); !ok || (l.Kind != LinkSetup && l.Kind != LinkInvite) {
 			return ErrBadLink
 		}
 		if !now.Before(l.Expires) {
@@ -934,14 +933,28 @@ func (s *Store) join(code, username, displayName, password string, record func(A
 		if _, taken := getAccount(tx, username); taken {
 			return fmt.Errorf("%w: someone has the username %q; choose another", ErrExists, username)
 		}
+		return nil
+	}
+	if err := s.db.View(may); err != nil { // before anything is taken out under the name: it may be someone's
+		return Account{}, err
+	}
+	f, err := s.forgetNames(true, Name{NamePerson, username})
+	if err != nil {
+		return Account{}, err
+	}
+	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+		if err := may(tx); err != nil {
+			return err
+		}
+		left, err := f.in(tx, raw) // where someone before them had the name
+		if err != nil {
+			return err
+		}
 		by := l.CreatedBy
 		if l.Kind == LinkSetup {
 			by = "setup"
 		}
 		a = Account{Username: username, DisplayName: dn, Role: l.Role, PasswordHash: hash, Created: now, CreatedBy: by, LastSignIn: now, Version: 1}
-		if err := leaveGroups(tx, username); err != nil { // where someone before them had the name
-			return err
-		}
 		if l.Kind == LinkInvite && l.Email != "" {
 			a.Email, a.EmailVerified = l.Email, now
 		}
@@ -951,11 +964,15 @@ func (s *Store) join(code, username, displayName, password string, record func(A
 		if err := tx.Delete(bucketLinks, []byte(l.Hash)); err != nil {
 			return err
 		}
+		if err := s.appendRecords(raw, leftBehind(username, left)); err != nil {
+			return err
+		}
 		if record != nil {
 			return s.appendRecords(raw, record(a))
 		}
 		return nil
 	})
+	f.done(err == nil)
 	if err != nil {
 		return Account{}, err
 	}
@@ -1026,66 +1043,70 @@ func (s *Store) ResetAccount(code, password string) (Account, []SSHKey, []WebAut
 	return a, keys, passkeys, nil
 }
 
-// DeleteAccount removes a person: their account with its SSH keys and second factors, their agents with
-// every credential those have (DeleteAgent), their console sessions and remembered devices, the links
-// they made and the reset links for them. It returns the account and the names of the agents that went. Beacon keeps an enabled
-// owner (ErrLastOwner). What they did stays on record. record gives the audit entries written with the
-// account's removal.
+// DeleteAccount removes a person, in one transaction: their account with its SSH keys and second factors,
+// their agents with every credential those have, their personal vault, and whatever else is kept under
+// their names and the agents' (names.go). It returns the account and the names of the agents that went.
+// Beacon keeps an enabled owner (ErrLastOwner). What they did stays on record. record gives the audit
+// entries written with the account's removal; what went with it from elsewhere has an entry of its own, by
+// whoever the first of them names.
 func (s *Store) DeleteAccount(username string, record func(Account, []string) []AuditEntry) (Account, []string, error) {
-	a, ok := s.Account(username)
-	if !ok {
-		return Account{}, nil, ErrNotFound
-	}
-	err := s.db.View(func(tx kv.Tx) error {
+	var a Account
+	var agents []string
+	may := func(tx kv.Tx) error {
+		var ok bool
+		if a, ok = getAccount(tx, username); !ok {
+			return ErrNotFound
+		}
 		if a.Role == "owner" && !a.Disabled && owners(tx, username) == 0 {
 			return ErrLastOwner
 		}
+		agents = agentsOf(tx, username)
 		return nil
-	})
+	}
+	if err := s.db.View(may); err != nil {
+		return Account{}, nil, err
+	}
+	names := []Name{{NamePerson, username}}
+	for _, ag := range agents {
+		names = append(names, Name{NameAgent, ag})
+	}
+	f, err := s.forgetNames(false, names...)
 	if err != nil {
 		return Account{}, nil, err
 	}
-	var agents []string
-	for _, ag := range s.Agents(username) {
-		if err := s.DeleteAgent(ag.Name); err != nil && !errors.Is(err, ErrNotFound) {
-			return Account{}, agents, err
-		}
-		agents = append(agents, ag.Name)
-	}
 	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
-		cur, ok := getAccount(tx, username)
-		if !ok {
-			return ErrNotFound
-		}
-		if cur.Role == "owner" && !cur.Disabled && owners(tx, username) == 0 {
-			return ErrLastOwner
-		}
-		if err := deleteLinks(tx, func(l AccountLink) bool {
-			return l.Maker == "user:"+username || (l.Kind == LinkReset || l.Kind == LinkVerify) && l.User == username
-		}); err != nil {
+		known := agents
+		if err := may(tx); err != nil {
 			return err
+		}
+		if !slices.Equal(known, agents) { // an agent was made or removed meanwhile
+			return ErrConflict
+		}
+		words, err := f.in(tx, raw)
+		if err != nil {
+			return err
+		}
+		for _, ag := range agents {
+			if err := tx.Delete(bucketAgents, []byte(ag)); err != nil {
+				return err
+			}
 		}
 		if err := tx.Delete(bucketAccounts, []byte(username)); err != nil {
 			return err
 		}
-		if _, err := forgetRemembered(tx, username); err != nil {
-			return err
-		}
-		if err := leaveGroups(tx, username); err != nil {
-			return err
-		}
-		if err := dropSubject(tx, "user:"+username); err != nil { // their rule, and their place in others
-			return err
-		}
-		a = cur
+		var entries []AuditEntry
 		if record != nil {
-			return s.appendRecords(raw, record(cur, agents))
+			entries = record(a, agents)
 		}
-		return nil
+		by := AuditEntry{Actor: "beacon", Via: "system"}
+		if len(entries) > 0 {
+			by = entries[0]
+		}
+		return s.appendRecords(raw, append(entries, Forgot(by, username, words)...))
 	})
+	f.done(err == nil)
 	if err != nil {
-		return Account{}, agents, err
+		return Account{}, nil, err
 	}
-	s.DeleteAccountSessions(username, "")
 	return a, agents, nil
 }

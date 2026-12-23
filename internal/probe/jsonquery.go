@@ -92,7 +92,7 @@ func (q *JSONQuery) check(body []byte) error {
 	if len(shown) > 100 {
 		shown = shown[:100] + "…"
 	}
-	return fmt.Errorf("%s is %s, expected %s %s", q.Path, shown, q.Operator, q.Value)
+	return &seenError{got, fmt.Errorf("%s is %s, expected %s %s", q.Path, shown, q.Operator, q.Value)}
 }
 
 // jsonText is a value as a person would write it: a string without quotes, a number as it is, other

@@ -24,7 +24,7 @@ Encrypted mail is welcome; ask for a key in a first message.
 
 ## Supported versions
 
-The latest minor release (`vX.Y`), and its release candidates, receive fixes. Older minors do not; move to the latest one. Before 1.0 that means the latest tag on the [releases page](https://github.com/openlinkos/beacon/releases). Deployments following the reference deployment pin `BEACON_VERSION` in `deploy/.env` and update by raising it.
+The latest minor release (`vX.Y`), and its release candidates, receive fixes. Older minors do not; move to the latest one. Before 1.0 that means the latest tag on the [releases page](https://github.com/openlinkos/beacon/releases). `deploy/compose.yaml` pins the release it was made for; `BEACON_VERSION` in `.env` names another.
 
 ## Scope
 

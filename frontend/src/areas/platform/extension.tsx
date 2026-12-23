@@ -144,7 +144,7 @@ export function BrowserExtensionsSection({ changed, onChange }: { changed: numbe
   const reload = devices.reload
   useEffect(() => { if (changed) void reload() }, [changed, reload])
   const [confirm, confirmDialog] = useConfirm()
-  const docs = me.links.docs.replace(/\/$/, '') + '/guide/vault#browser'
+  const docs = me.links.docs.replace(/\/$/, '') + '/guide/extension'
 
   function disconnect(d: Device) {
     confirm({
@@ -177,7 +177,7 @@ export function BrowserExtensionsSection({ changed, onChange }: { changed: numbe
           { key: 'created', header: t('Connected'), render: d => <time dateTime={d.created} title={format.dateTime(d.created)}>{format.relative(d.created)}</time> },
           { key: 'last_seen', header: t('Last used'), render: d => d.last_seen ? <time dateTime={d.last_seen}>{format.relative(d.last_seen)}</time> : '—', phone: false },
           { key: 'expires', header: t('Ends'), render: d => <time dateTime={d.expires} title={format.dateTime(d.expires)}>{format.date(d.expires)}</time>, phone: false },
-          { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '130px', render: d => <button type="button" className="button btn-sm danger" onClick={() => disconnect(d)}>{t('Disconnect')}</button> },
+          { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '130px', render: d => <button type="button" className="button btn-sm danger stays" onClick={() => disconnect(d)}>{t('Disconnect')}</button> },
         ]}
         empty={<p className="data-none">{t('No browser extensions')}</p>}
       />

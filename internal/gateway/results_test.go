@@ -2,7 +2,10 @@ package gateway
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -81,6 +84,27 @@ probe_tailscale_direct{monitor="nas2",instance="nas2"} 1 1793500000000
 	}
 }
 
+// What a failed check saw comes with its result to the monitors, and goes no further: a server said it.
+func TestWhatACheckSawIsNotStored(t *testing.T) {
+	e, o := withResults(t)
+	body := `probe_success{monitor="dns",instance="example.com"} 0 1793500000000
+probe_failure_info{monitor="dns",instance="example.com",reason="dns_answer"} 1 1793500000000
+beacon_probe_seen{monitor="dns",instance="example.com",seen="say \"hi\", 198.51.100.7"} 1 1793500000000
+probe_duration_seconds{monitor="dns",instance="example.com"} 0.1 1793500000000
+`
+	code(t, e.do("POST", "/api/v1/import/prometheus", e.probe, body), http.StatusNoContent, "")
+	if len(o.results) != 1 || o.results[0].Reason != "dns_answer" || o.results[0].Seen != `say "hi", 198.51.100.7` {
+		t.Fatalf("results: %+v", o.results)
+	}
+	if _, stored := e.vm.last(); strings.Contains(stored, "seen") || strings.Count(stored, "\n") != 3 || !strings.Contains(stored, "probe_duration_seconds") {
+		t.Errorf("VictoriaMetrics got:\n%s", stored)
+	}
+	rec := e.do("GET", "/api/v1/agent", e.probe, "")
+	if !strings.Contains(rec.Body.String(), `"seen":true`) {
+		t.Errorf("a probe is not asked for it: %s", rec.Body)
+	}
+}
+
 func TestPushRoute(t *testing.T) {
 	e, o := withResults(t)
 	rec := e.do("GET", "/api/v1/push/"+e.beat+"?status=up&msg=done&ping=12.5", "", "")
@@ -142,5 +166,50 @@ func TestProtocolFiltersTargets(t *testing.T) {
 	}
 	if m := e.do("GET", "/api/v1/modules?protocol=2", e.probe, ""); !strings.Contains(m.Body.String(), "protocol 2") {
 		t.Fatalf("modules: %s", m.Body)
+	}
+}
+
+// Results are judged before the push goes on to VictoriaMetrics: one that takes the request and never
+// answers holds up neither them nor the news that the location is at work.
+func TestResultsDoNotWaitForVictoriaMetrics(t *testing.T) {
+	e, o := withResults(t)
+	asked, release := make(chan struct{}), make(chan struct{})
+	hanging := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(asked)
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer hanging.Close()
+	e.deps.VM, _ = url.Parse(hanging.URL)
+	now := time.UnixMilli(1793500060000)
+	e.deps.Now = func() time.Time { return now }
+	heard := map[string]time.Time{}
+	e.deps.Heard = func(location string, at time.Time) { heard[location] = at }
+	e.h = Handler(e.deps)
+	done := make(chan *httptest.ResponseRecorder)
+	go func() {
+		done <- e.do("POST", "/api/v1/import/prometheus", e.probe, `probe_success{monitor="web",instance="https://example.com/"} 0 1793500000000`+"\n"+
+			`beacon_probe_targets 1 1793500000000`+"\n")
+	}()
+	<-asked
+	o.mu.Lock()
+	n := len(o.results)
+	o.mu.Unlock()
+	if n != 1 || !heard["edge-a-us1"].Equal(time.UnixMilli(1793500000000)) {
+		t.Fatalf("while VictoriaMetrics hangs: %d results, heard %v", n, heard)
+	}
+	close(release)
+	code(t, <-done, http.StatusNoContent, "")
+
+	// a location's word is dated by what it measured, never later than now; a host's or a heartbeat's is none
+	heard = map[string]time.Time{}
+	e.deps.VM = nil
+	e.h = Handler(e.deps)
+	e.do("POST", "/api/v1/import/prometheus", e.probe, "beacon_probe_targets 0 1793900000000\n")
+	e.do("POST", "/api/v1/import/prometheus", e.probe2, "node_load1 1 1793500000000\n")
+	e.do("POST", "/api/v1/import/prometheus", e.host, "probe_success 1 1793500000000\n")
+	if len(heard) != 1 || !heard["edge-a-us1"].Equal(now) {
+		t.Fatalf("heard %v", heard)
 	}
 }

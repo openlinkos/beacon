@@ -24,8 +24,8 @@ import (
 const evaluateEvery = 10 * time.Second
 
 // newEvaluator judges the monitors from what the probes and jobs push, and posts their alerts to the
-// router as the rule engine's.
-func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log *slog.Logger) *monitor.Evaluator {
+// router as the rule engine's; reporting says whether a probe location is being heard.
+func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, reporting func(location string) bool, log *slog.Logger) *monitor.Evaluator {
 	return monitor.New(monitor.Deps{
 		Monitors: cdb.Monitors,
 		Locations: func() map[string]string {
@@ -38,6 +38,7 @@ func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log
 			}
 			return out
 		},
+		Reporting:   reporting,
 		Maintenance: func(id string, at time.Time) bool { return inMaintenance(st, id, at) },
 		Post:        rt.Ingest,
 		Store:       st,
@@ -56,7 +57,7 @@ func monitorChanges(cdb *configdb.Service, e *monitor.Evaluator) func(from, to t
 			if ev.At.After(to) {
 				continue
 			}
-			c := bridge.MonitorChange{At: ev.At, Seq: ev.Seq, Monitor: ev.Monitor, Status: ev.Status, Previous: ev.Previous, Reason: ev.Reason, Locations: ev.Locations}
+			c := bridge.MonitorChange{At: ev.At, Seq: ev.Seq, Monitor: ev.Monitor, Status: ev.Status, Previous: ev.Previous, Reason: ev.Reason, Facts: ev.Facts, Locations: ev.Locations}
 			m, _ := st.Monitor(ev.Monitor)
 			c.Name = m.Name
 			c.Groups = groupsOf(st.Monitor, m)

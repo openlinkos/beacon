@@ -9,9 +9,10 @@ import (
 
 // Summary is a monitor's state as lists show it.
 type Summary struct {
-	Status     string     `json:"status"`
-	Since      *time.Time `json:"since,omitempty"`
-	Reason     string     `json:"reason,omitempty"`
+	Status string     `json:"status"`
+	Since  *time.Time `json:"since,omitempty"`
+	Reason string     `json:"reason,omitempty"`
+	Facts
 	Failing    []string   `json:"failing,omitempty"` // locations (or, for a group, monitors) failing
 	LastCheck  *time.Time `json:"last_check,omitempty"`
 	LatencyMS  *float64   `json:"latency_ms,omitempty"` // the last passing check's
@@ -60,11 +61,12 @@ type Point struct {
 // LocationState is one location's latest result of a monitor; a push monitor's is its last push
 // (Location ""), with what its job said (Message).
 type LocationState struct {
-	Location   string     `json:"location"`
-	Status     string     `json:"status"` // up, down, pending (failing within the retries), stale
-	At         *time.Time `json:"at,omitempty"`
-	LatencyMS  *float64   `json:"latency_ms,omitempty"`
-	Reason     string     `json:"reason,omitempty"`
+	Location  string     `json:"location"`
+	Status    string     `json:"status"` // up, down, pending (failing within the retries), stale
+	At        *time.Time `json:"at,omitempty"`
+	LatencyMS *float64   `json:"latency_ms,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
+	Facts
 	Message    string     `json:"message,omitempty"`
 	HTTPStatus int        `json:"http_status,omitempty"`
 	Failures   int        `json:"failures,omitempty"`
@@ -111,7 +113,7 @@ func (e *Evaluator) summary(m Monitor, s *state, beats int, now time.Time) Summa
 	if s == nil {
 		return Summary{Status: StatusUnknown}
 	}
-	out := Summary{Status: s.Status, Since: tp(s.Since), Reason: s.Reason, Failing: slices.Clone(s.Failing), Beats: lastBeats(s, beats)}
+	out := Summary{Status: s.Status, Since: tp(s.Since), Reason: s.Reason, Facts: s.Facts, Failing: slices.Clone(s.Failing), Beats: lastBeats(s, beats)}
 	if out.Status == "" {
 		out.Status = StatusUnknown
 	}
@@ -277,6 +279,9 @@ func (e *Evaluator) Locations(m Monitor) []LocationState {
 		}
 		ls := LocationState{Location: id, Status: st, At: tp(l.At), Reason: l.Reason, Message: l.Message, HTTPStatus: l.HTTPStatus,
 			Failures: l.Failures, CertExpiry: tp(l.CertExpiry)}
+		if !l.OK {
+			ls.Facts = m.facts(l)
+		}
 		if l.LatencyMS > 0 {
 			ls.LatencyMS = fp(l.LatencyMS)
 		}

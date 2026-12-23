@@ -1,7 +1,8 @@
 # Probe locations. Whether a monitor is down Beacon judges itself, from the results the probes push through
-# the gateway (docs/guide/monitoring.md): ServiceDown, ServiceDegraded, MainlandPathDegraded and the expiry
-# warnings come from Beacon, with each monitor's own retries, interval, pause and maintenance. These rules keep
-# what only the time-series database sees: a location that has stopped sending anything.
+# the gateway (docs/reference/metrics.md): ServiceDown, ServiceDegraded, MainlandPathDegraded and the expiry
+# warnings come from Beacon, with each monitor's own retries, interval, pause and maintenance. Beacon judges a
+# location that has stopped sending by itself too, under the same name and with the same labels, so that an
+# installation without vmalert has this alert; where both do, it is one alert.
 #
 # Input: probe_success{job="probe"}, pushed by every location's beacon-probe and labelled by the gateway with
 # location and region; the gateway sets job to the kind of token that wrote a sample (probe, host or heartbeat),
@@ -28,6 +29,6 @@ groups:
           service: "probe-{{ $labels.location }}"
           failure_domain: "probe-{{ $labels.location }}"
         annotations:
-          summary: "Probe location {{ $labels.location }} has sent no results for 10 minutes"
-          description: "No probe results from {{ $labels.location }} ({{ $labels.network }}). The machine, its beacon-probe or its path to the gateway is down; the agent queues results on disk and fills the gap when it is back."
+          summary: "Probe location {{ $labels.location }} stopped reporting"
+          description: "No probe results from {{ $labels.location }} ({{ $labels.network }}) for more than 10 minutes. The machine, its beacon-probe or its path to the gateway is down; the agent queues results on disk and fills the gap when it is back."
           runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeLocationDown.md

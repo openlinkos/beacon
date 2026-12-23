@@ -396,8 +396,7 @@ func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 		if tx.Get(bucketMeta, metaMachineAccess) != nil {
 			return nil
 		}
-		// The audit entries are written after the walks: a PostgreSQL transaction runs no other statement
-		// while a Range has its rows open.
+		// The audit entries are written after the walks.
 		var entries []*events.Event
 		record := func(c MachineAccessChange) error {
 			out = append(out, c)
@@ -516,8 +515,7 @@ func (s *Store) TidyMachineAccess(now time.Time) ([]MachineAccessChange, error) 
 			v           any
 		}
 		var puts []put
-		// The audit entries are written after the walks: a PostgreSQL transaction runs no other statement
-		// while a Range has its rows open.
+		// The audit entries are written after the walks.
 		var entries []*events.Event
 		tidy := func(bucket, key []byte, kind, name string, a *MachineAccess, v any) bool {
 			ended := a.expired(now)

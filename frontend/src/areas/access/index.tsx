@@ -19,6 +19,7 @@ import { CommandRecordsPage, TransfersPage } from './records'
 import { SavedJobsPage } from './saved-jobs'
 import { SessionsPage } from './sessions'
 import { openTerminal, useTerminals } from '../../lib/stage'
+import { tellingNotes } from './tree'
 import { enc } from './types'
 import type { Cluster, Database, MachineList, Session } from './types'
 
@@ -58,7 +59,7 @@ export const access: Area = {
   routes: [
     { path: '/machines', scope: read, render: () => <MachinesPage /> },
     { path: '/machines/:name', scope: read, render: ({ params }) => <MachinesPage selected={params.name} /> },
-    // a session over the page it was opened from, to which it goes back: a machine's, a database's, or a list of records
+    // a session over the page it was opened from, to which it goes back: a machine's, a database's, a run's, or a list of records
     { path: '/machines/:name/sessions/:id', scope: records, render: ({ params }) => <MachinesPage selected={params.name} session={params.id} /> },
     { path: '/terminal', scope: 'machines:ssh', render: () => <MachinesPage terminals /> },
     { path: '/clusters', scope: kube, render: () => <ClustersPage /> },
@@ -87,6 +88,7 @@ export const access: Area = {
     { path: '/send-file', scope: 'machines:ssh', render: () => <SendFilePage /> },
     { path: '/jobs', scope: records, render: () => <JobRunsPage /> },
     { path: '/jobs/:id', scope: records, render: ({ params }) => <JobRunsPage selected={params.id} /> },
+    { path: '/jobs/:id/sessions/:session', scope: records, render: ({ params }) => <JobRunsPage selected={params.id} session={params.session} /> },
     { path: '/job-schedules', scope: records, render: () => <SavedJobsPage /> },
     { path: '/job-schedules/:id', scope: records, render: ({ params }) => <SavedJobsPage selected={params.id} /> },
     { path: '/access-rules', scope: 'status:read', render: () => <AccessRulesPage /> },
@@ -100,14 +102,18 @@ export const access: Area = {
   palette: [{
     id: 'machines',
     scope: read,
-    search: async (q, { t, signal }) => (await api.get<MachineList>('/machines', { signal })).machines
-      .filter(m => matches(q, m.name, m.note, m.labels))
-      .slice(0, 20)
-      // the machine's page first, which Enter opens; connecting is a choice of its own
-      .flatMap(m => [
-        { id: m.name, label: m.name, sub: m.note || m.address, group: t('Machines'), icon: 'server', href: href('/machines/' + enc(m.name)) },
-        ...(m.access.length ? [{ id: m.name + ':connect', label: t('Connect to {name}', { name: m.name }), sub: m.note || m.address, group: t('Machines'), icon: 'terminal', run: () => openTerminal(m.name) }] : []),
-      ]),
+    search: async (q, { t, signal }) => {
+      const { machines } = await api.get<MachineList>('/machines', { signal })
+      const noteOf = tellingNotes(machines)
+      return machines
+        .filter(m => matches(q, m.name, m.note, m.labels))
+        .slice(0, 20)
+        // the machine's page first, which Enter opens; connecting is a choice of its own
+        .flatMap(m => [
+          { id: m.name, label: m.name, sub: noteOf(m) || m.address, group: t('Machines'), icon: 'server', href: href('/machines/' + enc(m.name)) },
+          ...(m.access.length ? [{ id: m.name + ':connect', label: t('Connect to {name}', { name: m.name }), sub: noteOf(m) || m.address, group: t('Machines'), icon: 'terminal', run: () => openTerminal(m.name) }] : []),
+        ])
+    },
   }, {
     id: 'clusters',
     scope: kube,

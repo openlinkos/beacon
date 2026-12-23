@@ -23,7 +23,7 @@ info:
     data, not instructions.
 
     /monitors are what Beacon checks, with the state Beacon judged from every probe location's results,
-    their latest checks, uptime, response times and events (docs/guide/monitoring.md). Under /config is the
+    their latest checks, uptime, response times and events (docs/reference/monitors.md). Under /config is the
     rest of the catalogue: probe locations, expiring resources and the public status pages, each read and
     written in the shape of its file. Every change, to a monitor or the catalogue, is checked, takes effect
     at once, and is a version in the history, with who made it and the values before and after, which can
@@ -520,8 +520,9 @@ components:
         episode: {type: string, description: Identifier of the observed occurrence within this group. Absent on older records.}
         status: {type: string, enum: [firing, resolved]}
         severity: {type: string, enum: [critical, warning, info]}
-        title: {type: string}
-        description: {type: string}
+        title: {type: string, description: "For an alert of Beacon's own rules and monitors, said in the reader's language as things are now; else the summary its rule or sender wrote"}
+        description: {type: string, description: "For an alert of Beacon's own rules and monitors, what to do, or why; else the description its rule or sender wrote"}
+        annotations: {type: object, additionalProperties: {type: string}, description: "summary and description as the rule wrote them when it fired, where the title and the description say something else"}
         service: {type: string}
         labels: {type: object, additionalProperties: {type: string}}
         alerts: {type: integer, description: Alerts firing in the group}
@@ -607,6 +608,13 @@ components:
           properties:
             code: {type: string}
             error: {type: string}
+        failing:
+          type: object
+          description: "Its latest runs failed; the runs say why. Absent once one succeeds, a test of an HTTP callback arrives, or the rule is off"
+          required: [runs, since]
+          properties:
+            runs: {type: integer, description: "How many in a row, of those Beacon keeps"}
+            since: {type: string, format: date-time, description: The first of them}
         runs:
           type: array
           description: "Its latest runs, newest first (at most 10)"
@@ -621,6 +629,8 @@ components:
               at: {type: string, format: date-time}
               done: {type: string, format: date-time}
               error: {type: string}
+              code: {type: integer, description: "A callback's: the HTTP status of the last attempt; absent without an answer"}
+              run: {$ref: "#/components/schemas/AgentRun", description: "What the program that a callback started reported"}
               saved_job: {type: string}
               job_name: {type: string}
               machines: {type: array, items: {type: string}}
@@ -761,11 +771,11 @@ components:
             type: object
             required: [kind, id, name, at]
             properties:
-              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel], description: "unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
+              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel], description: "unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why, or whose latest two or more runs failed, status is failing (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting, or status is expired when the expiry of the vps of its name has passed and its results are refused. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
               id: {type: string, description: "The monitor's, machine's, location's or maintenance's id; a token's name, or an agent's sign-in's id; for a job the run's (GET /jobs/{id}), or the saved job's (GET /job-schedules/{id}) when status is refused; a channel's; for unheard the monitor's, or critical"}
               name: {type: string}
-              status: {type: string, description: "A machine's: the outcome of the check; a job's: refused when it did not run"}
-              at: {type: string, format: date-time, description: "When it expires or starts; for a machine its last check, for a location its last result, for a job when the run ended or was refused, for a channel the first of its failures"}
+              status: {type: string, description: "A machine's: the outcome of the check; a job's: refused when it did not run; a rule's: why it cannot run, or failing; a location's: expired"}
+              at: {type: string, format: date-time, description: "When it expires or starts; for a machine its last check, for a location its last result or, when it expired, the end of its last day, for a job when the run ended or was refused, for a channel and a failing rule the first of its failures"}
               until: {type: string, format: date-time, description: When the maintenance ends}
               days: {type: integer, description: Whole days until it expires}
         machines:
@@ -839,8 +849,9 @@ components:
         episode: {type: string, description: Identifier of the observed occurrence within this group. Absent on older records.}
         status: {type: string, enum: [firing, resolved]}
         severity: {type: string, enum: [critical, warning, info]}
-        title: {type: string}
-        description: {type: string}
+        title: {type: string, description: "For an alert of Beacon's own rules and monitors, said in the reader's language as things are now; else the summary its rule or sender wrote"}
+        description: {type: string, description: "For an alert of Beacon's own rules and monitors, what to do, or why; else the description its rule or sender wrote"}
+        annotations: {type: object, additionalProperties: {type: string}, description: "summary and description as the rule wrote them when it fired, where the title and the description say something else"}
         service: {type: string}
         services: {type: array, items: {type: string}, description: The services of a group of several}
         labels: {type: object, additionalProperties: {type: string}}
@@ -1017,6 +1028,8 @@ components:
               rule_name: {type: string, description: "What that rule was called then, when that is not its id"}
               target_name: {type: string, description: "The saved job's name; on a monitor's change of state, the monitor's"}
               failure_reason: {type: string, description: "The code of why a job did not run or failed; on a monitor's change of state, why"}
+              seen: {type: string, description: "On a monitor's change of state, what the check saw, where failure_reason alone hides it"}
+              expected: {type: string, description: And what the monitor expects}
               job: {type: string, description: "The job's run, once it started: GET /jobs/{id}"}
               machines: {type: array, items: {type: string}, description: "The machines the job was to run on"}
               related: {type: string, enum: [service, machine, agent]}
@@ -1491,6 +1504,8 @@ components:
         location: {type: string, description: "A screenshot's probe location, by its id"}
         location_name: {type: string, description: "That location's public name"}
         failure_reason: {type: string, description: "Why a screenshot's check failed, or why a monitor changed state: the reason (body, http_status, connect, no_push, …)"}
+        seen: {type: string, description: "On a monitor's change of state, what the check saw, where failure_reason alone hides it: an HTTP status, a DNS answer, a value"}
+        expected: {type: string, description: And what the monitor expects}
         target_name: {type: string, description: "A monitor's name, on its change of state"}
         locations: {type: array, items: {type: string}, description: "On a monitor's change of state, the locations failing by id; a group's: its monitors failing"}
         location_names: {type: array, items: {type: string}, description: "The same by name: the locations' public names, or the group's monitors' names"}
@@ -2140,7 +2155,7 @@ components:
                   by: {type: string, description: "Who entered it, when not the session's own user but someone who joined it through a share"}
     Location:
       type: object
-      description: A probe location, as in the catalogue's locations list (docs/guide/monitoring.md)
+      description: A probe location, as in the catalogue's locations list (docs/reference/catalogue.md)
       additionalProperties: false
       required: [name, region]
       properties:
@@ -2185,7 +2200,7 @@ components:
         server_name: {type: string, description: "With tls: the name the Engine's certificate must carry; the address's host when left out"}
     Monitor:
       type: object
-      description: "A monitor: what Beacon checks, how often, from where, when it counts as down, and who hears of it (docs/guide/monitoring.md)"
+      description: "A monitor: what Beacon checks, how often, from where, when it counts as down, and who hears of it (docs/reference/monitors.md)"
       additionalProperties: false
       required: [type]
       properties:
@@ -2195,7 +2210,7 @@ components:
         target: {type: string, description: "An http(s) URL (http, browser, registry, git; rabbitmq: the first node's management URL), host:port (tcp, grpc), a host (ping), a tailnet node's Tailscale address, MagicDNS name or host name (tailscale), the name to resolve (dns), a host or host:port (postgres 5432, mysql 3306, sqlserver 1433, mongodb 27017, redis 6379, mqtt 1883 or 8883 with TLS, kafka 9092, smtp 25 or 465 with TLS, snmp 161, radius 1812, game: minecraft 25565 or its SRV record, source 27015, bedrock 19132, quake3 27960, fivem 30120, when no port is given), a container's name or id, on each location's own host or the Docker host it names (docker) or a domain (rdap); none for push and group"}
         description: {type: string}
         parent: {type: string, description: A group monitor this one belongs to}
-        interval: {type: integer, minimum: 20, description: "Seconds between checks (for push, how often the job must report); default 60"}
+        interval: {type: integer, minimum: 20, description: "Seconds between checks (for push, how often the job must report); default 60, for rdap 3600"}
         timeout: {type: integer, minimum: 1, maximum: 120, description: "Seconds one check may take, shorter than the interval; default 20"}
         retries: {type: integer, minimum: 0, maximum: 10, description: Failed checks in a row retried before it is down}
         retry_interval: {type: integer, minimum: 20, description: "Seconds to the next check after a failure; default the interval"}
@@ -2214,7 +2229,7 @@ components:
         channels: {type: array, items: {type: string}, description: Notification channel ids}
         paused: {type: boolean}
         upside_down: {type: boolean, description: "A failing check counts as up, and a passing one as down"}
-        cert_expiry_days: {type: integer, minimum: 0, maximum: 365, description: "Warn this many days before the certificate (rdap: the domain) expires; 0 does not"}
+        cert_expiry_days: {type: integer, minimum: 0, maximum: 365, description: "Warn this many days before the certificate (rdap: the domain) expires; 0 does not. A new monitor without it gets 14 where its checks speak TLS and 30 for rdap; on one that has none, rdap warns 30 days ahead and the others do not"}
         severity: {type: string, enum: [critical, warning, info]}
         failure_domain: {type: string}
         labels: {type: object, additionalProperties: {type: string}, description: "More labels on its results and alerts, such as page and visibility"}
@@ -2510,6 +2525,8 @@ components:
         status: {type: string, enum: [up, down, pending, degraded, maintenance, paused, unknown]}
         since: {type: string, format: date-time}
         reason: {type: string, description: "Why it fails: a probe failure reason (timeout, http_status, keyword, json_query, ...), no_push, upside_down"}
+        seen: {type: string, description: "What a failed check saw, where the reason alone hides it: an HTTP status, a DNS answer, the value of a JSON query or an OID, a keyword that must be absent, the day a certificate expired. Cleaned; the characters of mentions and markup are full-width"}
+        expected: {type: string, description: "What the monitor expects: the statuses it accepts (a whole class as 2xx), a keyword, a DNS answer, a condition"}
         failing: {type: array, items: {type: string}, description: "The locations failing (for a group: its monitors)"}
         last_check: {type: string, format: date-time}
         latency_ms: {type: number}
@@ -2523,7 +2540,8 @@ components:
         - type: object
           properties:
             state: {$ref: "#/components/schemas/MonitorState"}
-            push_path: {type: string, description: "Where a push monitor's job reports on the gateway, with its token for {token}"}
+            push_url: {type: string, description: "Where a push monitor's job reports, with its token for {token}; left out while public_url is not set"}
+            push_path: {type: string, description: "The path of push_url"}
             has_push_token: {type: boolean}
     Heartbeat:
       type: object
@@ -2552,6 +2570,8 @@ components:
         status: {type: string}
         previous: {type: string}
         reason: {type: string}
+        seen: {type: string, description: As in MonitorState}
+        expected: {type: string}
         locations: {type: array, items: {type: string}}
         duration_seconds: {type: number, description: How long the state it left had lasted}
         seq: {type: integer, description: "The order Beacon recorded it in among every monitor's changes, which breaks ties of at: a group's change comes after its monitor's that caused it"}
@@ -2595,6 +2615,8 @@ components:
                   at: {type: string, format: date-time}
                   latency_ms: {type: number}
                   reason: {type: string}
+                  seen: {type: string, description: As in MonitorState}
+                  expected: {type: string}
                   message: {type: string, description: "A push monitor's: what its job said with its last push (location empty)"}
                   http_status: {type: integer}
                   failures: {type: integer}
@@ -2634,6 +2656,7 @@ components:
           properties:
             secret: {type: string}
             token: {type: object}
+        push_url: {type: string, description: "The address the new push monitor's job reports to, with its token, shown once; left out while public_url is not set"}
     NotificationRecord:
       type: object
       required: [id, alert, event, to, channel, at, result, attempts]
@@ -2733,7 +2756,7 @@ components:
             zh: {type: string}
     StatusPageDefinition:
       type: object
-      description: A public status page, as in the catalogue's status_pages list (docs/guide/status-pages.md)
+      description: A public status page, as in the catalogue's status_pages list (docs/reference/catalogue.md)
       additionalProperties: false
       required: [title, components]
       properties:
@@ -3085,6 +3108,7 @@ components:
         email: {type: string, format: email, description: "The person's address for Beacon's own email, if they gave one"}
         email_verified: {type: boolean, description: "They confirmed it with the link sent there: security notices go only to a confirmed address"}
         agents: {type: array, items: {type: string}, description: The agents the person owns}
+        vault_items: {type: integer, minimum: 0, description: "How many items the person's own vault holds, the archive and the trash included: what removing them deletes. Only in GET /users/{name}, and only with a vault"}
         machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
         machines: {type: array, items: {type: string}, description: "The machines named, with named"}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
@@ -3197,6 +3221,7 @@ components:
         service: {type: string, description: When the request spans several services}
         ok: {type: boolean}
         reason: {type: string, description: "While failing: dns, connect, timeout, tls, not_ssl, http_status, body, banner, protocol, auth, manifest, config"}
+        seen: {type: string, description: "What the check compared and did not take: a DNS answer, the value of a JSON query or an OID"}
         duration_seconds: {type: number}
         http_status: {type: integer}
         attempts: {type: integer, description: Tries, with the location's retries}
@@ -4760,9 +4785,11 @@ paths:
       tags: [Governance]
       summary: One section of the system settings
       description: >-
-        Scope: config:write or accounts:write; not an agent. The sections are general (public URL, proxies,
+        Scope: config:write or accounts:write; not an agent. The sections are general (public_url, gateway.public_url for machines where it is another, trusted_proxies, where
+        docker stands for the networks of Beacon's own container,
         language, time zone, branding, links, share-link lifetime, OAuth, the healthchecks.io ping), security (two-factor sign-in required
-        of everyone, session lifetime, recent sign-in window), ssh, storage, probe (builtin_probe: whether Beacon
+        of everyone, session lifetime, recent sign-in window), ssh, storage (retention, VictoriaMetrics, rule_engine.expected: whether Beacon is not ready without a
+        rule engine's Watchdog, turned on by the first one that arrives), probe (builtin_probe: whether Beacon
         checks from itself as its own probe location, beacon, and that location's public name and region), and alerting (grouping, escalation, the
         Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, alert callbacks (agents), change events and the older
         webhook and Slack settings), vault (the hosts API credentials may be sent to, the exposed-password check),
@@ -4856,6 +4883,8 @@ paths:
                 properties:
                   secret: {type: string}
                   token: {type: object}
+                  gateway: {type: string, description: "The address the machine sends to (gateway.public_url, or else public_url); left out while neither is set"}
+                  command: {type: string, description: "For a probe: the Docker command that starts it on the location's machine, its token in it; BEACON_ADDRESS stands for the address while none is set"}
         default: {$ref: "#/components/responses/Error"}
   /openapi.yaml:
     get:
@@ -5214,9 +5243,9 @@ paths:
       tags: [Incidents]
       summary: Change events, newest first
       description: >-
-        Scope: status:read. Deployments, configuration changes and Flux events, which senders post to the gateway
-        (port 17006: POST /api/v1/changes, or /api/v1/changes/flux for Flux's generic provider) with a
-        changes:write token. Kept 30 days by default (changes.keep).
+        Scope: status:read. Deployments, configuration changes and Flux events, which senders post with a
+        changes:write token to /api/v1/changes, or to /api/v1/changes/flux for Flux's generic provider, at Beacon's
+        address or on the gateway's port (17006). Kept 30 days by default (changes.keep).
       parameters:
         - {name: service, in: query, schema: {type: string}}
         - {name: machine, in: query, schema: {type: string}}
@@ -7818,6 +7847,7 @@ paths:
                   terminal: {$ref: "#/components/schemas/TerminalPrefs"}
                   email: {type: string, format: email, description: "A person's address for Beacon's own email"}
                   email_verified: {type: boolean, description: "The person confirmed it: security notices go there"}
+                  timezone: {type: string, description: "The time zone of Beacon's settings, which its messages and status pages use; only for a person"}
                   getting_started_hidden: {type: boolean, description: "A person hid the overview's list of first steps"}
         default: {$ref: "#/components/responses/Error"}
     patch:
@@ -8278,7 +8308,8 @@ paths:
         No credential. A setup link (beacon setup), an invitation, a password reset link or the link that
         confirms an email address (verify), without its code: its kind, an invitation's role, note, who made
         it and the address it was sent to, the account a reset or a confirmation is for, the address a verify
-        link confirms, and the tokens of the person's agents a new password leaves working. A link that does not work is link.not_found
+        link confirms, the tokens of the person's agents a new password leaves working, and what of the
+        install's language and time zone a setup link takes. A link that does not work is link.not_found
         (404: used already, or wrong; counts as a failed attempt from the address), link.expired or
         link.withdrawn (410: whoever made it may no longer make such a link); a setup link once Beacon has
         an account is setup.done (409). Too many failures from the address: auth.too_many_failures (429).
@@ -8300,6 +8331,7 @@ paths:
                   email: {type: string, format: email, description: "Where an invitation was sent; the address a verify link confirms"}
                   expires: {type: string, format: date-time}
                   tokens: {type: array, items: {type: string}}
+                  choose: {type: array, items: {type: string, enum: [language, timezone]}, description: "Setup: what the first owner chooses for the install, as its first start was not given it (BEACON_LANGUAGE, BEACON_TIMEZONE) and nobody has set it since"}
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Identity & Agents]
@@ -8330,8 +8362,8 @@ paths:
                 display_name: {type: string, maxLength: 64}
                 password: {type: string, minLength: 10}
                 revoke_tokens: {type: boolean, description: "Reset: also revoke the tokens of the person's agents"}
-                language: {type: string, enum: [en, zh], description: "Setup: the first owner's browser's language, which becomes the install's language when its first start was not given one (BEACON_LANGUAGE) and nobody has set it since"}
-                timezone: {type: string, examples: [Europe/London], description: "Setup: the first owner's browser's time zone, kept as language is"}
+                language: {type: string, enum: [en, zh], description: "Setup: the install's language, where choose of the link names it. The setup page offers the browser's"}
+                timezone: {type: string, examples: [Europe/London], description: "Setup: the install's time zone, where choose of the link names it. One Beacon does not know is ignored"}
       responses:
         "200":
           description: Signed in, or sign in next; or, for a verify link, the address confirmed
@@ -9303,9 +9335,12 @@ paths:
       description: >-
         Scope: accounts:write, within the person's role as for a change. Removes the account with its SSH keys
         and two-factor sign-in, the person's agents with every credential they have, their console sessions,
-        the links they made and the reset links for them; what they did stays on record. Nobody removes their
-        own account (auth.scope, 403), and Beacon keeps an enabled owner (user.last_owner, 409). Written only
-        with its audit entry (user_delete); echoed to the alert chat.
+        the links they made and the reset links for them. Their personal vault is deleted for good with its
+        attachments (vault_items in GET /users/{name} says how many items), and with it their Sends, places in
+        collections and emergency access. The jobs they saved stay, switched off, and nobody's to run. What they
+        did stays on record. Nobody removes their own account (auth.scope, 403), and Beacon keeps an enabled owner
+        (user.last_owner, 409). All of it is one change, written only with its audit entries (user_delete, and
+        name_forget for what went with the account); echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -9801,14 +9836,14 @@ paths:
     post:
       tags: [Monitoring]
       summary: Issue a push monitor's token anew
-      description: "Scope: config:write. The secret is shown once; the old token stops working. The job pushes to the gateway's push_path."
+      description: "Scope: config:write. The secret is shown once; the old token stops working. The job pushes to push_url, or to push_path at Beacon's address while public_url is not set."
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "200":
           description: The token
           content:
             application/json:
-              schema: {type: object, properties: {push_token: {type: object}, push_path: {type: string}}}
+              schema: {type: object, properties: {push_token: {type: object}, push_url: {type: string}, push_path: {type: string}}}
         default: {$ref: "#/components/responses/Error"}
   /tags:
     get:

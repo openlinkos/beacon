@@ -65,6 +65,7 @@ import (
 	"github.com/openlinkos/beacon/internal/vault"
 	"github.com/openlinkos/beacon/internal/version"
 	"github.com/openlinkos/beacon/internal/vm"
+	"github.com/openlinkos/beacon/internal/watch"
 	"github.com/openlinkos/beacon/internal/web"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
@@ -342,6 +343,13 @@ func serve(args []string, stderr io.Writer) int {
 		log.Error("cannot load settings from database", "err", err)
 		return 1
 	}
+	if !boot.HAEnabled { // two instances have an environment each, and one configuration: the console's
+		if changed, err := mgr.FollowEnvironment(context.Background(), boot.Seed); err != nil {
+			log.Error("what the environment says of Beacon's addresses could not be taken into the settings; the settings stay as they are", "err", err)
+		} else if len(changed) > 0 {
+			log.Info("the settings follow the environment", "changed", strings.Join(changed, ", "))
+		}
+	}
 	cfg, _ := mgr.Current()
 
 	if !boot.HAEnabled {
@@ -428,12 +436,20 @@ func serve(args []string, stderr io.Writer) int {
 		silenced: func(ctx context.Context, w alertmanager.Webhook, by store.SilenceRecord) error {
 			return br.HandleSilenced(ctx, w, by)
 		},
-		watchdog: func() { br.Watchdog() },
+		watchdog: func() {
+			br.Watchdog()
+			if found, err := mgr.ExpectRuleEngine(context.Background()); err != nil {
+				log.Warn("that a rule engine is in use could not be stored; the next Watchdog tries again", "err", err)
+			} else if found {
+				log.Info("a rule engine is in use: Beacon is not ready without its Watchdog from now on (System settings › Storage)")
+			}
+		},
 	}, nil, log)
 	m.Register("beacon_alerts_firing", "Firing alerts the router holds", "gauge", func() []metrics.Sample {
 		return []metrics.Sample{{Value: float64(rt.Firing())}}
 	})
-	evaluator := newEvaluator(cdb, st, rt, log)
+	watcher := watch.New(watch.Deps{Catalog: cdb.Catalog, Post: rt.Ingest, Store: st, Log: log})
+	evaluator := newEvaluator(cdb, st, rt, watcher.Reporting, log)
 	evaluator.Metrics(m)
 	var vmWrite atomic.Pointer[vm.Client] // where recordJudged writes, as the settings say
 	vmWrite.Store(vmStatus)
@@ -457,10 +473,7 @@ func serve(args []string, stderr io.Writer) int {
 		drillProof = exercise.New(key)
 	}
 
-	var board *probenow.Board
-	if boot.GatewayListen != "" {
-		board = probenow.New(probenow.Deps{Catalog: cdb.Catalog, Targets: cdb.Targets, Metrics: m})
-	}
+	board := probenow.New(probenow.Deps{Catalog: cdb.Catalog, Targets: cdb.Targets, Metrics: m})
 
 	hostSigner, caSigner := mgr.SSHSigners()
 	gate, err := newGate(boot, cfg, hostSigner, caSigner, st, bot, pages, m, log)
@@ -611,7 +624,11 @@ func serve(args []string, stderr io.Writer) int {
 		log.Error("cannot start", "err", err)
 		return 1
 	}
-	monitorService := &monitors.Service{Config: cdb, Eval: evaluator, Bridge: br, DefaultChannels: notifyChannels.Defaults}
+	monitorService := &monitors.Service{Config: cdb, Eval: evaluator, Bridge: br, DefaultChannels: notifyChannels.Defaults,
+		Address: func() string {
+			c, _ := mgr.Current()
+			return c.MachineURL()
+		}}
 	apiSrv := &api.Server{
 		Bridge:          br,
 		SSH:             gate,
@@ -683,7 +700,7 @@ func serve(args []string, stderr io.Writer) int {
 		go vlt.Run(ctx)
 	}
 
-	var gwRuntime *gateway.Runtime
+	var gwRuntime atomic.Pointer[gateway.Runtime]
 	var leaderCtx atomic.Pointer[context.Context]
 	restartFeishuWS := func(c *config.Config) {
 		wsMu.Lock()
@@ -773,12 +790,12 @@ func serve(args []string, stderr io.Writer) int {
 			vlt.SetAttachmentLimits(next.Credentials.AttachmentLimits())
 			vlt.SetSendFileMax(next.Credentials.SendFileLimit())
 		}
-		if gwRuntime != nil {
+		if gw := gwRuntime.Load(); gw != nil {
 			var parsedVM *url.URL
 			if next.VictoriaMetrics.URL != "" {
 				parsedVM, _ = url.Parse(next.VictoriaMetrics.URL)
 			}
-			gwRuntime.Update(parsedVM, nvmTransport, next.Secrets.RulesToken, next.Gateway.ExerciseTarget)
+			gw.Update(parsedVM, nvmTransport, next.Secrets.RulesToken, next.Gateway.ExerciseTarget)
 		}
 		hc := next.Secrets.HealthchecksBridgeURL
 		hcURL.Store(&hc)
@@ -910,12 +927,13 @@ func serve(args []string, stderr io.Writer) int {
 		if err := st.RefreshTokens(); err != nil {
 			log.Warn("token cache was not refreshed", "err", err)
 		}
-		rt.Restore(st.Groups())
+		rt.Restore(watcher.AdoptGroups(st.Groups()))
 		rt.Run(lctx)
 		_ = st.SaveKept()
 		st.ForgetKept() // whoever leads next begins with the database
 	})
 	single(func(lctx context.Context) { evaluator.Run(lctx, evaluateEvery) })
+	single(func(lctx context.Context) { watcher.Run(lctx, evaluateEvery) })
 	single(func(lctx context.Context) { recordJudged(lctx, evaluator, vmWrite.Load, log) })
 	single(func(lctx context.Context) { runChannels(lctx, notifyChannels, mgr) })
 	single(mailer.Run) // Beacon's own email, from the queue in the database
@@ -974,6 +992,42 @@ func serve(args []string, stderr io.Writer) int {
 		log.Warn("admin socket unavailable; CLI socket commands will not work", "err", err)
 	}
 
+	var vmURL *url.URL
+	if cfg.VictoriaMetrics.URL != "" {
+		vmURL, _ = url.Parse(cfg.VictoriaMetrics.URL)
+	}
+	gdeps := gateway.Deps{
+		Auth:           auth,
+		Catalog:        cdb.Catalog,
+		Builtin:        cdb.Builtin,
+		Targets:        cdb.Targets,
+		Modules:        cdb.ModulesFor,
+		ModuleProtocol: cdb.ModuleProtocol,
+		VM:             vmURL,
+		VMTransport:    vmTransport,
+		Alerts: func(sender string, in []router.Postable) error {
+			if sender == "" { // the rule engine may judge what the watch does
+				watcher.Adopt(in)
+			}
+			return rt.Ingest(sender, in)
+		},
+		Changes:        br.RecordChange,
+		RulesToken:     cfg.Secrets.RulesToken,
+		Metrics:        m,
+		Log:            log,
+		Requests:       board,
+		Exercise:       drillProof,
+		Results:        evaluator.Observe,
+		Heard:          watcher.Heard,
+		Screenshots:    screenshotSink(cdb, st),
+		ExerciseTarget: cfg.Gateway.ExerciseTarget,
+	}
+	if lease != nil {
+		gdeps.Leader = lease.Leader
+	}
+	gw, gwHandler := gateway.New(gdeps)
+	gwRuntime.Store(gw)
+	sd.Machines, sd.MachineRoutes = gwHandler, gateway.MachineRoutes // the one address answers machines too
 	hs := &http.Server{
 		Addr:              boot.Listen,
 		Handler:           server.Handler(sd),
@@ -986,46 +1040,17 @@ func serve(args []string, stderr io.Writer) int {
 	go func() { errc <- hs.ListenAndServe() }()
 	var gs *http.Server
 	if boot.GatewayListen != "" {
-		var vmURL *url.URL
-		if cfg.VictoriaMetrics.URL != "" {
-			vmURL, _ = url.Parse(cfg.VictoriaMetrics.URL)
-		}
-		gdeps := gateway.Deps{
-			Auth:           auth,
-			Catalog:        cdb.Catalog,
-			Builtin:        cdb.Builtin,
-			Targets:        cdb.Targets,
-			Modules:        cdb.ModulesFor,
-			ModuleProtocol: cdb.ModuleProtocol,
-			VM:             vmURL,
-			VMTransport:    vmTransport,
-			Alerts:         rt.Ingest,
-			Changes:        br.RecordChange,
-			RulesToken:     cfg.Secrets.RulesToken,
-			Metrics:        m,
-			Log:            log,
-			Requests:       board,
-			Exercise:       drillProof,
-			Results:        evaluator.Observe,
-			Screenshots:    screenshotSink(cdb, st),
-			ExerciseTarget: cfg.Gateway.ExerciseTarget,
-		}
-		if lease != nil {
-			gdeps.Leader = lease.Leader
-		}
-		var gwHandler http.Handler
-		gwRuntime, gwHandler = gateway.New(gdeps)
 		gs = &http.Server{
 			Addr:              boot.GatewayListen,
 			ReadHeaderTimeout: 10 * time.Second,
-			ReadTimeout:       time.Minute,
+			ReadTimeout:       server.MachineReadTimeout,
 			WriteTimeout:      2 * time.Minute,
 			IdleTimeout:       5 * time.Minute,
 			Handler:           gwHandler,
 		}
 		go func() { errc <- gs.ListenAndServe() }()
 	}
-	single(builtin.lead(gwRuntime, evaluator.Loaded()))
+	single(builtin.lead(gw, evaluator.Loaded()))
 	single(gate.Hold)
 	if gate != nil && boot.SSHListen != "" {
 		single(func(lctx context.Context) {
@@ -1162,7 +1187,35 @@ func enroll(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintln(stdout, out.Secret)
 	fmt.Fprintf(stderr, "enrolled %s (%s, expires %s); the token above is not shown again\n",
 		out.Token.Name, strings.Join(out.Token.Scopes, ","), out.Token.Expires.Local().Format(time.DateOnly))
+	if pos[0] == "probe" {
+		sayProbeCommand(c, out.Secret, stdout, stderr)
+	}
 	return 0
+}
+
+// sayProbeCommand says on stderr how the location's probe is started with Docker: with the token when a
+// person reads it with the command, and not when the token goes to a file.
+func sayProbeCommand(c *ctl.Client, token string, stdout, stderr io.Writer) {
+	u, err := c.MachineURL(context.Background())
+	if err != nil {
+		return // an older service: the token is all it says
+	}
+	if f, ok := stdout.(*os.File); !ok {
+		token = "TOKEN"
+	} else if st, err := f.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
+		token = "TOKEN"
+	}
+	fmt.Fprintf(stderr, "Run this on the location's machine:\n\n%s\n\n", bridge.ProbeCommand(u, token))
+	if p, err := url.Parse(u); u == "" {
+		fmt.Fprintf(stderr, "(public_url is not set: put Beacon's own address in place of %s)\n", bridge.AddressUnknown)
+	} else if err == nil && loopback(p.Hostname()) {
+		fmt.Fprintf(stderr, "(another machine cannot reach %s: set BEACON_PUBLIC_URL to an address it can)\n", u)
+	}
+}
+
+func loopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") || ip != nil && ip.IsLoopback()
 }
 
 func dial(stderr io.Writer) (*ctl.Client, bool) {
@@ -1333,7 +1386,11 @@ func drill(args []string, stdout, stderr io.Writer) int {
 func healthcheck(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	u := fs.String("url", "http://127.0.0.1:17001/livez", "address to check")
+	own := "http://127.0.0.1:17001/livez"
+	if os.Getenv("BEACON_PROBE_GATEWAY") != "" { // the image runs beacon-probe in this container
+		own = "http://127.0.0.1:17009/healthz"
+	}
+	u := fs.String("url", own, "address to check")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

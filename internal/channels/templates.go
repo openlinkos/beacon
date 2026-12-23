@@ -14,6 +14,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/monitor"
 )
 
 // A channel may say firing, recovery and reminders in its own words: a title and a body, each a Go
@@ -277,9 +278,10 @@ func statusWord(l i18n.Lang, event string) string {
 func sampleData(l i18n.Lang, event string, now time.Time) TemplateData {
 	d := TemplateData{Monitor: "Shop", Status: statusWord(l, event), Event: event, Reason: "http_status", Locations: "Los Angeles, Frankfurt",
 		URL: "https://status.example.com/alerts/a1b2c3", Time: now.UTC().Format("2006-01-02 15:04 UTC"), Severity: i18n.T(l, "Critical")}
-	d.Title = i18n.T(l, "[Firing] %s", "Shop is down")
+	down := strings.Replace(i18n.T(l, "{name} is down"), "{name}", d.Monitor, 1) // as the alert's own title is
+	d.Title = i18n.T(l, "[Firing] %s", down)
 	if event == "resolved" {
-		d.Title, d.Reason = i18n.T(l, "[Resolved] %s", "Shop is down"), ""
+		d.Title, d.Reason = i18n.T(l, "[Resolved] %s", down), ""
 	}
 	return d
 }
@@ -347,9 +349,9 @@ func (s *Service) Preview(title, body string) (Preview, error) {
 	var out Preview
 	for _, ev := range []string{"firing", "resolved"} {
 		d := sampleData(s.lang(), ev, now)
-		m := Message{Event: ev, Title: d.Title, Text: s.severity("critical") + " · http_status", URL: d.URL}
+		m := Message{Event: ev, Title: d.Title, Text: s.severity("critical") + " · " + monitor.Why(s.lang(), "http_status", monitor.Facts{Seen: "502", Expected: "2xx"}), URL: d.URL}
 		if ev == "resolved" {
-			m.Text = i18n.T(s.lang(), "Resolved after %s.", (12 * time.Minute).String())
+			m.Text = i18n.T(s.lang(), "Resolved after %s.", bridge.Roughly(s.lang(), 12*time.Minute))
 		}
 		m, err := apply(m, title, body, d)
 		if err != nil {

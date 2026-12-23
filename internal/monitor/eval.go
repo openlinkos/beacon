@@ -38,6 +38,7 @@ type Result struct {
 	At           time.Time
 	OK           bool // as checked, before upside-down
 	Reason       string
+	Seen         string // what a failed check compared and did not take, as the server said it
 	Latency      time.Duration
 	HTTPStatus   int
 	CertExpiry   time.Time
@@ -54,12 +55,14 @@ type StateStore interface {
 }
 
 // Deps are what the evaluator needs. Locations are the probe locations expected to report now, by id,
-// with their region; Maintenance says whether a person's maintenance window covers a monitor at a time;
-// Post takes the monitors' alerts (the router's Ingest as the rule engine). Store, Maintenance, Post,
-// Now and Log may be nil.
+// with their region; Reporting says whether one is being heard, and without it a new monitor waits for
+// none. Maintenance says whether a person's maintenance window covers a monitor at a time; Post takes the
+// monitors' alerts (the router's Ingest as the rule engine). Store, Reporting, Maintenance, Post, Now and
+// Log may be nil.
 type Deps struct {
 	Monitors    func() []Monitor
 	Locations   func() map[string]string
+	Reporting   func(location string) bool
 	Maintenance func(id string, at time.Time) bool
 	Post        func(sender string, alerts []router.Postable) error
 	Store       StateStore
@@ -69,13 +72,19 @@ type Deps struct {
 	Runbooks string
 }
 
-// Evaluator holds every monitor's state; seq is the last change of state's Seq.
+// away is a gap between two looks at the clock that is no slow tick: the machine slept, or the process was
+// stopped, and heard nobody meanwhile.
+const away = time.Minute
+
+// Evaluator holds every monitor's state; seq is the last change of state's Seq. since is when it began to
+// listen, and looked when it last looked at the clock.
 type Evaluator struct {
-	d      Deps
-	mu     sync.Mutex
-	states map[string]*state
-	dirty  map[string]bool
-	seq    uint64
+	d             Deps
+	mu            sync.Mutex
+	states        map[string]*state
+	dirty         map[string]bool
+	seq           uint64
+	since, looked time.Time
 
 	loaded   chan struct{} // closed once Run has read the states (Loaded)
 	loadOnce sync.Once
@@ -103,6 +112,10 @@ func (e *Evaluator) Loaded() <-chan struct{} { return e.loaded }
 
 // Reload reads the states from the store, as a new leader does.
 func (e *Evaluator) Reload() {
+	now := e.d.Now().Round(0)
+	e.mu.Lock()
+	e.since, e.looked = now, now
+	e.mu.Unlock()
 	if e.d.Store == nil {
 		return
 	}
@@ -129,13 +142,23 @@ func (e *Evaluator) Reload() {
 		}
 		if n := len(s.Events); s.Status == StatusPending && s.Before == nil && n > 0 { // stored before Beacon kept it
 			ev := s.Events[n-1]
-			s.Before = &held{Status: ev.Status, Since: ev.At, Reason: ev.Reason, Failing: ev.Locations}
+			s.Before = &held{Status: ev.Status, Since: ev.At, Reason: ev.Reason, Facts: ev.Facts, Failing: ev.Locations}
 		}
 		states[id] = s
 	}
 	e.mu.Lock()
 	e.states, e.dirty, e.seq = states, map[string]bool{}, max(e.seq, seq)
 	e.mu.Unlock()
+}
+
+// listen notes that Beacon takes results at now, and since when: after a gap it begins anew. It goes by the
+// wall clock, as the results do; the monotonic one stands still while the machine sleeps. e.mu is held.
+func (e *Evaluator) listen(now time.Time) {
+	now = now.Round(0)
+	if now.Sub(e.looked) > away {
+		e.since = now
+	}
+	e.looked = now
 }
 
 // Flush stores the states that changed.
@@ -215,12 +238,14 @@ func (e *Evaluator) Observe(results []Result) {
 	slices.SortStableFunc(results, func(a, b Result) int { return a.At.Compare(b.At) })
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.listen(now)
 	for _, r := range results {
 		m, ok := ms[r.Monitor]
 		if !ok || m.Paused || m.Type == TypeGroup {
 			continue
 		}
 		s := e.get(m.ID, now)
+		s.resume(false, now)
 		if m.Type == TypePush {
 			e.observePush(m, s, r, now)
 			continue
@@ -237,7 +262,7 @@ func (e *Evaluator) Observe(results []Result) {
 			continue // a batch sent again, or one queued while a newer one went through
 		}
 		ok, reason := m.judge(r.OK, r.Reason)
-		l.At, l.OK, l.Reason, l.HTTPStatus = r.At, ok, reason, r.HTTPStatus
+		l.At, l.OK, l.Reason, l.HTTPStatus, l.Seen = r.At, ok, reason, r.HTTPStatus, cleanSeen(r.Seen)
 		l.LatencyMS = float64(r.Latency) / float64(time.Millisecond)
 		if !r.CertExpiry.IsZero() {
 			l.CertExpiry = r.CertExpiry
@@ -310,6 +335,33 @@ func (m *Monitor) staleAfter() time.Duration {
 	return max(3*time.Duration(m.RetryEvery())*time.Second, time.Duration(m.Interval)*time.Second+2*time.Minute)
 }
 
+// pickUp is how long a probe may take to learn of a monitor made or resumed: it asks once a minute.
+const pickUp = time.Minute
+
+// awaited reports whether a location that checks the monitor, and has no result that counts at time at, is
+// still to be heard: Beacon was away and could not take its later ones, or the monitor was just made or
+// resumed and the location is reporting, and it has not had the time to check once. That is the monitor's
+// interval (a longer one for retries, or until it learns of the monitor) and as long as a check may take.
+// e.mu is held.
+func (e *Evaluator) awaited(m *Monitor, s *state, id string, at time.Time) bool {
+	every, check := max(m.every(), time.Duration(m.RetryEvery())*time.Second), time.Duration(m.Timeout)*time.Second
+	var last time.Time
+	if l := s.Locations[id]; l != nil {
+		last = l.At
+		switch {
+		case at.Sub(last) <= m.staleAfter():
+			return false
+		case last.Before(e.since) && at.Before(e.since.Add(every+check)):
+			return true
+		}
+	}
+	began := s.FirstSeen
+	if s.Resumed.After(began) {
+		began = s.Resumed
+	}
+	return last.Before(began) && at.Before(began.Add(max(every, pickUp)+check)) && e.d.Reporting != nil && e.d.Reporting(id)
+}
+
 func (e *Evaluator) observePush(m Monitor, s *state, r Result, now time.Time) {
 	if r.At.IsZero() {
 		r.At = now
@@ -365,11 +417,13 @@ func (e *Evaluator) settle(m Monitor, s *state, at time.Time, locs map[string]st
 	if next == "" {
 		return
 	}
-	e.setState(s, next, reason, failing, at)
+	e.setState(s, next, reason, m.failingFacts(s, reason, failing), failing, at)
 }
 
 // judgeState is the state the monitor's results put it in at time at, why, and the locations failing;
-// "" keeps the state it has (no fresh result to judge from).
+// "" keeps the state it has: there is no fresh result to judge from, or the locations still to be heard
+// (awaited) could change the answer, so that whichever reports first does not decide for all. One that
+// passes does for a monitor that has no state yet: it is up, until enough of them fail.
 func (e *Evaluator) judgeState(m Monitor, s *state, at time.Time, locs map[string]string) (string, string, []string) {
 	switch {
 	case m.Paused:
@@ -380,10 +434,16 @@ func (e *Evaluator) judgeState(m Monitor, s *state, at time.Time, locs map[strin
 	if m.Type == TypePush {
 		return e.judgePush(m, s, at)
 	}
-	reporting, failing, retrying := 0, []string{}, false
+	reporting, awaited, failing, retrying := 0, 0, []string{}, false
 	reasons := map[string]int{}
 	for id, l := range s.Locations {
-		if locs != nil && !m.CheckedFrom(id, locs) || at.Sub(l.At) > m.staleAfter() {
+		if locs != nil && !m.CheckedFrom(id, locs) {
+			continue
+		}
+		if at.Sub(l.At) > m.staleAfter() {
+			if e.awaited(&m, s, id, at) {
+				awaited++
+			}
 			continue
 		}
 		reporting++
@@ -395,12 +455,21 @@ func (e *Evaluator) judgeState(m Monitor, s *state, at time.Time, locs map[strin
 			retrying = true
 		}
 	}
+	for id := range locs {
+		if s.Locations[id] == nil && m.CheckedFrom(id, locs) && e.awaited(&m, s, id, at) {
+			awaited++
+		}
+	}
 	slices.Sort(failing)
 	if reporting == 0 {
 		return "", "", nil
 	}
+	n := len(failing)
+	if awaited > 0 && (n < 2 || n*2 < reporting+awaited) && (n > 0 || !s.unjudged()) {
+		return "", "", nil
+	}
 	reason := topReason(reasons)
-	switch n := len(failing); {
+	switch {
 	case n > 0 && (reporting == 1 || n >= 2 && n*2 >= reporting):
 		return StatusDown, reason, failing
 	case n > 0:
@@ -456,6 +525,7 @@ func (e *Evaluator) Tick() {
 	locs := e.locations()
 	var out []router.Postable
 	e.mu.Lock()
+	e.listen(now)
 	for id := range e.states {
 		if _, ok := ms[id]; !ok {
 			out = append(out, e.resolveAll(e.states[id], now)...)
@@ -479,9 +549,7 @@ func (e *Evaluator) Tick() {
 		m := ms[id]
 		s := e.get(id, now)
 		before := s.Status
-		if before == StatusPaused && !m.Paused {
-			s.Resumed = now
-		}
+		s.resume(m.Paused, now)
 		if m.Type == TypeGroup {
 			e.settleGroup(m, s, ms, now)
 		} else {
@@ -551,13 +619,13 @@ func (m *Monitor) groupBeatDue(s *state, now time.Time) bool {
 func (e *Evaluator) settleGroup(m Monitor, s *state, ms map[string]Monitor, now time.Time) {
 	switch {
 	case m.Paused:
-		e.setState(s, StatusPaused, "", nil, now)
+		e.setState(s, StatusPaused, "", Facts{}, nil, now)
 		return
 	case e.d.Maintenance != nil && e.d.Maintenance(m.ID, now):
-		e.setState(s, StatusMaintenance, "", nil, now)
+		e.setState(s, StatusMaintenance, "", Facts{}, nil, now)
 		return
 	}
-	worst, members, reason := StatusUnknown, []string{}, ""
+	worst, members, reason, facts := StatusUnknown, []string{}, "", Facts{}
 	rank := func(st string) int { return len(Statuses) - slices.Index(Statuses, st) }
 	for _, c := range ms {
 		if c.Parent != m.ID {
@@ -575,35 +643,35 @@ func (e *Evaluator) settleGroup(m Monitor, s *state, ms map[string]Monitor, now 
 			members = append(members, c.ID)
 		}
 		if worst == StatusUnknown || rank(st) > rank(worst) {
-			worst, reason = st, cs.Reason
+			worst, reason, facts = st, cs.Reason, cs.Facts
 		}
 	}
 	slices.Sort(members)
 	if worst == StatusDegraded {
 		worst = StatusDown // a group is down when one of its monitors is
 	}
-	e.setState(s, worst, reason, members, now)
+	e.setState(s, worst, reason, facts, members, now)
 }
 
 // setState puts the monitor in the state next from at on, and records the change. A retry is not news, nor
 // is coming back from one to the state it interrupted, which goes on as if there had been none. One that
 // interrupted an outage did not end it: the change after it says how long the outage lasted, the retry
 // included. e.mu is held.
-func (e *Evaluator) setState(s *state, next, reason string, failing []string, at time.Time) {
+func (e *Evaluator) setState(s *state, next, reason string, facts Facts, failing []string, at time.Time) {
 	if at.Before(s.Since) {
 		at = s.Since // changes follow each other, even when a clock was set back
 	}
-	was := held{Status: s.Status, Since: s.Since, Reason: s.Reason, Failing: s.Failing}
+	was := held{Status: s.Status, Since: s.Since, Reason: s.Reason, Facts: s.Facts, Failing: s.Failing}
 	s.Failing = failing
 	switch next {
 	case s.Status:
 		if next == StatusDown || next == StatusDegraded {
-			s.Reason = reason
+			s.Reason, s.Facts = reason, facts
 		}
 		return
 	case StatusPending:
 		s.Before = &was
-		s.Status, s.Since, s.Reason = next, at, reason
+		s.Status, s.Since, s.Reason, s.Facts = next, at, reason, facts
 		return
 	}
 	silent := false
@@ -617,13 +685,13 @@ func (e *Evaluator) setState(s *state, next, reason string, failing []string, at
 		}
 	}
 	if !silent {
-		ev := Event{At: at, Status: next, Previous: was.Status, Reason: reason, Locations: failing}
+		ev := Event{At: at, Status: next, Previous: was.Status, Reason: reason, Facts: facts, Locations: failing}
 		if !was.Since.IsZero() && was.Status != StatusUnknown {
 			ev.DurationSeconds = at.Sub(was.Since).Seconds()
 		}
 		e.record(s, ev)
 	}
-	s.Status, s.Since, s.Reason = next, at, reason
+	s.Status, s.Since, s.Reason, s.Facts = next, at, reason, facts
 }
 
 // record keeps a change of s's state, numbered in the order changes are recorded; e.mu is held.
@@ -670,16 +738,20 @@ func (e *Evaluator) alerts(m Monitor, s *state, ms map[string]Monitor, now time.
 	if down != nil {
 		a := router.Postable{Labels: withName(base, AlertDown), Annotations: map[string]string{
 			"summary":     desc + " is down",
-			"description": fmt.Sprintf("%s is down%s: %s.", desc, from(down.Failing), reasonOr(down.Reason)),
+			"description": fmt.Sprintf("%s is down%s: %s.", desc, from(down.Failing), Why(i18n.EN, reasonOr(down.Reason), down.Facts)),
 			"runbook":     e.d.Runbooks + AlertDown + ".md",
 			"reason":      down.Reason,
 			"monitor":     m.ID,
 		}}
+		down.annotate(a.Annotations)
 		switch {
 		case m.Type == TypeGroup && len(down.Failing) > 0:
-			words, codes := e.members(down.Failing, ms)
+			words, codes, statuses := e.members(down.Failing, ms)
 			a.Annotations["description"] = fmt.Sprintf("%s is down: %s.", desc, words)
 			a.Annotations["members"] = codes
+			if statuses != "" {
+				a.Annotations["members_http"] = statuses
+			}
 		case len(down.Failing) > 0:
 			a.Annotations["locations"] = strings.Join(down.Failing, ", ")
 		}
@@ -695,17 +767,19 @@ func (e *Evaluator) alerts(m Monitor, s *state, ms map[string]Monitor, now time.
 			s.DegradedSince = now
 		}
 		if now.Sub(s.DegradedSince) >= degradedFor {
-			want[AlertDegraded] = router.Postable{Labels: warning(base, AlertDegraded), Annotations: map[string]string{
+			a := router.Postable{Labels: warning(base, AlertDegraded), Annotations: map[string]string{
 				"summary":     desc + " fails from some probe locations",
-				"description": fmt.Sprintf("%s fails%s, fewer than half of the locations that check it: %s.", desc, from(s.Failing), reasonOr(s.Reason)),
+				"description": fmt.Sprintf("%s fails%s, fewer than half of the locations that check it: %s.", desc, from(s.Failing), Why(i18n.EN, reasonOr(s.Reason), s.Facts)),
 				"runbook":     e.d.Runbooks + AlertDegraded + ".md", "monitor": m.ID,
-				"locations": strings.Join(s.Failing, ", "),
+				"reason": s.Reason, "locations": strings.Join(s.Failing, ", "),
 			}}
+			s.annotate(a.Annotations)
+			want[AlertDegraded] = a
 		}
 	} else {
 		s.DegradedSince = time.Time{}
 	}
-	if m.Type != TypePush && m.Type != TypeGroup && !quiet && down == nil && mainlandOnly(m, s, now, locs) {
+	if m.Type != TypePush && m.Type != TypeGroup && !quiet && down == nil && e.mainlandOnly(m, s, now, locs) {
 		if s.MainlandSince.IsZero() {
 			s.MainlandSince = now
 		}
@@ -719,9 +793,9 @@ func (e *Evaluator) alerts(m Monitor, s *state, ms map[string]Monitor, now time.
 	} else {
 		s.MainlandSince = time.Time{}
 	}
-	if m.CertExpiryDays > 0 && !m.Paused {
+	if before := m.WarnDays(); before > 0 && !m.Paused {
 		cert, domain := s.expiries(now)
-		warn := time.Duration(m.CertExpiryDays) * 24 * time.Hour
+		warn := time.Duration(before) * 24 * time.Hour
 		for name, at := range map[string]time.Time{AlertCert: cert, AlertDomain: domain} {
 			if at.IsZero() || at.Sub(now) >= warn {
 				continue
@@ -777,24 +851,28 @@ func (e *Evaluator) alerts(m Monitor, s *state, ms map[string]Monitor, now time.
 }
 
 // members are a group's monitors failing, as its alert says them: by name and why in words for people
-// (Shop API (Connection failed), Shop web (Unexpected HTTP status)), and by id with the reason for agents
-// and webhooks (shop-api: connect, shop-web: http_status); e.mu is held.
-func (e *Evaluator) members(failing []string, ms map[string]Monitor) (words, codes string) {
-	var w, c []string
+// (Shop API (Connection failed), Shop web (HTTP 502, expected 2xx)), by id with the reason for agents and
+// webhooks (shop-api: connect, shop-web: http_status), and by id with the HTTP status that reason saw
+// (shop-web: 502); e.mu is held.
+func (e *Evaluator) members(failing []string, ms map[string]Monitor) (words, codes, statuses string) {
+	var w, c, h []string
 	for _, id := range failing {
-		name, reason := id, ""
+		name, reason, facts := id, "", Facts{}
 		if m, ok := ms[id]; ok && m.Name != "" {
 			name = m.Name
 		}
 		if st := e.states[id]; st != nil {
-			if reason = st.Reason; st.Before != nil {
-				reason = st.Before.Reason // retrying; why it failed before
+			if reason, facts = st.Reason, st.Facts; st.Before != nil {
+				reason, facts = st.Before.Reason, st.Before.Facts // retrying; why it failed before
 			}
 		}
-		w = append(w, fmt.Sprintf("%s (%s)", name, ReasonWords(i18n.EN, reasonOr(reason))))
+		w = append(w, fmt.Sprintf("%s (%s)", name, Why(i18n.EN, reasonOr(reason), facts)))
 		c = append(c, strings.TrimSuffix(id+": "+reason, ": "))
+		if _, err := strconv.Atoi(facts.Seen); err == nil && reason == "http_status" {
+			h = append(h, id+": "+facts.Seen)
+		}
 	}
-	return strings.Join(w, ", "), strings.Join(c, ", ")
+	return strings.Join(w, ", "), strings.Join(c, ", "), strings.Join(h, ", ")
 }
 
 // resolveAll resolves what a removed monitor still raised.
@@ -856,11 +934,12 @@ func (s *state) expiries(now time.Time) (cert, domain time.Time) {
 }
 
 // mainlandOnly reports whether every mainland location reporting fails the monitor while no overseas
-// one does.
-func mainlandOnly(m Monitor, s *state, now time.Time, locs map[string]string) bool {
-	mainland, failing := 0, 0
+// one does. While some are still to be heard (awaited), it is what it was. e.mu is held.
+func (e *Evaluator) mainlandOnly(m Monitor, s *state, now time.Time, locs map[string]string) bool {
+	mainland, failing, awaited := 0, 0, false
 	for id, l := range s.Locations {
 		if now.Sub(l.At) > m.staleAfter() {
+			awaited = awaited || m.CheckedFrom(id, locs) && e.awaited(&m, s, id, now)
 			continue
 		}
 		down := l.Failures > m.Retries
@@ -875,6 +954,10 @@ func mainlandOnly(m Monitor, s *state, now time.Time, locs map[string]string) bo
 				return false
 			}
 		}
+	}
+	if awaited {
+		a := s.Alerts[AlertMainland]
+		return a != nil && a.Resolved.IsZero()
 	}
 	return mainland > 0 && failing == mainland
 }

@@ -61,6 +61,13 @@ func SettingsHandler(s Settings) http.Handler {
 	return mux
 }
 
+// MachineURL is the address machines use, "" while Beacon's own address is not set.
+func (c *Client) MachineURL(ctx context.Context) (string, error) {
+	var out config.SettingsView
+	err := c.do(ctx, http.MethodGet, "/v1/settings", nil, &out)
+	return out.Settings.MachineURL(), err
+}
+
 // RulesToken reads or rotates the rule engine's bearer token over the admin socket.
 func (c *Client) RulesToken(ctx context.Context, rotate bool) (string, error) {
 	var out RulesTokenResponse

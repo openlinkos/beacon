@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, errorText, refresh, useResource } from '../../lib/api'
-import { callState, jobReason } from '../../lib/healing'
+import { callReason, callState } from '../../lib/healing'
 import type { HealingCall } from '../../lib/healing'
 import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
@@ -97,6 +97,7 @@ export function HealingRuns({ calls }: { calls?: HealingCall[] }) {
   const { t } = useI18n()
   const history = useCan('sessions:read|machines:ssh')
   if (!calls?.length) return null
+  const jobs = calls.some(c => c.kind === 'job') // a callback runs on no machine and as nobody
   const columns: Column<HealingCall>[] = [
     {
       key: 'what', header: t('Healing rule'), primary: true, value: c => (c.hook_name || c.hook) + ' ' + (c.job_name ?? ''),
@@ -105,8 +106,8 @@ export function HealingRuns({ calls }: { calls?: HealingCall[] }) {
           sub={c.kind !== 'job' ? (c.event === 'resolved' ? t('On recovery') : t('When it fired')) : c.job && history ? <Link href={href('/jobs/' + enc(c.job))}>{c.job_name || t('Job')}</Link> : c.job_name} />
       ),
     },
-    { key: 'machines', header: t('Machines'), value: c => (c.machines ?? []).join(', '), render: c => <span className="cell-clip" title={(c.machines ?? []).join(', ')}>{(c.machines ?? []).join(', ') || '–'}</span> },
-    { key: 'by', header: t('Run as'), phone: false, value: c => c.by ?? '', render: c => (c.by ? <Who name={c.by} /> : '–') },
+    ...jobs ? [{ key: 'machines', header: t('Machines'), value: c => (c.machines ?? []).join(', '), render: c => <span className="cell-clip" title={(c.machines ?? []).join(', ')}>{(c.machines ?? []).join(', ') || '–'}</span> },
+    { key: 'by', header: t('Run as'), phone: false, value: c => c.by ?? '', render: c => (c.by ? <Who name={c.by} /> : '–') }] satisfies Column<HealingCall>[] : [],
     { key: 'state', header: t('Result'), value: c => callState(t, c).text, render: c => <CallState call={c} /> },
     { key: 'at', header: t('Time'), keep: true, value: c => c.at, render: c => <Moment at={c.at} /> },
   ]
@@ -117,7 +118,7 @@ export function HealingRuns({ calls }: { calls?: HealingCall[] }) {
 export function CallState({ call: c, short }: { call: HealingCall; short?: boolean }) {
   const { t } = useI18n()
   const s = callState(t, c)
-  const why = c.kind === 'job' ? jobReason(t, c.reason, c.error) : c.run ? (c.run.exit_code ? t('Exit {code}', { code: c.run.exit_code }) : '') : c.status === 'failed' ? c.error : ''
+  const why = callReason(t, c)
   if (short) return <span className={'pill-status ' + s.tone} title={why || undefined}>{s.text}</span>
   return <span className="healing-state"><span className={'pill-status ' + s.tone}>{s.text}</span>{why && <small>{why}</small>}</span>
 }

@@ -115,7 +115,8 @@ func (g *Gate) gatewayClient(ctx context.Context, gw, m store.Machine, who Actor
 	}
 	stop := context.AfterFunc(ctx, func() { _ = nc.Close() })
 	defer stop()
-	cfg := machineClientConfig(gw, hk, ssh.PublicKeys(signer))
+	auth, asked := certAuth(signer)
+	cfg := machineClientConfig(gw, hk, auth)
 	keyShown, keyWrong := false, false
 	verify := cfg.HostKeyCallback
 	cfg.HostKeyCallback = func(host string, addr net.Addr, key ssh.PublicKey) error {
@@ -136,6 +137,9 @@ func (g *Gate) gatewayClient(ctx context.Context, gw, m store.Machine, who Actor
 		return nil, gatewayUnreachable(gw.Name, err)
 	}
 	_ = nc.SetDeadline(time.Time{})
+	if *asked { // a check of the gateway that passed, as of the machine itself (dial)
+		g.keepConnectivity(gw, SSHCheckReady)
+	}
 	return ssh.NewClient(c, chans, reqs), nil
 }
 

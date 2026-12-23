@@ -3,6 +3,7 @@ package monitor
 import (
 	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,6 +45,7 @@ type harness struct {
 	now      time.Time
 	monitors []Monitor
 	locs     map[string]string
+	silent   map[string]bool // locations that do not report; nil: which do is not known
 	maint    map[string]bool
 	posted   []router.Postable
 	store    *memStore
@@ -65,6 +67,7 @@ func (h *harness) evaluator() *Evaluator {
 	return New(Deps{
 		Monitors:    func() []Monitor { return h.monitors },
 		Locations:   func() map[string]string { return h.locs },
+		Reporting:   func(id string) bool { return h.silent != nil && !h.silent[id] },
 		Maintenance: func(id string, _ time.Time) bool { return h.maint[id] },
 		Post: func(sender string, a []router.Postable) error {
 			if sender != "" {
@@ -170,7 +173,7 @@ func TestDownAfterRetriesUpOnFirstSuccess(t *testing.T) {
 	a, ok := h.firing(AlertDown)
 	if !ok || a.Labels["service"] != "web" || a.Labels["monitor"] != "web" || a.Labels["severity"] != "critical" ||
 		a.Labels["failure_domain"] != "origin-1" || a.Labels["page"] != "public" || a.Labels["module"] != "" ||
-		!strings.Contains(a.Annotations["description"], "from us: timeout") || a.Annotations["reason"] != "timeout" {
+		!strings.Contains(a.Annotations["description"], "from us: Timed out.") || a.Annotations["reason"] != "timeout" {
 		t.Fatalf("ServiceDown: %+v", a)
 	}
 	down := a.StartsAt
@@ -239,7 +242,10 @@ func TestQuorumOfLocations(t *testing.T) {
 	}
 	// a location that stops reporting stops counting
 	h.check("web", map[string]bool{"us": true})
-	h.now = h.now.Add(10 * time.Minute)
+	for range 60 { // Beacon listens all the while
+		h.now = h.now.Add(10 * time.Second)
+		h.e.Tick()
+	}
 	h.check("web", map[string]bool{"us": false})
 	if s := h.status("web"); s != StatusDown {
 		t.Fatalf("the one location still reporting decides: %s", s)
@@ -247,6 +253,276 @@ func TestQuorumOfLocations(t *testing.T) {
 	locs := h.e.Locations(h.monitors[0])
 	if len(locs) != 6 || locs[0].Location != "cn" || locs[0].Status != StatusStale {
 		t.Errorf("locations: %+v", locs)
+	}
+}
+
+// After Beacon was away for longer than a location's last result counts (it was upgraded, its machine slept),
+// the location that happens to report first does not decide for all. What is guaranteed:
+//
+//   - A monitor keeps the state it had, and its alert, until every location that reported before has been
+//     heard again, unless those failing are enough to call it down whatever the others say. So one location
+//     that fails while the others pass raises no alarm, and one that passes ends no outage.
+//   - That lasts at most one interval and as long as one check may take, counted from when Beacon listens
+//     again. A real outage waits no longer, even for a location that is gone for good. It waits for nobody
+//     when the monitor is checked from one location, and only for half of them when there are more.
+func TestTheFirstToReportAfterBeaconWasAwayDoesNotDecide(t *testing.T) {
+	const absence = 10 * time.Minute
+	restarted := func(h *harness) { h.e.Flush(); h.now = h.now.Add(absence); h.e = h.evaluator() }
+	slept := func(h *harness) { h.now = h.now.Add(absence) }
+	for how, away := range map[string]func(*harness){"restarted": restarted, "slept": slept} {
+		// back brings Beacon back to a monitor that had this state from these locations, and returns what
+		// goes on from there: at each number of seconds since then, one location's result, or none.
+		back := func(t *testing.T, state string, last map[string]bool) (*harness, func(sec int, loc string, ok bool)) {
+			t.Helper()
+			h := newHarness(t, web(0)) // every 60 seconds, a check takes at most 20
+			all := map[string]bool{}
+			for loc := range last {
+				all[loc] = true
+			}
+			h.check("web", all)
+			h.check("web", last)
+			if s := h.status("web"); s != state {
+				t.Fatalf("before: %s, want %s", s, state)
+			}
+			away(h)
+			h.posted = nil
+			h.e.Tick()
+			start := h.now
+			return h, func(sec int, loc string, ok bool) {
+				t.Helper()
+				for at := start.Add(time.Duration(sec) * time.Second); h.now.Before(at); {
+					h.now = h.now.Add(min(10*time.Second, at.Sub(h.now)))
+					if h.now.Equal(at) && loc != "" {
+						h.e.Observe([]Result{{Monitor: "web", Location: loc, At: h.now, OK: ok, Reason: "timeout"}})
+					}
+					h.e.Tick()
+				}
+			}
+		}
+		// alarms is how often people were told that the monitor is down, or no longer is.
+		alarms := func(h *harness) (fired, ended int) {
+			on := h.changesSinceAway(absence)
+			for _, ev := range on {
+				if ev.Status == StatusDown {
+					fired++
+				} else if ev.Previous == StatusDown {
+					ended++
+				}
+			}
+			return fired, ended
+		}
+		t.Run(how+": one location fails, and reports first", func(t *testing.T) {
+			h, at := back(t, StatusDegraded, map[string]bool{"us": true, "de": false})
+			at(5, "de", false)
+			at(50, "us", true)
+			at(65, "de", false)
+			at(110, "us", true)
+			at(300, "", false)
+			if fired, _ := alarms(h); fired != 0 || h.status("web") == StatusDown {
+				t.Errorf("a false alarm: %s, %+v", h.status("web"), h.changesSinceAway(absence))
+			}
+		})
+		t.Run(how+": a real outage, as soon as half of them see it", func(t *testing.T) {
+			h, at := back(t, StatusUp, map[string]bool{"us": true, "de": true, "sg": true, "cn": true})
+			at(5, "de", false)
+			if s := h.status("web"); s != StatusUp {
+				t.Errorf("one of four: %s", s)
+			}
+			at(20, "us", false)
+			if _, ok := h.firing(AlertDown); !ok || h.status("web") != StatusDown {
+				t.Errorf("two of four, the others not heard yet: %s", h.status("web"))
+			}
+		})
+		t.Run(how+": a real outage, and the other location is gone", func(t *testing.T) {
+			h, at := back(t, StatusUp, map[string]bool{"us": true, "de": true})
+			at(5, "de", false)
+			at(65, "de", false)
+			at(79, "", false)
+			if s := h.status("web"); s != StatusUp {
+				t.Errorf("us may still be heard: %s", s)
+			}
+			at(90, "", false)
+			if _, ok := h.firing(AlertDown); !ok || h.status("web") != StatusDown {
+				t.Errorf("after an interval and a check's time it is down: %s", h.status("web"))
+			}
+		})
+		t.Run(how+": a real outage, seen from the only location", func(t *testing.T) {
+			h, at := back(t, StatusUp, map[string]bool{"us": true})
+			at(5, "us", false)
+			if _, ok := h.firing(AlertDown); !ok {
+				t.Errorf("down at its first failed check: %s", h.status("web"))
+			}
+		})
+		t.Run(how+": an outage goes on, and one location passes first", func(t *testing.T) {
+			h, at := back(t, StatusDown, map[string]bool{"us": false, "de": false, "sg": false})
+			at(5, "us", true)
+			at(20, "de", false)
+			at(40, "sg", false)
+			if _, ended := alarms(h); ended != 0 || h.resolved(AlertDown) || h.status("web") != StatusDown {
+				t.Errorf("a false recovery: %s, %+v", h.status("web"), h.changesSinceAway(absence))
+			}
+			at(65, "us", true)
+			at(80, "de", true)
+			at(100, "sg", true)
+			if s := h.status("web"); s != StatusUp {
+				t.Errorf("each passes: %s", s)
+			}
+		})
+	}
+}
+
+// A monitor that was just made or resumed is not called down by the location that happens to report first.
+// What is guaranteed:
+//
+//   - It goes down only once every location that is to check it has been heard, unless those failing are
+//     enough whatever the others say. A location that is silent, or whose machine expired, is not waited for.
+//   - That lasts at most one interval, or the minute a probe takes to learn of it when that is longer, and as
+//     long as one check may take, counted from when it was made or resumed. A monitor checked from one
+//     location waits for nobody.
+//   - The first location that passes makes it up at once.
+func TestTheFirstToReportOfANewOrResumedMonitorDoesNotDecide(t *testing.T) {
+	never := func(*harness) {}
+	for how, resumed := range map[string]bool{"made": false, "resumed": true} {
+		// begin makes the monitor, or resumes it after ten minutes, and returns what goes on from there: at
+		// each number of seconds since then, one location's result, or none.
+		begin := func(t *testing.T, m Monitor, prepare func(*harness)) (*harness, func(sec int, loc string, ok bool)) {
+			t.Helper()
+			h := newHarness(t, m)
+			delete(h.locs, "sg")
+			h.silent = map[string]bool{}
+			prepare(h)
+			if resumed {
+				all := map[string]bool{}
+				for loc := range h.locs {
+					all[loc] = true
+				}
+				h.check("web", all)
+				h.monitors[0].Paused = true
+				for range 60 {
+					h.now = h.now.Add(10 * time.Second)
+					h.e.Tick()
+				}
+				h.monitors[0].Paused = false
+			}
+			h.posted = nil
+			start := h.now
+			return h, func(sec int, loc string, ok bool) {
+				t.Helper()
+				for at := start.Add(time.Duration(sec) * time.Second); h.now.Before(at); {
+					h.now = h.now.Add(min(10*time.Second, at.Sub(h.now)))
+					if h.now.Equal(at) && loc != "" { // before the tick, as when it comes first
+						h.e.Observe([]Result{{Monitor: "web", Location: loc, At: h.now, OK: ok, Reason: "timeout"}})
+					}
+					h.e.Tick()
+				}
+			}
+		}
+		down := func(h *harness) bool {
+			_, fires := h.firing(AlertDown)
+			return fires && h.status("web") == StatusDown
+		}
+		t.Run(how+": one location fails, and reports first", func(t *testing.T) {
+			h, at := begin(t, web(0), never)
+			at(5, "de", false)
+			at(30, "us", true)
+			at(50, "cn", true)
+			at(65, "de", false)
+			at(200, "", false)
+			if len(h.posted) != 0 || strings.Contains(h.changes("web"), StatusDown) {
+				t.Errorf("a false alarm: %s, %+v", h.changes("web"), h.posted)
+			}
+		})
+		t.Run(how+": a real outage, as soon as the others cannot change it", func(t *testing.T) {
+			h, at := begin(t, web(0), never)
+			at(5, "de", false)
+			if s := h.status("web"); s == StatusDown {
+				t.Error("one of three")
+			}
+			if at(20, "us", false); !down(h) {
+				t.Errorf("two of three: %s", h.status("web"))
+			}
+		})
+		t.Run(how+": a real outage, and the others report, but not on it", func(t *testing.T) {
+			h, at := begin(t, web(0), never) // every 60 seconds, a check takes at most 20
+			at(5, "de", false)
+			at(65, "de", false)
+			if at(79, "", false); h.status("web") == StatusDown {
+				t.Error("the others may still be heard")
+			}
+			if at(90, "", false); !down(h) {
+				t.Errorf("after an interval and a check's time: %s", h.status("web"))
+			}
+		})
+		t.Run(how+": a real outage, and the others are silent or expired", func(t *testing.T) {
+			h, at := begin(t, web(0), func(h *harness) { h.silent["us"] = true; delete(h.locs, "cn") })
+			if at(5, "de", false); !down(h) {
+				t.Errorf("nobody to wait for: %s", h.status("web"))
+			}
+		})
+		t.Run(how+": a real outage, checked from one location", func(t *testing.T) {
+			m := web(0)
+			m.Locations = []string{"de"}
+			h, at := begin(t, m, never)
+			if at(5, "de", false); !down(h) {
+				t.Errorf("nobody to wait for: %s", h.status("web"))
+			}
+		})
+		t.Run(how+": the first passes", func(t *testing.T) {
+			h, at := begin(t, web(0), never)
+			if at(5, "us", true); h.status("web") != StatusUp {
+				t.Errorf("up at once: %s", h.status("web"))
+			}
+		})
+		t.Run(how+": checked more often than probes learn of it", func(t *testing.T) {
+			m := web(0)
+			m.Interval = 20
+			h, at := begin(t, m, func(h *harness) { delete(h.locs, "cn") })
+			for sec := 5; sec < 60; sec += 20 {
+				at(sec, "de", false)
+			}
+			at(62, "us", true) // it asked a minute after de
+			if len(h.posted) != 0 || strings.Contains(h.changes("web"), StatusDown) {
+				t.Errorf("a false alarm: %s, %+v", h.changes("web"), h.posted)
+			}
+		})
+	}
+}
+
+// changesSinceAway are the changes recorded since Beacon was away for that long, the newest first.
+func (h *harness) changesSinceAway(absence time.Duration) []Event {
+	return slices.DeleteFunc(h.e.Events("web", 100), func(ev Event) bool {
+		return ev.At.Before(time.Date(2026, 11, 30, 12, 2, 0, 0, time.UTC).Add(absence))
+	})
+}
+
+// The same for the path from mainland China, whose alert comes after five minutes: with an hour between
+// checks, the mainland's failure is known long before the overseas locations report again.
+func TestMainlandPathWaitsForTheOverseasLocationsAfterBeaconWasAway(t *testing.T) {
+	m := web(0)
+	m.Interval = 3600
+	h := newHarness(t, m)
+	h.check("web", map[string]bool{"us": true, "cn": true})
+	h.e.Flush()
+	h.now = h.now.Add(3 * time.Hour)
+	h.e = h.evaluator()
+	h.now = h.now.Add(time.Minute)
+	h.e.Observe([]Result{{Monitor: "web", Location: "cn", At: h.now, Reason: "timeout"}})
+	pass := func(d time.Duration) {
+		for end := h.now.Add(d); h.now.Before(end); {
+			h.now = h.now.Add(10 * time.Second)
+			h.posted = nil
+			h.e.Tick()
+			if _, ok := h.firing(AlertMainland); ok {
+				return
+			}
+		}
+	}
+	if pass(50 * time.Minute); len(h.posted) != 0 {
+		t.Fatalf("no overseas location was heard yet: %+v", h.posted)
+	}
+	h.e.Observe([]Result{{Monitor: "web", Location: "us", At: h.now, OK: true}})
+	if pass(6 * time.Minute); len(h.posted) == 0 {
+		t.Error("the overseas location passes: the path, after five minutes")
 	}
 }
 
@@ -471,7 +747,8 @@ func groupAlert(h *harness) router.Postable {
 func TestGroupsCertificatesAndPersistence(t *testing.T) {
 	child := web(0)
 	child.Parent = "site"
-	child.CertExpiryDays = 14
+	child.CertExpiryDays = new(int)
+	*child.CertExpiryDays = 14
 	h := newHarness(t, Monitor{ID: "site", Type: TypeGroup}, child, Monitor{ID: "drill", Type: TypeHTTP, Target: "https://example.com/drill"})
 	h.now = h.now.Add(time.Minute)
 	h.e.Observe([]Result{{Monitor: "web", Location: "us", At: h.now, OK: false, Reason: "http_status", CertExpiry: h.now.Add(10 * 24 * time.Hour)},

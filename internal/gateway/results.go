@@ -9,9 +9,10 @@ import (
 
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/targets"
 )
 
-// The gateway reads every sample a probe pushes on its way to VictoriaMetrics, so it hands the
+// The gateway reads every sample a probe pushes before it passes it on to VictoriaMetrics, so it hands the
 // monitors' results to Beacon's evaluation (package monitor) as they arrive, whether or not
 // VictoriaMetrics takes them: an alert does not wait for the time-series database, nor is it lost when
 // that database is down. A probe's sample belongs to a monitor by its monitor label; its location is
@@ -24,7 +25,7 @@ import (
 // probeMetrics are the samples a probe result is made of.
 var probeMetrics = map[string]bool{"probe_success": true, "probe_duration_seconds": true, "probe_failure_info": true,
 	"probe_http_status_code": true, "probe_ssl_earliest_cert_expiry": true, "probe_domain_expiry_timestamp_seconds": true,
-	"probe_game_players": true, "probe_game_max_players": true, "probe_tailscale_direct": true}
+	"probe_game_players": true, "probe_game_max_players": true, "probe_tailscale_direct": true, targets.SeenMetric: true}
 
 // collector gathers the results in one import.
 type collector struct {
@@ -34,7 +35,12 @@ type collector struct {
 	byKey     map[string]*monitor.Result
 	success   map[string]bool
 	order     []string
+	heard     time.Time // the location's latest sample of those that say it is at work (heardMetrics)
 }
+
+// heardMetrics are the samples by which a probe location shows that it is at work: a result, or its own
+// state, which is in every push, also when it has nothing to check.
+var heardMetrics = map[string]bool{"probe_success": true, "beacon_probe_targets": true}
 
 func newCollector(location, heartbeat string, now time.Time) *collector {
 	return &collector{location: location, heartbeat: heartbeat, now: now, byKey: map[string]*monitor.Result{}, success: map[string]bool{}}
@@ -57,6 +63,15 @@ func (c *collector) observe(s textSample) {
 			c.order = append(c.order, key)
 		}
 		return
+	}
+	if c.location != "" && heardMetrics[s.name] {
+		at := c.now
+		if t := time.UnixMilli(s.ts); s.ts > 0 && t.Before(at) {
+			at = t
+		}
+		if at.After(c.heard) {
+			c.heard = at
+		}
 	}
 	if c.location == "" || !probeMetrics[s.name] {
 		return
@@ -84,6 +99,8 @@ func (c *collector) observe(s textSample) {
 		r.Latency = time.Duration(s.value * float64(time.Second))
 	case "probe_failure_info":
 		r.Reason, _ = s.label("reason")
+	case targets.SeenMetric:
+		r.Seen, _ = s.label(targets.SeenLabel)
 	case "probe_http_status_code":
 		r.HTTPStatus = int(s.value)
 	case "probe_ssl_earliest_cert_expiry":

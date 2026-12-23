@@ -69,7 +69,7 @@ export function SessionsTable({ rows, loading, onEnd, label }: { rows?: SessionR
   if (onEnd) {
     columns.push({
       key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
-      render: s => s.current ? null : <button type="button" className="button btn-sm" onClick={() => onEnd(s)}>{t('Sign out')}</button>,
+      render: s => s.current ? null : <button type="button" className="button btn-sm stays" onClick={() => onEnd(s)}>{t('Sign out')}</button>,
     })
   }
   // This session first, then the newest: ten to a page, as someone signed in from scripts has many.
@@ -111,7 +111,7 @@ export function ConnectionTokensTable({ tokens, onEnd }: { tokens: SessionRow[];
   if (onEnd) {
     columns.push({
       key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
-      render: s => <button type="button" className="button btn-sm" onClick={() => onEnd(s)}>{t('Revoke')}</button>,
+      render: s => <button type="button" className="button btn-sm stays" onClick={() => onEnd(s)}>{t('Revoke')}</button>,
     })
   }
   const sorted = [...tokens].sort((a, b) => Date.parse(b.created) - Date.parse(a.created))
@@ -226,7 +226,7 @@ export function AccountPage() {
                 { key: 'fingerprint', header: t('Fingerprint'), primary: true, render: k => <Mono>{k.fingerprint}</Mono> },
                 { key: 'comment', header: t('Comment'), render: k => k.comment || '—' },
                 { key: 'added', header: t('Added'), render: k => k.added ? format.date(k.added) : '—', phone: false },
-                { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px', render: k => <button type="button" className="button btn-sm danger" onClick={() => removeKey(k)}>{t('Remove')}</button> },
+                { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '120px', render: k => <button type="button" className="button btn-sm danger stays" onClick={() => removeKey(k)}>{t('Remove')}</button> },
               ]}
               empty={<p className="data-none">{t('No SSH keys')}</p>}
             />
