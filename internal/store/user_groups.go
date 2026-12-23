@@ -19,9 +19,8 @@ import (
 // User groups are teams of people: a name, what the team is, and its members by username. Whatever
 // gives access to a team (access rules, shared vault collections) names the group, and reaches its
 // members as they are at the time. A group's name never changes, so that what names it keeps meaning
-// it. Members are people with accounts: a username that no longer names one (were an account ever
-// removed) drops out of every group when the groups are read, and is gone from the group the next
-// time it is written.
+// it. Members are people with accounts: whoever is removed leaves every group with their account
+// (leaveGroups), and a username that names nobody is left out when the groups are read.
 
 var bucketUserGroups = []byte("user_groups")
 
@@ -34,6 +33,7 @@ type UserGroup struct {
 	CreatedBy   string    `json:"created_by,omitempty"`
 	Updated     time.Time `json:"updated"`
 	UpdatedBy   string    `json:"updated_by,omitempty"`
+	Version     int64     `json:"version"` // moves with the description and the members (versions.go)
 }
 
 var groupNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,63}$`)
@@ -155,6 +155,27 @@ func putUserGroup(tx kv.Tx, g UserGroup) error {
 	return tx.Put(bucketUserGroups, []byte(g.Name), v)
 }
 
+// leaveGroups takes username, whose account goes or is only being made, out of every group: whoever takes
+// the username later is in none of them.
+func leaveGroups(tx kv.Tx, username string) error {
+	var left []UserGroup
+	tx.Range(bucketUserGroups, kv.Range{}, func(_, v []byte) bool {
+		var g UserGroup
+		if json.Unmarshal(v, &g) == nil && slices.Contains(g.Members, username) {
+			g.Members = slices.DeleteFunc(g.Members, func(u string) bool { return u == username })
+			g.Version++
+			left = append(left, g)
+		}
+		return true
+	})
+	for _, g := range left {
+		if err := putUserGroup(tx, g); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // CreateUserGroup makes the group g, by whom, writing what record gives in the same transaction:
 // ErrExists when the name is taken.
 func (s *Store) CreateUserGroup(g UserGroup, by string, record func(UserGroup) []AuditEntry) (UserGroup, error) {
@@ -162,7 +183,7 @@ func (s *Store) CreateUserGroup(g UserGroup, by string, record func(UserGroup) [
 		return UserGroup{}, err
 	}
 	now := s.now().UTC()
-	g.Created, g.CreatedBy, g.Updated, g.UpdatedBy = now, by, now, by
+	g.Created, g.CreatedBy, g.Updated, g.UpdatedBy, g.Version = now, by, now, by, 1
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		if tx.Get(bucketUserGroups, []byte(g.Name)) != nil {
 			return ErrExists
@@ -198,9 +219,12 @@ func (s *Store) UpdateUserGroup(name, by string, change func(*UserGroup) error, 
 		if err := change(&g); err != nil {
 			return err
 		}
-		g.Name, g.Created, g.CreatedBy = before.Name, before.Created, before.CreatedBy
+		g.Name, g.Created, g.CreatedBy, g.Version = before.Name, before.Created, before.CreatedBy, before.Version
 		if err := cleanGroup(tx, &g); err != nil {
 			return err
+		}
+		if g.Description != before.Description || !slices.Equal(g.Members, before.Members) {
+			g.Version++
 		}
 		g.Updated, g.UpdatedBy = s.now().UTC(), by
 		if err := putUserGroup(tx, g); err != nil {

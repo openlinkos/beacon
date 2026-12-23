@@ -80,7 +80,7 @@ func unlinkOutcomeDeliveries(tx kv.Tx, o IncidentOutcome) error {
 func (s *Store) UpdateOutcomeDelivery(group, delivery string, since time.Time,
 	update func(outcome IncidentOutcome, d *OutcomeAgentDelivery, reporter string) (changed bool, audit *AuditEntry, err error),
 ) error {
-	return s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+	return s.updateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		data := tx.Get(bucketOutcomeDeliveries, outcomeDeliveryKey(group, delivery))
 		if data == nil {
 			return ErrNotFound

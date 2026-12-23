@@ -133,7 +133,7 @@ func (b *Bridge) RenewToken(ctx context.Context, p store.Principal, via string) 
 		return Renewed{}, err
 	}
 	loc := b.loc()
-	b.echo(ctx, b.t("Token %s renewed itself; expires %s", t.Name, t.Expires.In(loc).Format(time.DateOnly)))
+	b.echo(ctx, b.t("Token %s renewed, expires %s", t.Name, t.Expires.In(loc).Format(time.DateOnly)))
 	p.Expires = t.Expires
 	return Renewed{Token: b.credentialView(p, t, via), Secret: secret, OldValidUntil: t.OldUntil}, nil
 }

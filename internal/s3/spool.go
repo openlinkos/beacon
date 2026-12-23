@@ -66,8 +66,38 @@ func (s *Store) CreateStaged(name string) (filecapture.Capture, error) {
 	return &spoolCapture{Writer: w, store: s, name: name}, nil
 }
 
+// Recover seals the capture of name that a Beacon that was killed left in the spool, up to its last whole
+// line, and reports whether this instance recorded it: a capture another instance keeps is not here.
+func (s *Store) Recover(name string) (bool, error) {
+	if err := checkName(name); err != nil {
+		return false, err
+	}
+	if s.Publication(name) != "" || regularFile(s.localPath(name)) {
+		return true, nil
+	}
+	if !s.claim(name) {
+		return false, errSpoolBusy
+	}
+	defer s.unmarkBusy(name)
+	staged := s.spoolPath(name)
+	found, err := filecapture.Recover(s.dir, staged+activeSuffix, staged+sealedSuffix)
+	if found {
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+	return found, err
+}
+
 func (w *spoolCapture) Close() error {
 	err := w.Writer.Close()
+	w.finish(err == nil)
+	return err
+}
+
+func (w *spoolCapture) Keep(size int64) error {
+	err := w.Writer.Keep(size)
 	w.finish(err == nil)
 	return err
 }

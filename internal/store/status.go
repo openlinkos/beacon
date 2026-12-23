@@ -173,6 +173,40 @@ type Maintenance struct {
 	// Schedule makes it recur, or last until ended (maintenance_schedule.go); without one it is the
 	// single window from StartsAt to EndsAt.
 	Schedule *MaintenanceSchedule `json:"schedule,omitempty"`
+	// Version grows by one with each change of it, its end included.
+	Version   int64     `json:"version"`
+	Updated   time.Time `json:"updated,omitzero"`
+	UpdatedBy string    `json:"updated_by,omitempty"`
+	// CoversFrom is when a change took effect that was made while it was in force, or once it had recurred:
+	// its monitors and times hold from then on, and Covered is what it covered before. So the status pages'
+	// history keeps what was planned work then, and gains none that was not.
+	CoversFrom time.Time         `json:"covers_from,omitzero"`
+	Covered    []MaintenanceSpan `json:"covered,omitempty"`
+}
+
+// MaintenanceSpan is a time maintenance covered some services: all of it, or with a Schedule the times it
+// recurred at. Title is what it was called and Began the start its schedule counted from; ByAgent says
+// that it was an agent's then, announced alone.
+type MaintenanceSpan struct {
+	Services []string             `json:"services"`
+	From     time.Time            `json:"from"`
+	To       time.Time            `json:"to"`
+	Schedule *MaintenanceSchedule `json:"schedule,omitempty"`
+	Title    string               `json:"title,omitempty"`
+	Began    time.Time            `json:"began,omitzero"`
+	ByAgent  bool                 `json:"by_agent,omitempty"`
+}
+
+// Times are when the maintenance was in force in the span, since from.
+func (s MaintenanceSpan) Times(from time.Time) []MaintenanceTime {
+	if from.Before(s.From) {
+		from = s.From
+	}
+	m := Maintenance{StartsAt: s.From, EndsAt: s.To, Schedule: s.Schedule}
+	if s.Schedule != nil {
+		m.StartsAt = s.Began
+	}
+	return m.Times(from, s.To)
 }
 
 // End is when the window ends: when it was ended early, or as planned.
@@ -265,6 +299,9 @@ func (s *Store) MaintenanceWindows() []Maintenance {
 		out = statusRecords[Maintenance](tx, bucketMaintenance)
 		return nil
 	})
+	for i := range out {
+		out[i].Version = max(out[i].Version, 1) // one planned before Beacon counted them
+	}
 	sort.Slice(out, func(a, b int) bool {
 		if !out[a].StartsAt.Equal(out[b].StartsAt) {
 			return out[a].StartsAt.After(out[b].StartsAt)
@@ -284,5 +321,6 @@ func (s *Store) MaintenanceWindow(id string) (Maintenance, bool) {
 		}
 		return nil
 	})
+	m.Version = max(m.Version, 1)
 	return m, found
 }

@@ -29,8 +29,8 @@ export type ClusterCheck = { cluster: string; reachable: boolean; authenticated:
 // KubeRequest is a request through the Kubernetes proxy, as the audit log keeps it.
 export type KubeRequest = {
   cluster: string; verb: string; method: string; path?: string; api_group?: string; resource?: string; subresource?: string
-  namespace?: string; name?: string; status: number; duration_ms: number; run?: string; session?: string; refused?: string
-  error?: string; body?: unknown; body_omitted?: string
+  namespace?: string; name?: string; status: number; duration_ms: number; run?: string; reason?: string; session?: string
+  user_agent?: string; refused?: string; error?: string; body?: unknown; body_omitted?: string
 }
 
 // Database is a database server whose logins Beacon keeps (never shown: each account says only whether
@@ -156,9 +156,6 @@ export type Machine = {
 
 export type MachineList = { machines: Machine[]; ssh_config?: string; known_hosts?: string }
 
-// An account template: a machine account described once, to add to many machines; its machines are
-// those with an account of its name.
-export type AccountTemplate = { name: string; note?: string; created: string; created_by?: string; updated?: string; updated_by?: string; machines: string[] }
 
 // GET /api/v1/ssh: whether the SSH channel is on and whether the pause switch is thrown.
 export type SSHState = { enabled: boolean; paused?: boolean; paused_since?: string; address?: string }
@@ -172,7 +169,7 @@ export type MachineDetail = {
   group_paths: Record<string, string>
 }
 
-export type MachineGroup = { id: string; name: string; parent?: string; note?: string; path: string; machines: number; created: string; created_by?: string }
+export type MachineGroup = { id: string; name: string; parent?: string; note?: string; path: string; machines: number; created: string; created_by?: string; version: number }
 
 export type Subject = { kind: 'person' | 'group' | 'everyone' | 'agent' | 'token'; name?: string }
 type LabelSelector = { key: string; value?: string }
@@ -217,7 +214,9 @@ export type Session = {
   started: string
   ended?: string
   exit?: number
-  commands?: number
+  commands?: number // how many were run in it; none without any
+  address?: string // where the client connected to Beacon from
+  recording_available?: boolean // it has a replay
   bytes_in: number
   bytes_out: number
   recording?: string
@@ -273,6 +272,7 @@ export type Participant = { id: string; name: string; share: string; mode: Share
 export type SessionCommand = {
   command: string; offset: number; exit?: number; started: string; ms: number; risk?: string; by?: string
   kind?: string; database?: string; database_user?: string; prepared?: boolean // kind sql: a statement sent through a forward
+  within?: string // the command it was entered inside, such as sudo -i
   record?: number // its command record, whose output /commands/{seq}/output reads
 }
 
@@ -284,9 +284,13 @@ export type Transcript = Session & {
   recording_available?: boolean
 }
 
+// CommandRecord is one line entered in a terminal, one command run by itself or by a job, or one statement sent to a
+// database. Its session is open (live), over (ended) or no longer kept (gone), and its recording can be played or not.
+// One that runs still has no number yet.
 export type CommandRecord = {
   seq: number
-  time: string
+  running?: boolean
+  time: string // when it started
   session: string
   offset: number
   actor: string
@@ -297,6 +301,9 @@ export type CommandRecord = {
   machine: string
   account?: string
   command: string
+  within?: string // the command it was entered inside, such as sudo -i; none at the machine's own shell
+  session_state?: 'live' | 'ended' | 'gone'
+  recording_available?: boolean
   exit?: number
   duration_ms?: number
   risk?: string
@@ -320,7 +327,10 @@ export type TransferRecord = {
   operation: string
   path: string
   to?: string
-  mode?: string // a chmod's new permissions, in octal
+  mode?: string // the permissions it was given, in octal; an upload has them too
+  owner?: string // and the owner and group (uid:gid), the size and the modification time
+  new_size?: number
+  modified?: string
   size: number
   result: 'ok' | 'failed' | 'denied'
   error?: string
@@ -331,9 +341,10 @@ export type TransferRecord = {
   new_file?: boolean
   diff?: boolean
   diff_omitted?: 'secret' | 'binary' | 'too_large' | 'unknown'
+  session_state?: 'live' | 'ended' | 'gone'
 }
 
-type JobResult = {
+export type JobResult = {
   machine: string
   account?: string
   state: string
@@ -356,7 +367,8 @@ export type Job = {
   actor: string
   via: string
   background?: boolean
-  schedule?: string // the schedule whose run it is
+  schedule?: string // the saved job whose run it is
+  trigger?: { alert: string; episode?: string; rule?: string; rule_name?: string; delivery?: string } // the alert it ran for, and the healing rule that ran it
   file?: { name: string; size: number; sha256: string; path: string } // a file sent to the machines instead of a command
   state: 'running' | 'done' | 'stopped' | 'interrupted'
   created: string
@@ -365,8 +377,13 @@ export type Job = {
   results: JobResult[]
 }
 
+// JobOutcome is how a run went, or goes: its state, and how many of its machines did not end well.
+export type JobOutcome = { state: string; machines: number; failed: number }
+
 export type ScheduleRun = { at: string; job?: string; state: 'started' | 'refused' | 'skipped'; error?: string }
 
+// JobSchedule is a saved job: a command with its machines, run by hand (neither cron nor every) or on a
+// schedule. enabled is whether the schedule starts it.
 export type JobSchedule = {
   id: string
   name: string
@@ -384,6 +401,7 @@ export type JobSchedule = {
   creator_name: string
   next_run?: string
   running?: boolean
+  last_result?: JobOutcome // of its last run; none when that was refused or skipped
   runs?: ScheduleRun[]
   version: number
   created: string
@@ -427,6 +445,12 @@ export function protocolText(protocol?: string): string {
 // databaseText names a kind of database.
 export function databaseText(kind: string): string {
   return ({ postgres: 'PostgreSQL', mysql: 'MySQL', sqlserver: 'SQL Server', mongodb: 'MongoDB', redis: 'Redis' } as Record<string, string>)[kind] ?? kind
+}
+
+// milliseconds writes a short duration in the reader's language: under a millisecond, <1 ms.
+export function milliseconds(number: (n: number, options?: Intl.NumberFormatOptions) => string, ms: number): string {
+  const unit: Intl.NumberFormatOptions = { style: 'unit', unit: 'millisecond', unitDisplay: 'narrow' }
+  return ms < 1 ? '<' + number(1, unit) : number(ms, unit)
 }
 
 // unrecordedText says in words why Beacon stopped reading a forward's database protocol.

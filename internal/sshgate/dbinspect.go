@@ -23,15 +23,30 @@ import (
 // and the parameters bound to prepared statements are skipped, never kept. Reading happens on a copy, on
 // a goroutine of its own, through a bounded queue: the relay never waits for it and passes every byte
 // as it came. Whatever Beacon cannot read (TLS, the compressed protocol, bytes that are not the
-// protocol, a message over maxDBMessage) stops the reading, not the forward, and the forward's record
-// says why (store.ForwardDatabase). Statements are recorded, never screened.
+// protocol) stops the reading, not the forward, and the forward's record says why (store.ForwardDatabase).
+// Statements are recorded, never screened.
+//
+// On a connection Beacon signed in on with a login it keeps (dbproxy.go), nothing runs unrecorded: what
+// the client sends goes on to the server once the reader has read it, and what the reader cannot read ends
+// the session, which says why.
 
 const (
-	// maxDBMessage is the largest message the inspector reads whole (a statement, signing in); a larger
-	// one stops it. Messages it has no use for (bound parameters, COPY data) are passed over at any size.
+	// maxDBMessage is how much of a statement's message the inspector reads: the rest of a larger one is
+	// counted, and the statement recorded cut. A larger message of another kind that it must read whole
+	// (signing in) stops it. Messages it has no use for (bound parameters, COPY data) are passed over at
+	// any size.
 	maxDBMessage = 1 << 20
 	// maxStatement is how much of a statement's text a record keeps; the rest is cut, with a marker.
 	maxStatement = 16 << 10
+	// maxHeldStatement is how much of a statement's text is held until its answer: more than its record
+	// keeps, since the secrets in it are taken out of it then.
+	maxHeldStatement = 2 * maxStatement
+	// maxDBHeld is how much statements that wait for their answers may hold, each counted with
+	// dbHeldEach more; past it they are recorded before their answers.
+	maxDBHeld  = 8 << 20
+	dbHeldEach = 256
+	// maxDBCounts is how many commands' rows are kept of one answer; those after are added to the last.
+	maxDBCounts = 1 << 16
 	// dbQueueChunks is how many reads of the relay (each at most its 32 KiB buffer) the inspector may
 	// be behind by before it is dropped.
 	dbQueueChunks = 128
@@ -41,9 +56,10 @@ const (
 // later with parameters, not recorded), and the user and database it went to as far as the client said.
 // A reader of the server's answers too (on a database Beacon keeps the login of) adds when it was sent,
 // whether its answer was read, how many rows it returned or affected, the server's error, and how long
-// the answer took.
+// the answer took. Size is its length as sent, where text holds only the start of it.
 type dbStatement struct {
 	text           string
+	size           int
 	prepared       bool
 	user, database string
 
@@ -76,12 +92,16 @@ type dbReading struct {
 	at      time.Time
 	pending []*dbUnit
 	open    *dbUnit
+	held    int // what the statements of pending and open hold (maxDBHeld)
 }
 
 // dbUnit is statements one answer ends, and what the answer said so far: each command's rows (-1 for
 // one that says none), the first error and how many commands had completed before it, and when it last
-// said something.
+// said something. More units without a statement follow it, counted rather than kept; and told says its
+// statements were recorded before its answer (dbReading.early), as those still to come are at once.
 type dbUnit struct {
+	more       int
+	told       bool
 	statements []dbStatement
 	counts     []int64
 	reply      string
@@ -95,24 +115,105 @@ type dbUnit struct {
 // answers, to the unit whose answer it waits for: a unit of its own (own, as a simple query is), or the
 // open one. An empty simple query has an answer all the same, and so a unit.
 func (r *dbReading) statementIn(text []byte, prepared, own bool) {
+	r.statementOf(text, 0, prepared, own)
+}
+
+// statementOf is statementIn for a statement of size bytes, of which text may be only the start.
+func (r *dbReading) statementOf(text []byte, size int, prepared, own bool) {
 	empty := len(bytes.TrimSpace(text)) == 0
+	st := dbStatement{prepared: prepared, user: r.user, database: r.database}
+	st.text, st.size = heldText(text, size)
 	if !r.answers {
 		if !empty {
-			r.found = append(r.found, dbStatement{text: string(text), prepared: prepared, user: r.user, database: r.database})
+			r.found = append(r.found, st)
 		}
 		return
 	}
+	st.at = r.at
 	u := &dbUnit{}
 	if !empty {
-		u.statements = []dbStatement{{text: string(text), prepared: prepared, user: r.user, database: r.database, at: r.at}}
+		u.statements = []dbStatement{st}
 	}
 	switch {
 	case own:
-		r.pending = append(r.pending, u)
+		r.push(u)
 	case r.open == nil:
 		r.open = u
+	case r.open.told:
+		r.found = append(r.found, u.statements...)
+		return
 	default:
 		r.open.statements = append(r.open.statements, u.statements...)
+	}
+	if !empty {
+		if r.held += len(st.text) + dbHeldEach; r.held > maxDBHeld {
+			r.early()
+		}
+	}
+}
+
+// part adds a call to the open unit, whose message holds several (SQL Server's RPCs), each with its own
+// part of the answer; one without a statement (text empty) keeps its place among them.
+func (r *dbReading) part(text string, size int, prepared bool) {
+	st := dbStatement{prepared: prepared, user: r.user, database: r.database, at: r.at}
+	st.text, st.size = heldText([]byte(text), size)
+	if r.open == nil {
+		r.open = &dbUnit{}
+	}
+	if r.open.told {
+		if st.text != "" {
+			r.found = append(r.found, st)
+		}
+		return
+	}
+	r.open.statements = append(r.open.statements, st)
+	if r.held += len(st.text) + dbHeldEach; r.held > maxDBHeld {
+		r.early()
+	}
+}
+
+// heldText is what is held of a statement of size bytes (0: text is all of it) until its record: its
+// first maxHeldStatement bytes, and its size when that is not all of it.
+func heldText(text []byte, size int) (string, int) {
+	size = max(size, len(text))
+	if len(text) > maxHeldStatement {
+		text = text[:maxHeldStatement]
+	}
+	if size == len(text) {
+		size = 0
+	}
+	return string(text), size
+}
+
+// push adds a unit whose answer comes after those that wait; one without a statement is counted on the
+// last when that has none either.
+func (r *dbReading) push(u *dbUnit) {
+	if n := len(r.pending); n > 0 && len(u.statements) == 0 && len(r.pending[n-1].statements) == 0 {
+		r.pending[n-1].more += 1 + u.more
+		return
+	}
+	r.pending = append(r.pending, u)
+}
+
+// early finds every statement that waits for its answer before it comes, since together they hold more
+// than is kept of a connection (a client that sends on without waiting, or without a sync): each is
+// recorded as unanswered, and the answers still to come end units that hold none.
+func (r *dbReading) early() {
+	waiting := &dbUnit{more: -1}
+	for _, u := range r.pending {
+		r.answered(u, false)
+		waiting.more += 1 + u.more
+		if u == r.open {
+			r.open = nil
+		}
+	}
+	r.pending = nil
+	if waiting.more >= 0 {
+		r.pending = []*dbUnit{waiting}
+	}
+	if r.open != nil {
+		r.answered(r.open, false)
+		r.open = &dbUnit{told: true}
 	}
 }
 
@@ -125,13 +226,15 @@ func (r *dbReading) sent(st dbStatement, untracked bool) {
 		r.flush()
 		r.answers, r.server = false, false
 	}
-	r.statementIn([]byte(st.text), st.prepared, true)
+	r.statementOf([]byte(st.text), st.size, st.prepared, true)
 }
 
 // unanswered adds a statement no answer is asked for (a MongoDB message with moreToCome): found at once.
 func (r *dbReading) unanswered(text string) {
 	if len(bytes.TrimSpace([]byte(text))) > 0 {
-		r.found = append(r.found, dbStatement{text: text, user: r.user, database: r.database, at: r.at})
+		st := dbStatement{user: r.user, database: r.database, at: r.at}
+		st.text, st.size = heldText([]byte(text), 0)
+		r.found = append(r.found, st)
 	}
 }
 
@@ -151,19 +254,16 @@ func (r *dbReading) sync() {
 	if u == nil {
 		u = &dbUnit{}
 	}
-	r.pending, r.open = append(r.pending, u), nil
+	r.open = nil
+	r.push(u)
 }
 
-// command starts a MySQL command's unit, the previous ones ended (MySQL answers one command at a time).
+// command starts a MySQL command's unit, whose answer comes after those of the commands before it.
 func (r *dbReading) command() {
-	if !r.answers {
-		return
+	if r.answers {
+		r.open = &dbUnit{}
+		r.pending = append(r.pending, r.open)
 	}
-	for _, u := range r.pending {
-		r.answered(u, u.seen)
-	}
-	r.open = &dbUnit{}
-	r.pending = []*dbUnit{r.open}
 }
 
 // head is the unit the server is answering; nil when none waits.
@@ -177,7 +277,12 @@ func (r *dbReading) head() *dbUnit {
 // completed notes a command the answer completed, with its rows (-1: it says none).
 func (r *dbReading) completed(rows int64) {
 	if u := r.head(); u != nil {
-		u.counts, u.seen, u.last = append(u.counts, rows), true, r.at
+		if n := len(u.counts); n < maxDBCounts {
+			u.counts = append(u.counts, rows)
+		} else if rows >= 0 { // a procedure's loop, say
+			u.counts[n-1] = max(u.counts[n-1], 0) + rows
+		}
+		u.seen, u.last = true, r.at
 	}
 }
 
@@ -195,7 +300,11 @@ func (r *dbReading) failed(msg string) {
 func (r *dbReading) ended() {
 	if u := r.head(); u != nil {
 		u.last = r.at
-		r.pending = r.pending[1:]
+		if u.more > 0 {
+			r.pending[0] = &dbUnit{more: u.more - 1}
+		} else {
+			r.pending = r.pending[1:]
+		}
 		if u == r.open {
 			r.open = nil
 		}
@@ -209,9 +318,7 @@ func (r *dbReading) flush() {
 		return
 	}
 	for _, u := range r.pending {
-		if u != r.open || u.seen {
-			r.answered(u, u.seen)
-		}
+		r.answered(u, u.seen)
 	}
 	if r.open != nil && !slices.Contains(r.pending, r.open) {
 		r.answered(r.open, false)
@@ -224,6 +331,10 @@ func (r *dbReading) flush() {
 // error the one whose turn it was.
 func (r *dbReading) answered(u *dbUnit, answered bool) {
 	for i, st := range u.statements {
+		r.held -= len(st.text) + dbHeldEach
+		if st.text == "" { // a call that has no statement
+			continue
+		}
 		st.answered = answered
 		if answered && !u.last.IsZero() && !st.at.IsZero() {
 			st.ms = max(0, u.last.Sub(st.at).Milliseconds())
@@ -320,13 +431,16 @@ func cutNUL(b []byte) ([]byte, []byte, bool) {
 }
 
 // dbChunk is one read of the relay: from the server or the client, when; or a statement a relay that
-// reads the client's commands itself (Redis's) found, untracked as dbReading.sent says.
+// reads the client's commands itself (Redis's) found, untracked as dbReading.sent says; or why that relay
+// can read no more (stop). Read is closed once it has been read, for a relay that waits for that.
 type dbChunk struct {
 	server    bool
 	at        time.Time
 	b         []byte
 	stmt      *dbStatement
 	untracked bool
+	stop      string
+	read      chan struct{}
 }
 
 // dbTap hands a protocol reader copies of what passes through a forward, through a queue of at most
@@ -348,11 +462,13 @@ type dbTap struct {
 	server atomic.Bool // it still takes the server's bytes
 	done   chan struct{}
 
-	statements int // recorded so far; read once done is closed
+	statements int  // recorded so far; read once done is closed
+	lost       bool // some could not be written; read once done is closed
 
 	// custody, on a connection Beacon signed in on itself, records each statement with its answer in
 	// that session (dbsession.go), and feeding waits for the reader rather than drop it: the record is
-	// complete, at the reader's pace.
+	// complete, at the reader's pace. What the client sends waits until it has been read, and goes no
+	// further once the reader has stopped, when the session ends.
 	custody *dbSession
 }
 
@@ -381,20 +497,24 @@ func (g *Gate) runTap(t *dbTap) *dbTap {
 
 // feed queues a copy of p, from the server or the client. The relay calls it before it writes p on, so
 // that the reader has a request before the answer it provokes, and an answer before what the client
-// sends after it.
-func (t *dbTap) feed(server bool, p []byte) {
+// sends after it. It reports whether p may go on: not what a client sends that Beacon could not read, or
+// would not record, on a connection it signed in on itself.
+func (t *dbTap) feed(server bool, p []byte) bool {
+	if t.custody != nil && !server {
+		return t.give(dbChunk{at: t.g.now(), b: p})
+	}
 	if t.off.Load() || server && !t.server.Load() {
-		return
+		return true
 	}
 	c := dbChunk{server: server, at: t.g.now(), b: bytes.Clone(p)}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed || t.off.Load() {
-		return
+		return true
 	}
 	if t.custody != nil {
 		t.q <- c
-		return
+		return true
 	}
 	select {
 	case t.q <- c:
@@ -404,23 +524,39 @@ func (t *dbTap) feed(server bool, p []byte) {
 		t.g.d.Log.Warn("the database inspector fell behind the forward; statements on it are not recorded beyond this point",
 			"session", t.id, "kind", t.kind)
 	}
+	return true
+}
+
+// give queues what a client sent on a connection Beacon signed in on, and waits until it has been read; it
+// reports whether it may go on.
+func (t *dbTap) give(c dbChunk) bool {
+	c.read = make(chan struct{})
+	t.mu.Lock()
+	if t.closed || t.off.Load() {
+		t.mu.Unlock()
+		return false
+	}
+	t.q <- c
+	t.mu.Unlock()
+	<-c.read
+	return !t.off.Load()
 }
 
 // sent queues a statement the relay found itself, before it passes the statement's last bytes on, so
-// that the reader has it before its answer.
-func (t *dbTap) sent(st dbStatement, untracked bool) {
-	if t.off.Load() {
-		return
-	}
-	c := dbChunk{at: t.g.now(), stmt: &st, untracked: untracked}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if !t.closed && !t.off.Load() {
-		t.q <- c
+// that the reader has it before its answer. It reports whether they may go on, as feed does.
+func (t *dbTap) sent(st dbStatement, untracked bool) bool {
+	return t.custody == nil || t.give(dbChunk{at: t.g.now(), stmt: &st, untracked: untracked})
+}
+
+// stop says a relay that reads the client's commands itself can read no more of them, and why.
+func (t *dbTap) stop(why string) {
+	if t.custody != nil {
+		t.give(dbChunk{at: t.g.now(), stop: why})
 	}
 }
 
-// run reads what is queued until the forward ends, recording the statements found.
+// run reads what is queued until the forward ends, recording the statements found. A reader that stops on
+// a connection Beacon signed in on ends the session.
 func (t *dbTap) run() {
 	defer close(t.done)
 	if c, ok := t.proto.(interface{ close() }); ok {
@@ -428,45 +564,49 @@ func (t *dbTap) run() {
 	}
 	r := t.proto.state()
 	for c := range t.q {
-		if r.done {
-			continue // what was queued before it stopped is let go
+		if !r.done { // what was queued before it stopped is let go
+			t.read(c)
+			if !r.server {
+				t.server.Store(false)
+			}
+			if r.done {
+				t.off.Store(true)
+				if t.custody != nil && r.why != "" {
+					t.custody.unread(r.why)
+				}
+			}
 		}
-		if c.stmt != nil {
-			r.at = c.at
-			r.sent(*c.stmt, c.untracked)
-			t.record(c.at, r.found)
-			r.found = nil
-			continue
-		}
-		t.read(c)
-		if len(r.found) > 0 {
-			t.record(c.at, r.found)
-			r.found = nil
-		}
-		if !r.server {
-			t.server.Store(false)
-		}
-		if r.done {
-			t.off.Store(true)
+		if c.read != nil {
+			close(c.read)
 		}
 	}
 }
 
-// read hands the reader one chunk. A panic, which a reader must never have, stops the reading and
-// nothing else.
+// read hands the reader one chunk, and records what it found. A panic, which a reader must never have,
+// stops the reading and nothing else.
 func (t *dbTap) read(c dbChunk) {
+	r := t.proto.state()
 	defer func() {
 		if v := recover(); v != nil {
 			t.g.d.Log.Error("the database inspector failed; statements on the forward are not recorded beyond this point",
 				"session", t.id, "kind", t.kind, "panic", fmt.Sprint(v))
-			t.proto.state().stop(store.UnrecordedUnknown)
+			r.stop(store.UnrecordedUnknown)
 		}
 	}()
-	t.proto.state().at = c.at
-	if c.server {
+	r.at = c.at
+	switch {
+	case c.stop != "":
+		r.stop(c.stop)
+	case c.stmt != nil:
+		r.sent(*c.stmt, c.untracked)
+	case c.server:
 		t.proto.server(c.b)
-	} else {
+	default:
 		t.proto.client(c.b)
+	}
+	if found := r.found; len(found) > 0 {
+		r.found = nil
+		t.record(c.at, found)
 	}
 }
 
@@ -476,7 +616,13 @@ func (t *dbTap) record(at time.Time, found []dbStatement) {
 	if t.custody != nil {
 		for _, f := range found {
 			f.err = scrubSecrets(f.text, f.err) // a server's message may repeat a password the statement sets
-			t.custody.statement(f, outcomeLine(f))
+			if f.size > 0 {                     // or one in the part of the statement that is not held
+				f.err = quotesHidden(f.err)
+			}
+			if t.custody.statement(f, outcomeLine(f)) == 0 { // not stored: nothing more runs
+				t.off.Store(true)
+				t.custody.halt(store.StoppedRecordingFailed, "beacon: a statement could not be recorded; Beacon closed the session")
+			}
 		}
 		t.statements += len(found)
 		return
@@ -487,11 +633,17 @@ func (t *dbTap) record(at time.Time, found []dbStatement) {
 	for _, f := range found {
 		out = append(out, store.CommandRecord{Time: at.UTC(), Session: rec.ID, Offset: max(0, at.Sub(rec.Started).Seconds()),
 			Actor: rec.Agent, Person: person, Agent: agent, Principal: rec.Principal, Via: rec.Via, Kind: store.KindSQL,
-			Machine: rec.Machine, Account: rec.Account, Command: sqlText(f.text), Database: dbName(f.database),
+			Machine: rec.Machine, Account: rec.Account, Command: sqlTextOf(f.text, f.size), Database: dbName(f.database),
 			DatabaseUser: dbName(f.user), Prepared: f.prepared, Run: rec.Run, Reason: rec.Reason})
 	}
-	if err := t.g.d.Store.RecordCommands(out); err != nil {
+	err := t.g.d.Store.RecordCommands(out)
+	if err != nil {
+		t.g.d.Log.Warn("SQL statements could not be recorded; trying once more", "session", rec.ID, "statements", len(out), "err", err)
+		err = t.g.d.Store.RecordCommands(out)
+	}
+	if err != nil { // the forward goes on, and its record says so
 		t.g.d.Log.Error("SQL statements were not recorded", "session", rec.ID, "statements", len(out), "err", err)
+		t.lost = true
 		return
 	}
 	t.statements += len(out)
@@ -520,11 +672,14 @@ func (t *dbTap) finish() *store.ForwardDatabase {
 	if !r.done && dropped {
 		out.Unrecorded = store.UnrecordedDropped
 	}
+	if t.lost { // before the others, which say that all until then is recorded
+		out.Unrecorded = store.UnrecordedWriteFailed
+	}
 	return out
 }
 
 // copyTapped copies src to dst as io.Copy does, handing tap (when there is one) each piece before it
-// is written on. It returns the bytes written.
+// is written on, and no further once it may not go on. It returns the bytes written.
 func copyTapped(dst io.Writer, src io.Reader, tap *dbTap, server bool) int64 {
 	if tap == nil {
 		n, _ := io.Copy(dst, src)
@@ -535,7 +690,9 @@ func copyTapped(dst io.Writer, src io.Reader, tap *dbTap, server bool) int64 {
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
-			tap.feed(server, buf[:n])
+			if !tap.feed(server, buf[:n]) {
+				return total
+			}
 			w, werr := dst.Write(buf[:n])
 			total += int64(w)
 			if werr != nil || w != n {
@@ -548,60 +705,65 @@ func copyTapped(dst io.Writer, src io.Reader, tap *dbTap, server bool) int64 {
 	}
 }
 
-// secretLiteral finds the literal a statement sets a password or a secret with: PASSWORD 'x', PASSWORD =
-// 'x', PASSWORD('x'), MASTER_PASSWORD = 'x', OLD_PASSWORD = N'x' and the like, SECRET = 'x' (SQL
-// Server's credentials), @passwd = 'x' (sp_addlogin's), SET PASSWORD FOR user = 'x', IDENTIFIED BY 'x'
-// and IDENTIFIED WITH plugin BY or AS 'x'. A literal without its closing quote runs to the end of the
-// text, as the server reads it.
-var secretLiteral = regexp.MustCompile(`(?i)(\b\w*(?:password|passwd|secret)\s*(?:=\s*)?(?:password\s*\(\s*)?|` +
-	`\bpassword\s+for\s+\S+?\s*=\s*(?:password\s*\(\s*)?|` +
-	`\bidentified\s+(?:with\s+\S+\s+)?(?:by|as)\s+(?:password\s*\(\s*)?)` +
-	`([en]?'(?:[^'\\]|\\.|'')*(?:'|\z)|"(?:[^"\\]|\\.|"")*(?:"|\z))`)
-
-// sqlLiteral is a quoted literal, as secretLiteral reads one.
-const sqlLiteral = `'(?:[^'\\]|\\.|'')*(?:'|\z)|"(?:[^"\\]|\\.|"")*(?:"|\z)`
-
-// secretCall finds a call of a SQL Server procedure that takes a password among its arguments, by
-// position as well as by name (sp_addlogin 'app', 'x'; sp_password NULL, 'x', 'app'), up to the end of
-// its line or statement; every literal it is given is hidden, since which is the password cannot be told.
-var secretCall = regexp.MustCompile(`(?i)\bsp_(?:addlogin|password|setapprole|approlepassword|addapprole|addlinkedsrvlogin)\b` +
-	`(?:[^;'"\n]|` + sqlLiteral + `)*`)
-
-var quotedLiteral = regexp.MustCompile(sqlLiteral)
-
 // sqlText is a statement's text as it is recorded: valid UTF-8 without control characters other than
-// tabs and line breaks, the literals that set passwords hidden as far as they can be told, and cut at
-// maxStatement bytes, with a marker that says how long it was.
-func sqlText(raw string) string {
-	raw = secretCall.ReplaceAllStringFunc(raw, func(call string) string { return quotedLiteral.ReplaceAllString(call, "'***'") })
-	return recordText(secretLiteral.ReplaceAllString(raw, "${1}'***'"))
+// tabs and line breaks, the literals that set passwords hidden as far as they can be told (sqlSecrets), and
+// cut at maxStatement bytes, with a marker that says how long it was.
+func sqlText(raw string) string { return sqlTextOf(raw, 0) }
+
+// sqlTextOf is sqlText of a statement of size bytes, of which raw may be only the start.
+func sqlTextOf(raw string, size int) string {
+	var b strings.Builder
+	at := 0
+	for _, f := range sqlSecrets(raw) {
+		b.WriteString(raw[at:f.from])
+		b.WriteString("'***'")
+		at = f.to
+	}
+	b.WriteString(raw[at:])
+	return recordTextOf(b.String(), max(size, len(raw)), size > len(raw))
 }
 
-// scrubSecrets is a server's message about statement without the secrets the statement sets
-// (secretLiteral's literals), which a server may repeat in a message about the statement (PostgreSQL's
-// "unterminated quoted string at or near", MySQL's "near", SQL Server's "Unclosed quotation mark after
-// the character string"): each is ***. A message that still holds the start of one, as a server that cuts
-// what it repeats leaves it, is not kept. A secret shorter than 4 characters is left, as sqlwire leaves
-// it: it would be found in ordinary words.
+// scrubSecrets is a server's message about statement without the secrets the statement sets (sqlSecrets),
+// which a server may repeat in a message about the statement (PostgreSQL's "unterminated quoted string at
+// or near", MySQL's "near", SQL Server's "Unclosed quotation mark after the character string"): each is ***.
+// A message that still holds the start of one, as a server that cuts what it repeats leaves it, is not
+// kept. A secret shorter than 4 characters is left, as sqlwire leaves it: it would be found in ordinary
+// words.
 func scrubSecrets(statement, message string) string {
 	if message == "" {
 		return message
 	}
-	for _, m := range secretLiteral.FindAllStringSubmatch(statement, -1) {
-		v := strings.TrimLeft(m[2], "eEnN")
-		if v == "" {
-			continue
-		}
-		v = strings.TrimSuffix(v[1:], v[:1]) // its quotes
+	for _, f := range sqlSecrets(statement) {
+		v := statement[f.in:max(f.in, f.inTo)]
 		if len(v) < 4 {
 			continue
 		}
 		message = strings.ReplaceAll(message, v, "***")
-		if strings.Contains(message, v[:4]) {
+		plain := doubledQuotes.ReplaceAllString(v, "$1$2$3") // as the server holds it, its quotes not doubled
+		if len(plain) >= 4 {
+			message = strings.ReplaceAll(message, plain, "***")
+		}
+		if strings.Contains(message, v[:4]) || len(plain) >= 4 && strings.Contains(message, plain[:4]) {
 			return "[beacon: the server's message repeats part of a password the statement sets, and is not kept]"
 		}
 	}
 	return message
+}
+
+// doubledQuotes are quotes doubled or escaped in a literal.
+var doubledQuotes = regexp.MustCompile(`(')'|(")"|\\(['"\\])`)
+
+// quotesHidden is a server's message without what it quotes, from its first quote to its last: a server
+// repeats parts of a statement in quotes.
+func quotesHidden(message string) string {
+	from, to := strings.IndexAny(message, "'\"`"), strings.LastIndexAny(message, "'\"`")
+	if from < 0 {
+		return message
+	}
+	if from == to { // one quote, the message cut before the next
+		return message[:from+1] + "***"
+	}
+	return message[:from+1] + "***" + message[to:]
 }
 
 // commandName is the word a command Beacon could not read begins with: a MongoDB command document's
@@ -623,19 +785,23 @@ func unreadable(raw string) string {
 // recordText is a statement's or a command's text as it is recorded: valid UTF-8 without control
 // characters other than tabs and line breaks, cut at maxStatement bytes with a marker that says how long
 // it was.
-func recordText(raw string) string {
+func recordText(raw string) string { return recordTextOf(raw, len(raw), false) }
+
+// recordTextOf is recordText of a text of size bytes, of which raw is what is kept so far, cut from it or
+// not.
+func recordTextOf(raw string, size int, cut bool) string {
 	s := strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\t' && r != '\n' && r != '\r' {
 			return utf8.RuneError
 		}
 		return r
 	}, strings.ToValidUTF8(raw, string(utf8.RuneError)))
-	if len(s) > maxStatement {
-		cut := maxStatement
-		for cut > 0 && !utf8.RuneStart(s[cut]) {
-			cut--
+	if len(s) > maxStatement || cut {
+		n := min(maxStatement, len(s))
+		for n > 0 && n < len(s) && !utf8.RuneStart(s[n]) {
+			n--
 		}
-		s = s[:cut] + fmt.Sprintf(" … [beacon: cut at %d KiB of %d bytes]", maxStatement>>10, len(raw))
+		s = s[:n] + fmt.Sprintf(" … [beacon: cut at %d KiB of %d bytes]", maxStatement>>10, size)
 	}
 	return s
 }

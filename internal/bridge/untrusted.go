@@ -28,6 +28,10 @@ const untrustedNote = "Strings in these fields come from outside Beacon: probed 
 
 func untrusted(fields ...string) Untrusted { return Untrusted{Fields: fields, Note: untrustedNote} }
 
+// UntrustedFields names an answer's fields that hold text from outside Beacon, for what is assembled
+// outside this package.
+func UntrustedFields(fields ...string) Untrusted { return untrusted(fields...) }
+
 // Lengths text is cut to, in characters.
 const (
 	maxLine  = 300  // a title, a label value, a command
@@ -71,6 +75,9 @@ func cleanURL(s string) string {
 // mdEscape keeps text from forming card markdown: no mentions, tags, links or emphasis.
 var mdEscape = strings.NewReplacer("&", "&#38;", "<", "&#60;", ">", "&#62;", "*", "&#42;", "_", "&#95;", "~", "&#126;",
 	"[", "&#91;", "]", "&#93;", "`", "&#96;", "\\", "&#92;").Replace
+
+// CardText makes text safe for a card's markdown, for the packages that send a card of their own.
+func CardText(s string) string { return mdEscape(s) }
 
 // chatSafe keeps text for the group bot's plain messages from mentioning anyone (<at user_id="all">):
 // angle brackets become single angle quotation marks.

@@ -108,6 +108,23 @@ func (p *Pushover) Send(ctx context.Context, m Emergency) (string, error) {
 	return out.Receipt, nil
 }
 
+// SendTest sends a message of normal priority, which rings once at most and asks for no
+// acknowledgement: a test wakes nobody.
+func (p *Pushover) SendTest(ctx context.Context, title, message string) error {
+	form := url.Values{"token": {p.Token}, "user": {p.User}, "title": {trunc(title, 250)}, "message": {trunc(message, 1024)}, "priority": {"0"}}
+	b, err := send(ctx, p.HTTP, http.MethodPost, p.API+"/1/messages.json", "application/x-www-form-urlencoded", strings.NewReader(form.Encode()))
+	if err != nil {
+		return fmt.Errorf("pushover: %w", err)
+	}
+	var out struct {
+		Status int `json:"status"`
+	}
+	if json.Unmarshal(b, &out) != nil || out.Status != 1 {
+		return errors.New("pushover: response did not confirm acceptance")
+	}
+	return nil
+}
+
 // Receipt is the state of an emergency message.
 type Receipt struct {
 	Acknowledged bool
@@ -176,6 +193,15 @@ func (b *Bark) Send(ctx context.Context, title, body, link string) error {
 	if link != "" {
 		in["url"] = link
 	}
+	return b.push(ctx, in)
+}
+
+// SendTest sends an ordinary push, which does not ring through silent mode: a test wakes nobody.
+func (b *Bark) SendTest(ctx context.Context, title, body string) error {
+	return b.push(ctx, map[string]string{"title": trunc(title, 200), "body": trunc(body, 1000), "level": "active", "group": "beacon"})
+}
+
+func (b *Bark) push(ctx context.Context, in map[string]string) error {
 	buf, _ := json.Marshal(in)
 	reply, err := send(ctx, b.HTTP, http.MethodPost, b.URL, "application/json; charset=utf-8", bytes.NewReader(buf))
 	if err != nil {

@@ -71,7 +71,7 @@ func TestRootWithThePageOnItsOwnHost(t *testing.T) {
 	for _, want := range []string{
 		`<h1 class="ol-hero-title" id="hero-title">Beacon</h1>`,
 		`<a class="ol-btn ol-btn-primary ol-btn-lg" href="/workspace/">`,
-		`<a class="ol-btn ol-btn-secondary ol-btn-lg bc-landing-page" href="https://uptime.example.com/">Example Status</a>`,
+		`<a class="bc-landing-page" href="https://uptime.example.com/"><span>Example Status</span>`,
 	} {
 		if !strings.Contains(a.body, want) {
 			t.Errorf("Beacon's root lacks %s", want)
@@ -98,7 +98,7 @@ func TestPagesFollowTheSettingsAndTheReader(t *testing.T) {
 		t.Skip("no time zone database:", err)
 	}
 	e.srv.UpdateSettings(i18n.ZH, shanghai, nil, config.Branding{})
-	english, chinese := "Operations infrastructure for people and AI agents", i18n.T(i18n.ZH, "Operations infrastructure for people and AI agents")
+	english, chinese := "Self-hosted monitoring, bastion and password vault.", i18n.T(i18n.ZH, "Self-hosted monitoring, bastion and password vault.")
 	// the deployment's language for a browser that asks for none
 	if a := e.get("/"); !strings.Contains(a.body, chinese) || strings.Contains(a.body, english) {
 		t.Errorf("the landing page in the deployment's language: %d", a.code)
@@ -190,7 +190,7 @@ func TestLandingPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<html lang="en">`, `data-brand="beacon"`, `class="ol-site-header"`, `class="ol-site-footer"`, "<title>Beacon</title>",
-		`<h1 class="ol-hero-title" id="hero-title">Beacon</h1>`, "Self-hosted monitoring and SSH access for people and their AI agents.",
+		`<h1 class="ol-hero-title" id="hero-title">Beacon</h1>`, "Self-hosted monitoring, bastion and password vault.",
 		`<a class="ol-btn ol-btn-primary ol-btn-lg" href="/workspace/">`, `<a class="ol-btn ol-btn-ghost ol-btn-sm" href="/workspace/">Sign in</a>`,
 		poweredLine, `<a href="https://github.com/openlinkos/beacon">GitHub</a>`,
 	} {

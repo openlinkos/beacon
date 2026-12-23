@@ -73,7 +73,7 @@ func TestPageLinksAndCardBlock(t *testing.T) {
 		}
 	}
 	incident := link.IncidentPath(id, g.Episode)
-	if !strings.Contains(c, `"default_url":"https://beacon.example.com`+incident+`?s=`) || !strings.Contains(c, `"content":"Timeline"`) {
+	if !strings.Contains(c, `"default_url":"https://beacon.example.com`+incident+`?s=`) || !strings.Contains(c, `"content":"View timeline"`) {
 		t.Errorf("the card lacks the Timeline button: %s", c)
 	}
 

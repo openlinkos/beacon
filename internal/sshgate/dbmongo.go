@@ -180,11 +180,14 @@ func (g *Gate) mongoSignIn(ctx context.Context, client *chanConn, in *bufio.Read
 		return dbRelay{pump: func(tap *dbTap, server io.Writer) int64 {
 			var n int64
 			if first != nil { // the command that asked for the sign-in goes first
-				tap.feed(false, first)
+				if !tap.feed(false, first) {
+					return 0
+				}
 				if _, err := server.Write(first); err != nil {
 					return 0
 				}
 				n = int64(len(first))
+				first, req = nil, sqlwire.MongoRequest{} // not held as long as the connection lasts
 			}
 			return n + copyTapped(server, in, tap, false)
 		}}
@@ -222,7 +225,8 @@ func readMongoRequests(p *pullProtocol, in io.Reader) error {
 		}
 		body := io.LimitReader(rd, n)
 		var doc []byte
-		seqs, flags := 0, uint32(0)
+		var seqs mongoSequences
+		flags := uint32(0)
 		switch op := binary.LittleEndian.Uint32(h[12:]); op {
 		case mongowire.OpMsg:
 			var err error
@@ -261,11 +265,11 @@ func readMongoRequests(p *pullProtocol, in io.Reader) error {
 var errCompressed = errors.New("a compressed MongoDB message")
 
 // mongoSections reads an OP_MSG after its header (n bytes): its flags, its body (at most maxMongoDoc),
-// and how many documents its document sequences hold, which are counted, not kept.
-func mongoSections(body io.Reader, n int64) (doc []byte, seqs int, flags uint32, err error) {
+// and its document sequences.
+func mongoSections(body io.Reader, n int64) (doc []byte, seqs mongoSequences, flags uint32, err error) {
 	var b [5]byte
 	if _, err := io.ReadFull(body, b[:4]); err != nil {
-		return nil, 0, 0, err
+		return nil, nil, 0, err
 	}
 	flags = binary.LittleEndian.Uint32(b[:4])
 	left := n - 4
@@ -274,59 +278,97 @@ func mongoSections(body io.Reader, n int64) (doc []byte, seqs int, flags uint32,
 	}
 	for left > 0 {
 		if _, err := io.ReadFull(body, b[:5]); err != nil {
-			return nil, 0, 0, err
+			return nil, nil, 0, err
 		}
 		size := int64(int32(binary.LittleEndian.Uint32(b[1:])))
 		if size < 4 || size > left-1 {
-			return nil, 0, 0, errors.New("an OP_MSG section beyond its message")
+			return nil, nil, 0, errors.New("an OP_MSG section beyond its message")
 		}
 		switch b[0] {
 		case 0:
 			if size > maxMongoDoc {
-				return nil, 0, 0, errTooLarge
+				return nil, nil, 0, errTooLarge
 			}
 			rest, err := mongowire.ReadGrowing(body, int(size-4))
 			if err != nil {
-				return nil, 0, 0, err
+				return nil, nil, 0, err
 			}
 			doc = append(b[1:5:5], rest...)
-		case 1: // its identifier, then documents, each counted
-			k, err := countSequence(body, size-4)
-			if err != nil {
-				return nil, 0, 0, err
+		case 1: // its identifier, then documents
+			if len(seqs) == maxMongoSequences {
+				return nil, nil, 0, errors.New("an OP_MSG of more document sequences than a command has")
 			}
-			seqs += k
+			q, err := readSequence(body, size-4)
+			if err != nil {
+				return nil, nil, 0, err
+			}
+			seqs = append(seqs, q)
 		default:
-			return nil, 0, 0, fmt.Errorf("an OP_MSG section of kind %d", b[0])
+			return nil, nil, 0, fmt.Errorf("an OP_MSG section of kind %d", b[0])
 		}
 		left -= 1 + size
 	}
 	return doc, seqs, flags, nil
 }
 
-// countSequence passes over a document sequence's identifier and documents (n bytes), counting them.
-func countSequence(r io.Reader, n int64) (int, error) {
+// mongoSequence is a document sequence of a message, which stands for the field of its command that it is
+// named after (an insert's documents, an update's updates, a delete's deletes): its first document, those
+// after it as far as maxMongoSequence bytes hold them, and how many it has.
+type mongoSequence struct {
+	name  string
+	docs  [][]byte
+	count int
+}
+
+type mongoSequences []mongoSequence
+
+const (
+	maxMongoSequence  = 64 << 10 // the bytes of a sequence's documents kept beside the first
+	maxMongoSequences = 16       // the sequences of one message (a bulkWrite has two)
+	maxMongoField     = 256      // the length of a sequence's name
+)
+
+// readSequence reads a document sequence (n bytes): its name, its first documents, and the number of them.
+func readSequence(r io.Reader, n int64) (mongoSequence, error) {
 	br := bufio.NewReader(io.LimitReader(r, n))
-	if _, err := br.ReadString(0); err != nil {
-		return 0, err
+	var q mongoSequence
+	for {
+		c, err := br.ReadByte()
+		if err != nil {
+			return q, err
+		}
+		if c == 0 {
+			break
+		}
+		if len(q.name) == maxMongoField {
+			return q, errors.New("a document sequence whose name does not end")
+		}
+		q.name += string(rune(c))
 	}
-	k := 0
+	kept := 0
 	for {
 		var l [4]byte
 		if _, err := io.ReadFull(br, l[:]); err != nil {
 			if errors.Is(err, io.EOF) {
-				return k, nil
+				return q, nil
 			}
-			return 0, err
+			return q, err
 		}
 		size := int64(int32(binary.LittleEndian.Uint32(l[:])))
 		if size < 5 {
-			return 0, errors.New("a document sequence that does not hold together")
+			return q, errors.New("a document sequence that does not hold together")
 		}
-		if _, err := io.CopyN(io.Discard, br, size-4); err != nil {
-			return 0, err
+		if len(q.docs) == q.count && (q.count == 0 && size <= maxMongoDoc || kept+int(size) <= maxMongoSequence) {
+			rest, err := mongowire.ReadGrowing(br, int(size-4))
+			if err != nil {
+				return q, err
+			}
+			q.docs = append(q.docs, append(l[:4:4], rest...))
+			kept += int(size)
+		} else if _, err := io.CopyN(io.Discard, br, size-4); err != nil {
+			return q, err
 		}
-		k++
+		q.count++
 	}
 }
 
@@ -417,39 +459,73 @@ var mongoSecret = regexp.MustCompile(`(?i)(passw|^pwd$|secret|token|credential|a
 
 // mongoRecord is a command as its record keeps it: its name and its collection (or the value its name
 // has), and, for a command that reads or writes documents, its filter (find's filter, count's and
-// findAndModify's query, update's and delete's q, aggregate's pipeline, distinct's key and query), the
-// documents it writes counted and not kept; for another, its other fields. Values whose names look like
-// secrets (pwd, password, token, …) are ***, and the fields drivers add of themselves left out.
-func mongoRecord(doc []byte, seqs int) string {
+// findAndModify's query, update's and delete's q, aggregate's pipeline, distinct's key and query, the
+// first of a bulkWrite's operations), the documents it writes counted and not kept; for another, its other
+// fields. Values whose names look like secrets (pwd, password, token, …) are ***, and the fields drivers add
+// of themselves left out. Seqs are the fields of it sent as document sequences.
+func mongoRecord(doc []byte, seqs mongoSequences) string {
+	var b strings.Builder
+	for range bson.MaxDepth + 1 { // an explain of a command, and so on
+		inner := mongoCommand(&b, doc, seqs)
+		if inner == nil {
+			return b.String()
+		}
+		doc = inner
+	}
+	fmt.Fprintf(&b, "[beacon: nested deeper than %d levels]", bson.MaxDepth)
+	return b.String()
+}
+
+// mongoListKept is how many of an array's documents mongoCommand looks at; the rest it counts.
+const mongoListKept = 16
+
+// mongoCommand writes a command to b as mongoRecord says; of an explain, its name alone, and it returns the
+// command it explains.
+func mongoCommand(b *strings.Builder, doc []byte, seqs mongoSequences) (explained []byte) {
 	type field struct {
 		typ  byte
 		name string
 		v    []byte
 	}
-	var fields []field
+	var cmd field
+	found := false
 	_ = bson.Each(doc, func(typ byte, name string, v []byte) bool {
-		fields = append(fields, field{typ, name, v})
-		return true
+		cmd, found = field{typ, name, v}, true
+		return false
 	})
-	if len(fields) == 0 {
-		return ""
+	if !found {
+		return nil
 	}
 	get := func(name string) (field, bool) {
-		for _, f := range fields {
-			if f.name == name {
-				return f, true
+		typ, v, ok := bson.Find(doc, name)
+		return field{typ, name, v}, ok
+	}
+	// list is a field that is an array of documents, sent in the command or as a sequence: the first of
+	// them, and how many they are
+	list := func(name string) (docs [][]byte, count int) {
+		if f, ok := get(name); ok && f.typ == bson.TypeArray {
+			_ = bson.Each(f.v, func(typ byte, _ string, v []byte) bool {
+				if count < mongoListKept && typ == bson.TypeDocument {
+					docs = append(docs, v)
+				}
+				count++
+				return true
+			})
+		}
+		for _, q := range seqs {
+			if q.name == name {
+				docs, count = append(docs, q.docs...), count+q.count
 			}
 		}
-		return field{}, false
+		return docs, count
 	}
-	var b strings.Builder
-	cmd := fields[0]
 	b.WriteString(cmd.name)
 	switch {
 	case cmd.typ == bson.TypeString:
 		b.WriteString(" " + string(cmd.v[4:len(cmd.v)-1]))
 	case cmd.name == "explain" && cmd.typ == bson.TypeDocument:
-		return "explain " + mongoRecord(cmd.v, seqs)
+		b.WriteByte(' ')
+		return cmd.v
 	case cmd.typ != bson.TypeInt32 && cmd.typ != bson.TypeDouble && cmd.typ != bson.TypeBool && cmd.typ != bson.TypeInt64:
 		b.WriteString(" " + mongoJSON(cmd.typ, cmd.v))
 	}
@@ -458,26 +534,20 @@ func mongoRecord(doc []byte, seqs int) string {
 			b.WriteString(" " + mongoJSON(f.typ, f.v))
 		}
 	}
-	each := func(list, name, what string) { // the first statement's field, and how many more
-		f, ok := get(list)
-		if !ok {
-			if seqs > 0 {
-				fmt.Fprintf(&b, " [%d %s]", seqs, what)
-			}
-			return
+	more := func(count int) {
+		if count > 1 {
+			fmt.Fprintf(b, " … and %d more", count-1)
 		}
-		k := 0
-		_ = bson.Each(f.v, func(_ byte, _ string, v []byte) bool {
-			if k == 0 {
-				if t, q, ok := bson.Find(v, name); ok {
-					b.WriteString(" " + mongoJSON(t, q))
-				}
+	}
+	each := func(name, part, what string) { // the first statement's part, and how many more
+		docs, count := list(name)
+		if len(docs) > 0 {
+			if t, q, ok := bson.Find(docs[0], part); ok {
+				b.WriteString(" " + mongoJSON(t, q))
 			}
-			k++
-			return true
-		})
-		if k > 1 {
-			fmt.Fprintf(&b, " … and %d more", k-1)
+			more(count)
+		} else if count > 0 {
+			fmt.Fprintf(b, " [%d %s]", count, what)
 		}
 	}
 	switch cmd.name {
@@ -495,36 +565,68 @@ func mongoRecord(doc []byte, seqs int) string {
 	case "delete":
 		each("deletes", "q", "deletes")
 	case "insert":
-		k := seqs
-		if f, ok := get("documents"); ok {
-			_ = bson.Each(f.v, func(byte, string, []byte) bool { k++; return true })
+		_, k := list("documents")
+		fmt.Fprintf(b, " [%d documents]", k)
+	case "bulkWrite": // operations on the namespaces of nsInfo, by their place in it
+		spaces, _ := list("nsInfo")
+		for _, ns := range spaces {
+			if t, v, ok := bson.Find(ns, "ns"); ok && t == bson.TypeString && b.Len() <= maxStatement {
+				b.WriteString(" " + string(v[4:len(v)-1]))
+			}
 		}
-		fmt.Fprintf(&b, " [%d documents]", k)
+		ops, count := list("ops")
+		if len(ops) > 0 {
+			var op [][]byte
+			_ = bson.Each(ops[0], func(typ byte, name string, v []byte) bool {
+				if name == "document" || name == "updateMods" { // what it writes
+					op = append(op, bson.String(name, fmt.Sprintf("[%d bytes]", len(v))))
+				} else {
+					op = append(op, bson.Elem(typ, name, v))
+				}
+				return true
+			})
+			b.WriteString(" " + mongoJSON(bson.TypeDocument, bson.Document(op...)))
+			more(count)
+		}
 	case "getMore", "killCursors":
 		if f, ok := get("collection"); ok && f.typ == bson.TypeString {
 			b.WriteString(" " + string(f.v[4:len(f.v)-1]))
 		}
 	default:
 		var rest [][]byte
-		for _, f := range fields[1:] {
+		first := true
+		_ = bson.Each(doc, func(typ byte, name string, v []byte) bool {
 			switch {
-			case slices.Contains(mongoPlumbing, f.name):
-			case slices.Contains(mongoSignInSecrets[cmd.name], f.name):
-				rest = append(rest, bson.String(f.name, "***"))
+			case first:
+				first = false
+			case slices.Contains(mongoPlumbing, name):
+			case slices.Contains(mongoSignInSecrets[cmd.name], name):
+				rest = append(rest, bson.String(name, "***"))
 			default:
-				rest = append(rest, bson.Elem(f.typ, f.name, f.v))
+				rest = append(rest, bson.Elem(typ, name, v))
 			}
+			return true
+		})
+		for _, q := range seqs {
+			rest = append(rest, bson.String(q.name, fmt.Sprintf("[%d documents]", q.count)))
 		}
 		if len(rest) > 0 {
 			b.WriteString(" " + mongoJSON(bson.TypeDocument, bson.Document(rest...)))
 		}
 	}
-	return b.String()
+	return nil
 }
+
+// maxMongoJSON is the largest value written as JSON: a larger one's JSON is over maxStatement, and taking
+// the secrets out of it costs its size again for each level it is nested.
+const maxMongoJSON = 16 * maxStatement
 
 // mongoJSON is a value as relaxed Extended JSON, its fields that look like secrets ***, at most
 // maxStatement bytes (beyond, its size).
 func mongoJSON(typ byte, v []byte) string {
+	if len(v) > maxMongoJSON {
+		return fmt.Sprintf("[%d bytes of BSON]", len(v))
+	}
 	if typ == bson.TypeDocument || typ == bson.TypeArray {
 		v = redactBSON(v, 0)
 	}

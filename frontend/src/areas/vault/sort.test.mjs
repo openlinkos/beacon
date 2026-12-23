@@ -1,39 +1,16 @@
-// Tests of sorting the vault's list by its columns (sort.ts).
+// Tests of the order of the vault's list (sort.ts).
 //
 // Run with: node --experimental-strip-types --test src/areas/vault/sort.test.mjs (pnpm check does).
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { readSort, sortItems, writeSort } from './sort.ts'
+import { readSort, sortOf, writeSort } from './sort.ts'
 
-const items = [
-  { id: 'a', name: 'bank', place: 'My vault', updated_at: '2026-12-01T10:00:00Z' },
-  { id: 'b', name: 'Alpha', place: 'Ops/Databases', updated_at: '2026-12-03T10:00:00Z' },
-  { id: 'c', name: 'Web', place: 'Finance', updated_at: '2026-11-20T10:00:00Z' },
-  { id: 'd', name: 'alpha', place: 'Finance', updated_at: '2026-12-03T10:00:00.000Z' },
-]
-const where = i => i.place
-const ids = (s) => sortItems(items, s, where).map(i => i.id)
-
-test('by name, either way, whatever the case, ties by id', () => {
-  assert.deepEqual(ids({ key: 'name', dir: 'asc' }), ['b', 'd', 'a', 'c'])
-  assert.deepEqual(ids({ key: 'name', dir: 'desc' }), ['c', 'a', 'd', 'b'])
-})
-
-test('by where it lives, ties by name', () => {
-  assert.deepEqual(ids({ key: 'where', dir: 'asc' }), ['d', 'c', 'a', 'b'])
-  assert.deepEqual(ids({ key: 'where', dir: 'desc' }), ['b', 'a', 'd', 'c'])
-})
-
-test('by when it was last edited, newest first, ties by name', () => {
-  assert.deepEqual(ids({ key: 'edited', dir: 'desc' }), ['b', 'd', 'a', 'c'])
-  assert.deepEqual(ids({ key: 'edited', dir: 'asc' }), ['c', 'a', 'b', 'd'])
-})
-
-test('the list it was given stays as it was', () => {
-  const before = items.map(i => i.id)
-  sortItems(items, { key: 'edited', dir: 'desc' }, where)
-  assert.deepEqual(items.map(i => i.id), before)
+test('an address names a column, a minus before it turns the order round', () => {
+  assert.deepEqual(sortOf('where'), { key: 'where', dir: 'asc' })
+  assert.deepEqual(sortOf('-edited'), { key: 'edited', dir: 'desc' })
+  assert.equal(sortOf('size'), null)
+  assert.equal(sortOf(''), null)
 })
 
 test('the browser remembers the choice; anything else is by name', () => {

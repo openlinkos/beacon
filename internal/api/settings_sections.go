@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/channels"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/store"
@@ -21,7 +22,7 @@ import (
 // settings' top-level keys and the secrets that go with them. GET /api/v1/settings/{section} reads one;
 // PATCH applies a JSON merge patch (RFC 7386) to its keys, with if_version, so that a form changes what
 // it shows and nothing else. Notification channels are not a section here: they live with monitoring.
-// The alerting section is the on-call path to people beside them.
+// The alerting section is what the notification rules send with, and to whom.
 
 type settingsSection struct {
 	keys    []string // top-level keys of the settings
@@ -30,7 +31,10 @@ type settingsSection struct {
 
 // SettingsSections are the sections and the settings in each.
 var SettingsSections = map[string]settingsSection{
-	"general":  {keys: []string{"public_url", "trusted_proxies", "language", "timezone", "branding", "links", "pages", "oauth"}},
+	// healthchecks, the healthchecks.io ping that says Beacon itself is alive, is the platform's; alerting
+	// keeps it as well, for whoever set it there.
+	"general": {keys: []string{"public_url", "trusted_proxies", "language", "timezone", "branding", "links", "pages", "oauth", "healthchecks"},
+		secrets: []string{"healthchecks_bridge_url"}},
 	"security": {keys: []string{"security"}},
 	"ssh":      {keys: []string{"ssh"}, secrets: []string{"s3_access_key_id", "s3_secret_access_key"}},
 	"storage":  {keys: []string{"storage", "victoriametrics", "gateway"}, secrets: []string{"victoriametrics_password"}},
@@ -42,8 +46,8 @@ var SettingsSections = map[string]settingsSection{
 	"vault": {keys: []string{"credentials"}, secrets: []string{"hibp_api_key"}},
 	// email is the system mailer: the mail server Beacon sends its own email through, and its password.
 	"email": {keys: []string{"email"}, secrets: []string{"email_password"}},
-	// alerting is the way to the people on call (monitoring's): grouping, escalation, the Feishu app and
-	// its group bot, Pushover, Bark, the healthchecks.io ping, the agents' hooks with their secrets and
+	// alerting is the way to people (monitoring's): grouping, escalation, the recipients, the Feishu app and
+	// its group bot, Pushover, Bark, the healthchecks.io ping, the healing rules (agents) with their secrets and
 	// change events, and the older webhook and Slack settings that notification channels replace.
 	"alerting": {keys: []string{"routing", "escalation", "ack_ttl", "feishu", "pushover", "bark", "healthchecks", "agents", "changes", "notification_webhook", "slack"},
 		secrets: []string{"feishu_app_id", "feishu_app_secret", "feishu_verification_token", "feishu_encrypt_key", "feishu_webhook_url", "feishu_webhook_secret",
@@ -56,12 +60,13 @@ var SettingsSections = map[string]settingsSection{
 const agentSecrets = "agent_secrets"
 
 func init() {
-	Routes = append(Routes, "GET /api/v1/settings/{section}", "PATCH /api/v1/settings/{section}")
+	Routes = append(Routes, "GET /api/v1/settings/{section}", "PATCH /api/v1/settings/{section}", "POST /api/v1/settings/alerting/test")
 }
 
 func (s *Server) registerSettingsSections(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/settings/{section}", s.withPrincipal("config:write|accounts:write", s.getSettingsSection))
 	mux.Handle("PATCH /api/v1/settings/{section}", s.withPrincipal("accounts:write", s.patchSettingsSection))
+	mux.Handle("POST /api/v1/settings/alerting/test", s.withPrincipal("accounts:write", s.testAlerting))
 }
 
 // SectionView is one section: the settings' version, the section's keys and values, and which of its
@@ -75,6 +80,16 @@ type SectionView struct {
 	// Mail, for the email section, is how the mailer stands: how many messages wait, when one last
 	// went, and the last failure.
 	Mail *mail.Status `json:"mail,omitempty"`
+	// Warning, in the answer to a change, says which critical alerts reach nobody now.
+	Warning string `json:"warning,omitempty"`
+}
+
+// watchAlerts gives what says, after a change of the settings, which critical alerts reach nobody now.
+func (s *Server) watchAlerts() func() string {
+	if s.Channels == nil {
+		return func() string { return "" }
+	}
+	return s.Channels.Watch()
 }
 
 // section reads the section named in the path, answering an unknown one.
@@ -198,6 +213,57 @@ func secretUpdates(in map[string]json.RawMessage) (config.SecretUpdates, error) 
 	return su, nil
 }
 
+// testAlerting sends a test message by what the notification rules send with: the Feishu app, its group bot,
+// Pushover or Bark, as the settings have it or as its form stands, whose fields are named as PATCH names
+// them. It asks for what saving them asks, saves nothing, and answers as a notification channel's test.
+func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	if p.Agent != "" || !p.Has("config:write") {
+		writeError(w, http.StatusForbidden, "auth.scope", "testing what the notification rules send with requires an owner or standalone credential with accounts:write and config:write")
+		return
+	}
+	if s.Settings == nil || s.Channels == nil {
+		writeError(w, http.StatusServiceUnavailable, "settings.unavailable", "system settings are unavailable on this instance")
+		return
+	}
+	var in struct {
+		Channel  string `json:"channel"`
+		Settings struct {
+			Feishu struct {
+				Domain string `json:"domain"`
+				ChatID string `json:"chat_id"`
+			} `json:"feishu"`
+			Pushover struct {
+				Retry  string `json:"retry"` // of the emergency's priority only, which a test has not
+				Expire string `json:"expire"`
+			} `json:"pushover"`
+		} `json:"settings"`
+		Secrets struct {
+			FeishuAppID         string `json:"feishu_app_id"`
+			FeishuAppSecret     string `json:"feishu_app_secret"`
+			FeishuWebhookURL    string `json:"feishu_webhook_url"`
+			FeishuWebhookSecret string `json:"feishu_webhook_secret"`
+			PushoverUserKey     string `json:"pushover_user_key"`
+			PushoverToken       string `json:"pushover_token"`
+			BarkURL             string `json:"bark_url"`
+		} `json:"secrets"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	form := channels.RuleForm{Channel: in.Channel, FeishuDomain: in.Settings.Feishu.Domain, FeishuChatID: in.Settings.Feishu.ChatID,
+		FeishuAppID: in.Secrets.FeishuAppID, FeishuAppSecret: in.Secrets.FeishuAppSecret,
+		FeishuWebhookURL: in.Secrets.FeishuWebhookURL, FeishuSecret: in.Secrets.FeishuWebhookSecret,
+		PushoverUserKey: in.Secrets.PushoverUserKey, PushoverToken: in.Secrets.PushoverToken, BarkURL: in.Secrets.BarkURL}
+	cfg, _ := s.Settings.Current()
+	who := bridge.ActorOf(p, "api")
+	res, err := s.Channels.TestRule(r.Context(), channels.Actor{Name: who.Name, Via: who.Via}, cfg, form)
+	if err != nil {
+		s.channelError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
 func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	name, sec, ok := s.section(w, r, p)
 	if !ok {
@@ -260,7 +326,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		writeError(w, http.StatusUnprocessableEntity, "settings.invalid", err.Error())
 		return
 	}
-	upd := config.SettingsInput{IfVersion: in.IfVersion, Settings: &cfg, Note: in.Note}
+	upd := config.SettingsInput{IfVersion: in.IfVersion, Settings: &cfg, Note: in.Note, By: settingsBy(p)}
 	if len(in.Secrets) > 0 {
 		su, err := secretUpdates(in.Secrets)
 		if err != nil {
@@ -268,7 +334,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 			return
 		}
 		for hook := range su.AgentSecrets {
-			if !slices.ContainsFunc(cfg.Agents, func(a config.Agent) bool { return a.Name == hook }) {
+			if !slices.ContainsFunc(cfg.Agents, func(a config.Agent) bool { return a.ID == hook || a.Name == hook }) {
 				writeError(w, http.StatusUnprocessableEntity, "settings.invalid", "secrets.agent_secrets."+hook+": agents has no hook "+hook+"; add the hook in the same change")
 				return
 			}
@@ -276,6 +342,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		upd.Secrets = &su
 	}
 	who := bridge.ActorOf(p, "api")
+	warning := s.watchAlerts()
 	_, after, err := s.Settings.Update(r.Context(), who.Name, "api", upd)
 	switch {
 	case err == nil:
@@ -284,6 +351,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		}
 		out, _ := sectionView(name, sec, after)
 		s.mailStatus(&out)
+		out.Warning = warning()
 		writeJSON(w, http.StatusOK, out)
 	case errors.Is(err, config.ErrSettingsConflict):
 		writeError(w, http.StatusConflict, "settings.conflict", err.Error())

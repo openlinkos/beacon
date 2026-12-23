@@ -73,6 +73,9 @@ func (e *echoer) line(r store.SessionRecord) string {
 		return i18n.T(lang, "used database %s as %s: %d SQL statements", db, r.Account, n)
 	case "forward":
 		if d := r.Database; d != nil {
+			if d.Unrecorded == store.UnrecordedWriteFailed {
+				return i18n.T(lang, "forwarded a port to %s, a database: %d SQL statements recorded, and others could not be saved", cmd, d.Statements)
+			}
 			if d.Unrecorded != "" {
 				return i18n.T(lang, "forwarded a port to %s, a database: %d SQL statements recorded, and no more because %s", cmd, d.Statements, unrecordedText(lang, d.Unrecorded))
 			}
@@ -114,7 +117,7 @@ func unrecordedText(lang i18n.Lang, why string) string {
 	case store.UnrecordedTooLarge:
 		return i18n.T(lang, "a message was over 1 MiB")
 	case store.UnrecordedDropped:
-		return i18n.T(lang, "Beacon fell behind the connection")
+		return i18n.T(lang, "recording fell behind the connection")
 	}
 	return i18n.T(lang, "the bytes were not the protocol expected")
 }

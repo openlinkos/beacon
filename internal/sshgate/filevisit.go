@@ -222,9 +222,11 @@ func (v *fileVisit) take(ctx context.Context) (*fileSession, error) {
 	c, cl, s := v.rest, v.cl, v.s
 	v.rest = nil
 	v.mu.Unlock()
+	filed := v.g.working()
 	if c == nil {
 		var err error
 		if c, err = openSFTP(cl); err != nil {
+			filed()
 			v.give(nil)
 			return nil, err
 		}
@@ -238,6 +240,7 @@ func (v *fileVisit) take(ctx context.Context) (*fileSession, error) {
 		if v.key.visit == "" {
 			v.close()
 		}
+		filed()
 	}}, nil
 }
 

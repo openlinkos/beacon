@@ -1,17 +1,20 @@
-// Status pages: the public pages that show what the probes agree on. A table of the pages, and each
-// page's editor laid out like the page itself (logo, title, description, pinned announcement, groups of
-// components in their order, footer), edited in place and published with one save. REST:
-// /config/status_pages/{name} (with if_version), /monitors for the components' monitors.
-import { useMemo, useState } from 'react'
+// Status pages: the public pages that show what the probes agree on. A list of them with their state now, and each
+// one's own page (/status-pages/NAME): the page itself, laid out and edited in place (title, description, logo,
+// groups of components in their order, announcement, footer), its settings, both published with one save, and the
+// incidents its readers saw. REST: /config/status_pages/{name} (with if_version), /status/{name} (the page as its
+// readers have it), /monitors for the components' monitors.
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { api, ApiError, errorText, useResource } from '../../lib/api'
+import { api, errorText, refresh, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
+import { shut } from '../../lib/panels'
 import { href, navigate } from '../../lib/router'
 import { useCan } from '../../lib/session'
-import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SkeletonRows, copyText, toast, useConfirm } from '../../ui'
-import type { Column } from '../../ui'
+import { Card, DataTable, Dialog, EmptyState, Field, FormProblem, HeartbeatBar, Mark, Menu, Modal, ObjectPage, PageHeader, SkeletonRows, copyText, toast, useConfirm, useDraft, useOpen } from '../../ui'
+import type { BeatStatus, Column, Labels } from '../../ui'
 import { Check } from './monitor-form'
+import { RowName, StatusPill, statusTone, statusWord } from './shared'
 import type { MonitorList } from './shared'
 
 type Text = string | Record<string, string>
@@ -40,10 +43,24 @@ type Page = {
   noindex?: boolean
   css?: string
   analytics?: Analytics
-  pinned?: { title: Text; body?: Text; style?: string }
+  pinned?: Pinned
 }
 
+type Pinned = { title: Text; body?: Text; style?: string }
+
 type PageList = { version: number; status_pages?: Page[] }
+
+// Public is the page as its readers have it, in part (internal/status).
+type Public = { status: string; url: string; components: PublicComponent[]; incidents: Incident[] }
+type PublicComponent = { name: string; title: string; status: string; availability?: number; history?: { date: string; status: string; availability?: number }[] }
+type Incident = {
+  id: string; title: string; status: string; components: string[]; started: string; resolved?: string; updates: { at: string; kind: string; text: string }[]
+}
+
+// stateOf is a state as the page says it in the monitors' words.
+const stateOf = (s: string) => (s === 'operational' ? 'up' : s === 'no_data' ? 'unknown' : s)
+
+const publicPath = (name: string) => '/status/' + encodeURIComponent(name)
 
 // Analytics counts a page's readers with a web analytics service (internal/catalog/status.go).
 type Analytics = { provider: string; url?: string; site_id: string }
@@ -51,7 +68,7 @@ type Analytics = { provider: string; url?: string; site_id: string }
 // analyticsProviders are the services a page can count its readers with, with what each calls the site
 // and what its address is.
 const analyticsProviders: { value: string; name: string; site: string; sitePlaceholder: string; url?: string; urlPlaceholder?: string }[] = [
-  { value: 'plausible', name: 'Plausible', site: msg('Domain'), sitePlaceholder: 'status.example.com', url: msg('Script address (empty: plausible.io)'), urlPlaceholder: 'https://plausible.io/js/script.js' },
+  { value: 'plausible', name: 'Plausible', site: msg('Domain'), sitePlaceholder: 'status.example.com', url: msg('Script address'), urlPlaceholder: 'https://plausible.io/js/script.js' },
   { value: 'umami', name: 'Umami', site: msg('Website ID'), sitePlaceholder: '94db1cb1-74f4-4a40-ad6c-962362670409', url: msg('Script address'), urlPlaceholder: 'https://umami.example.com/script.js' },
   { value: 'matomo', name: 'Matomo', site: msg('Site ID'), sitePlaceholder: '1', url: msg('Matomo address'), urlPlaceholder: 'https://matomo.example.com/' },
   { value: 'google', name: 'Google Analytics', site: msg('Measurement ID'), sitePlaceholder: 'G-XXXXXXXXXX' },
@@ -63,33 +80,37 @@ const styleWords: Record<string, string> = { info: msg('Information'), warning: 
 function plain(t: Text | undefined): string {
   if (!t) return ''
   if (typeof t === 'string') return t
-  return t[''] ?? t.en ?? Object.values(t)[0] ?? ''
+  return t[''] || t.en || Object.values(t).find(Boolean) || ''
 }
 
-export function StatusPagesPage() {
+export function StatusPagesPage({ selected }: { selected?: string }) {
   const { t } = useI18n()
   const canWrite = useCan('config:write')
   const list = useResource<PageList>('/config/status_pages')
-  const [adding, setAdding] = useState(false)
+  const [adding, toggleAdding, closeAdding] = useOpen()
+  const page = list.data?.status_pages?.find(p => p.name === selected)
+  const open = (name: string) => navigate(href('/status-pages/' + encodeURIComponent(name)) + location.search)
+  const close = () => navigate(href('/status-pages') + location.search)
   const columns: Column<Page>[] = [
     {
       key: 'name', header: t('Page'), primary: true, value: p => p.name + ' ' + plain(p.title),
-      render: p => <span className="mon-alert-title"><strong>{plain(p.title)}</strong><small className="muted-text">{p.host || '/status/' + p.name}</small></span>,
+      render: p => <RowName mark={<Mark icon="globe" size="sm" quiet />} name={plain(p.title)} sub={p.host || location.host + publicPath(p.name)} />,
     },
-    { key: 'components', header: t('Components'), value: p => p.components.length },
+    { key: 'state', header: t('State'), width: '130px', keep: true, sortable: false, searchable: false, render: p => <PageState name={p.name} /> },
+    { key: 'components', header: t('Components'), width: '220px', phone: false, value: p => p.components.length, searchable: false, render: p => <PageComponents name={p.name} /> },
     {
-      key: 'open', header: '', sortable: false, searchable: false, align: 'end', width: '120px',
-      render: p => <a className="button btn-sm" href={'/status/' + encodeURIComponent(p.name)} target="_blank" rel="noopener noreferrer"><Icon name="external-link" size="xs" /><span>{t('Open')}</span></a>,
+      key: 'open', header: '', sortable: false, searchable: false, align: 'end', width: '60px', phone: false,
+      render: p => <a className="icon-button" href={publicPath(p.name)} target="_blank" rel="noopener noreferrer" aria-label={t('Open page')} title={t('Open page')}><Icon name="external-link" size="xs" /></a>,
     },
   ]
   const add = canWrite && (
-    <button type="button" className="button primary" onClick={() => setAdding(true)}>
+    <button type="button" className="button primary" aria-expanded={!!adding} onClick={() => toggleAdding()}>
       <Icon name="plus" size="xs" /><span>{t('Add status page')}</span>
     </button>
   )
   return (
     <div className="page-stack">
-      <PageHeader title={t('Status pages')} subtitle={t('Public pages that show what the probes agree on, with incidents and maintenance.')} actions={add} />
+      <PageHeader title={t('Status pages')} actions={add} />
       <DataTable
         label={t('Status pages')}
         rows={list.data ? list.data.status_pages ?? [] : undefined}
@@ -97,15 +118,48 @@ export function StatusPagesPage() {
         error={list.error && errorText(list.error)}
         columns={columns}
         rowKey={p => p.name}
-        onRowClick={p => navigate(href('/status-pages/' + encodeURIComponent(p.name)))}
-        empty={<EmptyState icon="globe" title={t('No status pages yet')} action={add}>{t('A status page tells visitors whether your services work, from every location you probe.')}</EmptyState>}
+        onRowClick={p => open(p.name)}
+        activeKey={selected}
+        empty={<EmptyState icon="globe" title={t('No status pages')} action={add} />}
       />
-      {adding && <NewPage version={list.data?.version ?? 0} onClose={() => setAdding(false)} />}
+      {selected && (page && list.data
+        ? <StatusPage key={selected} page={page} version={list.data.version} onClose={close} onSaved={list.reload} />
+        : (
+          <ObjectPage title={selected} onClose={close}>
+            {list.loading ? <SkeletonRows rows={10} /> : <EmptyState icon="search" title={list.error ? errorText(list.error) : t('No status page {name}', { name: selected })} />}
+          </ObjectPage>
+        ))}
+      {adding && <NewPage version={list.data?.version ?? 0} onClose={closeAdding} onSaved={async name => { closeAdding(); await list.reload(); open(name) }} />}
     </div>
   )
 }
 
-function NewPage({ version, onClose }: { version: number; onClose: () => void }) {
+function usePublic(name: string) {
+  return useResource<Public>(publicPath(name), { interval: 60_000 }).data
+}
+
+function PageState({ name }: { name: string }) {
+  const read = usePublic(name)
+  return read && <StatusPill status={stateOf(read.status)} />
+}
+
+// PageComponents counts a page's components that are up, each a square in the colour of its state.
+function PageComponents({ name }: { name: string }) {
+  const { t } = useI18n()
+  const read = usePublic(name)
+  if (!read) return null
+  return (
+    <span className="sp-states">
+      {read.components.slice(0, 12).map(c => {
+        const words = c.title + ' · ' + t(statusWord(stateOf(c.status)))
+        return <i key={c.name} data-tone={statusTone(stateOf(c.status))} role="img" aria-label={words} title={words} />
+      })}
+      <span>{t('{up} of {total} up', { up: read.components.filter(c => c.status === 'operational').length, total: read.components.length })}</span>
+    </span>
+  )
+}
+
+function NewPage({ version, onClose, onSaved }: { version: number; onClose: () => void; onSaved: (name: string) => Promise<void> }) {
   const { t, language } = useI18n()
   const monitors = useResource<MonitorList>('/monitors')
   const [name, setName] = useState('')
@@ -123,7 +177,7 @@ function NewPage({ version, onClose }: { version: number; onClose: () => void })
       // a page made in Chinese is in Chinese; its languages can be changed in the editor
       await api.put('/config/status_pages/' + encodeURIComponent(name.trim()), { title: title.trim(), components, languages: language === 'zh' ? ['zh'] : undefined }, { query: { if_version: version } })
       toast(t('Status page {name} added', { name: title }))
-      navigate(href('/status-pages/' + encodeURIComponent(name.trim())))
+      await onSaved(name.trim())
     } catch (err) {
       setProblem(errorText(err))
     } finally {
@@ -131,14 +185,14 @@ function NewPage({ version, onClose }: { version: number; onClose: () => void })
     }
   }
   return (
-    <Modal open title={t('Add status page')} onClose={onClose} footer={(
+    <Dialog title={t('Add status page')} onClose={onClose} footer={(
       <>
-        <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+        <button type="button" className="button" onClick={() => shut(onClose)} disabled={busy}>{t('Cancel')}</button>
         <button type="submit" form="new-page-form" className="button primary" disabled={busy || !name.trim() || !title.trim() || !picked.length}>{t('Add status page')}</button>
       </>
     )}>
       <form id="new-page-form" className="ws-form" onSubmit={save}>
-        <Field label={t('Address name')} htmlFor="sp-name" help={t('Lower-case; the page is at /status/<name>.')}>
+        <Field label={t('Address name')} htmlFor="sp-name" help={t('Lower-case, for the address /status/<name>.')}>
           <input id="sp-name" required value={name} spellCheck={false} onChange={e => setName(e.target.value.toLowerCase())} />
         </Field>
         <Field label={t('Title')} htmlFor="sp-title"><input id="sp-title" required value={title} placeholder="Example Status" onChange={e => setTitle(e.target.value)} /></Field>
@@ -151,40 +205,41 @@ function NewPage({ version, onClose }: { version: number; onClose: () => void })
         </Field>
         {problem && <p className="operation-error" role="alert">{problem}</p>}
       </form>
-    </Modal>
+    </Dialog>
   )
 }
 
-export function StatusPageEditor({ name }: { name: string }) {
-  const { t } = useI18n()
-  const list = useResource<PageList>('/config/status_pages')
-  const page = list.data?.status_pages?.find(p => p.name === name)
-  if (list.loading) return <SkeletonRows rows={10} />
-  if (list.data && !page) {
-    return (
-      <div className="page-stack">
-        <PageHeader title={t('Status pages')} />
-        <EmptyState icon="search" title={t('There is no status page {name}.', { name })} />
-      </div>
-    )
+// pageLabels name a page's fields where someone else changed them.
+function pageLabels(t: (s: string) => string): Labels<Page> {
+  const titles = (list?: { title: Text }[]) => (list ?? []).map(x => plain(x.title)).join(t(', '))
+  const file = ['default', 'brand', 'alerts', 'notes', 'links', 'menu'].map(k => [k, t('Settings')]) // which only the page's file has
+  return {
+    ...Object.fromEntries(file) as Pick<Labels<Page>, 'default' | 'brand' | 'alerts' | 'notes' | 'links' | 'menu'>, name: t('Address name'), title: [t('Title'), plain], description: [t('Description'), plain], components: [t('Components'), titles], groups: [t('Component groups'), titles],
+    host: t('Custom domain'), languages: t('Languages'), logo: t('Logo address'), refresh_seconds: t('Refresh every (seconds)'), analytics: [t('Analytics'), a => a?.provider ?? ''],
+    show_cert_expiry: t('Show certificate expiry'), noindex: t('Hide from search engines'), css: t('Custom CSS'), pinned: [t('Announcement'), x => plain(x?.title)], footer: [t('Footer'), plain],
   }
-  if (!page || !list.data) return <p className="operation-error">{list.error && errorText(list.error)}</p>
-  return <Editor key={list.data.version} page={page} version={list.data.version} onSaved={() => void list.reload()} />
 }
 
-function Editor({ page, version, onSaved }: { page: Page; version: number; onSaved: () => void }) {
-  const { t } = useI18n()
+// StatusPage is one page's own page. What is edited on its tabs is one draft, published together.
+function StatusPage({ page, version, onClose, onSaved }: { page: Page; version: number; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { t, format } = useI18n()
   const canWrite = useCan('config:write')
   const monitors = useResource<MonitorList>('/monitors')
   const names = useMemo(() => new Map((monitors.data?.monitors ?? []).map(m => [m.id, m.name])), [monitors.data])
-  const [p, setP] = useState<Page>(page)
+  const draft = useDraft(page, version)
+  const { value: p, set: setP, changed } = draft
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [picking, setPicking] = useState<number | null>(null)
-  const [badges, setBadges] = useState<{ monitor: string; title: string } | null>(null)
+  const [badges, toggleBadges, closeBadges] = useOpen<{ monitor: string; title: string }>()
   const [confirm, confirmDialog] = useConfirm()
-  const changed = JSON.stringify(p) !== JSON.stringify(page)
-  const set = <K extends keyof Page>(k: K, v: Page[K]) => setP(x => ({ ...x, [k]: v }))
+  const live = usePublic(page.name)
+  const states = new Map((live?.components ?? []).map(c => [c.name, c]))
+  // What a button changes, an order or a monitor added, is not saved either: the page hears of it as typing.
+  const form = useRef<HTMLFormElement>(null)
+  const unsaved = () => form.current?.dispatchEvent(new Event('input', { bubbles: true }))
+  useEffect(() => { if (changed) unsaved() }, [p]) // eslint-disable-line react-hooks/exhaustive-deps
+  const set = <K extends keyof Page>(k: K, v: Page[K]) => setP({ [k]: v })
 
   // Groups as the editor shows them: those the page has, then the components no group holds.
   const grouped = new Set((p.groups ?? []).flatMap(g => g.components))
@@ -235,11 +290,12 @@ function Editor({ page, version, onSaved }: { page: Page; version: number; onSav
     setBusy(true)
     setProblem('')
     try {
-      await api.put('/config/status_pages/' + encodeURIComponent(p.name), p, { query: { if_version: version } })
+      await draft.save((_, version) => api.put('/config/status_pages/' + encodeURIComponent(p.name), p, { query: { if_version: version } }))
       toast(t('Status page published'))
-      onSaved()
+      await Promise.all([onSaved(), refresh(publicPath(p.name))])
     } catch (err) {
-      setProblem(err instanceof ApiError && err.code === 'config.conflict' ? t('Someone changed the configuration meanwhile. Reload the page and make your change again.') : errorText(err))
+      unsaved()
+      setProblem(errorText(err))
     } finally {
       setBusy(false)
     }
@@ -247,137 +303,215 @@ function Editor({ page, version, onSaved }: { page: Page; version: number; onSav
 
   const remove = () => confirm({
     title: t('Remove the status page {name}?', { name: plain(p.title) }),
-    consequence: t('Its address stops answering. The change is kept in the configuration history and can be reverted.'),
+    consequence: t('Its address stops answering, and the change can be reverted from the history.'),
     confirmLabel: t('Remove page'),
     run: async () => {
       await api.del('/config/status_pages/' + encodeURIComponent(p.name), { query: { if_version: version } })
       toast(t('Status page removed'))
-      navigate(href('/status-pages'))
+      onClose()
+      await onSaved()
     },
   })
 
-  return (
-    <form className="page-stack sp-editor" onSubmit={save}>
-      <PageHeader
-        title={plain(p.title) || p.name}
-        subtitle={t('Edit the page in place; visitors see the change once you publish it.')}
-        actions={(
-          <>
-            <a className="button" href={'/status/' + encodeURIComponent(p.name)} target="_blank" rel="noopener noreferrer"><Icon name="external-link" size="xs" /><span>{t('Open page')}</span></a>
-            {canWrite && <button type="submit" className="button primary" disabled={busy || !changed}>{t('Publish')}</button>}
-          </>
-        )}
-        menu={canWrite ? [{ label: t('Remove page'), icon: 'trash', danger: true, onSelect: remove }] : undefined}
-      />
-      {problem && <p className="operation-error" role="alert">{problem}</p>}
-      <fieldset disabled={!canWrite} className="mon-fieldset sp-canvas">
-        <header className="sp-hero">
-          <Inline label={t('Logo address')}>
-            <input value={p.logo ?? ''} placeholder="https://example.com/logo.svg" onChange={e => set('logo', e.target.value || undefined)} />
-          </Inline>
-          {p.logo && <img className="sp-logo" src={p.logo} alt="" height={40} referrerPolicy="no-referrer" />}
-          <TextInput className="sp-title" label={t('Title')} value={p.title} onChange={v => set('title', v ?? '')} />
-          <TextInput label={t('Description')} multiline value={p.description} onChange={v => set('description', v)} />
-        </header>
+  const editable = (children: ReactNode) => (
+    <form id="status-page-form" className="plain" ref={form} onSubmit={save}>
+      <fieldset disabled={!canWrite} className="mon-fieldset">{children}</fieldset>
+      <FormProblem draft={draft} labels={pageLabels(t)} error={problem} />
+    </form>
+  )
 
-        <section className="sp-pinned" data-tone={p.pinned?.style ?? 'info'}>
-          {p.pinned
-            ? (
-              <>
-                <div className="sp-row">
-                  <TextInput label={t('Announcement')} value={p.pinned.title} onChange={v => set('pinned', { ...p.pinned!, title: v ?? '' })} />
-                  <select aria-label={t('Style')} value={p.pinned.style ?? 'info'} onChange={e => set('pinned', { ...p.pinned!, style: e.target.value })}>
-                    {styles.map(s => <option key={s} value={s}>{t(styleWords[s])}</option>)}
-                  </select>
-                  <button type="button" className="icon-button" aria-label={t('Remove the announcement')} onClick={() => set('pinned', undefined)}><Icon name="x" size="xs" /></button>
-                </div>
-                <TextInput label={t('Details')} multiline value={p.pinned.body} onChange={v => set('pinned', { ...p.pinned!, body: v })} />
-              </>
-            )
-            : <button type="button" className="button btn-sm" onClick={() => set('pinned', { title: '', style: 'info' })}><Icon name="plus" size="xs" /><span>{t('Pin an announcement')}</span></button>}
-        </section>
-
+  const content = () => editable(
+    <div className="mon-split">
+      <div>
+        <Card>
+          <div className="sp-head">
+            {p.logo && <img className="sp-logo" src={p.logo} alt="" height={40} referrerPolicy="no-referrer" />}
+            <TextInput className="sp-title" label={t('Title')} value={p.title} onChange={v => set('title', v ?? '')} />
+            <TextInput label={t('Description')} multiline value={p.description} onChange={v => set('description', v)} />
+          </div>
+        </Card>
         {groups.map((g, gi) => (
-          <section key={gi} className="sp-group">
+          <Card key={gi}>
             <div className="sp-row">
-              <TextInput label={t('Group title')} value={g.title} placeholder={t('Without a group')}
-                onChange={v => commitGroups(groups.map((x, i) => (i === gi ? { ...x, title: v ?? '' } : x)))} />
+                <TextInput className="sp-group-title" label={t('Group title')} value={g.title} placeholder={t('Without a group')}
+                  onChange={v => commitGroups(groups.map((x, i) => (i === gi ? { ...x, title: v ?? '' } : x)))} />
+                {canWrite && <button type="button" className="button btn-sm" onClick={() => setPicking(gi)}><Icon name="plus" size="xs" /><span>{t('Add monitors')}</span></button>}
             </div>
-            <ul className="sp-components">
-              {g.components.map((cn, ci) => {
-                const c = component(cn)
-                if (!c) return null
-                return (
-                  <li key={cn} className="sp-component">
-                    <TextInput label={t('Component title')} value={c.title} onChange={v => updateComponent(cn, { title: v ?? '' })} />
-                    <small className="muted-text">{(c.services ?? []).map(s => names.get(s) ?? s).join(', ') || t('No monitor')}</small>
-                    <span className="sp-component-actions">
-                      <button type="button" className="icon-button" aria-label={t('Move up')} disabled={ci === 0} onClick={() => move(gi, ci, -1)}><Icon name="arrow-up" size="xs" /></button>
-                      <button type="button" className="icon-button" aria-label={t('Move down')} disabled={ci === g.components.length - 1} onClick={() => move(gi, ci, 1)}><Icon name="arrow-down" size="xs" /></button>
-                      <Menu label={t('Actions for {name}', { name: plain(c.title) })} items={[
-                        ...(c.services?.length === 1 && !changed ? [{ label: t('Badges'), icon: 'copy', onSelect: () => setBadges({ monitor: c.services![0], title: plain(c.title) }) }] : []),
-                        { label: t('Remove from the page'), icon: 'trash', danger: true, onSelect: () => removeComponent(cn) },
-                      ]} />
-                    </span>
-                  </li>
-                )
-              })}
-            </ul>
-            <button type="button" className="button btn-sm" onClick={() => setPicking(gi)}><Icon name="plus" size="xs" /><span>{t('Add monitors')}</span></button>
-          </section>
+              <ul className="sp-components">
+                {g.components.map((cn, ci) => {
+                  const c = component(cn)
+                  if (!c) return null
+                  const monitored = (c.services ?? []).map(s => names.get(s) ?? s).join(t(', ')) || t('No monitor')
+                  const now = states.get(cn)
+                  return (
+                    <li key={cn} className="sp-component">
+                      <TextInput label={t('Component title')} value={c.title} onChange={v => updateComponent(cn, { title: v ?? '' })} />
+                      <span className="sp-now">
+                        <small className="muted-text">{monitored !== plain(c.title) && monitored}</small>
+                        <span>{now?.availability !== undefined && format.percent(now.availability / 100, now.availability >= 99.99 ? 0 : 2)}</span>
+                        {now && <StatusPill status={stateOf(now.status)} />}
+                      </span>
+                      {canWrite && (
+                        <span className="sp-component-actions">
+                          <button type="button" className="icon-button" aria-label={t('Move up')} title={t('Move up')} disabled={ci === 0} onClick={() => move(gi, ci, -1)}><Icon name="arrow-up" size="xs" /></button>
+                          <button type="button" className="icon-button" aria-label={t('Move down')} title={t('Move down')} disabled={ci === g.components.length - 1} onClick={() => move(gi, ci, 1)}><Icon name="arrow-down" size="xs" /></button>
+                          <Menu label={t('Actions for {name}', { name: plain(c.title) })} items={[
+                            ...(c.services?.length === 1 && !changed ? [{ label: t('Badges'), icon: 'copy', onSelect: () => toggleBadges({ monitor: c.services![0], title: plain(c.title) }) }] : []),
+                            { label: t('Remove from the page'), icon: 'trash', danger: true, onSelect: () => removeComponent(cn) },
+                          ]} />
+                        </span>
+                      )}
+                      {now && <PageHistory c={now} />}
+                    </li>
+                  )
+                })}
+              </ul>
+          </Card>
         ))}
-        <button type="button" className="button btn-sm" onClick={() => commitGroups([...groups.filter(g => plain(g.title) !== ''), { title: t('New group'), components: [] }, ...groups.filter(g => plain(g.title) === '')])}>
-          <Icon name="plus" size="xs" /><span>{t('Add a group of components')}</span>
-        </button>
+        {canWrite && (
+          <button type="button" className="button sp-add" onClick={() => commitGroups([...groups.filter(g => plain(g.title) !== ''), { title: t('New group'), components: [] }, ...groups.filter(g => plain(g.title) === '')])}>
+            <Icon name="plus" size="xs" /><span>{t('Add component group')}</span>
+          </button>
+        )}
+      </div>
+      <div>
+        {(canWrite || p.pinned) && <Card title={t('Announcement')}><Announcement value={p.pinned} onChange={v => set('pinned', v)} /></Card>}
+        {(canWrite || p.footer) && <Card title={t('Footer')}><TextInput label={t('Footer')} placeholder="© Example" multiline value={p.footer} onChange={v => set('footer', v)} /></Card>}
+      </div>
+    </div>,
+  )
 
-        <footer className="sp-foot">
-          <TextInput label={t('Footer')} multiline value={p.footer} onChange={v => set('footer', v)} />
-          <Inline label={t('Custom domain')}>
-            <input value={p.host ?? ''} placeholder="status.example.com" onChange={e => set('host', e.target.value || undefined)} />
-          </Inline>
-          <Inline label={t('Languages')}>
-            <select value={(p.languages ?? ['en']).join(',')} onChange={e => set('languages', e.target.value.split(','))}>
-              {pageLanguages.map(([v, words]) => <option key={v} value={v}>{t(words)}</option>)}
-            </select>
-          </Inline>
-          <label className="choice">
-            <input type="checkbox" checked={p.show_cert_expiry ?? false} onChange={e => set('show_cert_expiry', e.target.checked || undefined)} />
-            <span>{t('Show how many days each component\'s certificate has left')}</span>
-          </label>
-        </footer>
-
-        <section className="sp-foot sp-look" aria-label={t('In the browser')}>
-          <Inline label={t('Refresh every (seconds)')}>
-            <input type="number" min={30} max={86400} value={p.refresh_seconds ?? ''} placeholder="300"
-              onChange={e => set('refresh_seconds', e.target.value.trim() === '' ? undefined : Number(e.target.value))} />
-          </Inline>
-          <small className="muted-text">{t('An open page reads its state again this often, without reloading. Every 5 minutes when left empty.')}</small>
-          <label className="choice">
-            <input type="checkbox" checked={p.noindex ?? false} onChange={e => set('noindex', e.target.checked || undefined)} />
-            <span>{t('Hide from search engines')}</span>
-          </label>
-          <label className="sp-css">
-            <span className="sp-inline-label">{t('Custom CSS')}</span>
-            <textarea className="mono" rows={6} spellCheck={false} value={p.css ?? ''} placeholder=":root { --ol-accent: #0b7285; }"
-              onChange={e => set('css', e.target.value || undefined)} />
-          </label>
-          <small className="muted-text">{t('Restyles this page and its incidents only. It may not load anything: no url(), @import, @font-face, image-set() or backslashes, at most 16 KiB.')}</small>
+  const settings = () => editable(
+    <>
+      <Card>
+        <div className="ws-form">
+          <div className="form-row">
+            <Field label={t('Custom domain')} htmlFor="sp-host"><input id="sp-host" value={p.host ?? ''} placeholder="status.example.com" onChange={e => set('host', e.target.value || undefined)} /></Field>
+            <Field label={t('Languages')} htmlFor="sp-languages">
+              <select id="sp-languages" value={(p.languages ?? ['en']).join(',')} onChange={e => set('languages', e.target.value.split(','))}>
+                {pageLanguages.map(([v, words]) => <option key={v} value={v}>{t(words)}</option>)}
+              </select>
+            </Field>
+          </div>
+          <div className="form-row">
+            <Field label={t('Logo address')} htmlFor="sp-logo"><input id="sp-logo" value={p.logo ?? ''} placeholder="https://example.com/logo.svg" onChange={e => set('logo', e.target.value || undefined)} /></Field>
+            <Field label={t('Refresh every (seconds)')} htmlFor="sp-refresh">
+              <input id="sp-refresh" type="number" min={30} max={86400} value={p.refresh_seconds ?? ''} placeholder="300"
+                onChange={e => set('refresh_seconds', e.target.value.trim() === '' ? undefined : Number(e.target.value))} />
+            </Field>
+          </div>
           <AnalyticsFields value={p.analytics} onChange={v => set('analytics', v)} />
-        </section>
-      </fieldset>
+          <div className="mon-checks">
+            <Check label={t('Show certificate expiry')} checked={p.show_cert_expiry ?? false} onChange={v => set('show_cert_expiry', v || undefined)} />
+            <Check label={t('Hide from search engines')} checked={p.noindex ?? false} onChange={v => set('noindex', v || undefined)} />
+          </div>
+        </div>
+      </Card>
+      <Card>
+        <Field label={t('Custom CSS')} htmlFor="sp-css" help={t('No url(), @import, @font-face, image-set() or backslashes, at most 16 KiB.')}>
+          <textarea id="sp-css" className="mono" rows={10} spellCheck={false} value={p.css ?? ''} placeholder=":root { --ol-accent: #0b7285; }"
+            onChange={e => set('css', e.target.value || undefined)} />
+        </Field>
+      </Card>
+    </>,
+  )
+
+  return (
+    <ObjectPage title={plain(page.title) || page.name} onClose={onClose}
+      status={live && <StatusPill status={stateOf(live.status)} />}
+      meta={page.host || location.host + publicPath(page.name)}
+      menu={canWrite ? [{ label: t('Remove page'), icon: 'trash', danger: true, onSelect: remove }] : undefined}
+      actions={<>
+        <a className="button" href={publicPath(page.name)} target="_blank" rel="noopener noreferrer"><Icon name="external-link" size="xs" /><span>{t('Open page')}</span></a>
+        {canWrite && <button type="submit" form="status-page-form" className="button primary" disabled={busy || !changed}>{t('Publish')}</button>}
+      </>}
+      tabs={[
+        { key: 'page', label: t('Page'), render: content },
+        { key: 'settings', label: t('Settings'), render: settings },
+        { key: 'incidents', label: t('Incident history'), count: live?.incidents.length, render: () => <Incidents incidents={live?.incidents} /> },
+      ]}>
       {picking !== null && (
         <PickMonitors monitors={monitors.data} taken={p.components.map(c => c.name)} onClose={() => setPicking(null)}
           onPick={ids => { addComponents(picking, ids); setPicking(null) }} />
       )}
-      {badges && <Badges page={p.name} monitor={badges.monitor} title={badges.title} onClose={() => setBadges(null)} />}
+      {badges && <Badges page={p.name} monitor={badges.monitor} title={badges.title} onClose={closeBadges} />}
       {confirmDialog}
-    </form>
+    </ObjectPage>
+  )
+}
+
+// PageHistory is a component's last 90 days as the page draws them, a bar a day.
+function PageHistory({ c }: { c: PublicComponent }) {
+  const { t, format } = useI18n()
+  return (
+    <HeartbeatBar max={90} label={c.title + ' · ' + t('{count} days', { count: 90 })} beats={(c.history ?? []).map(d => {
+      const state = stateOf(d.status)
+      const noon = d.date + 'T12:00:00' // the same day wherever it is read
+      return {
+        status: state === 'degraded' ? 'pending' : state === 'unknown' ? 'none' : state as BeatStatus, time: noon, size: 1,
+        tip: [format.date(noon), state === 'unknown' ? t('No data') : t(statusWord(state)), d.availability !== undefined && format.percent(d.availability / 100)].filter(Boolean).join(' · '),
+      }
+    })} />
+  )
+}
+
+const updateWords: Record<string, string> = { detected: msg('Detected'), acknowledged: msg('Acknowledged'), note: msg('Note'), resolved: msg('Resolved') }
+
+// Incidents are those of the last 30 days as the page's readers have them, each unfolding what was said of it.
+function Incidents({ incidents }: { incidents?: Incident[] }) {
+  const { t, format } = useI18n()
+  const columns: Column<Incident>[] = [
+    { key: 'title', header: t('Title'), primary: true, render: x => <strong>{x.title}</strong> },
+    {
+      key: 'state', header: t('State'), width: '120px', keep: true, value: x => x.status, searchable: false,
+      render: x => <span className={'pill-status ' + (x.status === 'active' ? 'danger' : 'success')}>{x.status === 'active' ? t('In progress') : t('Resolved')}</span>,
+    },
+    { key: 'lasted', header: t('Duration'), width: '130px', searchable: false, value: lasted, render: x => format.duration(lasted(x)) },
+    { key: 'started', header: t('Started'), width: '170px', searchable: false, value: x => x.started, render: x => <time dateTime={x.started}>{format.dateTime(x.started)}</time> },
+  ]
+  return (
+    <DataTable label={t('Incident history')} search={false} rows={incidents} loading={!incidents} columns={columns} rowKey={x => x.id} defaultSort={{ key: 'started', dir: 'desc' }}
+      expand={x => (
+        <ol className="tl-events mon-episode">
+          {[...x.updates].reverse().map((u, i) => (
+            <li key={i} className="tl-event" data-kind={u.kind === 'detected' ? 'started' : u.kind}>
+              <time dateTime={u.at}>{format.dateTime(u.at)}</time>
+              <div className="tl-body"><span className="tl-kind">{t(updateWords[u.kind] ?? u.kind)}</span><span className="tl-text">{u.text}</span></div>
+            </li>
+          ))}
+        </ol>
+      )}
+      empty={<EmptyState icon="check-circle" title={t('No incidents')} />} />
+  )
+}
+
+const lasted = (x: Incident) => (x.resolved ? Date.parse(x.resolved) : Date.now()) - Date.parse(x.started)
+
+// Announcement is the words pinned over the page; without any, there is none.
+function Announcement({ value, onChange }: { value?: Pinned; onChange: (v: Pinned | undefined) => void }) {
+  const { t } = useI18n()
+  const [style, setStyle] = useState(value?.style ?? 'info')
+  const set = (patch: Partial<Pinned>) => {
+    const next: Pinned = { title: '', ...value, style, ...patch }
+    onChange([next.title, next.body].some(x => (typeof x === 'object' ? true : !!x)) ? next : undefined)
+  }
+  return (
+    <div className="sp-note" data-tone={value ? style : undefined}>
+      <div className="sp-row">
+        <TextInput label={t('Title')} value={value?.title} onChange={v => set({ title: v ?? '' })} />
+        <select aria-label={t('Style')} value={style} onChange={e => { setStyle(e.target.value); set({ style: e.target.value }) }}>
+          {styles.map(s => <option key={s} value={s}>{t(styleWords[s])}</option>)}
+        </select>
+      </div>
+      <TextInput label={t('Details')} multiline value={value?.body} onChange={v => set({ body: v })} />
+      {value && <button type="button" className="button btn-sm" onClick={() => onChange(undefined)}>{t('Remove announcement')}</button>}
+    </div>
   )
 }
 
 // pageLanguages are the languages a page can be shown in, the first its default.
 const pageLanguages: [string, string][] = [
-  ['en', msg('English')], ['zh', msg('Chinese')], ['en,zh', msg('English and Chinese')], ['zh,en', msg('Chinese and English')],
+  ['en', msg('English')], ['zh', msg('Chinese')], ['en,zh', msg('Bilingual, English first')], ['zh,en', msg('Bilingual, Chinese first')],
 ]
 
 // badgeKinds are the badges a monitor on a public page has (internal/web/monitor_badges.go).
@@ -404,9 +538,7 @@ function Badges({ page, monitor, title, onClose }: { page: string; monitor: stri
   const [colour, setColour] = useState('')
   const base = location.origin + '/status/' + encodeURIComponent(page) + '/monitors/' + encodeURIComponent(monitor) + '/badge.svg'
   return (
-    <Modal open wide title={t('Badges for {name}', { name: title })} onClose={onClose}
-      footer={<button type="button" className="button primary" onClick={onClose}>{t('Done')}</button>}>
-      <p className="muted-text">{t('For a README or a wiki. A badge says no more than the published page does.')}</p>
+    <Dialog title={t('Badges for {name}', { name: title })} wide onClose={onClose}>
       <div className="form-row sp-badge-look">
         <Field label={t('Style')} htmlFor="sp-badge-style">
           <select id="sp-badge-style" value={style} onChange={e => setStyle(e.target.value)}>
@@ -442,7 +574,7 @@ function Badges({ page, monitor, title, onClose }: { page: string; monitor: stri
           )
         })}
       </ul>
-    </Modal>
+    </Dialog>
   )
 }
 
@@ -459,18 +591,9 @@ function PickMonitors({ monitors, taken, onClose, onPick }: { monitors?: Monitor
     )}>
       <div className="mon-checks mon-checks-scroll">
         {left.map(m => <Check key={m.id} label={m.name} hint={m.id} checked={ids.includes(m.id)} onChange={v => setIDs(x => (v ? [...x, m.id] : x.filter(y => y !== m.id)))} />)}
-        {left.length === 0 && <p className="muted-text">{t('Every monitor is on the page already.')}</p>}
+        {left.length === 0 && <p className="muted-text">{t('No more monitors to add')}</p>}
       </div>
     </Modal>
-  )
-}
-
-function Inline({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="sp-inline">
-      <span className="sp-inline-label">{label}</span>
-      {children}
-    </label>
   )
 }
 
@@ -485,6 +608,16 @@ function TextInput({ label, value, onChange, multiline, placeholder, className }
 }) {
   const { t } = useI18n()
   const perLanguage = value !== undefined && typeof value === 'object' && Object.keys(value).some(k => k !== '')
+  const dropped = useRef<Record<string, string>>({}) // the other languages' words, for when they are wanted again
+  const toggle = (
+    <button type="button" className="sp-lang-toggle" aria-pressed={perLanguage} title={t('A wording per language')} aria-label={t('A wording per language')}
+      onClick={() => {
+        if (perLanguage) dropped.current = value as Record<string, string>
+        onChange(perLanguage ? plain(value) || undefined : { zh: '', ...dropped.current, en: plain(value) })
+      }}>
+      <Icon name="globe" size="xs" />
+    </button>
+  )
   const input = (v: string, set: (s: string) => void, lang?: string) => {
     const aria = lang ? label + ' (' + lang + ')' : label
     return multiline
@@ -495,16 +628,19 @@ function TextInput({ label, value, onChange, multiline, placeholder, className }
     return (
       <span className={'sp-text ' + (className ?? '')}>
         {input(plain(value), s => onChange(s || undefined))}
-        <button type="button" className="sp-lang-toggle" title={t('A wording per language')} aria-label={t('A wording per language')} onClick={() => onChange({ en: plain(value), zh: '' })}><Icon name="globe" size="xs" /></button>
+        {toggle}
       </span>
     )
   }
   const obj = value as Record<string, string>
   return (
-    <span className={'sp-text sp-text-langs ' + (className ?? '')}>
-      {['en', 'zh'].map(l => (
-        <span key={l} className="sp-lang"><small>{l}</small>{input(obj[l] ?? '', s => onChange({ ...obj, [l]: s }), l)}</span>
-      ))}
+    <span className={'sp-text ' + (className ?? '')}>
+      <span className="sp-text-langs">
+        {['en', 'zh'].map(l => (
+          <span key={l} className="sp-lang"><small>{l}</small>{input(obj[l] ?? '', s => onChange({ ...obj, [l]: s }), l)}</span>
+        ))}
+      </span>
+      {toggle}
     </span>
   )
 }
@@ -515,29 +651,26 @@ function AnalyticsFields({ value, onChange }: { value?: Analytics; onChange: (v:
   const { t } = useI18n()
   const p = analyticsProviders.find(x => x.value === value?.provider)
   return (
-    <>
-      <Inline label={t('Analytics')}>
-        <select value={value?.provider ?? ''}
+    <div className="form-row">
+      <Field label={t('Analytics')} htmlFor="sp-analytics" help={value ? t('The page loads the chosen service’s script.') : undefined}>
+        <select id="sp-analytics" value={value?.provider ?? ''}
           onChange={e => onChange(e.target.value ? { provider: e.target.value, site_id: '' } : undefined)}>
           <option value="">{t('None')}</option>
           {analyticsProviders.map(x => <option key={x.value} value={x.value}>{x.name}</option>)}
         </select>
-      </Inline>
+      </Field>
       {value && p && (
-        <>
-          <Inline label={t(p.site)}>
-            <input value={value.site_id} placeholder={p.sitePlaceholder} spellCheck={false}
-              onChange={e => onChange({ ...value, site_id: e.target.value.trim() })} />
-          </Inline>
-          {p.url && (
-            <Inline label={t(p.url)}>
-              <input type="url" value={value.url ?? ''} placeholder={p.urlPlaceholder} spellCheck={false}
-                onChange={e => onChange({ ...value, url: e.target.value.trim() || undefined })} />
-            </Inline>
-          )}
-        </>
+        <Field label={t(p.site)} htmlFor="sp-analytics-site">
+          <input id="sp-analytics-site" value={value.site_id} placeholder={p.sitePlaceholder} spellCheck={false}
+            onChange={e => onChange({ ...value, site_id: e.target.value.trim() })} />
+        </Field>
       )}
-      <small className="muted-text">{t('Counts the page\'s readers with the service you choose: the page loads its script, and its security policy lets that service in and nothing else.')}</small>
-    </>
+      {value && p?.url && (
+        <Field label={t(p.url)} htmlFor="sp-analytics-url">
+          <input id="sp-analytics-url" type="url" value={value.url ?? ''} placeholder={p.urlPlaceholder} spellCheck={false}
+            onChange={e => onChange({ ...value, url: e.target.value.trim() || undefined })} />
+        </Field>
+      )}
+    </div>
   )
 }

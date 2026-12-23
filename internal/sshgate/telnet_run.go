@@ -80,7 +80,7 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 	defer closeOnEnd()
 
 	s := g.newSession(who, m, conn+"-1")
-	s.rec.Job = x.job
+	s.rec.Job, s.recordAs = x.job, x.recordKind()
 	s.cols, s.rows = clampTermSize(runCols, runRows)
 	s.stop = func(error) { stop() }
 	s.terminate = func() { stop() }
@@ -96,8 +96,10 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 	defer out.stop()
 	show := func(b []byte) error { return s.recorded(s.output(b, false)) }
 	if err := tc.offer(); err != nil {
-		s.finish(nil, false)
-		return Transcript{}, false, fmt.Errorf("%w: %s: %v", ErrTelnetUnreachable, where(m), err) //nolint:errorlint // one wrapped error is enough
+		err = fmt.Errorf("%w: %s: %v", ErrTelnetUnreachable, where(m), err) //nolint:errorlint // one wrapped error is enough
+		t := s.finish(nil, false)
+		g.recordNotRun(who, t.SessionRecord, x.recordKind(), err)
+		return Transcript{}, false, err
 	}
 
 	var cmds []Command
@@ -133,6 +135,20 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 		return t, false, signErr
 	}
 	return t, timedOut, nil
+}
+
+// lineOutput is what the device printed after a line entered: without the device's echo of the line,
+// and, once the next prompt came (next), without its last line, that prompt.
+func lineOutput(c Command, next bool) string {
+	out := strings.TrimLeft(strings.TrimPrefix(clean(c.Output), c.Command), "\n")
+	if next {
+		if i := strings.LastIndexByte(out, '\n'); i >= 0 {
+			out = out[:i]
+		} else {
+			out = ""
+		}
+	}
+	return strings.TrimRight(out, " \t\n")
 }
 
 // telnetLine types line at the device's prompt and reads what it prints until the prompt comes back,

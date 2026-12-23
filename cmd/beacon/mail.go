@@ -9,7 +9,7 @@ import (
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
-// mailSettings are the system mailer's settings from Beacon's: Settings › Email with its password, and
+// mailSettings are the system mailer's settings from Beacon's: System settings › Email with its password, and
 // what the messages say of this Beacon.
 func mailSettings(c *config.Config) mail.Settings {
 	e := c.Email

@@ -5,8 +5,8 @@
 // left as they were are listed with the reason.
 import { useState } from 'react'
 import type { ReactNode } from 'react'
-import { api, errorText } from '../../lib/api'
-import { msg, useI18n } from '../../lib/i18n'
+import { api, ApiError, errorText } from '../../lib/api'
+import { useI18n } from '../../lib/i18n'
 import { Field, Modal, toast } from '../../ui'
 import { canEdit } from './shared'
 import type { Collection, Folder, Item } from './shared'
@@ -17,12 +17,6 @@ type BulkAnswer = { results: BulkOutcome[]; done: number; failed: number }
 
 // The most items the vault takes in one call; more go in several.
 const bulkMost = 1000
-
-// Why an item was left as it was, in the person's language where the code says it; else the vault's words.
-const refusals: Record<string, string> = {
-  'vault.denied': msg('Your permission does not allow this.'),
-  'vault.not_found': msg('It is not here any more, or no longer shared with you.'),
-}
 
 // useBulk runs an action on items and says what came of it: done (the toast's text for how many were
 // changed) when all were, else the reason for one item, or a list of those left as they were.
@@ -53,7 +47,7 @@ export function useBulk(onChanged: () => void): [(action: BulkAction, items: Ite
       toast(done(out.done))
       return true
     }
-    const why = (r: BulkOutcome) => refusals[r.code ?? ''] ? t(refusals[r.code!]) : r.error!
+    const why = (r: BulkOutcome) => errorText(new ApiError(400, r.code ?? '', r.error ?? ''))
     if (items.length === 1) {
       toast(why(refused[0]), 'danger')
       return false
@@ -66,7 +60,6 @@ export function useBulk(onChanged: () => void): [(action: BulkAction, items: Ite
   const dialog = left && (
     <Modal open title={left.length === 1 ? t('1 of {total} items was left as it was', { total }) : t('{count} of {total} items were left as they were', { count: left.length, total })}
       onClose={() => setLeft(null)} footer={<button type="button" className="button" onClick={() => setLeft(null)}>{t('Close')}</button>}>
-      <p className="muted-text">{t('The others are done. These are as they were, for the reasons given:')}</p>
       <ul className="vault-problems">
         {left.map((r, i) => <li key={i}><strong>{r.name}</strong> — {r.error}</li>)}
       </ul>
@@ -89,7 +82,7 @@ export function FolderDialog({ count, folders, onClose, onMove }: { count: numbe
             onClick={() => { setBusy(true); void onMove(folder).finally(() => setBusy(false)) }}>{t('Move')}</button>
         </>
       )}>
-      <Field label={t('Folder')} htmlFor="bulk-folder" help={t('Your own; others file shared items their way.')}>
+      <Field label={t('Folder')} htmlFor="bulk-folder">
         <select id="bulk-folder" value={folder} autoFocus onChange={e => setFolder(e.target.value)}>
           {folders.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
           <option value="">{t('No folder')}</option>
@@ -153,7 +146,7 @@ export function CollectionsDialog({ items, collections, onClose, onSave }: {
         })}
         {shown.length === 0 && <small className="muted-text">{t('No collection you may add to.')}</small>}
       </div>
-      {personal && add.length > 0 && <p className="field-help">{t('An item from your own vault added to a collection is shared from then on, with everyone in it.')}</p>}
+      {personal && add.length > 0 && <p className="field-help">{t('Your own items will be shared with everyone in the collection.')}</p>}
       {remove.length > 0 && <p className={emptied && items.length === 1 ? 'operation-error' : 'field-help'}>{t('A shared item stays in at least one collection.')}</p>}
     </Modal>
   )

@@ -185,8 +185,13 @@ func (s *Store) registerMachine(m Machine, previous *Machine, via string, record
 		if err := s.startMachineHistory(tx, &m, "registered", via); err != nil {
 			return err
 		}
-		if err := dropMachineLogins(tx, m.Name, nil); err != nil { // a device registered again keeps no login
+		if _, err := dropMachineLogins(tx, m.Name, nil); err != nil { // a device registered again keeps no login
 			return err
+		}
+		if !sameMachine(old, m) { // nor does what Beacon reached through the machine that had the name
+			if err := s.dropLoginsThrough(tx, raw, m, err == nil, via); err != nil {
+				return err
+			}
 		}
 		if record != nil {
 			return s.appendRecords(raw, record(old, m))
@@ -341,16 +346,22 @@ func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, r
 		if err := writeMachine(tx, after); err != nil {
 			return err
 		}
-		if err := dropMachineLogins(tx, name, keptAccounts(after)); err != nil { // an account gone takes its login with it
+		keep := keptAccounts(after)
+		if after.Gateway != before.Gateway { // another machine would see the login typed
+			keep = nil
+		}
+		gone, err := dropMachineLogins(tx, name, keep) // an account gone takes its login with it
+		if err != nil {
 			return err
 		}
-		event := machineMetadataAudit(before, after, rev)
+		event := machineMetadataAudit(before, after, rev, gone)
 		return s.audit.AppendTx(raw, &event)
 	})
 	return before, after, err
 }
 
-func machineMetadataAudit(before, after Machine, rev MachineRevision) events.Event {
+// machineMetadataAudit is the entry of a machine's change, with which gone logins Beacon kept for it went.
+func machineMetadataAudit(before, after Machine, rev MachineRevision, gone int) events.Event {
 	event := events.Event{Time: rev.At, Actor: rev.Actor, Via: rev.Via, Action: "machine_update", Object: after.Name}
 	if rev.Restored > 0 {
 		event.Action = "machine_restore"
@@ -375,6 +386,9 @@ func machineMetadataAudit(before, after Machine, rev MachineRevision) events.Eve
 		}
 		if before.Gateway != after.Gateway {
 			event.Detail += "; gateway " + gatewayText(before.Gateway) + " -> " + gatewayText(after.Gateway)
+			if gone > 0 {
+				event.Detail += "; kept logins forgotten (the route changed)"
+			}
 		}
 	}
 	return event

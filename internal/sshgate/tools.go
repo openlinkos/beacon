@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -50,14 +51,30 @@ func (f writerFunc) Write(p []byte) (int, error) {
 
 // run is one call of a tool on a machine: what the record calls it (Kind, Label: the command itself, or
 // "read /etc/hosts" for a file tool), the command, its stdin, how long it may run, and optionally where
-// its output goes as it comes (a job's) and the job it is for.
+// its output goes as it comes (a job's), the job it is for, and whether it is one Beacon runs for one of
+// its own pages rather than because someone gave it.
 type run struct {
 	kind, label, command string
 	stdin                []byte
 	timeout              time.Duration
 	tap                  func(p []byte, stderr bool)
 	job                  string
+	beacon               bool
 	started              func(session string)
+}
+
+// recordKind is the kind of the command record a run has: job for a job's, beacon for Beacon's own, exec
+// for any other command, none for a file tool.
+func (x run) recordKind() string {
+	switch {
+	case x.kind != "exec":
+		return ""
+	case x.job != "":
+		return "job"
+	case x.beacon:
+		return store.KindBeacon
+	}
+	return "exec"
 }
 
 // execute runs a tool's command on the machine (its User the account to sign in as) as one recorded
@@ -96,7 +113,7 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 		return Transcript{}, false, fmt.Errorf("%w: %v", ErrUnreachable, err) //nolint:errorlint // one wrapped error is enough
 	}
 	s := g.newSession(who, m, conn+"-1")
-	s.rec.Job = x.job
+	s.rec.Job, s.recordAs = x.job, x.recordKind()
 	s.stop = func(error) { stop() }
 	s.terminate = func() { stop() }
 	if err := s.start(x.kind, x.label); err != nil {
@@ -120,14 +137,26 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 	}
 	if ctx.Err() != nil { // closed before it could start: nothing runs
 		_ = sess.Close()
-		s.finish(nil, false)
+		why := ctx.Err()
 		if ended.Load() {
-			return Transcript{}, false, g.endedError(who, m)
+			why = g.endedError(who, m)
 		}
-		return Transcript{}, false, ctx.Err()
+		t := s.finish(nil, false)
+		if kind := x.recordKind(); kind != "" {
+			g.recordNotRun(who, t.SessionRecord, kind, why)
+		}
+		return Transcript{}, false, why
 	}
 	done := make(chan error, 1)
-	go func() { done <- sess.Run(x.command) }()
+	go func() {
+		err := sess.Start(x.command)
+		if err == nil {
+			if err = sess.Wait(); errors.Is(err, io.EOF) { // it ended well, before all of its standard input was sent
+				err = nil
+			}
+		}
+		done <- err
+	}()
 	timedOut := false
 	select {
 	case err = <-done:
@@ -242,6 +271,7 @@ func (g *Gate) Run(ctx context.Context, who Actor, machine string, in RunInput) 
 
 // runCommand admits, runs and records a command: the work Run and the jobs share. x carries a job's tap, its ID and its record kind.
 func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in RunInput, x run) (Transcript, bool, error) {
+	defer g.working()()
 	if strings.TrimSpace(in.Command) == "" {
 		return Transcript{}, false, fmt.Errorf("%w: command is empty", ErrBadInput)
 	}
@@ -251,10 +281,6 @@ func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in Run
 	}
 	if m.Telnet() && (in.Cwd != "" || in.Stdin != "") {
 		return Transcript{}, false, fmt.Errorf("%w: %s is a Telnet device: each line of the command is typed at its prompt, with no working directory (cwd) and no standard input (stdin)", ErrBadInput, m.Name)
-	}
-	kind := "exec"
-	if x.job != "" {
-		kind = "job"
 	}
 	timeout := defaultTimeout
 	if in.Timeout > 0 {
@@ -269,11 +295,19 @@ func (g *Gate) runCommand(ctx context.Context, who Actor, machine string, in Run
 		stdin = []byte(in.Stdin)
 	}
 	x.kind, x.label, x.command, x.stdin, x.timeout = "exec", in.Command, cmd, stdin, timeout
+	kind := x.recordKind()
 	if m.Telnet() { // each line typed is a command of its own on the record, where it starts in the recording
 		x.command = in.Command
 		t, timedOut, err := g.telnetRun(ctx, who, m, x)
 		for _, c := range t.Commands {
 			g.recordCommand(who, t.SessionRecord, kind, c.Command, c.Offset, nil, c.Ms)
+		}
+		if t.ID != "" && len(t.Commands) == 0 { // Beacon could not sign in, or was stopped first: no line was typed
+			why := err
+			if why == nil {
+				why = errors.New("no prompt before the timeout")
+			}
+			g.recordNotRun(who, t.SessionRecord, kind, why)
 		}
 		return t, timedOut, err
 	}
@@ -330,6 +364,7 @@ type FileView struct {
 // ReadFile reads lines of a text file, from line offset (1 is the first), at most limit (default 2000).
 // Lines longer than 2000 characters are cut.
 func (g *Gate) ReadFile(ctx context.Context, who Actor, machine, path string, offset, limit int) (FileView, error) {
+	defer g.working()()
 	m, err := g.admit(who, machine, "")
 	if err != nil {
 		return FileView{}, err
@@ -445,6 +480,7 @@ func (g *Gate) beforeWrite(t Transcript) fileChange {
 // WriteFile writes content to a file, making its directory if needed. An existing file keeps its owner
 // and mode. Its transfer keeps what the file was and became (filechange.go).
 func (g *Gate) WriteFile(ctx context.Context, who Actor, machine, path, content string) (Written, error) {
+	defer g.working()()
 	m, err := g.admit(who, machine, "")
 	if err != nil {
 		return Written{}, err
@@ -487,6 +523,7 @@ type EditInput struct {
 // EditFile edits a text file by exact replacement, as an agent's own edit tool does. It fails rather
 // than overwrite a file that changed after it was read.
 func (g *Gate) EditFile(ctx context.Context, who Actor, machine string, in EditInput) (Written, error) {
+	defer g.working()()
 	m, err := g.admit(who, machine, "")
 	if err != nil {
 		return Written{}, err

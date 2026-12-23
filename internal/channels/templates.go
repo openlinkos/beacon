@@ -12,6 +12,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/i18n"
 )
 
@@ -30,12 +31,12 @@ var Placeholders = []string{"monitor", "status", "reason", "locations", "url", "
 // TemplateData is what a template is executed with.
 type TemplateData struct {
 	Monitor   string // the monitor's name, or the alert's title when it has no monitor
-	Status    string // Firing, Resolved, Still firing or Test, in the channels' language
-	Event     string // firing, resolved, reminder or test
+	Status    string // Firing, Severity raised, Alert added, Still firing, Resolved or Test, in the channels' language
+	Event     string // firing, severity_raised, alert_added, silence_ended, ack_ended, reminder, resolved or test
 	Reason    string // why it fails, such as http_status
 	Locations string // the probe locations failing it, comma-separated
 	URL       string // the incident's page
-	Time      string // when it fired, recovered or was reminded of, such as 2026-12-02 15:04 UTC
+	Time      string // when it fired or recovered, or when this is said, such as 2026-12-02 15:04 UTC
 	Severity  string // Critical, Warning or Info, in the channels' language
 	Title     string // Beacon's own title, such as [Firing] Shop is down
 }
@@ -260,8 +261,12 @@ func statusWord(l i18n.Lang, event string) string {
 	switch event {
 	case "resolved":
 		return i18n.T(l, "Resolved")
-	case "reminder":
+	case bridge.EventReminder, bridge.EventSilenceEnded, bridge.EventAckEnded:
 		return i18n.T(l, "Still firing")
+	case bridge.EventSeverityRaised:
+		return i18n.T(l, "Severity raised")
+	case bridge.EventAlertAdded:
+		return i18n.T(l, "Alert added")
 	case "test":
 		return i18n.T(l, "Test")
 	}

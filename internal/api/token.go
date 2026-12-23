@@ -21,7 +21,7 @@ func init() {
 }
 
 func (s *Server) registerToken(mux *http.ServeMux) {
-	// GET /api/v1/token is the caller's own credential (whoami), which the released on-call harness's
+	// GET /api/v1/token is the caller's own credential (whoami), which the released beacon-oncall's
 	// drill check reads; it gives way to GET /api/v1/me.
 	mux.Handle("GET /api/v1/token", s.withPrincipal("", s.whoami))
 	mux.Handle("GET /api/v1/tokens", s.with("", s.listTokens))
@@ -34,6 +34,10 @@ func (s *Server) registerToken(mux *http.ServeMux) {
 // role allows, so that it knows whom to ask.
 func ScopeProblem(p store.Principal, scope string) string {
 	want := strings.ReplaceAll(scope, "|", " or ")
+	if p.Person() && (strings.Contains(scope, "machines:ssh") || strings.Contains(scope, "kubernetes:access")) {
+		// a person whom no access rule lets in holds neither, whatever the role (store's narrowed scopes)
+		return p.User + "'s role and access rules do not give the " + want + " scope; an owner can change them in the console, under People or Access rules"
+	}
 	if p.Person() {
 		return p.User + "'s role does not give the " + want + " scope; an owner can change it on the console's People page"
 	}

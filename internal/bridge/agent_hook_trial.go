@@ -20,11 +20,11 @@ import (
 // that its address and its secret work before an outage depends on them.
 
 // ErrNoHook is a hook that is not in the settings in force.
-var ErrNoHook = errors.New("no agent hook with this name in the settings")
+var ErrNoHook = errors.New("no healing rule with this id in the settings")
 
 // hintTest is a test payload's hint.
 const hintTest = "This is a test call from Beacon's settings, to check this hook's address and signature. There is no alert: " +
-	"answer with a 2xx status and do not wake an agent."
+	"answer with a 2xx status and do not start an agent."
 
 // HookTest is how a test call of a hook went. Status is the receiver's HTTP status (0 without an
 // answer); Error says why it failed, without an address or a secret.
@@ -38,16 +38,19 @@ type HookTest struct {
 	DurationMS int64  `json:"duration_ms"`
 }
 
-// TestHook calls the hook name once, at once, and says how it went. A webhook gets a signed payload
+// TestHook calls the hook with this ID once, at once, and says how it went. A webhook gets a signed payload
 // whose event is test, about no alert, which a receiver answers without waking anyone (beacon-oncall
 // answers 200 and runs nothing). A GitHub hook's token is checked by reading its workflow, which starts
 // no run. The call is not retried, and the audit log records it.
-func (b *Bridge) TestHook(ctx context.Context, who Actor, name string) (HookTest, error) {
-	h, ok := b.hook(name)
+func (b *Bridge) TestHook(ctx context.Context, who Actor, id string) (HookTest, error) {
+	h, ok := b.ruleCalled(id)
 	if !ok {
-		return HookTest{}, fmt.Errorf("%w: %s", ErrNoHook, name)
+		return HookTest{}, fmt.Errorf("%w: %s", ErrNoHook, id)
 	}
-	out := HookTest{Hook: h.Name, Kind: h.Kind}
+	if h.Kind == config.RuleJob {
+		return HookTest{}, fmt.Errorf("%w: %s runs a saved job; run the job from the machines or from an alert", ErrBadInput, id)
+	}
+	out := HookTest{Hook: h.Key(), Kind: h.Kind}
 	start := time.Now()
 	var err error
 	if h.Kind == "github" {
@@ -69,7 +72,7 @@ func (b *Bridge) TestHook(ctx context.Context, who Actor, name string) (HookTest
 // testBody is a webhook's test payload: shaped as a firing one, about no alert.
 func (b *Bridge) testBody(h config.Agent, delivery string) []byte {
 	now := b.now()
-	p := HookPayload{Delivery: delivery, Event: "test", At: now, Hook: h.Name,
+	p := HookPayload{Delivery: delivery, Event: "test", At: now, Hook: h.Key(),
 		Alert: AlertBrief{ID: "test", Status: "test", Severity: "info", Title: "Test from Beacon", Labels: map[string]string{}, StartsAt: now},
 		Links: AlertLinks{MCP: b.apiURL("/mcp")}, Hint: hintTest, Untrusted: untrusted()}
 	body, _ := json.Marshal(p)

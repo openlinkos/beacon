@@ -10,11 +10,12 @@ import (
 // cleaned as for agents. Only critical and warning groups that name services are incidents; which of
 // them a page shows, and which of their notes, the page decides.
 
-// Incidents lists the alert groups that may be incidents on a status page, the newest first.
+// Incidents lists the alert groups that may be incidents on a status page, the newest first. One that
+// fires under a silence and that people were not told of is none.
 func (b *Bridge) Incidents() []store.Incident {
 	var out []store.Incident
 	for _, g := range b.d.Store.Groups() {
-		if g.Severity != "critical" && g.Severity != "warning" {
+		if g.Quiet || g.Severity != "critical" && g.Severity != "warning" {
 			continue
 		}
 		in := incidentOf(&g)

@@ -1,0 +1,75 @@
+// Self-healing in words: what a healing rule or a person had done about an alert (the alert's agents in the API, and
+// the timeline's events of the kind job), how it went and why not. A run of a saved job is told by its codes
+// (internal/bridge/healing.go), whose sentences for the chat and the shared page are in healing_words.go; a
+// callback by whether it was reached and what its agent's run reported.
+import { say } from './refusals'
+
+type T = (key: string, vars?: Record<string, string | number>) => string
+
+// HealingCall is one call of a rule for an alert, or a saved job run from the alert by hand (hook empty).
+export type HealingCall = {
+  hook: string // the rule's id
+  hook_name?: string // what it was called then, when that is not its id
+  kind: 'job' | 'webhook' | 'github'
+  event: string
+  delivery: string
+  status: string // pending, ok, failed; a job's also running, skipped, refused
+  error?: string
+  at: string
+  done?: string
+  run?: { status: string; exit_code?: number; at: string; by?: string; via?: string } // what a callback's agent reported
+  saved_job?: string
+  job_name?: string
+  machines?: string[]
+  by?: string // whose rights a job ran with
+  job?: string // the run in the execution history
+  reason?: string
+}
+
+type State = { text: string; tone: 'success' | 'danger' | 'warning' | 'info' | 'neutral' }
+
+// jobState says how a run of a saved job for an alert stands.
+export function jobState(t: T, status: string): State {
+  return ({
+    pending: { text: t('Waiting'), tone: 'neutral' }, running: { text: t('Running'), tone: 'info' }, ok: { text: t('Succeeded'), tone: 'success' },
+    failed: { text: t('Failed'), tone: 'danger' }, skipped: { text: t('Skipped'), tone: 'warning' }, refused: { text: t('Not run'), tone: 'warning' },
+  } as Record<string, State>)[status] ?? { text: status, tone: 'neutral' }
+}
+
+// callState says how a call went: a job's run, or a callback's by its agent's report, else by whether it was reached.
+export function callState(t: T, c: HealingCall): State {
+  if (c.kind === 'job') return jobState(t, c.status)
+  if (!c.run) {
+    return ({ pending: { text: t('Waiting'), tone: 'neutral' }, ok: { text: t('Reached'), tone: 'neutral' }, failed: { text: t('Not reached'), tone: 'danger' } } as Record<string, State>)[c.status]
+      ?? { text: c.status, tone: 'neutral' }
+  }
+  return ({
+    running: { text: t('Running'), tone: 'info' }, succeeded: { text: t('Succeeded'), tone: 'success' }, failed: { text: t('Failed'), tone: 'danger' },
+    timed_out: { text: t('Timed out'), tone: 'danger' }, not_started: { text: t('Not started'), tone: 'danger' },
+  } as Record<string, State>)[c.run.status] ?? { text: c.run.status, tone: 'neutral' }
+}
+
+// jobReason says why a job did not run, or what stopped it: by its code, or as the record has it.
+export function jobReason(t: T, reason?: string, text?: string): string {
+  return ({
+    'alert.no_machine': t('The alert names no machine'), 'alert.external': t('The alert came from outside'), 'machine.not_found': t('The machine is not enrolled'),
+    'machine.changed': t('The machine was added again'), 'alert.resolved': t('The alert had resolved'), 'rule.gone': t('The rule is off or gone'),
+    'job.interrupted': t('Beacon restarted'), 'job.stopped': t('Stopped'), 'job.running': t('The run before is still going'),
+    'job.limit': t('It ran 3 times within an hour'), 'schedule.not_found': t('The job is gone'), 'machine.forbidden': t('The account may not run jobs'),
+    'access.denied': t('No access to the machine'), 'ssh.paused': t('Access to machines is paused'), 'ssh.disabled': t('The bastion is off'),
+    'machine.unreachable': t('The machine cannot be reached'), 'machine.disconnected': t('The machine cannot be reached'),
+  } as Record<string, string>)[reason ?? ''] ?? (text ? say(text) : '')
+}
+
+export type JobEvent = { rule?: string; rule_name?: string; by?: string; target_name?: string; result?: string; machines?: string[]; failure_reason?: string; text?: string }
+
+// jobEventText says a run on a timeline: who or what ran which job, and how it went.
+export function jobEventText(t: T, e: JobEvent): { title: string; detail: string } {
+  const job = e.target_name ?? ''
+  const rule = e.rule_name || e.rule
+  const began = e.result !== 'skipped' && e.result !== 'refused'
+  return {
+    title: !rule ? t('{person} ran job {job}', { person: e.by ?? '', job }) : began ? t('Healing rule {rule} ran job {job}', { rule, job }) : t('Healing rule {rule} did not run', { rule }),
+    detail: [began && e.result ? jobState(t, e.result).text : '', (e.machines ?? []).join(', '), jobReason(t, e.failure_reason, e.text)].filter(Boolean).join(' · '),
+  }
+}

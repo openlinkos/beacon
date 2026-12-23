@@ -1,8 +1,9 @@
 // Tree is a hierarchy to pick from (machine groups, folders): expand and collapse, select, a count per
-// node, and a search that keeps the matches and their ancestors, highlighting what matched. It is one
+// node, and a search that keeps the matches and their ancestors, highlighting what matched. The arrow before
+// a name opens and closes what is under it; a name with nothing of its own to show (folds) does so too. It is one
 // tab stop: arrows move, Right opens, Left closes or goes to the parent, Enter or Space selects,
 // Home and End go to the ends.
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, ReactNode } from 'react'
 import { Icon } from '../icons'
 import { useT } from '../lib/i18n'
@@ -40,16 +41,28 @@ function keep(nodes: TreeNode[], q: string): TreeNode[] {
   return out
 }
 
-export function Tree({ nodes, selected, onSelect, label, searchable = true, defaultExpanded }: {
+function kept(name?: string): string[] | null {
+  try {
+    const ids: unknown = name ? JSON.parse(localStorage.getItem('beacon-tree-' + name) ?? 'null') : null
+    return Array.isArray(ids) ? ids.map(String) : null
+  } catch {
+    return null
+  }
+}
+
+export function Tree({ nodes, selected, onSelect, folds, label, searchable = true, defaultExpanded, remember }: {
   nodes: TreeNode[]
   selected?: string
   onSelect: (id: string) => void
+  folds?: (id: string) => boolean // a click on the name opens and closes it, as on its arrow
   label: string
   searchable?: boolean
   defaultExpanded?: string[] // the nodes open at first; none: the top level
+  remember?: string // the name under which the browser keeps which nodes are open
 }) {
   const t = useT()
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(defaultExpanded ?? nodes.map(n => n.id)))
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(kept(remember) ?? defaultExpanded ?? nodes.map(n => n.id)))
+  useEffect(() => { if (remember) localStorage.setItem('beacon-tree-' + remember, JSON.stringify([...expanded])) }, [remember, expanded])
   const [query, setQuery] = useState('')
   const [focus, setFocus] = useState<string | undefined>(selected)
   const list = useRef<HTMLUListElement>(null)
@@ -78,6 +91,11 @@ export function Tree({ nodes, selected, onSelect, label, searchable = true, defa
     return next
   })
 
+  const choose = (row: Row) => {
+    if (!row.leaf && folds?.(row.node.id)) toggle(row.node.id)
+    else onSelect(row.node.id)
+  }
+
   const moveTo = (id: string) => {
     setFocus(id)
     list.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus()
@@ -104,7 +122,7 @@ export function Tree({ nodes, selected, onSelect, label, searchable = true, defa
       case 'Enter':
       case ' ':
         e.preventDefault()
-        onSelect(row.node.id)
+        choose(row)
         break
     }
   }
@@ -131,7 +149,7 @@ export function Tree({ nodes, selected, onSelect, label, searchable = true, defa
             style={{ paddingInlineStart: 8 + row.depth * 16 }}
             onKeyDown={e => onKey(e, row)}
             onFocus={() => setFocus(row.node.id)}
-            onClick={() => onSelect(row.node.id)}
+            onClick={() => choose(row)}
           >
             <span
               className="tree-toggle"
@@ -151,7 +169,7 @@ export function Tree({ nodes, selected, onSelect, label, searchable = true, defa
             )}
           </li>
         ))}
-        {rows.length === 0 && <li className="tree-none" role="none">{t('Nothing matches the search.')}</li>}
+        {rows.length === 0 && <li className="tree-none" role="none">{t('No matches')}</li>}
       </ul>
     </div>
   )

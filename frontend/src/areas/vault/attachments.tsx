@@ -9,7 +9,7 @@ import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { bytesText } from '../../lib/bytes'
 import { useI18n } from '../../lib/i18n'
-import { toast, useConfirm } from '../../ui'
+import { Mark, toast, useConfirm } from '../../ui'
 import { downloadAttachment, uploadAttachment } from './shared'
 import type { Attachment, Item } from './shared'
 
@@ -32,7 +32,7 @@ export function useAttachmentUploads(item: string, enabled: boolean, onDone: () 
     for (const file of Array.from(files)) {
       const key = ++seq.current
       if (max > 0 && file.size > max) {
-        setUploads(u => [...u, { key, name: file.name, progress: 0, error: t('Larger than {limit}, the most one attachment may hold', { limit: bytesText(max) }) }])
+        setUploads(u => [...u, { key, name: file.name, progress: 0, error: t('Larger than the limit of {limit}', { limit: bytesText(max) }) }])
         continue
       }
       setUploads(u => [...u, { key, name: file.name, progress: 0 }])
@@ -96,7 +96,7 @@ export function AttachmentsSection({ item, canUpload, canDownload, canDelete, up
 
   const remove = (a: Attachment) => confirm({
     title: t('Delete {name}?', { name: a.name }),
-    consequence: t('The file is deleted for good; the item stays.'),
+    consequence: t('The file is deleted for good.'),
     confirmLabel: t('Delete attachment'),
     run: async () => {
       await api.del(`/vault/items/${encodeURIComponent(item.id)}/attachments/${encodeURIComponent(a.id)}`)
@@ -106,25 +106,25 @@ export function AttachmentsSection({ item, canUpload, canDownload, canDelete, up
   })
 
   return (
-    <section className="vault-notes vault-attachments">
-      <h3>
-        <span>{t('Attachments')}{list.length > 0 && <span className="muted-text"> · {list.length}</span>}</span>
+    <section className="vault-part">
+      <header>
+        <h3>{t('Attachments')}</h3>
         {canUpload && (
           <button type="button" className="button btn-sm" onClick={() => input.current?.click()}>
             <Icon name="upload" size="xs" />
             <span>{t('Upload')}</span>
           </button>
         )}
-      </h3>
+      </header>
       {canUpload && (
         <input ref={input} type="file" multiple hidden aria-hidden="true" tabIndex={-1}
           onChange={e => { if (e.target.files?.length) onAdd(e.target.files); e.target.value = '' }} />
       )}
       {(list.length > 0 || uploads.length > 0) && (
-        <ul className="vault-attachment-list">
+        <ul className="vault-fields vault-attachments">
           {list.map(a => (
             <li key={a.id}>
-              <Icon name="paperclip" size="xs" />
+              <Mark icon="paperclip" size="sm" quiet />
               <span className="vault-attachment-text">
                 <span className="vault-attachment-name">{a.name}</span>
                 <small className="muted-text">
@@ -149,7 +149,7 @@ export function AttachmentsSection({ item, canUpload, canDownload, canDelete, up
           ))}
           {uploads.map(u => (
             <li key={'upload-' + u.key} data-error={u.error ? 'true' : undefined}>
-              <Icon name={u.error ? 'circle-alert' : 'upload'} size="xs" />
+              <Mark icon={u.error ? 'circle-alert' : 'upload'} hue={u.error ? 25 : undefined} size="sm" quiet />
               <span className="vault-attachment-text">
                 <span className="vault-attachment-name">{u.name}</span>
                 {u.error
@@ -168,9 +168,9 @@ export function AttachmentsSection({ item, canUpload, canDownload, canDelete, up
         </ul>
       )}
       {list.length === 0 && uploads.length === 0 && (
-        <p className="muted-text">{t('Drop files on the item, or upload them. Each is encrypted, and downloading one is recorded like revealing a secret.')}</p>
+        <p className="field-help">{t('No attachments')}</p>
       )}
-      {list.length > 0 && !canDownload && <p className="muted-text">{t('Your permission shows the files but does not let you download them.')}</p>}
+      {list.length > 0 && !canDownload && <p className="field-help">{t('You may not download these files.')}</p>}
       {confirmDialog}
     </section>
   )

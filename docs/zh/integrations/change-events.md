@@ -1,45 +1,45 @@
 ---
-sourceHash: sha256-1c18bb4a
+sourceHash: sha256-edc8771e
 ---
 
-# 部署与 Flux
+# 部署事件
 
-部署、配置修改和 Flux 的同步以变更事件的形式送到 Beacon 之后，告警的证据就能说出故障前刚改了什么。
+把部署、配置修改和 Flux 的同步发给 Beacon，告警里会列出故障前的变更。
 
-发送方用带 `changes:write` 作用域的令牌，把事件发到网关（17006 端口）：
+1. 在中心上创建令牌，作用域为 `changes:write`：
 
-```bash
-curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"source": "github-actions", "kind": "deploy", "service": "hub-example-com", "summary": "hub v2.1",
-       "url": "https://github.com/example/hub/actions/runs/1"}' \
-  https://metrics.example.com/api/v1/changes
-```
+   ```bash
+   docker exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d
+   ```
 
-在中心上创建令牌：
+2. 把事件发到网关（17006 端口）：
 
-```bash
-docker exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d
-```
+   ```bash
+   curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"source": "github-actions", "kind": "deploy", "service": "hub-example-com", "summary": "hub v2.1",
+          "url": "https://github.com/example/hub/actions/runs/1"}' \
+     https://metrics.example.com/api/v1/changes
+   ```
 
 | 字段 | 含义 |
 | --- | --- |
-| `source` | 必填：发送方，比如 `github-actions` 或 `deploy-script`；不能是 `beacon`，那是 Beacon 自己的 |
+| `source` | 必填：发送方，比如 `github-actions` 或 `deploy-script`；不能是 `beacon` |
 | `kind` | `deploy`、`config`、`rollback` 或其他词；默认 `change` |
 | `summary` | 必填：改了什么 |
-| `service`、`machine` | 和什么有关，写法与告警的 `service` 标签、机器名一致 |
+| `service`、`machine` | 相关的服务和机器，写法与告警的 `service` 标签、机器名一致 |
 | `url`、`revision` | 详情链接；提交号或版本号 |
-| `time` | RFC 3339；默认为当前时间；比 Beacon 的时钟最多晚一小时，也最多早一小时。变更发生时就发送 |
+| `time` | RFC 3339；默认为当前时间；与 Beacon 的时钟最多相差一小时 |
 
-不认识的字段会被拒绝，拼错了不会悄悄被忽略。Beacon 会把令牌的名字和每个变更一起记下。
+不认识的字段会被拒绝。每个变更都会记下令牌的名字。
 
-Beacon 自己也记两类变更，来源都是 `beacon`，发送方不能使用这个来源：
+Beacon 自己记录的变更，`source` 为 `beacon`：
 
 - `deploy`：启动时的版本与上次运行的不同；
-- `drill`，服务是 `drill`：[演练](../guide/drills.md)开始（摘要写明它到点自己结束的时间）或被提前结束。
+- `drill`，服务是 `drill`：[演练](../guide/drills.md)开始或提前结束。
 
 ## Flux {#flux}
 
-Flux 的 notification-controller 把事件发给类型为 `generic` 的 Provider。让它指向 `/api/v1/changes/flux`，令牌放在请求头里：
+让 Flux 的 notification-controller 把事件发到 `/api/v1/changes/flux`：
 
 ```yaml
 apiVersion: v1
@@ -79,8 +79,10 @@ spec:
 | `severity`、`timestamp` | `severity`、`time` |
 | `metadata`：`service`、`machine`（Alert 的 `eventMetadata`），或地址里的 `?service=…&machine=…` | `service`、`machine` |
 
-`source` 为 `flux`。需要通知人的 Flux 告警，仍然照旧发到 `POST /api/v2/alerts`。变更事件从不通知任何人，也不回显到告警群。
+`source` 为 `flux`。变更事件不会通知人，也不会同步到告警群；需要通知人的 Flux 告警，请发到 `POST /api/v2/alerts`。
 
-**保留和查询。** 变更事件保留 `changes.keep`（默认 `720h`，即 30 天），最多 50,000 条。控制台不显示这项设置：用 `PATCH /api/v1/settings/alerting` 加上 `{"settings": {"changes": {"keep": "2160h"}}}` 修改，并带上 `GET /api/v1/settings/alerting` 返回的 `if_version`。`GET /api/v1/changes`（作用域 `status:read`）按从新到旧列出，可以按 `service`、`machine`、`source` 和 `since`（`2h`、`7d` 或一个时间点；默认最近一天）筛选。
+**保留**。默认保留 30 天（`changes.keep`，`720h`），最多 50,000 条。控制台里没有这一项，用 `PATCH /api/v1/settings/alerting` 发送 `{"settings": {"changes": {"keep": "2160h"}}}` 修改，并带上 `GET /api/v1/settings/alerting` 返回的 `if_version`。
 
-**频率限制。** 每个令牌每分钟最多发 60 个变更事件。超出的返回 `429` 和 `changes.too_many`，直到这一分钟结束，并计入 `beacon_gateway_changes_limited_total{token}`。批量发送或者分散发送，就不会碰到这个限制。
+**查询**。控制台的**日志审计 › 变更记录 › 部署**里列出全部变更。`GET /api/v1/changes`（作用域 `status:read`）按从新到旧列出，可以按 `service`、`machine`、`source` 和 `since`（`2h`、`7d` 或一个时间点；默认最近一天）筛选。
+
+**频率限制**。每个令牌每分钟最多发 60 个变更事件，超出时返回 `429` 和 `changes.too_many`，并计入 `beacon_gateway_changes_limited_total{token}`。

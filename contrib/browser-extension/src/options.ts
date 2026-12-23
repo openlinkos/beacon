@@ -142,7 +142,7 @@ async function load(): Promise<void> {
 }
 
 localise()
-document.getElementById('brand')!.prepend(icon('mark', 'mark large'))
+document.getElementById('brand')!.prepend(icon('mark', 'mark'))
 chrome.runtime.onMessage.addListener(msg => {
   if ((msg as { type?: string }).type === 'changed') void load()
 })

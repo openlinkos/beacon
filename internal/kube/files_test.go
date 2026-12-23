@@ -275,7 +275,14 @@ func TestPodFiles(t *testing.T) {
 	if strings.Contains(string(cast), "pod-file-content") || !strings.Contains(string(cast), "beacon: download /app/.env, 23 bytes") || download.BytesOut != 23 {
 		t.Fatalf("the download's recording holds the file, or not its marker (%d bytes out):\n%s", download.BytesOut, cast)
 	}
-	waitFor(t, func() bool { c, _, _ := e.st.CommandRecords(store.RecordFilter{Limit: 100}); return len(c) == 6 })
+	// and each a command record of Beacon's own, which the list of what people ran leaves out
+	waitFor(t, func() bool {
+		c, _, _ := e.st.CommandRecords(store.RecordFilter{Limit: 100, Kind: store.KindBeacon})
+		return len(c) == 6
+	})
+	if _, n, err := e.st.CommandRecords(store.RecordFilter{Exclude: sshgate.CommandsApart}); err != nil || n != 0 {
+		t.Fatalf("the file manager's commands as the person's: %d %v", n, err)
+	}
 	transfers, _, err := e.st.TransferRecords(store.RecordFilter{Limit: 100})
 	if err != nil || len(transfers) != 5 {
 		t.Fatalf("file transfers: %+v %v", transfers, err)

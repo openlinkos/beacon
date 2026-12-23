@@ -46,7 +46,8 @@ for (const name of ['background', 'popup', 'options', 'content', 'offscreen', 'p
 for (const file of ['popup.html', 'options.html', 'offscreen.html', 'passkey.html', 'styles.css']) cpSync(join(here, file), join(stage, file))
 cpSync(join(here, '_locales'), join(stage, '_locales'), { recursive: true })
 
-// ---- icons: Beacon's mark in the console's accent, drawn with 4x4 samples a pixel
+// ---- icons: Beacon's mark, its rings in a grey that shows on a light and on a dark toolbar and its core
+// in ember, drawn with 4x4 samples a pixel
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
   let c = n
@@ -60,16 +61,15 @@ function crc32(buf) {
 }
 
 function png(size) {
-  const [r, g, b] = [0x25, 0x63, 0xeb]
+  const ring = [0x82, 0x86, 0x8e], ember = [0xf0, 0x3e, 0x3c]
   // Shapes on the mark's 24-unit grid: rings (centre radius, half width, opacity) and the core.
-  const rings = [[9.5, 0.8, 0.28], [5.5, 0.875, 0.72]]
+  const rings = [[9.5, 0.8, 0.7], [5.5, 0.875, 1]]
   const core = 2.6
   const raw = Buffer.alloc((size * 4 + 1) * size)
   const n = 4
   for (let y = 0; y < size; y++) {
     raw[y * (size * 4 + 1)] = 0
     for (let x = 0; x < size; x++) {
-      let clear = 1
       const cover = [0, 0, 0]
       for (let sy = 0; sy < n; sy++) {
         for (let sx = 0; sx < n; sx++) {
@@ -80,14 +80,11 @@ function png(size) {
           if (d <= core) cover[2]++
         }
       }
-      clear *= 1 - (cover[0] / (n * n)) * rings[0][2]
-      clear *= 1 - (cover[1] / (n * n)) * rings[1][2]
-      clear *= 1 - cover[2] / (n * n)
+      // the shapes do not overlap: a pixel's colour is theirs by how much of it each covers
+      const grey = (cover[0] * rings[0][2] + cover[1] * rings[1][2]) / (n * n), red = cover[2] / (n * n), alpha = grey + red
       const o = y * (size * 4 + 1) + 1 + x * 4
-      raw[o] = r
-      raw[o + 1] = g
-      raw[o + 2] = b
-      raw[o + 3] = Math.round((1 - clear) * 255)
+      for (let i = 0; i < 3; i++) raw[o + i] = alpha ? Math.round((ring[i] * grey + ember[i] * red) / alpha) : 0
+      raw[o + 3] = Math.round(alpha * 255)
     }
   }
   const chunk = (type, data) => {

@@ -47,7 +47,7 @@ show what was done, with the recording and transcript.
 
 What happened: get_timeline reads everything Beacon recorded in a window, by machine, cluster, database, actor,
 agent run or alert, in time order; get_session with command reads one command's output, with transfer one file's
-diff. When a hook woke you, pass run (ALERT/DELIVERY, from the wake) and a one-line reason on the tools that
+diff. When an alert started you, pass run (ALERT/DELIVERY, from its call) and a one-line reason on the tools that
 act, or send the X-Beacon-Run and X-Beacon-Reason headers: people and agents later find all your run did, and
 why, with get_timeline's run.
 
@@ -95,6 +95,7 @@ const (
 	principalKey = "principal"
 	runKey       = "run"
 	reasonKey    = "reason"
+	addressKey   = "address" // the IP it came from
 )
 
 // Handler returns the MCP endpoint, guarded by bearer credentials: a token, or an OAuth access token a
@@ -118,7 +119,7 @@ func Handler(b *bridge.Bridge, g SSH, a *api.Auth, log *slog.Logger, opts ...Opt
 			return nil, auth.ErrInvalidToken
 		}
 		return &auth.TokenInfo{Scopes: p.Scopes, Expiration: p.Expires, UserID: p.Key(), Extra: map[string]any{principalKey: p,
-			runKey: r.Header.Get(store.RunHeader), reasonKey: r.Header.Get(store.ReasonHeader)}}, nil
+			runKey: r.Header.Get(store.RunHeader), reasonKey: r.Header.Get(store.ReasonHeader), addressKey: clientOf(a, r)}}, nil
 	}
 	var hdl http.Handler
 	if o.metadata == nil {
@@ -209,6 +210,7 @@ func need(ctx context.Context, scopes ...string) (bridge.Actor, error) {
 		if who, err = withRun(who, runArgs{Run: run, Reason: reason}); err != nil {
 			return bridge.Actor{}, errors.New("bad_input: the X-Beacon-Run header " + strings.TrimPrefix(err.Error(), "bad_input: run "))
 		}
+		who.Address, _ = ti.Extra[addressKey].(string)
 	}
 	return who, nil
 }
@@ -219,14 +221,22 @@ func gate(ctx context.Context, scopes ...string) (sshgate.Actor, error) {
 }
 
 func gateOf(who bridge.Actor) sshgate.Actor {
-	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, Run: who.Run, Reason: who.Reason}
+	return sshgate.Actor{Name: who.Name, Via: who.Via, Key: who.Key, Cred: who.Cred, Run: who.Run, Reason: who.Reason, Address: who.Address}
+}
+
+// clientOf is the IP a request came from, through trusted proxies; none where it is not known.
+func clientOf(a *api.Auth, r *http.Request) string {
+	if ip := a.ClientAddr(r); ip.IsValid() {
+		return ip.String()
+	}
+	return ""
 }
 
 // runArgs are what a tool that acts takes to name the agent run the call is for, and why: what it does
 // keeps them, as given. They take the place of the X-Beacon-Run and X-Beacon-Reason headers a client may
 // send with every request instead.
 type runArgs struct {
-	Run    string `json:"run,omitempty" jsonschema:"the agent run this call is for, recorded on all it does: ALERT/DELIVERY from the hook that woke you (the alert's id and the delivery), or an id of your own (letters, digits, - _ .)"`
+	Run    string `json:"run,omitempty" jsonschema:"the agent run this call is for, recorded on all it does: ALERT/DELIVERY from the call that started you (the alert's id and the delivery), or an id of your own (letters, digits, - _ .)"`
 	Reason string `json:"reason,omitempty" jsonschema:"why you do this, in one line of at most 500 characters; recorded as given, for people and agents reading the record later"`
 }
 
@@ -282,6 +292,9 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 		me = func(p store.Principal) api.Me { return view.MeOf(p, "") }
 	}
 	addWhoami(s, me)
+	if o.overview != nil {
+		addOverviewTool(s, o.overview)
+	}
 	addAlertTools(s, b)
 	if o.monitors != nil {
 		addMonitorTools(s, b, o.monitors)

@@ -7,7 +7,6 @@ import (
 	"crypto/sha1" //nolint:gosec // RFC 6455's handshake answers with SHA-1
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -35,8 +34,8 @@ import (
 // it), cat reads a file and head writes one. Each is a request of its own that takes the proxy's way
 // (kubernetes:access, an access rule that selects the cluster, the pause switch, the credential Beacon
 // keeps, the cluster's own RBAC) and is recorded as kubectl's exec is: an audit entry for the request, a
-// session in the pod (kube_exec) with its command, its errors and its exit status, a command record, and
-// a file transfer for each file moved. The recording keeps a listing as it came, and of a file only how
+// session in the pod (kube_exec) with its command, its errors and its exit status, a command record of the
+// kind beacon (the command is Beacon's, not the person's), and a file transfer for each file moved. The recording keeps a listing as it came, and of a file only how
 // much passed, with a marker, as an SFTP session keeps none of it. Nothing needs stdin closed, so a
 // cluster that speaks only v4.channel.k8s.io serves it too. A container without sh (a distroless or
 // scratch image) cannot be browsed this way, and ErrNoShell says so.
@@ -423,15 +422,17 @@ func (s *Service) runIn(ctx context.Context, who sshgate.Actor, p store.Principa
 		return "", execResult{}, clusterRefusal(resp.StatusCode, b)
 	}
 	sum := sha1.Sum([]byte(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")) //nolint:gosec // RFC 6455 §4.2.2
-	protocol := strings.ToLower(resp.Header.Get("Sec-WebSocket-Protocol"))
-	if resp.Header.Get("Sec-WebSocket-Accept") != base64.StdEncoding.EncodeToString(sum[:]) || strings.Contains(protocol, "base64") {
+	protocol, err := agreed(resp.Header)
+	if err == nil && resp.Header.Get("Sec-WebSocket-Accept") != base64.StdEncoding.EncodeToString(sum[:]) {
+		err = errors.New("did not answer as a WebSocket does")
+	}
+	if err != nil {
 		c.rec.Status, c.rec.Refused = http.StatusBadGateway, "kube.upgrade"
 		c.audit(store.KubeRequestAction)
-		return "", execResult{}, &refusal{http.StatusBadGateway, "ServiceUnavailable", "kube.upgrade",
-			"cluster " + t.Cluster + " answered the exec with a WebSocket Beacon does not speak (" + protocol + ")"}
+		return "", execResult{}, &refusal{http.StatusBadGateway, "ServiceUnavailable", "kube.upgrade", "cluster " + t.Cluster + " " + err.Error()}
 	}
 	target := sshgate.KubeTarget{Cluster: t.Cluster, Namespace: t.Namespace, Pod: t.Pod, Container: t.Container,
-		Kind: sshgate.KindKubeExec, Command: quoteWords(x.words)}
+		Kind: sshgate.KindKubeExec, Command: quoteWords(x.words), Beacon: true}
 	sess, err := s.d.Gate.OpenKubeSession(who, target, shut.close)
 	if err != nil {
 		c.rec.Status, c.rec.Refused = http.StatusServiceUnavailable, "ssh.evidence_unavailable"
@@ -471,12 +472,12 @@ func clusterRefusal(status int, body []byte) *refusal {
 
 // exchange sends x's standard input to the container and reads what the command sends back until its
 // exit status comes, the connection ends or a taker stops it, recording it in sess as it passes.
-func exchange(sess *sshgate.KubeSession, x podExec, protocol string, conn net.Conn, br *bufio.Reader, shut *closer) execResult {
+func exchange(sess *sshgate.KubeSession, x podExec, protocol channelProtocol, conn net.Conn, br *bufio.Reader, shut *closer) execResult {
 	var wmu sync.Mutex
 	send := func(op byte, p []byte) error {
 		wmu.Lock()
 		defer wmu.Unlock()
-		return writeClientFrame(conn, op, p)
+		return writeFrame(conn, op, p, true)
 	}
 	var res execResult
 	var wg sync.WaitGroup
@@ -486,10 +487,9 @@ func exchange(sess *sshgate.KubeSession, x podExec, protocol string, conn net.Co
 		wg.Go(func() {
 			buf := make([]byte, 32<<10)
 			for {
-				n, err := x.stdin.Read(buf[1:])
+				n, err := x.stdin.Read(buf)
 				if n > 0 {
-					buf[0] = chanStdin
-					if send(0x2, buf[:n+1]) != nil {
+					if send(protocol.seal(chanStdin, buf[:n])) != nil {
 						return
 					}
 					sess.Traffic(int64(n), 0)
@@ -513,35 +513,32 @@ func exchange(sess *sshgate.KubeSession, x podExec, protocol string, conn net.Co
 		shut.close()
 	}
 	var stderr []byte
-	var op byte
-	var msg []byte
+	from := &messages{r: br, control: func(op byte, payload []byte) error {
+		switch op {
+		case opPing:
+			_ = send(opPong, payload)
+		case opClose:
+			return io.EOF
+		}
+		return nil
+	}}
 	for res.err == nil {
-		f, err := readFrame(br)
+		msg, err := from.next()
+		if err == nil && len(msg) == 0 {
+			continue
+		}
+		var ch byte
+		var data []byte
+		if err == nil {
+			ch, data, err = protocol.open(msg)
+		}
 		if err != nil {
+			if v := violation(""); errors.As(err, &v) {
+				stopWith(fmt.Errorf("%w: the cluster sent %w", ErrFileFailed, v))
+			}
 			break
 		}
-		if f.op >= 0x8 { // close, ping, pong
-			if f.op == 0x9 {
-				_ = send(0xa, f.payload)
-			}
-			if f.op == 0x8 {
-				break
-			}
-			continue
-		}
-		if f.op != 0 {
-			op, msg = f.op, msg[:0]
-		}
-		msg = append(msg, f.payload...)
-		if len(msg) > maxMessage {
-			stopWith(fmt.Errorf("%w: a message from the cluster over %d bytes", ErrFileFailed, maxMessage))
-			break
-		}
-		if !f.fin {
-			continue
-		}
-		ch, data, ok := channelOf(protocol, op, msg)
-		if !ok || len(data) == 0 {
+		if len(data) == 0 {
 			continue
 		}
 		switch ch {
@@ -576,7 +573,7 @@ func exchange(sess *sshgate.KubeSession, x podExec, protocol string, conn net.Co
 			if text := res.failure; text != "" {
 				_ = sess.Output([]byte(text+"\n"), true)
 			}
-			_ = send(0x8, []byte{0x03, 0xe8})
+			_ = send(opClose, []byte{0x03, 0xe8})
 			shut.close()
 		}
 		if ch == chanError {
@@ -590,33 +587,4 @@ func exchange(sess *sshgate.KubeSession, x podExec, protocol string, conn net.Co
 		res.err = fmt.Errorf("%w: the upload stopped after %d bytes: %v", ErrFileFailed, in, inErr) //nolint:errorlint // the reader's error is the detail
 	}
 	return res
-}
-
-// writeClientFrame writes one whole WebSocket frame as a client does, masked.
-func writeClientFrame(w io.Writer, op byte, payload []byte) error {
-	var hdr [14]byte
-	hdr[0] = 0x80 | op
-	n, hl := len(payload), 2
-	switch {
-	case n < 126:
-		hdr[1] = 0x80 | byte(n)
-	case n < 1<<16:
-		hdr[1] = 0x80 | 126
-		binary.BigEndian.PutUint16(hdr[2:4], uint16(n))
-		hl = 4
-	default:
-		hdr[1] = 0x80 | 127
-		binary.BigEndian.PutUint64(hdr[2:10], uint64(n))
-		hl = 10
-	}
-	key := hdr[hl : hl+4]
-	_, _ = rand.Read(key)
-	hl += 4
-	b := make([]byte, hl+n)
-	copy(b, hdr[:hl])
-	for i, c := range payload {
-		b[hl+i] = c ^ key[i%4]
-	}
-	_, err := w.Write(b)
-	return err
 }

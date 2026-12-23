@@ -1,21 +1,14 @@
 {{define "head"}}{{if .Recording}}<link rel="stylesheet" href="/static/asciinema-player.css?v={{.Version}}">{{end}}{{end}}
 {{define "scripts"}}{{if .Recording}}<script src="/static/asciinema-player.min.js?v={{.Version}}"></script>
 <script src="/static/beacon-player.js?v={{.Version}}"></script>{{end}}{{end}}
+{{define "actions"}}{{template "sign-in" .}}{{end}}
 {{define "content"}}<div class="ol-layout-supporting">
 <div class="ol-stack">
-  {{if .SharedViewHint}}<div class="ol-panel">
-    <div class="ol-panel-body ol-stack">
-      <p class="ol-hint" id="session-share-view">{{.SharedViewHint}}</p>
-      {{if .SignInHref}}<div><a class="ol-btn ol-btn-secondary ol-btn-sm" href="{{.SignInHref}}" aria-describedby="session-share-view">{{iconSm "log-in"}}{{.L.SignIn}}</a></div>{{end}}
-    </div>
-  </div>{{end}}
-  {{if .Command}}<div class="ol-code ol-code-wrap"><pre><code>{{.Command}}</code></pre></div>{{end}}
+  {{if .Command}}<div class="ol-code ol-code-wrap bc-session-command"><pre><code>{{.Command}}</code></pre></div>{{end}}
 
   <section class="ol-panel" aria-labelledby="session-recording">
-    <div class="ol-panel-header bc-sharing-header"><h2 class="ol-panel-title" id="session-recording">{{icon "history"}} {{.L.Recording}}</h2>
-      {{if .Recording}}<div class="ol-cluster">
-        <a class="ol-btn ol-btn-ghost ol-btn-sm" href="{{.Recording}}" download="{{.ID}}.cast">{{iconSm "download"}}{{.L.Download}}</a>
-      </div>{{end}}
+    <div class="ol-panel-header"><h2 class="ol-panel-title" id="session-recording">{{.L.Recording}}</h2>
+      {{if .Recording}}<a class="ol-btn ol-btn-secondary ol-btn-sm" href="{{.Recording}}" download="{{.ID}}.cast">{{iconSm "download"}}{{.L.Download}}</a>{{end}}
     </div>
     <div class="ol-panel-body ol-stack">
       <div class="ol-cluster">{{template "session-state" .RecordingState}}{{if .RecordingNote}}<p class="ol-hint">{{.RecordingNote}}</p>{{end}}</div>
@@ -28,7 +21,7 @@
   </section>
 
   <section class="ol-panel" aria-labelledby="session-transcript">
-    <div class="ol-panel-header"><h2 class="ol-panel-title" id="session-transcript">{{icon "terminal"}} {{.L.Transcript}}</h2></div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title" id="session-transcript">{{.L.Transcript}}</h2></div>
     <div class="ol-panel-body"><div class="ol-cluster">{{template "session-state" .TranscriptState}}{{if .TranscriptNote}}<p class="ol-hint">{{.TranscriptNote}}</p>{{end}}</div></div>
     {{if .Commands}}<div class="ol-table-wrap"><table class="ol-table ol-table-compact ol-table-stack">
       <thead><tr><th scope="col">{{.L.Commands}}</th><th scope="col">{{.L.Exit}}</th><th scope="col" class="ol-num">{{.L.Duration}}</th></tr></thead>
@@ -44,9 +37,9 @@
 
 <div class="ol-stack">
   <section class="ol-panel">
-    <div class="ol-panel-header"><h2 class="ol-panel-title">{{icon "terminal"}} {{.L.Details}}</h2></div>
+    <div class="ol-panel-header"><h2 class="ol-panel-title">{{.L.Details}}</h2></div>
     <div class="ol-panel-body">
-      <dl class="ol-dl ol-dl-stack">
+      <dl class="ol-dl">
         <dt>{{.ActorLabel}}</dt><dd>{{.Agent}}</dd>
         <dt>{{.L.Machine}}</dt><dd>{{.Machine}}</dd>
         <dt>{{.L.Via}}</dt><dd>{{.Via}}</dd>

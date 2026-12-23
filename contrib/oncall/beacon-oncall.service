@@ -1,4 +1,4 @@
-# beacon-oncall: runs an agent when Beacon wakes it. See docs/guide/on-call.md, "Running an agent when woken".
+# beacon-oncall: runs an agent when Beacon calls. See docs/guide/on-call.md, "Let an agent handle alerts".
 #
 # Install, as root:
 #   useradd --system --home-dir /var/lib/beacon-oncall --create-home --shell /usr/sbin/nologin beacon-oncall
@@ -20,7 +20,7 @@
 # :17007 instead when Beacon is on the same private network.
 
 [Unit]
-Description=beacon-oncall: runs an agent when Beacon wakes it
+Description=beacon-oncall: runs an agent when Beacon calls
 Documentation=https://github.com/openlinkos/beacon/blob/main/docs/guide/on-call.md
 After=network-online.target
 Wants=network-online.target

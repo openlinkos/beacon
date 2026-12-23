@@ -179,7 +179,8 @@ func (r *reader) value(typ byte, rest string, depth int) (Reply, error) {
 		if _, err := io.CopyN(io.Discard, r.rd, n-keep); err != nil {
 			return Reply{}, cutShort(err)
 		}
-		if end, err := r.rd.ReadString('\n'); err != nil || end != "\r\n" {
+		var end [2]byte
+		if _, err := io.ReadFull(r.rd, end[:]); err != nil || end != [2]byte{'\r', '\n'} {
 			return Reply{}, protocolError("a string without its line end")
 		}
 		out.Text, out.Cut = string(b), keep < n

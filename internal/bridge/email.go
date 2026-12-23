@@ -136,13 +136,17 @@ func (b *Bridge) ResetLinkWith(ctx context.Context, who Actor, username string, 
 // when a mail server is set; the confirmed address it replaces is told. The same address again changes
 // nothing.
 func (b *Bridge) SetEmail(ctx context.Context, who Actor, username, email string) (UserView, error) {
+	return b.setEmail(ctx, who, username, email, nil)
+}
+
+func (b *Bridge) setEmail(ctx context.Context, who Actor, username, email string, ifVersion *int64) (UserView, error) {
 	self := false
 	if p, ok := b.caller(who); ok && p.Person() && p.User == username {
 		self = true
 	} else if _, err := b.actOnPerson(who, username, "changing someone's email address"); err != nil {
 		return UserView{}, err
 	}
-	before, after, err := b.d.Store.SetEmail(username, email, func(before, after store.Account) []store.AuditEntry {
+	before, after, err := b.d.Store.SetEmailAtVersion(username, email, ifVersion, func(before, after store.Account) []store.AuditEntry {
 		detail := "removed"
 		if after.Email != "" {
 			detail = after.Email + ", unconfirmed"

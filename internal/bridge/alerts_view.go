@@ -26,12 +26,12 @@ const (
 // AlertStates are the states a list may ask for.
 var AlertStates = []string{AlertsFiring, AlertsUnacknowledged, AlertsSilenced, AlertsResolved, AlertsAll}
 
-// AlertFilter chooses alert groups: by state (firing by default), severity, service (a monitor's id),
-// a text in the title or the service, and those started since a time.
+// AlertFilter chooses alert groups: by state (firing by default), severity, service (a monitor's id), the
+// machine they are about, a text in the title or the service, and those started since a time.
 type AlertFilter struct {
-	State, Severity, Service, Query string
-	Since                           time.Time
-	Limit                           int
+	State, Severity, Service, Machine, Query string
+	Since                                    time.Time
+	Limit                                    int
 }
 
 // AlertList is the alert groups a filter chooses, the newest first, with the count of each state over
@@ -43,7 +43,8 @@ type AlertList struct {
 }
 
 // ListAlerts lists the alert groups f chooses. The history of resolved episodes, when asked for, is
-// paged with before (a cursor from the page before) and filtered by severity and since.
+// paged with before (a cursor from the page before) and filtered by severity, machine and since. Each alert
+// names the machines it is about, of those p reaches.
 func (b *Bridge) ListAlerts(p store.Principal, f AlertFilter, before string) (AlertList, error) {
 	if f.State == "" {
 		f.State = AlertsFiring
@@ -60,7 +61,8 @@ func (b *Bridge) ListAlerts(p store.Principal, f AlertFilter, before string) (Al
 		out.Counts[st] = 0
 	}
 	q := strings.ToLower(strings.TrimSpace(f.Query))
-	for _, g := range b.Groups(false) {
+	for _, group := range b.d.Store.Groups() {
+		g := b.view(&group)
 		states := alertStates(g, now)
 		for _, st := range states {
 			out.Counts[st]++
@@ -73,6 +75,10 @@ func (b *Bridge) ListAlerts(p store.Principal, f AlertFilter, before string) (Al
 			q != "" && !strings.Contains(strings.ToLower(g.Title+"\n"+g.Service), q):
 			continue
 		}
+		g.Machines = reached(p, b.alertMachines(&group))
+		if f.Machine != "" && !slices.Contains(g.Machines, f.Machine) {
+			continue
+		}
 		if len(out.Alerts) < f.Limit {
 			out.Alerts = append(out.Alerts, g)
 		}
@@ -82,13 +88,24 @@ func (b *Bridge) ListAlerts(p store.Principal, f AlertFilter, before string) (Al
 		if !f.Since.IsZero() {
 			since = f.Since.UTC().Format(time.RFC3339)
 		}
-		page, err := b.IncidentOutcomesFor(p, OutcomeQuery{Before: before, Severity: f.Severity, Since: since, Limit: min(f.Limit, 200)})
+		page, err := b.IncidentOutcomesFor(p, OutcomeQuery{Before: before, Severity: f.Severity, Machine: f.Machine, Since: since, Limit: min(f.Limit, 200)})
 		if err != nil {
 			return AlertList{}, err
 		}
 		out.History = &page
 	}
 	return out, nil
+}
+
+// reached are the machines of names that p reaches, never nil.
+func reached(p store.Principal, names []string) []string {
+	out := []string{}
+	for _, name := range names {
+		if !p.NoMachines() && p.Reaches(name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // alertStates are the states a group is in: firing (and then unacknowledged or silenced) or resolved.
@@ -115,6 +132,18 @@ type AlertDetail struct {
 	Timeline Timeline                `json:"timeline"`
 	Silences []alertmanager.Silence  `json:"silences"`
 	Outcomes []store.IncidentOutcome `json:"outcomes"`
+	// Machines are the enrolled machines its alerts are about, those the reader reaches: where a healing rule
+	// for the alert's machine runs, and where one runs a job from the alert.
+	Machines []string `json:"machines"`
+	// MonitorDescription is what whoever made the monitor wrote about it. LastNote is the last note left on
+	// the alert before this incident: what helped then.
+	MonitorDescription string       `json:"monitor_description,omitempty"`
+	LastNote           *EarlierNote `json:"last_note,omitempty"`
+	Untrusted          Untrusted    `json:"untrusted"` // of the fields here; the evidence and the timeline list their own
+	// Notifications are the latest rows of the record of notifications of the current episode, the newest
+	// first, and NotificationsBefore the cursor to the rest (NotificationRecords).
+	Notifications       []store.NotificationRecord `json:"notifications"`
+	NotificationsBefore string                     `json:"notifications_before,omitempty"`
 }
 
 // AlertDetail reads one alert group with its evidence and timeline over a window opening before (such
@@ -125,7 +154,7 @@ func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before,
 	if err != nil {
 		return AlertDetail{}, err
 	}
-	out := AlertDetail{Alert: g, Silences: []alertmanager.Silence{}, Outcomes: []store.IncidentOutcome{}}
+	out := AlertDetail{Alert: g, Machines: b.reachedAlertMachines(p, id), Silences: []alertmanager.Silence{}, Outcomes: []store.IncidentOutcome{}}
 	if out.Evidence, err = b.EvidenceFor(ctx, p, id, before); err != nil {
 		return AlertDetail{}, err
 	}
@@ -142,7 +171,54 @@ func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before,
 	if page, err := b.IncidentOutcomesFor(p, OutcomeQuery{Group: id, Limit: 20}); err == nil {
 		out.Outcomes = page.Outcomes
 	}
+	if b.d.MonitorDescription != nil && g.Service != "" {
+		out.MonitorDescription = clean(b.d.MonitorDescription(g.Service), maxNote, true)
+	}
+	out.LastNote = b.lastNote(g, out.Outcomes)
+	out.Untrusted = untrusted("alert.title", "alert.description", "alert.labels", "alert.ack.note", "alert.notes[].text", "monitor_description",
+		"last_note.by", "last_note.text", "silences[].comment", "outcomes[].title", "notifications[].error")
+	told, err := b.NotificationRecords(id, g.Episode, "", 0)
+	if err != nil {
+		return AlertDetail{}, err
+	}
+	out.Notifications, out.NotificationsBefore = told.Notifications, told.Before
 	return out, nil
+}
+
+// EarlierNote is a note left on an alert in an earlier incident, with that incident: Episode is empty when
+// Beacon no longer keeps it.
+type EarlierNote struct {
+	By         string    `json:"by"`
+	Via        string    `json:"via"`
+	At         time.Time `json:"at"`
+	Text       string    `json:"text"`
+	Episode    string    `json:"episode,omitempty"`
+	StartedAt  time.Time `json:"started_at,omitzero"`
+	ResolvedAt time.Time `json:"resolved_at,omitzero"`
+}
+
+// lastNote is the last note the audit log has of the alert group g before those of its present incident, which
+// is one of outcomes (the newest first) unless it is no longer kept.
+func (b *Bridge) lastNote(g GroupView, outcomes []store.IncidentOutcome) *EarlierNote {
+	f := store.AuditFilter{Action: "add_note", Target: g.ID, Limit: 1}
+	if len(g.Notes) > 0 {
+		f.To = g.Notes[0].At.Add(-time.Nanosecond)
+	}
+	es, _, err := b.d.Store.AuditQuery(f)
+	if err != nil {
+		b.d.Log.Error("read the alert's earlier notes", "group", g.ID, "err", err)
+	}
+	if len(es) == 0 {
+		return nil
+	}
+	n := &EarlierNote{By: cleanLine(es[0].Actor), Via: es[0].Via, At: es[0].Time, Text: clean(es[0].Detail, maxNote, true)}
+	for _, o := range outcomes {
+		if episode := o.Episode(); episode != g.Episode && !o.Started.After(n.At) {
+			n.Episode, n.StartedAt, n.ResolvedAt = episode, o.Started, o.Resolved
+			break
+		}
+	}
+	return n
 }
 
 // silenceCovers reports whether every matcher of a silence matches the labels, as the router matches

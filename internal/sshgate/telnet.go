@@ -131,7 +131,7 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 	defer closeOnEnd()
 
 	s, term := g.terminalSession(who, m, connID+"-1", io, func() { _ = nc.Close() }, stop)
-	s.lines = true
+	defer term.upTo(ctx)()
 	tc := newTelnetConn(nc, s.cols, s.rows)
 	defer tc.close()
 	if err := s.start("shell", ""); err != nil {
@@ -171,7 +171,7 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 			return t, err
 		}
 	}
-	s.takeTelnetInput(tc.secrets, &lineLog{g: g, who: who, m: m, s: s},
+	s.takeTelnetInput(tc.secrets,
 		func(p []byte) error { return tc.send(p, echo) },
 		func(p []byte) error { return tc.sendHidden(p, echo) })
 	inputDone := make(chan struct{})
@@ -193,12 +193,12 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 	return g.terminalEnd(s.finish(nil, true), who, m, ended.Load())
 }
 
-// takeTelnetInput lets typeIn write to a Telnet device: write for what is typed, its lines taken by
-// lines, and writeHidden for what hide says is typed at a password prompt.
-func (s *session) takeTelnetInput(hide *telnetSecrets, lines *lineLog, write, writeHidden func([]byte) error) {
+// takeTelnetInput lets typeIn write to a Telnet device: write for what is typed, and writeHidden for what
+// hide says is typed at a password prompt.
+func (s *session) takeTelnetInput(hide *telnetSecrets, write, writeHidden func([]byte) error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.hide, s.lineLog, s.write, s.writeHidden = hide, lines, write, writeHidden
+	s.hide, s.write, s.writeHidden = hide, write, writeHidden
 }
 
 // reachTelnet opens the TCP connection to the Telnet device m, for the connection conn on behalf of who:
@@ -263,8 +263,9 @@ type telnetConn struct {
 	nc      net.Conn
 	mu      sync.Mutex // the codec: the reader and the typist share its options
 	codec   telnetCodec
-	wmu     sync.Mutex // one write to the device at a time
-	answers chan []byte
+	wmu     sync.Mutex    // one write to the device at a time
+	answers chan []byte   // never closed: the device may ask for more as the session ends
+	done    chan struct{} // closed once the session has ended
 	once    sync.Once
 	secrets *telnetSecrets
 	esc     int // typed input is inside an escape sequence (1 after ESC, 2 after ESC [ or ESC O), not echoed
@@ -272,18 +273,23 @@ type telnetConn struct {
 }
 
 func newTelnetConn(nc net.Conn, cols, rows int) *telnetConn {
-	c := &telnetConn{nc: nc, secrets: &telnetSecrets{}, answers: make(chan []byte, 64)}
+	c := &telnetConn{nc: nc, secrets: &telnetSecrets{}, answers: make(chan []byte, 64), done: make(chan struct{})}
 	c.codec.cols, c.codec.rows = cols, rows
 	go func() { // the codec's answers, apart from the reader, so that a device slow to read never stops it
-		for b := range c.answers {
-			_ = c.write(b)
+		for {
+			select {
+			case b := <-c.answers:
+				_ = c.write(b)
+			case <-c.done:
+				return
+			}
 		}
 	}()
 	return c
 }
 
 // close ends the answers' writer; the connection is its owner's to close.
-func (c *telnetConn) close() { c.once.Do(func() { close(c.answers) }) }
+func (c *telnetConn) close() { c.once.Do(func() { close(c.done) }) }
 
 func (c *telnetConn) write(b []byte) error {
 	if len(b) == 0 {
@@ -698,8 +704,8 @@ func (s *telnetSecrets) output(data []byte, toggled bool) {
 }
 
 // next takes what was typed, p, and says how much of it, n (to the end of its first line, Enter
-// included), is hidden or not, and whether it starts a hidden line (first).
-func (s *telnetSecrets) next(p []byte) (n int, hidden, first bool) {
+// included), is hidden or not.
+func (s *telnetSecrets) next(p []byte) (n int, hidden bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.midLine {
@@ -707,7 +713,7 @@ func (s *telnetSecrets) next(p []byte) (n int, hidden, first bool) {
 		prompt := escapes.ReplaceAllString(string(s.tail), "")
 		s.loginLine = loginPrompt.MatchString(prompt)
 		if s.toggled || s.afterLogin || passwordPrompt.MatchString(prompt) {
-			s.hiding, s.hidden, first = true, 0, true
+			s.hiding, s.hidden = true, 0
 		}
 		s.afterLogin = false
 	}
@@ -735,5 +741,5 @@ func (s *telnetSecrets) next(p []byte) (n int, hidden, first bool) {
 		s.midLine, s.hiding, s.loginLine = false, false, false
 		s.tail = s.tail[:0] // the next line goes by what the device prints after this one
 	}
-	return n, hidden, first
+	return n, hidden
 }

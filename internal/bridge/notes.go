@@ -11,7 +11,7 @@ import (
 )
 
 // Notes are what people and agents leave on an alert group: what they found, what they did. The card
-// shows the latest ones, so everyone on call reads what an agent is up to.
+// shows the latest ones, so everyone who handles it reads what an agent is up to.
 
 const (
 	maxNote   = 2000 // characters in a note
@@ -34,7 +34,7 @@ func (b *Bridge) addNote(ctx context.Context, id string, who Actor, text string,
 		return GroupView{}, fmt.Errorf("%w: a note has at most %d characters", ErrBadInput, maxNote)
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.release(ctx)
 	g, ok := b.d.Store.Group(id)
 	if !ok {
 		return GroupView{}, ErrNotFound
@@ -48,9 +48,7 @@ func (b *Bridge) addNote(ctx context.Context, id string, who Actor, text string,
 	if len(g.Notes) > keepNotes {
 		g.Notes = g.Notes[len(g.Notes)-keepNotes:]
 	}
-	if b.patchAllowed(&g, false) {
-		b.patch(ctx, &g)
-	}
+	b.showCard(&g)
 	if err := b.saveGroup(g); err != nil {
 		return GroupView{}, err
 	}
@@ -79,16 +77,21 @@ func (b *Bridge) notesBlock(g *store.Group) map[string]any {
 func (b *Bridge) agentLines(g *store.Group) []string {
 	var out []string
 	for _, c := range g.Agents {
+		if c.Kind == store.KindJob {
+			title, detail := JobRunWords(b.rt().Lang, c.Called(), c.By, c.JobName, c.Status, c.Machines, c.Reason, cleanLine(c.Error))
+			out = append(out, mdEscape(title+" · "+detail))
+			continue
+		}
 		if c.Event != "firing" {
 			continue
 		}
 		switch c.Status {
 		case "ok":
-			out = append(out, b.t("Alert delivered to hook %s at %s", mdEscape(c.Hook), b.clock(c.Done)))
+			out = append(out, b.t("Alert delivered to callback %s at %s", mdEscape(c.Called()), b.clock(c.Done)))
 		case "failed":
-			out = append(out, b.t("Delivery to hook %s failed", mdEscape(c.Hook)))
+			out = append(out, b.t("Delivery to callback %s failed", mdEscape(c.Called())))
 		default:
-			out = append(out, b.t("Delivery to hook %s pending", mdEscape(c.Hook)))
+			out = append(out, b.t("Delivery to callback %s pending", mdEscape(c.Called())))
 		}
 	}
 	return out

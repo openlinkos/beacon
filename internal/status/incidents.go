@@ -182,11 +182,31 @@ func updates(def catalog.StatusPage, rec store.Incident, in Incident, l i18n.Lan
 // window is a maintenance window on the page, with when it covers. A person's window covers what happens
 // meanwhile (covers): the component shows maintenance, not an outage, and its minutes count for nothing.
 // An agent's is announced alone: what the probes and the alerts say still shows.
+// One that is unlisted only marks the history: what a window covered before it was changed while in force,
+// or, at times, when recurring maintenance was in force, of which only the latest are listed.
 type window struct {
 	Window
 	start, end time.Time
+	times      []store.MaintenanceTime
 	covers     bool
+	unlisted   bool
 }
+
+// during are the times between from and to that the window was in force.
+func (w *window) during(from, to time.Time) []store.MaintenanceTime {
+	if !w.start.Before(to) || !w.end.After(from) {
+		return nil
+	}
+	if w.times == nil {
+		return []store.MaintenanceTime{{From: w.start, To: w.end}}
+	}
+	lo := sort.Search(len(w.times), func(i int) bool { return w.times[i].To.After(from) })
+	hi := sort.Search(len(w.times), func(i int) bool { return !w.times[i].From.Before(to) })
+	return w.times[lo:max(lo, hi)]
+}
+
+// maxPastTimes is how many of its times that ended recurring maintenance is listed with.
+const maxPastTimes = 10
 
 // windows are the maintenance windows on the page's components, as far back as the history reaches: the
 // active ones, then those to come (the soonest first), then those that ended (the latest first). They
@@ -195,9 +215,9 @@ type window struct {
 func (s *Service) windows(p *Page, now time.Time, source store.MaintenanceSnapshot) []window {
 	oldest := dayStart(now, s.d.Location, Days-1)
 	var out []window
-	add := func(id, title, desc string, comps []string, start, end time.Time, covers, open bool) {
+	add := func(id, title, desc string, comps []string, start, end time.Time, covers, open bool) bool {
 		if len(comps) == 0 || end.Before(oldest) || !end.After(start) {
-			return
+			return false
 		}
 		w := window{Window: Window{ID: id, Title: title, Description: desc, Components: comps, Starts: start.UTC(), Ends: end.UTC(), UntilEnded: open},
 			start: start, end: end, covers: covers}
@@ -210,21 +230,70 @@ func (s *Service) windows(p *Page, now time.Time, source store.MaintenanceSnapsh
 			w.Status = "completed"
 		}
 		out = append(out, w)
+		return true
+	}
+	occurrence := func(m *store.Maintenance, start time.Time) string {
+		return m.ID + "-" + start.UTC().Format("20060102T1504Z")
+	}
+	// recurred adds the times that recurring maintenance was in force to the history, and names those that
+	// may be listed.
+	recurred := func(past []window, m *store.Maintenance, title string, comps []string, times []store.MaintenanceTime, covers bool) []window {
+		if len(comps) == 0 || len(times) == 0 {
+			return past
+		}
+		out = append(out, window{Window: Window{Components: comps, Status: "completed"}, start: times[0].From, end: times[len(times)-1].To,
+			times: times, covers: covers, unlisted: true})
+		for _, x := range times[max(0, len(times)-maxPastTimes):] {
+			past = append(past, window{Window: Window{Title: title, Components: comps, occurrence: occurrence(m, x.From)}, start: x.From, end: x.To, covers: covers})
+		}
+		return past
 	}
 	planned := map[string]bool{}
-	for _, m := range source.Windows {
+	for i := range source.Windows {
+		m := &source.Windows[i]
+		var past []window
 		for _, id := range m.Silences {
 			planned[id] = true
 		}
+		for _, c := range m.Covered {
+			comps := componentsOf(p, c.Services)
+			switch {
+			case len(comps) == 0 || !c.To.After(oldest):
+			case c.Schedule != nil:
+				past = recurred(past, m, c.Title, comps, c.Times(oldest), !c.ByAgent)
+			default:
+				out = append(out, window{Window: Window{Components: comps, Status: "completed"}, start: c.From, end: c.To, covers: !c.ByAgent, unlisted: true})
+			}
+		}
+		listed := len(out)
 		switch {
 		case m.Cancelled:
-		case m.Schedule != nil && m.Schedule.Strategy != store.MaintenanceManual: // recurring: the occurrence now, or the next one
-			if start, end, ok := m.Occurrence(now); ok {
-				add(m.ID, m.Title, m.Description, componentsOf(p, m.Services), start, end, !m.ByAgent, false)
+		case m.Schedule != nil && m.Schedule.Strategy != store.MaintenanceManual: // recurring: the times it was, and the occurrence now or the next one
+			comps, from, to := componentsOf(p, m.Services), oldest, now
+			start, end, ok := m.Occurrence(now)
+			if ok && start.Before(now) {
+				to = start
+			}
+			if m.CoversFrom.After(from) {
+				from = m.CoversFrom
+			}
+			past = recurred(past, m, m.Title, comps, m.Times(from, to), !m.ByAgent)
+			listed = len(out)
+			if ok && add(m.ID, m.Title, m.Description, comps, start, end, !m.ByAgent, false) {
+				out[listed].occurrence = occurrence(m, start)
 			}
 		default: // one window; manual maintenance's lasts until it is ended, and is then listed as one that ended
 			open := m.Schedule != nil && m.Ended.IsZero()
 			add(m.ID, m.Title, m.Description, componentsOf(p, m.Services), m.StartsAt, m.End(), !m.ByAgent, open)
+		}
+		if len(out) > listed && m.CoversFrom.After(out[listed].start) { // changed in force: these monitors since then
+			out[listed].start = m.CoversFrom
+		}
+		sort.SliceStable(past, func(a, b int) bool { return past[a].start.After(past[b].start) })
+		for _, w := range past[:min(len(past), maxPastTimes)] {
+			if add(w.occurrence, w.Title, m.Description, w.Components, w.start, w.end, w.covers, false) {
+				out[len(out)-1].occurrence = w.occurrence
+			}
 		}
 	}
 	for _, sil := range source.Silences {
@@ -302,12 +371,15 @@ func (s *Service) days(c *Component, incidents []Incident, windows []window, now
 			}
 		}
 		for _, w := range windows {
-			if slices.Contains(w.Components, c.Name) && w.start.Before(end) && w.end.After(start) {
-				level := announced
-				if w.covers {
-					level = covered
-				}
-				cover(w.start, w.end, func(i int) { maint[i] = max(maint[i], level) })
+			if !slices.Contains(w.Components, c.Name) {
+				continue
+			}
+			level := announced
+			if w.covers {
+				level = covered
+			}
+			for _, x := range w.during(start, end) {
+				cover(x.From, x.To, func(i int) { maint[i] = max(maint[i], level) })
 			}
 		}
 		for _, in := range incidents {

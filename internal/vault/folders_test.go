@@ -83,7 +83,7 @@ func TestNestedFolders(t *testing.T) {
 	if got, _ := e.v.Get(e.bob, it.ID); got.FolderID != acme.ID {
 		t.Errorf("the item left its folder: %+v", got)
 	}
-	if a := e.actions(acme.ID); !hasAction(a, "vault.folder.rename Job/Clients/Acme") || !hasAction(a, "vault.folder.rename Archive/Clients/Acme") {
+	if a := e.actions(acme.ID); len(a) != 3 || !hasAction(a[:1], "vault.folder.rename") || !hasAction(a[1:2], "vault.folder.rename") || hasAction(a, "Acme") {
 		t.Errorf("the nested folder's records: %v", a)
 	}
 	// a rename that would nest a folder too deep changes nothing

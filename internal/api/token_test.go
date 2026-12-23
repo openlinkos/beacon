@@ -42,7 +42,7 @@ func TestTokenRoutes(t *testing.T) {
 		t.Errorf("audit: %+v", a[0])
 	}
 	expires := time.Now().Add(time.Hour).In(e.Location).Format(time.DateOnly)
-	if !slices.ContainsFunc(e.Bot.Texts, func(s string) bool { return s == "Token claude-code renewed itself; expires "+expires }) {
+	if !slices.ContainsFunc(e.Bot.Texts, func(s string) bool { return s == "Token claude-code renewed, expires "+expires }) {
 		t.Errorf("echo: %v", e.Bot.Texts)
 	}
 

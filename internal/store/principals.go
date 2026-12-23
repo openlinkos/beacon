@@ -100,6 +100,7 @@ type Agent struct {
 	Client    string    `json:"client,omitempty"`
 	Created   time.Time `json:"created"`
 	CreatedBy string    `json:"created_by,omitempty"`
+	Version   int64     `json:"version"` // moves with the preset, the scopes and the machines (versions.go)
 }
 
 // Wanted are the scopes its preset asks for, before its owner's role limits them.
@@ -204,7 +205,7 @@ func (s *Store) CreateAgent(a Agent) (Agent, error) {
 // createAgent stores a new agent with keys for the SSH channel, each under AddAgentSSHKey's rule, and
 // writes what record gives in the same transaction.
 func (s *Store) createAgent(a Agent, keys []SSHKey, record func(Agent) []AuditEntry) (Agent, error) {
-	a.Created = s.now().UTC()
+	a.Created, a.Version = s.now().UTC(), 1
 	a.MachineAccess = a.normal()
 	a.Scopes = compactNames(a.Scopes)
 	a.SSHKeys = nil
@@ -300,11 +301,11 @@ func (s *Store) updateAgent(name string, change func(*Agent) error, record Recor
 		}
 		before := a
 		before.MachineAccess, before.Scopes = a.clone(), slices.Clone(a.Scopes)
-		owner, keys, created, by := a.Owner, a.SSHKeys, a.Created, a.CreatedBy
+		owner, keys, created, by, version := a.Owner, a.SSHKeys, a.Created, a.CreatedBy, a.Version
 		if err := change(&a); err != nil {
 			return err
 		}
-		a.Name, a.Owner, a.SSHKeys, a.Created, a.CreatedBy = name, owner, keys, created, by
+		a.Name, a.Owner, a.SSHKeys, a.Created, a.CreatedBy, a.Version = name, owner, keys, created, by, version
 		a.MachineAccess, a.Scopes = a.normal(), compactNames(a.Scopes)
 		if a.Preset != PresetCustom {
 			a.Scopes = nil
@@ -312,11 +313,15 @@ func (s *Store) updateAgent(name string, change func(*Agent) error, record Recor
 		if err := checkAgent(tx, a); err != nil {
 			return err
 		}
+		moved := !sameAccess(before.MachineAccess, a.MachineAccess)
+		if moved || a.Preset != before.Preset || !slices.Equal(a.Scopes, before.Scopes) {
+			a.Version++
+		}
 		out = a
 		if err := putAgent(tx, a); err != nil {
 			return err
 		}
-		if !sameAccess(before.MachineAccess, a.MachineAccess) {
+		if moved {
 			if err := putDirectAccess(tx, "agent:"+name, a.MachineAccess, s.now().UTC()); err != nil {
 				return err
 			}
@@ -606,7 +611,7 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 			}
 			a = existing
 		default:
-			a = Agent{Name: agentName, Owner: owner, Preset: preset, MachineAccess: t.normal(), Created: s.now().UTC(), CreatedBy: by}
+			a = Agent{Name: agentName, Owner: owner, Preset: preset, MachineAccess: t.normal(), Created: s.now().UTC(), CreatedBy: by, Version: 1}
 			if preset == PresetCustom {
 				a.Scopes = compactNames(t.Scopes)
 			}

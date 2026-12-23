@@ -408,7 +408,8 @@ func (s *Service) Add(ctx context.Context, who sshgate.Actor, in ClusterInput) (
 }
 
 // ClusterUpdate changes a cluster: what is given changes, the rest stays. A credential given (a token,
-// or a client certificate and key) replaces the one kept, which is never shown.
+// or a client certificate and key) replaces the one kept, which is never shown. A kept token goes only to the
+// server it was given for: another one, or a weaker check of its certificate, needs the token again.
 type ClusterUpdate struct {
 	Server        *string            `json:"server,omitempty"`
 	CA            *string            `json:"ca,omitempty"`
@@ -423,6 +424,16 @@ type ClusterUpdate struct {
 	Critical      *bool              `json:"critical,omitempty"`
 	Note          *string            `json:"note,omitempty"`
 	IfVersion     int64              `json:"if_version,omitempty"`
+}
+
+// sendsElsewhere reports whether b, changed from a, would send the token a keeps to another server, or to one
+// whose certificate is checked less or against something else. A client certificate's key is never sent.
+func sendsElsewhere(a, b store.Cluster) bool {
+	if len(a.Sealed) == 0 || a.Credential == store.CredentialClientCert {
+		return false
+	}
+	checked := a.Insecure || !b.Insecure && a.CA == b.CA && a.TLSServerName == b.TLSServerName
+	return !checked || !secrets.SameDestination(a.Server, b.Server)
 }
 
 // Update changes cluster name for who.
@@ -447,6 +458,7 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 		}
 	}
 	before, after, err := s.d.Store.UpdateCluster(name, in.IfVersion, who.Name, who.Via, func(c *store.Cluster) error {
+		was := *c
 		if in.Server != nil {
 			c.Server = strings.TrimSpace(*in.Server)
 			c.Local = cli(who)
@@ -486,6 +498,9 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 		}
 		if given {
 			return s.seal(c, cred)
+		}
+		if sendsElsewhere(was, *c) {
+			return fmt.Errorf("%w: "+secrets.GiveAgain, ErrBadInput, "the token")
 		}
 		return nil
 	}, func(before, after *store.Cluster) error {

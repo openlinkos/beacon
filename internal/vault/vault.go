@@ -130,7 +130,6 @@ var (
 	ErrTooLarge      = errors.New("the file is larger than the vault allows for one attachment")
 	ErrStorageFull   = errors.New("the vault's room for attachments is used up; delete some first")
 	ErrEmergency     = errors.New("the emergency access is not in a state that allows this; reload it")
-	ErrLocked        = errors.New("the vault is locked: unlock it with your password")
 	ErrUseOnly       = errors.New("this item is granted to you for use only; reading its secrets needs a read grant")
 
 	bucket      = []byte("team_credentials")

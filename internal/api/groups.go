@@ -40,6 +40,8 @@ func (s *Server) groupError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "group.not_found", "no group with this name")
 	case errors.Is(err, store.ErrExists):
 		writeError(w, http.StatusConflict, "group.exists", "a group with this name exists already")
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "group.changed", "the group changed since it was read; read it again")
 	case errors.Is(err, bridge.ErrBadInput):
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 	case errors.Is(err, bridge.ErrUnrecorded):
@@ -82,7 +84,7 @@ func (s *Server) createGroup(w http.ResponseWriter, r *http.Request, who bridge.
 
 func (s *Server) updateGroup(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in bridge.GroupChange
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !goodVersion(w, in.IfVersion) {
 		return
 	}
 	g, err := s.Bridge.UpdateUserGroup(r.Context(), who, r.PathValue("name"), in)

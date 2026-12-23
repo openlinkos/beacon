@@ -18,13 +18,13 @@ func checkDrill(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	var check oncall.DrillCheck
 	fs.StringVar(&check.URL, "url", "", "Beacon's external base URL")
-	fs.StringVar(&check.Owner, "owner", "", "username that owns the on-call agent")
+	fs.StringVar(&check.Owner, "owner", "", "username that owns the agent")
 	fs.StringVar(&check.Agent, "agent", "", "Beacon agent name")
 	fs.StringVar(&check.Machine, "machine", "", "enrolled machine selected for the drill")
 	fs.StringVar(&check.Reporter, "reporter", "", "standalone token name in the hook's reporter field")
 	fs.StringVar(&check.Hook, "hook", "", "check this loaded first-drill hook after applying configuration")
 	fs.StringVar(&check.Chat, "chat", "", "expected critical chat route (requires -hook)")
-	agentFile := fs.String("agent-token-file", "", "file used by the on-call agent")
+	agentFile := fs.String("agent-token-file", "", "file used by the agent")
 	reportFile := fs.String("report-token-file", "", "file used by the harness to report execution")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

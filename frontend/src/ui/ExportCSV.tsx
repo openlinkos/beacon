@@ -36,8 +36,8 @@ export function ExportCSV({ path, query }: { path: string; query: Query }) {
       const total = r.headers.get('X-Total-Count')
       const cut = r.headers.get('X-Export-Truncated') === 'true'
       saveFile(new Blob(['\ufeff', text], { type: 'text/csv;charset=utf-8' }), 'beacon-export.csv', r.headers.get('Content-Disposition'))
-      if (cut && total) toast(t('Exported the newest {rows} of {total} rows: an export holds at most 10,000. Narrow the filters to export the rest.', { rows, total }), 'info')
-      else if (cut) toast(t('Exported the newest {rows} rows; more match, and an export holds at most 10,000. Narrow the filters to export the rest.', { rows }), 'info')
+      if (cut && total && Number(total) > rows) toast(t('Exported the newest {rows} of {total} rows. Narrow the filters for the rest.', { rows, total }), 'info')
+      else if (cut) toast(t('Exported the newest {rows} rows. Narrow the filters for the rest.', { rows }), 'info')
       else toast(t('Exported {rows} rows.', { rows }))
     } catch (err) {
       toast(errorText(err), 'danger')
@@ -46,7 +46,7 @@ export function ExportCSV({ path, query }: { path: string; query: Query }) {
     }
   }
   return (
-    <button type="button" className="button" onClick={() => void run()} disabled={busy} title={t('The rows the filters select, at most 10,000')}>
+    <button type="button" className="button" onClick={() => void run()} disabled={busy} title={t('At most 10,000 rows')}>
       <Icon name="download" size="xs" /><span>{t('Export CSV')}</span>
     </button>
   )

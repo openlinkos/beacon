@@ -410,7 +410,7 @@ func TestReconfirmWithAnEmailCode(t *testing.T) {
 	}
 	sent++
 	right, subject, text := env.lastCode(t, sent)
-	if subject != "Your code to confirm a sensitive action on Beacon" || !strings.Contains(text, "unlocking the vault") {
+	if subject != "Your code to confirm a sensitive action on Beacon" || !strings.Contains(text, "to confirm a sensitive action as bob") {
 		t.Errorf("the message: %q\n%s", subject, text)
 	}
 	if code, out := b.do("POST", "/api/v1/sign-in/confirm", `{"password": "correct horse battery", "code": "`+right+`"}`); code != http.StatusOK || out["until"] == nil {

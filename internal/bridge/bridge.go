@@ -1,4 +1,4 @@
-// Package bridge closes the loop between the alerts and the people on call.
+// Package bridge closes the loop between the alerts and the people who handle them.
 //
 // The router hands each alert group to the bridge. A new group becomes a Feishu card in the alert
 // chat (or a plain message from the group's custom bot, for low severities or when the app's API
@@ -108,12 +108,18 @@ type Deps struct {
 	// UpsideDown reports whether the monitor of this id is upside down, a passing check making it down,
 	// for the evidence's probe results and the alert's page; nil without monitors.
 	UpsideDown func(monitor string) bool
+	// MonitorDescription is what the description of the monitor of this id says, for its alerts; nil without
+	// monitors.
+	MonitorDescription func(monitor string) string
 	// SSHConfig is the ssh configuration (ssh_config blocks and the known_hosts line) for the principal with
 	// this key (store.Principal.Key) and optional machine; nil without the SSH channel.
 	SSHConfig func(key, machine string) string
 	// Recheck closes what is open on the SSH channel for whoever may no longer reach it, after a
 	// credential, an agent or an account changed (sshgate.Gate.Recheck); nil without the channel.
 	Recheck func() int
+	// Jobs runs saved jobs on machines, for the healing rules and from an alert by hand; nil without the SSH
+	// channel.
+	Jobs JobRunner
 }
 
 // RuntimeDeps holds the mutable collaborators swapped atomically by UpdateConfig.
@@ -136,15 +142,21 @@ type Bridge struct {
 	lang    i18n.Lang
 	started time.Time
 	live    atomic.Pointer[RuntimeDeps]
-	// onTransition, when set, is told of every new firing episode and recovery (transitions.go).
-	onTransition atomic.Pointer[func(Transition)]
+	// onTransition, when set, is told of every new firing episode and recovery, when the group is saved
+	// (transitions.go); untold, under mu, is what it is not told of yet, by group.
+	onTransition atomic.Pointer[channelQueue]
+	untold       map[string][]Transition
 	// channelRoutes, when set, names the notification channels a service's alerts go to (transitions.go).
 	channelRoutes atomic.Pointer[func(service string) []string]
+	// vaultMayRead, when set, says who may read the details of the vault's audit entries (session_audit.go).
+	vaultMayRead atomic.Pointer[mayRead]
+	jobsMayRead  atomic.Pointer[mayRead] // the same of the entries about jobs
 
 	mu             sync.Mutex // serialises every change to the groups
 	watchdogAt     atomic.Int64
-	feishuFail     atomic.Int64 // unix nanoseconds of the last failed Feishu call, 0 after a success
-	hooks          hooks        // calls that wake agents, in flight (agents.go)
+	feishuFail     atomic.Int64    // unix nanoseconds of the last failed Feishu call, 0 after a success
+	hooks          hooks           // calls that wake agents, in flight (agents.go)
+	healing        map[string]bool // the runs of saved jobs this process follows, by delivery, protected by mu (healing.go)
 	webhookWake    chan struct{}
 	webhookActive  map[string]bool   // one in-flight notice per group, protected by mu
 	slackActive    bool              // one request at a time to the Slack channel, protected by mu
@@ -153,6 +165,8 @@ type Bridge struct {
 	pushoverCancelCursor int // next group to check for cancellation, protected by mu
 	chatRecoveryCursor   int // next group to check for a pending Feishu recovery, protected by mu
 	sessionCardCursor    int // next group to check for session changes, protected by mu
+
+	lanes lanes // what goes to the recipients' providers (lanes.go)
 
 	mailer atomic.Pointer[mail.Service] // the system mailer (email.go); nil: none
 }
@@ -188,7 +202,9 @@ func New(d Deps) *Bridge {
 		started:       d.Now(),
 		webhookWake:   make(chan struct{}, 1),
 		webhookActive: make(map[string]bool),
+		untold:        make(map[string][]Transition),
 	}
+	b.lanes.active, b.lanes.running, b.lanes.run = map[string]*delivery{}, map[string]bool{}, b.deliver
 	b.deliveryRoutes = b.notificationRoutes()
 	if d.Metrics != nil {
 		d.Metrics.Register("beacon_bridge_ready", "1 when the bridge can deliver alerts", "gauge", func() []metrics.Sample {
@@ -345,17 +361,13 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 		b.watchdogAt.Store(b.now().UnixNano())
 		return nil
 	}
-	sev := w.CommonLabels["severity"]
-	if sev == "none" {
+	if w.CommonLabels["severity"] == "none" {
 		return nil
-	}
-	if !slices.Contains(config.Severities, sev) {
-		sev = "warning"
 	}
 	id := GroupID(w.GroupKey)
 	exerciseRun := b.exerciseOrigin(ctx, id, w)
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.release(ctx)
 	g, exists := b.d.Store.Group(id)
 	wasFiring := exists && g.Firing()
 	var previous *store.IncidentOutcome
@@ -369,47 +381,43 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 	if wasFiring && w.Status == "firing" && len(g.MonitorMachines) > 0 && !sameMonitorMembers(g, w) {
 		g.MonitorMachines = nil
 	}
-	g.ID, g.Key, g.Severity = id, w.GroupKey, sev
-	g.Labels, g.Common, g.Annotations = w.GroupLabels, w.CommonLabels, w.CommonAnnotations
-	g.Alerts = g.Alerts[:0]
-	var starts time.Time
-	for _, a := range w.Alerts {
-		g.Alerts = append(g.Alerts, store.Alert{Fingerprint: a.Fingerprint, Status: a.Status, Labels: a.Labels, Annotations: a.Annotations, StartsAt: a.StartsAt, GeneratorURL: a.GeneratorURL})
-		if a.Status == "firing" && (starts.IsZero() || a.StartsAt.Before(starts)) {
-			starts = a.StartsAt
-		}
+	var before *firingAlerts
+	if wasFiring {
+		before = firingOf(&g)
 	}
+	quiet := wasFiring && w.Status == "firing" && g.Quiet // it fired under a silence: people hear of it now
+	if quiet {
+		before = nil
+	}
+	was, fired := g.Severity, firingNow(&g)
+	starts := b.describe(&g, w)
+	var start []healCall // the healing rules' jobs, started once the group is saved
+	var not []store.AgentCall
 	switch w.Status {
 	case "firing":
 		g.Status = "firing"
 		if !wasFiring {
-			g.OpeningSeverity = sev
-			g.Origin, g.ExerciseRun = "", exerciseRun
-			if exerciseRun != "" {
-				g.Origin = store.ExerciseOrigin
-			}
-			g.Ack, g.Silence, g.Notes, g.Agents = nil, nil, nil, nil
-			g.ProbeRuns, g.PassingCheck, g.PriorAcks, g.Notifications = nil, nil, nil, nil
-			g.NotifyWebhook, g.NotifySlack = false, false
-			g.Episode, g.Participation = newDelivery(), nil
-			g.HumanAcknowledgement = nil
-			g.MonitorMachines = b.incidentMonitorMachines(&g, w.TruncatedAlerts)
-			g.Buzzed, g.Pushed, g.Barked, g.ReceiptAt, g.ResolvedAt = time.Time{}, time.Time{}, time.Time{}, time.Time{}, time.Time{}
-			g.ChannelAt = time.Time{}
-			g.Receipt, g.MessageID, g.CardHash, g.Channel, g.ChatRouteID = "", "", "", "", ""
-			g.ReceiptRouteID, g.ReceiptExpiresAt = "", time.Time{}
-			g.PushoverCancelID, g.PushoverCancelStatus = "", ""
-			g.CardSessionHash, g.CardSessionAttemptAt = "", time.Time{}
-			g.StartsAt = starts
-			if g.StartsAt.IsZero() {
-				g.StartsAt = b.now()
-			}
-			b.notifyNew(ctx, &g)
+			b.open(&g, exerciseRun, starts, w.TruncatedAlerts)
+		}
+		var n news
+		if wasFiring {
+			n = newsOf(&g, was, fired)
+		}
+		if quiet {
+			g.Quiet = false
+			b.keepNews(&g, n)
+		}
+		switch {
+		case !wasFiring, quiet && b.unheld(&g, n):
+			b.notifyNew(&g)
 			b.wake(&g, "firing")
 			b.transition(&g, "firing")
-		} else {
-			b.refresh(ctx, &g)
+		case quiet: // a person has it already
+			b.wake(&g, "firing")
+		case !b.tellNews(&g, n):
+			b.refresh(&g)
 		}
+		start, not = b.heal(&g, before)
 	case "resolved":
 		if !wasFiring {
 			return nil
@@ -426,40 +434,43 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 		}
 		b.wake(&g, "resolved")
 		b.transition(&g, "resolved")
-		if err := b.saveGroup(g); err != nil {
+		if err := b.keep(g, b.outcome(g, b.now(), time.Time{})); err != nil {
 			return err
 		}
 		if len(g.WebhookNotices) > 0 || len(g.SlackNotices) > 0 {
 			b.wakeWebhooks()
 		}
-		b.submitNewPushoverCancellation(ctx, &g)
+		b.submitNewPushoverCancellation(&g)
 		if queuedRecovery {
-			b.sendChatRecovery(ctx, &g, len(g.ChatRecoveries)-1, b.now())
+			b.sendChatRecovery(&g, g.ChatRecoveries[len(g.ChatRecoveries)-1], b.now())
 		} else if g.Channel == "app" && chatRoute(&g) == "" && b.patchAllowed(&g, true) {
 			// An older card has a concrete message ID but no verified route for durable retry.
-			b.patch(ctx, &g)
-			return b.d.Store.PutGroup(g)
+			b.drawCard(&g)
 		}
 		return nil
 	}
-	err := b.d.Store.PutGroupWithOutcome(g, previous)
+	err := b.keep(g, previous)
+	if err == nil {
+		b.startHealing(ctx, &g, start, not)
+	}
 	if err == nil && (len(g.WebhookNotices) > 0 || len(g.SlackNotices) > 0) {
 		b.wakeWebhooks()
 	}
 	return err
 }
 
-func (b *Bridge) notifyNew(ctx context.Context, g *store.Group) {
+// notifyNew has people told of g by the first of its routes: queued here, and sent once g is saved (lanes.go).
+func (b *Bridge) notifyNew(g *store.Group) {
 	g.NotifiedAt = b.now()
 	pol := b.d.Config.Policy(g.Severity)
 	g.Channel = "none"
 	if pol.InitialPushover && b.d.Pushover != nil {
-		b.push(ctx, g)
+		b.push(g)
 		return
 	}
 	if pol.Channel == config.NotificationWebhookChannel || pol.Channel == config.SlackChannel {
-		g.NotifyWebhook = pol.Channel == config.NotificationWebhookChannel
-		g.NotifySlack = pol.Channel == config.SlackChannel
+		g.NotifyWebhook = g.NotifyWebhook || pol.Channel == config.NotificationWebhookChannel
+		g.NotifySlack = g.NotifySlack || pol.Channel == config.SlackChannel
 		b.queueWebhook(g, pol.Channel, "firing")
 		return
 	}
@@ -467,65 +478,145 @@ func (b *Bridge) notifyNew(ctx context.Context, g *store.Group) {
 		b.d.Log.Info("alert recorded without an initial human notification", "group", g.ID, "summary", b.title(g))
 		return
 	}
-	b.tryChat(ctx, g, pol)
+	if !b.tryChat(g, pol) {
+		b.undelivered(g)
+	}
+}
+
+func (b *Bridge) undelivered(g *store.Group) {
 	if g.Channel == "none" && g.Pushed.IsZero() {
 		b.d.Log.Error("alert could not be delivered by its initial routes", "group", g.ID, "summary", b.title(g))
 	}
 }
 
-// tryChat sends through the existing Feishu routes. The same group and delivery identity are
-// retained on retry, and NotifiedAt continues to govern scheduled phone escalation.
-func (b *Bridge) tryChat(ctx context.Context, g *store.Group, pol config.Policy) bool {
-	now := b.now()
-	attempted := false
-	phoneFallback := func() {
-		if g.Severity == "critical" && b.d.Pushover != nil && !pushoverAccepted(g) && notificationDue(g, "pushover", b.now()) {
-			b.push(ctx, g)
-			attempted = true
-		}
+// tryChat has the chat told by the first of the Feishu routes that is due, the app and then the group bot;
+// when it refuses the message, the next one takes its turn (chatRefused). The same group and delivery
+// identity are retained on retry, and NotifiedAt continues to govern scheduled phone escalation. It reports
+// whether anything is to be tried.
+func (b *Bridge) tryChat(g *store.Group, pol config.Policy) bool {
+	if pol.Channel == "app" && b.appAllowed(g.Severity) && notificationDue(g, "app", b.now()) {
+		b.dispatch(g, delivery{lane: laneApp, what: "app", make: b.makeCard})
+		return true
 	}
-	if pol.Channel == "app" && b.appAllowed(g.Severity) && notificationDue(g, "app", now) {
-		attempted = true
-		sessions := b.sessionSummary(g)
-		episode := g.Episode
-		if episode == "" {
-			episode = g.StartsAt.UTC().Format("20060102T150405")
-		}
-		id, err := b.d.Feishu.SendCard(ctx, b.d.Config.Feishu.ChatID, b.cardWithSessions(ctx, g, sessions), g.ID+"-"+episode)
+	return b.tryBot(g) || b.phoneFallback(g)
+}
+
+func (b *Bridge) tryBot(g *store.Group) bool {
+	if b.d.Bot == nil || !notificationDue(g, "webhook", b.now()) {
+		return false
+	}
+	b.dispatch(g, delivery{lane: laneBot, what: "webhook", make: b.makePlain})
+	return true
+}
+
+func (b *Bridge) phoneFallback(g *store.Group) bool {
+	if g.Severity != "critical" || b.d.Pushover == nil || pushoverAccepted(g) || !notificationDue(g, "pushover", b.now()) {
+		return false
+	}
+	b.push(g)
+	return true
+}
+
+func (b *Bridge) makeCard(ctx context.Context, d *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
+	api := b.d.Feishu
+	if api == nil || !d.tells(g) {
+		return nil, nil
+	}
+	key := g.Episode
+	if key == "" {
+		key = g.StartsAt.UTC().Format("20060102T150405")
+	}
+	if g.Telling != "" { // Feishu drops a second message with the key of the first
+		key += fmt.Sprintf("-%d", g.NotifiedAt.Unix())
+	}
+	sessions, hash, firing := b.sessionSummary(g), cardHash(g), g.Firing()
+	card, chat, route, id := b.cardWithSessions(ctx, g, sessions), b.d.Config.Feishu.ChatID, b.deliveryRoutes["app"], ""
+	call := func(ctx context.Context) (err error) {
+		id, err = api.SendCard(ctx, chat, card, d.group+"-"+key)
 		if err == nil && id == "" {
 			err = errors.New("feishu send: response did not confirm acceptance")
 		}
+		return err
+	}
+	return call, func(g *store.Group, err error) bool {
 		b.feishuResult(err)
-		b.recordNotification(g, "app", err)
-		if err == nil {
-			g.Channel, g.MessageID, g.CardAt, g.CardHash = "app", id, b.now(), cardHash(g)
-			g.ChannelAt, g.ChatRouteID = g.CardAt, b.deliveryRoutes["app"]
-			g.CardSessionHash = sessions.fingerprint()
-			b.count("feishu", "ok")
+		b.recordDelivery(d, g, route, err)
+		if err != nil {
+			b.count("feishu", "error")
+			b.d.Log.Error("feishu card failed; falling back", "group", g.ID, "err", err)
+			if d.tells(g) && g.Firing() {
+				phone := b.phoneFallback(g)
+				if !b.tryBot(g) && !phone {
+					b.undelivered(g)
+				}
+			}
 			return true
 		}
-		b.count("feishu", "error")
-		b.d.Log.Error("feishu card failed; falling back", "group", g.ID, "err", err)
-		phoneFallback()
-	}
-	if b.d.Bot != nil && notificationDue(g, "webhook", now) {
-		attempted = true
-		err := b.d.Bot.Send(ctx, b.plainFiring(g))
-		b.recordNotification(g, "webhook", err)
-		if err == nil {
-			g.Channel, g.ChannelAt, g.ChatRouteID = "webhook", b.now(), b.deliveryRoutes["webhook"]
-			b.count("feishu-bot", "ok")
+		b.count("feishu", "ok")
+		if d.episode != g.Episode || !d.tells(g) && g.ChannelAt.After(d.notified) {
+			b.outdateCard(g, id, route) // people have a newer message already
 			return true
 		}
-		b.count("feishu-bot", "error")
-		b.d.Log.Error("feishu group bot failed", "group", g.ID, "err", err)
+		earlier, was := g.MessageID, chatRoute(g)
+		g.Channel, g.MessageID, g.CardAt, g.CardHash = "app", id, b.now(), hash
+		g.ChannelAt, g.ChatRouteID, g.CardSessionHash = g.CardAt, route, sessions.fingerprint()
+		if !d.tells(g) {
+			g.ChannelAt = d.notified // the message of what they are told now is still to come
+		}
+		b.outdateCard(g, earlier, was)
+		b.catchUp(d, g, firing)
+		return true
 	}
-	phoneFallback()
-	return attempted
+}
+
+// catchUp has a message that was just sent show what became of g meanwhile.
+func (b *Bridge) catchUp(d *delivery, g *store.Group, firing bool) {
+	switch {
+	case firing && !g.Firing():
+		if b.queueChatRecovery(context.Background(), g) {
+			b.sendChatRecovery(g, g.ChatRecoveries[len(g.ChatRecoveries)-1], b.now())
+		}
+	case d.again:
+		b.showCard(g)
+	}
+}
+
+func (b *Bridge) makePlain(_ context.Context, d *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
+	bot := b.d.Bot
+	if bot == nil || !d.tells(g) {
+		return nil, nil
+	}
+	text, route := b.plainFiring(g), b.deliveryRoutes["webhook"]
+	return func(ctx context.Context) error { return bot.Send(ctx, text) }, func(g *store.Group, err error) bool {
+		b.recordDelivery(d, g, route, err)
+		if err != nil {
+			b.count("feishu-bot", "error")
+			b.d.Log.Error("feishu group bot failed", "group", g.ID, "err", err)
+			if d.tells(g) && g.Firing() && !b.phoneFallback(g) {
+				b.undelivered(g)
+			}
+			return true
+		}
+		b.count("feishu-bot", "ok")
+		at := b.now()
+		if !d.tells(g) {
+			if d.episode != g.Episode || g.Channel != "none" {
+				return true
+			}
+			at = d.notified
+		}
+		if g.MessageID != "" {
+			b.outdateCard(g, g.MessageID, chatRoute(g))
+			g.MessageID, g.CardHash = "", ""
+		}
+		g.Channel, g.ChannelAt, g.ChatRouteID = "webhook", at, route
+		b.catchUp(d, g, true)
+		return true
+	}
 }
 
 func (b *Bridge) chatRetryDue(g *store.Group, pol config.Policy, now time.Time) bool {
-	if g.Channel != "none" || pol.InitialPushover || g.NotifiedAt.IsZero() ||
+	if chatTold(g) || pol.InitialPushover || g.NotifiedAt.IsZero() ||
 		now.Sub(g.NotifiedAt) < notificationRetry || (pol.Channel != "app" && pol.Channel != "webhook") {
 		return false
 	}
@@ -534,50 +625,185 @@ func (b *Bridge) chatRetryDue(g *store.Group, pol config.Policy, now time.Time) 
 }
 
 // refresh updates the card when the alerts in the group changed, at most every five minutes.
-func (b *Bridge) refresh(ctx context.Context, g *store.Group) {
+func (b *Bridge) refresh(g *store.Group) {
 	h := cardHash(g)
 	if h == g.CardHash || b.now().Sub(g.CardAt) < patchEvery || !b.patchAllowed(g, false) {
 		return
 	}
-	b.patch(ctx, g)
+	b.drawCard(g)
 }
 
-func (b *Bridge) patch(ctx context.Context, g *store.Group) {
-	b.patchWithSessions(ctx, g, b.sessionSummary(g))
+// drawCard has the alert's card changed to what the alert is by then.
+func (b *Bridge) drawCard(g *store.Group) {
+	b.dispatch(g, delivery{lane: laneApp, what: "card", later: true, within: upkeepWithin, make: b.makePatch})
 }
 
-func (b *Bridge) patchWithSessions(ctx context.Context, g *store.Group, sessions cardSessions) {
-	err := b.d.Feishu.PatchCard(ctx, g.MessageID, b.cardWithSessions(ctx, g, sessions))
-	b.feishuResult(err)
-	if err != nil {
-		b.count("feishu-patch", "error")
-		b.d.Log.Warn("feishu card update failed", "group", g.ID, "err", err)
-		return
+func (b *Bridge) makePatch(ctx context.Context, d *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
+	api := b.d.Feishu
+	if api == nil || g.Channel != "app" || g.MessageID == "" || hasCurrentChatRecovery(g) {
+		return nil, nil
 	}
-	b.count("feishu-patch", "ok")
-	g.CardAt, g.CardHash = b.now(), cardHash(g)
-	g.CardSessionHash = sessions.fingerprint()
+	sessions, hash, id := b.sessionSummary(g), cardHash(g), g.MessageID
+	card := b.cardWithSessions(ctx, g, sessions)
+	return func(ctx context.Context) error { return api.PatchCard(ctx, id, card) }, func(g *store.Group, err error) bool {
+		b.feishuResult(err)
+		if err != nil {
+			b.count("feishu-patch", "error")
+			b.d.Log.Warn("feishu card update failed", "group", g.ID, "err", err)
+			return false
+		}
+		b.count("feishu-patch", "ok")
+		if g.MessageID != id {
+			return false
+		}
+		g.CardAt, g.CardHash, g.CardSessionHash = b.now(), hash, sessions.fingerprint()
+		b.catchUp(d, g, false)
+		return true
+	}
 }
 
-func (b *Bridge) push(ctx context.Context, g *store.Group) {
-	if !notificationDue(g, "pushover", b.now()) {
-		return
+// push has the phone ring for g, unless it was tried just now or is about to.
+func (b *Bridge) push(g *store.Group) {
+	if notificationDue(g, "pushover", b.now()) && b.onItsWay(g, "pushover") == nil {
+		b.dispatch(g, delivery{lane: lanePhone, what: "pushover", make: b.makePage})
+	}
+}
+
+// rings reports whether the recipients are still to be called for g: it fires, and nobody has it.
+func rings(g *store.Group) bool {
+	return g.Firing() && !g.Ack.StopsEscalation() && (g.Silence == nil || !store.PausesPeople(g.Silence.Kind))
+}
+
+func (b *Bridge) makePage(_ context.Context, d *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
+	phone := b.d.Pushover
+	if phone == nil || !d.tells(g) || !rings(g) {
+		return nil, nil
 	}
 	target, label := b.phoneLink(g)
-	rc, err := b.d.Pushover.Send(ctx, notify.Emergency{
-		Title: b.t("%s: %s", b.severityName(g.Severity), b.title(g)), Message: b.plainBody(g),
-		URL: target, URLTitle: label,
-	})
-	submittedAt := b.recordNotification(g, "pushover", err)
-	if err != nil {
-		b.count("pushover", "error")
-		b.d.Log.Error("pushover failed", "group", g.ID, "err", err)
-		return
+	page := notify.Emergency{Title: b.t("%s: %s", b.severityName(g.Severity), b.title(g)), Message: b.plainBody(g), URL: target, URLTitle: label}
+	route, lasts, receipt := b.deliveryRoutes["pushover"], pushoverLifetime(b.d.Config.Pushover.Expire.D()), ""
+	call := func(ctx context.Context) (err error) {
+		receipt, err = phone.Send(ctx, page)
+		return err
 	}
-	b.count("pushover", "ok")
-	g.Pushed, g.Receipt, g.ReceiptAt = submittedAt, rc, b.now()
-	g.ReceiptRouteID, g.ReceiptExpiresAt = b.deliveryRoutes["pushover"], g.Pushed.Add(pushoverLifetime(b.d.Config.Pushover.Expire.D()))
-	g.PushoverCancelID, g.PushoverCancelStatus = "", ""
+	return call, func(g *store.Group, err error) bool {
+		at := b.recordDelivery(d, g, route, err)
+		if err != nil {
+			b.count("pushover", "error")
+			b.d.Log.Error("pushover failed", "group", g.ID, "err", err)
+			return true
+		}
+		b.count("pushover", "ok")
+		if !d.tells(g) { // it rings for what people were told anew, or for an episode that is over
+			b.cancelPage(g, d.episode, receipt, route, at.Add(lasts))
+			b.submitNewPushoverCancellation(g)
+			return true
+		}
+		g.Pushed, g.Receipt, g.ReceiptAt = at, receipt, b.now()
+		g.ReceiptRouteID, g.ReceiptExpiresAt = route, at.Add(lasts)
+		g.PushoverCancelID, g.PushoverCancelStatus = "", ""
+		if !rings(g) { // somebody took it on, or it ended, while the page was on its way
+			b.queuePushoverCancellation(g)
+			b.submitNewPushoverCancellation(g)
+		}
+		return true
+	}
+}
+
+func (b *Bridge) makeBuzz(_ context.Context, d *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
+	api, id := b.d.Feishu, g.MessageID
+	if api == nil || id == "" || !d.tells(g) || !rings(g) {
+		return nil, nil
+	}
+	people, route := b.onCallIDs(), b.deliveryRoutes["feishu-buzz"]
+	return func(ctx context.Context) error { return api.UrgentApp(ctx, id, people) }, func(g *store.Group, err error) bool {
+		b.recordDelivery(d, g, route, err)
+		b.feishuResult(err)
+		if err != nil {
+			b.count("feishu-buzz", "error")
+			b.d.Log.Warn("feishu buzz failed", "group", g.ID, "err", err)
+			return true
+		}
+		b.count("feishu-buzz", "ok")
+		if d.tells(g) {
+			g.Buzzed = b.now()
+			b.showCard(g)
+		}
+		return true
+	}
+}
+
+func (b *Bridge) makeBark(_ context.Context, d *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
+	bark := b.d.Bark
+	if bark == nil || !d.tells(g) || !rings(g) {
+		return nil, nil
+	}
+	target, _ := b.phoneLink(g)
+	title, body, route := b.t("%s: %s", b.severityName(g.Severity), b.title(g)), b.plainBody(g), b.deliveryRoutes["bark"]
+	return func(ctx context.Context) error { return bark.Send(ctx, title, body, target) }, func(g *store.Group, err error) bool {
+		b.recordDelivery(d, g, route, err)
+		if err != nil {
+			b.count("bark", "error")
+			b.d.Log.Warn("bark failed", "group", g.ID, "err", err)
+			return true
+		}
+		b.count("bark", "ok")
+		if d.tells(g) {
+			g.Barked = b.now()
+		}
+		return true
+	}
+}
+
+// askReceipt asks Pushover whether somebody acknowledged the page of g on their phone.
+func (b *Bridge) askReceipt(g *store.Group) {
+	receipt := g.Receipt
+	b.dispatch(g, delivery{lane: laneReceipt, what: "receipt", within: upkeepWithin, make: func(_ context.Context, _ *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
+		phone := b.d.Pushover
+		if phone == nil || g.Receipt != receipt || !rings(g) {
+			return nil, nil
+		}
+		var r notify.Receipt
+		call := func(ctx context.Context) (err error) {
+			r, err = phone.Receipt(ctx, receipt)
+			return err
+		}
+		return call, func(g *store.Group, err error) bool {
+			switch {
+			case err != nil:
+				b.d.Log.Warn("pushover receipt failed", "group", g.ID, "err", err)
+				return false
+			case g.Receipt != receipt || !rings(g):
+				return false
+			case r.Acknowledged:
+				b.ackedOnPhone(g, r)
+				return true
+			case r.Expired:
+				g.Receipt = ""
+				return true
+			}
+			return false
+		}
+	}})
+}
+
+func (b *Bridge) ackedOnPhone(g *store.Group, r notify.Receipt) {
+	g.Receipt = "" // Acknowledging on the phone already stops retries.
+	by := "Pushover"
+	if r.Device != "" {
+		by += " (" + r.Device + ")"
+	}
+	if g.Ack != nil {
+		rememberAck(g, *g.Ack)
+	}
+	g.Ack = &store.Ack{By: by, Via: "pushover", At: r.At, Kind: "person", Severity: g.Severity}
+	if g.Ack.At.IsZero() {
+		g.Ack.At = b.now()
+	}
+	b.recordPushoverDeviceAcknowledgement(g, g.Ack.At)
+	recordParticipation(g, Actor{Name: by, Via: "pushover"}, "ack", g.Ack.At)
+	_ = b.d.Store.Audit(store.AuditEntry{Actor: by, Via: "pushover", Action: "ack", Target: g.ID, Detail: b.title(g)})
+	b.showCard(g)
 }
 
 // ---- Clicks
@@ -586,15 +812,16 @@ func (b *Bridge) push(ctx context.Context, g *store.Group) {
 func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Response {
 	person, ok := b.d.Config.OnCallByID[a.OpenID]
 	if !ok {
-		return feishu.Response{Toast: b.t("Only the people on call can act on alerts"), ToastKind: "error"}
+		return feishu.Response{Toast: b.t("Only recipients can act on alerts"), ToastKind: "error"}
 	}
 	act, _ := a.Value["a"].(string)
 	id, _ := a.Value["g"].(string)
+	ctx = b.withLocations(ctx, id)
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.release(ctx)
 	g, ok := b.d.Store.Group(id)
 	if !ok {
-		return feishu.Response{Toast: b.t("Unknown alert; it may have been cleaned up"), ToastKind: "warning"}
+		return feishu.Response{Toast: b.t("Alert not found"), ToastKind: "warning"}
 	}
 	if !currentCardAction(&g, a) {
 		return feishu.Response{Toast: b.t("Open the current alert card to act."), ToastKind: "warning"}
@@ -621,10 +848,11 @@ func (b *Bridge) HandleAction(ctx context.Context, a feishu.Action) feishu.Respo
 	card := b.cardWithSessions(ctx, &g, sessions)
 	g.CardAt, g.CardHash = b.now(), cardHash(&g)
 	g.CardSessionHash = sessions.fingerprint()
+	b.drawAgain(&g)
 	if err := b.d.Store.PutGroup(g); err != nil {
 		b.d.Log.Error("save group", "err", err)
 	} else {
-		b.submitNewPushoverCancellation(ctx, &g)
+		b.submitNewPushoverCancellation(&g)
 	}
 	b.auditAct(&g, who, act, takenFrom)
 	return feishu.Response{Toast: toast, ToastKind: "success", Card: card}
@@ -669,7 +897,7 @@ func (b *Bridge) auditAct(g *store.Group, who Actor, act, takenFrom string) {
 // person's without replacing it. A person's that replaces someone else's takes the alert over: it names
 // the holder it replaced (From), which ack returns.
 func (b *Bridge) ack(g *store.Group, who Actor, note string) (from string) {
-	a := store.Ack{By: who.Name, Via: who.Via, Note: note, At: b.now(), Kind: actorKind(who), Run: who.Run, Reason: who.Reason}
+	a := store.Ack{By: who.Name, Via: who.Via, Note: note, At: b.now(), Kind: actorKind(who), Severity: g.Severity, Run: who.Run, Reason: who.Reason}
 	if !a.StopsEscalation() && g.Ack.StopsEscalation() {
 		rememberAck(g, a)
 		return ""
@@ -776,10 +1004,14 @@ func (b *Bridge) markSilence(g *store.Group, silence store.Silence, who Actor) {
 	if !store.PausesPeople(silence.Kind) && g.Silence.Pauses(b.now()) {
 		return
 	}
-	g.Silence = &silence
-	if g.Ack == nil {
+	switch {
+	case g.Ack == nil:
 		b.ack(g, who, "")
+		g.Ack.Silence = silence.ID // it ends with the silence (endSilence)
+	case g.Silence != nil && g.Ack.Silence == g.Silence.ID:
+		g.Ack.Silence = silence.ID
 	}
+	g.Silence = &silence
 	if !store.PausesPeople(silence.Kind) {
 		return
 	}
@@ -799,13 +1031,14 @@ func (b *Bridge) Tick(ctx context.Context) {
 
 func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.release(ctx)
 	if ctx.Err() != nil {
 		return
 	}
 	ttl := b.d.Config.AckTTL.D()
 	groups := b.d.Store.Groups()
 	retryChat := -1
+	var silences []store.SilenceRecord
 	for i, g := range groups {
 		if ctx.Err() != nil {
 			return
@@ -823,100 +1056,62 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 			continue
 		}
 		changed := false
+		if g.Silence != nil {
+			if silences == nil {
+				silences = b.d.Store.SilenceRecords()
+			}
+			if silenceOver(&g, silences, now) {
+				changed = b.endSilence(&g)
+			}
+		}
 		pol := b.d.Config.Policy(g.Severity)
-		silenced := g.Silence.Pauses(now)
-		if g.Ack != nil && now.Sub(g.Ack.At) > ttl && !silenced {
+		silenced := g.Silence != nil && store.PausesPeople(g.Silence.Kind) // one that ended is off by now, unless maintenance puts it off
+		if g.Ack != nil && now.Sub(g.Ack.At) > ttl && !silenced && !b.InMaintenance(b.service(&g), now) {
 			resume := g.Ack.StopsEscalation()
 			rememberAck(&g, *g.Ack)
 			g.Ack, g.Silence = nil, nil
 			if resume {
-				b.d.Log.Info("acknowledgement lapsed; escalating again", "group", g.ID)
-				if g.ChannelAt.IsZero() && (g.Channel == "app" || g.Channel == "webhook") {
-					g.ChannelAt = g.NotifiedAt
-				}
-				g.NotifiedAt, g.Buzzed, g.Pushed, g.Barked, g.Receipt = now, time.Time{}, time.Time{}, time.Time{}, ""
-				g.ReceiptAt, g.ReceiptExpiresAt, g.ReceiptRouteID = time.Time{}, time.Time{}, ""
-			}
-			if b.patchAllowed(&g, false) {
-				b.patch(ctx, &g)
+				b.d.Log.Info("acknowledgement lapsed; people are told again", "group", g.ID)
+				b.ackEnded(&g)
+				b.tellAgain(&g)
+			} else {
+				b.showCard(&g)
 			}
 			changed = true
 		}
 		canEscalate := !g.Ack.StopsEscalation() && !silenced
 		if canEscalate && !g.NotifiedAt.IsZero() {
 			since := now.Sub(g.NotifiedAt)
+			if !g.EscalatesFrom.IsZero() {
+				since = now.Sub(g.EscalatesFrom)
+			}
 			if pol.Buzz > 0 && g.Buzzed.IsZero() && g.MessageID != "" && b.d.Feishu != nil && since >= pol.Buzz.D() && b.quota() < 1 &&
-				notificationDue(&g, "feishu-buzz", now) {
-				err := b.d.Feishu.UrgentApp(ctx, g.MessageID, b.onCallIDs())
-				b.recordNotification(&g, "feishu-buzz", err)
-				b.feishuResult(err)
-				if err != nil {
-					b.count("feishu-buzz", "error")
-					b.d.Log.Warn("feishu buzz failed", "group", g.ID, "err", err)
-				} else {
-					b.count("feishu-buzz", "ok")
-					g.Buzzed = now
-					if b.patchAllowed(&g, false) {
-						b.patch(ctx, &g)
-					}
-				}
-				changed = true
+				notificationDue(&g, "feishu-buzz", now) && b.onItsWay(&g, "feishu-buzz") == nil {
+				b.dispatch(&g, delivery{lane: laneApp, what: "feishu-buzz", make: b.makeBuzz})
 			}
 			lastPush := latestNotification(&g, "pushover")
-			retryInitial := g.Severity == "critical" && (pol.Channel != "none" || pol.InitialPushover) && lastPush.Result == "failed" && !lastPush.At.Before(g.NotifiedAt)
-			if b.d.Pushover != nil && !pushoverAccepted(&g) && (retryInitial || (pol.Pushover > 0 && since >= pol.Pushover.D())) &&
-				notificationDue(&g, "pushover", now) {
-				b.push(ctx, &g)
-				changed = true
+			tried := !lastPush.At.Before(g.NotifiedAt)
+			retryInitial := g.Severity == "critical" && (pol.Channel != "none" || pol.InitialPushover) && lastPush.Result == "failed" && tried ||
+				pol.InitialPushover && !tried && !chatTold(&g) // Beacon stopped before the page was sent
+			if b.d.Pushover != nil && !pushoverAccepted(&g) &&
+				(retryInitial || b.chatWaits(&g, now) || (pol.Pushover > 0 && since >= pol.Pushover.D())) {
+				b.push(&g)
 			}
 			if pol.Bark > 0 && g.Barked.IsZero() && b.d.Bark != nil && since >= pol.Bark.D() &&
-				notificationDue(&g, "bark", now) {
-				target, _ := b.phoneLink(&g)
-				err := b.d.Bark.Send(ctx, b.t("%s: %s", b.severityName(g.Severity), b.title(&g)), b.plainBody(&g), target)
-				b.recordNotification(&g, "bark", err)
-				if err != nil {
-					b.count("bark", "error")
-					b.d.Log.Warn("bark failed", "group", g.ID, "err", err)
-				} else {
-					b.count("bark", "ok")
-					g.Barked = now
-				}
-				changed = true
+				notificationDue(&g, "bark", now) && b.onItsWay(&g, "bark") == nil {
+				b.dispatch(&g, delivery{lane: laneBark, what: "bark", make: b.makeBark})
 			}
 		}
 		if upkeep && canEscalate && g.Receipt != "" && b.d.Pushover != nil && now.Sub(g.ReceiptAt) >= receiptEvery &&
 			b.pushoverReceiptRouteMatches(&g) {
 			g.ReceiptAt, changed = now, true
-			r, err := b.d.Pushover.Receipt(ctx, g.Receipt)
-			switch {
-			case err != nil:
-				b.d.Log.Warn("pushover receipt failed", "group", g.ID, "err", err)
-			case r.Acknowledged:
-				g.Receipt = "" // Acknowledging on the phone already stops retries.
-				by := "Pushover"
-				if r.Device != "" {
-					by += " (" + r.Device + ")"
-				}
-				if g.Ack != nil {
-					rememberAck(&g, *g.Ack)
-				}
-				g.Ack = &store.Ack{By: by, Via: "pushover", At: r.At, Kind: "person"}
-				if g.Ack.At.IsZero() {
-					g.Ack.At = now
-				}
-				b.recordPushoverDeviceAcknowledgement(&g, g.Ack.At)
-				recordParticipation(&g, Actor{Name: by, Via: "pushover"}, "ack", g.Ack.At)
-				_ = b.d.Store.Audit(store.AuditEntry{Actor: by, Via: "pushover", Action: "ack", Target: g.ID, Detail: b.title(&g)})
-				if b.patchAllowed(&g, false) {
-					b.patch(ctx, &g)
-				}
-			case r.Expired:
-				g.Receipt = ""
-			}
+			b.askReceipt(&g)
 		}
 		if changed {
-			if err := b.d.Store.PutGroup(g); err != nil {
+			if err := b.keep(g, nil); err != nil {
 				b.d.Log.Error("save group", "err", err)
+			} else if len(g.WebhookNotices) > 0 || len(g.SlackNotices) > 0 {
+				b.wakeWebhooks()
 			}
 			groups[i] = g
 		}
@@ -925,14 +1120,12 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 			retryChat = i
 		}
 	}
-	// Try one group after checking every scheduled phone route so chat retries cannot take their turn.
-	if retryChat >= 0 && ctx.Err() == nil {
+	// Try one group after checking every scheduled phone route so chat retries cannot take their turn, and
+	// only when no alert waits for the chat to be told of it.
+	if retryChat >= 0 && ctx.Err() == nil &&
+		b.lanes.find(func(d *delivery) bool { return d.what == "app" || d.what == "webhook" }) == nil {
 		g := &groups[retryChat]
-		if b.tryChat(ctx, g, b.d.Config.Policy(g.Severity)) {
-			if err := b.d.Store.PutGroup(*g); err != nil {
-				b.d.Log.Error("save retried chat delivery", "group", g.ID, "err", err)
-			}
-		}
+		b.tryChat(g, b.d.Config.Policy(g.Severity))
 	}
 	if upkeep {
 		b.retryPushoverCancellation(ctx, groups, b.now())
@@ -942,10 +1135,23 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 	}
 }
 
+// chatWaits reports whether a critical alert has waited too long for the chat to take its message.
+func (b *Bridge) chatWaits(g *store.Group, now time.Time) bool {
+	if g.Severity != "critical" {
+		return false
+	}
+	for _, what := range []string{"app", "webhook"} {
+		if d := b.onItsWay(g, what); d != nil && now.Sub(d.since) >= phoneAfter {
+			return true
+		}
+	}
+	return false
+}
+
 func (b *Bridge) onCallIDs() []string {
 	ids := make([]string, 0, len(b.d.Config.Feishu.OnCall))
 	for _, p := range b.d.Config.Feishu.OnCall {
-		if p.OpenID != "" { // someone on call only in Telegram or Slack
+		if p.OpenID != "" { // a recipient only in Telegram or Slack
 			ids = append(ids, p.OpenID)
 		}
 	}
@@ -985,6 +1191,9 @@ func (b *Bridge) Ready() (bool, []string) {
 			why = append(why, "Slack has a failed delivery waiting to retry")
 		}
 	}
+	if b.d.Store.Unsaved() != nil {
+		why = append(why, "the database takes no writes, its disk may be full")
+	}
 	return len(why) == 0, why
 }
 
@@ -992,6 +1201,8 @@ func (b *Bridge) Ready() (bool, []string) {
 func (b *Bridge) Run(ctx context.Context, ping func(ctx context.Context, ok bool) error) {
 	var background sync.WaitGroup
 	defer background.Wait()
+	b.lanes.begin(ctx)
+	defer b.lanes.stop()
 	b.resumeWakes(ctx)
 	b.initOutcomes()
 	b.sendWebhooks(ctx, &background)
@@ -1082,6 +1293,8 @@ type Actor struct {
 	// store.CleanReason); what it writes keeps them.
 	Run    string
 	Reason string
+	// Address is the IP the request came from, for the sessions it opens; empty where none is known.
+	Address string
 }
 
 // ActorOf is the actor a principal is when it comes through via.
@@ -1108,13 +1321,15 @@ type GroupView struct {
 	Silence     *store.Silence    `json:"silence,omitempty"`
 	Buzzed      *time.Time        `json:"buzzed_at,omitempty"`
 	Pushed      *time.Time        `json:"pushover_at,omitempty"`
+	Machines    []string          `json:"machines,omitempty"` // in a list: the machines it is about that the reader reaches
 	Runbook     string            `json:"runbook,omitempty"`
 	Dashboard   string            `json:"dashboard,omitempty"`
 	Notes       []store.Note      `json:"notes,omitempty"`
-	Agents      []store.AgentCall `json:"agents,omitempty"` // the hooks called to wake agents, and how that went
+	Agents      []store.AgentCall `json:"agents,omitempty"` // what the healing rules did, and jobs run by hand, and how that went
 	Page        string            `json:"page,omitempty"`   // the signed link to the alert's page, for people
 
 	PushoverCancellation string `json:"pushover_cancellation,omitempty"`
+	Quiet                bool   `json:"-"` // people were not told of it: it began to fire under a silence
 }
 
 func tp(t time.Time) *time.Time {
@@ -1138,6 +1353,7 @@ func (b *Bridge) view(g *store.Group) GroupView {
 		Channel: g.Channel, Ack: g.Ack, AckVersion: ackVersion(g), Episode: g.Episode, Silence: g.Silence, Buzzed: tp(g.Buzzed), Pushed: acceptedPushoverAt(g),
 		Runbook: b.link(cfg.Links.Runbook, g), Dashboard: b.link(cfg.Links.GrafanaService, g),
 		Notes: g.Notes, Agents: g.Agents, Page: b.incidentPage(g), PushoverCancellation: g.PushoverCancelStatus,
+		Quiet: g.Quiet,
 	}
 }
 
@@ -1278,12 +1494,15 @@ func (b *Bridge) Summarize() Summary {
 // echo tells the alert chat what someone did, in a plain message that mentions nobody whatever it
 // quotes: titles, notes, comments and names are text from outside Beacon or from people (chatSafe).
 func (b *Bridge) echo(ctx context.Context, text string) {
-	bot := b.rt().Bot
-	if bot == nil {
+	if kept, ok := ctx.Value(echoesKey{}).(*[]string); ok { // one message for several alerts (alerts_bulk.go)
+		*kept = append(*kept, text)
 		return
 	}
-	if err := bot.Send(ctx, chatSafe(text)); err != nil {
-		b.d.Log.Warn("echo to the alert chat failed", "err", err)
+	if b.rt().Bot == nil {
+		return
+	}
+	if text = chatSafe(text); !b.queueEcho(text) {
+		b.sendEcho(ctx, text)
 	}
 }
 
@@ -1329,7 +1548,7 @@ func (b *Bridge) AckWith(ctx context.Context, id string, who Actor, note string,
 
 func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note string, o AckOptions) (GroupView, error) {
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.release(ctx)
 	g, ok := b.d.Store.Group(id)
 	if !ok {
 		return GroupView{}, ErrNotFound
@@ -1346,9 +1565,7 @@ func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note str
 	note = strings.TrimSpace(note)
 	from := b.ack(&g, who, note)
 	recordParticipation(&g, who, "ack", b.now())
-	if b.patchAllowed(&g, false) {
-		b.patch(ctx, &g)
-	}
+	b.showCard(&g)
 	if err := b.d.Store.PutGroup(g); err != nil {
 		return GroupView{}, err
 	}
@@ -1362,7 +1579,7 @@ func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note str
 		text = b.t("%s recorded an Agent acknowledgement for \"%s\" via %s", who.Name, b.title(&g), b.viaName(who.Via))
 	}
 	_ = b.d.Store.Audit(audit)
-	b.submitNewPushoverCancellation(ctx, &g)
+	b.submitNewPushoverCancellation(&g)
 	b.echo(ctx, text+noteSuffix(b, note))
 	return b.view(&g), nil
 }
@@ -1388,7 +1605,7 @@ func (b *Bridge) silenceAlert(ctx context.Context, id string, d time.Duration, w
 		return GroupView{}, fmt.Errorf("%w: say why in the comment", ErrBadInput)
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.release(ctx)
 	g, ok := b.d.Store.Group(id)
 	if !ok {
 		return GroupView{}, ErrNotFound
@@ -1403,14 +1620,12 @@ func (b *Bridge) silenceAlert(ctx context.Context, id string, d time.Duration, w
 		return GroupView{}, err
 	}
 	recordParticipation(&g, who, "silence", b.now())
-	if b.patchAllowed(&g, false) {
-		b.patch(ctx, &g)
-	}
+	b.showCard(&g)
 	if err := b.d.Store.PutGroup(g); err != nil {
 		return GroupView{}, err
 	}
 	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "silence", Target: g.ID, Detail: d.String() + ": " + comment})
-	b.submitNewPushoverCancellation(ctx, &g)
+	b.submitNewPushoverCancellation(&g)
 	b.echo(ctx, b.t("%s silenced \"%s\" for %s via %s: %s", who.Name, b.title(&g), b.dur(d), b.viaName(who.Via), comment))
 	return b.view(&g), nil
 }
@@ -1436,7 +1651,7 @@ func (b *Bridge) SilenceLabels(ctx context.Context, labels map[string]string, d 
 		}
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.release(ctx)
 	now := b.now()
 	id, err := b.createSilence(ctx, labels, now, now.Add(d), who, comment)
 	if err != nil {
@@ -1448,9 +1663,7 @@ func (b *Bridge) SilenceLabels(ctx context.Context, labels map[string]string, d 
 		}
 		b.markSilence(&g, store.Silence{ID: id, By: who.Name, Until: now.Add(d)}, who)
 		recordParticipation(&g, who, "silence", now)
-		if b.patchAllowed(&g, false) {
-			b.patch(ctx, &g)
-		}
+		b.showCard(&g)
 		_ = b.d.Store.PutGroup(g)
 	}
 	s := alertmanager.Silence{ID: id, StartsAt: now, EndsAt: now.Add(d), CreatedBy: who.Name, Comment: comment}
@@ -1494,23 +1707,29 @@ func everyAlertHas(g *store.Group, labels map[string]string) bool {
 	return true
 }
 
-// ExpireSilence ends a silence.
+// ExpireSilence ends a silence, and tells people again of what it held back (endSilence).
 func (b *Bridge) ExpireSilence(ctx context.Context, silenceID string, who Actor) error {
 	if silenceID == "" {
 		return fmt.Errorf("%w: no silence id", ErrBadInput)
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.release(ctx)
 	if err := b.d.AM.ExpireSilence(ctx, silenceID); err != nil {
 		return err
 	}
 	for _, g := range b.d.Store.Groups() {
-		if g.Silence != nil && g.Silence.ID == silenceID {
+		if g.Silence == nil || g.Silence.ID != silenceID {
+			continue
+		}
+		if g.Firing() {
+			b.endSilence(&g)
+		} else {
 			g.Silence = nil
-			if b.patchAllowed(&g, false) {
-				b.patch(ctx, &g)
-			}
-			_ = b.d.Store.PutGroup(g)
+		}
+		if err := b.keep(g, nil); err != nil {
+			b.d.Log.Error("save group", "err", err)
+		} else if len(g.WebhookNotices) > 0 || len(g.SlackNotices) > 0 {
+			b.wakeWebhooks()
 		}
 	}
 	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "expire_silence", Target: silenceID})
@@ -1531,8 +1750,26 @@ func (b *Bridge) Silences(ctx context.Context) ([]alertmanager.Silence, error) {
 // Audit returns the latest audit entries.
 func (b *Bridge) Audit(limit int) []store.AuditEntry { return b.d.Store.AuditLog(limit) }
 
-// AuditQuery is the audit log with a filter and pagination: the entries matching f, newest first,
-// and how many match in all.
-func (b *Bridge) AuditQuery(f store.AuditFilter) ([]store.AuditEntry, int, error) {
-	return b.d.Store.AuditQuery(f)
+// AuditTargets returns the targets of the audit entries f selects with one of actions, each once with
+// each action.
+func (b *Bridge) AuditTargets(ctx context.Context, f store.AuditFilter, actions []string) ([]store.AuditEntry, error) {
+	return b.d.Store.AuditTargets(ctx, f, actions)
+}
+
+// AlertTitle is the title of an alert group, empty when there is none with this id any more.
+func (b *Bridge) AlertTitle(id string) string {
+	g, ok := b.d.Store.Group(id)
+	if !ok {
+		return ""
+	}
+	return cleanLine(b.title(&g))
+}
+
+// SessionMachine is what a session was on, empty when it is gone or p may not see it.
+func (b *Bridge) SessionMachine(p store.Principal, id string) string {
+	r, ok := b.d.Store.Session(id)
+	if !ok || !b.d.Store.SessionAccess(p).Visible(r) {
+		return ""
+	}
+	return r.Machine
 }

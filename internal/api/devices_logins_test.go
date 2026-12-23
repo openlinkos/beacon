@@ -43,7 +43,7 @@ func TestDeviceSavesAndUpdatesLogins(t *testing.T) {
 	acc := mustAccount(t, d.e.Store, "alice")
 	sid, _, _ := d.e.Store.CreateAccountSession(acc, time.Hour, store.SessionInfo{})
 	p, _ := d.e.Store.AccountPrincipal("alice")
-	p = unlockedIn(t, d.e.Store, p.InConsoleSession(sid))
+	p = p.InConsoleSession(sid)
 	add := func(in string) string {
 		t.Helper()
 		var item vault.ItemInput
@@ -140,7 +140,7 @@ func TestDeviceKeepsTOTP(t *testing.T) {
 	acc := mustAccount(t, d.e.Store, "alice")
 	sid, _, _ := d.e.Store.CreateAccountSession(acc, time.Hour, store.SessionInfo{})
 	p, _ := d.e.Store.AccountPrincipal("alice")
-	p = unlockedIn(t, d.e.Store, p.InConsoleSession(sid))
+	p = p.InConsoleSession(sid)
 	add := func(in string) string {
 		t.Helper()
 		var item vault.ItemInput

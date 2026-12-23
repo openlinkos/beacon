@@ -12,6 +12,7 @@
 //   - Dates, times, durations and numbers go through the formatters here, never through t().
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import { speak } from './refusals'
 
 export type Language = 'en' | 'zh'
 type Vars = Record<string, string | number>
@@ -38,11 +39,16 @@ type Formatters = {
   date: (d: DateLike) => string // 30 Nov 2026
   time: (d: DateLike) => string // 14:05
   dateTime: (d: DateLike) => string // 30 Nov 2026, 14:05
+  moment: (d: DateLike) => string // to the second, with the date unless it is today: 14:05:09, 30 Nov, 14:05:09
   relative: (d: DateLike, now?: number) => string // 5 minutes ago, in 2 hours, just now
   duration: (ms: number) => string // 2h 5m
   number: (n: number, options?: Intl.NumberFormatOptions) => string
   percent: (fraction: number, digits?: number) => string // 0.9995 -> 99.95%
 }
+
+// calendarDays counts the midnights from one moment to another.
+const calendarDays = (from: Date, to: Date) =>
+  Math.round((new Date(to).setHours(0, 0, 0, 0) - new Date(from).setHours(0, 0, 0, 0)) / 86400_000)
 
 // formatters are the language's; entries, its catalogue, give the words Intl has none for: "just now",
 // rather than Intl's "now", which reads oddly in a sentence ("set now by ada").
@@ -52,7 +58,12 @@ function formatters(language: Language, entries: Record<string, string> = {}): F
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' })
   const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short' })
   const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
-  const relative = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  const clock: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }
+  const second = new Intl.DateTimeFormat(locale, clock)
+  const daySecond = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', ...clock })
+  const yearSecond = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'short', day: 'numeric', ...clock })
+  const relative = new Intl.RelativeTimeFormat(locale)
+  const named = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
   const units: [Intl.RelativeTimeFormatUnit, number][] = [
     ['year', 365 * 86400], ['month', 30 * 86400], ['week', 7 * 86400], ['day', 86400], ['hour', 3600], ['minute', 60], ['second', 1],
   ]
@@ -64,13 +75,21 @@ function formatters(language: Language, entries: Record<string, string> = {}): F
     date: d => { const x = toDate(d); return x ? date.format(x) : '' },
     time: d => { const x = toDate(d); return x ? time.format(x) : '' },
     dateTime: d => { const x = toDate(d); return x ? dateTime.format(x) : '' },
+    moment: d => {
+      const x = toDate(d)
+      if (!x) return ''
+      const now = new Date()
+      return (calendarDays(x, now) === 0 ? second : x.getFullYear() === now.getFullYear() ? daySecond : yearSecond).format(x)
+    },
     relative: (d, now = Date.now()) => {
       const x = toDate(d)
       if (!x) return ''
       const seconds = (x.getTime() - now) / 1000
       if (Math.round(seconds) === 0) return justNow
       for (const [unit, size] of units) {
-        if (Math.abs(seconds) >= size || unit === 'second') return relative.format(Math.round(seconds / size), unit)
+        if (Math.abs(seconds) < size && unit !== 'second') continue
+        // Days have names ("tomorrow"), which go by the calendar rather than by 24 hours.
+        return unit === 'day' ? named.format(calendarDays(new Date(now), x), unit) : relative.format(Math.round(seconds / size), unit)
       }
       return ''
     },
@@ -146,7 +165,11 @@ export function I18nProvider({ language, onChange, fallback = null, children }: 
   useEffect(() => {
     let live = true
     loadCatalogue(language).then(
-      c => { if (live) setCatalogue(c) },
+      c => {
+        if (!live) return
+        speak({ language: c.language, t: (text, vars) => interpolate(c.entries[text] ?? text, vars) })
+        setCatalogue(c)
+      },
       () => { if (live) setCatalogue(prev => ({ language: language ?? 'en', entries: {}, languages: prev?.languages ?? [] })) }, // English rather than nothing
     )
     return () => { live = false }

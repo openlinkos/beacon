@@ -487,13 +487,13 @@ func TestTelnetSession(t *testing.T) {
 	}
 	cast, _ := io.ReadAll(rc)
 	_ = rc.Close()
-	for _, want := range []string{"switch-1 over Telnet", "show version", "Uptime 3 days", "alice typed at a password prompt; not recorded", `"r","132x43"`} {
+	for _, want := range []string{"switch-1 over Telnet", "show version", "Uptime 3 days", `"r","132x43"`} {
 		if !strings.Contains(string(cast), want) {
 			t.Errorf("the recording has no %q", want)
 		}
 	}
-	if strings.Contains(string(cast), telnetPassword) || strings.Contains(string(cast), "s3cr") {
-		t.Error("the recording holds the password")
+	if strings.Contains(string(cast), telnetPassword) || strings.Contains(string(cast), "s3cr") || strings.Contains(string(cast), `,"i",`) {
+		t.Error("the recording holds the password, or what was typed")
 	}
 
 	full, err := e.g.Session(tr.ID)
@@ -851,7 +851,7 @@ func TestTelnetSecrets(t *testing.T) {
 	hidden := func(prompt, typed string) bool {
 		s := &telnetSecrets{}
 		s.output([]byte(prompt), false)
-		_, h, _ := s.next([]byte(typed))
+		_, h := s.next([]byte(typed))
 		return h
 	}
 	for _, p := range []string{"Password: ", "\r\nPassword:", "Enter password for admin@example.com: ", "[sudo] password for alice: ", "Enable secret:",
@@ -871,11 +871,11 @@ func TestTelnetSecrets(t *testing.T) {
 	in := []byte("admin\r" + telnetPassword + "\rshow version\r")
 	var parts []string
 	for len(in) > 0 {
-		n, h, first := s.next(in)
-		parts = append(parts, fmt.Sprintf("%q %v %v", in[:n], h, first))
+		n, h := s.next(in)
+		parts = append(parts, fmt.Sprintf("%q %v", in[:n], h))
 		in = in[n:]
 	}
-	want := []string{`"admin\r" false false`, fmt.Sprintf("%q true true", telnetPassword+"\r"), `"show version\r" false false`}
+	want := []string{`"admin\r" false`, fmt.Sprintf("%q true", telnetPassword+"\r"), `"show version\r" false`}
 	if !slices.Equal(parts, want) {
 		t.Errorf("a name and a password pasted together: %q", parts)
 	}
@@ -884,24 +884,24 @@ func TestTelnetSecrets(t *testing.T) {
 	s.output([]byte("login: "), false)
 	s.next([]byte("admin\r\n"))
 	s.output([]byte("admin\r\nLast login: never\r\n$ "), false) // the device printed more: the next line is not hidden
-	if _, h, _ := s.next([]byte("ls\r")); h {
+	if _, h := s.next([]byte("ls\r")); h {
 		t.Error("a line after the device printed a shell prompt was hidden")
 	}
 
 	s = &telnetSecrets{}
 	s.output([]byte("Token: "), true)
-	if n, h, first := s.next([]byte("123456\r\n")); !h || !first || n != 8 {
-		t.Errorf("a line while a device in line mode hides it: %d %v %v", n, h, first)
+	if n, h := s.next([]byte("123456\r\n")); !h || n != 8 {
+		t.Errorf("a line while a device in line mode hides it: %d %v", n, h)
 	}
 
 	s = &telnetSecrets{}
 	s.output([]byte("Password: "), false)
 	long := bytes.Repeat([]byte("a"), maxHiddenLine+10)
-	n, h, _ := s.next(long)
+	n, h := s.next(long)
 	if !h || n != maxHiddenLine {
 		t.Errorf("a long line: %d hidden %v", n, h)
 	}
-	if n, h, _ := s.next(long[n:]); h || n != 10 {
+	if n, h := s.next(long[n:]); h || n != 10 {
 		t.Errorf("past the limit: %d hidden %v", n, h)
 	}
 }
@@ -926,6 +926,36 @@ func TestTelnetOfferAfterTheDevice(t *testing.T) {
 	if b := c.resize(100, 30); !bytes.Equal(b, []byte{tnIAC, tnSB, optNAWS, 0, 100, 0, 30, tnIAC, tnSE}) {
 		t.Errorf("a resize: %v", b)
 	}
+}
+
+// TestTelnetAsksAfterClose: a device that goes on asking for options as its session ends gets no
+// answer, and nothing else comes of it.
+func TestTelnetAsksAfterClose(t *testing.T) {
+	near, device := net.Pipe()
+	defer func() { _ = near.Close() }()
+	tc := newTelnetConn(near, 80, 24)
+	go func() { // it reads nothing, as one that is slow: the answers wait
+		for {
+			if _, err := device.Write([]byte{tnIAC, tnDO, 99}); err != nil {
+				return
+			}
+		}
+	}()
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		for {
+			if _, err := tc.Read(make([]byte, 64)); err != nil {
+				return
+			}
+		}
+	}()
+	time.Sleep(20 * time.Millisecond)
+	tc.close()
+	tc.close()
+	time.Sleep(20 * time.Millisecond)
+	_ = device.Close()
+	<-read
 }
 
 // TestTelnetCodec: what a device sends is read as data and commands. A byte of 255 is IAC IAC both ways;
@@ -1034,7 +1064,7 @@ func FuzzTelnetCodec(f *testing.F) {
 		s := &telnetSecrets{}
 		s.output(data, whole.hidesInput())
 		for rest := in; len(rest) > 0; {
-			n, _, _ := s.next(rest)
+			n, _ := s.next(rest)
 			if n <= 0 || n > len(rest) {
 				t.Fatalf("the secrets took %d of %d", n, len(rest))
 			}

@@ -52,10 +52,32 @@ func TestMaintenanceStrategies(t *testing.T) {
 		t.Error("maintenance a token planned is an agent's: announced, quieting nothing")
 	}
 	id := list[0].(map[string]any)["id"].(string)
+	// changed whole, at the version last seen
+	change := `{"services": ["hub-example-com", "x"], "title": "Patching", "if_version": %d,
+		"schedule": {"strategy": "monthly", "days_of_month": [-1], "start_time": "02:00", "minutes": 30}}`
+	code, out = c.do("PUT", "/api/v1/maintenance/"+id, write, fmt.Sprintf(change, 1))
+	if code != 200 || out["title"] != "Patching" || out["version"] != float64(2) || out["schedule"].(map[string]any)["strategy"] != "monthly" || out["updated_by"] != "operator" {
+		t.Errorf("change: %d %v", code, out)
+	}
+	if code, out := c.do("PUT", "/api/v1/maintenance/"+id, write, fmt.Sprintf(change, 1)); code != 409 || out["code"] != "maintenance.changed" {
+		t.Errorf("a lost update: %d %v", code, out)
+	}
+	if code, out := c.do("PUT", "/api/v1/maintenance/"+id, write, `{"services": [], "title": "Patching"}`); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("no monitors: %d %v", code, out)
+	}
+	if code, out := c.do("PUT", "/api/v1/maintenance/m-nope", write, fmt.Sprintf(change, 0)); code != 404 || out["code"] != "maintenance.not_found" {
+		t.Errorf("unknown: %d %v", code, out)
+	}
+	if code, _ := c.do("PUT", "/api/v1/maintenance/"+id, e.Token(t, "reader", "status:read"), fmt.Sprintf(change, 0)); code != 403 {
+		t.Errorf("without the scope: %d", code)
+	}
 	if code, _ := c.do("DELETE", "/api/v1/maintenance/"+id, write, ""); code != 200 {
 		t.Errorf("end: %d", code)
 	}
 	if e.Bridge.InMaintenance("hub-example-com", time.Now()) {
 		t.Error("ended maintenance quiets nothing")
+	}
+	if code, out := c.do("PUT", "/api/v1/maintenance/"+id, write, fmt.Sprintf(change, 0)); code != 409 || out["code"] != "maintenance.ended" {
+		t.Errorf("changing one that ended: %d %v", code, out)
 	}
 }

@@ -8,7 +8,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"slices"
+	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -17,10 +20,10 @@ import (
 
 // A command's output, readable on its own: what one command record's command printed, cleaned of terminal
 // codes and cut into pages, read from what the session already keeps. A command's or a job's (and a
-// command in a pod's) is its sealed transcript's stdout and stderr; a line typed at a Telnet device's
-// prompt, or a shell command the shell integration delimited, is the transcript's command with its
-// output; any other shell command is what the recording shows from where it starts to where the
-// session's next command starts. A SQL statement on a database Beacon keeps the login of has its output
+// command in a pod's) is its sealed transcript's stdout and stderr; a line entered in a terminal is the
+// transcript's command with its output, and while the session is still open, once the command has ended,
+// what the session holds in memory of it (screen.go); one the transcript does not hold is what the
+// recording shows from where it starts to where the session's next command starts. A SQL statement on a database Beacon keeps the login of has its output
 // in its session's transcript: the result Beacon showed, for a statement Beacon ran, or the line saying
 // what came of it, for one the caller's own client sent. A SQL statement sent through a forward to a
 // machine's port has no output on record. Nothing is copied into the store: when the session's files are
@@ -31,6 +34,9 @@ var (
 	ErrNoCommand  = errors.New("no such command record")
 	ErrNoTransfer = errors.New("no such file transfer")
 )
+
+// errOneStream answers a request for the stderr of a line entered in a terminal.
+var errOneStream = fmt.Errorf("%w: a shell command has one stream, output; stderr is a command's", ErrBadInput)
 
 // The streams of a command's output.
 const (
@@ -76,6 +82,9 @@ type CommandOutput struct {
 	Replay      string  `json:"replay,omitempty"`
 	At          float64 `json:"at"` // where the command starts in the recording, in seconds
 	Note        string  `json:"note,omitempty"`
+	// SessionState is live, ended or gone: the session's files and record were pruned, and the command's
+	// record stands.
+	SessionState string `json:"session_state,omitempty"`
 }
 
 // CommandOutputFor reads a page of the output of command record seq, for p, who must be able to see
@@ -90,6 +99,9 @@ func (g *Gate) CommandOutputFor(ctx context.Context, p store.Principal, seq uint
 	}
 	r, err := g.sessionRecordFor(p, c.Session)
 	if err != nil {
+		if out, gone := g.outputGone(p, c); gone {
+			return out, nil
+		}
 		return CommandOutput{}, fmt.Errorf("%w: %d", ErrNoCommand, seq)
 	}
 	return g.commandOutput(ctx, c, r, stream, offset, limit, g.sessionSignIn(r.ID))
@@ -107,48 +119,91 @@ func (g *Gate) commandOutput(ctx context.Context, c store.CommandRecord, r store
 	if limit == 0 {
 		limit = DefaultOutputLimit
 	}
+	out, text, err := g.wholeOutput(c, r, stream, replay, sessionReader{
+		transcript: func() Transcript { return g.transcript(ctx, r, "") },
+		shown:      func() (string, bool, error) { return g.recordingSlice(ctx, r, c.Offset, g.nextOffset(r, c)) },
+	})
+	if err != nil {
+		return CommandOutput{}, err
+	}
+	out.Offset = offset
+	out.Output, out.Total, out.NextOffset = cutPage(text, offset, limit)
+	return out, nil
+}
+
+// sessionReader reads what a command's session keeps: its transcript, and what the recording shows from
+// where the command starts to where the next one does.
+type sessionReader struct {
+	transcript func() Transcript
+	shown      func() (string, bool, error)
+}
+
+// wholeOutput is one stream of a command's output, whole, and what to say of it.
+func (g *Gate) wholeOutput(c store.CommandRecord, r store.SessionRecord, stream, replay string, from sessionReader) (CommandOutput, string, error) {
 	out := CommandOutput{Seq: c.Seq, Session: c.Session, Machine: c.Machine, Kind: c.Kind, Command: c.Command, Exit: c.Exit,
-		Run: c.Run, Reason: c.Reason, Source: SourceNone, Offset: offset, At: c.Offset, Replay: replay}
+		Run: c.Run, Reason: c.Reason, Source: SourceNone, At: c.Offset, Replay: replay, SessionState: store.SessionEnded}
+	if r.Ended.IsZero() {
+		out.SessionState = store.SessionLive
+	}
 	text, note := "", ""
 	switch {
 	case c.Kind == store.KindSQL && r.Kind != KindDatabase:
 		out.Stream, out.Note = StreamOutput, "a SQL statement has no output on record: Beacon records the statements sent through a forward, not what the database answered"
-		return out, nil
+		return out, "", nil
+	case r.Ended.IsZero() && c.Kind == "shell":
+		out.Stream = StreamOutput
+		if stream == StreamStderr {
+			return CommandOutput{}, "", errOneStream
+		}
+		if ls := g.live.get(r.ID); ls != nil && ls.session != nil {
+			if _, shell, _ := ls.session.parts(); shell != nil {
+				if tc, ok := shell.command(c); ok {
+					out.Source = SourceTranscript
+					return out, tc.Output, nil
+				}
+			}
+		}
+		out.Note = "the session is still open: its output can be read once it ends; watch it live meanwhile"
+		return out, "", nil
 	case r.Ended.IsZero():
 		out.Stream, out.Note = StreamOutput, "the session is still open: its output can be read once it ends; watch it live meanwhile"
-		return out, nil
+		return out, "", nil
 	}
-	t := g.transcript(ctx, r, "")
+	t := from.transcript()
+	sent := c.Kind == "shell" && r.Kind == "shell" && !terminal(r) // to a shell without a terminal
+	if sent {
+		note = "what the whole session printed: without a terminal nothing says which line printed what"
+	}
 	switch {
 	case c.Kind == store.KindSQL: // a statement on a database Beacon keeps the login of
 		out.Stream = StreamOutput
 		tc, ok := matchCommand(t.Commands, c)
 		if !ok {
-			out.Note = "the session's transcript does not hold this statement (" + string(t.TranscriptState) + "; it keeps the first 1000 statements); its record stands"
-			return out, nil
+			out.Note = fmt.Sprintf("the session's transcript does not hold this statement (%s; it keeps the first %d statements); its record stands", t.TranscriptState, maxCommands)
+			return out, "", nil
 		}
 		out.Source, text, out.Truncated = SourceTranscript, tc.Output, t.Truncated
 		note = "the result as Beacon showed it, for a statement it ran; for one a client sent through the SSH channel, what came of it (rows or error, and time)"
-	case len(t.Commands) > 0 && (c.Kind == "shell" || r.Protocol == store.ProtocolTelnet):
+	case !sent && len(t.Commands) > 0 && (c.Kind == "shell" || r.Protocol == store.ProtocolTelnet):
 		if tc, ok := matchCommand(t.Commands, c); ok {
 			out.Stream, out.Source, text = StreamOutput, SourceTranscript, tc.Output
 			out.Truncated = t.Truncated
 			break
 		}
 		fallthrough
-	case c.Kind == "shell":
+	case !sent && c.Kind == "shell":
 		out.Stream = StreamOutput
-		s, cut, err := g.recordingSlice(ctx, r, c.Offset, g.nextOffset(r, c))
+		s, cut, err := from.shown()
 		if err != nil { // the answer says so: the record stands without its output
 			out.Note = "the recording cannot be read now (" + string(r.RecordingState) + "); the command's record stands"
-			return out, nil //nolint:nilerr // an unreadable recording is an answer, not a failed call
+			return out, "", nil //nolint:nilerr // an unreadable recording is an answer, not a failed call
 		}
 		out.Source, text, out.Truncated = SourceRecording, s, cut || r.RecordingState == store.EvidenceTruncated
 		note = "what the recording shows from where the command starts to where the session's next command starts, the next prompt included"
 	default: // a command, a job's, a command in a pod
 		if t.TranscriptState != store.EvidenceComplete && t.TranscriptState != store.EvidenceTruncated && t.Stdout == "" && t.Stderr == "" {
 			out.Stream, out.Note = StreamStdout, "the session's transcript is unavailable ("+string(t.TranscriptState)+"); replay the recording"
-			return out, nil
+			return out, "", nil
 		}
 		out.Source, out.Truncated = SourceTranscript, t.Truncated
 		out.Stream = StreamStdout
@@ -160,13 +215,12 @@ func (g *Gate) commandOutput(ctx context.Context, c store.CommandRecord, r store
 		}
 	}
 	if stream == StreamStderr && out.Stream != StreamStderr {
-		return CommandOutput{}, fmt.Errorf("%w: a shell command has one stream, output; stderr is a command's", ErrBadInput)
+		return CommandOutput{}, "", errOneStream
 	}
-	out.Output, out.Total, out.NextOffset = cutPage(text, offset, limit)
 	if out.Note == "" {
 		out.Note = note
 	}
-	return out, nil
+	return out, text, nil
 }
 
 // cutPage cuts the characters [offset, offset+limit) of s, and says where the next page starts.
@@ -202,14 +256,21 @@ func matchCommand(cs []Command, c store.CommandRecord) (Command, bool) {
 // nextOffset is where the session's next command after c starts in the recording; +Inf when none does.
 func (g *Gate) nextOffset(r store.SessionRecord, c store.CommandRecord) float64 {
 	next := math.Inf(1)
-	recs, _, err := g.d.Store.CommandRecordsOn(store.RecordFilter{Machine: r.Machine, From: r.Started, To: endOr(r.Ended), Limit: maxSessionCommands}, nil)
-	if err != nil {
-		return next
-	}
-	for _, o := range recs {
-		if o.Session == r.ID && o.Seq != c.Seq && o.Offset > c.Offset && o.Offset < next {
-			next = o.Offset
+	f := store.RecordFilter{Session: r.ID, Limit: maxSessionCommands, Ascending: true, After: true, AfterTime: c.Time, AfterSeq: c.Seq}
+	for math.IsInf(next, 1) {
+		recs, _, err := g.d.Store.CommandRecordsOn(f, nil)
+		if err != nil {
+			return next
 		}
+		for _, o := range recs {
+			if o.Offset > c.Offset && o.Offset < next {
+				next = o.Offset
+			}
+		}
+		if len(recs) < f.Limit {
+			break
+		}
+		f.AfterTime, f.AfterSeq = recs[len(recs)-1].Time, recs[len(recs)-1].Seq
 	}
 	return next
 }
@@ -217,15 +278,48 @@ func (g *Gate) nextOffset(r store.SessionRecord, c store.CommandRecord) float64 
 // recordingSlice is what the recording's output shows between from and to (seconds into it), cleaned of
 // terminal codes; cut reports that it was longer than a transcript keeps of one command.
 func (g *Gate) recordingSlice(ctx context.Context, r store.SessionRecord, from, to float64) (string, bool, error) {
+	var s shownText
+	if err := g.recordingOutput(ctx, r, func(at float64, data string) bool { return s.add(at, data, from, to) }); err != nil {
+		return "", false, err
+	}
+	return s.text(), s.cut, nil
+}
+
+// shownText gathers what a recording shows of one command.
+type shownText struct {
+	b   strings.Builder
+	cut bool
+}
+
+// add takes what was printed at a time when that is between from and to; false ends the reading.
+func (s *shownText) add(at float64, data string, from, to float64) bool {
+	switch {
+	case at >= to:
+		return false
+	case at < from-0.0005:
+		return true
+	case s.b.Len()+len(data) > maxText:
+		s.cut = true
+		return false
+	}
+	s.b.WriteString(data)
+	return true
+}
+
+func (s *shownText) text() string {
+	return strings.TrimRight(strings.TrimLeft(clean(s.b.String()), "\n"), " \t\n")
+}
+
+// recordingOutput gives each what a recording's output prints, with when, in seconds into it, until each
+// says that is enough.
+func (g *Gate) recordingOutput(ctx context.Context, r store.SessionRecord, each func(at float64, data string) bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	f, err := g.openRecordingFile(ctx, r)
 	if err != nil {
-		return "", false, err
+		return err
 	}
 	defer func() { _ = f.Close() }()
-	var b strings.Builder
-	cut := false
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64<<10), maxRecording)
 	at := 0.0
@@ -246,22 +340,14 @@ func (g *Gate) recordingSlice(ctx context.Context, r store.SessionRecord, from, 
 			continue
 		}
 		at += iv
-		if at >= to {
-			break
+		if code == "o" && !each(at, data) {
+			return nil
 		}
-		if code != "o" || at < from-0.0005 {
-			continue
-		}
-		if b.Len()+len(data) > maxText {
-			cut = true
-			break
-		}
-		b.WriteString(data)
 	}
 	if err := sc.Err(); err != nil && !errors.Is(err, io.EOF) {
-		return "", false, err
+		return err
 	}
-	return strings.TrimRight(strings.TrimLeft(clean(b.String()), "\n"), " \t\n"), cut, nil
+	return nil
 }
 
 // FileDiff is what a file transfer kept of a file written: its hashes before and after, whether it was a
@@ -309,7 +395,7 @@ func (g *Gate) transferDiff(ctx context.Context, t store.TransferRecord) FileDif
 	case t.DiffOmitted == store.DiffSecret:
 		out.Note = "contents not kept: the file's name says it holds secrets; the hashes tell whether it changed"
 		return out
-	case t.Operation != store.TransferUpload:
+	case t.Operation != store.TransferUpload && t.Operation != store.TransferCopy:
 		out.Note = "no file was written"
 		return out
 	case t.DiffOmitted != "":
@@ -374,14 +460,20 @@ func (g *Gate) SessionPartFor(ctx context.Context, p store.Principal, id string,
 	}
 	r, err := g.sessionRecordFor(p, session)
 	if err != nil {
+		if t.CommandOutput != nil { // the session is gone, its command's record stands
+			t.ID = session
+			return t, nil
+		}
 		return Transcript{}, err
 	}
 	t.SessionRecord, t.Page = r, g.sessionSignIn(r.ID)
 	return t, nil
 }
 
-// SessionEvidence is what a session keeps beside its record, for an export: its recording as it was
-// sealed (nil when there is none to read; the caller closes it) and its transcript's file (nil when none).
+// SessionEvidence is what a session keeps beside its record, for an export: its recording (nil when there
+// is none to read; the caller closes it) and its transcript's file (nil when none), as they were sealed but
+// for the keys that older ones hold (withoutKeys, sealedTranscript). A hash of them is the exporter's to
+// take, of what it hands out.
 type SessionEvidence struct {
 	Record     store.SessionRecord
 	Recording  io.ReadCloser
@@ -408,12 +500,103 @@ func (g *Gate) SessionEvidenceFor(ctx context.Context, p store.Principal, id str
 		} else {
 			out.Transcript, _ = g.d.Files.ReadFile(r.Recording + ".json")
 		}
+		if t, changed, err := readTranscript(out.Transcript, r); err != nil {
+			out.Transcript = nil
+		} else if changed {
+			out.Transcript, _ = json.MarshalIndent(t, "", "  ")
+		}
 	}
 	return out, nil
 }
 
-// CommandOutputPage reads a page of MaxOutputLimit characters of command record c's output from offset,
-// for a caller that has checked who may see its session r.
-func (g *Gate) CommandOutputPage(ctx context.Context, c store.CommandRecord, r store.SessionRecord, stream string, offset int) (CommandOutput, error) {
-	return g.commandOutput(ctx, c, r, stream, offset, MaxOutputLimit, "")
+// SessionOutputs gives each every command record of session r, oldest first, with the whole of what the
+// command printed and, for one with a stderr of its own, of that. An output whose Source is SourceNone is not
+// there to read, and its Note says why. It is for a caller that has checked who may see the session. The
+// session's files are read once, however many commands it has.
+func (g *Gate) SessionOutputs(ctx context.Context, r store.SessionRecord, each func(c store.CommandRecord, out, stderr CommandOutput)) error {
+	type printed struct {
+		at   float64
+		data string
+	}
+	transcript := sync.OnceValue(func() Transcript { return g.transcript(ctx, r, "") })
+	recording := sync.OnceValues(func() ([]printed, error) {
+		var all []printed
+		err := g.recordingOutput(ctx, r, func(at float64, data string) bool {
+			all = append(all, printed{at, data})
+			return true
+		})
+		return all, err
+	})
+	starts := sync.OnceValues(func() ([]float64, error) {
+		var all []float64
+		err := g.eachCommand(ctx, r, func(c store.CommandRecord) error {
+			all = append(all, c.Offset)
+			return nil
+		})
+		slices.Sort(all)
+		return all, err
+	})
+	return g.eachCommand(ctx, r, func(c store.CommandRecord) error {
+		from := sessionReader{transcript: transcript, shown: func() (string, bool, error) {
+			all, err := recording()
+			if err != nil {
+				return "", false, err
+			}
+			offsets, err := starts()
+			if err != nil {
+				return "", false, err
+			}
+			next := math.Inf(1)
+			if i := sort.Search(len(offsets), func(i int) bool { return offsets[i] > c.Offset }); i < len(offsets) {
+				next = offsets[i]
+			}
+			var s shownText
+			for _, p := range all[sort.Search(len(all), func(i int) bool { return all[i].at >= c.Offset-0.0005 }):] {
+				if !s.add(p.at, p.data, c.Offset, next) {
+					break
+				}
+			}
+			return s.text(), s.cut, nil
+		}}
+		whole := func(stream string) (CommandOutput, error) {
+			out, text, err := g.wholeOutput(c, r, stream, "", from)
+			out.Output, out.Total = text, utf8.RuneCountInString(text)
+			return out, err
+		}
+		out, err := whole("")
+		if err != nil {
+			return err
+		}
+		var stderr CommandOutput
+		if out.StderrChars > 0 {
+			if stderr, err = whole(StreamStderr); err != nil {
+				return err
+			}
+		}
+		each(c, out, stderr)
+		return nil
+	})
+}
+
+// eachCommand gives each every command record of session r, oldest first, until it fails.
+func (g *Gate) eachCommand(ctx context.Context, r store.SessionRecord, each func(store.CommandRecord) error) error {
+	f := store.RecordFilter{Session: r.ID, Limit: maxSessionCommands, Ascending: true}
+	for {
+		recs, _, err := g.d.Store.CommandRecordsOn(f, nil)
+		if err != nil {
+			return err
+		}
+		for _, c := range recs {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := each(c); err != nil {
+				return err
+			}
+		}
+		if len(recs) < f.Limit {
+			return nil
+		}
+		f.After, f.AfterTime, f.AfterSeq = true, recs[len(recs)-1].Time, recs[len(recs)-1].Seq
+	}
 }

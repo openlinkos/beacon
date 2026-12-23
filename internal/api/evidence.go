@@ -16,7 +16,7 @@ import (
 
 func (s *Server) listAlerts(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	q := r.URL.Query()
-	f := bridge.AlertFilter{State: q.Get("state"), Severity: q.Get("severity"), Service: q.Get("service"), Query: q.Get("q")}
+	f := bridge.AlertFilter{State: q.Get("state"), Severity: q.Get("severity"), Service: q.Get("service"), Machine: q.Get("machine"), Query: q.Get("q")}
 	if v := q.Get("since"); v != "" {
 		t, err := time.Parse(time.RFC3339, v)
 		if err != nil {
@@ -47,6 +47,21 @@ func (s *Server) getAlert(w http.ResponseWriter, r *http.Request, p store.Princi
 	writeJSON(w, http.StatusOK, d)
 }
 
+// alertNotifications answers who was told of an alert, and how that went.
+func (s *Server) alertNotifications(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
+	limit, ok := intParam(w, r, "limit", 50, 1, 200)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	out, err := s.Bridge.NotificationRecords(r.PathValue("id"), q.Get("episode"), q.Get("before"), limit)
+	if err != nil {
+		s.opError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
 func (s *Server) silenceAlert(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {
 		Duration string `json:"duration"`
@@ -66,6 +81,41 @@ func (s *Server) silenceAlert(w http.ResponseWriter, r *http.Request, who bridge
 		return
 	}
 	writeJSON(w, http.StatusCreated, g)
+}
+
+// bulkAlerts acknowledges or silences several alerts at once, and answers what came of each.
+func (s *Server) bulkAlerts(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in struct {
+		Action   string   `json:"action"`
+		IDs      []string `json:"ids"`
+		Note     string   `json:"note"`
+		Duration string   `json:"duration"`
+		Comment  string   `json:"comment"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	var results []bridge.AlertResult
+	var err error
+	switch in.Action {
+	case "ack":
+		results, err = s.Bridge.AckAlerts(r.Context(), in.IDs, who, in.Note)
+	case "silence":
+		var d time.Duration
+		if d, err = time.ParseDuration(in.Duration); err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", "duration is like 30m or 4h")
+			return
+		}
+		results, err = s.Bridge.SilenceAlerts(r.Context(), in.IDs, d, who, in.Comment)
+	default:
+		writeError(w, http.StatusBadRequest, "bad_input", "action is ack or silence")
+		return
+	}
+	if err != nil {
+		s.opError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"results": results})
 }
 
 func (s *Server) addNote(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
@@ -115,6 +165,9 @@ func (s *Server) reportAgentRun(w http.ResponseWriter, r *http.Request, who brid
 func (s *Server) listChanges(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
 	q := r.URL.Query()
 	in := bridge.ChangeQuery{Service: q.Get("service"), Machine: q.Get("machine"), Source: q.Get("source"), Since: q.Get("since")}
+	if !timeParams(w, q, &in.From, &in.To) {
+		return
+	}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > 1000 {

@@ -3,6 +3,7 @@ package router
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -15,6 +16,7 @@ import (
 type sink struct {
 	mu       sync.Mutex
 	hooks    []alertmanager.Webhook
+	silenced []string // what HandleSilenced took
 	watchdog int
 	fail     bool
 }
@@ -26,6 +28,13 @@ func (s *sink) HandleWebhook(_ context.Context, w alertmanager.Webhook) error {
 		return context.DeadlineExceeded
 	}
 	s.hooks = append(s.hooks, w)
+	return nil
+}
+
+func (s *sink) HandleSilenced(_ context.Context, w alertmanager.Webhook, by store.SilenceRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.silenced = append(s.silenced, w.Status+" by "+by.CreatedBy)
 	return nil
 }
 
@@ -314,5 +323,137 @@ func TestWatchdogAndFailures(t *testing.T) {
 	}
 	if err := e.r.Ingest("", make([]Postable, MaxAlerts+1)); err == nil {
 		t.Error("too many alerts accepted")
+	}
+}
+
+// A group is described by what fires in it: a certificate's warning that ends as the critical alert
+// takes its place leaves the group critical, with the critical alert's words, and still so once both
+// have ended.
+func TestSeverityRises(t *testing.T) {
+	e := newEnv(t, base)
+	cert := func(sev, summary string, starts, ends time.Time) {
+		p := Postable{Labels: map[string]string{"alertname": "CertificateExpiring", "service": "shop", "severity": sev}, StartsAt: starts, EndsAt: ends}
+		if summary != "" {
+			p.Annotations = map[string]string{"summary": summary}
+		}
+		if err := e.r.Ingest("", []Postable{p}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	began := e.now
+	cert("warning", "The certificate of Shop expires in 7 d", began, e.now.Add(time.Hour))
+	e.tick(35 * time.Second)
+	if hooks := e.s.take(); len(hooks) != 1 || hooks[0].CommonLabels["severity"] != "warning" {
+		t.Fatalf("firing: %+v", hooks)
+	}
+	e.now = e.now.Add(10 * time.Minute)
+	cert("warning", "", began, e.now)
+	rose := e.now
+	cert("critical", "The certificate of Shop expires in 6 d", rose, e.now.Add(time.Hour))
+	e.tick(time.Second)
+	hooks := e.s.take()
+	if len(hooks) != 1 || hooks[0].Status != "firing" || hooks[0].CommonLabels["severity"] != "critical" ||
+		hooks[0].CommonAnnotations["summary"] != "The certificate of Shop expires in 6 d" {
+		t.Fatalf("a rise: %+v", hooks)
+	}
+	if len(hooks[0].Alerts) != 2 {
+		t.Errorf("the ended alert is still told of: %+v", hooks[0].Alerts)
+	}
+	e.now = e.now.Add(10 * time.Minute)
+	cert("critical", "", rose, e.now)
+	e.tick(time.Second)
+	hooks = e.s.take()
+	if len(hooks) != 1 || hooks[0].Status != "resolved" || hooks[0].CommonLabels["severity"] != "critical" ||
+		hooks[0].CommonAnnotations["summary"] != "The certificate of Shop expires in 6 d" {
+		t.Fatalf("resolved: %+v", hooks)
+	}
+}
+
+// A group that only silences keep from people is handed over once as silenced, and its end too; one that
+// maintenance or another alert mutes is not.
+func TestSilencedGroupsAreHandedOver(t *testing.T) {
+	ctx := context.Background()
+	cfg := base
+	cfg.Maintenance = func(service string, _ time.Time) bool { return service == "moving" }
+	e := newEnv(t, cfg)
+	if _, err := e.r.CreateAgentSilence(ctx, map[string]string{"service": "moving"}, e.now, e.now.Add(time.Hour), "bot", "known"); err != nil {
+		t.Fatal(err)
+	}
+	// made last: the store forgets silences that ended a week ago by its own clock
+	if _, err := e.r.CreateSilence(ctx, map[string]string{"service": "git"}, e.now, e.now.Add(time.Hour), "Alice", "known"); err != nil {
+		t.Fatal(err)
+	}
+	e.fire(down("git"), down("moving"))
+	e.tick(10 * time.Second)
+	if len(e.s.silenced) != 0 {
+		t.Fatal("nothing before group_wait")
+	}
+	e.tick(25 * time.Second)
+	e.tick(5 * time.Second)
+	if got := strings.Join(e.s.silenced, ", "); got != "firing by Alice" || len(e.s.take()) != 0 {
+		t.Fatalf("silenced: %q", got)
+	}
+	e.resolve(down("git"))
+	e.resolve(down("moving"))
+	e.tick(5 * time.Second)
+	if got := strings.Join(e.s.silenced, ", "); got != "firing by Alice, resolved by " || len(e.s.take()) != 0 || len(e.r.groups) != 0 {
+		t.Fatalf("recovered: %q, %d groups", got, len(e.r.groups))
+	}
+	// one that still fires when the silence ends is delivered as a new one
+	e.fire(down("git"))
+	e.tick(35 * time.Second)
+	e.now = e.now.Add(time.Hour)
+	e.fire(down("git"))
+	e.tick(time.Second)
+	if hooks := e.s.take(); len(hooks) != 1 || hooks[0].Status != "firing" {
+		t.Fatalf("after the silence: %+v", hooks)
+	}
+}
+
+// An instance that leads again knows nothing of its earlier lead: what fired, was told and ended under
+// another leader is told when it fires again. What was posted before Restore is kept.
+func TestRestoreAfterAnotherLead(t *testing.T) {
+	e := newEnv(t, base)
+	e.fire(down("git"))
+	e.tick(35 * time.Second)
+	if hooks := e.s.take(); len(hooks) != 1 {
+		t.Fatalf("firing: %+v", hooks)
+	}
+	ctx, end := context.WithCancel(context.Background())
+	end()
+	e.r.Run(ctx) // the lead ends; the next leader sees git recover, and nothing fires in the store
+	e.now = e.now.Add(3 * time.Minute)
+	e.fire(down("web")) // posted while this instance takes the lead again
+	e.r.Restore(nil)
+	e.fire(down("git"))
+	e.tick(35 * time.Second)
+	var got []string
+	for _, h := range e.s.take() {
+		got = append(got, h.Status+" "+h.CommonLabels["service"])
+	}
+	slices.Sort(got)
+	if s := strings.Join(got, ", "); s != "firing git, firing web" {
+		t.Fatalf("after leading again: %q", s)
+	}
+	e.r.Restore(nil) // a lead that ended without a word
+	e.fire(down("git"))
+	e.tick(35 * time.Second)
+	if hooks := e.s.take(); len(hooks) != 1 || hooks[0].Status != "firing" {
+		t.Fatalf("after leading once more: %+v", hooks)
+	}
+}
+
+// Two alerts that a rule could each mute by the other mute neither: one of them has to reach people.
+func TestInhibitionLeavesOne(t *testing.T) {
+	cfg := base
+	both, _ := CompileLabels(map[string]string{"alertname": "ServiceDown|HostDown"})
+	cfg.Inhibit = []Inhibit{{Source: both, Target: both, Equal: []string{"failure_domain"}}}
+	e := newEnv(t, cfg)
+	host := down("host")
+	host["alertname"] = "HostDown"
+	e.fire(down("git"), host)
+	e.tick(35 * time.Second)
+	if hooks := e.s.take(); len(hooks) != 2 {
+		t.Fatalf("%d of 2 alerts were told", len(hooks))
 	}
 }

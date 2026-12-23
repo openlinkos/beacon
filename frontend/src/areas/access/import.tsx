@@ -2,10 +2,12 @@
 // machine would check it, problems first, then import the rows without problems. Beacon pins each
 // machine's host key as it adds it; each machine added says what remains to do on it.
 import { useMemo, useRef, useState } from 'react'
+import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
-import { api, errorText } from '../../lib/api'
+import { api, errorText, say } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { Drawer, Field, Tag, copyText, toast } from '../../ui'
+import { shut } from '../../lib/panels'
+import { Dialog, Field, Fold, Tag, copyText, toast } from '../../ui'
 import type { MachineAccount, MachineGroup } from './types'
 
 type ImportRow = {
@@ -102,28 +104,29 @@ export function ImportMachines({ groups, onClose, onDone }: { groups: MachineGro
   const done = rows !== null && rows.some(r => r.state === 'added' || r.state === 'failed')
 
   return (
-    <Drawer open wide title={t('Import machines')} subtitle={t('From a CSV file: every row is checked as adding the machine would check it before anything is added.')} onClose={onClose}
+    <Dialog wide title={t('Import machines')} onClose={onClose}
       footer={<>
-        <button type="button" className={'button' + (done ? ' primary' : '')} onClick={onClose} disabled={busy}>{done ? t('Close') : t('Cancel')}</button>
+        {rows !== null && !done && <button type="button" className="button dialog-foot-start" onClick={() => setRows(null)} disabled={busy}>{t('Back')}</button>}
+        <button type="button" className={'button' + (done ? ' primary' : '')} onClick={() => shut(onClose)} disabled={busy}>{done ? t('Done') : t('Cancel')}</button>
         {done ? null : rows === null
-          ? <button type="button" className="button primary" onClick={() => void check(text)} disabled={busy || !text.trim()}><Icon name="check" size="xs" /><span>{t('Check the file')}</span></button>
+          ? <button type="submit" form="import-machines" className="button primary" disabled={busy || !text.trim()}><Icon name="check" size="xs" /><span>{t('Check file')}</span></button>
           : <button type="button" className="button primary" onClick={() => void commit()} disabled={busy || ready === 0}>
             <Icon name="upload" size="xs" /><span>{t('Import {count} machines', { count: ready })}</span>
           </button>}
       </>}>
       {rows === null && (
-        <div className="ws-form">
-          <p className="muted-text">{t('A header row names the columns: name and address, and accounts, groups, labels and note when you want them. Separate several accounts, groups or labels in a cell with semicolons; give a group by its path or name; write connector as the address of a machine behind NAT.')}</p>
+        <form id="import-machines" className="ws-form" onSubmit={(e: FormEvent) => { e.preventDefault(); void check(text) }}>
+          <p className="muted-text">{t('Separate several values in a cell with semicolons. Behind NAT, the address is connector.')}</p>
           <pre className="mono-block">{example}</pre>
           <div className="row-editor-row">
-            <button type="button" className="button btn-sm" onClick={() => file.current?.click()} disabled={busy}><Icon name="upload" size="xs" /><span>{t('Choose a CSV file')}</span></button>
-            <button type="button" className="button btn-sm" onClick={() => setText(example)}><Icon name="file-text" size="xs" /><span>{t('Start from the example')}</span></button>
+            <button type="button" className="button btn-sm" onClick={() => file.current?.click()} disabled={busy}><Icon name="upload" size="xs" /><span>{t('Choose CSV file')}</span></button>
+            <button type="button" className="button btn-sm" onClick={() => setText(example)}><Icon name="file-text" size="xs" /><span>{t('Use example')}</span></button>
             <input ref={file} type="file" accept=".csv,text/csv,text/plain" hidden onChange={e => { const f = e.target.files?.[0]; if (f) void read(f); e.target.value = '' }} />
           </div>
-          <Field label={t('Or paste it here')} htmlFor="import-csv">
+          <Field label={t('CSV content')} htmlFor="import-csv">
             <textarea id="import-csv" className="mono-input" rows={8} value={text} spellCheck={false} onChange={e => setText(e.target.value)} />
           </Field>
-        </div>
+        </form>
       )}
       {error && <p className="operation-error" role="alert">{error}</p>}
       {rows !== null && (
@@ -136,7 +139,7 @@ export function ImportMachines({ groups, onClose, onDone }: { groups: MachineGro
                 : t('{ready} ready to import, {problems} with problems, which are left out.', { ready, problems: count('problem') })}
           </p>
           <table className="mini-table import-table">
-            <thead><tr><th>{t('Line in the file')}</th><th>{t('Machine')}</th><th>{t('Accounts')}</th><th>{t('Machine groups')}</th><th>{t('State')}</th></tr></thead>
+            <thead><tr><th>{t('Line')}</th><th>{t('Machine')}</th><th>{t('Accounts')}</th><th>{t('Machine groups')}</th><th>{t('State')}</th></tr></thead>
             <tbody>
               {sorted.map(r => (
                 <tr key={r.line}>
@@ -150,8 +153,8 @@ export function ImportMachines({ groups, onClose, onDone }: { groups: MachineGro
                   <td>{(r.groups ?? []).map(g => paths.get(g) ?? g).join(', ')}</td>
                   <td>
                     <span className={'pill-status ' + stateTone[r.state]}>{stateText[r.state]}</span>
-                    {r.problems?.map(p => <div key={p} className="import-why">{p}</div>)}
-                    {r.error && <div className="import-why">{r.error}</div>}
+                    {r.problems?.map(p => <div key={p} className="import-why">{say(p)}</div>)}
+                    {r.error && <div className="import-why">{say(r.error)}</div>}
                     {r.state === 'added' && <NextStep row={r} />}
                   </td>
                 </tr>
@@ -160,20 +163,19 @@ export function ImportMachines({ groups, onClose, onDone }: { groups: MachineGro
           </table>
         </>
       )}
-    </Drawer>
+    </Dialog>
   )
 }
 
 // NextStep says what remains on a machine just imported: its setup to run as root, or its connector.
 function NextStep({ row }: { row: ImportRow }) {
   const { t } = useI18n()
-  if (row.connector) return <div className="import-why">{t('Behind NAT: set its connector key and run its setup, from the machine\'s page.')}</div>
+  if (row.connector) return <div className="import-why">{t('Next: finish its setup on its page')}</div>
   if (!row.setup) return null
   return (
-    <details className="import-next">
-      <summary>{t('Next: run the setup on the machine as root')}</summary>
+    <Fold title={t('Next: run setup as root')}>
       <pre className="mono-block">{row.setup}</pre>
       <button type="button" className="button btn-sm" onClick={() => void copyText(row.setup ?? '', t('Copied'))}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>
-    </details>
+    </Fold>
   )
 }

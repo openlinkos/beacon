@@ -1,10 +1,10 @@
 ---
-sourceHash: sha256-0dac4ce6
+sourceHash: sha256-ac59e596
 ---
 
 # 其他 MCP 客户端
 
-Beacon 的 MCP server 走流式 HTTP，地址是 `/mcp`，无状态，所以凡是会说 MCP over HTTP 的客户端都能连。以 VS Code 为例，把下面这段写进 `.vscode/mcp.json`：
+Beacon 的 MCP server 地址是 `/mcp`，使用 streamable HTTP，无状态。以 VS Code 为例，写进 `.vscode/mcp.json`：
 
 ```json
 {
@@ -20,20 +20,22 @@ Beacon 的 MCP server 走流式 HTTP，地址是 `/mcp`，无状态，所以凡�
 
 ## 客户端怎样登录 {#how-a-client-signs-in}
 
-登录有两条路，客户端走其中一条即可：
-
-- **MCP 的 OAuth**，给实现了它的客户端（Claude Code、Codex 和 Cursor 都有，见各自页面）。Beacon 发布 `/mcp` 的受保护资源元数据和授权服务器元数据（RFC 9728、RFC 8414）。它把客户端动态注册为公开客户端（RFC 7591），回调地址只收本机回环或 `https` 的。每个地址、每个 IPv6 /64 在 10 分钟内最多注册 10 个客户端；从未用于登录的注册一天后被遗忘，注册表满时最早的那条为新注册腾出位置。10 分钟内新建的注册，或者 10 分钟内有人打开过它授权页面的注册，不会被挤掉：它的登录可能正在进行。客户端也可以改为给出它的客户端 ID 元数据文档，Beacon 只在有人登录控制台来回应这次请求之后才去抓取。授权码流程带 PKCE（`S256`）。授权页面问 Agent 可以做什么：和 Claude Code 相同的四件事（见[在 Beacon 的授权页面上允许它](claude-code.md#allow-it-on-beacons-consent-page)）。
-- **放在请求头里的令牌**，`Authorization: Bearer lbt_…`，其余一切用它：脚本、CI 任务、没有 OAuth 的客户端。令牌是你的某个 Agent 的凭据，而且会自行续期（[无头 Agent 与 CI](headless.md#make-an-agent-and-its-token)）。OAuth 访问令牌（`lba_…`）在凡收 bearer 令牌的地方都可用，所以登录过的客户端也可以把它放进请求头。
+- **MCP 的 OAuth**：用于支持它的客户端，例如 Claude Code、Codex 和 Cursor。授权时要填写的内容见[授权页面](claude-code.md#allow-it-on-beacons-consent-page)。
+  - Beacon 发布受保护资源元数据和授权服务器元数据（RFC 9728、RFC 8414），使用带 PKCE（`S256`）的授权码流程。
+  - 客户端可以动态注册为公开客户端（RFC 7591），也可以给出客户端 ID 元数据文档；文档在有人登录控制台处理这次请求后才会抓取。
+  - 回调地址只能是本机回环地址或 `https`。
+  - 每个地址（IPv6 按 /64）10 分钟内最多注册 10 个客户端。从未用于登录的注册一天后删除；注册表满时先删其中最早的，10 分钟内新建的或有人打开过授权页面的除外。
+- **请求头里的令牌**：`Authorization: Bearer lbt_…`，用于脚本、CI 任务和不支持 OAuth 的客户端。令牌属于你的某个 Agent（[后台运行 Agent](headless.md#make-an-agent-and-its-token)）。OAuth 访问令牌（`lba_…`）也可以放在请求头里。
 
 ## 检查是否可用 {#check-it-works}
 
-问 Beacon 这个令牌以谁的身份行事：
+查看令牌对应的身份，MCP 工具 `whoami` 返回同样的内容：
 
 ```bash
 curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/me
 ```
 
-回答的是这个令牌以谁的身份行事，内容是持有者看到的样子。MCP 工具 `whoami` 说的是同样的事。MCP 本身就是 `POST /mcp` 上的普通 JSON-RPC，所以在配好任何客户端之前，就可以手动调用工具：
+用 JSON-RPC 直接调用一个工具：
 
 ```bash
 curl -H "Authorization: Bearer lbt_…" -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
@@ -41,6 +43,6 @@ curl -H "Authorization: Bearer lbt_…" -H "Content-Type: application/json" -H "
   https://status.example.com/mcp
 ```
 
-结果的 `structuredContent` 里有命令的 `stdout`、`exit_code`，以及它被记录成的 `session`，在**会话**里可以回放。
+结果的 `structuredContent` 里有命令的 `stdout`、`exit_code` 和 `session`，可以在**会话**里回放。
 
-每个工具都要作用域，每次调用都检查，每次调用都有记录。[MCP 工具](../reference/mcp.md)列出了全部工具和它们需要什么。
+每个工具需要的作用域见 [MCP 工具](../reference/mcp.md)。

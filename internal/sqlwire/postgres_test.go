@@ -210,11 +210,11 @@ func TestPostgresQuery(t *testing.T) {
 	if len(r.Rows) != 2 || r.RowCount != 5 || !r.Truncated || *r.Rows[1][1] != "two" {
 		t.Errorf("two rows kept: %+v", r)
 	}
-	r = query("SELECT * FROM t", Limits{Bytes: 29}) // the first row's values are 26 bytes, the second's 4
+	r = query("SELECT * FROM t", Limits{Bytes: 10*valueCost + 29}) // the first row's values are 26 bytes, the second's 4
 	if len(r.Rows) != 1 || r.RowCount != 5 || !r.Truncated {
 		t.Errorf("29 bytes kept: %d rows, %+v", len(r.Rows), r)
 	}
-	if r = query("SELECT * FROM t", Limits{Bytes: 30}); len(r.Rows) != 2 || !r.Truncated {
+	if r = query("SELECT * FROM t", Limits{Bytes: 10*valueCost + 30}); len(r.Rows) != 2 || !r.Truncated {
 		t.Errorf("30 bytes kept: %d rows, %+v", len(r.Rows), r)
 	}
 

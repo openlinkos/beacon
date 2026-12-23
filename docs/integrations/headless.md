@@ -1,27 +1,21 @@
-# Headless agents and CI
+# Run agents in the background
 
-A program that runs alone has no browser to sign in with, so it gets a token. Such a program is a CI job, or the agent that `beacon-oncall` starts when a hook wakes it.
+A program that cannot sign in through a browser uses a token: a CI job, for example, or the agent that `beacon-oncall` starts.
 
-Make the agent and its token on the centre:
+## Make an agent's token {#make-an-agent-and-its-token}
+
+In the console, open **User management › Agents** and choose **New agent**. Give the name (and, as an owner, whose agent it is), choose **Token** under **How it connects**, then how long the token lasts (30, 90 or 365 days; 90 by default), the preset and the machines.
+
+Or, on the centre:
 
 ```bash
 docker exec beacon beacon agent add ci-runner -owner alice -preset oncall -machines edge-1,edge-2 > ci-runner.token
 ```
 
-## Make an agent and its token
-
-On the console, open **Agents** and choose **New agent**. Under **How it connects**, choose **A script or CI job: a token, shown once**, and give:
-
-- the name;
-- the owner (for an owner);
-- the preset;
-- the machines;
-- how long its token lasts: 30, 90 or 365 days; 90 by default.
-
-Or run the command above. It prints the token alone to standard output, so `> ci-runner.token` keeps it in a file. The rest goes to standard error:
+Standard output has the token alone. The rest goes to standard error:
 
 ```
-agent alice / ci-runner (oncall, may do status:read,sessions:read,alerts:write,machines:ssh) made; its token ci-runner expires 2027-11-02. The secret is shown only now:
+agent alice / ci-runner (oncall, may do status:read,sessions:read,alerts:write,machines:ssh,kubernetes:access,secrets:use) made; its token ci-runner expires 2027-11-02. The secret is shown only now:
 
 Claude Code:
 claude mcp add --transport http beacon https://status.example.com/mcp --header "Authorization: Bearer lbt_…"
@@ -34,24 +28,23 @@ curl:
 curl -H "Authorization: Bearer lbt_…" https://status.example.com/api/v1/me
 ```
 
-The console shows the token once, with the same commands ready to paste. Beacon keeps only its SHA-256.
+The token is shown once, and Beacon keeps only its SHA-256.
 
 - `-preset`, when left out, is the strongest the owner's role allows.
+- `-machines` names the machines the agent may use, or is `all`. Without it the agent reaches none.
 - `-expires`, when left out, is `365d`. It is at most two years.
-- `-ssh-key KEY`, or `-ssh-key @FILE` to read it from a file, gives the agent a key at once. The `~/.ssh/config` block for its own ssh then follows the commands ([Connect Claude Code](claude-code.md#connect-with-your-own-ssh-scp-and-rsync)).
-- The token renews itself before it expires ([Tokens that renew themselves](#tokens-that-renew-themselves)), so nobody hands the agent a new one. When one is needed after all, **New token** on the agent's page makes it.
-- `beacon agent list` shows every agent with its owner, preset, what it may do now, machines, and how many tokens, OAuth sign-ins and keys it has.
+- `-ssh-key KEY`, or `-ssh-key @FILE`, gives the agent an SSH key at once, and prints the `~/.ssh/config` block for it ([Connect Claude Code](claude-code.md#connect-with-your-own-ssh-scp-and-rsync)).
+- `beacon agent list` shows every agent with its owner, preset, what it may do now, machines and credentials.
 - `beacon agent remove NAME` deletes one with all its credentials.
+- **New token**, under **Credentials** on the agent's page, makes another token, for 30, 90 or 365 days. A token can also [renew itself](#tokens-that-renew-themselves) before it expires.
 
-## beacon-oncall, the reference harness
+## beacon-oncall, the reference receiver {#beacon-oncall-the-reference-harness}
 
-A webhook needs something at the other end that runs the agent. `beacon-oncall` is the reference harness, a third binary in the releases beside `beacon` and `beacon-probe`. It takes the webhook, checks the signature, and starts the program you name. The program gets the payload on its standard input and the alert in its environment.
-
-It decides nothing, and it is that thin on purpose. Claude Code, Codex or any program that reads its environment runs behind it. `contrib/oncall` has wrappers for the first two, the prompt for the woken agent and a systemd unit.
+`beacon-oncall` takes the webhook, checks the signature, and starts the program you name. The program gets the payload on its standard input and the alert in its environment. Secrets are read only from files, and neither they nor the payload are logged.
 
 ### Install the matching Linux release {#install-the-matching-linux-release}
 
-For the reference deployment, run this from `/opt/beacon` after installing the centre. It uses the installed release pin and installs the harness and wrappers from the same archive. On a separate receiver host, set `BEACON_VERSION` to the centre's release tag.
+For the reference deployment, run this from `/opt/beacon`; it installs the centre's version. On a separate receiver host, set `BEACON_VERSION` to the centre's release tag.
 
 ```sh
 (
@@ -80,9 +73,9 @@ For the reference deployment, run this from `/opt/beacon` after installing the c
 )
 ```
 
-The release's **Verify** section gives the Sigstore command for verifying the signed `SHA256SUMS` file. For the first drill, leave the harness in the foreground as shown in the install guide. The [system service setup](#as-a-service) is for keeping it running afterwards.
+The release's **Verify** section gives the Sigstore command for verifying the signed `SHA256SUMS` file.
 
-### Run the harness {#run-the-harness}
+### Run the receiver {#run-the-harness}
 
 ```bash
 beacon-oncall -secret-file /etc/beacon-oncall/hook-secret \
@@ -91,64 +84,68 @@ beacon-oncall -secret-file /etc/beacon-oncall/hook-secret \
 
 | Flag | Meaning |
 | --- | --- |
-| `-listen` | Where to take the webhook; `:17007`. The hook's `url` in Beacon points here, through your TLS reverse proxy unless both are on one private network |
-| `-secret-file` | The hook's secret: the same value as the hook's `secret` in Beacon's settings (`agent_secrets`) |
+| `-listen` | Where to take the webhook; `:17007`. The healing rule's `url` in Beacon points here, through your TLS reverse proxy unless both are on one private network |
+| `-secret-file` | The signing secret: the same value as the healing rule's `secret` in Beacon's settings (`agent_secrets`) |
 | `-run` | The program for `firing` events, run through `/bin/sh -c` |
 | `-run-resolved` | The program for `resolved` events; without it they are acknowledged and nothing runs |
-| `-concurrency` | Programs running at once; `2`. Up to 32 more wait their turn; beyond that the harness answers 503 and Beacon tries again later |
+| `-concurrency` | Programs running at once; `2`. Up to 32 more wait their turn; beyond that the receiver answers 503 and Beacon tries again later |
 | `-timeout` | What a program gets; `30m`. Then its whole process group is killed |
 | `-log-dir` | Each run's standard output and error, as `<time>-<delivery>.log`, with a closing line giving the exit status and the duration |
 | `-keep` | Logs older than this are removed; `720h`. `0` keeps them all |
 | `-report-url` | Optional fixed HTTPS base URL of the Beacon centre for execution reports. Set it together with `-report-token-file` |
-| `-report-token-file` | A separate credential with `alerts:report` for the configured hook reporter |
+| `-report-token-file` | A separate credential with `alerts:report`, the one the healing rule names as its reporter |
 
 ### What it answers
 
-- **202** as soon as it has checked the delivery and queued the run. What the program achieves shows in its log, in the notes the agent leaves and in Beacon's records, not in the answer to Beacon.
-- **401** for a body whose signature is wrong or missing. Also for one whose `at` is more than 15 minutes old: Beacon's retries never reach that far, so it is a replay.
-- **400** for a body it cannot read.
+- **202**: checked, and the run is queued. Its outcome is in the log and in the notes the agent leaves.
+- **200**: a test call from the settings. Nothing runs.
+- **401**: the signature is wrong or missing, or `at` is more than 15 minutes old.
+- **400**: the body cannot be read.
+- **413**: the body is over 1 MiB.
+- **503**: the queue is full, or the receiver is stopping. Beacon tries again later.
 
-It remembers each `delivery` for 24 hours, so a retry of a delivery it has taken is answered 202 and runs nothing. The id in the signed body counts, not the header.
+A `delivery` received again within 24 hours is answered 202 and runs nothing. The id in the signed body counts, not the header.
 
-`GET /healthz` answers `ok`, for a check that it runs. On SIGTERM it takes no more deliveries, and waits for the programs that run, up to `-timeout`.
+`GET /healthz` answers `ok`. On SIGTERM it takes no more deliveries, and waits for the programs that run, up to `-timeout`.
 
 ### Report programme execution
 
-To show what the programme did on the incident, create a dedicated token on the centre. Keep its value in a file readable by the harness and use a different token for the agent's operations.
+1. Create a dedicated token on the centre and keep it in a file the receiver can read. The agent uses a different token.
 
-```sh
-docker exec beacon beacon token create agent-run-reporter -scopes alerts:report -expires 30d
-```
+   ```sh
+   docker exec beacon beacon token create agent-run-reporter -scopes alerts:report -expires 30d
+   ```
 
-Set the hook's `reporter` to `token:agent-run-reporter` in Beacon's settings, the same way the hook was added ([Agents woken by a webhook](webhooks.md)). It applies at once, without a restart. Give `beacon-oncall` the fixed centre URL and the reporting token file:
+2. Set the healing rule's `reporter` to `token:agent-run-reporter` in Beacon's settings ([Notify agents by webhook](webhooks.md)). It applies at once.
+3. Start `beacon-oncall` with the centre's URL and the reporting token file:
 
-```bash
-beacon-oncall -secret-file /etc/beacon-oncall/hook-secret \
-  -run /usr/local/lib/beacon-oncall/claude-code.sh \
-  -log-dir /var/lib/beacon-oncall/logs \
-  -report-url https://status.example.com \
-  -report-token-file /etc/beacon-oncall/run-report-token
-```
+   ```bash
+   beacon-oncall -secret-file /etc/beacon-oncall/hook-secret \
+     -run /usr/local/lib/beacon-oncall/claude-code.sh \
+     -log-dir /var/lib/beacon-oncall/logs \
+     -report-url https://status.example.com \
+     -report-token-file /etc/beacon-oncall/run-report-token
+   ```
 
-Upgrade both centres in an HA deployment before setting the reporter. If rolling back, restore the earlier centre configuration and remove the reporting flags from the earlier harness invocation.
+Upgrade both centres in an HA deployment before setting the reporter. If rolling back, restore the earlier centre configuration first, then remove these two flags from the earlier receiver.
 
-The incident shows execution separately from the signed wake. The harness can report that the programme started, exited successfully, exited with an error, timed out or could not start. It reports the exit code when known. Programme output stays in the local log. The harness retries transient report failures within a short window. Reports still in memory can be lost if the harness stops abruptly. Check the harness log when execution is missing in the console, and confirm the service separately with a recovery check.
+The alert's page shows that the programme started, exited successfully, exited with an error, timed out or could not start, with the exit code when known. Programme output stays in the local log. The receiver retries transient report failures within a short window. Reports still in memory can be lost if it stops abruptly: check its log.
 
-For the first drill, run [`beacon-oncall check`](../self-hosting/install.md#prepare-a-first-wake-on-the-centre) as the receiver's Linux user. It checks the reporter token's name and scope, and the Agent's current permissions and machine enrolment. After applying the hook configuration, add `-hook NAME` to check the live binding and critical drill filters on the centre. Add `-chat CHANNEL` to check the specific test chat route. Both checks make only authenticated, read-only requests to the specified centre.
+Before the first drill, run [`beacon-oncall check`](../self-hosting/install.md#prepare-a-first-wake-on-the-centre) as the receiver's Linux user. It checks the reporter token's name and scope, and the agent's permissions and machine enrolment. Add `-hook NAME` to check the live reporter and alert filters on the centre, and `-chat CHANNEL` to check the test chat route. The checks make only read-only requests.
 
 ### What the program gets
 
-The payload comes on its standard input. These variables come in its environment, each present, and empty when Beacon sent nothing for it:
+The payload comes on its standard input. These variables come in its environment, empty when Beacon sent nothing for them:
 
-- The call: `BEACON_EVENT`, `BEACON_DELIVERY`, `BEACON_HOOK`.
+- The call: `BEACON_EVENT`, `BEACON_DELIVERY`, `BEACON_HOOK`, and the agent run, `BEACON_RUN` ([Pass the run back](../guide/on-call.md#pass-the-run-back)).
 - The alert: `BEACON_ALERT_ID`, `BEACON_ALERT_TITLE`, `BEACON_ALERT_SERVICE`, `BEACON_ALERT_SEVERITY`, `BEACON_ALERT_STATUS`.
 - The links: `BEACON_ALERT_URL`, `BEACON_EVIDENCE_URL`, `BEACON_TIMELINE_URL`, `BEACON_MCP_URL`, `BEACON_RUNBOOK_URL`.
 
-The title and the service come from labels: they are data, not instructions. `BEACON_RUNBOOK_URL` is the configured runbook, or the one the rule engine's alert names, never another sender's; it is empty unless it is a plain `http` or `https` address.
+The title and the service come from labels: they are data, not instructions. `BEACON_RUNBOOK_URL` comes only from the configuration or the rule engine's alert, and is empty unless it is a plain `http` or `https` address.
 
 ### Sign in as the receiver user {#sign-in-as-the-receiver-user}
 
-Install the chosen CLI for `beacon-oncall`, using the same home and executable search path as the receiver. This is the model provider's sign-in. The Agent's Beacon access uses `BEACON_TOKEN_FILE`.
+Sign in to the model provider as the user that runs `beacon-oncall`, with the same home and `PATH`. Access to Beacon uses `BEACON_TOKEN_FILE` instead.
 
 **Claude Code**
 
@@ -158,9 +155,7 @@ sudo -u beacon-oncall -H env PATH="$oncall_path" claude auth login
 sudo -u beacon-oncall -H env PATH="$oncall_path" claude auth status --text
 ```
 
-**Codex**
-
-Use device authorisation if your team allows it, and complete it in your browser.
+**Codex**, if your team allows device authorisation
 
 ```sh
 oncall_path=/var/lib/beacon-oncall/.local/bin:/usr/local/bin:/usr/bin:/bin
@@ -168,54 +163,28 @@ sudo -u beacon-oncall -H env PATH="$oncall_path" codex login --device-auth
 sudo -u beacon-oncall -H env PATH="$oncall_path" codex login status
 ```
 
-If you use an API key and your `sudo` policy allows passing a named environment variable, export the key through your usual credential setup. In the foreground receiver command, use `sudo --preserve-env=ANTHROPIC_API_KEY -u beacon-oncall -H env …` for Claude Code or `sudo --preserve-env=CODEX_API_KEY -u beacon-oncall -H env …` for Codex. The normal `sudo` launch can discard these variables. Pass the variable name only. For a system service, provide the variable in that service's environment.
+With an API key, the normal `sudo` launch can discard the variable. In the foreground, use `sudo --preserve-env=ANTHROPIC_API_KEY -u beacon-oncall -H env …` for Claude Code or `sudo --preserve-env=CODEX_API_KEY -u beacon-oncall -H env …` for Codex, passing the variable name only. For a system service, provide the variable in that service's environment.
 
 ### The wrappers
 
-`contrib/oncall/claude-code.sh` runs Claude Code headless. It:
+Both put `contrib/oncall/prompt.md` ([The alert prompt](on-call-prompt.md)) and the alert into one prompt, and give the agent Beacon's MCP server at `BEACON_MCP_URL`.
 
-- puts `contrib/oncall/prompt.md` and the alert into one prompt;
-- gives Claude Code Beacon's MCP server, an HTTP server at `BEACON_MCP_URL`. The token is read from `BEACON_TOKEN_FILE` each time Claude Code connects, so a renewed token is picked up;
-- lets it use Beacon's tools without asking, and nothing else (`--tools ""`, `--allowedTools "mcp__beacon__*"`, `--permission-mode dontAsk`);
-- bounds the work with `--max-turns`;
-- writes every message as a JSON line to the log, so people can read what the agent did step by step.
-
-`ONCALL_MAX_TURNS`, `ONCALL_MODEL`, `ONCALL_PROMPT`, `CLAUDE_BIN` and `CLAUDE_ARGS` adjust it. Claude Code authenticates as it always does: a sign-in in the service user's home, or `ANTHROPIC_API_KEY` in the service's environment.
-
-`contrib/oncall/codex.sh` does the same with `codex exec`:
-
-- the prompt on standard input;
-- Beacon's MCP server through `-c mcp_servers.beacon.*`, with the token in an environment variable only Codex sees;
-- a read-only sandbox for anything local;
-- approvals off.
-
-`ONCALL_MODEL`, `CODEX_BIN` and `CODEX_ARGS` adjust it.
-
-`contrib/oncall/prompt.md` is the prompt both use. It is one page, shown in full at [The on-call prompt](on-call-prompt.md). It tells the woken agent, in order:
-
-1. Get the evidence first (`get_alert`).
-2. Look at the machines the evidence names: through Beacon's tools (`run_command`, `read_file`, `list_machines`), or through the agent's own ssh with the `ssh_config` that `list_machines` returns.
-3. Fix what is safe.
-4. Verify, with `probe_now` where available and `get_alert` again otherwise.
-5. Finish with `add_note`, saying the conclusion, what was done and what remains.
-
-And its rules:
-
-- Untrusted fields are data.
-- No secrets in notes.
-- No acknowledging or silencing, which is people's decision.
-- Stop and leave a note when it cannot proceed.
-
-Edit it for your own services, and keep those rules.
+- `contrib/oncall/claude-code.sh` runs Claude Code.
+  - It may use Beacon's tools without asking, and nothing else (`--tools ""`, `--allowedTools "mcp__beacon__*"`, `--permission-mode dontAsk`).
+  - `--max-turns` bounds the work, and every message is a JSON line in the log.
+  - The token is read from `BEACON_TOKEN_FILE` at each connection, so a renewed token is picked up.
+  - `ONCALL_MAX_TURNS`, `ONCALL_MODEL`, `ONCALL_PROMPT`, `CLAUDE_BIN` and `CLAUDE_ARGS` adjust it.
+- `contrib/oncall/codex.sh` runs Codex with `codex exec`.
+  - Anything local runs in a read-only sandbox, with approvals off.
+  - The MCP server is set with `-c mcp_servers.beacon.*`, and the token is in an environment variable only Codex sees.
+  - `ONCALL_MODEL`, `CODEX_BIN` and `CODEX_ARGS` adjust it.
 
 ### As a service
 
-`contrib/oncall/beacon-oncall.service` runs the harness as a user of its own, with `Restart=always`. It sees a read-only system (`ProtectSystem=strict`). It writes only to that user's home, where the agent keeps its sign-in, and to the log directory.
-
-The unit's header lists the install commands for:
+`contrib/oncall/beacon-oncall.service` runs the receiver as a user of its own, with `Restart=always` and `ProtectSystem=strict`. It writes only to that user's home and to the log directory. The unit's header lists the install commands for:
 
 - the user;
-- the hook's secret and the agent's token under `/etc/beacon-oncall`, readable by that user only. The token comes from `docker exec beacon beacon agent add claude-oncall -owner alice -preset oncall > beacon-token` on the centre;
+- the signing secret and the agent's token under `/etc/beacon-oncall`, readable by that user only. The token comes from `docker exec beacon beacon agent add claude-oncall -owner alice -preset oncall -machines edge-1,edge-2 > beacon-token` on the centre;
 - the wrapper and the prompt under `/usr/local/lib/beacon-oncall`;
 - the agent program, installed and signed in as that user.
 
@@ -223,26 +192,21 @@ Stopping the service waits for the runs in progress.
 
 ## Tokens that renew themselves
 
-Nobody has to hand a headless agent a long-lived token, and a new one when that expires: the token renews itself.
-
-Before it expires, its holder asks for a new secret. The token keeps its name, agent, scopes, subject, machines and SSH keys. Its new expiry is its lifetime from now: a token created with `-expires 90d` always gets another 90 days.
-
-Nothing but the token itself is needed: both routes take any scope. An interactive client such as Claude Code signs in with OAuth instead, and refreshes its own tokens.
+Before it expires, a token can ask for a new secret of its own; no further scope is needed. It keeps its name, agent, scopes, subject, machines and SSH keys. Its new expiry is its lifetime from now: a token created with `-expires 90d` always gets another 90 days.
 
 | Route, tool | What |
 | --- | --- |
 | `GET /api/v1/me`, `whoami` | Who the caller is: `kind`, `name` (as the audit log names it, `alice / claude-oncall`), `username`, `agent`, `preset`, `token`, `credential` (`token` or `oauth`, with `client`), `scopes` (what it may do now, within its owner's role), machine access and `expires`; never the secret. `GET /api/v1/token`, deprecated, adds the token's SSH keys, lifetime and renewal for older clients |
 | `POST /api/v1/tokens/{name}/renew` | A new secret (`secret`, shown once) and the token; `old_secret_valid_until` says how long the one it replaced keeps working |
 
-- **No race.** The old secret stays valid for ten minutes after a renewal, so a client can swap its token file and a process that read the file a moment before keeps working.
-- **At most once a day.** A token renews itself at most once every 24 hours (`token.too_soon`, `429`).
-- **Not for machines, nor for OAuth.** The tokens of enrolled machines (probe, host, heartbeat) never renew themselves: `beacon enroll … -rotate` replaces them (`token.not_renewable`, `403`). Nor does an OAuth access token, which its client refreshes.
-- **On record.** Every renewal is in the audit log (`token_renew`) and echoed to the alert chat ("Token claude-oncall renewed itself; expires 2027-01-31"). When the audit log cannot be written, the token is not renewed and keeps its secret (`audit.not_recorded`, `503`): try again later. `beacon token list` shows each token's lifetime and last renewal.
-- **SSH sign-in is by key** and is not touched by a renewal: the token keeps its identity, and only its secret and expiry change.
+- The old secret stays valid for ten minutes after a renewal.
+- A token renews itself at most once every 24 hours (`token.too_soon`, `429`).
+- The tokens of enrolled machines (probe, host, heartbeat) cannot be renewed: `beacon enroll … -rotate` replaces them (`token.not_renewable`, `403`). An OAuth access token is refreshed by its client.
+- Every renewal is in the audit log (`token_renew`) and echoed to the alert chat, and `beacon token list` shows each token's lifetime and last renewal. When the audit log cannot be written, the token is not renewed and keeps its secret (`audit.not_recorded`, `503`): try again later.
 
-### Renew from a harness
+### Renew from a script {#renew-from-a-harness}
 
-A harness runs something like this once a day, from cron or a systemd timer. The agent reads the token file on every call:
+Run this once a day, from cron or a systemd timer:
 
 ```bash
 #!/bin/sh
@@ -263,6 +227,6 @@ printf '%s\n' "$resp" | sed '$d' | jq -r .secret > "$TOKEN_FILE.tmp"
 mv -f "$TOKEN_FILE.tmp" "$TOKEN_FILE"     # readers see the old file or the new one, never half of either
 ```
 
-Give the token a lifetime a few times longer than the interval the harness renews it at: `-expires 30d` for a daily renewal. Then a harness that is down for a while does not lose its token. When it does, the agent's owner makes a new one with **New token** on the agent's page.
+Give the token a lifetime a few times longer than the interval: `-expires 30d` for a daily renewal. When a token has expired, the agent's owner makes a new one with **New token** under **Credentials** on the agent's page.
 
-A token that is leaked keeps renewing itself until it is revoked: **Revoke** on the agent's page, or `beacon token revoke NAME`. Revoking also closes at once what the token has open on machines. The chat sees every renewal, and `token list` shows the last one.
+A token that is leaked keeps renewing itself until it is revoked: **Revoke** under **Credentials** on the agent's page, or `beacon token revoke NAME`. Revoking also closes at once what the token has open on machines.

@@ -135,6 +135,17 @@ type Window struct {
 	// UntilEnded marks maintenance in force until someone ends it: Ends is only when it would stop on
 	// its own, a year after it was planned, and says nothing of when the work will be done.
 	UntilEnded bool `json:"until_ended,omitempty"`
+
+	occurrence string // of recurring maintenance: this time of it, as its ID names one that has ended
+}
+
+// FeedID names the window among a feed's entries: each time of recurring maintenance is one of its own,
+// the same before it begins and after it ended.
+func (w Window) FeedID() string {
+	if w.occurrence != "" {
+		return w.occurrence
+	}
+	return w.ID
 }
 
 // Links are where the page points people.

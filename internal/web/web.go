@@ -415,6 +415,7 @@ var staticFiles = map[string]string{
 	"beacon-probe-result.js":            "text/javascript; charset=utf-8",
 	"beacon.css":                        "text/css; charset=utf-8",
 	"favicon.svg":                       "image/svg+xml",
+	"pages.css":                         "text/css; charset=utf-8",
 	"status.css":                        "text/css; charset=utf-8",
 	"status-refresh.js":                 "text/javascript; charset=utf-8",
 	"status-analytics.js":               "text/javascript; charset=utf-8",

@@ -44,26 +44,13 @@ func (e *env) contact(level string, days int) EmergencyAccess {
 	return r
 }
 
-// fresh signs p's password in again, as the console does after a long wait.
-// fresh enters p's password again, which counts as a recent sign-in, and unlocks the vault in p's
-// console session as the API's unlock does: the env's own principal of that person gets the browser's
-// new unlock cookie, which the returned principal holds too.
-func (e *env) fresh(p store.Principal) store.Principal {
+// fresh enters p's password again, which counts as a recent sign-in, as the console does after a long
+// wait.
+func (e *env) fresh(p store.Principal) {
 	e.t.Helper()
 	if _, err := e.v.Verify(p, "password-of-"+p.User); err != nil {
 		e.t.Fatal(err)
 	}
-	key, _, err := e.v.Unlock(p)
-	if err != nil {
-		e.t.Fatal(err)
-	}
-	p = p.WithVaultKey(key)
-	for _, own := range []*store.Principal{&e.alice, &e.bob, &e.carol} {
-		if own.User == p.User && own.SessionProof() == p.SessionProof() {
-			*own = p
-		}
-	}
-	return p
 }
 
 func (e *env) emergencyOf(p store.Principal, id string) EmergencyAccess {
@@ -138,10 +125,7 @@ func TestEmergencyAccessLifecycle(t *testing.T) {
 	if !hasAction(e.actions(inv.ID), "beacon vault.emergency.auto_approve carol to bob's vault") || !hasAction(e.actions(inv.ID), "carol vault.emergency.view") {
 		t.Fatalf("audit: %v", e.actions(inv.ID))
 	}
-	// Reading needs the contact's own vault unlocked; it is recorded as emergency access.
-	_, err = e.v.Reveal(e.ctx, e.carol, "console", secret.ID, RevealInput{})
-	want(t, err, ErrLocked, "reveal with the vault locked")
-	e.fresh(e.carol)
+	// Reading is recorded as emergency access.
 	rv, err := e.v.Reveal(e.ctx, e.carol, "console", secret.ID, RevealInput{Field: "password"})
 	if err != nil || str(rv.Login.Password) != "Correct-Horse-9" {
 		t.Fatal(rv, err)

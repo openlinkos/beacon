@@ -11,6 +11,7 @@ import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { encode, svgPath } from '../../lib/qr'
 import { copyText, Field, Modal, toast } from '../../ui'
+import { SettingRow } from './parts'
 
 export type TwoFactorStatus = {
   enabled: boolean
@@ -67,14 +68,14 @@ export function RecoveryCodes({ codes }: { codes: string[] }) {
 export function emailCodeProblem(err: unknown, t: (s: string) => string): string | null {
   if (!(err instanceof ApiError)) return null
   switch (err.code) {
-    case 'auth.code_expired': return t('The code has expired or was used; ask for a new one.')
-    case 'two_factor.email_unavailable': return t('Email codes cannot be sent now: Beacon has no mail server, or your address is not confirmed. Sign in another way, or ask an owner to reset your two-factor sign-in.')
-    case 'two_factor.email_too_soon': return t('A code was sent moments ago; wait for it, or ask again in half a minute.')
-    case 'two_factor.email_limit': return t('As many codes were sent as Beacon sends at a time; wait ten minutes, or sign in again with your password.')
+    case 'auth.code_expired': return t('The code has expired or was used. Ask for a new one.')
+    case 'two_factor.email_unavailable': return t('Email codes cannot be sent now. Sign in another way, or ask an owner to reset two-factor sign-in.')
+    case 'two_factor.email_too_soon': return t('A code was sent moments ago. Wait for it, or ask again in 30 seconds.')
+    case 'two_factor.email_limit': return t('Too many codes sent. Wait ten minutes, or sign in again.')
     case 'two_factor.email_off': return t('Email codes are not on for your account.')
-    case 'mail.off': return t('No mail server is set: an owner sets one in Settings › Email.')
-    case 'mail.no_address': return t('Email codes need an address you confirmed: add yours under Email address and open the link Beacon sends there.')
-    case 'mail.queue_full': return t('Too many messages are waiting for the mail server; try again later.')
+    case 'mail.off': return t('No mail server is set: an owner sets one in System settings › Email.')
+    case 'mail.no_address': return t('Email codes need a confirmed email address.')
+    case 'mail.queue_full': return t('Too many messages are waiting for the mail server. Try again later.')
   }
   return null
 }
@@ -86,10 +87,10 @@ export function codeError(err: unknown, t: (s: string) => string): string {
   if (!(err instanceof ApiError)) return t('Request failed')
   switch (err.code) {
     case 'auth.bad_password': return t('The password is wrong.')
-    case 'auth.bad_code': return t('The code is wrong, or it was just used. Use the current code from your authenticator app, a recovery code, or the latest code Beacon emailed you.')
-    case 'two_factor.required': return t('The owner requires two-factor sign-in, so your last second factor stays; add another first.')
-    case 'two_factor.not_pending': return t('The new authenticator waited too long; set it up again.')
-    case 'auth.too_many_failures': return t('Too many failed sign-ins; try again in a few minutes.')
+    case 'auth.bad_code': return t('The code is wrong or was just used. Enter the latest one.')
+    case 'two_factor.required': return t('Two-factor sign-in is required. Add another second step first.')
+    case 'two_factor.not_pending': return t('The setup took too long. Start again.')
+    case 'auth.too_many_failures': return t('Too many failed sign-ins. Try again in a few minutes.')
     default: return errorText(err)
   }
 }
@@ -117,18 +118,17 @@ export function SecondFactorCode({ id, status, value, onChange }: { id: string; 
     }
   }
 
-  const label = status?.enabled && status.email_codes ? t('Code from your authenticator, a recovery code, or a code by email')
-    : status?.enabled ? t('Code from your authenticator, or a recovery code') : t('Code sent to your email')
+  const label = status?.enabled ? t('Two-factor code') : t('Email code')
   return (
     <>
       <Field label={label} htmlFor={id} error={error || undefined}
-        help={sentTo ? t('A code is on its way to {address}. It works for 10 minutes; only the latest one does.', { address: sentTo }) : undefined}>
+        help={sentTo ? t('Code sent to {address}. It works for 10 minutes.', { address: sentTo }) : undefined}>
         <input id={id} value={value} onChange={e => onChange(e.target.value)} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={32} />
       </Field>
       {status?.email_codes && (
         <div className="form-actions">
           <button type="button" className="button btn-sm" onClick={() => void send()} disabled={busy}>
-            <Icon name="mail" size="xs" /><span>{sentTo ? t('Send another code') : t('Email me a code')}</span>
+            <Icon name="mail" size="xs" /><span>{sentTo ? t('Send another code') : t('Email a code')}</span>
           </button>
         </div>
       )}
@@ -138,10 +138,10 @@ export function SecondFactorCode({ id, status, value, onChange }: { id: string; 
 
 type Flow = 'enable' | 'replace' | 'codes' | 'disable' | null
 
-// TwoFactorSection is the authenticator app on My account; onChange runs after a change, which may have
+// TwoFactorRow is the authenticator app on My account; onChange runs after a change, which may have
 // forgotten the remembered devices, and changed reloads it after a key was added or removed.
-export function TwoFactorSection({ onChange, changed = 0 }: { onChange?: () => void; changed?: number }) {
-  const { t, format } = useI18n()
+export function TwoFactorRow({ onChange, changed = 0 }: { onChange?: () => void; changed?: number }) {
+  const { t } = useI18n()
   const status = useResource<TwoFactorStatus>('/me/two-factor')
   const reload = status.reload
   useEffect(() => { if (changed) void reload() }, [changed, reload])
@@ -189,37 +189,31 @@ export function TwoFactorSection({ onChange, changed = 0 }: { onChange?: () => v
 
   const titles: Record<Exclude<Flow, null>, string> = {
     enable: t('Set up two-factor sign-in'),
-    replace: t('Move to a new authenticator'),
+    replace: t('Change authenticator'),
     codes: t('New recovery codes'),
     disable: t('Turn two-factor sign-in off'),
   }
   const others = (s?.security_keys ?? 0) > 0 || !!s?.email_codes
 
   return (
-    <section className="page-section" id="two-factor">
-      <div className="section-heading">
-        <h2>{t('Two-factor sign-in')}</h2>
-        <div className="page-actions">
-          {s && !s.enabled && <button type="button" className="button primary btn-sm" onClick={() => setFlow('enable')}>{t('Set up')}</button>}
-          {s?.enabled && (
+    <>
+      <SettingRow id="two-factor" label={t('Two-factor sign-in')}
+        value={s && (
+          <span className="session-device">
+            {s.enabled ? <span className="pill-status success">{t('On')}</span> : <span className="pill-status neutral">{others ? t('No authenticator app') : t('Off')}</span>}
+            {s.enabled && <span>{t('{count} recovery codes left', { count: s.recovery_codes_left })}</span>}
+            {s.required && <span>{t('Required for everyone')}</span>}
+          </span>
+        )}
+        actions={s && !s.enabled
+          ? <button type="button" className="button btn-sm" onClick={() => setFlow('enable')}>{t('Set up')}</button>
+          : s && (
             <>
               <button type="button" className="button btn-sm" onClick={() => setFlow('codes')}>{t('New recovery codes')}</button>
-              <button type="button" className="button btn-sm" onClick={() => setFlow('replace')}>{t('New authenticator')}</button>
+              <button type="button" className="button btn-sm" onClick={() => setFlow('replace')}>{t('Change authenticator')}</button>
               {(!s.required || others) && <button type="button" className="button btn-sm danger" onClick={() => setFlow('disable')}>{t('Turn off')}</button>}
             </>
-          )}
-        </div>
-      </div>
-      {s && (
-        <p className="field-help">
-          {s.enabled
-            ? t('On since {date}. {count} recovery codes left.', { date: s.since ? format.date(s.since) : '', count: s.recovery_codes_left })
-            : others
-              ? t('No authenticator app: your passkeys, security keys or email codes are your second step. An app adds recovery codes, in case you lose them.')
-              : t('Off: you sign in with your password alone. With it on, you also enter a code from an authenticator app.')}
-          {s.required && ' ' + t('The owner requires it of everyone.')}
-        </p>
-      )}
+          )} />
       <Modal
         open={flow !== null}
         title={flow ? titles[flow] : ''}
@@ -237,7 +231,7 @@ export function TwoFactorSection({ onChange, changed = 0 }: { onChange?: () => v
       >
         {codes ? (
           <>
-            <p>{t('Keep these recovery codes somewhere safe. Each signs you in once if you lose your authenticator; they are not shown again.')}</p>
+            <p>{t('Keep these codes somewhere safe. Each works once, and they are not shown again.')}</p>
             <RecoveryCodes codes={codes} />
           </>
         ) : (
@@ -255,7 +249,7 @@ export function TwoFactorSection({ onChange, changed = 0 }: { onChange?: () => v
               <>
                 <p>{t('Scan this code with your authenticator app, then enter the six digits it shows.')}</p>
                 <QRCode text={setup.otpauth_uri} secret={setup.secret} />
-                <Field label={t('Code from the new authenticator')} htmlFor="tf-new-code">
+                <Field label={t('Code')} htmlFor="tf-new-code">
                   <input id="tf-new-code" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" autoCapitalize="none" spellCheck={false} required maxLength={32} />
                 </Field>
               </>
@@ -263,19 +257,19 @@ export function TwoFactorSection({ onChange, changed = 0 }: { onChange?: () => v
           </form>
         )}
       </Modal>
-    </section>
+    </>
   )
 }
 
 type EmailFlow = { action: 'on' | 'off'; confirming: boolean; sentTo: string } | null
 
-// EmailCodesSection is email codes on My account: turning them on sends a code to the confirmed address,
+// EmailCodesRow is email codes on My account: turning them on sends a code to the confirmed address,
 // which the person enters, so that only a mailbox that works turns them on. Both ways take a recent
 // sign-in: when the API asks for one (auth.recent_sign_in), the password and a code are asked here and
 // the change goes on. onChange runs after a change, which may have forgotten the remembered devices, and
 // changed reloads it after a change elsewhere on the page.
-export function EmailCodesSection({ onChange, changed = 0 }: { onChange?: () => void; changed?: number }) {
-  const { t, format } = useI18n()
+export function EmailCodesRow({ onChange, changed = 0 }: { onChange?: () => void; changed?: number }) {
+  const { t } = useI18n()
   const status = useResource<TwoFactorStatus>('/me/two-factor')
   const reload = status.reload
   useEffect(() => { if (changed) void reload() }, [changed, reload])
@@ -353,26 +347,25 @@ export function EmailCodesSection({ onChange, changed = 0 }: { onChange?: () => 
     }
   }
 
-  let state = ''
-  if (s?.email_codes) {
-    state = t('On since {date}: signing in may ask for a code Beacon sends to your confirmed address.', { date: s.email_codes_since ? format.date(s.email_codes_since) : '' })
-    if (!s.email_codes_available) state += ' ' + t('No code can be sent now: Beacon has no mail server, or your address is not confirmed. Until one can, sign in another way, or ask an owner to reset your two-factor sign-in.')
-  } else if (s?.email_codes_available) {
-    state = t('Off. With them on, signing in can ask for a code Beacon emails to your confirmed address, besides or instead of an authenticator app.')
-  } else if (s) {
-    state = t('Email codes need a mail server, which an owner sets in Settings › Email, and an address you confirmed.')
-  }
+  const why = !s || s.email_codes_available ? '' : s.email_codes
+    ? t('Codes cannot be sent now: no mail server, or no confirmed address.')
+    : t('Needs a mail server and a confirmed email address.')
 
   return (
-    <section className="page-section" id="email-codes">
-      <div className="section-heading">
-        <h2>{t('Email codes')}</h2>
-        <div className="page-actions">
-          {s && !s.email_codes && s.email_codes_available && <button type="button" className="button btn-sm" onClick={() => open('on')}>{t('Turn on')}</button>}
-          {s?.email_codes && !lastFactor && <button type="button" className="button btn-sm danger" onClick={() => open('off')}>{t('Turn off')}</button>}
-        </div>
-      </div>
-      {state && <p className="field-help">{state}</p>}
+    <>
+      <SettingRow id="email-codes" label={t('Email codes')}
+        value={s && (
+          <span className="session-device">
+            {s.email_codes ? <span className="pill-status success">{t('On')}</span> : <span className="pill-status neutral">{t('Off')}</span>}
+            {why && <span>{why}</span>}
+          </span>
+        )}
+        actions={(
+          <>
+            {s && !s.email_codes && s.email_codes_available && <button type="button" className="button btn-sm" onClick={() => open('on')}>{t('Turn on')}</button>}
+            {s?.email_codes && !lastFactor && <button type="button" className="button btn-sm danger" onClick={() => open('off')}>{t('Turn off')}</button>}
+          </>
+        )} />
       <Modal
         open={flow !== null}
         title={flow?.action === 'off' ? t('Turn email codes off?') : t('Turn email codes on')}
@@ -389,8 +382,8 @@ export function EmailCodesSection({ onChange, changed = 0 }: { onChange?: () => 
         {flow && (
           <form id="email-codes-form" className="admin-form" onSubmit={e => void submit(e)} aria-busy={busy}>
             {error && <p className="operation-error" role="alert">{error}</p>}
-            {flow.action === 'off' && !flow.confirming && <p>{t('Signing in no longer offers a code by email, and your remembered devices are forgotten.')}</p>}
-            {flow.action === 'on' && !flow.confirming && !flow.sentTo && <p>{t('Beacon emails a code to your confirmed address; entering it turns email codes on, so you know the mail reaches you.')}</p>}
+            {flow.action === 'off' && !flow.confirming && <p>{t('Your remembered devices are forgotten too.')}</p>}
+            {flow.action === 'on' && !flow.confirming && !flow.sentTo && <p>{t('A code goes to your confirmed address. Enter it to turn email codes on.')}</p>}
             {flow.confirming && (
               <>
                 <p className="field-help">{t('This needs a recent sign-in. Enter your password again.')}</p>
@@ -402,8 +395,8 @@ export function EmailCodesSection({ onChange, changed = 0 }: { onChange?: () => 
             )}
             {flow.sentTo && (
               <>
-                <p>{t('A code is on its way to {address}. It works for 10 minutes; only the latest one does.', { address: flow.sentTo })}</p>
-                <Field label={t('Code sent to your email')} htmlFor="email-codes-code">
+                <p>{t('Code sent to {address}. It works for 10 minutes.', { address: flow.sentTo })}</p>
+                <Field label={t('Email code')} htmlFor="email-codes-code">
                   <input id="email-codes-code" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" inputMode="numeric" required maxLength={12} autoFocus />
                 </Field>
                 <div className="form-actions">
@@ -416,6 +409,6 @@ export function EmailCodesSection({ onChange, changed = 0 }: { onChange?: () => 
           </form>
         )}
       </Modal>
-    </section>
+    </>
   )
 }

@@ -108,8 +108,8 @@ func (e *env) shared(path string) answer { return e.browser().get(e.link(path)) 
 
 var h1Re = regexp.MustCompile(`<h1[\s>]`)
 
-// checkPage checks what every shared page has: one h1, a breadcrumb, the design system's workbench, no
-// inline style or script, nothing hostile unescaped.
+// checkPage checks what every shared page has: one h1, a bar with a breadcrumb, Beacon's own look over the
+// design system's, no inline style or script, nothing hostile unescaped.
 func checkPage(t *testing.T, path, body string) {
 	t.Helper()
 	if n := len(h1Re.FindAllString(body, -1)); n != 1 {
@@ -118,7 +118,7 @@ func checkPage(t *testing.T, path, body string) {
 	if !strings.Contains(body, `<ol class="ol-breadcrumb">`) {
 		t.Errorf("%s has no breadcrumb", path)
 	}
-	for _, want := range []string{`class="ol-app ol-app-workbench"`, `href="/static/ol/ui.css?v=`, `data-brand="beacon"`, `class="ol-sidebar" id="nav" popover`, `ol-nav-open`, `<symbol id="i-`} {
+	for _, want := range []string{`class="ol-topbar"`, `href="/static/ol/ui.css?v=`, `href="/static/pages.css?v=`, `data-brand="beacon"`, `<symbol id="i-`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s lacks %s", path, want)
 		}
@@ -162,7 +162,7 @@ func TestShellsDifferOnlyByCSS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"860px", "1200px", ".ol-table-stack", ".ol-app-workbench"} {
+	for _, want := range []string{"860px", "1200px", ".ol-table-stack", ".ol-layout-supporting"} {
 		if !strings.Contains(string(css), want) {
 			t.Errorf("ui.css lacks %s", want)
 		}

@@ -58,6 +58,7 @@ type env struct {
 	st      *store.Store
 	vm      *seen
 	posted  []router.Postable
+	refuse  error    // what the router answers
 	senders []string // who posted each request of alerts: an alerts:send token's name, "" for the rule engine
 	m       *metrics.Metrics
 	board   *probenow.Board
@@ -119,7 +120,7 @@ heartbeats:
 		alerts = func(sender string, ps []router.Postable) error {
 			e.senders = append(e.senders, sender)
 			e.posted = append(e.posted, ps...)
-			return nil
+			return e.refuse
 		}
 	}
 	mk := func(name, subject string, scopes ...string) string {

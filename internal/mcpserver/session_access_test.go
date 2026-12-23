@@ -138,6 +138,11 @@ func TestSessionAccessKeepsCredentialMachineCeilings(t *testing.T) {
 				t.Fatalf("MCP list: %v, %s", err, wire)
 			}
 			checkList(t, string(wire), true)
+			for exclude, want := range map[string]bool{"shell": false, "exec": true} {
+				if list, text := call(t, c, "list_sessions", map[string]any{"exclude": []string{exclude}}); list.IsError || strings.Contains(text, allowed) != want {
+					t.Errorf("MCP list without %s: %s", exclude, text)
+				}
+			}
 			status, body = get(t, tc.secret, path+"/"+allowed)
 			var restTranscript sshgate.Transcript
 			if err := json.Unmarshal([]byte(body), &restTranscript); status != http.StatusOK || err != nil || restTranscript.Stdout != "fixture output" ||

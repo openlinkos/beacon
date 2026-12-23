@@ -60,7 +60,7 @@ func TestChatActionAcknowledgesForThePersonOnCall(t *testing.T) {
 		{Via: "feishu", UserID: "ou_a", Action: "ack", Group: g.ID, Episode: g.Episode},
 	} {
 		a := e.b.ChatAction(ctx, p)
-		if !a.Refused || a.Update || a.Text != "Only the people on call can act on alerts" {
+		if !a.Refused || a.Update || a.Text != "Only recipients can act on alerts" {
 			t.Errorf("%+v: %+v", p, a)
 		}
 	}

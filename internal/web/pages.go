@@ -28,7 +28,7 @@ type labels struct {
 	Recording, Replay, Download, Machine, Via, Started, Duration, Exit, Location, Instance, Result, Reason string
 	OK, Failing, Stale, Open, None, Runbook, Dashboard, NoProbes, RecordingError                           string
 	Details, Kind, Ended, ID, Time, What                                                                   string
-	SessionsOn, ProbeResults                                                                               string
+	ProbeResults                                                                                           string
 	Response, NoResult, SignIn                                                                             string
 	AcknowledgementNote, FullAcknowledgementNote, LatestNote, AllNotes                                     string
 	Transcript, NoEnd                                                                                      string
@@ -44,9 +44,9 @@ func (s *Server) labels() labels {
 		None: s.t("None"), Runbook: s.t("Runbook"), Dashboard: s.t("Dashboard"), NoProbes: s.t("No probe results in the window"),
 		RecordingError: s.t("The recording could not be loaded"),
 		Details:        s.t("Details"), Kind: s.t("Kind"), Ended: s.t("Ended"),
-		ID: s.t("Id"), Time: s.t("Time"), What: s.t("What happened"), SessionsOn: s.t("Sessions on the alert's machines"), Response: s.t("Alert response"), NoResult: s.t("No result"),
-		ProbeResults: s.t("On-demand check results."),
-		SignIn:       s.t("Sign in"), AcknowledgementNote: s.t("Acknowledgement note"), FullAcknowledgementNote: s.t("Read full acknowledgement note"),
+		ID: s.t("Id"), Time: s.t("Time"), What: s.t("What happened"), Response: s.t("Alert response"), NoResult: s.t("No result"),
+		ProbeResults: s.t("On-demand check results"),
+		SignIn:       s.t("Sign in"), AcknowledgementNote: s.t("Acknowledgement note"), FullAcknowledgementNote: s.t("Show full note"),
 		LatestNote: s.t("Latest note"), AllNotes: s.t("All notes"),
 		Transcript: s.t("Command transcript"), NoEnd: s.t("No end recorded"),
 	}
@@ -132,8 +132,8 @@ func (s *Server) via(via string) string {
 		return s.t("Startup")
 	case "system":
 		return s.t("Internal system")
-	case "hook":
-		return s.t("Wake hook")
+	case "hook", bridge.ViaHealing:
+		return s.t("Healing rule")
 	case "signal":
 		return s.t("Process signal")
 	case "migration":
@@ -307,7 +307,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 		Runbook: external(g.Runbook), Dashboard: external(g.Dashboard),
 		Window: s.t("Window: %s to %s", s.clock(ev.Window.From), s.clock(ev.Window.To))}
 	if a.Grant != nil {
-		p.SharedViewHint = s.t("This link opens this alert. Sign in to respond or see related alerts and SSH session history.")
+		p.SharedViewHint = s.t("Sign in to act on this alert")
 	}
 	if al.Status == "firing" {
 		p.Status, p.StatusClass = s.t("Firing"), "danger"
@@ -350,11 +350,9 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 	case silenced:
 		p.Escalation = s.t("Silenced until %s by %s", s.clock(g.Silence.Until), g.Silence.By)
 	case g.Silence != nil && now.Before(g.Silence.Until):
-		p.Escalation = s.t("Silenced by agent %s until %s; people are still notified", g.Silence.By, s.clock(g.Silence.Until))
-	case g.Status == "firing" && deviceAcknowledged(g.Ack):
-		p.Escalation = s.t("The device acknowledgement pauses new escalations.")
-	case g.Status == "firing" && g.Ack.StopsEscalation():
-		p.Escalation = s.t("New escalations are paused while this alert is acknowledged.")
+		p.Escalation = s.t("Silenced by agent %s until %s (people still notified)", g.Silence.By, s.clock(g.Silence.Until))
+	case g.Status == "firing" && (deviceAcknowledged(g.Ack) || g.Ack.StopsEscalation()):
+		p.Escalation = s.t("Escalation paused")
 	}
 	p.PhoneCancellation, p.PhoneCancellationPending = s.pushoverCancellation(g, tl)
 	if !deviceAcknowledged(g.Ack) {
@@ -384,16 +382,21 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 	}
 	p.Events = s.events(tl, a, p.L, r.URL.Query().Get("probe"), g.Status == "firing")
 	for _, c := range ev.Done.Agents {
+		if c.Kind == store.KindJob {
+			title, detail := bridge.JobRunWords(s.Lang, c.Called(), c.By, c.JobName, c.Status, c.Machines, c.Reason, c.Error)
+			p.Agents = append(p.Agents, title+" · "+detail)
+			continue
+		}
 		if c.Event != "firing" {
 			continue
 		}
 		switch c.Status {
 		case "ok":
-			p.Agents = append(p.Agents, s.t("Alert delivered to hook %s at %s", c.Hook, s.clock(c.Done)))
+			p.Agents = append(p.Agents, s.t("Alert delivered to callback %s at %s", c.Called(), s.clock(c.Done)))
 		case "failed":
-			p.Agents = append(p.Agents, s.t("Delivery to hook %s failed", c.Hook))
+			p.Agents = append(p.Agents, s.t("Delivery to callback %s failed", c.Called()))
 		default:
-			p.Agents = append(p.Agents, s.t("Delivery to hook %s pending", c.Hook))
+			p.Agents = append(p.Agents, s.t("Delivery to callback %s pending", c.Called()))
 		}
 	}
 	for _, n := range ev.Done.Notes {
@@ -407,7 +410,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 	}
 	p.Sessions, p.SessionsLine = s.incidentSessions(ev, a)
 	if a.Principal.MachinesLimited() {
-		p.SessionsHint = s.t("Sessions shown here are limited to the machines available to this sign-in.")
+		p.SessionsHint = s.t("Only sessions on machines you can reach")
 	}
 	for _, c := range ev.Changes {
 		about := c.Service
@@ -601,11 +604,17 @@ func (s *Server) events(tl bridge.Timeline, a access, l labels, selectedProbe st
 			row.Text, row.Detail = s.t("Silenced by %s until %s", e.By, until), e.Text
 		case "silence_ended":
 			row.Text = s.t("Silence ended")
+		case "severity_raised":
+			row.Text = s.t("Severity raised from %s to %s", s.severity(e.From), s.severity(e.Result))
+		case "alert_added":
+			row.Text, row.Detail = s.t("Alert added"), e.Text
 		case "agent":
 			row.Text, row.Detail = s.agentEvent(e)
 			if e.Result == "ok" && !reports[e.ID] {
-				row.Detail = s.t("No Agent program report recorded.")
+				row.Detail = s.t("No report from the agent program")
 			}
+		case "job":
+			row.Text, row.Detail = bridge.JobRunWords(s.Lang, e.RuleCalled(), e.By, e.TargetName, e.Result, e.Machines, e.FailureReason, e.Text)
 		case "agent_run":
 			run := s.agentRun(e)
 			row.Text, row.Detail = run.Title, run.Status
@@ -696,9 +705,9 @@ func (s *Server) hookState(tl bridge.Timeline, phase string) (string, bool) {
 		switch e.Result {
 		case "ok":
 			if phase == "resolved" {
-				return s.t("A hook accepted the recovery notice."), false
+				return s.t("A callback accepted the recovery notice."), false
 			}
-			return s.t("A hook accepted the alert."), false
+			return s.t("A callback accepted the alert."), false
 		case "failed":
 			failed = true
 		default:
@@ -707,11 +716,11 @@ func (s *Server) hookState(tl bridge.Timeline, phase string) (string, bool) {
 	}
 	switch {
 	case pending:
-		return s.t("Agent hook delivery pending."), false
+		return s.t("Callback delivery pending."), false
 	case failed:
-		return s.t("Agent hook delivery failed."), true
+		return s.t("Callback delivery failed."), true
 	case phase == "firing":
-		return s.t("No Agent hook was called."), false
+		return s.t("No callback was made."), false
 	default:
 		return "", false
 	}
@@ -735,7 +744,7 @@ func (s *Server) latestAgentRun(tl bridge.Timeline, phase string) *alertAgentRun
 		}
 	}
 	if accepted {
-		return &alertAgentRun{Title: s.t("No Agent program report recorded.")}
+		return &alertAgentRun{Title: s.t("No report from the agent program")}
 	}
 	return prior
 }
@@ -798,7 +807,7 @@ func (s *Server) peopleDelivery(tl bridge.Timeline) (string, bool) {
 		}
 	}
 	if accepted == "" {
-		return s.t("No people notification acceptance recorded."), false
+		return s.t("No channel has accepted a notification"), false
 	}
 	return accepted, false
 }
@@ -830,13 +839,13 @@ func (s *Server) agentEvent(e bridge.Event) (text, detail string) {
 	switch e.Result {
 	case "ok":
 		if e.Event == "resolved" {
-			return s.t("Recovery notice delivered to hook %s", e.By), ""
+			return s.t("Recovery notice delivered to callback %s", e.By), ""
 		}
-		return s.t("Alert delivered to hook %s", e.By), ""
+		return s.t("Alert delivered to callback %s", e.By), ""
 	case "failed":
-		return s.t("Delivery to hook %s failed", e.By), e.Text
+		return s.t("Delivery to callback %s failed", e.By), e.Text
 	}
-	return s.t("Delivery to hook %s pending", e.By), ""
+	return s.t("Delivery to callback %s pending", e.By), ""
 }
 
 // probeEvent renders an on-demand check; of an upside-down monitor (upside), each location's check says
@@ -878,7 +887,7 @@ func (s *Server) probeEvent(e bridge.Event, l labels, open, firing, upside bool)
 		p.Summary = s.t("%d passed, %d failed, %d missing", passed, failed, missing)
 	}
 	if open && firing && up > 0 && up == len(e.Probes) {
-		p.RecoveryHint = s.t("The monitoring rule still reports this alert as firing.")
+		p.RecoveryHint = s.t("The alert is still firing")
 	}
 	return p
 }
@@ -955,7 +964,7 @@ func (s *Server) sessionPage(r *http.Request, tr sshgate.Transcript, a access) s
 		Kind: s.kind(rec.Kind), Command: rec.Command, Started: s.clock(rec.Started), Exit: s.exit(rec.Exit),
 		Failed: rec.Exit != nil && *rec.Exit != 0, Open: rec.Ended.IsZero(), Commands: s.commands(tr.Commands)}
 	if a.Grant != nil {
-		p.SharedViewHint = s.t("This link opens this session and any available recording. Sign in to open other sessions or machines you can access.")
+		p.SharedViewHint = s.t("Sign in to see other sessions")
 	}
 	p.ActorLabel = s.sessionActorKind(rec.Principal)
 	if p.ActorLabel == "" {
@@ -969,6 +978,9 @@ func (s *Server) sessionPage(r *http.Request, tr sshgate.Transcript, a access) s
 		p.Badges = append(p.Badges, badge{Text: p.Exit, Tone: "danger"})
 	case p.Exit != "":
 		p.Badges = append(p.Badges, badge{Text: p.Exit, Tone: "success"})
+	}
+	if rec.Stopped == store.StoppedInterrupted {
+		p.Badges = append(p.Badges, badge{Text: s.t("Interrupted"), Tone: "neutral"})
 	}
 	if !rec.Ended.IsZero() {
 		p.Ended, p.Duration = s.clock(rec.Ended), s.dur(rec.Ended.Sub(rec.Started))
@@ -984,16 +996,15 @@ func (s *Server) sessionPage(r *http.Request, tr sshgate.Transcript, a access) s
 	}
 	recording, transcript := sessionEvidence(rec)
 	p.RecordingState, p.TranscriptState = s.sessionEvidenceBadge(recording), s.sessionEvidenceBadge(transcript)
-	p.RecordingNote = s.recordingHint(recording)
 	switch rec.Stopped {
 	case store.StoppedRecordingLimit:
-		p.RecordingNote = s.t("Beacon closed this session when its recording reached its size limit.")
+		p.RecordingNote = s.t("Session closed: the recording reached its size limit.")
 	case store.StoppedRecordingFailed:
-		p.RecordingNote = s.t("Beacon closed this session when its recording could not be written.")
+		p.RecordingNote = s.t("Session closed: the recording could not be written.")
 	}
 	p.TranscriptNote = s.transcriptHint(rec, transcript, len(p.Commands) == 0 && len(p.Outputs) == 0)
 	if tr.CommandsAdvisory || len(tr.Commands) > 0 {
-		p.TranscriptNote = strings.TrimSpace(p.TranscriptNote + " " + s.t("The shell's commands and exit statuses are split by marks in its output, which programs in the session can also print: a guide only. The recording keeps what was typed and printed."))
+		p.TranscriptNote = strings.TrimSpace(p.TranscriptNote + " " + s.t("Commands are parsed from the shell's output, which a program can fake."))
 	}
 	if tr.RecordingAvailable != nil && *tr.RecordingAvailable {
 		p.Recording = s.recordingLink(link.RecordingPath(rec.ID), a)

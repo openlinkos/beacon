@@ -1,11 +1,14 @@
 package bridge
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -51,6 +54,24 @@ func (b *Bridge) title(g *store.Group) string {
 		return name + ": " + svc
 	}
 	return name
+}
+
+// alertTitle names one alert beside the others of its group: its own summary, or its name with the
+// labels that the group's alerts do not share.
+func (b *Bridge) alertTitle(g *store.Group, a store.Alert) string {
+	if s := a.Annotations["summary"]; s != "" && (s != g.Annotations["summary"] || len(firingNow(g)) == 1) {
+		return s
+	}
+	var own []string
+	for _, k := range slices.Sorted(maps.Keys(a.Labels)) {
+		if k != "alertname" && k != "severity" && a.Labels[k] != g.Common[k] {
+			own = append(own, a.Labels[k])
+		}
+	}
+	if len(own) == 0 {
+		return b.title(g)
+	}
+	return a.Labels["alertname"] + ": " + strings.Join(own, " ")
 }
 
 func (b *Bridge) service(g *store.Group) string {
@@ -99,15 +120,12 @@ func (b *Bridge) link(tmpl string, g *store.Group) string {
 // fromRuleEngine reports whether g holds only the rule engine's alerts: none of them, nor the group,
 // names a sender (the router labels every other sender's alerts with it).
 func fromRuleEngine(g *store.Group) bool {
-	if g.Labels[router.SenderLabel] != "" || g.Common[router.SenderLabel] != "" {
-		return false
-	}
-	for _, a := range g.Alerts {
-		if a.Labels[router.SenderLabel] != "" {
-			return false
-		}
-	}
-	return true
+	return !sent(g, store.Alert{}) && !slices.ContainsFunc(g.Alerts, func(a store.Alert) bool { return sent(g, a) })
+}
+
+// sent reports whether alert a of g came from a token with alerts:send rather than the rule engine.
+func sent(g *store.Group, a store.Alert) bool {
+	return cmp.Or(a.Labels[router.SenderLabel], g.Common[router.SenderLabel], g.Labels[router.SenderLabel]) != ""
 }
 
 func (b *Bridge) clock(t time.Time) string {
@@ -160,6 +178,9 @@ func cardHash(g *store.Group) string {
 // internal, so they show the location ids, which name the probe's machine; the public names (where and on
 // which network) are for the status page.
 func (b *Bridge) locations(ctx context.Context, g *store.Group) string {
+	if known, ok := ctx.Value(locationsKey{}).(string); ok {
+		return known
+	}
 	svc := b.service(g)
 	vm := b.rt().VM
 	if vm == nil || svc == "" || strings.ContainsAny(svc, `"\`) {
@@ -181,6 +202,18 @@ func (b *Bridge) locations(ctx context.Context, g *store.Group) string {
 		parts = append(parts, mark+" "+mdEscape(clean(r.Labels["location"], maxShort, false)))
 	}
 	return strings.Join(parts, "  ")
+}
+
+type locationsKey struct{}
+
+// withLocations asks for the locations a firing group's card shows, before b.mu is taken for the card: the
+// answer may take a while.
+func (b *Bridge) withLocations(ctx context.Context, id string) context.Context {
+	g, ok := b.d.Store.Group(id)
+	if !ok || !g.Firing() {
+		return ctx
+	}
+	return context.WithValue(ctx, locationsKey{}, b.locations(ctx, &g))
 }
 
 // card renders the group's card.
@@ -219,6 +252,9 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 	// Everything quoted into the card's markdown is text from outside Beacon or from people: escaped, it
 	// mentions nobody and links nowhere (mdEscape).
 	var md []string
+	if s := b.telling(g, mdEscape); s != "" {
+		md = append(md, "**"+s+"**")
+	}
 	if d := g.Annotations["description"]; d != "" {
 		md = append(md, mdEscape(clean(d, maxLong, true)))
 	}
@@ -266,13 +302,13 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 	els = append(els, b.agentBlock(g), b.sessionsBlock(sessions), b.notesBlock(g))
 	var links []map[string]any
 	if timelineURL != "" {
-		links = append(links, feishu.LinkButton(b.t("Timeline"), timelineURL))
+		links = append(links, feishu.LinkButton(b.t("View timeline"), timelineURL))
 	}
 	if u := b.link(b.d.Config.Links.Runbook, g); u != "" {
-		links = append(links, feishu.LinkButton(b.t("Runbook"), u))
+		links = append(links, feishu.LinkButton(b.t("Open runbook"), u))
 	}
 	if u := b.link(b.d.Config.Links.GrafanaService, g); u != "" {
-		links = append(links, feishu.LinkButton(b.t("Dashboard"), u))
+		links = append(links, feishu.LinkButton(b.t("Open dashboard"), u))
 	}
 	if firing {
 		val := func(a string, extra ...string) map[string]any {
@@ -324,7 +360,7 @@ func (b *Bridge) handling(g *store.Group, now time.Time, quote func(string) stri
 	case g.Silence.Pauses(now):
 		state = append(state, b.t("Silenced until %s by %s", b.clock(g.Silence.Until), quote(cleanLine(g.Silence.By))))
 	case g.Silence != nil && now.Before(g.Silence.Until):
-		state = append(state, b.t("Silenced by agent %s until %s; people are still notified", quote(cleanLine(g.Silence.By)), b.clock(g.Silence.Until)))
+		state = append(state, b.t("Silenced by agent %s until %s (people still notified)", quote(cleanLine(g.Silence.By)), b.clock(g.Silence.Until)))
 	}
 	return state
 }
@@ -346,6 +382,9 @@ func currentCardAction(g *store.Group, a feishu.Action) bool {
 // mention anyone in the chat (chatSafe).
 func (b *Bridge) plainBody(g *store.Group) string {
 	var lines []string
+	if s := b.telling(g, chatSafe); s != "" {
+		lines = append(lines, s)
+	}
 	if d := g.Annotations["description"]; d != "" {
 		lines = append(lines, chatSafe(clean(d, maxLong, true)))
 	}
@@ -387,5 +426,5 @@ func (b *Bridge) phoneLink(g *store.Group) (string, string) {
 	if u := b.notificationPage(g); u != "" {
 		return u, b.t("Open alert")
 	}
-	return cleanURL(b.link(b.rt().Config.Links.Runbook, g)), b.t("Runbook")
+	return cleanURL(b.link(b.rt().Config.Links.Runbook, g)), b.t("Open runbook")
 }

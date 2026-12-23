@@ -152,8 +152,8 @@ func sentBy(set Settings, lang i18n.Lang) []string {
 func (s *Service) testLetter(set Settings, lang i18n.Lang, by string) letter {
 	return letter{Lang: lang, Subject: i18n.T(lang, "Test email from %s", set.Title),
 		Lines: []string{
-			i18n.T(lang, "This is a test of the mail server %s sends with. It works: this message reached you.", set.Title),
-			i18n.T(lang, "%s sent it from Settings › Email.", by),
+			i18n.T(lang, "%s can send email: this test reached you.", set.Title),
+			i18n.T(lang, "%s sent it from System settings › Email.", by),
 		},
 		Facts:  []fact{{i18n.T(lang, "Time"), when(s.d.Now(), set.Location)}},
 		Footer: sentBy(set, lang)}
@@ -173,7 +173,7 @@ func roleName(lang i18n.Lang, role string) string {
 	case "viewer":
 		return i18n.T(lang, "Viewer")
 	case "oncall":
-		return i18n.T(lang, "On call")
+		return i18n.T(lang, "User")
 	case "operator":
 		return i18n.T(lang, "Operator")
 	case "owner":
@@ -233,8 +233,8 @@ func (s *Service) ResetLink(a store.Account, by, url string, expires time.Time) 
 		Lines:  []string{i18n.T(lang, "%s made a link for you, %s, to choose a new password for %s.", by, a.Username, set.Title)},
 		Action: &action{Label: i18n.T(lang, "Choose a new password"), URL: absolute(set, url)},
 		After: []string{
-			i18n.T(lang, "The link works once, until %s. A new password signs you out everywhere, and removes your SSH keys, passkeys and security keys: add them again afterwards.", when(expires, set.Location)),
-			i18n.T(lang, "If you did not ask for this, ignore this message and tell an owner: your password stays as it is unless the link is used."),
+			i18n.T(lang, "The link works once, until %s. A new password signs you out everywhere and removes your SSH keys and passkeys.", when(expires, set.Location)),
+			i18n.T(lang, "If you did not ask for this, ignore it and tell an owner."),
 		},
 		Footer: sentBy(set, lang)}
 	return s.queue("reset", a.Email, l)
@@ -252,7 +252,7 @@ func (s *Service) Verification(a store.Account, url string, expires time.Time) e
 	lang := language(a, set)
 	l := letter{Lang: lang, Subject: i18n.T(lang, "Confirm your email address for %s", set.Title),
 		Lines: []string{
-			i18n.T(lang, "Confirm that %s is the address of %s on %s. Beacon sends its security notices only to a confirmed address.", a.Email, a.Username, set.Title),
+			i18n.T(lang, "Confirm that %s is the address of %s on %s.", a.Email, a.Username, set.Title),
 		},
 		Action: &action{Label: i18n.T(lang, "Confirm the address"), URL: absolute(set, url)},
 		After: []string{

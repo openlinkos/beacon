@@ -22,13 +22,13 @@ import (
 // remove one, and plan or end maintenance. They call the same methods as REST (package monitors).
 
 // MonitorInstructions follow Instructions when the server has the monitors.
-const MonitorInstructions = `Monitors are what Beacon checks (docs/guide/monitoring.md): HTTP(s), a page in a real browser, TCP, ping, DNS, push (a job reports in),
+const MonitorInstructions = `Monitors are what Beacon checks (docs/reference/monitors.md): HTTP(s), a page in a real browser, TCP, ping, DNS, push (a job reports in),
 registry, git, RDAP (a domain's expiry) and groups of monitors, each checked from the probe locations it names. Beacon
 judges them itself: down after more failed checks in a row than the monitor's retries, from at least two locations and
 half of those reporting, up on the first success. list_monitors shows each one's state and failing locations;
 get_monitor its latest checks, uptime, locations and events, and a browser monitor's screenshots (screenshot: failure shows what the browser saw). save_monitor adds or changes one (pass the version you read
 as if_version) and the probes pick it up at once; delete_monitor removes one. Plan work with schedule_maintenance, which
-quiets the monitors it names and is shown on the status pages; schedule_maintenance with end (its id) ends it early or
+quiets the monitors it names and is shown on the status pages; schedule_maintenance with id changes it, and with end (its id) ends it early or
 calls it off.`
 
 type (
@@ -55,6 +55,8 @@ type (
 		Note string `json:"note,omitempty" jsonschema:"why"`
 	}
 	scheduleIn struct {
+		ID          string   `json:"id,omitempty" jsonschema:"change this maintenance (its id, as get_monitor or list_monitors shows it) instead of planning one: give all of it as it should be, since what is left out goes"`
+		IfVersion   int64    `json:"if_version,omitempty" jsonschema:"with id, the version you last saw: refused when it has changed since"`
 		End         string   `json:"end,omitempty" jsonschema:"end this maintenance (its id, as get_monitor or list_monitors shows it) now, or call it off before it begins, instead of planning one: its monitors alert again and the status pages say so"`
 		Monitors    []string `json:"monitors,omitempty" jsonschema:"the monitors the work touches, by id; required to plan"`
 		StartsAt    string   `json:"starts_at,omitempty" jsonschema:"when the work begins, RFC 3339 such as 2026-11-03T02:00:00Z, within 90 days; now when left out"`
@@ -223,7 +225,8 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)},
 		Description: "Plan work on some monitors, once (a window of at most 7 days, starting within 90), until ended (manual), or recurring every so many days, weekly, monthly or by cron in a time zone: " +
 			"the public status pages show it ahead of time and while it lasts, and the monitors are quiet meanwhile. Maintenance an agent or a standalone token plans is announced but quiets " +
-			"nothing, so people are still paged for what breaks meanwhile. With end (a maintenance's id) and nothing else, end that maintenance now, or call it off before it begins: " +
+			"nothing, so people are still paged for what breaks meanwhile. With id, change that maintenance: one in force keeps its start unless a later one is given, a monitor taken out " +
+			"alerts again and one added is covered from now on; a person's is changed by people only. With end (a maintenance's id) and nothing else, end that maintenance now, or call it off before it begins: " +
 			"its monitors alert again and the status pages say so."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleIn) (*mcp.CallToolResult, store.Maintenance, error) {
 			who, err := acting(ctx, in.runArgs, "maintenance:write")
@@ -231,14 +234,14 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 				return nil, store.Maintenance{}, err
 			}
 			if in.End != "" {
-				if len(in.Monitors) > 0 || in.Title != "" || in.StartsAt != "" || in.EndsAt != "" || in.Strategy != "" {
+				if len(in.Monitors) > 0 || in.Title != "" || in.StartsAt != "" || in.EndsAt != "" || in.Strategy != "" || in.ID != "" {
 					return nil, store.Maintenance{}, errors.New("bad_input: end ends a maintenance: give its id alone, or plan one without end")
 				}
 				m, err := b.EndMaintenance(ctx, in.End, who)
-				return nil, m, err
+				return nil, m, maintenanceError(err)
 			}
 			if len(in.Monitors) == 0 || strings.TrimSpace(in.Title) == "" {
-				return nil, store.Maintenance{}, errors.New("bad_input: to plan maintenance give monitors and a title; to end one, end")
+				return nil, store.Maintenance{}, errors.New("bad_input: to plan or change maintenance give monitors and a title; to end one, end")
 			}
 			start, err := parseTime("starts_at", in.StartsAt)
 			if err != nil {
@@ -253,7 +256,22 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 				mi.Schedule = &store.MaintenanceSchedule{Strategy: in.Strategy, IntervalDays: in.Interval, Weekdays: in.Weekdays, DaysOfMonth: in.DaysOfMonth,
 					StartTime: in.StartTime, Cron: in.Cron, Minutes: in.Minutes, TimeZone: in.TimeZone}
 			}
+			if in.ID != "" {
+				m, err := b.UpdateMaintenance(ctx, in.ID, who, mi, in.IfVersion)
+				return nil, m, maintenanceError(err)
+			}
 			m, err := b.ScheduleMaintenance(ctx, who, mi)
 			return nil, m, err
 		})
+}
+
+// maintenanceError names a refusal by REST's code for it.
+func maintenanceError(err error) error {
+	for code, is := range map[string]error{"maintenance.not_found": bridge.ErrNoMaintenance, "maintenance.ended": bridge.ErrMaintenanceEnded,
+		"maintenance.changed": bridge.ErrMaintenanceChanged, "maintenance.by_person": bridge.ErrPersonsMaintenance} {
+		if errors.Is(err, is) {
+			return fmt.Errorf("%s: %w", code, err)
+		}
+	}
+	return err
 }

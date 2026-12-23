@@ -84,6 +84,7 @@ type ChangeFilter struct {
 	From, To                 time.Time
 	Service, Machine, Source string
 	Limit                    int
+	Keep                     func(Change) bool // nil keeps all
 }
 
 // Changes returns the changes that happened between f.From and f.To and match f, the newest first.
@@ -108,7 +109,8 @@ func (s *Store) Changes(f ChangeFilter) []Change {
 			}
 			var c Change
 			if json.Unmarshal(v, &c) == nil &&
-				(f.Service == "" || c.Service == f.Service) && (f.Machine == "" || c.Machine == f.Machine) && (f.Source == "" || c.Source == f.Source) {
+				(f.Service == "" || c.Service == f.Service) && (f.Machine == "" || c.Machine == f.Machine) && (f.Source == "" || c.Source == f.Source) &&
+				(f.Keep == nil || f.Keep(c)) {
 				out = append(out, c)
 			}
 			return true

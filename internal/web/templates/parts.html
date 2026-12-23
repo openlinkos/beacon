@@ -1,1 +1,5 @@
 {{define "session-state"}}<span class="ol-badge{{if .Tone}} ol-badge-{{.Tone}}{{end}}">{{.Text}}</span>{{end}}
+{{define "sign-in"}}{{if .SignInHref}}<div class="bc-page-actions">
+        {{if .SharedViewHint}}<p class="ol-hint" id="share-view">{{.SharedViewHint}}</p>{{end}}
+        <a class="ol-btn ol-btn-primary" href="{{.SignInHref}}"{{if .SharedViewHint}} aria-describedby="share-view"{{end}}>{{.L.SignIn}}</a>
+      </div>{{end}}{{end}}

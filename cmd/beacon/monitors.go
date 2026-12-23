@@ -164,14 +164,17 @@ func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.S
 		},
 		Twins: func() map[string]bool {
 			c, _ := mgr.Current()
-			return map[string]bool{channels.TwinWebhook: c.Secrets.NotificationWebhookURL != "", channels.TwinSlack: c.Secrets.SlackWebhookURL != ""}
+			return channels.Twins(c)
 		},
+		Zone: func() *time.Location { c, _ := mgr.Current(); return c.Location },
 	})
 	if err != nil {
 		return nil, err
 	}
-	br.OnTransition(ch.Notify)
+	br.OnTransition(ch.Prepare, ch.Wake)
 	br.OnChannelRoutes(ch.RouteNames)
+	cdb.CheckMonitors(ch.CheckMonitors)
+	mgr.Check(ch.CheckSettings)
 	return ch, nil
 }
 

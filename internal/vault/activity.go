@@ -39,14 +39,14 @@ func (s *Service) History(p store.Principal, id string, limit int) ([]Activity, 
 		return nil, ErrState
 	}
 	out := make([]Activity, 0, len(es))
-	for _, e := range es {
+	for _, e := range s.withoutUnread(p, es) {
 		out = append(out, Activity{Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Detail: e.Detail})
 	}
 	return out, nil
 }
 
-// ItemTOTP is an item's current TOTP code. A person needs view, a recent sign-in, and their password
-// again for a reprompt item. A person's looks at one item are recorded at most every ten minutes.
+// ItemTOTP is an item's current TOTP code. A person needs view, and what gate asks: their
+// password again for a reprompt item. A person's looks at one item are recorded at most every ten minutes.
 func (s *Service) ItemTOTP(ctx context.Context, p store.Principal, via, id, password string) (TOTPCode, error) {
 	if !p.Person() {
 		return TOTPCode{}, Refusal{Kind: ErrDenied, Text: "an agent reads an item's current TOTP code with read_secret " +
@@ -84,7 +84,7 @@ func (s *Service) ItemTOTP(ctx context.Context, p store.Principal, via, id, pass
 				return err
 			}
 			st.uses = true
-			st.record(w.event(via, "vault.item.totp", id, strings.TrimPrefix(st.borrowedNote(w, st.item(id)), " ")))
+			st.record(w.innerEvent(via, "vault.item.totp", &row, strings.TrimPrefix(st.borrowedNote(w, &row), " ")))
 			return nil
 		})
 		if err == nil {

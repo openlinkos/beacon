@@ -3,19 +3,22 @@
 // Beacon stores ciphertext it cannot read. A file Send keeps the file's name and size in the Send's
 // ciphertext and uploads the encrypted file after it (a fresh IV, then the ciphertext and tag). Beacon
 // cannot show the link again; the browser that made the Send can, from the key it wrapped under a key of
-// its own (sendlink.ts). A Send's settings change without its content. The public page (/send/{id})
-// decrypts it in the recipient's browser.
+// its own (sendlink.ts). A row opens the Send in a dialog (/vault/sends/{id}), where its settings change without
+// its content; a new one is made in a dialog too. The public page (/send/{id}) decrypts it in the recipient's
+// browser.
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon, BeaconMark } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { bytesText } from '../../lib/bytes'
 import { useI18n } from '../../lib/i18n'
+import { leave } from '../../lib/panels'
+import { href, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
-import { DataTable, EmptyState, Field, Menu, Modal, PageHeader, SecretInput, Tag, copyText, saveFile, toast, useConfirm } from '../../ui'
+import { DataTable, Dialog, EmptyState, Field, Fold, FormProblem, Mark, Menu, Modal, PageHeader, SecretInput, copyText, saveFile, toast, useConfirm, useDraft } from '../../ui'
 import type { Column } from '../../ui'
 import { heldHere, unwrapLinkKey, wrapLinkKey } from './sendlink'
-import { fromBase64URL, toBase64URL, uploadSendFile } from './shared'
+import { FirstClick, StatePill, fromBase64URL, toBase64URL, uploadSendFile } from './shared'
 
 type Send = {
   id: string; type: 'text' | 'file'; file_size?: number; file_uploaded?: boolean
@@ -49,12 +52,19 @@ async function encrypt(key: CryptoKey, plain: BufferSource): Promise<{ iv: Uint8
   return { iv, ct: new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plain)) }
 }
 
-export function SendsPage() {
+// The mark of each kind of Send.
+const sendMarks = { text: { icon: 'file-text' }, file: { icon: 'paperclip' } }
+
+// unfinished is a file Send whose file never came: there is nothing to share, only to delete.
+const unfinished = (s: Send) => s.type === 'file' && !s.file_uploaded
+
+export function SendsPage({ selected }: { selected?: string }) {
   const { t, format } = useI18n()
   const me = useMe()
   const sends = useResource<{ sends: Send[] }>('/vault/sends', { interval: 60_000 })
-  const [making, setMaking] = useState(false)
-  const [editing, setEditing] = useState<Send | null>(null)
+  const [making, setMaking] = useState(false) // not a toggle: a double click leaves it open
+  const open = selected ? sends.data?.sends.find(s => s.id === selected) : undefined
+  const close = () => navigate(href('/vault/sends') + location.search)
   const [link, setLink] = useState<{ url: string; kept: boolean } | null>(null)
   const [confirm, confirmDialog] = useConfirm()
   // The Sends whose links this browser can rebuild: it wrapped their keys.
@@ -92,52 +102,53 @@ export function SendsPage() {
     run: async () => {
       await api.del(`/vault/sends/${s.id}`)
       toast(t('Send deleted'))
+      if (s.id === selected) close()
       await sends.reload()
     },
   })
+  const nameOf = (s: Send) => s.name || (s.type === 'file' ? t('Untitled file') : t('Untitled'))
+  const sizeOf = (s: Send) => (s.type === 'file' ? bytesText(Math.max(0, (s.file_size ?? 0) - fileOverhead)) : '')
+  const stateOf = (s: Send): [tone: string, words: string] => unfinished(s) ? ['warning', t('Upload unfinished')]
+    : s.disabled ? ['neutral', t('Disabled')] : s.available ? ['success', t('Available')] : ['neutral', t('Ended')]
+  const hint = (icon: string, label: string) => <i role="img" aria-label={label} title={label}><Icon name={icon} size="xs" /></i>
 
   const columns: Column<Send>[] = [
     {
-      key: 'name', header: t('Name'), primary: true, value: s => s.name ?? '',
-      render: s => (
-        <span className="send-name">
-          <Icon name={s.type === 'file' ? 'paperclip' : 'file-text'} size="xs" />
-          <span className="group-name">
-            <strong>{s.name || (s.type === 'file' ? t('Untitled file') : t('Untitled'))}</strong>
-            <small className="mono">/send/{s.id}</small>
-            {s.notes && <small className="send-note" title={s.notes}>{s.notes}</small>}
+      key: 'name', header: t('Name'), primary: true, value: s => nameOf(s) + ' ' + (s.notes ?? ''),
+      render: s => {
+        const about = [sizeOf(s), s.notes].filter(Boolean).join(' · ')
+        return (
+          <span className="vault-name">
+            <Mark {...sendMarks[s.type]} size="sm" quiet />
+            <span className="vault-name-text">
+              <span className="vault-name-line">
+                <strong>{nameOf(s)}</strong>
+                {s.has_password && hint('lock', t('Asks for a password'))}
+                {s.hide_sender && hint('eye-off', t('Does not show who sent it'))}
+              </span>
+              {about && <small>{about}</small>}
+            </span>
           </span>
-        </span>
-      ),
+        )
+      },
     },
+    { key: 'state', header: t('State'), searchable: false, value: s => stateOf(s)[1], render: s => <StatePill tone={stateOf(s)[0]}>{stateOf(s)[1]}</StatePill> },
+    { key: 'views', header: t('Views'), align: 'end', searchable: false, value: s => s.views, render: s => (s.max_views ? `${s.views} / ${s.max_views}` : String(s.views)), phone: false },
+    { key: 'expires', header: t('Expires'), searchable: false, value: s => s.expires_at ?? s.deletion_at, render: s => <time dateTime={s.expires_at || s.deletion_at}>{format.dateTime(s.expires_at || s.deletion_at)}</time> },
     {
-      key: 'kind', header: t('What'), width: '130px', phone: false, value: s => (s.type === 'file' ? s.file_size ?? 0 : 0),
-      render: s => (s.type === 'file' ? t('File, {size}', { size: bytesText(Math.max(0, (s.file_size ?? 0) - fileOverhead)) }) : t('Text')),
-    },
-    {
-      key: 'state', header: t('State'), width: '160px', value: s => (s.available ? 1 : 0),
-      render: s => s.type === 'file' && !s.file_uploaded ? <Tag name={t('Upload unfinished')} color="#b45309" />
-        : s.disabled ? <Tag name={t('Disabled')} /> : s.available ? <Tag name={t('Available')} color="#047857" /> : <Tag name={t('Ended')} />,
-    },
-    { key: 'views', header: t('Views'), width: '100px', value: s => s.views, render: s => (s.max_views ? `${s.views} / ${s.max_views}` : String(s.views)) },
-    { key: 'expires', header: t('Expires'), width: '170px', value: s => s.expires_at ?? s.deletion_at, render: s => format.dateTime(s.expires_at || s.deletion_at), phone: false },
-    {
-      key: 'flags', header: '', sortable: false, searchable: false, width: '70px', phone: false,
-      render: s => <span className="tag-list">{s.has_password && <Icon name="lock" size="xs" />}{s.hide_sender && <Icon name="eye-off" size="xs" />}</span>,
-    },
-    {
-      key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '56px',
+      key: 'actions', header: '', sortable: false, searchable: false, align: 'end',
       render: s => (
-        <Menu label={t('Actions')} items={[
-          held.has(s.id)
-            ? { label: t('Copy link'), icon: 'copy', onSelect: () => void copyLink(s) }
-            : { label: t('Copy link: only in the browser that made it'), icon: 'copy', disabled: true, onSelect: () => undefined },
-          ...(s.type === 'file' && !s.file_uploaded ? [] : [{ label: t('Edit'), icon: 'edit', onSelect: () => setEditing(s) }]),
-          ...(s.type === 'file' && !s.file_uploaded ? [] : [s.disabled
-            ? { label: t('Enable'), icon: 'play', onSelect: () => void setDisabled(s, false) }
-            : { label: t('Disable'), icon: 'pause', onSelect: () => void setDisabled(s, true) }]),
-          { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => remove(s) },
-        ]} />
+        <span className="vault-quick" data-kept="true">
+          {held.has(s.id) && !unfinished(s) && (
+            <button type="button" className="icon-button" aria-label={t('Copy link')} title={t('Copy link')} onClick={() => void copyLink(s)}><Icon name="copy" size="xs" /></button>
+          )}
+          <Menu label={t('Actions for {name}', { name: nameOf(s) })} items={[
+            ...(unfinished(s) ? [] : [s.disabled
+              ? { label: t('Enable'), icon: 'play', onSelect: () => void setDisabled(s, false) }
+              : { label: t('Disable'), icon: 'pause', onSelect: () => void setDisabled(s, true) }]),
+            { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => remove(s) },
+          ]} />
+        </span>
       ),
     },
   ]
@@ -149,24 +160,30 @@ export function SendsPage() {
   )
   return (
     <div className="page-stack">
-      <PageHeader title={t('Send')} subtitle={t('Share a text or a file by a link that expires. It is encrypted in your browser; Beacon cannot read it.')} actions={newButton} />
+      <PageHeader title={t('Send')} actions={newButton} />
       <DataTable label={t('Sends')} rows={sends.data?.sends} loading={sends.loading} error={sends.error && errorText(sends.error)} columns={columns}
         rowKey={s => s.id} urlState defaultSort={{ key: 'expires', dir: 'desc' }} searchPlaceholder={t('Search Sends')}
-        empty={<EmptyState icon="send" title={t('No Sends')} action={newButton}>{t('A Send shares a password, a note or a file with someone once, without putting it in a chat.')}</EmptyState>} />
-      {making && <NewSend onClose={() => { setMaking(false); void sends.reload() }} onMade={async l => { setMaking(false); setLink(l); await sends.reload() }} />}
-      {editing && <EditSend send={editing} onClose={() => setEditing(null)} onSaved={async () => { setEditing(null); await sends.reload() }} />}
+        onRowClick={s => navigate(href('/vault/sends/' + encodeURIComponent(s.id)) + location.search)} activeKey={selected}
+        empty={<EmptyState icon="send" title={t('No Sends')} action={newButton} />} />
+      {open && (
+        <SendDialog key={open.id} send={open} title={nameOf(open)} state={stateOf(open)}
+          onCopy={held.has(open.id) ? () => void copyLink(open) : undefined} onDelete={() => remove(open)} onClose={close}
+          onSaved={async () => { close(); await sends.reload() }} />
+      )}
+      {selected && sends.data && !open && (
+        <Dialog title={t('Send')} onClose={close}><EmptyState icon="send" title={t('This Send is not here')} /></Dialog>
+      )}
+      {making && <NewSend onClose={() => setMaking(false)} onMade={async l => { setMaking(false); setLink(l); await sends.reload() }} />}
       {link && (
         <Modal open title={t('Your Send link')} onClose={() => setLink(null)}
-          footer={<button type="button" className="button primary" onClick={() => setLink(null)}>{t('Done')}</button>}>
-          <p className="muted-text">{link.kept
-            ? t('The key is only in this link. This browser can copy it again from the list of Sends; Beacon cannot read it.')
-            : t('Copy it now: the key is only in this link, and Beacon cannot show it again.')}</p>
-          <div className="vault-generated">
-            <span className="mono vault-link">{link.url}</span>
-            <button type="button" className="icon-button" aria-label={t('Copy the link')} onClick={() => void copyText(link.url, t('Link copied'))}>
-              <Icon name="copy" size="xs" />
-            </button>
-          </div>
+          footer={(
+            <>
+              <button type="button" className="button" onClick={() => setLink(null)}>{t('Done')}</button>
+              <button type="button" className="button primary" onClick={() => void copyText(link.url, t('Link copied'))}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>
+            </>
+          )}>
+          <p className="vault-link mono">{link.url}</p>
+          {!link.kept && <p className="field-help">{t('Copy it now. It cannot be shown again.')}</p>}
         </Modal>
       )}
       {confirmDialog}
@@ -241,40 +258,41 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: { ur
       }
       await onMade({ url: `${location.origin}/send/${made.id}#${toBase64URL(key)}`, kept: kept !== made })
     } catch (err) {
+      setBusy(false) // not after a success: the form stays shut until it is gone
       if (made && kind === 'file') await api.del(`/vault/sends/${made.id}`).catch(() => undefined)
       setProblem(errorText(err))
       setProgress(null)
-    } finally {
-      setBusy(false)
     }
   }
 
   return (
-    <Modal open wide title={t('New Send')} onClose={onClose}
+    <Dialog title={t('New Send')} onClose={onClose}
       footer={(
         <>
-          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="button" className="button" onClick={() => leave(onClose)} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" form="send-form" className="button primary" disabled={busy || !ready}>{t('Make the link')}</button>
         </>
       )}>
+      <FirstClick />
       <form id="send-form" className="ws-form" onSubmit={make}>
-        <div className="vault-type-switch" role="radiogroup" aria-label={t('What')}>
+        <div className="segmented-choice" role="radiogroup" aria-label={t('Type')}>
           {(['text', 'file'] as const).map(k => (
-            <button key={k} type="button" role="radio" aria-checked={kind === k} className="vault-type-choice" disabled={busy} onClick={() => setKind(k)}>
-              <Icon name={k === 'file' ? 'paperclip' : 'file-text'} size="xs" />
+            <label key={k}>
+              <input type="radio" name="send-kind" checked={kind === k} disabled={busy} onChange={() => setKind(k)} />
+              <Icon name={sendMarks[k].icon} size="xs" />
               <span>{k === 'file' ? t('File') : t('Text')}</span>
-            </button>
+            </label>
           ))}
         </div>
         {kind === 'text'
           ? (
-            <Field label={t('Text')} htmlFor="send-text" help={t('Encrypted in this browser before it leaves it.')}>
+            <Field label={t('Text')} htmlFor="send-text">
               <textarea id="send-text" rows={6} maxLength={30000} value={text} autoFocus onChange={e => setText(e.target.value)} />
             </Field>
           )
           : (
-            <Field label={t('File')} htmlFor="send-file" error={tooLarge ? t('The file is larger than {size}, the most a Send may share.', { size: bytesText(limit) }) : undefined}
-              help={t('At most {size}. Encrypted in this browser before it leaves it; its name is encrypted too.', { size: bytesText(limit) })}>
+            <Field label={t('File')} htmlFor="send-file" error={tooLarge ? t('Larger than the limit of {limit}', { limit: bytesText(limit) }) : undefined}
+              help={t('At most {size}', { size: bytesText(limit) })}>
               <label className="vault-file-drop" data-dragging={dragging || undefined} data-chosen={file ? true : undefined}
                 onDragOver={e => { e.preventDefault(); setDragging(true) }} onDragLeave={() => setDragging(false)}
                 onDrop={e => { e.preventDefault(); setDragging(false); if (!busy && e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]) }}>
@@ -285,149 +303,166 @@ function NewSend({ onClose, onMade }: { onClose: () => void; onMade: (link: { ur
               </label>
             </Field>
           )}
-        <Field label={t('Name')} htmlFor="send-name" help={t('For your list only; the recipient does not see it.')}>
-          <input id="send-name" value={name} maxLength={200} onChange={e => setName(e.target.value)} />
-        </Field>
-        <Field label={t('Private note')} htmlFor="send-notes" help={t('Only you see it; it is not part of the encrypted content, and the recipient never sees it.')}>
-          <textarea id="send-notes" rows={2} maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} />
-        </Field>
         <div className="form-row">
+          <Field label={t('Name')} htmlFor="send-name" help={t('The recipient does not see it')}>
+            <input id="send-name" value={name} maxLength={200} onChange={e => setName(e.target.value)} />
+          </Field>
           <Field label={t('Deleted after')} htmlFor="send-hours">
             <select id="send-hours" value={hours} onChange={e => setHours(Number(e.target.value))}>
               {lifetimes.map(l => <option key={l.hours} value={l.hours}>{lifetime(l.hours)}</option>)}
             </select>
           </Field>
-          <Field label={t('Expires after')} htmlFor="send-expires" help={t('The link stops working then; the Send stays in your list until it is deleted.')}>
-            <select id="send-expires" value={expiresAfter} onChange={e => setExpires(Number(e.target.value))}>
-              <option value={0}>{t('When it is deleted')}</option>
-              {lifetimes.filter(l => l.hours < hours).map(l => <option key={l.hours} value={l.hours}>{lifetime(l.hours)}</option>)}
-            </select>
-          </Field>
-          <Field label={t('Most views')} htmlFor="send-views" help={kind === 'file' ? t('0: no limit. Each download counts.') : t('0: no limit')}>
-            <input id="send-views" type="number" min={0} max={10000} value={maxViews} onChange={e => setMaxViews(Number(e.target.value))} />
-          </Field>
         </div>
-        <Field label={t('Password')} htmlFor="send-password" help={t('Optional; the recipient needs it as well as the link.')}>
-          <SecretInput id="send-password" value={password} onChange={setPassword} />
-        </Field>
-        <label className="checkbox-row">
-          <input type="checkbox" checked={hideSender} onChange={e => setHideSender(e.target.checked)} />
-          <span>{t('Do not show who sent it')}</span>
-        </label>
-        {kind === 'text' && (
+        <Fold title={t('Additional options')}>
+          <div className="form-row">
+            <Field label={t('Expires after')} htmlFor="send-expires" help={t('The link stops working then')}>
+              <select id="send-expires" value={expiresAfter} onChange={e => setExpires(Number(e.target.value))}>
+                <option value={0}>{t('When it is deleted')}</option>
+                {lifetimes.filter(l => l.hours < hours).map(l => <option key={l.hours} value={l.hours}>{lifetime(l.hours)}</option>)}
+              </select>
+            </Field>
+            <Field label={t('Most views')} htmlFor="send-views" help={kind === 'file' ? t('Each download counts.') : undefined}>
+              <input id="send-views" type="number" min={0} max={10000} placeholder={t('No limit')} value={maxViews || ''} onChange={e => setMaxViews(Number(e.target.value))} />
+            </Field>
+          </div>
+          <Field label={t('Password')} htmlFor="send-password">
+            <SecretInput id="send-password" value={password} onChange={setPassword} />
+          </Field>
+          <Field label={t('Private note')} htmlFor="send-notes">
+            <textarea id="send-notes" rows={2} maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} />
+          </Field>
+          {kind === 'text' && (
+            <label className="checkbox-row">
+              <input type="checkbox" checked={hideText} onChange={e => setHideText(e.target.checked)} />
+              <span>{t('Hide the text until the recipient shows it')}</span>
+            </label>
+          )}
           <label className="checkbox-row">
-            <input type="checkbox" checked={hideText} onChange={e => setHideText(e.target.checked)} />
-            <span>{t('Hide the text until the recipient shows it')}</span>
+            <input type="checkbox" checked={hideSender} onChange={e => setHideSender(e.target.checked)} />
+            <span>{t('Do not show who sent it')}</span>
           </label>
-        )}
+        </Fold>
         {progress !== null && (
-          <div className="send-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress * 100)} aria-label={t('Uploading')}>
-            <span style={{ width: `${Math.round(progress * 100)}%` }} />
+          <div className="send-progress">
+            <progress max={1} value={progress} aria-label={t('Uploading')} />
             <small className="muted-text">{t('Uploading the encrypted file… {percent}%', { percent: Math.round(progress * 100) })}</small>
           </div>
         )}
         {problem && <p className="operation-error" role="alert">{problem}</p>}
       </form>
-    </Modal>
+    </Dialog>
   )
 }
 
-// EditSend changes a Send's settings, as Bitwarden's edit does, without its text or file: its name and
-// private note, deletion date and expiry, the most views, its password (set, changed or removed), whether
-// it shows who sent it, whether a text is hidden until shown, and whether it is disabled.
-function EditSend({ send, onClose, onSaved }: { send: Send; onClose: () => void; onSaved: () => void | Promise<void> }) {
+// SendDialog is a Send with its settings to change, as Bitwarden's edit has them, without its text or file:
+// its name and private note, deletion date and expiry, the most views, its password (set, changed or
+// removed), whether it shows who sent it, whether a text is hidden until shown, and whether it is disabled.
+function SendDialog({ send, title, state: [tone, words], onCopy, onDelete, onClose, onSaved }: {
+  send: Send
+  title: string
+  state: [tone: string, words: string]
+  onCopy?: () => void // where this browser made the Send
+  onDelete: () => void
+  onClose: () => void
+  onSaved: () => void | Promise<void>
+}) {
   const { t } = useI18n()
-  const [name, setName] = useState(send.name ?? '')
-  const [deletion, setDeletion] = useState(localInput(send.deletion_at))
-  const expiresEarlier = !!send.expires_at && send.expires_at < send.deletion_at
-  const [expiry, setExpiry] = useState(expiresEarlier ? localInput(send.expires_at!) : '')
-  const [maxViews, setMaxViews] = useState(send.max_views ?? 0)
   const [password, setPassword] = useState('')
   const [removePassword, setRemovePassword] = useState(false)
-  const [hideSender, setHideSender] = useState(send.hide_sender)
-  const [notes, setNotes] = useState(send.notes ?? '')
-  const [hideText, setHideText] = useState(!!send.hide_text)
-  const [disabled, setDisabled] = useState(send.disabled)
+  const expiresEarlier = !!send.expires_at && send.expires_at < send.deletion_at
+  const draft = useDraft({
+    name: send.name ?? '', notes: send.notes ?? '', deletion: localInput(send.deletion_at), expiry: expiresEarlier ? localInput(send.expires_at!) : '', max_views: send.max_views ?? 0,
+    hide_sender: send.hide_sender, hide_text: !!send.hide_text, disabled: send.disabled,
+  }, send.revision, password !== '' || removePassword)
+  const { value: v, set } = draft
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const now = Date.now()
+  const local = (s: string) => s.replace('T', ' ')
 
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setProblem('')
     try {
-      const deletionAt = fromLocalInput(deletion)
-      await api.patch(`/vault/sends/${send.id}`, {
-        name: name.trim(), deletion_at: deletionAt, expires_at: expiry ? fromLocalInput(expiry) : deletionAt,
-        max_views: maxViews, hide_sender: hideSender, disabled, notes: notes.trim(),
-        hide_text: send.type === 'text' ? hideText : undefined,
-        password: removePassword ? '' : password || undefined, revision: send.revision,
+      await draft.save(({ deletion, expiry, ...own }, revision) => {
+        // it expires when it is deleted, unless it has a time of its own before
+        const deletionAt = deletion === undefined ? send.deletion_at : fromLocalInput(v.deletion)
+        const times = (deletion !== undefined || expiry !== undefined) && { deletion_at: deletionAt, expires_at: v.expiry ? fromLocalInput(v.expiry) : deletionAt }
+        return api.patch(`/vault/sends/${send.id}`, { ...own, ...times, password: removePassword ? '' : password || undefined, revision })
       })
       toast(t('Send saved'))
       await onSaved()
     } catch (err) {
-      setProblem(err instanceof ApiError && err.code === 'vault.conflict' ? t('Someone changed this Send meanwhile. Close it and open it again.') : errorText(err))
-    } finally {
-      setBusy(false)
+      setBusy(false) // not after a success: the form stays shut until it is gone
+      setProblem(errorText(err))
     }
   }
 
   return (
-    <Modal open wide title={t('Edit Send')} onClose={onClose}
+    <Dialog title={title} subtitle={<span className="vault-item-facts"><span className={'pill-status ' + tone}>{words}</span></span>} onClose={onClose}
+      actions={onCopy && !unfinished(send) && <button type="button" className="button" onClick={onCopy}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>}
       footer={(
         <>
-          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
-          <button type="submit" form="send-edit-form" className="button primary" disabled={busy || !deletion}>{t('Save')}</button>
+          <button type="button" className="button danger dialog-foot-start" onClick={onDelete} disabled={busy}><Icon name="trash" size="xs" /><span>{t('Delete Send')}</span></button>
+          <button type="button" className="button" onClick={() => leave(onClose)} disabled={busy}>{t('Cancel')}</button>
+          {!unfinished(send) && <button type="submit" form="send-edit-form" className="button primary" disabled={busy || !v.deletion}>{t('Save')}</button>}
         </>
       )}>
-      <form id="send-edit-form" className="ws-form" onSubmit={save}>
-        <p className="muted-text">{send.type === 'file' ? t('Its file stays as it was made; make a new Send for another.') : t('Its text stays as it was made; make a new Send for another.')}</p>
-        <Field label={t('Name')} htmlFor="send-edit-name" help={t('For your list only; the recipient does not see it.')}>
-          <input id="send-edit-name" value={name} maxLength={200} onChange={e => setName(e.target.value)} />
-        </Field>
-        <Field label={t('Private note')} htmlFor="send-edit-notes" help={t('Only you see it; it is not part of the encrypted content, and the recipient never sees it.')}>
-          <textarea id="send-edit-notes" rows={2} maxLength={1000} value={notes} onChange={e => setNotes(e.target.value)} />
-        </Field>
-        <div className="form-row">
-          <Field label={t('Deleted at')} htmlFor="send-edit-deletion" help={t('Within 31 days from now.')}>
-            <input id="send-edit-deletion" type="datetime-local" required value={deletion} min={localInput(now)} max={localInput(now + maxLifetime)}
-              onChange={e => setDeletion(e.target.value)} />
+      <FirstClick />
+      {!unfinished(send) && (
+        <form id="send-edit-form" className="ws-form" onSubmit={save}>
+          <Field label={t('Name')} htmlFor="send-edit-name" help={t('The recipient does not see it')}>
+            <input id="send-edit-name" value={v.name} maxLength={200} onChange={e => set({ name: e.target.value })} />
           </Field>
-          <Field label={t('Expires at')} htmlFor="send-edit-expiry" help={t('Empty: when it is deleted.')}>
-            <input id="send-edit-expiry" type="datetime-local" value={expiry} min={localInput(now)} max={deletion} onChange={e => setExpiry(e.target.value)} />
+          <Field label={t('Private note')} htmlFor="send-edit-notes">
+            <textarea id="send-edit-notes" rows={2} maxLength={1000} value={v.notes} onChange={e => set({ notes: e.target.value })} />
           </Field>
-          <Field label={t('Most views')} htmlFor="send-edit-views" help={t('0: no limit. Viewed {count} times so far.', { count: send.views })}>
-            <input id="send-edit-views" type="number" min={0} max={10000} value={maxViews} onChange={e => setMaxViews(Number(e.target.value))} />
+          <div className="form-row">
+            <Field label={t('Deleted at')} htmlFor="send-edit-deletion" help={t('Within 31 days from now.')}>
+              <input id="send-edit-deletion" type="datetime-local" required value={v.deletion} min={localInput(now)} max={localInput(now + maxLifetime)}
+                onChange={e => set({ deletion: e.target.value })} />
+            </Field>
+            <Field label={t('Expires at')} htmlFor="send-edit-expiry" help={t('Empty: when it is deleted.')}>
+              <input id="send-edit-expiry" type="datetime-local" value={v.expiry} min={localInput(now)} max={v.deletion} onChange={e => set({ expiry: e.target.value })} />
+            </Field>
+          </div>
+          <div className="form-row">
+            <Field label={t('Most views')} htmlFor="send-edit-views" help={t('Viewed {count} times so far.', { count: send.views })}>
+              <input id="send-edit-views" type="number" min={0} max={10000} placeholder={t('No limit')} value={v.max_views || ''} onChange={e => set({ max_views: Number(e.target.value) })} />
+            </Field>
+          </div>
+          <Field label={send.has_password ? t('New password') : t('Password')} htmlFor="send-edit-password"
+            help={send.has_password ? t('Leave empty to keep the current value') : undefined}>
+            <SecretInput id="send-edit-password" value={removePassword ? '' : password} onChange={setPassword} />
           </Field>
-        </div>
-        <Field label={send.has_password ? t('New password') : t('Password')} htmlFor="send-edit-password"
-          help={send.has_password ? t('It has a password. Leave this empty to keep it.') : t('Optional; the recipient needs it as well as the link.')}>
-          <SecretInput id="send-edit-password" value={removePassword ? '' : password} onChange={setPassword} />
-        </Field>
-        {send.has_password && (
+          {send.has_password && (
+            <label className="checkbox-row">
+              <input type="checkbox" checked={removePassword} onChange={e => setRemovePassword(e.target.checked)} />
+              <span>{t('Remove the password')}</span>
+            </label>
+          )}
           <label className="checkbox-row">
-            <input type="checkbox" checked={removePassword} onChange={e => setRemovePassword(e.target.checked)} />
-            <span>{t('Remove the password')}</span>
+            <input type="checkbox" checked={v.hide_sender} onChange={e => set({ hide_sender: e.target.checked })} />
+            <span>{t('Do not show who sent it')}</span>
           </label>
-        )}
-        <label className="checkbox-row">
-          <input type="checkbox" checked={hideSender} onChange={e => setHideSender(e.target.checked)} />
-          <span>{t('Do not show who sent it')}</span>
-        </label>
-        {send.type === 'text' && (
+          {send.type === 'text' && (
+            <label className="checkbox-row">
+              <input type="checkbox" checked={v.hide_text} onChange={e => set({ hide_text: e.target.checked })} />
+              <span>{t('Hide the text until the recipient shows it')}</span>
+            </label>
+          )}
           <label className="checkbox-row">
-            <input type="checkbox" checked={hideText} onChange={e => setHideText(e.target.checked)} />
-            <span>{t('Hide the text until the recipient shows it')}</span>
+            <input type="checkbox" checked={v.disabled} onChange={e => set({ disabled: e.target.checked })} />
+            <span>{t('Disabled')}</span>
           </label>
-        )}
-        <label className="checkbox-row">
-          <input type="checkbox" checked={disabled} onChange={e => setDisabled(e.target.checked)} />
-          <span>{t('Disabled: nobody can open it')}</span>
-        </label>
-        {problem && <p className="operation-error" role="alert">{problem}</p>}
-      </form>
-    </Modal>
+          <FormProblem draft={draft} error={problem} labels={{
+            name: t('Name'), notes: t('Private note'), deletion: [t('Deleted at'), local], expiry: [t('Expires at'), local], max_views: [t('Most views'), n => (n ? String(n) : t('No limit'))],
+            hide_sender: t('Do not show who sent it'), hide_text: t('Hide the text until the recipient shows it'), disabled: t('Disabled'),
+          }} />
+        </form>
+      )}
+    </Dialog>
   )
 }
 
@@ -467,7 +502,7 @@ export function PublicSendPage({ id }: { id: string }) {
     if (body.code === 'send.password_required') { setState('password'); return true }
     if (body.code === 'send.password_wrong') { setState('password'); setProblem(t('The password is not right.')); return true }
     if (body.code === 'send.not_found') { setState('gone'); return true }
-    throw new Error(body.error || res.statusText)
+    throw new ApiError(res.status, body.code ?? '', body.error || res.statusText)
   }
 
   async function open(e?: FormEvent) {
@@ -514,7 +549,7 @@ export function PublicSendPage({ id }: { id: string }) {
       setDownloaded(true)
       if (shown.access.views_left !== undefined) setShown({ ...shown, access: { ...shown.access, views_left: Math.max(0, shown.access.views_left - 1) } })
     } catch (err) {
-      setProblem(err instanceof DOMException ? t('The file does not open with this link\'s key: it may have been changed on the way. Try again.') : errorText(err))
+      setProblem(err instanceof DOMException ? t('The file could not be decrypted. Try again.') : errorText(err))
     } finally {
       setDownload(null)
     }
@@ -527,17 +562,17 @@ export function PublicSendPage({ id }: { id: string }) {
           <BeaconMark />
           <h1>{t('Someone sent you a secret')}</h1>
         </header>
-        {state === 'broken' && <p>{t('The link is incomplete: the part after # holds the key. Ask for the whole link again.')}</p>}
+        {state === 'broken' && <p>{t('The link is incomplete. Ask the sender for the whole link.')}</p>}
         {state === 'gone' && <p>{t('This Send does not exist or is no longer available.')}</p>}
         {(state === 'ready' || state === 'busy') && (
           <>
-            <p className="muted-text">{t('It is decrypted in this browser. Showing a text or downloading a file counts as one view, and it may stop working after that.')}</p>
+            <p className="muted-text">{t('Opening it counts as a view, after which the link may stop working.')}</p>
             <button type="button" className="button primary" disabled={state === 'busy'} onClick={() => void open()}>{t('Open')}</button>
           </>
         )}
         {state === 'password' && (
           <form className="ws-form" onSubmit={open}>
-            <Field label={t('This Send is protected by a password')} htmlFor="send-access-password" error={problem || undefined}>
+            <Field label={t('Password')} htmlFor="send-access-password" error={problem || undefined}>
               <input id="send-access-password" type="password" autoFocus value={password} onChange={e => setPassword(e.target.value)} />
             </Field>
             <button type="submit" className="button primary" disabled={!password}>{t('Open')}</button>
@@ -548,10 +583,7 @@ export function PublicSendPage({ id }: { id: string }) {
           <>
             {shown.access.hide_text && !revealed
               ? (
-                <>
-                  <p className="muted-text">{t('The sender hid the text until you show it.')}</p>
-                  <p className="send-text send-text-hidden" aria-label={t('The text is hidden')}>{'•'.repeat(12)}</p>
-                </>
+                <p className="send-text send-text-hidden" aria-label={t('The text is hidden')}>{'•'.repeat(12)}</p>
               )
               : <pre className="send-text">{shown.text}</pre>}
             <div className="send-actions">
@@ -569,7 +601,7 @@ export function PublicSendPage({ id }: { id: string }) {
         {state === 'shown' && shown?.file && (
           <>
             <div className="send-file">
-              <span className="send-file-icon" aria-hidden="true"><Icon name="paperclip" size="sm" /></span>
+              <Mark {...sendMarks.file} />
               <span className="send-file-text">
                 <strong>{shown.file.name}</strong>
                 <small className="muted-text">{bytesText(shown.file.size)}</small>
@@ -579,12 +611,12 @@ export function PublicSendPage({ id }: { id: string }) {
               </button>
             </div>
             {download !== null && (
-              <div className="send-progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(download * 100)} aria-label={t('Downloading')}>
-                <span style={{ width: `${Math.round(download * 100)}%` }} />
+              <div className="send-progress">
+                <progress max={1} value={download} aria-label={t('Downloading')} />
                 <small className="muted-text">{t('Downloading and decrypting… {percent}%', { percent: Math.round(download * 100) })}</small>
               </div>
             )}
-            {downloaded && <p className="vault-ok"><Icon name="check-circle" size="xs" /> {t('Downloaded and decrypted in this browser.')}</p>}
+            {downloaded && <p><span className="pill-status success">{t('Downloaded')}</span></p>}
           </>
         )}
         {state === 'shown' && shown && (
@@ -594,7 +626,7 @@ export function PublicSendPage({ id }: { id: string }) {
             {shown.access.views_left !== undefined && <span>{shown.access.views_left === 1 ? t('1 view left.') : t('{count} views left.', { count: shown.access.views_left })}</span>}
           </p>
         )}
-        <footer className="muted-text send-foot">{t('Shared with Beacon. The key never left the sender\'s and your browsers.')}</footer>
+        <footer className="muted-text send-foot">{t('Shared with Beacon')}</footer>
       </div>
     </main>
   )

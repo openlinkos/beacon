@@ -81,7 +81,7 @@ func (p *MyPending) Greet(client net.Conn) (MyHello, error) {
 	for i := range nonce { // printable, and never a NUL, as servers make theirs
 		nonce[i] = '!' + nonce[i]%94
 	}
-	caps := p.g.caps &^ (MyClientSSL | MyClientCompress | MyClientZstdCompression)
+	caps := p.g.caps &^ (MyClientSSL | MyClientCompress | MyClientZstdCompression | MyClientOptionalMetadata)
 	g := append([]byte{myGreetingVersion}, p.g.version...)
 	g = binary.LittleEndian.AppendUint32(append(g, 0), p.g.connID)
 	g = append(append(g, nonce[:8]...), 0)
@@ -182,7 +182,8 @@ func (p *MyPending) SignIn(ctx context.Context, h MyHello, l Login, database str
 		return nil, fmt.Errorf("%w: signed in already", ErrClient)
 	}
 	p.signed = true
-	caps := h.Caps &^ (MyClientSSL | MyClientCompress | MyClientZstdCompression | MyClientConnectAttrs | MyClientMultiFactorAuth)
+	caps := h.Caps &^ (MyClientSSL | MyClientCompress | MyClientZstdCompression | MyClientOptionalMetadata | MyClientConnectAttrs |
+		MyClientMultiFactorAuth)
 	charset, maxPacket := h.Charset, h.MaxPacket
 	if charset == 0 {
 		charset = myUTF8MB4
