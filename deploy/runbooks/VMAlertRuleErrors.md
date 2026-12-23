@@ -8,7 +8,7 @@ vmalert has met errors evaluating a rule group (`vmalert_execution_errors_total`
 
 1. `docker compose logs --since 30m vmalert` on the monitoring host: the error and the rule.
 2. `http://127.0.0.1:8880` (through an SSH tunnel) lists the groups and their last errors.
-3. If every group fails: VictoriaMetrics itself (`curl -s 127.0.0.1:8428/health`).
+3. If every group fails: VictoriaMetrics itself (`docker compose exec victoriametrics wget -qO- 127.0.0.1:8428/health`).
 
 ## How to fix
 

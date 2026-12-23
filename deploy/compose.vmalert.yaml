@@ -11,6 +11,7 @@ services:
       - -retentionPeriod=400d
       - -promscrape.config=/etc/victoriametrics/scrape.yml
       - -vmalert.proxyURL=http://vmalert:8880
+    ports: [127.0.0.1:8428:8428] # its interface, at /vmui
     volumes: [./metrics/scrape.yml:/etc/victoriametrics/scrape.yml:ro]
 
   vmalert:
@@ -29,6 +30,7 @@ services:
       - -rule.resendDelay=30s
       - -disableAlertgroupLabel
       - -external.url=${BEACON_PUBLIC_URL:-http://localhost:17001}
+    ports: [127.0.0.1:8880:8880]
     volumes: [./rules:/etc/vmalert/rules:ro]
     depends_on: [victoriametrics, beacon]
     healthcheck: {test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8880/health"]}

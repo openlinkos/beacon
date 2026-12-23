@@ -12,7 +12,7 @@ After=network-online.target
 [Service]
 User=beacon-probe
 Group=beacon-probe
-# GATEWAY=https://metrics.example.com
+# GATEWAY=https://beacon.example.com
 EnvironmentFile=/etc/beacon-probe/agent.env
 Environment=GOMEMLIMIT=24MiB GOGC=50
 StateDirectory=beacon-probe/state

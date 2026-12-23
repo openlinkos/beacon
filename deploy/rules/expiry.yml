@@ -2,7 +2,8 @@
 # beacon_resource_expiry_timestamp_seconds). Certificates and domains that monitors check, and the jobs that push
 # to monitors, Beacon judges itself (CertificateExpiring, DomainExpiring and ServiceDown from the monitors'
 # settings). What the catalogue says counts only from Beacon's own scrape (job="beacon"), so no machine can
-# postpone an expiry.
+# postpone an expiry. Beacon judges the same by itself, under the same name and with the same labels, so that an
+# installation without vmalert has this alert too; where both do, it is one alert.
 groups:
   - name: expiry
     interval: 5m

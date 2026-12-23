@@ -4,14 +4,14 @@ Instructions for AI coding agents working in this repository. `CLAUDE.md` is a s
 
 ## Project
 
-Beacon · 烽火 (`beacon` and `beacon-probe`) is a self-hosted service for operations teams, with three functions: **monitoring** (checks from several locations, alerts to people, self-healing, status pages), a **bastion** (machines, Kubernetes clusters and databases, reached in the browser or with people's own clients, sessions recorded) and a **vault** (passwords, keys and API credentials, shared in collections). They share one set of accounts and one operation log. Beacon serves people first. People can authorise an agent to take over their work. Go; metrics and rules live in VictoriaMetrics and vmalert. All runtime settings and secrets live encrypted in Beacon's own database.
+Beacon · 烽火 (`beacon` and `beacon-probe`) is a self-hosted service for operations teams, with three functions: **monitoring** (checks from several locations, alerts to people, self-healing, status pages), a **bastion** (machines, Kubernetes clusters and databases, reached in the browser or with people's own clients, sessions recorded) and a **vault** (passwords, keys and API credentials, shared in collections). They share one set of accounts and one operation log. Beacon serves people first. People can authorise an agent to take over their work. Go; metrics live in VictoriaMetrics, and rules over them, for who wants them, in vmalert. All runtime settings and secrets live encrypted in Beacon's own database.
 
 **Read [docs/about/goals.md](docs/about/goals.md) before you plan a change**, and say which goal it serves. The goals rank what matters when they pull apart, and list what Beacon will not do.
 
 ## Architecture
 
 ```
-beacon-probe agent ──push (text format, gzip)──▶ gateway ──▶ VictoriaMetrics ◀── vmalert (rules)
+beacon-probe agent ──push (text format, gzip)──▶ gateway ──▶ VictoriaMetrics ◀── vmalert (rules, optional)
   ▲ targets, modules, settings ◀── gateway                                          │ alerts (Alertmanager API v2)
                                                                                     ▼
 people ◀── Feishu cards, Pushover ◀── bridge ◀── router (group, inhibit, silence) ◀── gateway ◀── CI, Flux (change events)
@@ -21,7 +21,7 @@ agents ──▶ ssh, scp, sftp, rsync (port 17002) ──▶ SSH channel ──
 people, agents ──▶ kubectl (/k8s/CLUSTER, port 17001) ──▶ Kubernetes proxy ──▶ clusters (credentials Beacon keeps; every request audited, exec recorded)
 ```
 
-One process, `beacon serve`, holds the gateway (port 17006), the router, the bridge, the API, MCP and the Kubernetes proxy (port 17001) and the SSH channel (port 17002). State is one SQLite database (`beacon.db`, buckets of keys and values plus event tables; an older bbolt `status.db` is migrated into it on the first start); recordings of SSH sessions are files beside it. Ports 17001 and 17002 are for people and agents, 17006 for machines.
+One process, `beacon serve`, holds the gateway (ports 17001 and 17006), the router, the bridge, the API, MCP and the Kubernetes proxy (port 17001) and the SSH channel (port 17002). State is one SQLite database (`beacon.db`, buckets of keys and values plus event tables; an older bbolt `status.db` is migrated into it on the first start); recordings of SSH sessions are files beside it. Port 17001 answers people, agents and machines, so that one address serves all; 17002 is SSH; 17006 answers machines alone, and the metrics queries of `metrics:read`. `deploy/compose.yaml` is the whole installation: Beacon and VictoriaMetrics, nothing beside the file but an optional `.env`, Caddy with its `https` profile. What it needs must stay in that one file, and `deploy/smoke-install.sh` installs it so on every pull request.
 
 | Package | What it is |
 | --- | --- |
@@ -29,13 +29,13 @@ One process, `beacon serve`, holds the gateway (port 17006), the router, the bri
 | `cmd/beacon-probe` | The probe agent: `agent` (push mode), `serve` (pull, like the Blackbox Exporter), `check`, `run` |
 | `cmd/beacon-oncall`, `internal/oncall` | The reference harness on the agent's machine: checks a hook's signature, starts the agent program named on its command line with the payload on stdin; `contrib/oncall` has the wrappers and the unit |
 | `internal/probenow` | Probing on demand: the board of requests the gateway's long-poll serves and `probe_now` waits on |
-| `internal/gateway` | The machines' door: token scopes, labels from the catalogue, write/import proxy to VictoriaMetrics, targets/modules/settings for probes, alerts from the rule engine, change events from CI and Flux, read proxy for `metrics:read` |
-| `internal/router` | Alertmanager's job: grouping, `group_wait`/`group_interval`, `resolve_timeout`, inhibition, silences, Watchdog; groups survive restarts |
+| `internal/gateway` | The machines' door, on its own port and on 17001 (`MachineRoutes`): what probes push judged before it is stored, so that no outage of VictoriaMetrics silences a monitor; token scopes, labels from the catalogue, write/import proxy to VictoriaMetrics, targets/modules/settings for probes, alerts from the rule engine, change events from CI and Flux, read proxy for `metrics:read` |
+| `internal/router` | Alertmanager's job: grouping, `group_wait`/`group_interval`, `resolve_timeout`, inhibition, silences, Watchdog; an alert two judges tell of (Beacon and the rule engine) is one, and ends when neither does; groups survive restarts |
 | `internal/bridge` | Alert groups to people: cards, acknowledgements, silences, escalation, budget, readiness and the healthchecks.io ping; what a healing rule does when an alert fires: a saved job run on machines (`healing.go`), or a call that tells an agent (`agents.go`); evidence, notes and change events, untrusted text cleaned (`untrusted.go`); the timeline of any window, machine, actor, agent run or alert from every record, read as each reader may see it, of which an alert's timeline is a view (`timeline.go`), and the record and audit proof of its export (`export.go`) |
 | `internal/feishu`, `internal/notify`, `internal/telegram`, `internal/slack` | The Feishu app (cards, long connection, buzz); Pushover, Bark and the group bot; the parts of Telegram's Bot API and of Slack's Web API and Socket Mode that alerts acted on in the chat need: messages with buttons, changed once someone acts, and the presses, by long polling and over a WebSocket of `internal/wsconn` |
 | `internal/api`, `internal/mcpserver` | REST (`openapi.yaml`, with the browser terminal's and live sessions' WebSockets) and MCP, both calling the same bridge and SSH channel methods, for whoever a credential resolves to (`store.Principal`); the agent run and its reason from `X-Beacon-Run` and `X-Beacon-Reason` or MCP arguments; the incident bundle of a timeline (`bundle.go`) |
 | `internal/overview` | The overview of the last 1, 7 or 30 days for REST, MCP and the console, assembled from the records the other packages keep, each part only for whoever may read it on its own route; what needs handling (`attention.go`) |
-| `internal/server` | The routes of port 17001: health and readiness, `/metrics`, Feishu's HTTP callbacks, the drill's target, REST, MCP, the pages and the Kubernetes proxy |
+| `internal/server` | The routes of port 17001: health and readiness, `/metrics`, Feishu's HTTP callbacks, the drill's target, REST, MCP, the pages, the Kubernetes proxy and the gateway's routes |
 | `internal/oauth` | Beacon as the authorization server for its own `/mcp` (MCP's OAuth): the metadata, client registration and client ID metadata documents, the token and revocation endpoints; the consent page is the console's |
 | `internal/webauthn` | Passkeys and security keys for people's sign-in: the options for the browser and the checks of its registrations and assertions, with a CBOR decoder and COSE keys of its own; `internal/testutil/softkey` is the software authenticator its tests use |
 | `internal/status` | The public status pages: components, state and 90-day history from the probes' agreement, incidents from alert groups, maintenance windows |
@@ -52,15 +52,16 @@ One process, `beacon serve`, holds the gateway (port 17006), the router, the bri
 | `internal/catalog`, `internal/targets` | Locations and resources; probe target files and the probe protocol types (`Group`, `Settings`); the checks every change passes |
 | `internal/configdb` | The configuration in the database (locations, monitors, status pages): changes with versions, history and revert, import and export (`monitors/*.yaml`), the state the gateway reads |
 | `internal/inventory` | CDN nodes against their clusters' DNS rotations |
+| `internal/watch` | What Beacon judges by itself besides the monitors: a probe location gone silent (`ProbeLocationDown`) and a resource about to expire (`ResourceExpiring`), named and labelled as the rules in `deploy/rules`, so that where vmalert judges them too each is one alert (`router`'s two judges); its state outlives restarts and moves to a standby |
 | `internal/probe`, `internal/hostmetrics`, `internal/agent` | Probers (HTTP with keywords, JSON queries, proxies and OAuth 2, TCP, ICMP ping, DNS, registry, git, rdap; PostgreSQL, MySQL, SQL Server, MongoDB, Redis, MQTT, RabbitMQ, Kafka, SMTP, gRPC health, Docker, Tailscale ping through tailscaled, SNMP, RADIUS and game servers, each spoken by hand with the standard library) with failure reasons; host metrics from /proc; the agent's cycle and disk queue |
 | `internal/vault` | The password vault: items (logins, notes, cards, identities, SSH keys, API credentials) in personal vaults and collections, folders, agents' use and read grants under a signed head, trash, generator, TOTP, browser-encrypted Send, Bitwarden-compatible import and export, health reports |
 | `internal/passwords`, `internal/signedhead` | The generator's word list, a password's strength and the check against known breaches; the signed head over a table's rows that protects who may see what |
 | `internal/ha`, `internal/s3` | The lease a primary and a standby share on PostgreSQL; a small client for S3-compatible storage (recordings, backups) |
 | `internal/exercise`, `internal/filecapture` | The proof that a location saw the drill's failure; the evidence of a file, private until it is wholly written |
-| `internal/config`, `internal/secrets`, `internal/totp`, `internal/i18n`, `internal/metrics`, `internal/vm`, `internal/clientip`, `internal/textdiff`, `internal/version` | Database-backed runtime settings and encrypted system secrets; the master key (`master.key`) and its sealing; time-based one-time passwords; translations (parts by area: `zh.go` shared, `zh_monitoring.go`, `zh_access.go`, `zh_vault.go`, `zh_platform.go`); the `/metrics` writer; VictoriaMetrics queries; client addresses; unified diffs of the files people and agents change; build info |
+| `internal/config`, `internal/secrets`, `internal/totp`, `internal/i18n`, `internal/metrics`, `internal/vm`, `internal/clientip`, `internal/textdiff`, `internal/version` | Database-backed runtime settings and encrypted system secrets, with the addresses and the trusted proxies of the environment followed when they change (`environment.go`; `docker` stands for the container's own networks, `proxies.go`); the master key (`master.key`) and its sealing; time-based one-time passwords; translations (parts by area: `zh.go` shared, `zh_monitoring.go`, `zh_access.go`, `zh_vault.go`, `zh_platform.go`); the `/metrics` writer; VictoriaMetrics queries; client addresses; unified diffs of the files people and agents change; build info |
 | `internal/alertmanager` | Only Alertmanager's data formats, which the router and the rule engine still speak |
 
-The catalogue and the monitors (`catalog/*.yaml`, `monitors/*.yaml`, as `beacon config export` writes them and `deploy/` ships them) are described in `docs/guide/monitoring.md`.
+The catalogue and the monitors (`catalog/*.yaml`, `monitors/*.yaml`, as `beacon config export` writes them) are described in `docs/guide/monitoring.md`.
 
 ## Commands
 

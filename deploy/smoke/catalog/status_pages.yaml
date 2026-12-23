@@ -1,0 +1,17 @@
+status_pages:
+  - name: status
+    title: Example Status
+    description: Whether our public services work, checked every minute from where their users are.
+    default: true
+    languages: [en]
+    components:
+      - name: website
+        title: Website
+        description: example.com
+        services: [example.com]
+      - name: beacon
+        title: Status and alerts
+        description: This Beacon itself
+        services: [beacon]
+    links:
+      home: https://example.com/
