@@ -29,6 +29,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A probe location that is stopped or restarted no longer reports the checks it breaks off as failures.
 - `beacon user reset` says that the link also removes the person's SSH keys, passkeys and security keys.
 - A monitor's figures stand on one line, on a phone too, with the day a certificate expires in short.
+- An uptime is coloured by itself: 100% of a monitor that is degraded now is no longer red. "Under maintenance" is no longer cut off over the list.
 
 #### Before you upgrade
 
