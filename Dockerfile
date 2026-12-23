@@ -1,17 +1,18 @@
 # The Beacon image (beacon, and beacon-probe).
 #
 # The binaries are compiled outside the image and placed at <platform>/beacon and <platform>/beacon-probe
-# in the build context (GoReleaser does this when releasing). beacon-probe is the probe agent; the image carries
-# it so that the monitoring host can run its own probe from the same image. The workspace is already embedded
+# in the build context (GoReleaser does this when releasing). beacon-probe is the probe agent, which a probe
+# location runs from the same image (--entrypoint beacon-probe IMAGE agent, with BEACON_PROBE_GATEWAY and
+# BEACON_PROBE_TOKEN). The workspace is already embedded
 # in beacon, so the image needs no Node runtime or separate web server. This file only copies files, and the
 # final stage has no RUN, so building the arm64 image needs no QEMU. The base images are pinned by digest and
 # updated by Dependabot.
 
-# The data directory belongs to nonroot (65532): a new named volume takes this ownership.
+# The data directories belong to nonroot (65532): a new named volume takes this ownership.
 FROM --platform=$BUILDPLATFORM docker.io/library/busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4 AS files
-RUN mkdir -p /out/var/lib/beacon /out/etc/beacon/catalog /out/etc/beacon/monitors \
- && chown 65532:65532 /out/var/lib/beacon \
- && chmod 0700 /out/var/lib/beacon
+RUN mkdir -p /out/var/lib/beacon /out/var/lib/beacon-probe /out/etc/beacon/catalog /out/etc/beacon/monitors \
+ && chown 65532:65532 /out/var/lib/beacon /out/var/lib/beacon-probe \
+ && chmod 0700 /out/var/lib/beacon /out/var/lib/beacon-probe
 
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:25ac8f0c3b2334a9eb05452266bd4697864a8c8ef0ef71e5e6480d7f92868329
 ARG TARGETPLATFORM
