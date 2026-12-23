@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -124,6 +125,31 @@ func TestContainerNetworksAreTrusted(t *testing.T) {
 	c.TrustedProxies = []string{"podman"}
 	if _, err := Compile(c, Secrets{}); err == nil {
 		t.Fatal("another word is an address that is none")
+	}
+}
+
+func TestBridgedInterfaces(t *testing.T) {
+	sys := t.TempDir()
+	for name, files := range map[string]map[string]string{
+		"eth0":  {"ifindex": "12\n", "iflink": "13\n", "uevent": "INTERFACE=eth0\nIFINDEX=12\n"},                 // a container's
+		"eno1":  {"ifindex": "2\n", "iflink": "2\n", "uevent": "INTERFACE=eno1\nIFINDEX=2\n"},                    // the host's card
+		"mac0":  {"ifindex": "7\n", "iflink": "2\n", "uevent": "DEVTYPE=macvlan\nINTERFACE=mac0\nIFINDEX=7\n"},   // on the LAN
+		"wlan0": {"ifindex": "3\n", "iflink": "3\n", "uevent": "DEVTYPE=wlan\nINTERFACE=wlan0\nIFINDEX=3\n"},     // the host's
+		"br0":   {"ifindex": "5\n", "iflink": "5\n", "uevent": "DEVTYPE=bridge\nINTERFACE=docker0\nIFINDEX=5\n"}, // the host's
+	} {
+		if err := os.MkdirAll(filepath.Join(sys, name), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		for file, text := range files {
+			if err := os.WriteFile(filepath.Join(sys, name, file), []byte(text), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for name, want := range map[string]bool{"eth0": true, "eno1": false, "mac0": false, "wlan0": false, "br0": false, "gone": false} {
+		if got := bridged(sys, name); got != want {
+			t.Errorf("%s: %v, want %v", name, got, want)
+		}
 	}
 }
 
