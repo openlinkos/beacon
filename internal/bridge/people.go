@@ -1003,11 +1003,15 @@ func (b *Bridge) DeleteAgent(ctx context.Context, who Actor, name string) error 
 	if err != nil {
 		return err
 	}
-	if err := b.d.Store.DeleteAgent(name); err != nil {
+	words, err := b.d.Store.RemoveAgent(name)
+	if err != nil {
 		return err
 	}
 	b.Recheck()
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_delete", Target: name, Detail: a.Owner})
+	removed := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_delete", Target: name, Detail: a.Owner}
+	for _, e := range append([]store.AuditEntry{removed}, store.Forgot(removed, name, words)...) {
+		_ = b.d.Store.Audit(e)
+	}
 	b.echo(ctx, b.t("%s deleted agent %s of %s via %s", who.Name, name, a.Owner, b.viaName(who.Via)))
 	return nil
 }

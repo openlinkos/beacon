@@ -1,6 +1,6 @@
 // Small shared pieces: empty states, stat cards, tags, form fields, the "…" menu and
 // skeleton rows.
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { Icon } from '../icons'
 import { useT } from '../lib/i18n'
@@ -74,14 +74,19 @@ export function Tag({ name, value, color, onRemove, removeLabel }: {
   )
 }
 
+// FieldErrors are what was refused of a form's fields, by the id of the input each is for: a Field finds its own.
+export const FieldErrors = createContext<Record<string, string>>({})
+
 // Field is a form field: the label above, help under it when needed, and the API's complaint about it.
-export function Field({ label, help, error, children, htmlFor }: {
+export function Field({ label, help, error: said, children, htmlFor }: {
   label: string
   help?: ReactNode
   error?: string
   htmlFor?: string
   children: ReactNode
 }) {
+  const refused = useContext(FieldErrors)
+  const error = said || (htmlFor && refused[htmlFor]) || undefined
   return (
     <div className="form-field" data-invalid={error ? 'true' : undefined}>
       <label htmlFor={htmlFor}>{label}</label>

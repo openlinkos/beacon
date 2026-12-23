@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/targets"
 )
 
 // oldTimeline is the alert's timeline as Beacon told it before the timeline of any window, kept here so
@@ -530,5 +532,115 @@ func TestTimelineCommandNotRun(t *testing.T) {
 	}
 	if ev := page.Events[0]; ev.Result != "not run: the machine did not accept it" || ev.Summary != "alice asked for reboot on web-1: not run: the machine did not accept it" {
 		t.Errorf("the command: %+v", ev)
+	}
+}
+
+// An alert whose labels name no machine is about the one its monitor is on: its own timeline says who was
+// there while it fired and what they ran, in a terminal still open too, with where to replay it, to
+// whoever may see that machine's sessions, and the machine's name to nobody else.
+func TestAlertTimelineHasTheWorkOnItsMonitorsMachine(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.b.d.Config.PublicURL = "https://beacon.example.com"
+	for _, m := range []string{"pay-01", "web-1"} {
+		if _, err := e.st.RegisterMachine(store.Machine{Name: m, Address: m + ".example.com:22", Added: e.now.Add(-24 * time.Hour)}, nil, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, _ := e.st.Machine("pay-01")
+	bound := true
+	e.b.d.MonitorMachine = func(s targets.OutageScope, _ time.Time) (store.MonitorMachine, bool) {
+		return store.MonitorMachine{Service: s.Service, Name: "pay-01", Registration: m.Registration()}, bound
+	}
+	w := hook("firing", "critical", "f1")
+	w.Alerts[0].Labels = w.CommonLabels
+	if err := e.b.HandleWebhook(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	id := GroupID(w.GroupKey)
+	at := e.now.Add(2 * time.Minute)
+	e.now = at.Add(time.Minute)
+	stamp := at.Format("20060102-150405")
+	shell := store.SessionRecord{ID: stamp + "-aaaaaa-1", Agent: "wang", Via: "console", Machine: "pay-01", Kind: "shell", Started: at} // still open
+	other := store.SessionRecord{ID: stamp + "-bbbbbb-1", Agent: "wang", Via: "console", Machine: "web-1", Kind: "exec", Command: "uptime",
+		Started: at, Ended: at.Add(time.Second)}
+	for _, r := range []store.SessionRecord{shell, other} {
+		if err := e.st.PutSession(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.st.RecordCommands([]store.CommandRecord{{Time: at.Add(8 * time.Second), Session: shell.ID, Offset: 8, Actor: "wang", Via: "console",
+		Kind: "shell", Machine: "pay-01", Command: "sudo systemctl start payment"}}); err != nil {
+		t.Fatal(err)
+	}
+	e.b.d.ShellCommands = func(sid string) []ShellCommand { // there is a transcript once the session has ended
+		if sid != shell.ID || shell.Ended.IsZero() {
+			return nil
+		}
+		return []ShellCommand{{Command: "sudo systemctl start payment", Started: at.Add(8 * time.Second), Offset: 8}}
+	}
+	told := func(p *store.Principal) (string, Timeline) {
+		t.Helper()
+		tl, err := e.b.Timeline(ctx, id, "")
+		if p != nil {
+			tl, err = e.b.TimelineFor(ctx, *p, id, "")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, ev := range tl.Events {
+			if ev.Kind == "session" || ev.Kind == "command" {
+				out = append(out, strings.TrimSpace(ev.Kind+" "+ev.By+" "+ev.Machine+" "+ev.Text))
+			}
+		}
+		return strings.Join(out, "; "), tl
+	}
+	const work = "session wang pay-01; command wang pay-01 sudo systemctl start payment"
+	owner := store.Principal{User: "wang", MachineAccess: store.MachineAccess{Access: store.AccessEvery}, Scopes: []string{"status:read", "sessions:read", "machines:ssh"}}
+	limited := store.Principal{User: "carol", Scopes: []string{"status:read", "sessions:read", "machines:ssh"}, Machines: []string{"web-1"}}
+	check := func(when string) {
+		t.Helper()
+		got, tl := told(&owner)
+		if got != work {
+			t.Errorf("%s, an owner is told %q", when, got)
+		}
+		for _, ev := range tl.Events {
+			if ev.Kind == "command" && (ev.Phase != "during" || !strings.Contains(ev.Replay, shell.ID) || ev.Offset == nil || *ev.Offset != 8) {
+				t.Errorf("%s, the command leads to no replay: %+v", when, ev)
+			}
+		}
+		if got, _ := told(nil); got != work {
+			t.Errorf("%s, with nothing hidden: %q", when, got)
+		}
+		if got, _ := told(&limited); got != "" {
+			t.Errorf("%s, a reader of web-1 alone is told %q", when, got)
+		}
+		for _, c := range []struct {
+			p    store.Principal
+			want []string
+		}{{owner, []string{"pay-01"}}, {limited, []string{}}} {
+			ev, err := e.b.EvidenceFor(ctx, c.p, id, "")
+			if err != nil || !slices.Equal(ev.Done.Machines, c.want) {
+				t.Errorf("%s, %s reads the machines %v, want %v (%v)", when, c.p.User, ev.Done.Machines, c.want, err)
+			}
+		}
+	}
+	check("while it fires")
+
+	bound = false // the monitor has moved since
+	shell.Ended, shell.Commands = at.Add(time.Minute), 1
+	if err := e.st.PutSession(shell); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(10 * time.Minute)
+	w.Status, w.Alerts[0].Status = "resolved", "resolved"
+	if err := e.b.HandleWebhook(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	check("the next morning")
+	g, _ := e.st.Group(id)
+	if o := e.b.archiveOutcome(g, e.now, time.Time{}); o == nil || !slices.Equal(o.Sessions, []string{shell.ID}) {
+		t.Errorf("what is kept of it: %+v", o)
 	}
 }

@@ -59,7 +59,17 @@ type Settings struct {
 	// ProbeRetries is how many more times a probe that failed without an answer is tried at once.
 	ProbeRetries int                 `json:"probe_retries,omitempty"`
 	Exercise     *exercise.Challenge `json:"exercise,omitempty"` // optional request for the active built-in drill
+	// Seen asks for what a failed check saw (SeenMetric), which a gateway older than it would store.
+	Seen bool `json:"seen,omitempty"`
 }
+
+// SeenMetric is the line that says, beside a failed check's samples, what it compared and did not take, in
+// its label SeenLabel: a DNS answer, a value. A gateway reads it (Settings.Seen) and passes it on to no
+// database: it holds what a server said.
+const (
+	SeenMetric = "beacon_probe_seen"
+	SeenLabel  = "seen"
+)
 
 // Set is the loaded target files, by file name.
 type Set struct {

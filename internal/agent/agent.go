@@ -58,7 +58,9 @@ type Agent struct {
 	groups   []targets.Group // the cycle's alone
 	settings targets.Settings
 	due      map[string]time.Time // when each job is next due, by jobKey; the cycle's alone
-	skipped  string               // the modules last skipped as unreadable, so that they are logged once
+
+	modsMu  sync.Mutex // one fetch of the modules at a time
+	skipped string     // the modules last skipped as unreadable, so that they are logged once; under modsMu
 
 	pushMu     sync.Mutex // one push and queue drain at a time
 	pushing    bool       // the last push was accepted, and said so in the log; under pushMu
@@ -191,64 +193,76 @@ type httpError struct {
 
 func (e *httpError) Error() string { return fmt.Sprintf("%s: %s %s", e.path, e.status, e.body) }
 
-// refresh fetches the targets and modules, falling back to the cache on disk, then to what it had.
+// source is something the agent reads from the gateway, and where it keeps the last copy.
+type source struct {
+	path, cache string
+	use         func([]byte) error
+	have        func() bool // whether it has it already, and so needs no copy from the disk
+	optional    bool        // a gateway older than the agent may not have it: then the defaults, quietly
+}
+
+// refresh fetches the targets, the modules and the settings, falling back to the cache on disk, then to
+// what it had. The modules come after the targets: a monitor added in between has its module.
 func (a *Agent) refresh(ctx context.Context) {
-	for _, f := range []struct {
-		path, cache string
-		use         func([]byte) error
-		optional    bool // a gateway older than the agent may not have it: then the defaults, quietly
-	}{
-		{"/api/v1/modules?protocol=" + strconv.Itoa(probe.Protocol), "modules.yml", func(b []byte) error {
-			m, errs := probe.ParseModulesLenient(b)
-			if m == nil {
-				return errors.Join(errs...)
-			}
-			if s := fmt.Sprint(errs); len(errs) > 0 && s != a.skipped {
-				a.cfg.Log.Warn("skipping modules this probe cannot read; upgrade it to check their targets", "err", errors.Join(errs...))
-				a.skipped = s
-			}
-			a.mu.Lock()
-			a.mods = m
-			a.mu.Unlock()
-			return nil
-		}, false},
-		{"/api/v1/targets?protocol=" + strconv.Itoa(probe.Protocol), "targets.json", func(b []byte) error {
-			var gs []targets.Group
-			err := json.Unmarshal(b, &gs)
-			if err == nil {
-				a.groups = gs
-			}
-			return err
-		}, false},
-		{"/api/v1/agent", "agent.json", func(b []byte) error {
-			var s targets.Settings
-			err := json.Unmarshal(b, &s)
-			if err == nil {
-				a.mu.Lock()
-				a.settings = s
-				a.mu.Unlock()
-			}
-			return err
-		}, true},
-	} {
-		cache := filepath.Join(a.cfg.StateDir, f.cache)
-		b, err := a.get(ctx, f.path)
-		var he *httpError
-		if f.optional && errors.As(err, &he) && he.code == http.StatusNotFound {
-			_ = f.use([]byte("{}"))
-			continue
-		}
+	a.fetch(ctx, source{path: "/api/v1/targets?protocol=" + strconv.Itoa(probe.Protocol), cache: "targets.json", use: func(b []byte) error {
+		var gs []targets.Group
+		err := json.Unmarshal(b, &gs)
 		if err == nil {
-			if err = f.use(b); err == nil {
-				_ = writeAtomic(cache, b)
-				continue
-			}
+			a.groups = gs
 		}
-		a.cfg.Log.Warn("cannot fetch from the gateway; using the cached copy", "what", f.path, "err", err)
-		if (f.cache == "modules.yml" && a.mods == nil) || (f.cache == "targets.json" && a.groups == nil) {
-			if b, err := os.ReadFile(cache); err == nil { //nolint:gosec // our own state directory
-				_ = f.use(b)
-			}
+		return err
+	}, have: func() bool { return a.groups != nil }})
+	a.refreshModules(ctx)
+	a.fetch(ctx, source{path: "/api/v1/agent", cache: "agent.json", use: func(b []byte) error {
+		var s targets.Settings
+		err := json.Unmarshal(b, &s)
+		if err == nil {
+			a.mu.Lock()
+			a.settings = s
+			a.mu.Unlock()
+		}
+		return err
+	}, have: func() bool { return true }, optional: true})
+}
+
+// refreshModules fetches the modules, in the cycle and before a check on request.
+func (a *Agent) refreshModules(ctx context.Context) {
+	a.modsMu.Lock()
+	defer a.modsMu.Unlock()
+	a.fetch(ctx, source{path: "/api/v1/modules?protocol=" + strconv.Itoa(probe.Protocol), cache: "modules.yml", use: func(b []byte) error {
+		m, errs := probe.ParseModulesLenient(b)
+		if m == nil {
+			return errors.Join(errs...)
+		}
+		if s := fmt.Sprint(errs); len(errs) > 0 && s != a.skipped {
+			a.cfg.Log.Warn("skipping modules this probe cannot read; upgrade it to check their targets", "err", errors.Join(errs...))
+			a.skipped = s
+		}
+		a.mu.Lock()
+		a.mods = m
+		a.mu.Unlock()
+		return nil
+	}, have: a.ready})
+}
+
+func (a *Agent) fetch(ctx context.Context, f source) {
+	cache := filepath.Join(a.cfg.StateDir, f.cache)
+	b, err := a.get(ctx, f.path)
+	var he *httpError
+	if f.optional && errors.As(err, &he) && he.code == http.StatusNotFound {
+		_ = f.use([]byte("{}"))
+		return
+	}
+	if err == nil {
+		if err = f.use(b); err == nil {
+			_ = writeAtomic(cache, b)
+			return
+		}
+	}
+	a.cfg.Log.Warn("cannot fetch from the gateway; using the cached copy", "what", f.path, "err", err)
+	if !f.have() {
+		if b, err := os.ReadFile(cache); err == nil { //nolint:gosec // our own state directory
+			_ = f.use(b)
 		}
 	}
 }
@@ -378,6 +392,9 @@ func (a *Agent) probeGroups(ctx context.Context, groups []targets.Group, at time
 // writeResults writes the samples of probed jobs, the same names and labels however the probe was asked
 // for, and logs the failures.
 func (a *Agent) writeResults(w *bytes.Buffer, jobs []job, results []probe.Result, attempts []int, at time.Time) {
+	a.mu.RLock()
+	tellSeen := a.settings.Seen
+	a.mu.RUnlock()
 	for i, j := range jobs {
 		r := results[i]
 		if !r.Success {
@@ -399,6 +416,9 @@ func (a *Agent) writeResults(w *bytes.Buffer, jobs []job, results []probe.Result
 		}
 		if !r.Success {
 			writeSample(w, "probe_failure_info", base, `reason="`+r.Reason+`"`, 1, at)
+			if r.Seen != "" && tellSeen {
+				writeSample(w, targets.SeenMetric, base, targets.SeenLabel+`="`+labelEscaper.Replace(strings.ToValidUTF8(r.Seen, "\uFFFD"))+`"`, 1, at)
+			}
 		}
 	}
 }

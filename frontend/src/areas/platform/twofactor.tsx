@@ -218,6 +218,7 @@ export function TwoFactorRow({ onChange, changed = 0 }: { onChange?: () => void;
         open={flow !== null}
         title={flow ? titles[flow] : ''}
         onClose={close}
+        once={codes !== null}
         footer={codes
           ? <button type="button" className="button primary" onClick={close}>{t('Done')}</button>
           : (

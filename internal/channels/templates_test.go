@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/monitor"
 )
 
@@ -85,7 +87,9 @@ func TestTemplatesUsedForFiringAndRecovery(t *testing.T) {
 	s.Notify(bridge.Transition{Event: "resolved", Group: "g1", Severity: "critical", Title: "Website is down", Monitor: "web",
 		URL: "https://status.example.com/alerts/g1", StartsAt: starts, ResolvedAt: *now})
 	s.Notify(bridge.Transition{Event: "firing", Group: "g2", Severity: "critical", Title: "Shop is down", Monitor: "shop", Reason: "connect",
-		Members: "shop-api: connect, shop-web: http_status", StartsAt: starts})
+		Members: "shop-api: connect, shop-web: http_status", MembersHTTP: "shop-web: 502", StartsAt: starts})
+	s.Notify(bridge.Transition{Event: "firing", Group: "g3", Severity: "critical", Title: "Website is down", Monitor: "web", Reason: "http_status",
+		Facts: monitor.Facts{Seen: "502", Expected: "2xx"}, StartsAt: starts})
 	got := map[string]Message{}
 	for _, n := range st.Notices() {
 		var m Message
@@ -110,8 +114,14 @@ func TestTemplatesUsedForFiringAndRecovery(t *testing.T) {
 		t.Errorf("plain text: the link once, where the template put it: %q", line(got["ops firing g1"]))
 	}
 
-	if m := got["plain firing g2"]; m.Text != "Critical · Shop API: Connection failed, shop-web: Unexpected HTTP status" || m.Reason != "connect" {
+	if m := got["plain firing g2"]; m.Text != "Critical · Shop API: Connection failed, shop-web: HTTP 502" || m.Reason != "connect" {
 		t.Errorf("a group's names its monitors failing and why, in words: %+v", m)
+	}
+	if m := s.message(bridge.Transition{Event: "resolved", StartsAt: starts, ResolvedAt: *now}); m.Text != "Resolved after 3 min." {
+		t.Errorf("how long it lasted: %q", m.Text)
+	}
+	if m := got["plain firing g3"]; m.Text != "Critical · HTTP 502, expected 2xx" || m.Reason != "http_status" || m.Seen != "502" || m.Expected != "2xx" {
+		t.Errorf("what its check saw and expected: %+v", m)
 	}
 
 	// the preview: the same words, from sample values
@@ -121,6 +131,19 @@ func TestTemplatesUsedForFiringAndRecovery(t *testing.T) {
 	}
 	if p, err := s.Preview("", ""); err != nil || p.Firing.Title != "[Firing] Shop is down" || !strings.HasSuffix(p.Firing.Text, "https://status.example.com/alerts/a1b2c3") {
 		t.Errorf("preview without templates: %+v %v", p, err)
+	}
+
+	// in the chat's language no part of either is left in English, how long it lasted included
+	s.d.Lang = func() i18n.Lang { return i18n.ZH }
+	english := regexp.MustCompile(`[a-z]{2}|\d[mhs]`)
+	p, err = s.Preview("", "")
+	for _, m := range []PreviewMessage{p.Firing, p.Resolved} {
+		if said := strings.NewReplacer("Shop", "", "2xx", "", "https://status.example.com/alerts/a1b2c3", "").Replace(m.Title + " " + m.Text); err != nil || english.MatchString(said) {
+			t.Errorf("a preview in Chinese: %q %v", said, err)
+		}
+	}
+	if m := s.message(bridge.Transition{Event: "resolved", StartsAt: starts, ResolvedAt: *now}); english.MatchString(m.Text) || !strings.Contains(m.Text, " 3 ") {
+		t.Errorf("how long it lasted, in Chinese: %q", m.Text)
 	}
 	if _, err := s.Preview("{{.Nope}}", ""); !errors.Is(err, ErrBadInput) {
 		t.Errorf("preview of a bad template: %v", err)

@@ -66,6 +66,22 @@ func TestMonitorTools(t *testing.T) {
 			t.Errorf("delete_monitor %s: %s", id, text)
 		}
 	}
+	for _, c := range []struct { // what is left out: when to warn, and how many pushes may be missed
+		monitor map[string]any
+		want    string
+	}{
+		{map[string]any{"id": "tmp", "type": "rdap", "target": "example.com", "interval": 3600}, `"cert_expiry_days":30`},
+		{map[string]any{"id": "tmp", "type": "rdap", "target": "example.com", "interval": 3600, "cert_expiry_days": 0}, `"cert_expiry_days":0`},
+		{map[string]any{"id": "tmp", "type": "http", "target": "https://example.com/"}, `"cert_expiry_days":14`},
+		{map[string]any{"id": "tmp", "type": "push", "interval": 86400}, `"retries":0`},
+	} {
+		if res, text := call(t, write, "save_monitor", map[string]any{"monitor": c.monitor}); res.IsError || !strings.Contains(text, c.want) {
+			t.Errorf("save_monitor of %v without %s: %s", c.monitor, c.want, text)
+		}
+		if res, text := call(t, write, "delete_monitor", map[string]any{"id": "tmp"}); res.IsError {
+			t.Errorf("delete_monitor: %s", text)
+		}
+	}
 	bad := map[string]any{"monitor": map[string]any{"id": "shop", "type": "http", "target": "nonsense"}}
 	if res, text := call(t, write, "save_monitor", bad); !res.IsError || !strings.Contains(text, "config.invalid") {
 		t.Errorf("an invalid change: %s", text)

@@ -59,7 +59,7 @@ export const access: Area = {
   routes: [
     { path: '/machines', scope: read, render: () => <MachinesPage /> },
     { path: '/machines/:name', scope: read, render: ({ params }) => <MachinesPage selected={params.name} /> },
-    // a session over the page it was opened from, to which it goes back: a machine's, a database's, or a list of records
+    // a session over the page it was opened from, to which it goes back: a machine's, a database's, a run's, or a list of records
     { path: '/machines/:name/sessions/:id', scope: records, render: ({ params }) => <MachinesPage selected={params.name} session={params.id} /> },
     { path: '/terminal', scope: 'machines:ssh', render: () => <MachinesPage terminals /> },
     { path: '/clusters', scope: kube, render: () => <ClustersPage /> },
@@ -88,6 +88,7 @@ export const access: Area = {
     { path: '/send-file', scope: 'machines:ssh', render: () => <SendFilePage /> },
     { path: '/jobs', scope: records, render: () => <JobRunsPage /> },
     { path: '/jobs/:id', scope: records, render: ({ params }) => <JobRunsPage selected={params.id} /> },
+    { path: '/jobs/:id/sessions/:session', scope: records, render: ({ params }) => <JobRunsPage selected={params.id} session={params.session} /> },
     { path: '/job-schedules', scope: records, render: () => <SavedJobsPage /> },
     { path: '/job-schedules/:id', scope: records, render: ({ params }) => <SavedJobsPage selected={params.id} /> },
     { path: '/access-rules', scope: 'status:read', render: () => <AccessRulesPage /> },

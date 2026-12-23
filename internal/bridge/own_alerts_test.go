@@ -145,6 +145,23 @@ func TestMonitorsAlertsInTheReadersLanguage(t *testing.T) {
 	if v, _ := e.b.groupIn(i18n.EN, tr(e)); v.Title != "Shop is down" || v.Annotations != nil {
 		t.Errorf("in English: %q %v", v.Title, v.Annotations)
 	}
+
+	// what its check saw and expected, for a reason that hides it; and to the channels, with the codes
+	e = newEnv(t)
+	e.fire(t, ownHook(labels, map[string]string{"summary": "Shop is down", "reason": "http_status", "seen": "502", "expected": "2xx", "locations": "Tokyo",
+		"description": "The check fails from Tokyo: HTTP 502, expected 2xx."}))
+	v, _ = e.b.groupIn(i18n.ZH, tr(e))
+	if !strings.HasPrefix(v.Description, i18n.T(i18n.ZH, "HTTP %s, expected %s", "502", "2xx")+" · ") {
+		t.Errorf("in Chinese: %q", v.Description)
+	}
+	g, _ := e.st.Group(tr(e))
+	if tr := e.b.transitionOf(&g); tr.Reason != "http_status" || tr.Seen != "502" || tr.Expected != "2xx" {
+		t.Errorf("to the channels: %+v", tr)
+	}
+	e.b.lang = i18n.ZH
+	if tr := e.b.transitionOf(&g); tr.Title != zh("{name} is down", "name", "Shop") {
+		t.Errorf("to the channels, in Beacon's own language: %q", tr.Title)
+	}
 	e = newEnv(t)
 	e.fire(t, ownHook(map[string]string{"alertname": "CertificateExpiring", "service": "shop", "severity": "warning"},
 		map[string]string{"summary": "The certificate of Shop expires in 14 days", "description": "The certificate of https://shop.example.com/ expires on 2026-11-01. Renew it, or say what renews it."}))

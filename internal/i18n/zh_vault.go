@@ -594,6 +594,10 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"1 attachment is not in the file: download it from its item":             "文件中不含 1 个附件：请在相应条目中下载",
 	"1 card, identity or SSH key is not in the CSV file: export JSON for it": "有 1 个支付卡、身份或 SSH 密钥不在 CSV 文件中：请用 JSON 导出它",
 	"1 passkey is not in the file: use password-protected JSON for it":       "1 个通行密钥不在文件中：请改用设密码的 JSON 导出",
+
+	// adding a member to a collection
+	"Several people are called {name}. Enter the username.": "有多人叫 {name}，请输入用户名。",
+
 	// nested collections
 	"Such as Ops/Databases, to nest it under Ops":        "例如 Ops/Databases，即放在 Ops 下面",
 	"Rename {name} too":                                  "同时重命名 {name}",

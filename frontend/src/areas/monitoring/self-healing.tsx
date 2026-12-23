@@ -387,7 +387,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
           <Field label={t('Workflow')} htmlFor="rule-workflow" error={fe.workflow} help={t('Its file name, such as oncall.yml, or its id.')}>
             <input id="rule-workflow" required spellCheck={false} value={form.workflow ?? ''} onChange={e => set({ workflow: e.target.value })} />
           </Field>
-          <Field label={t('Branch') + ' ' + t('(optional)')} htmlFor="rule-ref" error={fe.ref}>
+          <Field label={t('{field} (optional)', { field: t('Branch') })} htmlFor="rule-ref" error={fe.ref}>
             <input id="rule-ref" spellCheck={false} placeholder="main" value={form.ref ?? ''} onChange={e => set({ ref: e.target.value })} />
           </Field>
         </>}
@@ -427,7 +427,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
               <DurationInput id="rule-resolved-after" value={form.resolved_after ?? '1m'} onChange={v => set({ resolved_after: v })} never={t('At once')} seconds />
             </Field>
           )}
-          <Field label={t('Reporter') + ' ' + t('(optional)')} htmlFor="rule-reporter" error={fe.reporter} help={t('agent:NAME or token:NAME, with alerts:report')}>
+          <Field label={t('{field} (optional)', { field: t('Reporter') })} htmlFor="rule-reporter" error={fe.reporter} help={t('agent:NAME or token:NAME, with alerts:report')}>
             <input id="rule-reporter" className="mono-input" spellCheck={false} placeholder="agent:oncall" value={form.reporter ?? ''} onChange={e => set({ reporter: e.target.value })} />
           </Field>
         </>}

@@ -59,13 +59,14 @@ type Players struct {
 // how long the state it left had lasted. Seq is the order Beacon recorded it in among every monitor's
 // changes, which breaks ties of At: a group's change comes after its monitor's that caused it.
 type Event struct {
-	At              time.Time `json:"at"`
-	Status          string    `json:"status"`
-	Previous        string    `json:"previous,omitempty"`
-	Reason          string    `json:"reason,omitempty"`
-	Locations       []string  `json:"locations,omitempty"`
-	DurationSeconds float64   `json:"duration_seconds,omitempty"`
-	Seq             uint64    `json:"seq,omitempty"`
+	At       time.Time `json:"at"`
+	Status   string    `json:"status"`
+	Previous string    `json:"previous,omitempty"`
+	Reason   string    `json:"reason,omitempty"`
+	Facts
+	Locations       []string `json:"locations,omitempty"`
+	DurationSeconds float64  `json:"duration_seconds,omitempty"`
+	Seq             uint64   `json:"seq,omitempty"`
 }
 
 // bucket counts the checks of an hour or a day: up (or degraded, or pending outside an outage) and down,
@@ -98,6 +99,7 @@ type locState struct {
 	Message      string    `json:"message,omitempty"`
 	LatencyMS    float64   `json:"latency_ms,omitempty"`
 	HTTPStatus   int       `json:"http_status,omitempty"`
+	Seen         string    `json:"seen,omitempty"` // cleaned (cleanSeen)
 	Failures     int       `json:"failures,omitempty"`
 	CertExpiry   time.Time `json:"cert_expiry,omitzero"`
 	DomainExpiry time.Time `json:"domain_expiry,omitzero"`
@@ -114,9 +116,10 @@ type alertState struct {
 
 // state is what Beacon knows of one monitor; it is stored as JSON (store.MonitorStates).
 type state struct {
-	Status    string               `json:"status"`
-	Since     time.Time            `json:"since,omitzero"`
-	Reason    string               `json:"reason,omitempty"`
+	Status string    `json:"status"`
+	Since  time.Time `json:"since,omitzero"`
+	Reason string    `json:"reason,omitempty"`
+	Facts
 	Failing   []string             `json:"failing,omitempty"`
 	Before    *held                `json:"before,omitempty"` // while pending: the state the retry interrupted
 	Locations map[string]*locState `json:"locations,omitempty"`
@@ -141,10 +144,11 @@ type state struct {
 // held is a state a retry interrupted: what it was, since when, why, and the locations (or, of a group,
 // the monitors) failing in it.
 type held struct {
-	Status  string    `json:"status"`
-	Since   time.Time `json:"since,omitzero"`
-	Reason  string    `json:"reason,omitempty"`
-	Failing []string  `json:"failing,omitempty"`
+	Status string    `json:"status"`
+	Since  time.Time `json:"since,omitzero"`
+	Reason string    `json:"reason,omitempty"`
+	Facts
+	Failing []string `json:"failing,omitempty"`
 }
 
 // outage is the outage the monitor is in, nil for none. A retry does not end one: a monitor that was down
@@ -152,7 +156,7 @@ type held struct {
 func (s *state) outage() *held {
 	switch {
 	case s.Status == StatusDown:
-		return &held{Status: s.Status, Since: s.Since, Reason: s.Reason, Failing: s.Failing}
+		return &held{Status: s.Status, Since: s.Since, Reason: s.Reason, Facts: s.Facts, Failing: s.Failing}
 	case s.Status == StatusPending && s.Before != nil && s.Before.Status == StatusDown:
 		return s.Before
 	}

@@ -43,9 +43,9 @@ func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.A
 			histories := s.Monitors.Eval.Histories(ms)
 			for _, m := range ms {
 				h, name := histories[m.ID], cmp.Or(m.Name, m.ID)
-				expiring(KindCertificate, m.ID, name, h.CertExpiry, cmp.Or(m.CertExpiryDays, certificateDays))
+				expiring(KindCertificate, m.ID, name, h.CertExpiry, cmp.Or(m.WarnDays(), certificateDays))
 				if m.Type == monitor.TypeRDAP {
-					expiring(KindDomain, m.ID, name, h.DomainExpiry, domainDays)
+					expiring(KindDomain, m.ID, name, h.DomainExpiry, cmp.Or(m.WarnDays(), domainDays))
 				}
 			}
 			cat := s.Monitors.Config.Catalog()

@@ -12,7 +12,7 @@ import { api, apiURL, ensureOK, errorText, useResource } from '../../lib/api'
 import { bytesText } from '../../lib/bytes'
 import { useI18n } from '../../lib/i18n'
 import { still } from '../../lib/motion'
-import { fullURL, href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
+import { fullURL, href, Link, navigate, setQuery, useLocation, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { viaText } from '../../lib/words'
 import {
@@ -21,7 +21,7 @@ import {
 } from '../../ui'
 import type { Column, Tab, TerminalEvent } from '../../ui'
 import { TargetFilter, useTargets, WhoFilter } from './filters'
-import { filmClock } from './film'
+import { filmClock, momentOf } from './film'
 import type { FilmClock } from './film'
 import { Target, sessionIcon, targetHref, targetOf, useEngines } from './marks'
 import { CommandDetail, Opens, sessionAt, TransferTable } from './records'
@@ -113,7 +113,7 @@ export function SessionTable({ machine: of, from = '', state = '', changes = 0 }
   const rows = list.data?.sessions
   const engines = useEngines(rows)
   const { targets } = useTargets()
-  const { count, clear } = useFilters(['person', 'actor', 'kind', ...(of ? [] : ['machine']), ...(state === 'live' ? [] : ['range', 'from', 'to'])])
+  const { count, narrowed, clear } = useFilters(['person', 'actor', 'kind', ...(of ? [] : ['machine']), ...(state === 'live' ? [] : ['range', 'from', 'to'])])
   const columns: Column<Session>[] = [
     { key: 'agent', header: t('Done by'), primary: true, render: s => <Who name={s.agent} /> },
     ...(of ? [] : [{ key: 'machine', header: t('Machine'), keep: true, render: s => <Target machine={s.machine} engines={engines} /> } as Column<Session>]),
@@ -134,7 +134,7 @@ export function SessionTable({ machine: of, from = '', state = '', changes = 0 }
       key: 'replay', header: state === 'live' ? '' : t('Replay'), align: 'end', keep: true, render: s => <span className="session-actions">
         {mayEnd(s) && <button type="button" className="button btn-sm danger" onClick={() => setEnding(s.id)}><Icon name="x" size="xs" /><span>{t('End')}</span></button>}
         {hasScreen(s) && <Opens to={sessionAt(from, s.id)} className="button btn-sm stays"><Icon name="eye" size="xs" /><span>{t('Watch')}</span></Opens>}
-        {hasFilm(s) && <Opens to={sessionAt(from, s.id) + '?tab=replay'} className="button btn-sm stays"><Icon name="play" size="xs" /><span>{t('Replay')}</span></Opens>}
+        {hasFilm(s) && <Opens to={sessionAt(from, s.id) + '?tab=replay#t=0'} className="button btn-sm stays"><Icon name="play" size="xs" /><span>{t('Replay')}</span></Opens>}
       </span>,
     },
   ]
@@ -151,7 +151,7 @@ export function SessionTable({ machine: of, from = '', state = '', changes = 0 }
         </>}
         onRowClick={s => navigate(sessionAt(from, s.id))}
         footer={(list.total > PAGE || list.page > 1) && <Pager page={list.page} total={list.total} />}
-        empty={<NoRecords icon="terminal" what={state === 'live' ? t('No session is open now') : t('No sessions in this time')} narrowed={count > 0} onClear={clear} />} />
+        empty={<NoRecords icon="terminal" what={state === 'live' ? t('No session is open now') : t('No sessions in this time')} standard={state === 'live' ? null : '7d'} narrowed={narrowed} onClear={clear} />} />
       <EndSession id={ending} onClose={() => setEnding(null)} onDone={() => { setEnding(null); void reload() }} />
     </>
   )
@@ -269,13 +269,16 @@ function EndSession({ id, onClose, onDone }: { id: string | null; onClose: () =>
 }
 
 // useShareLinks gives an owner a signed link to the session and its recording for someone without an account,
-// shown on its page once made, and revokes every link given before.
-function useShareLinks(id: string) {
+// shown on its page once made, and revokes every link given before. A link made while the film is at a command starts
+// there too: it takes the moment from the page's address.
+function useShareLinks(id: string, commands: SessionCommand[]) {
   const { t, format } = useI18n()
   const me = useMe()
   const owner = useCan('accounts:write')
   const [link, setLink] = useState<{ url: string; expires_at: string } | null>(null)
   const [confirm, dialog] = useConfirm()
+  const moment = new URL(useLocation()).hash
+  const command = commands.find(c => c.offset === momentOf(moment))
   const at = useRef<HTMLElement>(null)
   useEffect(() => { void at.current?.scrollIntoView({ block: 'nearest' }) }, [link])
   if (!owner || me.kind !== 'person' || !me.features.share_links) return { menu: null, shown: null, dialog: null }
@@ -305,12 +308,13 @@ function useShareLinks(id: string) {
       { label: t('Revoke all links'), danger: true, onSelect: revoke },
     ]} />
   )
-  const shown = link && (
+  const url = link && fullURL(link.url) + (momentOf(moment) === null ? '' : moment)
+  const shown = link && url && (
     <section className="card" ref={at}>
-      <header><h2>{t('Share link ready')}</h2><small className="muted-text">{t('Until {when}', { when: format.dateTime(link.expires_at) })}</small></header>
+      <header><h2>{t('Share link ready')}</h2><small className="muted-text">{t('Until {when}', { when: format.dateTime(link.expires_at) })}{command && ' · ' + t('Starts at {command}', { command: command.command })}</small></header>
       <div className="row-editor-row">
-        <input className="mono-input" readOnly value={fullURL(link.url)} onFocus={e => e.currentTarget.select()} aria-label={t('Share link ready')} />
-        <button type="button" className="button" onClick={() => void copyText(fullURL(link.url), t('Link copied.'))}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>
+        <input className="mono-input" readOnly value={url} onFocus={e => e.currentTarget.select()} aria-label={t('Share link ready')} />
+        <button type="button" className="button" onClick={() => void copyText(url, t('Link copied.'))}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>
       </div>
       <p className="muted-text">{t('Anyone with the link can view this session and download its recording.')}</p>
     </section>
@@ -337,11 +341,14 @@ export function SessionPage({ id, back, onEnded, onClose }: { id: string; back?:
   const [watching, setWatching] = useState<boolean>() // undefined until the session is read
   const [event, setEvent] = useState<TerminalEvent>({ status: 'connecting' })
   const [ending, setEnding] = useState(false)
-  const links = useShareLinks(id)
+  const links = useShareLinks(id, commands.data?.commands ?? [])
   const mayEnd = useMayEnd()
   const s = session.data
   const sharer = useMayShare(s ?? undefined)
   useEffect(() => { if (s && watching === undefined) setWatching(hasScreen(s)) }, [s, watching])
+  // an address that names a moment of the film alone, as the chat and the timeline write it, is for the film
+  const [named] = useState(() => momentOf(location.hash) !== null && !new URLSearchParams(location.search).has('tab'))
+  useEffect(() => { if (named) setQuery({ tab: 'replay' }) }, [named])
   if (session.error && !s) return <ObjectPage title={t('Session')} back={back} onClose={onClose}><EmptyState icon="search" title={t('No session {id}', { id })}>{session.error.status === 404 ? undefined : errorText(session.error)}</EmptyState></ObjectPage>
   // the tabs come together, with what they hold
   if (!s || watching === undefined || commands.loading || transfers.loading) return <ObjectPage title={t('Session')} back={back} onClose={onClose}><p className="muted-text">{t('Loading…')}</p></ObjectPage>
@@ -447,7 +454,8 @@ function SessionCommands({ label, commands, record }: { label: string; commands:
 
 // ReplayWithCommands is a session's film with its commands beside it, each at its moment of the film: the one playing
 // is marked and kept in sight, unless the list is being read, a click on one plays from there, and its arrow unfolds
-// its output under it.
+// its output under it. The command clicked is in the address, so that a link to the page, or a share link made then,
+// starts there.
 function ReplayWithCommands({ id, label, commands: given, record }: { id: string; label: string; commands: SessionCommand[]; record: (c: SessionCommand) => CommandRecord }) {
   const { t } = useI18n()
   const player = useRef<Player | null>(null)
@@ -459,7 +467,7 @@ function ReplayWithCommands({ id, label, commands: given, record }: { id: string
   const reading = useRef(false) // the pointer is on the list
   const [find, setFind] = useState('')
   const [unfolded, setUnfolded] = useState<number | null>(null)
-  const [from] = useState(() => { const t = /t=([\d.]+)/.exec(location.hash)?.[1]; return t === undefined ? null : Number(t) }) // a link to a moment of it
+  const [from] = useState(() => momentOf(location.hash)) // a link to a moment of it
   useEffect(() => {
     const leaving = new AbortController()
     fetch(apiURL('/sessions/' + enc(id) + '/recording'), { credentials: 'same-origin', signal: leaving.signal })
@@ -473,6 +481,7 @@ function ReplayWithCommands({ id, label, commands: given, record }: { id: string
     void player.current?.seek?.(film.clock.toFilm(Math.max(0, commands[i].offset - lead)))
     void player.current?.play?.()
     setPlaying(i)
+    navigate(location.pathname + location.search + '#t=' + commands[i].offset, true)
   }
   useEffect(() => {
     if (!film) return

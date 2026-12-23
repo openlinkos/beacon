@@ -65,10 +65,9 @@ func TestMonitorMachineSnapshotRejectsNewMembersAndExplicitMachines(t *testing.T
 	for _, test := range []struct{ label, value string }{{"failure_domain", "west"}, {"machine", "actual-member"}} {
 		t.Run(test.label, func(t *testing.T) {
 			e := newEnv(t)
-			calls := 0
+			registration := "original"
 			e.b.d.MonitorMachine = func(scope targets.OutageScope, _ time.Time) (store.MonitorMachine, bool) {
-				calls++
-				return store.MonitorMachine{Service: scope.Service, Name: "app-1", Registration: "original"}, true
+				return store.MonitorMachine{Service: scope.Service, Name: "app-1", Registration: registration}, true
 			}
 			w := hook("firing", "critical", "f1")
 			w.Alerts[0].Labels = map[string]string{"alertname": "ServiceDown", "service": "api", "severity": "critical", "failure_domain": "east"}
@@ -81,11 +80,15 @@ func TestMonitorMachineSnapshotRejectsNewMembersAndExplicitMachines(t *testing.T
 				g, _ := e.st.Group(id)
 				return g
 			}
+			opening := func(g store.Group) bool {
+				return len(g.MonitorMachines) == 1 && g.MonitorMachines[0].Registration == "original"
+			}
 			initial := post()
-			if calls != 1 || len(initial.MonitorMachines) != 1 {
+			if !opening(initial) {
 				t.Fatalf("no opening snapshot: %+v", initial.MonitorMachines)
 			}
-			if unchanged := post(); calls != 1 || len(unchanged.MonitorMachines) != 1 {
+			registration = "later" // one taken again would say so
+			if unchanged := post(); !opening(unchanged) {
 				t.Fatalf("same firing member dropped or refreshed the snapshot: %+v", unchanged.MonitorMachines)
 			}
 			original := w.Alerts[0]
@@ -98,11 +101,11 @@ func TestMonitorMachineSnapshotRejectsNewMembersAndExplicitMachines(t *testing.T
 				added.Labels[test.label] = test.value
 				w.Alerts = append(w.Alerts, added)
 			}
-			if changed := post(); calls != 1 || changed.Episode != initial.Episode || len(changed.MonitorMachines) != 0 {
+			if changed := post(); changed.Episode != initial.Episode || len(changed.MonitorMachines) != 0 {
 				t.Fatalf("the continuing episode kept a questionable snapshot: %+v", changed.MonitorMachines)
 			}
 			w.Alerts = []alertmanager.Alert{original}
-			if restored := post(); calls != 1 || len(restored.MonitorMachines) != 0 {
+			if restored := post(); len(restored.MonitorMachines) != 0 {
 				t.Fatalf("reinstated a designation midway through the episode: %+v", restored.MonitorMachines)
 			}
 		})

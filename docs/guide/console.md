@@ -42,7 +42,7 @@ The bar at the top holds the functions; the pages of the one you are in are list
 
 You see only the pages your role allows. On a phone they are in a row under the bar.
 
-Records (sessions, commands, file transfers, the execution history and the logs) are listed newest first. Their filters stand over the list, on a phone behind **Filters**: **Today**, **7 days** (at first), **30 days** or **Custom**, then the user, the machine, the kind or the result. The filters are in the address, so a view can be shared.
+Records (sessions, commands, file transfers, the execution history and the logs) are listed newest first. Their filters stand over the list, on a phone behind **Filters**: **Today**, **7 days** (at first), **30 days** or **Custom**, then the user, the machine, the kind or the result. The search filters while you type. When nothing is found, the list says the time it covers and offers a longer one. The filters are in the address, so a view can be shared.
 
 | Page | What it shows |
 | --- | --- |
@@ -269,7 +269,7 @@ A signed link opens a shared page for anyone who holds it, without signing in. T
 To share, sign in as an owner; Beacon needs its **Public address** (**System settings › General**). Open the alert or session, then its **…** menu:
 
 - on an alert, **Copy share link** copies a link to the current episode, which opens while its detail is kept and asks for a sign-in after that;
-- on a session, **Create share link** shows the link and its expiry, with **Copy link**.
+- on a session, **Create share link** shows the link and its expiry, with **Copy link**. When the session was opened at a command, the recording starts there.
 
 Send links only to people who should see the alert or recording, and set **Shared links last** (`pages.link_ttl`, **System settings › General**) to how long they need.
 

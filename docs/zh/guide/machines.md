@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e4c24a95
+sourceHash: sha256-242ff3da
 ---
 
 # 管理机器
@@ -39,25 +39,32 @@ Beacon 首次启动时生成 SSH 服务的主机密钥和签发证书用的证�
    ```
    added edge-1 at edge-1.example.net:22 as beacon; its host key is SHA256:…
    On the machine, as root, if not done yet (Beacon's certificates are trusted for beacon alone):
-     echo 'ssh-ed25519 AAAA… beacon-ca' > /etc/ssh/beacon_ca.pub
+     (
+     set -e
      ...
+     )
    ```
 
 2. **在机器上以 root 身份**运行打印出来的那些行：
 
-   ```bash
-   echo 'ssh-ed25519 AAAA… beacon-ca' > /etc/ssh/beacon_ca.pub   # machine add 打印的那一行；beacon machine ca 可以再打印一次
-   printf 'Match User beacon\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\nMatch all\n' > /etc/ssh/sshd_config.d/beacon.conf
-   id beacon >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' beacon   # Beacon 证书里指定的账号
-   systemctl reload ssh
-   ```
+   - `/etc/ssh/beacon_ca.pub` 写入 Beacon 的 CA 公钥（`beacon machine ca` 可以再打印一次）。
+   - 没有 `beacon` 账号时创建它。
+   - `/etc/ssh/sshd_config.d/beacon.conf` 写入：
 
-   `Match User` 这一段让机器只对这一个账号信任 Beacon 的 CA，用证书登录其他账号（包括 `root`）会被机器拒绝。用 `-user` 添加的机器，这里写那个账号；在 Beacon 里换了账号后，用新账号重新运行这一行。确认 `sshd_config` 包含 `/etc/ssh/sshd_config.d/*.conf`，重新加载前先运行 `sshd -t`。Debian 和 Ubuntu 的服务名是 `ssh`，RHEL 等发行版是 `sshd`。
+     ```
+     Match User beacon
+       TrustedUserCAKeys /etc/ssh/beacon_ca.pub
+     Match all
+     ```
+
+   - 用 `sshd -t` 检查配置，再重新加载 `ssh` 或 `sshd`。sshd 不接受配置时，脚本停止，把 `beacon.conf` 恢复原样，不重新加载。
+
+   `Match User` 这一段让机器只对这一个账号信任 Beacon 的 CA，用证书登录其他账号（包括 `root`）会被机器拒绝。用 `-user` 添加的机器，这里写那个账号；在 Beacon 里换了账号后，重新运行这些行。确认 `sshd_config` 包含 `/etc/ssh/sshd_config.d/*.conf`。
 
    **也可以让 Beacon 来配置**：在机器详情的**接入**里点**运行安装脚本**。只有能修改这台机器的人可以使用（必须是人；核心机器要所有者）。
 
    - 填写一次能以 root 身份操作的登录信息：`root`，或能用 sudo 的账号，加上密码或私钥（sudo 要求另一个密码时，再填 sudo 密码）。
-   - Beacon 登录机器，核对固定的主机密钥（不一致就不发送任何内容），以 root 身份运行这些行，重新加载 `ssh` 或 `sshd`，再检查机器 SSH。
+   - Beacon 登录机器，核对固定的主机密钥（不一致就不发送任何内容），以 root 身份运行这些行，再检查机器 SSH。
    - 登录信息不会保存。操作日志只记录谁配置了机器、用的是哪个账号。
    - REST：`POST /api/v1/machines/{name}/setup`；`machine.setup_failed` 会附上机器返回的内容。
 
@@ -67,7 +74,7 @@ Beacon 首次启动时生成 SSH 服务的主机密钥和签发证书用的证�
    beacon ALL=(root) NOPASSWD: /usr/bin/systemctl restart relay, /usr/bin/journalctl
    ```
 
-**在 Mac 上**，到**系统设置 › 通用 › 共享**打开**远程登录**，前两行照写。用**用户与群组**（或 `sysadminctl -addUser`）创建账号，用 `launchctl kickstart -k system/com.openssh.sshd` 重启 sshd。
+**在 Mac 上**，到**系统设置 › 通用 › 共享**打开**远程登录**，按上面的内容手动写 `/etc/ssh/beacon_ca.pub` 和 `/etc/ssh/sshd_config.d/beacon.conf`。用**用户与群组**（或 `sysadminctl -addUser`）创建账号，用 `launchctl kickstart -k system/com.openssh.sshd` 重启 sshd。
 
 **OpenSSH 9.8 及以上**：在 `beacon.conf` 开头、`Match` 那一行之前加上 `PerSourcePenaltyExemptList 203.0.113.7`，地址换成中心的来源地址。然后检查配置并重新加载 sshd。
 
@@ -121,7 +128,7 @@ docker exec beacon beacon machine import /tmp/machines.csv -commit    # 添加�
 - **检测 SSH** 检查默认账号（或你能用的第一个账号）；**账号**里每个账号的 **…** 菜单中的**检测 SSH** 只检查这一个账号（`?account=deploy`）；**检测全部账号**逐个检查你能用的账号（`?all=true`）。
 - 要检查多台机器，在**机器**页勾选后点上方栏里的**检测 SSH**，每次 5 台。这还需要 `machines:write`。
 
-**Beacon 也会定期检查每台机器**，频率由**堡垒机 › SSH 访问**里**连通性检测**的**间隔**决定（`ssh.connectivity_check`：`5m`，即默认值，`15m`、`1h` 或 `off`）。默认只检查默认账号；**检测的账号**（`ssh.connectivity_accounts`）设为 `all` 时检查每个账号。每次检查 8 台，访问暂停期间不检查，也不记入操作日志。每次检查都会在机器的 sshd 日志里留下一次登录（key ID 为 `for beacon via schedule`）。
+**Beacon 也会定期检查每台机器**，频率由**堡垒机 › SSH 访问**里**连通性检测**的**间隔**决定（`ssh.connectivity_check`：`5m`，即默认值，`15m`、`1h` 或 `off`）。默认只检查默认账号；**检测的账号**（`ssh.connectivity_accounts`）设为 `all` 时检查每个账号。每次检查 8 台，访问暂停期间不检查，也不记入操作日志。每次检查都会在机器的 sshd 日志里留下一次登录（key ID 为 `for beacon via schedule`）。通过 Beacon 成功登录某个账号，也算这个账号的一次检查通过。
 
 有 `machines:write` 的人可以在**机器**页的**最近检测**列看到结果（**就绪**、停在哪一步，或**未检测**），并按结果筛选，包括**有账号失败**。机器详情里有每个账号的结果和历史：连续相同的结果合为一格，显示最近 30 格。`GET /api/v1/machines` 和 `list_machines` 在 `connectivity` 里返回结果，也可以按它筛选（[REST API](../reference/api.md#machines-and-sessions)）。
 
@@ -254,7 +261,7 @@ API 是 `POST /api/v1/machines/bulk`，MCP 里是带 `machines` 的 `save_machin
 
 **授权规则**决定谁能以哪些账号使用哪些机器。规则可以给人、用户组、所有人、Agent 或令牌；按名称、分组、标签选择机器，或选择全部机器（包括核心机器）；还可以限定账号和有效期（`-from`、`-until`），或停用。
 
-规则允许的使用方式包括：shell、命令（`ssh HOST COMMAND`、`run_command`、作业）、文件（SFTP、`scp`、`rsync`、文件工具和文件管理）、端口转发，以及在规则选中的 [Kubernetes 集群](kubernetes.md)上使用 `kubectl`。有多条规则时，权限是这些规则的总和（[授权规则](../reference/permissions.md#access-rules)）。
+规则允许的使用方式包括：shell、命令（`ssh HOST COMMAND`、`run_command`、作业）、文件（SFTP、`scp`、`rsync`、文件工具和文件管理）、端口转发，以及在规则选中的 [Kubernetes 集群](kubernetes.md)上使用 `kubectl`。有多条规则时，权限是这些规则的总和（[授权规则](../reference/permissions.md#access-rules)）。列表和表单会指出：哪条规则已经给了其中的人更多权限，以及谁的角色不能连接。
 
 ```bash
 docker exec beacon beacon machine group add Production
@@ -489,7 +496,7 @@ Beacon 连不上的机器（在 NAT 后面、在只允许出站的防火墙后�
    docker exec beacon beacon machine add edge-9 connector -key "ssh-ed25519 AAAA… beacon connector edge-9" -note "office NAS"
    ```
 
-   你会看到 `added edge-9 as a connector machine (user beacon): it connects out to Beacon with ssh -R; …`，以及一段脚本，在机器上以 root 身份运行。脚本会配置 CA 和 `beacon` 账号，创建 `beacon-connector` 用户和一个带 `Restart=always` 的 systemd 单元。
+   你会看到 `added edge-9 as a connector machine (user beacon): it connects out to Beacon with ssh -R; …`，以及一段脚本，在机器上以 root 身份运行。脚本会配置 CA 和 `beacon` 账号，创建 `beacon-connector` 用户和一个带 `Restart=always` 的 systemd 单元。只有机器的 sshd 认识 `PerSourcePenaltyExemptList 127.0.0.1,::1` 时（OpenSSH 9.8 及以上）才写入这一行。sshd 不接受配置时，脚本停止，把 `beacon.conf` 恢复原样，不重新加载。
 
    主机密钥同样要固定：用 `-host-key` 给出，或者由 Beacon 在第一次连接时记下它的 Ed25519 密钥（记入操作日志并通知告警群）。机器没有 Ed25519 密钥时，必须由人或主机上的 `beacon machine` 给出主机密钥。第一个会话之前，Beacon 会记录机器的其余主机密钥（`machine_host_key`）；如果其中一把属于别的机器，或者给出的密钥不在其中，Beacon 会拒绝这台机器（`machine_host_key_refused`）。
 

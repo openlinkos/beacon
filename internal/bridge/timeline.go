@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/events"
+	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
@@ -114,6 +116,8 @@ type Event struct {
 	// A monitor's change of state, in parts: the monitor's name, why (FailureReason, the reason it was
 	// judged by, such as connect or no_push), and the locations failing by id and by public name (a
 	// group's: its monitors failing, by id and by name).
+	// It has with it what the check saw and expected, where the reason alone hides it (seen, expected).
+	monitor.Facts
 	TargetName    string   `json:"target_name,omitempty"`
 	Locations     []string `json:"locations,omitempty"`
 	LocationNames []string `json:"location_names,omitempty"`
@@ -235,7 +239,7 @@ type TimelinePage struct {
 
 // timelineUntrusted are the fields of a timeline that hold text from outside Beacon.
 func timelineUntrusted(extra ...string) Untrusted {
-	return untrusted(append(extra, "events[].by", "events[].type", "events[].text", "events[].service", "events[].url",
+	return untrusted(append(extra, "events[].by", "events[].type", "events[].text", "events[].seen", "events[].service", "events[].url",
 		"events[].probes[].instance", "events[].probes[].module", "events[].probes[].reason", "events[].reason", "events[].target",
 		"events[].summary", "events[].page", "events[].failure_reason")...)
 }
@@ -832,6 +836,7 @@ type MonitorChange struct {
 	Status    string
 	Previous  string
 	Reason    string
+	Facts     monitor.Facts
 	Locations []string
 	Names     []string
 	Groups    []string
@@ -861,11 +866,15 @@ func (b *Bridge) monitorEvents(s *scope) []Event {
 			continue
 		}
 		text := cleanLine(m.Reason)
+		facts := monitor.Facts{Seen: cleanLine(m.Facts.Seen), Expected: cleanLine(m.Facts.Expected)}
+		if words := monitor.Why(i18n.EN, m.Reason, facts); words != monitor.ReasonWords(i18n.EN, m.Reason) {
+			text += ": " + words
+		}
 		if len(m.Locations) > 0 {
 			text = strings.TrimSpace(text + " (" + cleanLine(strings.Join(m.Locations, ", ")) + ")")
 		}
 		e := Event{At: m.At, Kind: "monitor", Target: cleanLine(m.Monitor), TargetName: cleanLine(m.Name), Result: m.Status, Type: m.Previous,
-			Text: text, FailureReason: cleanLine(m.Reason), rank: rankMonitor, key: fmt.Sprintf("%s/%s/%06d", seqKey(m.Seq), m.Monitor, len(changes)-i)}
+			Text: text, FailureReason: cleanLine(m.Reason), Facts: facts, rank: rankMonitor, key: fmt.Sprintf("%s/%s/%06d", seqKey(m.Seq), m.Monitor, len(changes)-i)}
 		for _, l := range m.Locations {
 			e.Locations = append(e.Locations, cleanLine(l))
 		}

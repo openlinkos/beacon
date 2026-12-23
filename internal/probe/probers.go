@@ -146,6 +146,7 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 		if q := m.JSONQuery; r.Success && q != nil {
 			if err := q.check(body); err != nil {
 				r.Success, r.Reason, r.Detail = false, ReasonJSON, err.Error()
+				r.evidence(err)
 			}
 		}
 	}
