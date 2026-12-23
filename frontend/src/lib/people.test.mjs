@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { usernameOf } from './people.ts'
+import { bothNames, usernameOf } from './people.ts'
 
 const people = [
   { username: 'li.lei', display_name: 'Li Lei' }, { username: 'lilei2', display_name: 'li.lei' },
@@ -21,4 +21,11 @@ test('a name of several people, or of none', () => {
   assert.equal(usernameOf(people, 'Sam W'), '')
   assert.equal(usernameOf(people, 'nobody'), undefined)
   assert.equal(usernameOf(people, ''), undefined)
+})
+
+test('a person to choose has both names, once', () => {
+  assert.equal(bothNames({ username: 'li.lei', display_name: 'Li Lei' }), 'li.lei · Li Lei')
+  assert.equal(bothNames({ username: 'sam', display_name: 'sam' }), 'sam')
+  assert.equal(bothNames({ username: 'sam', display_name: '' }), 'sam')
+  assert.equal(bothNames({ username: 'sam' }), 'sam')
 })

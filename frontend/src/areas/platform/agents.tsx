@@ -9,6 +9,7 @@ import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
+import { bothNames } from '../../lib/people'
 import { href, Link, navigate } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { machineAccessText, scopesText } from '../../lib/words'
@@ -257,7 +258,7 @@ function NewAgent({ people, onClose, onMade, onDone }: { people?: Person[]; onCl
         {people && (
           <Field label={t('Owner')} htmlFor="agent-owner">
             <select id="agent-owner" value={form.owner} onChange={e => setForm({ ...form, owner: e.target.value })}>
-              {people.map(p => <option key={p.username} value={p.username}>{p.display_name || p.username}</option>)}
+              {people.map(p => <option key={p.username} value={p.username}>{bothNames(p)}</option>)}
             </select>
           </Field>
         )}

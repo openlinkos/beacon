@@ -33,6 +33,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - The accounts of an access rule stand apart as the machines do, a database's with its mark.
 - Self-healing, sessions and jobs are no longer cut off at the right in a narrower window: the columns that do not fit are left out.
 - A machine's page shows its new state as soon as **Run setup** is done.
+- A person is shown by their username everywhere, in access rules and in the form of a healing rule too. Lists to choose a person from show both names.
 
 #### Before you upgrade
 
