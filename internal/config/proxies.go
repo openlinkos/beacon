@@ -1,10 +1,11 @@
 package config
 
 import (
+	"io/fs"
 	"net"
 	"net/netip"
 	"os"
-	"path/filepath"
+	"path"
 	"slices"
 	"strings"
 )
@@ -33,7 +34,7 @@ var containerNetworks = func() []netip.Prefix {
 	var out []netip.Prefix
 	for _, l := range links {
 		addrs, err := l.Addrs()
-		if err != nil || !bridged("/sys/class/net", l.Name) {
+		if err != nil || !bridged(os.DirFS("/sys/class/net"), l.Name) {
 			continue
 		}
 		for _, a := range addrs {
@@ -56,9 +57,9 @@ func inContainer() bool {
 // bridged reports whether an interface is one end of a pair whose other end is on a bridge of the host, as
 // a container's is on a network of its own. The host's own card is its own link; an interface on the LAN
 // itself (macvlan, ipvlan) names its kind.
-func bridged(sys, name string) bool {
+func bridged(sys fs.FS, name string) bool {
 	read := func(file string) string {
-		b, err := os.ReadFile(filepath.Join(sys, name, file))
+		b, err := fs.ReadFile(sys, path.Join(name, file))
 		if err != nil {
 			return ""
 		}

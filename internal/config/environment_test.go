@@ -147,7 +147,7 @@ func TestBridgedInterfaces(t *testing.T) {
 		}
 	}
 	for name, want := range map[string]bool{"eth0": true, "eno1": false, "mac0": false, "wlan0": false, "br0": false, "gone": false} {
-		if got := bridged(sys, name); got != want {
+		if got := bridged(os.DirFS(sys), name); got != want {
 			t.Errorf("%s: %v, want %v", name, got, want)
 		}
 	}
