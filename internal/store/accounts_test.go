@@ -14,11 +14,13 @@ import (
 // code under test is the same.
 func TestMain(m *testing.M) {
 	PasswordParams = Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	guardReads()
 	os.Exit(m.Run())
 }
 
 func openTest(t *testing.T) (*Store, *time.Time) {
 	t.Helper()
+	noFailedReads(t)
 	var s *Store
 	var err error
 	if dsn := os.Getenv("BEACON_TEST_POSTGRES_DSN"); dsn != "" {

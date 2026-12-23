@@ -1,17 +1,12 @@
 package store
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestIncidentsAndMaintenance(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = s.Close() }()
+	s, _ := open(t)
 	if len(s.Incidents()) != 0 || len(s.MaintenanceWindows()) != 0 {
 		t.Fatal("an older database has neither")
 	}
@@ -54,11 +49,7 @@ func TestIncidentsAndMaintenance(t *testing.T) {
 // Each outage of an alert group is an incident: one kept under its group's ID alone, from before, stays
 // under it, and one still firing when the next outage of its group begins ended unseen before it.
 func TestIncidentEpisodes(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = s.Close() }()
+	s, _ := open(t)
 	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
 	forget := now.Add(-KeepStatus)
 	legacy := Incident{ID: "g", AlertName: "ServiceDown", Status: "firing", Services: []string{"a"}, Firing: []string{"a"}, StartsAt: now.Add(-time.Hour)}

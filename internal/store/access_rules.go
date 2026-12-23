@@ -1022,7 +1022,6 @@ func everyoneRule(now time.Time) AccessRule {
 
 // memberGroups lists the groups of people (user_groups.go) username belongs to.
 func memberGroups(tx kv.Tx, username string) []string {
-	// Collect the names first: PostgreSQL cannot read inside a range it is still walking.
 	var names, out []string
 	tx.Range(bucketUserGroups, kv.Range{}, func(k, _ []byte) bool {
 		names = append(names, string(k))
