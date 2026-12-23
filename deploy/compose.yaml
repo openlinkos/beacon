@@ -13,7 +13,7 @@ services:
   beacon:
     <<: *common
     container_name: beacon
-    image: ghcr.io/openlinkos/beacon:${BEACON_VERSION:-v0.3.0-rc.65}
+    image: ghcr.io/openlinkos/beacon:${BEACON_VERSION:-v0.3.0-rc.66}
     env_file: [{path: .env, required: false}] # any other BEACON_* setting
     environment:
       BEACON_PUBLIC_URL: ${BEACON_PUBLIC_URL:-http://localhost:17001}
