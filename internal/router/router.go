@@ -301,7 +301,8 @@ func (r *Router) Ingest(sender string, in []Postable) error {
 		// A resolution that says nothing (Beacon's monitors resolve by labels alone) keeps what the alert
 		// said when it fired, so that its recovery is told under the same title.
 		// While the rule engine says it too, its words stand: whoever changed its rule wrote them.
-		if (len(p.Annotations) > 0 || !resolving) && !(p.Own && len(a.annotations) > 0 && a.said[false].After(now)) {
+		theirs := p.Own && len(a.annotations) > 0 && a.said[false].After(now)
+		if !theirs && (len(p.Annotations) > 0 || !resolving) {
 			a.annotations, a.generatorURL = p.Annotations, p.GeneratorURL
 		}
 		a.labels, a.early = p.Labels, !r.leads
