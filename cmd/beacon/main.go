@@ -624,7 +624,11 @@ func serve(args []string, stderr io.Writer) int {
 		log.Error("cannot start", "err", err)
 		return 1
 	}
-	monitorService := &monitors.Service{Config: cdb, Eval: evaluator, Bridge: br, DefaultChannels: notifyChannels.Defaults}
+	monitorService := &monitors.Service{Config: cdb, Eval: evaluator, Bridge: br, DefaultChannels: notifyChannels.Defaults,
+		Address: func() string {
+			c, _ := mgr.Current()
+			return c.MachineURL()
+		}}
 	apiSrv := &api.Server{
 		Bridge:          br,
 		SSH:             gate,
@@ -1183,7 +1187,35 @@ func enroll(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintln(stdout, out.Secret)
 	fmt.Fprintf(stderr, "enrolled %s (%s, expires %s); the token above is not shown again\n",
 		out.Token.Name, strings.Join(out.Token.Scopes, ","), out.Token.Expires.Local().Format(time.DateOnly))
+	if pos[0] == "probe" {
+		sayProbeCommand(c, out.Secret, stdout, stderr)
+	}
 	return 0
+}
+
+// sayProbeCommand says on stderr how the location's probe is started with Docker: with the token when a
+// person reads it with the command, and not when the token goes to a file.
+func sayProbeCommand(c *ctl.Client, token string, stdout, stderr io.Writer) {
+	u, err := c.MachineURL(context.Background())
+	if err != nil {
+		return // an older service: the token is all it says
+	}
+	if f, ok := stdout.(*os.File); !ok {
+		token = "TOKEN"
+	} else if st, err := f.Stat(); err != nil || st.Mode()&os.ModeCharDevice == 0 {
+		token = "TOKEN"
+	}
+	fmt.Fprintf(stderr, "Run this on the location's machine:\n\n%s\n\n", bridge.ProbeCommand(u, token))
+	if p, err := url.Parse(u); u == "" {
+		fmt.Fprintf(stderr, "(public_url is not set: put Beacon's own address in place of %s)\n", bridge.AddressUnknown)
+	} else if err == nil && loopback(p.Hostname()) {
+		fmt.Fprintf(stderr, "(another machine cannot reach %s: set BEACON_PUBLIC_URL to an address it can)\n", u)
+	}
+}
+
+func loopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || strings.HasSuffix(host, ".localhost") || ip != nil && ip.IsLoopback()
 }
 
 func dial(stderr io.Writer) (*ctl.Client, bool) {
@@ -1354,7 +1386,11 @@ func drill(args []string, stdout, stderr io.Writer) int {
 func healthcheck(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	u := fs.String("url", "http://127.0.0.1:17001/livez", "address to check")
+	own := "http://127.0.0.1:17001/livez"
+	if os.Getenv("BEACON_PROBE_GATEWAY") != "" { // the image runs beacon-probe in this container
+		own = "http://127.0.0.1:17009/healthz"
+	}
+	u := fs.String("url", own, "address to check")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}

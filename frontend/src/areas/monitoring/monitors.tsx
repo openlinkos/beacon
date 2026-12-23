@@ -19,7 +19,7 @@ import { Health, ResponseTimes } from './monitor-figures'
 import type { Stats } from './monitor-figures'
 import { MonitorForm } from './monitor-form'
 import {
-  beatStatus, byState, Chips, locationName, monitorTypes, ms, percent, reasonText, regionWords, Screenshots, serviceSummary, severityWords, StatusPill,
+  beatStatus, byState, Chips, locationName, monitorTypes, ms, ownAddress, percent, reasonText, regionWords, Screenshots, serviceSummary, severityWords, StatusPill,
   statuses, statusIcons, statusTone, statusWord, Tags, typeMarks, typeWords, useLocations,
 } from './shared'
 import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, Screenshot, Status, TagView } from './shared'
@@ -475,8 +475,8 @@ function MonitorPage({ id, colours, names, members, onClose, onChanged, children
           confirmLabel: t('Make new token'),
           danger: false,
           run: async () => {
-            const out = await api.post<{ push_path: string }>(path + '/push-token')
-            setPush(out.push_path)
+            const out = await api.post<{ push_url?: string; push_path: string }>(path + '/push-token')
+            setPush(out.push_url ?? ownAddress() + out.push_path)
             await d.reload()
           },
         }),
@@ -583,11 +583,11 @@ function MonitorPage({ id, colours, names, members, onClose, onChanged, children
                 ? (
                   <>
                     <Mono copy={s => void copyText(s, t('Copied'), true)}>{push}</Mono>
-                    <p className="muted-text">{t('Shown once. The job calls it with GET or POST on port 17006.')}</p>
+                    <p className="muted-text">{t('Shown once. The job calls it with GET or POST.')}</p>
                     <p className="muted-text">{t('Add ?status=down&msg=… to report a failure, and &ping=… for how long the job took in milliseconds.')}</p>
                   </>
                 )
-                : <p className="muted-text">{m.has_push_token ? t('The job calls /api/v1/push/<token> on port 17006. Make a new token if it is lost.') : t('No push token. Make one from the actions menu.')}</p>}
+                : <p className="muted-text">{m.has_push_token ? t('The job calls {address}. Make a new token if it is lost.', { address: (m.push_url ?? ownAddress() + m.push_path).replace('{token}', '<token>') }) : t('No push token. Make one from the actions menu.')}</p>}
             </Card>
           )}
           {m.type !== 'push' && m.location_results.length > 0 && (

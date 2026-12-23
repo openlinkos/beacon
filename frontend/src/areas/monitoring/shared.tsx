@@ -9,6 +9,19 @@ import { Mark, Tag } from '../../ui'
 import type { BeatStatus, Tone } from '../../ui'
 import type { MachineBinding } from './machine-binding'
 
+// ownAddress is the address Beacon says machines use, or else the one this page came from.
+export const ownAddress = (said?: string) => said || window.location.origin
+
+// onlyHere is whether an address names the machine it is used on, so that no other reaches Beacon by it.
+export function onlyHere(address: string): boolean {
+  try {
+    const host = new URL(address).hostname
+    return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || host.startsWith('127.')
+  } catch {
+    return false
+  }
+}
+
 export type MonitorType = 'http' | 'browser' | 'tcp' | 'ping' | 'tailscale' | 'dns' | 'push' | 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt'
   | 'rabbitmq' | 'kafka' | 'smtp' | 'grpc' | 'docker' | 'snmp' | 'radius' | 'game' | 'registry' | 'git' | 'rdap' | 'group'
 
@@ -228,7 +241,7 @@ type MonitorState = {
   beats?: Beat[]
 }
 
-export type MonitorItem = Monitor & { state: MonitorState; push_path?: string; has_push_token?: boolean }
+export type MonitorItem = Monitor & { state: MonitorState; push_url?: string; push_path?: string; has_push_token?: boolean }
 
 export type Maintenance = {
   id: string

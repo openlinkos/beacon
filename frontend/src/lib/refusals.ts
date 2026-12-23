@@ -453,6 +453,7 @@ const texts: [string, string][] = [
   ['{name} is not allowed; use upper, lower, trim, default, eq, ne, and, or, not or len', msg('{name} is not allowed in a template.')],
   // settings
   ['public_url {value} is not an http(s) URL', msg('The public address is a web address, such as https://beacon.example.com.')],
+  ['gateway.public_url {value} is not an http(s) URL', msg('The public address is a web address, such as https://beacon.example.com.')],
   ['trusted_proxies: {value} is not an address or a CIDR range', msg('{value} is not an address or a range.')],
   ['branding.title must be one line of at most 80 characters', msg('The name is one line of at most 80 characters.')],
   ['{value} is not a duration such as 10m or 4h', msg('{value} is not a duration, such as 10m or 4h.')],
