@@ -27,6 +27,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - Figures on a chart's axes are readable on high-resolution screens.
 - Started without its key file, Beacon says that `master.key` is missing and no longer writes a new one over data that has one.
 - A probe location that is stopped or restarted no longer reports the checks it breaks off as failures.
+- `beacon user reset` says that the link also removes the person's SSH keys, passkeys and security keys.
 
 #### Before you upgrade
 
