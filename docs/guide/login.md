@@ -16,8 +16,6 @@ What is done on a machine is recorded, and can be [replayed](sessions.md) later.
 
 ## With your own ssh {#own-client}
 
-Before the first use, an owner fills in **Public address** under **Bastion › SSH access**, for example `beacon.example.com:17002`.
-
 1. Click your picture at the top right, open **Personal settings › My account**, press **Add SSH key**, and paste the content of `~/.ssh/id_ed25519.pub`.
 
 2. On the machine's page, under **Setup**, copy the **SSH config** into `~/.ssh/config` on your computer.

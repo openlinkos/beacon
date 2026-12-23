@@ -10,7 +10,9 @@ Run these in the folder with `compose.yaml`.
    docker compose cp beacon:/var/lib/beacon/master.key .
    ```
 
+   ::: warning
    Keep `master.key` somewhere else, never beside the backups. Without it a backup cannot be opened.
+   :::
 
 2. Back up:
 
@@ -30,21 +32,17 @@ A backup holds the accounts, settings, monitors, machines, vault and recordings.
 
 1. In a new folder, put `compose.yaml`, `.env`, `master.key` and the backup, renamed `beacon.tgz`.
 
-   On the server it came from, delete the present data first:
+2. Restore and start. This replaces any data Beacon has on the server:
 
    ```bash
-   docker compose down && docker volume rm beacon_beacon-data
-   ```
-
-2. Restore and start:
-
-   ```bash
-   docker compose up --no-start
+   docker compose up --no-start && docker compose stop beacon
    docker run --rm --volumes-from beacon -v "$PWD":/backup alpine sh -c '
-     cd /var/lib/beacon && tar -xzf /backup/beacon.tgz &&
-     cp /backup/master.key . && chown -R 65532:65532 .'
+     cd /var/lib/beacon && test -s /backup/master.key && tar -tzf /backup/beacon.tgz >/dev/null &&
+     rm -rf ./* && tar -xzf /backup/beacon.tgz && cp /backup/master.key . && chown -R 65532:65532 .'
    docker compose up -d
    ```
+
+If Beacon does not start and its log says `master key is invalid`, `master.key` does not belong to this backup. Put the right file there and run step 2 again.
 
 ## Check it {#check}
 

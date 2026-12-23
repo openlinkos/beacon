@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-00000000
+sourceHash: sha256-741af2a9
 ---
 
 # 登录
@@ -19,8 +19,6 @@ sourceHash: sha256-00000000
 在机器上做的事都会录下来，之后可以[回放](sessions.md)。
 
 ## 用本机的 ssh {#own-client}
-
-第一次使用前，由所有者在**堡垒机 › SSH 访问**填写**公开地址**，例如 `beacon.example.com:17002`。
 
 1. 点右上角的头像，打开**个人设置 › 我的账号**，点**添加 SSH 公钥**，粘贴 `~/.ssh/id_ed25519.pub` 的内容。
 

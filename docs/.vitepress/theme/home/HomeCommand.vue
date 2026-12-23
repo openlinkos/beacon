@@ -4,7 +4,8 @@ import { computed, ref } from 'vue';
 import { useWords } from './words';
 
 const props = defineProps<{ text: string }>();
-const lines = computed(() => props.text.split('\n'));
+// An address too long for a phone breaks after a slash.
+const lines = computed(() => props.text.split('\n').map((line) => line.split(/(?<=\w\/)(?=\w)/)));
 const t = useWords();
 const copied = ref(false);
 
@@ -23,7 +24,7 @@ const copy = async (): Promise<void> => {
 
 <template>
   <div class="command">
-    <code><span v-for="line in lines" :key="line">{{ line }}</span></code>
+    <code><span v-for="(line, i) in lines" :key="i"><template v-for="(part, j) in line" :key="j"><wbr v-if="j" />{{ part }}</template></span></code>
     <button type="button" @click="copy"><span aria-live="polite">{{ copied ? t.copied : t.copy }}</span></button>
   </div>
 </template>

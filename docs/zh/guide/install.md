@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-00000000
+sourceHash: sha256-d362a246
 ---
 
 # 安装

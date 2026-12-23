@@ -1,7 +1,8 @@
 // The pictures of the guide. Each has its page of the console (path), what is done on it first (steps, with the Page of
 // browser.mjs) and the part to cut: a selector, [selector, words], or several, whose common frame is taken; pad is a
 // margin around it (or top, right, bottom, left), mark the one thing the step names. as is who looks (owner or
-// friend), fresh a Beacon just installed, changes a step that alters the world, whose picture comes last; width and height are the window's. Words that differ are { zh, en }.
+// friend), fresh a Beacon just installed, changes one whose steps alter what the others show,
+// which comes after them; width and height are the window's. Words that differ are { zh, en }.
 import { readFileSync } from 'node:fs'
 import { extension } from './extension.mjs'
 import { password, people, words } from './world/seed.mjs'
@@ -75,7 +76,7 @@ export const shots = [
   { name: 'monitor-page', path: '/monitors/shop', cut: ['.object-head', object + ' .card'], pad: [8, 24, 12, 24] },
   { name: 'channel-add', fresh: true, path: '/notifications', height: 1000, cut: dialog, async steps(p) { // the first: both ticks are there
     await p.click('button', { zh: '添加渠道', en: 'Add channel' })
-    await p.set('#channel-type', { zh: 'feishu', en: 'slack' })
+    await p.set('#channel-type', { zh: 'feishu', en: 'discord' })
     await p.type('#channel-name', { zh: '运维群', en: 'Ops' })
     await p.type(dialog + ' [id*=webhook]', 'https://hooks.example.com/made-up')
     await p.click(dialog + ' button', { zh: '发送测试', en: 'Send a test' })
@@ -108,7 +109,7 @@ export const shots = [
     for (let i = 0; i < 60 && (await p.api('/monitors/search')).state.status !== 'up'; i++) await sleep(2000)
     await open('/locations')
   } },
-  { name: 'probe-add', path: '/locations', height: 1000, cut: dialog, async steps(p) {
+  { name: 'probe-add', path: '/locations', changes: true, height: 1000, cut: dialog, async steps(p) {
     await p.click('button', { zh: '添加节点', en: 'Add location' })
     await p.type('#loc-id', 'singapore')
     await p.type('#loc-name', w('singapore'))
@@ -118,7 +119,7 @@ export const shots = [
   } },
 
   // ---- the bastion
-  { name: 'terminal', path: '/machines/web-1', height: 620, cut: 'main', focus: true, async steps(p) {
+  { name: 'terminal', path: '/machines/web-1', changes: true, height: 620, cut: 'main', focus: true, async steps(p) {
     await connect(p)
     for (const c of ['cd /srv/shop', 'docker compose ps', 'df -h']) { await p.write(c); await p.key('Enter'); await sleep(1200) }
   } },
