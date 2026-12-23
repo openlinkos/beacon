@@ -110,9 +110,9 @@ export function SelfHealingPage() {
   const target = (r: Row) => (r.kind === 'job' ? r.fare?.target || t('The job is gone') : r.kind === 'github' ? (r.repository ?? '') + ' · ' + (r.workflow ?? '') : r.url ?? '')
   const state = (r: Row) => (!isOn(r) ? t('Off') : r.fare?.problem ? t('Cannot run') : !r.fare?.failing ? t('On') : r.fare.failing.runs > 1 ? t('Runs keep failing') : t('Last run failed'))
   const columns: Column<Row>[] = [
-    { key: 'name', header: t('Name'), primary: true, width: '20%', value: r => r.name, render: r => <strong>{r.name}</strong> },
+    { key: 'name', header: t('Name'), primary: true, width: '18%', value: r => r.name, render: r => <strong>{r.name}</strong> },
     {
-      key: 'alerts', header: t('Matching alerts'), sortable: false, value: r => (r.severities ?? []).join(' ') + ' ' + (r.service ?? '') + ' ' + servicesText(r.service, services, t(', ')),
+      key: 'alerts', header: t('Matching alerts'), sortable: false, className: 'healing-cell', value: r => (r.severities ?? []).join(' ') + ' ' + (r.service ?? '') + ' ' + servicesText(r.service, services, t(', ')),
       render: r => (
         <span className="tag-list">
           {(r.severities ?? ['critical']).map(s => <Tag key={s} name={t(severityLabel[s] ?? s)} />)}
@@ -123,14 +123,14 @@ export function SelfHealingPage() {
       ),
     },
     {
-      key: 'does', header: t('What it does'), width: '28%', value: r => t(kinds[r.kind].label) + ' ' + target(r),
+      key: 'does', header: t('What it does'), width: '23%', className: 'healing-cell', value: r => t(kinds[r.kind].label) + ' ' + target(r),
       render: r => (
-        <RowName mark={<Mark icon={kinds[r.kind].icon} size="sm" quiet />} name={target(r)}
+        <RowName mark={<Mark icon={kinds[r.kind].icon} size="sm" quiet />} name={<span title={target(r)}>{target(r)}</span>}
           sub={r.kind === 'job' ? t(kinds.job.label) + ' · ' + (r.machines === 'alert' ? t('The alert’s machine') : t('The job’s machines')) : t(kinds[r.kind].label)} />
       ),
     },
     {
-      key: 'last', header: t('Last run'), width: '190px', value: r => r.fare?.runs[0]?.at ?? '',
+      key: 'last', header: t('Last run'), className: 'healing-cell', value: r => r.fare?.runs[0]?.at ?? '',
       render: r => {
         const last = r.fare?.runs[0]
         return last
@@ -139,7 +139,7 @@ export function SelfHealingPage() {
       },
     },
     {
-      key: 'state', header: t('Status'), width: '140px', keep: true, value: state,
+      key: 'state', header: t('Status'), keep: true, value: state,
       render: r => <span className={'pill-status ' + (!isOn(r) ? 'neutral' : r.fare?.problem || r.fare?.failing ? 'danger' : 'success')}>{state(r)}</span>,
     },
     {
@@ -365,7 +365,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
         )}
         {kind === 'job' && <>
           <Field label={t('Job')} htmlFor="rule-job" error={fe.job}
-            help={jobs?.length === 0 && !others ? <Link href={href('/job-schedules')}>{t('Add job')}</Link> : others ? t('Changing the rule takes one of your own jobs.') : t('Runs as {person}', { person: me.display_name || me.name })}>
+            help={jobs?.length === 0 && !others ? <Link href={href('/job-schedules')}>{t('Add job')}</Link> : others ? t('Changing the rule takes one of your own jobs.') : t('Runs as {person}', { person: me.username || me.name })}>
             <select id="rule-job" required value={form.job ?? ''} onChange={e => set({ job: e.target.value })}>
               <option value="">{jobs?.length === 0 && !others ? t('No saved jobs') : t('Choose…')}</option>
               {others && <option value={rule.job}>{fare?.target ? fare.target + ' · ' + (fare.saved_by ?? '') : t('The job is gone')}</option>}

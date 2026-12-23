@@ -190,7 +190,8 @@ button.vault-folder-caret:hover { color: var(--ink); }
 .pw-symbol { color: var(--danger); }
 
 /* ---- reports: their numbers in one strip, the chosen one's list under it */
-.counts.vault-reports { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.counts.vault-reports { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.vault-reports > .count { min-width: 0; }
 .count-text > strong[data-off] { font-size: 13.5px; font-weight: 400; letter-spacing: 0; line-height: 30px; }
 @container sheet (max-width: 1000px) { .counts.vault-reports { grid-template-columns: repeat(4, minmax(0, 1fr)); } .vault-reports > :last-child { grid-column: span 2; } }
 @container sheet (max-width: 560px) { .counts.vault-reports { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

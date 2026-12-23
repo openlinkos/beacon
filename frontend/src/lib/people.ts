@@ -1,6 +1,10 @@
-// A person typed or chosen in a field: by their username, or by the name they are shown by.
+// A person stands by their username wherever something is said of them, as in every record. Only the pages of people
+// and user groups, and what a person is chosen from, have their display name too.
 
 type Named = { username: string; display_name?: string }
+
+// bothNames is a person in a list to choose from.
+export const bothNames = (p: Named) => p.username + (p.display_name && p.display_name !== p.username ? ' · ' + p.display_name : '')
 
 // usernameOf is the username of whoever typed names: the username first, else the display name of one person.
 // Several may have the same display name, and then nobody is meant: '' for them, undefined for a name nobody has.

@@ -25,6 +25,7 @@ import {
   statuses, statusIcons, statusTone, statusWord, Tags, typeMarks, typeWords, useCheckedToast, useLocations,
 } from './shared'
 import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, Screenshot, Status, TagView } from './shared'
+import { uptimeTone } from './uptime'
 
 type Detail = MonitorItem & {
   stats: Stats
@@ -176,7 +177,7 @@ export function MonitorsPage({ selected, form, query }: {
     },
     {
       key: 'uptime', header: t('Uptime'), sortable: false, align: 'end', keep: true, className: 'mon-figure',
-      render: ({ m }) => <span className="mon-uptime" data-status={m.state.status}>{percent(format, m.state.uptime_24h)}</span>,
+      render: ({ m }) => <span className="mon-uptime" data-tone={uptimeTone(m.state.uptime_24h)}>{percent(format, m.state.uptime_24h)}</span>,
     },
   ]
 

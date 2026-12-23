@@ -27,6 +27,12 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - Figures on a chart's axes are readable on high-resolution screens.
 - Started without its key file, Beacon says that `master.key` is missing and no longer writes a new one over data that has one.
 - `beacon storage migrate` moves everything to PostgreSQL. The vault, databases, notification channels, command records, file transfers and more stayed behind in `beacon.db`.
+- A probe location that is stopped or restarted no longer reports the checks it breaks off as failures.
+- A machine's page shows its new state as soon as **Run setup** is done.
+- An uptime of 100% is no longer red while the monitor is degraded.
+- Lists of self-healing rules, sessions and jobs are no longer cut off in a narrow window, and a monitor's figures stand on one line.
+- People are shown by username everywhere. An access rule shows each account by itself.
+- `beacon user reset` says that it also removes the person's SSH keys and passkeys.
 
 #### Before you upgrade
 

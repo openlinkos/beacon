@@ -10,6 +10,7 @@ import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
+import { bothNames } from '../../lib/people'
 import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Few, Field, Menu, Mono, PageHeader, Tag, toast, useConfirm, Who } from '../../ui'
@@ -183,7 +184,7 @@ function ClaimDialog({ token, people, onClose, onDone }: { token: Token; people:
         <Field label={t('Owner')} htmlFor="claim-owner">
           <select id="claim-owner" value={owner} onChange={e => setOwner(e.target.value)} required>
             <option value="">{t('Choose a person')}</option>
-            {people.map(p => <option key={p.username} value={p.username}>{p.display_name || p.username}</option>)}
+            {people.map(p => <option key={p.username} value={p.username}>{bothNames(p)}</option>)}
           </select>
         </Field>
         <Field label={t('Agent name')} htmlFor="claim-agent">
