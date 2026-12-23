@@ -2,7 +2,7 @@
 # What someone new to Beacon does, on a disposable runner with Docker: compose.yaml alone in an empty directory,
 # up, the setup link, the first account, a monitor that goes down and comes back, a job that reports in, a second
 # probe location, a machine whose session is recorded, and the containers made anew over the same volumes.
-# smoke-image.sh has built the image it runs. Nothing here needs root.
+# smoke-image.sh has built the image it runs.
 set -euo pipefail
 
 deploy=$(cd "$(dirname "$0")" && pwd)
@@ -127,7 +127,10 @@ wait_for 'The probe container is healthy' 90 probe_healthy
 
 # 6. A machine that trusts Beacon's certificates, a command on it, and its recording.
 host=$(docker network inspect beacon_default --format '{{(index .IPAM.Config 0).Gateway}}')
-sshd=$(PATH="$PATH:/usr/sbin" command -v sshd)
+if [[ ! -x /usr/sbin/sshd ]]; then
+  sudo apt-get -qq update
+  sudo apt-get -y -qq install openssh-server >/dev/null
+fi
 ssh-keygen -q -t ed25519 -N '' -f "$work/host_key"
 docker compose exec -T beacon beacon machine ca > "$work/ca.pub"
 cat > "$work/sshd.conf" <<CONFIG
@@ -140,7 +143,7 @@ AuthenticationMethods publickey
 PasswordAuthentication no
 UsePAM no
 CONFIG
-"$sshd" -f "$work/sshd.conf" -E "$work/sshd.log"
+/usr/sbin/sshd -f "$work/sshd.conf" -E "$work/sshd.log"
 docker compose exec -T beacon beacon machine add target "$host:22300" -user "$(id -un)" >/dev/null
 docker compose exec -T beacon beacon access add -name 'First person' -subjects user:first-person -machines target >/dev/null
 session=$(api POST /machines/target/run --data '{"command": "echo recorded-by-beacon"}' |
