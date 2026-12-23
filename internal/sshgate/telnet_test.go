@@ -865,6 +865,8 @@ func TestTelnetAnswerIsACheck(t *testing.T) {
 		if got := connectivity(t, e)[c.name]; got == nil || got.Status != c.want {
 			t.Errorf("%s: %+v, want %s", c.name, got, c.want)
 		}
+		close(tb.events) // the person leaves, and the recording's file is closed before the test's folder goes
+		_, _ = tb.ended(t)
 	}
 }
 
