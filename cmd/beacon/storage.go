@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -142,22 +143,12 @@ func storageCmd(args []string, stdout, stderr io.Writer) int {
 	} else {
 		say("integrity: ok")
 	}
-	var names []string
-	counts := map[string]int{}
-	_ = db.View(func(tx kv.Tx) error {
-		for _, b := range store.Buckets {
-			if n := tx.Count(b); n > 0 {
-				names = append(names, string(b))
-				counts[string(b)] = n
-			}
-		}
-		return nil
-	})
-	parts := make([]string, 0, len(names))
-	for _, n := range names {
-		parts = append(parts, fmt.Sprintf("%s %d", n, counts[n]))
+	if parts, _, err := bucketCounts(db); err != nil {
+		say("buckets: could not read: %v", err)
+		failed = true
+	} else {
+		say("buckets: %s", strings.Join(parts, ", "))
 	}
-	say("buckets: %s", strings.Join(parts, ", "))
 	entries, total, err := st.AuditQuery(store.AuditFilter{Limit: 1})
 	if err != nil {
 		say("audit: could not read: %v", err)
@@ -222,13 +213,11 @@ func storageMigrate(args []string, stdout, stderr io.Writer) int {
 	}
 	defer func() { _ = st.Close() }()
 	db := st.Storage()
-	var buckets int
-	_ = db.View(func(tx kv.Tx) error {
-		for _, b := range store.Buckets {
-			buckets += tx.Count(b)
-		}
-		return nil
-	})
+	_, buckets, err := bucketCounts(db)
+	if err != nil {
+		fmt.Fprintf(stderr, "the database is in place, but counting what it holds failed: %v\n", err)
+		return 1
+	}
 	entries, _, err := st.AuditQuery(store.AuditFilter{Limit: 1})
 	if err != nil {
 		fmt.Fprintf(stderr, "the database is in place, but reading its audit log failed: %v\n", err)
@@ -242,6 +231,24 @@ func storageMigrate(args []string, stdout, stderr io.Writer) int {
 		src.Path, db.Where(), buckets, what)
 	fmt.Fprintln(stdout, "the SQLite file is kept as it is; start beacon serve with -storage postgres -postgres-dsn-file FILE")
 	return 0
+}
+
+// bucketCounts is how many entries each bucket of the database holds, as "NAME COUNT", and all of them.
+func bucketCounts(db kv.SQL) (parts []string, total int, err error) {
+	names, err := db.Buckets(context.Background())
+	if err != nil {
+		return nil, 0, err
+	}
+	err = db.View(func(tx kv.Tx) error {
+		for _, name := range names {
+			if n := tx.Count([]byte(name)); n > 0 {
+				parts = append(parts, fmt.Sprintf("%s %d", name, n))
+				total += n
+			}
+		}
+		return nil
+	})
+	return parts, total, err
 }
 
 func shortHash(h string) string {

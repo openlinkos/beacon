@@ -39,19 +39,6 @@ cleanup() {
   docker compose down -v >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
-passed() { printf '%4ds  %s\n' "$((SECONDS - start))" "$*"; }
-wait_for() {
-  local description=$1 deadline=$((SECONDS + $2))
-  shift 2
-  until "$@"; do
-    if ((SECONDS >= deadline)); then
-      printf 'Timed out: %s\n' "$description" >&2
-      return 1
-    fi
-    sleep 2
-  done
-  passed "$description"
-}
 
 # 1. One file, one command. The image is this checkout's, so only the others are pulled.
 docker compose up -d --wait --wait-timeout 120
@@ -137,26 +124,7 @@ probe_healthy() { test "$(docker inspect -f '{{.State.Health.Status}}' beacon-pr
 wait_for 'The probe container is healthy' 90 probe_healthy
 
 # 6. A machine that trusts Beacon's certificates, a command on it, and its recording.
-host=$(docker network inspect beacon_default --format '{{(index .IPAM.Config 0).Gateway}}')
-if [[ ! -x /usr/sbin/sshd ]]; then
-  sudo apt-get -qq update
-  sudo apt-get -y -qq install openssh-server >/dev/null
-fi
-ssh-keygen -q -t ed25519 -N '' -f "$work/host_key"
-docker compose exec -T beacon beacon machine ca > "$work/ca.pub"
-cat > "$work/sshd.conf" <<CONFIG
-ListenAddress $host
-Port 22300
-HostKey $work/host_key
-PidFile $work/sshd.pid
-TrustedUserCAKeys $work/ca.pub
-AuthenticationMethods publickey
-PasswordAuthentication no
-UsePAM no
-CONFIG
-/usr/sbin/sshd -f "$work/sshd.conf" -E "$work/sshd.log"
-docker compose exec -T beacon beacon machine add target "$host:22300" -user "$(id -un)" >/dev/null
-docker compose exec -T beacon beacon access add -name 'First person' -subjects user:first-person -machines target >/dev/null
+smoke_machine
 session=$(api POST /machines/target/run --data '{"command": "echo recorded-by-beacon"}' |
   jq -er 'select(.exit_code == 0 and .stdout == "recorded-by-beacon\n") | .session')
 api GET "/sessions/$session/recording" > "$work/recording"

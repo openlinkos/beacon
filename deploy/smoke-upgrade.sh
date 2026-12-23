@@ -20,7 +20,6 @@ status_host=beacon-smoke.internal
 metrics_host=beacon-metrics.internal
 status_url=https://$status_host
 start=$SECONDS
-passed() { printf '%4ds  %s\n' "$((SECONDS - start))" "$*"; }
 cleanup() {
   local result=$?
   if ((result != 0)); then
@@ -72,18 +71,6 @@ alerts() { # alerts STATE: the resource's alerts in it, each with the time it be
   api "$status_url/api/v1/alerts?state=$1" |
     jq -c '[.alerts[] | select(.labels.alertname == "ResourceExpiring") | [.id, .episode, .starts_at, .severity]]'
 }
-wait_for() {
-  local description=$1 deadline=$((SECONDS + $2))
-  shift 2
-  until "$@"; do
-    if ((SECONDS >= deadline)); then
-      printf 'Timed out: %s\n' "$description" >&2
-      return 1
-    fi
-    sleep 3
-  done
-  passed "$description"
-}
 fires() { test "$(alerts firing | jq length)" = 1; }
 wait_for 'vmalert warns of the domain' 240 fires
 checked_since() { # checked_since TIME: the probe's result for the monitor beacon is newer
@@ -127,13 +114,27 @@ intact 'new image, old files'
 same_alert 'new image, old files' 90
 reports 'new image, old files'
 
-# 3. compose.yaml in place of the old files. The names of the project, its services and its volumes are the same.
-mkdir "$work/old-files"
-sudo mv .env compose.yaml Caddyfile rules metrics secrets catalog monitors "$work/old-files/"
-sudo install -m 0644 "$deploy/compose.yaml" compose.yaml
-printf 'BEACON_PUBLIC_URL=%s\nCOMPOSE_PROFILES=https\nCADDY_SITES=%s\n' "$status_url" "$status_url, https://$metrics_host" |
-  sudo tee .env >/dev/null
-docker compose up -d --wait --wait-timeout 180 --remove-orphans
+# 3. compose.yaml in place of the old files, as the page says it, in this directory, with this checkout's file and
+#    these names. The names of the project, its services and its volumes are the same.
+on_page reference/deployment.md > "$work/aside" <<'PAGE'
+cd /opt/beacon
+mkdir old && mv .env compose.yaml Caddyfile install.sh rules metrics secrets catalog monitors old/
+curl -fsSLO https://beacon.openlinkos.com/compose.yaml
+PAGE
+sed -i -e "s#^cd .*#cd '$PWD'#" -e "s#^curl .*#install -m 0644 '$deploy/compose.yaml' compose.yaml#" "$work/aside"
+sudo bash -e "$work/aside"
+on_page reference/deployment.md <<'PAGE' |
+BEACON_PUBLIC_URL=https://status.example.com
+COMPOSE_PROFILES=https
+CADDY_SITES=https://status.example.com, https://metrics.example.com
+PAGE
+  sed -e "s/status\.example\.com/$status_host/g" -e "s/metrics\.example\.com/$metrics_host/g" | sudo tee .env >/dev/null
+on_page reference/deployment.md > "$work/move" <<'PAGE'
+docker compose up -d --remove-orphans
+docker network rm beacon
+PAGE
+bash -e "$work/move"
+wait_for 'It answers from compose.yaml' 120 curl -fsS -o /dev/null "$status_url/healthz"
 if docker container inspect beacon-vmalert >/dev/null 2>&1; then
   echo 'vmalert is still there.' >&2
   exit 1
