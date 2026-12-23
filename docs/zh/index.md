@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-247fd5cb
+sourceHash: sha256-4abc9718
 layout: home
 title: 烽火 Beacon：自托管的监控、堡垒机、密码库
 titleTemplate: false
@@ -98,12 +98,11 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 
 ## 不审批，只录像 {#agents}
 
-拦不住一条错命令，但每一步都看得见，<br>一个开关全部停下。[接入 Agent](/zh/guide/agents)
+拦不住一条错命令，但每一步都看得见，<br>随时可以断开。[接入 Agent](/zh/guide/agents)
 
 <template #side>
 
 <HomeConnect />
-<HomeShot name="pause" inset own alt="SSH 访问已开启，旁边是“暂停全部 SSH 访问”按钮" />
 
 </template>
 

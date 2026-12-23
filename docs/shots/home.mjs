@@ -30,6 +30,4 @@ export const home = [
     }
     await open(`${page}${from}&to=${to}`)
   } },
-  // The switch.
-  { home: true, name: 'pause', path: '/ssh-access', cut: ['.page-heading-copy', '.page-heading .page-actions'] },
 ]

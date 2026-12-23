@@ -12,7 +12,7 @@ Databases, scheduled jobs and expiring certificates can be watched too: see [Mon
 
 ## 2. Get alerts on your phone {#channel}
 
-Open **Monitoring › Notification channels**, press **Add channel** and choose an app you have on your phone, such as Slack, Telegram or Bark. Tick **Default for new monitors** and **Add to every monitor**, then press **Send a test**. When your phone has it, press **Add channel**.
+Open **Monitoring › Notification channels**, press **Add channel** and choose an app you have on your phone, such as Discord, Slack or Telegram. Tick **Default for new monitors** and **Add to every monitor**, then press **Send a test**. When your phone has it, press **Add channel**.
 
 ![The Add channel dialog after a test was sent](/media/guide/channel-add-en.webp)
 

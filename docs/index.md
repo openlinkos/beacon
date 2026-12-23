@@ -97,12 +97,11 @@ Commands keep their output. Uploaded files show what changed.
 
 ## No approvals. Everything on film. {#agents}
 
-It won't stop a wrong command. But every step can be seen, and one switch stops them all. [Connect an agent](/guide/agents)
+It won't stop a wrong command. But you can see every step, and end the session at any time. [Connect an agent](/guide/agents)
 
 <template #side>
 
 <HomeConnect />
-<HomeShot name="pause" inset own alt="SSH access is on, with the button Pause all SSH access" />
 
 </template>
 

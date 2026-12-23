@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-00000000
+sourceHash: sha256-d5327cb7
 ---
 
 # 授权规则

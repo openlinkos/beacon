@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-00000000
+sourceHash: sha256-842546b2
 ---
 
 # 备份
@@ -14,7 +14,9 @@ sourceHash: sha256-00000000
    docker compose cp beacon:/var/lib/beacon/master.key .
    ```
 
+   ::: warning
    把 `master.key` 保存到别处，不要和备份放在一起。没有它，备份打不开。
+   :::
 
 2. 备份：
 
@@ -34,21 +36,17 @@ sourceHash: sha256-00000000
 
 1. 新建目录，放入 `compose.yaml`、`.env`、`master.key` 和备份，把备份改名为 `beacon.tgz`。
 
-   在原来的服务器上恢复时，先删除现有的数据：
+2. 恢复并启动。服务器上现有的 Beacon 数据会被替换：
 
    ```bash
-   docker compose down && docker volume rm beacon_beacon-data
-   ```
-
-2. 恢复并启动：
-
-   ```bash
-   docker compose up --no-start
+   docker compose up --no-start && docker compose stop beacon
    docker run --rm --volumes-from beacon -v "$PWD":/backup alpine sh -c '
-     cd /var/lib/beacon && tar -xzf /backup/beacon.tgz &&
-     cp /backup/master.key . && chown -R 65532:65532 .'
+     cd /var/lib/beacon && test -s /backup/master.key && tar -tzf /backup/beacon.tgz >/dev/null &&
+     rm -rf ./* && tar -xzf /backup/beacon.tgz && cp /backup/master.key . && chown -R 65532:65532 .'
    docker compose up -d
    ```
+
+启动不了，日志里有 `master key is invalid` 时，`master.key` 和这份备份不是一套。换成正确的文件，再做一次第 2 步。
 
 ## 检查 {#check}
 

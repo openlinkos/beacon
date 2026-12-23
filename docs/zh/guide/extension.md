@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-00000000
+sourceHash: sha256-38e9ecc5
 ---
 
 # 浏览器扩展
