@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -113,5 +114,84 @@ func TestCommandRecordFilters(t *testing.T) {
 	}
 	if !(RecordFilter{Search: "LS"}).Running(first) {
 		t.Error("a search takes one case for the other")
+	}
+}
+
+// TestJobsBackReads reads the store from JobsBack's function, from more readers at once than the store has
+// connections, over more jobs than it reads at a time.
+func TestJobsBackReads(t *testing.T) {
+	s, _ := open(t)
+	start := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	const n = 2*jobsAtOnce + 7
+	id := func(i int) string { return start.Add(time.Duration(i)*time.Second).Format("20060102-150405") + "-job" }
+	for i := range n {
+		j := Job{ID: id(i), Command: "uptime", Created: start.Add(time.Duration(i) * time.Second),
+			Results: []JobResult{{Machine: "web-1", Session: "s", Output: "up"}}}
+		if err := s.PutJob(j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(from, to time.Time, limit int, each func(Job)) []string {
+		var got []string
+		s.JobsBack(from, to, func(j Job) bool {
+			each(j)
+			got = append(got, j.ID)
+			return len(got) != limit
+		})
+		return got
+	}
+	want := func(from, to int) []string { // from the newest, to-1, down to from
+		var ids []string
+		for i := to - 1; i >= from; i-- {
+			ids = append(ids, id(i))
+		}
+		return ids
+	}
+	at := func(i int) time.Time { return start.Add(time.Duration(i) * time.Second) }
+	for name, c := range map[string]struct {
+		from, to time.Time
+		limit    int
+		want     []string
+	}{
+		"all":                  {want: want(0, n)},
+		"a window":             {from: at(3), to: at(n - 4), want: want(3, n-4)},
+		"stopped in the first": {limit: 2, want: want(n-2, n)},
+		"stopped at a batch":   {limit: jobsAtOnce, want: want(n-jobsAtOnce, n)},
+		"stopped in the next":  {limit: jobsAtOnce + 1, want: want(n-jobsAtOnce-1, n)},
+		"exactly one batch":    {from: at(n - jobsAtOnce), want: want(n-jobsAtOnce, n)},
+		"none":                 {from: at(n), want: nil},
+	} {
+		if got := list(c.from, c.to, c.limit, func(Job) {}); !slices.Equal(got, c.want) {
+			t.Errorf("%s: %d jobs, want %d: %v", name, len(got), len(c.want), got)
+		}
+	}
+
+	const readers = 12
+	var together, done sync.WaitGroup
+	together.Add(readers)
+	for range readers {
+		done.Go(func() {
+			first := true
+			got := list(time.Time{}, time.Time{}, 0, func(j Job) {
+				if first { // every reader is inside before one reads
+					first = false
+					together.Done()
+					together.Wait()
+				}
+				if k, ok := s.Job(j.ID); !ok || k.Results[0].Output != "up" || j.Results[0].Output != "" {
+					t.Errorf("%s: %v %+v", j.ID, ok, k)
+				}
+			})
+			if len(got) != n {
+				t.Errorf("%d jobs, want %d", len(got), n)
+			}
+		})
+	}
+	finished := make(chan struct{})
+	go func() { done.Wait(); close(finished) }()
+	select {
+	case <-finished:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the readers wait for each other")
 	}
 }

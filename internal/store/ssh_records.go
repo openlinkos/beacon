@@ -620,38 +620,57 @@ func (s *Store) Job(id string) (Job, bool) {
 	return j, ok
 }
 
+// jobsAtOnce is how many jobs JobsBack reads at a time.
+const jobsAtOnce = 50
+
 // JobsBack gives each the jobs created from from until to (zero: no bound), the newest first and without
-// what their machines printed, until it returns false.
+// what their machines printed, until it returns false. No read is open while each runs, so it may read the
+// store: a read inside another waits for a second connection, and once every connection is held by one
+// that waits, for ever.
 func (s *Store) JobsBack(from, to time.Time, each func(Job) bool) {
 	const second = "20060102-150405" // ids begin with the second their job was created
 	r := kv.Range{Reverse: true}
 	if !to.IsZero() {
 		r.Start = []byte(to.UTC().Format(second) + "~") // after every id of that second
 	}
-	_ = s.db.View(func(tx kv.Tx) error {
-		tx.Range(bucketJobs, r, func(k, v []byte) bool {
-			if !from.IsZero() && string(k[:min(len(k), len(second))]) < from.UTC().Format(second) {
-				return false
-			}
-			var j struct {
-				Job
-				Results []struct {
-					Machine string `json:"machine"`
-					Account string `json:"account"`
-					State   string `json:"state"`
-					Session string `json:"session"`
-				} `json:"results"`
-			}
-			if json.Unmarshal(v, &j) != nil || j.Created.Before(from) || !to.IsZero() && !j.Created.Before(to) {
-				return true
-			}
-			for _, r := range j.Results {
-				j.Job.Results = append(j.Job.Results, JobResult{Machine: r.Machine, Account: r.Account, State: r.State, Session: r.Session})
-			}
-			return each(j.Job)
+	for more := true; more; {
+		more = false
+		page, last := make([]Job, 0, jobsAtOnce), []byte(nil)
+		_ = s.db.View(func(tx kv.Tx) error {
+			tx.Range(bucketJobs, r, func(k, v []byte) bool {
+				if !from.IsZero() && string(k[:min(len(k), len(second))]) < from.UTC().Format(second) {
+					return false
+				}
+				var j struct {
+					Job
+					Results []struct {
+						Machine string `json:"machine"`
+						Account string `json:"account"`
+						State   string `json:"state"`
+						Session string `json:"session"`
+					} `json:"results"`
+				}
+				if json.Unmarshal(v, &j) != nil || j.Created.Before(from) || !to.IsZero() && !j.Created.Before(to) {
+					return true
+				}
+				for _, r := range j.Results {
+					j.Job.Results = append(j.Job.Results, JobResult{Machine: r.Machine, Account: r.Account, State: r.State, Session: r.Session})
+				}
+				page = append(page, j.Job)
+				if more = len(page) == jobsAtOnce; more {
+					last = bytesClone(k)
+				}
+				return !more
+			})
+			return nil
 		})
-		return nil
-	})
+		for _, j := range page {
+			if !each(j) {
+				return
+			}
+		}
+		r.Start = last // the next are those before it
+	}
 }
 
 // InterruptJobs marks the jobs that were running when Beacon stopped as interrupted, and their machines'
