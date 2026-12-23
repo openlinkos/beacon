@@ -927,7 +927,7 @@ func serve(args []string, stderr io.Writer) int {
 		if err := st.RefreshTokens(); err != nil {
 			log.Warn("token cache was not refreshed", "err", err)
 		}
-		rt.Restore(st.Groups())
+		rt.Restore(watcher.AdoptGroups(st.Groups()))
 		rt.Run(lctx)
 		_ = st.SaveKept()
 		st.ForgetKept() // whoever leads next begins with the database

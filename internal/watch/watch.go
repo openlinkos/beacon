@@ -19,7 +19,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"strconv"
+	"slices"
 	"sync"
 	"time"
 
@@ -293,6 +293,24 @@ func (w *Watch) Adopt(alerts []router.Postable) {
 	}
 }
 
+// AdoptGroups is Adopt for the groups that fired before a restart: an alert the rule engine raised with a
+// label of its own goes on as the alert it is here, rather than being joined by it as another one.
+func (w *Watch) AdoptGroups(groups []store.Group) []store.Group {
+	out := slices.Clone(groups)
+	for i := range out {
+		out[i].Alerts = slices.Clone(out[i].Alerts)
+		for j, a := range out[i].Alerts {
+			if a.Labels[router.SenderLabel] != "" {
+				continue
+			}
+			if own, _ := w.own(a.Labels); own != nil {
+				out[i].Alerts[j].Labels = own
+			}
+		}
+	}
+	return out
+}
+
 // Tick judges every location and resource now, and posts the alerts that fire and those that end.
 func (w *Watch) Tick() {
 	now, cat := w.now(), w.d.Catalog()
@@ -335,7 +353,7 @@ func (w *Watch) Tick() {
 		if left < criticalBefore {
 			severity = "critical"
 		}
-		want[key(AlertResource, r.Name+"\x00"+r.Kind, severity)] = w.resourceExpiring(r, severity, left)
+		want[key(AlertResource, r.Name+"\x00"+r.Kind, severity)] = w.resourceExpiring(r, severity)
 	}
 	out := w.settle(want, now)
 	due := now.Sub(w.saved) >= saveEvery
@@ -388,7 +406,8 @@ func (w *Watch) settle(want map[string]router.Postable, now time.Time) []router.
 	return out
 }
 
-// The words are the reference rules'.
+// The words are the reference rules' (deploy/rules), to the letter: whoever reads the alert is told the same
+// whether vmalert runs or not, and Beacon's own title for it (internal/bridge/own_alerts.go) goes by them.
 
 func (w *Watch) locationDown(l catalog.Location) router.Postable {
 	where := l.ID
@@ -396,33 +415,22 @@ func (w *Watch) locationDown(l catalog.Location) router.Postable {
 		where += " (" + l.Network + ")"
 	}
 	return router.Postable{Labels: locationLabels(l), Annotations: map[string]string{
-		"summary": "Probe location " + l.ID + " has sent no results for 10 minutes",
-		"description": "No probe results from " + where + ". The machine, its beacon-probe or its path to the gateway is down; " +
-			"the agent queues results on disk and fills the gap when it is back.",
+		"summary": "Probe location " + l.ID + " stopped reporting",
+		"description": fmt.Sprintf("No probe results from %s for more than 10 minutes. The machine, its beacon-probe or its path to the "+
+			"gateway is down; the agent queues results on disk and fills the gap when it is back.", where),
 		"runbook": w.d.Runbooks + AlertLocation + ".md",
 	}}
 }
 
-func (w *Watch) resourceExpiring(r catalog.Resource, severity string, left time.Duration) router.Postable {
-	when := "expires in " + days(left)
-	if left <= 0 {
-		when = "has expired"
+func (w *Watch) resourceExpiring(r catalog.Resource, severity string) router.Postable {
+	when := "expires within 30 days"
+	if severity == "critical" {
+		when = "expires within 7 days, or has expired"
 	}
 	return router.Postable{Labels: resourceLabels(r, severity), Annotations: map[string]string{
 		"summary": fmt.Sprintf("%s %s %s", r.Kind, r.Name, when),
-		"description": fmt.Sprintf("Renew %s, or let it lapse on purpose; then put the new date in the catalogue "+
-			"(catalog/resources.yaml, or through the API) so that this alert ends.", r.Name),
+		"description": fmt.Sprintf("Renew %[1]s and put its new date in the catalogue (on this alert's page, or with PUT "+
+			"/api/v1/config/resources/%[1]s), or remove it from there. This alert then ends.", r.Name),
 		"runbook": w.d.Runbooks + AlertResource + ".md",
 	}}
-}
-
-func days(d time.Duration) string {
-	switch n := int(d.Hours() / 24); n {
-	case 0:
-		return "less than a day"
-	case 1:
-		return "1 day"
-	default:
-		return strconv.Itoa(n) + " days"
-	}
 }
