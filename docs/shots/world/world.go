@@ -154,7 +154,7 @@ func fromWhere(ctx context.Context, c net.Conn) context.Context {
 }
 
 // site is a web site: how long it takes, and what is wrong with it now ("" nothing, "down", "slow", or the
-// number of the only location that cannot reach it).
+// number of the only location that cannot reach it, or "down-" and the numbers of those it is down for).
 type site struct {
 	ms   float64
 	mu   sync.Mutex
@@ -162,12 +162,12 @@ type site struct {
 }
 
 var webSites = map[string]*site{
-	"www": {ms: 84}, "shop": {ms: 132}, "pay": {ms: 61}, "api": {ms: 38}, "login": {ms: 47}, "search": {ms: 165},
+	"www": {ms: 84}, "shop": {ms: 34}, "pay": {ms: 61}, "api": {ms: 38}, "login": {ms: 47}, "search": {ms: 165},
 	"img": {ms: 22}, "docs": {ms: 55}, "admin": {ms: 118}, "ci": {ms: 90},
 }
 
 // far is what each probe location adds, in milliseconds: Beacon itself, Tokyo, Frankfurt.
-var far = []float64{0, 6, 96, 148}
+var far = []float64{0, 6, 86, 176}
 
 func (s *site) set(ails string) { s.mu.Lock(); s.ails = ails; s.mu.Unlock() }
 
@@ -207,7 +207,7 @@ func sites(w http.ResponseWriter, r *http.Request) {
 		case ails == "slow" || ails == fmt.Sprint(from):
 			<-r.Context().Done()
 			return
-		case ails == "down":
+		case ails == "down", strings.HasPrefix(ails, "down-") && strings.Contains(ails, fmt.Sprint(from)):
 			http.Error(w, "upstream connect error", http.StatusBadGateway)
 			return
 		}
@@ -243,7 +243,7 @@ func siteCert(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
 	if c, ok := certs.Load(day); ok {
 		return c.(*tls.Certificate), nil
 	}
-	days := map[string]int{"shop.example.com": 21, "pay.example.com": 74}[name]
+	days := map[string]int{"shop.example.com": 61, "pay.example.com": 74}[name]
 	if days == 0 {
 		days = 30 + len(name)*2
 	}

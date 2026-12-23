@@ -106,7 +106,7 @@ func history(db, vm, plan string) {
 			if r.IntN(70) == 0 {
 				v *= 1.5 + r.Float64()
 			}
-			return v + far
+			return v + far*(1+0.06*math.Sin((hour-3+phase)/12*math.Pi)+0.05*math.Sin(hour*1.3+far)+0.06*r.Float64()) // the way there has its hours too
 		}
 		bucket := func(from time.Time, long time.Duration) map[string]any {
 			up, down, sum := 0, 0, 0.0
@@ -115,7 +115,7 @@ func history(db, vm, plan string) {
 					down++
 				} else {
 					up++
-					sum += took(t, 60)
+					sum += took(t, (far[1]+far[2]+far[3])/3)
 				}
 			}
 			return map[string]any{"s": from.Unix(), "u": up, "d": down, "ut": 60 * up, "dt": 60 * down, "l": sum, "n": up}

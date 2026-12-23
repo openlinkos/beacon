@@ -32,7 +32,7 @@ One place failing is not enough. Every failure says where, and why. [Monitoring 
 <template #wide>
 
 <HomeShot name="monitor" inset alt="A monitor's page: its latest checks, 90 days of uptime, and the response time from three locations" />
-<HomeShot name="changes" inset over alt="Its changes of state: degraded while Shanghai alone sees it fail, down once Shanghai and Singapore both do" />
+<HomeShot name="changes" inset over alt="Its changes of state: degraded while Tokyo alone sees it fail, down once Tokyo and Frankfurt both do" />
 
 </template>
 
@@ -47,7 +47,7 @@ You say who uses which machine, as which account. Beacon signs in with a certifi
 <template #side>
 
 ```sh
-ssh -p 17002 ops@web-01@beacon.example.com
+ssh -p 17002 ops@web-1@beacon.example.com
 kubectl --context shop get pods
 psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 ```
@@ -70,7 +70,7 @@ An agent can be allowed to use a credential and not to see it. The permission en
 
 <template #side>
 
-<HomeShot name="grant" alt="An API credential in the vault, being lent to the agent ops-agent: use without seeing, for 30 days" />
+<HomeShot name="grant" alt="An API credential in the vault, being lent to the agent claude-code: use without seeing, for 30 days" />
 
 </template>
 
@@ -108,7 +108,7 @@ It won't stop a wrong command. But every step can be seen, and one switch stops 
 
 <template #wide>
 
-<HomeShot name="timeline" inset alt="One timeline of the commands on web-01: a colleague's, an agent's with its reason, and an administrator's" />
+<HomeShot name="timeline" inset alt="One timeline of the commands on web-1: a colleague's, an agent's with its reason, and an administrator's" />
 
 </template>
 

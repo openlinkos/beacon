@@ -116,6 +116,7 @@ export class World {
     this.run('metrics', metrics, ['-storageDataPath=' + this.path('metrics'), '-httpListenAddr=127.0.0.1:' + p.metrics, '-retentionPeriod=120d', '-memory.allowedBytes=192MB'], { GOMAXPROCS: '2' })
     for (let i = 0; i < 80 && !await fetch(`http://127.0.0.1:${p.metrics}/health`).then(r => r.ok, () => false); i++) await sleep(100)
     this.run('world', join(bin, 'world'), ['serve', '-dir', this.path('world'), '-map', this.path('map'), '-port', String(p.world), '-beacon', '127.0.0.1:' + p.beacon, '-ca', this.path('ca.pub'), ...(this.fresh ? ['-bare', 'web-1'] : [])])
+    for (let i = 0; i < 200 && !await this.site('', 'up').then(r => r.ok, () => false); i++) await sleep(100) // a program just built is slow the first time
     await this.beacon()
     if (probes) this.probes()
     this.watchdog()
@@ -176,7 +177,8 @@ export class World {
     await this.up()
   }
 
-  // site breaks a web site of the world or mends it: down, slow, up, or the number of the location it fails from.
+  // site breaks a web site of the world or mends it: down, slow, up, the number of the location it
+  // cannot be reached from, or down-23 for those it is down for.
   site(name, how) { return fetch(`http://127.0.0.1:${this.ports.world}/.world/${name}/${how}`) }
 }
 

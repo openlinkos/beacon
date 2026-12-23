@@ -1,7 +1,7 @@
 // The pictures of the guide. Each has its page of the console (path), what is done on it first (steps, with the Page of
 // browser.mjs) and the part to cut: a selector, [selector, words], or several, whose common frame is taken; pad is a
 // margin around it (or top, right, bottom, left), mark the one thing the step names. as is who looks (owner or
-// friend), fresh a Beacon just installed; width and height are the window's. Words that differ are { zh, en }.
+// friend), fresh a Beacon just installed, changes a step that alters the world, whose picture comes last; width and height are the window's. Words that differ are { zh, en }.
 import { readFileSync } from 'node:fs'
 import { extension } from './extension.mjs'
 import { password, people, words } from './world/seed.mjs'
@@ -48,7 +48,7 @@ export const shots = [
     await world.machine()
     await open('/machines/web-1')
     await tab(p, '接入', 'Setup')
-  }, cut: ['.object-head', [`${object} .card`, { zh: '安装脚本', en: 'Setup script' }]], pad: [8, 24, 12, 24], mark: ['button', { zh: '运行安装脚本', en: 'Run setup' }] },
+  }, cut: ['.object-head', [`${object} .card`, { zh: '安装脚本', en: 'Setup script' }]], pad: [8, 24, 12, 24], mark: ['button', { zh: '运行安装脚本', en: 'Run setup' }], max: 368 },
   { name: 'machine-ready', fresh: true, async steps(p, { world, open }) {
     await world.machine()
     await open('/machines/web-1')
@@ -104,7 +104,11 @@ export const shots = [
     await p.click(dialog + ' label', { zh: '告警对应的机器', en: 'The alert' })
   } },
   { name: 'healing-runs', path: '/self-healing', width: 1160, cut: '.data-table', async steps(p) { await p.click('tbody tr', w('heal')); await sleep(600) } },
-  { name: 'probe-list', path: '/locations', cut: ['.page-heading', '.data-table'] },
+  { name: 'probe-list', path: '/locations', changes: true, cut: ['.page-heading', '.data-table'], async steps(p, { world, open }) { // once the search is back
+    await world.site('search', 'up')
+    for (let i = 0; i < 60 && (await p.api('/monitors/search')).state.status !== 'up'; i++) await sleep(2000)
+    await open('/locations')
+  } },
   { name: 'probe-add', path: '/locations', height: 1000, cut: dialog, async steps(p) {
     await p.click('button', { zh: '添加节点', en: 'Add location' })
     await p.type('#loc-id', 'singapore')
