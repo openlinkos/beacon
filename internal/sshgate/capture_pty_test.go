@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -118,13 +119,20 @@ func (x *ptyShell) setSize(cols, rows int) {
 	_ = unix.IoctlSetWinsize(int(x.master.Fd()), unix.TIOCSWINSZ, &unix.Winsize{Row: uint16(rows), Col: uint16(cols)})
 }
 
+// close kills all that runs on the terminal: a shell inside another, in a process group of its own, may
+// outlive that one on Linux and keep the terminal open.
 func (x *ptyShell) close() {
 	if x.cmd.ProcessState == nil {
+		_ = exec.Command("pkill", "-KILL", "-s", strconv.Itoa(x.cmd.Process.Pid)).Run()
 		_ = syscall.Kill(-x.cmd.Process.Pid, syscall.SIGKILL)
 		_, _ = x.cmd.Process.Wait()
 	}
 	_ = x.master.Close()
-	<-x.ended
+	select {
+	case <-x.ended:
+	case <-time.After(5 * time.Second): // reading a terminal does not end as it is closed here
+		x.t.Log("something still has the terminal open")
+	}
 }
 
 // quiet waits until the program has printed want since the last key and then nothing for a while.
