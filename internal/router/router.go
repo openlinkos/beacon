@@ -105,12 +105,16 @@ type Postable struct {
 	StartsAt     time.Time         `json:"startsAt"`
 	EndsAt       time.Time         `json:"endsAt"`
 	GeneratorURL string            `json:"generatorURL"`
+	// Own says that Beacon judged this beside a rule engine that may judge the same (package watch). Such an
+	// alert fires while either of them says so, and ends when neither does.
+	Own bool `json:"-"`
 }
 
 type alert struct {
 	fp                  string
 	labels, annotations map[string]string
 	startsAt, endsAt    time.Time
+	said                map[bool]time.Time // until when it fires, by who says so (Postable.Own); endsAt is the later
 	generatorURL        string
 	early               bool // it was last posted while this instance did not lead
 	waiting             bool // it is stored until people are told of it (store.WaitingAlert)
@@ -279,17 +283,28 @@ func (r *Router) Ingest(sender string, in []Postable) error {
 		if a.startsAt.IsZero() {
 			a.startsAt = now
 		}
+		resolving := !p.EndsAt.IsZero() && !p.EndsAt.After(now)
+		until := p.EndsAt
+		if until.IsZero() {
+			until = now.Add(r.cfg.ResolveTimeout)
+		}
+		if a.said == nil { // a new one, or one from before the restart that nobody spoke of since
+			a.said = map[bool]time.Time{}
+		}
+		a.said[p.Own], a.endsAt = until, until
+		if other := a.said[!p.Own]; other.After(until) {
+			a.endsAt = other
+			if resolving && other.After(now) {
+				continue // the other still says that it fires
+			}
+		}
 		// A resolution that says nothing (Beacon's monitors resolve by labels alone) keeps what the alert
 		// said when it fired, so that its recovery is told under the same title.
-		resolving := !p.EndsAt.IsZero() && !p.EndsAt.After(now)
-		if len(p.Annotations) > 0 || !resolving {
-			a.annotations = p.Annotations
+		// While the rule engine says it too, its words stand: whoever changed its rule wrote them.
+		if (len(p.Annotations) > 0 || !resolving) && !(p.Own && len(a.annotations) > 0 && a.said[false].After(now)) {
+			a.annotations, a.generatorURL = p.Annotations, p.GeneratorURL
 		}
-		a.labels, a.generatorURL, a.early = p.Labels, p.GeneratorURL, !r.leads
-		a.endsAt = p.EndsAt
-		if a.endsAt.IsZero() {
-			a.endsAt = now.Add(r.cfg.ResolveTimeout)
-		}
+		a.labels, a.early = p.Labels, !r.leads
 		if key, labels, _ := r.groupOf(a.labels); r.groups[key] == nil && now.Before(a.endsAt) {
 			r.groups[key] = &group{key: key, labels: labels, firstSeen: now} // group_wait counts from here
 		}
