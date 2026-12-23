@@ -4,6 +4,10 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+## 0.3.0
+
+### rc.65 (2026-12-23)
+
 #### New
 
 - An alert shows who was on its machine and what they ran, and replays it from the command.
@@ -39,8 +43,6 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - On machines behind NAT, run `sshd -t` as root. If it says `Bad configuration option: PerSourcePenaltyExemptList`, run the script from the machine's **Setup** tab again before the machine restarts.
 - Domain monitors without `cert_expiry_days` now alert 30 days before expiry. Set 0 to turn it off.
 - A script that matches an alert's `title` should use its labels or `annotations`.
-
-## 0.3.0
 
 ### rc.64 (2026-12-23)
 
