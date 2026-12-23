@@ -109,8 +109,9 @@ func TestPeopleCommands(t *testing.T) {
 	if code, _, errOut := cli("user", "role", "alice", "viewer"); code != 1 || !strings.Contains(errOut, "without an owner") {
 		t.Errorf("demoting the last owner: %d %s", code, errOut)
 	}
-	if code, out, _ := cli("user", "reset", "alice"); code != 0 || !strings.HasPrefix(out, "https://status.example.com/workspace/reset?code=") {
-		t.Errorf("reset: %d %s", code, out)
+	if code, out, errOut := cli("user", "reset", "alice"); code != 0 || !strings.HasPrefix(out, "https://status.example.com/workspace/reset?code=") ||
+		!strings.Contains(errOut, "\nIt also removes their SSH keys, passkeys and security keys.\n") {
+		t.Errorf("reset: %d %s %s", code, out, errOut)
 	}
 	if code, _, errOut := cli("user", "two-factor-reset", "alice"); code != 1 || !strings.Contains(errOut, "not set up") {
 		t.Errorf("resetting a second factor alice does not have: %d %s", code, errOut)

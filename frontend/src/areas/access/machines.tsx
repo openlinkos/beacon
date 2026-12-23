@@ -860,15 +860,19 @@ function MachinePage({ name, groups, paths, machines, onClose, onChanged }: {
   }
   const m = detail.data?.machine
   const changed = async () => { await Promise.all([detail.reload(), onChanged()]) }
+  // found takes over what a check found, and says whether all is well
+  const found = (c?: Check) => {
+    const well = !c || [c, ...(c.accounts ?? [])].every(x => x.status === 'ready')
+    setProblem(well ? null : c)
+    return well
+  }
   // runCheck checks the machine's SSH as the default account, as one account, or as each ('*'); each
   // account's last check and its history then show what came of it, and a failure what to look at
   async function runCheck(account = '') {
     setChecking(account)
     try {
       const c = await api.post<Check>('/machines/' + enc(name) + '/check', undefined, { query: account === '*' ? { all: true } : account ? { account } : undefined })
-      const failed = [c, ...(c.accounts ?? [])].filter(x => x.status !== 'ready')
-      setProblem(failed.length ? c : null)
-      if (!failed.length) toast(isTelnet(m) ? t('The device answered') : t('Machine SSH is ready'))
+      if (found(c)) toast(isTelnet(m) ? t('The device answered') : t('Machine SSH is ready'))
       await changed()
     } catch (err) {
       toast(errorText(err), 'danger')
@@ -974,7 +978,7 @@ function MachinePage({ name, groups, paths, machines, onClose, onChanged }: {
       {!m && <SkeletonRows rows={4} />}
       {telnet && <TelnetWarning />}
       {wrong && (several ? <CheckSummary checks={wrong.accounts!} /> : <CheckResult check={wrong} telnet={telnet} />)}
-      {form === 'setup' && m && <SetupMachine name={m.name} onClose={() => { closeForm(); void changed() }} />}
+      {form === 'setup' && m && <SetupMachine name={m.name} onClose={() => { closeForm(); void changed() }} onDone={async c => { found(c); await changed() }} />}
       {form === 'token' && m && <ConnectWithClient machine={m.name} accounts={m.access.map(a => a.account)} onClose={closeForm} />}
       {form === 'discover' && m && <DiscoverAccounts name={m.name} canAdd={writer && me.kind === 'person'} onClose={closeForm} onAdded={changed} />}
       {form?.startsWith('account:') && m && <AccountForm key={form} m={m} account={m.accounts.find(a => a.name === form.slice(8))} onClose={closeForm} onSaved={async () => { closeForm(); await changed() }} />}
@@ -1644,8 +1648,9 @@ type SetupAnswer = { machine: string; output: string; check?: Check }
 
 // SetupMachine has Beacon set a machine up with a login on it given once, as JumpServer pushes accounts:
 // it signs in with the login, checks the pinned host key, runs what the machine needs as root and checks
-// SSH. Beacon keeps nothing of the login (POST /machines/{name}/setup).
-function SetupMachine({ name, onClose }: { name: string; onClose: () => void }) {
+// SSH. Beacon keeps nothing of the login (POST /machines/{name}/setup). onDone gets what the check found, while the
+// answer is still being read.
+function SetupMachine({ name, onClose, onDone }: { name: string; onClose: () => void; onDone: (check?: Check) => Promise<void> }) {
   const { t } = useI18n()
   const [username, setUsername] = useState('root')
   const [method, setMethod] = useState<'password' | 'key'>('password')
@@ -1661,13 +1666,15 @@ function SetupMachine({ name, onClose }: { name: string; onClose: () => void }) 
     setBusy(true)
     setProblem('')
     try {
-      setAnswer(await api.post<SetupAnswer>('/machines/' + enc(name) + '/setup', {
+      const done = await api.post<SetupAnswer>('/machines/' + enc(name) + '/setup', {
         username: username.trim(),
         password: method === 'password' ? password : undefined,
         private_key: method === 'key' ? key : undefined,
         passphrase: method === 'key' && passphrase ? passphrase : undefined,
         sudo_password: username.trim() !== 'root' && sudo ? sudo : undefined,
-      }))
+      })
+      setAnswer(done)
+      void onDone(done.check)
       setPassword('')
       setKey('')
       setPassphrase('')

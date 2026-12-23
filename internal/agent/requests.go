@@ -161,8 +161,13 @@ func (a *Agent) serve(ctx context.Context, req targets.Request) {
 		ans.Results = append(ans.Results, toResult(j, results[i], attempts[i]))
 	}
 	a.sendScreenshots(ctx, jobs, results, at)
-	if err := a.postAnswer(ctx, req.ID, ans); err != nil && ctx.Err() == nil {
+	if len(jobs) < countTargets(req.Groups) {
+		a.cfg.Log.Info("stopping: a request stays unanswered", "request", req.ID)
+	} else if err := a.postAnswer(ctx, req.ID, ans); err != nil && ctx.Err() == nil {
 		a.cfg.Log.Warn("cannot post the results of a request", "request", req.ID, "err", err)
+	}
+	if len(jobs) == 0 {
+		return
 	}
 	var b bytes.Buffer
 	a.writeResults(&b, jobs, results, attempts, at)
