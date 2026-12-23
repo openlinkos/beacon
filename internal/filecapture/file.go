@@ -14,6 +14,8 @@ import (
 type Capture interface {
 	io.WriteCloser
 	Sync() error
+	// Keep seals the first size bytes of a capture that a failed write ended.
+	Keep(size int64) error
 	Abandon() error
 }
 
@@ -87,6 +89,24 @@ func (w *Writer) Close() error {
 		return w.result
 	}
 	if w.result == nil {
+		w.result = w.seal()
+	} else {
+		w.result = errors.Join(w.result, w.file.Close())
+	}
+	w.file = nil
+	if w.result != nil {
+		_ = os.Remove(w.active)
+	}
+	return w.result
+}
+
+// Keep makes sealed visible with the first size bytes, those written before a write failed. What cannot
+// be kept is removed, as Close does.
+func (w *Writer) Keep(size int64) error {
+	if w.file == nil {
+		return w.result
+	}
+	if w.result = w.file.Truncate(size); w.result == nil {
 		w.result = w.seal()
 	} else {
 		w.result = errors.Join(w.result, w.file.Close())

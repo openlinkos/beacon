@@ -63,7 +63,6 @@ const (
 	CeremonyRegister   = "register"    // a person adds a credential, in a console session
 	CeremonyPasskey    = "passkey"     // anyone signs in with a passkey alone
 	CeremonySecondStep = "second_step" // the second step of a sign-in, after the password
-	CeremonyUnlock     = "unlock"      // a person unlocks the vault in a console session
 )
 
 const (

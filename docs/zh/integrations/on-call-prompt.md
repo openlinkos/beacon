@@ -1,11 +1,9 @@
 ---
-sourceHash: sha256-d7a404cc
+sourceHash: sha256-b43b91f0
 ---
 
-# 值班提示词
+# 告警处理提示词
 
-这里是 `contrib/oncall/prompt.md`，两个包装脚本都把它拼在告警信息前面的那一页提示词。它在构建时从仓库原样引入。
-
-包装脚本见[无头 Agent 与 CI](headless.md#the-wrappers)。可以按你自己的服务修改这份提示词，但请保留它的规则。
+下面是仓库里 `contrib/oncall/prompt.md` 的原文，两个[包装脚本](headless.md#the-wrappers)都用它。可以按你的服务修改，但要保留其中的规则。
 
 <!--@include: ../../../contrib/oncall/prompt.md-->

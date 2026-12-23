@@ -1,6 +1,7 @@
 package sshgate
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -90,11 +91,13 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 	defer func() { _ = tch.Close() }()
 
 	s, term := g.terminalSession(who, m, connID+"-1", ioStreams, func() { _ = tch.Close() }, stop)
+	defer term.upTo(ctx)()
+	// A machine that answers nothing does not hold up the end: its connection closes under it.
+	defer context.AfterFunc(ctx, func() { time.AfterFunc(endWait, func() { _ = cl.Close() }) })()
 	cols, rows := s.cols, s.rows
 	if err := s.start("shell", ""); err != nil {
 		return Transcript{}, err
 	}
-	lines := &lineLog{g: g, who: who, m: m, s: s}
 
 	// Request a PTY on the remote machine and launch the shell-integrated shell.
 	ptyReq := struct {
@@ -119,7 +122,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 			return Transcript{}, fmt.Errorf("%w: remote host refused shell start", ErrUnreachable)
 		}
 	}
-	s.takeInput(tch, lines) // the shell runs: what is typed may reach it, the user's and participants'
+	s.takeInput(tch) // the shell runs: what is typed may reach it, the user's and participants'
 	g.terminalStarted(m, s, ioStreams)
 
 	var exit atomic.Pointer[int]
@@ -172,10 +175,20 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 }
 
 // termOut is what a terminal frontend shows of its session (the console's browser terminal, the menu),
-// one write at a time.
+// one write at a time, and what Beacon says in it (says).
 type termOut struct {
 	io ShellIO
-	mu sync.Mutex
+	patient
+	says notices
+}
+
+// upTo has the frontend waited for only as long as ctx, the session, goes on (patient), and returns what
+// waits, at its end, for what Beacon said last.
+func (t *termOut) upTo(ctx context.Context) func() {
+	t.mu.Lock()
+	t.gone = ctx.Done()
+	t.mu.Unlock()
+	return t.says.wait
 }
 
 // Write shows p in the terminal.
@@ -183,9 +196,8 @@ func (t *termOut) Write(p []byte) (int, error) {
 	if t.io.Output == nil {
 		return len(p), nil
 	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if err := t.io.Output(p); err != nil {
+	p = bytes.Clone(p) // the frontend may be left with it (patient)
+	if err := t.give(func() error { return t.io.Output(p) }); err != nil {
 		return 0, err
 	}
 	return len(p), nil
@@ -201,20 +213,25 @@ func (g *Gate) terminalSession(who Actor, m store.Machine, id string, io ShellIO
 	s.pty = true
 	s.stop = func(why error) {
 		closeRemote()
+		text := fmt.Sprintf("beacon: %v", why)
 		if errors.Is(why, ErrRecordingLimit) {
-			_, _ = fmt.Fprintf(term, "\r\nbeacon: %v (%d MiB)\r\n", why, maxRecording>>20)
-		} else {
-			_, _ = fmt.Fprintf(term, "\r\nbeacon: %v\r\n", why)
+			text += fmt.Sprintf(" (%d MiB)", maxRecording>>20)
 		}
+		s.notify(text)
 		stop()
 	}
 	s.terminate = stop
-	s.notify = func(msg string) { _, _ = term.Write([]byte("\r\n" + msg + "\r\n")) }
+	s.notify = func(msg string) {
+		term.says.say(func() { _, _ = term.Write([]byte("\r\n" + msg + "\r\n")) })
+	}
 	if io.Participants != nil {
 		s.peopleNote = func(ps []Participant) {
-			term.mu.Lock()
-			defer term.mu.Unlock()
-			io.Participants(ps)
+			term.says.say(func() {
+				_ = term.give(func() error {
+					io.Participants(ps)
+					return nil
+				})
+			})
 		}
 	}
 	return s, term
@@ -249,11 +266,8 @@ func (g *Gate) terminalInput(ctx context.Context, who Actor, m store.Machine, s 
 			}
 			if ev.Resize {
 				c, r := clampTermSize(ev.Cols, ev.Rows)
-				if cast, _, _ := s.parts(); cast != nil {
-					if !cast.event("r", fmt.Sprintf("%dx%d", c, r)) {
-						s.halt()
-						return
-					}
+				if !s.resize(c, r) {
+					return
 				}
 				resize(c, r)
 				continue

@@ -227,6 +227,14 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.serve(w, r, door{}, name, path, run, s.authenticate)
 }
 
+// client is the IP a request came from, through trusted proxies; none where it is not known.
+func (s *Service) client(r *http.Request) string {
+	if ip := s.d.Auth.ClientAddr(r); ip.IsValid() {
+		return ip.String()
+	}
+	return ""
+}
+
 // ServeConsole serves a request from the console to cluster name, at path under it (from its first
 // slash, escaped as it came), for p: the person signed in to the console, as the REST API resolved
 // their session after checking it came from Beacon's own pages with the session's CSRF secret. It goes
@@ -242,7 +250,7 @@ func (s *Service) ServeConsole(w http.ResponseWriter, r *http.Request, p store.P
 			return sshgate.Actor{}, store.Principal{}, "", forbidden("auth.person_required",
 				"the console's way to clusters is a person's; agents and tokens use kubectl at /k8s/CLUSTER")
 		}
-		return sshgate.Actor{Name: p.Name(), Via: ViaConsole, Key: p.Key(), Cred: p.Cred()}, p, "", nil
+		return sshgate.Actor{Name: p.Name(), Via: ViaConsole, Key: p.Key(), Cred: p.Cred(), Address: s.client(r)}, p, "", nil
 	})
 }
 
@@ -369,7 +377,7 @@ func (s *Service) authenticate(r *http.Request) (sshgate.Actor, store.Principal,
 		}
 		return sshgate.Actor{}, store.Principal{}, "", unauthorised("auth.invalid", "the token is unknown or has expired")
 	}
-	who := sshgate.Actor{Name: p.Name(), Via: Via, Key: p.Key(), Cred: p.Cred()}
+	who := sshgate.Actor{Name: p.Name(), Via: Via, Key: p.Key(), Cred: p.Cred(), Address: s.client(r)}
 	cluster := ""
 	if person {
 		who.Cred, cluster = "kube:"+cs.ID(), cs.Name

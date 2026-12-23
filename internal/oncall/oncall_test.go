@@ -73,7 +73,7 @@ func payload(delivery, event string, at time.Time) []byte {
 			"timeline": "https://status.example.com/api/v1/alerts/0cdfbada62dd/timeline",
 			"mcp":      "https://status.example.com/mcp",
 		},
-		"hint": "Beacon woke you for this alert group.",
+		"hint": "This alert group fired.",
 	}
 	b, _ := json.Marshal(v)
 	return b

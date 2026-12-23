@@ -168,8 +168,8 @@ func TestMySQLQuery(t *testing.T) {
 	if r = query("SELECT * FROM t", Limits{Rows: 3}); len(r.Rows) != 3 || r.RowCount != 5 || !r.Truncated {
 		t.Errorf("three rows kept: %+v", r)
 	}
-	if r = query("SELECT * FROM t", Limits{Bytes: 10}); len(r.Rows) != 1 || r.RowCount != 5 || !r.Truncated {
-		t.Errorf("10 bytes kept: %+v", r)
+	if r = query("SELECT * FROM t", Limits{Bytes: 4*valueCost + 10}); len(r.Rows) != 1 || r.RowCount != 5 || !r.Truncated {
+		t.Errorf("a row of three values and 10 bytes kept: %+v", r)
 	}
 	if r = query("UPDATE t SET x = 1", Limits{}); r.RowCount != 3 || r.Tag != "Rows matched: 3  Changed: 3  Warnings: 0" || r.Columns != nil {
 		t.Errorf("an update: %+v", r)

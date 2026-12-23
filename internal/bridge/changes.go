@@ -80,6 +80,7 @@ func (b *Bridge) RecordChange(_ context.Context, c store.Change, by string) (sto
 // too) or an RFC 3339 time.
 type ChangeQuery struct {
 	Service, Machine, Source, Since string
+	From, To                        time.Time // instead of Since; zero: open
 	Limit                           int
 }
 
@@ -112,9 +113,15 @@ func (b *Bridge) ListChanges(q ChangeQuery) (ChangeList, error) {
 
 // Changes lists change events, the newest first.
 func (b *Bridge) Changes(q ChangeQuery) ([]store.Change, error) {
+	if q.Since != "" && !q.From.IsZero() {
+		return nil, fmt.Errorf("%w: give since or from, not both", ErrBadInput)
+	}
 	from, err := b.since(q.Since, 24*time.Hour)
 	if err != nil {
 		return nil, err
+	}
+	if !q.From.IsZero() {
+		from = q.From
 	}
 	if q.Limit == 0 {
 		q.Limit = 100
@@ -125,11 +132,36 @@ func (b *Bridge) Changes(q ChangeQuery) ([]store.Change, error) {
 	if cut := b.now().Add(-b.keepChanges()); from.Before(cut) {
 		from = cut // older ones are about to go
 	}
-	out := b.d.Store.Changes(store.ChangeFilter{From: from, Service: q.Service, Machine: q.Machine, Source: q.Source, Limit: q.Limit})
+	out := b.d.Store.Changes(store.ChangeFilter{From: from, To: q.To, Service: q.Service, Machine: q.Machine, Source: q.Source, Limit: q.Limit})
 	if out == nil {
 		out = []store.Change{}
 	}
 	return out, nil
+}
+
+// Deployment reports whether c says that something was put into place: a deployment, a release or a
+// rollback, or an upgrade, installation or reconciliation that Flux says succeeded.
+func Deployment(c store.Change) bool {
+	switch strings.ToLower(c.Kind) {
+	case "deploy", "deployment", "release", "rollback":
+		return true
+	}
+	return c.Source == "flux" && strings.HasSuffix(c.Kind, "Succeeded")
+}
+
+// DeploymentBefore is the last deployment at most within before at, if there was one.
+func (b *Bridge) DeploymentBefore(at time.Time, within time.Duration) (store.Change, bool) {
+	cs := b.d.Store.Changes(store.ChangeFilter{From: at.Add(-within), To: at, Limit: 1, Keep: Deployment})
+	if len(cs) == 0 {
+		return store.Change{}, false
+	}
+	return cs[0], true
+}
+
+// Kept is how long the records of what people and agents do on machines are kept, and the sign-in log.
+func (b *Bridge) Kept() (records, signIns time.Duration) {
+	c := b.rt().Config
+	return c.SSH.Keep.D(), c.Storage.Audit.Retention.D()
 }
 
 // since reads how far back to look: a duration (with d for days) or an RFC 3339 time; empty is def.

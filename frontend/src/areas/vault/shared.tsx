@@ -1,14 +1,13 @@
 // What the vault's pages share: the API's shapes (GET /api/v1/vault/items and friends), the item
 // types, asking for the password when the vault wants it again, and the password generator, which runs
 // in the browser with crypto.getRandomValues.
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { Icon } from '../../icons'
-import { api, ApiError, apiURL, csrf, errorText, useResource } from '../../lib/api'
+import { api, ApiError, apiURL, csrf, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import type { I18n } from '../../lib/i18n'
-import { Field, Modal, saveFile } from '../../ui'
-import { lockedBy } from './lock'
+import { Field, Mark, Modal, saveFile } from '../../ui'
 
 export type ItemType = 'login' | 'note' | 'card' | 'identity' | 'ssh_key' | 'api'
 export type Permission = 'view_without_secrets' | 'view' | 'edit' | 'manage'
@@ -178,11 +177,9 @@ export type Collection = {
   id: string; name: string; description?: string; members: Member[]; permission: Permission; items: number; revision: number
   created_at: string; created_by?: string; updated_at: string
 }
-// VaultPreferences are the person's own (GET and PATCH /vault/preferences): how long the vault stays open
-// in the console without activity, and which domains count as one site for matching logins.
+// VaultPreferences are the person's own (GET and PATCH /vault/preferences): which domains count as one site for
+// matching logins, and their email forwarding services.
 export type VaultPreferences = {
-  lock_timeout: string
-  lock_timeouts: string[]
   equivalent_domains: string[][]
   excluded_global_equivalent_domains: string[]
   global_equivalent_domains: { id: string; domains: string[]; excluded?: boolean }[]
@@ -198,13 +195,13 @@ export type Grant = {
   mode: 'use' | 'read'; until: string; expired: boolean; created_at: string; created_by?: string
 }
 
-export const itemTypes: { type: ItemType; label: string; icon: string }[] = [
-  { type: 'login', label: msg('Login'), icon: 'globe' },
-  { type: 'card', label: msg('Card'), icon: 'credit-card' },
-  { type: 'identity', label: msg('Identity'), icon: 'id-card' },
-  { type: 'note', label: msg('Secure note'), icon: 'file-text' },
-  { type: 'ssh_key', label: msg('SSH key'), icon: 'key-square' },
-  { type: 'api', label: msg('API credential'), icon: 'plug' },
+export const itemTypes: { type: ItemType; label: string; icon: string; hue: number }[] = [
+  { type: 'login', label: msg('Login'), icon: 'globe', hue: 252 },
+  { type: 'card', label: msg('Card'), icon: 'credit-card', hue: 75 },
+  { type: 'identity', label: msg('Identity'), icon: 'id-card', hue: 165 },
+  { type: 'note', label: msg('Secure note'), icon: 'file-text', hue: 35 },
+  { type: 'ssh_key', label: msg('SSH key'), icon: 'key-square', hue: 320 },
+  { type: 'api', label: msg('API credential'), icon: 'plug', hue: 205 },
 ]
 
 export function typeOf(type: ItemType) {
@@ -215,7 +212,7 @@ export function typeOf(type: ItemType) {
 export const permissions: Permission[] = ['view_without_secrets', 'view', 'edit', 'manage']
 
 export const permissionLabels: Record<Permission, string> = {
-  view_without_secrets: msg('View, without secrets'),
+  view_without_secrets: msg('View without secrets'),
   view: msg('View'),
   edit: msg('Edit'),
   manage: msg('Manage'),
@@ -274,103 +271,125 @@ export function hostOf(uri?: string): string {
   }
 }
 
-// ItemIcon is an item's type icon, or the first letter of a login's site.
-export function ItemIcon({ item }: { item: Pick<Item, 'type' | 'name'> }) {
-  const meta = typeOf(item.type)
+// TypeMark is a type's icon in its colour, in a row or beside a name.
+export function TypeMark({ type, size = 'sm' }: { type: ItemType; size?: 'sm' | 'lg' }) {
+  const { icon, hue } = typeOf(type)
+  return <Mark icon={icon} hue={hue} size={size} quiet />
+}
+
+// ItemName is an item in a list: its type, its name, what tells it apart, and whether it is a favourite or
+// holds files.
+export function ItemName({ item }: { item: Item }) {
+  const { t } = useI18n()
+  const sub = subtitle(item)
   return (
-    <span className={`vault-item-icon vault-type-${item.type}`} aria-hidden="true">
-      {item.type === 'login' ? <span>{(item.name.trim()[0] || '?').toUpperCase()}</span> : <Icon name={meta.icon} size="sm" />}
+    <span className="vault-name">
+      <TypeMark type={item.type} />
+      <span className="vault-name-text">
+        <span className="vault-name-line">
+          <strong>{item.name}</strong>
+          {item.favourite && <i className="vault-star" role="img" aria-label={t('Favourite')} title={t('Favourite')}><Icon name="star" size="xs" /></i>}
+          {(item.attachments?.length ?? 0) > 0 && <i role="img" aria-label={t('Attachments')} title={t('Attachments')}><Icon name="paperclip" size="xs" /></i>}
+        </span>
+        {sub && <small>{sub}</small>}
+      </span>
     </span>
   )
 }
 
 // ---- asking for the password again
 
-type Ask = { reason: 'reauth' | 'reprompt' | 'export'; resolve: (password: string | null) => void }
+// Ask is a question for the password: attempt does what it is wanted for, and throws what is wrong with it.
+type Ask = { attempt: (password: string) => Promise<void>; cancel: () => void }
+
+const isCode = (err: unknown, ...codes: string[]) => err instanceof ApiError && codes.includes(err.code)
 
 // usePassword asks the person for their password when the vault needs it: again after 15 minutes
 // (vault.reauth_required, then POST /vault/verify), or every time for a reprompt item. unlock runs call
 // with the password a reprompt item needs, asking first, and verifies and runs it again when the vault
-// wants a recent sign-in. It resolves to null when the person cancels, and when the vault turns out to
-// be locked (vault.locked): then the lock screen takes the page's place.
+// wants a recent sign-in. A wrong password, or too many of them, is said in the dialog, which stays until
+// one is right or the person cancels; unlock then resolves to null. What else goes wrong is thrown.
+// Nothing here keeps the password.
 export function usePassword(): [<T>(call: (password?: string) => Promise<T>, reprompt?: boolean) => Promise<T | null>, ReactNode] {
   const [ask, setAsk] = useState<Ask | null>(null)
-  const prompt = (reason: Ask['reason']) => new Promise<string | null>(resolve => setAsk({ reason, resolve }))
+
+  const prompt = <T,>(run: (password: string) => Promise<T>) => new Promise<T | null>((resolve, reject) => setAsk({
+    cancel: () => { setAsk(null); resolve(null) },
+    attempt: async password => {
+      let out: T
+      try {
+        out = await run(password)
+      } catch (err) {
+        if (isCode(err, 'vault.password_wrong', 'vault.rate_limited')) throw err
+        setAsk(null)
+        reject(err as Error)
+        return
+      }
+      setAsk(null)
+      resolve(out)
+    },
+  }))
 
   async function unlock<T>(call: (password?: string) => Promise<T>, reprompt = false): Promise<T | null> {
-    let password: string | undefined
-    if (reprompt) {
-      const p = await prompt('reprompt')
-      if (p === null) return null
-      password = p
+    let verify = false
+    if (!reprompt) {
+      try {
+        return await call()
+      } catch (err) {
+        // password_wrong without one given: the item has come to ask for it since it was read
+        verify = isCode(err, 'vault.reauth_required')
+        if (!verify && !isCode(err, 'vault.password_wrong')) throw err
+      }
     }
-    for (let attempt = 0; attempt < 3; attempt++) {
+    return prompt(async password => {
+      if (verify) await api.post('/vault/verify', { password })
       try {
         return await call(password)
       } catch (err) {
-        if (!(err instanceof ApiError)) throw err
-        if (lockedBy(err)) return null
-        if (err.code === 'vault.reauth_required') {
-          const p = await prompt('reauth')
-          if (p === null) return null
-          await api.post('/vault/verify', { password: p })
-          continue
-        }
-        if (err.code === 'vault.password_wrong' && password !== undefined) {
-          const p = await prompt('reprompt')
-          if (p === null) return null
-          password = p
-          continue
-        }
-        throw err
+        if (verify || !isCode(err, 'vault.reauth_required')) throw err
+        await api.post('/vault/verify', { password })
+        return call(password)
       }
-    }
-    return null
+    })
   }
 
-  const dialog = ask && <PasswordDialog reason={ask.reason} onDone={p => { ask.resolve(p); setAsk(null) }} />
+  const dialog = ask && <PasswordDialog attempt={ask.attempt} onCancel={ask.cancel} />
   return [unlock, dialog]
 }
 
-function PasswordDialog({ reason, onDone }: { reason: Ask['reason']; onDone: (password: string | null) => void }) {
+function PasswordDialog({ attempt, onCancel }: { attempt: (password: string) => Promise<void>; onCancel: () => void }) {
   const { t } = useI18n()
   const [password, setPassword] = useState('')
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
+  const input = useRef<HTMLInputElement>(null)
+  const cancel = () => { if (!busy) onCancel() }
 
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (reason !== 'reauth') {
-      onDone(password)
-      return
-    }
     setBusy(true)
     setProblem('')
     try {
-      await api.post('/vault/verify', { password })
-      onDone(password)
+      await attempt(password)
     } catch (err) {
-      setProblem(err instanceof ApiError && err.code === 'vault.password_wrong' ? t('The password is not right.') : errorText(err))
+      setProblem(isCode(err, 'vault.password_wrong') ? t('The password is not right.') : t('Too many attempts. Wait a few minutes and try again.'))
+      input.current?.select()
     } finally {
       setBusy(false)
     }
   }
 
-  const text = reason === 'reprompt'
-    ? t('This item asks for your password every time its secrets are shown or copied.')
-    : t('Secrets need a recent sign-in. Enter your password to keep going for 15 minutes.')
   return (
-    <Modal open title={t('Enter your password')} onClose={() => onDone(null)}
+    <Modal open title={t('Enter your password')} onClose={cancel}
       footer={(
         <>
-          <button type="button" className="button" onClick={() => onDone(null)} disabled={busy}>{t('Cancel')}</button>
+          <button type="button" className="button" onClick={cancel} disabled={busy}>{t('Cancel')}</button>
           <button type="submit" form="vault-password-form" className="button primary" disabled={busy || password === ''}>{t('Continue')}</button>
         </>
       )}>
       <form id="vault-password-form" className="ws-form" onSubmit={submit}>
-        <p className="muted-text">{text}</p>
         <Field label={t('Password')} htmlFor="vault-password" error={problem || undefined}>
-          <input id="vault-password" type="password" autoComplete="current-password" autoFocus value={password} onChange={e => setPassword(e.target.value)} />
+          <input ref={input} id="vault-password" type="password" autoComplete="current-password" autoFocus value={password} onChange={e => setPassword(e.target.value)} />
         </Field>
       </form>
     </Modal>
@@ -435,11 +454,11 @@ export type UsernameOptions = { kind: UsernameKind; capitalise: boolean; number:
 
 export const defaultUsernameOptions: UsernameOptions = { kind: 'word', capitalise: false, number: false, email: '', domain: '', forwarder: '' }
 
-export const usernameKinds: { kind: UsernameKind; label: string; help: string }[] = [
-  { kind: 'word', label: msg('Random word'), help: msg('A word from the EFF list, with a number if you like.') },
-  { kind: 'plus_email', label: msg('Plus-addressed email'), help: msg('Your address with +random before the @: mail still reaches you, and each site gets its own.') },
-  { kind: 'catch_all', label: msg('Catch-all email'), help: msg('A random address at a domain whose every address reaches you.') },
-  { kind: 'forwarded', label: msg('Forwarded email alias'), help: msg('A new address at your email forwarding service, which Beacon asks for with your API token: mail to it reaches you, and you can switch it off there.') },
+export const usernameKinds: { kind: UsernameKind; label: string }[] = [
+  { kind: 'word', label: msg('Random word') },
+  { kind: 'plus_email', label: msg('Plus-addressed email') },
+  { kind: 'catch_all', label: msg('Catch-all email') },
+  { kind: 'forwarded', label: msg('Forwarded email alias') },
 ]
 
 // generateUsername asks the vault for a username, or null when the options are not complete yet (no
@@ -527,4 +546,32 @@ export function fromBase64URL(text: string): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(new ArrayBuffer(s.length))
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i)
   return out
+}
+
+// useFirstClick keeps the second click of a double click from what has just come under the pointer: the dialog on
+// show, or the form it turned into (what names it).
+export function useFirstClick(what = '') {
+  const root = useRef<HTMLDivElement>(null)
+  const since = useRef(0)
+  useLayoutEffect(() => { since.current = performance.now() }, [what])
+  useEffect(() => {
+    const dialog = root.current?.closest('dialog')
+    const click = (e: MouseEvent) => {
+      if (e.detail > 1 && performance.now() - since.current < 600) { e.preventDefault(); e.stopPropagation() }
+    }
+    dialog?.addEventListener('click', click, true)
+    return () => dialog?.removeEventListener('click', click, true)
+  }, [])
+  return root
+}
+
+// StatePill is a row's state that a phone shows too, though its tone is calm: there a list leaves out the
+// success and neutral pills that stand alone in their cell.
+export function StatePill({ tone, children }: { tone: string; children: ReactNode }) {
+  return <span><span className={'pill-status ' + tone}>{children}</span></span>
+}
+
+// FirstClick is that guard inside a dialog without other modes.
+export function FirstClick() {
+  return <div ref={useFirstClick()} hidden />
 }

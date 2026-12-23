@@ -163,7 +163,7 @@ func (s *Service) Kubeconfig(who sshgate.Actor, name string, o KubeconfigOptions
 		return nil, err
 	}
 	if o.Base == "" {
-		return nil, fmt.Errorf("%w: Beacon's public URL is not set (Settings › General), so the kubeconfig cannot say where Beacon is", ErrUnavailable)
+		return nil, fmt.Errorf("%w: Beacon's public URL is not set (System settings › General), so the kubeconfig cannot say where Beacon is", ErrUnavailable)
 	}
 	if o.Run != "" && !validRun(o.Run) {
 		return nil, fmt.Errorf("%w: run is ALERT/DELIVERY, the ids of the agent run", ErrBadInput)

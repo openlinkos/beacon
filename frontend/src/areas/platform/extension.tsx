@@ -12,6 +12,7 @@ import { useI18n } from '../../lib/i18n'
 import { useMe } from '../../lib/session'
 import { DataTable, Mono, toast, useConfirm } from '../../ui'
 import { device } from './account'
+import { SettingsGroup } from './parts'
 import { AuthLayout } from './signin'
 import { codeError, SecondFactorCode } from './twofactor'
 import type { TwoFactorStatus } from './twofactor'
@@ -42,14 +43,14 @@ export function ConnectExtensionPage({ query }: { query: URLSearchParams }) {
   if (me.kind !== 'person') {
     return (
       <AuthLayout title={t('Connect a browser extension')}>
-        <p>{t('Only a person signed in with their account can connect a browser extension to their vault.')}</p>
+        <p>{t('Sign in with your account to connect an extension.')}</p>
       </AuthLayout>
     )
   }
   if (!challengeRE.test(challenge) || !stateRE.test(state)) {
     return (
       <AuthLayout title={t('Connect a browser extension')}>
-        <p className="operation-error" role="alert">{t('This address is not a connection request from the Beacon extension. Start again from the extension\'s settings.')}</p>
+        <p className="operation-error" role="alert">{t('This is not a request from the Beacon extension. Start again from its settings.')}</p>
       </AuthLayout>
     )
   }
@@ -87,18 +88,18 @@ export function ConnectExtensionPage({ query }: { query: URLSearchParams }) {
       </dl>
       <ul className="connect-may">
         <li><Icon name="search" size="xs" /><span>{t('It sees your logins\' names, usernames and addresses.')}</span></li>
-        <li><Icon name="key-round" size="xs" /><span>{t('It copies or fills one login\'s password or TOTP code when you ask, each recorded in the audit log.')}</span></li>
-        <li><Icon name="edit" size="xs" /><span>{t('When you choose to, it saves a new login or a changed password, keeps a TOTP secret read from a QR code, and makes or uses a passkey for the site you are on; Beacon keeps the passkey\'s private key. Each is recorded too.')}</span></li>
+        <li><Icon name="key-round" size="xs" /><span>{t('It copies or fills a password or TOTP code when you ask, each time recorded.')}</span></li>
+        <li><Icon name="edit" size="xs" /><span>{t('When you choose, it saves logins, TOTP secrets and passkeys, each time recorded.')}</span></li>
         <li><Icon name="shield" size="xs" /><span>{t('Nothing else: not your notes, cards or other items, machines or settings.')}</span></li>
       </ul>
-      <p className="notice connect-warning">
+      <p className="connect-warning">
         <Icon name="triangle-alert" size="sm" />
         <span>{t('Connect only if you started this from the Beacon extension in this browser just now.')}</span>
       </p>
       <form className="admin-form" onSubmit={e => void approve(e)} aria-busy={busy}>
         {confirming && (
           <>
-            <p className="field-help">{t('Connecting needs a recent sign-in. Enter your password again.')}</p>
+            <p className="field-help">{t('This needs a recent sign-in. Enter your password again.')}</p>
             <label className="field">
               <span>{t('Password')}</span>
               <input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required maxLength={1024} autoFocus />
@@ -107,8 +108,8 @@ export function ConnectExtensionPage({ query }: { query: URLSearchParams }) {
           </>
         )}
         <div className="form-actions">
-          <button type="button" className="button" disabled={busy} onClick={() => done({ error: 'access_denied', state })}>{t('Cancel')}</button>
           <button type="submit" className="button primary" disabled={busy || confirming && !password}>{t('Connect')}</button>
+          <button type="button" className="button" disabled={busy} onClick={() => done({ error: 'access_denied', state })}>{t('Cancel')}</button>
         </div>
       </form>
     </AuthLayout>
@@ -129,7 +130,7 @@ export function ConnectedExtensionPage({ hash }: { hash: string }) {
   return (
     <AuthLayout title={approved ? t('Browser extension approved') : t('Not connected')}>
       <p>{approved
-        ? t('The extension finishes connecting and closes this tab. If the tab stays open, start again from the extension\'s settings.')
+        ? t('The extension closes this tab once connected. If it stays open, start again from the extension.')
         : t('You did not connect the browser extension. You can close this tab.')}</p>
     </AuthLayout>
   )
@@ -148,7 +149,7 @@ export function BrowserExtensionsSection({ changed, onChange }: { changed: numbe
   function disconnect(d: Device) {
     confirm({
       title: t('Disconnect {name}?', { name: d.name }),
-      consequence: t('The extension can no longer fill logins from your vault; connect it again from its settings.'),
+      consequence: t('The extension can no longer fill logins.'),
       confirmLabel: t('Disconnect'),
       run: async () => {
         await api.del('/devices/' + encodeURIComponent(d.id))
@@ -160,12 +161,8 @@ export function BrowserExtensionsSection({ changed, onChange }: { changed: numbe
   }
 
   return (
-    <section className="page-section" id="browser-extensions">
-      <div className="section-heading"><h2>{t('Browser extensions')}</h2></div>
-      <p className="field-help">
-        {t('Beacon\'s browser extension fills logins from your vault. Install it, enter {address} in its settings and choose Connect.', { address: location.origin })}{' '}
-        <a href={docs} target="_blank" rel="noreferrer">{t('How to install it')}</a>
-      </p>
+    <SettingsGroup id="browser-extensions" title={t('Browser extensions')} actions={<a className="button btn-sm" href={docs} target="_blank" rel="noreferrer"><Icon name="external-link" size="xs" /><span>{t('How to install it')}</span></a>}>
+      <p className="setting-line">{t('Enter {address} in the extension’s settings to connect it.', { address: location.origin })}</p>
       <DataTable
         label={t('Browser extensions')}
         rows={devices.data?.devices}
@@ -182,9 +179,9 @@ export function BrowserExtensionsSection({ changed, onChange }: { changed: numbe
           { key: 'expires', header: t('Ends'), render: d => <time dateTime={d.expires} title={format.dateTime(d.expires)}>{format.date(d.expires)}</time>, phone: false },
           { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '130px', render: d => <button type="button" className="button btn-sm danger" onClick={() => disconnect(d)}>{t('Disconnect')}</button> },
         ]}
-        empty={<p className="field-help">{t('No browser extension is connected to your vault.')}</p>}
+        empty={<p className="data-none">{t('No browser extensions')}</p>}
       />
       {confirmDialog}
-    </section>
+    </SettingsGroup>
   )
 }

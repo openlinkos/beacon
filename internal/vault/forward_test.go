@@ -200,7 +200,7 @@ func TestForwardedEmailAliases(t *testing.T) {
 		}
 	}
 	joined := strings.Join(records, "\n")
-	if !strings.Contains(joined, "vault.generate.alias SimpleLogin for shop.example.com") ||
+	if !strings.Contains(joined, "vault.generate.alias SimpleLogin") || strings.Contains(joined, "shop.example.com") ||
 		!strings.Contains(joined, "vault.preferences addy.io: API token set; addy.io: domain anonaddy.example.com;") {
 		t.Fatalf("audit: %s", joined)
 	}

@@ -6,6 +6,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../icons'
 import { useI18n } from '../lib/i18n'
 import type { I18n } from '../lib/i18n'
+import { useMe } from '../lib/session'
+import type { Me } from '../lib/session'
 import { navigate } from '../navigation'
 
 export type PaletteItem = {
@@ -22,7 +24,7 @@ export type PaletteProvider = {
   id: string
   scope?: string // 'a|b': asked only for whoever has one of them
   minQuery?: number // characters before it is asked; default 1
-  search: (query: string, ctx: { t: I18n['t']; signal: AbortSignal }) => Promise<PaletteItem[]> | PaletteItem[]
+  search: (query: string, ctx: { t: I18n['t']; signal: AbortSignal; me: Me }) => Promise<PaletteItem[]> | PaletteItem[]
 }
 
 type Entry = PaletteItem & { key: string }
@@ -38,6 +40,7 @@ export function CommandPalette({ open, onClose, items, providers }: {
   providers: PaletteProvider[] // already filtered by scope
 }) {
   const { t } = useI18n()
+  const me = useMe()
   const dialog = useRef<HTMLDialogElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [query, setQuery] = useState('')
@@ -72,7 +75,7 @@ export function CommandPalette({ open, onClose, items, providers }: {
       setSearching(true)
       const answers = await Promise.all(asked.map(async p => {
         try {
-          const list = await p.search(q, { t, signal: controller.signal })
+          const list = await p.search(q, { t, signal: controller.signal, me })
           return list.map(item => ({ ...item, key: p.id + ':' + item.id }))
         } catch {
           return [] // one provider failing leaves the others
@@ -87,7 +90,7 @@ export function CommandPalette({ open, onClose, items, providers }: {
       controller.abort()
       window.clearTimeout(timer)
     }
-  }, [q, open, providers, t])
+  }, [q, open, providers, t, me])
 
   const entries: Entry[] = useMemo(
     () => [...items.filter(i => matches(i, q)).map(i => ({ ...i, key: 'page:' + i.id })), ...found],
@@ -161,12 +164,12 @@ export function CommandPalette({ open, onClose, items, providers }: {
                 <Icon name={entry.icon || 'chevron-right'} size="sm" />
                 <span className="palette-label">{entry.label}</span>
                 {entry.sub && <span className="palette-group">{entry.sub}</span>}
-                {idx === active && <Icon name="corner-down-left" size="xs" className="palette-enter" />}
+                {idx === active && <Icon name="corner-down-left" size="xs" />}
               </div>
             </div>
           )
         })}
-        {entries.length === 0 && !searching && <p className="palette-empty">{t('Nothing found.')}</p>}
+        {entries.length === 0 && !searching && <p className="palette-empty">{t('Nothing found')}</p>}
         {searching && <p className="palette-empty" role="status">{t('Searching…')}</p>}
       </div>
     </dialog>

@@ -107,7 +107,7 @@ func TestMCP(t *testing.T) {
 
 	read := connect(t, srv.URL, e.Token(t, "reader", "status:read"))
 	tools, err := read.ListTools(context.Background(), nil)
-	if err != nil || len(tools.Tools) != 20 { // 28 with the monitors' five and the vault's three
+	if err != nil || len(tools.Tools) != 21 { // 30 with the overview, the monitors' five and the vault's three
 		t.Fatalf("tools: %d %v", len(tools.Tools), err)
 	}
 	for _, tool := range tools.Tools {
@@ -142,6 +142,17 @@ func TestMCP(t *testing.T) {
 	}
 	if a := e.Store.AuditLog(1); a[0].Via != "mcp" || a[0].Actor != "claude-code" {
 		t.Errorf("audit: %+v", a[0])
+	}
+	// several at once: what came of each, and nothing of a single alert's answer
+	res, text = call(t, write, "ack_alert", map[string]any{"ids": []string{testutil.GroupID(), "0123456789ab"}, "note": "on it"})
+	if res.IsError || !strings.HasPrefix(text, `{"results":[`) || !strings.Contains(text, `"by":"claude-code","code":"alert.acknowledged"`) || !strings.Contains(text, `"code":"alert.not_found"`) {
+		t.Errorf("several acknowledged: %v %s", res.IsError, text)
+	}
+	if res, text := call(t, write, "silence_alert", map[string]any{"ids": []string{testutil.GroupID()}, "duration": "4h", "comment": "harbor upgrade"}); res.IsError || !strings.Contains(text, `"ok":true`) {
+		t.Errorf("several silenced: %s", text)
+	}
+	if res, text := call(t, write, "ack_alert", map[string]any{"ids": []string{testutil.GroupID()}, "takeover": true}); !res.IsError {
+		t.Errorf("several taken over: %s", text)
 	}
 	if res, _ := call(t, write, "expire_silence", map[string]any{"silence_id": "sil-1"}); res.IsError || len(e.AM.Expired) != 1 {
 		t.Errorf("expire_silence failed")

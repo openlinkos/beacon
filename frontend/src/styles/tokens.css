@@ -1,0 +1,140 @@
+/* The console's look, on one set of rules:
+   - One sheet lies on the ground, and holds the page. A list runs from edge to edge of it; what is not a list has a
+     line around it. Nothing is lifted by a shadow but what opens over the page.
+   - Ink says and does: words, and the button that acts. Colour is a state (green, amber, red), a link or what is
+     chosen (blue), or data in a chart. Nothing is coloured to look lively.
+   - Text has two weights and few sizes: 12, 13, 13.5, 17, 20, and 24 for a number. Curves: 6, 8, 10, 14.
+   - Movement says where a thing came from or went (motion.css), and gives way at once.
+
+   The files, in the order main.tsx loads them: these tokens; base.css, plain elements and words; controls.css, buttons
+   and fields; frame.css, the bar, the menu, the page and an object's page; parts.css, what pages are made of;
+   table.css, lists; overlay.css, what opens over the page; terminal.css; motion.css, movement. Then each area's own.
+   What more than one area uses is here, and a part's properties are said once, so an area's rule only adds to it. */
+
+/* Text is regular and medium only, in either script: the ranges give anything heavier its medium. */
+@font-face { font-family: 'Geist UI'; src: url('/static/ol/fonts/Geist-Variable.woff2') format('woff2'); font-weight: 100 560; font-display: swap; }
+@font-face { font-family: 'Geist Mono'; src: url('/static/ol/fonts/GeistMono-Variable.woff2') format('woff2'); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: 'Han UI'; src: local('PingFangSC-Regular'), local('PingFang SC Regular'); font-weight: 100 470; }
+@font-face { font-family: 'Han UI'; src: local('PingFangSC-Medium'), local('PingFang SC Medium'); font-weight: 480 900; }
+
+:root {
+  color-scheme: light;
+  --font-sans: 'Geist UI', 'Han UI', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
+
+  /* the colours the others are mixed from, without their opacity: oklch(var(--tint) / 0.05) */
+  --ground: 0.972 0.0025 264;
+  --page: 1 0 0;
+  --lift: 1 0 0;
+  --tint: 0.22 0.012 264;
+  --blue: 0.53 0.205 260;
+  --red: 0.6 0.225 25;
+
+  /* surfaces: the ground, the sheet on it, what opens over the page */
+  --canvas: oklch(var(--ground));
+  --surface: oklch(var(--page));
+  --surface-subtle: oklch(var(--tint) / 0.022);
+  --surface-hover: oklch(var(--tint) / 0.045);
+  --raised: oklch(var(--lift));
+  --glass: oklch(var(--lift) / 0.8);
+
+  /* words, lines */
+  --ink: oklch(0.205 0.008 264);
+  --ink-2: oklch(0.36 0.01 264);
+  --menu: oklch(0.4 0.01 264);
+  --muted: oklch(0.505 0.011 264);
+  --muted-2: oklch(0.545 0.011 264);
+  --border: oklch(var(--tint) / 0.09);
+  --border-strong: oklch(var(--tint) / 0.16);
+  --line: 0 0 0 1px var(--border);
+  --line-inside: inset 0 0 0 1px var(--border);
+
+  /* what acts is ink; a link and what is chosen are blue */
+  --fill: oklch(0.235 0.008 264);
+  --fill-ink: oklch(1 0 0);
+  --fill-hover: oklch(0.34 0.01 264);
+  --fill-shadow: 0 1px 2px oklch(0.2 0.01 264 / 0.2);
+  --button: var(--surface);
+  --button-hover: color-mix(in oklab, var(--surface), var(--ink) 4%);
+  --field: var(--surface);
+  --chip: oklch(var(--lift));
+  --chip-shadow: var(--line), 0 1px 2px oklch(0.2 0.01 264 / 0.07);
+  --accent: oklch(var(--blue));
+  --accent-hover: oklch(0.46 0.2 261);
+  --accent-ink: oklch(1 0 0);
+  --accent-soft: oklch(var(--blue) / 0.07);
+  --accent-ring: oklch(var(--blue) / 0.4);
+
+  /* states: as a word, as the ground under it, and as a dot or a bar */
+  --success: oklch(0.48 0.115 155);
+  --success-soft: oklch(0.7 0.15 155 / 0.12);
+  --warning: oklch(0.5 0.11 68);
+  --warning-soft: oklch(0.8 0.15 80 / 0.17);
+  --danger: oklch(0.52 0.205 26);
+  --danger-soft: oklch(var(--red) / 0.08);
+  --info: oklch(0.5 0.17 260);
+  --alive: oklch(0.66 0.155 154);
+  --beat: oklch(0.74 0.135 156); /* a heartbeat that was fine */
+  --wait: oklch(0.77 0.155 75);
+  --ember: oklch(var(--red));
+  --series-1: #257de0; --series-2: #009a7c; --series-3: #8159dc; --series-4: #bd7c00; --series-5: #d6447f; --series-6: #008a17;
+
+  --code-bg: oklch(var(--tint) / 0.035);
+  /* a terminal's screen, the same in both themes */
+  --screen: #0c0d0f;
+  --screen-ink: #d6d7da;
+
+  /* the shadow of a menu, and of a dialog */
+  --shadow-md: 0 0 0 1px oklch(var(--tint) / 0.08), 0 2px 4px oklch(0.2 0.01 264 / 0.04), 0 12px 32px -8px oklch(0.2 0.01 264 / 0.18);
+  --shadow-lg: 0 0 0 1px oklch(var(--tint) / 0.08), 0 8px 16px -4px oklch(0.2 0.01 264 / 0.08), 0 32px 80px -16px oklch(0.2 0.01 264 / 0.3);
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+
+  /* movement: entering and leaving, going across, sheets, a mark that settles */
+  --ease: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-across: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+  --spring: linear(0, 0.017 1.4%, 0.071 3%, 0.29 7.4%, 0.575 12.7%, 0.755 17.2%, 0.882 21.8%, 0.96 26.6%, 1.007 32%, 1.025 38.6%, 1.022 46.4%, 1.004 63%, 1);
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --ground: 0.143 0.004 264;
+  --page: 0.178 0.005 264;
+  --lift: 0.222 0.006 264;
+  --tint: 0.96 0.006 264;
+  --blue: 0.72 0.13 256;
+  --red: 0.68 0.2 26;
+  --surface-hover: oklch(var(--tint) / 0.055);
+  --ink: oklch(0.95 0.003 264);
+  --ink-2: oklch(0.81 0.006 264);
+  --menu: oklch(0.76 0.007 264);
+  --muted: oklch(0.68 0.009 264);
+  --muted-2: oklch(0.63 0.01 264);
+  --border-strong: oklch(var(--tint) / 0.17);
+  --fill: oklch(0.94 0.003 264);
+  --fill-ink: oklch(0.18 0.005 264);
+  --fill-hover: oklch(1 0 0);
+  --fill-shadow: none;
+  --button: oklch(var(--tint) / 0.05);
+  --button-hover: oklch(var(--tint) / 0.1);
+  --field: oklch(var(--tint) / 0.035);
+  --chip: oklch(var(--tint) / 0.1);
+  --chip-shadow: none;
+  --accent-hover: oklch(0.8 0.1 256);
+  --accent-soft: oklch(var(--blue) / 0.12);
+  --success: oklch(0.79 0.13 155);
+  --success-soft: oklch(0.78 0.14 155 / 0.12);
+  --warning: oklch(0.83 0.125 80);
+  --warning-soft: oklch(0.82 0.13 80 / 0.13);
+  --danger: oklch(0.74 0.16 26);
+  --danger-soft: oklch(var(--red) / 0.15);
+  --info: oklch(0.78 0.1 256);
+  --alive: oklch(0.75 0.155 155);
+  --beat: oklch(0.62 0.12 156);
+  --series-1: #338ced; --series-2: #00a888; --series-3: #9b74e8; --series-4: #d28e05; --series-5: #e24d8b; --series-6: #0aac23;
+  --shadow-md: 0 0 0 1px oklch(var(--tint) / 0.12), 0 16px 40px -8px oklch(0 0 0 / 0.7);
+  --shadow-lg: 0 0 0 1px oklch(var(--tint) / 0.13), 0 40px 100px -16px oklch(0 0 0 / 0.9);
+}

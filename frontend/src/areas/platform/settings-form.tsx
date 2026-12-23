@@ -1,0 +1,210 @@
+// The form of a section of the settings, on whichever page has it: its fields in groups, saved together. It reads
+// GET /settings/{section} and saves a merge patch of what changed with PATCH /settings/{section} and if_version, so
+// that a change made meanwhile is refused rather than overwritten. The API's settings.invalid answer has one
+// complaint a line; each line that names a field goes under it.
+import { useEffect, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+import { api, ApiError, errorText, say, useResource } from '../../lib/api'
+import { useI18n } from '../../lib/i18n'
+import { useForm } from '../../lib/panels'
+import { useCan } from '../../lib/session'
+import { Changed, DurationInput, Field, SkeletonRows, toast, useDraft } from '../../ui'
+import type { Labels } from '../../ui'
+import { SettingsGroup, SettingsPage } from './parts'
+
+export type Section = {
+  version: number
+  section: string
+  settings: Record<string, unknown>
+  configured_secrets?: Record<string, boolean>
+}
+
+// Read is a setting as text, by its path.
+type Read = (path: string) => string
+
+export type FieldDef = {
+  path: string // key.sub within the section's settings
+  label: string
+  help?: string
+  kind: 'text' | 'number' | 'bool' | 'duration' | 'list' | 'select' | 'secret'
+  options?: [string, string][]
+  secret?: string // the secret's key, for kind secret
+  configured?: string // the configured_secrets flag that says it is set
+  moved?: (was: Read, now: Read) => boolean // whether the form sends the secret to another server than the saved settings do
+  user?: string // the user name a password goes with: without one there is none, and the one kept is cleared
+  only?: [string, string] // shown only while that other field has that value
+  never?: string // the word for a duration of nought, where nought turns it off
+  seconds?: boolean // a duration that may be under a minute
+}
+
+export type GroupDef = {
+  title: string
+  fields: FieldDef[]
+  configured?: string // the flag that says the service it is about is set up
+}
+
+// ListInput is a list, one a line, as typed until the field is left.
+function ListInput({ id, value, onChange, disabled }: { id: string; value: string[]; onChange: (v: string[]) => void; disabled: boolean }) {
+  const [text, setText] = useState<string | null>(null)
+  return (
+    <textarea id={id} className="mono-textarea" rows={3} value={text ?? value.join('\n')} disabled={disabled} spellCheck={false}
+      onChange={e => { setText(e.target.value); onChange(e.target.value.split('\n').map(s => s.trim()).filter(Boolean)) }} onBlur={() => setText(null)} />
+  )
+}
+
+function get(obj: Record<string, unknown>, path: string): unknown {
+  return path.split('.').reduce<unknown>((o, k) => (o && typeof o === 'object' ? (o as Record<string, unknown>)[k] : undefined), obj)
+}
+
+function patchFor(path: string, value: unknown): Record<string, unknown> {
+  const keys = path.split('.')
+  const out: Record<string, unknown> = {}
+  let cur = out
+  keys.forEach((k, i) => {
+    if (i === keys.length - 1) cur[k] = value
+    else { cur[k] = {}; cur = cur[k] as Record<string, unknown> }
+  })
+  return out
+}
+
+// fieldErrors puts each line of a settings.invalid answer under the field whose key it begins with
+// (feishu.on_call: …, pushover.retry must …), the longest key first; the rest stay above the form.
+function fieldErrors(message: string, keys: string[]): { byKey: Record<string, string>; rest: string[] } {
+  const byKey: Record<string, string> = {}
+  const rest: string[] = []
+  for (const line of message.split('\n').map(l => l.trim()).filter(Boolean)) {
+    const key = keys.filter(k => k && line.startsWith(k) && /^[\s:.[]/.test(line.slice(k.length))).sort((a, b) => b.length - a.length)[0]
+    if (key) byKey[key] = (byKey[key] ? byKey[key] + '\n' : '') + say(line)
+    else rest.push(say(line))
+  }
+  return { byKey, rest }
+}
+
+function merge(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...a }
+  for (const [k, v] of Object.entries(b)) {
+    out[k] = v && typeof v === 'object' && !Array.isArray(v) && out[k] && typeof out[k] === 'object' ? merge(out[k] as Record<string, unknown>, v as Record<string, unknown>) : v
+  }
+  return out
+}
+
+// SettingsForm is a section's form under its page's heading, with what comes before it: while it is read, and if it
+// cannot be. check finds what is wrong with the secrets typed that the API would say in words of its own; children
+// come after the last group.
+export function SettingsForm({ id, from, groups, check, children }: {
+  id: string
+  from: ReturnType<typeof useResource<Section>>
+  groups: GroupDef[]
+  check?: (secrets: Record<string, string>) => string[]
+  children?: ReactNode
+}) {
+  const got = from.data?.section === id ? from.data : undefined
+  return (
+    <>
+      {from.error && <p className="operation-error" role="alert">{errorText(from.error)}</p>}
+      {!got && !from.error && <SkeletonRows rows={4} />}
+      {got && <SettingsPage key={id}><Groups id={id} groups={groups} data={got} reload={from.reload} check={check}>{children}</Groups></SettingsPage>}
+    </>
+  )
+}
+
+// Groups is the form itself: the button stays at the foot of the window while there is more of the form below.
+function Groups({ id, groups, data, reload, check, children }: { id: string; groups: GroupDef[]; data: Section; reload: () => Promise<unknown>; check?: (secrets: Record<string, string>) => string[]; children?: ReactNode }) {
+  const canSave = useCan('accounts:write')
+  const { t } = useI18n()
+  const [secrets, setSecrets] = useState<Record<string, string>>({})
+  const fields = groups.flatMap(g => g.fields).filter(f => f.path)
+  const draft = useDraft<Record<string, unknown>>(Object.fromEntries(fields.map(f => [f.path, get(data.settings, f.path)])), data.version, Object.values(secrets).some(v => v !== ''))
+  const { value: values, changed } = draft
+  const [errors, setErrors] = useState<{ byKey: Record<string, string>; rest: string[] }>({ byKey: {}, rest: [] })
+  const [busy, setBusy] = useState(false)
+  const root = useRef<HTMLFormElement>(null)
+  // the first field the API complains of may be out of sight
+  useEffect(() => { if (Object.keys(errors.byKey).length) root.current?.querySelector('[data-invalid]')?.scrollIntoView({ block: 'center' }) }, [errors])
+  const value = (path: string) => (path in values ? values[path] : get(data.settings, path))
+  useForm(changed)
+  const isSet = (f: FieldDef) => f.kind === 'secret' && (data.configured_secrets?.[f.configured ?? ''] ?? false)
+  const hidden = (f: FieldDef) => !!f.only && value(f.only[0]) !== f.only[1]
+  const alone = (f: FieldDef) => !!f.user && !value(f.user) // a password without its user name
+  const moved = (f: FieldDef) => isSet(f) && !alone(f) && !!f.moved?.(p => String(get(data.settings, p) ?? ''), p => String(value(p) ?? ''))
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    const wrong = check?.(secrets) ?? []
+    setErrors({ byKey: {}, rest: wrong })
+    if (wrong.length) return
+    setBusy(true)
+    let patch: Record<string, unknown> = {}
+    const unseen = groups.flatMap(g => g.fields).filter(hidden).map(f => f.path)
+    for (const [path, v] of Object.entries(draft.own)) if (!unseen.includes(path)) patch = merge(patch, patchFor(path, v))
+    const secretPatch = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v !== ''))
+    for (const f of groups.flatMap(g => g.fields)) if (isSet(f) && alone(f) && !secrets[f.secret!]) secretPatch[f.secret!] = ''
+    try {
+      await draft.save((_, version) => api.patch('/settings/' + id, { if_version: version, settings: patch, secrets: Object.keys(secretPatch).length ? secretPatch : undefined }))
+      toast(t('Settings saved'))
+      setSecrets({})
+      await reload()
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'settings.invalid') {
+        setErrors(fieldErrors(err.message, groups.flatMap(g => g.fields).flatMap(f => [f.path, f.secret ?? ''])))
+      } else {
+        setErrors({ byKey: {}, rest: [errorText(err)] })
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const labels: Labels<Record<string, unknown>> = Object.fromEntries(fields.map(f => [f.path, f.options ? [f.label, (v: unknown) => f.options!.find(([x]) => x === v)?.[1] ?? String(v ?? '')] : f.label]))
+  return (
+    <form ref={root} onSubmit={e => void save(e)}>
+      {groups.map(g => (
+        <SettingsGroup key={g.title} title={g.title} status={g.configured && (data.configured_secrets?.[g.configured]
+          ? <span className="pill-status success">{t('Set')}</span> : <span className="pill-status neutral">{t('Not set')}</span>)}>
+          {g.fields.filter(f => !hidden(f)).map(f => {
+            const fid = 'set-' + (f.path || f.secret)
+            const set = (v: unknown) => draft.set({ [f.path]: v })
+            const error = errors.byKey[f.path || f.secret || '']
+            if (f.kind === 'bool') {
+              return (
+                <label key={fid} className="choice">
+                  <input type="checkbox" checked={Boolean(value(f.path))} onChange={e => set(e.target.checked)} disabled={!canSave} />
+                  <span className="choice-text"><span>{f.label}</span>{f.help && <small className="field-help">{f.help}</small>}</span>
+                </label>
+              )
+            }
+            const own = value(f.path)
+            return (
+              <Field key={fid} label={f.label} help={moved(f) ? t('The destination changed. Give its secrets again.') : isSet(f) && !alone(f) ? t('Set. Leave empty to keep it.') : f.help} htmlFor={fid} error={error}>
+                {f.kind === 'secret' ? (
+                  <input id={fid} type="password" autoComplete="off" required={moved(f)} placeholder={isSet(f) && !moved(f) ? '••••••••' : ''} value={secrets[f.secret ?? ''] ?? ''} onChange={e => setSecrets({ ...secrets, [f.secret ?? '']: e.target.value })} disabled={!canSave} />
+                ) : f.kind === 'select' ? (
+                  <select id={fid} value={String(own || f.options?.[0]?.[0] || '')} onChange={e => set(e.target.value)} disabled={!canSave}>
+                    {f.options?.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                  </select>
+                ) : f.kind === 'number' ? (
+                  <input id={fid} type="number" inputMode="numeric" min={0} className="mono-input setting-short" value={String(own ?? '')} disabled={!canSave}
+                    onChange={e => set(e.target.value === '' ? 0 : Number(e.target.value))} />
+                ) : f.kind === 'list' ? (
+                  <ListInput id={fid} value={(own as string[] | null) ?? []} onChange={set} disabled={!canSave} />
+                ) : f.kind === 'duration' ? (
+                  <DurationInput id={fid} value={String(own ?? '')} onChange={set} disabled={!canSave} never={f.never} seconds={f.seconds} />
+                ) : (
+                  <input id={fid} value={String(own ?? '')} onChange={e => set(e.target.value)} disabled={!canSave} />
+                )}
+              </Field>
+            )
+          })}
+        </SettingsGroup>
+      ))}
+      {children}
+      {canSave && (
+        <footer className="settings-save">
+          {draft.theirs ? <Changed draft={draft} labels={labels} /> : errors.rest.map((r, i) => <p key={i} className="operation-error" role="alert">{r}</p>)}
+          <button type="submit" className="button primary" disabled={!changed || busy}>{t('Save')}</button>
+          {changed && <button type="button" className="button" disabled={busy} onClick={() => { draft.reset(); setSecrets({}); setErrors({ byKey: {}, rest: [] }) }}>{t('Discard')}</button>}
+        </footer>
+      )}
+    </form>
+  )
+}

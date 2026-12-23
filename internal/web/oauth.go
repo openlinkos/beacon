@@ -28,13 +28,13 @@ import (
 // does; a reused agent that reaches no machine is allowed with none.
 
 type consentLabels struct {
-	Agent, AgentHint, Preset, Machines, All, Some, Duration, Allow, Deny, SignedIn, SignOut, Back string
+	Agent, Preset, Machines, All, Some, Duration, Allow, Deny, SignedIn, SignOut, Back string
 }
 
 type consentPage struct {
 	shell
 	L                  consentLabels
-	Heading, Intro     string
+	Heading            string
 	Fields             []kv
 	AgentName          string
 	Presets, Durations []option
@@ -72,26 +72,26 @@ func consentCSP(w http.ResponseWriter, q oauth.Request) {
 }
 
 func (s *Server) oauthBroken(w http.ResponseWriter, r *http.Request, p *oauth.Problem) {
-	text := s.t("The request is not right, so Beacon stops here; try signing in again from the client.")
+	text := s.t("The request is invalid: sign in again from the client.")
 	why := ""
 	if p.Code == "invalid_client" {
-		text = s.t("Beacon does not know this client: a client registers itself, or names its metadata document, before it sends you here.")
+		text = s.t("Unknown client: it must register, or name its metadata document, first.")
 		// such as a metadata document Beacon could not fetch: the person who started the sign-in, and
 		// whoever reads the log, see why, so that they can put it right
 		why = p.Description
 		s.log().Warn("an MCP client's sign-in stopped: Beacon does not know the client", "client_id", r.URL.Query().Get("client_id"), "why", p.Description)
 	} else if strings.Contains(p.Description, "redirect_uri") {
-		text = s.t("The client asked to send you back to an address it did not register, so Beacon stops here.")
+		text = s.t("The client asked to return you to an address it did not register.")
 	}
-	page := consentPage{shell: s.bare(r, s.t("Sign in")), L: s.consentLabels(), Heading: s.t("This sign-in cannot go on"), Broken: text, BrokenWhy: why}
+	page := consentPage{shell: s.bare(r, s.t("Sign in")), L: s.consentLabels(), Heading: s.t("Sign-in stopped"), Broken: text, BrokenWhy: why}
 	s.renderStatus(w, http.StatusBadRequest, consentTmpl, page)
 }
 
 func (s *Server) consentLabels() consentLabels {
 	return consentLabels{
-		Agent: s.t("Agent name"), AgentHint: s.t("Its name in the audit log and the chat, after yours. The same name later reuses the agent."),
-		Preset: s.t("What it may do"), Machines: s.t("Machines"), Some: s.t("Only these"),
-		Duration: s.t("For how long"), Allow: s.t("Allow"), Deny: s.t("Deny"), SignOut: s.t("Sign out"),
+		Agent:  s.t("Agent name"),
+		Preset: s.t("Permissions"), Machines: s.t("Machines"), Some: s.t("Only these"),
+		Duration: s.t("Valid for"), Allow: s.t("Allow"), Deny: s.t("Deny"), SignOut: s.t("Sign out"),
 		All: s.t("All machines, including ones added later"),
 	}
 }
@@ -235,22 +235,21 @@ func (s *Server) newAgentName(base, username string) string {
 func (s *Server) consentProvenance(page *consentPage, q oauth.Request) {
 	switch {
 	case q.Document():
-		page.Provenance = s.t("Its name and where it sends you are what a document on %s says. Allow it only if you expect a client from that site.", q.DocumentHost())
+		page.Provenance = s.t("Its name and return address come from a document on %s. Allow it only if you expect a client from that site.", q.DocumentHost())
 	case !q.Registered.IsZero():
-		page.Provenance = s.t("It registered itself with Beacon at %s and chose its own name: anyone can register a client under any name. Allow it only if you started this sign-in yourself, just now.", s.clock(q.Registered))
+		page.Provenance = s.t("It registered itself at %s under a name it chose, as anyone can under any name. Allow it only if you just started this sign-in.", s.clock(q.Registered))
 	}
 	if !q.RedirectLocal() {
-		page.RedirectWarning = s.t("Whatever you answer, Beacon sends you, with the code that signs the client in, to the website %s, not to a program on this computer. Allow it only if you trust that site.", q.FormAction())
+		page.RedirectWarning = s.t("Your answer and the sign-in code go to the website %s, not to a program on this computer. Allow it only if you trust that site.", q.FormAction())
 	}
 }
 
 func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, q oauth.Request, status int, c consentChoice) {
 	name := q.ClientName
 	page := consentPage{shell: s.bare(r, s.t("Allow %s", name)), L: s.consentLabels(), Heading: s.t("%s wants to use Beacon as you", name),
-		Intro:     s.t("It acts as one of your agents, named %s / the name below in the audit log and the chat, and never does more than your role (%s) allows.", v.Account.Username, s.roleName(v.Account.Role)),
 		AgentName: c.Agent, Presets: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), CanAll: true, Error: c.Problem,
 		SignedInAs: s.t("Signed in as %s (%s).", v.Account.DisplayName, v.Account.Username),
-		Return:     s.t("Whatever you answer, Beacon sends you back to %s.", q.FormAction())}
+		Return:     s.t("Either answer returns you to %s.", q.FormAction())}
 	s.consentProvenance(&page, q)
 	page.CSRF = v.Session.CSRF
 	reused, isReused := s.Store.Agent(c.Agent)
@@ -277,7 +276,7 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 	slices.SortFunc(page.Machines, func(a, b option) int { return strings.Compare(a.Value, b.Value) })
 	if !page.CanAll && len(page.Machines) == 0 { // nothing to choose
 		page.AllMachines = false
-		page.NoMachines = s.t("Agent %s reaches no machine, so this sign-in reaches none.", c.Agent)
+		page.NoMachines = s.t("Agent %s reaches no machines", c.Agent)
 	}
 	for i, d := range oauth.Durations {
 		label := s.t("%d days", int(d.Hours()/24))
@@ -335,11 +334,11 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrExists):
-			c.Problem = s.t("That name is taken; choose another.")
+			c.Problem = s.t("That name is taken: choose another.")
 		case errors.Is(err, bridge.ErrUnrecorded):
-			c.Problem = s.t("The audit log cannot be written now, so nothing was changed; try again once it can.")
+			c.Problem = s.t("The audit log cannot be written, so nothing changed: try again later.")
 		default:
-			c.Problem = s.t("That did not work: check the name (2 to 40 lower-case letters, digits, dots, dashes and underscores), the machines, and that the preset is within the owner's role.")
+			c.Problem = s.t("That did not work. Check the name (2 to 40 lower-case letters, digits, dots, dashes or underscores), the machines and the preset.")
 		}
 		s.consentForm(w, r, v, q, http.StatusBadRequest, c)
 		return
@@ -347,7 +346,7 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	to, err := s.OAuth.Code(r, q, a.Name, c.Preset, machines, until)
 	if err != nil {
 		s.log().Error("oauth: issuing a code failed", "err", err)
-		c.Problem = s.t("That did not work; the log says why.")
+		c.Problem = s.t("That did not work: see the log.")
 		s.consentForm(w, r, v, q, http.StatusInternalServerError, c)
 		return
 	}

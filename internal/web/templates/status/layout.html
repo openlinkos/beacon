@@ -13,6 +13,7 @@
 {{end}}{{range .Alternates}}<link rel="alternate" hreflang="{{.HrefLang}}" href="{{.Href}}">
 {{end}}{{if .NoIndex}}<meta name="robots" content="noindex, nofollow">
 {{end}}<link rel="stylesheet" href="/static/ol/ui.css?v={{.Version}}">
+<link rel="stylesheet" href="/static/pages.css?v={{.Version}}">
 <link rel="stylesheet" href="/static/status.css?v={{.Version}}">
 {{if .CSS}}<link rel="stylesheet" href="{{.CSS}}">
 {{end}}{{if .Refresh}}<script src="/static/status-refresh.js?v={{.Version}}" defer></script>
@@ -26,7 +27,7 @@
   <a class="ol-brand" href="{{.Root}}">{{.Mark}}<span>{{.Name}}</span></a>
   <nav class="ol-site-nav" aria-label="{{.L.OnThisPage}}">{{block "nav" .}}{{end}}</nav>
   <div class="ol-site-tools">
-    {{if .Langs}}<button class="ol-btn ol-btn-ghost ol-btn-sm" type="button" popovertarget="language" aria-label="{{.L.Language}}: {{.LangName}}">{{iconSm "languages"}}{{.LangName}}{{iconSm "chevron-down"}}</button>
+    {{if .Langs}}<button class="ol-btn ol-btn-ghost ol-btn-sm" type="button" popovertarget="language" aria-label="{{.L.Language}}: {{.LangName}}">{{.LangName}}{{iconSm "chevron-down"}}</button>
     <div class="ol-menu ol-menu-end" id="language" popover>
       {{range .Langs}}<a class="ol-menu-item" href="{{.Href}}" lang="{{.Code}}" hreflang="{{.HrefLang}}"{{if .Current}} aria-current="true"{{end}}>{{.Name}}</a>
       {{end}}
@@ -44,13 +45,9 @@
 {{template "content" .}}
 </main>
 <footer class="ol-site-footer">
-  <div>
-    <a class="ol-brand" href="{{.Root}}">{{.Mark}}<span>{{.Name}}</span></a>
-    {{if .Feed}}<p class="ol-site-footer-note"><a href="{{.Feed}}">{{.L.Subscribe}}</a> · <a href="{{.JSON}}">{{.L.JSONLink}}</a></p>{{end}}
-    {{with .Powered}}<p class="ol-site-footer-note bc-powered"><a href="{{.Docs}}" data-brand="beacon">{{.Mark}}<span>{{.Label}}</span></a> · <a href="{{.Repo}}">{{.RepoLabel}}</a></p>{{end}}
-  </div>
-  {{with .Menu}}{{range .Groups}}{{if .Title}}<div class="bc-footer-col" role="group" aria-label="{{.Title}}"><span class="bc-footer-title">{{.Title}}</span>{{range .Links}}<a href="{{.URL}}">{{.Title}}</a>{{end}}</div>{{end}}{{end}}{{end}}
-  {{if .FooterLinks}}<div class="ol-site-footer-links">{{range .FooterLinks}}<a href="{{.URL}}">{{.Title}}</a>{{end}}</div>{{end}}
+  {{with .Menu}}<div class="bc-footer-menu">{{range .Groups}}{{if .Title}}<div class="bc-footer-col" role="group" aria-label="{{.Title}}"><span class="bc-footer-title">{{.Title}}</span>{{range .Links}}<a href="{{.URL}}">{{.Title}}</a>{{end}}</div>{{end}}{{end}}</div>{{end}}
+  {{if or .FooterLinks .Feed}}<div class="ol-site-footer-links">{{range .FooterLinks}}<a href="{{.URL}}">{{.Title}}</a>{{end}}{{if .Feed}}<a href="{{.Feed}}">{{.L.Subscribe}}</a><a href="{{.JSON}}">{{.L.JSONLink}}</a>{{end}}</div>{{end}}
+  {{with .Powered}}<p class="ol-site-footer-note bc-powered"><a href="{{.Docs}}" data-brand="beacon">{{.Mark}}<span>{{.Label}}</span></a> <a href="{{.Repo}}">{{.RepoLabel}}</a></p>{{end}}
 </footer>
 </body>
 </html>
@@ -60,7 +57,10 @@
 
 {{define "updates"}}<ol class="bc-updates">
   {{range .}}<li class="bc-update">
-    <div class="bc-update-head"><span class="bc-update-kind">{{.Kind}}</span>{{if .By}} <span class="ol-badge{{if .Agent}} ol-badge-accent{{end}}">{{if .Agent}}{{iconSm "bot"}}{{else}}{{iconSm "user"}}{{end}}{{.By}}</span>{{end}} <time class="ol-muted ol-text-sm" datetime="{{.WhenISO}}">{{.When}}</time></div>
-    <p class="ol-text-pre bc-update-text">{{.Text}}</p>
+    <time datetime="{{.WhenISO}}">{{.When}}</time>
+    <div class="bc-update-body">
+      <p class="bc-update-head"><span class="bc-update-kind">{{.Kind}}</span>{{if .By}} <span class="bc-update-by">{{.By}}</span>{{end}}</p>
+      <p class="ol-text-pre bc-update-text">{{.Text}}</p>
+    </div>
   </li>{{end}}
 </ol>{{end}}

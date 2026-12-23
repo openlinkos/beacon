@@ -57,20 +57,23 @@ func TestAgentsInvalid(t *testing.T) {
 	tenMin := Duration(10 * time.Minute)
 	cfg.Changes.Keep = Duration(time.Hour)
 	cfg.Agents = []Agent{
-		{Name: "Bad Name", Kind: "webhook", URL: "ftp://x", Secret: "too-short"},
+		{ID: "Bad ID", Name: "Bad Name", Kind: "webhook", URL: "ftp://x", Secret: "too-short"},
 		{Name: "a", Kind: "webhook", URL: "https://x.example", Severities: []string{"urgent"}, Service: "("},
 		{Name: "a", Kind: "github", Repository: "nope", Workflow: "a b", URL: "https://x"},
 		{Name: "c", Kind: "pager", ResolvedAfter: &tenMin},
+		{Name: " ", Kind: "job"},
+		{ID: "long", Name: strings.Repeat("x", 151), Kind: "job"},
+		{ID: "c", Name: "other", Kind: "job"},
 	}
 	_, err := Compile(cfg, sec)
 	if err == nil {
 		t.Fatal("invalid agents accepted")
 	}
 	for _, want := range []string{
-		"agents need public_url", `name "Bad Name"`, `url "ftp://x" is not an http(s) URL`,
-		`"urgent" is not a severity`, "agents.a.service", "a signing secret or custom headers are required", "agents.a is listed twice",
+		"agents need public_url", `agents.Bad Name: id "Bad ID": use lower case letters`, "agents[4]: name is required", "agents[5]: name: at most 150 characters", "agents.other: another rule has the id c", `url "ftp://x" is not an http(s) URL`,
+		`"urgent" is not a severity`, "agents.a.service", "a signing secret or custom headers are required", "agents.a: another rule has this name",
 		`repository "nope"`, `workflow "a b"`, "agents.a.secret is required", "url and headers are for kind webhook",
-		`kind must be webhook or github, not "pager"`, "changes.keep is at least 24h",
+		`kind must be job, webhook or github, not "pager"`, "changes.keep is at least 24h",
 		"agents.c.resolved_after is between 0 (at once) and 5m, not 10m",
 	} {
 		if !strings.Contains(err.Error(), want) {

@@ -1,14 +1,16 @@
-# Send alerts to a notification webhook
+# Receive alerts by webhook
 
-Beacon sends signed notifications to a receiver you run, as a [notification channel](../guide/monitoring.md#channels) of type `webhook`. The receiver can record them or relay them to your team's chat. People sign in to Beacon to acknowledge the incident, leave a note or check the evidence. Agent wake-ups use a [separate integration](webhooks.md).
+Beacon sends signed notifications to a receiver you run, which records or relays them. It is a [notification channel](../guide/monitoring.md#channels) of type `webhook`. To notify an agent, see [Notify agents by webhook](webhooks.md).
 
 ## Configure a receiver
 
-Use a dedicated test destination first, such as `https://notifications.example.com/beacon-test`, and a shared random secret. Give the receiver the same secret. Use HTTPS when requests cross a network you do not control. For a receiver on the same machine, loopback HTTP works if Beacon can reach it from its own network.
+1. Prepare an address and a random signing secret. Use a dedicated test destination first, such as `https://notifications.example.com/beacon-test`. Use HTTPS when requests cross a network you do not control. For a receiver on the same machine, loopback HTTP works if Beacon can reach it from its own network.
+2. In the console, open **Monitoring › Notification channels** and choose **Add channel**. Choose **Webhook (signed JSON)**, and give the **URL** and the **Signing secret**.
+3. Tick **Default for new monitors** so that alerts of monitors that name no channel, and alerts of no monitor, go there; or add the channel to the monitors that should use it.
+4. Choose **Send a test**, and when it arrives, **Add channel**.
+5. Set `public_url` (**System settings › General**, **Public address**) so that notifications link to the alert.
 
-In the console, open **Notification channels** and choose **Add channel**. Choose **Webhook (signed JSON)**, and give the **URL** and the **Signing secret**. Tick **Default: new monitors use this channel** so that alerts of monitors that name no channel, and alerts of no monitor, go there; or add the channel to the monitors that should use it. Save, then use **Send a test**. Set `public_url` (**Settings › General**, **Public address**) so that notifications link to the incident.
-
-With the REST API, a person or standalone credential with `config:write` adds the same channel and tests it:
+Or add it and test it through the REST API, with a credential that has `config:write`:
 
 ```bash
 curl -fsS -X POST https://status.example.com/api/v1/notification-channels \
@@ -19,15 +21,17 @@ curl -fsS -X POST -H "Authorization: Bearer $BEACON_TOKEN" \
   https://status.example.com/api/v1/notification-channels/team-relay/test
 ```
 
-The URL and the signing secret are both secrets: Beacon seals them, and the channel says only that they are set (`secrets_set`). The test sends a signed `test` event at once and answers `ok`, or an `error` that names the receiver's answer. A channel works beside the people on call: cards, the incident chat and [phone escalation](../reference/config.md#escalation-and-acknowledgements) are unchanged.
+The URL and the signing secret are sealed, and the channel says only that they are set (`secrets_set`). The test answers `ok`, or an `error` that says why it failed, such as the receiver's HTTP status. A channel does not change the cards and [phone escalation](../reference/config.md#escalation-and-acknowledgements) for the recipients.
 
 ### The older notification webhook setting
 
-Before notification channels, the notification webhook was a setting of its own: the secrets `notification_webhook_url` and `notification_webhook_secret` in the alerting section, which `escalation.<severity>.channel: notification_webhook` named as the route to people. It still works, is set only through the REST API (`PATCH /api/v1/settings/alerting`), and sends `version` 1: the same fields without `title`, `text`, `alert.monitor`, `alert.service` and `alert.reason`, with the title in `alert.title`. On the first start of the release with channels, a default `webhook` channel was made from it. That channel stays quiet while the setting is in force. To let it take over, use **Clear the older setting** on the channel, or send both secrets as `""` with `PATCH /api/v1/settings/alerting`.
+Earlier versions used the secrets `notification_webhook_url` and `notification_webhook_secret`, named by `escalation.<severity>.channel: notification_webhook`. That setting still works, is set only with `PATCH /api/v1/settings/alerting`, and sends `version` 1: without `title`, `text`, `alert.monitor`, `alert.service` and `alert.reason`, and with the title in `alert.title`.
 
-## Verify and accept a notification
+After the upgrade, Beacon makes a default `webhook` channel from it, which sends nothing while the setting is in force. To let the channel take over, use **Clear old setting** on it, or send both secrets as `""` with `PATCH /api/v1/settings/alerting`.
 
-Beacon posts `application/json` with an `X-Beacon-Signature` header. The header is `sha256=` followed by the hex HMAC-SHA256 of the exact body bytes. Check it in constant time before decoding JSON. Read the shared secret as text and trim surrounding whitespace. Each attempt allows 15 seconds. A redirect counts as a failed submission.
+## Accept a notification {#verify-and-accept-a-notification}
+
+Beacon posts `application/json` with an `X-Beacon-Signature` header: `sha256=` followed by the hex HMAC-SHA256 of the exact body bytes. Check it in constant time before decoding JSON. Read the signing secret as text and trim surrounding whitespace. Each attempt allows 15 seconds. A redirect counts as a failed submission.
 
 ```python
 import hmac
@@ -57,17 +61,18 @@ def valid_signature(secret: bytes, raw_body: bytes, signature: str) -> bool:
 }
 ```
 
-- `event` is `firing`, `resolved`, `reminder` (while the monitor stays down, when it asks for reminders) or `test` (from **Send a test**, with empty `alert` fields). `at` is an RFC 3339 timestamp. `severity` is `critical`, `warning` or `info`. `title` and `text` are written for people in the configured language. Render them as untrusted plain text.
-- Each event has an opaque `delivery` ID, also sent as the `X-Beacon-Delivery` header. Retries keep that ID and the same body. Use it as a unique key in durable storage and record the notification or enqueue the relay in the same transaction. Keep the key for the retry window. If the delivery is already recorded, return success without doing the work again.
-- `alert.id` identifies the alert group, and `alert.episode` identifies one occurrence. Beacon delivers each group's notifications to a channel in order, so `firing` comes before `resolved` for an occurrence. A later recurrence of the group gets a new episode. When `public_url` is configured, `alert.url` opens the same incident through sign-in. The signed-in account needs permission to view or act on the alert.
-- Return any `2xx` after recording or durably queuing the notification. Beacon retries a failed submission after one minute, then after doubling pauses up to an hour, and keeps pending deliveries across restarts for a day from queuing. Deliveries given up are recorded in the audit log (`channel_give_up`), and the channel shows its last error. A `2xx` records receiver acceptance. To verify human delivery, check the destination chat or device.
+- `event` is `firing`, `severity_raised` (with the severity before in `alert.previous_severity`), `alert_added` (another alert began to fire in the group; `text` names it), `silence_ended` (a silence ended and the alert still fires), `ack_ended` (the same for an acknowledgement), `reminder` (when the monitor asks for reminders), `resolved` or `test` (with empty `alert` fields). More may be added: take one you do not know as news of a firing alert. `at` is an RFC 3339 timestamp. `severity` is `critical`, `warning` or `info`. Render `title` and `text` as untrusted plain text.
+- `delivery` is each event's ID, also sent as the `X-Beacon-Delivery` header. Retries keep that ID and the same body. Use it as a unique key in durable storage, record the notification or enqueue the relay in the same transaction, and keep the key for the retry window. If the delivery is already recorded, return success.
+- `alert.id` identifies the alert, and `alert.episode` one episode of it. An episode's `firing` comes before its `resolved`, and when the alert fires again it gets a new episode. When `public_url` is configured, `alert.url` opens the alert after a sign-in, for an account that may view or act on alerts.
+- Return any `2xx` after recording or durably queuing the notification. Beacon retries a failed submission after one minute, then after doubling pauses up to an hour, across restarts, and gives up after a day. Deliveries given up are in the audit log (`channel_give_up`), and the channel shows its last error. A `2xx` says only that the receiver took it: check that people see it in the chat or on the device.
 
 ## Rehearse delivery
 
-1. Connect a test receiver, or run the isolated check from the repository root with a local Beacon binary that supports notification channels. The check listens on loopback and uses temporary credentials. It adds a signed webhook channel, rejects the first signed request, restarts Beacon, then checks the retry ID, recovery order, signature, duplicate handling, the incident link and the channel's test.
+1. Connect a test receiver, or run the isolated check from the repository root with a Beacon binary that supports notification channels. It listens on loopback and uses temporary credentials:
 
    ```bash
    python3 deploy/smoke-notification-webhook.py /path/to/beacon
    ```
 
-2. With two probe locations reporting on a test Beacon, [run a drill](../guide/drills.md). The drill's alerts are the `drill` monitor's, so the channel must be a default channel or named by that monitor. Check the signed `firing` notification and open the incident link with a test on-call account. After ending the drill, check that a `resolved` notification arrived with the same episode and a different delivery ID.
+2. On a test Beacon with a probe location reporting, [run a drill](../guide/drills.md). The drill's alerts are the `drill` monitor's, so the channel must be a default channel or named by that monitor.
+3. Check the signature of the `firing` notification and open the alert's link with a test account that has the User role. After ending the drill, check that `resolved` arrived with the same episode and a different delivery ID.

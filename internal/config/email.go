@@ -11,7 +11,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Email is the system mailer (package mail), Settings › Email: the mail server Beacon sends its own
+// Email is the system mailer (package mail), System settings › Email: the mail server Beacon sends its own
 // email through (invitations, password reset links, the links that confirm addresses, security notices)
 // and who that email comes from. The server's password is the secret email_password. Without a host
 // Beacon sends no email.

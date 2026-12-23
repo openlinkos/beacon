@@ -191,8 +191,8 @@ func (s *Service) GenerateFor(ctx context.Context, p store.Principal, via string
 	return s.forward(ctx, p, via, in.Forwarder, in.Website)
 }
 
-// forward asks the person's forwarding service for a new alias, recording it first. People only, with
-// the vault unlocked in the console.
+// forward asks the person's forwarding service for a new alias, recording it first. People only, in the
+// console.
 func (s *Service) forward(ctx context.Context, p store.Principal, via, service, website string) (Generated, error) {
 	if !p.Person() || p.Device() {
 		return Generated{}, ErrDenied
@@ -205,11 +205,6 @@ func (s *Service) forward(ctx context.Context, p store.Principal, via, service, 
 	if website = strings.TrimSpace(website); website != "" {
 		if site, _ = hostOf(website); site == "" || !lineOK(website, 2000) {
 			return Generated{}, inputErr("website is an address such as https://example.com")
-		}
-	}
-	if Lockable(p) {
-		if err := s.unlocked(p); err != nil {
-			return Generated{}, err
 		}
 	}
 	if err := s.limits.take("forward:"+p.Key(), 20, 10*time.Minute); err != nil {
@@ -225,11 +220,7 @@ func (s *Service) forward(ctx context.Context, p store.Principal, via, service, 
 		if len(row.Token) == 0 {
 			return inputErr(f.name + " has no API token: save yours with the generator first")
 		}
-		detail := f.name
-		if site != "" {
-			detail += " for " + site
-		}
-		st.record(w.event(via, "vault.generate.alias", w.user, detail))
+		st.record(marked(w.event(via, "vault.generate.alias", w.user, f.name), store.VaultOpen)) // not the site: it is theirs to know
 		return nil
 	})
 	if err != nil {

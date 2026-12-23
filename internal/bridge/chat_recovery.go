@@ -59,15 +59,21 @@ func (b *Bridge) queueChatRecovery(ctx context.Context, g *store.Group) bool {
 	} else {
 		n.Text = b.plainResolved(g)
 	}
-	g.ChatRecoveries = slices.DeleteFunc(g.ChatRecoveries, func(n store.ChatRecovery) bool {
-		return !n.At.Add(keepResolved).After(g.ResolvedAt)
+	b.keepChatRecovery(g, n)
+	b.recordQueued(g, n.Channel, EventResolved, chatRecoveryID(n), n.At)
+	return true
+}
+
+// keepChatRecovery queues what the chat is still to be told of a message it accepted.
+func (b *Bridge) keepChatRecovery(g *store.Group, n store.ChatRecovery) {
+	g.ChatRecoveries = slices.DeleteFunc(g.ChatRecoveries, func(old store.ChatRecovery) bool {
+		return !old.At.Add(keepResolved).After(n.At)
 	})
 	if len(g.ChatRecoveries) >= keepNotifications {
 		g.ChatRecoveries = g.ChatRecoveries[1:]
 		b.d.Log.Warn("discarded oldest undelivered Feishu recovery", "group", g.ID)
 	}
 	g.ChatRecoveries = append(g.ChatRecoveries, n)
-	return true
 }
 
 func (b *Bridge) chatRecoveryDue(n store.ChatRecovery, now time.Time) bool {
@@ -84,58 +90,84 @@ func (b *Bridge) chatRecoveryDue(n store.ChatRecovery, now time.Time) bool {
 	}
 }
 
-// sendChatRecovery uses only the original destination. A replacement episode never inherits its
-// predecessor's card, payload or provider outcome. The caller holds mu and has persisted the queue.
-func (b *Bridge) sendChatRecovery(ctx context.Context, g *store.Group, index int, now time.Time) bool {
-	n := g.ChatRecoveries[index]
-	if ctx.Err() != nil || !b.chatRecoveryDue(n, now) {
+// sendChatRecovery has the chat told what became of a message it accepted, when that is due. It uses only
+// the original destination. A replacement episode never inherits its predecessor's card, payload or provider
+// outcome. The caller holds mu and saves the queue.
+func (b *Bridge) sendChatRecovery(g *store.Group, n store.ChatRecovery, now time.Time) bool {
+	what := "recovery " + chatRecoveryID(n) + " " + n.MessageID
+	if !b.chatRecoveryDue(n, now) || b.lanes.find(func(d *delivery) bool { return d.group == g.ID && d.what == what }) != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
+	at := func(g *store.Group) int {
+		return slices.IndexFunc(g.ChatRecoveries, func(x store.ChatRecovery) bool {
+			return x.At.Equal(n.At) && x.Channel == n.Channel && x.MessageID == n.MessageID
+		})
+	}
+	lane := laneApp
+	if n.Channel == "webhook" {
+		lane = laneBot
+	}
+	b.dispatch(g, delivery{lane: lane, what: what, within: upkeepWithin, make: func(ctx context.Context, _ *delivery, g *store.Group) (func(context.Context) error, func(*store.Group, error) bool) {
+		i := at(g)
+		if i < 0 || !b.chatRecoveryDue(g.ChatRecoveries[i], b.now()) {
+			return nil, nil
+		}
+		return b.makeRecovery(ctx, g, g.ChatRecoveries[i], at)
+	}})
+	return true
+}
+
+func (b *Bridge) makeRecovery(ctx context.Context, g *store.Group, n store.ChatRecovery, at func(*store.Group) int) (func(context.Context) error, func(*store.Group, error) bool) {
 	current := currentChatRecovery(g, n)
-	var err error
+	var sessions cardSessions
+	var hash string
+	var call func(context.Context) error
 	switch n.Channel {
 	case "app":
 		var card feishu.Card
-		var sessions cardSessions
 		if current {
-			sessions = b.sessionSummary(g)
+			sessions, hash = b.sessionSummary(g), cardHash(g)
 			card = b.cardWithSessions(ctx, g, sessions)
-		} else if err = json.Unmarshal(n.Card, &card); err != nil {
+		} else if err := json.Unmarshal(n.Card, &card); err != nil {
 			b.d.Log.Error("invalid saved Feishu recovery card", "group", g.ID, "episode", n.Episode)
+			call = func(context.Context) error { return err }
 			break
 		}
-		err = b.d.Feishu.PatchCard(ctx, n.MessageID, card)
-		b.feishuResult(err)
-		if err == nil {
-			b.count("feishu-patch", "ok")
-		} else {
-			b.count("feishu-patch", "error")
-		}
-		if err == nil && current {
-			g.CardAt, g.CardHash, g.CardSessionHash = b.now(), cardHash(g), sessions.fingerprint()
-		}
+		api := b.d.Feishu
+		call = func(ctx context.Context) error { return api.PatchCard(ctx, n.MessageID, card) }
 	case "webhook":
-		err = b.d.Bot.Send(ctx, n.Text)
+		bot := b.d.Bot
+		call = func(ctx context.Context) error { return bot.Send(ctx, n.Text) }
 	}
-	result := "ok"
-	if err == nil {
-		g.ChatRecoveries = slices.Delete(g.ChatRecoveries, index, index+1)
-	} else {
-		result = "failed"
-		g.ChatRecoveries[index].RetryAt = b.now().Add(notificationRetry)
-		b.d.Log.Warn("Feishu recovery submission failed", "group", g.ID, "episode", n.Episode, "channel", n.Channel)
+	return call, func(g *store.Group, err error) bool {
+		if n.Channel == "app" {
+			b.feishuResult(err)
+			b.count("feishu-patch", map[bool]string{true: "ok", false: "error"}[err == nil])
+		}
+		b.recordSent(g.ID, chatRecoveryID(n), err, b.now())
+		current := current && currentChatRecovery(g, n)
+		result, i := "ok", at(g)
+		if err == nil {
+			if n.Channel == "app" && current {
+				g.CardAt, g.CardHash, g.CardSessionHash = b.now(), hash, sessions.fingerprint()
+			}
+			if i >= 0 {
+				g.ChatRecoveries = slices.Delete(g.ChatRecoveries, i, i+1)
+			}
+		} else {
+			result = "failed"
+			if i >= 0 {
+				g.ChatRecoveries[i].RetryAt = b.now().Add(notificationRetry)
+			}
+			b.d.Log.Warn("Feishu recovery submission failed", "group", g.ID, "episode", n.Episode, "channel", n.Channel)
+		}
+		if current {
+			appendNotification(g, store.Notification{At: b.now(), Channel: n.Channel, Event: "resolved", Result: result, RouteID: n.RouteID})
+		} else if err == nil {
+			b.d.Log.Info("Feishu accepted the change of an earlier message", "group", g.ID, "episode", n.Episode, "channel", n.Channel)
+		}
+		return true
 	}
-	if current {
-		appendNotification(g, store.Notification{At: b.now(), Channel: n.Channel, Event: "resolved", Result: result, RouteID: n.RouteID})
-	} else if err == nil {
-		b.d.Log.Info("Feishu accepted recovery for an earlier episode", "group", g.ID, "episode", n.Episode, "channel", n.Channel)
-	}
-	if err := b.d.Store.PutGroup(*g); err != nil {
-		b.d.Log.Error("save Feishu recovery delivery", "group", g.ID, "episode", n.Episode, "err", err)
-	}
-	return true
 }
 
 // Retry after scheduled escalation and share the upkeep patch slot with session card refresh.
@@ -153,8 +185,8 @@ func (b *Bridge) retryChatRecovery(ctx context.Context, groups []store.Group, no
 		if !g.Firing() && now.Sub(g.ResolvedAt) > keepResolved {
 			continue // already archived by this tick
 		}
-		for j := range g.ChatRecoveries {
-			if b.sendChatRecovery(ctx, g, j, now) {
+		for _, n := range g.ChatRecoveries {
+			if b.sendChatRecovery(g, n, now) {
 				b.chatRecoveryCursor = (index + 1) % len(groups)
 				return true
 			}

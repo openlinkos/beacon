@@ -1,16 +1,21 @@
-// Tokens: a table page of the tokens the caller may see (GET /tokens): agents', machines' and standalone
-// ones, with what each may do and when it expires. Revoke where the API says the caller may (revocable);
-// an owner turns a legacy token into an agent's (POST /tokens/{name}/claim). Machines' tokens are made
-// and revoked with beacon enroll and beacon token on the host, as the page says.
+// Tokens: those the caller may see (GET /tokens), agents', machines' and standalone ones, with what each may do
+// and when it expires; a row opens the token in a dialog (/tokens/:name). A new one is an agent's, made in a
+// dialog that then shows its secret once; machines' are made with beacon enroll and beacon token on the host.
+// Revoke where the API says the caller may (revocable); an owner turns a legacy token into an agent's
+// (POST /tokens/{name}/claim).
 import { machineAccessText, scopeText } from '../../lib/words'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { href, setQuery, useQueryParam } from '../../lib/router'
-import { useCan } from '../../lib/session'
-import { DataTable, EmptyState, Field, Menu, Modal, Mono, PageHeader, toast, useConfirm } from '../../ui'
+import { useOpen } from '../../lib/panels'
+import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
+import { useCan, useMe } from '../../lib/session'
+import { DataTable, Dialog, EmptyState, Field, Menu, Mono, PageHeader, toast, useConfirm, Who } from '../../ui'
 import type { Column } from '../../ui'
+import { NewToken } from './agents'
+import { NamedMark } from './parts'
 
 type Token = {
   name: string; kind: 'agent' | 'machine' | 'standalone'; agent?: string; owner?: string; subject?: string; scopes: string[]; legacy?: boolean
@@ -19,84 +24,80 @@ type Token = {
 }
 type Person = { username: string; display_name: string; role: string }
 
-export function TokensPage() {
+// The kinds of token, each with its mark.
+const marks: Record<string, string> = { agent: 'bot', machine: 'server', standalone: 'key-round' }
+
+export function TokensPage({ selected }: { selected?: string }) {
   const { t, format } = useI18n()
   const admin = useCan('accounts:write')
   const kind = useQueryParam('kind')
   const tokens = useResource<{ tokens: Token[] }>('/tokens', { interval: 60_000 })
+  const me = useMe()
   const people = useResource<{ users: Person[] }>(admin ? '/users' : null)
+  const agents = useResource<{ agents: { name: string }[] }>(me.kind === 'person' ? '/agents' : null)
+  const [making, toggleMaking, closeMaking] = useOpen()
   const [confirm, confirmDialog] = useConfirm()
-  const [claiming, setClaiming] = useState<{ token: Token; owner: string; agent: string; preset: string } | null>(null)
-  const [error, setError] = useState('')
+  const [claiming, toggleClaiming, closeClaiming] = useOpen<string>() // the token's name
   const kinds: Record<string, string> = { agent: t('Agent'), machine: t('Machine'), standalone: t('Standalone') }
   const rows = (tokens.data?.tokens ?? []).filter(tk => !kind || tk.kind === kind)
+  const open = tokens.data?.tokens.find(tk => tk.name === selected)
+  const claimed = tokens.data?.tokens.find(tk => tk.name === claiming)
+  const close = () => navigate(href('/tokens') + location.search)
 
   function revoke(tk: Token) {
     confirm({
       title: t('Revoke {name}?', { name: tk.name }),
-      consequence: tk.agent
-        ? t('Requests with it are refused from now on and what it has open on machines closes. Agent {agent} keeps its other credentials.', { agent: tk.agent })
-        : t('Requests with it are refused from now on and what it has open on machines closes.'),
+      consequence: t('Requests with it are refused from now on and what it has open on machines closes.'),
       confirmLabel: t('Revoke token'),
       run: async () => {
         await api.del('/tokens/' + encodeURIComponent(tk.name))
         toast(t('{name} revoked', { name: tk.name }))
+        if (tk.name === selected) close()
         await tokens.reload()
       },
     })
   }
 
-  async function claim(e: FormEvent) {
-    e.preventDefault()
-    if (!claiming) return
-    setError('')
-    try {
-      await api.post('/tokens/' + encodeURIComponent(claiming.token.name) + '/claim', { owner: claiming.owner, agent: claiming.agent, preset: claiming.preset })
-      toast(t('{name} is now an agent of {owner}', { name: claiming.agent, owner: claiming.owner }))
-      setClaiming(null)
-      await tokens.reload()
-    } catch (err) {
-      setError(errorText(err))
-    }
+  const whose = (tk: Token) => tk.agent ? `${tk.owner} / ${tk.agent}`
+    : tk.subject ? t('Writes as {subject}', { subject: tk.subject }) : tk.created_by ? t('Made by {name}', { name: tk.created_by }) : ''
+  const mayDo = (tk: Token) => tk.kind === 'agent' ? <span className="muted-text">{t('What its agent may')}</span>
+    : <span className="tag-list">{tk.scopes.map(s => <span key={s} className="scope-pill" title={s}>{scopeText(t, s)}</span>)}</span>
+  const menu = (tk: Token) => {
+    const items = []
+    if (tk.revocable) items.push({ label: t('Revoke'), icon: 'trash', danger: true, onSelect: () => revoke(tk) })
+    if (tk.legacy && admin) items.push({ label: t('Convert to agent'), icon: 'bot', onSelect: () => toggleClaiming(tk.name) })
+    if (tk.agent) items.push({ label: t('Open the agent'), icon: 'bot', onSelect: () => navigate(href('/agents/' + encodeURIComponent(tk.agent ?? ''))) })
+    return items.length ? <Menu label={t('Actions for {name}', { name: tk.name })} items={items} /> : null
   }
 
   const columns: Column<Token>[] = [
     {
       key: 'name', header: t('Token'), primary: true,
-      render: tk => (
-        <span className="group-name">
-          <strong><Mono>{tk.name}</Mono></strong>
-          <small>{tk.agent ? t('Agent {owner} / {agent}', { owner: tk.owner ?? '', agent: tk.agent }) : tk.subject ? t('Writes as {subject}', { subject: tk.subject }) : tk.created_by ? t('Made by {name}', { name: tk.created_by }) : ''}</small>
-        </span>
-      ),
+      render: tk => <NamedMark icon={marks[tk.kind] ?? 'key-round'} name={<span className="mono-text">{tk.name}</span>} sub={whose(tk)} />,
     },
     { key: 'kind', header: t('Kind'), width: '110px', value: tk => kinds[tk.kind] ?? tk.kind },
     {
-      key: 'scopes', header: t('May do'), phone: false, value: tk => tk.scopes.join(' '),
-      render: tk => tk.kind === 'agent' ? <span className="muted-text">{t('What its agent may')}</span> : <span className="tag-list">{tk.scopes.map(s => <span key={s} className="scope-pill" title={s}>{scopeText(t, s)}</span>)}</span>,
+      key: 'scopes', header: t('May do'), phone: false, value: tk => tk.scopes.join(' '), render: mayDo,
     },
     { key: 'machines', header: t('Machines'), phone: false, value: tk => tk.machine_access ? machineAccessText(t, tk.machine_access, tk.machines) : '' },
     {
       key: 'expires', header: t('Expires'), width: '150px', value: tk => tk.expires,
       render: tk => tk.expired
-        ? <span className="state-pill" data-tone="danger">{t('Expired')}</span>
+        ? <span className="pill-status danger">{t('Expired')}</span>
         : <time dateTime={tk.expires} title={format.dateTime(tk.expires)}>{format.relative(tk.expires)}</time>,
     },
-    {
-      key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '56px',
-      render: tk => {
-        const items = []
-        if (tk.revocable) items.push({ label: t('Revoke'), icon: 'trash', danger: true, onSelect: () => revoke(tk) })
-        if (tk.legacy && admin) items.push({ label: t('Make it an agent'), icon: 'bot', onSelect: () => { setError(''); setClaiming({ token: tk, owner: '', agent: tk.name, preset: 'readonly' }) } })
-        if (tk.agent) items.push({ label: t('Open the agent'), icon: 'bot', onSelect: () => location.assign(href('/agents/' + encodeURIComponent(tk.agent ?? ''))) })
-        return items.length ? <Menu label={t('Actions for {name}', { name: tk.name })} items={items} /> : null
-      },
-    },
+    { key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '56px', render: menu },
   ]
 
+  const names = (agents.data?.agents ?? []).map(a => a.name)
+  const newButton = names.length > 0 && (
+    <button type="button" className="button primary" aria-expanded={!!making} onClick={() => toggleMaking()}>
+      <Icon name="plus" size="xs" /><span>{t('New token')}</span>
+    </button>
+  )
   return (
     <div className="page-stack">
-      <PageHeader title={t('Tokens')} subtitle={t('The credentials of agents, machines and scripts. Each secret is shown once, when it is made; Beacon keeps only its hash.')} />
+      <PageHeader title={t('Tokens')} actions={newButton} />
       <DataTable
         label={t('Tokens')}
         rows={tokens.data ? rows : undefined}
@@ -113,45 +114,89 @@ export function TokensPage() {
             {Object.entries(kinds).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
           </select>
         )}
-        empty={<EmptyState icon="key-round" title={t('No tokens')}>{t('Agents get theirs on their page; machines with beacon enroll on the host.')}</EmptyState>}
+        onRowClick={tk => navigate(href('/tokens/' + encodeURIComponent(tk.name)) + location.search)}
+        activeKey={selected}
+        empty={<EmptyState icon="key-round" title={t('No tokens')} action={newButton} />}
       />
-      <p className="field-help">{t('A machine or a script gets a token of its own on the host: beacon enroll probe|host|heartbeat NAME, or beacon token create NAME -scopes … -expires …; beacon token revoke NAME ends one.')}</p>
-      <Modal
-        open={claiming !== null}
-        title={t('Make {name} an agent', { name: claiming?.token.name ?? '' })}
-        onClose={() => setClaiming(null)}
-        footer={(
-          <>
-            <button type="button" className="button" onClick={() => setClaiming(null)}>{t('Cancel')}</button>
-            <button type="submit" form="claim-form" className="button primary" disabled={!claiming?.owner}>{t('Make it an agent')}</button>
-          </>
-        )}
-      >
-        {claiming && (
-          <form id="claim-form" className="admin-form" onSubmit={e => void claim(e)}>
-            {error && <p className="operation-error" role="alert">{error}</p>}
-            <p>{t('The token keeps working, as the agent of a person, and never does more than it did.')}</p>
-            <Field label={t('Owner')} htmlFor="claim-owner">
-              <select id="claim-owner" value={claiming.owner} onChange={e => setClaiming({ ...claiming, owner: e.target.value })} required>
-                <option value="">{t('Choose a person')}</option>
-                {(people.data?.users ?? []).map(p => <option key={p.username} value={p.username}>{p.display_name || p.username}</option>)}
-              </select>
-            </Field>
-            <Field label={t('Agent name')} htmlFor="claim-agent">
-              <input id="claim-agent" value={claiming.agent} onChange={e => setClaiming({ ...claiming, agent: e.target.value })} required maxLength={40} />
-            </Field>
-            <Field label={t('Preset')} htmlFor="claim-preset">
-              <select id="claim-preset" value={claiming.preset} onChange={e => setClaiming({ ...claiming, preset: e.target.value })}>
-                <option value="readonly">{t('Read only')}</option>
-                <option value="oncall">{t('On call')}</option>
-                <option value="operator">{t('Operator')}</option>
-                <option value="custom">{t('Keep its own permissions (custom access)')}</option>
-              </select>
-            </Field>
-          </form>
-        )}
-      </Modal>
+      {open && (
+        <Dialog title={open.name} subtitle={kinds[open.kind] ?? open.kind} actions={menu(open)} onClose={close}>
+          <dl className="facts">
+            {open.agent && <div><dt>{t('Agent')}</dt><dd><Link href={href('/agents/' + encodeURIComponent(open.agent))}><Who name={`${open.owner} / ${open.agent}`} /></Link></dd></div>}
+            {open.subject && <div><dt>{t('Writes as')}</dt><dd><Mono>{open.subject}</Mono></dd></div>}
+            <div><dt>{t('May do')}</dt><dd>{mayDo(open)}</dd></div>
+            {open.machine_access && <div><dt>{t('Machines')}</dt><dd>{machineAccessText(t, open.machine_access, open.machines)}</dd></div>}
+            <div><dt>{t('Created')}</dt><dd>{format.dateTime(open.created)}{open.created_by ? ' · ' + open.created_by : ''}</dd></div>
+            {open.renewed && <div><dt>{t('Renewed')}</dt><dd>{format.dateTime(open.renewed)}</dd></div>}
+            <div><dt>{t('Expires')}</dt><dd>{open.expired ? <span className="pill-status danger">{t('Expired')}</span> : format.dateTime(open.expires)}</dd></div>
+          </dl>
+        </Dialog>
+      )}
+      {selected && tokens.data && !open && (
+        <Dialog title={selected} onClose={close}><EmptyState icon="search" title={t('No token called {name}', { name: selected })} /></Dialog>
+      )}
+      {claimed && (
+        <ClaimDialog key={claimed.name} token={claimed} people={people.data?.users ?? []} onClose={closeClaiming}
+          onDone={async () => { closeClaiming(); await tokens.reload() }} />
+      )}
+      {making && <NewToken agents={names} onClose={closeMaking} onMade={() => void tokens.reload()} />}
       {confirmDialog}
     </div>
+  )
+}
+
+// ClaimDialog makes an agent of a token from before agents had owners.
+function ClaimDialog({ token, people, onClose, onDone }: { token: Token; people: Person[]; onClose: () => void; onDone: () => void | Promise<void> }) {
+  const { t } = useI18n()
+  const [owner, setOwner] = useState('')
+  const [agent, setAgent] = useState(token.name)
+  const [preset, setPreset] = useState('readonly')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function claim(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await api.post('/tokens/' + encodeURIComponent(token.name) + '/claim', { owner, agent, preset })
+      toast(t('{name} is now an agent of {owner}', { name: agent, owner }))
+      await onDone()
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title={t('Convert {name} to an agent', { name: token.name })} onClose={onClose}
+      footer={(
+        <>
+          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="claim-form" className="button primary" disabled={busy || !owner}>{t('Convert to agent')}</button>
+        </>
+      )}>
+      <form id="claim-form" className="admin-form" onSubmit={e => void claim(e)}>
+        {error && <p className="operation-error" role="alert">{error}</p>}
+        <p>{t('The token keeps working, with no more access than it has now.')}</p>
+        <Field label={t('Owner')} htmlFor="claim-owner">
+          <select id="claim-owner" value={owner} onChange={e => setOwner(e.target.value)} required>
+            <option value="">{t('Choose a person')}</option>
+            {people.map(p => <option key={p.username} value={p.username}>{p.display_name || p.username}</option>)}
+          </select>
+        </Field>
+        <Field label={t('Agent name')} htmlFor="claim-agent">
+          <input id="claim-agent" value={agent} onChange={e => setAgent(e.target.value)} required maxLength={40} />
+        </Field>
+        <Field label={t('Preset')} htmlFor="claim-preset">
+          <select id="claim-preset" value={preset} onChange={e => setPreset(e.target.value)}>
+            <option value="readonly">{t('Read only')}</option>
+            <option value="oncall">{t('User')}</option>
+            <option value="operator">{t('Operator')}</option>
+            <option value="custom">{t('Custom (keep its permissions)')}</option>
+          </select>
+        </Field>
+      </form>
+    </Dialog>
   )
 }

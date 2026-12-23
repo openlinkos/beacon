@@ -11,7 +11,7 @@
 .bd {
   display: block;
   width: 100%;
-  min-width: 720px;
+  min-width: 680px;
   height: auto;
   font-family: var(--vp-font-family-base);
 }

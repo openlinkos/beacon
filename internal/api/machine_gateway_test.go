@@ -48,7 +48,7 @@ func TestMachineGatewayRoutes(t *testing.T) {
 	if !lockAudited(e.Store, "machine_update", "db-1", "gateway edge-1 -> none") {
 		t.Error("the change of gateway is missing from the audit")
 	}
-	if chat := strings.Join(e.Bot.Texts, "\n"); !strings.Contains(chat, "changed machine db-1: Beacon reaches it at 10.0.0.12:22, through no gateway") {
+	if chat := strings.Join(e.Bot.Texts, "\n"); !strings.Contains(chat, "changed machine db-1: 10.0.0.12:22, no gateway") {
 		t.Errorf("the chat: %s", chat)
 	}
 	code, out = c.do(http.MethodGet, "/api/v1/machines/db-1/history", reader, "")

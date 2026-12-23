@@ -656,12 +656,20 @@ func touches(c store.ConfigChange, kind, key string) bool {
 }
 
 // HistoryFilter chooses changes: those that touched Kind (and Key), made before version Before (0: up
-// to the newest), at most Limit (default 50, at most 1000).
+// to the newest), by Person (a person, or an agent of theirs) and between From and To (zero: open), at
+// most Limit (default 50, at most 1000).
 type HistoryFilter struct {
-	Kind   string
-	Key    string
-	Before int64
-	Limit  int
+	Kind     string
+	Key      string
+	Before   int64
+	Limit    int
+	Person   string
+	From, To time.Time
+}
+
+func (f HistoryFilter) admits(c store.ConfigChange) bool {
+	return (f.Kind == "" || touches(c, f.Kind, f.Key)) && (f.Person == "" || c.Actor == f.Person || strings.HasPrefix(c.Actor, f.Person+" / ")) &&
+		!c.Time.Before(f.From) && (f.To.IsZero() || c.Time.Before(f.To))
 }
 
 // History lists changes, the newest first, without the values (Change has them).
@@ -679,11 +687,7 @@ func (s *Service) History(f HistoryFilter) ([]store.ConfigChange, error) {
 		f.Limit = 50
 	}
 	f.Limit = min(f.Limit, 1000)
-	var keep func(store.ConfigChange) bool
-	if f.Kind != "" {
-		keep = func(c store.ConfigChange) bool { return touches(c, f.Kind, f.Key) }
-	}
-	out := s.d.Store.ConfigChanges(f.Before, f.Limit, keep)
+	out := s.d.Store.ConfigChanges(f.Before, f.Limit, f.admits)
 	for i := range out {
 		for j := range out[i].Items {
 			out[i].Items[j].Before, out[i].Items[j].After = nil, nil

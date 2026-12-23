@@ -3,10 +3,12 @@ package api
 import (
 	"encoding/csv"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -60,7 +62,7 @@ func TestExportAuditAndSignIns(t *testing.T) {
 	}
 	resp, body := c.get("/api/v1/audit?format=csv&actor=alice", read, "")
 	rows := readCSV(t, resp, body)
-	if strings.Join(rows[0], ",") != "time,actor,via,action,target,detail" || len(rows) != 3 {
+	if strings.Join(rows[0], ",") != "time,actor,via,action,target,detail,target_name" || len(rows) != 3 {
 		t.Fatalf("the rows: %q", rows)
 	}
 	if rows[1][5] != "'+1, said \"bob\"\non two lines" || rows[2][5] != `'=HYPERLINK("http://example.com","x")` {
@@ -180,6 +182,144 @@ func TestExportRecordsAndSessions(t *testing.T) {
 	}
 }
 
+// TestSessionsExclude: exclude leaves kinds of session out before the limit, so that every page is full
+// and the next goes on from it, in JSON and in CSV, along with the other filters; a kind there is none
+// of leaves nothing out.
+func TestSessionsExclude(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
+	for i, s := range []struct{ kind, machine string }{{"shell", "web"}, {"exec", "web"}, {"sftp", "web"}, {"exec", "web"}, {"exec", "web"},
+		{"shell", "web"}, {"exec", "web"}, {"shell", "db"}} {
+		at := time.Date(2026, 12, 3, 10, i, 0, 0, time.UTC)
+		if err := e.Store.PutSession(store.SessionRecord{ID: at.Format("20060102-150405") + "-abcdef-1", Agent: "op", Principal: "token:op", Via: "ssh",
+			Machine: s.machine, Kind: s.kind, Started: at, Ended: at.Add(time.Second)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := func(query string) (kinds, next string) {
+		t.Helper()
+		code, out := c.do("GET", "/api/v1/sessions?"+query, op, "")
+		if code != 200 {
+			t.Fatalf("%s: %d %v", query, code, out)
+		}
+		var got []string
+		for _, s := range out["sessions"].([]any) {
+			got = append(got, s.(map[string]any)["kind"].(string))
+		}
+		next, _ = out["next"].(string)
+		return strings.Join(got, " "), next
+	}
+	got, next := list("exclude=exec&limit=2&state=ended")
+	if got != "shell shell" || next == "" {
+		t.Errorf("the first page: %q, next %q", got, next)
+	}
+	if got, next = list("exclude=exec&limit=3&state=ended&before=" + next); got != "sftp shell" || next != "" {
+		t.Errorf("the next page: %q, next %q", got, next)
+	}
+	for query, want := range map[string]string{
+		"exclude=exec,%20sftp,":     "shell shell shell",
+		"exclude=exec&machine=web":  "shell sftp shell",
+		"exclude=exec&kind=exec":    "",
+		"exclude=exec&kind=sftp":    "sftp",
+		"exclude=nothing&limit=2":   "shell exec",
+		"exclude=&limit=2":          "shell exec",
+		"exclude=shell,exec,sftp,x": "",
+	} {
+		if got, _ := list(query); got != want {
+			t.Errorf("%s: %q, want %q", query, got, want)
+		}
+	}
+	// what ran one command elsewhere is a command record too; a client's connection and a shell in a pod are not
+	yes, no := true, false
+	for i, s := range []store.SessionRecord{{Kind: "database", Command: "SELECT 1"}, {Kind: "database"}, {Kind: "kube_exec", Command: "ls", PTY: &no},
+		{Kind: "kube_exec", Command: "sh", PTY: &yes}} {
+		s.Started = time.Date(2026, 12, 2, 10, i, 0, 0, time.UTC)
+		s.ID, s.Agent, s.Principal, s.Via, s.Machine, s.Ended = s.Started.Format("20060102-150405")+"-abcdef-1", "op", "token:op", "ssh", "db", s.Started.Add(time.Second)
+		if err := e.Store.PutSession(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, _ := list("exclude=exec&machine=db"); got != "shell kube_exec database" {
+		t.Errorf("one command each: %q", got)
+	}
+	if got, _ := list("exclude=exec&kind=database"); got != "database" {
+		t.Errorf("a database's: %q", got)
+	}
+	resp, body := c.get("/api/v1/sessions?format=csv&exclude=exec&limit=3", op, "")
+	rows := readCSV(t, resp, body)
+	if len(rows) != 4 || rows[1][8] != "shell" || rows[2][8] != "shell" || rows[3][8] != "sftp" || resp.Header.Get("X-Export-Truncated") != "true" {
+		t.Errorf("as CSV: %q %v", rows, resp.Header)
+	}
+	if code, out := c.do("GET", "/api/v1/sessions?exclude="+strings.Join(manyNames(101), ","), op, ""); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("too many kinds: %d %v", code, out)
+	}
+}
+
+// manyNames are n names, no two alike.
+func manyNames(n int) []string {
+	out := make([]string, n)
+	for i := range out {
+		out[i] = fmt.Sprintf("name%d", i)
+	}
+	return out
+}
+
+// TestAuditExclude: exclude leaves actions out of the audit log in the query itself, so the total, the
+// pages and the CSV file agree, along with the other filters; an action there is none of leaves nothing
+// out. target selects one cluster's requests.
+func TestAuditExclude(t *testing.T) {
+	e, c := setup(t)
+	read := e.Token(t, "reader", "status:read")
+	for _, a := range []store.AuditEntry{
+		{Actor: "alice", Via: "console", Action: "console_sign_in"},
+		{Actor: "alice", Via: "console", Action: "machine_update", Target: "web"},
+		{Actor: "alice", Via: "ssh", Action: "ssh_exec", Target: "web"},
+		{Actor: "bob", Via: "console", Action: "console_sign_in"},
+		{Actor: "bob", Via: "ssh", Action: "ssh_shell", Target: "web"},
+		{Actor: "bob", Via: "api", Action: "ack", Target: "db"},
+		{Actor: "bob", Via: "kube", Action: store.KubeRequestAction, Target: store.ClusterTarget("prod"), Kube: &store.KubeRequest{Cluster: "prod", Verb: "list"}},
+		{Actor: "bob", Via: "kube", Action: store.KubeRequestAction, Target: store.ClusterTarget("prod-2"), Kube: &store.KubeRequest{Cluster: "prod-2", Verb: "get"}},
+		{Actor: "bob", Via: "console", Action: "cluster_check", Target: store.ClusterTarget("prod")},
+		{Actor: "alice", Via: "console", Action: "note", Target: "db"},
+	} {
+		if err := e.Store.Audit(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const others = "exclude=console_sign_in,ssh_exec,ssh_shell,kube_request"
+	for query, want := range map[string]struct {
+		actions string
+		total   float64
+	}{
+		others:                                    {"note cluster_check ack machine_update", 4},
+		others + "&limit=2":                       {"note cluster_check", 4},
+		others + "&limit=2&offset=2":              {"ack machine_update", 4},
+		others + "&actor=alice":                   {"note machine_update", 2},
+		others + "&target=web":                    {"machine_update", 1},
+		"exclude=ack&action=ack":                  {"", 0},
+		"exclude=nothing&limit=1":                 {"note", 10},
+		"exclude=%20ack%20,,&limit=1":             {"note", 9},
+		"target=cluster:prod&action=kube_request": {"kube_request", 1},
+	} {
+		code, out := c.do("GET", "/api/v1/audit?"+query, read, "")
+		var got []string
+		for _, a := range out["entries"].([]any) {
+			got = append(got, a.(map[string]any)["action"].(string))
+		}
+		if code != 200 || strings.Join(got, " ") != want.actions || out["total"] != want.total {
+			t.Errorf("%s: %d %q of %v, want %q of %v", query, code, got, out["total"], want.actions, want.total)
+		}
+	}
+	resp, body := c.get("/api/v1/audit?format=csv&offset=1&limit=2&"+others, read, "")
+	rows := readCSV(t, resp, body)
+	if len(rows) != 3 || rows[1][3] != "cluster_check" || rows[2][3] != "ack" || resp.Header.Get("X-Total-Count") != "4" || resp.Header.Get("X-Export-Truncated") != "true" {
+		t.Errorf("as CSV: %q %v", rows, resp.Header)
+	}
+	if code, out := c.do("GET", "/api/v1/audit?exclude="+strings.Join(manyNames(101), ","), read, ""); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("too many actions: %d %v", code, out)
+	}
+}
+
 // TestSQLStatementRecords: statements sent to a database through a forward are command records of kind
 // sql, filtered by kind, with their database, user and whether they were prepared, in JSON and in CSV;
 // a machine's database ports are set through PATCH and checked.
@@ -208,7 +348,7 @@ func TestSQLStatementRecords(t *testing.T) {
 	}
 	resp, body := c.get("/api/v1/commands?format=csv&kind=sql", op, "")
 	rows := readCSV(t, resp, body)
-	if len(rows) != 2 || strings.Join(rows[0][17:], ",") != "database,database_user,prepared,rows,error" || strings.Join(rows[1][17:], ",") != "shop,app,true,," ||
+	if len(rows) != 2 || strings.Join(rows[0][17:], ",") != "database,database_user,prepared,rows,error,within" || strings.Join(rows[1][17:], ",") != "shop,app,true,,," ||
 		rows[1][7] != "sql" || rows[1][10] != "SELECT * FROM orders WHERE id = $1" {
 		t.Errorf("CSV: %q", rows)
 	}
@@ -222,5 +362,261 @@ func TestSQLStatementRecords(t *testing.T) {
 	}
 	if code, out := c.do("GET", "/api/v1/machines/db", op, ""); code != 200 || out["machine"].(map[string]any)["databases"] == nil {
 		t.Errorf("a machine declaring none lists none: %d %v", code, out)
+	}
+}
+
+// TestCommandRecordsList: the list's filters (exclude, account, session, result), newest first by when a
+// command started, what each record says of its session, running beside the first page only, and a CSV file
+// with within as its last column and none that run.
+func TestCommandRecordsList(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh")
+	now := time.Now().UTC().Truncate(time.Second)
+	id := now.Format("20060102-150405") + "-abcdef-1"
+	m, _ := e.Store.Machine("web")
+	if err := e.Store.PutSession(store.SessionRecord{ID: id, Agent: "op", Principal: "token:op", Via: "api", Machine: "web", MachineRegistration: m.Registration(),
+		Account: "deploy", Kind: "shell", Started: now, Ended: now.Add(10 * time.Minute), Recording: "x", RecordingState: store.EvidenceComplete}); err != nil {
+		t.Fatal(err)
+	}
+	zero, one := 0, 1
+	for _, r := range []store.CommandRecord{
+		{Time: now.Add(2 * time.Minute), Session: id, Kind: "shell", Account: "deploy", Command: "cat /etc/shadow", Within: "sudo -i", Exit: &one},
+		{Time: now.Add(time.Minute), Session: id, Kind: "shell", Account: "deploy", Command: "sudo -i", Exit: &zero}, // ended last
+		{Time: now.Add(3 * time.Minute), Session: "20200101-000000-abcdef-1", Kind: "job", Account: "beacon", Command: "uptime", Exit: &zero},
+		{Time: now.Add(4 * time.Minute), Session: "20200101-000000-abcdef-1", Kind: store.KindBeacon, Account: "beacon", Command: "getent passwd", Exit: &zero},
+	} {
+		r.Actor, r.Via, r.Machine = "op", "console", "web"
+		if err := e.Store.RecordCommand(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for query, want := range map[string]string{
+		"":                                  "getent passwd, uptime, cat /etc/shadow, sudo -i",
+		"exclude=job,%20beacon":             "cat /etc/shadow, sudo -i",
+		"exclude=job,beacon&kind=beacon":    "",
+		"kind=beacon":                       "getent passwd",
+		"account=deploy":                    "cat /etc/shadow, sudo -i",
+		"session=" + id:                     "cat /etc/shadow, sudo -i",
+		"result=failed":                     "cat /etc/shadow",
+		"session=" + id + "&account=beacon": "",
+		"limit=1&offset=1":                  "uptime",
+		"from=" + now.Add(3*time.Minute).Format(time.RFC3339):       "getent passwd, uptime",
+		"to=" + now.Add(time.Minute).Format(time.RFC3339) + "&q=su": "sudo -i",
+	} {
+		code, out := c.do("GET", "/api/v1/commands?"+query, op, "")
+		list, _ := out["commands"].([]any)
+		var got []string
+		for _, x := range list {
+			got = append(got, x.(map[string]any)["command"].(string))
+		}
+		if code != 200 || strings.Join(got, ", ") != want {
+			t.Errorf("%q: %d %v, want %s", query, code, got, want)
+		}
+		if _, first := out["running"].([]any); first == strings.Contains(query, "offset=1") {
+			t.Errorf("%q: running %v", query, out["running"])
+		}
+	}
+	_, out := c.do("GET", "/api/v1/commands", op, "")
+	inside, gone := out["commands"].([]any)[2].(map[string]any), out["commands"].([]any)[0].(map[string]any)
+	if inside["within"] != "sudo -i" || inside["session_state"] != "ended" || inside["recording_available"] != true ||
+		gone["session_state"] != "gone" || gone["recording_available"] != false || gone["within"] != nil || gone["running"] != nil {
+		t.Errorf("what the records say: %v and %v", inside, gone)
+	}
+	if code, out := c.do("GET", fmt.Sprintf("/api/v1/commands/%v/output", gone["seq"]), op, ""); code != 200 || out["session_state"] != "gone" || out["note"] == nil || out["source"] != "none" {
+		t.Errorf("the output of a command whose session is gone: %d %v", code, out)
+	}
+	for _, bad := range []string{"result=ok", "exclude=" + strings.Join(manyNames(101), ",")} {
+		if code, out := c.do("GET", "/api/v1/commands?"+bad, op, ""); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("%.20s: %d %v", bad, code, out)
+		}
+	}
+	resp, body := c.get("/api/v1/commands?format=csv&exclude=job,beacon", op, "")
+	rows := readCSV(t, resp, body)
+	if len(rows) != 3 || rows[0][len(rows[0])-1] != "within" || rows[1][len(rows[1])-1] != "sudo -i" || rows[2][len(rows[2])-1] != "" || resp.Header.Get("X-Total-Count") != "2" {
+		t.Errorf("as CSV: %q", rows)
+	}
+}
+
+// TestSessionPages: the list of sessions says of each how many commands it had, from the command records,
+// from which address it came and whether there is a recording to play; a page by its offset has the total.
+func TestSessionPages(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op, status := e.Token(t, "op", "status:read", "machines:ssh"), e.Token(t, "status", "status:read")
+	now := time.Now().UTC().Truncate(time.Second)
+	m, _ := e.Store.Machine("web")
+	id := func(i int) string {
+		return now.Add(-time.Duration(i)*time.Hour).Format("20060102-150405") + "-abcdef-1"
+	}
+	for i, who := range []string{"alice", "alice / claude", "bob", "alicia"} {
+		r := store.SessionRecord{ID: id(i), Agent: who, Principal: "user:alice", Via: "ssh", Machine: "web", MachineRegistration: m.Registration(), Kind: "shell",
+			Started: now.Add(-time.Duration(i) * time.Hour), Ended: now.Add(-time.Duration(i)*time.Hour + 30*time.Minute), Address: fmt.Sprintf("192.0.2.%d", i), Recording: "x", RecordingState: store.EvidenceComplete}
+		if i == 2 {
+			r.RecordingState, r.Commands = store.EvidenceUnavailable, 9 // its command records are no longer kept
+		}
+		if err := e.Store.PutSession(r); err != nil {
+			t.Fatal(err)
+		}
+		for k := range i {
+			if i == 2 {
+				break
+			}
+			if err := e.Store.RecordCommand(store.CommandRecord{Time: r.Started.Add(time.Duration(k) * time.Minute), Session: r.ID, Actor: who, Machine: "web", Kind: "shell", Command: "uptime"}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	list := func(query, token string) (out []map[string]any, body map[string]any) {
+		t.Helper()
+		code, body := c.do("GET", "/api/v1/sessions?"+query, token, "")
+		if code != 200 {
+			t.Fatalf("%s: %d %v", query, code, body)
+		}
+		for _, x := range body["sessions"].([]any) {
+			out = append(out, x.(map[string]any))
+		}
+		return out, body
+	}
+	all, body := list("", op)
+	if len(all) != 4 || body["total"] != nil {
+		t.Fatalf("without an offset: %v", body)
+	}
+	for i, want := range []struct {
+		commands any
+		plays    bool
+	}{{nil, true}, {1.0, true}, {9.0, false}, {3.0, true}} {
+		if s := all[i]; s["commands"] != want.commands || s["recording_available"] != want.plays || s["address"] != fmt.Sprintf("192.0.2.%d", i) {
+			t.Errorf("session %d: %v", i, s)
+		}
+	}
+	for query, want := range map[string]struct {
+		first string
+		n     int
+		total float64
+	}{
+		"offset=0":                      {id(0), 4, 4},
+		"offset=1&limit=2":              {id(1), 2, 4},
+		"offset=4":                      {"", 0, 4},
+		"offset=0&limit=1&person=alice": {id(0), 1, 2}, // with her agent, without alicia
+		"offset=0&from=" + now.Add(-90*time.Minute).Format(time.RFC3339): {id(0), 2, 2},
+		"offset=0&limit=1&state=live":                                    {"", 0, 0},
+	} {
+		got, body := list(query, op)
+		if len(got) != want.n || body["total"] != want.total || want.n > 0 && got[0]["id"] != want.first {
+			t.Errorf("%s: %v", query, body)
+		}
+	}
+	if got, _ := list("", status); len(got) != 4 || got[1]["address"] != nil || got[1]["commands"] != nil || got[1]["recording_available"] != nil {
+		t.Errorf("status:read sees where from, or what was run: %v", got)
+	}
+	if code, out := c.do("GET", "/api/v1/sessions?offset=-1", op, ""); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("an offset below 0: %d %v", code, out)
+	}
+	resp, text := c.get("/api/v1/sessions?format=csv&person=bob", op, "")
+	if rows := readCSV(t, resp, text); len(rows) != 2 || rows[0][len(rows[0])-1] != "address" || rows[1][len(rows[1])-1] != "192.0.2.2" {
+		t.Errorf("as CSV: %q", rows)
+	}
+}
+
+// TestJobPages: the run history narrowed by person, machine, time, result and text, a page at a time.
+func TestJobPages(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op := e.Token(t, "op", "machines:ssh")
+	now := time.Now().UTC().Truncate(time.Second)
+	id := func(i int) string { return now.Add(-time.Duration(i)*time.Hour).Format("20060102-150405") + "-abcdef" }
+	for i, j := range []store.Job{
+		{Actor: "alice", Command: "df -h", Results: []store.JobResult{{Machine: "web", State: "ok", Output: "20G"}, {Machine: "db", State: "timed_out", Output: "secret"}}},
+		{Actor: "alice / claude", Command: "Uptime", Results: []store.JobResult{{Machine: "web", State: "ok"}}},
+		{Actor: "bob", File: &store.JobFile{Name: "nginx.conf", Path: "/etc/nginx/nginx.conf"}, Results: []store.JobResult{{Machine: "db", State: "refused"}}},
+		{Actor: "bob", Command: "true", State: store.JobStopped, Results: []store.JobResult{{Machine: "db", State: "stopped"}}},
+	} {
+		j.ID, j.Created, j.Principal = id(i), now.Add(-time.Duration(i)*time.Hour), "user:someone"
+		if j.State == "" {
+			j.State = store.JobDone
+		}
+		if err := e.Store.PutJob(j); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for query, want := range map[string]struct {
+		ids   string
+		total any
+	}{
+		"":                               {id(0) + " " + id(1) + " " + id(2) + " " + id(3), nil},
+		"offset=0":                       {id(0) + " " + id(1) + " " + id(2) + " " + id(3), 4.0},
+		"offset=1&limit=2":               {id(1) + " " + id(2), 4.0},
+		"offset=0&person=alice":          {id(0) + " " + id(1), 2.0},
+		"offset=0&machine=db":            {id(0) + " " + id(2) + " " + id(3), 3.0},
+		"offset=0&result=failed":         {id(0) + " " + id(2), 2.0},
+		"offset=0&q=UPTIME":              {id(1), 1.0},
+		"offset=0&q=%2Fetc%2Fnginx":      {id(2), 1.0},
+		"offset=0&state=stopped":         {id(3), 1.0},
+		"offset=9":                       {"", 4.0},
+		"offset=0&person=alice&q=nobody": {"", 0.0},
+		"offset=0&from=" + now.Add(-2*time.Hour).Format(time.RFC3339) + "&to=" + now.Add(-time.Minute).Format(time.RFC3339): {id(1) + " " + id(2), 2.0},
+	} {
+		code, out := c.do("GET", "/api/v1/jobs?"+query, op, "")
+		var ids []string
+		for _, x := range out["jobs"].([]any) {
+			j := x.(map[string]any)
+			ids = append(ids, j["id"].(string))
+			for _, r := range j["results"].([]any) {
+				if r.(map[string]any)["output"] != nil {
+					t.Errorf("%s: a list with a machine's output", query)
+				}
+			}
+		}
+		if code != 200 || strings.Join(ids, " ") != want.ids || out["total"] != want.total {
+			t.Errorf("%q: %d %v of %v, want %+v", query, code, ids, out["total"], want)
+		}
+	}
+	for _, bad := range []string{"result=ok", "offset=-1", "from=yesterday", "limit=501"} {
+		if code, out := c.do("GET", "/api/v1/jobs?"+bad, op, ""); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("%s: %d %v", bad, code, out)
+		}
+	}
+}
+
+// TestRecordsOfNoMachine: someone who may read sessions but reaches no machine, cluster or database sees no
+// command, SQL statement or file transfer, in a list, a CSV file or the timeline; "no machine" is never taken
+// for "any machine".
+func TestRecordsOfNoMachine(t *testing.T) {
+	e, c, _ := bastionSetup(t)
+	op := e.Token(t, "op", "status:read", "machines:ssh", "machines:write")
+	none, _, err := e.Store.CreateToken("none", []string{"status:read", "sessions:read"}, time.Hour, "test") // no access rule names it
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.RecordCommand(store.CommandRecord{Session: "20261203-101500-abcdef-1", Actor: "op", Via: "api", Kind: "exec",
+		Machine: "web", Account: "deploy", Command: "cat /etc/motd"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Store.RecordTransfer(store.TransferRecord{Session: "20261203-101500-abcdef-1", Actor: "op", Via: "api", Machine: "web",
+		Account: "deploy", Operation: "upload", Path: "/tmp/motd", Result: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/api/v1/commands", "/api/v1/file-transfers"} {
+		if code, out := c.do("GET", path, op, ""); code != 200 || out["total"] != float64(1) {
+			t.Fatalf("%s for the operator: %d %v", path, code, out)
+		}
+		if code, out := c.do("GET", path, none, ""); code != 200 || out["total"] != float64(0) {
+			t.Errorf("%s for someone who reaches nothing: %d %v", path, code, out)
+		}
+		resp, body := c.get(path+"?format=csv", none, "")
+		if rows := readCSV(t, resp, body); len(rows) != 1 || resp.Header.Get("X-Total-Count") != "0" {
+			t.Errorf("%s as CSV: %q", path, rows)
+		}
+	}
+	for _, kind := range []string{"command", "file"} {
+		count := func(token string) int {
+			code, out := c.do("GET", "/api/v1/timeline?kinds="+kind, token, "")
+			events, ok := out["events"].([]any)
+			if code != 200 || !ok {
+				t.Fatalf("the timeline: %d %v", code, out)
+			}
+			return len(events)
+		}
+		if a, b := count(op), count(none); a != 1 || b != 0 {
+			t.Errorf("%s events: the operator %d, someone who reaches nothing %d", kind, a, b)
+		}
 	}
 }

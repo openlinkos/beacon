@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,12 +18,13 @@ import (
 
 // SFTP through the channel: each operation is checked against the access rules as it is asked for
 // (reading a file takes download; writing, removing, renaming and making directories take upload;
-// listing takes either), and each file moved is a file transfer on record, with its size and result.
-// A refused operation gets SFTP's permission-denied answer with the reason, and is on record too. The
-// session itself keeps only its metadata, as before: the bytes of the files are not recorded. A file
-// uploaded keeps the SHA-256 of what it was and became, and a diff when it is text (filechange.go): before
-// the client's open goes on, Beacon reads the file, when it is at most 256 KiB, over a second SFTP
-// channel of the same connection, and what the client writes is followed as it passes.
+// listing takes either), and each file moved is a file transfer on record, with its size and result, as is
+// all else that changes the machine (sftprequests.go). A refused operation gets SFTP's permission-denied
+// answer with the reason, and is on record too. The session itself keeps only its metadata, as before: the
+// bytes of the files are not recorded. A file uploaded keeps the SHA-256 of what it was and became, and a
+// diff when it is text (filechange.go): before the client's open goes on, Beacon reads the file, when it is
+// at most 256 KiB, over a second SFTP channel of the same connection, and what the client writes is followed
+// as it passes.
 
 // SFTP packet types (draft-ietf-secsh-filexfer-02, the version OpenSSH speaks).
 const (
@@ -43,6 +46,8 @@ const (
 	fxpData     = 103
 	fxpExtended = 200
 
+	sftpVersion3 = 3 // the version Beacon reads, and the one OpenSSH speaks
+
 	fxfRead   = 0x01
 	fxfWrite  = 0x02
 	fxfAppend = 0x04
@@ -51,32 +56,12 @@ const (
 
 	fxOK               = 0
 	fxPermissionDenied = 3
+	fxFailure          = 4
+	fxBadMessage       = 5
+	fxOpUnsupported    = 8
 
 	maxSFTPPacket = 4 << 20
 )
-
-type sftpOp struct {
-	kind   byte
-	path   string
-	to     string
-	flags  uint32
-	handle string
-	change *fileChange // what an upload's file was before it was opened
-}
-
-type sftpFile struct {
-	path        string
-	read, write bool
-	up, down    int64
-	change      *fileChange
-	track       writeTracker // what is written into it; nil when it cannot be told
-}
-
-// writeTracker follows the writes into a file (filechange.go).
-type writeTracker interface {
-	write(offset int64, data []byte)
-	into(fc *fileChange)
-}
 
 // sideTimeout bounds reading a file before an upload: the client's requests wait meanwhile.
 const sideTimeout = 5 * time.Second
@@ -91,8 +76,10 @@ type sftpFilter struct {
 	wmu     sync.Mutex // writes to the client: the server's packets and the refusals
 	client  io.Writer
 	mu      sync.Mutex
-	pending map[uint32]sftpOp
-	handles map[string]*sftpFile
+	pending map[uint32]sftpOp    // the requests that wait for the server's answer, by their number
+	handles map[string]*sftpFile // what is open, by the handle the server gave and the client has not closed
+	held    []*sftpUpload        // the uploads that ended, whose records wait for what the client sets next
+	wait    time.Duration        // for so long: sftpUploadWait, which tests shorten
 
 	// target is the connection to the machine, where side reads files before they are uploaded over;
 	// sideMu guards them.
@@ -104,7 +91,7 @@ type sftpFilter struct {
 
 func newSFTPFilter(g *Gate, who Actor, m store.Machine, s *session, client io.Writer, target *ssh.Client) *sftpFilter {
 	return &sftpFilter{g: g, who: who, m: m, s: s, client: client, pending: map[uint32]sftpOp{}, handles: map[string]*sftpFile{},
-		target: target}
+		wait: sftpUploadWait, target: target}
 }
 
 // before reads what file is before the client's open replaces it, over a second SFTP channel to the
@@ -215,17 +202,20 @@ func (f *sftpFilter) allowed() error {
 	return f.g.stillCheck(f.who, f.m)
 }
 
-// fromClient passes the client's requests to the server, refusing those the rules do not allow.
+// fromClient passes the client's requests to the server, refusing those the rules do not allow and those
+// Beacon cannot follow.
 func (f *sftpFilter) fromClient(client io.Reader, server io.Writer) {
 	for {
 		p, err := readPacket(client)
-		if err != nil {
+		if err != nil || len(p) < 9 { // too short to have a number, by which it could be answered
 			return
 		}
 		if !f.s.input(p) {
 			return
 		}
-		if forward := f.request(p); !forward {
+		if p[4] == fxpInit {
+			p = packetInit(p)
+		} else if !f.request(p) {
 			continue
 		}
 		if _, err := server.Write(p); err != nil {
@@ -234,138 +224,107 @@ func (f *sftpFilter) fromClient(client io.Reader, server io.Writer) {
 	}
 }
 
+// packetInit is the client's first packet as it goes to the server: it asks for the version Beacon reads,
+// whichever later one the client speaks too.
+func packetInit(p []byte) []byte {
+	out := binary.BigEndian.AppendUint32([]byte{0, 0, 0, 5, fxpInit}, min(binary.BigEndian.Uint32(p[5:]), sftpVersion3))
+	return out
+}
+
+// packetVersion is the server's first packet as it goes to the client: without the extensions Beacon does
+// not know, so that the client does without them. It reports false for a version Beacon cannot read.
+func packetVersion(p []byte) ([]byte, bool) {
+	r := &sftpBody{b: p[5:]}
+	if v := r.uint32(); r.bad || v > sftpVersion3 {
+		return nil, false
+	}
+	out := append([]byte{}, p[:9]...)
+	for len(r.b) > 0 {
+		pair := r.b
+		name, _ := r.string(), r.string()
+		if r.bad {
+			break
+		}
+		if _, known := sftpExtensions[name]; known {
+			out = append(out, pair[:len(pair)-len(r.b)]...)
+		}
+	}
+	binary.BigEndian.PutUint32(out, uint32(len(out)-4))
+	return out, true
+}
+
 // request looks at one request and reports whether it may go to the server; one that may not is
 // answered here.
 func (f *sftpFilter) request(p []byte) bool {
-	typ := p[4]
-	if typ == fxpInit || len(p) < 9 {
-		return true
-	}
 	id := binary.BigEndian.Uint32(p[5:9])
-	body := p[9:]
-	op := sftpOp{kind: typ}
-	var need string // what the operation does, for its record should access have ended: upload or download
-	switch typ {
-	case fxpOpen:
-		path, rest, ok := sftpString(body)
-		flags, _, ok2 := sftpUint32(rest)
-		if !ok || !ok2 {
-			return true
-		}
-		op.path, op.flags = path, flags
-		switch {
-		case flags&(fxfWrite|fxfAppend|fxfCreat|fxfTrunc) != 0:
-			need = store.TransferUpload
-		case flags&fxfRead != 0:
-			need = store.TransferDownload
-		}
-	case fxpRemove, fxpMkdir, fxpRmdir:
-		path, _, ok := sftpString(body)
-		if !ok {
-			return true
-		}
-		op.path, need = path, store.TransferUpload
-	case fxpRename:
-		from, rest, ok := sftpString(body)
-		to, _, ok2 := sftpString(rest)
-		if !ok || !ok2 {
-			return true
-		}
-		op.path, op.to, need = from, to, store.TransferUpload
-	case fxpSetstat, fxpFsetstat, fxpSymlink:
-		need = store.TransferUpload
-	case fxpExtended:
-		name, rest, ok := sftpString(body)
-		if !ok {
-			return true
-		}
-		switch name {
-		case "posix-rename@openssh.com":
-			from, rest2, ok := sftpString(rest)
-			to, _, ok2 := sftpString(rest2)
-			if ok && ok2 {
-				op.kind, op.path, op.to = fxpRename, from, to
-			}
-			need = store.TransferUpload
-		case "hardlink@openssh.com", "copy-data", "lsetstat@openssh.com", "fsetstat@openssh.com", "home-directory":
-			if name != "home-directory" {
-				need = store.TransferUpload
-			}
-		}
-	case fxpWrite:
-		handle, rest, ok := sftpString(body)
-		if !ok || len(rest) < 8 {
-			return true
-		}
-		offset := int64(binary.BigEndian.Uint64(rest[:8]))
-		data, _, ok := sftpString(rest[8:])
-		if ok {
-			f.mu.Lock()
-			if h := f.handles[handle]; h != nil {
-				h.up += int64(len(data))
-				if h.track != nil {
-					h.track.write(offset, []byte(data))
-				}
-			}
-			f.mu.Unlock()
-		}
-		return true
-	case fxpRead:
-		handle, _, ok := sftpString(body)
-		if !ok {
-			return true
-		}
-		op.handle = handle
-	case fxpClose:
-		handle, _, ok := sftpString(body)
-		if !ok {
-			return true
-		}
-		op.handle = handle
-	default:
-		return true
+	f.mu.Lock()
+	op, err := f.read(p[4], p[9:])
+	switch _, waits := f.pending[id]; {
+	case waits: // it would take that one's place, whose answer would then say nothing
+		err = errSFTPNumber
+	case err == nil && len(f.pending) >= maxSFTPPending:
+		err = errSFTPPending
 	}
-	if need != "" {
-		if err := f.allowed(); err != nil {
-			return f.deny(id, op, need, err)
-		}
+	f.mu.Unlock()
+	if err == nil && op.rec != nil {
+		err = f.allowed()
 	}
-	if op.kind == fxpOpen && need == store.TransferUpload && op.path != "" {
-		fc := f.before(op.path)
+	if err != nil {
+		f.deny(id, op.rec, err)
+		return false
+	}
+	if op.kind == fxpOpen && op.flags&sftpWrites != 0 {
+		fc := f.before(op.rec.Path)
 		op.change = &fc
 	}
-	if op.kind == fxpOpen || op.kind == fxpRemove || op.kind == fxpMkdir || op.kind == fxpRmdir || op.kind == fxpRename ||
-		op.kind == fxpRead || op.kind == fxpClose {
-		f.mu.Lock()
-		f.pending[id] = op
-		f.mu.Unlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if op.ofUpload() {
+		op.file.asked++
 	}
+	switch op.kind {
+	case fxpOpen: // the client is done with those before
+		f.release((*sftpUpload).idle)
+	case fxpWrite:
+		if op.file.track != nil {
+			op.file.track.write(op.offset, op.data)
+		}
+		op.data = nil
+	case fxpClose: // the server may give the handle to the next file from here on
+		delete(f.handles, op.handle)
+	case fxpSetstat, fxpFsetstat:
+		switch {
+		case op.set.size == nil:
+		case op.file != nil && op.file.write:
+			if op.file.track != nil {
+				op.file.track.cut(*op.set.size)
+			}
+		default: // which file it is by that path, or that handle, only the machine knows
+			for _, h := range f.handles {
+				h.lost = true
+			}
+		}
+	case opCopy:
+		op.file.lost = true
+	}
+	f.pending[id] = op
 	return true
 }
 
-// operation names an SFTP operation for the record of file transfers.
-func (op sftpOp) operation(action string) string {
-	switch op.kind {
-	case fxpRemove:
-		return "remove"
-	case fxpMkdir:
-		return "mkdir"
-	case fxpRmdir:
-		return "rmdir"
-	case fxpRename:
-		return "rename"
+// deny answers a request that does not go to the server, and records what it asked for when that would be on
+// record.
+func (f *sftpFilter) deny(id uint32, rec *store.TransferRecord, why error) {
+	code := uint32(fxPermissionDenied)
+	var refused sftpRefusal
+	if errors.As(why, &refused) {
+		code = refused.code
 	}
-	return action
-}
-
-// deny answers a request the rules do not allow, and records it.
-func (f *sftpFilter) deny(id uint32, op sftpOp, action string, why error) bool {
 	msg := "beacon: " + why.Error()
 	b := make([]byte, 0, 32+len(msg))
 	b = binary.BigEndian.AppendUint32(b, 0) // the length, below
 	b = append(b, fxpStatus)
 	b = binary.BigEndian.AppendUint32(b, id)
-	b = binary.BigEndian.AppendUint32(b, fxPermissionDenied)
+	b = binary.BigEndian.AppendUint32(b, code)
 	b = binary.BigEndian.AppendUint32(b, uint32(len(msg)))
 	b = append(b, msg...)
 	b = binary.BigEndian.AppendUint32(b, 0) // no language tag
@@ -374,11 +333,11 @@ func (f *sftpFilter) deny(id uint32, op sftpOp, action string, why error) bool {
 	_, _ = f.s.output(b, false)
 	_, _ = f.client.Write(b)
 	f.wmu.Unlock()
-	if op.path != "" {
-		f.g.writeTransfer(f.s.record(), store.TransferRecord{Operation: op.operation(action), Path: op.path, To: op.to, Protocol: "sftp",
-			Result: store.TransferDenied, Error: short(why.Error(), 300)}, nil)
+	if rec != nil {
+		t := *rec
+		t.Result, t.Error = store.TransferDenied, short(why.Error(), 300)
+		f.g.writeTransfer(f.s.record(), t, nil)
 	}
-	return false
 }
 
 // fromServer passes the server's answers to the client, following the files opened and moved.
@@ -387,6 +346,13 @@ func (f *sftpFilter) fromServer(server io.Reader) {
 		p, err := readPacket(server)
 		if err != nil {
 			return
+		}
+		if p[4] == fxpVersion {
+			var ok bool
+			if p, ok = packetVersion(p); !ok {
+				f.g.d.Log.Warn("an SFTP server answered with a version Beacon does not read", "machine", f.m.Name)
+				return
+			}
 		}
 		out, ok := f.s.output(p, false)
 		if !ok {
@@ -402,107 +368,92 @@ func (f *sftpFilter) fromServer(server io.Reader) {
 	}
 }
 
-// answer follows one of the server's answers.
+// answer follows one of the server's answers, and records what it says was done.
 func (f *sftpFilter) answer(p []byte) {
 	if len(p) < 9 || p[4] == fxpVersion {
 		return
 	}
-	typ, id, body := p[4], binary.BigEndian.Uint32(p[5:9]), p[9:]
+	id := binary.BigEndian.Uint32(p[5:9])
 	f.mu.Lock()
-	op, ok := f.pending[id]
-	delete(f.pending, id)
-	if !ok {
-		f.mu.Unlock()
-		return
-	}
-	switch typ {
-	case fxpHandle:
-		if handle, _, ok := sftpString(body); ok && op.kind == fxpOpen {
-			file := &sftpFile{path: op.path, read: op.flags&fxfRead != 0, write: op.flags&(fxfWrite|fxfAppend|fxfCreat|fxfTrunc) != 0}
-			if fc := op.change; fc != nil && file.write {
-				file.change = fc
-				switch {
-				case op.flags&fxfTrunc != 0 || fc.beforeKnown && !fc.existed:
-					file.track = newStreamed()
-				case fc.beforeRead:
-					file.track = &patched{buf: append([]byte{}, fc.before...), append: op.flags&fxfAppend != 0}
-				}
-			}
-			f.handles[handle] = file
-		}
-		f.mu.Unlock()
-	case fxpData:
-		if _, data, ok := sftpUint32(body); ok && op.kind == fxpRead {
-			if h := f.handles[op.handle]; h != nil {
-				h.down += int64(len(data))
-			}
-		}
-		f.mu.Unlock()
-	case fxpStatus:
-		code, rest, _ := sftpUint32(body)
-		msg, _, _ := sftpString(rest)
-		var file *sftpFile
-		if op.kind == fxpClose {
-			file = f.handles[op.handle]
-			delete(f.handles, op.handle)
-		}
-		f.mu.Unlock()
-		var failed error
-		if code != fxOK {
-			failed = errors.New("sftp: " + msg)
-		}
-		rec := f.s.record()
-		switch op.kind {
-		case fxpOpen: // an open that failed
-			action := store.TransferDownload
-			if op.flags&(fxfWrite|fxfAppend|fxfCreat|fxfTrunc) != 0 {
-				action = store.TransferUpload
-			}
-			if failed != nil {
-				f.g.writeTransfer(rec, store.TransferRecord{Operation: action, Path: op.path, Protocol: "sftp"}, failed)
-			}
-		case fxpRemove, fxpMkdir, fxpRmdir, fxpRename:
-			f.g.writeTransfer(rec, store.TransferRecord{Operation: op.operation(""), Path: op.path, To: op.to, Protocol: "sftp"}, failed)
-		case fxpClose:
-			if file != nil {
-				t := file.transfer()
-				if failed == nil && t.Operation == store.TransferUpload && file.change != nil {
-					fc := *file.change
-					if file.track != nil {
-						file.track.into(&fc)
-					} else {
-						fc.afterKnown, fc.afterUnknown = true, true
-					}
-					fc.apply(&t, f.s.addDiff)
-				}
-				f.g.writeTransfer(rec, t, failed)
-			}
-		}
-	default:
-		f.mu.Unlock()
+	defer f.mu.Unlock()
+	if op, ok := f.pending[id]; ok {
+		delete(f.pending, id)
+		f.record(f.settle(op, p[4], p[9:]), true)
 	}
 }
 
-// transfer is the record of a file opened and moved.
-func (h *sftpFile) transfer() store.TransferRecord {
-	if h.write && (h.up > 0 || !h.read) {
-		return store.TransferRecord{Operation: store.TransferUpload, Path: h.path, Size: h.up, Protocol: "sftp"}
+// record writes what was done as file transfers, with what a file written became; f.mu is held, here and
+// below. An upload waits, when it may, with what was done after it, for what the client sets on the file next
+// (sftpUpload).
+func (f *sftpFilter) record(done []sftpDone, may bool) {
+	for i := range done {
+		d := &done[i]
+		d.rec.Time = f.g.now().UTC()
+		if d.change != nil {
+			d.change.apply(&d.rec, f.s.addDiff)
+			d.change = nil
+		}
 	}
-	return store.TransferRecord{Operation: store.TransferDownload, Path: h.path, Size: h.down, Protocol: "sftp"}
+	for i, d := range done {
+		if may && d.upload != nil {
+			u := &sftpUpload{file: d.upload, done: done[i:]}
+			u.timer = time.AfterFunc(f.wait, func() { f.waited(u) })
+			f.held = append(f.held, u)
+			return
+		}
+		f.write(d)
+	}
 }
 
-// finish records the files still open when the session ended, as far as they went.
+func (f *sftpFilter) write(d sftpDone) {
+	if d.upload != nil {
+		d.upload.over = true
+		d.upload.set.onto(&d.rec)
+	}
+	f.g.writeTransfer(f.s.record(), d.rec, d.failed)
+}
+
+// release writes the records of those of the uploads held that which says.
+func (f *sftpFilter) release(which func(*sftpUpload) bool) {
+	f.held = slices.DeleteFunc(f.held, func(u *sftpUpload) bool {
+		if !which(u) {
+			return false
+		}
+		u.timer.Stop()
+		for _, d := range u.done {
+			f.write(d)
+		}
+		return true
+	})
+}
+
+// waited ends an upload's wait, or has the answer that is still to come end it.
+func (f *sftpFilter) waited(u *sftpUpload) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u.due = true
+	f.release(func(x *sftpUpload) bool { return x == u && u.idle() })
+}
+
+// finish records what was under way when the session ended: the uploads that wait for their attributes, the
+// files still open, as far as they went, and the changes the server was asked for and did not answer, since it may have made them.
 func (f *sftpFilter) finish() {
-	f.mu.Lock()
-	files := make([]*sftpFile, 0, len(f.handles))
-	for _, h := range f.handles {
-		files = append(files, h)
-	}
-	f.handles = map[string]*sftpFile{}
-	f.mu.Unlock()
 	f.closeSide()
-	rec := f.s.record()
-	for _, h := range files {
-		f.g.writeTransfer(rec, h.transfer(), errors.New("the session ended before the file was closed"))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.release(func(*sftpUpload) bool { return true })
+	var done []sftpDone
+	for _, h := range slices.Sorted(maps.Keys(f.handles)) {
+		done = append(done, f.handles[h].done(errNotClosed)...)
 	}
+	for _, id := range slices.Sorted(maps.Keys(f.pending)) {
+		switch op := f.pending[id]; {
+		case op.kind == fxpClose:
+			done = append(done, op.file.done(errNotClosed)...)
+		case op.rec != nil:
+			done = append(done, sftpDone{rec: *op.rec, failed: errNotAnswered})
+		}
+	}
+	f.handles, f.pending = map[string]*sftpFile{}, map[uint32]sftpOp{}
+	f.record(done, false)
 }

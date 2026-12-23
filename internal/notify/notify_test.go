@@ -47,6 +47,9 @@ func TestPushover(t *testing.T) {
 	if sent.Get("priority") != "2" || sent.Get("retry") != "60" || sent.Get("expire") != "10800" || sent.Has("tags") || sent.Get("user") != "usr" {
 		t.Errorf("form: %v", sent)
 	}
+	if err := p.SendTest(ctx, "Test from Beacon", "hello"); err != nil || sent.Get("priority") != "0" || sent.Has("retry") || sent.Get("message") != "hello" {
+		t.Errorf("a test wakes nobody: %v %v", sent, err)
+	}
 	r, err := p.Receipt(ctx, "rcpt1")
 	if err != nil || !r.Acknowledged || r.Device != "iphone" || r.At.Unix() != 1793080000 {
 		t.Fatalf("Receipt: %+v %v", r, err)

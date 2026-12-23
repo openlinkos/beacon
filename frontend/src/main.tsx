@@ -8,15 +8,25 @@ import type { Language } from './lib/i18n'
 import { movedTarget } from './lib/moved'
 import { navigate, redirectFor, resolve, useLocation, workspacePath } from './lib/router'
 import type { Match } from './lib/router'
-import { can, MeContext } from './lib/session'
+import { can, keepTab, MeContext } from './lib/session'
 import type { Me } from './lib/session'
 import { NotFound, NotYours, Shell } from './shell'
 import { Toasts } from './ui/Toasts'
-import './styles.css'
-import './monitoring.css'
+// The shared styles, then each area's: of two rules of one weight, the later one is seen.
+import './styles/tokens.css'
+import './styles/base.css'
+import './styles/controls.css'
+import './styles/frame.css'
+import './styles/parts.css'
+import './styles/table.css'
+import './styles/overlay.css'
+import './styles/terminal.css'
+import './styles/motion.css'
 import './access.css'
+import './monitoring.css'
 import './vault.css'
 import './platform.css'
+import './overview.css'
 
 function BootScreen() {
   return (
@@ -38,7 +48,8 @@ function SignedIn({ url, match }: { url: URL; match: Match | null }) {
   const signIn = signInHref(url)
 
   useEffect(() => {
-    setUnauthorizedHandler(() => location.replace(signIn))
+    let told = false // whoever stays, for what they typed, is not asked again at the next answer
+    setUnauthorizedHandler(() => { if (!told) { told = true; location.replace(signIn) } })
     return () => setUnauthorizedHandler(null)
   }, [signIn])
 
@@ -54,11 +65,11 @@ function SignedIn({ url, match }: { url: URL; match: Match | null }) {
   }, [reloadMe])
 
   if (unauthorized) return null
-  if (me.error) {
+  if (me.error && !me.data) {
     return (
       <main className="auth-shell">
         <div className="auth-card" role="alert">
-          <div className="auth-brand-inline"><BeaconMark /><span>Beacon</span></div>
+          <span className="auth-brand"><BeaconMark /><span>Beacon</span></span>
           <h1>Connection interrupted</h1>
           <a className="button primary" href={signIn}>Sign in</a>
         </div>
@@ -67,6 +78,7 @@ function SignedIn({ url, match }: { url: URL; match: Match | null }) {
   }
   if (!me.data) return <BootScreen />
   setCsrf(me.data.csrf ?? '')
+  keepTab(me.data.username || me.data.name)
 
   const route = match?.route
   let page = <NotFound />

@@ -47,7 +47,6 @@
   "errGeneric": { "message": "Something went wrong: $1" },
 
   "optionsTitle": { "message": "Beacon extension" },
-  "optionsIntro": { "message": "Fill logins from your Beacon vault into the sites you visit. The browser keeps only this connection, never your secrets." },
   "sectionConnection": { "message": "Connection" },
   "address": { "message": "Beacon address" },
   "addressHelp": { "message": "Where you open Beacon's console, such as https://beacon.example.com." },

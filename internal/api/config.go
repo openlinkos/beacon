@@ -171,7 +171,10 @@ func version(w http.ResponseWriter, r *http.Request) (int64, bool) {
 
 func (s *Server) configHistory(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
 	q := r.URL.Query()
-	f := configdb.HistoryFilter{Kind: q.Get("kind"), Key: q.Get("key")}
+	f := configdb.HistoryFilter{Kind: q.Get("kind"), Key: q.Get("key"), Person: q.Get("person")}
+	if !timeParams(w, q, &f.From, &f.To) {
+		return
+	}
 	if v := q.Get("before"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 1 {

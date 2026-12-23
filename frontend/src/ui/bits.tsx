@@ -1,37 +1,10 @@
-// Small shared pieces: the page header, empty states, stat cards, tags, form fields, the "…" menu and
+// Small shared pieces: empty states, stat cards, tags, form fields, the "…" menu and
 // skeleton rows.
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { Icon } from '../icons'
 import { useT } from '../lib/i18n'
-
-// PageHeader names the page after the kind of thing it holds (plural), with a one-line subtitle only
-// when it helps, the primary action on the right and the rest in a "…" menu.
-export function PageHeader({ title, subtitle, badge, actions, menu }: {
-  title: string
-  subtitle?: string
-  badge?: ReactNode
-  actions?: ReactNode // the primary action last
-  menu?: MenuItem[]
-}) {
-  return (
-    <header className="page-heading">
-      <div className="page-heading-copy">
-        <div className="page-heading-title">
-          <h1>{title}</h1>
-          {badge}
-        </div>
-        {subtitle && <p className="page-subtitle">{subtitle}</p>}
-      </div>
-      {(actions || menu?.length) && (
-        <div className="page-actions">
-          {menu && menu.length > 0 && <Menu items={menu} />}
-          {actions}
-        </div>
-      )}
-    </header>
-  )
-}
+import { placeMenu } from '../lib/place'
 
 // EmptyState says what the thing is for and offers the first action.
 export function EmptyState({ icon = 'inbox', title, children, action }: {
@@ -52,15 +25,13 @@ export function EmptyState({ icon = 'inbox', title, children, action }: {
 
 export type Tone = 'success' | 'danger' | 'warning' | 'info' | 'neutral'
 
-// StatCard is a number that matters: big value, small label, an optional change and sparkline.
-export function StatCard({ label, value, unit, tone, delta, hint, spark }: {
+// StatCard is a number that matters: big value, small label, and what it covers.
+export function StatCard({ label, value, unit, tone, hint }: {
   label: string
   value: ReactNode
   unit?: string
   tone?: Tone
-  delta?: { text: string; good: boolean }
   hint?: string
-  spark?: number[]
 }) {
   return (
     <div className="stat-card" data-tone={tone}>
@@ -69,26 +40,8 @@ export function StatCard({ label, value, unit, tone, delta, hint, spark }: {
         {value}
         {unit && <small>{unit}</small>}
       </span>
-      {(delta || hint) && (
-        <span className="stat-foot">
-          {delta && <span className="stat-delta" data-good={delta.good}>{delta.text}</span>}
-          {hint && <span>{hint}</span>}
-        </span>
-      )}
-      {spark && spark.length > 1 && <Sparkline values={spark} />}
+      {hint && <span className="stat-foot"><span>{hint}</span></span>}
     </div>
-  )
-}
-
-function Sparkline({ values }: { values: number[] }) {
-  const max = Math.max(...values)
-  const min = Math.min(...values)
-  const span = max - min || 1
-  const points = values.map((v, i) => `${(i / (values.length - 1)) * 100},${28 - ((v - min) / span) * 26}`).join(' ')
-  return (
-    <svg className="stat-spark" viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
-      <polyline points={points} fill="none" stroke="currentColor" strokeWidth="1.5" vectorEffect="non-scaling-stroke" />
-    </svg>
   )
 }
 
@@ -168,19 +121,34 @@ export function Menu({ items, label }: { items: MenuItem[]; label?: string }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const id = useId()
+  // Focus goes back to the button before the list goes, so that a dialog opened from it returns there too.
+  const back = () => root.current?.querySelector<HTMLButtonElement>(':scope > button')?.focus({ preventScroll: true })
+  // The list lies over everything (the top layer), so that no list or dialog that scrolls cuts it off.
+  useLayoutEffect(() => {
+    const list = root.current?.querySelector<HTMLElement>('[role=menu]')
+    if (!open || !list || !root.current) return
+    list.showPopover()
+    const at = placeMenu(root.current.getBoundingClientRect(), { width: list.offsetWidth, height: list.offsetHeight }, { width: document.documentElement.clientWidth, height: window.innerHeight })
+    Object.assign(list.style, { left: `${at.left}px`, top: `${at.top}px`, maxHeight: `${at.maxHeight}px` })
+    list.style.setProperty('--grow', `${at.start ? '0' : '100%'} ${at.up ? '100%' : '0'}`)
+    list.querySelector<HTMLButtonElement>('[role=menuitem]:not(:disabled)')?.focus({ preventScroll: true })
+  }, [open])
   useEffect(() => {
     if (!open) return
-    const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
+    const inside = (e: Event) => e.target instanceof Node && !!root.current?.contains(e.target)
+    const away = (e: Event) => { if (!inside(e)) setOpen(false) }
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); back(); setOpen(false) } }
+    const moved = () => setOpen(false)
+    const scrolled = (e: Event) => { if (e.target instanceof Node && e.target.contains(root.current)) setOpen(false) } // not a field that scrolls back
     document.addEventListener('pointerdown', away)
     document.addEventListener('keydown', esc, true)
-    // a button near the left edge (a toolbar wrapped on a phone) opens its list rightwards, on screen
-    const list = root.current?.querySelector<HTMLElement>('[role=menu]')
-    if (list && list.getBoundingClientRect().left < 0) list.classList.add('menu-list-start')
-    root.current?.querySelector<HTMLButtonElement>('[role=menuitem]:not(:disabled)')?.focus()
+    document.addEventListener('scroll', scrolled, true)
+    window.addEventListener('resize', moved)
     return () => {
       document.removeEventListener('pointerdown', away)
       document.removeEventListener('keydown', esc, true)
+      document.removeEventListener('scroll', scrolled, true)
+      window.removeEventListener('resize', moved)
     }
   }, [open])
   const move = (e: ReactKeyboardEvent) => {
@@ -204,7 +172,7 @@ export function Menu({ items, label }: { items: MenuItem[]; label?: string }) {
         <Icon name="more-horizontal" size="sm" />
       </button>
       {open && (
-        <div className="menu-list" role="menu" id={id} onKeyDown={move}>
+        <div className="menu-list" role="menu" id={id} popover="manual" onKeyDown={move}>
           {items.map(item => (
             <button
               key={item.label}
@@ -213,7 +181,7 @@ export function Menu({ items, label }: { items: MenuItem[]; label?: string }) {
               className="menu-item"
               data-danger={item.danger ? 'true' : undefined}
               disabled={item.disabled}
-              onClick={() => { setOpen(false); item.onSelect() }}
+              onClick={() => { back(); setOpen(false); item.onSelect() }}
             >
               {item.icon && <Icon name={item.icon} size="xs" />}
               <span>{item.label}</span>
@@ -246,5 +214,27 @@ export function Mono({ children, copy }: { children: string; copy?: (text: strin
         </button>
       )}
     </span>
+  )
+}
+
+// Fold is a section that opens and closes under its name: the whole of its head is the button, and the same
+// click closes it.
+export function Fold({ title, count, open: given, onToggle, children }: {
+  title: ReactNode
+  count?: number
+  open?: boolean // whether it starts open; with onToggle, whether it is
+  onToggle?: () => void
+  children: ReactNode
+}) {
+  const [own, setOwn] = useState(given ?? false)
+  const open = onToggle ? given ?? false : own
+  const id = useId()
+  return (
+    <section className="fold" data-open={open ? 'true' : undefined}>
+      <button type="button" className="fold-head" aria-expanded={open} aria-controls={id} onClick={onToggle ?? (() => setOwn(o => !o))}>
+        <Icon name="chevron-right" size="xs" /><span>{title}</span>{count !== undefined && <small>{count}</small>}
+      </button>
+      {open && <div className="fold-body" id={id}>{children}</div>}
+    </section>
   )
 }

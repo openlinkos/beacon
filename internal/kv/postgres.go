@@ -309,6 +309,10 @@ func (p *Postgres) Health() (string, error) {
 	return "ok", nil
 }
 
+// EmptyLog has nothing to do: the write-ahead log is the server's, which recycles it, and the rows deleted
+// stay in the tables' files until a vacuum frees their space and other rows take it.
+func (p *Postgres) EmptyLog(context.Context) (bool, error) { return true, nil }
+
 // Where names the database for the command line: host, port and database, never the DSN.
 func (p *Postgres) Where() string { return p.where }
 

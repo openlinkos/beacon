@@ -3,8 +3,9 @@
 // a fixed order of their own (shell.tsx).
 import { access } from './access'
 import { monitoring } from './monitoring'
+import { overview } from './overview'
 import { platform } from './platform'
 import { vault } from './vault'
 import type { Area } from '../lib/router'
 
-export const areas: Area[] = [platform, monitoring, access, vault]
+export const areas: Area[] = [overview, platform, monitoring, access, vault]

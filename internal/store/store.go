@@ -52,7 +52,7 @@ var Buckets = [][]byte{bucketGroups, bucketTokens, bucketMeta, bucketSilences, b
 	bucketAccess, bucketChanges, bucketConfig, bucketConfigChanges, bucketConsole,
 	bucketIncidents, bucketMaintenance, bucketMachineRevisions, bucketOutcomes, bucketOutcomeDeliveries, bucketConsoleTargets, bucketSlackNotices, bucketPageLinkGenerations,
 	bucketRetired, bucketSettings, bucketUserGroups, bucketChallenges,
-	bucketMachineGroups, bucketAccessRules, bucketCommandRules, bucketJobs, bucketClusters}
+	bucketMachineGroups, bucketAccessRules, bucketCommandRules, bucketJobs, bucketClusters, bucketWaitingAlerts}
 
 // ErrLocked means another process holds the database (the service is running).
 var ErrLocked = errors.New("another process has the database open")
@@ -85,6 +85,10 @@ type Group struct {
 	CardHash             string                       `json:"card_hash,omitempty"`
 	Ack                  *Ack                         `json:"ack,omitempty"`
 	PriorAcks            []Ack                        `json:"prior_acks,omitempty"`
+	Rises                []Rise                       `json:"rises,omitempty"`         // of this episode
+	Joins                []Join                       `json:"joins,omitempty"`         // of this episode
+	EscalatesFrom        time.Time                    `json:"escalates_from,omitzero"` // the escalation clock's start, when people were told again without starting it over
+	Quiet                bool                         `json:"quiet,omitempty"`         // it fires, or fired, under a person's silence, and nobody was told
 	Silence              *Silence                     `json:"silence,omitempty"`
 	Buzzed               time.Time                    `json:"buzzed,omitzero"`
 	Pushed               time.Time                    `json:"pushed,omitzero"`
@@ -92,6 +96,7 @@ type Group struct {
 	ReceiptAt            time.Time                    `json:"receipt_at,omitzero"`
 	Barked               time.Time                    `json:"barked,omitzero"`
 	Notifications        []Notification               `json:"notifications,omitempty"`
+	Telling              string                       `json:"telling,omitempty"`         // what recipients are told since NotifiedAt: empty for the firing, else a bridge event
 	NotifyWebhook        bool                         `json:"notify_webhook,omitempty"`  // this episode was routed to the notification webhook
 	WebhookNotices       []WebhookNotice              `json:"webhook_notices,omitempty"` // queued in incident order, including earlier episodes
 	Notes                []Note                       `json:"notes,omitempty"`           // see agents.go
@@ -172,6 +177,10 @@ type Ack struct {
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind,omitempty"` // person, agent or unattributed; absent on older records
 	From string    `json:"from,omitempty"` // whose acknowledgement a person's took over, when it replaced someone else's
+	// Severity is the alert's when it was acknowledged: a rise above it ends the acknowledgement. Silence is
+	// the silence that made it, and ends it too; none for one made by itself. Older records have neither.
+	Severity string `json:"severity,omitempty"`
+	Silence  string `json:"silence,omitempty"`
 	// Run and Reason are the agent run the caller said it acted for, and why (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
@@ -183,7 +192,7 @@ func (a *Ack) StopsEscalation() bool { return a != nil && PausesPeople(a.Kind) }
 
 // PausesPeople reports whether an acknowledgement, silence or maintenance window made by an actor of this
 // kind pauses notifications to people. Only a person's does: one made in the console with an account, by
-// an on-call person on a card or on the phone, or on the host's command line. An agent's does not, and
+// a recipient on a card or on the phone, or on the host's command line. An agent's does not, and
 // neither does any token's: both are recorded and shown, and people are still notified. An older record
 // that names no kind keeps the behaviour it had.
 func PausesPeople(kind string) bool { return kind == "person" || kind == "" }
@@ -196,6 +205,20 @@ type Notification struct {
 	Result               string    `json:"result"`             // ok or failed
 	RouteID              string    `json:"route_id,omitempty"` // keyed identity of the configuration used for this attempt
 	DeviceAcknowledgedAt time.Time `json:"device_acknowledged_at,omitzero"`
+}
+
+// Rise is a firing group's severity rising.
+type Rise struct {
+	At   time.Time `json:"at"`
+	From string    `json:"from"`
+	To   string    `json:"to"`
+}
+
+// Join is other alerts beginning to fire in a firing group: the titles of the first few, and how many.
+type Join struct {
+	At     time.Time `json:"at"`
+	Alerts []string  `json:"alerts"`
+	Count  int       `json:"count"`
 }
 
 // Silence is the silence created for a group. Kind is who made it, as for an acknowledgement.
@@ -269,12 +292,17 @@ type AuditEntry struct {
 	Via    string    `json:"via"`
 	Action string    `json:"action"`
 	Target string    `json:"target,omitempty"`
-	Detail string    `json:"detail,omitempty"`
+	// TargetName is what a target that is only an id names now, for whoever may know it: filled in for a
+	// reader (bridge.AuditPage), never kept.
+	TargetName string `json:"target_name,omitempty"`
+	Detail     string `json:"detail,omitempty"`
 	// Kube is a request to a Kubernetes cluster through Beacon's proxy, field by field (kube_record.go).
 	Kube *KubeRequest `json:"kube,omitempty"`
 	// Run is the agent run the caller said it acted for, and Reason why, as given (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Vault says of an entry about the vault what its detail holds: VaultShared, VaultPersonal or VaultOpen.
+	Vault string `json:"-"`
 }
 
 // Store is the state in the SQL database.
@@ -298,6 +326,9 @@ type Store struct {
 	machineLogins atomic.Pointer[machineLoginKey]         // machine_logins.go
 	signIns       *events.Log                             // signins.go
 	ceremonies    atomic.Int64                            // when ended WebAuthn ceremonies were last cleared (webauthn.go)
+	keptMu        sync.Mutex                              // one write at a time of an alert's records (kept.go)
+	kept          atomic.Pointer[keptChanges]             // what the database refused of them
+	pruned        atomic.Bool                             // the database's log holds what a retention run deleted (Forget)
 }
 
 // Options is how the database is opened. The zero options beside Path (SQLite) or DSN (PostgreSQL)
@@ -420,7 +451,9 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 		_ = db.Close()
 		return nil, nil, err
 	}
-	if s.cmds, err = events.Open(db.Handle(), write, "ssh_commands", eo); err != nil {
+	lo := eo
+	lo.Listed = true
+	if s.cmds, err = events.Open(db.Handle(), write, "ssh_commands", lo); err != nil {
 		_ = db.Close()
 		return nil, nil, err
 	}
@@ -439,6 +472,7 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 
 // load reads the tokens into memory, as every open does.
 func (s *Store) load(db kv.SQL, _ Options) error {
+	s.pruned.Store(true) // by a run before this start, for all that is known: Forget looks once
 	return db.View(func(tx kv.Tx) error {
 		tx.Range(bucketTokens, kv.Range{}, func(_, v []byte) bool {
 			var t Token
@@ -458,6 +492,27 @@ func (s *Store) load(db kv.SQL, _ Options) error {
 
 // Storage is the SQL database under the store, for the checks the command line runs.
 func (s *Store) Storage() kv.SQL { return s.db }
+
+// Forget ends a retention run: what the run deleted, or one before it, leaves the database's
+// write-ahead log too. It reports whether nothing of it is left there; the next run tries again.
+func (s *Store) Forget(ctx context.Context) (bool, error) {
+	if !s.pruned.Swap(false) {
+		return true, nil
+	}
+	done, err := s.db.EmptyLog(ctx)
+	if !done {
+		s.pruned.Store(true)
+	}
+	return done, err
+}
+
+// deleted notes that a retention run deleted n records.
+func (s *Store) deleted(n int, err error) (int, error) {
+	if n > 0 {
+		s.pruned.Store(true)
+	}
+	return n, err
+}
 
 // Close closes the database, folding the WAL into the file.
 func (s *Store) Close() error { return s.db.Close() }
@@ -515,6 +570,7 @@ func (s *Store) RefreshTokens() error {
 // SetWriteGuard runs fn at the start of every write transaction (the HA lease check). SQLite
 // ignores it; PostgreSQL and the event logs take it.
 func (s *Store) SetWriteGuard(fn func(context.Context, *sql.Tx) error) {
+	fn = guardErrors(fn)
 	type guarded interface {
 		SetWriteGuard(func(context.Context, *sql.Tx) error)
 	}
@@ -534,7 +590,7 @@ func (s *Store) SetWriteGuard(fn func(context.Context, *sql.Tx) error) {
 func (s *Store) Group(id string) (Group, bool) {
 	var g Group
 	var ok bool
-	_ = s.db.View(func(tx kv.Tx) error {
+	_ = s.view(func(tx kv.Tx) error {
 		if v := tx.Get(bucketGroups, []byte(id)); v != nil {
 			ok = json.Unmarshal(v, &g) == nil
 			if ok {
@@ -553,7 +609,7 @@ func (s *Store) PutGroup(g Group) error {
 
 // PutGroupWithOutcome updates the alert group and its current or preceding outcome in one transaction.
 func (s *Store) PutGroupWithOutcome(g Group, outcome *IncidentOutcome) error {
-	return s.db.Update(func(tx kv.Tx) error {
+	return s.update(func(tx kv.Tx) error {
 		return s.putGroupWithOutcome(tx, g, outcome)
 	})
 }
@@ -581,7 +637,7 @@ func (s *Store) putGroup(tx kv.Tx, g Group) error {
 
 // PutGroupAndAudit saves a group change, its resolved outcome if present, and its audit entry.
 func (s *Store) PutGroupAndAudit(g Group, outcome *IncidentOutcome, e AuditEntry) error {
-	return s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+	return s.updateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		if err := s.putGroupWithOutcome(tx, g, outcome); err != nil {
 			return err
 		}
@@ -594,7 +650,7 @@ func (s *Store) PutGroupAndAudit(g Group, outcome *IncidentOutcome, e AuditEntry
 // Groups returns every group, firing ones first, then the newest first.
 func (s *Store) Groups() []Group {
 	var out []Group
-	_ = s.db.View(func(tx kv.Tx) error {
+	_ = s.view(func(tx kv.Tx) error {
 		var slack map[string][]byte
 		tx.Range(bucketSlackNotices, kv.Range{}, func(key, raw []byte) bool {
 			if slack == nil {
@@ -625,7 +681,7 @@ func (s *Store) Groups() []Group {
 // DeleteGroups removes the groups for which drop returns true and reports how many.
 func (s *Store) DeleteGroups(drop func(Group) bool) int {
 	n := 0
-	_ = s.db.Update(func(tx kv.Tx) error {
+	_ = s.update(func(tx kv.Tx) error {
 		var keys [][]byte
 		tx.Range(bucketGroups, kv.Range{}, func(k, v []byte) bool {
 			var g Group
@@ -1130,7 +1186,7 @@ func (s *Store) DeleteMachineIf(name string, check func(Machine) error) error {
 		if err := checkGatewayInUse(tx, name); err != nil {
 			return err
 		}
-		if err := dropMachineLogins(tx, name, nil); err != nil {
+		if _, err := dropMachineLogins(tx, name, nil); err != nil {
 			return err
 		}
 		if err := tx.Delete(bucketMachineConnectivity, []byte(name)); err != nil {
@@ -1163,6 +1219,7 @@ type SessionRecord struct {
 	Principal  string    `json:"principal,omitempty"`  // user:NAME, agent:NAME or token:NAME
 	Credential string    `json:"credential,omitempty"` // key:FINGERPRINT, token:NAME, grant:ID or connect:ID (a connection token)
 	Via        string    `json:"via"`                  // ssh, mcp or api
+	Address    string    `json:"address,omitempty"`    // where the client connected to Beacon from, an IP; none for what Beacon starts itself
 	Machine    string    `json:"machine"`
 	Kind       string    `json:"kind"` // exec, shell, sftp, subsystem, forward or file
 	Command    string    `json:"command,omitempty"`
@@ -1199,8 +1256,8 @@ type SessionRecord struct {
 	RecordingState  EvidenceState `json:"recording_state,omitempty"`
 	TranscriptState EvidenceState `json:"transcript_state,omitempty"`
 	// Stopped says Beacon closed the session itself, and why: StoppedRecordingLimit,
-	// StoppedRecordingFailed or StoppedTerminated (by StoppedBy, for StopReason); blocked on sessions
-	// whose command a command rule refused, before command rules were removed.
+	// StoppedRecordingFailed, StoppedUnread, StoppedInterrupted or StoppedTerminated (by StoppedBy, for StopReason);
+	// blocked on sessions whose command a command rule refused, before command rules were removed.
 	Stopped    string `json:"stopped,omitempty"`
 	StoppedBy  string `json:"stopped_by,omitempty"`
 	StopReason string `json:"stop_reason,omitempty"`
@@ -1237,8 +1294,9 @@ func (r SessionRecord) DiffName(n int) string {
 }
 
 // ForwardDatabase is what Beacon read of a forward to a database: the protocol it read it as, the user
-// and the database the client signed in to, how many statements it recorded, and, when it stopped
-// reading before the forward ended, why (Unrecorded): the statements after that point are not recorded.
+// and the database the client signed in to, how many statements it recorded, and why that is not all of
+// them (Unrecorded): it stopped reading before the forward ended, and the statements after that point are
+// not recorded, or it could not write some down.
 type ForwardDatabase struct {
 	Kind       string `json:"kind"` // the engine: postgres, mysql, sqlserver, mongodb or redis
 	User       string `json:"user,omitempty"`
@@ -1247,7 +1305,7 @@ type ForwardDatabase struct {
 	Unrecorded string `json:"unrecorded,omitempty"`
 }
 
-// Why Beacon stopped reading a forward's database protocol (ForwardDatabase.Unrecorded).
+// Why not all of a forward's statements are recorded (ForwardDatabase.Unrecorded).
 const (
 	// UnrecordedEncrypted: the client and the server agreed on TLS (or GSSAPI encryption).
 	UnrecordedEncrypted = "encrypted"
@@ -1255,10 +1313,14 @@ const (
 	UnrecordedCompressed = "compressed"
 	// UnrecordedUnknown: the bytes were not the protocol expected on that port.
 	UnrecordedUnknown = "unknown_protocol"
-	// UnrecordedTooLarge: a message to read was over the inspector's limit (1 MiB).
+	// UnrecordedTooLarge: a message to read whole was over the inspector's limit (1 MiB; a statement is
+	// recorded cut instead).
 	UnrecordedTooLarge = "too_large"
 	// UnrecordedDropped: the inspector fell behind the connection and was dropped.
 	UnrecordedDropped = "dropped"
+	// UnrecordedWriteFailed: some statements could not be written to the store, twice in a row; those
+	// before and after are recorded.
+	UnrecordedWriteFailed = "write_failed"
 )
 
 // SessionParticipant is a person who joined a shared live session: through which share, whether they
@@ -1275,11 +1337,19 @@ type SessionParticipant struct {
 // StoppedTerminated is the Stopped of a session someone ended (Gate.Terminate).
 const StoppedTerminated = "terminated"
 
+// StoppedInterrupted is the Stopped of a session that was open when Beacon stopped: closed by it, or,
+// when it was killed, ended by its next start.
+const StoppedInterrupted = "interrupted"
+
 // StoppedRecordingLimit is the Stopped of a session closed when its recording reached its cap.
 const StoppedRecordingLimit = "recording_limit"
 
 // StoppedRecordingFailed is the Stopped of a session closed when its recording could not be written.
 const StoppedRecordingFailed = "recording_failed"
+
+// StoppedUnread is the Stopped of a connection to a database whose login Beacon keeps, closed when Beacon
+// could not read what came next (ForwardDatabase.Unrecorded says why): nothing on it runs unrecorded.
+const StoppedUnread = "unread"
 
 // PutSession stores a session record. IDs begin with the start time, so they sort by it.
 func (s *Store) PutSession(r SessionRecord) error {
@@ -1298,6 +1368,24 @@ func (s *Store) Session(id string) (SessionRecord, bool) {
 		return nil
 	})
 	return r, ok
+}
+
+// SessionsOf returns the sessions with these ids that are there, by id, in one read.
+func (s *Store) SessionsOf(ids []string) map[string]SessionRecord {
+	out := make(map[string]SessionRecord, len(ids))
+	_ = s.db.View(func(tx kv.Tx) error {
+		for _, id := range ids {
+			if _, had := out[id]; had {
+				continue
+			}
+			var r SessionRecord
+			if v := tx.Get(bucketSessions, []byte(id)); v != nil && json.Unmarshal(v, &r) == nil {
+				out[id] = r
+			}
+		}
+		return nil
+	})
+	return out
 }
 
 // Sessions returns up to limit sessions for which keep returns true (nil keeps all), the newest first.
@@ -1341,9 +1429,13 @@ func (s *Store) SessionsStartedBefore(t time.Time) []SessionRecord {
 
 // DeleteSession removes the session with id.
 func (s *Store) DeleteSession(id string) error {
-	return s.db.Update(func(tx kv.Tx) error {
+	err := s.db.Update(func(tx kv.Tx) error {
 		return tx.Delete(bucketSessions, []byte(id))
 	})
+	if err == nil {
+		s.pruned.Store(true)
+	}
+	return err
 }
 
 // DeleteSessionsBefore removes the records of sessions that started before t and returns them.
@@ -1407,7 +1499,8 @@ func (s *Store) AuditLog(limit int) []AuditEntry {
 // AuditFilter narrows an AuditQuery: empty strings and zero times leave that part open.
 type AuditFilter struct {
 	Actor, Action, Target string
-	ExactRelatedTarget    string // include this exact target even outside the time window
+	Exclude               []string // actions to leave out
+	ExactRelatedTarget    string   // include this exact target even outside the time window
 	From, To              time.Time
 	Limit, Offset         int
 	// Run keeps the entries of one agent run (run.go). Ascending and After read them oldest first,
@@ -1417,15 +1510,39 @@ type AuditFilter struct {
 	After     bool
 	AfterTime time.Time
 	AfterSeq  uint64
+	// Person is a person, with their agents. Text is a part of the target or of the detail, where Hides
+	// does not hide the detail; entries whose target is one of Targets match it too.
+	Person, Text string
+	Targets      []string
+	Hides        []events.Hidden
+	Seqs         []uint64 // entries that match the text all the same
+}
+
+func (f AuditFilter) events() events.Filter {
+	return events.Filter{
+		Actor: f.Actor, Action: f.Action, Object: f.Target, ExactRelatedObject: f.ExactRelatedTarget, From: f.From, To: f.To,
+		Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run), Ascending: f.Ascending,
+		After: f.After, AfterTime: f.AfterTime, AfterSeq: f.AfterSeq, NotActions: f.Exclude,
+		Person: f.Person, Text: f.Text, TextObjects: f.Targets, TextHides: f.Hides, TextSeqs: f.Seqs,
+	}
+}
+
+// AuditTargets returns the targets of the entries f selects with one of actions, each once with each
+// action (only Action and Target are set).
+func (s *Store) AuditTargets(ctx context.Context, f AuditFilter, actions []string) ([]AuditEntry, error) {
+	q := f.events()
+	q.Actions = actions
+	got, err := s.audit.Objects(ctx, q)
+	out := make([]AuditEntry, 0, len(got))
+	for _, e := range got {
+		out = append(out, AuditEntry{Action: e.Action, Target: e.Object})
+	}
+	return out, err
 }
 
 // AuditQuery returns the entries matching f, newest first, and how many match in all.
 func (s *Store) AuditQuery(f AuditFilter) ([]AuditEntry, int, error) {
-	got, total, err := s.audit.Query(events.Filter{
-		Actor: f.Actor, Action: f.Action, Object: f.Target, ExactRelatedObject: f.ExactRelatedTarget, From: f.From, To: f.To,
-		Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run), Ascending: f.Ascending,
-		After: f.After, AfterTime: f.AfterTime, AfterSeq: f.AfterSeq,
-	})
+	got, total, err := s.audit.Query(f.events())
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1443,6 +1560,7 @@ func (s *Store) AuditEvents(f events.Filter) ([]events.Event, int, error) { retu
 // AuditWhere returns the audit entries f selects (Object is the target), in f's order: what a timeline
 // pages through.
 func (s *Store) AuditWhere(f events.Filter) ([]AuditEntry, error) {
+	f.Uncounted = true
 	got, _, err := s.audit.Query(f)
 	if err != nil {
 		return nil, err
@@ -1452,6 +1570,19 @@ func (s *Store) AuditWhere(f events.Filter) ([]AuditEntry, error) {
 		out = append(out, entryOf(e))
 	}
 	return out, nil
+}
+
+// AuditDetails returns the entries whose action begins with prefix and whose detail holds f.Text, of those
+// that f selects otherwise: the newest first, from before the entry with the number before (0: from the
+// newest), at most limit.
+func (s *Store) AuditDetails(f AuditFilter, prefix string, before uint64, limit int) ([]AuditEntry, error) {
+	q := f.events()
+	q.DetailContains, q.Text, q.TextObjects, q.TextHides, q.TextSeqs = f.Text, "", nil, nil, nil
+	q.ActionPrefix, q.Ascending, q.Limit, q.Offset = prefix, false, limit, 0
+	if before > 0 {
+		q.MaxSeq = before - 1
+	}
+	return s.AuditWhere(q)
 }
 
 // SessionsStarted returns the sessions that started at from or after and before to, for which keep
@@ -1516,7 +1647,9 @@ func (s *Store) CheckpointAudit() (events.Checkpoint, error) { return s.audit.Ch
 
 // PruneAudit removes the audit entries older than retention, keeping the chain verifiable, and
 // reports how many went.
-func (s *Store) PruneAudit(retention time.Duration) (int, error) { return s.audit.Prune(retention) }
+func (s *Store) PruneAudit(retention time.Duration) (int, error) {
+	return s.deleted(s.audit.Prune(retention))
+}
 
 // UsesLog is the event log the secret uses will go in (the vault's packages); the table and its
 // chain are made here so the storage is one piece.

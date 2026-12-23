@@ -1,41 +1,41 @@
-# Deployments and Flux
+# Deployment events
 
-When deployments, configuration changes and Flux's reconciliations reach Beacon as change events, the evidence for an alert says what changed just before it.
+Send deployments, configuration changes and Flux's reconciliations to Beacon, and the evidence for an alert says what changed just before it.
 
-A sender posts one to the gateway (port 17006) with a token that has the `changes:write` scope:
+1. Make a token with the `changes:write` scope on the centre:
 
-```bash
-curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"source": "github-actions", "kind": "deploy", "service": "hub-example-com", "summary": "hub v2.1",
-       "url": "https://github.com/example/hub/actions/runs/1"}' \
-  https://metrics.example.com/api/v1/changes
-```
+   ```bash
+   docker exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d
+   ```
 
-Make the token on the centre:
+2. Post the event to the gateway (port 17006):
 
-```bash
-docker exec beacon beacon token create ci-deploy -scopes changes:write -expires 365d
-```
+   ```bash
+   curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"source": "github-actions", "kind": "deploy", "service": "hub-example-com", "summary": "hub v2.1",
+          "url": "https://github.com/example/hub/actions/runs/1"}' \
+     https://metrics.example.com/api/v1/changes
+   ```
 
 | Field | Meaning |
 | --- | --- |
-| `source` | Required: the sender, such as `github-actions` or `deploy-script`; not `beacon`, which is Beacon's own |
+| `source` | Required: the sender, such as `github-actions` or `deploy-script`; not `beacon` |
 | `kind` | `deploy`, `config`, `rollback` or another word; `change` by default |
 | `summary` | Required: what changed |
 | `service`, `machine` | What it concerns, as the alerts' `service` label and the machines' names say it |
 | `url`, `revision` | Where to read more; the commit or version |
-| `time` | RFC 3339; now by default; at most an hour ahead of Beacon's clock or behind it. Post change events as they happen |
+| `time` | RFC 3339; now by default; at most an hour ahead of Beacon's clock or behind it |
 
-Unknown fields are refused, so a typo does not go unnoticed. Beacon keeps the token's name with each change.
+Unknown fields are refused. Beacon keeps the token's name with each change.
 
-Beacon records two kinds of its own, with the source `beacon`, which no sender may use:
+Beacon records changes of its own, with the source `beacon`:
 
 - `deploy`, when it starts on a version other than the one it last ran;
-- `drill`, on the service `drill`, when a [drill](../guide/drills.md) starts (its summary says when it ends by itself) or is ended early.
+- `drill`, on the service `drill`, when a [drill](../guide/drills.md) starts or is ended early.
 
 ## Flux
 
-Flux's notification-controller posts its events to a Provider of type `generic`. Point one at `/api/v1/changes/flux`, with the token in a header:
+Point Flux's notification-controller at `/api/v1/changes/flux`:
 
 ```yaml
 apiVersion: v1
@@ -75,8 +75,10 @@ spec:
 | `severity`, `timestamp` | `severity`, `time` |
 | `metadata`: `service`, `machine` (the Alert's `eventMetadata`), or `?service=…&machine=…` in the address | `service`, `machine` |
 
-`source` is `flux`. Flux alerts that should page people still go to `POST /api/v2/alerts` as before. Change events never page anyone, and are not echoed to the chat.
+`source` is `flux`. Change events notify nobody and are not echoed to the chat. Send Flux alerts that people should hear of to `POST /api/v2/alerts`.
 
-**Keeping and reading them.** Change events are kept for `changes.keep` (`720h`, 30 days, by default), at most 50,000. The console does not show that setting: change it with `PATCH /api/v1/settings/alerting` and `{"settings": {"changes": {"keep": "2160h"}}}`, with the `if_version` that `GET /api/v1/settings/alerting` answers. `GET /api/v1/changes` (scope `status:read`) lists them, newest first, by `service`, `machine`, `source` and `since` (`2h`, `7d` or a time; the last day by default).
+**Keeping.** Change events are kept for `changes.keep` (`720h`, 30 days, by default), at most 50,000. The console does not show that setting: change it with `PATCH /api/v1/settings/alerting` and `{"settings": {"changes": {"keep": "2160h"}}}`, with the `if_version` that `GET /api/v1/settings/alerting` answers.
 
-**The limit.** A token may post 60 change events a minute. The ones beyond that are refused with `429` and `changes.too_many` until the minute is over, and counted in `beacon_gateway_changes_limited_total{token}`. A sender that batches its events, or spreads them out, never meets the limit.
+**Reading.** The console lists them under **Audits › Changes › Deploys**. `GET /api/v1/changes` (scope `status:read`) lists them, newest first, by `service`, `machine`, `source` and `since` (`2h`, `7d` or a time; the last day by default).
+
+**The limit.** A token may post 60 change events a minute. The ones beyond that are refused with `429` and `changes.too_many`, and counted in `beacon_gateway_changes_limited_total{token}`.

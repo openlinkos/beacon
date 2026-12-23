@@ -7,8 +7,8 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Scheduled jobs (sshgate/schedules.go): a person's command on machines on a schedule, each run a job.
-// Agents use run_command, so MCP has no tools for them.
+// Saved jobs (sshgate/schedules.go): a person's command on machines, run by hand or on a schedule, each run
+// a job. Agents use run_command, so MCP has no tools for them.
 
 func init() {
 	Routes = append(Routes, "GET /api/v1/job-schedules", "POST /api/v1/job-schedules", "GET /api/v1/job-schedules/{id}",
@@ -42,7 +42,7 @@ func (s *Server) getSchedule(w http.ResponseWriter, r *http.Request, who bridge.
 	writeJSON(w, http.StatusOK, v)
 }
 
-// scheduleInput is a schedule as POST sends it whole and PATCH sends what changes.
+// scheduleInput is a saved job as POST sends it whole and PATCH sends what changes.
 type scheduleInput struct {
 	Name      *string   `json:"name"`
 	Command   *string   `json:"command"`

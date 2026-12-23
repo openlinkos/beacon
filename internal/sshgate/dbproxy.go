@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -69,6 +71,7 @@ func (g *Gate) serveDatabaseForward(ctx context.Context, nc ssh.NewChannel, who 
 	go ssh.DiscardRequests(reqs)
 	client := &chanConn{Channel: ch, name: who.Name}
 	defer func() { _ = client.Close() }()
+	defer g.contained(d.Name)
 	_ = client.SetDeadline(g.now().Add(dbHandshakeWait))
 	switch d.Engine {
 	case store.DatabasePostgres:
@@ -81,6 +84,14 @@ func (g *Gate) serveDatabaseForward(ctx context.Context, nc ssh.NewChannel, who 
 		g.forwardMongo(ctx, client, who, d)
 	case store.DatabaseRedis:
 		g.forwardRedis(ctx, client, who, d)
+	}
+}
+
+// contained, deferred, keeps a panic, which nothing a client or a server sends may cause, from ending more
+// than its own connection to the database: what its caller defers besides closes that.
+func (g *Gate) contained(database string) {
+	if v := recover(); v != nil {
+		g.d.Log.Error("a connection to a database failed; closed", "database", database, "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
 	}
 }
 
@@ -104,11 +115,11 @@ func (c *dbConns) close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.closed = true
+	if c.server != nil { // first: closing the client's channel may wait for the client
+		_ = c.server.Close()
+	}
 	if c.client != nil {
 		_ = c.client.Close()
-	}
-	if c.server != nil {
-		_ = c.server.Close()
 	}
 }
 
@@ -284,26 +295,32 @@ func (g *Gate) relayDatabase(ds *dbSession, client, server net.Conn, rest []byte
 	}
 	done := make(chan struct{})
 	go func() {
+		defer close(done)
+		defer closeWrite(server)
+		defer g.contained(ds.d.Name)
 		if relay.pump != nil {
 			ds.s.in.Add(relay.pump(tap, server))
 		} else {
 			ds.s.in.Add(copyTapped(server, client, tap, false))
 		}
-		closeWrite(server)
-		close(done)
 	}()
-	if relay.answers != nil {
-		ds.s.out.Add(relay.answers(tap, io.MultiReader(bytes.NewReader(rest), server), client))
-	} else {
-		ds.s.out.Add(copyTapped(client, server, tap, true))
-	}
-	closeWrite(client)
-	select {
-	case <-done:
-	case <-time.After(time.Minute):
-	}
-	_ = client.Close()
-	_ = server.Close()
+	until(ds.ended, func() {
+		defer func() {
+			_ = client.Close()
+			_ = server.Close()
+		}()
+		defer g.contained(ds.d.Name)
+		if relay.answers != nil {
+			relay.answers(tap, io.MultiReader(bytes.NewReader(rest), server), counted{client, &ds.s.out})
+		} else {
+			copyTapped(counted{client, &ds.s.out}, server, tap, true)
+		}
+		closeWrite(client)
+		select {
+		case <-done:
+		case <-time.After(time.Minute):
+		}
+	})
 	fd := tap.finish()
 	ds.finish(fd.Unrecorded, true)
 }

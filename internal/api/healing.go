@@ -1,0 +1,104 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// Self-healing (bridge/healing.go): the rules with their latest runs, which are changed as the settings'
+// agents list, and a saved job run by hand from an alert.
+
+func init() {
+	Routes = append(Routes, "GET /api/v1/healing-rules", "POST /api/v1/alerts/{id}/jobs")
+}
+
+func (s *Server) registerHealing(mux *http.ServeMux) {
+	mux.Handle("GET /api/v1/healing-rules", s.withPrincipal("config:write|accounts:write", s.listHealingRules))
+	mux.Handle("POST /api/v1/alerts/{id}/jobs", s.withPrincipal("machines:ssh", s.runAlertJob))
+}
+
+func (s *Server) listHealingRules(w http.ResponseWriter, _ *http.Request, p store.Principal) {
+	if p.Agent != "" {
+		writeError(w, http.StatusForbidden, "auth.scope", "delegated agents cannot read system settings")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"rules": s.Bridge.HealingRules(), "services": s.ruleServices()})
+}
+
+// ruleService is a service a rule can take the alerts of: a monitor, whose alerts have its ID for theirs, by
+// its name, or one that only alerts name.
+type ruleService struct {
+	Service string `json:"service"`
+	Name    string `json:"name,omitempty"`
+}
+
+func (s *Server) ruleServices() []ruleService {
+	out := []ruleService{}
+	known := map[string]bool{}
+	if s.Monitors != nil {
+		for _, m := range s.Monitors.Config.Monitors() {
+			known[m.ID] = true
+			out = append(out, ruleService{Service: m.ID, Name: m.Name})
+		}
+	}
+	slices.SortStableFunc(out, func(a, b ruleService) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	for _, name := range s.Bridge.AlertServices() {
+		if !known[name] {
+			out = append(out, ruleService{Service: name})
+		}
+	}
+	return out
+}
+
+// runAlertJob starts a saved job for an alert, which its commands get on their standard input: so whoever
+// runs one may read alerts.
+func (s *Server) runAlertJob(w http.ResponseWriter, r *http.Request, p store.Principal) {
+	if !p.Has("status:read") {
+		writeError(w, http.StatusForbidden, "auth.scope", "running a job for an alert needs machines:ssh and status:read")
+		return
+	}
+	var in struct {
+		Job             string   `json:"job"`
+		Machines        []string `json:"machines"`
+		ExpectedEpisode *string  `json:"expected_episode"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	who, err := s.actor(r, p)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+		return
+	}
+	if strings.TrimSpace(in.Job) == "" {
+		writeError(w, http.StatusBadRequest, "bad_input", "job is the ID or the name of a saved job")
+		return
+	}
+	j, err := s.Bridge.RunAlertJob(r.Context(), who, r.PathValue("id"), bridge.AlertJobInput{Job: in.Job, Machines: in.Machines, Episode: in.ExpectedEpisode})
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusAccepted, j)
+	case errors.Is(err, bridge.ErrEpisodeChanged):
+		writeError(w, http.StatusConflict, "incident.changed", "the alert incident changed. Read its current evidence before retrying")
+	case errors.Is(err, bridge.ErrNoJobs):
+		writeError(w, http.StatusServiceUnavailable, "ssh.disabled", err.Error())
+	case errors.Is(err, bridge.ErrNotFound), errors.Is(err, bridge.ErrBadInput):
+		s.opError(w, err)
+	default:
+		s.gateError(w, err)
+	}
+}
+
+// settingsBy is whom the healing rules that p saves run their jobs as (config.SettingsInput.By): a person
+// who may run jobs, or no one.
+func settingsBy(p store.Principal) string {
+	if p.Person() && p.Has("machines:ssh") {
+		return p.Key()
+	}
+	return ""
+}

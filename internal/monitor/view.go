@@ -124,7 +124,7 @@ func (e *Evaluator) summary(m Monitor, s *state, beats int, now time.Time) Summa
 			}
 		}
 	}
-	if share, _, ok := s.uptime(now.Add(-24*time.Hour), true, m.every()); ok {
+	if share, _, ok := s.uptime(now.Add(-24*time.Hour), time.Time{}, true, m.every()); ok {
 		out.Uptime24h = fp(share)
 	}
 	cert, domain := s.expiries(now)
@@ -163,12 +163,19 @@ func (e *Evaluator) Uptime(m Monitor, d time.Duration) (share, latencyMS float64
 	if s == nil {
 		return 0, 0, false
 	}
+	from, hourly := uptimeFrom(now, d)
+	return s.uptime(from, time.Time{}, hourly, m.every())
+}
+
+// uptimeFrom is from when the counts of the window d before now are added up, and whether they are the
+// hourly ones: those are kept for two days.
+func uptimeFrom(now time.Time, d time.Duration) (from time.Time, hourly bool) {
 	if d <= 48*time.Hour {
-		return s.uptime(now.Add(-d), true, m.every())
+		return now.Add(-d), true
 	}
 	days := int((d + 24*time.Hour - 1) / (24 * time.Hour))
 	today := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
-	return s.uptime(today.AddDate(0, 0, -(days-1)), false, m.every())
+	return today.AddDate(0, 0, -(days - 1)), false
 }
 
 // ClearStats forgets what Beacon counted of a monitor: its latest checks, its hourly and daily uptime and
@@ -297,19 +304,19 @@ func (e *Evaluator) Stats(m Monitor) Stats {
 		return out
 	}
 	today := time.Date(now.UTC().Year(), now.UTC().Month(), now.UTC().Day(), 0, 0, 0, 0, time.UTC)
-	if share, lat, ok := s.uptime(now.Add(-24*time.Hour), true, m.every()); ok {
+	if share, lat, ok := s.uptime(now.Add(-24*time.Hour), time.Time{}, true, m.every()); ok {
 		out.Uptime24h = fp(share)
 		if lat > 0 {
 			out.AvgLatency24hMS = fp(lat)
 		}
 	}
-	if share, _, ok := s.uptime(today.AddDate(0, 0, -6), false, m.every()); ok {
+	if share, _, ok := s.uptime(today.AddDate(0, 0, -6), time.Time{}, false, m.every()); ok {
 		out.Uptime7d = fp(share)
 	}
-	if share, _, ok := s.uptime(today.AddDate(0, 0, -29), false, m.every()); ok {
+	if share, _, ok := s.uptime(today.AddDate(0, 0, -29), time.Time{}, false, m.every()); ok {
 		out.Uptime30d = fp(share)
 	}
-	if share, _, ok := s.uptime(today.AddDate(0, 0, -364), false, m.every()); ok {
+	if share, _, ok := s.uptime(today.AddDate(0, 0, -364), time.Time{}, false, m.every()); ok {
 		out.Uptime1y = fp(share)
 	}
 	for _, b := range s.Hours {

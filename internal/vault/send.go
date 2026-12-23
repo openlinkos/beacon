@@ -33,8 +33,7 @@ import (
 // Beacon at every sign-in. So the browser that makes a Send wraps its key under a key of that browser's
 // own, an AES-256-GCM key kept non-extractable in its IndexedDB, which never leaves it, and Beacon keeps
 // the wrapped key with the Send (link_key) as text it cannot open. Only that browser, signed in as the
-// Send's owner with the vault unlocked (Sends answers link_key only then), rebuilds the link; Beacon,
-// its database and its master key never can.
+// Send's owner, rebuilds the link; Beacon, its database and its master key never can.
 
 var (
 	ErrSendGone          = errors.New("this Send does not exist or is no longer available")
@@ -107,7 +106,7 @@ type Send struct {
 	ExpiresAt    time.Time `json:"expires_at,omitzero"`
 	DeletionAt   time.Time `json:"deletion_at"`
 	// LinkKey is the Send's key as the browser that made it wrapped it, for that browser to rebuild the
-	// link; given only while the vault is unlocked in a console session.
+	// link; given to the Send's owner only.
 	LinkKey string `json:"link_key,omitempty"`
 }
 
@@ -290,21 +289,16 @@ func (s *Service) sendWrite(ctx context.Context, p store.Principal, fn func(*sta
 	return s.write(ctx, &p, fn)
 }
 
-// Sends lists p's Sends, newest first, each with its wrapped key unless p's vault is locked in the
-// console.
+// Sends lists p's Sends, newest first, each with its wrapped key.
 func (s *Service) Sends(p store.Principal) ([]Send, error) {
 	out := []Send{}
 	if !p.Person() {
 		return nil, ErrDenied
 	}
-	lock, lockable := s.LockState(p)
-	keys := !lockable || !lock.Locked
 	err := s.read(p, func(st *state, w who) error {
 		for _, r := range st.sendsOf(w.user) {
 			v := r.view(st.now)
-			if keys {
-				v.LinkKey = r.LinkKey
-			}
+			v.LinkKey = r.LinkKey
 			out = append(out, v)
 		}
 		return nil
@@ -365,11 +359,11 @@ func (s *Service) CreateSend(ctx context.Context, p store.Principal, via string,
 			return err
 		}
 		r.Version = 1
-		detail := r.Name
+		detail := ""
 		if r.Type == SendFile {
-			detail = strings.TrimSpace(r.Name + " (a file of " + strconv.FormatInt(r.FileSize, 10) + " bytes, encrypted)")
+			detail = "a file of " + strconv.FormatInt(r.FileSize, 10) + " bytes, encrypted"
 		}
-		st.record(w.event(via, "vault.send.create", r.ID, detail))
+		st.record(marked(w.event(via, "vault.send.create", r.ID, detail), store.VaultOpen))
 		out = r.view(st.now)
 		return putSend(st.tx, r)
 	})
@@ -392,7 +386,7 @@ func (s *Service) UpdateSend(ctx context.Context, p store.Principal, via, id str
 		}
 		r.Version++
 		r.Updated = st.now
-		st.record(w.event(via, "vault.send.update", r.ID, r.Name))
+		st.record(marked(w.event(via, "vault.send.update", r.ID, ""), store.VaultOpen))
 		out = r.view(st.now)
 		return putSend(st.tx, r)
 	})
@@ -406,7 +400,7 @@ func (s *Service) DeleteSend(ctx context.Context, p store.Principal, via, id str
 		if !ok || r.Owner != w.user {
 			return ErrNotFound
 		}
-		st.record(w.event(via, "vault.send.delete", r.ID, r.Name))
+		st.record(marked(w.event(via, "vault.send.delete", r.ID, ""), store.VaultOpen))
 		st.dropSendFile(r)
 		return st.tx.Delete(sendsBucket, sendKey(id))
 	})

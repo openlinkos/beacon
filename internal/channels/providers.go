@@ -31,12 +31,17 @@ import (
 
 // Message is what a channel is told.
 type Message struct {
-	Event    string    `json:"event"` // firing, resolved, reminder or test
-	Title    string    `json:"title"` // one line
-	Text     string    `json:"text"`  // a few lines for people
-	Severity string    `json:"severity,omitempty"`
-	Alert    string    `json:"alert,omitempty"`
-	Episode  string    `json:"episode,omitempty"`
+	Event    string `json:"event"` // firing, severity_raised, alert_added, silence_ended, ack_ended, reminder, resolved or test
+	Title    string `json:"title"` // one line
+	Text     string `json:"text"`  // a few lines for people
+	Severity string `json:"severity,omitempty"`
+	Was      string `json:"was,omitempty"`   // the severity before, for severity_raised
+	First    bool   `json:"first,omitempty"` // its channel was told nothing of the episode before
+	Alert    string `json:"alert,omitempty"`
+	Episode  string `json:"episode,omitempty"`
+	// Incident is which of the episode's incidents in an incident tool the message is about, from 1; of a
+	// recovery, the newest that is still to be closed. 0 until it is sent (Service.incident).
+	Incident int       `json:"incident,omitempty"`
 	Monitor  string    `json:"monitor,omitempty"`
 	Service  string    `json:"service,omitempty"`
 	Reason   string    `json:"reason,omitempty"`
@@ -200,6 +205,7 @@ type errSend struct {
 	provider string
 	status   int
 	reason   string
+	after    time.Duration // how long it asks to wait (HTTP 429), when it says
 }
 
 func (e *errSend) Error() string {
@@ -238,12 +244,36 @@ func post(ctx context.Context, provider, method, u, contentType string, body []b
 	defer func() { _ = resp.Body.Close() }()
 	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if resp.StatusCode/100 != 2 {
-		return &errSend{provider: provider, status: resp.StatusCode}
+		return &errSend{provider: provider, status: resp.StatusCode, after: retryAfter(resp, reply)}
 	}
 	if ok != nil && !ok(reply) {
 		return &errSend{provider: provider, reason: "the answer says it was not sent"}
 	}
 	return nil
+}
+
+// retryAfter is how long a provider that had too many requests asks to wait: in the header, or as Telegram
+// and Discord say it in the answer.
+func retryAfter(resp *http.Response, reply []byte) time.Duration {
+	if resp.StatusCode != http.StatusTooManyRequests {
+		return 0
+	}
+	h := resp.Header.Get("Retry-After")
+	if at, err := http.ParseTime(h); err == nil {
+		return max(time.Until(at), 0)
+	}
+	seconds, _ := strconv.ParseFloat(h, 64)
+	if seconds <= 0 {
+		var says struct {
+			RetryAfter float64 `json:"retry_after"`
+			Parameters struct {
+				RetryAfter float64 `json:"retry_after"`
+			} `json:"parameters"`
+		}
+		_ = json.Unmarshal(reply, &says)
+		seconds = max(says.RetryAfter, says.Parameters.RetryAfter)
+	}
+	return time.Duration(min(max(seconds, 0), maxRetry.Seconds()) * float64(time.Second))
 }
 
 func jsonOK(field string, want any) func([]byte) bool {
@@ -296,9 +326,12 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 	text := line(m)
 	switch typ {
 	case "webhook":
-		body := asJSON(map[string]any{"version": 2, "delivery": m.Delivery, "event": m.Event, "at": m.At, "title": m.Title, "text": m.Text,
-			"alert": map[string]any{"id": m.Alert, "episode": m.Episode, "severity": m.Severity, "monitor": m.Monitor, "service": m.Service,
-				"reason": m.Reason, "url": m.URL}})
+		alert := map[string]any{"id": m.Alert, "episode": m.Episode, "severity": m.Severity, "monitor": m.Monitor, "service": m.Service,
+			"reason": m.Reason, "url": m.URL}
+		if m.Was != "" {
+			alert["previous_severity"] = m.Was
+		}
+		body := asJSON(map[string]any{"version": 2, "delivery": m.Delivery, "event": m.Event, "at": m.At, "title": m.Title, "text": m.Text, "alert": alert})
 		if !notify.ValidWebhookURL(all["url"]) {
 			return &errSend{provider: "webhook", reason: "invalid endpoint"}
 		}
@@ -510,8 +543,8 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 		}
 		return post(ctx, "goalert", http.MethodPost, all["integration_url"], "application/json", asJSON(alert), nil, nil)
 	case "pagertree":
-		if m.Event == "reminder" {
-			return nil // another create would open a second alert
+		if remindsOfOpen(m) {
+			return errOpenAlready // another create would open a second alert
 		}
 		ev := map[string]any{"event_type": "resolve", "Id": incidentKey(m)}
 		if m.Event != "resolved" {
@@ -519,8 +552,8 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 		}
 		return post(ctx, "pagertree", http.MethodPost, all["integration_url"], "application/json", asJSON(ev), nil, nil)
 	case "signl4":
-		if m.Event == "reminder" {
-			return nil // another "new" would open a second alert
+		if remindsOfOpen(m) {
+			return errOpenAlready // another "new" would open a second alert
 		}
 		ev := map[string]any{"X-S4-ExternalID": incidentKey(m), "X-S4-Status": "resolved"}
 		if m.Event != "resolved" {
@@ -528,8 +561,8 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 		}
 		return post(ctx, "signl4", http.MethodPost, all["webhook_url"], "application/json", asJSON(ev), nil, nil)
 	case "squadcast":
-		if m.Event == "reminder" {
-			return nil // another trigger would open a second incident
+		if remindsOfOpen(m) {
+			return errOpenAlready // another trigger would open a second incident
 		}
 		ev := map[string]any{"status": "resolve", "event_id": incidentKey(m)}
 		if m.Event != "resolved" {
@@ -552,7 +585,7 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 	case "sevenio", "46elks", "octopush", "smsc", "smseagle":
 		return sendSMS(ctx, typ, all, text)
 	case "techulus_push":
-		push := map[string]any{"title": clip(m.Title, 250), "body": trunc(orTitle(m.Text, m), 4000), "timeSensitive": m.Event == "firing" || m.Event == "reminder"}
+		push := map[string]any{"title": clip(m.Title, 250), "body": trunc(orTitle(m.Text, m), 4000), "timeSensitive": m.Event != "resolved" && m.Event != "test"}
 		if m.URL != "" {
 			push["link"] = m.URL
 		}
@@ -588,11 +621,28 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 	return &errSend{provider: typ, reason: "unknown channel type"}
 }
 
+// errOpenAlready is a reminder of an alert that an incident tool has open already, and takes only as a new
+// one: nothing is sent, and the tool goes on calling people by its own rules.
+var errOpenAlready = errors.New("the alert is open there already")
+
+// remindsOfOpen reports whether a message only reminds of an alert that its channel was told of before.
+func remindsOfOpen(m Message) bool { return !m.First && m.Event == bridge.EventReminder }
+
+// incidentTools are the channels that keep an incident for each key. What comes with the key of one that is
+// open is added to it, and calls nobody who has acknowledged it there. So a notice that must call people
+// again opens an incident of its own (Service.incident), and a recovery closes them all (Service.send).
+//
+// Two of them can call people again for an incident they have. Alerta opens an acknowledged alert again
+// when its severity rises, which a rise makes use of. Opsgenie's unacknowledge starts the notifications
+// over, but only of an alert that is acknowledged, and it answers 202 whether it did or not.
+var incidentTools = map[string]bool{"pagerduty": true, "opsgenie": true, "splunk_oncall": true, "grafana_oncall": true, "goalert": true, "pagertree": true,
+	"signl4": true, "squadcast": true, "alerta": true, "keep": true}
+
 // incidentKey names an alert's incident in an incident tool (PagerDuty's dedup_key, Opsgenie's alias,
 // Splunk On-Call's entity_id, Grafana OnCall's alert_uid, GoAlert's dedup, PagerTree's Id, SIGNL4's
-// X-S4-ExternalID, Squadcast's event_id, Alerta's event, Keep's fingerprint): the same for an episode's firing, reminders and
-// recovery, so that the recovery closes what the firing opened, and new for the alert's next episode. A
-// test has its own.
+// X-S4-ExternalID, Squadcast's event_id, Alerta's event, Keep's fingerprint): that of an episode's first
+// incident, with a number for each after it, so that a recovery closes what was opened, and new for the
+// alert's next episode. A test has its own.
 func incidentKey(m Message) string {
 	if m.Alert == "" {
 		return "beacon-test-" + m.Delivery
@@ -600,6 +650,9 @@ func incidentKey(m Message) string {
 	key := "beacon-" + m.Alert
 	if m.Episode != "" {
 		key += "-" + m.Episode
+	}
+	if m.Incident > 1 {
+		key += "-" + strconv.Itoa(m.Incident)
 	}
 	if len(key) > 200 {
 		sum := sha256.Sum256([]byte(key))

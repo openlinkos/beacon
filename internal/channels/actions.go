@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -22,7 +23,7 @@ import (
 )
 
 // Actions from the chat. A Telegram or Slack channel whose actions are on puts a card's buttons on its
-// alert messages (acknowledge, silence for 1, 4 or 24 hours), and the people on call press them there.
+// alert messages (acknowledge, silence for 1, 4 or 24 hours), and the recipients press them there.
 // The presses come to Beacon without a public address: a Telegram bot's by long polling (getUpdates), a
 // Slack app's over Socket Mode. Only the leading instance receives them, since only one process may
 // poll a bot, and Slack would spread an app's presses among its connections: Run, which the leading
@@ -86,7 +87,9 @@ func sendError(provider string, err error) error {
 	case err == nil:
 		return nil
 	case errors.As(err, &te) && te.Code >= 100:
-		return &errSend{provider: provider, status: te.Code}
+		return &errSend{provider: provider, status: te.Code, after: te.RetryAfter}
+	case errors.As(err, &se) && se.RetryAfter > 0:
+		return &errSend{provider: provider, status: http.StatusTooManyRequests, after: se.RetryAfter}
 	case errors.As(err, &se):
 		return &errSend{provider: provider, reason: se.Code}
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, context.Canceled):
@@ -379,7 +382,7 @@ func (s *Service) servingChannels(key string) []served {
 }
 
 // telegramPress answers a press of a button on a bot's message: in a chat one of the bot's channels
-// names, the bridge acts as the person on call who pressed asks; the message then says what was done
+// names, the bridge acts as the recipient who pressed asks; the message then says what was done
 // and keeps the buttons left. A press of something not Beacon's is left alone.
 func (s *Service) telegramPress(ctx context.Context, key string, cl *telegram.Client, q telegram.CallbackQuery) {
 	p, ok := bridge.ParseChatData(q.Data)
@@ -411,7 +414,7 @@ func (s *Service) telegramPress(ctx context.Context, key string, cl *telegram.Cl
 }
 
 // slackPress answers a press of a button on an app's message: in the channel one of the app's channels
-// names, the bridge acts as the person on call who pressed asks; the message then says what was done
+// names, the bridge acts as the recipient who pressed asks; the message then says what was done
 // and keeps the buttons left, and anything else is said to the person who pressed alone.
 func (s *Service) slackPress(ctx context.Context, key string, in slack.Interaction) {
 	if s.d.Bridge == nil {

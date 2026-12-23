@@ -1,6 +1,7 @@
 package store
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -97,5 +98,46 @@ func TestMaintenanceSchedules(t *testing.T) {
 		if err := bad.Check(); err == nil {
 			t.Errorf("%+v passed", bad)
 		}
+	}
+}
+
+// TestMaintenanceTimes: the times maintenance was in force are those ActiveAt gives, minute by minute, also
+// where the clocks change and while occurrences overlap.
+func TestMaintenanceTimes(t *testing.T) {
+	begin := time.Date(2026, 9, 20, 11, 17, 0, 0, time.UTC)
+	end := begin.Add(45 * 24 * time.Hour) // over the end of summer time, 25 October
+	for name, s := range map[string]*MaintenanceSchedule{
+		"until ended":           {Strategy: MaintenanceManual},
+		"every 3 days":          {Strategy: MaintenanceInterval, IntervalDays: 3, StartTime: "23:30", Minutes: 90, TimeZone: "Asia/Shanghai"},
+		"in the hour twice":     {Strategy: MaintenanceWeekly, Weekdays: []int{0}, StartTime: "02:30", Minutes: 20, TimeZone: "Europe/Berlin"},
+		"monthly":               {Strategy: MaintenanceMonthly, DaysOfMonth: []int{1, -1}, StartTime: "00:00", Minutes: 45, TimeZone: "Asia/Kathmandu"},
+		"overlapping":           {Strategy: MaintenanceCron, Cron: "*/10 1-2 * * *", Minutes: 25},
+		"in force at the start": {Strategy: MaintenanceWeekly, Weekdays: []int{0}, StartTime: "11:00", Minutes: 60},
+	} {
+		m := Maintenance{StartsAt: begin, EndsAt: begin.Add(366 * 24 * time.Hour), Ended: end, Schedule: s}
+		times := m.Times(begin.Add(-time.Hour), end.Add(24*time.Hour))
+		if len(times) == 0 {
+			t.Errorf("%s: never in force", name)
+		}
+		for i, x := range times {
+			if !x.To.After(x.From) || i > 0 && !x.From.After(times[i-1].To) {
+				t.Errorf("%s: %v after %v", name, x, times[max(i-1, 0)])
+			}
+		}
+		for at := begin.Add(-time.Hour); at.Before(end.Add(time.Hour)); at = at.Add(time.Minute) {
+			in := slices.ContainsFunc(times, func(x MaintenanceTime) bool { return !at.Before(x.From) && at.Before(x.To) })
+			if in != m.ActiveAt(at) {
+				t.Errorf("%s at %s: %v, want %v", name, at, in, !in)
+				break
+			}
+		}
+	}
+	once := Maintenance{StartsAt: begin, EndsAt: end}
+	if got := once.Times(begin.Add(time.Hour), begin.Add(2*time.Hour)); len(got) != 1 || got[0].To.Sub(got[0].From) != time.Hour {
+		t.Errorf("a single window: %v", got)
+	}
+	once.Cancelled = true
+	if got := once.Times(begin, end); got != nil {
+		t.Errorf("called off: %v", got)
 	}
 }

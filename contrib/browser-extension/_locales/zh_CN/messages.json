@@ -47,7 +47,6 @@
   "errGeneric": { "message": "出错了：$1" },
 
   "optionsTitle": { "message": "Beacon 扩展" },
-  "optionsIntro": { "message": "将 Beacon 密码库中的登录信息填写到你访问的网站。浏览器只保存这个连接，从不保存你的机密。" },
   "sectionConnection": { "message": "连接" },
   "address": { "message": "Beacon 地址" },
   "addressHelp": { "message": "你打开 Beacon 控制台的地址，例如 https://beacon.example.com。" },
@@ -59,7 +58,7 @@
   "connectedTo": { "message": "已连接到 $1" },
   "connectedAs": { "message": "登录身份：$1" },
   "deviceName": { "message": "Beacon 中此浏览器显示为 $1。" },
-  "expiresOn": { "message": "连接保持到 $1，使用期间会自动续期。可在此处断开，或在 Beacon 的“我的账户”中断开。" },
+  "expiresOn": { "message": "连接保持到 $1，使用期间会自动续期。可在此处断开，或在 Beacon 的“我的账号”中断开。" },
   "disconnect": { "message": "断开连接" },
   "disconnected": { "message": "已断开连接。" },
   "sectionFilling": { "message": "填写" },
@@ -73,7 +72,7 @@
   "shortcutFill": { "message": "填写此页面的登录信息" },
   "shortcutNone": { "message": "未设置" },
   "shortcutsHelp": { "message": "可在浏览器的扩展快捷键设置中修改。" },
-  "securityNote": { "message": "15 分钟后 Beacon 会再次要求输入密码；对要求每次输入密码的条目，每次都会要求。每次填写和复制都会记入 Beacon 的审计日志。" },
+  "securityNote": { "message": "15 分钟后 Beacon 会再次要求输入密码；对要求每次输入密码的条目，每次都会要求。每次填写和复制都会记入 Beacon 的操作日志。" },
 
   "inlineButton": { "message": "从 Beacon 填写" },
   "inlineNoMatches": { "message": "没有为此网站保存的登录项。" },

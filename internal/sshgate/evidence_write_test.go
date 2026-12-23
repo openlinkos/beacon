@@ -221,14 +221,14 @@ func TestSSHRecordingFailureMidSessionStopsATool(t *testing.T) {
 			}
 			recs := waitSessions(t, e.st, 1)
 			r := recs[0]
-			if r.Stopped != store.StoppedRecordingFailed || r.RecordingState != store.EvidenceUnavailable || r.Ended.IsZero() {
+			if r.Stopped != store.StoppedRecordingFailed || r.RecordingState != store.EvidenceTruncated || r.Ended.IsZero() {
 				t.Fatalf("record %+v", r)
 			}
 			if !strings.Contains(err.Error(), r.ID) {
 				t.Errorf("the error does not name the session: %v", err)
 			}
-			if _, err := os.Stat(filepath.Join(e.dir, r.Recording+".cast")); err == nil {
-				t.Fatal("a failed recording was published")
+			if out := castOf(t, filepath.Join(e.dir, r.Recording+".cast"), "o"); len(out) != 0 {
+				t.Fatalf("the recording holds %q, which it did not take", out)
 			}
 			if b, err := os.ReadFile(filepath.Join(e.dir, r.Recording+".json")); err == nil && bytes.Contains(b, []byte("unrecorded")) {
 				t.Fatal("the transcript holds output the recording did not take")
@@ -268,7 +268,7 @@ func TestSSHRecordingFailureMidSessionClosesTheConnection(t *testing.T) {
 		t.Fatalf("input the recording did not take reached the machine: %v", err)
 	}
 	recs := waitSessions(t, e.st, 1)
-	if recs[0].Stopped != store.StoppedRecordingFailed || recs[0].RecordingState != store.EvidenceUnavailable {
+	if recs[0].Stopped != store.StoppedRecordingFailed || recs[0].RecordingState != store.EvidenceTruncated {
 		t.Fatalf("record %+v", recs[0])
 	}
 }
@@ -325,13 +325,13 @@ func TestSSHEvidenceRecorderClosesOnceAfterConcurrentEvents(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	if _, err := files.Open(name); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("malformed cast was published: %v", err)
+	if out := castOf(t, filepath.Join(files.Dir, filepath.FromSlash(name)), "o"); len(out) != 0 {
+		t.Fatalf("the recording holds %q, which was not written whole", out)
 	}
 }
 
 func TestSSHEvidenceReportsMetadataOnlyModes(t *testing.T) {
-	for _, kind := range []string{"shell", "sftp", "forward"} {
+	for _, kind := range []string{"sftp", "forward"} {
 		t.Run(kind, func(t *testing.T) {
 			e := setup(t)
 			m, _ := e.st.Machine("box")
@@ -342,11 +342,7 @@ func TestSSHEvidenceReportsMetadataOnlyModes(t *testing.T) {
 			s.input([]byte("ordinary input"))
 			s.output([]byte("ordinary output"), false)
 			tr := s.finish(nil, true)
-			wantCast := store.EvidenceMetadataOnly
-			if kind == "shell" {
-				wantCast = store.EvidenceComplete // The shell stream is known; its structured commands are not.
-			}
-			if tr.RecordingState != wantCast || tr.TranscriptState != store.EvidenceMetadataOnly ||
+			if tr.RecordingState != store.EvidenceMetadataOnly || tr.TranscriptState != store.EvidenceMetadataOnly ||
 				tr.BytesIn == 0 || tr.BytesOut == 0 || len(tr.Commands) != 0 || tr.Stdout != "" {
 				t.Fatalf("metadata-only coverage was misstated: %+v", tr)
 			}

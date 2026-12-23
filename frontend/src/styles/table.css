@@ -1,0 +1,188 @@
+/* Lists: a table that runs from edge to edge of its sheet, what narrows it, and what its cells hold. */
+
+.data-table { display: flex; flex-direction: column; }
+.data-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px 6px; }
+.data-search { flex: 1 1 220px; max-width: 360px; }
+.data-search kbd { position: absolute; right: 9px; padding: 0 5px; color: var(--muted-2); font-family: var(--font-mono); font-size: 11px; }
+.data-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.data-toolbar > .data-filters :is(input, select) { height: 30px; min-height: 0; padding-block: 0; }
+.data-actions { display: flex; gap: 8px; margin-left: auto; }
+.data-scroll { overflow-x: clip; }
+.data-none { margin: 0; padding: 28px 16px; text-align: center; font-size: 13px; color: var(--muted); }
+.data-table > .empty-state { margin: 12px; }
+:is(.page-stack, .tab-body) > .data-table > .operation-error { margin: 12px var(--in); }
+.data-pager { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12.5px; }
+.pager-btns { display: inline-flex; gap: 8px; }
+
+/* the filters behind a button */
+.filter-pop { position: relative; flex: none; }
+.filter-pop b { color: var(--accent); font-size: 12px; }
+.filter-pop > .button[data-on] { box-shadow: inset 0 0 0 1px var(--accent-ring); color: var(--accent); }
+.filter-pop > .data-filters { top: calc(100% + 6px); left: 0; width: 256px; padding: 12px; gap: 8px; }
+.page-tools .filter-pop > .data-filters { --grow: 100% 0; left: auto; right: 0; }
+.filter-pop :is(select, input) { flex: 1 1 100%; width: 100%; height: 32px; }
+
+/* or in a row over the list, for a list that is read by them: a time range, choices, something to press. A choice is
+   as wide as what it says */
+.data-filters { align-items: center; }
+.data-filters > .filter-choice { flex: none; field-sizing: content; max-width: 180px; text-overflow: ellipsis; font-size: 13px; }
+.data-filters > .filter-choice:not([data-on]) { color: var(--muted); }
+.data-filters > .filter-choice[data-on] { box-shadow: inset 0 0 0 1px var(--accent-ring); color: var(--accent); }
+.data-filters > .filter-choice option { color: var(--ink); }
+.data-filters > .filter-chip { display: inline-flex; align-items: center; gap: 5px; height: 30px; box-shadow: var(--line); font-size: 13px; white-space: nowrap; }
+.data-filters > .filter-chip.active { box-shadow: inset 0 0 0 1px var(--accent-ring); }
+.range { position: relative; display: flex; }
+.range > .choice-row button { height: 26px; font-size: 12.5px; }
+.range-form { position: absolute; z-index: 40; top: calc(100% + 6px); left: 0; display: flex; flex-direction: column; gap: 12px; width: 256px; padding: 14px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow-md); }
+.range-form > .button { align-self: flex-end; }
+.page-stack > .data-table > .data-toolbar { padding: 10px var(--in); }
+.page-stack > .page-heading + .data-table:has(> .data-toolbar) { margin-top: -12px; border-top: 0; }
+.page-stack > .page-heading + .data-table > .data-toolbar { padding-top: 2px; }
+.filter-pop > .data-filters > :is(.filter-choice, .range) { flex: 1 1 100%; max-width: none; }
+.filter-pop .range { flex-direction: column; gap: 10px; }
+.filter-pop .range > .choice-row button { flex: 1; }
+.filter-pop .range-form { position: static; width: auto; padding: 0; background: none; box-shadow: none; }
+
+/* ---- the table */
+.data-grid { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; }
+.data-grid th { position: sticky; top: 0; z-index: 2; height: 34px; padding: 0 12px; border-bottom: 1px solid var(--border); background: color-mix(in oklab, var(--surface), var(--ink) 1.6%); color: var(--muted); font-size: 12px; font-weight: 400; text-align: left; white-space: nowrap; }
+.data-grid td { height: 46px; padding: 5px 12px; border-bottom: 1px solid oklch(var(--tint) / 0.055); color: var(--ink-2); vertical-align: middle; transition: background 90ms ease; }
+.data-grid tbody tr:last-child td { border-bottom: 0; }
+.data-grid td[data-primary] { color: var(--ink); }
+.data-grid [data-align='end'] { text-align: right; }
+.data-grid .data-check { width: 36px; padding-right: 0; }
+.data-grid tr[data-clickable='true'] { cursor: pointer; }
+.data-grid tr[data-clickable='true']:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: -2px; border-radius: 9px; }
+.data-grid tbody tr[data-row] { animation: row-in 320ms var(--ease) calc(var(--i, 0) * 16ms) backwards; }
+.data-sort { vertical-align: middle; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.data-grid th[data-align='end'] .data-sort { flex-direction: row-reverse; } /* the word stands over the numbers' edge */
+.data-sort:hover { color: var(--ink); }
+.data-sort-idle { opacity: 0; }
+.data-sort:is(:hover, :focus-visible) .data-sort-idle { opacity: 0.6; }
+.data-cell-label { display: none; }
+.data-grid code { color: var(--muted); font-size: 12.5px; }
+.data-grid td small { color: var(--muted); }
+.data-grid :is(time, .pill-status) { white-space: nowrap; }
+.data-grid :is(.tag, .tag > span) { max-width: none; overflow: visible; }
+.data-grid .tag-list { flex-wrap: nowrap; overflow: hidden; }
+.data-grid .menu > .button.icon-only { width: 28px; min-height: 28px; background: none; box-shadow: none; }
+.data-grid .menu > .button.icon-only:is(:hover, [aria-expanded='true']) { background: var(--surface-hover); }
+/* what a row can do shows when the row is pointed at, or reached with the keyboard */
+@media (hover: hover) {
+  .data-grid td[data-align='end'] .button.btn-sm:not(.primary) { transition: opacity 120ms ease, background 140ms ease, transform 160ms var(--ease); }
+  .data-grid tr:not(:hover, :focus-within, [data-active='true']) td[data-align='end'] .button.btn-sm:not(.primary, .stays) { opacity: 0; }
+}
+
+/* but what a record is read for (its replay) is always in sight, without its edge until then */
+.data-grid .button.btn-sm.stays { margin-right: -10px; background: none; box-shadow: none; color: var(--ink-2); }
+.data-grid .button.btn-sm.stays:hover { background: var(--surface-hover); color: var(--ink); }
+
+/* a record's row, and the rest of it folded out under it */
+.data-grid :is(th, td).data-unfold { width: 32px; padding: 0 0 0 6px; }
+.data-unfold .icon-btn { width: 24px; height: 24px; }
+.data-unfold .icon { transition: transform 220ms var(--ease); }
+.data-unfold [aria-expanded='true'] .icon { transform: rotate(90deg); }
+.data-detail-body { display: flex; flex-direction: column; gap: 14px; padding: 4px var(--in, 20px) 18px calc(var(--in, 20px) + 36px); background: oklch(var(--tint) / 0.028); white-space: normal; animation: unfold 240ms var(--ease) both; }
+
+/* ---- where a list stands: it has the sheet's whole width, and its first and last columns the page's edges */
+:is(.card, .dialog, .plain) .data-table { margin: 0 -10px; }
+:is(.page-stack, .tab-body, .list-part) > .data-table { margin-inline: calc(var(--in) * -1); }
+:is(.page-stack, .list-part) > .data-table { border-top: 1px solid var(--border); }
+.page-stack > .page-heading + .tabs { margin-top: -12px; }
+.page-stack > .tabs + .data-table { margin-top: -16px; border-top: 0; }
+:is(.tab-body, .object-page > .page-stack) > .data-table > .data-toolbar { padding: 12px var(--in); }
+.tabs + .tab-body:has(> .data-table:first-child) { margin-top: -16px; }
+@media (min-width: 761px) {
+  :where(.page-stack, .tab-body, .list-part) > .data-table :is(th, td):first-child { padding-left: var(--in); }
+  :where(.page-stack, .tab-body, .list-part) > .data-table :is(th, td):last-child { padding-right: var(--in); }
+  .data-grid tbody tr:hover td { background: var(--surface-subtle); }
+  .data-grid tbody tr[data-clickable]:hover td { background: oklch(var(--tint) / 0.028); }
+  .data-grid tr:is([data-active='true'], [data-selected='true']) td { background: var(--accent-soft); }
+  .data-grid tr[data-unfolded] td { background: oklch(var(--tint) / 0.028); border-bottom-color: transparent; }
+}
+.data-grid tr.data-detail td { height: auto; padding: 0; }
+
+/* what the rows ticked can do floats under them, so that ticking one moves nothing */
+.bulk-bar { position: sticky; bottom: 12px; z-index: 9; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; width: fit-content; max-width: 100%; margin: 14px auto 0; padding: 5px 5px 5px 14px; border-radius: 12px; background: var(--glass); backdrop-filter: blur(20px) saturate(1.5); box-shadow: var(--shadow-md); font-size: 13px; animation: rise 220ms var(--ease) both; }
+.bulk-bar .button:not(.primary, .danger) { background: none; }
+.bulk-bar .button:not(.primary, .danger):hover:not(:disabled) { background: var(--surface-hover); }
+.bulk-actions { flex: 1; display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ---- what cells hold */
+/* A name on one line with what goes beside it (a star, a tag), cut short with the whole on hover, and its note under
+   it. It adds nothing to the column's narrowest width (width 0, then 100% of the cell), so that a long name never
+   widens the table past its pane. .cell-fill does the same for other cells that may be cut or wrap. */
+.machine-name { display: flex; flex-direction: column; gap: 2px; }
+.machine-name, .marked-name, .cell-fill { width: 0; min-width: 100%; }
+td .machine-name { min-width: max(100%, 130px); }
+.machine-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.machine-title > * { flex: none; }
+.machine-title > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.machine-name small { overflow: hidden; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.marked-name { display: flex; align-items: center; gap: 10px; }
+.marked-name > .machine-name { flex: 1; width: auto; min-width: 0; }
+.marked-name > strong { min-width: 0; }
+/* a text that may be long, cut short */
+.cell-clip { display: inline-block; max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+@container sheet (max-width: 1000px) {
+  .cell-clip { max-width: 190px; }
+  .log-clip { max-width: clamp(100px, 20cqw - 50px, 150px); }
+}
+/* or on one line, whatever room it has */
+td.cell-line { width: 100%; max-width: 0; white-space: nowrap; }
+td.cell-line > .data-cell { display: block; overflow: hidden; text-overflow: ellipsis; }
+.exit { font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+.exit.ok { color: var(--muted); }
+.exit.bad { color: var(--danger); }
+
+/* a small table on a card or in a dialog */
+.mini-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.mini-table :is(th, td) { padding: 6px 6px 6px 0; }
+.mini-table th { color: var(--muted); font-size: 12px; font-weight: 400; text-align: left; }
+.mini-table td { vertical-align: top; }
+
+/* ---- a narrow sheet: rows keep their height and place, and the columns that do not fit are left out (ui/DataTable.tsx) */
+@container sheet (max-width: 640px) { .data-search kbd { display: none; } }
+.data-grid[data-narrow] td { white-space: nowrap; }
+.data-grid[data-narrow] td[data-primary] { width: 100%; max-width: 0; }
+.data-grid[data-narrow] td[data-primary] > .data-cell { display: block; overflow: hidden; text-overflow: ellipsis; }
+.data-grid[data-narrow] td .machine-name { width: auto; min-width: 0; }
+
+/* ---- a phone: a row on two lines, the name and what it can do on the first. It runs from edge to edge as on a
+   desk, its lines, the title and the search on one edge */
+@media (max-width: 760px) {
+  .data-toolbar { position: relative; }
+  .filter-pop { position: static; }
+  .filter-pop > .data-filters { --grow: 100% 0; left: 10px; right: 10px; width: auto; }
+  .data-grid thead { display: none; }
+  .data-grid, .data-grid tbody { display: block; }
+  .data-grid tbody tr { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; padding: 9px 10px; border-radius: 9px; }
+  .data-grid tbody tr::after { content: ''; order: -1; flex: 1 1 100%; }
+  .data-grid tbody tr:hover { background: oklch(var(--tint) / 0.04); }
+  .data-grid tbody tr:is([data-active='true'], [data-selected='true']) { background: var(--accent-soft); }
+  .data-grid tbody tr[data-unfolded] { background: var(--surface-hover); border-radius: 10px 10px 0 0; }
+  .data-grid tbody td { display: block; width: auto !important; height: auto; padding: 0; border: 0; font-size: 12.5px; color: var(--muted); }
+  .data-grid tbody td[data-primary] { order: -1; flex: 1 1 60%; font-size: 13.5px; color: var(--ink); }
+  .data-grid tbody td[data-primary] code { color: inherit; }
+  .data-grid tbody td.data-unfold { order: -1; flex: none; width: 24px !important; margin-left: -4px; padding: 0; }
+  .data-grid tbody td:is([data-align='end'], :has(> .data-cell > .menu)) { order: -1; flex: none; margin-left: auto; }
+  .data-grid tbody td:is(.data-check:not(.on-phone), [data-phone='hide'], :has(> .data-cell:empty), :has(> .data-cell > :is(.pill-status.success:not(.now), .state-pill[data-tone='success']):only-child)) { display: none; }
+  .data-grid tbody td.on-phone { order: -1; flex: none; margin: -9px 0 -9px -10px; padding: 14px 4px 10px 10px; }
+  .data-grid tbody td:has(> .data-cell > .now) { order: 0; margin-left: 0; } /* what goes on is said, among the facts */
+  .data-grid tbody tr.data-detail { padding: 0 0 8px; }
+  .data-grid tbody tr.data-detail td { flex: 1 1 100%; min-width: 0; max-width: 100%; }
+  .data-detail-body { padding: 8px 12px 14px; border-radius: 0 0 10px 10px; }
+  .data-grid tbody td.cell-line { max-width: 100%; white-space: normal; }
+  .cell-clip { max-width: 100%; }
+  td .machine-name { width: auto; min-width: 0; }
+  :is(.page-stack, .tab-body) > .data-table .data-grid tbody tr { padding-inline: var(--in); border-radius: 0; }
+  :is(.page-stack, .tab-body) > .data-table .data-grid tbody tr.data-detail { padding-inline: 0; }
+  :is(.page-stack, .tab-body) > .data-table .data-detail-body { padding-inline: var(--in); }
+}
+@media (max-width: 640px) {
+  .data-search { max-width: none; }
+  .data-actions { margin-left: 0; }
+  /* the name fills the screen's width, and is cut there */
+  .machine-name, .marked-name, .cell-fill { width: auto; min-width: 0; }
+  .data-grid td[data-primary='true'] .data-cell:has(> :is(.machine-name, .marked-name)) { flex: 1 1 auto; min-width: 0; }
+}

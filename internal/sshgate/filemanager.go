@@ -170,7 +170,7 @@ func attrs(b []byte) (size int64, perm uint32, mtime time.Time, rest []byte) {
 	if flags&0x80000000 != 0 {
 		n, r, _ := sftpUint32(b)
 		b = r
-		for i := uint32(0); i < n; i++ {
+		for ; n > 0 && len(b) > 0; n-- { // as many as it says, or as there are
 			_, b, _ = sftpString(b)
 			_, b, _ = sftpString(b)
 		}

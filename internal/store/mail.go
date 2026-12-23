@@ -11,7 +11,7 @@ import (
 
 // Beacon's own email (package mail): the messages waiting for the mail server, each sealed with the
 // master key by the mailer, kept until delivered or given up so that a restart loses none; and how the
-// mailer last fared, for Settings › Email.
+// mailer last fared, for System settings › Email.
 
 var (
 	bucketMailQueue = []byte("mail-queue")

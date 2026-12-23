@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"strings"
 	"time"
 	"unicode"
@@ -120,8 +121,16 @@ func (s *Store) SignInsWhere(f events.Filter) ([]SignIn, error) {
 	return out, nil
 }
 
+// SignInTallies counts the attempts f selects from start on, by slots of width (a tally's Object is their
+// kind), those that succeeded left out: the ones that failed, whatever the reason.
+func (s *Store) SignInTallies(ctx context.Context, f SignInFilter, start time.Time, width time.Duration) ([]events.Tally, error) {
+	return s.signIns.Tallies(ctx, events.Filter{Actor: f.Username, Object: f.Kind, To: f.To, NotActions: []string{SignInSuccess}}, start, width)
+}
+
 // PruneSignIns removes the attempts older than retention, keeping the chain verifiable.
-func (s *Store) PruneSignIns(retention time.Duration) (int, error) { return s.signIns.Prune(retention) }
+func (s *Store) PruneSignIns(retention time.Duration) (int, error) {
+	return s.deleted(s.signIns.Prune(retention))
+}
 
 // VerifySignIns walks the sign-in log's chain, as VerifyAudit does the audit log's.
 func (s *Store) VerifySignIns() (events.Result, error) { return s.signIns.Verify() }

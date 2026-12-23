@@ -35,6 +35,7 @@ type recordWorld struct {
 	auditor, limited        string
 	webCmd, dbCmd, transfer uint64
 	web, db                 string
+	dir                     string // of the recordings
 }
 
 func (w recordWorld) raw(t *testing.T, method, path, token, body string, header ...string) (int, []byte, http.Header) {
@@ -73,7 +74,7 @@ func recordSetup(t *testing.T) recordWorld {
 	(&Server{Bridge: e.Bridge, SSH: gate, Auth: &Auth{Store: e.Store}, Log: slog.Default()}).Register(mux)
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
-	w := recordWorld{e: e, c: client{t, srv}}
+	w := recordWorld{e: e, c: client{t, srv}, dir: dir}
 	w.auditor = e.Token(t, "auditor", "status:read", "sessions:read")
 	w.limited = e.Token(t, "limited", "status:read", "sessions:read")
 	if _, err := e.Store.UpdateToken("limited", func(tk *store.Token) error { tk.MachineAccess = store.NamedAccess(); return nil }); err != nil {

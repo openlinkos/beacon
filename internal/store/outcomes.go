@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/kv"
@@ -24,6 +25,7 @@ type IncidentOutcome struct {
 	Origin               string                       `json:"origin,omitempty"`
 	ExerciseRun          string                       `json:"exercise_run,omitempty"`
 	Services             []string                     `json:"services"`
+	Machines             []string                     `json:"machines"` // the enrolled machines it was about; null in older ones
 	Started              time.Time                    `json:"started_at"`
 	Resolved             time.Time                    `json:"resolved_at"`
 	AuditUntil           time.Time                    `json:"audit_until,omitzero"`
@@ -49,7 +51,8 @@ type OutcomeHumanAcknowledgement struct {
 // live alert, and reporter bindings stay in the private delivery index.
 type OutcomeAgentDelivery struct {
 	ID        string    `json:"id,omitempty"`
-	Hook      string    `json:"hook"`
+	Hook      string    `json:"hook"`                // the rule's ID
+	HookName  string    `json:"hook_name,omitempty"` // what it was called then, when that is not its ID
 	Event     string    `json:"event"`
 	Status    string    `json:"status"`
 	Attempts  int       `json:"attempts"`
@@ -57,7 +60,11 @@ type OutcomeAgentDelivery struct {
 	DoneAt    time.Time `json:"done_at,omitzero"`
 	StartedAt time.Time `json:"started_at,omitzero"`
 	Run       *AgentRun `json:"run,omitempty"`
+	JobCall
 }
+
+// Called is the rule's name for people, empty for a job run by hand.
+func (d OutcomeAgentDelivery) Called() string { return called(d.Hook, d.HookName) }
 
 // Participation is the latest alert action recorded for one kind of actor, with no note text.
 type Participation struct {
@@ -86,6 +93,9 @@ func (o IncidentOutcome) AgentReportRecorded() bool {
 		return d.Event == "firing" && d.Run != nil
 	})
 }
+
+// Episode is the incident within its alert group: the last part of the ID (OutcomeID).
+func (o IncidentOutcome) Episode() string { return o.ID[strings.LastIndexByte(o.ID, '-')+1:] }
 
 func (o IncidentOutcome) HasHumanAcknowledgement() bool { return o.HumanAcknowledgement != nil }
 func (o IncidentOutcome) HasPassingCheck() bool         { return o.PassingCheck != nil }
@@ -161,7 +171,7 @@ func putOutcome(tx kv.Tx, outcome IncidentOutcome) error {
 
 // EnsureIncidentOutcome backfills a missing summary or evidence from a retained group.
 func (s *Store) EnsureIncidentOutcome(outcome IncidentOutcome) error {
-	return s.db.Update(func(tx kv.Tx) error {
+	return s.update(func(tx kv.Tx) error {
 		raw := tx.Get(bucketOutcomes, []byte(outcome.ID))
 		if raw == nil {
 			return putOutcome(tx, outcome)
@@ -193,7 +203,7 @@ func (s *Store) EnsureIncidentOutcome(outcome IncidentOutcome) error {
 
 // DropResolvedGroup preserves the compact outcome, then removes the rich alert group atomically.
 func (s *Store) DropResolvedGroup(g Group, outcome *IncidentOutcome) error {
-	return s.db.Update(func(tx kv.Tx) error {
+	return s.update(func(tx kv.Tx) error {
 		raw := tx.Get(bucketGroups, []byte(g.ID))
 		if raw == nil {
 			return nil
@@ -221,7 +231,7 @@ func (s *Store) DropResolvedGroup(g Group, outcome *IncidentOutcome) error {
 // IncidentOutcome returns a retained summary under its episode ID.
 func (s *Store) IncidentOutcome(id string, since time.Time) (IncidentOutcome, error) {
 	var got IncidentOutcome
-	err := s.db.View(func(tx kv.Tx) error {
+	err := s.view(func(tx kv.Tx) error {
 		raw := tx.Get(bucketOutcomes, []byte(id))
 		if raw == nil {
 			return ErrNotFound
@@ -243,6 +253,7 @@ type OutcomeFilter struct {
 	Before   string
 	Group    string
 	Severity string
+	Machine  string
 	Origin   string
 	Evidence string
 	Limit    int
@@ -252,7 +263,7 @@ type OutcomeFilter struct {
 func (s *Store) IncidentOutcomeForEpisode(group, episode string, since time.Time) (IncidentOutcome, error) {
 	suffix, lower := []byte("-"+group+"-"+episode), []byte(outcomeTime(since))
 	var found IncidentOutcome
-	err := s.db.View(func(tx kv.Tx) error {
+	err := s.view(func(tx kv.Tx) error {
 		result := ErrNotFound
 		tx.Range(bucketOutcomes, kv.Range{Reverse: true}, func(k, v []byte) bool {
 			if bytes.Compare(k, lower) < 0 {
@@ -272,7 +283,7 @@ func (s *Store) IncidentOutcomeForEpisode(group, episode string, since time.Time
 // IncidentOutcomes returns up to Limit+1 rows. The extra row tells callers whether to offer another page.
 func (s *Store) IncidentOutcomes(q OutcomeFilter) ([]IncidentOutcome, error) {
 	out := make([]IncidentOutcome, 0, q.Limit+1)
-	err := s.db.View(func(tx kv.Tx) error {
+	err := s.view(func(tx kv.Tx) error {
 		var decodeErr error
 		tx.Range(bucketOutcomes, kv.Range{Reverse: true, Start: []byte(q.Before)}, func(_, value []byte) bool {
 			var item IncidentOutcome
@@ -280,6 +291,7 @@ func (s *Store) IncidentOutcomes(q OutcomeFilter) ([]IncidentOutcome, error) {
 				return false
 			}
 			if (q.Group == "" || q.Group == item.Group) && (q.Severity == "" || q.Severity == item.Severity) &&
+				(q.Machine == "" || slices.Contains(item.Machines, q.Machine)) &&
 				item.matchesOrigin(q.Origin) && item.matchesEvidence(q.Evidence) {
 				out = append(out, item)
 			}
@@ -292,7 +304,7 @@ func (s *Store) IncidentOutcomes(q OutcomeFilter) ([]IncidentOutcome, error) {
 
 // PruneIncidentOutcomes removes summaries older than the configured resolution-time retention.
 func (s *Store) PruneIncidentOutcomes(since time.Time) error {
-	return s.db.Update(func(tx kv.Tx) error {
+	return s.update(func(tx kv.Tx) error {
 		var keys [][]byte
 		prefix := []byte(outcomeTime(since))
 		tx.Range(bucketOutcomes, kv.Range{}, func(k, _ []byte) bool {

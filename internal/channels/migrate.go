@@ -3,6 +3,7 @@ package channels
 import (
 	"context"
 
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -22,6 +23,11 @@ const (
 	TwinWebhook = "notification_webhook"
 	TwinSlack   = "slack"
 )
+
+// Twins says which of the older settings are in force.
+func Twins(c *config.Config) map[string]bool {
+	return map[string]bool{TwinWebhook: c.Secrets.NotificationWebhookURL != "", TwinSlack: c.Secrets.SlackWebhookURL != ""}
+}
 
 // MigrateSettings makes the channels of the older settings that have none yet. It changes nothing the
 // second time.
@@ -48,7 +54,7 @@ func (s *Service) MigrateSettings(ctx context.Context, o Older) {
 		now := s.d.Now()
 		c := store.NotificationChannel{ID: id, Name: name, Type: typ, Secrets: box, SecretFields: names, Default: true, Twin: twin,
 			Created: now, Updated: now, By: who.Name}
-		if err := s.d.Store.PutChannel(c, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "channel_add", Target: id,
+		if err := s.d.Store.PutChannel(c, nil, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "channel_add", Target: id,
 			Detail: typ + ": made from the " + twin + " setting"}); err != nil {
 			s.d.Log.Error("an older notification setting could not become a channel", "setting", twin, "err", err)
 			return

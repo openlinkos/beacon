@@ -414,5 +414,5 @@ func mongoRecordJSON(cmd string) string {
 	if err != nil {
 		return unreadable(cmd)
 	}
-	return mongoRecord(doc, 0)
+	return mongoRecord(doc, nil)
 }

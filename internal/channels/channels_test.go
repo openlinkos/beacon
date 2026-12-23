@@ -127,7 +127,7 @@ func TestChannelsDeliverAndRetry(t *testing.T) {
 	if n := st.Notices(); len(n) != 0 || len(rcv.bodies) != 3 || !strings.Contains(strings.Join(rcv.bodies, ""), "Website is down") || !strings.Contains(strings.Join(rcv.bodies, ""), `"reason":"timeout"`) {
 		t.Fatalf("delivered: %+v %v", n, rcv.bodies)
 	}
-	if err := s.Delete(ctx, who, def.ID); err != nil {
+	if _, err := s.Delete(ctx, who, def.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Get(def.ID); !errors.Is(err, ErrNotFound) {
@@ -223,6 +223,13 @@ func TestChannelFormKeepsSavedSecretsAtTheirAddress(t *testing.T) {
 		Secrets: map[string]string{"bot_token": ""}}); err != nil || !res.OK {
 		t.Fatalf("a form for the same address: %+v %v", res, err)
 	}
+	// another path of that address is the same destination
+	if res, err := s.TestForm(ctx, who, Input{ID: "ops-chat", Settings: map[string]string{"chat_id": "42", "api_url": saved.URL + "/bots"}}); err != nil || !res.OK {
+		t.Fatalf("another path of the same address: %+v %v", res, err)
+	}
+	mu.Lock()
+	paths = paths[:1]
+	mu.Unlock()
 	// another address with the token left empty or out: refused, and nothing is sent anywhere
 	for _, in := range []Input{
 		{ID: "ops-chat", Settings: map[string]string{"chat_id": "42", "api_url": elsewhere.URL}, Secrets: map[string]string{"bot_token": " "}},
@@ -290,6 +297,13 @@ func TestChannelChangeKeepsSecretsAtTheirAddress(t *testing.T) {
 	same := map[string]string{"host": "smtp.example.com", "port": "587", "from": "beacon@example.com", "to": "oncall@example.com", "username": "beacon"}
 	if _, err := s.Save(ctx, who, Input{ID: "mail", Name: "Mail", Settings: same}, true); err != nil {
 		t.Fatalf("a change that sends where the channel did keeps the password: %v", err)
+	}
+	if _, err := s.Save(ctx, who, Input{ID: "mail", Name: "Mail", Settings: map[string]string{"host": "smtp.example.com", "port": "587", "security": "tls", "from": "beacon@example.com",
+		"to": "oncall@example.com", "username": "beacon"}}, true); err != nil {
+		t.Fatalf("TLS from the start keeps the password: %v", err)
+	}
+	if _, err := s.Save(ctx, who, Input{ID: "mail", Name: "Mail", Settings: same}, true); err != nil {
+		t.Fatal(err)
 	}
 	for _, change := range []map[string]string{{"host": "smtp.example.net"}, {"port": "2525"}, {"security": "none"}} {
 		settings := map[string]string{"host": "smtp.example.com", "from": "beacon@example.com", "to": "ops@example.com", "username": "beacon"}

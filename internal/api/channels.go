@@ -72,6 +72,8 @@ func (s *Server) channelError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "channel.not_found", err.Error())
 	case errors.Is(err, channels.ErrExists):
 		writeError(w, http.StatusConflict, "channel.exists", err.Error())
+	case errors.Is(err, channels.ErrChanged):
+		writeError(w, http.StatusConflict, "channel.changed", err.Error())
 	case errors.Is(err, channels.ErrBadInput):
 		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
 	default:
@@ -80,7 +82,12 @@ func (s *Server) channelError(w http.ResponseWriter, err error) {
 }
 
 func (s *Server) listChannels(w http.ResponseWriter, _ *http.Request, _ bridge.Actor) {
-	writeJSON(w, http.StatusOK, map[string]any{"channels": s.Channels.List(), "providers": channels.Providers, "types": channels.Types})
+	unheard := s.Channels.Unheard()
+	if unheard == nil {
+		unheard = []channels.Unheard{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"channels": s.Channels.List(), "providers": channels.Providers, "types": channels.Types, "timezone": s.Channels.Zone(),
+		"unheard": unheard, "needs_recipients": s.Channels.NeedsRecipients()})
 }
 
 func (s *Server) getChannel(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {
@@ -107,7 +114,7 @@ func (s *Server) createChannel(w http.ResponseWriter, r *http.Request, who chann
 
 func (s *Server) putChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
 	var in channels.Input
-	if !readJSON(w, r, &in) {
+	if !readJSON(w, r, &in) || !goodVersion(w, in.IfVersion) {
 		return
 	}
 	if in.ID != "" && in.ID != r.PathValue("id") {
@@ -124,8 +131,13 @@ func (s *Server) putChannel(w http.ResponseWriter, r *http.Request, who channels
 }
 
 func (s *Server) deleteChannel(w http.ResponseWriter, r *http.Request, who channels.Actor) {
-	if err := s.Channels.Delete(r.Context(), who, r.PathValue("id")); err != nil {
+	warning, err := s.Channels.Delete(r.Context(), who, r.PathValue("id"))
+	if err != nil {
 		s.channelError(w, err)
+		return
+	}
+	if warning != "" {
+		writeJSON(w, http.StatusOK, map[string]string{"warning": warning})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

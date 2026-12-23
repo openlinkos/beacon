@@ -1,9 +1,12 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/events"
@@ -26,28 +29,33 @@ import (
 // run later, perhaps many times, with parameters that are not recorded. Where Beacon read the server's
 // answer (on a database it keeps the login of), Rows is how many rows the statement returned or
 // affected, Error the server's error (its code and message), and Ms how long the answer took.
+//
+// A command whose session ended before it ran (the machine refused it, access ended first, Beacon could
+// not sign in to a Telnet device) is on record too, without an exit status: Error says why it did not run.
 type CommandRecord struct {
-	Seq          uint64    `json:"seq"`
-	Time         time.Time `json:"time"`
-	Session      string    `json:"session"`
-	Offset       float64   `json:"offset"`
-	Actor        string    `json:"actor"`
-	Person       string    `json:"person,omitempty"`
-	Agent        string    `json:"agent,omitempty"`
-	Principal    string    `json:"principal,omitempty"`
-	Via          string    `json:"via"`
-	Kind         string    `json:"kind"` // shell, exec, job or sql
-	Machine      string    `json:"machine"`
-	Account      string    `json:"account,omitempty"`
-	Command      string    `json:"command"`
-	Exit         *int      `json:"exit,omitempty"`
-	Ms           int64     `json:"duration_ms,omitempty"`
-	Risk         string    `json:"risk,omitempty"`
-	Rule         string    `json:"rule,omitempty"`
-	Database     string    `json:"database,omitempty"`
-	DatabaseUser string    `json:"database_user,omitempty"`
-	Prepared     bool      `json:"prepared,omitempty"`
-	Rows         *int64    `json:"rows,omitempty"`
+	Seq       uint64    `json:"seq"`
+	Time      time.Time `json:"time"`
+	Session   string    `json:"session"`
+	Offset    float64   `json:"offset"`
+	Actor     string    `json:"actor"`
+	Person    string    `json:"person,omitempty"`
+	Agent     string    `json:"agent,omitempty"`
+	Principal string    `json:"principal,omitempty"`
+	Via       string    `json:"via"`
+	Kind      string    `json:"kind"` // shell, exec, job, sql, kube_exec or beacon
+	Machine   string    `json:"machine"`
+	Account   string    `json:"account,omitempty"`
+	Command   string    `json:"command"`
+	// Within is the command it was entered inside, sudo -i say; empty at the machine's own shell.
+	Within       string `json:"within,omitempty"`
+	Exit         *int   `json:"exit,omitempty"`
+	Ms           int64  `json:"duration_ms,omitempty"`
+	Risk         string `json:"risk,omitempty"`
+	Rule         string `json:"rule,omitempty"`
+	Database     string `json:"database,omitempty"`
+	DatabaseUser string `json:"database_user,omitempty"`
+	Prepared     bool   `json:"prepared,omitempty"`
+	Rows         *int64 `json:"rows,omitempty"`
 	// Reply is, for a Redis command, the type of the server's reply and its size (array of 3, bulk
 	// string of 12 bytes, integer, nil): its value is not kept.
 	Reply string `json:"reply,omitempty"`
@@ -55,18 +63,34 @@ type CommandRecord struct {
 	// Run is the agent run the client said the command was for, and Reason why (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Running says the command runs still, in a session open now: it has no record yet (Seq 0), and none
+	// is stored so.
+	Running bool `json:"running,omitempty"`
+	// SessionState and RecordingAvailable say what is there of its session as the record is read, for a
+	// list to offer its replay or not; neither is stored. SessionState is live (open now), ended or gone
+	// (deleted since, or never kept: its output and its recording are gone with it), and
+	// RecordingAvailable whether the session keeps a recording that can be played.
+	SessionState       string `json:"session_state,omitempty"`
+	RecordingAvailable *bool  `json:"recording_available,omitempty"`
 }
+
+// The states of a command record's session, as the record is read.
+const (
+	SessionLive  = "live"
+	SessionEnded = "ended"
+	SessionGone  = "gone"
+)
 
 // MarshalJSON writes the record with duration_ms wherever Beacon timed it, a duration under a
 // millisecond as 0: a command that ended (with its exit) and a statement whose answer Beacon read (its
-// rows or its error). Where it is not known, duration_ms is left out.
+// rows or its error). Where it is not known, as of a command that did not run, duration_ms is left out.
 func (c CommandRecord) MarshalJSON() ([]byte, error) {
 	type plain CommandRecord
 	out := struct {
 		plain
 		Ms *int64 `json:"duration_ms,omitempty"`
 	}{plain: plain(c)}
-	if c.Ms != 0 || c.Exit != nil || c.Rows != nil || c.Reply != "" || c.Error != "" {
+	if c.Ms != 0 || c.Exit != nil || c.Rows != nil || c.Reply != "" || c.Error != "" && c.Kind == KindSQL {
 		ms := c.Ms
 		out.Ms = &ms
 	}
@@ -76,10 +100,21 @@ func (c CommandRecord) MarshalJSON() ([]byte, error) {
 // KindSQL is the kind of a command record that is a statement sent to a database through a forward.
 const KindSQL = "sql"
 
-// The operations of a file transfer that move a file: to the machine, and from it.
+// KindBeacon is the kind of a command record that is a command Beacon ran for one of its own pages: a
+// machine's users read for a person to choose accounts from, a pod's files listed. The session is the
+// person's who opened the page.
+const KindBeacon = "beacon"
+
+// The operations of a file transfer: those that move a file, to the machine and from it, and what is done to
+// files on it. A chmod sets permissions alone; attributes are the others, or several set at once.
 const (
-	TransferUpload   = "upload"
-	TransferDownload = "download"
+	TransferUpload     = "upload"
+	TransferDownload   = "download"
+	TransferChmod      = "chmod"
+	TransferAttributes = "attributes"
+	TransferSymlink    = "symlink"
+	TransferHardlink   = "hardlink"
+	TransferCopy       = "copy"
 )
 
 // commandContext is what a command record keeps beyond the event's own fields.
@@ -89,6 +124,7 @@ type commandContext struct {
 	Agent        string  `json:"agent,omitempty"`
 	Principal    string  `json:"principal,omitempty"`
 	Account      string  `json:"account,omitempty"`
+	Within       string  `json:"within,omitempty"`
 	Exit         *int    `json:"exit,omitempty"`
 	Ms           int64   `json:"ms,omitempty"`
 	Rule         string  `json:"rule,omitempty"`
@@ -126,18 +162,24 @@ func (s *Store) commandEvent(r CommandRecord) events.Event {
 		r.Time = s.now().UTC()
 	}
 	c, _ := json.Marshal(commandContext{Session: r.Session, Offset: r.Offset, Agent: r.Agent, Principal: r.Principal, Account: r.Account,
-		Exit: r.Exit, Ms: r.Ms, Rule: r.Rule, Database: r.Database, DatabaseUser: r.DatabaseUser, Prepared: r.Prepared,
+		Within: r.Within, Exit: r.Exit, Ms: r.Ms, Rule: r.Rule, Database: r.Database, DatabaseUser: r.DatabaseUser, Prepared: r.Prepared,
 		Rows: r.Rows, Reply: r.Reply, Error: r.Error, Run: r.Run, Reason: r.Reason})
 	return events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Kind,
 		Object: r.Machine, Detail: r.Command, Reason: r.Risk, Context: string(c)}
 }
 
 // RecordFilter narrows command records and file transfers. Person matches a person and their agents;
-// Actor who acted exactly (person, person / agent, token); Search a part of the command or the path;
-// Run the records of one agent run (run.go). Ascending and After read them oldest first, after a place
-// (events.Filter), as a timeline pages.
+// Actor who acted exactly (person, person / agent, token); By either (RanBy); Exclude leaves kinds out; Search a part of the
+// command or the path; Account and Session the machine's account and the session, exactly; Failed those
+// that ended with an exit status that is not 0 or with an error; Run the records of one agent run
+// (run.go). Ascending and After read them oldest first, after a place (events.Filter), as a timeline
+// pages; MaxSeq leaves out those written after it.
 type RecordFilter struct {
 	Person, Actor, Machine, Kind, Risk, Search string
+	By                                         string
+	Account, Session                           string
+	Exclude                                    []string
+	Failed                                     bool
 	From, To                                   time.Time
 	Limit, Offset                              int
 	Run                                        string
@@ -145,26 +187,69 @@ type RecordFilter struct {
 	AfterTime                                  time.Time
 	AfterSeq                                   uint64
 	Seq                                        uint64 // the one record with this sequence number
+	MaxSeq                                     uint64
 }
 
 func (f RecordFilter) events() events.Filter {
-	return events.Filter{Actor: f.Actor, OnBehalf: f.Person, Action: f.Kind, Object: f.Machine, Reason: f.Risk,
+	var holds []string
+	if f.Session != "" {
+		holds = append(holds, contextField("session", f.Session))
+		// a session's id begins with the second its connection opened: nothing of it is older
+		if t, err := time.Parse(sessionStamp, f.Session[:min(len(f.Session), len(sessionStamp))]); err == nil && t.Add(-time.Minute).After(f.From) {
+			f.From = t.Add(-time.Minute)
+		}
+	}
+	if f.Account != "" {
+		holds = append(holds, contextField("account", f.Account))
+	}
+	return events.Filter{Actor: f.Actor, ActorOrPart: f.By, OnBehalf: f.Person, Action: f.Kind, NotActions: f.Exclude, Object: f.Machine, Reason: f.Risk,
 		DetailContains: f.Search, From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run),
-		Ascending: f.Ascending, After: f.After, AfterTime: f.AfterTime, AfterSeq: f.AfterSeq, Seq: f.Seq}
+		ContextHolds: holds, ContextFailed: f.Failed, Ascending: f.Ascending, After: f.After, AfterTime: f.AfterTime, AfterSeq: f.AfterSeq,
+		Seq: f.Seq, MaxSeq: f.MaxSeq}
 }
 
-// CommandRecords returns the command records matching f, newest first, and how many match in all.
+// sessionStamp is how a session's id begins.
+const sessionStamp = "20060102-150405"
+
+// contextField is a field of a record's context as it is written there.
+func contextField(name, value string) string {
+	v, _ := json.Marshal(value)
+	return `"` + name + `":` + string(v)
+}
+
+// Running reports whether f selects c, a command that runs still, as it would select its record: not by
+// what it does not have yet, a sequence number or a result.
+func (f RecordFilter) Running(c CommandRecord) bool {
+	return (f.Person == "" || c.Person == f.Person) && (f.Actor == "" || c.Actor == f.Actor) && (f.By == "" || RanBy(c.Actor, f.By)) &&
+		(f.Machine == "" || c.Machine == f.Machine) &&
+		(f.Kind == "" || c.Kind == f.Kind) && !slices.Contains(f.Exclude, c.Kind) && f.Risk == "" && !f.Failed && f.Seq == 0 &&
+		(f.Search == "" || strings.Contains(strings.ToLower(c.Command), strings.ToLower(f.Search))) &&
+		(f.Account == "" || c.Account == f.Account) && (f.Session == "" || c.Session == f.Session) && (f.Run == "" || c.Run == f.Run) &&
+		(f.From.IsZero() || !c.Time.Before(f.From)) && (f.To.IsZero() || !c.Time.After(f.To))
+}
+
+// CommandRecords returns the command records matching f, newest first by the time they started, and how
+// many match in all.
 func (s *Store) CommandRecords(f RecordFilter) ([]CommandRecord, int, error) {
 	return s.CommandRecordsOn(f, nil)
 }
 
-// CommandRecordsOn is CommandRecords on the machines named only (nil: any machine).
-func (s *Store) CommandRecordsOn(f RecordFilter, machines []string) ([]CommandRecord, int, error) {
-	if machines != nil && len(machines) == 0 {
+// CommandRecordsOn is CommandRecords within scope only (nil: any record).
+func (s *Store) CommandRecordsOn(f RecordFilter, scope *RecordScope) ([]CommandRecord, int, error) {
+	if scope.none() {
 		return []CommandRecord{}, 0, nil
 	}
+	if r, ok := s.Session(f.Session); ok { // its commands ran on its machine, before it ended: found by index
+		if f.Machine == "" {
+			f.Machine = r.Machine
+		}
+		if end := r.Ended.Add(time.Minute); !r.Ended.IsZero() && (f.To.IsZero() || end.Before(f.To)) {
+			f.To = end
+		}
+	}
 	ef := f.events()
-	ef.Objects = machines
+	ef.ByTime = true
+	scope.narrow(&ef)
 	got, total, err := s.cmds.Query(ef)
 	if err != nil {
 		return nil, 0, err
@@ -181,7 +266,7 @@ func commandOf(e events.Event) CommandRecord {
 	_ = json.Unmarshal([]byte(e.Context), &c)
 	return CommandRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Offset: c.Offset, Actor: e.Actor, Person: e.OnBehalf,
 		Agent: c.Agent, Principal: c.Principal, Via: e.Via, Kind: e.Action, Machine: e.Object, Account: c.Account, Command: e.Detail,
-		Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule, Database: c.Database, DatabaseUser: c.DatabaseUser, Prepared: c.Prepared,
+		Within: c.Within, Exit: c.Exit, Ms: c.Ms, Risk: e.Reason, Rule: c.Rule, Database: c.Database, DatabaseUser: c.DatabaseUser, Prepared: c.Prepared,
 		Rows: c.Rows, Reply: c.Reply, Error: c.Error, Run: c.Run, Reason: c.Reason}
 }
 
@@ -197,6 +282,59 @@ func (s *Store) CommandRecordsWhere(f events.Filter) ([]CommandRecord, error) {
 		out = append(out, commandOf(e))
 	}
 	return out, nil
+}
+
+// LastCommand is the sequence number of the newest command record written; 0 when there is none.
+func (s *Store) LastCommand() uint64 {
+	got, _, err := s.cmds.Query(events.Filter{Limit: 1})
+	if err != nil || len(got) == 0 {
+		return 0
+	}
+	return got[0].Seq
+}
+
+// CommandTallies counts the command records within scope (nil: any) from start to end, the kinds in
+// exclude left out, by slots of width, who ran them and where, without reading them.
+func (s *Store) CommandTallies(ctx context.Context, scope *RecordScope, exclude []string, start, end time.Time, width time.Duration) ([]events.Tally, error) {
+	if scope.none() {
+		return nil, nil
+	}
+	f := events.Filter{NotActions: exclude, To: end}
+	scope.narrow(&f)
+	return s.cmds.Tallies(ctx, f, start, width)
+}
+
+// CommandsOf counts the command records of each session named, by its id, within scope only (nil: any),
+// in one query. A session without any has no count.
+func (s *Store) CommandsOf(ctx context.Context, sessions []SessionRecord, scope *RecordScope) (map[string]int, error) {
+	var f events.Filter
+	of := map[string]bool{}
+	for _, r := range sessions {
+		if !scope.Holds(r.Machine, r.Started) {
+			continue
+		}
+		if len(of) == 0 || r.Started.Before(f.From) {
+			f.From = r.Started
+		}
+		end := r.Ended
+		if end.IsZero() {
+			end = s.now()
+		}
+		if end.After(f.To) {
+			f.To = end
+		}
+		if !slices.Contains(f.Objects, r.Machine) {
+			f.Objects = append(f.Objects, r.Machine)
+		}
+		of[r.ID] = true
+	}
+	if len(of) == 0 {
+		return map[string]int{}, nil
+	}
+	f.From, f.To = f.From.Add(-time.Minute), f.To.Add(time.Minute) // their commands ran while they did
+	out, err := s.cmds.CountByField(ctx, f, "session")
+	maps.DeleteFunc(out, func(id string, _ int) bool { return !of[id] })
+	return out, err
 }
 
 // CommandRecord returns the command record with sequence number seq.
@@ -225,10 +363,13 @@ type TransferRecord struct {
 	Via       string    `json:"via"`
 	Machine   string    `json:"machine"`
 	Account   string    `json:"account,omitempty"`
-	Operation string    `json:"operation"` // upload, download, remove, rename, mkdir, rmdir, chmod
+	Operation string    `json:"operation"` // upload, download, remove, rename, mkdir, rmdir, chmod, attributes, symlink, hardlink, copy
 	Path      string    `json:"path"`
-	To        string    `json:"to,omitempty"`   // a rename's new path
-	Mode      string    `json:"mode,omitempty"` // a chmod's new permissions, in octal: 0755
+	To        string    `json:"to,omitempty"`       // a rename's new path, a copy's, or what a link points at
+	Mode      string    `json:"mode,omitempty"`     // new permissions, in octal: 0755
+	Owner     string    `json:"owner,omitempty"`    // a new owner and group, as numbers: 1000:1000
+	NewSize   *int64    `json:"new_size,omitempty"` // the size a file was cut or extended to
+	Modified  time.Time `json:"modified,omitzero"`  // the time of its last change, as it was set
 	Size      int64     `json:"size"`
 	Result    string    `json:"result"`
 	Error     string    `json:"error,omitempty"`
@@ -247,6 +388,9 @@ type TransferRecord struct {
 	Diff         bool   `json:"diff,omitempty"`
 	DiffOmitted  string `json:"diff_omitted,omitempty"`
 	DiffFile     string `json:"-"`
+
+	// SessionState is what is there of its session, as CommandRecord's; worked out when it is listed.
+	SessionState string `json:"session_state,omitempty"`
 }
 
 // Why no diff is kept for a file written (TransferRecord.DiffOmitted).
@@ -265,22 +409,25 @@ const (
 )
 
 type transferContext struct {
-	Session      string `json:"session"`
-	Agent        string `json:"agent,omitempty"`
-	Principal    string `json:"principal,omitempty"`
-	Account      string `json:"account,omitempty"`
-	To           string `json:"to,omitempty"`
-	Mode         string `json:"mode,omitempty"`
-	Size         int64  `json:"size"`
-	Error        string `json:"error,omitempty"`
-	Protocol     string `json:"protocol"`
-	Run          string `json:"run,omitempty"`
-	Reason       string `json:"reason,omitempty"`
-	SHA256Before string `json:"sha256_before,omitempty"`
-	SHA256After  string `json:"sha256_after,omitempty"`
-	NewFile      bool   `json:"new_file,omitempty"`
-	DiffFile     string `json:"diff_file,omitempty"`
-	DiffOmitted  string `json:"diff_omitted,omitempty"`
+	Session      string    `json:"session"`
+	Agent        string    `json:"agent,omitempty"`
+	Principal    string    `json:"principal,omitempty"`
+	Account      string    `json:"account,omitempty"`
+	To           string    `json:"to,omitempty"`
+	Mode         string    `json:"mode,omitempty"`
+	Owner        string    `json:"owner,omitempty"`
+	NewSize      *int64    `json:"new_size,omitempty"`
+	Modified     time.Time `json:"modified,omitzero"`
+	Size         int64     `json:"size"`
+	Error        string    `json:"error,omitempty"`
+	Protocol     string    `json:"protocol"`
+	Run          string    `json:"run,omitempty"`
+	Reason       string    `json:"reason,omitempty"`
+	SHA256Before string    `json:"sha256_before,omitempty"`
+	SHA256After  string    `json:"sha256_after,omitempty"`
+	NewFile      bool      `json:"new_file,omitempty"`
+	DiffFile     string    `json:"diff_file,omitempty"`
+	DiffOmitted  string    `json:"diff_omitted,omitempty"`
 }
 
 // RecordTransfer appends a file transfer.
@@ -289,7 +436,7 @@ func (s *Store) RecordTransfer(r TransferRecord) error {
 		r.Time = s.now().UTC()
 	}
 	c, _ := json.Marshal(transferContext{Session: r.Session, Agent: r.Agent, Principal: r.Principal, Account: r.Account, To: r.To, Mode: r.Mode,
-		Size: r.Size, Error: r.Error, Protocol: r.Protocol, Run: r.Run, Reason: r.Reason, SHA256Before: r.SHA256Before,
+		Owner: r.Owner, NewSize: r.NewSize, Modified: r.Modified, Size: r.Size, Error: r.Error, Protocol: r.Protocol, Run: r.Run, Reason: r.Reason, SHA256Before: r.SHA256Before,
 		SHA256After: r.SHA256After, NewFile: r.NewFile, DiffFile: r.DiffFile, DiffOmitted: r.DiffOmitted})
 	_, err := s.moves.Append(events.Event{Time: r.Time, Actor: r.Actor, OnBehalf: r.Person, Via: r.Via, Action: r.Operation,
 		Object: r.Machine, Detail: r.Path, Reason: r.Result, Context: string(c)})
@@ -302,13 +449,13 @@ func (s *Store) TransferRecords(f RecordFilter) ([]TransferRecord, int, error) {
 	return s.TransferRecordsOn(f, nil)
 }
 
-// TransferRecordsOn is TransferRecords on the machines named only (nil: any machine).
-func (s *Store) TransferRecordsOn(f RecordFilter, machines []string) ([]TransferRecord, int, error) {
-	if machines != nil && len(machines) == 0 {
+// TransferRecordsOn is TransferRecords within scope only (nil: any record).
+func (s *Store) TransferRecordsOn(f RecordFilter, scope *RecordScope) ([]TransferRecord, int, error) {
+	if scope.none() {
 		return []TransferRecord{}, 0, nil
 	}
 	ef := f.events()
-	ef.Objects = machines
+	scope.narrow(&ef)
 	got, total, err := s.moves.Query(ef)
 	if err != nil {
 		return nil, 0, err
@@ -325,7 +472,7 @@ func transferOf(e events.Event) TransferRecord {
 	_ = json.Unmarshal([]byte(e.Context), &c)
 	return TransferRecord{Seq: e.Seq, Time: e.Time, Session: c.Session, Actor: e.Actor, Person: e.OnBehalf, Agent: c.Agent,
 		Principal: c.Principal, Via: e.Via, Machine: e.Object, Account: c.Account, Operation: e.Action, Path: e.Detail, To: c.To, Mode: c.Mode,
-		Size: c.Size, Result: e.Reason, Error: c.Error, Protocol: c.Protocol, Run: c.Run, Reason: c.Reason,
+		Owner: c.Owner, NewSize: c.NewSize, Modified: c.Modified, Size: c.Size, Result: e.Reason, Error: c.Error, Protocol: c.Protocol, Run: c.Run, Reason: c.Reason,
 		SHA256Before: c.SHA256Before, SHA256After: c.SHA256After, NewFile: c.NewFile, Diff: c.DiffFile != "", DiffFile: c.DiffFile,
 		DiffOmitted: c.DiffOmitted}
 }
@@ -344,6 +491,17 @@ func (s *Store) TransferRecordsWhere(f events.Filter) ([]TransferRecord, error) 
 	return out, nil
 }
 
+// TransferTallies counts the file transfers within scope (nil: any) from start to end, by slots of width,
+// who made them and where, without reading them.
+func (s *Store) TransferTallies(ctx context.Context, scope *RecordScope, start, end time.Time, width time.Duration) ([]events.Tally, error) {
+	if scope.none() {
+		return nil, nil
+	}
+	f := events.Filter{To: end}
+	scope.narrow(&f)
+	return s.moves.Tallies(ctx, f, start, width)
+}
+
 // TransferRecord returns the file transfer with sequence number seq.
 func (s *Store) TransferRecord(seq uint64) (TransferRecord, bool) {
 	if seq == 0 {
@@ -356,32 +514,11 @@ func (s *Store) TransferRecord(seq uint64) (TransferRecord, bool) {
 	return got[0], true
 }
 
-// RecordScope is what of the command records and file transfers p may see: nothing (ok false) without
-// the scopes that read sessions; every record for an owner (machines nil); anyone else the records of
-// the machines enrolled now that it covers, and of the clusters and databases it covers (ClusterTarget,
-// DatabaseTarget), never nil, so that covering nothing sees nothing.
-func (s *Store) RecordScope(p Principal) (machines []string, ok bool) {
-	access := s.SessionAccess(p)
-	if !access.Details() {
-		return nil, false
-	}
-	if p.IsEvery() {
-		return nil, true
-	}
-	machines = []string{}
-	for _, m := range s.Machines() {
-		if p.Covers(m.Name) {
-			machines = append(machines, m.Name)
-		}
-	}
-	return slices.Concat(machines, access.ClusterTargets(), access.DatabaseTargets()), true
-}
-
 // PruneSSHRecords removes the command records and file transfers older than keep.
 func (s *Store) PruneSSHRecords(keep time.Duration) (int, error) {
 	a, err := s.cmds.Prune(keep)
 	b, err2 := s.moves.Prune(keep)
-	return a + b, errors.Join(err, err2)
+	return s.deleted(a+b, errors.Join(err, err2))
 }
 
 // ---- jobs
@@ -399,7 +536,9 @@ type Job struct {
 	Principal  string `json:"principal,omitempty"`
 	Via        string `json:"via"`
 	Background bool   `json:"background,omitempty"`
-	Schedule   string `json:"schedule,omitempty"` // the schedule whose run it is (job_schedules.go)
+	Schedule   string `json:"schedule,omitempty"` // the saved job whose run it is (job_schedules.go)
+	// Trigger is the alert it ran for, when it ran for one.
+	Trigger *JobTrigger `json:"trigger,omitempty"`
 	// File is a file sent to the machines (kind file) instead of a command.
 	File      *JobFile    `json:"file,omitempty"`
 	State     string      `json:"state"` // running, done, stopped, interrupted
@@ -407,6 +546,16 @@ type Job struct {
 	Ended     time.Time   `json:"ended,omitzero"`
 	StoppedBy string      `json:"stopped_by,omitempty"`
 	Results   []JobResult `json:"results"`
+}
+
+// JobTrigger is the alert group a job ran for: the incident of it (Episode), the healing rule that started it
+// (none: a person or an agent did, from the alert), and the delivery the alert keeps it under.
+type JobTrigger struct {
+	Alert    string `json:"alert"`
+	Episode  string `json:"episode,omitempty"`
+	Rule     string `json:"rule,omitempty"`      // the healing rule's ID
+	RuleName string `json:"rule_name,omitempty"` // what it was called then, when that is not its ID
+	Delivery string `json:"delivery"`
 }
 
 // JobFile is a file a job sends to its machines: its name, size and SHA-256, and the path it goes to.
@@ -447,6 +596,10 @@ const (
 	JobInterrupted = "interrupted"
 )
 
+// JobRan is a machine's state in a job when the command ran to its end on a Telnet device, which reports
+// no exit status: neither ok nor failed.
+const JobRan = "done"
+
 // PutJob stores a job.
 func (s *Store) PutJob(j Job) error {
 	b, err := json.Marshal(j)
@@ -467,31 +620,68 @@ func (s *Store) Job(id string) (Job, bool) {
 	return j, ok
 }
 
-// Jobs returns up to limit jobs keep accepts (nil: all), the newest first.
-func (s *Store) Jobs(limit int, keep func(Job) bool) []Job {
-	var out []Job
-	_ = s.db.View(func(tx kv.Tx) error {
-		tx.Range(bucketJobs, kv.Range{Reverse: true}, func(_, v []byte) bool {
-			var j Job
-			if json.Unmarshal(v, &j) == nil && (keep == nil || keep(j)) {
-				out = append(out, j)
-			}
-			return len(out) < limit
+// jobsAtOnce is how many jobs JobsBack reads at a time.
+const jobsAtOnce = 50
+
+// JobsBack gives each the jobs created from from until to (zero: no bound), the newest first and without
+// what their machines printed, until it returns false. No read is open while each runs, so it may read the
+// store: a read inside another waits for a second connection, and once every connection is held by one
+// that waits, for ever.
+func (s *Store) JobsBack(from, to time.Time, each func(Job) bool) {
+	const second = "20060102-150405" // ids begin with the second their job was created
+	r := kv.Range{Reverse: true}
+	if !to.IsZero() {
+		r.Start = []byte(to.UTC().Format(second) + "~") // after every id of that second
+	}
+	for more := true; more; {
+		more = false
+		page, last := make([]Job, 0, jobsAtOnce), []byte(nil)
+		_ = s.db.View(func(tx kv.Tx) error {
+			tx.Range(bucketJobs, r, func(k, v []byte) bool {
+				if !from.IsZero() && string(k[:min(len(k), len(second))]) < from.UTC().Format(second) {
+					return false
+				}
+				var j struct {
+					Job
+					Results []struct {
+						Machine string `json:"machine"`
+						Account string `json:"account"`
+						State   string `json:"state"`
+						Session string `json:"session"`
+					} `json:"results"`
+				}
+				if json.Unmarshal(v, &j) != nil || j.Created.Before(from) || !to.IsZero() && !j.Created.Before(to) {
+					return true
+				}
+				for _, r := range j.Results {
+					j.Job.Results = append(j.Job.Results, JobResult{Machine: r.Machine, Account: r.Account, State: r.State, Session: r.Session})
+				}
+				page = append(page, j.Job)
+				if more = len(page) == jobsAtOnce; more {
+					last = bytesClone(k)
+				}
+				return !more
+			})
+			return nil
 		})
-		return nil
-	})
-	return out
+		for _, j := range page {
+			if !each(j) {
+				return
+			}
+		}
+		r.Start = last // the next are those before it
+	}
 }
 
 // InterruptJobs marks the jobs that were running when Beacon stopped as interrupted, and their machines'
-// runs still pending or running too.
-func (s *Store) InterruptJobs() (int, error) {
+// runs still pending or running too; not those alive says go on.
+func (s *Store) InterruptJobs(alive func(id string) bool) (int, error) {
 	n := 0
 	err := s.db.Update(func(tx kv.Tx) error {
 		var puts []Job
 		tx.Range(bucketJobs, kv.Range{}, func(_, v []byte) bool {
 			var j Job
-			if json.Unmarshal(v, &j) == nil && j.State == JobRunning {
+			if json.Unmarshal(v, &j) == nil && j.State == JobRunning && (alive == nil || !alive(j.ID)) {
 				puts = append(puts, j)
 			}
 			return true
@@ -538,6 +728,7 @@ func (s *Store) PruneJobs(t time.Time) int {
 		n = len(keys)
 		return nil
 	})
+	n, _ = s.deleted(n, nil)
 	return n
 }
 

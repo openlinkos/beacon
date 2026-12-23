@@ -1,11 +1,13 @@
-// What the monitoring pages share: the REST shapes they read (internal/api/openapi.yaml), the words
-// and tones of the states, small pieces (a status pill, chips, a tag list) and the probe locations.
+// What the monitoring pages share: the REST shapes they read (internal/api/openapi.yaml), the words and tones of
+// the states, the marks of the kinds of monitor and channel, small pieces (a status pill, chips, a tag list) and
+// the probe locations.
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { apiURL, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { Tag } from '../../ui'
+import { Mark, Tag } from '../../ui'
 import type { BeatStatus, Tone } from '../../ui'
+import type { MachineBinding } from './machine-binding'
 
 export type MonitorType = 'http' | 'browser' | 'tcp' | 'ping' | 'tailscale' | 'dns' | 'push' | 'postgres' | 'mysql' | 'sqlserver' | 'mongodb' | 'redis' | 'mqtt'
   | 'rabbitmq' | 'kafka' | 'smtp' | 'grpc' | 'docker' | 'snmp' | 'radius' | 'game' | 'registry' | 'git' | 'rdap' | 'group'
@@ -115,6 +117,7 @@ export type Monitor = {
   severity: string
   failure_domain?: string
   labels?: Record<string, string>
+  machine?: MachineBinding // the enrolled machine it runs on
   ip_version?: string
   http?: HTTPSettings
   tcp?: { tls?: boolean; ignore_tls?: boolean; query_response?: { expect?: string; send?: string }[] }
@@ -240,6 +243,7 @@ export type Maintenance = {
   ended?: string
   cancelled?: boolean
   by_agent?: boolean
+  version: number
   schedule?: {
     strategy: string
     interval_days?: number
@@ -310,7 +314,7 @@ const statusWords: Record<Status, string> = {
   down: msg('Down'),
   pending: msg('Pending'),
   degraded: msg('Degraded'),
-  maintenance: msg('Maintenance'),
+  maintenance: msg('Under maintenance'),
   paused: msg('Paused'),
   unknown: msg('Unknown'),
 }
@@ -319,7 +323,7 @@ const statusTones: Record<Status, Tone> = {
   up: 'success', down: 'danger', pending: 'warning', degraded: 'warning', maintenance: 'info', paused: 'neutral', unknown: 'neutral',
 }
 
-const statusIcons: Record<Status, string> = {
+export const statusIcons: Record<Status, string> = {
   up: 'check-circle', down: 'circle-alert', pending: 'clock', degraded: 'triangle-alert', maintenance: 'wrench', paused: 'pause', unknown: 'minus',
 }
 
@@ -327,7 +331,7 @@ export function statusWord(s: string): string {
   return statusWords[s as Status] ?? s
 }
 
-function statusTone(s: string): Tone {
+export function statusTone(s: string): Tone {
   return statusTones[s as Status] ?? 'neutral'
 }
 
@@ -391,6 +395,16 @@ export const typeWords: Record<MonitorType, string> = {
 }
 
 export const monitorTypes = Object.keys(typeWords) as MonitorType[]
+
+// typeMarks are the icon and the colour of a monitor's type, on its row and its page.
+export const typeMarks: Record<MonitorType, { icon: string; hue: number }> = {
+  http: { icon: 'globe', hue: 252 }, browser: { icon: 'monitor', hue: 252 }, tcp: { icon: 'plug', hue: 200 }, ping: { icon: 'radio', hue: 165 },
+  tailscale: { icon: 'radar', hue: 275 }, dns: { icon: 'search', hue: 200 }, push: { icon: 'upload', hue: 330 },
+  postgres: { icon: 'database', hue: 245 }, mysql: { icon: 'cylinder', hue: 215 }, sqlserver: { icon: 'server', hue: 25 }, mongodb: { icon: 'leaf', hue: 150 }, redis: { icon: 'database-zap', hue: 25 },
+  mqtt: { icon: 'radio-tower', hue: 300 }, rabbitmq: { icon: 'inbox', hue: 45 }, kafka: { icon: 'workflow', hue: 275 }, smtp: { icon: 'mail', hue: 45 }, grpc: { icon: 'heart-pulse', hue: 185 },
+  docker: { icon: 'container', hue: 235 }, snmp: { icon: 'network', hue: 185 }, radius: { icon: 'key-round', hue: 300 }, game: { icon: 'gamepad', hue: 320 },
+  registry: { icon: 'layers', hue: 235 }, git: { icon: 'git-commit', hue: 35 }, rdap: { icon: 'calendar-clock', hue: 75 }, group: { icon: 'folder', hue: 82 },
+}
 
 // reasonWords say a failure's reason (probe_failure_info{reason}) in words.
 const reasonWords: Record<string, string> = {
@@ -501,15 +515,43 @@ export const providerWords: Record<string, string> = {
   smseagle: msg('SMSEagle'),
 }
 
+// channelGroups sort the kinds of notification channel, as Uptime Kuma groups its own, each with its icon; a kind
+// the server offers that is in none of them comes under Other.
+export const channelGroups: { label: string; icon: string; kinds: string[] }[] = [
+  { label: msg('Webhook'), icon: 'braces', kinds: ['webhook'] },
+  { label: msg('Email services'), icon: 'mail', kinds: ['email', 'mailgun', 'sendgrid', 'resend', 'brevo'] },
+  { label: msg('Team chat'), icon: 'users', kinds: ['slack', 'discord', 'teams', 'google_chat', 'mattermost', 'rocket_chat', 'zulip', 'webex', 'flock', 'stackfield', 'bitrix24', 'matrix'] },
+  { label: msg('Messengers'), icon: 'send', kinds: ['telegram', 'signal', 'line', 'threema', 'kook', 'onebot', 'whapi', 'waha'] },
+  { label: msg('Mainland China'), icon: 'users', kinds: ['feishu', 'dingtalk', 'wecom', 'serverchan', 'pushplus', 'pushdeer'] },
+  { label: msg('Push notifications'), icon: 'bell', kinds: ['pushover', 'pushbullet', 'pushsafer', 'bark', 'ntfy', 'gotify', 'gorush', 'techulus_push', 'apprise_api', 'home_assistant'] },
+  { label: msg('Incident management'), icon: 'life-buoy', kinds: ['pagerduty', 'opsgenie', 'splunk_oncall', 'grafana_oncall', 'goalert', 'pagertree', 'signl4', 'squadcast', 'alerta', 'keep'] },
+  { label: msg('SMS'), icon: 'phone', kinds: ['twilio', 'sevenio', '46elks', 'octopush', 'smsc', 'smseagle'] },
+]
+
+// The hues people know the best known kinds by.
+const channelHues: Record<string, number> = {
+  slack: 330, discord: 275, teams: 285, google_chat: 150, telegram: 230, feishu: 250, feishu_app: 250, feishu_bot: 250, pushover_rule: 235, bark_rule: 25, dingtalk: 245, wecom: 215, line: 150,
+  matrix: 165, pushover: 235, bark: 25, ntfy: 165, pagerduty: 150, opsgenie: 255, twilio: 20, home_assistant: 215, grafana_oncall: 45,
+}
+
+const channelIcons: Record<string, string> = { serverchan: 'bell', pushplus: 'bell', pushdeer: 'bell', home_assistant: 'home', feishu_app: 'users', feishu_bot: 'users' }
+
+// ChannelMark is the icon and the colour of a kind of notification channel.
+export function ChannelMark({ type }: { type: string }) {
+  const icon = channelIcons[type] ?? channelGroups.find(g => g.kinds.includes(type))?.icon ?? 'bell'
+  return <Mark icon={icon} hue={channelHues[type]} size="sm" quiet />
+}
+
 export function percent(fmt: { percent: (f: number, d?: number) => string }, v?: number | null): string {
   return v === undefined || v === null ? '–' : fmt.percent(v, v >= 0.9999 || v === 0 ? 0 : 2)
 }
 
 export function ms(fmt: { number: (n: number, o?: Intl.NumberFormatOptions) => string }, v?: number | null): string {
-  return v === undefined || v === null ? '–' : fmt.number(Math.round(v)) + ' ms'
+  return v === undefined || v === null ? '–' : v < 1 ? '<1 ms' : fmt.number(Math.round(v)) + ' ms'
 }
 
-// Chips is a row of choices, one current, that live in the address or in state.
+// Chips is a row of choices, one current, that live in the address or in state. The first is the one with
+// nothing chosen: another pressed again goes back to it.
 export function Chips<T extends string>({ value, options, onChange, label }: {
   value: T
   options: { value: T; label: string; count?: number }[]
@@ -524,13 +566,27 @@ export function Chips<T extends string>({ value, options, onChange, label }: {
           type="button"
           className={'facet-chip' + (o.value === value ? ' is-active' : '')}
           aria-pressed={o.value === value}
-          onClick={() => onChange(o.value)}
+          onClick={() => onChange(o.value === value ? options[0].value : o.value)}
         >
           <span>{o.label}</span>
           {o.count !== undefined && <span className="facet-count">{o.count}</span>}
         </button>
       ))}
     </div>
+  )
+}
+
+// RowName is an object's name in its row: its mark, its name with what stands beside it, and under it what tells
+// it from the others.
+export function RowName({ mark, name, sub, children }: { mark: ReactNode; name: ReactNode; sub?: ReactNode; children?: ReactNode }) {
+  return (
+    <span className="mon-row-name">
+      {mark}
+      <span className="mon-row-text">
+        <span className="mon-row-title"><strong>{name}</strong>{children}</span>
+        {sub && <small>{sub}</small>}
+      </span>
+    </span>
   )
 }
 
@@ -594,6 +650,11 @@ export function locationName(locations: Location[], id: string): string {
 export const severities = ['critical', 'warning', 'info'] as const
 export const severityWords: Record<string, string> = { critical: msg('Critical'), warning: msg('Warning'), info: msg('Info') }
 
-export function severityTone(s: string): Tone {
-  return s === 'critical' ? 'danger' : s === 'warning' ? 'warning' : 'info'
+function severityTone(s: string): string {
+  return s === 'critical' ? 'danger' : s === 'warning' ? 'warning' : 'neutral'
+}
+
+export function SeverityPill({ severity }: { severity: string }) {
+  const { t } = useI18n()
+  return <span className={'pill-status ' + severityTone(severity)}>{t(severityWords[severity] ?? severity)}</span>
 }

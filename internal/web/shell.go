@@ -9,48 +9,35 @@ import (
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
-// The shell every page shares: the design system's workbench (.ol-app-workbench), with the sections in
-// a task-based sidebar, a breadcrumb bar, a page heading with actions, and a project footer. The
-// same HTML serves a sidebar on wider screens and a navigation sheet on narrow ones.
+// The shell of the pages a link opens: a bar with the brand and what kind of page this is, a heading with
+// its state and the way to sign in, and the project's footer; and, for consent and messages, one card.
 
 type crumb struct{ Label, Href string }
-
-type navItem struct {
-	Key, Label, Href, Icon, Count string
-	Current                       bool
-	Scope                         string
-}
-
-type navGroup struct {
-	Label string
-	Items []navItem
-}
 
 type badge struct{ Text, Tone string }
 
 // shellLabels are the shell's own texts.
 type shellLabels struct {
-	Skip, Menu, Sections, Breadcrumb, Close string
+	Skip, Breadcrumb string
 }
 
 type shell struct {
-	Lang, Title, Heading, Count string
-	Badges                      []badge
-	Crumbs                      []crumb
-	Nav                         []navGroup
-	Version                     string
-	Access                      string // how a page opened without signing in was opened
-	S                           shellLabels
-	Icons                       template.HTML
-	Bare                        bool // the consent page: the form beside the brand panel
-	Statement, Host             string
-	Home                        string
-	SignInHref                  string  // the sign-in page, returning to the unsigned path for this object
-	Project                     project // Beacon's version and the project's links, at the foot of every page
+	Lang, Title, Heading string
+	Badges               []badge
+	Crumbs               []crumb
+	Version              string
+	Access               string // how a page opened without signing in was opened
+	S                    shellLabels
+	Mark, Icons          template.HTML
+	Bare                 bool // consent and messages: one card
+	Host                 string
+	Home                 string
+	SignInHref           string  // the sign-in page, returning to the unsigned path for this object
+	Project              project // Beacon's version and the project's links, at the foot of every page
 }
 
 func (s *Server) shellLabels() shellLabels {
-	return shellLabels{Skip: s.t("Skip to content"), Menu: s.t("Menu"), Sections: s.t("Sections"), Breadcrumb: s.t("Breadcrumb"), Close: s.t("Close")}
+	return shellLabels{Skip: s.t("Skip to content"), Breadcrumb: s.t("Breadcrumb")}
 }
 
 func (s *Server) version() string {
@@ -61,7 +48,7 @@ func (s *Server) version() string {
 }
 
 func (s *Server) baseShell(title string) shell {
-	return shell{Lang: s.Lang.HTML(), Title: title + " – Beacon", Heading: title, S: s.shellLabels(), Icons: sprite, Version: s.version(),
+	return shell{Lang: s.Lang.HTML(), Title: title + " – Beacon", Heading: title, S: s.shellLabels(), Mark: mark("beacon"), Icons: sprite, Version: s.version(),
 		Home: "/workspace/", Project: s.project()}
 }
 
@@ -77,16 +64,14 @@ func (s *Server) viewOnly(r *http.Request, kind, title string, a access) shell {
 	}
 	if s.Console() {
 		sh.SignInHref = link.SignInPath(local(r.URL.EscapedPath()))
-		sh.Nav = []navGroup{{Items: []navItem{{Key: "sign-in", Label: s.t("Sign in"), Href: sh.SignInHref, Icon: "log-in"}}}}
 	}
 	return sh
 }
 
-// bare is the shell of the sign-in page.
+// bare is the shell of the consent page and of a message.
 func (s *Server) bare(r *http.Request, title string) shell {
 	sh := s.baseShell(title)
 	sh.Bare = true
-	sh.Statement = s.t("Sign in to see your services, alerts and servers, and everything your agents did on them.")
 	if u := s.Pages.BaseURL(); u != "" {
 		sh.Host = strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
 	} else {
@@ -104,7 +89,7 @@ type messagePage struct {
 
 var messageTmpl = parse("message.html")
 
-// message is a page that says what went wrong, beside the brand panel as the consent page is.
+// message is a page that says what went wrong, on a card as the consent page is.
 func (s *Server) message(w http.ResponseWriter, r *http.Request, status int, title, text string) {
 	p := messagePage{shell: s.bare(r, title), Text: text, Back: s.t("Back to the console"), BackHref: "/workspace/"}
 	s.renderStatus(w, status, messageTmpl, p)

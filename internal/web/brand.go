@@ -43,7 +43,7 @@ type project struct {
 
 func (s *Server) project() project {
 	return project{Version: "Beacon " + versionText(s.version()), Docs: docsURL(s.Lang), Repo: version.Repo, Issues: issuesURL,
-		DocsLabel: s.t("Documentation"), RepoLabel: s.t("GitHub"), IssuesLabel: s.t("Report an issue"), OpenSource: s.t("Beacon is open source.")}
+		DocsLabel: s.t("Documentation"), RepoLabel: s.t("GitHub"), IssuesLabel: s.t("Report an issue"), OpenSource: s.t("Open source")}
 }
 
 // powered is the public pages' line about Beacon, in the page's language.

@@ -1,6 +1,9 @@
 package kv
 
-import "database/sql"
+import (
+	"context"
+	"database/sql"
+)
 
 // SQL is what a SQL backend gives the rest of the store: the key-value space (DB), the handles the
 // event tables live beside, the migration's combined transaction, and what the command line's checks
@@ -18,6 +21,9 @@ type SQL interface {
 	// database/sql transaction under it, for what spans the two (a migration copies buckets and
 	// writes the event tables' records together).
 	UpdateBoth(fn func(tx Tx, raw *sql.Tx) error) error
+	// EmptyLog takes what was deleted out of the database's write-ahead log too, after a retention run,
+	// and reports whether it could; when not, a later call does. PostgreSQL's log is its server's.
+	EmptyLog(ctx context.Context) (bool, error)
 	// Health is the backend's own check of the whole database: "ok", or the findings. SQLite runs
 	// its integrity check; PostgreSQL reads every table the store keeps.
 	Health() (string, error)

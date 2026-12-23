@@ -1,8 +1,8 @@
 #!/bin/sh
-# claude-code.sh: runs Claude Code in headless mode for the alert Beacon woke us for.
+# claude-code.sh: runs Claude Code in headless mode for the alert Beacon called about.
 #
 # beacon-oncall starts this with Beacon's payload on standard input and the alert in BEACON_* variables
-# (docs/guide/on-call.md, "Running an agent when woken"). The script builds the prompt from prompt.md and the
+# (docs/guide/on-call.md, "Let an agent handle alerts"). The script builds the prompt from prompt.md and the
 # alert, points Claude Code at Beacon's MCP server with the agent's own token, lets it use Beacon's tools
 # and nothing else, and runs it with nobody to ask. Everything Claude Code prints goes to the run's log.
 #

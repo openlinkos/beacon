@@ -1,9 +1,9 @@
 {{define "content"}}<h1 class="ol-auth-title">{{.Heading}}</h1>
-      {{if .Broken}}<div class="ol-alert ol-alert-danger" role="alert">{{icon "circle-alert"}}<div class="ol-alert-body"><p>{{.Broken}}</p>{{if .BrokenWhy}}<p><code>{{.BrokenWhy}}</code></p>{{end}}</div></div>
+      {{if .Broken}}<div class="ol-alert ol-alert-danger" role="alert"><div class="ol-alert-body"><p>{{.Broken}}</p>{{if .BrokenWhy}}<p><code>{{.BrokenWhy}}</code></p>{{end}}</div></div>
       {{else}}
-      {{if .Provenance}}<div class="ol-alert ol-alert-info" role="note">{{icon "shield-alert"}}<div class="ol-alert-body"><p>{{.Provenance}}</p></div></div>{{end}}
-      {{if .RedirectWarning}}<div class="ol-alert ol-alert-warning" role="alert">{{icon "globe"}}<div class="ol-alert-body"><p><strong>{{.RedirectWarning}}</strong></p></div></div>{{end}}
-      {{if .Error}}<div class="ol-alert ol-alert-danger" role="alert">{{icon "circle-alert"}}<div class="ol-alert-body"><p>{{.Error}}</p></div></div>{{end}}
+      {{if .Provenance}}<div class="ol-alert ol-alert-info" role="note"><div class="ol-alert-body"><p>{{.Provenance}}</p></div></div>{{end}}
+      {{if .RedirectWarning}}<div class="ol-alert ol-alert-warning" role="alert"><div class="ol-alert-body"><p>{{.RedirectWarning}}</p></div></div>{{end}}
+      {{if .Error}}<div class="ol-alert ol-alert-danger" role="alert"><div class="ol-alert-body"><p>{{.Error}}</p></div></div>{{end}}
       <form method="post" action="/oauth/authorize" class="ol-stack">
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         {{range .Fields}}<input type="hidden" name="{{.K}}" value="{{.V}}">
@@ -13,7 +13,7 @@
           <input class="ol-input ol-input-mono" id="agent" name="agent" value="{{.AgentName}}" required minlength="2" maxlength="40" pattern="[a-z0-9][a-z0-9._\-]{1,39}" autocapitalize="none" spellcheck="false">
         </div>
         <fieldset class="ol-fieldset"><legend class="ol-label">{{.L.Preset}}</legend>
-          {{range .Presets}}<label class="ol-check"><input class="ol-radio" type="radio" name="preset" value="{{.Value}}"{{if .Selected}} checked{{end}}><span><strong>{{.Label}}</strong> <span class="ol-hint">{{.Help}}</span></span></label>
+          {{range .Presets}}<label class="ol-check"><input class="ol-radio" type="radio" name="preset" value="{{.Value}}"{{if .Selected}} checked{{end}}><span>{{.Label}} <span class="ol-hint">{{.Help}}</span></span></label>
           {{end}}</fieldset>
         <fieldset class="ol-fieldset"><legend class="ol-label">{{.L.Machines}}</legend>
           {{if .CanAll}}<label class="ol-check"><input class="ol-radio" type="radio" name="machines" value="all"{{if .AllMachines}} checked{{end}}><span>{{.L.All}}</span></label>{{end}}
@@ -25,9 +25,9 @@
           <div class="ol-cluster">{{range .Durations}}<label class="ol-check"><input class="ol-radio" type="radio" name="duration" value="{{.Value}}"{{if .Selected}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</div>
         </fieldset>
         <p class="ol-hint">{{.Return}}</p>
-        <div class="ol-cluster">
-          <button class="ol-btn ol-btn-primary ol-btn-lg" type="submit" name="decision" value="allow">{{icon "shield-check"}}{{.L.Allow}}</button>
-          <button class="ol-btn ol-btn-secondary ol-btn-lg" type="submit" name="decision" value="deny" formnovalidate>{{icon "x"}}{{.L.Deny}}</button>
+        <div class="bc-consent-actions">
+          <button class="ol-btn ol-btn-primary ol-btn-lg" type="submit" name="decision" value="allow">{{.L.Allow}}</button>
+          <button class="ol-btn ol-btn-secondary ol-btn-lg" type="submit" name="decision" value="deny" formnovalidate>{{.L.Deny}}</button>
         </div>
       </form>
       <p class="ol-hint">{{.SignedInAs}}</p>

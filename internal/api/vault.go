@@ -98,7 +98,6 @@ const (
 
 func init() {
 	Routes = append(Routes, vaultPublicRoute, vaultPublicFileRoute)
-	Routes = append(Routes, vaultLockRoutes...)
 	for _, rt := range vaultRoutes {
 		Routes = append(Routes, rt.pattern)
 	}
@@ -113,7 +112,6 @@ func (s *Server) registerVault(mux *http.ServeMux) {
 	}
 	mux.HandleFunc(vaultPublicRoute, s.accessSend)
 	mux.HandleFunc(vaultPublicFileRoute, s.downloadSendFile)
-	s.registerVaultLock(mux)
 }
 
 func (s *Server) vaultHandle(h vaultHandler) func(http.ResponseWriter, *http.Request, store.Principal) {
@@ -158,7 +156,6 @@ func VaultErrorOf(err error) (status int, code, msg string) {
 		vault.ErrTooLarge:          {http.StatusRequestEntityTooLarge, "vault.attachment_too_large"},
 		vault.ErrStorageFull:       {http.StatusRequestEntityTooLarge, "vault.storage_full"},
 		vault.ErrEmergency:         {http.StatusConflict, "vault.emergency_state"},
-		vault.ErrLocked:            {http.StatusForbidden, "vault.locked"},
 		vault.ErrPasskeyExists:     {http.StatusConflict, "vault.passkey_exists"},
 	} {
 		if errors.Is(err, target) {
@@ -231,13 +228,10 @@ func vaultStatus(w http.ResponseWriter, _ *http.Request, p store.Principal, v *v
 	if !until.IsZero() {
 		out["verified_until"] = until
 	}
-	if lock, ok := v.LockState(p); ok {
-		out["lock"] = lock
-	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-// vaultPreferences answers the person's own vault preferences: the lock timeout and the domain rules.
+// vaultPreferences answers the person's own vault preferences: the domain rules and the forwarding services.
 func vaultPreferences(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
 	out, err := v.Preferences(p)
 	vaultAnswer(w, http.StatusOK, out, err)

@@ -105,12 +105,26 @@ func (c *Client) QueryAt(ctx context.Context, query string, t time.Time) ([]Samp
 	return out, nil
 }
 
-// QueryRange evaluates a range query from start to end, every step.
+// QueryRange evaluates a range query from start to end, every step. To answer from its cache,
+// VictoriaMetrics may move the times of 50 points or more to multiples of step: QueryRangeExact does not
+// let it.
 func (c *Client) QueryRange(ctx context.Context, query string, start, end time.Time, step time.Duration) ([]Series, error) {
+	return c.queryRange(ctx, query, start, end, step, false)
+}
+
+// QueryRangeExact is QueryRange at exactly start, start plus step and so on, past the cache.
+func (c *Client) QueryRangeExact(ctx context.Context, query string, start, end time.Time, step time.Duration) ([]Series, error) {
+	return c.queryRange(ctx, query, start, end, step, true)
+}
+
+func (c *Client) queryRange(ctx context.Context, query string, start, end time.Time, step time.Duration, exact bool) ([]Series, error) {
 	if c == nil || c.base == "" {
 		return nil, nil
 	}
 	q := url.Values{"query": {query}, "start": {unix(start)}, "end": {unix(end)}, "step": {strconv.FormatFloat(step.Seconds(), 'f', -1, 64)}}
+	if exact {
+		q.Set("nocache", "1")
+	}
 	raw, err := c.get(ctx, "/api/v1/query_range", q, "matrix", false)
 	if err != nil {
 		return nil, err

@@ -92,7 +92,7 @@ func (b *Bridge) saveAgentRun(id, delivery string, who Actor, in AgentRunInput) 
 		c.RunStart = c.Run
 	}
 	c.Run = &run
-	entry := agentRunAudit(g.ID, c.Hook, c.Event, c.Delivery, run)
+	entry := agentRunAudit(g.ID, c.Called(), c.Event, c.Delivery, run)
 	if err := b.d.Store.PutGroupAndAudit(g, b.outcome(g, run.At, time.Time{}), entry); err != nil {
 		b.d.Log.Error("record agent run", "group", g.ID, "delivery", delivery, "err", err)
 		return store.AgentRun{}, "", errors.New("agent run report could not be recorded")
@@ -141,7 +141,7 @@ func (b *Bridge) saveArchivedAgentRun(group, delivery string, who Actor, in Agen
 				d.StartedAt = run.At
 			}
 			d.Run = &run
-			entry := agentRunAudit(o.ID, d.Hook, d.Event, d.ID, run)
+			entry := agentRunAudit(o.ID, d.Called(), d.Event, d.ID, run)
 			return true, &entry, nil
 		})
 	switch {
@@ -156,20 +156,20 @@ func (b *Bridge) saveArchivedAgentRun(group, delivery string, who Actor, in Agen
 }
 
 func (b *Bridge) agentRunNotice(g *store.Group, c *store.AgentCall) string {
-	hook, title := chatSafe(c.Hook), chatSafe(b.title(g))
+	hook, title := chatSafe(c.Called()), chatSafe(b.title(g))
 	switch c.Run.Status {
 	case "running":
-		return b.t("Hook %s reported starting its programme for \"%s\"", hook, title)
+		return b.t("Callback %s reported starting its programme for \"%s\"", hook, title)
 	case "succeeded":
-		return b.t("Hook %s reported an exit status of 0 for \"%s\"", hook, title)
+		return b.t("Callback %s reported an exit status of 0 for \"%s\"", hook, title)
 	case "timed_out":
-		return b.t("Hook %s reported that its programme timed out for \"%s\"", hook, title)
+		return b.t("Callback %s reported that its programme timed out for \"%s\"", hook, title)
 	case "not_started":
-		return b.t("Hook %s reported that its programme could not start for \"%s\"", hook, title)
+		return b.t("Callback %s reported that its programme could not start for \"%s\"", hook, title)
 	default:
 		if c.Run.ExitCode != nil {
-			return b.t("Hook %s reported an exit status of %d for \"%s\"", hook, *c.Run.ExitCode, title)
+			return b.t("Callback %s reported an exit status of %d for \"%s\"", hook, *c.Run.ExitCode, title)
 		}
-		return b.t("Hook %s reported that its programme failed for \"%s\"", hook, title)
+		return b.t("Callback %s reported that its programme failed for \"%s\"", hook, title)
 	}
 }

@@ -2,16 +2,16 @@
 // region at the bottom right; they go by themselves after a few seconds, errors after longer. toast()
 // may be called from anywhere; the shell renders <Toasts /> once.
 //
-// A modal <dialog> (Modal, Drawer, the palette) sits in the browser's top layer and makes the rest of
+// A modal <dialog> (Modal, Dialog, the palette) sits in the browser's top layer and makes the rest of
 // the page inert, so toasts shown beside it would be hidden behind its backdrop, and could be neither
 // read by a screen reader nor dismissed. While one is open, the toasts are drawn inside the topmost.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
-import { useT } from '../lib/i18n'
+import { msg, useT } from '../lib/i18n'
 
 type ToastTone = 'success' | 'danger' | 'info'
-type Toast = { id: number; text: string; tone: ToastTone }
+type Toast = { id: number; text: string; tone: ToastTone; plain?: boolean } // plain: still to be translated
 
 let toasts: Toast[] = []
 let nextID = 1
@@ -26,12 +26,12 @@ function dismissToast(id: number) {
   emit()
 }
 
-// toast shows text (already translated) for a few seconds.
-export function toast(text: string, tone: ToastTone = 'success') {
+// toast shows text (already translated) for a few seconds: a failure and a longer text for twice as long.
+export function toast(text: string, tone: ToastTone = 'success', plain = false) {
   const id = nextID++
-  toasts = [...toasts.slice(-3), { id, text, tone }]
+  toasts = [...toasts.slice(-3), { id, text, tone, plain }]
   emit()
-  window.setTimeout(() => dismissToast(id), tone === 'danger' ? 8000 : 4000)
+  window.setTimeout(() => dismissToast(id), tone === 'danger' || text.length > 40 ? 8000 : 4000)
 }
 
 // topDialog is the modal dialog open on top, the last in the document when dialogs open inside others.
@@ -67,7 +67,7 @@ export function Toasts() {
       {list.map(item => (
         <div key={item.id} className="toast" data-tone={item.tone}>
           <Icon name={item.tone === 'danger' ? 'circle-alert' : item.tone === 'info' ? 'info' : 'check-circle'} size="sm" />
-          <span>{item.text}</span>
+          <span>{item.plain ? t(item.text) : item.text}</span>
           <button type="button" className="icon-btn" aria-label={t('Dismiss')} onClick={() => dismissToast(item.id)}>
             <Icon name="x" size="xs" />
           </button>
@@ -79,11 +79,23 @@ export function Toasts() {
 }
 
 // copyText copies text, says so in a toast, and for a secret clears the clipboard after 30 seconds
-// where the browser lets the page read it back (it clears only what it copied).
+// where the browser lets the page read it back (it clears only what it copied). Over plain HTTP a page
+// has no clipboard of its own: the old way copies then, and what cannot be copied is said, never passed
+// over, since a token or a link may be shown only once.
 export async function copyText(text: string, done: string, secret = false) {
-  await navigator.clipboard.writeText(text)
-  toast(done)
-  if (secret) {
+  let own = false
+  try {
+    await navigator.clipboard.writeText(text)
+    own = true
+  } catch {
+    if (!copySelected(text)) {
+      toast(msg('Could not copy. Select the text and copy it.'), 'danger', true)
+      return
+    }
+  }
+  if (!secret || own) toast(done)
+  else toast(msg('Copied'), 'success', true) // nothing can clear it later
+  if (secret && own) {
     window.setTimeout(async () => {
       try {
         if ((await navigator.clipboard.readText()) === text) await navigator.clipboard.writeText('')
@@ -92,4 +104,26 @@ export async function copyText(text: string, done: string, secret = false) {
       }
     }, 30_000)
   }
+}
+
+// copySelected copies text by selecting it in a field nobody sees, inside the dialog on top, outside of
+// which nothing can be selected.
+function copySelected(text: string): boolean {
+  const from = document.activeElement
+  const field = document.createElement('textarea')
+  field.value = text
+  field.readOnly = true
+  field.setAttribute('aria-hidden', 'true')
+  Object.assign(field.style, { position: 'fixed', top: '0', left: '0', width: '1px', height: '1px', opacity: '0' })
+  ;(topDialog() ?? document.body).append(field)
+  field.select()
+  let copied = false
+  try {
+    copied = document.execCommand('copy')
+  } catch {
+    // refused: said by the caller
+  }
+  field.remove()
+  if (from instanceof HTMLElement) from.focus({ preventScroll: true })
+  return copied
 }

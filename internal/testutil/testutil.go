@@ -69,6 +69,7 @@ func (b *Bot) Send(_ context.Context, t string) error {
 type Env struct {
 	Bridge *bridge.Bridge
 	Store  *store.Store
+	Path   string // the store's file
 	AM     *AM
 	Bot    *Bot
 	// Location is the configured zone, the one the bridge formats times with; tests that check
@@ -110,12 +111,13 @@ func NewWith(t *testing.T, tweak func(*bridge.Deps)) *Env {
 		OnCallByID: map[string]config.OnCaller{},
 		Escalation: map[string]config.Policy{"critical": {Channel: "webhook"}, "warning": {Channel: "webhook"}, "info": {Channel: "webhook"}},
 	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
+	path := filepath.Join(t.TempDir(), "s.db")
+	st, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	e := &Env{Store: st, AM: &AM{}, Bot: &Bot{}, Location: loc}
+	e := &Env{Store: st, Path: path, AM: &AM{}, Bot: &Bot{}, Location: loc}
 	deps := bridge.Deps{Config: cfg, Store: st, AM: e.AM, Bot: e.Bot}
 	if tweak != nil {
 		tweak(&deps)

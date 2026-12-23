@@ -1,5 +1,5 @@
 #!/bin/sh
-# codex.sh: runs Codex (codex exec) for the alert Beacon woke us for. The same contract as
+# codex.sh: runs Codex (codex exec) for the alert Beacon called about. The same contract as
 # claude-code.sh: beacon-oncall starts it with the payload on standard input and the alert in BEACON_*
 # variables; it builds the prompt from prompt.md, points Codex at Beacon's MCP server with the agent's
 # token, and runs it non-interactively. Everything Codex prints goes to the run's log.

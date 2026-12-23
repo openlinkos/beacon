@@ -269,7 +269,7 @@ PY
     (.ack | .by == $first and .note == $a) and (.notes[-1] | .by == $first and .text == $latest)' "$work/previous-shift.json" >/dev/null
   printf 'The next shift saw the recent note in the response panel before taking over.\n'
   smoke_shift_claim "$second" "$page" "$first" "$second_note"
-  printf 'Both on-call accounts claimed the same episode through the received link.\n'
+  printf 'Both accounts claimed the same episode through the received link.\n'
   if [[ -n "$previous_alert" ]]; then
     local old_outcome old_episode request
     old_episode=$(jq -er '.episode' "$work/first-episode.json")
@@ -302,7 +302,7 @@ PY
   check=$(smoke_shift_api "$second" POST /probe-now \
     --data "$(jq -nc --arg id "$alert" --arg episode "${page##*/}" '{alert_id: $id, expected_episode: $episode, wait: 45}')" |
     jq -er '.id | select(length > 0)')
-  wait_for 'Both probes measured HTTP recovery after handover' 120 probes 1
+  wait_for 'Both probes measured HTTP recovery after the takeover' 120 probes 1
   wait_for 'The handed-off alert resolved' 150 resolved
   smoke_shift_api "$second" GET "/alerts/$alert" > "$work/latest-incident-check.json"
   jq -e --arg id "$check" --arg second "$second" '[.timeline.events[] | select(.kind == "probe_now")] | last |
@@ -355,5 +355,5 @@ PY
     jq -e --arg outcome "$saved_outcome" --arg second "$second" '.history |
       any(.outcomes[]; .id == $outcome and (.human_acknowledgement | .by == $second and .via == "console"))' >/dev/null
   printf 'The retained incident was reachable through history filters with its named acknowledgement.\n'
-  printf 'The failed-Agent drill preserved human handover and verified recovery in history (%ss).\n' "$((SECONDS - drill_start))"
+  printf 'The failed-agent drill kept the takeover and verified recovery in history (%ss).\n' "$((SECONDS - drill_start))"
 }

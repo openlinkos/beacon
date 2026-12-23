@@ -10,8 +10,9 @@ import { useEffect, useMemo, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { BeaconMark, Icon } from '../../icons'
 import { api, ApiError } from '../../lib/api'
-import { useI18n, useT } from '../../lib/i18n'
+import { useI18n } from '../../lib/i18n'
 import * as webauthn from '../../lib/webauthn'
+import { CopyLine } from './parts'
 import { emailCodeProblem, QRCode, RecoveryCodes } from './twofactor'
 
 type Step = {
@@ -27,46 +28,16 @@ type Step = {
 type Options = { publicKey: webauthn.RequestOptionsJSON }
 
 // AuthLayout is the frame of the pages people open before they are signed in (signing in, setting up,
-// joining, a new password): Beacon beside the form.
+// joining, a new password): the form on one card.
 export function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
-  const t = useT()
   return (
     <div className="auth-shell">
-      <div className="auth-split">
-        <aside className="auth-showcase">
-          <div className="auth-showcase-top">
-            <a href="/" className="auth-brand">
-              <BeaconMark />
-              <span>Beacon</span>
-            </a>
-            <a href="/" className="auth-home-link">
-              <Icon name="home" size="xs" />
-              <span>{t('Beacon home')}</span>
-            </a>
-          </div>
-          <div className="auth-showcase-body">
-            <span className="auth-pill">
-              <span className="signal-dot" aria-hidden="true" />
-              <span>{t('Operations infrastructure for people and AI agents')}</span>
-            </span>
-            <h2>Beacon</h2>
-            <p>{t('Monitoring from many locations, an SSH channel, a password vault and a full audit log.')}</p>
-            <ul className="auth-highlights">
-              <li><Icon name="globe" size="sm" /><span>{t('Multi-location probing')}</span></li>
-              <li><Icon name="terminal" size="sm" /><span>{t('5-min SSH certificates')}</span></li>
-              <li><Icon name="layers" size="sm" /><span>{t('Native MCP + OAuth 2.1')}</span></li>
-            </ul>
-          </div>
-        </aside>
-        <div className="auth-card-col">
-          <div className="auth-card">
-            <div className="auth-card-head">
-              <div className="auth-brand-inline"><BeaconMark /><span>Beacon</span></div>
-              <h1>{title}</h1>
-            </div>
-            {children}
-          </div>
+      <div className="auth-card">
+        <div className="auth-card-head">
+          <a href="/" className="auth-brand"><BeaconMark /><span>Beacon</span></a>
+          <h1>{title}</h1>
         </div>
+        {children}
       </div>
     </div>
   )
@@ -105,21 +76,21 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
 
   function problem(err: unknown): string {
     if (webauthn.cancelled(err)) return t('The browser did not use a key: it was cancelled, or it timed out.')
-    if (!(err instanceof ApiError)) return t('Signing in failed; try again.')
+    if (!(err instanceof ApiError)) return t('Signing in failed. Try again.')
     switch (err.code) {
       case 'auth.bad_credentials': return t('Wrong username or password.')
-      case 'auth.disabled': return t('This account is disabled; an owner can enable it.')
-      case 'auth.too_many_failures': return t('Too many failed sign-ins; try again in a few minutes.')
-      case 'auth.bad_code': return emailMode ? t('The code is wrong; enter the latest code Beacon sent to your email.')
-        : t('The code is wrong, or it was just used. Wait for the next code in your authenticator app, or use a recovery code.')
+      case 'auth.disabled': return t('This account is disabled. Ask an owner to enable it.')
+      case 'auth.too_many_failures': return t('Too many failed sign-ins. Try again in a few minutes.')
+      case 'auth.bad_code': return emailMode ? t('The code is wrong. Enter the latest code sent to your email.')
+        : t('The code is wrong or was just used. Wait for the next one, or use a recovery code.')
       case 'auth.code_expired': case 'two_factor.email_unavailable': case 'two_factor.email_too_soon': case 'two_factor.email_limit': case 'mail.queue_full':
-        return emailCodeProblem(err, t) ?? t('Signing in failed; try again.')
-      case 'auth.challenge_expired': return t('The sign-in has expired; sign in again with your password.')
-      case 'auth.bad_key': return t('The passkey or security key was not accepted. Try again, or sign in another way.')
-      case 'webauthn.challenge_expired': return t('The key took too long to answer; try again.')
-      case 'webauthn.unavailable': return t('Passkeys are not set up on this Beacon: an owner sets its public URL first.')
-      case 'webauthn.busy': return t('Too many passkey sign-ins are under way; try again in a few minutes.')
-      default: return t('Signing in failed; try again.')
+        return emailCodeProblem(err, t) ?? t('Signing in failed. Try again.')
+      case 'auth.challenge_expired': return t('The sign-in has expired. Sign in again.')
+      case 'auth.bad_key': return t('The passkey was not accepted. Try again, or sign in another way.')
+      case 'webauthn.challenge_expired': return t('The key took too long to answer. Try again.')
+      case 'webauthn.unavailable': return t('Passkeys need the public address, which an owner sets in System settings.')
+      case 'webauthn.busy': return t('Too many passkey sign-ins at once. Try again in a few minutes.')
+      default: return t('Signing in failed. Try again.')
     }
   }
 
@@ -219,7 +190,7 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
   if (codes) {
     body = (
       <>
-        <p>{t('Keep these recovery codes somewhere safe. Each signs you in once if you lose your authenticator; they are not shown again.')}</p>
+        <p>{t('Keep these codes somewhere safe. Each works once, and they are not shown again.')}</p>
         <RecoveryCodes codes={codes} />
         <div className="form-actions">
           <button type="button" className="button primary" onClick={() => location.assign(next)}>{t('Continue')}</button>
@@ -244,55 +215,48 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
         {step && (
           <>
             <p>{step.status === 'two_factor_setup'
-              ? t('The owner requires two-factor sign-in. Add this key to an authenticator app, then enter the code it shows.')
+              ? t('Two-factor sign-in is required. Add this key to an authenticator app and enter its code.')
               : emailMode && emailSent
-                ? t('A code is on its way to {address}. It works for 10 minutes; only the latest one does.', { address: emailSent })
+                ? t('Code sent to {address}. It works for 10 minutes.', { address: emailSent })
                 : emailMode
-                  ? t('Beacon can email a code to the address you confirmed. Ask for one, then enter it here.')
+                  ? t('Ask for a code by email, then enter it here.')
                   : withCode
                     ? t('Enter the code from your authenticator app, or one of your recovery codes.')
-                    : t('Use your passkey or security key to finish signing in.')}</p>
+                    : t('Use your passkey to finish signing in.')}</p>
             {step.status === 'two_factor_setup' && step.otpauth_uri && <QRCode text={step.otpauth_uri} secret={step.secret} />}
             {withCode && (
               <label className="field">
-                <span>{emailMode ? t('Code sent to your email') : t('Code')}</span>
+                <span>{emailMode ? t('Email code') : t('Code')}</span>
                 <input name="code" value={code} onChange={e => setCode(e.target.value)} autoComplete="one-time-code" inputMode={emailMode ? 'numeric' : 'text'} autoCapitalize="none" spellCheck={false} required maxLength={32} autoFocus />
               </label>
             )}
-            {withEmail && (
-              <button type="button" className="button" onClick={() => void sendEmailCode()} disabled={busy}>
-                <Icon name="mail" size="xs" /><span>{emailSent ? t('Send another code') : emailMode ? t('Email me a code') : t('Email me a code instead')}</span>
-              </button>
-            )}
-            {emailMode && methods.includes('totp') && (
-              <button type="button" className="button" onClick={() => { setByEmail(false); setCode('') }} disabled={busy}>
-                <Icon name="key-square" size="xs" /><span>{t('Use my authenticator app instead')}</span>
-              </button>
-            )}
-            {withKey && (
-              <button type="button" className="button" onClick={() => void withSecurityKey()} disabled={busy}>
-                <Icon name="key-round" size="xs" /><span>{t('Use a passkey or security key')}</span>
-              </button>
-            )}
-            {methods.includes('security_key') && !canUseKeys && <p className="field-help">{t('This browser cannot use passkeys or security keys.')}</p>}
+            {methods.includes('security_key') && !canUseKeys && <p className="field-help">{t('This browser cannot use passkeys.')}</p>}
             <label className="choice">
               <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
               <span>{t('Remember this device for 30 days')}</span>
             </label>
-            <p className="field-help">{t('Your password is still asked here; only this step is skipped. Do not tick it on a shared computer.')}</p>
+            <p className="field-help">{t('Do not tick it on a shared computer.')}</p>
           </>
         )}
         <div className="form-actions">
-          {step && <button type="button" className="button" onClick={() => { reset(); setError('') }}>{t('Back')}</button>}
           {(!step || withCode) && <button type="submit" className="button primary" disabled={busy}>{step ? t('Verify') : t('Sign in')}</button>}
-        </div>
-        {!step && canUseKeys && (
-          <div className="form-actions">
-            <button type="button" className="button" onClick={() => void withPasskey()} disabled={busy}>
-              <Icon name="key-round" size="xs" /><span>{t('Sign in with a passkey')}</span>
+          {step && withEmail && (
+            <button type="button" className={'button' + (withCode ? '' : ' primary')} onClick={() => void sendEmailCode()} disabled={busy}>
+              <Icon name="mail" size="xs" /><span>{emailSent ? t('Send another code') : emailMode ? t('Email a code') : t('Use an email code')}</span>
             </button>
-          </div>
-        )}
+          )}
+          {step && emailMode && methods.includes('totp') && (
+            <button type="button" className="button" onClick={() => { setByEmail(false); setCode('') }} disabled={busy}>
+              <Icon name="key-square" size="xs" /><span>{t('Use authenticator app')}</span>
+            </button>
+          )}
+          {(step ? withKey : canUseKeys) && (
+            <button type="button" className={'button' + (step && !withCode && !withEmail ? ' primary' : '')} onClick={() => void (step ? withSecurityKey() : withPasskey())} disabled={busy}>
+              <Icon name="key-round" size="xs" /><span>{t('Use a passkey')}</span>
+            </button>
+          )}
+          {step && <button type="button" className="auth-back" onClick={() => { reset(); setError('') }}>{t('Back')}</button>}
+        </div>
       </form>
     )
   }
@@ -300,13 +264,10 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
   return (
     <AuthLayout title={t('Sign in')}>
       {setupRequired && !step && !codes && (
-        <div className="notice signin-setup" role="note">
-          <Icon name="info" size="sm" />
-          <div>
-            <p>{t('Beacon has no accounts yet. The first, an owner, is made with a one-time link: on the machine Beacon runs on, run')}</p>
-            <p><code>beacon setup</code></p>
-            <p className="field-help">{t('In the reference deployment: {command}. Beacon also wrote a link to its log when it started.', { command: 'docker exec beacon beacon setup' })}</p>
-          </div>
+        <div className="signin-setup" role="note">
+          <p>{t('No accounts yet. To make the first owner, run this on Beacon’s machine:')}</p>
+          <CopyLine text="beacon setup" />
+          <p className="field-help">{t('In Docker: {command}. The link is also in Beacon’s log.', { command: 'docker exec beacon beacon setup' })}</p>
         </div>
       )}
       {error && <p className="operation-error" role="alert">{error}</p>}

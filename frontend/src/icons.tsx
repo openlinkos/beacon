@@ -29,6 +29,7 @@ const paths: Record<string, ReactNode> = {
     <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
     <circle cx="12" cy="10" r="3" />
   </>,
+  'phone': <path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384" />,
   'plug': <>
     <path d="M12 22v-5" />
     <path d="M9 8V2" />
@@ -104,6 +105,11 @@ const paths: Record<string, ReactNode> = {
     <path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" />
     <path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />
   </>,
+  'webhook': <>
+    <path d="M18 16.98h-5.99c-1.1 0-1.95.94-2.48 1.9A4 4 0 0 1 2 17c.01-.7.2-1.4.57-2" />
+    <path d="m6 17 3.13-5.78c.53-.97.1-2.18-.5-3.1a4 4 0 1 1 6.89-4.06" />
+    <path d="m12 6 3.13 5.73C15.66 12.7 16.9 13 18 13a4 4 0 0 1 0 8" />
+  </>,
   'git-commit': <>
     <circle cx="12" cy="12" r="3" />
     <line x1="3" x2="9" y1="12" y2="12" />
@@ -159,6 +165,12 @@ const paths: Record<string, ReactNode> = {
     <rect x="3" y="13.5" width="18" height="7.5" rx="2" />
     <line x1="7" x2="7.01" y1="6.75" y2="6.75" />
     <line x1="7" x2="7.01" y1="17.25" y2="17.25" />
+  </>,
+  'server-live': <>
+    <rect x="3" y="3" width="18" height="7.5" rx="2" />
+    <path d="M12 21H5a2 2 0 0 1-2-2v-3.5a2 2 0 0 1 2-2h7" />
+    <line x1="7" x2="7.01" y1="6.75" y2="6.75" />
+    <circle cx="18" cy="17.25" r="4.5" fill="var(--alive)" stroke="none" />
   </>,
   'terminal': <>
     <polyline points="4 17 10 11 4 5" />
@@ -334,6 +346,10 @@ const paths: Record<string, ReactNode> = {
   'lock': <>
     <rect x="4" y="11" width="16" height="10" rx="2" />
     <path d="M8 11V7a4 4 0 1 1 8 0v4" />
+  </>,
+  'panel-left': <>
+    <rect x="3" y="4" width="18" height="16" rx="3" />
+    <line x1="9" x2="9" y1="4" y2="20" />
   </>,
   'maximize': <>
     <polyline points="15 3 21 3 21 9" />

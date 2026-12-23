@@ -1,0 +1,168 @@
+// Notification rules: whom alerts go to, and when. The recipients (feishu.on_call) are the list, each added and
+// changed in a dialog and saved at once; under it is what sends a critical alert, and what follows while nobody has
+// acknowledged it. Both are the settings' alerting section (GET and PATCH /settings/alerting, with if_version). The
+// channels it names are with the other channels (rule-channels.ts).
+import { useState } from 'react'
+import { Icon } from '../../icons'
+import { api, useResource } from '../../lib/api'
+import { msg, useI18n } from '../../lib/i18n'
+import { useOpen } from '../../lib/panels'
+import { useCan } from '../../lib/session'
+import { Changed, DataTable, Dialog, EmptyState, Field, Mono, PageHeader, toast, useDraft, Who } from '../../ui'
+import { SettingsForm } from '../platform/settings-form'
+import type { GroupDef, Section } from '../platform/settings-form'
+import { settingsProblem } from './rule-channels'
+
+type T = (text: string, vars?: Record<string, string | number>) => string
+
+// A recipient is known to the Feishu app by their open ID, and to the Telegram and Slack channels that accept actions
+// from the chat by their user ID there.
+type Recipient = { open_id: string; name: string; telegram_id?: string; slack_id?: string }
+
+// clean is a recipient as the form saves them: every field trimmed.
+function clean(p: Recipient): Recipient {
+  return { open_id: p.open_id.trim(), name: p.name.trim(), telegram_id: (p.telegram_id ?? '').trim(), slack_id: (p.slack_id ?? '').trim() }
+}
+
+// recipientProblems checks the recipients as the API does: each has a name and at least one of an open ID (ou_…), a
+// Telegram user ID (digits) and a Slack member ID (U… or W…), none twice, and the Feishu app needs at least one with
+// an open ID.
+function recipientProblems(t: T, people: Recipient[], appSet: boolean): string[] {
+  const out: string[] = []
+  const seen = new Set<string>()
+  for (const raw of people) {
+    const p = clean(raw)
+    const ids: [string, string, RegExp, string][] = [
+      ['feishu', p.open_id, /^ou_/, msg('{id} is not a Feishu open ID (ou_…).')],
+      ['telegram', p.telegram_id ?? '', /^[1-9][0-9]{0,19}$/, msg('{id} is not a Telegram user ID (digits).')],
+      ['slack', p.slack_id ?? '', /^[UW][A-Z0-9]{2,20}$/, msg('{id} is not a Slack member ID (U… or W…).')],
+    ]
+    const any = ids.find(([, id]) => id)?.[1]
+    if (!any) out.push(t('{name} needs a Feishu open ID, a Telegram user ID or a Slack member ID.', { name: p.name || '–' }))
+    for (const [chat, id, re, wrong] of ids) {
+      if (!id) continue
+      if (!re.test(id)) out.push(t(wrong, { id }))
+      else if (seen.has(chat + ':' + id)) out.push(t('{id} is listed twice.', { id }))
+      seen.add(chat + ':' + id)
+    }
+    if (!p.name) out.push(t('{id} needs a name.', { id: any || '–' }))
+  }
+  if (appSet && !people.some(p => p.open_id.trim())) out.push(t('The Feishu app needs at least one recipient with a Feishu open ID.'))
+  return out
+}
+
+// recipients are those the section has.
+function recipients(data: Section): Recipient[] {
+  return (data.settings.feishu as { on_call?: Recipient[] | null } | undefined)?.on_call ?? []
+}
+
+export function NotificationRulesPage() {
+  const { t } = useI18n()
+  const canSave = useCan('accounts:write')
+  const section = useResource<Section>('/settings/alerting')
+  const data = section.data
+  const people = data && recipients(data)
+  const [open, toggle, close] = useOpen<number>() // the place of the one being edited; -1 for a new one
+  const add = canSave && (
+    <button type="button" className="button primary" disabled={!data} aria-expanded={open === -1} onClick={() => toggle(-1)}><Icon name="plus" size="xs" /><span>{t('Add recipient')}</span></button>
+  )
+  const id = (v?: string) => (v ? <Mono>{v}</Mono> : <span className="muted-text">–</span>)
+  // a channel an older setting names is shown while it is the one in force
+  const older: [string, string][] = [['notification_webhook', t('Webhook')], ['slack', 'Slack']]
+  const now = (data?.settings.escalation as { critical?: { channel?: string } } | null | undefined)?.critical?.channel
+  const groups: GroupDef[] = [{
+    title: t('Escalation'),
+    fields: [
+      {
+        path: 'escalation.critical.channel', label: t('Critical alerts go to'), kind: 'select',
+        options: [['app', t('Feishu app')], ['webhook', t('Feishu group bot')], ...older.filter(([v]) => v === now), ['none', t('Only the channels of the monitor')]],
+      },
+      { path: 'escalation.critical.buzz', label: t('Buzz recipients in Feishu after'), kind: 'duration', never: t('Do not send') },
+      { path: 'escalation.critical.pushover', label: t('Send to Pushover after'), kind: 'duration', never: t('Do not send') },
+      { path: 'escalation.critical.bark', label: t('Send to Bark after'), kind: 'duration', never: t('Do not send') },
+      { path: 'ack_ttl', label: t('An acknowledgement holds for'), help: t('At least 10 minutes.'), kind: 'duration' },
+    ],
+  }]
+  return (
+    <div className="page-stack">
+      <PageHeader title={t('Notification rules')} actions={add} />
+      {(!section.error || data) && (
+        <DataTable
+          label={t('Recipients')}
+          rows={people?.map((p, i) => ({ ...p, i }))}
+          loading={section.loading}
+          search={(people?.length ?? 0) > 10}
+          rowKey={p => String(p.i)}
+          columns={[
+            { key: 'name', header: t('Recipient'), primary: true, width: '28%', render: p => <Who name={p.name || '–'} /> },
+            { key: 'open_id', header: t('Feishu open ID'), render: p => id(p.open_id) },
+            { key: 'telegram_id', header: t('Telegram user ID'), render: p => id(p.telegram_id) },
+            { key: 'slack_id', header: t('Slack member ID'), render: p => id(p.slack_id) },
+          ]}
+          onRowClick={p => toggle(p.i)}
+          activeKey={open === null ? undefined : String(open)}
+          empty={<EmptyState icon="users" title={t('No recipients')} action={add} />}
+        />
+      )}
+      <SettingsForm id="alerting" from={section} groups={groups} />
+      {open !== null && data && <RecipientDialog key={open} data={data} at={open} canSave={canSave} onClose={close} onSaved={async () => { await section.reload(); close() }} />}
+    </div>
+  )
+}
+
+function RecipientDialog({ data, at, canSave, onClose, onSaved }: { data: Section; at: number; canSave: boolean; onClose: () => void; onSaved: () => Promise<void> }) {
+  const { t } = useI18n()
+  const people = recipients(data)
+  // The list may have another order once it is read again: a recipient is known by an ID they had.
+  const known = (p?: Recipient) => p && (p.open_id || p.telegram_id || p.slack_id || p.name)
+  const [id] = useState(() => known(people[at]))
+  const was = id ? people.find(p => known(p) === id) : undefined
+  const draft = useDraft<Recipient>(clean(was ?? { open_id: '', name: '' }), data.version)
+  const { value: form, set } = draft
+  const [problems, setProblems] = useState<string[]>([])
+  const [busy, setBusy] = useState(false)
+
+  async function save(list: Recipient[]) {
+    const wrong = recipientProblems(t, list, data.configured_secrets?.feishu_app ?? false)
+    setProblems(wrong)
+    if (wrong.length) return
+    setBusy(true)
+    try {
+      await draft.save((_, version) => api.patch('/settings/alerting', { if_version: version, settings: { feishu: { on_call: list.map(clean) } } }))
+      toast(t('Settings saved'))
+      await onSaved()
+    } catch (err) {
+      setProblems(settingsProblem(t, err).split('\n'))
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Dialog title={was ? was.name : t('Add recipient')} onClose={onClose}
+      footer={canSave && (
+        <>
+          {was && <button type="button" className="button danger dialog-foot-start" disabled={busy} onClick={() => void save(people.filter(p => p !== was))}><Icon name="trash" size="xs" /><span>{t('Remove')}</span></button>}
+          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="recipient-form" className="button primary" disabled={busy || !form.name.trim() || (!!was && !draft.changed)}>{was ? t('Save') : t('Add recipient')}</button>
+        </>
+      )}>
+      <form id="recipient-form" className="admin-form" onSubmit={e => { e.preventDefault(); void save(was ? people.map(p => (p === was ? form : p)) : [...people, form]) }}>
+        {draft.theirs
+          ? <Changed draft={draft} labels={{ name: t('Name'), open_id: t('Feishu open ID'), telegram_id: t('Telegram user ID'), slack_id: t('Slack member ID') }} />
+          : problems.map((p, i) => <p key={i} className="operation-error" role="alert">{p}</p>)}
+        <Field label={t('Name')} htmlFor="recipient-name">
+          <input id="recipient-name" required value={form.name} disabled={!canSave} onChange={e => set({ name: e.target.value })} />
+        </Field>
+        <Field label={t('Feishu open ID')} htmlFor="recipient-feishu">
+          <input id="recipient-feishu" className="mono-input" placeholder="ou_…" spellCheck={false} value={form.open_id} disabled={!canSave} onChange={e => set({ open_id: e.target.value })} />
+        </Field>
+        <Field label={t('Telegram user ID')} htmlFor="recipient-telegram">
+          <input id="recipient-telegram" className="mono-input" inputMode="numeric" spellCheck={false} value={form.telegram_id ?? ''} disabled={!canSave} onChange={e => set({ telegram_id: e.target.value })} />
+        </Field>
+        <Field label={t('Slack member ID')} htmlFor="recipient-slack">
+          <input id="recipient-slack" className="mono-input" spellCheck={false} value={form.slack_id ?? ''} disabled={!canSave} onChange={e => set({ slack_id: e.target.value })} />
+        </Field>
+      </form>
+    </Dialog>
+  )
+}

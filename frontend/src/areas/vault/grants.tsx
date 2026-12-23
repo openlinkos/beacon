@@ -3,9 +3,9 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
-import { api, ApiError, errorText, useResource } from '../../lib/api'
+import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
-import { Tag, toast, useConfirm } from '../../ui'
+import { Who, toast, useConfirm } from '../../ui'
 import { usePassword } from './shared'
 import type { Grant } from './shared'
 
@@ -39,7 +39,7 @@ export function GrantsPanel({ target, manage }: { target: { item_id: string } | 
         await grants.reload()
       }
     } catch (err) {
-      setProblem(err instanceof ApiError && err.code === 'bad_input' ? err.message : errorText(err))
+      setProblem(errorText(err))
     } finally {
       setBusy(false)
     }
@@ -62,17 +62,16 @@ export function GrantsPanel({ target, manage }: { target: { item_id: string } | 
   return (
     <div className="vault-grants">
       {grants.error && <p className="operation-error">{errorText(grants.error)}</p>}
-      {list.length === 0 && !grants.loading && <p className="muted-text">{t('No agent has been given this.')}</p>}
+      {list.length === 0 && !grants.loading && !manage && <p className="field-help">{t('No grants')}</p>}
       {list.length > 0 && (
-        <ul className="vault-grant-list">
+        <ul className="vault-fields vault-grant-list">
           {list.map(g => (
-            <li key={g.id} data-expired={g.expired || undefined}>
-              <Icon name="bot" size="xs" />
-              <span className="vault-grant-who"><strong>{g.agent}</strong><small>{t('of {owner}', { owner: g.owner })}</small></span>
-              <Tag name={g.mode === 'read' ? t('Read') : t('Use')} />
+            <li key={g.id}>
+              <Who name={g.agent} kind="agent"><small>{t('of {owner}', { owner: g.owner })}</small></Who>
+              <span className={'pill-status ' + (g.expired ? 'neutral' : g.mode === 'read' ? 'warning' : 'info')}>{g.mode === 'read' ? t('Read') : t('Use')}</span>
               <small className="muted-text">{g.expired ? t('Ended {when}', { when: format.date(g.until) }) : t('Until {when}', { when: format.date(g.until) })}</small>
               {manage && (
-                <button type="button" className="button btn-sm" onClick={() => revoke(g)} aria-label={t('End {agent}\'s access', { agent: g.agent })}>
+                <button type="button" className="icon-button" onClick={() => revoke(g)} title={t('End access')} aria-label={t('End {agent}\'s access', { agent: g.agent })}>
                   <Icon name="x" size="xs" />
                 </button>
               )}

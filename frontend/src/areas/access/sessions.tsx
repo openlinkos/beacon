@@ -1,92 +1,155 @@
-// Sessions: live ones and their history (a table page, exported as CSV), with the live sessions shared
-// with the person signed in above them; one session's page with its replay, its commands (a click seeks
-// the replay), who joined it and its file transfers; and the live view of a session as it happens, with
-// sharing (share.tsx) and ending it.
-import { useEffect, useRef, useState } from 'react'
+// Sessions: those open now and those that ended, as JumpServer's online and historical sessions, with the live ones
+// shared with the person signed in above them. What narrows the list stands over it and is in the address, and so are
+// its pages; its CSV export follows them. A session of one command (exec) is a line of the command records, so a list
+// of sessions leaves it out unless it is asked for. A row says who was where and for how long, and has the way to its
+// replay, or to its terminal while it is open; it opens its session's page: an open one with a terminal as it
+// happens, with sharing (share.tsx) and ending it; an ended one with its replay and its commands beside it (a click
+// plays from there), or, where nothing was filmed, its commands or its files. The page of a machine, a cluster or a
+// database shows its own (SessionTable).
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../../icons'
-import { api, apiURL, csrf, errorText, useResource } from '../../lib/api'
+import { api, apiURL, ensureOK, errorText, useResource } from '../../lib/api'
+import { bytesText } from '../../lib/bytes'
 import { useI18n } from '../../lib/i18n'
-import { fullURL, href, navigate, setQuery, useQueryParam } from '../../lib/router'
+import { still } from '../../lib/motion'
+import { fullURL, href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { useTerminalPrefs } from '../../lib/terminal-prefs'
-import { DataTable, EmptyState, ExportCSV, Field, Menu, Modal, PageHeader, Tag, Terminal, copyText, toast, useConfirm } from '../../ui'
-import type { Column, TerminalEvent } from '../../ui'
-import { CommandDrawer } from './records'
-import { ShareControls, SharedWithMe, modeText, useMayShare } from './share'
+import { viaText } from '../../lib/words'
+import {
+  Card, Choose, ClearFilters, DataTable, EmptyState, ExportCSV, Field, Mark, Menu, Modal, Moment, NoRecords, ObjectPage, PAGE, PageHeader, Pager, SkeletonRows, Tabs, Tag, TimeRange, Who,
+  copyText, setFilter, toast, useAsked, useConfirm, useFilters, usePaged, useTimeRange,
+} from '../../ui'
+import type { Column, Tab, TerminalEvent } from '../../ui'
+import { TargetFilter, useTargets, WhoFilter } from './filters'
+import { filmClock } from './film'
+import type { FilmClock } from './film'
+import { Target, sessionIcon, targetHref, targetOf, useEngines } from './marks'
+import { CommandDetail, Opens, sessionAt, TransferTable } from './records'
+import { InSession, JoinedSession, LiveState, SessionScreen, ShareControls, SharedWithMe, modeText, useMayShare } from './share'
 import { databaseText, enc, unrecordedText } from './types'
 import type { CommandRecord, Session, SessionCommand, Transcript, TransferRecord } from './types'
 
 function kindText(t: (s: string) => string, k: string): string {
   return ({
-    shell: t('Shell'), exec: t('Command'), sftp: t('SFTP'), forward: t('Port forward'), file: t('File tool'), subsystem: t('Subsystem'),
+    shell: t('Terminal'), exec: t('One command'), sftp: t('SFTP'), forward: t('Port forward'), file: t('File tool'), subsystem: t('Subsystem'), database: t('Database'),
     kube_exec: t('Exec in a pod'), kube_attach: t('Attach to a pod'), kube_port_forward: t('Port forward from a pod'),
   } as Record<string, string>)[k] ?? k
 }
 
-// the kinds of session the list narrows to, as GET /sessions?kind= takes them
-const sessionKinds = ['shell', 'exec', 'sftp', 'forward', 'file', 'kube_exec', 'kube_attach', 'kube_port_forward']
+// whatText says what a session is: its kind, on a database its engine, on a network device its protocol.
+function whatText(t: (s: string) => string, s: Session): string {
+  const engine = s.database && databaseText(s.database.kind)
+  return [s.kind === 'database' && engine ? engine : kindText(t, s.kind), s.kind !== 'database' && engine, s.protocol === 'telnet' && 'Telnet'].filter(Boolean).join(' · ')
+}
 
-export function SessionsPage() {
+// the kinds of session the list narrows to, as GET /sessions?kind= takes them
+const sessionKinds = ['shell', 'exec', 'sftp', 'forward', 'file', 'database', 'kube_exec', 'kube_attach', 'kube_port_forward']
+
+// hasScreen reports whether there is a terminal to watch in an open session, hasFilm whether an ended one has a replay.
+const hasScreen = (s: Session) => s.live && (!!s.pty || ['shell', 'exec', 'kube_exec', 'kube_attach'].includes(s.kind))
+const hasFilm = (s: Session) => !s.live && s.recording_state !== 'metadata_only' && s.recording_available !== false
+
+// useMayEnd reports whether the reader may end a session: a person who may change machines, or whose own it is.
+function useMayEnd(): (s: Session) => boolean {
+  const me = useMe()
+  const writer = useCan('machines:write')
+  return s => s.live && me.kind === 'person' && (writer || s.principal === 'user:' + me.username)
+}
+
+type State = 'live' | 'ended' | '' // '': both, on the page of a machine
+
+// useSessionQuery is what the list asks for. One command is a record of its own (Command records), so it is here only
+// when that kind is asked for, or while it runs. What is open now is open whenever it began.
+function useSessionQuery(state: State, machine?: string) {
+  const asked = useAsked('person', 'actor', 'machine', 'kind')
+  const time = useTimeRange()
+  return { state, ...asked, ...(machine && { machine }), ...(state !== 'live' && time), exclude: state === 'live' || asked.kind ? '' : 'exec' }
+}
+
+// useSessionTab is the tab shown: the one asked for (?state=), else the open sessions if there are any as the page
+// opens, else those that ended; '' until it is known. open is how many are open.
+function useSessionTab(): { state: State; open?: number } {
+  const asked = useQueryParam('state')
+  const live = useResource<{ sessions: Session[]; total?: number }>('/sessions', { interval: 5_000, query: { state: 'live', limit: 1, offset: 0 } })
+  const [first, setFirst] = useState<State>('')
+  const known = live.data ? (live.data.sessions.length > 0 ? 'live' : 'ended') : live.error ? 'ended' : ''
+  useEffect(() => { if (known) setFirst(was => was || known) }, [known])
+  return { state: asked === 'live' || asked === 'ended' ? asked : first || known, open: live.data?.total }
+}
+
+// SessionsPage is the list, or the page of the session chosen: selected, or, with view, joined through a share.
+export function SessionsPage({ selected, view, share }: { selected?: string; view?: 'live' | 'join'; share?: string }) {
+  const { t } = useI18n()
+  const { state, open } = useSessionTab()
+  const [changes, setChanges] = useState(0) // sessions ended on a session's page, which the list then leaves out
+  const close = () => navigate(href('/sessions'))
+  return (
+    <div className="page-stack">
+      <PageHeader title={t('Sessions')} actions={<ExportCSV path="/sessions" query={useSessionQuery(state)} />} />
+      <SharedWithMe onJoin={(id, sh) => navigate(href('/sessions/' + enc(id) + '/join/' + enc(sh)))} />
+      <Tabs label={t('Sessions')} value={state} onChange={x => setFilter({ state: x })}
+        items={[{ key: 'live', label: t('Online'), count: open }, { key: 'ended', label: t('History') }]} />
+      {state ? <SessionTable key={state} state={state} changes={changes} /> : <SkeletonRows />}
+      {selected && (view === 'join' ? <JoinedSession key={share} id={selected} share={share ?? ''} onClose={close} />
+        : <SessionPage key={selected} id={selected} onEnded={() => setChanges(n => n + 1)} onClose={close} />)}
+    </div>
+  )
+}
+
+// SessionTable is a list of sessions: those open or those that ended everywhere, or one machine's (of) on its page,
+// whose path is from.
+export function SessionTable({ machine: of, from = '', state = '', changes = 0 }: { machine?: string; from?: string; state?: State; changes?: number }) {
   const { t, format } = useI18n()
-  const state = useQueryParam('state')
-  const machine = useQueryParam('machine')
-  const actor = useQueryParam('actor')
-  const kind = useQueryParam('kind')
-  const [extra, setExtra] = useState<Session[]>([])
-  const [more, setMore] = useState('')
-  const sessions = useResource<{ sessions: Session[]; next: string }>('/sessions', { interval: state === 'live' ? 5_000 : 30_000, query: { state, machine, actor, kind, limit: 100 } })
-  useEffect(() => { setExtra([]); setMore('') }, [state, machine, actor, kind])
-  const rows = sessions.data ? [...sessions.data.sessions, ...extra] : undefined
-  const next = more || sessions.data?.next || ''
-  async function loadMore() {
-    const page = await api.get<{ sessions: Session[]; next: string }>('/sessions', { query: { state, machine, actor, kind, limit: 100, before: next } })
-    setExtra(x => [...x, ...page.sessions])
-    setMore(page.next || 'end')
-  }
+  const query = useSessionQuery(state, of)
+  const [ending, setEnding] = useState<string | null>(null)
+  const mayEnd = useMayEnd()
+  const list = usePaged<{ sessions: Session[] }>('/sessions', query, state === 'live' ? 5_000 : 15_000)
+  const { reload } = list
+  useEffect(() => { if (changes) void reload() }, [changes, reload])
+  const rows = list.data?.sessions
+  const engines = useEngines(rows)
+  const { targets } = useTargets()
+  const { count, clear } = useFilters(['person', 'actor', 'kind', ...(of ? [] : ['machine']), ...(state === 'live' ? [] : ['range', 'from', 'to'])])
   const columns: Column<Session>[] = [
-    { key: 'started', header: t('Started'), width: '160px', value: s => s.started, render: s => <time dateTime={s.started} title={format.dateTime(s.started)}>{format.relative(s.started)}</time> },
-    { key: 'agent', header: t('Who'), primary: true, render: s => <span className="subject"><Icon name={s.agent.includes(' / ') ? 'bot' : 'user'} size="xs" />{s.agent}</span> },
-    { key: 'machine', header: t('Machine'), render: s => <span><strong>{s.machine}</strong>{s.account && <small className="muted-text"> {s.account}</small>}</span>, value: s => s.machine + ' ' + (s.account ?? '') },
+    { key: 'agent', header: t('Done by'), primary: true, render: s => <Who name={s.agent} /> },
+    ...(of ? [] : [{ key: 'machine', header: t('Machine'), keep: true, render: s => <Target machine={s.machine} engines={engines} /> } as Column<Session>]),
+    { key: 'account', header: t('Account'), value: s => s.account },
     {
-      key: 'kind', header: t('What'), value: s => s.kind + ' ' + (s.command ?? ''),
-      render: s => <span className="session-what"><Tag name={kindText(t, s.kind)} />{s.protocol === 'telnet' && <Tag name="Telnet" />}{s.database && <Tag name={databaseText(s.database.kind)} />}{s.command && <code className="mono-text">{s.command}</code>}</span>,
+      key: 'kind', header: t('Kind'), render: s => <span className="record-text">
+        <span className="nowrap">{whatText(t, s)}</span>
+        {(s.command || s.pod) && <code className="cell-clip" title={s.command || s.pod}>{s.command || s.pod}</code>}
+        {s.stopped === 'terminated' && <small className="muted-text" title={s.stop_reason}>{t('Ended by {who}', { who: s.stopped_by ?? '' })}</small>}
+        {s.stopped === 'interrupted' && <small className="muted-text">{t('Interrupted')}</small>}
+      </span>,
     },
+    { key: 'address', header: t('Source address'), phone: false, render: s => s.address && <span className="mono-text nowrap">{s.address}</span> },
+    { key: 'commands', header: t('Commands'), align: 'end', phone: false, render: s => s.commands ? format.number(s.commands) : '' },
+    { key: 'started', header: t('Started'), render: s => <Moment at={s.started} /> },
+    { key: 'duration', header: t('Duration'), align: 'end', render: s => <span className="nowrap">{format.duration((s.ended ? Date.parse(s.ended) : Date.now()) - Date.parse(s.started))}</span> },
     {
-      key: 'duration', header: t('Duration'), width: '110px', phone: false, value: s => (s.ended ? Date.parse(s.ended) - Date.parse(s.started) : Infinity),
-      render: s => s.live ? <span className="pill-status success"><span className="dot connected" />{t('Live')}</span> : s.ended ? format.duration(Date.parse(s.ended) - Date.parse(s.started)) : '–',
-    },
-    {
-      key: 'flags', header: '', width: '120px', sortable: false, searchable: false, phone: false,
-      render: s => <span className="tag-list">
-        {s.stopped === 'terminated' && <span className="pill-status danger" title={s.stop_reason}>{t('Ended by {who}', { who: s.stopped_by ?? '' })}</span>}
-        {s.exit !== undefined && s.exit !== 0 && <span className="pill-status neutral">{t('Exit {code}', { code: s.exit })}</span>}
+      key: 'replay', header: state === 'live' ? '' : t('Replay'), align: 'end', keep: true, render: s => <span className="session-actions">
+        {mayEnd(s) && <button type="button" className="button btn-sm danger" onClick={() => setEnding(s.id)}><Icon name="x" size="xs" /><span>{t('End')}</span></button>}
+        {hasScreen(s) && <Opens to={sessionAt(from, s.id)} className="button btn-sm stays"><Icon name="eye" size="xs" /><span>{t('Watch')}</span></Opens>}
+        {hasFilm(s) && <Opens to={sessionAt(from, s.id) + '?tab=replay'} className="button btn-sm stays"><Icon name="play" size="xs" /><span>{t('Replay')}</span></Opens>}
       </span>,
     },
   ]
-  const chip = (key: string, value: string, text: string, cur: string) => (
-    <button type="button" className={'filter-chip' + (cur === value ? ' active' : '')} aria-pressed={cur === value} onClick={() => setQuery({ [key]: cur === value ? null : value })}>{text}</button>
-  )
   return (
-    <div className="page-stack">
-      <PageHeader title={t('Sessions')} subtitle={t('Every shell, command, transfer and tool call on machines, recorded. Live ones can be watched and ended.')}
-        actions={<ExportCSV path="/sessions" query={{ state, machine, actor, kind }} />} />
-      <SharedWithMe />
-      <DataTable label={t('Sessions')} rows={rows} loading={sessions.loading} error={sessions.error && errorText(sessions.error)} columns={columns}
-        rowKey={s => s.id} pageSize={0} searchPlaceholder={t('Search the sessions shown')}
+    <>
+      <DataTable label={t('Sessions')} rows={rows} loading={list.loading} error={list.error && errorText(list.error)} columns={columns.map(c => ({ ...c, sortable: false }))}
+        rowKey={s => s.id} pageSize={0} search={false} filterRow={count}
         filters={<>
-          {chip('state', 'live', t('Live'), state)}
-          {chip('state', 'ended', t('Ended'), state)}
-          <select className="filter-input" value={kind} aria-label={t('Filter by {what}', { what: t('What') })} onChange={e => setQuery({ kind: e.target.value || null })}>
-            <option value="">{t('Every kind')}</option>
-            {sessionKinds.map(k => <option key={k} value={k}>{kindText(t, k)}</option>)}
-          </select>
-          <input className="filter-input" type="search" value={machine} placeholder={t('Machine')} aria-label={t('Filter by machine')} onChange={e => setQuery({ machine: e.target.value })} />
-          <input className="filter-input" type="search" value={actor} placeholder={t('Who')} aria-label={t('Filter by who')} onChange={e => setQuery({ actor: e.target.value })} />
+          {state !== 'live' && <TimeRange />}
+          <WhoFilter />
+          {!of && <TargetFilter targets={targets} />}
+          {!of?.startsWith('database:') && <Choose label={t('Kind')} value={query.kind} choices={[{ options: sessionKinds.map(k => [k, kindText(t, k)]) }]} onChange={v => setFilter({ kind: v })} />}
+          <ClearFilters count={count} onClear={clear} />
         </>}
-        onRowClick={s => navigate(href('/sessions/' + enc(s.id) + (s.live ? '/live' : '')))}
-        empty={<EmptyState icon="terminal" title={state === 'live' ? t('No session is open now') : t('No sessions')}>{t('Sessions appear here as people and agents work on machines.')}</EmptyState>} />
-      {next && next !== 'end' && <button type="button" className="button load-more" onClick={() => void loadMore()}>{t('Load more')}</button>}
-    </div>
+        onRowClick={s => navigate(sessionAt(from, s.id))}
+        footer={(list.total > PAGE || list.page > 1) && <Pager page={list.page} total={list.total} />}
+        empty={<NoRecords icon="terminal" what={state === 'live' ? t('No session is open now') : t('No sessions in this time')} narrowed={count > 0} onClear={clear} />} />
+      <EndSession id={ending} onClose={() => setEnding(null)} onDone={() => { setEnding(null); void reload() }} />
+    </>
   )
 }
 
@@ -94,7 +157,7 @@ type Player = {
   dispose?: () => void; seek?: (t: number) => Promise<void> | void; play?: () => void; getCurrentTime?: () => number | Promise<number>
   addEventListener?: (e: string, f: () => void) => void
 }
-type PlayerLib = { create: (src: string, el: HTMLElement, options: object) => Player }
+type PlayerLib = { create: (src: { data: string }, el: HTMLElement, options: object) => Player }
 let playerLib: Promise<PlayerLib> | undefined
 
 function loadPlayer(): Promise<PlayerLib> {
@@ -117,24 +180,26 @@ function loadPlayer(): Promise<PlayerLib> {
 }
 
 const speeds = [0.5, 1, 2, 4, 8]
+const idle = 2 // seconds the player shows of a stretch in which nothing happens
+const lead = 0.3 // seconds before a command at which it plays, to see it come
 
-// Replay plays a recording at the speed chosen; seek moves it to a second. A new speed starts the player
-// again where it was, playing.
-function Replay({ src, onPlayer }: { src: string; onPlayer: (p: Player | null) => void }) {
+// Replay plays a recording at the speed chosen, from the second of the session it is given; without one it waits to be
+// started. A new speed starts the player again where it was, playing.
+function Replay({ cast, clock, from, onPlayer }: { cast: string; clock: FilmClock; from: number | null; onPlayer: (p: Player | null) => void }) {
   const { t } = useI18n()
   const el = useRef<HTMLDivElement>(null)
   const [failed, setFailed] = useState(false)
   const [speed, setSpeed] = useState(1)
   const current = useRef<Player | null>(null)
-  const resume = useRef(0) // seconds into the recording where a new speed goes on
+  const start = useRef(from)
   useEffect(() => {
     let gone = false
     let player: Player | undefined
     const box = el.current
     loadPlayer().then(lib => {
       if (gone || !box) return
-      const from = resume.current ? { startAt: resume.current, autoPlay: true } : {}
-      player = lib.create(src, box, { fit: 'width', preload: true, idleTimeLimit: 2, controls: true, poster: 'npt:0:1', speed, ...from })
+      const begin = start.current === null ? {} : { startAt: start.current, autoPlay: true }
+      player = lib.create({ data: cast }, box, { fit: 'both', preload: true, idleTimeLimit: idle, controls: true, poster: 'npt:0:1', speed, ...begin })
       player.addEventListener?.('error', () => { if (!gone) setFailed(true) })
       current.current = player
       onPlayer(player)
@@ -146,40 +211,37 @@ function Replay({ src, onPlayer }: { src: string; onPlayer: (p: Player | null) =
       player?.dispose?.()
       box?.replaceChildren()
     }
-  }, [src, speed])
+  }, [cast, speed, onPlayer])
   async function changeSpeed(next: number) {
-    resume.current = Number(await current.current?.getCurrentTime?.()) || 0
+    start.current = clock.toStart(clock.toSession(Number(await current.current?.getCurrentTime?.()) || 0))
     setSpeed(next)
   }
   return (
     <div className="replay-theatre">
       <div className="replay" ref={el} />
       <div className="replay-bar">
-        <label>
-          <span>{t('Speed')}</span>
-          <select value={speed} onChange={e => void changeSpeed(Number(e.target.value))}>
-            {speeds.map(s => <option key={s} value={s}>{s}×</option>)}
-          </select>
-        </label>
+        <div role="group" aria-label={t('Speed')}>
+          {speeds.map(x => <button key={x} type="button" aria-pressed={x === speed} onClick={() => void changeSpeed(x)}>{x}×</button>)}
+        </div>
       </div>
       {failed && <p className="operation-error" role="alert">{t('The recording could not be played.')}</p>}
     </div>
   )
 }
 
-function Terminate({ id, onDone }: { id: string; onDone: () => void }) {
+// EndSession asks why before it ends the session id.
+function EndSession({ id, onClose, onDone }: { id: string | null; onClose: () => void; onDone: () => void }) {
   const { t } = useI18n()
-  const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  useEffect(() => { setReason(''); setError('') }, [id])
   async function run() {
     setBusy(true)
     setError('')
     try {
-      await api.post('/sessions/' + enc(id) + '/terminate', { reason })
+      await api.post('/sessions/' + enc(id ?? '') + '/terminate', { reason })
       toast(t('Session ended'))
-      setOpen(false)
       onDone()
     } catch (err) {
       setError(errorText(err))
@@ -188,30 +250,31 @@ function Terminate({ id, onDone }: { id: string; onDone: () => void }) {
     }
   }
   return (
-    <>
-      <button type="button" className="button danger" onClick={() => setOpen(true)}><Icon name="x" size="xs" /><span>{t('End session')}</span></button>
-      <Modal open={open} title={t('End this session now?')} onClose={() => setOpen(false)}
-        footer={<>
-          <button type="button" className="button" onClick={() => setOpen(false)} disabled={busy}>{t('Cancel')}</button>
-          <button type="button" className="button danger" onClick={() => void run()} disabled={busy || !reason.trim()}>{t('End session')}</button>
-        </>}>
-        <p>{t('What runs on the machine is closed at once. The session\'s record, the audit log and the chat say who ended it and why.')}</p>
+    <Modal open={id !== null} title={t('End this session now?')} onClose={onClose}
+      footer={<>
+        <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+        <button type="submit" form="end-session" className="button danger" disabled={busy || !reason.trim()}>{t('End session')}</button>
+      </>}>
+      <form id="end-session" className="ws-form" data-free onSubmit={e => { e.preventDefault(); void run() }}>
+        <p>{t('What runs on the machine stops at once.')}</p>
         <Field label={t('Reason')} htmlFor="end-reason"><input id="end-reason" value={reason} autoFocus maxLength={300} onChange={e => setReason(e.target.value)} /></Field>
         {error && <p className="operation-error" role="alert">{error}</p>}
-      </Modal>
-    </>
+      </form>
+    </Modal>
   )
 }
 
-// Share gives an owner a signed link to the session and its recording for someone without an account,
-// and revokes every link given before.
-function Share({ id }: { id: string }) {
+// useShareLinks gives an owner a signed link to the session and its recording for someone without an account,
+// shown on its page once made, and revokes every link given before.
+function useShareLinks(id: string) {
   const { t, format } = useI18n()
   const me = useMe()
   const owner = useCan('accounts:write')
   const [link, setLink] = useState<{ url: string; expires_at: string } | null>(null)
-  const [confirm, confirmDialog] = useConfirm()
-  if (!owner || me.kind !== 'person' || !me.features.share_links) return null
+  const [confirm, dialog] = useConfirm()
+  const at = useRef<HTMLElement>(null)
+  useEffect(() => { void at.current?.scrollIntoView({ block: 'nearest' }) }, [link])
+  if (!owner || me.kind !== 'person' || !me.features.share_links) return { menu: null, shown: null, dialog: null }
   const path = '/share-links/session/' + enc(id)
   async function create() {
     try {
@@ -224,7 +287,7 @@ function Share({ id }: { id: string }) {
     confirm({
       title: t('Revoke the share links?'),
       consequence: t('Earlier share links to this session and its recording will stop working, including links in chat.'),
-      confirmLabel: t('Revoke all share links'),
+      confirmLabel: t('Revoke all links'),
       run: async () => {
         await api.post(path + '/revoke')
         setLink(null)
@@ -232,178 +295,229 @@ function Share({ id }: { id: string }) {
       },
     })
   }
-  return (
-    <>
-      <Menu label={t('Share this session')} items={[
-        { label: t('Create share link'), onSelect: () => void create() },
-        { label: t('Revoke all share links'), danger: true, onSelect: revoke },
-      ]} />
-      <Modal open={link !== null} title={t('Share link ready')} onClose={() => setLink(null)}
-        footer={<button type="button" className="button primary" onClick={() => void copyText(fullURL(link!.url), t('Link copied.'))}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>}>
-        <p>{t('Anyone with a share link can view this session and download its recording until the link expires or is revoked.')}</p>
-        <input className="mono-input" readOnly value={link ? fullURL(link.url) : ''} onFocus={e => e.currentTarget.select()} aria-label={t('Share link ready')} />
-        {link && <p className="muted-text">{t('Until {when}', { when: format.dateTime(link.expires_at) })}</p>}
-      </Modal>
-      {confirmDialog}
-    </>
+  const menu = (
+    <Menu label={t('Share this session')} items={[
+      { label: t('Create share link'), onSelect: () => void create() },
+      { label: t('Revoke all links'), danger: true, onSelect: revoke },
+    ]} />
   )
+  const shown = link && (
+    <section className="card" ref={at}>
+      <header><h2>{t('Share link ready')}</h2><small className="muted-text">{t('Until {when}', { when: format.dateTime(link.expires_at) })}</small></header>
+      <div className="row-editor-row">
+        <input className="mono-input" readOnly value={fullURL(link.url)} onFocus={e => e.currentTarget.select()} aria-label={t('Share link ready')} />
+        <button type="button" className="button" onClick={() => void copyText(fullURL(link.url), t('Link copied.'))}><Icon name="copy" size="xs" /><span>{t('Copy link')}</span></button>
+      </div>
+      <p className="muted-text">{t('Anyone with the link can view this session and download its recording.')}</p>
+    </section>
+  )
+  return { menu, shown, dialog }
 }
 
-export function SessionPage({ id }: { id: string }) {
+// momentText is a moment of a recording, as a player shows it: 0:07, 12:30, 1:02:03.
+function momentText(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds))
+  const two = (n: number) => String(n).padStart(2, '0')
+  return s >= 3600 ? Math.floor(s / 3600) + ':' + two(Math.floor(s / 60) % 60) + ':' + two(s % 60) : Math.floor(s / 60) + ':' + two(s % 60)
+}
+
+// SessionPage is one session, over the list or the page it was opened from (back: its name, where that is not a page of
+// the menu). While it is open and has a terminal it is that terminal as it happens, and stays so when it ends, until its
+// replay is asked for.
+export function SessionPage({ id, back, onEnded, onClose }: { id: string; back?: string; onEnded?: () => void; onClose: () => void }) {
   const { t, format } = useI18n()
-  const writer = useCan('machines:write')
-  const session = useResource<Transcript & { live: boolean }>('/sessions/' + enc(id), { interval: 15_000 })
-  const commands = useResource<{ commands: SessionCommand[] }>('/sessions/' + enc(id) + '/commands')
-  const transfers = useResource<{ transfers: TransferRecord[] }>('/sessions/' + enc(id) + '/transfers')
-  const player = useRef<Player | null>(null)
-  const [find, setFind] = useState('')
-  const [opened, setOpened] = useState<SessionCommand | null>(null) // the command whose output is open
+  const path = '/sessions/' + enc(id)
+  const session = useResource<Transcript>(path, { interval: 10_000 })
+  const commands = useResource<{ commands: SessionCommand[] }>(path + '/commands')
+  const transfers = useResource<{ transfers: TransferRecord[] }>(path + '/transfers')
+  const [watching, setWatching] = useState<boolean>() // undefined until the session is read
+  const [event, setEvent] = useState<TerminalEvent>({ status: 'connecting' })
+  const [ending, setEnding] = useState(false)
+  const links = useShareLinks(id)
+  const mayEnd = useMayEnd()
   const s = session.data
-  if (session.error) return <div className="page-stack"><PageHeader title={t('Session')} /><EmptyState icon="search" title={t('There is no session {id} you may see.', { id })}>{errorText(session.error)}</EmptyState></div>
-  if (!s) return <div className="page-stack"><PageHeader title={t('Session')} /><p className="muted-text">{t('Loading…')}</p></div>
-  const seek = (offset: number) => {
-    void player.current?.seek?.(Math.max(0, offset - 0.5))
-    player.current?.play?.()
-  }
-  const replayable = !s.live && s.recording_state !== 'metadata_only' && s.recording_available !== false
-  // MongoDB's and Redis's sessions hold commands, not SQL statements
-  const sqlEngine = s.database?.kind !== 'mongodb' && s.database?.kind !== 'redis'
+  const sharer = useMayShare(s ?? undefined)
+  useEffect(() => { if (s && watching === undefined) setWatching(hasScreen(s)) }, [s, watching])
+  if (session.error && !s) return <ObjectPage title={t('Session')} back={back} onClose={onClose}><EmptyState icon="search" title={t('No session {id}', { id })}>{session.error.status === 404 ? undefined : errorText(session.error)}</EmptyState></ObjectPage>
+  // the tabs come together, with what they hold
+  if (!s || watching === undefined || commands.loading || transfers.loading) return <ObjectPage title={t('Session')} back={back} onClose={onClose}><p className="muted-text">{t('Loading…')}</p></ObjectPage>
+
+  const over = watching && (event.status === 'closed' || !s.live)
+  const replay = () => { setWatching(false); setQuery({ tab: 'replay' }); void session.reload(); void commands.reload(); void transfers.reload() }
+  const replayable = !watching && hasFilm(s)
   const all = commands.data?.commands ?? []
-  const needle = find.trim().toLowerCase()
-  const shown = needle ? all.filter(c => c.command.toLowerCase().includes(needle)) : all
-  // output is the button that opens a command's output, as Command records does, for one with a record
-  const output = (c: SessionCommand) => c.record !== undefined && (
-    <button type="button" className="button btn-sm icon-only command-output" onClick={() => setOpened(c)}
-      aria-label={t('Output of {command}', { command: c.command })} title={t('Output')}><Icon name="scroll-text" size="xs" /></button>
-  )
-  // the command as its record has it, for the drawer Command records opens
+  // a session of one command, which its head already names: what it printed comes first
+  const single = s.kind === 'exec' || s.kind === 'kube_exec' && !s.pty ? all[0] ?? { command: s.command ?? '', offset: 0, started: s.started, ms: 0 } : undefined
+  const files = transfers.data?.transfers ?? []
+  const joined = s.participants ?? []
+  // MongoDB's and Redis's sessions hold commands, not SQL statements
+  const sqlEngine = !!s.database && s.database.kind !== 'mongodb' && s.database.kind !== 'redis'
+  const commandsText = sqlEngine ? t('SQL statements') : t('Commands')
+  // a command as its record has it
   const record = (c: SessionCommand): CommandRecord => ({
     seq: c.record ?? 0, time: c.started, session: id, offset: c.offset, actor: c.by ?? s.agent, via: s.via,
-    kind: c.kind ?? s.kind, machine: s.machine, account: s.account, command: c.command, exit: c.exit,
+    kind: c.kind ?? s.kind, machine: s.machine, account: s.account, command: c.command, within: c.within, exit: c.exit,
     duration_ms: c.exit !== undefined ? c.ms : undefined, database: c.database, database_user: c.database_user, prepared: c.prepared,
   })
+  const { kind, name } = targetOf(s.machine)
+  const tabs: Tab[] = [
+    {
+      key: 'live', label: t('Live'), hidden: !watching, render: () => <>
+        <InSession people={event.participants} />
+        {event.status === 'error' && <div className="terminal-banner" role="alert"><Icon name="circle-alert" size="xs" /><span>{event.error?.text}</span></div>}
+        {over && <div className="terminal-banner info" role="status"><Icon name="info" size="xs" /><span>{t('Session ended')}</span><button type="button" className="button btn-sm" onClick={replay}>{t('Replay')}</button></div>}
+        <SessionScreen machine={name} watch={id} label={t('Live view of session {id}', { id })} failedText={t('The session is not open, or you may not watch it.')} onEvent={setEvent} />
+      </>,
+    },
+    { key: 'output', label: t('Output'), hidden: watching || !single, render: () => single?.record !== undefined ? <CommandDetail c={{ ...record(single), duration_ms: undefined }} /> : <div className="tl-detail"><div className="printout"><pre>{s.stdout || s.stderr || t('No output kept')}</pre></div></div> },
+    { key: 'replay', label: t('Replay'), hidden: !replayable, render: () => <ReplayWithCommands id={id} label={commandsText} commands={single ? [] : all} record={record} /> },
+    { key: 'commands', label: commandsText, count: all.length, hidden: !!single || replayable || all.length === 0, render: () => <SessionCommands label={commandsText} commands={all} record={record} /> },
+    { key: 'files', label: t('File transfers'), count: files.length, hidden: files.length === 0, render: () => <TransferTable rows={files} /> },
+    {
+      key: 'joined', label: t('Joined through a share'), count: joined.length, hidden: joined.length === 0, render: () => <Card>
+        <ul className="session-people">
+          {joined.map((p, i) => <li key={i}><Who name={p.name} /><Tag name={modeText(t, p.mode)} /><time className="muted-text">{format.dateTime(p.joined)}{p.left ? ' – ' + format.time(p.left) : ''}</time></li>)}
+        </ul>
+      </Card>,
+    },
+    {
+      key: 'basic', label: t('Basic'), render: () => <Card>
+        <dl className="facts">
+          <div><dt>{{ machine: t('Machine'), cluster: t('Cluster'), database: t('Database') }[kind]}</dt><dd><Link href={targetHref(s.machine)}>{name}</Link></dd></div>
+          {s.account && <div><dt>{t('Account')}</dt><dd>{s.account}</dd></div>}
+          {s.namespace && <div><dt>{t('Namespace')}</dt><dd>{s.namespace}</dd></div>}
+          {s.pod && <div><dt>Pod</dt><dd>{s.pod}</dd></div>}
+          {s.container && <div><dt>{t('Container')}</dt><dd>{s.container}</dd></div>}
+          <div><dt>{t('Through')}</dt><dd>{viaText(t, s.via)}</dd></div>
+          {s.gateway && <div><dt>{t('Gateway')}</dt><dd><Link href={href('/machines/' + enc(s.gateway))}>{s.gateway}</Link></dd></div>}
+          {s.signed_in_as && <div><dt>{t('Device user')}</dt><dd className="fact-mono">{s.signed_in_as}</dd></div>}
+          <div><dt>{t('Started')}</dt><dd>{format.dateTime(s.started)}</dd></div>
+          {s.ended && <div><dt>{t('Ended')}</dt><dd>{format.dateTime(s.ended)}</dd></div>}
+          {s.exit !== undefined && <div><dt>{t('Exit status')}</dt><dd>{s.exit}</dd></div>}
+          {s.stopped && <div><dt>{t('Stopped')}</dt><dd>{s.stopped === 'terminated' ? t('Ended by {who}: {reason}', { who: s.stopped_by ?? '', reason: s.stop_reason ?? '' }) : s.stopped === 'interrupted' ? t('Interrupted') : s.stopped === 'unread' ? t('Could not be read further') : s.stopped}</dd></div>}
+          <div><dt>{t('Traffic')}</dt><dd>{bytesText(s.bytes_in)} ↑ {bytesText(s.bytes_out)} ↓</dd></div>
+          {!s.live && !replayable && <div><dt>{t('Recording')}</dt><dd>{s.recording_state === 'metadata_only' ? t('Metadata only') : t('No replay for this session')}</dd></div>}
+          {s.job && <div><dt>{t('Execution history')}</dt><dd><Link href={href('/jobs/' + enc(s.job))}>{s.job}</Link></dd></div>}
+          {s.database?.name && s.kind !== 'database' && <div><dt>{databaseText(s.database.kind)}</dt><dd>{t('{database} as {user}', { database: s.database.name, user: s.database.user ?? '' })}</dd></div>}
+          {s.database?.unrecorded && <div className="fact-wide"><dt>{commandsText}</dt><dd>{s.database.unrecorded === 'write_failed' ? t('Some could not be saved') : t('No more recorded: {why}', { why: unrecordedText(t, s.database.unrecorded) })}</dd></div>}
+        </dl>
+      </Card>,
+    },
+  ]
   return (
-    <div className="page-stack">
-      <PageHeader title={s.machine + (s.account ? ' · ' + s.account : '')} subtitle={s.agent + ' · ' + kindText(t, s.kind) + (s.command ? ': ' + s.command : '')}
-        badge={s.live ? <span className="pill-status success">{t('Live')}</span> : undefined}
-        actions={<>
-          {s.live && <a className="button" href={href('/sessions/' + enc(id) + '/live')}><Icon name="eye" size="xs" /><span>{t('Watch live')}</span></a>}
-          {s.live && writer && <Terminate id={id} onDone={() => void session.reload()} />}
-          {replayable && <a className="button" href={apiURL('/sessions/' + enc(id) + '/recording')} download={id + '.cast'}><Icon name="download" size="xs" /><span>{t('Recording')}</span></a>}
-          <Share id={id} />
-        </>} />
-      <dl className="facts facts-3">
-        <div><dt>{t('Started')}</dt><dd>{format.dateTime(s.started)}</dd></div>
-        <div><dt>{t('Ended')}</dt><dd>{s.ended ? format.dateTime(s.ended) : '–'}</dd></div>
-        <div><dt>{t('Exit status')}</dt><dd>{s.exit ?? '–'}</dd></div>
-        <div><dt>{t('Through')}</dt><dd>{s.via}</dd></div>
-        {s.protocol === 'telnet' && <div><dt>{t('Protocol')}</dt><dd>Telnet</dd></div>}
-        {s.signed_in_as && <div><dt>{t('Signed in by Beacon as')}</dt><dd className="fact-mono">{s.signed_in_as}</dd></div>}
-        {s.gateway && <div><dt>{t('Gateway')}</dt><dd><a href={href('/machines/' + enc(s.gateway))}>{s.gateway}</a></dd></div>}
-        <div><dt>{t('Bytes in and out')}</dt><dd>{s.bytes_in} / {s.bytes_out}</dd></div>
-        {s.stopped && <div><dt>{t('Stopped')}</dt><dd>{s.stopped === 'terminated' ? t('Ended by {who}: {reason}', { who: s.stopped_by ?? '', reason: s.stop_reason ?? '' }) : s.stopped}</dd></div>}
-        {s.job && <div><dt>{t('Job')}</dt><dd><a href={href('/jobs/' + enc(s.job))}>{s.job}</a></dd></div>}
-        {s.database && (
-          <div><dt>{t('Database')}</dt><dd>{databaseText(s.database.kind)}{s.database.name ? ' · ' + t('{database} as {user}', { database: s.database.name, user: s.database.user ?? '' }) : ''}</dd></div>
-        )}
-        {s.database && (
-          <div className="fact-wide"><dt>{sqlEngine ? t('SQL statements') : t('Commands')}</dt><dd>
-            {t('{count} recorded', { count: s.database.statements })}
-            {s.database.unrecorded && <span className="pill-status warning" title={t('Statements after this point are not recorded.')}>{t('No more recorded: {why}', { why: unrecordedText(t, s.database.unrecorded) })}</span>}
-          </dd></div>
-        )}
-        {(s.participants?.length ?? 0) > 0 && (
-          <div><dt>{t('Joined through a share')}</dt><dd>{s.participants!.map((p, i) => (
-            <span key={i} className="share-joined" title={format.dateTime(p.joined) + (p.left ? ' – ' + format.dateTime(p.left) : '')}>{p.name} <Tag name={modeText(t, p.mode)} /></span>
-          ))}</dd></div>
-        )}
-      </dl>
-      <div className="session-body">
-        <div className="session-replay">
-          {replayable ? <Replay src={apiURL('/sessions/' + enc(id) + '/recording')} onPlayer={p => {
-            player.current = p
-            const at = /t=([\d.]+)/.exec(location.hash)
-            if (p && at) window.setTimeout(() => seek(Number(at[1])), 600)
-          }} />
-            : <EmptyState icon="terminal" title={s.live ? t('The session is open: watch it live.') : t('No replay for this session')}>{s.recording_state === 'metadata_only' ? t('Transfers and forwarded ports keep their metadata, not a recording.') : ''}</EmptyState>}
-          {s.stdout && <section className="drawer-section"><header><h3>{t('Output')}</h3></header><pre className="mono-block">{s.stdout}</pre></section>}
-        </div>
-        <aside className="session-side">
-          <section className="drawer-section">
-            <header>
-              <h3>{s.database && sqlEngine ? t('SQL statements') : t('Commands')}</h3>
-              {needle && <small className="muted-text">{t('{shown} of {count}', { shown: shown.length, count: all.length })}</small>}
-            </header>
-            {all.length > 1 && (
-              <input className="command-find" type="search" value={find} placeholder={t('Find a command')} aria-label={t('Find a command')} onChange={e => setFind(e.target.value)} />
-            )}
-            <ol className="command-list">
-              {shown.map((c, i) => c.kind === 'sql' ? (
-                <li key={i} className="sql">
-                  <span className="tag-list">
-                    <span className="offset">{format.duration(Math.round(c.offset * 1000))}</span>
-                    {c.database && <small className="muted-text">{t('in {database} as {user}', { database: c.database, user: c.database_user ?? '' })}</small>}
-                    {c.prepared && <small className="muted-text" title={t('Prepared to run later; its parameters are not recorded.')}>{t('prepared')}</small>}
-                  </span>
-                  <code className="mono-text">{c.command}</code>
-                  {output(c)}
-                </li>
-              ) : (
-                <li key={i}>
-                  <button type="button" className="link-button" onClick={() => seek(c.offset)} disabled={!replayable} title={t('Play from here')}>
-                    <span className="offset">{format.duration(Math.round(c.offset * 1000))}</span>
-                    <code className="mono-text">{c.command}</code>
-                  </button>
-                  {c.by && <small className="muted-text" title={t('Entered by {name}, who joined through a share', { name: c.by })}>{c.by}</small>}
-                  {c.exit !== undefined && <span className={'exit ' + (c.exit === 0 ? 'ok' : 'bad')}>{c.exit}</span>}
-                  {output(c)}
-                </li>
-              ))}
-              {commands.data?.commands.length === 0 && <li className="muted-text">{s.database && sqlEngine ? t('No SQL statements recorded.') : t('No commands recorded.')}</li>}
-              {all.length > 0 && shown.length === 0 && <li className="muted-text">{t('Nothing matches the search.')}</li>}
-            </ol>
-          </section>
-          {(transfers.data?.transfers.length ?? 0) > 0 && (
-            <section className="drawer-section">
-              <header><h3>{t('File transfers')}</h3></header>
-              <ul className="command-list">
-                {transfers.data!.transfers.map(x => <li key={x.seq}><Tag name={x.operation} /> <code className="mono-text">{x.path}</code> <span className="muted-text">{x.result}</span></li>)}
-              </ul>
-            </section>
-          )}
-        </aside>
-      </div>
-      {opened && <CommandDrawer key={opened.record} c={record(opened)} onClose={() => setOpened(null)}
-        onPlay={replayable ? () => { setOpened(null); seek(opened.offset) } : undefined} />}
-    </div>
+    <ObjectPage title={name + (s.account ? ' · ' + s.account : '')} back={back} mark={<Mark icon={sessionIcon(s)} size="lg" />} onClose={onClose}
+      status={watching && !over ? <LiveState status={event.status} />
+        : s.live ? <LiveState status="connected" />
+          : s.stopped === 'terminated' ? <span className="pill-status danger">{t('Ended by {who}', { who: s.stopped_by ?? '' })}</span>
+            : s.stopped === 'interrupted' ? <span className="pill-status neutral">{t('Interrupted')}</span>
+            : s.exit ? <span className="pill-status neutral">{t('Exit {code}', { code: s.exit })}</span> : undefined}
+      meta={<><Who name={s.agent} /><span>{whatText(t, s)}</span><span>{format.dateTime(s.started)}</span>{s.ended && <span>{format.duration(Date.parse(s.ended) - Date.parse(s.started))}</span>}{single && s.command && <code title={s.command}>{s.command}</code>}</>}
+      actions={<>
+        {links.menu}
+        {replayable && <a className="button" href={apiURL(path + '/recording')} download={id + '.cast'}><Icon name="download" size="xs" /><span>{t('Recording')}</span></a>}
+        {mayEnd(s) && !over && <button type="button" className="button danger" onClick={() => setEnding(true)}><Icon name="x" size="xs" /><span>{t('End session')}</span></button>}
+        {sharer && watching && event.status === 'connected' && <ShareControls id={id} owner={s.principal ?? ''} participants={event.participants ?? []} />}
+      </>}
+      tabs={tabs}>
+      {links.shown}
+      {links.dialog}
+      <EndSession id={ending ? id : null} onClose={() => setEnding(false)} onDone={() => { setEnding(false); void session.reload(); onEnded?.() }} />
+    </ObjectPage>
   )
 }
 
-export function LiveSessionPage({ id }: { id: string }) {
-  const { t } = useI18n()
-  const writer = useCan('machines:write')
-  const session = useResource<Transcript & { live: boolean }>('/sessions/' + enc(id), { interval: 10_000 })
-  const [event, setEvent] = useState<TerminalEvent>({ status: 'connecting' })
-  const [prefs] = useTerminalPrefs()
-  const s = session.data
-  const sharer = useMayShare(s)
+// SessionCommands are the commands of a session without a replay, each with its output under it.
+function SessionCommands({ label, commands, record }: { label: string; commands: SessionCommand[]; record: (c: SessionCommand) => CommandRecord }) {
+  const { t, format } = useI18n()
+  type Row = { c: SessionCommand; at: number }
+  const columns: Column<Row>[] = [
+    { key: 'started', header: t('Time'), width: '110px', value: r => r.c.started, render: r => <time className="nowrap" dateTime={r.c.started} title={format.dateTime(r.c.started)}>{format.time(r.c.started)}</time> },
+    { key: 'command', header: t('Command'), primary: true, className: 'record-cell', value: r => r.c.command, render: r => <span className="record-text"><code title={r.c.command}>{r.c.command}</code></span> },
+    ...(commands.some(c => c.exit !== undefined) ? [{ key: 'exit', header: t('Exit'), width: '84px', align: 'end', value: r => r.c.exit, render: r => (r.c.exit === undefined ? '' : <span className={'exit ' + (r.c.exit === 0 ? 'ok' : 'bad')}>{r.c.exit}</span>) } as Column<Row>] : []),
+  ]
   return (
-    <div className="page-stack live-page">
-      <PageHeader title={t('Watching {machine}', { machine: s?.machine ?? '' })} subtitle={s ? s.agent + (s.account ? ' · ' + s.account : '') : undefined}
-        badge={<span className={'pill-status ' + (event.status === 'connected' ? 'success' : 'neutral')}>{event.status === 'connected' ? t('Live') : event.status === 'closed' ? t('Ended') : t('Connecting…')}</span>}
-        actions={<>
-          <a className="button" href={href('/sessions/' + enc(id))}><Icon name="history" size="xs" /><span>{t('Session page')}</span></a>
-          {sharer && s && event.status === 'connected' && <ShareControls id={id} owner={s.principal ?? ''} participants={event.participants ?? []} />}
-          {writer && s?.live && <Terminate id={id} onDone={() => void session.reload()} />}
-        </>} />
-      {event.status === 'connected' && (event.participants?.length ?? 0) > 0 && (
-        <p className="share-present muted-text"><Icon name="users" size="xs" /> {t('In the session: {names}', { names: (event.participants ?? []).map(p => p.name).join(', ') })}</p>
+    <DataTable label={label} rows={commands.map((c, at) => ({ c, at }))} columns={columns} rowKey={r => String(r.at)} search={commands.length > 5} searchPlaceholder={t('Find a command')}
+      expand={r => r.c.record !== undefined ? <CommandDetail c={record(r.c)} /> : <p className="muted-text">{t('No output kept')}</p>} />
+  )
+}
+
+// ReplayWithCommands is a session's film with its commands beside it, each at its moment of the film: the one playing
+// is marked and kept in sight, unless the list is being read, a click on one plays from there, and its arrow unfolds
+// its output under it.
+function ReplayWithCommands({ id, label, commands: given, record }: { id: string; label: string; commands: SessionCommand[]; record: (c: SessionCommand) => CommandRecord }) {
+  const { t } = useI18n()
+  const player = useRef<Player | null>(null)
+  const [film, setFilm] = useState<{ cast: string; clock: FilmClock }>()
+  const [failed, setFailed] = useState(false)
+  const commands = useMemo(() => [...given].sort((a, b) => a.offset - b.offset), [given])
+  const [playing, setPlaying] = useState(-1) // the last command that had started at the second on show
+  const list = useRef<HTMLOListElement>(null)
+  const reading = useRef(false) // the pointer is on the list
+  const [find, setFind] = useState('')
+  const [unfolded, setUnfolded] = useState<number | null>(null)
+  const [from] = useState(() => { const t = /t=([\d.]+)/.exec(location.hash)?.[1]; return t === undefined ? null : Number(t) }) // a link to a moment of it
+  useEffect(() => {
+    const leaving = new AbortController()
+    fetch(apiURL('/sessions/' + enc(id) + '/recording'), { credentials: 'same-origin', signal: leaving.signal })
+      .then(async r => { await ensureOK(r); const cast = await r.text(); setFilm({ cast, clock: filmClock(cast, idle) }) })
+      .catch(() => { if (!leaving.signal.aborted) setFailed(true) })
+    return () => leaving.abort()
+  }, [id])
+  const ready = useCallback((p: Player | null) => { player.current = p }, [])
+  const seek = (i: number) => {
+    if (!film) return
+    void player.current?.seek?.(film.clock.toFilm(Math.max(0, commands[i].offset - lead)))
+    void player.current?.play?.()
+    setPlaying(i)
+  }
+  useEffect(() => {
+    if (!film) return
+    const timer = window.setInterval(() => {
+      if (document.hidden) return
+      void Promise.resolve(player.current?.getCurrentTime?.()).then(now => {
+        if (!(Number(now) > 0)) return
+        const at = film.clock.toSession(Number(now)) + lead + 0.1
+        setPlaying(commands.reduce((found, c, i) => (c.offset <= at ? i : found), -1))
+      }).catch(() => undefined)
+    }, 250)
+    return () => window.clearInterval(timer)
+  }, [film, commands])
+  useEffect(() => {
+    const box = list.current
+    const on = box?.querySelector<HTMLElement>('[aria-current]')
+    if (!box || !on || reading.current) return
+    const top = on.offsetTop
+    if (top < box.scrollTop || top + on.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTo({ top: top - box.clientHeight / 3, behavior: still() ? 'auto' : 'smooth' })
+  }, [playing, film])
+  const needle = find.trim().toLowerCase()
+  const shown = commands.map((c, i) => ({ c, i })).filter(({ c }) => !needle || c.command.toLowerCase().includes(needle))
+  return (
+    <div className="session-body" data-alone={commands.length === 0 ? 'true' : undefined}>
+      {film ? <Replay cast={film.cast} clock={film.clock} from={from === null ? null : film.clock.toStart(Math.max(0, from - lead))} onPlayer={ready} />
+        : <div className="replay-theatre">{failed && <p className="operation-error" role="alert">{t('The recording could not be played.')}</p>}</div>}
+      {commands.length > 0 && (
+        <section className="card session-side" aria-label={label}>
+          <header><h2>{label}</h2><small className="muted-text">{commands.length}</small></header>
+          {commands.length > 5 && <input className="command-find" type="search" value={find} placeholder={t('Find a command')} aria-label={t('Find a command')} onChange={e => setFind(e.target.value)} />}
+          <ol className="command-list" ref={list} onPointerEnter={e => { reading.current = e.pointerType === 'mouse' }} onPointerLeave={() => { reading.current = false }}>
+            {shown.map(({ c, i }) => (
+              <li key={i} data-open={unfolded === i ? 'true' : undefined} aria-current={playing === i ? 'step' : undefined}>
+                <button type="button" className="command-seek" onClick={() => seek(i)} title={t('Play from here')}>
+                  <time>{momentText(film ? film.clock.toFilm(c.offset) : c.offset)}</time>
+                  <code>{c.command}</code>
+                  {c.within && <small className="command-within" title={t('Entered in {command}', { command: c.within })}>{c.within}</small>}
+                  {c.by && <small title={t('Entered by {name}, who joined through a share', { name: c.by })}>{c.by}</small>}
+                  {!!c.exit && <span className="exit bad" title={t('Exit {code}', { code: c.exit })}>{c.exit}</span>}
+                </button>
+                {c.record !== undefined && <button type="button" className="icon-btn command-unfold" aria-expanded={unfolded === i} aria-label={t('Output of {command}', { command: c.command })} title={t('Output')}
+                  onClick={() => setUnfolded(unfolded === i ? null : i)}><Icon name="chevron-right" size="xs" /></button>}
+                {c.record !== undefined && unfolded === i && <div className="command-detail"><CommandDetail c={record(c)} /></div>}
+              </li>
+            ))}
+            {shown.length === 0 && <li className="muted-text">{t('Nothing matches the search.')}</li>}
+          </ol>
+        </section>
       )}
-      {event.status === 'error' && <div className="terminal-banner" role="alert"><Icon name="circle-alert" size="xs" /><span>{event.error?.text}</span></div>}
-      {event.status === 'closed' && <div className="terminal-banner info" role="status"><Icon name="info" size="xs" /><span>{t('The session has ended; its replay is on its page.')}</span></div>}
-      <div className="terminal-stage watch">
-        <Terminal machine={s?.machine ?? ''} watch={id} csrf={csrf()} fontSize={prefs.font_size || undefined} fontFamily={prefs.font_family} theme={prefs.theme} copyOnSelect={prefs.copy_on_select} label={t('Live view of session {id}', { id })} failedText={t('The session is not open, or you may not watch it.')} onEvent={setEvent} />
-      </div>
     </div>
   )
 }

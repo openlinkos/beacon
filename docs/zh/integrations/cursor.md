@@ -1,10 +1,10 @@
 ---
-sourceHash: sha256-770c434a
+sourceHash: sha256-df87b43a
 ---
 
 # Cursor
 
-Cursor 经 HTTP 连接 Beacon 的 MCP server，用 MCP 的 OAuth 登录，和 Claude Code 一样。谁都不用复制令牌。把下面这段写进 Cursor 的 MCP 配置：
+把下面的内容写进 Cursor 的 MCP 配置，或在 Cursor 设置的 **MCP** 里添加。全局文件对所有项目生效，项目 `.cursor/` 目录下的文件只对这个项目生效。
 
 ::: code-group
 
@@ -30,24 +30,17 @@ Cursor 经 HTTP 连接 Beacon 的 MCP server，用 MCP 的 OAuth 登录，和 Cl
 
 :::
 
-全局文件让 Beacon 到处可用。项目文件放在项目的 `.cursor/` 目录下，只对这个项目生效。同一个 server 也可以在 Cursor 的设置里添加，在 **MCP** 下面。
-
 ## 登录 {#sign-in}
 
-第一次连接时，Cursor 自己找到 Beacon 的授权服务器。它把自己注册为公开客户端，再打开浏览器：带 PKCE 的授权码流程。
+第一次连接时，Cursor 会打开 Beacon 的授权页面，填写方法见[授权页面](claude-code.md#allow-it-on-beacons-consent-page)。Agent 名称默认是 `cursor`。
 
-Beacon 的授权页面问的是和 Claude Code 相同的四件事（见[在 Beacon 的授权页面上允许它](claude-code.md#allow-it-on-beacons-consent-page)）：
+桌面版的回调地址是本机 `localhost` 的一个端口，网页版的是 `www.cursor.com` 上的一个 `https` 地址。
 
-- Agent 名称，默认按客户端命名（`cursor`），除非你另起名字；
-- 可以做什么；
-- 能连哪些机器；
-- 有效多久。
+要吊销登录，在控制台打开这个 Agent 的详情，在**凭据 › OAuth 登录**下点**吊销**。
 
-Beacon 接受 Cursor 的回调地址：桌面版是你机器上 `localhost` 的一个端口，从网页连接时是 `www.cursor.com` 上的一个 `https` 地址。控制台上这个 Agent 的页面在 **OAuth 登录**下列出这次登录，可以在那里吊销它。
+## 使用令牌 {#or-send-a-token}
 
-## 或者发送令牌 {#or-send-a-token}
-
-不能登录的客户端，或者你不想让它登录的，改发令牌：
+不用 OAuth 登录时，在控制台的 **Agent** 页面或用 `beacon agent add` 创建令牌（[后台运行 Agent](headless.md#make-an-agent-and-its-token)），再写进配置：
 
 ```json
 {
@@ -60,4 +53,4 @@ Beacon 接受 Cursor 的回调地址：桌面版是你机器上 `localhost` 的�
 }
 ```
 
-`${env:…}` 由 Cursor 从你的环境变量里填入，令牌本身不进文件。在控制台的 **Agent** 页面上，或用 `beacon agent add`，把这个令牌创建为你的某个 Agent 的凭据（[无头 Agent 与 CI](headless.md#make-an-agent-and-its-token)）。这个令牌就以那个 Agent 的身份行事，而且会自行续期。
+Cursor 从环境变量读取 `${env:…}`，令牌不会写进文件。

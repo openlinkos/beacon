@@ -12,7 +12,7 @@ import (
 
 // Chat actions: the buttons on an alert's message in a chat besides the Feishu app's cards (the Telegram
 // and Slack notification channels that accept actions), pressed by someone the chat names by its own
-// user id. They are a card's buttons, and do what a card's do, for the same people: the people on call
+// user id. They are a card's buttons, and do what a card's do, for the same people: the recipients
 // (config.OnCaller), each known to the chat by the id the settings give them there.
 
 // ChatButton is a button on an alert's message in a chat: an action and, for a silence, how long.
@@ -124,7 +124,7 @@ func (b *Bridge) chatState(g *store.Group) []string {
 // chatNames are the chats whose buttons ChatAction takes, by the name a silence's comment gives them.
 var chatNames = map[string]string{"telegram": "Telegram", "slack": "Slack"}
 
-// ChatAction answers a press of a button on an alert's message in a chat. Only the people on call may
+// ChatAction answers a press of a button on an alert's message in a chat. Only the recipients may
 // act; anyone else is answered so, and nothing is done. What a press does goes the way a card's click
 // does (act): it is audited with the person and the chat (via telegram or slack), the Feishu card, when
 // the alert has one, shows it, and the alert chat is told.
@@ -132,16 +132,16 @@ func (b *Bridge) ChatAction(ctx context.Context, p ChatPress) ChatAnswer {
 	chat, known := chatNames[p.Via]
 	person, ok := b.rt().Config.OnCallerIn(p.Via, p.UserID)
 	if !known || !ok {
-		return ChatAnswer{Text: b.t("Only the people on call can act on alerts"), Refused: true}
+		return ChatAnswer{Text: b.t("Only recipients can act on alerts"), Refused: true}
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
+	defer b.release(ctx)
 	g, ok := b.d.Store.Group(p.Group)
 	if !ok {
-		return ChatAnswer{Text: b.t("Unknown alert; it may have been cleaned up"), Refused: true}
+		return ChatAnswer{Text: b.t("Alert not found"), Refused: true}
 	}
 	if p.Episode == "" || p.Episode != g.Episode {
-		return ChatAnswer{Text: b.t("This message is of an earlier firing of the alert; act on the latest one."), Refused: true}
+		return ChatAnswer{Text: b.t("This message is out of date: use the latest one."), Refused: true}
 	}
 	if !g.Firing() {
 		return ChatAnswer{Text: b.t("This alert has already resolved"), Refused: true, Update: true, State: b.chatState(&g)}
@@ -155,13 +155,11 @@ func (b *Bridge) ChatAction(ctx context.Context, p ChatPress) ChatAnswer {
 		b.d.Log.Error("silence failed", "group", g.ID, "via", p.Via, "err", err)
 		return ChatAnswer{Text: b.t("Could not silence: %s", err.Error()), Refused: true}
 	}
-	if b.patchAllowed(&g, false) {
-		b.patch(ctx, &g)
-	}
+	b.showCard(&g)
 	if err := b.d.Store.PutGroup(g); err != nil {
 		b.d.Log.Error("save group", "err", err)
 	} else {
-		b.submitNewPushoverCancellation(ctx, &g)
+		b.submitNewPushoverCancellation(&g)
 	}
 	b.auditAct(&g, who, p.Action, takenFrom)
 	switch {

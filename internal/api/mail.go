@@ -10,7 +10,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Beacon's own email (package mail), over REST: the test email an owner sends from Settings › Email to
+// Beacon's own email (package mail), over REST: the test email an owner sends from System settings › Email to
 // their own address, and the links that confirm people's addresses, sent again on request. The address
 // itself is changed with PATCH /api/v1/me (the person, with a recent sign-in) or PATCH
 // /api/v1/users/{name} (an owner); invitations and reset links are sent with POST /api/v1/invitations
@@ -44,7 +44,7 @@ func mailError(w http.ResponseWriter, err error) bool {
 	var me *mail.Error
 	switch {
 	case errors.Is(err, mail.ErrOff):
-		writeError(w, http.StatusConflict, "mail.off", "no mail server is set: an owner sets one in Settings › Email")
+		writeError(w, http.StatusConflict, "mail.off", "no mail server is set: an owner sets one in System settings › Email")
 	case errors.Is(err, mail.ErrNoAddress):
 		writeError(w, http.StatusConflict, "mail.no_address", err.Error())
 	case errors.Is(err, mail.ErrQueueFull):

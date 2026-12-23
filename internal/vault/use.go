@@ -134,7 +134,7 @@ func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in
 			return inputErr("the endpoint's host is not allowed in the settings now")
 		}
 		st.uses = true
-		st.record(w.event(via, "vault.item.use", it.ID, methodOf(it)+" "+it.Summary.Endpoint+in.Path))
+		st.record(w.innerEvent(via, "vault.item.use", it, methodOf(it)+" "+it.Summary.Endpoint+in.Path))
 		if w.agent != nil {
 			st.echo(w, "vault.item.use", it, via)
 		}

@@ -1,9 +1,5 @@
 # Backup and restore
 
-This page says what a Beacon centre's backup must hold, and where each piece lives. It gives the commands to take a backup and to pour it back.
-
-A restore onto a fresh machine is: install, unpack the deployment, pour the volumes back.
-
 The examples assume the reference deployment from [On a server](install.md), run from `/opt/beacon` on the centre as root.
 
 ## What lives where
@@ -11,27 +7,23 @@ The examples assume the reference deployment from [On a server](install.md), run
 | Piece | Where | If it is lost |
 | --- | --- | --- |
 | Beacon's state | The `beacon-data` volume, at `/var/lib/beacon` in the `beacon` container: `master.key` (the 32-byte encryption key for database settings, SSH keys and the vault), `beacon.db`, one SQLite database (with its `-wal` and `-shm` files while it runs), `recordings/`, the sessions' recordings (asciicast v3) and transcripts, a directory per day, and `vault-attachments/`, the files attached to vault items, encrypted, a directory per item | The accounts, agents and tokens, runtime settings and SSH keys, the catalogue and the monitors (they live in the database, not only in the files), notification channels, access rules, the vault, alert groups and their notes, the audit log, the index of sessions, the recordings, the vault's attachments |
-| The metrics | The `victoriametrics-data` volume, at `/storage` in the `beacon-victoriametrics` container; 400 days of retention | The history behind the status pages' 90-day bars and the evidence's probe windows |
+| The metrics | The `victoriametrics-data` volume, at `/storage` in the `beacon-victoriametrics` container; 400 days of retention | The history behind the status pages' 90-day bars and the alerts' earlier probe results |
 | The certificates | The `caddy-data` volume | Nothing that matters: Caddy asks Let's Encrypt again |
 | The deployment | `/opt/beacon`: `.env`, `secrets/`, `catalog/`, `monitors/`, `rules/` | Your `.env` host names, rule engine token copy and local rules |
 | Vault access | The encrypted rows in the state database and `team-credentials/epochs` in Beacon's data directory | The rollback anchor needed to verify who may reach which items. Keep a protected, independently retained copy of its newest epoch |
 
-When `ssh.recordings` is `s3`, back up the shared bucket as well as the local state of each centre. Locally sealed evidence waiting for upload is under that centre’s `recordings/` directory. Beacon resumes publication for sealed files after a restart. A pending file from an older release without a seal can still be read on its original centre, within the normal session retention.
+When `ssh.recordings` is `s3`, back up the shared bucket as well as the local state of each centre. Locally sealed session records waiting for upload are under that centre's `recordings/` directory. Beacon resumes publication for sealed files after a restart. A pending file from an older release without a seal can still be read on its original centre, within the normal session retention.
 
-Two things about the secrets, which Beacon keeps in its database, sealed with `master.key`, and which never leave the machine:
+Two things about the secrets:
 
 - **A backup that holds `master.key` with `beacon.db` must itself be protected**: restricted to root, or encrypted off the machine.
-- **Losing either means losing the SSH channel's certificate authority**: machines stop accepting agents and people until each is given the new CA's public key. Run `beacon machine add NAME HOST -replace` again, and apply the four lines it prints on the machine ([On a server](install.md#3-the-first-machine)).
+- **Losing either means losing the SSH channel's certificate authority**: machines stop accepting people and agents until each is given the new CA's public key. Run `beacon machine add NAME HOST -replace` again, and apply the four lines it prints on the machine ([On a server](install.md#3-the-first-machine)).
 
 ## Back up
 
-Beacon's own image is distroless, with no shell and no tar. So a helper container reads each volume, through the stopped container that owns it.
+Stop Beacon for the backup: a copy of `beacon.db` taken while it runs is not guaranteed to be whole. The stops cost seconds. While the gateway is down, each probe queues its results on disk and sends them when it answers again. Open SSH sessions end.
 
-Beacon keeps `beacon.db` open and locked while it runs. A copy taken underneath a writing process is not guaranteed to be whole, hence the stops. Stopped cleanly, everything is in `beacon.db` itself.
-
-The stops cost seconds. While the gateway is down, each probe queues its results on disk and sends them when it answers again. Open SSH sessions end, with what they did on record.
-
-1. **Back up Beacon's state and recordings.** It takes a few seconds:
+1. **Back up Beacon's state and recordings:**
 
    ```bash
    sudo install -d -m 0700 /opt/beacon-backups
@@ -50,7 +42,7 @@ The stops cost seconds. While the gateway is down, each probe queues its results
 
    The vault's attachments are files, beside the database, and the database holds their keys: take `vault-attachments/` and `beacon.db` in the same stop, as above. A file whose item a restored database does not name is deleted by the vault's hourly sweep; an item whose file is missing says so when the file is downloaded.
 
-2. **Back up the metrics** the same way. It takes as long as the copy does: this is the big one.
+2. **Back up the metrics.** The time it takes depends on how much data there is:
 
    ```bash
    docker compose stop victoriametrics
@@ -75,9 +67,7 @@ How often:
 
 - **The state**: nightly. The four commands are one shell script in cron.
 - **The deployment**: whenever it changes.
-- **The metrics**: as often as you care about their history.
-
-If you decide the metrics are dispensable, the state alone brings the centre back. The status pages then start their history over, grey.
+- **The metrics**: as often as you need their history. The state alone brings the centre back, but the status pages then start their history over.
 
 ## Restore
 
@@ -90,7 +80,7 @@ Onto the same machine with an emptied volume, or onto a fresh one.
    cd /opt/beacon && sudo ./install.sh
    ```
 
-   `install.sh` starts everything on empty volumes; the next step pours the state in. With it come `master.key` and the SSH channel's keys, so agents' access to machines survives the rebuild. Run `sudo ./install.sh` once more after the restore, so that `vmalert` gets the restored database's rules token.
+   Run `sudo ./install.sh` once more after the restore, so that `vmalert` gets the restored database's rules token.
 
 2. **Restore the state and recordings.** If the vault holds items, retrieve the newest known-good rollback anchor from its independent storage and choose a database backup that matches it or is newer. The archive can predate later revocations. The extraction step skips any epoch file bundled with the archive.
 
@@ -112,7 +102,7 @@ Onto the same machine with an emptied volume, or onto a fresh one.
        sync'
    ```
 
-   If the latest known-good anchor or a matching database is unavailable, Beacon starts in failsafe mode for the vault (`503 vault.unavailable`) while monitoring and SSH continue. Recover the upstream tokens before delegating again. PostgreSQL deployments using one Beacon centre also need `master.key` and the independently retained anchor alongside their database backup.
+   If the latest known-good anchor or a matching database is unavailable, Beacon starts in failsafe mode for the vault (`503 vault.unavailable`) while monitoring and SSH continue. Recover the upstream services' tokens before you grant them to agents again. PostgreSQL deployments using one Beacon centre also need `master.key` and the independently retained anchor alongside their database backup.
 
    **Start Beacon** after restoring `master.key`, the independent anchor and its matching state.
 
@@ -120,17 +110,15 @@ Onto the same machine with an emptied volume, or onto a fresh one.
    docker compose up -d
    ```
 
-3. **Pour back the metrics** likewise, with `--volumes-from beacon-victoriametrics` and `tar -C /storage -xzf /backup/victoriametrics-YYYY-MM-DD.tgz`.
+3. **Restore the metrics** in the same way, with `--volumes-from beacon-victoriametrics` and `tar -C /storage -xzf /backup/victoriametrics-YYYY-MM-DD.tgz`.
 
 4. **Check.**
 
-   - Sign in to the console with the account you had. The alerts, silences and hooks are as they were.
+   - Sign in to the console with the account you had. The alerts, silences and healing rules are as they were.
    - `docker exec beacon beacon config history` lists the versions you remember.
    - A session from before, under the console's **Sessions**, still opens its replay.
    - If the vault was restored, reveal an item you can see and send an API credential's request to an approved service. Confirm the expected grants and verify that an agent whose grant was revoked is still denied.
-   - The probe locations need nothing. Their tokens are unchanged, and they queued while the centre was down. Within a minute, a monitor's page counts them among the locations reporting again.
-
-The Linux reference deployment smoke test restores a stopped SQLite service into a fresh volume. It checks a new owner sign-in, the incident note and SSH replay, and that a revoked agent remains unable to use the credential after the independent anchor is restored.
+   - The probe locations need nothing: their tokens are unchanged. Within a minute, a monitor's page counts them among the locations reporting again.
 
 ## The configuration, as files
 
@@ -143,9 +131,9 @@ sudo docker cp beacon:/var/lib/beacon/export /opt/beacon/export-$(date +%F)
 
 `/etc/beacon` inside the container is mounted read-only. So the export goes into the data directory, and is copied out from there.
 
-Importing is `beacon config import DIR`, dry-run first. [Configuration](configuration.md#importing-and-exporting-configuration-files) has the whole of it.
+To import, run `beacon config import DIR`, first with `-dry-run` ([Configuration](configuration.md#importing-and-exporting-configuration-files)).
 
 ## What next
 
-- [Upgrades](upgrade.md), which begin with a backup.
-- [Security model](security.md) for what a backup holds besides data: the keys to your machines.
+- [Upgrades](upgrade.md)
+- [Security model](security.md)

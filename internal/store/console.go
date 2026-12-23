@@ -42,13 +42,6 @@ type ConsoleSession struct {
 	LastSeen  time.Time `json:"last_seen,omitzero"`
 	Confirmed time.Time `json:"confirmed,omitzero"`
 
-	// The vault's lock in this session (vaultlock.go): VaultKey is the SHA-256 of the browser's own
-	// unlock cookie, VaultSeen when the person unlocked the vault or was last active in it, and VaultUntil
-	// when it locks unless they are active again. All empty: locked.
-	VaultKey   string    `json:"vault_key,omitempty"`
-	VaultSeen  time.Time `json:"vault_seen,omitzero"`
-	VaultUntil time.Time `json:"vault_until,omitzero"`
-
 	// A connection token's (Kind SessionConnect, connect_tokens.go): Target is what it signs in to, its
 	// Name the SSH user name; Uses how many sign-ins it allows, Used how many it has made, and FirstUse
 	// the time by which the first must come.

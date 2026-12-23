@@ -1,4 +1,4 @@
-// Package mail is Beacon's own email: the system mailer an owner sets in Settings › Email, and what
+// Package mail is Beacon's own email: the system mailer an owner sets in System settings › Email, and what
 // Beacon writes with it. It speaks SMTP with STARTTLS, implicit TLS or neither (the email notification
 // channel sends through the same code), writes each message as plain text with the same in simple HTML
 // (multipart/alternative), and keeps what it is to send in a small queue in the database, sealed with

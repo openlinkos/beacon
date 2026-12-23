@@ -2,6 +2,7 @@ package sshgate
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -87,7 +88,11 @@ func (g *Gate) SendFile(ctx context.Context, who Actor, in SendFileInput, conten
 	g.jobs.mu.Lock()
 	g.jobs.by[j.ID] = rj
 	g.jobs.mu.Unlock()
-	go g.runFileJob(jctx, who, in.Account, content, rj)
+	filed := g.working()
+	go func() {
+		defer filed()
+		g.runFileJob(jctx, who, in.Account, content, rj)
+	}()
 	return g.jobView(rj), nil
 }
 
@@ -111,8 +116,8 @@ func (g *Gate) runFileJob(ctx context.Context, who Actor, account string, conten
 	wg.Wait()
 	rj.mu.Lock()
 	rj.job.State, rj.job.Ended = store.JobDone, g.now().UTC()
-	if rj.stopped {
-		rj.job.State = store.JobStopped
+	if rj.stopped != "" {
+		rj.job.State = rj.stopped
 	}
 	j := rj.job
 	j.Results = slices.Clone(rj.job.Results)
@@ -141,7 +146,7 @@ func (g *Gate) sendFileTo(ctx context.Context, who Actor, account string, conten
 	}
 	machine, file := rj.job.Results[i].Machine, rj.job.File.Path
 	if ctx.Err() != nil {
-		update(func(r *store.JobResult) { r.State = store.JobStopped })
+		update(func(r *store.JobResult) { r.State = cmp.Or(rj.stopped, store.JobStopped) })
 		return
 	}
 	start := g.now().UTC()
@@ -155,7 +160,7 @@ func (g *Gate) sendFileTo(ctx context.Context, who Actor, account string, conten
 		case err == nil && n == int64(len(content)):
 			r.State, r.Output = "ok", fmt.Sprintf("%d bytes written to %s", n, file)
 		case ctx.Err() != nil:
-			r.State = store.JobStopped
+			r.State = cmp.Or(rj.stopped, store.JobStopped)
 		case rec.ID == "":
 			r.State, r.Error, r.Code = "refused", err.Error(), ErrorCode(err)
 		default:

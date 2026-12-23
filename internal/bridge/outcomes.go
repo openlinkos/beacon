@@ -18,9 +18,16 @@ var (
 	outcomeGroup = regexp.MustCompile(`^[0-9a-f]{12}$`)
 )
 
-// IncidentOutcomesFor returns retained outcomes with related sessions within the machine selection.
+// IncidentOutcomesFor returns retained outcomes with the machines and the related sessions within the machine
+// selection. One of a machine out of reach finds none.
 func (b *Bridge) IncidentOutcomesFor(p store.Principal, query OutcomeQuery) (OutcomePage, error) {
 	page, err := b.incidentOutcomes(query)
+	if err == nil && query.Machine != "" && len(reached(p, []string{query.Machine})) == 0 {
+		page.Outcomes, page.Before = []store.IncidentOutcome{}, ""
+	}
+	for i := range page.Outcomes {
+		page.Outcomes[i].Machines = reached(p, page.Outcomes[i].Machines)
+	}
 	if err == nil && p.MachinesLimited() {
 		access := b.d.Store.SessionAccess(p)
 		for i := range page.Outcomes {
@@ -45,7 +52,7 @@ func (b *Bridge) outcomeCutoff(now time.Time) time.Time {
 	return now.Add(-keep)
 }
 
-// actorKind classifies an actor: a person (signed in with an account, an on-call person on a card or on
+// actorKind classifies an actor: a person (signed in with an account, a recipient on a card or on
 // the phone, or the host's command line), an agent, or unattributed (a standalone token, which identifies
 // neither). Only a person's acknowledgements, silences and maintenance windows pause notifications to
 // people (store.PausesPeople).
@@ -88,6 +95,10 @@ func (b *Bridge) outcome(g store.Group, now, auditUntil time.Time) *store.Incide
 	}
 	o := b.summariseEpisode(g)
 	o.ID, o.AuditUntil = store.OutcomeID(g.ResolvedAt, g.ID, episode), auditUntil
+	o.Machines = b.alertMachines(&g)
+	if saved, err := b.d.Store.IncidentOutcome(o.ID, time.Time{}); err == nil && saved.Machines != nil {
+		o.Machines = saved.Machines // where it was then, though its monitor may have moved since
+	}
 	o.BindDeliveryReporters(g.Agents)
 	return &o
 }
@@ -139,8 +150,8 @@ func outcomeAgentDeliveries(calls []store.AgentCall) []store.OutcomeAgentDeliver
 	deliveries := make([]store.OutcomeAgentDelivery, 0, len(calls))
 	for _, call := range calls {
 		d := store.OutcomeAgentDelivery{
-			ID: call.Delivery, Hook: cleanLine(call.Hook), Event: call.Event, Status: call.Status,
-			Attempts: call.Attempts, QueuedAt: call.At, DoneAt: call.Done,
+			ID: call.Delivery, Hook: cleanLine(call.Hook), HookName: cleanLine(call.HookName), Event: call.Event, Status: call.Status,
+			Attempts: call.Attempts, QueuedAt: call.At, DoneAt: call.Done, JobCall: call.JobCall,
 		}
 		if call.Run != nil {
 			report := *call.Run
@@ -209,6 +220,9 @@ func (b *Bridge) pruneOutcomes() {
 	if err := b.d.Store.PruneIncidentOutcomes(b.outcomeCutoff(b.now())); err != nil {
 		b.d.Log.Error("prune incident outcomes", "err", err)
 	}
+	if _, err := b.d.Store.PruneNotifications(b.outcomeCutoff(b.now())); err != nil {
+		b.d.Log.Error("prune the record of notifications", "err", err)
+	}
 }
 
 // OutcomePage is the contract shared by the console, REST and MCP. Before is the next page's cursor.
@@ -225,8 +239,8 @@ func (b *Bridge) IncidentOutcomes(group, before string, limit int) (OutcomePage,
 
 // OutcomeQuery filters retained incidents before applying the result limit and cursor.
 type OutcomeQuery struct {
-	Group, Before, Severity, Since, Origin, Evidence string
-	Limit                                            int
+	Group, Before, Severity, Machine, Since, Origin, Evidence string
+	Limit                                                     int
 }
 
 func (b *Bridge) incidentOutcomes(q OutcomeQuery) (OutcomePage, error) {
@@ -258,7 +272,7 @@ func (b *Bridge) incidentOutcomes(q OutcomeQuery) (OutcomePage, error) {
 		}
 	}
 	out, err := b.d.Store.IncidentOutcomes(store.OutcomeFilter{Since: since, Before: q.Before,
-		Group: q.Group, Severity: q.Severity, Origin: q.Origin, Evidence: q.Evidence, Limit: q.Limit})
+		Group: q.Group, Severity: q.Severity, Machine: q.Machine, Origin: q.Origin, Evidence: q.Evidence, Limit: q.Limit})
 	if err != nil {
 		return OutcomePage{}, err
 	}

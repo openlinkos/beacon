@@ -198,17 +198,23 @@ func TestFiringAckResolve(t *testing.T) {
 	if len(e.fs.patches) != 0 {
 		t.Error("an unchanged group should not be patched")
 	}
-	// a new alert in the group updates it (more than five minutes after the card)
+	// a new alert in the group has a card of its own
 	_ = e.b.HandleWebhook(ctx, hook("firing", "critical", "f1", "f2"))
-	if len(e.fs.patches) != 1 || !strings.Contains(cardText(e.fs.patches[0]), "2 firing") {
-		t.Fatalf("patch expected with 2 alerts, got %d", len(e.fs.patches))
+	if len(e.fs.sends) != 2 || !strings.Contains(cardText(e.fs.sends[1]), "2 firing") || !strings.Contains(cardText(e.fs.sends[1]), "New: ") {
+		t.Fatalf("a card expected with 2 alerts, got %d", len(e.fs.sends))
+	}
+	// one that ended updates it (more than five minutes after the card)
+	e.now = e.now.Add(6 * time.Minute)
+	_ = e.b.HandleWebhook(ctx, hook("firing", "critical", "f1"))
+	if len(e.fs.sends) != 2 || len(e.fs.patches) != 1 || strings.Contains(cardText(e.fs.patches[0]), "2 firing") {
+		t.Fatalf("patch expected with 1 alert, got %d", len(e.fs.patches))
 	}
 
 	// a stranger cannot act; the on-call person can
 	if r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_x", Value: map[string]any{"a": "ack", "g": id}}); r.ToastKind != "error" || r.Card != nil {
 		t.Errorf("stranger: %+v", r)
 	}
-	r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_a", MessageID: "om_1",
+	r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_a", MessageID: "om_2",
 		Value: map[string]any{"a": "note", "g": id}, Form: map[string]any{"note": " restarting gitea "}})
 	if r.ToastKind != "success" || r.Card == nil {
 		t.Fatalf("ack: %+v", r)
@@ -230,7 +236,7 @@ func TestFiringAckResolve(t *testing.T) {
 	if !strings.Contains(last, `"template":"green"`) || !strings.Contains(last, "Resolved at") || strings.Contains(last, `"a":"silence"`) {
 		t.Errorf("resolved card: %s", last)
 	}
-	if r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_a", MessageID: "om_1", Value: map[string]any{"a": "ack", "g": id}}); r.Toast != "This alert has already resolved" {
+	if r := e.b.HandleAction(ctx, feishu.Action{OpenID: "ou_a", MessageID: "om_2", Value: map[string]any{"a": "ack", "g": id}}); r.Toast != "This alert has already resolved" {
 		t.Errorf("click after resolve: %+v", r)
 	}
 	if got := e.st.AuditLog(5); len(got) != 1 || got[0].Actor != "Alice" || got[0].Action != "note" {
@@ -442,8 +448,13 @@ func TestExplicitSilenceAfterAgentAcknowledgement(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.b.Tick(ctx)
+	if len(e.fs.sends) != 2 || len(e.push.sent) != 1 {
+		t.Fatalf("people are told once when the explicit silence ends: %d cards, %d pages", len(e.fs.sends), len(e.push.sent))
+	}
+	e.now = e.now.Add(15 * time.Minute)
+	e.b.Tick(ctx)
 	if len(e.push.sent) != 2 {
-		t.Fatal("escalation did not resume when explicit silence ended")
+		t.Fatal("escalation did not start again when the explicit silence ended")
 	}
 }
 

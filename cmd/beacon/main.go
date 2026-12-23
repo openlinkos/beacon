@@ -74,6 +74,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 func usage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
   beacon serve [-data-dir DIR] [-listen :17001] [-gateway-listen :17006] [-ssh-listen :17002]
+         [-storage sqlite|postgres] [-postgres-dsn-file FILE] [-ha] [-ha-name NAME] [-ha-id ID]
                                               run the service (all settings live in the database); on
                                               its first start, BEACON_PUBLIC_URL, BEACON_VM_URL,
                                               BEACON_SSH_PUBLIC_ADDRESS, BEACON_LANGUAGE (zh or en),
@@ -90,6 +91,7 @@ func usage(w io.Writer) {
   beacon user list | user invite -role oncall [-note TEXT]
                                               people, and a one-time link that invites someone
   beacon user disable NAME | user enable NAME | user role NAME ROLE | user reset NAME
+  beacon user two-factor-reset NAME           for someone who lost their authenticator and recovery codes
   beacon agent add NAME -owner USER [-preset oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
                                               an agent of USER and its token, with the commands that use it
   beacon agent list | agent remove NAME
@@ -104,8 +106,8 @@ func usage(w io.Writer) {
   beacon token ssh-key NAME add KEY|@FILE | token ssh-key NAME remove FINGERPRINT
   beacon token machines NAME all|a,b|none     all: every machine, machines added later included; a
                                               machine named may end (name@72h, name@2026-12-31)
-  beacon machine add NAME HOST[:PORT] [-user beacon] [-accounts a,b:note] [-labels k=v] [-groups g]
-         [-platform linux] [-critical] [-note TEXT] [-replace]
+  beacon machine add NAME HOST[:PORT] [-protocol ssh|telnet] [-user beacon] [-accounts a,b:note]
+         [-labels k=v] [-groups g] [-platform linux] [-critical] [-note TEXT] [-replace]
                                               pin a machine's host key; prints what the machine needs
   beacon machine add NAME connector -key KEY|@FILE [-host-key KEY|@FILE] [...]
                                               a machine behind NAT, which connects out with ssh -R
@@ -132,7 +134,7 @@ func usage(w io.Writer) {
   beacon access reach user:NAME|agent:NAME|token:NAME
                                               what a subject reaches now
   beacon ssh pause | ssh resume | ssh status
-                                              stop or allow agents' access to machines
+                                              stop or allow everyone's access to machines, clusters and databases
   beacon ssh terminate SESSION -reason TEXT   end a live session now
   beacon kube add NAME -server https://HOST:6443 [-ca @FILE|-insecure] -token @FILE|-client-cert @FILE -client-key @FILE
          [-impersonate] [-labels k=v] [-groups g] [-critical] [-note TEXT] [-replace]
@@ -389,6 +391,11 @@ func serve(args []string, stderr io.Writer) int {
 			log.Info("the sign-in log was pruned", "entries", n)
 		}
 		pruneScreenshots(cdb, st, log)
+		if done, err := st.Forget(context.Background()); err != nil {
+			log.Warn("the database's log was not emptied of what was deleted; the next run tries again", "err", err)
+		} else if !done {
+			log.Info("the database's log is in use, and still holds what was deleted until the next run")
+		}
 	}
 	pruneAudit()
 	pruneStop := make(chan struct{})
@@ -417,7 +424,10 @@ func serve(args []string, stderr io.Writer) int {
 			metrics.Labels("sender", sender, "reason", reason))
 	}
 	rt := router.New(rcfg, st, sinkFunc{
-		hook:     func(ctx context.Context, w alertmanager.Webhook) error { return br.HandleWebhook(ctx, w) },
+		hook: func(ctx context.Context, w alertmanager.Webhook) error { return br.HandleWebhook(ctx, w) },
+		silenced: func(ctx context.Context, w alertmanager.Webhook, by store.SilenceRecord) error {
+			return br.HandleSilenced(ctx, w, by)
+		},
 		watchdog: func() { br.Watchdog() },
 	}, nil, log)
 	m.Register("beacon_alerts_firing", "Firing alerts the router holds", "gauge", func() []metrics.Sample {
@@ -508,9 +518,11 @@ func serve(args []string, stderr io.Writer) int {
 		deps.ShellCommands = shellCommands(gate)
 		deps.SSHConfig = sshConfig(gate)
 		deps.Recheck = gate.Recheck
+		deps.Jobs = api.AlertJobs(gate)
 	}
 	deps.MonitorEvents = monitorChanges(cdb, evaluator) // for the timeline
 	deps.UpsideDown = func(id string) bool { m, ok := cdb.Monitor(id); return ok && m.UpsideDown }
+	deps.MonitorDescription = func(id string) string { m, _ := cdb.Monitor(id); return m.Description }
 
 	var wsMu sync.Mutex
 	var wsCancel context.CancelFunc
@@ -591,6 +603,8 @@ func serve(args []string, stderr io.Writer) int {
 		}
 		vlt.SetAdmins(cfg.Credentials.Admins)
 	}
+	br.SetVault(vlt.MayRead) // without a vault too
+	br.SetJobs(gate.MayReadJobs)
 
 	notifyChannels, err := newChannels(st, br, masterKey, cdb, mgr, log)
 	if err != nil {
@@ -645,7 +659,7 @@ func serve(args []string, stderr io.Writer) int {
 	sd := server.Deps{
 		Bridge:   br,
 		API:      apiSrv,
-		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithMonitors(monitorService), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled)),
+		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithMonitors(monitorService), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled), mcpserver.WithOverview(apiSrv.Overview)),
 		Metrics:  m,
 		DrillRun: st.DrillRun,
 		Exercise: drillProof,
@@ -888,11 +902,18 @@ func serve(args []string, stderr io.Writer) int {
 		cdb.Reload()
 		migrateMonitors(lctx, cdb, log)
 		_ = mgr.Reload()
+		if moved, err := mgr.Migrate(lctx); err != nil {
+			log.Error("the default inhibit rule could not be changed to name the machine; it is tried again at the next start", "err", err)
+		} else if moved {
+			log.Info("the default inhibit rule names the machine now: a critical alert mutes the warning of the same machine only")
+		}
 		if err := st.RefreshTokens(); err != nil {
 			log.Warn("token cache was not refreshed", "err", err)
 		}
 		rt.Restore(st.Groups())
 		rt.Run(lctx)
+		_ = st.SaveKept()
+		st.ForgetKept() // whoever leads next begins with the database
 	})
 	single(func(lctx context.Context) { evaluator.Run(lctx, evaluateEvery) })
 	single(func(lctx context.Context) { recordJudged(lctx, evaluator, vmWrite.Load, log) })
@@ -1005,6 +1026,7 @@ func serve(args []string, stderr io.Writer) int {
 		go func() { errc <- gs.ListenAndServe() }()
 	}
 	single(builtin.lead(gwRuntime, evaluator.Loaded()))
+	single(gate.Hold)
 	if gate != nil && boot.SSHListen != "" {
 		single(func(lctx context.Context) {
 			ln, err := (&net.ListenConfig{}).Listen(lctx, "tcp", boot.SSHListen)
@@ -1047,6 +1069,7 @@ func serve(args []string, stderr io.Writer) int {
 		}
 	}
 	stop()
+	gate.Stop() // before the store closes, and before the lease goes: what is open is put on record
 	if waitLease != nil {
 		waitLease()
 	}
@@ -1066,11 +1089,15 @@ func serve(args []string, stderr io.Writer) int {
 // sinkFunc hands the router's groups to the bridge, which is created after the router.
 type sinkFunc struct {
 	hook     func(context.Context, alertmanager.Webhook) error
+	silenced func(context.Context, alertmanager.Webhook, store.SilenceRecord) error
 	watchdog func()
 }
 
 func (s sinkFunc) HandleWebhook(ctx context.Context, w alertmanager.Webhook) error {
 	return s.hook(ctx, w)
+}
+func (s sinkFunc) HandleSilenced(ctx context.Context, w alertmanager.Webhook, by store.SilenceRecord) error {
+	return s.silenced(ctx, w, by)
 }
 func (s sinkFunc) Watchdog() { s.watchdog() }
 

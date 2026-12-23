@@ -515,3 +515,20 @@ func TestTimelineOfARun(t *testing.T) {
 		t.Errorf("an unknown alert: %v", err)
 	}
 }
+
+// TestTimelineCommandNotRun: a command that did not run is told as asked for, with why, not as run.
+func TestTimelineCommandNotRun(t *testing.T) {
+	e := newEnv(t)
+	owner := store.Principal{User: "alice", Scopes: []string{"status:read", "sessions:read"}, MachineAccess: store.MachineAccess{Access: store.AccessEvery}}
+	if err := e.st.RecordCommand(store.CommandRecord{Time: e.now.Add(-time.Minute), Session: "20261203-101500-abcdef-1", Actor: "alice", Via: "ssh", Kind: "exec",
+		Machine: "web-1", Command: "reboot", Error: "not run: the machine did not accept it"}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := e.b.TimelineRecords(context.Background(), owner, TimelineQuery{From: e.now.Add(-time.Hour), To: e.now, Kinds: []string{KindCommand}})
+	if err != nil || len(page.Events) != 1 {
+		t.Fatalf("the timeline: %+v %v", page, err)
+	}
+	if ev := page.Events[0]; ev.Result != "not run: the machine did not accept it" || ev.Summary != "alice asked for reboot on web-1: not run: the machine did not accept it" {
+		t.Errorf("the command: %+v", ev)
+	}
+}

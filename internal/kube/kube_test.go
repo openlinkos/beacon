@@ -46,6 +46,20 @@ type fakeAPI struct {
 	requests []http.Header
 	watching chan struct{}     // closed when a watch ends
 	disk     map[string][]byte // the files of the containers the file manager browses (files_test.go)
+	stream   http.HandlerFunc  // answers every upgrade in place of exec and files (stream_test.go)
+	pod      *string           // pod web-1 as the cluster shows it; empty: the credential may not read it
+}
+
+func (f *fakeAPI) setStream(h http.HandlerFunc) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.stream = h
+}
+
+func (f *fakeAPI) setPod(pod string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.pod = &pod
 }
 
 func newFakeAPI(t *testing.T) *fakeAPI {
@@ -75,6 +89,17 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 		writeJSONBody(w, http.StatusOK, map[string]any{"kind": "PodList", "items": []any{map[string]any{"metadata": map[string]any{"name": "web-1"}}}})
 	})
 	mux.HandleFunc("/api/v1/namespaces/default/pods/web-1", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		pod := f.pod
+		f.mu.Unlock()
+		if pod != nil && *pod == "" {
+			writeJSONBody(w, http.StatusForbidden, map[string]any{"kind": "Status", "status": "Failure", "reason": "Forbidden", "code": 403})
+			return
+		}
+		if pod != nil {
+			writeJSONBody(w, http.StatusOK, json.RawMessage(*pod))
+			return
+		}
 		writeJSONBody(w, http.StatusOK, map[string]any{"kind": "Pod", "metadata": map[string]any{"name": "web-1", "namespace": "default"}})
 	})
 	mux.HandleFunc("/api/v1/namespaces/default/pods/web-1/exec", f.exec)
@@ -112,9 +137,14 @@ func newFakeAPI(t *testing.T) *fakeAPI {
 	f.srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.requests = append(f.requests, r.Header.Clone())
+		stream := f.stream
 		f.mu.Unlock()
 		if r.Header.Get("Authorization") != "Bearer "+clusterToken {
 			writeJSONBody(w, http.StatusUnauthorized, map[string]any{"kind": "Status", "status": "Failure", "reason": "Unauthorized", "code": 401})
+			return
+		}
+		if stream != nil && r.Header.Get("Upgrade") != "" {
+			stream(w, r)
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -714,7 +744,7 @@ func TestExecRecorded(t *testing.T) {
 	waitFor(t, func() bool { r, _ := e.st.Session(live[0].ID); return !r.Ended.IsZero() })
 	r, _ := e.st.Session(live[0].ID)
 	if r.Cluster != "prod" || r.Namespace != "default" || r.Pod != "web-1" || r.Container != "app" || r.Machine != "cluster:prod" ||
-		r.Exit == nil || *r.Exit != 0 || r.Command != "sh -c 'cat -'" || r.Agent != "olivia / claude" || r.Via != Via ||
+		r.Exit == nil || *r.Exit != 0 || r.Command != "sh -c 'cat -'" || r.Agent != "olivia / claude" || r.Via != Via || r.Address != "127.0.0.1" ||
 		r.RecordingState != store.EvidenceComplete {
 		t.Fatalf("the session's record: %+v", r)
 	}

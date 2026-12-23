@@ -612,3 +612,289 @@ func TestEventsInTheOrderRecorded(t *testing.T) {
 		t.Errorf("newest first: %v, want %s", got, want)
 	}
 }
+
+// changes are the monitor's recorded changes of state, the oldest first, as "status<previous/seconds".
+func (h *harness) changes(id string) string {
+	var out []string
+	for _, ev := range h.e.Events(id, 100) {
+		out = append([]string{ev.Status + "<" + ev.Previous + "/" + strconv.Itoa(int(ev.DurationSeconds))}, out...)
+	}
+	return strings.Join(out, " ")
+}
+
+// A recovery that comes by way of a retry is news when the retry came after an outage, however short the
+// outage: some locations failed past the retries, passed, and one more failed once in between.
+func TestRecoveryThroughARetryIsRecorded(t *testing.T) {
+	h := newHarness(t, web(1))
+	h.check("web", map[string]bool{"us": true, "de": true, "sg": true})
+	h.check("web", map[string]bool{"us": false})
+	h.check("web", map[string]bool{"us": false})
+	h.check("web", map[string]bool{"de": false})
+	h.check("web", map[string]bool{"us": true}) // de still retrying
+	if s := h.status("web"); s != StatusPending {
+		t.Fatalf("us passes, de retries: %s", s)
+	}
+	h.check("web", map[string]bool{"de": true})
+	if got, want := h.changes("web"), "up<unknown/0 degraded<pending/60 up<degraded/180"; got != want {
+		t.Errorf("changes: %s, want %s", got, want)
+	}
+	// a mere retry stays silent
+	h.check("web", map[string]bool{"us": false})
+	h.check("web", map[string]bool{"us": true})
+	if got := h.changes("web"); strings.Count(got, " ") != 2 {
+		t.Errorf("a retry was recorded: %s", got)
+	}
+}
+
+// A monitor that was down and retries before it is up was down until it is up: one outage, one alert and
+// one recovery, in its changes, its history, its uptime and what the status pages read. So for a push
+// monitor and for the group both are in.
+func TestARetryDoesNotEndAnOutage(t *testing.T) {
+	probed, job := web(1), Monitor{ID: "backup", Type: TypePush, Interval: 60, Severity: "warning", Parent: "site"}
+	probed.Parent = "site"
+	h := newHarness(t, Monitor{ID: "site", Type: TypeGroup, Interval: 60, Severity: "critical"}, probed, job)
+	push := func(ok bool) { // at the minute check goes on to
+		h.now = h.now.Add(time.Minute)
+		h.e.Observe([]Result{{Monitor: "backup", At: h.now, OK: ok, Reason: "exit 1"}})
+		h.now = h.now.Add(-time.Minute)
+	}
+	start := h.now
+	push(true)
+	h.check("web", map[string]bool{"us": true})
+	push(true)
+	h.check("web", map[string]bool{"us": false})
+	push(false)
+	h.check("web", map[string]bool{"us": false})
+	began := map[string]time.Time{}
+	for _, a := range h.posted {
+		began[a.Labels["monitor"]] = a.StartsAt
+	}
+	if h.status("web") != StatusDown || h.status("backup") != StatusDown || h.status("site") != StatusDown || len(began) != 3 {
+		t.Fatalf("down: web %s, backup %s, site %s; %+v", h.status("web"), h.status("backup"), h.status("site"), h.posted)
+	}
+	// someone allows more retries: neither has failed that often
+	h.monitors[1].Retries, h.monitors[2].Retries = 5, 5
+	retrying := func() {
+		t.Helper()
+		h.posted = nil
+		h.now = h.now.Add(10 * time.Second)
+		h.e.Tick()
+		for _, id := range []string{"web", "backup", "site"} {
+			if s := h.status(id); s != StatusPending {
+				t.Fatalf("%s retries: %s", id, s)
+			}
+			if down := h.e.Histories(h.monitors)[id].Outages(start); len(down) != 1 || !down[0].To.IsZero() {
+				t.Errorf("%s is in an outage: %+v", id, down)
+			}
+		}
+		if len(h.posted) != 3 {
+			t.Fatalf("each alert goes on: %+v", h.posted)
+		}
+		for _, a := range h.posted {
+			if !a.EndsAt.After(h.now) || !a.StartsAt.Equal(began[a.Labels["monitor"]]) || strings.Contains(a.Annotations["description"], "no reason") {
+				t.Errorf("the alert goes on, with its start and its reason: %+v", a)
+			}
+		}
+		if j := string(h.e.Judged(h.now)); strings.Count(j, "} 0 ") != 2 {
+			t.Errorf("for the status pages, down: %s", j)
+		}
+	}
+	retrying()
+	h.e.Flush()
+	h.e = h.evaluator() // a restart in between
+	retrying()
+	// down again, within the outage
+	h.monitors[1].Retries, h.monitors[2].Retries = 1, 0
+	h.now = h.now.Add(10 * time.Second)
+	h.e.Tick()
+	if h.status("web") != StatusDown || !h.e.Summary(h.monitors[1], 0).Since.Equal(began["web"]) {
+		t.Errorf("down since it went down: %+v", h.e.Summary(h.monitors[1], 0))
+	}
+	h.monitors[1].Retries, h.monitors[2].Retries = 5, 5
+	retrying()
+	h.now = start.Add(3 * time.Minute)
+	push(true)
+	h.check("web", map[string]bool{"us": true})
+	if len(h.posted) != 3 {
+		t.Errorf("each alert resolves once: %+v", h.posted)
+	}
+	for _, a := range h.posted {
+		if a.EndsAt.After(h.now) {
+			t.Errorf("resolved: %+v", a)
+		}
+	}
+	h.now = h.now.Add(10 * time.Second)
+	h.posted = nil
+	h.e.Tick()
+	if len(h.posted) != 0 {
+		t.Errorf("nothing more to say: %+v", h.posted)
+	}
+	for id, want := range map[string]string{
+		"web":    "up<unknown/0 down<pending/60 up<down/60",
+		"backup": "up<unknown/0 down<up/120 up<down/60",
+		"site":   "up<unknown/0 down<pending/60 up<down/60",
+	} {
+		if got := h.changes(id); got != want {
+			t.Errorf("%s: %s, want %s", id, got, want)
+		}
+		if down := h.e.Histories(h.monitors)[id].Outages(start); len(down) != 1 || down[0].To.Sub(down[0].From) != time.Minute {
+			t.Errorf("%s was down once, for a minute: %+v", id, down)
+		}
+	}
+}
+
+// Coming back from maintenance by way of a retry is news too: the record would say maintenance for ever.
+func TestUpAfterMaintenanceThroughARetry(t *testing.T) {
+	h := newHarness(t, web(1))
+	h.check("web", map[string]bool{"us": true})
+	h.maint["web"] = true
+	h.check("web", map[string]bool{"us": true})
+	h.maint["web"] = false
+	h.check("web", map[string]bool{"us": false})
+	h.check("web", map[string]bool{"us": true})
+	if got, want := h.changes("web"), "up<unknown/0 maintenance<up/60 up<pending/60"; got != want {
+		t.Errorf("changes: %s, want %s", got, want)
+	}
+}
+
+// late is a result that arrives now with an earlier time of its own: a job's report that waited, or a
+// batch a location kept while it could not reach Beacon.
+func (h *harness) late(id, location string, ago time.Duration, ok bool) {
+	h.t.Helper()
+	r := Result{Monitor: id, Location: location, At: h.now.Add(-ago), OK: ok}
+	if !ok {
+		r.Reason = "timeout"
+	}
+	h.e.Observe([]Result{r})
+}
+
+// ordered fails the test unless the monitor's changes follow each other in time, each saying truly how
+// long the state it left had lasted, and its beats and its counts by the hour do too.
+func (h *harness) ordered(id string) {
+	h.t.Helper()
+	evs := h.e.Events(id, 100)
+	for i, ev := range evs {
+		if ev.DurationSeconds < 0 {
+			h.t.Errorf("%s at %s says the state before it lasted %v seconds", ev.Status, ev.At.Format(time.TimeOnly), ev.DurationSeconds)
+		}
+		if i+1 < len(evs) && ev.At.Before(evs[i+1].At) {
+			h.t.Errorf("%s at %s is recorded after %s at %s", ev.Status, ev.At.Format(time.TimeOnly), evs[i+1].Status, evs[i+1].At.Format(time.TimeOnly))
+		}
+	}
+	bs := h.e.Heartbeats(id, "", 100)
+	for i := range bs {
+		if i > 0 && bs[i-1].At.Before(bs[i].At) {
+			h.t.Errorf("a beat of %s stands after one of %s", bs[i-1].At.Format(time.TimeOnly), bs[i].At.Format(time.TimeOnly))
+		}
+	}
+	for i, list := 0, h.e.states[id].Hours; i < len(list); i++ {
+		if i > 0 && list[i].Start <= list[i-1].Start {
+			h.t.Errorf("the hours are counted out of order: %+v", list)
+		}
+	}
+}
+
+// ticks judges every ten seconds for d.
+func (h *harness) ticks(d time.Duration) {
+	for end := h.now.Add(d); h.now.Before(end); {
+		h.now = h.now.Add(10 * time.Second)
+		h.posted = nil
+		h.e.Tick()
+	}
+}
+
+// A job's report that waited on its way: sent before Beacon called the job late, it ends the outage when
+// it arrives, and not before the outage began.
+func TestPushThatArrivesLate(t *testing.T) {
+	job := func() Monitor {
+		return Monitor{ID: "job", Type: TypePush, Interval: 60, Retries: 1, Severity: "warning"}
+	}
+	h := newHarness(t, job())
+	h.late("job", "", 0, true)
+	h.ticks(140 * time.Second) // down since the second minute
+	h.late("job", "", 50*time.Second, true)
+	h.ticks(10 * time.Second)
+	if got, want := h.changes("job"), "up<unknown/0 down<pending/60 up<down/20"; got != want {
+		t.Errorf("sent before the outage: %s, want %s", got, want)
+	}
+	h.ordered("job")
+	if !h.resolved(AlertDown) {
+		t.Error("the alert goes on")
+	}
+
+	// so old that the job is late all the same: the outage goes on
+	h = newHarness(t, job())
+	h.late("job", "", 0, true)
+	h.ticks(5 * time.Minute)
+	h.late("job", "", 4*time.Minute, true)
+	h.ticks(time.Minute)
+	if got, want := h.changes("job"), "up<unknown/0 down<pending/60"; got != want || h.resolved(AlertDown) {
+		t.Errorf("an old report: %s, want %s, resolved %v", got, want, h.resolved(AlertDown))
+	}
+	h.ordered("job")
+
+	// sent in the outage, and followed by silence: it ended then, and the next began when the job was late again
+	h = newHarness(t, job())
+	h.late("job", "", 0, true)
+	h.ticks(10 * time.Minute)
+	h.late("job", "", 5*time.Minute, true)
+	h.ticks(time.Minute)
+	if got, want := h.changes("job"), "up<unknown/0 down<pending/60 up<down/180 down<pending/60"; got != want {
+		t.Errorf("sent in the outage: %s, want %s", got, want)
+	}
+	h.ordered("job")
+
+	// overtaken by the job's own word that it failed
+	h = newHarness(t, job())
+	h.late("job", "", 0, true)
+	h.ticks(30 * time.Second)
+	h.late("job", "", 0, false)
+	h.late("job", "", 0, false)
+	h.late("job", "", 10*time.Second, true)
+	if s := h.status("job"); s != StatusDown {
+		t.Errorf("a report older than the failure: %s", s)
+	}
+	h.ordered("job")
+}
+
+// A location's results that waited: those from before the state the others put the monitor in do not
+// date its next change before it.
+func TestResultsThatArriveLate(t *testing.T) {
+	h := newHarness(t, web(0))
+	h.check("web", map[string]bool{"us": true, "de": true, "sg": true})
+	h.now = h.now.Add(2 * time.Hour)
+	h.check("web", map[string]bool{"de": false, "sg": false})
+	h.check("web", map[string]bool{"de": false, "sg": false})
+	if s := h.status("web"); s != StatusDown {
+		t.Fatalf("two locations fail: %s", s)
+	}
+	h.late("web", "us", 90*time.Minute, true) // from before the outage, and of another hour
+	h.late("web", "de", 2*time.Minute, true)  // older than its last: a batch sent again
+	h.ordered("web")
+	h.check("web", map[string]bool{"us": true, "de": true, "sg": true})
+	h.ordered("web")
+	if evs := h.e.Events("web", 1); evs[0].Status != StatusUp || evs[0].DurationSeconds != 60 && evs[0].Previous != StatusDegraded {
+		t.Errorf("the end of the outage: %+v", evs[0])
+	}
+
+	// a location alone, whose results came late: the outage they tell of has its own times
+	h = newHarness(t, Monitor{ID: "web", Type: TypeHTTP, Target: "https://example.com/", Locations: []string{"us"}, Severity: "critical"})
+	h.check("web", map[string]bool{"us": true})
+	h.now = h.now.Add(30 * time.Minute)
+	h.e.Tick()
+	h.late("web", "us", 20*time.Minute, false)
+	h.late("web", "us", 19*time.Minute, false)
+	h.late("web", "us", 10*time.Minute, true)
+	if got, want := h.changes("web"), "up<unknown/0 down<up/600 up<down/600"; got != want {
+		t.Errorf("an outage told afterwards: %s, want %s", got, want)
+	}
+	h.ordered("web")
+
+	// a clock ahead of Beacon's does not date a change after the one that follows it
+	h = newHarness(t, web(0))
+	h.late("web", "us", -10*time.Minute, true)
+	h.maint["web"] = true
+	h.now = h.now.Add(time.Minute)
+	h.e.Tick()
+	h.ordered("web")
+}

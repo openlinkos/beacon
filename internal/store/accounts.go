@@ -95,6 +95,8 @@ type Account struct {
 	Terminal *TerminalPrefs `json:"terminal,omitempty"`
 	// GettingStartedHidden is set once they hid the overview's list of first steps.
 	GettingStartedHidden bool `json:"getting_started_hidden,omitempty"`
+	// Version moves with the role, the name, the address, the Feishu ID and Disabled (versions.go).
+	Version int64 `json:"version"`
 }
 
 // TerminalPrefs is how a person's terminal in the console looks, in every tab and every browser:
@@ -403,11 +405,11 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 			return ErrNotFound
 		}
 		hash, created, tf, keys, handle := a.PasswordHash, a.Created, a.TwoFactor, a.WebAuthn, a.WebAuthnUser
-		email, verified, codes := a.Email, a.EmailVerified, a.EmailCodes
+		email, verified, codes, version := a.Email, a.EmailVerified, a.EmailCodes, a.Version
 		if err := change(&a); err != nil {
 			return err
 		}
-		a.Email, a.EmailVerified, a.EmailCodes = email, verified, codes
+		a.Email, a.EmailVerified, a.EmailCodes, a.Version = email, verified, codes, version
 		if !ValidRole(a.Role) {
 			return fmt.Errorf("unknown role %q; roles are %s", a.Role, strings.Join(Roles, ", "))
 		}
@@ -427,6 +429,9 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 			if err := deleteLinks(tx, func(l AccountLink) bool { return l.Maker == "user:"+username }); err != nil {
 				return err
 			}
+		}
+		if a.Role != prev.Role || a.Disabled != prev.Disabled || a.DisplayName != prev.DisplayName || a.FeishuOpenID != prev.FeishuOpenID {
+			a.Version++
 		}
 		out = a
 		if err := putAccount(tx, a); err != nil {
@@ -933,7 +938,10 @@ func (s *Store) join(code, username, displayName, password string, record func(A
 		if l.Kind == LinkSetup {
 			by = "setup"
 		}
-		a = Account{Username: username, DisplayName: dn, Role: l.Role, PasswordHash: hash, Created: now, CreatedBy: by, LastSignIn: now}
+		a = Account{Username: username, DisplayName: dn, Role: l.Role, PasswordHash: hash, Created: now, CreatedBy: by, LastSignIn: now, Version: 1}
+		if err := leaveGroups(tx, username); err != nil { // where someone before them had the name
+			return err
+		}
 		if l.Kind == LinkInvite && l.Email != "" {
 			a.Email, a.EmailVerified = l.Email, now
 		}
@@ -1061,6 +1069,9 @@ func (s *Store) DeleteAccount(username string, record func(Account, []string) []
 			return err
 		}
 		if _, err := forgetRemembered(tx, username); err != nil {
+			return err
+		}
+		if err := leaveGroups(tx, username); err != nil {
 			return err
 		}
 		if err := dropSubject(tx, "user:"+username); err != nil { // their rule, and their place in others

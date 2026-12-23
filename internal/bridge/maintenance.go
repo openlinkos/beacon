@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -35,10 +36,13 @@ const (
 )
 
 // ErrNoMaintenance means there is no maintenance window with that id; ErrMaintenanceEnded that it has
-// ended, or was called off, already.
+// ended, or was called off, already; ErrMaintenanceChanged that it changed since the version the caller
+// last saw; ErrPersonsMaintenance that a person planned it, and only a person changes it.
 var (
-	ErrNoMaintenance    = errors.New("no such maintenance window")
-	ErrMaintenanceEnded = errors.New("the maintenance window has ended")
+	ErrNoMaintenance      = errors.New("no such maintenance window")
+	ErrMaintenanceEnded   = errors.New("the maintenance window has ended")
+	ErrMaintenanceChanged = errors.New("the maintenance changed since it was read")
+	ErrPersonsMaintenance = errors.New("a person planned this maintenance, and only a person changes it; plan one of your own, or end it")
 )
 
 // MaintenanceInput is a maintenance window to plan. A start in the past, or none, is now: a window
@@ -57,11 +61,17 @@ type MaintenanceInput struct {
 // maxRecurring is how long a recurring or manual maintenance may run before it is planned again.
 const maxRecurring = 366 * 24 * time.Hour
 
-func prepareMaintenance(now time.Time, in MaintenanceInput) (MaintenanceInput, error) {
+// prepareMaintenance checks what is asked for, of a new one (began is zero) or of one that began at began:
+// its start has passed and stays, unless a later one is asked for.
+func prepareMaintenance(now time.Time, in MaintenanceInput, began time.Time) (MaintenanceInput, error) {
 	title, desc := cleanLine(strings.TrimSpace(in.Title)), clean(strings.TrimSpace(in.Description), maxLong, true)
 	start, end := in.StartsAt, in.EndsAt
 	if start.Before(now) {
 		start = now
+	}
+	from := start // recurring maintenance runs a year from its start, or from its latest change
+	if !began.IsZero() && !start.After(now) {
+		start = began
 	}
 	var svcs []string
 	for _, s := range in.Services {
@@ -79,16 +89,18 @@ func prepareMaintenance(now time.Time, in MaintenanceInput) (MaintenanceInput, e
 			return MaintenanceInput{}, fmt.Errorf("%w: %w", ErrBadInput, err)
 		}
 		if end.IsZero() {
-			end = start.Add(maxRecurring)
+			end = from.Add(maxRecurring)
 		}
 		switch {
 		case title == "":
 			return MaintenanceInput{}, fmt.Errorf("%w: give the maintenance a title: what is done, for the status pages", ErrBadInput)
+		case utf8.RuneCountInString(title) > 200:
+			return MaintenanceInput{}, fmt.Errorf("%w: the title is at most 200 characters", ErrBadInput)
 		case len(svcs) == 0 || len(svcs) > maxMaintenanceSvcs:
 			return MaintenanceInput{}, fmt.Errorf("%w: name the monitors the work touches (1 to %d)", ErrBadInput, maxMaintenanceSvcs)
 		case slices.ContainsFunc(svcs, func(s string) bool { return !catalog.LabelValueOK(s) }):
 			return MaintenanceInput{}, fmt.Errorf("%w: a monitor is named by its id, without quotes, backslashes or control characters", ErrBadInput)
-		case !end.After(start) || end.Sub(start) > maxRecurring:
+		case !end.After(from) || end.Sub(from) > maxRecurring:
 			return MaintenanceInput{}, fmt.Errorf("%w: ends_at is after starts_at, within a year", ErrBadInput)
 		case start.Sub(now) > maxMaintenanceAhead:
 			return MaintenanceInput{}, fmt.Errorf("%w: it starts within 90 days", ErrBadInput)
@@ -105,7 +117,7 @@ func prepareMaintenance(now time.Time, in MaintenanceInput) (MaintenanceInput, e
 		return MaintenanceInput{}, fmt.Errorf("%w: name the services the work touches (1 to %d, as their probe targets' service label)", ErrBadInput, maxMaintenanceSvcs)
 	case slices.ContainsFunc(svcs, func(s string) bool { return !catalog.LabelValueOK(s) }):
 		return MaintenanceInput{}, fmt.Errorf("%w: a service is a service label's value, without quotes, backslashes or control characters", ErrBadInput)
-	case end.IsZero() || !end.After(start):
+	case end.IsZero() || !end.After(from):
 		return MaintenanceInput{}, fmt.Errorf("%w: ends_at must be after starts_at and in the future", ErrBadInput)
 	case end.Sub(start) > maxMaintenance:
 		return MaintenanceInput{}, fmt.Errorf("%w: a window lasts at most 7 days", ErrBadInput)
@@ -119,7 +131,7 @@ func prepareMaintenance(now time.Time, in MaintenanceInput) (MaintenanceInput, e
 // to the alert chat.
 func (b *Bridge) ScheduleMaintenance(ctx context.Context, who Actor, in MaintenanceInput) (store.Maintenance, error) {
 	now := b.now()
-	next, err := prepareMaintenance(now, in)
+	next, err := prepareMaintenance(now, in, time.Time{})
 	if err != nil {
 		return store.Maintenance{}, err
 	}
@@ -129,33 +141,14 @@ func (b *Bridge) ScheduleMaintenance(ctx context.Context, who Actor, in Maintena
 	}
 	m := store.Maintenance{ID: "m-" + hex.EncodeToString(raw), Title: next.Title, Description: next.Description,
 		Services: next.Services, StartsAt: next.StartsAt, EndsAt: next.EndsAt,
-		CreatedBy: who.Name, Via: who.Via, Created: now, ByAgent: !pausesPeople(who), Schedule: next.Schedule}
+		CreatedBy: who.Name, Via: who.Via, Created: now, ByAgent: !pausesPeople(who), Schedule: next.Schedule, Version: 1}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	undo := func() {
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		for _, id := range m.Silences {
-			if err := b.d.AM.ExpireSilence(ctx, id); err != nil {
-				b.d.Log.Error("could not undo a maintenance silence", "window", m.ID, "silence", id, "err", err)
-			}
-		}
-	}
-	// A single window silences its services' alerts for its time; manual and recurring maintenance
-	// quiets them while it is active (InMaintenance), as the monitors and the router ask.
-	for _, s := range m.Services {
-		if m.Schedule != nil {
-			break
-		}
-		id, err := b.createSilence(ctx, map[string]string{"service": s}, m.StartsAt, m.EndsAt, who, MaintenancePrefix+" "+m.Title)
-		if err != nil {
-			undo()
-			return store.Maintenance{}, err
-		}
-		m.Silences = append(m.Silences, id)
+	if m.Silences, err = b.silenceMaintenance(ctx, m, who, now); err != nil {
+		return store.Maintenance{}, err
 	}
 	if err := b.d.Store.PutMaintenance(m, now.Add(-store.KeepStatus)); err != nil {
-		undo()
+		b.undoSilences(ctx, m.ID, m.Silences)
 		return store.Maintenance{}, err
 	}
 	what := strings.Join(m.Services, ", ")
@@ -163,6 +156,167 @@ func (b *Bridge) ScheduleMaintenance(ctx context.Context, who Actor, in Maintena
 		Detail: fmt.Sprintf("%s from %s to %s: %s", what, m.StartsAt.UTC().Format(time.RFC3339), m.EndsAt.UTC().Format(time.RFC3339), m.Title)})
 	b.echo(ctx, b.t("%s planned maintenance \"%s\" of %s from %s to %s via %s", who.Name, m.Title, what, b.when(m.StartsAt), b.when(m.EndsAt), b.viaName(who.Via)))
 	return m, nil
+}
+
+// silenceMaintenance makes the silences of m, all or none. A single window silences its services' alerts
+// for its time, from now on; manual and recurring maintenance quiets them while it is active
+// (InMaintenance), as the monitors and the router ask.
+func (b *Bridge) silenceMaintenance(ctx context.Context, m store.Maintenance, who Actor, now time.Time) ([]string, error) {
+	if m.Schedule != nil {
+		return nil, nil
+	}
+	start := m.StartsAt
+	if start.Before(now) {
+		start = now
+	}
+	var made []string
+	for _, s := range m.Services {
+		id, err := b.createSilence(ctx, map[string]string{"service": s}, start, m.EndsAt, who, MaintenancePrefix+" "+m.Title)
+		if err != nil {
+			b.undoSilences(ctx, m.ID, made)
+			return nil, err
+		}
+		made = append(made, id)
+	}
+	return made, nil
+}
+
+func (b *Bridge) undoSilences(ctx context.Context, window string, ids []string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	for _, id := range ids {
+		if err := b.d.AM.ExpireSilence(ctx, id); err != nil {
+			b.d.Log.Error("could not undo a maintenance silence", "window", window, "silence", id, "err", err)
+		}
+	}
+}
+
+// UpdateMaintenance changes maintenance that has not ended, whole, at version ifVersion (0: whatever it is),
+// as Uptime Kuma does: what is asked for holds at once. One in force keeps the start it had, or leaves
+// force until a later start asked for; a monitor taken out alerts again, and one added is quiet from now
+// on. What it covered until now, by the schedule it had, stays planned work on the status pages, and an
+// added monitor's time before now does not become so (Covered, CoversFrom).
+//
+// Only a person changes a person's maintenance, since it quiets monitors; an agent may end it, which brings
+// the alerts back. An agent's that a person changes is the person's from then on, and quiets its monitors.
+func (b *Bridge) UpdateMaintenance(ctx context.Context, id string, who Actor, in MaintenanceInput, ifVersion int64) (store.Maintenance, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	was, ok := b.d.Store.MaintenanceWindow(id)
+	if !ok {
+		return store.Maintenance{}, ErrNoMaintenance
+	}
+	now := b.now()
+	switch {
+	case was.Cancelled || !was.End().After(now):
+		return was, fmt.Errorf("%w: maintenance window %s ended already", ErrMaintenanceEnded, id)
+	case !was.ByAgent && !pausesPeople(who):
+		return was, ErrPersonsMaintenance
+	case ifVersion != 0 && ifVersion != was.Version:
+		return was, fmt.Errorf("%w: version %d is in force, not %d", ErrMaintenanceChanged, was.Version, ifVersion)
+	}
+	began := time.Time{}
+	if !was.StartsAt.After(now) {
+		began = was.StartsAt
+	}
+	next, err := prepareMaintenance(now, in, began)
+	if err != nil {
+		return store.Maintenance{}, err
+	}
+	m := was
+	m.Title, m.Description, m.Services, m.StartsAt, m.EndsAt, m.Schedule = next.Title, next.Description, next.Services, next.StartsAt, next.EndsAt, next.Schedule
+	m.ByAgent, m.Version, m.Updated, m.UpdatedBy = !pausesPeople(who), was.Version+1, now, who.Name
+	keepCovered(&m, was, now)
+	if m.Schedule != nil || was.Schedule != nil || m.Title != was.Title || m.ByAgent != was.ByAgent || !slices.Equal(m.Services, was.Services) ||
+		!m.StartsAt.Equal(was.StartsAt) || !m.EndsAt.Equal(was.EndsAt) {
+		made, err := b.silenceMaintenance(ctx, m, who, now) // before the others end, so that nothing alerts in between
+		if err != nil {
+			return store.Maintenance{}, err
+		}
+		// Those a change ended stay its own: their comment would make windows of them on the status pages.
+		m.Silences = append(made, was.Silences...)
+		if err := b.d.Store.PutMaintenance(m, now.Add(-store.KeepStatus)); err != nil {
+			b.undoSilences(ctx, m.ID, made)
+			return store.Maintenance{}, err
+		}
+		for _, s := range was.Silences {
+			_ = b.d.AM.ExpireSilence(ctx, s) // one ended some other way stays ended
+		}
+	} else if err := b.d.Store.PutMaintenance(m, now.Add(-store.KeepStatus)); err != nil {
+		return store.Maintenance{}, err
+	}
+	what := strings.Join(m.Services, ", ")
+	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "maintenance_update", Target: m.ID,
+		Detail: fmt.Sprintf("%s from %s to %s: %s (%s)", what, m.StartsAt.UTC().Format(time.RFC3339), m.EndsAt.UTC().Format(time.RFC3339), m.Title, maintenanceChange(was, m))})
+	b.echo(ctx, b.t("%s changed maintenance \"%s\" of %s, now from %s to %s, via %s", who.Name, m.Title, what, b.when(m.StartsAt), b.when(m.EndsAt), b.viaName(who.Via)))
+	return m, nil
+}
+
+// keepCovered notes in m, changed from was at now, what was covered until now, unless m goes on covering
+// the same from the same start: of recurring maintenance the schedule it had, and of one in force now the
+// time since its start.
+func keepCovered(m *store.Maintenance, was store.Maintenance, now time.Time) {
+	m.Covered = slices.DeleteFunc(slices.Clone(was.Covered), func(s store.MaintenanceSpan) bool { return s.To.Before(now.Add(-store.KeepStatus)) })
+	var from, start time.Time
+	if was.ActiveAt(now) {
+		from, _, _ = was.Occurrence(now)
+	}
+	if m.ActiveAt(now) {
+		start, _, _ = m.Occurrence(now)
+	}
+	same := !was.Recurs() || m.StartsAt.Equal(was.StartsAt) && reflect.DeepEqual(m.Schedule, was.Schedule)
+	if same && from.Equal(start) && slices.Equal(m.Services, was.Services) && m.ByAgent == was.ByAgent {
+		return
+	}
+	since := func(t time.Time) time.Time {
+		if was.CoversFrom.After(t) {
+			return was.CoversFrom
+		}
+		return t
+	}
+	keep := func(s store.MaintenanceSpan) {
+		if s.To.After(s.From) {
+			s.Services, s.ByAgent = was.Services, was.ByAgent
+			m.Covered = append(m.Covered, s)
+		}
+	}
+	if was.Recurs() {
+		to := now
+		if !from.IsZero() {
+			to = from
+		}
+		keep(store.MaintenanceSpan{From: since(was.StartsAt), To: to, Schedule: was.Schedule, Title: was.Title, Began: was.StartsAt})
+	}
+	if !from.IsZero() {
+		keep(store.MaintenanceSpan{From: since(from), To: now})
+	}
+	m.CoversFrom = now
+}
+
+// maintenanceChange says what differs between a and b, for the operation log.
+func maintenanceChange(a, b store.Maintenance) string {
+	var parts []string
+	add := func(what, x, y string) {
+		if x != y {
+			parts = append(parts, what+" "+x+" -> "+y)
+		}
+	}
+	at := func(t time.Time) string { return t.UTC().Format(time.RFC3339) }
+	add("title", fmt.Sprintf("%q", a.Title), fmt.Sprintf("%q", b.Title))
+	if a.Description != b.Description {
+		parts = append(parts, "description")
+	}
+	add("monitors", strings.Join(a.Services, ","), strings.Join(b.Services, ","))
+	add("starts", at(a.StartsAt), at(b.StartsAt))
+	add("ends", at(a.EndsAt), at(b.EndsAt))
+	add("repeats", a.Schedule.String(), b.Schedule.String())
+	if a.ByAgent && !b.ByAgent {
+		parts = append(parts, "a person's now, quieting its monitors")
+	}
+	if len(parts) == 0 {
+		return "nothing changed"
+	}
+	return strings.Join(parts, "; ")
 }
 
 // EndMaintenance ends a maintenance window now, or calls it off before it began: its silences end, and
@@ -181,7 +335,7 @@ func (b *Bridge) EndMaintenance(ctx context.Context, id string, who Actor) (stor
 	for _, s := range m.Silences {
 		_ = b.d.AM.ExpireSilence(ctx, s) // one ended some other way stays ended
 	}
-	m.Ended = now
+	m.Ended, m.Version = now, m.Version+1
 	m.Cancelled = now.Before(m.StartsAt)
 	if err := b.d.Store.PutMaintenance(m, now.Add(-store.KeepStatus)); err != nil {
 		return store.Maintenance{}, err

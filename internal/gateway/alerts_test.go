@@ -1,10 +1,13 @@
 package gateway
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/openlinkos/beacon/internal/router"
 )
 
 const rulesToken = "rules-0123456789abcdef0123456789"
@@ -67,5 +70,17 @@ func TestAlertPostsAreCapped(t *testing.T) {
 	code(t, e.do("POST", "/api/v2/alerts", rulesToken, body), http.StatusOK, "")
 	if len(e.posted) != 2*alertsPerPost+50 {
 		t.Fatalf("the rule engine's post: %d alerts in all", len(e.posted))
+	}
+}
+
+// TestAlertNotKeptIsRefused: a sender whose alert could not be stored hears that it should send it again.
+func TestAlertNotKeptIsRefused(t *testing.T) {
+	e := newEnv(t, true)
+	e.refuse = fmt.Errorf("%w: disk full", router.ErrNotKept)
+	body := `[{"labels":{"alertname":"DeployFailed","severity":"critical"}}]`
+	rec := e.do("POST", "/api/v2/alerts", e.flux, body)
+	code(t, rec, http.StatusServiceUnavailable, "alerts.not_kept")
+	if strings.Contains(rec.Body.String(), "disk full") {
+		t.Errorf("the answer tells of the store: %s", rec.Body)
 	}
 }
