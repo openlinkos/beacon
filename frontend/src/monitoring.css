@@ -54,6 +54,10 @@
 .mon-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mon-row-title strong, .mon-row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mon-row-text small { font-size: 12px; }
+
+/* ---- self-healing rules: before a column is left out, the cells take two lines and what a rule does is cut short */
+.data-grid:not([data-narrow]) .healing-cell :is(.tag-list, .job-last) { flex-wrap: wrap; row-gap: 3px; }
+@media (min-width: 761px) { .healing-cell .mon-row-name { width: 0; min-width: max(100%, 180px); } }
 .notice-why { display: block; margin-top: 4px; font-size: 12px; }
 .mon-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: oklch(var(--tint) / 0.3); }
 .mon-dot[data-tone='danger'] { background: var(--ember); }
