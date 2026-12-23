@@ -155,7 +155,8 @@
 .card > .mono-block + .facts { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--border); }
 /* a name or a key that is copied: its button shows when it is pointed at */
 .mono-copy { display: inline-flex; align-items: center; gap: 4px; }
-.mono-copy > code { white-space: pre-wrap; } /* a command of several lines keeps them */
+.dialog .mono-copy, .card > .mono-copy { max-width: 100%; } /* a long address wraps, in tables it does not */
+.dialog .mono-copy > code, .card > .mono-copy > code { min-width: 0; overflow-wrap: anywhere; }
 .mono-copy .icon-btn { width: 24px; height: 24px; opacity: 0; }
 .mono-copy:hover .icon-btn, .mono-copy .icon-btn:focus-visible { opacity: 1; }
 @media (hover: none) { .mono-copy .icon-btn { opacity: 1; } }

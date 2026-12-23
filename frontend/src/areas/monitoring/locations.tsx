@@ -219,6 +219,7 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
     },
   })
 
+  const command = (issued?.command ?? '').replace('BEACON_ADDRESS', ownAddress())
   return (
     <Dialog title={loc ? loc.name || loc.id : t('Add location')} subtitle={loc?.id} onClose={onClose} footer={editable && (
       <>
@@ -264,8 +265,11 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
           {issued
             ? (
               <>
-                <Mono copy={s => void copyText(s, t('Copied'), true)}>{(issued.command ?? '').replace('BEACON_ADDRESS', ownAddress())}</Mono>
                 <p className="muted-text">{t('Shown once. Run it on the location’s machine, which needs Docker.')}</p>
+                <pre className="mono-block">{command}</pre>
+                <div className="button-row">
+                  <button type="button" className="button btn-sm" onClick={() => void copyText(command, t('Copied'), true)}><Icon name="copy" size="xs" /><span>{t('Copy')}</span></button>
+                </div>
                 {onlyHere(ownAddress(issued.gateway)) && <p className="callout callout-warning">{t('Other machines cannot reach {address}. Change the public address first.', { address: ownAddress(issued.gateway) })}</p>}
                 <p className="muted-text">{t('Without Docker, save the token to a file and run:')}</p>
                 <Mono copy={s => void copyText(s, t('Copied'), true)}>{issued.secret}</Mono>
