@@ -208,13 +208,13 @@ func (p *Postgres) View(fn func(Tx) error) error {
 	defer cancel()
 	tx, err := p.read.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {
-		return err
+		return readFailed(err)
 	}
-	st := &pgTx{tx: tx, ctx: ctx}
+	st := newPgTx(ctx, tx, false)
 	err = fn(st)
 	if st.err != nil {
 		_ = tx.Rollback()
-		return st.err
+		return readFailed(st.err)
 	}
 	if err != nil {
 		_ = tx.Rollback()
@@ -262,7 +262,7 @@ func (p *Postgres) Update(fn func(Tx) error) error {
 		return err
 	}
 	defer cancel()
-	st := &pgTx{tx: tx, write: true, ctx: ctx}
+	st := newPgTx(ctx, tx, true)
 	return finishWrite(tx, st, fn(st))
 }
 
@@ -274,7 +274,7 @@ func (p *Postgres) UpdateBoth(fn func(tx Tx, raw *sql.Tx) error) error {
 		return err
 	}
 	defer cancel()
-	st := &pgTx{tx: tx, write: true, ctx: ctx}
+	st := newPgTx(ctx, tx, true)
 	return finishWrite(tx, st, fn(st, tx))
 }
 
@@ -322,46 +322,10 @@ func (p *Postgres) Handle() *sql.DB { return p.read }
 // WriteHandle is the write pool, whose single connection serialises the writes.
 func (p *Postgres) WriteHandle() *sql.DB { return p.write }
 
-type pgTx struct {
-	tx    *sql.Tx
-	write bool
-	ctx   context.Context
-	err   error // first read or write that failed; later calls no-op and Update/View return it
-}
+type pgTx struct{ sqlTx }
 
-func (t *pgTx) fail(err error) error {
-	if t.err == nil {
-		t.err = err
-	}
-	return t.err
-}
-
-func (t *pgTx) context() context.Context {
-	if t.ctx != nil {
-		return t.ctx
-	}
-	return context.Background()
-}
-
-// query builds the statement with PostgreSQL's $N placeholders from one written with ?, and keeps
-// the arguments beside it.
-func (t *pgTx) query(sql string, args ...any) (string, []any) {
-	if len(args) == 0 {
-		return sql, args
-	}
-	var b strings.Builder
-	n := 0
-	for {
-		i := strings.IndexByte(sql, '?')
-		if i < 0 {
-			b.WriteString(sql)
-			return b.String(), args
-		}
-		n++
-		b.WriteString(sql[:i])
-		fmt.Fprintf(&b, "$%d", n)
-		sql = sql[i+1:]
-	}
+func newPgTx(ctx context.Context, tx *sql.Tx, write bool) *pgTx {
+	return &pgTx{sqlTx{tx: tx, ctx: ctx, write: write, dollar: true}}
 }
 
 func (t *pgTx) Get(bucket, key []byte) []byte {
@@ -397,6 +361,7 @@ func (t *pgTx) Put(bucket, key, value []byte) error {
 	if err != nil {
 		return t.fail(err)
 	}
+	t.changed(bucket, key)
 	return nil
 }
 
@@ -409,59 +374,8 @@ func (t *pgTx) Delete(bucket, key []byte) error {
 	if err != nil {
 		return t.fail(err)
 	}
+	t.changed(bucket, key)
 	return nil
-}
-
-func (t *pgTx) Range(bucket []byte, r Range, fn func(k, v []byte) bool) {
-	if t.err != nil {
-		return
-	}
-	q := "SELECT k, v FROM kv WHERE bucket = ?"
-	args := []any{string(bucket)}
-	if len(r.Prefix) > 0 {
-		q += " AND k >= ?"
-		args = append(args, r.Prefix)
-		if end := prefixEnd(r.Prefix); end != nil {
-			q += " AND k < ?"
-			args = append(args, end)
-		}
-	}
-	if len(r.Start) > 0 {
-		if r.Reverse {
-			q += " AND k < ?"
-		} else {
-			q += " AND k >= ?"
-		}
-		args = append(args, r.Start)
-	}
-	if r.Reverse {
-		q += " ORDER BY k DESC"
-	} else {
-		q += " ORDER BY k ASC"
-	}
-	stmt, args := t.query(q, args...)
-	rows, err := t.tx.QueryContext(t.context(), stmt, args...)
-	if err != nil {
-		_ = t.fail(err)
-		return
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var k, v []byte
-		if err := rows.Scan(&k, &v); err != nil {
-			_ = t.fail(err)
-			return
-		}
-		if v == nil {
-			v = []byte{}
-		}
-		if !fn(k, v) {
-			return
-		}
-	}
-	if err := rows.Err(); err != nil {
-		_ = t.fail(err)
-	}
 }
 
 func (t *pgTx) Count(bucket []byte) int {
@@ -536,6 +450,7 @@ func (t *pgTx) CompareAndSwap(bucket, key, old, value []byte) error {
 	if !t.write {
 		return errors.New("a compare-and-swap runs only in an Update")
 	}
+	defer t.changed(bucket, key)
 	ctx := t.context()
 	switch {
 	case old == nil && value == nil:

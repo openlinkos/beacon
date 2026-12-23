@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
@@ -34,7 +35,9 @@ type Service struct {
 	Bridge *bridge.Bridge
 	// DefaultChannels are the notification channels a new monitor gets when it names none.
 	DefaultChannels func() []string
-	Now             func() time.Time
+	// Address is the machines' address (config.Config.MachineURL), where push monitors' jobs report.
+	Address func() string
+	Now     func() time.Time
 }
 
 func (s *Service) now() time.Time {
@@ -44,12 +47,24 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
+// PushPath is the path a push monitor's job reports to, with its token at the end.
+const PushPath = "/api/v1/push/"
+
+// PushURL is the address a push monitor's job reports to with a token; "" while Beacon's own is not set.
+func (s *Service) PushURL(token string) string {
+	if s.Address == nil || s.Address() == "" {
+		return ""
+	}
+	return s.Address() + PushPath + token
+}
+
 // Item is a monitor with its state.
 type Item struct {
 	monitor.Monitor
 	State monitor.Summary `json:"state"`
-	// PushPath is where a push monitor's job reports, on the gateway, with its token in place of
-	// {token}; HasPushToken whether it has one.
+	// PushURL is where a push monitor's job reports, with its token in place of {token}, "" while Beacon's
+	// own address is not set; PushPath is its path. HasPushToken says whether it has a token.
+	PushURL      string `json:"push_url,omitempty"`
 	PushPath     string `json:"push_path,omitempty"`
 	HasPushToken bool   `json:"has_push_token,omitempty"`
 }
@@ -84,7 +99,7 @@ type Filter struct {
 func (s *Service) item(m monitor.Monitor, sum monitor.Summary) Item {
 	it := Item{Monitor: m, State: sum}
 	if m.Type == monitor.TypePush {
-		it.PushPath = "/api/v1/push/{token}"
+		it.PushURL, it.PushPath = s.PushURL("{token}"), PushPath+"{token}"
 		if s.Bridge != nil {
 			it.HasPushToken = s.Bridge.HasPushToken(m.ID)
 		}
@@ -274,10 +289,18 @@ type Saved struct {
 	Version int64                `json:"version"`
 	Change  store.ConfigChange   `json:"change"`
 	Push    *bridge.EnrolledNode `json:"push_token,omitempty"`
+	PushURL string               `json:"push_url,omitempty"` // the new token's address
 }
 
-// Create adds a monitor. Without an id it gets one from its name; an id in use is a conflict.
+// Create adds a monitor. Without an id it gets one from its name; an id in use is a conflict. One that does
+// not say when to warn of its certificate or its domain warns by default.
 func (s *Service) Create(ctx context.Context, who configdb.Actor, actor bridge.Actor, m monitor.Monitor, note string) (Saved, error) {
+	m.Normalize()
+	m.WarnByDefault(m.Docker != nil && slices.ContainsFunc(s.Config.State().Catalog.DockerHosts, func(h catalog.DockerHost) bool { return h.Name == m.Docker.Host && h.TLS }))
+	return s.create(ctx, who, actor, m, note)
+}
+
+func (s *Service) create(ctx context.Context, who configdb.Actor, actor bridge.Actor, m monitor.Monitor, note string) (Saved, error) {
 	st := s.Config.State()
 	if strings.TrimSpace(m.ID) == "" {
 		m.ID = s.freeID(st, monitor.Slug(m.Name))
@@ -294,7 +317,7 @@ func (s *Service) Create(ctx context.Context, who configdb.Actor, actor bridge.A
 	out := Saved{Version: ch.Version, Change: ch}
 	if saved.Type == monitor.TypePush && s.Bridge != nil && !s.Bridge.HasPushToken(saved.ID) {
 		if tok, err := s.Bridge.PushToken(ctx, actor, saved.ID, false); err == nil {
-			out.Push = &tok
+			out.Push, out.PushURL = &tok, s.PushURL(tok.Secret)
 		}
 	}
 	out.Monitor = s.item(saved, s.summaries([]monitor.Monitor{saved}, 0)[saved.ID])
@@ -428,8 +451,8 @@ func (s *Service) Clone(ctx context.Context, who configdb.Actor, actor bridge.Ac
 	if c.ID == "" {
 		c.ID = s.freeID(s.Config.State(), m.ID+"-copy")
 	}
-	c.Machine = nil // a designated machine is chosen anew, with the access it takes
-	return s.Create(ctx, who, actor, c, "clone of "+id)
+	c.Machine = nil                                     // a designated machine is chosen anew, with the access it takes
+	return s.create(ctx, who, actor, c, "clone of "+id) // which warns as the original does
 }
 
 // RotatePushToken issues a push monitor's token anew; the old one stops working.

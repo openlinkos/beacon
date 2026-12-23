@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -95,8 +96,10 @@ func setupCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "Open this link within 30 minutes (until %s) to make the first account, an owner. It works once:\n", l.Expires.Local().Format(time.DateTime))
 	fmt.Fprintln(stdout, l.URL)
-	if strings.HasPrefix(l.URL, "/") {
+	if u, err := url.Parse(l.URL); strings.HasPrefix(l.URL, "/") {
 		fmt.Fprintln(stderr, "(public_url is not set: put Beacon's own address in front of the path)")
+	} else if err == nil && loopback(u.Hostname()) {
+		fmt.Fprintf(stderr, "(on another machine, put the https:// address you open Beacon at in front of %s)\n", u.RequestURI())
 	}
 	return 0
 }

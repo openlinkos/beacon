@@ -642,14 +642,6 @@ func (g *Gate) SetConnector(ctx context.Context, who Actor, name, key string) (M
 	return g.view(m, t), nil
 }
 
-// TrustAccounts is the shell line that has the machine's sshd trust Beacon's certificate authority for
-// the accounts Beacon signs in as, and for no other (root included unless listed), appending (>>) or
-// writing (>) sshd's drop-in file. A change of the accounts in Beacon then takes this line run again on
-// the machine.
-func TrustAccounts(users []string, redirect string) string {
-	return fmt.Sprintf("printf 'Match User %s\\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\\nMatch all\\n' %s /etc/ssh/sshd_config.d/beacon.conf\n", strings.Join(users, ","), redirect)
-}
-
 // ConnectorSetup is what a machine behind NAT needs on its side, as machine add prints it.
 type ConnectorSetup struct {
 	// KnownHosts is the line for the machine's known_hosts file: the channel's host key at its public address.
@@ -683,28 +675,22 @@ func (g *Gate) connectorSetup(m store.Machine) *ConnectorSetup {
 		port, connectorKeyPath, connectorHostsPath, m.Name, host)
 	unit := "[Unit]\n" +
 		"Description=Beacon connector: connects out to the SSH channel so agents can reach this machine\n" +
-		"Documentation=https://github.com/openlinkos/beacon/blob/main/docs/guide/machines.md\n" +
+		"Documentation=https://beacon.openlinkos.com/reference/ssh\n" +
 		"After=network-online.target\nWants=network-online.target\nStartLimitIntervalSec=0\n\n" +
 		"[Service]\nUser=" + connectorUser + "\nExecStart=" + cmd + "\nRestart=always\nRestartSec=5\n" +
 		"NoNewPrivileges=yes\nProtectSystem=strict\nProtectHome=yes\nPrivateTmp=yes\n\n" +
 		"[Install]\nWantedBy=multi-user.target\n"
 	var sb strings.Builder
-	sb.WriteString(note)
-	fmt.Fprintf(&sb, "echo '%s' > /etc/ssh/beacon_ca.pub\n", g.CAPublicKey())
-	sb.WriteString("echo 'PerSourcePenaltyExemptList 127.0.0.1,::1' > /etc/ssh/sshd_config.d/beacon.conf\n")
-	sb.WriteString(TrustAccounts(m.AccountNames(), ">>"))
-	for _, a := range m.AccountNames() {
-		fmt.Fprintf(&sb, "id %s >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' %s\n", a, a)
-	}
-	sb.WriteString("systemctl reload ssh\n")
+	sb.WriteString(g.trustLines(m))
 	fmt.Fprintf(&sb, "echo '%s' > %s\n", kh, connectorHostsPath)
 	fmt.Fprintf(&sb, "id %s >/dev/null 2>&1 || useradd -r -M -s /usr/sbin/nologin %s\n", connectorUser, connectorUser)
 	fmt.Fprintf(&sb, "[ -f %s ] || ssh-keygen -t ed25519 -N '' -C 'beacon connector %s' -f %s\n", connectorKeyPath, m.Name, connectorKeyPath)
-	fmt.Fprintf(&sb, "chown %s %s && chmod 600 %s\n", connectorUser, connectorKeyPath, connectorKeyPath)
-	fmt.Fprintf(&sb, "cat > /etc/systemd/system/beacon-connector.service <<'EOF'\n%sEOF\n", unit)
-	sb.WriteString("systemctl daemon-reload && systemctl enable --now beacon-connector\n")
+	fmt.Fprintf(&sb, "chown %s %s\nchmod 600 %s\n", connectorUser, connectorKeyPath, connectorKeyPath)
+	sb.WriteString(writeLines("/etc/systemd/system/beacon-connector.service", unit))
+	sb.WriteString("systemctl daemon-reload\nsystemctl enable --now beacon-connector\n")
+	script := note + asRoot(sb.String())
 	if m.ConnectorKey == "" {
-		fmt.Fprintf(&sb, "# then register the key with Beacon: beacon machine connector %s -key \"$(cat %s.pub)\"\n", m.Name, connectorKeyPath)
+		script += fmt.Sprintf("# then register the key with Beacon: beacon machine connector %s -key \"$(cat %s.pub)\"\n", m.Name, connectorKeyPath)
 	}
-	return &ConnectorSetup{KnownHosts: kh, Command: cmd, Unit: unit, Script: sb.String(), HostKeyPending: m.HostKey == ""}
+	return &ConnectorSetup{KnownHosts: kh, Command: cmd, Unit: unit, Script: script, HostKeyPending: m.HostKey == ""}
 }

@@ -27,7 +27,7 @@ func (s *Server) listHealingRules(w http.ResponseWriter, _ *http.Request, p stor
 		writeError(w, http.StatusForbidden, "auth.scope", "delegated agents cannot read system settings")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rules": s.Bridge.HealingRules(), "services": s.ruleServices()})
+	writeJSON(w, http.StatusOK, map[string]any{"rules": s.Bridge.HealingRules(p.Lang), "services": s.ruleServices()})
 }
 
 // ruleService is a service a rule can take the alerts of: a monitor, whose alerts have its ID for theirs, by

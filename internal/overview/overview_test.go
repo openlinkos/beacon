@@ -724,6 +724,94 @@ func TestAttentionOfRules(t *testing.T) {
 	}
 }
 
+// A callback whose latest runs failed is a line of what needs handling, until one arrives or it is off.
+func TestAttentionToFailingRules(t *testing.T) {
+	e := newEnv(t)
+	status := http.StatusBadRequest
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+	t.Cleanup(receiver.Close)
+	e.cfg.Agents = []config.Agent{{Name: "callback", Kind: config.RuleWebhook, URL: receiver.URL, Secret: strings.Repeat("s", 32), Severities: []string{"critical"}}}
+	alice := e.person(t, "alice")
+	rows := func() (out []string) {
+		for _, a := range e.get(t, alice, 1).Attention {
+			if a.Kind == KindRule {
+				out = append(out, a.ID+" "+a.Status)
+			}
+		}
+		return out
+	}
+	calls := 0
+	call := func() {
+		t.Helper()
+		calls++
+		at := e.now.Add(time.Duration(calls-20) * time.Minute)
+		w := alertmanager.Webhook{Version: "4", GroupKey: "g", Status: "firing", GroupLabels: map[string]string{"alertname": "ServiceDown", "service": "shop"},
+			CommonLabels: map[string]string{"alertname": "ServiceDown", "service": "shop", "severity": "critical"}, CommonAnnotations: map[string]string{"summary": "Shop is down"},
+			Alerts: []alertmanager.Alert{{Status: "firing", Fingerprint: "f", StartsAt: at}}}
+		for _, s := range []string{"firing", "resolved"} {
+			w.Status, w.Alerts[0].Status = s, s
+			if s == "resolved" {
+				w.Alerts[0].EndsAt = at.Add(time.Second)
+			}
+			if err := e.Bridge.HandleWebhook(t.Context(), w); err != nil {
+				t.Fatal(err)
+			}
+			for range 200 { // the call is made aside
+				if r := e.Bridge.HealingRules("")[0].Runs; len(r) == calls && r[0].Status != "pending" {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		}
+	}
+	call()
+	if got := rows(); got != nil {
+		t.Errorf("one failure: %v", got)
+	}
+	call()
+	if got := rows(); !slices.Equal(got, []string{"callback failing"}) {
+		t.Errorf("two failures: %v", got)
+	}
+	off := false
+	e.cfg.Agents[0].Enabled = &off
+	if got := rows(); got != nil {
+		t.Errorf("switched off: %v", got)
+	}
+	e.cfg.Agents[0].Enabled = nil
+	status = http.StatusOK
+	call()
+	if got := rows(); got != nil {
+		t.Errorf("one arrived: %v", got)
+	}
+}
+
+// A location whose machine's registered expiry has passed says so, not that its probe is offline.
+func TestAttentionToExpiredLocations(t *testing.T) {
+	e := newEnv(t)
+	alice, today := e.person(t, "alice"), e.now.UTC().Truncate(day)
+	rows := func(expires time.Time) (out []string) {
+		t.Helper()
+		body := json.RawMessage(`{"kind": "vps", "expires": "` + expires.Format(time.DateOnly) + `"}`)
+		if _, err := e.svc.Monitors.Config.Put(t.Context(), configdb.Actor{Name: "test", Via: "cli"}, configdb.KindResource, "de", body, ""); err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range e.get(t, alice, 1).Attention {
+			if a.Kind == KindLocation && a.ID == "de" {
+				out = append(out, a.Name+" "+a.Status+" "+a.At.Format(time.DateOnly))
+			}
+		}
+		return out
+	}
+	if got := rows(today.AddDate(0, 0, -26)); !slices.Equal(got, []string{"Frankfurt expired " + today.AddDate(0, 0, -25).Format(time.DateOnly)}) {
+		t.Errorf("expired 26 days ago: %v", got)
+	}
+	for _, a := range rows(today) { // its last day still counts
+		if strings.Contains(a, LocationExpired) {
+			t.Errorf("expires today: %v", a)
+		}
+	}
+}
+
 // TestAttentionToChannels: critical alerts that reach nobody are one row, the first, however many monitors
 // they are of, and a channel that fails again and again is a row of its own; both only for whoever may read
 // the channels.

@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -161,8 +162,8 @@ func (b *Bridge) hookBody(g *store.Group, h config.Agent, c store.AgentCall) []b
 		}
 		v = dispatch{Ref: h.Ref, Inputs: inputs}
 	} else {
-		p := HookPayload{Delivery: c.Delivery, Event: c.Event, At: c.At, Hook: h.Key(), Alert: b.brief(g), Links: b.links(g),
-			Hint: hintFiring + b.heartbeatHint(g), Untrusted: untrusted("alert.title", "alert.description", "alert.service", "alert.services", "alert.labels",
+		p := HookPayload{Delivery: c.Delivery, Event: c.Event, At: c.At, Hook: h.Key(), Alert: b.brief("", g), Links: b.links(g),
+			Hint: hintFiring + b.heartbeatHint(g), Untrusted: untrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels",
 				"links.runbook", "links.dashboard")}
 		if c.Event == "resolved" {
 			p.Hint, p.FiringCall = hintResolved, firingCall(g, h.Key(), c.At)
@@ -303,14 +304,24 @@ func (b *Bridge) send(ctx context.Context, h config.Agent, c store.AgentCall, bo
 	if resp.StatusCode/100 == 2 {
 		return resp.StatusCode, nil
 	}
-	var gh struct {
+	return resp.StatusCode, fmt.Errorf("%s: %s", resp.Status, clean(answered(answer), 200, false))
+}
+
+// answered is what a refusal says for people: the message of its JSON, GitHub's and most receivers', or the
+// whole of it.
+func answered(body []byte) string {
+	var v struct {
+		Message string          `json:"message"`
+		Error   json.RawMessage `json:"error"`
+	}
+	var text string
+	var of struct {
 		Message string `json:"message"`
 	}
-	msg := string(answer)
-	if json.Unmarshal(answer, &gh) == nil && gh.Message != "" {
-		msg = gh.Message
-	}
-	return resp.StatusCode, fmt.Errorf("%s: %s", resp.Status, clean(msg, 200, false))
+	_ = json.Unmarshal(body, &v)
+	_ = json.Unmarshal(v.Error, &text) // {"error": "…"}, or {"error": {"message": "…"}}
+	_ = json.Unmarshal(v.Error, &of)
+	return cmp.Or(v.Message, text, of.Message, string(body))
 }
 
 // recordCall saves a call's progress on its group. When the call is done, it is also audited and

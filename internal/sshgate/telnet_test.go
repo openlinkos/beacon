@@ -843,6 +843,33 @@ func TestTelnetCheck(t *testing.T) {
 	}
 }
 
+// TestTelnetAnswerIsACheck: a device that sends anything in a session has passed a check, as Check
+// connection has it, for a person at its terminal and for an agent's command; one that says nothing has not.
+func TestTelnetAnswerIsACheck(t *testing.T) {
+	e := telnetPeople(t)
+	for _, c := range []struct {
+		name, mode string
+		want       SSHCheckStatus
+	}{{"answers", "router", SSHCheckReady}, {"silent", "silent", SSHCheckTimedOut}} {
+		if _, err := e.g.Add(t.Context(), Actor{Name: "root", Via: "cli"}, MachineInput{Name: c.name, Address: newTelnetDevice(t, c.mode).addr, Protocol: "telnet"}); err != nil {
+			t.Fatal(err)
+		}
+		m, _ := e.st.Machine(c.name)
+		if _, _, err := e.st.SetMachineConnectivity(m.Name, m.Registration(), m.User, string(SSHCheckTimedOut), time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		tb := e.openTelnet(t, consoleAlice, c.name)
+		if c.want == SSHCheckReady {
+			tb.wait(t, "Username: ")
+		}
+		if got := connectivity(t, e)[c.name]; got == nil || got.Status != c.want {
+			t.Errorf("%s: %+v, want %s", c.name, got, c.want)
+		}
+		close(tb.events) // the person leaves, and the recording's file is closed before the test's folder goes
+		_, _ = tb.ended(t)
+	}
+}
+
 // TestTelnetSecrets: a line is hidden when it starts at a password prompt, in English or Chinese, with
 // or without stars; after a login prompt before the device printed anything more (a name and a password
 // pasted together); or while a device in line mode hides it. A shell prompt is not a password prompt,
@@ -933,7 +960,7 @@ func TestTelnetOfferAfterTheDevice(t *testing.T) {
 func TestTelnetAsksAfterClose(t *testing.T) {
 	near, device := net.Pipe()
 	defer func() { _ = near.Close() }()
-	tc := newTelnetConn(near, 80, 24)
+	tc := newTelnetConn(near, 80, 24, func() {})
 	go func() { // it reads nothing, as one that is slow: the answers wait
 		for {
 			if _, err := device.Write([]byte{tnIAC, tnDO, 99}); err != nil {

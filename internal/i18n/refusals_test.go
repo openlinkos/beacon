@@ -127,17 +127,11 @@ func TestRefusalTextsAreTheServers(t *testing.T) {
 	}
 	for _, m := range refusalText.FindAllStringSubmatch(refusalsSource(t), -1) {
 		text := jsEscape.Replace(m[1])
-		var pattern strings.Builder
 		words := 0
-		for i, part := range placeholder.Split(text, -1) {
-			if i > 0 {
-				pattern.WriteString(".+")
-			}
-			pattern.WriteString(regexp.QuoteMeta(part))
+		for _, part := range placeholder.Split(text, -1) {
 			words += len(strings.TrimSpace(part))
 		}
-		// one message of the server's, or several it covers
-		re := regexp.MustCompile("^" + pattern.String() + "$")
+		re := covers(text) // one message of the server's, or several
 		if !slices.ContainsFunc(messages, func(g message) bool { return re.MatchString(g.text) || g.words*2 >= words && g.re.MatchString(text) }) &&
 			!slices.ContainsFunc(sentinels, func(s string) bool {
 				more, ok := strings.CutPrefix(text, s)
@@ -146,6 +140,18 @@ func TestRefusalTextsAreTheServers(t *testing.T) {
 			t.Errorf("no Go source writes %q any more: change it in frontend/src/lib/refusals.ts", text)
 		}
 	}
+}
+
+// covers matches what a text of refusals.ts stands for, its placeholders anything.
+func covers(text string) *regexp.Regexp {
+	var pattern strings.Builder
+	for i, part := range placeholder.Split(text, -1) {
+		if i > 0 {
+			pattern.WriteString(".+")
+		}
+		pattern.WriteString(regexp.QuoteMeta(part))
+	}
+	return regexp.MustCompile("^" + pattern.String() + "$")
 }
 
 // says matches what a format string can say.
@@ -187,4 +193,60 @@ func written(e ast.Expr) (string, bool) {
 		return a + b, true
 	}
 	return "", false
+}
+
+// vaultRefusals are the files of the vault behind giving, sharing and sending: whatever a person is refused
+// there is said in their words, or listed in notInConsole.
+var vaultRefusals = []string{"grants.go", "collections.go", "send.go", "send_file.go", "attachments.go", "emergency.go"}
+
+// notInConsole are what only a script meets there: the console's own forms never send such a request.
+var notInConsole = []string{
+	"the mode is use or read", "grant either an item_id or a collection_id",
+	"a member's permission is view_without_secrets, view, edit or manage", "a member's kind is person or group",
+	"a Send's type and file stay as they were made; make a new Send for another", "a file Send's file stays as it was made; make a new Send for another",
+	"hide_text is for a text Send; a file Send shows its file's name and size alone", "send the ciphertext and its iv together",
+	"link_key is at most 256 characters of base64url and dots", "type is text or file", "file_size is for a file Send", "this Send shares a text, not a file",
+	"the level is view or takeover", "a contact cannot change; name the new one and remove this one",
+}
+
+func TestVaultRefusalsHaveWords(t *testing.T) {
+	var worded []*regexp.Regexp
+	for _, m := range refusalText.FindAllStringSubmatch(refusalsSource(t), -1) {
+		worded = append(worded, covers(jsEscape.Replace(m[1])))
+	}
+	fset := token.NewFileSet()
+	met := map[string]bool{}
+	for _, name := range vaultRefusals {
+		f, err := parser.ParseFile(fset, filepath.Join(repoRoot, "internal", "vault", name), nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n := 0
+		ast.Inspect(f, func(node ast.Node) bool {
+			c, ok := node.(*ast.CallExpr)
+			if !ok || types.ExprString(c.Fun) != "inputErr" {
+				return true
+			}
+			n++
+			text, ok := written(c.Args[0])
+			if !ok {
+				t.Errorf("%s: a refusal this test cannot read: %s", fset.Position(c.Pos()), types.ExprString(c.Args[0]))
+				return true
+			}
+			met[text] = true
+			said := strings.ReplaceAll(text, "%s", "something")
+			if !slices.ContainsFunc(worded, func(re *regexp.Regexp) bool { return re.MatchString(said) }) && !slices.Contains(notInConsole, text) {
+				t.Errorf("%s: %q has no words in frontend/src/lib/refusals.ts; if the console never causes it, add it to notInConsole", fset.Position(c.Pos()), text)
+			}
+			return true
+		})
+		if n == 0 {
+			t.Errorf("%s refuses nothing: has it moved?", name)
+		}
+	}
+	for _, text := range notInConsole {
+		if !met[text] {
+			t.Errorf("notInConsole lists %q, which the vault does not say", text)
+		}
+	}
 }

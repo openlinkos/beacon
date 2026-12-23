@@ -56,6 +56,7 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"File tool":                                                                                   "文件工具",
 	"File transfers":                                                                              "文件传输",
 	"Files on {name}":                                                                             "{name} 上的文件",
+	"File manager":                                                                                "文件管理",
 	"Files":                                                                                       "文件",
 	"Filter by {what}":                                                                            "按{what}筛选",
 	"Filter by label":                                                                             "按标签筛选",
@@ -601,11 +602,14 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"More for this terminal":  "此终端的更多操作",
 	"One tab at a time":       "一次显示一个标签页",
 	"Hide the machine groups": "隐藏机器分组",
+	"Hide the machines":       "隐藏机器",
 	"Machine list":            "机器列表",
 	"New session":             "新建会话",
 	"Connect as {account}":    "以 {account} 连接",
 	"The session has ended. Press Enter in the terminal, or Reconnect, to open a new one.": "会话已结束。在终端里按 Enter，或点重新连接，打开一个新会话。",
 	"Show the machine groups": "显示机器分组",
+	"Show the machines":       "显示机器",
+	"New machine group":       "新建机器分组",
 
 	"Run again": "再次执行",
 
@@ -851,6 +855,20 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"{changed} of {count} machines changed, the others needed no change":                               "{count} 台机器中 {changed} 台已修改，其余无需修改",
 	"{name} holds more than {count} entries: delete it in a shell.":                                    "{name} 中超过 {count} 项：请在 shell 里删除。",
 	"Revoke all links": "撤销全部链接",
+
+	// What an access rule does not do, and why one cannot connect
+	"“{rule}” already gives {name} more.":            "“{rule}”已经给了 {name} 更多权限。",
+	"{name} has the Viewer role and cannot connect.": "{name} 的角色是只读，不能连接。",
+	"Your role cannot connect":                       "你的角色不能连接",
+	"No access rule lets you connect":                "没有授权规则允许你连接",
+	"Set up machine":                                 "接入机器",
+
+	// Where a list of records looked, and a longer time to look in
+	"Last 24 hours":       "最近 24 小时",
+	"Last {count} days":   "最近 {count} 天",
+	"Show {count} days":   "查看近 {count} 天",
+	"Show a year":         "查看近一年",
+	"Starts at {command}": "从 {command} 开始播放",
 
 	// Check SSH's outcomes, as the machines table names them
 	"Connector offline":      "机器离线",

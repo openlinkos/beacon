@@ -40,3 +40,19 @@ func (m *Manager) Migrate(ctx context.Context) (bool, error) {
 	}
 	return moved, m.store.SetTime(inhibitMoved, time.Now())
 }
+
+// ExpectRuleEngine notes that a rule engine is in use, once its Watchdog arrives: from then on Beacon is
+// not ready without it, until an owner says in the settings (rule_engine.expected) that it is gone. It
+// reports whether that is news.
+func (m *Manager) ExpectRuleEngine(ctx context.Context) (bool, error) {
+	m.mu.RLock()
+	next, version := stripRuntime(m.raw), m.version
+	m.mu.RUnlock()
+	if next.RuleEngine.InUse() {
+		return false, nil
+	}
+	in := true
+	next.RuleEngine.Expected = &in
+	_, _, err := m.Update(ctx, "beacon", "gateway", SettingsInput{Settings: &next, IfVersion: version, Note: "a rule engine sent its first Watchdog"})
+	return err == nil, err
+}

@@ -119,7 +119,11 @@ func TestRawDNS(t *testing.T) {
 	for _, want := range []string{`0 issue "letsencrypt.org"`, "issue letsencrypt.org", "letsencrypt.org"} {
 		wantReason(t, "CAA "+want, run(DNSModule{Server: caa, QueryType: "CAA", Expect: []string{want}}), "")
 	}
-	wantReason(t, "another CA", run(DNSModule{Server: caa, QueryType: "CAA", Expect: []string{"pki.goog"}}), ReasonDNSAnswer)
+	other := run(DNSModule{Server: caa, QueryType: "CAA", Expect: []string{"pki.goog"}})
+	wantReason(t, "another CA", other, ReasonDNSAnswer)
+	if other.Seen != `0 issue "letsencrypt.org"` {
+		t.Errorf("the answer that was not expected: %q", other.Seen)
+	}
 
 	soaData := []byte{3, 'n', 's', '1', 0xc0, 12} // ns1.example.com., compressed
 	soaData = append(soaData, 10, 'h', 'o', 's', 't', 'm', 'a', 's', 't', 'e', 'r', 0xc0, 12)

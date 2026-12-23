@@ -3,14 +3,19 @@ package vault
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	_ "github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/store"
@@ -21,6 +26,7 @@ type env struct {
 	db    *store.Store
 	v     *Service
 	dir   string
+	dsn   string // the test's database on PostgreSQL, when it runs there
 	now   time.Time
 	mu    sync.Mutex
 	alice store.Principal // owner
@@ -74,13 +80,10 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, dir: t.TempDir(), now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC), ctx: context.Background(),
 		key: bytes.Repeat([]byte{0x42}, 32)}
-	db, err := store.Open(filepath.Join(e.dir, "beacon.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	db.SetClock(e.clock)
-	e.db = db
+	e.dsn = testDatabase(t)
+	e.openStore()
+	t.Cleanup(func() { _ = e.db.Close() })
+	db := e.db
 	e.alice = person(t, db, "alice", "owner")
 	e.bob = person(t, db, "bob", "operator")
 	e.carol = person(t, db, "carol", "viewer")
@@ -98,6 +101,55 @@ func newEnv(t *testing.T) *env {
 	}
 	e.v = e.open()
 	return e
+}
+
+// openStore opens the database: SQLite in dir, or the test's own on PostgreSQL.
+func (e *env) openStore() {
+	e.t.Helper()
+	o := store.Options{Path: filepath.Join(e.dir, "beacon.db")}
+	if e.dsn != "" {
+		o = store.Options{Driver: "postgres", DSN: e.dsn}
+	}
+	db, err := store.OpenWith(o)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	db.SetClock(e.clock)
+	e.db = db
+}
+
+// testDatabase makes a database of the test's own on the server BEACON_TEST_POSTGRES_DSN names, dropped
+// when the test ends, and returns how to open it; none without one, when the tests run on SQLite. It
+// mirrors the store's (test packages cannot share code).
+func testDatabase(t *testing.T) string {
+	t.Helper()
+	dsn := os.Getenv("BEACON_TEST_POSTGRES_DSN")
+	if dsn == "" {
+		return ""
+	}
+	u, err := url.Parse(dsn)
+	if err != nil || u.Host == "" {
+		t.Fatal("BEACON_TEST_POSTGRES_DSN is a URL: postgres://USER:PASSWORD@HOST:PORT/DATABASE")
+	}
+	admin, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admin.Close() })
+	name := "beacon_test_" + newID()[:8]
+	if _, err := admin.ExecContext(context.Background(), "CREATE DATABASE "+name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for range 3 { // the store's pools close asynchronously
+			if _, err := admin.ExecContext(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)"); err == nil {
+				return
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+	})
+	u.Path = "/" + name
+	return u.String()
 }
 
 func (e *env) open() *Service {
@@ -400,6 +452,16 @@ func TestAgentGrants(t *testing.T) {
 	}
 
 	until := e.clock().Add(24 * time.Hour)
+	// A name nobody has is said back, also one that no agent could have.
+	for name, says := range map[string]string{
+		"duty-agnet": `there is no agent called "duty-agnet"`, "Duty Agent": `there is no agent called "Duty Agent"`, "": "name an agent",
+	} {
+		_, err := e.v.CreateGrant(e.ctx, e.alice, "console", GrantInput{Agent: name, ItemID: api.ID, Mode: ModeUse, Until: until})
+		want(t, err, ErrInput, "a grant to no agent")
+		if err.Error() != says {
+			t.Errorf("a grant to %q: %v", name, err)
+		}
+	}
 	g, err := e.v.CreateGrant(e.ctx, e.alice, "console", GrantInput{Agent: "duty-agent", ItemID: api.ID, Mode: ModeUse, Until: until})
 	if err != nil {
 		t.Fatal(err)

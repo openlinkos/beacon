@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 )
@@ -45,6 +46,7 @@ const (
 	reasonInterrupted = "job.interrupted"
 	reasonStopped     = "job.stopped"
 	codeStandby       = "ssh.standby"
+	codePaused        = "ssh.paused"
 	codeDisabled      = "ssh.disabled"
 )
 
@@ -283,8 +285,8 @@ func (b *Bridge) takesAlert(h config.Agent, g *store.Group, a store.Alert) bool 
 func (b *Bridge) jobInput(g *store.Group, c store.AgentCall) string {
 	links := b.links(g)
 	links.Page = ""
-	body, _ := json.Marshal(HookPayload{Delivery: c.Delivery, Event: c.Event, At: c.At, Hook: c.Hook, Alert: b.brief(g), Links: links,
-		Untrusted: untrusted("alert.title", "alert.description", "alert.service", "alert.services", "alert.labels", "links.runbook", "links.dashboard")})
+	body, _ := json.Marshal(HookPayload{Delivery: c.Delivery, Event: c.Event, At: c.At, Hook: c.Hook, Alert: b.brief("", g), Links: links,
+		Untrusted: untrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels", "links.runbook", "links.dashboard")})
 	return string(body) + "\n"
 }
 
@@ -666,7 +668,7 @@ func (b *Bridge) RunAlertJob(ctx context.Context, who Actor, id string, in Alert
 // ---- the rules as people see them
 
 // HealingRule is a rule with how it fares: Target is what it runs or calls, Problem why it cannot run now
-// (a job's rule that is on), and Runs its latest runs, the newest first.
+// (a job's rule that is on), Failing that its latest runs failed, and Runs its latest runs, the newest first.
 type HealingRule struct {
 	ID         string       `json:"id"`
 	Name       string       `json:"name"`
@@ -680,8 +682,19 @@ type HealingRule struct {
 	External   bool         `json:"external,omitempty"`
 	SavedBy    string       `json:"saved_by,omitempty"`
 	Problem    *RuleProblem `json:"problem,omitempty"`
+	Failing    *RuleFailing `json:"failing,omitempty"`
 	Runs       []HealingRun `json:"runs"`
 }
+
+// RuleFailing says that a rule's latest runs failed: how many in a row, and since when. Why is on the runs.
+type RuleFailing struct {
+	Runs  int       `json:"runs"`
+	Since time.Time `json:"since"`
+}
+
+// failsAgain is how many runs in a row fail before a rule is said to fail again and again, as for a
+// notification channel.
+const failsAgain = 2
 
 // RuleProblem is why a rule cannot run: a stable code and a sentence.
 type RuleProblem struct {
@@ -699,16 +712,67 @@ type HealingRun struct {
 	At       time.Time `json:"at"`
 	Done     time.Time `json:"done,omitzero"`
 	Error    string    `json:"error,omitempty"`
+	Code     int       `json:"code,omitempty"` // a callback's: the HTTP status of the last attempt
+	// Run is what the program that a callback started reported.
+	Run *store.AgentRun `json:"run,omitempty"`
 	store.JobCall
 }
 
 const maxRuleRuns = 10
 
-// HealingRules lists the healing rules in the settings' order.
-func (b *Bridge) HealingRules() []HealingRule {
+// failed reports whether a run failed, and whether it says anything of the rule at all: one that goes on,
+// one that was not due and one that a person or a restart stopped do not.
+func (r HealingRun) failed() (failed, counts bool) {
+	switch r.Status {
+	case "ok":
+		if r.Run == nil || r.Run.Status == "succeeded" {
+			return false, true
+		}
+		return true, r.Run.Status != "running"
+	case "failed", store.CallRefused:
+		return true, !slices.Contains([]string{reasonNoMachine, reasonExternal, reasonResolved, reasonRuleGone, reasonInterrupted, reasonStopped, codeStandby, codePaused}, r.Reason)
+	}
+	return false, false
+}
+
+// failing says that the latest of runs, the newest first, failed; nil when they did not, or, for a callback
+// that was not taken, when a test arrived since.
+func (b *Bridge) failing(h config.Agent, runs []HealingRun) *RuleFailing {
+	var f *RuleFailing
+	var last HealingRun
+	for _, r := range runs {
+		failed, counts := r.failed()
+		if !counts {
+			continue
+		}
+		if !failed {
+			break
+		}
+		if f == nil {
+			f, last = &RuleFailing{}, r
+		}
+		f.Runs++
+		f.Since = r.At
+	}
+	if f == nil || h.Kind != config.RuleWebhook || last.Run != nil { // a test proves neither a job nor a program, and GitHub's only reads the workflow
+		return f
+	}
+	tests, _, err := b.d.Store.AuditQuery(store.AuditFilter{Action: "agent_hook_test", Target: h.Name, From: last.At, Limit: 20})
+	if err != nil {
+		b.d.Log.Error("read a healing rule's tests", "rule", h.Key(), "err", err)
+	}
+	if slices.ContainsFunc(tests, func(e store.AuditEntry) bool { return strings.HasPrefix(e.Detail, "ok") }) {
+		return nil
+	}
+	return f
+}
+
+// HealingRules lists the healing rules in the settings' order, their alerts' titles in l.
+func (b *Bridge) HealingRules(l i18n.Lang) []HealingRule {
 	out := []HealingRule{}
 	at := map[string]int{}
-	for _, h := range b.rt().Config.Agents {
+	agents := b.rt().Config.Agents
+	for _, h := range agents {
 		r := HealingRule{ID: h.Key(), Name: h.Name, Kind: h.Kind, Enabled: h.On(), Severities: h.Severities, Service: h.Service, Runs: []HealingRun{}}
 		switch h.Kind {
 		case config.RuleJob:
@@ -735,8 +799,8 @@ func (b *Bridge) HealingRules() []HealingRule {
 	for _, g := range b.d.Store.Groups() {
 		for _, c := range g.Agents {
 			live[c.Delivery] = true
-			add(c.Hook, HealingRun{Alert: g.ID, Title: cleanLine(b.title(&g)), Event: c.Event, Delivery: c.Delivery, Status: c.Status, At: c.At, Done: c.Done,
-				Error: cleanLine(c.Error), JobCall: c.JobCall})
+			add(c.Hook, HealingRun{Alert: g.ID, Title: cleanLine(b.titleIn(l, &g)), Event: c.Event, Delivery: c.Delivery, Status: c.Status, At: c.At, Done: c.Done,
+				Error: cleanLine(c.Error), Code: c.Code, Run: c.Run, JobCall: c.JobCall})
 		}
 	}
 	outcomes, err := b.d.Store.IncidentOutcomes(store.OutcomeFilter{Since: b.outcomeCutoff(b.now()), Limit: 500})
@@ -748,7 +812,7 @@ func (b *Bridge) HealingRules() []HealingRule {
 			if live[d.ID] {
 				continue
 			}
-			r := HealingRun{Alert: o.Group, Title: o.Title, Event: d.Event, Delivery: d.ID, Status: d.Status, At: d.QueuedAt, Done: d.DoneAt, JobCall: d.JobCall}
+			r := HealingRun{Alert: o.Group, Title: b.keptTitle(l, o.Title, o.Services), Event: d.Event, Delivery: d.ID, Status: d.Status, At: d.QueuedAt, Done: d.DoneAt, Run: d.Run, JobCall: d.JobCall}
 			if r.Status == store.CallRunning && !b.healingNow(d.ID) && b.d.Jobs != nil { // a restart left it
 				j, ok := b.d.Jobs.JobEnd(context.Background(), r.Job, 0)
 				if j.State != store.JobRunning {
@@ -759,8 +823,11 @@ func (b *Bridge) HealingRules() []HealingRule {
 			add(d.Hook, r)
 		}
 	}
-	for i := range out {
+	for i, h := range agents {
 		slices.SortStableFunc(out[i].Runs, func(a, c HealingRun) int { return c.At.Compare(a.At) })
+		if h.On() {
+			out[i].Failing = b.failing(h, out[i].Runs)
+		}
 		out[i].Runs = out[i].Runs[:min(len(out[i].Runs), maxRuleRuns)]
 	}
 	return out
@@ -806,16 +873,12 @@ func (b *Bridge) AlertServices() []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
-// StuckRules are the rules that are on and cannot run, for the overview.
+// StuckRules are the rules that are on and cannot run, or fail again and again, for the overview.
 func (b *Bridge) StuckRules() []HealingRule {
-	var out []HealingRule
-	for _, h := range b.rt().Config.Agents {
-		if h.Kind != config.RuleJob || !h.On() {
-			continue
-		}
-		if p := b.ruleProblem(h); p != nil {
-			out = append(out, HealingRule{ID: h.Key(), Name: h.Name, Kind: h.Kind, Enabled: true, Target: b.jobName(h.Job), SavedBy: strings.TrimPrefix(h.SavedBy, "user:"), Problem: p})
-		}
+	if !slices.ContainsFunc(b.rt().Config.Agents, config.Agent.On) {
+		return nil
 	}
-	return out
+	return slices.DeleteFunc(b.HealingRules(""), func(r HealingRule) bool {
+		return !r.Enabled || r.Problem == nil && (r.Failing == nil || r.Failing.Runs < failsAgain)
+	})
 }

@@ -92,6 +92,7 @@ type window struct {
 type pending struct {
 	Request
 	Agent    string
+	Made     time.Time // when the agent was made: its name may be given again
 	Preset   string
 	Machines store.MachineAccess
 	Until    time.Time // when the grant ends
@@ -634,6 +635,7 @@ func (s *Server) Code(r *http.Request, q Request, agent, preset string, machines
 		return "", err
 	}
 	now := s.now()
+	a, _ := s.Store.Agent(agent)
 	s.mu.Lock()
 	if s.codes == nil {
 		s.codes = map[string]*pending{}
@@ -647,7 +649,7 @@ func (s *Server) Code(r *http.Request, q Request, agent, preset string, machines
 		s.mu.Unlock()
 		return "", errors.New("too many sign-ins waiting; try again in a minute")
 	}
-	s.codes[hashCode(code)] = &pending{Request: q, Agent: agent, Preset: preset, Machines: machines, Until: until, Expires: now.Add(codeTTL)}
+	s.codes[hashCode(code)] = &pending{Request: q, Agent: agent, Made: a.Created, Preset: preset, Machines: machines, Until: until, Expires: now.Add(codeTTL)}
 	s.mu.Unlock()
 	if !q.Document() {
 		s.Store.UseClient(q.ClientID)
@@ -782,6 +784,10 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request, id string) {
 	case !api.PKCEVerified(verifier, p.Challenge):
 		s.fail(r)
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "code_verifier does not match the code_challenge")
+		return
+	}
+	if a, ok := s.Store.Agent(p.Agent); !ok || !a.Created.Equal(p.Made) {
+		oauthError(w, http.StatusBadRequest, "invalid_grant", "the agent this code was for is gone")
 		return
 	}
 	scope := p.Preset

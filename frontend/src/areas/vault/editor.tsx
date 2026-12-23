@@ -87,10 +87,25 @@ export function ItemForm({ item, type = 'login', folders, collections, defaults,
   const [problem, setProblem] = useState('')
   const [unlock, passwordDialog] = usePassword()
   const [generator, setGenerator] = useState(false)
+  const [made, setMade] = useState<Generated | null>(null) // the generator's latest password, which is in the field
   const [usernames, setUsernames] = useState(false)
   const set = <K extends keyof Fields>(k: K, v: Fields[K]) => setD(x => ({ ...x, [k]: v }))
   const setIn = <S extends 'login' | 'card' | 'identity' | 'ssh_key' | 'api'>(section: S, k: keyof Fields[S], v: string) =>
     setD(x => ({ ...x, [section]: { ...x[section], [k]: v } }))
+  // The generator fills the field as it makes a password, so that no item is saved without the one on show. Opened
+  // again, it shows the one it made before.
+  function toggleGenerator() {
+    if (!generator && (!made || made.value !== d.login.password)) generate(defaultPasswordOptions)
+    setGenerator(!generator)
+  }
+  function generate(o: PasswordOptions) {
+    const out = generatePassword(o)
+    if (out) {
+      rememberGenerated(out.value, 'password', made?.at !== undefined && Date.now() - made.at < 1000 ? made.value : undefined)
+      setIn('login', 'password', out.value)
+    }
+    setMade(out && { ...out, at: Date.now() })
+  }
   const editing = !!item
   const secretHint = editing ? t('Leave empty to keep the current value') : undefined
   // Whether it lives in the person's own vault or in collections; what is shared stays shared.
@@ -247,13 +262,13 @@ export function ItemForm({ item, type = 'login', folders, collections, defaults,
             <Field label={t('Password')} htmlFor="vi-password" help={secretHint}>
               <div className="vault-input-with">
                 <SecretInput id="vi-password" mono value={d.login.password ?? ''} onChange={v => setIn('login', 'password', v)} />
-                <button type="button" className="button" onClick={() => setGenerator(g => !g)} aria-expanded={generator}>
+                <button type="button" className="button" onClick={toggleGenerator} aria-expanded={generator}>
                   <Icon name="wand" size="xs" />
                   <span>{t('Generate')}</span>
                 </button>
               </div>
             </Field>
-            {generator && <GeneratorInline onUse={v => { setIn('login', 'password', v); setGenerator(false) }} />}
+            {generator && <GeneratorInline made={made} generate={generate} used={made?.value === d.login.password} onUse={v => setIn('login', 'password', v)} />}
             <TOTPField value={d.login.totp} onChange={v => setIn('login', 'totp', v)} editing={editing} />
             {!!item?.login?.passkeys?.length && (
               <Field label={t('Passkeys')}>
@@ -501,24 +516,25 @@ function TOTPField({ value, onChange, editing }: { value?: string; onChange: (v:
   )
 }
 
-// GeneratorInline makes a password in the browser, beside the password field.
-function GeneratorInline({ onUse }: { onUse: (value: string) => void }) {
+type Generated = { value: string; bits: number; at: number }
+
+// GeneratorInline makes a password in the browser, beside the password field, which has it at once (used); the
+// button that puts it there comes once something else was typed.
+function GeneratorInline({ made: out, generate, used, onUse }: { made: Generated | null; generate: (o: PasswordOptions) => void; used: boolean; onUse: (value: string) => void }) {
   const { t } = useI18n()
   const [o, setO] = useState<PasswordOptions>(defaultPasswordOptions)
-  const [out, setOut] = useState(() => generatePassword(defaultPasswordOptions))
   const update = (next: PasswordOptions) => {
     setO(next)
-    setOut(generatePassword(next))
+    generate(next)
   }
   return (
     <div className="vault-generator-inline">
       <output className="vault-result" data-empty={out ? undefined : 'true'}>{out ? <ColouredPassword value={out.value} /> : t('These options cannot be met.')}</output>
       <Strength bits={out?.bits}>
-        <button type="button" className="button btn-sm icon-only" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => setOut(generatePassword(o))}>
+        <button type="button" className="button btn-sm icon-only" aria-label={t('Generate again')} title={t('Generate again')} onClick={() => generate(o)}>
           <Icon name="refresh-cw" size="xs" />
         </button>
-        <button type="button" className="button btn-sm" disabled={!out}
-          onClick={() => { if (out) { rememberGenerated(out.value, 'password'); onUse(out.value) } }}>{t('Use this password')}</button>
+        {out && !used && <button type="button" className="button btn-sm" onClick={() => onUse(out.value)}>{t('Use this password')}</button>}
       </Strength>
       <PasswordOptionsForm o={o} onChange={update} />
       <GeneratorHistory />

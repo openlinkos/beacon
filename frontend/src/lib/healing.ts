@@ -2,6 +2,7 @@
 // the timeline's events of the kind job), how it went and why not. A run of a saved job is told by its codes
 // (internal/bridge/healing.go), whose sentences for the chat and the shared page are in healing_words.go; a
 // callback by whether it was reached and what its agent's run reported.
+import { answer } from './callback'
 import { say } from './refusals'
 
 type T = (key: string, vars?: Record<string, string | number>) => string
@@ -14,7 +15,7 @@ export type HealingCall = {
   event: string
   delivery: string
   status: string // pending, ok, failed; a job's also running, skipped, refused
-  error?: string
+  error?: string // a callback's: "400 Bad Request: what the receiver said", or "no answer: why"
   at: string
   done?: string
   run?: { status: string; exit_code?: number; at: string; by?: string; via?: string } // what a callback's agent reported
@@ -25,6 +26,9 @@ export type HealingCall = {
   job?: string // the run in the execution history
   reason?: string
 }
+
+// Outcome is what of a call says how it went.
+type Outcome = Pick<HealingCall, 'kind' | 'status' | 'reason' | 'error' | 'run'>
 
 type State = { text: string; tone: 'success' | 'danger' | 'warning' | 'info' | 'neutral' }
 
@@ -37,10 +41,10 @@ export function jobState(t: T, status: string): State {
 }
 
 // callState says how a call went: a job's run, or a callback's by its agent's report, else by whether it was reached.
-export function callState(t: T, c: HealingCall): State {
+export function callState(t: T, c: Outcome): State {
   if (c.kind === 'job') return jobState(t, c.status)
   if (!c.run) {
-    return ({ pending: { text: t('Waiting'), tone: 'neutral' }, ok: { text: t('Reached'), tone: 'neutral' }, failed: { text: t('Not reached'), tone: 'danger' } } as Record<string, State>)[c.status]
+    return ({ pending: { text: t('Waiting'), tone: 'neutral' }, ok: { text: t('Reached'), tone: 'neutral' }, failed: { text: answer(c.error).code ? t('Failed') : t('Not reached'), tone: 'danger' } } as Record<string, State>)[c.status]
       ?? { text: c.status, tone: 'neutral' }
   }
   return ({
@@ -59,6 +63,17 @@ export function jobReason(t: T, reason?: string, text?: string): string {
     'access.denied': t('No access to the machine'), 'ssh.paused': t('Access to machines is paused'), 'ssh.disabled': t('The bastion is off'),
     'machine.unreachable': t('The machine cannot be reached'), 'machine.disconnected': t('The machine cannot be reached'),
   } as Record<string, string>)[reason ?? ''] ?? (text ? say(text) : '')
+}
+
+// callReason says why a call failed or did not run: a job's by its code, a callback's by what its program reported,
+// else by the answer it got, with what the receiver said.
+export function callReason(t: T, c: Outcome): string {
+  if (c.kind === 'job') return jobReason(t, c.reason, c.error)
+  if (c.run) return c.run.exit_code ? t('Exit {code}', { code: c.run.exit_code }) : ''
+  if (!c.error || c.status === 'ok') return ''
+  const { code, said } = answer(c.error)
+  const what = !code ? t('No answer') : code >= 500 ? t('The receiver failed (HTTP {code})', { code }) : t('The receiver refused it (HTTP {code})', { code })
+  return [what, said].filter(Boolean).join(' · ')
 }
 
 export type JobEvent = { rule?: string; rule_name?: string; by?: string; target_name?: string; result?: string; machines?: string[]; failure_reason?: string; text?: string }

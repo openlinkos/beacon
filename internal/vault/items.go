@@ -740,23 +740,28 @@ func (st *state) purge(w who, via, id string) error {
 	return nil
 }
 
-func (st *state) purgeItem(it *itemRow) {
-	st.drop(it.ID)
-	delete(st.items, it.ID)
-	if len(it.Attachments) > 0 {
-		dir := st.s.itemDir(it.ID)
-		st.after = append(st.after, func() { _ = os.RemoveAll(dir) })
+// purgeItem deletes items for good, with their attachments, grants and everyone's folder and favourite
+// marks.
+func (st *state) purgeItem(items ...*itemRow) {
+	gone := map[string]bool{}
+	for _, it := range items {
+		gone[it.ID] = true
+		st.drop(it.ID)
+		delete(st.items, it.ID)
+		if len(it.Attachments) > 0 {
+			dir := st.s.itemDir(it.ID)
+			st.after = append(st.after, func() { _ = os.RemoveAll(dir) })
+		}
 	}
 	for id, g := range st.grants {
-		if g.Item == it.ID {
+		if gone[g.Item] {
 			st.drop(grantKey + id)
 			delete(st.grants, id)
 		}
 	}
 	var stale [][]byte
-	suffix := "\x00i\x00" + it.ID
 	st.tx.Range(personal, kvRangeAll, func(k, _ []byte) bool {
-		if strings.HasSuffix(string(k), suffix) {
+		if _, id, ok := strings.Cut(string(k), "\x00i\x00"); ok && gone[id] {
 			stale = append(stale, slices.Clone(k))
 		}
 		return true

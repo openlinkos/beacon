@@ -25,6 +25,7 @@ var currentDSN string
 // SQLite file, which the PostgreSQL runs do not use.
 func open(t *testing.T) (*Store, string) {
 	t.Helper()
+	noFailedReads(t)
 	path := filepath.Join(t.TempDir(), "status.db")
 	if dsn := os.Getenv("BEACON_TEST_POSTGRES_DSN"); dsn != "" {
 		currentDSN = testDatabase(t, dsn)

@@ -90,7 +90,7 @@ func (g *Gate) telnetRun(ctx context.Context, who Actor, m store.Machine, x run)
 	if x.started != nil {
 		x.started(s.rec.ID)
 	}
-	tc := newTelnetConn(nc, s.cols, s.rows)
+	tc := newTelnetConn(nc, s.cols, s.rows, func() { g.answered(m) })
 	defer tc.close()
 	out := readDevice(tc, login.scrubbed())
 	defer out.stop()

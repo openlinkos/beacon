@@ -15,6 +15,7 @@ import { href, Link, navigate, workspacePath } from './lib/router'
 import type { Area, NavItem } from './lib/router'
 import { keepScreen, setPlace, useTerminals } from './lib/stage'
 import { refusedText } from './lib/words'
+import { offset } from './lib/zone'
 import { EmptyState } from './ui/bits'
 import { Current } from './ui/Page'
 import { Glide } from './ui/Glide'
@@ -41,7 +42,7 @@ function groupsFor(groups: PageGroup[], areas: Area[], me?: Me): Group[] {
 }
 
 // currentKey is the item the path belongs to: the one with the longest path that holds it, so that
-// /vault/collections is Collections, not Items at /vault.
+// /vault/reports is Reports, not Items at /vault.
 function currentKey(groups: Group[], path: string | null): string {
   let key = ''
   let length = -1
@@ -119,6 +120,15 @@ function Pages({ group, current }: { group: Group; current: string }) {
       <button type="button" className="icon-btn pages-fold" aria-pressed={folded} aria-label={foldLabel} title={foldLabel} onClick={fold}><Icon name="panel-left" size="sm" /></button>
     </nav>
   )
+}
+
+// Zone names the browser's time zone, which the console's times are in, while that of Beacon's settings is another.
+function Zone() {
+  const me = useMe()
+  const { t } = useI18n()
+  const here = offset(Date.now()), beacons = me.timezone && offset(Date.now(), me.timezone)
+  if (!beacons || beacons === here) return null
+  return <span className="bar-zone" title={t('Times here are in {zone}, those in messages and on status pages in {other}', { zone: here, other: beacons })}>{here}</span>
 }
 
 const themes: { value: ThemeMode; icon: string }[] = [{ value: 'light', icon: 'sun' }, { value: 'dark', icon: 'moon' }, { value: 'system', icon: 'monitor' }]
@@ -266,6 +276,7 @@ export function Shell({ areas, children }: { areas: Area[]; homeHref: string; ch
         <button className="bar-search" type="button" onClick={() => setSearching(true)}>
           <Icon name="search" size="xs" /><span>{t('Search')}</span><kbd>⌘K</kbd>
         </button>
+        <Zone />
         <Account areas={areas} own={own} current={!!own && own === group} />
       </header>
       <div className="sheets">

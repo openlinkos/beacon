@@ -15,12 +15,14 @@ import { href, Link, navigate, setQuery } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Card, Counts, DataTable, EmptyState, Filters, HeartbeatBar, Mark, Mono, ObjectPage, PageHeader, SkeletonRows, Who, copyText, toast, useConfirm } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
+import type { Checked } from './checked'
+import { useExpired } from './expiry'
 import { Health, ResponseTimes } from './monitor-figures'
 import type { Stats } from './monitor-figures'
 import { MonitorForm } from './monitor-form'
 import {
-  beatStatus, byState, Chips, locationName, monitorTypes, ms, percent, reasonText, regionWords, Screenshots, serviceSummary, severityWords, StatusPill,
-  statuses, statusIcons, statusTone, statusWord, Tags, typeMarks, typeWords, useLocations,
+  afterDoubleClick, beatStatus, byState, Chips, locationName, monitorTypes, ms, ownAddress, percent, reasonText, regionWords, Screenshots, serviceSummary, severityWords, StatusPill,
+  statuses, statusIcons, statusTone, statusWord, Tags, typeMarks, typeWords, useCheckedToast, useLocations,
 } from './shared'
 import type { Beat, Maintenance, MonitorEvent, MonitorItem, MonitorList, Location, Screenshot, Status, TagView } from './shared'
 
@@ -39,6 +41,8 @@ type LocationRow = {
   at?: string
   latency_ms?: number
   reason?: string
+  seen?: string
+  expected?: string
   message?: string
   http_status?: number
   failures?: number
@@ -383,7 +387,7 @@ function EventList({ events, names }: { events: MonitorEvent[]; names?: Map<stri
             <StatusPill status={e.status} />
             <span className="mon-event-text">
               {e.monitor && names && <Link href={href('/monitors/' + encodeURIComponent(e.monitor))}>{names.get(e.monitor) ?? e.monitor}</Link>}
-              <span>{[reasonText(t, e.reason), e.locations?.length ? e.locations.map(l => whereName(locations, names, l)).join(t(', ')) : ''].filter(Boolean).join(' · ')}</span>
+              <span>{[reasonText(t, e.reason, e), e.locations?.length ? e.locations.map(l => whereName(locations, names, l)).join(t(', ')) : ''].filter(Boolean).join(' · ')}</span>
               {e.duration_seconds && e.duration_seconds >= 1 ? <small className="muted-text">{t('after {duration} {state}', { duration: format.duration(e.duration_seconds * 1000), state: t(statusWord(e.previous ?? '')) })}</small> : null}
             </span>
             <time dateTime={e.at} title={format.dateTime(e.at)}>{format.relative(e.at)}</time>
@@ -412,6 +416,7 @@ function MonitorPage({ id, colours, names, members, onClose, onChanged, children
   const { locations } = useLocations()
   const [confirm, confirmDialog] = useConfirm()
   const [push, setPush] = useState<string>('')
+  const say = useCheckedToast()
   const [busy, setBusy] = useState(false)
   // The alert the monitor raised, for the way to it and who has it.
   const failing = d.data?.state.status === 'down' || d.data?.state.status === 'degraded'
@@ -441,20 +446,19 @@ function MonitorPage({ id, colours, names, members, onClose, onChanged, children
     } catch (err) {
       toast(errorText(err), 'danger')
     } finally {
-      setBusy(false)
+      afterDoubleClick(() => setBusy(false))
     }
   }
 
   async function probe() {
     setBusy(true)
     try {
-      const out = await api.post<{ summary: string }>('/probe-now', { service: m.id })
-      toast(out.summary || t('Checked again'))
+      say(await api.post<Checked>('/probe-now', { service: m.id }), m.upside_down)
       await d.reload()
     } catch (err) {
       toast(err instanceof ApiError && err.code === 'probe.busy' ? t('A check is already running. Try again shortly.') : errorText(err), 'danger')
     } finally {
-      setBusy(false)
+      afterDoubleClick(() => setBusy(false))
     }
   }
 
@@ -475,8 +479,8 @@ function MonitorPage({ id, colours, names, members, onClose, onChanged, children
           confirmLabel: t('Make new token'),
           danger: false,
           run: async () => {
-            const out = await api.post<{ push_path: string }>(path + '/push-token')
-            setPush(out.push_path)
+            const out = await api.post<{ push_url?: string; push_path: string }>(path + '/push-token')
+            setPush(out.push_url ?? ownAddress() + out.push_path)
             await d.reload()
           },
         }),
@@ -549,7 +553,7 @@ function MonitorPage({ id, colours, names, members, onClose, onChanged, children
       {d.error && <p className="operation-error" role="alert">{errorText(d.error)}</p>}
       {m.state.status !== 'up' && m.state.reason && (
         <p className="mon-banner" data-tone={statusTone(m.state.status)}>
-          <strong>{reasonText(t, m.state.reason)}</strong>
+          <strong>{reasonText(t, m.state.reason, m.state)}</strong>
           <span>
             {[m.state.failing?.length ? t('from {locations}', { locations: m.state.failing.map(l => whereName(locations, names, l)).join(t(', ')) }) : '',
               m.state.since ? t('since {when}', { when: format.dateTime(m.state.since) }) : ''].filter(Boolean).join(' · ')}
@@ -583,11 +587,11 @@ function MonitorPage({ id, colours, names, members, onClose, onChanged, children
                 ? (
                   <>
                     <Mono copy={s => void copyText(s, t('Copied'), true)}>{push}</Mono>
-                    <p className="muted-text">{t('Shown once. The job calls it with GET or POST on port 17006.')}</p>
+                    <p className="muted-text">{t('Shown once. The job calls it with GET or POST.')}</p>
                     <p className="muted-text">{t('Add ?status=down&msg=… to report a failure, and &ping=… for how long the job took in milliseconds.')}</p>
                   </>
                 )
-                : <p className="muted-text">{m.has_push_token ? t('The job calls /api/v1/push/<token> on port 17006. Make a new token if it is lost.') : t('No push token. Make one from the actions menu.')}</p>}
+                : <p className="muted-text">{m.has_push_token ? t('The job calls {address}. Make a new token if it is lost.', { address: (m.push_url ?? ownAddress() + m.push_path).replace('{token}', '<token>') }) : t('No push token. Make one from the actions menu.')}</p>}
             </Card>
           )}
           {m.type !== 'push' && m.location_results.length > 0 && (
@@ -633,7 +637,7 @@ function GroupMembers({ members }: { members: MonitorItem[] }) {
           <Mark icon={typeMarks[x.type]?.icon ?? 'activity'} hue={typeMarks[x.type]?.hue} size="sm" quiet />
           <span>
             <Link href={href('/monitors/' + encodeURIComponent(x.id))}>{x.name}</Link>
-            {x.state.status !== 'up' && x.state.reason ? <small className="muted-text">{reasonText(t, x.state.reason)}</small> : null}
+            {x.state.status !== 'up' && x.state.reason ? <small className="muted-text">{reasonText(t, x.state.reason, x.state)}</small> : null}
           </span>
           <span className="mon-uptime" data-status={x.state.status}>{percent(format, x.state.uptime_24h)}</span>
           <StatusPill status={x.state.status} />
@@ -676,6 +680,7 @@ function UpsideDownCheck({ reached }: { reached: boolean }) {
 // (upsideDown) say what each check found as well.
 function LocationTable({ rows, locations, upsideDown }: { rows: LocationResult[]; locations: Location[]; upsideDown?: boolean }) {
   const { t, format } = useI18n()
+  const expired = useExpired()
   return (
     <div className="mon-table-wrap">
       <table className="mon-table">
@@ -698,11 +703,12 @@ function LocationTable({ rows, locations, upsideDown }: { rows: LocationResult[]
               <td><StatusPill status={r.status === 'stale' ? 'unknown' : r.status} /></td>
               <td className="nowrap" data-end="" data-label={t('Response')}>{ms(format, r.latency_ms)}</td>
               <td className="mon-why">
+                {r.status === 'stale' && expired.has(r.location) && <Link href={href('/locations/' + encodeURIComponent(r.location))}>{t('Machine expired')}</Link>}
                 {upsideDown && r.status !== 'stale' && (r.status === 'up' || r.reason === 'upside_down')
                   ? <UpsideDownCheck reached={r.status !== 'up'} />
-                  : reasonText(t, r.reason) && <span>{reasonText(t, r.reason)}</span>}
+                  : reasonText(t, r.reason) && <span>{reasonText(t, r.reason, r)}</span>}
                 {(r.http_status || r.failures) && (
-                  <small className="muted-text">{[r.http_status ? 'HTTP ' + r.http_status : '', r.failures ? t('{count} failed in a row', { count: r.failures }) : ''].filter(Boolean).join(' · ')}</small>
+                  <small className="muted-text">{[r.http_status && String(r.http_status) !== r.seen ? 'HTTP ' + r.http_status : '', r.failures ? t('{count} failed in a row', { count: r.failures }) : ''].filter(Boolean).join(' · ')}</small>
                 )}
               </td>
               <td className="nowrap" data-end="" data-label={t('Checked')}>{r.at ? <time dateTime={r.at} title={format.dateTime(r.at)}>{format.relative(r.at)}</time> : '–'}</td>

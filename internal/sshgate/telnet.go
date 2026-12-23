@@ -132,7 +132,7 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 
 	s, term := g.terminalSession(who, m, connID+"-1", io, func() { _ = nc.Close() }, stop)
 	defer term.upTo(ctx)()
-	tc := newTelnetConn(nc, s.cols, s.rows)
+	tc := newTelnetConn(nc, s.cols, s.rows, func() { g.answered(m) })
 	defer tc.close()
 	if err := s.start("shell", ""); err != nil {
 		return Transcript{}, err
@@ -268,12 +268,13 @@ type telnetConn struct {
 	done    chan struct{} // closed once the session has ended
 	once    sync.Once
 	secrets *telnetSecrets
-	esc     int // typed input is inside an escape sequence (1 after ESC, 2 after ESC [ or ESC O), not echoed
+	first   func() // called once, at the first bytes the device sends
+	esc     int    // typed input is inside an escape sequence (1 after ESC, 2 after ESC [ or ESC O), not echoed
 	raw     []byte
 }
 
-func newTelnetConn(nc net.Conn, cols, rows int) *telnetConn {
-	c := &telnetConn{nc: nc, secrets: &telnetSecrets{}, answers: make(chan []byte, 64), done: make(chan struct{})}
+func newTelnetConn(nc net.Conn, cols, rows int, first func()) *telnetConn {
+	c := &telnetConn{nc: nc, first: sync.OnceFunc(first), secrets: &telnetSecrets{}, answers: make(chan []byte, 64), done: make(chan struct{})}
 	c.codec.cols, c.codec.rows = cols, rows
 	go func() { // the codec's answers, apart from the reader, so that a device slow to read never stops it
 		for {
@@ -320,6 +321,7 @@ func (c *telnetConn) Read(p []byte) (int, error) {
 		n, err := c.nc.Read(c.raw[:len(p)])
 		var data []byte
 		if n > 0 {
+			c.first()
 			c.mu.Lock()
 			var answer []byte
 			data, answer = c.codec.feed(c.raw[:n], p[:0], nil)

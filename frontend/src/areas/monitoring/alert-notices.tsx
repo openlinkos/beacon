@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { errorText, say, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
+import { href, Link } from '../../lib/router'
 import { Card, DataTable, Moment } from '../../ui'
 import type { Column } from '../../ui'
 import { ChannelMark, providerWords, RowName } from './shared'
@@ -45,8 +46,9 @@ const ways: Record<string, [string, string]> = {
   pushover: ['pushover_rule', msg('Pushover')], bark: ['bark_rule', msg('Bark')], notification_webhook: ['webhook', msg('Webhook')], slack: ['slack', msg('Slack')],
 }
 
-// NotifyRecords is the record of one incident of an alert, or of every one kept; nothing while there is none.
-export function NotifyRecords({ id, episode }: { id: string; episode?: string }) {
+// NotifyRecords is the record of one incident of an alert, or of every one kept. With none, an alert that fires says
+// that nobody was told, and one that is over nothing: its records are not kept for ever.
+export function NotifyRecords({ id, episode, firing }: { id: string; episode?: string; firing?: boolean }) {
   const { t, format } = useI18n()
   const of = id + ' ' + (episode ?? '')
   const [paged, setPaged] = useState<{ of: string; before: string[] }>({ of, before: [] })
@@ -55,7 +57,11 @@ export function NotifyRecords({ id, episode }: { id: string; episode?: string })
   const page = before[before.length - 1]
   const list = useResource<{ notifications: Notice[]; before?: string }>('/alerts/' + encodeURIComponent(id) + '/notifications',
     { query: { episode, before: page }, interval: page ? undefined : 15_000 })
-  if (!list.data?.notifications.length && !list.error && !before.length) return null
+  if (!list.data?.notifications.length && !list.error && !before.length) {
+    return firing && list.data
+      ? <Card title={t('Notification record')} actions={<Link className="button" href={href('/notifications')}>{t('Notification channels')}</Link>}><p className="muted-text">{t('Nobody was notified')}</p></Card>
+      : null
+  }
 
   const columns: Column<Notice>[] = [
     {

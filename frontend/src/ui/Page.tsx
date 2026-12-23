@@ -1,6 +1,6 @@
 // The parts a page is made of: its head, with the mark and the colour of its function; an object's own page, with
 // its list's name above it and its parts on tabs; cards, and the numbers that also narrow a list.
-import { createContext, useContext, useLayoutEffect, useRef } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../icons'
@@ -13,6 +13,10 @@ import type { MenuItem, Tone } from './bits'
 import { Glide } from './Glide'
 import { Roll } from './Roll'
 import { useUnsaved } from './Modal'
+
+// useNarrow is whether the window has room for one thing at a time: what narrows a list, or the list.
+const narrow = matchMedia('(max-width: 900px)')
+export const useNarrow = () => useSyncExternalStore(l => { narrow.addEventListener('change', l); return () => narrow.removeEventListener('change', l) }, () => narrow.matches)
 
 // Current is the page of the menu the person is on, which gives the page its mark and an object's page the name
 // to go back to (the shell sets it).

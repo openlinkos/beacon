@@ -10,11 +10,12 @@ import (
 
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/version"
 )
 
 // The caller's own credential: what it may do (whoami), and renewing a token before it expires, so that
 // agents' credentials are handled by Beacon and nobody hands out long-lived tokens by hand
-// (docs/guide/on-call.md). An OAuth access token is not renewed: the client that holds it refreshes it.
+// (docs/guide/agent-alerts.md). An OAuth access token is not renewed: the client that holds it refreshes it.
 
 // Token errors the API and MCP turn into answers.
 var (
@@ -166,6 +167,26 @@ func builtinLocation(cfg *config.Config, location string) bool {
 type EnrolledNode struct {
 	Secret string      `json:"secret"`
 	Token  store.Token `json:"token"`
+	// Gateway is the address the machine uses, "" while Beacon's own address is not set; Command starts a
+	// probe location's probe with Docker.
+	Gateway string `json:"gateway,omitempty"`
+	Command string `json:"command,omitempty"`
+}
+
+// AddressUnknown stands in ProbeCommand for the machines' address while Beacon's own is not set.
+const AddressUnknown = "BEACON_ADDRESS"
+
+// ProbeCommand is the command that starts a location's probe on a machine with Docker, from the image of
+// the running version. Its token goes in as a variable, and its queue is kept in a volume.
+func ProbeCommand(gateway, token string) string {
+	if gateway == "" {
+		gateway = AddressUnknown
+	}
+	return "docker run -d --name beacon-probe --restart unless-stopped --memory 64m \\\n" +
+		"  -e BEACON_PROBE_GATEWAY=" + gateway + " \\\n" +
+		"  -e BEACON_PROBE_TOKEN=" + token + " \\\n" +
+		"  -v beacon-probe:/var/lib/beacon-probe \\\n" +
+		"  --entrypoint beacon-probe " + version.Image() + " agent"
 }
 
 // EnrollNode issues or rotates a subject-bound gateway token for a probe location, host, heartbeat sender
@@ -225,7 +246,11 @@ func (b *Bridge) EnrollNode(ctx context.Context, who Actor, kind, subject string
 		return EnrolledNode{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 	}
 	b.echo(ctx, b.t("%s enrolled %s (%s) via %s", who.Name, tok.Name, scope, b.viaName(via)))
-	return EnrolledNode{Secret: secret, Token: tok}, nil
+	out := EnrolledNode{Secret: secret, Token: tok, Gateway: b.rt().Config.MachineURL()}
+	if kind == "probe" {
+		out.Command = ProbeCommand(out.Gateway, secret)
+	}
+	return out, nil
 }
 
 // AnnounceSettingsChange echoes a system settings commit to the alert chat.

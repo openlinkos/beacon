@@ -2,41 +2,45 @@
 // (/setup, from beacon setup), joining with an invitation (/join), choosing a new password with a reset
 // link (/reset) and confirming an email address (/verify). Each reads what its link is for (GET
 // /api/v1/links/{code}) and uses it (POST), which signs the person in, or sends them to sign in when their
-// account has two-factor sign-in; confirming an address signs nobody in. Setting Beacon up sends the
-// browser's language and time zone too, for an install that was not given its own.
+// account has two-factor sign-in; confirming an address signs nobody in. Setting Beacon up asks for the
+// install's language and time zone too, those of the browser unless the person changes them, where it was
+// not given its own (choose).
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { api, ApiError, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { Link } from '../../lib/router'
 import { roleName } from '../../lib/session'
+import { timeZoneNamed } from '../../lib/timezone'
 import { AuthLayout } from './signin'
 
-type LinkInfo = { kind: 'setup' | 'invite' | 'reset' | 'verify'; role?: string; note?: string; invited_by?: string; user?: string; email?: string; expires: string; tokens?: string[] }
+type LinkInfo = { kind: 'setup' | 'invite' | 'reset' | 'verify'; role?: string; note?: string; invited_by?: string; user?: string; email?: string; expires: string; tokens?: string[]; choose?: ('language' | 'timezone')[] }
 
 type LinkRoute = 'setup' | 'join' | 'reset' | 'verify'
 
-// browserDefaults are the first owner's browser's language (the first of its languages Beacon speaks,
-// else English) and time zone, which a new install takes for its own where it was not given them.
-function browserDefaults(): { language: string; timezone?: string } {
-  const language = (navigator.languages ?? [navigator.language]).map(l => l.toLowerCase().split('-')[0]).find(l => l === 'zh' || l === 'en') ?? 'en'
-  let timezone: string | undefined
+// The browser's language, the first of its languages Beacon speaks, else English; and its time zone.
+function browserLanguage(): string {
+  return (navigator.languages ?? [navigator.language]).map(l => l.toLowerCase().split('-')[0]).find(l => l === 'zh' || l === 'en') ?? 'en'
+}
+
+function browserTimeZone(): string {
   try {
-    timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || undefined
+    return timeZoneNamed(Intl.DateTimeFormat().resolvedOptions().timeZone) || 'UTC'
   } catch {
-    // no time zone from this browser
+    return 'UTC'
   }
-  return { language, timezone }
 }
 
 export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
-  const { t } = useI18n()
+  const { t, languages } = useI18n()
   const link = useResource<LinkInfo>(code ? '/links/' + encodeURIComponent(code) : null)
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [password, setPassword] = useState('')
   const [again, setAgain] = useState('')
   const [revoke, setRevoke] = useState(false)
+  const [language, setLanguage] = useState(browserLanguage)
+  const [timezone, setTimezone] = useState(browserTimeZone)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
@@ -70,11 +74,20 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
       setError(t('The passwords differ.'))
       return
     }
+    const chosen: { language?: string; timezone?: string } = {}
+    if (info?.choose?.includes('language')) chosen.language = language
+    if (info?.choose?.includes('timezone')) {
+      chosen.timezone = timeZoneNamed(timezone)
+      if (!chosen.timezone) {
+        setError(t('No time zone is called {name}.', { name: timezone }))
+        return
+      }
+    }
     setBusy(true)
     try {
       const body = info?.kind === 'reset'
         ? { password, revoke_tokens: revoke }
-        : { username: username.trim().toLowerCase(), display_name: displayName, password, ...(info?.kind === 'setup' ? browserDefaults() : {}) }
+        : { username: username.trim().toLowerCase(), display_name: displayName, password, ...chosen }
       const out = await api.post<{ status: string }>('/links/' + encodeURIComponent(code), body)
       location.assign(out.status === 'signed_in' ? '/workspace/' : '/workspace/sign-in')
     } catch (err) {
@@ -163,6 +176,22 @@ export function LinkPage({ route, code }: { route: LinkRoute; code: string }) {
           <span>{t('Password again')}</span>
           <input name="again" type="password" value={again} onChange={e => setAgain(e.target.value)} autoComplete="new-password" required minLength={10} maxLength={1024} />
         </label>
+        {info.choose?.includes('language') && (
+          <label className="field">
+            <span>{t('Language')}</span>
+            <select name="language" value={language} onChange={e => setLanguage(e.target.value)}>
+              {languages.map(l => <option key={l.code} value={l.code}>{l.name}</option>)}
+            </select>
+            <small>{t('For alerts and messages.')}</small>
+          </label>
+        )}
+        {info.choose?.includes('timezone') && (
+          <label className="field">
+            <span>{t('Time zone')}</span>
+            <input name="timezone" value={timezone} onChange={e => setTimezone(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} required />
+            <small>{t('Such as Asia/Shanghai or Europe/London.')}</small>
+          </label>
+        )}
         {info.kind === 'reset' && info.tokens?.length ? (
           <label className="choice">
             <input type="checkbox" checked={revoke} onChange={e => setRevoke(e.target.checked)} />

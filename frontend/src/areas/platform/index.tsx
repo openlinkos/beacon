@@ -11,7 +11,8 @@ import { GroupsPage } from './groups'
 import { LinkPage } from './links'
 import { AuditPage, SignInsPage } from './logs'
 import { PeoplePage } from './people'
-import { SettingsPage } from './settings'
+import { SettingsPage, systemSettings } from './settings'
+import { functionSettings, settingsFor } from './settings-search'
 import { SignInPage } from './signin'
 import { TimelinePage } from './timeline'
 import { TokensPage } from './tokens'
@@ -77,6 +78,16 @@ export const platform: Area = {
     { from: '/members/:name', to: '/people/:name' },
   ],
   palette: [{
+    id: 'settings',
+    scope: 'config:write|accounts:write',
+    minQuery: 2,
+    search: (q, { t, me }) => !me.features.settings || me.kind === 'agent' ? [] : settingsFor(q, [...systemSettings(), ...functionSettings], t)
+      .filter(s => !s.path.startsWith('/vault/') || me.role === 'owner')
+      .map(s => ({
+        id: s.path + s.group + s.label, label: t(s.label), sub: t(s.page) + (s.group === s.label ? '' : ' › ' + t(s.group)), group: t('Settings'), icon: 'settings',
+        href: href(s.path) + (s.field ? '#set-' + s.field : ''),
+      })),
+  }, {
     id: 'groups',
     scope: 'status:read',
     search: async (q, { t, signal }) => (await api.get<{ groups: { name: string; description?: string }[] }>('/groups', { signal })).groups

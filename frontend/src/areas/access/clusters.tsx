@@ -326,7 +326,7 @@ function Requests({ cluster }: { cluster: string }) {
   const { t, format } = useI18n()
   const { q, ...asked } = useAsked('q', 'person', 'actor')
   const log = usePaged<{ entries: AuditEntry[] }>('/audit', { action: 'kube_request', target: 'cluster:' + cluster, q, ...asked, ...useTimeRange() }, 30_000)
-  const { count, clear } = useFilters(['range', 'from', 'to', 'person', 'actor'])
+  const { count, narrowed, clear } = useFilters(['range', 'from', 'to', 'person', 'actor'])
   const columns: Column<AuditEntry>[] = [
     { key: 'request', header: t('Request'), primary: true, className: 'record-cell', render: e => e.kube
       ? <span className="record-text"><Tag name={e.kube.verb} /><code title={requestObject(e.kube)}>{requestObject(e.kube)}</code></span>
@@ -346,7 +346,7 @@ function Requests({ cluster }: { cluster: string }) {
       </>}
       expand={e => <RequestDetail e={e} />}
       footer={(log.total > PAGE || log.page > 1) && <Pager page={log.page} total={log.total} />}
-      empty={<NoRecords icon="scroll-text" what={t('No requests in this time')} narrowed={count > 0 || !!q} onClear={clear} />} />
+      empty={<NoRecords icon="scroll-text" what={t('No requests in this time')} narrowed={narrowed} onClear={clear} />} />
   )
 }
 

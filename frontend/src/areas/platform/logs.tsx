@@ -135,7 +135,7 @@ export function AuditPage({ selected }: { selected?: string }) {
   const asked = useAsked('q', 'person', 'actor', 'action', 'target')
   const query = { ...asked, ...useTimeRange(), exclude: asked.action ? '' : elsewhere }
   const log = useLog<AuditEntry>('/audit', 'entries', query, selected)
-  const { count, clear } = useFilters(['range', 'from', 'to', 'person', 'actor', 'action', 'target'])
+  const { count, narrowed, clear } = useFilters(['range', 'from', 'to', 'person', 'actor', 'action', 'target'])
   const actions = useMemo((): Choices => parts.map(p => ({
     label: t(p[2]), options: auditActions.filter(a => partOf(a) === p && !left.has(a)).map((a): [string, string] => [a, auditText(t, a)]).sort((a, b) => a[1].localeCompare(b[1])),
   })), [t])
@@ -173,7 +173,7 @@ export function AuditPage({ selected }: { selected?: string }) {
             {e.detail && e.detail !== words(e).detail && <pre className="mono-block">{e.detail}</pre>}
           </>
         )}
-        empty={<NoRecords icon="file-text" what={t('No entries in this time')} narrowed={count > 0 || !!asked.q} onClear={clear} />}
+        empty={<NoRecords icon="file-text" what={t('No entries in this time')} narrowed={narrowed} onClear={clear} />}
       />
     </div>
   )
@@ -227,7 +227,7 @@ export function SignInTable({ username: of, selected }: { username?: string; sel
   const who = useCan('accounts:write') && me.kind !== 'agent' && !of
   const query = useSignInQuery(of)
   const log = useLog<SignIn>('/sign-ins', 'sign_ins', query, selected)
-  const { count, clear } = useFilters(['range', 'from', 'to', 'kind', 'result', ...(who ? ['username'] : [])])
+  const { count, narrowed, clear } = useFilters(['range', 'from', 'to', 'kind', 'result', ...(who ? ['username'] : [])])
   const methodName = useMethodName()
   const resultName = useResultName()
   const kinds = useSignInKinds()
@@ -256,7 +256,7 @@ export function SignInTable({ username: of, selected }: { username?: string; sel
           <Fact name={t('Browser')}><span className="pre-wrap">{s.user_agent || '—'}</span></Fact>
         </dl>
       )}
-      empty={<NoRecords icon="log-in" what={t('No sign-ins in this time')} narrowed={count > 0} onClear={clear} />}
+      empty={<NoRecords icon="log-in" standard={of ? '' : '7d'} what={t('No sign-ins in this time')} narrowed={narrowed} onClear={clear} />}
     />
   )
 }

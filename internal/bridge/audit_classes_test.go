@@ -32,7 +32,7 @@ var plainDetails = []string{
 	"machine_access_end", "machine_access_migrate", "machine_add", "machine_connector", "machine_group_add",
 	"machine_group_remove", "machine_group_update", "machine_host_key", "machine_host_key_refused", "machine_import",
 	"machine_login_clear", "machine_login_set", "machine_restore", "machine_setup", "machine_ssh_check", "machine_update",
-	"mail_give_up", "mail_test", "maintenance", "maintenance_update", "migrate", "monitor_clear_stats", "note",
+	"mail_give_up", "mail_test", "maintenance", "maintenance_update", "migrate", "monitor_clear_stats", "name_forget", "note",
 	"notify_people", "oauth_allow", "oauth_deny", "oauth_replay", "oauth_revoke", "preferences", "probe_now",
 	"push_token", "push_token_rotate", "pushover_cancel", "remembered_device_add", "remembered_device_remove",
 	"report_agent_run", "revoke_page_links", "revoke_token", "settings.update", "setup", "setup_link", "silence",

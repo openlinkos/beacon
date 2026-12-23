@@ -32,7 +32,7 @@ PY
 
 smoke_restore_starter_status_file() {
   if [[ -f "$work/starter-status-pages.yaml" ]]; then
-    mv "$work/starter-status-pages.yaml" catalog/status_pages.yaml
+    mv "$work/starter-status-pages.yaml" "$fixtures/catalog/status_pages.yaml"
   fi
 }
 

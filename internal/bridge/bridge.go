@@ -99,8 +99,9 @@ type Deps struct {
 	ProbeNow *probenow.Board
 	// Pages builds the signed links to the pages people open from the chat (pages.go); nil: no links.
 	Pages *link.Pages
-	// ShellCommands reads, from a finished session's transcript, the commands run at an interactive
-	// shell's prompt with their exit statuses; nil without the SSH channel.
+	// ShellCommands reads the commands run at an interactive shell's prompt with their exit statuses, from
+	// the session's transcript, or as they were recorded so far when it is still open; nil without the SSH
+	// channel.
 	ShellCommands func(sessionID string) []ShellCommand
 	// MonitorEvents are the monitors' changes of state between from and to, for the timeline; nil
 	// without monitors.
@@ -475,7 +476,7 @@ func (b *Bridge) notifyNew(g *store.Group) {
 		return
 	}
 	if pol.Channel != "app" && pol.Channel != "webhook" {
-		b.d.Log.Info("alert recorded without an initial human notification", "group", g.ID, "summary", b.title(g))
+		b.d.Log.Info("alert recorded without an initial human notification", "group", g.ID, "summary", b.recorded(g))
 		return
 	}
 	if !b.tryChat(g, pol) {
@@ -485,7 +486,7 @@ func (b *Bridge) notifyNew(g *store.Group) {
 
 func (b *Bridge) undelivered(g *store.Group) {
 	if g.Channel == "none" && g.Pushed.IsZero() {
-		b.d.Log.Error("alert could not be delivered by its initial routes", "group", g.ID, "summary", b.title(g))
+		b.d.Log.Error("alert could not be delivered by its initial routes", "group", g.ID, "summary", b.recorded(g))
 	}
 }
 
@@ -802,7 +803,7 @@ func (b *Bridge) ackedOnPhone(g *store.Group, r notify.Receipt) {
 	}
 	b.recordPushoverDeviceAcknowledgement(g, g.Ack.At)
 	recordParticipation(g, Actor{Name: by, Via: "pushover"}, "ack", g.Ack.At)
-	_ = b.d.Store.Audit(store.AuditEntry{Actor: by, Via: "pushover", Action: "ack", Target: g.ID, Detail: b.title(g)})
+	_ = b.d.Store.Audit(store.AuditEntry{Actor: by, Via: "pushover", Action: "ack", Target: g.ID, Detail: b.recorded(g)})
 	b.showCard(g)
 }
 
@@ -885,9 +886,9 @@ func (b *Bridge) act(ctx context.Context, g *store.Group, who Actor, act, note s
 
 // auditAct records what a button pressed in a chat did: act, or the takeover an acknowledgement was.
 func (b *Bridge) auditAct(g *store.Group, who Actor, act, takenFrom string) {
-	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: act, Target: g.ID, Detail: b.title(g)}
+	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: act, Target: g.ID, Detail: b.recorded(g)}
 	if takenFrom != "" {
-		audit.Action, audit.Detail = "takeover", "from "+takenFrom+": "+b.title(g)
+		audit.Action, audit.Detail = "takeover", "from "+takenFrom+": "+b.recorded(g)
 	}
 	_ = b.d.Store.Audit(audit)
 }
@@ -1158,14 +1159,15 @@ func (b *Bridge) onCallIDs() []string {
 	return ids
 }
 
-// Ready checks the alerting pipeline's Watchdog and the configured notification providers. The console
-// translates the reasons by their text (frontend/src/areas/monitoring/overview.tsx): change both.
+// Ready checks the rule engine's Watchdog, where one is in use, and the configured notification providers.
+// The console translates the reasons by their text (frontend/src/areas/overview/page.tsx): change both.
 func (b *Bridge) Ready() (bool, []string) {
 	var why []string
 	now := b.now()
 	rt := b.rt()
 	wd := b.watchdogAt.Load()
 	switch {
+	case rt.Config != nil && !rt.Config.RuleEngine.InUse():
 	case wd == 0 && now.Sub(b.started) > watchdogMax:
 		why = append(why, "no Watchdog from the rule engine since start")
 	case wd != 0 && now.Sub(time.Unix(0, wd)) > watchdogMax:
@@ -1295,11 +1297,13 @@ type Actor struct {
 	Reason string
 	// Address is the IP the request came from, for the sessions it opens; empty where none is known.
 	Address string
+	// Lang is the language of who is answered (store.Principal.Lang); empty: Beacon's own.
+	Lang i18n.Lang
 }
 
 // ActorOf is the actor a principal is when it comes through via.
 func ActorOf(p store.Principal, via string) Actor {
-	return Actor{Name: p.Name(), Via: via, Key: p.Key(), Cred: p.Cred()}
+	return Actor{Name: p.Name(), Via: via, Key: p.Key(), Cred: p.Cred(), Lang: p.Lang}
 }
 
 // GroupView is an alert group as the API shows it.
@@ -1307,8 +1311,9 @@ type GroupView struct {
 	ID          string            `json:"id"`
 	Status      string            `json:"status"`
 	Severity    string            `json:"severity"`
-	Title       string            `json:"title"`
-	Description string            `json:"description,omitempty"`
+	Title       string            `json:"title"`                 // in the reader's language, for Beacon's own alerts (own_alerts.go)
+	Description string            `json:"description,omitempty"` // the same: what to do, or what its rule says
+	Annotations map[string]string `json:"annotations,omitempty"` // the summary and the description as the rule wrote them, where those differ
 	Service     string            `json:"service,omitempty"`
 	Labels      map[string]string `json:"labels"`
 	Alerts      int               `json:"alerts"`
@@ -1339,7 +1344,8 @@ func tp(t time.Time) *time.Time {
 	return &t
 }
 
-func (b *Bridge) view(g *store.Group) GroupView {
+// view is the group as whoever reads l sees it (empty: Beacon's own language).
+func (b *Bridge) view(l i18n.Lang, g *store.Group) GroupView {
 	cfg := b.rt().Config
 	firing := 0
 	for _, a := range g.Alerts {
@@ -1347,8 +1353,9 @@ func (b *Bridge) view(g *store.Group) GroupView {
 			firing++
 		}
 	}
+	title, description := b.titleIn(l, g), b.descriptionIn(l, g)
 	return GroupView{
-		ID: g.ID, Status: g.Status, Severity: g.Severity, Title: b.title(g), Description: g.Annotations["description"],
+		ID: g.ID, Status: g.Status, Severity: g.Severity, Title: title, Description: description, Annotations: rulesWords(g, title, description),
 		Service: b.service(g), Labels: g.Labels, Alerts: firing, StartsAt: g.StartsAt, ResolvedAt: tp(g.ResolvedAt),
 		Channel: g.Channel, Ack: g.Ack, AckVersion: ackVersion(g), Episode: g.Episode, Silence: g.Silence, Buzzed: tp(g.Buzzed), Pushed: acceptedPushoverAt(g),
 		Runbook: b.link(cfg.Links.Runbook, g), Dashboard: b.link(cfg.Links.GrafanaService, g),
@@ -1364,18 +1371,20 @@ func (b *Bridge) Groups(firingOnly bool) []GroupView {
 		if firingOnly && !g.Firing() {
 			continue
 		}
-		out = append(out, b.view(&g))
+		out = append(out, b.view("", &g))
 	}
 	return out
 }
 
-// Group returns one alert group.
-func (b *Bridge) Group(id string) (GroupView, error) {
+// Group returns one alert group, in Beacon's own language.
+func (b *Bridge) Group(id string) (GroupView, error) { return b.groupIn("", id) }
+
+func (b *Bridge) groupIn(l i18n.Lang, id string) (GroupView, error) {
 	g, ok := b.d.Store.Group(id)
 	if !ok {
 		return GroupView{}, ErrNotFound
 	}
-	return b.view(&g), nil
+	return b.view(l, &g), nil
 }
 
 // Summary is the bridge's state at a glance.
@@ -1554,13 +1563,13 @@ func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note str
 		return GroupView{}, ErrNotFound
 	}
 	if o.TakeOver && !pausesPeople(who) {
-		return b.view(&g), ErrTakeOverDenied
+		return b.view(who.Lang, &g), ErrTakeOverDenied
 	}
 	if !g.Firing() {
-		return b.view(&g), ErrNotFiring
+		return b.view(who.Lang, &g), ErrNotFiring
 	}
 	if o.Expected != "" && o.Expected != ackVersion(&g) {
-		return b.view(&g), ErrAckChanged
+		return b.view(who.Lang, &g), ErrAckChanged
 	}
 	note = strings.TrimSpace(note)
 	from := b.ack(&g, who, note)
@@ -1581,7 +1590,7 @@ func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note str
 	_ = b.d.Store.Audit(audit)
 	b.submitNewPushoverCancellation(&g)
 	b.echo(ctx, text+noteSuffix(b, note))
-	return b.view(&g), nil
+	return b.view(who.Lang, &g), nil
 }
 
 func noteSuffix(b *Bridge, note string) string {
@@ -1614,7 +1623,7 @@ func (b *Bridge) silenceAlert(ctx context.Context, id string, d time.Duration, w
 		return GroupView{}, ErrEpisodeChanged
 	}
 	if !g.Firing() {
-		return b.view(&g), ErrNotFiring
+		return b.view(who.Lang, &g), ErrNotFiring
 	}
 	if err := b.silence(ctx, &g, d, who, comment); err != nil {
 		return GroupView{}, err
@@ -1627,7 +1636,7 @@ func (b *Bridge) silenceAlert(ctx context.Context, id string, d time.Duration, w
 	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "silence", Target: g.ID, Detail: d.String() + ": " + comment})
 	b.submitNewPushoverCancellation(&g)
 	b.echo(ctx, b.t("%s silenced \"%s\" for %s via %s: %s", who.Name, b.title(&g), b.dur(d), b.viaName(who.Via), comment))
-	return b.view(&g), nil
+	return b.view(who.Lang, &g), nil
 }
 
 // SilenceLabels silences every alert whose labels equal all of labels for d (at most 24 hours) with a
@@ -1756,13 +1765,13 @@ func (b *Bridge) AuditTargets(ctx context.Context, f store.AuditFilter, actions 
 	return b.d.Store.AuditTargets(ctx, f, actions)
 }
 
-// AlertTitle is the title of an alert group, empty when there is none with this id any more.
-func (b *Bridge) AlertTitle(id string) string {
+// AlertTitle is the title of an alert group in l, empty when there is none with this id any more.
+func (b *Bridge) AlertTitle(l i18n.Lang, id string) string {
 	g, ok := b.d.Store.Group(id)
 	if !ok {
 		return ""
 	}
-	return cleanLine(b.title(&g))
+	return cleanLine(b.titleIn(l, &g))
 }
 
 // SessionMachine is what a session was on, empty when it is gone or p may not see it.

@@ -17,7 +17,8 @@ import "../../.vitepress/reference/ref.css"
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
 | **公开地址**<br>`public_url` |  | URL | 打开 Beacon 的地址，用于各种链接和 MCP 登录 |
-| **受信任的代理**<br>`trusted_proxies` |  | 地址或网段 | 反向代理，Beacon 采用它们转发的客户端地址 |
+| **机器上报地址**<br>`gateway.public_url` | 公开地址 | URL | 拨测节点和定时任务连接 Beacon 的地址 |
+| **受信任的代理**<br>`trusted_proxies` |  | 地址、网段或 `docker` | 反向代理，Beacon 采用它们转发的客户端地址。`docker` 指 Beacon 容器所在的网络 |
 | **语言**<br>`language` | 第一个所有者的 | `zh`、`en` | 卡片、邮件和新账号的语言 |
 | **时区**<br>`timezone` | 第一个所有者的 | `Asia/Shanghai` | 卡片上的时间、通知渠道的时段和状态页的日期 |
 | **名称**<br>`branding.title` | Beacon | 最多 80 个字符 | 没有状态页时，`/` 上显示的名称 |
@@ -42,6 +43,7 @@ import "../../.vitepress/reference/ref.css"
 | **地址**<br>`victoriametrics.url` | `http://127.0.0.1:8428` | URL | VictoriaMetrics |
 | **用户名**<br>`victoriametrics.username` |  |  | 它的用户名，与密码一起填写 |
 | **密码**<br>`secrets.victoriametrics_password` |  |  | 它的密码 |
+| **Watchdog 中断时提醒**<br>`rule_engine.expected` | `false` |  | [vmalert](deployment.md#vmalert)：收到第一个 Watchdog 后自动打开 |
 
 ## 系统设置 › 邮箱 {#email}
 

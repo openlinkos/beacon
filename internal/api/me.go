@@ -70,6 +70,10 @@ type Me struct {
 	Email         string `json:"email,omitempty"`
 	EmailVerified bool   `json:"email_verified,omitempty"`
 
+	// Timezone is the time zone of Beacon's settings, which its messages and status pages use, for a person:
+	// the console, in the browser's, says so where the two differ.
+	Timezone string `json:"timezone,omitempty"`
+
 	// GettingStartedHidden is set once a person hid the overview's list of first steps.
 	GettingStartedHidden bool `json:"getting_started_hidden,omitempty"`
 }
@@ -168,6 +172,11 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 			t := terminalOf(acc)
 			out.Terminal = &t
 			out.GettingStartedHidden = acc.GettingStartedHidden
+			if s.Settings != nil {
+				if cfg, _ := s.Settings.Current(); cfg != nil {
+					out.Timezone = cfg.Timezone
+				}
+			}
 		}
 	}
 	if lang == "" {

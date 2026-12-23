@@ -73,12 +73,11 @@ export const shots = [
     await p.top('label[for=mon-name]')
   } },
   { name: 'monitor-page', path: '/monitors/shop', cut: ['.object-head', object + ' .card'], pad: [8, 24, 12, 24] },
-  { name: 'channel-add', path: '/notifications', height: 1000, cut: dialog, async steps(p) {
+  { name: 'channel-add', fresh: true, path: '/notifications', height: 1000, cut: dialog, async steps(p) { // the first: both ticks are there
     await p.click('button', { zh: '添加渠道', en: 'Add channel' })
-    await p.set('#channel-type', { zh: 'wecom', en: 'discord' })
-    await p.type('#channel-name', w('chat'))
-    await p.type(dialog + ' [id*=webhook]', 'https://chat.example.com/hooks/made-up')
-    await p.click(dialog + ' label', { zh: '新监控项默认使用', en: 'Default for new monitors' })
+    await p.set('#channel-type', { zh: 'feishu', en: 'slack' })
+    await p.type('#channel-name', { zh: '运维群', en: 'Ops' })
+    await p.type(dialog + ' [id*=webhook]', 'https://hooks.example.com/made-up')
     await p.click(dialog + ' button', { zh: '发送测试', en: 'Send a test' })
     await sleep(2500)
   } },

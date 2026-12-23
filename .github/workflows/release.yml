@@ -28,6 +28,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      # The release carries deploy/compose.yaml, which must install that release.
+      - name: compose.yaml names this release
+        env:
+          TAG: ${{ github.ref_name }}
+        run: grep -F "ghcr.io/openlinkos/beacon:\${BEACON_VERSION:-$TAG}" deploy/compose.yaml
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod

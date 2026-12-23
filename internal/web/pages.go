@@ -681,7 +681,7 @@ func (s *Server) monitorChange(e bridge.Event) (text, detail string) {
 	}
 	var why []string
 	if e.FailureReason != "" {
-		why = append(why, monitor.ReasonWords(s.Lang, e.FailureReason))
+		why = append(why, monitor.Why(s.Lang, e.FailureReason, e.Facts))
 	}
 	where := make([]string, len(e.Locations))
 	for i, l := range e.Locations {

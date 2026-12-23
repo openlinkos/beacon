@@ -4,6 +4,34 @@
 
 ## 0.3.0
 
+### rc.66 (2026-12-23)
+
+#### 新增
+
+- 一个文件就能安装：下载 `compose.yaml`，运行 `docker compose up -d`，不用克隆仓库。
+- 装在服务器上时，在 `.env` 里写两行，就有自己的域名和 HTTPS 证书。
+- 创建第一个账号的页面会询问语言和时区。
+- 用一条 `docker run` 命令启动拨测节点，命令在**拨测节点**里复制。
+- vmalert 不再是必需的。拨测节点没有上报、资源即将到期，由 Beacon 自己告警。
+- 成员、Agent、拨测节点和定时任务都用同一个端口 17001。
+- 推送类型的监控项显示完整的推送地址，API 里是 `push_url`。
+- `.env` 里的地址和受信任的代理，每次修改都会生效。
+- 用 HTTP 打开控制台时会提示，因为浏览器不会保持登录。
+
+#### 修复
+
+- Beacon 停了几分钟再启动后，不会因为一个拨测节点先报告失败就判定故障，会等其他节点上报。新建和恢复的监控项也一样。
+- VictoriaMetrics 没有响应时，监控项照常判定。
+- 高分辨率屏幕上，图表坐标轴的数字清晰可读。
+
+#### 升级前注意
+
+- 用 `install.sh` 安装的可以继续使用：在 `.env` 里改 `BEACON_VERSION`，再运行 `docker compose pull && docker compose up -d`。要改用一个文件，见[部署](https://beacon.openlinkos.com/zh/reference/deployment#from-install-sh)。
+- 使用 vmalert 时，`ProbeLocationDown` 和 `ResourceExpiring` 仍然各是一条告警。你在这两条规则里添加的标签不再保留，用到这些标签的静默和通知规则需要修改。
+- 不再使用 vmalert 时，在**系统设置 › 存储**里关闭**Watchdog 中断时提醒**。
+- 经过反向代理时，`/readyz` 不再说明未就绪的原因。请在服务器上访问 17001 端口。
+- 仓库里不再有 `deploy/install.sh`、`deploy/Caddyfile`、`deploy/.env.example`、`deploy/try/`、`deploy/catalog/` 和 `deploy/monitors/`。
+
 ### rc.65 (2026-12-23)
 
 #### 新增

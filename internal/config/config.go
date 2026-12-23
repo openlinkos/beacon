@@ -42,6 +42,7 @@ type Config struct {
 	Routing         Routing         `json:"routing"`
 	VictoriaMetrics VictoriaMetrics `json:"victoriametrics"`
 	Gateway         Gateway         `json:"gateway"`
+	RuleEngine      RuleEngine      `json:"rule_engine"`
 	BuiltinProbe    BuiltinProbe    `json:"builtin_probe"`
 	Storage         Storage         `json:"storage"`
 	SSH             SSH             `json:"ssh"`
@@ -76,9 +77,32 @@ type VictoriaMetrics struct {
 	Username string `json:"username"`
 }
 
-// Gateway configures the machine gateway's runtime options.
+// Gateway configures the machine gateway's runtime options. PublicURL is the address machines use (probes,
+// jobs that push, whatever sends alerts and changes) where it is another than Beacon's own, which answers
+// them too: a second host name in front of the gateway's port, for one.
 type Gateway struct {
+	PublicURL      string `json:"public_url"`
 	ExerciseTarget string `json:"exercise_target"`
+}
+
+// RuleEngine says whether a rule engine (vmalert or Prometheus) sends its alerts to Beacon, whose Watchdog
+// Beacon then expects: it is not ready without it. A new install has none, until the first Watchdog
+// arrives. An install from before Beacon could do without one is taken to have it: nil.
+type RuleEngine struct {
+	Expected *bool `json:"expected,omitempty"`
+}
+
+// InUse reports whether Beacon expects the rule engine's Watchdog.
+func (r RuleEngine) InUse() bool { return r.Expected == nil || *r.Expected }
+
+// MachineURL is the address machines use: the gateway's own, or else Beacon's; without a slash at its end,
+// and empty while neither is known.
+func (c *Config) MachineURL() string {
+	u := c.Gateway.PublicURL
+	if u == "" {
+		u = c.PublicURL
+	}
+	return strings.TrimRight(u, "/")
 }
 
 // BuiltinProbe is Beacon's own probe location: the probe's cycle run in Beacon's process, checking the
@@ -379,7 +403,8 @@ func Defaults() Config {
 		{Source: map[string]string{"alertname": "ServiceDown"}, Target: map[string]string{"alertname": "ServiceDegraded|MainlandPathDegraded"}, Equal: []string{"service"}},
 		{Source: map[string]string{"severity": "critical"}, Target: map[string]string{"severity": "warning"}, Equal: slices.Clone(sameThing)},
 	}
-	c.BuiltinProbe.Enabled = true // a new install checks from itself at once
+	c.BuiltinProbe.Enabled = true     // a new install checks from itself at once
+	c.RuleEngine.Expected = new(bool) // and has no rule engine
 	c.defaults(Secrets{})
 	c.Escalation = nil
 	return c
@@ -431,6 +456,10 @@ func (c *Config) defaults(sec Secrets) {
 	if c.Branding.PoweredBy == nil { // unset is on: say so, as Settings shows it
 		on := true
 		c.Branding.PoweredBy = &on
+	}
+	if c.RuleEngine.Expected == nil {
+		in := true
+		c.RuleEngine.Expected = &in
 	}
 	set(&c.SSH.ConnectivityCheck, "5m")
 	set(&c.SSH.ConnectivityAccounts, "default")
@@ -539,10 +568,19 @@ func (c *Config) validate() error {
 			bad("public_url %q is not an http(s) URL", c.PublicURL)
 		}
 	}
+	if c.Gateway.PublicURL != "" {
+		if u, err := url.Parse(c.Gateway.PublicURL); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+			bad("gateway.public_url %q is not an http(s) URL", c.Gateway.PublicURL)
+		}
+	}
 	if target := c.Gateway.ExerciseTarget; target != "" && (target != exercise.Endpoint(c.PublicURL) || len(target) > 512) {
 		bad("gateway.exercise_target must be the built-in HTTPS drill URL at public_url")
 	}
 	for _, p := range c.TrustedProxies {
+		if p == ContainerNetworks {
+			c.Proxies = append(c.Proxies, containerNetworks()...)
+			continue
+		}
 		pfx, err := netip.ParsePrefix(p)
 		if err != nil {
 			if a, err2 := netip.ParseAddr(p); err2 == nil {

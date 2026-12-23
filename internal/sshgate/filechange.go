@@ -24,7 +24,7 @@ import (
 const maxDiffFile = 256 << 10
 
 // secretFile matches the names of files that hold secrets: their contents are never kept in a diff.
-// Keep the list small, and in step with docs/guide/reconstruct.md.
+// Keep the list small, and in step with docs/guide/sessions.md.
 var secretFile = regexp.MustCompile(`^(\.env(\..*)?|id_(rsa|dsa|ecdsa|ed25519)(_sk)?|.*\.(key|pem|p12|pfx|jks|keystore)|\.netrc|\.pgpass|\.htpasswd|shadow|gshadow|credentials)$`)
 
 // SecretFile reports whether the file's name says it holds secrets: .env and .env.*, the SSH private

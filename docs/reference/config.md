@@ -16,7 +16,8 @@ A change takes effect at once. It needs an owner. Durations are written as `30s`
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
 | **Public address**<br>`public_url` |  | A URL | Where people open Beacon. Links and MCP sign-in use it |
-| **Trusted proxies**<br>`trusted_proxies` |  | Addresses, ranges | Reverse proxies whose client address counts |
+| **Address for machines**<br>`gateway.public_url` | The public address | A URL | Where probe locations and scheduled jobs reach Beacon |
+| **Trusted proxies**<br>`trusted_proxies` |  | Addresses, ranges, `docker` | Reverse proxies whose client address counts. `docker` is the networks of Beacon's container |
 | **Language**<br>`language` | The first owner's | `zh`, `en` | The language of cards, email and new accounts |
 | **Time zone**<br>`timezone` | The first owner's | `Asia/Shanghai` | Times on cards, hours of channels, days of status pages |
 | **Name**<br>`branding.title` | Beacon | Up to 80 characters | The name on the page at `/` when there is no status page |
@@ -41,6 +42,7 @@ A change takes effect at once. It needs an owner. Durations are written as `30s`
 | **Address**<br>`victoriametrics.url` | `http://127.0.0.1:8428` | A URL | VictoriaMetrics |
 | **Username**<br>`victoriametrics.username` |  |  | Its user name, with a password |
 | **Password**<br>`secrets.victoriametrics_password` |  |  | Its password |
+| **Warn when its Watchdog stops**<br>`rule_engine.expected` | `false` |  | [vmalert](deployment.md#vmalert): turns itself on with its first Watchdog |
 
 ## System settings › Email {#email}
 

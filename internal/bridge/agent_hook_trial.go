@@ -65,7 +65,7 @@ func (b *Bridge) TestHook(ctx context.Context, who Actor, id string) (HookTest, 
 	if err != nil {
 		out.Error, result = err.Error(), "failed: "+err.Error()
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "agent_hook_test", Target: h.Name, Detail: result})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_hook_test", Target: h.Name, Detail: result})
 	return out, nil
 }
 

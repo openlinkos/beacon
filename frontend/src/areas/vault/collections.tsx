@@ -1,101 +1,19 @@
-// Collections: the vault's shared sets of items. A list of those the person is in (an owner sees all), whose rows
-// open a dialog with the name, the members and their permissions, and the agents given the collection; the count
-// of its items leads to them. Owners add collections; whoever manages one changes its members and grants.
+// A collection: one of the vault's shared sets of items, chosen and managed among the filters of the items
+// (items.tsx), as in Bitwarden's web vault. Its dialog has the name, the members and their permissions, and the
+// agents given the collection. Owners add collections; whoever manages one changes its members and grants.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { leave } from '../../lib/panels'
-import { href, Link, navigate } from '../../lib/router'
+import { usernameOf } from '../../lib/people'
 import { useMe } from '../../lib/session'
-import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, PageHeader, Who, toast, useConfirm, useDraft } from '../../ui'
-import type { Column } from '../../ui'
+import { Dialog, Field, FormProblem, Who, toast, useConfirm, useDraft } from '../../ui'
 import { GrantsPanel } from './grants'
 import { GroupName } from './item'
-import { FirstClick, canManage, permissionLabels, permissions, useManagesVault } from './shared'
+import { FirstClick, canManage, permissionLabels, permissions } from './shared'
 import type { Collection, Member, Permission } from './shared'
-
-export function CollectionsPage({ selected }: { selected?: string }) {
-  const { t } = useI18n()
-  const owner = useManagesVault()
-  const collections = useResource<{ collections: Collection[] }>('/vault/collections', { interval: 60_000 })
-  const [adding, setAdding] = useState(false) // not a toggle: a double click leaves it open
-  const open = selected ? collections.data?.collections.find(c => c.id === selected) : undefined
-  const show = (c: Collection) => navigate(href('/vault/collections/' + encodeURIComponent(c.id)) + location.search)
-  const close = () => navigate(href('/vault/collections') + location.search)
-
-  const list = collections.data?.collections
-  const columns: Column<Collection>[] = [
-    {
-      key: 'name', header: t('Name'), primary: true, value: c => c.name + ' ' + (c.description ?? ''),
-      render: c => (
-        <span className="vault-name">
-          <Mark icon="layers" size="sm" quiet />
-          <span className="vault-name-text"><span className="vault-name-line"><strong>{c.name}</strong></span>{c.description && <small>{c.description}</small>}</span>
-        </span>
-      ),
-    },
-    {
-      key: 'items', header: t('Items'), searchable: false, value: c => c.items,
-      render: c => <Link href={itemsOf(c)}>{c.items === 1 ? t('1 item') : t('{count} items', { count: c.items })}</Link>,
-    },
-    {
-      key: 'members', header: t('Members'), sortable: false, value: c => c.members.map(m => m.name).join(' '),
-      render: c => c.members.length === 0
-        ? <span className="muted-text">{t('Owners only')}</span>
-        : (
-          <span className="vault-people">
-            {c.members.slice(0, 3).map(m => <MemberName key={m.kind + m.name} member={m} />)}
-            {c.members.length > 3 && <small>{t('+{count} more', { count: c.members.length - 3 })}</small>}
-          </span>
-        ),
-    },
-    // the same for all who manage the vault
-    ...(list?.some(c => c.permission !== 'manage')
-      ? [{ key: 'permission', header: t('Your permission'), phone: false, value: (c: Collection) => permissions.indexOf(c.permission), render: (c: Collection) => t(permissionLabels[c.permission]) }]
-      : []),
-  ]
-
-  const addButton = owner && (
-    <button type="button" className="button primary" onClick={() => setAdding(true)}>
-      <Icon name="plus" size="xs" />
-      <span>{t('Add collection')}</span>
-    </button>
-  )
-
-  return (
-    <div className="page-stack">
-      <PageHeader title={t('Collections')} actions={addButton} />
-      <DataTable
-        label={t('Collections')}
-        rows={list}
-        loading={collections.loading}
-        error={collections.error && errorText(collections.error)}
-        columns={columns}
-        rowKey={c => c.id}
-        urlState
-        defaultSort={{ key: 'name', dir: 'asc' }}
-        searchPlaceholder={t('Search collections')}
-        onRowClick={show}
-        activeKey={selected}
-        empty={(
-          <EmptyState icon="layers" title={t('No collections')} action={addButton} />
-        )}
-      />
-      {selected && list && (open
-        ? <CollectionDialog key={open.id} collection={open} all={list} onClose={close} onSaved={async () => { close(); await collections.reload() }} />
-        : (
-          <Dialog title={t('Collection')} onClose={close}>
-            <EmptyState icon="search" title={t('This collection is not here')} />
-          </Dialog>
-        ))}
-      {adding && <CollectionDialog onClose={() => setAdding(false)} onSaved={async () => { setAdding(false); await collections.reload() }} />}
-    </div>
-  )
-}
-
-const itemsOf = (c: Collection) => href('/vault?collection=' + encodeURIComponent(c.id))
 
 function MemberName({ member }: { member: Member }) {
   return member.kind === 'group' ? <GroupName name={member.name} /> : <Who name={member.name} />
@@ -112,7 +30,7 @@ const permissionHelp: Record<Permission, string> = {
   manage: msg('Also changes the members, deletes items for good and gives agents access.'),
 }
 
-function CollectionDialog({ collection, all = [], onClose, onSaved }: {
+export function CollectionDialog({ collection, all = [], onClose, onSaved }: {
   collection?: Collection
   all?: Collection[] // every collection the person sees, for those nested under this one
   onClose: () => void
@@ -129,6 +47,7 @@ function CollectionDialog({ collection, all = [], onClose, onSaved }: {
   const [perm, setPerm] = useState<Permission>('view')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const [unknown, setUnknown] = useState('') // why who was typed is nobody to add
   const [confirm, confirmDialog] = useConfirm()
   // Renaming offers to rename the collections nested under it (Ops/Databases under Ops) that the person
   // manages; each keeps its own members.
@@ -138,16 +57,31 @@ function CollectionDialog({ collection, all = [], onClose, onSaved }: {
 
   const changed = !collection || draft.changed || who.trim() !== ''
 
-  // withTyped is the members with the person or @group typed in the field, not yet added, at perm.
-  function withTyped(): Member[] {
+  // withTyped is the members with the person or @group typed in the field, not yet added, at perm: a person by
+  // their username, also when it is their display name that was typed. null, and why, when it is nobody.
+  function withTyped(): Member[] | null {
     const raw = who.trim()
     if (!raw) return members
     const group = raw.startsWith('@')
-    const m: Member = { kind: group ? 'group' : 'person', name: group ? raw.slice(1) : raw, permission: perm }
+    let name: string | undefined = group ? raw.slice(1) : raw
+    if (group && groups.data && !groups.data.groups.some(g => g.name === name)) {
+      setUnknown(t('There is no group called {name}.', { name }))
+      return null
+    }
+    if (!group && people.data) { // whoever has no list of people types usernames, and the server checks them
+      name = usernameOf(people.data.users, raw)
+      if (!name) {
+        setUnknown(name === '' ? t('Several people are called {name}. Enter the username.', { name: raw }) : t('There is no user called {name}.', { name: raw }))
+        return null
+      }
+    }
+    const m: Member = { kind: group ? 'group' : 'person', name, permission: perm }
     return [...members.filter(x => !(x.kind === m.kind && x.name === m.name)), m]
   }
   function addMember() {
-    set({ members: withTyped() })
+    const next = withTyped()
+    if (!next) return
+    set({ members: next })
     setWho('')
   }
 
@@ -155,6 +89,7 @@ function CollectionDialog({ collection, all = [], onClose, onSaved }: {
     e.preventDefault()
     // one typed and left without Add is meant to be a member too, as a picker that keeps what was typed
     const members = withTyped()
+    if (!members) return
     const more = who.trim() !== ''
     set({ members })
     setWho('')
@@ -185,7 +120,6 @@ function CollectionDialog({ collection, all = [], onClose, onSaved }: {
 
   return (
     <Dialog title={collection ? collection.name : t('Add collection')} onClose={onClose}
-      actions={collection && <Link className="button" href={itemsOf(collection)}><Icon name="key-round" size="xs" /><span>{t('Open its items')}</span></Link>}
       footer={manage && (
         <>
           {collection && (
@@ -247,7 +181,8 @@ function CollectionDialog({ collection, all = [], onClose, onSaved }: {
             <>
               <div className="vault-member-add">
                 <input list="vault-member-choices" value={who} placeholder={t('Username or @group')} aria-label={t('Member')}
-                  onChange={e => setWho(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addMember() } }} />
+                  aria-invalid={unknown !== '' || undefined}
+                  onChange={e => { setWho(e.target.value); setUnknown('') }} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addMember() } }} />
                 <datalist id="vault-member-choices">
                   {(people.data?.users ?? []).filter(p => !p.disabled).map(p => <option key={p.username} value={p.username}>{p.display_name}</option>)}
                   {(groups.data?.groups ?? []).map(g => <option key={'@' + g.name} value={'@' + g.name}>{t('Group')}</option>)}
@@ -257,7 +192,7 @@ function CollectionDialog({ collection, all = [], onClose, onSaved }: {
                 </select>
                 <button type="button" className="button" onClick={addMember} disabled={who.trim() === ''}>{t('Add')}</button>
               </div>
-              <small className="field-help">{t(permissionHelp[perm])}</small>
+              {unknown ? <small className="form-field-error" role="alert">{unknown}</small> : <small className="field-help">{t(permissionHelp[perm])}</small>}
             </>
           )}
         </section>

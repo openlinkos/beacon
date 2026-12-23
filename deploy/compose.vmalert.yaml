@@ -1,0 +1,38 @@
+# vmalert beside compose.yaml, for rules over the metrics: those in rules/ (CDN rotations, Beacon's own parts)
+# and your own. Beacon needs it for nothing else. Print the token vmalert uses, while Beacon runs:
+#   docker compose exec beacon beacon config rules-token
+# Then put this file, metrics/ and rules/ beside compose.yaml, and in .env, before docker compose up -d:
+#   BEACON_RULES_TOKEN=...
+#   COMPOSE_FILE=compose.yaml:compose.vmalert.yaml
+services:
+  victoriametrics:
+    command:
+      - -storageDataPath=/storage
+      - -retentionPeriod=400d
+      - -promscrape.config=/etc/victoriametrics/scrape.yml
+      - -vmalert.proxyURL=http://vmalert:8880
+    ports: [127.0.0.1:8428:8428] # its interface, at /vmui
+    volumes: [./metrics/scrape.yml:/etc/victoriametrics/scrape.yml:ro]
+
+  vmalert:
+    image: victoriametrics/vmalert:v1.155.0@sha256:3256cba5ddaca5974eae6141105cec4ce37871f1c213f0a5c267ec0111bc68e1
+    restart: unless-stopped
+    environment:
+      notifier_bearerToken: ${BEACON_RULES_TOKEN:?put the token beacon config rules-token prints into .env}
+    command:
+      - -envflag.enable # reads the token from the environment
+      - -rule=/etc/vmalert/rules/*.yml
+      - -datasource.url=http://victoriametrics:8428
+      - -remoteWrite.url=http://victoriametrics:8428
+      - -remoteRead.url=http://victoriametrics:8428
+      - -notifier.url=http://beacon:17001
+      - -evaluationInterval=30s
+      - -rule.resendDelay=30s
+      - -disableAlertgroupLabel
+      - -external.url=${BEACON_PUBLIC_URL:-http://localhost:17001}
+    ports: [127.0.0.1:8880:8880]
+    volumes: [./rules:/etc/vmalert/rules:ro]
+    depends_on: [victoriametrics, beacon]
+    healthcheck: {test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8880/health"]}
+    mem_limit: 256m
+    logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}

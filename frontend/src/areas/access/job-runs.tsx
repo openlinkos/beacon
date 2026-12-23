@@ -16,6 +16,8 @@ import {
 } from '../../ui'
 import type { Column } from '../../ui'
 import { TargetFilter, useTargets, WhoFilter } from './filters'
+import { Opens, sessionAt } from './records'
+import { SessionPage } from './sessions'
 import { enc } from './types'
 import type { Job, JobOutcome, JobResult, JobSchedule } from './types'
 
@@ -111,19 +113,24 @@ export function RunResults({ run }: { run: Job }) {
   return (
     <ul className="job-results">
       {run.results.map(r => {
-        const session = r.session && <Link href={href('/sessions/' + enc(r.session))}>{t('Session')}</Link>
+        const over = r.session && sessionAt('/jobs/' + enc(run.id), r.session)
+        // what a command printed is here already: its session is for the replay
+        const session = over && (run.file || !ended(r.state) ? <Opens to={over}>{t('Session')}</Opens>
+          : <Opens to={over + '?tab=replay#t=0'} className="button btn-sm" label={t('Replay of {command}', { command: r.machine })}><Icon name="play" size="xs" /><span>{t('Replay')}</span></Opens>)
         if (run.file) return <li key={r.machine}><div className="job-result">{facts(r)}{session}</div>{r.error && <p className="operation-error">{say(r.error)}</p>}</li>
         const open = turned[r.machine] ?? (run.results.length <= 5 || (ended(r.state) && !well(r.state)))
         return (
           <li key={r.machine}>
-            <button type="button" className="job-result" aria-expanded={open} onClick={() => setTurned({ ...turned, [r.machine]: !open })}>
-              <Icon name="chevron-right" size="xs" />{facts(r)}
-            </button>
+            <div className="job-head">
+              <button type="button" className="job-result" aria-expanded={open} onClick={() => setTurned({ ...turned, [r.machine]: !open })}>
+                <Icon name="chevron-right" size="xs" />{facts(r)}
+              </button>
+              {session}
+            </div>
             {open && (
               <div className="job-output">
                 {r.error && <p className="operation-error">{say(r.error)}</p>}
                 {r.output ? <Output text={r.output} /> : !r.error && <p className="muted-text">{ended(r.state) ? t('No output') : t('No output yet')}</p>}
-                {session}
               </div>
             )}
           </li>
@@ -138,8 +145,9 @@ const firstLine = (s: string) => { const l = s.trim().split('\n')[0]; return l.l
 // runIcon is the icon of what a run did: a command, or a file sent.
 const runIcon = (j: Job) => (j.file ? 'upload' : 'zap')
 
-// RunPage is one run: what ran, for whom and from which saved job, and each machine's result.
-function RunPage({ id, saved, onClose }: { id: string; saved?: JobSchedule[]; onClose: () => void }) {
+// RunPage is one run: what ran, for whom and from which saved job, and each machine's result; the session it was on one
+// of them lies over it.
+function RunPage({ id, session, saved, onClose }: { id: string; session?: string; saved?: JobSchedule[]; onClose: () => void }) {
   const { t, format } = useI18n()
   const time = useTime()
   const ssh = useCan('machines:ssh')
@@ -149,8 +157,8 @@ function RunPage({ id, saved, onClose }: { id: string; saved?: JobSchedule[]; on
   const job = j?.schedule ? saved?.find(s => s.id === j.schedule) : undefined
   const took = j && runTook(j)
   const name = !j ? id : job?.name ?? (j.file ? j.file.name : firstLine(j.command))
-  return (
-    <ObjectPage title={name} onClose={onClose} mark={j && <Mark icon={runIcon(j)} size="lg" />}
+  return (<>
+    <ObjectPage title={name} at={'/jobs/' + enc(id)} onClose={onClose} mark={j && <Mark icon={runIcon(j)} size="lg" />}
       status={j && <Outcome of={outcomeOf(j)} />}
       meta={j && <><Who name={j.actor} /><time dateTime={j.created}>{format.dateTime(j.created)}</time></>}
       actions={j && <>
@@ -175,7 +183,8 @@ function RunPage({ id, saved, onClose }: { id: string; saved?: JobSchedule[]; on
         <Card title={t('Result')}><RunResults run={j} /></Card>
       </>}
     </ObjectPage>
-  )
+    {session && <SessionPage key={session} id={session} back={name} onClose={() => navigate(href('/jobs/' + enc(id)))} />}
+  </>)
 }
 
 // TriggerLink is the alert a run was for, by the healing rule that ran it.
@@ -185,14 +194,14 @@ function TriggerLink({ of }: { of: NonNullable<Job['trigger']> }) {
   return useCan('status:read') ? <Link href={href('/alerts/' + enc(of.alert))}>{text}</Link> : <>{text}</>
 }
 
-export function JobRunsPage({ selected }: { selected?: string }) {
+export function JobRunsPage({ selected, session }: { selected?: string; session?: string }) {
   const { t } = useI18n()
   const time = useTime()
   const saved = useResource<{ schedules: JobSchedule[] }>('/job-schedules')
   const { state, job, ...asked } = useAsked('q', 'person', 'actor', 'machine', 'state', 'job', 'rule')
   const list = usePaged<{ jobs: Job[] | null }>('/jobs', { ...asked, ...useTimeRange(), schedule: job, ...(state === 'failed' ? { result: 'failed' } : { state }) }, 5_000)
   const [machines] = useTargets().targets
-  const { count, clear } = useFilters(['range', 'from', 'to', 'person', 'actor', 'machine', 'state', 'job', 'rule'])
+  const { count, narrowed, clear } = useFilters(['range', 'from', 'to', 'person', 'actor', 'machine', 'state', 'job', 'rule'])
   const known = useResource<{ rules: { id: string; name: string; kind: string }[] }>(useCan('config:write|accounts:write') ? '/healing-rules' : null).data?.rules ?? []
   const rules = known.filter(r => r.kind === 'job').map((r): [string, string] => [r.id, r.name]).sort((a, b) => a[1].localeCompare(b[1]))
   if (asked.rule && !rules.some(([id]) => id === asked.rule)) rules.push([asked.rule, asked.rule]) // one that is gone
@@ -233,8 +242,8 @@ export function JobRunsPage({ selected }: { selected?: string }) {
         </>}
         onRowClick={j => navigate(href('/jobs/' + enc(j.id)))} activeKey={selected}
         footer={(list.total > PAGE || list.page > 1) && <Pager page={list.page} total={list.total} />}
-        empty={<NoRecords icon="history" what={t('No runs in this time')} narrowed={count > 0 || !!asked.q} onClear={clear} />} />
-      {selected && <RunPage key={selected} id={selected} saved={saved.data?.schedules} onClose={() => navigate(href('/jobs'))} />}
+        empty={<NoRecords icon="history" what={t('No runs in this time')} narrowed={narrowed} onClear={clear} />} />
+      {selected && <RunPage key={selected} id={selected} session={session} saved={saved.data?.schedules} onClose={() => navigate(href('/jobs'))} />}
     </div>
   )
 }

@@ -118,6 +118,7 @@ func Handler(b *bridge.Bridge, g SSH, a *api.Auth, log *slog.Logger, opts ...Opt
 		if err != nil {
 			return nil, auth.ErrInvalidToken
 		}
+		p.Lang = b.ReaderLang(p, r.Header.Get("Accept-Language"))
 		return &auth.TokenInfo{Scopes: p.Scopes, Expiration: p.Expires, UserID: p.Key(), Extra: map[string]any{principalKey: p,
 			runKey: r.Header.Get(store.RunHeader), reasonKey: r.Header.Get(store.ReasonHeader), addressKey: clientOf(a, r)}}, nil
 	}

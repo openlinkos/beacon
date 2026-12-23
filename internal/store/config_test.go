@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"os"
-	"path/filepath"
 	"testing"
 	"time"
 )
@@ -81,11 +80,7 @@ func TestPostgresStatusPublicationRejectsAConfigChangeDuringCommit(t *testing.T)
 }
 
 func TestConfigVersions(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
+	s, _ := open(t)
 	if e, v, err := s.Config(); err != nil || len(e) != 0 || v != 0 {
 		t.Fatalf("a new database has no configuration: %v %d %v", e, v, err)
 	}
@@ -153,10 +148,7 @@ func TestConfigVersions(t *testing.T) {
 }
 
 func TestConfigReadError(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, _ := open(t)
 	if _, err := s.CommitConfig(ConfigChange{Action: "put"}, []ConfigWrite{{Key: "location/x", Value: []byte(`{"id":"x"}`)}}); err != nil {
 		t.Fatal(err)
 	}
@@ -176,11 +168,7 @@ func TestConsoleTargetOwnershipOutlivesConfigHistory(t *testing.T) {
 	keep := keepConfigChanges
 	keepConfigChanges = 1
 	t.Cleanup(func() { keepConfigChanges = keep })
-	s, err := Open(filepath.Join(t.TempDir(), "s.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
+	s, _ := open(t)
 	const name = "all-http.example.monitor"
 	first := []byte(`[{"targets":["https://example.com/ready"]}]`)
 	if _, err := s.CommitConfig(ConfigChange{Items: []ConfigItem{{
