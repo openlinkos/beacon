@@ -24,6 +24,7 @@ smoke_ports() {
 # 0.0.0.0:443 (https://github.com/actions/runner-images/issues/15496). The tests reach Caddy at 127.0.0.1, so that
 # is where they publish it, on every machine alike.
 smoke_https_on_loopback() { # smoke_https_on_loopback DIRECTORY: beside its compose.yaml
+  sudo ss -H -ltnp 'sport = :443' | sed 's/^/On port 443 before Caddy: /'
   cat > "$1/compose.override.yaml" <<'YAML'
 services:
   caddy:
