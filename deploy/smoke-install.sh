@@ -66,10 +66,13 @@ setup=$(docker compose exec -T beacon beacon setup 2>"$work/setup-notes")
 grep -Fq "/workspace/setup?code=${setup##*code=}" "$work/setup-notes"
 curl -fsS -o /dev/null "$setup"
 link="/api/v1/links/${setup##*code=}"
-# The link works at whatever address the page is opened.
-curl -fsS "http://127.0.0.1:17001$link" | jq -e '.kind == "setup" and .role == "owner"' >/dev/null
+# The link works at whatever address the page is opened. Its page asks for the language and the time zone, which
+# no variable gives.
+curl -fsS "http://127.0.0.1:17001$link" |
+  jq -e '.kind == "setup" and .role == "owner" and .choose == ["language", "timezone"]' >/dev/null
 password=$(openssl rand -hex 20)
-account=$(jq -nc --arg password "$password" '{username: "first-person", display_name: "First Person", password: $password}')
+account=$(jq -nc --arg password "$password" '{username: "first-person", display_name: "First Person", password: $password,
+  language: "en", timezone: "Europe/London"}')
 csrf=$(curl -fsS -c "$work/cookies" -H "Origin: $url" -H 'Content-Type: application/json' --data "$account" "$url$link" |
   jq -er 'select(.status == "signed_in" and .user.username == "first-person") | .csrf | select(length > 0)')
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$url$link")" = 404
@@ -80,6 +83,7 @@ api() {
     -H 'Content-Type: application/json' "$@" "$url/api/v1$path"
 }
 api GET /me | jq -e '.role == "owner"' >/dev/null
+api GET /settings | jq -e '.settings | .language == "en" and .timezone == "Europe/London"' >/dev/null
 passed 'The first account is an owner, and its link is used up'
 
 # 3. A monitor, checked from Beacon's own location alone: no other can find a name of compose.yaml's network. What it

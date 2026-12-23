@@ -19,6 +19,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A push monitor gives the whole address its job calls: `push_url` in the API, beside `push_path`. The answer of `POST /api/v1/enrolments` has `gateway` and, for a probe, `command`.
 - `docker` among the trusted proxies stands for the networks of Beacon's own container, so that a proxy beside it or on the same machine needs no fixed address.
 - `BEACON_PUBLIC_URL`, `BEACON_SSH_PUBLIC_ADDRESS` and `BEACON_TRUSTED_PROXIES` are followed when they change. They used to count on the first start only. What you change in the console stays until the variable changes again. A primary and a standby do not follow them.
+- The page that makes the first account asks for Beacon's language and time zone, and offers the browser's. It does not ask for what `BEACON_LANGUAGE` or `BEACON_TIMEZONE` gives. Until now it took the browser's without showing them.
 - `beacon setup` says how to open its link at another address, and the console says when it is opened over plain HTTP, where a browser does not keep a sign-in.
 
 #### Fixed

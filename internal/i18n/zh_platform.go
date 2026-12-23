@@ -334,6 +334,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Turns itself on when a Watchdog arrives.":           "收到 Watchdog 后自动打开。",
 	"This machine":                                       "本机",
 	"Time zone":                                          "时区",
+	"For alerts and messages.":                           "用于告警和消息。",
 	"Trusted proxies":                                    "受信任的代理",
 	"Check from Beacon’s own server":                     "从 Beacon 所在的服务器检测",
 	"Turn it off if a probe already runs on this server, or it counts twice.": "如果这台服务器上已有拨测程序在运行，请关闭，以免重复计算。",

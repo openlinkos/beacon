@@ -12,6 +12,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
 import { href, Link, setQuery } from '../../lib/router'
 import { useCan } from '../../lib/session'
+import { timeZoneNamed } from '../../lib/timezone'
 import { Counts, DataTable, Dialog, EmptyState, Field, FormProblem, Mark, PageHeader, Who, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import { Check } from './monitor-form'
@@ -194,15 +195,6 @@ function daysOf(text: string): number[] | null {
   return days.every(d => Number.isInteger(d) && (d === -1 || (d >= 1 && d <= 31))) ? days : null
 }
 
-function isTimeZone(name: string): boolean {
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: name })
-    return true
-  } catch {
-    return false
-  }
-}
-
 // MaintenanceForm plans maintenance, or changes what was planned (was). What has begun keeps its start, unless a later
 // one is given.
 function MaintenanceForm({ was, monitors, onClose, onSaved, onChanged }: {
@@ -247,7 +239,7 @@ function MaintenanceForm({ was, monitors, onClose, onSaved, onChanged }: {
     if (strategy === 'weekly' && !weekdays.length) return t('Choose at least one day.')
     if (strategy === 'monthly' && !daysOf(days)) return t('The days are 1 to 31, or -1 for the last.')
     if (strategy === 'cron' && cron.trim().split(/\s+/).length !== 5) return t('A cron expression has five fields, such as 0 2 * * 0.')
-    if (recurring && !isTimeZone(timezone.trim())) return t('No time zone is called {name}.', { name: timezone })
+    if (recurring && !timeZoneNamed(timezone)) return t('No time zone is called {name}.', { name: timezone })
     return ''
   }
 
@@ -270,7 +262,7 @@ function MaintenanceForm({ was, monitors, onClose, onSaved, onChanged }: {
           start_time: strategy === 'interval' || strategy === 'weekly' || strategy === 'monthly' ? startTime : undefined,
           cron: strategy === 'cron' ? cron.trim() : undefined,
           minutes: recurring ? Number(minutes) : undefined,
-          timezone: recurring ? timezone.trim() : undefined,
+          timezone: recurring ? timeZoneNamed(timezone) : undefined,
         }
       }
       await draft.save((_, version) => was ? api.put('/maintenance/' + encodeURIComponent(was.id), { ...body, if_version: version }) : api.post('/maintenance', body))

@@ -676,25 +676,50 @@ func (m *Manager) ownJobRules(next []Agent, by string) error {
 	return nil
 }
 
-// FirstOwner gives a new install the language and time zone of its first owner's browser (lang, en or
-// zh; zone, an IANA time zone; either may be empty) for those of the two its first start took Beacon's
-// defaults for, as the seed did not give them, and that nobody has changed since. It is the first
-// owner's alone: whatever it does, it does once. It answers the version it made, or 0 for none.
+// FirstOwnerChooses names those of language and timezone that FirstOwner would take now.
+func (m *Manager) FirstOwnerChooses() ([]string, error) {
+	keys, err := m.store.Defaulted()
+	if err != nil {
+		return nil, err
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return slices.DeleteFunc(keys, func(k string) bool { return !stillDefault(&m.raw, k) }), nil
+}
+
+// stillDefault says that nobody has changed the setting k, language or timezone, from Beacon's default.
+func stillDefault(c *Config, k string) bool {
+	defaults := Defaults()
+	switch k {
+	case "language":
+		return c.Language == defaults.Language
+	case "timezone":
+		return c.Timezone == defaults.Timezone
+	}
+	return false
+}
+
+// FirstOwner gives a new install the language and time zone its first owner chose (lang, en or zh; zone,
+// an IANA time zone; either may be empty), for those of the two its first start took Beacon's defaults
+// for, as the seed did not give them, and that nobody has changed since. It is the first owner's alone:
+// whatever it does, it does once. It answers the version it made, or 0 for none.
 func (m *Manager) FirstOwner(ctx context.Context, actor, lang, zone string) (int64, error) {
 	keys, err := m.store.TakeDefaulted()
 	if err != nil || len(keys) == 0 {
 		return 0, err
 	}
-	defaults := Defaults()
 	m.mu.RLock()
 	next, ver := stripRuntime(m.raw), m.version
 	m.mu.RUnlock()
 	changed := false
 	for _, k := range keys {
+		if !stillDefault(&next, k) {
+			continue
+		}
 		switch {
-		case k == "language" && next.Language == defaults.Language && (lang == "en" || lang == "zh") && lang != next.Language:
+		case k == "language" && (lang == "en" || lang == "zh") && lang != next.Language:
 			next.Language, changed = lang, true
-		case k == "timezone" && next.Timezone == defaults.Timezone && zone != "" && zone != "Local" && zone != next.Timezone:
+		case k == "timezone" && zone != "" && zone != "Local" && zone != next.Timezone:
 			if _, err := time.LoadLocation(zone); err == nil {
 				next.Timezone, changed = zone, true
 			}
@@ -703,7 +728,7 @@ func (m *Manager) FirstOwner(ctx context.Context, actor, lang, zone string) (int
 	if !changed {
 		return 0, nil
 	}
-	_, view, err := m.Update(ctx, actor, "console", SettingsInput{IfVersion: ver, Settings: &next, Note: "the first owner's browser: language and time zone"})
+	_, view, err := m.Update(ctx, actor, "console", SettingsInput{IfVersion: ver, Settings: &next, Note: "language and time zone from the first owner"})
 	return view.Version, err
 }
 
