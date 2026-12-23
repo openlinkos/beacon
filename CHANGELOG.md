@@ -31,7 +31,8 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - A monitor's figures stand on one line, on a phone too, with the day a certificate expires in short.
 - An uptime is coloured by itself: 100% of a monitor that is degraded now is no longer red. "Under maintenance" is no longer cut off over the list.
 - The accounts of an access rule stand apart as the machines do, a database's with its mark.
-- Self-healing, sessions, jobs and the execution history are no longer cut off at the right in a window under about 1300 pixels: the columns that do not fit are left out.
+- Self-healing, sessions and jobs are no longer cut off at the right in a narrower window: the columns that do not fit are left out.
+- A machine's page shows its new state as soon as **Run setup** is done.
 
 #### Before you upgrade
 
