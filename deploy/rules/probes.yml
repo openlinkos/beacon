@@ -28,6 +28,6 @@ groups:
           service: "probe-{{ $labels.location }}"
           failure_domain: "probe-{{ $labels.location }}"
         annotations:
-          summary: "Probe location {{ $labels.location }} has sent no results for 10 minutes"
-          description: "No probe results from {{ $labels.location }} ({{ $labels.network }}). The machine, its beacon-probe or its path to the gateway is down; the agent queues results on disk and fills the gap when it is back."
+          summary: "Probe location {{ $labels.location }} stopped reporting"
+          description: "No probe results from {{ $labels.location }} ({{ $labels.network }}) for more than 10 minutes. The machine, its beacon-probe or its path to the gateway is down; the agent queues results on disk and fills the gap when it is back."
           runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeLocationDown.md

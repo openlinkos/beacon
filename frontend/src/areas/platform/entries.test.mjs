@@ -61,7 +61,7 @@ test('a detail says it in the person\'s words, without ids', () => {
   assert.deepEqual(says('user_invite', 'ac5f1c300b0b25de', 'viewer '), ['', 'Viewer'])
   assert.deepEqual(says('user_invite', 'ac5f1c300b0b25de', 'viewer Ana, night shift, sent by email to ana@example.com'), ['Ana, night shift', 'Viewer · emailed to ana@example.com'])
   assert.deepEqual(says('agent_create', 'bot', 'ana oncall named web-01 (until 2026-12-31 10:00Z), web-02'), ['bot', 'Owner ana · User · web-01, until THEN, web-02'])
-  assert.deepEqual(says('agent_update', 'bot', 'oncall none -> readonly all'), ['bot', 'User · No machines → Read only · All machines except core ones'])
+  assert.deepEqual(says('agent_update', 'bot', 'oncall none -> readonly all'), ['bot', 'User · No machines → Read only · All machines'])
   assert.deepEqual(says('agent_token', 'bot', 'bot expires 2027-03-22'), ['bot', 'Until THAT DAY'])
   assert.deepEqual(says('machine_add', 'web-01', '192.0.2.7:22 SHA256:9ukEmFuGlPSLi03hJRg26PeP82jh7bTmE93aAy2NR9s'), ['web-01', '192.0.2.7:22'])
   assert.deepEqual(says('machine_add', 'web-01', 'connector SHA256:rWNh3sGa0+sQcRQ/x43H2/HefoMNsxeVxC1907lnb90'), ['web-01', 'Connector'])

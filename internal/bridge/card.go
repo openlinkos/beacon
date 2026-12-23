@@ -33,16 +33,20 @@ func (b *Bridge) severityName(sev string) string {
 	return b.t("Warning")
 }
 
-// title is the alert's summary annotation; for a group of several services (path warnings are grouped
-// by alert name), the first one's summary and how many more; otherwise its name and service.
-func (b *Bridge) title(g *store.Group) string {
+// title is the group's title in Beacon's own language, as the chat and the notifications have it.
+func (b *Bridge) title(g *store.Group) string { return b.titleIn("", g) }
+
+// written is the title of an alert that Beacon has no words of its own for (own_alerts.go): its summary
+// annotation; for a group of several services (path warnings are grouped by alert name), the first one's
+// summary and how many more; otherwise its name and service.
+func (b *Bridge) written(l i18n.Lang, g *store.Group) string {
 	if s := g.Annotations["summary"]; s != "" {
 		return s
 	}
 	if svcs := b.services(g); len(svcs) > 1 {
 		for _, a := range g.Alerts {
 			if s := a.Annotations["summary"]; s != "" && a.Status == "firing" {
-				return b.t("%s and %d more", s, len(svcs)-1)
+				return i18n.T(b.langOr(l), "%s and %d more", s, len(svcs)-1)
 			}
 		}
 	}
@@ -59,6 +63,9 @@ func (b *Bridge) title(g *store.Group) string {
 // alertTitle names one alert beside the others of its group: its own summary, or its name with the
 // labels that the group's alerts do not share.
 func (b *Bridge) alertTitle(g *store.Group, a store.Alert) string {
+	if title, _, own := b.ownWords(b.rt().Lang, g, a); own {
+		return title
+	}
 	if s := a.Annotations["summary"]; s != "" && (s != g.Annotations["summary"] || len(firingNow(g)) == 1) {
 		return s
 	}
@@ -255,7 +262,7 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 	if s := b.telling(g, mdEscape); s != "" {
 		md = append(md, "**"+s+"**")
 	}
-	if d := g.Annotations["description"]; d != "" {
+	if d := b.descriptionIn("", g); d != "" {
 		md = append(md, mdEscape(clean(d, maxLong, true)))
 	}
 	if svc := b.service(g); svc != "" {
@@ -385,7 +392,7 @@ func (b *Bridge) plainBody(g *store.Group) string {
 	if s := b.telling(g, chatSafe); s != "" {
 		lines = append(lines, s)
 	}
-	if d := g.Annotations["description"]; d != "" {
+	if d := b.descriptionIn("", g); d != "" {
 		lines = append(lines, chatSafe(clean(d, maxLong, true)))
 	}
 	lines = append(lines, b.t("Since %s (%s)", b.clock(g.StartsAt), b.dur(b.now().Sub(g.StartsAt))))

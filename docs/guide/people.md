@@ -69,7 +69,7 @@ The **People** page lists the links not yet used under **Unused links**, and **W
 **People** is for owners. A person's row opens their page:
 
 - **Edit** changes their role and email address.
-- The **…** menu makes a reset link, resets two-factor sign-in, and disables or removes them.
+- The **…** menu makes a reset link, resets two-factor sign-in, and disables or removes them. Disabling keeps everything. Removing deletes their account, agents and personal vault for good, and switches off the jobs they saved; what they put in collections stays.
 - **Signed-in devices** lists where they are signed in, and **Sign out everywhere** there ends all of it.
 
 Everyone has their own details on **My account**.

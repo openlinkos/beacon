@@ -43,7 +43,9 @@ func (g *gateway) server(t *testing.T, target string) *httptest.Server {
 		}
 		switch r.URL.Path {
 		case "/api/v1/modules":
+			g.mu.Lock()
 			body := g.modules
+			g.mu.Unlock()
 			if body == "" {
 				body = "modules:\n  http_2xx:\n    prober: http\n    timeout: 5s\n    http: {preferred_ip_protocol: ip4}\n"
 			}

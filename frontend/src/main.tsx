@@ -87,7 +87,7 @@ function SignedIn({ url, match }: { url: URL; match: Match | null }) {
 
   return (
     <MeContext.Provider value={me.data}>
-      <I18nProvider language={me.data.language} onChange={changeLanguage} fallback={<BootScreen />}>
+      <I18nProvider language={me.data.language} zone={me.data.timezone} onChange={changeLanguage} fallback={<BootScreen />}>
         {route?.shell === false ? page : <Shell areas={areas} homeHref={me.data.links.home || '/'}>{page}</Shell>}
         <Toasts />
       </I18nProvider>

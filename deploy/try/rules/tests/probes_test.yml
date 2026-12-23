@@ -28,6 +28,6 @@ tests:
               service: probe-edge-1
               failure_domain: probe-edge-1
             exp_annotations:
-              summary: Probe location edge-1 has sent no results for 2 minutes
-              description: "No probe results from edge-1 (loopback). In the try environment the probe is the container beacon-try-probe; the agent queues results on disk and fills the gap when it is back."
+              summary: Probe location edge-1 stopped reporting
+              description: "No probe results from edge-1 (loopback) for more than 2 minutes. In the try environment the probe is the container beacon-try-probe; the agent queues results on disk and fills the gap when it is back."
               runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeLocationDown.md

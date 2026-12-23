@@ -79,7 +79,7 @@ tags:
 | `tags` | list | At most 20, each a `name` and an optional `value` |
 | `channels` | list | Notification channel ids |
 | `paused`, `upside_down` | bool | Not checked; a failing check counts as up |
-| `cert_expiry_days` | integer | Warn this many days before the certificate (`rdap`: the domain) expires, at most 365; 0 does not |
+| `cert_expiry_days` | integer | Warn this many days before the certificate (`rdap`: the domain) expires, at most 365; 0 does not. Left out: 30 for `rdap`, 0 for the others |
 | `severity` | `critical`, `warning` or `info` | The alert's level; `critical` by default |
 | `failure_domain`, `labels` | string, map | More labels on its results and alerts, such as `page` and `visibility`; at most 20, never one Beacon sets |
 | `machine` | `name`, `registration` | The designated machine; `registration` is needed except for `push` |

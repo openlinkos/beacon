@@ -284,11 +284,7 @@ func checkHandshake(ctx context.Context, m store.Machine, conn net.Conn, key ssh
 		_ = conn.SetDeadline(dl)
 	}
 	verifyKey := ssh.FixedHostKey(key)
-	authAttempted := false
-	auth := ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
-		authAttempted = true
-		return []ssh.Signer{signer}, nil
-	})
+	auth, asked := certAuth(signer)
 	cfg := machineClientConfig(m, key, auth)
 	cfg.HostKeyCallback = func(host string, addr net.Addr, presented ssh.PublicKey) error {
 		if err := verifyKey(host, addr, presented); err != nil {
@@ -299,7 +295,7 @@ func checkHandshake(ctx context.Context, m store.Machine, conn net.Conn, key ssh
 	client, _, _, err := ssh.NewClientConn(conn, m.Address, cfg)
 	if err == nil {
 		_ = client.Close()
-		if authAttempted {
+		if *asked {
 			return SSHCheckReady
 		}
 		return SSHCheckAuthenticationSkipped
@@ -307,7 +303,7 @@ func checkHandshake(ctx context.Context, m store.Machine, conn net.Conn, key ssh
 	if errors.Is(err, errCheckHostKey) {
 		return SSHCheckHostKeyMismatch
 	}
-	if authAttempted {
+	if *asked {
 		return checkTimeout(ctx, err, SSHCheckAuthenticationIncomplete)
 	}
 	return checkTimeout(ctx, err, SSHCheckHandshakeFailed)
@@ -321,8 +317,8 @@ func checkTimeout(ctx context.Context, err error, fallback SSHCheckStatus) SSHCh
 	return fallback
 }
 
-// Connectivity is a check of a machine's SSH, by Beacon on its schedule or by someone's Check SSH, as
-// JumpServer's connectivity column has it: its status, as Check SSH answers it (ready, or where it
+// Connectivity is a check of a machine's SSH, by Beacon on its schedule, by someone's Check SSH, or by
+// anyone's or anything's getting in through Beacon, as JumpServer's connectivity column has it: its status, as Check SSH answers it (ready, or where it
 // stopped), when, and as which account. A Telnet device's is whether it answered. A machine's is its
 // default account's last check, or its latest of any account until the default is checked.
 type Connectivity struct {
@@ -402,6 +398,15 @@ func (g *Gate) keepConnectivity(m store.Machine, status SSHCheckStatus) {
 	case checked && was.Status != string(status):
 		g.d.Log.Info("a machine's connectivity changed", "machine", m.Name, "account", m.User, "was", was.Status, "now", string(status))
 	}
+}
+
+// answered keeps a Telnet device's first bytes in a session as a check of it that passed, as checkTelnet
+// has it; they say the same of the device whichever of its accounts the session is for.
+func (g *Gate) answered(m store.Machine) {
+	if cur, ok := g.d.Store.Machine(m.Name); ok {
+		m.User = cur.User
+	}
+	g.keepConnectivity(m, SSHCheckReady)
 }
 
 // How Beacon checks every machine on its own: every ssh.connectivity_check (connectivityDefault unless

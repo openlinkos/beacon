@@ -142,7 +142,7 @@ const (
 	KindDomain      = "domain"
 	KindMachine     = "machine"
 	KindJob         = "job"
-	KindRule        = "rule" // a healing rule that cannot run its job
+	KindRule        = "rule" // a healing rule that cannot run its job, or keeps failing
 	KindLocation    = "location"
 	KindToken       = "token"
 	KindMaintenance = "maintenance"
@@ -152,6 +152,13 @@ const (
 
 // JobRefused is the status of a job that did not run at all: its row leads to the saved job, not to a run.
 const JobRefused = "refused"
+
+// RuleFailing is the status of a healing rule whose latest runs failed; any other says why it cannot run.
+const RuleFailing = "failing"
+
+// LocationExpired is the status of a location whose machine's registered expiry has passed, so that its
+// results are refused; without one, it stopped reporting.
+const LocationExpired = "expired"
 
 // Attention is something that needs handling: At is when it expires or starts, or when it was last seen.
 type Attention struct {

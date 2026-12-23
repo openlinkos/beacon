@@ -3,6 +3,10 @@
 # to monitors, Beacon judges itself (CertificateExpiring, DomainExpiring and ServiceDown from the monitors'
 # settings). What the catalogue says counts only from Beacon's own scrape (job="beacon"), so no machine can
 # postpone an expiry.
+#
+# The annotations say nothing that changes while an alert fires (no $value): they stay as they were when it
+# began. Beacon titles these alerts itself, with the days left by the catalogue's date and in the reader's
+# language (internal/bridge/own_alerts.go), from the summaries as they are written here.
 groups:
   - name: expiry
     interval: 5m
@@ -17,8 +21,8 @@ groups:
           service: "{{ $labels.resource }}"
           failure_domain: "{{ $labels.resource }}"
         annotations:
-          summary: "{{ $labels.kind }} {{ $labels.resource }} expires in {{ $value | humanizeDuration }}"
-          description: "Renew {{ $labels.resource }}, or let it lapse on purpose; then put the new date in the catalogue (catalog/resources.yaml, or through the API) so that this alert ends."
+          summary: "{{ $labels.kind }} {{ $labels.resource }} expires within 30 days"
+          description: "Renew {{ $labels.resource }} and put its new date in the catalogue (on this alert's page, or with PUT /api/v1/config/resources/{{ $labels.resource }}), or remove it from there. This alert then ends."
           runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ResourceExpiring.md
 
       - alert: ResourceExpiring
@@ -28,6 +32,6 @@ groups:
           service: "{{ $labels.resource }}"
           failure_domain: "{{ $labels.resource }}"
         annotations:
-          summary: "{{ $labels.kind }} {{ $labels.resource }} expires in {{ $value | humanizeDuration }}"
-          description: "Renew {{ $labels.resource }}, or let it lapse on purpose; then put the new date in the catalogue (catalog/resources.yaml, or through the API) so that this alert ends."
+          summary: "{{ $labels.kind }} {{ $labels.resource }} expires within 7 days, or has expired"
+          description: "Renew {{ $labels.resource }} and put its new date in the catalogue (on this alert's page, or with PUT /api/v1/config/resources/{{ $labels.resource }}), or remove it from there. This alert then ends."
           runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ResourceExpiring.md

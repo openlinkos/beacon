@@ -6,7 +6,8 @@ import { errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
 import { roleName, useCan } from '../../lib/session'
-import { copyText, DataTable, EmptyState, hueOf, Mark } from '../../ui'
+import { machineAccessText } from '../../lib/words'
+import { copyText, DataTable, EmptyState, Few, hueOf, Mark, Tag } from '../../ui'
 import { enc, ruleName } from '../access/types'
 import type { AccessRule } from '../access/types'
 
@@ -50,6 +51,15 @@ export function RolePill({ role }: { role?: string }) {
 export function TwoFactorPill({ on }: { on: boolean }) {
   const { t } = useI18n()
   return on ? <span className="pill-status success">{t('On')}</span> : <span className="pill-status neutral">{t('Off')}</span>
+}
+
+// MachinesCell is the machines an access reaches, in a row of a list: the first of those it names and how many more
+// there are. What the row opens has them all.
+export function MachinesCell({ access, machines = [] }: { access?: string; machines?: string[] }) {
+  const { t } = useI18n()
+  if (!access) return null
+  if (machines.length > 0) return <div className="cell-fill" title={machines.join(t(', '))}><Few items={machines} max={2} text={m => m} render={m => <Tag key={m} name={m} />} /></div>
+  return <span className={access === 'none' || access === 'named' ? 'muted-text' : undefined} title={machineAccessText(t, access)}>{access === 'none' || access === 'named' ? t('No machines') : t('All machines')}</span>
 }
 
 type Reach = { machine: string; critical?: boolean; access: { account: string }[]; rules: string[] }

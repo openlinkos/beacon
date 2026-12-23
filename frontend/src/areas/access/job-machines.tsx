@@ -7,6 +7,7 @@ import type { ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
+import { tellingNotes } from './tree'
 import { isTelnet } from './types'
 import type { Machine, MachineGroup, MachineList } from './types'
 
@@ -62,6 +63,7 @@ export function MachinePicker({ machines, groups, value, onChange }: {
   const tree = useMemo(() => treeOf(machines, groups, t('Not in a group')), [machines, groups, t])
   const nodes = useMemo(() => walk(tree), [tree])
   const known = useMemo(() => new Map(machines.map(m => [m.name, m])), [machines])
+  const noteOf = useMemo(() => tellingNotes(machines), [machines])
   const ticked = new Set(machinesOf(value, machines, groups))
   const lost = [
     ...value.groups.filter(id => !nodes.some(n => n.id === id)).map(id => ({ name: groups.find(g => g.id === id)?.path ?? id, untick: () => onChange(drop([], [id])) })),
@@ -91,7 +93,7 @@ export function MachinePicker({ machines, groups, value, onChange }: {
       <label className="job-pick" style={{ paddingInlineStart: 8 + depth * 16 }} title={m.note || undefined}>
         <input type="checkbox" checked={ticked.has(m.name)} onChange={e => tickMachine(m.name, e.target.checked)} />
         <span>{m.name}</span>
-        {m.note && <small>{m.note}</small>}
+        {noteOf(m) && <small>{m.note}</small>}
       </label>
     </li>
   )

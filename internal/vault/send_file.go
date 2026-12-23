@@ -80,7 +80,7 @@ func (s *Service) UploadSendFile(ctx context.Context, p store.Principal, via, id
 	check := func(st *state, w who) (*sendRow, error) {
 		r, ok := getSend(st.tx, id)
 		switch {
-		case !ok || r.Owner != w.user || !idOK(r.ID):
+		case !ok || st.bearer(r.Owner, r.Created, r.Updated) != w.user || !idOK(r.ID):
 			return nil, ErrNotFound
 		case r.Type != SendFile:
 			return nil, inputErr("this Send shares a text, not a file")

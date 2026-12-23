@@ -199,8 +199,6 @@ button.vault-folder-caret:hover { color: var(--ink); }
 .vault-breach-items { display: flex; flex-wrap: wrap; gap: 6px; }
 
 /* ---- collections, and domain rules */
-.vault-people { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; }
-.vault-people small { color: var(--muted); }
 .vault-members { margin-bottom: 12px; }
 .vault-members li { display: grid; grid-template-columns: minmax(0, 1fr) 180px 64px; align-items: center; gap: 8px; }
 .vault-members li.muted-text { display: flex; font-size: 13px; }

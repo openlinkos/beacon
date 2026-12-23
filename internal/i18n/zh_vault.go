@@ -37,12 +37,12 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 
 	// the console's vault pages
 	"Owners only":     "仅所有者",
-	"Your permission": "你的权限",
+	"1 member":        "1 个成员",
+	"1 item":          "1 个条目",
+	"{count} members": "{count} 个成员",
 	"Add collection":  "添加集合",
 	"Collections":     "集合",
 
-	"Search collections":          "搜索集合",
-	"No collections":              "没有集合",
 	"Collection":                  "集合",
 	"This collection is not here": "找不到这个集合",
 	"This Send is not here":       "找不到这个 Send",
@@ -64,8 +64,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Also reveals and copies secrets and sees TOTP codes.":                            "还能查看和复制密钥、查看 TOTP 验证码。",
 	"Also adds, changes, trashes and restores items.":                                 "还能添加、修改、移入回收站和恢复条目。",
 	"Also changes the members, deletes items for good and gives agents access.":       "还能修改成员、永久删除条目、给 Agent 授权。",
-	"Open its items":                        "打开其中的条目",
-	"Leave empty to keep the current value": "留空则保留原值",
+	"Leave empty to keep the current value":                                           "留空则保留原值",
 
 	"Edit {name}":                            "编辑 {name}",
 	"New item":                               "新建条目",
@@ -595,6 +594,10 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"1 attachment is not in the file: download it from its item":             "文件中不含 1 个附件：请在相应条目中下载",
 	"1 card, identity or SSH key is not in the CSV file: export JSON for it": "有 1 个支付卡、身份或 SSH 密钥不在 CSV 文件中：请用 JSON 导出它",
 	"1 passkey is not in the file: use password-protected JSON for it":       "1 个通行密钥不在文件中：请改用设密码的 JSON 导出",
+
+	// adding a member to a collection
+	"Several people are called {name}. Enter the username.": "有多人叫 {name}，请输入用户名。",
+
 	// nested collections
 	"Such as Ops/Databases, to nest it under Ops":        "例如 Ops/Databases，即放在 Ops 下面",
 	"Rename {name} too":                                  "同时重命名 {name}",
@@ -629,7 +632,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"No items":                                   "没有条目",
 
 	// the lists, dialogs and cards of the vault
-	"1 item":                           "1 个条目",
 	"1 password checked":               "已检查 1 个密码",
 	"{count} passwords checked":        "已检查 {count} 个密码",
 	"Add domains":                      "添加域名",

@@ -18,7 +18,7 @@ import { KeyDialog } from './account'
 import type { AuditEntry } from './entries'
 import { useEntryWords } from './logs'
 import { auditText, timelineOf } from './timeline'
-import { AuthorisedMachines, NamedMark, Once, useAccess, SettingsGroup, SettingsPage } from './parts'
+import { AuthorisedMachines, MachinesCell, NamedMark, Once, useAccess, SettingsGroup, SettingsPage } from './parts'
 
 type Key = { key: string; fingerprint: string; comment?: string; added?: string; via?: string }
 type AgentToken = { name: string; created: string; expires: string; lifetime: string; renewed?: string }
@@ -48,7 +48,7 @@ function MachinesPicker({ access, machines, onChange }: { access: string; machin
     <div className="admin-form">
       <div className="choice-list">
         <label className="choice"><input type="radio" checked={access === 'none'} onChange={() => onChange('none', [])} /><span>{t('No machines')}</span></label>
-        <label className="choice"><input type="radio" checked={access === 'all'} onChange={() => onChange('all', [])} /><span>{t('All machines, including ones added later')}</span></label>
+        <label className="choice"><input type="radio" checked={access === 'all'} onChange={() => onChange('all', [])} /><span>{t('All machines, including machines added later')}</span></label>
         <label className="choice"><input type="radio" checked={access === 'named'} onChange={() => onChange('named', machines)} /><span>{t('Selected machines')}</span></label>
       </div>
       {access === 'named' && (
@@ -151,7 +151,7 @@ export function AgentTable({ agents, loading, error, all, action, active }: { ag
     { key: 'name', header: t('Agent'), primary: true, width: '26%', render: a => <NamedMark icon="bot" name={a.name} sub={a.client} /> },
     ...(all ? [{ key: 'owner', header: t('Owner'), render: a => <Who name={a.owner} /> } as Column<Agent>] : []),
     { key: 'preset', header: t('Preset'), width: '120px', value: a => presetName(a.preset) },
-    { key: 'machines', header: t('Machines'), phone: false, value: a => machineAccessText(t, a.machine_access, a.machines) },
+    { key: 'machines', header: t('Machines'), width: '24%', phone: false, value: a => machineAccessText(t, a.machine_access, a.machines), render: a => <MachinesCell access={a.machine_access} machines={a.machines} /> },
     { key: 'credentials', header: t('Credentials'), phone: false, value: a => (a.tokens?.length ?? 0) + (a.grants?.length ?? 0), render: a => t('{tokens} tokens, {grants} sign-ins', { tokens: a.tokens?.length ?? 0, grants: a.grants?.length ?? 0 }) },
     { key: 'created', header: t('Created'), width: '150px', render: a => <span className="nowrap">{format.date(a.created)}</span>, phone: false },
   ]

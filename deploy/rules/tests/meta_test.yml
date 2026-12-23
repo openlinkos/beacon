@@ -42,7 +42,7 @@ tests:
               failure_domain: monitoring
             exp_annotations:
               summary: "The gateway fails import requests"
-              description: "The gateway answered 10 import request(s) with a server error in the last 10 minutes, usually because VictoriaMetrics refuses writes. Probes keep their results queued on disk meanwhile."
+              description: "The gateway answers import requests with a server error, usually because VictoriaMetrics refuses writes. Probes keep their results queued on disk meanwhile."
               runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/GatewayErrors.md
 
   - name: a probe whose queue keeps growing
@@ -70,8 +70,8 @@ tests:
               service: probe-cn-1
               failure_domain: probe-cn-1
             exp_annotations:
-              summary: "beacon-probe on cn-1 has 8.583MiB waiting to be pushed"
-              description: "The agent keeps queueing instead of pushing to the gateway; at 64 MB it drops the oldest batches. Some pushes get through, or this could not be reported at all."
+              summary: "beacon-probe on cn-1 falls behind with its results"
+              description: "More than 8 MB wait to be pushed. The agent keeps queueing instead of pushing to the gateway; at 64 MB it drops the oldest batches. Some pushes get through, or this could not be reported at all."
               runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeQueueBacklog.md
           - exp_labels:
               host: worker-1
@@ -79,6 +79,6 @@ tests:
               service: probe-worker-1
               failure_domain: probe-worker-1
             exp_annotations:
-              summary: "beacon-probe on worker-1 has 8.583MiB waiting to be pushed"
-              description: "The agent keeps queueing instead of pushing to the gateway; at 64 MB it drops the oldest batches. Some pushes get through, or this could not be reported at all."
+              summary: "beacon-probe on worker-1 falls behind with its results"
+              description: "More than 8 MB wait to be pushed. The agent keeps queueing instead of pushing to the gateway; at 64 MB it drops the oldest batches. Some pushes get through, or this could not be reported at all."
               runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeQueueBacklog.md

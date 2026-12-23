@@ -25,8 +25,8 @@ tests:
               service: edge-2
               failure_domain: edge-2
             exp_annotations:
-              summary: vps edge-2 expires in 9d 23h 50m 0s
-              description: Renew edge-2, or let it lapse on purpose; then put the new date in the catalogue (catalog/resources.yaml, or through the API) so that this alert ends.
+              summary: vps edge-2 expires within 30 days
+              description: Renew edge-2 and put its new date in the catalogue (on this alert's page, or with PUT /api/v1/config/resources/edge-2), or remove it from there. This alert then ends.
               runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ResourceExpiring.md
           - exp_labels:
               resource: edge-3
@@ -35,8 +35,8 @@ tests:
               service: edge-3
               failure_domain: edge-3
             exp_annotations:
-              summary: vps edge-3 expires in 2d 23h 50m 0s
-              description: Renew edge-3, or let it lapse on purpose; then put the new date in the catalogue (catalog/resources.yaml, or through the API) so that this alert ends.
+              summary: "vps edge-3 expires within 7 days, or has expired"
+              description: Renew edge-3 and put its new date in the catalogue (on this alert's page, or with PUT /api/v1/config/resources/edge-3), or remove it from there. This alert then ends.
               runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ResourceExpiring.md
 
   # The gateway sets job to the kind of token that wrote a sample; the catalogue's metrics come from Beacon's
@@ -61,6 +61,6 @@ tests:
               service: edge-3
               failure_domain: edge-3
             exp_annotations:
-              summary: vps edge-3 expires in 2d 23h 50m 0s
-              description: Renew edge-3, or let it lapse on purpose; then put the new date in the catalogue (catalog/resources.yaml, or through the API) so that this alert ends.
+              summary: "vps edge-3 expires within 7 days, or has expired"
+              description: Renew edge-3 and put its new date in the catalogue (on this alert's page, or with PUT /api/v1/config/resources/edge-3), or remove it from there. This alert then ends.
               runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ResourceExpiring.md

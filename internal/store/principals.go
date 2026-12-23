@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
@@ -217,12 +218,29 @@ func (s *Store) createAgent(a Agent, keys []SSHKey, record func(Agent) []AuditEn
 	if len(a.SSHKeys) > MaxSSHKeys {
 		return Agent{}, fmt.Errorf("an agent holds at most %d keys; remove one first", MaxSSHKeys)
 	}
-	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+	may := func(tx kv.Tx) error {
 		if err := checkAgent(tx, a); err != nil {
 			return err
 		}
 		if _, taken := getAgent(tx, a.Name); taken {
 			return fmt.Errorf("%w: an agent is called %q already", ErrExists, a.Name)
+		}
+		return nil
+	}
+	if err := s.db.View(may); err != nil { // before anything is taken out under the name: it may be another's
+		return Agent{}, err
+	}
+	f, err := s.forgetNames(true, Name{NameAgent, a.Name})
+	if err != nil {
+		return Agent{}, err
+	}
+	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+		if err := may(tx); err != nil {
+			return err
+		}
+		left, err := f.in(tx, raw) // where an agent before it had the name
+		if err != nil {
+			return err
 		}
 		for _, k := range a.SSHKeys {
 			if err := checkSSHKeyOwner(tx, k.Fingerprint, "agent "+a.Name); err != nil {
@@ -235,11 +253,15 @@ func (s *Store) createAgent(a Agent, keys []SSHKey, record func(Agent) []AuditEn
 		if err := putDirectAccess(tx, "agent:"+a.Name, a.MachineAccess, a.Created); err != nil {
 			return err
 		}
+		if err := s.appendRecords(raw, leftBehind(a.Name, left)); err != nil {
+			return err
+		}
 		if record != nil {
 			return s.appendRecords(raw, record(a))
 		}
 		return nil
 	})
+	f.done(err == nil)
 	if err != nil {
 		return Agent{}, err
 	}
@@ -283,6 +305,20 @@ func (s *Store) Agents(owner string) []Agent {
 		return nil
 	})
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// agentsOf names owner's agents, in order.
+func agentsOf(tx kv.Tx, owner string) []string {
+	var out []string
+	tx.Range(bucketAgents, kv.Range{}, func(_, v []byte) bool {
+		var a Agent
+		if json.Unmarshal(v, &a) == nil && a.Owner == owner {
+			out = append(out, a.Name)
+		}
+		return true
+	})
+	slices.Sort(out)
 	return out
 }
 
@@ -337,51 +373,33 @@ func (s *Store) updateAgent(name string, change func(*Agent) error, record Recor
 // DeleteAgent forgets an agent with every credential it has: its tokens,
 // its OAuth grants and their access tokens. What it did stays on record.
 func (s *Store) DeleteAgent(name string) error {
-	s.tokenMu.Lock()
-	var names, hashes []string
-	now := s.now()
-	until := now.Add(RetiredFor)
-	err := s.db.Update(func(tx kv.Tx) error {
+	_, err := s.RemoveAgent(name)
+	return err
+}
+
+// RemoveAgent is DeleteAgent, saying what went with the agent from elsewhere, in words (names.go), for its
+// caller to record (Forgot).
+func (s *Store) RemoveAgent(name string) ([]string, error) {
+	if _, ok := s.Agent(name); !ok {
+		return nil, ErrNotFound
+	}
+	f, err := s.forgetNames(false, Name{NameAgent, name})
+	if err != nil {
+		return nil, err
+	}
+	var words []string
+	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		if tx.Get(bucketAgents, []byte(name)) == nil {
 			return ErrNotFound
 		}
-		names, hashes = nil, nil
-		tx.Range(bucketTokens, kv.Range{}, func(_, v []byte) bool {
-			var t Token
-			if json.Unmarshal(v, &t) == nil && t.Agent == name {
-				names = append(names, t.Name)
-				hashes = append(hashes, retiredHashes(t, now)...)
-			}
-			return true
-		})
-		for _, n := range names {
-			if err := tx.Delete(bucketTokens, []byte(n)); err != nil {
-				return err
-			}
-		}
-		if err := retire(tx, now, until, hashes...); err != nil { // its harness may still send them (retired.go)
-			return err
-		}
-		if err := deleteGrants(tx, now, func(g Grant) bool { return g.Agent == name }); err != nil {
-			return err
-		}
-		if err := dropSubject(tx, "agent:"+name); err != nil { // its rule, and its place in others
+		var err error
+		if words, err = f.in(tx, raw); err != nil {
 			return err
 		}
 		return tx.Delete(bucketAgents, []byte(name))
 	})
-	if err == nil {
-		s.mu.Lock()
-		for h, t := range s.tokens {
-			if t.Agent == name {
-				delete(s.tokens, h)
-			}
-		}
-		s.mu.Unlock()
-		s.noteRetired(until, hashes...)
-	}
-	s.tokenMu.Unlock()
-	return err
+	f.done(err == nil)
+	return words, err
 }
 
 // CreateAgentToken gives the agent a new static token for ttl and returns its secret, which is not
@@ -570,11 +588,17 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 	if err := ValidAgentName(agentName); err != nil {
 		return Agent{}, Token{}, err
 	}
-	s.tokenMu.Lock()
-	defer s.tokenMu.Unlock()
+	var names []Name
+	if _, exists := s.Agent(agentName); !exists {
+		names = []Name{{NameAgent, agentName}}
+	}
+	f, err := s.forgetNames(true, names...)
+	if err != nil {
+		return Agent{}, Token{}, err
+	}
 	var t Token
 	var a Agent
-	err := s.db.Update(func(tx kv.Tx) error {
+	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		v := tx.Get(bucketTokens, []byte(name))
 		if v == nil {
 			return fmt.Errorf("%w: no token %q", ErrNotFound, name)
@@ -618,6 +642,16 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 			if err := checkAgent(tx, a); err != nil {
 				return err
 			}
+			if len(names) == 0 { // the agent of that name went meanwhile
+				return ErrConflict
+			}
+			left, err := f.in(tx, raw)
+			if err != nil {
+				return err
+			}
+			if err := s.appendRecords(raw, leftBehind(agentName, left)); err != nil {
+				return err
+			}
 		}
 		for _, k := range t.SSHKeys {
 			if !slices.ContainsFunc(a.SSHKeys, func(x SSHKey) bool { return x.Fingerprint == k.Fingerprint }) {
@@ -630,13 +664,14 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 		if err := putDirectAccess(tx, "agent:"+a.Name, a.MachineAccess, s.now().UTC()); err != nil {
 			return err
 		}
-		if err := dropSubject(tx, "token:"+t.Name); err != nil { // it reaches what its agent does now
+		if _, err := dropSubject(tx, "token:"+t.Name); err != nil { // it reaches what its agent does now
 			return err
 		}
 		t.Agent, t.Scopes, t.MachineAccess, t.SSHKeys = agentName, nil, MachineAccess{}, nil
 		b, _ := json.Marshal(t)
 		return tx.Put(bucketTokens, []byte(t.Name), b)
 	})
+	f.done(err == nil)
 	if err != nil {
 		return Agent{}, Token{}, err
 	}
@@ -665,12 +700,15 @@ type Principal struct {
 	MachineAccess
 	Subject string    `json:"subject,omitempty"`
 	Expires time.Time `json:"expires,omitzero"`
+	// Lang is the language of who reads the answer, where the request says it; empty: Beacon's own.
+	Lang i18n.Lang `json:"-"`
 
 	proof  credentialProof
 	owner  bool          // a person whose role is owner
 	layers []accessLayer // what each layer's rules allow: its own, its owner's (access_rules.go)
 	facts  MachineFacts
 	at     time.Time // when it was resolved
+	made   time.Time // when the person's account or the agent was made (Did)
 	// namedCeiling says a ceiling (an OAuth sign-in's consent) named machines rather than all of them: it
 	// reaches no database (databases.go).
 	namedCeiling bool
@@ -687,6 +725,10 @@ func (p Principal) Name() string {
 	}
 	return p.Token
 }
+
+// Did reports whether the principal is who key names in a record of time at: a name may be given again, and
+// what someone of that name did before the account or the agent was made is not theirs.
+func (p Principal) Did(key string, at time.Time) bool { return key == p.Key() && !at.Before(p.made) }
 
 // RanBy reports whether actor, as Name gives it (and so the audit log), is who: the whole name, or the
 // person or the agent of "person / agent".
@@ -865,7 +907,7 @@ func agentPrincipal(tx kv.Tx, name string, now time.Time, extra ...MachineAccess
 	if !ok || owner.Disabled {
 		return Principal{}, false
 	}
-	p := Principal{User: a.Owner, Agent: a.Name, Preset: a.Preset, Scopes: intersect(withVault(a.Preset, a.Wanted()), withVault("", RoleScopes(owner.Role)))}
+	p := Principal{User: a.Owner, Agent: a.Name, Preset: a.Preset, made: a.Created, Scopes: intersect(withVault(a.Preset, a.Wanted()), withVault("", RoleScopes(owner.Role)))}
 	return resolveRules(tx, p, now, []accessLayer{layerFor(tx, "agent:"+a.Name, now), personLayer(tx, owner, now)}, extra...), true
 }
 
@@ -943,7 +985,7 @@ func (s *Store) AccountPrincipal(username string) (Principal, bool) {
 
 // personPrincipal is a person, who may do what their role allows on the machines their rules reach.
 func personPrincipal(tx kv.Tx, a Account, now time.Time) Principal {
-	p := resolveRules(tx, Principal{User: a.Username, Scopes: RoleScopes(a.Role)}, now, []accessLayer{personLayer(tx, a, now)})
+	p := resolveRules(tx, Principal{User: a.Username, made: a.Created, Scopes: RoleScopes(a.Role)}, now, []accessLayer{personLayer(tx, a, now)})
 	p.owner = a.Role == "owner"
 	return p
 }

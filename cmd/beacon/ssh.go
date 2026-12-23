@@ -206,7 +206,7 @@ func machine(args []string, stdout, stderr io.Writer) int {
 		for _, line := range strings.Split(strings.TrimRight(a.Setup, "\n"), "\n") {
 			fmt.Fprintf(stdout, "  %s\n", line)
 		}
-		fmt.Fprintln(stdout, "(see docs/guide/machines.md for sudo and for PerSourcePenaltyExemptList)")
+		fmt.Fprintln(stdout, "(see docs/reference/ssh.md for PerSourcePenaltyExemptList)")
 		return 0
 	case "import":
 		return machineImportCmd(ctx, args[1:], stdout, stderr)
@@ -336,7 +336,7 @@ func printConnector(stdout io.Writer, a sshgate.Added) {
 		hk = "its host key will be pinned when it first connects (the audit log and the chat will say so; -host-key pins it now)"
 	}
 	fmt.Fprintf(stdout, "added %s as a connector machine (user %s): it connects out to Beacon with ssh -R; %s\n", a.Machine.Name, a.Machine.User, hk)
-	fmt.Fprintf(stdout, "On the machine, as root (idempotent; see docs/guide/machines.md, Machines behind NAT):\n")
+	fmt.Fprintf(stdout, "On the machine, as root (idempotent; see docs/reference/ssh.md):\n")
 	for _, line := range strings.Split(strings.TrimRight(a.Connector.Script, "\n"), "\n") {
 		fmt.Fprintf(stdout, "  %s\n", line)
 	}

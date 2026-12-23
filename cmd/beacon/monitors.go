@@ -56,7 +56,7 @@ func monitorChanges(cdb *configdb.Service, e *monitor.Evaluator) func(from, to t
 			if ev.At.After(to) {
 				continue
 			}
-			c := bridge.MonitorChange{At: ev.At, Seq: ev.Seq, Monitor: ev.Monitor, Status: ev.Status, Previous: ev.Previous, Reason: ev.Reason, Locations: ev.Locations}
+			c := bridge.MonitorChange{At: ev.At, Seq: ev.Seq, Monitor: ev.Monitor, Status: ev.Status, Previous: ev.Previous, Reason: ev.Reason, Facts: ev.Facts, Locations: ev.Locations}
 			m, _ := st.Monitor(ev.Monitor)
 			c.Name = m.Name
 			c.Groups = groupsOf(st.Monitor, m)

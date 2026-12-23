@@ -45,6 +45,8 @@ type Message struct {
 	Monitor  string    `json:"monitor,omitempty"`
 	Service  string    `json:"service,omitempty"`
 	Reason   string    `json:"reason,omitempty"`
+	Seen     string    `json:"seen,omitempty"`     // what the check saw and expected, where the reason alone
+	Expected string    `json:"expected,omitempty"` // hides it: an HTTP status and those accepted
 	URL      string    `json:"url,omitempty"`
 	At       time.Time `json:"at"`
 	Delivery string    `json:"delivery"`
@@ -328,6 +330,12 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 	case "webhook":
 		alert := map[string]any{"id": m.Alert, "episode": m.Episode, "severity": m.Severity, "monitor": m.Monitor, "service": m.Service,
 			"reason": m.Reason, "url": m.URL}
+		if m.Seen != "" {
+			alert["seen"] = m.Seen
+		}
+		if m.Expected != "" {
+			alert["expected"] = m.Expected
+		}
 		if m.Was != "" {
 			alert["previous_severity"] = m.Was
 		}

@@ -164,7 +164,7 @@ func TestProbeNowAnswersAndSummary(t *testing.T) {
 	if !strings.Contains(strings.Join(out.Untrusted.Fields, " "), "results[].reason") {
 		t.Errorf("untrusted: %v", out.Untrusted.Fields)
 	}
-	if last := e.bot.texts[len(e.bot.texts)-1]; last != "claude-code had 2 locations probe https://git.example.com/ again via MCP: 1 OK, 1 failing (http_status)" {
+	if last := e.bot.texts[len(e.bot.texts)-1]; last != "claude-code had 2 locations probe https://git.example.com/ again via MCP: 1 OK, 1 failing (HTTP 502)" {
 		t.Errorf("echo %q", last)
 	}
 	if a := e.st.AuditLog(1); len(a) != 1 || a[0].Action != "probe_now" || a[0].Actor != "claude-code" || a[0].Via != "mcp" ||

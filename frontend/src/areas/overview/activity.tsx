@@ -1,14 +1,18 @@
 // Activity is what was done through the bastion over the range: a number for each kind of record, with what it
-// was the time before, and the chosen one's course, people's part and agents' apart.
-import { useRef, useState } from 'react'
+// was the time before, and the chosen one's course, people's part and agents' apart. It opens on the kind whose course
+// says most (course.ts), which stays until another is chosen or the range changes. A press on a bar opens what it counts.
+import { useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { useI18n } from '../../lib/i18n'
-import { href, Link } from '../../lib/router'
+import { href, Link, navigate } from '../../lib/router'
 import { Roll } from '../../ui'
+import { busiest } from './course'
 
 // Figure is a number over the range, the time before it, and its course; agents is their part of the course.
 export type Figure = { value: number | null; previous: number | null; seconds?: number; failed?: number; series: (number | null)[]; agents?: (number | null)[] }
-export type Kind = { key: string; label: string; figure: Figure; to: string; more: string }
+export type Query = Record<string, string>
+// Kind is one kind of record: to is its list over a time, more what the way to it says.
+export type Kind = { key: string; label: string; figure: Figure; to: (time: Query) => string; more: string }
 
 const hour = 3_600_000
 const day = 24 * hour
@@ -36,10 +40,11 @@ function top(most: number): number {
   return [1, 2, 4, 6, 10].map(n => n * unit).find(n => n >= most && n % 2 === 0) ?? 10 * unit
 }
 
-export function Activity({ kinds, from, to, bucket }: { kinds: Kind[]; from: number; to: number; bucket: number }) {
+export function Activity({ kinds, time, from, to, bucket }: { kinds: Kind[]; time: Query; from: number; to: number; bucket: number }) {
   const { t, format } = useI18n()
-  const [asked, choose] = useState(kinds[0].key)
-  const chosen = kinds.find(k => k.key === asked) ?? kinds[0]
+  const [asked, choose] = useState<string>()
+  const first = useMemo(() => busiest(kinds).key, [bucket])
+  const chosen = kinds.find(k => k.key === (asked ?? first)) ?? kinds[0]
   const tabs = useRef<HTMLDivElement>(null)
   const walk = (e: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]
@@ -71,7 +76,7 @@ export function Activity({ kinds, from, to, bucket }: { kinds: Kind[]; from: num
         <p className="ov-key">
           <span data-who="person">{t('People')}</span>
           <span data-who="agent">{t('Agents')}</span>
-          <Link href={href(chosen.to)}>{chosen.more}</Link>
+          <Link href={href(chosen.to(time))}>{chosen.more}</Link>
         </p>
         <Bars key={chosen.key} kind={chosen} from={from} to={to} bucket={bucket} />
       </div>
@@ -98,9 +103,14 @@ function Bars({ kind, from, to, bucket }: { kind: Kind; from: number; to: number
     const i = Math.floor(((e.clientX - box.left) / box.width) * series.length)
     setAt(i >= 0 && i < series.length ? i : null)
   }
+  const open = () => {
+    if (at === null || !series[at]) return
+    const begin = from + at * bucket
+    navigate(href(kind.to({ from: new Date(begin).toISOString(), to: new Date(Math.min(to, begin + bucket)).toISOString() })))
+  }
   return (
     <div className="ov-chart">
-      <div className="ov-plot" ref={plot} onPointerMove={move} onPointerLeave={() => setAt(null)}>
+      <div className="ov-plot" ref={plot} data-opens={at !== null && !!series[at] || undefined} onPointerMove={move} onPointerLeave={() => setAt(null)} onClick={open}>
         {[1, 0.5].map(y => <b key={y} className="ov-grid" style={{ bottom: `${y * 100}%` }} aria-hidden="true">{format.number(most * y)}</b>)}
         {series.map((n, i) => {
           const { person, agent } = of(i)
