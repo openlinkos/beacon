@@ -1,51 +1,144 @@
 ---
 layout: home
-title: Self-hosted monitoring, bastion and vault
+title: "Beacon: self-hosted monitoring, bastion and vault"
+titleTemplate: false
+description: Several places watch your services. When one breaks, you, a colleague or an agent you authorised goes in, and every command can be replayed. Open source, on your own server.
 ---
 
-<OlHero command="git clone https://github.com/openlinkos/beacon.git && cd beacon/deploy/try && sh up.sh">
-  <template #title>Self-hosted monitoring, bastion and vault</template>
-  <template #actions>
-    <a href="/guide/quickstart">Try it</a>
-    <a class="ghost" href="/self-hosting/install">Install</a>
-    <a class="ghost" href="https://github.com/openlinkos/beacon">GitHub</a>
-  </template>
-</OlHero>
+<HomeNight>
 
-## Functions {#functions}
+<p class="home-kind">Open-source, self-hosted monitoring, bastion and vault</p>
 
-### Monitoring {#monitoring}
+# It broke overnight.<br> <strong>Watch the replay.</strong> {#beacon}
 
-Check services from several locations. Notify people when one fails. Publish status pages. [Monitor a service](/guide/monitoring).
+Several places watch your services. When one breaks, you, a colleague or an agent you authorised goes in, and every command can be replayed.
 
-### Bastion {#bastion}
+<div class="home-actions">
 
-Sign in to machines, Kubernetes clusters and databases from the browser or your own client. Access follows rules, and sessions are recorded. [Manage machines](/guide/machines).
+[Install](/guide/install) [Watch the replay](#replay)
 
-### Vault {#vault}
+</div>
 
-Keep passwords, keys and API credentials, and share them with your team. [The vault](/guide/vault).
+<HomeStart />
 
-## Authorise an agent {#agents}
+</HomeNight>
 
-An agent can take over your work: handle alerts, work on machines and use credentials from the vault. [Let an agent handle alerts](/guide/on-call).
+<HomePart ground="morning">
 
-<OlLogos label="Agents and tools Beacon works with" :items="[
-  { name: 'Claude Code', href: '/integrations/claude-code' },
-  { name: 'Codex', href: '/integrations/codex' },
-  { name: 'Cursor', href: '/integrations/cursor' },
-  { name: 'Any MCP client', href: '/integrations/mcp-clients' },
-  { name: 'Webhooks', href: '/integrations/webhooks' },
-  { name: 'GitHub Actions', href: '/integrations/github-actions' },
-  { name: 'Feishu', href: '/integrations/feishu' },
-]" />
+## When it says down, it's down {#monitoring}
 
-## Install {#install}
+One place failing is not enough. Every failure says where, and why. [Monitoring docs](/guide/monitors)
 
-A Linux machine with 2 CPUs and 4 GB, Docker, and two DNS names. [On a server](/self-hosting/install).
+<template #wide>
 
-```bash
-git clone https://github.com/openlinkos/beacon.git
-sudo cp -r beacon/deploy /opt/beacon && cd /opt/beacon
-sudo ./install.sh
+<HomeShot name="monitor" inset alt="A monitor's page: its latest checks, 90 days of uptime, and the response time from three locations" />
+<HomeShot name="changes" inset over alt="Its changes of state: degraded while Shanghai alone sees it fail, down once Shanghai and Singapore both do" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning" join>
+
+## In, without a key {#bastion}
+
+You say who uses which machine, as which account. Beacon signs in with a certificate that lasts five minutes. [Bastion docs](/guide/machines)
+
+<template #side>
+
+```sh
+ssh -p 17002 ops@web-01@beacon.example.com
+kubectl --context shop get pods
+psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 ```
+
+</template>
+
+<template #wide>
+
+<HomeShot name="rules" alt="Access rules: a person, a group and an agent, the machines each may use and as which account" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning" join>
+
+## Used, without being seen {#vault}
+
+An agent can be allowed to use a credential and not to see it. The permission ends by itself. [Vault docs](/guide/vault)
+
+<template #side>
+
+<HomeShot name="grant" alt="An API credential in the vault, being lent to the agent ops-agent: use without seeing, for 30 days" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="night">
+
+<p class="home-why">AI can look after your servers now.<br> But first you hand it the keys,<br> and then you can't see what it did.<br> Colleagues are no different.<br> <strong>So there is Beacon.</strong></p>
+
+## All of it, replayable {#replay}
+
+Commands keep their output. Uploaded files show what changed.
+
+<template #wide>
+
+<HomeReplay />
+<HomeShot name="diff" night alt="The nginx configuration the agent changed on web-1: two lines, from shop-2026 to shop-2027" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning">
+
+## No approvals. Everything on film. {#agents}
+
+It won't stop a wrong command. But every step can be seen, and one switch stops them all. [Connect an agent](/guide/agents)
+
+<template #side>
+
+<HomeConnect />
+<HomeShot name="pause" inset own alt="SSH access is on, with the button Pause all SSH access" />
+
+</template>
+
+<template #wide>
+
+<HomeShot name="timeline" inset alt="One timeline of the commands on web-01: a colleague's, an agent's with its reason, and an administrator's" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning" join last>
+
+## On your own server {#install}
+
+<HomeStart />
+
+<template #side>
+
+<dl class="home-facts">
+<div><dt>Needs</dt><dd>2 CPUs, 4 GB, Docker</dd></div>
+<div><dt>Cloud account</dt><dd>None</dd></div>
+<div><dt>Agent</dt><dd>Bring your own</dd></div>
+<div><dt>Licence</dt><dd>Apache 2.0</dd></div>
+<div><dt>Version</dt><dd>0.3 release candidate</dd></div>
+<div><dt>Languages</dt><dd>English, Chinese</dd></div>
+</dl>
+
+</template>
+
+<template #edge>
+
+<p class="home-name">Beacon fires: one tower lights, the next sees it, someone comes.</p>
+
+<HomeChain calm />
+
+</template>
+
+</HomePart>

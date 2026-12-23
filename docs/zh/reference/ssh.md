@@ -1,0 +1,259 @@
+---
+sourceHash: sha256-00000000
+---
+
+# SSH
+
+日常步骤见指南：[机器](../guide/machines.md)、[登录](../guide/login.md)和[授权规则](../guide/access.md)。
+
+命令行在 `compose.yaml` 所在的目录运行。例子里 Beacon 的公开地址是 `beacon.example.com:17002`。
+
+## 登录名 {#user-names}
+
+| 命令 | 登录到 |
+| --- | --- |
+| `ssh -p 17002 web-1@beacon.example.com` | `web-1` 的默认账号 |
+| `ssh -p 17002 deploy@web-1@beacon.example.com` | `web-1` 的账号 `deploy` |
+| `ssh -p 17002 alice@beacon.example.com` | 机器菜单，输入编号或名称选择 |
+
+`scp`、`sftp`、`rsync` 和端口转发使用同样的登录名。
+
+## 设置 {#settings}
+
+在**堡垒机 › SSH 访问**里修改，对应的键见[系统设置](config.md#the-ssh-channel)。
+
+| 设置 | 含义 |
+| --- | --- |
+| **公开地址** | 用户的 `ssh` 连接的地址，例如 `beacon.example.com:17002`。端口直接发布，不经过 HTTP 反向代理 |
+| **来源地址** | 机器看到的 Beacon 地址。填写后，证书只能从这些地址使用 |
+| **间隔** | 多久检测一次每台机器的 SSH，默认 5 分钟 |
+| **检测的账号** | 只检测默认账号，或检测所有账号 |
+| **会话保留** | 会话、录像、命令记录和文件传输保留多久，默认 180 天 |
+| **录像存放位置** | 本机，或 S3 兼容存储 |
+
+## 机器主动连接 Beacon {#behind-nat}
+
+用于 Beacon 连不到的机器。机器要能访问 Beacon 的公开地址。
+
+1. 在机器上以 root 生成密钥，复制输出的公钥：
+
+   ```bash
+   ssh-keygen -t ed25519 -N '' -f /etc/ssh/beacon_connect_key
+   cat /etc/ssh/beacon_connect_key.pub
+   ```
+
+2. 在 Beacon 里点**添加机器**，**连接方式**选择 **NAT 后**，把公钥粘贴到**连接密钥**，保存。
+
+3. 在机器页面的**接入**里复制安装脚本，在机器上以 root 运行。
+
+::: warning OpenSSH 9.8 之前的版本
+先用 `ssh -V` 查看版本。早于 9.8 时，运行前删去脚本中含 `PerSourcePenaltyExemptList` 的一行，否则 sshd 无法启动，你会登录不上这台机器。
+:::
+
+脚本安装服务 `beacon-connector`，断开后会自动重连。连接状态显示在机器列表里。
+
+添加时没有填写公钥，或要更换公钥：
+
+```bash
+docker compose exec beacon beacon machine connector nas-1 -key "ssh-ed25519 AAAA…"
+```
+
+每台机器使用单独的密钥。
+
+## 经另一台机器连接 {#gateway}
+
+用于只有一台机器能从外面访问的网络。这台机器称为网关，上面不用安装程序。
+
+1. 按平常的步骤[添加网关](../guide/machines.md#add-a-machine)，例如 `edge-1`。
+
+2. 添加内网的机器：地址填写内网地址，例如 `10.0.0.12`，**网关**选择 `edge-1`。或者：
+
+   ```bash
+   docker compose exec beacon beacon machine add db-1 10.0.0.12 -gateway edge-1
+   ```
+
+3. 在机器页面点**运行安装脚本**。
+
+网关的 sshd 要允许 TCP 转发，这是默认设置。只允许转发到指定的机器时，在网关上写 `/etc/ssh/sshd_config.d/beacon-gateway.conf`：
+
+```
+Match User beacon
+  AllowTcpForwarding local
+  PermitOpen 10.0.0.12:22 10.0.0.13:22
+Match all
+```
+
+再运行 `sshd -t && systemctl reload ssh`。
+
+网关自己不能再经过别的网关。还有机器经它连接时，不能移除它。
+
+## 连接令牌 {#connection-tokens}
+
+给不能使用密钥的客户端用，例如 FileZilla 和 WinSCP。它是一个临时密码，只能以一个账号登录一台机器。
+
+1. 在机器页面点**获取连接令牌**，选择账号、有效期和登录次数，点**生成连接令牌**。
+
+2. 复制用户名和密码。密码只显示这一次。
+
+3. 在客户端里填写：
+
+   ```bash
+   ssh -p 17002 -o PubkeyAuthentication=no deploy@web-1@beacon.example.com
+   sftp -P 17002 -o PubkeyAuthentication=no deploy@web-1@beacon.example.com
+   ```
+
+| 项目 | 限制 |
+| --- | --- |
+| 有效期 | 15 分钟、1 小时、8 小时或 24 小时 |
+| 登录次数 | 1 次、最多 10 次或最多 100 次 |
+| 首次登录 | 生成后 5 分钟内 |
+| 使用者 | 只有成员能生成，Agent 不能 |
+
+提前作废：**个人设置 › 我的账号**的**连接令牌**里点**吊销**。
+
+## 端口转发 {#port-forwarding}
+
+经一台机器访问它能连到的端口：
+
+```bash
+ssh -N -L 8080:127.0.0.1:80 -p 17002 web-1@beacon.example.com
+```
+
+转发到数据库时，密码由客户端提供。要由 Beacon 保管密码，见[数据库](../guide/databases.md)。
+
+转发 PostgreSQL 或 MySQL 而且没有加密时，执行的语句也会记录。端口不是 5432 或 3306 时，在机器的**编辑**里填写**数据库端口**。
+
+## Telnet 设备 {#telnet}
+
+用于只支持 Telnet 的交换机和路由器。Telnet 不加密，最好经设备所在网络里的[网关](#gateway)连接。
+
+1. 点**添加机器**，**协议**选择 **Telnet，用于网络设备**，填写地址，选择**网关**。
+
+2. 在设备页面的**账号**里点**设置登录信息**，填写设备的用户名和密码。
+
+3. 点**检测连接**，再点**连接**。
+
+也可以用命令行：
+
+```bash
+docker compose exec beacon beacon machine add core-sw1 10.0.0.2 -protocol telnet -gateway edge-1
+printf '%s\n' 'PASSWORD' | docker compose exec -T beacon beacon machine login core-sw1 -username admin -password-file -
+```
+
+- 只有终端和命令。不能传文件、转发端口或运行安装脚本。
+- 命令没有退出码。
+- 更换网关后，要重新设置登录信息。
+- 设备的提示符与下表不同，或 Beacon 登录失败时，在登录信息的**设备提示符**里修改。写成正则表达式：
+
+| 设备提示符 | 默认值 |
+| --- | --- |
+| **登录提示符** | `(?i)(login\|username\|user name)\s*:\s*$` |
+| **密码提示符** | `(?i)password\s*:\s*$` |
+| **Shell 提示符** | `[>#$%]\s*$` |
+
+## Ansible {#ansible}
+
+Beacon 给出机器清单，`ansible-playbook` 在本机运行，用的是 Agent 的令牌和它的 SSH 密钥。
+
+1. 下载清单，其中只有这个 Agent 能使用的机器：
+
+   ```bash
+   curl -fsS -H "Authorization: Bearer $BEACON_TOKEN" -o beacon.yml \
+     "https://beacon.example.com/api/v1/machines?format=ansible"
+   ```
+
+   加上 `&group=web` 只取一个机器分组，加上 `&account=deploy` 以这个账号登录。
+
+2. 把清单开头注释里 `beacon ssh-ed25519 …` 这一行加到 `~/.ssh/known_hosts`。
+
+3. 编写 `ansible.cfg`：
+
+   ```ini
+   [defaults]
+   inventory = beacon.yml
+   private_key_file = ~/.ssh/id_ed25519
+
+   [ssh_connection]
+   pipelining = True
+   ```
+
+4. 运行：
+
+   ```bash
+   ansible-playbook site.yml
+   ```
+
+清单里没有 Telnet 设备。`become` 使用机器上的 `sudo`，能做什么由 `sudoers` 决定。
+
+## 标明是哪次处理 {#run}
+
+Agent 用 `ssh` 时，可以附上告警的编号和原因，之后在时间线里按它筛选：
+
+```bash
+ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the stuck relay" \
+  web-1 'systemctl restart relay'
+```
+
+`BEACON_RUN` 是 Beacon 通知 Agent 时给出的 `ALERT/DELIVERY`，也可以自己取一个编号。`BEACON_REASON` 写一行。使用 Beacon 的 **SSH 配置**时，设置同名的环境变量就可以。
+
+## 导入机器的 CSV {#import}
+
+| 列 | 内容 |
+| --- | --- |
+| `name` | 名称，必填 |
+| `address` | `host` 或 `host:port`，必填。NAT 后的机器填写 `connector` |
+| `accounts` | 账号，第一个是默认账号，不填为 `beacon` |
+| `groups` | 已有机器分组的名称、路径或编号 |
+| `labels` | 标签，例如 `env=prod` |
+| `note` | 备注 |
+
+一格里有多个值时用分号分开。文件最多 500 行、1 MiB，UTF-8 编码。
+
+## macOS 机器 {#macos}
+
+1. 在**系统设置 › 通用 › 共享**里打开**远程登录**，并创建账号 `beacon`。
+
+2. 以管理员身份运行安装脚本里写 `/etc/ssh/beacon_ca.pub` 和 `/etc/ssh/sshd_config.d/beacon.conf` 的两行。
+
+3. 重启 sshd：
+
+   ```bash
+   sudo launchctl kickstart -k system/com.openssh.sshd
+   ```
+
+## sshd 暂时拒绝 Beacon {#penalties}
+
+OpenSSH 9.8 起，一个地址多次登录失败后，sshd 会暂时拒绝它。把 Beacon 的地址写进 `/etc/ssh/sshd_config.d/beacon-address.conf`，再运行 `sshd -t && systemctl reload ssh`：
+
+```
+PerSourcePenaltyExemptList 203.0.113.7
+```
+
+更早的版本不认识这一行，不要添加。
+
+## 停下和恢复 {#pause}
+
+与**堡垒机 › SSH 访问**的**暂停全部 SSH 访问**、会话页面的**结束**相同：
+
+```bash
+docker compose exec beacon beacon ssh pause
+docker compose exec beacon beacon ssh status
+docker compose exec beacon beacon ssh resume
+docker compose exec beacon beacon ssh terminate SESSION -reason "wrong machine"
+```
+
+## 移除机器 {#remove}
+
+在机器页面的 **⋯** 菜单里点**移除**。它的会话和录像仍会保留。再在机器上以 root 删除 Beacon 写入的文件：
+
+```bash
+rm -f /etc/ssh/beacon_ca.pub /etc/ssh/sshd_config.d/beacon*.conf
+sshd -t && systemctl reload ssh
+```
+
+NAT 后的机器还要停用服务：
+
+```bash
+systemctl disable --now beacon-connector
+rm -f /etc/systemd/system/beacon-connector.service /etc/ssh/beacon_connect_key* /etc/ssh/beacon_known_hosts
+```

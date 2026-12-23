@@ -1,70 +1,202 @@
 ---
-sourceHash: sha256-f24611d2
+sourceHash: sha256-00000000
 ---
 
 # 通知渠道类型
 
-添加方法见[监控服务](../guide/monitoring.md#channels)。
+添加渠道的步骤见[告警通知](../guide/notifications.md)。
 
 ## 类型 {#channel-types}
 
-| 类型 | 需要什么 |
-| --- | --- |
-| `webhook` | 一个 URL 和签名密钥：发送签名的 JSON，格式见[通过 Webhook 接收告警](../integrations/notification-webhook.md)，`version` 为 2，并带 `title`、`text` 以及告警的 `monitor`、`service` 和 `reason` |
-| `slack` | 传入 Webhook 的 URL；开启聊天内操作时，改为机器人令牌、频道 ID 和应用级令牌（[在聊天里处理告警](../guide/monitoring.md#chat-actions)） |
-| `discord`、`teams`、`google_chat`、`rocket_chat`、`flock`、`wecom` | 传入 Webhook 的 URL |
-| `stackfield` | 房间的 Chat Message Webhook 的 URL |
-| `bitrix24` | 带 `im` 权限的入站 Webhook 的 URL，如 `https://example.bitrix24.com/rest/1/abc123/`，以及聊天：`chat` 加群聊编号，如 `chat42`；私聊则填用户编号 |
-| `mattermost` | 传入 Webhook 的 URL；想发到 Webhook 自己以外的频道、用别的用户名发帖时，再填频道和用户名（用户名要服务器允许集成覆盖才生效） |
-| `zulip` | Zulip 站点、机器人的邮箱地址和 API 密钥，再加上频道和话题（不填话题时每个监控项用自己的话题），或者私信的接收方：用户的邮箱地址，用逗号分隔 |
-| `webex` | 机器人的访问令牌，以及机器人所在空间的 id |
-| `feishu`、`dingtalk` | 群机器人的 Webhook URL，设置了签名时还有签名密钥。Lark 自定义机器人的 Webhook（`open.larksuite.com`）也可以用 `feishu` 发送 |
-| `kook` | 机器人令牌，以及机器人可以发言的文字频道的 id |
-| `telegram` | 机器人令牌和 chat id；开启聊天内操作时，消息带按钮（[在聊天里处理告警](../guide/monitoring.md#chat-actions)） |
-| `email` | SMTP 主机、端口、加密方式（`starttls`、`tls` 或 `none`）、用户名、密码、发件人和收件人 |
-| `mailgun` | API 密钥（或该域名的发信密钥）、发信域名、发件人、收件人（用逗号分隔）和区域（`us` 或 `eu`） |
-| `sendgrid` | API 密钥、已验证的发件人、收件人和区域（`us`，或欧洲区子用户的 `eu`） |
-| `resend` | API 密钥、已验证域名上的发件人，以及至多 50 个收件人 |
-| `brevo` | API 密钥、已验证的发件人和收件人 |
-| `serverchan` | Server酱 Turbo 版的 SendKey（`SCT…`）；不接受 Server酱³ 的 key（`sctp…`） |
-| `pushplus` | PushPlus 推送加的 token |
-| `pushdeer` | PushKey；自建服务器时还有服务器地址（默认 `https://api2.pushdeer.com`） |
-| `pushover` | 用户 key、应用令牌和优先级 |
-| `pushbullet` | 访问令牌；推送发到你的所有设备 |
-| `pushsafer` | 私钥或别名密钥，以及设备：设备 id、设备组 id（`gs…`），或者 `a` 表示你的所有设备（默认） |
-| `bark` | 设备 URL |
-| `ntfy` | 服务器（默认 `https://ntfy.sh`）、主题、需要时的令牌和优先级 |
-| `gotify` | 服务器、应用令牌和优先级 |
-| `gorush` | 一台 [gorush](https://github.com/appleboy/gorush) 服务器、设备令牌（用逗号分隔）、平台（`ios` 或 `android`），以及 iOS 上服务器需要时应用的 Bundle ID |
-| `techulus_push` | 账号或团队的 API 密钥；想发到 feed 以外的频道时再填频道 |
-| `apprise_api` | 一台 [Apprise API](https://github.com/caronc/apprise-api) 服务器，以及服务器上已保存配置的键，或者 Apprise URL；可以用标签从配置的 URL 中挑选，服务器要求登录时还要填用户名和密码 |
-| `home_assistant` | Home Assistant 服务器、长期访问令牌和通知动作，如 `mobile_app_my_phone` |
-| `matrix` | homeserver、房间 id 和访问令牌 |
-| `signal` | 一台 [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) 服务器、发送用的号码和接收方：手机号或群组 id，用逗号分隔 |
-| `threema` | 基本模式的 Threema Gateway ID（`*…`）、它的 API 密钥和接收方的 Threema ID |
-| `line` | LINE Messaging API 的频道访问令牌，以及推送给哪个用户、群组或聊天室的 id |
-| `onebot` | [OneBot v11](https://github.com/botuniverse/onebot-11) 服务器的 HTTP 地址、访问令牌（服务器设置了才填），以及 QQ 用户或群的号码（`message_type` 为 `private` 或 `group`） |
-| `whapi` | [Whapi.Cloud](https://whapi.cloud) 通道的 API 令牌和接收方：不带 `+` 的手机号，或以 `@s.whatsapp.net` 或 `@g.us` 结尾的聊天 id |
-| `waha` | 一台 [WAHA](https://waha.devlike.pro) 服务器、它的 API 密钥、会话（默认 `default`）和聊天 id，如 `15551234567@c.us`；群组的以 `@g.us` 结尾 |
-| `pagerduty` | Events API v2 集成的集成密钥，以及区域（`us` 或 `eu`） |
-| `opsgenie` | API 集成的密钥，以及区域（`us` 或 `eu`） |
-| `splunk_oncall` | REST 端点 URL，末尾是路由键 |
-| `grafana_oncall` | Grafana OnCall 或 Grafana IRM 中 Formatted Webhook 集成的 URL |
-| `goalert` | Generic API 集成密钥的 URL，包含其中的 token |
-| `pagertree` | Webhook 集成的 URL |
-| `signl4` | 团队的 Webhook URL，末尾是团队密钥 |
-| `squadcast` | Incident Webhook 告警源的 Webhook URL |
-| `alerta` | API 的地址，如 `https://alerta.example.com/api`，API 密钥和环境（默认 `Production`） |
-| `keep` | Keep 的 API（默认 `https://api.keephq.dev`，或你自己的 Keep 后端），以及带 `write:alert` 权限的 API 密钥 |
-| `twilio` | 账户 SID、身份验证令牌、发送用的 Twilio 号码和接收号码：发一条短信 |
-| `sevenio` | seven.io 的 API 密钥、接收方（用逗号分隔），想用账号以外的发送方时再填发送方名称或号码 |
-| `46elks` | API 用户名和密码、发送方（3 到 11 个字母和数字的名称，或者号码）和接收号码 |
-| `octopush` | 账号的邮箱地址和 API 密钥、接收方、运营商允许时的发送方名称，以及类型（`sms_premium` 或 `sms_low_cost`） |
-| `smsc` | SMSC 的登录名和密码、接收方、需要时已登记的发送方名称，以及站点（默认 `https://smsc.ru`，或你所在国家的，如 `https://smsc.kz`） |
-| `smseagle` | [SMSEagle](https://www.smseagle.eu) 设备的地址、允许发送短信的 API 访问令牌（API v2）和接收方 |
+第一列是控制台**类型**列表里的名称，第二列是 API 里的 `type`。每种类型的全部字段在 `GET /api/v1/notification-channels` 返回的 `providers` 里。
 
-- **邮件服务**把标题作为主题，把消息连同链接作为纯文本，从发件人发给每个收件人。
-- **短信网关**把标题、消息和链接作为一条短信发送。手机号用国际格式，如 `+15551234567`。
+### 团队聊天 {#team-chat}
+
+| 渠道 | `type` | 要填什么 |
+| --- | --- | --- |
+| 飞书群机器人 | `feishu` | 机器人的 Webhook URL；开启了签名校验时，还有签名密钥。Lark 的机器人也可以用。需要按钮时用[飞书应用](#feishu-app) |
+| 钉钉 | `dingtalk` | 群机器人的 Webhook URL；安全设置选了加签时，还有签名密钥 |
+| 企业微信 | `wecom` | 群机器人的 Webhook URL |
+| Slack | `slack` | 传入 Webhook 的 URL。需要按钮时，改填机器人令牌、频道 ID 和应用级令牌（[步骤](#slack)） |
+| Discord | `discord` | Webhook 的 URL，在频道设置的“整合 › Webhook”里创建 |
+| Microsoft Teams | `teams` | Webhook 的 URL |
+| Google Chat | `google_chat` | Webhook 的 URL，在聊天室的“应用和集成”里创建 |
+| Mattermost | `mattermost` | 传入 Webhook 的 URL。可选：另一个频道，服务器允许时还有用户名 |
+| Rocket.Chat | `rocket_chat` | 传入 Webhook 的 URL |
+| Zulip | `zulip` | 站点、机器人的邮箱和 API 密钥。发到频道时填频道和话题（话题留空时用监控项自己的），发私信时填收件人的邮箱，用逗号分隔 |
+| Webex | `webex` | 机器人的访问令牌、机器人所在空间的 ID |
+| Flock | `flock` | 传入 Webhook 的 URL |
+| Stackfield | `stackfield` | 房间的 Chat Message Webhook 的 URL |
+| Bitrix24 | `bitrix24` | 带 `im` 权限的入站 Webhook 的 URL，例如 `https://example.bitrix24.com/rest/1/abc123/`。聊天填 `chat42` 这样的群聊编号，或用户编号 |
+| Matrix | `matrix` | homeserver、房间 ID 和访问令牌 |
+
+### 即时通讯 {#messengers}
+
+| 渠道 | `type` | 要填什么 |
+| --- | --- | --- |
+| Telegram | `telegram` | 机器人令牌和聊天 ID（[步骤](#telegram)） |
+| Signal | `signal` | 一台 [signal-cli-rest-api](https://github.com/bbernhard/signal-cli-rest-api) 服务器、发送用的号码、接收者的手机号或群组 ID（用逗号分隔） |
+| LINE | `line` | Messaging API 的频道访问令牌，用户、群组或聊天室的 ID |
+| Threema | `threema` | 基本模式的 Gateway ID（`*…`）、API 密钥和接收者的 Threema ID |
+| KOOK | `kook` | 机器人令牌、它可以发言的文字频道的 ID |
+| OneBot（QQ） | `onebot` | [OneBot v11](https://github.com/botuniverse/onebot-11) 服务器的 HTTP 地址、访问令牌（设置了才填）、QQ 号或群号 |
+| Whapi.Cloud（WhatsApp） | `whapi` | API 令牌。接收者填不带 `+` 的手机号，或以 `@s.whatsapp.net`、`@g.us` 结尾的聊天 ID |
+| WAHA（WhatsApp HTTP API） | `waha` | 一台 [WAHA](https://waha.devlike.pro) 服务器、API 密钥、会话（`default`）和聊天 ID，例如 `15551234567@c.us`，群组以 `@g.us` 结尾 |
+
+### 推送通知 {#push-notifications}
+
+| 渠道 | `type` | 要填什么 |
+| --- | --- | --- |
+| Bark | `bark` | 应用里显示的设备 URL |
+| Server酱 | `serverchan` | Turbo 版的 SendKey（`SCT…`），不接受 `sctp` 开头的 |
+| PushPlus 推送加 | `pushplus` | 令牌 |
+| PushDeer | `pushdeer` | PushKey；自建服务器时还有服务器地址 |
+| Pushover | `pushover` | 用户密钥、应用令牌和优先级 |
+| ntfy | `ntfy` | 服务器（`https://ntfy.sh`）、主题、需要时的令牌和优先级 |
+| Gotify | `gotify` | 服务器、应用令牌和优先级 |
+| Pushbullet | `pushbullet` | 访问令牌，发到你的所有设备 |
+| Pushsafer | `pushsafer` | 私钥或别名密钥。设备填设备 ID、设备组 ID（`gs…`）或 `a`（全部设备） |
+| gorush | `gorush` | 一台 [gorush](https://github.com/appleboy/gorush) 服务器、设备令牌（用逗号分隔）、平台，iOS 还要 Bundle ID |
+| Techulus Push | `techulus_push` | API 密钥；不发到 feed 时，填写频道 |
+| Apprise API | `apprise_api` | 一台 [Apprise API](https://github.com/caronc/apprise-api) 服务器。填写服务器上已保存配置的键，或 Apprise URL。可选：标签、用户名和密码 |
+| Home Assistant | `home_assistant` | 服务器、长期访问令牌和通知动作，例如 `mobile_app_my_phone` |
+
+### 邮件 {#email}
+
+| 渠道 | `type` | 要填什么 |
+| --- | --- | --- |
+| 电子邮件（SMTP） | `email` | 服务器、端口、加密方式（`starttls`、`tls` 或 `none`）、用户名、密码、发件人和收件人 |
+| Mailgun | `mailgun` | API 密钥或域名的发信密钥、域名、发件人、收件人和区域 |
+| SendGrid | `sendgrid` | API 密钥、已验证的发件人、收件人和区域 |
+| Resend | `resend` | API 密钥、已验证域名上的发件人、收件人（最多 50 个） |
+| Brevo | `brevo` | API 密钥、已验证的发件人和收件人 |
+
+标题作为邮件主题，正文是纯文本。多个收件人用逗号分隔。区域是 `us` 或 `eu`。
+
+### 短信 {#sms}
+
+| 渠道 | `type` | 要填什么 |
+| --- | --- | --- |
+| Twilio 短信 | `twilio` | 账户 SID、身份验证令牌、你的 Twilio 号码和接收号码 |
+| seven.io 短信 | `sevenio` | API 密钥、接收号码，可选发送方 |
+| 46elks 短信 | `46elks` | API 用户名和密码、发送方（3 到 11 个字母和数字，或号码）和一个接收号码 |
+| Octopush 短信 | `octopush` | 账号的邮箱和 API 密钥、接收号码、运营商允许时的发送方和类型（`sms_premium` 或 `sms_low_cost`） |
+| SMSC | `smsc` | 登录名和密码、接收号码、可选的已登记发送方和站点（`https://smsc.ru`） |
+| SMSEagle | `smseagle` | 设备地址、可以发短信的 API v2 访问令牌和接收号码 |
+
+号码用国际格式，例如 `+8613800000000`。
+
+### 事件管理 {#incident-management}
+
+| 渠道 | `type` | 要填什么 |
+| --- | --- | --- |
+| PagerDuty | `pagerduty` | Events API v2 集成的集成密钥和区域 |
+| Opsgenie | `opsgenie` | API 集成的密钥和区域 |
+| Splunk On-Call（VictorOps） | `splunk_oncall` | REST 端点 URL，末尾是路由键 |
+| Grafana OnCall | `grafana_oncall` | Formatted Webhook 集成的 URL |
+| GoAlert | `goalert` | Generic API 集成密钥的 URL |
+| PagerTree | `pagertree` | Webhook 集成的 URL |
+| SIGNL4 | `signl4` | 团队的 Webhook URL，末尾是团队密钥 |
+| Squadcast | `squadcast` | Incident Webhook 告警源的 Webhook URL |
+| Alerta | `alerta` | API 的地址，例如 `https://alerta.example.com/api`，API 密钥和环境（`Production`） |
+| Keep | `keep` | Keep 的 API 地址和带 `write:alert` 权限的 API 密钥 |
+
+触发和恢复怎样对应到这些工具，见[事件管理工具](#incident-tools)。
+
+### Webhook {#webhook}
+
+| 渠道 | `type` | 要填什么 |
+| --- | --- | --- |
+| Webhook（签名 JSON） | `webhook` | URL 和签名密钥。格式见 [Webhook](webhooks.md#notifications) |
+
+## 每个渠道都有的设置 {#common}
+
+| 字段 | API | 作用 |
+| --- | --- | --- |
+| **适用级别** | `severities` | 接收哪些级别的告警：严重、警告、提示。都不选表示全部 |
+| **适用时段** | `hours` | 什么时间接收：星期、开始和结束时间，最多 20 条，时区在**系统设置 › 常规**里设置。不添加表示全天 |
+| **新监控项默认使用** | `default` | 新监控项自动使用它。监控项没有选择渠道时，告警发到默认渠道。不属于任何监控项的告警也是 |
+| **添加到所有监控项** | `apply_to_all` | 加到已有的监控项上 |
+| **消息模板** | `title_template`、`body_template` | [自定义内容](#message-templates) |
+
+- 适用时段开始时，仍在触发的告警会补发一次，除非已有人认领或静默。
+- 恢复消息发给收到过这个告警的每个渠道，不受时段限制。
+- 如果修改会使严重告警在某个时段没有人接收，则无法保存，提示里会写明是哪个时段。
+- 密钥保存后不再显示。修改主机、端口或区域时，要重新填写密钥。
+
+**发送。** 失败的消息一分钟后重试，间隔逐次翻倍，最长一小时，一天后放弃。每个渠道每分钟最多发送：
+
+| 钉钉、企业微信、Telegram | Discord | Slack | 飞书 | 其他 |
+| --- | --- | --- | --- | --- |
+| 20 条 | 30 条 | 60 条 | 100 条 | 90 条 |
+
+## Slack {#slack}
+
+只收消息：
+
+1. 在 [Slack 应用](https://api.slack.com/apps)里开启 **Incoming Webhooks**，为频道添加一个。
+2. 把它的 URL（`https://hooks.slack.com/services/…`）填到 **Webhook URL**。
+
+要带**认领**和**静默**按钮，不需要 Webhook：
+
+1. [新建一个 Slack 应用](https://api.slack.com/apps)，只给 Beacon 使用。
+2. **Socket Mode**：开启，并创建带 `connections:write` 的应用级令牌（`xapp-…`）。
+3. **Interactivity & Shortcuts**：开启。
+4. **OAuth & Permissions**：添加机器人权限 `chat:write`，安装应用，复制机器人令牌（`xoxb-…`）。
+5. 在 Slack 里把应用加入频道（`/invite @应用名`），在频道详情里复制频道 ID（`C…`）。
+6. 在 Beacon 里把**聊天内操作**设为**已开启**，填写两个令牌和频道 ID。
+7. 在**监控 › 通知规则**里添加接收人，填写 **Slack 成员 ID**：在对方的个人资料里点 **⋮** › **复制成员 ID**（`U…`）。
+
+## Telegram {#telegram}
+
+1. 向 [@BotFather](https://t.me/BotFather) 发送 `/newbot`，保存令牌。这个机器人只给 Beacon 使用。
+2. 把机器人加入群；用频道时，把它设为可以发消息的管理员。
+3. 取得聊天 ID：群的以 `-` 开头，超级群和频道的以 `-100` 开头。公开的可以直接写 `@name`。
+4. 要带按钮，把**聊天内操作**设为**已开启**，再到**监控 › 通知规则**里添加接收人，填写 **Telegram 用户 ID**。每个人可以向 @userinfobot 查询自己的 ID。
+
+**发送测试**提示机器人已设置 Webhook 时，用 `deleteWebhook` 删除它，或另建一个机器人。
+
+## 飞书应用 {#feishu-app}
+
+告警以带按钮的卡片发到群里，恢复后更新同一张卡片。
+
+1. 在[飞书开放平台](https://open.feishu.cn/app)创建**企业自建应用**，只给 Beacon 使用，并添加**机器人**能力。Lark 在[它的开放平台](https://open.larksuite.com/app)创建。
+2. 开通下面的权限，发布一个版本，等管理员审批：
+
+   | 权限 | 用途 |
+   | --- | --- |
+   | `im:message:send_as_bot` | 发送卡片 |
+   | `im:message` 或 `im:message:update` | 更新卡片 |
+   | `im:message.urgent` | 飞书加急 |
+   | `im:chat:readonly` | 查询群和群成员 |
+
+3. 把应用加入告警群。在开放平台的 API 调试台里用这个应用查询：群的 `chat_id`（`oc_…`）用 [`GET /im/v1/chats`](https://open.feishu.cn/document/server-docs/group/chat/list)，每个人的 open ID（`ou_…`）用 [`GET /im/v1/chats/{chat_id}/members`](https://open.feishu.cn/document/server-docs/group/chat-member/get)。
+4. 在 Beacon 的**监控 › 通知规则**里添加接收人，填写**飞书 open ID**。
+5. 在**监控 › 通知渠道**里添加**飞书应用**，填写**飞书版本**、**告警群 ID**、**应用 ID** 和**应用密钥**。
+6. 回到开放平台，在**事件与回调 › 回调配置**里选择**使用长连接接收回调**。Beacon 连上之后，飞书才允许保存。
+7. 添加回调**卡片回传交互**（`card.action.trigger`），再发布一次。
+
+**额度。** 飞书免费版每月有 10,000 次 API 调用，由组织内所有自建应用共用。发一张卡片、更新一次、加急一次各算一次，点按钮后的更新不算。额度不同时，修改 `feishu.monthly_budget`（[系统设置](config.md#feishu)）。用到 70% 后只有严重告警通过应用发送，90% 后只在恢复时更新卡片，100% 后本月不再通过应用发送。同时添加飞书群机器人，其余的消息由它发送。
+
+改用 HTTP 接收按钮回调，见[系统设置](config.md#feishu)里的 `feishu.callback`。
+
+## 谁能点按钮 {#chat-actions}
+
+- 只有**监控 › 通知规则**里的接收人，按他们在这个聊天工具里的 ID 识别。其他人点击时会收到提示。
+- **认领**后不再升级通知。**静默**可选 1、4 或 24 小时。两者都以点击者的身份执行并记录。
+- 告警恢复后，按钮不起作用。上一次故障的消息上的按钮也是。
+- Beacon 不需要公网地址。收不到点击时，渠道的窗口里会显示原因。
+
+## 通知规则的渠道 {#rule-channels}
+
+类型列表里的**通知规则**一组有四种渠道，每种只能添加一个。它们接收所有监控项的告警，[告警升级](config.md#escalation-and-acknowledgements)也用它们。
+
+| 渠道 | 要填什么 | 用途 |
+| --- | --- | --- |
+| 飞书应用 | [步骤](#feishu-app) | 带按钮的卡片和飞书加急 |
+| 飞书群机器人 | Webhook URL 和签名密钥。设置了关键词时，用 `Beacon`，或与 `feishu.webhook_keyword` 相同 | 发送应用不发的消息 |
+| Pushover | 用户密钥和应用令牌。**重复间隔**至少 30 秒，**最长重复** 3 小时 | 手机通知，有人认领后停止 |
+| Bark | 设备 URL | 手机通知，静音时也响铃 |
 
 ## 事件管理工具 {#incident-tools}
 
@@ -118,7 +250,7 @@ sourceHash: sha256-f24611d2
 {url}
 ```
 
-- **不支持的写法**：`range`、引用其他模板，以及 `printf`、`call` 等其他函数。
+- **不支持的写法**：`range`、引用其他模板、`printf`、`call` 等其他函数。
 - **长度**：标题只能有一行，模板最多 300 个字符，生成的标题最多 250 个字符；正文模板和生成的正文都最多 4000 个字符。
 - **链接**：在正文里需要链接的位置写 `{url}`；使用自定义正文后，Beacon 不会再给纯文本消息加链接。正文以外的链接不受影响，例如 Slack 的按钮、PagerDuty 的 `client_url` 和签名 Webhook 的 `alert.url`。
 - **模板出错**：渠道使用默认内容发送，并在日志里记录这次失败。

@@ -13,9 +13,9 @@ get() { curl -sS --retry 5 --retry-all-errors --retry-delay 3 "$@"; }
 page() { get -f "$s$1"; }
 has() { page "$1" | grep -F -- "$2" >/dev/null || { echo "$1 lacks: $2" >&2; exit 1; }; }
 
-has / 'Self-hosted monitoring, bastion and vault'
-has / 'beacon/deploy/try'
-has / 'Authorise an agent'
+has / 'Open-source, self-hosted monitoring, bastion and vault'
+has / 'docker compose up -d'
+has / '/media/social-en.png'
 has / 'hreflang="zh-CN"'
 has / 'id="openlinkos-lang"'
 # The Chinese title lives on the page; this file stays in English (TestNoChinese).
@@ -23,16 +23,17 @@ title=$(sed -n 's/^title: //p' "$(dirname "$0")/zh/index.md" | head -n 1)
 test -n "$title"
 has /zh/ "$title"
 has /zh/ 'lang="zh-CN"'
-has /guide/on-call 'Self-healing'
-has /guide/using-beacon 'Using Beacon'
-has /self-hosting/install 'On a server'
-has /guide/quickstart 'Try it on your laptop'
+has /zh/ '/media/social-zh.png'
+get -f -o /dev/null "$s/media/social-en.png"
+get -f -o /dev/null "$s/media/social-zh.png"
+has /guide/install 'compose.yaml'
+has /guide/machines 'Add a machine'
+has /compose.yaml 'image: ghcr.io/openlinkos/beacon'
 has /reference/api 'auth.scope'
 has /reference/mcp 'probe_now'
 has /changelog 'Changelog'
 has /zh/changelog 'lang="zh-CN"'
 has /zh/guide/people 'lang="zh-CN"'
-has /zh/about/architecture 'lang="zh-CN"'
 
 # The pages the site structure moved answer on their old addresses with a 301 to their new homes (_redirects).
 while read -r old new _; do

@@ -1,0 +1,256 @@
+# Vault
+
+The steps are in the guide: [Vault items](../guide/vault.md), [Sharing](../guide/sharing.md), [Import](../guide/import.md) and [Browser extension](../guide/extension.md).
+
+## Item types {#items}
+
+| Type | Fields (secrets in bold) |
+| --- | --- |
+| Login | username, **password**, **TOTP** (a base32 secret or an `otpauth://` address), websites with their [match](#matching), [passkeys](#passkeys) |
+| Card | cardholder, brand, **number**, expiry month and year, **security code** |
+| Identity | form of address, names, address, company, email, phone, username, **social security number**, **passport number**, **licence number** |
+| Secure note | the note |
+| SSH key | **private key**, public key, fingerprint. Beacon can generate an Ed25519 pair |
+| API credential | HTTPS endpoint, method, header name, **secret** |
+
+Every item also has a name, notes, attachments and custom fields: text, **hidden**, checkbox, and on a login also linked. A linked field is named after the page field's `id`, `name`, label or placeholder, and fills it with the username or password. With `id=`, `name=`, `label=` or `placeholder=` before the name, only that one is compared.
+
+TOTP: SHA-1, SHA-256 or SHA-512, 6 to 10 digits, any period.
+
+## Collection permissions {#permissions}
+
+Each permission includes the ones above it. Someone who sees an item through several collections has the strongest of their permissions.
+
+| Permission | In the API | May |
+| --- | --- | --- |
+| **View without secrets** | `view_without_secrets` | See the items without their secrets, and send an API credential's request |
+| **View** | `view` | Reveal and copy secrets, see TOTP codes, download attachments, sign in with passkeys |
+| **Edit** | `edit` | Add, change, trash and restore items, assign them to collections, add attachments and passkeys |
+| **Manage** | `manage` | Delete items for good, change the collection's name and members, delete the collection, give agents access |
+
+| Who | May |
+| --- | --- |
+| Anyone | Use their own vault, which nobody else sees |
+| Owner | Manage all collections and export them together, change **Vault › Settings** |
+| Vault admin (**Vault › Settings**, `credentials.admins`) | Manage all collections and export them together |
+
+- A shared item never becomes a personal one again. **Clone** makes a personal copy, without attachments and passkeys.
+- `Ops/Databases` is shown under `Ops`. It has its own members: a permission in `Ops` gives nothing in it.
+- Folders, favourites and the archive are each person's own, also for shared items.
+- A collection that holds an item found nowhere else cannot be deleted.
+
+## Agents {#agents}
+
+| Access | In the API | The agent may |
+| --- | --- | --- |
+| **Use without seeing** | `use` | Send an API credential's request. Beacon adds the secret and takes it out of the answer |
+| **Read the secrets** | `read` | Also read the item, giving a reason that is recorded |
+
+Someone with **Manage** gives access to an item or a whole collection, for 1 to 365 days. It works while the agent has the scope `secrets:use` and its owner may see the item, and for `read` its secrets. Agents never get attachments or passkeys.
+
+An endpoint is never at a loopback, private or link-local address. With **Allowed API hosts** (`credentials.allowed_hosts`) set, it must be on one of them.
+
+## Limits {#limits}
+
+| What | Limit |
+| --- | --- |
+| Previous passwords kept | 5 an item |
+| Trash | 30 days, then deleted for good |
+| Attachment | 100 MiB, or `credentials.attachment_max_mib` up to 4096 |
+| Attachments of an item | 100 |
+| Attachments of a vault | No limit, or `credentials.attachment_vault_max_mib` |
+| Passkeys of a login | 20 |
+| Folders | 500, nested 10 levels deep |
+| Send | 31 days, 200 at a time; a file up to 100 MiB, or `credentials.send_file_max_mib` up to 4096 |
+| Import | 16 MiB, or 12 MiB as a zip |
+| Generated password | 5 to 128 characters |
+| Generated passphrase | 3 to 20 words |
+| Generator history | The last 20 values, in the browser tab only |
+| Showing or copying secrets | 60 in ten minutes for each person or agent |
+| Using an API credential | 120 a minute for each person or agent |
+| Opening Sends | 60 a minute for each address; 10 wrong passwords in ten minutes for each Send |
+
+## When the password is asked {#password}
+
+| When | Asked |
+| --- | --- |
+| Export, take over a vault | Every time |
+| Show or copy a secret of an item with **Ask for my password each time**, turn that off | Every time |
+| Give an agent access, make or use a passkey, name an emergency contact, ask for or approve emergency access | Unless you signed in or entered it within 15 minutes |
+| Copy or fill a password or code with the extension | Unless you signed in or entered it within 15 minutes |
+
+After five wrong passwords, Beacon takes none for 15 minutes.
+
+## How addresses match {#matching}
+
+The extension offers a login when one of its websites matches the page.
+
+| Match | In the API | The page matches when |
+| --- | --- | --- |
+| **Base domain** (default) | `domain` | it has the same base domain: `https://example.com` matches `https://login.example.com/sign-in` |
+| **Host** | `host` | it has the same host name and port |
+| **Starts with** | `starts_with` | its address starts with the login's |
+| **Exactly** | `exact` | its address is the login's |
+| **Regular expression** | `regex` | its address matches the login's, whatever the case (RE2) |
+| **Never match** | `never` | never |
+
+The base domain follows the [Public Suffix List](https://publicsuffix.org): `example.co.uk` is one site, `alice.github.io` and `bob.github.io` are two. An IP address and a name such as `localhost` are their own base domain.
+
+**Personal settings › Domain rules** holds the domains that count as one site, such as `google.com` and `youtube.com`. Each person can exclude the built-in groups and add up to 100 of their own, of 2 to 50 domains.
+
+## Browser extension {#extension}
+
+| Keys | Does |
+| --- | --- |
+| Ctrl+Shift+Y, ⌘⇧Y on a Mac | Opens the list |
+| Ctrl+Shift+L, ⌘⇧L on a Mac | Fills when the page has exactly one login, otherwise opens the list |
+
+| Setting, off at first | Does |
+| --- | --- |
+| **Show the Beacon icon in login fields** | Fills from the field itself |
+| **Fill when a page loads** | Fills without a click when the page is `https`, exactly one login is saved for its very host, the login does not ask for the password each time, and you entered your password within 15 minutes. A compromised website could read what is filled |
+| **Offer to save new logins and update changed passwords** | Asks after you sign in to a website |
+| **Offer Beacon when a site asks for a passkey** | Makes and uses [passkeys](#passkeys) |
+
+| The extension | |
+| --- | --- |
+| Reads | The names, usernames and addresses of your logins; a password or code when you copy or fill it. Not notes, other items or archived ones |
+| Writes | When you press the button: a login in your own vault, a new password, a TOTP secret from a QR code, a passkey |
+| Sends to Beacon | The address of the page you use it on. With filling on load, every `https` page with a password field. With passkeys, every site that asks for one |
+| Stays connected | 30 days after its last use. Ends when you disconnect it in **Personal settings › My account**, change your password, sign out everywhere or are disabled |
+| Records | Each copy, fill and change, in the item's activity and the audit log |
+
+**Scan the page for a QR code** in the extension's list reads a two-step secret from the page and keeps it in a login.
+
+## Passkeys {#passkeys}
+
+Turn on **Offer Beacon when a site asks for a passkey** in the extension. When a site makes a passkey, choose **Save to Beacon** in the window that opens. When it asks for one, choose the passkey and press **Sign in**.
+
+| | |
+| --- | --- |
+| Works | In every browser connected to your Beacon |
+| Pages | `https`, or `http` on `localhost`. The relying party is the page's host or a registrable domain above it |
+| Key | ES256, made by Beacon. The private key leaves Beacon only in a password-protected export |
+| Attestation | `none`, AAGUID `6d094b3d-4673-465d-8f5a-7ca3d2f4a387` |
+| Use | **View** and above. Making and deleting needs **Edit** |
+| Delete | In the open item. Remove it at the site too |
+
+## Emergency access {#emergency-access}
+
+Under **Personal settings › Emergency access**, press **Add emergency contact** and choose a person, what they may do and a wait of 1 to 90 days. The person accepts on the same page. When they ask for access, you are told at once and can approve or reject it. Access is granted when the wait runs out without an answer.
+
+| Access | The contact may |
+| --- | --- |
+| **Can view** (`view`) | Read all your personal items |
+| **Can take over** (`takeover`) | Also move all of them into their own vault or a collection. They are then no longer yours |
+
+At most 20 contacts. Collections are never part of it. You can withdraw access at any time, but not a takeover that is done.
+
+## Reports {#reports}
+
+**Vault › Reports** checks the items whose secrets you may see.
+
+| Report | Finds | Needs |
+| --- | --- | --- |
+| Weak passwords | Passwords that are easily guessed | |
+| Reused passwords | One password in several items | |
+| Unsecured websites | Addresses with `http://` | |
+| Old passwords | Not changed for a year, or the days you choose | |
+| Exposed passwords | Passwords in known breaches. The first five digits of each SHA-1 go to Have I Been Pwned | `credentials.exposed_password_check` |
+| Inactive two-step login | Sites that offer two-step sign-in, without a TOTP secret in Beacon | `credentials.two_factor_directory_check` |
+| Data breach | Breaches an email address or username was in, and your logins there | `secrets.hibp_api_key` |
+
+An owner sets what is needed under **Vault › Settings**.
+
+## Import formats {#import-formats}
+
+Usernames, passwords, addresses and notes come in from every format. A zip is taken as it is.
+
+| From | File | Format | Also comes in |
+| --- | --- | --- | --- |
+| Bitwarden | JSON, plain or password-protected, or the zip with attachments | `bitwarden_json` | All item types, folders, favourites, TOTP, passkeys (ES256), attachments |
+| Bitwarden | CSV | `bitwarden_csv` | Folders, favourites, TOTP, custom fields |
+| Chrome, Edge, Brave, Opera, Vivaldi, Arc | CSV | `chrome_csv` | |
+| Firefox | CSV | `firefox_csv` | |
+| Apple Passwords, Safari | CSV | `apple_csv` | TOTP |
+| 1Password 8 | 1PUX | `1password_1pux` | Cards, identities, SSH keys, TOTP, password history, other fields, the first tag as the folder, favourites. Into a collection, each vault becomes a collection under it. Documents stay out |
+| 1Password 7 | 1PIF | `1password_1pif` | As 1PUX |
+| 1Password | CSV | `1password_csv` | TOTP, the first tag as the folder, favourites |
+| KeePass 2 | XML | `keepass_xml` | Groups as folders, TOTP, other fields |
+| KeePass 1.x | XML | `keepass1_xml` | Groups as folders, the expiry as a field |
+| KeePassXC, KeePassX | CSV | `keepassxc_csv` | Groups as folders, TOTP |
+| LastPass | CSV | `lastpass_csv` | Cards, addresses, folders, favourites, TOTP |
+| Dashlane | CSV, the zip or one file | `dashlane_csv` | Cards, bank accounts, identities, TOTP, the category as the folder |
+| Proton Pass | JSON, plain, or the zip | `protonpass_json` | Cards, identities, SSH keys, other fields, each vault as a folder, pinned items as favourites. Aliases stay out |
+| Proton Pass | CSV | `protonpass_csv` | Cards, identities, each vault as a folder. Aliases stay out |
+| NordPass | CSV | `nordpass_csv` | Cards, identities, folders, custom fields |
+| Keeper | CSV, no header | `keeper_csv` | Folders, TOTP, custom fields |
+| Enpass | JSON | `enpass_json` | Cards, nested folders, favourites, TOTP, other fields |
+| RoboForm | CSV | `roboform_csv` | Folders, TOTP, other fields |
+| Zoho Vault | CSV | `zohovault_csv` | Folders, favourites, TOTP, other fields |
+| Passbolt | CSV (LastPass) | `passbolt_csv` | As LastPass |
+| SafeInCloud | XML | `safeincloud_xml` | Cards, TOTP, other fields, the first label as the folder, starred cards as favourites |
+| Sticky Password | XML | `stickypassword_xml` | Groups as folders |
+| Password Depot 17 | XML, plain | `passworddepot_xml` | Cards, identities, other kinds as logins or notes, groups as folders, favourites |
+| Password Safe | XML | `pwsafe_xml` | Groups as folders |
+| mSecure | CSV, no header | `msecure_csv` | Cards, other kinds as notes, folders |
+| Avira Password Manager | CSV | `avira_csv` | The secondary username |
+| True Key | CSV | `truekey_csv` | Cards, other kinds as notes, favourites |
+| Myki | CSV, any one of its files | `myki_csv` | Cards, identities, TOTP |
+| Buttercup | CSV | `buttercup_csv` | Groups as folders, TOTP, other fields |
+| Padlock | CSV | `padlock_csv` | The first tag as the folder, other columns as fields |
+| Codebook | CSV | `codebook_csv` | Categories as folders, favourites, TOTP, other fields |
+| LogMeOnce | CSV | `logmeonce_csv` | Groups as folders |
+| Delinea Secret Server | CSV | `delinea_csv` | Folders, other fields. Secrets without an address become notes |
+| Netwrix Password Secure | CSV with semicolons | `netwrix_csv` | The organisational unit as the folder, TOTP, other columns as fields |
+| Psono | JSON, plain | `psono_json` | Bookmarks, TOTP, environment variables and GPG keys as notes, nested folders |
+| Password Boss | JSON, plain | `passwordboss_json` | Cards, folders, TOTP, custom fields |
+| Passman | JSON | `passman_json` | The first tag as the folder, TOTP, custom fields. Files stay out |
+| Kaspersky Password Manager | TXT | `kaspersky_txt` | |
+
+- What is in the other program's trash stays out.
+- A field without a place in Beacon becomes a custom field, hidden when its name says that it is a secret.
+- A login without a username, password, address and TOTP becomes a secure note.
+- A TOTP that Beacon cannot read becomes a hidden field called `TOTP`.
+
+## Export formats {#export}
+
+| Format | Holds | Encrypted |
+| --- | --- | --- |
+| Password-protected JSON | Every item type, with passkeys | Yes |
+| Plain JSON | Every item type, without passkeys | No |
+| CSV | Logins and secure notes | No |
+
+The CSV's columns are `folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp`. For a collection, `collections` takes the place of `folder,favorite`. Attachments are in none of them.
+
+### Password-protected file {#protected-file}
+
+It is Bitwarden's format:
+
+```json
+{
+  "encrypted": true,
+  "passwordProtected": true,
+  "salt": "<16 random bytes, base64>",
+  "kdfType": 0,
+  "kdfIterations": 600000,
+  "encKeyValidation_DO_NOT_EDIT": "2.<iv>|<ciphertext>|<mac>",
+  "data": "2.<iv>|<ciphertext>|<mac>"
+}
+```
+
+| Part | How |
+| --- | --- |
+| Keys | PBKDF2-SHA256 of the password with the salt (the bytes of its base64 text), then HKDF-Expand-SHA256: 32 bytes to encrypt (info `enc`), 32 bytes for the MAC (info `mac`) |
+| Encrypted strings | AES-256-CBC with PKCS#7 padding, HMAC-SHA256 over the IV and the ciphertext, all base64 |
+| `data` | The plain JSON export |
+| API credentials | A login with the endpoint as the address and the secret as the password, and a `beacon` object that Beacon reads back |
+
+## Make a Send with the API {#send-api}
+
+1. Make a random 32-byte key and a 12-byte IV. Encrypt the JSON `{"text": "…"}` with AES-256-GCM.
+2. `POST /api/v1/vault/sends` with `ciphertext` and `iv` (base64url without padding) and the settings. The link is `/send/{id}#{key}`, with the key as base64url.
+
+For a file, encrypt `{"file": {"name": "…", "type": "…", "size": …}}` instead, and the file under the same key with an IV of its own. Send `"type": "file"` and `file_size`, then `PUT /api/v1/vault/sends/{id}/file` with the file's IV and its ciphertext.
+
+All routes are in the [REST API](api.md#vault), the agents' tools in [MCP](mcp.md#vault), and `beacon vault` in the [command line](cli.md).

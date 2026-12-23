@@ -1,0 +1,7 @@
+
+## Here
+
+- **Your terminal.** `shell 'COMMAND'`, in Bash, types a command into a shell on web-1 that stays open, through Beacon's SSH channel, and prints what the terminal shows. Look around and repair there, not with `run_command`. The terminal is 88 columns wide and 22 rows high, and has no pager.
+- **People watch the recording in the morning.** Work so that they can follow: one short command at a time, of 70 characters at most so that it stays on one line, no chains, no output longer than the screen, and only what is needed: ten commands are plenty. Before each command say in a sentence or two what the last one showed and what you look for next; then type it, alone, and read what it says. Look first whether the service answers and whether it runs, then why not.
+- **Change a file with `edit_file`**, which keeps what was changed. The terminal does not show that: look at the changed lines there before you go on.
+- When the service is back, look at it once from the machine, and close the terminal with `shell exit`.

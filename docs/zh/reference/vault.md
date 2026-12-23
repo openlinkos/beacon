@@ -1,0 +1,260 @@
+---
+sourceHash: sha256-00000000
+---
+
+# 密码库
+
+操作步骤见指南：[密码库条目](../guide/vault.md)、[共享](../guide/sharing.md)、[导入](../guide/import.md)和[浏览器扩展](../guide/extension.md)。
+
+## 条目类型 {#items}
+
+| 类型 | 字段（密钥加粗） |
+| --- | --- |
+| 登录信息 | 用户名、**密码**、**TOTP**（base32 密钥或 `otpauth://` 地址）、网站及其[匹配方式](#matching)、[通行密钥](#passkeys) |
+| 支付卡 | 持卡人、卡组织、**卡号**、到期月份和年份、**安全码** |
+| 身份 | 称谓、姓名、地址、公司、邮箱、电话、用户名、**社会保障号**、**护照号码**、**驾照号码** |
+| 安全笔记 | 笔记内容 |
+| SSH 密钥 | **私钥**、公钥、指纹。Beacon 可以生成 Ed25519 密钥对 |
+| API 凭据 | HTTPS 端点、请求方法、请求头、**密钥** |
+
+每个条目还有名称、备注、附件和自定义字段：文本、**隐藏**、复选框，登录信息还可以有关联字段。关联字段以网页字段的 `id`、`name`、标签或占位文字命名，填入用户名或密码。名称前加上 `id=`、`name=`、`label=` 或 `placeholder=`，就只比较这一项。
+
+TOTP 支持 SHA-1、SHA-256 和 SHA-512，6 到 10 位数字，周期不限。
+
+## 集合的权限 {#permissions}
+
+每种权限都包含上面的权限。同一条目在多个集合里时，按其中最高的权限。
+
+| 权限 | API 中的值 | 可以 |
+| --- | --- | --- |
+| **查看（不含密钥）** | `view_without_secrets` | 看到条目，看不到密钥，可以发送 API 凭据的请求 |
+| **查看** | `view` | 查看和复制密钥，查看 TOTP 验证码，下载附件，用通行密钥登录 |
+| **编辑** | `edit` | 添加、修改、移入回收站和恢复条目，把条目分配到集合，添加附件和通行密钥 |
+| **管理** | `manage` | 永久删除条目，修改集合的名称和成员，删除集合，给 Agent 授权 |
+
+| 谁 | 可以 |
+| --- | --- |
+| 所有人 | 使用个人密码库，其他人看不到 |
+| 所有者 | 管理全部集合，一次导出全部集合，修改**密码库 › 设置** |
+| 密码库管理员（**密码库 › 设置**，`credentials.admins`） | 管理全部集合，一次导出全部集合 |
+
+- 共享的条目不能变回个人条目。用**克隆**可以复制一份到个人密码库，附件和通行密钥不会复制。
+- `Ops/Databases` 显示在 `Ops` 下面，但成员是单独的：`Ops` 的权限对它无效。
+- 文件夹、收藏和归档只对自己生效，共享的条目也一样。
+- 集合里有只在这个集合中的条目时，不能删除集合。
+
+## Agent {#agents}
+
+| 授权 | API 中的值 | Agent 可以 |
+| --- | --- | --- |
+| **使用但看不到** | `use` | 发送 API 凭据的请求。Beacon 加上密钥，并从返回结果中去掉它 |
+| **读取密钥** | `read` | 还能读取条目，要说明理由，理由会记录 |
+
+有**管理**权限的人可以授权一个条目或整个集合，期限 1 到 365 天。授权有效的条件：Agent 有作用域 `secrets:use`，它的所有者能看到这个条目；`read` 还要求所有者能看到密钥。Agent 不能使用附件和通行密钥。
+
+端点不能是回环、私有或链路本地地址。设置了**允许的 API 主机**（`credentials.allowed_hosts`）时，端点必须在其中。
+
+## 限制 {#limits}
+
+| 项目 | 限制 |
+| --- | --- |
+| 保留的旧密码 | 每个条目 5 个 |
+| 回收站 | 30 天，之后永久删除 |
+| 单个附件 | 100 MiB，用 `credentials.attachment_max_mib` 最多改为 4096 |
+| 一个条目的附件 | 100 个 |
+| 一个密码库的附件总量 | 不限，用 `credentials.attachment_vault_max_mib` 限制 |
+| 一个登录信息的通行密钥 | 20 个 |
+| 文件夹 | 500 个，最多嵌套 10 层 |
+| Send | 最长 31 天，同时最多 200 个；文件 100 MiB，用 `credentials.send_file_max_mib` 最多改为 4096 |
+| 导入文件 | 16 MiB，zip 为 12 MiB |
+| 生成的密码 | 5 到 128 个字符 |
+| 生成的密码短语 | 3 到 20 个单词 |
+| 生成历史 | 最近 20 个，只在当前浏览器标签页里 |
+| 查看或复制密钥 | 每个成员或 Agent 十分钟 60 次 |
+| 使用 API 凭据 | 每个成员或 Agent 每分钟 120 次 |
+| 打开 Send | 每个来源地址每分钟 60 次；每个 Send 十分钟内最多输错 10 次密码 |
+
+## 什么时候要输入密码 {#password}
+
+| 操作 | 要求 |
+| --- | --- |
+| 导出、接管密码库 | 每次 |
+| 查看或复制勾选了**每次都要求输入密码**的条目，取消这个选项 | 每次 |
+| 给 Agent 授权，创建或使用通行密钥，指定紧急联系人，申请或批准紧急访问 | 15 分钟内没有登录过或输入过时 |
+| 用扩展复制或填写密码和验证码 | 15 分钟内没有登录过或输入过时 |
+
+输错五次后，15 分钟内不能再试。
+
+## 地址怎样匹配 {#matching}
+
+登录信息里有一个网站与当前页面匹配，扩展就会列出它。
+
+| 匹配方式 | API 中的值 | 匹配条件 |
+| --- | --- | --- |
+| **基础域名**（默认） | `domain` | 基础域名相同：`https://example.com` 匹配 `https://login.example.com/sign-in` |
+| **主机** | `host` | 主机名和端口相同 |
+| **开头相同** | `starts_with` | 页面地址以它开头 |
+| **完全相同** | `exact` | 页面地址与它相同 |
+| **正则表达式** | `regex` | 页面地址匹配这个表达式，不分大小写（RE2） |
+| **从不匹配** | `never` | 不匹配 |
+
+基础域名按[公共后缀列表](https://publicsuffix.org)计算：`example.co.uk` 是一个网站，`alice.github.io` 和 `bob.github.io` 是两个。IP 地址和 `localhost` 这样的名称，本身就是基础域名。
+
+**个人设置 › 域名规则**里是算作同一个网站的域名，例如 `google.com` 和 `youtube.com`。每个人可以排除内置的分组，也可以添加最多 100 组，每组 2 到 50 个域名。
+
+## 浏览器扩展 {#extension}
+
+| 快捷键 | 作用 |
+| --- | --- |
+| Ctrl+Shift+Y，Mac 上是 ⌘⇧Y | 打开列表 |
+| Ctrl+Shift+L，Mac 上是 ⌘⇧L | 页面只有一个登录信息时直接填写，否则打开列表 |
+
+| 设置（默认关闭） | 作用 |
+| --- | --- |
+| **在登录字段中显示 Beacon 图标** | 直接在输入框里填写 |
+| **页面加载时自动填写** | 不用点击就填写。条件：页面是 `https`，恰好有一个登录信息保存的就是这个主机，它没有要求每次输入密码，你在 15 分钟内输入过密码。被入侵的网站可能读到填写的内容 |
+| **提示保存新的登录、更新已更改的密码** | 登录网站后询问 |
+| **网站请求通行密钥时提供 Beacon** | 创建和使用[通行密钥](#passkeys) |
+
+| 扩展 | |
+| --- | --- |
+| 读取 | 登录信息的名称、用户名和地址；复制或填写时读取那一个密码或验证码。不读取备注、其他类型和已归档的条目 |
+| 写入 | 只在你点按钮时：个人密码库里的登录信息、新密码、二维码里的 TOTP 密钥、通行密钥 |
+| 发给 Beacon | 使用扩展时所在页面的地址。开启自动填写后，还有每个出现密码框的 `https` 页面。开启通行密钥后，还有每个请求通行密钥的网站 |
+| 连接有效期 | 最后一次使用后 30 天。在**个人设置 › 我的账号**断开、修改密码、在所有地方退出登录或账号停用时结束 |
+| 记录 | 每次复制、填写和修改，都在条目的操作记录和操作日志里 |
+
+在扩展的列表里点**扫描页面上的二维码**，可以读出页面上的两步验证密钥，存入登录信息。
+
+## 通行密钥 {#passkeys}
+
+在扩展里打开**网站请求通行密钥时提供 Beacon**。网站创建通行密钥时，在弹出的窗口里点**保存到 Beacon**。网站要求使用时，选择通行密钥，点**登录**。
+
+| | |
+| --- | --- |
+| 使用范围 | 任何连接到你的 Beacon 的浏览器 |
+| 页面 | `https`，`localhost` 上可以是 `http`。依赖方是页面的主机，或它上级的可注册域名 |
+| 密钥 | ES256，由 Beacon 生成。私钥只会出现在设密码的导出文件里 |
+| 证明 | `none`，AAGUID 为 `6d094b3d-4673-465d-8f5a-7ca3d2f4a387` |
+| 权限 | 有**查看**就能使用，创建和删除需要**编辑** |
+| 删除 | 在打开的条目里。同时到网站上删除它 |
+
+## 紧急访问 {#emergency-access}
+
+在**个人设置 › 紧急访问**点**添加紧急联系人**，选择成员、访问权限和 1 到 90 天的等待期。对方在同一页面接受。对方申请访问时，你会立即收到通知，可以批准或拒绝。等待期满没有答复，就自动授予访问。
+
+| 访问权限 | 联系人可以 |
+| --- | --- |
+| **可查看**（`view`） | 读取你的全部个人条目 |
+| **可接管**（`takeover`） | 还能把它们全部移到自己的密码库或一个集合，之后不再属于你 |
+
+最多 20 个联系人。不包括集合。你可以随时撤销访问，已经完成的接管不能撤回。
+
+## 安全报告 {#reports}
+
+**密码库 › 安全报告**检查你能看到密钥的条目。
+
+| 报告 | 找出 | 需要 |
+| --- | --- | --- |
+| 弱密码 | 容易猜到的密码 | |
+| 重复使用的密码 | 多个条目共用的密码 | |
+| 不安全的网站 | 以 `http://` 开头的地址 | |
+| 陈旧的密码 | 一年没有更换，天数可以改 | |
+| 已泄露的密码 | 出现在已知泄露中的密码。每个密码 SHA-1 的前五位会发给 Have I Been Pwned | `credentials.exposed_password_check` |
+| 未启用的两步验证 | 网站支持两步验证，但 Beacon 里没有 TOTP 密钥 | `credentials.two_factor_directory_check` |
+| 数据泄露 | 一个邮箱地址或用户名出现过的泄露，和你在那些网站的登录信息 | `secrets.hibp_api_key` |
+
+需要的设置由所有者在**密码库 › 设置**里填写。
+
+## 导入格式 {#import-formats}
+
+所有格式都会导入用户名、密码、地址和备注。zip 不用解压。
+
+| 来源 | 文件 | 格式 | 还会导入 |
+| --- | --- | --- | --- |
+| Bitwarden | JSON，未加密或设了密码，或带附件的 zip | `bitwarden_json` | 所有类型的条目、文件夹、收藏、TOTP、通行密钥（ES256）、附件 |
+| Bitwarden | CSV | `bitwarden_csv` | 文件夹、收藏、TOTP、自定义字段 |
+| Chrome、Edge、Brave、Opera、Vivaldi、Arc | CSV | `chrome_csv` | |
+| Firefox | CSV | `firefox_csv` | |
+| Apple 密码、Safari | CSV | `apple_csv` | TOTP |
+| 1Password 8 | 1PUX | `1password_1pux` | 支付卡、身份、SSH 密钥、TOTP、密码历史、其他字段、收藏，第一个标签作为文件夹。导入到集合时，每个密码库成为它下面的一个集合。不导入文档 |
+| 1Password 7 | 1PIF | `1password_1pif` | 同 1PUX |
+| 1Password | CSV | `1password_csv` | TOTP、收藏，第一个标签作为文件夹 |
+| KeePass 2 | XML | `keepass_xml` | 群组作为文件夹、TOTP、其他字段 |
+| KeePass 1.x | XML | `keepass1_xml` | 群组作为文件夹，到期时间作为字段 |
+| KeePassXC、KeePassX | CSV | `keepassxc_csv` | 群组作为文件夹、TOTP |
+| LastPass | CSV | `lastpass_csv` | 支付卡、地址、文件夹、收藏、TOTP |
+| Dashlane | CSV，整个 zip 或其中一个文件 | `dashlane_csv` | 支付卡、银行账户、身份、TOTP，类别作为文件夹 |
+| Proton Pass | 未加密的 JSON，或 zip | `protonpass_json` | 支付卡、身份、SSH 密钥、其他字段，每个密码库作为文件夹，置顶的作为收藏。不导入别名 |
+| Proton Pass | CSV | `protonpass_csv` | 支付卡、身份，每个密码库作为文件夹。不导入别名 |
+| NordPass | CSV | `nordpass_csv` | 支付卡、身份、文件夹、自定义字段 |
+| Keeper | CSV，没有表头 | `keeper_csv` | 文件夹、TOTP、自定义字段 |
+| Enpass | JSON | `enpass_json` | 支付卡、嵌套文件夹、收藏、TOTP、其他字段 |
+| RoboForm | CSV | `roboform_csv` | 文件夹、TOTP、其他字段 |
+| Zoho Vault | CSV | `zohovault_csv` | 文件夹、收藏、TOTP、其他字段 |
+| Passbolt | CSV（LastPass） | `passbolt_csv` | 同 LastPass |
+| SafeInCloud | XML | `safeincloud_xml` | 支付卡、TOTP、其他字段，第一个标签作为文件夹，加星的作为收藏 |
+| Sticky Password | XML | `stickypassword_xml` | 分组作为文件夹 |
+| Password Depot 17 | 未加密的 XML | `passworddepot_xml` | 支付卡、身份，其他类型作为登录信息或笔记，分组作为文件夹，收藏 |
+| Password Safe | XML | `pwsafe_xml` | 分组作为文件夹 |
+| mSecure | CSV，没有表头 | `msecure_csv` | 支付卡，其他类型作为笔记，文件夹 |
+| Avira Password Manager | CSV | `avira_csv` | 第二用户名 |
+| True Key | CSV | `truekey_csv` | 支付卡，其他类型作为笔记，收藏 |
+| Myki | CSV，任意一个文件 | `myki_csv` | 支付卡、身份、TOTP |
+| Buttercup | CSV | `buttercup_csv` | 分组作为文件夹、TOTP、其他字段 |
+| Padlock | CSV | `padlock_csv` | 第一个标签作为文件夹，其他列作为字段 |
+| Codebook | CSV | `codebook_csv` | 类别作为文件夹、收藏、TOTP、其他字段 |
+| LogMeOnce | CSV | `logmeonce_csv` | 分组作为文件夹 |
+| Delinea Secret Server | CSV | `delinea_csv` | 文件夹、其他字段。没有地址的成为笔记 |
+| Netwrix Password Secure | 以分号分隔的 CSV | `netwrix_csv` | 组织单元作为文件夹、TOTP，其他列作为字段 |
+| Psono | 未加密的 JSON | `psono_json` | 书签、TOTP，环境变量和 GPG 密钥作为笔记，嵌套文件夹 |
+| Password Boss | 未加密的 JSON | `passwordboss_json` | 支付卡、文件夹、TOTP、自定义字段 |
+| Passman | JSON | `passman_json` | 第一个标签作为文件夹、TOTP、自定义字段。不导入文件 |
+| 卡巴斯基密码管理器 | TXT | `kaspersky_txt` | |
+
+- 不导入对方回收站里的条目。
+- Beacon 里没有对应位置的字段成为自定义字段，名称表明是密钥的设为隐藏。
+- 没有用户名、密码、地址和 TOTP 的登录信息成为安全笔记。
+- Beacon 读不出的 TOTP 成为名为 `TOTP` 的隐藏字段。
+
+## 导出格式 {#export}
+
+| 格式 | 包含 | 加密 |
+| --- | --- | --- |
+| 设密码的 JSON | 所有类型的条目，含通行密钥 | 是 |
+| 未加密的 JSON | 所有类型的条目，不含通行密钥 | 否 |
+| CSV | 登录信息和安全笔记 | 否 |
+
+CSV 的列是 `folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp`。导出集合时，`folder,favorite` 换成 `collections`。三种格式都不含附件。
+
+### 设密码的文件 {#protected-file}
+
+使用 Bitwarden 的格式：
+
+```json
+{
+  "encrypted": true,
+  "passwordProtected": true,
+  "salt": "<16 random bytes, base64>",
+  "kdfType": 0,
+  "kdfIterations": 600000,
+  "encKeyValidation_DO_NOT_EDIT": "2.<iv>|<ciphertext>|<mac>",
+  "data": "2.<iv>|<ciphertext>|<mac>"
+}
+```
+
+| 部分 | 方法 |
+| --- | --- |
+| 密钥 | 用 PBKDF2-SHA256 从密码和盐（base64 文本的字节）得出，再用 HKDF-Expand-SHA256 得到 32 字节的加密密钥（info 为 `enc`）和 32 字节的 MAC 密钥（info 为 `mac`） |
+| 加密的字符串 | AES-256-CBC，PKCS#7 填充，对 IV 和密文计算 HMAC-SHA256，全部是 base64 |
+| `data` | 未加密的 JSON 导出 |
+| API 凭据 | 成为登录信息，端点作为地址，密钥作为密码，并附带一个 Beacon 能读回的 `beacon` 对象 |
+
+## 用 API 创建 Send {#send-api}
+
+1. 生成随机的 32 字节密钥和 12 字节 IV，用 AES-256-GCM 加密 JSON `{"text": "…"}`。
+2. 调用 `POST /api/v1/vault/sends`，带上 `ciphertext`、`iv`（base64url，不带填充）和设置。链接是 `/send/{id}#{key}`，其中密钥为 base64url。
+
+发送文件时，改为加密 `{"file": {"name": "…", "type": "…", "size": …}}`，并用同一把密钥和另一个 IV 加密文件。请求里带上 `"type": "file"` 和 `file_size`，再用 `PUT /api/v1/vault/sends/{id}/file` 上传文件的 IV 和密文。
+
+全部接口见 [REST API](api.md#vault)，Agent 的工具见 [MCP](mcp.md#vault)，`beacon vault` 见[命令行](cli.md)。

@@ -6,7 +6,7 @@ Instructions for AI coding agents working in this repository. `CLAUDE.md` is a s
 
 Beacon · 烽火 (`beacon` and `beacon-probe`) is a self-hosted service for operations teams, with three functions: **monitoring** (checks from several locations, alerts to people, self-healing, status pages), a **bastion** (machines, Kubernetes clusters and databases, reached in the browser or with people's own clients, sessions recorded) and a **vault** (passwords, keys and API credentials, shared in collections). They share one set of accounts and one operation log. Beacon serves people first. People can authorise an agent to take over their work. Go; metrics and rules live in VictoriaMetrics and vmalert. All runtime settings and secrets live encrypted in Beacon's own database.
 
-**Read [docs/about/goals.md](docs/about/goals.md) before you plan a change**, and say which goal it serves. The goals rank what matters when they pull apart, and list what Beacon will not do.
+**Read [GOALS.md](GOALS.md) before you plan a change**, and say which goal it serves. The goals rank what matters when they pull apart, and list what Beacon will not do.
 
 ## Architecture
 
@@ -60,7 +60,7 @@ One process, `beacon serve`, holds the gateway (port 17006), the router, the bri
 | `internal/config`, `internal/secrets`, `internal/totp`, `internal/i18n`, `internal/metrics`, `internal/vm`, `internal/clientip`, `internal/textdiff`, `internal/version` | Database-backed runtime settings and encrypted system secrets; the master key (`master.key`) and its sealing; time-based one-time passwords; translations (parts by area: `zh.go` shared, `zh_monitoring.go`, `zh_access.go`, `zh_vault.go`, `zh_platform.go`); the `/metrics` writer; VictoriaMetrics queries; client addresses; unified diffs of the files people and agents change; build info |
 | `internal/alertmanager` | Only Alertmanager's data formats, which the router and the rule engine still speak |
 
-The catalogue and the monitors (`catalog/*.yaml`, `monitors/*.yaml`, as `beacon config export` writes them and `deploy/` ships them) are described in `docs/guide/monitoring.md`.
+The catalogue and the monitors (`catalog/*.yaml`, `monitors/*.yaml`, as `beacon config export` writes them and `deploy/` ships them) are described in `docs/reference/catalogue.md`.
 
 ## Commands
 
@@ -101,11 +101,11 @@ node scripts/console-shots.mjs # every console page as a PNG (BEACON_USER, BEACO
 - **No approval workflows, no policies**: Beacon records and shows what agents do; deciding what to run is the agent's job, done by its own harness. Do not add approval gates, command filters, session locks or other controls on what is done; the brakes are the pause switch, ending sessions and coarse reach (access rules: who may use which machines and clusters), and none waits for a person. The strength is the record. Beacon calls no model.
 - **Public repository, no internal information**: name machines by location and network, never by internal host names, vendors or real addresses; examples use `example.com`. No deployment state (how many machines or locations, which accounts exist, what is switched on), no business plans, prices or customer names. Such things live in the makers' private repositories.
 - **Ask before adding dependencies**; keep `go.mod` tidy.
-- **Docs**: English in `README.md` and `docs/`, Chinese in `README.zh-CN.md` and `docs/zh/`, section for section. Change both together. A page gives steps, fields, limits and errors, and nothing else: no opening that announces the page, no story after a colon, no reasons for the design, no summary at the end. About agents, say only that people can authorise an agent to take over their work, and how. Record user-facing changes in `CHANGELOG.md`.
+- **Docs**: English in `README.md` and `docs/`, Chinese in `README.zh-CN.md` and `docs/zh/`, section for section. Change both together. A guide page does one task, in at most seven steps with a picture under the step it shows, and stays under about 350 English words or 450 Chinese characters (`docs/guide/machines.md` is the model); what is only looked up is a table in the reference. No opening that announces the page, no reasons for the design, no summary, no other products, no cloning of the repository to install. About agents, say only that people can authorise an agent to take over their work, and how. Pictures come from `docs/shots/guide.mjs`, in both languages. Record user-facing changes in `CHANGELOG.md` and `CHANGELOG.zh-CN.md`, entry for entry, one line each under New, Fixed or Before you upgrade.
 
 ## Where it stands
 
-`v0.3.0-rc.64` is the latest candidate. Each of the three functions is held to the best open-source product in its field ([the goals](docs/about/goals.md)), with no approval gates or command filters:
+`v0.3.0-rc.64` is the latest candidate. Each of the three functions is held to the best open-source product in its field ([the goals](GOALS.md)), with no approval gates or command filters:
 
 - **Monitoring** (Uptime Kuma; 夜莺 and 蓝鲸 for self-healing): monitors of every common type (web, a real browser with screenshots as evidence, network, databases, brokers, mail, gRPC, Docker) judged by Beacon from several locations (Beacon's own among them on a new install), heartbeat bars, uptime and response-time history, 58 kinds of notification channel with tests (in Telegram and Slack with buttons the recipients press, as on Feishu's cards), notification rules, self-healing (an alert runs a saved job, calls an HTTP address or starts a GitHub workflow, with each run in the execution history), status pages edited in place (push monitors and groups among their components, from Beacon's own verdict), maintenance schedules and badges.
 - **The bastion** (JumpServer): machine groups, labels and accounts (discovered from the machine), each machine's and account's connectivity checked on a schedule with its history, actions on many machines at once, access rules, the web terminal with tabs and a file manager (one session a visit, directories archived), live sessions to watch, share and end, command records with their output, file transfers with their diffs, jobs, the SSH menu, connection tokens for people's own clients and Ansible through the channel; Telnet devices, Kubernetes clusters (pods' files too) and databases (PostgreSQL, MySQL, SQL Server, MongoDB, Redis) whose credentials Beacon keeps and uses for people and agents.
@@ -121,4 +121,4 @@ One REST API serves the console, scripts and agents; MCP has 30 tools named afte
 
 - Conventional Commits in English: `<type>(<scope>): <summary>`, types `feat | fix | docs | refactor | test | perf | build | ci | chore`.
 - Run the tests and the linter before committing. Do not add attribution trailers such as `Co-Authored-By`.
-- Releases: tag `vX.Y.Z-rc.N` first (the release workflow builds, signs and verifies), test it, then tag `vX.Y.Z`. Move the `CHANGELOG.md` entries from Unreleased to the version.
+- Releases: tag `vX.Y.Z-rc.N` first (the release workflow builds, signs and verifies), test it, then tag `vX.Y.Z`. Move the entries of both changelogs from Unreleased to the version.

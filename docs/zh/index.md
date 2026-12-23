@@ -1,52 +1,145 @@
 ---
-sourceHash: sha256-bacf4ec8
+sourceHash: sha256-247fd5cb
 layout: home
-title: 自托管的监控、堡垒机、密码库
+title: 烽火 Beacon：自托管的监控、堡垒机、密码库
+titleTemplate: false
+description: 几个地方一起看着你的服务。出了故障，你、同事或你授权的 Agent 上去处理，敲过的每条命令都能回放。开源，装在自己的服务器上。
 ---
 
-<OlHero command="git clone https://github.com/openlinkos/beacon.git && cd beacon/deploy/try && sh up.sh">
-  <template #title>自托管的监控、堡垒机、密码库</template>
-  <template #actions>
-    <a href="/zh/guide/quickstart">试用</a>
-    <a class="ghost" href="/zh/self-hosting/install">安装</a>
-    <a class="ghost" href="https://github.com/openlinkos/beacon">GitHub</a>
-  </template>
-</OlHero>
+<HomeNight>
 
-## 功能 {#functions}
+<p class="home-kind">开源、自托管的监控、堡垒机、密码库</p>
 
-### 监控 {#monitoring}
+# 夜里坏了，<br> <strong>早上看回放。</strong> {#beacon}
 
-从多个拨测节点检测服务，出故障时通知相关人员，并发布状态页。[监控服务](/zh/guide/monitoring)。
+几个地方一起看着你的服务。出了故障，你、同事或你授权的 Agent 上去处理，敲过的每条命令都能回放。
 
-### 堡垒机 {#bastion}
+<div class="home-actions">
 
-用浏览器或自己的客户端登录机器、Kubernetes 集群和数据库。按授权规则访问，会话都有录像。[管理机器](/zh/guide/machines)。
+[安装](/zh/guide/install) [看回放](#replay)
 
-### 密码库 {#vault}
+</div>
 
-保存密码、密钥和 API 凭据，并共享给团队。[密码库](/zh/guide/vault)。
+<HomeStart />
 
-## 授权 Agent {#agents}
+</HomeNight>
 
-Agent 可以接替你的工作：处理告警、操作机器、使用密码库里的凭据。[授权 Agent 处理告警](/zh/guide/on-call)。
+<HomePart ground="morning">
 
-<OlLogos label="支持的 Agent 和工具" :items="[
-  { name: 'Claude Code', href: '/zh/integrations/claude-code' },
-  { name: 'Codex', href: '/zh/integrations/codex' },
-  { name: 'Cursor', href: '/zh/integrations/cursor' },
-  { name: '其他 MCP 客户端', href: '/zh/integrations/mcp-clients' },
-  { name: 'Webhook', href: '/zh/integrations/webhooks' },
-  { name: 'GitHub Actions', href: '/zh/integrations/github-actions' },
-  { name: '飞书', href: '/zh/integrations/feishu' },
-]" />
+## 几处都说坏了，才算坏 {#monitoring}
 
-## 安装 {#install}
+一处失败不算。每次失败都写明在哪里、为什么。[监控文档](/zh/guide/monitors)
 
-需要一台 2 核 4 GB 的 Linux 机器、Docker 和两个域名。[装在服务器上](/zh/self-hosting/install)。
+<template #wide>
 
-```bash
-git clone https://github.com/openlinkos/beacon.git
-sudo cp -r beacon/deploy /opt/beacon && cd /opt/beacon
-sudo ./install.sh
+<HomeShot name="monitor" inset alt="监控项的页面：最近几次检测、90 天可用率，以及三个拨测节点测得的响应时间" />
+<HomeShot name="changes" inset over alt="状态变化：只有上海失败时是部分故障，上海和新加坡都失败才是故障" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning" join>
+
+## 上机器，不用钥匙 {#bastion}
+
+谁上哪台机器、用哪个账号，由你定。<br>登录证书五分钟作废。[堡垒机文档](/zh/guide/machines)
+
+<template #side>
+
+```sh
+ssh -p 17002 ops@web-01@beacon.example.com
+kubectl --context shop get pods
+psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 ```
+
+</template>
+
+<template #wide>
+
+<HomeShot name="rules" alt="授权规则：成员、用户组和 Agent 各能使用哪些机器、用哪个账号" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning" join>
+
+## 密码能用，不必看见 {#vault}
+
+授权 Agent 用一条凭据，<br>可以只许用，不许看，到期作废。[密码库文档](/zh/guide/vault)
+
+<template #side>
+
+<HomeShot name="grant" alt="密码库里的一条 API 凭据，正要授权给 ops-agent：使用但看不到，30 天" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="night">
+
+<p class="home-why">AI 能帮你管服务器了，<br>可你得先把密钥给它，<br>它干了什么你却看不到。<br>同事也一样。<br><strong>所以有了 Beacon。</strong></p>
+
+## 做过的，都能回放 {#replay}
+
+命令和输出都留着，传上去的文件能看改了哪里。
+
+<template #wide>
+
+<HomeReplay />
+<HomeShot name="diff" night alt="Agent 在 web-1 上改过的 nginx 配置：两行，shop-2026 换成 shop-2027" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning">
+
+## 不审批，只录像 {#agents}
+
+拦不住一条错命令，但每一步都看得见，<br>一个开关全部停下。[接入 Agent](/zh/guide/agents)
+
+<template #side>
+
+<HomeConnect />
+<HomeShot name="pause" inset own alt="SSH 访问已开启，旁边是“暂停全部 SSH 访问”按钮" />
+
+</template>
+
+<template #wide>
+
+<HomeShot name="timeline" inset alt="web-01 上的命令时间线：同事的、Agent 的（写着原因）和管理员的" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning" join last>
+
+## 装在自己的服务器上 {#install}
+
+<HomeStart />
+
+<template #side>
+
+<dl class="home-facts">
+<div><dt>需要</dt><dd>2 核、4 GB、Docker</dd></div>
+<div><dt>云账号</dt><dd>不要</dd></div>
+<div><dt>Agent</dt><dd>用你自己的</dd></div>
+<div><dt>许可证</dt><dd>Apache 2.0</dd></div>
+<div><dt>版本</dt><dd>0.3 候选版</dd></div>
+<div><dt>界面</dt><dd>中文、英文</dd></div>
+</dl>
+
+</template>
+
+<template #edge>
+
+<p class="home-name">烽火：一处点火，下一处看见，有人来。</p>
+
+<HomeChain calm />
+
+</template>
+
+</HomePart>
