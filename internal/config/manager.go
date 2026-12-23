@@ -322,8 +322,8 @@ func applySeed(c *Config, s Seed) {
 	if s.VictoriaMetricsUser != "" {
 		c.VictoriaMetrics.Username = s.VictoriaMetricsUser
 	}
-	if s.SSHPublicAddress != "" {
-		c.SSH.PublicAddress = s.SSHPublicAddress
+	if c.SSH.PublicAddress = s.SSHPublicAddress; c.SSH.PublicAddress == "" {
+		c.SSH.PublicAddress = sshAddress(c.PublicURL, s.SSHPort)
 	}
 	if len(s.TrustedProxies) > 0 {
 		c.TrustedProxies = slices.Clone(s.TrustedProxies)
@@ -532,6 +532,9 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		// Preserve automatic escalation selection when omitted or unchanged from the auto-derived view.
 		if in.Settings.Escalation == nil || (m.raw.Escalation == nil && m.cfg != nil && escalationSame(in.Settings.Escalation, m.cfg.Escalation)) {
 			nextCfg.Escalation = nil
+		}
+		if nextCfg.RuleEngine.Expected == nil { // written by a client from before it
+			nextCfg.RuleEngine = m.raw.RuleEngine
 		}
 	}
 	giveRuleIDs(nextCfg.Agents, m.raw.Agents)
