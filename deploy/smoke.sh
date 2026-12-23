@@ -109,8 +109,10 @@ cd "$work/beacon"
 printf 'BEACON_PUBLIC_URL=%s\nCOMPOSE_PROFILES=https\nBEACON_BUILTIN_PROBE=off\n' "$status_url" > .env
 docker compose up -d --wait --wait-timeout 120
 docker exec beacon beacon version | grep -F "beacon ${version#v} ("
-caddy_root() { docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/caddy.crt" 2>/dev/null; }
-for _ in {1..20}; do caddy_root && break || sleep 1; done
+for _ in {1..20}; do
+  if docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/caddy.crt" 2>/dev/null; then break; fi
+  sleep 1
+done
 sudo install -m 0644 "$work/caddy.crt" /usr/local/share/ca-certificates/beacon-smoke.crt
 sudo update-ca-certificates >/dev/null
 curl -fsS --retry 10 --retry-all-errors --retry-delay 1 "$status_url/healthz" >/dev/null
