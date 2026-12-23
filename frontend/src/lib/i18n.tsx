@@ -38,6 +38,7 @@ function toDate(d: DateLike): Date | null {
 
 type Formatters = {
   date: (d: DateLike) => string // 30 Nov 2026
+  day: (d: DateLike) => string // where there is little room: 30 Nov, and with its year from a year away on
   time: (d: DateLike) => string // 14:05
   dateTime: (d: DateLike) => string // 30 Nov 2026, 14:05
   moment: (d: DateLike) => string // to the second, with the date unless it is today: 14:05:09, 30 Nov, 14:05:09
@@ -57,6 +58,7 @@ function formatters(language: Language, entries: Record<string, string> = {}): F
   const justNow = entries[msg('just now')] ?? 'just now'
   const locale = language === 'zh' ? 'zh-CN' : 'en-GB'
   const date = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' })
+  const day = new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric' })
   const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short' })
   const dateTime = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' })
   const clock: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }
@@ -74,6 +76,7 @@ function formatters(language: Language, entries: Record<string, string> = {}): F
   ]
   return {
     date: d => { const x = toDate(d); return x ? date.format(x) : '' },
+    day: d => { const x = toDate(d); return x ? (Math.abs(x.getTime() - Date.now()) < 365 * 86400_000 ? day : date).format(x) : '' },
     time: d => { const x = toDate(d); return x ? time.format(x) : '' },
     dateTime: d => { const x = toDate(d); return x ? dateTime.format(x) : '' },
     moment: d => {
