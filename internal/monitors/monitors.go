@@ -34,7 +34,9 @@ type Service struct {
 	Bridge *bridge.Bridge
 	// DefaultChannels are the notification channels a new monitor gets when it names none.
 	DefaultChannels func() []string
-	Now             func() time.Time
+	// Address is the machines' address (config.Config.MachineURL), where push monitors' jobs report.
+	Address func() string
+	Now     func() time.Time
 }
 
 func (s *Service) now() time.Time {
@@ -44,12 +46,24 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
+// PushPath is the path a push monitor's job reports to, with its token at the end.
+const PushPath = "/api/v1/push/"
+
+// PushURL is the address a push monitor's job reports to with a token; "" while Beacon's own is not set.
+func (s *Service) PushURL(token string) string {
+	if s.Address == nil || s.Address() == "" {
+		return ""
+	}
+	return s.Address() + PushPath + token
+}
+
 // Item is a monitor with its state.
 type Item struct {
 	monitor.Monitor
 	State monitor.Summary `json:"state"`
-	// PushPath is where a push monitor's job reports, on the gateway, with its token in place of
-	// {token}; HasPushToken whether it has one.
+	// PushURL is where a push monitor's job reports, with its token in place of {token}, "" while Beacon's
+	// own address is not set; PushPath is its path. HasPushToken says whether it has a token.
+	PushURL      string `json:"push_url,omitempty"`
 	PushPath     string `json:"push_path,omitempty"`
 	HasPushToken bool   `json:"has_push_token,omitempty"`
 }
@@ -84,7 +98,7 @@ type Filter struct {
 func (s *Service) item(m monitor.Monitor, sum monitor.Summary) Item {
 	it := Item{Monitor: m, State: sum}
 	if m.Type == monitor.TypePush {
-		it.PushPath = "/api/v1/push/{token}"
+		it.PushURL, it.PushPath = s.PushURL("{token}"), PushPath+"{token}"
 		if s.Bridge != nil {
 			it.HasPushToken = s.Bridge.HasPushToken(m.ID)
 		}
@@ -274,6 +288,7 @@ type Saved struct {
 	Version int64                `json:"version"`
 	Change  store.ConfigChange   `json:"change"`
 	Push    *bridge.EnrolledNode `json:"push_token,omitempty"`
+	PushURL string               `json:"push_url,omitempty"` // the new token's address
 }
 
 // Create adds a monitor. Without an id it gets one from its name; an id in use is a conflict.
@@ -294,7 +309,7 @@ func (s *Service) Create(ctx context.Context, who configdb.Actor, actor bridge.A
 	out := Saved{Version: ch.Version, Change: ch}
 	if saved.Type == monitor.TypePush && s.Bridge != nil && !s.Bridge.HasPushToken(saved.ID) {
 		if tok, err := s.Bridge.PushToken(ctx, actor, saved.ID, false); err == nil {
-			out.Push = &tok
+			out.Push, out.PushURL = &tok, s.PushURL(tok.Secret)
 		}
 	}
 	out.Monitor = s.item(saved, s.summaries([]monitor.Monitor{saved}, 0)[saved.ID])

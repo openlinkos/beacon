@@ -270,7 +270,11 @@ func (s *Server) rotatePushToken(w http.ResponseWriter, r *http.Request, who mon
 		s.monitorError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"push_token": tok, "push_path": "/api/v1/push/" + tok.Secret})
+	out := map[string]any{"push_token": tok, "push_path": monitors.PushPath + tok.Secret}
+	if u := s.Monitors.PushURL(tok.Secret); u != "" {
+		out["push_url"] = u
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) monitorHeartbeats(w http.ResponseWriter, r *http.Request, _ bridge.Actor) {

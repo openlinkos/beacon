@@ -16,7 +16,7 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Mono, PageHeader, SkeletonRows, copyText, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import type { Section } from '../platform/settings-form'
-import { regionWords, RowName } from './shared'
+import { onlyHere, ownAddress, regionWords, RowName } from './shared'
 import type { Location, MonitorItem, MonitorList } from './shared'
 
 type Row = Location & { builtin: boolean; monitors: number; failing: number; last?: string; late: boolean }
@@ -43,9 +43,9 @@ function row(l: Location, builtin: boolean, monitors: MonitorItem[]): Row {
 // ownLocation is the id of Beacon's own location (config.BuiltinLocation).
 const ownLocation = 'beacon'
 
-// gatewayPlaceholder stands for the gateway's address in the probe's command: the console does not know
-// the address machines reach it at.
-const gatewayPlaceholder = 'https://GATEWAY'
+// Issued is a new token of a location's probe, shown once, with the address the probe uses and the command that
+// starts it with Docker, in which BEACON_ADDRESS stands for an address Beacon does not know.
+type Issued = { secret: string; gateway?: string; command?: string }
 // ProbeToken is what GET /tokens says of a probe's token.
 type ProbeToken = { name: string; created: string; created_by?: string; expires: string; expired: boolean }
 
@@ -147,7 +147,7 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
   const { value: { name, region, network, timeout, retries }, set } = draft
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
-  const [secret, setSecret] = useState('')
+  const [issued, setIssued] = useState<Issued | null>(null)
   const [confirm, confirmDialog] = useConfirm()
   // Whether the location's probe has a token (probe-<id>): the token list says so to an admin, who sees
   // every token; to anyone else, the first Issue token's answer does.
@@ -186,8 +186,8 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
   async function enrol(rotate: boolean) {
     setBusy(true)
     try {
-      const out = await api.post<{ secret: string }>('/enrolments', { kind: 'probe', subject: loc!.id, rotate })
-      setSecret(out.secret)
+      const out = await api.post<Issued>('/enrolments', { kind: 'probe', subject: loc!.id, rotate })
+      setIssued(out)
       void tokens.reload()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'enroll.exists') {
@@ -261,13 +261,15 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
       {loc && !loc.builtin && canEnrol && (
         <section className="mon-card">
           <h3 className="mon-section-title">{t('Probe token')}</h3>
-          {secret
+          {issued
             ? (
               <>
-                <Mono copy={s => void copyText(s, t('Copied'), true)}>{secret}</Mono>
-                <p className="muted-text">{t('Shown once. Save it to a file on the location’s machine and run:')}</p>
-                <Mono copy={s => void copyText(s, t('Copied'))}>{`beacon-probe agent -gateway ${gatewayPlaceholder} -token-file FILE`}</Mono>
-                <p className="muted-text">{t('GATEWAY is Beacon’s address for machines, on port 17006.')}</p>
+                <Mono copy={s => void copyText(s, t('Copied'), true)}>{(issued.command ?? '').replace('BEACON_ADDRESS', ownAddress())}</Mono>
+                <p className="muted-text">{t('Shown once. Run it on the location’s machine, which needs Docker.')}</p>
+                {onlyHere(ownAddress(issued.gateway)) && <p className="callout callout-warning">{t('Other machines cannot reach {address}. Change the public address first.', { address: ownAddress(issued.gateway) })}</p>}
+                <p className="muted-text">{t('Without Docker, save the token to a file and run:')}</p>
+                <Mono copy={s => void copyText(s, t('Copied'), true)}>{issued.secret}</Mono>
+                <Mono copy={s => void copyText(s, t('Copied'))}>{`beacon-probe agent -gateway ${ownAddress(issued.gateway)} -token-file FILE`}</Mono>
               </>
             )
             : tokens.loading ? <SkeletonRows rows={1} /> : hasToken

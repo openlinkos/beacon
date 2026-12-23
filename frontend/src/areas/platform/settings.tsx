@@ -29,7 +29,8 @@ function useSections() {
             title: t('Address'),
             fields: [
               { path: 'public_url', label: t('Public address'), help: t('Such as https://status.example.com'), kind: 'text' },
-              { path: 'trusted_proxies', label: t('Trusted proxies'), help: t('Addresses or CIDR ranges, one per line'), kind: 'list' },
+              { path: 'gateway.public_url', label: t('Address for machines'), help: t('Empty: the public address.'), kind: 'text' },
+              { path: 'trusted_proxies', label: t('Trusted proxies'), help: t('Addresses, CIDR ranges or docker, one per line'), kind: 'list' },
             ],
           },
           {
@@ -81,6 +82,7 @@ function useSections() {
                 moved: (was, now) => !sameDestination(was('victoriametrics.url'), now('victoriametrics.url')) },
             ],
           },
+          { title: 'vmalert', fields: [{ path: 'rule_engine.expected', label: t('Warn when its Watchdog stops'), help: t('Turns itself on when a Watchdog arrives.'), kind: 'bool' }] },
         ],
       },
       email: {

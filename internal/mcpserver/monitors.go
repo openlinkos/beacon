@@ -184,7 +184,7 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(false)},
 		Description: "Add a monitor, or replace one whole (read it with get_monitor first and change what you were asked to). It is checked with the whole " +
 			"configuration (config.invalid says what to put right) and every probe location picks it up at once. A new push monitor's token is in the " +
-			"answer, shown once: its job reports with GET /api/v1/push/<token> on the gateway. Secrets for HTTP authentication, proxies, client certificates and " +
+			"answer, shown once, with the address its job reports to (push_url) by GET or POST. Secrets for HTTP authentication, proxies, client certificates and " +
 			"OAuth 2 are file names in the probes' secrets directory, never values."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMonitorIn) (*mcp.CallToolResult, monitors.Saved, error) {
 			p, err := needPrincipal(ctx, "config:write")
