@@ -128,7 +128,7 @@ export function SessionTable({ machine: of, from = '', state = '', changes = 0 }
     },
     { key: 'address', header: t('Source address'), phone: false, render: s => s.address && <span className="mono-text nowrap">{s.address}</span> },
     { key: 'commands', header: t('Commands'), align: 'end', phone: false, render: s => s.commands ? format.number(s.commands) : '' },
-    { key: 'started', header: t('Started'), render: s => <Moment at={s.started} /> },
+    { key: 'started', header: t('Started'), keep: true, render: s => <Moment at={s.started} /> },
     { key: 'duration', header: t('Duration'), align: 'end', render: s => <span className="nowrap">{format.duration((s.ended ? Date.parse(s.ended) : Date.now()) - Date.parse(s.started))}</span> },
     {
       key: 'replay', header: state === 'live' ? '' : t('Replay'), align: 'end', keep: true, render: s => <span className="session-actions">
