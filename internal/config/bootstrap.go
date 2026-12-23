@@ -37,13 +37,15 @@ type Bootstrap struct {
 	Seed Seed
 }
 
-// Seed holds optional initial values read from environment variables on the very first start.
+// Seed holds optional initial values read from environment variables on the very first start. Of the
+// addresses and the proxies, a later change of the variable counts too (environment.go).
 type Seed struct {
 	PublicURL               string
 	VictoriaMetrics         string
 	VictoriaMetricsUser     string
 	VictoriaMetricsPassword string
 	SSHPublicAddress        string
+	SSHPort                 string // the SSH channel's, for its address when only the public URL is given; "" when it is off
 	SSHHostKeyPEM           string
 	SSHCAKeyPEM             string
 	RulesToken              string
@@ -96,6 +98,9 @@ func ParseServeFlags(args []string, stderr io.Writer) (Bootstrap, bool) {
 	b.HAName = strings.TrimSpace(*haName)
 	b.HAID = strings.TrimSpace(*haID)
 	b.Seed = readSeedFromEnv()
+	if _, port, err := net.SplitHostPort(b.SSHListen); err == nil {
+		b.Seed.SSHPort = port
+	}
 	if err := b.Validate(); err != nil {
 		fmt.Fprintln(stderr, err)
 		return Bootstrap{}, false
