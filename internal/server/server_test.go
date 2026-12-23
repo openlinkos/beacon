@@ -67,6 +67,9 @@ func TestRoutes(t *testing.T) {
 	if code, body, _ := do("GET", "/metrics", "", ""); code != 200 || !strings.Contains(body, "beacon_build_info") {
 		t.Errorf("metrics direct: %d", code)
 	}
+	if _, body, _ := do("GET", "/readyz", "", "", "X-Forwarded-For", "198.51.100.7"); !strings.Contains(body, `"ready":true`) || strings.Contains(body, "not_ready") {
+		t.Errorf("readyz through a proxy says more than whether Beacon is ready: %s", body)
+	}
 	if code, _, _ := do("GET", "/metrics", "", "", "X-Forwarded-For", "198.51.100.7"); code != 404 {
 		t.Errorf("metrics through the edge: %d", code)
 	}
