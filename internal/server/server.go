@@ -82,7 +82,7 @@ func Handler(d Deps) http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ok, why := d.Bridge.Ready()
 		code := http.StatusOK
 		if !ok {
@@ -90,7 +90,11 @@ func Handler(d Deps) http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
-		_ = json.NewEncoder(w).Encode(map[string]any{"ready": ok, "not_ready": why})
+		out := map[string]any{"ready": ok}
+		if !proxied(r) { // what is wrong inside is not for the Internet
+			out["not_ready"] = why
+		}
+		_ = json.NewEncoder(w).Encode(out)
 	})
 	mux.Handle("GET /metrics", directOnly(d.Metrics))
 	if d.Feishu != nil {
@@ -140,10 +144,15 @@ func Handler(d Deps) http.Handler {
 	return headers(d.Web.Hosts(mux)) // a status page on a host name of its own answers there, and nothing else does
 }
 
-// directOnly answers only requests that did not come through a proxy (the edge adds X-Forwarded-For).
+// proxied reports whether a request came through a proxy, which adds the client's address.
+func proxied(r *http.Request) bool {
+	return r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-IP") != ""
+}
+
+// directOnly answers only requests that did not come through a proxy.
 func directOnly(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-IP") != "" {
+		if proxied(r) {
 			http.NotFound(w, r)
 			return
 		}
