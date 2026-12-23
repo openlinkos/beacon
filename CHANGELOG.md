@@ -26,6 +26,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - Monitors are judged while VictoriaMetrics does not answer.
 - Figures on a chart's axes are readable on high-resolution screens.
 - Started without its key file, Beacon says that `master.key` is missing and no longer writes a new one over data that has one.
+- `beacon storage migrate` moves everything to PostgreSQL. The vault, databases, notification channels, command records, file transfers and more stayed behind in `beacon.db`.
 
 #### Before you upgrade
 

@@ -316,6 +316,9 @@ func (p *Postgres) EmptyLog(context.Context) (bool, error) { return true, nil }
 // Where names the database for the command line: host, port and database, never the DSN.
 func (p *Postgres) Where() string { return p.where }
 
+// Buckets names every bucket that holds a key or has a sequence.
+func (p *Postgres) Buckets(ctx context.Context) ([]string, error) { return bucketNames(ctx, p.read) }
+
 // Handle is the read pool.
 func (p *Postgres) Handle() *sql.DB { return p.read }
 

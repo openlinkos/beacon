@@ -3,6 +3,7 @@ package kv
 import (
 	"context"
 	"database/sql"
+	"slices"
 )
 
 // SQL is what a SQL backend gives the rest of the store: the key-value space (DB), the handles the
@@ -27,6 +28,27 @@ type SQL interface {
 	// Health is the backend's own check of the whole database: "ok", or the findings. SQLite runs
 	// its integrity check; PostgreSQL reads every table the store keeps.
 	Health() (string, error)
+	// Buckets names every bucket that holds a key or has a sequence, whichever package keeps it, in order.
+	Buckets(ctx context.Context) ([]string, error)
 	// Where names the database for the command line, without any secret the DSN carries.
 	Where() string
+}
+
+// bucketNames answers Buckets for both backends.
+func bucketNames(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, "SELECT bucket FROM kv UNION SELECT bucket FROM sequences")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var names []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		names = append(names, name)
+	}
+	slices.Sort(names) // a PostgreSQL database's collation would order them its own way
+	return names, rows.Err()
 }
