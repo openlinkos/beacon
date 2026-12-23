@@ -11,8 +11,9 @@ import (
 	"strings"
 )
 
-// Imports in the Prometheus text format are read on their way to VictoriaMetrics: decompressed, counted
-// and checked line by line. What VictoriaMetrics gets is the plain text of the lines that passed.
+// Imports in the Prometheus text format are read by the gateway (importText), for what they say of the
+// monitors and on their way to VictoriaMetrics: decompressed, counted and checked line by line. What
+// VictoriaMetrics gets is the plain text of the lines that passed.
 //
 // One import carries at most maxImportSamples samples in maxImportBytes of text (a probe's minute of
 // results is a few thousand); a heartbeat's at most maxHeartbeatSamples in maxHeartbeatBytes. Beyond
@@ -62,6 +63,11 @@ func reservedName(name string) bool {
 type importError struct{ code, msg string }
 
 func (e *importError) Error() string { return e.msg }
+
+// bodyTooLarge refuses a body that is larger than a request may be, before it is decompressed.
+func bodyTooLarge(e *http.MaxBytesError) *importError {
+	return &importError{"import.too_large", "the body is larger than " + strconv.FormatInt(e.Limit>>20, 10) + " MiB; send less at once"}
+}
 
 // importLimits bound one import and say which lines pass.
 type importLimits struct {
@@ -132,7 +138,7 @@ func (s *samples) fill() {
 	case errors.Is(err, io.EOF):
 		s.err = io.EOF
 	case errors.As(err, &tooLarge):
-		s.err = &importError{"import.too_large", "the body is larger than " + strconv.FormatInt(tooLarge.Limit>>20, 10) + " MiB; send less at once"}
+		s.err = bodyTooLarge(tooLarge)
 	default:
 		s.err = &importError{"bad_input", "the body could not be read: " + err.Error()}
 	}
@@ -241,14 +247,4 @@ func heartbeatRefusal(reason string, s textSample, line []byte) *importError {
 	}
 	return &importError{"bad_input", "a line is not a sample of the Prometheus text format, name{label=\"value\"} value [timestamp]: " +
 		strconv.Quote(string(line[:min(len(line), 100)]))}
-}
-
-// readImport reads all of a small import (a heartbeat's) before anything is sent on, so that a refused
-// one sends nothing.
-func readImport(r *http.Request, lim importLimits) ([]byte, error) {
-	body, err := importBody(r, lim)
-	if err != nil {
-		return nil, err
-	}
-	return io.ReadAll(body) // the reader's errors are *importError
 }

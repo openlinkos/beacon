@@ -2,7 +2,10 @@ package gateway
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -142,5 +145,50 @@ func TestProtocolFiltersTargets(t *testing.T) {
 	}
 	if m := e.do("GET", "/api/v1/modules?protocol=2", e.probe, ""); !strings.Contains(m.Body.String(), "protocol 2") {
 		t.Fatalf("modules: %s", m.Body)
+	}
+}
+
+// Results are judged before the push goes on to VictoriaMetrics: one that takes the request and never
+// answers holds up neither them nor the news that the location is at work.
+func TestResultsDoNotWaitForVictoriaMetrics(t *testing.T) {
+	e, o := withResults(t)
+	asked, release := make(chan struct{}), make(chan struct{})
+	hanging := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(asked)
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer hanging.Close()
+	e.deps.VM, _ = url.Parse(hanging.URL)
+	now := time.UnixMilli(1793500060000)
+	e.deps.Now = func() time.Time { return now }
+	heard := map[string]time.Time{}
+	e.deps.Heard = func(location string, at time.Time) { heard[location] = at }
+	e.h = Handler(e.deps)
+	done := make(chan *httptest.ResponseRecorder)
+	go func() {
+		done <- e.do("POST", "/api/v1/import/prometheus", e.probe, `probe_success{monitor="web",instance="https://example.com/"} 0 1793500000000`+"\n"+
+			`beacon_probe_targets 1 1793500000000`+"\n")
+	}()
+	<-asked
+	o.mu.Lock()
+	n := len(o.results)
+	o.mu.Unlock()
+	if n != 1 || !heard["edge-a-us1"].Equal(time.UnixMilli(1793500000000)) {
+		t.Fatalf("while VictoriaMetrics hangs: %d results, heard %v", n, heard)
+	}
+	close(release)
+	code(t, <-done, http.StatusNoContent, "")
+
+	// a location's word is dated by what it measured, never later than now; a host's or a heartbeat's is none
+	heard = map[string]time.Time{}
+	e.deps.VM = nil
+	e.h = Handler(e.deps)
+	e.do("POST", "/api/v1/import/prometheus", e.probe, "beacon_probe_targets 0 1793900000000\n")
+	e.do("POST", "/api/v1/import/prometheus", e.probe2, "node_load1 1 1793500000000\n")
+	e.do("POST", "/api/v1/import/prometheus", e.host, "probe_success 1 1793500000000\n")
+	if len(heard) != 1 || !heard["edge-a-us1"].Equal(now) {
+		t.Fatalf("heard %v", heard)
 	}
 }
