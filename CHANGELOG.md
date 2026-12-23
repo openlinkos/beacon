@@ -25,6 +25,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 #### Fixed
 
 - After Beacon was away for some minutes, a monitor that fails at one location no longer goes down because that location reports first.
+- A monitor just made or resumed no longer goes down because the first location to report fails.
 - Monitors are judged while VictoriaMetrics does not answer.
 - Figures on a chart's axes are readable on high-resolution screens.
 

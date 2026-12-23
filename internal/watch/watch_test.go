@@ -258,6 +258,23 @@ func TestResources(t *testing.T) {
 	e.want("renewed", "-"+name+"critical")
 }
 
+// A location that pushes reports, one that missed several of its pushes or was never heard does not.
+func TestReporting(t *testing.T) {
+	e := newEnv(t, twoPlaces)
+	e.run(5*time.Minute, "tokyo-1")
+	if !e.w.Reporting("tokyo-1") || e.w.Reporting("paris-1") || e.w.Reporting("nowhere") {
+		t.Error("only tokyo-1 reports")
+	}
+	e.run(2 * time.Minute)
+	if !e.w.Reporting("tokyo-1") {
+		t.Error("one push missed")
+	}
+	e.run(2 * time.Minute)
+	if e.w.Reporting("tokyo-1") {
+		t.Error("silent for four minutes")
+	}
+}
+
 func TestAdopt(t *testing.T) {
 	e := newEnv(t, twoPlaces+`resources: [{name: example.com, kind: domain, expires: "2027-12-01"}]`)
 	in := []router.Postable{
