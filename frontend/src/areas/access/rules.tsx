@@ -103,7 +103,17 @@ function picks(kind: TargetKind, sel: MachineSelector | undefined, paths: Map<st
 const rulePicks = (r: AccessRule, paths: Map<string, string>, t: (s: string) => string) =>
   [...picks('machine', r.machines, paths, t), ...picks('cluster', r.clusters, paths, t), ...picks('database', r.databases, paths, t)]
 
-// PickName is one thing a rule selects; with onRemove, one that the form takes out again.
+// accountPicks are the accounts a rule gives, a database's with its mark; what is the same for machines and databases is
+// said once. With a target they are those of it the rule gives (here).
+function accountPicks({ rule: r, accounts: here }: Grant, target: Target | undefined, t: (s: string) => string): Pick[] {
+  if (target) return here.map(a => ({ key: a, text: a }))
+  const has = (sel?: MachineSelector) => !!(sel?.all || sel?.groups?.length || sel?.names?.length || sel?.labels?.length)
+  const list = (icon: string | undefined, only?: string[]): Pick[] => (only?.length ? only : ['']).map(a => ({ key: (icon ?? '') + '/' + a, icon, text: a || t('Every account') }))
+  const same = has(r.machines) && String(r.accounts ?? '') === String(r.database_accounts ?? '')
+  return [...(has(r.machines) ? list(undefined, r.accounts) : []), ...(has(r.databases) && !same ? list(targetIcon('database'), r.database_accounts) : [])]
+}
+
+// PickName is one thing a rule selects, or an account it gives; with onRemove, one that the form takes out again.
 function PickName({ p, onRemove }: { p: Pick; onRemove?: () => void }) {
   const { t } = useI18n()
   return (
@@ -174,16 +184,6 @@ export function AccessRulesPage() {
   const whoName = who.startsWith('user:') ? people.get(who.slice(5)) || who.slice(5) : who.slice(who.indexOf(':') + 1)
 
   const stateLabel = (s: string) => ({ active: t('Active'), scheduled: t('Scheduled'), expired: t('Expired'), disabled: t('Off') } as Record<string, string>)[s] ?? s
-  const every = <span className="muted-text">{t('Every account')}</span>
-  const accounts = ({ rule: r, accounts: here }: Grant) => {
-    if (target) return target.kind === 'cluster' ? '–' : <span className="account-names">{here.map(a => <code key={a}>{a}</code>)}</span>
-    const list = (kind: 'machine' | 'database', only?: string[]) => (
-      <span className="rule-accounts" key={kind}>{kind === 'database' && <Icon name="database" size="xs" />}{only?.length ? only.map(a => <code key={a}>{a}</code>) : every}</span>
-    )
-    const on = [...(picks('machine', r.machines, paths, t).length ? [list('machine', r.accounts)] : []), ...(picks('database', r.databases, paths, t).length ? [list('database', r.database_accounts)] : [])]
-    // the same for both is said once
-    return on.length === 0 ? '–' : on.length === 2 && String(r.accounts ?? '') === String(r.database_accounts ?? '') ? on[0] : <span className="account-names">{on}</span>
-  }
   const columns: Column<Grant>[] = [
     {
       key: 'name', header: t('Rule'), primary: true, width: '26%',
@@ -201,7 +201,10 @@ export function AccessRulesPage() {
       key: 'targets', header: t('May use'), value: ({ rule: r }) => rulePicks(r, paths, t).map(p => p.text).join(' '),
       render: ({ rule: r }) => <Few items={rulePicks(r, paths, t)} max={3} text={p => p.text} render={p => <PickName key={p.key} p={p} />} />,
     },
-    { key: 'accounts', header: t('Accounts'), phone: false, value: ({ rule: r }) => [...(r.accounts ?? []), ...(r.database_accounts ?? [])].join(' '), render: accounts },
+    {
+      key: 'accounts', header: t('Accounts'), phone: false, className: 'rule-accounts', value: ({ rule: r }) => [...(r.accounts ?? []), ...(r.database_accounts ?? [])].join(' '),
+      render: g => { const list = accountPicks(g, target, t); return list.length ? <Few items={list} max={3} text={p => p.text} render={p => <PickName key={p.key} p={p} />} /> : '–' },
+    },
     {
       key: 'state', header: t('State'), width: '210px', value: ({ rule: r }) => r.state,
       render: ({ rule: r }) => <span className="rule-state">
@@ -250,7 +253,7 @@ export function AccessRulesPage() {
           : <EmptyState icon="shield" title={t('No access rules')} />} />
       {selected && (writer && !selected.direct
         ? <RuleDialog key={selected.id} rule={selected} rules={all} machineGroups={machineGroups} subjects={subjects} people={people} targets={targets} onClose={close} onSaved={async () => { shut(close); await rules.reload() }} />
-        : <RuleFacts rule={selected} paths={paths} people={people} accounts={accounts({ rule: selected, accounts: target ? accountsOn(selected, target) : [] })} notes={<RuleNotes rule={selected} rules={all} subjects={subjects} targets={targets} />} onClose={close} />)}
+        : <RuleFacts rule={selected} paths={paths} people={people} accounts={accountPicks({ rule: selected, accounts: target ? accountsOn(selected, target) : [] }, target, t)} notes={<RuleNotes rule={selected} rules={all} subjects={subjects} targets={targets} />} onClose={close} />)}
       {adding && <RuleDialog rules={all} machineGroups={machineGroups} subjects={subjects} people={people} targets={targets} onClose={closeAdd} onSaved={async () => { shut(closeAdd); await rules.reload() }} />}
     </div>
   )
@@ -258,7 +261,7 @@ export function AccessRulesPage() {
 
 // RuleFacts is a rule as it stands, for whoever does not change it here: someone's own access, which stands on their
 // page, and every rule for a reader.
-function RuleFacts({ rule: r, paths, people, accounts, notes, onClose }: { rule: AccessRule; paths: Map<string, string>; people: Map<string, string>; accounts: ReactNode; notes: ReactNode; onClose: () => void }) {
+function RuleFacts({ rule: r, paths, people, accounts, notes, onClose }: { rule: AccessRule; paths: Map<string, string>; people: Map<string, string>; accounts: Pick[]; notes: ReactNode; onClose: () => void }) {
   const { t, format } = useI18n()
   const s = r.subjects[0]
   const page = r.direct && s && ({ agent: '/agents/', person: '/people/' } as Record<string, string>)[s.kind]
@@ -268,7 +271,7 @@ function RuleFacts({ rule: r, paths, people, accounts, notes, onClose }: { rule:
       <dl className="facts">
         <div><dt>{t('Granted to')}</dt><dd className="rule-all">{r.subjects.map(x => <SubjectName key={subjectKey(x)} s={x} people={people} />)}</dd></div>
         <div><dt>{t('May use')}</dt><dd className="rule-all">{rulePicks(r, paths, t).map(p => <PickName key={p.key} p={p} />)}</dd></div>
-        <div><dt>{t('Accounts')}</dt><dd>{accounts}</dd></div>
+        <div><dt>{t('Accounts')}</dt><dd className="rule-all">{accounts.length ? accounts.map(p => <PickName key={p.key} p={p} />) : '–'}</dd></div>
         {r.valid_from && <div><dt>{t('Valid from')}</dt><dd>{format.dateTime(r.valid_from)}</dd></div>}
         {r.valid_until && <div><dt>{t('Valid until')}</dt><dd>{format.dateTime(r.valid_until)}</dd></div>}
         {r.description && <div><dt>{t('Description')}</dt><dd>{r.description}</dd></div>}
