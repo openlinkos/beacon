@@ -25,6 +25,7 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 - After Beacon was away for some minutes, one failing location no longer takes a monitor down before the others have reported. The same for a monitor just made or resumed.
 - Monitors are judged while VictoriaMetrics does not answer.
 - Figures on a chart's axes are readable on high-resolution screens.
+- Started without its key file, Beacon says that `master.key` is missing and no longer writes a new one over data that has one.
 
 #### Before you upgrade
 
