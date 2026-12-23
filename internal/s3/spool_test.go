@@ -352,6 +352,9 @@ func TestSpoolTidyKeepsDirectoriesReservedForANewCapture(t *testing.T) {
 // A capture a killed instance left is sealed when it is asked for, up to its last whole line, and then
 // published as any other; one that another instance keeps is not here.
 func TestSpoolRecoversAnInterruptedCapture(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the capture stays open here, as a killed Beacon's does not, and is not renamed while it is")
+	}
 	var got atomic.Value
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPut {
