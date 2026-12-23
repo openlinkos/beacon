@@ -8,6 +8,8 @@ set -euo pipefail
 
 deploy=$(cd "$(dirname "$0")" && pwd)
 cd "$deploy"
+# shellcheck source=smoke-common.sh
+source ./smoke-common.sh
 # shellcheck source=smoke-failed-agent.sh
 source ./smoke-failed-agent.sh
 # shellcheck source=smoke-status-publication.sh
@@ -59,6 +61,10 @@ cleanup() {
       tail -n 8 "$work/oncall.log" "$work/phone.log" >&2 || true
     fi
   fi
+  if ((result != 0)); then
+    docker compose ps -a >&2 || true
+    smoke_ports
+  fi
   if [[ -n "$second_probe" ]]; then
     kill "$second_probe" 2>/dev/null || true
   fi
@@ -100,10 +106,11 @@ cp -R "$deploy/smoke/catalog" "$deploy/smoke/monitors" "$fixtures/"
 mv "$fixtures/catalog/status_pages.yaml" "$work/starter-status-pages.yaml"
 sed -i "s/status\.example\.com/$status_host/" "$fixtures/monitors/monitors.yaml"
 
-# The installation: compose.yaml and .env, and nothing else beside them.
+# The installation: compose.yaml and .env.
 printf '127.0.0.1 %s\n' "$status_host" | sudo tee -a /etc/hosts >/dev/null
 mkdir "$work/beacon"
 install -m 0644 "$deploy/compose.yaml" "$work/beacon/compose.yaml"
+smoke_https_on_loopback "$work/beacon"
 cd "$work/beacon"
 # Two probes of the runner's own check the monitors, and Beacon itself does not.
 printf 'BEACON_PUBLIC_URL=%s\nCOMPOSE_PROFILES=https\nBEACON_BUILTIN_PROBE=off\n' "$status_url" > .env

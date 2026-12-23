@@ -6,6 +6,8 @@
 set -euo pipefail
 
 deploy=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=smoke-common.sh
+source "$deploy/smoke-common.sh"
 old=v0.3.0-rc.64
 new=$(sed -n 's/.*BEACON_VERSION:-\(v[^}]*\)}.*/\1/p' "$deploy/compose.yaml")
 if [[ $(uname -s) != Linux ]] || docker container inspect beacon >/dev/null 2>&1 ||
@@ -25,6 +27,7 @@ cleanup() {
     docker compose ps -a >&2 || true
     docker compose logs --tail 60 >&2 || true
     docker logs --tail 20 edge-1 >&2 2>&1 || true
+    smoke_ports
   fi
   docker rm -f edge-1 >/dev/null 2>&1 || true
   docker compose down -v --remove-orphans >/dev/null 2>&1 || true
@@ -34,6 +37,7 @@ trap cleanup EXIT
 # 1. The old installation, with a domain that expires in five days. Its rule looks every 15 seconds here.
 git -C "$deploy" fetch -q --depth 1 origin "refs/tags/$old:refs/tags/$old"
 git -C "$deploy/.." archive "$old" deploy | tar -x -C "$work"
+smoke_https_on_loopback "$work/deploy" # stays when compose.yaml comes
 cd "$work/deploy"
 sed -i 's/interval: 5m/interval: 15s/' rules/expiry.yml
 grep -Fq 'interval: 15s' rules/expiry.yml

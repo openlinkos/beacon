@@ -6,6 +6,8 @@
 set -euo pipefail
 
 deploy=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=smoke-common.sh
+source "$deploy/smoke-common.sh"
 docker info >/dev/null
 if docker container inspect beacon >/dev/null 2>&1 || docker volume inspect beacon_beacon-data >/dev/null 2>&1; then
   echo 'This machine has a Beacon already: use a disposable runner.' >&2
@@ -26,6 +28,10 @@ cleanup() {
     docker compose ps -a >&2 || true
     docker compose logs --tail 60 >&2 || true
     docker logs --tail 20 beacon-probe >&2 2>&1 || true
+    if [[ -n "${csrf:-}" ]]; then
+      api GET /monitors | jq -c '.monitors[] | {id, state: (.state | {status, reason, failing, since})}' >&2 || true
+    fi
+    smoke_ports
   fi
   if [[ -s "$work/sshd.pid" ]]; then kill "$(cat "$work/sshd.pid")" 2>/dev/null || true; fi
   docker rm -f beacon-probe >/dev/null 2>&1 || true
@@ -76,9 +82,9 @@ api() {
 api GET /me | jq -e '.role == "owner"' >/dev/null
 passed 'The first account is an owner, and its link is used up'
 
-# 3. A monitor, checked from Beacon's own location. What it watches is the metrics store, so that Beacon must see
-#    it fail while it cannot write a single result there.
-api POST /monitors --data '{"id": "store", "name": "Metrics store", "type": "http",
+# 3. A monitor, checked from Beacon's own location alone: no other can find a name of compose.yaml's network. What it
+#    watches is the metrics store, so that Beacon must see it fail while it cannot write a single result there.
+api POST /monitors --data '{"id": "store", "name": "Metrics store", "type": "http", "locations": ["beacon"],
   "target": "http://victoriametrics:8428/health", "interval": 20, "timeout": 5, "severity": "warning"}' >/dev/null
 status_is() { api GET "/monitors/$1" | jq -e --arg want "$2" '.state.status == $want' >/dev/null; }
 wait_for 'The monitor is up' 120 status_is store up
@@ -98,10 +104,11 @@ stored() {
 }
 wait_for 'The metrics store has its results' 90 stored
 
-# 4. A job that reports in, at the address the answer gives: the same port as everything else.
-push=$(api POST /monitors --data '{"id": "backup", "name": "Nightly backup", "type": "push", "interval": 60}' | jq -er '.push_url')
+# 4. A job that reports in, at the address the answer gives: the same port as everything else. It reports once, and
+#    is not due again before this test ends.
+push=$(api POST /monitors --data '{"id": "backup", "name": "Hourly backup", "type": "push", "interval": 3600}' | jq -er '.push_url')
 [[ "$push" == "$url"/* ]]
-status_is backup up && exit 1
+status_is backup unknown
 curl -fsS "$push" >/dev/null
 wait_for 'The job reported in' 60 status_is backup up
 
@@ -164,12 +171,15 @@ passed 'A reverse proxy on the host is trusted'
 
 # 8. Everything made anew over the same volumes, now with the port open to the network from .env.
 printf 'BEACON_BIND=0.0.0.0\n' > .env
+judged() { api GET "/monitors/$1" | jq -ce '.state | [.status, .since]'; }
+backup=$(judged backup)
 docker compose down
 docker compose up -d --wait --wait-timeout 120
 api GET /me | jq -e '.username == "first-person"' >/dev/null
 api GET "/sessions/$session/recording" | cmp - "$work/recording"
 status_is store up
 status_is backup up
+test "$(judged backup)" = "$backup"
 passed 'The account, its sign-in, the recording and the monitors outlive the containers'
 outside=$(ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 recorded=$(sign_in_from "$outside" 203.0.113.8)
