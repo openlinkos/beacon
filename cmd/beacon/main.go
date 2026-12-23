@@ -294,6 +294,25 @@ func buildNotificationSenders(cfg *config.Config, log *slog.Logger, countFeishu 
 	return
 }
 
+// loadMasterKey reads the key file. Only data that no key has sealed yet gets a new one: for any other it
+// could open nothing, and would hide that the key file is missing.
+func loadMasterKey(st *store.Store, path string) ([]byte, error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		stored, err := st.LoadSettings()
+		if err != nil {
+			return nil, err
+		}
+		if len(stored.SSHKeys) > 0 || len(stored.Secrets) > 0 {
+			return nil, fmt.Errorf("the key file %s is missing: put the master.key of this data back", path)
+		}
+	}
+	key, err := secrets.LoadOrCreateKey(path)
+	if err != nil {
+		return nil, fmt.Errorf("the key file %s: %w", path, err)
+	}
+	return key, nil
+}
+
 func serve(args []string, stderr io.Writer) int {
 	log := slog.New(slog.NewJSONHandler(stderr, nil))
 	boot, ok := config.ParseServeFlags(args, stderr)
@@ -316,9 +335,9 @@ func serve(args []string, stderr io.Writer) int {
 	}
 	defer func() { _ = st.Close() }()
 
-	masterKey, err := secrets.LoadOrCreateKey(filepath.Join(boot.DataDir, "master.key"))
+	masterKey, err := loadMasterKey(st, filepath.Join(boot.DataDir, "master.key"))
 	if err != nil {
-		log.Error("cannot load or create master encryption key", "err", err)
+		log.Error("cannot start", "err", err)
 		return 1
 	}
 	defer clear(masterKey)

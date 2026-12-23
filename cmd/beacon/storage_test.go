@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -74,5 +76,52 @@ func TestStorageCheckCLI(t *testing.T) {
 	errb.Reset()
 	if code := run([]string{"storage", "check", "-data-dir", dataDir2}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "no database at") {
 		t.Fatalf("no database: %d %s %s", code, out.String(), errb.String())
+	}
+}
+
+// Data that a key has sealed is never given another: without its key file Beacon refuses to start, says so,
+// and leaves the directory as it is. Data without one, as on the first start, gets a key.
+func TestAMissingKeyFileIsNotReplaced(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "master.key")
+	open := func() *store.Store {
+		st, err := store.Open(filepath.Join(dir, "beacon.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	st := open()
+	key, err := loadMasterKey(st, path)
+	if err != nil {
+		t.Fatalf("the first start: %v", err)
+	}
+	if _, err := config.OpenManager(st, key, config.Seed{PublicURL: "http://localhost:17001"}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.Close()
+	kept, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+
+	var log bytes.Buffer
+	if code := serve([]string{"-data-dir", dir}, &log); code != 1 || !strings.Contains(log.String(), "master.key is missing") {
+		t.Errorf("exit %d: %s", code, log.String())
+	}
+	if files, _ := filepath.Glob(path + "*"); len(files) != 0 {
+		t.Errorf("a new key was written: %v", files)
+	}
+
+	if err := os.WriteFile(path, kept, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st = open()
+	defer func() { _ = st.Close() }()
+	if again, err := loadMasterKey(st, path); err != nil || !bytes.Equal(again, key) {
+		t.Errorf("with its key file back: %v", err)
 	}
 }
