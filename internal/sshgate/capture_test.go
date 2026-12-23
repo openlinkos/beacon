@@ -195,6 +195,17 @@ func runs(echo, command string) string {
 // typedLine is a line typed and echoed.
 func typedLine(s string) []string { return []string{"i" + s, "o" + s, "i\r"} }
 
+// redrawn is a line typed in Python from 3.13, which draws all of it again at each key, in colours: keys
+// typed at prompt, behind the indentation that is there.
+func redrawn(prompt, indent, keys string) string {
+	var b strings.Builder
+	for i := range keys {
+		at := len(prompt) + len(indent) + i
+		fmt.Fprintf(&b, "\x1b[?25l\x1b[%dD\x1b[1;35m%s\x1b[0m%s%s\x1b[%dD\x1b[?12l\x1b[?25h\x1b[%dC", at, prompt, indent, keys[:i+1], at+1, at+1)
+	}
+	return b.String()
+}
+
 // passed is what passed, one part after another.
 func passed(parts ...any) []string {
 	var out []string
@@ -215,6 +226,7 @@ func TestCaptureRecorded(t *testing.T) {
 	mysql := "\r\nWelcome to the MySQL monitor.  Commands end with ; or \\g.\r\nYour MySQL connection id is 12\r\n\r\nmysql> "
 	const table = "+---+\r\n| 1 |\r\n+---+\r\n| 1 |\r\n+---+\r\n1 row in set (0.00 sec)\r\n\r\n"
 	zero, one := 0, 1
+	const python, pythonRuns = "\x1b[?2004h\x1b[?1h\x1b=\x1b[?25l\x1b[1;35m>>> \x1b[0m\x1b[4D\x1b[?12l\x1b[?25h\x1b[4C", "\n\r\x1b[?2004l\x1b[?1l\x1b>"
 	cases := []struct {
 		name    string
 		cast    []string
@@ -223,6 +235,13 @@ func TestCaptureRecorded(t *testing.T) {
 		exits   map[string]*int
 		secrets []string // what must be nowhere
 	}{
+		{name: "a block in Python 3.14, which indents the next line", cast: passed("o"+me, typedLine("python3 -q"), "o\r\n"+python,
+			"i1+1\r", "o"+redrawn(">>> ", "", "1+1")+"\x1b[7D"+pythonRuns+"2\r\n"+python,
+			"ifor i in range(2):\r", "o"+redrawn(">>> ", "", "for i in range(2):")+"\x1b[?25l\x1b[22D\n\x1b[1;35m... \x1b[0m    \x1b[8D\x1b[?12l\x1b[?25h\x1b[8C",
+			"iprint('n', i)\r", "o"+redrawn("... ", "    ", "print('n', i)")+"\x1b[?25l\x1b[21D\n\x1b[1;35m... \x1b[0m    \x1b[8D\x1b[?12l\x1b[?25h\x1b[8C",
+			"i\r", "o\x1b[8D"+pythonRuns+"n 0\r\nn 1\r\n"+python, "i\x04", "o\x1b[4D"+pythonRuns+me, typedLine("echo ok"), "o\r\nok\r\n"+me),
+			want:    []string{"python3 -q", "python3 -q > 1+1", "python3 -q > for i in range(2):\nprint('n', i)", "echo ok"},
+			outputs: map[string]string{"1+1": "2", "for i in range(2):\nprint('n', i)": "n 0\nn 1", "echo ok": "ok"}},
 		{name: "bash 5 with marks", cast: passed(marked(0, me), typedLine("ls /x"), runs("", "ls /x"), "ols: cannot access '/x': No such file or directory\r\n", marked(2, me),
 			"i\x1b[A", "ols /x", "i\x7f\x7f", "o\b\b\x1b[K", "i/ho\t", "o/home/", "i\r", runs("", "ls /home/"), "ome\r\n", marked(0, me), "i\r", "o"+taken, marked(0, me)),
 			want: []string{"ls /x", "ls /home/"}, outputs: map[string]string{"ls /home/": "me"}, exits: map[string]*int{"ls /home/": &zero}},

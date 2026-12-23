@@ -26,8 +26,9 @@ var (
 	psqlRe     = regexp.MustCompile(`^\S*=[*!?]?[#>] ?$`)
 	psqlNextRe = regexp.MustCompile(`^\S*[-'"($][*!?]?[#>] ?$`)
 	// moreRe are the prompts of a line that goes on which stand for nothing else: python's and node's
-	// (...), sqlite's, ipython's, mysql's, and zsh's, which name what is open.
-	moreRe = regexp.MustCompile(`^(?:\.\.\. ?|\s*\.\.\.[>:] ?|\s+(?:;?->|['"` + "`" + `]>|/\*>) ?|(?:(?:` +
+	// (...), sqlite's, ipython's, mysql's, and zsh's, which name what is open. Python from 3.13 and ipython
+	// put the next line's indentation after theirs.
+	moreRe = regexp.MustCompile(`^(?:\.\.\. *|\s*\.\.\.[>:] *|\s+(?:;?->|['"` + "`" + `]>|/\*>) ?|(?:(?:` +
 		`for|while|repeat|select|until|if|then|else|elif|math|cond|cmdor|cmdand|pipe|errpipe|foreach|case|function|subsh|cursh|array|` +
 		`quote|dquote|bquote|cmdsubst|mathsubst|elif-then|heredocd?|braceparamd?|always) ?)+> ?|(?:foreach|while)\? ?)$`)
 	// sqlRe are the prompts of SQL clients whose statements end with a semicolon.
