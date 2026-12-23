@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -332,11 +333,11 @@ func TestEmergencyAccessBindsAccounts(t *testing.T) {
 	if l, _ := e.v.EmergencyAccessList(carol2); len(l.Designated) != 0 {
 		t.Fatalf("the new account sees the old relationship: %+v", l)
 	}
-	if x := e.emergencyOf(e.bob, r.ID); x.Valid {
-		t.Fatalf("the grantor sees it as no longer valid: %+v", x)
+	if l, _ := e.v.EmergencyAccessList(e.bob); len(l.Trusted) != 0 {
+		t.Fatalf("the relationship went with the contact: %+v", l)
 	}
-	// The grantor names the new carol; with the grantor's account gone, she still reaches what is
-	// left of the grantor's vault.
+	// The grantor names the new carol. Where an earlier version removed the grantor and left the items,
+	// she still reaches them.
 	e.fresh(e.bob)
 	r2, err := e.v.InviteEmergencyContact(e.ctx, e.bob, "console", EmergencyInput{Grantee: "carol", WaitDays: 1})
 	if err != nil {
@@ -349,7 +350,7 @@ func TestEmergencyAccessBindsAccounts(t *testing.T) {
 	if _, err := e.v.RequestEmergencyAccess(e.ctx, carol2, "console", r2.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := e.db.DeleteAccount("bob", func(store.Account, []string) []store.AuditEntry { return nil }); err != nil {
+	if err := e.db.Storage().Update(func(tx kv.Tx) error { return tx.Delete([]byte("accounts"), []byte("bob")) }); err != nil {
 		t.Fatal(err)
 	}
 	e.advance(day)

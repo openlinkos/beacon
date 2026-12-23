@@ -6,7 +6,7 @@ How to add a channel is in [Monitor a service](../guide/monitoring.md#channels).
 
 | Type | What it needs |
 | --- | --- |
-| `webhook` | A URL and a signing secret: signed JSON like the [notification webhook](../integrations/notification-webhook.md)'s, at `version` 2, with `title`, `text` and the alert's `monitor`, `service` and `reason` |
+| `webhook` | A URL and a signing secret: signed JSON like the [notification webhook](../integrations/notification-webhook.md)'s, at `version` 2, with `title`, `text` and the alert's `monitor`, `service`, `reason`, `seen` and `expected` ([Reasons of failure](monitors.md#reasons)) |
 | `slack` | The incoming webhook URL; or, with actions from the chat on, a bot token, the channel's ID and an app-level token ([Act on alerts from the chat](../guide/monitoring.md#chat-actions)) |
 | `discord`, `teams`, `google_chat`, `rocket_chat`, `flock`, `wecom` | The incoming webhook URL |
 | `stackfield` | The URL of a room's Chat Message webhook |

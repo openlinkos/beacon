@@ -42,6 +42,9 @@ type Tx interface {
 	Delete(bucket, key []byte) error
 	// Range calls fn for each key and value in bucket that has the prefix and falls inside the
 	// bounds, in key order (descending when r.Reverse), until fn returns false or the walk fails.
+	// fn may read and write in the same transaction, a Range of its own included. The walk goes on
+	// from the key it is at: fn is called for a key put ahead of it and not for one deleted there,
+	// with the value the key has by then, and never twice for one key.
 	Range(bucket []byte, r Range, fn func(k, v []byte) bool)
 	// Count is how many keys bucket holds.
 	Count(bucket []byte) int

@@ -5,11 +5,14 @@ import { useMemo, useState } from 'react'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { sameDestination, sameMailServer } from '../../lib/destination'
 import { useI18n } from '../../lib/i18n'
+import type { I18n } from '../../lib/i18n'
+import { href, Link } from '../../lib/router'
 import { useCan } from '../../lib/session'
-import { PageHeader, toast } from '../../ui'
+import { Field, PageHeader, toast } from '../../ui'
 import { SettingsGroup } from './parts'
 import { SettingsForm } from './settings-form'
 import type { GroupDef, Section } from './settings-form'
+import type { Setting } from './settings-search'
 
 type MailStatus = { configured: boolean; queued: number; last_sent?: string; last_error?: string; last_error_at?: string }
 
@@ -18,10 +21,11 @@ export type SystemSection = 'general' | 'security' | 'email' | 'storage'
 
 const mailServer = (read: (path: string) => string) => ({ host: read('email.host'), port: read('email.port'), security: read('email.security') })
 
-function useSections() {
-  const { t, languages } = useI18n()
-  return useMemo(() => {
-    const sections: Record<SystemSection, { title: string; groups: GroupDef[] }> = {
+type Sections = Record<SystemSection, { title: string; groups: GroupDef[] }>
+
+function sections(t: I18n['t'], languages: I18n['languages']): Sections {
+  return (
+    {
       general: {
         title: t('General'),
         groups: [
@@ -72,6 +76,7 @@ function useSections() {
               { path: 'storage.audit.retention', label: t('Keep logs for'), help: t('At least 1 day.'), kind: 'duration' },
               { path: 'storage.incident_retention', label: t('Keep incident history for'), kind: 'duration' },
             ],
+            more: <Field label={t('Recordings')}><Link className="setting-link" href={href('/ssh-access') + '#set-ssh.keep'}>{t('Set in SSH access')}</Link></Field>,
           },
           {
             title: 'VictoriaMetrics',
@@ -102,12 +107,19 @@ function useSections() {
         }],
       },
     }
-    return sections
-  }, [t, languages])
+  )
+}
+
+// systemSettings are the settings of these pages, for the search.
+export function systemSettings(): Setting[] {
+  return Object.entries(sections(text => text, [])).flatMap(([key, s]) => s.groups.flatMap(g => g.fields.map(f => (
+    { path: '/settings/' + key, page: s.title, group: g.title, label: f.label, field: f.path || f.secret }
+  ))))
 }
 
 export function SettingsPage({ section }: { section: SystemSection }) {
-  const current = useSections()[section]
+  const { t, languages } = useI18n()
+  const current = useMemo(() => sections(t, languages), [t, languages])[section]
   const data = useResource<Section & { mail?: MailStatus }>('/settings/' + section)
   return (
     <div className="page-stack">

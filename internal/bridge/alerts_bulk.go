@@ -34,7 +34,7 @@ type AlertResult struct {
 // AckAlerts acknowledges the firing alert groups of ids. One that a person has is left as it is, and so is
 // one anybody has when who is an agent or a token; taking over is for one alert at a time.
 func (b *Bridge) AckAlerts(ctx context.Context, ids []string, who Actor, note string) ([]AlertResult, error) {
-	return b.each(ctx, ids, func(ctx context.Context, g *store.Group) (string, string, error) {
+	return b.each(ctx, ids, who, func(ctx context.Context, g *store.Group) (string, string, error) {
 		if a := g.Ack; a.StopsEscalation() || a != nil && !pausesPeople(who) {
 			return "alert.acknowledged", a.By, fmt.Errorf("%s has it already", a.By)
 		}
@@ -51,7 +51,7 @@ func (b *Bridge) AckAlerts(ctx context.Context, ids []string, who Actor, note st
 // SilenceAlerts silences the firing alert groups of ids for d. One that a person silenced for longer keeps
 // that silence, and one that a person silenced at all when who is an agent or a token.
 func (b *Bridge) SilenceAlerts(ctx context.Context, ids []string, d time.Duration, who Actor, comment string) ([]AlertResult, error) {
-	return b.each(ctx, ids, func(ctx context.Context, g *store.Group) (string, string, error) {
+	return b.each(ctx, ids, who, func(ctx context.Context, g *store.Group) (string, string, error) {
 		if s := g.Silence; s.Pauses(b.now()) && (!pausesPeople(who) || s.Until.After(b.now().Add(d))) {
 			return "alert.silenced", s.By, fmt.Errorf("%s silenced it until %s", s.By, s.Until.UTC().Format(time.RFC3339))
 		}
@@ -64,7 +64,7 @@ func (b *Bridge) SilenceAlerts(ctx context.Context, ids []string, d time.Duratio
 
 // each does one thing to every firing alert group of ids, in their order, and tells the chat once: what one
 // alert's message would be when only one was done, else said with the titles, and after.
-func (b *Bridge) each(ctx context.Context, ids []string, do func(context.Context, *store.Group) (code, by string, err error), said func(n int) string, after string) ([]AlertResult, error) {
+func (b *Bridge) each(ctx context.Context, ids []string, who Actor, do func(context.Context, *store.Group) (code, by string, err error), said func(n int) string, after string) ([]AlertResult, error) {
 	if len(ids) == 0 || len(ids) > maxAlertsAtOnce {
 		return nil, fmt.Errorf("%w: name 1 to %d alerts", ErrBadInput, maxAlertsAtOnce)
 	}
@@ -88,11 +88,11 @@ func (b *Bridge) each(ctx context.Context, ids []string, do func(context.Context
 			r.Code, r.By, err = do(quiet, &g)
 		}
 		if ok {
-			r.Title = cleanLine(b.title(&g))
+			r.Title = cleanLine(b.titleIn(who.Lang, &g))
 		}
 		switch {
 		case err == nil:
-			r.OK, titles = true, append(titles, r.Title)
+			r.OK, titles = true, append(titles, cleanLine(b.title(&g)))
 		case errors.Is(err, ErrBadInput): // the same for each of them, before anything was done
 			return nil, err
 		default:

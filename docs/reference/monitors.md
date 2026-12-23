@@ -35,11 +35,11 @@ How to add a monitor is in [Monitor a service](../guide/monitoring.md).
 Every type shares:
 
 - `name`, `description` and `tags` (a name with an optional value, such as `team: web`; each tag's colour is set once for all monitors);
-- `interval` (seconds between checks: 60 by default, 20 to 86,400, and up to 31 days for a push monitor), `timeout` (20 seconds by default, or four fifths of an interval shorter than 25; at most 120, and shorter than the interval), `retries` (0 to 10, 0 by default) and `retry_interval` (20 to 86,400, the interval by default);
+- `interval` (seconds between checks: 60 by default, 3,600 for a domain, 20 to 86,400, and up to 31 days for a push monitor), `timeout` (20 seconds by default, or four fifths of an interval shorter than 25; at most 120, and shorter than the interval), `retries` (0 to 10, 0 by default) and `retry_interval` (20 to 86,400, the interval by default);
 - `locations` and `regions`: [where it is checked from](../guide/monitoring.md#targets);
 - `severity` (`critical` by default, `warning` or `info`), `failure_domain` and `labels` for its alerts;
 - `channels`, the [notification channels](../guide/monitoring.md#channels) that hear of it, and `resend_interval`, after how many checks they hear again while it stays down, with pauses that double after each, up to a day (0, the default, for no reminders);
-- `cert_expiry_days`, how many days before the certificate or the domain expires to warn (up to 365; 0, the default, for no warning);
+- `cert_expiry_days`, how many days before the certificate or the domain expires to warn (up to 365; 0 for no warning). A new monitor that leaves it out gets 14 if its checks speak TLS and 30 if it is an `rdap` monitor. In a file, or on a monitor that has none, leaving it out means 30 for `rdap` and no warning for the others;
 - `paused`, `upside_down`, `ip_version` and `parent`, the group it belongs to;
 - `machine`, the [machine to open](../guide/monitoring.md#add-an-http-monitor) during an outage.
 
@@ -234,7 +234,7 @@ and the probe takes `BEACON_PROBE_BROWSER=http://127.0.0.1:9222`. Then restart t
 
 ## Reasons of failure {#reasons}
 
-Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_failure_info{reason}` in VictoriaMetrics give it:
+Every failed check keeps its reason. The monitor's page, `get_alert` and `probe_failure_info{reason}` in VictoriaMetrics give it. For `http_status`, `body`, `keyword`, `dns_answer`, `json_query`, `value` and an expired certificate, `seen` and `expected` beside it give what the check saw and what the monitor expects (`502`, `2xx`), in the monitor's state and changes, in the alert's annotations and in the messages:
 
 | Reason | What happened |
 | --- | --- |

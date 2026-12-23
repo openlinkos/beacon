@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-aba09b29
+sourceHash: sha256-d0a975bb
 ---
 
 # 监控服务
@@ -68,7 +68,7 @@ Beacon 根据拨测节点推送的结果判断每个监控项的状态：
 
 这些告警会发给接收人和[通知渠道](#channels)，并执行[自愈规则](on-call.md)；监控项恢复时，告警随之恢复。每条告警都带原因和失败的拨测节点，各拨测节点的结果见[故障信息](on-call.md#the-evidence)。
 
-**分组的告警**列出组里失败的监控项和原因（`Shop is down: Shop API (Connection failed), Shop web (Unexpected HTTP status).`）。注解 `members` 按 id 列出它们和原因代码（`shop-api: connect, shop-web: http_status`），`reason` 取状态最差的那个监控项的原因。时间线里除了分组的状态变化，还有成员的状态变化，每条用 `member_of` 标明所属的分组。
+**分组的告警**列出组里失败的监控项和原因（`Shop is down: Shop API (Connection failed), Shop web (HTTP 502, expected 2xx).`）。注解 `members` 按 id 列出它们和原因代码（`shop-api: connect, shop-web: http_status`），`members_http` 列出其中的 HTTP 状态码（`shop-web: 502`），`reason` 取状态最差的那个监控项的原因。时间线里除了分组的状态变化，还有成员的状态变化，每条用 `member_of` 标明所属的分组。
 
 - **反转**（`upside_down: true`）把检测结果反过来：失败算正常，通过算故障。用于必须保持不可达的服务。
   - 告警里保留原本的检测结果：读取告警时看到的是 `ok: true` 和 `upside_down: true`，告警的原因是 `upside_down`。

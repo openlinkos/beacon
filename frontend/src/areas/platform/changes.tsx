@@ -73,7 +73,7 @@ function Deploys() {
   const changes = useResource<{ changes: Change[] }>('/changes', { query: { ...useTimeRange(), limit: 500 }, interval: 60_000 })
   const all = changes.data?.changes
   const rows = all?.filter(c => (!ofKind || c.kind === ofKind) && (!ofSource || c.source === ofSource))
-  const { count, clear } = useFilters(['range', 'from', 'to', 'kind', 'source'])
+  const { count, narrowed, clear } = useFilters(['range', 'from', 'to', 'kind', 'source'])
   const known = !!rows?.some(c => c.id === asked)
   // the one a link asks for may be older than the last week
   useEffect(() => { if (asked && all && !known && range !== '30d' && !from) setFilter({ range: '30d' }) }, [asked, all, known, range, from])
@@ -123,7 +123,7 @@ function Deploys() {
         </dl>
       )}
       unfolded={known ? asked : undefined}
-      empty={<NoRecords icon="git-commit" what={t('No changes in this time')} narrowed={count > 0} onClear={clear} />}
+      empty={<NoRecords icon="git-commit" what={t('No changes in this time')} narrowed={narrowed} onClear={clear} />}
     />
   )
 }
@@ -172,7 +172,7 @@ function Versions() {
   const { t } = useI18n()
   const asked = Number(useQueryParam('version')) || 0
   const query = { ...useAsked('person', 'actor', 'kind'), ...useTimeRange('') } // few a month: any time
-  const { count, clear } = useFilters(['range', 'from', 'to', 'person', 'actor', 'kind'])
+  const { count, narrowed: filtered, clear } = useFilters(['range', 'from', 'to', 'person', 'actor', 'kind'])
   const narrowed = JSON.stringify(query)
   const [paged, setPaged] = useState<{ of: string; before: number[] }>({ of: '', before: [] })
   const before = paged.of === narrowed ? paged.before : [] // another list begins at its newest
@@ -219,7 +219,7 @@ function Versions() {
           </div>
         </>
       )}
-      empty={<NoRecords icon="layers" what={t('No versions yet')} narrowed={count > 0} onClear={clear} />}
+      empty={<NoRecords icon="layers" standard="" what={t('No versions yet')} narrowed={filtered} onClear={clear} />}
     />
   )
 }

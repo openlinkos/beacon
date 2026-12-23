@@ -164,7 +164,7 @@ export function SendsPage({ selected }: { selected?: string }) {
       <DataTable label={t('Sends')} rows={sends.data?.sends} loading={sends.loading} error={sends.error && errorText(sends.error)} columns={columns}
         rowKey={s => s.id} urlState defaultSort={{ key: 'expires', dir: 'desc' }} searchPlaceholder={t('Search Sends')}
         onRowClick={s => navigate(href('/vault/sends/' + encodeURIComponent(s.id)) + location.search)} activeKey={selected}
-        empty={<EmptyState icon="send" title={t('No Sends')} action={newButton} />} />
+        empty={<EmptyState icon="send" title={t('No Sends')} />} />
       {open && (
         <SendDialog key={open.id} send={open} title={nameOf(open)} state={stateOf(open)}
           onCopy={held.has(open.id) ? () => void copyLink(open) : undefined} onDelete={() => remove(open)} onClose={close}

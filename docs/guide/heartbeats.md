@@ -8,7 +8,7 @@ A job reports in to a push monitor, and an alert fires when it is late. Beacon a
 
 ## Make a push monitor
 
-1. **Add a monitor of type `push`.** Its `interval` is how often the job must report, from 20 seconds to 31 days. Its `retries` is how many intervals it may miss before it is down.
+1. **Add a monitor of type `push`.** Its `interval` is how often the job must report, from 20 seconds to 31 days. Its `retries` is how many intervals it may miss before it is down: 0, unless you change it.
 
    In the console, open **Monitoring › Monitors**, choose **Add monitor** and the type **Push**, and save. A dialog then shows the **Push address** once: `/api/v1/push/` and the token, on the gateway (port 17006). For a new address, choose **New push token** in the monitor's **…** menu; the old one stops working at once.
 
@@ -70,11 +70,11 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 
 `kind` is `vps`, `domain`, `cert`, `token` or `service`.
 
-A `vps` named like a probe location also bounds that location. Past the date, the location is no longer expected to report, and its token can no longer write. A new date brings it back.
+A `vps` named like a probe location also bounds that location. Past the date, the location is no longer expected to report, and its token can no longer write: **Monitoring › Probe locations** shows **Machine expired**. A new date brings it back.
 
-Renew the resource and put the new date in, or take it out of the catalogue if you let it go. The alert then ends.
+Renew the resource and enter the new date, or remove it if you let it go: choose **Change date** on the alert's page or, for a probe location's machine, in the location's form, or send the `PUT` again (`DELETE` removes it). The alert then ends within minutes. Changing the date needs `config:write`.
 
-A domain or a certificate can also be read rather than written down: an `rdap` monitor reads a domain's expiry, and an HTTPS or TLS monitor its certificate's. With `cert_expiry_days` set, `DomainExpiring` or `CertificateExpiring` warns that many days before ([When a monitor is down](monitoring.md#evaluation)).
+A domain or a certificate can also be read rather than written down: an `rdap` monitor reads a domain's expiry, and an HTTPS or TLS monitor its certificate's. `DomainExpiring` warns 30 days before and `CertificateExpiring` 14, or as the monitor's form says under **Alerts** (`cert_expiry_days`, [When a monitor is down](monitoring.md#evaluation)).
 
 ## Check it
 

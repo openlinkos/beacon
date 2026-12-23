@@ -74,3 +74,56 @@ export function holds(who: { role?: string; disabled?: boolean; scopes?: string[
   if (who.disabled || who.role === 'viewer') return false
   return !who.scopes || who.scopes.includes(kind === 'cluster' ? 'kubernetes:access' : 'machines:ssh')
 }
+
+// barredBy says why a person can connect to no machine at all: their role, or that no rule gives them one, which takes
+// machines:ssh from them too.
+export function barredBy(me: { kind?: string; role?: string; scopes?: string[]; machine_scope?: string }): 'role' | 'rule' | undefined {
+  if (me.kind !== 'person') return undefined
+  if (!holds({ role: me.role }, 'machine')) return 'role'
+  return !holds(me, 'machine') || me.machine_scope === 'none' ? 'rule' : undefined
+}
+
+// RuleReach is what of a rule says whom it gives what, saved or as a form has it so far.
+export type RuleReach = Pick<AccessRule, 'subjects' | 'machines'> & Partial<Pick<AccessRule, 'id' | 'clusters' | 'databases' | 'accounts' | 'database_accounts' | 'machine_until'>>
+
+const chosen = (rule: RuleReach, kind: TargetKind) => ({ machine: rule.machines, cluster: rule.clusters, database: rule.databases })[kind]
+
+// exceeds reports whether other gives all that rule gives of a kind and more: another machine, another account, or
+// those added later too.
+function exceeds(other: AccessRule, rule: RuleReach, kind: TargetKind, targets: Target[], now: number): boolean {
+  const own = rule as AccessRule // a form's has all that selecting reads
+  let given = false
+  let more = !!chosen(other, kind)?.all && !chosen(rule, kind)?.all
+  for (const x of targets) {
+    if (x.kind !== kind) continue
+    const here = selects(own, x, now)
+    const there = selects(other, x, now)
+    if (here && !there) return false
+    const [a, b] = [here ? accountsOn(own, x) : [], there ? accountsOn(other, x) : []]
+    if (!a.every(n => b.includes(n))) return false
+    given ||= here
+    more ||= there && (!here || b.length > a.length)
+  }
+  return given && more
+}
+
+// Wider is another rule in force that gives some of a rule's subjects more than that rule does.
+export type Wider = { rule: AccessRule; subjects: Subject[] }
+
+// wider finds, for each of a rule's subjects, the other rule that gives them all it gives of a kind and more: access
+// is the sum of the rules, so this one does not confine them. Of several it is the one that gives the most.
+export function wider(rule: RuleReach, rules: AccessRule[], userGroups: { name: string; members?: string[] }[], targets: Target[], now = Date.now()): Wider[] {
+  const out = new Map<string, Wider>()
+  const size = (r: AccessRule) => targets.filter(x => selects(r, x, now)).length
+  for (const s of rule.subjects) {
+    const keys = subjectKeys(keyOf(s), userGroups)
+    const found = rules
+      .filter(r => r.id !== rule.id && r.state === 'active' && names(r, keys) && (['machine', 'cluster', 'database'] as const).some(kind => exceeds(r, rule, kind, targets, now)))
+      .sort((a, b) => size(b) - size(a))[0]
+    if (!found) continue
+    const one = out.get(found.id)
+    if (one) one.subjects.push(s)
+    else out.set(found.id, { rule: found, subjects: [s] })
+  }
+  return [...out.values()]
+}

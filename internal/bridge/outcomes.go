@@ -26,7 +26,9 @@ func (b *Bridge) IncidentOutcomesFor(p store.Principal, query OutcomeQuery) (Out
 		page.Outcomes, page.Before = []store.IncidentOutcome{}, ""
 	}
 	for i := range page.Outcomes {
-		page.Outcomes[i].Machines = reached(p, page.Outcomes[i].Machines)
+		o := &page.Outcomes[i]
+		o.Title = b.keptTitle(p.Lang, o.Title, o.Services)
+		o.Machines = reached(p, o.Machines)
 	}
 	if err == nil && p.MachinesLimited() {
 		access := b.d.Store.SessionAccess(p)
@@ -136,7 +138,7 @@ func (b *Bridge) summariseEpisode(g store.Group) store.IncidentOutcome {
 	participants := append([]store.Participation{}, g.Participation...)
 	slices.SortFunc(participants, func(a, c store.Participation) int { return c.At.Compare(a.At) })
 	return store.IncidentOutcome{
-		Group: g.ID, Title: cleanLine(b.title(&g)),
+		Group: g.ID, Title: cleanLine(b.recorded(&g)),
 		Severity: g.Severity, OpeningSeverity: g.OpeningSeverity, Origin: g.Origin, ExerciseRun: g.ExerciseRun, Services: services, Started: g.StartsAt, Resolved: g.ResolvedAt,
 		Participation: participants, Verification: verificationCounts(latest),
 		PassingCheck: passingCheck(&g), AgentDeliveries: outcomeAgentDeliveries(g.Agents), HumanAcknowledgement: human,

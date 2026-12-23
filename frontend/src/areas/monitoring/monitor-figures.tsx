@@ -6,6 +6,7 @@ import { useI18n } from '../../lib/i18n'
 import { Card, Chart, Glide, HeartbeatBar, StatCard } from '../../ui'
 import type { ChartSpan } from '../../ui/Chart'
 import type { Beat as StripBeat } from '../../ui'
+import { warnDays } from './expiry-warning'
 import { beatStatus, locationName, percent } from './shared'
 import type { Beat, Location, MonitorEvent, MonitorItem } from './shared'
 
@@ -43,6 +44,8 @@ export function Health({ m, stats: st, timed, note, tipOf }: {
   const beats = m.state.beats ?? []
   const down = m.state.status === 'down' || m.state.status === 'degraded'
   const said = [m.state.last_check ? t('Last check {when}', { when: format.relative(m.state.last_check) }) : t('No check yet'), note]
+  const warn = warnDays(m)
+  const expires = (at?: string) => [format.date(at), !warn && t('No warning')].filter(Boolean).join(' · ')
   const time = (at: string) => (Date.now() - Date.parse(at) < 20 * 3600_000 ? format.time(at) : format.dateTime(at))
   return (
     <div className="mon-health">
@@ -59,10 +62,10 @@ export function Health({ m, stats: st, timed, note, tipOf }: {
         <StatCard label={t('Uptime')} value={percent(format, st.uptime_30d)} hint={t('30 days')} />
         <StatCard label={t('Uptime')} value={percent(format, st.uptime_1y)} hint={t('1 year')} />
         {st.cert_days_left !== undefined && (
-          <StatCard label={t('Certificate')} value={st.cert_days_left} unit={t('days')} hint={format.date(st.cert_expires_at)} tone={st.cert_days_left < 14 ? 'warning' : undefined} />
+          <StatCard label={t('Certificate')} value={st.cert_days_left} unit={t('days')} hint={expires(st.cert_expires_at)} tone={st.cert_days_left < (warn || 14) ? 'warning' : undefined} />
         )}
         {st.domain_days_left !== undefined && (
-          <StatCard label={t('Domain')} value={st.domain_days_left} unit={t('days')} hint={format.date(st.domain_expires_at)} tone={st.domain_days_left < 30 ? 'warning' : undefined} />
+          <StatCard label={t('Domain')} value={st.domain_days_left} unit={t('days')} hint={expires(st.domain_expires_at)} tone={st.domain_days_left < (warn || 30) ? 'warning' : undefined} />
         )}
       </div>
     </div>

@@ -61,20 +61,15 @@ export function scopesText(t: T, scopes: string[]): string[] {
 
 // machineAccessText says which machines an access reaches: access is every, all, named or none.
 export function machineAccessText(t: T, access: string | undefined, machines: string[] = []): string {
-  const names = machines.join(', ')
   switch (access) {
-    case 'every':
-      return t('Every machine, core ones included')
+    case 'every': // an owner's
     case 'all':
-      return machines.length
-        ? t('All machines except core ones, and these core machines: {names}', { names })
-        : t('All machines except core ones, including machines added later')
+      return t('All machines, including machines added later')
     case 'named':
-      return machines.length ? t('Only {names}', { names }) : t('No machines')
     case 'none':
-      return t('No machines')
+      return machines.length ? t('Only {names}', { names: machines.join(t(', ')) }) : t('No machines')
   }
-  return machines.length ? t('Only {names}', { names }) : '—'
+  return machines.length ? t('Only {names}', { names: machines.join(t(', ')) }) : '—'
 }
 
 // What an action came through, by the records' word for it; names (MCP, SSH, Slack) stay as they are.

@@ -168,7 +168,8 @@ func (st *state) account(username string) *store.Account {
 }
 
 // valid reports whether r still names the people it was made for: the contact's account as it was,
-// and the grantor's, unless that is gone (when the grantor's items are all that is left of them).
+// and the grantor's, unless that is gone: an earlier version removed it and left the items, which the
+// contact still reaches until the name is given again.
 func (st *state) valid(r *emergencyRow) bool {
 	grantee := st.account(r.Grantee)
 	if grantee == nil || grantee.Disabled || !grantee.Created.Equal(r.GranteeCreated) {
@@ -223,16 +224,15 @@ func (s *Service) EmergencyAccessList(p store.Principal) (EmergencyLists, error)
 		if !w.person() {
 			return ErrDenied
 		}
+		a := st.account(w.user)
 		for _, r := range st.emerg {
 			v := st.emergencyView(r)
-			switch w.user {
-			case r.Grantor:
+			switch { // one of an earlier account of the same name is not theirs
+			case a == nil:
+			case r.Grantor == w.user && a.Created.Equal(r.GrantorCreated):
 				out.Trusted = append(out.Trusted, v)
-			case r.Grantee:
-				// an invitation made for an earlier account of the same name is not theirs
-				if a := st.account(w.user); a != nil && a.Created.Equal(r.GranteeCreated) {
-					out.Designated = append(out.Designated, v)
-				}
+			case r.Grantee == w.user && a.Created.Equal(r.GranteeCreated):
+				out.Designated = append(out.Designated, v)
 			}
 			if w.p.Owner() { // Beacon's owners, not the vault's admins: emergency access is personal
 				out.All = append(out.All, v)

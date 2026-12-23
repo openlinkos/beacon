@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/catalog"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/store"
@@ -291,8 +292,15 @@ type Saved struct {
 	PushURL string               `json:"push_url,omitempty"` // the new token's address
 }
 
-// Create adds a monitor. Without an id it gets one from its name; an id in use is a conflict.
+// Create adds a monitor. Without an id it gets one from its name; an id in use is a conflict. One that does
+// not say when to warn of its certificate or its domain warns by default.
 func (s *Service) Create(ctx context.Context, who configdb.Actor, actor bridge.Actor, m monitor.Monitor, note string) (Saved, error) {
+	m.Normalize()
+	m.WarnByDefault(m.Docker != nil && slices.ContainsFunc(s.Config.State().Catalog.DockerHosts, func(h catalog.DockerHost) bool { return h.Name == m.Docker.Host && h.TLS }))
+	return s.create(ctx, who, actor, m, note)
+}
+
+func (s *Service) create(ctx context.Context, who configdb.Actor, actor bridge.Actor, m monitor.Monitor, note string) (Saved, error) {
 	st := s.Config.State()
 	if strings.TrimSpace(m.ID) == "" {
 		m.ID = s.freeID(st, monitor.Slug(m.Name))
@@ -443,8 +451,8 @@ func (s *Service) Clone(ctx context.Context, who configdb.Actor, actor bridge.Ac
 	if c.ID == "" {
 		c.ID = s.freeID(s.Config.State(), m.ID+"-copy")
 	}
-	c.Machine = nil // a designated machine is chosen anew, with the access it takes
-	return s.Create(ctx, who, actor, c, "clone of "+id)
+	c.Machine = nil                                     // a designated machine is chosen anew, with the access it takes
+	return s.create(ctx, who, actor, c, "clone of "+id) // which warns as the original does
 }
 
 // RotatePushToken issues a push monitor's token anew; the old one stops working.

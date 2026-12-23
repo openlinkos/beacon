@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -78,6 +79,7 @@ type Result struct {
 	Success         bool
 	Reason          string // why it failed
 	Detail          string // the error, for the log; never in metrics (it may hold anything a server said)
+	Seen            string // what the check compared and did not take: a DNS answer, a value (evidence); as untrusted as Detail
 	Duration        time.Duration
 	Samples         []Sample
 	ExerciseReceipt string `json:"-"`
@@ -362,9 +364,48 @@ func fail(reason string, err error) Result {
 	r := Result{Reason: reason}
 	if err != nil {
 		r.Detail = err.Error()
+		r.evidence(err)
 	}
 	return r
 }
+
+// maxSeen is the most characters of what a check saw that it tells.
+const maxSeen = 100
+
+// clipSeen is s, cut to maxSeen characters.
+func clipSeen(s string) string {
+	n := 0
+	for i := range s {
+		if n++; n > maxSeen {
+			return s[:i] + "…"
+		}
+	}
+	return s
+}
+
+// seenError is a comparison that did not hold, with the value it was made with.
+type seenError struct {
+	seen string
+	error
+}
+
+// evidence notes in r what err knows of what was seen: the value a comparison did not hold for, and the
+// expiry of a certificate that was not taken, which may be why.
+func (r *Result) evidence(err error) {
+	var se *seenError
+	if errors.As(err, &se) {
+		r.Seen = clipSeen(se.seen)
+	}
+	var ce *tls.CertificateVerificationError
+	if !errors.As(err, &ce) || slices.ContainsFunc(r.Samples, func(s Sample) bool { return s.Name == certExpirySample }) {
+		return
+	}
+	if exp, ok := certExpiry(&tls.ConnectionState{PeerCertificates: ce.UnverifiedCertificates}); ok {
+		r.Samples = append(r.Samples, Sample{Name: certExpirySample, Value: exp})
+	}
+}
+
+const certExpirySample = "probe_ssl_earliest_cert_expiry"
 
 // drain reads at most n bytes of a body and closes it.
 func drain(rc io.ReadCloser, n int64) []byte {

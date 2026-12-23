@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1b8632d3
+sourceHash: sha256-1457c0c3
 ---
 
 # 推送监控
@@ -12,7 +12,7 @@ sourceHash: sha256-1b8632d3
 
 ## 添加推送监控 {#make-a-push-monitor}
 
-1. **添加一个 `push` 类型的监控项。** `interval` 是任务最长多久上报一次，20 秒到 31 天。`retries` 是最多可以错过几个间隔，超过就算故障。
+1. **添加一个 `push` 类型的监控项。** `interval` 是任务最长多久上报一次，20 秒到 31 天。`retries` 是最多可以错过几个间隔，超过就算故障，默认为 0。
 
    在控制台打开**监控 › 监控项**，点**添加监控项**，类型选**推送**，然后保存。随后的对话框显示**推送地址**，只显示一次：`/api/v1/push/` 加令牌，在网关上（端口 17006）。要换新地址，在监控项的 **…** 菜单里选**新的推送令牌**，旧地址立即失效。
 
@@ -74,11 +74,11 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 
 `kind` 是 `vps`、`domain`、`cert`、`token` 或 `service`。
 
-与拨测节点同名的 `vps` 到期后，这个拨测节点不再计入应当上报的拨测节点，它的令牌也不能再写入数据。填入新日期后恢复。
+与拨测节点同名的 `vps` 到期后，这个拨测节点不再计入应当上报的拨测节点，它的令牌也不能再写入数据，**监控 › 拨测节点**里显示**机器已到期**。填入新日期后恢复。
 
-续期后填入新日期；不再使用的资源，从目录里删除。告警随之结束。
+续期后填入新日期，不再使用的资源则删除：在告警的详情页点**修改日期**（拨测节点的机器也可以在节点的表单里修改），或再发送一次 `PUT`（`DELETE` 为删除）。告警会在几分钟内结束。修改日期需要 `config:write` 权限。
 
-域名和证书的到期时间可以自动读取：`rdap` 监控项读取域名的到期时间，HTTPS 或 TLS 监控项读取证书的到期时间。设置 `cert_expiry_days` 后，`DomainExpiring` 或 `CertificateExpiring` 会提前这么多天提醒（[监控项什么时候算故障](monitoring.md#evaluation)）。
+域名和证书的到期时间可以自动读取：`rdap` 监控项读取域名的到期时间，HTTPS 或 TLS 监控项读取证书的到期时间。`DomainExpiring` 默认提前 30 天提醒，`CertificateExpiring` 默认提前 14 天，天数在监控项表单的**告警**里改（`cert_expiry_days`，[监控项什么时候算故障](monitoring.md#evaluation)）。
 
 ## 检查一下 {#check-it}
 

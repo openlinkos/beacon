@@ -38,7 +38,7 @@ func (b *Bridge) ShareTarget(who Actor, kind, id string) (ShareTarget, error) {
 	switch kind {
 	case "alert":
 		if g, ok := b.d.Store.Group(id); ok {
-			return ShareTarget{Kind: kind, ID: id, Title: b.title(&g), path: link.IncidentPath(id, g.Episode)}, nil
+			return ShareTarget{Kind: kind, ID: id, Title: b.titleIn(who.Lang, &g), path: link.IncidentPath(id, g.Episode)}, nil
 		}
 	case "session":
 		if r, ok := b.d.Store.Session(id); ok {

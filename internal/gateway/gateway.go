@@ -482,7 +482,7 @@ func (g *gateway) agent(w http.ResponseWriter, _ *http.Request, t store.Token) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	settings := targets.Settings{Location: l.ID, ProbeTimeoutSeconds: l.Probe.Timeout.D().Seconds(), ProbeRetries: l.Probe.Retries}
+	settings := targets.Settings{Location: l.ID, ProbeTimeoutSeconds: l.Probe.Timeout.D().Seconds(), ProbeRetries: l.Probe.Retries, Seen: true}
 	if g.Exercise != nil {
 		now := g.Now()
 		run := g.Auth.Store.DrillRun()

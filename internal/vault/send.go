@@ -310,7 +310,7 @@ func (st *state) sendsOf(user string) []*sendRow {
 	var out []*sendRow
 	st.tx.Range(sendsBucket, kvRangeAll, func(_, v []byte) bool {
 		var r sendRow
-		if json.Unmarshal(v, &r) == nil && r.Owner == user {
+		if json.Unmarshal(v, &r) == nil && st.bearer(r.Owner, r.Created, r.Updated) == user {
 			out = append(out, &r)
 		}
 		return true
@@ -375,7 +375,7 @@ func (s *Service) UpdateSend(ctx context.Context, p store.Principal, via, id str
 	var out Send
 	err := s.sendWrite(ctx, p, func(st *state, w who) error {
 		r, ok := getSend(st.tx, id)
-		if !ok || r.Owner != w.user {
+		if !ok || st.bearer(r.Owner, r.Created, r.Updated) != w.user {
 			return ErrNotFound
 		}
 		if in.Revision != r.Version {
@@ -397,7 +397,7 @@ func (s *Service) UpdateSend(ctx context.Context, p store.Principal, via, id str
 func (s *Service) DeleteSend(ctx context.Context, p store.Principal, via, id string) error {
 	return s.sendWrite(ctx, p, func(st *state, w who) error {
 		r, ok := getSend(st.tx, id)
-		if !ok || r.Owner != w.user {
+		if !ok || st.bearer(r.Owner, r.Created, r.Updated) != w.user {
 			return ErrNotFound
 		}
 		st.record(marked(w.event(via, "vault.send.delete", r.ID, ""), store.VaultOpen))

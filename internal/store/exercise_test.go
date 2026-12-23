@@ -2,7 +2,6 @@ package store
 
 import (
 	"errors"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -10,12 +9,7 @@ import (
 )
 
 func TestDrillRunAndObservationsSurviveRestart(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "store.db")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = s.Close() }()
+	s, path := open(t)
 	now := time.Now().UTC()
 	if err := s.SetTime("drill", now.Add(time.Minute)); err != nil {
 		t.Fatal(err)
@@ -40,10 +34,11 @@ func TestDrillRunAndObservationsSurviveRestart(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	s, err = Open(path)
+	s, err = reopen(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = s.Close() }()
 	stopped, evidence, err := s.DrillEvidence()
 	if err != nil || stopped.ID != run.ID || stopped.Active(now.Add(6*time.Second)) || len(evidence) != 1 || evidence[0].Run != run.ID {
 		t.Fatalf("restart lost exact source proof: %+v %+v %v", stopped, evidence, err)
