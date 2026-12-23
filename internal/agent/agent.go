@@ -318,6 +318,19 @@ func (a *Agent) probeDue(ctx context.Context, w *bytes.Buffer, at time.Time, all
 	jobs, results, attempts := a.probeGroups(ctx, groups, at)
 	a.writeResults(w, jobs, results, attempts, at)
 	a.sendScreenshots(ctx, jobs, results, at)
+	if ctx.Err() == nil { // else the agent stops: nothing is due any more, and results may be missing
+		a.schedule(groups, results, at)
+	}
+	for _, r := range results {
+		if r.ExerciseReceipt != "" {
+			return r.ExerciseReceipt
+		}
+	}
+	return ""
+}
+
+// schedule works out when each target of the groups is due next, from its result.
+func (a *Agent) schedule(groups []targets.Group, results []probe.Result, at time.Time) {
 	i := 0
 	for _, g := range groups {
 		every := secondsOr(g.IntervalSeconds, a.cfg.Interval)
@@ -332,12 +345,6 @@ func (a *Agent) probeDue(ctx context.Context, w *bytes.Buffer, at time.Time, all
 			i++
 		}
 	}
-	for _, r := range results {
-		if r.ExerciseReceipt != "" {
-			return r.ExerciseReceipt
-		}
-	}
-	return ""
 }
 
 // secondsOr is s seconds, or d when s is not positive; never under five seconds.
@@ -349,7 +356,8 @@ func secondsOr(s float64, d time.Duration) time.Duration {
 }
 
 // probeGroups probes every target of the groups, up to Parallel at once, and returns the jobs with each
-// one's result and attempts. The cycle and requests to probe on demand share it.
+// one's result and attempts. The cycle and requests to probe on demand share it. A check that ctx breaks
+// off, because the agent stops, found nothing out about its target: it is left out.
 func (a *Agent) probeGroups(ctx context.Context, groups []targets.Group, at time.Time) ([]job, []probe.Result, []int) {
 	var jobs []job
 	for _, g := range groups {
@@ -359,6 +367,7 @@ func (a *Agent) probeGroups(ctx context.Context, groups []targets.Group, at time
 	}
 	results := make([]probe.Result, len(jobs))
 	attempts := make([]int, len(jobs))
+	broken := make([]bool, len(jobs)) // off, by ctx
 	sem := make(chan struct{}, a.cfg.Parallel)
 	var wg sync.WaitGroup
 	a.mu.RLock()
@@ -383,10 +392,18 @@ func (a *Agent) probeGroups(ctx context.Context, groups []targets.Group, at time
 				ctx = probe.WithScreenshots(ctx, a.shots.policy(jobKey(targets.Group{Labels: j.labels}, j.target), at))
 			}
 			results[i], attempts[i] = a.run(ctx, m, j.target, challenge, at)
+			broken[i] = !results[i].Success && ctx.Err() != nil
 		}()
 	}
 	wg.Wait()
-	return jobs, results, attempts
+	n := 0
+	for i := range jobs {
+		if !broken[i] {
+			jobs[n], results[n], attempts[n] = jobs[i], results[i], attempts[i]
+			n++
+		}
+	}
+	return jobs[:n], results[:n], attempts[:n]
 }
 
 // writeResults writes the samples of probed jobs, the same names and labels however the probe was asked
