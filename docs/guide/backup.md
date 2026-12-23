@@ -65,6 +65,15 @@ docker run --rm -v beacon_victoriametrics-data:/storage -v "$PWD/backup":/backup
 docker compose start victoriametrics
 ```
 
+To put it back, name that file `metrics.tgz`, put it in the folder with `compose.yaml`, and run:
+
+```bash
+docker compose stop victoriametrics
+docker run --rm -v beacon_victoriametrics-data:/storage -v "$PWD":/backup alpine \
+  sh -c 'rm -rf /storage/* && tar -xzf /backup/metrics.tgz -C /storage'
+docker compose start victoriametrics
+```
+
 ## Next {#next}
 
 - [Watch the nightly backup](monitors.md#push)

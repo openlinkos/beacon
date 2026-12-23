@@ -109,7 +109,7 @@ You need PostgreSQL 14 or later, with a database of its own for Beacon and the r
 
 4. Run `docker compose up -d`.
 
-Back up the database with `pg_dump`, and [the volume](../guide/backup.md) as before: the key file and the recordings are in it.
+Back up [the volume](../guide/backup.md) as before, with the key file and the recordings in it, and then the database with `pg_dump`. The vault does not open on a database older than the volume. To restore, stop Beacon, put the database back, then the volume.
 
 ## A standby {#standby}
 

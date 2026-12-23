@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-842546b2
+sourceHash: sha256-d8dd0129
 ---
 
 # 备份
@@ -66,6 +66,15 @@ docker compose exec beacon beacon storage check
 docker compose stop victoriametrics
 docker run --rm -v beacon_victoriametrics-data:/storage -v "$PWD/backup":/backup alpine \
   tar -czf /backup/metrics-$(date +%F).tgz -C /storage .
+docker compose start victoriametrics
+```
+
+恢复时，把这个文件改名为 `metrics.tgz`，放到 `compose.yaml` 所在的目录，再运行：
+
+```bash
+docker compose stop victoriametrics
+docker run --rm -v beacon_victoriametrics-data:/storage -v "$PWD":/backup alpine \
+  sh -c 'rm -rf /storage/* && tar -xzf /backup/metrics.tgz -C /storage'
 docker compose start victoriametrics
 ```
 

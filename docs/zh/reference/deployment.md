@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5cf44663
+sourceHash: sha256-0d671839
 ---
 
 # 部署
@@ -113,7 +113,7 @@ BEACON_TRUSTED_PROXIES=docker, 10.0.0.9
 
 4. 运行 `docker compose up -d`。
 
-备份时用 `pg_dump` 备份数据库，再照常[备份](../guide/backup.md)数据卷，里面有密钥文件和录像。
+备份时先照常[备份](../guide/backup.md)数据卷，里面有密钥文件和录像，再用 `pg_dump` 备份数据库。数据库比数据卷旧时，密码库打不开。恢复时先停止 Beacon，恢复数据库，再恢复数据卷。
 
 ## 主备 {#standby}
 
