@@ -21,7 +21,7 @@ import (
 // the queue of pushes VictoriaMetrics did not take, are in dir.
 type builtinProbe struct {
 	cdb *configdb.Service
-	gw  *gateway.Runtime // nil without the gateway, when there is nothing to push to
+	gw  *gateway.Runtime // while this instance leads
 	dir string
 	log *slog.Logger // Beacon's
 	run *slog.Logger // the agent's: warnings only, as each failed check is a result already
@@ -65,14 +65,7 @@ func (b *builtinProbe) lead(gw *gateway.Runtime, loaded <-chan struct{}) func(co
 		}
 		b.mu.Lock()
 		b.gw, b.leader = gw, ctx
-		on := b.on
 		b.mu.Unlock()
-		if gw == nil {
-			if on {
-				b.log.Warn("Beacon's own probe location checks nothing without the gateway: start beacon serve with -gateway-listen")
-			}
-			return
-		}
 		b.reconcile()
 		<-ctx.Done()
 		b.reconcile()

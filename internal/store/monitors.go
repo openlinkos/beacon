@@ -42,3 +42,21 @@ func (s *Store) PutMonitorStates(states map[string][]byte) error {
 		return nil
 	})
 }
+
+// keyWatch is what package watch keeps: what each probe location last sent, and the alerts it raised.
+var keyWatch = []byte("watch")
+
+// WatchState reads the state of package watch, nil when there is none yet.
+func (s *Store) WatchState() ([]byte, error) {
+	var out []byte
+	err := s.db.View(func(tx kv.Tx) error {
+		out = append(out, tx.Get(bucketMeta, keyWatch)...)
+		return nil
+	})
+	return out, err
+}
+
+// PutWatchState stores the state of package watch.
+func (s *Store) PutWatchState(b []byte) error {
+	return s.db.Update(func(tx kv.Tx) error { return tx.Put(bucketMeta, keyWatch, b) })
+}

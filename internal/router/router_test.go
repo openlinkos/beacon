@@ -457,3 +457,68 @@ func TestInhibitionLeavesOne(t *testing.T) {
 		t.Fatalf("%d of 2 alerts were told", len(hooks))
 	}
 }
+
+// Beacon and the rule engine may both judge the same thing: one alert, told once, which fires while either
+// says so.
+func TestTwoJudgesOneAlert(t *testing.T) {
+	loc := map[string]string{"alertname": "ProbeLocationDown", "service": "probe-tokyo-1", "location": "tokyo-1", "severity": "warning"}
+	say := func(e *env, own, fires bool, summary string) {
+		t.Helper()
+		until := e.now.Add(3 * time.Minute)
+		if !fires {
+			until = e.now
+		}
+		if err := e.r.Ingest("", []Postable{{Labels: loc, Annotations: map[string]string{"summary": summary}, StartsAt: e.now.Add(-time.Minute), EndsAt: until, Own: own}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, first := range map[string]bool{"Beacon first": true, "the rule engine first": false} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, base)
+			say(e, first, true, "down")
+			e.tick(31 * time.Second)
+			if h := e.s.take(); len(h) != 1 || len(h[0].Alerts) != 1 {
+				t.Fatalf("told once: %+v", h)
+			}
+			say(e, !first, true, "down")
+			e.tick(150 * time.Second)
+			if h := e.s.take(); len(h) != 0 {
+				t.Fatalf("told again when the other said it: %+v", h)
+			}
+			say(e, first, true, "down")
+			say(e, !first, true, "down")
+			say(e, first, false, "")
+			e.tick(150 * time.Second)
+			if h := e.s.take(); len(h) != 0 || e.r.Firing() != 1 {
+				t.Fatalf("ended while the other says it fires: %+v", h)
+			}
+			say(e, !first, false, "")
+			e.tick(5 * time.Second)
+			if h := e.s.take(); len(h) != 1 || h[0].Status != "resolved" {
+				t.Fatalf("ends when neither says it: %+v", h)
+			}
+		})
+	}
+
+	t.Run("one of them goes away", func(t *testing.T) {
+		e := newEnv(t, base)
+		say(e, false, true, "the words of the rule")
+		say(e, true, true, "down")
+		e.tick(31 * time.Second)
+		if h := e.s.take(); len(h) != 1 || h[0].CommonAnnotations["summary"] != "the words of the rule" {
+			t.Fatalf("the rule engine's words stand while it speaks: %+v", h)
+		}
+		for range 5 {
+			e.tick(time.Minute)
+			say(e, true, true, "down")
+		}
+		if h := e.s.take(); len(h) != 0 || e.r.Firing() != 1 {
+			t.Fatalf("the alert outlives a rule engine that went away, in silence: %+v", h)
+		}
+		say(e, true, false, "")
+		e.tick(5 * time.Second)
+		if h := e.s.take(); len(h) != 1 || h[0].Status != "resolved" {
+			t.Fatalf("and ends: %+v", h)
+		}
+	})
+}
