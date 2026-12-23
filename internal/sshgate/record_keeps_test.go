@@ -65,9 +65,11 @@ func TestRecordingKeepsWhatItHadWhenItsFileFails(t *testing.T) {
 			if got := castOf(t, filepath.Join(e.dir, tr.Recording+".cast"), "o"); !slices.Equal(got, []string{"first\r\n", "second\r\n"}) {
 				t.Fatalf("the recording holds %q", got)
 			}
-			if _, err := e.g.Recording(tr.ID); err != nil {
+			f, err := e.g.Recording(tr.ID)
+			if err != nil {
 				t.Fatalf("it cannot be replayed: %v", err)
 			}
+			_ = f.Close()
 		})
 	}
 }
