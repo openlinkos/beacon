@@ -11,7 +11,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// The gateway reads every sample a probe pushes on its way to VictoriaMetrics, so it hands the
+// The gateway reads every sample a probe pushes before it passes it on to VictoriaMetrics, so it hands the
 // monitors' results to Beacon's evaluation (package monitor) as they arrive, whether or not
 // VictoriaMetrics takes them: an alert does not wait for the time-series database, nor is it lost when
 // that database is down. A probe's sample belongs to a monitor by its monitor label; its location is
@@ -34,7 +34,12 @@ type collector struct {
 	byKey     map[string]*monitor.Result
 	success   map[string]bool
 	order     []string
+	heard     time.Time // the location's latest sample of those that say it is at work (heardMetrics)
 }
+
+// heardMetrics are the samples by which a probe location shows that it is at work: a result, or its own
+// state, which is in every push, also when it has nothing to check.
+var heardMetrics = map[string]bool{"probe_success": true, "beacon_probe_targets": true}
 
 func newCollector(location, heartbeat string, now time.Time) *collector {
 	return &collector{location: location, heartbeat: heartbeat, now: now, byKey: map[string]*monitor.Result{}, success: map[string]bool{}}
@@ -57,6 +62,15 @@ func (c *collector) observe(s textSample) {
 			c.order = append(c.order, key)
 		}
 		return
+	}
+	if c.location != "" && heardMetrics[s.name] {
+		at := c.now
+		if t := time.UnixMilli(s.ts); s.ts > 0 && t.Before(at) {
+			at = t
+		}
+		if at.After(c.heard) {
+			c.heard = at
+		}
 	}
 	if c.location == "" || !probeMetrics[s.name] {
 		return
