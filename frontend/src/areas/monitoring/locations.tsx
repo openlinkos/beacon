@@ -2,7 +2,7 @@
 // many monitors it checks and how many fail from it now, whose rows open one in a dialog, to see or change it and to
 // issue its probe's token. Beacon's own location (beacon, the list's builtin) runs its probe in Beacon and has no
 // token: its dialog has the settings that name it and turn it on, which the heading's menu opens while it is off. REST:
-// /config/locations (with if_version), /monitors (with the latest checks of each), /tokens, /enrolments,
+// /config/locations (with if_version), /config/resources (when its machine expires), /monitors (with the latest checks of each), /tokens, /enrolments,
 // /settings/probe.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -16,10 +16,12 @@ import { useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Mono, PageHeader, SkeletonRows, copyText, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import type { Section } from '../platform/settings-form'
+import { ExpiryModal, isOver } from './expiry'
+import type { Expiring, ExpiringList } from './expiry'
 import { onlyHere, ownAddress, regionWords, RowName } from './shared'
 import type { Location, MonitorItem, MonitorList } from './shared'
 
-type Row = Location & { builtin: boolean; monitors: number; failing: number; last?: string; late: boolean }
+type Row = Location & { builtin: boolean; monitors: number; failing: number; last?: string; late: boolean; machine?: Expiring; over: boolean }
 
 // checkedFrom reports whether a monitor is checked from a location: every one unless it names some, or their regions.
 function checkedFrom(m: MonitorItem, l: Location): boolean {
@@ -29,13 +31,15 @@ function checkedFrom(m: MonitorItem, l: Location): boolean {
 }
 
 // row is a location with what the monitors say of it: it is late when its latest check is older than three of its
-// quickest monitor's, and five minutes.
-function row(l: Location, builtin: boolean, monitors: MonitorItem[]): Row {
+// quickest monitor's, and five minutes. The vps of its name among what expires is its machine: once that is over, its
+// results are refused.
+function row(l: Location, builtin: boolean, monitors: MonitorItem[], resources: Expiring[]): Row {
   const own = monitors.filter(m => checkedFrom(m, l))
   const last = own.flatMap(m => m.state.beats ?? []).filter(b => b.location === l.id).map(b => b.at).sort((a, b) => Date.parse(b) - Date.parse(a))[0]
   const every = Math.min(...own.filter(m => !m.paused).map(m => m.interval))
+  const machine = resources.find(r => r.name === l.id && r.kind === 'vps')
   return {
-    ...l, builtin, monitors: own.length, failing: own.filter(m => m.state.failing?.includes(l.id)).length, last,
+    ...l, builtin, machine, over: !!machine && isOver(machine), monitors: own.length, failing: own.filter(m => m.state.failing?.includes(l.id)).length, last,
     late: !!last && Number.isFinite(every) && Date.now() - Date.parse(last) > Math.max(3 * every, 300) * 1000,
   }
 }
@@ -56,8 +60,9 @@ export function LocationsPage({ selected }: { selected?: string }) {
   const readsOwn = useCan('config:write|accounts:write') && me.features.settings && me.kind !== 'agent'
   const list = useResource<{ version: number; builtin?: string; locations?: Location[] }>('/config/locations', { interval: 60_000 })
   const monitors = useResource<MonitorList>('/monitors', { interval: 30_000, query: { beats: 100 } })
+  const resources = useResource<ExpiringList>('/config/resources', { interval: 60_000 })
   const [adding, toggleAdding, closeAdding] = useOpen()
-  const rows: Row[] | undefined = list.data && (list.data.locations ?? []).map(l => row(l, l.id === list.data?.builtin, monitors.data?.monitors ?? []))
+  const rows: Row[] | undefined = list.data && (list.data.locations ?? []).map(l => row(l, l.id === list.data?.builtin, monitors.data?.monitors ?? [], resources.data?.resources ?? []))
   const open = (id: string) => navigate(href('/locations/' + encodeURIComponent(id)) + location.search)
   const close = () => navigate(href('/locations') + location.search)
   const shown = selected ? rows?.find(l => l.id === selected) : undefined
@@ -71,7 +76,7 @@ export function LocationsPage({ selected }: { selected?: string }) {
       ),
     },
     {
-      key: 'state', header: t('State'), width: '130px', keep: true, searchable: false, value: l => (l.last ? (l.late ? 1 : 2) : 0),
+      key: 'state', header: t('State'), width: '130px', keep: true, searchable: false, value: l => (l.over ? 0 : l.last ? (l.late ? 1 : 3) : 2),
       render: l => monitors.data && <LocationState l={l} />,
     },
     {
@@ -121,6 +126,7 @@ export function LocationsPage({ selected }: { selected?: string }) {
 
 function LocationState({ l }: { l: Row }) {
   const { t } = useI18n()
+  if (l.over) return <span className="pill-status danger">{t('Machine expired')}</span>
   if (!l.last) return <span className="pill-status neutral">{t('No data')}</span>
   return l.late ? <span className="pill-status danger">{t('Not reporting')}</span> : <span className="pill-status success">{t('Reporting')}</span>
 }
@@ -154,6 +160,7 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
   const admin = useCan('accounts:write')
   const tokens = useResource<{ tokens: ProbeToken[] }>(loc && canEnrol && admin ? '/tokens' : null)
   const [refused, setRefused] = useState(false)
+  const [dating, toggleDating, closeDating] = useOpen()
   const token = tokens.data?.tokens.find(x => x.name === 'probe-' + loc?.id)
   const hasToken = !!token || refused
   const labels: Labels<typeof draft.value> = {
@@ -170,7 +177,7 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
       if (Number(timeout)) probe.timeout = timeout + 's'
       if (retries) probe.retries = Number(retries)
       // Keep what this form does not show (a CDN node's address and rotation).
-      const { builtin: _b, monitors: _m, failing: _f, last: _l, late: _t, ...kept } = loc ?? ({} as Partial<Row>)
+      const { builtin: _b, monitors: _m, failing: _f, last: _l, late: _t, machine: _x, over: _o, ...kept } = loc ?? ({} as Partial<Row>)
       await draft.save((_, version) => api.put('/config/locations/' + encodeURIComponent(key),
         { ...kept, id: key, name: name.trim(), region, network: network.trim() || undefined, probe: Object.keys(probe).length ? probe : undefined },
         { query: { if_version: version } }))
@@ -228,6 +235,16 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
         <button type="submit" form="location-form" className="button primary" disabled={busy || (!!loc && !draft.changed) || !name.trim() || (!loc && !id.trim())}>{loc ? t('Save') : t('Add location')}</button>
       </>
     )}>
+      {loc?.machine && (
+        <div className="mon-banner" data-tone={loc.over ? 'danger' : undefined}>
+          <span>
+            {loc.over
+              ? t('Its machine expired on {date}, so its results are refused.', { date: format.date(loc.machine.expires + 'T00:00') })
+              : t('Its machine expires on {date}.', { date: format.date(loc.machine.expires + 'T00:00') })}
+          </span>
+          {configWrite && <button type="button" className="button btn-sm" aria-expanded={!!dating} onClick={() => toggleDating()}>{t('Change date')}</button>}
+        </div>
+      )}
       {!loc?.builtin && <form id="location-form" className="ws-form" onSubmit={save}>
         <fieldset disabled={!editable} className="mon-fieldset">
           {!loc && (
@@ -301,6 +318,7 @@ function LocationForm({ location: loc, version, editable, onClose, onSaved, onDe
               )}
         </section>
       )}
+      {dating && loc && <ExpiryModal name={loc.id} onClose={closeDating} onSaved={() => undefined} />}
       {confirmDialog}
     </Dialog>
   )

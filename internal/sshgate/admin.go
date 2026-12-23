@@ -555,7 +555,7 @@ func (g *Gate) JobsStartedFor(p store.Principal, from, to time.Time, each func(s
 
 // seesJob is what mayJob answers, for many jobs: it reads no more sessions than it takes.
 func (g *Gate) seesJob(p store.Principal, access store.SessionAccess, j store.Job) bool {
-	if p.Key() == j.Principal {
+	if p.Did(j.Principal, j.Created) {
 		return true
 	}
 	return access.Details() && slices.ContainsFunc(j.Results, func(r store.JobResult) bool {

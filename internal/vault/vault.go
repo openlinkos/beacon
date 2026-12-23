@@ -269,6 +269,7 @@ type Service struct {
 	breaches  *passwords.Breaches // the exposed-password check, its answers kept an hour
 	tfa       tfaCache            // 2fa.directory's sites, read at most once a day
 	admins    []string            // the vault's admins besides the owners (admins.go), under smu
+	since     time.Time           // from when the rows of removed people are told apart (names.go)
 }
 
 // Open opens the vault in Deps.Store, checks the key against the database, migrates the team
@@ -335,6 +336,10 @@ func Open(key []byte, d Deps) (*Service, error) {
 	if err := s.migratePermissions(); err != nil {
 		return nil, err
 	}
+	if err := s.markNames(); err != nil {
+		return nil, err
+	}
+	d.Store.KeepNames(s.forgetNames)
 	return s, nil
 }
 
@@ -527,6 +532,7 @@ type state struct {
 	emerg  map[string]*emergencyRow
 	owners map[string]*who // agents' owners, as people
 	people map[string]*store.Account
+	ghosts map[string][]string // the people a collection's row names who are not its members (names.go)
 
 	put   map[string][]byte
 	del   []string
@@ -546,12 +552,13 @@ func (s *Service) newState(tx kv.Tx) (*state, error) {
 	lang, _, _ := s.settings()
 	st := &state{s: s, tx: tx, h: h, now: s.d.Now().UTC(), lang: lang, items: map[string]*itemRow{}, colls: map[string]*Collection{},
 		grants: map[string]*Grant{}, emerg: map[string]*emergencyRow{}, owners: map[string]*who{}, people: map[string]*store.Account{},
-		put: map[string][]byte{}}
+		ghosts: map[string][]string{}, put: map[string][]byte{}}
 	for key := range h.Head.Entries {
 		switch {
 		case strings.HasPrefix(key, collectionKey):
 			var c Collection
 			if st.verified(key, &c) && c.ID == key[len(collectionKey):] {
+				st.members(&c)
 				st.colls[c.ID] = &c
 			}
 		case strings.HasPrefix(key, grantKey):
@@ -593,6 +600,7 @@ func (st *state) item(id string) *itemRow {
 	if !st.verified(id, &it) || it.ID != id || it.Schema != schema {
 		return nil
 	}
+	it.Owner = st.bearer(it.Owner, it.Created, it.Updated)
 	st.items[id] = &it
 	return &it
 }
@@ -746,10 +754,7 @@ func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, erro
 		s.mu.Unlock()
 		return err
 	}
-	var head signedhead.Head
-	var tells []string
-	var notes []EmergencyEvent
-	var after []func()
+	var d done
 	err := s.d.Store.Storage().UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		st, err := s.newState(tx)
 		if err != nil {
@@ -762,58 +767,80 @@ func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, erro
 		if err := fn(st, w); err != nil {
 			return err
 		}
-		if len(st.put) > 0 || len(st.del) > 0 {
-			for k, v := range st.put {
-				if err := tx.Put(bucket, []byte(k), v); err != nil {
-					return err
-				}
-			}
-			for _, k := range st.del {
-				if err := tx.Delete(bucket, []byte(k)); err != nil {
-					return err
-				}
-			}
-			if head, err = s.head.CommitFrom(tx, st.h, st.put, st.del); err != nil {
-				return ErrState
-			}
-		}
-		for _, e := range st.audit {
-			e.Time = st.now
-			if err := s.d.Store.AppendAuditTx(raw, e); err != nil {
-				return err
-			}
-			if st.uses {
-				if err := s.d.Store.UsesLog().AppendTx(raw, &e); err != nil {
-					return err
-				}
-			}
-		}
-		tells, notes, after = st.tells, st.notes, st.after
-		return nil
+		d, err = st.commit(raw)
+		return err
 	})
 	if err != nil {
 		s.mu.Unlock()
 		return err
 	}
-	for _, fn := range after {
+	return s.finish(ctx, d)
+}
+
+// done is what is left to do of a change once its transaction has committed.
+type done struct {
+	head  signedhead.Head
+	tells []string
+	notes []EmergencyEvent
+	after []func()
+}
+
+// commit writes the state's changed rows under a new signed head, and its audit records, in the
+// transaction it was read in.
+func (st *state) commit(raw *sql.Tx) (done, error) {
+	s, d := st.s, done{tells: st.tells, notes: st.notes, after: st.after}
+	if len(st.put) > 0 || len(st.del) > 0 {
+		for k, v := range st.put {
+			if err := st.tx.Put(bucket, []byte(k), v); err != nil {
+				return done{}, err
+			}
+		}
+		for _, k := range st.del {
+			if err := st.tx.Delete(bucket, []byte(k)); err != nil {
+				return done{}, err
+			}
+		}
+		var err error
+		if d.head, err = s.head.CommitFrom(st.tx, st.h, st.put, st.del); err != nil {
+			return done{}, ErrState
+		}
+	}
+	for _, e := range st.audit {
+		e.Time = st.now
+		if err := s.d.Store.AppendAuditTx(raw, e); err != nil {
+			return done{}, err
+		}
+		if st.uses {
+			if err := s.d.Store.UsesLog().AppendTx(raw, &e); err != nil {
+				return done{}, err
+			}
+		}
+	}
+	return d, nil
+}
+
+// finish does what is left of a committed change: files, emails, the anchor and the chat. The caller holds
+// s.mu, which finish lets go of.
+func (s *Service) finish(ctx context.Context, d done) error {
+	for _, fn := range d.after {
 		fn()
 	}
 	if s.d.OnEmergency != nil {
-		for _, e := range notes {
+		for _, e := range d.notes {
 			s.d.OnEmergency(ctx, e)
 		}
 	}
-	if head.Epoch != 0 {
-		if err := s.head.AfterCommit(head); err != nil {
+	if d.head.Epoch != 0 {
+		if err := s.head.AfterCommit(d.head); err != nil {
 			s.d.Log.ErrorContext(ctx, "could not anchor the vault change", "err", err)
-			s.pendingAnchor = head
+			s.pendingAnchor = d.head
 			s.mu.Unlock()
 			return ErrAnchorPending
 		}
 	}
 	s.mu.Unlock()
 	if _, bot, _ := s.settings(); bot != nil {
-		for _, t := range tells {
+		for _, t := range d.tells {
 			if err := bot.Send(ctx, t); err != nil {
 				s.d.Log.WarnContext(ctx, "could not echo the vault action")
 			}

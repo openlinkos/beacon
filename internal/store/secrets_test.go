@@ -2,16 +2,11 @@ package store
 
 import (
 	"bytes"
-	"path/filepath"
 	"testing"
 )
 
 func TestSecret(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "s.db")
-	s, err := Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, path := open(t)
 	a, err := s.Secret("pages")
 	if err != nil || len(a) != SecretSize || bytes.Equal(a, make([]byte, SecretSize)) {
 		t.Fatalf("first secret: %x %v", a, err)
@@ -24,7 +19,7 @@ func TestSecret(t *testing.T) {
 		t.Error("two names share a secret")
 	}
 	_ = s.Close()
-	s, err = Open(path)
+	s, err = reopen(t, path)
 	if err != nil {
 		t.Fatal(err)
 	}

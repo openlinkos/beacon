@@ -10,11 +10,11 @@ import { useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
 import { href, Link, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, PageHeader, Who, toast, useConfirm, useDraft, useOpen } from '../../ui'
+import { DataTable, Dialog, EmptyState, Few, Field, FormProblem, Mark, PageHeader, Who, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import { targetIcon } from './marks'
-import { accountsOn, grants, holds, names, selects, subjectKeys, within, withParents } from './reach'
-import type { Grant, Target, TargetKind } from './reach'
+import { accountsOn, grants, holds, names, selects, subjectKeys, wider, within, withParents } from './reach'
+import type { Grant, RuleReach, Target, TargetKind } from './reach'
 import { enc, ruleTitle, subjectKey } from './types'
 import type { AccessRule, Cluster, Database, MachineGroup, MachineList, MachineSelector, Subject } from './types'
 
@@ -62,6 +62,29 @@ function SubjectName({ s, people }: { s: Subject; people: Map<string, string> })
   const icon = subjectIcon[s.kind]
   if (!icon) return <Who name={(s.kind === 'person' && people.get(s.name ?? '')) || (s.name ?? '')} kind={s.kind} />
   return <span className="who"><Mark icon={icon} size="sm" quiet /><span className="who-name">{s.kind === 'everyone' ? t('Everyone') : s.name}</span></span>
+}
+
+// RuleNotes says for whom a rule does not do what it seems to: somebody another rule gives more, whom this one does
+// not confine, a viewer, who cannot connect whatever a rule gives, and an owner, whom none limits. aside opens the other
+// rule beside what is being typed.
+function RuleNotes({ rule, rules, subjects, targets, aside }: { rule: RuleReach; rules: AccessRule[]; subjects: ReturnType<typeof useSubjects>; targets: Target[]; aside?: boolean }) {
+  const { t } = useI18n()
+  const roleOf = (s: Subject) => (s.kind === 'person' ? subjects.people.find(p => p.username === s.name)?.role : undefined)
+  const named = (list: Subject[]) => list.map(s => (s.kind === 'everyone' ? t('Everyone') : (s.kind === 'person' && subjects.people.find(p => p.username === s.name)?.display_name) || s.name || '')).join(t(', '))
+  const viewers = rule.subjects.filter(s => roleOf(s) === 'viewer')
+  const owners = rule.subjects.filter(s => roleOf(s) === 'owner')
+  const others = wider({ ...rule, subjects: rule.subjects.filter(s => !viewers.includes(s) && !owners.includes(s)) }, rules, subjects.groups, targets)
+  if (viewers.length + owners.length + others.length === 0) return null
+  return (
+    <span className="rule-notes">
+      {others.map(o => {
+        const [before, after] = t('“{rule}” already gives {name} more.', { name: named(o.subjects) }).split('{rule}')
+        return <small key={o.rule.id}>{before}<Link href={href('/access-rules?rule=' + enc(o.rule.id))} target={aside ? '_blank' : undefined}>{ruleTitle(t, o.rule)}</Link>{after}</small>
+      })}
+      {viewers.length > 0 && <small>{t('{name} has the Viewer role and cannot connect.', { name: named(viewers) })}</small>}
+      {owners.length > 0 && <small>{t('{name} is an owner, whom no access rule limits.', { name: named(owners) })}</small>}
+    </span>
+  )
 }
 
 type Pick = { key: string; icon?: string; text: string }
@@ -145,7 +168,8 @@ export function AccessRulesPage() {
   const target = targets.find(x => x.kind + ':' + x.name === to)
   const [adding, add, closeAdd] = useOpen()
   const answer = useAnswer(rules.data?.rules, who, target, subjects)
-  const selected = rules.data?.rules.find(r => r.id === open)
+  const all = rules.data?.rules ?? []
+  const selected = all.find(r => r.id === open)
   const close = () => setQuery({ rule: null })
   const whoName = who.startsWith('user:') ? people.get(who.slice(5)) || who.slice(5) : who.slice(who.indexOf(':') + 1)
 
@@ -161,7 +185,14 @@ export function AccessRulesPage() {
     return on.length === 0 ? '–' : on.length === 2 && String(r.accounts ?? '') === String(r.database_accounts ?? '') ? on[0] : <span className="account-names">{on}</span>
   }
   const columns: Column<Grant>[] = [
-    { key: 'name', header: t('Rule'), primary: true, width: '22%', render: ({ rule: r }) => <strong title={r.description || undefined}>{ruleTitle(t, r)}</strong>, value: ({ rule: r }) => ruleTitle(t, r) + ' ' + (r.description ?? '') },
+    {
+      key: 'name', header: t('Rule'), primary: true, width: '26%',
+      render: ({ rule: r }) => <span className="rule-name">
+        <strong title={r.description || undefined}>{ruleTitle(t, r)}</strong>
+        {r.enabled && r.state !== 'expired' && <RuleNotes rule={r} rules={all} subjects={subjects} targets={targets} />}
+      </span>,
+      value: ({ rule: r }) => ruleTitle(t, r) + ' ' + (r.description ?? ''),
+    },
     {
       key: 'subjects', header: t('Granted to'), keep: true, value: ({ rule: r }) => r.subjects.map(s => (s.name ?? t('Everyone')) + ' ' + (people.get(s.name ?? '') ?? '')).join(' '),
       render: ({ rule: r }) => <Few items={r.subjects} max={2} text={s => people.get(s.name ?? '') || (s.name ?? t('Everyone'))} render={s => <SubjectName key={subjectKey(s)} s={s} people={people} />} />,
@@ -185,7 +216,7 @@ export function AccessRulesPage() {
     const list = targets.filter(x => x.kind === kind)
     return list.length > 0 && <optgroup label={label}>{list.map(x => <option key={x.name} value={kind + ':' + x.name}>{x.name}</option>)}</optgroup>
   }
-  const tokens = [...new Set((rules.data?.rules ?? []).flatMap(r => r.subjects.filter(s => s.kind === 'token').map(s => s.name ?? '')))]
+  const tokens = [...new Set(all.flatMap(r => r.subjects.filter(s => s.kind === 'token').map(s => s.name ?? '')))]
   return (
     <div className="page-stack">
       <PageHeader title={t('Access rules')}
@@ -218,22 +249,16 @@ export function AccessRulesPage() {
           ? <EmptyState icon="shield" title={unlimited || (answer.role ? t("{name}'s role may not use {target}", { name: whoName, target: target.name }) : t('{name} has no access to {target}', { name: whoName, target: target.name }))} />
           : <EmptyState icon="shield" title={t('No access rules')} />} />
       {selected && (writer && !selected.direct
-        ? <RuleDialog key={selected.id} rule={selected} machineGroups={machineGroups} subjects={subjects} people={people} targets={targets} onClose={close} onSaved={async () => { shut(close); await rules.reload() }} />
-        : <RuleFacts rule={selected} paths={paths} people={people} accounts={accounts({ rule: selected, accounts: target ? accountsOn(selected, target) : [] })} onClose={close} />)}
-      {adding && <RuleDialog machineGroups={machineGroups} subjects={subjects} people={people} targets={targets} onClose={closeAdd} onSaved={async () => { shut(closeAdd); await rules.reload() }} />}
+        ? <RuleDialog key={selected.id} rule={selected} rules={all} machineGroups={machineGroups} subjects={subjects} people={people} targets={targets} onClose={close} onSaved={async () => { shut(close); await rules.reload() }} />
+        : <RuleFacts rule={selected} paths={paths} people={people} accounts={accounts({ rule: selected, accounts: target ? accountsOn(selected, target) : [] })} notes={<RuleNotes rule={selected} rules={all} subjects={subjects} targets={targets} />} onClose={close} />)}
+      {adding && <RuleDialog rules={all} machineGroups={machineGroups} subjects={subjects} people={people} targets={targets} onClose={closeAdd} onSaved={async () => { shut(closeAdd); await rules.reload() }} />}
     </div>
   )
 }
 
-// Few shows the first of a cell's items and how many more there are.
-function Few<X>({ items, max, text, render }: { items: X[]; max: number; text: (x: X) => string; render: (x: X) => ReactNode }) {
-  const rest = items.slice(max)
-  return <span className="few">{items.slice(0, max).map(render)}{rest.length > 0 && <span className="few-more" title={rest.map(text).join(', ')}>+{rest.length}</span>}</span>
-}
-
 // RuleFacts is a rule as it stands, for whoever does not change it here: someone's own access, which stands on their
 // page, and every rule for a reader.
-function RuleFacts({ rule: r, paths, people, accounts, onClose }: { rule: AccessRule; paths: Map<string, string>; people: Map<string, string>; accounts: ReactNode; onClose: () => void }) {
+function RuleFacts({ rule: r, paths, people, accounts, notes, onClose }: { rule: AccessRule; paths: Map<string, string>; people: Map<string, string>; accounts: ReactNode; notes: ReactNode; onClose: () => void }) {
   const { t, format } = useI18n()
   const s = r.subjects[0]
   const page = r.direct && s && ({ agent: '/agents/', person: '/people/' } as Record<string, string>)[s.kind]
@@ -248,6 +273,7 @@ function RuleFacts({ rule: r, paths, people, accounts, onClose }: { rule: Access
         {r.valid_until && <div><dt>{t('Valid until')}</dt><dd>{format.dateTime(r.valid_until)}</dd></div>}
         {r.description && <div><dt>{t('Description')}</dt><dd>{r.description}</dd></div>}
       </dl>
+      {notes}
     </Dialog>
   )
 }
@@ -363,8 +389,8 @@ const fieldsOf = (r?: AccessRule) => ({
 })
 
 // RuleDialog adds a rule, or changes one.
-function RuleDialog({ rule, machineGroups, subjects: known, people, targets, onClose, onSaved }: {
-  rule?: AccessRule; machineGroups: MachineGroup[]; subjects: ReturnType<typeof useSubjects>; people: Map<string, string>; targets: Target[]
+function RuleDialog({ rule, rules, machineGroups, subjects: known, people, targets, onClose, onSaved }: {
+  rule?: AccessRule; rules: AccessRule[]; machineGroups: MachineGroup[]; subjects: ReturnType<typeof useSubjects>; people: Map<string, string>; targets: Target[]
   onClose: () => void; onSaved: () => void | Promise<void>
 }) {
   const { t } = useI18n()
@@ -424,7 +450,10 @@ function RuleDialog({ rule, machineGroups, subjects: known, people, targets, onC
           <Field label={t('Name')} htmlFor={id + '-name'}><input id={id + '-name'} value={v.name} autoFocus maxLength={100} onChange={e => set({ name: e.target.value })} /></Field>
           <Field label={t('Description')} htmlFor={id + '-desc'}><input id={id + '-desc'} value={v.description} onChange={e => set({ description: e.target.value })} /></Field>
         </div>
-        <Field label={t('Granted to')} help={t('A person\'s agents are not included: add them too.')}><SubjectsPicker value={v.subjects} subjects={known} people={people} onChange={subjects => set({ subjects })} /></Field>
+        <Field label={t('Granted to')} help={t('A person\'s agents are not included: add them too.')}>
+          <SubjectsPicker value={v.subjects} subjects={known} people={people} onChange={subjects => set({ subjects })} />
+          {v.enabled && <RuleNotes aside rule={{ ...v, id: rule?.id, machine_until: rule?.machine_until, accounts: list(v.accounts), database_accounts: list(v.database_accounts) }} rules={rules} subjects={known} targets={targets} />}
+        </Field>
         <Field label={t('Machines')}><SelectorPicker kind="machine" value={v.machines} onChange={machines => set({ machines })} all={t('All machines, machines added later included')} {...picker} /></Field>
         <Field label={t('Accounts')} htmlFor={id + '-accounts'} help={t('Comma-separated, empty for every account')}><input id={id + '-accounts'} value={v.accounts} spellCheck={false} placeholder="deploy, beacon" onChange={e => set({ accounts: e.target.value })} /></Field>
         <Field label={t('Kubernetes clusters')} help={t('What they may do in a cluster is its own RBAC.')}>

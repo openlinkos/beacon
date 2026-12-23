@@ -710,7 +710,8 @@ func where(m store.Machine) string {
 }
 
 // dial connects to a machine as who: to its address, through its connector for a machine behind NAT, or
-// through its gateway.
+// through its gateway. Getting in is kept as a check of the account that passed (keepConnectivity), so that
+// a machine someone works on is not shown as the last check on the schedule found it.
 func (g *Gate) dial(ctx context.Context, m store.Machine, who Actor, conn string) (*ssh.Client, error) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -731,7 +732,8 @@ func (g *Gate) dial(ctx context.Context, m store.Machine, who Actor, conn string
 	if dl, ok := ctx.Deadline(); ok {
 		_ = nc.SetDeadline(dl)
 	}
-	cfg := machineClientConfig(m, hk, ssh.PublicKeys(signer))
+	auth, asked := certAuth(signer)
+	cfg := machineClientConfig(m, hk, auth)
 	// Once the machine has shown its pinned host key, a handshake that fails without the connection
 	// failing is the machine refusing the account's certificate, not the network.
 	keyShown := false
@@ -751,7 +753,20 @@ func (g *Gate) dial(ctx context.Context, m store.Machine, who Actor, conn string
 		return nil, fmt.Errorf("%w: %s: %v", ErrUnreachable, where(m), err) //nolint:errorlint // one wrapped error is enough
 	}
 	_ = nc.SetDeadline(time.Time{})
+	if *asked {
+		g.keepConnectivity(m, SSHCheckReady)
+	}
 	return ssh.NewClient(c, chans, reqs), nil
+}
+
+// certAuth signs in with signer's certificate, and says whether the machine asked for it: one that lets
+// Beacon in without does not show that it takes the certificate.
+func certAuth(signer ssh.Signer) (ssh.AuthMethod, *bool) {
+	asked := false
+	return ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+		asked = true
+		return []ssh.Signer{signer}, nil
+	}), &asked
 }
 
 // connectionFailed reports whether a handshake failed because the connection did: it broke, closed or

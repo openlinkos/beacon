@@ -5,8 +5,10 @@ import type { ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { apiURL, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { Mark, Tag } from '../../ui'
+import { Mark, Tag, toast } from '../../ui'
 import type { BeatStatus, Tone } from '../../ui'
+import { checked } from './checked'
+import type { Checked } from './checked'
 import type { MachineBinding } from './machine-binding'
 
 // ownAddress is the address Beacon says machines use, or else the one this page came from.
@@ -232,6 +234,8 @@ type MonitorState = {
   status: Status
   since?: string
   reason?: string
+  seen?: string
+  expected?: string
   failing?: string[]
   last_check?: string
   latency_ms?: number
@@ -283,6 +287,8 @@ export type MonitorEvent = {
   status: string
   previous?: string
   reason?: string
+  seen?: string
+  expected?: string
   locations?: string[]
   duration_seconds?: number
   monitor?: string
@@ -458,12 +464,44 @@ const reasonWords: Record<string, string> = {
   tailscale: msg('No Tailscale at the probe'),
 }
 
-// reasonText says a reason in words; a gRPC status's (grpc_unavailable) names the status.
-export function reasonText(t: (s: string, v?: Record<string, string | number>) => string, reason?: string): string {
+// Facts are what a failed check saw and what its monitor expects, where the reason alone hides them.
+export type Facts = { seen?: string; expected?: string }
+
+// factWords say a reason with its facts: with both, with what was seen alone, with what was expected alone.
+const factWords: Record<string, [both: string, seen: string, expected: string]> = {
+  http_status: [msg('HTTP {seen}, expected {expected}'), msg('HTTP {seen}'), ''],
+  body: ['', msg('Keyword “{seen}” found'), msg('Keyword “{expected}” not found')],
+  keyword: ['', msg('Keyword “{seen}” found'), msg('Keyword “{expected}” not found')],
+  dns_answer: [msg('DNS answered {seen}, expected {expected}'), msg('DNS answered {seen}'), msg('Unexpected DNS answer, expected {expected}')],
+  json_query: [msg('JSON query gave {seen}, expected {expected}'), msg('JSON query gave {seen}'), msg('JSON query did not match, expected {expected}')],
+  value: [msg('Value {seen}, expected {expected}'), msg('Value {seen}'), msg('Value did not match, expected {expected}')],
+  tls: ['', msg('Certificate expired on {seen}'), ''],
+}
+
+// reasonText says a reason in words, with what was seen and expected where they say more (as Beacon's
+// messages do: monitor.Why); a gRPC status's (grpc_unavailable) names the status.
+export function reasonText(t: (s: string, v?: Record<string, string | number>) => string, reason?: string, facts?: Facts): string {
   if (!reason) return ''
+  const { seen = '', expected = '' } = facts ?? {}
+  const said = factWords[reason]?.[seen && expected ? 0 : seen ? 1 : 2]
+  if (said && (seen || expected)) return t(said, { seen, expected })
   const w = reasonWords[reason]
   if (!w && reason.startsWith('grpc_')) return t('gRPC status {status}', { status: reason.slice(5).toUpperCase() })
   return w ? t(w) : reason
+}
+
+// afterDoubleClick does fn once the second click of a double click is over: until then what an action changed
+// under the pointer (Pause, now Resume) takes no click.
+export function afterDoubleClick(fn: () => void) {
+  window.setTimeout(fn, 500)
+}
+
+// useCheckedToast says in a toast what a check on demand found.
+export function useCheckedToast() {
+  const { t } = useI18n()
+  const { locations } = useLocations()
+  return (out: Checked, upsideDown?: boolean) => toast(...checked(t, out,
+    r => reasonText(t, r.reason, r.http_status && r.reason === 'http_status' ? { seen: String(r.http_status) } : r), l => locationName(locations, l), upsideDown))
 }
 
 // providerWords name the kinds of notification channel, as the channels' page and a monitor's form say them.

@@ -33,7 +33,7 @@ func (st *state) folders(user string) []Folder {
 	out := []Folder{}
 	st.tx.Range(personal, kv.Range{Prefix: []byte(user + "\x00f\x00")}, func(_, v []byte) bool {
 		var f Folder
-		if json.Unmarshal(v, &f) == nil {
+		if json.Unmarshal(v, &f) == nil && !st.notTheirs(user, f.CreatedAt, f.UpdatedAt) {
 			out = append(out, f)
 		}
 		return true

@@ -23,8 +23,9 @@ import (
 // Probing on demand. Beside its cycle the agent keeps one request hanging on the gateway's
 // GET /api/v1/agent/requests, which answers at once when an agent at the centre asks for a target this
 // location has, and with an empty list when the wait passes. What it is handed it probes at once with
-// its usual modules and settings, posts what it found to POST /api/v1/agent/requests/{id}, and pushes
-// the samples exactly as its cycle does, so VictoriaMetrics and the rule engine see the fresh result too.
+// the modules as they are now and its usual settings, posts what it found to
+// POST /api/v1/agent/requests/{id}, and pushes the samples exactly as its cycle does, so VictoriaMetrics
+// and the rule engine see the fresh result too.
 // A gateway without the routes answers 404: the agent says so once and asks again in an hour.
 
 var (
@@ -32,7 +33,8 @@ var (
 	pollMissing = time.Hour        // a gateway without the route is asked again after this
 	pollRetry   = time.Second      // while waiting for modules or already running requests
 	pollBackoff = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, time.Minute}
-	pollAtOnce  = 4 // requests served at once
+	pollAtOnce  = 4                // requests served at once
+	modulesWait = 10 * time.Second // how long a request waits for the modules before it is served with those kept
 )
 
 // ready reports whether the first cycle has fetched the modules, without which nothing can be probed.
@@ -141,6 +143,10 @@ func (a *Agent) fetchRequests(ctx context.Context) ([]targets.Request, error) {
 
 // serve probes a request's targets, posts the results and pushes the samples.
 func (a *Agent) serve(ctx context.Context, req targets.Request) {
+	// A monitor just added or changed is checked as it is now, not as the last cycle knew it.
+	mctx, cancel := context.WithTimeout(ctx, modulesWait)
+	a.refreshModules(mctx)
+	cancel()
 	at := a.cfg.Now()
 	jobs, results, attempts := a.probeGroups(ctx, req.Groups, at)
 	// A check of the drill on request is the rehearsal's too: its receipt goes first, as in the cycle.
@@ -171,7 +177,7 @@ func toResult(j job, r probe.Result, attempts int) targets.TargetResult {
 	out := targets.TargetResult{Target: j.target, Module: j.labels["module"], Success: r.Success,
 		DurationSeconds: math.Round(r.Duration.Seconds()*1000) / 1000, Attempts: attempts}
 	if !r.Success {
-		out.Reason = r.Reason
+		out.Reason, out.Seen = r.Reason, r.Seen
 	}
 	for _, s := range r.Samples {
 		switch s.Name {

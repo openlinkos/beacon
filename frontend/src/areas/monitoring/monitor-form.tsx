@@ -1,22 +1,24 @@
 // The monitor form (/monitors/new, /monitors/:id/edit), a dialog over the list or over the monitor's page: the type
 // first, then what to check, how often and from where, what counts as up, who is told, and the type's own
 // settings, in sections. Saving sends the whole monitor (POST /monitors, or PUT /monitors/{id} with the version it
-// was read at); the API's config.invalid says which field is wrong, in words.
+// was read at); what the API's config.invalid says of a field stands under it (refused.ts).
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
-import { Changed, Dialog, EmptyState, Field, Mark, Mono, SkeletonRows, Tag, copyText, leave, toast, useDraft } from '../../ui'
+import { Changed, Dialog, EmptyState, Field, FieldErrors, Mark, Mono, SkeletonRows, Tag, copyText, leave, toast, useDraft } from '../../ui'
 import type { Labels } from '../../ui'
+import { seesExpiry, usualDays, usualInterval, usualRetries, warnDays } from './expiry-warning'
 import { bindingOf, machineChange, namesMachine } from './machine-binding'
 import type { EnrolledMachine, MachineBinding } from './machine-binding'
+import { refusedAt, webAddress } from './refused'
 import {
   gamePorts, gameWords, kafkaMechanisms, monitorTypes, ownAddress, providerWords, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols,
   typeMarks, typeWords, useDockerHosts, useLocations,
 } from './shared'
 import type {
-  BrowserSettings, DockerHost, GRPCSettings, HTTPSettings, KafkaSettings, MongoSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings,
+  BrowserSettings, GRPCSettings, HTTPSettings, KafkaSettings, MongoSettings, Monitor, MonitorItem, MonitorList, MonitorTag, MonitorType, MQTTSettings, RabbitMQSettings,
   RADIUSSettings, ServiceType, SNMPSettings, SQLSettings, TagView,
 } from './shared'
 
@@ -52,17 +54,6 @@ function isService(type: MonitorType): type is ServiceType {
   return (serviceTypes as MonitorType[]).includes(type)
 }
 
-// usesTLS says whether the monitor's check speaks TLS, and so has a certificate to warn of.
-function usesTLS(m: Monitor, dockerHosts: DockerHost[] = []): boolean {
-  if (m.type === 'http' || m.type === 'tcp') return true
-  if (m.type === 'docker') return !!dockerHosts.find(h => h.name === m.docker?.host)?.tls
-  if (m.type === 'grpc') return !m.grpc?.plaintext
-  if (m.type === 'rabbitmq') return [m.target ?? '', ...(m.rabbitmq?.nodes ?? [])].some(u => u.startsWith('https://'))
-  if (!isService(m.type)) return false
-  const s = m[m.type] as { tls?: boolean; starttls?: boolean } | undefined
-  return !!(s?.tls || s?.starttls)
-}
-
 // servicePort is the port a service monitor's probe uses when the target names none.
 function servicePort(m: Monitor): number | undefined {
   if (!isService(m.type)) return undefined
@@ -74,7 +65,7 @@ const operators = ['==', '!=', '<', '<=', '>', '>=', 'contains']
 const dnsTypes = ['A', 'AAAA', 'CNAME', 'MX', 'NS', 'TXT', 'SRV', 'PTR', 'CAA', 'SOA']
 
 function blank(type: MonitorType): Monitor {
-  return { id: '', name: '', type, interval: type === 'push' ? 300 : 60, retries: 1, severity: 'critical' }
+  return { id: '', name: '', type, interval: usualInterval(type), retries: usualRetries(type), severity: 'critical' }
 }
 
 // MonitorForm is the form of the monitor id, or a new one's; onClose closes it, and onSaved shows what was saved.
@@ -98,7 +89,7 @@ function monitorLabels(t: (s: string) => string, channels: Channel[]): Labels<Mo
     ...own, id: t('ID'), name: t('Name'), type: [t('Type'), x => t(typeWords[x])], target: t('Target'), description: t('Description'), parent: t('Group'), interval: t('Check every (seconds)'),
     timeout: t('Timeout (seconds)'), retries: t('Retries'), retry_interval: t('Retry every (seconds)'), resend_interval: t('Remind every (checks)'), locations: t('Probe locations'),
     regions: [t('Region'), list => (list ?? []).map(r => t(regionWords[r] ?? r)).join(t(', '))], tags: t('Tag'), paused: t('Paused'), upside_down: t('Upside down: up when the check fails'),
-    channels: [t('Notification channels'), ids => (ids ?? []).map(id => channels.find(c => c.id === id)?.name ?? id).join(t(', '))], cert_expiry_days: t('Certificate warning (days)'),
+    channels: [t('Notification channels'), ids => (ids ?? []).map(id => channels.find(c => c.id === id)?.name ?? id).join(t(', '))], cert_expiry_days: t('Expiry warning'),
     severity: [t('Severity'), s => t(severityWords[s] ?? s)], failure_domain: t('Failure domain'), labels: t('Labels'), machine: t('Machine'), ip_version: t('IP version'),
   } as Labels<Monitor>
 }
@@ -120,11 +111,18 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
   const { value: m, set: setM } = draft
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
+  const [refused, setRefused] = useState<Record<string, string>>({}) // by the field's id
   const [added, setAdded] = useState<{ id: string; push: string } | null>(null) // a push monitor, with its address
   const outcome = useRef<HTMLParagraphElement>(null) // comes last in a long form: it is brought into view
   // A new monitor begins with its type: on a phone the dialog's first field, the name, would scroll it away.
   useEffect(() => { if (!existing && innerWidth < 760) document.querySelector<HTMLElement>('.kind[aria-checked=true]')?.focus() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, as it opens
   useEffect(() => { if (problem) outcome.current?.scrollIntoView({ block: 'nearest' }) }, [problem])
+  // the first field that was refused is brought into view and takes the cursor
+  useEffect(() => {
+    const first = document.querySelector<HTMLElement>('#monitor-form [data-invalid]')
+    first?.scrollIntoView({ block: 'center' })
+    first?.querySelector<HTMLElement>('input, select, textarea')?.focus({ preventScroll: true })
+  }, [refused])
   const { locations } = useLocations()
   const { hosts: dockerHosts } = useDockerHosts(m.type === 'docker')
   const tags = useResource<{ tags: TagView[] }>('/tags')
@@ -150,7 +148,10 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
     setBusy(true)
     setProblem('')
     try {
-      const body = tidy({ ...m, name: m.name.trim() || fallbackName })
+      const whole = { ...m, target: m.target && webAddress(m.type, m.target) }
+      if (!existing && seesExpiry(whole, dockerHosts)) whole.cert_expiry_days = warnDays(whole, true) // as the form shows it
+      if (whole.target !== m.target) set('target', whole.target)
+      const body = tidy({ ...whole, name: m.name.trim() || (existing ? '' : nameFrom(whole)) })
       const out = await draft.save<{ monitor: { id: string }; push_token?: { secret: string }; push_url?: string }>((_, version) => existing
         ? api.put('/monitors/' + encodeURIComponent(existing.id), body, { query: { if_version: version } })
         : api.post('/monitors', body))
@@ -162,6 +163,11 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
       if (err instanceof ApiError && err.code === 'config.conflict' && err.message.includes('machine enrolment')) {
         await machines.reload()
         setProblem(t('The machine was removed or added again. Choose it again.'))
+      } else if (err instanceof ApiError && err.code === 'config.invalid') {
+        const words = (line: string) => errorText(new ApiError(err.status, err.code, line))
+        const { at, rest } = refusedAt(err.message, id => !!document.getElementById(id))
+        setRefused(Object.fromEntries(Object.entries(at).map(([id, line]) => [id, words(line)])))
+        setProblem(rest && words(rest))
       } else setProblem(errorText(err))
     } finally {
       setBusy(false)
@@ -187,14 +193,19 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
         <button type="submit" form="monitor-form" className="button primary" disabled={busy || (!!existing && !draft.changed)}>{existing ? t('Save') : t('Add monitor')}</button>
       </>
     )}>
-      <form id="monitor-form" className="mon-form" onSubmit={save}>
+      <FieldErrors value={refused}>
+      <form id="monitor-form" className="mon-form" onSubmit={save} onInput={e => {
+        const input = e.target as HTMLElement
+        const id = input.closest('#mon-locations') ? 'mon-locations' : input.id
+        if (refused[id]) setRefused(({ [id]: _, ...rest }) => rest) // changed: no longer said to be wrong
+      }}>
         <Section title={t('Type')}>
           {existing
             ? <span className="kind-kept"><Mark icon={typeMarks[existing.type].icon} hue={typeMarks[existing.type].hue} size="sm" quiet /><span>{t(typeWords[existing.type])}</span></span>
             : (
               <div className="kind-list" role="radiogroup" aria-label={t('Type')}>
                 {monitorTypes.map(ty => (
-                  <button key={ty} type="button" role="radio" aria-checked={m.type === ty} className="kind" onClick={() => setM(x => ({ ...blank(ty), ...keepCommon(x), type: ty, machine: namesMachine(ty) ? x.machine : undefined }))}>
+                  <button key={ty} type="button" role="radio" aria-checked={m.type === ty} className="kind" onClick={() => { setRefused({}); setM(x => ({ ...blank(ty), ...keepCommon(x), type: ty, machine: namesMachine(ty) ? x.machine : undefined })) }}>
                     <Mark icon={typeMarks[ty].icon} hue={typeMarks[ty].hue} size="sm" quiet />
                     <span>{t(typeWords[ty])}</span>
                   </button>
@@ -226,7 +237,8 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
                   : t('Port 25565, or the name’s SRV record, when left out.'))
                 : undefined}
             >
-              <input id="mon-target" required value={m.target ?? ''} placeholder={targetHelp[m.type]} spellCheck={false} onChange={e => set('target', e.target.value.trim())} />
+              <input id="mon-target" required value={m.target ?? ''} placeholder={targetHelp[m.type]} spellCheck={false} onChange={e => set('target', e.target.value.trim())}
+                onBlur={() => { if (m.target && webAddress(m.type, m.target) !== m.target) set('target', webAddress(m.type, m.target)) }} />
             </Field>
           )}
           <Field label={t('Description')} htmlFor="mon-description">
@@ -305,7 +317,7 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
         {(m.type === 'postgres' || m.type === 'mysql' || m.type === 'sqlserver') && (
           <SQLSection type={m.type} value={m[m.type]} onChange={v => set(m.type as 'postgres' | 'mysql' | 'sqlserver', clean(v))} />
         )}
-        {m.type === 'rabbitmq' && <RabbitMQSection value={m.rabbitmq} https={usesTLS(m)} onChange={v => set('rabbitmq', clean(v))} />}
+        {m.type === 'rabbitmq' && <RabbitMQSection value={m.rabbitmq} https={seesExpiry(m)} onChange={v => set('rabbitmq', clean(v))} />}
         {m.type === 'kafka' && <KafkaSection value={m.kafka} onChange={v => set('kafka', clean(v))} />}
         {m.type === 'snmp' && <SNMPSection value={m.snmp} onChange={v => set('snmp', clean(v))} />}
         {m.type === 'radius' && <RADIUSSection value={m.radius} onChange={v => set('radius', clean(v))} />}
@@ -346,7 +358,7 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
             <Field label={m.type === 'push' ? t('Expect a push every (seconds)') : t('Check every (seconds)')} htmlFor="mon-interval">
               <input id="mon-interval" type="number" min={20} required value={m.interval} onChange={e => set('interval', num(e.target.value) ?? 60)} />
             </Field>
-            <Field label={t('Retries')} htmlFor="mon-retries" help={t('Failed checks in a row, beyond the first, before it is down.')}>
+            <Field label={t('Retries')} htmlFor="mon-retries" help={m.type === 'push' ? t('Missed pushes in a row, beyond the first, before it is down.') : t('Failed checks in a row, beyond the first, before it is down.')}>
               <input id="mon-retries" type="number" min={0} max={10} value={m.retries} onChange={e => set('retries', num(e.target.value) ?? 0)} />
             </Field>
             {probes && (
@@ -371,7 +383,7 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
                 : m.type === 'tailscale'
                   ? t('Choose the locations whose hosts are in the tailnet.')
                   : t('Every location when none is chosen.')}</p>
-            <div className="mon-checks">
+            <div className="mon-checks" id="mon-locations">
               {locations.map(l => (
                 <Check
                   key={l.id}
@@ -383,6 +395,7 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
               ))}
               {locations.length === 0 && <p className="muted-text">{t('No probe locations')}</p>}
             </div>
+            {refused['mon-locations'] && <p className="form-field" data-invalid="true"><small className="form-field-error" role="alert">{refused['mon-locations']}</small></p>}
             {(m.type !== 'docker' || !!m.docker?.host) && m.type !== 'dns' && m.type !== 'browser' && m.type !== 'tailscale' && (
               <Field label={t('IP version')} htmlFor="mon-ip">
                 <select id="mon-ip" value={m.ip_version ?? ''} onChange={e => set('ip_version', e.target.value || undefined)}>
@@ -405,12 +418,10 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
             <Field label={t('Remind every (checks)')} htmlFor="mon-resend" help={t('Never when left empty.')}>
               <input id="mon-resend" type="number" min={0} max={1000} value={m.resend_interval ?? ''} onChange={e => set('resend_interval', num(e.target.value))} />
             </Field>
-            {usesTLS(m, dockerHosts) && (
-              <Field label={t('Certificate warning (days)')} htmlFor="mon-cert">
-                <input id="mon-cert" type="number" min={0} max={365} value={m.cert_expiry_days ?? ''} placeholder="14" onChange={e => set('cert_expiry_days', num(e.target.value))} />
-              </Field>
-            )}
           </div>
+          {seesExpiry(m, dockerHosts) && (
+            <ExpiryWarning domain={m.type === 'rdap'} days={warnDays(m, !existing)} usual={usualDays(m)} onChange={v => set('cert_expiry_days', v)} />
+          )}
           {m.type !== 'group' && (
             <Check label={t('Upside down: up when the check fails')} checked={!!m.upside_down} onChange={v => set('upside_down', v || undefined)} />
           )}
@@ -433,6 +444,7 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
 
         {draft.theirs ? <Changed draft={draft} labels={monitorLabels(t, channels.data?.channels ?? [])} /> : problem && <p ref={outcome} className="operation-error" role="alert">{problem}</p>}
       </form>
+      </FieldErrors>
     </Dialog>
   )
 }
@@ -1239,6 +1251,23 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <legend className="mon-section-title">{title}</legend>
       {children}
     </fieldset>
+  )
+}
+
+// ExpiryWarning says whether the monitor warns before its certificate, or its domain, expires, and how long before.
+function ExpiryWarning({ domain, days, usual, onChange }: { domain: boolean; days: number; usual: number; onChange: (days: number) => void }) {
+  const { t } = useI18n()
+  const [typed, setTyped] = useState<string>() // while it is typed: an empty field is not off
+  return (
+    <>
+      <Check label={domain ? t('Warn before the domain expires') : t('Warn before the certificate expires')} checked={days > 0} onChange={v => onChange(v ? usual : 0)} />
+      {days > 0 && (
+        <Field label={t('Days before expiry')} htmlFor="mon-cert">
+          <input id="mon-cert" type="number" required min={1} max={365} value={typed ?? days} onBlur={() => setTyped(undefined)}
+            onChange={e => { setTyped(e.target.value); const n = num(e.target.value); if (n) onChange(n) }} />
+        </Field>
+      )}
+    </>
   )
 }
 

@@ -302,7 +302,13 @@ button.mon-fold:hover { background: var(--surface-hover); color: var(--ink); }
   .sp-badges li > :first-child { grid-column: 1 / -1; }
 }
 
+/* ---- who is told now, on the notification rules' page */
+.told { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.told li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 32px; font-size: 13.5px; }
+.told-none { margin: 0; padding: 6px 0; }
+
 /* ---- a channel's form */
+.channel-unheard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
 .channel-kind { display: flex; align-items: center; gap: 10px; }
 .channel-kind select { flex: 1; min-width: 0; }
 .channel-templates { display: flex; flex-direction: column; gap: 14px; }

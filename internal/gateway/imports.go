@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/openlinkos/beacon/internal/targets"
 )
 
 // Imports in the Prometheus text format are read by the gateway (importText), for what they say of the
@@ -200,6 +202,9 @@ func (s *samples) line(chunk []byte) ([]byte, *importError) {
 	}
 	if s.lim.observe != nil {
 		s.lim.observe(smp)
+	}
+	if smp.name == targets.SeenMetric { // what a server said: for the monitor's reason alone, not to be stored
+		return nil, nil
 	}
 	if smp.end == len(t) {
 		return chunk[len(chunk)-len(t)-len(brk):], nil

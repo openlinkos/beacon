@@ -148,7 +148,7 @@ func TestImportLegacyAndExportRoundTrip(t *testing.T) {
 	}
 	m, _ := e.s.Monitor("multi-2")
 	if m.Type != monitor.TypeHTTP || m.Target != "https://example.com/" || m.HTTP.Method != "HEAD" || strings.Join(m.HTTP.Accepted, ",") != "200" ||
-		m.Timeout != 20 || m.Retries != 2 || m.CertExpiryDays != 14 || m.Name != "multi (https://example.com/)" {
+		m.Timeout != 20 || m.Retries != 2 || m.WarnDays() != 14 || m.Name != "multi (https://example.com/)" {
 		t.Errorf("an HTTP target: %+v %+v", m, m.HTTP)
 	}
 	if n, _ := e.s.Monitor("node"); n.Type != monitor.TypeTCP || !n.TCP.TLS || strings.Join(n.Locations, ",") != "edge-a-us1" || n.Labels["port"] != "443" {

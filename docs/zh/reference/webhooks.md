@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1575d40c
+sourceHash: sha256-5c48659f
 ---
 
 # Webhook {#webhooks}
@@ -68,7 +68,7 @@ sourceHash: sha256-1575d40c
     "page": "https://status.example.com/link/…"
   },
   "hint": "This alert group fired. Get its evidence and timeline in one call: …",
-  "untrusted": {"fields": ["alert.title", "alert.description", "alert.service", "alert.services", "alert.labels", "links.runbook", "links.dashboard"], "note": "…"}
+  "untrusted": {"fields": ["alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels", "links.runbook", "links.dashboard"], "note": "…"}
 }
 ```
 
@@ -78,7 +78,7 @@ sourceHash: sha256-1575d40c
 | `event` | `firing` 或 `resolved` |
 | `at` | 事件发生的时间。`resolved` 时是告警组恢复的时间，不是调用发出的时间。接收端可以拒绝过旧的调用 |
 | `hook` | 自愈规则的 `id`（见[设置](config.md#agent-hooks)）。改名后不变；在有 `id` 之前添加的规则，`id` 就是当时的名称 |
-| `alert` | 告警组：`id`、`status`、`severity`、`title`、`description`、`service`（有多个服务时是 `services`）、共同的标签 `labels`、正在触发的告警数 `alerts`、`starts_at`，恢复后还有 `resolved_at` |
+| `alert` | 告警组：`id`、`status`、`severity`、`title`、`description`、`annotations`、`service`（有多个服务时是 `services`）、共同的标签 `labels`、正在触发的告警数 `alerts`、`starts_at`，恢复后还有 `resolved_at`。Beacon 自带规则和监控项的告警，`title` 和 `description` 是 Beacon 用自身语言写的说明，规则原文的 `summary` 和 `description` 在 `annotations` 里 |
 | `links` | 相关地址：告警的 REST 地址（需要 `status:read`，返回故障信息和时间线；`evidence` 和 `timeline` 是同一个地址，供旧的接收程序使用）、MCP 端点、`runbook` 和 `dashboard`（来自配置或规则引擎的告警，不使用其他发送方写的），以及 `page`：告警页面的签名链接，不用登录即可打开 |
 | `firing_call` | 只在 `resolved` 载荷里：这次告警期间通知 Agent 的那次调用，包括 `delivery`、时间（`at`）、结果（`status`）和 `recent`。`recent` 表示调用距告警组恢复不到十分钟，Agent 可能还在写备注 |
 | `hint` | 给 Agent 的简短提示。`firing` 时说明怎样开始，`resolved` 时说明怎样收尾。推送监控指定了机器时（见[推送监控](../guide/heartbeats.md)），会写明是哪台机器，并提示用 `list_machines` 查看连接方式 |

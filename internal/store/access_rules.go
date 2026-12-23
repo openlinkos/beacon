@@ -595,10 +595,14 @@ func dropGroupFromRules(tx kv.Tx, id string) error {
 }
 
 // dropSubject takes a subject that is gone (an agent, a token, a person) out of every rule, and removes
-// its own rule.
-func dropSubject(tx kv.Tx, key string) error {
-	if err := tx.Delete(bucketAccessRules, []byte(directRuleID(key))); err != nil {
-		return err
+// its own rule. It counts the rules that named it.
+func dropSubject(tx kv.Tx, key string) (int, error) {
+	rules := 0
+	if own := []byte(directRuleID(key)); tx.Get(bucketAccessRules, own) != nil {
+		rules++
+		if err := tx.Delete(bucketAccessRules, own); err != nil {
+			return 0, err
+		}
 	}
 	for _, r := range accessRules(tx) {
 		n := len(r.Subjects)
@@ -606,11 +610,12 @@ func dropSubject(tx kv.Tx, key string) error {
 		if len(r.Subjects) == n {
 			continue
 		}
+		rules++
 		if err := putAccessRule(tx, r); err != nil {
-			return err
+			return 0, err
 		}
 	}
-	return nil
+	return rules, nil
 }
 
 // ---- a subject's own machine access, as one rule
@@ -1022,7 +1027,6 @@ func everyoneRule(now time.Time) AccessRule {
 
 // memberGroups lists the groups of people (user_groups.go) username belongs to.
 func memberGroups(tx kv.Tx, username string) []string {
-	// Collect the names first: PostgreSQL cannot read inside a range it is still walking.
 	var names, out []string
 	tx.Range(bucketUserGroups, kv.Range{}, func(k, _ []byte) bool {
 		names = append(names, string(k))

@@ -195,6 +195,7 @@ func (p *Prober) startTLS(ctx context.Context, conn net.Conn, addr string, cfg *
 // failed is r failed for err: the reason err carries, or the one classify gives.
 func failed(ctx context.Context, r Result, err error) Result {
 	r.Success, r.Reason, r.Detail = false, classify(ctx, err), err.Error()
+	r.evidence(err)
 	return r
 }
 

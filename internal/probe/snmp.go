@@ -202,7 +202,7 @@ func snmpCondition(m SNMPModule, value string) error {
 	if len(shown) > 100 {
 		shown = shown[:100] + "…"
 	}
-	return &stepError{ReasonValue, fmt.Errorf("%s is %s, expected %s %s", m.OID, shown, op, m.Expect)}
+	return &stepError{ReasonValue, &seenError{value, fmt.Errorf("%s is %s, expected %s %s", m.OID, shown, op, m.Expect)}}
 }
 
 // snmpRandomID is a request id (or a message id) at random, from 0 to 2³¹-1.

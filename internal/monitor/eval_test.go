@@ -170,7 +170,7 @@ func TestDownAfterRetriesUpOnFirstSuccess(t *testing.T) {
 	a, ok := h.firing(AlertDown)
 	if !ok || a.Labels["service"] != "web" || a.Labels["monitor"] != "web" || a.Labels["severity"] != "critical" ||
 		a.Labels["failure_domain"] != "origin-1" || a.Labels["page"] != "public" || a.Labels["module"] != "" ||
-		!strings.Contains(a.Annotations["description"], "from us: timeout") || a.Annotations["reason"] != "timeout" {
+		!strings.Contains(a.Annotations["description"], "from us: Timed out.") || a.Annotations["reason"] != "timeout" {
 		t.Fatalf("ServiceDown: %+v", a)
 	}
 	down := a.StartsAt
@@ -471,7 +471,8 @@ func groupAlert(h *harness) router.Postable {
 func TestGroupsCertificatesAndPersistence(t *testing.T) {
 	child := web(0)
 	child.Parent = "site"
-	child.CertExpiryDays = 14
+	child.CertExpiryDays = new(int)
+	*child.CertExpiryDays = 14
 	h := newHarness(t, Monitor{ID: "site", Type: TypeGroup}, child, Monitor{ID: "drill", Type: TypeHTTP, Target: "https://example.com/drill"})
 	h.now = h.now.Add(time.Minute)
 	h.e.Observe([]Result{{Monitor: "web", Location: "us", At: h.now, OK: false, Reason: "http_status", CertExpiry: h.now.Add(10 * 24 * time.Hour)},

@@ -11,6 +11,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { BeaconMark, Icon } from '../../icons'
 import { api, ApiError } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
+import { nextPage } from '../../lib/next'
 import * as webauthn from '../../lib/webauthn'
 import { CopyLine } from './parts'
 import { emailCodeProblem, QRCode, RecoveryCodes } from './twofactor'
@@ -48,15 +49,9 @@ export function AuthLayout({ title, children }: { title: string; children: React
   )
 }
 
-// localNext keeps a next path on this site, else the console's start.
-function localNext(raw: string | null): string {
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//') || /[\s\\]/.test(raw)) return '/workspace/'
-  return raw
-}
-
 export function SignInPage({ next: rawNext }: { next: string | null }) {
   const { t } = useI18n()
-  const next = useMemo(() => localNext(rawNext), [rawNext])
+  const next = useMemo(() => nextPage(rawNext), [rawNext])
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [code, setCode] = useState('')
@@ -70,6 +65,12 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
   const canUseKeys = useMemo(() => webauthn.supported(), [])
   // A Beacon without accounts makes its first with a one-time link from beacon setup, not here.
   const [setupRequired, setSetupRequired] = useState(false)
+  // Whoever is signed in goes straight on. A link from a chat comes here because the browser keeps the session's
+  // cookie from another site's link; this page's own requests carry it.
+  const [asking, setAsking] = useState(false)
+  useEffect(() => {
+    api.get('/me').then(() => location.replace(next), () => setAsking(true))
+  }, [next])
   useEffect(() => {
     api.get<{ setup_required: boolean }>('/sign-in').then(out => setSetupRequired(out.setup_required), () => {})
   }, [])
@@ -191,6 +192,7 @@ export function SignInPage({ next: rawNext }: { next: string | null }) {
     }
   }
 
+  if (!asking) return null
   let body
   if (codes) {
     body = (

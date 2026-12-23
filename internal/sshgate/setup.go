@@ -177,13 +177,12 @@ func (g *Gate) SetupMachine(ctx context.Context, who Actor, name string, in Setu
 	return SetupResult{Machine: m.Name, Output: output, Check: check}, nil
 }
 
-// setupScript is what a setup runs as root: the machine's setup lines, reloading sshd under either name.
+// setupScript is what a setup runs as root: the machine's setup lines.
 func (g *Gate) setupScript(m store.Machine) string {
 	if g.testSetupScript != nil {
 		return g.testSetupScript(m)
 	}
-	lines := strings.TrimSuffix(g.machineSetup(m), "sshd -t && systemctl reload ssh\n")
-	return lines + "sshd -t\nsystemctl reload ssh 2>/dev/null || systemctl reload sshd\n"
+	return g.machineSetup(m)
 }
 
 // setupRun runs a command of the setup on the client, with stdin, and reports how it ended.

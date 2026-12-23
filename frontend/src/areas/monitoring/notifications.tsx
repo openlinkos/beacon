@@ -19,6 +19,7 @@ import type { Column, Labels } from '../../ui'
 import type { Section } from '../platform/settings-form'
 import { LimitsFields, limitsBody, limitsOf, limitsProblem, limitsText } from './channel-limits'
 import type { ChannelHours } from './channel-limits'
+import { idle } from './channel-use'
 import { Check } from './monitor-form'
 import { hasFeishuRecipient, isLastRuleChannel, removeRuleChannel, ruleChannels, ruleChannelsOf, saveRuleChannel, settingsProblem, testRuleChannel } from './rule-channels'
 import { ChannelMark, channelGroups, providerWords, RowName, severityWords } from './shared'
@@ -58,7 +59,7 @@ export type Channel = {
   unused?: boolean // no rule does
 }
 
-type ChannelList = { channels: Channel[]; providers: Record<string, ProviderField[]>; types: string[]; timezone: string; unheard: { monitor?: string; name?: string }[]; needs_recipients: boolean }
+export type ChannelList = { channels: Channel[]; providers: Record<string, ProviderField[]>; types: string[]; timezone: string; unheard: { monitor?: string; name?: string }[]; needs_recipients: boolean }
 
 // fieldWords label a provider's fields by name; a provider's own word for one, keyed type.name, comes first.
 const fieldWords: Record<string, string> = {
@@ -235,6 +236,7 @@ export function NotificationsPage({ selected }: { selected?: string }) {
   const [adding, toggleAdding, closeAdding] = useOpen()
   const open = (id: string) => navigate(href('/notifications/' + encodeURIComponent(id)) + location.search)
   const close = () => navigate(href('/notifications') + location.search)
+  const reload = () => Promise.all([list.reload(), rules.reload()])
   const channels = list.data && (!canRead || rules.data || rules.error) ? [...list.data.channels, ...(rules.data ? ruleChannelsOf(rules.data, t) : [])] : undefined
   const shown = selected ? channels?.find(c => c.id === selected) : undefined
   // of what the rules send with there is one each: those not set up yet may be added
@@ -267,7 +269,7 @@ export function NotificationsPage({ selected }: { selected?: string }) {
   return (
     <div className="page-stack">
       <PageHeader title={t('Notification channels')} actions={add} />
-      {list.data && list.data.unheard.length > 0 && <Unheard of={list.data.unheard} />}
+      {list.data && list.data.unheard.length > 0 && <Unheard of={list.data.unheard} unused={list.data.channels.filter(idle)} editable={canWrite} onCovered={list.reload} />}
       <DataTable
         label={t('Notification channels')}
         rows={channels}
@@ -284,12 +286,12 @@ export function NotificationsPage({ selected }: { selected?: string }) {
         }
       />
       {adding && list.data && (
-        <ChannelForm providers={list.data.providers} types={list.data.types} zone={list.data.timezone} ruleTypes={addable} rules={rules.data} editable onClose={closeAdding}
-          onSaved={async id => { closeAdding(); await Promise.all([list.reload(), rules.reload()]); open(id) }} />
+        <ChannelForm first={!list.data.channels.length} providers={list.data.providers} types={list.data.types} zone={list.data.timezone} ruleTypes={addable} rules={rules.data} editable onClose={closeAdding}
+          onSaved={async () => { closeAdding(); await reload() }} onChanged={reload} />
       )}
       {selected && list.data && channels && (shown
         ? <ChannelForm key={shown.id} channel={shown} providers={list.data.providers} types={list.data.types} zone={list.data.timezone} needsRecipients={list.data.needs_recipients} rules={rules.data} editable={shown.rule ? canSettings : canWrite} onClose={close}
-          onSaved={async () => { await Promise.all([list.reload(), rules.reload()]) }} onDeleted={async () => { close(); await Promise.all([list.reload(), rules.reload()]) }} />
+          onSaved={async () => { close(); await reload() }} onChanged={reload} />
         : (
           <Dialog title={selected} onClose={close}>
             <EmptyState icon="search" title={t('No channel {id}', { id: selected })} />
@@ -299,21 +301,50 @@ export function NotificationsPage({ selected }: { selected?: string }) {
   )
 }
 
-// Unheard says which critical alerts reach nobody: no channel and no recipient.
-function Unheard({ of }: { of: ChannelList['unheard'] }) {
+// useCover has a channel hear of every monitor, those added later as well.
+function useCover(done: () => unknown) {
   const { t } = useI18n()
+  const [covering, setCovering] = useState(false)
+  async function cover(c: Channel) {
+    setCovering(true)
+    try {
+      await api.put('/notification-channels/' + encodeURIComponent(c.id), {
+        name: c.name, type: c.type, settings: c.settings, default: true, disabled: c.disabled, apply_to_all: true, title_template: c.title_template,
+        body_template: c.body_template, severities: c.severities, hours: c.hours, if_version: c.version,
+      })
+      toast(t('{name} now hears of every monitor', { name: c.name }))
+      await done()
+    } catch (err) {
+      toast(errorText(err), 'danger')
+    } finally {
+      setCovering(false)
+    }
+  }
+  return { cover, covering }
+}
+
+// Unheard says which critical alerts reach nobody: no channel and no recipient. A channel that is there and that
+// no monitor uses is why, and can be used at once.
+function Unheard({ of, unused, editable, onCovered }: { of: ChannelList['unheard']; unused: Channel[]; editable: boolean; onCovered: () => unknown }) {
+  const { t } = useI18n()
+  const { cover, covering } = useCover(onCovered)
   const names = of.map(u => u.name)
+  const all = of.some(u => !u.monitor)
   return (
-    <p className="callout callout-warning" role="status">
-      <Icon name="triangle-alert" size="xs" />{' '}
-      {of.some(u => !u.monitor) ? t('Critical alerts reach nobody. Add a channel or a recipient.')
-        : names.length > 3 ? t('Critical alerts of {count} monitors reach nobody.', { count: names.length })
-          : t('Critical alerts of {names} reach nobody.', { names: names.join(t(', ')) })}
-    </p>
+    <div className="callout callout-warning channel-unheard" role="status">
+      <span>
+        <Icon name="triangle-alert" size="xs" />{' '}
+        {all && unused.length ? t('No monitor uses {names}, and critical alerts reach nobody.', { names: unused.map(c => c.name).join(t(', ')) })
+          : all ? t('Critical alerts reach nobody. Add a channel or a recipient.')
+            : names.length > 3 ? t('Critical alerts of {count} monitors reach nobody.', { count: names.length })
+              : t('Critical alerts of {names} reach nobody.', { names: names.join(t(', ')) })}
+      </span>
+      {all && editable && unused.length === 1 && <button type="button" className="button btn-sm" disabled={covering} onClick={() => void cover(unused[0])}>{t('Cover every monitor')}</button>}
+    </div>
   )
 }
 
-// ChannelState is what a person must know of a channel: off, failing, held back, or on.
+// ChannelState is what a person must know of a channel: off, failing, held back, used by nothing, or on.
 function ChannelState({ c }: { c: Channel }) {
   const { t } = useI18n()
   if (c.disabled) return <span className="pill-status neutral">{t('Disabled')}</span>
@@ -322,6 +353,7 @@ function ChannelState({ c }: { c: Channel }) {
   if (c.actions_error) return <span className="pill-status danger" title={c.actions_error}>{t('Chat actions off')}</span>
   if (c.quiet) return <span className="pill-status warning">{t('Old setting in force')}</span>
   if (c.unused) return <span className="pill-status neutral">{t('Not used')}</span>
+  if (idle(c)) return <span className="pill-status warning">{t('No monitor uses it')}</span>
   if (c.pending > 0) return <span className="pill-status warning">{t('{count} waiting', { count: c.pending })}</span>
   return <span className="pill-status success">{t('On')}</span>
 }
@@ -412,8 +444,9 @@ function refusedField(message: string, fields: ProviderField[]): string {
   return fields.find(f => f.name === name)?.name ?? ''
 }
 
-function ChannelForm({ channel, providers, types, zone, needsRecipients, ruleTypes = [], rules, editable, onClose, onSaved, onDeleted }: {
+function ChannelForm({ channel, first = false, providers, types, zone, needsRecipients, ruleTypes = [], rules, editable, onClose, onSaved, onChanged }: {
   channel?: Channel
+  first?: boolean // the first channel there is: it takes every alert, unless told otherwise
   providers: Record<string, ProviderField[]>
   types: string[]
   zone: string // the time zone of the channels' hours
@@ -422,17 +455,17 @@ function ChannelForm({ channel, providers, types, zone, needsRecipients, ruleTyp
   rules?: Section // the settings those are kept in
   editable: boolean
   onClose: () => void
-  onSaved: (id: string) => void | Promise<void>
-  onDeleted?: () => void | Promise<void>
+  onSaved: () => void | Promise<void> // or removed: the form is done
+  onChanged: () => unknown // something of the channel changed, and the form stays
 }) {
   const { t, format, language } = useI18n()
   const [type, setType] = useState(channel?.type ?? 'slack')
   const [secrets, setSecrets] = useState<Record<string, string>>({})
-  const [applyAll, setApplyAll] = useState(false)
+  const [applyAll, setApplyAll] = useState(first)
   const draft = useDraft({
-    name: channel?.name ?? '', settings: channel?.settings ?? {}, default: channel?.default ?? false, disabled: channel?.disabled ?? false,
+    name: channel?.name ?? '', settings: channel?.settings ?? {}, default: channel?.default ?? first, disabled: channel?.disabled ?? false,
     title_template: channel?.title_template ?? '', body_template: channel?.body_template ?? '', ...limitsOf(channel),
-  }, channel ? channel.version : ruleChannels[type] && rules?.version, applyAll || Object.keys(secrets).length > 0)
+  }, channel ? channel.version : ruleChannels[type] && rules?.version, applyAll !== first || Object.keys(secrets).length > 0)
   const { value: v, set: setFields } = draft
   const { name, settings, default: isDefault, disabled, title_template: titleTemplate, body_template: bodyTemplate } = v
   const limits = { severities: v.severities, hours: v.hours }
@@ -442,6 +475,7 @@ function ChannelForm({ channel, providers, types, zone, needsRecipients, ruleTyp
   const [errors, setErrors] = useState<Record<string, string>>({}) // by field
   const [test, setTest] = useState<{ ok: boolean; error?: string; duration_ms: number } | null>(null)
   const [confirm, confirmDialog] = useConfirm()
+  const { cover, covering } = useCover(onSaved)
   const rule = ruleChannels[type]
   const fields: ProviderField[] = rule?.fields ?? providers[type] ?? []
   const set = channel?.secrets_set ?? []
@@ -512,9 +546,7 @@ function ChannelForm({ channel, providers, types, zone, needsRecipients, ruleTyp
         ? api.put<Channel>('/notification-channels/' + encodeURIComponent(channel.id), { ...body, if_version: version })
         : api.post<Channel>('/notification-channels', body))
       toast(channel ? t('Channel {name} saved', { name: saved.name }) : t('Channel {name} added', { name: saved.name }))
-      setSecrets({})
-      setApplyAll(false)
-      await onSaved(saved.id)
+      await onSaved()
     } catch (err) {
       // a refusal goes under the field it names, in the words that say what the field takes
       const refused = err instanceof ApiError && err.code === 'bad_input' ? refusedField(err.message, fields) : ''
@@ -534,8 +566,7 @@ function ChannelForm({ channel, providers, types, zone, needsRecipients, ruleTyp
     try {
       await draft.save((_, version) => saveRuleChannel(version, type, settings, secrets))
       toast(channel ? t('Channel {name} saved', { name: t(rule.word) }) : t('Channel {name} added', { name: t(rule.word) }))
-      setSecrets({})
-      await onSaved(type)
+      await onSaved()
     } catch (err) {
       setProblem(settingsProblem(t, err))
     } finally {
@@ -575,7 +606,7 @@ function ChannelForm({ channel, providers, types, zone, needsRecipients, ruleTyp
         : { notification_webhook_url: '', notification_webhook_secret: '' }
       await api.patch('/settings/alerting', { if_version: current.version, secrets })
       toast(t('Old setting cleared'))
-      await onSaved(channel.id)
+      await onChanged()
     } catch (err) {
       toast(errorText(err), 'danger')
     } finally {
@@ -592,7 +623,7 @@ function ChannelForm({ channel, providers, types, zone, needsRecipients, ruleTyp
       if (rule) await removeRuleChannel(rules!, type)
       else await api.del('/notification-channels/' + encodeURIComponent(channel!.id))
       toast(t('Channel {name} removed', { name: channel!.name }))
-      await onDeleted?.()
+      await onSaved()
     },
   })
 
@@ -617,6 +648,12 @@ function ChannelForm({ channel, providers, types, zone, needsRecipients, ruleTyp
       )}
     >
       <form id="channel-form" className="ws-form" noValidate onSubmit={save}>
+        {channel && idle(channel) && (
+          <div className="callout callout-warning channel-unheard" role="status">
+            <span>{t('No monitor uses this channel.')}</span>
+            {editable && <button type="button" className="button btn-sm" disabled={busy || covering || changed} onClick={() => void cover(channel)}>{t('Cover every monitor')}</button>}
+          </div>
+        )}
         <fieldset disabled={!editable} className="mon-fieldset">
           {!channel && (
             <Field label={t('Kind')} htmlFor="channel-type" help={rule && t('Notification rules send with it, for every monitor.')}>
@@ -645,7 +682,8 @@ function ChannelForm({ channel, providers, types, zone, needsRecipients, ruleTyp
           {fields.map(f => {
             const id = 'channel-' + f.name
             const need = needed(type, f, settings) || (type === 'email' && f.name === 'password' && again(f) && !!settings.username)
-            const label = labelOf(f.name) + (need ? '' : ' ' + t('(optional)'))
+            const field = labelOf(f.name)
+            const label = !need ? t('{field} (optional)', { field }) : f.secret && set.includes(f.name) && !again(f) ? field : t('{field} (required)', { field })
             const error = errors[f.name] || undefined
             const right = () => { if (errors[f.name]) setErrors(({ [f.name]: _, ...rest }) => rest) } // changed: no longer said to be wrong
             const about = fieldHelp[type + '.' + f.name]

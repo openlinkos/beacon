@@ -64,7 +64,7 @@ One attempt gets 10 seconds. `202` or any other `2xx` counts as delivered.
     "page": "https://status.example.com/link/…"
   },
   "hint": "This alert group fired. Get its evidence and timeline in one call: …",
-  "untrusted": {"fields": ["alert.title", "alert.description", "alert.service", "alert.services", "alert.labels", "links.runbook", "links.dashboard"], "note": "…"}
+  "untrusted": {"fields": ["alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels", "links.runbook", "links.dashboard"], "note": "…"}
 }
 ```
 
@@ -74,7 +74,7 @@ One attempt gets 10 seconds. `202` or any other `2xx` counts as delivered.
 | `event` | `firing` or `resolved` |
 | `at` | When the event happened (for `resolved`, when the group resolved, not when the call went out `resolved_after` later). A receiver can refuse an old delivery |
 | `hook` | The healing rule's `id` ([settings](config.md#agent-hooks)). A new name does not change it, and for a rule from before rules had an `id` it is the name it had |
-| `alert` | The group: `id`, `status`, `severity`, `title`, `description`, `service` — `services` when a group holds several — the `labels` its alerts share, how many `alerts` are firing, `starts_at`, and `resolved_at` once it has |
+| `alert` | The group: `id`, `status`, `severity`, `title`, `description`, `annotations`, `service` — `services` when a group holds several — the `labels` its alerts share, how many `alerts` are firing, `starts_at`, and `resolved_at` once it has. For alerts of Beacon's own rules and monitors, `title` and `description` are Beacon's words in its own language; `annotations` then has the `summary` and `description` as the rule wrote them |
 | `links` | Where to read more: the alert's REST route (`status:read`), which answers with its evidence and timeline (`evidence` and `timeline` hold the same address, for older receivers), the MCP endpoint, the `runbook` and `dashboard` (the configured ones, or those the rule engine's alert names; another sender's are ignored), and `page`, a signed link to a page of the alert that opens without signing in |
 | `firing_call` | In a `resolved` payload: the rule's call that notified the agent of this episode. It gives its `delivery`, when (`at`), how it went (`status`), and `recent` when it was less than ten minutes before the group resolved, so the run it started may still be finishing its notes |
 | `hint` | A short text for the agent. A firing payload says how to start, a resolved one what to close with. For a push monitor that names its machine ([Push monitors](../guide/heartbeats.md)), a firing hint names that machine and says that `list_machines` shows how to reach it |

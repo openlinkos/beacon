@@ -84,6 +84,27 @@ probe_tailscale_direct{monitor="nas2",instance="nas2"} 1 1793500000000
 	}
 }
 
+// What a failed check saw comes with its result to the monitors, and goes no further: a server said it.
+func TestWhatACheckSawIsNotStored(t *testing.T) {
+	e, o := withResults(t)
+	body := `probe_success{monitor="dns",instance="example.com"} 0 1793500000000
+probe_failure_info{monitor="dns",instance="example.com",reason="dns_answer"} 1 1793500000000
+beacon_probe_seen{monitor="dns",instance="example.com",seen="say \"hi\", 198.51.100.7"} 1 1793500000000
+probe_duration_seconds{monitor="dns",instance="example.com"} 0.1 1793500000000
+`
+	code(t, e.do("POST", "/api/v1/import/prometheus", e.probe, body), http.StatusNoContent, "")
+	if len(o.results) != 1 || o.results[0].Reason != "dns_answer" || o.results[0].Seen != `say "hi", 198.51.100.7` {
+		t.Fatalf("results: %+v", o.results)
+	}
+	if _, stored := e.vm.last(); strings.Contains(stored, "seen") || strings.Count(stored, "\n") != 3 || !strings.Contains(stored, "probe_duration_seconds") {
+		t.Errorf("VictoriaMetrics got:\n%s", stored)
+	}
+	rec := e.do("GET", "/api/v1/agent", e.probe, "")
+	if !strings.Contains(rec.Body.String(), `"seen":true`) {
+		t.Errorf("a probe is not asked for it: %s", rec.Body)
+	}
+}
+
 func TestPushRoute(t *testing.T) {
 	e, o := withResults(t)
 	rec := e.do("GET", "/api/v1/push/"+e.beat+"?status=up&msg=done&ping=12.5", "", "")

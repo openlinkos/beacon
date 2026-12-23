@@ -264,7 +264,7 @@ func accountByWebAuthn(tx kv.Tx, id string) (Account, WebAuthnCredential, bool) 
 	if holder == "" {
 		return Account{}, WebAuthnCredential{}, false
 	}
-	a, ok := getAccount(tx, holder) // after the walk: PostgreSQL runs no statement while a Range is open
+	a, ok := getAccount(tx, holder)
 	if !ok {
 		return Account{}, WebAuthnCredential{}, false
 	}

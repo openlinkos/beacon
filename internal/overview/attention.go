@@ -26,7 +26,7 @@ const (
 const day = 24 * time.Hour
 
 // attention lists what needs handling, the most urgent first: what is so already (critical alerts that
-// reach nobody, a channel that keeps failing, a location that stopped reporting, a machine Beacon could not sign in to, a saved job that failed, something that expired), then
+// reach nobody, a channel that keeps failing, a location that stopped reporting, a machine Beacon could not sign in to, a saved job that failed, a healing rule that cannot run or keeps failing, something that expired), then
 // what comes, by when. Certificates, domains, locations and maintenance are read with the monitors
 // (watched), machines are the caller's (views), saved jobs and tokens those the caller lists.
 func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.Actor, now time.Time, ms []monitor.Monitor, watched bool, views []sshgate.MachineView) ([]Attention, error) {
@@ -43,14 +43,19 @@ func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.A
 			histories := s.Monitors.Eval.Histories(ms)
 			for _, m := range ms {
 				h, name := histories[m.ID], cmp.Or(m.Name, m.ID)
-				expiring(KindCertificate, m.ID, name, h.CertExpiry, cmp.Or(m.CertExpiryDays, certificateDays))
+				expiring(KindCertificate, m.ID, name, h.CertExpiry, cmp.Or(m.WarnDays(), certificateDays))
 				if m.Type == monitor.TypeRDAP {
-					expiring(KindDomain, m.ID, name, h.DomainExpiry, domainDays)
+					expiring(KindDomain, m.ID, name, h.DomainExpiry, cmp.Or(m.WarnDays(), domainDays))
 				}
 			}
 			cat := s.Monitors.Config.Catalog()
+			for _, l := range cat.Locations {
+				if !cat.Expected(l, now) { // the gateway refuses its results
+					out = append(out, Attention{Kind: KindLocation, ID: l.ID, Name: cmp.Or(l.Name, l.ID), Status: LocationExpired, At: cat.Ends(l).UTC(), now: true})
+				}
+			}
 			for id, at := range s.Monitors.Eval.Quiet(ms) {
-				if l, ok := cat.Location(id); ok {
+				if l, ok := cat.Location(id); ok && cat.Expected(l, now) {
 					out = append(out, Attention{Kind: KindLocation, ID: id, Name: cmp.Or(l.Name, id), At: at.UTC(), now: true})
 				}
 			}
@@ -76,7 +81,13 @@ func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.A
 	out = append(out, failed...)
 	if p.Agent == "" && may(p, ruleScopes) {
 		for _, r := range s.Bridge.StuckRules() {
-			out = append(out, Attention{Kind: KindRule, ID: r.ID, Name: r.Name, Status: r.Problem.Code, At: now.UTC(), now: true})
+			a := Attention{Kind: KindRule, ID: r.ID, Name: r.Name, Status: RuleFailing, At: now.UTC(), now: true}
+			if r.Problem != nil {
+				a.Status = r.Problem.Code
+			} else {
+				a.At = r.Failing.Since.UTC()
+			}
+			out = append(out, a)
 		}
 	}
 	tokens, err := s.Bridge.Tokens(who)

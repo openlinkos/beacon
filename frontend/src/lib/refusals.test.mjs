@@ -53,3 +53,17 @@ test('a text without words stays, after what kind of refusal it is', () => {
   speak({ ...marked, language: 'en' })
   assert.equal(refusal(400, 'bad_input', 'bad input: the moon is full'), 'bad input: the moon is full')
 })
+
+test('what the vault refuses of a grant, a collection or a Send is said in words', () => {
+  speak(marked)
+  for (const [message, words] of [
+    ['there is no agent called "deploy-bott"', '<There is no agent called deploy-bott. Check the name, or create the agent first.>'],
+    ['there is no agent called that', '<There is no such agent. Check the name.>'],
+    ['name an agent', '<Enter the agent\'s name.>'],
+    ['the agent\'s owner cannot see this themselves, so their agent cannot either', '<The agent\'s owner cannot see this item.>'],
+    ['there is no person called "mei"', '<There is no user called mei.>'],
+    ['a collection nested under it would have a name longer than 200 characters', '<The name is too long for the collections inside it.>'],
+    ['ciphertext is AES-256-GCM output (with its tag) of at most 48 KiB and iv 12 bytes, both base64url', '<The text is too long. Send it as a file.>'],
+    ['the upload was cut off before it ended', '<The upload was cut off. Try again.>'],
+  ]) assert.equal(refusal(400, 'bad_input', message), words, message)
+})

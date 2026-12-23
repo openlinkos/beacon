@@ -205,8 +205,18 @@ func (c *Catalog) resource(name string) (Resource, bool) {
 // Expected reports whether the location should be reporting at t: always, unless the resources list a vps
 // of the same name that has expired (the whole expiry day still counts).
 func (c *Catalog) Expected(l Location, t time.Time) bool {
+	end := c.Ends(l)
+	return end.IsZero() || t.Before(end)
+}
+
+// Ends is when the location's results stop being accepted: the end of the day on which the vps of its name
+// in the resources expires; zero without one.
+func (c *Catalog) Ends(l Location) time.Time {
 	r, ok := c.resource(l.ID)
-	return !ok || r.Kind != "vps" || t.Before(r.expires.AddDate(0, 0, 1))
+	if !ok || r.Kind != "vps" {
+		return time.Time{}
+	}
+	return r.expires.AddDate(0, 0, 1)
 }
 
 // ValidName reports whether s has the form of a location's id or a heartbeat's name: lower case

@@ -6,7 +6,8 @@ Beacon's vault keeps a team's passwords, keys and service secrets, in personal v
 
 **Vault › Items** lists the items you may see:
 
-- **Filters**: all items, favourites, the archive, the trash, each type, your folders, your own vault and the collections.
+- **Filters**: all items, favourites, the archive, the trash, each type, your folders, your own vault and the collections. **+** beside **Folders** or **Collections** adds one.
+- **A chosen collection**: how many members it has, beside its name, opens its name, members, permissions and agents.
 - **The list**: copy an item's username, password and TOTP code, and sort by name, collection or last edit.
 - **The open item**: its fields to copy or show, websites, [passkeys](#passkeys) and attachments. Below them, **Access** (who can see it, and the agents that may use it) and **Activity** unfold.
 
@@ -14,7 +15,6 @@ Beacon's vault keeps a team's passwords, keys and service secrets, in personal v
 
 The other pages:
 
-- **Collections**: the collections you are in, with their members, permissions and agents.
 - **Send**, **Generator** and **Reports**.
 - **Import**, beside **New item**.
 - **Domain rules** ([equivalent domains](#matching)), **Emergency access** and **Export**, in **Personal settings**.
@@ -310,7 +310,7 @@ Name a teammate as a **trusted emergency contact**, who can reach your personal 
 - You can revoke access or remove the contact at any time; a finished takeover stays done.
 - Each look is recorded as emergency access. The vault they open is read-only.
 - Shared collections are never reached, and agents get nothing this way. Owners see every relationship under **Everyone in the team**, which gives them no access.
-- A removed account remade under the same name gets nothing. If the grantor's account is removed, the contact still reaches what is left.
+- Removing an account deletes its personal vault and ends its emergency access, on both sides. To keep the items, have a contact take them over first. A new account of the same name gets nothing.
 
 ## Import and export {#import-export}
 

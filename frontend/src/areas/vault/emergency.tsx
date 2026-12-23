@@ -10,6 +10,7 @@ import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { leave, shut } from '../../lib/panels'
+import { usernameOf } from '../../lib/people'
 import { href, Link, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Menu, ObjectPage, PageHeader, Who, toast, useConfirm, useDraft } from '../../ui'
@@ -343,12 +344,13 @@ function ContactDialog({ current, people = [], unlock, menu, answers, onClose, o
     e.preventDefault()
     setBusy(true)
     setProblem('')
+    const contact = usernameOf(people, grantee) || grantee.trim() // also when it is their display name that was typed
     try {
       const out = await unlock(() => draft.save((own, revision) => current
         ? api.patch(`${path}/${encodeURIComponent(current.id)}`, { ...own, revision })
-        : api.post(path, { grantee: grantee.trim(), level, wait_days: wait })))
+        : api.post(path, { grantee: contact, level, wait_days: wait })))
       if (out === null) return setBusy(false)
-      toast(current ? t('{name} saved', { name: current.grantee }) : t('{name} is invited as your emergency contact', { name: grantee.trim() }))
+      toast(current ? t('{name} saved', { name: current.grantee }) : t('{name} is invited as your emergency contact', { name: contact }))
       await onSaved()
     } catch (err) {
       setBusy(false) // not after a success: the form stays shut until it is gone

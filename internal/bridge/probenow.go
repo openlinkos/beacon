@@ -8,10 +8,12 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/probenow"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
@@ -65,6 +67,7 @@ type ProbeNowResult struct {
 	Service         string     `json:"service,omitempty"`
 	OK              bool       `json:"ok"`
 	Reason          string     `json:"reason,omitempty"`
+	Seen            string     `json:"seen,omitempty"` // what the check compared and did not take: a DNS answer, a value
 	DurationSeconds float64    `json:"duration_seconds"`
 	HTTPStatus      int        `json:"http_status,omitempty"`
 	Attempts        int        `json:"attempts,omitempty"`
@@ -210,7 +213,9 @@ func (b *Bridge) ProbeNow(ctx context.Context, who Actor, in ProbeNowInput) (Pro
 			_ = b.d.Store.Audit(audit)
 		}
 	}
-	b.echo(ctx, b.t("%s had %d locations probe %s again via %s: %s", who.Name, len(v.Expected), chatSafe(cleanLine(what)), b.viaName(who.Via), tally.summary(lang)))
+	said := tally
+	said.reasons = probeWhy(lang, observations)
+	b.echo(ctx, b.t("%s had %d locations probe %s again via %s: %s", who.Name, len(v.Expected), chatSafe(cleanLine(what)), b.viaName(who.Via), said.summary(lang)))
 	return out, nil
 }
 
@@ -373,6 +378,25 @@ func (t probeTally) summary(l i18n.Lang) string {
 	return strings.Join(parts, ", ")
 }
 
+// probeWhy are the reasons of the checks that failed, in words, each once.
+func probeWhy(l i18n.Lang, observations []store.ProbeObservation) []string {
+	var out []string
+	for _, o := range observations {
+		if o.Status != "failed" {
+			continue
+		}
+		var f monitor.Facts
+		if o.HTTPCode > 0 {
+			f.Seen = strconv.Itoa(o.HTTPCode)
+		}
+		if why := monitor.Why(l, o.Reason, f); !slices.Contains(out, why) {
+			out = append(out, why)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func tallyProbes(observations []store.ProbeObservation) probeTally {
 	type result struct{ failed, missing bool }
 	var tally probeTally
@@ -415,7 +439,7 @@ func probeNowView(v probenow.View, tally probeTally) ProbeNow {
 	out := ProbeNow{ID: v.ID, Targets: make([]ProbeTarget, 0, len(v.Targets)), Locations: v.Expected, Results: make([]ProbeNowResult, 0, len(v.Results)),
 		Missing: tally.missing, Complete: len(tally.missing) == 0, Summary: tally.summary(i18n.EN),
 		Untrusted: untrusted("targets[].instance", "targets[].module", "targets[].service", "results[].instance", "results[].module",
-			"results[].service", "results[].reason", "summary")}
+			"results[].service", "results[].reason", "results[].seen", "summary")}
 	if out.Locations == nil {
 		out.Locations = []string{}
 	}
@@ -429,7 +453,7 @@ func probeNowView(v probenow.View, tally probeTally) ProbeNow {
 		res := ProbeNowResult{Location: r.Location, Instance: cleanLine(r.Target), Module: cleanLine(r.Module), OK: r.Success,
 			DurationSeconds: math.Round(r.DurationSeconds*1000) / 1000, HTTPStatus: r.HTTPStatus, Attempts: r.Attempts, ProbedAt: r.Received}
 		if !r.Success {
-			res.Reason = clean(r.Reason, maxShort, false)
+			res.Reason, res.Seen = clean(r.Reason, maxShort, false), clean(r.Seen, maxShort, false)
 		}
 		if r.CertExpiry > 0 {
 			t := time.Unix(r.CertExpiry, 0).UTC()

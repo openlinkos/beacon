@@ -10,6 +10,8 @@ import { setQuery, useQuery, useQueryParam } from '../lib/router'
 import { Icon } from '../icons'
 import { EmptyState, Field } from './bits'
 import { Glide } from './Glide'
+import { longerThan, rangeOf, spanOf } from './ranges'
+import type { Standard } from './ranges'
 
 // useAway closes what is open over the page at a press beside it and at Escape.
 export function useAway<T extends HTMLElement>(open: boolean, close: () => void) {
@@ -32,13 +34,14 @@ export function setFilter(changes: Record<string, string | null>) {
   setQuery({ ...changes, page: null })
 }
 
-// useFilters says how many of a list's filters are set, and clears them.
-export function useFilters(names: string[]): { count: number; clear: () => void } {
+const times = ['range', 'from', 'to']
+
+// useFilters says how many of a list's filters are set, whether one other than the time narrows it, and clears them;
+// what was typed to search for stays.
+export function useFilters(names: string[]): { count: number; narrowed: boolean; clear: () => void } {
   const query = useQuery()
-  return {
-    count: names.filter(n => query.get(n)).length,
-    clear: () => setFilter(Object.fromEntries(['q', ...names].map(n => [n, null]))),
-  }
+  const set = names.filter(n => query.get(n))
+  return { count: set.length, narrowed: set.some(n => !times.includes(n)), clear: () => setFilter(Object.fromEntries(names.map(n => [n, null]))) }
 }
 
 // useAsked are some of the address's parameters by name, empty where it has none.
@@ -47,26 +50,17 @@ export function useAsked<K extends string>(...names: K[]): Record<K, string> {
   return Object.fromEntries(names.map(n => [n, query.get(n) ?? ''])) as Record<K, string>
 }
 
-const day = 86400_000
-
-// useTimeRange is the time chosen (?range=), or a beginning and an end of its own (?from=, ?to=). standard is the one
-// without either: the last 7 days, or, where it is empty, any time, for a list that grows by a few records a month.
-export function useTimeRange(standard: '7d' | '' = '7d'): { from: string; to: string } {
-  const range = useQueryParam('range')
-  const from = useQueryParam('from')
-  const to = useQueryParam('to')
-  return useMemo(() => {
-    if (from || to) return { from, to }
-    if (!range && !standard) return { from: '', to: '' }
-    const since = range === 'today' ? new Date().setHours(0, 0, 0, 0) : Date.now() - (range === '30d' ? 30 : 7) * day
-    return { from: new Date(since).toISOString(), to: '' }
-  }, [range, from, to, standard])
+// useTimeRange is the time the list covers (ranges.ts): the last 7 days unless the address says otherwise, or, where
+// standard is empty, any time, for a list that grows by a few records a month.
+export function useTimeRange(standard: Standard = '7d'): { from: string; to: string } {
+  const { range, from, to } = useAsked('range', 'from', 'to')
+  return useMemo(() => spanOf({ range, from, to }, standard), [range, from, to, standard])
 }
 
 // a moment as the browser's date field writes it, in the reader's own time zone, and back
 const written = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
 
-export function TimeRange({ standard = '7d' }: { standard?: '7d' | '' }) {
+export function TimeRange({ standard = '7d' }: { standard?: Standard }) {
   const { t, format } = useI18n()
   const range = useQueryParam('range')
   const from = useQueryParam('from')
@@ -74,8 +68,8 @@ export function TimeRange({ standard = '7d' }: { standard?: '7d' | '' }) {
   const [open, setOpen] = useState(false)
   const root = useAway<HTMLDivElement>(open, () => setOpen(false))
   const own = !!(from || to)
-  const ranges: [string, string][] = [['today', t('Today')], ['7d', t('7 days')], ['30d', t('30 days')]]
-  const chosen = own ? '' : ranges.some(([v]) => v === range) ? range : standard
+  const ranges: [string, string][] = [['24h', t('24 hours')], ['7d', t('7 days')], ['30d', t('30 days')]]
+  const chosen = rangeOf({ range, from, to }, standard)
   const choose = (v: string) => { setOpen(false); setFilter({ range: v === standard || !standard && v === chosen ? null : v, from: null, to: null }) }
   const said = [from, to].map(x => x && format.date(x)).filter(Boolean)
   const apply = (e: FormEvent<HTMLFormElement>) => {
@@ -140,10 +134,13 @@ export function ClearFilters({ count, onClear }: { count: number; onClear: () =>
 export const PAGE = 100
 
 // usePaged reads the page of a list that the address names; the first one again every so often.
+// What is on the screen stays until the answer to what was typed or chosen replaces it.
 export function usePaged<T>(path: string | null, query: Record<string, string>, every = 15_000) {
   const page = Math.max(1, Number(useQueryParam('page')) || 1)
   const res = useResource<T & { total?: number }>(path, { interval: page === 1 ? every : undefined, query: { ...query, limit: PAGE, offset: (page - 1) * PAGE } })
-  return { ...res, page, total: res.data?.total ?? 0 }
+  const last = useRef(res.data)
+  if (res.data || res.error) last.current = res.data
+  return { ...res, data: last.current, loading: res.loading && !last.current, page, total: last.current?.total ?? 0 }
 }
 
 // Pager is at the foot of a list that has more than one page.
@@ -161,24 +158,57 @@ export function Pager({ page, total }: { page: number; total: number }) {
   )
 }
 
-// SearchRecords looks for what is typed once Enter is pressed: the server has the whole list, the page a part of it.
+const pause = 300 // milliseconds without a key after which what is typed is looked for
+
+// SearchRecords looks for what is typed as it is typed, a pause after the last key, or at Enter: the server has the
+// whole list, the page a part of it.
 export function SearchRecords({ label }: { label: string }) {
   const q = useQueryParam('q')
+  const [text, setText] = useState(q)
+  const [composing, setComposing] = useState(false) // a word is being put together, in Chinese say
+  const sent = useRef(q)
+  useEffect(() => { if (q !== sent.current) { sent.current = q; setText(q) } }, [q]) // changed elsewhere: a link, going back
+  const send = (typed: string) => {
+    if (typed.trim() === sent.current) return
+    sent.current = typed.trim()
+    setFilter({ q: sent.current })
+  }
+  useEffect(() => {
+    if (composing || text.trim() === sent.current) return
+    const page = location.pathname
+    const timer = setTimeout(() => { if (location.pathname === page) send(text) }, pause)
+    return () => clearTimeout(timer)
+  }, [text, composing])
   return (
-    <form key={q} className="search-input-wrap data-search" onSubmit={(e: FormEvent<HTMLFormElement>) => { e.preventDefault(); setFilter({ q: String(new FormData(e.currentTarget).get('q') ?? '').trim() }) }}>
+    <form className="search-input-wrap data-search" onSubmit={e => { e.preventDefault(); send(text) }}>
       <Icon name="search" size="xs" />
-      <input name="q" type="search" data-page-search="" defaultValue={q} placeholder={label} aria-label={label} onChange={e => { if (!e.target.value && q) setFilter({ q: null }) }} />
+      <input name="q" type="search" data-page-search="" value={text} placeholder={label} aria-label={label} onChange={e => setText(e.target.value)}
+        onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} />
       <kbd aria-hidden="true">/</kbd>
     </form>
   )
 }
 
-// NoRecords is an empty list of records: nothing in the time shown, or nothing that the filters let through.
-export function NoRecords({ icon, what, narrowed, onClear }: { icon: string; what: string; narrowed: boolean; onClear: () => void }) {
-  const { t } = useI18n()
-  return narrowed
-    ? <EmptyState icon="search" title={t('No matches')} action={<button type="button" className="button" onClick={onClear}>{t('Clear filter')}</button>} />
-    : <EmptyState icon={icon} title={what} />
+// NoRecords is an empty list of records: nothing in the time shown, or nothing that the search and the filters let
+// through (narrowed: one other than the time is set). It says the time looked in and offers a longer one; standard is
+// the list's (useTimeRange), and null one that has no time, such as what is open now.
+export function NoRecords({ icon, what, narrowed, onClear, standard = '7d' }: { icon: string; what: string; narrowed: boolean; onClear: () => void; standard?: Standard | null }) {
+  const { t, format } = useI18n()
+  const { q, range, from, to } = useAsked('q', 'range', 'from', 'to')
+  const asked = { range, from, to }
+  const timed = standard !== null
+  const longer = timed ? longerThan(asked, standard) : undefined
+  const chosen = timed ? rangeOf(asked, standard) : ''
+  const looked = !timed ? '' : from && to ? format.dateTime(from) + ' – ' + format.dateTime(to) : from ? t('From {when}', { when: format.date(from) }) : to ? t('Until {when}', { when: format.date(to) }) : chosen === '24h' ? t('Last 24 hours') : chosen && t('Last {count} days', { count: parseInt(chosen) })
+  return (
+    <EmptyState icon={narrowed || q ? 'search' : icon} title={narrowed || q ? t('No matches') : what}
+      action={(longer || narrowed) && <>
+        {longer && <button type="button" className="button" onClick={() => setFilter(longer.change)}>{longer.days === 365 ? t('Show a year') : t('Show {count} days', { count: longer.days })}</button>}
+        {narrowed && <button type="button" className="button" onClick={onClear}>{t('Clear filter')}</button>}
+      </>}>
+      {looked}
+    </EmptyState>
+  )
 }
 
 // Moment is when a record was made, to the second: its day too unless it is today. The whole of it is its title.

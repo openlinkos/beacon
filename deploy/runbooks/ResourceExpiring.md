@@ -13,7 +13,7 @@ A resource in the catalogue (a machine, a domain, a token, a service paid by the
 
 ## How to fix
 
-Renew, then put the new date in the catalogue, so the alert ends: in the console, or `PUT /api/v1/config/resources/<name>` with the new `expires`. Letting it lapse: remove the resource (and, for a machine, its location) from the catalogue once it is gone.
+Renew, then put the new date in the catalogue, so the alert ends: **Change date** on the alert's page (or, for a probe location's machine, in the location's form under **Monitoring › Probe locations**), or `PUT /api/v1/config/resources/<name>` with the new `expires`. Letting it lapse: remove the resource (and, for a machine, its location) from the catalogue once it is gone.
 
 ## How to verify
 
