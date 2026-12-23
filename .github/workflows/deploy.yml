@@ -7,7 +7,7 @@ name: deploy
 #
 # Then it installs Beacon as people do, always with the image built from the branch: from compose.yaml alone in an
 # empty directory (install), over an installation of an earlier release (upgrade), and behind HTTPS through an outage,
-# a handover, a backup and its restore (runtime).
+# a handover, a backup and its restore (runtime). The commands of the documentation run as its pages give them (docs).
 on:
   push:
     branches: [main]
@@ -155,7 +155,7 @@ jobs:
         run: |
           shellcheck --severity=style --shell=sh deploy/probe/install.sh deploy/probe/beacon-heartbeat
           shellcheck --severity=style --shell=bash -x -P SCRIPTDIR deploy/smoke.sh deploy/smoke-image.sh \
-            deploy/smoke-install.sh deploy/smoke-upgrade.sh
+            deploy/smoke-install.sh deploy/smoke-upgrade.sh deploy/smoke-docs.sh
 
   install:
     runs-on: ubuntu-latest
@@ -178,6 +178,21 @@ jobs:
       - uses: ./.github/actions/checkout-image
       - name: An installation of an earlier release, moved to compose.yaml
         run: bash deploy/smoke-upgrade.sh
+
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [backup, postgresql, victoriametrics, vmalert]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/checkout-image
+      - name: The commands of the documentation, as its pages give them
+        run: bash deploy/smoke-docs.sh ${{ matrix.part }}
 
   runtime:
     runs-on: ubuntu-latest
