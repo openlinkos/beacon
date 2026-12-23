@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -27,12 +28,13 @@ func TestAuditSearchKeepsItsFilters(t *testing.T) {
 		}
 		return may
 	})
-	add := func(n int, actor, action, target string) {
+	add := func(n int, actor, action, target string) { // in one write, with an invitation: thousands of writes take minutes on some systems
 		t.Helper()
-		for range n {
-			if err := e.Store.Audit(store.AuditEntry{Actor: actor, Via: "api", Action: action, Target: target, Detail: "router at home"}); err != nil {
-				t.Fatal(err)
-			}
+		entry := store.AuditEntry{Actor: actor, Via: "api", Action: action, Target: target, Detail: "router at home"}
+		if _, _, err := e.Store.CreateInvitationRecorded("viewer", "", store.LinkMaker{Name: "cli:test", Key: "cli:test"}, func(store.AccountLink) []store.AuditEntry {
+			return slices.Repeat([]store.AuditEntry{entry}, n)
+		}); err != nil {
+			t.Fatal(err)
 		}
 	}
 	add(1, "bob", "vault.item.reveal", "item-1")
