@@ -55,6 +55,7 @@ type SQLite struct {
 	lock  *os.File
 	path  string
 	log   string // the DSN of the connection that empties the write-ahead log (EmptyLog)
+	wal   bool   // there is such a log: the journal mode of the writer, which does not change
 }
 
 // OpenSQLite opens or creates the database at o.Path.
@@ -141,6 +142,7 @@ func OpenSQLite(o SQLiteOptions) (*SQLite, error) {
 		_ = s.Close()
 		return nil, err
 	}
+	s.wal = s.JournalMode() == "wal"
 	return s, nil
 }
 
@@ -324,9 +326,10 @@ const (
 // EmptyLog empties the write-ahead log, which holds what was deleted until later writes take its place,
 // and reports whether it could: not while a view keeps reading what was before. It has a connection of
 // its own, so writes go on: first what the log has goes into the database without a lock, then the log
-// is cut with next to nothing left to copy.
+// is cut with next to nothing left to copy. It takes none of the readers' connections, which may all be
+// held by the views it would wait for.
 func (s *SQLite) EmptyLog(ctx context.Context) (bool, error) {
-	if s.write == nil || s.JournalMode() != "wal" {
+	if s.write == nil || !s.wal {
 		return true, nil
 	}
 	db, err := sql.Open("sqlite", s.log)

@@ -602,17 +602,21 @@ func TestSQLiteDeletedIsGone(t *testing.T) {
 		}
 		return nil
 	})
-	reading, read := make(chan struct{}), make(chan struct{})
-	var view sync.WaitGroup
-	view.Go(func() {
-		_ = db.View(func(tx Tx) error {
-			_ = tx.Get(b, key(0))
-			close(reading)
-			<-read
-			return nil
+	// as many views as there are connections to read with: EmptyLog waits for none of them
+	read := make(chan struct{})
+	var reading, view sync.WaitGroup
+	for range readConns() {
+		reading.Add(1)
+		view.Go(func() {
+			_ = db.View(func(tx Tx) error {
+				_ = tx.Get(b, key(0))
+				reading.Done()
+				<-read
+				return nil
+			})
 		})
-	})
-	<-reading
+	}
+	reading.Wait()
 	write(func(tx Tx) error { return tx.Put(b, []byte("after"), []byte("the view began")) })
 	stop, slowest := make(chan struct{}), time.Duration(0)
 	var writer sync.WaitGroup
