@@ -365,7 +365,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
         )}
         {kind === 'job' && <>
           <Field label={t('Job')} htmlFor="rule-job" error={fe.job}
-            help={jobs?.length === 0 && !others ? <Link href={href('/job-schedules')}>{t('Add job')}</Link> : others ? t('Changing the rule takes one of your own jobs.') : t('Runs as {person}', { person: me.display_name || me.name })}>
+            help={jobs?.length === 0 && !others ? <Link href={href('/job-schedules')}>{t('Add job')}</Link> : others ? t('Changing the rule takes one of your own jobs.') : t('Runs as {person}', { person: me.username || me.name })}>
             <select id="rule-job" required value={form.job ?? ''} onChange={e => set({ job: e.target.value })}>
               <option value="">{jobs?.length === 0 && !others ? t('No saved jobs') : t('Choose…')}</option>
               {others && <option value={rule.job}>{fare?.target ? fare.target + ' · ' + (fare.saved_by ?? '') : t('The job is gone')}</option>}
