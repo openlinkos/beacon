@@ -327,6 +327,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Such as Asia/Shanghai or Europe/London.":            "例如 Asia/Shanghai 或 Europe/London。",
 	"One per line, for the machines’ firewalls":          "每行一个，供机器防火墙放行",
 	"Addresses, CIDR ranges or docker, one per line":     "地址、CIDR 网段或 docker，每行一个",
+	"Open Beacon at an https:// address to sign in.": "请用 https:// 地址打开 Beacon 后登录。",
 	"Address for machines":                               "机器上报地址",
 	"Empty: the public address.":                         "留空则用公开地址。",
 	"Warn when its Watchdog stops":                       "Watchdog 中断时提醒",

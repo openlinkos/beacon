@@ -4,7 +4,9 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 )
 
 // ContainerNetworks, among trusted_proxies, stands for the networks of Beacon's own container, whatever
@@ -15,8 +17,8 @@ import (
 // It is no more than that. A client that reaches a port published to the whole network keeps its own
 // address there with Docker Engine on Linux, and is not trusted. Docker Desktop and rootless engines give
 // every connection the gateway's, so that such a client could claim any address: publish the port on the
-// loopback interface, as deploy/compose.yaml does. Outside a container, or in one that shares the host's
-// network, the word trusts nobody, as those networks are other people's.
+// loopback interface, as deploy/compose.yaml does. Outside a container, and on a network that is not the
+// container's but the host's or the LAN's (network_mode: host, macvlan), the word trusts nobody.
 const ContainerNetworks = "docker"
 
 // containerNetworks are the private networks this container is attached to; none outside a container.
@@ -30,11 +32,8 @@ var containerNetworks = func() []netip.Prefix {
 	}
 	var out []netip.Prefix
 	for _, l := range links {
-		if l.Name == "docker0" || l.Name == "podman0" {
-			return nil // the host's own interfaces: it runs with the host's network
-		}
 		addrs, err := l.Addrs()
-		if err != nil || l.Flags&net.FlagLoopback != 0 {
+		if err != nil || !bridged("/sys/class/net", l.Name) {
 			continue
 		}
 		for _, a := range addrs {
@@ -52,4 +51,19 @@ func inContainer() bool {
 		_, err := os.Stat(p)
 		return err == nil
 	})
+}
+
+// bridged reports whether an interface is one end of a pair whose other end is on a bridge of the host, as
+// a container's is on a network of its own. The host's own card is its own link; an interface on the LAN
+// itself (macvlan, ipvlan) names its kind.
+func bridged(sys, name string) bool {
+	read := func(file string) string {
+		b, err := os.ReadFile(filepath.Join(sys, name, file))
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(string(b))
+	}
+	own, peer := read("ifindex"), read("iflink")
+	return own != "" && peer != "" && own != peer && !strings.Contains(read("uevent"), "DEVTYPE=")
 }
