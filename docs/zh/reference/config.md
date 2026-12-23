@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0599d53e
+sourceHash: sha256-9afe89c6
 ---
 
 # 系统设置
@@ -10,10 +10,10 @@ Beacon 的运行参数和密钥都保存在它自己的数据库里，不使用�
 
 | 分区 | 控制台 | 键 | 密钥 |
 | --- | --- | --- | --- |
-| `general` | **系统设置 › 常规** | `public_url`、`trusted_proxies`、`language`、`timezone`、`branding`、`links`、`pages`、`oauth`、`healthchecks` | `healthchecks_bridge_url` |
+| `general` | **系统设置 › 常规** | `public_url`、`gateway`、`trusted_proxies`、`language`、`timezone`、`branding`、`links`、`pages`、`oauth`、`healthchecks` | `healthchecks_bridge_url` |
 | `security` | **系统设置 › 安全** | `security` | — |
 | `ssh` | **堡垒机 › SSH 访问** | `ssh` | `s3_access_key_id`、`s3_secret_access_key` |
-| `storage` | **系统设置 › 存储** | `storage`、`victoriametrics`、`gateway` | `victoriametrics_password` |
+| `storage` | **系统设置 › 存储** | `storage`、`victoriametrics`、`rule_engine`、`gateway` | `victoriametrics_password` |
 | `probe` | **监控 › 拨测节点**里的 `beacon` | `builtin_probe` | — |
 | `alerting` | **监控 › 通知规则**、**监控 › 通知渠道**、**监控 › 故障自愈**；healthchecks.io 在**系统设置 › 常规** | `routing`、`escalation`、`ack_ttl`、`feishu`、`pushover`、`bark`、`healthchecks`、`agents`、`changes`、`notification_webhook`、`slack` | 飞书、Pushover、Bark、healthchecks.io、通知 Webhook 和 Slack 的密钥，以及自愈规则的 `agent_secrets` |
 | `vault` | **密码库 › 设置**（所有者） | `credentials` | `hibp_api_key` |
@@ -53,7 +53,7 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
 | `public_url` | URL | — | Beacon 在反向代理后的公开地址，用于它发出的链接（控制台、一次性链接）和 MCP 客户端登录时的 issuer。调用 HTTP 地址或 GitHub 工作流的自愈规则也需要它 |
-| `trusted_proxies` | 地址或 CIDR 段列表 | — | Beacon 前面的反向代理，填 Beacon 看到的地址。设置后 API 才能识别客户端的真实地址 |
+| `trusted_proxies` | 地址、CIDR 段或 `docker` 的列表 | — | Beacon 前面的反向代理，填 Beacon 看到的地址。设置后 API 才能识别客户端的真实地址。`docker` 指 Beacon 容器自己的网络 |
 | `language` | `zh` 或 `en` | 第一个所有者浏览器的语言，否则 `zh` | 卡片、聊天消息和控制台的默认语言 |
 | `timezone` | 时区 | 第一个所有者浏览器的时区，否则 `Asia/Shanghai` | 卡片上的时间和通知渠道的适用时段使用的时区；状态页历史按这个时区的零点划分每一天 |
 | `storage.audit.checkpoint_interval` | 时长 | `24h` | 每隔多久为操作日志的哈希链生成一个签名检查点。至少 `1m` |
@@ -89,7 +89,9 @@ curl -X PATCH https://status.example.com/api/v1/settings/alerting \
 
 | 键 | 类型 | 默认值 | 含义 |
 | --- | --- | --- | --- |
+| `gateway.public_url` | URL | 空 | 给机器用的地址：拨测节点、推送监控项。留空时用 `public_url`，它也接收机器的请求。对应**系统设置 › 常规**里的**机器上报地址** |
 | `gateway.exercise_target` | HTTPS URL | 空 | 演练目标的地址。检测 `public_url` 上内置的 `/drill/healthz` 时，用来收集经过验证的演练响应，中心和拨测节点都要支持。`beacon drill status` 列出已确认收到故障响应的拨测节点 |
+| `rule_engine.expected` | 布尔值 | `false` | 收不到 vmalert 的 Watchdog 时，是否视为未就绪。收到第一个 Watchdog 后自动打开。对应**系统设置 › 存储**里的**Watchdog 中断时提醒** |
 | `victoriametrics.url` | URL | `http://127.0.0.1:8428` | 存放检测结果的 VictoriaMetrics。网关写入这里，告警卡片从这里读取每个拨测节点的结果。URL 里不要写用户名和密码 |
 | `victoriametrics.username`、`secrets.victoriametrics_password` | 文本、密钥 | 无 | VictoriaMetrics 启用 HTTP 认证时，Beacon 查询和网关读写都使用这组 basic auth |
 
