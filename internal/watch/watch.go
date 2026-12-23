@@ -50,6 +50,8 @@ const (
 	// was stopped, and heard nobody meanwhile.
 	away = time.Minute
 
+	lately = 3 * time.Minute // a location heard within this reports (Reporting)
+
 	saveEvery = time.Minute
 )
 
@@ -137,6 +139,14 @@ func (w *Watch) Heard(id string, at time.Time) {
 	if at.After(l.Heard) {
 		l.Heard = at.Round(0)
 	}
+}
+
+// Reporting reports whether a probe location is being heard: each pushes once a minute, and may miss one.
+func (w *Watch) Reporting(id string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	l := w.s.Locations[id]
+	return l != nil && w.now().Sub(l.Heard) <= lately
 }
 
 // Run judges every tick, posts the alerts and keeps the state, until ctx ends. The leading instance runs it.

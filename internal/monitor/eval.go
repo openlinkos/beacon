@@ -55,12 +55,14 @@ type StateStore interface {
 }
 
 // Deps are what the evaluator needs. Locations are the probe locations expected to report now, by id,
-// with their region; Maintenance says whether a person's maintenance window covers a monitor at a time;
-// Post takes the monitors' alerts (the router's Ingest as the rule engine). Store, Maintenance, Post,
-// Now and Log may be nil.
+// with their region; Reporting says whether one is being heard, and without it a new monitor waits for
+// none. Maintenance says whether a person's maintenance window covers a monitor at a time; Post takes the
+// monitors' alerts (the router's Ingest as the rule engine). Store, Reporting, Maintenance, Post, Now and
+// Log may be nil.
 type Deps struct {
 	Monitors    func() []Monitor
 	Locations   func() map[string]string
+	Reporting   func(location string) bool
 	Maintenance func(id string, at time.Time) bool
 	Post        func(sender string, alerts []router.Postable) error
 	Store       StateStore
@@ -243,6 +245,7 @@ func (e *Evaluator) Observe(results []Result) {
 			continue
 		}
 		s := e.get(m.ID, now)
+		s.resume(false, now)
 		if m.Type == TypePush {
 			e.observePush(m, s, r, now)
 			continue
@@ -332,12 +335,31 @@ func (m *Monitor) staleAfter() time.Duration {
 	return max(3*time.Duration(m.RetryEvery())*time.Second, time.Duration(m.Interval)*time.Second+2*time.Minute)
 }
 
-// awaited reports whether a location whose last result no longer counts at time at is still to be heard:
-// Beacon was away and could not take its later ones, and it has not had the time to check once more, which
-// is the monitor's interval (a longer one for retries) and as long as a check may take. e.mu is held.
-func (e *Evaluator) awaited(m *Monitor, l *locState, at time.Time) bool {
-	chance := max(m.every(), time.Duration(m.RetryEvery())*time.Second) + time.Duration(m.Timeout)*time.Second
-	return at.Sub(l.At) > m.staleAfter() && l.At.Before(e.since) && at.Before(e.since.Add(chance))
+// pickUp is how long a probe may take to learn of a monitor made or resumed: it asks once a minute.
+const pickUp = time.Minute
+
+// awaited reports whether a location that checks the monitor, and has no result that counts at time at, is
+// still to be heard: Beacon was away and could not take its later ones, or the monitor was just made or
+// resumed and the location is reporting, and it has not had the time to check once. That is the monitor's
+// interval (a longer one for retries, or until it learns of the monitor) and as long as a check may take.
+// e.mu is held.
+func (e *Evaluator) awaited(m *Monitor, s *state, id string, at time.Time) bool {
+	every, check := max(m.every(), time.Duration(m.RetryEvery())*time.Second), time.Duration(m.Timeout)*time.Second
+	var last time.Time
+	if l := s.Locations[id]; l != nil {
+		last = l.At
+		switch {
+		case at.Sub(last) <= m.staleAfter():
+			return false
+		case last.Before(e.since) && at.Before(e.since.Add(every+check)):
+			return true
+		}
+	}
+	began := s.FirstSeen
+	if s.Resumed.After(began) {
+		began = s.Resumed
+	}
+	return last.Before(began) && at.Before(began.Add(max(every, pickUp)+check)) && e.d.Reporting != nil && e.d.Reporting(id)
 }
 
 func (e *Evaluator) observePush(m Monitor, s *state, r Result, now time.Time) {
@@ -399,8 +421,9 @@ func (e *Evaluator) settle(m Monitor, s *state, at time.Time, locs map[string]st
 }
 
 // judgeState is the state the monitor's results put it in at time at, why, and the locations failing;
-// "" keeps the state it has: there is no fresh result to judge from, or Beacon was away and the locations
-// it is still to hear could change the answer, so that whichever reports first does not decide for all.
+// "" keeps the state it has: there is no fresh result to judge from, or the locations still to be heard
+// (awaited) could change the answer, so that whichever reports first does not decide for all. One that
+// passes does for a monitor that has no state yet: it is up, until enough of them fail.
 func (e *Evaluator) judgeState(m Monitor, s *state, at time.Time, locs map[string]string) (string, string, []string) {
 	switch {
 	case m.Paused:
@@ -418,7 +441,7 @@ func (e *Evaluator) judgeState(m Monitor, s *state, at time.Time, locs map[strin
 			continue
 		}
 		if at.Sub(l.At) > m.staleAfter() {
-			if e.awaited(&m, l, at) {
+			if e.awaited(&m, s, id, at) {
 				awaited++
 			}
 			continue
@@ -432,12 +455,17 @@ func (e *Evaluator) judgeState(m Monitor, s *state, at time.Time, locs map[strin
 			retrying = true
 		}
 	}
+	for id := range locs {
+		if s.Locations[id] == nil && m.CheckedFrom(id, locs) && e.awaited(&m, s, id, at) {
+			awaited++
+		}
+	}
 	slices.Sort(failing)
 	if reporting == 0 {
 		return "", "", nil
 	}
 	n := len(failing)
-	if awaited > 0 && (n < 2 || n*2 < reporting+awaited) {
+	if awaited > 0 && (n < 2 || n*2 < reporting+awaited) && (n > 0 || !s.unjudged()) {
 		return "", "", nil
 	}
 	reason := topReason(reasons)
@@ -521,9 +549,7 @@ func (e *Evaluator) Tick() {
 		m := ms[id]
 		s := e.get(id, now)
 		before := s.Status
-		if before == StatusPaused && !m.Paused {
-			s.Resumed = now
-		}
+		s.resume(m.Paused, now)
 		if m.Type == TypeGroup {
 			e.settleGroup(m, s, ms, now)
 		} else {
@@ -908,12 +934,12 @@ func (s *state) expiries(now time.Time) (cert, domain time.Time) {
 }
 
 // mainlandOnly reports whether every mainland location reporting fails the monitor while no overseas
-// one does. While some are still to be heard after Beacon was away, it is what it was. e.mu is held.
+// one does. While some are still to be heard (awaited), it is what it was. e.mu is held.
 func (e *Evaluator) mainlandOnly(m Monitor, s *state, now time.Time, locs map[string]string) bool {
 	mainland, failing, awaited := 0, 0, false
 	for id, l := range s.Locations {
 		if now.Sub(l.At) > m.staleAfter() {
-			awaited = awaited || m.CheckedFrom(id, locs) && e.awaited(&m, l, now)
+			awaited = awaited || m.CheckedFrom(id, locs) && e.awaited(&m, s, id, now)
 			continue
 		}
 		down := l.Failures > m.Retries

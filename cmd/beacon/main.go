@@ -449,7 +449,7 @@ func serve(args []string, stderr io.Writer) int {
 		return []metrics.Sample{{Value: float64(rt.Firing())}}
 	})
 	watcher := watch.New(watch.Deps{Catalog: cdb.Catalog, Post: rt.Ingest, Store: st, Log: log})
-	evaluator := newEvaluator(cdb, st, rt, log)
+	evaluator := newEvaluator(cdb, st, rt, watcher.Reporting, log)
 	evaluator.Metrics(m)
 	var vmWrite atomic.Pointer[vm.Client] // where recordJudged writes, as the settings say
 	vmWrite.Store(vmStatus)
