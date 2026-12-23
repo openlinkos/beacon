@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/catalog"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vm"
 	"github.com/openlinkos/beacon/internal/web/link"
@@ -91,6 +92,7 @@ type AlertBrief struct {
 	Severity    string            `json:"severity"`
 	Title       string            `json:"title"`
 	Description string            `json:"description,omitempty"`
+	Annotations map[string]string `json:"annotations,omitempty"` // as GroupView's
 	Service     string            `json:"service,omitempty"`
 	Services    []string          `json:"services,omitempty"` // a group of several services
 	Labels      map[string]string `json:"labels"`             // the labels its alerts share
@@ -319,8 +321,8 @@ func labelValues(g *store.Group, name string) []string {
 	return out
 }
 
-func (b *Bridge) brief(g *store.Group) AlertBrief {
-	v := b.view(g)
+func (b *Bridge) brief(l i18n.Lang, g *store.Group) AlertBrief {
+	v := b.view(l, g)
 	labels := maps.Clone(g.Common)
 	if labels == nil {
 		labels = map[string]string{}
@@ -328,6 +330,10 @@ func (b *Bridge) brief(g *store.Group) AlertBrief {
 	maps.Copy(labels, g.Labels)
 	a := AlertBrief{ID: g.ID, Episode: g.Episode, Status: g.Status, Severity: g.Severity, Title: cleanLine(v.Title), Description: clean(v.Description, maxLong, true),
 		Service: cleanLine(v.Service), Labels: cleanLabels(labels), Alerts: v.Alerts, StartsAt: g.StartsAt, ResolvedAt: v.ResolvedAt}
+	for name, text := range v.Annotations {
+		v.Annotations[name] = clean(text, maxLong, true)
+	}
+	a.Annotations = v.Annotations
 	if a.Service == "" {
 		for _, s := range b.groupServices(g) {
 			a.Services = append(a.Services, cleanLine(s))
@@ -339,13 +345,13 @@ func (b *Bridge) brief(g *store.Group) AlertBrief {
 // Evidence gathers what an agent needs to judge the alert group id, over a window that opens before
 // (30m by default, at most 24h) ahead of the group's start.
 func (b *Bridge) Evidence(ctx context.Context, id, before string) (Evidence, error) {
-	return b.readEvidence(ctx, id, before, nil, func(string) bool { return true })
+	return b.readEvidence(ctx, "", id, before, nil, func(string) bool { return true })
 }
 
 // EvidenceFor applies the authenticated principal's machine and session scopes to the evidence.
 func (b *Bridge) EvidenceFor(ctx context.Context, p store.Principal, id, before string) (Evidence, error) {
 	access := b.d.Store.SessionAccess(p)
-	ev, err := b.readEvidence(ctx, id, before, &access, func(m string) bool { return !p.NoMachines() && p.Reaches(m) })
+	ev, err := b.readEvidence(ctx, p.Lang, id, before, &access, func(m string) bool { return !p.NoMachines() && p.Reaches(m) })
 	if err != nil || p.NoMachines() {
 		return ev, err
 	}
@@ -360,7 +366,7 @@ func (b *Bridge) EvidenceFor(ctx context.Context, p store.Principal, id, before 
 	return ev, nil
 }
 
-func (b *Bridge) readEvidence(ctx context.Context, id, before string, access *store.SessionAccess, reaches func(machine string) bool) (Evidence, error) {
+func (b *Bridge) readEvidence(ctx context.Context, l i18n.Lang, id, before string, access *store.SessionAccess, reaches func(machine string) bool) (Evidence, error) {
 	d, err := parseBefore(before)
 	if err != nil {
 		return Evidence{}, err
@@ -369,11 +375,11 @@ func (b *Bridge) readEvidence(ctx context.Context, id, before string, access *st
 	if !ok {
 		return Evidence{}, ErrNotFound
 	}
-	return b.evidence(ctx, &g, b.window(&g, d), access, reaches), nil
+	return b.evidence(ctx, l, &g, b.window(&g, d), access, reaches), nil
 }
 
 // evidence reads the group's evidence. reaches are the machines whose alerts the reader may know to be related.
-func (b *Bridge) evidence(ctx context.Context, g *store.Group, w Window, access *store.SessionAccess, reaches func(machine string) bool) Evidence {
+func (b *Bridge) evidence(ctx context.Context, l i18n.Lang, g *store.Group, w Window, access *store.SessionAccess, reaches func(machine string) bool) Evidence {
 	machines := b.machines(g)
 	done := b.done(g, w, machines, access)
 	if access == nil || access.Details() {
@@ -385,8 +391,8 @@ func (b *Bridge) evidence(ctx context.Context, g *store.Group, w Window, access 
 		designated = nil
 	}
 	return Evidence{
-		Alert: b.brief(g), Window: w,
-		Untrusted: untrusted("alert.title", "alert.description", "alert.service", "alert.services", "alert.labels",
+		Alert: b.brief(l, g), Window: w,
+		Untrusted: untrusted("alert.title", "alert.description", "alert.annotations", "alert.service", "alert.services", "alert.labels",
 			"probes.services", "probes.failing", "probes.results[].location", "probes.results[].service", "probes.results[].instance",
 			"probes.results[].module", "probes.results[].reason", "probes.results[].reasons", "probes.error",
 			"heartbeats[].description", "heartbeats[].error",
@@ -395,7 +401,7 @@ func (b *Bridge) evidence(ctx context.Context, g *store.Group, w Window, access 
 			"changes[].revision", "changes[].severity", "changes[].machine", "done.ack.note", "done.silences[].comment", "done.notes[].text",
 			"done.agents[].error", "done.sessions[].command", "done.sessions[].shell_commands[].command", "screenshots[].reason",
 			"links.runbook", "links.dashboard"),
-		Probes: b.probeEvidence(ctx, g, w), Heartbeats: b.heartbeats(ctx, g, w), Related: b.related(g, reaches),
+		Probes: b.probeEvidence(ctx, g, w), Heartbeats: b.heartbeats(ctx, g, w), Related: b.related(l, g, reaches),
 		Screenshots: b.screenshotsIn(b.groupServices(g), w),
 		Changes:     b.changesAround(g, w, machines), Done: done, Links: b.links(g),
 		LinkedMachines: explicit, MonitorMachines: designated,
@@ -674,7 +680,7 @@ func story(r *ProbeResult, pts []vm.Point) {
 // ---- related alerts, changes and what was done
 
 // related lists the other firing groups that share a failure domain or a service with g.
-func (b *Bridge) related(g *store.Group, reaches func(machine string) bool) []RelatedAlert {
+func (b *Bridge) related(l i18n.Lang, g *store.Group, reaches func(machine string) bool) []RelatedAlert {
 	out := []RelatedAlert{}
 	domains, svcs := labelValues(g, "failure_domain"), b.groupServices(g)
 	machines := slices.DeleteFunc(b.alertMachines(g), func(m string) bool { return !reaches(m) })
@@ -701,7 +707,7 @@ func (b *Bridge) related(g *store.Group, reaches func(machine string) bool) []Re
 		if why == "" {
 			continue
 		}
-		r := RelatedAlert{ID: o.ID, Title: cleanLine(b.title(&o)), Severity: o.Severity, Service: cleanLine(b.service(&o)),
+		r := RelatedAlert{ID: o.ID, Title: cleanLine(b.titleIn(l, &o)), Severity: o.Severity, Service: cleanLine(b.service(&o)),
 			StartsAt: o.StartsAt, Acked: o.Ack.StopsEscalation(), Why: why}
 		if o.Ack != nil {
 			r.AckedBy, r.AckedKind = cleanLine(o.Ack.By), cmp.Or(o.Ack.Kind, "person") // older ones name no kind

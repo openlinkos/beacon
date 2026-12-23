@@ -62,7 +62,7 @@ func (b *Bridge) ListAlerts(p store.Principal, f AlertFilter, before string) (Al
 	}
 	q := strings.ToLower(strings.TrimSpace(f.Query))
 	for _, group := range b.d.Store.Groups() {
-		g := b.view(&group)
+		g := b.view(p.Lang, &group)
 		states := alertStates(g, now)
 		for _, st := range states {
 			out.Counts[st]++
@@ -72,7 +72,7 @@ func (b *Bridge) ListAlerts(p store.Principal, f AlertFilter, before string) (Al
 			f.Severity != "" && g.Severity != f.Severity,
 			f.Service != "" && g.Service != f.Service && g.Labels["monitor"] != f.Service,
 			!f.Since.IsZero() && g.StartsAt.Before(f.Since),
-			q != "" && !strings.Contains(strings.ToLower(g.Title+"\n"+g.Service), q):
+			q != "" && !strings.Contains(strings.ToLower(g.Title+"\n"+g.Service+"\n"+g.Annotations["summary"]), q):
 			continue
 		}
 		g.Machines = reached(p, b.alertMachines(&group))
@@ -150,7 +150,7 @@ type AlertDetail struct {
 // as 30m, the default) its start, for whoever p is. The timeline is a page: cursor continues from the
 // page before (its next).
 func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before, cursor string) (AlertDetail, error) {
-	g, err := b.Group(id)
+	g, err := b.groupIn(p.Lang, id)
 	if err != nil {
 		return AlertDetail{}, err
 	}
@@ -175,7 +175,7 @@ func (b *Bridge) AlertDetail(ctx context.Context, p store.Principal, id, before,
 		out.MonitorDescription = clean(b.d.MonitorDescription(g.Service), maxNote, true)
 	}
 	out.LastNote = b.lastNote(g, out.Outcomes)
-	out.Untrusted = untrusted("alert.title", "alert.description", "alert.labels", "alert.ack.note", "alert.notes[].text", "monitor_description",
+	out.Untrusted = untrusted("alert.title", "alert.description", "alert.annotations", "alert.labels", "alert.ack.note", "alert.notes[].text", "monitor_description",
 		"last_note.by", "last_note.text", "silences[].comment", "outcomes[].title", "notifications[].error")
 	told, err := b.NotificationRecords(id, g.Episode, "", 0)
 	if err != nil {

@@ -520,8 +520,9 @@ components:
         episode: {type: string, description: Identifier of the observed occurrence within this group. Absent on older records.}
         status: {type: string, enum: [firing, resolved]}
         severity: {type: string, enum: [critical, warning, info]}
-        title: {type: string}
-        description: {type: string}
+        title: {type: string, description: "For an alert of Beacon's own rules and monitors, said in the reader's language as things are now; else the summary its rule or sender wrote"}
+        description: {type: string, description: "For an alert of Beacon's own rules and monitors, what to do, or why; else the description its rule or sender wrote"}
+        annotations: {type: object, additionalProperties: {type: string}, description: "summary and description as the rule wrote them when it fired, where the title and the description say something else"}
         service: {type: string}
         labels: {type: object, additionalProperties: {type: string}}
         alerts: {type: integer, description: Alerts firing in the group}
@@ -607,6 +608,13 @@ components:
           properties:
             code: {type: string}
             error: {type: string}
+        failing:
+          type: object
+          description: "Its latest runs failed; the runs say why. Absent once one succeeds, a test of an HTTP callback arrives, or the rule is off"
+          required: [runs, since]
+          properties:
+            runs: {type: integer, description: "How many in a row, of those Beacon keeps"}
+            since: {type: string, format: date-time, description: The first of them}
         runs:
           type: array
           description: "Its latest runs, newest first (at most 10)"
@@ -621,6 +629,8 @@ components:
               at: {type: string, format: date-time}
               done: {type: string, format: date-time}
               error: {type: string}
+              code: {type: integer, description: "A callback's: the HTTP status of the last attempt; absent without an answer"}
+              run: {$ref: "#/components/schemas/AgentRun", description: "What the program that a callback started reported"}
               saved_job: {type: string}
               job_name: {type: string}
               machines: {type: array, items: {type: string}}
@@ -761,11 +771,11 @@ components:
             type: object
             required: [kind, id, name, at]
             properties:
-              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel], description: "unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
+              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel], description: "unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why, or whose latest two or more runs failed, status is failing (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting, or status is expired when the expiry of the vps of its name has passed and its results are refused. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
               id: {type: string, description: "The monitor's, machine's, location's or maintenance's id; a token's name, or an agent's sign-in's id; for a job the run's (GET /jobs/{id}), or the saved job's (GET /job-schedules/{id}) when status is refused; a channel's; for unheard the monitor's, or critical"}
               name: {type: string}
-              status: {type: string, description: "A machine's: the outcome of the check; a job's: refused when it did not run"}
-              at: {type: string, format: date-time, description: "When it expires or starts; for a machine its last check, for a location its last result, for a job when the run ended or was refused, for a channel the first of its failures"}
+              status: {type: string, description: "A machine's: the outcome of the check; a job's: refused when it did not run; a rule's: why it cannot run, or failing; a location's: expired"}
+              at: {type: string, format: date-time, description: "When it expires or starts; for a machine its last check, for a location its last result or, when it expired, the end of its last day, for a job when the run ended or was refused, for a channel and a failing rule the first of its failures"}
               until: {type: string, format: date-time, description: When the maintenance ends}
               days: {type: integer, description: Whole days until it expires}
         machines:
@@ -839,8 +849,9 @@ components:
         episode: {type: string, description: Identifier of the observed occurrence within this group. Absent on older records.}
         status: {type: string, enum: [firing, resolved]}
         severity: {type: string, enum: [critical, warning, info]}
-        title: {type: string}
-        description: {type: string}
+        title: {type: string, description: "For an alert of Beacon's own rules and monitors, said in the reader's language as things are now; else the summary its rule or sender wrote"}
+        description: {type: string, description: "For an alert of Beacon's own rules and monitors, what to do, or why; else the description its rule or sender wrote"}
+        annotations: {type: object, additionalProperties: {type: string}, description: "summary and description as the rule wrote them when it fired, where the title and the description say something else"}
         service: {type: string}
         services: {type: array, items: {type: string}, description: The services of a group of several}
         labels: {type: object, additionalProperties: {type: string}}
@@ -7818,6 +7829,7 @@ paths:
                   terminal: {$ref: "#/components/schemas/TerminalPrefs"}
                   email: {type: string, format: email, description: "A person's address for Beacon's own email"}
                   email_verified: {type: boolean, description: "The person confirmed it: security notices go there"}
+                  timezone: {type: string, description: "The time zone of Beacon's settings, which its messages and status pages use; only for a person"}
                   getting_started_hidden: {type: boolean, description: "A person hid the overview's list of first steps"}
         default: {$ref: "#/components/responses/Error"}
     patch:

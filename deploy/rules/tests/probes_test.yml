@@ -34,8 +34,8 @@ tests:
               service: probe-edge-3
               failure_domain: probe-edge-3
             exp_annotations:
-              summary: Probe location edge-3 has sent no results for 10 minutes
-              description: "No probe results from edge-3 (CN2 GIA). The machine, its beacon-probe or its path to the gateway is down; the agent queues results on disk and fills the gap when it is back."
+              summary: Probe location edge-3 stopped reporting
+              description: "No probe results from edge-3 (CN2 GIA) for more than 10 minutes. The machine, its beacon-probe or its path to the gateway is down; the agent queues results on disk and fills the gap when it is back."
               runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeLocationDown.md
 
   # A location with nothing to check sends no results but its own state in every push (a new Beacon's own
@@ -63,8 +63,8 @@ tests:
               service: probe-edge-3
               failure_domain: probe-edge-3
             exp_annotations:
-              summary: Probe location edge-3 has sent no results for 10 minutes
-              description: "No probe results from edge-3 (CN2 GIA). The machine, its beacon-probe or its path to the gateway is down; the agent queues results on disk and fills the gap when it is back."
+              summary: Probe location edge-3 stopped reporting
+              description: "No probe results from edge-3 (CN2 GIA) for more than 10 minutes. The machine, its beacon-probe or its path to the gateway is down; the agent queues results on disk and fills the gap when it is back."
               runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeLocationDown.md
 
   # Only Beacon's own scrape says which locations should report, and only a location's own results keep it up.
@@ -89,6 +89,6 @@ tests:
               service: probe-edge-3
               failure_domain: probe-edge-3
             exp_annotations:
-              summary: Probe location edge-3 has sent no results for 10 minutes
-              description: "No probe results from edge-3 (CN2 GIA). The machine, its beacon-probe or its path to the gateway is down; the agent queues results on disk and fills the gap when it is back."
+              summary: Probe location edge-3 stopped reporting
+              description: "No probe results from edge-3 (CN2 GIA) for more than 10 minutes. The machine, its beacon-probe or its path to the gateway is down; the agent queues results on disk and fills the gap when it is back."
               runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/ProbeLocationDown.md

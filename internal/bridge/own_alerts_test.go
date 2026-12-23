@@ -1,0 +1,374 @@
+package bridge
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/openlinkos/beacon/internal/alertmanager"
+	"github.com/openlinkos/beacon/internal/catalog"
+	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/router"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// ownHook is a firing group of one alert with these labels and annotations, as the rule engine sends it.
+func ownHook(labels, annotations map[string]string) alertmanager.Webhook {
+	return alertmanager.Webhook{Version: "4", GroupKey: "{}:{" + labels["alertname"] + "}", Status: "firing", GroupLabels: map[string]string{"alertname": labels["alertname"], "service": labels["service"]},
+		CommonLabels: labels, CommonAnnotations: annotations,
+		Alerts: []alertmanager.Alert{{Status: "firing", Fingerprint: "f0", Labels: labels, Annotations: annotations, StartsAt: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)}}}
+}
+
+// zh says words in Chinese, with values for their {placeholders} in pairs.
+func zh(text string, pairs ...string) string {
+	values := map[string]string{}
+	for i := 0; i < len(pairs); i += 2 {
+		values[pairs[i]] = pairs[i+1]
+	}
+	return say(i18n.ZH, text, values)
+}
+
+func expiryHook(kind, name, summary string) alertmanager.Webhook {
+	return ownHook(map[string]string{"alertname": "ResourceExpiring", "severity": "critical", "service": name, "resource": name, "kind": kind},
+		map[string]string{"summary": summary, "description": "Renew " + name + ", or let it lapse on purpose."})
+}
+
+// withResources gives the catalogue two locations and these resources, each "name kind date".
+func withResources(t *testing.T, e *env, resources ...string) {
+	t.Helper()
+	text := "locations:\n  - {id: edge-2, name: Germany - Frankfurt, region: overseas}\n  - {id: edge-3, name: Japan - Tokyo, region: overseas}\nresources:\n"
+	for _, r := range resources {
+		f := strings.Fields(r)
+		text += fmt.Sprintf("  - {name: %s, kind: %s, expires: %q}\n", f[0], f[1], f[2])
+	}
+	cat, err := catalog.Parse(map[string][]byte{"c.yaml": []byte(text)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.b.d.Catalog = func() *catalog.Catalog { return cat }
+}
+
+// An alert that something expires says when by the catalogue's date and today's, in the reader's language,
+// whatever the rule wrote when it fired; and what the rule wrote stays beside it.
+func TestExpiryStaysRight(t *testing.T) {
+	e := newEnv(t)
+	withResources(t, e, "edge-2 vps 2026-10-30", "nas vps 2026-10-30")
+	const wrote = "vps edge-2 expires in -6d 0h 30m 0s"
+	e.fire(t, expiryHook("vps", "edge-2", wrote))
+	id := tr(e)
+	for _, c := range []struct{ now, en, zh string }{
+		{"2026-10-01", "edge-2 expires in 29 days", "edge-2 " + i18n.T(i18n.ZH, "expires in %d days", 29)},
+		{"2026-10-29", "edge-2 expires tomorrow", "edge-2 " + i18n.T(i18n.ZH, "expires tomorrow")},
+		{"2026-10-30", "edge-2 expires today", "edge-2 " + i18n.T(i18n.ZH, "expires today")},
+		{"2026-10-31", "edge-2 expired yesterday", "edge-2 " + i18n.T(i18n.ZH, "expired yesterday")},
+		{"2026-11-25", "edge-2 expired 26 days ago", "edge-2 " + i18n.T(i18n.ZH, "expired %d days ago", 26)},
+	} {
+		e.now, _ = time.Parse(time.DateOnly, c.now)
+		e.now = e.now.Add(9 * time.Hour)
+		for l, want := range map[i18n.Lang]string{i18n.EN: c.en, i18n.ZH: c.zh, "": c.en} {
+			v, err := e.b.groupIn(l, id)
+			if err != nil || v.Title != want || v.Annotations["summary"] != wrote || v.Service != "edge-2" {
+				t.Errorf("%s in %q: %q %v %v, want %q", c.now, l, v.Title, v.Annotations, err, want)
+			}
+		}
+	}
+	v, _ := e.b.groupIn(i18n.ZH, id)
+	if want := zh("It ended on {date} and its probe results are refused. Renew it and enter the new date.", "date", "2026-10-30"); v.Description != want { // it is a location's machine
+		t.Errorf("what to do: %q", v.Description)
+	}
+	g := e.st.Groups()[0]
+	if s := e.b.plainFiring(&g); !strings.Contains(s, "edge-2 expired 26 days ago") || strings.Contains(s, "-6d") {
+		t.Errorf("the chat: %s", s)
+	}
+	if s := cardText(e.b.card(t.Context(), &g)); !strings.Contains(s, "edge-2 expired 26 days ago") || strings.Contains(s, "-6d") {
+		t.Errorf("the card: %s", s)
+	}
+	if tr := e.b.transitionOf(&g); tr.Title != "edge-2 expired 26 days ago" {
+		t.Errorf("the channels: %q", tr.Title)
+	}
+
+	withResources(t, e, "edge-2 vps 2027-10-30") // renewed: said at once
+	if v, _ := e.b.groupIn(i18n.EN, id); v.Title != "edge-2 expires in 339 days" {
+		t.Errorf("renewed: %q", v.Title)
+	}
+	resolved := expiryHook("vps", "edge-2", wrote)
+	resolved.Status, resolved.Alerts[0].Status, resolved.Alerts[0].EndsAt = "resolved", "resolved", e.now
+	e.fire(t, resolved)
+	if v, _ := e.b.groupIn(i18n.ZH, id); v.Title != zh("Expiry of {name}", "name", "edge-2") || v.Description != "" {
+		t.Errorf("over: %q %q", v.Title, v.Description)
+	}
+}
+
+// Only Beacon's own rules' alerts are said in its words: not those of a rule whose summary a person changed,
+// of another rule of the same name, nor of whoever sends alerts with a token.
+func TestWordsOfOthersStay(t *testing.T) {
+	for name, w := range map[string]alertmanager.Webhook{
+		"changed":      expiryHook("vps", "edge-2", "Pay the bill of edge-2"),
+		"other labels": expiryHook("vps", "edge-2", "vps edge-9 expires in 5d"),
+		"other name":   ownHook(map[string]string{"alertname": "Renewals", "service": "edge-2", "resource": "edge-2", "kind": "vps"}, map[string]string{"summary": "vps edge-2 expires in 5d"}),
+		"sent": func() alertmanager.Webhook {
+			w := expiryHook("vps", "edge-2", "vps edge-2 expires in 5d")
+			w.CommonLabels[router.SenderLabel] = "ci"
+			return w
+		}(),
+	} {
+		e := newEnv(t)
+		withResources(t, e, "edge-2 vps 2026-10-30")
+		e.fire(t, w)
+		v, err := e.b.groupIn(i18n.ZH, tr(e))
+		if err != nil || v.Title != w.CommonAnnotations["summary"] || v.Description != w.CommonAnnotations["description"] || v.Annotations != nil {
+			t.Errorf("%s: %q %q %v", name, v.Title, v.Description, v.Annotations)
+		}
+	}
+}
+
+// A monitor's alerts are said in the reader's language too, with why and from where.
+func TestMonitorsAlertsInTheReadersLanguage(t *testing.T) {
+	e := newEnv(t)
+	labels := map[string]string{"alertname": "ServiceDown", "service": "shop", "severity": "critical"}
+	e.fire(t, ownHook(labels, map[string]string{"summary": "Shop is down", "reason": "connection", "locations": "Tokyo, Frankfurt",
+		"description": "The check fails from Tokyo, Frankfurt: connection."}))
+	v, _ := e.b.groupIn(i18n.ZH, tr(e))
+	if v.Title != zh("{name} is down", "name", "Shop") || !strings.HasSuffix(v.Description, " · "+i18n.T(i18n.ZH, "from %s", "Tokyo, Frankfurt")) || v.Annotations["summary"] != "Shop is down" {
+		t.Errorf("in Chinese: %q %q %v", v.Title, v.Description, v.Annotations)
+	}
+	if v, _ := e.b.groupIn(i18n.EN, tr(e)); v.Title != "Shop is down" || v.Annotations != nil {
+		t.Errorf("in English: %q %v", v.Title, v.Annotations)
+	}
+	e = newEnv(t)
+	e.fire(t, ownHook(map[string]string{"alertname": "CertificateExpiring", "service": "shop", "severity": "warning"},
+		map[string]string{"summary": "The certificate of Shop expires in 14 days", "description": "The certificate of https://shop.example.com/ expires on 2026-11-01. Renew it, or say what renews it."}))
+	if v, _ := e.b.groupIn(i18n.ZH, tr(e)); v.Title != zh("The certificate of {name} {when}", "name", "Shop", "when", i18n.T(i18n.ZH, "expires in %d days", 2)) || !strings.Contains(v.Description, "2026-11-01") {
+		t.Errorf("a certificate: %q %q", v.Title, v.Description)
+	}
+}
+
+// A group of several alerts names the first and counts the others.
+func TestSeveralOwnAlerts(t *testing.T) {
+	e := newEnv(t)
+	alert := func(loc string) alertmanager.Alert {
+		return alertmanager.Alert{Status: "firing", Fingerprint: loc, Labels: map[string]string{"location": loc, "service": "probe-" + loc, "alertname": "ProbeLocationDown"},
+			Annotations: map[string]string{"summary": "Probe location " + loc + " has sent no results for 10 minutes"}, StartsAt: e.now}
+	}
+	w := ownHook(map[string]string{"alertname": "ProbeLocationDown", "severity": "warning"}, nil)
+	w.Alerts = []alertmanager.Alert{alert("edge-2"), alert("edge-3")}
+	e.fire(t, w)
+	if v, _ := e.b.groupIn(i18n.ZH, tr(e)); v.Title != i18n.T(i18n.ZH, "%s and %d more", zh("Probe location {location} stopped reporting", "location", "edge-2"), 1) || v.Description == "" {
+		t.Errorf("several: %q %q", v.Title, v.Description)
+	}
+}
+
+// The incidents that are over are kept with what the rule wrote and said in the reader's language.
+func TestKeptTitles(t *testing.T) {
+	e := newEnv(t)
+	for _, c := range []struct {
+		title    string
+		services []string
+		zh       string
+	}{
+		{"vps edge-2 expires in -6d 0h 30m 0s", []string{"edge-2"}, zh("Expiry of {name}", "name", "edge-2")},
+		{"vps edge-2 expires in -6d 0h 30m 0s", []string{"other"}, "vps edge-2 expires in -6d 0h 30m 0s"},
+		{"Probe location edge-2 has sent no results for 10 minutes", []string{"probe-edge-2"}, zh("Probe location {location} stopped reporting", "location", "edge-2")},
+		{"Shop is down", []string{"shop"}, zh("{name} is down", "name", "Shop")},
+		{"Shop is down", nil, "Shop is down"},
+		{"The disk is full", []string{"db"}, "The disk is full"},
+		{"Shop is unreachable from mainland China and 2 more", []string{"shop", "pay", "git"}, i18n.T(i18n.ZH, "%s and %d more", zh("{name} is unreachable from mainland China", "name", "Shop"), 2)},
+	} {
+		if got := e.b.keptTitle(i18n.ZH, c.title, c.services); got != c.zh {
+			t.Errorf("%q: %q, want %q", c.title, got, c.zh)
+		}
+	}
+}
+
+// Every rule that Beacon ships is one it has words for, and says nothing that changes while it fires.
+func TestShippedRulesAreKnown(t *testing.T) {
+	files, _ := filepath.Glob("../../deploy/rules/*.yml")
+	try, _ := filepath.Glob("../../deploy/try/rules/*.yml")
+	files = append(files, try...)
+	if len(files) < 5 {
+		t.Fatalf("the rule files: %v", files)
+	}
+	label := regexp.MustCompile(`\{\{ *\$labels\.([a-z]+) *\}\}`)
+	names := []string{}
+	for _, f := range files {
+		text, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var rules struct {
+			Groups []struct {
+				Rules []struct {
+					Alert       string            `yaml:"alert"`
+					Labels      map[string]string `yaml:"labels"`
+					Annotations map[string]string `yaml:"annotations"`
+				} `yaml:"rules"`
+			} `yaml:"groups"`
+		}
+		if err := yaml.Unmarshal(text, &rules); err != nil {
+			t.Fatal(err)
+		}
+		for _, g := range rules.Groups {
+			for _, r := range g.Rules {
+				if r.Alert == "" {
+					continue
+				}
+				names = append(names, r.Alert)
+				labels := map[string]string{"alertname": r.Alert}
+				fill := func(s string) string {
+					return label.ReplaceAllStringFunc(s, func(m string) string {
+						name := label.FindStringSubmatch(m)[1]
+						labels[name] = "x-" + name
+						return labels[name]
+					})
+				}
+				summary := fill(r.Annotations["summary"])
+				if strings.Contains(summary+r.Annotations["description"], "$value") {
+					t.Errorf("%s, %s: an annotation has the value it fired with", f, r.Alert)
+				}
+				e := newEnv(t)
+				g := &store.Group{Status: "firing", Labels: labels, Annotations: map[string]string{"summary": summary}}
+				titles, _ := e.b.own(i18n.EN, g)
+				if len(titles) != 1 || placeholderRe.MatchString(titles[0]) {
+					t.Errorf("%s, %s: %q is not one of its summaries: %q", f, r.Alert, summary, titles)
+				}
+				if own := ownAlerts[r.Alert]; own.service != "" && r.Labels["service"] != "" {
+					if want, got := say(i18n.EN, own.service, labels), fill(r.Labels["service"]); want != got {
+						t.Errorf("%s: its service is %q, not %q", r.Alert, got, want)
+					}
+				}
+			}
+		}
+	}
+	for _, want := range []string{"ResourceExpiring", "ProbeLocationDown", "Watchdog", "VMAlertRuleErrors", "VictoriaMetricsDiskLow", "GatewayErrors", "ProbeQueueBacklog"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("no rule %s", want)
+		}
+	}
+}
+
+// A rule fails again and again once its last two runs failed, until one succeeds, a test of the callback is
+// taken, or the rule is switched off.
+func TestRuleThatKeepsFailing(t *testing.T) {
+	refuses := true
+	receiver := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if refuses {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error": "Automation deploy-check is disabled"}`))
+		}
+	}))
+	t.Cleanup(receiver.Close)
+	rule := config.Agent{Name: "callback", Kind: config.RuleWebhook, URL: receiver.URL, Secret: strings.Repeat("s", 32), Severities: []string{"critical"}}
+	e, _ := healEnv(t, rule)
+	again := func() {
+		t.Helper()
+		e.now = e.now.Add(time.Minute)
+		w := alertsOn("web-1")
+		w.Alerts[0].StartsAt = e.now
+		e.fire(t, w)
+		e.calls(t)
+		w.Status, w.Alerts[0].Status, w.Alerts[0].EndsAt = "resolved", "resolved", e.now
+		e.fire(t, w)
+	}
+	state := func(what string, runs, stuck int) {
+		t.Helper()
+		r := e.b.HealingRules("")[0]
+		if got := r.Failing; (got == nil) != (runs == 0) || got != nil && got.Runs != runs {
+			t.Errorf("%s: failing %+v, want %d runs", what, got, runs)
+		}
+		if s := e.b.StuckRules(); len(s) != stuck {
+			t.Errorf("%s: to handle %+v, want %d", what, s, stuck)
+		}
+	}
+	state("no run", 0, 0)
+	again()
+	state("one failed", 1, 0)
+	if r := e.b.HealingRules("")[0].Runs[0]; r.Code != 400 || r.Error != "400 Bad Request: Automation deploy-check is disabled" {
+		t.Errorf("why: %d %q", r.Code, r.Error)
+	}
+	again()
+	state("two failed", 2, 1)
+	off := false
+	e.b.d.Config.Agents[0].Enabled = &off
+	state("off", 0, 0)
+	e.b.d.Config.Agents[0].Enabled = nil
+	refuses = false
+	if out, err := e.b.TestHook(t.Context(), Actor{Name: "alice", Via: "console"}, "callback"); err != nil || !out.OK {
+		t.Fatalf("test: %+v %v", out, err)
+	}
+	state("a test arrived", 0, 0)
+	refuses = true
+	again()
+	state("it fails after the test", 3, 1)
+	refuses = false
+	again()
+	state("one arrived", 0, 0)
+}
+
+// Runs that say nothing of the rule are not counted, and one its program failed at is.
+func TestFailedRuns(t *testing.T) {
+	for i, c := range []struct {
+		r              HealingRun
+		failed, counts bool
+	}{
+		{HealingRun{Status: "ok"}, false, true},
+		{HealingRun{Status: "ok", Run: &store.AgentRun{Status: "running"}}, true, false},
+		{HealingRun{Status: "ok", Run: &store.AgentRun{Status: "timed_out"}}, true, true},
+		{HealingRun{Status: "pending"}, false, false},
+		{HealingRun{Status: store.CallSkipped, JobCall: store.JobCall{Reason: "job.running"}}, false, false},
+		{HealingRun{Status: store.CallRefused, JobCall: store.JobCall{Reason: "access.denied"}}, true, true},
+		{HealingRun{Status: store.CallRefused, JobCall: store.JobCall{Reason: reasonNoMachine}}, true, false},
+		{HealingRun{Status: "failed", JobCall: store.JobCall{Reason: reasonStopped}}, true, false},
+	} {
+		if failed, counts := c.r.failed(); counts != c.counts || counts && failed != c.failed {
+			t.Errorf("%d: %v %v, want %v %v", i, failed, counts, c.failed, c.counts)
+		}
+	}
+	for body, want := range map[string]string{
+		`{"error": "off"}`: "off", `{"message": "Not Found", "documentation_url": "x"}`: "Not Found", `{"error": {"message": "no such hook"}}`: "no such hook",
+		"plain": "plain", `{"code": 7}`: `{"code": 7}`, "": "",
+	} {
+		if got := answered([]byte(body)); got != want {
+			t.Errorf("%s: %q, want %q", body, got, want)
+		}
+	}
+}
+
+// Whoever reads is answered in the language of their account, else in the one the client asks for, else in
+// Beacon's own.
+func TestReaderLang(t *testing.T) {
+	e := newEnv(t)
+	code, _, err := e.st.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.b.Join(t.Context(), code, "alice", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.b.SetPreferences(store.Principal{User: "alice"}, "api", i18n.ZH, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		p      store.Principal
+		accept string
+		want   i18n.Lang
+	}{
+		{store.Principal{User: "alice"}, "en-GB", i18n.ZH},
+		{store.Principal{Token: "ci"}, "zh-CN", i18n.ZH},
+		{store.Principal{Token: "ci"}, "en", i18n.EN},
+		{store.Principal{Token: "ci"}, "", ""},
+	} {
+		if got := e.b.ReaderLang(c.p, c.accept); got != c.want {
+			t.Errorf("%+v asking for %q: %q, want %q", c.p, c.accept, got, c.want)
+		}
+	}
+}
