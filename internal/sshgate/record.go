@@ -301,6 +301,9 @@ type Command struct {
 	// Record is the command's command record (its seq), whose output GET /api/v1/commands/{seq}/output reads; set
 	// where a session's commands are listed (SessionCommands).
 	Record uint64 `json:"record,omitempty"`
+	// begun counts the commands of a terminal in the order they began: two can have one time, the clock of
+	// some systems being coarse.
+	begun int
 }
 
 // maxText caps the text a transcript keeps of one stream or one command's output.

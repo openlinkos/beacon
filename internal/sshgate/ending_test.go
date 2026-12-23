@@ -11,8 +11,8 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -22,14 +22,6 @@ import (
 
 	"github.com/openlinkos/beacon/internal/store"
 )
-
-// noSh skips a test whose machine runs commands with sh where there is none.
-func noSh(t *testing.T) {
-	t.Helper()
-	if _, err := exec.LookPath("sh"); err != nil {
-		t.Skip("no sh")
-	}
-}
 
 // openPTY opens a session with a terminal on box as the agent and runs command in it. Nothing reads what
 // the machine sends unless the caller does.
@@ -111,7 +103,7 @@ func listener(t *testing.T) string {
 // Stop returns, its recording sealed, whatever it is: a command over ssh, a forwarded port, a terminal in
 // the console, a visit of the file manager, a command of the API and of a job. Nothing starts afterwards.
 func TestStopFilesOpenSessions(t *testing.T) {
-	noSh(t)
+	needShell(t)
 	e := setup(t)
 	alice, _ := e.people(t)
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
@@ -249,7 +241,7 @@ func TestStopWaitsForRecords(t *testing.T) {
 
 // TestHoldFilesOpenSessions: an instance that gives up the lease does so once its sessions are on record.
 func TestHoldFilesOpenSessions(t *testing.T) {
-	noSh(t)
+	needShell(t)
 	e := setup(t)
 	e.openPTY(t, "sleep 20")
 	id := e.liveID(t)
@@ -281,6 +273,9 @@ func TestHoldFilesOpenSessions(t *testing.T) {
 // without an end, its recording a capture. It returns the session's ID.
 func (e *env) killed(t *testing.T, who Actor, kind, command string, pty bool, use func(s *session)) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("the capture stays open here, as a killed Beacon's does not, and is not renamed while it is")
+	}
 	m, _ := e.st.Machine("box")
 	s := e.g.newSession(who, m, newID(time.Now())+"-1")
 	s.pty = pty
@@ -445,7 +440,7 @@ func TestEndInterruptedOfAPair(t *testing.T) {
 // TestStalledClient: a client that reads nothing any more is ended as fast as any other, and holds up
 // neither a person who shares, joins or ends the session nor the end of others' access.
 func TestStalledClient(t *testing.T) {
-	noSh(t)
+	needShell(t)
 	const flood = "yes 0123456789012345678901234567890123456789; true"
 	ended := func(e *env, id string) func() bool {
 		return func() bool {
