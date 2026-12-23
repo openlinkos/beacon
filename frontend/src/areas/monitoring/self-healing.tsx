@@ -9,7 +9,7 @@ import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, refresh, say, useResource } from '../../lib/api'
 import { sameDestination } from '../../lib/destination'
-import { jobReason } from '../../lib/healing'
+import { callReason, callState, jobReason } from '../../lib/healing'
 import type { HealingCall } from '../../lib/healing'
 import { msg, useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
@@ -50,7 +50,7 @@ type Rule = {
 type Run = HealingCall & { alert: string; title: string }
 
 // Fare is how a rule fares, in GET /healing-rules.
-type Fare = { id: string; name: string; target: string; saved_by?: string; problem?: { code: string; error: string }; runs: Run[] }
+type Fare = { id: string; name: string; target: string; saved_by?: string; problem?: { code: string; error: string }; failing?: { runs: number; since: string }; runs: Run[] }
 
 type Row = Rule & { fare?: Fare }
 
@@ -108,7 +108,7 @@ export function SelfHealingPage() {
   })
 
   const target = (r: Row) => (r.kind === 'job' ? r.fare?.target || t('The job is gone') : r.kind === 'github' ? (r.repository ?? '') + ' · ' + (r.workflow ?? '') : r.url ?? '')
-  const state = (r: Row) => (!isOn(r) ? t('Off') : r.fare?.problem ? t('Cannot run') : t('On'))
+  const state = (r: Row) => (!isOn(r) ? t('Off') : r.fare?.problem ? t('Cannot run') : !r.fare?.failing ? t('On') : r.fare.failing.runs > 1 ? t('Runs keep failing') : t('Last run failed'))
   const columns: Column<Row>[] = [
     { key: 'name', header: t('Name'), primary: true, width: '20%', value: r => r.name, render: r => <strong>{r.name}</strong> },
     {
@@ -139,8 +139,8 @@ export function SelfHealingPage() {
       },
     },
     {
-      key: 'state', header: t('Status'), width: '110px', keep: true, value: state,
-      render: r => <span className={'pill-status ' + (!isOn(r) ? 'neutral' : r.fare?.problem ? 'danger' : 'success')}>{state(r)}</span>,
+      key: 'state', header: t('Status'), width: '140px', keep: true, value: state,
+      render: r => <span className={'pill-status ' + (!isOn(r) ? 'neutral' : r.fare?.problem || r.fare?.failing ? 'danger' : 'success')}>{state(r)}</span>,
     },
     {
       key: 'actions', header: '', sortable: false, searchable: false, align: 'end', width: '56px',
@@ -173,14 +173,23 @@ export function SelfHealingPage() {
   )
 }
 
-// RuleRuns is what a rule's row unfolds to: why it cannot run now, and its last runs with the alert of each.
+// RuleRuns is what a rule's row unfolds to: why it cannot run now or keeps failing, and its last runs with the alert
+// of each.
 function RuleRuns({ rule: r }: { rule: Row }) {
-  const { t } = useI18n()
+  const { t, format } = useI18n()
   const history = useCan('sessions:read|machines:ssh')
   const runs = r.fare?.runs ?? []
   const problem = isOn(r) ? r.fare?.problem : undefined
+  const failing = isOn(r) && !problem ? r.fare?.failing : undefined
+  const failed = failing && runs.map(x => ({ ...x, kind: r.kind })).find(x => callState(t, x).tone === 'danger' || x.status === 'refused')
   return <>
     {problem && <p className="operation-error">{jobReason(t, problem.code, problem.error)}</p>}
+    {failing && (
+      <p className="operation-error">
+        {failing.runs > 1 ? t('{count} runs in a row failed since {when}', { count: failing.runs, when: format.dateTime(failing.since) }) : t('Last run failed')}
+        {failed && callReason(t, failed) && <><br />{callReason(t, failed)}</>}
+      </p>
+    )}
     {r.kind === 'job' && r.fare?.saved_by && <p className="muted-text">{t('Runs as {person}', { person: r.fare.saved_by })}</p>}
     {r.kind !== 'job' && keyOf(r) !== r.name && <p className="muted-text">ID <Mono copy={v => void copyText(v, t('ID copied'))}>{keyOf(r)}</Mono></p>}
     {runs.length === 0 ? !problem && <p className="muted-text">{t('Not run yet')}</p> : (
@@ -293,6 +302,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
     setTest(null)
     try {
       setTest(await api.post<Test>('/agent-hooks/' + encodeURIComponent(keyOf(rule)) + '/test'))
+      void refresh('/healing-rules')
     } catch (err) {
       setTest({ ok: false, error: errorText(err), duration_ms: 0 })
     } finally {

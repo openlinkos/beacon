@@ -15,6 +15,7 @@ import { href, Link, navigate, setQuery } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Card, Counts, DataTable, EmptyState, Filters, HeartbeatBar, Mark, Mono, ObjectPage, PageHeader, SkeletonRows, Who, copyText, toast, useConfirm } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
+import { useExpired } from './expiry'
 import { Health, ResponseTimes } from './monitor-figures'
 import type { Stats } from './monitor-figures'
 import { MonitorForm } from './monitor-form'
@@ -676,6 +677,7 @@ function UpsideDownCheck({ reached }: { reached: boolean }) {
 // (upsideDown) say what each check found as well.
 function LocationTable({ rows, locations, upsideDown }: { rows: LocationResult[]; locations: Location[]; upsideDown?: boolean }) {
   const { t, format } = useI18n()
+  const expired = useExpired()
   return (
     <div className="mon-table-wrap">
       <table className="mon-table">
@@ -698,6 +700,7 @@ function LocationTable({ rows, locations, upsideDown }: { rows: LocationResult[]
               <td><StatusPill status={r.status === 'stale' ? 'unknown' : r.status} /></td>
               <td className="nowrap" data-end="" data-label={t('Response')}>{ms(format, r.latency_ms)}</td>
               <td className="mon-why">
+                {r.status === 'stale' && expired.has(r.location) && <Link href={href('/locations/' + encodeURIComponent(r.location))}>{t('Machine expired')}</Link>}
                 {upsideDown && r.status !== 'stale' && (r.status === 'up' || r.reason === 'upside_down')
                   ? <UpsideDownCheck reached={r.status !== 'up'} />
                   : reasonText(t, r.reason) && <span>{reasonText(t, r.reason)}</span>}

@@ -1,13 +1,14 @@
-// Machines and the terminals open on them, one page as in JumpServer's Luna. On the left one tree for both:
-// the favourites and the groups with their machines. A group's name shows its machines in the list; a machine
-// connects, or goes to the terminal open on it, and leads back to the list from there. On the right the list,
-// and over it, once a terminal is open, a tab for the list and for each terminal (terminal.tsx has those).
+// Machines and the terminals open on them, one page. The list has the machine groups and the
+// favourites at its left, once there are any, as JumpServer's has its nodes: a name shows its machines. A terminal
+// has the machines themselves there, as Luna does (tree.ts has both trees): one connects, or goes to the terminal open on it, and leads back
+// to the list from there. Over all of it, once a terminal is open, stand a tab for the list and one for each
+// terminal (terminal.tsx has those).
 // A machine's row opens its own page (/machines/:name), with tabs as JumpServer's asset has them: what it is,
 // its accounts, who may use it, its sessions and its commands, how it is set up and its settings' history. One
 // just added opens at what is left to do on it. A Telnet device has no host key or setup to show, says plainly
 // that Telnet is not encrypted, and shows instead whether Beacon keeps the login it signs in with, which a
 // person sets and nobody reads back.
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, ApiError, errorText, refresh, say, useResource } from '../../lib/api'
@@ -17,19 +18,16 @@ import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { listAddress } from '../../navigation'
 import { openTerminal, takeScreen, toMachines, useTerminals } from '../../lib/stage'
 import { useCan, useMe } from '../../lib/session'
-import { Card, DataTable, Dialog, EmptyState, Field, Fold, FormProblem, HeartbeatBar, Mark, Menu, Moment, ObjectPage, PageHeader, SkeletonRows, Tag, Tree, Who, copyText, toast, useConfirm, useDraft, useOpen } from '../../ui'
+import { Card, DataTable, Dialog, EmptyState, Field, Fold, FormProblem, HeartbeatBar, Mark, Menu, Moment, ObjectPage, PageHeader, SkeletonRows, Tag, Tree, Who, copyText, toast, useConfirm, useDraft, useNarrow, useOpen } from '../../ui'
 import type { Beat, Column, Labels, MenuItem, TreeNode } from '../../ui'
 import { ConnectWithClient } from './connect'
 import { ImportMachines } from './import'
 import { CommandTable } from './records'
 import { SessionPage, SessionTable } from './sessions'
 import { SessionTabs } from './terminal'
+import { ALL, FAV, NONE, descendants, groupTree, leafOf, machineTree, tellingNotes } from './tree'
 import { databaseText, enc, isTelnet, labelsText, protocolText, ruleName } from './types'
 import type { AccessRule, Connectivity as ConnectivityCheck, ConnectivityRun, MachineAccount, MachineAccountView, MachineDatabase, MachineDetail, MachineGroup, MachineList, Machine, Reacher, SSHState } from './types'
-
-const ALL = '*'
-const NONE = '-'
-const FAV = '+favourites'
 
 // setFavourite stars a machine for the person, or takes the star away, and says so.
 async function setFavourite(t: (s: string, v?: Record<string, string | number>) => string, m: Machine, on: boolean): Promise<void> {
@@ -56,54 +54,6 @@ function Star({ m, onChange }: { m: Machine; onChange: () => void }) {
       <Icon name="star" size="xs" />
     </button>
   )
-}
-
-// machineTree is the tree of the page: the favourites, then all machines by group, the machines as its leaves,
-// each with its star and marked while a terminal is open on it (live). A machine in no group is under one of
-// its own where there are groups. A leaf's ID names its machine and where it stands (leafOf).
-function machineTree(t: (s: string, v?: Record<string, string | number>) => string, groups: MachineGroup[], machines: Machine[], o: { person: boolean; empty: boolean; live: Set<string>; onStar: (m: Machine) => void }): TreeNode[] {
-  const byParent = new Map<string, MachineGroup[]>()
-  for (const g of groups) byParent.set(g.parent ?? '', [...(byParent.get(g.parent ?? '') ?? []), g])
-  const sorted = [...machines].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
-  const leaf = (m: Machine, under: string): TreeNode => ({
-    id: 'm:' + m.name + ':' + under, label: m.name, icon: o.live.has(m.name) ? 'server-live' : m.access.length ? 'server' : 'lock',
-    hint: isTelnet(m) ? 'Telnet' : undefined,
-    action: o.person ? { icon: 'star', pressed: !!m.favourite, label: m.favourite ? t('Remove from favourites') : t('Add to favourites'), onClick: () => o.onStar(m) } : undefined,
-  })
-  const folder = (id: string, label: string, icon: string, own: Machine[], groups: TreeNode[] = [], count = own.length): TreeNode =>
-    ({ id, label, icon, count, children: [...groups, ...own.map(m => leaf(m, id))] })
-  const node = (g: MachineGroup): TreeNode => {
-    const ids = descendants(groups, g.id)
-    return folder(g.id, g.name, 'folder', sorted.filter(m => m.groups.includes(g.id)), below(g.id), machines.filter(m => m.groups.some(x => ids.has(x))).length)
-  }
-  const below = (parent: string) => (byParent.get(parent) ?? []).sort((a, b) => a.name.localeCompare(b.name)).map(node).filter(n => o.empty || n.count)
-  const loose = sorted.filter(m => m.groups.length === 0)
-  const top = below('')
-  const starred = sorted.filter(m => m.favourite)
-  return [
-    ...(o.person ? [folder(FAV, t('Favourites'), 'star', starred)] : []),
-    top.length
-      ? folder(ALL, t('All machines'), 'server', [], [...top, ...(loose.length ? [folder(NONE, t('Not in a group'), 'inbox', loose)] : [])], machines.length)
-      : folder(ALL, t('All machines'), 'server', sorted),
-  ]
-}
-
-// leafOf is the machine a leaf of the tree stands for; none for a group.
-const leafOf = (id: string) => (id.startsWith('m:') ? id.split(':')[1] : undefined)
-
-// useNarrow is whether the window has room for one thing at a time: the tree, or what was chosen in it.
-const narrow = matchMedia('(max-width: 900px)')
-const useNarrow = () => useSyncExternalStore(l => { narrow.addEventListener('change', l); return () => narrow.removeEventListener('change', l) }, () => narrow.matches)
-
-// descendants are a group's ID and those under it.
-function descendants(groups: MachineGroup[], id: string): Set<string> {
-  const out = new Set([id])
-  let grew = true
-  while (grew) {
-    grew = false
-    for (const g of groups) if (g.parent && out.has(g.parent) && !out.has(g.id)) { out.add(g.id); grew = true }
-  }
-  return out
 }
 
 // TelnetWarning says what a Telnet device is, wherever one is added or shown.
@@ -190,7 +140,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
   const ssh = useCan('machines:ssh')
   const list = useResource<MachineList>('/machines', { interval: 30_000 })
   const groups = useResource<{ groups: MachineGroup[] }>('/machine-groups')
-  const group = useQueryParam('group') || ALL
+  const asked = useQueryParam('group') || ALL
   const state = useQueryParam('state')
   const label = useQueryParam('label')
   const connectivity = useQueryParam('connectivity')
@@ -212,56 +162,66 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
   const machines = useMemo(() => list.data?.machines ?? [], [list.data])
   const allGroups = useMemo(() => groups.data?.groups ?? [], [groups.data])
   const paths = useMemo(() => new Map(allGroups.map(g => [g.id, g.path])), [allGroups])
+  // a group that is no more narrows nothing
+  const starless = !!list.data && asked === FAV && allGroups.length === 0 && !machines.some(m => m.favourite)
+  const group = !groups.data || [ALL, NONE, FAV].includes(asked) && !starless || paths.has(asked) ? asked : ALL
+  const noteOf = useMemo(() => tellingNotes(machines), [machines])
   const person = me.kind === 'person'
   // The terminals: which are open, the one shown, and the way back to the list as it was filtered.
   const mayConnect = person && ssh
   const { open, active, waiting } = useTerminals()
   const shell = terminals ? open.find(x => x.id === active) : undefined
-  const asked = useQueryParam('machine')
+  const wanted = useQueryParam('machine')
   const back = useRef('')
   if (!terminals) back.current = selected ? listAddress()?.search ?? '' : location.search
   const toList = (search = back.current) => toMachines('/machines' + search)
-  const nothing = terminals && open.length === 0 && !waiting && !asked
+  const nothing = terminals && open.length === 0 && !waiting && !wanted
   useEffect(() => { if (nothing) toList() }, [nothing]) // the last one closed, or none was asked for
-  useEffect(closeForm, [terminals])
+  useEffect(() => { closeForm(); setOver(false) }, [terminals])
 
-  // The tree: beside the list, folded away with one button as the browser remembers; in a narrow window over
-  // the list, until something is chosen in it.
+  // The tree at the left, the list's or the terminals', each folded away with one button as the browser
+  // remembers; in a narrow window over what is beside it, until something is chosen in it.
+  const beside = terminals && !nothing // a terminal is on show, not the list
   const small = useNarrow()
-  const [folded, setFolded] = useState(() => localStorage.getItem('beacon-machine-tree') === 'folded')
+  const [folds, setFolds] = useState(() => ({ list: localStorage.getItem('beacon-machine-groups') === 'folded', terminals: localStorage.getItem('beacon-machine-tree') === 'folded' }))
+  const folded = beside ? folds.terminals : folds.list
   const [over, setOver] = useState(false)
-  const tree = small ? over : !folded
   const fold = () => {
     if (small) return setOver(!over)
-    localStorage.setItem('beacon-machine-tree', folded ? 'open' : 'folded')
-    setFolded(!folded)
+    localStorage.setItem(beside ? 'beacon-machine-tree' : 'beacon-machine-groups', folded ? 'open' : 'folded')
+    setFolds({ ...folds, [beside ? 'terminals' : 'list']: !folded })
   }
   const live = useMemo(() => new Set(open.filter(x => x.event.status === 'connected' || x.event.status === 'connecting').map(x => x.machine)), [open])
-  const nodes = useMemo(() => machineTree(t, allGroups, machines, { person, empty: writer, live, onStar: m => void setFavourite(t, m, !m.favourite).then(list.reload) }), [t, allGroups, machines, person, writer, live])
-  const unfolded = useMemo(() => [FAV, ALL, ...(machines.length <= 40 ? [NONE, ...allGroups.map(g => g.id)] : [])], [machines, allGroups])
+  const nodes = useMemo(() => beside
+    ? machineTree(t, allGroups, machines, { person, live, onStar: m => void setFavourite(t, m, !m.favourite).then(list.reload) })
+    : groupTree(t, allGroups, machines, { person, empty: writer }), [beside, t, allGroups, machines, person, writer, live])
+  const unfolded = useMemo(() => [FAV, ALL, ...((beside ? machines : allGroups).length <= 40 ? [NONE, ...allGroups.map(g => g.id)] : [])], [beside, machines, allGroups])
+  const tree = nodes.length > 0 && (small ? over : !folded)
   const details = (name: string) => openRow('open', () => navigate(href('/machines/' + enc(name))))
   const [leaf, setLeaf] = useState('') // the leaf last chosen, of the several a machine may have
+  const opened = useRef(0) // when a click last opened a terminal, which the second of a double click must not leave
   function pick(id: string) {
     const name = leafOf(id)
     setOver(false)
     if (name === undefined) {
       const next = new URLSearchParams(back.current)
-      if (id === ALL || (id === group && !terminals)) next.delete('group')
+      if (id === ALL || (id === group && !beside)) next.delete('group')
       else next.set('group', id)
       next.delete('page')
       const search = next.size ? '?' + next : ''
-      if (terminals) toList(search)
+      if (beside) toList(search)
       else setQuery({ group: next.get('group'), page: null })
       return
     }
     setLeaf(id)
     if (!mayConnect || !machines.find(m => m.name === name)?.access.length) details(name)
-    else if (shell?.machine === name) toList()
-    else openTerminal(name)
+    else if (shell?.machine !== name) { opened.current = performance.now(); openTerminal(name) }
+    else if (performance.now() - opened.current > 600) toList()
   }
   // the leaf of the machine on show, or the group listed
   const marked = useMemo(() => {
-    const name = shell?.machine ?? selected
+    const name = shell?.machine
+    if (!beside) return group
     if (name && leafOf(leaf) === name) return leaf
     const find = (ns: TreeNode[]): string | undefined => {
       for (const n of ns) {
@@ -269,8 +229,8 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
         if (at) return at
       }
     }
-    return (shell && find(nodes)) || (terminals ? undefined : group)
-  }, [shell?.machine, selected, leaf, nodes, terminals, group])
+    return name ? find(nodes) : undefined
+  }, [beside, shell?.machine, leaf, nodes, group])
 
   const rows = useMemo(() => {
     const ids = group !== ALL && group !== NONE && group !== FAV ? descendants(allGroups, group) : null
@@ -295,7 +255,8 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
 
   // The table fits its pane: a long name, address or label is cut short with the whole on hover (the name,
   // its star and its mark stay on one line), and a device's protocol is marked beside its connection only
-  // when it is Telnet, SSH being every other machine's.
+  // when it is Telnet, SSH being every other machine's. A note is under the name where it tells the machine from
+  // the others.
   const columns: Column<Machine>[] = [
     {
       key: 'name', header: t('Name'), primary: true, width: '30%',
@@ -305,10 +266,10 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
           <span className="machine-name">
             <span className="machine-title">
               {person && <Star m={m} onChange={() => void list.reload()} />}
-              <strong title={m.name}>{m.name}</strong>
+              <strong title={m.name + (m.note && !noteOf(m) ? '\n' + m.note : '')}>{m.name}</strong>
               {m.critical && <Tag name={t('Core')} />}
             </span>
-            {m.note && <small title={m.note}>{m.note}</small>}
+            {noteOf(m) && <small title={m.note}>{m.note}</small>}
           </span>
         </span>
       ),
@@ -445,32 +406,35 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
     }
   }
 
-  const foldLabel = tree ? t('Hide the machine groups') : t('Show the machine groups')
+  const foldLabel = beside ? (tree ? t('Hide the machines') : t('Show the machines')) : tree ? t('Hide the machine groups') : t('Show the machine groups')
   const editing = form?.startsWith('group:') ? allGroups.find(g => g.id === form.slice(6)) : undefined
   return (
-    <div className="machines-page" data-tree={tree ? 'open' : 'folded'}>
-      <button type="button" className="icon-btn machines-fold" aria-controls="machine-tree" aria-expanded={tree} aria-label={foldLabel} title={foldLabel} onClick={fold}><Icon name="panel-left" size="sm" /></button>
-      <aside className="side-list tree-pane" id="machine-tree" aria-label={t('Machine groups')} hidden={!tree}>
-        {list.data && groups.data && <Tree nodes={nodes} selected={marked} label={t('Machines')} onSelect={pick} defaultExpanded={unfolded} remember="machines" />}
-        {writer && (
-          <div className="tree-actions">
-            <button type="button" className="button btn-sm" aria-expanded={form === 'group:'} onClick={() => toggleForm('group:')}><Icon name="plus" size="xs" /><span>{t('Add machine group')}</span></button>
-            {current && !terminals && (
+    <div className="machines-page">
+      {mayConnect && open.length > 0 && <SessionTabs listed={!terminals} onList={() => { if (terminals) toList() }} machines={machines} />}
+      <div className="machines-body" data-tree={nodes.length === 0 ? undefined : tree ? 'open' : 'folded'} data-beside={beside ? 'true' : undefined}>
+      {nodes.length > 0 && <button type="button" className="icon-btn machines-fold" aria-controls="machine-tree" aria-expanded={tree} aria-label={foldLabel} title={foldLabel} onClick={fold}><Icon name="panel-left" size="sm" /></button>}
+      <aside className="side-list tree-pane" id="machine-tree" aria-label={beside ? t('Machines') : t('Machine groups')} hidden={!tree}>
+        {!beside && (
+          <div className="tree-head">
+            <h2>{t('Machine groups')}</h2>
+            {writer && current && (
               <Menu label={t('Actions for {name}', { name: current.name })} items={[
                 { label: t('Edit'), icon: 'edit', onSelect: () => toggleForm('group:' + current.id) },
                 { label: t('Delete'), icon: 'trash', danger: true, onSelect: () => removeGroup(current) },
               ]} />
             )}
+            {writer && <button type="button" className="icon-btn" aria-label={t('Add machine group')} title={t('Add machine group')} aria-expanded={form === 'group:'} onClick={() => toggleForm('group:')}><Icon name="plus" size="sm" /></button>}
           </div>
         )}
+        {list.data && groups.data && <Tree key={beside ? 'machines' : 'groups'} nodes={nodes} selected={marked} label={beside ? t('Machines') : t('Machine groups')} searchable={beside} onSelect={pick} defaultExpanded={unfolded} remember={beside ? 'machines' : 'machine-groups'} />}
       </aside>
       <div className="machines-side">
-      {mayConnect && open.length > 0 && <SessionTabs listed={!terminals} onList={() => { if (terminals) toList() }} machines={machines} />}
-      {mayConnect && <div className="machines-screen" ref={takeScreen} hidden={!terminals || nothing} />}
-      <div className="machines-list" hidden={terminals && !nothing}>
+      {mayConnect && <div className="machines-screen" ref={takeScreen} hidden={!beside} />}
+      <div className="machines-list" hidden={beside}>
       <div className="page-stack">
       <PageHeader
         title={t('Machines')}
+        meta={tree ? undefined : group === FAV ? t('Favourites') : current?.path}
         actions={writer && (
           <>
             <button type="button" className="button primary" aria-expanded={form === 'add'} onClick={() => toggleForm('add')}>
@@ -479,6 +443,11 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
             <button type="button" className="button icon-only" aria-label={t('Import from CSV')} aria-expanded={form === 'import'} title={t('Import from CSV')} onClick={() => toggleForm('import')}>
               <Icon name="upload" size="xs" />
             </button>
+            {groups.data && nodes.length === 0 && (
+              <button type="button" className="button icon-only" aria-label={t('Add machine group')} aria-expanded={form === 'group:'} title={t('Add machine group')} onClick={() => toggleForm('group:')}>
+                <Icon name="folder-plus" size="xs" />
+              </button>
+            )}
           </>
         )}
       />
@@ -555,6 +524,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
       </div>
       </div>
       </div>
+      </div>
       {selected && list.data && (
         <MachinePage key={selected} name={selected} groups={allGroups} paths={paths} machines={machines}
           onClose={() => navigate(href('/machines'))}
@@ -568,7 +538,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
         openRow('open', () => navigate(href('/machines/' + enc(m.name)) + '?tab=' + (isTelnet(m) ? 'accounts' : 'setup')))
       }} />}
       {form === 'import' && <ImportMachines groups={allGroups} onClose={closeForm} onDone={() => void list.reload()} />}
-      {form?.startsWith('change:') && <ChangeMachines key={form} kind={form.slice(7) as BulkKind} names={chosen.names} groups={allGroups} onClose={closeForm}
+      {form?.startsWith('change:') && <ChangeMachines key={form} kind={form.slice(7) as BulkKind} names={chosen.names} groups={allGroups} onClose={closeForm} onGroup={groups.reload}
         onDone={async results => { closeForm(); reportChange(t, results); chosen.done(); await list.reload() }} />}
       {form?.startsWith('group:') && (
         <GroupForm key={form} group={editing} parent={editing ? undefined : current?.id} groups={allGroups} onClose={closeForm}
@@ -598,36 +568,48 @@ export function reportChange(t: (s: string, v?: Record<string, string | number>)
 
 type BulkKind = 'groups' | 'labels' | 'accounts' | 'note'
 
-// ChangeMachines puts the machines chosen in a group or takes them out of one (groups), gives them a label
+const NEW = '+' // in place of a group's ID: one to be made
+
+// ChangeMachines puts the machines chosen in a group, there already or made with it, or takes them out of one
+// (groups), gives them a label
 // or takes one away (labels), gives them an account or takes one away (accounts), or sets or clears their
 // note (note): one call for them all (POST /machines/bulk), each machine checked and recorded as the
 // change to one machine is.
-function ChangeMachines({ kind, names, groups, onClose, onDone }: {
+function ChangeMachines({ kind, names, groups, onClose, onGroup, onDone }: {
   kind: BulkKind
   names: string[]
   groups: MachineGroup[]
   onClose: () => void
+  onGroup: () => Promise<void> // one was made
   onDone: (results: MachineResult[]) => void | Promise<void>
 }) {
   const { t } = useI18n()
   const [add, setAdd] = useState(true)
-  const [group, setGroup] = useState(groups[0]?.id ?? '')
+  const [group, setGroup] = useState(groups[0]?.id ?? NEW)
   const [key, setKey] = useState('')
   const [value, setValue] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const ready = kind === 'groups' ? !!group : kind === 'note' ? !add || !!value.trim() : !!key.trim() && (kind === 'accounts' || !add || !!value.trim())
+  const making = kind === 'groups' && add && group === NEW
+  const ready = kind === 'groups' ? (making ? !!key.trim() : group !== NEW) : kind === 'note' ? !add || !!value.trim() : !!key.trim() && (kind === 'accounts' || !add || !!value.trim())
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
     const body: Record<string, unknown> = { machines: names }
-    if (kind === 'groups') body[add ? 'add_groups' : 'remove_groups'] = [group]
-    else if (kind === 'note') body.note = add ? value.trim() : ''
+    if (kind === 'note') body.note = add ? value.trim() : ''
     else if (kind === 'accounts') body[add ? 'add_accounts' : 'remove_accounts'] = add ? [{ name: key.trim(), note: value.trim() }] : [key.trim()]
-    else if (add) body.set_labels = { [key.trim()]: value.trim() }
-    else body.remove_labels = [key.trim()]
+    else if (kind === 'labels') body[add ? 'set_labels' : 'remove_labels'] = add ? { [key.trim()]: value.trim() } : [key.trim()]
     try {
+      if (kind === 'groups') {
+        let id = group
+        if (making) {
+          id = (await api.post<MachineGroup>('/machine-groups', { name: key.trim() })).id
+          await onGroup()
+          setGroup(id)
+        }
+        body[add ? 'add_groups' : 'remove_groups'] = [id]
+      }
       const out = await api.post<{ results: MachineResult[] }>('/machines/bulk', body)
       await onDone(out.results)
     } catch (err) {
@@ -658,18 +640,21 @@ function ChangeMachines({ kind, names, groups, onClose, onDone }: {
         <p className="muted-text">{names.join(t(', '))}</p>
         <div className="segmented-choice" role="radiogroup" aria-label={title}>
           <label><input type="radio" name="mc-add" checked={add} onChange={() => setAdd(true)} /> {choices[0]}</label>
-          <label><input type="radio" name="mc-add" checked={!add} onChange={() => setAdd(false)} /> {choices[1]}</label>
+          <label><input type="radio" name="mc-add" checked={!add} onChange={() => { setAdd(false); if (group === NEW && groups[0]) setGroup(groups[0].id) }} /> {choices[1]}</label>
         </div>
         {kind === 'groups' && (
-          <Field label={t('Machine group')} htmlFor="mc-group">
-            {groups.length === 0
-              ? <p className="muted-text">{t('No machine groups')}</p>
-              : (
+          <>
+            {groups.length > 0 && (
+              <Field label={t('Machine group')} htmlFor="mc-group">
                 <select id="mc-group" value={group} onChange={e => setGroup(e.target.value)}>
                   {groups.map(g => <option key={g.id} value={g.id}>{g.path}</option>)}
+                  {add && <option value={NEW}>{t('New machine group')}</option>}
                 </select>
-              )}
-          </Field>
+              </Field>
+            )}
+            {groups.length === 0 && !add && <p className="muted-text">{t('No machine groups')}</p>}
+            {making && <Field label={groups.length > 0 ? t('Name') : t('New machine group')} htmlFor="mc-key"><input id="mc-key" value={key} autoFocus maxLength={64} onChange={e => setKey(e.target.value)} /></Field>}
+          </>
         )}
         {kind === 'labels' && (
           <>

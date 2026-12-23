@@ -18,7 +18,7 @@ export const functions: PageGroup[] = [
       { pages: ['access-rules', 'ssh-access'] },
     ],
   },
-  { key: 'vault', label: msg('Vault'), parts: [{ pages: ['vault-items', 'vault-collections', 'vault-sends'] }, { label: msg('Tools'), pages: ['vault-generator', 'vault-reports'] }, { pages: ['vault-settings'] }] },
+  { key: 'vault', label: msg('Vault'), parts: [{ pages: ['vault-items', 'vault-sends'] }, { label: msg('Tools'), pages: ['vault-generator', 'vault-reports'] }, { pages: ['vault-settings'] }] },
 ]
 
 export const administration: PageGroup[] = [

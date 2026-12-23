@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1b8632d3
+sourceHash: sha256-adbf566e
 ---
 
 # 推送监控
@@ -74,9 +74,9 @@ curl -X PUT -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json
 
 `kind` 是 `vps`、`domain`、`cert`、`token` 或 `service`。
 
-与拨测节点同名的 `vps` 到期后，这个拨测节点不再计入应当上报的拨测节点，它的令牌也不能再写入数据。填入新日期后恢复。
+与拨测节点同名的 `vps` 到期后，这个拨测节点不再计入应当上报的拨测节点，它的令牌也不能再写入数据，**监控 › 拨测节点**里显示**机器已到期**。填入新日期后恢复。
 
-续期后填入新日期；不再使用的资源，从目录里删除。告警随之结束。
+续期后填入新日期，不再使用的资源则删除：在告警的详情页点**修改日期**（拨测节点的机器也可以在节点的表单里修改），或再发送一次 `PUT`（`DELETE` 为删除）。告警会在几分钟内结束。修改日期需要 `config:write` 权限。
 
 域名和证书的到期时间可以自动读取：`rdap` 监控项读取域名的到期时间，HTTPS 或 TLS 监控项读取证书的到期时间。设置 `cert_expiry_days` 后，`DomainExpiring` 或 `CertificateExpiring` 会提前这么多天提醒（[监控项什么时候算故障](monitoring.md#evaluation)）。
 

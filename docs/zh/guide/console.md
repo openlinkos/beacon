@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-fbd74f9e
+sourceHash: sha256-894daf5b
 ---
 
 # 控制台
@@ -38,7 +38,7 @@ sourceHash: sha256-fbd74f9e
 | **概览** | 待处理的事、在线会话和堡垒机的使用情况（[见下](#the-overview)） |
 | **监控** | 监控项、告警、计划维护、状态页；故障自愈、通知规则、通知渠道；拨测节点、Docker 主机 |
 | **堡垒机** | 机器、Kubernetes 集群、数据库；**作业中心**：快捷命令、发送文件、作业管理、执行历史；**会话审计**：会话、命令记录、文件传输；授权规则、SSH 访问 |
-| **密码库** | 条目、集合、Send；**工具**：生成器、安全报告；设置 |
+| **密码库** | 条目、Send；**工具**：生成器、安全报告；设置 |
 | **用户管理** | 成员、用户组；Agent、令牌 |
 | **日志审计** | 操作日志、登录日志、变更记录 |
 | **系统设置** | 常规、安全、邮箱、存储 |
@@ -60,7 +60,7 @@ sourceHash: sha256-fbd74f9e
 | `/workspace/notifications`、`/workspace/notifications/{id}` | 通知渠道，包括飞书应用、飞书群机器人、Pushover 和 Bark，以及它们的设置和**发送测试** |
 | `/workspace/notification-rules` | 接收人、严重告警发往哪里、多久后升级到手机通知、认领有效期 |
 | `/workspace/self-healing` | 自愈规则：告警触发时执行的作业、HTTP 回调或 GitHub 工作流（[授权 Agent 处理告警](on-call.md)） |
-| `/workspace/machines`、`/workspace/machines/{name}` | 按分组树排列的机器。勾选多台，可以一起检测、各开一个终端标签页、执行命令、发送文件或修改。机器的详情里有账号、授权用户、会话和命令记录、**检测 SSH**、**连接**、安装脚本、给你自己的 `ssh` 用的配置和[设置历史](#machine-settings-history)（[管理机器](machines.md)）。星标标出收藏的机器（`PUT /api/v1/machines/{name}/favourite`） |
+| `/workspace/machines`、`/workspace/machines/{name}` | 机器列表；有收藏或机器分组时，它们显示在左侧。机器的备注显示在名称下面，半数以上机器的备注都相同时不显示。勾选多台，可以一起检测、各开一个终端标签页、执行命令、发送文件或修改。机器的详情里有账号、授权用户、会话和命令记录、**检测 SSH**、**连接**、安装脚本、给你自己的 `ssh` 用的配置和[设置历史](#machine-settings-history)（[管理机器](machines.md)）。星标标出收藏的机器（`PUT /api/v1/machines/{name}/favourite`） |
 | `/workspace/terminal` | 网页终端和文件管理（[见下](#the-terminal)） |
 | `/workspace/clusters` | 由 Beacon 保管凭据的 Kubernetes 集群：添加、修改、检查和移除集群，下载带你自己凭据、供 `kubectl` 用的 kubeconfig，查看最近的请求（[Kubernetes 集群](kubernetes.md)） |
 | `/workspace/clusters/{name}/{kind}`、`/workspace/clusters/{name}/{kind}/{namespace}/{object}`、`/workspace/clusters/{name}/pods/{namespace}/{pod}/logs`、`…/files`、`…/terminal` | 你能使用的集群，以你的身份通过 Beacon 的代理访问：对象的 YAML（可编辑后应用、删除、伸缩或重启），Pod 的日志和文件，以及 Pod 里的终端，记录成会话（[在控制台里操作](kubernetes.md#console)） |
@@ -72,7 +72,7 @@ sourceHash: sha256-fbd74f9e
 | `/workspace/ssh-access` | 人和 Agent 连接用的地址、连通性检测、会话录像，以及**暂停全部 SSH 访问**（[暂停访问](stop.md)） |
 | `/workspace/sessions`、`/workspace/sessions/{id}`、`/workspace/sessions/{id}/live`、`/workspace/sessions/{id}/join/{share}` | 成员和 Agent 的 SSH 会话：进行中的可以实时查看、共享或结束，结束的可以回放（[见下](#the-sessions-page-and-its-replay)） |
 | `/workspace/commands`、`/workspace/file-transfers` | 在机器、Pod 和数据库上执行的命令，正在运行的在前；上传和下载的每个文件 |
-| `/workspace/vault`、`/workspace/vault/items/{id}` | 密码库条目（[密码库](vault.md#in-the-console)）；`/workspace/vault/collections`、`/sends`、`/emergency-access`、`/tools/generator`、`/tools/import`、`/tools/export`、`/tools/domains`、`/reports` 和 `/settings` 是它的其他页面 |
+| `/workspace/vault`、`/workspace/vault/items/{id}`、`/workspace/vault/collections/{id}` | 密码库的条目和集合（[密码库](vault.md#in-the-console)）；`/workspace/vault/sends`、`/emergency-access`、`/tools/generator`、`/tools/import`、`/tools/export`、`/tools/domains`、`/reports` 和 `/settings` 是它的其他页面 |
 | `/workspace/people`、`/workspace/people/{username}` | 成员，以及待使用的邀请和重设密码链接（[邀请成员](people.md)） |
 | `/workspace/groups`、`/workspace/groups/{name}` | 用户组及其成员（[见下](#groups)） |
 | `/workspace/agents`、`/workspace/agents/{name}` | Agent 的权限（只读、普通用户、操作员或自定义）、能访问的机器，以及它的令牌、OAuth 登录和 SSH 密钥（[Agent](people.md#agents)） |
@@ -88,12 +88,12 @@ sourceHash: sha256-fbd74f9e
 
 概览是第一页，会自动刷新。右上角选择时间范围：24 小时、7 天或 30 天（`?days=7`、`?days=30`）。每部分只显示你有权查看的内容，点一行就打开它。
 
-- **会话**、**命令**、**文件传输**和**作业**：数量，以及与上一周期的差值；有作业失败时，作业显示失败的次数。选中一项，查看它的走势，人和 Agent 的部分分开显示。作业里的命令算作作业，不计入**命令**。
+- **会话**、**命令**、**文件传输**和**作业**：数量，以及与上一周期的差值；有作业失败时，作业显示失败的次数。默认打开内容最多的一项；选中其他项，查看它的走势。人和 Agent 的部分分开显示。作业里的命令算作作业，不计入**命令**。
 - **活跃用户**和**常用机器**：按会话和命令的数量排列。
-- **待处理**：故障中的监控项和其他触发中的告警，最近一次执行失败或被拒绝的作业，无法执行的自愈规则，无法连接的机器，离线的拨测节点，没有人接收的严重告警，连续发送失败的通知渠道，即将到期的证书、域名和令牌，七天内的计划维护，以及你的密码库里已泄露、弱和重复使用的密码。
+- **待处理**：故障中的监控项和其他触发中的告警，最近一次执行失败或被拒绝的作业，无法执行或连续执行失败的自愈规则，无法连接的机器，离线或机器已到期的拨测节点，没有人接收的严重告警，连续发送失败的通知渠道，即将到期的证书、域名和令牌，七天内的计划维护，以及你的密码库里已泄露、弱和重复使用的密码。
 - **在线会话**：谁在哪台机器上，从什么时候开始。
 - **可用率**、**故障**和**登录失败**，在最后。
-- **开始使用**：对所有者显示，直到拨测节点（Beacon 自身的也算）、监控项、通知渠道、状态页、机器、密码库条目和通过 MCP 接入的 Agent 都有了。点**隐藏**后，在任何浏览器里都不再显示（`PUT /api/v1/me/preferences`，带 `getting_started_hidden`）。
+- **开始使用**：第一周内，以及还没有机器和监控项时，对所有者显示；拨测节点（Beacon 自身的也算）、监控项、通知渠道、状态页、机器、密码库条目和通过 MCP 接入的 Agent 都有了，就不再显示。点**隐藏**后，在任何浏览器里都不再显示（`PUT /api/v1/me/preferences`，带 `getting_started_hidden`）。
 - 严重告警可能通知不到人时，显示警告和原因。
 
 ### 监控 {#monitors-and-status-pages}

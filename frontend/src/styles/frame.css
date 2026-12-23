@@ -18,6 +18,7 @@
 .bar .bar-paused { flex: none; padding: 5px 10px; border-radius: 7px; background: var(--danger-soft); color: var(--danger); font-size: 12.5px; }
 .bar-search { flex: none; display: inline-flex; align-items: center; gap: 8px; height: 30px; padding: 0 10px; border: 0; border-radius: var(--radius-md); background: var(--surface); box-shadow: var(--line-inside); color: var(--muted); font-size: 13px; cursor: pointer; transition: color 140ms ease, background 140ms ease; }
 .bar-search:hover { background: var(--surface-hover); color: var(--ink); }
+.bar-zone { flex: none; padding: 0 4px; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; cursor: default; }
 .bar-search kbd { margin-left: 22px; font-size: 12px; color: var(--muted-2); }
 
 /* a number beside a name; in the bar it takes no room, so that nothing moves when one comes or goes */
@@ -88,7 +89,7 @@
 .page-actions > .primary { order: -1; }
 .page-tools { flex: 1; display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
 .page-tools .data-toolbar { flex: 1; flex-wrap: nowrap; justify-content: flex-end; gap: 6px; padding: 0; }
-.page-tools .search-input-wrap { flex: 0 1 240px; max-width: none; transition: flex-basis 260ms var(--ease-sheet); }
+.page-tools .search-input-wrap { flex: 0 1 270px; max-width: none; transition: flex-basis 260ms var(--ease-sheet); }
 .page-tools .search-input-wrap:focus-within { flex-basis: 340px; }
 .page-tools .search-input-wrap input { box-shadow: var(--line-inside); }
 @media (min-width: 761px) {
@@ -123,7 +124,6 @@
 .object-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* ---- a narrower window: the menu is a row under the bar, and one sheet has the whole width */
-@media (max-width: 1280px) { .pages { width: 172px; } }
 @media (max-width: 1080px) { .bar-search :is(span, kbd) { display: none; } }
 @media (max-width: 900px) {
   .bar { flex-wrap: wrap; height: auto; padding: 8px 10px; }

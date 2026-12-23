@@ -13,6 +13,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import { speak } from './refusals'
+import { sayTimes } from './zone'
 
 export type Language = 'en' | 'zh'
 type Vars = Record<string, string | number>
@@ -154,9 +155,10 @@ async function loadCatalogue(language?: Language): Promise<Catalogue> {
 // I18nProvider shows children in language once its catalogue is here; on a change of language the
 // page stays in the old one until the new catalogue has come. Without a language it takes the one
 // Beacon gives the browser (a public page). onChange keeps a new choice (PUT /api/v1/me/preferences)
-// and resolves when it is kept.
-export function I18nProvider({ language, onChange, fallback = null, children }: {
+// and resolves when it is kept. zone is the one of Beacon's settings, for the hover of every <time>.
+export function I18nProvider({ language, zone, onChange, fallback = null, children }: {
   language?: Language
+  zone?: string
   onChange?: (language: Language) => Promise<void>
   fallback?: ReactNode
   children: ReactNode
@@ -194,6 +196,7 @@ export function I18nProvider({ language, onChange, fallback = null, children }: 
   useEffect(() => {
     if (catalogue) document.documentElement.lang = catalogue.language === 'zh' ? 'zh-CN' : 'en'
   }, [catalogue])
+  useEffect(() => value ? sayTimes(document, value.format.dateTime, value.language === 'zh' ? 'zh-CN' : 'en-GB', zone) : undefined, [value, zone])
 
   if (!value) return <>{fallback}</>
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>

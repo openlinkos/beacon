@@ -4,6 +4,32 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## Unreleased
 
+#### New
+
+- Alerts of Beacon's own rules and monitors have titles in your language that stay right: "edge-1 expired 26 days ago".
+- A self-healing rule whose runs fail is red, says why, and is under **To handle** from two failures in a row.
+- A probe location whose machine has expired says so. **Change date** is beside it and on the alert.
+- A firing alert that nobody was told of says so.
+- Hovering a time shows its UTC offset. The top bar names your time zone when it differs from Beacon's.
+
+#### Changed
+
+- **Machines** lists each machine once: the tree beside the list has groups and favourites only.
+- Collections are added and managed in the vault's filters and have left the menu.
+- The overview opens on the busiest chart, and **Getting started** goes once Beacon is in use.
+- **Tokens** and **Agents** show the first machines and permissions, the rest on hover or when opened.
+
+#### Fixed
+
+- On PostgreSQL, machines show their last connectivity check again.
+- Access to all machines no longer claims to leave out core machines.
+- The vault says in plain words why a grant, a collection or a Send was refused.
+- MCP clients keep working when a later version adds fields to an answer.
+
+#### Before you upgrade
+
+- A script that matches an alert's `title` should use its labels or `annotations`.
+
 ## 0.3.0
 
 ### rc.64 (2026-12-23)

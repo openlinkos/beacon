@@ -1,5 +1,5 @@
 // Vault: the team's passwords, keys and service secrets (REST under /api/v1/vault). Items in
-// Bitwarden's layout with their attachments, collections with their members and agents' grants, Send
+// Bitwarden's layout with their attachments, collections among their filters, Send
 // (with its public page, outside the console), emergency access, the generator, import, export, domain
 // rules and the health reports.
 import { api } from '../../lib/api'
@@ -7,7 +7,6 @@ import { msg } from '../../lib/i18n'
 import { href } from '../../lib/router'
 import type { Area } from '../../lib/router'
 import type { Me } from '../../lib/session'
-import { CollectionsPage } from './collections'
 import { EmergencyAccessPage, EmergencyCount } from './emergency'
 import { ItemsPage } from './items'
 import { ReportsPage } from './reports'
@@ -22,7 +21,6 @@ export const vault: Area = {
   id: 'vault',
   nav: [
     { key: 'vault-items', label: msg('Items'), path: '/vault', icon: 'key-round', when: person },
-    { key: 'vault-collections', label: msg('Collections'), path: '/vault/collections', icon: 'layers', when: person },
     { key: 'vault-sends', label: msg('Send'), path: '/vault/sends', icon: 'send', when: person },
     { key: 'vault-emergency', label: msg('Emergency access'), path: '/vault/emergency-access', icon: 'life-buoy', when: person, badge: EmergencyCount },
     { key: 'vault-generator', label: msg('Generator'), path: '/vault/tools/generator', icon: 'wand', when: person },
@@ -38,8 +36,7 @@ export const vault: Area = {
     { path: '/send/:id', absolute: true, public: true, render: ({ params }) => <PublicSendPage id={params.id} /> },
     { path: '/vault', render: ({ query }) => <ItemsPage query={query} /> },
     { path: '/vault/items/:id', render: ({ params, query }) => <ItemsPage selected={params.id} query={query} /> },
-    { path: '/vault/collections', render: () => <CollectionsPage /> },
-    { path: '/vault/collections/:id', render: ({ params }) => <CollectionsPage selected={params.id} /> },
+    { path: '/vault/collections/:id', render: ({ params, query }) => <ItemsPage collection={params.id} query={query} /> },
     { path: '/vault/sends', render: () => <SendsPage /> },
     { path: '/vault/sends/:id', render: ({ params }) => <SendsPage selected={params.id} /> },
     { path: '/vault/emergency-access', render: () => <EmergencyAccessPage /> },
@@ -56,6 +53,7 @@ export const vault: Area = {
   ],
   redirects: [
     { from: '/credentials', to: '/vault' },
+    { from: '/vault/collections', to: '/vault' },
     { from: '/vault/tools', to: '/vault/tools/generator' },
     { from: '/vault/tools/settings', to: '/vault/settings' },
     { from: '/settings/vault', to: '/vault/settings' },

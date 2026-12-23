@@ -37,12 +37,12 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 
 	// the console's vault pages
 	"Owners only":     "仅所有者",
-	"Your permission": "你的权限",
+	"1 member":        "1 个成员",
+	"1 item":          "1 个条目",
+	"{count} members": "{count} 个成员",
 	"Add collection":  "添加集合",
 	"Collections":     "集合",
 
-	"Search collections":          "搜索集合",
-	"No collections":              "没有集合",
 	"Collection":                  "集合",
 	"This collection is not here": "找不到这个集合",
 	"This Send is not here":       "找不到这个 Send",
@@ -64,8 +64,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Also reveals and copies secrets and sees TOTP codes.":                            "还能查看和复制密钥、查看 TOTP 验证码。",
 	"Also adds, changes, trashes and restores items.":                                 "还能添加、修改、移入回收站和恢复条目。",
 	"Also changes the members, deletes items for good and gives agents access.":       "还能修改成员、永久删除条目、给 Agent 授权。",
-	"Open its items":                        "打开其中的条目",
-	"Leave empty to keep the current value": "留空则保留原值",
+	"Leave empty to keep the current value":                                           "留空则保留原值",
 
 	"Edit {name}":                            "编辑 {name}",
 	"New item":                               "新建条目",
@@ -629,7 +628,6 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"No items":                                   "没有条目",
 
 	// the lists, dialogs and cards of the vault
-	"1 item":                           "1 个条目",
 	"1 password checked":               "已检查 1 个密码",
 	"{count} passwords checked":        "已检查 {count} 个密码",
 	"Add domains":                      "添加域名",

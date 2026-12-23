@@ -56,6 +56,7 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"File tool":                                                                                   "文件工具",
 	"File transfers":                                                                              "文件传输",
 	"Files on {name}":                                                                             "{name} 上的文件",
+	"File manager":                                                                                "文件管理",
 	"Files":                                                                                       "文件",
 	"Filter by {what}":                                                                            "按{what}筛选",
 	"Filter by label":                                                                             "按标签筛选",
@@ -601,11 +602,14 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"More for this terminal":  "此终端的更多操作",
 	"One tab at a time":       "一次显示一个标签页",
 	"Hide the machine groups": "隐藏机器分组",
+	"Hide the machines":       "隐藏机器",
 	"Machine list":            "机器列表",
 	"New session":             "新建会话",
 	"Connect as {account}":    "以 {account} 连接",
 	"The session has ended. Press Enter in the terminal, or Reconnect, to open a new one.": "会话已结束。在终端里按 Enter，或点重新连接，打开一个新会话。",
 	"Show the machine groups": "显示机器分组",
+	"Show the machines":       "显示机器",
+	"New machine group":       "新建机器分组",
 
 	"Run again": "再次执行",
 

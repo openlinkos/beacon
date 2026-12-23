@@ -50,6 +50,8 @@ Only the person whose job it is can change what the rule does. Anyone else who c
 - A run that did not start is on the alert too and in the audit log (`healing_not_run`), with the reason. The alert chat is told, unless the alert names no machine or came from outside.
 - A rule added, renamed, changed, switched or removed is in the audit log by its name (`settings.update`).
 
+A rule whose last run failed says **Last run failed** in the list, and **Runs keep failing** from two in a row. It is then under **To handle** on the overview as well, until a run succeeds or the rule is switched off. Unfold it for the reason: for a callback, the HTTP status and what the receiver answered. Runs that were skipped, stopped or not meant for the rule do not count. For an HTTP callback that was not accepted, a successful **Send a test** clears it too.
+
 A rule that can no longer run says **Cannot run** in the list, and is under **To handle** on the overview. Unfold it for the reason.
 
 | Reason | What to do |

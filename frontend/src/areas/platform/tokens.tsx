@@ -3,7 +3,7 @@
 // dialog that then shows its secret once; machines' are made with beacon enroll and beacon token on the host.
 // Revoke where the API says the caller may (revocable); an owner turns a legacy token into an agent's
 // (POST /tokens/{name}/claim).
-import { machineAccessText, scopeText } from '../../lib/words'
+import { machineAccessText, scopesText, scopeText } from '../../lib/words'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -12,10 +12,10 @@ import { useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { DataTable, Dialog, EmptyState, Field, Menu, Mono, PageHeader, toast, useConfirm, Who } from '../../ui'
+import { DataTable, Dialog, EmptyState, Few, Field, Menu, Mono, PageHeader, Tag, toast, useConfirm, Who } from '../../ui'
 import type { Column } from '../../ui'
 import { NewToken } from './agents'
-import { NamedMark } from './parts'
+import { MachinesCell, NamedMark } from './parts'
 
 type Token = {
   name: string; kind: 'agent' | 'machine' | 'standalone'; agent?: string; owner?: string; subject?: string; scopes: string[]; legacy?: boolean
@@ -60,8 +60,7 @@ export function TokensPage({ selected }: { selected?: string }) {
 
   const whose = (tk: Token) => tk.agent ? `${tk.owner} / ${tk.agent}`
     : tk.subject ? t('Writes as {subject}', { subject: tk.subject }) : tk.created_by ? t('Made by {name}', { name: tk.created_by }) : ''
-  const mayDo = (tk: Token) => tk.kind === 'agent' ? <span className="muted-text">{t('What its agent may')}</span>
-    : <span className="tag-list">{tk.scopes.map(s => <span key={s} className="scope-pill" title={s}>{scopeText(t, s)}</span>)}</span>
+  const ofAgent = <span className="muted-text">{t('What its agent may')}</span>
   const menu = (tk: Token) => {
     const items = []
     if (tk.revocable) items.push({ label: t('Revoke'), icon: 'trash', danger: true, onSelect: () => revoke(tk) })
@@ -75,11 +74,13 @@ export function TokensPage({ selected }: { selected?: string }) {
       key: 'name', header: t('Token'), primary: true,
       render: tk => <NamedMark icon={marks[tk.kind] ?? 'key-round'} name={<span className="mono-text">{tk.name}</span>} sub={whose(tk)} />,
     },
-    { key: 'kind', header: t('Kind'), width: '110px', value: tk => kinds[tk.kind] ?? tk.kind },
+    { key: 'kind', header: t('Kind'), width: '110px', value: tk => kinds[tk.kind] ?? tk.kind, render: tk => <span className="nowrap">{kinds[tk.kind] ?? tk.kind}</span> },
     {
-      key: 'scopes', header: t('May do'), phone: false, value: tk => tk.scopes.join(' '), render: mayDo,
+      key: 'scopes', header: t('May do'), width: '30%', phone: false, value: tk => tk.kind === 'agent' ? '' : scopesText(t, tk.scopes).join(' ') + ' ' + tk.scopes.join(' '),
+      render: tk => tk.kind === 'agent' ? ofAgent
+        : <div className="cell-fill" title={scopesText(t, tk.scopes).join(t(', '))}><Few items={tk.scopes} max={2} text={s => scopeText(t, s)} render={s => <Tag key={s} name={scopeText(t, s)} />} /></div>,
     },
-    { key: 'machines', header: t('Machines'), phone: false, value: tk => tk.machine_access ? machineAccessText(t, tk.machine_access, tk.machines) : '' },
+    { key: 'machines', header: t('Machines'), width: '22%', phone: false, value: tk => tk.machine_access ? machineAccessText(t, tk.machine_access, tk.machines) : '', render: tk => <MachinesCell access={tk.machine_access} machines={tk.machines} /> },
     {
       key: 'expires', header: t('Expires'), width: '150px', value: tk => tk.expires,
       render: tk => tk.expired
@@ -123,11 +124,11 @@ export function TokensPage({ selected }: { selected?: string }) {
           <dl className="facts">
             {open.agent && <div><dt>{t('Agent')}</dt><dd><Link href={href('/agents/' + encodeURIComponent(open.agent))}><Who name={`${open.owner} / ${open.agent}`} /></Link></dd></div>}
             {open.subject && <div><dt>{t('Writes as')}</dt><dd><Mono>{open.subject}</Mono></dd></div>}
-            <div><dt>{t('May do')}</dt><dd>{mayDo(open)}</dd></div>
-            {open.machine_access && <div><dt>{t('Machines')}</dt><dd>{machineAccessText(t, open.machine_access, open.machines)}</dd></div>}
-            <div><dt>{t('Created')}</dt><dd>{format.dateTime(open.created)}{open.created_by ? ' · ' + open.created_by : ''}</dd></div>
-            {open.renewed && <div><dt>{t('Renewed')}</dt><dd>{format.dateTime(open.renewed)}</dd></div>}
-            <div><dt>{t('Expires')}</dt><dd>{open.expired ? <span className="pill-status danger">{t('Expired')}</span> : format.dateTime(open.expires)}</dd></div>
+            <div><dt>{t('May do')}</dt><dd>{open.kind === 'agent' ? ofAgent : <ul className="fact-list">{open.scopes.map(s => <li key={s} title={s}>{scopeText(t, s)}</li>)}</ul>}</dd></div>
+            {open.machine_access && <div><dt>{t('Machines')}</dt><dd>{open.machines?.length ? <span className="tag-list">{open.machines.map(m => <Tag key={m} name={m} />)}</span> : machineAccessText(t, open.machine_access)}</dd></div>}
+            <div><dt>{t('Created')}</dt><dd><time dateTime={open.created}>{format.dateTime(open.created)}</time>{open.created_by ? ' · ' + open.created_by : ''}</dd></div>
+            {open.renewed && <div><dt>{t('Renewed')}</dt><dd><time dateTime={open.renewed}>{format.dateTime(open.renewed)}</time></dd></div>}
+            <div><dt>{t('Expires')}</dt><dd>{open.expired ? <span className="pill-status danger">{t('Expired')}</span> : <time dateTime={open.expires}>{format.dateTime(open.expires)}</time>}</dd></div>
           </dl>
         </Dialog>
       )}

@@ -26,6 +26,7 @@ import type { TerminalEvent, TerminalHandle } from '../../ui'
 import { DialogHost } from '../../ui/Modal'
 import { ConnectWithClient } from './connect'
 import { ShareControls } from './share'
+import { tellingNotes } from './tree'
 import { enc, isTelnet } from './types'
 import type { FileEntry, Listing, Machine, MachineList } from './types'
 
@@ -90,6 +91,7 @@ function NewSession({ machines }: { machines: Machine[] }) {
     .filter(m => m.access.length > 0 && [m.name, m.note ?? '', m.address, ...Object.entries(m.labels).map(([k, v]) => k + '=' + v)].some(x => x.toLowerCase().includes(q)))
     .sort((a, b) => Number(!!b.favourite) - Number(!!a.favourite) || a.name.localeCompare(b.name))
     .slice(0, 50), [machines, q])
+  const noteOf = useMemo(() => tellingNotes(machines), [machines])
   useEffect(() => {
     if (!open) return
     const away = (e: Event) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
@@ -136,7 +138,7 @@ function NewSession({ machines }: { machines: Machine[] }) {
           <ul role="listbox" id="terminal-pick" aria-label={t('Machines')} ref={list}>
             {found.map((m, i) => (
               <li key={m.name} id={'pick-' + m.name} role="option" className="menu-item" aria-selected={i === at} onMouseMove={() => setAt(i)} onClick={() => connect(m)}>
-                <Icon name="server" size="xs" /><span>{m.name}</span><small>{m.note || m.address}</small>
+                <Icon name="server" size="xs" /><span>{m.name}</span><small>{noteOf(m) || m.address}</small>
               </li>
             ))}
             {found.length === 0 && <li role="none" className="tree-none">{t('No machines match')}</li>}
@@ -277,7 +279,7 @@ export function TerminalWorkspace() {
 
   // The tabs and the terminal fill the screen and leave it; Escape leaves it too, as the browser has it.
   function toggleFull() {
-    const area = terminalScreen().closest('.machines-side')
+    const area = terminalScreen().closest('.machines-page')
     if (document.fullscreenElement) void document.exitFullscreen()
     else if (area?.requestFullscreen) void area.requestFullscreen().catch(() => toast(t('The browser did not let the terminal fill the screen.'), 'info'))
     else toast(t('The browser did not let the terminal fill the screen.'), 'info')
@@ -295,7 +297,7 @@ export function TerminalWorkspace() {
     if (!showing) return
     const keys = (e: KeyboardEvent) => {
       const all = tabsRef.current
-      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || all.length === 0 || !terminalScreen().closest('.machines-side')?.contains(e.target as Node)) return
+      if (!e.altKey || !e.shiftKey || e.ctrlKey || e.metaKey || all.length === 0 || !terminalScreen().closest('.machines-page')?.contains(e.target as Node)) return
       const at = all.findIndex(x => x.id === activeRef.current)
       const to = e.code === 'ArrowRight' ? (at + 1) % all.length
         : e.code === 'ArrowLeft' ? (at - 1 + all.length) % all.length

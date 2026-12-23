@@ -17,6 +17,7 @@ export type Me = {
   machines?: string[]
   machine_summary: string
   language: 'en' | 'zh'
+  timezone?: string // a person's: Beacon's own, which its messages and status pages use
   features: {
     ssh: boolean
     ssh_paused: boolean

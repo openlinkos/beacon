@@ -32,6 +32,7 @@
 .data-grid tr td.row-does[data-align] .button.btn-sm:not(.primary) { opacity: 1; }
 .row-does .data-cell { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; }
 /* The machine's page has its last session: the list leaves it out where it is narrow */
+.data-grid .col-last-session { white-space: nowrap; }
 @media (max-width: 1400px) { .data-grid .col-last-session { display: none; } }
 
 /* A command, a path: it takes the room the other columns leave, on one line; the whole of it is under its row */
@@ -179,9 +180,6 @@ button.job-result { cursor: pointer; }
 .rule-query > label[data-on] > .icon { color: var(--accent); }
 .rule-query > p { margin: 0; color: var(--muted); font-size: 13px; }
 @container sheet (max-width: 640px) { .rule-query > label { flex: 1 1 140px; } }
-.few { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
-.few > .who { flex: 0 1 auto; margin-right: 6px; }
-.few-more { flex: none; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 .rule-pick { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; }
 .rule-pick > .icon { flex: none; width: 13px; height: 13px; color: var(--muted); }
 .rule-accounts { display: inline-flex; align-items: center; gap: 5px; }
@@ -244,21 +242,23 @@ button.job-result { cursor: pointer; }
 .command-unfold > .icon { transition: transform 200ms var(--ease); }
 .command-unfold[aria-expanded='true'] > .icon { transform: rotate(90deg); }
 
-/* ---- the machines and the terminals open on them: the tree, and beside it the list or a terminal under their tabs */
+/* ---- the machines and the terminals open on them: their tabs, and under them the tree beside the list or a terminal */
 .desk main:has(> .machines-page) { overflow: hidden; }
-.machines-page { position: relative; display: flex; height: calc(100% + var(--in)); margin: 0 calc(var(--in) * -1) calc(var(--in) * -1); }
-.machines-page > .side-list { display: flex; flex-direction: column; width: 240px; padding: 0 12px 12px; overflow: hidden; border-right: 1px solid var(--border); }
-.machines-page > .side-list[hidden], .machines-side > [hidden] { display: none; }
+.machines-page { display: flex; flex-direction: column; height: calc(100% + var(--in)); margin: 0 calc(var(--in) * -1) calc(var(--in) * -1); }
+.machines-page:fullscreen { height: 100%; margin: 0; background: var(--canvas); }
+.machines-page:fullscreen :is(.tree-pane, .machines-fold) { display: none; }
+.machines-body { position: relative; flex: 1; display: flex; min-height: 0; }
+.machines-body > .side-list { display: flex; flex-direction: column; width: 240px; padding: 0 12px 12px; overflow: hidden; border-right: 1px solid var(--border); }
+.machines-body:not([data-beside]) > .side-list { width: 208px; }
+.machines-body > .side-list[hidden], .machines-side > [hidden] { display: none; }
 .machines-page .tree { flex: 1; min-height: 0; }
 .machines-page .tree-search { flex: none; margin: 13px 0 2px 34px; }
 .machines-page .tree-list { min-height: 0; overflow-y: auto; }
-.tree-actions { flex: none; display: flex; align-items: center; gap: 6px; padding-top: 8px; }
-.tree-actions .button { background: none; color: var(--muted); }
-.tree-actions > .menu { margin-left: auto; }
+.tree-head { flex: none; display: flex; align-items: center; gap: 2px; height: 56px; padding-left: 38px; }
+.tree-head > h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: 13px; font-weight: 400; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .machines-page .tree-row .tree-action.on .icon { color: var(--wait); }
 .machines-fold { position: absolute; z-index: 10; top: 14px; left: 12px; }
 .machines-side { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-.machines-side:fullscreen { background: var(--canvas); }
 .machines-list { --in: 20px; container: sheet / inline-size; flex: 1; min-height: 0; padding: 0 var(--in); overflow: auto; }
 @media (min-width: 761px) {
   .machines-list > .page-stack { height: 100%; }
@@ -269,9 +269,12 @@ button.job-result { cursor: pointer; }
 .machines-list .data-grid tr td[data-align='end'] .button.btn-sm:not(.primary) { opacity: 1; }
 .machines-list .data-grid tr:not(:hover, :focus-within, [data-active='true']) td[data-align='end'] .button.btn-sm { background: none; box-shadow: none; color: var(--accent); }
 .machines-screen { flex: 1; min-height: 0; }
-.machines-page[data-tree='folded'] .terminal-tabs { padding-left: 46px; }
-.machines-page[data-tree='folded'] .machines-side:not(:has(> .terminal-tabs)) .page-heading-copy { margin-left: 44px; }
-.machines-page .machines-side:fullscreen .terminal-tabs { padding-left: 10px; }
+.machines-body[data-tree='folded'] .page-heading-copy { margin-left: 28px; }
+.machines-body[data-tree='folded'] .terminal-toolbar { padding-left: 46px; }
+.machines-page:fullscreen .terminal-toolbar { padding-left: 10px; }
+/* folded, the button that brings the machines back stands on the terminal's own bar */
+.machines-body[data-beside][data-tree='folded'] > .machines-fold { top: 7px; color: color-mix(in oklab, var(--screen-ink) 70%, var(--screen)); }
+.machines-body[data-beside][data-tree='folded'] > .machines-fold:hover { background: color-mix(in oklab, var(--screen-ink) 16%, var(--screen)); color: var(--screen-ink); }
 
 /* ---- sharing a live session: who is in it, and its shares */
 .share-who { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; min-width: 0; }
@@ -378,8 +381,8 @@ button.job-result { cursor: pointer; }
 .mono-block.sql-reply { max-height: 60vh; white-space: pre; }
 
 @media (max-width: 900px) {
-  .machines-page > .side-list { width: 100%; max-height: none; border: 0; }
-  .machines-page[data-tree='open'] > .machines-side { display: none; }
+  .machines-body > .side-list, .machines-body:not([data-beside]) > .side-list { width: 100%; max-height: none; border: 0; }
+  .machines-body[data-tree='open'] > .machines-side { display: none; }
   .machines-list { --in: 14px; }
   .field-pair, .connect-choices { grid-template-columns: minmax(0, 1fr); }
   .filter-input { width: 110px; }

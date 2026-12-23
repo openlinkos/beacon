@@ -19,6 +19,7 @@ import { CommandRecordsPage, TransfersPage } from './records'
 import { SavedJobsPage } from './saved-jobs'
 import { SessionsPage } from './sessions'
 import { openTerminal, useTerminals } from '../../lib/stage'
+import { tellingNotes } from './tree'
 import { enc } from './types'
 import type { Cluster, Database, MachineList, Session } from './types'
 
@@ -100,14 +101,18 @@ export const access: Area = {
   palette: [{
     id: 'machines',
     scope: read,
-    search: async (q, { t, signal }) => (await api.get<MachineList>('/machines', { signal })).machines
-      .filter(m => matches(q, m.name, m.note, m.labels))
-      .slice(0, 20)
-      // the machine's page first, which Enter opens; connecting is a choice of its own
-      .flatMap(m => [
-        { id: m.name, label: m.name, sub: m.note || m.address, group: t('Machines'), icon: 'server', href: href('/machines/' + enc(m.name)) },
-        ...(m.access.length ? [{ id: m.name + ':connect', label: t('Connect to {name}', { name: m.name }), sub: m.note || m.address, group: t('Machines'), icon: 'terminal', run: () => openTerminal(m.name) }] : []),
-      ]),
+    search: async (q, { t, signal }) => {
+      const { machines } = await api.get<MachineList>('/machines', { signal })
+      const noteOf = tellingNotes(machines)
+      return machines
+        .filter(m => matches(q, m.name, m.note, m.labels))
+        .slice(0, 20)
+        // the machine's page first, which Enter opens; connecting is a choice of its own
+        .flatMap(m => [
+          { id: m.name, label: m.name, sub: noteOf(m) || m.address, group: t('Machines'), icon: 'server', href: href('/machines/' + enc(m.name)) },
+          ...(m.access.length ? [{ id: m.name + ':connect', label: t('Connect to {name}', { name: m.name }), sub: noteOf(m) || m.address, group: t('Machines'), icon: 'terminal', run: () => openTerminal(m.name) }] : []),
+        ])
+    },
   }, {
     id: 'clusters',
     scope: kube,
