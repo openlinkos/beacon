@@ -36,9 +36,10 @@
 .tabs .glide-mark { border-radius: 0; background: linear-gradient(var(--ink), var(--ink)) 50% 100% / calc(100% - 20px) 2px no-repeat; }
 .tab-body { display: flex; flex-direction: column; gap: 16px; animation: rise 260ms var(--ease) both; }
 
-/* ---- the numbers over a list: one strip, whose parts narrow it. --c is the dot's colour */
-.counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 1px; border-radius: var(--radius-lg); background: var(--border); box-shadow: var(--line); overflow: clip; }
-.count { --c: var(--muted-2); position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0; padding: 12px 16px 13px; border: 0; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; transition: background 140ms ease; }
+/* ---- the numbers over a list: one strip, whose parts narrow it, as wide as each other but where a word needs more.
+   --c is the dot's colour */
+.counts { display: flex; flex-wrap: wrap; gap: 1px; border-radius: var(--radius-lg); background: var(--border); box-shadow: var(--line); overflow: clip; }
+.count { --c: var(--muted-2); position: relative; flex: 1 1 100px; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: max-content; padding: 12px 16px 13px; border: 0; background: var(--surface); color: var(--ink); text-align: left; cursor: pointer; transition: background 140ms ease; }
 .count[data-tone='success'] { --c: var(--alive); }
 .count[data-tone='danger'] { --c: var(--ember); }
 .count[data-tone='warning'] { --c: var(--wait); }
@@ -53,9 +54,9 @@
 .count[data-tone='danger']:not([data-zero]) .count-text > strong { color: var(--danger); }
 .count-text > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
 @media (max-width: 640px) {
-  .counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .counts > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .count { padding: 10px 12px; }
+  .count { min-width: 0; padding: 10px 12px; }
 }
 
 /* a number whose digits roll to the next */

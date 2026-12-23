@@ -86,6 +86,9 @@ export function Filters({ count, children }: { count: number; children: ReactNod
   )
 }
 
+// lines is on how many lines a text stands.
+const lines = (el: HTMLElement | null) => (el ? Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)) : 0)
+
 // usePhone is whether the rows are cards.
 const phone = matchMedia('(max-width: 760px)')
 const usePhone = () => useSyncExternalStore(l => { phone.addEventListener('change', l); return () => phone.removeEventListener('change', l) }, () => phone.matches)
@@ -182,23 +185,41 @@ export function DataTable<T>(props: DataTableProps<T>) {
   }
 
   // Where the table is narrow, only the columns that fit are shown: the name, what can be done, a state, then
-  // the others in their order.
+  // the others in their order. It is narrow under 760 pixels, and where all columns together need more than there is
+  // or leave the name so little that it wraps word by word.
   const scroll = useRef<HTMLDivElement>(null)
-  const needs = useRef(new Map<string, number>())
+  // what was measured of these columns: about how wide the cells of each are, the exact width of those that turned out
+  // to be too many, and the room it takes to show all of them
+  const sizes = useRef({ of: '', needs: new Map<string, number>(), exact: new Map<string, number>(), all: 0 })
   const [out, setOut] = useState<string | null>(null) // the columns left out; null where there is room for all
   const fit = () => {
     const box = scroll.current
     const table = box?.querySelector('table')
     if (!box || !table || getComputedStyle(table).display !== 'table') return setOut(null)
+    const of = language + ' ' + columns.map(c => c.key).join(' ')
+    if (sizes.current.of !== of) sizes.current = { of, needs: new Map(), exact: new Map(), all: 0 }
+    const { needs, exact } = sizes.current
     const room = box.clientWidth
-    if (room >= 760) return setOut(null)
-    for (const th of table.querySelectorAll<HTMLElement>('th[data-key]')) {
+    const heads = table.querySelectorAll<HTMLElement>('th[data-key]')
+    const names = [...table.querySelectorAll<HTMLElement>('tbody tr:nth-child(-n + 20) > td[data-primary]')]
+    const nameWidth = names[0]?.offsetWidth ?? 0
+    if (room >= 760) {
+      if (out === null) {
+        if (table.offsetWidth > room + 1) sizes.current.all = table.offsetWidth
+        else if (nameWidth < 150 && names.some(td => lines(td.querySelector('strong')) > 2)) sizes.current.all = room + 150 - nameWidth
+      }
+      if (room >= sizes.current.all) return setOut(null)
+    }
+    if (out !== null && names.length > 0 && (table.offsetWidth > room + 1 || nameWidth < 120)) {
+      for (const th of heads) exact.set(th.dataset.key!, Math.max(th.offsetWidth, exact.get(th.dataset.key!) ?? 0))
+    }
+    for (const th of heads) {
       const at = [...th.parentElement!.children].indexOf(th) + 1
       const cells = [...table.querySelectorAll<HTMLElement>(`tbody tr:nth-child(-n + 20) > td:nth-child(${at}) > .data-cell`)]
       const width = Math.max(48, ...cells.map(c => c.scrollWidth || c.getBoundingClientRect().width))
-      needs.current.set(th.dataset.key!, Math.max(width, needs.current.get(th.dataset.key!) ?? 0))
+      needs.set(th.dataset.key!, Math.max(width, needs.get(th.dataset.key!) ?? 0))
     }
-    const need = (c: Column<T>) => Math.min(needs.current.get(c.key) ?? 110, 170) + 20
+    const need = (c: Column<T>) => exact.get(c.key) ?? Math.min(needs.get(c.key) ?? 110, 170) + 20
     const rank = (c: Column<T>) => (c === primary ? 0 : c.align === 'end' && !c.header ? 1 : c.keep ? 2 : /^(state|status)$/.test(c.key) ? 3 : 4)
     let left = room - (selectable ? 32 : 0) - (expand ? 32 : 0)
     const gone: string[] = []

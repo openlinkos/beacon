@@ -54,6 +54,10 @@
 .mon-row-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .mon-row-title strong, .mon-row-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mon-row-text small { font-size: 12px; }
+
+/* ---- self-healing rules: before a column is left out, the cells take two lines and what a rule does is cut short */
+.data-grid:not([data-narrow]) .healing-cell :is(.tag-list, .job-last) { flex-wrap: wrap; row-gap: 3px; }
+@media (min-width: 761px) { .healing-cell .mon-row-name { width: 0; min-width: max(100%, 180px); } }
 .notice-why { display: block; margin-top: 4px; font-size: 12px; }
 .mon-dot { flex: none; width: 7px; height: 7px; border-radius: 50%; background: oklch(var(--tint) / 0.3); }
 .mon-dot[data-tone='danger'] { background: var(--ember); }
@@ -65,7 +69,8 @@ button.mon-fold { cursor: pointer; }
 button.mon-fold:hover { background: var(--surface-hover); color: var(--ink); }
 .mon-fold .icon { transition: transform 200ms var(--ease); }
 .mon-fold[aria-expanded='true'] .icon { transform: rotate(90deg); }
-.mon-uptime[data-status='down'], .mon-uptime[data-status='degraded'] { color: var(--danger); }
+.mon-uptime[data-tone='danger'] { color: var(--danger); }
+.mon-uptime[data-tone='warning'] { color: var(--warning); }
 @media (max-width: 760px) {
   .data-grid tbody td.mon-name { min-width: 0; max-width: none; }
   .data-grid tbody td.mon-beats { flex: 1 1 100%; margin-top: 6px; }
@@ -83,16 +88,18 @@ button.mon-fold:hover { background: var(--surface-hover); color: var(--ink); }
 .mon-strip .heartbeat { height: 32px; margin: 10px 0 6px; }
 .mon-strip .beat { max-width: none; }
 .mon-strip > .mon-strip-ends { min-height: 18px; font-size: 12px; line-height: 18px; color: var(--muted); font-variant-numeric: tabular-nums; }
-/* (each figure draws the line on its right and under it, so that a row that is not full has no empty cells) */
-.mon-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); overflow: clip; }
-.mon-figures > .stat-card { align-content: start; margin: 0 -1px -1px 0; padding: 12px 18px 14px; border: solid var(--border); border-width: 0 1px 1px 0; }
+/* (each figure draws the line on its right and under it, so that a row that is not full has no empty cells; the
+   names, the figures and what they cover share their lines, whichever of them wraps) */
+.mon-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(108px, 1fr)); border-top: 1px solid var(--border); border-radius: 0 0 var(--radius-lg) var(--radius-lg); overflow: clip; }
+.mon-figures > .stat-card { grid-row: span 3; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); margin: 0 -1px -1px 0; padding: 12px 18px 14px; border: solid var(--border); border-width: 0 1px 1px 0; }
+.mon-figures .stat-foot { grid-area: 3 / 1; }
+@container sheet (max-width: 860px) { .mon-strip, .mon-figures > .stat-card { padding-inline: 12px; } }
 @container sheet (max-width: 760px) {
   .mon-strips { grid-template-columns: minmax(0, 1fr); }
-  .mon-strip { padding-inline: 14px; }
   .mon-strip + .mon-strip { border: solid var(--border); border-width: 1px 0 0; }
   .mon-figures { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
-  .mon-figures > .stat-card { padding: 10px 14px 12px; }
-  .mon-figures > .stat-card > .stat-foot { grid-area: 3 / 1 / auto / 3; }
+  .mon-figures > .stat-card { padding-block: 10px 12px; }
+  .mon-strip, .mon-figures > .stat-card { padding-inline: 9px; }
 }
 
 /* ---- the response times: the locations' names over the lines, and at the cursor what each was */

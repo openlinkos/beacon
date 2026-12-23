@@ -184,14 +184,14 @@ button.job-result { cursor: pointer; }
 @container sheet (max-width: 640px) { .rule-query > label { flex: 1 1 140px; } }
 .rule-pick { display: inline-flex; align-items: center; gap: 5px; min-height: 22px; }
 .rule-pick > .icon { flex: none; width: 13px; height: 13px; color: var(--muted); }
-.rule-accounts { display: inline-flex; align-items: center; gap: 5px; }
-.rule-accounts > .icon { width: 13px; height: 13px; color: var(--muted-2); }
-.rule-state { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.rule-state { display: inline-flex; align-items: center; gap: 0 8px; white-space: nowrap; }
+.data-grid:not([data-narrow]) :is(.rule-state, .rule-accounts .few) { flex-wrap: wrap; }
 .rule-state > small { font-size: 12.5px; color: var(--muted); }
 .rule-all { display: flex; flex-wrap: wrap; gap: 6px 10px; }
 .rule-all + .row-editor-row, .check-line ~ .row-editor-row { align-items: center; }
 .rule-subject { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.rule-name { display: grid; gap: 2px; min-width: 0; }
+.rule-name { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; min-width: 0; }
+.data-grid[data-narrow] .rule-name > strong { overflow: hidden; text-overflow: ellipsis; }
 .rule-notes { display: grid; gap: 2px; color: var(--muted); font-size: 12.5px; font-weight: 400; white-space: normal; }
 .rule-notes small { font-size: inherit; }
 

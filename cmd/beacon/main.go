@@ -91,7 +91,9 @@ func usage(w io.Writer) {
   beacon setup                                print the one-time link that makes the first account, an owner
   beacon user list | user invite -role oncall [-note TEXT]
                                               people, and a one-time link that invites someone
-  beacon user disable NAME | user enable NAME | user role NAME ROLE | user reset NAME
+  beacon user disable NAME | user enable NAME | user role NAME ROLE
+  beacon user reset NAME                      a link for a new password; it also removes their SSH keys,
+                                              passkeys and security keys
   beacon user two-factor-reset NAME           for someone who lost their authenticator and recovery codes
   beacon agent add NAME -owner USER [-preset oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
                                               an agent of USER and its token, with the commands that use it
