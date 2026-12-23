@@ -260,7 +260,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
             </label>
           )}
           {filters && filtersAre === 'behind' && (
-            <Filters count={filterRow ?? [...params].filter(([k, v]) => !['q', 'sort', 'page', 'view'].includes(k) && v !== activeKey).length}>{filters}</Filters>
+            <Filters count={filterRow ?? [...params].filter(([k, v]) => !['q', 'sort', 'page', 'view', 'group'].includes(k) && v !== activeKey).length}>{filters}</Filters>
           )}
           {filters && filtersAre === 'beside' && <div className="data-filters">{filters}</div>}
           {actions && <div className="data-actions">{actions}</div>}

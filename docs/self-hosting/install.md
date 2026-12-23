@@ -40,7 +40,7 @@ The script asks for the two host names and the e-mail address. To run it unatten
 It copies `.env.example` to `.env`, starts Beacon, VictoriaMetrics, vmalert and Caddy, imports the starter catalogue and monitors, and waits until all four containers are healthy. It usually takes one to two minutes. At the end it prints this, then the next steps:
 
 ```
-Validating with the images of v0.3.0-rc.64 …
+Validating with the images of v0.3.0-rc.65 …
 Waiting for Beacon …
 Waiting for all containers to be healthy …
 
@@ -113,14 +113,14 @@ Beacon connects once and pins the machine's host key; from then on it refuses an
 ```
 added edge-1 at edge-1.example.net:22 as beacon; its host key is SHA256:…
 On the machine, as root, if not done yet (Beacon's certificates are trusted for beacon alone):
-  echo 'ssh-ed25519 AAAA… beacon-ca' > /etc/ssh/beacon_ca.pub
-  printf 'Match User beacon\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\nMatch all\n' > /etc/ssh/sshd_config.d/beacon.conf
-  id beacon >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' beacon
-  sshd -t && systemctl reload ssh
-(see docs/guide/machines.md for sudo and for PerSourcePenaltyExemptList)
+  (
+  set -e
+  ...
+  )
+(see docs/reference/ssh.md for PerSourcePenaltyExemptList)
 ```
 
-**On the machine, as root**, run the first three lines printed by `machine add`. They configure the certificate authority (CA) that signs each short-lived connection and create the account those certificates name. Check that `sshd_config` includes `/etc/ssh/sshd_config.d/*.conf`, then run `sshd -t`. Once it passes, reload `ssh` on Debian or Ubuntu, or `sshd` on distributions such as RHEL.
+**On the machine, as root**, run the lines printed by `machine add`. They configure the certificate authority (CA) that signs each short-lived connection, create the account those certificates name, check the configuration with `sshd -t` and reload sshd. Check that `sshd_config` includes `/etc/ssh/sshd_config.d/*.conf`.
 
 If `machine add` fails with `the machine cannot be reached`, the centre cannot open a connection to the machine's SSH port. Allow it in the machine's firewall. For a machine behind NAT, add it the other way round, as [Machines behind NAT](../guide/machines.md#machines-behind-nat) describes.
 

@@ -7,6 +7,7 @@ import type { FormEvent, ReactNode } from 'react'
 import { api, ApiError, errorText, say, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useForm } from '../../lib/panels'
+import { useLocation } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Changed, DurationInput, Field, SkeletonRows, toast, useDraft } from '../../ui'
 import type { Labels } from '../../ui'
@@ -41,6 +42,7 @@ export type GroupDef = {
   title: string
   fields: FieldDef[]
   configured?: string // the flag that says the service it is about is set up
+  more?: ReactNode // after its fields: where a setting that belongs beside them is
 }
 
 // ListInput is a list, one a line, as typed until the field is left.
@@ -121,6 +123,14 @@ function Groups({ id, groups, data, reload, check, children }: { id: string; gro
   const root = useRef<HTMLFormElement>(null)
   // the first field the API complains of may be out of sight
   useEffect(() => { if (Object.keys(errors.byKey).length) root.current?.querySelector('[data-invalid]')?.scrollIntoView({ block: 'center' }) }, [errors])
+  // an address names the setting it is about, as the search's do
+  const { hash } = new URL(useLocation())
+  useEffect(() => {
+    const at = hash && document.getElementById(decodeURIComponent(hash.slice(1)))
+    if (!at || !root.current?.contains(at)) return
+    const timer = setTimeout(() => { at.scrollIntoView({ block: 'center' }); at.focus({ preventScroll: true }) }, 50) // the page's own scroll comes first
+    return () => clearTimeout(timer)
+  }, [hash])
   const value = (path: string) => (path in values ? values[path] : get(data.settings, path))
   useForm(changed)
   const isSet = (f: FieldDef) => f.kind === 'secret' && (data.configured_secrets?.[f.configured ?? ''] ?? false)
@@ -168,7 +178,7 @@ function Groups({ id, groups, data, reload, check, children }: { id: string; gro
             if (f.kind === 'bool') {
               return (
                 <label key={fid} className="choice">
-                  <input type="checkbox" checked={Boolean(value(f.path))} onChange={e => set(e.target.checked)} disabled={!canSave} />
+                  <input id={fid} type="checkbox" checked={Boolean(value(f.path))} onChange={e => set(e.target.checked)} disabled={!canSave} />
                   <span className="choice-text"><span>{f.label}</span>{f.help && <small className="field-help">{f.help}</small>}</span>
                 </label>
               )
@@ -195,6 +205,7 @@ function Groups({ id, groups, data, reload, check, children }: { id: string; gro
               </Field>
             )
           })}
+          {g.more}
         </SettingsGroup>
       ))}
       {children}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 
@@ -18,7 +19,7 @@ func (s *Server) presetOptions(role, selected string) []option {
 	var out []option
 	for _, p := range store.Presets {
 		if role == "" || store.PresetWithin(p, role) {
-			out = append(out, option{Value: p, Label: s.presetName(p), Help: strings.Join(activeAgentScopes(store.PresetScopes(p)), ", "), Selected: p == selected})
+			out = append(out, option{Value: p, Label: s.presetName(p), Help: strings.Join(s.scopeWords(activeAgentScopes(store.PresetScopes(p))), " · "), Selected: p == selected})
 		}
 	}
 	return out
@@ -29,6 +30,25 @@ const reservedAgentScope = "incidents:write"
 
 func activeAgentScopes(scopes []string) []string {
 	return slices.DeleteFunc(slices.Clone(scopes), func(scope string) bool { return scope == reservedAgentScope })
+}
+
+// scopeWords says what scopes let an agent do, in the words of its page in the console
+// (frontend/src/lib/words.ts, which TestScopeWords holds them to).
+func (s *Server) scopeWords(scopes []string) []string {
+	words := map[string]string{
+		"status:read":       s.t("See alerts, monitors and history"),
+		"sessions:read":     s.t("Watch sessions"),
+		"alerts:write":      s.t("Acknowledge, note and silence alerts"),
+		"machines:ssh":      s.t("Connect to machines"),
+		"kubernetes:access": s.t("Use Kubernetes clusters"),
+		"maintenance:write": s.t("Schedule maintenance"),
+		"machines:write":    s.t("Change machines"),
+	}
+	out := make([]string, len(scopes))
+	for i, scope := range scopes {
+		out[i] = cmp.Or(words[scope], scope)
+	}
+	return out
 }
 
 // presetName is how the console names an agent's preset: a set of permissions, never a role's name, so

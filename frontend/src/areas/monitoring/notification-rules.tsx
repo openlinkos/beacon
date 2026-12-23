@@ -1,5 +1,6 @@
-// Notification rules: whom alerts go to, and when. The recipients (feishu.on_call) are the list, each added and
-// changed in a dialog and saved at once; under it is what sends a critical alert, and what follows while nobody has
+// Notification rules: whom alerts go to, and when. First who is told now: the channels alerts go out by, each with
+// the monitors or the recipients it is for. The recipients (feishu.on_call) are the list, each added and changed in a
+// dialog and saved at once; under it is what sends a critical alert, and what follows while nobody has
 // acknowledged it. Both are the settings' alerting section (GET and PATCH /settings/alerting, with if_version). The
 // channels it names are with the other channels (rule-channels.ts).
 import { useState } from 'react'
@@ -7,11 +8,16 @@ import { Icon } from '../../icons'
 import { api, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
+import { href, Link } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { Changed, DataTable, Dialog, EmptyState, Field, Mono, PageHeader, toast, useDraft, Who } from '../../ui'
 import { SettingsForm } from '../platform/settings-form'
 import type { GroupDef, Section } from '../platform/settings-form'
-import { settingsProblem } from './rule-channels'
+import { limitsText } from './channel-limits'
+import { heard } from './channel-use'
+import type { ChannelList } from './notifications'
+import { ruleChannelsOf, settingsProblem } from './rule-channels'
+import { ChannelMark, providerWords } from './shared'
 
 type T = (text: string, vars?: Record<string, string | number>) => string
 
@@ -56,6 +62,38 @@ function recipients(data: Section): Recipient[] {
   return (data.settings.feishu as { on_call?: Recipient[] | null } | undefined)?.on_call ?? []
 }
 
+// ToldNow names the channels that alerts go out by as things stand, each with whom or what it is for.
+function ToldNow({ data, people }: { data: Section; people: Recipient[] }) {
+  const { t } = useI18n()
+  const list = useResource<ChannelList>('/notification-channels')
+  if (!list.data) return null
+  const told = [...ruleChannelsOf(data, t), ...list.data.channels].filter(heard)
+  return (
+    <div className="settings-page">
+      <section className="settings-group">
+        <header><h2>{t('Notified now')}</h2></header>
+        <div className="settings-group-body">
+          {told.length === 0 && <p className="told-none"><span className="pill-status warning">{t('Nobody')}</span></p>}
+          {told.length > 0 && (
+            <ul className="told">
+              {told.map(c => (
+                <li key={(c.rule ? 'rule ' : '') + c.id}>
+                  <ChannelMark type={c.type} />
+                  <Link href={href('/notifications/' + encodeURIComponent(c.id))}>{c.name}</Link>
+                  <small className="muted-text">
+                    {(c.rule ? [people.map(p => p.name).join(t(', '))]
+                      : [t(providerWords[c.type] ?? c.type) !== c.name && t(providerWords[c.type] ?? c.type), c.monitors > 0 && t('{count} monitors', { count: c.monitors }), c.default && t('Default'), limitsText(t, c)]).filter(Boolean).join(' · ')}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </section>
+    </div>
+  )
+}
+
 export function NotificationRulesPage() {
   const { t } = useI18n()
   const canSave = useCan('accounts:write')
@@ -86,6 +124,7 @@ export function NotificationRulesPage() {
   return (
     <div className="page-stack">
       <PageHeader title={t('Notification rules')} actions={add} />
+      {data && people && <ToldNow data={data} people={people} />}
       {(!section.error || data) && (
         <DataTable
           label={t('Recipients')}

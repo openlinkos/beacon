@@ -479,14 +479,7 @@ func (g *Gate) machineSetup(m store.Machine) string {
 	if m.Telnet() {
 		return ""
 	}
-	var sb strings.Builder
-	fmt.Fprintf(&sb, "echo '%s' > /etc/ssh/beacon_ca.pub\n", g.CAPublicKey())
-	sb.WriteString(TrustAccounts(m.AccountNames(), ">"))
-	for _, a := range m.AccountNames() {
-		fmt.Fprintf(&sb, "id %s >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' %s\n", a, a)
-	}
-	sb.WriteString("sshd -t && systemctl reload ssh\n")
-	return sb.String()
+	return asRoot(g.trustLines(m))
 }
 
 // MachineUpdate changes only the restorable metadata. A nil field keeps the current value.

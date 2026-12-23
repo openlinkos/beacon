@@ -77,7 +77,6 @@ func (s *Store) UserGroups() []UserGroup {
 }
 
 func userGroups(tx kv.ROTx) []UserGroup {
-	// Collect the names first: PostgreSQL cannot read inside a range it is still walking.
 	var names []string
 	tx.Range(bucketUserGroups, kv.Range{}, func(k, _ []byte) bool {
 		names = append(names, string(k))
@@ -184,9 +183,23 @@ func (s *Store) CreateUserGroup(g UserGroup, by string, record func(UserGroup) [
 	}
 	now := s.now().UTC()
 	g.Created, g.CreatedBy, g.Updated, g.UpdatedBy, g.Version = now, by, now, by, 1
-	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+	if _, taken := s.UserGroup(g.Name); taken { // before anything is taken out under the name: it is another's
+		return UserGroup{}, ErrExists
+	}
+	f, err := s.forgetNames(true, Name{NameGroup, g.Name})
+	if err != nil {
+		return UserGroup{}, err
+	}
+	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		if tx.Get(bucketUserGroups, []byte(g.Name)) != nil {
 			return ErrExists
+		}
+		left, err := f.in(tx, raw) // where a group before it had the name
+		if err != nil {
+			return err
+		}
+		if err := s.appendRecords(raw, leftBehind(g.Name, left)); err != nil {
+			return err
 		}
 		if err := cleanGroup(tx, &g); err != nil {
 			return err
@@ -199,6 +212,7 @@ func (s *Store) CreateUserGroup(g UserGroup, by string, record func(UserGroup) [
 		}
 		return nil
 	})
+	f.done(err == nil)
 	if err != nil {
 		return UserGroup{}, err
 	}
@@ -245,24 +259,38 @@ func (s *Store) UpdateUserGroup(name, by string, change func(*UserGroup) error, 
 // DeleteUserGroup deletes the group called name, writing what record gives in the same transaction:
 // ErrNotFound when there is none.
 func (s *Store) DeleteUserGroup(name string, record func(UserGroup) []AuditEntry) (UserGroup, error) {
+	if _, ok := s.UserGroup(name); !ok {
+		return UserGroup{}, ErrNotFound
+	}
+	f, err := s.forgetNames(false, Name{NameGroup, name})
+	if err != nil {
+		return UserGroup{}, err
+	}
 	var out UserGroup
-	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		g, ok := getUserGroup(tx, name)
 		if !ok {
 			return ErrNotFound
 		}
 		out = g
+		words, err := f.in(tx, raw) // its place in access rules and collections
+		if err != nil {
+			return err
+		}
 		if err := tx.Delete(bucketUserGroups, []byte(name)); err != nil {
 			return err
 		}
-		if err := dropSubject(tx, "group:"+name); err != nil { // its place in access and command rules
-			return err
-		}
+		var entries []AuditEntry
 		if record != nil {
-			return s.appendRecords(raw, record(g))
+			entries = record(g)
 		}
-		return nil
+		by := AuditEntry{Actor: "beacon", Via: "system"}
+		if len(entries) > 0 {
+			by = entries[0]
+		}
+		return s.appendRecords(raw, append(entries, Forgot(by, name, words)...))
 	})
+	f.done(err == nil)
 	if err != nil {
 		return UserGroup{}, err
 	}

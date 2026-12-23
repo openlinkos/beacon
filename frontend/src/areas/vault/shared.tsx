@@ -504,11 +504,12 @@ function writeHistory(list: GeneratedEntry[]) {
   window.dispatchEvent(new Event(historyEvent))
 }
 
-// rememberGenerated puts a value the person copied or used at the top of the history. It stays in
-// sessionStorage, which this tab alone reads and closing it clears; it is never sent to Beacon.
-export function rememberGenerated(value: string, kind: GeneratedKind) {
+// rememberGenerated puts a value the person copied or used at the top of the history, in place of instead: one that
+// was there only while an option moved. It stays in sessionStorage, which this tab alone reads and closing it
+// clears; it is never sent to Beacon.
+export function rememberGenerated(value: string, kind: GeneratedKind, instead?: string) {
   if (!value) return
-  writeHistory([{ value, kind, at: new Date().toISOString() }, ...readHistory().filter(x => x.value !== value)].slice(0, historyLength))
+  writeHistory([{ value, kind, at: new Date().toISOString() }, ...readHistory().filter(x => x.value !== value && x.value !== instead)].slice(0, historyLength))
 }
 
 export function useGeneratorHistory(): [GeneratedEntry[], () => void] {

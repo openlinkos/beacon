@@ -26,6 +26,7 @@ type TargetResult struct {
 	Module          string  `json:"module"`
 	Success         bool    `json:"success"`
 	Reason          string  `json:"reason,omitempty"`
+	Seen            string  `json:"seen,omitempty"` // what the check compared and did not take, as the server said it
 	DurationSeconds float64 `json:"duration_seconds"`
 	HTTPStatus      int     `json:"http_status,omitempty"`
 	CertExpiry      int64   `json:"cert_expiry,omitempty"`

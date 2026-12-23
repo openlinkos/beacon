@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/exercise"
+	"github.com/openlinkos/beacon/internal/probe"
 	"github.com/openlinkos/beacon/internal/targets"
 )
 
@@ -123,6 +125,58 @@ func TestServesRequestsAndPostsResults(t *testing.T) {
 	stop()
 	if !strings.Contains(logs.String(), "probed on request") || strings.Contains(logs.String(), "level=WARN") {
 		t.Errorf("log:\n%s", logs.String())
+	}
+}
+
+// A monitor added since the last cycle has a module the agent has not read: a check of it on request reads
+// the modules first, and does not say that its settings are wrong.
+func TestARequestForANewMonitorReadsItsModule(t *testing.T) {
+	quick(t)
+	a, gw, target := newAgent(t)
+	gw.requests = make(chan string, 1)
+	logs, stop := start(t, a)
+	waitFor(t, "the first cycle", func() bool { return a.ready() && gw.polled() > 0 })
+	gw.mu.Lock()
+	gw.modules = "modules:\n  monitor-shop:\n    prober: http\n    timeout: 5s\n    http: {preferred_ip_protocol: ip4}\n"
+	gw.mu.Unlock()
+	const id = "0123456789abcdef"
+	gw.requests <- `[{"id":"` + id + `","groups":[{"targets":["` + target + `/ok"],"labels":{"module":"monitor-shop","service":"shop","severity":"critical"}}]}]`
+	waitFor(t, "the answer", func() bool { return gw.answer(id) != "" })
+	var ans targets.Answer
+	if err := json.Unmarshal([]byte(gw.answer(id)), &ans); err != nil || len(ans.Results) != 1 || !ans.Results[0].Success {
+		t.Errorf("answer %s: %v", gw.answer(id), err)
+	}
+	stop()
+	if strings.Contains(logs.String(), "level=WARN") {
+		t.Errorf("log:\n%s", logs.String())
+	}
+}
+
+// What a failed check saw goes with its answer, and with its samples only to a gateway that asks for it:
+// an older one would store what a server said.
+func TestWhatACheckSawGoesToWhoAsks(t *testing.T) {
+	a, gw, _ := newAgent(t)
+	gw.modules = "modules:\n  json:\n    prober: http\n    timeout: 5s\n    http: {preferred_ip_protocol: ip4, json_query: {path: status, value: ok}}\n"
+	body := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"status":"say \"no\""}`) }))
+	t.Cleanup(body.Close)
+	gw.targets = `[{"targets":["` + body.URL + `"],"labels":{"module":"json","service":"web"}}]`
+	push := func() string {
+		if err := a.step(context.Background(), true, false); err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(gw.take(), "")
+	}
+	if got := push(); !strings.Contains(got, `reason="json_query"`) || strings.Contains(got, targets.SeenMetric) {
+		t.Errorf("to a gateway that does not ask:\n%s", got)
+	}
+	gw.settings = `{"location":"edge-1","seen":true}`
+	next := a.cfg.Now().Add(time.Minute)
+	a.cfg.Now = func() time.Time { return next }
+	if got := push(); !strings.Contains(got, targets.SeenMetric+`{instance="`+body.URL+`",job="probe",module="json",service="web",seen="say \"no\""} 1 `) {
+		t.Errorf("to one that asks:\n%s", got)
+	}
+	if r := toResult(job{target: "x"}, probe.Result{Reason: "json_query", Seen: "no"}, 1); r.Seen != "no" {
+		t.Errorf("the answer to a request: %+v", r)
 	}
 }
 

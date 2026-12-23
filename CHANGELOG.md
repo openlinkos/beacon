@@ -6,6 +6,44 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## 0.3.0
 
+### rc.65 (2026-12-23)
+
+#### New
+
+- An alert shows who was on its machine and what they ran, and replays it from the command.
+- Reasons say what was seen, such as "HTTP 502, expected 2xx", in the alert, the notification and the overview.
+- Alerts of Beacon's own rules and monitors have titles in your language that stay right: "edge-1 expired 26 days ago".
+- The first notification channel covers every monitor. A channel no monitor uses, and an alert nobody was told of, say so.
+- **Notification rules** shows who is notified now.
+- A self-healing rule whose runs fail is red, says why, and is under **To handle** from two failures in a row.
+- New HTTPS monitors warn 14 days before the certificate expires, domain monitors 30 days before the domain does.
+- An access rule says when another rule gives more, or when the person's role cannot connect.
+- Records are searched while you type, over a longer time when nothing is found. Replays and shared recordings start at the command.
+- The search finds settings, and each role says what it may do.
+- **Machines** lists each machine once: the tree beside the list has groups and favourites only.
+- Collections are added and managed in the vault's filters and have left the menu.
+- A probe location whose machine has expired says so, with **Change date** beside it.
+- Hovering a time shows its UTC offset. The top bar names your time zone when it differs from Beacon's.
+
+#### Fixed
+
+- Security: a new person, agent or group with the name of one removed before got what that one had left: personal vault items, places in collections, Sends, saved jobs. Removing someone now deletes these, with their personal vault.
+- The setup script no longer leaves a configuration that sshd refuses.
+- On PostgreSQL, machines show their last connectivity check again.
+- Links from alerts open without a second sign-in.
+- **Check now** works on the first monitor of a new installation.
+- A successful sign-in to a machine counts as a passed check.
+- A double click on **Acknowledge** no longer opens **Silence**.
+- A generated password is in the field at once, and only **Done** closes the recovery codes.
+- MCP clients keep working when a later version adds fields to an answer.
+
+#### Before you upgrade
+
+- If you ever removed someone and gave their username to somebody else, look for `vault.names_found` in the operation log after the upgrade: it names accounts that hold older vault items.
+- On machines behind NAT, run `sshd -t` as root. If it says `Bad configuration option: PerSourcePenaltyExemptList`, run the script from the machine's **Setup** tab again before the machine restarts.
+- Domain monitors without `cert_expiry_days` now alert 30 days before expiry. Set 0 to turn it off.
+- A script that matches an alert's `title` should use its labels or `annotations`.
+
 ### rc.64 (2026-12-23)
 
 #### Upgrade

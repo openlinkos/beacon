@@ -24,8 +24,9 @@ var i18nCalls = map[string]int{"T": 1}
 // wrappers are helpers elsewhere that pass their format string on to this package, by package name,
 // function or method name and argument position. Their calls must use literal formats too.
 var wrappers = map[string]int{
-	"bridge.t": 0, // (*Bridge).t
-	"web.t":    0, // (*Server).t, the pages
+	"bridge.t":   0, // (*Bridge).t
+	"bridge.msg": 0, // the words for Beacon's own alerts, with {placeholders}
+	"web.t":      0, // (*Server).t, the pages
 }
 
 // formats collects the literal format strings passed to this package and to the wrappers, with the
@@ -247,7 +248,7 @@ func TestCatalogue(t *testing.T) {
 			missing = append(missing, fmt.Sprintf("%q (%s)", f, places[0]))
 			continue
 		}
-		if _, ok := inConsole[f]; ok && placeholders(f) != placeholders(tr) {
+		if placeholders(f) != placeholders(tr) {
 			t.Errorf("%q: the translation has other placeholders: {%s}, want {%s}", f, placeholders(tr), placeholders(f))
 		}
 		if _, ok := inGo[f]; !ok {

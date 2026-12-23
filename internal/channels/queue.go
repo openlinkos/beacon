@@ -105,12 +105,12 @@ func (s *Service) monitor(t bridge.Transition) (monitor.Monitor, bool) {
 // message is what channels are told of a transition, in the chat's language.
 func (s *Service) message(t bridge.Transition) Message {
 	m := Message{Event: t.Event, Severity: t.Severity, Alert: t.Group, Episode: t.Episode, Monitor: t.Monitor, Service: t.Service,
-		Reason: t.Reason, URL: t.URL, At: s.d.Now(), Delivery: newID()}
+		Reason: t.Reason, Seen: t.Seen, Expected: t.Expected, URL: t.URL, At: s.d.Now(), Delivery: newID()}
 	severity := s.severity(t.Severity)
 	switch t.Event {
 	case bridge.EventResolved:
 		m.Title = i18n.T(s.lang(), "[Resolved] %s", t.Title)
-		m.Text = i18n.T(s.lang(), "Resolved after %s.", (t.ResolvedAt.Sub(t.StartsAt)).Round(time.Second).String())
+		m.Text = i18n.T(s.lang(), "Resolved after %s.", bridge.Roughly(s.lang(), t.ResolvedAt.Sub(t.StartsAt)))
 	case bridge.EventReminder, bridge.EventSilenceEnded, bridge.EventAckEnded:
 		m.Title = i18n.T(s.lang(), "[Still firing] %s", t.Title)
 		m.Text = i18n.T(s.lang(), "%s since %s.", severity, t.StartsAt.UTC().Format("2006-01-02 15:04 UTC"))
@@ -121,7 +121,7 @@ func (s *Service) message(t bridge.Transition) Message {
 			m.Text = i18n.T(s.lang(), "Acknowledgement ended") + " · " + m.Text
 		}
 	default:
-		// what fails and where, in words: Critical · Unexpected HTTP status · from Frankfurt, Tokyo; for a
+		// what fails and where, in words: Critical · HTTP 502, expected 2xx · from Frankfurt, Tokyo; for a
 		// group, its monitors failing by name and why: Critical · Shop API: Connection failed, Shop web: …
 		m.Title = i18n.T(s.lang(), "[Firing] %s", t.Title)
 		m.Text = severity
@@ -141,7 +141,7 @@ func (s *Service) message(t bridge.Transition) Message {
 		case members != "":
 			m.Text += " · " + members
 		case t.Reason != "":
-			m.Text += " · " + monitor.ReasonWords(s.lang(), t.Reason)
+			m.Text += " · " + monitor.Why(s.lang(), t.Reason, t.Facts)
 		}
 		if where := s.locationNames(t); where != "" {
 			m.Text += " · " + i18n.T(s.lang(), "from %s", where)
@@ -152,7 +152,11 @@ func (s *Service) message(t bridge.Transition) Message {
 
 // memberWords are a group's monitors failing in a transition, by name with why in words, or "".
 func (s *Service) memberWords(t bridge.Transition) string {
-	list := ""
+	list, statuses := "", map[string]string{}
+	for _, x := range strings.Split(t.MembersHTTP, ", ") {
+		id, status, _ := strings.Cut(x, ": ")
+		statuses[id] = status
+	}
 	for _, x := range strings.Split(t.Members, ", ") {
 		id, reason, _ := strings.Cut(x, ": ")
 		if id == "" {
@@ -163,7 +167,7 @@ func (s *Service) memberWords(t bridge.Transition) string {
 			name = m.Name
 		}
 		if reason != "" {
-			name = i18n.T(s.lang(), "%s: %s", name, monitor.ReasonWords(s.lang(), reason))
+			name = i18n.T(s.lang(), "%s: %s", name, monitor.Why(s.lang(), reason, monitor.Facts{Seen: statuses[id]}))
 		}
 		if list == "" {
 			list = name

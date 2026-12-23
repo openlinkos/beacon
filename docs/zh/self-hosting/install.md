@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-093ad1af
+sourceHash: sha256-a2fa85f4
 ---
 
 # 装在服务器上
@@ -44,7 +44,7 @@ sudo ./install.sh
 脚本把 `.env.example` 复制为 `.env`，启动 Beacon、VictoriaMetrics、vmalert 和 Caddy，导入初始目录和监控项，等四个容器都健康后结束。通常需要 1 到 2 分钟。成功时最后输出下面的内容和后续步骤：
 
 ```
-Validating with the images of v0.3.0-rc.64 …
+Validating with the images of v0.3.0-rc.65 …
 Waiting for Beacon …
 Waiting for all containers to be healthy …
 
@@ -117,14 +117,14 @@ Beacon 会连接这台机器一次，固定它的主机密钥，以后机器出�
 ```
 added edge-1 at edge-1.example.net:22 as beacon; its host key is SHA256:…
 On the machine, as root, if not done yet (Beacon's certificates are trusted for beacon alone):
-  echo 'ssh-ed25519 AAAA… beacon-ca' > /etc/ssh/beacon_ca.pub
-  printf 'Match User beacon\n  TrustedUserCAKeys /etc/ssh/beacon_ca.pub\nMatch all\n' > /etc/ssh/sshd_config.d/beacon.conf
-  id beacon >/dev/null 2>&1 || useradd -m -s /bin/bash -p '*' beacon
-  sshd -t && systemctl reload ssh
-(see docs/guide/machines.md for sudo and for PerSourcePenaltyExemptList)
+  (
+  set -e
+  ...
+  )
+(see docs/reference/ssh.md for PerSourcePenaltyExemptList)
 ```
 
-**在机器上以 root 身份**执行打印出来的前三行命令。它们让机器信任签发短期证书的 CA，并创建证书里指定的账号。确认 `sshd_config` 包含 `/etc/ssh/sshd_config.d/*.conf`，再运行 `sshd -t`。验证通过后，在 Debian 或 Ubuntu 上重新加载 `ssh`，RHEL 等发行版则重新加载 `sshd`。
+**在机器上以 root 身份**执行打印出来的那些行。它们让机器信任签发短期证书的 CA，创建证书里指定的账号，用 `sshd -t` 检查配置并重新加载 sshd。确认 `sshd_config` 包含 `/etc/ssh/sshd_config.d/*.conf`。
 
 如果 `machine add` 报 `the machine cannot be reached`，说明中心连不上这台机器的 SSH 端口，要在机器的防火墙里放行。机器在 NAT 后面时，改用 [NAT 后面的机器](../guide/machines.md#machines-behind-nat)里的做法。
 

@@ -113,6 +113,9 @@ func (s *Service) Grants(p store.Principal, f GrantFilter) ([]GrantView, error) 
 	return out, err
 }
 
+// noAgent refuses a name no agent has, whether or not an agent could have it.
+func noAgent(name string) error { return inputErr("there is no agent called " + quoteName(name)) }
+
 // CreateGrant gives an agent an item or a collection; it needs manage there and a recent sign-in, and
 // the agent's owner must have the permission the mode needs. A grant to the same agent on the same
 // thing is replaced.
@@ -126,8 +129,10 @@ func (s *Service) CreateGrant(ctx context.Context, p store.Principal, via string
 		return GrantView{}, inputErr("the mode is use or read")
 	case (in.ItemID == "") == (in.CollectionID == ""):
 		return GrantView{}, inputErr("grant either an item_id or a collection_id")
-	case store.ValidAgentName(in.Agent) != nil:
+	case in.Agent == "":
 		return GrantView{}, inputErr("name an agent")
+	case store.ValidAgentName(in.Agent) != nil:
+		return GrantView{}, noAgent(in.Agent)
 	}
 	if !p.Person() {
 		return GrantView{}, ErrDenied
@@ -152,7 +157,7 @@ func (s *Service) CreateGrant(ctx context.Context, p store.Principal, via string
 		}
 		recipient, a, ok := s.d.Store.TeamAgent(st.tx, in.Agent)
 		if !ok {
-			return inputErr("there is no agent called " + quoteName(in.Agent))
+			return noAgent(in.Agent)
 		}
 		if !recipient.Has(UseScope) {
 			return inputErr("the agent needs the secrets:use scope: every preset gives it, and a custom agent must choose it")

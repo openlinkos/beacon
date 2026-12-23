@@ -95,7 +95,7 @@ export function CommandTable({ machine: of, from = '/commands' }: { machine?: st
   const rows = list.data && [...(list.data.running ?? []), ...list.data.commands]
   const engines = useEngines(rows)
   const { targets, accounts } = useTargets()
-  const { count, clear } = useFilters(of ? commandFilters.filter(f => f !== 'machine') : commandFilters)
+  const { count, narrowed, clear } = useFilters(of ? commandFilters.filter(f => f !== 'machine') : commandFilters)
   const names = accounts.get(query.machine) ?? [...new Set([...accounts.values()].flat())]
   const kinds: [string, string][] = [['shell', t('Terminal')], ['exec', t('One command')], ['sql', 'SQL'], ['kube_exec', 'Pod'], ['job', t('Jobs')]]
   const columns: Column<CommandRecord>[] = [
@@ -128,7 +128,7 @@ export function CommandTable({ machine: of, from = '/commands' }: { machine?: st
       </>}
       expand={c => <CommandDetail c={c} from={from} />} unfolded={open || undefined}
       footer={(list.total > PAGE || list.page > 1) && <Pager page={list.page} total={list.total} />}
-      empty={<NoRecords icon="terminal" what={t('No commands in this time')} narrowed={count > 0 || !!query.q} onClear={clear} />} />
+      empty={<NoRecords icon="terminal" what={t('No commands in this time')} narrowed={narrowed} onClear={clear} />} />
   )
 }
 
@@ -219,7 +219,7 @@ export function TransfersPage({ session }: { session?: string }) {
   const open = useQueryParam('record')
   const list = usePaged<{ transfers: TransferRecord[] }>('/file-transfers', query)
   const { targets } = useTargets()
-  const { count, clear } = useFilters(transferFilters)
+  const { count, narrowed, clear } = useFilters(transferFilters)
   const { resultText, operationText } = transferWords(t)
   return (
     <div className="page-stack">
@@ -236,7 +236,7 @@ export function TransfersPage({ session }: { session?: string }) {
         </>}
         expand={x => <TransferDetail x={x} from="/file-transfers" />} unfolded={open || undefined}
         footer={(list.total > PAGE || list.page > 1) && <Pager page={list.page} total={list.total} />}
-        empty={<NoRecords icon="folder" what={t('No transfers in this time')} narrowed={count > 0 || !!asked.q} onClear={clear} />} />
+        empty={<NoRecords icon="folder" what={t('No transfers in this time')} narrowed={narrowed} onClear={clear} />} />
       {session && <SessionPage key={session} id={session} onClose={() => navigate(href('/file-transfers'))} />}
     </div>
   )

@@ -55,6 +55,9 @@ func (p *Prober) dns(ctx context.Context, m DNSModule, name string) Result {
 	if len(m.Expect) > 0 && !slices.ContainsFunc(answers, func(a string) bool {
 		return slices.ContainsFunc(m.Expect, func(e string) bool { return sameAnswer(a, e) })
 	}) {
+		seen := records(m.QueryType, answers)
+		slices.Sort(seen) // a name with several addresses gives them in another order each time
+		r.Seen = clipSeen(strings.Join(seen, ", "))
 		shown := strings.Join(answers, ", ")
 		if len(shown) > 200 {
 			shown = shown[:200] + "…"
@@ -75,6 +78,25 @@ func absolute(qtype, name string) string {
 		return name
 	}
 	return name + "."
+}
+
+// records are the answers each once, in full: some types' come in the shorter forms an expectation may
+// name as well (lookup, dnsRecord).
+func records(qtype string, answers []string) []string {
+	forms, full := 1, 0
+	switch qtype {
+	case "MX", "SRV":
+		forms, full = 2, 1
+	case "SOA":
+		forms = 2
+	case "CAA":
+		forms = 3
+	}
+	var out []string
+	for i := full; i < len(answers); i += forms {
+		out = append(out, answers[i])
+	}
+	return out
 }
 
 func sameAnswer(a, b string) bool {

@@ -70,6 +70,7 @@ var Regions = targets.Regions
 // Limits and defaults.
 const (
 	DefaultInterval = 60
+	DomainInterval  = 60 * 60 // RDAP's default: a registration seldom changes, and registries limit who asks often
 	MinInterval     = 20
 	MaxInterval     = 24 * 60 * 60
 	MaxPushInterval = 31 * 24 * 60 * 60 // a job may report monthly
@@ -117,9 +118,9 @@ type Monitor struct {
 
 	Paused     bool `json:"paused,omitempty" yaml:"paused,omitempty"`
 	UpsideDown bool `json:"upside_down,omitempty" yaml:"upside_down,omitempty"`
-	// CertExpiryDays warns this many days before the certificate (or, for RDAP, the domain) expires;
-	// 0 does not warn.
-	CertExpiryDays int `json:"cert_expiry_days,omitempty" yaml:"cert_expiry_days,omitempty"`
+	// CertExpiryDays warns this many days before the certificate (or, for RDAP, the domain) expires; 0
+	// does not warn, and nil is as WarnDays says (expiry.go).
+	CertExpiryDays *int `json:"cert_expiry_days,omitempty" yaml:"cert_expiry_days,omitempty"`
 
 	// Severity is the level of its alerts; FailureDomain names what fails together with it; Labels
 	// are further labels on its results and alerts (page, visibility and the like).
@@ -441,6 +442,9 @@ func (m *Monitor) Normalize() {
 	}
 	if m.Interval == 0 {
 		m.Interval = DefaultInterval
+		if m.Type == TypeRDAP {
+			m.Interval = DomainInterval
+		}
 	}
 	if m.Timeout == 0 && m.Type != TypePush && m.Type != TypeGroup {
 		m.Timeout = min(DefaultTimeout, max(m.Interval*4/5, 1))
@@ -634,7 +638,7 @@ func (m *Monitor) Check(k Known) error {
 	if m.ResendInterval < 0 || m.ResendInterval > MaxResend {
 		bad("resend_interval: between 0 (off) and %d checks", MaxResend)
 	}
-	if m.CertExpiryDays < 0 || m.CertExpiryDays > MaxCertDays {
+	if n := m.CertExpiryDays; n != nil && (*n < 0 || *n > MaxCertDays) {
 		bad("cert_expiry_days: between 0 (off) and %d", MaxCertDays)
 	}
 	if !slices.Contains(Severities, m.Severity) {
@@ -992,6 +996,7 @@ func (m Monitor) Clone() Monitor {
 	c.Tags = slices.Clone(m.Tags)
 	c.Channels = slices.Clone(m.Channels)
 	c.Labels = maps.Clone(m.Labels)
+	c.CertExpiryDays = clonePtr(m.CertExpiryDays)
 	if m.Machine != nil {
 		b := *m.Machine
 		c.Machine = &b

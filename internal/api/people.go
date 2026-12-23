@@ -89,14 +89,24 @@ func (s *Server) listUsers(w http.ResponseWriter, _ *http.Request, who bridge.Ac
 	writeJSON(w, http.StatusOK, map[string]any{"users": users, "invitations": invs, "reset_links": resets})
 }
 
-// getUser is one person, for an administrator or the person themself.
+// getUser is one person, for an administrator or the person themself, with how many items their own vault
+// holds: what removing them deletes.
 func (s *Server) getUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	u, err := s.Bridge.User(who, r.PathValue("name"))
 	if err != nil {
 		s.peopleError(w, err, "user.not_found")
 		return
 	}
-	writeJSON(w, http.StatusOK, u)
+	out := struct {
+		bridge.UserView
+		VaultItems *int `json:"vault_items,omitempty"`
+	}{UserView: u}
+	if s.Vault != nil {
+		if n, err := s.Vault.PersonalItems(u.Username); err == nil {
+			out.VaultItems = &n
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
@@ -112,7 +122,8 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request, who bridge.A
 	writeJSON(w, http.StatusOK, u)
 }
 
-// deleteUser removes a person with their agents; answers the agents that went with them.
+// deleteUser removes a person with their agents and their personal vault; answers the agents that went with
+// them.
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	name := r.PathValue("name")
 	agents, err := s.Bridge.DeleteUser(r.Context(), who, name)

@@ -287,7 +287,7 @@ func (g *Gate) jobView(rj *runningJob) store.Job {
 // mayJob reports whether p may see job j: its own, or one whose machines' sessions it may see in detail.
 // Results on machines it may not see lose their output.
 func (g *Gate) mayJob(p store.Principal, j *store.Job) bool {
-	if p.Key() == j.Principal {
+	if p.Did(j.Principal, j.Created) {
 		return true
 	}
 	access := g.d.Store.SessionAccess(p)

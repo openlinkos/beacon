@@ -329,6 +329,7 @@ type Store struct {
 	keptMu        sync.Mutex                              // one write at a time of an alert's records (kept.go)
 	kept          atomic.Pointer[keptChanges]             // what the database refused of them
 	pruned        atomic.Bool                             // the database's log holds what a retention run deleted (Forget)
+	keepers       []NameKeeper                            // who else keeps records under names (names.go)
 }
 
 // Options is how the database is opened. The zero options beside Path (SQLite) or DSN (PostgreSQL)
@@ -810,7 +811,7 @@ func (s *Store) createToken(name, subject string, scopes []string, ttl time.Dura
 			if err := dropKeys(tx, "token:"+name); err != nil {
 				return err
 			}
-			if err := dropSubject(tx, "token:"+name); err != nil { // the new token reaches no machine until given some
+			if _, err := dropSubject(tx, "token:"+name); err != nil { // the new token reaches no machine until given some
 				return err
 			}
 		}
@@ -876,7 +877,7 @@ func (s *Store) RevokeToken(name string) error {
 		if err := deleteLinks(tx, func(l AccountLink) bool { return l.Maker == "token:"+name }); err != nil {
 			return err
 		}
-		if err := dropSubject(tx, "token:"+name); err != nil { // so that a later token of the same name does not inherit its rules
+		if _, err := dropSubject(tx, "token:"+name); err != nil { // so that a later token of the same name does not inherit its rules
 			return err
 		}
 		return dropKeys(tx, "token:"+name) // the keys an agent added with this token go with it

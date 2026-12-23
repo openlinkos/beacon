@@ -206,8 +206,8 @@ func (b *Bridge) WithdrawResetLinks(ctx context.Context, who Actor, username str
 }
 
 // signInsOf narrows f to what who may read of the sign-in log: an administrator (an owner, a standalone
-// token with accounts:write) reads everyone's; a person only their own, whatever the filter names. Agents
-// read none.
+// token with accounts:write) reads everyone's; a person only their own, whatever the filter names, since
+// their account was made. Agents read none.
 func (b *Bridge) signInsOf(who Actor, f store.SignInFilter) (store.SignInFilter, error) {
 	if !b.admin(who) {
 		p, ok := b.caller(who)
@@ -215,6 +215,9 @@ func (b *Bridge) signInsOf(who Actor, f store.SignInFilter) (store.SignInFilter,
 			return f, fmt.Errorf("%w: the sign-in log is for people and administrators", ErrForbidden)
 		}
 		f.Username = p.User
+		if a, ok := b.d.Store.Account(p.User); ok && f.From.Before(a.Created) { // before it, the name was another's
+			f.From = a.Created
+		}
 	}
 	return f, nil
 }

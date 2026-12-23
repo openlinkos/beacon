@@ -225,7 +225,7 @@ func TestRuleRunsAJobOnce(t *testing.T) {
 	if cs := e.calls(t); len(f.started()) != 2 || len(cs) != 1 || cs[0].Status != "ok" {
 		t.Errorf("a new incident: %d runs, %+v", len(f.started()), cs)
 	}
-	rules := e.b.HealingRules()
+	rules := e.b.HealingRules("")
 	if len(rules) != 1 || len(rules[0].Runs) != 2 || rules[0].Problem != nil || rules[0].SavedBy != "alice" {
 		t.Errorf("the rule and its runs: %+v", rules)
 	}
@@ -319,7 +319,7 @@ func TestRuleWithANameOfItsOwn(t *testing.T) {
 		t.Errorf("on the timeline: %+v", tl.Events)
 	}
 	e.b.d.Config.Agents[0].Name = "Another name"
-	if rs := e.b.HealingRules(); len(rs) != 1 || rs[0].ID != "hr-1" || rs[0].Name != "Another name" || len(rs[0].Runs) != 2 {
+	if rs := e.b.HealingRules(""); len(rs) != 1 || rs[0].ID != "hr-1" || rs[0].Name != "Another name" || len(rs[0].Runs) != 2 {
 		t.Errorf("renamed, it has its runs: %+v", rs)
 	}
 	for _, name := range []string{"hr-1", "Another name"} {
@@ -470,7 +470,7 @@ func TestRunsThatDoNotRun(t *testing.T) {
 		t.Errorf("refused: %+v", cs)
 	}
 	f.check = errAccess
-	if s := e.b.StuckRules(); len(s) != 1 || s[0].Problem.Code != "access.denied" || e.b.HealingRules()[0].Problem == nil {
+	if s := e.b.StuckRules(); len(s) != 1 || s[0].Problem.Code != "access.denied" || e.b.HealingRules("")[0].Problem == nil {
 		t.Errorf("a rule that cannot run: %+v", s)
 	}
 

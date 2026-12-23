@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-de7bdd2c
+sourceHash: sha256-876e2970
 ---
 
 # 监控项类型
@@ -39,11 +39,11 @@ sourceHash: sha256-de7bdd2c
 所有类型共有的设置：
 
 - `name`、`description` 和 `tags`（名称加可选的值，如 `team: web`；标签的颜色只需设置一次）；
-- `interval`（两次检测之间的秒数，默认 60，可设 20 到 86,400；推送监控最长 31 天）、`timeout`（默认 20 秒，间隔短于 25 秒时为间隔的五分之四；最多 120 秒，并且要短于间隔）、`retries`（0 到 10，默认 0）和 `retry_interval`（20 到 86,400，默认等于间隔）；
+- `interval`（两次检测之间的秒数，默认 60，域名默认 3,600，可设 20 到 86,400；推送监控最长 31 天）、`timeout`（默认 20 秒，间隔短于 25 秒时为间隔的五分之四；最多 120 秒，并且要短于间隔）、`retries`（0 到 10，默认 0）和 `retry_interval`（20 到 86,400，默认等于间隔）；
 - `locations` 和 `regions`：[从哪里检测](../guide/monitoring.md#targets)；
 - 告警用的 `severity`（默认 `critical`，或 `warning`、`info`）、`failure_domain` 和 `labels`；
 - `channels`，即接收它的告警的[通知渠道](../guide/monitoring.md#channels)；`resend_interval`，持续故障时过多少次检测再通知一次，之后间隔翻倍，最长一天（默认 0，不提醒）；
-- `cert_expiry_days`，证书或域名到期前多少天开始提醒（最多 365，默认 0，不提醒）；
+- `cert_expiry_days`，证书或域名到期前多少天开始提醒（最多 365，0 表示不提醒）。新建时不填，检测走 TLS 的监控项为 14，`rdap` 监控项为 30。配置文件里没写，或者已有的监控项没有设置时，`rdap` 为 30，其他类型不提醒；
 - `paused`、`upside_down`、`ip_version` 和所属的分组 `parent`；
 - `machine`，故障时要登录的[指定机器](../guide/monitoring.md#add-an-http-monitor)。
 
@@ -238,7 +238,7 @@ chromium --headless=new --remote-debugging-address=127.0.0.1 --remote-debugging-
 
 ## 失败原因 {#reasons}
 
-每次检测失败都会记录原因，可以在监控项的详情、`get_alert` 和 VictoriaMetrics 的 `probe_failure_info{reason}` 里看到：
+每次检测失败都会记录原因，可以在监控项的详情、`get_alert` 和 VictoriaMetrics 的 `probe_failure_info{reason}` 里看到。`http_status`、`body`、`keyword`、`dns_answer`、`json_query`、`value` 和证书过期时，旁边的 `seen` 和 `expected` 给出检测到的内容和应有的内容（`502`、`2xx`），监控项的状态和状态变化、告警的注解以及通知里都有：
 
 | 原因 | 发生了什么 |
 | --- | --- |

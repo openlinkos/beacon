@@ -150,6 +150,52 @@ func TestDialTellsRefusalFromUnreachable(t *testing.T) {
 	}
 }
 
+// TestGettingInIsACheck: a sign-in to a machine through Beacon is a check of that account that passed, so
+// that a machine someone works on does not stay failing until the next check on the schedule. A refused one
+// leaves what the last check found, and so does a machine that lets Beacon in without its certificate.
+func TestGettingInIsACheck(t *testing.T) {
+	e := setup(t)
+	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
+	host, other := signer(t), signer(t)
+	channels := &atomic.Int64{}
+	for _, tt := range []struct {
+		name    string
+		ca      ssh.PublicKey
+		account string
+		want    map[string]SSHCheckStatus
+	}{
+		{"let-in", e.g.d.CA.PublicKey(), "deploy", map[string]SSHCheckStatus{"deploy": SSHCheckReady, "root": SSHCheckTimedOut}},
+		{"another-account", e.g.d.CA.PublicKey(), "root", map[string]SSHCheckStatus{"deploy": SSHCheckTimedOut, "root": SSHCheckReady}},
+		{"refused", other.PublicKey(), "deploy", map[string]SSHCheckStatus{"deploy": SSHCheckTimedOut, "root": SSHCheckTimedOut}},
+		{"no-certificate-used", nil, "deploy", map[string]SSHCheckStatus{"deploy": SSHCheckTimedOut, "root": SSHCheckTimedOut}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ln := readinessListen(t, readinessSSHD(host, tt.ca, channels))
+			if err := e.st.PutMachine(store.Machine{Name: tt.name, Address: ln.Addr().String(), User: "deploy", HostKey: authorized(host),
+				Accounts: []store.MachineAccount{{Name: "deploy"}, {Name: "root"}}}); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = e.st.DeleteMachine(tt.name) })
+			m, _ := e.st.Machine(tt.name)
+			for account := range tt.want {
+				if _, _, err := e.st.SetMachineConnectivity(m.Name, m.Registration(), account, string(SSHCheckTimedOut), time.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m.User = tt.account
+			if c, err := e.g.dial(t.Context(), m, who, "test"); err == nil {
+				_ = c.Close()
+			}
+			kept := e.st.MachineConnectivity()[tt.name]
+			for account, want := range tt.want {
+				if run, ok := kept.Last(account); !ok || run.Status != string(want) {
+					t.Errorf("%s as %s: %+v, want %s", tt.name, account, run, want)
+				}
+			}
+		})
+	}
+}
+
 func TestMachineSSHCheckNAT(t *testing.T) {
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}

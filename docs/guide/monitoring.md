@@ -64,7 +64,7 @@ The states are `up`, `down`, `pending`, `degraded`, `maintenance`, `paused` and 
 
 The alerts go to the recipients and the [notification channels](#channels), run the [healing rules](on-call.md), and resolve when the monitor recovers. Each carries the reason and the failing locations; [the evidence](on-call.md#the-evidence) shows each location's result.
 
-**A group's alert** names its failing monitors with why (`Shop is down: Shop API (Connection failed), Shop web (Unexpected HTTP status).`). Its annotation `members` lists them by id with the reason (`shop-api: connect, shop-web: http_status`), and its `reason` is its worst monitor's. Its timeline shows its members' changes of state beside its own, each marked `member_of` the group.
+**A group's alert** names its failing monitors with why (`Shop is down: Shop API (Connection failed), Shop web (HTTP 502, expected 2xx).`). Its annotation `members` lists them by id with the reason (`shop-api: connect, shop-web: http_status`), `members_http` those with an HTTP status (`shop-web: 502`), and its `reason` is its worst monitor's. Its timeline shows its members' changes of state beside its own, each marked `member_of` the group.
 
 - **Upside-down** (`upside_down: true`) turns each check round: failing counts as up, passing as down. Use it for something that must stay unreachable.
   - The evidence keeps each check as made: it reads `ok: true` with `upside_down: true`, beside the alert's reason `upside_down`.
