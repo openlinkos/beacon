@@ -5,7 +5,7 @@ The design goals are in [Goals](GOALS.md), and the rules for changing the code i
 ## The whole picture
 
 ```
-beacon-probe agent ──push (text format, gzip)──▶ gateway ──▶ VictoriaMetrics ◀──────── vmalert (rules)
+beacon-probe agent ──push (text format, gzip)──▶ gateway ──▶ VictoriaMetrics ◀──────── vmalert (rules, if wanted)
   ▲ targets, modules, settings ◀── gateway                                                │ alerts (Alertmanager API v2)
                                                                                           ▼
 people ◀── cards, channels, Pushover ◀── notification ◀── router (group, inhibit, silence) ◀── gateway ◀── CI, Flux (change events)
@@ -16,25 +16,25 @@ people, agents ──▶ kubectl (/k8s/CLUSTER, port 17001) ──▶ Kubernetes
 ```
 
 - **Results.** Each probe pushes to the gateway, which writes to VictoriaMetrics and hands every result to Beacon's own judgement of the monitors.
-- **Alerts.** Beacon posts what its monitors fire to the router, as vmalert does for the other rules through the gateway. The router groups it. Beacon tells people and the notification channels, and runs the healing rules.
+- **Alerts.** Beacon posts what its monitors fire to the router, and so do its own two checks: a silent probe location, and what is about to expire. vmalert, where there is one, posts what its rules fire through the gateway. The router groups it. Beacon tells people and the notification channels, and runs the healing rules.
 - **Access.** People through the console, and agents over REST and MCP, read the evidence and leave notes. Both reach machines and databases over the SSH channel, and clusters through the Kubernetes proxy.
 
 ## What runs where
 
 | Binary | Where it runs | What it does |
 | --- | --- | --- |
-| `beacon` | The centre (the machine Beacon runs on), beside VictoriaMetrics and vmalert | The service (`serve`) and its command line: `config`, `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `access`, `ssh`, `kube`, `database`, `silence`, `vault`, `audit`, `storage`, `drill`, `healthcheck`, `version` |
+| `beacon` | The centre (the machine Beacon runs on), beside VictoriaMetrics | The service (`serve`) and its command line: `config`, `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `access`, `ssh`, `kube`, `database`, `silence`, `vault`, `audit`, `storage`, `drill`, `healthcheck`, `version` |
 | `beacon-probe` | Each probe location: an edge node, a small VPS where users are | `agent` pushes results to the gateway; `serve` answers scrapes like the Blackbox Exporter; `check` validates a module file; `run` probes once |
 | `beacon-oncall` | The machine where an agent runs | The reference receiver: checks a webhook's signature and starts the agent program you name, with the payload on its standard input |
 
-The reference deployment (`deploy/`) is four containers on the centre:
+The installation (`deploy/compose.yaml`) is two containers on the centre, and two more for who wants them:
 
 | Container | Memory limit |
 | --- | --- |
-| Beacon | 256 MB |
+| Beacon | 512 MB |
 | VictoriaMetrics | 1 GB |
-| vmalert | 256 MB |
-| Caddy, in front for TLS | 128 MB |
+| Caddy, for TLS (`COMPOSE_PROFILES=https`) | 128 MB |
+| vmalert, for rules of your own (`compose.vmalert.yaml`) | 256 MB |
 
 The whole installation uses about 200 MB when idle. Each probe machine runs one `beacon-probe`, about 15 to 20 MB resident, under a systemd limit of 64 MB.
 
@@ -44,11 +44,11 @@ The whole installation uses about 200 MB when idle. Each probe machine runs one 
 
 | Port | For | What answers |
 | --- | --- | --- |
-| 17001 | People and agents | The REST API (`/api/v1`), MCP (`/mcp`) and its OAuth (`/.well-known/…`, `/oauth/…`), the public pages (`/`, `/status`), the console (`/workspace`), the pages a signed link opens without an account (`/console/alerts/{id}`, `/console/sessions/{id}`; signed in, the console's own), the Kubernetes proxy (`/k8s/CLUSTER`), `/healthz`, `/livez`, `/readyz`, `/metrics` (direct connections only) and the drill target |
+| 17001 | People and agents | The REST API (`/api/v1`), MCP (`/mcp`) and its OAuth (`/.well-known/…`, `/oauth/…`), the public pages (`/`, `/status`), the console (`/workspace`), the pages a signed link opens without an account (`/console/alerts/{id}`, `/console/sessions/{id}`; signed in, the console's own), the Kubernetes proxy (`/k8s/CLUSTER`), `/healthz`, `/livez`, `/readyz`, `/metrics` (direct connections only) the drill target, and what 17006 answers except metric queries |
 | 17002 | People and agents, and machines behind NAT | The SSH channel: plain SSH, published directly rather than through the HTTP proxy |
 | 17006 | Machines | The gateway: probes, hosts, heartbeats, the rule engine's alerts, change events, metric queries |
 
-In the reference deployment, Caddy serves 17001 as `https://status.example.com` and 17006 as `https://metrics.example.com`. 17002 is published as it is.
+17001 is all that a reverse proxy needs to serve. 17002 is published as it is, and 17006 stays inside.
 
 ## Where state lives
 
@@ -58,7 +58,7 @@ In the reference deployment, Caddy serves 17001 as `https://status.example.com` 
 - **`master.key`** beside it, made on the first start (mode 0600): the key that encrypts the settings' secrets, the SSH channel's keys, the kept credentials and the vault. Back it up with the database.
 - **Recordings** of SSH sessions, as files beside it under `recordings/YYYY/MM/DD/` (or in an S3-compatible bucket, with `ssh.recordings: s3`), kept for `ssh.keep` (180 days by default).
 - **The admin socket**, `ctl.sock` in the same directory, mode 0600; only the service's own user and root may connect. The command line's `setup`, `user`, `agent`, `token`, `enroll`, `machine`, `access`, `ssh`, `kube`, `database`, `silence`, `vault`, `config` and `drill` reach the service through it, with no network and no token.
-- **Metrics and rules**: VictoriaMetrics stores and queries the probes' results (400 days in the reference deployment), and vmalert evaluates the rules other than the monitors'. Beacon keeps each monitor's state, latest checks, events and uptime counters itself.
+- **Metrics and rules**: VictoriaMetrics stores and queries the probes' results (400 days). Beacon judges the monitors, silent locations and expiring resources, and vmalert evaluates rules of your own. Beacon keeps each monitor's state, latest checks, events and uptime counters itself.
 
 ## An alert's path
 
@@ -68,7 +68,7 @@ The times are those of the reference rules and the default settings:
 2. **Beacon decides.** It judges every monitor as results arrive, and again every 10 seconds.
    - A location counts as failing a monitor once it has failed more times in a row than the monitor's retries.
    - The monitor is down when at least two locations fail it, and they are at least half of those reporting (or the only one reporting).
-   - `ServiceDown` fires at once, and goes to the router. vmalert evaluates the other rules and posts what fires to the gateway's `POST /api/v2/alerts` with the rules token.
+   - `ServiceDown` fires at once, and goes to the router. vmalert, where there is one, evaluates its rules and posts what fires to the gateway's `POST /api/v2/alerts` with the rules token.
 3. **The router groups.**
    - Alerts are grouped by `alertname` and `service`, unless a route says otherwise.
    - A new group waits `group_wait` (30 seconds) before it is sent. It is then updated at most every `group_interval` (2 minutes).

@@ -213,7 +213,18 @@ ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the 
 
 1. 在**系统设置 › 通用 › 共享**里打开**远程登录**，并创建账号 `beacon`。
 
-2. 以管理员身份运行安装脚本里写 `/etc/ssh/beacon_ca.pub` 和 `/etc/ssh/sshd_config.d/beacon.conf` 的两行。
+2. 用管理员账号写入下面两个文件。第一个文件的内容是机器页面**接入**里，安装脚本 `echo` 那一行的公钥：
+
+   ```bash
+   sudo tee /etc/ssh/beacon_ca.pub <<'EOF'
+   ssh-ed25519 AAAA… beacon-ca
+   EOF
+   sudo tee /etc/ssh/sshd_config.d/beacon.conf <<'EOF'
+   Match User beacon
+     TrustedUserCAKeys /etc/ssh/beacon_ca.pub
+   Match all
+   EOF
+   ```
 
 3. 重启 sshd：
 
