@@ -34,7 +34,7 @@ The bar at the top holds the functions; the pages of the one you are in are list
 | **Overview** | What to handle, live sessions and how the bastion is used ([below](#the-overview)) |
 | **Monitoring** | Monitors, Alerts, Maintenance, Status pages; Self-healing, Notification rules, Notification channels; Probe locations, Docker hosts |
 | **Bastion** | Machines, Kubernetes clusters, Databases; **Job centre**: Quick command, Send a file, Saved jobs, Execution history; **Session audit**: Sessions, Command records, File transfers; Access rules, SSH access |
-| **Vault** | Items, Collections, Send; **Tools**: Generator, Reports; Settings |
+| **Vault** | Items, Send; **Tools**: Generator, Reports; Settings |
 | **User management** | People, Groups; Agents, Tokens |
 | **Audits** | Audit log, Sign-ins, Changes |
 | **System settings** | General, Security, Email, Storage |
@@ -56,7 +56,7 @@ Records (sessions, commands, file transfers, the execution history and the logs)
 | `/workspace/notifications`, `/workspace/notifications/{id}` | Notification channels, the Feishu app, its group bot, Pushover and Bark included, their settings and **Send a test** |
 | `/workspace/notification-rules` | The recipients, where critical alerts go, when they escalate to phones, how long an acknowledgement holds |
 | `/workspace/self-healing` | Healing rules: what runs when an alert fires, a job, an HTTP callback or a GitHub workflow ([Let an agent handle alerts](on-call.md)) |
-| `/workspace/machines`, `/workspace/machines/{name}` | Machines in their tree of groups. Tick several to check them, open each in a terminal tab, run a command, send a file, or change them together. A machine's page has its accounts, authorised users, sessions and command records, **Check SSH**, **Connect**, the setup script, the configuration for your own `ssh` and its [settings history](#machine-settings-history) ([Machines and access](machines.md)). A star marks a favourite (`PUT /api/v1/machines/{name}/favourite`) |
+| `/workspace/machines`, `/workspace/machines/{name}` | Machines, with your favourites and the machine groups at the left once there are any. A machine's note stands under its name, unless half of the machines or more have the same one. Tick several to check them, open each in a terminal tab, run a command, send a file, or change them together. A machine's page has its accounts, authorised users, sessions and command records, **Check SSH**, **Connect**, the setup script, the configuration for your own `ssh` and its [settings history](#machine-settings-history) ([Machines and access](machines.md)). A star marks a favourite (`PUT /api/v1/machines/{name}/favourite`) |
 | `/workspace/terminal` | The web terminal and its file manager ([below](#the-terminal)) |
 | `/workspace/clusters` | Kubernetes clusters whose credentials Beacon keeps: add, change, check and remove one, download a kubeconfig for `kubectl` with a credential of your own, and see its latest requests ([Kubernetes clusters](kubernetes.md)) |
 | `/workspace/clusters/{name}/{kind}`, `/workspace/clusters/{name}/{kind}/{namespace}/{object}`, `/workspace/clusters/{name}/pods/{namespace}/{pod}/logs`, `…/files`, `…/terminal` | A cluster you may use, through Beacon's proxy as yourself: an object's YAML to edit, apply, delete, scale or restart, a pod's logs and files, and a terminal in a pod, recorded as a session ([Work in the console](kubernetes.md#console)) |
@@ -68,7 +68,7 @@ Records (sessions, commands, file transfers, the execution history and the logs)
 | `/workspace/ssh-access` | The address people and agents connect to, the connectivity check, recordings, and **Pause all SSH access** ([Pause access](stop.md)) |
 | `/workspace/sessions`, `/workspace/sessions/{id}`, `/workspace/sessions/{id}/live`, `/workspace/sessions/{id}/join/{share}` | People's and agents' SSH sessions: live ones to watch, share or end, ended ones to replay ([below](#the-sessions-page-and-its-replay)) |
 | `/workspace/commands`, `/workspace/file-transfers` | Commands on machines, in pods and on databases, those running now first; every file uploaded or downloaded |
-| `/workspace/vault`, `/workspace/vault/items/{id}` | The vault's items ([The vault](vault.md#in-the-console)); `/workspace/vault/collections`, `/sends`, `/emergency-access`, `/tools/generator`, `/tools/import`, `/tools/export`, `/tools/domains`, `/reports` and `/settings` are its other pages |
+| `/workspace/vault`, `/workspace/vault/items/{id}`, `/workspace/vault/collections/{id}` | The vault's items and collections ([The vault](vault.md#in-the-console)); `/workspace/vault/sends`, `/emergency-access`, `/tools/generator`, `/tools/import`, `/tools/export`, `/tools/domains`, `/reports` and `/settings` are its other pages |
 | `/workspace/people`, `/workspace/people/{username}` | People and pending invitation and reset links ([Invite your team](people.md)) |
 | `/workspace/groups`, `/workspace/groups/{name}` | User groups and their members ([below](#groups)) |
 | `/workspace/agents`, `/workspace/agents/{name}` | Agents: their permissions (read-only, user, operator or custom), which machines they reach, and their tokens, OAuth sign-ins and SSH keys ([Agents](people.md#agents)) |
@@ -84,12 +84,12 @@ Records (sessions, commands, file transfers, the execution history and the logs)
 
 The overview is the first page and refreshes itself. It covers the last 24 hours, 7 days or 30 days, chosen at the top right (`?days=7`, `?days=30`). A part shows only what you may read, and a line opens what it names.
 
-- **Sessions**, **Commands**, **File transfers** and **Jobs**: how many, and the difference from the period before; for jobs, how many failed when any did. Choose one to see its course, with people's part and agents' apart. A job's commands count as the job, not under **Commands**.
+- **Sessions**, **Commands**, **File transfers** and **Jobs**: how many, and the difference from the period before; for jobs, how many failed when any did. The one with the most to show is open; choose another to see its course. People's part and agents' are apart. A job's commands count as the job, not under **Commands**.
 - **Most active users** and **Most used machines**, by sessions and commands.
-- **To handle**: monitors that are down and other alerts firing, saved jobs whose last run failed or was refused, healing rules that cannot run, machines Beacon cannot connect to, probe locations that are offline, critical alerts that reach nobody, notification channels that keep failing, certificates, domains and tokens that expire soon, maintenance of the next seven days, and exposed, weak and reused passwords in your vault.
+- **To handle**: monitors that are down and other alerts firing, saved jobs whose last run failed or was refused, healing rules that cannot run or keep failing, machines Beacon cannot connect to, probe locations that are offline or whose machine has expired, critical alerts that reach nobody, notification channels that keep failing, certificates, domains and tokens that expire soon, maintenance of the next seven days, and exposed, weak and reused passwords in your vault.
 - **Live sessions**: who is on which machine, and since when.
 - **Uptime**, **Outages** and **Failed sign-ins**, at the end.
-- **Getting started**, for an owner until its steps are done: a probe location (Beacon's own counts), a monitor, a notification channel, a status page, a machine, a vault item and an agent connected over MCP. **Hide** hides them for good for that person, in every browser (`PUT /api/v1/me/preferences` with `getting_started_hidden`).
+- **Getting started**, for an owner in the first week, or as long as there is neither a machine nor a monitor, until these are done: a probe location (Beacon's own counts), a monitor, a notification channel, a status page, a machine, a vault item and an agent connected over MCP. **Hide** hides them for good for that person, in every browser (`PUT /api/v1/me/preferences` with `getting_started_hidden`).
 - A warning, with the reason, when critical alerts may not reach people.
 
 ### Monitoring {#monitors-and-status-pages}
@@ -114,7 +114,7 @@ Enrolling or explicitly replacing a machine starts a new history.
 
 ### The terminal {#the-terminal}
 
-Terminals open on the **Machines** page (`/workspace/terminal`): **Connect** on a machine opens one. The page shows your machines in a tree, a tab per session, the account to use, and a file manager over SFTP. `?machine=` opens one machine.
+Terminals open on the **Machines** page (`/workspace/terminal`): **Connect** on a machine opens one. The page then shows your machines in a tree, a tab per session, the account to use, and a file manager over SFTP. `?machine=` opens one machine.
 
 - **Tabs.** A middle click closes a tab. Alt+Shift+← and → show the tab before and after, Alt+Shift+1 to 9 the tab in that place, even while a terminal has the keyboard. The sessions stay open while you are on the console's other pages.
 - **When a session ends**, Enter, or **Reconnect**, opens a new one.

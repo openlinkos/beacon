@@ -106,6 +106,13 @@
 .tag button:hover { opacity: 1; }
 .tag-list { display: flex; flex-wrap: wrap; gap: 4px; }
 
+/* the first few of a cell's items on one line, and how many more there are */
+.few { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; }
+.few > .who { flex: 0 1 auto; margin-right: 6px; }
+.few-more { flex: none; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.few > .tag { min-width: 0; }
+.data-grid .few > .tag > span { overflow: hidden; }
+
 /* a state in words: a dot in its colour, and only what is wrong is written in it */
 .pill-status, .mon-pill, .state-pill, .live { display: inline-flex; align-items: center; gap: 7px; width: fit-content; color: var(--ink-2); font-size: 13px; font-style: normal; font-weight: 400; line-height: 20px; white-space: nowrap; }
 :is(.pill-status, .mon-pill, .state-pill) > .icon, .pill-status > .dot { display: none; }

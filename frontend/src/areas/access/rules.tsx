@@ -10,7 +10,7 @@ import { useI18n } from '../../lib/i18n'
 import { shut } from '../../lib/panels'
 import { href, Link, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, PageHeader, Who, toast, useConfirm, useDraft, useOpen } from '../../ui'
+import { DataTable, Dialog, EmptyState, Few, Field, FormProblem, Mark, PageHeader, Who, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import { targetIcon } from './marks'
 import { accountsOn, grants, holds, names, selects, subjectKeys, within, withParents } from './reach'
@@ -223,12 +223,6 @@ export function AccessRulesPage() {
       {adding && <RuleDialog machineGroups={machineGroups} subjects={subjects} people={people} targets={targets} onClose={closeAdd} onSaved={async () => { shut(closeAdd); await rules.reload() }} />}
     </div>
   )
-}
-
-// Few shows the first of a cell's items and how many more there are.
-function Few<X>({ items, max, text, render }: { items: X[]; max: number; text: (x: X) => string; render: (x: X) => ReactNode }) {
-  const rest = items.slice(max)
-  return <span className="few">{items.slice(0, max).map(render)}{rest.length > 0 && <span className="few-more" title={rest.map(text).join(', ')}>+{rest.length}</span>}</span>
 }
 
 // RuleFacts is a rule as it stands, for whoever does not change it here: someone's own access, which stands on their

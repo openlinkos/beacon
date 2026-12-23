@@ -1,10 +1,12 @@
 // Activity is what was done through the bastion over the range: a number for each kind of record, with what it
-// was the time before, and the chosen one's course, people's part and agents' apart.
-import { useRef, useState } from 'react'
+// was the time before, and the chosen one's course, people's part and agents' apart. It opens on the kind whose course
+// says most (course.ts), which stays until another is chosen or the range changes.
+import { useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import { useI18n } from '../../lib/i18n'
 import { href, Link } from '../../lib/router'
 import { Roll } from '../../ui'
+import { busiest } from './course'
 
 // Figure is a number over the range, the time before it, and its course; agents is their part of the course.
 export type Figure = { value: number | null; previous: number | null; seconds?: number; failed?: number; series: (number | null)[]; agents?: (number | null)[] }
@@ -38,8 +40,9 @@ function top(most: number): number {
 
 export function Activity({ kinds, from, to, bucket }: { kinds: Kind[]; from: number; to: number; bucket: number }) {
   const { t, format } = useI18n()
-  const [asked, choose] = useState(kinds[0].key)
-  const chosen = kinds.find(k => k.key === asked) ?? kinds[0]
+  const [asked, choose] = useState<string>()
+  const first = useMemo(() => busiest(kinds).key, [bucket])
+  const chosen = kinds.find(k => k.key === (asked ?? first)) ?? kinds[0]
   const tabs = useRef<HTMLDivElement>(null)
   const walk = (e: KeyboardEvent) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key]

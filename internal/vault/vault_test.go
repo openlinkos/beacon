@@ -400,6 +400,16 @@ func TestAgentGrants(t *testing.T) {
 	}
 
 	until := e.clock().Add(24 * time.Hour)
+	// A name nobody has is said back, also one that no agent could have.
+	for name, says := range map[string]string{
+		"duty-agnet": `there is no agent called "duty-agnet"`, "Duty Agent": `there is no agent called "Duty Agent"`, "": "name an agent",
+	} {
+		_, err := e.v.CreateGrant(e.ctx, e.alice, "console", GrantInput{Agent: name, ItemID: api.ID, Mode: ModeUse, Until: until})
+		want(t, err, ErrInput, "a grant to no agent")
+		if err.Error() != says {
+			t.Errorf("a grant to %q: %v", name, err)
+		}
+	}
 	g, err := e.v.CreateGrant(e.ctx, e.alice, "console", GrantInput{Agent: "duty-agent", ItemID: api.ID, Mode: ModeUse, Until: until})
 	if err != nil {
 		t.Fatal(err)

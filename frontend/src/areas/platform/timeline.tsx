@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, apiURL, csrf, ensureOK, errorText } from '../../lib/api'
-import { jobEventText } from '../../lib/healing'
+import { callReason, callState, jobEventText } from '../../lib/healing'
 import { msg, useI18n } from '../../lib/i18n'
 import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan } from '../../lib/session'
@@ -344,13 +344,15 @@ function EventRow({ e, run, onRun }: { e: TimelineEvent; run?: string; onRun?: (
   const audited = e.audit !== undefined && e.type && auditWords[e.type] && e.kind !== 'secret' && e.kind !== 'kube'
   const action = (e.kind === 'secret' || (e.kind === 'config' && !audited)) && e.type ? (vaultWords[e.type] ? t(vaultWords[e.type]) : e.type) : ''
   const ran = e.kind === 'job' ? jobEventText(t, e) : undefined
-  const words = (ran && [ran.title, ran.detail].filter(Boolean).join(' · ')) || shotWords(t, e) || changeWords(t, e) ||
+  // what a healing rule's callback came to
+  const called = e.kind === 'agent' && e.type !== 'job' && e.result ? { kind: 'webhook' as const, status: e.result, error: e.text } : undefined
+  const words = (called && [callState(t, called).text, callReason(t, called)].filter(Boolean).join(' · ')) || (ran && [ran.title, ran.detail].filter(Boolean).join(' · ')) || shotWords(t, e) || changeWords(t, e) ||
     (e.kind === 'severity_raised' && e.from && e.result ? t('{from} to {to}', { from: t(severityWords[e.from] ?? e.from), to: t(severityWords[e.result] ?? e.result) }) : '')
   const facts = ran ? '' : [
     e.via && (e.kind === 'sign_in' ? methodName(e.via) : viaText(t, e.via)),
     !vaultItem && (e.machine || e.target_name || e.target),
     e.member_of && t('member of {group}', { group: e.member_of }),
-    !['command', 'monitor', 'sign_in', 'severity_raised'].includes(e.kind) && e.result,
+    !called && !['command', 'monitor', 'sign_in', 'severity_raised'].includes(e.kind) && e.result,
   ].filter(Boolean).join(' · ')
   return (
     <li className="tl-event" data-kind={e.kind}>

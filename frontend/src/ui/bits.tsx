@@ -45,6 +45,12 @@ export function StatCard({ label, value, unit, tone, hint }: {
   )
 }
 
+// Few shows the first of a cell's items and how many more there are, the rest named on hover.
+export function Few<X>({ items, max, text, render }: { items: X[]; max: number; text: (x: X) => string; render: (x: X) => ReactNode }) {
+  const rest = items.slice(max)
+  return <span className="few">{items.slice(0, max).map(render)}{rest.length > 0 && <span className="few-more" title={rest.map(text).join(', ')}>+{rest.length}</span>}</span>
+}
+
 // Tag is a small pill in its colour, at low opacity, readable in both themes: a label (env), with a
 // value (env: prod) when there is one.
 export function Tag({ name, value, color, onRemove, removeLabel }: {

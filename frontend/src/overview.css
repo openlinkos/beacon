@@ -74,12 +74,12 @@
 .ov-list time { flex: none; margin-left: auto; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .ov-list b + time { min-width: 60px; margin-left: 0; text-align: right; }
 .ov-rank > p { display: flex; justify-content: flex-end; gap: 8px; margin: -26px 0 6px; font-size: 12px; color: var(--muted); pointer-events: none; }
-.ov-rank > p span, .ov-rank a > span:not(:first-child) { width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
-.ov-rank a { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 44px 44px; align-items: center; gap: 8px; min-height: 38px; margin: 0 -8px; padding: 0 8px; }
+.ov-rank > p span, .ov-rank a > span:not(:first-child) { width: 60px; text-align: right; font-variant-numeric: tabular-nums; }
+.ov-rank a { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 60px 60px; align-items: center; gap: 8px; min-height: 38px; margin: 0 -8px; padding: 0 8px; }
 .ov-rank a > i { height: 6px; }
 .ov-rank a > i > i { display: block; height: 100%; min-width: 3px; border-radius: 0 3px 3px 0; background: var(--series-1); }
 .ov-rank-name { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; white-space: nowrap; }
-.ov-rank-name small { overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: var(--muted); }
+.ov-rank-name > b { overflow: hidden; text-overflow: ellipsis; }
 
 /* monitoring and the sign-ins, in a line at the end */
 .ov-strip { display: flex; flex-wrap: wrap; margin: 0 calc(var(--in) * -1) calc(var(--in) * -1); border-top: 1px solid var(--border); }

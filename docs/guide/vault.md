@@ -6,7 +6,8 @@ Beacon's vault keeps a team's passwords, keys and service secrets, in personal v
 
 **Vault › Items** lists the items you may see:
 
-- **Filters**: all items, favourites, the archive, the trash, each type, your folders, your own vault and the collections.
+- **Filters**: all items, favourites, the archive, the trash, each type, your folders, your own vault and the collections. **+** beside **Folders** or **Collections** adds one.
+- **A chosen collection**: how many members it has, beside its name, opens its name, members, permissions and agents.
 - **The list**: copy an item's username, password and TOTP code, and sort by name, collection or last edit.
 - **The open item**: its fields to copy or show, websites, [passkeys](#passkeys) and attachments. Below them, **Access** (who can see it, and the agents that may use it) and **Activity** unfold.
 
@@ -14,7 +15,6 @@ Beacon's vault keeps a team's passwords, keys and service secrets, in personal v
 
 The other pages:
 
-- **Collections**: the collections you are in, with their members, permissions and agents.
 - **Send**, **Generator** and **Reports**.
 - **Import**, beside **New item**.
 - **Domain rules** ([equivalent domains](#matching)), **Emergency access** and **Export**, in **Personal settings**.

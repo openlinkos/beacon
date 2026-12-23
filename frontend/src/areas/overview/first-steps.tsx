@@ -8,6 +8,7 @@ import { useCan, useMe } from '../../lib/session'
 import { toast } from '../../ui'
 import { ruleChannelsOf } from '../monitoring/rule-channels'
 import type { Section } from '../platform/settings-form'
+import { isNew } from './new-install'
 
 // firstSteps are what a new install needs to be of use, in the order they come: a place to check from
 // (Beacon's own location counts), something to check, someone to tell, something for the public to see,
@@ -24,7 +25,8 @@ const firstSteps = [
 
 // FirstSteps is a new install's checklist for whoever sets Beacon up (an owner): each step its name, ticked
 // from what Beacon holds rather than from clicks, and a link to where it is done. It is gone once every
-// step is done, and for good once the person hides it (PUT /me/preferences, in every browser).
+// step is done or Beacon is in use (new-install.ts), and for good once the person hides it (PUT /me/preferences, in
+// every browser).
 export function FirstSteps({ monitors, machines }: { monitors: number; machines: number }) {
   const { t } = useI18n()
   const me = useMe()
@@ -32,7 +34,8 @@ export function FirstSteps({ monitors, machines }: { monitors: number; machines:
   const configures = useCan('config:write')
   const owner = admin && configures && me.kind === 'person'
   const [hidden, setHidden] = useState(!!me.getting_started_hidden)
-  const show = owner && !hidden
+  const people = useResource<{ users?: { created: string }[] }>(owner && !hidden ? '/users' : null)
+  const show = owner && !hidden && !!people.data && isNew(people.data.users ?? [], { monitors, machines })
   const locations = useResource<{ locations?: unknown[] }>(show ? '/config/locations' : null)
   const channels = useResource<{ channels?: unknown[] }>(show ? '/notification-channels' : null)
   const alerting = useResource<Section>(show && me.features.settings ? '/settings/alerting' : null)

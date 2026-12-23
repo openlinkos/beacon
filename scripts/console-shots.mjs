@@ -17,7 +17,7 @@ import { join } from 'node:path'
 const pages = [
   '/', '/monitors', '/alerts', '/maintenance', '/status-pages', '/machines', '/terminal', '/clusters', '/databases',
   '/jobs', '/sessions', '/commands', '/file-transfers', '/access-rules', '/ssh-access', '/vault',
-  '/vault/collections', '/vault/sends', '/vault/tools/generator', '/vault/reports', '/vault/settings', '/people', '/groups', '/agents',
+  '/vault/sends', '/vault/tools/generator', '/vault/reports', '/vault/settings', '/people', '/groups', '/agents',
   '/tokens', '/audit', '/sign-ins', '/changes', '/timeline', '/settings/general', '/settings/security', '/settings/email',
   '/settings/storage', '/notifications', '/notification-rules', '/alert-callbacks', '/locations', '/docker-hosts',
   '/account', '/vault/tools/domains', '/vault/emergency-access', '/vault/tools/export', '/mcp', '/api',

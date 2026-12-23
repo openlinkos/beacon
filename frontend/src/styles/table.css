@@ -161,8 +161,8 @@ td.cell-line > .data-cell { display: block; overflow: hidden; text-overflow: ell
   .data-grid tbody tr:hover { background: oklch(var(--tint) / 0.04); }
   .data-grid tbody tr:is([data-active='true'], [data-selected='true']) { background: var(--accent-soft); }
   .data-grid tbody tr[data-unfolded] { background: var(--surface-hover); border-radius: 10px 10px 0 0; }
-  .data-grid tbody td { display: block; width: auto !important; height: auto; padding: 0; border: 0; font-size: 12.5px; color: var(--muted); }
-  .data-grid tbody td[data-primary] { order: -1; flex: 1 1 60%; font-size: 13.5px; color: var(--ink); }
+  .data-grid tbody td { display: block; width: auto !important; max-width: 100%; height: auto; padding: 0; border: 0; font-size: 12.5px; color: var(--muted); }
+  .data-grid tbody td[data-primary] { order: -1; flex: 1 1 40%; min-width: 0; font-size: 13.5px; color: var(--ink); }
   .data-grid tbody td[data-primary] code { color: inherit; }
   .data-grid tbody td.data-unfold { order: -1; flex: none; width: 24px !important; margin-left: -4px; padding: 0; }
   .data-grid tbody td:is([data-align='end'], :has(> .data-cell > .menu)) { order: -1; flex: none; margin-left: auto; }

@@ -242,7 +242,7 @@ A machine has:
 
 **Change many machines at once**: tick them on **Machines**, then use **Open in terminal** (a tab on each) or **Change machines** in the bar:
 
-- **Machine groups**, **Labels** and **Note**: add, remove or set them.
+- **Machine groups** (a new one too), **Labels** and **Note**: add, remove or set them.
 - **Accounts**: add one with its note, or take one away. A machine that has it keeps it as it is, and each keeps at least one. An account added must exist on each machine, trusted for Beacon's CA (**Setup script**).
 - **Remove**, after a confirmation.
 

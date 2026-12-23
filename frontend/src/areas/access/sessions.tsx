@@ -36,8 +36,12 @@ function kindText(t: (s: string) => string, k: string): string {
   } as Record<string, string>)[k] ?? k
 }
 
+// byFiles is whether a session is a visit of the console's own file manager, whose command is Beacon's word for it.
+const byFiles = (s: Session) => s.kind === 'sftp' && s.command === 'file manager'
+
 // whatText says what a session is: its kind, on a database its engine, on a network device its protocol.
 function whatText(t: (s: string) => string, s: Session): string {
+  if (byFiles(s)) return t('File manager')
   const engine = s.database && databaseText(s.database.kind)
   return [s.kind === 'database' && engine ? engine : kindText(t, s.kind), s.kind !== 'database' && engine, s.protocol === 'telnet' && 'Telnet'].filter(Boolean).join(' · ')
 }
@@ -117,7 +121,7 @@ export function SessionTable({ machine: of, from = '', state = '', changes = 0 }
     {
       key: 'kind', header: t('Kind'), render: s => <span className="record-text">
         <span className="nowrap">{whatText(t, s)}</span>
-        {(s.command || s.pod) && <code className="cell-clip" title={s.command || s.pod}>{s.command || s.pod}</code>}
+        {(s.command || s.pod) && !byFiles(s) && <code className="cell-clip" title={s.command || s.pod}>{s.command || s.pod}</code>}
         {s.stopped === 'terminated' && <small className="muted-text" title={s.stop_reason}>{t('Ended by {who}', { who: s.stopped_by ?? '' })}</small>}
         {s.stopped === 'interrupted' && <small className="muted-text">{t('Interrupted')}</small>}
       </span>,

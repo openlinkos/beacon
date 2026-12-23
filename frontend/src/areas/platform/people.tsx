@@ -282,7 +282,7 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
         <div><dt>{t('Two-factor')}</dt><dd><TwoFactorPill on={user.two_factor} /></dd></div>
         <div><dt>{t('Email address')}</dt><dd>{user.email ? <EmailState email={user.email} confirmed={user.email_verified} /> : <span className="muted-text">{t('None')}</span>}</dd></div>
         <div><dt>{t('Groups')}</dt><dd className="tag-list">{memberOf.length ? memberOf.map(g => <Link key={g.name} href={href('/groups/' + encodeURIComponent(g.name))}>{g.name}</Link>) : <span className="muted-text">{t('None')}</span>}</dd></div>
-        <div><dt>{t('Last sign-in')}</dt><dd>{user.last_sign_in ? format.dateTime(user.last_sign_in) : t('Never')}</dd></div>
+        <div><dt>{t('Last sign-in')}</dt><dd>{user.last_sign_in ? <time dateTime={user.last_sign_in}>{format.dateTime(user.last_sign_in)}</time> : t('Never')}</dd></div>
         <div><dt>{t('Joined')}</dt><dd>{format.date(user.created)}{user.created_by && user.created_by !== 'setup' ? ' · ' + t('invited by {name}', { name: user.created_by }) : ''}</dd></div>
       </dl>
     </Card>
