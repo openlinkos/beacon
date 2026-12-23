@@ -94,11 +94,12 @@ archives:
 checksum:
   name_template: SHA256SUMS
   algorithm: sha256
-  extra_files: &extension
+  extra_files: &attached
     - glob: contrib/browser-extension/dist/beacon-extension-chrome.zip
       name_template: "beacon-extension_{{ .Version }}_chrome.zip"
     - glob: contrib/browser-extension/dist/beacon-extension-firefox.zip
       name_template: "beacon-extension_{{ .Version }}_firefox.zip"
+    - glob: deploy/compose.yaml
 
 sboms:
   - artifacts: archive
@@ -163,7 +164,7 @@ release:
     owner: openlinkos
     name: beacon
   prerelease: auto
-  extra_files: *extension
+  extra_files: *attached
   footer: |
     ## Verify
 

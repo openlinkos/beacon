@@ -44,7 +44,7 @@ services:
     mem_limit: 128m
 
 configs:
-  caddyfile:
+  caddyfile: # CADDY_SITES in .env names more hosts than one: https://a.example.com, https://b.example.com
     content: |
       ${CADDY_SITES:-${BEACON_PUBLIC_URL:-http://localhost:17001}} {
         encode zstd gzip
