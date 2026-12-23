@@ -65,7 +65,8 @@ button.mon-fold { cursor: pointer; }
 button.mon-fold:hover { background: var(--surface-hover); color: var(--ink); }
 .mon-fold .icon { transition: transform 200ms var(--ease); }
 .mon-fold[aria-expanded='true'] .icon { transform: rotate(90deg); }
-.mon-uptime[data-status='down'], .mon-uptime[data-status='degraded'] { color: var(--danger); }
+.mon-uptime[data-tone='danger'] { color: var(--danger); }
+.mon-uptime[data-tone='warning'] { color: var(--warning); }
 @media (max-width: 760px) {
   .data-grid tbody td.mon-name { min-width: 0; max-width: none; }
   .data-grid tbody td.mon-beats { flex: 1 1 100%; margin-top: 6px; }

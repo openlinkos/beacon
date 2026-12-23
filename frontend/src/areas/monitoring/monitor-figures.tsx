@@ -9,6 +9,7 @@ import type { Beat as StripBeat } from '../../ui'
 import { warnDays } from './expiry-warning'
 import { beatStatus, locationName, percent } from './shared'
 import type { Beat, Location, MonitorEvent, MonitorItem } from './shared'
+import { uptimeOf, uptimeTone } from './uptime'
 
 export type Stats = {
   uptime_24h?: number
@@ -42,7 +43,6 @@ export function Health({ m, stats: st, timed, note, tipOf }: {
 }) {
   const { t, format } = useI18n()
   const beats = m.state.beats ?? []
-  const down = m.state.status === 'down' || m.state.status === 'degraded'
   const said = [m.state.last_check ? t('Last check {when}', { when: format.relative(m.state.last_check) }) : t('No check yet'), note]
   const warn = warnDays(m)
   const expires = (at?: string) => <>{at && <time dateTime={at} title={format.dateTime(at)}>{format.day(at)}</time>}{!warn && (at ? ' · ' : '') + t('No warning')}</>
@@ -58,9 +58,9 @@ export function Health({ m, stats: st, timed, note, tipOf }: {
       <div className="mon-figures">
         {timed && <StatCard label={t('Response')} {...msCard(format, st.latency_ms ?? m.state.latency_ms)} hint={t('Current')} />}
         {timed && <StatCard label={t('Average response')} {...msCard(format, st.avg_latency_24h_ms)} hint={t('24 hours')} />}
-        <StatCard label={t('Uptime')} value={percent(format, st.uptime_24h)} hint={t('24 hours')} tone={down ? 'danger' : undefined} />
-        <StatCard label={t('Uptime')} value={percent(format, st.uptime_30d)} hint={t('30 days')} />
-        <StatCard label={t('Uptime')} value={percent(format, st.uptime_1y)} hint={t('1 year')} />
+        <StatCard label={t('Uptime')} value={percent(format, st.uptime_24h)} hint={t('24 hours')} tone={uptimeTone(st.uptime_24h)} />
+        <StatCard label={t('Uptime')} value={percent(format, st.uptime_30d)} hint={t('30 days')} tone={uptimeTone(st.uptime_30d)} />
+        <StatCard label={t('Uptime')} value={percent(format, st.uptime_1y)} hint={t('1 year')} tone={uptimeTone(st.uptime_1y)} />
         {st.cert_days_left !== undefined && (
           <StatCard label={t('Certificate')} value={st.cert_days_left} unit={t('days')} hint={expires(st.cert_expires_at)} tone={st.cert_days_left < (warn || 14) ? 'warning' : undefined} />
         )}
@@ -72,6 +72,8 @@ export function Health({ m, stats: st, timed, note, tipOf }: {
   )
 }
 
+const barOf = { good: 'up', fair: 'pending', poor: 'down' } as const
+
 // dayBeats are the last 90 days, each in the colour a status page gives its share: all of it up, a little of it
 // down, or more. A day nothing was checked on has none.
 function dayBeats(shares: NonNullable<Stats['daily_uptime']>, tipOf: (day: string, share?: number) => string): StripBeat[] {
@@ -81,7 +83,8 @@ function dayBeats(shares: NonNullable<Stats['daily_uptime']>, tipOf: (day: strin
     const day = new Date(last - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10)
     const share = by.get(day)
     const noon = day + 'T12:00:00' // the same day wherever it is read
-    return { status: share === undefined ? 'none' : share >= 0.999 ? 'up' : share >= 0.99 ? 'pending' : 'down', time: noon, tip: tipOf(noon, share), size: 1 }
+    const uptime = uptimeOf(share)
+    return { status: uptime ? barOf[uptime] : 'none', time: noon, tip: tipOf(noon, share), size: 1 }
   })
 }
 
