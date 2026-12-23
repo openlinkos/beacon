@@ -5,7 +5,7 @@
 ## 整体结构
 
 ```
-beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 ──▶ VictoriaMetrics ◀── vmalert（规则）
+beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 ──▶ VictoriaMetrics ◀── vmalert（规则，可选）
   ▲ 检测目标、检测模块、设置 ◀── 网关                                             │ 告警（Alertmanager API v2）
                                                                                   ▼
 人 ◀── 卡片、通知渠道、Pushover ◀── 告警通知 ◀── 路由（分组、抑制、静默）◀──────────── 网关 ◀── CI、Flux（变更事件）
@@ -16,25 +16,25 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 ```
 
 - **检测结果**：拨测节点把结果推给网关，网关写进 VictoriaMetrics，并交给 Beacon 判断监控项的状态。
-- **告警**：Beacon 把监控项的告警交给路由，vmalert 把其他规则的告警经网关交给路由。路由分组后，通知人和通知渠道，并执行自愈规则。
+- **告警**：Beacon 把监控项、没有上报的拨测节点和即将到期的资源的告警交给路由。装了 vmalert 时，它的规则触发的告警经网关交给路由。路由分组后，通知人和通知渠道，并执行自愈规则。
 - **访问**：人通过控制台，Agent 通过 REST 和 MCP，查看检测结果、写备注。机器和数据库都通过 SSH 服务访问，集群通过 Kubernetes 代理访问。
 
 ## 程序运行在哪里
 
 | 程序 | 运行在哪里 | 做什么 |
 | --- | --- | --- |
-| `beacon` | 中心（运行 Beacon 的机器），和 VictoriaMetrics、vmalert 在一起 | 服务本身（`serve`）和命令行：`config`、`setup`、`user`、`agent`、`token`、`enroll`、`machine`、`access`、`ssh`、`kube`、`database`、`silence`、`vault`、`audit`、`storage`、`drill`、`healthcheck`、`version` |
+| `beacon` | 中心（运行 Beacon 的机器），和 VictoriaMetrics 在一起 | 服务本身（`serve`）和命令行：`config`、`setup`、`user`、`agent`、`token`、`enroll`、`machine`、`access`、`ssh`、`kube`、`database`、`silence`、`vault`、`audit`、`storage`、`drill`、`healthcheck`、`version` |
 | `beacon-probe` | 每个拨测节点：边缘节点，或用户所在地的小 VPS | `agent` 把结果推给网关；`serve` 像 Blackbox Exporter 一样等待抓取；`check` 校验检测模块文件；`run` 检测一次 |
 | `beacon-oncall` | Agent 所在的机器 | 参考接收程序：校验 Webhook 的签名，启动你指定的 Agent 程序，从标准输入传入请求体 |
 
-参考部署（`deploy/`）在中心上运行四个容器：
+安装（`deploy/compose.yaml`）在中心上运行两个容器，另外两个按需启用：
 
 | 容器 | 内存上限 |
 | --- | --- |
-| Beacon | 256 MB |
+| Beacon | 512 MB |
 | VictoriaMetrics | 1 GB |
-| vmalert | 256 MB |
-| Caddy，负责 TLS | 128 MB |
+| Caddy，负责 TLS（`COMPOSE_PROFILES=https`） | 128 MB |
+| vmalert，用于自己的规则（`compose.vmalert.yaml`） | 256 MB |
 
 整套空闲时约占 200 MB 内存。每个拨测节点运行一个 `beacon-probe`，常驻内存 15 到 20 MB，systemd 上限为 64 MB。
 
@@ -44,11 +44,11 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 
 | 端口 | 给谁 | 提供什么 |
 | --- | --- | --- |
-| 17001 | 人和 Agent | REST API（`/api/v1`）、MCP（`/mcp`）及其 OAuth（`/.well-known/…`、`/oauth/…`）、公开页面（`/`、`/status`）、控制台（`/workspace`）、签名链接不登录即可打开的页面（`/console/alerts/{id}`、`/console/sessions/{id}`；已登录时打开控制台自己的页面）、Kubernetes 代理（`/k8s/CLUSTER`）、`/healthz`、`/livez`、`/readyz`、`/metrics`（只回答直连）和演练用的检测目标 |
+| 17001 | 人和 Agent | REST API（`/api/v1`）、MCP（`/mcp`）及其 OAuth（`/.well-known/…`、`/oauth/…`）、公开页面（`/`、`/status`）、控制台（`/workspace`）、签名链接不登录即可打开的页面（`/console/alerts/{id}`、`/console/sessions/{id}`；已登录时打开控制台自己的页面）、Kubernetes 代理（`/k8s/CLUSTER`）、`/healthz`、`/livez`、`/readyz`、`/metrics`（只回答直连）、演练用的检测目标，以及 17006 端口除指标查询以外的全部内容 |
 | 17002 | 人和 Agent，以及 NAT 后面的机器 | SSH 服务，直接对外开放，不经过 HTTP 代理 |
 | 17006 | 机器 | 网关：拨测节点、主机、心跳、规则引擎的告警、变更事件、指标查询 |
 
-在参考部署里，Caddy 把 17001 端口发布为 `https://status.example.com`，把 17006 端口发布为 `https://metrics.example.com`。17002 端口原样对外开放。
+反向代理只需要转发 17001 端口。17002 端口原样对外开放，17006 端口不对外开放。
 
 ## 状态存在哪里
 
@@ -58,7 +58,7 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 - **`master.key`**：和数据库在同一目录，首次启动时生成，权限 0600。设置里的密钥、SSH 服务的密钥、保管的凭据和密码库都用它加密。必须和数据库一起备份。
 - **SSH 会话的录像**：同一目录的 `recordings/YYYY/MM/DD/` 下，`ssh.recordings: s3` 时存到 S3 兼容的存储桶。保留 `ssh.keep`，默认 180 天。
 - **管理套接字**：同一目录的 `ctl.sock`，权限 0600，只有服务自己的用户和 root 能连接。命令行的 `setup`、`user`、`agent`、`token`、`enroll`、`machine`、`access`、`ssh`、`kube`、`database`、`silence`、`vault`、`config` 和 `drill` 通过它连接服务，不需要网络和令牌。
-- **指标和规则**：检测结果由 VictoriaMetrics 存储和查询（参考部署保留 400 天），监控项以外的规则由 vmalert 计算。每个监控项的状态、最近的检测、事件和可用率计数由 Beacon 保存。
+- **指标和规则**：检测结果由 VictoriaMetrics 存储和查询（保留 400 天）。监控项、没有上报的拨测节点和即将到期的资源由 Beacon 判断，自己写的规则由 vmalert 计算。每个监控项的状态、最近的检测、事件和可用率计数由 Beacon 保存。
 
 ## 告警的处理过程
 
@@ -68,7 +68,7 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 2. **Beacon 判断**。结果到达时判断一次，此外每 10 秒判断一次。
    - 某个拨测节点连续失败的次数超过监控项的重试次数，才算这个拨测节点失败。
    - 至少两个拨测节点失败，并且不少于有数据的节点的一半（或只有一个节点有数据），监控项才算故障。
-   - `ServiceDown` 立即触发，交给路由。其他规则由 vmalert 计算，用规则令牌发到网关的 `POST /api/v2/alerts`。
+   - `ServiceDown` 立即触发，交给路由。装了 vmalert 时，它的规则触发的告警用规则令牌发到网关的 `POST /api/v2/alerts`。
 3. **路由分组**。
    - 告警按 `alertname` 和 `service` 分组，路由规则另有规定的除外。
    - 新的告警组先等 `group_wait`（30 秒）再发出，之后最多每 `group_interval`（2 分钟）更新一次。

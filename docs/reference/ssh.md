@@ -209,7 +209,18 @@ Separate several values in one cell with semicolons. A file has at most 500 rows
 
 1. Turn on **Remote Login** in **System Settings › General › Sharing**, and make an account called `beacon`.
 
-2. As an administrator, run the two lines of the setup script that write `/etc/ssh/beacon_ca.pub` and `/etc/ssh/sshd_config.d/beacon.conf`.
+2. As an administrator, write these two files. The first holds the key from the line `echo` of the setup script, under **Setup** on the machine's page:
+
+   ```bash
+   sudo tee /etc/ssh/beacon_ca.pub <<'EOF'
+   ssh-ed25519 AAAA… beacon-ca
+   EOF
+   sudo tee /etc/ssh/sshd_config.d/beacon.conf <<'EOF'
+   Match User beacon
+     TrustedUserCAKeys /etc/ssh/beacon_ca.pub
+   Match all
+   EOF
+   ```
 
 3. Restart sshd:
 
