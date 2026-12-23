@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-da1c76e0
+sourceHash: sha256-093ad1af
 ---
 
 # 装在服务器上
@@ -44,7 +44,7 @@ sudo ./install.sh
 脚本把 `.env.example` 复制为 `.env`，启动 Beacon、VictoriaMetrics、vmalert 和 Caddy，导入初始目录和监控项，等四个容器都健康后结束。通常需要 1 到 2 分钟。成功时最后输出下面的内容和后续步骤：
 
 ```
-Validating with the images of v0.3.0-rc.63 …
+Validating with the images of v0.3.0-rc.64 …
 Waiting for Beacon …
 Waiting for all containers to be healthy …
 

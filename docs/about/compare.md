@@ -2,7 +2,7 @@
 
 Monitoring is compared with [Uptime Kuma](https://github.com/louislam/uptime-kuma), self-healing with [Nightingale](https://github.com/ccfos/nightingale) and [BlueKing Monitor](https://github.com/TencentBlueKing/bk-monitor), the bastion with [JumpServer](https://github.com/jumpserver/jumpserver), and the vault with [Vaultwarden](https://github.com/dani-garcia/vaultwarden) and Bitwarden's clients.
 
-Versions: Beacon `v0.3.0-rc.63`, and the open-source releases of December 2026: Uptime Kuma 2, Nightingale 9.4, BlueKing Monitor (its `master` branch), JumpServer 4 (the community edition), and Vaultwarden with Bitwarden's web vault, browser extensions and apps. Planned features are not marked **Yes**. [How to check](#how-to-check) says where the code and its tests are.
+Versions: Beacon `v0.3.0-rc.64`, and the open-source releases of December 2026: Uptime Kuma 2, Nightingale 9.4, BlueKing Monitor (its `master` branch), JumpServer 4 (the community edition), and Vaultwarden with Bitwarden's web vault, browser extensions and apps. Planned features are not marked **Yes**. [How to check](#how-to-check) says where the code and its tests are.
 
 | Mark | Means |
 | --- | --- |
