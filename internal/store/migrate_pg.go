@@ -15,7 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/events"
@@ -40,6 +42,14 @@ func MigrateToPostgres(src, dst Options) (bool, error) {
 		return false, err
 	}
 	defer func() { _ = source.Close() }()
+	reader, err := newSQLReader(source)
+	if err != nil {
+		return false, err
+	}
+	tables, err := sourceTables(source)
+	if err != nil {
+		return false, err
+	}
 	// the copy is one transaction, as long as the database is large: the statements keep their
 	// timeout, the transaction as a whole gets the time a big audit log takes
 	pg, err := kv.OpenPostgres(kv.PostgresOptions{DSN: dst.DSN, PoolSize: dst.PoolSize, StatementTimeout: dst.StatementTimeout,
@@ -47,8 +57,8 @@ func MigrateToPostgres(src, dst Options) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	// opening the logs makes the tables and a signer key of the destination's own; the copy then
-	// adopts the source's keys (in event_keys), so the checkpoints that come over still verify —
+	// opening the logs makes the tables and signer keys of the destination's own; the copy then puts
+	// the source's keys (in event_keys) in their place, so the checkpoints that come over still verify —
 	// and no checkpoint is written while the move runs (an interval nothing can reach), for the
 	// first one after the move covers everything, signed with the adopted key
 	migOpts := events.Options{Dialect: events.PostgreSQL, SignKey: dst.SignKey, CheckpointInterval: never, Now: time.Now}
@@ -57,13 +67,17 @@ func MigrateToPostgres(src, dst Options) (bool, error) {
 		_ = pg.Close()
 		return false, fmt.Errorf("%w: %w", ErrMigrating, err)
 	}
-	if _, err := events.Open(pg.Handle(), pg.WriteHandle(), "sign_ins", migOpts); err != nil {
-		_ = pg.Close()
-		return false, fmt.Errorf("%w: %w", ErrMigrating, err)
+	logs := []string{"secret_uses"} // nothingIn reads it, whether the source has one or not
+	for _, t := range tables {
+		if t.log() {
+			logs = append(logs, t.name)
+		}
 	}
-	if _, err := events.Open(pg.Handle(), pg.WriteHandle(), "secret_uses", migOpts); err != nil {
-		_ = pg.Close()
-		return false, fmt.Errorf("%w: %w", ErrMigrating, err)
+	for _, name := range logs {
+		if _, err := events.Open(pg.Handle(), pg.WriteHandle(), name, migOpts); err != nil {
+			_ = pg.Close()
+			return false, fmt.Errorf("%w: %w", ErrMigrating, err)
+		}
 	}
 	empty, err := nothingIn(pg)
 	if err != nil {
@@ -74,13 +88,12 @@ func MigrateToPostgres(src, dst Options) (bool, error) {
 		_ = pg.Close() // migrated already, or someone else's database
 		return false, nil
 	}
-	reader := &sqlReader{db: source}
 	err = pg.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		genesis, err := copyBuckets(tx, reader)
 		if err != nil {
 			return err
 		}
-		if err := copyEventTables(source, raw); err != nil {
+		if err := copyTables(source, raw, tables); err != nil {
 			return err
 		}
 		// the genesis record continues the chain the copy just laid down
@@ -88,7 +101,7 @@ func MigrateToPostgres(src, dst Options) (bool, error) {
 		if err := audit.AppendTx(raw, &event); err != nil {
 			return err
 		}
-		return checkMigratedCounts(tx, raw, reader, source)
+		return checkMigratedCounts(tx, raw, reader, source, tables)
 	})
 	if err != nil {
 		_ = pg.Close()
@@ -100,13 +113,26 @@ func MigrateToPostgres(src, dst Options) (bool, error) {
 	return true, nil
 }
 
-// sqlReader reads a SQLite database the way the bbolt migration reads its source: the store's
-// buckets in key order, with counts and sequences from the database itself.
+// sqlReader reads a SQLite database the way the bbolt migration reads its source: every bucket the
+// database holds, the vault's and those of other packages among them, with its count and sequence.
 type sqlReader struct {
-	db *kv.SQLite
+	db      *kv.SQLite
+	buckets [][]byte
 }
 
-func (r *sqlReader) Buckets() [][]byte { return Buckets }
+func newSQLReader(db *kv.SQLite) (*sqlReader, error) {
+	names, err := db.Buckets(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	r := &sqlReader{db: db}
+	for _, name := range names {
+		r.buckets = append(r.buckets, []byte(name))
+	}
+	return r, nil
+}
+
+func (r *sqlReader) Buckets() [][]byte { return r.buckets }
 
 func (r *sqlReader) View(fn func(kv.ROTx) error) error {
 	return r.db.View(func(tx kv.Tx) error { return fn(roTx{tx}) })
@@ -128,99 +154,81 @@ const migrateTimeout = time.Hour
 // never is a checkpoint interval nothing can reach: the migration writes no checkpoint of its own.
 var never = 87600 * 24 * time.Hour
 
-// eventCols is the event tables' shared column list.
-const eventCols = "seq, time, actor, on_behalf, via, action, object, detail, reason, context, ip, client, hash, prev_hash"
-
-// copyEventTables takes the event tables' rows as they are: the records with their chain, the
-// checkpoints with their signatures, the signer keys. The chain a copy leaves behind verifies, and
-// anything appended (the genesis record above) continues from it.
-func copyEventTables(src *kv.SQLite, raw *sql.Tx) error {
-	ctx := context.Background()
-	copyRows := func(table, cols string) error {
-		rows, err := src.Handle().QueryContext(ctx, `SELECT `+cols+` FROM `+table)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rows.Close() }()
-		n := countCommas(cols) + 1
-		ins := fmt.Sprintf(`INSERT INTO %s (%s) VALUES (%s)`, table, cols, repeatMarks(n)) //nolint:gosec // the table and columns are this file's own constants
-		vals := make([]any, n)
-		scan := make([]any, n)
-		for i := range scan {
-			scan[i] = &vals[i]
-		}
-		for rows.Next() {
-			if err := rows.Scan(scan...); err != nil {
-				return err
-			}
-			if _, err := raw.ExecContext(ctx, ins, vals...); err != nil {
-				return err
-			}
-		}
-		return rows.Err()
-	}
-	for _, t := range []string{"audit_events", "secret_uses", "sign_ins"} {
-		if !hasTable(src, t) { // a database from before the sign-in log
-			continue
-		}
-		if err := copyRows(t, eventCols); err != nil {
-			return err
-		}
-	}
-	if err := copyRows("event_checkpoints", "log, seq, first_seq, count, head, time, prev, hash, signer, signature"); err != nil {
-		return err
-	}
-	return copyKeys(src, raw)
+// sourceTable is a table of the source beside its key-value space: a log, or what the logs share (their
+// checkpoints, signer keys and the marks of pruned records).
+type sourceTable struct {
+	name    string
+	columns []string
 }
 
-// hasTable reports whether the SQLite database has the table.
-func hasTable(db *kv.SQLite, name string) bool {
-	var n int
-	err := db.Handle().QueryRowContext(context.Background(), `SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&n)
-	return err == nil && n > 0
-}
+// log reports whether the table is an event log: its records are chained.
+func (t sourceTable) log() bool { return slices.Contains(t.columns, "prev_hash") }
 
-// copyKeys adopts the source's signer keys over the ones the destination generated when it opened:
-// the checkpoints that came over were signed with them, and the chain verifies only with the same.
-func copyKeys(src *kv.SQLite, raw *sql.Tx) error {
-	ctx := context.Background()
-	rows, err := src.Handle().QueryContext(ctx, `SELECT log, key FROM event_keys`)
+// sourceTables reads from the source itself which tables it has and their columns, so that a log added to
+// the store moves without being named here.
+func sourceTables(src *kv.SQLite) ([]sourceTable, error) {
+	rows, err := src.Handle().QueryContext(context.Background(), `SELECT t.name, c.name
+		FROM sqlite_master AS t JOIN pragma_table_info(t.name) AS c
+		WHERE t.type = 'table' AND t.name NOT LIKE 'sqlite_%' AND t.name NOT IN ('kv', 'sequences')
+		ORDER BY t.name, c.cid`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
-	type pair struct {
-		log string
-		key []byte
-	}
-	var keys []pair
+	var tables []sourceTable
 	for rows.Next() {
-		var p pair
-		if err := rows.Scan(&p.log, &p.key); err != nil {
-			return err
+		var table, column string
+		if err := rows.Scan(&table, &column); err != nil {
+			return nil, err
 		}
-		keys = append(keys, p)
+		if n := len(tables); n == 0 || tables[n-1].name != table {
+			tables = append(tables, sourceTable{name: table})
+		}
+		last := &tables[len(tables)-1]
+		last.columns = append(last.columns, column)
 	}
-	if err := rows.Err(); err != nil {
+	return tables, rows.Err()
+}
+
+// copyTables takes the tables' rows as they are: the records with their chains, the checkpoints and prune
+// marks with their signatures, the signer keys. The chain a copy leaves behind verifies, and anything
+// appended (the genesis record above) continues from it. A table this version does not know fails the move.
+func copyTables(src *kv.SQLite, raw *sql.Tx, tables []sourceTable) error {
+	ctx := context.Background()
+	// the keys the destination made when it opened: what comes over was signed with the source's
+	if _, err := raw.ExecContext(ctx, `DELETE FROM event_keys`); err != nil {
 		return err
 	}
-	for _, p := range keys {
-		if _, err := raw.ExecContext(ctx, `INSERT INTO event_keys (log, key) VALUES ($1, $2)
-			ON CONFLICT (log) DO UPDATE SET key = excluded.key`, p.log, p.key); err != nil {
-			return err
+	for _, t := range tables {
+		if err := copyTable(ctx, src, raw, t); err != nil {
+			return fmt.Errorf("%s: %w", t.name, err)
 		}
 	}
 	return nil
 }
 
-func countCommas(s string) int {
-	n := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == ',' {
-			n++
+func copyTable(ctx context.Context, src *kv.SQLite, raw *sql.Tx, t sourceTable) error {
+	cols := `"` + strings.Join(t.columns, `", "`) + `"`
+	rows, err := src.Handle().QueryContext(ctx, `SELECT `+cols+` FROM "`+t.name+`"`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	ins := fmt.Sprintf(`INSERT INTO "%s" (%s) VALUES (%s)`, t.name, cols, repeatMarks(len(t.columns))) //nolint:gosec // the source's own names
+	vals := make([]any, len(t.columns))
+	scan := make([]any, len(t.columns))
+	for i := range scan {
+		scan[i] = &vals[i]
+	}
+	for rows.Next() {
+		if err := rows.Scan(scan...); err != nil {
+			return err
+		}
+		if _, err := raw.ExecContext(ctx, ins, vals...); err != nil {
+			return err
 		}
 	}
-	return n
+	return rows.Err()
 }
 
 // repeatMarks writes the PostgreSQL placeholders the destination takes: $1, $2, …
@@ -236,29 +244,26 @@ func repeatMarks(n int) string {
 }
 
 // checkMigratedCounts holds the copy to what the source held, before the transaction commits: every
-// bucket's count and sequence, and the event tables' rows (the audit's with the genesis record's
-// one more).
-func checkMigratedCounts(tx kv.Tx, raw *sql.Tx, src kv.Reader, sqlite *kv.SQLite) error {
+// bucket's count and sequence, and every table's rows (the audit's with the genesis record's one more).
+func checkMigratedCounts(tx kv.Tx, raw *sql.Tx, src kv.Reader, sqlite *kv.SQLite, tables []sourceTable) error {
 	if err := checkCounts(tx, raw, src, 0, 0); err != nil {
 		return err
 	}
 	ctx := context.Background()
-	for _, table := range []string{"audit_events", "secret_uses", "sign_ins", "event_checkpoints", "event_keys"} {
-		if !hasTable(sqlite, table) {
-			continue
-		}
+	for _, t := range tables {
 		var want, got int64
-		if err := sqlite.Handle().QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&want); err != nil {
+		count := `SELECT COUNT(*) FROM "` + t.name + `"`
+		if err := sqlite.Handle().QueryRowContext(ctx, count).Scan(&want); err != nil {
 			return err
 		}
-		if err := raw.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+table).Scan(&got); err != nil {
+		if err := raw.QueryRowContext(ctx, count).Scan(&got); err != nil {
 			return err
 		}
-		if table == "audit_events" && got == want+1 { // the genesis record makes one more
-			continue
+		if t.name == "audit_events" {
+			got-- // the genesis record
 		}
 		if got != want {
-			return fmt.Errorf("%s: copied %d of %d rows", table, got, want)
+			return fmt.Errorf("%s: copied %d of %d rows", t.name, got, want)
 		}
 	}
 	return nil
