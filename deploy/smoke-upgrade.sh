@@ -39,8 +39,7 @@ sed -i 's/interval: 5m/interval: 15s/' rules/expiry.yml
 grep -Fq 'interval: 15s' rules/expiry.yml
 printf 'resources:\n  - {name: example.com, kind: domain, expires: %s}\n' "$(date -u -d '+5 days' +%F)" > catalog/resources.yaml
 printf '127.0.0.1 %s %s\n' "$status_host" "$metrics_host" | sudo tee -a /etc/hosts >/dev/null
-sudo env STATUS_HOST="$status_host" METRICS_HOST="$metrics_host" ACME_EMAIL=ops@ci.invalid sh ./install.sh >"$work/install.log" ||
-  { cat "$work/install.log" >&2; exit 1; }
+sudo env STATUS_HOST="$status_host" METRICS_HOST="$metrics_host" ACME_EMAIL=ops@ci.invalid sh ./install.sh
 docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/caddy.crt"
 sudo install -m 0644 "$work/caddy.crt" /usr/local/share/ca-certificates/beacon-smoke.crt
 sudo update-ca-certificates >/dev/null
