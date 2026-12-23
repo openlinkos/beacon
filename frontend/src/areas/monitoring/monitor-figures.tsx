@@ -45,7 +45,7 @@ export function Health({ m, stats: st, timed, note, tipOf }: {
   const down = m.state.status === 'down' || m.state.status === 'degraded'
   const said = [m.state.last_check ? t('Last check {when}', { when: format.relative(m.state.last_check) }) : t('No check yet'), note]
   const warn = warnDays(m)
-  const expires = (at?: string) => [format.date(at), !warn && t('No warning')].filter(Boolean).join(' · ')
+  const expires = (at?: string) => <>{at && <time dateTime={at} title={format.dateTime(at)}>{format.day(at)}</time>}{!warn && (at ? ' · ' : '') + t('No warning')}</>
   const time = (at: string) => (Date.now() - Date.parse(at) < 20 * 3600_000 ? format.time(at) : format.dateTime(at))
   return (
     <div className="mon-health">
