@@ -18,12 +18,9 @@ import (
 // Files is one recordings store. A file that is not there reads as an error naming it; removing
 // one that is not there is no error.
 type Files interface {
-	// Create makes the file and returns its writer. A recording's name is its session's id, so a
-	// file of that name is not expected to exist.
-	Create(name string) (io.WriteCloser, error)
-	// WriteFile stores b under the name in one piece (a transcript).
-	WriteFile(name string, b []byte) error
-	// ReadFile returns what WriteFile stored.
+	// CreateStaged reserves a capture, readable under name once it is closed.
+	CreateStaged(name string) (filecapture.Capture, error)
+	// ReadFile returns all that is under the name (a transcript).
 	ReadFile(name string) ([]byte, error)
 	// Open streams what is under the name (a recording's replay).
 	Open(name string) (io.ReadCloser, error)
@@ -33,46 +30,8 @@ type Files interface {
 
 type captureWriter = filecapture.Capture
 
-type stagedFiles interface {
-	CreateStaged(string) (filecapture.Capture, error)
-}
-
-// createEvidence uses the private staging contract when provided by the files backend.
-func createEvidence(f Files, name string) (captureWriter, error) {
-	if staged, ok := f.(stagedFiles); ok {
-		return staged.CreateStaged(name)
-	}
-	w, err := f.Create(name)
-	if err != nil {
-		return nil, err
-	}
-	return legacyCapture{WriteCloser: w, remove: func() error { return f.Remove(name) }}, nil
-}
-
-type legacyCapture struct {
-	io.WriteCloser
-	remove func() error
-}
-
-func (w legacyCapture) Sync() error {
-	if file, ok := w.WriteCloser.(interface{ Sync() error }); ok {
-		return file.Sync()
-	}
-	return nil
-}
-
-// Keep keeps nothing: such a file cannot be cut to size.
-func (w legacyCapture) Keep(int64) error {
-	return errors.Join(errors.ErrUnsupported, w.Abandon())
-}
-
-func (w legacyCapture) Abandon() error { return errors.Join(w.Close(), w.remove()) }
-
 func writeEvidence(f Files, name string, data []byte) error {
-	if _, ok := f.(stagedFiles); !ok {
-		return f.WriteFile(name, data)
-	}
-	w, err := createEvidence(f, name)
+	w, err := f.CreateStaged(name)
 	if err != nil {
 		return err
 	}
@@ -103,18 +62,6 @@ func checkName(name string) error {
 	return nil
 }
 
-// Create implements Files.
-func (d DirFiles) Create(name string) (io.WriteCloser, error) {
-	if err := checkName(name); err != nil {
-		return nil, err
-	}
-	path := filepath.Join(d.Dir, filepath.FromSlash(name))
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return nil, err
-	}
-	return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // inside the recordings directory
-}
-
 // CreateStaged reserves a capture which becomes readable under name on Close.
 func (d DirFiles) CreateStaged(name string) (filecapture.Capture, error) {
 	if err := checkName(name); err != nil {
@@ -135,18 +82,6 @@ func (d DirFiles) Recover(name string) (bool, error) {
 		return info.Mode().IsRegular(), nil
 	}
 	return filecapture.Recover(d.Dir, path+activeSuffix, path)
-}
-
-// WriteFile implements Files.
-func (d DirFiles) WriteFile(name string, b []byte) error {
-	if err := checkName(name); err != nil {
-		return err
-	}
-	path := filepath.Join(d.Dir, filepath.FromSlash(name))
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(path, b, 0o600)
 }
 
 // ReadFile implements Files.
