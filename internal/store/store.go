@@ -525,6 +525,14 @@ func (s *Store) SetClock(now func() time.Time) {
 	s.signIns.SetClock(now)
 }
 
+// SetCheckpointInterval sets how often each log's chain is signed, from the next record on; 24h when d is
+// not above 0.
+func (s *Store) SetCheckpointInterval(d time.Duration) {
+	for _, l := range []*events.Log{s.audit, s.uses, s.cmds, s.moves, s.signIns} {
+		l.SetCheckpointInterval(d)
+	}
+}
+
 // RefreshTokens re-reads every token from the database into the in-memory cache, replacing what it
 // held. The cache is what open filled: a single process owns it, but the two instances of a
 // primary/standby pair share the database, and the standby's snapshot would not know the tokens

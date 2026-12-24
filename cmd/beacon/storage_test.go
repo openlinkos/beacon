@@ -2,10 +2,15 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgproto3"
 
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/kv"
@@ -123,5 +128,108 @@ func TestAMissingKeyFileIsNotReplaced(t *testing.T) {
 	defer func() { _ = st.Close() }()
 	if again, err := loadMasterKey(st, path); err != nil || !bytes.Equal(again, key) {
 		t.Errorf("with its key file back: %v", err)
+	}
+}
+
+// The service asks PostgreSQL to end a statement that hangs, and a session that waits for a lock or sits
+// idle in a transaction, when it opens the database: a stand-in for the server reads what it asks for.
+func TestPostgresSessionsAreBounded(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	asked := make(chan map[string]string, 1)
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+			msg, _ := pgproto3.NewBackend(conn, conn).ReceiveStartupMessage()
+			if m, ok := msg.(*pgproto3.StartupMessage); ok {
+				select {
+				case asked <- m.Parameters:
+				default:
+				}
+			}
+			_ = conn.Close()
+		}
+	}()
+	dir := t.TempDir()
+	dsn := filepath.Join(dir, "dsn")
+	if err := os.WriteFile(dsn, []byte("postgres://beacon@"+ln.Addr().String()+"/beacon?sslmode=disable"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var log bytes.Buffer
+	if code := serve([]string{"-data-dir", dir, "-storage", "postgres", "-postgres-dsn-file", dsn}, &log); code != 1 {
+		t.Fatalf("exit %d: %s", code, log.String())
+	}
+	select {
+	case got := <-asked:
+		for _, name := range []string{"statement_timeout", "lock_timeout", "idle_in_transaction_session_timeout"} {
+			if got[name] != "15000" {
+				t.Errorf("%s is %q, want 15000", name, got[name])
+			}
+		}
+	default:
+		t.Fatalf("the service never reached the server: %s", log.String())
+	}
+}
+
+// How often the operation log is signed is a setting: the one stored counts from the start, and a change
+// of it from then on.
+func TestCheckpointIntervalFollowsTheSettings(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "beacon.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+	now := time.Now()
+	st.SetClock(func() time.Time { return now })
+	open := func() *config.Manager {
+		mgr, err := config.OpenManager(st, bytes.Repeat([]byte{0x5a}, 32), config.Seed{PublicURL: "https://beacon.example.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mgr
+	}
+	set := func(mgr *config.Manager, every time.Duration) {
+		c, _ := mgr.Current()
+		next := *c
+		next.Storage.Audit.CheckpointInterval = config.Duration(every)
+		if _, _, err := mgr.Update(context.Background(), "alice", "console", config.SettingsInput{Settings: &next}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signedAfter := func(d time.Duration) bool {
+		if _, err := st.CheckpointAudit(); err != nil {
+			t.Fatal(err)
+		}
+		before, err := st.AuditCheckpoints()
+		if err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(d)
+		if err := st.Audit(store.AuditEntry{Actor: "alice", Action: "ack"}); err != nil {
+			t.Fatal(err)
+		}
+		after, err := st.AuditCheckpoints()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(after) > len(before)
+	}
+	set(open(), time.Hour)
+
+	mgr := open()
+	followCheckpointInterval(st, mgr)
+	if signedAfter(30*time.Minute) || !signedAfter(time.Hour) {
+		t.Error("the interval stored before the start does not count")
+	}
+	set(mgr, 5*time.Minute)
+	if signedAfter(4*time.Minute) || !signedAfter(5*time.Minute) {
+		t.Error("the interval changed while the service runs does not count")
 	}
 }

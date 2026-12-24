@@ -23,12 +23,26 @@ func storagePath(b config.Bootstrap) string {
 	return filepath.Join(b.DataDir, "beacon.db")
 }
 
+// statementTimeout is how long one PostgreSQL statement may run, and a session wait for a lock or sit
+// idle in a transaction, before the server cancels it: one that hangs would hold up every other write.
+const statementTimeout = 15 * time.Second
+
 func storeOptions(b config.Bootstrap) store.Options {
 	return store.Options{
-		Driver: b.StorageDriver,
-		Path:   storagePath(b),
-		DSN:    b.PostgresDSN,
+		Driver:           b.StorageDriver,
+		Path:             storagePath(b),
+		DSN:              b.PostgresDSN,
+		StatementTimeout: statementTimeout,
 	}
+}
+
+// followCheckpointInterval has the store sign its logs as often as the settings say, now and after each
+// change. The settings are in the database, so they are read only once it is open.
+func followCheckpointInterval(st *store.Store, mgr *config.Manager) {
+	set := func(c *config.Config) { st.SetCheckpointInterval(c.Storage.Audit.CheckpointInterval.D()) }
+	mgr.OnChange(set)
+	cfg, _ := mgr.Current()
+	set(cfg)
 }
 
 func openRead(stderr io.Writer, b config.Bootstrap) (*store.Store, bool) {
