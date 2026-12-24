@@ -361,7 +361,7 @@ func onlyAccount(ctx context.Context, c *ctl.Client, name string) (string, error
 
 // databaseSelectorText writes a rule's databases and the accounts it gives on them.
 func databaseSelectorText(r store.AccessRule) string {
-	sel := selectorText(r.Databases)
+	sel := r.Databases.Words()
 	if sel == "" {
 		return "-"
 	}

@@ -537,14 +537,14 @@ func RuleSummary(r AccessRule) string {
 		out = fmt.Sprintf("%q: %s -> %s as %s", r.Name, strings.Join(subs, ","), strings.Join(sel, ","), accounts)
 	}
 	if !r.Clusters.Empty() {
-		out += " -> clusters " + selectorWords(r.Clusters)
+		out += " -> clusters " + r.Clusters.Words()
 	}
 	if !r.Databases.Empty() {
 		as := "every account"
 		if len(r.DatabaseAccounts) > 0 {
 			as = strings.Join(r.DatabaseAccounts, ",")
 		}
-		out += " -> databases " + selectorWords(r.Databases) + " as " + as
+		out += " -> databases " + r.Databases.Words() + " as " + as
 	}
 	if !r.ValidFrom.IsZero() {
 		out += "; from " + r.ValidFrom.Format(time.RFC3339)
@@ -558,8 +558,8 @@ func RuleSummary(r AccessRule) string {
 	return out
 }
 
-// selectorWords says a selector in the audit log's words: all, names, group:ID, label:K=V.
-func selectorWords(s MachineSelector) string {
+// Words says a selector as the audit log and the command line do: all, names, group:ID, label:K=V.
+func (s MachineSelector) Words() string {
 	var sel []string
 	if s.All {
 		sel = append(sel, "all")
