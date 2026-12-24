@@ -94,7 +94,7 @@ Your team's passwords, one-time codes, SSH keys and API credentials live in the 
 
 <HomePart ground="morning" join>
 
-## Every agent has its own identity and access {#agents}
+## Every agent has its own access {#agents}
 
 Claude Code, Codex, Cursor and any other MCP client connect with one command. You choose what each can reach and for how long as it connects, and can withdraw that at any time. What agents and people do is recorded on one timeline. [Authorise an agent](/guide/agents)
 
