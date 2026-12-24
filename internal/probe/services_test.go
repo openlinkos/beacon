@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/mysqlwire"
 	"github.com/openlinkos/beacon/internal/scram/scramtest"
 )
 
@@ -484,9 +485,9 @@ func (f myFake) serve(c net.Conn) {
 		return
 	}
 	nonce := []byte("abcdefghij0123456789")
-	caps := uint32(myLongPassword | myConnectWithDB | myProtocol41 | myTransactions | mySecureConn | myPluginAuth)
+	caps := mysqlwire.ClientLongPassword | mysqlwire.ClientConnectWithDB | mysqlwire.ClientProtocol41 | mysqlwire.ClientTransactions | mysqlwire.ClientSecureConnection | mysqlwire.ClientPluginAuth
 	if f.tls != nil {
-		caps |= mySSL
+		caps |= mysqlwire.ClientSSL
 	}
 	g := append([]byte{10}, "8.0.36\x00"...)
 	g = append(g, 1, 0, 0, 0)
@@ -522,7 +523,7 @@ func (f myFake) serve(c net.Conn) {
 	}
 	good := false
 	switch plugin {
-	case myNativePassword:
+	case mysqlwire.NativePassword:
 		s1 := sha1.Sum([]byte(f.password))
 		stored := sha1.Sum(s1[:])
 		x := sha1.Sum(append(append([]byte{}, nonce...), stored[:]...))
@@ -532,7 +533,7 @@ func (f myFake) serve(c net.Conn) {
 			}
 			good = sha1.Sum(x[:]) == stored
 		}
-	case myCachingSHA2:
+	case mysqlwire.CachingSHA2:
 		if f.fullAuth {
 			write([]byte{1, 4})
 			answer := read()
@@ -602,10 +603,10 @@ func TestMySQL(t *testing.T) {
 		return Module{Prober: "mysql", MySQL: extra}
 	}
 	for name, f := range map[string]myFake{
-		"native":      {plugin: myNativePassword, password: "s3cret", value: "1"},
-		"caching":     {plugin: myCachingSHA2, password: "s3cret", value: "1"},
-		"switch":      {plugin: myCachingSHA2, switchTo: myNativePassword, password: "s3cret", value: "1"},
-		"full by RSA": {plugin: myCachingSHA2, fullAuth: true, password: "s3cret", value: "1"},
+		"native":      {plugin: mysqlwire.NativePassword, password: "s3cret", value: "1"},
+		"caching":     {plugin: mysqlwire.CachingSHA2, password: "s3cret", value: "1"},
+		"switch":      {plugin: mysqlwire.CachingSHA2, switchTo: mysqlwire.NativePassword, password: "s3cret", value: "1"},
+		"full by RSA": {plugin: mysqlwire.CachingSHA2, fullAuth: true, password: "s3cret", value: "1"},
 	} {
 		addr := serveFake(t, f.serve)
 		wantReason(t, name+" without a user", runService(t, p, Module{Prober: "mysql"}, addr), "")
@@ -613,9 +614,9 @@ func TestMySQL(t *testing.T) {
 		wantReason(t, name+" query", runService(t, p, login(SQLModule{Query: "SELECT 1", Expect: "1"}), addr), "")
 		wantReason(t, name+" another value", runService(t, p, login(SQLModule{Query: "SELECT 1", Expect: "2"}), addr), ReasonBanner)
 	}
-	wrong := serveFake(t, myFake{plugin: myNativePassword, password: "other"}.serve)
+	wrong := serveFake(t, myFake{plugin: mysqlwire.NativePassword, password: "other"}.serve)
 	wantReason(t, "wrong password", runService(t, p, login(SQLModule{}), wrong), ReasonAuth)
-	failing := serveFake(t, myFake{plugin: myNativePassword, password: "s3cret", value: "error"}.serve)
+	failing := serveFake(t, myFake{plugin: mysqlwire.NativePassword, password: "s3cret", value: "error"}.serve)
 	wantReason(t, "a failing query", runService(t, p, login(SQLModule{Query: "SELECT * FROM missing"}), failing), ReasonBanner)
 	refused := serveFake(t, myFake{refuse: 1130}.serve)
 	wantReason(t, "address refused, no user", runService(t, p, Module{Prober: "mysql"}, refused), "")
@@ -625,17 +626,17 @@ func TestMySQL(t *testing.T) {
 
 	cfg, pool := fakeTLS(t)
 	tp := &Prober{SecretsDir: p.SecretsDir, RootCAs: pool}
-	secure := serveFake(t, myFake{plugin: myCachingSHA2, fullAuth: true, password: "s3cret", tls: cfg}.serve)
+	secure := serveFake(t, myFake{plugin: mysqlwire.CachingSHA2, fullAuth: true, password: "s3cret", tls: cfg}.serve)
 	if r := runService(t, tp, login(SQLModule{ServiceTLS: ServiceTLS{TLS: true}}), secure); !r.Success || !hasCertExpiry(r) {
 		t.Errorf("full authentication over TLS: %+v", r)
 	}
 	if r := runService(t, tp, Module{Prober: "mysql", MySQL: SQLModule{ServiceTLS: ServiceTLS{TLS: true}}}, secure); !r.Success || !hasCertExpiry(r) {
 		t.Errorf("TLS without a user: %+v", r)
 	}
-	plainOnly := serveFake(t, myFake{plugin: myNativePassword, password: "s3cret"}.serve)
+	plainOnly := serveFake(t, myFake{plugin: mysqlwire.NativePassword, password: "s3cret"}.serve)
 	wantReason(t, "TLS not offered", runService(t, tp, login(SQLModule{ServiceTLS: ServiceTLS{TLS: true}}), plainOnly), ReasonTLS)
 	wantReason(t, "untrusted", runService(t, p, login(SQLModule{ServiceTLS: ServiceTLS{TLS: true}}), secure), ReasonTLS)
-	unknown := serveFake(t, myFake{plugin: myCachingSHA2, switchTo: "auth_gssapi_client", password: "s3cret"}.serve)
+	unknown := serveFake(t, myFake{plugin: mysqlwire.CachingSHA2, switchTo: "auth_gssapi_client", password: "s3cret"}.serve)
 	wantReason(t, "an unknown plugin", runService(t, p, login(SQLModule{}), unknown), ReasonAuth)
 }
 

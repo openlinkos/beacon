@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func resolver(t *testing.T, xrealip bool, trusted ...string) *Resolver {
+func resolver(t *testing.T, trusted ...string) *Resolver {
 	t.Helper()
 	ps := make([]netip.Prefix, 0, len(trusted))
 	for _, s := range trusted {
@@ -17,11 +17,11 @@ func resolver(t *testing.T, xrealip bool, trusted ...string) *Resolver {
 		}
 		ps = append(ps, p)
 	}
-	return New(ps, xrealip)
+	return New(ps)
 }
 
 func TestClientIP(t *testing.T) {
-	cdn := resolver(t, false, "10.0.0.0/8", "203.0.113.0/24")
+	cdn := resolver(t, "10.0.0.0/8", "203.0.113.0/24")
 	cases := []struct {
 		name, remote string
 		xff          []string
@@ -53,7 +53,7 @@ func TestClientIP(t *testing.T) {
 }
 
 func TestNoTrustedProxies(t *testing.T) {
-	r := resolver(t, false)
+	r := resolver(t)
 	req := httptest.NewRequest("GET", "/", nil)
 	req.RemoteAddr = "127.0.0.1:1234"
 	req.Header.Set("X-Forwarded-For", "1.2.3.4")
@@ -62,26 +62,11 @@ func TestNoTrustedProxies(t *testing.T) {
 	}
 }
 
-func TestXRealIP(t *testing.T) {
-	r := resolver(t, true, "127.0.0.0/8", "::1/128")
-	req := httptest.NewRequest("GET", "/", nil)
-	req.RemoteAddr = "127.0.0.1:1234"
-	req.Header.Set("X-Real-IP", "198.51.100.7")
-	req.Header.Set("X-Forwarded-For", "1.2.3.4")
-	if got, _ := r.ClientIP(req); got.String() != "198.51.100.7" {
-		t.Fatalf("X-Real-IP should take precedence: %s", got)
-	}
-	req.RemoteAddr = "198.51.100.1:1"
-	if got, _ := r.ClientIP(req); got.String() != "198.51.100.1" {
-		t.Fatalf("X-Real-IP should be ignored when the source is untrusted: %s", got)
-	}
-}
-
 func FuzzClientIP(f *testing.F) {
 	f.Add("10.0.0.1:1", "1.2.3.4, 10.0.0.2")
 	f.Add("[::1]:1", "garbage,,, ")
-	r := New(nil, false)
-	cdn := resolver(&testing.T{}, false, "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
+	r := New(nil)
+	cdn := resolver(&testing.T{}, "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7")
 	f.Fuzz(func(t *testing.T, remote, xff string) {
 		req := httptest.NewRequest("GET", "/", nil)
 		req.RemoteAddr = remote
@@ -94,9 +79,9 @@ func FuzzClientIP(f *testing.F) {
 	})
 }
 
-// Only X-Forwarded-For names the client, unless X-Real-IP is to be used.
+// Only X-Forwarded-For names the client.
 func TestOtherHeadersNameNobody(t *testing.T) {
-	r := resolver(t, false, "10.0.0.0/8")
+	r := resolver(t, "10.0.0.0/8")
 	for name, value := range map[string]string{"Forwarded": "for=198.51.100.7", "Via": "1.1 proxy", "X-Real-IP": "198.51.100.7"} {
 		req := httptest.NewRequest(http.MethodGet, "/", nil)
 		req.RemoteAddr = "10.0.0.1:5000"

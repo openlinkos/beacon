@@ -44,7 +44,7 @@ func (c *sftpClient) realpath(p string) (string, error) {
 	if p == "" {
 		p = "."
 	}
-	if _, err := c.send(fxpRealpath, p); err != nil {
+	if err := c.send(fxpRealpath, p); err != nil {
 		return "", err
 	}
 	t, body, err := c.reply()
@@ -64,7 +64,7 @@ func (c *sftpClient) realpath(p string) (string, error) {
 
 // stat is p's attributes, a link followed.
 func (c *sftpClient) stat(p string) (dirEntry, error) {
-	if _, err := c.send(fxpStat, p); err != nil {
+	if err := c.send(fxpStat, p); err != nil {
 		return dirEntry{}, err
 	}
 	t, body, err := c.reply()
@@ -89,7 +89,7 @@ func (c *sftpClient) readDir(dir string, limit int) ([]dirEntry, error) {
 	var out []dirEntry
 	seen := map[string]bool{}
 	for {
-		if _, err := c.send(fxpReaddir, h); err != nil {
+		if err := c.send(fxpReaddir, h); err != nil {
 			return out, err
 		}
 		t, body, err := c.reply()
@@ -298,7 +298,7 @@ func (g *Gate) archiveFile(fs *fileSession, tw *tar.Writer, h *tar.Header, file 
 	var n int64
 	var rerr error
 	for n < h.Size {
-		if _, rerr = fs.c.send(fxpRead, fh, uint64(n), uint32(min(32<<10, h.Size-n))); rerr != nil {
+		if rerr = fs.c.send(fxpRead, fh, uint64(n), uint32(min(32<<10, h.Size-n))); rerr != nil {
 			break
 		}
 		var t byte
@@ -333,7 +333,7 @@ func (g *Gate) archiveFile(fs *fileSession, tw *tar.Writer, h *tar.Header, file 
 
 // readlink is where the link at p points.
 func (c *sftpClient) readlink(p string) (string, error) {
-	if _, err := c.send(fxpReadlink, p); err != nil {
+	if err := c.send(fxpReadlink, p); err != nil {
 		return "", err
 	}
 	t, body, err := c.reply()

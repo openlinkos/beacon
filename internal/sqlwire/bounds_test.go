@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/openlinkos/beacon/internal/mysqlwire"
 )
 
 // A row's values take room in a Result whatever they hold: rows of many NULLs count against its limit as
@@ -59,7 +61,7 @@ func TestMySQLColumnNamesBounded(t *testing.T) {
 	go func() {
 		seq := byte(0)
 		for range 300 {
-			if _, err := w.Write(myPackets(&seq, col)); err != nil {
+			if _, err := w.Write(mysqlwire.Packets(&seq, col)); err != nil {
 				return
 			}
 		}

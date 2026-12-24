@@ -15,7 +15,7 @@ import (
 // /64, the block one host usually holds, so that a host cannot pass the limit by changing addresses.
 func TestRegistrationsCountPerNetwork(t *testing.T) {
 	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
-	s := &Server{Auth: &api.Auth{IP: clientip.New([]netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, false)}, Now: func() time.Time { return now }}
+	s := &Server{Auth: &api.Auth{IP: clientip.New([]netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")})}, Now: func() time.Time { return now }}
 	from := func(addr string) bool {
 		r := httptest.NewRequest("POST", RegisterPath, nil)
 		r.RemoteAddr = "127.0.0.1:40000"
@@ -54,7 +54,7 @@ func TestRegistrationsCountPerNetwork(t *testing.T) {
 // counts without forgetting an address that has reached its limit, and that the table stays bounded.
 func TestRegistrationCountsSurviveAFlood(t *testing.T) {
 	now := time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)
-	s := &Server{Auth: &api.Auth{IP: clientip.New([]netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}, false)}, Now: func() time.Time { return now }}
+	s := &Server{Auth: &api.Auth{IP: clientip.New([]netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")})}, Now: func() time.Time { return now }}
 	from := func(addr string) bool {
 		r := httptest.NewRequest("POST", RegisterPath, nil)
 		r.RemoteAddr = "127.0.0.1:40000"

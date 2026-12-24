@@ -52,7 +52,7 @@ func newCodeEnv(t *testing.T) codeEnv {
 	mgr.OnChange(configure)
 	e.Bridge.SetMailer(m)
 	pol := DefaultPolicy
-	auth := &Auth{Store: e.Store, IP: clientip.New(nil, false), Policy: func() SignInPolicy { return pol }}
+	auth := &Auth{Store: e.Store, IP: clientip.New(nil), Policy: func() SignInPolicy { return pol }}
 	mux := http.NewServeMux()
 	srv := &Server{Bridge: e.Bridge, Auth: auth, Log: slog.Default(), Settings: mgr, Mail: m}
 	srv.Console = cookieConsole{srv}

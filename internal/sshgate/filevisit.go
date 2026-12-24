@@ -196,7 +196,7 @@ func openSFTP(cl *ssh.Client) (*sftpClient, error) {
 		return nil, fmt.Errorf("%w: the machine has no SFTP server", ErrUnreachable)
 	}
 	c := &sftpClient{ch: ch, r: bufio.NewReaderSize(ch, 64<<10)}
-	_, err = c.send(fxpInit, uint32(3))
+	err = c.send(fxpInit, uint32(3))
 	if err == nil {
 		_, _, err = c.reply()
 	}

@@ -96,7 +96,7 @@ func TestPagesFollowTheSettingsAndTheReader(t *testing.T) {
 	if err != nil {
 		t.Skip("no time zone database:", err)
 	}
-	e.srv.UpdateSettings(i18n.ZH, shanghai, nil, config.Branding{})
+	e.srv.UpdateSettings(i18n.ZH, shanghai, config.Branding{})
 	english, chinese := "Agent-native SRE infrastructure.", i18n.T(i18n.ZH, "Agent-native SRE infrastructure.")
 	// the deployment's language for a browser that asks for none
 	if a := e.get("/"); !strings.Contains(a.body, chinese) || strings.Contains(a.body, english) {

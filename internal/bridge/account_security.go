@@ -63,19 +63,16 @@ func SignInSessionViews(list []store.ConsoleSession, current string) []SignInSes
 }
 
 // actOnPerson checks that who may act on the account called username: an admin, within the account's
-// role (withinRole). It returns the account.
-func (b *Bridge) actOnPerson(who Actor, username, what string) (store.Account, error) {
+// role (withinRole).
+func (b *Bridge) actOnPerson(who Actor, username, what string) error {
 	if !b.admin(who) {
-		return store.Account{}, fmt.Errorf("%w: %s needs an owner account or a standalone token with accounts:write", ErrForbidden, what)
+		return fmt.Errorf("%w: %s needs an owner account or a standalone token with accounts:write", ErrForbidden, what)
 	}
 	a, ok := b.d.Store.Account(username)
 	if !ok {
-		return store.Account{}, fmt.Errorf("%w: no account %q", store.ErrNotFound, username)
+		return fmt.Errorf("%w: no account %q", store.ErrNotFound, username)
 	}
-	if err := b.withinRole(who, a.Role); err != nil {
-		return store.Account{}, err
-	}
-	return a, nil
+	return b.withinRole(who, a.Role)
 }
 
 // ResetTwoFactor takes a person's second factors off their account, for someone who lost their
@@ -84,7 +81,7 @@ func (b *Bridge) actOnPerson(who Actor, username, what string) (store.Account, e
 // in with their password alone next, and are asked to set it up again when the owner requires it.
 // Their console sessions end.
 func (b *Bridge) ResetTwoFactor(ctx context.Context, who Actor, username string) error {
-	if _, err := b.actOnPerson(who, username, "resetting two-factor sign-in"); err != nil {
+	if err := b.actOnPerson(who, username, "resetting two-factor sign-in"); err != nil {
 		return err
 	}
 	_, _, err := b.d.Store.ResetSecondFactors(username, func(before, _ store.Account) []store.AuditEntry {
@@ -139,7 +136,7 @@ func (b *Bridge) EmailCodesChanged(ctx context.Context, who Actor, on bool) {
 
 // UserSessions lists a person's console sessions, for an administrator.
 func (b *Bridge) UserSessions(who Actor, username string) ([]SignInSessionView, error) {
-	if _, err := b.actOnPerson(who, username, "listing someone's sessions"); err != nil {
+	if err := b.actOnPerson(who, username, "listing someone's sessions"); err != nil {
 		return nil, err
 	}
 	return SignInSessionViews(b.d.Store.AccountSessions(username), ""), nil
@@ -148,7 +145,7 @@ func (b *Bridge) UserSessions(who Actor, username string) ([]SignInSessionView, 
 // EndUserSessions ends every console session of a person, and reports how many there were. What they
 // may do is unchanged: they can sign in again.
 func (b *Bridge) EndUserSessions(ctx context.Context, who Actor, username string) (int, error) {
-	if _, err := b.actOnPerson(who, username, "ending someone's sessions"); err != nil {
+	if err := b.actOnPerson(who, username, "ending someone's sessions"); err != nil {
 		return 0, err
 	}
 	n := b.d.Store.DeleteAccountSessions(username, "")
@@ -163,7 +160,7 @@ func (b *Bridge) EndUserSessions(ctx context.Context, who Actor, username string
 // DeleteUser removes a person with their agents and every credential those have (store.DeleteAccount);
 // what they did stays on record. Nobody removes their own account here, and Beacon keeps an owner.
 func (b *Bridge) DeleteUser(ctx context.Context, who Actor, username string) ([]string, error) {
-	if _, err := b.actOnPerson(who, username, "removing people"); err != nil {
+	if err := b.actOnPerson(who, username, "removing people"); err != nil {
 		return nil, err
 	}
 	if p, ok := b.caller(who); ok && p.Person() && p.User == username {

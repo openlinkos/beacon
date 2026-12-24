@@ -295,20 +295,18 @@ func in(column string, values []string, not bool) (string, []any) {
 	return column + op + marks + ")", args
 }
 
+// signer names, in the checkpoints it signs (HMAC-SHA256), the key each log makes for itself at random
+// and keeps in the database (storedKey). That holds off a tamperer who cannot write the tables; whoever
+// can write them all could sign again.
+const signer = "generated"
+
 // Options is how a Log is opened.
 type Options struct {
 	// Dialect is the database under the handles: SQLite (the default) or PostgreSQL.
 	Dialect Dialect
-	// SignKey signs checkpoints (HMAC-SHA256). When nil, one is made at random and kept in the
-	// database, which holds a tamperer who cannot write the tables — but whoever can write them
-	// all could re-sign; the key hierarchy that comes with the vault replaces this with a key
-	// derived from the root key, and SignerID names whichever is in use.
-	SignKey []byte
 	// Listed gives the log the indexes a list of its records is read by, with filters and in the order of
 	// time: by object, time and action, and those that failed (Filter.ContextFailed).
 	Listed bool
-	// SignerID names the key in the checkpoints it signs ("generated" for the one made here).
-	SignerID string
 	// CheckpointInterval is how often a checkpoint is written as records arrive; 24h by default.
 	// A checkpoint is written no sooner than this since the last one.
 	CheckpointInterval time.Duration
@@ -342,7 +340,6 @@ type Log struct {
 	table       string
 	dialect     Dialect
 	key         []byte
-	signer      string
 	listed      bool
 	interval    atomic.Int64 // a time.Duration: the settings change it while records arrive
 	now         func() time.Time
@@ -370,22 +367,15 @@ func Open(read, write *sql.DB, name string, o Options) (*Log, error) {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
-	if o.SignerID == "" {
-		o.SignerID = "generated"
-	}
 	l := &Log{read: read, write: write, table: name, dialect: o.Dialect, listed: o.Listed, now: o.Now}
 	l.SetCheckpointInterval(o.CheckpointInterval)
 	if err := l.create(); err != nil {
 		return nil, err
 	}
-	key := o.SignKey
-	if len(key) == 0 {
-		var err error
-		if key, err = l.storedKey(); err != nil {
-			return nil, err
-		}
+	var err error
+	if l.key, err = l.storedKey(); err != nil {
+		return nil, err
 	}
-	l.key, l.signer = key, o.SignerID
 	return l, nil
 }
 
@@ -748,7 +738,7 @@ func (l *Log) checkpointTx(tx *sql.Tx, seq uint64, hash string, last Checkpoint)
 		first, count = last.Seq+1, seq-last.Seq
 	}
 	c := Checkpoint{Log: l.table, Seq: seq, FirstSeq: first, Count: count, Head: hash,
-		Time: l.now().UTC(), Prev: last.Hash, Signer: l.signer}
+		Time: l.now().UTC(), Prev: last.Hash, Signer: signer}
 	chash := sha256.Sum256(canonicalCheckpoint(&c))
 	c.Hash = hex.EncodeToString(chash[:])
 	c.Signature = sign(l.key, &c)

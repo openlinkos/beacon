@@ -30,7 +30,7 @@ type RouteContext = {
 }
 
 type RouteDef = {
-  path: string // '/groups', '/groups/:name'; '*' at the end matches the rest ('/files/*')
+  path: string // '/groups', '/groups/:name'
   render: (ctx: RouteContext) => ReactNode
   scope?: string // 'a|b': whoever lacks all of them is told the page is not theirs
   absolute?: boolean // path is from the site's root, not /workspace
@@ -68,10 +68,6 @@ function compile(pattern: string): Compiled {
       .replace(/\/+$/, '')
       .split('/')
       .map(part => {
-        if (part === '*') {
-          names.push('*')
-          return '(.*)'
-        }
         if (part.startsWith(':')) {
           names.push(part.slice(1))
           return '([^/]+)'

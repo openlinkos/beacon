@@ -145,7 +145,7 @@ func (g *Gate) forwardPostgres(ctx context.Context, client *chanConn, who Actor,
 		return
 	}
 	user := st.Params["user"]
-	account, _, err := g.dbAccount(who, d, user)
+	account, err := g.dbAccount(who, d, user)
 	if err != nil {
 		_ = sqlwire.PGRefuse(client, "28000", "beacon: "+err.Error())
 		return
@@ -193,7 +193,7 @@ func (g *Gate) forwardMySQL(ctx context.Context, client *chanConn, who Actor, d 
 		}
 		return
 	}
-	account, _, err := g.dbAccount(who, d, hello.User)
+	account, err := g.dbAccount(who, d, hello.User)
 	if err != nil {
 		_ = sqlwire.MyRefuse(client, hello.Seq, 1045, "28000", "beacon: "+err.Error())
 		return

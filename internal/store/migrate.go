@@ -62,13 +62,13 @@ func Migrate(boltPath string, o Options) (bool, error) {
 	}
 	// the event tables first: the emptiness check reads them
 	audit, err := events.Open(db.Handle(), db.WriteHandle(), "audit_events",
-		events.Options{Dialect: dialect, SignKey: o.SignKey, CheckpointInterval: o.CheckpointInterval, Now: time.Now})
+		events.Options{Dialect: dialect, Now: time.Now})
 	if err != nil {
 		_ = db.Close()
 		return false, fmt.Errorf("%w: %w", ErrMigrating, err)
 	}
 	if _, err := events.Open(db.Handle(), db.WriteHandle(), "secret_uses",
-		events.Options{Dialect: dialect, SignKey: o.SignKey, CheckpointInterval: o.CheckpointInterval, Now: time.Now}); err != nil {
+		events.Options{Dialect: dialect, Now: time.Now}); err != nil {
 		_ = db.Close()
 		return false, fmt.Errorf("%w: %w", ErrMigrating, err)
 	}
@@ -158,13 +158,13 @@ func openKV(o Options) (kv.SQL, events.Dialect, error) {
 		if err := os.MkdirAll(filepath.Dir(o.Path), 0o700); err != nil {
 			return nil, 0, err
 		}
-		db, err := kv.OpenSQLite(kv.SQLiteOptions{Path: o.Path, JournalMode: o.JournalMode, Synchronous: o.Synchronous, BusyTimeout: o.BusyTimeout})
+		db, err := kv.OpenSQLite(kv.SQLiteOptions{Path: o.Path})
 		return db, events.SQLite, err
 	}
 	if !strings.EqualFold(strings.TrimSpace(o.Driver), "postgres") {
 		return nil, 0, fmt.Errorf("storage driver %q: sqlite or postgres", o.Driver)
 	}
-	db, err := kv.OpenPostgres(kv.PostgresOptions{DSN: o.DSN, PoolSize: o.PoolSize, StatementTimeout: o.StatementTimeout})
+	db, err := kv.OpenPostgres(kv.PostgresOptions{DSN: o.DSN, StatementTimeout: o.StatementTimeout})
 	return db, events.PostgreSQL, err
 }
 

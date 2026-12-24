@@ -3,8 +3,6 @@ package web
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/json"
 	"html"
 	"io"
@@ -22,8 +20,6 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/crypto/ssh"
-
 	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
@@ -33,6 +29,7 @@ import (
 	"github.com/openlinkos/beacon/internal/probenow"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/version"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
@@ -101,19 +98,6 @@ func (b *fakeBot) told(parts ...string) bool {
 		}
 	}
 	return false
-}
-
-func keySigner(t *testing.T) ssh.Signer {
-	t.Helper()
-	_, k, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := ssh.NewSignerFromKey(k)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
 }
 
 const (
@@ -191,7 +175,7 @@ func newEnvWithDeps(t *testing.T, lang i18n.Lang, with func(*bridge.Deps)) *env 
 	}
 
 	dir := t.TempDir()
-	gate, err := sshgate.New(sshgate.Deps{Store: st, HostKey: keySigner(t), CA: keySigner(t), Dir: dir, Lang: lang, Pages: pages, Bot: e.bot, LocalMachines: true, // the machines listen on loopback
+	gate, err := sshgate.New(sshgate.Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: dir, Lang: lang, Pages: pages, Bot: e.bot, LocalMachines: true, // the machines listen on loopback
 		Now: func() time.Time { return e.now }})
 	if err != nil {
 		t.Fatal(err)
@@ -261,8 +245,7 @@ func newEnvWithDeps(t *testing.T, lang i18n.Lang, with func(*bridge.Deps)) *env 
 		t.Fatal(err)
 	}
 	e.srv = &Server{Bridge: e.b, SSH: gate, Auth: &api.Auth{Store: st, Now: func() time.Time { return e.now }}, Pages: pages, Lang: lang, Location: time.UTC, Now: func() time.Time { return e.now },
-		Store: st, Config: e.cdb, Version: "v0.3.0-test",
-		Hooks: []config.Agent{{Name: "oncall", Kind: "webhook", URL: "https://hooks.example.com/beacon?key=hook-secret", Severities: []string{"critical"}}}}
+		Store: st, Config: e.cdb, Version: "v0.3.0-test"}
 	e.mux = http.NewServeMux()
 	e.srv.Register(e.mux)
 	return e

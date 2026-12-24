@@ -112,7 +112,7 @@ func (g *Gate) RunSQL(ctx context.Context, who Actor, name string, in SQLInput) 
 	if !p.Has("machines:ssh") {
 		return SQLResult{}, fmt.Errorf("%w: using a database requires the machines:ssh scope", ErrForbidden)
 	}
-	account, _, err := g.dbAccount(who, d, in.Account)
+	account, err := g.dbAccount(who, d, in.Account)
 	if err != nil {
 		return SQLResult{}, err
 	}
