@@ -17,7 +17,7 @@ When the server has no reverse proxy, use the Caddy that comes with Beacon.
 
 3. Run `docker compose up -d`, wait a moment, and open `https://beacon.example.com`.
 
-It requests and renews the certificate automatically.
+Caddy requests and renews the certificate.
 
 ## With your own reverse proxy {#own-proxy}
 

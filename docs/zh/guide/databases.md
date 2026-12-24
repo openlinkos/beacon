@@ -4,7 +4,7 @@ sourceHash: sha256-9110b639
 
 # 数据库
 
-成员或 Agent 需要查询线上数据时，通常要先获得数据库的密码。密码交给 Beacon 保管以后，成员和 Agent 按各自的授权通过 Beacon 连接数据库，由 Beacon 代为登录，执行的每条语句都有记录。
+成员或 Agent 需要查询线上数据时，通常要先拿到数据库的密码。密码交给 Beacon 保管以后，成员和 Agent 按各自的授权通过 Beacon 连接数据库，由 Beacon 代为登录，执行的每条语句都有记录。
 
 ## 添加数据库 {#add-a-database}
 
@@ -33,7 +33,7 @@ ssh -N -o HostKeyAlias=beacon -L 15432:orders:5432 -p 17002 alice@beacon.example
 psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 ```
 
-图形客户端的用法相同：连接 `127.0.0.1:15432`，密码留空。如果客户端要求必须填写密码，填任意内容即可。
+图形客户端的用法相同：连接 `127.0.0.1:15432`，密码留空。如果客户端要求必须填写密码，随意填写一个。
 
 ## 授权成员使用数据库 {#share}
 

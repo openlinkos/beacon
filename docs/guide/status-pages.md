@@ -20,13 +20,13 @@ If a monitor's name is not suitable for the public, click the name in the editor
 
 ## Keep your users informed {#updates}
 
-When a monitor goes down, an incident appears on the status page automatically. To tell your users how the fix is going, open the alert, write a line starting with `public:` under **Notes** and click **Add note**. It appears under the incident:
+When a monitor goes down, an incident appears on the status page. To tell your users how the fix is going, open the alert, write a line starting with `public:` under **Notes** and click **Add note**. It appears under the incident:
 
 ```
 public: We are switching the database over and expect to be back in 10 minutes.
 ```
 
-[Planned maintenance](maintenance.md) is shown automatically too. For anything else your users should know, write an **Announcement** on the right of the editor and click **Publish**.
+[Planned maintenance](maintenance.md) is shown there too. For anything else your users should know, write an **Announcement** on the right of the editor and click **Publish**.
 
 ## Use your own domain {#domain}
 

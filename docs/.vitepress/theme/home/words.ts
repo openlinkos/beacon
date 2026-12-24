@@ -39,9 +39,9 @@ const en = {
   terminal: 'Replay: an agent finds and fixes the fault in the shop',
   play: 'Play',
   film: (r: Recording) =>
-    'A complete recording from a demonstration environment, ' +
-    (r.took > r.lasts ? `${r.took} seconds long with pauses over ${r.idle} seconds shortened` : `${r.took} seconds long`) +
-    '. The fault was set up in advance.',
+    (r.took > r.lasts
+      ? `The whole run took ${r.took} seconds, with pauses over ${r.idle} seconds shortened in the recording`
+      : `The whole run took ${r.took} seconds`) + ', and the fault was set up in advance for the demonstration.',
   licence: 'Apache License 2.0',
   privacy: { text: 'Privacy', link: 'https://openlinkos.com/privacy' },
 };
@@ -81,9 +81,8 @@ const zh: typeof en = {
   terminal: '回放：Agent 排查并修复商城的故障',
   play: '播放',
   film: (r) =>
-    '演示环境中的完整录像，' +
-    (r.took > r.lasts ? `全程 ${r.took} 秒，超过 ${r.idle} 秒的停顿已剪短` : `全程 ${r.took} 秒`) +
-    '，故障为预先设置。',
+    (r.took > r.lasts ? `整个过程用时 ${r.took} 秒，录像中超过 ${r.idle} 秒的停顿已缩短` : `整个过程用时 ${r.took} 秒`) +
+    '，故障是为演示预先设置的。',
   licence: 'Apache 许可证 2.0',
   privacy: { text: '隐私说明', link: 'https://openlinkos.com/zh/privacy' },
 };

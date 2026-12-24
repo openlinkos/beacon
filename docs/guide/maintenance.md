@@ -2,7 +2,7 @@
 
 ## Plan maintenance {#plan}
 
-Downtime you know about in advance, such as an upgrade or a migration, can be planned as maintenance, so that you receive no needless alerts while it lasts.
+Downtime you know about in advance, such as an upgrade or a migration, can be planned as maintenance.
 
 1. Open **Monitoring › Maintenance** and click **Add maintenance**.
 

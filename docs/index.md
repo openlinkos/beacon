@@ -27,7 +27,7 @@ Your team and its agents look after the same production systems. Beacon grants e
 
 ## Watch an agent handle an outage {#replay}
 
-This demonstration has a self-healing rule that starts Claude Code when the shop's alert fires. Below is everything it did on web-1 to find and fix the fault, command by command and line by line. [Let an agent handle alerts](/guide/agent-alerts)
+This demonstration has a self-healing rule that starts Claude Code when the shop's alert fires. Below is what it did on web-1 to find and fix the fault, with every command it ran and every file it changed on record. [Let an agent handle alerts](/guide/agent-alerts)
 
 <template #wide>
 
@@ -82,7 +82,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 ## Agents use a credential without ever seeing it {#vault}
 
-Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, where each person sees only what is shared with them, and the browser extension fills them in. When an agent has to call an API, you can let it use one API credential until a date you set. [Vault docs](/guide/vault)
+Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared with the people who need them and filled in by the browser extension when they sign in to a site. When an agent has to call an API, you can let it use one API credential until a date you set. [Vault docs](/guide/vault)
 
 <template #side>
 
@@ -96,7 +96,7 @@ Your team's passwords, one-time codes, SSH keys and API credentials live in the 
 
 ## Every agent has its own identity and access {#agents}
 
-Claude Code, Codex, Cursor and any other MCP client connect with one command, each with its own access and expiry, which you can withdraw at any time. With self-healing set up, an alert starts an agent automatically. What people and agents do is recorded on one timeline. Beacon does not approve or block commands. [Authorise an agent](/guide/agents)
+Claude Code, Codex, Cursor and any other MCP client connect with one command. You choose what each can reach and for how long as it connects, and can withdraw that at any time. With self-healing set up, an alert that fires starts an agent to handle it. Agents run commands without waiting for approval, and what they and your colleagues do is recorded on one timeline. [Authorise an agent](/guide/agents)
 
 <template #side>
 
