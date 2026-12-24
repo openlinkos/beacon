@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0283b670
+sourceHash: sha256-5fbc4793
 ---
 
 # 配置 HTTPS
@@ -21,11 +21,11 @@ sourceHash: sha256-0283b670
 
 3. 运行 `docker compose up -d`，等一会儿，打开 `https://beacon.example.com`。
 
-证书会自动申请，到期自动续，不用管。
+证书会自动申请，到期自动续。
 
 ## 已有反向代理 {#own-proxy}
 
-服务器上已经跑着 Caddy 或 Nginx 的话，证书还是由它管，只要把这个域名转给 Beacon。
+服务器上已经跑着 Caddy 或 Nginx，证书还是由它管，只要把这个域名转给 Beacon。
 
 1. 在 `.env` 里只写 `BEACON_PUBLIC_URL=https://beacon.example.com` 这一行，运行 `docker compose up -d`。
 

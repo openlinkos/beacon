@@ -1,4 +1,4 @@
-# Members
+# People
 
 ## Invite a member {#invite}
 
@@ -9,9 +9,9 @@
 
 3. The link is shown only this once, so copy it straight away and send it to that person alone. It works once and expires after 24 hours.
 
-When they open the link and choose a username and a password, they are in.
+They are in once they open the link and choose a username and a password.
 
-The role decides what they can do. Each role includes everything the ones above it can do:
+Each role can do everything the roles above it can:
 
 | Role | Can |
 | --- | --- |
@@ -31,9 +31,9 @@ With two-factor sign-in, you enter a six-digit code from your phone as well as y
 
    ![Setting up two-factor sign-in, with the QR code and the field for the code](/media/guide/two-step-en.webp)
 
-3. Keep the recovery codes somewhere safe. If you ever lose the phone, they are how you sign in.
+3. Keep the recovery codes somewhere safe. They are how you sign in if you lose the phone.
 
-If typing a code every time is a nuisance, click **Add passkey** on the same page and sign in with your fingerprint or face from then on.
+To avoid typing a code every time, click **Add passkey** on the same page and sign in with your fingerprint or face.
 
 An owner can also tick **Require two-factor sign-in of everyone** under **System settings › Security**.
 
@@ -55,7 +55,7 @@ Open the person's page and choose one of these from its **⋯** menu:
 Removing is permanent, and nothing in their personal vault can be recovered. If you are not sure, disable the account first.
 :::
 
-If you only want to make someone sign in again, click **Sign out everywhere** under **Signed-in devices** on their page.
+To only make someone sign in again, click **Sign out everywhere** under **Signed-in devices** on their page.
 
 ## Next {#next}
 

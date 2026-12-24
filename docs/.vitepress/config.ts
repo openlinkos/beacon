@@ -94,7 +94,7 @@ const parts = (zh: boolean): Part[] => {
         g(
           'Administration',
           '管理',
-          p('/guide/people', 'Members', '成员'),
+          p('/guide/people', 'People', '成员'),
           p('/guide/https', 'Set up HTTPS', '配置 HTTPS'),
           p('/guide/upgrade', 'Upgrade', '升级'),
           p('/guide/backup', 'Back up', '备份'),
@@ -194,7 +194,7 @@ const site: Omit<OpenLinkOSConfig, 'brand'> = {
   },
   locales: {
     root: {
-      description: "Open-source monitoring, bastion and password vault. It's 3 a.m.: let the agent get up first.",
+      description: "Open-source monitoring, bastion and password vault. It's 3 a.m. The agent is already on it.",
       themeConfig: { nav: nav(false), sidebar: sidebar(false) },
     },
     zh: {

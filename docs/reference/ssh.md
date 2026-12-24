@@ -1,6 +1,6 @@
 # SSH
 
-The daily steps are in the guide: [Machines](../guide/machines.md), [Log in](../guide/login.md) and [Access rules](../guide/access.md).
+The daily steps are in the guide: [Machines](../guide/machines.md), [Log in to a machine](../guide/login.md) and [Access rules](../guide/access.md).
 
 Run the command line in the folder of `compose.yaml`. In the examples, Beacon's public address is `beacon.example.com:17002`.
 
@@ -38,7 +38,7 @@ For a machine Beacon cannot reach. The machine must be able to reach Beacon's pu
    cat /etc/ssh/beacon_connect_key.pub
    ```
 
-2. In Beacon, press **Add machine**, set **Route** to **Behind NAT**, paste the public key into **Connector key**, and save.
+2. In Beacon, click **Add machine**, set **Route** to **Behind NAT**, paste the public key into **Connector key**, and save.
 
 3. On the machine's page, under **Setup**, copy the script and run it on the machine as root.
 
@@ -46,7 +46,7 @@ For a machine Beacon cannot reach. The machine must be able to reach Beacon's pu
 See the version first with `ssh -V`. Before 9.8, delete the line with `PerSourcePenaltyExemptList` from the script. Otherwise sshd does not start, and you are locked out of the machine.
 :::
 
-The script installs the service `beacon-connector`, which reconnects by itself. The list of machines shows whether it is connected.
+The script installs the service `beacon-connector`, which reconnects automatically. The list of machines shows whether it is connected.
 
 To add the public key later, or change it:
 
@@ -68,7 +68,7 @@ For a network with one machine that can be reached from outside. That machine is
    docker compose exec beacon beacon machine add db-1 10.0.0.12 -gateway edge-1
    ```
 
-3. On its page, press **Run setup**.
+3. On the machine's page, click **Run setup**.
 
 The gateway's sshd must allow TCP forwarding, as it does by default. To allow it to certain machines only, write `/etc/ssh/sshd_config.d/beacon-gateway.conf` on the gateway:
 
@@ -85,9 +85,9 @@ A gateway cannot go through another gateway, and cannot be removed while machine
 
 ## Connection tokens {#connection-tokens}
 
-For clients that cannot use a key, such as FileZilla and WinSCP. A token is a temporary password for one account on one machine.
+For clients where a password is easier to set up than a key, such as FileZilla and WinSCP. A token is a temporary password for one account on one machine.
 
-1. On the machine's page, press **Get connection token**, choose the account, how long it lasts and how many sign-ins, and press **Make connection token**.
+1. On the machine's page, click **Get connection token**, choose the account, how long it lasts and how many sign-ins, and click **Make connection token**.
 
 2. Copy the user name and the password. The password is shown only once.
 
@@ -105,7 +105,7 @@ For clients that cannot use a key, such as FileZilla and WinSCP. A token is a te
 | First sign-in | Within 5 minutes of making it |
 | Who | People only, not agents |
 
-To end one sooner, press **Revoke** beside it in **Connection tokens**, under **Personal settings › My account**.
+To end one sooner, click **Revoke** beside it in **Connection tokens**, under **Personal settings › My account**.
 
 ## Port forwarding {#port-forwarding}
 
@@ -123,11 +123,11 @@ Statements of PostgreSQL and MySQL are recorded too when the connection is not e
 
 For switches and routers that speak only Telnet. Telnet is not encrypted: go through a [gateway](#gateway) in the device's own network where you can.
 
-1. Press **Add machine**, set **Protocol** to **Telnet, for a network device**, enter the address, and choose a **Gateway**.
+1. Click **Add machine**, set **Protocol** to **Telnet, for a network device**, enter the address, and choose a **Gateway**.
 
-2. On the device's page, under **Accounts**, press **Set login** and enter the device's user name and password.
+2. On the device's page, under **Accounts**, click **Set login** and enter the device's user name and password.
 
-3. Press **Check connection**, then **Connect**.
+3. Click **Check connection**, then **Connect**.
 
 Or on the command line:
 
@@ -238,9 +238,9 @@ PerSourcePenaltyExemptList 203.0.113.7
 
 Earlier versions do not know this line. Do not add it there.
 
-## Stop and resume {#pause}
+## Pause access from the command line {#pause}
 
-The same as **Pause all SSH access** under **Bastion › SSH access**, and **End** on a session's page:
+These commands do the same as **Pause all SSH access** under **Bastion › SSH access**, and **End** on a session's page:
 
 ```bash
 docker compose exec beacon beacon ssh pause
@@ -251,7 +251,7 @@ docker compose exec beacon beacon ssh terminate SESSION -reason "wrong machine"
 
 ## Remove a machine {#remove}
 
-Press **Remove** in the **⋯** menu of its page. Its sessions and recordings stay. Then, on the machine as root, delete the files Beacon wrote:
+Click **Remove** in the **⋯** menu of the machine's page. Its sessions and recordings are kept. Then, on the machine as root, delete the files Beacon wrote:
 
 ```bash
 rm -f /etc/ssh/beacon_ca.pub /etc/ssh/sshd_config.d/beacon*.conf

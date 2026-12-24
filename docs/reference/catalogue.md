@@ -21,7 +21,7 @@ docker compose exec beacon beacon config import /tmp/import -dry-run
 docker compose exec beacon beacon config import /tmp/import
 ```
 
-An import replaces everything: what the files do not hold is removed. `-dry-run` prints what would change. An unknown field, an ID given twice or a value out of range refuses the whole import with `config.invalid`. Each import is a version under **Audits › Changes**, where it can be reverted.
+An import replaces everything: anything that is not in the files is removed. `-dry-run` prints what would change. If a file has an unknown field, a duplicate ID or a value out of range, the whole import is refused with `config.invalid`. Each import is a version under **Audits › Changes**, where it can be reverted.
 
 | File | Holds |
 | --- | --- |
@@ -54,8 +54,8 @@ locations:
 | `address` |  |  | A CDN node's address |
 | `rotation` |  |  | The CDN's DNS name. Beacon compares its answer with the nodes' health |
 | `standby` | `false` |  | In the rotation only when another node fails |
-| `probe.timeout` | `0s` | At most `1m` | The least time a check gets here |
-| `probe.retries` | 0 | 0–2 | Tries again at once when there is no answer |
+| `probe.timeout` | `0s` | At most `1m` | The minimum timeout of a check at this location |
+| `probe.retries` | 0 | 0–2 | Retries immediately when there is no answer |
 
 ## Monitors {#monitors}
 
@@ -129,7 +129,7 @@ status_pages:
 | Field | Default | Values | What it is |
 | --- | --- | --- | --- |
 | `name` |  | `a-z0-9-` | Required. The page is at `/status/NAME` |
-| `title` |  | Up to 120 characters | Required. A text, or one for each language: `{en: …, zh: …}`. The same for the other texts |
+| `title` |  | Up to 120 characters | Required. A text, or one for each language: `{en: …, zh: …}`. The other texts can be written the same way |
 | `description` |  | Up to 1000 characters |  |
 | `footer` |  | Up to 500 characters |  |
 | `host` |  |  | A domain of its own, served at `/` |

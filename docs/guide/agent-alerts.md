@@ -1,6 +1,6 @@
 # Let an agent handle alerts
 
-Once [Claude Code is connected](agents.md), you can simply ask it when an alert arrives:
+Once [Claude Code is connected](agents.md), you can ask it when an alert arrives:
 
 ```
 Handle the alerts firing in Beacon, and leave the cause and the outcome as a note.
@@ -12,7 +12,7 @@ To have Claude Code start investigating the moment an alert fires, you need a ma
 
 1. Under **User management › Agents**, click **New agent**. Enter a name, choose **Token** under **How it connects** and the machines it can log in to under **Machines**, then click **Make the agent**. The token is shown only once, so copy it now.
 
-2. On that computer, copy the link of the `beacon-oncall` that suits it from the [releases page](https://github.com/openlinkos/beacon/releases). Unpack it in a new folder and save the token there as the file `token`:
+2. On that computer, copy the link of the `beacon-oncall` for its system from the [releases page](https://github.com/openlinkos/beacon/releases). Unpack it in a new folder and save the token there as the file `token`:
 
    ```bash
    mkdir ~/beacon-agent && cd ~/beacon-agent
@@ -22,7 +22,7 @@ To have Claude Code start investigating the moment an alert fires, you need a ma
 
 3. Back in the console, open **Monitoring › Self-healing** and click **Add rule**. Enter a name, choose **HTTP callback** under **Kind**, and enter `http://ADDRESS_OF_THIS_COMPUTER:17007` under **URL**. Click **Generate** beside **Signing secret**. The secret is also shown only once: copy it, save it in the same folder as the file `secret`, then click **Save**.
 
-4. Still in that folder, start `beacon-oncall`:
+4. In that folder, start `beacon-oncall`:
 
    ```bash
    BEACON_TOKEN_FILE=$PWD/token ./beacon-oncall -secret-file secret -log-dir logs \
@@ -37,7 +37,7 @@ Claude Code now starts at the next critical alert. It reads what each probe loca
 
 ![An alert's timeline with an agent's finding and conclusion](/media/guide/alert-agent-en.webp)
 
-People are still notified as usual, and acknowledging remains their decision. Every command the agent runs can be [replayed](sessions.md), and each run's output is in the `logs` folder.
+People are notified as usual, and acknowledging remains their decision. Every command the agent runs can be [replayed](sessions.md), and each run's output is in the `logs` folder.
 
 ## Adjust how the agent works {#adjust}
 

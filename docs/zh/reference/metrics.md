@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-50805a2d
+sourceHash: sha256-f9ee5256
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -39,11 +39,11 @@ import "../../.vitepress/reference/ref.css"
 | `beacon_resource_expiry_timestamp_seconds` | `resource`、`kind` | [资源](catalogue.md#resources)到期时间 |
 | `beacon_rotation_resolve_success` | `rotation` | DNS 轮询能解析时为 1 |
 | `beacon_rotation_members` | `rotation` | 解析出的地址数 |
-| `beacon_location_in_rotation` | `location`、`rotation`、`role` | 拨测节点的地址在其中时为 1 |
-| `beacon_rotation_unknown_address` | `rotation`、`address` | 其中不属于任何拨测节点的地址 |
+| `beacon_location_in_rotation` | `location`、`rotation`、`role` | 拨测节点的地址在这个轮询里时为 1 |
+| `beacon_rotation_unknown_address` | `rotation`、`address` | 轮询里不属于任何拨测节点的地址 |
 | `beacon_token_expiry_timestamp_seconds` | `token`、`subject` | 令牌到期时间 |
 | `beacon_ssh_machines` |  | 机器数 |
-| `beacon_ssh_connector_machines` |  | 自己连出来的机器数 |
+| `beacon_ssh_connector_machines` |  | 主动连接 Beacon（NAT 后）的机器数 |
 | `beacon_ssh_connectors` |  | 其中已连接的数量 |
 | `beacon_ssh_open` |  | 打开的 SSH 连接和工具调用 |
 | `beacon_ssh_paused` |  | 访问暂停时为 1 |
@@ -56,7 +56,7 @@ import "../../.vitepress/reference/ref.css"
 | `beacon_gateway_changes_limited_total` |  | 每分钟超过 60 个而被拒绝的变更事件 |
 | `beacon_gateway_alerts_limited_total` | `token` | 每分钟超过 120 次而被拒绝的告警提交 |
 | `beacon_gateway_alerts_capped_total` | `token` | 一次超过 200 条而丢弃的告警 |
-| `beacon_gateway_alerts_dropped_total` | `token` | 只有规则引擎才能发送、因而丢弃的告警：`Watchdog` 和级别 `none` |
+| `beacon_gateway_alerts_dropped_total` | `token` | 只有规则引擎能发、别的令牌发来就丢弃的告警：`Watchdog` 和级别 `none` |
 | `beacon_router_alerts_capped_total` | `sender`、`reason` | 同一令牌超过 500 条（`alerts`）或 50 组（`groups`）而丢弃的告警 |
 | `go_goroutines` |  | Goroutine 数 |
 | `go_memstats_heap_inuse_bytes` |  | 使用中的堆内存 |
@@ -65,7 +65,7 @@ import "../../.vitepress/reference/ref.css"
 
 ## 检测结果 {#probes}
 
-都带有标签 `job="probe"`、`location`、`region`、`network` 和 `host`。检测还带有 `monitor`、`service`、`severity`、`failure_domain`、`module` 和监控项自己的标签。
+这些指标都带有标签 `job="probe"`、`location`、`region`、`network` 和 `host`。检测结果还带有 `monitor`、`service`、`severity`、`failure_domain`、`module` 和监控项自己的标签。
 
 | 指标 | 标签 | 含义 |
 | --- | --- | --- |
@@ -110,10 +110,10 @@ import "../../.vitepress/reference/ref.css"
 | `ServiceDown` | 监控项的级别 | Beacon | 监控项不可用 |
 | `ServiceDegraded` | `warning` | Beacon | 至少两个、但不到一半的拨测节点失败，持续 5 分钟 |
 | `MainlandPathDegraded` | `warning` | Beacon | 中国大陆的拨测节点全部失败而其他节点正常，持续 5 分钟 |
-| `CertificateExpiring` | `warning`、`critical` | Beacon | 证书在监控项设定的天数内、7 天内到期 |
+| `CertificateExpiring` | `warning`、`critical` | Beacon | 证书在监控项设定的天数内到期（`warning`），或 7 天内到期（`critical`） |
 | `DomainExpiring` | `warning`、`critical` | Beacon | 域名同上 |
 | `ProbeLocationDown` | `warning` | `probes.yml` | 拨测节点 10 分钟没有上报 |
-| `ResourceExpiring` | `warning`、`critical` | `expiry.yml` | 资源在 30 天内、7 天内到期 |
+| `ResourceExpiring` | `warning`、`critical` | `expiry.yml` | 资源在 30 天内到期（`warning`），或 7 天内到期（`critical`） |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | 节点正常，但不在 DNS 轮询里 |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | 备用节点在轮询里 |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | 轮询里有不属于任何拨测节点的地址 |
@@ -122,11 +122,11 @@ import "../../.vitepress/reference/ref.css"
 | `VMAlertRuleErrors` | `warning` | `meta.yml` | vmalert 无法计算规则 |
 | `VictoriaMetricsDiskLow` | `warning` | `meta.yml` | VictoriaMetrics 的磁盘剩余不足 5 GB |
 | `GatewayErrors` | `warning` | `meta.yml` | 供机器使用的地址返回服务器错误，持续 10 分钟 |
-| `ProbeQueueBacklog` | `warning` | `meta.yml` | 拨测节点有超过 8 MB 等待上报 |
+| `ProbeQueueBacklog` | `warning` | `meta.yml` | 拨测节点等待上报的数据超过 8 MB |
 
 ### 自己的规则 {#own-rules}
 
-规则需要标签 `severity`（`critical`、`warning` 或 `info`）和 `service`，以及注解 `summary`。`description`、`runbook` 和 `dashboard` 也会显示。
+自己写的规则要有标签 `severity`（`critical`、`warning` 或 `info`）和 `service`，以及注解 `summary`。`description`、`runbook` 和 `dashboard` 也会显示。
 
 ```yaml
 groups:
@@ -139,7 +139,7 @@ groups:
         annotations: {summary: "{{ $labels.host }} has less than 10% of disk left"}
 ```
 
-让 vmalert 把告警发给 Beacon。令牌由 `beacon config rules-token` 输出。
+让 vmalert 把告警发给 Beacon。令牌用 `beacon config rules-token` 查看。
 
 ```bash
 vmalert '-rule=/etc/vmalert/rules/*.yml' -datasource.url=http://victoriametrics:8428 \

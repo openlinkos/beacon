@@ -10,7 +10,7 @@ import "../.vitepress/reference/ref.css"
 
 # Monitor types
 
-The names are those of the API and of `beacon config export`. A type's own fields stand under its key: `"http": {"keyword": "ok"}`.
+The names are those of the API and of `beacon config export`. A type's own fields go under the key named after it: `"http": {"keyword": "ok"}`.
 
 ## Common fields {#common}
 
@@ -110,7 +110,7 @@ beacon-probe agent -browser 'ws://127.0.0.1:3000?token=a-long-random-token' …
 
 A Chromium started with `--remote-debugging-port=9222` works too, as `http://127.0.0.1:9222`. Keep the port to the probe: whoever reaches it drives the browser.
 
-A probe opens two pages at a time. A failed check sends a screenshot (at most 1 MiB): the first failure, then every five minutes, on recovery, and hourly while up. The latest failed and the latest passed one of each location are kept, for 30 days at most.
+A probe opens two pages at a time. The probe uploads a screenshot (at most 1 MiB) at the first failure, every five minutes while the check keeps failing, on recovery, and hourly while up. The latest failed and the latest passed one of each location are kept, for 30 days at most.
 
 ### TCP port {#tcp}
 
@@ -159,7 +159,7 @@ The job requests its **Push address** with `GET` or `POST`:
 curl -fsS "PUSH_ADDRESS?status=up&msg=done&ping=120"
 ```
 
-`status` is `up` (the default) or `down`, `msg` a short text, `ping` how long the job took, in milliseconds. The address is shown once; **New push token** in the monitor's menu replaces it.
+`status` is `up` (the default) or `down`, `msg` a short text, `ping` how long the job took, in milliseconds. The address is shown once. If you lose it, **New push token** in the monitor's menu replaces it.
 
 ### PostgreSQL {#postgres}
 
@@ -432,7 +432,8 @@ A monitor never holds a password. Fields that end in `_file` take the name of a 
 | `proxy` | Proxy failed | The proxy cannot be reached, or refuses the probe |
 | `redirects` | Too many redirects | More than `max_redirects` |
 | `http_status` | Unexpected HTTP status | Not in `accepted_status` |
-| `keyword` | Keyword check failed | Missing, or there with `keyword_absent`. Also `body` |
+| `body` | Keyword not found | HTTP, browser: the keyword is missing |
+| `keyword` | Keyword check failed | HTTP, browser: the keyword is there with `keyword_absent`. MQTT: it is missing from the message |
 | `json_query` | JSON query did not match |  |
 | `auth` | Authentication failed | The credentials are refused, or the server has no NTLM |
 | `oauth2` | No OAuth 2 token | The token endpoint gave none |
@@ -451,7 +452,7 @@ A monitor never holds a password. Fields that end in `_file` take the name of a 
 | `unhealthy` | Container unhealthy |  |
 | `browser` | No browser at the probe | No `-browser`, or it cannot be reached |
 | `tailscale` | No Tailscale at the probe | No `tailscaled`, or it is not running |
-| `config` | Check misconfigured | A secret file is missing, or the probe may not do it |
+| `config` | Check misconfigured | A secret file is missing, or the probe lacks the permission |
 | `no_push` | No push received |  |
 | `push_down` | The job reported a failure | `status=down` |
 | `upside_down` | Upside down: the check passed |  |

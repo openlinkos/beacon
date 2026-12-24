@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-38e9ecc5
+sourceHash: sha256-c165e62c
 ---
 
 # 浏览器扩展
@@ -12,10 +12,10 @@ sourceHash: sha256-38e9ecc5
 
 1. 在[发布页](https://github.com/openlinkos/beacon/releases)下载文件名以 `_chrome.zip` 结尾的那个文件，解压。
 2. 打开 `chrome://extensions`（Edge 是 `edge://extensions`），打开**开发者模式**，点**加载未打包的扩展程序**，选刚才解压出来的文件夹。
-3. 点工具栏上的 Beacon 图标，再点**打开设置**。在 **Beacon 地址**里填你平时打开 Beacon 的网址，比如 `https://beacon.example.com`，点**连接**。浏览器问要不要让扩展访问这个地址，选允许。
+3. 点工具栏上的 Beacon 图标，再点**打开设置**。在 **Beacon 地址**里填你平时打开 Beacon 的网址，比如 `https://beacon.example.com`，点**连接**。地址必须以 `https://` 开头，只有本机的 Beacon 可以用 `http://`。浏览器问要不要让扩展访问这个地址，选允许。
 4. 浏览器会打开一个 Beacon 页面。确认上面的账号是你自己的，点**连接**。
 
-回到扩展的设置，看到**已连接到**后面是你的 Beacon，就可以用了。地址必须以 `https://` 开头，只有本机的 Beacon 可以用 `http://`。
+回到扩展的设置，看到**已连接到**后面是你的 Beacon，就可以用了。
 
 ## 在登录页自动填写 {#fill}
 

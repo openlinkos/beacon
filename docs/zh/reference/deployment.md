@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0d671839
+sourceHash: sha256-ae3dbb72
 ---
 
 # 部署
@@ -21,7 +21,7 @@ sourceHash: sha256-0d671839
 | 变量 | 默认值 | 用途 |
 | --- | --- | --- |
 | `BEACON_PUBLIC_URL` | `http://localhost:17001` | 打开 Beacon 的地址 |
-| `BEACON_SSH_PUBLIC_ADDRESS` | `BEACON_PUBLIC_URL` 的主机名，端口 17002 | 本机的 ssh 连接的地址 |
+| `BEACON_SSH_PUBLIC_ADDRESS` | `BEACON_PUBLIC_URL` 的主机名，端口 17002 | 自己电脑上的 ssh 要连的地址 |
 | `BEACON_TRUSTED_PROXIES` | `docker` | [受信任的代理](#trusted-proxies)，用逗号分隔 |
 | `BEACON_BIND` | `127.0.0.1` | 17001 端口监听的地址 |
 | `BEACON_VERSION` | `compose.yaml` 对应的版本 | Beacon 的镜像版本 |
@@ -31,13 +31,13 @@ sourceHash: sha256-0d671839
 | `BEACON_POSTGRES_DSN_FILE` | 无 | 存放 PostgreSQL 连接串的文件 |
 | `BEACON_HA`、`BEACON_HA_ID`、`BEACON_HA_NAME` | 关闭 | [主备](#standby) |
 
-前三个变量的值改变后，下次启动时写入系统设置。在控制台里改过的设置，保留到变量再次改变。
+前三个变量改了值，下次启动时会写进系统设置。在控制台里改过的设置会一直保留，直到变量的值再变。
 
 下面这些只在第一次启动时读取，之后在控制台里修改：
 
 | 变量 | 用途 |
 | --- | --- |
-| `BEACON_LANGUAGE`、`BEACON_TIMEZONE` | 告警和消息的语言（`zh` 或 `en`）和时区。不填时，创建第一个账号时选择 |
+| `BEACON_LANGUAGE`、`BEACON_TIMEZONE` | 告警和消息的语言（`zh` 或 `en`）和时区。不填的话，在创建第一个账号时选 |
 | `BEACON_BUILTIN_PROBE` | `off`：Beacon 自己不检测监控项 |
 | `BEACON_VM_URL`、`BEACON_VM_USER`、`BEACON_VM_PASSWORD` | [VictoriaMetrics](#victoriametrics) 的地址、用户名和密码 |
 | `BEACON_SSH_HOST_KEY`、`BEACON_SSH_CA_KEY` | 沿用已有的 SSH 主机密钥和证书签发密钥，两个要一起给 |
@@ -55,11 +55,11 @@ sourceHash: sha256-0d671839
 | 17006 | 不开放 | 用 `metrics:read` 令牌查询指标 |
 | 8428 | 不开放 | VictoriaMetrics |
 
-经过反向代理时，`/metrics` 回答 404，`/readyz` 不说明原因。在服务器上访问 `http://127.0.0.1:17001`，两者都完整显示。
+经过反向代理访问时，`/metrics` 返回 404，`/readyz` 不显示原因。在服务器上直接访问 `http://127.0.0.1:17001`，两个地址都能看到完整内容。
 
 ## 受信任的代理 {#trusted-proxies}
 
-Beacon 从受信任的代理取得访问者的真实地址。`docker` 表示 Beacon 容器所在的网络，包括同一台服务器上的代理。
+访问者的真实地址由代理告诉 Beacon，Beacon 只信这里列出的代理。`docker` 表示 Beacon 容器所在的网络，包括同一台服务器上的代理。
 
 代理在另一台机器上时：
 
@@ -68,9 +68,9 @@ BEACON_BIND=10.0.0.5
 BEACON_TRUSTED_PROXIES=docker, 10.0.0.9
 ```
 
-`10.0.0.5` 是这台服务器的内网地址，`10.0.0.9` 是代理的地址。Docker Desktop 和 rootless Docker 不要这样开放 17001，访问者可以伪造地址。
+`10.0.0.5` 是这台服务器的内网地址，`10.0.0.9` 是代理的地址。Docker Desktop 和 rootless Docker 不要这样开放 17001，否则访问者可以伪造地址。
 
-代理须原样传递 `Host`，用 `X-Forwarded-For` 传递访问者的地址，允许 WebSocket 和 32 MB 的请求体。
+代理要原样传递 `Host`，用 `X-Forwarded-For` 传递访问者的地址，允许 WebSocket 和 32 MB 的请求体。
 
 ## 卷 {#volumes}
 
@@ -113,11 +113,11 @@ BEACON_TRUSTED_PROXIES=docker, 10.0.0.9
 
 4. 运行 `docker compose up -d`。
 
-备份时先照常[备份](../guide/backup.md)数据卷，里面有密钥文件和录像，再用 `pg_dump` 备份数据库。数据库比数据卷旧时，密码库打不开。恢复时先停止 Beacon，恢复数据库，再恢复数据卷。
+备份时先照常[备份](../guide/backup.md)数据卷，里面有密钥文件和录像，再用 `pg_dump` 备份数据库。如果数据库比数据卷旧，密码库会打不开。恢复时先停止 Beacon，恢复数据库，再恢复数据卷。
 
 ## 主备 {#standby}
 
-两台服务器共用一个 PostgreSQL，主机停止约 15 秒后，备机接替。
+两台服务器共用一个 PostgreSQL。主机停掉大约 15 秒后，备机接替。
 
 | 两台都要有 | |
 | --- | --- |
@@ -127,7 +127,7 @@ BEACON_TRUSTED_PROXIES=docker, 10.0.0.9
 | `BEACON_HA=true` | 写在 `.env` 里 |
 | 各自的 `BEACON_HA_ID` | 例如 `a` 和 `b` |
 
-前面的负载均衡把请求发给 `/healthz` 回答 200 的那台。切换时，正在进行的登录会断开。启用主备后不能使用密码库。
+让前面的负载均衡把请求发给 `/healthz` 返回 200 的那台。切换时，正在进行的会话和工具调用会断开，要重新连接。启用主备后不能使用密码库。
 
 ## 已有的 VictoriaMetrics {#victoriametrics}
 
@@ -146,7 +146,7 @@ services:
 
 ## 自己的告警规则 {#vmalert}
 
-Beacon 不需要规则引擎。要用 PromQL 写规则时，加上 vmalert：
+Beacon 自己不需要规则引擎。想用 PromQL 写规则，就加上 vmalert：
 
 1. 从 [deploy 目录](https://github.com/openlinkos/beacon/tree/main/deploy)取 `compose.vmalert.yaml`、`metrics/` 和 `rules/`，放在 `compose.yaml` 旁边。规则写在 `rules/` 里。
 
@@ -159,7 +159,7 @@ Beacon 不需要规则引擎。要用 PromQL 写规则时，加上 vmalert：
 
 3. 运行 `docker compose up -d`。
 
-已有 `compose.override.yaml` 时，把它也加进 `COMPOSE_FILE`。不再使用 vmalert 时，在**系统设置 › 存储**里关闭**Watchdog 中断时提醒**。
+如果已有 `compose.override.yaml`，把它也加进 `COMPOSE_FILE`。以后不用 vmalert 了，在**系统设置 › 存储**里关闭**Watchdog 中断时提醒**。
 
 ## 不用容器 {#without-containers}
 
@@ -186,7 +186,7 @@ Beacon 不需要规则引擎。要用 PromQL 写规则时，加上 vmalert：
 
 旧的文件可以继续使用：在 `.env` 里改 `BEACON_VERSION`，再运行 `docker compose pull && docker compose up -d`。
 
-改用一个文件时，先[备份](../guide/backup.md)，再在原来的目录里：
+想改成只用一个文件，先[备份](../guide/backup.md)，再在原来的目录里操作：
 
 1. 把旧文件移开：
 
@@ -223,9 +223,9 @@ Beacon 不需要规则引擎。要用 PromQL 写规则时，加上 vmalert：
 | 令牌、会话、一次性链接、连接令牌 | SHA-256 哈希，只在生成时显示一次 |
 | 通知渠道、邮箱和对象存储的密钥 | 用 `master.key` 加密，保存后不再显示 |
 | SSH 主机密钥和证书签发密钥 | 用 `master.key` 加密 |
-| 集群、数据库和 Telnet 设备的登录信息 | 用 `master.key` 加密，保存后不再显示 |
+| 集群的凭据，数据库和 Telnet 设备的用户名和密码 | 用 `master.key` 加密，保存后不再显示 |
 | 密码库的条目和附件 | AES-256-GCM，密钥由 `master.key` 派生 |
 | Send 的内容 | 在浏览器里加密，密钥只在链接里 |
 | 会话的录像 | 不加密，只有 Beacon 的系统账号能读 |
 
-拿到 `master.key` 和数据库的人能读出全部密钥，两者要分开保存。发现安全问题，请按[安全政策](https://github.com/openlinkos/beacon/blob/main/SECURITY.md)私下报告。
+谁同时拿到 `master.key` 和数据库，就能读出全部密钥，所以两样要分开保存。发现安全问题，请按[安全政策](https://github.com/openlinkos/beacon/blob/main/SECURITY.md)私下报告。

@@ -1,10 +1,15 @@
 ---
-sourceHash: sha256-e736d156
+sourceHash: sha256-e67034e1
 ---
 
 # 升级
 
 ## 升级到新版本 {#new-version}
+
+有两种情况要先处理：
+
+- `.env` 里写过 `BEACON_VERSION` 的，删掉那一行，不然还是原来的版本。
+- 改过 `compose.yaml` 的，新文件会把它盖掉。自己的改动写在 `compose.override.yaml` 里。
 
 1. 先看一遍[更新日志](../changelog.md)里的“升级前注意”，再做一次[备份](backup.md)。
 
@@ -21,12 +26,7 @@ sourceHash: sha256-e736d156
    docker compose exec beacon beacon version
    ```
 
-有两种情况要先处理一下：
-
-- `.env` 里写过 `BEACON_VERSION` 的，先删掉那一行，不然还是原来的版本。
-- 改过 `compose.yaml` 的，新文件会把它盖掉。自己的改动请写在 `compose.override.yaml` 里。
-
-升级时 Beacon 会重启几秒钟，正在进行的登录会断开。这几秒的检测结果，拨测节点之后会补发。定时任务访问推送地址时带上 `curl --retry 5`，就不会因为这次重启误报。
+升级时 Beacon 会重启几秒钟，连着机器的会话会断开。这几秒的检测结果，拨测节点之后会补发。定时任务访问推送地址时带上 `curl --retry 5`，就不会因为这次重启误报。
 
 ## 退回上一个版本 {#go-back}
 

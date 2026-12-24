@@ -42,7 +42,7 @@ VictoriaMetrics keeps them. Query them there, or with a `metrics:read` token at 
 | `beacon_rotation_unknown_address` | `rotation`, `address` | An address among them that no location has |
 | `beacon_token_expiry_timestamp_seconds` | `token`, `subject` | When a token expires |
 | `beacon_ssh_machines` |  | Machines |
-| `beacon_ssh_connector_machines` |  | Machines that connect out themselves |
+| `beacon_ssh_connector_machines` |  | Machines that connect to Beacon themselves (behind NAT) |
 | `beacon_ssh_connectors` |  | Those connected now |
 | `beacon_ssh_open` |  | SSH connections and tool calls open |
 | `beacon_ssh_paused` |  | 1 while access is paused |
@@ -55,7 +55,7 @@ VictoriaMetrics keeps them. Query them there, or with a `metrics:read` token at 
 | `beacon_gateway_changes_limited_total` |  | Change events refused, over 60 a minute |
 | `beacon_gateway_alerts_limited_total` | `token` | Posts of alerts refused, over 120 a minute |
 | `beacon_gateway_alerts_capped_total` | `token` | Alerts dropped, over 200 in a post |
-| `beacon_gateway_alerts_dropped_total` | `token` | Alerts dropped because only the rule engine may send them: `Watchdog` and the severity `none` |
+| `beacon_gateway_alerts_dropped_total` | `token` | Alerts dropped because only the rule engine is allowed to send them: `Watchdog` and the severity `none` |
 | `beacon_router_alerts_capped_total` | `sender`, `reason` | Alerts of one token dropped, over 500 (`alerts`) or 50 groups (`groups`) |
 | `go_goroutines` |  | Goroutines |
 | `go_memstats_heap_inuse_bytes` |  | Heap in use |
@@ -109,10 +109,10 @@ Beacon judges the monitors. vmalert evaluates the other rules, which are files i
 | `ServiceDown` | The monitor's | Beacon | A monitor is down |
 | `ServiceDegraded` | `warning` | Beacon | At least two locations fail, but fewer than half, for 5 minutes |
 | `MainlandPathDegraded` | `warning` | Beacon | All locations in mainland China fail and the others succeed, for 5 minutes |
-| `CertificateExpiring` | `warning`, `critical` | Beacon | A certificate expires within the monitor's days, within 7 days |
+| `CertificateExpiring` | `warning`, `critical` | Beacon | A certificate expires within the monitor's days (`warning`) or within 7 days (`critical`) |
 | `DomainExpiring` | `warning`, `critical` | Beacon | The same for a domain |
 | `ProbeLocationDown` | `warning` | `probes.yml` | A location sent nothing for 10 minutes |
-| `ResourceExpiring` | `warning`, `critical` | `expiry.yml` | A resource expires within 30 days, within 7 days |
+| `ResourceExpiring` | `warning`, `critical` | `expiry.yml` | A resource expires within 30 days (`warning`) or within 7 days (`critical`) |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | A node works, but its DNS rotation leaves it out |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | A standby node is in the rotation |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | The rotation has an address of no location |
@@ -121,7 +121,7 @@ Beacon judges the monitors. vmalert evaluates the other rules, which are files i
 | `VMAlertRuleErrors` | `warning` | `meta.yml` | vmalert cannot evaluate a rule |
 | `VictoriaMetricsDiskLow` | `warning` | `meta.yml` | VictoriaMetrics has less than 5 GB of disk left |
 | `GatewayErrors` | `warning` | `meta.yml` | The address for machines answers with server errors for 10 minutes |
-| `ProbeQueueBacklog` | `warning` | `meta.yml` | A location has over 8 MB waiting to be sent |
+| `ProbeQueueBacklog` | `warning` | `meta.yml` | A probe location has over 8 MB of results waiting to be sent |
 
 ### Rules of your own {#own-rules}
 

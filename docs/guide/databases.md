@@ -12,9 +12,9 @@ Beacon supports PostgreSQL, MySQL, SQL Server, MongoDB and Redis.
 
    For a database that accepts connections only from its own machine, enter `127.0.0.1:5432` as the address and select that machine under **Reached through**.
 
-2. On the database's page, under **Accounts**, click **Set login** for the account, enter the database's user name and password, and click **Save**. Beacon tries the login straight away and tells you whether it works. The password is stored encrypted and never shown again.
+2. On the database's page, under **Accounts**, click **Set login** for the account, enter the database's user name and password, and click **Save**. Beacon tries the login and says whether it works. The password is stored encrypted and never shown again.
 
-3. Go to **Query**, enter a statement and click **Run**.
+3. Open **Query**, enter a statement and click **Run**.
 
    ![The query page, a SELECT statement and its rows](/media/guide/database-query-en.webp)
 
@@ -22,22 +22,22 @@ If you later change the address, **Reached through** or **TLS**, the stored pass
 
 ## Connect with your own client {#own-client}
 
-With psql or a graphical client, Beacon signs in to the database for you, so you never need the password.
+Beacon signs in to the database for your psql or graphical client, so you never need the password.
 
-First [add your SSH key](login.md#own-client) to Beacon. Then click **Local client** on the database's page. The dialog shows two commands. Run the first in a terminal and leave it running, then run the second in another terminal:
+[Add your SSH key](login.md#own-client) to Beacon, then click **Local client** on the database's page. Run the first of its two commands in a terminal and leave it running, then run the second in another terminal:
 
 ```bash
 ssh -N -o HostKeyAlias=beacon -L 15432:orders:5432 -p 17002 alice@beacon.example.com
 psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 ```
 
-A graphical client works the same way: connect to `127.0.0.1:15432` and leave the password empty. If the client insists on a password, enter anything.
+For a graphical client, connect to `127.0.0.1:15432` and leave the password empty. If the client insists on a password, enter anything.
 
 ## Let a colleague use a database {#share}
 
-Add a rule under [Access rules](access.md): select the database under **Databases**, and under **Database accounts** enter the accounts they can use, for example the read-only `ro`.
+Add a rule under [Access rules](access.md): select the database under **Databases**, and under **Database accounts** enter the accounts they can use, for example `ro`.
 
-Every statement they run goes into **Command records**, where you can see who ran it and when.
+Every statement they run is in **Command records**.
 
 ## Next {#next}
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-67871a27
+sourceHash: sha256-6d5ac40b
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -10,7 +10,7 @@ import "../../.vitepress/reference/ref.css"
 
 # 系统设置
 
-修改后立即生效，只有所有者可以修改。时长写成 `30s`、`5m`、`4h` 或 `720h`，在控制台里也可以写天数（`30d`）。
+只有所有者可以修改，保存后马上生效。时长写成 `30s`、`5m`、`4h` 或 `720h`，在控制台里也可以写天数（`30d`）。
 
 ## 系统设置 › 常规 {#general}
 
@@ -18,7 +18,7 @@ import "../../.vitepress/reference/ref.css"
 | --- | --- | --- | --- |
 | **公开地址**<br>`public_url` |  | URL | 打开 Beacon 的地址，用于各种链接和 MCP 登录 |
 | **机器上报地址**<br>`gateway.public_url` | 公开地址 | URL | 拨测节点和定时任务连接 Beacon 的地址 |
-| **受信任的代理**<br>`trusted_proxies` |  | 地址、网段或 `docker` | 反向代理，Beacon 采用它们转发的客户端地址。`docker` 指 Beacon 容器所在的网络 |
+| **受信任的代理**<br>`trusted_proxies` |  | 地址、网段或 `docker` | 反向代理。只有它们转发来的客户端地址，Beacon 才采信。`docker` 指 Beacon 容器所在的网络 |
 | **语言**<br>`language` | 第一个所有者的 | `zh`、`en` | 卡片、邮件和新账号的语言 |
 | **时区**<br>`timezone` | 第一个所有者的 | `Asia/Shanghai` | 卡片上的时间、通知渠道的时段和状态页的日期 |
 | **名称**<br>`branding.title` | Beacon | 最多 80 个字符 | 没有状态页时，`/` 上显示的名称 |
@@ -41,8 +41,8 @@ import "../../.vitepress/reference/ref.css"
 | **日志保留**<br>`storage.audit.retention` | `8760h` | 至少 `24h` | 操作日志和登录日志 |
 | **历史事件保留**<br>`storage.incident_retention` | `4320h` |  | 已恢复的告警的结果 |
 | **地址**<br>`victoriametrics.url` | `http://127.0.0.1:8428` | URL | VictoriaMetrics |
-| **用户名**<br>`victoriametrics.username` |  |  | 它的用户名，与密码一起填写 |
-| **密码**<br>`secrets.victoriametrics_password` |  |  | 它的密码 |
+| **用户名**<br>`victoriametrics.username` |  |  | VictoriaMetrics 的用户名，和密码一起填 |
+| **密码**<br>`secrets.victoriametrics_password` |  |  | VictoriaMetrics 的密码 |
 | **Watchdog 中断时提醒**<br>`rule_engine.expected` | `false` |  | [vmalert](deployment.md#vmalert)：收到第一个 Watchdog 后自动打开 |
 
 ## 系统设置 › 邮箱 {#email}
@@ -57,7 +57,7 @@ import "../../.vitepress/reference/ref.css"
 | **发件地址**<br>`email.from` |  | 邮箱地址 | 不带名称，例如 `beacon@example.com` |
 | **发件人名称**<br>`email.from_name` | “常规”中的名称 | 最多 80 个字符 | 收件人看到的名称 |
 
-服务器拒收的邮件会在一天内重试，第一次在一分钟后，间隔逐渐变长。最多有 500 封等待发送。页面上会显示等待的数量和最近一次失败的原因。
+服务器拒收的邮件会在一天内重试，第一次在一分钟后，间隔逐渐变长。最多 500 封邮件排队等待。页面上会显示等待的数量和最近一次失败的原因。
 
 ## 堡垒机 › SSH 访问 {#the-ssh-channel}
 
@@ -81,12 +81,12 @@ import "../../.vitepress/reference/ref.css"
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
-| **接收人**<br>`feishu.on_call.name` |  |  | 卡片上显示的名字。只有接收人能在聊天里按按钮 |
+| **接收人**<br>`feishu.on_call.name` |  |  | 卡片上显示的名字。只有接收人能在聊天里点按钮 |
 | **飞书 open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | 使用飞书应用时至少要有一人填写 |
 | **Telegram 用户 ID**<br>`feishu.on_call.telegram_id` |  | 数字 |  |
 | **Slack 成员 ID**<br>`feishu.on_call.slack_id` |  | `U…`、`W…` |  |
 | **严重告警发往**<br>`escalation.critical.channel` | 第一个已配置的渠道 | `app`、`webhook`、`none` | 飞书应用、群机器人，或仅监控项的通知渠道 |
-| **多久未认领发送飞书加急**<br>`escalation.critical.buzz` | 有飞书应用时 `10m` | `0s`：不发送 | 到时仍无人认领才发送，下面两项相同 |
+| **多久未认领发送飞书加急**<br>`escalation.critical.buzz` | 有飞书应用时 `10m` | `0s`：不发送 | 到时间还没人认领才发，下面两项也一样 |
 | **多久未认领发送 Pushover**<br>`escalation.critical.pushover` | 有 Pushover 时 `15m` | `0s`：不发送 |  |
 | **多久未认领发送 Bark**<br>`escalation.critical.bark` | 不发送 | `0s`：不发送 |  |
 | **认领有效期**<br>`ack_ttl` | `4h` | 至少 `10m` | 到期后告警仍未恢复，就重新通知 |
@@ -132,7 +132,7 @@ import "../../.vitepress/reference/ref.css"
 | **上报方**<br>`agents.reporter` |  | `token:NAME`、`agent:NAME` | 谁可以[上报运行结果](webhooks.md#report-execution)，需要 `alerts:report` |
 | **启用**<br>`agents.enabled` | `true` |  |  |
 
-带作业的规则只能由成员修改，并且只能选自己的作业。**发送测试**会请求一次该地址，GitHub 规则只检查令牌。
+带作业的规则只能由成员修改，而且只能选自己的作业。**发送测试**会请求一次这个地址，GitHub 规则只检查令牌。
 
 ## 监控 › 拨测节点 › Beacon 自身检测 {#beacons-own-probe-location}
 
@@ -165,7 +165,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
   -d '{"settings": {"feishu": {"monthly_budget": 20000}}}'
 ```
 
-令牌需要 `config:write` 和 `accounts:write`。`agents`、`routing.routes` 这样的列表会整体替换。带上 `if_version`（`GET` 返回的 `version`），其间有人改过时会被拒绝（`settings.conflict`）。
+令牌需要 `config:write` 和 `accounts:write`。`agents`、`routing.routes` 这样的列表会整体替换。带上 `if_version`（`GET` 返回的 `version`），如果这期间有人改过，请求会被拒绝（`settings.conflict`）。
 
 ### 飞书 {#feishu}
 
@@ -219,13 +219,13 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 | `agents.id` | 由名称生成 | 最多 63 个 `a-z0-9._-` | 自愈规则在 API 中的键 |
 | `agents.api` | `https://api.github.com` | URL | 用于 GitHub Enterprise |
 | `agents.saved_by` |  | `user:NAME` | 规则的作业以谁的权限执行，由 Beacon 填写 |
-| `secrets.notification_webhook_url` |  | URL | 通知渠道出现之前的设置，请改用[通知渠道](channels.md) |
+| `secrets.notification_webhook_url` |  | URL | 还没有通知渠道时的旧设置，请改用[通知渠道](channels.md) |
 | `secrets.notification_webhook_secret` |  |  | 同上 |
 | `secrets.slack_webhook_url` |  |  | 同上 |
 
 ## 密钥 {#secrets}
 
-以 `secrets.` 开头的键放在 `secrets` 里，与 `settings` 并列。它们用 `master.key` 加密保存，之后不再显示，`configured_secrets` 说明哪些已设置。`""` 表示清除。
+以 `secrets.` 开头的键放在 `secrets` 里，与 `settings` 并列。密钥用 `master.key` 加密保存，保存后不再显示，哪些已经设置看 `configured_secrets`。`""` 表示清除。
 
 密钥只发往当初填写的服务器。修改下面的设置时，要在同一个请求里重新填写密钥：
 

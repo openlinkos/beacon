@@ -1,10 +1,10 @@
 ---
-sourceHash: sha256-a9f269fe
+sourceHash: sha256-4c0ead72
 ---
 
 # 常见问题
 
-先找到和你遇到的情况最像的标题。下面的命令都在 `compose.yaml` 所在的目录运行。
+下面的命令都在 `compose.yaml` 所在的目录运行。
 
 ## 打开和登录 {#sign-in}
 
@@ -12,7 +12,7 @@ sourceHash: sha256-a9f269fe
 
 先运行 `docker compose ps`，`beacon` 和 `victoriametrics` 都应该在运行，用了自带 HTTPS 的还有 `caddy`。哪个没起来，看 `docker compose logs beacon` 里的报错。
 
-服务都正常，但用 `http://服务器IP:17001` 打不开，这是正常的：这个端口只对服务器自己开放。装在服务器上要[用域名访问](https.md)。
+服务都在运行，用 `http://服务器IP:17001` 却打不开，这是正常的：这个端口只对服务器自己开放。装在服务器上要[用域名访问](https.md)。
 
 ### 证书无效 {#certificate}
 
@@ -42,7 +42,7 @@ sourceHash: sha256-a9f269fe
 docker compose exec beacon beacon user reset 用户名
 ```
 
-连用户名也忘了的话，运行 `docker compose exec beacon beacon user list` 查。
+连用户名也忘了，就运行 `docker compose exec beacon beacon user list` 查。
 
 ### 丢失两步验证的手机 {#lost-two-step}
 

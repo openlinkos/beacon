@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4bf6bf83
+sourceHash: sha256-1c14f79d
 ---
 
 # 机器
@@ -24,7 +24,7 @@ sourceHash: sha256-4bf6bf83
 
    ![机器页面，状态为就绪](/media/guide/machine-ready-zh.webp)
 
-安装脚本在机器上建一个叫 `beacon` 的账号，并让它信任 Beacon 签发的证书。证书 5 分钟就作废，所以机器上不用放任何人的密钥。
+安装脚本在机器上建一个叫 `beacon` 的账号，并让机器信任 Beacon 签发的证书。证书 5 分钟就作废，所以机器上不用放任何人的密钥。
 
 ## 限制账号能做什么 {#limit-the-account}
 
@@ -34,7 +34,7 @@ sourceHash: sha256-4bf6bf83
 beacon ALL=(root) NOPASSWD: /usr/bin/systemctl restart nginx
 ```
 
-还需要别的账号，比如 `deploy`，就在机器页面的**账号**里点**添加账号**，然后再运行一次安装脚本，把新账号在机器上建好。
+还需要别的账号，比如 `deploy`，在机器页面的**账号**里点**添加账号**，再运行一次安装脚本，把新账号在机器上建好。
 
 ## 一次添加多台 {#import}
 

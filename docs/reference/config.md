@@ -9,7 +9,7 @@ import "../.vitepress/reference/ref.css"
 
 # System settings
 
-A change takes effect at once. It needs an owner. Durations are written as `30s`, `5m`, `4h` or `720h`; the console takes days too (`30d`).
+Only an owner can change these settings. A change takes effect immediately. Durations are written as `30s`, `5m`, `4h` or `720h`; the console takes days too (`30d`).
 
 ## System settings › General {#general}
 
@@ -17,7 +17,7 @@ A change takes effect at once. It needs an owner. Durations are written as `30s`
 | --- | --- | --- | --- |
 | **Public address**<br>`public_url` |  | A URL | Where people open Beacon. Links and MCP sign-in use it |
 | **Address for machines**<br>`gateway.public_url` | The public address | A URL | Where probe locations and scheduled jobs reach Beacon |
-| **Trusted proxies**<br>`trusted_proxies` |  | Addresses, ranges, `docker` | Reverse proxies whose client address counts. `docker` is the networks of Beacon's container |
+| **Trusted proxies**<br>`trusted_proxies` |  | Addresses, ranges, `docker` | Reverse proxies whose forwarded client address Beacon accepts. `docker` is the networks of Beacon's container |
 | **Language**<br>`language` | The first owner's | `zh`, `en` | The language of cards, email and new accounts |
 | **Time zone**<br>`timezone` | The first owner's | `Asia/Shanghai` | Times on cards, hours of channels, days of status pages |
 | **Name**<br>`branding.title` | Beacon | Up to 80 characters | The name on the page at `/` when there is no status page |
@@ -40,8 +40,8 @@ A change takes effect at once. It needs an owner. Durations are written as `30s`
 | **Keep logs for**<br>`storage.audit.retention` | `8760h` | At least `24h` | Audit log and sign-ins |
 | **Keep incident history for**<br>`storage.incident_retention` | `4320h` |  | Outcomes of alerts that ended |
 | **Address**<br>`victoriametrics.url` | `http://127.0.0.1:8428` | A URL | VictoriaMetrics |
-| **Username**<br>`victoriametrics.username` |  |  | Its user name, with a password |
-| **Password**<br>`secrets.victoriametrics_password` |  |  | Its password |
+| **Username**<br>`victoriametrics.username` |  |  | The VictoriaMetrics username. Enter it together with the password |
+| **Password**<br>`secrets.victoriametrics_password` |  |  | The VictoriaMetrics password |
 | **Warn when its Watchdog stops**<br>`rule_engine.expected` | `false` |  | [vmalert](deployment.md#vmalert): turns itself on with its first Watchdog |
 
 ## System settings › Email {#email}
@@ -56,7 +56,7 @@ A change takes effect at once. It needs an owner. Durations are written as `30s`
 | **From address**<br>`email.from` |  | An address | Without a name, such as `beacon@example.com` |
 | **From name**<br>`email.from_name` | The name in General | Up to 80 characters | The name people see |
 
-A message the server refuses is sent again for a day, first after a minute, then ever more rarely. At most 500 wait. The page shows how many wait and why the last one failed.
+A message the server refuses is sent again for a day, first after a minute, then at growing intervals. At most 500 messages wait in the queue. The page shows how many wait and why the last one failed.
 
 ## Bastion › SSH access {#the-ssh-channel}
 
@@ -74,13 +74,13 @@ A message the server refuses is sent again for a day, first after a minute, then
 | **S3 access key ID**<br>`secrets.s3_access_key_id` |  |  |  |
 | **S3 secret access key**<br>`secrets.s3_secret_access_key` |  |  |  |
 
-A check opens a sign-in in the machine's log. With `off`, machines are checked only when someone presses **Check SSH**.
+A check opens a sign-in in the machine's log. With `off`, machines are checked only when someone clicks **Check SSH**.
 
 ## Monitoring › Notification rules {#escalation-and-acknowledgements}
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| **Recipient**<br>`feishu.on_call.name` |  |  | The name on cards. Only recipients may press buttons in the chat |
+| **Recipient**<br>`feishu.on_call.name` |  |  | The name on cards. Only recipients can use the buttons in the chat |
 | **Feishu open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | One recipient needs it for the Feishu app |
 | **Telegram user ID**<br>`feishu.on_call.telegram_id` |  | A number |  |
 | **Slack member ID**<br>`feishu.on_call.slack_id` |  | `U…`, `W…` |  |
@@ -90,7 +90,7 @@ A check opens a sign-in in the machine's log. With `off`, machines are checked o
 | **Send to Bark after**<br>`escalation.critical.bark` | Never | `0s`: never |  |
 | **An acknowledgement holds for**<br>`ack_ttl` | `4h` | At least `10m` | Then, if the alert still fires, everything starts over |
 
-When Pushover is the only channel, critical alerts go there at once.
+When Pushover is the only channel, critical alerts go there immediately.
 
 ## Monitoring › Notification channels {#notification-channels}
 
@@ -131,7 +131,7 @@ When Pushover is the only channel, critical alerts go there at once.
 | **Reporter**<br>`agents.reporter` |  | `token:NAME`, `agent:NAME` | Who may [report how the run went](webhooks.md#report-execution). Needs `alerts:report` |
 | **Enabled**<br>`agents.enabled` | `true` |  |  |
 
-A rule with a job is changed by a person, with a job of their own. **Send a test** calls the address once; a GitHub rule only checks its token.
+Only a person can change a rule that runs a job, and only with a job of their own. **Send a test** calls the address once; a GitHub rule only checks its token.
 
 ## Monitoring › Probe locations › Checks from Beacon {#beacons-own-probe-location}
 
@@ -164,7 +164,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
   -d '{"settings": {"feishu": {"monthly_budget": 20000}}}'
 ```
 
-The token needs `config:write` and `accounts:write`. A list, such as `agents` or `routing.routes`, is replaced as a whole. `if_version`, with the `version` that `GET` answered, refuses the change when someone else made one (`settings.conflict`).
+The token needs `config:write` and `accounts:write`. A list, such as `agents` or `routing.routes`, is replaced as a whole. Send `if_version` with the `version` that `GET` returned, and the change is refused if someone else has made one in between (`settings.conflict`).
 
 ### Feishu {#feishu}
 
@@ -224,7 +224,7 @@ The token needs `config:write` and `accounts:write`. A list, such as `agents` or
 
 ## Secrets {#secrets}
 
-Keys that begin with `secrets.` are sent in `secrets`, beside `settings`. They are kept encrypted with `master.key` and never shown again: `configured_secrets` says which are set. `""` clears one.
+Keys that begin with `secrets.` are sent in `secrets`, beside `settings`. They are kept encrypted with `master.key` and not shown again once saved. `configured_secrets` lists which are set. `""` clears one.
 
 A secret goes only to the server it was given for. When one of these changes, give the secret again in the same request:
 
