@@ -129,12 +129,15 @@ func TestShellsDifferOnlyByCSS(t *testing.T) {
 			}
 		}
 	}
-	// the widths are the design system's: its stylesheet holds the three tiers
+	// What the widths change is in the design system's stylesheet: the bar and the gutters, the tables that
+	// stack, a session's two columns. Its third width, 1200px, was for the frame of an app, which none of
+	// these pages has.
 	css, err := static.ReadFile("static/ol/ui.css")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"860px", "1200px", ".ol-table-stack", ".ol-layout-supporting"} {
+	for _, want := range []string{"@media (max-width: 860px) {", "@container ol-table (max-width: 40rem) {", ".ol-table-stack {",
+		"@container ol-content (min-width: 52rem) {", ".ol-layout-supporting {"} {
 		if !strings.Contains(string(css), want) {
 			t.Errorf("ui.css lacks %s", want)
 		}
