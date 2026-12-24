@@ -595,7 +595,7 @@ func serve(args []string, stderr io.Writer) int {
 	updateFeishuHTTP(cfg)
 	announceSetup(br, st, log)
 
-	ipResolver := clientip.New(cfg.Proxies, false)
+	ipResolver := clientip.New(cfg.Proxies)
 	auth := &api.Auth{Store: st, IP: ipResolver, Log: log, Policy: func() api.SignInPolicy {
 		c, _ := mgr.Current()
 		return api.PolicyOf(c)

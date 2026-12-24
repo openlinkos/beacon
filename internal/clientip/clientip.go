@@ -17,14 +17,13 @@ import (
 
 // Resolver resolves client IP addresses and supports atomic updates to its trusted proxy prefixes.
 type Resolver struct {
-	trusted    atomic.Pointer[[]netip.Prefix]
-	useXRealIP bool
+	trusted atomic.Pointer[[]netip.Prefix]
 }
 
 // New creates a Resolver. When trusted is empty no proxy is trusted and the TCP source address is
 // used directly.
-func New(trusted []netip.Prefix, useXRealIP bool) *Resolver {
-	r := &Resolver{useXRealIP: useXRealIP}
+func New(trusted []netip.Prefix) *Resolver {
+	r := &Resolver{}
 	r.SetTrusted(trusted)
 	return r
 }
@@ -80,11 +79,6 @@ func (r *Resolver) ClientIP(req *http.Request) (client, remote netip.Addr) {
 	remote = Remote(req)
 	if !remote.IsValid() || !r.isTrusted(remote) {
 		return remote, remote
-	}
-	if r.useXRealIP {
-		if a := parse(req.Header.Get("X-Real-IP")); a.IsValid() {
-			return a, remote
-		}
 	}
 	// Multiple X-Forwarded-For lines are joined in order, equivalent to one comma-separated line
 	var hops []string
