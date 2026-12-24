@@ -144,7 +144,7 @@ export function BrowserExtensionsSection({ changed, onChange }: { changed: numbe
   const reload = devices.reload
   useEffect(() => { if (changed) void reload() }, [changed, reload])
   const [confirm, confirmDialog] = useConfirm()
-  const docs = me.links.docs.replace(/\/$/, '') + '/guide/vault#browser'
+  const docs = me.links.docs.replace(/\/$/, '') + '/guide/extension'
 
   function disconnect(d: Device) {
     confirm({

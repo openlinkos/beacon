@@ -1,52 +1,143 @@
 ---
-sourceHash: sha256-bacf4ec8
+sourceHash: sha256-0954b82c
 layout: home
-title: 自托管的监控、堡垒机、密码库
+title: 烽火 Beacon：Agent 原生运维基础设施
+titleTemplate: false
+description: 团队成员和 Agent 共同维护同一套线上环境。Beacon 为每个成员、每个 Agent 授权可访问的机器和凭据，密钥无需在团队中流转，每一次操作都可以回放。
 ---
 
-<OlHero command="git clone https://github.com/openlinkos/beacon.git && cd beacon/deploy/try && sh up.sh">
-  <template #title>自托管的监控、堡垒机、密码库</template>
-  <template #actions>
-    <a href="/zh/guide/quickstart">试用</a>
-    <a class="ghost" href="/zh/self-hosting/install">安装</a>
-    <a class="ghost" href="https://github.com/openlinkos/beacon">GitHub</a>
-  </template>
-</OlHero>
+<HomeNight>
 
-## 功能 {#functions}
+<p class="home-kind">开源 · Agent SRE Infra</p>
 
-### 监控 {#monitoring}
+# Agent 原生<br> <strong>运维基础设施</strong> {#beacon}
 
-从多个拨测节点检测服务，出故障时通知相关人员，并发布状态页。[监控服务](/zh/guide/monitoring)。
+团队成员和 Agent 共同维护同一套线上环境。Beacon 为每个成员、每个 Agent 授权可访问的机器和凭据，密钥无需在团队中流转，每一次操作都可以回放。
 
-### 堡垒机 {#bastion}
+<div class="home-actions">
 
-用浏览器或自己的客户端登录机器、Kubernetes 集群和数据库。按授权规则访问，会话都有录像。[管理机器](/zh/guide/machines)。
+[安装](/zh/guide/install) [看回放](#replay)
 
-### 密码库 {#vault}
+</div>
 
-保存密码、密钥和 API 凭据，并共享给团队。[密码库](/zh/guide/vault)。
+<HomeStart />
 
-## 授权 Agent {#agents}
+</HomeNight>
 
-Agent 可以接替你的工作：处理告警、操作机器、使用密码库里的凭据。[授权 Agent 处理告警](/zh/guide/on-call)。
+<HomePart ground="night">
 
-<OlLogos label="支持的 Agent 和工具" :items="[
-  { name: 'Claude Code', href: '/zh/integrations/claude-code' },
-  { name: 'Codex', href: '/zh/integrations/codex' },
-  { name: 'Cursor', href: '/zh/integrations/cursor' },
-  { name: '其他 MCP 客户端', href: '/zh/integrations/mcp-clients' },
-  { name: 'Webhook', href: '/zh/integrations/webhooks' },
-  { name: 'GitHub Actions', href: '/zh/integrations/github-actions' },
-  { name: '飞书', href: '/zh/integrations/feishu' },
-]" />
+## 看 Agent 处理一次故障 {#replay}
 
-## 安装 {#install}
+这套演示环境配置了一条自愈规则：商城告警时启动 Claude Code。下面是它登录 web-1 排查和修复的过程，执行的命令和修改的文件都有记录。[让 Agent 处理告警](/zh/guide/agent-alerts)
 
-需要一台 2 核 4 GB 的 Linux 机器、Docker 和两个域名。[装在服务器上](/zh/self-hosting/install)。
+<template #wide>
 
-```bash
-git clone https://github.com/openlinkos/beacon.git
-sudo cp -r beacon/deploy /opt/beacon && cd /opt/beacon
-sudo ./install.sh
+<HomeReplay />
+<HomeShot name="diff" night alt="Agent 在 web-1 上修改的 nginx 配置，证书从 shop-2026 换成 shop-2027" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning">
+
+## 故障发生时，第一时间知道 {#monitoring}
+
+网站、数据库、证书和定时任务都可以监控，多个拨测节点交叉确认后才判定为故障。告警可以发到团队在用的飞书、钉钉、企业微信等 58 种通知渠道。[监控文档](/zh/guide/monitors)
+
+<template #wide>
+
+<HomeShot name="monitor" inset alt="监控项“商城”的页面：最近几次检测、90 天可用率和三个拨测节点的响应时间" />
+<HomeShot name="changes" inset over alt="状态变化：只有东京失败时是部分故障，法兰克福也失败后才是故障" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning" join>
+
+## 服务器访问<br>统一授权 {#bastion}
+
+成员和 Agent 都通过 Beacon 登录，可以用浏览器，也可以继续用自己的 ssh、kubectl 和 psql。服务器上无需保存任何人的密钥，谁能登录哪台机器、使用哪个账号、到哪天为止，由授权规则决定。[堡垒机文档](/zh/guide/machines)
+
+<template #side>
+
+```sh
+ssh -p 17002 ops@web-1@beacon.example.com
+kubectl --context shop get pods
+ssh -N -L 15432:orders:5432 -p 17002 alice@beacon.example.com
+psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 ```
+
+</template>
+
+<template #wide>
+
+<HomeShot name="rules" alt="授权规则列表，每条规则有授权对象、机器、账号和有效期" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning" join>
+
+## Agent 使用凭据<br>看不到密钥 {#vault}
+
+团队的密码、验证码、SSH 密钥和 API 凭据保存在密码库里，按需要共享给成员，登录网站时由浏览器扩展填写。Agent 需要调用接口时，可以授权它使用其中一条 API 凭据，并设定有效期。[密码库文档](/zh/guide/vault)
+
+<template #side>
+
+<HomeShot name="grant" alt="密码库里的一条 API 凭据，正在授权 claude-code 使用 30 天" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning" join>
+
+## 每个 Agent<br>都有自己的权限 {#agents}
+
+Claude Code、Codex、Cursor 等支持 MCP 的 Agent 用一条命令接入，授权范围和有效期在接入时选定，随时可以收回。Agent 和成员的操作记录在同一条时间线上。[授权 Agent](/zh/guide/agents)
+
+<template #side>
+
+<HomeConnect />
+
+</template>
+
+<template #wide>
+
+<HomeShot name="timeline" inset alt="web-1 的命令记录，成员和 Agent 的操作按时间排列" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning" join last>
+
+## 安装 Beacon {#install}
+
+<HomeStart />
+
+<template #side>
+
+<dl class="home-facts">
+<div><dt>配置</dt><dd>2 核 4 GB，装有 Docker</dd></div>
+<div><dt>云账号</dt><dd>不需要</dd></div>
+<div><dt>模型</dt><dd>不内置，接入你自己的 Agent</dd></div>
+<div><dt>许可证</dt><dd>Apache 2.0</dd></div>
+<div><dt>版本</dt><dd>0.3 候选版</dd></div>
+<div><dt>界面</dt><dd>中文、英文</dd></div>
+</dl>
+
+</template>
+
+<template #edge>
+
+<p class="home-name">Beacon 取名自烽火台：发现险情后把警讯传出去，让能解决问题的人及时赶到。</p>
+
+<HomeChain calm />
+
+</template>
+
+</HomePart>

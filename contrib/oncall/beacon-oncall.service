@@ -1,4 +1,4 @@
-# beacon-oncall: runs an agent when Beacon calls. See docs/guide/on-call.md, "Let an agent handle alerts".
+# beacon-oncall: runs an agent when Beacon calls. See docs/guide/agent-alerts.md.
 #
 # Install, as root:
 #   useradd --system --home-dir /var/lib/beacon-oncall --create-home --shell /usr/sbin/nologin beacon-oncall
@@ -21,7 +21,7 @@
 
 [Unit]
 Description=beacon-oncall: runs an agent when Beacon calls
-Documentation=https://github.com/openlinkos/beacon/blob/main/docs/guide/on-call.md
+Documentation=https://github.com/openlinkos/beacon/blob/main/docs/guide/agent-alerts.md
 After=network-online.target
 Wants=network-online.target
 

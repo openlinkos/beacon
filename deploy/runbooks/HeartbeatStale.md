@@ -7,7 +7,7 @@ These alerts came from the rule engine before monitors. Heartbeats are now push 
 ## What to check
 
 1. On the machine that runs the job: its own log (cron's mail, `systemctl status <timer>`, `journalctl`), and whether it ran at all.
-2. If the job succeeded but nothing arrived: does it report to its push monitor (`/api/v1/push/<token>` on the gateway, `docs/guide/heartbeats.md`), or end with `beacon-heartbeat <name>` on a machine with the probe agent? A sample written through the agent's textfile directory counts only when the push monitor's `machine` names that machine (the location's id, or the host's name); otherwise the gateway drops it and counts it in `beacon_gateway_samples_dropped_total{reason="heartbeat"}`.
+2. If the job succeeded but nothing arrived: does it report to its push monitor (`/api/v1/push/<token>` on the gateway, `docs/guide/monitors.md`), or end with `beacon-heartbeat <name>` on a machine with the probe agent? A sample written through the agent's textfile directory counts only when the push monitor's `machine` names that machine (the location's id, or the host's name); otherwise the gateway drops it and counts it in `beacon_gateway_samples_dropped_total{reason="heartbeat"}`.
 3. For a pushed report: whether the monitor's push token was issued anew (the old one stops working), and the gateway's log for a 401.
 
 ## How to fix

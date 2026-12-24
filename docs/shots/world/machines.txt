@@ -1,0 +1,301 @@
+# What the machines of the pictures answer and hold (machine.go reads it): "@ MACHINE", then "$ COMMAND" and its output,
+# or "= PATH OWNER MODE AGE [SIZE]" and the text of the file. {{ago "3h" "15:04"}} is a time before now; a line of its
+# own ~500 waits that many milliseconds, !1 is the exit status, and !shop up changes a web site (world.go).
+
+@ web-1
+$ df -h
+~290
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs           392M  1.6M  390M   1% /run
+/dev/vda1        40G   17G   21G  45% /
+tmpfs           2.0G     0  2.0G   0% /dev/shm
+$ df -h /
+~295
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        40G   17G   21G  45% /
+$ uptime
+~90
+ {{ago "0s" "15:04:05"}} up 63 days,  4:12,  1 user,  load average: 0.42, 0.38, 0.35
+@ web-2
+$ df -h
+~290
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs           392M  1.6M  390M   1% /run
+/dev/vda1        40G   16G   22G  43% /
+tmpfs           2.0G     0  2.0G   0% /dev/shm
+$ df -h /
+~295
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        40G   16G   22G  43% /
+$ uptime
+~90
+ {{ago "0s" "15:04:05"}} up 63 days,  4:12,  1 user,  load average: 0.31, 0.36, 0.33
+@ api-1
+$ df -h /
+~295
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        60G   24G   33G  43% /
+$ uptime
+~90
+ {{ago "0s" "15:04:05"}} up 41 days,  4:12,  1 user,  load average: 0.88, 0.74, 0.61
+@ db-1
+$ df -h /
+~260
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1       200G  131G   60G  69% /
+$ uptime
+~90
+ {{ago "0s" "15:04:05"}} up 118 days,  4:12,  1 user,  load average: 1.12, 1.05, 0.98
+@ cache-1
+$ df -h /
+~365
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        20G  4.1G   15G  22% /
+$ uptime
+~90
+ {{ago "0s" "15:04:05"}} up 118 days,  4:12,  1 user,  load average: 0.09, 0.12, 0.10
+@ ci-1
+$ df -h /
+~260
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1       100G   88G  7.1G  93% /
+$ uptime
+~90
+ {{ago "0s" "15:04:05"}} up 27 days,  4:12,  1 user,  load average: 3.41, 2.87, 2.20
+@ backup-1
+$ df -h /
+~400
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/sda1       2.0T  1.3T  588G  70% /
+$ uptime
+~90
+ {{ago "0s" "15:04:05"}} up 96 days,  4:12,  1 user,  load average: 0.05, 0.07, 0.06
+@ edge-tokyo
+$ df -h /
+~470
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        25G  6.2G   18G  27% /
+$ uptime
+~90
+ {{ago "0s" "15:04:05"}} up 74 days,  4:12,  1 user,  load average: 0.14, 0.11, 0.09
+@ edge-frankfurt
+$ df -h /
+~610
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        25G  6.0G   18G  26% /
+$ uptime
+~90
+ {{ago "0s" "15:04:05"}} up 74 days,  4:12,  1 user,  load average: 0.10, 0.12, 0.08
+
+@ *
+$ getent passwd
+UID_MIN 1000
+root:x:0:0:root:/root:/bin/bash
+www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+beacon:x:1001:1001::/home/beacon:/bin/bash
+deploy:x:1002:1002::/home/deploy:/bin/bash
+$ systemctl is-active nginx docker
+active
+active
+
+@ web-1 web-2
+$ git pull
+~700
+remote: Enumerating objects: 9, done.
+remote: Total 5 (delta 3), reused 5 (delta 3), pack-reused 0
+~300
+Updating 4f1c2ab..9b27e60
+Fast-forward
+ compose.yaml       | 2 +-
+ public/index.html  | 6 +++---
+ 2 files changed, 4 insertions(+), 4 deletions(-)
+$ docker compose pull
+~400
+\e[34m[+]\e[0m Pulling 2/2
+~900
+ \e[32m✔\e[0m web    Pulled                          1.3s
+ \e[32m✔\e[0m cache  Pulled                          0.8s
+$ docker compose up -d
+~300
+\e[34m[+]\e[0m Running 2/2
+~1200
+ \e[32m✔\e[0m Container shop-cache-1  Running        0.0s
+ \e[32m✔\e[0m Container shop-web-1    Started        1.4s
+$ docker compose ps
+~250
+NAME           IMAGE            STATUS       PORTS
+shop-web-1     shop:2.18.1      Up 4 hours   8080/tcp
+shop-cache-1   redis:8-alpine   Up 12 days   6379/tcp
+$ docker compose -f /srv/shop/compose.yaml ps
+~250
+NAME           IMAGE            STATUS         PORTS
+shop-web-1     shop:2.18.0      Up 7 minutes   8080/tcp
+shop-cache-1   redis:8-alpine   Up 10 days     6379/tcp
+$ grep -c ' 502 ' /var/log/nginx/access.log
+~120
+214
+$ journalctl -k -g 'out of memory' -n 2 --no-pager
+~180
+{{ago "6d8h40m" "Jan 02 15:04:05"}} web-1 kernel: Memory cgroup out of memory: Killed process 31877 (node)
+{{ago "13m" "Jan 02 15:04:05"}} web-1 kernel: Memory cgroup out of memory: Killed process 48211 (node)
+$ docker stats --no-stream shop-web-1
+~1100
+NAME         CPU %   MEM USAGE / LIMIT   MEM %    PIDS
+shop-web-1   6.12%   471.3MiB / 512MiB   92.05%   23
+$ sed -i 's/512m/1g/' /srv/shop/compose.yaml
+~60
+$ docker compose -f /srv/shop/compose.yaml up -d
+~300
+\e[34m[+]\e[0m Running 2/2
+~1200
+ \e[32m✔\e[0m Container shop-cache-1  Running        0.0s
+ \e[32m✔\e[0m Container shop-web-1    Started        1.4s
+$ docker compose -f /srv/shop/compose.yaml restart web
+~400
+\e[34m[+]\e[0m Restarting 1/1
+~1500
+ \e[32m✔\e[0m Container shop-web-1  Started          1.6s
+!shop up
+$ curl -fsS https://shop.example.com/healthz
+~120
+{"status":"ok","version":"2.18.1","database":"ok"}
+$ docker compose logs --tail 4 web
+~200
+\e[36mweb-1  | \e[0m{{ago "3m" "15:04:05"}} INFO  GET /cart 200 in 41 ms
+\e[36mweb-1  | \e[0m{{ago "2m" "15:04:05"}} INFO  GET /search 200 in 188 ms
+\e[36mweb-1  | \e[0m{{ago "1m40s" "15:04:05"}} WARN  search is slow: 4.2 s
+\e[36mweb-1  | \e[0m{{ago "20s" "15:04:05"}} INFO  POST /checkout 200 in 96 ms
+$ tail -3 /var/log/nginx/error.log
+~80
+{{ago "7m" "2006/01/02 15:04:05"}} [error] 912#912: *48377 upstream timed out, server: search.example.com
+{{ago "4m" "2006/01/02 15:04:05"}} [error] 912#912: *48502 upstream timed out, server: search.example.com
+{{ago "1m" "2006/01/02 15:04:05"}} [error] 912#912: *48619 upstream timed out, server: search.example.com
+$ sudo nginx -t
+~150
+nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
+nginx: configuration file /etc/nginx/nginx.conf test is successful
+$ sudo systemctl reload nginx
+~200
+= /srv/shop/compose.yaml deploy 644 4h
+services:
+  web:
+    image: registry.example.com/shop:2.18.1
+    ports: ["8080:8080"]
+    env_file: .env
+    mem_limit: 1g
+    restart: unless-stopped
+  cache:
+    image: redis:8-alpine
+    restart: unless-stopped
+= /srv/shop/.env deploy 640 41d 386
+= /srv/shop/README.md deploy 644 96d
+# Example Shop
+= /srv/shop/deploy.sh deploy 755 41d
+#!/bin/sh
+set -e
+git pull
+docker compose pull
+docker compose up -d
+= /srv/shop/backup.tar.gz deploy 644 1d2h 48210944
+= /srv/shop/public/ deploy 755 4h
+= /srv/shop/public/index.html deploy 644 4h 18342
+= /srv/shop/public/logo.svg deploy 644 96d 5120
+= /srv/shop/releases/ deploy 755 4h
+= /srv/shop/releases/2.18.0.tar.gz deploy 644 12d 21954560
+= /srv/shop/uploads/ deploy 755 2h
+= /srv/shop/uploads/banner-winter.png deploy 644 2h 842133
+= /home/beacon/.bashrc beacon 644 96d 3526
+= /home/deploy/.bashrc deploy 644 96d 3526
+
+@ api-1
+$ systemctl status api --no-pager
+~120
+\e[1;31m●\e[0m api.service - Example API
+     Loaded: loaded (/etc/systemd/system/api.service; enabled)
+     Active: \e[1;31mfailed\e[0m (Result: exit-code) since {{ago "4m" "Mon 2006-01-02 15:04:05 MST"}}; 4min ago
+   Main PID: 2210 (code=exited, status=1/FAILURE)
+!3
+$ journalctl -u api -n 4 --no-pager
+~160
+{{ago "5m" "Jan 02 15:04:05"}} api-1 api[2210]: ERROR write /var/log/api/debug.log: no space left on device
+{{ago "5m" "Jan 02 15:04:05"}} api-1 api[2210]: ERROR cannot write the request log, giving up
+{{ago "4m" "Jan 02 15:04:05"}} api-1 systemd[1]: api.service: Main process exited, code=exited, status=1/FAILURE
+{{ago "4m" "Jan 02 15:04:05"}} api-1 systemd[1]: api.service: Failed with result 'exit-code'.
+$ df -h /var/log
+~90
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        60G   60G     0 100% /
+$ sudo du -sh /var/log/api/debug.log
+~140
+36G	/var/log/api/debug.log
+$ sudo truncate -s 0 /var/log/api/debug.log
+~200
+$ sudo systemctl restart api
+~900
+!api up
+$ curl -fsS https://api.example.com/healthz
+~110
+{"status":"ok"}
+= /etc/logrotate.d/api beacon 644 96d
+/var/log/api/*.log {
+    weekly
+    rotate 8
+    compress
+    missingok
+    notifempty
+}
+
+@ db-1
+$ sudo -u postgres psql shop -c 'select count(*) from orders'
+~180
+ count
+--------
+ 184213
+(1 row)
+$ free -h
+~80
+               total        used        free      shared  buff/cache   available
+Mem:            62Gi        21Gi       1.9Gi       8.2Gi        39Gi        40Gi
+Swap:          4.0Gi       212Mi       3.8Gi
+
+@ ci-1
+$ docker system df
+~300
+TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
+Images          64        9         51.3GB    43.8GB (85%)
+Containers      12        3         1.12GB    1.09GB (97%)
+Local Volumes   21        6         9.41GB    6.02GB (63%)
+Build Cache     388       0         18.7GB    18.7GB
+$ docker system prune -f
+~1200
+Deleted build cache objects: 388
+Total reclaimed space: 19.8GB
+
+@ backup-1
+$ systemctl is-active backup.timer
+~60
+active
+$ restic snapshots --latest 3 --compact
+~600
+ID        Time                 Host  Tags
+-------------------------------------------
+7c1e09af  {{ago "3d" "2006-01-02"}} 03:30:11  db-1  nightly
+b2f48d06  {{ago "2d" "2006-01-02"}} 03:30:09  db-1  nightly
+e90a3b71  {{ago "1d" "2006-01-02"}} 03:30:12  db-1  nightly
+-------------------------------------------
+3 snapshots
+
+@ cache-1
+$ redis-cli info memory | head -3
+~90
+# Memory
+used_memory_human:1.21G
+used_memory_peak_human:1.84G
+
+@ sql
+$ select status, count(*) as orders, sum(total) as total from orders where created_at > now() - interval '1 day' group by status order by orders desc
+status|#orders|total
+paid|1284|96310.50
+shipped|967|71024.90
+pending|143|9870.00
+refunded|21|1466.30

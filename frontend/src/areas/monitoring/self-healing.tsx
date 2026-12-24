@@ -269,7 +269,7 @@ function RuleForm({ rule, fare, rules, services, version, secret, onSave, onClos
   const names = secret?.header_names ?? []
   const moved = !!rule && kind === 'webhook' && !sameDestination(rule.url ?? '', form.url ?? '') // its headers go only where they were saved to go
   const others = !!rule?.job && !!jobs && !jobs.some(j => j.id === rule.job) // the job of someone else, or gone
-  const docs = me.links.docs.replace(/\/$/, '') + '/self-hosting/install#prepare-a-first-wake-on-the-centre'
+  const docs = me.links.docs.replace(/\/$/, '') + '/guide/agent-alerts'
 
   async function save(e: FormEvent) {
     e.preventDefault()

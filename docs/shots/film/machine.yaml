@@ -1,0 +1,95 @@
+#cloud-config
+# web-1, the machine of the film: Debian with nginx in front of one web site, and a nightly job that puts next year's
+# certificate in place, takes this year's away and starts nginx again. The site's configuration still names this
+# year's: that is the whole fault. film.mjs fills in {{…}}.
+hostname: web-1
+timezone: Asia/Shanghai
+disable_root: false
+users:
+  - name: root
+    ssh_authorized_keys: ['{{key}}']
+  - name: ops
+    shell: /bin/bash
+    groups: [adm, systemd-journal]
+    sudo: 'ALL=(ALL) NOPASSWD:ALL'
+packages: [nginx-light]
+ca_certs:
+  trusted: ['{{ca}}']
+write_files:
+  - path: /etc/hosts
+    content: |
+      127.0.0.1 localhost shop.example.com
+      127.0.1.1 web-1
+  - path: /usr/local/lib/ports.py
+    content: '{{ports}}'
+  - path: /etc/systemd/system/ports.service
+    content: |
+      [Service]
+      ExecStart=/usr/bin/python3 /usr/local/lib/ports.py
+      Restart=always
+      [Install]
+      WantedBy=multi-user.target
+  - path: /etc/nginx/conf.d/shop.conf
+    content: |
+      server {
+          listen 443 ssl;
+          server_name shop.example.com;
+
+          ssl_certificate     /etc/nginx/ssl/shop-2026.crt;
+          ssl_certificate_key /etc/nginx/ssl/shop-2026.key;
+
+          root /srv/shop;
+      }
+  - path: /srv/shop/index.html
+    content: '<!doctype html><title>Shop</title><h1>Shop</h1>'
+  - path: /etc/nginx/ssl/shop-2026.crt
+    content: '{{crt-2026}}'
+  - path: /etc/nginx/ssl/shop-2026.key
+    permissions: '0600'
+    content: '{{key-2026}}'
+  - path: /root/certificates/shop-2027.crt
+    content: '{{crt-2027}}'
+  - path: /root/certificates/shop-2027.key
+    permissions: '0600'
+    content: '{{key-2027}}'
+  - path: /usr/local/sbin/renew-certificate
+    permissions: '0755'
+    content: |
+      #!/bin/sh
+      # Every night: next year's certificate for the shop, once there is one.
+      set -e
+      cd /etc/nginx/ssl
+      [ -f /root/certificates/shop-2027.crt ] || exit 0
+      mv /root/certificates/shop-2027.* .
+      rm shop-2026.*
+      echo "shop-2027.crt is in place, shop-2026.crt is removed"
+      systemctl restart nginx
+  - path: /etc/systemd/system/renew-certificate.service
+    content: |
+      [Unit]
+      Description=Renew the certificate of shop.example.com
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/renew-certificate
+  - path: /etc/systemd/system/renew-certificate.timer
+    content: |
+      [Unit]
+      Description=Renew the certificate of shop.example.com every night
+      [Timer]
+      OnCalendar=*-*-* 04:00:00
+      AccuracySec=1s
+      [Install]
+      WantedBy=timers.target
+runcmd:
+  - rm -f /etc/nginx/sites-enabled/default
+  - chown -R ops:ops /srv/shop /etc/nginx/conf.d
+  - touch /home/ops/.hushlogin
+  - echo show-error > /home/ops/.curlrc
+  - chown ops:ops /home/ops/.hushlogin /home/ops/.curlrc
+  - printf 'export PAGER=cat SYSTEMD_PAGER=\n' >> /home/ops/.bashrc
+  - systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades
+  - systemctl enable --now ports renew-certificate.timer
+  - systemctl restart nginx
+  - mkdir /root/kept # film.mjs puts it back before each take
+  - cp -a --parents /etc/nginx/ssl /etc/nginx/conf.d /root/certificates /root/kept
+  - touch /root/ready

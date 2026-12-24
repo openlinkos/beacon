@@ -1,8 +1,8 @@
 # Contributing
 
-Beacon is self-hosted monitoring and SSH access for the AI agents that run your servers. [docs/about/goals.md](docs/about/goals.md) says what it is for, what it will not do, and how to choose when goals pull apart; [AGENTS.md](AGENTS.md) holds the rules for anyone, person or agent, who changes the code. This page is the short form: how to build and test, what a change must respect, and how it gets in and out.
+Beacon is agent-native SRE infrastructure for teams of people and agents: monitoring, alerts, self-healing, a bastion and a vault, with access, authorisation and a record of every action. [GOALS.md](GOALS.md) says what it is for, what it will not do, and how to choose when goals pull apart; [AGENTS.md](AGENTS.md) holds the rules for anyone, person or agent, who changes the code. This page is the short form: how to build and test, what a change must respect, and how it gets in and out.
 
-Before you plan a change, say which goal it serves. A change that moves neither coverage nor closure and holds no guardrail waits.
+Before you plan a change, say which goal it serves. A change that serves none waits.
 
 Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
@@ -12,7 +12,7 @@ Report a bug or ask for a feature through the [issue forms](https://github.com/o
 
 ## Build and test
 
-Go, at the version `go.mod` names; no cgo (Node.js is used to build the React console under `frontend/` and the [documentation site](#the-documentation-site)). The three binaries are `beacon` (the service), `beacon-probe` (the probe agent) and `beacon-oncall` (the harness that runs an agent when a hook wakes it).
+Go, at the version `go.mod` names; no cgo (Node.js is used to build the React console under `frontend/` and the [documentation site](#the-documentation-site)). The three binaries are `beacon` (the service), `beacon-probe` (the probe agent) and `beacon-oncall` (the program that starts an agent when an alert arrives).
 
 ```bash
 sh scripts/build-workspace.sh                    # builds frontend/ into internal/web/static/workspace
@@ -42,30 +42,31 @@ pnpm preview                                     # serves the build
 - **each Chinese page records the English version it translates** in its frontmatter, `sourceHash: sha256-…`, the first 8 hex digits of the SHA-256 of the English file with LF line endings. When the English page changes, the build prints the line to paste once the translation is updated. To compute it yourself:
 
   ```bash
-  node -e "const c=require('fs').readFileSync(process.argv[1],'utf8').replace(/\r\n/g,'\n');console.log('sha256-'+require('crypto').createHash('sha256').update(c,'utf8').digest('hex').slice(0,8))" docs/guide/on-call.md
+  node -e "const c=require('fs').readFileSync(process.argv[1],'utf8').replace(/\r\n/g,'\n');console.log('sha256-'+require('crypto').createHash('sha256').update(c,'utf8').digest('hex').slice(0,8))" docs/guide/monitors.md
   ```
 
 - **links stay within their language**: relative `.md` links between pages, which resolve to the same language; English pages never link into `docs/zh/`, and Chinese pages link only there. Link to files outside `docs/` with full GitHub URLs. There is no "English | 简体中文" line at the top of a page: the site has a language menu;
-- **the reference is complete**: `docs/reference/api.md` and `mcp.md`, in both languages, name every REST operation in `internal/api/openapi.yaml`, every gateway route, every error code the API and the gateway answer with, every token scope and every MCP tool (`docs/.vitepress/reference.ts`). A new route or tool is documented in the same pull request;
+- **the reference is complete** (`docs/.vitepress/reference.ts`). The REST routes are drawn from `internal/api/openapi.yaml`, the MCP tools from `mcp.json`, which `go test ./internal/mcpserver -run TestToolReference -update` writes. Commands, settings, monitor fields, metrics and scopes are tables by hand, and the build names what is missing;
 - no link is dead.
 
 If you cannot write Chinese, change the English page only and say so in the pull request; a maintainer adds the translation before merging. The home page is `docs/index.md` (and `docs/zh/index.md`); the navigation is in `docs/.vitepress/config.ts`.
 
 ### Writing a page
 
-People scan a page before they read it, and agents read it whole; both are served by the same things. [What is Beacon](docs/guide/index.md) is the model.
+Nobody reads a long page. [Machines](docs/guide/machines.md) is the model.
 
-- **Open with what the page gets you**, in one or two sentences (40 words at most). Then a short list of what you need, if anything, before the first step.
-- **One idea to a sentence.** Aim for sentences under 20 words. Where a sentence strings clauses together with semicolons and colons, split it, or make it a list.
-- **Short paragraphs**: four sentences or fewer, never more than about 80 words. Three or more parallel things are a list or a table, not a paragraph.
-- **Steps are numbered**, each opening with what to do in bold, then the command, then how to see that it worked.
-- **A how-to page does the task.** Why things work the way they do belongs in [How Beacon works](docs/guide/concepts.md) or [Architecture](docs/about/architecture.md); link to it instead of explaining it on the way.
-- **Keep headings stable**: other pages and the Chinese page link to their ids. Rename one only together with every link to it.
+- **The first step comes at once**: no introduction, and no list of what the page will say.
+- **One task a page**, in at most seven numbered steps, one action each. The picture stands under the step it shows.
+- **At most about 350 English words** or 450 Chinese characters. What is only looked up belongs in the reference, as a table.
+- **Labels stand as the console shows them**, in bold.
+- **No history, no reasons for the design, no other products**, except as file formats to import.
+- **Pictures come from a script**, `docs/shots/guide.mjs`, in both languages: take them again when the console changes.
+- **Keep headings stable**: other pages and the Chinese page link to their ids.
 
 ## The rules, in short
 
-- **English** in code, comments, logs, CLI output, scripts, commit messages and `docs/`, in British spelling. Chinese lives only in `internal/i18n/zh.go`, `README.zh-CN.md` and `docs/zh/`.
-- **Docs come in pairs**: `docs/x.md` and `docs/zh/x.md` (with its `sourceHash`, as [above](#the-documentation-site)), `README.md` and `README.zh-CN.md`, section for section, changed together. User-facing changes go into `CHANGELOG.md` under Unreleased.
+- **English** in code, comments, logs, CLI output, scripts, commit messages and `docs/`, in British spelling. Chinese lives only in `internal/i18n`, `docs/zh/` and the `*.zh-CN.md` files.
+- **Docs come in pairs**: `docs/x.md` and `docs/zh/x.md` (with its `sourceHash`, as [above](#the-documentation-site)), `README.md` and `README.zh-CN.md`, section for section, changed together. User-facing changes go into `CHANGELOG.md` and `CHANGELOG.zh-CN.md` under Unreleased, entry for entry: one line each, under New, Fixed or Before you upgrade.
 - **What people read goes through `internal/i18n`**: card text, toasts and chat messages are English format strings passed to `i18n.T` or `(*Bridge).t`, with the Chinese in `zh.go`. `TestCatalogue` fails on a missing or unused translation, `TestNoChinese` on Chinese anywhere else.
 - **Every operation is REST and MCP**, through the same bridge method, with a scope check, an audit entry and an echo to the alert chat. API errors are `{"error", "code"}`; codes are stable and listed in `internal/api/openapi.yaml`.
 - **Secrets and settings** live encrypted in Beacon's database under `<data-dir>/master.key`, are never logged and never put in errors.
@@ -88,9 +89,9 @@ No sign-off (Developer Certificate of Origin) and no contributor licence agreeme
 
 A release starts as a release candidate: tag `vX.Y.Z-rc.N`. The `release` workflow builds the binaries and archives for `linux/amd64` and `linux/arm64` (reproducibly), signs `SHA256SUMS` and the image `ghcr.io/openlinkos/beacon` with cosign (keyless), attaches SBOMs and build provenance, publishes the GitHub release, then pulls the image anonymously, verifies its signature and runs it once. A pre-release gets only its own image tag. Run the candidate somewhere real; the makers run it in production. When it holds, tag `vX.Y.Z` on the same commit: the release also moves the `vX.Y` and `latest` tags.
 
-Before tagging, move the `CHANGELOG.md` entries from Unreleased to the version, and raise the version in `deploy/compose.yaml` and `deploy/probe/install.sh`.
+Before tagging, move the entries of both changelogs from Unreleased to the version, and raise the pinned version in `deploy/compose.yaml` and `deploy/probe/install.sh`.
 
-The site is not tied to releases: the `site` workflow builds it and publishes it on Cloudflare Pages whenever `docs/` or `CHANGELOG.md` changes on `main`. A pull request that touches them, from a branch of this repository, gets a preview of the site at its own address, linked in a comment on the pull request; every deployment, preview or not, passes the smoke test (`docs/smoke.sh`) first. Moving a page means adding its old address to `docs/public/_redirects`. The version in the site's navigation is the newest one in `CHANGELOG.md`.
+The site is not tied to releases: the `site` workflow builds it and publishes it on Cloudflare Pages whenever `docs/`, a changelog or what the reference is drawn from changes on `main`. A pull request that touches them, from a branch of this repository, gets a preview of the site at its own address, linked in a comment on the pull request; every deployment, preview or not, passes the smoke test (`docs/smoke.sh`) first. Moving a page means adding its old address to `docs/public/_redirects`. The version in the site's navigation is the newest one in `CHANGELOG.md`.
 
 ## Security
 

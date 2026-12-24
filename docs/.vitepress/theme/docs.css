@@ -1,0 +1,36 @@
+/* What the documentation's pages have besides the theme's look. */
+
+/* headings stand by their space, without a line over each */
+.vp-doc h2 {
+  margin-top: 56px;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.vp-doc h1 + h2,
+.vp-doc h1 + div > h2:first-child {
+  margin-top: 32px;
+}
+
+/* a picture is a piece of the console: a thin line around it, as the console's own sheets have */
+.vp-doc img[src*='/media/guide/'] {
+  height: auto;
+  margin: 12px 0 20px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 10px;
+}
+
+/* the page's Markdown is at its address with .md; no row of buttons over every title */
+.ol-page-actions {
+  display: none;
+}
+
+/* the changelog's first heading while nothing waits for a release */
+.vp-doc h2#unreleased:has(+ h2),
+.vp-doc:has(h2#unreleased + h2) h2#unreleased {
+  display: none;
+}
+
+body:has(.vp-doc h2#unreleased + h2) .VPDocAsideOutline li:has(> a[href='#unreleased']) {
+  display: none;
+}

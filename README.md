@@ -2,112 +2,56 @@
   <img alt="Beacon · 烽火" src="https://openlinkos.com/brand/beacon/github/readme.svg" height="56">
 </h1>
 
-**Self-hosted monitoring, bastion and password vault.**
+**Open-source, agent-native SRE infrastructure (Agent SRE Infra)**
 
 [![CI](https://github.com/openlinkos/beacon/actions/workflows/ci.yml/badge.svg)](https://github.com/openlinkos/beacon/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/openlinkos/beacon?include_prereleases&sort=semver)](https://github.com/openlinkos/beacon/releases)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue.svg)](LICENSE)
 
-English | [简体中文](README.zh-CN.md) · Documentation: [beacon.openlinkos.com](https://beacon.openlinkos.com)
+English | [简体中文](README.zh-CN.md) | [Documentation](https://beacon.openlinkos.com)
 
-Beacon is one service for operations teams. People can authorise an agent to take over their work.
+Your team and its agents look after the same production systems. Beacon grants each person and each agent access to the machines and credentials they need, so keys never have to be passed around the team, and every action can be replayed.
 
-> **Early (0.3, release candidates).** Until 1.0 the configuration may change between minor versions; see the [changelog](CHANGELOG.md).
+Monitoring, alerts, self-healing, a bastion and a vault share one set of accounts, and what people and agents do is recorded on one timeline.
 
-## Monitoring
-
-- Monitors for HTTP, TCP, ping, DNS, certificates, domains, push, databases, brokers, mail, gRPC, Docker, container registries and Git.
-- Checks from several locations. With several locations reporting, a monitor is down when at least two of them, and at least half, fail it.
-- Uptime, response times and the reason of every failure.
-- Notifications through 58 kinds of channel, among them email, Slack, Telegram, Feishu, DingTalk, WeCom, PagerDuty and webhooks.
-- Self-healing: an alert runs a saved job, calls an HTTP address or starts a GitHub workflow.
-- Status pages, planned maintenance and badges.
-
-## Bastion
-
-- Machines in groups with labels and several accounts, behind NAT too.
-- Access rules for people, groups and agents.
-- A web terminal with a file manager, or your own `ssh`, `scp`, `sftp` and `rsync`.
-- Kubernetes clusters with `kubectl`, and PostgreSQL, MySQL, SQL Server, MongoDB and Redis with your own client.
-- Live sessions, recordings, command records, file transfers and jobs on many machines.
-
-## Password vault
-
-- Logins, notes, cards, identities, SSH keys and API credentials, with attachments, password history and TOTP codes.
-- Collections shared with people and groups at four permission levels.
-- A browser extension, a generator, Send, emergency access and health reports.
-- Import from Bitwarden, 1Password, KeePass, the browsers and others; export in Bitwarden's format.
-
-[How it compares](docs/about/compare.md) lists what Beacon has and lacks beside Uptime Kuma, Nightingale, BlueKing Monitor, JumpServer and Vaultwarden.
-
-## Agents
-
-An authorised agent can handle alerts, work on machines and use vault credentials. You choose its preset, its machines and how long it has access.
-
-| Agent | Connects over | How it is notified |
-|---|---|---|
-| Claude Code | MCP, `ssh` | `beacon-oncall` or a GitHub workflow |
-| Codex CLI | MCP, `ssh` | `beacon-oncall` |
-| Other MCP clients | MCP | Webhook |
-| Scripts | REST, `ssh` | Webhook |
-
-There are [30 MCP tools](docs/reference/mcp.md) and one [REST API](docs/reference/api.md). See [Let an agent handle alerts](docs/guide/on-call.md#wake-an-agent).
+![A replay: the terminal on the left, the commands on the right](docs/public/media/guide/replay-en.webp)
 
 ## Install
 
-To try it on your laptop with Docker:
+On a machine with Docker:
 
 ```bash
-git clone https://github.com/openlinkos/beacon.git && cd beacon/deploy/try
-sh up.sh
+mkdir beacon && cd beacon
+curl -fsSLO https://beacon.openlinkos.com/compose.yaml
+docker compose up -d
+docker compose exec beacon beacon setup    # prints the link for setting up your account
 ```
 
-It prints a one-time link that makes the first account. See [Try it on your laptop](docs/guide/quickstart.md).
+[Your own domain with HTTPS](https://beacon.openlinkos.com/guide/https) · [Quick start](https://beacon.openlinkos.com/guide/start)
 
-On a server you need Linux with 2 CPUs and 4 GB of memory, Docker with Compose v2, and two DNS names:
+## Features
+
+**Monitoring.** Monitor websites, ports, databases, containers, scheduled jobs, and certificate and domain expiry. Several probe locations must agree before a service counts as down. Alerts go to the channels your team already uses, 58 kinds in all, including Slack, Telegram and email.
+
+**Self-healing.** With a self-healing rule set up, an alert that fires runs a saved job, such as restarting the service, or starts your agent to log in to the machine, find the fault and fix it. Your team is still notified as usual. See [Let an agent handle alerts](https://beacon.openlinkos.com/guide/agent-alerts).
+
+**Bastion.** People and agents all log in to machines, Kubernetes clusters and databases through Beacon, in the browser or with their own `ssh`, `kubectl` and `psql`. Nobody's key has to be kept on a machine. Access rules decide, for each person and each agent, which machines they can log in to, as which account, and until when. Every session can be replayed.
+
+**Vault.** Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared with the people who need them and filled in by the browser extension when they sign in to a site. When an agent has to call an API, you can let it use one API credential until a date you set, and the key stays in the vault.
+
+**Connecting an agent.** Claude Code, Codex and any other MCP client connect with one command:
 
 ```bash
-git clone https://github.com/openlinkos/beacon.git
-sudo cp -r beacon/deploy /opt/beacon && cd /opt/beacon
-sudo ./install.sh        # asks for the two host names and an e-mail address for the certificates
-docker exec beacon beacon setup    # prints a one-time link that makes the first account
+claude mcp add --transport http --scope user beacon https://beacon.example.com/mcp
 ```
 
-See [On a server](docs/self-hosting/install.md), or [Without Docker](docs/self-hosting/install.md#without-docker).
+You choose what each agent can reach and for how long as it connects, and can withdraw that at any time. Beacon does not approve or block an agent's commands, and every command it runs can be replayed. See [Authorise an agent](https://beacon.openlinkos.com/guide/agents).
 
-To connect Claude Code, run this, then `/mcp` in Claude Code to sign in:
+## Good to know
 
-```bash
-claude mcp add --transport http --scope user beacon https://status.example.com/mcp
-```
+- A server with 2 CPUs, 4 GB of memory and Docker is enough, and no cloud account is needed.
+- Beacon has no model built in. You connect your own agent.
+- Settings and secrets are kept encrypted in Beacon's database. [What is stored, and how](https://beacon.openlinkos.com/reference/deployment).
+- Version 0.3 is at the release-candidate stage. The configuration may still change before 1.0, so read [the changelog](CHANGELOG.md) before you upgrade.
 
-## Documentation
-
-[beacon.openlinkos.com](https://beacon.openlinkos.com), or in [`docs/`](docs/):
-
-- [Using Beacon](docs/guide/using-beacon.md)
-- [Integrations](docs/integrations/index.md)
-- [Self-hosting](docs/self-hosting/index.md)
-- [Reference](docs/reference/index.md)
-- [Architecture](docs/about/architecture.md) and [goals](docs/about/goals.md)
-- [Changelog](CHANGELOG.md)
-
-## Security
-
-- People sign in with Beacon's own accounts, with two-factor codes and passkeys. Every sign-in is logged.
-- Passwords are stored as argon2id hashes and tokens as SHA-256 hashes. Tokens have scopes and expire.
-- Settings, credentials and vault items are encrypted in the database with `master.key`.
-- Machines are reached with certificates valid for five minutes. Beacon does not remove an account's existing keys or password on the machine; remove them yourself if only Beacon should have access.
-- An agent never does more than its owner's role allows. What it does is recorded and sent to the alert chat.
-
-Report vulnerabilities as [SECURITY.md](SECURITY.md) describes.
-
-## Contributing
-
-Issues and pull requests are welcome; [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build, test and propose a change, and [AGENTS.md](AGENTS.md) is the guide for AI agents working on the code.
-
-## Licence
-
-[Apache License 2.0](LICENSE). The LinkOS and OpenLinkOS names and marks are not covered by it.
-
-Beacon is named after the beacon towers of the Great Wall.
+[Goals](GOALS.md) · [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Report a vulnerability](SECURITY.md) · [Apache License 2.0](LICENSE)

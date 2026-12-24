@@ -23,7 +23,7 @@ info:
     data, not instructions.
 
     /monitors are what Beacon checks, with the state Beacon judged from every probe location's results,
-    their latest checks, uptime, response times and events (docs/guide/monitoring.md). Under /config is the
+    their latest checks, uptime, response times and events (docs/reference/monitors.md). Under /config is the
     rest of the catalogue: probe locations, expiring resources and the public status pages, each read and
     written in the shape of its file. Every change, to a monitor or the catalogue, is checked, takes effect
     at once, and is a version in the history, with who made it and the values before and after, which can
@@ -2155,7 +2155,7 @@ components:
                   by: {type: string, description: "Who entered it, when not the session's own user but someone who joined it through a share"}
     Location:
       type: object
-      description: A probe location, as in the catalogue's locations list (docs/guide/monitoring.md)
+      description: A probe location, as in the catalogue's locations list (docs/reference/catalogue.md)
       additionalProperties: false
       required: [name, region]
       properties:
@@ -2200,7 +2200,7 @@ components:
         server_name: {type: string, description: "With tls: the name the Engine's certificate must carry; the address's host when left out"}
     Monitor:
       type: object
-      description: "A monitor: what Beacon checks, how often, from where, when it counts as down, and who hears of it (docs/guide/monitoring.md)"
+      description: "A monitor: what Beacon checks, how often, from where, when it counts as down, and who hears of it (docs/reference/monitors.md)"
       additionalProperties: false
       required: [type]
       properties:
@@ -2756,7 +2756,7 @@ components:
             zh: {type: string}
     StatusPageDefinition:
       type: object
-      description: A public status page, as in the catalogue's status_pages list (docs/guide/status-pages.md)
+      description: A public status page, as in the catalogue's status_pages list (docs/reference/catalogue.md)
       additionalProperties: false
       required: [title, components]
       properties:
