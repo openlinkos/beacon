@@ -382,6 +382,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Certificate expired":                               "证书已过期",
 	"Certificate: %d days left":                         "证书：还剩 %d 天",
 	"Days of the month":                                 "每月的日期",
+	"Days of the week":                                  "星期",
 	"Default for new monitors":                          "新监控项默认使用",
 	"Device URL":                                        "设备 URL",
 	"DingTalk":                                          "钉钉",
