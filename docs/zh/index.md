@@ -1,7 +1,7 @@
 ---
 sourceHash: sha256-599be7cb
 layout: home
-title: 烽火 Beacon：Agent 原生的运维基础设施
+title: 烽火 Beacon：Agent 原生运维基础设施
 titleTemplate: false
 description: 团队成员和 Agent 共同维护同一套线上环境。Beacon 为每个成员、每个 Agent 单独授权可访问的机器和凭据，密钥无需在团队中流转，每一次操作都可以回放。
 ---
@@ -10,7 +10,7 @@ description: 团队成员和 Agent 共同维护同一套线上环境。Beacon �
 
 <p class="home-kind">开源 · Agent SRE Infra</p>
 
-# Agent 原生的<br> <strong>运维基础设施</strong> {#beacon}
+# Agent 原生<br> <strong>运维基础设施</strong> {#beacon}
 
 团队成员和 Agent 共同维护同一套线上环境。Beacon 为每个成员、每个 Agent 单独授权可访问的机器和凭据，密钥无需在团队中流转，每一次操作都可以回放。
 
