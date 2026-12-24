@@ -87,64 +87,10 @@ func (p Participation) NamedAcknowledgement() bool {
 	return false
 }
 
-// AgentReportRecorded reports evidence of a programme report for the alert trigger.
-func (o IncidentOutcome) AgentReportRecorded() bool {
-	return slices.ContainsFunc(o.AgentDeliveries, func(d OutcomeAgentDelivery) bool {
-		return d.Event == "firing" && d.Run != nil
-	})
-}
-
 // Episode is the incident within its alert group: the last part of the ID (OutcomeID).
 func (o IncidentOutcome) Episode() string { return o.ID[strings.LastIndexByte(o.ID, '-')+1:] }
 
 func (o IncidentOutcome) HasHumanAcknowledgement() bool { return o.HumanAcknowledgement != nil }
-func (o IncidentOutcome) HasPassingCheck() bool         { return o.PassingCheck != nil }
-
-// HasAgentPassingCheck identifies the requester of the retained complete check.
-func (o IncidentOutcome) HasAgentPassingCheck() bool {
-	check := o.PassingCheck
-	return check != nil && check.ActorKind == "agent" && check.By != "" && check.Passed > 0 && check.Failed == 0 && check.Missing == 0
-}
-
-// ValidOutcomeEvidence reports which presence filters may be used in a history query.
-func ValidOutcomeEvidence(v string) bool {
-	switch v {
-	case "", "agent_report", "no_agent_report", "human_ack", "no_human_ack", "passing_check", "agent_passing_check", "no_passing_check":
-		return true
-	}
-	return false
-}
-
-func (o IncidentOutcome) matchesEvidence(v string) bool {
-	switch v {
-	case "":
-		return true
-	case "agent_report":
-		return o.AgentReportRecorded()
-	case "no_agent_report":
-		return !o.AgentReportRecorded()
-	case "human_ack":
-		return o.HasHumanAcknowledgement()
-	case "no_human_ack":
-		return !o.HasHumanAcknowledgement()
-	case "passing_check":
-		return o.HasPassingCheck()
-	case "agent_passing_check":
-		return o.HasAgentPassingCheck()
-	case "no_passing_check":
-		return !o.HasPassingCheck()
-	}
-	return false
-}
-
-// ValidOutcomeOrigin checks the history filter. An absent origin remains unclassified.
-func ValidOutcomeOrigin(v string) bool {
-	return v == "" || v == ExerciseOrigin || v == "unknown"
-}
-
-func (o IncidentOutcome) matchesOrigin(v string) bool {
-	return v == "" || v == o.Origin || v == "unknown" && o.Origin == ""
-}
 
 // Verification counts the target-location observations collected by an on-demand check.
 type Verification struct {
@@ -254,8 +200,6 @@ type OutcomeFilter struct {
 	Group    string
 	Severity string
 	Machine  string
-	Origin   string
-	Evidence string
 	Limit    int
 }
 
@@ -291,8 +235,7 @@ func (s *Store) IncidentOutcomes(q OutcomeFilter) ([]IncidentOutcome, error) {
 				return false
 			}
 			if (q.Group == "" || q.Group == item.Group) && (q.Severity == "" || q.Severity == item.Severity) &&
-				(q.Machine == "" || slices.Contains(item.Machines, q.Machine)) &&
-				item.matchesOrigin(q.Origin) && item.matchesEvidence(q.Evidence) {
+				(q.Machine == "" || slices.Contains(item.Machines, q.Machine)) {
 				out = append(out, item)
 			}
 			return len(out) <= q.Limit

@@ -12,9 +12,8 @@ import (
 
 // IncidentEpisodeFilter selects episodes by the start time reported for the alert group.
 type IncidentEpisodeFilter struct {
-	Since, Until, RetainedFrom      time.Time
-	Before, Group, Severity, Origin string
-	Limit                           int
+	Since, Until, RetainedFrom time.Time
+	Limit                      int
 }
 
 // IncidentEpisodeRecord reads either the current group or the retained summary of one episode.
@@ -41,19 +40,10 @@ func episodeCode(ep string) string {
 // A page keeps only the best Limit+1 rows in memory. The stable start key survives rule recovery.
 func (s *Store) IncidentEpisodeRecords(ctx context.Context, q IncidentEpisodeFilter) ([]IncidentEpisodeRecord, error) {
 	out := make([]IncidentEpisodeRecord, 0, q.Limit+1)
-	include := func(start time.Time, group, opening, severity, origin string) bool {
-		if start.IsZero() || start.Before(q.Since) || !start.Before(q.Until) || (q.Group != "" && group != q.Group) {
-			return false
-		}
-		if opening != "" {
-			severity = opening
-		}
-		return (q.Severity == "" || q.Severity == severity) && (IncidentOutcome{Origin: origin}).matchesOrigin(q.Origin)
+	include := func(start time.Time) bool {
+		return !start.IsZero() && !start.Before(q.Since) && start.Before(q.Until)
 	}
 	insert := func(row IncidentEpisodeRecord) {
-		if q.Before != "" && row.ID >= q.Before {
-			return
-		}
 		i, found := slices.BinarySearchFunc(out, row, func(a, b IncidentEpisodeRecord) int {
 			return strings.Compare(b.ID, a.ID)
 		})
@@ -82,7 +72,7 @@ func (s *Store) IncidentEpisodeRecords(ctx context.Context, q IncidentEpisodeFil
 			if readErr = json.Unmarshal(value, &o); readErr != nil {
 				return false
 			}
-			if !o.Resolved.Before(o.Started) && include(o.Started, o.Group, o.OpeningSeverity, o.Severity, o.Origin) {
+			if !o.Resolved.Before(o.Started) && include(o.Started) {
 				_, episode, _ := strings.Cut(strings.TrimPrefix(o.ID, outcomeTime(o.Resolved)+"-"), "-")
 				row := IncidentEpisodeRecord{Group: o.Group, Episode: episodeCode(episode), Archived: &o}
 				row.ID = incidentEpisodeKey(o.Started, row.Group, row.Episode)
@@ -103,7 +93,7 @@ func (s *Store) IncidentEpisodeRecords(ctx context.Context, q IncidentEpisodeFil
 			}
 			// A live resolved group also provides a fallback for a legacy database before backfill.
 			if (g.Firing() || (g.Status == "resolved" && !g.ResolvedAt.Before(q.RetainedFrom) && !g.ResolvedAt.Before(g.StartsAt))) &&
-				include(g.StartsAt, g.ID, g.OpeningSeverity, g.Severity, g.Origin) {
+				include(g.StartsAt) {
 				row := IncidentEpisodeRecord{Group: g.ID, Episode: episodeCode(g.Episode), Current: &g}
 				row.ID = incidentEpisodeKey(g.StartsAt, row.Group, row.Episode)
 				insert(row)

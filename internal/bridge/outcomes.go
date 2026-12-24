@@ -234,15 +234,10 @@ type OutcomePage struct {
 	Untrusted Untrusted               `json:"untrusted"`
 }
 
-// IncidentOutcomes pages through retained alert episodes that reached rule recovery.
-func (b *Bridge) IncidentOutcomes(group, before string, limit int) (OutcomePage, error) {
-	return b.incidentOutcomes(OutcomeQuery{Group: group, Before: before, Limit: limit})
-}
-
 // OutcomeQuery filters retained incidents before applying the result limit and cursor.
 type OutcomeQuery struct {
-	Group, Before, Severity, Machine, Since, Origin, Evidence string
-	Limit                                                     int
+	Group, Before, Severity, Machine, Since string
+	Limit                                   int
 }
 
 func (b *Bridge) incidentOutcomes(q OutcomeQuery) (OutcomePage, error) {
@@ -258,10 +253,6 @@ func (b *Bridge) incidentOutcomes(q OutcomeQuery) (OutcomePage, error) {
 		return OutcomePage{}, fmt.Errorf("%w: group must be an alert group ID", ErrBadInput)
 	case q.Severity != "" && !slices.Contains(config.Severities, q.Severity):
 		return OutcomePage{}, fmt.Errorf("%w: severity is critical, warning or info", ErrBadInput)
-	case !store.ValidOutcomeOrigin(q.Origin):
-		return OutcomePage{}, fmt.Errorf("%w: origin is exercise or unknown", ErrBadInput)
-	case !store.ValidOutcomeEvidence(q.Evidence):
-		return OutcomePage{}, fmt.Errorf("%w: evidence is agent_report, no_agent_report, human_ack, no_human_ack, passing_check, agent_passing_check or no_passing_check", ErrBadInput)
 	}
 	since := b.outcomeCutoff(b.now())
 	if strings.TrimSpace(q.Since) != "" {
@@ -274,7 +265,7 @@ func (b *Bridge) incidentOutcomes(q OutcomeQuery) (OutcomePage, error) {
 		}
 	}
 	out, err := b.d.Store.IncidentOutcomes(store.OutcomeFilter{Since: since, Before: q.Before,
-		Group: q.Group, Severity: q.Severity, Machine: q.Machine, Origin: q.Origin, Evidence: q.Evidence, Limit: q.Limit})
+		Group: q.Group, Severity: q.Severity, Machine: q.Machine, Limit: q.Limit})
 	if err != nil {
 		return OutcomePage{}, err
 	}
@@ -298,22 +289,4 @@ func (b *Bridge) ArchivedIncidentID(group, episode string) (string, error) {
 		return "", ErrOutcomeNotFound
 	}
 	return o.ID, err
-}
-
-// IncidentOutcome reads the bounded, private summary of a resolved episode.
-func (b *Bridge) IncidentOutcome(id string) (OutcomeResult, error) {
-	if !outcomeID.MatchString(id) {
-		return OutcomeResult{}, ErrOutcomeNotFound
-	}
-	o, err := b.d.Store.IncidentOutcome(id, b.outcomeCutoff(b.now()))
-	if errors.Is(err, store.ErrNotFound) {
-		return OutcomeResult{}, ErrOutcomeNotFound
-	}
-	return OutcomeResult{Outcome: o, Untrusted: untrusted("outcome.title", "outcome.services",
-		"outcome.agent_deliveries[].hook", "outcome.agent_deliveries[].run.by", "outcome.human_acknowledgement.by")}, err
-}
-
-type OutcomeResult struct {
-	Outcome   store.IncidentOutcome `json:"outcome"`
-	Untrusted Untrusted             `json:"untrusted"`
 }
