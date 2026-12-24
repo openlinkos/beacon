@@ -1,6 +1,6 @@
 # Authorise an agent
 
-An agent connected to Beacon, such as Claude Code or Codex, can check alerts, log in to machines and run commands for you, within the limits you set. Everything it does is recorded, and you can withdraw its access at any time.
+An agent connected to Beacon, such as Claude Code or Codex, can check alerts, log in to machines and run commands for you, within what you authorise. Every step it takes is recorded, and you can withdraw its access at any time.
 
 ## Connect Claude Code {#connect}
 
@@ -36,7 +36,7 @@ An agent that signed in through the browser cannot use Kubernetes clusters. For 
 
 ## Let it use items in the vault {#secrets}
 
-An agent can use only the items you have given it.
+An agent can use only the items you have explicitly given it access to.
 
 Open the item in the **Vault** and open **Access**. Under **Agent**, enter the agent's name as it was on the page where you allowed it, for example `claude-code`. Choose what it can do and for how long, then click **Give access**.
 
@@ -55,6 +55,8 @@ Open **User management › Agents**, open the agent, and choose **Timeline** fro
 
 ## Pause it or end its access {#stop}
 
+Choose one of these, depending on how much you want to stop:
+
 - **Keep it off the machines**: on the agent's page, click **Edit** and choose **No machines**. Any session it has open is closed immediately.
 - **Disconnect it completely**: on the agent's page, click **Revoke** under **Credentials**. To reconnect, it has to sign in and be allowed again.
 - **Stop everyone**: under **Bastion › SSH access**, click **Pause all SSH access**. This [pauses](access.md#stop) people as well.
@@ -62,5 +64,5 @@ Open **User management › Agents**, open the agent, and choose **Timeline** fro
 ## Next {#next}
 
 - [Let an agent handle alerts](agent-alerts.md)
-- [Limit the machines it can use](access.md)
-- [MCP tools](../reference/mcp.md)
+- [Limit the machines the agent can reach](access.md)
+- [See the MCP tools](../reference/mcp.md)

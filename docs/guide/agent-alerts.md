@@ -1,6 +1,6 @@
 # Let an agent handle alerts
 
-Once [Claude Code is connected](agents.md), you can ask it when an alert arrives:
+Once [Claude Code is connected](agents.md), you can ask it to handle an alert as soon as one arrives:
 
 ```
 Handle the alerts firing in Beacon, and leave the cause and the outcome as a note.
@@ -33,7 +33,7 @@ To have Claude Code start investigating the moment an alert fires, you need a ma
 
 5. In the rule's **⋯** menu, click **Edit**, then **Send a test**. HTTP 200 means the address and the secret are right. A 401 means the `secret` file differs from the rule's secret.
 
-Claude Code now starts at the next critical alert. It reads what each probe location saw, checks the machines you authorised, and writes its findings and conclusion as notes on the alert:
+From now on, Claude Code starts automatically when a critical alert fires. It reads what each probe location saw, checks the machines you authorised, and writes its findings and conclusion as notes on the alert:
 
 ![An alert's timeline with an agent's finding and conclusion](/media/guide/alert-agent-en.webp)
 
@@ -51,4 +51,4 @@ If Beacon cannot reach your computer, start the agent with a [GitHub workflow](.
 
 - [Run a job when something fails](healing.md)
 - [See what the agent did, or pause it](agents.md#review)
-- [Options of beacon-oncall](../reference/webhooks.md#beacon-oncall)
+- [See the options of beacon-oncall](../reference/webhooks.md#beacon-oncall)

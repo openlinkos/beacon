@@ -194,11 +194,11 @@ const site: Omit<OpenLinkOSConfig, 'brand'> = {
   },
   locales: {
     root: {
-      description: "Open-source monitoring, bastion and password vault. It's 3 a.m. The agent is already on it.",
+      description: 'Open-source Agent SRE Infra: the keys stay with you while agents handle outages on your servers, within the access you grant and with every step replayable.',
       themeConfig: { nav: nav(false), sidebar: sidebar(false) },
     },
     zh: {
-      description: '开源的监控、堡垒机和密码库。半夜告警，让 AI 先起床。',
+      description: '为 Agent 准备的开源运维基础设施：密钥始终在你手里，Agent 只能访问你授权的机器，每一步操作都可以回放。',
       themeConfig: { nav: nav(true), sidebar: sidebar(true) },
     },
   },

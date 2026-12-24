@@ -1,6 +1,6 @@
 # Quick start
 
-With Beacon [installed](install.md) and you signed in, these four steps cover what you will use most.
+Once Beacon is [installed](install.md) and you are signed in, work through these four steps to try the features you will use most.
 
 ## 1. Monitor a website {#monitor}
 
@@ -8,7 +8,7 @@ Open **Monitoring › Monitors** and click **Add monitor**. Enter your site's ad
 
 ![A monitor's page: up, with its uptime and response time](/media/guide/monitor-page-en.webp)
 
-[Monitors](monitors.md) covers databases, scheduled jobs and certificates.
+Databases, scheduled jobs and certificate expiry can be monitored in the same way, as [Monitors](monitors.md) describes.
 
 ## 2. Get alerts on your phone {#channel}
 
@@ -25,7 +25,7 @@ Leave **Default for new monitors** and **Add to every monitor** ticked, as they 
 You need a machine whose SSH port Beacon can reach.
 
 1. Open **Bastion › Machines**, click **Add machine**, enter a name and an address, and click **Add machine**.
-2. On the machine's page, which opens next, click **Run setup**. Enter the machine's root password or private key and click **Set up**. It is used once and not kept.
+2. On the machine's page, which opens next, click **Run setup**. Enter the machine's root password or private key and click **Set up**. The password or key is used for this setup only, and Beacon does not keep it.
 
 ![The machine's Setup tab with Run setup marked](/media/guide/machine-setup-en.webp)
 
@@ -36,6 +36,8 @@ The machine can be used once its status changes to **Ready**. If it never does, 
 On the machine's page, click **Connect**. A terminal opens in the browser. Type `uptime`, press Enter, then type `exit` to leave.
 
 Then open **Bastion › Command records** and click **Replay** beside your `uptime` to watch the terminal as it was.
+
+Anything anyone does on this machine can be reviewed in the same way.
 
 ![A session's replay: the terminal on the left, its commands on the right](/media/guide/replay-en.webp)
 

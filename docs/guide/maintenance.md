@@ -2,7 +2,7 @@
 
 ## Plan maintenance {#plan}
 
-Plan downtime you know about in advance, such as an upgrade or a migration, so that it raises no alerts.
+Downtime you know about in advance, such as an upgrade or a migration, can be planned as maintenance, so that you receive no needless alerts while it lasts.
 
 1. Open **Monitoring › Maintenance** and click **Add maintenance**.
 
@@ -14,17 +14,17 @@ Plan downtime you know about in advance, such as an upgrade or a migration, so t
 
 4. Click **Add maintenance**.
 
-During maintenance these monitors raise no alerts, and the downtime does not count against their uptime. [Status pages](status-pages.md) that show them announce it beforehand and say **Under maintenance** while it lasts.
+During maintenance these monitors raise no alerts, and the downtime does not count against their uptime. [Status pages](status-pages.md) that show them announce it beforehand and show **Under maintenance** once it starts.
 
 ## Repeat maintenance on a schedule {#repeat}
 
-For regular work, such as a restart early every Sunday, select **Weekly** under **Repeats**, tick the days, and fill in **At** and **For (minutes)**. You can also choose **Every few days** or **Monthly**, or write a **Cron** expression.
+Regular work, such as a restart early every Sunday, need not be added each time. Select **Weekly** under **Repeats**, tick the days, and fill in **At** and **For (minutes)**. You can also choose **Every few days** or **Monthly**, or write a **Cron** expression.
 
 If you cannot say when the work will finish, select **Until ended**, and click **End maintenance** when it is done.
 
 ## End maintenance early {#end}
 
-Click the maintenance in the list to expand it, then click **End maintenance**. The monitors alert again immediately. To cancel maintenance that has not started, expand it and click **Call off maintenance**.
+When the work finishes early, click the maintenance in the list to expand it, then click **End maintenance**. The monitors alert again immediately. To cancel maintenance that has not started and is no longer needed, expand it and click **Call off maintenance**.
 
 ## Next {#next}
 

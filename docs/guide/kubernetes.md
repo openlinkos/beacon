@@ -1,6 +1,6 @@
 # Kubernetes
 
-With a cluster added to Beacon, your colleagues need no copy of its credential. They look at pods in the browser or connect their kubectl through Beacon, and what they do is recorded.
+Hand every colleague a copy of the cluster's kubeconfig, and a leaked credential is hard to trace or take back. Once a cluster is added to Beacon, its credential stays in Beacon: colleagues look at pods in the browser or connect kubectl through Beacon, and every request is recorded.
 
 ## Add a cluster {#add-a-cluster}
 
@@ -22,13 +22,13 @@ Beacon stores the cluster's credential encrypted and never shows it again.
 
 ## Look at pods in the browser {#pods}
 
-Open **Objects** on the cluster's page and click a pod. You can read its **YAML**, **Events** and **Logs**, open a **Terminal** in a container, or upload and download under **Files**.
+You can look into a pod without opening a terminal for kubectl. Open **Objects** on the cluster's page and click a pod. You can read its **YAML**, **Events** and **Logs**, open a **Terminal** in a container, or upload and download under **Files**.
 
 ![Objects on the cluster's page, listing pods](/media/guide/cluster-page-en.webp)
 
 ## Connect with kubectl {#kubectl}
 
-On the cluster's page, under **Basic**, click **Download kubeconfig**, then point kubectl at the file:
+To keep using kubectl, go to **Basic** on the cluster's page and click **Download kubeconfig**, then point kubectl at the file:
 
 ```bash
 export KUBECONFIG=~/Downloads/beacon-prod.kubeconfig
@@ -68,6 +68,6 @@ Everyone who uses the cluster through Beacon works with this account's permissio
 
 ## Next {#next}
 
-- [Let a colleague use the cluster](access.md)
+- [Authorise a colleague to use the cluster](access.md)
 - [Replay a session](sessions.md)
 - [Authorise an agent to take over your work](agents.md)

@@ -4,20 +4,20 @@ sourceHash: sha256-bce53ad9
 
 # 备份
 
-要备份的有两样：Beacon 的数据，和解开这些数据的密钥文件 `master.key`。两样分开放。
+需要备份的有两项：Beacon 的数据，以及解密这些数据所需的密钥文件 `master.key`。两项要分开存放。
 
 ## 做一次备份 {#steps}
 
 下面的命令都在 `compose.yaml` 所在的目录运行。
 
-1. 把密钥文件取出来，只用做一次：
+1. 导出密钥文件，这一步只需要做一次：
 
    ```bash
    docker compose cp beacon:/var/lib/beacon/master.key .
    ```
 
    ::: warning
-   把 `master.key` 存到别的地方，不要和备份放在一起。丢了它，所有备份都打不开。
+   把 `master.key` 保存在其他地方，不要和备份放在一起。丢失 `master.key` 后，所有备份都无法解密。
    :::
 
 2. 备份数据：
@@ -30,14 +30,14 @@ sourceHash: sha256-bce53ad9
    docker compose start beacon
    ```
 
-3. 把 `backup` 目录复制到另一台机器上。有 `.env` 的话，也一起带上。
+3. 把 `backup` 目录复制到另一台机器上。如果有 `.env`，也一并复制。
 
-账号、设置、监控项、机器、密码库和录像都在这份备份里。备份的时候 Beacon 会停几秒钟，连着机器的会话会断开，所以挑个没人用的时候做。
+这份备份包含账号、设置、监控项、机器、密码库和录像。备份时 Beacon 会停止几秒钟，正在进行的机器会话会断开，建议在无人使用时进行。
 
 ## 恢复 {#restore}
 
 ::: warning
-恢复会把这台服务器上现有的 Beacon 数据全部换成备份里的。
+恢复会用备份里的数据替换这台服务器上现有的全部 Beacon 数据。
 :::
 
 1. 新建一个目录，把 `compose.yaml`、`.env`、`master.key` 和备份文件放进去，备份文件改名为 `beacon.tgz`。
@@ -52,23 +52,23 @@ sourceHash: sha256-bce53ad9
    docker compose up -d
    ```
 
-如果启动不了，日志里写着 `master key is invalid`，说明这个 `master.key` 和这份备份不是一套。换成对的那个，再做一次第 2 步。
+如果无法启动，并且日志里出现 `master key is invalid`，说明这个 `master.key` 与这份备份不匹配。换成正确的密钥文件，重新执行第 2 步。
 
 ## 验证备份能用 {#check}
 
-备份做了不等于能用，最好在另一台机器上恢复一次试试。恢复完先检查数据库：
+要确认一份备份可用，需要在另一台机器上实际恢复一次。恢复后先检查数据库：
 
 ```bash
 docker compose exec beacon beacon storage check
 ```
 
-再用原来的账号登录，打开密码库里的一个条目，回放一个会话。三样都正常，这份备份就是好的。
+再用原来的账号登录，打开密码库里的一个条目，回放一个会话。三项都正常，说明这份备份可用。
 
-试的时候原来的 Beacon 还开着，两边会同时检测、同时发告警。所以验证完就在试的那台机器上运行 `docker compose down`。
+验证期间原来的 Beacon 仍在运行，两边会同时检测、同时发送告警。验证完成后，立即在测试的机器上运行 `docker compose down`。
 
 ## 监控历史 {#metrics}
 
-可用率和响应时间的历史存在另一个卷里，上面的备份不包括它。不备份也不影响使用，只是恢复以后这两项从头算起。想留着，就再备份这个卷：
+可用率和响应时间的历史保存在另一个卷里，不包含在上面的备份中。不备份这个卷不影响使用，但恢复后这两项会从头开始计算。需要保留历史时，再备份这个卷：
 
 ```bash
 docker compose stop victoriametrics
@@ -77,7 +77,7 @@ docker run --rm -v beacon_victoriametrics-data:/storage -v "$PWD/backup":/backup
 docker compose start victoriametrics
 ```
 
-恢复的时候，把这个文件改名为 `metrics.tgz`，放到 `compose.yaml` 所在的目录，再运行：
+恢复时，把这个文件改名为 `metrics.tgz`，放到 `compose.yaml` 所在的目录，再运行：
 
 ```bash
 docker compose stop victoriametrics
@@ -88,5 +88,5 @@ docker compose start victoriametrics
 
 ## 接下来 {#next}
 
-- [监控每晚的备份有没有跑](monitors.md#push)
+- [监控每晚的备份是否执行](monitors.md#push)
 - [升级到新版本](upgrade.md)

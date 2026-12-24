@@ -20,11 +20,11 @@ Each role can do everything the roles above it can:
 | **Operator** | Also add machines and plan maintenance |
 | **Owner** | Also manage monitors, people and the system's settings |
 
-To begin with, a user can log in to every machine. Add [access rules](access.md) to limit that. Everyone has a vault of their own, whatever their role.
+By default, a user can log in to every machine. Add [access rules](access.md) to limit that. Everyone has a vault of their own, whatever their role.
 
 ## Turn on two-factor sign-in {#two-step}
 
-With two-factor sign-in, you enter a six-digit code from your phone as well as your password.
+With two-factor sign-in turned on, you enter a six-digit code from your phone as well as your password, so the password alone cannot open your account.
 
 1. Click your initial at the top right, open **Personal settings › My account**, click **Set up** beside **Two-factor sign-in** and enter your password.
 2. Scan the QR code with an authenticator app on your phone, enter the six digits it shows and click **Confirm**.
@@ -59,6 +59,6 @@ To only make someone sign in again, click **Sign out everywhere** under **Signed
 
 ## Next {#next}
 
-- [Limit the machines they can log in to](access.md)
-- [Share passwords with them](sharing.md)
+- [Limit the machines a member can log in to](access.md)
+- [Share passwords with members](sharing.md)
 - [See what each role can do](../reference/permissions.md)

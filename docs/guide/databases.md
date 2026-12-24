@@ -1,6 +1,6 @@
 # Databases
 
-When Beacon keeps a database's password, your colleagues can query the data without knowing it, and every statement they run is recorded.
+A colleague who needs to query production data usually has to be given the database password first. When Beacon keeps the password, colleagues connect through Beacon without ever knowing it, and every statement they run is recorded.
 
 ## Add a database {#add-a-database}
 
@@ -22,7 +22,7 @@ If you later change the address, **Reached through** or **TLS**, the stored pass
 
 ## Connect with your own client {#own-client}
 
-Beacon signs in to the database for your psql or graphical client, so you never need the password.
+You can keep using psql or a graphical client. The connection goes through Beacon, which signs in to the database for you, so you never need the password.
 
 [Add your SSH key](login.md#own-client) to Beacon, then click **Local client** on the database's page. Run the first of its two commands in a terminal and leave it running, then run the second in another terminal:
 
@@ -35,7 +35,7 @@ For a graphical client, connect to `127.0.0.1:15432` and leave the password empt
 
 ## Let a colleague use a database {#share}
 
-Add a rule under [Access rules](access.md): select the database under **Databases**, and under **Database accounts** enter the accounts they can use, for example `ro`.
+Before a colleague can use the database, add a rule under [Access rules](access.md): select the database under **Databases**, and under **Database accounts** enter the accounts they can use, for example `ro`.
 
 Every statement they run is in **Command records**.
 

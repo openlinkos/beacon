@@ -12,7 +12,7 @@ If they are running but `http://SERVER-IP:17001` does not open, that is expected
 
 ### The certificate is not valid {#certificate}
 
-A certificate usually cannot be issued because the domain does not point at this server, or ports 80 and 443 are not open. `docker compose logs caddy` gives the exact reason.
+A certificate usually cannot be issued because the domain does not point at this server, or ports 80 and 443 are not open. Check both. `docker compose logs caddy` gives the exact reason.
 
 ### A port is already in use {#port-in-use}
 
@@ -90,4 +90,4 @@ If the record lists no channel, the monitor has none. Tick one on the monitor, t
 
 ## Next {#next}
 
-- [Not here? Report the problem on GitHub](https://github.com/openlinkos/beacon/issues)
+- [Report any other problem on GitHub](https://github.com/openlinkos/beacon/issues)

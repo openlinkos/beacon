@@ -1,17 +1,17 @@
 ---
 layout: home
-title: "Beacon: open-source monitoring, bastion and password vault"
+title: "Beacon: open-source Agent SRE Infra"
 titleTemplate: false
-description: Beacon is open-source monitoring, a bastion and a password vault for your own server. When an alert fires, an agent you authorised logs in to the machine first, and you can replay every command it types.
+description: "Hand your outages to an agent while the keys to your servers stay with you. The agent reaches only the machines you authorise, and every step it takes can be replayed."
 ---
 
 <HomeNight>
 
-<p class="home-kind">Open-source monitoring, bastion and password vault</p>
+<p class="home-kind">Open source · Agent SRE Infra</p>
 
-# It's 3 a.m.<br> <strong>The agent is already on it.</strong> {#beacon}
+# Infrastructure for agents<br> <strong>that run your servers</strong> {#beacon}
 
-When an alert fires, an agent you authorised (Claude Code, Codex and the like) logs in to the machine and starts work on the fault. You are notified as usual, and you can replay every command it types.
+Hand your outages to an agent while the keys to your servers stay with you. The agent reaches only the machines you authorise, and every step it takes can be replayed.
 
 <div class="home-actions">
 
@@ -25,9 +25,9 @@ When an alert fires, an agent you authorised (Claude Code, Codex and the like) l
 
 <HomePart ground="night">
 
-## Watch it fix an outage {#replay}
+## Watch an agent handle an outage {#replay}
 
-Give an AI the root password and it will fix things too, but you cannot see what it did. Send it in through Beacon and you get this. [Let an agent handle alerts](/guide/agent-alerts)
+This demonstration has a self-healing rule that starts Claude Code when the shop's alert fires. Below is everything it did on web-1 to find and fix the fault, command by command and line by line. [Let an agent handle alerts](/guide/agent-alerts)
 
 <template #wide>
 
@@ -40,9 +40,9 @@ Give an AI the root password and it will fix things too, but you cannot see what
 
 <HomePart ground="morning">
 
-## One network blip is not an outage {#monitoring}
+## Know the moment something breaks {#monitoring}
 
-Websites, databases, expiring certificates, last night's backup. A failed check is tried again, and with more than one probe location a service is down only when at least two, and at least half, see it fail. Alerts go to 58 kinds of channel, Slack, Telegram and email among them. [Monitoring docs](/guide/monitors)
+Monitor websites, databases, certificates and scheduled jobs. Several probe locations must agree before a service counts as down, so one network blip raises no false alarm. Alerts go to 58 kinds of channel, including Slack, Telegram and email. [Monitoring docs](/guide/monitors)
 
 <template #wide>
 
@@ -55,9 +55,9 @@ Websites, databases, expiring certificates, last night's backup. A failed check 
 
 <HomePart ground="morning" join>
 
-## Nobody is handed a machine's key {#bastion}
+## Server access without handing out keys {#bastion}
 
-Open a terminal in the browser, or keep using your own ssh, kubectl and psql. Machines trust only the certificates Beacon signs, which expire after five minutes. Access rules say who can use which machine, as which account, and until when. [Bastion docs](/guide/machines)
+Colleagues and agents all log in through Beacon, in the browser or with their own ssh, kubectl and psql. Nobody's key has to be kept on a server. Access rules decide who can log in to which machine, as which account, and until when. [Bastion docs](/guide/machines)
 
 <template #side>
 
@@ -80,9 +80,9 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 <HomePart ground="morning" join>
 
-## The team's passwords in one place {#vault}
+## Agents use a credential without ever seeing it {#vault}
 
-Logins, one-time codes, SSH keys and API credentials, shared in collections and filled in by the browser extension. An agent can be granted an API credential to use without seeing it: Beacon sends the request, and the grant ends on the date you set. [Vault docs](/guide/vault)
+Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared in collections and filled in by the browser extension. When you grant an agent an API credential, Beacon sends the request for it, and the grant ends on the date you set. [Vault docs](/guide/vault)
 
 <template #side>
 
@@ -94,9 +94,9 @@ Logins, one-time codes, SSH keys and API credentials, shared in collections and 
 
 <HomePart ground="morning" join>
 
-## Authorise an agent to take over your work {#agents}
+## Connect your agent with one command {#agents}
 
-Claude Code, Codex and Cursor connect with one command. Beacon approves nothing and filters no command. You choose which machines the agent can use and when its access ends, and you can withdraw it at any time. [Authorise an agent](/guide/agents)
+Claude Code, Codex, Cursor and any other MCP client can connect. With self-healing set up, an alert starts the agent automatically. You decide which machines it can reach and for how long, and you can withdraw access at any time. Beacon does not approve or block its commands. [Authorise an agent](/guide/agents)
 
 <template #side>
 
@@ -114,7 +114,7 @@ Claude Code, Codex and Cursor connect with one command. Beacon approves nothing 
 
 <HomePart ground="morning" join last>
 
-## On your own server {#install}
+## Install Beacon {#install}
 
 <HomeStart />
 
@@ -133,7 +133,7 @@ Claude Code, Codex and Cursor connect with one command. Beacon approves nothing 
 
 <template #edge>
 
-<p class="home-name">A beacon fire: one tower is lit, the next sees it, and help comes.</p>
+<p class="home-name">Beacon is named after the signal fires of the Great Wall: when danger was seen, word went out, and those who could deal with it arrived in time.</p>
 
 <HomeChain calm />
 

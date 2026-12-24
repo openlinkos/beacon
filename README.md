@@ -2,7 +2,7 @@
   <img alt="Beacon · 烽火" src="https://openlinkos.com/brand/beacon/github/readme.svg" height="56">
 </h1>
 
-**It's 3 a.m. The agent is already on it.**
+**Open-source Agent SRE Infra**
 
 [![CI](https://github.com/openlinkos/beacon/actions/workflows/ci.yml/badge.svg)](https://github.com/openlinkos/beacon/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/openlinkos/beacon?include_prereleases&sort=semver)](https://github.com/openlinkos/beacon/releases)
@@ -10,7 +10,9 @@
 
 English | [简体中文](README.zh-CN.md) | [Documentation](https://beacon.openlinkos.com)
 
-Beacon is open-source monitoring, a bastion and a password vault for your own server, with one set of accounts and one record for all three. When an alert fires, an agent you authorised logs in to the machine and starts work on the fault, and you are notified as usual. Every command it types, like every command a colleague types, can be replayed.
+Hand your outages to an agent while the keys to your servers stay with you. The agent reaches only the machines you authorise, and every step it takes can be replayed.
+
+Beacon puts what this takes into one system on your own server: monitoring and alerts, self-healing, a bastion and a vault.
 
 ![A replay: the terminal on the left, the commands on the right](docs/public/media/guide/replay-en.webp)
 
@@ -29,24 +31,26 @@ docker compose exec beacon beacon setup    # prints the link for setting up your
 
 ## What it does
 
-**Monitoring.** Websites, ports, databases, containers, expiring certificates and domains, and the jobs that run every night. A failed check is tried again, and with more than one probe location a service is down only when at least two, and at least half, see it fail. Alerts go to 58 kinds of channel, among them Slack, Telegram, email and Feishu. A saved job can restart the service automatically.
+**Monitoring and alerts.** Monitor websites, ports, databases, containers, certificate and domain expiry, and the jobs that run every night. A failed check is retried first. With several probe locations, a service counts as down only when at least two of them, and at least half, see it fail, so one network blip raises no false alarm. Alerts go to 58 kinds of channel, including Slack, Telegram, email and Feishu.
 
-**Bastion.** Machines, Kubernetes clusters and databases, in the browser or with your own `ssh`, `kubectl` and `psql`. Machines trust only the short-lived certificates Beacon signs, so nobody is handed a key. Access rules say who can use which machine, as which account, and until when. Every session can be replayed.
+**Self-healing.** When an alert fires, Beacon can run a saved job, such as restarting the service, or start your agent to find the fault and fix it. People are still notified as usual. See [Let an agent handle alerts](https://beacon.openlinkos.com/guide/agent-alerts).
 
-**Vault.** Logins, one-time codes, SSH keys and API credentials, shared in collections, with a browser extension. An agent can be granted an API credential to use without seeing it.
+**Bastion.** Colleagues and agents all log in to machines, Kubernetes clusters and databases through Beacon, in the browser or with their own `ssh`, `kubectl` and `psql`. Machines trust only the short-lived certificates Beacon signs, so no key has to be handed to anyone. Access rules decide who can log in to which machine, as which account, and until when, and every session can be replayed.
 
-**Agents.** Claude Code, Codex or any MCP client connects with one command:
+**Vault.** Your team's logins, one-time codes, SSH keys and API credentials are kept in the vault, shared in collections and filled in by the browser extension. When you grant an agent an API credential, Beacon sends the request for it, so the agent gets the result and never sees the key.
+
+**Connecting an agent.** Claude Code, Codex and any other MCP client connect with one command:
 
 ```bash
 claude mcp add --transport http --scope user beacon https://beacon.example.com/mcp
 ```
 
-Beacon approves nothing and filters no command. You choose which machines the agent can use and when its access ends, and you can withdraw it at any time. To have it start automatically when an alert fires, see [Let an agent handle alerts](https://beacon.openlinkos.com/guide/agent-alerts).
+You decide which machines the agent can reach and for how long, and you can withdraw access at any time. Beacon does not approve or block its commands.
 
 ## Good to know
 
-- 2 CPUs and 4 GB of memory are enough, and no cloud account is needed. Beacon itself calls no model.
-- Settings and secrets are encrypted in Beacon's database. [What is stored, and how](https://beacon.openlinkos.com/reference/deployment).
+- A server with 2 CPUs, 4 GB of memory and Docker is enough, and no cloud account is needed. Beacon has no model built in: you connect your own agent.
+- Settings and secrets are kept encrypted in Beacon's own database. [What is stored, and how](https://beacon.openlinkos.com/reference/deployment).
 - Version 0.3 is at the release-candidate stage. The configuration may still change before 1.0, so read [the changelog](CHANGELOG.md) before you upgrade.
 
 [Goals](GOALS.md) · [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Report a vulnerability](SECURITY.md) · [Apache License 2.0](LICENSE)

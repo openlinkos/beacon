@@ -1,10 +1,10 @@
 # Access rules
 
-**Bastion › Access rules** decides who can use which machines, and as which accounts.
+Not everyone on a team needs to log in to every machine. Access rules decide who can use which machines, as which account and until when. You set them under **Bastion › Access rules**.
 
 ## Let a colleague use some machines {#add-a-rule}
 
-A new Beacon has one rule, **Everyone: all machines**, so every member can use every machine. To open only some of them, add your own rules first and delete that one afterwards.
+A newly installed Beacon has one rule, **Everyone: all machines**, so every member can use every machine. To open only some of them, add your own rules first and delete that one afterwards.
 
 1. Open **Bastion › Access rules** and click **Add rule**.
 
@@ -30,7 +30,7 @@ A colleague's agent needs a rule of its own, and never reaches more machines tha
 
 ## Take access away {#take-away}
 
-Open the rule and click **Delete rule**. Any session that depended on this rule alone is closed immediately.
+When access is no longer needed, open its rule and click **Delete rule**. Any session that depended on this rule alone is closed immediately.
 
 A rule with a **Valid until** date ends on that date without being deleted.
 
@@ -54,4 +54,4 @@ To resume, click **Resume SSH access** on the same page or beside that message. 
 
 - [Log in to a machine](login.md)
 - [Replay a session](sessions.md)
-- [Permissions reference](../reference/permissions.md#access-rules)
+- [Read the access rules in detail](../reference/permissions.md#access-rules)

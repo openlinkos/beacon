@@ -1,6 +1,6 @@
 # Session audit
 
-Beacon records who ran which command on which machine, and who changed which file.
+When something breaks in production, the first question is often who did what on the machine beforehand. Beacon records the commands your colleagues and agents run through it and the files they change, and every session can be replayed.
 
 ## Find a command and replay it {#replay}
 
@@ -14,11 +14,11 @@ Beacon records who ran which command on which machine, and who changed which fil
 
    ![A replay, the terminal on the left and the commands on the right](/media/guide/replay-en.webp)
 
-From an alert, open the **Timeline** on its page: the sessions and commands on that machine around that time, each with its replay.
+If you are starting from an alert, open the **Timeline** on its page. It lists the sessions and commands on that machine around that time, and each can be replayed.
 
 ## See what changed in a file {#files}
 
-Open **Bastion › File transfers** and click a file to see which lines changed.
+To check what was changed in a file, open **Bastion › File transfers** and click the file to see which lines differ.
 
 ![The difference in a configuration file, lines removed and lines added](/media/guide/file-diff-en.webp)
 
@@ -34,7 +34,7 @@ If the menu has no **Create share link**, fill in the **Public address** under *
 
 ## Watch or end a session in progress {#live}
 
-Open **Bastion › Sessions**. **Online** lists the sessions that are open now. Click **Watch** to see the terminal live. Click **End** to close the session immediately: whatever it was running on the machine stops.
+Open **Bastion › Sessions**. **Online** lists the sessions that are open now. Click **Watch** to see the terminal live. If something looks wrong, click **End**: the session closes immediately, and whatever it was running on the machine stops.
 
 ## Next {#next}
 

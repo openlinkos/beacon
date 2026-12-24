@@ -1,15 +1,15 @@
 ---
-sourceHash: sha256-e67034e1
+sourceHash: sha256-33579027
 ---
 
 # 升级
 
 ## 升级到新版本 {#new-version}
 
-有两种情况要先处理：
+升级前先确认两件事：
 
-- `.env` 里写过 `BEACON_VERSION` 的，删掉那一行，不然还是原来的版本。
-- 改过 `compose.yaml` 的，新文件会把它盖掉。自己的改动写在 `compose.override.yaml` 里。
+- 如果 `.env` 里有 `BEACON_VERSION` 这一行，把它删除，否则升级后仍是原来的版本。
+- 如果修改过 `compose.yaml`，新文件会覆盖这些修改。把自己的修改写在 `compose.override.yaml` 里。
 
 1. 先看一遍[更新日志](../changelog.md)里的“升级前注意”，再做一次[备份](backup.md)。
 
@@ -20,13 +20,13 @@ sourceHash: sha256-e67034e1
    docker compose pull && docker compose up -d
    ```
 
-3. 看一下版本号，确认升上去了：
+3. 查看版本号，确认升级成功：
 
    ```bash
    docker compose exec beacon beacon version
    ```
 
-升级时 Beacon 会重启几秒钟，连着机器的会话会断开。这几秒的检测结果，拨测节点之后会补发。定时任务访问推送地址时带上 `curl --retry 5`，就不会因为这次重启误报。
+升级时 Beacon 会重启几秒钟，正在进行的机器会话会断开。这几秒内的检测结果，拨测节点会在重启后补发。定时任务访问推送地址时加上 `curl --retry 5`，可以避免这次重启造成误报。
 
 ## 退回上一个版本 {#go-back}
 
@@ -35,12 +35,12 @@ sourceHash: sha256-e67034e1
 2. [恢复升级前的那份备份](backup.md#restore)。
 
 ::: warning
-退回以后，升级之后做的改动都没有了。
+退回后，升级之后所做的修改都会丢失。
 :::
 
 ## 升级拨测节点 {#probes}
 
-Beacon 升级后，旧的拨测节点还能接着用，不急着动。想升级的时候：
+Beacon 升级后，旧版本的拨测节点可以继续使用，不必同时升级。需要升级时：
 
 1. 打开**监控 › 拨测节点**，点开这个节点，点**生成新令牌**，复制显示出来的命令。
 
@@ -52,5 +52,5 @@ Beacon 升级后，旧的拨测节点还能接着用，不急着动。想升级�
 
 ## 接下来 {#next}
 
-- [给数据做备份](backup.md)
-- [升级后出了问题](troubleshooting.md)
+- [备份数据](backup.md)
+- [排查升级后的问题](troubleshooting.md)

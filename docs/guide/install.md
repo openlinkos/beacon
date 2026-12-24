@@ -1,6 +1,6 @@
 # Install
 
-Beacon installs from one `compose.yaml`. The steps below run it on your own computer. For a team, [install it on a server](#server).
+Installing Beacon takes a single `compose.yaml` file. The steps below run it on your own computer. For a team, [install it on a server](#server).
 
 ## Start Beacon {#start}
 
@@ -26,13 +26,13 @@ You need Docker, with Docker Compose 2.24 or later.
 
    The link works once and expires after 30 minutes. If it has expired, run step 2 again.
 
-Once you are signed in, **Getting started** on the **Overview** lists what to do first. Beacon is at `http://localhost:17001` on this computer.
+Once you are signed in, **Getting started** on the **Overview** lists what to do first. From now on, open `http://localhost:17001` on this computer to reach Beacon.
 
 ![Getting started on the overview: seven things to do, one of them done](/media/guide/first-steps-en.webp)
 
 ## Install on a server {#server}
 
-On a server, Beacon opens only at a domain name over HTTPS, not at an IP address and a port. Point your domain at the server and open ports 80, 443 and 17002.
+On a server, Beacon has to be reached at a domain name over HTTPS, and does not open at an IP address and a port. Point your domain at the server and open ports 80, 443 and 17002.
 
 Before you start Beacon, create `.env` beside `compose.yaml` with your own domain in it:
 
@@ -60,6 +60,6 @@ The data is kept in SQLite by default. If you already run PostgreSQL, you can [u
 
 ## Next {#next}
 
-- [Get started in ten minutes](start.md)
+- [Take the ten-minute quick start](start.md)
 - [Turn on two-factor sign-in](people.md#two-step)
 - [Back up your data](backup.md)

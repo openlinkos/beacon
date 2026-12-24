@@ -2,7 +2,7 @@
 
 ## Import from a file {#from-file}
 
-You can move the passwords saved in your browser or another password manager into Beacon in one go.
+The passwords saved in your browser or in another password manager can be imported into Beacon in one go.
 
 1. [Export a file](#export-from) from wherever the passwords are now.
 2. Open **Vault › Items** and click the import button to the right of **New item**.
@@ -12,7 +12,7 @@ You can move the passwords saved in your browser or another password manager int
    ![The import page with a preview of how many items will come in](/media/guide/import-en.webp)
 
 5. Click **Import … items**.
-6. Delete the exported file. The passwords in it are not encrypted.
+6. Delete the exported file, because the passwords in it are not encrypted.
 
 ## Where to export {#export-from}
 
@@ -28,7 +28,7 @@ Choose **Chromium browsers (CSV)** for Edge, Brave and similar browsers too. If 
 
 ## Export your vault {#export}
 
-Export your items to a file to keep a backup or to move to another password manager.
+To keep a backup, or to move to another password manager, export your items to a file.
 
 1. Click your initial at the top right and open **Personal settings › Export**.
 2. Choose **What** to export and the **Format**. **Password-protected JSON** is encrypted and needs an **Export password** of at least 8 characters. The other two formats are not encrypted, so anyone who gets the file can read it.
