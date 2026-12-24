@@ -7,7 +7,6 @@
 *.out
 /coverage.*
 /.env
-/config.yaml
 /*.db
 /.claude/
 /deploy/.env
@@ -19,5 +18,4 @@
 /frontend/node_modules/
 /frontend/dist/
 /internal/web/static/workspace/
-/deploy/.install-state
 /contrib/browser-extension/dist/
