@@ -21,6 +21,7 @@ type Facts = {
   actor: string;
   monitor: { at: string; state: State; locations?: string[] }[];
   told: { at: string };
+  called: { at: string };
   session: { at: string; id: string };
   commands: { at: string; command: string; exit?: number }[];
   files: { at: string; path: string; added: number; removed: number }[];
@@ -44,6 +45,9 @@ export type Recording = {
   took: number;
   lasts: number;
   idle: number;
+  /** The loop, in seconds: from the first failed check to the verdict, from the verdict to the agent's start, from the
+   * last thing the agent changed to the probes' agreement that the service is up, and from the verdict to that. */
+  loop: { judged: number; called: number; confirmed: number; whole: number };
   /** The event, with the machine's own times of day (HH:MM:SS) and its date. */
   day: string;
   facts: Facts;
@@ -83,6 +87,18 @@ export default defineLoader({
       ...facts.files.map((f) => step(toFilm(Date.parse(f.at) / 1000 - start), { file: f.path, added: f.added, removed: f.removed })),
     ].sort((a, b) => a.at - b.at);
 
+    const at = (e: { at: string }) => Date.parse(e.at) / 1000;
+    const down = facts.monitor.find((m) => m.state === 'down');
+    const up = facts.monitor.find((m) => m.state === 'up');
+    const mended = facts.commands.findLast((c) => c.command.startsWith('sudo ') && at(c) <= at(up));
+    if (!down || !up || !mended) throw new Error(`${name}.json has no verdict, no recovery or no command that mended it`);
+    const loop = {
+      judged: Math.round(at(down) - at(facts.monitor[0])),
+      called: Math.round(at(facts.called) - at(down)),
+      confirmed: Math.round(at(up) - at(mended)),
+      whole: Math.round(at(up) - at(down)),
+    };
+
     const day = new Intl.DateTimeFormat('sv-SE', { timeZone: facts.zone, dateStyle: 'short' }).format(new Date(facts.session.at));
     const time = new Intl.DateTimeFormat('en-GB', { timeZone: facts.zone, timeStyle: 'medium' });
     const local = (e: { at: string }) => {
@@ -99,6 +115,7 @@ export default defineLoader({
       took: Math.round(session),
       lasts: Math.round(film),
       idle,
+      loop,
       day,
       facts,
     };
