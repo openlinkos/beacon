@@ -2,7 +2,7 @@
   <img alt="Beacon · 烽火" src="https://openlinkos.com/brand/beacon/github/readme.svg" height="56">
 </h1>
 
-**为 Agent 准备的开源运维基础设施（Agent SRE Infra）**
+**Agent 原生的开源运维基础设施（Agent SRE Infra）**
 
 [![CI](https://github.com/openlinkos/beacon/actions/workflows/ci.yml/badge.svg)](https://github.com/openlinkos/beacon/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/openlinkos/beacon?include_prereleases&sort=semver)](https://github.com/openlinkos/beacon/releases)
@@ -10,7 +10,7 @@
 
 [English](README.md) | 简体中文 | [文档](https://beacon.openlinkos.com/zh/)
 
-把线上故障交给 Agent 处理，服务器的密钥仍然只在你手里。Agent 只能访问你授权的机器，它的每一步操作都可以回放。
+团队成员和 Agent 共同维护同一套线上环境。Beacon 为每个成员、每个 Agent 单独授权可访问的机器和凭据，密钥无需在团队中流转，每一次操作都可以回放。
 
 烽火 Beacon 把这件事需要的几样做在一个系统里：监控和告警、故障自愈、堡垒机、密码库，部署在你自己的服务器上。
 

@@ -2,7 +2,7 @@
   <img alt="Beacon · 烽火" src="https://openlinkos.com/brand/beacon/github/readme.svg" height="56">
 </h1>
 
-**Open-source Agent SRE Infra**
+**Open-source, agent-native SRE infrastructure (Agent SRE Infra)**
 
 [![CI](https://github.com/openlinkos/beacon/actions/workflows/ci.yml/badge.svg)](https://github.com/openlinkos/beacon/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/openlinkos/beacon?include_prereleases&sort=semver)](https://github.com/openlinkos/beacon/releases)
@@ -10,7 +10,7 @@
 
 English | [简体中文](README.zh-CN.md) | [Documentation](https://beacon.openlinkos.com)
 
-Hand your outages to an agent while the keys to your servers stay with you. The agent reaches only the machines you authorise, and every step it takes can be replayed.
+Your team and its agents look after the same production systems. Beacon grants each person and each agent access to the machines and credentials they need, so keys never have to be passed around the team, and every action can be replayed.
 
 Beacon puts what this takes into one system on your own server: monitoring and alerts, self-healing, a bastion and a vault.
 

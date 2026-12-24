@@ -2,16 +2,16 @@
 layout: home
 title: "Beacon: open-source Agent SRE Infra"
 titleTemplate: false
-description: "Hand your outages to an agent while the keys to your servers stay with you. The agent reaches only the machines you authorise, and every step it takes can be replayed."
+description: "Your team and its agents look after the same production systems. Beacon grants each person and each agent access to the machines and credentials they need, so keys never have to be passed around the team, and every action can be replayed."
 ---
 
 <HomeNight>
 
 <p class="home-kind">Open source · Agent SRE Infra</p>
 
-# Infrastructure for agents<br> <strong>that run your servers</strong> {#beacon}
+# Agent-native<br> <strong>SRE infrastructure</strong> {#beacon}
 
-Hand your outages to an agent while the keys to your servers stay with you. The agent reaches only the machines you authorise, and every step it takes can be replayed.
+Your team and its agents look after the same production systems. Beacon grants each person and each agent access to the machines and credentials they need, so keys never have to be passed around the team, and every action can be replayed.
 
 <div class="home-actions">
 
@@ -42,7 +42,7 @@ This demonstration has a self-healing rule that starts Claude Code when the shop
 
 ## Know the moment something breaks {#monitoring}
 
-Monitor websites, databases, certificates and scheduled jobs. Several probe locations must agree before a service counts as down, so one network blip raises no false alarm. Alerts go to 58 kinds of channel, including Slack, Telegram and email. [Monitoring docs](/guide/monitors)
+Monitor websites, databases, certificates and scheduled jobs. Several probe locations must agree before a service counts as down, so one network blip raises no false alarm. Alerts go to the channels your team already uses, 58 kinds in all, including Slack, Telegram and email. [Monitoring docs](/guide/monitors)
 
 <template #wide>
 
@@ -57,7 +57,7 @@ Monitor websites, databases, certificates and scheduled jobs. Several probe loca
 
 ## Server access without handing out keys {#bastion}
 
-Colleagues and agents all log in through Beacon, in the browser or with their own ssh, kubectl and psql. Nobody's key has to be kept on a server. Access rules decide who can log in to which machine, as which account, and until when. [Bastion docs](/guide/machines)
+People and agents all log in through Beacon, in the browser or with their own ssh, kubectl and psql. Nobody's key has to be kept on a server. Access rules decide, for each person and each agent, which machines they can log in to, as which account, and until when. [Bastion docs](/guide/machines)
 
 <template #side>
 
@@ -82,7 +82,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 ## Agents use a credential without ever seeing it {#vault}
 
-Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared in collections and filled in by the browser extension. When you grant an agent an API credential, Beacon sends the request for it, and the grant ends on the date you set. [Vault docs](/guide/vault)
+Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared in collections with the people who need them and filled in by the browser extension. When you grant an agent an API credential, Beacon sends the request for it, and the grant ends on the date you set. [Vault docs](/guide/vault)
 
 <template #side>
 
@@ -94,9 +94,9 @@ Your team's passwords, one-time codes, SSH keys and API credentials live in the 
 
 <HomePart ground="morning" join>
 
-## Connect your agent with one command {#agents}
+## Every agent has its own identity and access {#agents}
 
-Claude Code, Codex, Cursor and any other MCP client can connect. With self-healing set up, an alert starts the agent automatically. You decide which machines it can reach and for how long, and you can withdraw access at any time. Beacon does not approve or block its commands. [Authorise an agent](/guide/agents)
+Claude Code, Codex, Cursor and any other MCP client connect with one command, each with its own access and expiry, which you can withdraw at any time. With self-healing set up, an alert starts an agent automatically. What people and agents do is recorded on one timeline. Beacon does not approve or block commands. [Authorise an agent](/guide/agents)
 
 <template #side>
 
