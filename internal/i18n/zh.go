@@ -284,7 +284,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Sign out":                   "退出登录",
 	"Token":                      "令牌",
 	"Tokens":                     "令牌",
-	"Self-hosted monitoring, bastion and password vault.": "自托管的监控、堡垒机和密码库。",
+	"Agent-native SRE infrastructure.": "Agent 原生运维基础设施。",
 	"Verify":    "验证",
 	"Functions": "功能",
 	"Bastion":   "堡垒机",
