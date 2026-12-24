@@ -21,7 +21,7 @@ import (
 func bastionSetup(t *testing.T) (*testutil.Env, client, *sshgate.Gate) {
 	t.Helper()
 	e := testutil.New(t)
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"),
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)

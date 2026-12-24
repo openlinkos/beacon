@@ -99,14 +99,14 @@ func (c *Conn) myRead(limit int) ([]byte, error) {
 
 // myWrite writes payload as one packet, or as several when it is 16 MiB - 1 bytes or more.
 func (c *Conn) myWrite(payload []byte) error {
-	if _, err := c.conn.Write(myPackets(nil, &c.seq, payload)); err != nil {
+	if _, err := c.conn.Write(myPackets(&c.seq, payload)); err != nil {
 		return lost(err)
 	}
 	return nil
 }
 
-// myPackets appends payload to b as packets numbered from *seq on.
-func myPackets(b []byte, seq *byte, payload []byte) []byte {
+// myPackets is payload as packets numbered from *seq on.
+func myPackets(seq *byte, payload []byte) (b []byte) {
 	for {
 		n := min(len(payload), myMaxPayload)
 		b = append(b, byte(n), byte(n>>8), byte(n>>16), *seq)

@@ -9,6 +9,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 func TestPersonalSSHIdentity(t *testing.T) {
@@ -22,7 +23,7 @@ func TestPersonalSSHIdentity(t *testing.T) {
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	key := signer(t)
+	key := testutil.Signer(t)
 	k, err := store.ParseSSHKey(string(ssh.MarshalAuthorizedKey(key.PublicKey())))
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +160,7 @@ func TestRecheckClosesSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, tok2, _ := e.st.CreateAgentToken("codex", 24*time.Hour, "bob")
-	key := signer(t)
+	key := testutil.Signer(t)
 	fp := ssh.FingerprintSHA256(key.PublicKey())
 	if _, err := e.st.AddAgentSSHKey("codex", store.SSHKey{Key: string(ssh.MarshalAuthorizedKey(key.PublicKey())), Fingerprint: fp}); err != nil {
 		t.Fatal(err)

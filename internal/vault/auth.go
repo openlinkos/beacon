@@ -55,12 +55,6 @@ func (s *Service) Verify(p store.Principal, password string) (time.Time, error) 
 // VerifiedUntil is until when p's sign-in or re-entered password counts as recent; zero when it
 // does not now.
 func (s *Service) VerifiedUntil(p store.Principal) time.Time {
-	if s.d.Reauth != nil {
-		if s.d.Reauth.Recent(p, RecentWindow) {
-			return s.d.Now().Add(time.Minute).UTC() // the platform's own window; at least a minute
-		}
-		return time.Time{}
-	}
 	proof := p.SessionProof()
 	if proof == "" {
 		return time.Time{}
@@ -82,9 +76,6 @@ func (s *Service) VerifiedUntil(p store.Principal) time.Time {
 }
 
 func (s *Service) recent(p store.Principal) bool {
-	if s.d.Reauth != nil {
-		return s.d.Reauth.Recent(p, RecentWindow)
-	}
 	return !s.VerifiedUntil(p).IsZero()
 }
 

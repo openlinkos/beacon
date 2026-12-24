@@ -119,7 +119,7 @@ func (g *Gate) outputGone(p store.Principal, c store.CommandRecord) (CommandOutp
 }
 
 // recordTransfer writes a file transfer of a file tool: op is upload or download, err why it failed.
-func (g *Gate) recordTransfer(who Actor, rec store.SessionRecord, op, path string, size int64, err error) {
+func (g *Gate) recordTransfer(rec store.SessionRecord, op, path string, size int64, err error) {
 	g.writeTransfer(rec, store.TransferRecord{Operation: op, Path: path, Size: size, Protocol: "tool"}, err)
 }
 

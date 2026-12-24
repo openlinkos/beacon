@@ -64,10 +64,10 @@ func TestSessionReadersAuthoriseBeforeOpeningFiles(t *testing.T) {
 		if err := st.PutSession(r); err != nil {
 			t.Fatal(err)
 		}
-		if err := files.WriteFile(r.Recording+".cast", []byte("fixture recording")); err != nil {
+		if err := writeEvidence(files, r.Recording+".cast", []byte("fixture recording")); err != nil {
 			t.Fatal(err)
 		}
-		if err := files.WriteFile(r.Recording+".json", []byte(`{"stdout":"fixture transcript","page":"https://old.example.com/?s=fixture"}`)); err != nil {
+		if err := writeEvidence(files, r.Recording+".json", []byte(`{"stdout":"fixture transcript","page":"https://old.example.com/?s=fixture"}`)); err != nil {
 			t.Fatal(err)
 		}
 		return r

@@ -18,8 +18,6 @@ package api
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -39,30 +37,17 @@ import (
 	"github.com/openlinkos/beacon/internal/testutil"
 )
 
-func lockSigner(t *testing.T) ssh.Signer {
-	t.Helper()
-	_, k, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := ssh.NewSignerFromKey(k)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
 // lockSetup is the API with the SSH channel and the configuration, alice (owner), bob (on call) and
 // his agent codex, and one machine, edge-1.
 func lockSetup(t *testing.T) (*testutil.Env, client, string) {
 	t.Helper()
 	e := testutil.New(t)
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"),
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	hk := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(lockSigner(t).PublicKey())))
+	hk := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testutil.Signer(t).PublicKey())))
 	if err := e.Store.PutMachine(store.Machine{Name: "edge-1", Address: "192.0.2.10:22", User: "beacon", HostKey: hk, Note: "relay", Added: time.Now()}); err != nil {
 		t.Fatal(err)
 	}

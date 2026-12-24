@@ -114,13 +114,13 @@ func TestIncidentOutcomeRetainsReportsAfterResolution(t *testing.T) {
 	outcomeID := store.OutcomeID(e.now, id, episode)
 	delivery := func() store.OutcomeAgentDelivery {
 		t.Helper()
-		page, err := e.b.IncidentOutcomes(id, "", 1)
-		got, detailErr := e.b.IncidentOutcome(outcomeID)
+		page, err := e.outcomesOf(id, "", 1)
+		got, detailErr := e.savedOutcome(outcomeID)
 		if err != nil || detailErr != nil || len(page.Outcomes) != 1 || len(page.Outcomes[0].AgentDeliveries) != 1 ||
-			len(got.Outcome.AgentDeliveries) != 1 || page.Outcomes[0].AgentDeliveries[0].ID != c.Delivery {
+			len(got.AgentDeliveries) != 1 || page.Outcomes[0].AgentDeliveries[0].ID != c.Delivery {
 			t.Fatalf("retained delivery: %+v %+v (%v, %v)", page, got, err, detailErr)
 		}
-		return got.Outcome.AgentDeliveries[0]
+		return got.AgentDeliveries[0]
 	}
 	if got := delivery(); got.Status != "pending" || got.Run != nil || got.Hook != h.Name {
 		t.Fatalf("initial recovery evidence: %+v", got)

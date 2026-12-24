@@ -30,6 +30,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -126,7 +127,6 @@ type PruneMark struct {
 // 1000 (5000 when Ascending) and defaults to 100; Offset pages through. Records come back newest first.
 type Filter struct {
 	Actor, OnBehalf, Action, Object string
-	ExactRelatedObject              string // when Object is set, include this exact object regardless of From and To
 	From, To                        time.Time
 	Limit, Offset                   int
 	Reason                          string   // exactly
@@ -312,10 +312,6 @@ type Options struct {
 	// CheckpointInterval is how often a checkpoint is written as records arrive; 24h by default.
 	// A checkpoint is written no sooner than this since the last one.
 	CheckpointInterval time.Duration
-	// Retention is how long Prune keeps records. Verify treats signed prune marks as the
-	// authority for gaps; it does not re-check them against the current retention, so raising
-	// retention does not rewrite history.
-	Retention time.Duration
 	// Now is the clock; tests move it.
 	Now func() time.Time
 }
@@ -348,8 +344,7 @@ type Log struct {
 	key         []byte
 	signer      string
 	listed      bool
-	interval    time.Duration
-	retention   time.Duration
+	interval    atomic.Int64 // a time.Duration: the settings change it while records arrive
 	now         func() time.Time
 	guard       func(context.Context, *sql.Tx) error
 }
@@ -372,16 +367,14 @@ func Open(read, write *sql.DB, name string, o Options) (*Log, error) {
 	if !nameRe.MatchString(name) {
 		return nil, fmt.Errorf("event log %q: lower-case letters, digits and underscores", name)
 	}
-	if o.CheckpointInterval <= 0 {
-		o.CheckpointInterval = 24 * time.Hour
-	}
 	if o.Now == nil {
 		o.Now = time.Now
 	}
 	if o.SignerID == "" {
 		o.SignerID = "generated"
 	}
-	l := &Log{read: read, write: write, table: name, dialect: o.Dialect, listed: o.Listed, interval: o.CheckpointInterval, retention: o.Retention, now: o.Now}
+	l := &Log{read: read, write: write, table: name, dialect: o.Dialect, listed: o.Listed, now: o.Now}
+	l.SetCheckpointInterval(o.CheckpointInterval)
 	if err := l.create(); err != nil {
 		return nil, err
 	}
@@ -394,6 +387,15 @@ func Open(read, write *sql.DB, name string, o Options) (*Log, error) {
 	}
 	l.key, l.signer = key, o.SignerID
 	return l, nil
+}
+
+// SetCheckpointInterval sets how often a checkpoint is written, from the next record on; 24h when d is
+// not above 0.
+func (l *Log) SetCheckpointInterval(d time.Duration) {
+	if d <= 0 {
+		d = 24 * time.Hour
+	}
+	l.interval.Store(int64(d))
 }
 
 // q writes the statement for the log's dialect: ? placeholders become $1, $2, … for PostgreSQL.
@@ -410,6 +412,11 @@ func (l *Log) create() error {
 	}
 	if l.dialect == PostgreSQL { // the pair's two instances, starting together, serialise here
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, kv.SchemaLock); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+		// an index new to a long log may take longer to build than a statement may otherwise run
+		if _, err := tx.ExecContext(ctx, `SELECT set_config('statement_timeout', '0', true)`); err != nil {
 			_ = tx.Rollback()
 			return err
 		}
@@ -721,7 +728,7 @@ func (l *Log) appendTx(tx *sql.Tx, es []Event) error {
 	if err != nil {
 		return err
 	}
-	if !ok || l.now().Sub(last.Time) >= l.interval {
+	if !ok || l.now().Sub(last.Time) >= time.Duration(l.interval.Load()) {
 		if _, err := l.checkpointTx(tx, seq, hash, last); err != nil {
 			return err
 		}
@@ -875,21 +882,14 @@ func (f Filter) where(d Dialect) (cond string, args []any) {
 	if f.Action != "" {
 		where, args = append(where, "action = ?"), append(args, f.Action)
 	}
-	var selection []string
 	if f.Object != "" {
-		selection, args = append(selection, "object = ?"), append(args, f.Object)
+		where, args = append(where, "object = ?"), append(args, f.Object)
 	}
 	if !f.From.IsZero() {
-		selection, args = append(selection, "time >= ?"), append(args, f.From.UnixNano())
+		where, args = append(where, "time >= ?"), append(args, f.From.UnixNano())
 	}
 	if !f.To.IsZero() {
-		selection, args = append(selection, "time <= ?"), append(args, f.To.UnixNano())
-	}
-	if f.Object != "" && f.ExactRelatedObject != "" {
-		where = append(where, "(("+strings.Join(selection, " AND ")+") OR object = ?)")
-		args = append(args, f.ExactRelatedObject)
-	} else {
-		where = append(where, selection...)
+		where, args = append(where, "time <= ?"), append(args, f.To.UnixNano())
 	}
 	for i, w := range where {
 		if i > 0 {

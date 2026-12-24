@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha1"
 	"encoding/base64"
@@ -27,11 +26,11 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
-	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // clusterToken is the credential Beacon keeps for the fake cluster: it must never leave Beacon.
@@ -269,19 +268,6 @@ type env struct {
 
 var host = sshgate.Actor{Name: "beacon", Via: "cli"}
 
-func signer(t *testing.T) ssh.Signer {
-	t.Helper()
-	_, k, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := ssh.NewSignerFromKey(k)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
 // setup is a Beacon with cluster prod (the fake API server), olivia an owner, oscar on call, and
 // claude, olivia's agent, which an access rule lets use prod.
 func setup(t *testing.T) *env {
@@ -294,7 +280,7 @@ func setup(t *testing.T) *env {
 	t.Cleanup(func() { _ = st.Close() })
 	e := &env{st: st, api: newFakeAPI(t), logs: &bytes.Buffer{}, dir: t.TempDir(), bot: &posted{}}
 	log := slog.New(slog.NewTextHandler(e.logs, nil))
-	g, err := sshgate.New(sshgate.Deps{Store: st, HostKey: signer(t), CA: signer(t), Dir: e.dir, Keep: 24 * time.Hour, Lang: i18n.EN, Log: log, Bot: e.bot})
+	g, err := sshgate.New(sshgate.Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: e.dir, Keep: 24 * time.Hour, Lang: i18n.EN, Log: log, Bot: e.bot})
 	if err != nil {
 		t.Fatal(err)
 	}

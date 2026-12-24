@@ -330,7 +330,7 @@ type myBackend struct {
 }
 
 // write writes payload as one packet, or several from 16 MiB - 1 bytes on.
-func (b *myBackend) write(payload []byte) { _, _ = b.conn.Write(myPackets(nil, &b.seq, payload)) }
+func (b *myBackend) write(payload []byte) { _, _ = b.conn.Write(myPackets(&b.seq, payload)) }
 
 // read reads a packet, joined from its parts; nil when the connection ends.
 func (b *myBackend) read() []byte {

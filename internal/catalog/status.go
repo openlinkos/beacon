@@ -250,16 +250,6 @@ func (p StatusPage) IncidentAlerts() []string {
 // AllNotes reports whether every note on an incident is published, not only those marked public.
 func (p StatusPage) AllNotes() bool { return p.Notes == "all" }
 
-// Component returns the page's component called name.
-func (p StatusPage) Component(name string) (StatusComponent, bool) {
-	for _, c := range p.Components {
-		if c.Name == name {
-			return c, true
-		}
-	}
-	return StatusComponent{}, false
-}
-
 // StatusPage returns the status page called name.
 func (c *Catalog) StatusPage(name string) (StatusPage, bool) {
 	for _, p := range c.StatusPages {

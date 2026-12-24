@@ -27,8 +27,8 @@ func TestConnectTokens(t *testing.T) {
 	e := testutil.New(t)
 	var shift time.Duration
 	e.Store.SetClock(func() time.Time { return time.Now().Add(shift) })
-	hostKey := lockSigner(t)
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: t.TempDir(), Keep: time.Hour, Lang: i18n.EN, Bot: e.Bot})
+	hostKey := testutil.Signer(t)
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: t.TempDir(), Keep: time.Hour, Lang: i18n.EN, Bot: e.Bot})
 	if err != nil {
 		t.Fatal(err)
 	}

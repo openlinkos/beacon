@@ -127,8 +127,12 @@ func TestPushoverCancellationSurvivesFailureAndReload(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			firstDelivery := b.LatestCriticalDeliveries()["pushover"]
-			if firstDelivery.Result != "ok" || firstDelivery.Destination != DeliveryCurrent {
+			delivered := func() store.Notification {
+				g, _ := e.st.Group(id)
+				return latestNotification(&g, "pushover")
+			}
+			firstDelivery := delivered()
+			if firstDelivery.Result != "ok" || firstDelivery.RouteID != b.deliveryRoutes["pushover"] {
 				t.Fatal("the rejected cancellation replaced the emergency's accepted delivery status")
 			}
 			view, err := b.Group(id)
@@ -176,7 +180,7 @@ func TestPushoverCancellationSurvivesFailureAndReload(t *testing.T) {
 			if err != nil || strings.Contains(string(output), cancellationTestToken) || strings.Contains(string(output), "Receipt001") {
 				t.Fatal("the cancellation exposed provider identifiers")
 			}
-			if got := b.LatestCriticalDeliveries()["pushover"]; got != firstDelivery {
+			if got := delivered(); got != firstDelivery {
 				t.Fatal("accepting a cancellation altered the initial notification evidence")
 			}
 			if !strings.Contains(string(output), "pushover_cancel") {

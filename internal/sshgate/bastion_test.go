@@ -15,6 +15,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // ruled gives the token claude-code no machine access of its own and one rule instead.
@@ -629,7 +630,7 @@ func TestSSHSignIns(t *testing.T) {
 	if _, stderr, code := e.run(t, "nope", "true"); code != 1 || !strings.Contains(stderr, "nope") {
 		t.Fatalf("no such machine: %q %d", stderr, code)
 	}
-	if cl, err := e.client(t, "box", signer(t)); err == nil {
+	if cl, err := e.client(t, "box", testutil.Signer(t)); err == nil {
 		cl.Close()
 		t.Fatal("a key nobody holds signed in")
 	}

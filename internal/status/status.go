@@ -295,7 +295,11 @@ func (s *Service) compute(ctx context.Context, def catalog.StatusPage, lang stri
 			p.Incidents = append(p.Incidents, in)
 		}
 	}
-	p.Maintenance = append(p.Maintenance, listedMaintenance(windows, now)...)
+	for _, w := range windows {
+		if !w.unlisted && (w.Status != "completed" || now.Sub(w.Ends) <= recent) {
+			p.Maintenance = append(p.Maintenance, w.Window)
+		}
+	}
 	p.Status, p.Summary = overall(p, l)
 	return p
 }

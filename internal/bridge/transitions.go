@@ -155,6 +155,3 @@ func (b *Bridge) TransitionOf(v GroupView) Transition {
 
 // Echo posts a plain message to the alert chat, as every recorded change is.
 func (b *Bridge) Echo(ctx context.Context, text string) { b.echo(ctx, text) }
-
-// T translates a message into the language Beacon speaks in the chat.
-func (b *Bridge) T(format string, args ...any) string { return b.t(format, args...) }

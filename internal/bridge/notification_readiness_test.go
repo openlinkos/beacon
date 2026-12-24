@@ -12,7 +12,9 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-func TestDeliveryReadinessMatchesPersistedDestination(t *testing.T) {
+// A delivery is kept with the identity of the destination it went to: the same after a restart, another
+// once the address or the credential is another, and told to nobody.
+func TestDeliveriesKeepTheirDestinationsIdentity(t *testing.T) {
 	e := newEnv(t)
 	const channel = config.NotificationWebhookChannel
 	deps := e.b.d
@@ -21,50 +23,38 @@ func TestDeliveryReadinessMatchesPersistedDestination(t *testing.T) {
 	oldConfig.Secrets.NotificationWebhookURL = "https://notifications.example.com/one"
 	oldConfig.Secrets.NotificationWebhookSecret = "isolated receiver secret"
 	deps.Config = &oldConfig
-	oldBridge := New(deps)
+	b := New(deps)
 	g := store.Group{ID: GroupID("delivery readiness"), Severity: "critical", Status: "firing", StartsAt: e.now}
-	oldBridge.noteTry(&g, channel, oldBridge.deliveryRoutes[channel], nil)
+	b.noteTry(&g, channel, b.deliveryRoutes[channel], nil)
 	if err := deps.Store.PutGroup(g); err != nil {
 		t.Fatal(err)
 	}
-	if g.Notifications[0].RouteID == "" || strings.Contains(g.Notifications[0].RouteID, oldConfig.Secrets.NotificationWebhookSecret) {
+	kept := latestNotification(&g, channel)
+	if kept.Result != "ok" || kept.RouteID == "" || strings.Contains(kept.RouteID, oldConfig.Secrets.NotificationWebhookSecret) {
 		t.Fatal("delivery route identity is missing or exposes its secret")
 	}
-	legacy := store.Group{ID: GroupID("legacy readiness"), Severity: "critical", Status: "firing", StartsAt: e.now,
-		Notifications: []store.Notification{{At: e.now.Add(time.Second), Channel: channel, Result: "ok"}}}
-	if err := deps.Store.PutGroup(legacy); err != nil {
-		t.Fatal(err)
-	}
-	if a := New(deps).LatestCriticalDeliveries()[channel]; a.Destination != DeliveryCurrent || a.AlertID != g.ID || a.Result != "ok" {
-		t.Fatalf("an unchanged restart did not prefer the known matching result: %+v", a)
+	if got := New(deps).deliveryRoutes[channel]; got != kept.RouteID {
+		t.Fatalf("a restart gave the same destination another identity: %q", got)
 	}
 
 	newConfig := oldConfig
 	newConfig.Secrets.NotificationWebhookURL = "https://notifications.example.com/two"
 	deps.Config = &newConfig
 	newBridge := New(deps)
-	if a := newBridge.LatestCriticalDeliveries()[channel]; a.Destination != DeliveryUnverified || a.AlertID != legacy.ID {
-		t.Fatalf("the legacy acceptance was promoted to current: %+v", a)
-	}
-	if count := deps.Store.DeleteGroups(func(g store.Group) bool { return g.ID == legacy.ID }); count != 1 {
-		t.Fatalf("legacy group count deleted = %d", count)
-	}
-	if a := newBridge.LatestCriticalDeliveries()[channel]; a.Destination != DeliveryPrevious || a.AlertID != g.ID {
-		t.Fatalf("the former destination's acceptance was promoted to current: %+v", a)
-	}
-	e.now = e.now.Add(2 * time.Second)
-	newBridge.noteTry(&g, channel, newBridge.deliveryRoutes[channel], errors.New("fixture rejected delivery"))
-	if err := deps.Store.PutGroup(g); err != nil {
-		t.Fatal(err)
-	}
-	if a := New(deps).LatestCriticalDeliveries()[channel]; a.Destination != DeliveryCurrent || a.Result != "failed" {
-		t.Fatalf("the current failure did not replace historic acceptance: %+v", a)
-	}
+	moved := newBridge.deliveryRoutes[channel]
 	rotatedConfig := newConfig
 	rotatedConfig.Secrets.NotificationWebhookSecret = "rotated isolated receiver secret"
 	deps.Config = &rotatedConfig
-	if a := New(deps).LatestCriticalDeliveries()[channel]; a.Destination != DeliveryPrevious {
-		t.Fatalf("a result signed with an old credential was promoted to current: %+v", a)
+	if rotated := New(deps).deliveryRoutes[channel]; moved == "" || rotated == "" || moved == kept.RouteID || rotated == moved {
+		t.Fatal("another address or credential kept the former destination's identity")
+	}
+	e.now = e.now.Add(2 * time.Second)
+	newBridge.noteTry(&g, channel, moved, errors.New("fixture rejected delivery"))
+	if err := deps.Store.PutGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	if got := latestNotification(&g, channel); got.Result != "failed" || got.RouteID != moved {
+		t.Fatalf("the latest delivery is not the failure of the present destination: %+v", got)
 	}
 
 	timeline, err := newBridge.Timeline(context.Background(), g.ID, "")
@@ -90,7 +80,7 @@ func TestRecordedChatAcceptanceReplacesLegacyTimelineEvent(t *testing.T) {
 	for _, event := range events {
 		if event.Via == "app" {
 			found++
-			if !event.At.Equal(now) || event.Kind != "notified" || event.routeID != g.Notifications[0].RouteID {
+			if !event.At.Equal(now) || event.Kind != "notified" {
 				t.Fatalf("the recorded acceptance was altered: %+v", event)
 			}
 		}
@@ -114,8 +104,12 @@ func TestCriticalDeviceAcknowledgementBelongsToExactPushoverSubmission(t *testin
 	if err := b.HandleWebhook(ctx, w); err != nil {
 		t.Fatal(err)
 	}
-	initial := b.LatestCriticalDeliveries()["pushover"]
-	if initial.Episode == "" || initial.AlertID != id || initial.Destination != DeliveryCurrent || initial.Result != "ok" ||
+	latest := func() (episode string, n store.Notification) {
+		g, _ := e.st.Group(id)
+		return g.Episode, latestNotification(&g, "pushover")
+	}
+	episode, initial := latest()
+	if episode == "" || initial.RouteID == "" || initial.RouteID != b.deliveryRoutes["pushover"] || initial.Result != "ok" ||
 		!initial.DeviceAcknowledgedAt.IsZero() {
 		t.Fatalf("provider acceptance was missing or incorrectly verified the device: %+v", initial)
 	}
@@ -123,26 +117,20 @@ func TestCriticalDeviceAcknowledgementBelongsToExactPushoverSubmission(t *testin
 	e.now = e.now.Add(receiptEvery)
 	b.Tick(ctx)
 	at := e.now
-	if got := b.LatestCriticalDeliveries()["pushover"]; got.Episode != initial.Episode || !got.DeviceAcknowledgedAt.Equal(at) {
+	if ep, got := latest(); ep != episode || !got.DeviceAcknowledgedAt.Equal(at) {
 		t.Fatalf("provider response did not bind to its accepted submission: %+v", got)
 	}
 	if _, err := b.Ack(ctx, id, Actor{Name: "Night shift", Key: "user:night-shift", Via: "console"}, "Taking over"); err != nil {
 		t.Fatal(err)
 	}
-	if got := New(deps).LatestCriticalDeliveries()["pushover"]; got.Episode != initial.Episode || !got.DeviceAcknowledgedAt.Equal(at) {
-		t.Fatalf("device acknowledgement did not survive takeover and restart: %+v", got)
-	}
-	changed := cfg
-	changed.Secrets.PushoverUserKey = "another isolated recipient"
-	deps.Config = &changed
-	if got := New(deps).LatestCriticalDeliveries()["pushover"]; got.Destination != DeliveryPrevious || !got.DeviceAcknowledgedAt.IsZero() {
-		t.Fatalf("the historical device response appeared current after changing recipient: %+v", got)
+	if ep, got := latest(); ep != episode || !got.DeviceAcknowledgedAt.Equal(at) {
+		t.Fatalf("device acknowledgement did not survive takeover: %+v", got)
 	}
 	e.now = e.now.Add(cfg.AckTTL.D() + time.Second)
 	b.Tick(ctx)
 	e.now = e.now.Add(time.Second)
 	b.Tick(ctx)
-	if got := b.LatestCriticalDeliveries()["pushover"]; got.Episode != initial.Episode || !got.At.After(initial.At) ||
+	if ep, got := latest(); ep != episode || !got.At.After(initial.At) ||
 		got.Result != "ok" || !got.DeviceAcknowledgedAt.IsZero() {
 		t.Fatalf("a later page in the same episode inherited the first response: %+v", got)
 	}
@@ -156,8 +144,8 @@ func TestCriticalDeviceAcknowledgementBelongsToExactPushoverSubmission(t *testin
 	if err := b.HandleWebhook(ctx, w); err != nil {
 		t.Fatal(err)
 	}
-	if got := b.LatestCriticalDeliveries()["pushover"]; got.Episode == "" || got.Episode == initial.Episode ||
-		got.Destination != DeliveryCurrent || got.Result != "ok" || !got.DeviceAcknowledgedAt.IsZero() {
+	if ep, got := latest(); ep == "" || ep == episode ||
+		got.RouteID != b.deliveryRoutes["pushover"] || got.Result != "ok" || !got.DeviceAcknowledgedAt.IsZero() {
 		t.Fatalf("a new episode inherited an earlier device acknowledgement: %+v", got)
 	}
 }

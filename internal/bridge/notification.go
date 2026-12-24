@@ -144,14 +144,9 @@ func (b *Bridge) recordPushoverDeviceAcknowledgement(g *store.Group, at time.Tim
 	}
 }
 
-type notificationEvent struct {
-	Event
-	routeID              string
-	deviceAcknowledgedAt time.Time
-}
-
-func notificationEvents(g *store.Group) []notificationEvent {
-	var events []notificationEvent
+// notificationEvents are the tries at telling the recipients about g.
+func notificationEvents(g *store.Group) []Event {
+	var events []Event
 	chatRecorded := slices.ContainsFunc(g.Notifications, func(n store.Notification) bool {
 		return n.Channel == g.Channel && n.Result == "ok" && n.Event == ""
 	})
@@ -160,7 +155,7 @@ func notificationEvents(g *store.Group) []notificationEvent {
 		if at.IsZero() {
 			at = g.NotifiedAt
 		}
-		events = append(events, notificationEvent{Event: Event{At: at, Kind: "notified", Via: g.Channel, Result: "ok"}})
+		events = append(events, Event{At: at, Kind: "notified", Via: g.Channel, Result: "ok"})
 	}
 	seen := map[string]bool{}
 	for _, n := range g.Notifications {
@@ -175,77 +170,23 @@ func notificationEvents(g *store.Group) []notificationEvent {
 				kind = "pushover"
 			}
 		}
-		events = append(events, notificationEvent{Event: Event{At: n.At, Kind: kind, Via: via, Result: n.Result, Event: n.Event},
-			routeID: n.RouteID, deviceAcknowledgedAt: n.DeviceAcknowledgedAt})
+		events = append(events, Event{At: n.At, Kind: kind, Via: via, Result: n.Result, Event: n.Event})
 		if n.Event == "" {
 			seen[n.Channel] = true
 		}
 	}
 	if !seen["feishu-buzz"] {
-		events = append(events, notificationEvent{Event: Event{At: g.Buzzed, Kind: "notification", Via: "feishu-buzz"}})
+		events = append(events, Event{At: g.Buzzed, Kind: "notification", Via: "feishu-buzz"})
 	}
 	if !seen["pushover"] {
 		if pushoverAccepted(g) {
-			events = append(events, notificationEvent{Event: Event{At: g.Pushed, Kind: "pushover", Via: "pushover", Result: "ok"}})
+			events = append(events, Event{At: g.Pushed, Kind: "pushover", Via: "pushover", Result: "ok"})
 		} else {
-			events = append(events, notificationEvent{Event: Event{At: g.Pushed, Kind: "notification", Via: "pushover"}})
+			events = append(events, Event{At: g.Pushed, Kind: "notification", Via: "pushover"})
 		}
 	}
 	if !seen["bark"] {
-		events = append(events, notificationEvent{Event: Event{At: g.Barked, Kind: "notification", Via: "bark"}})
+		events = append(events, Event{At: g.Barked, Kind: "notification", Via: "bark"})
 	}
 	return events
-}
-
-// DeliveryAttempt links a recent provider response to its incident.
-type DeliveryAttempt struct {
-	AlertID, Episode, Result string
-	At, DeviceAcknowledgedAt time.Time
-	Destination              DeliveryDestination
-}
-
-// DeliveryDestination describes whether a historical outcome matches the current configuration.
-type DeliveryDestination int
-
-const (
-	DeliveryUnverified DeliveryDestination = iota
-	DeliveryPrevious
-	DeliveryCurrent
-)
-
-// LatestCriticalDeliveries prefers the newest result for each configured destination. If no attempt
-// can be matched, the latest historical record still explains why the current route is unverified.
-func (b *Bridge) LatestCriticalDeliveries() map[string]DeliveryAttempt {
-	results := map[string]DeliveryAttempt{}
-	for _, g := range b.d.Store.Groups() {
-		if g.Severity != "critical" {
-			continue
-		}
-		for _, e := range notificationEvents(&g) {
-			if e.Event.Event != "" || e.At.IsZero() || (e.Result != "ok" && e.Result != "failed") {
-				continue
-			}
-			channel := e.Via
-			if e.Kind == "buzzed" {
-				channel = "feishu-buzz"
-			}
-			destination := DeliveryUnverified
-			if route := b.deliveryRoutes[channel]; e.routeID != "" && route != "" {
-				destination = DeliveryPrevious
-				if e.routeID == route {
-					destination = DeliveryCurrent
-				}
-			}
-			prior := results[channel]
-			current, priorCurrent := destination == DeliveryCurrent, prior.Destination == DeliveryCurrent
-			if (current && !priorCurrent) || (current == priorCurrent && e.At.After(prior.At)) {
-				attempt := DeliveryAttempt{AlertID: g.ID, Episode: g.Episode, Result: e.Result, At: e.At, Destination: destination}
-				if current && e.Kind == "pushover" {
-					attempt.DeviceAcknowledgedAt = e.deviceAcknowledgedAt
-				}
-				results[channel] = attempt
-			}
-		}
-	}
-	return results
 }

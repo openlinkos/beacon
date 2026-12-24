@@ -3,8 +3,6 @@ package ctl
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/json"
 	"net"
 	"net/http/httptest"
@@ -13,25 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"golang.org/x/crypto/ssh"
-
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
-
-func testSigner(t *testing.T) ssh.Signer {
-	t.Helper()
-	_, k, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := ssh.NewSignerFromKey(k)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
 
 // TestDatabasesOverTheSocket: beacon on the host adds a database, at this host's own address too (which
 // nobody else may), changes it, keeps and forgets an account's login, which no answer or audit entry
@@ -47,7 +31,7 @@ func TestDatabasesOverTheSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.SetMachineLoginKey(key)
-	gate, err := sshgate.New(sshgate.Deps{Store: st, HostKey: testSigner(t), CA: testSigner(t), Dir: t.TempDir(), Keep: time.Hour})
+	gate, err := sshgate.New(sshgate.Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: t.TempDir(), Keep: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}

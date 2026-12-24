@@ -1,15 +1,11 @@
 package events
 
 import (
-	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -18,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/testutil/pgtest"
 )
 
 type fixture struct {
@@ -34,8 +31,8 @@ func open(t *testing.T, o Options) *fixture {
 	}
 	// SQLite, or PostgreSQL when BEACON_TEST_POSTGRES_DSN names one: the same chain tests run on
 	// both (CI runs the suite twice), with the dialect doing no more than the placeholder spelling
-	if dsn := os.Getenv("BEACON_TEST_POSTGRES_DSN"); dsn != "" {
-		pg, err := kv.OpenPostgres(kv.PostgresOptions{DSN: testDatabase(t, dsn)})
+	if dsn := pgtest.Database(t); dsn != "" {
+		pg, err := kv.OpenPostgres(kv.PostgresOptions{DSN: dsn})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -56,54 +53,6 @@ func open(t *testing.T, o Options) *fixture {
 	}
 	f.log = log
 	return f
-}
-
-// testDatabase makes a database of the test's own on the server the DSN names, dropped when the
-// test ends. It mirrors internal/kv's helper (test packages cannot share code).
-func testDatabase(t *testing.T, dsn string) string {
-	t.Helper()
-	raw := make([]byte, 4)
-	_, _ = rand.Read(raw)
-	name := "beacon_test_" + hex.EncodeToString(raw)
-	admin, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = admin.Close() })
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	if _, err := admin.ExecContext(ctx, "CREATE DATABASE "+name); err != nil {
-		t.Fatalf("create %s: %v", name, err)
-	}
-	t.Cleanup(func() {
-		// the store's pools close asynchronously; FORCE drops through what is still open, but a
-		// connection in flight can beat it — try again before giving up
-		for range 3 {
-			dctx, dcancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_, err := admin.ExecContext(dctx, "DROP DATABASE "+name+" WITH (FORCE)")
-			dcancel()
-			if err == nil {
-				return
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
-	})
-	if u, err := url.Parse(dsn); err == nil && u.Scheme != "" && u.Host != "" {
-		u.Path = "/" + name
-		return u.String()
-	}
-	for _, k := range []string{"dbname", "database"} {
-		if i := strings.Index(dsn, k+"="); i >= 0 {
-			rest := dsn[i+len(k)+1:]
-			if j := strings.IndexAny(rest, " 	"); j >= 0 {
-				rest = rest[j:]
-			} else {
-				rest = ""
-			}
-			return dsn[:i] + k + "=" + name + rest
-		}
-	}
-	return dsn + " dbname=" + name
 }
 
 func TestAppendAndQuery(t *testing.T) {
@@ -419,7 +368,9 @@ func TestVerifyStaysWholeAfterRaisingRetention(t *testing.T) {
 	if _, err := f.log.Verify(); err != nil {
 		t.Fatalf("verify after prune: %v", err)
 	}
-	f.log.retention = 365 * 24 * time.Hour
+	if n, err := f.log.Prune(365 * 24 * time.Hour); err != nil || n != 0 {
+		t.Fatalf("a longer retention pruned %d: %v", n, err)
+	}
 	if res, err := f.log.Verify(); err != nil {
 		t.Fatalf("verify after raising retention: %v %+v", err, res)
 	}
@@ -646,11 +597,10 @@ func TestUpdateBothRollsBackBothSides(t *testing.T) {
 // TestConcurrentAppendFromTwoConnections: two writers on one PostgreSQL log serialise on the
 // advisory lock (and retry a unique violation), and the chain still verifies.
 func TestConcurrentAppendFromTwoConnections(t *testing.T) {
-	dsn := os.Getenv("BEACON_TEST_POSTGRES_DSN")
-	if dsn == "" {
+	shared := pgtest.Database(t)
+	if shared == "" {
 		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server two writers share")
 	}
-	shared := testDatabase(t, dsn)
 	openPG := func() kv.SQL {
 		t.Helper()
 		pg, err := kv.OpenPostgres(kv.PostgresOptions{DSN: shared})

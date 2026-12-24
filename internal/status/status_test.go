@@ -412,7 +412,13 @@ func TestIncidentsFromAlerts(t *testing.T) {
 	}
 
 	// the alert group is forgotten after a week; the incident stays as long as the history
-	e.st.DeleteGroups(func(store.Group) bool { return true })
+	gone := slices.DeleteFunc(e.st.Groups(), func(g store.Group) bool { return g.Firing() })
+	if len(gone) != 1 {
+		t.Fatalf("resolved groups: %+v", gone)
+	}
+	if err := e.st.DropResolvedGroup(gone[0], nil); err != nil {
+		t.Fatal(err)
+	}
 	e.now = e.now.Add(8 * 24 * time.Hour)
 	p = e.page("public", "")
 	if in, ok := p.Incident(id); !ok || in.Status != "resolved" {

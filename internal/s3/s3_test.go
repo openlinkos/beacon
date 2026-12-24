@@ -9,7 +9,6 @@ package s3
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -69,13 +68,6 @@ func testServer(t *testing.T) (*Client, *[]*http.Request) {
 				return
 			}
 			http.NotFound(w, r)
-		case http.MethodHead:
-			if _, ok := objects[key]; !ok {
-				w.WriteHeader(404)
-				return
-			}
-			w.Header().Set("Content-Length", fmt.Sprint(len(objects[key])))
-			w.WriteHeader(200)
 		case http.MethodDelete:
 			delete(objects, key)
 			w.WriteHeader(204)
@@ -90,18 +82,30 @@ func testServer(t *testing.T) (*Client, *[]*http.Request) {
 	return c, &got
 }
 
+// fileWith is a file that holds text, for putFile.
+func fileWith(t *testing.T, text string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "sealed")
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 func TestClientRoundTrip(t *testing.T) {
 	c, reqs := testServer(t)
 	ctx := context.Background()
-	if err := c.Put(ctx, "2026/11/04/id-1.cast", []byte("the recording")); err != nil {
+	if err := c.putFile(ctx, "2026/11/04/id-1.cast", fileWith(t, "the recording")); err != nil {
 		t.Fatal(err)
 	}
-	b, err := c.GetAll(ctx, "2026/11/04/id-1.cast")
+	r, err := c.Get(ctx, "2026/11/04/id-1.cast")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := io.ReadAll(r)
+	_ = r.Close()
 	if err != nil || string(b) != "the recording" {
 		t.Fatalf("get: %q %v", b, err)
-	}
-	if n, err := c.Stat(ctx, "2026/11/04/id-1.cast"); err != nil || n != 13 {
-		t.Fatalf("stat: %d %v", n, err)
 	}
 	if _, err := c.Get(ctx, "2026/11/04/missing"); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("a missing object should say so: %v", err)
@@ -127,48 +131,50 @@ func TestClientRoundTrip(t *testing.T) {
 
 func TestClientBadKey(t *testing.T) {
 	c, _ := testServer(t)
-	if err := c.Put(context.Background(), "../escape", nil); err == nil {
+	if err := c.putFile(context.Background(), "../escape", fileWith(t, "x")); err == nil {
 		t.Error("a key that leaves the bucket should be refused")
 	}
 }
 
-// TestStore: the recordings' Files interface over the bucket — Create buffers and Close sends,
-// transcripts write and read whole, Remove cleans up. Nothing arrives before Close: a session that
-// never closes leaves nothing.
+// TestStore: the recordings' Files interface over the bucket. Nothing is sent before a capture is closed,
+// so a session that never closes leaves nothing; what was sent reads whole on an instance that does not
+// hold it, as the standby reads what the primary recorded; Remove cleans up.
 func TestStore(t *testing.T) {
 	c, reqs := testServer(t)
 	st := &Store{c: c, dir: t.TempDir(), log: slog.Default()}
-	w, err := st.Create("2026/11/04/id-1.cast")
+	w, err := st.CreateStaged(sample)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := w.Write([]byte("the rec")); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.WriteFile("2026/11/04/id-1.json", []byte("transcript")); err != nil {
+	const transcript = "2026/11/04/id-1.json"
+	seal(t, st, transcript, "transcript")
+	if err := st.RetryPending(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if n := len(*reqs); n != 1 { // the recording has not closed; only the transcript went
-		t.Fatalf("%d requests before the recording closes; the transcript alone: %d", n, 1)
+		t.Fatalf("%d requests before the recording closes, want the transcript alone", n)
 	}
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	b, err := st.ReadFile("2026/11/04/id-1.json")
-	if err != nil || string(b) != "transcript" {
-		t.Fatalf("transcript: %q %v", b, err)
+	if err := st.RetryPending(t.Context()); err != nil {
+		t.Fatal(err)
 	}
-	if r, err := st.Open("2026/11/04/id-1.cast"); err != nil {
-		t.Fatalf("open: %v", err)
-	} else {
-		_, _ = io.Copy(io.Discard, r)
+	standby := &Store{c: c, dir: t.TempDir(), log: slog.Default()}
+	for name, want := range map[string]string{transcript: "transcript", sample: "the rec"} {
+		if b, err := standby.ReadFile(name); err != nil || string(b) != want {
+			t.Fatalf("%s: %q %v", name, b, err)
+		}
+	}
+	if err := st.Remove(sample); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := standby.Open(sample); err == nil {
 		_ = r.Close()
-	}
-	if err := st.Remove("2026/11/04/id-1.cast"); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err != nil { // closing twice sends nothing more
-		t.Fatal(err)
+		t.Fatal("the removed recording is still in the bucket")
 	}
 }
 
@@ -183,7 +189,7 @@ func TestFailureOmitsTheBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = c.Put(context.Background(), "k", []byte("x"))
+	err = c.putFile(context.Background(), "k", fileWith(t, "x"))
 	if err == nil {
 		t.Fatal("a 403 should fail")
 	}
@@ -192,6 +198,7 @@ func TestFailureOmitsTheBody(t *testing.T) {
 	}
 }
 
+// An upload that fails is said, keeps the file here, where it still reads, and goes on the next pass.
 func TestStoreRetriesUpload(t *testing.T) {
 	var puts atomic.Int32
 	objects := map[string]string{}
@@ -200,58 +207,30 @@ func TestStoreRetriesUpload(t *testing.T) {
 			http.NotFound(w, r)
 			return
 		}
-		n := puts.Add(1)
-		if n < 3 {
+		if puts.Add(1) < 3 {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
 		b, _ := io.ReadAll(r.Body)
-		objects[strings.TrimPrefix(r.URL.Path, "/beacon-recordings/")] = string(b)
+		objects[strings.TrimPrefix(r.URL.Path, "/evidence/")] = string(b)
 		w.WriteHeader(http.StatusOK)
 	}))
 	t.Cleanup(srv.Close)
-	c, err := New(Options{Endpoint: srv.URL, Region: "us-east-1", Bucket: "beacon-recordings",
-		AccessKeyID: "AKIDEXAMPLE", SecretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"})
-	if err != nil {
+	st := newSpool(t, srv.URL, t.TempDir())
+	seal(t, st, sample, "the rec")
+	for range 2 {
+		if err := st.RetryPending(t.Context()); err == nil {
+			t.Fatal("a failed upload should come back")
+		}
+		if b, err := st.ReadFile(sample); err != nil || string(b) != "the rec" || st.Publication(sample) != "pending" {
+			t.Fatalf("the local file: %q %v, %s", b, err, st.Publication(sample))
+		}
+	}
+	if err := st.RetryPending(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	st := &Store{c: c, dir: t.TempDir(), log: slog.Default()}
-	if err := st.WriteFile("2026/11/04/id-1.json", []byte("transcript")); err != nil {
-		t.Fatal(err)
-	}
-	if puts.Load() != 3 {
-		t.Fatalf("puts: %d", puts.Load())
-	}
-	if objects["2026/11/04/id-1.json"] != "transcript" {
-		t.Fatalf("object: %q", objects["2026/11/04/id-1.json"])
-	}
-}
-
-func TestStoreKeepsTheLocalFileWhenUploadFails(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	t.Cleanup(srv.Close)
-	c, err := New(Options{Endpoint: srv.URL, Region: "us-east-1", Bucket: "beacon-recordings",
-		AccessKeyID: "AKIDEXAMPLE", SecretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	st := &Store{c: c, dir: dir, log: slog.Default()}
-	w, err := st.Create("2026/11/04/id-1.cast")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.Write([]byte("the rec")); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.Close(); err == nil {
-		t.Fatal("a failed upload should come back")
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "2026", "11", "04", "id-1.cast"))
-	if err != nil || string(b) != "the rec" {
-		t.Fatalf("local file: %q %v", b, err)
+	if puts.Load() != 3 || objects[sample] != "the rec" || st.Publication(sample) != "uploaded" {
+		t.Fatalf("%d puts, the object %q, %s", puts.Load(), objects[sample], st.Publication(sample))
 	}
 }
 

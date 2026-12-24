@@ -287,7 +287,7 @@ func TestMyServer(t *testing.T) {
 				t.Errorf("the greeting: %+v (caps %#x)", g, g.caps)
 			}
 			next := byte(1)
-			if _, err := client.Write(myPackets(nil, &next, tc.resp)); err != nil {
+			if _, err := client.Write(myPackets(&next, tc.resp)); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done

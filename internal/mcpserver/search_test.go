@@ -2,8 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -26,7 +24,7 @@ import (
 func TestFileSearchRESTAndMCPUseCredentialMachineCeilings(t *testing.T) {
 	e := testutil.New(t)
 	address, host, calls := searchSSHFixture(t, false)
-	gateway, err := sshgate.New(sshgate.Deps{Store: e.Store, Dir: t.TempDir(), CA: searchTestSigner(t)})
+	gateway, err := sshgate.New(sshgate.Deps{Store: e.Store, Dir: t.TempDir(), CA: testutil.Signer(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +161,7 @@ func TestFileSearchRESTAndMCPUseCredentialMachineCeilings(t *testing.T) {
 func TestFileSearchKeepsObservedMatchesAtDeadline(t *testing.T) {
 	e := testutil.New(t)
 	address, host, _ := searchSSHFixture(t, true)
-	gateway, err := sshgate.New(sshgate.Deps{Store: e.Store, Dir: t.TempDir(), CA: searchTestSigner(t)})
+	gateway, err := sshgate.New(sshgate.Deps{Store: e.Store, Dir: t.TempDir(), CA: testutil.Signer(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,22 +184,9 @@ func TestFileSearchKeepsObservedMatchesAtDeadline(t *testing.T) {
 	}
 }
 
-func searchTestSigner(t *testing.T) ssh.Signer {
-	t.Helper()
-	_, private, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	key, err := ssh.NewSignerFromKey(private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return key
-}
-
 func searchSSHFixture(t *testing.T, holdOpen bool) (string, ssh.PublicKey, *atomic.Int32) {
 	t.Helper()
-	host := searchTestSigner(t)
+	host := testutil.Signer(t)
 	cfg := &ssh.ServerConfig{NoClientAuth: true}
 	cfg.AddHostKey(host)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

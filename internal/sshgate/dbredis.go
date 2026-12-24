@@ -70,7 +70,7 @@ func (g *Gate) forwardRedis(ctx context.Context, client *chanConn, who Actor, d 
 		refuse(err)
 		return
 	}
-	g.forwardSignIn(ctx, client, who, d, account, d.Default, func(server sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
+	g.forwardSignIn(client, who, d, account, d.Default, func(server sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
 		sctx, cancel := context.WithTimeout(ctx, dbHandshakeWait)
 		defer cancel()
 		return sqlwire.Connect(sctx, server, l, d.Default, nil)

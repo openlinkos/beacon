@@ -219,9 +219,6 @@ func (s *Service) Builtin() string { return s.state.Load().Builtin }
 // Targets are the probe targets in force: what the monitors compile to.
 func (s *Service) Targets() *targets.Set { return s.state.Load().Targets }
 
-// Modules is the probe module file in force, as probes of the newest protocol get it.
-func (s *Service) Modules() []byte { return s.state.Load().Modules }
-
 // ModulesFor is the module file for a probe that speaks protocol (0 and 1: the first protocol; one
 // newer than this Beacon's gets the newest): the modules it can read.
 func (s *Service) ModulesFor(protocol int) []byte {

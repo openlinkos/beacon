@@ -13,6 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // TestSetupMachine: a person who may change a machine sets it up with a login given once. As root the
@@ -38,7 +39,7 @@ func TestSetupMachine(t *testing.T) {
 			}
 			return nil, errors.New("no")
 		}
-	}, signer(t))
+	}, testutil.Signer(t))
 	pinned := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(tg.hostKey.PublicKey())))
 	if err := e.st.PutMachine(store.Machine{Name: "fresh", Address: tg.addr, User: "beacon", HostKey: pinned}); err != nil {
 		t.Fatal(err)
@@ -69,7 +70,7 @@ func TestSetupMachine(t *testing.T) {
 		strings.Contains(err.Error(), "nope") {
 		t.Errorf("a wrong login: %v", err)
 	}
-	other := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer(t).PublicKey())))
+	other := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testutil.Signer(t).PublicKey())))
 	if err := e.st.PutMachine(store.Machine{Name: "imposter", Address: tg.addr, User: "beacon", HostKey: other}); err != nil {
 		t.Fatal(err)
 	}

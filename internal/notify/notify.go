@@ -70,13 +70,12 @@ func send(ctx context.Context, hc *http.Client, method, endpoint, contentType st
 
 // Pushover sends emergency-priority messages to one user.
 type Pushover struct {
-	API     string // https://api.pushover.net
-	Token   string // application token
-	User    string // user key
-	Retry   time.Duration
-	Expire  time.Duration
-	HTTP    *http.Client
-	Enabled bool
+	API    string // https://api.pushover.net
+	Token  string // application token
+	User   string // user key
+	Retry  time.Duration
+	Expire time.Duration
+	HTTP   *http.Client
 }
 
 // Emergency is an emergency-priority message.

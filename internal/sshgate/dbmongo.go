@@ -164,7 +164,7 @@ func (g *Gate) mongoSignIn(ctx context.Context, client *chanConn, in *bufio.Read
 	if database == "" || database == "$external" {
 		database = d.Default
 	}
-	g.forwardSignIn(ctx, client, who, d, account, database, func(_ sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
+	g.forwardSignIn(client, who, d, account, database, func(_ sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
 		sctx, cancel := context.WithTimeout(ctx, dbHandshakeWait)
 		defer cancel()
 		return pending.SignIn(sctx, l, database)

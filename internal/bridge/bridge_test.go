@@ -589,7 +589,8 @@ func TestPushoverOnlyRetriesInitialSubmission(t *testing.T) {
 	e.now = e.now.Add(time.Second)
 	e.b.Tick(ctx)
 	id := GroupID(w.GroupKey)
-	if got := e.b.LatestCriticalDeliveries()["pushover"]; len(e.push.sent) != 2 || got.AlertID != id || got.Result != "ok" || !got.At.Equal(e.now) {
+	g, _ := e.st.Group(id)
+	if got := latestNotification(&g, "pushover"); len(e.push.sent) != 2 || got.Result != "ok" || !got.At.Equal(e.now) {
 		t.Fatalf("retried submission: %+v, latest response: %+v", e.push.sent, got)
 	}
 }

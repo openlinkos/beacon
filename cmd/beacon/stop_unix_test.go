@@ -4,7 +4,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"net"
 	"net/http"
 	"os"
@@ -18,20 +17,8 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
-
-func newSigner(t *testing.T) ssh.Signer {
-	t.Helper()
-	_, key, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := ssh.NewSignerFromKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
 
 // freeAddr is an address of this host nothing listens on.
 func freeAddr(t *testing.T) string {
@@ -48,7 +35,7 @@ func freeAddr(t *testing.T) string {
 func hangingMachine(t *testing.T) string {
 	t.Helper()
 	cfg := &ssh.ServerConfig{PublicKeyCallback: func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil }}
-	cfg.AddHostKey(newSigner(t))
+	cfg.AddHostKey(testutil.Signer(t))
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +84,7 @@ func TestServeFilesOpenSessions(t *testing.T) {
 	t.Setenv("BEACON_LANGUAGE", "en")
 	t.Setenv("BEACON_VM_URL", "http://127.0.0.1:1")
 	t.Setenv("BEACON_BUILTIN_PROBE", "off")
-	listen, sshListen, key := freeAddr(t), freeAddr(t), newSigner(t)
+	listen, sshListen, key := freeAddr(t), freeAddr(t), testutil.Signer(t)
 	cli := func(args ...string) (int, string) {
 		var out, errb bytes.Buffer
 		code := run(args, &out, &errb)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 type failFiles struct {
@@ -34,7 +35,7 @@ func TestPruneDeletesTheObjectBeforeTheRow(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	dir := t.TempDir()
 	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
-	g, err := New(Deps{Store: st, HostKey: signer(t), CA: signer(t), Dir: dir, Keep: time.Hour,
+	g, err := New(Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: dir, Keep: time.Hour,
 		Files: failFiles{DirFiles: DirFiles{Dir: dir}, fail: ".cast"}, Lang: i18n.EN, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)

@@ -2,8 +2,6 @@ package bridge_test
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"net/url"
 	"os"
@@ -26,11 +24,7 @@ func TestMain(m *testing.M) {
 
 func key(t *testing.T) (string, string) {
 	t.Helper()
-	pub, _, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	k, _ := ssh.NewPublicKey(pub)
+	k := testutil.Signer(t).PublicKey()
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k))), ssh.FingerprintSHA256(k)
 }
 

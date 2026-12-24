@@ -560,7 +560,7 @@ func (s *Service) use(ctx context.Context, p store.Principal, who bridge.Actor, 
 		}
 	}
 	if sessions || commands {
-		out.People = &People{Top: s.people(p, who, people, kinds, sessions, commands)}
+		out.People = &People{Top: s.people(who, people, kinds, sessions, commands)}
 	}
 	if !may(p, machineScopes) {
 		return nil, nil
@@ -639,7 +639,7 @@ func isAgent(name, kind string) bool { return kind == "agent" || strings.Contain
 
 // people are those who did the most, with the names their accounts show where the caller may read them:
 // an administrator everyone's, a person their own.
-func (s *Service) people(p store.Principal, who bridge.Actor, by map[string]*uses, kinds map[string]string, sessions, commands bool) []PersonUse {
+func (s *Service) people(who bridge.Actor, by map[string]*uses, kinds map[string]string, sessions, commands bool) []PersonUse {
 	top := make([]PersonUse, 0, len(by))
 	for name, u := range by {
 		top = append(top, PersonUse{Name: name, Sessions: given(sessions, u.sessions), Commands: given(commands, u.commands)})

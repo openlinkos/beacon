@@ -3,8 +3,6 @@ package sshgate
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,20 +25,8 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
-
-func signer(t *testing.T) ssh.Signer {
-	t.Helper()
-	_, k, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := ssh.NewSignerFromKey(k)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
 
 // target is a machine for the tests: an SSH server that trusts only the CA and runs what it is asked with
 // sh, as sshd does. With a terminal requested it merges stderr into stdout, as a terminal would. It
@@ -75,7 +61,7 @@ func sftpServer() string {
 
 func newTarget(t *testing.T, ca ssh.PublicKey) *target {
 	t.Helper()
-	return newTargetKeys(t, ca, signer(t))
+	return newTargetKeys(t, ca, testutil.Signer(t))
 }
 
 // newTargetKeys is a test machine whose sshd has the host keys given, the first its hostKey.
@@ -367,9 +353,9 @@ func setup(t *testing.T, scopes ...string) *env {
 		t.Fatal(err)
 	}
 	st.SetMachineLoginKey(loginKey)
-	ca := signer(t)
-	e := &env{st: st, dbPath: dbPath, clock: clock, tg: newTarget(t, ca.PublicKey()), nat: newTarget(t, ca.PublicKey()), agentKey: signer(t), bot: &posted{}, dir: t.TempDir()}
-	g, err := New(Deps{Store: st, HostKey: signer(t), CA: ca, Dir: e.dir, Keep: 24 * time.Hour, Bot: e.bot, Lang: i18n.EN})
+	ca := testutil.Signer(t)
+	e := &env{st: st, dbPath: dbPath, clock: clock, tg: newTarget(t, ca.PublicKey()), nat: newTarget(t, ca.PublicKey()), agentKey: testutil.Signer(t), bot: &posted{}, dir: t.TempDir()}
+	g, err := New(Deps{Store: st, HostKey: testutil.Signer(t), CA: ca, Dir: e.dir, Keep: 24 * time.Hour, Bot: e.bot, Lang: i18n.EN})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -682,7 +668,7 @@ func TestRefusals(t *testing.T) {
 	if _, err := e.st.UpdateToken("claude-code", func(tk *store.Token) error { tk.MachineAccess = store.AllAccess(); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.client(t, "box", signer(t)); err == nil {
+	if _, err := e.client(t, "box", testutil.Signer(t)); err == nil {
 		t.Error("an unknown key signed in")
 	}
 	if err := e.g.SetPaused(context.Background(), Actor{Name: "root", Via: "cli"}, true); err != nil {

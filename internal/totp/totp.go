@@ -104,12 +104,6 @@ func (k Key) URI() string {
 // Step is the time step t falls in.
 func (k Key) Step(t time.Time) int64 { return t.Unix() / int64(k.normal().Period/time.Second) }
 
-// Remaining is how long the code for t stays current.
-func (k Key) Remaining(t time.Time) time.Duration {
-	p := k.normal().Period
-	return p - time.Duration(t.UnixNano()%int64(p))
-}
-
 // At is the code for time step step.
 func (k Key) At(step int64) string {
 	k = k.normal()

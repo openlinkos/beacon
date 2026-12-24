@@ -19,6 +19,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // TestSubsystemKindsAreFixed: a subsystem's name, which the client chooses, is kept as its command only;
@@ -304,7 +305,7 @@ func TestRefusedKeysAnswerAsUnknown(t *testing.T) {
 	if _, _, err := e.st.CreateToken("dashboards", []string{"status:read"}, 24*time.Hour, "test"); err != nil {
 		t.Fatal(err)
 	}
-	readOnly := signer(t)
+	readOnly := testutil.Signer(t)
 	e.giveKey(t, "dashboards", readOnly)
 
 	// offered reports whether Beacon asked the client to sign with the key, which only a key it would
@@ -321,7 +322,7 @@ func TestRefusedKeysAnswerAsUnknown(t *testing.T) {
 	if !offered(e.agentKey) { // a key Beacon takes: the client is asked to sign
 		t.Fatal("a live key was not taken when offered")
 	}
-	if offered(signer(t)) {
+	if offered(testutil.Signer(t)) {
 		t.Error("a key Beacon does not know was taken when offered")
 	}
 	if offered(readOnly) {
@@ -431,7 +432,7 @@ func unitGate(t *testing.T) (*Gate, *store.Store, *testClock) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	clock := &testClock{t: time.Date(2026, 11, 2, 10, 0, 0, 0, time.UTC)}
-	g, err := New(Deps{Store: st, HostKey: signer(t), CA: signer(t), Dir: t.TempDir(), Now: clock.Now})
+	g, err := New(Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: t.TempDir(), Now: clock.Now})
 	if err != nil {
 		t.Fatal(err)
 	}

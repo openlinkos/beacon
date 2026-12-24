@@ -67,7 +67,7 @@ func TestConsoleSessions(t *testing.T) {
 	}
 }
 
-func TestEachSession(t *testing.T) {
+func TestSessionsAreListedNewestFirst(t *testing.T) {
 	s, _ := open(t)
 	defer func() { _ = s.Close() }()
 	for _, id := range []string{"20261101-000000-aaaaaa", "20261102-000000-bbbbbb", "20261103-000000-cccccc"} {
@@ -75,12 +75,7 @@ func TestEachSession(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var seen []string
-	s.EachSession(func(r SessionRecord) bool {
-		seen = append(seen, r.ID[:8])
-		return len(seen) < 2
-	})
-	if strings.Join(seen, " ") != "20261103 20261102" {
-		t.Errorf("walked %v", seen)
+	if got := s.Sessions(2, nil); len(got) != 2 || got[0].ID[:8] != "20261103" || got[1].ID[:8] != "20261102" {
+		t.Errorf("the last two: %+v", got)
 	}
 }

@@ -2,8 +2,6 @@ package ctl
 
 import (
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"database/sql"
 	"net"
 	"net/http/httptest"
@@ -15,6 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // TestTokensNeedTheirRecord checks that, while audit entries cannot be written, the command line makes
@@ -92,8 +91,7 @@ func TestTokenChangesNeedTheirRecord(t *testing.T) {
 	if p, ok := st.Authenticate(enrolled.Secret); !ok || p.Token != "host-worker-1" {
 		t.Error("a rotation that was not recorded left the machine without its token")
 	}
-	pub, _, _ := ed25519.GenerateKey(rand.Reader)
-	k, _ := ssh.NewPublicKey(pub)
+	k := testutil.Signer(t).PublicKey()
 	if _, err := c.AddSSHKey(ctx, "script", strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k)))); err == nil || !strings.Contains(err.Error(), "audit log") {
 		t.Errorf("a key added without its record: %v", err)
 	}

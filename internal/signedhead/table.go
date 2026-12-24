@@ -1,10 +1,6 @@
 package signedhead
 
-import (
-	"fmt"
-
-	"github.com/openlinkos/beacon/internal/kv"
-)
+import "github.com/openlinkos/beacon/internal/kv"
 
 // Status is how Load judged the stored head against the epochs file.
 type Status int
@@ -17,7 +13,7 @@ const (
 	// StatusCatchUp is a verified head newer than the file (crash after the DB commit); Load
 	// rewrites the file and Accept treats it as OK.
 	StatusCatchUp
-	// StatusFailsafe is a missing, bad, or stale head: the whole table is unusable until Rebuild.
+	// StatusFailsafe is a missing, bad, or stale head: the whole table is unusable.
 	StatusFailsafe
 )
 
@@ -168,41 +164,4 @@ func Accept(result LoadResult, key string, row []byte) bool {
 		return false
 	}
 	return true
-}
-
-// Rebuild writes a new signed head from rows (the only scan-based write) and advances the epoch
-// past both the stored head and the epochs file, so a recovery is not itself stale.
-func (t *Table) Rebuild(tx kv.Tx, rows map[string][]byte) (Head, error) {
-	sk := t.sk()
-	if len(sk) == 0 {
-		return Head{}, ErrNoKey
-	}
-	fileEpoch, err := t.fileEpoch()
-	if err != nil {
-		return Head{}, fmt.Errorf("%w: the epochs file is unreadable", ErrFailsafe)
-	}
-	var dbEpoch uint64
-	if raw := tx.Get(t.Bucket, t.HeadKey); len(raw) > 0 {
-		if h, err := decodeHead(raw); err == nil {
-			dbEpoch = h.Epoch
-		}
-	}
-	epoch := fileEpoch
-	if dbEpoch > epoch {
-		epoch = dbEpoch
-	}
-	ents := make(map[string]string, len(rows))
-	for k, row := range rows {
-		ents[k] = HashRow(row)
-	}
-	out := Head{Name: t.Name, Epoch: epoch + 1, Entries: ents}
-	out.Sig = Sign(sk, out)
-	raw, err := encodeHead(out)
-	if err != nil {
-		return Head{}, err
-	}
-	if err := tx.Put(t.Bucket, t.HeadKey, raw); err != nil {
-		return Head{}, err
-	}
-	return out, nil
 }

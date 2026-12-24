@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // people adds alice, an owner, and bob, an operator, and returns them as the console names them.
@@ -107,7 +108,7 @@ func TestMachineWritesNeedAllMachines(t *testing.T) {
 	_, err = e.g.RestoreMachine(ctx, boxed, "box", MachineRestore{Version: oldest, IfVersion: edited.Version})
 	refused("restoring a machine's settings", err)
 	refused("removing a machine", e.g.Remove(ctx, boxed, "box"))
-	_, err = e.g.SetConnector(ctx, boxed, "box", authorized(signer(t)))
+	_, err = e.g.SetConnector(ctx, boxed, "box", authorized(testutil.Signer(t)))
 	refused("setting a connector", err)
 	if after, _ := e.st.Machine("box"); !store.MachineEqual(after, before) {
 		t.Fatalf("a refused change changed the machine: %+v", after)
@@ -257,7 +258,7 @@ func TestMachineAccountChanges(t *testing.T) {
 // TestConnectorKeyIsOneMachines: no two machines connect with the same key.
 func TestConnectorKeyIsOneMachines(t *testing.T) {
 	e := setup(t)
-	key := signer(t)
+	key := testutil.Signer(t)
 	e.addConnector(t, "nat-1", key, "")
 	cli := Actor{Name: "cli:root", Via: "cli"}
 	if _, err := e.g.Add(context.Background(), cli, MachineInput{Name: "nat-2", Address: store.ConnectorAddress, ConnectorKey: authorized(key)}); !errors.Is(err, ErrBadInput) || !strings.Contains(err.Error(), "nat-1") {
@@ -280,7 +281,7 @@ func TestConnectorBoundToKeyAndRegistration(t *testing.T) {
 	ctx := context.Background()
 	cli := Actor{Name: "cli:root", Via: "cli"}
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
-	ck := signer(t)
+	ck := testutil.Signer(t)
 	e.addConnector(t, "nat", ck, authorized(e.nat.hostKey))
 	cl := e.connectOut(t, "nat", ck)
 	waitFor(t, "the connector", func() bool { return e.g.connectors.get("nat") != nil })

@@ -40,16 +40,6 @@ func (h DockerHost) Module() probe.DockerModule {
 	return d
 }
 
-// DockerHost returns the Docker host called name.
-func (c *Catalog) DockerHost(name string) (DockerHost, bool) {
-	for _, h := range c.DockerHosts {
-		if h.Name == name {
-			return h, true
-		}
-	}
-	return DockerHost{}, false
-}
-
 // validateDockerHosts checks each Docker host as a probe would check the module it gives, in the words
 // of the catalogue's fields.
 func (c *Catalog) validateDockerHosts(bad func(string, ...any), seen map[string]bool) {
