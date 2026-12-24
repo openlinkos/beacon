@@ -5,8 +5,7 @@ import { BeaconMark } from './icons'
 import { api, setCsrf, setUnauthorizedHandler, useResource } from './lib/api'
 import { I18nProvider } from './lib/i18n'
 import type { Language } from './lib/i18n'
-import { movedTarget } from './lib/moved'
-import { navigate, redirectFor, resolve, useLocation, workspacePath } from './lib/router'
+import { href, navigate, resolve, useLocation, workspacePath } from './lib/router'
 import type { Match } from './lib/router'
 import { can, keepTab, MeContext } from './lib/session'
 import type { Me } from './lib/session'
@@ -88,7 +87,7 @@ function SignedIn({ url, match }: { url: URL; match: Match | null }) {
   return (
     <MeContext.Provider value={me.data}>
       <I18nProvider language={me.data.language} zone={me.data.timezone} onChange={changeLanguage} fallback={<BootScreen />}>
-        {route?.shell === false ? page : <Shell areas={areas} homeHref={me.data.links.home || '/'}>{page}</Shell>}
+        {route?.shell === false ? page : <Shell areas={areas}>{page}</Shell>}
         <Toasts />
       </I18nProvider>
     </MeContext.Provider>
@@ -97,13 +96,12 @@ function SignedIn({ url, match }: { url: URL; match: Match | null }) {
 
 function App() {
   const url = new URL(useLocation())
-  const inside = workspacePath(url.pathname)
-  // Older addresses (a path, or a page with ?tab=) go to the page that now manages that thing.
-  const moved = (inside !== null && movedTarget(inside.slice(1), url)) || redirectFor(areas, url)
+  // The settings have a page for each part: their own address is the first's.
+  const settings = workspacePath(url.pathname) === '/settings' ? href('/settings/general') + url.search + url.hash : ''
   useEffect(() => {
-    if (moved) navigate(moved, true)
-  }, [moved])
-  if (moved) return null
+    if (settings) navigate(settings, true)
+  }, [settings])
+  if (settings) return null
 
   const match = resolve(areas, url)
   if (match?.route.public) {

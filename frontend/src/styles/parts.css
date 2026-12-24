@@ -18,12 +18,10 @@
 
 /* ---- a card: what is not a list, with a line around it */
 .card { padding: 16px 18px; border-radius: var(--radius-lg); box-shadow: var(--line); }
-.card[data-plain] { padding: 0; box-shadow: none; }
 .card > header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 28px; margin-bottom: 12px; }
 .card > header h2 { margin-right: auto; }
 .card > :last-child:not(dialog) { margin-bottom: 0; }
 .card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; align-items: start; }
 
 /* ---- tabs, and a mark behind the one chosen that slides to the next */
 .glide { position: relative; }
@@ -115,15 +113,15 @@
 .data-grid .few > .tag > span { overflow: hidden; }
 
 /* a state in words: a dot in its colour, and only what is wrong is written in it */
-.pill-status, .mon-pill, .state-pill, .live { display: inline-flex; align-items: center; gap: 7px; width: fit-content; color: var(--ink-2); font-size: 13px; font-style: normal; font-weight: 400; line-height: 20px; white-space: nowrap; }
+.pill-status, .mon-pill, .state-pill { display: inline-flex; align-items: center; gap: 7px; width: fit-content; color: var(--ink-2); font-size: 13px; font-style: normal; font-weight: 400; line-height: 20px; white-space: nowrap; }
 :is(.pill-status, .mon-pill, .state-pill) > .icon, .pill-status > .dot { display: none; }
-:is(.pill-status, .mon-pill, .state-pill, .live)::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: oklch(var(--tint) / 0.3); }
-:is(.pill-status.success, .pill-status:has(> .dot.connected), :is(.mon-pill, .state-pill)[data-tone='success'], .live)::before { background: var(--alive); }
+:is(.pill-status, .mon-pill, .state-pill)::before { content: ''; flex: none; width: 7px; height: 7px; border-radius: 50%; background: oklch(var(--tint) / 0.3); }
+:is(.pill-status.success, .pill-status:has(> .dot.connected), :is(.mon-pill, .state-pill)[data-tone='success'])::before { background: var(--alive); }
 :is(.pill-status.warning, :is(.mon-pill, .state-pill)[data-tone='warning'])::before { background: var(--wait); }
 :is(.pill-status.info, :is(.mon-pill, .state-pill)[data-tone='info'])::before { background: var(--accent); }
 .pill-status.danger, :is(.mon-pill, .state-pill)[data-tone='danger'] { color: var(--danger); font-weight: 500; }
 :is(.pill-status.danger, :is(.mon-pill, .state-pill)[data-tone='danger'])::before { background: var(--ember); }
-.live::before, .pill-status:has(> .dot.connected)::before { box-shadow: 0 0 0 3px var(--success-soft); animation: lit 2s ease-in-out infinite; }
+.pill-status:has(> .dot.connected)::before { box-shadow: 0 0 0 3px var(--success-soft); animation: lit 2s ease-in-out infinite; }
 
 /* ---- something to know before going on, and what went wrong */
 .callout { margin: 0; padding: 10px 12px; border-radius: var(--radius-md); background: oklch(var(--tint) / 0.04); color: var(--ink-2); font-size: 13px; }

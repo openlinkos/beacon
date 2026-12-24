@@ -60,11 +60,10 @@ export function useUnsaved<T extends HTMLElement>(root: { current: T | null }) {
 // so that they keep the console's.
 export const DialogHost = createContext<HTMLElement | null>(null)
 
-export function Modal({ open, title, onClose, wide = false, once = false, footer, children }: {
+export function Modal({ open, title, onClose, once = false, footer, children }: {
   open: boolean
   title: string
   onClose: () => void
-  wide?: boolean
   once?: boolean // it shows what is not shown again: only its footer closes it
   footer?: ReactNode // the actions, bottom right
   children: ReactNode
@@ -79,7 +78,7 @@ export function Modal({ open, title, onClose, wide = false, once = false, footer
   const dialog = (
     <dialog
       ref={ref}
-      className={`ws-modal${wide ? ' ws-modal-wide' : ''}`}
+      className="ws-modal"
       onKeyDown={e => { if (once && e.key === 'Escape') e.preventDefault() }} // a browser closes a dialog at a second Escape, whatever cancel answers
       aria-label={title}
       onClickCapture={e => { if (early(e.detail > 0 && (e.target === ref.current || !!(e.target as Element).closest('.ws-modal-foot')))) { e.preventDefault(); e.stopPropagation() } }}

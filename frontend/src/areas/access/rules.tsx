@@ -11,6 +11,7 @@ import { shut } from '../../lib/panels'
 import { bothNames } from '../../lib/people'
 import { href, Link, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
+import { localInput } from '../../lib/zone'
 import { DataTable, Dialog, EmptyState, Few, Field, FormProblem, Mark, PageHeader, Who, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import { targetIcon } from './marks'
@@ -377,12 +378,6 @@ function SelectorPicker({ kind, value, onChange, all, targets, machineGroups }: 
       </>}
     </div>
   )
-}
-
-function localInput(iso?: string): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
 const list = (s: string) => s.split(',').map(a => a.trim()).filter(Boolean)

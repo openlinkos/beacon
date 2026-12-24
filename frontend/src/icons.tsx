@@ -256,18 +256,9 @@ const paths: Record<string, ReactNode> = {
     <path d="M10 14 21 3" />
     <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
   </>,
-  'arrow-up-right': <>
-    <path d="M7 17 17 7" />
-    <path d="M7 7h10v10" />
-  </>,
   'arrow-left': <>
     <line x1="19" x2="5" y1="12" y2="12" />
     <polyline points="12 19 5 12 12 5" />
-  </>,
-  'log-out': <>
-    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-    <polyline points="16 17 21 12 16 7" />
-    <line x1="21" x2="9" y1="12" y2="12" />
   </>,
   'log-in': <>
     <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
@@ -339,9 +330,6 @@ const paths: Record<string, ReactNode> = {
     <path d="M7.76 16.24a6 6 0 0 1 0-8.49" />
     <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
     <path d="M4.93 19.07a10 10 0 0 1 0-14.14" />
-  </>,
-  'sparkles': <>
-    <path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z" />
   </>,
   'lock': <>
     <rect x="4" y="11" width="16" height="10" rx="2" />

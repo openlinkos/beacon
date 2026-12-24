@@ -13,6 +13,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { viaText } from '../../lib/words'
+import { localInput } from '../../lib/zone'
 import { copyText, EmptyState, Filters, PageHeader, saveFile, SkeletonRows, toast, Who } from '../../ui'
 import { transferWords } from '../access/records'
 import { reasonText, severityWords, StatusPill } from '../monitoring/shared'
@@ -189,14 +190,7 @@ export function auditText(t: (s: string) => string, action: string): string {
 // auditActions are the actions with words of their own, for the log's filter.
 export const auditActions = [...Object.keys(auditWords), ...Object.keys(vaultWords)]
 
-// toInput is an RFC 3339 time as a datetime-local input shows it, in the browser's time; fromInput the way back.
-function toInput(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-
+// fromInput is a datetime-local field's time as RFC 3339.
 function fromInput(v: string): string {
   if (!v) return ''
   const d = new Date(v)
@@ -519,8 +513,8 @@ export function TimelinePage() {
       <BackTo label={back.label} onClick={() => navigate(href(back.path))} />
       <PageHeader title={t('Timeline')}
         actions={<><Filters count={[query.from, query.to, query.machine, query.cluster, query.actor, query.run, query.alert].filter(Boolean).length}><form className="tl-filters" onSubmit={submit} key={JSON.stringify(query)}>
-        <label>{t('From')}<input name="from" type="datetime-local" defaultValue={query.from ? toInput(query.from) : ''} /></label>
-        <label>{t('Until')}<input name="to" type="datetime-local" defaultValue={query.to ? toInput(query.to) : ''} /></label>
+        <label>{t('From')}<input name="from" type="datetime-local" defaultValue={localInput(query.from)} /></label>
+        <label>{t('Until')}<input name="to" type="datetime-local" defaultValue={localInput(query.to)} /></label>
         <input name="machine" type="search" defaultValue={query.machine} placeholder={t('Machines')} aria-label={t('Machines')} />
         <input name="cluster" type="search" defaultValue={query.cluster} placeholder={t('Cluster')} aria-label={t('Cluster')} />
         <input name="actor" type="search" defaultValue={query.actor} placeholder={t('Who')} aria-label={t('Who')} />

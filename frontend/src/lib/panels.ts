@@ -97,13 +97,6 @@ export function shut(close: () => void) {
   openRow('close', close)
 }
 
-// useRows is openRow for a list of rows of its own (DataTable has it): pick(key, change) opens the row of
-// this key, or closes it when it is the one open.
-export function useRows(active: string | undefined) {
-  return (key: string, open: () => void, close: () => void) =>
-    openRow(key === active ? 'close' : active ? 'swap' : 'open', key === active ? close : open)
-}
-
 // useOpen is a form or a tool that a button opens: toggle() with a value opens it with that value (the object to
 // edit, say), and the same button closes it.
 export function useOpen<T = true>(): [T | null, (value?: T) => void, () => void] {

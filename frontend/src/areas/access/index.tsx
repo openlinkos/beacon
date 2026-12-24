@@ -94,11 +94,6 @@ export const access: Area = {
     { path: '/access-rules', scope: 'status:read', render: () => <AccessRulesPage /> },
     { path: '/ssh-access', scope: sshAccess, render: () => <SSHAccessPage /> },
   ],
-  redirects: [
-    { from: '/settings/ssh', to: '/ssh-access' },
-    { from: '/machines/:name/terminal', to: '/terminal?machine=:name' },
-    { from: '/machines/:name/history', to: '/machines/:name' },
-  ],
   palette: [{
     id: 'machines',
     scope: read,

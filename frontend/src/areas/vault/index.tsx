@@ -51,16 +51,6 @@ export const vault: Area = {
     { path: '/vault/reports', render: () => <ReportsPage /> },
     { path: '/vault/reports/:item', render: ({ params }) => <ReportsPage selected={params.item} /> },
   ],
-  redirects: [
-    { from: '/credentials', to: '/vault' },
-    { from: '/vault/collections', to: '/vault' },
-    { from: '/vault/tools', to: '/vault/tools/generator' },
-    { from: '/vault/tools/settings', to: '/vault/settings' },
-    { from: '/settings/vault', to: '/vault/settings' },
-    { from: '/vault/generator', to: '/vault/tools/generator' },
-    { from: '/vault/import', to: '/vault/tools/import' },
-    { from: '/vault/export', to: '/vault/tools/export' },
-  ],
   palette: [{
     id: 'vault-items',
     minQuery: 2,

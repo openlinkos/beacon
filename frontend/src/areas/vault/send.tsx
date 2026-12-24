@@ -15,6 +15,7 @@ import { useI18n } from '../../lib/i18n'
 import { leave } from '../../lib/panels'
 import { href, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
+import { localInput } from '../../lib/zone'
 import { DataTable, Dialog, EmptyState, Field, Fold, FormProblem, Mark, Menu, Modal, PageHeader, SecretInput, copyText, saveFile, toast, useConfirm, useDraft } from '../../ui'
 import type { Column } from '../../ui'
 import { heldHere, unwrapLinkKey, wrapLinkKey } from './sendlink'
@@ -32,11 +33,7 @@ type Send = {
 // The most a Send may live, as Beacon allows it.
 const maxLifetime = 31 * 24 * 3600_000
 
-// localInput is a time as a datetime-local field takes it; fromLocalInput the other way.
-function localInput(iso: string | number): string {
-  const d = new Date(iso)
-  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-}
+// fromLocalInput is a datetime-local field's time for the API.
 const fromLocalInput = (v: string) => new Date(v).toISOString()
 
 // The file's own details, encrypted as the Send's ciphertext.

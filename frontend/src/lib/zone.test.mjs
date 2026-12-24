@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 process.env.TZ = 'America/Los_Angeles' // the browser's zone here
-const { inFull, offset, sayTimes } = await import('./zone.ts')
+const { inFull, localInput, offset, sayTimes } = await import('./zone.ts')
 
 test('a zone is said by how far it is from UTC at that moment', () => {
   const winter = new Date('2026-12-23T16:18:05Z'), summer = new Date('2026-07-01T16:18:05Z')
@@ -22,6 +22,13 @@ test('a moment in full names its zone, and Beacon\'s time where that is another'
   assert.equal(inFull(at, 'en-GB', 'Asia/Shanghai'), '23 Dec 2026, 08:18:05 UTC-8\n24 Dec 2026, 00:18:05 UTC+8 (Asia/Shanghai)')
   assert.match(inFull(at, 'zh-CN', 'Asia/Shanghai'), /^2026.12.23. 08:18:05 UTC-8\n2026.12.24. 00:18:05 UTC\+8 \(Asia\/Shanghai\)$/)
   assert.equal(inFull(at, 'en-GB', 'Mars/Olympus'), '23 Dec 2026, 08:18:05 UTC-8')
+})
+
+test('a moment goes in a field in the browser\'s zone, and no moment leaves it empty', () => {
+  assert.equal(localInput('2026-12-23T16:18:05Z'), '2026-12-23T08:18')
+  assert.equal(localInput(new Date('2026-07-01T06:59:59Z')), '2026-06-30T23:59')
+  assert.equal(localInput(Date.parse('2026-01-01T08:00:00Z')), '2026-01-01T00:00')
+  for (const none of [undefined, '', 'tomorrow', new Date(NaN)]) assert.equal(localInput(none), '')
 })
 
 test('every time says itself in full on hover, and keeps what else its title says', () => {

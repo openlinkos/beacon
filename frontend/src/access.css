@@ -17,10 +17,6 @@
 .last-check > small { font-size: 12.5px; white-space: nowrap; }
 .links-line { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .who-line { display: inline-flex; align-items: center; gap: 4px 10px; min-width: 0; white-space: nowrap; }
-.subject { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.session-what { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
-.session-what > code { flex: 0 1 auto; display: inline-block; min-width: 0; max-width: 46ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-@container sheet (max-width: 1000px) { .session-what > code { max-width: 34ch; } }
 @container sheet (min-width: 641px) and (max-width: 760px) { .col-labels { display: none; } } /* its page has them */
 .tag-list .pill-status { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 /* A machine, a cluster or a database, with the account used there */
@@ -203,7 +199,6 @@ button.job-result { cursor: pointer; }
 .data-grid tr td[data-align='end'] .session-actions > .button.btn-sm:not(.stays) { opacity: 1; background: none; box-shadow: none; color: var(--accent); }
 .data-grid tr td[data-align='end'] .session-actions > .button.btn-sm.danger { color: var(--danger); }
 .data-grid tr td[data-align='end'] .session-actions > .button.btn-sm:hover { background: var(--surface-hover); }
-.load-more { margin: 0 auto; }
 .session-people { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
 .session-people > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 40px; }
 .session-people > li + li { border-top: 1px solid var(--border); }

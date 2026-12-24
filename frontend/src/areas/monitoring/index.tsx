@@ -59,17 +59,6 @@ export const monitoring: Area = {
     { path: '/notification-rules', scope: 'config:write|accounts:write', render: () => <NotificationRulesPage /> },
     { path: '/self-healing', scope: 'config:write|accounts:write', render: () => <SelfHealingPage /> },
   ],
-  redirects: [
-    { from: '/incidents', to: '/alerts?view=resolved' },
-    { from: '/incidents/:id', to: '/alerts?view=resolved' },
-    { from: '/checks/:id', to: '/monitors/:id' },
-    { from: '/probes', to: '/locations' },
-    { from: '/silences', to: '/alerts?view=silenced' },
-    { from: '/settings/notifications', to: '/notifications' },
-    { from: '/settings/alerting', to: '/notification-rules' },
-    { from: '/settings/agent-hooks', to: '/self-healing' },
-    { from: '/settings/probe', to: '/locations/beacon' },
-  ],
   palette: [{
     id: 'monitors',
     scope: 'status:read|config:write',

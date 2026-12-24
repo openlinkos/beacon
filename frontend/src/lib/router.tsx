@@ -1,12 +1,11 @@
 // The console's router: history API paths under /workspace, with params (/monitors/:id), back and
-// forward, <Link> and navigate(). Each area declares its routes, redirects, navigation items and command
+// forward, <Link> and navigate(). Each area declares its routes, navigation items and command
 // palette providers in one module (frontend/src/areas/<area>/index.tsx), which main.tsx registers:
 //
 //   export const monitoring: Area = {
 //     id: 'monitoring',
 //     nav: [{ key: 'monitors', label: msg('Monitors'), path: '/monitors', icon: 'activity', scope: 'status:read' }],
 //     routes: [{ path: '/monitors', render: () => <MonitorsPage /> }, { path: '/monitors/:id', render: ({ params }) => <MonitorPage id={params.id} /> }],
-//     redirects: [{ from: '/checks/:id', to: '/monitors/:id' }],
 //     palette: [monitorsProvider],
 //   }
 //
@@ -39,8 +38,6 @@ type RouteDef = {
   public?: boolean // true: shown without signing in (implies shell: false)
 }
 
-type Redirect = { from: string; to: string } // to may use the params of from: /members/:name -> /people/:name
-
 export type NavItem = {
   key: string
   label: string // English, marked with msg(); shown with t()
@@ -57,7 +54,6 @@ export type Area = {
   nav?: NavItem[] // views.ts says in which view and group each shows
   unlisted?: NavItem[] // pages opened from another, without a place in the menu: the search finds them
   routes: RouteDef[]
-  redirects?: Redirect[]
   palette?: PaletteProvider[]
 }
 
@@ -105,14 +101,6 @@ function matchPath(pattern: string, path: string): Params | null {
   return params
 }
 
-// fillPath puts params into a pattern: fillPath('/people/:name', {name: 'a b'}) is /people/a%20b.
-function fillPath(pattern: string, params: Params): string {
-  return pattern.replace(/:([A-Za-z0-9_]+)|\*/g, (whole, name?: string) => {
-    if (whole === '*') return params['*'] ?? ''
-    return encodeURIComponent(params[name!] ?? '')
-  })
-}
-
 // workspacePath is the path under /workspace for a full pathname, or null outside it.
 export function workspacePath(pathname: string): string | null {
   if (pathname === base.slice(0, -1)) return '/'
@@ -147,29 +135,16 @@ export function resolve(areas: Area[], url: URL): Match | null {
   return null
 }
 
-// redirectFor is where an older address now lives, if it moved.
-export function redirectFor(areas: Area[], url: URL): string | null {
-  const inside = workspacePath(url.pathname)
-  if (inside === null) return null
-  for (const area of areas) {
-    for (const r of area.redirects ?? []) {
-      const params = matchPath(r.from, inside)
-      if (params) return href(fillPath(r.to, params)) + url.search + url.hash
-    }
-  }
-  return null
-}
-
-// setQuery changes the current address's query (filters, sort, page) without a new history entry
-// unless push says so; a value of '' or null removes the key.
-export function setQuery(changes: Record<string, string | null>, push = false) {
+// setQuery changes the current address's query (filters, sort, page) without a new history entry; a value of ''
+// or null removes the key.
+export function setQuery(changes: Record<string, string | null>) {
   const url = new URL(location.href)
   for (const [k, v] of Object.entries(changes)) {
     if (v === null || v === '') url.searchParams.delete(k)
     else url.searchParams.set(k, v)
   }
   const next = url.pathname + url.search + url.hash
-  if (next !== location.pathname + location.search + location.hash) navigate(next, !push)
+  if (next !== location.pathname + location.search + location.hash) navigate(next, true)
 }
 
 // Own is whether what is drawn belongs to an object's page, whose address is its own: that page's path under

@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorText, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
-import { href, navigate, useQueryParam } from '../../lib/router'
+import { useQueryParam } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { viaText } from '../../lib/words'
 import {
@@ -228,8 +228,6 @@ export function ChangesPage() {
   const { t } = useI18n()
   const version = useQueryParam('version')
   const view = useQueryParam('view') || (version ? 'configuration' : 'deploys')
-  // an older address of the versions
-  useEffect(() => { if (location.hash === '#versions') navigate(href('/changes?view=configuration'), true) }, [])
   return (
     <div className="page-stack">
       <PageHeader title={t('Changes')} />

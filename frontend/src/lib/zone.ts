@@ -20,6 +20,12 @@ export function inFull(at: Date, locale: string, zone?: string): string {
   return say() + (beacons && beacons !== offset(at) ? '\n' + say(zone) + ' (' + zone + ')' : '')
 }
 
+// localInput is a moment as a datetime-local field takes it, in the browser's zone; '' for none.
+export function localInput(at?: string | number | Date): string {
+  const d = new Date(at ?? NaN)
+  return Number.isNaN(d.getTime()) ? '' : new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
 // sayTimes gives every <time> the pointer comes to its moment in full: in the place of the plain date (dateTime's)
 // in its title, or after what else that says.
 export function sayTimes(root: Document, dateTime: (at: Date) => string, locale: string, zone?: string): () => void {
