@@ -47,6 +47,6 @@ sourceHash: sha256-482e4776
 
 ## 接下来 {#next}
 
-- [邀请同事](people.md)
+- [邀请成员](people.md)
 - [在密码库中保存密码](vault.md)
 - [授权 Agent 接替你的工作](agents.md)

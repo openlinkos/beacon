@@ -43,4 +43,4 @@ Edge、Brave 等浏览器同样选 **Chromium 浏览器（CSV）**。Bitwarden �
 ## 接下来 {#next}
 
 - [在浏览器中自动填写密码](extension.md)
-- [和同事共享密码](sharing.md)
+- [和成员共享密码](sharing.md)
