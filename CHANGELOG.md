@@ -5,6 +5,7 @@
 #### New
 
 - `beacon audit verify` checks the sign-in log too.
+- Status pages and shared links load faster: their stylesheet is 75 KB instead of 209 KB.
 
 #### Fixed
 

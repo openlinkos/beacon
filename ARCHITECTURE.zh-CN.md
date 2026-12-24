@@ -155,7 +155,7 @@ Beacon 连不到的机器，用 `ssh -R` 和为它登记的密钥主动连出，
 | `internal/webauthn`、`internal/totp` | 通行密钥和安全密钥；基于时间的一次性密码 |
 | `internal/status` | 公开状态页：组件、当前状态和按拨测节点一致判断算出的 90 天历史、来自告警组的事件、计划维护 |
 | `internal/overview` | 最近 1、7 或 30 天的概览，每部分只给有权查看的人 |
-| `internal/web`、`internal/web/link` | `/workspace` 上的 React 控制台（由 `scripts/build-workspace.sh` 构建到 `static/workspace`，只调用 REST API）、浏览器终端、OAuth 授权页面、基于 `@openlinkos/ui` 的公开状态页（内置在 `static/ol` 下，用 `scripts/update-ui.sh` 更新；asciinema-player 在 `static/` 下），以及签名链接打开的页面 |
+| `internal/web`、`internal/web/link` | `/workspace` 上的 React 控制台（由 `scripts/build-workspace.sh` 构建到 `static/workspace`，只调用 REST API）、浏览器终端、OAuth 授权页面、基于 `@openlinkos/ui` 的公开状态页（内置在 `static/ol` 下，只保留这些页面用到的样式，用 `scripts/update-ui.sh` 更新；asciinema-player 在 `static/` 下），以及签名链接打开的页面 |
 | `internal/wsconn` | WebSocket 连接，服务端和客户端 |
 | `internal/sshgate` | 堡垒机：人和 Agent 凭自己的密钥登录、浏览器终端会话、访问结束时关闭已打开的连接、给机器的证书、转接会话和转发的端口、录像（asciicast v3）和文字记录、工具（执行、搜索、读、写、改）、NAT 后面机器的连接程序、Telnet 设备、数据库、作业、暂停、同步到告警群 |
 | `internal/termscreen` | 一个小型终端模拟器，保留终端屏幕上显示的文字，`internal/sshgate` 从中读取输入的命令 |
