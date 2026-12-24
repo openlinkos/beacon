@@ -9,8 +9,11 @@ updates:
     groups:
       golang-x:
         patterns: ["golang.org/x/*"]
+  # "/" is the workflows alone; an action of our own is named by its directory
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/checkout-image
     schedule:
       interval: weekly
     groups:

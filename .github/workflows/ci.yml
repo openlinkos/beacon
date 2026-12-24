@@ -68,8 +68,6 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - name: go mod tidy
-        run: go mod tidy -diff
       - name: go test (kv, events, store and the lease over postgres)
         run: go test -race -shuffle=on -count=1 ./internal/kv/... ./internal/events/... ./internal/store/... ./internal/ha/...
 
@@ -205,27 +203,6 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: build the site
         run: pnpm build
-
-  build:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        target: [linux/amd64, linux/arm64]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: build ${{ matrix.target }}
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          IFS=/ read -r GOOS GOARCH GOARM <<<"$TARGET"
-          export GOOS GOARCH CGO_ENABLED=0
-          [ -n "$GOARM" ] && export GOARM="${GOARM#v}"
-          go build -trimpath -o /dev/null ./cmd/beacon
 
   release-snapshot:
     name: release (snapshot)

@@ -26,7 +26,7 @@ linters:
         - G115 # integer conversions: every conversion here is bounded, and annotating each one would only hurt readability
   exclusions:
     rules:
-      - path: (_test\.go|internal/testutil/|tools/)
+      - path: (_test\.go|internal/testutil/)
         linters: [gosec, noctx, bodyclose, usestdlibvars, errcheck]
       # The probe requests the targets it is configured with, which is its job rather than a forged
       # request; gosec's G704 also fires on these calls only some of the time, so per-line directives

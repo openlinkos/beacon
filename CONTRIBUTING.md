@@ -81,13 +81,13 @@ Nobody reads a long page. [Machines](docs/guide/machines.md) is the model.
 
 [Conventional Commits](https://www.conventionalcommits.org) in English: `<type>(<scope>): <summary>`, with the types `feat`, `fix`, `docs`, `refactor`, `test`, `perf`, `build`, `ci` and `chore`. The body says why, when the summary does not. No attribution trailers (`Co-Authored-By` and the like). Run the tests and both lints before every commit.
 
-A pull request does one thing; [the template](.github/pull_request_template.md) has the checklist. CI runs the tests on Linux and Windows, the linter, `govulncheck`, `actionlint` and `zizmor` on the workflows, the builds for `linux/amd64` and `linux/arm64`, a release snapshot, the documentation site's build, and the deployment checks; all of it must pass.
+A pull request does one thing; [the template](.github/pull_request_template.md) has the checklist. CI runs the tests on Linux and Windows, the linter, `govulncheck`, `actionlint` and `zizmor` on the workflows, a release snapshot (the binaries, the image and the browser extension), the documentation site's build, and the deployment checks; all of it must pass.
 
 No sign-off (Developer Certificate of Origin) and no contributor licence agreement is asked for: by contributing, you agree that your contribution is licensed under the [Apache License 2.0](LICENSE), as its section 5 says.
 
 ## Releases
 
-A release starts as a release candidate: tag `vX.Y.Z-rc.N`. The `release` workflow builds the binaries and archives for `linux/amd64` and `linux/arm64` (reproducibly), signs `SHA256SUMS` and the image `ghcr.io/openlinkos/beacon` with cosign (keyless), attaches SBOMs and build provenance, publishes the GitHub release, then pulls the image anonymously, verifies its signature and runs it once. A pre-release gets only its own image tag. Run the candidate somewhere real; the makers run it in production. When it holds, tag `vX.Y.Z` on the same commit: the release also moves the `vX.Y` and `latest` tags.
+A release starts as a release candidate: tag `vX.Y.Z-rc.N`. The `release` workflow builds the binaries and archives for Linux and macOS, on amd64 and arm64 (reproducibly), signs `SHA256SUMS` and the image `ghcr.io/openlinkos/beacon` with cosign (keyless), attaches SBOMs and build provenance, publishes the GitHub release, then pulls the image anonymously, verifies its signature and runs it once. A pre-release gets only its own image tag. Run the candidate somewhere real; the makers run it in production. When it holds, tag `vX.Y.Z` on the same commit: the release also moves the `vX.Y` and `latest` tags.
 
 Before tagging, move the entries of both changelogs from Unreleased to the version, and raise the pinned version in `deploy/compose.yaml` and `deploy/probe/install.sh`.
 

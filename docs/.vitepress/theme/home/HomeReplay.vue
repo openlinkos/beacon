@@ -6,8 +6,9 @@
 // goes from the locations to the monitor; the other two fail after it), the notification goes to its channel, the
 // self-healing rule starts the agent, and its session opens. These are Beacon's own things, drawn from the record in
 // the console's words; a wait between two of them is shown as it passes, shortened as the film's pauses are.
-// The session: the recording, played by asciinema-player (the site's own copy), loaded when the section comes near,
-// at twice its speed unless another is chosen; the clock and the stages' seconds are the event's own at any speed.
+// The session: the recording, played by asciinema-player (docs/public/landing links to the files Beacon serves, in
+// internal/web/static), loaded when the section comes near, at twice its speed unless another is chosen; the clock
+// and the stages' seconds are the event's own at any speed.
 // What the agent changed in a file is shown over the terminal as it happens.
 // After: the locations see the service again one after another, the monitor is up, the alert is resolved, and how
 // long the loop took stands over it all at the end.

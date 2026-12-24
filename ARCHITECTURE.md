@@ -131,7 +131,7 @@ A machine Beacon cannot reach connects out with plain `ssh -R` and a key registe
 - **Startup flags**: the data directory, the three listeners and the storage driver (`beacon serve -h`).
 - **System settings**: the public address, VictoriaMetrics, the chat and phones, healing rules, routing and escalation, the SSH channel and the rest. They live in the database, their secrets encrypted under `master.key` and never shown again. They are changed in the console, each on the page it belongs to, or with `GET` and `PATCH /api/v1/settings/{section}` (and `PUT /api/v1/settings`), checked, and applied at once ([System settings](docs/reference/config.md)).
 - **The monitors and the catalogue** (probe locations, expiring resources, status pages) live in the database. They are changed in the console, through the API, MCP and the command line, checked, and applied at once. Each change is a version, with who made it and the values before and after, and can be reverted. The latest 10,000 changes are kept.
-- **Files** are for import and export. `beacon config import DIR` imports a directory as one change (the reference deployment's `install.sh` does so once, at installation), and `config export DIR` writes the monitors and the catalogue back as files.
+- **Files** are for import and export. `beacon config import DIR` imports a directory as one change, and `config export DIR` writes the monitors and the catalogue back as files.
 
 ## Packages
 
@@ -148,6 +148,7 @@ A machine Beacon cannot reach connects out with plain `ssh -R` and a key registe
 | `internal/bridge` | Alert groups to people (cards, acknowledgements, silences, escalation, the Feishu budget, readiness, the healthchecks.io ping), the healing rules (jobs, webhooks, GitHub workflows), and what agents read and write (evidence, timeline, notes, change events, untrusted text cleaned) |
 | `internal/feishu`, `internal/notify`, `internal/telegram`, `internal/slack` | The Feishu app (cards, the long connection, buzz); Pushover, Bark and the group's custom bot; what acting on alerts in Telegram and Slack needs of their APIs |
 | `internal/monitor`, `internal/monitors` | Monitors: their types, compiled to probe targets, and Beacon's judgement of the results; what REST and MCP do with them |
+| `internal/watch` | What Beacon judges besides the monitors: a probe location that has stopped reporting (`ProbeLocationDown`) and a resource about to expire (`ResourceExpiring`). The names and labels are those of the rules in `deploy/rules`, so where vmalert raises them too, each is one alert |
 | `internal/channels`, `internal/mail` | Notification channels with their tests and lasting queue; Beacon's own email, sent through an owner's mail server |
 | `internal/api`, `internal/mcpserver` | REST (`openapi.yaml`) and MCP, both calling the same methods, for whoever a credential resolves to: a person, a person's agent, or a token of its own |
 | `internal/oauth` | Beacon as the authorization server for its own `/mcp`: the metadata, client registration and client ID metadata documents, the token and revocation endpoints; the consent page is the console's |

@@ -131,7 +131,7 @@ Beacon 连不到的机器，用 `ssh -R` 和为它登记的密钥主动连出，
 - **启动参数**：数据目录、三个监听地址和存储驱动（`beacon serve -h`）。
 - **系统设置**：公开地址、VictoriaMetrics、告警群、手机通知、自愈规则、路由、升级和 SSH 服务等。存在数据库里，密钥用 `master.key` 加密，保存后不再显示。在控制台里修改，各在所属的页面，或用 `GET` 和 `PATCH /api/v1/settings/{section}`（以及 `PUT /api/v1/settings`）修改；校验后立即生效（[系统设置](docs/zh/reference/config.md)）。
 - **监控项和目录**（拨测节点、到期资源、状态页）：存在数据库里，通过控制台、API、MCP 和命令行修改，校验后立即生效。每次修改都是一个版本，记下修改人和前后的值，可以撤销。保留最近 10,000 次。
-- **文件**：只用来导入和导出。`beacon config import DIR` 把一个目录作为一次修改导入，参考部署的 `install.sh` 在安装时执行一次；`config export DIR` 把监控项和目录写成文件。
+- **文件**：只用来导入和导出。`beacon config import DIR` 把一个目录作为一次修改导入，`config export DIR` 把监控项和目录写成文件。
 
 ## 代码包
 
@@ -148,6 +148,7 @@ Beacon 连不到的机器，用 `ssh -R` 和为它登记的密钥主动连出，
 | `internal/bridge` | 告警通知：通知人（卡片、认领、静默、升级、飞书额度、就绪状态、healthchecks.io 的 ping），自愈规则（作业、Webhook、GitHub 工作流），Agent 的读写（检测结果、时间线、备注、变更事件、清理不可信文本） |
 | `internal/feishu`、`internal/notify`、`internal/telegram`、`internal/slack` | 飞书应用（卡片、长连接、飞书加急）；Pushover、Bark 和群自定义机器人；在 Telegram 和 Slack 里处理告警所用的接口 |
 | `internal/monitor`、`internal/monitors` | 监控项：各种类型、转换成检测目标、判断检测结果；REST 和 MCP 对监控项的操作 |
+| `internal/watch` | 监控项之外由 Beacon 自己判断的告警：拨测节点停止上报（`ProbeLocationDown`）和资源即将到期（`ResourceExpiring`）。名称和标签与 `deploy/rules` 里的规则相同，vmalert 同时触发时只算一条告警 |
 | `internal/channels`、`internal/mail` | 通知渠道及其测试和持久队列；Beacon 自己的邮件，通过所有者设置的邮件服务器发送 |
 | `internal/api`、`internal/mcpserver` | REST（`openapi.yaml`）和 MCP，调用同样的告警通知方法和堡垒机方法，以凭据对应的身份执行：一个人、一个人的 Agent，或一个独立的令牌 |
 | `internal/oauth` | Beacon 为自己的 `/mcp` 提供的授权服务器：元数据、客户端注册和客户端 ID 元数据文档、令牌端点和吊销端点；授权页面属于控制台 |
