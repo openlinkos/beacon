@@ -40,7 +40,7 @@ const en = {
   play: 'Play',
   // What was mended is the recording's own: change it with the recording.
   film: ({ loop: l }: Recording) =>
-    `${l.judged} seconds after the first probe location failed, Beacon judged the shop down, and ${l.called} seconds later the self-healing rule started Claude Code. ` +
+    `${l.judged} seconds after the first probe location failed, Beacon judged the shop down. ${l.called} seconds later it sent one notification for the alerts it had gathered, and the self-healing rule started Claude Code. ` +
     `It logged in to web-1, corrected the certificate paths in the nginx configuration and started nginx, and ${l.confirmed} seconds later the probes confirmed the shop was up. ` +
     `From the verdict to that confirmation took ${l.whole} seconds.`,
   licence: 'Apache License 2.0',
@@ -82,7 +82,7 @@ const zh: typeof en = {
   terminal: 'web-1 会话回放',
   play: '播放',
   film: ({ loop: l }) =>
-    `第一个拨测节点检测失败 ${l.judged} 秒后，Beacon 判定故障，再过 ${l.called} 秒，自愈规则启动 Claude Code。` +
+    `第一个拨测节点检测失败 ${l.judged} 秒后，Beacon 判定故障，${l.called} 秒后合并告警发出通知，自愈规则同时启动 Claude Code。` +
     `它登录 web-1，修正 nginx 配置中的证书路径并启动 nginx，${l.confirmed} 秒后拨测确认恢复。` +
     `从判定故障到拨测确认恢复，用时 ${l.whole} 秒。`,
   licence: 'Apache 许可证 2.0',
