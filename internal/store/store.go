@@ -191,12 +191,11 @@ func PausesPeople(kind string) bool { return kind == "person" || kind == "" }
 
 // Notification records a provider submission outcome, independently of human acknowledgement.
 type Notification struct {
-	At                   time.Time `json:"at"`
-	Channel              string    `json:"channel"`
-	Event                string    `json:"event,omitempty"`    // resolved for a recovery update, cancel for an emergency cancellation
-	Result               string    `json:"result"`             // ok or failed
-	RouteID              string    `json:"route_id,omitempty"` // keyed identity of the configuration used for this attempt
-	DeviceAcknowledgedAt time.Time `json:"device_acknowledged_at,omitzero"`
+	At      time.Time `json:"at"`
+	Channel string    `json:"channel"`
+	Event   string    `json:"event,omitempty"`    // resolved for a recovery update, cancel for an emergency cancellation
+	Result  string    `json:"result"`             // ok or failed
+	RouteID string    `json:"route_id,omitempty"` // keyed identity of the configuration used for this attempt
 }
 
 // Rise is a firing group's severity rising.

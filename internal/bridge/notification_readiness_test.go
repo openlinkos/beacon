@@ -90,7 +90,9 @@ func TestRecordedChatAcceptanceReplacesLegacyTimelineEvent(t *testing.T) {
 	}
 }
 
-func TestCriticalDeviceAcknowledgementBelongsToExactPushoverSubmission(t *testing.T) {
+// TestCriticalPageAgainAfterAcknowledgement: a page answered on the phone is submitted again once the
+// acknowledgement ends, in the same episode, and anew in the next one.
+func TestCriticalPageAgainAfterAcknowledgement(t *testing.T) {
 	e := newEnv(t)
 	ctx := t.Context()
 	deps := e.b.d
@@ -109,30 +111,27 @@ func TestCriticalDeviceAcknowledgementBelongsToExactPushoverSubmission(t *testin
 		return g.Episode, latestNotification(&g, "pushover")
 	}
 	episode, initial := latest()
-	if episode == "" || initial.RouteID == "" || initial.RouteID != b.deliveryRoutes["pushover"] || initial.Result != "ok" ||
-		!initial.DeviceAcknowledgedAt.IsZero() {
-		t.Fatalf("provider acceptance was missing or incorrectly verified the device: %+v", initial)
+	if episode == "" || initial.RouteID == "" || initial.RouteID != b.deliveryRoutes["pushover"] || initial.Result != "ok" {
+		t.Fatalf("provider acceptance was missing: %+v", initial)
 	}
 	e.push.acked = true
 	e.now = e.now.Add(receiptEvery)
 	b.Tick(ctx)
-	at := e.now
-	if ep, got := latest(); ep != episode || !got.DeviceAcknowledgedAt.Equal(at) {
-		t.Fatalf("provider response did not bind to its accepted submission: %+v", got)
+	if g, _ := e.st.Group(id); g.Ack == nil || g.Ack.Via != "pushover" || !g.Ack.At.Equal(e.now) {
+		t.Fatalf("the phone's answer is not the acknowledgement: %+v", g.Ack)
 	}
 	if _, err := b.Ack(ctx, id, Actor{Name: "Night shift", Key: "user:night-shift", Via: "console"}, "Taking over"); err != nil {
 		t.Fatal(err)
 	}
-	if ep, got := latest(); ep != episode || !got.DeviceAcknowledgedAt.Equal(at) {
-		t.Fatalf("device acknowledgement did not survive takeover: %+v", got)
+	if ep, got := latest(); ep != episode || !got.At.Equal(initial.At) {
+		t.Fatalf("a page was submitted while someone had the alert: %+v", got)
 	}
 	e.now = e.now.Add(cfg.AckTTL.D() + time.Second)
 	b.Tick(ctx)
 	e.now = e.now.Add(time.Second)
 	b.Tick(ctx)
-	if ep, got := latest(); ep != episode || !got.At.After(initial.At) ||
-		got.Result != "ok" || !got.DeviceAcknowledgedAt.IsZero() {
-		t.Fatalf("a later page in the same episode inherited the first response: %+v", got)
+	if ep, got := latest(); ep != episode || !got.At.After(initial.At) || got.Result != "ok" {
+		t.Fatalf("no later page in the same episode: %+v", got)
 	}
 	e.now = e.now.Add(time.Minute)
 	w.Status = "resolved"
@@ -145,7 +144,7 @@ func TestCriticalDeviceAcknowledgementBelongsToExactPushoverSubmission(t *testin
 		t.Fatal(err)
 	}
 	if ep, got := latest(); ep == "" || ep == episode ||
-		got.RouteID != b.deliveryRoutes["pushover"] || got.Result != "ok" || !got.DeviceAcknowledgedAt.IsZero() {
-		t.Fatalf("a new episode inherited an earlier device acknowledgement: %+v", got)
+		got.RouteID != b.deliveryRoutes["pushover"] || got.Result != "ok" {
+		t.Fatalf("no page in the new episode: %+v", got)
 	}
 }
