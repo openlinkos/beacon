@@ -1,42 +1,65 @@
 <script setup lang="ts">
 // The first screen: one outage at night, seen from the towers and written down on the sheet.
 //
-// The whole movement is CSS, on one clock that starts when the page does: every part has the second it comes at
-// (--at) and, where it goes again, how long it stays (--for). At rest, which is also what a reader without
-// JavaScript or with reduced motion sees, everything is as it is at the end. JavaScript only starts it again.
+// The whole movement is CSS, on one clock (story.ts): every part has the second it comes at (--at) and, where it goes
+// again, the second it goes at (--until). At rest, which is also what a reader without JavaScript or with reduced
+// motion sees, everything is as it is at the end. JavaScript holds the clock until the sheet is on screen (on a phone
+// it is under the words), and starts it again when asked.
 import { onBeforeUnmount, onMounted, ref } from 'vue';
 import HomeChain from './HomeChain.vue';
 import HomeSheet from './HomeSheet.vue';
+import { story } from './story';
 
-const seconds = 11;
+const night = ref<HTMLElement>();
 const run = ref(0);
+const held = ref(false); // the clock waits for the sheet to be seen
 const over = ref(false); // the run on screen has ended
 let timer: ReturnType<typeof setTimeout> | undefined;
+let watching: IntersectionObserver | undefined;
 
 const wait = (): void => {
   clearTimeout(timer);
   over.value = false;
   timer = setTimeout(() => {
     over.value = true;
-  }, seconds * 1000);
+  }, story.at.end * 1000);
 };
 const again = (): void => {
+  watching?.disconnect();
+  held.value = false;
   run.value += 1;
   wait();
 };
 const enter = (event: PointerEvent): void => {
   if (over.value && event.pointerType === 'mouse' && !matchMedia('(prefers-reduced-motion: reduce)').matches) again();
 };
-onMounted(wait);
-onBeforeUnmount(() => clearTimeout(timer));
+onMounted(() => {
+  const sheet = night.value?.querySelector('.sheet');
+  if (!sheet || !('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return wait();
+  held.value = true;
+  watching = new IntersectionObserver(
+    (seen) => {
+      if (!seen.some((s) => s.isIntersecting)) return;
+      watching?.disconnect();
+      held.value = false;
+      wait();
+    },
+    { rootMargin: '0px 0px -25% 0px' },
+  );
+  watching.observe(sheet);
+});
+onBeforeUnmount(() => {
+  clearTimeout(timer);
+  watching?.disconnect();
+});
 </script>
 
 <template>
-  <section class="night on-night">
+  <section ref="night" class="night on-night" :class="{ held }">
     <div class="in">
       <div class="words"><slot /></div>
       <HomeChain :key="`c${run}`" class="chain" @pointerenter="enter" />
-      <HomeSheet :key="`s${run}`" class="sheet" @again="again" />
+      <HomeSheet :key="`s${run}`" class="sheet" :turned="run > 0" @again="again" />
     </div>
   </section>
 </template>
@@ -48,6 +71,11 @@ onBeforeUnmount(() => clearTimeout(timer));
   position: relative;
   z-index: 0;
   overflow: clip;
+}
+
+/* the clock stands still until the sheet is seen */
+.held :deep(*) {
+  animation-play-state: paused !important;
 }
 
 /* the horizon, from edge to edge */

@@ -1,12 +1,18 @@
 <script setup lang="ts">
 // A section after the first screen: its words, what stands beside them (#side) and what lies under both (#wide).
 // ground says whether it is night or morning there; join lets it follow the section above without a gap; last leaves
-// the end of it to what is on its edge (#edge).
+// the end of it to what is on its edge (#edge). Its words, what is beside them and each thing under them come in as
+// they are seen (entrance.ts).
+import { ref } from 'vue';
+import { useEntrance } from './entrance';
+
 defineProps<{ ground: 'night' | 'morning'; join?: boolean; last?: boolean }>();
+const part = ref<HTMLElement>();
+useEntrance(() => part.value?.querySelectorAll(':scope > .in > .words, :scope > .in > .side, :scope > .in > .wide > *, :scope > .home-name') ?? []);
 </script>
 
 <template>
-  <section class="part" :class="{ 'on-night': ground === 'night', join, last }">
+  <section ref="part" class="part" :class="{ 'on-night': ground === 'night', join, last }">
     <div class="in" :class="{ beside: $slots.side }">
       <div class="words"><slot /></div>
       <div v-if="$slots.side" class="side"><slot name="side" /></div>

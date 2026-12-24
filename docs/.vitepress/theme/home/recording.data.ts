@@ -45,9 +45,12 @@ export type Recording = {
   took: number;
   lasts: number;
   idle: number;
-  /** The loop, in seconds: from the first failed check to the verdict, from the verdict to the agent's start, from the
-   * last thing the agent changed to the probes' agreement that the service is up, and from the verdict to that. */
-  loop: { judged: number; called: number; confirmed: number; whole: number };
+  /** The loop, in seconds: from the first failed check to the verdict, from the verdict to the agent's start, from
+   * there to the last thing the agent changed, from that to the probes' agreement that the service is up, and from the
+   * verdict to that agreement. */
+  loop: { judged: number; called: number; worked: number; confirmed: number; whole: number };
+  /** Where the film is, in its own seconds, when the agent makes its last change and when the probes agree. */
+  marks: { mended: number; confirmed: number };
   /** The event, with the machine's own times of day (HH:MM:SS) and its date. */
   day: string;
   facts: Facts;
@@ -95,9 +98,11 @@ export default defineLoader({
     const loop = {
       judged: Math.round(at(down) - at(facts.monitor[0])),
       called: Math.round(at(facts.called) - at(down)),
+      worked: Math.round(at(mended) - at(facts.called)),
       confirmed: Math.round(at(up) - at(mended)),
       whole: Math.round(at(up) - at(down)),
     };
+    const marks = { mended: Number(toFilm(at(mended) - start).toFixed(3)), confirmed: Number(toFilm(at(up) - start).toFixed(3)) };
 
     const day = new Intl.DateTimeFormat('sv-SE', { timeZone: facts.zone, dateStyle: 'short' }).format(new Date(facts.session.at));
     const time = new Intl.DateTimeFormat('en-GB', { timeZone: facts.zone, timeStyle: 'medium' });
@@ -116,6 +121,7 @@ export default defineLoader({
       lasts: Math.round(film),
       idle,
       loop,
+      marks,
       day,
       facts,
     };
