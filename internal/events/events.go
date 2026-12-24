@@ -127,7 +127,6 @@ type PruneMark struct {
 // 1000 (5000 when Ascending) and defaults to 100; Offset pages through. Records come back newest first.
 type Filter struct {
 	Actor, OnBehalf, Action, Object string
-	ExactRelatedObject              string // when Object is set, include this exact object regardless of From and To
 	From, To                        time.Time
 	Limit, Offset                   int
 	Reason                          string   // exactly
@@ -313,10 +312,6 @@ type Options struct {
 	// CheckpointInterval is how often a checkpoint is written as records arrive; 24h by default.
 	// A checkpoint is written no sooner than this since the last one.
 	CheckpointInterval time.Duration
-	// Retention is how long Prune keeps records. Verify treats signed prune marks as the
-	// authority for gaps; it does not re-check them against the current retention, so raising
-	// retention does not rewrite history.
-	Retention time.Duration
 	// Now is the clock; tests move it.
 	Now func() time.Time
 }
@@ -350,7 +345,6 @@ type Log struct {
 	signer      string
 	listed      bool
 	interval    atomic.Int64 // a time.Duration: the settings change it while records arrive
-	retention   time.Duration
 	now         func() time.Time
 	guard       func(context.Context, *sql.Tx) error
 }
@@ -379,7 +373,7 @@ func Open(read, write *sql.DB, name string, o Options) (*Log, error) {
 	if o.SignerID == "" {
 		o.SignerID = "generated"
 	}
-	l := &Log{read: read, write: write, table: name, dialect: o.Dialect, listed: o.Listed, retention: o.Retention, now: o.Now}
+	l := &Log{read: read, write: write, table: name, dialect: o.Dialect, listed: o.Listed, now: o.Now}
 	l.SetCheckpointInterval(o.CheckpointInterval)
 	if err := l.create(); err != nil {
 		return nil, err
@@ -888,21 +882,14 @@ func (f Filter) where(d Dialect) (cond string, args []any) {
 	if f.Action != "" {
 		where, args = append(where, "action = ?"), append(args, f.Action)
 	}
-	var selection []string
 	if f.Object != "" {
-		selection, args = append(selection, "object = ?"), append(args, f.Object)
+		where, args = append(where, "object = ?"), append(args, f.Object)
 	}
 	if !f.From.IsZero() {
-		selection, args = append(selection, "time >= ?"), append(args, f.From.UnixNano())
+		where, args = append(where, "time >= ?"), append(args, f.From.UnixNano())
 	}
 	if !f.To.IsZero() {
-		selection, args = append(selection, "time <= ?"), append(args, f.To.UnixNano())
-	}
-	if f.Object != "" && f.ExactRelatedObject != "" {
-		where = append(where, "(("+strings.Join(selection, " AND ")+") OR object = ?)")
-		args = append(args, f.ExactRelatedObject)
-	} else {
-		where = append(where, selection...)
+		where, args = append(where, "time <= ?"), append(args, f.To.UnixNano())
 	}
 	for i, w := range where {
 		if i > 0 {

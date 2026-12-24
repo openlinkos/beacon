@@ -419,7 +419,9 @@ func TestVerifyStaysWholeAfterRaisingRetention(t *testing.T) {
 	if _, err := f.log.Verify(); err != nil {
 		t.Fatalf("verify after prune: %v", err)
 	}
-	f.log.retention = 365 * 24 * time.Hour
+	if n, err := f.log.Prune(365 * 24 * time.Hour); err != nil || n != 0 {
+		t.Fatalf("a longer retention pruned %d: %v", n, err)
+	}
 	if res, err := f.log.Verify(); err != nil {
 		t.Fatalf("verify after raising retention: %v %+v", err, res)
 	}

@@ -199,7 +199,7 @@ func TestOpenReadWith(t *testing.T) {
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
-	o := Options{Path: path, Retention: 24 * time.Hour}
+	o := Options{Path: path}
 	if currentDSN != "" {
 		o.Driver, o.DSN, o.Path = "postgres", currentDSN, ""
 	}
