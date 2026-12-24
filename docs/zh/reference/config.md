@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-6d5ac40b
+sourceHash: sha256-cdf9eb73
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -219,9 +219,6 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 | `agents.id` | 由名称生成 | 最多 63 个 `a-z0-9._-` | 自愈规则在 API 中的键 |
 | `agents.api` | `https://api.github.com` | URL | 用于 GitHub Enterprise |
 | `agents.saved_by` |  | `user:NAME` | 规则的作业以谁的权限执行，由 Beacon 填写 |
-| `secrets.notification_webhook_url` |  | URL | 还没有通知渠道时的旧设置，请改用[通知渠道](channels.md) |
-| `secrets.notification_webhook_secret` |  |  | 同上 |
-| `secrets.slack_webhook_url` |  |  | 同上 |
 
 ## 密钥 {#secrets}
 

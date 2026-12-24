@@ -148,8 +148,7 @@ func pruneScreenshots(cdb *configdb.Service, st *store.Store, log *slog.Logger) 
 	}
 }
 
-// newChannels opens the notification channels and has the bridge tell them of every firing and
-// recovery. The older webhook and Slack settings count as in force while they are set.
+// newChannels opens the notification channels and has the bridge tell them of every firing and recovery.
 func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.Service, mgr *config.Manager, log *slog.Logger) (*channels.Service, error) {
 	ch, err := channels.New(channels.Deps{Store: st, Bridge: br, Key: key, Monitors: cdb.Monitors, Log: log,
 		LocationName: func(id string) string {
@@ -163,10 +162,6 @@ func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.S
 			_, err := cdb.AddChannel(ctx, configdb.Actor{Name: who.Name, Via: who.Via}, id)
 			return err
 		},
-		Twins: func() map[string]bool {
-			c, _ := mgr.Current()
-			return channels.Twins(c)
-		},
 		Zone: func() *time.Location { c, _ := mgr.Current(); return c.Location },
 	})
 	if err != nil {
@@ -177,14 +172,6 @@ func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.S
 	cdb.CheckMonitors(ch.CheckMonitors)
 	mgr.Check(ch.CheckSettings)
 	return ch, nil
-}
-
-// runChannels makes channels of the older settings once, then delivers until the lead is lost.
-func runChannels(ctx context.Context, ch *channels.Service, mgr *config.Manager) {
-	c, _ := mgr.Current()
-	ch.MigrateSettings(ctx, channels.Older{WebhookURL: c.Secrets.NotificationWebhookURL, WebhookSecret: c.Secrets.NotificationWebhookSecret,
-		SlackURL: c.Secrets.SlackWebhookURL})
-	ch.Run(ctx)
 }
 
 // inMaintenance reports whether a person's maintenance window covers the monitor at a time. An agent's

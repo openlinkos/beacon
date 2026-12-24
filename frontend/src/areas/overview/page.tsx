@@ -27,8 +27,8 @@ const readinessWords = [
   msg('the Feishu long connection is down'),
   msg('a Feishu API call failed in the last 10 minutes'),
   msg('the Feishu API budget for this month is used up'),
-  msg('the notification webhook has a failed delivery waiting to retry'),
-  msg('Slack has a failed delivery waiting to retry'),
+  msg('a notification channel has a failed delivery waiting to retry'),
+  msg('the older webhook and Slack settings are not channels yet'),
   msg('the database takes no writes, its disk may be full'),
 ]
 

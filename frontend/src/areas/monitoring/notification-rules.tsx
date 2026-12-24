@@ -82,7 +82,7 @@ function ToldNow({ data, people }: { data: Section; people: Recipient[] }) {
                   <Link href={href('/notifications/' + encodeURIComponent(c.id))}>{c.name}</Link>
                   <small className="muted-text">
                     {(c.rule ? [people.map(p => p.name).join(t(', '))]
-                      : [t(providerWords[c.type] ?? c.type) !== c.name && t(providerWords[c.type] ?? c.type), c.monitors > 0 && t('{count} monitors', { count: c.monitors }), c.default && t('Default'), limitsText(t, c)]).filter(Boolean).join(' · ')}
+                      : [t(providerWords[c.type] ?? c.type) !== c.name && t(providerWords[c.type] ?? c.type), c.every_monitor ? t('All monitors') : c.monitors > 0 && t('{count} monitors', { count: c.monitors }), c.default && !c.every_monitor && t('Default'), limitsText(t, c)]).filter(Boolean).join(' · ')}
                   </small>
                 </li>
               ))}
@@ -105,15 +105,12 @@ export function NotificationRulesPage() {
     <button type="button" className="button primary" disabled={!data} aria-expanded={open === -1} onClick={() => toggle(-1)}><Icon name="plus" size="xs" /><span>{t('Add recipient')}</span></button>
   )
   const id = (v?: string) => (v ? <Mono>{v}</Mono> : <span className="muted-text">–</span>)
-  // a channel an older setting names is shown while it is the one in force
-  const older: [string, string][] = [['notification_webhook', t('Webhook')], ['slack', 'Slack']]
-  const now = (data?.settings.escalation as { critical?: { channel?: string } } | null | undefined)?.critical?.channel
   const groups: GroupDef[] = [{
     title: t('Escalation'),
     fields: [
       {
         path: 'escalation.critical.channel', label: t('Critical alerts go to'), kind: 'select',
-        options: [['app', t('Feishu app')], ['webhook', t('Feishu group bot')], ...older.filter(([v]) => v === now), ['none', t('Only the channels of the monitor')]],
+        options: [['app', t('Feishu app')], ['webhook', t('Feishu group bot')], ['none', t('Only the channels of the monitor')]],
       },
       { path: 'escalation.critical.buzz', label: t('Buzz recipients in Feishu after'), kind: 'duration', never: t('Do not send') },
       { path: 'escalation.critical.pushover', label: t('Send to Pushover after'), kind: 'duration', never: t('Do not send') },

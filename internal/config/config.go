@@ -54,16 +54,14 @@ type Config struct {
 	Security        Security        `json:"security"`
 	Email           Email           `json:"email"`
 
-	Feishu              Feishu              `json:"feishu"`
-	NotificationWebhook NotificationWebhook `json:"notification_webhook"`
-	Slack               Slack               `json:"slack"`
-	Pushover            Pushover            `json:"pushover"`
-	Bark                Bark                `json:"bark"`
-	Healthchecks        Healthchecks        `json:"healthchecks"`
-	Escalation          map[string]Policy   `json:"escalation"`
-	AckTTL              Duration            `json:"ack_ttl"`
-	Agents              []Agent             `json:"agents"`
-	Changes             Changes             `json:"changes"`
+	Feishu       Feishu            `json:"feishu"`
+	Pushover     Pushover          `json:"pushover"`
+	Bark         Bark              `json:"bark"`
+	Healthchecks Healthchecks      `json:"healthchecks"`
+	Escalation   map[string]Policy `json:"escalation"`
+	AckTTL       Duration          `json:"ack_ttl"`
+	Agents       []Agent           `json:"agents"`
+	Changes      Changes           `json:"changes"`
 
 	Secrets    Secrets             `json:"-"`
 	Location   *time.Location      `json:"-"`
@@ -302,7 +300,7 @@ type Healthchecks struct{}
 
 // Policy defines how alerts of one severity are delivered and escalated.
 type Policy struct {
-	Channel         string   `json:"channel"` // app, webhook, notification_webhook, slack or none
+	Channel         string   `json:"channel"` // app, webhook or none
 	Buzz            Duration `json:"buzz"`
 	Pushover        Duration `json:"pushover"`
 	Bark            Duration `json:"bark"`
@@ -317,28 +315,25 @@ type AgentSecret struct {
 
 // Secrets holds all system credentials decrypted in memory from the encrypted settings bucket.
 type Secrets struct {
-	RulesToken                string
-	FeishuAppID               string
-	FeishuAppSecret           string
-	FeishuVerificationToken   string
-	FeishuEncryptKey          string
-	FeishuWebhookURL          string
-	FeishuWebhookSecret       string
-	NotificationWebhookURL    string
-	NotificationWebhookSecret string
-	SlackWebhookURL           string
-	HIBPAPIKey                string // Have I Been Pwned's API key, for the vault's breach report
-	EmailPassword             string // the mail server's password, for Beacon's own email (email.go)
-	PushoverUserKey           string
-	PushoverToken             string
-	BarkURL                   string
-	HealthchecksBridgeURL     string
-	SSHHostKey                string
-	SSHCAKey                  string
-	S3AccessKeyID             string
-	S3SecretAccessKey         string
-	VictoriaMetricsPassword   string
-	AgentSecrets              map[string]AgentSecret
+	RulesToken              string
+	FeishuAppID             string
+	FeishuAppSecret         string
+	FeishuVerificationToken string
+	FeishuEncryptKey        string
+	FeishuWebhookURL        string
+	FeishuWebhookSecret     string
+	HIBPAPIKey              string // Have I Been Pwned's API key, for the vault's breach report
+	EmailPassword           string // the mail server's password, for Beacon's own email (email.go)
+	PushoverUserKey         string
+	PushoverToken           string
+	BarkURL                 string
+	HealthchecksBridgeURL   string
+	SSHHostKey              string
+	SSHCAKey                string
+	S3AccessKeyID           string
+	S3SecretAccessKey       string
+	VictoriaMetricsPassword string
+	AgentSecrets            map[string]AgentSecret
 }
 
 // Duration is a time.Duration marshalled as compact strings such as "10m" or "24h".
@@ -538,10 +533,6 @@ func (c *Config) defaults(sec Secrets) {
 			ch = "app"
 		case sec.FeishuWebhookURL != "":
 			ch = "webhook"
-		case sec.NotificationWebhookURL != "" && sec.NotificationWebhookSecret != "":
-			ch = NotificationWebhookChannel
-		case sec.SlackWebhookURL != "":
-			ch = SlackChannel
 		}
 		crit, info := Policy{Channel: ch}, Policy{Channel: ch}
 		if ch == "app" {
@@ -801,12 +792,6 @@ func (c *Config) validate() error {
 			bad("healthchecks_bridge_url must be an http(s) URL")
 		}
 	}
-	if err := c.validateNotificationWebhook(); err != nil {
-		errs = append(errs, err)
-	}
-	if err := c.validateSlack(); err != nil {
-		errs = append(errs, err)
-	}
 	for sev, p := range c.Escalation {
 		if !slices.Contains(Severities, sev) {
 			bad("escalation: %q is not a severity (%s)", sev, strings.Join(Severities, ", "))
@@ -820,17 +805,11 @@ func (c *Config) validate() error {
 			if sec.FeishuWebhookURL == "" {
 				bad("escalation.%s uses the group bot, but feishu_webhook_url is not configured", sev)
 			}
-		case NotificationWebhookChannel:
-			if sec.NotificationWebhookURL == "" || sec.NotificationWebhookSecret == "" {
-				bad("escalation.%s uses the notification webhook, but notification_webhook is not configured", sev)
-			}
-		case SlackChannel:
-			if sec.SlackWebhookURL == "" {
-				bad("escalation.%s uses Slack, but slack_webhook_url is not configured", sev)
-			}
 		case "none":
+		case olderWebhook, olderSlack:
+			bad("escalation.%s.channel: %s; such a channel takes alerts by itself, so none is right here", sev, OlderSetting(p.Channel))
 		default:
-			bad("escalation.%s.channel must be app, webhook, %s, %s or none, not %q", sev, NotificationWebhookChannel, SlackChannel, p.Channel)
+			bad("escalation.%s.channel must be app, webhook or none, not %q", sev, p.Channel)
 		}
 		if p.Buzz < 0 || p.Pushover < 0 || p.Bark < 0 {
 			bad("escalation.%s: durations cannot be negative", sev)

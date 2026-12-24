@@ -67,8 +67,11 @@ func CheckDrill(ctx context.Context, check DrillCheck) error {
 		if check.Hook == "" {
 			return errors.New("-chat requires -hook")
 		}
-		if !drillChatRoute(check.Chat) {
-			return errors.New("-chat must be app, webhook, notification_webhook or slack")
+		if chat := drillChatRoute(check.Chat); chat != check.Chat {
+			if chat != "" {
+				return fmt.Errorf("-chat %s: it is a notification channel now, so use -chat %s", check.Chat, chat)
+			}
+			return errors.New("-chat must be app, webhook or channels")
 		}
 	}
 
@@ -143,13 +146,16 @@ func CheckDrill(ctx context.Context, check DrillCheck) error {
 	return fmt.Errorf("the machine %q is not enrolled", check.Machine)
 }
 
-func drillChatRoute(route string) bool {
+// drillChatRoute is a critical chat route as it is called now, or "". A Beacon from before the webhook and
+// Slack settings became notification channels still answers with their names.
+func drillChatRoute(route string) string {
 	switch route {
-	case "app", "webhook", "notification_webhook", "slack", "channels":
-		return true
-	default:
-		return false
+	case "app", "webhook", "channels":
+		return route
+	case "notification_webhook", "slack":
+		return "channels"
 	}
+	return ""
 }
 
 func checkLiveDrillHook(ctx context.Context, client *http.Client, base *url.URL, check DrillCheck) error {
@@ -173,9 +179,9 @@ func checkLiveDrillHook(ctx context.Context, client *http.Client, base *url.URL,
 		return errors.New("limit the first hook to service drill or ^drill$ before running the drill")
 	case hook.CriticalChat == "none":
 		return errors.New("there is no configured critical chat route. Apply the test chat configuration first")
-	case !drillChatRoute(hook.CriticalChat):
+	case drillChatRoute(hook.CriticalChat) == "":
 		return errors.New("the centre returned an unsupported critical chat route")
-	case check.Chat != "" && hook.CriticalChat != check.Chat:
+	case check.Chat != "" && drillChatRoute(hook.CriticalChat) != check.Chat:
 		return fmt.Errorf("the configured critical chat route is %q; expected %q", hook.CriticalChat, check.Chat)
 	}
 	return nil

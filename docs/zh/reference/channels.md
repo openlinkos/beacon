@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d2de72c7
+sourceHash: sha256-c6598fa3
 ---
 
 # 通知渠道类型
@@ -107,7 +107,7 @@ sourceHash: sha256-d2de72c7
 
 | 渠道 | `type` | 要填什么 |
 | --- | --- | --- |
-| Webhook（签名 JSON） | `webhook` | URL 和签名密钥。格式见 [Webhook](webhooks.md#notifications) |
+| Webhook（签名 JSON） | `webhook` | URL、签名密钥和格式版本（`2` 或 `1`）。格式见 [Webhook](webhooks.md#notifications) |
 
 ## 通用设置 {#common}
 
@@ -115,6 +115,7 @@ sourceHash: sha256-d2de72c7
 | --- | --- | --- |
 | **适用级别** | `severities` | 接收哪些级别的告警：严重、警告、提示。都不选表示全部 |
 | **适用时段** | `hours` | 什么时间接收：星期、开始和结束时间，最多 20 条，时区在**系统设置 › 常规**里设置。不添加表示全天 |
+| **接收所有监控项的告警** | `every_monitor` | 接收所有监控项的告警，包括选了其他渠道的监控项，也包括不属于任何监控项的告警 |
 | **新监控项默认使用** | `default` | 新监控项自动使用这个渠道。监控项没有选渠道时，告警发到默认渠道，不属于任何监控项的告警也发到这里 |
 | **添加到所有监控项** | `apply_to_all` | 加到已有的监控项上 |
 | **消息模板** | `title_template`、`body_template` | [自定义内容](#message-templates) |
@@ -129,6 +130,8 @@ sourceHash: sha256-d2de72c7
 | 钉钉、企业微信、Telegram | Discord | Slack | 飞书 | 其他 |
 | --- | --- | --- | --- | --- |
 | 20 条 | 30 条 | 60 条 | 100 条 | 90 条 |
+
+由旧版设置里的 Webhook 或 Slack 地址转成的渠道，会对失败的消息重试七天，间隔最长十分钟，新告警优先发送。这类渠道不发送提醒，有消息等待重试时，`/readyz` 返回 `503`。
 
 ## Slack {#slack}
 

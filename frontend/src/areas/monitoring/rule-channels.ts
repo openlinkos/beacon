@@ -94,7 +94,6 @@ export function isLastRuleChannel(s: Section, type: string): boolean {
   const critical = policies(s).critical
   if (!critical || !ruleChannels[type].uses(critical)) return false
   const rest = ruleChannels[type].leave(critical, { bot: type !== 'feishu_bot' && (s.configured_secrets?.feishu_group_bot ?? false) })
-  if (rest.channel === 'notification_webhook' || rest.channel === 'slack') return false // an older setting, still in force
   return !Object.entries(ruleChannels).some(([id, r]) => id !== type && s.configured_secrets?.[r.set] && r.uses(rest))
 }
 

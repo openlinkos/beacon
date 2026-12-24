@@ -769,7 +769,7 @@ func TestProvidersReadTheAnswer(t *testing.T) {
 func TestIncidentToolsCloseWhatTheyOpened(t *testing.T) {
 	p, srv := newProvider(t)
 	pointAt(t, srv.URL)
-	s, _, now := newService(t, nil, map[string]bool{})
+	s, _, now := newService(t, nil)
 	ctx := context.Background()
 	who := Actor{Name: "alice", Via: "api"}
 	for _, in := range []Input{
@@ -965,7 +965,7 @@ func TestNoSecretInErrors(t *testing.T) {
 	p, srv := newProvider(t)
 	pointAt(t, srv.URL)
 	var logs bytes.Buffer
-	s, st, now := newService(t, nil, map[string]bool{})
+	s, st, now := newService(t, nil)
 	s.d.Log = slog.New(slog.NewTextHandler(&logs, nil))
 	ctx := context.Background()
 	who := Actor{Name: "alice", Via: "api"}

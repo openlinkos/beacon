@@ -103,7 +103,7 @@ Give numbers in international format, such as `+15551234567`.
 
 | Channel | `type` | What to fill in |
 | --- | --- | --- |
-| Webhook (signed JSON) | `webhook` | A URL and a signing secret. The format is in [Webhooks](webhooks.md#notifications) |
+| Webhook (signed JSON) | `webhook` | A URL, a signing secret and the payload version, `2` or `1`. The format is in [Webhooks](webhooks.md#notifications) |
 
 ## Common settings {#common}
 
@@ -111,6 +111,7 @@ Give numbers in international format, such as `+15551234567`.
 | --- | --- | --- |
 | **Severities** | `severities` | The alerts it takes: critical, warning, info. None chosen is all |
 | **Hours** | `hours` | When it takes them: weekdays with a start and an end, at most 20 entries, in the time zone of **System settings › General**. None is always |
+| **Alerts of every monitor** | `every_monitor` | It receives the alerts of every monitor, also of those that name other channels, and alerts of no monitor |
 | **Default for new monitors** | `default` | New monitors use it. Alerts of monitors that name no channel, and alerts of no monitor, go to the default channels |
 | **Add to every monitor** | `apply_to_all` | Adds it to the existing monitors |
 | **Message templates** | `title_template`, `body_template` | [Your own words](#message-templates) |
@@ -125,6 +126,8 @@ Give numbers in international format, such as `+15551234567`.
 | DingTalk, WeCom, Telegram | Discord | Slack | Feishu | Others |
 | --- | --- | --- | --- | --- |
 | 20 | 30 | 60 | 100 | 90 |
+
+A channel made from the webhook or Slack address in an earlier version's settings tries a failed message for seven days, with pauses of at most ten minutes, and sends new alerts first. It sends no reminders. While a message waits to be sent again, `/readyz` answers `503`.
 
 ## Slack {#slack}
 

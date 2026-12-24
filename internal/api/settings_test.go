@@ -64,11 +64,11 @@ func TestSettingsEnrollDeleteAgentAndCredentialRead(t *testing.T) {
 
 	nextCfg := mgr.View().Settings
 	nextCfg.Language = "zh"
-	slackURL := "https://hooks.slack.com/services/T/B/X"
+	botURL := "https://open.feishu.cn/open-apis/bot/v2/hook/x"
 	body, _ := json.Marshal(config.SettingsInput{
 		IfVersion: 1,
 		Settings:  &nextCfg,
-		Secrets:   &config.SecretUpdates{SlackWebhookURL: &slackURL},
+		Secrets:   &config.SecretUpdates{FeishuWebhookURL: &botURL},
 	})
 	code, out = c.do("PUT", "/api/v1/settings", admin, string(body))
 	if code != http.StatusOK || out["version"] != float64(2) {

@@ -31,10 +31,10 @@ const (
 )
 
 // NotificationRecord is one row. Channel is a notification channel's id, or for the recipients the
-// provider they were told by (app, webhook, feishu-buzz, pushover, bark, notification_webhook, slack);
-// Name and Type are a notification channel's as they were then, and Names the people a recipients'
-// notification named, where it names any. Error is why the last try failed, without any address or
-// secret in it.
+// provider they were told by (app, webhook, feishu-buzz, pushover, bark; notification_webhook and slack in
+// rows from before those two became channels); Name and Type are a notification channel's as they were
+// then, and Names the people a recipients' notification named, where it names any. Error is why the last
+// try failed, without any address or secret in it.
 type NotificationRecord struct {
 	ID       string    `json:"id"` // begins with the time, so that the rows of an alert are in order
 	Alert    string    `json:"alert"`

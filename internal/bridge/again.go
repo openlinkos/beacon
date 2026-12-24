@@ -253,7 +253,6 @@ func (b *Bridge) open(g *store.Group, exerciseRun string, starts time.Time, trun
 	g.ProbeRuns, g.PassingCheck, g.PriorAcks, g.Notifications = nil, nil, nil, nil
 	g.Telling, g.Rises, g.Joins, g.Quiet = "", nil, nil, false
 	g.EscalatesFrom = time.Time{}
-	g.NotifyWebhook, g.NotifySlack = false, false
 	g.Episode, g.Participation = newDelivery(), nil
 	g.HumanAcknowledgement = nil
 	g.MonitorMachines = b.incidentMonitorMachines(g, truncated)

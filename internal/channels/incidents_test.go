@@ -159,7 +159,7 @@ func shopAlert() bridge.Transition {
 // what was open; a reminder calls nobody. The recovery closes everything that was opened, after a restart
 // too.
 func TestIncidentToolsRingAgain(t *testing.T) {
-	s, _, now := newService(t, nil, map[string]bool{})
+	s, _, now := newService(t, nil)
 	f := newTools(t, s)
 	ctx := context.Background()
 	tr := shopAlert()
@@ -199,7 +199,7 @@ func TestIncidentToolsRingAgain(t *testing.T) {
 // TestIncidentsOnePerNotice: a notice that is tried again asks for the incident it asked for before, and a
 // recovery that fails halfway goes on with what is left. So there is an incident for each notice, no more.
 func TestIncidentsOnePerNotice(t *testing.T) {
-	s, _, now := newService(t, nil, map[string]bool{})
+	s, _, now := newService(t, nil)
 	f := newTools(t, s)
 	ctx := context.Background()
 	tries := map[string]int{}
@@ -234,7 +234,7 @@ func TestIncidentsOnePerNotice(t *testing.T) {
 // TestAlertaRaisesWhatItHas: Alerta is told of a rise on the alert it has open only when that is a rise
 // there too: a fall is told to nobody, so after one the severity it has may be the higher already.
 func TestAlertaRaisesWhatItHas(t *testing.T) {
-	s, _, now := newService(t, nil, map[string]bool{})
+	s, _, now := newService(t, nil)
 	f := newTools(t, s)
 	ctx := context.Background()
 	tr := shopAlert()
@@ -255,7 +255,7 @@ func TestAlertaRaisesWhatItHas(t *testing.T) {
 // TestIncidentsBeforeTheUpgrade: an episode whose rows have no incident's number has one incident, which
 // the next is not taken for and which the recovery closes.
 func TestIncidentsBeforeTheUpgrade(t *testing.T) {
-	s, st, now := newService(t, nil, map[string]bool{})
+	s, st, now := newService(t, nil)
 	f := newTools(t, s)
 	ctx := context.Background()
 	tr := shopAlert()
@@ -285,7 +285,7 @@ func TestIncidentsBeforeTheUpgrade(t *testing.T) {
 // TestManyIncidentsHoldNoAlertBack: closing what a long episode opened takes no more messages a minute than
 // the tool does, and leaves room for an alert that begins to fire meanwhile.
 func TestManyIncidentsHoldNoAlertBack(t *testing.T) {
-	s, st, now := newService(t, nil, map[string]bool{})
+	s, st, now := newService(t, nil)
 	f := newTools(t, s)
 	ctx := context.Background()
 	tr := shopAlert()
@@ -337,7 +337,7 @@ func TestManyIncidentsHoldNoAlertBack(t *testing.T) {
 // TestCrashOpensNoSecondIncident: a message whose result was lost, since the process died before it was kept,
 // asks for the same incident when it is sent again.
 func TestCrashOpensNoSecondIncident(t *testing.T) {
-	s, st, now := newService(t, nil, map[string]bool{})
+	s, st, now := newService(t, nil)
 	f := newTools(t, s)
 	ctx := context.Background()
 	tr := shopAlert()

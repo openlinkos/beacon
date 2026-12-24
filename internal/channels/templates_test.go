@@ -64,7 +64,7 @@ func TestTemplatesChecked(t *testing.T) {
 func TestTemplatesUsedForFiringAndRecovery(t *testing.T) {
 	ms := []monitor.Monitor{{ID: "web", Name: "Website", Channels: []string{"ops", "plain"}}, {ID: "shop", Name: "Shop", Type: monitor.TypeGroup, Channels: []string{"plain"}},
 		{ID: "shop-api", Name: "Shop API", Parent: "shop"}}
-	s, st, now := newService(t, ms, map[string]bool{})
+	s, st, now := newService(t, ms)
 	s.d.LocationName = func(id string) string { return map[string]string{"edge-1": "Los Angeles"}[id] }
 	ctx := context.Background()
 	who := Actor{Name: "alice", Via: "api"}

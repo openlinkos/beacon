@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/channels"
@@ -16,7 +17,7 @@ import (
 )
 
 // The alerting section reads and changes the way alerts go to people, and says which of its secrets
-// are set without ever showing them; an older notification setting can be cleared from it.
+// are set without ever showing them.
 func TestAlertingSettingsSection(t *testing.T) {
 	e := testutil.New(t)
 	mgr, err := config.OpenManager(e.Store, bytes.Repeat([]byte{0x5a}, 32), config.Seed{PublicURL: "https://beacon.example.com"})
@@ -31,16 +32,16 @@ func TestAlertingSettingsSection(t *testing.T) {
 	admin := e.Token(t, "admin", "status:read", "accounts:write", "config:write")
 
 	code, out := c.do("PATCH", "/api/v1/settings/alerting", admin,
-		`{"settings": {"ack_ttl": "2h"}, "secrets": {"slack_webhook_url": "https://hooks.slack.com/services/T0/B0/x"}}`)
-	if code != 200 || out["settings"].(map[string]any)["ack_ttl"] != "2h" || out["configured_secrets"].(map[string]any)["slack_webhook"] != true {
+		`{"settings": {"ack_ttl": "2h"}, "secrets": {"bark_url": "https://bark.example.com/key"}}`)
+	if code != 200 || out["settings"].(map[string]any)["ack_ttl"] != "2h" || out["configured_secrets"].(map[string]any)["bark"] != true {
 		t.Fatalf("alerting: %d %v", code, out)
 	}
-	if code, out := c.do("GET", "/api/v1/settings/alerting", admin, ""); code != 200 || strings.Contains(jsonOf(out), "hooks.slack.com") {
+	if code, out := c.do("GET", "/api/v1/settings/alerting", admin, ""); code != 200 || strings.Contains(jsonOf(out), "bark.example.com") {
 		t.Fatalf("a secret shown: %d %v", code, out)
 	}
-	code, out = c.do("PATCH", "/api/v1/settings/alerting", admin, `{"secrets": {"slack_webhook_url": ""}}`)
-	if code != 200 || out["configured_secrets"].(map[string]any)["slack_webhook"] != false {
-		t.Fatalf("clearing the older Slack setting: %d %v", code, out)
+	code, out = c.do("PATCH", "/api/v1/settings/alerting", admin, `{"secrets": {"bark_url": ""}}`)
+	if code != 200 || out["configured_secrets"].(map[string]any)["bark"] != false {
+		t.Fatalf("clearing a secret: %d %v", code, out)
 	}
 	if code, out := c.do("PATCH", "/api/v1/settings/alerting", admin, `{"settings": {"ssh": {"keep": "1h"}}}`); code != 400 || out["code"] != "settings.not_in_section" {
 		t.Fatalf("another section's key: %d %v", code, out)
@@ -53,6 +54,52 @@ func TestAlertingSettingsSection(t *testing.T) {
 	}
 	if code, out := c.do("GET", "/api/v1/settings/alerting", admin, ""); code != 200 || out["configured_secrets"].(map[string]any)["healthchecks"] != true {
 		t.Fatalf("healthchecks in alerting: %d %v", code, out)
+	}
+}
+
+// The webhook and Slack settings from before there were notification channels are refused by name, and the
+// answer says where such a destination is now; none of the change is made, and no value is repeated.
+func TestOlderSettingsAreRefused(t *testing.T) {
+	e := testutil.New(t)
+	mgr, err := config.OpenManager(e.Store, bytes.Repeat([]byte{0x5a}, 32), config.Seed{PublicURL: "https://beacon.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	(&Server{Bridge: e.Bridge, Auth: &Auth{Store: e.Store}, Log: slog.Default(), Settings: mgr}).Register(mux)
+	hs := httptest.NewServer(mux)
+	t.Cleanup(hs.Close)
+	c := client{t, hs}
+	admin := e.Token(t, "admin", "status:read", "accounts:write", "config:write")
+	for _, tc := range []struct{ method, path, body, code, says string }{
+		{"PATCH", "/alerting", `{"settings": {"ack_ttl": "2h"}, "secrets": {"slack_webhook_url": "https://hooks.slack.com/services/T0/B0/marker"}}`,
+			"settings.not_in_section", "slack_webhook_url is a notification channel now: add one of type slack at /api/v1/notification-channels"},
+		{"PATCH", "/alerting", `{"settings": {"ack_ttl": "2h", "notification_webhook": {"url": "marker"}}}`,
+			"settings.not_in_section", "notification_webhook is a notification channel now: add one of type webhook at /api/v1/notification-channels"},
+		{"PATCH", "/alerting", `{"settings": {"ack_ttl": "2h", "escalation": {"critical": {"channel": "slack"}, "warning": {"channel": "none"}}}}`,
+			"settings.invalid", "escalation.critical.channel: slack is a notification channel now"},
+		{"PUT", "", `{"secrets": {"bark_url": "https://bark.example.com/key", "notification_webhook_secret": "marker"}}`,
+			"bad_input", "notification_webhook_secret is a notification channel now"},
+		{"PUT", "", `{"settings": {"language": "en", "slack": {"url": "marker"}}}`, "bad_input", "slack is a notification channel now"},
+	} {
+		code, out := c.do(tc.method, "/api/v1/settings"+tc.path, admin, tc.body)
+		if said, _ := out["error"].(string); code != 400 && code != 422 || out["code"] != tc.code || !strings.Contains(said, tc.says) || strings.Contains(said, "marker") {
+			t.Errorf("%s %s: %d %v", tc.method, tc.body, code, out)
+		}
+	}
+	if v := mgr.View(); v.Version != 1 || v.Configured.Bark || v.Settings.Language != "zh" {
+		t.Errorf("a refused change was made: %+v", v)
+	}
+	// settings read from an earlier version and sent back have its two sections, which held nothing but secrets
+	if code, out := c.do("PATCH", "/api/v1/settings/alerting", admin, `{"settings": {"ack_ttl": "2h", "notification_webhook": {}, "slack": {}}}`); code != 200 || mgr.View().Settings.AckTTL.D() != 2*time.Hour {
+		t.Errorf("a section with the empty ones: %d %v", code, out)
+	}
+	_, view := c.do("GET", "/api/v1/settings", admin, "")
+	settings, _ := view["settings"].(map[string]any)
+	settings["slack"], settings["notification_webhook"], settings["ack_ttl"] = map[string]any{}, map[string]any{}, "3h"
+	body, _ := json.Marshal(map[string]any{"settings": settings})
+	if code, out := c.do("PUT", "/api/v1/settings", admin, string(body)); code != 200 || mgr.View().Settings.AckTTL.D() != 3*time.Hour {
+		t.Errorf("the whole with the empty ones: %d %v", code, out)
 	}
 }
 

@@ -88,11 +88,11 @@ type Group struct {
 	ReceiptAt            time.Time                    `json:"receipt_at,omitzero"`
 	Barked               time.Time                    `json:"barked,omitzero"`
 	Notifications        []Notification               `json:"notifications,omitempty"`
-	Telling              string                       `json:"telling,omitempty"`         // what recipients are told since NotifiedAt: empty for the firing, else a bridge event
-	NotifyWebhook        bool                         `json:"notify_webhook,omitempty"`  // this episode was routed to the notification webhook
-	WebhookNotices       []WebhookNotice              `json:"webhook_notices,omitempty"` // queued in incident order, including earlier episodes
-	Notes                []Note                       `json:"notes,omitempty"`           // see agents.go
-	Agents               []AgentCall                  `json:"agents,omitempty"`          // the hooks called to wake agents
+	Telling              string                       `json:"telling,omitempty"`        // what recipients are told since NotifiedAt: empty for the firing, else a bridge event
+	OlderWebhook         bool                         `json:"notify_webhook,omitempty"` // this and the next: only for MoveOlderNotices (older_notices.go)
+	OlderNotices         []OlderNotice                `json:"webhook_notices,omitempty"`
+	Notes                []Note                       `json:"notes,omitempty"`  // see agents.go
+	Agents               []AgentCall                  `json:"agents,omitempty"` // the hooks called to wake agents
 	ProbeRuns            []ProbeRun                   `json:"probe_runs,omitempty"`
 	PassingCheck         *Verification                `json:"passing_check,omitempty"` // retained independently of the recent probe runs
 	Episode              string                       `json:"episode,omitempty"`
@@ -113,10 +113,6 @@ type Group struct {
 	PushoverCancelID      string                 `json:"pushover_cancel_id,omitempty"`
 	PushoverCancelStatus  string                 `json:"pushover_cancel_status,omitempty"`
 	PushoverCancellations []PushoverCancellation `json:"pushover_cancellations,omitempty"`
-
-	NotifySlack  bool            `json:"-"` // stored separately from the group JSON
-	SlackNotices []WebhookNotice `json:"-"`
-	slackStored  bool
 }
 
 // PushoverCancellation stops retries for one accepted emergency on its original route.
@@ -139,16 +135,6 @@ type ChatRecovery struct {
 	MessageID string          `json:"message_id,omitempty"`
 	Card      json.RawMessage `json:"card,omitempty"`
 	Text      string          `json:"text,omitempty"`
-}
-
-// WebhookNotice is a notification that has not yet been accepted by the receiver.
-type WebhookNotice struct {
-	Delivery string          `json:"delivery"`
-	Event    string          `json:"event"`
-	Episode  string          `json:"episode"`
-	At       time.Time       `json:"at"`
-	RetryAt  time.Time       `json:"retry_at,omitzero"`
-	Body     json.RawMessage `json:"body"`
 }
 
 // Alert is one alert in a group.
@@ -575,9 +561,6 @@ func (s *Store) Group(id string) (Group, bool) {
 	_ = s.view(func(tx kv.Tx) error {
 		if v := tx.Get(bucketGroups, []byte(id)); v != nil {
 			ok = json.Unmarshal(v, &g) == nil
-			if ok {
-				g.readSlackDelivery(tx.Get(bucketSlackNotices, []byte(id)))
-			}
 		}
 		return nil
 	})
@@ -611,9 +594,6 @@ func (s *Store) putGroup(tx kv.Tx, g Group) error {
 	if err != nil {
 		return err
 	}
-	if err := putSlackDelivery(tx, g); err != nil {
-		return err
-	}
 	return tx.Put(bucketGroups, []byte(g.ID), b)
 }
 
@@ -633,18 +613,9 @@ func (s *Store) PutGroupAndAudit(g Group, outcome *IncidentOutcome, e AuditEntry
 func (s *Store) Groups() []Group {
 	var out []Group
 	_ = s.view(func(tx kv.Tx) error {
-		var slack map[string][]byte
-		tx.Range(bucketSlackNotices, kv.Range{}, func(key, raw []byte) bool {
-			if slack == nil {
-				slack = make(map[string][]byte)
-			}
-			slack[string(key)] = bytesClone(raw)
-			return true
-		})
 		tx.Range(bucketGroups, kv.Range{}, func(_, v []byte) bool {
 			var g Group
 			if json.Unmarshal(v, &g) == nil {
-				g.readSlackDelivery(slack[g.ID])
 				out = append(out, g)
 			}
 			return true

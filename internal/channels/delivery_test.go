@@ -95,7 +95,7 @@ func fire(s *Service, now *time.Time, from, to int) {
 // waiting, whatever comes meanwhile, and a channel is sent one message at a time, in their order. One that
 // hung used to take 15 seconds of everybody's for each of its messages.
 func TestHangingChannelDelaysNone(t *testing.T) {
-	s, _, now := newService(t, nil, nil)
+	s, _, now := newService(t, nil)
 	clock := struct {
 		sync.Mutex
 		at time.Time
@@ -140,7 +140,7 @@ func TestHangingChannelDelaysNone(t *testing.T) {
 // TestProviderLimits: a channel gets no more in a minute than its provider takes; the rest follow in their
 // order. DingTalk refuses everything for ten minutes after the twenty-first.
 func TestProviderLimits(t *testing.T) {
-	s, _, now := newService(t, nil, nil)
+	s, _, now := newService(t, nil)
 	ding := &chat{answer: func(w http.ResponseWriter, _ *http.Request, _ int) { _, _ = w.Write([]byte(`{"errcode":0}`)) }}
 	addChannel(t, s, "ding", "dingtalk", ding.serve(t))
 	fire(s, now, 0, 45)
@@ -159,7 +159,7 @@ func TestProviderLimits(t *testing.T) {
 // TestProviderAsksToWait: when a provider answers that it had too many, nothing goes to the channel for
 // as long as it asks, and then everything in its order. Each message used to be tried and refused.
 func TestProviderAsksToWait(t *testing.T) {
-	s, st, now := newService(t, nil, nil)
+	s, st, now := newService(t, nil)
 	busy := &chat{answer: func(w http.ResponseWriter, _ *http.Request, nth int) {
 		if nth == 2 {
 			w.Header().Set("Retry-After", "30")
@@ -315,7 +315,7 @@ func TestAlertOnAFullDisk(t *testing.T) {
 // TestHeardReadsOneEpisode: what a channel was told of an alert is read from its rows of this episode, not
 // from all the alert ever had, every five seconds.
 func TestHeardReadsOneEpisode(t *testing.T) {
-	s, st, now := newService(t, nil, nil)
+	s, st, now := newService(t, nil)
 	row := func(episode string, i int) store.NotificationRecord {
 		at := now.Add(time.Duration(i) * time.Minute)
 		return store.NotificationRecord{ID: store.NoticeID(at, strconv.Itoa(i)), Alert: "g", Episode: episode, Event: "firing", To: store.NoticeToChannel, Channel: "ops",

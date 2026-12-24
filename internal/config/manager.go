@@ -33,26 +33,24 @@ const (
 var ErrSettingsConflict = errors.New("settings changed since if_version")
 
 type storedSecrets struct {
-	RulesToken                string                 `json:"rules_token,omitempty"`
-	FeishuAppID               string                 `json:"feishu_app_id,omitempty"`
-	FeishuAppSecret           string                 `json:"feishu_app_secret,omitempty"`
-	FeishuVerificationToken   string                 `json:"feishu_verification_token,omitempty"`
-	FeishuEncryptKey          string                 `json:"feishu_encrypt_key,omitempty"`
-	FeishuWebhookURL          string                 `json:"feishu_webhook_url,omitempty"`
-	FeishuWebhookSecret       string                 `json:"feishu_webhook_secret,omitempty"`
-	NotificationWebhookURL    string                 `json:"notification_webhook_url,omitempty"`
-	NotificationWebhookSecret string                 `json:"notification_webhook_secret,omitempty"`
-	SlackWebhookURL           string                 `json:"slack_webhook_url,omitempty"`
-	HIBPAPIKey                string                 `json:"hibp_api_key,omitempty"`
-	EmailPassword             string                 `json:"email_password,omitempty"`
-	PushoverUserKey           string                 `json:"pushover_user_key,omitempty"`
-	PushoverToken             string                 `json:"pushover_token,omitempty"`
-	BarkURL                   string                 `json:"bark_url,omitempty"`
-	HealthchecksBridgeURL     string                 `json:"healthchecks_bridge_url,omitempty"`
-	S3AccessKeyID             string                 `json:"s3_access_key_id,omitempty"`
-	S3SecretAccessKey         string                 `json:"s3_secret_access_key,omitempty"`
-	VictoriaMetricsPassword   string                 `json:"victoriametrics_password,omitempty"`
-	AgentSecrets              map[string]AgentSecret `json:"agent_secrets,omitempty"`
+	RulesToken              string                 `json:"rules_token,omitempty"`
+	FeishuAppID             string                 `json:"feishu_app_id,omitempty"`
+	FeishuAppSecret         string                 `json:"feishu_app_secret,omitempty"`
+	FeishuVerificationToken string                 `json:"feishu_verification_token,omitempty"`
+	FeishuEncryptKey        string                 `json:"feishu_encrypt_key,omitempty"`
+	FeishuWebhookURL        string                 `json:"feishu_webhook_url,omitempty"`
+	FeishuWebhookSecret     string                 `json:"feishu_webhook_secret,omitempty"`
+	HIBPAPIKey              string                 `json:"hibp_api_key,omitempty"`
+	EmailPassword           string                 `json:"email_password,omitempty"`
+	PushoverUserKey         string                 `json:"pushover_user_key,omitempty"`
+	PushoverToken           string                 `json:"pushover_token,omitempty"`
+	BarkURL                 string                 `json:"bark_url,omitempty"`
+	HealthchecksBridgeURL   string                 `json:"healthchecks_bridge_url,omitempty"`
+	S3AccessKeyID           string                 `json:"s3_access_key_id,omitempty"`
+	S3SecretAccessKey       string                 `json:"s3_secret_access_key,omitempty"`
+	VictoriaMetricsPassword string                 `json:"victoriametrics_password,omitempty"`
+	AgentSecrets            map[string]AgentSecret `json:"agent_secrets,omitempty"`
+	olderSecrets
 }
 
 type storedSSHKeys struct {
@@ -75,8 +73,6 @@ type ConfiguredSecrets struct {
 	FeishuCallbackEncryption bool                         `json:"feishu_callback_encryption"`
 	FeishuGroupBot           bool                         `json:"feishu_group_bot"`
 	FeishuGroupBotSecret     bool                         `json:"feishu_group_bot_secret"`
-	NotificationWebhook      bool                         `json:"notification_webhook"`
-	SlackWebhook             bool                         `json:"slack_webhook"`
 	HIBP                     bool                         `json:"hibp"`
 	EmailPassword            bool                         `json:"email_password"`
 	Pushover                 bool                         `json:"pushover"`
@@ -111,26 +107,23 @@ type AgentSecretUpdate struct {
 
 // SecretUpdates modifies system credentials; nil pointers keep existing values, "" clears them.
 type SecretUpdates struct {
-	RulesToken                *string                      `json:"rules_token,omitempty"`
-	VictoriaMetricsPassword   *string                      `json:"victoriametrics_password,omitempty"`
-	S3AccessKeyID             *string                      `json:"s3_access_key_id,omitempty"`
-	S3SecretAccessKey         *string                      `json:"s3_secret_access_key,omitempty"`
-	FeishuAppID               *string                      `json:"feishu_app_id,omitempty"`
-	FeishuAppSecret           *string                      `json:"feishu_app_secret,omitempty"`
-	FeishuVerificationToken   *string                      `json:"feishu_verification_token,omitempty"`
-	FeishuEncryptKey          *string                      `json:"feishu_encrypt_key,omitempty"`
-	FeishuWebhookURL          *string                      `json:"feishu_webhook_url,omitempty"`
-	FeishuWebhookSecret       *string                      `json:"feishu_webhook_secret,omitempty"`
-	NotificationWebhookURL    *string                      `json:"notification_webhook_url,omitempty"`
-	NotificationWebhookSecret *string                      `json:"notification_webhook_secret,omitempty"`
-	SlackWebhookURL           *string                      `json:"slack_webhook_url,omitempty"`
-	HIBPAPIKey                *string                      `json:"hibp_api_key,omitempty"`
-	EmailPassword             *string                      `json:"email_password,omitempty"`
-	PushoverUserKey           *string                      `json:"pushover_user_key,omitempty"`
-	PushoverToken             *string                      `json:"pushover_token,omitempty"`
-	BarkURL                   *string                      `json:"bark_url,omitempty"`
-	HealthchecksBridgeURL     *string                      `json:"healthchecks_bridge_url,omitempty"`
-	AgentSecrets              map[string]AgentSecretUpdate `json:"agent_secrets,omitempty"`
+	RulesToken              *string                      `json:"rules_token,omitempty"`
+	VictoriaMetricsPassword *string                      `json:"victoriametrics_password,omitempty"`
+	S3AccessKeyID           *string                      `json:"s3_access_key_id,omitempty"`
+	S3SecretAccessKey       *string                      `json:"s3_secret_access_key,omitempty"`
+	FeishuAppID             *string                      `json:"feishu_app_id,omitempty"`
+	FeishuAppSecret         *string                      `json:"feishu_app_secret,omitempty"`
+	FeishuVerificationToken *string                      `json:"feishu_verification_token,omitempty"`
+	FeishuEncryptKey        *string                      `json:"feishu_encrypt_key,omitempty"`
+	FeishuWebhookURL        *string                      `json:"feishu_webhook_url,omitempty"`
+	FeishuWebhookSecret     *string                      `json:"feishu_webhook_secret,omitempty"`
+	HIBPAPIKey              *string                      `json:"hibp_api_key,omitempty"`
+	EmailPassword           *string                      `json:"email_password,omitempty"`
+	PushoverUserKey         *string                      `json:"pushover_user_key,omitempty"`
+	PushoverToken           *string                      `json:"pushover_token,omitempty"`
+	BarkURL                 *string                      `json:"bark_url,omitempty"`
+	HealthchecksBridgeURL   *string                      `json:"healthchecks_bridge_url,omitempty"`
+	AgentSecrets            map[string]AgentSecretUpdate `json:"agent_secrets,omitempty"`
 }
 
 // SettingsInput updates settings and/or secrets atomically with optimistic concurrency control.
@@ -157,6 +150,8 @@ type Manager struct {
 	hostKey ssh.Signer
 	caKey   ssh.Signer
 	sshView SSHIdentityView
+	older   *Older // what is still to become notification channels (older.go)
+	kept    bool   // version is of settings the store kept in memory: they may be lost with the lead
 	hooks   []func(*Config)
 	checks  []func(*Config) error
 }
@@ -269,6 +264,7 @@ func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error)
 		}
 	}
 
+	older := takeOlder(&rawCfg, ssec)
 	sec := toSecrets(ssec, sshPair)
 	compiled, err := Compile(rawCfg, sec)
 	if err != nil {
@@ -296,7 +292,11 @@ func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error)
 		}
 		if len(stored.Secrets) > 0 && len(secretBytes) > 0 {
 			// RulesToken was backfilled onto an existing secrets blob.
-			if ver2, err := st.CommitSettings("beacon", "start", "initialise rules token", ver, mustJSON(savedCfg), secretBytes); err == nil {
+			body := stored.Config // as it was, what is to become notification channels included
+			if len(body) == 0 {
+				body = mustJSON(savedCfg)
+			}
+			if ver2, err := st.CommitSettings("beacon", "start", "initialise rules token", ver, body, secretBytes); err == nil {
 				ver = ver2
 			}
 		}
@@ -309,6 +309,7 @@ func OpenManager(st *store.Store, masterKey []byte, seed Seed) (*Manager, error)
 	m.hostKey = hostSigner
 	m.caKey = caSigner
 	m.sshView = sshView
+	m.older = older
 	st.KeepNames(m.forgetNames)
 	return m, nil
 }
@@ -416,7 +417,7 @@ func (m *Manager) Reload() error {
 		return err
 	}
 	m.mu.RLock()
-	same := stored.Version == m.version
+	same := stored.Version == m.version && (!m.kept || m.store.Unsaved() != nil)
 	sshPair := storedSSHKeys{HostKey: m.sec.SSHHostKey, CAKey: m.sec.SSHCAKey}
 	m.mu.RUnlock()
 	if same {
@@ -438,6 +439,7 @@ func (m *Manager) Reload() error {
 			return err
 		}
 	}
+	older := takeOlder(&rawCfg, ssec)
 	sec := toSecrets(ssec, sshPair)
 	compiled, err := Compile(rawCfg, sec)
 	if err != nil {
@@ -452,6 +454,7 @@ func (m *Manager) Reload() error {
 	m.raw = savedCfg
 	m.cfg = compiled
 	m.sec = sec
+	m.older, m.kept = older, false
 	hooks := slices.Clone(m.hooks)
 	m.mu.Unlock()
 	for _, fn := range hooks {
@@ -492,8 +495,6 @@ func (m *Manager) viewLocked() SettingsView {
 			FeishuCallbackEncryption: m.sec.FeishuVerificationToken != "" && m.sec.FeishuEncryptKey != "",
 			FeishuGroupBot:           m.sec.FeishuWebhookURL != "",
 			FeishuGroupBotSecret:     m.sec.FeishuWebhookSecret != "",
-			NotificationWebhook:      m.sec.NotificationWebhookURL != "" && m.sec.NotificationWebhookSecret != "",
-			SlackWebhook:             m.sec.SlackWebhookURL != "",
 			HIBP:                     m.sec.HIBPAPIKey != "",
 			EmailPassword:            m.sec.EmailPassword != "",
 			Pushover:                 m.sec.PushoverUserKey != "" && m.sec.PushoverToken != "",
@@ -526,6 +527,10 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		cur := m.version
 		m.mu.Unlock()
 		return nil, SettingsView{}, fmt.Errorf("%w: version %d is in force, not %d", ErrSettingsConflict, cur, in.IfVersion)
+	}
+	if m.older != nil { // a save would lose them
+		m.mu.Unlock()
+		return nil, SettingsView{}, errOlderPending
 	}
 	nextCfg := stripRuntime(m.raw)
 	if in.Settings != nil {
@@ -590,7 +595,7 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		}
 		return nil, SettingsView{}, err
 	}
-	m.version = ver
+	m.version, m.kept = ver, false
 	m.raw = cleanCfg
 	m.cfg = compiled
 	m.sec = nextSec
@@ -780,9 +785,6 @@ func applySecretUpdates(cur Secrets, up *SecretUpdates, agents []Agent) (Secrets
 		apply(&out.FeishuEncryptKey, up.FeishuEncryptKey, "feishu_encrypt_key")
 		apply(&out.FeishuWebhookURL, up.FeishuWebhookURL, "feishu_webhook_url")
 		apply(&out.FeishuWebhookSecret, up.FeishuWebhookSecret, "feishu_webhook_secret")
-		apply(&out.NotificationWebhookURL, up.NotificationWebhookURL, "notification_webhook_url")
-		apply(&out.NotificationWebhookSecret, up.NotificationWebhookSecret, "notification_webhook_secret")
-		apply(&out.SlackWebhookURL, up.SlackWebhookURL, "slack_webhook_url")
 		apply(&out.HIBPAPIKey, up.HIBPAPIKey, "hibp_api_key")
 		apply(&out.EmailPassword, up.EmailPassword, "email_password")
 		apply(&out.PushoverUserKey, up.PushoverUserKey, "pushover_user_key")
@@ -899,53 +901,47 @@ func (m *Manager) sealSecrets(s storedSecrets) ([]byte, error) {
 
 func toSecrets(s storedSecrets, sshPair storedSSHKeys) Secrets {
 	return Secrets{
-		RulesToken:                s.RulesToken,
-		FeishuAppID:               s.FeishuAppID,
-		FeishuAppSecret:           s.FeishuAppSecret,
-		FeishuVerificationToken:   s.FeishuVerificationToken,
-		FeishuEncryptKey:          s.FeishuEncryptKey,
-		FeishuWebhookURL:          s.FeishuWebhookURL,
-		FeishuWebhookSecret:       s.FeishuWebhookSecret,
-		NotificationWebhookURL:    s.NotificationWebhookURL,
-		NotificationWebhookSecret: s.NotificationWebhookSecret,
-		SlackWebhookURL:           s.SlackWebhookURL,
-		HIBPAPIKey:                s.HIBPAPIKey,
-		EmailPassword:             s.EmailPassword,
-		PushoverUserKey:           s.PushoverUserKey,
-		PushoverToken:             s.PushoverToken,
-		BarkURL:                   s.BarkURL,
-		HealthchecksBridgeURL:     s.HealthchecksBridgeURL,
-		SSHHostKey:                sshPair.HostKey,
-		SSHCAKey:                  sshPair.CAKey,
-		S3AccessKeyID:             s.S3AccessKeyID,
-		S3SecretAccessKey:         s.S3SecretAccessKey,
-		VictoriaMetricsPassword:   s.VictoriaMetricsPassword,
-		AgentSecrets:              s.AgentSecrets,
+		RulesToken:              s.RulesToken,
+		FeishuAppID:             s.FeishuAppID,
+		FeishuAppSecret:         s.FeishuAppSecret,
+		FeishuVerificationToken: s.FeishuVerificationToken,
+		FeishuEncryptKey:        s.FeishuEncryptKey,
+		FeishuWebhookURL:        s.FeishuWebhookURL,
+		FeishuWebhookSecret:     s.FeishuWebhookSecret,
+		HIBPAPIKey:              s.HIBPAPIKey,
+		EmailPassword:           s.EmailPassword,
+		PushoverUserKey:         s.PushoverUserKey,
+		PushoverToken:           s.PushoverToken,
+		BarkURL:                 s.BarkURL,
+		HealthchecksBridgeURL:   s.HealthchecksBridgeURL,
+		SSHHostKey:              sshPair.HostKey,
+		SSHCAKey:                sshPair.CAKey,
+		S3AccessKeyID:           s.S3AccessKeyID,
+		S3SecretAccessKey:       s.S3SecretAccessKey,
+		VictoriaMetricsPassword: s.VictoriaMetricsPassword,
+		AgentSecrets:            s.AgentSecrets,
 	}
 }
 
 func fromSecrets(s Secrets) storedSecrets {
 	return storedSecrets{
-		RulesToken:                s.RulesToken,
-		FeishuAppID:               s.FeishuAppID,
-		FeishuAppSecret:           s.FeishuAppSecret,
-		FeishuVerificationToken:   s.FeishuVerificationToken,
-		FeishuEncryptKey:          s.FeishuEncryptKey,
-		FeishuWebhookURL:          s.FeishuWebhookURL,
-		FeishuWebhookSecret:       s.FeishuWebhookSecret,
-		NotificationWebhookURL:    s.NotificationWebhookURL,
-		NotificationWebhookSecret: s.NotificationWebhookSecret,
-		SlackWebhookURL:           s.SlackWebhookURL,
-		HIBPAPIKey:                s.HIBPAPIKey,
-		EmailPassword:             s.EmailPassword,
-		PushoverUserKey:           s.PushoverUserKey,
-		PushoverToken:             s.PushoverToken,
-		BarkURL:                   s.BarkURL,
-		HealthchecksBridgeURL:     s.HealthchecksBridgeURL,
-		S3AccessKeyID:             s.S3AccessKeyID,
-		S3SecretAccessKey:         s.S3SecretAccessKey,
-		VictoriaMetricsPassword:   s.VictoriaMetricsPassword,
-		AgentSecrets:              s.AgentSecrets,
+		RulesToken:              s.RulesToken,
+		FeishuAppID:             s.FeishuAppID,
+		FeishuAppSecret:         s.FeishuAppSecret,
+		FeishuVerificationToken: s.FeishuVerificationToken,
+		FeishuEncryptKey:        s.FeishuEncryptKey,
+		FeishuWebhookURL:        s.FeishuWebhookURL,
+		FeishuWebhookSecret:     s.FeishuWebhookSecret,
+		HIBPAPIKey:              s.HIBPAPIKey,
+		EmailPassword:           s.EmailPassword,
+		PushoverUserKey:         s.PushoverUserKey,
+		PushoverToken:           s.PushoverToken,
+		BarkURL:                 s.BarkURL,
+		HealthchecksBridgeURL:   s.HealthchecksBridgeURL,
+		S3AccessKeyID:           s.S3AccessKeyID,
+		S3SecretAccessKey:       s.S3SecretAccessKey,
+		VictoriaMetricsPassword: s.VictoriaMetricsPassword,
+		AgentSecrets:            s.AgentSecrets,
 	}
 }
 

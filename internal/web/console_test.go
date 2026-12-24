@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
@@ -144,6 +143,7 @@ func TestShellsDifferOnlyByCSS(t *testing.T) {
 	}
 }
 
+// An alert from before the webhook and Slack settings became notification channels still says how it went out.
 func TestNotificationWebhookNamesInAlert(t *testing.T) {
 	for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
 		t.Run(string(lang), func(t *testing.T) {
@@ -152,7 +152,7 @@ func TestNotificationWebhookNamesInAlert(t *testing.T) {
 			if !ok {
 				t.Fatal("the fixture alert was missing")
 			}
-			const route = "notification_webhook"
+			const route = store.OlderWebhook
 			g.Notifications = []store.Notification{
 				{At: e.now.Add(-time.Minute), Channel: route, Result: "ok"},
 				{At: e.now, Channel: route, Result: "failed"},
@@ -181,7 +181,7 @@ func TestSlackNamesInAlert(t *testing.T) {
 	if !ok {
 		t.Fatal("the fixture alert was missing")
 	}
-	g.Notifications = []store.Notification{{At: e.now, Channel: config.SlackChannel, Result: "ok"}}
+	g.Notifications = []store.Notification{{At: e.now, Channel: store.OlderSlack, Result: "ok"}}
 	if err := e.st.PutGroup(g); err != nil {
 		t.Fatal(err)
 	}

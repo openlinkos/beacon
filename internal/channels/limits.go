@@ -131,7 +131,7 @@ func routesOf(chs []store.NotificationChannel, ms []monitor.Monitor) map[string]
 		r := route{monitor: name}
 		var heard week
 		for i, c := range chs {
-			if !in(c) {
+			if !c.Every && !in(c) {
 				continue
 			}
 			r.channels++
@@ -236,7 +236,7 @@ func (s *Service) change(id string, to *store.NotificationChannel, applied strin
 	s.changing.Lock()
 	defer s.changing.Unlock()
 	if !s.tellsRecipients() {
-		was, twins, ms := s.d.Store.Channels(), s.twins(), s.monitors()
+		was, ms := s.d.Store.Channels(), s.monitors()
 		is := slices.DeleteFunc(slices.Clone(was), func(c store.NotificationChannel) bool { return c.ID == id })
 		if to != nil {
 			is = append(is, *to)
@@ -247,7 +247,7 @@ func (s *Service) change(id string, to *store.NotificationChannel, applied strin
 				after[i].Channels = append(slices.Clone(m.Channels), applied)
 			}
 		}
-		if err := refuseGap(routesOf(speaking(was, twins), ms), routesOf(speaking(is, twins), after), s.zone()); err != nil {
+		if err := refuseGap(routesOf(speaking(was), ms), routesOf(speaking(is), after), s.zone()); err != nil {
 			return fmt.Errorf("%w: %w", ErrBadInput, err)
 		}
 	}
@@ -259,7 +259,7 @@ func (s *Service) CheckMonitors(before, after []monitor.Monitor) error {
 	if s.tellsRecipients() {
 		return nil
 	}
-	chs := speaking(s.d.Store.Channels(), s.twins())
+	chs := s.speaking()
 	return refuseGap(routesOf(chs, before), routesOf(chs, after), s.zone())
 }
 
@@ -273,5 +273,5 @@ func (s *Service) CheckSettings(next *config.Config) error {
 	if zone == nil {
 		zone = time.UTC
 	}
-	return refuseGap(nil, routesOf(speaking(s.d.Store.Channels(), Twins(next)), s.monitors()), zone)
+	return refuseGap(nil, routesOf(s.speaking(), s.monitors()), zone)
 }

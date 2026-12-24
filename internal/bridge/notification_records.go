@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/web/link"
 )
@@ -52,8 +51,7 @@ func NoticeError(err error, secrets ...string) string {
 // deliverySecrets are the credentials the recipients' providers are called with.
 func (b *Bridge) deliverySecrets() []string {
 	s := b.d.Config.Secrets
-	return []string{s.FeishuAppSecret, s.FeishuWebhookURL, s.FeishuWebhookSecret, s.NotificationWebhookURL, s.NotificationWebhookSecret,
-		s.SlackWebhookURL, s.PushoverUserKey, s.PushoverToken, s.BarkURL}
+	return []string{s.FeishuAppSecret, s.FeishuWebhookURL, s.FeishuWebhookSecret, s.PushoverUserKey, s.PushoverToken, s.BarkURL}
 }
 
 // recordTry writes a try at telling the recipients something by a provider: a row of its own, or the row
@@ -82,8 +80,8 @@ func (b *Bridge) recordTry(g *store.Group, channel string, err error, now time.T
 	b.putTry(r, err, now)
 }
 
-// recordQueued writes what waits for a provider that has a queue of its own (the notification webhook,
-// Slack, the recovery of a Feishu message), and recordSent the next try of it.
+// recordQueued writes what waits in a queue of its own (the recovery of a Feishu message), and recordSent
+// the next try of it.
 func (b *Bridge) recordQueued(g *store.Group, channel, event, id string, at time.Time) {
 	b.putNotice(store.NotificationRecord{ID: id, Alert: g.ID, Episode: g.Episode, Event: event, To: store.NoticeToRecipients, Channel: channel,
 		At: at, Result: store.NoticeWaiting})
@@ -110,8 +108,6 @@ func (b *Bridge) putNotice(r store.NotificationRecord) {
 	}
 }
 
-func webhookNoticeID(n store.WebhookNotice) string { return store.NoticeID(n.At, n.Delivery) }
-
 func chatRecoveryID(n store.ChatRecovery) string {
 	return store.NoticeID(n.At, n.Channel+"-"+EventResolved)
 }
@@ -121,8 +117,6 @@ func chatRecoveryID(n store.ChatRecovery) string {
 // over, or another provider took the message.
 func triedAgain(g *store.Group, r store.NotificationRecord, now time.Time) bool {
 	switch {
-	case r.Channel == config.NotificationWebhookChannel || r.Channel == config.SlackChannel:
-		return slices.ContainsFunc(*webhookQueue(g, r.Channel), func(n store.WebhookNotice) bool { return webhookNoticeID(n) == r.ID })
 	case r.Event == EventResolved:
 		return slices.ContainsFunc(g.ChatRecoveries, func(n store.ChatRecovery) bool { return chatRecoveryID(n) == r.ID })
 	case !g.Firing() || g.Episode != r.Episode || r.At.Before(g.NotifiedAt) || g.Ack.StopsEscalation() || g.Silence.Pauses(now):

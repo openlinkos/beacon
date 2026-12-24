@@ -43,7 +43,7 @@ func (r *receiver) server(t *testing.T) *httptest.Server {
 	return srv
 }
 
-func newService(t *testing.T, ms []monitor.Monitor, twins map[string]bool) (*Service, *store.Store, *time.Time) {
+func newService(t *testing.T, ms []monitor.Monitor) (*Service, *store.Store, *time.Time) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "s.db"))
 	if err != nil {
@@ -52,8 +52,7 @@ func newService(t *testing.T, ms []monitor.Monitor, twins map[string]bool) (*Ser
 	t.Cleanup(func() { _ = st.Close() })
 	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	key := make([]byte, 32)
-	s, err := New(Deps{Store: st, Key: key, Monitors: func() []monitor.Monitor { return ms }, Now: func() time.Time { return now },
-		Twins: func() map[string]bool { return twins }})
+	s, err := New(Deps{Store: st, Key: key, Monitors: func() []monitor.Monitor { return ms }, Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +61,7 @@ func newService(t *testing.T, ms []monitor.Monitor, twins map[string]bool) (*Ser
 
 func TestChannelsDeliverAndRetry(t *testing.T) {
 	ms := []monitor.Monitor{{ID: "web", Channels: []string{"ops-hook"}}, {ID: "quiet"}}
-	s, st, now := newService(t, ms, map[string]bool{})
+	s, st, now := newService(t, ms)
 	ctx := context.Background()
 	who := Actor{Name: "alice", Via: "api"}
 	rcv := &receiver{}
@@ -138,7 +137,7 @@ func TestChannelsDeliverAndRetry(t *testing.T) {
 // TestChannelForm: a channel's form is tested before it is saved, checked as a save checks it; the
 // form of a saved channel uses its secrets where the form leaves them empty, and saves nothing.
 func TestChannelForm(t *testing.T) {
-	s, st, _ := newService(t, nil, map[string]bool{})
+	s, st, _ := newService(t, nil)
 	ctx := context.Background()
 	who := Actor{Name: "alice", Via: "api"}
 	rcv := &receiver{}
@@ -192,7 +191,7 @@ func TestChannelForm(t *testing.T) {
 // A saved channel's secrets go only where it was saved to send them: a form that changes where it sends
 // gives them again before a test.
 func TestChannelFormKeepsSavedSecretsAtTheirAddress(t *testing.T) {
-	s, _, _ := newService(t, nil, map[string]bool{})
+	s, _, _ := newService(t, nil)
 	ctx := context.Background()
 	who := Actor{Name: "alice", Via: "api"}
 	var mu sync.Mutex
@@ -273,7 +272,7 @@ func TestChannelFormKeepsSavedSecretsAtTheirAddress(t *testing.T) {
 // A secret that only signs (a webhook's signing_secret) is never sent: moving the channel keeps it, as
 // moving a receiver does not change the key it checks signatures with.
 func TestChannelMoveKeepsASigningSecret(t *testing.T) {
-	s, _, _ := newService(t, nil, map[string]bool{})
+	s, _, _ := newService(t, nil)
 	ctx := context.Background()
 	who := Actor{Name: "alice", Via: "api"}
 	if _, err := s.Save(ctx, who, Input{Name: "Hook", Type: "webhook", Secrets: map[string]string{"url": "https://hooks.example.com/a",
@@ -287,7 +286,7 @@ func TestChannelMoveKeepsASigningSecret(t *testing.T) {
 
 // A change to a saved channel keeps its secrets only while it sends where it did.
 func TestChannelChangeKeepsSecretsAtTheirAddress(t *testing.T) {
-	s, _, _ := newService(t, nil, map[string]bool{})
+	s, _, _ := newService(t, nil)
 	ctx := context.Background()
 	who := Actor{Name: "alice", Via: "api"}
 	if _, err := s.Save(ctx, who, Input{Name: "Mail", Type: "email", Settings: map[string]string{"host": "smtp.example.com", "from": "beacon@example.com",
@@ -323,25 +322,8 @@ func TestChannelChangeKeepsSecretsAtTheirAddress(t *testing.T) {
 	}
 }
 
-func TestOlderSettingsBecomeQuietTwins(t *testing.T) {
-	twins := map[string]bool{TwinWebhook: true}
-	s, st, now := newService(t, nil, twins)
-	ctx := context.Background()
-	old := Older{WebhookURL: "https://hooks.example.com/beacon", WebhookSecret: "s3cret", SlackURL: "https://hooks.slack.com/services/A/B/C"}
-	s.MigrateSettings(ctx, old)
-	s.MigrateSettings(ctx, old)
-	list := s.List()
-	if len(list) != 2 || !list[0].Quiet || list[0].Twin != TwinWebhook || list[1].Quiet || !list[1].Default {
-		t.Fatalf("twins: %+v", list)
-	}
-	s.Notify(bridge.Transition{Event: "firing", Group: "g", Title: "x", StartsAt: *now})
-	if n := st.Notices(); len(n) != 1 || n[0].Channel != "slack" {
-		t.Fatalf("a twin stays quiet while its setting is in force: %+v", n)
-	}
-}
-
 func TestChannelsKeepAnAlertsOrder(t *testing.T) {
-	s, st, now := newService(t, nil, map[string]bool{})
+	s, st, now := newService(t, nil)
 	ctx := context.Background()
 	rcv := &receiver{}
 	srv := rcv.server(t)

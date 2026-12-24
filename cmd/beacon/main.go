@@ -257,8 +257,6 @@ func buildNotificationSenders(cfg *config.Config, log *slog.Logger, countFeishu 
 	feishuAPI feishu.API,
 	push *notify.Pushover,
 	bark *notify.Bark,
-	webhook *notify.Webhook,
-	slack *notify.Slack,
 	vmQuery *vm.Client,
 	vmStatus *vm.Client,
 	vmTransport http.RoundTripper,
@@ -286,12 +284,6 @@ func buildNotificationSenders(cfg *config.Config, log *slog.Logger, countFeishu 
 	}
 	if sec.BarkURL != "" {
 		bark = &notify.Bark{URL: sec.BarkURL}
-	}
-	if sec.NotificationWebhookURL != "" && sec.NotificationWebhookSecret != "" {
-		webhook = &notify.Webhook{URL: sec.NotificationWebhookURL, Secret: sec.NotificationWebhookSecret}
-	}
-	if sec.SlackWebhookURL != "" {
-		slack = &notify.Slack{URL: sec.SlackWebhookURL}
 	}
 	return
 }
@@ -364,7 +356,15 @@ func serve(args []string, stderr io.Writer) int {
 		log.Error("cannot load settings from database", "err", err)
 		return 1
 	}
-	if !boot.HAEnabled { // two instances have an environment each, and one configuration: the console's
+	older, err := newTakeOver(st, masterKey, mgr, log)
+	if err != nil {
+		log.Error("cannot start", "err", err)
+		return 1
+	}
+	olderCtx, stopOlder := context.WithCancel(context.Background())
+	defer stopOlder()
+	if !boot.HAEnabled { // of a pair, the one that leads takes over (lead), and the console has the addresses
+		<-older.begin(olderCtx)
 		if changed, err := mgr.FollowEnvironment(context.Background(), boot.Seed); err != nil {
 			log.Error("what the environment says of Beacon's addresses could not be taken into the settings; the settings stay as they are", "err", err)
 		} else if len(changed) > 0 {
@@ -385,7 +385,7 @@ func serve(args []string, stderr io.Writer) int {
 	}
 
 	var br *bridge.Bridge
-	bot, feishuAPI, push, bark, notifWebhook, slackSender, vmQuery, vmStatus, vmTransport := buildNotificationSenders(
+	bot, feishuAPI, push, bark, vmQuery, vmStatus, vmTransport := buildNotificationSenders(
 		cfg, log, func() { br.CountFeishuCall() },
 	)
 
@@ -543,12 +543,6 @@ func serve(args []string, stderr io.Writer) int {
 	if bark != nil {
 		deps.Bark = bark
 	}
-	if notifWebhook != nil {
-		deps.NotificationWebhook = notifWebhook
-	}
-	if slackSender != nil {
-		deps.Slack = slackSender
-	}
 	if gate != nil {
 		deps.ShellCommands = shellCommands(gate)
 		deps.SSHConfig = sshConfig(gate)
@@ -581,16 +575,14 @@ func serve(args []string, stderr io.Writer) int {
 	mailer.Configure(mailSettings(cfg))
 	br.SetMailer(mailer)
 	br.UpdateConfig(bridge.RuntimeDeps{
-		Config:              cfg,
-		Lang:                language(cfg),
-		Feishu:              deps.Feishu,
-		Pushover:            deps.Pushover,
-		Bark:                deps.Bark,
-		Bot:                 deps.Bot,
-		NotificationWebhook: deps.NotificationWebhook,
-		Slack:               deps.Slack,
-		VM:                  deps.VM,
-		WSReady:             deps.WSReady,
+		Config:   cfg,
+		Lang:     language(cfg),
+		Feishu:   deps.Feishu,
+		Pushover: deps.Pushover,
+		Bark:     deps.Bark,
+		Bot:      deps.Bot,
+		VM:       deps.VM,
+		WSReady:  deps.WSReady,
 	})
 	updateFeishuHTTP(cfg)
 	announceSetup(br, st, log)
@@ -646,6 +638,7 @@ func serve(args []string, stderr io.Writer) int {
 		log.Error("cannot start", "err", err)
 		return 1
 	}
+	br.OnNotReady(func() string { return older.notReady(notifyChannels) })
 	monitorService := &monitors.Service{Config: cdb, Eval: evaluator, Bridge: br, DefaultChannels: notifyChannels.Defaults,
 		Address: func() string {
 			c, _ := mgr.Current()
@@ -767,7 +760,7 @@ func serve(args []string, stderr io.Writer) int {
 		pages.SetPublicURL(next.PublicURL)
 		mailer.Configure(mailSettings(next))
 
-		nbot, nfeishu, npush, nbark, nwebhook, nslack, nvmQuery, nvmStatus, nvmTransport := buildNotificationSenders(
+		nbot, nfeishu, npush, nbark, nvmQuery, nvmStatus, nvmTransport := buildNotificationSenders(
 			next, log, func() { br.CountFeishuCall() },
 		)
 		var cdbPoster notify.GroupBot
@@ -841,12 +834,6 @@ func serve(args []string, stderr io.Writer) int {
 		}
 		if nbot != nil {
 			brt.Bot = nbot
-		}
-		if nwebhook != nil {
-			brt.NotificationWebhook = nwebhook
-		}
-		if nslack != nil {
-			brt.Slack = nslack
 		}
 		if nvmQuery != nil {
 			brt.VM = nvmQuery
@@ -940,6 +927,9 @@ func serve(args []string, stderr io.Writer) int {
 		cdb.Reload()
 		migrateMonitors(lctx, cdb, log)
 		_ = mgr.Reload()
+		if lease != nil {
+			older.lead(lctx)
+		}
 		if moved, err := mgr.Migrate(lctx); err != nil {
 			log.Error("the default inhibit rule could not be changed to name the machine; it is tried again at the next start", "err", err)
 		} else if moved {
@@ -956,7 +946,7 @@ func serve(args []string, stderr io.Writer) int {
 	single(func(lctx context.Context) { evaluator.Run(lctx, evaluateEvery) })
 	single(func(lctx context.Context) { watcher.Run(lctx, evaluateEvery) })
 	single(func(lctx context.Context) { recordJudged(lctx, evaluator, vmWrite.Load, log) })
-	single(func(lctx context.Context) { runChannels(lctx, notifyChannels, mgr) })
+	single(notifyChannels.Run)
 	single(mailer.Run) // Beacon's own email, from the queue in the database
 	inv := &inventory.Checker{Catalog: cdb.Catalog}
 	inv.Register(m)

@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"database/sql"
+	"path/filepath"
 	"testing"
 
 	_ "modernc.org/sqlite" // the store's own driver
@@ -11,7 +12,7 @@ import (
 // does; what it answers makes room again.
 func FullDisk(t *testing.T, path string) (room func()) {
 	t.Helper()
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=busy_timeout(10000)") // a running Beacon writes too
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -301,7 +301,7 @@ func apply(m Message, titleSrc, bodySrc string, d TemplateData) (Message, error)
 		case err != nil:
 			firstErr = err
 		case out != "":
-			m.Title = out
+			m.Title, m.Subject = out, out
 		}
 	}
 	if strings.TrimSpace(bodySrc) != "" {

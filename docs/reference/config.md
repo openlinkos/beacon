@@ -218,9 +218,6 @@ The token needs `config:write` and `accounts:write`. A list, such as `agents` or
 | `agents.id` | Made from the name | Up to 63 of `a-z0-9._-` | A healing rule's key in the API |
 | `agents.api` | `https://api.github.com` | A URL | For GitHub Enterprise |
 | `agents.saved_by` |  | `user:NAME` | Whose rights a rule's job runs with. Beacon sets it |
-| `secrets.notification_webhook_url` |  | A URL | From before notification channels: use a [channel](channels.md) instead |
-| `secrets.notification_webhook_secret` |  |  | The same |
-| `secrets.slack_webhook_url` |  |  | The same |
 
 ## Secrets {#secrets}
 
