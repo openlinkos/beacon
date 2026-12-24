@@ -6,7 +6,6 @@ package store
 // side, and a second move over a full database copies nothing.
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/testutil/pgtest"
 )
 
 // TestTheMoveReadsEverything: what the move copies and counts is what the database holds, not lists kept by
@@ -68,7 +68,8 @@ func TestTheMoveReadsEverything(t *testing.T) {
 }
 
 func TestMigrateToPostgres(t *testing.T) {
-	if os.Getenv("BEACON_TEST_POSTGRES_DSN") == "" {
+	dsn := pgtest.Database(t)
+	if dsn == "" {
 		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server this test moves into")
 	}
 	path := filepath.Join(t.TempDir(), "s.db") // the SQLite source this test fills and then moves
@@ -135,7 +136,7 @@ func TestMigrateToPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dst := Options{Driver: "postgres", DSN: testDatabase(t, os.Getenv("BEACON_TEST_POSTGRES_DSN"))}
+	dst := Options{Driver: "postgres", DSN: dsn}
 	moved, err := MigrateToPostgres(Options{Path: path}, dst)
 	if err != nil {
 		t.Fatalf("the move: %v", err)
@@ -202,13 +203,14 @@ func TestMigrateToPostgres(t *testing.T) {
 
 // TestMigrateToPostgresBolt: the bbolt migration lands in PostgreSQL as it does in SQLite.
 func TestMigrateToPostgresBolt(t *testing.T) {
-	if os.Getenv("BEACON_TEST_POSTGRES_DSN") == "" {
+	dsn := pgtest.Database(t)
+	if dsn == "" {
 		t.Skip("BEACON_TEST_POSTGRES_DSN names the PostgreSQL server this test moves into")
 	}
 	dir := t.TempDir()
 	boltPath := filepath.Join(dir, "status.db")
 	fixture(t, boltPath)
-	dst := Options{Driver: "postgres", DSN: testDatabase(t, os.Getenv("BEACON_TEST_POSTGRES_DSN"))}
+	dst := Options{Driver: "postgres", DSN: dsn}
 	migrated, err := Migrate(boltPath, dst)
 	if err != nil {
 		t.Fatalf("the move: %v", err)

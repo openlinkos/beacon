@@ -88,8 +88,6 @@ useEntrance(() => part.value?.querySelectorAll(':scope > .in > .words, :scope > 
   margin-top: 14px;
 }
 
-.words :deep(p + .command),
-.words :deep(p + .start),
 .words :deep(h2 + .start) {
   margin-top: 28px;
 }

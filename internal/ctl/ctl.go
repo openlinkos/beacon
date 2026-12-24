@@ -87,7 +87,6 @@ type DrillState struct {
 // Service is what the socket serves.
 type Service interface {
 	CreateToken(name string, scopes []string, ttl time.Duration, by string) (string, store.Token, error)
-	CreateSubjectToken(name, subject string, scopes []string, ttl time.Duration, by string) (string, store.Token, error)
 	Tokens() []store.Token
 	UpdateToken(name string, change func(*store.Token) error) (store.Token, error)
 	UpdateTokenRecorded(name string, change func(*store.Token) error, record store.Record[store.Token]) (store.Token, error)
@@ -97,8 +96,6 @@ type Service interface {
 		record func(old *store.Token, t store.Token) []store.AuditEntry) (string, store.Token, error)
 	RevokeToken(name string) error
 	Audit(e store.AuditEntry) error
-	SetTime(key string, t time.Time) error
-	Time(key string) time.Time
 }
 
 // machineAccess reads a machine access the command line sent, for a token: a machine named in before

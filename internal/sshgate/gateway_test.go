@@ -13,6 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // gatewayNet is a private network for the tests: a gateway machine Beacon reaches at gw.example.net
@@ -241,7 +242,7 @@ func TestGatewayThroughConnector(t *testing.T) {
 	ca := e.g.d.CA.PublicKey()
 	db := newTarget(t, ca)
 	e.nat.route("10.0.0.12:22", db.addr)
-	key := signer(t)
+	key := testutil.Signer(t)
 	e.addConnector(t, "nat-box", key, authorized(e.nat.hostKey))
 	e.connectOut(t, "nat-box", key)
 	waitFor(t, "the connector", func() bool { return e.g.connectors.get("nat-box") != nil })
@@ -320,7 +321,7 @@ func TestGatewayHops(t *testing.T) {
 	e.routes(map[string]route{"gw.example.net:22": {to: n.gw.addr}})
 
 	// the gateway shows another host key than the one pinned
-	if err := e.st.PutMachine(func() store.Machine { m := gw; m.HostKey, m.HostKeys = authorized(signer(t)), ""; return m }()); err != nil {
+	if err := e.st.PutMachine(func() store.Machine { m := gw; m.HostKey, m.HostKeys = authorized(testutil.Signer(t)), ""; return m }()); err != nil {
 		t.Fatal(err)
 	}
 	if err := dial(); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "the gateway edge-gw did not show the host key pinned for it") {
@@ -332,7 +333,7 @@ func TestGatewayHops(t *testing.T) {
 	}
 
 	// the gateway does not trust Beacon's certificate authority
-	other := newTarget(t, signer(t).PublicKey())
+	other := newTarget(t, testutil.Signer(t).PublicKey())
 	other.route("10.0.0.12:22", n.db.addr)
 	if err := e.st.PutMachine(func() store.Machine { m := gw; m.HostKey, m.HostKeys = authorized(other.hostKey), ""; return m }()); err != nil {
 		t.Fatal(err)
@@ -348,7 +349,7 @@ func TestGatewayHops(t *testing.T) {
 	e.routes(map[string]route{"gw.example.net:22": {to: n.gw.addr}})
 
 	// the machine behind it shows another host key than the one pinned
-	if err := e.st.PutMachine(func() store.Machine { m := db; m.HostKey, m.HostKeys = authorized(signer(t)), ""; return m }()); err != nil {
+	if err := e.st.PutMachine(func() store.Machine { m := db; m.HostKey, m.HostKeys = authorized(testutil.Signer(t)), ""; return m }()); err != nil {
 		t.Fatal(err)
 	}
 	if err := dial(); !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "db-1 (through the gateway edge-gw)") {
@@ -357,7 +358,7 @@ func TestGatewayHops(t *testing.T) {
 	check(SSHCheckHostKeyMismatch)
 
 	// the machine refuses Beacon's certificate for its account
-	stranger := newTarget(t, signer(t).PublicKey())
+	stranger := newTarget(t, testutil.Signer(t).PublicKey())
 	n.gw.mu.Lock()
 	n.gw.network = map[string]string{"10.0.0.12:22": stranger.addr}
 	n.gw.mu.Unlock()
@@ -546,7 +547,7 @@ func TestGatewayAccessIsTheMachines(t *testing.T) {
 	n := newGatewayNet(t)
 	e := n.e
 	n.addDB(t, n.ops)
-	narrow := signer(t)
+	narrow := testutil.Signer(t)
 	who := e.token(t, "narrow", store.NamedAccess("db-1"))
 	e.giveKey(t, "narrow", narrow)
 	if _, _, err := e.g.machineFor(who, "edge-gw"); !errors.Is(err, ErrForbidden) {
@@ -591,7 +592,7 @@ func TestGatewaySetup(t *testing.T) {
 			}
 			return nil, errors.New("no")
 		}
-	}, signer(t))
+	}, testutil.Signer(t))
 	n.gw.route("10.0.0.30:22", fresh.addr)
 	if _, err := e.g.Add(ctx, n.cli, MachineInput{Name: "fresh", Address: "10.0.0.30", Gateway: "edge-gw"}); err != nil {
 		t.Fatal(err)

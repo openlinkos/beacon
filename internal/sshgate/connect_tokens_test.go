@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // tokenClient signs in to the channel as user with a connection token's secret, by password, or by
@@ -152,7 +153,7 @@ func TestConnectToken(t *testing.T) {
 			t.Errorf("as %s: %v; a wrong token: %v", user, err, unknown)
 		}
 	}
-	if cl, err := e.client(t, "deploy@box", signer(t)); err == nil {
+	if cl, err := e.client(t, "deploy@box", testutil.Signer(t)); err == nil {
 		_ = cl.Close()
 		t.Fatal("an unknown key signed in")
 	}

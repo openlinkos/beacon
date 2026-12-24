@@ -28,7 +28,7 @@ import (
 // does; a reused agent that reaches no machine is allowed with none.
 
 type consentLabels struct {
-	Agent, Preset, Machines, All, Some, Duration, Allow, Deny, SignedIn, SignOut, Back string
+	Agent, Preset, Machines, All, Some, Duration, Allow, Deny string
 }
 
 type consentPage struct {
@@ -83,7 +83,7 @@ func (s *Server) oauthBroken(w http.ResponseWriter, r *http.Request, p *oauth.Pr
 	} else if strings.Contains(p.Description, "redirect_uri") {
 		text = s.t("The client asked to return you to an address it did not register.")
 	}
-	page := consentPage{shell: s.bare(r, s.t("Sign in")), L: s.consentLabels(), Heading: s.t("Sign-in stopped"), Broken: text, BrokenWhy: why}
+	page := consentPage{shell: s.bare(s.t("Sign in")), L: s.consentLabels(), Heading: s.t("Sign-in stopped"), Broken: text, BrokenWhy: why}
 	s.renderStatus(w, http.StatusBadRequest, consentTmpl, page)
 }
 
@@ -91,7 +91,7 @@ func (s *Server) consentLabels() consentLabels {
 	return consentLabels{
 		Agent:  s.t("Agent name"),
 		Preset: s.t("Permissions"), Machines: s.t("Machines"), Some: s.t("Only these"),
-		Duration: s.t("Valid for"), Allow: s.t("Allow"), Deny: s.t("Deny"), SignOut: s.t("Sign out"),
+		Duration: s.t("Valid for"), Allow: s.t("Allow"), Deny: s.t("Deny"),
 		All: s.t("All machines, including ones added later"),
 	}
 }
@@ -246,7 +246,7 @@ func (s *Server) consentProvenance(page *consentPage, q oauth.Request) {
 
 func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, q oauth.Request, status int, c consentChoice) {
 	name := q.ClientName
-	page := consentPage{shell: s.bare(r, s.t("Allow %s", name)), L: s.consentLabels(), Heading: s.t("%s wants to use Beacon as you", name),
+	page := consentPage{shell: s.bare(s.t("Allow %s", name)), L: s.consentLabels(), Heading: s.t("%s wants to use Beacon as you", name),
 		AgentName: c.Agent, Presets: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), CanAll: true, Error: c.Problem,
 		SignedInAs: s.t("Signed in as %s (%s).", v.Account.DisplayName, v.Account.Username),
 		Return:     s.t("Either answer returns you to %s.", q.FormAction())}
@@ -302,7 +302,7 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !sameOrigin(r) || !equal(r.PostForm.Get(csrfField), v.Session.CSRF) {
-		s.message(w, r, http.StatusForbidden, s.t("The form has expired"), s.t("Reload the page and try again."))
+		s.message(w, http.StatusForbidden, s.t("The form has expired"), s.t("Reload the page and try again."))
 		return
 	}
 	q, problem := s.OAuth.Parse(r, r.PostForm)

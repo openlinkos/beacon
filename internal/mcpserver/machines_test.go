@@ -23,7 +23,7 @@ import (
 // machine.
 func TestMachineTools(t *testing.T) {
 	e := testutil.New(t)
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"),
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)
@@ -140,7 +140,7 @@ func TestMachineTools(t *testing.T) {
 // use, and run_command with one runs a statement there, saying why when it cannot.
 func TestDatabaseTools(t *testing.T) {
 	e := testutil.New(t)
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"),
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)

@@ -38,7 +38,7 @@ func TestSessionEvidenceReadsIndependently(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := files.WriteFile(transcript, validTranscript); err != nil {
+	if err := writeEvidence(files, transcript, validTranscript); err != nil {
 		t.Fatal(err)
 	}
 	allowed := store.Principal{Scopes: []string{"sessions:read"}, Machines: []string{m.Name}}
@@ -56,7 +56,7 @@ func TestSessionEvidenceReadsIndependently(t *testing.T) {
 	if f, err := g.RecordingFor(allowed, r.ID); f != nil || !errors.Is(err, ErrRecordingUnavailable) {
 		t.Fatalf("a visible session whose recording is unavailable returned %v, %v", f, err)
 	}
-	if err := files.WriteFile(cast, []byte("{\"version\":3}\n")); err != nil {
+	if err := writeEvidence(files, cast, []byte("{\"version\":3}\n")); err != nil {
 		t.Fatal(err)
 	}
 	for _, invalid := range []string{
@@ -64,7 +64,10 @@ func TestSessionEvidenceReadsIndependently(t *testing.T) {
 		`{"stdout":"partially decoded", "commands":true}`,
 		`{"id":"20261125-100000-abcdef-2", "stdout":"another session"}`,
 	} {
-		if err := files.WriteFile(transcript, []byte(invalid)); err != nil {
+		if err := files.Remove(transcript); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeEvidence(files, transcript, []byte(invalid)); err != nil {
 			t.Fatal(err)
 		}
 		tr, err := g.SessionDetailFor(t.Context(), allowed, r.ID)

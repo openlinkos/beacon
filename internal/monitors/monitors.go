@@ -37,14 +37,6 @@ type Service struct {
 	DefaultChannels func() []string
 	// Address is the machines' address (config.Config.MachineURL), where push monitors' jobs report.
 	Address func() string
-	Now     func() time.Time
-}
-
-func (s *Service) now() time.Time {
-	if s.Now != nil {
-		return s.Now()
-	}
-	return time.Now()
 }
 
 // PushPath is the path a push monitor's job reports to, with its token at the end.
@@ -145,7 +137,7 @@ func (s *Service) List(f Filter) List {
 	slices.SortStableFunc(out.Monitors, func(a, b Item) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	out.Maintenance = []store.Maintenance{}
 	if s.Bridge != nil {
-		now := s.now()
+		now := time.Now()
 		for _, w := range s.Bridge.MaintenanceWindows() {
 			if w.End().After(now) {
 				out.Maintenance = append(out.Maintenance, w)
@@ -261,7 +253,7 @@ func (s *Service) Get(id string, beats int) (Detail, error) {
 		d.Machine = &mm
 	}
 	if s.Bridge != nil {
-		now := s.now()
+		now := time.Now()
 		for _, w := range s.Bridge.MaintenanceWindows() {
 			if slices.Contains(w.Services, m.ID) && w.End().After(now) && !w.Cancelled {
 				d.Maintenance = append(d.Maintenance, w)
@@ -565,7 +557,7 @@ func (s *Service) Stats(ctx context.Context, id, rng string) (monitor.Stats, Res
 	if s.Eval != nil {
 		st = s.Eval.Stats(m)
 	}
-	now := s.now()
+	now := time.Now()
 	to := now.Truncate(r.Step).Add(r.Step)
 	out := ResponseTimes{Range: rng, From: to.Add(-r.Span), To: to, StepSeconds: int(r.Step.Seconds()), Series: []bridge.LatencySeries{}}
 	if s.Bridge != nil && m.Probes() {

@@ -82,11 +82,11 @@ func TestArchivedIncidentKeepsInFlightHookOutcomeAndProgrammeReport(t *testing.T
 	once.Do(func() { close(release) })
 	e.b.waitWakes()
 
-	archive, err := e.b.IncidentOutcome(outcomeID)
-	if err != nil || len(archive.Outcome.AgentDeliveries) != 1 {
+	archive, err := e.savedOutcome(outcomeID)
+	if err != nil || len(archive.AgentDeliveries) != 1 {
 		t.Fatalf("the first incident did not retain its delivery: %+v %v", archive, err)
 	}
-	original := archive.Outcome.AgentDeliveries[0]
+	original := archive.AgentDeliveries[0]
 	if original.ID != first.Delivery || original.Status != "ok" || original.Attempts != 1 || original.DoneAt.IsZero() ||
 		original.Run == nil || original.Run.Status != "succeeded" || !original.StartedAt.Equal(start.At) {
 		t.Fatalf("the late HTTP acceptance and terminal report did not coexist: %+v", original)

@@ -109,21 +109,6 @@ func orDash(s string) string {
 	return s
 }
 
-func selectorText(sel store.MachineSelector) string {
-	var parts []string
-	if sel.All {
-		parts = append(parts, "all")
-	}
-	parts = append(parts, sel.Names...)
-	for _, g := range sel.Groups {
-		parts = append(parts, "group:"+g)
-	}
-	for _, l := range sel.Labels {
-		parts = append(parts, "label:"+l.Key+"="+l.Value)
-	}
-	return strings.Join(parts, ",")
-}
-
 func subjectsText(subs []store.Subject) string {
 	var parts []string
 	for _, s := range subs {
@@ -156,8 +141,8 @@ func accessCmd(args []string, stdout, stderr io.Writer) int {
 			if len(r.Accounts) > 0 {
 				accounts = strings.Join(r.Accounts, ",")
 			}
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, subjectsText(r.Subjects), orDash(selectorText(r.Machines)), accounts,
-				orDash(selectorText(r.Clusters)), databaseSelectorText(r.AccessRule), r.State)
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, subjectsText(r.Subjects), orDash(r.Machines.Words()), accounts,
+				orDash(r.Clusters.Words()), databaseSelectorText(r.AccessRule), r.State)
 		}
 		_ = tw.Flush()
 		return 0

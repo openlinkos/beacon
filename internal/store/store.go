@@ -347,9 +347,6 @@ type Options struct {
 	BusyTimeout time.Duration
 	// CheckpointInterval is how often the audit chain's checkpoints are written; 24h by default.
 	CheckpointInterval time.Duration
-	// Retention is how long Prune keeps audit records. Verify treats signed prune marks as the
-	// authority for gaps and does not re-check them against the current retention.
-	Retention time.Duration
 	// SignKey signs the checkpoints (nil: one is generated and kept in the database; the key
 	// hierarchy that comes with the vault will pass its own).
 	SignKey []byte
@@ -433,7 +430,7 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 	if !ro {
 		write = db.WriteHandle()
 	}
-	eo := events.Options{Dialect: dialect, SignKey: o.SignKey, CheckpointInterval: o.CheckpointInterval, Retention: o.Retention, Now: s.now}
+	eo := events.Options{Dialect: dialect, SignKey: o.SignKey, CheckpointInterval: o.CheckpointInterval, Now: s.now}
 	audit, err := events.Open(db.Handle(), write, "audit_events", eo)
 	if err != nil {
 		_ = db.Close()
@@ -523,6 +520,14 @@ func (s *Store) SetClock(now func() time.Time) {
 	s.cmds.SetClock(now)
 	s.moves.SetClock(now)
 	s.signIns.SetClock(now)
+}
+
+// SetCheckpointInterval sets how often each log's chain is signed, from the next record on; 24h when d is
+// not above 0.
+func (s *Store) SetCheckpointInterval(d time.Duration) {
+	for _, l := range []*events.Log{s.audit, s.uses, s.cmds, s.moves, s.signIns} {
+		l.SetCheckpointInterval(d)
+	}
 }
 
 // RefreshTokens re-reads every token from the database into the in-memory cache, replacing what it
@@ -669,32 +674,6 @@ func (s *Store) Groups() []Group {
 		return out[i].StartsAt.After(out[j].StartsAt)
 	})
 	return out
-}
-
-// DeleteGroups removes the groups for which drop returns true and reports how many.
-func (s *Store) DeleteGroups(drop func(Group) bool) int {
-	n := 0
-	_ = s.update(func(tx kv.Tx) error {
-		var keys [][]byte
-		tx.Range(bucketGroups, kv.Range{}, func(k, v []byte) bool {
-			var g Group
-			if json.Unmarshal(v, &g) == nil && drop(g) {
-				keys = append(keys, bytesClone(k))
-			}
-			return true
-		})
-		for _, k := range keys {
-			if err := tx.Delete(bucketSlackNotices, k); err != nil {
-				return err
-			}
-			if err := tx.Delete(bucketGroups, k); err != nil {
-				return err
-			}
-			n++
-		}
-		return nil
-	})
-	return n
 }
 
 // ---- Tokens
@@ -1431,33 +1410,6 @@ func (s *Store) DeleteSession(id string) error {
 	return err
 }
 
-// DeleteSessionsBefore removes the records of sessions that started before t and returns them.
-func (s *Store) DeleteSessionsBefore(t time.Time) []SessionRecord {
-	var gone []SessionRecord
-	_ = s.db.Update(func(tx kv.Tx) error {
-		var keys [][]byte
-		tx.Range(bucketSessions, kv.Range{}, func(k, v []byte) bool {
-			var r SessionRecord
-			if err := json.Unmarshal(v, &r); err != nil {
-				return true // not ours to judge; keep it
-			}
-			if !r.Started.Before(t) {
-				return false // keys sort by start time
-			}
-			gone = append(gone, r)
-			keys = append(keys, bytesClone(k))
-			return true
-		})
-		for _, k := range keys {
-			if err := tx.Delete(bucketSessions, k); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	return gone
-}
-
 // ---- Audit
 
 // Audit records an entry; the oldest beyond the retention are pruned by PruneAudit, which the
@@ -1493,16 +1445,9 @@ func (s *Store) AuditLog(limit int) []AuditEntry {
 type AuditFilter struct {
 	Actor, Action, Target string
 	Exclude               []string // actions to leave out
-	ExactRelatedTarget    string   // include this exact target even outside the time window
 	From, To              time.Time
 	Limit, Offset         int
-	// Run keeps the entries of one agent run (run.go). Ascending and After read them oldest first,
-	// after a place (events.Filter), as a timeline pages.
-	Run       string
-	Ascending bool
-	After     bool
-	AfterTime time.Time
-	AfterSeq  uint64
+	Run                   string // the entries of one agent run (run.go)
 	// Person is a person, with their agents. Text is a part of the target or of the detail, where Hides
 	// does not hide the detail; entries whose target is one of Targets match it too.
 	Person, Text string
@@ -1513,9 +1458,8 @@ type AuditFilter struct {
 
 func (f AuditFilter) events() events.Filter {
 	return events.Filter{
-		Actor: f.Actor, Action: f.Action, Object: f.Target, ExactRelatedObject: f.ExactRelatedTarget, From: f.From, To: f.To,
-		Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run), Ascending: f.Ascending,
-		After: f.After, AfterTime: f.AfterTime, AfterSeq: f.AfterSeq, NotActions: f.Exclude,
+		Actor: f.Actor, Action: f.Action, Object: f.Target, From: f.From, To: f.To,
+		Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run), NotActions: f.Exclude,
 		Person: f.Person, Text: f.Text, TextObjects: f.Targets, TextHides: f.Hides, TextSeqs: f.Seqs,
 	}
 }

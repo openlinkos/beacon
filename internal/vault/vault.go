@@ -198,12 +198,6 @@ type Groups interface {
 	GroupExists(name string) bool
 }
 
-// Reauth says whether a person proved who they are recently: their sign-in, or their password
-// entered again. The vault has its own (Verify); the platform's can replace it.
-type Reauth interface {
-	Recent(p store.Principal, within time.Duration) bool
-}
-
 // Deps is what the vault needs.
 type Deps struct {
 	Store        *store.Store
@@ -211,7 +205,6 @@ type Deps struct {
 	AllowedHosts []string
 	ExposedCheck bool // the HIBP range check; off unless an owner switches it on
 	Groups       Groups
-	Reauth       Reauth
 	Bot          Bot
 	Lang         i18n.Lang
 	Log          *slog.Logger
@@ -354,13 +347,6 @@ func (s *Service) UpdateSettings(allowedHosts []string, exposedCheck bool, lang 
 	}
 	s.smu.Lock()
 	s.allowed, s.d.ExposedCheck, s.d.Lang, s.d.Bot = allowed, exposedCheck, lang, bot
-	s.smu.Unlock()
-}
-
-// SetGroups connects the vault to people's groups.
-func (s *Service) SetGroups(g Groups) {
-	s.smu.Lock()
-	s.d.Groups = g
 	s.smu.Unlock()
 }
 

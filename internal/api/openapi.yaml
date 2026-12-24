@@ -543,7 +543,7 @@ components:
         dashboard: {type: string, format: uri}
         notes: {type: array, items: {$ref: "#/components/schemas/Note"}}
         agents: {type: array, items: {$ref: "#/components/schemas/AgentCall"}, description: "What the healing rules did and the jobs run by hand from the alert, and how that went"}
-        page: {type: string, format: uri, description: "The alert's page for people (its timeline, the sessions on its machines, each with its replay): a signed link that needs no token, valid for pages.link_ttl; set when public_url is. docs/guide/console.md"}
+        page: {type: string, format: uri, description: "The alert's page for people (its timeline, the sessions on its machines, each with its replay): a signed link that needs no token, valid for pages.link_ttl; set when public_url is"}
     AlertResult:
       type: object
       description: What came of one of several alerts acknowledged or silenced at once
@@ -3042,9 +3042,6 @@ components:
               op: {type: string, enum: [added, changed, removed]}
               before: {description: "The value before (absent when added; left out in the history list)"}
               after: {description: "The value after (absent when removed; left out in the history list)"}
-              console_tracked: {type: boolean, description: Target ownership was recorded for this change}
-              console_before: {type: boolean, description: The console managed this target set before the change}
-              console_after: {type: boolean, description: The console managed this target set after the change}
     Token:
       type: object
       description: >-

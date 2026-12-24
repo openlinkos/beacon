@@ -266,21 +266,6 @@ func deleteConsole(tx kv.Tx, drop func(ConsoleSession) bool) error {
 	return nil
 }
 
-// EachSession calls fn with the records of SSH sessions, the newest first, until fn returns false; the
-// console's lists walk them this way rather than loading them all.
-func (s *Store) EachSession(fn func(SessionRecord) bool) {
-	_ = s.db.View(func(tx kv.Tx) error {
-		tx.Range(bucketSessions, kv.Range{Reverse: true}, func(_, v []byte) bool {
-			var r SessionRecord
-			if json.Unmarshal(v, &r) != nil {
-				return true
-			}
-			return fn(r)
-		})
-		return nil
-	})
-}
-
 // SessionOf is the console session the principal came with (Principal.InConsoleSession), or its device
 // credential (AuthenticateDevice), if it is a person's and has not ended.
 func (s *Store) SessionOf(p Principal) (ConsoleSession, bool) {

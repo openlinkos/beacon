@@ -61,7 +61,7 @@ func recordSetup(t *testing.T) recordWorld {
 	t.Helper()
 	e := testutil.New(t)
 	dir := filepath.Join(t.TempDir(), "rec")
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: dir, Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: dir, Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)
 	}

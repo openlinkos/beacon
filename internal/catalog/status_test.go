@@ -41,8 +41,8 @@ func TestStatusPages(t *testing.T) {
 	if !ok || p.Title.In("zh") != "Example Status (zh)" || p.Title.In("en") != "Example Status" || p.Description.In("zh") != "Whether Example's public services work." {
 		t.Fatalf("public: %+v", p)
 	}
-	if m, _ := p.Component("mirrors"); m.Title.In("zh") != "Mirrors" {
-		t.Errorf("a text without the language falls back to English: %q", m.Title.In("zh"))
+	if i := slices.IndexFunc(p.Components, func(c StatusComponent) bool { return c.Name == "mirrors" }); i < 0 || p.Components[i].Title.In("zh") != "Mirrors" {
+		t.Errorf("a text without the language falls back to English: %+v", p.Components)
 	}
 	if d, ok := c.DefaultStatusPage(); !ok || d.Name != "internal" {
 		t.Errorf("default: %v", d.Name)

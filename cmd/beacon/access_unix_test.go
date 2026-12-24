@@ -4,8 +4,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"net"
 	"os"
 	"os/signal"
@@ -16,6 +14,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // TestAccessCommands: machine groups, a machine's assets and access rules from the host.
@@ -42,7 +42,7 @@ func TestAccessCommands(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sshd.Close() })
-	hostKey := testSigner(t)
+	hostKey := testutil.Signer(t)
 	cfg := &ssh.ServerConfig{NoClientAuth: true}
 	cfg.AddHostKey(hostKey)
 	go func() {
@@ -171,17 +171,4 @@ func TestAccessCommands(t *testing.T) {
 	if code, _, errs := cli("database", "remove", "orders"); code != 1 || !strings.Contains(errs, "no such database") {
 		t.Errorf("removing it twice: %d %s", code, errs)
 	}
-}
-
-func testSigner(t *testing.T) ssh.Signer {
-	t.Helper()
-	_, k, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := ssh.NewSignerFromKey(k)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
 }

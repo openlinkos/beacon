@@ -71,8 +71,6 @@ type Deps struct {
 	PublicAddress string
 	// Pages builds the signed links to sessions' pages, where people replay them; nil: no links.
 	Pages *link.Pages
-	// Leader reports whether this instance holds the HA lease. Nil means always leader (no HA).
-	Leader func() bool
 }
 
 // Gate is the SSH channel.
@@ -182,7 +180,7 @@ func New(d Deps) (*Gate, error) {
 	if err != nil {
 		return nil, err
 	}
-	g := &Gate{d: d, key: k, open: map[uint64]tracked{}, parts: map[uint64]tracked{}, adm: newAdmission(), connectors: &connectorSet{by: map[string]*connector{}}, leader: d.Leader,
+	g := &Gate{d: d, key: k, open: map[uint64]tracked{}, parts: map[uint64]tracked{}, adm: newAdmission(), connectors: &connectorSet{by: map[string]*connector{}},
 		live: liveSet{by: map[string]*liveSession{}}, jobs: jobSet{by: map[string]*runningJob{}},
 		visits: visitSet{by: map[visitKey]*fileVisit{}}}
 	g.echo = &echoer{g: g, pending: map[string]*batch{}}

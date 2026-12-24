@@ -196,7 +196,7 @@ func (b *Bridge) WithdrawResetLinks(ctx context.Context, who Actor, username str
 	n := 0
 	for _, l := range b.d.Store.ResetLinks() {
 		if l.User == username {
-			if err := b.withdraw(ctx, who, l.ID(), b.d.Store.WithdrawLink); err != nil && !errors.Is(err, store.ErrNotFound) {
+			if _, err := b.WithdrawLink(ctx, who, l.ID()); err != nil && !errors.Is(err, store.ErrNotFound) {
 				return n, err
 			}
 			n++

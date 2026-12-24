@@ -12,6 +12,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // TestMachineKnownByEveryHostKey: a machine is known by every host key it offers, not only the one Beacon
@@ -26,8 +27,8 @@ func TestMachineKnownByEveryHostKey(t *testing.T) {
 
 	// vault, critical, was registered with its ECDSA key alone; its sshd has an Ed25519 key as well
 	vaultEC := ecdsaSigner(t)
-	vault := newTargetKeys(t, ca, signer(t), vaultEC)
-	web := newTargetKeys(t, ca, signer(t), ecdsaSigner(t))
+	vault := newTargetKeys(t, ca, testutil.Signer(t), vaultEC)
+	web := newTargetKeys(t, ca, testutil.Signer(t), ecdsaSigner(t))
 	e.routes(map[string]route{
 		"vault.example.net:22":   {to: vault.addr},
 		"vault-2.example.net:22": {to: vault.addr}, // vault's sshd under another name
@@ -59,7 +60,7 @@ func TestMachineKnownByEveryHostKey(t *testing.T) {
 		t.Error("web's keys are not in the audit log")
 	}
 	// so a record given web's other key is refused, the command line's included
-	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "nat-web", Address: store.ConnectorAddress, ConnectorKey: authorized(signer(t)), HostKey: keys[1]}); !errors.Is(err, ErrAlias) || !strings.Contains(err.Error(), "web") {
+	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "nat-web", Address: store.ConnectorAddress, ConnectorKey: authorized(testutil.Signer(t)), HostKey: keys[1]}); !errors.Is(err, ErrAlias) || !strings.Contains(err.Error(), "web") {
 		t.Errorf("a connector machine given web's ECDSA key: %v", err)
 	}
 	// and registering web again where it is still works
@@ -68,7 +69,7 @@ func TestMachineKnownByEveryHostKey(t *testing.T) {
 	}
 
 	// a connector that forwards vault's sshd pins nothing: Beacon asks it for every key
-	ck := signer(t)
+	ck := testutil.Signer(t)
 	e.addConnector(t, "nat-vault", ck, "")
 	e.connectOutTo(t, "nat-vault", ck, vault.serve)
 	waitFor(t, "the refusal", func() bool { return audited(e.st, "machine_host_key_refused", "nat-vault", "vault") })
@@ -84,7 +85,7 @@ func TestMachineKnownByEveryHostKey(t *testing.T) {
 	// command line, and recorded with the machine's other keys once the connector carries the question
 	ecOnlyKey := ecdsaSigner(t)
 	ecOnly := newTargetKeys(t, ca, ecOnlyKey)
-	ek := signer(t)
+	ek := testutil.Signer(t)
 	e.addConnector(t, "nat-ec", ek, "")
 	ecl := e.connectOutTo(t, "nat-ec", ek, ecOnly.serve)
 	waitFor(t, "the refusal", func() bool { return audited(e.st, "machine_host_key_refused", "nat-ec", "Ed25519") })
@@ -112,8 +113,8 @@ func TestMachineKnownByEveryHostKey(t *testing.T) {
 		t.Error("the recorded host keys are not in the audit log")
 	}
 	// a given key the machine does not offer has nothing recorded, and reaches nothing
-	gk := signer(t)
-	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "nat-given", Address: store.ConnectorAddress, ConnectorKey: authorized(gk), HostKey: authorized(signer(t))}); err != nil {
+	gk := testutil.Signer(t)
+	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "nat-given", Address: store.ConnectorAddress, ConnectorKey: authorized(gk), HostKey: authorized(testutil.Signer(t))}); err != nil {
 		t.Fatal(err)
 	}
 	e.connectOutTo(t, "nat-given", gk, e.nat.serve)
@@ -184,7 +185,7 @@ func TestMachineWritesNeedTheirRecord(t *testing.T) {
 	e.routes(map[string]route{"edge.example.net:22": {to: edge.addr}})
 	ctx := context.Background()
 	cli := Actor{Name: "cli:root", Via: "cli"}
-	ck := signer(t)
+	ck := testutil.Signer(t)
 	e.addConnector(t, "nat-rec", ck, "")
 	box, _ := e.st.Machine("box")
 
@@ -210,13 +211,13 @@ func TestMachineWritesNeedTheirRecord(t *testing.T) {
 	if m, _ := e.st.Machine("box"); !store.MachineEqual(m, box) {
 		t.Errorf("box changed: %+v", m)
 	}
-	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "nat-new", Address: store.ConnectorAddress, ConnectorKey: authorized(signer(t))}); !errors.Is(err, store.ErrUnrecorded) {
+	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "nat-new", Address: store.ConnectorAddress, ConnectorKey: authorized(testutil.Signer(t))}); !errors.Is(err, store.ErrUnrecorded) {
 		t.Errorf("a connector machine added without its record: %v", err)
 	}
 	if _, ok := e.st.Machine("nat-new"); ok {
 		t.Error("the connector machine stayed")
 	}
-	if _, err := e.g.SetConnector(ctx, cli, "nat-rec", authorized(signer(t))); !errors.Is(err, store.ErrUnrecorded) {
+	if _, err := e.g.SetConnector(ctx, cli, "nat-rec", authorized(testutil.Signer(t))); !errors.Is(err, store.ErrUnrecorded) {
 		t.Errorf("a connector key set without its record: %v", err)
 	}
 	if m, _ := e.st.Machine("nat-rec"); m.ConnectorFingerprint != ssh.FingerprintSHA256(ck.PublicKey()) {
@@ -240,7 +241,7 @@ func TestMachineWritesNeedTheirRecord(t *testing.T) {
 	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "edge", Address: "edge.example.net"}); err != nil || !audited(e.st, "machine_add", "edge", "edge.example.net:22") {
 		t.Errorf("a machine added once its record can be written: %v", err)
 	}
-	nk := signer(t)
+	nk := testutil.Signer(t)
 	if _, err := e.g.SetConnector(ctx, cli, "nat-rec", authorized(nk)); err != nil || !audited(e.st, "machine_connector", "nat-rec", ssh.FingerprintSHA256(nk.PublicKey())) {
 		t.Errorf("a connector key set once its record can be written: %v", err)
 	}

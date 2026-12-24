@@ -18,11 +18,10 @@ import (
 	"github.com/openlinkos/beacon/internal/metrics"
 )
 
-// Checker resolves the rotations and the nodes' addresses. Resolver nil is the system's resolver.
+// Checker resolves the rotations and the nodes' addresses.
 type Checker struct {
-	Catalog  func() *catalog.Catalog
-	Resolver *net.Resolver
-	Now      func() time.Time
+	Catalog func() *catalog.Catalog
+	Now     func() time.Time
 
 	mu      sync.Mutex
 	samples []named
@@ -33,19 +32,12 @@ type named struct {
 	metrics.Sample
 }
 
-func (c *Checker) resolver() *net.Resolver {
-	if c.Resolver != nil {
-		return c.Resolver
-	}
-	return net.DefaultResolver
-}
-
 // lookup resolves name (or returns it, when it is an address) to its IPv4 addresses.
-func (c *Checker) lookup(ctx context.Context, name string) ([]string, error) {
+func lookup(ctx context.Context, name string) ([]string, error) {
 	if ip := net.ParseIP(name); ip != nil {
 		return []string{ip.String()}, nil
 	}
-	ips, err := c.resolver().LookupIP(ctx, "ip4", name)
+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", name)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +71,7 @@ func (c *Checker) Check(ctx context.Context) {
 		if _, done := rotations[l.Rotation]; done {
 			continue
 		}
-		members, err := c.lookup(ctx, l.Rotation)
+		members, err := lookup(ctx, l.Rotation)
 		ok := 1.0
 		if err != nil {
 			ok = 0
@@ -94,7 +86,7 @@ func (c *Checker) Check(ctx context.Context) {
 		if l.Rotation == "" || !known || members == nil || !cat.Expected(l, now()) {
 			continue
 		}
-		addrs, err := c.lookup(ctx, l.Address)
+		addrs, err := lookup(ctx, l.Address)
 		if err != nil {
 			continue // the node's own name does not resolve: no verdict
 		}

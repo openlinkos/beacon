@@ -1,13 +1,9 @@
 package web
 
 import (
-	"encoding/json"
 	"encoding/xml"
-	"fmt"
 	"html/template"
 	"net/http"
-	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -117,38 +113,6 @@ func mark(brand string) template.HTML {
 	}
 	return template.HTML(ringsMark) //nolint:gosec // G203: constant markup
 }
-
-// statusIcons are the icons the status pages and public landing page draw.
-var statusIcons = []string{"chevron-down", "arrow-left", "arrow-right", "activity", "terminal", "shield-check"}
-
-// statusSprite is the hidden <svg> of the status pages' icons, from the vendored set.
-var statusSprite = func() template.HTML {
-	b, err := static.ReadFile("static/ol/icons.json")
-	if err != nil {
-		panic(err)
-	}
-	var set struct {
-		ViewBox string            `json:"viewBox"`
-		Icons   map[string]string `json:"icons"`
-	}
-	if err := json.Unmarshal(b, &set); err != nil {
-		panic(err)
-	}
-	if !regexp.MustCompile(`^[0-9 ]+$`).MatchString(set.ViewBox) {
-		panic("icons.json: an unexpected viewBox")
-	}
-	var sb strings.Builder
-	sb.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" hidden aria-hidden="true">`)
-	for _, name := range statusIcons {
-		shape, ok := set.Icons[name]
-		if !ok || !iconShape.MatchString(shape) {
-			panic(fmt.Sprintf("icons.json: icon %q is missing or not plain shapes", name))
-		}
-		fmt.Fprintf(&sb, `<symbol id="i-%s" viewBox="%s">%s</symbol>`, name, set.ViewBox, shape)
-	}
-	sb.WriteString(`</svg>`)
-	return template.HTML(sb.String()) //nolint:gosec // G203: built from the vendored icon set, checked above to be plain shapes
-}()
 
 // ---- the Atom feed
 
@@ -312,23 +276,6 @@ func (s *Server) statusBadge(w http.ResponseWriter, r *http.Request, name, compo
 	label = shorten(label, 40)
 	v := &statusView{L: l}
 	public(w, r, "image/svg+xml; charset=utf-8", []byte(badgeLookOf(r.URL.Query()).svg(label, v.stateText(state), badgeColours[state])+"\n"), true)
-}
-
-// statusFuncs are the status templates' functions: icons from the status pages' own set.
-var statusFuncs = template.FuncMap{
-	"icon":   func(name string) (template.HTML, error) { return statusIcon(name, "") },
-	"iconSm": func(name string) (template.HTML, error) { return statusIcon(name, "sm") },
-}
-
-func statusIcon(name, size string) (template.HTML, error) {
-	if !slices.Contains(statusIcons, name) {
-		return "", fmt.Errorf("no icon %q in the status pages' set", name)
-	}
-	cls := "ol-icon"
-	if size == "sm" {
-		cls += " ol-icon-sm"
-	}
-	return template.HTML(`<svg class="` + cls + `" aria-hidden="true"><use href="#i-` + name + `"/></svg>`), nil //nolint:gosec // G203: a known name and class
 }
 
 func (s statusLabels) DaysAgo(n int) string { return i18n.T(s.l, "%d days ago", n) }

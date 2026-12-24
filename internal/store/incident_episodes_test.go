@@ -25,7 +25,7 @@ func TestIncidentEpisodeRecordsReadRestoredAndArchivedStateTogether(t *testing.T
 	}
 	defer func() { _ = db.Close() }()
 	rows, err := db.IncidentEpisodeRecords(t.Context(), IncidentEpisodeFilter{Since: now.Add(-24 * time.Hour), Until: now,
-		RetainedFrom: now.Add(-48 * time.Hour), Severity: "critical", Limit: 2})
+		RetainedFrom: now.Add(-48 * time.Hour), Limit: 2})
 	if err != nil || len(rows) != 2 || rows[0].Episode != open || rows[0].Current == nil ||
 		rows[1].Episode != closed || rows[1].Archived == nil {
 		t.Fatalf("restored starts and resolved archive disagree: %+v %v", rows, err)

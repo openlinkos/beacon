@@ -167,11 +167,6 @@ button:hover {
   color: var(--ink);
 }
 
-button svg {
-  width: 18px;
-  height: 18px;
-}
-
 ol {
   margin: 0;
   padding: clamp(6px, 1.4svh, 14px) 22px;
@@ -189,15 +184,6 @@ time {
   color: var(--ink-2);
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
-}
-
-.count {
-  position: relative;
-  display: inline-block;
-}
-
-.count i {
-  font-style: normal;
 }
 
 li div {
@@ -288,53 +274,6 @@ code {
   box-shadow: 0 0 9px color-mix(in oklab, var(--ember) 80%, transparent);
 }
 
-.play {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 15px 22px;
-  border-top: 1px solid var(--night-line);
-  color: var(--ink);
-  font-size: 16px;
-  font-weight: 500;
-}
-
-.play svg {
-  width: 13px;
-  height: 13px;
-}
-
-.play svg {
-  transition: transform var(--quick) var(--ease);
-}
-
-/* under the pointer the row is a shade lighter, and the triangle leans towards the film */
-.play::before {
-  position: absolute;
-  inset: 0;
-  background: var(--night-ink);
-  content: '';
-  opacity: 0;
-  transition: opacity var(--quick) var(--ease);
-}
-
-.play:hover::before {
-  opacity: 0.07;
-}
-
-.play:hover svg {
-  transform: translateX(3px);
-}
-
-button svg {
-  transition: transform var(--quick) var(--ease);
-}
-
-button:active svg {
-  transform: rotate(-30deg);
-}
-
 @property --n {
   inherits: false;
   initial-value: 0;
@@ -347,8 +286,7 @@ button:active svg {
     animation: stand var(--settle) var(--ease) 0.15s backwards;
   }
 
-  li,
-  .play {
+  li {
     animation: come var(--arrive) var(--ease) var(--at) backwards;
   }
 
@@ -377,11 +315,6 @@ button:active svg {
   .light.relief,
   .panel::after {
     animation: relief 2800ms ease-out var(--up) both;
-  }
-
-  /* asked for again, the arrow goes round once */
-  button.turned svg {
-    animation: turn 500ms var(--ease);
   }
 }
 
@@ -444,12 +377,6 @@ button:active svg {
   }
 }
 
-@keyframes turn {
-  from {
-    transform: rotate(360deg);
-  }
-}
-
 @media (max-width: 999px) {
   .panel {
     border-bottom: 1px solid transparent;
@@ -480,8 +407,7 @@ button:active svg {
 
 @media (max-width: 640px) {
   header,
-  ol,
-  .play {
+  ol {
     padding-inline: 16px;
   }
 

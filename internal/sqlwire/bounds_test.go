@@ -59,7 +59,7 @@ func TestMySQLColumnNamesBounded(t *testing.T) {
 	go func() {
 		seq := byte(0)
 		for range 300 {
-			if _, err := w.Write(myPackets(nil, &seq, col)); err != nil {
+			if _, err := w.Write(myPackets(&seq, col)); err != nil {
 				return
 			}
 		}

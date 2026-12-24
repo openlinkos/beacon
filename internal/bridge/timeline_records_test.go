@@ -26,8 +26,8 @@ func oldTimeline(ctx context.Context, b *Bridge, g *store.Group, w Window, acces
 	}
 	notifications := notificationEvents(g)
 	for _, e := range notifications {
-		if e.Event.Event == "" {
-			add(e.Event)
+		if e.Event == "" {
+			add(e)
 		}
 	}
 	for _, a := range g.PriorAcks {
@@ -88,8 +88,8 @@ func oldTimeline(ctx context.Context, b *Bridge, g *store.Group, w Window, acces
 		add(Event{At: g.ResolvedAt, Kind: "resolved"})
 	}
 	for _, e := range notifications {
-		if e.Event.Event != "" {
-			add(e.Event)
+		if e.Event != "" {
+			add(e)
 		}
 	}
 	sort.SliceStable(ev, func(i, j int) bool { return ev[i].At.Before(ev[j].At) })

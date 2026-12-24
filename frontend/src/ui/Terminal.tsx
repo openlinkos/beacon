@@ -27,11 +27,10 @@ export type TerminalPerson = { id: string; name: string; share: string; mode: 'w
 export type TerminalEvent = {
   status: TerminalStatus
   sessionId?: string // the recorded session, once the server names it
-  user?: string // the account on the machine
-  error?: { text: string; code?: string; technical?: string } // what failed, in the person's words
+  error?: { text: string; code?: string } // what failed, in the person's words
   participants?: TerminalPerson[] // who is in it through a share now
   you?: TerminalPerson // joining: the person's own place
-  session?: { machine: string; account?: string; agent: string; principal?: string } // watching or joining: whose session
+  session?: { machine: string; account?: string; agent: string } // watching or joining: whose session
   exit?: number // a shell in a pod: the exit status the cluster reported
 }
 
@@ -41,8 +40,6 @@ export type TerminalPod = { cluster: string; namespace: string; pod: string; con
 export type TerminalHandle = {
   focus: () => void
   findNext: (text: string) => boolean
-  findPrevious: (text: string) => boolean
-  clearSearch: () => void
   paste: (text: string) => void
   send: (text: string) => void // input from elsewhere (typing in every tab): sent as is, not shown as typed here
 }

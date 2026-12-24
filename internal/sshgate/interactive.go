@@ -146,7 +146,7 @@ func (g *Gate) InteractiveShell(ctx context.Context, who Actor, machineName stri
 	inputDone := make(chan struct{})
 	go func() {
 		defer close(inputDone)
-		g.terminalInput(ctx, who, m, s, ioStreams.Events, func(c, r int) {
+		g.terminalInput(ctx, s, ioStreams.Events, func(c, r int) {
 			win := struct{ Cols, Rows, Wpx, Hpx uint32 }{Cols: uint32(c), Rows: uint32(r)}
 			_, _ = tch.SendRequest("window-change", false, ssh.Marshal(&win))
 		}, func() { _ = tch.Close() }, func() { _ = tch.CloseWrite() })
@@ -249,9 +249,9 @@ func (g *Gate) terminalStarted(m store.Machine, s *session, io ShellIO) {
 }
 
 // terminalInput passes a terminal's events to its session until they end, or ctx does (cancelled is
-// called then): each resize is recorded, then given to resize; what is typed goes through typeIn. When the frontend's events
-// end, done closes the machine's input.
-func (g *Gate) terminalInput(ctx context.Context, who Actor, m store.Machine, s *session, events <-chan ShellEvent, resize func(cols, rows int), cancelled, done func()) {
+// called then): each resize is recorded, then given to resize; what is typed goes through typeIn. When
+// the frontend's events end, done closes the machine's input.
+func (g *Gate) terminalInput(ctx context.Context, s *session, events <-chan ShellEvent, resize func(cols, rows int), cancelled, done func()) {
 	defer s.stopInput()
 	for {
 		select {

@@ -9,8 +9,8 @@ terminal and live sessions are the API's WebSockets (`/api/v1/machines/{name}/te
 ## Layout
 
 - `src/areas/<area>/index.tsx` (monitoring, access, vault, platform): each area's routes,
-  redirects, navigation items and command palette providers (`Area` in `src/lib/router.tsx`).
-  `src/areas/index.ts` lists them; the sidebar's groups and their order are in `src/shell.tsx`.
+  navigation items and command palette providers (`Area` in `src/lib/router.tsx`).
+  `src/areas/index.ts` lists them; the menu's groups and their order are in `src/views.ts`.
 - `src/lib/`: `api.ts` (`api.get/post/put/patch/del`, `ApiError`, `useResource`), `i18n.tsx`
   (`t()`, `msg()`, formatters), `router.tsx`, `session.tsx` (`useMe`, `useCan`).
 - `src/ui/`: the shared components (DataTable, Dialog, Modal and useConfirm, Tree, Tag, Toasts,

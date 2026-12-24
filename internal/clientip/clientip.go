@@ -35,9 +35,6 @@ func (r *Resolver) SetTrusted(trusted []netip.Prefix) {
 	r.trusted.Store(&cp)
 }
 
-// Trusted reports whether a is a trusted proxy.
-func (r *Resolver) Trusted(a netip.Addr) bool { return r.isTrusted(a) }
-
 func (r *Resolver) isTrusted(a netip.Addr) bool {
 	if r == nil {
 		return false
@@ -76,25 +73,6 @@ func parse(s string) netip.Addr {
 		}
 	}
 	return a.WithZone("").Unmap()
-}
-
-// Forwarded returns the client address passed on by a trusted proxy: the TCP peer is a trusted proxy
-// and the address was actually taken from X-Real-IP (with use_x_real_ip) or X-Forwarded-For.
-// Otherwise ok is false.
-func (r *Resolver) Forwarded(req *http.Request) (client netip.Addr, ok bool) {
-	remote := Remote(req)
-	if !remote.IsValid() || !r.isTrusted(remote) {
-		return netip.Addr{}, false
-	}
-	if r.useXRealIP && parse(req.Header.Get("X-Real-IP")).IsValid() {
-		c, _ := r.ClientIP(req)
-		return c, true
-	}
-	if len(req.Header.Values("X-Forwarded-For")) == 0 {
-		return netip.Addr{}, false
-	}
-	c, _ := r.ClientIP(req)
-	return c, c != remote
 }
 
 // ClientIP returns the client IP and the TCP source address.

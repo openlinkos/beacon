@@ -371,6 +371,7 @@ func serve(args []string, stderr io.Writer) int {
 			log.Info("the settings follow the environment", "changed", strings.Join(changed, ", "))
 		}
 	}
+	followCheckpointInterval(st, mgr)
 	cfg, _ := mgr.Current()
 
 	if !boot.HAEnabled {

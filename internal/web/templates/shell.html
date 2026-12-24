@@ -25,7 +25,7 @@
 <div class="bc-shared">
   <header class="ol-topbar">
     <a class="ol-brand" href="{{.Home}}">{{.Mark}}<span>Beacon</span></a>
-    <nav aria-label="{{.S.Breadcrumb}}"><ol class="ol-breadcrumb">{{range .Crumbs}}<li>{{if .Href}}<a href="{{.Href}}">{{.Label}}</a>{{else}}{{.Label}}{{end}}</li>{{end}}</ol></nav>
+    <nav aria-label="{{.S.Breadcrumb}}"><ol class="ol-breadcrumb">{{range .Crumbs}}<li>{{.}}</li>{{end}}</ol></nav>
     {{if .Access}}<p class="bc-access">{{.Access}}</p>{{end}}
   </header>
   <main class="ol-content" id="main" tabindex="-1">

@@ -29,7 +29,7 @@ func TestMachineWriteNeedsItsRecord(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	e := testutil.NewWith(t, func(d *bridge.Deps) { d.Store = st })
 	e.Store = st
-	gate, err := sshgate.New(sshgate.Deps{Store: st, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"),
+	gate, err := sshgate.New(sshgate.Deps{Store: st, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestMachineWriteNeedsItsRecord(t *testing.T) {
 	if _, err := db.Exec("CREATE TRIGGER reject_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'test write rejection'); END"); err != nil {
 		t.Fatal(err)
 	}
-	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(lockSigner(t).PublicKey())))
+	key := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testutil.Signer(t).PublicKey())))
 	code, out := c.do("PUT", "/api/v1/machines/nat-1/connector", writer, `{"key": "`+key+`"}`)
 	if code != http.StatusServiceUnavailable || out["code"] != "audit.not_recorded" {
 		t.Errorf("a connector key set without its record: %d %v", code, out)

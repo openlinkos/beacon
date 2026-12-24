@@ -37,7 +37,7 @@ import (
 var statusTemplates embed.FS
 
 func parseStatus(page string) *template.Template {
-	return template.Must(template.New("").Funcs(statusFuncs).ParseFS(statusTemplates, "templates/status/layout.html", "templates/status/"+page))
+	return template.Must(template.New("").Funcs(iconFuncs(statusIcons)).ParseFS(statusTemplates, "templates/status/layout.html", "templates/status/"+page))
 }
 
 var (
@@ -152,9 +152,9 @@ func hostOnly(h string) string {
 }
 
 // robotsTxt lets search engines read the public pages (/, the status pages and what they load) and
-// keeps them out of the console, the API, MCP and the old paths of the pages that signed links open.
+// keeps them out of the console, the API and MCP.
 const robotsTxt = "User-agent: *\nAllow: /\nAllow: /status\nAllow: /static/\n" +
-	"Disallow: /console\nDisallow: /api/\nDisallow: /mcp\nDisallow: /alerts/\nDisallow: /sessions/\n"
+	"Disallow: /console\nDisallow: /api/\nDisallow: /mcp\n"
 
 func (s *Server) robots(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -377,7 +377,7 @@ type statusView struct {
 	L                                 statusLabels
 	Root, Canonical, Feed, JSON       string
 	Description                       string
-	Tone, StateText                   string
+	Tone                              string
 	Langs                             []langLink
 	LangName                          string
 	Alternates                        []langLink
@@ -507,7 +507,6 @@ func (c componentView) RecentDays() []cellView {
 
 type incidentView struct {
 	ID, Title, Href, Tone, Impact, State string
-	ImpactTone                           string
 	Components                           string
 	Started, StartedISO                  string
 	Resolved, ResolvedISO, Took          string
@@ -516,7 +515,6 @@ type incidentView struct {
 
 type updateView struct {
 	When, WhenISO, Kind, Text, By string
-	Agent                         bool
 }
 
 type windowView struct {
@@ -574,7 +572,7 @@ func (s *Server) statusView(r *http.Request, p *status.Page, def catalog.StatusP
 	v.SignIn, v.private = s.consoleLink(r, l, onHost)
 	v.Powered = s.poweredBy(l)
 	v.base, v.q, v.l, v.loc = base, q, l, s.loc()
-	v.Tone, v.StateText = stateTone(p.Status), v.stateText(p.Status)
+	v.Tone = stateTone(p.Status)
 	v.Updated = v.L.updatedAt(v.clock(p.Updated))
 	// the same page in each language: the menu names the language always, since the address without it
 	// follows the browser; the alternates for search engines are each language's own address, and the
@@ -700,7 +698,7 @@ func stateTone(state string) string {
 }
 
 func (v *statusView) incident(in status.Incident, all bool) incidentView {
-	iv := incidentView{ID: in.ID, Title: in.Title, Href: v.base + "/incidents/" + in.ID + v.q, Tone: stateTone(in.Impact), ImpactTone: stateTone(in.Impact), Impact: v.stateText(in.Impact),
+	iv := incidentView{ID: in.ID, Title: in.Title, Href: v.base + "/incidents/" + in.ID + v.q, Tone: stateTone(in.Impact), Impact: v.stateText(in.Impact),
 		Started: v.clock(in.Started), StartedISO: in.Started.UTC().Format(time.RFC3339)}
 	iv.State = v.L.Ongoing
 	if in.Status == "resolved" {
@@ -715,7 +713,7 @@ func (v *statusView) incident(in status.Incident, all bool) incidentView {
 		if !all && i >= 3 {
 			break
 		}
-		uv := updateView{When: v.clock(u.At), WhenISO: u.At.UTC().Format(time.RFC3339), Text: u.Text, Agent: u.By == "agent"}
+		uv := updateView{When: v.clock(u.At), WhenISO: u.At.UTC().Format(time.RFC3339), Text: u.Text}
 		switch u.Kind {
 		case "detected":
 			uv.Kind = v.L.Detected
@@ -726,7 +724,7 @@ func (v *statusView) incident(in status.Incident, all bool) incidentView {
 		default:
 			uv.Kind = v.L.Update
 			uv.By = v.L.ByPerson
-			if uv.Agent {
+			if u.By == "agent" {
 				uv.By = v.L.ByAgent
 			}
 		}

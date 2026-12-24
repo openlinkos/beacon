@@ -88,12 +88,12 @@ function useLog<T extends Entry>(path: string, key: string, query: Query, asked?
 }
 
 // FilterBy is a value of an unfolded entry, in its words, that filters the list by it; pressed again, it stops.
-function FilterBy({ name, value, text = value, code }: { name: string; value: string; text?: string; code?: boolean }) {
+function FilterBy({ name, value, code }: { name: string; value: string; code?: boolean }) {
   const { t } = useI18n()
   const on = useQueryParam(name) === value
   return (
-    <button type="button" className="link-button" aria-pressed={on} title={on ? t('Clear filter') : t('Filter by {what}', { what: text })} onClick={() => setFilter({ [name]: on ? null : value })}>
-      {code ? <code>{text}</code> : text}
+    <button type="button" className="link-button" aria-pressed={on} title={on ? t('Clear filter') : t('Filter by {what}', { what: value })} onClick={() => setFilter({ [name]: on ? null : value })}>
+      {code ? <code>{value}</code> : value}
     </button>
   )
 }

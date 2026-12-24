@@ -125,13 +125,9 @@ func TestExerciseOriginRequiresTheRawFirstQuorum(t *testing.T) {
 			e.now = e.now.Add(time.Minute)
 			webhook.Status, webhook.Alerts[0].Status = "resolved", "resolved"
 			send()
-			originFilter := "unknown"
-			if tc.proved {
-				originFilter = store.ExerciseOrigin
-			}
-			page, err := e.b.incidentOutcomes(OutcomeQuery{Group: id, Origin: originFilter})
+			page, err := e.outcomesOf(id, "", 0)
 			if err != nil || len(page.Outcomes) != 1 {
-				t.Fatalf("unexpected stored origin: %+v %v", page, err)
+				t.Fatalf("one outcome: %+v %v", page, err)
 			}
 			outcome := page.Outcomes[0]
 			if tc.proved && (outcome.Origin != store.ExerciseOrigin || outcome.ExerciseRun != run.ID) {

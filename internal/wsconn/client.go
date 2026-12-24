@@ -19,18 +19,15 @@ import (
 
 // DialOptions are how Dial connects. MaxMessage is the most a message from the server may hold (0:
 // 64 KiB): a longer one ends the connection. TLS is the configuration of a wss:// connection (nil: the
-// system's roots); its ServerName is the URL's host unless set. Header is sent with the handshake; Dial
-// adds no Origin of its own, as a client outside a browser has none.
+// system's roots); its ServerName is the URL's host unless set. Dial sends no Origin, as a client outside
+// a browser has none.
 type DialOptions struct {
 	MaxMessage int
 	TLS        *tls.Config
-	Header     http.Header
 	// ReadTimeout, when set, is the longest a read waits for each frame from the server, pings and
 	// pongs as well as messages, as a server's reads do; 0: a read waits as long as the deadline set
 	// with SetDeadline allows.
 	ReadTimeout time.Duration
-	// NetDial connects (nil: a net.Dialer).
-	NetDial func(ctx context.Context, network, addr string) (net.Conn, error)
 }
 
 // HandshakeError is a server's answer other than switching to a WebSocket: its status, and the start of
@@ -69,12 +66,8 @@ func Dial(ctx context.Context, rawURL string, o DialOptions) (*Conn, error) {
 	if u.Port() == "" {
 		addr = net.JoinHostPort(u.Hostname(), port)
 	}
-	dial := o.NetDial
-	if dial == nil {
-		var d net.Dialer
-		dial = d.DialContext
-	}
-	nc, err := dial(ctx, "tcp", addr)
+	var d net.Dialer
+	nc, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -111,11 +104,11 @@ func upgrade(ctx context.Context, nc net.Conn, u *url.URL, o DialOptions) (*Conn
 		}
 		nc = tc
 	}
-	return handshake(nc, u, o.Header)
+	return handshake(nc, u)
 }
 
 // handshake asks the server on nc to switch to a WebSocket and checks its answer.
-func handshake(nc net.Conn, u *url.URL, header http.Header) (*Conn, error) {
+func handshake(nc net.Conn, u *url.URL) (*Conn, error) {
 	var k [16]byte
 	if _, err := rand.Read(k[:]); err != nil {
 		return nil, err
@@ -123,9 +116,6 @@ func handshake(nc net.Conn, u *url.URL, header http.Header) (*Conn, error) {
 	key := base64.StdEncoding.EncodeToString(k[:])
 	req := &http.Request{Method: http.MethodGet, URL: &url.URL{Scheme: "http", Host: u.Host, Path: u.Path, RawPath: u.RawPath, RawQuery: u.RawQuery},
 		Host: u.Host, Header: http.Header{}, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1}
-	for name, values := range header {
-		req.Header[name] = append([]string(nil), values...)
-	}
 	req.Header.Set("Upgrade", "websocket")
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Sec-WebSocket-Key", key)

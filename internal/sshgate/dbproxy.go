@@ -160,7 +160,7 @@ func (g *Gate) forwardPostgres(ctx context.Context, client *chanConn, who Actor,
 			params[k] = v
 		}
 	}
-	g.forwardSignIn(ctx, client, who, d, account, database, func(server sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
+	g.forwardSignIn(client, who, d, account, database, func(server sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
 		sctx, cancel := context.WithTimeout(ctx, dbHandshakeWait)
 		defer cancel()
 		return sqlwire.Connect(sctx, server, l, database, params)
@@ -202,7 +202,7 @@ func (g *Gate) forwardMySQL(ctx context.Context, client *chanConn, who Actor, d 
 	if database == "" {
 		database = d.Default
 	}
-	g.forwardSignIn(ctx, client, who, d, account, database, func(_ sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
+	g.forwardSignIn(client, who, d, account, database, func(_ sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
 		return pending.SignIn(sctx, hello, l, database)
 	}, func(err error) {
 		code, state := uint16(1045), "28000"
@@ -236,7 +236,7 @@ type dbRelay struct {
 // (signIn), tells the client it is in (welcome; nil: nothing to tell) or why not (refuse), and relays
 // the two connections, read by the reader reader makes; relayed as relay says with the kept login (nil:
 // as they come).
-func (g *Gate) forwardSignIn(ctx context.Context, client *chanConn, who Actor, d store.Database, account, database string,
+func (g *Gate) forwardSignIn(client *chanConn, who Actor, d store.Database, account, database string,
 	signIn func(sqlwire.Server, sqlwire.Login) (*sqlwire.Conn, error), refuse func(error), welcome func(*sqlwire.Conn) error,
 	reader func(sqlwire.Login, *sqlwire.Conn) dbProtocol, relay func(sqlwire.Login) dbRelay) {
 	d, kept, err := g.dbLogin(d, account)

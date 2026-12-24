@@ -70,15 +70,6 @@ func New(o Options) (*Client, error) {
 	return &Client{url: u, region: o.Region, bucket: o.Bucket, id: o.AccessKeyID, key: o.SecretAccessKey, http: hc}, nil
 }
 
-// Put stores body under key, over what was there.
-func (c *Client) Put(ctx context.Context, key string, body []byte) error {
-	req, err := c.request(ctx, http.MethodPut, key, nil, body)
-	if err != nil {
-		return err
-	}
-	return c.status(req, key, http.StatusOK)
-}
-
 // putFile publishes one immutable spool file without copying it into a session-sized allocation.
 func (c *Client) putFile(ctx context.Context, key, path string) error {
 	f, err := os.Open(path) //nolint:gosec // inside the recordings spool
@@ -98,7 +89,7 @@ func (c *Client) putFile(ctx context.Context, key, path string) error {
 	if size == 0 {
 		body = http.NoBody
 	}
-	req, err := c.signedRequest(ctx, http.MethodPut, key, nil, body, hex.EncodeToString(digest.Sum(nil)))
+	req, err := c.signedRequest(ctx, http.MethodPut, key, body, hex.EncodeToString(digest.Sum(nil)))
 	if err != nil {
 		return err
 	}
@@ -108,7 +99,7 @@ func (c *Client) putFile(ctx context.Context, key, path string) error {
 
 // Get returns what is under key; the caller closes it.
 func (c *Client) Get(ctx context.Context, key string) (io.ReadCloser, error) {
-	req, err := c.request(ctx, http.MethodGet, key, nil, nil)
+	req, err := c.request(ctx, http.MethodGet, key)
 	if err != nil {
 		return nil, err
 	}
@@ -123,36 +114,9 @@ func (c *Client) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	return res.Body, nil
 }
 
-// GetAll reads what is under key into memory (transcripts are small; recordings replay streamed).
-func (c *Client) GetAll(ctx context.Context, key string) ([]byte, error) {
-	r, err := c.Get(ctx, key)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = r.Close() }()
-	return io.ReadAll(r)
-}
-
-// Stat returns key's size, or an error naming a missing object.
-func (c *Client) Stat(ctx context.Context, key string) (int64, error) {
-	req, err := c.request(ctx, http.MethodHead, key, nil, nil)
-	if err != nil {
-		return 0, err
-	}
-	res, err := c.http.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer func() { _ = res.Body.Close() }()
-	if res.StatusCode != http.StatusOK {
-		return 0, c.failure(res, key)
-	}
-	return res.ContentLength, nil
-}
-
 // Remove deletes key; deleting what is not there is not an error.
 func (c *Client) Remove(ctx context.Context, key string) error {
-	req, err := c.request(ctx, http.MethodDelete, key, nil, nil)
+	req, err := c.request(ctx, http.MethodDelete, key)
 	if err != nil {
 		return err
 	}
@@ -170,22 +134,18 @@ func (c *Client) Remove(ctx context.Context, key string) error {
 	return nil
 }
 
-// request builds the signed request for one object. body is the payload for PUT (nil elsewhere,
-// which is the empty payload's hash).
-func (c *Client) request(ctx context.Context, method, key string, query url.Values, body []byte) (*http.Request, error) {
-	payload := sha256.Sum256(body)
-	return c.signedRequest(ctx, method, key, query, bytes.NewReader(body), hex.EncodeToString(payload[:]))
+// request builds the signed request of one object that carries no body.
+func (c *Client) request(ctx context.Context, method, key string) (*http.Request, error) {
+	empty := sha256.Sum256(nil)
+	return c.signedRequest(ctx, method, key, http.NoBody, hex.EncodeToString(empty[:]))
 }
 
-func (c *Client) signedRequest(ctx context.Context, method, key string, query url.Values, body io.Reader, hash string) (*http.Request, error) {
+func (c *Client) signedRequest(ctx context.Context, method, key string, body io.Reader, hash string) (*http.Request, error) {
 	if key == "" || strings.Contains(key, "..") || strings.HasPrefix(key, "/") {
 		return nil, fmt.Errorf("s3: the object key %q is not a plain relative path", key)
 	}
 	u := *c.url
 	u.Path = strings.TrimSuffix(u.Path, "/") + "/" + c.bucket + "/" + escapeKey(key)
-	if query != nil {
-		u.RawQuery = query.Encode()
-	}
 	now := time.Now().UTC()
 	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {

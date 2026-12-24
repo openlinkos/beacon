@@ -59,7 +59,7 @@ func openDB(t *testing.T) kv.DB {
 	return db
 }
 
-func newTable(t *testing.T, db kv.DB) *Table {
+func newTable(t *testing.T) *Table {
 	t.Helper()
 	sk := testSK()
 	return &Table{
@@ -74,7 +74,7 @@ func newTable(t *testing.T, db kv.DB) *Table {
 func TestCommitDoesNotScanBucket(t *testing.T) {
 	// red-before: writeHead ranged the bucket and would pick up any row whose HMAC verified.
 	db := openDB(t)
-	tab := newTable(t, db)
+	tab := newTable(t)
 	bucket := tab.Bucket
 	if err := db.Update(func(tx kv.Tx) error {
 		if err := tx.Put(bucket, []byte("extra"), []byte(`{"sneak":true}`)); err != nil {
@@ -122,7 +122,7 @@ func TestCommitDoesNotScanBucket(t *testing.T) {
 
 func TestStaleEpochIsFailsafe(t *testing.T) {
 	db := openDB(t)
-	tab := newTable(t, db)
+	tab := newTable(t)
 	if err := db.Update(func(tx kv.Tx) error {
 		h, err := tab.Commit(tx, map[string][]byte{"k": []byte("v1")}, nil)
 		if err != nil {
@@ -166,15 +166,15 @@ func TestStaleEpochIsFailsafe(t *testing.T) {
 
 func TestCatchUpRewritesFile(t *testing.T) {
 	db := openDB(t)
-	tab := newTable(t, db)
+	tab := newTable(t)
 	if err := db.Update(func(tx kv.Tx) error {
 		_, err := tab.Commit(tx, map[string][]byte{"k": []byte("v")}, nil)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if tab.Anchor.Epoch("settings") != 0 {
-		t.Fatal("the file should still be empty before AfterCommit")
+	if e, err := tab.fileEpoch(); err != nil || e != 0 {
+		t.Fatalf("the file should still be empty before AfterCommit: %d, %v", e, err)
 	}
 	var res LoadResult
 	_ = db.View(func(tx kv.Tx) error {
@@ -184,8 +184,8 @@ func TestCatchUpRewritesFile(t *testing.T) {
 	if res.Status != StatusCatchUp {
 		t.Fatalf("catch-up: %v", res.Status)
 	}
-	if tab.Anchor.Epoch("settings") != 1 {
-		t.Fatalf("catch-up did not rewrite the file: %d", tab.Anchor.Epoch("settings"))
+	if e, err := tab.fileEpoch(); err != nil || e != 1 {
+		t.Fatalf("catch-up did not rewrite the file: %d, %v", e, err)
 	}
 	if !Accept(res, "k", []byte("v")) {
 		t.Fatal("catch-up should Accept like OK")
@@ -220,37 +220,8 @@ func TestAfterCommitFsyncs(t *testing.T) {
 
 func TestCommitFailsafeDoesNotWrite(t *testing.T) {
 	db := openDB(t)
-	tab := newTable(t, db)
+	tab := newTable(t)
 	if err := db.Update(func(tx kv.Tx) error {
-		h, err := tab.Commit(tx, map[string][]byte{"k": []byte("v")}, nil)
-		if err != nil {
-			return err
-		}
-		return tab.AfterCommit(h)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Update(func(tx kv.Tx) error {
-		return tx.Delete(tab.Bucket, tab.HeadKey)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	err := db.Update(func(tx kv.Tx) error {
-		_, err := tab.Commit(tx, map[string][]byte{"other": []byte("x")}, nil)
-		return err
-	})
-	if err == nil {
-		t.Fatal("Commit on a missing head should fail")
-	}
-}
-
-func TestRebuildRestoresAccept(t *testing.T) {
-	db := openDB(t)
-	tab := newTable(t, db)
-	if err := db.Update(func(tx kv.Tx) error {
-		if err := tx.Put(tab.Bucket, []byte("k"), []byte("v")); err != nil {
-			return err
-		}
 		h, err := tab.Commit(tx, map[string][]byte{"k": []byte("v")}, nil)
 		if err != nil {
 			return err
@@ -270,23 +241,11 @@ func TestRebuildRestoresAccept(t *testing.T) {
 		}
 		return nil
 	})
-	if err := db.Update(func(tx kv.Tx) error {
-		h, err := tab.Rebuild(tx, map[string][]byte{"k": []byte("v")})
-		if err != nil {
-			return err
-		}
-		return tab.AfterCommit(h)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.View(func(tx kv.Tx) error {
-		res := tab.Load(tx)
-		if res.Status != StatusOK && res.Status != StatusCatchUp {
-			t.Fatalf("after rebuild: %v", res.Status)
-		}
-		if !Accept(res, "k", []byte("v")) {
-			t.Fatal("rebuild did not restore Accept")
-		}
-		return nil
+	err := db.Update(func(tx kv.Tx) error {
+		_, err := tab.Commit(tx, map[string][]byte{"other": []byte("x")}, nil)
+		return err
 	})
+	if err == nil {
+		t.Fatal("Commit on a missing head should fail")
+	}
 }

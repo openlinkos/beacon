@@ -10,6 +10,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // TestMachineGatewayRoutes: the machines' views say which machine each goes through and what goes
@@ -17,7 +18,7 @@ import (
 // in use is not removed (machine.gateway_in_use), and a gateway that cannot be one is bad input.
 func TestMachineGatewayRoutes(t *testing.T) {
 	e, c, _ := lockSetup(t)
-	hk := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(lockSigner(t).PublicKey())))
+	hk := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testutil.Signer(t).PublicKey())))
 	if err := e.Store.PutMachine(store.Machine{Name: "db-1", Address: "10.0.0.12:22", Gateway: "edge-1", User: "beacon", HostKey: hk, Added: time.Now()}); err != nil {
 		t.Fatal(err)
 	}

@@ -196,7 +196,7 @@ func (s *session) start(kind, command string) error {
 	if cols <= 0 || rows <= 0 {
 		cols, rows = 120, 40
 	}
-	w, err := createEvidence(s.g.d.Files, rec.Recording+".cast")
+	w, err := s.g.d.Files.CreateStaged(rec.Recording + ".cast")
 	if err != nil {
 		return s.startError("create recording", err)
 	}

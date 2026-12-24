@@ -191,14 +191,6 @@ func (k *KubeSession) Transfer(t store.TransferRecord, err error) {
 // other), from its mode bits as stat gives them.
 func FileMode(perm uint32) (mode, typ string) { return modeString(perm) }
 
-// Stopped reports whether Beacon closed the session itself (a person ended it, or its recording took no
-// more), and why, in the record's words.
-func (k *KubeSession) Stopped() string {
-	k.s.mu.Lock()
-	defer k.s.mu.Unlock()
-	return k.s.stopped
-}
-
 // Finish files the session as it ended, with the exit status an exec reported (nil when none), and
 // returns its record: the transcript beside the recording, the record, the audit log, the chat, and a
 // command record for an exec.

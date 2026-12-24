@@ -154,9 +154,9 @@ export function Tabs({ label, items, value, onChange }: { label: string; items: 
 }
 
 // Card is a part of a page on a surface of its own.
-export function Card({ title, actions, plain, children }: { title?: ReactNode; actions?: ReactNode; plain?: boolean; children: ReactNode }) {
+export function Card({ title, actions, children }: { title?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="card" data-plain={plain ? 'true' : undefined}>
+    <section className="card">
       {(title || actions) && <header><h2>{title}</h2>{actions && <div className="card-actions">{actions}</div>}</header>}
       {children}
     </section>

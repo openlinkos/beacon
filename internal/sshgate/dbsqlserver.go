@@ -43,7 +43,7 @@ func (g *Gate) forwardSQLServer(ctx context.Context, client *chanConn, who Actor
 	if database == "" {
 		database = d.Default
 	}
-	g.forwardSignIn(ctx, client, who, d, account, database, func(server sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
+	g.forwardSignIn(client, who, d, account, database, func(server sqlwire.Server, l sqlwire.Login) (*sqlwire.Conn, error) {
 		sctx, cancel := context.WithTimeout(ctx, dbHandshakeWait)
 		defer cancel()
 		return sqlwire.ConnectAs(sctx, server, l, database, login)

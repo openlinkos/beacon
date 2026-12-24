@@ -23,12 +23,26 @@ func storagePath(b config.Bootstrap) string {
 	return filepath.Join(b.DataDir, "beacon.db")
 }
 
+// statementTimeout is how long one PostgreSQL statement may run, and a session wait for a lock or sit
+// idle in a transaction, before the server cancels it: one that hangs would hold up every other write.
+const statementTimeout = 15 * time.Second
+
 func storeOptions(b config.Bootstrap) store.Options {
 	return store.Options{
-		Driver: b.StorageDriver,
-		Path:   storagePath(b),
-		DSN:    b.PostgresDSN,
+		Driver:           b.StorageDriver,
+		Path:             storagePath(b),
+		DSN:              b.PostgresDSN,
+		StatementTimeout: statementTimeout,
 	}
+}
+
+// followCheckpointInterval has the store sign its logs as often as the settings say, now and after each
+// change. The settings are in the database, so they are read only once it is open.
+func followCheckpointInterval(st *store.Store, mgr *config.Manager) {
+	set := func(c *config.Config) { st.SetCheckpointInterval(c.Storage.Audit.CheckpointInterval.D()) }
+	mgr.OnChange(set)
+	cfg, _ := mgr.Current()
+	set(cfg)
 }
 
 func openRead(stderr io.Writer, b config.Bootstrap) (*store.Store, bool) {
@@ -80,16 +94,37 @@ func auditCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer func() { _ = st.Close() }()
+	audit, signIns := verifyAuditChain(st, *from, stdout), verifySignInChain(st, stdout)
+	if !audit || !signIns {
+		return 1
+	}
+	return 0
+}
+
+// verifySignInChain says on stdout whether the sign-in log's chain is whole, and reports it.
+func verifySignInChain(st *store.Store, stdout io.Writer) bool {
+	res, err := st.VerifySignIns()
+	if err != nil {
+		fmt.Fprintf(stdout, "sign-in chain broken at %d: %v\n", res.BrokenAt, err)
+		return false
+	}
+	fmt.Fprintf(stdout, "sign-in chain OK: %d records\n", res.Events)
+	return true
+}
+
+// verifyAuditChain says on stdout whether the audit log's chain is whole, from the checkpoint at from on
+// when it is above 0, and reports it.
+func verifyAuditChain(st *store.Store, from uint64, stdout io.Writer) bool {
 	var res store.Result
 	var err error
-	if *from > 0 {
-		res, err = st.VerifyAuditSince(*from)
+	if from > 0 {
+		res, err = st.VerifyAuditSince(from)
 	} else {
 		res, err = st.VerifyAudit()
 	}
 	if err != nil {
 		fmt.Fprintf(stdout, "audit chain broken at %d: %v\n", res.BrokenAt, err)
-		return 1
+		return false
 	}
 	cps, cpErr := st.AuditCheckpoints()
 	last := "none yet"
@@ -101,7 +136,7 @@ func auditCmd(args []string, stdout, stderr io.Writer) int {
 	if res.Events == 0 && res.Head == "" {
 		fmt.Fprintln(stdout, "the audit log is empty")
 	}
-	return 0
+	return true
 }
 
 const storageUsage = "storage check [-data-dir DIR]\n       beacon storage migrate -to postgres [-data-dir DIR] -postgres-dsn-file FILE"

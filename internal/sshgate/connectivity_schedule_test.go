@@ -10,6 +10,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // connectivity is each machine's last check as the list shows it.
@@ -37,7 +38,7 @@ func TestScheduledConnectivity(t *testing.T) {
 	}
 	gone := ln.Addr().String()
 	_ = ln.Close() // nothing listens there: unreachable
-	down := store.Machine{Name: "down", Address: gone, User: "beacon", HostKey: authorized(signer(t)), Added: time.Now()}
+	down := store.Machine{Name: "down", Address: gone, User: "beacon", HostKey: authorized(testutil.Signer(t)), Added: time.Now()}
 	if err := e.st.PutMachine(down); err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestConnectivityByAccount(t *testing.T) {
 			}
 			return accept(c, k)
 		}
-	}, signer(t))
+	}, testutil.Signer(t))
 	two := store.Machine{Name: "two", Address: tg.addr, User: "beacon", HostKey: authorized(tg.hostKey), Added: time.Now(),
 		Accounts: []store.MachineAccount{{Name: "beacon"}, {Name: "deploy"}, {Name: "ops", Note: "on call"}}}
 	if err := e.st.PutMachine(two); err != nil {

@@ -113,7 +113,11 @@ func TestPageLinksAndCardBlock(t *testing.T) {
 	}
 
 	// without sessions or agents, the block is left out
-	e.st.DeleteSessionsBefore(e.now.Add(time.Hour))
+	for _, r := range e.st.SessionsStartedBefore(e.now.Add(time.Hour)) {
+		if err := e.st.DeleteSession(r.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	g, _ = e.st.Group(id)
 	if c := cardText(e.b.card(ctx, &g)); strings.Contains(c, "**Finished SSH sessions**") || strings.Contains(c, "**Agents**") {
 		t.Errorf("an empty activity block: %s", c)

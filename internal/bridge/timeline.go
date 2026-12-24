@@ -630,8 +630,8 @@ func (b *Bridge) ownEvents(g *store.Group, w Window) []Event {
 	add(rankStarted, Event{At: g.StartsAt, Kind: "started", Service: cleanLine(b.service(g))})
 	notifications := notificationEvents(g)
 	for _, e := range notifications {
-		if e.Event.Event == "" {
-			add(rankNotified, e.Event)
+		if e.Event == "" {
+			add(rankNotified, e)
 		}
 	}
 	for _, r := range g.Rises {
@@ -685,8 +685,8 @@ func (b *Bridge) ownEvents(g *store.Group, w Window) []Event {
 		add(rankResolved, Event{At: g.ResolvedAt, Kind: "resolved"})
 	}
 	for _, e := range notifications {
-		if e.Event.Event != "" {
-			add(rankNotifiedLater, e.Event)
+		if e.Event != "" {
+			add(rankNotifiedLater, e)
 		}
 	}
 	return ev

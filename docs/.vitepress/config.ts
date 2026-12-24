@@ -1,7 +1,7 @@
 import { copyFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DefaultTheme } from 'vitepress';
-import { defineOpenLinkOSConfig, type OpenLinkOSConfig } from '@openlinkos/vitepress-theme/config';
+import { defineOpenLinkOSConfig } from '@openlinkos/vitepress-theme/config';
 import { sizePictures } from './pictures';
 import { checkReference, searchText } from './reference';
 
@@ -161,7 +161,8 @@ const hostname = 'https://beacon.openlinkos.com';
 /** The home pages have a social picture of their own (docs/social.mjs) in place of the theme's. */
 const social: Record<string, string> = { 'index.md': 'social-en.png', 'zh/index.md': 'social-zh.png' };
 
-const site: Omit<OpenLinkOSConfig, 'brand'> = {
+export default defineOpenLinkOSConfig({
+  brand: 'beacon',
   hostname,
   title: 'Beacon',
   lastUpdated: false,
@@ -202,19 +203,4 @@ const site: Omit<OpenLinkOSConfig, 'brand'> = {
       themeConfig: { nav: nav(true), sidebar: sidebar(true) },
     },
   },
-};
-
-/**
- * The theme knows the brands of its own release. Until that release has Beacon's, the site wears
- * the OpenLinkOS brand; it takes Beacon's by itself once the theme is updated.
- */
-const define = (config: Omit<OpenLinkOSConfig, 'brand'>) => {
-  try {
-    return defineOpenLinkOSConfig({ ...config, brand: 'beacon' });
-  } catch (error) {
-    if (!String(error).includes('unknown brand "beacon"')) throw error;
-    return defineOpenLinkOSConfig({ ...config, brand: 'openlinkos' });
-  }
-};
-
-export default define(site);
+});

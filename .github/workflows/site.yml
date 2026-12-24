@@ -21,6 +21,7 @@ on:
       - CHANGELOG.md
       - CHANGELOG.zh-CN.md
       - internal/api/openapi.yaml # the reference draws its routes from it
+      - internal/web/static/asciinema-player* # the home page's replay plays with it
       - .github/workflows/site.yml
   pull_request:
     paths:
@@ -28,6 +29,7 @@ on:
       - CHANGELOG.md
       - CHANGELOG.zh-CN.md
       - internal/api/openapi.yaml
+      - internal/web/static/asciinema-player*
       - .github/workflows/site.yml
   workflow_dispatch:
 

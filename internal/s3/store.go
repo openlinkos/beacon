@@ -49,60 +49,8 @@ func NewStore(o Options) (*Store, error) {
 	return &Store{c: c, dir: dir, log: log, wake: make(chan struct{}, 1)}, nil
 }
 
-// uploader writes one recording to disk and uploads it when it closes.
-type uploader struct {
-	s    *Store
-	name string
-	f    *os.File
-	path string
-	done bool
-}
-
 func (s *Store) localPath(name string) string {
 	return filepath.Join(s.dir, filepath.FromSlash(name))
-}
-
-// Create implements the Files interface.
-func (s *Store) Create(name string) (io.WriteCloser, error) {
-	if err := checkName(name); err != nil {
-		return nil, err
-	}
-	if !s.claim(name) {
-		return nil, errSpoolBusy
-	}
-	path := s.localPath(name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		s.unmarkBusy(name)
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // inside the recordings directory
-	if err != nil {
-		s.unmarkBusy(name)
-		return nil, err
-	}
-	return &uploader{s: s, name: name, f: f, path: path}, nil
-}
-
-// WriteFile implements the Files interface.
-func (s *Store) WriteFile(name string, b []byte) error {
-	if err := checkName(name); err != nil {
-		return err
-	}
-	if !s.claim(name) {
-		return errSpoolBusy
-	}
-	defer s.unmarkBusy(name)
-	path := s.localPath(name)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	if err := os.WriteFile(path, b, 0o600); err != nil {
-		return err
-	}
-	if err := s.putRetry(context.Background(), name, b); err != nil {
-		return err
-	}
-	return s.removeLocal(path)
 }
 
 // ReadFile implements the Files interface.
@@ -167,52 +115,6 @@ func (s *Store) Remove(name string) error {
 	}
 	return errors.Join(s.removeLocal(base), s.removeLocal(staged+activeSuffix),
 		s.removeLocal(staged+discardedSuffix), s.removeLocal(base+uploadedSuffix))
-}
-
-func (u *uploader) Write(b []byte) (int, error) { return u.f.Write(b) }
-
-// Close uploads the recording, retrying a failed put. A successful put removes the local file; a
-// crash or a put that still fails leaves something to retry from.
-func (u *uploader) Close() error {
-	if u.done {
-		return nil
-	}
-	u.done = true
-	defer u.s.unmarkBusy(u.name)
-	if err := u.f.Sync(); err != nil {
-		_ = u.f.Close()
-		return err
-	}
-	if err := u.f.Close(); err != nil {
-		return err
-	}
-	body, err := os.ReadFile(u.path)
-	if err != nil {
-		return err
-	}
-	if err := u.s.putRetry(context.Background(), u.name, body); err != nil {
-		return err
-	}
-	return u.s.removeLocal(u.path)
-}
-
-func (s *Store) putRetry(ctx context.Context, name string, body []byte) error {
-	var err error
-	for i := 0; i < 5; i++ {
-		uctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		err = s.c.Put(uctx, name, body)
-		cancel()
-		if err == nil {
-			return nil
-		}
-		s.log.Warn("recording upload failed", "key", name, "attempt", i+1, "err", err)
-		select {
-		case <-ctx.Done():
-			return err
-		case <-time.After(time.Duration(1<<i) * 200 * time.Millisecond):
-		}
-	}
-	return err
 }
 
 func (s *Store) claim(name string) bool {

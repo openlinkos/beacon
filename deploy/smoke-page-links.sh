@@ -75,13 +75,9 @@ smoke_page_link_revocation() {
   printf '%s\n' "$replay_url" "$recording_url" > "$work/revoked-page-links"
   smoke_page_links_denied
 
-  # A modern signature names its canonical path and must never gain authority through the old path.
+  # A signature names its path: the address without /console is no page, signed or not.
   for url in "$replay_url" "$recording_url"; do
-    alias=$status_url${url#"$status_url/console"}
-    test "$(curl -sS --max-time 15 -o /dev/null -D "$work/share-alias.headers" -w '%{http_code}' "$alias")" = 308
-    redirect=$(awk 'tolower($1) == "location:" {sub(/\r$/, "", $2); print $2}' "$work/share-alias.headers")
-    test "$status_url$redirect" = "${url%%\?*}"
-    smoke_share_unsigned "$redirect"
+    smoke_share_status 404 "$status_url${url#"$status_url/console"}"
   done
   curl -fsS --max-time 15 -b "$work/cookies" "$status_url/api/v1/sessions/$2" | jq -e '.recording_available' >/dev/null
   curl -fsS --max-time 15 -b "$work/cookies" "$status_url/api/v1/sessions/$2/recording" > "$work/owner-recording"

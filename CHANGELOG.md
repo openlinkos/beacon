@@ -2,9 +2,19 @@
 
 ## Unreleased
 
+#### New
+
+- `beacon audit verify` checks the sign-in log too.
+
 #### Fixed
 
 - A session that Beacon closes at its recording limit always ends with an error for the client. Now and then it ended with exit status 0.
+- On PostgreSQL, a statement that hangs is cancelled after 15 seconds and no longer holds up other changes. The setting `storage.audit.checkpoint_interval` takes effect again. Before, the operation log was signed every 24 hours whatever it said.
+
+#### Before you upgrade
+
+- Bookmarks of console pages whose address changed in rc.65 or earlier, such as `/workspace/silences` or `/workspace/settings/ssh`, no longer redirect. Open the page from the menu and save it again.
+- Shared links to alerts and sessions made before rc.13 no longer open. Share the page again for whoever still needs it.
 
 ## 0.3.0
 

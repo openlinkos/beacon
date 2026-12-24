@@ -16,7 +16,7 @@ func TestDirFiles(t *testing.T) {
 	dir := t.TempDir()
 	f := DirFiles{Dir: dir}
 
-	w, err := f.Create("2026/11/04/id-1.cast")
+	w, err := f.CreateStaged("2026/11/04/id-1.cast")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,10 +27,10 @@ func TestDirFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	// a file of the same name is not expected to exist: the session's id names it
-	if _, err := f.Create("2026/11/04/id-1.cast"); err == nil {
+	if _, err := f.CreateStaged("2026/11/04/id-1.cast"); err == nil {
 		t.Error("creating over an existing recording should fail, as the directory's own did")
 	}
-	if err := f.WriteFile("2026/11/04/id-1.json", []byte("{}")); err != nil {
+	if err := writeEvidence(f, "2026/11/04/id-1.json", []byte("{}")); err != nil {
 		t.Fatal(err)
 	}
 	b, err := f.ReadFile("2026/11/04/id-1.json")
@@ -56,7 +56,7 @@ func TestDirFiles(t *testing.T) {
 		t.Error("the day's directory stayed behind")
 	}
 	for _, bad := range []string{"", "/abs", "../escape", `back\slash`} {
-		if _, err := f.Create(bad); err == nil {
+		if _, err := f.CreateStaged(bad); err == nil {
 			t.Errorf("the name %q should be refused", bad)
 		}
 	}
@@ -69,7 +69,7 @@ func TestDirFiles(t *testing.T) {
 func TestDirEvidenceBecomesReadableOnlyWhenSealed(t *testing.T) {
 	f := DirFiles{Dir: t.TempDir()}
 	const name = "2026/11/04/id-1.cast"
-	w, err := createEvidence(f, name)
+	w, err := f.CreateStaged(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestDirEvidenceBecomesReadableOnlyWhenSealed(t *testing.T) {
 	if err := w.Abandon(); err != nil {
 		t.Fatal(err)
 	}
-	w, err = createEvidence(f, name)
+	w, err = f.CreateStaged(name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestDirEvidenceBecomesReadableOnlyWhenSealed(t *testing.T) {
 	if b, err := f.ReadFile(name); string(b) != "sealed" || err != nil {
 		t.Fatalf("sealed evidence: %q, %v", b, err)
 	}
-	if _, err := createEvidence(f, name); !errors.Is(err, os.ErrExist) {
+	if _, err := f.CreateStaged(name); !errors.Is(err, os.ErrExist) {
 		t.Fatalf("existing evidence was not reserved: %v", err)
 	}
 	const transcript = "2026/11/04/id-1.json"

@@ -12,6 +12,16 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
+// outcomesOf is a page of group's outcomes; every group's when it is empty.
+func (e *env) outcomesOf(group, before string, limit int) (OutcomePage, error) {
+	return e.b.incidentOutcomes(OutcomeQuery{Group: group, Before: before, Limit: limit})
+}
+
+// savedOutcome is the retained summary called id, while its retention lasts.
+func (e *env) savedOutcome(id string) (store.IncidentOutcome, error) {
+	return e.st.IncidentOutcome(id, e.b.outcomeCutoff(e.b.now()))
+}
+
 func TestIncidentOutcomesSurviveRecurrenceAndPruning(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -55,7 +65,7 @@ func TestIncidentOutcomesSurviveRecurrenceAndPruning(t *testing.T) {
 	}, "partial"); err != nil {
 		t.Fatal(err)
 	}
-	out, err := e.b.IncidentOutcomes(id, "", 1)
+	out, err := e.outcomesOf(id, "", 1)
 	if err != nil || len(out.Outcomes) != 1 {
 		t.Fatalf("first outcome: %+v %v", out, err)
 	}
@@ -74,12 +84,12 @@ func TestIncidentOutcomesSurviveRecurrenceAndPruning(t *testing.T) {
 	send("firing")
 	e.now = e.now.Add(time.Minute)
 	send("resolved")
-	newest, err := e.b.IncidentOutcomes(id, "", 1)
+	newest, err := e.outcomesOf(id, "", 1)
 	if err != nil || len(newest.Outcomes) != 1 || newest.Before != newest.Outcomes[0].ID || newest.Outcomes[0].ID == first.ID ||
 		len(newest.Outcomes[0].Participation) != 0 || newest.Outcomes[0].Verification != nil || newest.Outcomes[0].HasHumanAcknowledgement() {
 		t.Fatalf("new episode and cursor: %+v %v", newest, err)
 	}
-	older, err := e.b.IncidentOutcomes(id, newest.Before, 1)
+	older, err := e.outcomesOf(id, newest.Before, 1)
 	if err != nil || len(older.Outcomes) != 1 || older.Outcomes[0].ID != first.ID || !older.Outcomes[0].AuditUntil.Before(resumed) || older.Before != "" {
 		t.Fatalf("older episode: %+v %v", older, err)
 	}
@@ -88,12 +98,12 @@ func TestIncidentOutcomesSurviveRecurrenceAndPruning(t *testing.T) {
 	if _, ok := e.st.Group(id); ok {
 		t.Fatal("the rich group outlived its retention")
 	}
-	if saved, err := e.b.IncidentOutcome(first.ID); err != nil || saved.Outcome.Verification == nil || saved.Outcome.Group != id {
+	if saved, err := e.savedOutcome(first.ID); err != nil || saved.Verification == nil || saved.Group != id {
 		t.Fatalf("archived outcome: %+v %v", saved, err)
 	}
 	e.b.d.Config.Storage.IncidentRetention = config.Duration(keepResolved + time.Hour)
 	e.now = e.now.Add(time.Hour)
-	if _, err := e.b.IncidentOutcome(first.ID); !errors.Is(err, ErrOutcomeNotFound) {
+	if _, err := e.savedOutcome(first.ID); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("expired outcome returned %v", err)
 	}
 	e.b.pruneOutcomes()
@@ -130,17 +140,16 @@ func TestHistoryFiltersBeforeLimit(t *testing.T) {
 	observed := func(hours int) store.IncidentOutcome {
 		at := e.now.Add(-time.Duration(hours) * time.Hour)
 		return store.IncidentOutcome{ID: store.OutcomeID(at, group, "legacy"), Group: group, Resolved: at,
-			Severity: "critical", HumanAcknowledgement: &store.OutcomeHumanAcknowledgement{By: "alice", Via: "console", At: at}}
+			Severity: "critical"}
 	}
-	tooOld, older, newest := observed(8*24), observed(30), observed(10)
-	glitch, otherSeverity := observed(9), observed(1)
-	glitch.HumanAcknowledgement, otherSeverity.Severity = nil, "warning"
-	for _, row := range []store.IncidentOutcome{tooOld, older, newest, glitch, otherSeverity} {
+	tooOld, older, newest, otherSeverity := observed(8*24), observed(30), observed(10), observed(1)
+	otherSeverity.Severity = "warning"
+	for _, row := range []store.IncidentOutcome{tooOld, older, newest, otherSeverity} {
 		if err := e.st.EnsureIncidentOutcome(row); err != nil {
 			t.Fatal(err)
 		}
 	}
-	q := OutcomeQuery{Group: group, Severity: "critical", Since: "7d", Evidence: "human_ack", Limit: 1}
+	q := OutcomeQuery{Group: group, Severity: "critical", Since: "7d", Limit: 1}
 	p := store.Principal{Scopes: []string{"status:read"}}
 	first, err := e.b.IncidentOutcomesFor(p, q)
 	if err != nil || len(first.Outcomes) != 1 || first.Outcomes[0].ID != newest.ID || first.Before != newest.ID {
@@ -162,7 +171,7 @@ func TestIncidentOutcomesBackfillOnlyWhatOldStateShows(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.b.initOutcomes()
-	p, err := e.b.IncidentOutcomes("", "", 0)
+	p, err := e.outcomesOf("", "", 0)
 	if err != nil || len(p.Outcomes) != 1 {
 		t.Fatalf("backfill: %+v %v", p, err)
 	}
@@ -188,10 +197,10 @@ func TestIncidentOutcomeBackfillAddsReportsToAnExistingSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.b.initOutcomes()
-	got, err := e.b.IncidentOutcome(id)
-	if err != nil || got.Outcome.Title != old.Title || got.Outcome.PassingCheck == nil || got.Outcome.PassingCheck.ID != "saved-check" ||
-		len(got.Outcome.AgentDeliveries) != 1 || got.Outcome.AgentDeliveries[0].Run == nil ||
-		got.Outcome.AgentDeliveries[0].Run.Status != "not_started" {
+	got, err := e.savedOutcome(id)
+	if err != nil || got.Title != old.Title || got.PassingCheck == nil || got.PassingCheck.ID != "saved-check" ||
+		len(got.AgentDeliveries) != 1 || got.AgentDeliveries[0].Run == nil ||
+		got.AgentDeliveries[0].Run.Status != "not_started" {
 		t.Fatalf("startup backfill changed the prior summary or lost execution evidence: %+v %v", got, err)
 	}
 }
@@ -236,22 +245,22 @@ func TestPassingCheckSurvivesLaterChecksAndRefire(t *testing.T) {
 	if g, _ = e.st.Group(id); len(g.ProbeRuns) != keepProbeRuns || g.ProbeRuns[0].ID != "incomplete-0" {
 		t.Fatalf("the passing detail must have been clipped: %+v", g.ProbeRuns)
 	}
-	outcomes, err := e.b.IncidentOutcomes(id, "", 1)
+	outcomes, err := e.outcomesOf(id, "", 1)
 	if err != nil || len(outcomes.Outcomes) != 1 {
 		t.Fatalf("resolved incident: %+v %v", outcomes, err)
 	}
 	outcome := outcomes.Outcomes[0].ID
 	assertChecks := func() {
 		t.Helper()
-		result, err := e.b.IncidentOutcome(outcome)
+		result, err := e.savedOutcome(outcome)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if check := result.Outcome.PassingCheck; check == nil || check.ID != passing.ID || !check.At.Equal(checkedAt) ||
+		if check := result.PassingCheck; check == nil || check.ID != passing.ID || !check.At.Equal(checkedAt) ||
 			check.Passed != 2 || check.Failed != 0 || check.Missing != 0 || check.ActorKind != "agent" || check.By != agent.Name || check.Via != agent.Via {
 			t.Fatalf("retained pass %+v", check)
 		}
-		if latest := result.Outcome.Verification; latest == nil || latest.ID != fmt.Sprintf("incomplete-%d", keepProbeRuns-1) ||
+		if latest := result.Verification; latest == nil || latest.ID != fmt.Sprintf("incomplete-%d", keepProbeRuns-1) ||
 			latest.Passed != 1 || latest.Failed != 0 || latest.Missing != 1 || latest.ActorKind != "person" || latest.By != person.Name || latest.Via != person.Via {
 			t.Fatalf("latest raw check %+v", latest)
 		}
@@ -290,8 +299,8 @@ func TestPassingCheckBackfillsOnlyRetainedUnambiguousDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.b.initOutcomes()
-	got, err := e.b.IncidentOutcome(old.ID)
-	if err != nil || got.Outcome.PassingCheck != nil {
+	got, err := e.savedOutcome(old.ID)
+	if err != nil || got.PassingCheck != nil {
 		t.Fatalf("old compact outcome gained evidence without its detail: %+v %v", got, err)
 	}
 	if err := e.st.PutGroup(store.Group{ID: id, Status: "resolved", StartsAt: old.Started, ResolvedAt: old.Resolved,
@@ -307,11 +316,11 @@ func TestPassingCheckBackfillsOnlyRetainedUnambiguousDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.b.initOutcomes()
-	got, err = e.b.IncidentOutcome(old.ID)
-	if err != nil || got.Outcome.Title != old.Title || !slices.Equal(got.Outcome.Sessions, old.Sessions) || got.Outcome.Verification == nil || *got.Outcome.Verification != *old.Verification {
+	got, err = e.savedOutcome(old.ID)
+	if err != nil || got.Title != old.Title || !slices.Equal(got.Sessions, old.Sessions) || got.Verification == nil || *got.Verification != *old.Verification {
 		t.Fatalf("startup changed existing outcome fields: %+v %v", got, err)
 	}
-	if check := got.Outcome.PassingCheck; check == nil || check.ID != "passing" || check.Passed != 1 || check.By != "untyped" || check.ActorKind != "" {
+	if check := got.PassingCheck; check == nil || check.ID != "passing" || check.Passed != 1 || check.By != "untyped" || check.ActorKind != "" {
 		t.Fatalf("retained legacy passing check %+v", check)
 	}
 }
