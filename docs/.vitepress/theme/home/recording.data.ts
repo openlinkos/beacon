@@ -10,6 +10,8 @@ const folder = new URL('../../../public/media/', import.meta.url);
 
 /** A pause in the film is at most this long, in seconds; the page then says how long it really took. */
 const idle = 10;
+/** A wait in Beacon's own acts, before and after the session, is at most this long in the replay. */
+const wait = 4;
 /** A phone's terminal: longer lines are broken anew. */
 const phone = { cols: 46, rows: 24 };
 
@@ -33,6 +35,35 @@ export type Size = { cols: number; rows: number };
 /** Something that was done, at a moment of the film (at, in seconds; label, the same for people). */
 export type Step = { at: number; label: string; command?: string; file?: string; added?: number; removed?: number };
 
+/** A line of the loop's record, at a second of the whole replay (at), with the machine's time of day. */
+export type Entry = {
+  at: number;
+  time: string;
+  who: 'beacon' | 'agent';
+  kind: 'probe' | 'down' | 'told' | 'run' | 'session' | 'command' | 'file' | 'up' | 'resolved';
+  locations?: string[];
+  command?: string;
+  file?: string;
+  added?: number;
+  removed?: number;
+};
+
+/** The whole loop as one replay, in its own seconds: Beacon's act before the session (from 0 to before), the
+ * session's film (to after) and Beacon's act after it (to end). */
+export type Whole = {
+  before: number;
+  after: number;
+  end: number;
+  /** Where the replay is at the first failed check, the verdict, the agent's start, its last change and the probes'
+   * agreement: the ends of the loop's stages. */
+  stages: number[];
+  /** Seconds of the replay against the seconds of the event since the first failed check, between which the clock
+   * goes evenly; and that check's second of the day. */
+  clock: [number, number][];
+  zero: number;
+  record: Entry[];
+};
+
 export type Recording = {
   /** The film, an asciicast as text, with its long pauses shortened. */
   film: string;
@@ -53,6 +84,7 @@ export type Recording = {
    * seconds after its start the agent had its session, where the film begins; and after which second of the film how
    * many seconds of the session have been left out of it in all. */
   marks: { mended: number; confirmed: number; opened: number; cuts: { at: number; lost: number }[] };
+  whole: Whole;
   /** The event, with the machine's own times of day (HH:MM:SS) and its date. */
   day: string;
   facts: Facts;
@@ -111,8 +143,73 @@ export default defineLoader({
       cuts: cut.filter((e) => e.session - e.film > 0.001 && e.gap === idle).map((e) => ({ at: Number(e.film.toFixed(3)), lost: Number((e.session - e.film).toFixed(3)) })),
     };
 
-    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: facts.zone, dateStyle: 'short' }).format(new Date(facts.session.at));
+    // The whole loop on one clock. Before the film and after it, an event comes after the one before it as it did,
+    // but no later than wait; in between, the film's own seconds count.
     const time = new Intl.DateTimeFormat('en-GB', { timeZone: facts.zone, timeStyle: 'medium' });
+    const first = facts.monitor[0];
+    const told = [first, down, facts.told, facts.called, facts.session].map(at).filter((t) => t <= start);
+    const ended = start + session;
+    const lead = 0.8; // a moment of calm before the first check fails, and before each act gives way
+    const moments: [number, number][] = []; // the event's second against the replay's
+    let on = lead;
+    told.forEach((t, i) => {
+      if (i) on += Math.min(t - told[i - 1], wait);
+      moments.push([t, on]);
+    });
+    const before = on + Math.min(start - told[told.length - 1], wait) + lead;
+    const after = before + film;
+    const late = [...new Set([at(up), at(facts.resolved)].filter((t) => t > ended))].sort((a, b) => a - b);
+    on = after + lead;
+    late.forEach((t, i) => {
+      on += Math.min(t - (i ? late[i - 1] : ended), wait);
+      moments.push([t, on]);
+    });
+    const end = on + 2.4;
+    const toWhole = (t: number): number => {
+      if (t > start && t <= ended) return before + toFilm(t - start);
+      const known = moments.find(([real]) => Math.abs(real - t) < 0.0005);
+      if (!known) throw new Error(`${name}.json has an event at ${t} that the replay has no place for`);
+      return known[1];
+    };
+    const entry = (e: { at: string }, what: Omit<Entry, 'at' | 'time'>): Entry => ({ at: Number(toWhole(at(e)).toFixed(3)), time: time.format(new Date(e.at)), ...what });
+    const record: Entry[] = [
+      entry(first, { who: 'beacon', kind: 'probe', locations: first.locations }),
+      entry(down, { who: 'beacon', kind: 'down', locations: down.locations }),
+      entry(facts.told, { who: 'beacon', kind: 'told' }),
+      entry(facts.called, { who: 'beacon', kind: 'run' }),
+      entry(facts.session, { who: 'agent', kind: 'session' }),
+      ...commands.map((e) => ({ at: Number((before + e.film).toFixed(3)), time: time.format(new Date((start + e.session) * 1000)), who: 'agent' as const, kind: 'command' as const, command: e.said })),
+      ...facts.files.map((f) => entry(f, { who: 'agent', kind: 'file', file: f.path, added: f.added, removed: f.removed })),
+      entry(up, { who: 'beacon', kind: 'up' }),
+      entry(facts.resolved, { who: 'beacon', kind: 'resolved' }),
+    ].sort((a, b) => a.at - b.at);
+    const pairs: [number, number][] = [
+      [0, -lead],
+      ...moments.map(([real, to]): [number, number] => [to, real - at(first)]),
+      [before, start - at(first)],
+      // where the film leaves a long pause out, the clock goes faster
+      ...cut.flatMap((e, i): [number, number][] =>
+        i && e.session - e.film > cut[i - 1].session - cut[i - 1].film + 0.0005
+          ? [
+              [before + cut[i - 1].film, start + cut[i - 1].session - at(first)],
+              [before + e.film, start + e.session - at(first)],
+            ]
+          : [],
+      ),
+      [after, ended - at(first)],
+    ];
+    const zone = new Intl.DateTimeFormat('en-GB', { timeZone: facts.zone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(new Date(first.at));
+    const whole: Whole = {
+      before: Number(before.toFixed(3)),
+      after: Number(after.toFixed(3)),
+      end: Number(end.toFixed(3)),
+      stages: [first, down, facts.called, mended, up].map((e) => Number(toWhole(at(e)).toFixed(3))),
+      clock: pairs.sort((a, b) => a[0] - b[0]).map(([to, real]) => [Number(to.toFixed(3)), Number(real.toFixed(3))]),
+      zero: zone.split(':').reduce((all, part) => all * 60 + Number(part), 0) + (Date.parse(first.at) % 1000) / 1000,
+      record,
+    };
+
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: facts.zone, dateStyle: 'short' }).format(new Date(facts.session.at));
     const local = (e: { at: string }) => {
       e.at = time.format(new Date(e.at));
     };
@@ -129,6 +226,7 @@ export default defineLoader({
       idle,
       loop,
       marks,
+      whole,
       day,
       facts,
     };
