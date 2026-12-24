@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-90b007d5
+sourceHash: sha256-3fe4f760
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -23,7 +23,7 @@ import "../../.vitepress/reference/ref.css"
 | `beacon_bridge_ready` |  | 告警能送达时为 1 |
 | `beacon_alert_groups_firing` | `severity` | 未恢复的告警数，与控制台一致 |
 | `beacon_alerts_firing` |  | 分组前未恢复的告警数 |
-| `beacon_notifications_total` | `channel`、`result` | 已发送的通知 |
+| `beacon_notifications_total` | `channel`、`result` | 已发送的通知，`result` 为 `ok` 或 `error`。通知渠道记为 `channel:` 加渠道 ID，由旧版设置转成的渠道记为 `notification_webhook` 或 `slack`。其余为 `feishu`、`feishu-patch`（更新卡片）、`feishu-buzz`、`feishu-bot`、`pushover`、`pushover-cancel`、`bark` 和 `agent`（告警回调） |
 | `beacon_feishu_api_calls` |  | 本月调用飞书应用的次数 |
 | `beacon_monitor_status` | `monitor`、`type`、`state` | 监控项所处的状态为 1，其余为 0：`up`、`down`、`degraded`、`pending`、`maintenance`、`paused`、`unknown` |
 | `beacon_monitor_response_seconds` | `monitor`、`type` | 最近一次成功检测的响应时间 |

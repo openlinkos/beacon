@@ -22,7 +22,7 @@ VictoriaMetrics keeps them. Query them there, or with a `metrics:read` token at 
 | `beacon_bridge_ready` |  | 1 while alerts can reach people |
 | `beacon_alert_groups_firing` | `severity` | Alerts firing, as the console counts them |
 | `beacon_alerts_firing` |  | Alerts firing, before grouping |
-| `beacon_notifications_total` | `channel`, `result` | Notifications sent |
+| `beacon_notifications_total` | `channel`, `result` | Notifications sent, with the result `ok` or `error`. A notification channel counts as `channel:` and its ID, or as `notification_webhook` or `slack` when it was made from that setting of an earlier version. The others are `feishu`, `feishu-patch` (a card updated), `feishu-buzz`, `feishu-bot`, `pushover`, `pushover-cancel`, `bark` and `agent` (an alert callback) |
 | `beacon_feishu_api_calls` |  | Calls to the Feishu app this month |
 | `beacon_monitor_status` | `monitor`, `type`, `state` | 1 for the state a monitor is in, 0 for the others: `up`, `down`, `degraded`, `pending`, `maintenance`, `paused`, `unknown` |
 | `beacon_monitor_response_seconds` | `monitor`, `type` | Response time of the last check that passed |

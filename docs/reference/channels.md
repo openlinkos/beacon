@@ -121,11 +121,13 @@ Give numbers in international format, such as `+15551234567`.
 - A change that would leave critical alerts with nobody to reach at some hour cannot be saved, and the message names the hours.
 - Secrets are not shown again once saved. If you change the host, the port or the region, enter them again.
 
-**Delivery.** A message that fails is sent again after a minute, then after pauses that double up to an hour, and given up after a day. Slack and webhook channels are tried every minute, for seven days. A channel sends at most this many messages a minute:
+**Delivery.** A message that fails is sent again after a minute, then after pauses that double up to an hour, and given up after a day. A channel sends at most this many messages a minute:
 
 | DingTalk, WeCom, Telegram | Discord | Slack | Feishu | Others |
 | --- | --- | --- | --- | --- |
 | 20 | 30 | 60 | 100 | 90 |
+
+A channel made from the webhook or Slack address in an earlier version's settings tries a failed message for seven days, with pauses of at most ten minutes, and sends new alerts first. It sends no reminders. While a message waits to be sent again, `/readyz` answers `503`.
 
 ## Slack {#slack}
 

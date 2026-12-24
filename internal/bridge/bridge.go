@@ -281,6 +281,11 @@ func (b *Bridge) count(channel, result string) {
 	}
 }
 
+// CountNotification counts a try of a notification channel, by the name it is counted under.
+func (b *Bridge) CountNotification(channel string, err error) {
+	b.count(channel, map[bool]string{true: "ok", false: "error"}[err == nil])
+}
+
 // CountFeishuCall records one Feishu API call against this month's budget.
 func (b *Bridge) CountFeishuCall() { b.d.Store.Add(b.quotaKey(), 1) }
 

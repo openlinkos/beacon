@@ -48,7 +48,7 @@ Every request Beacon sends is a `POST` with JSON, and does not follow redirects.
 | `alert.reason`, `alert.seen`, `alert.expected` | [Why it fails](monitors.md#reasons), and what the check saw and wanted, where that says more |
 | `alert.url` | The alert's page, after a sign-in |
 
-Answer any `2xx` within 15 seconds. Otherwise Beacon retries every minute, and gives up after seven days.
+Answer any `2xx` within 15 seconds. Otherwise Beacon retries after a minute, doubling the wait each time up to an hour, and gives up after a day.
 
 A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` is `firing`, `resolved` or `test`, there is no `title` or `text`, and `alert` has only `id`, `episode`, `severity`, `title` and `url`.
 

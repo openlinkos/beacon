@@ -20,7 +20,8 @@ import (
 // Delivery: a transition becomes one notice per channel of its monitor (or the default channels), in
 // the queue in the database; the leading instance sends what is due every few seconds, each channel by
 // itself and in order, and a notice that fails is tried again after a minute, then after growing pauses,
-// until a day has passed (or as the channel's kind has it: steady).
+// until a day has passed. A channel that took over from an older setting (older.go) tries for a week, as
+// that did, and what is new goes before what is tried again.
 
 const (
 	giveUpAfter = 24 * time.Hour
@@ -34,25 +35,42 @@ const (
 	afterHold = time.Minute
 )
 
-// steady are the kinds whose receiver may be a team's own, down for a weekend: a notice to one is tried
-// again every minute, and given up only after a week.
-var steady = map[string]bool{"webhook": true, "slack": true}
+// What a channel that took over from an older setting has instead of giveUpAfter and maxRetry.
+const (
+	olderGiveUpAfter = 7 * 24 * time.Hour
+	olderMaxRetry    = 10 * time.Minute
+)
 
-const steadyFor = 7 * 24 * time.Hour
-
-// patience is how long a kind's notices are tried, and pause how long after a number of tries the next is.
-func patience(typ string) time.Duration {
-	if steady[typ] {
-		return steadyFor
+// patience is how long a channel's notices are tried, and pause how long after a number of tries the next is.
+func patience(c store.NotificationChannel) time.Duration {
+	if c.TookOver {
+		return olderGiveUpAfter
 	}
 	return giveUpAfter
 }
 
-func pause(typ string, tries int) time.Duration {
-	if steady[typ] {
-		return firstRetry
+func pause(c store.NotificationChannel, tries int) time.Duration {
+	longest := maxRetry
+	if c.TookOver {
+		longest = olderMaxRetry
 	}
-	return min(firstRetry<<min(tries-1, 6), maxRetry)
+	return min(firstRetry<<min(tries-1, 6), longest)
+}
+
+// newFirst has what is tried for the first time go before what is tried again, but for a notice whose alert
+// has an earlier one that waits: it stays behind that. It says how many are new.
+func newFirst(ns []store.ChannelNotice) ([]store.ChannelNotice, int) {
+	var again []store.ChannelNotice
+	fresh, behind := make([]store.ChannelNotice, 0, len(ns)), map[string]bool{}
+	for _, n := range ns {
+		if n.Attempts > 0 || behind[n.Group] {
+			behind[n.Group] = true
+			again = append(again, n)
+		} else {
+			fresh = append(fresh, n)
+		}
+	}
+	return append(fresh, again...), len(fresh)
 }
 
 // perMinute is how many messages a minute a provider takes from one channel, by the channel's kind.
@@ -92,13 +110,16 @@ func speaking(chs []store.NotificationChannel) []store.NotificationChannel {
 
 func (s *Service) speaking() []store.NotificationChannel { return speaking(s.d.Store.Channels()) }
 
-// Behind reports whether a channel that takes every monitor's alerts has failed one that still waits.
+// Behind reports whether a channel that took over from an older setting has failed an alert that still
+// waits, for which that setting had Beacon not ready.
 func (s *Service) Behind() bool {
-	every := map[string]bool{}
+	older := map[string]bool{}
 	for _, c := range s.speaking() {
-		every[c.ID] = c.Every
+		if c.TookOver {
+			older[c.ID] = true
+		}
 	}
-	return slices.ContainsFunc(s.d.Store.Notices(), func(n store.ChannelNotice) bool { return n.Attempts > 0 && every[n.Channel] })
+	return len(older) > 0 && slices.ContainsFunc(s.d.Store.Notices(), func(n store.ChannelNotice) bool { return n.Attempts > 0 && older[n.Channel] })
 }
 
 // RouteNames names the channels a service's critical alerts go to: its monitor's, or with "" (or a
@@ -540,7 +561,14 @@ func (s *Service) send(ctx context.Context, c store.NotificationChannel, sec map
 // firing it ends.
 func (s *Service) deliver(ctx context.Context, id string, ns []store.ChannelNotice, l *lane) {
 	waiting := map[string]bool{} // the alerts with an earlier notice not delivered yet
-	for _, n := range ns {
+	fresh := len(ns)             // the first of them that are new, or all where their order is that of their coming
+	if c, _ := s.d.Store.Channel(id); c.TookOver {
+		ns, fresh = newFirst(ns)
+	}
+	for i, n := range ns {
+		if i >= fresh && s.moreCame(l) {
+			return // it goes first
+		}
 		now := s.d.Now()
 		if waiting[n.Group] {
 			continue
@@ -556,7 +584,7 @@ func (s *Service) deliver(ctx context.Context, id string, ns []store.ChannelNoti
 		}
 		var m Message
 		_ = json.Unmarshal(n.Body, &m)
-		if limit := patience(c.Type); now.Sub(n.Created) > limit {
+		if limit := patience(c); now.Sub(n.Created) > limit {
 			s.d.Log.Warn("a notification channel notice was given up", "after", limit, "channel", n.Channel, "event", n.Event, "last_error", n.LastErr)
 			_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: "beacon", Via: "channel", Action: "channel_give_up", Target: n.Channel,
 				Detail: n.Event + " " + n.Group + ": " + n.LastErr})
@@ -567,7 +595,7 @@ func (s *Service) deliver(ctx context.Context, id string, ns []store.ChannelNoti
 			s.finish(n, true, record(n, c, m, store.NoticeWithdrawn))
 			continue
 		}
-		if !l.free(c.Type, now) {
+		if !l.free(c.Type, now) || i >= fresh && !l.spare(c.Type, now) { // half is left for what comes
 			return
 		}
 		if channelActionsOn(c) && s.d.Bridge != nil && m.Event != bridge.EventResolved && m.Event != "test" {
@@ -603,6 +631,7 @@ func (s *Service) deliver(ctx context.Context, id string, ns []store.ChannelNoti
 			continue
 		}
 		l.sent = append(l.sent, now)
+		s.count(c, err)
 		n.Attempts++
 		n.TriedAt = now
 		if err == nil {
@@ -612,7 +641,7 @@ func (s *Service) deliver(ctx context.Context, id string, ns []store.ChannelNoti
 		}
 		waiting[n.Group] = true
 		n.LastErr = bridge.NoticeError(err, slices.Collect(maps.Values(sec))...)
-		wait := pause(c.Type, n.Attempts)
+		wait := pause(c, n.Attempts)
 		if refused := (*errSend)(nil); errors.As(err, &refused) && refused.status == http.StatusTooManyRequests {
 			if refused.after > 0 {
 				wait = min(refused.after, maxRetry)
@@ -624,6 +653,26 @@ func (s *Service) deliver(ctx context.Context, id string, ns []store.ChannelNoti
 		s.d.Log.Warn("a notification channel did not take a notice; trying again", "channel", n.Channel, "event", n.Event,
 			"attempts", n.Attempts, "err", n.LastErr)
 	}
+}
+
+// moreCame reports whether something may have been queued since the lane's delivery began.
+func (s *Service) moreCame(l *lane) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return l.again
+}
+
+// count counts a try among the notifications Beacon sent: a channel that took over from an older setting
+// under that setting's name, as before.
+func (s *Service) count(c store.NotificationChannel, err error) {
+	if s.d.Bridge == nil {
+		return
+	}
+	name := "channel:" + c.ID
+	if c.TookOver {
+		name = c.Twin
+	}
+	s.d.Bridge.CountNotification(name, err)
 }
 
 func (s *Service) finish(n store.ChannelNotice, done bool, row store.NotificationRecord) {
@@ -710,9 +759,10 @@ func (s *Service) remind() {
 			_ = s.d.Store.SetReminded(g.ID, r)
 		case now.Sub(r.Last) >= reminderPause(every, r.Sent):
 			// one that no channel takes now goes out as soon as one does; a channel whose hours just began was
-			// told then, and is reminded a pause after that
+			// told then, and is reminded a pause after that; one that took over from an older setting has no
+			// reminders, as that had none
 			h := s.heard(t.Group, t.Episode)
-			chs := slices.DeleteFunc(s.told(t, h), func(c store.NotificationChannel) bool { return now.Sub(h.caught[c.ID]) < every })
+			chs := slices.DeleteFunc(s.told(t, h), func(c store.NotificationChannel) bool { return c.TookOver || now.Sub(h.caught[c.ID]) < every })
 			if q := s.prepare(t, chs, h); len(q.Notices) > 0 {
 				q.Reminders = map[string]store.Reminders{g.ID: {Last: now, Sent: r.Sent + 1}}
 				s.queue(q)

@@ -6,10 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +21,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/store"
@@ -56,6 +60,7 @@ func newWire(t *testing.T) *wire {
 		body, _ := io.ReadAll(r.Body)
 		w.mu.Lock()
 		defer w.mu.Unlock()
+		r.Header.Set("X-Test-Body", string(body))
 		code, reply := w.answer(r)
 		if code/100 == 2 {
 			w.got[r.URL.String()] = append(w.got[r.URL.String()], string(body))
@@ -550,42 +555,263 @@ func TestSlackSaysItTookIt(t *testing.T) {
 	}
 }
 
-// TestSteadyKindsAreTriedForAWeek: a webhook or Slack that is out of reach is tried every minute, for
-// seven days, or after the pause it asks for; the others with growing pauses, for a day.
-func TestSteadyKindsAreTriedForAWeek(t *testing.T) {
-	for typ, sec := range map[string]map[string]string{"webhook": {"url": olderHook, "signing_secret": olderSecret}, "slack": {"webhook_url": olderSlack}, "discord": {"webhook_url": olderHook}} {
-		t.Run(typ, func(t *testing.T) {
+// TestHowLongIsTried: what took over from an older setting is tried for a week, with pauses of at most ten
+// minutes; any other channel, of the same kinds too, for a day, with pauses that grow to an hour.
+func TestHowLongIsTried(t *testing.T) {
+	hook, slack := map[string]string{"url": olderHook, "signing_secret": olderSecret}, map[string]string{"webhook_url": olderSlack}
+	day := []int{1, 2, 4, 8, 16, 32, 60, 60}
+	for _, tc := range []struct {
+		name, typ string
+		secrets   map[string]string
+		older     map[string]string
+		minutes   []int
+		days      int
+	}{
+		{"a webhook", "webhook", hook, nil, day, 1},
+		{"Slack", "slack", slack, nil, day, 1},
+		{"the webhook setting's", "webhook", nil, hookSetting, []int{1, 2, 4, 8, 10, 10}, 7},
+		{"the Slack setting's", "slack", nil, slackSetting, []int{1, 2, 4, 8, 10, 10}, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
 			w := newWire(t)
 			w.answer = func(*http.Request) (int, string) { return 503, "" }
-			s, st, now := newService(t, nil)
-			if _, err := s.Save(ctx, Actor{Name: "alice", Via: "api"}, Input{Name: "ops", Type: typ, Default: true, Secrets: sec}, false); err != nil {
+			i := olderInstall(t, noRules, tc.older)
+			s := i.start()
+			if tc.older == nil {
+				if _, err := s.Save(ctx, Actor{Name: "alice", Via: "api"}, Input{Name: "ops", Type: tc.typ, Default: true, Secrets: tc.secrets}, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			start := *i.now
+			s.Notify(alertOf(start, "g1", "critical", ""))
+			for n, m := range tc.minutes {
+				s.Deliver(ctx)
+				if ns := i.st.Notices(); len(ns) != 1 || ns[0].Attempts != n+1 || ns[0].NextAt.Sub(*i.now) != time.Duration(m)*time.Minute {
+					t.Fatalf("try %d: %+v, want the next in %d minutes", n+1, ns, m)
+				}
+				*i.now = i.now.Add(time.Duration(m) * time.Minute)
+			}
+			*i.now = start.Add(time.Duration(tc.days)*24*time.Hour - time.Minute)
+			if s.Deliver(ctx); len(i.st.Notices()) != 1 {
+				t.Error("given up too soon")
+			}
+			*i.now = i.now.Add(maxRetry)
+			if s.Deliver(ctx); len(i.st.Notices()) != 0 {
+				t.Error("it still waits")
+			}
+			if got := told(t, i.st, "g1", "e1")[0]; !strings.Contains(got, " firing given_up ") {
+				t.Errorf("the record: %s", got)
+			}
+		})
+	}
+}
+
+// TestNewAlertBeforeRetries: ninety notices that a receiver refuses for good do not keep a new critical
+// alert waiting, by a channel of somebody's own or by one that took over from an older setting.
+func TestNewAlertBeforeRetries(t *testing.T) {
+	for _, older := range []bool{false, true} {
+		t.Run(map[bool]string{true: "took over", false: "somebody's own"}[older], func(t *testing.T) {
+			ctx := context.Background()
+			w := newWire(t)
+			tries := 0
+			w.answer = func(r *http.Request) (int, string) {
+				tries++
+				if strings.Contains(r.Header.Get("X-Test-Body"), "refused-") {
+					return 422, ""
+				}
+				return 200, "ok"
+			}
+			i := olderInstall(t, noRules, map[bool]map[string]string{true: hookSetting}[older])
+			s := i.start()
+			if !older {
+				if _, err := s.Save(ctx, Actor{Name: "alice", Via: "api"}, Input{Name: "ops", Type: "webhook", Default: true,
+					Secrets: map[string]string{"url": olderHook, "signing_secret": olderSecret}}, false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for n := range 90 {
+				s.Notify(alertOf(*i.now, "refused-"+strconv.Itoa(n), "critical", ""))
+				s.Deliver(ctx)
+				*i.now = i.now.Add(10 * time.Minute)
+			}
+			for range 24 { // two minutes of the leader's loop: the retries go on as they are due
+				s.Deliver(ctx)
+				*i.now = i.now.Add(5 * time.Second)
+			}
+			if n := len(i.st.Notices()); n != 90 {
+				t.Fatalf("%d refused notices wait", n)
+			}
+			s.Notify(alertOf(*i.now, "good", "critical", ""))
+			sent := *i.now
+			for len(w.got[olderHook]) == 0 && i.now.Sub(sent) < time.Hour {
+				s.Deliver(ctx)
+				*i.now = i.now.Add(5 * time.Second)
+			}
+			if after := i.now.Sub(sent); after > 10*time.Second {
+				t.Errorf("the alert arrived after %s", after)
+			}
+			tries = 0
+			for range 12 * 10 {
+				s.Deliver(ctx)
+				*i.now = i.now.Add(5 * time.Second)
+			}
+			if older && tries < 90 {
+				t.Errorf("%d retries in ten minutes, want each notice's", tries)
+			}
+		})
+	}
+}
+
+// TestRetriesStopForWhatComes: what is queued while the retries of a slow receiver are under way does not
+// wait for the rest of them.
+func TestRetriesStopForWhatComes(t *testing.T) {
+	ctx := context.Background()
+	w := newWire(t)
+	refuse := true
+	i := olderInstall(t, noRules, hookSetting)
+	s := i.start()
+	w.answer = func(*http.Request) (int, string) { return map[bool]int{true: 503, false: 200}[refuse], "" }
+	for n := range 10 {
+		s.Notify(alertOf(*i.now, "old-"+strconv.Itoa(n), "critical", ""))
+	}
+	s.Deliver(ctx)
+	*i.now = i.now.Add(time.Minute)
+	tried := 0
+	w.answer = func(*http.Request) (int, string) {
+		if tried++; tried == 1 { // as the leader's loop does when a notice comes, or a few seconds later
+			s.Notify(alertOf(*i.now, "new", "critical", ""))
+			s.dispatch(ctx)
+		}
+		return 200, ""
+	}
+	s.Deliver(ctx)
+	s.Deliver(ctx)
+	got := w.got[olderHook]
+	if len(got) != 11 || !strings.Contains(got[1], `"id":"new"`) {
+		t.Errorf("in the order %q", got)
+	}
+}
+
+// TestFullDiskAtTheUpgrade: a database that takes no writes when the older settings are to become channels
+// loses no alert: they go where they went, what waited too, and the older settings stay stored, for the
+// next start. Once it takes writes the channels are stored, with one entry each in the operation log.
+func TestFullDiskAtTheUpgrade(t *testing.T) {
+	ctx := context.Background()
+	w := newWire(t)
+	i := olderInstall(t, bySlackAndHook, bothSettings)
+	at := i.now.Add(-30 * time.Minute).Format(time.RFC3339)
+	i.write(map[string]map[string]string{"groups": {"g1": `{"id":"g1","status":"firing","episode":"e1","severity":"warning","starts_at":"` + at +
+		`","channel":"none","notify_webhook":true,"webhook_notices":[{"delivery":"d1","event":"firing","episode":"e1","at":"` + at + `","body":` + hookBody + `}]}`}})
+	stored, entries := i.read("settings")+i.read("groups"), len(i.st.AuditLog(100))
+	room := testutil.FullDisk(t, i.path)
+	var s *Service
+	for n := range 2 { // a start, and one more while the disk is still full
+		if n > 0 {
+			if err := i.st.Close(); err != nil {
 				t.Fatal(err)
 			}
-			s.Notify(alertOf(*now, "g1", "critical", ""))
-			start := *now
-			for n, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
-				if typ != "discord" {
-					want = time.Minute
-				}
-				s.Deliver(ctx)
-				if ns := st.Notices(); len(ns) != 1 || ns[0].Attempts != n+1 || ns[0].NextAt.Sub(*now) != want {
-					t.Fatalf("try %d: %+v, want the next in %s", n+1, ns, want)
-				}
-				*now = now.Add(want)
+			var err error
+			if i.st, err = store.Open(i.path); err != nil {
+				t.Fatal(err)
 			}
-			*now = start.Add(6 * 24 * time.Hour)
-			s.Deliver(ctx)
-			if waits := len(st.Notices()) == 1; waits != (typ != "discord") {
-				t.Errorf("after six days it waits: %v", waits)
+		}
+		var said bytes.Buffer
+		s = i.service()
+		s.d.Log = slog.New(slog.NewTextHandler(&said, nil))
+		mgr := i.settings()
+		if err := s.TakeOver(ctx, mgr); err != nil || mgr.Older() != nil {
+			t.Fatalf("start %d: %v, left %+v", n+1, err, mgr.Older())
+		}
+		if i.st.Unsaved() == nil || strings.Count(said.String(), "level=ERROR") != 1 || strings.Contains(said.String(), "marker") {
+			t.Errorf("start %d says %s", n+1, said.String())
+		}
+		if now := i.read("settings") + i.read("groups"); now != stored || i.read("notification-channels") != "" {
+			t.Fatalf("start %d changed what is stored", n+1)
+		}
+		w.got = map[string][]string{}
+		s.Deliver(ctx)
+		if got := w.got[olderHook]; len(got) != 1 || got[0] != hookBody {
+			t.Errorf("start %d: what waited: %q", n+1, got)
+		}
+		s.Notify(alertOf(*i.now, "g2", "critical", "web"))
+		s.Notify(alertOf(*i.now, "g3", "warning", "web"))
+		s.Deliver(ctx)
+		if len(w.got[olderSlack]) != 1 || len(w.got[olderHook]) != 2 {
+			t.Errorf("start %d: alerts went to %v", n+1, w.got)
+		}
+		if n == 0 { // one of two instances that leads no more forgets what it kept, and has it to do again
+			i.st.ForgetKept()
+			if err := mgr.Reload(); err != nil || mgr.Older() == nil || len(i.st.Channels()) != 0 {
+				t.Errorf("after the lead was lost: %v, channels %+v", err, i.st.Channels())
 			}
-			*now = start.Add(7*24*time.Hour + time.Second)
-			s.Deliver(ctx)
-			if len(st.Notices()) != 0 {
-				t.Error("after a week it still waits")
+		}
+	}
+	room()
+	s.saveKept()
+	if i.st.Unsaved() != nil || len(i.st.Channels()) != 2 || i.settings().Older() != nil {
+		t.Fatalf("with room again: %v, channels %+v", i.st.Unsaved(), i.st.Channels())
+	}
+	if n := len(i.st.AuditLog(100)) - entries; n != 3 { // two channels and the settings
+		t.Errorf("%d entries in the operation log: %+v", n, i.st.AuditLog(5))
+	}
+	i.start()
+	if n := len(i.st.AuditLog(100)) - entries; n != 3 || len(i.st.Channels()) != 2 {
+		t.Errorf("the next start did something: %+v", i.st.AuditLog(5))
+	}
+}
+
+// TestNoReminderByAnOlderDestination: a monitor that asks for reminders sends none to a channel that took
+// over from an older setting, which had none; the others have theirs.
+func TestNoReminderByAnOlderDestination(t *testing.T) {
+	s, e, g, now := remindEnv(t)
+	who, every := Actor{Name: "alice", Via: "api"}, true
+	if _, err := s.Save(context.Background(), who, Input{ID: "older", Name: "Older", Type: "discord", Every: &every,
+		Secrets: map[string]string{"webhook_url": (&receiver{}).server(t).URL}}, false); err != nil {
+		t.Fatal(err)
+	}
+	c, _ := e.Store.Channel("older")
+	c.TookOver, c.Twin = true, store.OlderSlack
+	if err := e.Store.PutChannel(c, nil, store.AuditEntry{Action: "channel_change"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Notify(bridge.Transition{Event: "firing", Group: g.ID, Episode: g.Episode, Severity: "critical", Service: g.Labels["service"], Title: "down", StartsAt: g.StartsAt})
+	sameMinutes(t, "reminders", reminders(t, s, e, g.ID, now, 20), 5, 15)
+	for _, row := range told(t, e.Store, g.ID, "") {
+		if strings.HasPrefix(row, "older reminder") {
+			t.Errorf("reminded: %s", row)
+		}
+	}
+	if !slices.Contains(told(t, e.Store, g.ID, ""), "older firing delivered 1") {
+		t.Errorf("the older one was not told: %q", told(t, e.Store, g.ID, ""))
+	}
+}
+
+// TestBehindIsTheOlderDestinations: a failed alert that waits has Beacon not ready where it was so before,
+// for a channel that took over from an older setting, and for no other.
+func TestBehindIsTheOlderDestinations(t *testing.T) {
+	ctx, every := context.Background(), true
+	for _, older := range []bool{true, false} {
+		w := newWire(t)
+		i := olderInstall(t, noRules, map[bool]map[string]string{true: slackSetting}[older])
+		s := i.start()
+		if !older {
+			if _, err := s.Save(ctx, Actor{Name: "alice", Via: "api"}, Input{Name: "ops", Type: "slack", Every: &every, Secrets: map[string]string{"webhook_url": olderSlack}}, false); err != nil {
+				t.Fatal(err)
 			}
-			same(t, "the record", told(t, st, "g1", "e1")[:1], "ops firing given_up "+map[bool]string{true: "3 discord: HTTP 503", false: "4 " + typ + ": HTTP 503"}[typ == "discord"])
-		})
+		}
+		w.answer = func(*http.Request) (int, string) { return 503, "" }
+		if s.Notify(alertOf(*i.now, "g1", "critical", "")); s.Behind() {
+			t.Error("nothing failed yet")
+		}
+		if s.Deliver(ctx); s.Behind() != older {
+			t.Errorf("one failed: behind %v, want %v", s.Behind(), older)
+		}
+		w.answer = func(*http.Request) (int, string) { return 200, "ok" }
+		*i.now = i.now.Add(2 * time.Minute)
+		if s.Deliver(ctx); s.Behind() || len(w.got[olderSlack]) != 1 {
+			t.Errorf("it arrived: %v, behind %v", w.got, s.Behind())
+		}
 	}
 }
 
@@ -610,19 +836,9 @@ func TestEveryMonitorsChannel(t *testing.T) {
 	}
 	s.Notify(alertOf(*now, "g1", "critical", "web"))
 	s.Notify(alertOf(*now, "g2", "critical", "other"))
-	w.answer = func(*http.Request) (int, string) { return 503, "" }
-	if s.Behind() {
-		t.Error("nothing failed yet")
-	}
 	s.Deliver(ctx)
-	if !s.Behind() {
-		t.Error("a failed one waits")
-	}
-	w.answer = func(*http.Request) (int, string) { return 200, "" }
-	*now = now.Add(2 * time.Minute)
-	s.Deliver(ctx)
-	if len(w.got[olderHook]) != 2 || s.Behind() || len(st.Notices()) != 0 {
-		t.Errorf("delivered %d, behind %v", len(w.got[olderHook]), s.Behind())
+	if len(w.got[olderHook]) != 2 || len(st.Notices()) != 0 {
+		t.Errorf("delivered %d", len(w.got[olderHook]))
 	}
 	in.ID, in.Every, in.Secrets, in.Default = "ops", nil, nil, true
 	if v, err = s.Save(ctx, who, in, true); err != nil || !v.Every {
@@ -631,5 +847,42 @@ func TestEveryMonitorsChannel(t *testing.T) {
 	every, in.Every = false, &every
 	if v, err = s.Save(ctx, who, in, true); err != nil || v.Every {
 		t.Errorf("no longer every monitor's: %+v %v", v, err)
+	}
+}
+
+// TestDeliveriesAreCounted: what channels send is in Beacon's own metrics, a channel that took over from an
+// older setting under that setting's name, as before.
+func TestDeliveriesAreCounted(t *testing.T) {
+	ctx, m, w := context.Background(), metrics.New("test"), newWire(t)
+	e := testutil.NewWith(t, func(d *bridge.Deps) { d.Metrics = m })
+	now := time.Now()
+	s, err := New(Deps{Store: e.Store, Bridge: e.Bridge, Key: make([]byte, 32), Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"ops", "older"} {
+		if _, err := s.Save(ctx, Actor{Name: "alice", Via: "api"}, Input{ID: name, Name: name, Type: "slack", Default: true, Secrets: map[string]string{"webhook_url": olderSlack}}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c, _ := e.Store.Channel("older")
+	c.TookOver, c.Twin = true, store.OlderSlack
+	if err := e.Store.PutChannel(c, nil, store.AuditEntry{Action: "channel_change"}); err != nil {
+		t.Fatal(err)
+	}
+	s.Notify(alertOf(now, "g1", "critical", ""))
+	w.answer = func(*http.Request) (int, string) { return 503, "" }
+	s.Deliver(ctx)
+	w.answer = func(*http.Request) (int, string) { return 200, "ok" }
+	now = now.Add(time.Minute)
+	s.Deliver(ctx)
+	page := httptest.NewRecorder()
+	m.ServeHTTP(page, httptest.NewRequest("GET", "/metrics", nil))
+	for _, channel := range []string{"channel:ops", "slack"} {
+		for _, result := range []string{"ok", "error"} {
+			if line := `beacon_notifications_total{channel="` + channel + `",result="` + result + `"} 1`; !strings.Contains(page.Body.String(), line+"\n") {
+				t.Errorf("no %s in\n%s", line, page.Body)
+			}
+		}
 	}
 }
