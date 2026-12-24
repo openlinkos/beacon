@@ -24,7 +24,7 @@ By default, a user can log in to every machine. Add [access rules](access.md) to
 
 ## Turn on two-factor sign-in {#two-step}
 
-With two-factor sign-in turned on, you enter a six-digit code from your phone as well as your password, so the password alone cannot open your account.
+With two-factor sign-in turned on, you enter a six-digit code from your phone as well as your password.
 
 1. Click your initial at the top right, open **Personal settings › My account**, click **Set up** beside **Two-factor sign-in** and enter your password.
 2. Scan the QR code with an authenticator app on your phone, enter the six digits it shows and click **Confirm**.

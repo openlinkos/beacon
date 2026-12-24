@@ -35,7 +35,7 @@ sourceHash: sha256-018de2f0
 2. [恢复升级前的那份备份](backup.md#restore)。
 
 ::: warning
-退回后，升级之后所做的修改都会丢失。
+退回后，升级之后的修改都会丢失。
 :::
 
 ## 升级拨测节点 {#probes}

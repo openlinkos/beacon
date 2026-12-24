@@ -39,11 +39,11 @@ export KUBECONFIG=~/Downloads/beacon-prod.kubeconfig
 kubectl get pods -A
 ```
 
-这个文件的有效期是 12 小时，过期后重新下载。其他成员要使用这个集群，先在[授权规则](access.md)里为其授权，再由本人下载自己的 kubeconfig。
+这个文件的有效期是 12 小时，过期后重新下载。其他成员要使用这个集群，先在[授权规则](access.md)里为他添加规则，他再下载自己的 kubeconfig。
 
 ## kubeconfig 不能导入时 {#service-account}
 
-有些云厂商提供的 kubeconfig 不包含凭据，而是在使用时调用电脑上的命令临时获取，这类 kubeconfig 无法导入。遇到这种情况，在集群里为 Beacon 单独创建一个账号：
+有些云厂商提供的 kubeconfig 不包含凭据，而是在使用时调用电脑上的命令临时获取，这类 kubeconfig 无法导入。遇到这种情况，在集群里为 Beacon 创建一个账号：
 
 ```bash
 kubectl -n kube-system create serviceaccount beacon

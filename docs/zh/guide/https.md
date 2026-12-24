@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0931101b
+sourceHash: sha256-ba6d443b
 ---
 
 # 配置 HTTPS
@@ -21,7 +21,7 @@ sourceHash: sha256-0931101b
 
 3. 运行 `docker compose up -d`，等一会儿，打开 `https://beacon.example.com`。
 
-证书由它自动申请和续期。
+证书由 Caddy 申请和续期。
 
 ## 已有反向代理 {#own-proxy}
 

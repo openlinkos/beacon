@@ -31,13 +31,13 @@ docker compose exec beacon beacon setup    # 打印创建账号的链接
 
 ## 功能
 
-**监控和告警。** 网站、端口、数据库、容器、证书和域名的到期时间、定时任务都可以监控。一次检测失败会先重试，有多个拨测节点时，还要至少两个节点、并且至少一半节点失败才判定为故障，所以一次网络波动不会造成误报。告警可以发到团队在用的飞书、钉钉、企业微信等 58 种通知渠道。
+**监控。** 网站、端口、数据库、容器、定时任务、证书和域名到期都可以监控，多个拨测节点交叉确认后才判定为故障。告警可以发到团队在用的飞书、钉钉、企业微信等 58 种通知渠道。
 
-**故障自愈。** 配置自愈规则后，告警触发时 Beacon 会执行一个保存好的作业，例如重启服务，或者启动你的 Agent 登录机器排查和修复。接收人仍会照常收到通知。见[让 Agent 处理告警](https://beacon.openlinkos.com/zh/guide/agent-alerts)。
+**故障自愈。** 配置自愈规则后，告警触发时 Beacon 会执行一个保存好的作业，例如重启服务，或者启动你的 Agent 登录机器排查和修复。告警通知照常发给团队。见[让 Agent 处理告警](https://beacon.openlinkos.com/zh/guide/agent-alerts)。
 
-**堡垒机。** 成员和 Agent 都通过 Beacon 登录机器、Kubernetes 集群和数据库，可以用浏览器，也可以继续用自己的 `ssh`、`kubectl`、`psql`。机器上不需要保存任何人的密钥，每个成员、每个 Agent 能登录哪台机器、使用哪个账号、到哪天为止，都由授权规则决定。每个会话都可以回放。
+**堡垒机。** 成员和 Agent 都通过 Beacon 登录机器、Kubernetes 集群和数据库，可以用浏览器，也可以继续用自己的 `ssh`、`kubectl`、`psql`。机器上无需保存任何人的密钥，每个成员、每个 Agent 能登录哪台机器、使用哪个账号、到哪天为止，都由授权规则决定。每个会话都可以回放。
 
-**密码库。** 团队的密码、验证码、SSH 密钥和 API 凭据集中保存在密码库里，按集合共享给需要的成员，浏览器扩展自动填写。授权给 Agent 的 API 凭据，请求由 Beacon 代为发出，Agent 收到响应，看不到密钥。
+**密码库。** 团队的密码、验证码、SSH 密钥和 API 凭据集中保存在密码库里，按需要共享给成员，登录网站时由浏览器扩展填写。Agent 需要调用接口时，可以授权它使用其中一条 API 凭据并设定有效期，密钥仍然留在密码库里。
 
 **接入 Agent。** Claude Code、Codex 等支持 MCP 的 Agent 用一条命令接入：
 
@@ -45,11 +45,11 @@ docker compose exec beacon beacon setup    # 打印创建账号的链接
 claude mcp add --transport http --scope user beacon https://beacon.example.com/mcp
 ```
 
-每个 Agent 拥有独立的授权范围和有效期，随时可以收回。Beacon 不会审批或拦截它的命令。见[授权 Agent](https://beacon.openlinkos.com/zh/guide/agents)。
+授权范围和有效期在接入时选定，随时可以收回。Beacon 不审批也不拦截 Agent 的命令，执行过的每条命令都可以回放。见[授权 Agent](https://beacon.openlinkos.com/zh/guide/agents)。
 
 ## 说明
 
-- 一台 2 核 4 GB、装有 Docker 的服务器即可运行，无需云账号。
+- 在一台 2 核 4 GB、装有 Docker 的服务器上就能运行，无需云账号。
 - Beacon 不内置模型，接入的是你自己的 Agent。
 - 设置和密钥加密后保存在 Beacon 的数据库里。[保存了什么、怎么保存](https://beacon.openlinkos.com/zh/reference/deployment)。
 - 当前是 0.3 候选版，1.0 之前配置仍可能调整，升级前请先阅读[更新日志](CHANGELOG.zh-CN.md)。

@@ -39,7 +39,7 @@ Agent 需要调用某个服务的 API 时，把这个服务的 API 凭据授权�
 
 ![条目的访问权限，正在授权一个 Agent](/media/guide/agent-secret-zh.webp)
 
-此后 Agent 的请求由 Beacon 附上密钥发出，Agent 得到的是请求的结果，每次使用都有记录。授权按 Agent 逐个设置，到期自动收回。其他类型的条目如何授权，见[授权 Agent](agents.md#secrets)。
+之后 Agent 的请求由 Beacon 附上密钥发出，Agent 得到的是请求的结果，每次使用都有记录。授权按 Agent 逐个设置，过了有效期就收回。其他类型的条目如何授权，见[授权 Agent](agents.md#secrets)。
 
 ## 接下来 {#next}
 

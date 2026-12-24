@@ -32,7 +32,7 @@ A member's agent needs a rule of its own, and can use at most the machines that 
 
 When access is no longer needed, open its rule and click **Delete rule**. Any session that depended on this rule alone is closed immediately.
 
-A rule with a **Valid until** date ends on that date.
+A rule with a **Valid until** date ends on that date, so you need not delete it.
 
 ## See who can use a machine {#who}
 

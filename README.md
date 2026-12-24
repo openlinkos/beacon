@@ -31,13 +31,13 @@ docker compose exec beacon beacon setup    # prints the link for setting up your
 
 ## Features
 
-**Monitoring and alerts.** Monitor websites, ports, databases, containers, certificate and domain expiry, and scheduled jobs. A failed check is retried first, and with several probe locations a service counts as down only when at least two of them, and at least half, see it fail, so one network blip raises no false alarm. Alerts go to the channels your team already uses, 58 kinds in all, including Slack, Telegram and email.
+**Monitoring.** Monitor websites, ports, databases, containers, scheduled jobs, and certificate and domain expiry. Several probe locations must agree before a service counts as down. Alerts go to the channels your team already uses, 58 kinds in all, including Slack, Telegram and email.
 
-**Self-healing.** With a self-healing rule set up, an alert that fires runs a saved job, such as restarting the service, or starts your agent to log in to the machine, find the fault and fix it. The recipients are still notified as usual. See [Let an agent handle alerts](https://beacon.openlinkos.com/guide/agent-alerts).
+**Self-healing.** With a self-healing rule set up, an alert that fires runs a saved job, such as restarting the service, or starts your agent to log in to the machine, find the fault and fix it. Your team is still notified as usual. See [Let an agent handle alerts](https://beacon.openlinkos.com/guide/agent-alerts).
 
 **Bastion.** People and agents all log in to machines, Kubernetes clusters and databases through Beacon, in the browser or with their own `ssh`, `kubectl` and `psql`. Nobody's key has to be kept on a machine. Access rules decide, for each person and each agent, which machines they can log in to, as which account, and until when. Every session can be replayed.
 
-**Vault.** Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared in collections with the people who need them and filled in by the browser extension. When you grant an agent an API credential, Beacon sends the request for it, so the agent receives the response and never sees the key.
+**Vault.** Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared with the people who need them and filled in by the browser extension when they sign in to a site. When an agent has to call an API, you can let it use one API credential until a date you set, and the key stays in the vault.
 
 **Connecting an agent.** Claude Code, Codex and any other MCP client connect with one command:
 
@@ -45,7 +45,7 @@ docker compose exec beacon beacon setup    # prints the link for setting up your
 claude mcp add --transport http --scope user beacon https://beacon.example.com/mcp
 ```
 
-Each agent has its own access and expiry, which you can withdraw at any time. Beacon does not approve or block its commands. See [Authorise an agent](https://beacon.openlinkos.com/guide/agents).
+You choose what each agent can reach and for how long as it connects, and can withdraw that at any time. Beacon does not approve or block an agent's commands, and every command it runs can be replayed. See [Authorise an agent](https://beacon.openlinkos.com/guide/agents).
 
 ## Good to know
 

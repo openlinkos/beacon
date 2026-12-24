@@ -18,7 +18,7 @@ When your site stops responding or starts serving the wrong page, you need to kn
 
    ![A monitor's page: up, with its uptime and response time](/media/guide/monitor-page-en.webp)
 
-A monitor goes **Down** and raises an alert once it has failed more times in a row than its **Retries** (1 by default). With several probe locations, at least two of them, and at least half, must see the failure, so a network blip at one location raises no false alarm. One successful check brings the monitor back **Up**.
+A monitor goes **Down** and raises an alert once it has failed more times in a row than its **Retries** (1 by default). With several probe locations, at least two of them, and at least half, must see the failure. One successful check brings the monitor back **Up**.
 
 To monitor a TCP port, a database, a Docker container and more, change **Type** in the same dialog. [Monitor types](../reference/monitors.md) lists the fields for each.
 
@@ -36,7 +36,7 @@ When a scheduled job such as the nightly backup stops running, it often goes unn
    /usr/local/bin/backup.sh && curl -fsS --retry 5 "PUSH_ADDRESS"
    ```
 
-When the job itself detects a failure, it can report that directly: add `?status=down&msg=disk+full` to the address and Beacon raises the alert immediately, without waiting for the interval to pass.
+When the job itself detects a failure, it can report that directly: add `?status=down&msg=disk+full` to the address and Beacon raises the alert immediately.
 
 ## Certificates and domains {#expiry}
 
