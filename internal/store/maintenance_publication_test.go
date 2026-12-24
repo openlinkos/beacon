@@ -74,7 +74,7 @@ func TestMaintenanceRevisionSerialisesWithPublication(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the publication did not resume after the maintenance commit")
 	}
-	if got, err := editor.ConfigVersion(); err != nil || got != 0 {
+	if _, got, err := editor.Config(); err != nil || got != 0 {
 		t.Fatalf("configuration changed after a rejected publication: version %d, error %v", got, err)
 	}
 }

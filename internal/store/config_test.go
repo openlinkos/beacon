@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -164,38 +165,28 @@ func TestConfigReadError(t *testing.T) {
 	}
 }
 
-func TestConsoleTargetOwnershipOutlivesConfigHistory(t *testing.T) {
-	keep := keepConfigChanges
-	keepConfigChanges = 1
-	t.Cleanup(func() { keepConfigChanges = keep })
+// A change made from an older version of the configuration is refused, and changes nothing.
+func TestAChangeFromAStaleVersionIsRefused(t *testing.T) {
 	s, _ := open(t)
-	const name = "all-http.example.monitor"
-	first := []byte(`[{"targets":["https://example.com/ready"]}]`)
-	if _, err := s.CommitConfig(ConfigChange{Items: []ConfigItem{{
-		Kind: "targets", Key: name, After: first, ConsoleTracked: true, ConsoleAfter: true,
-	}}}, []ConfigWrite{{Key: "targets/" + name, Value: first}}); err != nil {
+	const key = "targets/all-http.example.monitor"
+	first, replacement := []byte(`[{"targets":["https://example.com/ready"]}]`), []byte(`[{"targets":["https://example.com/health"]}]`)
+	if _, err := s.CommitConfig(ConfigChange{}, []ConfigWrite{{Key: key, Value: first}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.CommitConfig(ConfigChange{}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.ConfigChangeAt(1); ok {
-		t.Fatal("the target's creating event should have been pruned")
+	writes := []ConfigWrite{{Key: key, Was: first, Value: replacement}}
+	if _, err := s.CommitConfigAtVersion(ConfigChange{}, writes, 1); !errors.Is(err, ErrConflict) {
+		t.Fatalf("from version 1: %v", err)
 	}
-	if _, owners, version, err := s.ConfigWithConsoleTargets(); err != nil || !owners[name] || version != 2 {
-		t.Fatalf("ownership was lost when config history was pruned: %v %d %v", owners, version, err)
+	if e, version, err := s.Config(); err != nil || version != 2 || !bytes.Equal(e[key], first) {
+		t.Fatalf("the refused change left version %d, %s, %v", version, e[key], err)
 	}
-	replacement := []byte(`[{"targets":["https://example.com/health"]}]`)
-	change := ConfigChange{Items: []ConfigItem{{Kind: "targets", Key: name, Before: first, After: replacement,
-		ConsoleTracked: true, ConsoleBefore: true}}}
-	writes := []ConfigWrite{{Key: "targets/" + name, Was: first, Value: replacement}}
-	if _, err := s.CommitConfigAtVersion(change, writes, 1); !errors.Is(err, ErrConflict) {
-		t.Fatalf("stale version could change ownership: %v", err)
-	}
-	if _, err := s.CommitConfigAtVersion(change, writes, 2); err != nil {
+	if _, err := s.CommitConfigAtVersion(ConfigChange{}, writes, 2); err != nil {
 		t.Fatal(err)
 	}
-	if _, owners, version, err := s.ConfigWithConsoleTargets(); err != nil || owners[name] || version != 3 {
-		t.Fatalf("external replacement kept console ownership: %v %d %v", owners, version, err)
+	if e, version, err := s.Config(); err != nil || version != 3 || !bytes.Equal(e[key], replacement) {
+		t.Fatalf("from the version in force: version %d, %s, %v", version, e[key], err)
 	}
 }
