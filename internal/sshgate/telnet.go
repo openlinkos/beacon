@@ -178,7 +178,7 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 	go func() {
 		defer close(inputDone)
 		closeDevice := func() { _ = nc.Close() }
-		g.terminalInput(ctx, who, m, s, io.Events, func(c, r int) { _ = tc.resize(c, r) }, closeDevice, closeDevice)
+		g.terminalInput(ctx, s, io.Events, func(c, r int) { _ = tc.resize(c, r) }, closeDevice, closeDevice)
 	}()
 	end := func() {
 		cancel()

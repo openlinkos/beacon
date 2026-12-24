@@ -99,7 +99,7 @@ func (p *MyPending) Greet(client net.Conn) (MyHello, error) {
 		g = append(append(g, myNativePassword...), 0)
 	}
 	var seq byte
-	if _, err := client.Write(myPackets(nil, &seq, g)); err != nil {
+	if _, err := client.Write(myPackets(&seq, g)); err != nil {
 		return MyHello{}, fmt.Errorf("%w: %w", ErrClient, err)
 	}
 	return readHello(client)
@@ -211,7 +211,7 @@ func MyWelcome(client io.Writer, h MyHello, c *Conn) error {
 	ok := binary.LittleEndian.AppendUint16([]byte{0x00, 0, 0}, c.status&^mySessionStateChanged)
 	ok = append(ok, 0, 0) // warnings
 	seq := h.Seq
-	if _, err := client.Write(myPackets(nil, &seq, ok)); err != nil {
+	if _, err := client.Write(myPackets(&seq, ok)); err != nil {
 		return fmt.Errorf("%w: %w", ErrClient, err)
 	}
 	return nil
@@ -225,7 +225,7 @@ func MyRefuse(client io.Writer, seq byte, code uint16, state, message string) er
 	}
 	pkt := binary.LittleEndian.AppendUint16([]byte{0xff}, code)
 	pkt = append(append(append(pkt, '#'), state...), message...)
-	if _, err := client.Write(myPackets(nil, &seq, pkt)); err != nil {
+	if _, err := client.Write(myPackets(&seq, pkt)); err != nil {
 		return fmt.Errorf("%w: %w", ErrClient, err)
 	}
 	return nil

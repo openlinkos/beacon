@@ -59,7 +59,7 @@ func openDB(t *testing.T) kv.DB {
 	return db
 }
 
-func newTable(t *testing.T, db kv.DB) *Table {
+func newTable(t *testing.T) *Table {
 	t.Helper()
 	sk := testSK()
 	return &Table{
@@ -74,7 +74,7 @@ func newTable(t *testing.T, db kv.DB) *Table {
 func TestCommitDoesNotScanBucket(t *testing.T) {
 	// red-before: writeHead ranged the bucket and would pick up any row whose HMAC verified.
 	db := openDB(t)
-	tab := newTable(t, db)
+	tab := newTable(t)
 	bucket := tab.Bucket
 	if err := db.Update(func(tx kv.Tx) error {
 		if err := tx.Put(bucket, []byte("extra"), []byte(`{"sneak":true}`)); err != nil {
@@ -122,7 +122,7 @@ func TestCommitDoesNotScanBucket(t *testing.T) {
 
 func TestStaleEpochIsFailsafe(t *testing.T) {
 	db := openDB(t)
-	tab := newTable(t, db)
+	tab := newTable(t)
 	if err := db.Update(func(tx kv.Tx) error {
 		h, err := tab.Commit(tx, map[string][]byte{"k": []byte("v1")}, nil)
 		if err != nil {
@@ -166,7 +166,7 @@ func TestStaleEpochIsFailsafe(t *testing.T) {
 
 func TestCatchUpRewritesFile(t *testing.T) {
 	db := openDB(t)
-	tab := newTable(t, db)
+	tab := newTable(t)
 	if err := db.Update(func(tx kv.Tx) error {
 		_, err := tab.Commit(tx, map[string][]byte{"k": []byte("v")}, nil)
 		return err
@@ -220,7 +220,7 @@ func TestAfterCommitFsyncs(t *testing.T) {
 
 func TestCommitFailsafeDoesNotWrite(t *testing.T) {
 	db := openDB(t)
-	tab := newTable(t, db)
+	tab := newTable(t)
 	if err := db.Update(func(tx kv.Tx) error {
 		h, err := tab.Commit(tx, map[string][]byte{"k": []byte("v")}, nil)
 		if err != nil {

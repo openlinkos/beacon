@@ -386,10 +386,10 @@ func (g *Gate) ReadFile(ctx context.Context, who Actor, machine, path string, of
 		return FileView{}, err
 	}
 	if err := fileError(t, path); err != nil {
-		g.recordTransfer(who, t.SessionRecord, "download", path, 0, err)
+		g.recordTransfer(t.SessionRecord, "download", path, 0, err)
 		return FileView{}, err
 	}
-	g.recordTransfer(who, t.SessionRecord, "download", path, int64(len(t.raw)), nil)
+	g.recordTransfer(t.SessionRecord, "download", path, int64(len(t.raw)), nil)
 	total, _ := strconv.Atoi(strings.TrimSpace(lastLine(t.Stderr)))
 	content, _ := cut(t.Stdout, t)
 	shown := strings.Count(t.Stdout, "\n")
@@ -501,7 +501,7 @@ func (g *Gate) WriteFile(ctx context.Context, who Actor, machine, path, content 
 		return Written{}, err
 	}
 	if err := fileError(t, path); err != nil {
-		g.recordTransfer(who, t.SessionRecord, "upload", path, 0, err)
+		g.recordTransfer(t.SessionRecord, "upload", path, 0, err)
 		return Written{}, err
 	}
 	fc := g.beforeWrite(t)
@@ -569,7 +569,7 @@ cat > "$f" || exit 74`
 		return Written{}, err
 	}
 	if err := fileError(w, in.Path); err != nil {
-		g.recordTransfer(who, w.SessionRecord, "upload", in.Path, 0, err)
+		g.recordTransfer(w.SessionRecord, "upload", in.Path, 0, err)
 		return Written{}, err
 	}
 	var fc fileChange
