@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
@@ -71,14 +72,16 @@ func (s *Store) writeKept(fn func(tx kv.Tx, raw *sql.Tx) error) error {
 			if err := k.changes.Write(tx); err != nil {
 				return err
 			}
+			for _, e := range k.entries {
+				if err := s.AppendAuditTx(raw, events.Event{Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Object: e.Target, Detail: e.Detail, Context: contextOf(e)}); err != nil {
+					return err
+				}
+			}
 		}
 		return fn(tx, raw)
 	})
 	if err == nil && k != nil {
 		s.kept.Store(nil)
-		for _, e := range k.entries {
-			_ = s.Audit(e) // which reports its failure itself
-		}
 	}
 	return err
 }
