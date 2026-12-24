@@ -27,7 +27,7 @@ Your team and its agents look after the same production systems. Beacon grants e
 
 ## Watch an agent handle an outage {#replay}
 
-This demonstration has a self-healing rule that starts Claude Code when the shop's alert fires. Below is what it did on web-1 to find and fix the fault, with every command it ran and every file it changed on record. [Let an agent handle alerts](/guide/agent-alerts)
+This demonstration has a self-healing rule that starts Claude Code when the shop's alert fires. Below is the whole event, from the first failed check to the confirmed recovery, with every step Beacon and the agent took on record. [Let an agent handle alerts](/guide/agent-alerts)
 
 <template #wide>
 
