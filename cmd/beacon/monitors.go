@@ -24,8 +24,8 @@ import (
 const evaluateEvery = 10 * time.Second
 
 // newEvaluator judges the monitors from what the probes and jobs push, and posts their alerts to the
-// router as the rule engine's.
-func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log *slog.Logger) *monitor.Evaluator {
+// router as the rule engine's; reporting says whether a probe location is being heard.
+func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, reporting func(location string) bool, log *slog.Logger) *monitor.Evaluator {
 	return monitor.New(monitor.Deps{
 		Monitors: cdb.Monitors,
 		Locations: func() map[string]string {
@@ -38,6 +38,7 @@ func newEvaluator(cdb *configdb.Service, st *store.Store, rt *router.Router, log
 			}
 			return out
 		},
+		Reporting:   reporting,
 		Maintenance: func(id string, at time.Time) bool { return inMaintenance(st, id, at) },
 		Post:        rt.Ingest,
 		Store:       st,

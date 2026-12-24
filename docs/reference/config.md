@@ -6,10 +6,10 @@ Change them in the console under **System settings** (`/workspace/settings`), or
 
 | Section | In the console | Keys | Secrets |
 | --- | --- | --- | --- |
-| `general` | **System settings › General** | `public_url`, `trusted_proxies`, `language`, `timezone`, `branding`, `links`, `pages`, `oauth`, `healthchecks` | `healthchecks_bridge_url` |
+| `general` | **System settings › General** | `public_url`, `gateway`, `trusted_proxies`, `language`, `timezone`, `branding`, `links`, `pages`, `oauth`, `healthchecks` | `healthchecks_bridge_url` |
 | `security` | **System settings › Security** | `security` | — |
 | `ssh` | **Bastion › SSH access** | `ssh` | `s3_access_key_id`, `s3_secret_access_key` |
-| `storage` | **System settings › Storage** | `storage`, `victoriametrics`, `gateway` | `victoriametrics_password` |
+| `storage` | **System settings › Storage** | `storage`, `victoriametrics`, `rule_engine`, `gateway` | `victoriametrics_password` |
 | `probe` | **Monitoring › Probe locations**, `beacon` | `builtin_probe` | — |
 | `alerting` | **Monitoring › Notification rules**, **Monitoring › Notification channels**, **Monitoring › Self-healing**; healthchecks.io in **System settings › General** | `routing`, `escalation`, `ack_ttl`, `feishu`, `pushover`, `bark`, `healthchecks`, `agents`, `changes`, `notification_webhook`, `slack` | The Feishu, Pushover, Bark, healthchecks.io, notification webhook and Slack secrets, and the healing rules' `agent_secrets` |
 | `vault` | **Vault › Settings** (owners) | `credentials` | `hibp_api_key` |
@@ -49,7 +49,7 @@ The listeners and the database driver are startup flags of `beacon serve` (`-dat
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
 | `public_url` | URL | — | Beacon's external address behind the proxy: the links it hands out (the console, one-time links) and the issuer MCP clients sign in with. Healing rules that call an address or a workflow need it |
-| `trusted_proxies` | list of addresses or CIDR ranges | — | The reverse proxy in front, as the service sees it, so the API knows real client addresses |
+| `trusted_proxies` | list of addresses, CIDR ranges or `docker` | — | The reverse proxy in front, as the service sees it, so the API knows real client addresses. `docker` stands for the networks of Beacon's own container |
 | `language` | `zh` or `en` | the first owner's browser's, else `zh` | Default language of cards, chat messages and the console |
 | `timezone` | time zone | the first owner's browser's, else `Asia/Shanghai` | Times on cards and the hours of notification channels; the days of the status pages' history begin at midnight here |
 | `storage.audit.checkpoint_interval` | duration | `24h` | How often the audit log's hash chain gets a signed checkpoint. At least `1m` |
@@ -85,7 +85,9 @@ Machines write to the gateway with tokens from `beacon enroll`, and `metrics:rea
 
 | Key | Type | Default | What it is |
 | --- | --- | --- | --- |
+| `gateway.public_url` | URL | empty | The address machines are given: probes, push monitors. Empty: `public_url`, which answers them too. **Address for machines** in **System settings › General** |
 | `gateway.exercise_target` | HTTPS URL | empty | Collect verified responses from the built-in `/drill/healthz` target at `public_url`, when that exact target is assigned to a location. The centre and probe must both support the observation protocol. `beacon drill status` lists the locations whose deliberate responses were verified |
+| `rule_engine.expected` | boolean | `false` | Whether a missing Watchdog from vmalert makes Beacon not ready. Turned on by the first Watchdog. **Warn when its Watchdog stops** in **System settings › Storage** |
 | `victoriametrics.url` | URL | `http://127.0.0.1:8428` | Where the probes' results are: the gateway writes there, and cards show each location's result from it. No credentials in the URL |
 | `victoriametrics.username`, `secrets.victoriametrics_password` | text, secret | none | Basic auth sent with every VictoriaMetrics query and gateway write/read when VictoriaMetrics runs with HTTP authentication |
 

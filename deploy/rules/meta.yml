@@ -1,6 +1,6 @@
 # The monitoring itself: the Watchdog, the rule engine, the metrics store, the gateway, the probes' queues.
 # "The monitoring is down" is not a rule here: the Watchdog always fires, and while Beacon receives it and can
-# deliver alerts it pings healthchecks.io every minute (healthchecks.bridge_url_file in config.yaml). When the
+# deliver alerts it pings healthchecks.io every minute (at the address in its settings). When the
 # whole machine, vmalert, VictoriaMetrics or Beacon stops, the pings stop, and healthchecks.io raises the alarm
 # from outside. The rules here are for a centre that is up but has one part failing. Their input comes from
 # metrics/scrape.yml, selected by its job names; a probe's queue comes from its pushes, which the gateway labels
@@ -27,7 +27,7 @@ groups:
           failure_domain: monitoring
         annotations:
           summary: "vmalert fails to evaluate rule group {{ $labels.group }}"
-          description: "Rule evaluation errors in group {{ $labels.group }}: alerts in it may not fire. See the log of beacon-vmalert."
+          description: "Rule evaluation errors in group {{ $labels.group }}: alerts in it may not fire. See the log of vmalert."
           runbook: https://github.com/openlinkos/beacon/blob/main/deploy/runbooks/VMAlertRuleErrors.md
 
       - alert: VictoriaMetricsDiskLow

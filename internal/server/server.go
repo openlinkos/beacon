@@ -1,7 +1,8 @@
 // Package server routes the service's HTTP requests: health and readiness, metrics (direct
 // connections only), Feishu's HTTP callbacks, the drill check, the REST API, the MCP endpoint and the
 // pages (the public ones at the root, the console under /console), and the Kubernetes proxy under
-// /k8s/. Machines (probes, the rule engine) use the gateway's own listener.
+// /k8s/. What machines send (probes, jobs that push, alerts and changes) is the gateway's, which has a
+// listener of its own and is answered here too, so that one address serves everybody.
 package server
 
 import (
@@ -40,9 +41,17 @@ type Deps struct {
 	// OAuth is Beacon's authorization server for MCP clients: its metadata, registration, token and
 	// revocation endpoints (the console serves /oauth/authorize); nil leaves them out.
 	OAuth *oauth.Server
+	// Machines is the gateway, which answers MachineRoutes here as on its own port: with the same tokens,
+	// limits and count of refused tries. nil leaves them out.
+	Machines      http.Handler
+	MachineRoutes []string
 	// Kube is the Kubernetes proxy, served under /k8s/ (package kube); nil leaves it out.
 	Kube http.Handler
 }
+
+// MachineReadTimeout is how long a machine may take to send what it has: a queue that built up while its
+// network was away, over a slow line.
+const MachineReadTimeout = time.Minute
 
 // CSP for everything the service serves itself; the pages bring their own.
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -73,7 +82,7 @@ func Handler(d Deps) http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		ok, why := d.Bridge.Ready()
 		code := http.StatusOK
 		if !ok {
@@ -81,7 +90,11 @@ func Handler(d Deps) http.Handler {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(code)
-		_ = json.NewEncoder(w).Encode(map[string]any{"ready": ok, "not_ready": why})
+		out := map[string]any{"ready": ok}
+		if !proxied(r) { // what is wrong inside is not for the Internet
+			out["not_ready"] = why
+		}
+		_ = json.NewEncoder(w).Encode(out)
 	})
 	mux.Handle("GET /metrics", directOnly(d.Metrics))
 	if d.Feishu != nil {
@@ -108,6 +121,15 @@ func Handler(d Deps) http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	d.API.Register(mux)
+	if d.Machines != nil {
+		h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(MachineReadTimeout))
+			d.Machines.ServeHTTP(w, r)
+		})
+		for _, route := range d.MachineRoutes {
+			mux.Handle(route, h)
+		}
+	}
 	mux.Handle("/mcp", d.MCP)
 	if d.Kube != nil {
 		mux.Handle("/k8s/", d.Kube)
@@ -122,10 +144,15 @@ func Handler(d Deps) http.Handler {
 	return headers(d.Web.Hosts(mux)) // a status page on a host name of its own answers there, and nothing else does
 }
 
-// directOnly answers only requests that did not come through a proxy (the edge adds X-Forwarded-For).
+// proxied reports whether a request came through a proxy, which adds the client's address.
+func proxied(r *http.Request) bool {
+	return r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-IP") != ""
+}
+
+// directOnly answers only requests that did not come through a proxy.
 func directOnly(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-Forwarded-For") != "" || r.Header.Get("Forwarded") != "" || r.Header.Get("X-Real-IP") != "" {
+		if proxied(r) {
 			http.NotFound(w, r)
 			return
 		}

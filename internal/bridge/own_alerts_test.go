@@ -210,9 +210,7 @@ func TestKeptTitles(t *testing.T) {
 // Every rule that Beacon ships is one it has words for, and says nothing that changes while it fires.
 func TestShippedRulesAreKnown(t *testing.T) {
 	files, _ := filepath.Glob("../../deploy/rules/*.yml")
-	try, _ := filepath.Glob("../../deploy/try/rules/*.yml")
-	files = append(files, try...)
-	if len(files) < 5 {
+	if len(files) < 4 {
 		t.Fatalf("the rule files: %v", files)
 	}
 	label := regexp.MustCompile(`\{\{ *\$labels\.([a-z]+) *\}\}`)

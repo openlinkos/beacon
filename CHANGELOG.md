@@ -6,6 +6,44 @@ User-facing changes, newest first. Versions follow [Semantic Versioning](https:/
 
 ## 0.3.0
 
+### rc.66 (2026-12-23)
+
+#### New
+
+- Install from one file: download `compose.yaml` and run `docker compose up -d`. Nothing to clone.
+- On a server, two lines in `.env` give your domain and HTTPS with a certificate.
+- The page of the first account asks for the language and the time zone.
+- A probe location starts with one `docker run` command, which **Probe locations** gives.
+- vmalert is optional. Beacon itself tells of a silent probe location and of what is about to expire.
+- One port, 17001, serves people, agents, probe locations and scheduled jobs.
+- A push monitor shows the whole address its job calls, `push_url` in the API.
+- The addresses and trusted proxies in `.env` take effect each time you change them.
+- The console says when it is opened over plain HTTP, where a browser does not keep a sign-in.
+
+#### Fixed
+
+- After Beacon was away for some minutes, one failing location no longer takes a monitor down before the others have reported. The same for a monitor just made or resumed.
+- Monitors are judged while VictoriaMetrics does not answer.
+- Figures on a chart's axes are readable on high-resolution screens.
+- Started without its key file, Beacon says that `master.key` is missing and no longer writes a new one over data that has one.
+- `beacon storage migrate` moves everything to PostgreSQL. The vault, databases, notification channels, command records, file transfers and more stayed behind in `beacon.db`.
+- A probe location that is stopped or restarted no longer reports the checks it breaks off as failures.
+- A machine's page shows its new state as soon as **Run setup** is done.
+- An uptime of 100% is no longer red while the monitor is degraded.
+- Lists of self-healing rules, sessions and jobs are no longer cut off in a narrow window, and a monitor's figures stand on one line.
+- Beacon's own home page says what it is: agent-native SRE infrastructure.
+- The days of weekly maintenance are labelled **Days of the week**. In Chinese the label said that something was turned on.
+- People are shown by username everywhere. An access rule shows each account by itself.
+- `beacon user reset` says that it also removes the person's SSH keys and passkeys.
+
+#### Before you upgrade
+
+- An installation made with `install.sh` goes on as it is: raise `BEACON_VERSION` in its `.env`, then run `docker compose pull && docker compose up -d`. To move it to the one file, see [Deployment](https://beacon.openlinkos.com/reference/deployment#from-install-sh).
+- With vmalert, `ProbeLocationDown` and `ResourceExpiring` stay one alert each. A label that your copy of these rules adds is dropped: change silences and notification rules that go by it.
+- Without vmalert, turn off **Warn when its Watchdog stops** in **System settings › Storage**.
+- Through a proxy, `/readyz` no longer says why Beacon is not ready. Ask port 17001 on the server.
+- `deploy/install.sh`, `deploy/Caddyfile`, `deploy/.env.example`, `deploy/try/`, `deploy/catalog/` and `deploy/monitors/` are gone from the repository.
+
 ### rc.65 (2026-12-23)
 
 #### New

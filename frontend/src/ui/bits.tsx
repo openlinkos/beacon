@@ -31,7 +31,7 @@ export function StatCard({ label, value, unit, tone, hint }: {
   value: ReactNode
   unit?: string
   tone?: Tone
-  hint?: string
+  hint?: ReactNode
 }) {
   return (
     <div className="stat-card" data-tone={tone}>

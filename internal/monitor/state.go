@@ -163,6 +163,26 @@ func (s *state) outage() *held {
 	return nil
 }
 
+// unjudged reports whether the monitor has no state of its own to keep: none yet, or the pause that ended.
+func (s *state) unjudged() bool {
+	was := s.Status
+	if was == StatusPending && s.Before != nil {
+		was = s.Before.Status
+	}
+	return was == StatusUnknown || was == StatusPaused
+}
+
+// resume notes when a pause ended, at the first look since: once, since the monitor stays paused in name
+// until it is judged again.
+func (s *state) resume(paused bool, now time.Time) {
+	switch {
+	case paused:
+		s.Resumed = time.Time{}
+	case s.Status == StatusPaused && !s.Resumed.After(s.Since):
+		s.Resumed = now
+	}
+}
+
 // judgedAt is the time at which a result of time at, that arrives now, is judged: its own, so that what a
 // probe tells after a break is dated when it was. But one from before the monitor's state began could not
 // be known when Beacon decided that state, and changes it only now; so does one of a clock ahead of ours.

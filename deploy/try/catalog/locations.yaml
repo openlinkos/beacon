@@ -1,8 +1,0 @@
-# Probe locations for the try environment: one, running as a container beside Beacon on this machine.
-# Beacon judges each monitor from the locations that report it: with only this one, its failure is enough
-# (with several, as in the reference deployment, a monitor is down only when at least two fail it).
-locations:
-  - id: edge-1
-    name: This laptop - the try environment
-    region: overseas
-    network: loopback

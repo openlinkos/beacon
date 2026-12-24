@@ -30,7 +30,11 @@ type Options = { publicKey: webauthn.RequestOptionsJSON }
 
 // AuthLayout is the frame of the pages people open before they are signed in (signing in, setting up,
 // joining, a new password): the form on one card.
+// A browser keeps the session's cookie, which is Secure, only over HTTPS or on this machine itself.
+const keepsSessions = window.isSecureContext
+
 export function AuthLayout({ title, children }: { title: string; children: ReactNode }) {
+  const { t } = useI18n()
   return (
     <div className="auth-shell">
       <div className="auth-card">
@@ -38,6 +42,7 @@ export function AuthLayout({ title, children }: { title: string; children: React
           <a href="/" className="auth-brand"><BeaconMark /><span>Beacon</span></a>
           <h1>{title}</h1>
         </div>
+        {!keepsSessions && <p className="callout callout-warning" role="alert">{t('Open Beacon at an https:// address to sign in.')}</p>}
         {children}
       </div>
     </div>

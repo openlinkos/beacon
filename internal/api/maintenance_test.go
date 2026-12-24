@@ -26,8 +26,10 @@ func TestMaintenanceStrategies(t *testing.T) {
 	if code, out := c.do("POST", "/api/v1/maintenance", write, `{"services": ["x"], "title": "Bad", "schedule": {"strategy": "interval", "start_time": "03:00", "minutes": 5}}`); code != 400 {
 		t.Errorf("an interval without its days: %d %v", code, out)
 	}
+	// from noon of a day to come, when no 03:00 window is open: one that is starts with the schedule, not at 03:00
+	from := time.Now().UTC().Truncate(24 * time.Hour).Add(36 * time.Hour)
 	code, out = c.do("POST", "/api/v1/maintenance", write, `{"services": ["hub-example-com"], "title": "Backups",
-		"starts_at": "`+time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339)+`",
+		"starts_at": "`+from.Format(time.RFC3339)+`",
 		"schedule": {"strategy": "interval", "interval_days": 3, "start_time": "03:00", "minutes": 30, "timezone": "Europe/Berlin"}}`)
 	if code != 201 || out["schedule"].(map[string]any)["interval_days"] != float64(3) {
 		t.Fatalf("every 3 days: %d %v", code, out)
@@ -44,7 +46,7 @@ func TestMaintenanceStrategies(t *testing.T) {
 	}
 	berlin, _ := time.LoadLocation("Europe/Berlin")
 	next, _ := time.Parse(time.RFC3339, fmt.Sprint(interval["next_start"]))
-	if interval["active"] != false || next.In(berlin).Format("15:04") != "03:00" || !next.After(time.Now().Add(24*time.Hour)) {
+	if interval["active"] != false || next.In(berlin).Format("15:04") != "03:00" || !next.After(from) {
 		t.Errorf("every 3 days at 03:00 in Berlin, from tomorrow: %v", interval)
 	}
 	list := []any{weekly}

@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Exercises the reference deployment on a disposable Linux runner with Docker and systemd: the release that
-# .env.example pins, or, with BEACON_SMOKE_FROM_CHECKOUT=1 (the deploy workflow sets it until that release is
-# published), the same version built from this checkout. Local DNS and Caddy's local CA replace public DNS
-# and ACME. The probe talks over verified HTTPS.
+# Exercises a whole installation on a disposable Linux runner with Docker and systemd: compose.yaml with its HTTPS
+# profile, the drill through Beacon's own judgement to a signed HTTP callback, recovery, sessions, page links, the
+# vault, a cold backup and restore, and one person taking an alert over from another. The image and the binaries
+# are this checkout's. Caddy signs with its own authority for a name that ends in .internal, so the file runs as it
+# is and the probes talk over verified HTTPS. smoke-install.sh is what someone new does, without HTTPS.
 set -euo pipefail
 
-cd "$(dirname "$0")"
+deploy=$(cd "$(dirname "$0")" && pwd)
+cd "$deploy"
+# shellcheck source=smoke-common.sh
+source ./smoke-common.sh
 # shellcheck source=smoke-failed-agent.sh
 source ./smoke-failed-agent.sh
 # shellcheck source=smoke-status-publication.sh
@@ -18,27 +22,13 @@ source ./smoke-session-access.sh
 source ./smoke-personal-incident.sh
 # shellcheck source=smoke-vault.sh
 source ./smoke-vault.sh
-if [[ $(uname -s) != Linux || -e .env || -e secrets || -e /etc/beacon-probe || -e /opt/beacon-probe ]] ||
-  id beacon >/dev/null 2>&1; then
-  echo 'Use a clean checkout on a disposable Linux runner.' >&2
+if [[ $(uname -s) != Linux || -e /etc/beacon-probe || -e /opt/beacon-probe ]] || id beacon >/dev/null 2>&1; then
+  echo 'Use a disposable Linux runner.' >&2
   exit 1
 fi
 docker info >/dev/null
-# The reference installer uses fixed names. Refuse a runner that already holds any of its resources.
-for container in beacon beacon-victoriametrics beacon-vmalert beacon-caddy; do
-  if docker container inspect "$container" >/dev/null 2>&1; then
-    echo "The runner already has the container $container." >&2
-    exit 1
-  fi
-done
-for volume in beacon_beacon-data beacon_victoriametrics-data beacon_caddy-data beacon_caddy-config; do
-  if docker volume inspect "$volume" >/dev/null 2>&1; then
-    echo "The runner already has the volume $volume." >&2
-    exit 1
-  fi
-done
-if docker network inspect beacon >/dev/null 2>&1; then
-  echo 'The runner already has the beacon network.' >&2
+if docker container inspect beacon >/dev/null 2>&1 || docker volume inspect beacon_beacon-data >/dev/null 2>&1; then
+  echo 'This machine has a Beacon already: use a disposable runner.' >&2
   exit 1
 fi
 work=$(mktemp -d "${RUNNER_TEMP:?use a disposable Linux runner}/beacon-reference.XXXXXX")
@@ -55,21 +45,25 @@ cleanup() {
   smoke_restore_starter_status_file || true
   if (( result != 0 )) && [[ -n "$read_token" ]]; then
     for monitor in drill beacon; do
-      curl -fsS --max-time 5 "https://beacon-status.test/api/v1/monitors/$monitor" -H "Authorization: Bearer $read_token" |
+      curl -fsS --max-time 5 "$status_url/api/v1/monitors/$monitor" -H "Authorization: Bearer $read_token" |
         jq -c '{id, state: (.state | {status, reason, failing, since}),
           locations: [.location_results[]? | {location, status, http_status, reason, at}]}' || true
     done
-    curl -fsS --max-time 5 "https://beacon-status.test/api/v1/alerts?state=all" -H "Authorization: Bearer $read_token" |
+    curl -fsS --max-time 5 "$status_url/api/v1/alerts?state=all" -H "Authorization: Bearer $read_token" |
       jq -c '[.alerts[] | {id, service, status, labels}]' || true
     if [[ -n "${current_check:-}" && -n "${alert:-}" ]]; then
       printf '%s failed; the alert keeps these outcomes:\n' "$current_check" >&2
-      curl -fsS --max-time 5 "https://beacon-status.test/api/v1/alerts/$alert" -H "Authorization: Bearer $read_token" |
+      curl -fsS --max-time 5 "$status_url/api/v1/alerts/$alert" -H "Authorization: Bearer $read_token" |
         jq -c '[.outcomes[] | {group, started_at, opening_severity, origin, exercise_run, passing_check}]' >&2 || true
       docker compose logs beacon 2>&1 | grep -E 'exercise|drill' | tail -n 20 >&2 || true
     fi
     if [[ -f "$work/fail-agent" ]]; then
       tail -n 8 "$work/oncall.log" "$work/phone.log" >&2 || true
     fi
+  fi
+  if ((result != 0)); then
+    docker compose ps -a >&2 || true
+    smoke_ports
   fi
   if [[ -n "$second_probe" ]]; then
     kill "$second_probe" 2>/dev/null || true
@@ -97,51 +91,51 @@ cleanup() {
 }
 trap cleanup EXIT
 
-status_host=beacon-status.test
-metrics_host=beacon-metrics.test
+# One name for people, agents and machines.
+status_host=beacon-smoke.internal
 status_url=https://$status_host
-metrics_url=https://$metrics_host
-version=$(sed -n 's/^BEACON_VERSION=//p' .env.example)
-test "$version" = "$(sed -n 's/^BEACON_VERSION=//p' try/.env.example)"
-test "$version" = "$(sed -n 's/^version=\([^ ]*\).*/\1/p' probe/install.sh)"
-from_checkout=${BEACON_SMOKE_FROM_CHECKOUT:-0}
-build=$work/build
-probe_binary=()
-if [[ "$from_checkout" == 1 ]]; then
-  # The image, the probe and the harness of this checkout, as the release workflow would build them.
-  commit=$(git -C .. rev-parse HEAD)
-  (cd .. && sh scripts/build-workspace.sh >/dev/null)
-  for command in beacon beacon-probe beacon-oncall; do
-    (cd .. && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$build/linux/amd64/$command" \
-      -ldflags "-s -w -X github.com/openlinkos/beacon/internal/version.Version=${version#v} -X github.com/openlinkos/beacon/internal/version.Commit=$commit" \
-      "./cmd/$command")
-  done
-  docker build -q --platform linux/amd64 -t "ghcr.io/openlinkos/beacon:$version" -f ../Dockerfile "$build" >/dev/null
-  probe_binary=(-binary "$build/linux/amd64/beacon-probe")
-  printf 'Built %s from this checkout (%s): it is not published yet.\n' "$version" "$commit"
-fi
-# Start the first-page acceptance with an empty catalogue, then restore the shipped example.
-mv catalog/status_pages.yaml "$work/starter-status-pages.yaml"
-printf '127.0.0.1 %s %s\n' "$status_host" "$metrics_host" | sudo tee -a /etc/hosts >/dev/null
-sed -i '/^{$\(STATUS_HOST\|METRICS_HOST\)} {/a\	tls internal' Caddyfile
-# Keep the probes entirely on the runner and keep the other shipped monitors.
-sed -i 's#target: https://example.com/$#target: https://status.example.com/healthz#' monitors/monitors.yaml
-test "$(grep -Fxc '    target: https://status.example.com/healthz' monitors/monitors.yaml)" = 2
-if grep -q '^ *target: https://example\.com/' monitors/monitors.yaml; then
-  echo 'A starter monitor still checks example.com.' >&2
-  exit 1
-fi
-sudo env STATUS_HOST="$status_host" METRICS_HOST="$metrics_host" ACME_EMAIL=ops@ci.invalid BEACON_SKIP_PULL="$from_checkout" ./install.sh
+metrics_url=$status_url
+# smoke-image.sh has built the image and these binaries.
+build=${BEACON_SMOKE_BUILD:?the directory given to smoke-image.sh}
+version=$(sed -n 's/.*BEACON_VERSION:-\(v[^}]*\)}.*/\1/p' "$deploy/compose.yaml")
+
+# The catalogue and the monitors of the exercise. They stay on the runner; the first status page is made by hand.
+fixtures=$work/fixtures
+mkdir "$fixtures"
+cp -R "$deploy/smoke/catalog" "$deploy/smoke/monitors" "$fixtures/"
+mv "$fixtures/catalog/status_pages.yaml" "$work/starter-status-pages.yaml"
+sed -i "s/status\.example\.com/$status_host/" "$fixtures/monitors/monitors.yaml"
+
+# The installation: compose.yaml and .env.
+printf '127.0.0.1 %s\n' "$status_host" | sudo tee -a /etc/hosts >/dev/null
+mkdir "$work/beacon"
+install -m 0644 "$deploy/compose.yaml" "$work/beacon/compose.yaml"
+smoke_https_on_loopback "$work/beacon"
+cd "$work/beacon"
+# Two probes of the runner's own check the monitors, and Beacon itself does not.
+printf 'BEACON_PUBLIC_URL=%s\nCOMPOSE_PROFILES=https\nBEACON_BUILTIN_PROBE=off\n' "$status_url" > .env
+docker compose up -d --wait --wait-timeout 120
 docker exec beacon beacon version | grep -F "beacon ${version#v} ("
-docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/caddy.crt"
+for _ in {1..20}; do
+  if docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt "$work/caddy.crt" 2>/dev/null; then break; fi
+  sleep 1
+done
 sudo install -m 0644 "$work/caddy.crt" /usr/local/share/ca-certificates/beacon-smoke.crt
 sudo update-ca-certificates >/dev/null
-curl -fsS "$status_url/healthz" >/dev/null
+curl -fsS --retry 10 --retry-all-errors --retry-delay 1 "$status_url/healthz" >/dev/null
 test "$(curl -sS -o /dev/null -w '%{http_code}' "$metrics_url/api/v1/targets")" = 401
-printf 'Reference centre ready after %ss\n' "$((SECONDS - start))"
+# What answers direct connections only does not answer through the proxy.
+test "$(curl -sS -o /dev/null -w '%{http_code}' "$status_url/metrics")" != 200
+curl -fsS http://127.0.0.1:17001/metrics | grep '^beacon_build_info' >/dev/null
+printf 'Beacon is ready after %ss\n' "$((SECONDS - start))"
 
 umask 077
 beacon() { docker exec beacon beacon "$@"; }
+import_fixtures() { # import_fixtures ARGUMENTS OF config import
+  chmod -R a+rX "$fixtures"
+  docker cp -q "$fixtures" beacon:/tmp/ && beacon config import /tmp/fixtures "$@"
+}
+import_fixtures -note 'the exercise'
 settings_token=$(beacon token create smoke-settings -scopes accounts:write,config:write)
 printf '::add-mask::%s\n' "$settings_token"
 read_token=$(beacon token create smoke-read -scopes status:read)
@@ -155,25 +149,28 @@ update_settings() {
     --data "$body" "$status_url/api/v1/settings" >/dev/null
 }
 update_settings ".gateway.exercise_target = \"$status_url/drill/healthz\""
-# The reference monitors were imported on the first start, as the shipped file has them.
 curl -fsS -H "Authorization: Bearer $read_token" "$status_url/api/v1/monitors" |
   jq -e '[.monitors[].id] | sort == ["beacon", "drill", "example.com"]' >/dev/null
 beacon enroll probe edge-1 > "$work/edge-1.token"
-sudo sh probe/install.sh -gateway "$metrics_url" -token-file "$work/edge-1.token" "${probe_binary[@]}"
+sudo sh "$deploy/probe/install.sh" -gateway "$metrics_url" -token-file "$work/edge-1.token" \
+  -binary "$build/linux/amd64/beacon-probe"
 /opt/beacon-probe/bin/beacon-probe version | grep -F "${version#v} ("
-cat >> catalog/locations.yaml <<'YAML'
+cat >> "$fixtures/catalog/locations.yaml" <<'YAML'
   - id: edge-2
     name: Test East
     region: overseas
     network: BGP
 YAML
-beacon config import /etc/beacon -dry-run
-beacon config import /etc/beacon -note 'second test location'
+import_fixtures -dry-run
+import_fixtures -note 'second test location'
 beacon enroll probe edge-2 > "$work/edge-2.token"
 /opt/beacon-probe/bin/beacon-probe agent -gateway "$metrics_url" -token-file "$work/edge-2.token" \
   -state "$work/edge-2" -interval 15s -listen 127.0.0.1:27009 > "$work/probe.log" 2>&1 &
 second_probe=$!
-query() { curl -fsSG http://127.0.0.1:8428/api/v1/query --data-urlencode "query=$1"; }
+query() {
+  docker compose exec -T victoriametrics wget -q -O - \
+    "http://127.0.0.1:8428/api/v1/query?query=$(jq -nr --arg query "$1" '$query | @uri')"
+}
 wait_for() {
   local description=$1 timeout=$2 deadline
   shift 2
@@ -202,22 +199,13 @@ probe_series() {
 }
 wait_for 'VictoriaMetrics holds both locations results for the drill' 90 probe_series
 
-# Receive a real signed wake in the released harness. The fixture program only accepts the ServiceDown episode.
-host=$(docker network inspect beacon --format '{{(index .IPAM.Config 0).Gateway}}')
+# Receive a real signed wake in the harness. The fixture program only accepts the ServiceDown episode.
+host=$(docker network inspect beacon_default --format '{{(index .IPAM.Config 0).Gateway}}')
 bridge=$(ip -o -4 address show | awk -v gateway="$host" '{split($4, address, "/"); if (address[1] == gateway) print $2}')
 test -n "$bridge"
 sudo iptables -I INPUT 1 ! -i "$bridge" -d "$host/32" -p tcp --dport 22301 -j DROP
 private_hook_rule=true
-if [[ "$from_checkout" == 1 ]]; then
-  install -m 0755 "$build/linux/amd64/beacon-oncall" "$work/beacon-oncall"
-else
-  oncall_archive="beacon-oncall_${version#v}_linux_amd64.tar.gz"
-  release="https://github.com/openlinkos/beacon/releases/download/$version"
-  curl -fsSL --retry 3 "$release/SHA256SUMS" -o "$work/SHA256SUMS"
-  curl -fsSL --retry 3 "$release/$oncall_archive" -o "$work/$oncall_archive"
-  (cd "$work" && awk -v file="$oncall_archive" '$2 == file' SHA256SUMS | sha256sum -c --status)
-  tar -xzf "$work/$oncall_archive" -C "$work" beacon-oncall
-fi
+install -m 0755 "$build/linux/amd64/beacon-oncall" "$work/beacon-oncall"
 "$work/beacon-oncall" version | grep -F "beacon-oncall ${version#v} ("
 smoke_runner_reports_supported "$work/beacon-oncall"
 reporter_name=smoke-runner
@@ -276,7 +264,7 @@ owner_api() {
 test "$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE -b "$work/cookies" "$status_url/api/v1/config/status_pages/status")" = 403
 smoke_first_status_page
 smoke_restore_starter_status_file
-beacon config import /etc/beacon -note 'restore the starter status page after testing first publication'
+import_fixtures -note 'restore the starter status page after testing first publication'
 smoke_first_status_restored
 smoke_status_publication
 
@@ -490,7 +478,7 @@ retained_agent_check
 current_check="The drill's exercise origin"
 retained_exercise_origin
 current_check=
-printf 'Fresh reference install, Agent MCP, SSH recording and recovered drill passed in %ss\n' "$((SECONDS - start))"
+printf 'Fresh installation, Agent MCP, SSH recording and recovered drill passed in %ss\n' "$((SECONDS - start))"
 smoke_session_access "$session" "$host:22303"
 smoke_page_link_revocation "$alert" "$session"
 smoke_session_evidence "$session"

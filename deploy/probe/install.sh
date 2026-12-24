@@ -1,13 +1,13 @@
 #!/bin/sh
 # Installs or updates beacon-probe, the probe agent, on this machine as the systemd service beacon-probe.
-#   sudo sh install.sh -gateway https://metrics.example.com -token-file edge-1.token [-version v0.3.0-rc.65]
+#   sudo sh install.sh -gateway https://beacon.example.com -token-file edge-1.token [-version v0.3.0-rc.66]
 # The token comes from `beacon enroll probe <location id>` on the centre (printed once); the file is
 # moved into /etc/beacon-probe/token. The binary is downloaded from the GitHub release and checked against its
 # SHA256SUMS; -binary FILE installs one you fetched yourself (a machine without access to GitHub). Idempotent:
 # run it again to update the binary (a new -version) or the token; only what changed is replaced.
 set -eu
 
-version=v0.3.0-rc.65 # BEACON_VERSION in deploy/.env; the probe and the service are released together
+version=v0.3.0-rc.66 # the release deploy/compose.yaml runs: the probe and the service go together
 gateway=""
 token=""
 binary=""
@@ -58,7 +58,7 @@ if [ -n "$gateway" ]; then
   put "$t" /etc/beacon-probe/agent.env 0640 root:beacon-probe
   rm -f "$t"
 fi
-[ -s /etc/beacon-probe/agent.env ] || die "no gateway: -gateway https://metrics.example.com"
+[ -s /etc/beacon-probe/agent.env ] || die "no gateway: -gateway https://beacon.example.com"
 
 # the binary, from the release unless given
 fetch() { # fetch URL FILE

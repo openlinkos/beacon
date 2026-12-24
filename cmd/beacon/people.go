@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -25,7 +26,7 @@ const userUsage = `user list
 user invite -role viewer|oncall|operator|owner [-note TEXT]
 user disable NAME | user enable NAME
 user role NAME viewer|oncall|operator|owner
-user reset NAME
+user reset NAME                     (a link for a new password; it also removes their SSH keys, passkeys and security keys)
 user two-factor-reset NAME          (for someone who lost their authenticator and recovery codes)`
 
 const agentUsage = `agent add NAME -owner USER [-preset readonly|oncall|operator] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
@@ -95,8 +96,10 @@ func setupCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "Open this link within 30 minutes (until %s) to make the first account, an owner. It works once:\n", l.Expires.Local().Format(time.DateTime))
 	fmt.Fprintln(stdout, l.URL)
-	if strings.HasPrefix(l.URL, "/") {
+	if u, err := url.Parse(l.URL); strings.HasPrefix(l.URL, "/") {
 		fmt.Fprintln(stderr, "(public_url is not set: put Beacon's own address in front of the path)")
+	} else if err == nil && loopback(u.Hostname()) {
+		fmt.Fprintf(stderr, "(on another machine, put the https:// address you open Beacon at in front of %s)\n", u.RequestURI())
 	}
 	return 0
 }
@@ -182,7 +185,7 @@ func userCmd(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "reset":
 		if len(args) != 2 {
-			fmt.Fprintln(stderr, "user reset NAME")
+			fmt.Fprintln(stderr, "user reset NAME\nprints a link for a new password; using it also removes NAME's SSH keys, passkeys and security keys")
 			return 2
 		}
 		l, err := c.ResetUser(ctx, args[1])
@@ -190,7 +193,7 @@ func userCmd(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}
-		fmt.Fprintf(stderr, "With this link %s chooses a new password, once, until %s. Their console sign-ins and their agents' OAuth sign-ins end then, and their own SSH keys are removed; their agents' tokens keep working unless revoked:\n", l.User, l.Expires.Local().Format(time.DateTime))
+		fmt.Fprintf(stderr, "With this link %s chooses a new password, once, until %s.\nIt also removes their SSH keys, passkeys and security keys.\nTheir sign-ins and their agents' OAuth sign-ins end; their agents' tokens keep working unless revoked:\n", l.User, l.Expires.Local().Format(time.DateTime))
 		fmt.Fprintln(stdout, l.URL)
 		return 0
 	case "two-factor-reset":
