@@ -16,7 +16,7 @@ import McpTools from '../.vitepress/reference/McpTools.vue'
 | Sign in | OAuth in the browser, or `Authorization: Bearer …` with an agent's token |
 | Answer | JSON. `untrusted` names the fields with text from outside. An agent reads them as data |
 | Error | `isError`. The text says what to do, and often begins with a [code](api.md#error-codes) |
-| An agent's run | Tools that change something take `run` and `reason`, by which `get_timeline` finds them. The headers `X-Beacon-Run` and `X-Beacon-Reason` do the same |
+| An agent's run | Tools that change something accept `run` and `reason`, and `get_timeline` can then find what the run did. The headers `X-Beacon-Run` and `X-Beacon-Reason` do the same |
 
 For Kubernetes, use [kubectl](../guide/kubernetes.md). People, agents, tokens and settings are managed in the console, the [REST API](api.md) or the [command line](cli.md) only.
 

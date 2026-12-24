@@ -1,10 +1,10 @@
 ---
-sourceHash: sha256-d362a246
+sourceHash: sha256-706ab46e
 ---
 
 # 安装
 
-一个 `compose.yaml` 就能装好。照下面做，Beacon 先在你自己的电脑上跑起来；要给团队用，再看[装在服务器上](#server)。
+一个 `compose.yaml` 就能装好。照下面做，Beacon 先跑在你自己的电脑上。要给团队用，看[装在服务器上](#server)。
 
 ## 启动 {#start}
 
@@ -38,7 +38,7 @@ sourceHash: sha256-d362a246
 
 装在服务器上，要用域名和 HTTPS 访问，只用 IP 和端口是打不开的。先把域名解析到这台服务器，放行 80、443 和 17002 端口。
 
-然后在启动之前，在 `compose.yaml` 旁边新建一个 `.env` 文件，把域名换成你的：
+启动之前，在 `compose.yaml` 旁边新建一个 `.env` 文件，域名换成你的：
 
 ```bash
 BEACON_PUBLIC_URL=https://beacon.example.com
@@ -47,7 +47,7 @@ COMPOSE_PROFILES=https
 
 再运行 `docker compose up -d`，接着做上面的第 2、3 步。证书会自动申请，到期自动续。
 
-如果服务器上已经有反向代理，就不要写第二行，改为按[配置 HTTPS](https.md#own-proxy) 把代理指向 Beacon。
+服务器上已经有反向代理的，不写第二行，按[配置 HTTPS](https.md#own-proxy) 把代理指向 Beacon。
 
 ## 停止和删除 {#remove}
 

@@ -48,15 +48,15 @@ Every request Beacon sends is a `POST` with JSON, and does not follow redirects.
 | `alert.reason`, `alert.seen`, `alert.expected` | [Why it fails](monitors.md#reasons), and what the check saw and wanted, where that says more |
 | `alert.url` | The alert's page, after a sign-in |
 
-Answer any `2xx` within 15 seconds. Anything else is retried after a minute, then after pauses that double up to an hour, and given up after a day.
+Answer any `2xx` within 15 seconds. Otherwise Beacon retries after a minute, doubling the wait each time up to an hour, and gives up after a day.
 
 ## HTTP callback {#callback}
 
 | Event | When |
 | --- | --- |
-| `firing` | A new alert of the rule's severities and services is first notified. Once for each failure |
+| `firing` | The first notification of a new alert that matches the rule's severities and services. Once for each failure |
 | `resolved` | The alert ends, if **Also call it when the alert resolves** is ticked and the rule was called for this failure. It waits a minute by default |
-| `test` | Someone pressed **Send a test**. It is about no alert: answer `2xx` and run nothing |
+| `test` | Someone clicked **Send a test**. No alert is involved: answer `2xx` and run nothing |
 
 | Header | Value |
 | --- | --- |
@@ -148,7 +148,7 @@ The Claude GitHub App must be installed on the repository.
 
 ## beacon-oncall {#beacon-oncall}
 
-The receiver of [Let an agent handle alerts](../guide/agent-alerts.md). It checks the signature, answers at once, and runs a program with the payload on its standard input.
+The program used in [Let an agent handle alerts](../guide/agent-alerts.md). `beacon-oncall` checks the signature of each call, answers immediately, then runs the program you name with the payload on its standard input.
 
 | Flag | Default | What it does |
 | --- | --- | --- |
@@ -156,7 +156,7 @@ The receiver of [Let an agent handle alerts](../guide/agent-alerts.md). It check
 | `-run` | required | The program for `firing`, run by `/bin/sh -c` |
 | `-run-resolved` | none | The program for `resolved` |
 | `-listen` | `:17007` | The address to listen on |
-| `-concurrency` | `2` | Programs at once. 32 more may wait |
+| `-concurrency` | `2` | Programs running at the same time. 32 more can wait |
 | `-timeout` | `30m` | The time a program gets |
 | `-log-dir` | `/var/lib/beacon-oncall/logs` | One file for each run's output |
 | `-keep` | `720h` | How long the logs are kept, `0` for ever |
@@ -192,7 +192,7 @@ The alert's timeline can show whether the program started and how it ended.
 2. In the rule, set **Reporter** to `token:run-reporter`.
 3. Start `beacon-oncall` with `-report-url https://beacon.example.com -report-token-file FILE`.
 
-A receiver of your own sends `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` with `{"status": …}`: `running`, `succeeded` (with `"exit_code": 0`), `failed` (with the exit code when known), `timed_out` or `not_started`. Once a run has ended, a different result is refused with `agent_run.conflict`.
+If you write your own receiver, it sends `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` with `{"status": …}`: `running`, `succeeded` (with `"exit_code": 0`), `failed` (with the exit code when known), `timed_out` or `not_started`. Once a run has ended, a different result is refused with `agent_run.conflict`.
 
 ## Change events {#changes}
 
@@ -215,7 +215,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' 
 | `url`, `revision` | Where to read more, and the commit or version |
 | `time` | RFC 3339, now by default, at most an hour from now either way |
 
-Unknown fields are refused. A token may send 60 a minute; more get `429` with `changes.too_many`. They are kept for 30 days (`changes.keep`), at most 50,000, and are listed under **Audits › Changes** and by `GET /api/v1/changes`.
+A request with unknown fields is refused. A token can send 60 a minute; more get `429` with `changes.too_many`. They are kept for 30 days (`changes.keep`), at most 50,000, and are listed under **Audits › Changes** and by `GET /api/v1/changes`.
 
 ### Flux {#flux}
 

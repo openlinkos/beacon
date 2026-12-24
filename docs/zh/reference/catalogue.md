@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-297b7cda
+sourceHash: sha256-f5ab7481
 description: "beacon config export 写出、beacon config import 读入的 YAML 文件：拨测节点、监控项、资源、状态页和 Docker 主机。"
 pageClass: rf-page rf-fields-page
 ---
@@ -22,7 +22,7 @@ docker compose exec beacon beacon config import /tmp/import -dry-run
 docker compose exec beacon beacon config import /tmp/import
 ```
 
-导入会替换全部配置，文件里没有的项目会被删除。`-dry-run` 只显示将要发生的变更。有未知的字段、重复的 ID 或超出范围的值时，整个导入以 `config.invalid` 拒绝。每次导入都是**日志审计 › 变更记录**中的一个版本，可以在那里恢复。
+导入会替换全部配置，文件里没有的项目会被删除。`-dry-run` 只显示将要发生的变更。文件里有未知的字段、重复的 ID 或超出范围的值，整个导入会被拒绝（`config.invalid`）。每次导入都是**日志审计 › 变更记录**里的一个版本，可以在那里恢复。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -55,7 +55,7 @@ locations:
 | `address` |  |  | CDN 节点的地址 |
 | `rotation` |  |  | CDN 的域名。Beacon 对比它的解析结果和各节点的状态 |
 | `standby` | `false` |  | 仅在其他节点故障时加入解析 |
-| `probe.timeout` | `0s` | 至多 `1m` | 这个节点每次检测至少等待的时间 |
+| `probe.timeout` | `0s` | 至多 `1m` | 在这个节点上，每次检测的超时时间不低于这个值 |
 | `probe.retries` | 0 | 0–2 | 没有应答时立即重试 |
 
 ## 监控项 {#monitors}
@@ -110,7 +110,7 @@ resources:
 | `expires` |  | `YYYY-MM-DD` | 必填 |
 | `note` |  |  |  |
 
-到期前 30 天发出警告，前 7 天起为严重告警。
+资源到期前 30 天发警告，到期前 7 天起升为严重告警。
 
 ## 状态页 {#status-pages}
 
@@ -130,7 +130,7 @@ status_pages:
 | 字段 | 默认 | 取值 | 说明 |
 | --- | --- | --- | --- |
 | `name` |  | `a-z0-9-` | 必填，页面地址是 `/status/NAME` |
-| `title` |  | 最多 120 个字符 | 必填。一段文字，或每种语言一段：`{en: …, zh: …}`。其他文字相同 |
+| `title` |  | 最多 120 个字符 | 必填。一段文字，或每种语言一段：`{en: …, zh: …}`。其他文字字段也可以这样写 |
 | `description` |  | 最多 1000 个字符 |  |
 | `footer` |  | 最多 500 个字符 |  |
 | `host` |  |  | 自定义域名，页面在 `/` |

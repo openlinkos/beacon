@@ -2,6 +2,11 @@
 
 ## Upgrade to a new version {#new-version}
 
+Before you start:
+
+- If `.env` has a `BEACON_VERSION` line, delete it, or you stay on the old version.
+- The new `compose.yaml` overwrites any changes you made to the old one. Keep them in `compose.override.yaml`.
+
 1. Read "Before you upgrade" in the [changelog](../changelog.md), then make a [backup](backup.md).
 
 2. In the folder with `compose.yaml`, run:
@@ -11,32 +16,27 @@
    docker compose pull && docker compose up -d
    ```
 
-3. Check the version to confirm the upgrade:
+3. Check the version:
 
    ```bash
    docker compose exec beacon beacon version
    ```
 
-Two things to deal with first, if they apply to you:
-
-- If `.env` has a `BEACON_VERSION` line, delete it. Otherwise you stay on the old version.
-- If you edited `compose.yaml`, the new file overwrites your changes. Keep them in `compose.override.yaml` instead.
-
-Beacon restarts during the upgrade, which takes a few seconds and ends any open logins. Probe locations send the results from those seconds afterwards. A scheduled job that calls its push address with `curl --retry 5` will not raise a false alert because of the restart.
+Beacon restarts for a few seconds during the upgrade, which ends any open sessions on machines. Probe locations send the results from those seconds afterwards. A scheduled job that calls its push address with `curl --retry 5` raises no false alert.
 
 ## Go back to the previous version {#go-back}
 
-1. Put back the `compose.yaml` you had before the upgrade. The backup copied it into the `backup` folder.
+1. Put back the `compose.yaml` from before the upgrade. The backup copied it into the `backup` folder.
 
 2. [Restore the backup](backup.md#restore) you made before the upgrade.
 
 ::: warning
-After going back, everything changed since the upgrade is lost.
+Everything changed since the upgrade is lost.
 :::
 
 ## Upgrade probe locations {#probes}
 
-After Beacon is upgraded, older probe locations keep working, so there is no hurry. When you want to upgrade one:
+Older probe locations keep working after Beacon is upgraded. To upgrade one:
 
 1. Open **Monitoring › Probe locations**, open the location, click **Make a new token** and copy the command it shows.
 

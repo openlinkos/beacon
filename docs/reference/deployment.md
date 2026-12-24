@@ -51,11 +51,11 @@ Add `_FILE` to the name of a password, key or token to read it from a file.
 | 17006 | Not published | Metrics queries with a `metrics:read` token |
 | 8428 | Not published | VictoriaMetrics |
 
-Through a reverse proxy, `/metrics` answers 404 and `/readyz` gives no reasons. At `http://127.0.0.1:17001` on the server, both answer in full.
+Through a reverse proxy, `/metrics` returns 404 and `/readyz` gives no reasons. Requested directly at `http://127.0.0.1:17001` on the server, both answer in full.
 
 ## Trusted proxies {#trusted-proxies}
 
-Beacon takes a visitor's real address from a trusted proxy. `docker` stands for the networks of Beacon's container, which includes a proxy on the same server.
+A proxy tells Beacon the visitor's real address, and Beacon believes only the proxies listed here. `docker` stands for the networks of Beacon's container, which includes a proxy on the same server.
 
 For a proxy on another machine:
 
@@ -123,7 +123,7 @@ Two servers share one PostgreSQL. About 15 seconds after the primary stops, the 
 | `BEACON_HA=true` | In `.env` |
 | A `BEACON_HA_ID` of its own | Such as `a` and `b` |
 
-The load balancer in front sends requests to the server whose `/healthz` answers 200. Open logins end when the standby takes over. The vault cannot be used with a standby.
+Have the load balancer in front send requests to the server whose `/healthz` answers 200. Open sessions and tool calls end when the standby takes over; connect again. The vault cannot be used with a standby.
 
 ## Your own VictoriaMetrics {#victoriametrics}
 
@@ -142,7 +142,7 @@ Put the username and password into `.env` as `BEACON_VM_USER` and `BEACON_VM_PAS
 
 ## Alert rules of your own {#vmalert}
 
-Beacon needs no rule engine. To write rules in PromQL, add vmalert:
+Beacon itself needs no rule engine. If you want to write rules in PromQL, add vmalert:
 
 1. From the [deploy folder](https://github.com/openlinkos/beacon/tree/main/deploy), put `compose.vmalert.yaml`, `metrics/` and `rules/` beside `compose.yaml`. Your rules go into `rules/`.
 
@@ -180,9 +180,9 @@ With a proxy on the same machine, set `BEACON_TRUSTED_PROXIES` to `127.0.0.1`. E
 
 ## An installation made with install.sh {#from-install-sh}
 
-The old files go on working: change `BEACON_VERSION` in `.env` and run `docker compose pull && docker compose up -d`.
+The old files keep working: change `BEACON_VERSION` in `.env` and run `docker compose pull && docker compose up -d`.
 
-To move to the one file, [back up](../guide/backup.md) first, then in the same folder:
+To move to the single file, [back up](../guide/backup.md) first, then work in the same folder:
 
 1. Put the old files aside:
 

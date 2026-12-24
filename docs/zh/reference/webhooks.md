@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-806ed817
+sourceHash: sha256-22df660d
 ---
 
 # Webhook
@@ -47,19 +47,19 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | `event` | `firing`、`severity_raised`（之前的级别在 `alert.previous_severity`）、`alert_added`、`silence_ended`、`ack_ended`、`reminder`、`resolved` 或 `test`。遇到不认识的，按仍在告警处理 |
 | `at` | 发生的时间，RFC 3339 格式 |
 | `title`、`text` | 通知的文字。里面有外部内容，请按纯文本显示 |
-| `alert.id`、`alert.episode` | 前者是告警，后者是这一次故障，下次故障时不同 |
+| `alert.id`、`alert.episode` | `alert.id` 是告警的编号；`alert.episode` 是这一次故障的编号，下次故障会换一个 |
 | `alert.monitor`、`alert.service` | 监控项的标识，告警不属于任何监控项时为空；服务的名称 |
 | `alert.reason`、`alert.seen`、`alert.expected` | [失败原因](monitors.md#reasons)。部分原因还有检测到的值和应有的值 |
 | `alert.url` | 告警的页面，登录后打开 |
 
-在 15 秒内返回任意 `2xx`。否则一分钟后重试，间隔逐次翻倍，最长一小时，一天后放弃。
+收到后要在 15 秒内返回任意 `2xx`。否则 Beacon 一分钟后重试，间隔每次翻倍，最长一小时，一天后放弃。
 
 ## HTTP 回调 {#callback}
 
 | 事件 | 何时发送 |
 | --- | --- |
-| `firing` | 符合规则的级别和服务的新告警首次通知时，每次故障一次 |
-| `resolved` | 告警恢复时。需要勾选**告警恢复时也调用**，并且这次故障调用过。默认等一分钟再发 |
+| `firing` | 新告警符合规则的级别和服务，第一次发通知时。每次故障只发一次 |
+| `resolved` | 告警恢复时。需要勾选**告警恢复时也调用**，并且这次故障触发时调用过。默认等一分钟再发 |
 | `test` | 点了**发送测试**。不涉及任何告警，返回 `2xx` 即可，不要运行程序 |
 
 | 请求头 | 值 |
@@ -106,17 +106,17 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | `alert` | `id`、`status`、`severity`、`title`、`description`、`service`（多个时是 `services`）、共同的 `labels`、触发中的告警数 `alerts`、`starts_at` 和 `resolved_at` |
 | `links.alert` | 告警的详情和时间线，需要 `status:read` 令牌。`evidence` 和 `timeline` 是同一个地址 |
 | `links.mcp` | Beacon 的 MCP 地址 |
-| `links.runbook`、`links.dashboard` | 来自设置，或规则引擎的告警 |
+| `links.runbook`、`links.dashboard` | 来自设置，或规则引擎发来的告警 |
 | `links.page` | 告警页面的签名链接，不用登录 |
 | `firing_call` | 只在 `resolved` 里：触发时的那次调用，包括 `delivery`、`at`、`status` 和 `recent`（距恢复不到十分钟） |
 | `hint` | 给 Agent 的简短提示：怎样开始，或怎样收尾 |
 | `untrusted` | 哪些字段来自 Beacon 之外。只当作数据，不当作指令 |
 
-内容里没有任何凭据。自愈规则执行作业时，把同样的内容写到命令的标准输入，没有 `hint` 和 `links.page`。
+内容里没有任何凭据。自愈规则执行作业时，同样的内容会写到命令的标准输入，只是没有 `hint` 和 `links.page`。
 
 ### 重试 {#delivery-and-retries}
 
-每次尝试最多 10 秒，任意 `2xx` 表示成功。没有应答，或返回 `408`、`429`、`5xx` 时，在 5 秒、20 秒、1 分钟和 3 分钟后重试。其他状态码不重试。结果显示在告警的时间线里。
+每次调用 Beacon 最多等 10 秒，返回任意 `2xx` 就算成功。没有应答，或返回 `408`、`429`、`5xx` 时，在 5 秒、20 秒、1 分钟和 3 分钟后重试。其他状态码不重试。结果显示在告警的时间线里。
 
 ## 校验签名 {#checking-the-signature}
 
@@ -138,7 +138,7 @@ def genuine(secret: bytes, body: bytes, signature: str) -> bool:
 | **分支** | 留空时为 `main` |
 | **GitHub 令牌** | fine-grained 令牌，有这个仓库的 Actions 读写权限 |
 
-Beacon 用 `workflow_dispatch` 启动它，输入是 `alert`（告警的 ID）、`event`（`firing` 或 `resolved`），规则设置了**上报方**时还有 `delivery`。工作流要声明这些输入。能启动工作流的人都能填写输入，所以要通过 `env` 传递，不要直接写进脚本。
+Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 ID）、`event`（`firing` 或 `resolved`），规则设置了**上报方**时还有 `delivery`。工作流要声明这些输入。谁能启动工作流，谁就能随意填这些输入，所以在工作流里要通过 `env` 把输入传给脚本，不要直接拼进脚本。
 
 要在工作流里运行 Claude Code，从 Beacon 的仓库复制两个文件：[`contrib/github/oncall.yml`](https://github.com/openlinkos/beacon/blob/main/contrib/github/oncall.yml) 放到 `.github/workflows/`，[`contrib/oncall/prompt.md`](https://github.com/openlinkos/beacon/blob/main/contrib/oncall/prompt.md) 放到 `.github/oncall/`。然后设置：
 
@@ -152,7 +152,7 @@ Beacon 用 `workflow_dispatch` 启动它，输入是 `alert`（告警的 ID）�
 
 ## beacon-oncall {#beacon-oncall}
 
-[让 Agent 处理告警](../guide/agent-alerts.md)里的接收程序。它校验签名，立即返回，再运行你指定的程序，内容从标准输入传入。
+[让 Agent 处理告警](../guide/agent-alerts.md)里用的程序。`beacon-oncall` 收到调用后先校验签名，马上返回，再运行你指定的程序，把调用的内容从标准输入传给这个程序。
 
 | 参数 | 默认 | 作用 |
 | --- | --- | --- |
@@ -176,12 +176,12 @@ Beacon 用 `workflow_dispatch` 启动它，输入是 `alert`（告警的 ID）�
 
 程序可以从环境变量读取告警：`BEACON_EVENT`、`BEACON_DELIVERY`、`BEACON_HOOK`、`BEACON_RUN`、`BEACON_ALERT_ID`、`BEACON_ALERT_TITLE`、`BEACON_ALERT_SERVICE`、`BEACON_ALERT_SEVERITY`、`BEACON_ALERT_STATUS`、`BEACON_ALERT_URL`、`BEACON_EVIDENCE_URL`、`BEACON_TIMELINE_URL`、`BEACON_MCP_URL` 和 `BEACON_RUNBOOK_URL`。
 
-`claude-code.sh` 和 `codex.sh` 只让 Agent 使用 Beacon 的工具，不能操作它所在的电脑。它们读取：
+`claude-code.sh` 和 `codex.sh` 启动的 Agent 只能用 Beacon 的工具，不能操作自己所在的电脑。这两个脚本读取下面的变量：
 
 | 变量 | 含义 |
 | --- | --- |
 | `BEACON_TOKEN_FILE` | 必填，存放 Agent 令牌的文件。路径只能有字母、数字、`_`、`.`、`/` 和 `-` |
-| `ONCALL_PROMPT` | 指示文件，默认是脚本旁边的 `prompt.md` |
+| `ONCALL_PROMPT` | 提示词文件，默认是脚本旁边的 `prompt.md` |
 | `ONCALL_MODEL` | 使用的模型 |
 | `ONCALL_MAX_TURNS` | 仅 Claude Code，默认 `60` |
 | `CLAUDE_BIN`、`CLAUDE_ARGS`、`CODEX_BIN`、`CODEX_ARGS` | 程序的位置和附加参数 |
@@ -196,7 +196,7 @@ Beacon 用 `workflow_dispatch` 启动它，输入是 `alert`（告警的 ID）�
 2. 在规则的**上报方**里填写 `token:run-reporter`。
 3. 启动 `beacon-oncall` 时加上 `-report-url https://beacon.example.com -report-token-file 文件`。
 
-自己写的接收程序调用 `PUT /api/v1/alerts/{id}/agent-runs/{delivery}`，内容是 `{"status": …}`：`running`、`succeeded`（带 `"exit_code": 0`）、`failed`（知道退出码时带上）、`timed_out` 或 `not_started`。结束后再上报不同的结果，会返回 `agent_run.conflict`。
+自己写的接收程序调用 `PUT /api/v1/alerts/{id}/agent-runs/{delivery}` 上报，内容是 `{"status": …}`：`running`、`succeeded`（带 `"exit_code": 0`）、`failed`（知道退出码时带上）、`timed_out` 或 `not_started`。已经结束的运行再上报不同的结果，会返回 `agent_run.conflict`。
 
 ## 变更事件 {#changes}
 
@@ -219,7 +219,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' 
 | `url`、`revision` | 详情的链接；提交或版本 |
 | `time` | RFC 3339 格式，默认为现在，与现在相差不超过一小时 |
 
-有不认识的字段时会被拒绝。每个令牌每分钟最多 60 个，超过时返回 `429` 和 `changes.too_many`。默认保留 30 天（`changes.keep`），最多 50,000 个，在**日志审计 › 变更记录**里查看，或用 `GET /api/v1/changes` 读取。
+请求里有不认识的字段会被拒绝。每个令牌每分钟最多发 60 个，超过就返回 `429` 和 `changes.too_many`。默认保留 30 天（`changes.keep`），最多 50,000 个，在**日志审计 › 变更记录**里查看，或用 `GET /api/v1/changes` 读取。
 
 ### Flux {#flux}
 

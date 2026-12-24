@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-2611bfda
+sourceHash: sha256-25c03f2e
 description: "Beacon 的 REST API：地址、令牌，以及每个接口的字段和错误码。"
 outline: [2, 3]
 pageClass: rf-page
@@ -16,7 +16,7 @@ import AuditActions from '../../.vitepress/reference/AuditActions.vue'
 
 # REST API
 
-<a :href="openapi" download="openapi.yaml">openapi.yaml</a> 描述了本页的所有接口。你的 Beacon 在 `https://beacon.example.com/api/v1/openapi.yaml` 提供与它版本一致的文件，不需要令牌。
+<a :href="openapi" download="openapi.yaml">openapi.yaml</a> 描述了本页的所有接口。你自己的 Beacon 上也有这个文件，内容和它的版本一致，地址是 `https://beacon.example.com/api/v1/openapi.yaml`，不需要令牌。
 
 ## 调用 {#call}
 
@@ -24,7 +24,7 @@ import AuditActions from '../../.vitepress/reference/AuditActions.vue'
 docker compose exec beacon beacon token create report -scopes status:read
 ```
 
-令牌只显示一次。令牌还能做什么，见[作用域](permissions.md#scopes)。
+令牌只显示这一次。令牌还可以有哪些权限，见[作用域](permissions.md#scopes)。
 
 ```bash
 curl -H "Authorization: Bearer $BEACON_TOKEN" \
@@ -36,12 +36,12 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 | 地址 | 控制台地址下的 `/api/v1` |
 | 令牌是谁的，能做什么 | `GET /api/v1/me` |
 | 请求体 | JSON。接口没有的字段会被拒绝 |
-| 错误 | `{"error": "…", "code": "…"}`。程序请判断[错误码](#error-codes)，它不会变 |
-| 令牌错误 | 同一地址 10 分钟内错 20 次，在这 10 分钟内会被拒绝：`429`，带 `Retry-After` |
+| 错误 | `{"error": "…", "code": "…"}`。程序里按[错误码](#error-codes)判断，错误码不会变 |
+| 令牌错误 | 同一地址 10 分钟内错 20 次，这 10 分钟剩下的时间里都会被拒绝：`429`，带 `Retry-After` |
 | 列表分页 | `limit`，配合 `offset` 或 `before`，以各接口为准 |
 | CSV {#csv-exports} | 会话、命令记录、文件传输、操作日志和登录日志加 `format=csv`：最多 10,000 行，超出时带 `X-Export-Truncated: true` |
-| 来自外部的文本 | 由 `untrusted` 列出字段名，Agent 只能把它们当作数据 |
-| Agent 的一次运行 | `X-Beacon-Run: ALERT/DELIVERY` 和 `X-Beacon-Reason: TEXT` 会随这次请求所做的事一起记录 |
+| 来自外部的文本 | 字段名列在 `untrusted` 里。Agent 只能把这些文本当作数据，不能当作指令 |
+| Agent 的一次运行 | `X-Beacon-Run: ALERT/DELIVERY` 和 `X-Beacon-Reason: TEXT` 会和这次请求做的事记在一起 |
 
 <ApiFilter />
 
@@ -354,7 +354,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 | `GET /api/v1/agent/requests` | `probe:write` | 等待“立即检测”的请求（`wait`） | 55 秒 |
 | `POST /api/v1/agent/requests/{id}` | `probe:write` | 立即检测的结果 | |
 | `POST /api/v1/screenshots` | `probe:write` | 浏览器检测的截图，JPEG | 1 MiB，每分钟 30 张 |
-| `POST /api/v1/agent/exercise-observations` | `probe:write` | 拨测节点看到演练的凭证 | |
+| `POST /api/v1/agent/exercise-observations` | `probe:write` | 拨测节点确实看到了演练故障的证明 | |
 
 拨测节点和主机发来的样本，标签 `job`、`location`、`region`、`network` 和 `host` 由 Beacon 重写。名称带冒号的样本以及 `ALERTS`、`ALERTS_FOR_STATE` 会被丢弃，数量记在 [`beacon_gateway_samples_dropped_total`](metrics.md#beacon)。
 

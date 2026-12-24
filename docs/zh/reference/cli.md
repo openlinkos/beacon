@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8fe8a3f1
+sourceHash: sha256-8d947956
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -10,26 +10,26 @@ import CliHelp from '../../.vitepress/reference/CliHelp.vue'
 
 # 命令行
 
-在 Beacon 所在主机的容器里运行 `beacon`。它拥有所有者的权限，不需要登录。
+在 Beacon 所在主机的容器里运行 `beacon`。这样运行的命令有所有者的权限，不需要登录。
 
 ```bash
 docker compose exec beacon beacon machine list
 ```
 
-命令后加 `-h` 显示参数。参数写成 `@FILE` 时读取文件，`-password-file -` 读取标准输入。通过管道输入时，在 `exec` 后加 `-T`。不用 Docker 时，把 `BEACON_DATA_DIR` 设为服务的数据目录。
+命令后加 `-h` 显示参数。参数的值写成 `@FILE`，就从这个文件读取，`-password-file -` 读取标准输入。通过管道输入时，在 `exec` 后加 `-T`。不用 Docker 时，把 `BEACON_DATA_DIR` 设为服务的数据目录。
 
 ## 机器 {#machine}
 
 | 命令 | 作用 |
 | --- | --- |
 | `beacon machine add web-1 203.0.113.10` | 添加机器并固定它的主机密钥，会显示要在机器上执行的命令 |
-| `beacon machine add web-2 10.0.0.12 -gateway web-1` | 经另一台机器访问的机器 |
-| `beacon machine add home connector -key @home.pub` | NAT 后的机器，由它自己连出来 |
+| `beacon machine add web-2 10.0.0.12 -gateway web-1` | 添加要经另一台机器才能连上的机器 |
+| `beacon machine add home connector -key @home.pub` | 添加 NAT 后面的机器，由机器自己连到 Beacon |
 | `beacon machine import machines.csv -commit` | 从 CSV 文件添加机器（`name`、`address`、`accounts`、`groups`、`labels`、`note`）。不加 `-commit` 只检查 |
 | `beacon machine list` | 列出机器 |
 | `beacon machine set web-1 -labels env=prod` | 修改机器。每个参数整体替换原来的值，`-` 表示清空 |
-| `beacon machine login switch-1 -username admin -password-file -` | 保存 Telnet 设备的登录 |
-| `beacon machine connector home -key @home.pub` | 更换机器连出来所用的密钥 |
+| `beacon machine login switch-1 -username admin -password-file -` | 保存 Telnet 设备的用户名和密码 |
+| `beacon machine connector home -key @home.pub` | 更换机器连到 Beacon 用的密钥 |
 | `beacon machine who web-1` | 查看谁能使用这台机器，依据哪条规则 |
 | `beacon machine remove web-1` | 移除机器，会话记录保留 |
 | `beacon machine ca` | 输出机器要信任的公钥（`TrustedUserCAKeys`） |
@@ -94,10 +94,10 @@ docker compose exec beacon beacon machine list
 | 命令 | 作用 |
 | --- | --- |
 | `beacon database add orders -engine postgres -address 10.0.0.15 -accounts app,report` | 添加数据库。[数据库类型和字段](#database-engines)见下 |
-| `beacon database login orders -account report -user report -password-file -` | 保存账号的登录。密码从标准输入或文件读取，不写在参数里 |
-| `beacon database list` | 列出数据库，以及哪些账号已保存登录 |
-| `beacon database set orders -tls verify -ca @ca.crt` | 修改数据库。改动地址、途经机器或 TLS 会清除已保存的登录 |
-| `beacon database remove orders` | 移除数据库和它的登录 |
+| `beacon database login orders -account report -user report -password-file -` | 保存这个账号的用户名和密码。密码从标准输入或文件读取，不写在参数里 |
+| `beacon database list` | 列出数据库，以及哪些账号已保存密码 |
+| `beacon database set orders -tls verify -ca @ca.crt` | 修改数据库。改动地址、途经机器或 TLS 会清除已保存的密码 |
+| `beacon database remove orders` | 移除数据库和已保存的密码 |
 
 <CliHelp of="database" />
 
@@ -122,7 +122,7 @@ docker compose exec beacon beacon machine list
 | `-default-database` | 无 | 客户端没有指定时使用的数据库。Redis 填数字 |
 | `-auth-source` | `admin` | MongoDB：用户所在的数据库 |
 
-一次执行最多返回 100 行（可以调到 1,000），最长 60 秒（可以调到 600）。改动地址、途经机器或 TLS，以及途经的机器更换主机密钥，都会清除已保存的登录。
+一次执行最多返回 100 行（可以调到 1,000），最长 60 秒（可以调到 600）。改动地址、途经机器或 TLS，以及途经的机器更换主机密钥，都会清除已保存的密码，要重新保存。
 
 ## 成员 {#user}
 
@@ -232,7 +232,7 @@ docker compose exec beacon beacon machine list
 
 ## beacon serve {#serve}
 
-容器自己运行的命令。其他设置都在[控制台](config.md)里。
+容器启动时运行的就是这个命令。其他设置都在[控制台](config.md)里。
 
 | 参数 | 环境变量 | 默认 | 含义 |
 | --- | --- | --- | --- |
@@ -262,7 +262,7 @@ docker compose exec beacon beacon machine list
 | `BEACON_VM_USER` | `victoriametrics.username` |
 | `BEACON_VM_PASSWORD` | `secrets.victoriametrics_password` |
 | `BEACON_RULES_TOKEN` | 规则引擎令牌，至少 24 个字符 |
-| `BEACON_SSH_HOST_KEY` | 原有安装的 SSH 主机密钥 |
+| `BEACON_SSH_HOST_KEY` | 原有部署的 SSH 主机密钥 |
 | `BEACON_SSH_CA_KEY` | 机器信任的密钥 |
 
 ## beacon-probe {#beacon-probe}
@@ -295,15 +295,15 @@ docker compose exec beacon beacon machine list
 
 ## beacon-oncall {#beacon-oncall}
 
-在 Agent 所在的电脑上运行，告警触发时启动 Agent。它的[参数](webhooks.md#beacon-oncall)在 Webhook 一页。`beacon-oncall check` 在第一次告警前检查凭据，有一项不可用就以退出码 1 结束。
+在 Agent 所在的电脑上运行，告警触发时启动 Agent。`beacon-oncall` 的[参数](webhooks.md#beacon-oncall)在 Webhook 一页。`beacon-oncall check` 在第一次告警前检查凭据，有一项不可用就以退出码 1 结束。
 
 | `check` 的参数 | 含义 |
 | --- | --- |
 | `-url` | Beacon 的地址 |
 | `-owner` | Agent 的所有者 |
 | `-agent` | Agent 的名称 |
-| `-agent-token-file` | 存放它的令牌的文件 |
-| `-machine` | 它能使用的一台机器 |
+| `-agent-token-file` | 存放 Agent 令牌的文件 |
+| `-machine` | Agent 能使用的一台机器 |
 | `-reporter` | 上报运行结果的令牌名称 |
 | `-report-token-file` | 存放该令牌的文件 |
 | `-hook` | 要一并检查的自愈规则 |

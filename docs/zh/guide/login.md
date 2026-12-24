@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-741af2a9
+sourceHash: sha256-7484e841
 ---
 
 # 登录机器
@@ -14,7 +14,7 @@ sourceHash: sha256-741af2a9
 
    ![浏览器里的终端，左边是机器列表](/media/guide/terminal-zh.webp)
 
-2. 登录用的是这台机器的默认账号。想换一个，在终端左上角的下拉框里选。想同时连另一台，在左边的列表里点它，上面会多出一个标签。
+2. 登录用的是这台机器的默认账号。想换一个，在终端左上角的下拉框里选。要同时连另一台，在左边的列表里点它，上面会多出一个标签。
 
 3. 要传文件就点**文件**，可以上传、下载，也可以直接编辑机器上的文件。
 
@@ -24,7 +24,7 @@ sourceHash: sha256-741af2a9
 
 ## 用自己电脑上的 ssh {#own-client}
 
-习惯用自己的终端，或者要用 scp、rsync、VS Code 的话，先把你的公钥交给 Beacon。
+习惯用自己的终端，或者要用 scp、rsync、VS Code，先把你的公钥交给 Beacon。
 
 1. 点右上角的头像，打开**个人设置 › 我的账号**，点**添加 SSH 公钥**，把 `~/.ssh/id_ed25519.pub` 的内容粘贴进去。
 
@@ -41,6 +41,8 @@ sourceHash: sha256-741af2a9
 
 VS Code 也能用：装好 Remote - SSH 扩展，在主机列表里选 `web-1` 就行。
 
+FileZilla、WinSCP 这类软件不想配密钥，可以生成一个[连接令牌](../reference/ssh.md#connection-tokens)，当密码填进去。
+
 ## 换一个账号登录 {#another-account}
 
 上面的配置登录的是默认账号。要用别的账号，比如 `deploy`，把它写在机器名前面：
@@ -48,8 +50,6 @@ VS Code 也能用：装好 Remote - SSH 扩展，在主机列表里选 `web-1` �
 ```bash
 ssh -p 17002 deploy@web-1@beacon.example.com
 ```
-
-有些客户端不支持密钥登录，比如 FileZilla 和 WinSCP，就给它生成一个[连接令牌](../reference/ssh.md#connection-tokens)。
 
 ## 接下来 {#next}
 

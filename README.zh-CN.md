@@ -43,7 +43,7 @@ claude mcp add --transport http --scope user beacon https://beacon.example.com/m
 
 Beacon 不审批命令，也不过滤命令。Agent 能上哪些机器、用到哪天，你来定，随时可以收回。告警时让它自己启动，见[让 Agent 处理告警](https://beacon.openlinkos.com/zh/guide/agent-alerts)。
 
-## 须知
+## 说明
 
 - 2 核 4 GB 的服务器就够，不需要云账号。Beacon 自己不调用任何模型。
 - 设置和密钥加密后保存在 Beacon 的数据库里。[保存了什么、怎么保存](https://beacon.openlinkos.com/zh/reference/deployment)。

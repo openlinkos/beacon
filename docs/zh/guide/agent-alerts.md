@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e282fe5c
+sourceHash: sha256-4c1cce6f
 ---
 
 # 让 Agent 处理告警

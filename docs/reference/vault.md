@@ -1,6 +1,6 @@
 # Vault
 
-The steps are in the guide: [Vault items](../guide/vault.md), [Sharing](../guide/sharing.md), [Import](../guide/import.md) and [Browser extension](../guide/extension.md).
+The steps are in the guide: [Items](../guide/vault.md), [Share passwords](../guide/sharing.md), [Import passwords](../guide/import.md) and [Browser extension](../guide/extension.md).
 
 ## Item types {#items}
 
@@ -46,7 +46,7 @@ Each permission includes the ones above it. Someone who sees an item through sev
 | **Use without seeing** | `use` | Send an API credential's request. Beacon adds the secret and takes it out of the answer |
 | **Read the secrets** | `read` | Also read the item, giving a reason that is recorded |
 
-Someone with **Manage** gives access to an item or a whole collection, for 1 to 365 days. It works while the agent has the scope `secrets:use` and its owner may see the item, and for `read` its secrets. Agents never get attachments or passkeys.
+Someone with **Manage** can give an agent access to an item or a whole collection, for 1 to 365 days. The access works while the agent has the scope `secrets:use` and its owner can see the item and, for `read`, the item's secrets. Agents never get attachments or passkeys.
 
 An endpoint is never at a loopback, private or link-local address. With **Allowed API hosts** (`credentials.allowed_hosts`) set, it must be on one of them.
 
@@ -79,7 +79,7 @@ An endpoint is never at a loopback, private or link-local address. With **Allowe
 | Give an agent access, make or use a passkey, name an emergency contact, ask for or approve emergency access | Unless you signed in or entered it within 15 minutes |
 | Copy or fill a password or code with the extension | Unless you signed in or entered it within 15 minutes |
 
-After five wrong passwords, Beacon takes none for 15 minutes.
+After five wrong passwords, you cannot try again for 15 minutes.
 
 ## How addresses match {#matching}
 
@@ -115,7 +115,7 @@ The base domain follows the [Public Suffix List](https://publicsuffix.org): `exa
 | The extension | |
 | --- | --- |
 | Reads | The names, usernames and addresses of your logins; a password or code when you copy or fill it. Not notes, other items or archived ones |
-| Writes | When you press the button: a login in your own vault, a new password, a TOTP secret from a QR code, a passkey |
+| Writes | Only when you click the button: a login in your own vault, a new password, a TOTP secret from a QR code, a passkey |
 | Sends to Beacon | The address of the page you use it on. With filling on load, every `https` page with a password field. With passkeys, every site that asks for one |
 | Stays connected | 30 days after its last use. Ends when you disconnect it in **Personal settings › My account**, change your password, sign out everywhere or are disabled |
 | Records | Each copy, fill and change, in the item's activity and the audit log |
@@ -124,7 +124,7 @@ The base domain follows the [Public Suffix List](https://publicsuffix.org): `exa
 
 ## Passkeys {#passkeys}
 
-Turn on **Offer Beacon when a site asks for a passkey** in the extension. When a site makes a passkey, choose **Save to Beacon** in the window that opens. When it asks for one, choose the passkey and press **Sign in**.
+Turn on **Offer Beacon when a site asks for a passkey** in the extension. When a site makes a passkey, choose **Save to Beacon** in the window that opens. When it asks for one, choose the passkey and click **Sign in**.
 
 | | |
 | --- | --- |
@@ -137,7 +137,7 @@ Turn on **Offer Beacon when a site asks for a passkey** in the extension. When a
 
 ## Emergency access {#emergency-access}
 
-Under **Personal settings › Emergency access**, press **Add emergency contact** and choose a person, what they may do and a wait of 1 to 90 days. The person accepts on the same page. When they ask for access, you are told at once and can approve or reject it. Access is granted when the wait runs out without an answer.
+Under **Personal settings › Emergency access**, click **Add emergency contact** and choose a person, what they can do and a wait of 1 to 90 days. They accept on the same page of their own account. When they ask for access, you are notified immediately and can approve or reject it. If the wait runs out without an answer from you, access is granted.
 
 | Access | The contact may |
 | --- | --- |
@@ -208,7 +208,7 @@ Usernames, passwords, addresses and notes come in from every format. A zip is ta
 | Passman | JSON | `passman_json` | The first tag as the folder, TOTP, custom fields. Files stay out |
 | Kaspersky Password Manager | TXT | `kaspersky_txt` | |
 
-- What is in the other program's trash stays out.
+- Items in the other program's trash are not imported.
 - A field without a place in Beacon becomes a custom field, hidden when its name says that it is a secret.
 - A login without a username, password, address and TOTP becomes a secure note.
 - A TOTP that Beacon cannot read becomes a hidden field called `TOTP`.

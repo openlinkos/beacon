@@ -1,10 +1,10 @@
 # Kubernetes
 
-Once a cluster is added to Beacon, your colleagues no longer each need a copy of its credential. They can look at pods in the browser, their kubectl connects through Beacon, and what they do is recorded.
+With a cluster added to Beacon, your colleagues need no copy of its credential. They look at pods in the browser or connect their kubectl through Beacon, and what they do is recorded.
 
 ## Add a cluster {#add-a-cluster}
 
-1. On a computer where `kubectl` already manages this cluster, run the command below and copy all of its output:
+1. On a computer where `kubectl` already manages the cluster, run this command and copy all of its output:
 
    ```bash
    kubectl config view --raw --flatten --minify
@@ -14,7 +14,7 @@ Once a cluster is added to Beacon, your colleagues no longer each need a copy of
 
    ![The Import kubeconfig dialog with a name and its content](/media/guide/cluster-add-en.webp)
 
-   If `server` in the output is `127.0.0.1`, Beacon cannot connect to it. Change it to an address Beacon can reach before you paste.
+   If `server` in the output is `127.0.0.1`, change it to an address Beacon can reach before you paste.
 
 3. Click **Check connection**. When the status shows **Ready**, the cluster is added.
 
@@ -22,7 +22,7 @@ Beacon stores the cluster's credential encrypted and never shows it again.
 
 ## Look at pods in the browser {#pods}
 
-When you would rather not open a terminal and type kubectl, open **Objects** on the cluster's page and click a pod. You can read its **YAML**, **Events** and **Logs**, open a **Terminal** in a container, or upload and download under **Files**.
+Open **Objects** on the cluster's page and click a pod. You can read its **YAML**, **Events** and **Logs**, open a **Terminal** in a container, or upload and download under **Files**.
 
 ![Objects on the cluster's page, listing pods](/media/guide/cluster-page-en.webp)
 
@@ -35,11 +35,11 @@ export KUBECONFIG=~/Downloads/beacon-prod.kubeconfig
 kubectl get pods -A
 ```
 
-The file is valid for 12 hours. Download a new one when it expires. Before a colleague can use the cluster, add it to an [access rule](access.md) for them. They then download a kubeconfig of their own.
+The file is valid for 12 hours, after which you download a new one. Before a colleague can use the cluster, add it to an [access rule](access.md) for them. They then download a kubeconfig of their own.
 
 ## When a kubeconfig cannot be imported {#service-account}
 
-The kubeconfig from some cloud providers holds no credential. It runs a command on your computer to fetch one each time, and Beacon cannot import that. In this case, create an account in the cluster for Beacon to use:
+The kubeconfig from some cloud providers holds no credential and runs a command on your computer to fetch one, which Beacon cannot import. Create an account in the cluster for Beacon instead:
 
 ```bash
 kubectl -n kube-system create serviceaccount beacon
@@ -57,14 +57,14 @@ metadata:
 EOF
 ```
 
-Next, print the account's CA certificate and token. Back in Beacon, click **Add cluster**, enter the address of the **API server**, and paste the two values under **CA bundle** and **Token**:
+Then print the account's CA certificate and token. In Beacon, click **Add cluster**, enter the address of the **API server**, and paste the two values under **CA bundle** and **Token**:
 
 ```bash
 kubectl -n kube-system get secret beacon -o jsonpath='{.data.ca\.crt}' | base64 -d
 kubectl -n kube-system get secret beacon -o jsonpath='{.data.token}' | base64 -d
 ```
 
-Everyone who works on the cluster through Beacon does so with this account's permissions, so do not give it more than it needs.
+Everyone who uses the cluster through Beacon works with this account's permissions, so give it no more than it needs.
 
 ## Next {#next}
 

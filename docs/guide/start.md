@@ -1,6 +1,6 @@
 # Quick start
 
-Once Beacon is [installed](install.md) and you have signed in, these four steps take you through the things you will use most.
+With Beacon [installed](install.md) and you signed in, these four steps cover what you will use most.
 
 ## 1. Monitor a website {#monitor}
 
@@ -8,40 +8,36 @@ Open **Monitoring › Monitors** and click **Add monitor**. Enter your site's ad
 
 ![A monitor's page: up, with its uptime and response time](/media/guide/monitor-page-en.webp)
 
-You can monitor databases, scheduled jobs and certificate expiry in the same way. See [Monitors](monitors.md).
+[Monitors](monitors.md) covers databases, scheduled jobs and certificates.
 
 ## 2. Get alerts on your phone {#channel}
 
-When the site goes down, someone needs to hear about it.
-
 1. Open **Monitoring › Notification channels**, click **Add channel** and pick an app you already use on your phone, such as Discord, Slack or Telegram.
-2. Fill in the webhook URL or token it asks for. [Notification channel types](../reference/channels.md) tells you where to find them.
+2. Enter the webhook URL or token it asks for. [Notification channel types](../reference/channels.md) says where to find them.
 3. Click **Send a test**. Once the message reaches your phone, click **Add channel**.
 
 ![The Add channel dialog after a test was sent](/media/guide/channel-add-en.webp)
 
-**Default for new monitors** and **Add to every monitor** are already ticked for your first channel. Leave them as they are.
+Leave **Default for new monitors** and **Add to every monitor** ticked, as they are for your first channel.
 
 ## 3. Add a machine {#machine}
 
 You need a machine whose SSH port Beacon can reach.
 
 1. Open **Bastion › Machines**, click **Add machine**, enter a name and an address, and click **Add machine**.
-2. On the machine's page, which opens next, click **Run setup**. Enter the machine's root password or private key and click **Set up**. Beacon uses it this once and does not keep it.
+2. On the machine's page, which opens next, click **Run setup**. Enter the machine's root password or private key and click **Set up**. It is used once and not kept.
 
 ![The machine's Setup tab with Run setup marked](/media/guide/machine-setup-en.webp)
 
-The machine is ready to use when its status changes to **Ready**. If it never does, work through [Troubleshooting](troubleshooting.md#machine-not-ready).
+The machine can be used once its status changes to **Ready**. If it never does, see [Troubleshooting](troubleshooting.md#machine-not-ready).
 
 ## 4. Run a command, then replay it {#replay}
 
 On the machine's page, click **Connect**. A terminal opens in the browser. Type `uptime`, press Enter, then type `exit` to leave.
 
-Now open **Bastion › Command records**. Your `uptime` is already in the list. Click **Replay** beside it to watch the terminal exactly as it was.
+Then open **Bastion › Command records** and click **Replay** beside your `uptime` to watch the terminal as it was.
 
 ![A session's replay: the terminal on the left, its commands on the right](/media/guide/replay-en.webp)
-
-This is how you find out later who did what on a machine.
 
 ## Next {#next}
 

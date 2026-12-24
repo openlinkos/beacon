@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7aaceba6
+sourceHash: sha256-667654ae
 description: "每种监控项的字段、默认值和取值范围，以及检测失败的原因。"
 outline: [2, 3]
 pageClass: rf-page rf-fields-page
@@ -11,7 +11,7 @@ import "../../.vitepress/reference/ref.css"
 
 # 监控项类型
 
-字段名与 API 和 `beacon config export` 相同。每种类型自己的字段写在它的键下面：`"http": {"keyword": "ok"}`。
+字段名与 API 和 `beacon config export` 相同。每种类型自己的字段，写在以类型命名的键下面：`"http": {"keyword": "ok"}`。
 
 ## 通用字段 {#common}
 
@@ -101,7 +101,7 @@ import "../../.vitepress/reference/ref.css"
 | `viewport_height` | 720 | 200–1080 |  |
 | `ignore_tls` | `false` |  | 不验证证书 |
 
-要指定装有浏览器的拨测节点或区域。拨测程序用 `-browser`（`BEACON_PROBE_BROWSER`）连接浏览器：
+这种监控项要指定装有浏览器的拨测节点或区域。拨测程序用 `-browser`（`BEACON_PROBE_BROWSER`）连接浏览器：
 
 ```bash
 docker run -d --name chromium --restart unless-stopped -p 127.0.0.1:3000:3000 \
@@ -109,9 +109,9 @@ docker run -d --name chromium --restart unless-stopped -p 127.0.0.1:3000:3000 \
 beacon-probe agent -browser 'ws://127.0.0.1:3000?token=a-long-random-token' …
 ```
 
-用 `--remote-debugging-port=9222` 启动的 Chromium 也可以，写作 `http://127.0.0.1:9222`。这个端口只能让拨测程序访问：能连上它的人就能操作浏览器。
+用 `--remote-debugging-port=9222` 启动的 Chromium 也可以，写作 `http://127.0.0.1:9222`。这个端口只能让拨测程序访问，因为谁能连上，谁就能操作浏览器。
 
-一个拨测程序同时最多打开两个页面。检测失败时会上传截图（最大 1 MiB）：第一次失败时、之后每五分钟、恢复时，以及正常期间每小时一张。每个拨测节点只保留最近一张失败和最近一张正常的截图，最长 30 天。
+一个拨测程序同时最多打开两个页面。拨测程序会上传截图（最大 1 MiB）：第一次失败时、失败期间每五分钟、恢复时各一张，正常期间每小时一张。每个拨测节点只保留最近一张失败和最近一张正常的截图，最长 30 天。
 
 ### TCP 端口 {#tcp}
 
@@ -138,7 +138,7 @@ Linux 上，拨测程序的用户组要在 `net.ipv4.ping_group_range` 范围内
 
 `tailscale` · 目标：节点的 Tailscale 地址、MagicDNS 名称或主机名 · 正常的条件：节点在 tailnet 内有应答。
 
-要指定主机已加入 tailnet 的拨测节点或区域。拨测程序通过 `/var/run/tailscale/tailscaled.sock` 访问主机上的 `tailscaled`，`-tailscale-socket`（`BEACON_PROBE_TAILSCALE_SOCKET`）可以指定其他路径；拨测程序运行在容器里时要挂载这个 socket。每次检测会显示是直连还是中继。
+这种监控项要指定主机已加入 tailnet 的拨测节点或区域。拨测程序通过 `/var/run/tailscale/tailscaled.sock` 访问主机上的 `tailscaled`，`-tailscale-socket`（`BEACON_PROBE_TAILSCALE_SOCKET`）可以指定其他路径；拨测程序运行在容器里时要挂载这个 socket。每次检测会显示是直连还是中继。
 
 ### DNS {#dns}
 
@@ -160,7 +160,7 @@ Linux 上，拨测程序的用户组要在 `net.ipv4.ping_group_range` 范围内
 curl -fsS "PUSH_ADDRESS?status=up&msg=done&ping=120"
 ```
 
-`status` 是 `up`（默认）或 `down`，`msg` 是一段简短的文字，`ping` 是任务用时的毫秒数。地址只显示一次，在监控项的菜单里用**新的推送令牌**更换。
+`status` 是 `up`（默认）或 `down`，`msg` 是一段简短的文字，`ping` 是任务用时的毫秒数。地址只显示一次。没记下来的话，在监控项的菜单里点**新的推送令牌**换一个。
 
 ### PostgreSQL {#postgres}
 
@@ -176,7 +176,7 @@ curl -fsS "PUSH_ADDRESS?status=up&msg=done&ping=120"
 | `query` | `SELECT 1` | 最多 4096 个字符 |  |
 | `expected` |  | 最多 1024 个字符 | 第一行第一列应当是这个值 |
 
-为拨测单独建一个没有其他权限的账号。没有 TLS 时，密码不会明文发送。
+为拨测单独建一个没有其他权限的账号。不用 TLS，密码也不会以明文发送。
 
 ### MySQL / MariaDB {#mysql}
 
@@ -313,7 +313,7 @@ curl -fsS "PUSH_ADDRESS?status=up&msg=done&ping=120"
 
 没有 `host` 时要指定拨测节点。拨测程序读取 `/var/run/docker.sock`，或 `-docker-host`（`BEACON_PROBE_DOCKER_HOST`）指定的地址。
 
-能访问这个 socket 就等于拥有机器的 root 权限。可以给拨测程序一个只允许这一种请求的代理，并用 `-docker-host tcp://127.0.0.1:2375` 启动：
+能访问这个 socket 就等于拥有机器的 root 权限。可以在拨测程序和 Docker 之间放一个只放行这一种请求的代理，并用 `-docker-host tcp://127.0.0.1:2375` 启动：
 
 ```nginx
 server {
@@ -328,7 +328,7 @@ server {
 
 #### Docker 主机 {#docker-hosts}
 
-**监控 › Docker 主机**里是监听 TCP 端口的 Docker。
+**监控 › Docker 主机**里登记的是监听 TCP 端口的 Docker。
 
 | 字段 | 默认 | 取值 | 说明 |
 | --- | --- | --- | --- |
@@ -374,7 +374,7 @@ community 或加密密码错误时，显示为 `timeout`。
 | `called_station_id` |  |  |  |
 | `calling_station_id` |  |  |  |
 
-要在服务器上把每个拨测节点的地址加为客户端。共享密钥错误时显示为 `auth` 或 `timeout`。
+要在 RADIUS 服务器上把每个拨测节点的地址加为客户端。共享密钥错误时显示为 `auth` 或 `timeout`。
 
 ### 游戏服务器 {#game}
 
@@ -418,7 +418,7 @@ community 或加密密码错误时，显示为 `timeout`。
 
 ## 密钥 {#secrets}
 
-监控项里不保存密码。以 `_file` 结尾的字段填写文件名，例如 `db-password`，文件放在每个相关拨测节点的 `/etc/beacon-probe/secrets`（`-secrets-dir`）里。填写路径会以 `config.invalid` 拒绝。每次检测都会重新读取文件。
+监控项里不保存密码。以 `_file` 结尾的字段填写文件名，例如 `db-password`，文件放在每个相关拨测节点的 `/etc/beacon-probe/secrets`（`-secrets-dir`）里。填路径会被拒绝（`config.invalid`）。每次检测都会重新读取文件。
 
 ## 失败原因 {#reasons}
 
@@ -433,10 +433,11 @@ community 或加密密码错误时，显示为 `timeout`。
 | `proxy` | 代理出错 | 代理无法连接，或拒绝了拨测程序 |
 | `redirects` | 重定向次数过多 | 超过 `max_redirects` |
 | `http_status` | HTTP 状态码不符 | 不在 `accepted_status` 中 |
-| `keyword` | 关键词检查失败 | 关键词缺失，或设置了 `keyword_absent` 却出现。也可能是 `body` |
+| `body` | 未找到关键词 | HTTP、浏览器：没有出现关键词 |
+| `keyword` | 关键词检查失败 | HTTP、浏览器：设置了 `keyword_absent`，关键词却出现了。MQTT：消息里没有关键词 |
 | `json_query` | JSON 查询不符 |  |
 | `auth` | 认证失败 | 凭据被拒绝，或服务器不支持 NTLM |
-| `oauth2` | 未取得 OAuth 2 令牌 | 没有从令牌地址取得令牌 |
+| `oauth2` | 未取得 OAuth 2 令牌 | 没有从令牌地址拿到令牌 |
 | `banner` | 应答不符 | 返回错误，或值不是 `expected` |
 | `protocol` | 协议错误 | 应答不是这种类型的协议 |
 | `no_reply` | 无回显应答 | Ping、Tailscale |

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e7afa0e9
+sourceHash: sha256-029dd47c
 ---
 
 # Kubernetes
@@ -18,11 +18,11 @@ sourceHash: sha256-e7afa0e9
 
    ![导入 kubeconfig 的窗口，已填写名称和内容](/media/guide/cluster-add-zh.webp)
 
-   如果输出里的 `server` 是 `127.0.0.1`，Beacon 是连不上的，粘贴之前先改成 Beacon 能连到的地址。
+   输出里的 `server` 如果是 `127.0.0.1`，Beacon 连不上，粘贴之前先改成 Beacon 能连到的地址。
 
 3. 点**检测连接**，状态显示**就绪**就加好了。
 
-集群的凭据加密保存在 Beacon 里，存进去以后不会再显示出来。
+集群的凭据加密保存，以后不会再显示。
 
 ## 在浏览器里查看 Pod {#pods}
 

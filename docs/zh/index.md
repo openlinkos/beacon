@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-4abc9718
+sourceHash: sha256-a53e2fb2
 layout: home
 title: 烽火 Beacon：开源的监控、堡垒机和密码库
 titleTemplate: false
@@ -28,7 +28,7 @@ description: 烽火 Beacon 是开源的监控、堡垒机和密码库，装在�
 
 ## 看它修一次 {#replay}
 
-把 root 密码发给 AI，它也能修，只是修了什么你看不到。让它从 Beacon 上机器，就是下面这样。[让 Agent 处理告警](/zh/guide/agent-alerts)
+把 root 密码发给 AI，它也能修，只是修了什么你看不到。让它经 Beacon 上机器，就是下面这样。[让 Agent 处理告警](/zh/guide/agent-alerts)
 
 <template #wide>
 
@@ -95,7 +95,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 <HomePart ground="morning" join>
 
-## 授权 Agent<br>接手你的工作 {#agents}
+## 授权 Agent<br>接替你的工作 {#agents}
 
 Claude Code、Codex、Cursor 用一条命令连上。Beacon 不审批命令，也不过滤命令。Agent 能上哪些机器、用到哪天，你来定，随时可以收回。[授权 Agent](/zh/guide/agents)
 

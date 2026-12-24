@@ -1,6 +1,6 @@
 # Permissions
 
-What someone may do is worked out again on every request. A change of role, preset or access rule takes effect at once.
+Permissions are worked out afresh on every request, so a change of role, preset or access rule takes effect immediately.
 
 ## Roles {#roles}
 
@@ -19,7 +19,7 @@ What people may do in the vault depends on the [collection](vault.md#permissions
 
 ## Agents {#presets}
 
-An agent does what its preset allows and its owner's role allows too.
+An agent can do only what both its preset and its owner's role allow.
 
 | Preset | In the API | Scopes |
 | --- | --- | --- |
@@ -30,7 +30,7 @@ An agent does what its preset allows and its owner's role allows too.
 
 - An agent never manages people or other agents, even with `accounts:write`.
 - A client that signs in through the browser is also held to what was chosen on the consent page.
-- An agent needs [access rules](#access-rules) of its own. It reaches only what these and its owner's rules both give.
+- An agent needs [access rules](#access-rules) of its own. Even then it can never reach more than its owner can.
 
 ## Scopes {#scopes}
 
@@ -40,7 +40,7 @@ A token made with `beacon token create` has the scopes it names, fixed when it i
 | --- | --- |
 | `status:read` | Read alerts, monitors, machines, sessions, the configuration and the audit log |
 | `sessions:read` | Read the commands, transcripts and recordings of sessions |
-| `alerts:write` | Acknowledge and silence alerts, add notes, check at once |
+| `alerts:write` | Acknowledge and silence alerts, add notes, check now |
 | `machines:ssh` | Use machines and databases. Includes `sessions:read` |
 | `kubernetes:access` | Use clusters, and read the sessions in their pods. Not with an OAuth sign-in |
 | `maintenance:write` | Plan and end maintenance |
@@ -61,7 +61,7 @@ A token with `probe:write`, `host:write` or `heartbeat:write` writes only under 
 
 ## Access rules {#access-rules}
 
-A rule allows. What someone may use is everything that the rules in force give them together.
+A rule can only allow, never forbid. What someone can use is the sum of every rule in force for them.
 
 | Part of a rule | Values |
 | --- | --- |
@@ -73,7 +73,7 @@ A rule allows. What someone may use is everything that the rules in force give t
 | Time | From, until |
 
 - A rule covers every way to use a machine: terminal, commands, files, jobs and forwarded ports. What happens inside a cluster is up to its RBAC, and inside a database to the account's rights.
-- Rules are checked when something starts. When a rule changes, what it no longer allows is closed.
+- Beacon checks the rules each time something starts. When a rule changes, any connection it no longer allows is closed.
 - A new Beacon has the rule **Everyone: all machines**.
 - Agents and tokens also have machine access of their own, set on their page or with `beacon agent machines` and `beacon token machines`. A machine named there can have an end: `web-1@72h`, `web-1@2026-12-31`.
 

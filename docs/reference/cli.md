@@ -9,7 +9,7 @@ import CliHelp from '../.vitepress/reference/CliHelp.vue'
 
 # Command line
 
-Run `beacon` in Beacon's container, on its host. It acts as the owner of everything, and asks for no sign-in.
+Run `beacon` in Beacon's container, on its host. Commands run this way have an owner's rights and need no sign-in.
 
 ```bash
 docker compose exec beacon beacon machine list
@@ -121,7 +121,7 @@ Kerberos, LDAP, Windows sign-in and client certificates are not supported.
 | `-default-database` | None | The database for a client that names none. A number for Redis |
 | `-auth-source` | `admin` | MongoDB: where its users are defined |
 
-One run answers 100 rows (at most 1,000) and may take 60 seconds (at most 600). The logins are forgotten when the address, the route or TLS changes, and when the machine it goes through gets a new host key.
+One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). The saved logins are cleared when the address, the route or TLS changes, and when the machine the route goes through gets a new host key. Save them again afterwards.
 
 ## People {#user}
 
@@ -231,7 +231,7 @@ Formats: `bitwarden_json`, `bitwarden_csv`, `1password_1pux`, `1password_1pif`, 
 
 ## beacon serve {#serve}
 
-The container's own command. Every other setting is in the [console](config.md).
+The command the container runs when it starts. Every other setting is in the [console](config.md).
 
 | Flag | Variable | Default | What it is |
 | --- | --- | --- | --- |
@@ -247,7 +247,7 @@ The container's own command. Every other setting is in the [console](config.md).
 
 ### First start {#first-start}
 
-These set the first values of a new Beacon. Later, the [console](config.md) changes them. The last four can also be read from a file, with `_FILE` after the name.
+These set the first values of a new Beacon. After that, change them in the [console](config.md). The last four can also be read from a file, with `_FILE` after the name.
 
 | Variable | What it sets |
 | --- | --- |
@@ -294,7 +294,7 @@ Runs at each [probe location](../guide/probes.md).
 
 ## beacon-oncall {#beacon-oncall}
 
-Runs on the agent's computer and starts the agent when an alert fires. Its [flags](webhooks.md#beacon-oncall) are with the webhooks. `beacon-oncall check` tests its credentials before the first alert, and exits with 1 when one does not work.
+Runs on the agent's computer and starts the agent when an alert fires. Its [flags](webhooks.md#beacon-oncall) are on the Webhooks page. `beacon-oncall check` tests its credentials before the first alert, and exits with 1 when one does not work.
 
 | Flag of `check` | What it is |
 | --- | --- |

@@ -1,10 +1,10 @@
 ---
-sourceHash: sha256-afa26f1f
+sourceHash: sha256-b58c3fee
 ---
 
 # SSH
 
-日常步骤见指南：[机器](../guide/machines.md)、[登录](../guide/login.md)和[授权规则](../guide/access.md)。
+日常步骤见指南：[机器](../guide/machines.md)、[登录机器](../guide/login.md)和[授权规则](../guide/access.md)。
 
 命令行在 `compose.yaml` 所在的目录运行。例子里 Beacon 的公开地址是 `beacon.example.com:17002`。
 
@@ -24,8 +24,8 @@ sourceHash: sha256-afa26f1f
 
 | 设置 | 含义 |
 | --- | --- |
-| **公开地址** | 用户的 `ssh` 连接的地址，例如 `beacon.example.com:17002`。端口直接发布，不经过 HTTP 反向代理 |
-| **来源地址** | 机器看到的 Beacon 地址。填写后，证书只能从这些地址使用 |
+| **公开地址** | 大家用 `ssh` 连接时填的地址，例如 `beacon.example.com:17002`。这个端口要直接对外开放，不能经过 HTTP 反向代理 |
+| **来源地址** | 机器看到的 Beacon 地址。填了以后，证书只有从这些地址连过来才有效 |
 | **间隔** | 多久检测一次每台机器的 SSH，默认 5 分钟 |
 | **检测的账号** | 只检测默认账号，或检测所有账号 |
 | **会话保留** | 会话、录像、命令记录和文件传输保留多久，默认 180 天 |
@@ -47,12 +47,12 @@ sourceHash: sha256-afa26f1f
 3. 在机器页面的**接入**里复制安装脚本，在机器上以 root 运行。
 
 ::: warning OpenSSH 9.8 之前的版本
-先用 `ssh -V` 查看版本。早于 9.8 时，运行前删去脚本中含 `PerSourcePenaltyExemptList` 的一行，否则 sshd 无法启动，你会登录不上这台机器。
+先用 `ssh -V` 查看版本。版本早于 9.8 的话，运行前先删掉脚本里含 `PerSourcePenaltyExemptList` 的那一行，否则 sshd 启动不了，你就登录不上这台机器了。
 :::
 
-脚本安装服务 `beacon-connector`，断开后会自动重连。连接状态显示在机器列表里。
+脚本会装上服务 `beacon-connector`，连接断了会自动重连。连接状态显示在机器列表里。
 
-添加时没有填写公钥，或要更换公钥：
+添加时没填公钥，或者以后要换公钥，用命令行：
 
 ```bash
 docker compose exec beacon beacon machine connector nas-1 -key "ssh-ed25519 AAAA…"
@@ -74,7 +74,7 @@ docker compose exec beacon beacon machine connector nas-1 -key "ssh-ed25519 AAAA
 
 3. 在机器页面点**运行安装脚本**。
 
-网关的 sshd 要允许 TCP 转发，这是默认设置。只允许转发到指定的机器时，在网关上写 `/etc/ssh/sshd_config.d/beacon-gateway.conf`：
+网关的 sshd 要允许 TCP 转发，这是默认设置。想只允许转发到指定的机器，就在网关上写 `/etc/ssh/sshd_config.d/beacon-gateway.conf`：
 
 ```
 Match User beacon
@@ -85,11 +85,11 @@ Match all
 
 再运行 `sshd -t && systemctl reload ssh`。
 
-网关自己不能再经过别的网关。还有机器经它连接时，不能移除它。
+网关本身不能再经过别的网关连接。还有机器经这台网关连接的话，网关不能移除。
 
 ## 连接令牌 {#connection-tokens}
 
-给不能使用密钥的客户端用，例如 FileZilla 和 WinSCP。它是一个临时密码，只能以一个账号登录一台机器。
+不方便配密钥的客户端用它登录，例如 FileZilla 和 WinSCP。连接令牌是一个临时密码，只能用一个账号登录一台机器。
 
 1. 在机器页面点**获取连接令牌**，选择账号、有效期和登录次数，点**生成连接令牌**。
 
@@ -109,7 +109,7 @@ Match all
 | 首次登录 | 生成后 5 分钟内 |
 | 使用者 | 只有成员能生成，Agent 不能 |
 
-提前作废：**个人设置 › 我的账号**的**连接令牌**里点**吊销**。
+想提前作废，在**个人设置 › 我的账号**的**连接令牌**里点**吊销**。
 
 ## 端口转发 {#port-forwarding}
 
@@ -119,9 +119,9 @@ Match all
 ssh -N -L 8080:127.0.0.1:80 -p 17002 web-1@beacon.example.com
 ```
 
-转发到数据库时，密码由客户端提供。要由 Beacon 保管密码，见[数据库](../guide/databases.md)。
+这样转发到数据库，密码要在你自己的客户端里填。想让 Beacon 保管密码，见[数据库](../guide/databases.md)。
 
-转发 PostgreSQL 或 MySQL 而且没有加密时，执行的语句也会记录。端口不是 5432 或 3306 时，在机器的**编辑**里填写**数据库端口**。
+转发的是 PostgreSQL 或 MySQL、连接又没有加密的话，执行的语句也会被记录。端口不是 5432 或 3306，就在机器的**编辑**里填上**数据库端口**。
 
 ## Telnet 设备 {#telnet}
 
@@ -153,7 +153,7 @@ printf '%s\n' 'PASSWORD' | docker compose exec -T beacon beacon machine login co
 
 ## Ansible {#ansible}
 
-Beacon 给出机器清单，`ansible-playbook` 在本机运行，用的是 Agent 的令牌和它的 SSH 密钥。
+机器清单从 Beacon 下载，`ansible-playbook` 在你自己的电脑上运行，用的是一个 Agent 的令牌和这个 Agent 的 SSH 密钥。
 
 1. 下载清单，其中只有这个 Agent 能使用的机器：
 
@@ -187,14 +187,14 @@ Beacon 给出机器清单，`ansible-playbook` 在本机运行，用的是 Agent
 
 ## 标明是哪次处理 {#run}
 
-Agent 用 `ssh` 时，可以附上告警的编号和原因，之后在时间线里按它筛选：
+Agent 用 `ssh` 时，可以附上告警的编号和原因，之后在时间线里就能按这个编号筛选：
 
 ```bash
 ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the stuck relay" \
   web-1 'systemctl restart relay'
 ```
 
-`BEACON_RUN` 是 Beacon 通知 Agent 时给出的 `ALERT/DELIVERY`，也可以自己取一个编号。`BEACON_REASON` 写一行。使用 Beacon 的 **SSH 配置**时，设置同名的环境变量就可以。
+`BEACON_RUN` 是 Beacon 通知 Agent 时给出的 `ALERT/DELIVERY`，也可以自己取一个编号。`BEACON_REASON` 只写一行。使用 Beacon 的 **SSH 配置**时，设置同名的环境变量就可以。
 
 ## 导入机器的 CSV {#import}
 
@@ -242,9 +242,9 @@ PerSourcePenaltyExemptList 203.0.113.7
 
 更早的版本不认识这一行，不要添加。
 
-## 停下和恢复 {#pause}
+## 用命令行暂停访问 {#pause}
 
-与**堡垒机 › SSH 访问**的**暂停全部 SSH 访问**、会话页面的**结束**相同：
+下面的命令和**堡垒机 › SSH 访问**的**暂停全部 SSH 访问**、会话页面的**结束**效果一样：
 
 ```bash
 docker compose exec beacon beacon ssh pause
@@ -255,7 +255,7 @@ docker compose exec beacon beacon ssh terminate SESSION -reason "wrong machine"
 
 ## 移除机器 {#remove}
 
-在机器页面的 **⋯** 菜单里点**移除**。它的会话和录像仍会保留。再在机器上以 root 删除 Beacon 写入的文件：
+在机器页面的 **⋯** 菜单里点**移除**。这台机器的会话和录像会保留。再在机器上以 root 删除 Beacon 写入的文件：
 
 ```bash
 rm -f /etc/ssh/beacon_ca.pub /etc/ssh/sshd_config.d/beacon*.conf

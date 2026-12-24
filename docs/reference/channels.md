@@ -112,13 +112,13 @@ Give numbers in international format, such as `+15551234567`.
 | **Severities** | `severities` | The alerts it takes: critical, warning, info. None chosen is all |
 | **Hours** | `hours` | When it takes them: weekdays with a start and an end, at most 20 entries, in the time zone of **System settings › General**. None is always |
 | **Default for new monitors** | `default` | New monitors use it. Alerts of monitors that name no channel, and alerts of no monitor, go to the default channels |
-| **Add to every monitor** | `apply_to_all` | Adds it to the monitors there are |
+| **Add to every monitor** | `apply_to_all` | Adds it to the existing monitors |
 | **Message templates** | `title_template`, `body_template` | [Your own words](#message-templates) |
 
-- An alert still firing when a channel's hours begin is sent then, unless someone holds it.
-- A recovery goes to every channel that was told of the alert, at any hour.
-- A change that would leave critical alerts with nobody to reach at some hour is refused, and the message names the hours.
-- Secrets are never shown again. Changing the host, the port or the region asks for them again.
+- An alert still firing when a channel's hours begin is sent then, unless someone has acknowledged or silenced it.
+- A recovery goes to every channel that received the alert, at any hour.
+- A change that would leave critical alerts with nobody to reach at some hour cannot be saved, and the message names the hours.
+- Secrets are not shown again once saved. If you change the host, the port or the region, enter them again.
 
 **Delivery.** A message that fails is sent again after a minute, then after pauses that double up to an hour, and given up after a day. A channel sends at most this many messages a minute:
 
@@ -133,7 +133,7 @@ Messages only:
 1. In a [Slack app](https://api.slack.com/apps), turn on **Incoming Webhooks** and add one for the channel.
 2. Copy its URL (`https://hooks.slack.com/services/…`) into **Webhook URL**.
 
-With **Acknowledge** and **Silence** buttons, for which no webhook is needed:
+With **Acknowledge** and **Silence** buttons (no webhook needed):
 
 1. [Create a Slack app](https://api.slack.com/apps) from scratch, for Beacon alone.
 2. **Socket Mode**: turn it on, and make an app-level token with `connections:write` (`xapp-…`).
@@ -146,7 +146,7 @@ With **Acknowledge** and **Silence** buttons, for which no webhook is needed:
 ## Telegram {#telegram}
 
 1. Send `/newbot` to [@BotFather](https://t.me/BotFather) and keep the token. Use this bot for Beacon alone.
-2. Add the bot to the group, or to a channel as an administrator that may post.
+2. Add the bot to the group, or to a channel as an administrator that can post.
 3. Find the chat ID: a group's begins with `-`, a supergroup's or channel's with `-100`. A public chat can be `@name`.
 4. For buttons, set **Actions from the chat** to **On**, and add each person under **Monitoring › Notification rules** with their Telegram user ID, a number that @userinfobot tells them.
 
@@ -172,20 +172,20 @@ Alerts arrive as cards with buttons, and the same card changes when the alert en
 6. In the platform, under **Events & callbacks › Callback configuration**, choose **Receive callbacks through a persistent connection**. Feishu saves this only while Beacon is connected.
 7. Add the callback **Card action** (`card.action.trigger`), and publish again.
 
-**Quota.** Feishu's free plan gives all of an organisation's custom apps 10,000 API calls a month. A card, a change to it and a buzz each cost one; a card changed by a press costs none. Set your limit as `feishu.monthly_budget` ([System settings](config.md#feishu)). From 70 % only critical alerts use the app, from 90 % cards change only at recovery, and at 100 % the app is quiet until the month ends. Add the group bot too, and it takes what the app leaves.
+**Quota.** Feishu's free plan gives all of an organisation's custom apps 10,000 API calls a month. A card, a change to it and a buzz each cost one; an update after someone clicks a button costs none. If your quota is different, set it as `feishu.monthly_budget` ([System settings](config.md#feishu)). From 70 % only critical alerts use the app, from 90 % cards change only at recovery, and at 100 % the app is quiet until the month ends. Add the group bot as well, and it sends what the app does not.
 
-To take the button presses over HTTP instead, see `feishu.callback` in [System settings](config.md#feishu).
+To receive the button clicks over HTTP instead, see `feishu.callback` in [System settings](config.md#feishu).
 
 ## Who may press the buttons {#chat-actions}
 
-- Only the recipients under **Monitoring › Notification rules**, each by their ID in that chat. Anyone else is told so.
-- **Acknowledge** stops the escalation. **Silence** lasts 1, 4 or 24 hours. Both are done as that person and recorded.
+- Only the recipients under **Monitoring › Notification rules** can use them. Beacon recognises each by their ID in that chat, and anyone else who clicks gets a message saying so.
+- **Acknowledge** stops the escalation. **Silence** lasts 1, 4 or 24 hours. Both are recorded under the name of the person who clicked.
 - Buttons on a message about an earlier failure, or after the recovery, do nothing.
-- Beacon needs no public address for this. When it cannot receive the presses, the channel's form says why.
+- Beacon needs no public address for this. When it cannot receive the clicks, the channel's form says why.
 
 ## Channels of the notification rules {#rule-channels}
 
-The group **Notification rules** in the list of types holds four channels of which there is one each. They hear of the alerts of every monitor, and [escalation](config.md#escalation-and-acknowledgements) uses them.
+The group **Notification rules** in the list of types holds four channels, and you can add only one of each. They receive the alerts of every monitor, and [escalation](config.md#escalation-and-acknowledgements) uses them.
 
 | Channel | What to fill in | Used for |
 | --- | --- | --- |
@@ -196,7 +196,7 @@ The group **Notification rules** in the list of types holds four channels of whi
 
 ## Incident tools {#incident-tools}
 
-Firing opens an incident with the key `beacon-<alert>-<episode>`. An added alert, a rise in severity and the end of a silence or of an acknowledgement each open another, with `-2`, `-3` and so on after the key, so that the tool calls people again when somebody has acknowledged the first. Recovery closes them all. The alert's next episode has keys of its own:
+Firing opens an incident with the key `beacon-<alert>-<episode>`. An added alert, a rise in severity and the end of a silence or of an acknowledgement each open another, with `-2`, `-3` and so on after the key, so that the tool notifies people again even if somebody has acknowledged the first. Recovery closes them all. The alert's next episode has keys of its own:
 
 | Tool | Firing | Recovery | The key, as |
 | --- | --- | --- | --- |
@@ -211,10 +211,10 @@ Firing opens an incident with the key `beacon-<alert>-<episode>`. An added alert
 | `alerta` | A new alert, with the monitor as its `resource` | Severity `normal` and status `closed` | `event` |
 | `keep` | `status` `firing` | `status` `resolved` | `fingerprint` |
 
-- **Reminders** go to the newest incident, and call nobody who has acknowledged it. PagerTree, SIGNL4 and Squadcast get none while theirs is open. The notification record says so.
+- **Reminders** go to the newest incident, and notify nobody who has acknowledged it. PagerTree, SIGNL4 and Squadcast get none while theirs is open. The notification record says so.
 - **Alerta** gets a rise in severity on the alert it has, which opens it again when it was acknowledged. It gets a new alert when it was told of that severity before.
-- **How many**: a group's added alerts and rises in severity are told at most once every `routing.group_interval`.
-- **Grouping in the tool**, such as PagerDuty's Alert Grouping, can still join these incidents into one, and the tool may then call nobody again. Turn it off for Beacon's service.
+- **How many**: a group's added alerts and rises in severity are sent at most once every `routing.group_interval`.
+- **Grouping in the tool**, such as PagerDuty's Alert Grouping, can still join these incidents into one, and the tool may then notify nobody again. Turn it off for Beacon's service.
 - **Severity**: critical is PagerDuty's, Alerta's and Keep's `critical` and Opsgenie's and Squadcast's `P1`; a warning is `warning` and `P3`.
 - **Tests**: **Send a test** opens an incident that you close in the tool: PagerDuty's and Keep's at severity `info`, Opsgenie's and Squadcast's at `P5`, Alerta's at `informational`. In Splunk On-Call it is an `INFO` message on the timeline, which opens nothing.
 
