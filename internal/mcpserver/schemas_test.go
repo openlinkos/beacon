@@ -125,7 +125,16 @@ func TestSchemasOpenToNewFields(t *testing.T) {
 		if err != nil || res.IsError || res.StructuredContent == nil {
 			t.Fatalf("%s: %v %+v", name, err, res)
 		}
-		answer := res.StructuredContent
+		// The answer as any client reads it from the wire: the SDK's own client keeps numbers as
+		// json.Number, which the validator takes for strings.
+		wire, err := json.Marshal(res.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer any
+		if err := json.Unmarshal(wire, &answer); err != nil {
+			t.Fatal(err)
+		}
 		raw, err := json.Marshal(outputs[name].OutputSchema)
 		if err != nil {
 			t.Fatal(err)
