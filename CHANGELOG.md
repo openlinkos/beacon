@@ -29,6 +29,7 @@
 - A machine's page shows its new state as soon as **Run setup** is done.
 - An uptime of 100% is no longer red while the monitor is degraded.
 - Lists of self-healing rules, sessions and jobs are no longer cut off in a narrow window, and a monitor's figures stand on one line.
+- The days of weekly maintenance are labelled **Days of the week**. In Chinese the label said that something was turned on.
 - People are shown by username everywhere.
 - An access rule shows each account separately.
 - `beacon user reset` says that it also removes the person's SSH keys and passkeys.
