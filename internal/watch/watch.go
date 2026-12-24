@@ -1,10 +1,10 @@
 // Package watch judges what Beacon knows without any monitor: a probe location that has stopped
 // reporting (ProbeLocationDown) and a resource of the catalogue about to expire (ResourceExpiring).
 //
-// The reference rules for vmalert (deploy/rules) judge the same two, from what the metrics store holds of
-// them, and an installation may run them beside this. So the alerts here are theirs: the same names,
-// labels, severities, thresholds and waits, which keeps groups, silences, notification rules and history
-// as they were. An alert that both raise is one alert, which fires while either says so (Adopt, and
+// Up to v0.3.0-rc.66 Beacon shipped rules for vmalert that judged the same two, and an installation may
+// still run its copy of them beside this. So the alerts here are theirs: the same names, labels,
+// severities, thresholds and waits, which keeps groups, silences, notification rules and history as they
+// were. An alert that both raise is one alert, which fires while either says so (Adopt, and
 // router.Postable.Own): nothing is told twice, a rule somebody changed still counts, and a rule engine may
 // come or go at any time without either having to know of the other.
 //
@@ -28,7 +28,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// The alerts, by name, as deploy/rules/probes.yml and deploy/rules/expiry.yml have them.
+// The alerts, by name.
 const (
 	AlertLocation = "ProbeLocationDown"
 	AlertResource = "ResourceExpiring"
@@ -416,8 +416,8 @@ func (w *Watch) settle(want map[string]router.Postable, now time.Time) []router.
 	return out
 }
 
-// The words are the reference rules' (deploy/rules), to the letter: whoever reads the alert is told the same
-// whether vmalert runs or not, and Beacon's own title for it (internal/bridge/own_alerts.go) goes by them.
+// Beacon's own titles for these alerts (internal/bridge/own_alerts.go) go by the summaries as they are
+// written here, and nothing in the words changes while an alert fires.
 
 func (w *Watch) locationDown(l catalog.Location) router.Postable {
 	where := l.ID

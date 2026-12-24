@@ -1028,7 +1028,7 @@ func serve(args []string, stderr io.Writer) int {
 		VM:             vmURL,
 		VMTransport:    vmTransport,
 		Alerts: func(sender string, in []router.Postable) error {
-			if sender == "" { // the rule engine may judge what the watch does
+			if sender == "" { // an older copy of Beacon's rules judges what the watch does
 				watcher.Adopt(in)
 			}
 			return rt.Ingest(sender, in)

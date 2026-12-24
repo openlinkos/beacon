@@ -15,6 +15,7 @@
 
 - Bookmarks of console pages whose address changed in rc.65 or earlier, such as `/workspace/silences` or `/workspace/settings/ssh`, no longer redirect. Open the page from the menu and save it again.
 - Shared links to alerts and sessions made before rc.13 no longer open. Share the page again for whoever still needs it.
+- If you installed vmalert with Beacon's rule files, delete `probes.yml` and `expiry.yml` from `rules/` and restart vmalert. Beacon raises `ProbeLocationDown` and `ResourceExpiring` itself.
 
 ## 0.3.0
 

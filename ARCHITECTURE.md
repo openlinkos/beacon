@@ -64,7 +64,7 @@ The whole installation uses about 200 MB when idle. Each probe machine runs one 
 
 ## An alert's path
 
-The times are those of the reference rules and the default settings:
+The times are those of the default settings:
 
 1. **Probes push.** `beacon-probe agent` probes each target the gateway handed it at its monitor's interval, and pushes the samples in the Prometheus text format, with a queue on disk for when the network is down. The gateway labels what it writes with the location, region, network and host from the token and the catalogue, and with `job="probe"`, so a probe, a host or a heartbeat writes only as itself. A location whose machine has expired cannot write (`location.inactive`).
 2. **Beacon decides.** It judges every monitor as results arrive, and again every 10 seconds.
@@ -148,7 +148,7 @@ A machine Beacon cannot reach connects out with plain `ssh -R` and a key registe
 | `internal/bridge` | Alert groups to people (cards, acknowledgements, silences, escalation, the Feishu budget, readiness, the healthchecks.io ping), the healing rules (jobs, webhooks, GitHub workflows), and what agents read and write (evidence, timeline, notes, change events, untrusted text cleaned) |
 | `internal/feishu`, `internal/notify`, `internal/telegram`, `internal/slack` | The Feishu app (cards, the long connection, buzz); Pushover, Bark and the group's custom bot; what acting on alerts in Telegram and Slack needs of their APIs |
 | `internal/monitor`, `internal/monitors` | Monitors: their types, compiled to probe targets, and Beacon's judgement of the results; what REST and MCP do with them |
-| `internal/watch` | What Beacon judges besides the monitors: a probe location that has stopped reporting (`ProbeLocationDown`) and a resource about to expire (`ResourceExpiring`). The names and labels are those of the rules in `deploy/rules`, so where vmalert raises them too, each is one alert |
+| `internal/watch` | What Beacon judges besides the monitors: a probe location that has stopped reporting (`ProbeLocationDown`) and a resource about to expire (`ResourceExpiring`). No rule in `deploy/rules` judges them. Where vmalert still runs the rules for them from rc.66 or earlier, each is one alert |
 | `internal/channels`, `internal/mail` | Notification channels with their tests and lasting queue; Beacon's own email, sent through an owner's mail server |
 | `internal/api`, `internal/mcpserver` | REST (`openapi.yaml`) and MCP, both calling the same methods, for whoever a credential resolves to: a person, a person's agent, or a token of its own |
 | `internal/oauth` | Beacon as the authorization server for its own `/mcp`: the metadata, client registration and client ID metadata documents, the token and revocation endpoints; the consent page is the console's |
