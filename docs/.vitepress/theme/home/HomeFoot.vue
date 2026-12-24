@@ -43,4 +43,17 @@ nav {
 a:hover {
   color: var(--ink);
 }
+
+/* a finger needs more room than the words take: the area that answers a touch is larger than what is drawn */
+@media (pointer: coarse) {
+  a {
+    position: relative;
+  }
+
+  a::after {
+    position: absolute;
+    content: '';
+    inset: -12px -6px;
+  }
+}
 </style>

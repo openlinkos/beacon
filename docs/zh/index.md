@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-0954b82c
+sourceHash: sha256-f469127c
 layout: home
 title: 烽火 Beacon：Agent 原生运维基础设施
 titleTemplate: false
@@ -28,7 +28,7 @@ description: 团队成员和 Agent 共同维护同一套线上环境。Beacon �
 
 ## 看 Agent 处理一次故障 {#replay}
 
-这套演示环境配置了一条自愈规则：商城告警时启动 Claude Code。下面是它登录 web-1 排查和修复的过程，执行的命令和修改的文件都有记录。[让 Agent 处理告警](/zh/guide/agent-alerts)
+这套演示环境配置了一条自愈规则：商城告警时启动 Claude Code。下面是从发现故障到确认恢复的全过程，Beacon 和 Agent 的每一步都有记录。[让 Agent 处理告警](/zh/guide/agent-alerts)
 
 <template #wide>
 

@@ -110,4 +110,17 @@ button svg {
     display: none;
   }
 }
+
+/* a finger needs more room than the words take: the area that answers a touch is larger than what is drawn */
+@media (pointer: coarse) {
+  nav a {
+    position: relative;
+  }
+
+  nav a::after {
+    position: absolute;
+    content: '';
+    inset: -12px -6px;
+  }
+}
 </style>
