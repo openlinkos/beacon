@@ -1,36 +1,38 @@
 # Browser extension
 
+With the extension installed, one click fills in your password when you sign in to a website.
+
 ## Install and connect {#install}
 
-In Chrome or Edge:
+For now, the extension is installed by hand. In Chrome or Edge:
 
-1. Download the extension whose name ends in `_chrome.zip` from the [releases page](https://github.com/openlinkos/beacon/releases) and unzip it.
-2. Open `chrome://extensions` (`edge://extensions` in Edge), turn on **Developer mode**, press **Load unpacked** and choose the unzipped folder.
-3. Open the extension's settings, enter the **Beacon address**, such as `https://beacon.example.com`, and press **Connect**. When the browser asks, allow the extension to reach that address.
-4. On the Beacon page that opens, check the account and press **Connect**.
+1. On the [releases page](https://github.com/openlinkos/beacon/releases), download the file whose name ends in `_chrome.zip` and unzip it.
+2. Open `chrome://extensions` (`edge://extensions` in Edge), turn on **Developer mode**, click **Load unpacked** and choose the unzipped folder.
+3. Click the Beacon icon in the toolbar, then **Open settings**. Under **Beacon address**, enter the address you open Beacon at, such as `https://beacon.example.com`, and click **Connect**. Allow the extension to access that address when the browser asks.
+4. On the Beacon page that opens, check that the account is yours and click **Connect**.
 
-The extension is ready when its settings say **Connected to** your Beacon.
+The extension is ready when its settings show **Connected to** and your Beacon. The address has to start with `https://`, unless Beacon runs on your own computer.
 
-## Fill a login {#fill}
+## Fill in a sign-in page {#fill}
 
-On a website's sign-in page, press the Beacon icon in the toolbar, then **Fill**.
+On a website's sign-in page, click the Beacon icon in the toolbar, then **Fill** beside the login you want. If you are asked for your Beacon password, enter it once. You will not be asked again for 15 minutes.
 
 ![The extension lists the logins for this site, each with a Fill button](/media/guide/extension-fill-en.webp)
 
-Ctrl+Shift+L does the same, or ⌘⇧L on a Mac. The extension fills the form and never submits it.
+You can also press Ctrl+Shift+L, or ⌘⇧L on a Mac. The extension fills the form but never submits it.
 
-If the login you want is not listed, add the website's address to its item.
+If the login you want is not listed, its item probably does not name this website. Add the website's address to the item.
 
 ## Save new passwords {#save}
 
-Turn on **Offer to save new logins and update changed passwords** in the extension's settings. When you next sign in to a website, a bar at the top of the page asks. Press **Save** or **Update**.
+In the extension's settings, turn on **Offer to save new logins and update changed passwords**. From then on, a bar at the top of the page asks when you sign in to a website. Click **Save** for a new account, or **Update** for a changed password.
 
-## Firefox {#firefox}
+## Install in Firefox {#firefox}
 
-Download the extension whose name ends in `_firefox.zip`, open `about:debugging#/runtime/this-firefox`, press **Load Temporary Add-on** and choose the file. Load it again each time Firefox has been closed.
+Download the file whose name ends in `_firefox.zip`, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and choose the file. A temporary add-on is removed when Firefox closes, so load it again next time.
 
 ## Next {#next}
 
-- [Import the passwords you have](import.md)
-- [How addresses match](../reference/vault.md#matching)
+- [Import the passwords you already have](import.md)
+- [How website addresses are matched](../reference/vault.md#matching)
 - [Save passkeys with the extension](../reference/vault.md#passkeys)

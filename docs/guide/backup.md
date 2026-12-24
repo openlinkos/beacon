@@ -1,20 +1,22 @@
 # Back up
 
-## Back up {#steps}
+There are two things to back up: Beacon's data, and `master.key`, the key file that unlocks it. Keep them apart.
 
-Run these in the folder with `compose.yaml`.
+## Make a backup {#steps}
 
-1. Take the key file out, once:
+Run all of these commands in the folder that holds `compose.yaml`.
+
+1. Copy the key file out. You only need to do this once:
 
    ```bash
    docker compose cp beacon:/var/lib/beacon/master.key .
    ```
 
    ::: warning
-   Keep `master.key` somewhere else, never beside the backups. Without it a backup cannot be opened.
+   Keep `master.key` somewhere else, never beside the backups. If you lose it, none of the backups can be opened.
    :::
 
-2. Back up:
+2. Back up the data:
 
    ```bash
    mkdir -p -m 700 backup && cp compose.yaml backup/
@@ -24,15 +26,19 @@ Run these in the folder with `compose.yaml`.
    docker compose start beacon
    ```
 
-3. Copy the folder `backup` and `.env` to another machine.
+3. Copy the `backup` folder to another machine. If you have a `.env`, copy that too.
 
-A backup holds the accounts, settings, monitors, machines, vault and recordings. Beacon stops for a few seconds, which ends open logins.
+The backup holds the accounts, settings, monitors, machines, vault and recordings. Beacon stops for a few seconds while it is made, which ends any open logins, so choose a quiet moment.
 
 ## Restore {#restore}
 
-1. In a new folder, put `compose.yaml`, `.env`, `master.key` and the backup, renamed `beacon.tgz`.
+::: warning
+Restoring replaces all the data Beacon has on this server with what is in the backup.
+:::
 
-2. Restore and start. This replaces any data Beacon has on the server:
+1. Create a new folder and put `compose.yaml`, `.env`, `master.key` and the backup file in it. Rename the backup file to `beacon.tgz`.
+
+2. Restore and start:
 
    ```bash
    docker compose up --no-start && docker compose stop beacon
@@ -42,21 +48,23 @@ A backup holds the accounts, settings, monitors, machines, vault and recordings.
    docker compose up -d
    ```
 
-If Beacon does not start and its log says `master key is invalid`, `master.key` does not belong to this backup. Put the right file there and run step 2 again.
+If Beacon does not start and its log says `master key is invalid`, this `master.key` does not belong to this backup. Replace it with the right one and run step 2 again.
 
-## Check it {#check}
+## Check that a backup works {#check}
+
+Having a backup does not mean it works. It is worth restoring one on another machine to find out. After the restore, check the database first:
 
 ```bash
 docker compose exec beacon beacon storage check
 ```
 
-Then sign in with the account you had, open an item in the vault and replay a session. If all three work, the backup is good.
+Then sign in with your usual account, open an item in the vault and replay a session. If all three work, the backup is good.
 
-When you try a restore on another machine while the first Beacon still runs, both send alerts. Run `docker compose down` there when you have finished.
+While you test, the original Beacon is still running, so both of them check your services and both send alerts. Run `docker compose down` on the test machine as soon as you have finished.
 
 ## Monitoring history {#metrics}
 
-Uptime and response times are in a volume of their own. Without a backup of it, they start afresh after a restore.
+The history of uptime and response times is kept in a separate volume, which the backup above does not include. Beacon works without it, but after a restore those figures start from zero. To keep them, back up that volume as well:
 
 ```bash
 docker compose stop victoriametrics
@@ -65,7 +73,7 @@ docker run --rm -v beacon_victoriametrics-data:/storage -v "$PWD/backup":/backup
 docker compose start victoriametrics
 ```
 
-To put it back, name that file `metrics.tgz`, put it in the folder with `compose.yaml`, and run:
+To restore it, rename that file to `metrics.tgz`, put it in the folder that holds `compose.yaml`, and run:
 
 ```bash
 docker compose stop victoriametrics
@@ -76,5 +84,5 @@ docker compose start victoriametrics
 
 ## Next {#next}
 
-- [Watch the nightly backup](monitors.md#push)
-- [Upgrade](upgrade.md)
+- [Monitor whether the nightly backup ran](monitors.md#push)
+- [Upgrade to a new version](upgrade.md)

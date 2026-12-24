@@ -197,27 +197,6 @@
   user-select: none;
 }
 
-/* Why there is Beacon: the first thing the second night says, a line for each thought */
-.home .home-why {
-  margin-bottom: clamp(104px, 13vw, 192px);
-  color: var(--ink-2);
-  font-size: clamp(19.5px, 3.6vw, 46px);
-  font-weight: 500;
-  letter-spacing: -0.025em;
-  line-height: 1.36;
-}
-
-.home:lang(zh) .home-why {
-  font-size: clamp(24px, 3.6vw, 46px);
-  letter-spacing: 0;
-  line-height: 1.5;
-}
-
-.home .home-why strong {
-  color: var(--ink);
-  font-weight: inherit;
-}
-
 /* What it needs, and what it does not have */
 .home .home-facts {
   margin: 0;

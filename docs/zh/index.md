@@ -1,18 +1,18 @@
 ---
 sourceHash: sha256-4abc9718
 layout: home
-title: 烽火 Beacon：自托管的监控、堡垒机、密码库
+title: 烽火 Beacon：开源的监控、堡垒机和密码库
 titleTemplate: false
-description: 几个地方一起看着你的服务。出了故障，你、同事或你授权的 Agent 上去处理，敲过的每条命令都能回放。开源，装在自己的服务器上。
+description: 烽火 Beacon 是开源的监控、堡垒机和密码库，装在自己的服务器上。告警发出后，你授权的 Agent 先登上机器处理，它敲的每条命令都能回放。
 ---
 
 <HomeNight>
 
-<p class="home-kind">开源、自托管的监控、堡垒机、密码库</p>
+<p class="home-kind">开源的监控、堡垒机和密码库</p>
 
-# 夜里坏了，<br> <strong>早上看回放。</strong> {#beacon}
+# 半夜告警，<br> <strong>让 AI 先起床。</strong> {#beacon}
 
-几个地方一起看着你的服务。出了故障，你、同事或你授权的 Agent 上去处理，敲过的每条命令都能回放。
+告警发出后，你授权的 Agent（Claude Code、Codex 这类）先登上机器排查、修复。通知照常发给你，它敲的每条命令都能回放。
 
 <div class="home-actions">
 
@@ -24,16 +24,31 @@ description: 几个地方一起看着你的服务。出了故障，你、同事�
 
 </HomeNight>
 
-<HomePart ground="morning">
+<HomePart ground="night">
 
-## 几处都说坏了，才算坏 {#monitoring}
+## 看它修一次 {#replay}
 
-一处失败不算。每次失败都写明在哪里、为什么。[监控文档](/zh/guide/monitors)
+把 root 密码发给 AI，它也能修，只是修了什么你看不到。让它从 Beacon 上机器，就是下面这样。[让 Agent 处理告警](/zh/guide/agent-alerts)
 
 <template #wide>
 
-<HomeShot name="monitor" inset alt="监控项的页面：最近几次检测、90 天可用率，以及三个拨测节点测得的响应时间" />
-<HomeShot name="changes" inset over alt="状态变化：只有东京失败时是部分故障，东京和法兰克福都失败才是故障" />
+<HomeReplay />
+<HomeShot name="diff" night alt="Agent 在 web-1 上改的 nginx 配置：两行，证书从 shop-2026 换成 shop-2027" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning">
+
+## 网络抖一下，不算故障 {#monitoring}
+
+网站、数据库、证书到期、每晚的备份都能监控。失败了先重试，拨测节点不止一个时，要至少两个、至少一半失败才算故障。告警发到飞书、钉钉、企业微信等 58 种通知渠道。[监控文档](/zh/guide/monitors)
+
+<template #wide>
+
+<HomeShot name="monitor" inset alt="监控项“商城”的页面：最近几次检测、90 天可用率和三个拨测节点的响应时间" />
+<HomeShot name="changes" inset over alt="状态变化：只有东京失败时是部分故障，法兰克福也失败后才是故障" />
 
 </template>
 
@@ -41,23 +56,24 @@ description: 几个地方一起看着你的服务。出了故障，你、同事�
 
 <HomePart ground="morning" join>
 
-## 上机器，不用钥匙 {#bastion}
+## 机器的密钥<br>不用发给任何人 {#bastion}
 
-谁上哪台机器、用哪个账号，由你定。<br>登录证书五分钟作废。[堡垒机文档](/zh/guide/machines)
+在浏览器里开终端，或者照旧用自己的 ssh、kubectl、psql。机器只认 Beacon 临时签发的证书，五分钟后作废。谁能上哪台机器、用哪个账号、到哪天为止，写在授权规则里。[堡垒机文档](/zh/guide/machines)
 
 <template #side>
 
 ```sh
 ssh -p 17002 ops@web-1@beacon.example.com
 kubectl --context shop get pods
-psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
+ssh -N -L 15432:orders:5432 -p 17002 alice@beacon.example.com
+psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 ```
 
 </template>
 
 <template #wide>
 
-<HomeShot name="rules" alt="授权规则：成员、用户组和 Agent 各能使用哪些机器、用哪个账号" />
+<HomeShot name="rules" alt="授权规则：成员、用户组和 Agent 各能用哪些机器、用哪个账号、到哪天" />
 
 </template>
 
@@ -65,40 +81,23 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 
 <HomePart ground="morning" join>
 
-## 密码能用，不必看见 {#vault}
+## 团队的密码<br>放在一处 {#vault}
 
-授权 Agent 用一条凭据，<br>可以只许用，不许看，到期作废。[密码库文档](/zh/guide/vault)
+登录密码、验证码、SSH 密钥和 API 凭据，按集合共享给成员，浏览器扩展自动填写。API 凭据可以授权 Agent“使用但看不到”，请求由 Beacon 代发，到期自动收回。[密码库文档](/zh/guide/vault)
 
 <template #side>
 
-<HomeShot name="grant" alt="密码库里的一条 API 凭据，正要授权给 claude-code：使用但看不到，30 天" />
+<HomeShot name="grant" alt="密码库里的一条 API 凭据，正在授权给 claude-code：使用但看不到，30 天" />
 
 </template>
 
 </HomePart>
 
-<HomePart ground="night">
+<HomePart ground="morning" join>
 
-<p class="home-why">AI 能帮你管服务器了，<br>可你得先把密钥给它，<br>它干了什么你却看不到。<br>同事也一样。<br><strong>所以有了 Beacon。</strong></p>
+## 授权 Agent<br>接手你的工作 {#agents}
 
-## 做过的，都能回放 {#replay}
-
-命令和输出都留着，传上去的文件能看改了哪里。
-
-<template #wide>
-
-<HomeReplay />
-<HomeShot name="diff" night alt="Agent 在 web-1 上改过的 nginx 配置：两行，shop-2026 换成 shop-2027" />
-
-</template>
-
-</HomePart>
-
-<HomePart ground="morning">
-
-## 不审批，只录像 {#agents}
-
-拦不住一条错命令，但每一步都看得见，<br>随时可以断开。[接入 Agent](/zh/guide/agents)
+Claude Code、Codex、Cursor 用一条命令连上。Beacon 不审批命令，也不过滤命令。Agent 能上哪些机器、用到哪天，你来定，随时可以收回。[授权 Agent](/zh/guide/agents)
 
 <template #side>
 
@@ -108,7 +107,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 
 <template #wide>
 
-<HomeShot name="timeline" inset alt="web-1 上的命令时间线：同事的、Agent 的（写着原因）和管理员的" />
+<HomeShot name="timeline" inset alt="web-1 上的命令记录：同事的和 Agent 的排在一起，Agent 的写着原因" />
 
 </template>
 
@@ -123,9 +122,9 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 <template #side>
 
 <dl class="home-facts">
-<div><dt>需要</dt><dd>2 核、4 GB、Docker</dd></div>
-<div><dt>云账号</dt><dd>不要</dd></div>
-<div><dt>Agent</dt><dd>用你自己的</dd></div>
+<div><dt>配置</dt><dd>2 核 4 GB，装有 Docker</dd></div>
+<div><dt>云账号</dt><dd>不需要</dd></div>
+<div><dt>模型</dt><dd>不内置，接你自己的 Agent</dd></div>
 <div><dt>许可证</dt><dd>Apache 2.0</dd></div>
 <div><dt>版本</dt><dd>0.3 候选版</dd></div>
 <div><dt>界面</dt><dd>中文、英文</dd></div>
@@ -135,7 +134,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 
 <template #edge>
 
-<p class="home-name">烽火：一处点火，下一处看见，有人来。</p>
+<p class="home-name">烽火：一处点火，下一处看见，就有人来。</p>
 
 <HomeChain calm />
 

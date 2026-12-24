@@ -2,38 +2,40 @@
 
 ## Restart a service when it fails {#run-a-job}
 
-You need a [saved job](jobs.md#schedule), such as `sudo systemctl restart nginx`, that works when you run it yourself.
+Some failures go away when you restart the service. Save the restart command as a job, add a healing rule, and the job runs automatically whenever a matching alert fires.
 
-1. Open **Monitoring › Self-healing** and press **Add rule**.
+Before you start, [save a job](jobs.md#schedule), such as `sudo systemctl restart nginx`, and run it once by hand to make sure it works.
 
-2. Choose the **Severity** and the **Services** that set it off. With no service chosen, it acts on all of them.
+1. Open **Monitoring › Self-healing**, click **Add rule** and enter a **Name**.
 
-3. Under **Kind** choose **Job**, then the job to run.
+2. Choose which alerts trigger the rule: tick the **Severity** levels and the **Services**. With no service selected, alerts for every service trigger it.
 
-4. Choose where it runs: **The job’s machines**, or **The alert’s machine**. For the second, choose the **Machine** on the monitor first.
+3. Under **Kind**, select **Job**, then pick the job you saved under **Job**.
+
+4. Under **Machines**, choose where the job runs. **The job’s machines** are the ones you selected when you saved the job. **The alert’s machine** is the one that failed, for which the monitor needs its **Machine** set first.
 
    ![The Add rule dialog with a service, a job and a machine](/media/guide/healing-add-en.webp)
 
-5. Press **Save**. The rule runs by itself at the next failure.
+5. Click **Save**. The rule runs automatically the next time a matching alert fires.
 
-It runs once for each failure, and at most 3 times an hour on one machine. After the job, the alert ends only when the checks succeed again.
+To avoid restart loops, a rule runs once for each failure, and at most 3 times an hour on one machine. After the job succeeds, the alert ends only when the checks pass again.
 
-## See what it did {#runs}
+## See what a rule did {#runs}
 
-Click a rule to unfold its runs: which alert set it off, on which machines, and whether it worked. The alert's **Timeline** has them too.
+In **Monitoring › Self-healing**, click a rule to expand its runs: which alert triggered each one, which machines it ran on, and whether it succeeded. The same entries appear in the alert's **Timeline**.
 
 ![A rule unfolded to show its runs](/media/guide/healing-runs-en.webp)
 
-When a rule says **Cannot run**, unfold it to read why.
+If a rule's status is **Cannot run**, expand it to see the reason.
 
-To decide each time yourself, press **Run job** on the alert's page and choose the job.
+If you would rather decide each time, skip the rule. When an alert arrives, click **Run job** on its page and pick the job yourself.
 
-## Tell another system {#callback}
+## Notify another system {#callback}
 
-With the kind **HTTP callback**, the alert is sent to a program of yours. **GitHub workflow** starts a workflow in a repository. [Webhooks](../reference/webhooks.md) has the formats.
+Instead of running a job, a rule can notify a program of your own or start a GitHub workflow. Set **Kind** to **HTTP callback** and the alert is sent to the **URL** you enter. Set it to **GitHub workflow** and a workflow starts in your repository. [Webhooks](../reference/webhooks.md) describes what is sent.
 
 ## Next {#next}
 
 - [Let an agent handle alerts](agent-alerts.md)
-- [Jobs](jobs.md)
-- [Notifications](notifications.md)
+- [Save and run jobs](jobs.md)
+- [Set up notifications](notifications.md)

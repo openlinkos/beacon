@@ -1,27 +1,31 @@
-# Domain and HTTPS
+# Set up HTTPS
 
-Point a domain name, such as `beacon.example.com`, at the server. Then choose one of these.
+On a server, Beacon has to be reached through a domain name over HTTPS. Point a domain, such as `beacon.example.com`, at the server, then follow the section that matches whether the server has a reverse proxy.
 
 ## Without a reverse proxy {#built-in}
 
+This is the easiest way: the Caddy that comes with Beacon gets the certificate.
+
 1. Open ports 80 and 443 on the server.
 
-2. In `.env` beside `compose.yaml`, write:
+2. In `.env` beside `compose.yaml`, add these two lines with your own domain:
 
    ```bash
    BEACON_PUBLIC_URL=https://beacon.example.com
    COMPOSE_PROFILES=https
    ```
 
-3. Run `docker compose up -d` and open `https://beacon.example.com`.
+3. Run `docker compose up -d`, wait a moment, and open `https://beacon.example.com`.
 
-The certificate is obtained and renewed for you.
+The certificate is requested and renewed automatically. There is nothing to maintain.
 
 ## With your own reverse proxy {#own-proxy}
 
-1. In `.env`, write `BEACON_PUBLIC_URL=https://beacon.example.com`, and run `docker compose up -d`.
+If the server already runs Caddy or Nginx, that proxy keeps handling the certificate. You only need to forward the domain to Beacon.
 
-2. Have the proxy send that domain to Beacon:
+1. In `.env`, add only the line `BEACON_PUBLIC_URL=https://beacon.example.com`, and run `docker compose up -d`.
+
+2. Add the domain to the proxy and forward it to Beacon:
 
    ::: code-group
 
@@ -54,11 +58,11 @@ The certificate is obtained and renewed for you.
 
    :::
 
-3. Reload the proxy and open `https://beacon.example.com`. It is right when you can sign in and open a machine's terminal.
+3. Reload the proxy and open `https://beacon.example.com`. If you can sign in and also open a machine's terminal, the proxy is set up correctly. With Nginx, if the terminal does not open, check that the `Upgrade` and `Connection` lines are there.
 
 ## A proxy in a container {#proxy-in-container}
 
-Beside `compose.yaml`, make a file called `compose.override.yaml` that puts Beacon on the proxy's network. `docker network ls` shows the network's name.
+A proxy that itself runs in a container cannot reach `127.0.0.1:17001`, so Beacon has to join its network. Create a file called `compose.override.yaml` beside `compose.yaml`. `docker network ls` shows the network's name.
 
 ::: code-group
 
@@ -90,22 +94,24 @@ networks:
 
 :::
 
-Then run `docker compose up -d`.
+Then run `docker compose up -d` and finish the part for your proxy:
 
-- **Traefik**: put your own names in place of the entry point `websecure` and the certificate resolver `letsencrypt`.
-- **Nginx Proxy Manager**: add a proxy host that forwards to `http`, `beacon`, `17001`, and turn on **Websockets Support**. Request a certificate and turn on **Force SSL**. In the custom Nginx configuration, put `proxy_buffering off;`.
-- **Caddy or Nginx in a container**: use the second file, and `beacon:17001` in place of `127.0.0.1:17001` in the section above.
+- **Traefik**: `websecure` and `letsencrypt` are examples. Replace them with the names of your own entry point and certificate resolver.
+- **Nginx Proxy Manager**: add a proxy host that forwards to `http`, `beacon`, `17001`, and turn on **Websockets Support**. Then request a certificate, turn on **Force SSL**, and add `proxy_buffering off;` to the custom Nginx configuration.
+- **Caddy or Nginx in a container**: use the second file above, and replace `127.0.0.1:17001` with `beacon:17001` in the configuration from the previous section.
 
 ## Ports to open {#ports}
+
+These are the only ports to open in the firewall or your cloud provider's security group:
 
 | Port | For |
 | --- | --- |
 | 80, 443 | Browsers, probe locations and kubectl |
-| 17002 | Logging in to machines with your own ssh, past the reverse proxy |
+| 17002 | Logging in to machines with ssh on your own computer. It does not go through the reverse proxy |
 
-Leave 17001 closed.
+Leave 17001 closed. Only the reverse proxy uses it.
 
-Port 17002 does not pass through a CDN. If the domain is behind one, point a second name straight at the server and write it into `.env`:
+If the domain is behind a CDN, connections to port 17002 never reach the server. In that case, point a second domain straight at the server and add it to `.env`:
 
 ```bash
 BEACON_SSH_PUBLIC_ADDRESS=ssh.example.com:17002
@@ -113,6 +119,6 @@ BEACON_SSH_PUBLIC_ADDRESS=ssh.example.com:17002
 
 ## Next {#next}
 
-- [A domain for a status page](status-pages.md#domain)
-- [Turn on two-step sign-in](people.md#two-step)
-- [Deployment reference](../reference/deployment.md)
+- [Give a status page its own domain](status-pages.md#domain)
+- [Turn on two-factor sign-in](people.md#two-step)
+- [See every deployment option](../reference/deployment.md)

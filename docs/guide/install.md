@@ -1,8 +1,10 @@
 # Install
 
-## Start it {#start}
+Beacon installs from a single `compose.yaml`. These steps run it on your own computer first. For a team, go on to [Install on a server](#server).
 
-You need Docker with Docker Compose 2.24 or later.
+## Start Beacon {#start}
+
+You need Docker, with Docker Compose 2.24 or later.
 
 1. Download `compose.yaml` and start it:
 
@@ -12,48 +14,52 @@ You need Docker with Docker Compose 2.24 or later.
    docker compose up -d
    ```
 
-2. Make the link for your account:
+2. Create a link for setting up your account:
 
    ```bash
    docker compose exec beacon beacon setup
    ```
 
-3. Open the link it prints in a browser, choose a username and a password, and press **Set Beacon up**.
+3. Open the link the command prints in a browser, choose a username and a password, and click **Set Beacon up**.
 
    ![The page Set Beacon up, with username, password, language and time zone](/media/guide/first-account-en.webp)
 
-   The link works once, within 30 minutes. For a new one, run step 2 again.
+   The link works once and expires after 30 minutes. If it has expired, run step 2 again.
 
-Once you are signed in, **Overview** lists a few things to do first.
+Once you are signed in, "Getting started" on the **Overview** lists a few things to do first. To come back to Beacon later, open `http://localhost:17001` on this computer.
 
 ![Getting started on the overview: seven things to do, one of them done](/media/guide/first-steps-en.webp)
 
-## On a server {#server}
+## Install on a server {#server}
 
-A server needs a domain name. Point it at the server, and open ports 80, 443 and 17002.
+On a server, Beacon has to be reached through a domain name over HTTPS. An IP address and a port will not open. Point your domain at the server and open ports 80, 443 and 17002.
 
-Before you start Beacon, make a file called `.env` beside `compose.yaml`:
+Then, before you start Beacon, create a file called `.env` beside `compose.yaml` with your own domain in it:
 
 ```bash
 BEACON_PUBLIC_URL=https://beacon.example.com
 COMPOSE_PROFILES=https
 ```
 
-Then run `docker compose up -d`. The certificate is obtained and renewed for you.
+Run `docker compose up -d`, then follow steps 2 and 3 above. The certificate is requested and renewed automatically.
 
-If the server has a reverse proxy already, leave out the second line and [set up the proxy](https.md#own-proxy).
+If the server already has a reverse proxy, leave out the second line and [point the proxy at Beacon](https.md#own-proxy) instead.
 
-## Stop or remove it {#remove}
+## Stop or remove Beacon {#remove}
 
 ```bash
 docker compose down      # stop, keep the data
 docker compose down -v   # stop, and delete all data
 ```
 
-The data is in SQLite. You can also [use a PostgreSQL you have](../reference/deployment.md#postgresql).
+::: warning
+With `-v`, the accounts, monitors, vault and recordings are all deleted and cannot be recovered.
+:::
+
+By default the data is kept in SQLite. If you already run PostgreSQL, you can [use that instead](../reference/deployment.md#postgresql).
 
 ## Next {#next}
 
-- [The first ten minutes](start.md)
-- [Turn on two-step sign-in](people.md#two-step)
-- [Back up](backup.md)
+- [Get started in ten minutes](start.md)
+- [Turn on two-factor sign-in](people.md#two-step)
+- [Back up your data](backup.md)

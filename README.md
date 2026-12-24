@@ -2,7 +2,7 @@
   <img alt="Beacon · 烽火" src="https://openlinkos.com/brand/beacon/github/readme.svg" height="56">
 </h1>
 
-**It broke overnight. Watch the replay.**
+**It's 3 a.m. Let the agent get up first.**
 
 [![CI](https://github.com/openlinkos/beacon/actions/workflows/ci.yml/badge.svg)](https://github.com/openlinkos/beacon/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/openlinkos/beacon?include_prereleases&sort=semver)](https://github.com/openlinkos/beacon/releases)
@@ -10,7 +10,7 @@
 
 English | [简体中文](README.zh-CN.md) | [Documentation](https://beacon.openlinkos.com)
 
-Beacon is self-hosted monitoring, a bastion and a password vault in one. It watches your services from several places. When one fails, you, a colleague or an agent you authorised logs in and deals with it, and every command typed can be replayed.
+Beacon is open-source monitoring, a bastion and a password vault for your own server, with one set of accounts and one record for all three. When an alert fires, an agent you authorised logs in to the machine and starts on the fault, and you are told as usual. Every command it types, like every command a colleague types, can be replayed.
 
 ![A replay: the terminal on the left, the commands on the right](docs/public/media/guide/replay-en.webp)
 
@@ -25,28 +25,28 @@ docker compose up -d
 docker compose exec beacon beacon setup    # prints the link that makes your account
 ```
 
-[Your own domain with HTTPS](https://beacon.openlinkos.com/guide/https) · [The first ten minutes](https://beacon.openlinkos.com/guide/start)
+[Your own domain with HTTPS](https://beacon.openlinkos.com/guide/https) · [Quick start](https://beacon.openlinkos.com/guide/start)
 
 ## What it does
 
-**Monitoring.** Websites, ports, databases, containers, certificates, domains and nightly jobs. One place failing does not count: a service is down when several places say so. Alerts go to 58 kinds of channel, among them Slack, Telegram, email and Feishu. A saved job can bring the service back by itself.
+**Monitoring.** Websites, ports, databases, containers, expiring certificates and domains, and the jobs that run every night. A failed check is tried again, and with more than one probe location a service is down only when at least two, and at least half, see it fail. Alerts go to 58 kinds of channel, among them Slack, Telegram, email and Feishu. A saved job can restart the service by itself.
 
-**Bastion.** Machines, Kubernetes and databases, in the browser or with your own `ssh`, `kubectl` and `psql`. Nobody holds a key. You say who may use which machine, and until when.
+**Bastion.** Machines, Kubernetes clusters and databases, in the browser or with your own `ssh`, `kubectl` and `psql`. Machines trust only the short-lived certificates Beacon signs, so nobody is sent a key. Access rules say who may use which machine, as which account, until when. Every session can be replayed.
 
-**Vault.** Passwords, one-time codes and API credentials, shared in collections, with a browser extension. An agent can use a credential without seeing it.
+**Vault.** Logins, one-time codes, SSH keys and API credentials, shared in collections, with a browser extension. An agent can be granted an API credential to use without seeing it.
 
-**Agents.** Connect Claude Code, Codex or any MCP client:
+**Agents.** Claude Code, Codex or any MCP client connects with one command:
 
 ```bash
 claude mcp add --transport http --scope user beacon https://beacon.example.com/mcp
 ```
 
-There are no approvals. Everything is on film, and one switch stops it all.
+Beacon approves nothing and filters no command. You choose the agent's machines and its end date, and can take them back at any time. To have it start by itself on an alert, see [Let an agent handle alerts](https://beacon.openlinkos.com/guide/agent-alerts).
 
 ## Good to know
 
-- Beacon runs on 2 CPUs and 4 GB, on your own server. It needs no cloud account and calls no model.
-- Settings and secrets are encrypted in its database. [What is stored, and how](https://beacon.openlinkos.com/reference/deployment).
+- 2 CPUs and 4 GB are enough, and no cloud account is needed. Beacon itself calls no model.
+- Settings and secrets are encrypted in Beacon's database. [What is stored, and how](https://beacon.openlinkos.com/reference/deployment).
 - It is at 0.3, in release candidates. The configuration may still change before 1.0: read [the changelog](CHANGELOG.md) before you upgrade.
 
 [Goals](GOALS.md) · [Architecture](ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Report a vulnerability](SECURITY.md) · [Apache License 2.0](LICENSE)

@@ -17,7 +17,7 @@ defineProps<{ ground: 'night' | 'morning'; join?: boolean; last?: boolean }>();
 </template>
 
 <style scoped>
-/* It lies over the first screen, which stays where it is while the morning comes up. */
+/* A ground of its own, with a hard edge where night and morning meet. */
 .part {
   position: relative;
   z-index: 2;

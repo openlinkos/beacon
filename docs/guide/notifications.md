@@ -1,49 +1,55 @@
 # Notifications
 
-## Add a channel {#add-a-channel}
+## Add a notification channel {#add-a-channel}
 
-1. Open **Monitoring › Notification channels**, press **Add channel** and choose a type, such as Slack, Telegram, Microsoft Teams, Discord or email.
+A notification channel is where alerts go: a chat room, a bot, or your phone.
 
-2. Fill in what it needs. [Notification channel types](../reference/channels.md) says where to find it.
+1. Open **Monitoring › Notification channels**, click **Add channel** and choose a type, such as Slack, Telegram, Microsoft Teams, Discord or email.
 
-3. The first channel serves every monitor. For a later one, tick **Default for new monitors** or **Add to every monitor** as you need.
+2. Fill in what that type asks for, usually a webhook URL or a bot token. [Notification channel types](../reference/channels.md) tells you where to find them.
 
-4. Press **Send a test**. When the message arrives, press **Add channel**.
+3. Click **Send a test**. Once the message has arrived, click **Add channel**.
 
    ![The Add channel dialog after a test was sent](/media/guide/channel-add-en.webp)
 
-To get critical alerts only, or only in working hours, set **Severities** and **Hours** in the same dialog.
+Your first channel is used for every monitor automatically. For channels you add later, **Default for new monitors** and **Add to every monitor** decide which monitors use them.
+
+To receive only critical alerts, or only during working hours, set **Severities** and **Hours** in the same dialog.
 
 ## Handle an alert {#handle}
 
-Follow the link in the message, or open **Monitoring › Alerts**.
+When a notification arrives, follow its link, or open **Monitoring › Alerts** and open the alert.
 
 ![An alert's page with the reason, the timeline and the notification record](/media/guide/alert-page-en.webp)
 
-- **Acknowledge** tells everyone you are on it, and stops the escalation.
-- **Silence** stops the notifications for a while.
-- **Check again** has every probe location check once more, now.
-- **Add note** keeps what you found. A note that begins with `public:` shows on the [status page](status-pages.md).
+From here you can:
 
-If a message did not arrive, look at the **Notification record**, which has the result of each channel.
+- **Acknowledge**: tell everyone you are dealing with it. An acknowledged alert is not escalated.
+- **Silence**: stop notifications about it for a while.
+- **Check again**: have every probe location check once more, right now. Use it after a fix to confirm that the service really is back.
+- **Add note**: write down the cause and what you did. A note that begins with `public:` is shown publicly on the [status page](status-pages.md).
+
+If someone who should have been notified was not, look at the **Notification record** on the page. It shows whether each channel sent its message, and why one failed.
 
 ## Acknowledge from the chat {#chat}
 
-Messages from the Feishu app, Slack and Telegram can carry **Acknowledge** and **Silence** buttons:
+Alert messages from the Feishu app, Slack and Telegram can carry **Acknowledge** and **Silence** buttons, so you can deal with an alert without opening Beacon.
 
-1. In the channel, set **Actions from the chat** to **On**. The Feishu app needs no setting.
+1. Edit the channel and set **Actions from the chat** to **On**. The Feishu app needs no setting: its messages always have the buttons.
 
-2. Open **Monitoring › Notification rules**, press **Add recipient** and give the person's ID in that chat. Only recipients can use the buttons.
+2. Open **Monitoring › Notification rules**, click **Add recipient** and enter the person's ID in that chat. The buttons only work for recipients.
 
-Where the bot and the IDs come from: [Slack](../reference/channels.md#slack), [Telegram](../reference/channels.md#telegram), [Feishu](../reference/channels.md#feishu-app).
+For how to create the bot and where to find the IDs, see [Slack](../reference/channels.md#slack), [Telegram](../reference/channels.md#telegram) and [Feishu](../reference/channels.md#feishu-app).
 
 ## Escalate when nobody acknowledges {#escalate}
 
-1. Add a channel, and choose **Pushover** or **Bark** from the group **Notification rules** in the list of types.
+When a critical alert goes unacknowledged, Beacon can remind people in a way that is harder to miss: a Feishu buzz, Pushover or Bark.
 
-2. Open **Monitoring › Notification rules**. Under **Escalation**, set how long an alert may wait before it goes to the phone, and press **Save**.
+1. Add a channel: in the list of types, choose **Feishu app**, **Pushover** or **Bark** from the group **Notification rules**.
 
-Only critical alerts escalate.
+2. Open **Monitoring › Notification rules**. Under **Escalation**, set how long an alert can wait unacknowledged before each is sent, and click **Save**.
+
+Unless you change them, a Feishu buzz is sent after 10 minutes and Pushover after 15, and Bark is not sent. Only critical alerts escalate.
 
 ## Next {#next}
 

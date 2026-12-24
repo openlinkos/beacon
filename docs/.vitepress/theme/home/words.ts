@@ -21,8 +21,8 @@ const en = {
   timeline: 'Timeline',
   towers: { frankfurt: 'Frankfurt', singapore: 'Singapore', tokyo: 'Tokyo', 'sao-paulo': 'São Paulo', virginia: 'Virginia' } as Record<string, string>,
   failed: 'Failed',
-  captions: (time: string) => [`${time} All well`, '1 fails. Not enough.', '3 agree. Down.'],
-  chain: (time: string) => `Five probe locations in a row. One after another sees the service fail, and at ${time} all of them see it well again.`,
+  captions: (time: string) => [`${time} Up`, '1 location fails. Not down yet.', '3 locations fail. Down.'],
+  chain: (time: string) => `Five probe locations see the service fail, one after another. At ${time} all five see it up again.`,
   rows: {
     monitor: 'Monitor',
     why: (from: string) => `Connection failed · from ${from}`,
@@ -39,11 +39,12 @@ const en = {
   replay: 'Replay',
   commands: 'Commands',
   changed: 'File changed',
-  terminal: 'The recording: an agent finds out why the shop is down and brings it back',
-  play: 'Play the recording',
+  terminal: 'Terminal replay: an agent finds out why the shop is down and brings it back',
+  play: 'Play',
   film: (r: Recording) =>
-    (r.took > r.lasts ? `Pauses over ${r.idle} seconds shortened, ${r.took} seconds in all` : `${r.took} seconds, uncut`) +
-    `, recorded on a demonstration machine at ${r.facts.session.at.slice(0, 5)} on ${day(r, 'en-GB')}. We set the fault. Claude Code, started by the alert, typed every command.`,
+    `Recorded on a demonstration machine at ${r.facts.session.at.slice(0, 5)} on ${day(r, 'en-GB')}. ` +
+    (r.took > r.lasts ? `${r.took} seconds in all, with pauses over ${r.idle} seconds shortened` : `${r.took} seconds, uncut`) +
+    '. We planted the fault. The alert started Claude Code, and it typed every command.',
   licence: 'Apache License 2.0',
   privacy: { text: 'Privacy', link: 'https://openlinkos.com/privacy' },
 };
@@ -62,8 +63,8 @@ const zh: typeof en = {
   timeline: '时间线',
   towers: { frankfurt: '法兰克福', singapore: '新加坡', tokyo: '东京', 'sao-paulo': '圣保罗', virginia: '弗吉尼亚' },
   failed: '连接失败',
-  captions: (time) => [`${time} 平安`, '1 处失败，不算', '3 处确认，故障'],
-  chain: (time) => `一排五个拨测节点，先后看到服务故障，${time} 五个都恢复正常。`,
+  captions: (time) => [`${time} 正常`, '1 个节点失败，还不算故障', '3 个节点失败，故障'],
+  chain: (time) => `五个拨测节点先后检测到故障，${time} 全部恢复正常。`,
   rows: {
     monitor: '监控项',
     why: (from) => `连接失败 · ${from}`,
@@ -80,12 +81,12 @@ const zh: typeof en = {
   replay: '回放',
   commands: '命令',
   changed: '改了文件',
-  terminal: '录像：Agent 查出网站为什么停了，把它修好',
-  play: '播放录像',
+  terminal: '终端回放：Agent 查出商城打不开的原因，把它修好',
+  play: '播放',
   film: (r) =>
     `${day(r, 'zh-CN')} ${r.facts.session.at.slice(0, 5)} 录于演示机器，` +
-    (r.took > r.lasts ? `全长 ${r.took} 秒，超过 ${r.idle} 秒的停顿已剪短` : `${r.took} 秒，一刀未剪`) +
-    '。故障是我们埋的，命令全是告警启动的 Claude Code 敲的。',
+    (r.took > r.lasts ? `全长 ${r.took} 秒，超过 ${r.idle} 秒的停顿剪短了` : `${r.took} 秒，一刀未剪`) +
+    '。故障是我们埋的。告警启动了 Claude Code，命令全是它敲的。',
   licence: 'Apache 许可证 2.0',
   privacy: { text: '隐私说明', link: 'https://openlinkos.com/zh/privacy' },
 };

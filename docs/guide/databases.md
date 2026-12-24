@@ -1,44 +1,46 @@
 # Databases
 
+When Beacon keeps a database's password, your colleagues can query the data without knowing it, and every statement they run is recorded.
+
 ## Add a database {#add-a-database}
 
-1. Open **Bastion › Databases**, press **Add database**, and fill in the name, the engine, the address and an account.
+Beacon supports PostgreSQL, MySQL, SQL Server, MongoDB and Redis.
+
+1. Open **Bastion › Databases** and click **Add database**. Enter a **Name**, select the **Engine**, enter the **Address**, and under **Accounts** enter the name of an account, for example the read-only `ro`. Then click **Add database**.
 
    ![The Add database dialog with an address, a machine and an account](/media/guide/database-add-en.webp)
 
-   For a database that only its own machine can reach, enter `127.0.0.1:5432` and choose that machine under **Reached through**.
+   For a database that accepts connections only from its own machine, enter `127.0.0.1:5432` as the address and select that machine under **Reached through**.
 
-2. On the database's page, under **Accounts**, press **Set login** and enter the database's user name and password.
+2. On the database's page, under **Accounts**, click **Set login** for the account, enter the database's user name and password, and click **Save**. Beacon tries the login straight away and tells you whether it works. The password is stored encrypted and never shown again.
 
-3. Open **Query**, type a statement and press **Run**.
+3. Go to **Query**, enter a statement and click **Run**.
 
    ![The query page, a SELECT statement and its rows](/media/guide/database-query-en.webp)
 
-PostgreSQL, MySQL, SQL Server, MongoDB and Redis work. The password is kept encrypted and not shown again.
+If you later change the address, **Reached through** or **TLS**, the stored password is deleted and you have to set the login again.
 
-After changing the address, **Reached through** or **TLS**, set the login again.
+## Connect with your own client {#own-client}
 
-## With your own client {#own-client}
+With psql or a graphical client, Beacon signs in to the database for you, so you never need the password.
 
-First [add your SSH key](login.md#own-client) to Beacon.
-
-On the database's page, press **Local client** and copy its two lines. Run the first, then the second in another terminal:
+First [add your SSH key](login.md#own-client) to Beacon. Then click **Local client** on the database's page. The dialog shows two commands. Run the first in a terminal and leave it running, then run the second in another terminal:
 
 ```bash
 ssh -N -o HostKeyAlias=beacon -L 15432:orders:5432 -p 17002 alice@beacon.example.com
 psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 ```
 
-You do not need the database's password. A graphical client connects to `127.0.0.1:15432` too, with an empty password.
+A graphical client works the same way: connect to `127.0.0.1:15432` and leave the password empty. If the client insists on a password, enter anything.
 
-## Let a colleague use it {#share}
+## Let a colleague use a database {#share}
 
-Choose it under **Databases** in an [access rule](access.md), and name the accounts they may use under **Database accounts**, for example the read-only `ro`.
+Add a rule under [Access rules](access.md): select the database under **Databases**, and under **Database accounts** enter the accounts they can use, for example the read-only `ro`.
 
-Every statement is in **Command records**, with who ran it.
+Every statement they run goes into **Command records**, where you can see who ran it and when.
 
 ## Next {#next}
 
-- [Limit who may use it](access.md)
+- [Limit who can use a database](access.md)
 - [See the statements that were run](sessions.md)
-- [Authorise an agent](agents.md)
+- [Authorise an agent to take over your work](agents.md)

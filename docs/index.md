@@ -1,17 +1,17 @@
 ---
 layout: home
-title: "Beacon: self-hosted monitoring, bastion and vault"
+title: "Beacon: open-source monitoring, bastion and password vault"
 titleTemplate: false
-description: Several places watch your services. When one breaks, you, a colleague or an agent you authorised goes in, and every command can be replayed. Open source, on your own server.
+description: Beacon is open-source monitoring, a bastion and a password vault for your own server. When an alert fires, an agent you authorised logs in to the machine first, and every command it types can be replayed.
 ---
 
 <HomeNight>
 
-<p class="home-kind">Open-source, self-hosted monitoring, bastion and vault</p>
+<p class="home-kind">Open-source monitoring, bastion and password vault</p>
 
-# It broke overnight.<br> <strong>Watch the replay.</strong> {#beacon}
+# It's 3 a.m.<br> <strong>Let the agent get up first.</strong> {#beacon}
 
-Several places watch your services. When one breaks, you, a colleague or an agent you authorised goes in, and every command can be replayed.
+When an alert fires, an agent you authorised (Claude Code, Codex and the like) logs in to the machine and starts on the fault. You are told as usual, and every command it types can be replayed.
 
 <div class="home-actions">
 
@@ -23,16 +23,31 @@ Several places watch your services. When one breaks, you, a colleague or an agen
 
 </HomeNight>
 
-<HomePart ground="morning">
+<HomePart ground="night">
 
-## When it says down, it's down {#monitoring}
+## Watch it fix one {#replay}
 
-One place failing is not enough. Every failure says where, and why. [Monitoring docs](/guide/monitors)
+Paste the root password into an AI and it will fix things too. You just can't see what it did. Send it in through Beacon and you get this. [Let an agent handle alerts](/guide/agent-alerts)
 
 <template #wide>
 
-<HomeShot name="monitor" inset alt="A monitor's page: its latest checks, 90 days of uptime, and the response time from three locations" />
-<HomeShot name="changes" inset over alt="Its changes of state: degraded while Tokyo alone sees it fail, down once Tokyo and Frankfurt both do" />
+<HomeReplay />
+<HomeShot name="diff" night alt="The nginx configuration the agent changed on web-1: two lines, the certificate from shop-2026 to shop-2027" />
+
+</template>
+
+</HomePart>
+
+<HomePart ground="morning">
+
+## One network blip is not an outage {#monitoring}
+
+Websites, databases, expiring certificates, last night's backup. A failed check is tried again, and with more than one probe location a service is down only when at least two, and at least half, see it fail. Alerts go to Slack, Telegram, email and 58 kinds of channel in all. [Monitoring docs](/guide/monitors)
+
+<template #wide>
+
+<HomeShot name="monitor" inset alt="The page of the monitor Shop: its latest checks, 90 days of uptime and the response time from three probe locations" />
+<HomeShot name="changes" inset over alt="Its changes of state: degraded while only Tokyo fails, down once Frankfurt fails too" />
 
 </template>
 
@@ -40,23 +55,24 @@ One place failing is not enough. Every failure says where, and why. [Monitoring 
 
 <HomePart ground="morning" join>
 
-## In, without a key {#bastion}
+## Nobody is sent a machine's key {#bastion}
 
-You say who uses which machine, as which account. Beacon signs in with a certificate that lasts five minutes. [Bastion docs](/guide/machines)
+Open a terminal in the browser, or keep using your own ssh, kubectl and psql. Machines trust only the certificates Beacon signs, which expire after five minutes. Access rules say who may use which machine, as which account, until when. [Bastion docs](/guide/machines)
 
 <template #side>
 
 ```sh
 ssh -p 17002 ops@web-1@beacon.example.com
 kubectl --context shop get pods
-psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
+ssh -N -L 15432:orders:5432 -p 17002 alice@beacon.example.com
+psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 ```
 
 </template>
 
 <template #wide>
 
-<HomeShot name="rules" alt="Access rules: a person, a group and an agent, the machines each may use and as which account" />
+<HomeShot name="rules" alt="Access rules: for each person, group or agent, which machines, as which account, until when" />
 
 </template>
 
@@ -64,40 +80,23 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders"
 
 <HomePart ground="morning" join>
 
-## Used, without being seen {#vault}
+## The team's passwords in one place {#vault}
 
-An agent can be allowed to use a credential and not to see it. The permission ends by itself. [Vault docs](/guide/vault)
+Logins, one-time codes, SSH keys and API credentials, shared in collections and filled in by the browser extension. An agent can be granted an API credential to use without seeing it: Beacon sends the request, and the grant ends on its date. [Vault docs](/guide/vault)
 
 <template #side>
 
-<HomeShot name="grant" alt="An API credential in the vault, being lent to the agent claude-code: use without seeing, for 30 days" />
+<HomeShot name="grant" alt="An API credential in the vault, being granted to claude-code: use without seeing, for 30 days" />
 
 </template>
 
 </HomePart>
 
-<HomePart ground="night">
+<HomePart ground="morning" join>
 
-<p class="home-why">AI can look after your servers now.<br> But first you hand it the keys,<br> and then you can't see what it did.<br> Colleagues are no different.<br> <strong>So there is Beacon.</strong></p>
+## Authorise an agent to take over your work {#agents}
 
-## All of it, replayable {#replay}
-
-Commands keep their output. Uploaded files show what changed.
-
-<template #wide>
-
-<HomeReplay />
-<HomeShot name="diff" night alt="The nginx configuration the agent changed on web-1: two lines, from shop-2026 to shop-2027" />
-
-</template>
-
-</HomePart>
-
-<HomePart ground="morning">
-
-## No approvals. Everything on film. {#agents}
-
-It won't stop a wrong command. But you can see every step, and end the session at any time. [Connect an agent](/guide/agents)
+Claude Code, Codex and Cursor connect with one command. Beacon approves nothing and filters no command. You choose the agent's machines and its end date, and can take them back at any time. [Authorise an agent](/guide/agents)
 
 <template #side>
 
@@ -107,7 +106,7 @@ It won't stop a wrong command. But you can see every step, and end the session a
 
 <template #wide>
 
-<HomeShot name="timeline" inset alt="One timeline of the commands on web-1: a colleague's, an agent's with its reason, and an administrator's" />
+<HomeShot name="timeline" inset alt="The commands run on web-1: a colleague's and an agent's in one list, the agent's with its reason" />
 
 </template>
 
@@ -122,9 +121,9 @@ It won't stop a wrong command. But you can see every step, and end the session a
 <template #side>
 
 <dl class="home-facts">
-<div><dt>Needs</dt><dd>2 CPUs, 4 GB, Docker</dd></div>
-<div><dt>Cloud account</dt><dd>None</dd></div>
-<div><dt>Agent</dt><dd>Bring your own</dd></div>
+<div><dt>Needs</dt><dd>2 CPUs, 4 GB of memory, Docker</dd></div>
+<div><dt>Cloud account</dt><dd>Not needed</dd></div>
+<div><dt>Model</dt><dd>None built in. Connect your own agent</dd></div>
 <div><dt>Licence</dt><dd>Apache 2.0</dd></div>
 <div><dt>Version</dt><dd>0.3 release candidate</dd></div>
 <div><dt>Languages</dt><dd>English, Chinese</dd></div>
@@ -134,7 +133,7 @@ It won't stop a wrong command. But you can see every step, and end the session a
 
 <template #edge>
 
-<p class="home-name">Beacon fires: one tower lights, the next sees it, someone comes.</p>
+<p class="home-name">Beacon fires: one tower lights, the next one sees it, and somebody comes.</p>
 
 <HomeChain calm />
 
