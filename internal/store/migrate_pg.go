@@ -36,8 +36,7 @@ func MigrateToPostgres(src, dst Options) (bool, error) {
 	} else if err != nil {
 		return false, err
 	}
-	source, err := kv.OpenSQLite(kv.SQLiteOptions{Path: src.Path, JournalMode: src.JournalMode,
-		Synchronous: src.Synchronous, ReadOnly: true})
+	source, err := kv.OpenSQLite(kv.SQLiteOptions{Path: src.Path, ReadOnly: true})
 	if err != nil {
 		return false, err
 	}
@@ -52,8 +51,7 @@ func MigrateToPostgres(src, dst Options) (bool, error) {
 	}
 	// the copy is one transaction, as long as the database is large: the statements keep their
 	// timeout, the transaction as a whole gets the time a big audit log takes
-	pg, err := kv.OpenPostgres(kv.PostgresOptions{DSN: dst.DSN, PoolSize: dst.PoolSize, StatementTimeout: dst.StatementTimeout,
-		TxTimeout: migrateTimeout})
+	pg, err := kv.OpenPostgres(kv.PostgresOptions{DSN: dst.DSN, StatementTimeout: dst.StatementTimeout, TxTimeout: migrateTimeout})
 	if err != nil {
 		return false, err
 	}
@@ -61,7 +59,7 @@ func MigrateToPostgres(src, dst Options) (bool, error) {
 	// the source's keys (in event_keys) in their place, so the checkpoints that come over still verify —
 	// and no checkpoint is written while the move runs (an interval nothing can reach), for the
 	// first one after the move covers everything, signed with the adopted key
-	migOpts := events.Options{Dialect: events.PostgreSQL, SignKey: dst.SignKey, CheckpointInterval: never, Now: time.Now}
+	migOpts := events.Options{Dialect: events.PostgreSQL, CheckpointInterval: never, Now: time.Now}
 	audit, err := events.Open(pg.Handle(), pg.WriteHandle(), "audit_events", migOpts)
 	if err != nil {
 		_ = pg.Close()

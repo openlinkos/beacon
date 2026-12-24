@@ -1,4 +1,4 @@
-@openlinkos/ui 0.7.0, the OpenLinkOS design system, vendored for the console (internal/web).
+@openlinkos/ui 0.7.0, the OpenLinkOS design system, vendored for the pages Beacon serves itself.
 Nothing here is fetched from the network at run time; the files are embedded in the beacon
 binary. Refresh them with scripts/update-ui.sh; do not edit them by hand.
 
@@ -7,9 +7,12 @@ binary. Refresh them with scripts/update-ui.sh; do not edit them by hand.
   Source: https://github.com/openlinkos/design/tree/master/packages/ui
   Package: https://registry.npmjs.org/@openlinkos/ui/-/ui-0.7.0.tgz
     SHA-256 e7ed1ae231cd46ea192c2db0ec380eec2bb94b6e626f23475e4f2e1bbce60c46
-  Files, as they are in the package (dist/, and LICENSE at its root):
-    ui.css
+  ui.css is made from the package's: it holds only the rules those pages can use (internal/web/trimcss).
+    dist/ui.css in the package
       SHA-256 3edc675dc96cb0774267e717a5cbafed6c77d08c2133112863f8f0871ec5abd4
+    ui.css
+      SHA-256 76250c0d2c4cb8d77a83eb0c08910361f29ff5ea96dedbbe427d6734b927e025
+  The other files, as they are in the package (dist/, and LICENSE at its root):
     icons.json
       SHA-256 4e2d84fb9c5dc0deef8ce25a95beb389e59fc885a1e355bd82be3e2e6bfab9b1
     fonts/Geist-Variable.woff2

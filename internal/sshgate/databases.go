@@ -571,23 +571,23 @@ func (g *Gate) dialDatabase(ctx context.Context, d store.Database, who Actor, co
 // dbAccount is the account of d who uses as asked: the one named, or, when none is named or the name is
 // not one of d's accounts, the only one who may use. It says which accounts there are when it cannot
 // tell.
-func (g *Gate) dbAccount(who Actor, d store.Database, asked string) (string, store.Principal, error) {
+func (g *Gate) dbAccount(who Actor, d store.Database, asked string) (string, error) {
 	p, ok := g.livePrincipal(who)
 	if !ok {
-		return "", store.Principal{}, fmt.Errorf("%w: the credential is no longer valid", ErrForbidden)
+		return "", fmt.Errorf("%w: the credential is no longer valid", ErrForbidden)
 	}
 	usable := p.DatabaseAccounts(d)
 	switch {
 	case d.HasAccount(asked) && slices.Contains(usable, asked):
-		return asked, p, nil
+		return asked, nil
 	case d.HasAccount(asked):
-		return "", p, fmt.Errorf("%w: no access rule lets %s use database %s as %s", ErrDenied, who.Name, d.Name, asked)
+		return "", fmt.Errorf("%w: no access rule lets %s use database %s as %s", ErrDenied, who.Name, d.Name, asked)
 	case len(usable) == 1:
-		return usable[0], p, nil
+		return usable[0], nil
 	case len(usable) == 0:
-		return "", p, fmt.Errorf("%w: no access rule lets %s use database %s", ErrDenied, who.Name, d.Name)
+		return "", fmt.Errorf("%w: no access rule lets %s use database %s", ErrDenied, who.Name, d.Name)
 	}
-	return "", p, fmt.Errorf("%w: name the account to use database %s as: %s", ErrBadInput, d.Name, strings.Join(usable, ", "))
+	return "", fmt.Errorf("%w: name the account to use database %s as: %s", ErrBadInput, d.Name, strings.Join(usable, ", "))
 }
 
 // dbLogin opens the login kept for d's account.

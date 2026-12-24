@@ -122,21 +122,6 @@ func acceptedPushoverAt(g *store.Group) *time.Time {
 	return nil
 }
 
-// recordPushoverDeviceAcknowledgement binds the receipt response to its accepted submission.
-func (b *Bridge) recordPushoverDeviceAcknowledgement(g *store.Group, at time.Time) {
-	route := b.deliveryRoutes["pushover"]
-	if g.Pushed.IsZero() || route == "" || g.ReceiptRouteID != route {
-		return
-	}
-	for i := len(g.Notifications) - 1; i >= 0; i-- {
-		n := &g.Notifications[i]
-		if n.Channel == "pushover" && n.Event == "" && n.Result == "ok" && n.RouteID == route && n.At.Equal(g.Pushed) {
-			n.DeviceAcknowledgedAt = at
-			return
-		}
-	}
-}
-
 // notificationEvents are the tries at telling the recipients about g.
 func notificationEvents(g *store.Group) []Event {
 	var events []Event

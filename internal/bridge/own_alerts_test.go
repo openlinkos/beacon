@@ -20,6 +20,7 @@ import (
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/watch"
 )
 
 // ownHook is a firing group of one alert with these labels and annotations, as the rule engine sends it.
@@ -210,7 +211,7 @@ func TestKeptTitles(t *testing.T) {
 // Every rule that Beacon ships is one it has words for, and says nothing that changes while it fires.
 func TestShippedRulesAreKnown(t *testing.T) {
 	files, _ := filepath.Glob("../../deploy/rules/*.yml")
-	if len(files) < 4 {
+	if len(files) < 2 {
 		t.Fatalf("the rule files: %v", files)
 	}
 	label := regexp.MustCompile(`\{\{ *\$labels\.([a-z]+) *\}\}`)
@@ -264,9 +265,44 @@ func TestShippedRulesAreKnown(t *testing.T) {
 			}
 		}
 	}
-	for _, want := range []string{"ResourceExpiring", "ProbeLocationDown", "Watchdog", "VMAlertRuleErrors", "VictoriaMetricsDiskLow", "GatewayErrors", "ProbeQueueBacklog"} {
+	for _, want := range []string{"Watchdog", "VMAlertRuleErrors", "VictoriaMetricsDiskLow", "GatewayErrors", "ProbeQueueBacklog"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("no rule %s", want)
+		}
+	}
+}
+
+// What Beacon judges itself besides the monitors has its title, its service and its runbook too.
+func TestWatchedAlertsAreKnown(t *testing.T) {
+	e := newEnv(t)
+	withResources(t, e, "example.com domain 2026-10-20", "example.org domain 2026-10-04")
+	now := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
+	fired := map[string]router.Postable{}
+	w := watch.New(watch.Deps{Catalog: e.b.d.Catalog, Now: func() time.Time { return now }, Post: func(_ string, alerts []router.Postable) error {
+		for _, a := range alerts {
+			fired[a.Labels["alertname"]+" "+a.Labels["severity"]] = a
+		}
+		return nil
+	}})
+	for range 60 { // ten minutes in which no location reports
+		w.Tick()
+		now = now.Add(10 * time.Second)
+	}
+	for _, name := range []string{"ProbeLocationDown warning", "ResourceExpiring warning", "ResourceExpiring critical"} {
+		a, ok := fired[name]
+		if !ok {
+			t.Errorf("%s does not fire: %v", name, fired)
+			continue
+		}
+		titles, _ := e.b.own(i18n.EN, &store.Group{Status: "firing", Labels: a.Labels, Annotations: a.Annotations})
+		if len(titles) != 1 || placeholderRe.MatchString(titles[0]) {
+			t.Errorf("%s: %q is not one of its summaries: %q", name, a.Annotations["summary"], titles)
+		}
+		if want, got := say(i18n.EN, ownAlerts[a.Labels["alertname"]].service, a.Labels), a.Labels["service"]; want != got {
+			t.Errorf("%s: its service is %q, not %q", name, got, want)
+		}
+		if _, err := os.Stat("../../deploy/runbooks/" + filepath.Base(a.Annotations["runbook"])); err != nil {
+			t.Errorf("%s: its runbook: %v", name, err)
 		}
 	}
 }

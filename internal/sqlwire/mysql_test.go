@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/mysqlwire"
 )
 
 // Signing in to MySQL with each plugin, with and without TLS, and refused as it should be: the password
@@ -15,8 +17,8 @@ import (
 func TestMySQLSignIn(t *testing.T) {
 	srvTLS, ca := testPKI(t)
 	login := Login{User: "app", Password: testPassword}
-	ownCaps := MyClientLongPassword | MyClientProtocol41 | MyClientSecureConnection | MyClientTransactions | MyClientPluginAuth |
-		MyClientMultiResults | MyClientMultiStatements | MyClientConnectWithDB
+	ownCaps := mysqlwire.ClientLongPassword | mysqlwire.ClientProtocol41 | mysqlwire.ClientSecureConnection | mysqlwire.ClientTransactions | mysqlwire.ClientPluginAuth |
+		mysqlwire.ClientMultiResults | mysqlwire.ClientMultiStatements | mysqlwire.ClientConnectWithDB
 	for _, tc := range []struct {
 		name   string
 		fake   myFake
@@ -26,20 +28,20 @@ func TestMySQLSignIn(t *testing.T) {
 		text   string
 		plugin string // the plugin Beacon names in its answer to the greeting
 	}{
-		{name: "native", fake: myFake{plugin: myNativePassword, password: testPassword}, plugin: myNativePassword},
-		{name: "caching, fast", fake: myFake{plugin: myCachingSHA2, password: testPassword}, plugin: myCachingSHA2},
-		{name: "caching, full over TLS", fake: myFake{plugin: myCachingSHA2, fullAuth: true, password: testPassword, tls: srvTLS}, tls: TLSVerify, ca: ca, plugin: myCachingSHA2},
-		{name: "caching, full by RSA", fake: myFake{plugin: myCachingSHA2, fullAuth: true, password: testPassword}, plugin: myCachingSHA2},
-		{name: "a switch to native", fake: myFake{plugin: myCachingSHA2, switchTo: myNativePassword, password: testPassword}, plugin: myCachingSHA2},
-		{name: "a switch to caching", fake: myFake{plugin: "auth_socket", switchTo: myCachingSHA2, password: testPassword}, plugin: myNativePassword},
-		{name: "clear over TLS", fake: myFake{plugin: myNativePassword, switchTo: myClearPassword, password: testPassword, tls: srvTLS}, tls: TLSRequire, plugin: myNativePassword},
-		{name: "clear in the clear", fake: myFake{plugin: myNativePassword, switchTo: myClearPassword, password: testPassword}, want: ErrSignIn, text: "only over TLS"},
-		{name: "an unknown plugin", fake: myFake{plugin: myNativePassword, switchTo: "auth_gssapi_client", password: testPassword}, want: ErrSignIn, text: "auth_gssapi_client"},
-		{name: "a wrong password", fake: myFake{plugin: myNativePassword, password: "other"}, want: ErrSignIn, text: "1045 (28000) Access denied for user 'app'"},
-		{name: "a wrong password, caching", fake: myFake{plugin: myCachingSHA2, password: "other"}, want: ErrSignIn, text: "1045"},
+		{name: "native", fake: myFake{plugin: mysqlwire.NativePassword, password: testPassword}, plugin: mysqlwire.NativePassword},
+		{name: "caching, fast", fake: myFake{plugin: mysqlwire.CachingSHA2, password: testPassword}, plugin: mysqlwire.CachingSHA2},
+		{name: "caching, full over TLS", fake: myFake{plugin: mysqlwire.CachingSHA2, fullAuth: true, password: testPassword, tls: srvTLS}, tls: TLSVerify, ca: ca, plugin: mysqlwire.CachingSHA2},
+		{name: "caching, full by RSA", fake: myFake{plugin: mysqlwire.CachingSHA2, fullAuth: true, password: testPassword}, plugin: mysqlwire.CachingSHA2},
+		{name: "a switch to native", fake: myFake{plugin: mysqlwire.CachingSHA2, switchTo: mysqlwire.NativePassword, password: testPassword}, plugin: mysqlwire.CachingSHA2},
+		{name: "a switch to caching", fake: myFake{plugin: "auth_socket", switchTo: mysqlwire.CachingSHA2, password: testPassword}, plugin: mysqlwire.NativePassword},
+		{name: "clear over TLS", fake: myFake{plugin: mysqlwire.NativePassword, switchTo: mysqlwire.ClearPassword, password: testPassword, tls: srvTLS}, tls: TLSRequire, plugin: mysqlwire.NativePassword},
+		{name: "clear in the clear", fake: myFake{plugin: mysqlwire.NativePassword, switchTo: mysqlwire.ClearPassword, password: testPassword}, want: ErrSignIn, text: "only over TLS"},
+		{name: "an unknown plugin", fake: myFake{plugin: mysqlwire.NativePassword, switchTo: "auth_gssapi_client", password: testPassword}, want: ErrSignIn, text: "auth_gssapi_client"},
+		{name: "a wrong password", fake: myFake{plugin: mysqlwire.NativePassword, password: "other"}, want: ErrSignIn, text: "1045 (28000) Access denied for user 'app'"},
+		{name: "a wrong password, caching", fake: myFake{plugin: mysqlwire.CachingSHA2, password: "other"}, want: ErrSignIn, text: "1045"},
 		{name: "the address refused", fake: myFake{refuse: 1130}, want: ErrUnreachable, text: "1130 Host '192.0.2.1' is not allowed"},
-		{name: "TLS not offered", fake: myFake{plugin: myNativePassword, password: testPassword}, tls: TLSRequire, want: ErrTLS, text: "does not offer TLS"},
-		{name: "TLS untrusted", fake: myFake{plugin: myNativePassword, password: testPassword, tls: srvTLS}, tls: TLSVerify, want: ErrTLS},
+		{name: "TLS not offered", fake: myFake{plugin: mysqlwire.NativePassword, password: testPassword}, tls: TLSRequire, want: ErrTLS, text: "does not offer TLS"},
+		{name: "TLS untrusted", fake: myFake{plugin: mysqlwire.NativePassword, password: testPassword, tls: srvTLS}, tls: TLSVerify, want: ErrTLS},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logins := make(chan myLogin, 1)
@@ -63,7 +65,7 @@ func TestMySQLSignIn(t *testing.T) {
 			got := <-logins
 			want := ownCaps
 			if tc.tls != "" {
-				want |= MyClientSSL
+				want |= mysqlwire.ClientSSL
 			}
 			if got.caps != want || c.Caps() != want || got.charset != myUTF8MB4 || got.user != "app" || got.database != "shop" ||
 				got.plugin != tc.plugin || got.overTLS != (tc.tls != "") || got.maxPacket != maxMessage {
@@ -127,7 +129,7 @@ func myAnswers(t *testing.T, infile chan<- []byte) func(q []byte, b *myBackend) 
 			b.write(myColumnDef("big", 0xfb))
 			b.write(myColumnDef("small", 0x03))
 			b.write(myEOFPacket(2))
-			b.write(myTextRow(ptr(strings.Repeat("x", myMaxPayload+10)), nil))
+			b.write(myTextRow(ptr(strings.Repeat("x", mysqlwire.MaxPayload+10)), nil))
 			b.write(myTextRow(ptr("y"), ptr("1")))
 			b.write(myEOFPacket(2))
 		case "SELECT sleep(60)":
@@ -142,7 +144,7 @@ func myAnswers(t *testing.T, infile chan<- []byte) func(q []byte, b *myBackend) 
 // ERR, several results, LOCAL INFILE answered with nothing, a row in several packets, a timeout.
 func TestMySQLQuery(t *testing.T) {
 	infile := make(chan []byte, 1)
-	s := server(MySQL, serve(t, (&myFake{plugin: myCachingSHA2, password: testPassword, answer: myAnswers(t, infile)}).serve))
+	s := server(MySQL, serve(t, (&myFake{plugin: mysqlwire.CachingSHA2, password: testPassword, answer: myAnswers(t, infile)}).serve))
 	c, err := Connect(t.Context(), s, Login{User: "app", Password: testPassword}, "", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -193,7 +195,7 @@ func TestMySQLQuery(t *testing.T) {
 		t.Errorf("a row of 16 MiB, not kept: %+v", r)
 	}
 	r = query("SELECT big", Limits{Bytes: 32 << 20})
-	if r.RowCount != 2 || len(r.Rows) != 2 || len(*r.Rows[0][0]) != myMaxPayload+10 || r.Rows[0][1] != nil || *r.Rows[1][1] != "1" {
+	if r.RowCount != 2 || len(r.Rows) != 2 || len(*r.Rows[0][0]) != mysqlwire.MaxPayload+10 || r.Rows[0][1] != nil || *r.Rows[1][1] != "1" {
 		t.Errorf("a row of 16 MiB, kept: %d rows", len(r.Rows))
 	}
 	if r = query("SELECT 1", Limits{}); *r.Rows[0][0] != "1" {
@@ -214,8 +216,8 @@ func TestMySQLQuery(t *testing.T) {
 func TestMySQLBound(t *testing.T) {
 	c := newConn(MySQL, nil)
 	big := []byte{0xff, 0xff, 0xff, 0}
-	c.rd.Reset(bytes.NewReader(append(append(big, make([]byte, myMaxPayload)...), 0xff, 0xff, 0xff, 1)))
-	if _, err := c.myRead(myMaxPayload + 10); !errors.Is(err, ErrProtocol) {
+	c.rd.Reset(bytes.NewReader(append(append(big, make([]byte, mysqlwire.MaxPayload)...), 0xff, 0xff, 0xff, 1)))
+	if _, err := c.myRead(mysqlwire.MaxPayload + 10); !errors.Is(err, ErrProtocol) {
 		t.Errorf("a packet over the bound: %v", err)
 	}
 	c = newConn(MySQL, nil)

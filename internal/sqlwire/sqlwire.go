@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/mongowire"
+	"github.com/openlinkos/beacon/internal/mysqlwire"
 	"github.com/openlinkos/beacon/internal/tds"
 )
 
@@ -140,8 +141,8 @@ func (c *Conn) ServerVersion() string {
 	return c.version
 }
 
-// Caps is, for MySQL, the capability flags Beacon and the server agreed on when Beacon signed in (what
-// Beacon asked for, and the server offered); 0 for PostgreSQL.
+// Caps is, for MySQL, the capability flags (mysqlwire's) Beacon and the server agreed on when Beacon
+// signed in (what Beacon asked for, and the server offered); 0 for PostgreSQL.
 func (c *Conn) Caps() uint32 { return c.caps }
 
 // Close says goodbye (Terminate, COM_QUIT, QUIT; SQL Server and MongoDB have none) and closes the
@@ -312,7 +313,7 @@ func connect(ctx context.Context, s Server, l Login, database string, params map
 		if err != nil {
 			return err
 		}
-		caps := MyClientLongPassword | MyClientTransactions | MyClientMultiResults | MyClientMultiStatements
+		caps := mysqlwire.ClientLongPassword | mysqlwire.ClientTransactions | mysqlwire.ClientMultiResults | mysqlwire.ClientMultiStatements
 		return c.mySignIn(ctx, cfg, g, l, database, caps, myUTF8MB4, maxMessage)
 	})
 	if err != nil {

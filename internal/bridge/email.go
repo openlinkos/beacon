@@ -143,7 +143,7 @@ func (b *Bridge) setEmail(ctx context.Context, who Actor, username, email string
 	self := false
 	if p, ok := b.caller(who); ok && p.Person() && p.User == username {
 		self = true
-	} else if _, err := b.actOnPerson(who, username, "changing someone's email address"); err != nil {
+	} else if err := b.actOnPerson(who, username, "changing someone's email address"); err != nil {
 		return UserView{}, err
 	}
 	before, after, err := b.d.Store.SetEmailAtVersion(username, email, ifVersion, func(before, after store.Account) []store.AuditEntry {
@@ -184,7 +184,7 @@ func (b *Bridge) setEmail(ctx context.Context, who Actor, username, email string
 // themself, or an admin who may act on them. It answers when the link expires.
 func (b *Bridge) SendVerification(_ context.Context, who Actor, username string) (time.Time, error) {
 	if p, ok := b.caller(who); !ok || !p.Person() || p.User != username {
-		if _, err := b.actOnPerson(who, username, "sending the link that confirms someone's address"); err != nil {
+		if err := b.actOnPerson(who, username, "sending the link that confirms someone's address"); err != nil {
 			return time.Time{}, err
 		}
 	}

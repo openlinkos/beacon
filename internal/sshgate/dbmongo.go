@@ -155,7 +155,7 @@ func (g *Gate) mongoSignIn(ctx context.Context, client *chanConn, in *bufio.Read
 		_ = sqlwire.MongoAnswer(client, req, sqlwire.MongoFailure(code, name, "beacon: "+err.Error()))
 	}
 	defer func() { _ = pending.Close() }() // after SignIn, the Conn it returned is closed instead
-	account, _, err := g.dbAccount(who, d, user)
+	account, err := g.dbAccount(who, d, user)
 	if err != nil {
 		refuse(err)
 		return

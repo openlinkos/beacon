@@ -15,8 +15,8 @@ import (
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
-// What the probes say, minute by minute, about each service: the reference rules' agreement (package
-// deploy/rules/probes.yml), evaluated by VictoriaMetrics on the same data. A location fails a service
+// What the probes say, minute by minute, about each service: their agreement, evaluated by
+// VictoriaMetrics on the results they pushed. A location fails a service
 // once every probe of it there failed for 3 minutes; the service is down when at least two locations
 // fail it and they are at least half of those reporting, degraded when at least two fail but fewer than
 // half; a minute without any location reporting has no data. So a page never says a service was down

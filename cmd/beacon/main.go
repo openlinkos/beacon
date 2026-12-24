@@ -587,7 +587,7 @@ func serve(args []string, stderr io.Writer) int {
 	updateFeishuHTTP(cfg)
 	announceSetup(br, st, log)
 
-	ipResolver := clientip.New(cfg.Proxies, false)
+	ipResolver := clientip.New(cfg.Proxies)
 	auth := &api.Auth{Store: st, IP: ipResolver, Log: log, Policy: func() api.SignInPolicy {
 		c, _ := mgr.Current()
 		return api.PolicyOf(c)
@@ -678,7 +678,6 @@ func serve(args []string, stderr io.Writer) int {
 		Log:      log,
 		Store:    st,
 		Config:   cdb,
-		Hooks:    cfg.Agents,
 		Version:  version.Version,
 		Status:   pagesOut,
 		Branding: cfg.Branding,
@@ -786,7 +785,7 @@ func serve(args []string, stderr io.Writer) int {
 			}
 		}
 		oa.SetSettings(next.PublicURL, !next.OAuth.Documents())
-		webSrv.UpdateSettings(nextLang, next.Location, next.Agents, next.Branding)
+		webSrv.UpdateSettings(nextLang, next.Location, next.Branding)
 		if nvmStatus != nil {
 			pagesOut.UpdateSettings(next.PublicURL, next.Location, nvmStatus)
 		} else {
@@ -1018,7 +1017,7 @@ func serve(args []string, stderr io.Writer) int {
 		VM:             vmURL,
 		VMTransport:    vmTransport,
 		Alerts: func(sender string, in []router.Postable) error {
-			if sender == "" { // the rule engine may judge what the watch does
+			if sender == "" { // an older copy of Beacon's rules judges what the watch does
 				watcher.Adopt(in)
 			}
 			return rt.Ingest(sender, in)

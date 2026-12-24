@@ -121,16 +121,16 @@ type keyCheck struct {
 // verifyKey checks an assertion: it ends the ceremony its challenge names (store.ErrWebAuthnChallenge
 // when there is none, or it is of another kind, account or sign-in), finds the credential, checks the
 // answer with its stored key and the user handle, and notes its use and its counter. It returns the
-// account and the credential as far as they are known, and why a refusal (errBadKey) was made, for the
-// sign-in log. Nothing it returns carries the challenge.
-func (a *Auth) verifyKey(rp webauthn.RelyingParty, raw []byte, want keyCheck) (store.Account, store.WebAuthnCredential, string, error) {
+// account as far as it is known, and why a refusal (errBadKey) was made, for the sign-in log. Nothing it
+// returns carries the challenge.
+func (a *Auth) verifyKey(rp webauthn.RelyingParty, raw []byte, want keyCheck) (store.Account, string, error) {
 	var acc store.Account
 	var cred store.WebAuthnCredential
-	bad := func(why string) (store.Account, store.WebAuthnCredential, string, error) {
+	bad := func(why string) (store.Account, string, error) {
 		if cred.Name != "" {
 			why = cred.Name + ": " + why
 		}
-		return acc, cred, why, errBadKey
+		return acc, why, errBadKey
 	}
 	as, err := webauthn.ParseAssertion(raw)
 	if err != nil {
@@ -148,7 +148,7 @@ func (a *Auth) verifyKey(rp webauthn.RelyingParty, raw []byte, want keyCheck) (s
 		err = store.ErrWebAuthnChallenge // a challenge of another ceremony
 	}
 	if err != nil {
-		return acc, cred, err.Error(), err
+		return acc, err.Error(), err
 	}
 	id := webauthn.Encode(as.RawID)
 	ok := false
@@ -172,11 +172,11 @@ func (a *Auth) verifyKey(rp webauthn.RelyingParty, raw []byte, want keyCheck) (s
 		if errors.Is(err, store.ErrSignCount) {
 			a.log().Warn("a passkey or security key was refused: its sign counter went backwards, so it may have been copied",
 				"user", acc.Username, "key", cred.Name, "stored", cred.SignCount, "given", got.SignCount)
-			return acc, cred, cred.Name + ": " + err.Error(), fmt.Errorf("%w: %w", errBadKey, store.ErrSignCount)
+			return acc, cred.Name + ": " + err.Error(), fmt.Errorf("%w: %w", errBadKey, store.ErrSignCount)
 		}
-		return acc, cred, "", err
+		return acc, "", err
 	}
-	return acc, cred, "", nil
+	return acc, "", nil
 }
 
 // KeyStep is the second step of a sign-in with a passkey or a security key: the browser's answer to
@@ -207,7 +207,7 @@ func (a *Auth) KeyStep(r *http.Request, challenge string, credential []byte) (St
 	if err != nil {
 		return Step{}, err
 	}
-	_, _, why, err := a.verifyKey(rp, credential, keyCheck{kind: store.CeremonySecondStep, user: c.User, bound: c.Hash})
+	_, why, err := a.verifyKey(rp, credential, keyCheck{kind: store.CeremonySecondStep, user: c.User, bound: c.Hash})
 	switch {
 	case errors.Is(err, errBadKey), errors.Is(err, store.ErrWebAuthnChallenge):
 		a.countFailure(r, c.User)
@@ -238,7 +238,7 @@ func (a *Auth) PasskeyStep(r *http.Request, credential []byte, kind string) (Ste
 		return Step{}, err
 	}
 	method := store.MethodPasskey
-	acc, _, why, err := a.verifyKey(rp, credential, keyCheck{kind: store.CeremonyPasskey, requireUV: true})
+	acc, why, err := a.verifyKey(rp, credential, keyCheck{kind: store.CeremonyPasskey, requireUV: true})
 	switch {
 	case errors.Is(err, errBadKey), errors.Is(err, store.ErrWebAuthnChallenge):
 		a.Fail(r)

@@ -2,6 +2,7 @@ package kv
 
 import (
 	"bytes"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os"
@@ -387,7 +388,7 @@ func TestSQLiteReadOnlyMissing(t *testing.T) {
 
 func TestSQLiteOptions(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "beacon.db")
-	db, err := OpenSQLite(SQLiteOptions{Path: path, JournalMode: "wal", Synchronous: "full"})
+	db, err := OpenSQLite(SQLiteOptions{Path: path})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,11 +396,9 @@ func TestSQLiteOptions(t *testing.T) {
 	if m := db.JournalMode(); m != "wal" {
 		t.Errorf("journal mode: %s", m)
 	}
-	if _, err := OpenSQLite(SQLiteOptions{Path: path, JournalMode: "nope"}); err == nil {
-		t.Error("a bad journal mode should fail")
-	}
-	if _, err := OpenSQLite(SQLiteOptions{Path: path, Synchronous: "nope"}); err == nil {
-		t.Error("a bad synchronous should fail")
+	var full int
+	if err := db.WriteHandle().QueryRow("PRAGMA synchronous").Scan(&full); err != nil || full != 2 {
+		t.Errorf("synchronous: %d, want 2 (FULL): %v", full, err)
 	}
 	if _, err := OpenSQLite(SQLiteOptions{}); err == nil {
 		t.Error("no path should fail")
@@ -490,17 +489,19 @@ func TestSQLiteMkdir(t *testing.T) {
 
 func TestSQLiteBusyTimeout(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "beacon.db")
-	db, err := OpenSQLite(SQLiteOptions{Path: path, BusyTimeout: 3 * time.Second})
+	db, err := OpenSQLite(SQLiteOptions{Path: path})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	var ms int
-	if err := db.Handle().QueryRow("PRAGMA busy_timeout").Scan(&ms); err != nil {
-		t.Fatal(err)
-	}
-	if ms != 3000 {
-		t.Errorf("busy_timeout: %d, want 3000", ms)
+	for name, h := range map[string]*sql.DB{"reading": db.Handle(), "writing": db.WriteHandle()} {
+		var ms int
+		if err := h.QueryRow("PRAGMA busy_timeout").Scan(&ms); err != nil {
+			t.Fatal(err)
+		}
+		if ms != 15000 {
+			t.Errorf("busy_timeout while %s: %d, want 15000", name, ms)
+		}
 	}
 }
 

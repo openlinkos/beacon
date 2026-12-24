@@ -1026,7 +1026,7 @@ func (l *shellLog) find(line string) (i int, text, prompt string, what sight) {
 	}
 	if l.state == 'B' && l.atStart { // the marked shell's own prompt, whose end is known
 		l.atStart = false
-		text, _ = l.from(l.start)
+		text = l.from(l.start)
 		i = l.whose(text)
 		if e := l.entered[i]; text == "" || e.stop {
 			return i, "", "", nothing
@@ -1176,10 +1176,10 @@ func (l *shellLog) headless(line string) (i int, text, prompt string, ok bool) {
 
 // unread takes back the lines that came without a prompt, when they turn out to be a password, or keys for a
 // program that has only started then: the terminal had shown them before anything read them. They become
-// commands only should a shell show them again, at its prompt. It reports whether there were any.
-func (l *shellLog) unread() bool {
+// commands only should a shell show them again, at its prompt.
+func (l *shellLog) unread() {
 	if len(l.loose) == 0 {
-		return false
+		return
 	}
 	var back []*entry
 	for _, r := range l.loose {
@@ -1197,7 +1197,6 @@ func (l *shellLog) unread() bool {
 		}
 	}
 	l.loose, l.entered = nil, append(back, l.entered...)
-	return true
 }
 
 // hush is unread at a prompt for a password: one of the lines may be it, so the outputs hold them no more.
@@ -1336,13 +1335,13 @@ func begins(a, b string) bool {
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
 
-// from is the text from the place at to the end of the cursor's line.
-func (l *shellLog) from(at termscreen.Mark) (string, bool) {
+// from is the text from the place at to the end of the cursor's line, none when the place is gone.
+func (l *shellLog) from(at termscreen.Mark) string {
 	n, before, ok := l.scr.Find(at)
 	if !ok {
-		return "", false
+		return ""
 	}
-	return l.textFrom(n, len(before)), true
+	return l.textFrom(n, len(before))
 }
 
 // textFrom is the text from the n-th line above the cursor's, past its first skip bytes, to the end of the
@@ -1963,7 +1962,7 @@ func (l *shellLog) runs(text string) {
 	}
 	if l.enteredBy == nil && l.ownText == "" && len(l.entered) > 0 { // entered, and not echoed on a line of its own
 		if l.atStart {
-			l.ownText, _ = l.from(l.start)
+			l.ownText = l.from(l.start)
 		}
 		i := l.whose(cmp.Or(text, l.ownText))
 		l.enteredBy, l.entered = l.entered[i].by, l.entered[i+1:]

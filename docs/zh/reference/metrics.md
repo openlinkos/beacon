@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-3fe4f760
+sourceHash: sha256-5b22161f
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -103,7 +103,7 @@ import "../../.vitepress/reference/ref.css"
 
 ## 告警 {#alert-rules}
 
-监控项、拨测节点和到期资源由 Beacon 自己判断。其他告警需要安装 [vmalert](deployment.md#vmalert)，由它执行 `deploy/rules/` 里的规则。这些规则里也有 `ProbeLocationDown` 和 `ResourceExpiring`，两边同时触发时只会收到一条告警。
+监控项、拨测节点和到期资源由 Beacon 自己判断。其他告警需要安装 [vmalert](deployment.md#vmalert)，由它执行 `deploy/rules/` 里的规则。
 
 | 告警 | 级别 | 来源 | 条件 |
 | --- | --- | --- | --- |

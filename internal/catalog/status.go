@@ -228,7 +228,7 @@ var StatusLanguages = []string{"en", "zh"}
 var StatusBrands = []string{"beacon", "linkos", "linkos-status", "linkos-mirrors", "openlinkos"}
 
 // DefaultStatusAlerts are the alerts that are incidents on a page that names none: the availability
-// alerts of the reference rules, which the probes' agreement raises.
+// alerts of the monitors.
 var DefaultStatusAlerts = []string{"ServiceDown", "ServiceDegraded", "MainlandPathDegraded"}
 
 // Langs are the page's languages, the default first.

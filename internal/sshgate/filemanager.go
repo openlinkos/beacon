@@ -67,7 +67,8 @@ type sftpClient struct {
 	broken bool
 }
 
-func (c *sftpClient) send(typ byte, parts ...any) (uint32, error) {
+// send writes a request of type typ, with the next number.
+func (c *sftpClient) send(typ byte, parts ...any) error {
 	c.id++
 	b := []byte{0, 0, 0, 0, typ}
 	if typ != fxpInit {
@@ -92,10 +93,10 @@ func (c *sftpClient) send(typ byte, parts ...any) (uint32, error) {
 	if err != nil {
 		c.broken = true
 	}
-	return c.id, err
+	return err
 }
 
-// reply reads the answer to request id: its type and body.
+// reply reads the next answer: its type and body.
 func (c *sftpClient) reply() (byte, []byte, error) {
 	p, err := readPacket(c.r)
 	if err != nil {
@@ -124,7 +125,7 @@ func statusError(body []byte, what string) error {
 }
 
 func (c *sftpClient) handle(typ byte, what string, parts ...any) (string, error) {
-	if _, err := c.send(typ, parts...); err != nil {
+	if err := c.send(typ, parts...); err != nil {
 		return "", err
 	}
 	t, body, err := c.reply()
@@ -139,7 +140,7 @@ func (c *sftpClient) handle(typ byte, what string, parts ...any) (string, error)
 }
 
 func (c *sftpClient) status(typ byte, what string, parts ...any) error {
-	if _, err := c.send(typ, parts...); err != nil {
+	if err := c.send(typ, parts...); err != nil {
 		return err
 	}
 	t, body, err := c.reply()
@@ -259,7 +260,7 @@ func (g *Gate) DownloadFile(ctx context.Context, who Actor, machine, account, vi
 			if fs.ended.Load() {
 				return g.endedError(who, fs.m)
 			}
-			if _, err := fs.c.send(fxpRead, h, uint64(n), uint32(32<<10)); err != nil {
+			if err := fs.c.send(fxpRead, h, uint64(n), uint32(32<<10)); err != nil {
 				return err
 			}
 			t, body, err := fs.c.reply()

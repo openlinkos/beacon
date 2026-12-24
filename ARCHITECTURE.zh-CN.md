@@ -64,7 +64,7 @@ beacon-probe 拨测程序 ──推送（文本格式，gzip）──▶ 网关 
 
 ## 告警的处理过程
 
-下面的时间是参考规则和默认设置：
+下面的时间以默认设置为准：
 
 1. **拨测节点推送**。`beacon-probe agent` 按每个监控项的间隔检测网关下发的目标，按 Prometheus 文本格式推送样本；断网时先存进磁盘队列。网关按令牌和目录打上拨测节点、地区、网络、主机和 `job="probe"` 标签，所以拨测节点、主机和心跳只能以自己的身份写入。机器已到期的拨测节点不能写入（`location.inactive`）。
 2. **Beacon 判断**。结果到达时判断一次，此外每 10 秒判断一次。
@@ -148,14 +148,14 @@ Beacon 连不到的机器，用 `ssh -R` 和为它登记的密钥主动连出，
 | `internal/bridge` | 告警通知：通知人（卡片、认领、静默、升级、飞书额度、就绪状态、healthchecks.io 的 ping），自愈规则（作业、Webhook、GitHub 工作流），Agent 的读写（检测结果、时间线、备注、变更事件、清理不可信文本） |
 | `internal/feishu`、`internal/notify`、`internal/telegram`、`internal/slack` | 飞书应用（卡片、长连接、飞书加急）；Pushover、Bark 和群自定义机器人；在 Telegram 和 Slack 里处理告警所用的接口 |
 | `internal/monitor`、`internal/monitors` | 监控项：各种类型、转换成检测目标、判断检测结果；REST 和 MCP 对监控项的操作 |
-| `internal/watch` | 监控项之外由 Beacon 自己判断的告警：拨测节点停止上报（`ProbeLocationDown`）和资源即将到期（`ResourceExpiring`）。名称和标签与 `deploy/rules` 里的规则相同，vmalert 同时触发时只算一条告警 |
+| `internal/watch` | 监控项之外由 Beacon 自己判断的告警：拨测节点停止上报（`ProbeLocationDown`）和资源即将到期（`ResourceExpiring`）。`deploy/rules` 里没有对应的规则。vmalert 仍在使用 rc.66 或更早版本的规则文件时，两边同时触发只算一条告警 |
 | `internal/channels`、`internal/mail` | 通知渠道及其测试和持久队列；Beacon 自己的邮件，通过所有者设置的邮件服务器发送 |
 | `internal/api`、`internal/mcpserver` | REST（`openapi.yaml`）和 MCP，调用同样的告警通知方法和堡垒机方法，以凭据对应的身份执行：一个人、一个人的 Agent，或一个独立的令牌 |
 | `internal/oauth` | Beacon 为自己的 `/mcp` 提供的授权服务器：元数据、客户端注册和客户端 ID 元数据文档、令牌端点和吊销端点；授权页面属于控制台 |
 | `internal/webauthn`、`internal/totp` | 通行密钥和安全密钥；基于时间的一次性密码 |
 | `internal/status` | 公开状态页：组件、当前状态和按拨测节点一致判断算出的 90 天历史、来自告警组的事件、计划维护 |
 | `internal/overview` | 最近 1、7 或 30 天的概览，每部分只给有权查看的人 |
-| `internal/web`、`internal/web/link` | `/workspace` 上的 React 控制台（由 `scripts/build-workspace.sh` 构建到 `static/workspace`，只调用 REST API）、浏览器终端、OAuth 授权页面、基于 `@openlinkos/ui` 的公开状态页（内置在 `static/ol` 下，用 `scripts/update-ui.sh` 更新；asciinema-player 在 `static/` 下），以及签名链接打开的页面 |
+| `internal/web`、`internal/web/link` | `/workspace` 上的 React 控制台（由 `scripts/build-workspace.sh` 构建到 `static/workspace`，只调用 REST API）、浏览器终端、OAuth 授权页面、基于 `@openlinkos/ui` 的公开状态页（内置在 `static/ol` 下，只保留这些页面用到的样式，用 `scripts/update-ui.sh` 更新；asciinema-player 在 `static/` 下），以及签名链接打开的页面 |
 | `internal/wsconn` | WebSocket 连接，服务端和客户端 |
 | `internal/sshgate` | 堡垒机：人和 Agent 凭自己的密钥登录、浏览器终端会话、访问结束时关闭已打开的连接、给机器的证书、转接会话和转发的端口、录像（asciicast v3）和文字记录、工具（执行、搜索、读、写、改）、NAT 后面机器的连接程序、Telnet 设备、数据库、作业、暂停、同步到告警群 |
 | `internal/termscreen` | 一个小型终端模拟器，保留终端屏幕上显示的文字，`internal/sshgate` 从中读取输入的命令 |

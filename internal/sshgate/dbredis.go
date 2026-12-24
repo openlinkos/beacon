@@ -65,7 +65,7 @@ func (g *Gate) forwardRedis(ctx context.Context, client *chanConn, who Actor, d 
 		return
 	}
 	_ = client.SetDeadline(g.now().Add(dbHandshakeWait))
-	account, _, err := g.dbAccount(who, d, first)
+	account, err := g.dbAccount(who, d, first)
 	if err != nil {
 		refuse(err)
 		return

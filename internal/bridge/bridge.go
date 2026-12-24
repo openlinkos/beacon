@@ -774,7 +774,6 @@ func (b *Bridge) ackedOnPhone(g *store.Group, r notify.Receipt) {
 	if g.Ack.At.IsZero() {
 		g.Ack.At = b.now()
 	}
-	b.recordPushoverDeviceAcknowledgement(g, g.Ack.At)
 	recordParticipation(g, Actor{Name: by, Via: "pushover"}, "ack", g.Ack.At)
 	_ = b.d.Store.Audit(store.AuditEntry{Actor: by, Via: "pushover", Action: "ack", Target: g.ID, Detail: b.recorded(g)})
 	b.showCard(g)

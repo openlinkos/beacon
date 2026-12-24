@@ -14,18 +14,18 @@ import (
 	"github.com/jackc/pgx/v5/stdlib"
 )
 
+// readPool is how many connections the read pool of a PostgreSQL database holds.
+const readPool = 4
+
 // PostgresOptions is how a PostgreSQL 14+ database is opened: a DSN (libpq's key=value form or a
-// URL), the read pool's size and a statement timeout. The write side always takes one connection of
-// its own, as SQLite's single writer does, so a deployment's writes serialise in order whatever the
-// pool size; the timeout bounds a statement that hangs (a lock elsewhere, a lost connection) before
-// it holds the writer.
+// URL) and a statement timeout. The write side always takes one connection of its own, as SQLite's
+// single writer does, so a deployment's writes serialise in order; the timeout bounds a statement that
+// hangs (a lock elsewhere, a lost connection) before it holds the writer.
 type PostgresOptions struct {
 	// DSN is the connection string, read from the file the configuration names
 	// (storage.dsn_file). Everything pgx understands goes: host, port, user, password, dbname,
 	// sslmode, and more.
 	DSN string
-	// PoolSize is how many connections the read pool holds. Default 4.
-	PoolSize int
 	// StatementTimeout bounds each statement; 15s by default. Zero turns it off.
 	StatementTimeout time.Duration
 	// ReadOnly opens for reading only (the CLI's checks): no write pool, Update fails, and the
@@ -55,9 +55,6 @@ func OpenPostgres(o PostgresOptions) (*Postgres, error) {
 	if o.DSN == "" {
 		return nil, errors.New("postgres: a DSN is needed")
 	}
-	if o.PoolSize <= 0 {
-		o.PoolSize = 4
-	}
 	cfg, err := pgx.ParseConfig(o.DSN)
 	if err != nil {
 		return nil, fmt.Errorf("postgres: the DSN is not valid")
@@ -85,7 +82,7 @@ func OpenPostgres(o PostgresOptions) (*Postgres, error) {
 	p := &Postgres{where: fmt.Sprintf("postgres %s:%d/%s", cfg.Host, cfg.Port, cfg.Database), timeout: o.StatementTimeout,
 		txTimeout: o.TxTimeout}
 	if o.ReadOnly {
-		if p.read, err = open(o.PoolSize); err != nil {
+		if p.read, err = open(readPool); err != nil {
 			return nil, err
 		}
 		return p, nil
@@ -94,7 +91,7 @@ func OpenPostgres(o PostgresOptions) (*Postgres, error) {
 	if p.write, err = open(1); err != nil {
 		return nil, err
 	}
-	if p.read, err = open(o.PoolSize); err != nil {
+	if p.read, err = open(readPool); err != nil {
 		_ = p.write.Close()
 		return nil, err
 	}
