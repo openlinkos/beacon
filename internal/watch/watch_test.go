@@ -4,15 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-
-	"go.yaml.in/yaml/v3"
 
 	"github.com/openlinkos/beacon/internal/alertmanager"
 	"github.com/openlinkos/beacon/internal/catalog"
@@ -129,7 +125,7 @@ func TestLocationGoesSilentAndComesBack(t *testing.T) {
 	a := e.out[0]
 	if want := map[string]string{"alertname": "ProbeLocationDown", "severity": "warning", "location": "tokyo-1", "region": "overseas", "network": "AS64500",
 		"service": "probe-tokyo-1", "failure_domain": "probe-tokyo-1"}; !maps.Equal(a.Labels, want) {
-		t.Fatalf("labels %v, want the rule's %v", a.Labels, want)
+		t.Fatalf("labels %v, want %v", a.Labels, want)
 	}
 	if !strings.Contains(a.Annotations["description"], "tokyo-1 (AS64500)") || !strings.HasSuffix(a.Annotations["runbook"], "/ProbeLocationDown.md") {
 		t.Fatalf("annotations %v", a.Annotations)
@@ -238,7 +234,7 @@ func TestResources(t *testing.T) {
 	a := e.out[0]
 	if want := map[string]string{"alertname": "ResourceExpiring", "severity": "warning", "resource": "example.com", "kind": "domain",
 		"service": "example.com", "failure_domain": "example.com"}; !maps.Equal(a.Labels, want) {
-		t.Fatalf("labels %v, want the rule's %v", a.Labels, want)
+		t.Fatalf("labels %v, want %v", a.Labels, want)
 	}
 	if a.Annotations["summary"] != "domain example.com expires within 30 days" {
 		t.Fatalf("summary %q", a.Annotations["summary"])
@@ -296,66 +292,6 @@ func TestAdopt(t *testing.T) {
 		if !maps.Equal(in[i].Labels, want) {
 			t.Errorf("%d: %v, want %v", i, in[i].Labels, want)
 		}
-	}
-}
-
-// What Beacon says of the two alerts is what the rules it ships say, to the letter, so that its own titles
-// (internal/bridge/own_alerts.go) know them either way.
-func TestWordsAreTheRules(t *testing.T) {
-	e := newEnv(t, twoPlaces+`resources: [{name: example.com, kind: domain, expires: "2027-12-01"}]`)
-	tokyo, _ := e.cat.Location("tokyo-1")
-	mine := map[string]router.Postable{
-		AlertLocation + " warning":  e.w.locationDown(tokyo),
-		AlertResource + " warning":  e.w.resourceExpiring(e.cat.Resources[0], "warning"),
-		AlertResource + " critical": e.w.resourceExpiring(e.cat.Resources[0], "critical"),
-	}
-	label := regexp.MustCompile(`\{\{ *\$labels\.([a-z]+) *\}\}`)
-	for _, file := range []string{"probes.yml", "expiry.yml"} {
-		text, err := os.ReadFile("../../deploy/rules/" + file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var rules struct {
-			Groups []struct {
-				Rules []struct {
-					Alert       string            `yaml:"alert"`
-					Labels      map[string]string `yaml:"labels"`
-					Annotations map[string]string `yaml:"annotations"`
-				} `yaml:"rules"`
-			} `yaml:"groups"`
-		}
-		if err := yaml.Unmarshal(text, &rules); err != nil {
-			t.Fatal(err)
-		}
-		for _, g := range rules.Groups {
-			for _, r := range g.Rules {
-				key := r.Alert + " " + r.Labels["severity"]
-				a, ok := mine[key]
-				if !ok {
-					t.Errorf("%s: a rule of these files that Beacon does not judge itself", key)
-					continue
-				}
-				delete(mine, key)
-				fill := func(in map[string]string) map[string]string {
-					out := map[string]string{}
-					for k, v := range in {
-						out[k] = label.ReplaceAllStringFunc(v, func(m string) string { return a.Labels[label.FindStringSubmatch(m)[1]] })
-					}
-					return out
-				}
-				if want := fill(r.Annotations); !maps.Equal(a.Annotations, want) {
-					t.Errorf("%s says %v, its rule %v", key, a.Annotations, want)
-				}
-				for k, v := range fill(r.Labels) {
-					if a.Labels[k] != v {
-						t.Errorf("%s: label %s is %q, its rule's %q", key, k, a.Labels[k], v)
-					}
-				}
-			}
-		}
-	}
-	if len(mine) > 0 {
-		t.Errorf("no rule for %v", slices.Collect(maps.Keys(mine)))
 	}
 }
 

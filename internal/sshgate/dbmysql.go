@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/openlinkos/beacon/internal/sqlwire"
+	"github.com/openlinkos/beacon/internal/mysqlwire"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -473,7 +473,7 @@ func (m *mysql) changeUser(b []byte) {
 func skipAuth(b []byte, caps uint32) ([]byte, bool) {
 	switch {
 	case caps&myPluginAuthLenenc != 0:
-		n, rest, ok := sqlwire.MyLenenc(b)
+		n, rest, ok := mysqlwire.Lenenc(b)
 		if !ok || uint64(len(rest)) < n {
 			return nil, false
 		}
@@ -493,11 +493,11 @@ func skipAuth(b []byte, caps uint32) ([]byte, bool) {
 // NULL, a flag that their types follow, each one's type and name, and their values. The values are
 // never kept.
 func skipQueryAttributes(b []byte) ([]byte, bool) {
-	count, b, ok := sqlwire.MyLenenc(b)
+	count, b, ok := mysqlwire.Lenenc(b)
 	if !ok {
 		return nil, false
 	}
-	if _, b, ok = sqlwire.MyLenenc(b); !ok {
+	if _, b, ok = mysqlwire.Lenenc(b); !ok {
 		return nil, false
 	}
 	if count == 0 {
@@ -518,7 +518,7 @@ func skipQueryAttributes(b []byte) ([]byte, bool) {
 			return nil, false
 		}
 		types[i] = b[0]
-		name, rest, ok := sqlwire.MyLenenc(b[2:])
+		name, rest, ok := mysqlwire.Lenenc(b[2:])
 		if !ok || uint64(len(rest)) < name {
 			return nil, false
 		}
@@ -557,7 +557,7 @@ func binarySize(t byte, b []byte) (int, bool) {
 		return 1 + int(b[0]), true
 	case 0x00, 0x0f, 0x10, 0xf5, 0xf6, 0xf7, 0xf8, 0xf9, 0xfa, 0xfb, 0xfc, 0xfd, 0xfe, 0xff:
 		// DECIMAL, VARCHAR, BIT, JSON, NEWDECIMAL, ENUM, SET, the BLOBs, VAR_STRING, STRING, GEOMETRY
-		n, rest, ok := sqlwire.MyLenenc(b)
+		n, rest, ok := mysqlwire.Lenenc(b)
 		if !ok || uint64(len(rest)) < n {
 			return 0, false
 		}
@@ -680,7 +680,7 @@ func (m *mysql) answer(p []byte, n int) {
 		case first == 0xfe && n < 9:
 			m.end()
 		default:
-			cols, _, ok := sqlwire.MyLenenc(p)
+			cols, _, ok := mysqlwire.Lenenc(p)
 			if !ok || cols == 0 {
 				m.end()
 				return
@@ -736,11 +736,11 @@ func (m *mysql) end() {
 
 // myOK reads an OK packet's body: its affected rows and its status flags.
 func myOK(b []byte) (int64, uint16) {
-	rows, rest, ok := sqlwire.MyLenenc(b)
+	rows, rest, ok := mysqlwire.Lenenc(b)
 	if !ok {
 		return -1, 0
 	}
-	if _, rest, ok = sqlwire.MyLenenc(rest); !ok || len(rest) < 2 {
+	if _, rest, ok = mysqlwire.Lenenc(rest); !ok || len(rest) < 2 {
 		return int64(min(rows, 1<<62)), 0
 	}
 	return int64(min(rows, 1<<62)), binary.LittleEndian.Uint16(rest)

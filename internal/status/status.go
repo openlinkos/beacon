@@ -5,7 +5,7 @@
 //
 // A component's state now is the worst of: a maintenance window on its services; the incidents firing on
 // them (ServiceDown is down, the other availability alerts degraded); and the probes' agreement in the
-// last minutes, by the reference rules' logic. So the page never says a service works while an alert
+// last minutes (history.go). So the page never says a service works while an alert
 // about it fires, and shows a failure the probes agree on a minute or two before the alert, which waits
 // to be sure. Its history is 90 days of that agreement, minute by minute, with the incidents and the
 // maintenance windows laid over it. Push monitors and groups, which no probe reports, count as Beacon

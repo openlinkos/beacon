@@ -115,7 +115,7 @@ func (f *sftpFilter) before(file string) fileChange {
 		go func() {
 			ok, err := ch.SendRequest("subsystem", true, ssh.Marshal(struct{ Name string }{"sftp"}))
 			if err == nil && ok {
-				_, err = c.send(fxpInit, uint32(3))
+				err = c.send(fxpInit, uint32(3))
 				if err == nil {
 					_, _, err = c.reply()
 				}

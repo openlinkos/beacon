@@ -58,7 +58,7 @@ func newMailEnv(t *testing.T) mailEnv {
 	mgr.OnChange(configure)
 	e.Bridge.SetMailer(m)
 	mux := http.NewServeMux()
-	api := &Server{Bridge: e.Bridge, Auth: &Auth{Store: e.Store, IP: clientip.New(nil, false)}, Log: slog.Default(), Settings: mgr, Mail: m}
+	api := &Server{Bridge: e.Bridge, Auth: &Auth{Store: e.Store, IP: clientip.New(nil)}, Log: slog.Default(), Settings: mgr, Mail: m}
 	api.Console = cookieConsole{api}
 	api.Register(mux)
 	srv := httptest.NewServer(mux)

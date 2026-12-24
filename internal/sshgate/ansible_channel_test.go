@@ -161,7 +161,7 @@ func TestAnsibleLikeConnection(t *testing.T) {
 			t.Fatalf("sftp: %v %v", ok, err)
 		}
 		c := &sftpClient{ch: ch, r: bufio.NewReader(ch)}
-		if _, err := c.send(fxpInit, uint32(3)); err != nil {
+		if err := c.send(fxpInit, uint32(3)); err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := c.reply(); err != nil {

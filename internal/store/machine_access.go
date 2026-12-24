@@ -398,12 +398,11 @@ func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 		}
 		// The audit entries are written after the walks.
 		var entries []*events.Event
-		record := func(c MachineAccessChange) error {
+		record := func(c MachineAccessChange) {
 			out = append(out, c)
 			detail := "machine access made explicit: " + c.Access.String()
 			entries = append(entries, &events.Event{Time: now, Actor: "beacon", Via: "migration", Action: "machine_access_migrate",
 				Object: c.Kind + ":" + c.Name, Detail: detail})
-			return nil
 		}
 		type put struct {
 			bucket, key []byte
@@ -426,9 +425,7 @@ func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 				if t.MachineAccess, fail = migratedAccess(v); fail != nil {
 					return false
 				}
-				if fail = record(MachineAccessChange{Kind: "token", Name: t.Name, Access: t.MachineAccess}); fail != nil {
-					return false
-				}
+				record(MachineAccessChange{Kind: "token", Name: t.Name, Access: t.MachineAccess})
 			}
 			puts = append(puts, put{bucketTokens, bytesClone(k), t})
 			return true
@@ -448,8 +445,8 @@ func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 				return false
 			}
 			puts = append(puts, put{bucketAgents, bytesClone(k), a})
-			fail = record(MachineAccessChange{Kind: "agent", Name: a.Name, Access: a.MachineAccess})
-			return fail == nil
+			record(MachineAccessChange{Kind: "agent", Name: a.Name, Access: a.MachineAccess})
+			return true
 		})
 		if fail != nil {
 			return fail
@@ -466,8 +463,8 @@ func (s *Store) MigrateMachineAccess() ([]MachineAccessChange, error) {
 				return false
 			}
 			puts = append(puts, put{bucketGrants, bytesClone(k), g})
-			fail = record(MachineAccessChange{Kind: "grant", Name: g.ID, Access: g.MachineAccess})
-			return fail == nil
+			record(MachineAccessChange{Kind: "grant", Name: g.ID, Access: g.MachineAccess})
+			return true
 		})
 		if fail != nil {
 			return fail

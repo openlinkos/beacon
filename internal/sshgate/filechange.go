@@ -167,7 +167,7 @@ func (g *Gate) writtenTransfer(rec store.SessionRecord, file string, size int64,
 // says it holds secrets).
 func readBefore(c *sftpClient, file string) fileChange {
 	fc := fileChange{path: file}
-	if _, err := c.send(fxpStat, file); err != nil {
+	if err := c.send(fxpStat, file); err != nil {
 		return fc
 	}
 	typ, body, err := c.reply()
@@ -199,7 +199,7 @@ func readBefore(c *sftpClient, file string) fileChange {
 	defer func() { _ = c.status(fxpClose, file, h) }()
 	data := []byte{}
 	for len(data) <= maxDiffFile {
-		if _, err := c.send(fxpRead, h, uint64(len(data)), uint32(32<<10)); err != nil {
+		if err := c.send(fxpRead, h, uint64(len(data)), uint32(32<<10)); err != nil {
 			fc.beforeKnown = false
 			return fc
 		}

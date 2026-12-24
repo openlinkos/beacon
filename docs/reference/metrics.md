@@ -102,7 +102,7 @@ A host enrolled with `beacon enroll host` has `job="host"` and `host`. A job tha
 
 ## Alerts {#alert-rules}
 
-Beacon itself judges the monitors, the probe locations and the expiring resources. The other alerts need [vmalert](deployment.md#vmalert), which evaluates the rules in `deploy/rules/`. `ProbeLocationDown` and `ResourceExpiring` are among those rules too; when both raise one, you get a single alert.
+Beacon itself judges the monitors, the probe locations and the expiring resources. The other alerts need [vmalert](deployment.md#vmalert), which evaluates the rules in `deploy/rules/`.
 
 | Alert | Severity | From | When |
 | --- | --- | --- | --- |

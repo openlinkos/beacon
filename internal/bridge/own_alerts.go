@@ -14,9 +14,9 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Beacon's own alerts in words: those its rules raise (deploy/rules), the same ones where it judges them
-// without a rule engine (package watch), and those it raises from the monitors (package monitor). Their
-// annotations are English and keep the value of the moment the alert fired, so Beacon says itself what each
+// Beacon's own alerts in words: those its rules raise (deploy/rules), those about probe locations and
+// resources (package watch), and those it raises from the monitors (package monitor). Their annotations
+// are English and keep the value of the moment the alert fired, so Beacon says itself what each
 // is and what to do, in the language of whoever reads it, from the alert's name, its labels and what it
 // knows now. What the rule wrote stays beside it (GroupView's and AlertBrief's annotations), and nothing
 // here touches an alert's labels, fingerprint or id.

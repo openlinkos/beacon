@@ -24,7 +24,7 @@ func from(addr string) *http.Request {
 func lockoutAuth(t *testing.T) (*testutil.Env, *Auth) {
 	t.Helper()
 	e := testutil.New(t)
-	return e, &Auth{Store: e.Store, IP: clientip.New(nil, false)}
+	return e, &Auth{Store: e.Store, IP: clientip.New(nil)}
 }
 
 // TestGenuineRefusalsAreNotFailures checks that a credential Beacon issued, refused because its owner is
@@ -196,7 +196,7 @@ func TestGuessesFromManyAddressesLeaveThePersonIn(t *testing.T) {
 		}
 		now = now.Add(time.Second)
 	}
-	restarted := &Auth{Store: e.Store, IP: clientip.New(nil, false), Now: a.Now}
+	restarted := &Auth{Store: e.Store, IP: clientip.New(nil), Now: a.Now}
 	if _, err := restarted.SignIn(from("203.0.113.90"), "alice", right); err != nil {
 		t.Errorf("the person after a restart: %v", err)
 	}

@@ -68,11 +68,13 @@ const metricNames = (): string[] => {
   return [...new Set(names)].filter((n) => !others.test(n)).sort();
 };
 
-/** The alerts of the rules that Beacon ships. */
-const alertNames = (): string[] =>
-  readdirSync(new URL('../../deploy/rules', import.meta.url))
+/** The alerts that Beacon judges itself, and those of the rules that it ships. */
+const alertNames = (): string[] => [
+  ...['internal/monitor/eval.go', 'internal/watch/watch.go'].flatMap((f) => [...read(f).matchAll(/^\tAlert\w+ *= "(\w+)"$/gm)].map((m) => m[1])),
+  ...readdirSync(new URL('../../deploy/rules', import.meta.url))
     .filter((f) => f.endsWith('.yml'))
-    .flatMap((f) => [...read(`deploy/rules/${f}`).matchAll(/- alert: (\w+)/g)].map((m) => m[1]));
+    .flatMap((f) => [...read(`deploy/rules/${f}`).matchAll(/- alert: (\w+)/g)].map((m) => m[1])),
+];
 
 /** A page's part under the heading of an id, down to the next heading of the same level or above. */
 const part = (text: string, id: string): string => {

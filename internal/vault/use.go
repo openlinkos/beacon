@@ -50,30 +50,30 @@ func parseAllowedHosts(hosts []string) (map[string]bool, error) {
 	return allowed, nil
 }
 
-// target checks an API item's endpoint: a fixed https:// address on an allowed host (any public host
-// when the list is empty, never a loopback, private or link-local one).
-func (s *Service) target(endpoint string) (*url.URL, bool) {
+// allowedTarget reports whether an API item may have endpoint: a fixed https:// address on an allowed
+// host (any public host when the list is empty, never a loopback, private or link-local one).
+func (s *Service) allowedTarget(endpoint string) bool {
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
 		u.RawQuery != "" || u.ForceQuery || strings.Contains(endpoint, "#") || len(endpoint) > 2000 {
-		return nil, false
+		return false
 	}
 	s.smu.RLock()
 	allowed := s.allowed
 	s.smu.RUnlock()
 	if len(allowed) > 0 {
-		return u, allowed[strings.ToLower(u.Host)]
+		return allowed[strings.ToLower(u.Host)]
 	}
 	host := strings.ToLower(u.Hostname())
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
-		return nil, false
+		return false
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {
 		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() {
-			return nil, false
+			return false
 		}
 	}
-	return u, true
+	return true
 }
 
 // UseInput adds to an API item's fixed request: a path under its endpoint, a query and a body.
@@ -130,7 +130,7 @@ func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in
 		if err := in.check(methodOf(it)); err != nil {
 			return err
 		}
-		if _, ok := s.target(it.Summary.Endpoint + in.Path); !ok {
+		if !s.allowedTarget(it.Summary.Endpoint + in.Path) {
 			return inputErr("the endpoint's host is not allowed in the settings now")
 		}
 		st.uses = true

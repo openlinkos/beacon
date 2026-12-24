@@ -16,24 +16,20 @@ import (
 	_ "modernc.org/sqlite" // pure Go, no cgo: keeps the static cross-builds
 )
 
-// SQLiteOptions is how a SQLite database is opened. The defaults are what a deployment should
-// keep: WAL (readers never wait for the writer), synchronous FULL (every commit is on the disk
-// before it answers), BEGIN IMMEDIATE for writes (the lock is taken before the first statement,
-// never upgraded mid-transaction), secure_delete ON (what is deleted or replaced is overwritten with
-// zeros: a command record may hold a password). A WAL database is one main file plus its -wal and
-// -shm side files, and cannot live on a network file system.
+// busyTimeout is how long a statement waits for a lock another connection holds (a writer outside
+// Beacon, or a checkpoint).
+const busyTimeout = 15 * time.Second
+
+// SQLiteOptions is how a SQLite database is opened. Every database is opened the same way: WAL
+// (readers never wait for the writer), synchronous FULL (every commit is on the disk before it
+// answers), BEGIN IMMEDIATE for writes (the lock is taken before the first statement, never upgraded
+// mid-transaction), secure_delete ON (what is deleted or replaced is overwritten with zeros: a command
+// record may hold a password). A WAL database is one main file plus its -wal and -shm side files, and
+// cannot live on a network file system.
 type SQLiteOptions struct {
 	// Path is the database file. Default beside the caller's choice: there is none here, the
 	// caller always names it (the service uses <data_dir>/beacon.db).
 	Path string
-	// JournalMode is SQLite's journal_mode: WAL (the default), DELETE, TRUNCATE, PERSIST or
-	// MEMORY (a test may want MEMORY, which is not durable and needs no side files).
-	JournalMode string
-	// Synchronous is SQLite's synchronous: FULL (the default), NORMAL or OFF.
-	Synchronous string
-	// BusyTimeout is how long a statement waits for a lock another connection holds (a writer
-	// outside Beacon, or a checkpoint). Default 15s.
-	BusyTimeout time.Duration
 	// ReadOnly opens for reading only (the CLI's checks): no lock file, Update fails, and the
 	// database must exist. Only meaningful when the service is either running (the -shm file is
 	// there) or was stopped cleanly (the -wal file is empty).
@@ -60,25 +56,6 @@ type SQLite struct {
 
 // OpenSQLite opens or creates the database at o.Path.
 func OpenSQLite(o SQLiteOptions) (*SQLite, error) {
-	switch strings.ToUpper(o.JournalMode) {
-	case "":
-		o.JournalMode = "WAL"
-	case "WAL", "DELETE", "TRUNCATE", "PERSIST", "MEMORY":
-		o.JournalMode = strings.ToUpper(o.JournalMode)
-	default:
-		return nil, fmt.Errorf("sqlite journal_mode %q: WAL, DELETE, TRUNCATE, PERSIST or MEMORY", o.JournalMode)
-	}
-	switch strings.ToUpper(o.Synchronous) {
-	case "":
-		o.Synchronous = "FULL"
-	case "FULL", "NORMAL", "OFF":
-		o.Synchronous = strings.ToUpper(o.Synchronous)
-	default:
-		return nil, fmt.Errorf("sqlite synchronous %q: FULL, NORMAL or OFF", o.Synchronous)
-	}
-	if o.BusyTimeout == 0 {
-		o.BusyTimeout = 15 * time.Second
-	}
 	if o.Path == "" {
 		return nil, errors.New("sqlite: a path is needed")
 	}
@@ -97,7 +74,7 @@ func OpenSQLite(o SQLiteOptions) (*SQLite, error) {
 	s := &SQLite{path: o.Path}
 	if o.ReadOnly {
 		db, err := sql.Open("sqlite", dsn([2]string{"mode", "ro"},
-			[2]string{"_pragma", "busy_timeout(" + busyMS(o.BusyTimeout) + ")"}))
+			[2]string{"_pragma", "busy_timeout(" + busyMS(busyTimeout) + ")"}))
 		if err != nil {
 			return nil, err
 		}
@@ -118,13 +95,13 @@ func OpenSQLite(o SQLiteOptions) (*SQLite, error) {
 		return nil, err
 	}
 	s.log = dsn([2]string{"_pragma", "busy_timeout(" + busyMS(emptyLogWait) + ")"},
-		[2]string{"_pragma", "synchronous(" + o.Synchronous + ")"})
+		[2]string{"_pragma", "synchronous(FULL)"})
 	// the writer: one connection, BEGIN IMMEDIATE, WAL and synchronous FULL
 	if s.write, err = sql.Open("sqlite", dsn(
 		[2]string{"_txlock", "immediate"},
-		[2]string{"_pragma", "busy_timeout(" + busyMS(o.BusyTimeout) + ")"},
-		[2]string{"_pragma", "journal_mode(" + o.JournalMode + ")"},
-		[2]string{"_pragma", "synchronous(" + o.Synchronous + ")"},
+		[2]string{"_pragma", "busy_timeout(" + busyMS(busyTimeout) + ")"},
+		[2]string{"_pragma", "journal_mode(WAL)"},
+		[2]string{"_pragma", "synchronous(FULL)"},
 		[2]string{"_pragma", "secure_delete(ON)"},
 	)); err != nil {
 		_ = s.Close()
@@ -132,7 +109,7 @@ func OpenSQLite(o SQLiteOptions) (*SQLite, error) {
 	}
 	s.write.SetMaxOpenConns(1)
 	if s.read, err = sql.Open("sqlite", dsn(
-		[2]string{"_pragma", "busy_timeout(" + busyMS(o.BusyTimeout) + ")"},
+		[2]string{"_pragma", "busy_timeout(" + busyMS(busyTimeout) + ")"},
 	)); err != nil {
 		_ = s.Close()
 		return nil, err

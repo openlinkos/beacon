@@ -62,7 +62,7 @@ type pong struct {
 // ValidTailnetName reports whether s may name a node: an address, or a name of letters, digits, dots,
 // dashes and underscores that does not start with a dash (it is passed to the tailscale command).
 func ValidTailnetName(s string) bool {
-	if _, err := tailnetIP(s); err == nil {
+	if isAddress(s) {
 		return true
 	}
 	if s == "" || len(s) > 253 || s[0] == '-' || s[0] == '.' {
@@ -76,12 +76,8 @@ func ValidTailnetName(s string) bool {
 	return true
 }
 
-func tailnetIP(s string) (net.IP, error) {
-	if ip := net.ParseIP(strings.Trim(s, "[]")); ip != nil {
-		return ip, nil
-	}
-	return nil, errors.New("not an address")
-}
+// isAddress reports whether s is an IP address, an IPv6 one in brackets or not.
+func isAddress(s string) bool { return net.ParseIP(strings.Trim(s, "[]")) != nil }
 
 func (p *Prober) tailscale(ctx context.Context, target string) Result {
 	target = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(target)), ".")
@@ -158,7 +154,8 @@ func (p *Prober) tailscaleAPI(ctx context.Context, socket, target string) (pong,
 	defer tr.CloseIdleConnections()
 	c := &http.Client{Transport: tr}
 	ip := target
-	if _, err := tailnetIP(target); err != nil {
+	if !isAddress(target) {
+		var err error
 		if ip, err = p.tailnetAddress(ctx, c, target); err != nil {
 			return pong{}, err
 		}
@@ -378,7 +375,7 @@ func tailscaleCommand(ctx context.Context, cli, target string) (pong, error) {
 	case ctx.Err() != nil, strings.Contains(text, "timed out"), strings.Contains(text, "no reply"):
 		return pong{}, &stepError{ReasonNoReply, fmt.Errorf("no pong from %s within the timeout", target)}
 	case strings.Contains(text, "no matching peer"), strings.Contains(text, "unknown peer"), strings.Contains(text, "no peer"):
-		if _, err := tailnetIP(target); err == nil {
+		if isAddress(target) {
 			return pong{}, &stepError{ReasonConnect, fmt.Errorf("no node with the address %s in the tailnet", target)}
 		}
 		return pong{}, &stepError{ReasonDNS, fmt.Errorf("no node called %s in the tailnet", target)}

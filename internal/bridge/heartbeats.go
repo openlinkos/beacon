@@ -13,7 +13,8 @@ import (
 	"github.com/openlinkos/beacon/internal/vm"
 )
 
-// The heartbeats an alert is about. HeartbeatStale and HeartbeatMissing carry a heartbeat label; the
+// The heartbeats an alert is about. No rule that Beacon ships carries a heartbeat label; a rule of one's
+// own over beacon_heartbeat_last_success_timestamp_seconds does, whatever its alert is called. The
 // catalogue says what the heartbeat is and, when it names one, the machine its job runs on. That machine
 // counts among the alert's machines, so the evidence and the timeline list the sessions and changes on
 // it, those just before the alert included; VictoriaMetrics says when the job last succeeded.
@@ -24,8 +25,8 @@ const maxHeartbeats = 5
 // heartbeat's own, and the textfile directory of a probe's or a host's agent.
 const heartbeatJobs = `job=~"heartbeat|probe|host"`
 
-// lastSuccessQuery is the last success of the heartbeats sel matches, within 31 days as the rules read it:
-// a heartbeat may arrive as a steady series or as one pushed sample.
+// lastSuccessQuery is the last success of the heartbeats sel matches, within 31 days: a heartbeat may
+// arrive as a steady series or as one pushed sample.
 const lastSuccessQuery = "max by (heartbeat) (last_over_time(beacon_heartbeat_last_success_timestamp_seconds{" + heartbeatJobs + ",%s}[31d]))"
 
 // HeartbeatView is a heartbeat an alert is about: its entry in the catalogue, whether the SSH channel has

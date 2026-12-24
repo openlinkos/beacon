@@ -13,7 +13,7 @@ Beacon answers at `http://localhost:17001`. On a server, put its address into a 
 | --- | --- |
 | `compose.yaml` | The installation |
 | `compose.vmalert.yaml` | vmalert beside it, for rules over the metrics. Beacon needs it for nothing else |
-| `rules/`, `rules/tests/`, `metrics/scrape.yml` | The rules vmalert runs and what VictoriaMetrics scrapes for them: probe locations, expiring resources (both of which Beacon also judges itself), CDN rotations, Beacon's own parts. Test them with `vmalert-tool unittest --disableAlertgroupLabel --files 'rules/tests/*.yml'` |
+| `rules/`, `rules/tests/`, `metrics/scrape.yml` | The rules vmalert runs and what VictoriaMetrics scrapes for them: CDN rotations, Beacon's own parts. Test them with `vmalert-tool unittest --disableAlertgroupLabel --files 'rules/tests/*.yml'` |
 | `runbooks/` | One page for each alert: what it means, what to check, how to fix it. The cards link here |
 | `probe/` | A probe location without Docker: `install.sh`, the systemd unit, and `beacon-heartbeat` for scripts |
 | `smoke-*.sh`, `smoke.sh`, `smoke/` | What the `deploy` workflow runs on a disposable machine with the image built from the branch: `smoke-install.sh` is a new installation, `smoke-upgrade.sh` one of `v0.3.0-rc.64` moved to `compose.yaml`, `smoke-docs.sh` the commands of the documentation as its pages give them, and `smoke.sh` an outage, a handover, a backup and its restore behind HTTPS |

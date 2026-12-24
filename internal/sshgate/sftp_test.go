@@ -44,7 +44,7 @@ func channelSFTP(t *testing.T) (*env, *sftpClient, string, func()) {
 		t.Fatalf("sftp: %v %v", ok, err)
 	}
 	c := &sftpClient{ch: ch, r: bufio.NewReader(ch)}
-	if _, err := c.send(fxpInit, uint32(3)); err != nil {
+	if err := c.send(fxpInit, uint32(3)); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := c.reply(); err != nil {
@@ -304,7 +304,7 @@ func TestSFTPOpenThatWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.send(fxpRead, h, uint64(0), uint32(100)); err != nil {
+	if err := c.send(fxpRead, h, uint64(0), uint32(100)); err != nil {
 		t.Fatal(err)
 	}
 	if typ, _, err := c.reply(); err != nil || typ != fxpData {

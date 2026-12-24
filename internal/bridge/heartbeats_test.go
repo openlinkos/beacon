@@ -49,7 +49,8 @@ func (v *heartbeatVM) QueryRange(_ context.Context, q string, _, _ time.Time, _ 
 	return nil, v.asked(q)
 }
 
-// stale fires HeartbeatStale for heartbeat name, as the rules in deploy/rules/expiry.yml label it.
+// stale fires HeartbeatStale for heartbeat name, as a rule of one's own over the heartbeats' last success
+// labels it.
 func stale(status, name string) alertmanager.Webhook {
 	labels := map[string]string{"alertname": "HeartbeatStale", "heartbeat": name, "service": name, "failure_domain": name, "severity": "critical"}
 	return alertmanager.Webhook{Version: "4", GroupKey: "{}:" + name, Status: status, GroupLabels: map[string]string{"alertname": "HeartbeatStale", "service": name},

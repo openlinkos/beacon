@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+
+	"github.com/openlinkos/beacon/internal/mysqlwire"
 )
 
 // MySQL's protocol, the server's side, as Beacon answers a person's own client (mysql) through a tunnel
@@ -21,7 +23,7 @@ type MyPending struct {
 	c      *Conn
 	s      Server
 	cfg    *tls.Config
-	g      myGreeting
+	g      mysqlwire.Greeting
 	signed bool
 }
 
@@ -81,25 +83,25 @@ func (p *MyPending) Greet(client net.Conn) (MyHello, error) {
 	for i := range nonce { // printable, and never a NUL, as servers make theirs
 		nonce[i] = '!' + nonce[i]%94
 	}
-	caps := p.g.caps &^ (MyClientSSL | MyClientCompress | MyClientZstdCompression | MyClientOptionalMetadata)
-	g := append([]byte{myGreetingVersion}, p.g.version...)
-	g = binary.LittleEndian.AppendUint32(append(g, 0), p.g.connID)
+	caps := p.g.Caps &^ (mysqlwire.ClientSSL | mysqlwire.ClientCompress | mysqlwire.ClientZstdCompression | mysqlwire.ClientOptionalMetadata)
+	g := append([]byte{mysqlwire.GreetingVersion}, p.g.Version...)
+	g = binary.LittleEndian.AppendUint32(append(g, 0), p.g.ConnID)
 	g = append(append(g, nonce[:8]...), 0)
 	g = binary.LittleEndian.AppendUint16(g, uint16(caps))
-	g = binary.LittleEndian.AppendUint16(append(g, p.g.charset), p.g.status)
+	g = binary.LittleEndian.AppendUint16(append(g, p.g.Charset), p.g.Status)
 	g = binary.LittleEndian.AppendUint16(g, uint16(caps>>16))
-	if caps&MyClientPluginAuth != 0 {
+	if caps&mysqlwire.ClientPluginAuth != 0 {
 		g = append(g, byte(len(nonce)+1))
 	} else {
 		g = append(g, 0)
 	}
 	g = append(append(g, make([]byte, 10)...), nonce[8:]...)
 	g = append(g, 0)
-	if caps&MyClientPluginAuth != 0 {
-		g = append(append(g, myNativePassword...), 0)
+	if caps&mysqlwire.ClientPluginAuth != 0 {
+		g = append(append(g, mysqlwire.NativePassword...), 0)
 	}
 	var seq byte
-	if _, err := client.Write(myPackets(&seq, g)); err != nil {
+	if _, err := client.Write(mysqlwire.Packets(&seq, g)); err != nil {
 		return MyHello{}, fmt.Errorf("%w: %w", ErrClient, err)
 	}
 	return readHello(client)
@@ -124,9 +126,9 @@ func readHello(client io.Reader) (MyHello, error) {
 	}
 	caps := binary.LittleEndian.Uint32(b)
 	switch {
-	case caps&MyClientProtocol41 == 0:
+	case caps&mysqlwire.ClientProtocol41 == 0:
 		return MyHello{}, fmt.Errorf("%w: the client speaks the protocol of MySQL 4.0 or before", ErrClient)
-	case caps&MyClientSSL != 0:
+	case caps&mysqlwire.ClientSSL != 0:
 		return MyHello{}, fmt.Errorf("%w: the client asks for TLS; the tunnel is encrypted already (--ssl-mode=DISABLED)", ErrClient)
 	case len(b) < 33:
 		return MyHello{}, fmt.Errorf("%w: a short answer to the greeting", ErrClient)
@@ -140,7 +142,7 @@ func readHello(client io.Reader) (MyHello, error) {
 	if rest, ok = skipAuthData(rest, caps); !ok {
 		return MyHello{}, fmt.Errorf("%w: unreadable authentication data", ErrClient)
 	}
-	if caps&MyClientConnectWithDB != 0 && len(rest) > 0 {
+	if caps&mysqlwire.ClientConnectWithDB != 0 && len(rest) > 0 {
 		database, _, ok := cutNUL(rest)
 		if !ok {
 			return MyHello{}, fmt.Errorf("%w: a database without its NUL", ErrClient)
@@ -154,13 +156,13 @@ func readHello(client io.Reader) (MyHello, error) {
 // capabilities say it is sent: after a length-encoded length, after a length byte, or ended by a NUL.
 func skipAuthData(b []byte, caps uint32) ([]byte, bool) {
 	switch {
-	case caps&MyClientPluginAuthLenenc != 0:
-		n, rest, ok := MyLenenc(b)
+	case caps&mysqlwire.ClientPluginAuthLenenc != 0:
+		n, rest, ok := mysqlwire.Lenenc(b)
 		if !ok || uint64(len(rest)) < n {
 			return nil, false
 		}
 		return rest[n:], true
-	case caps&MyClientSecureConnection != 0:
+	case caps&mysqlwire.ClientSecureConnection != 0:
 		if len(b) < 1 || len(b) < 1+int(b[0]) {
 			return nil, false
 		}
@@ -182,8 +184,8 @@ func (p *MyPending) SignIn(ctx context.Context, h MyHello, l Login, database str
 		return nil, fmt.Errorf("%w: signed in already", ErrClient)
 	}
 	p.signed = true
-	caps := h.Caps &^ (MyClientSSL | MyClientCompress | MyClientZstdCompression | MyClientOptionalMetadata | MyClientConnectAttrs |
-		MyClientMultiFactorAuth)
+	caps := h.Caps &^ (mysqlwire.ClientSSL | mysqlwire.ClientCompress | mysqlwire.ClientZstdCompression | mysqlwire.ClientOptionalMetadata | mysqlwire.ClientConnectAttrs |
+		mysqlwire.ClientMultiFactorAuth)
 	charset, maxPacket := h.Charset, h.MaxPacket
 	if charset == 0 {
 		charset = myUTF8MB4
@@ -211,7 +213,7 @@ func MyWelcome(client io.Writer, h MyHello, c *Conn) error {
 	ok := binary.LittleEndian.AppendUint16([]byte{0x00, 0, 0}, c.status&^mySessionStateChanged)
 	ok = append(ok, 0, 0) // warnings
 	seq := h.Seq
-	if _, err := client.Write(myPackets(&seq, ok)); err != nil {
+	if _, err := client.Write(mysqlwire.Packets(&seq, ok)); err != nil {
 		return fmt.Errorf("%w: %w", ErrClient, err)
 	}
 	return nil
@@ -225,7 +227,7 @@ func MyRefuse(client io.Writer, seq byte, code uint16, state, message string) er
 	}
 	pkt := binary.LittleEndian.AppendUint16([]byte{0xff}, code)
 	pkt = append(append(append(pkt, '#'), state...), message...)
-	if _, err := client.Write(myPackets(&seq, pkt)); err != nil {
+	if _, err := client.Write(mysqlwire.Packets(&seq, pkt)); err != nil {
 		return fmt.Errorf("%w: %w", ErrClient, err)
 	}
 	return nil
