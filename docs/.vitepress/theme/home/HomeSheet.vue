@@ -45,11 +45,6 @@ const rows = computed(() => {
         <i class="lit" />
     <header>
       <span>{{ t.timeline }}</span>
-      <button type="button" :class="{ turned }" :aria-label="t.again" :title="t.again" @click="$emit('again')">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M4 10a6 6 0 1 0 1.8-4.3L4 7.5M4 4v3.5h3.5" />
-        </svg>
-      </button>
     </header>
     <ol>
       <li v-for="(row, i) in rows" :key="i" :class="{ less: row.less }" :style="{ '--at': `${row.at.toFixed(2)}s` }">
@@ -74,7 +69,6 @@ const rows = computed(() => {
         </div>
       </li>
     </ol>
-    <a href="#replay" class="play" :style="{ '--at': `${at.play.toFixed(2)}s` }"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 1.8v12.4L14 8z" /></svg>{{ t.replay }}</a>
       </figure>
     </div>
   </div>
