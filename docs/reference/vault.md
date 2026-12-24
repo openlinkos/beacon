@@ -46,7 +46,7 @@ Each permission includes the ones above it. Someone who sees an item through sev
 | **Use without seeing** | `use` | Send an API credential's request. Beacon adds the secret and takes it out of the answer |
 | **Read the secrets** | `read` | Also read the item, giving a reason that is recorded |
 
-Someone with **Manage** can give an agent access to an item or a whole collection, for 1 to 365 days. The access works while the agent has the scope `secrets:use` and its owner can see the item and, for `read`, the item's secrets. Agents never get attachments or passkeys.
+Someone with **Manage** can give an agent access to an item or a whole collection, for 1 to 365 days. The access works on condition that the agent has the scope `secrets:use` and its owner can see the item; `read` also requires that the owner can see the item's secrets. Agents never get attachments or passkeys.
 
 An endpoint is never at a loopback, private or link-local address. With **Allowed API hosts** (`credentials.allowed_hosts`) set, it must be on one of them.
 
@@ -70,7 +70,7 @@ An endpoint is never at a loopback, private or link-local address. With **Allowe
 | Using an API credential | 120 a minute for each person or agent |
 | Opening Sends | 60 a minute for each address; 10 wrong passwords in ten minutes for each Send |
 
-## When the password is asked {#password}
+## Password prompts {#password}
 
 | When | Asked |
 | --- | --- |
@@ -81,7 +81,7 @@ An endpoint is never at a loopback, private or link-local address. With **Allowe
 
 After five wrong passwords, you cannot try again for 15 minutes.
 
-## How addresses match {#matching}
+## Address matching {#matching}
 
 The extension offers a login when one of its websites matches the page.
 

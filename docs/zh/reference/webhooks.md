@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-22df660d
+sourceHash: sha256-9cc4362e
 ---
 
 # Webhook
@@ -138,7 +138,7 @@ def genuine(secret: bytes, body: bytes, signature: str) -> bool:
 | **分支** | 留空时为 `main` |
 | **GitHub 令牌** | fine-grained 令牌，有这个仓库的 Actions 读写权限 |
 
-Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 ID）、`event`（`firing` 或 `resolved`），规则设置了**上报方**时还有 `delivery`。工作流要声明这些输入。谁能启动工作流，谁就能随意填这些输入，所以在工作流里要通过 `env` 把输入传给脚本，不要直接拼进脚本。
+Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 ID）、`event`（`firing` 或 `resolved`），规则设置了**上报方**时还有 `delivery`。工作流要声明这些输入。能启动工作流的人可以任意填写这些输入，所以要通过 `env` 把输入传给脚本，不要直接拼进脚本。
 
 要在工作流里运行 Claude Code，从 Beacon 的仓库复制两个文件：[`contrib/github/oncall.yml`](https://github.com/openlinkos/beacon/blob/main/contrib/github/oncall.yml) 放到 `.github/workflows/`，[`contrib/oncall/prompt.md`](https://github.com/openlinkos/beacon/blob/main/contrib/oncall/prompt.md) 放到 `.github/oncall/`。然后设置：
 
@@ -152,7 +152,7 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 
 ## beacon-oncall {#beacon-oncall}
 
-[让 Agent 处理告警](../guide/agent-alerts.md)里用的程序。`beacon-oncall` 收到调用后先校验签名，马上返回，再运行你指定的程序，把调用的内容从标准输入传给这个程序。
+[让 Agent 处理告警](../guide/agent-alerts.md)里用的程序。`beacon-oncall` 收到调用后先校验签名并立即返回，再运行你指定的程序，把调用的内容从标准输入传给这个程序。
 
 | 参数 | 默认 | 作用 |
 | --- | --- | --- |
@@ -171,7 +171,7 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 | `202` | 程序将会运行，或 24 小时内收到过这次调用 |
 | `200` | 测试 |
 | `400`、`413` | 内容无法解析，或超过 1 MiB |
-| `401` | 签名不对，或调用已超过 15 分钟 |
+| `401` | 签名错误，或调用已超过 15 分钟 |
 | `503` | 已有 32 个在排队，或正在停止。Beacon 会重试 |
 
 程序可以从环境变量读取告警：`BEACON_EVENT`、`BEACON_DELIVERY`、`BEACON_HOOK`、`BEACON_RUN`、`BEACON_ALERT_ID`、`BEACON_ALERT_TITLE`、`BEACON_ALERT_SERVICE`、`BEACON_ALERT_SEVERITY`、`BEACON_ALERT_STATUS`、`BEACON_ALERT_URL`、`BEACON_EVIDENCE_URL`、`BEACON_TIMELINE_URL`、`BEACON_MCP_URL` 和 `BEACON_RUNBOOK_URL`。
@@ -190,7 +190,7 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 
 ## 上报执行结果 {#report-execution}
 
-告警的时间线可以显示程序是否启动、怎样结束。
+上报后，告警的时间线会显示程序是否启动、怎样结束。
 
 1. 创建令牌：`docker compose exec beacon beacon token create run-reporter -scopes alerts:report -expires 90d`。
 2. 在规则的**上报方**里填写 `token:run-reporter`。

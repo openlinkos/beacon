@@ -1,9 +1,9 @@
 ---
-sourceHash: sha256-599be7cb
+sourceHash: sha256-ecdecc21
 layout: home
 title: 烽火 Beacon：Agent 原生运维基础设施
 titleTemplate: false
-description: 团队成员和 Agent 共同维护同一套线上环境。Beacon 为每个成员、每个 Agent 单独授权可访问的机器和凭据，密钥无需在团队中流转，每一次操作都可以回放。
+description: 团队成员和 Agent 共同维护同一套线上环境。Beacon 为每个成员、每个 Agent 授权可访问的机器和凭据，密钥无需在团队中流转，每一次操作都可以回放。
 ---
 
 <HomeNight>
@@ -12,7 +12,7 @@ description: 团队成员和 Agent 共同维护同一套线上环境。Beacon �
 
 # Agent 原生<br> <strong>运维基础设施</strong> {#beacon}
 
-团队成员和 Agent 共同维护同一套线上环境。Beacon 为每个成员、每个 Agent 单独授权可访问的机器和凭据，密钥无需在团队中流转，每一次操作都可以回放。
+团队成员和 Agent 共同维护同一套线上环境。Beacon 为每个成员、每个 Agent 授权可访问的机器和凭据，密钥无需在团队中流转，每一次操作都可以回放。
 
 <div class="home-actions">
 
@@ -43,7 +43,7 @@ description: 团队成员和 Agent 共同维护同一套线上环境。Beacon �
 
 ## 故障发生时，第一时间知道 {#monitoring}
 
-网站、数据库、证书和定时任务都可以监控。多个拨测节点交叉确认后才判定故障，一次网络波动不会造成误报。告警可以发到团队在用的飞书、钉钉、企业微信等 58 种通知渠道。[监控文档](/zh/guide/monitors)
+网站、数据库、证书和定时任务都可以监控，多个拨测节点交叉确认后才判定故障。告警可以发到团队在用的飞书、钉钉、企业微信等 58 种通知渠道。[监控文档](/zh/guide/monitors)
 
 <template #wide>
 
@@ -56,7 +56,7 @@ description: 团队成员和 Agent 共同维护同一套线上环境。Beacon �
 
 <HomePart ground="morning" join>
 
-## 登录服务器<br>不再分发密钥 {#bastion}
+## 服务器访问<br>统一授权 {#bastion}
 
 成员和 Agent 都通过 Beacon 登录，可以用浏览器，也可以继续用自己的 ssh、kubectl 和 psql。服务器上不需要保存任何人的密钥，每个成员、每个 Agent 能登录哪台机器、使用哪个账号、到哪天为止，都由授权规则决定。[堡垒机文档](/zh/guide/machines)
 
@@ -83,7 +83,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 ## Agent 使用凭据<br>看不到密钥 {#vault}
 
-团队的密码、验证码、SSH 密钥和 API 凭据集中保存在密码库里，按集合共享给需要的成员，浏览器扩展自动填写。授权给 Agent 的 API 凭据，请求由 Beacon 代为发出，到期自动收回。[密码库文档](/zh/guide/vault)
+团队的密码、验证码、SSH 密钥和 API 凭据集中保存在密码库里，成员只能看到与自己共享的部分，浏览器扩展可以自动填写。Agent 需要调用接口时，可以授权它使用其中一条 API 凭据，授权到期后自动失效。[密码库文档](/zh/guide/vault)
 
 <template #side>
 
@@ -97,7 +97,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 ## 每个 Agent<br>都有自己的身份和权限 {#agents}
 
-Claude Code、Codex、Cursor 等支持 MCP 的 Agent 用一条命令接入，各自拥有独立的授权范围和有效期，随时可以收回。配置故障自愈后，告警会自动启动 Agent 去处理。成员和 Agent 的操作记录在同一条时间线上。Beacon 不会审批或拦截命令。[授权 Agent](/zh/guide/agents)
+Claude Code、Codex、Cursor 等支持 MCP 的 Agent 用一条命令接入，各自有授权范围和有效期，随时可以收回。配置故障自愈后，告警会自动启动 Agent 去处理。成员和 Agent 的操作记录在同一条时间线上。Beacon 不会审批或拦截命令。[授权 Agent](/zh/guide/agents)
 
 <template #side>
 

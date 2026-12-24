@@ -1,10 +1,10 @@
 # Set up HTTPS
 
-On a server, Beacon has to be reached at a domain name over HTTPS. Point a domain, such as `beacon.example.com`, at the server, then follow the section that matches your server: without a reverse proxy, or with one.
+On a server, your team reaches Beacon at a domain name over HTTPS. Point a domain, such as `beacon.example.com`, at the server, then follow the section that matches your server: without a reverse proxy, or with one.
 
 ## Without a reverse proxy {#built-in}
 
-When the server has no reverse proxy, the Caddy that comes with Beacon requests the certificate.
+When the server has no reverse proxy, use the Caddy that comes with Beacon.
 
 1. Open ports 80 and 443 on the server.
 
@@ -17,7 +17,7 @@ When the server has no reverse proxy, the Caddy that comes with Beacon requests 
 
 3. Run `docker compose up -d`, wait a moment, and open `https://beacon.example.com`.
 
-The certificate is requested and renewed automatically.
+It requests and renews the certificate automatically.
 
 ## With your own reverse proxy {#own-proxy}
 

@@ -128,7 +128,7 @@ dockers_v2:
       - linux/arm64
     labels:
       org.opencontainers.image.title: beacon
-      org.opencontainers.image.description: Self-hosted monitoring and SSH access for the AI agents that run your servers.
+      org.opencontainers.image.description: "Agent-native SRE infrastructure for teams of people and agents, with monitoring, alerts, self-healing, a bastion and a vault."
       org.opencontainers.image.url: https://github.com/openlinkos/beacon
       org.opencontainers.image.source: https://github.com/openlinkos/beacon
       org.opencontainers.image.version: "{{ .Version }}"
@@ -137,7 +137,7 @@ dockers_v2:
       org.opencontainers.image.licenses: Apache-2.0
     annotations:
       org.opencontainers.image.title: beacon
-      org.opencontainers.image.description: Self-hosted monitoring and SSH access for the AI agents that run your servers.
+      org.opencontainers.image.description: "Agent-native SRE infrastructure for teams of people and agents, with monitoring, alerts, self-healing, a bastion and a vault."
       org.opencontainers.image.source: https://github.com/openlinkos/beacon
       org.opencontainers.image.version: "{{ .Version }}"
       org.opencontainers.image.revision: "{{ .FullCommit }}"

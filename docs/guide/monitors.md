@@ -40,9 +40,9 @@ When the job itself detects a failure, it can report that directly: add `?status
 
 ## Certificates and domains {#expiry}
 
-A certificate needs no monitor of its own: the monitor for an HTTPS site alerts you 14 days before its certificate expires. To change the number of days, edit the monitor and set **Days before expiry** under **Alerts**. To turn the alert off, untick **Warn before the certificate expires**.
+The monitor for an HTTPS site already alerts you 14 days before its certificate expires, so a certificate needs no monitor of its own. To change the number of days, edit the monitor and set **Days before expiry** under **Alerts**. To turn the alert off, untick **Warn before the certificate expires**.
 
-A domain does need its own monitor: set **Type** to **Domain expiry** and enter the domain. Beacon alerts you 30 days before the domain expires.
+A domain needs its own monitor: set **Type** to **Domain expiry** and enter the domain. Beacon alerts you 30 days before the domain expires.
 
 ## Next {#next}
 

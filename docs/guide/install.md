@@ -1,6 +1,6 @@
 # Install
 
-Installing Beacon takes a single `compose.yaml` file. The steps below run it on your own computer. For a team, [install it on a server](#server).
+Installing Beacon takes a single `compose.yaml` file. The steps below run it on your own computer, which is enough to try it. For your team to use it, [install it on a server](#server).
 
 ## Start Beacon {#start}
 
@@ -32,7 +32,7 @@ Once you are signed in, **Getting started** on the **Overview** lists what to do
 
 ## Install on a server {#server}
 
-On a server, Beacon has to be reached at a domain name over HTTPS, and does not open at an IP address and a port. Point your domain at the server and open ports 80, 443 and 17002.
+On a server, your team reaches Beacon at a domain name over HTTPS. An IP address and a port will not open it. Point your domain at the server and open ports 80, 443 and 17002.
 
 Before you start Beacon, create `.env` beside `compose.yaml` with your own domain in it:
 
@@ -43,7 +43,7 @@ COMPOSE_PROFILES=https
 
 Run `docker compose up -d`, then follow steps 2 and 3 above. The certificate is requested and renewed automatically.
 
-If the server already has a reverse proxy, leave out the second line and [point the proxy at Beacon](https.md#own-proxy).
+If the server already has a reverse proxy, write only the first line and [point the proxy at Beacon](https.md#own-proxy).
 
 ## Stop or remove Beacon {#remove}
 

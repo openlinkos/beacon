@@ -134,7 +134,7 @@ def genuine(secret: bytes, body: bytes, signature: str) -> bool:
 | **Branch** | `main` when left empty |
 | **GitHub token** | A fine-grained token with Actions: read and write on that repository |
 
-Beacon starts it by `workflow_dispatch` with the inputs `alert` (the alert's ID), `event` (`firing` or `resolved`) and, when the rule has a **Reporter**, `delivery`. The workflow must declare them. Pass them on through `env`, not into a script: whoever may start the workflow chooses them.
+Beacon starts it by `workflow_dispatch` with the inputs `alert` (the alert's ID), `event` (`firing` or `resolved`) and, when the rule has a **Reporter**, `delivery`. The workflow must declare them. Whoever may start the workflow chooses these inputs, so pass them to scripts through `env` and never paste them into a script.
 
 To run Claude Code there, copy two files of the repository: [`contrib/github/oncall.yml`](https://github.com/openlinkos/beacon/blob/main/contrib/github/oncall.yml) to `.github/workflows/`, and [`contrib/oncall/prompt.md`](https://github.com/openlinkos/beacon/blob/main/contrib/oncall/prompt.md) to `.github/oncall/`. Then set:
 
@@ -186,7 +186,7 @@ The scripts `claude-code.sh` and `codex.sh` let the agent use Beacon's tools and
 
 ## Report how the run went {#report-execution}
 
-The alert's timeline can show whether the program started and how it ended.
+Once reported, the alert's timeline shows whether the program started and how it ended.
 
 1. Make a token for it: `docker compose exec beacon beacon token create run-reporter -scopes alerts:report -expires 90d`.
 2. In the rule, set **Reporter** to `token:run-reporter`.

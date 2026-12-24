@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-fabadcd0
+sourceHash: sha256-304f9bc0
 ---
 
 # 故障自愈
@@ -20,7 +20,7 @@ sourceHash: sha256-fabadcd0
 
    ![添加规则的窗口，已选择服务、作业和机器](/media/guide/healing-add-zh.webp)
 
-5. 点**保存**。之后出现符合条件的告警时，规则会自动执行。
+5. 点**保存**。
 
 为了防止反复重启，同一次故障只执行一次，一条规则在一台机器上一小时内最多执行 3 次。作业执行成功后，告警要等检测恢复正常才会结束。
 
@@ -36,7 +36,7 @@ sourceHash: sha256-fabadcd0
 
 ## 通知其他系统 {#callback}
 
-发生故障时，自愈规则除了执行作业，还可以通知你自己的程序，或者启动 GitHub 上的工作流。添加规则时，**类型**选 **HTTP 回调**，Beacon 会把告警发到你填的 **URL**；选 **GitHub 工作流**，会启动仓库里的工作流。发送内容的格式见 [Webhook](../reference/webhooks.md)。
+自愈规则也可以把告警交给你自己的程序处理。添加规则时，**类型**选 **HTTP 回调**，告警会发到你填写的 **URL**；选 **GitHub 工作流**，告警会启动仓库里的工作流。发送内容的格式见 [Webhook](../reference/webhooks.md)。
 
 ## 接下来 {#next}
 

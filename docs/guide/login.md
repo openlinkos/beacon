@@ -1,10 +1,10 @@
 # Log in to a machine
 
-Once a machine is [added](machines.md) to Beacon, you can log in from the browser or keep using the ssh on your own computer. Neither way needs the machine's key, and what you do after logging in is recorded.
+Once a machine is [added](machines.md) to Beacon, you can log in from the browser or keep using the ssh on your own computer. Neither way needs the machine's key, and everything you do after logging in can be [replayed](sessions.md).
 
 ## Log in from the browser {#in-the-browser}
 
-The terminal in the browser needs nothing installed, which suits a quick look at a machine.
+For a quick look at a machine, use the terminal in the browser.
 
 1. Open **Bastion › Machines** and click **Connect** beside the machine. A terminal opens in the browser.
 
@@ -15,8 +15,6 @@ The terminal in the browser needs nothing installed, which suits a quick look at
 3. Click **Files** to upload and download files, or to edit one on the machine.
 
    ![The Files window, listing a directory](/media/guide/files-en.webp)
-
-Everything done in the session can be [replayed](sessions.md) later.
 
 ## Use the ssh on your own computer {#own-client}
 
@@ -49,6 +47,6 @@ ssh -p 17002 deploy@web-1@beacon.example.com
 
 ## Next {#next}
 
-- [Authorise a colleague to log in](access.md)
+- [Authorise a member to log in](access.md)
 - [Replay a session](sessions.md)
 - [Log in to a database](databases.md)

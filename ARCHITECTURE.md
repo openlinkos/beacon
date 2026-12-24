@@ -1,5 +1,7 @@
 # Architecture
 
+Beacon is agent-native SRE infrastructure: monitoring, alerts, self-healing, a bastion and a vault run in one process, which gives a team's people and agents access, authorisation and a record of every action.
+
 The design goals are in [Goals](GOALS.md), and the rules for changing the code in the repository's `AGENTS.md`.
 
 ## The whole picture

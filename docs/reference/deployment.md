@@ -55,7 +55,7 @@ Through a reverse proxy, `/metrics` returns 404 and `/readyz` gives no reasons. 
 
 ## Trusted proxies {#trusted-proxies}
 
-A proxy tells Beacon the visitor's real address, and Beacon believes only the proxies listed here. `docker` stands for the networks of Beacon's container, which includes a proxy on the same server.
+Beacon reads the visitor's real address from what a proxy forwards, and trusts only the proxies listed here. `docker` stands for the networks of Beacon's container, which includes a proxy on the same server.
 
 For a proxy on another machine:
 
@@ -111,7 +111,7 @@ You need PostgreSQL 14 or later, with a database of its own for Beacon and the r
 
 Back up [the volume](../guide/backup.md) as before, with the key file and the recordings in it, and then the database with `pg_dump`. The vault does not open on a database older than the volume. To restore, stop Beacon, put the database back, then the volume.
 
-## A standby {#standby}
+## Standby {#standby}
 
 Two servers share one PostgreSQL. About 15 seconds after the primary stops, the standby takes over.
 
@@ -125,7 +125,7 @@ Two servers share one PostgreSQL. About 15 seconds after the primary stops, the 
 
 Have the load balancer in front send requests to the server whose `/healthz` answers 200. Open sessions and tool calls end when the standby takes over; connect again. The vault cannot be used with a standby.
 
-## Your own VictoriaMetrics {#victoriametrics}
+## External VictoriaMetrics {#victoriametrics}
 
 Before the first start, make `compose.override.yaml`:
 
@@ -140,9 +140,9 @@ services:
 
 Put the username and password into `.env` as `BEACON_VM_USER` and `BEACON_VM_PASSWORD`. After the first start, change them under **System settings › Storage**.
 
-## Alert rules of your own {#vmalert}
+## Custom alert rules {#vmalert}
 
-Beacon itself needs no rule engine. If you want to write rules in PromQL, add vmalert:
+To write alert rules in PromQL, add vmalert. Beacon judges the monitors without it:
 
 1. From the [deploy folder](https://github.com/openlinkos/beacon/tree/main/deploy), put `compose.vmalert.yaml`, `metrics/` and `rules/` beside `compose.yaml`. Your rules go into `rules/`.
 
@@ -157,7 +157,7 @@ Beacon itself needs no rule engine. If you want to write rules in PromQL, add vm
 
 If you have a `compose.override.yaml`, add it to `COMPOSE_FILE` too. When you stop using vmalert, turn off **Warn when its Watchdog stops** under **System settings › Storage**.
 
-## Without containers {#without-containers}
+## Binary deployment {#without-containers}
 
 1. Download `beacon` from the [releases](https://github.com/openlinkos/beacon/releases), for Linux or macOS on x86_64 or arm64, and [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics/releases).
 
@@ -178,11 +178,11 @@ If you have a `compose.override.yaml`, add it to `COMPOSE_FILE` too. When you st
 
 With a proxy on the same machine, set `BEACON_TRUSTED_PROXIES` to `127.0.0.1`. Every flag is under [Command line](cli.md).
 
-## An installation made with install.sh {#from-install-sh}
+## Migrating from install.sh {#from-install-sh}
 
 The old files keep working: change `BEACON_VERSION` in `.env` and run `docker compose pull && docker compose up -d`.
 
-To move to the single file, [back up](../guide/backup.md) first, then work in the same folder:
+To move to the single `compose.yaml`, [back up](../guide/backup.md) first, then work in the same folder:
 
 1. Put the old files aside:
 
@@ -211,7 +211,7 @@ To move to the single file, [back up](../guide/backup.md) first, then work in th
 
 Accounts, machines, probe locations and open alerts are kept.
 
-## How secrets are kept {#secrets}
+## Secret storage {#secrets}
 
 | What | How |
 | --- | --- |

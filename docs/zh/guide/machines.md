@@ -1,10 +1,10 @@
 ---
-sourceHash: sha256-c2fea79b
+sourceHash: sha256-13bd1674
 ---
 
 # 机器
 
-把服务器的密钥发给每个需要登录的人，之后很难收回。机器添加到 Beacon 以后，同事和 Agent 都通过 Beacon 登录，机器上不保存任何人的密钥，登录后的操作都有记录。
+需要登录服务器的成员和 Agent 越多，分发出去的密钥越难收回。机器添加到 Beacon 以后，成员和 Agent 按各自的授权通过 Beacon 登录，机器上无需保存任何人的密钥。登录后的每一步操作都可以回放。
 
 ## 添加机器 {#add-a-machine}
 
@@ -24,7 +24,7 @@ sourceHash: sha256-c2fea79b
 
    ![机器页面，状态为就绪](/media/guide/machine-ready-zh.webp)
 
-安装脚本会在机器上创建 `beacon` 账号，并让机器信任 Beacon 签发的证书。机器上不需要保存任何人的密钥。
+安装脚本会在机器上创建 `beacon` 账号，并让机器信任 Beacon 签发的证书。
 
 ## 限制账号能做什么 {#limit-the-account}
 
@@ -57,5 +57,5 @@ Beacon 无法直接连接的机器也可以添加，有两种方式：让这台�
 ## 接下来 {#next}
 
 - [登录机器](login.md)
-- [授权同事登录](access.md)
+- [授权成员登录](access.md)
 - [授权 Agent 接替你的工作](agents.md)

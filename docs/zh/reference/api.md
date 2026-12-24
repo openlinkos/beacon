@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-25c03f2e
+sourceHash: sha256-9e9e79fd
 description: "Beacon 的 REST API：地址、令牌，以及每个接口的字段和错误码。"
 outline: [2, 3]
 pageClass: rf-page
@@ -16,7 +16,7 @@ import AuditActions from '../../.vitepress/reference/AuditActions.vue'
 
 # REST API
 
-<a :href="openapi" download="openapi.yaml">openapi.yaml</a> 描述了本页的所有接口。你自己的 Beacon 上也有这个文件，内容和它的版本一致，地址是 `https://beacon.example.com/api/v1/openapi.yaml`，不需要令牌。
+本页的全部接口都写在 <a :href="openapi" download="openapi.yaml">openapi.yaml</a> 里。每个 Beacon 也提供与自身版本一致的这份文件，地址是 `https://beacon.example.com/api/v1/openapi.yaml`，无需令牌。
 
 ## 调用 {#call}
 
@@ -24,7 +24,7 @@ import AuditActions from '../../.vitepress/reference/AuditActions.vue'
 docker compose exec beacon beacon token create report -scopes status:read
 ```
 
-令牌只显示这一次。令牌还可以有哪些权限，见[作用域](permissions.md#scopes)。
+令牌只显示这一次。其他权限见[作用域](permissions.md#scopes)。
 
 ```bash
 curl -H "Authorization: Bearer $BEACON_TOKEN" \
@@ -333,7 +333,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 </ApiPart>
 
-## 供机器使用的地址 {#the-gateway}
+## 机器上报地址 {#the-gateway}
 
 这些接口在 17006 端口，下面以 `https://metrics.example.com` 为例。令牌由 `beacon enroll` 或 `beacon token create` 生成，放在 `Authorization: Bearer …` 里。
 
@@ -360,7 +360,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 ## 其他地址 {#other-addresses}
 
-这些地址在控制台的地址下。
+这些接口与控制台使用同一个地址。
 
 | 地址 | 用途 |
 | --- | --- |
@@ -384,7 +384,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 <ApiErrors />
 
-## 操作日志中的操作 {#audit-actions}
+## 操作类型 {#audit-actions}
 
 `GET /api/v1/audit` 可以用 `action` 按操作筛选。
 

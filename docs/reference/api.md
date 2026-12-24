@@ -15,7 +15,7 @@ import AuditActions from '../.vitepress/reference/AuditActions.vue'
 
 # REST API
 
-<a :href="openapi" download="openapi.yaml">openapi.yaml</a> describes every route on this page. Your own Beacon serves the file that matches its version at `https://beacon.example.com/api/v1/openapi.yaml`. No token is needed.
+Every route on this page is described in <a :href="openapi" download="openapi.yaml">openapi.yaml</a>. Each Beacon serves the file that matches its own version at `https://beacon.example.com/api/v1/openapi.yaml`, without a token.
 
 ## Call it {#call}
 
@@ -23,7 +23,7 @@ import AuditActions from '../.vitepress/reference/AuditActions.vue'
 docker compose exec beacon beacon token create report -scopes status:read
 ```
 
-The token is printed only once. [Scopes](permissions.md#scopes) lists what else a token can do.
+The token is printed only once. For other rights, see [Scopes](permissions.md#scopes).
 
 ```bash
 curl -H "Authorization: Bearer $BEACON_TOKEN" \
@@ -359,7 +359,7 @@ Beacon replaces the labels `job`, `location`, `region`, `network` and `host` of 
 
 ## Other addresses {#other-addresses}
 
-These answer at the console's address.
+These routes share the console's address.
 
 | Address | What it is |
 | --- | --- |
@@ -383,7 +383,7 @@ Any route may answer `auth.required`, `auth.invalid`, `auth.scope` or `bad_input
 
 <ApiErrors />
 
-## Actions in the audit log {#audit-actions}
+## Audit actions {#audit-actions}
 
 `GET /api/v1/audit` filters by them with `action`.
 

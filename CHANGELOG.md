@@ -8,23 +8,23 @@
 
 #### New
 
-- Install from one file: download `compose.yaml` and run `docker compose up -d`. Nothing to clone.
-- On a server, two lines in `.env` give your domain and HTTPS with a certificate.
-- The page of the first account asks for the language and the time zone.
-- A probe location starts with one `docker run` command, which **Probe locations** gives.
-- vmalert is optional. Beacon itself tells of a silent probe location and of what is about to expire.
+- Install from one file: download `compose.yaml` and run `docker compose up -d`, without cloning the repository.
+- On a server, two lines in `.env` set up your own domain with an HTTPS certificate.
+- The page that creates the first account asks for the language and the time zone.
+- A probe location starts with one `docker run` command, which you copy from **Probe locations**.
+- vmalert is optional: Beacon itself alerts when a probe location stops reporting or a resource is about to expire.
 - One port, 17001, serves people, agents, probe locations and scheduled jobs.
 - A push monitor shows the whole address its job calls, `push_url` in the API.
 - The addresses and trusted proxies in `.env` take effect each time you change them.
-- The console says when it is opened over plain HTTP, where a browser does not keep a sign-in.
+- The console warns when it is opened over plain HTTP, because a browser does not keep the sign-in there.
 
 #### Fixed
 
-- After Beacon was away for some minutes, one failing location no longer takes a monitor down before the others have reported. The same for a monitor just made or resumed.
-- Monitors are judged while VictoriaMetrics does not answer.
+- When Beacon starts again after being stopped for some minutes, one failing location no longer takes a monitor down before the others have reported. The same holds for a monitor just created or resumed.
+- Monitors are still judged while VictoriaMetrics does not answer.
 - Figures on a chart's axes are readable on high-resolution screens.
 - Started without its key file, Beacon says that `master.key` is missing and no longer writes a new one over data that has one.
-- `beacon storage migrate` moves everything to PostgreSQL. The vault, databases, notification channels, command records, file transfers and more stayed behind in `beacon.db`.
+- `beacon storage migrate` moves everything to PostgreSQL. Before, the vault, databases, notification channels, command records, file transfers and more stayed behind in `beacon.db`.
 - A probe location that is stopped or restarted no longer reports the checks it breaks off as failures.
 - A machine's page shows its new state as soon as **Run setup** is done.
 - An uptime of 100% is no longer red while the monitor is degraded.
@@ -36,12 +36,12 @@
 
 #### Before you upgrade
 
-- An installation made with `install.sh` goes on as it is: raise `BEACON_VERSION` in its `.env`, then run `docker compose pull && docker compose up -d`. To move it to the one file, see [Deployment](https://beacon.openlinkos.com/reference/deployment#from-install-sh).
+- An installation made with `install.sh` keeps working: raise `BEACON_VERSION` in its `.env`, then run `docker compose pull && docker compose up -d`. To move it to the one file, see [Deployment](https://beacon.openlinkos.com/reference/deployment#from-install-sh).
 - With vmalert, `ProbeLocationDown` and `ResourceExpiring` stay one alert each. A label that your copy of these rules adds is dropped: change silences and notification rules that go by it.
 - Without vmalert, turn off **Warn when its Watchdog stops** in **System settings › Storage**.
 - Through a proxy, `/readyz` no longer says why Beacon is not ready. To see the reason, query port 17001 on the server itself.
 - If you moved to PostgreSQL with an earlier version, keep `beacon.db`: what stayed behind is still in it.
-- `deploy/install.sh`, `deploy/Caddyfile`, `deploy/.env.example`, `deploy/try/`, `deploy/catalog/` and `deploy/monitors/` are gone from the repository.
+- `deploy/install.sh`, `deploy/Caddyfile`, `deploy/.env.example`, `deploy/try/`, `deploy/catalog/` and `deploy/monitors/` are no longer in the repository.
 
 ### rc.65 (2026-12-23)
 
@@ -49,24 +49,24 @@
 
 - An alert shows who was on its machine and what they ran, and replays it from the command.
 - Reasons say what was seen, such as "HTTP 502, expected 2xx", in the alert, the notification and the overview.
-- Alerts of Beacon's own rules and monitors have titles in your language that stay right: "edge-1 expired 26 days ago".
-- The first notification channel covers every monitor. A channel no monitor uses, and an alert nobody was told of, say so.
+- Alerts of Beacon's own rules and monitors have titles in your language, and their content stays current, such as "edge-1 expired 26 days ago".
+- The first notification channel covers every monitor. A channel that no monitor uses and an alert that reached nobody are both marked.
 - **Notification rules** shows who is notified now.
 - A self-healing rule whose runs fail is red, says why, and is under **To handle** from two failures in a row.
 - New HTTPS monitors warn 14 days before the certificate expires, domain monitors 30 days before the domain does.
-- An access rule says when another rule gives more, or when the person's role cannot connect.
+- An access rule warns when another rule grants more, or when the person's role cannot connect to machines.
 - Records are searched as you type, and over a longer period when nothing is found.
 - Replays and shared recordings start at the command you found.
 - The search finds settings.
-- Each role says what it can do.
+- Each role is shown with what it can do.
 - **Machines** lists each machine once: the tree beside the list has groups and favourites only.
-- Collections are added and managed in the vault's filters and have left the menu.
+- Collections are added and managed in the vault's filters and are no longer in the menu.
 - A probe location whose machine has expired says so, with **Change date** beside it.
 - Hovering a time shows its UTC offset. The top bar names your time zone when it differs from Beacon's.
 
 #### Fixed
 
-- Security: a new person, agent or group with the name of one removed before got what that one had left: personal vault items, places in collections, Sends, saved jobs. Removing someone now deletes these, with their personal vault.
+- Security: a new person, agent or group with the name of one removed before used to receive what that one had left: personal vault items, places in collections, Sends, saved jobs. Removing someone now deletes these, with their personal vault.
 - The setup script no longer leaves a configuration that sshd refuses.
 - On PostgreSQL, machines show their last connectivity check again.
 - Links from alerts open without a second sign-in.

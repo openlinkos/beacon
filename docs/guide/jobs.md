@@ -1,10 +1,10 @@
 # Job centre
 
-When the same command has to run on several machines, you need not log in to each one. Select the machines in the job centre, run the command once, and read every machine's result in one list.
+When the same command has to run on several machines, select them in the job centre and run it once. Every machine's result appears in one list.
 
 ## Run a command on many machines {#run}
 
-1. Open **Bastion › Quick command** and tick the machines on the left. Ticking a group selects all of its machines.
+1. Open **Bastion › Quick command** and tick the machines on the left, up to 100 at a time. Ticking a group selects all of its machines.
 
 2. Enter the command on the right, for example `df -h`, and click **Run**.
 
@@ -14,11 +14,9 @@ When the same command has to run on several machines, you need not log in to eac
 
    ![The results, a line for each machine with its outcome](/media/guide/job-result-en.webp)
 
-You can select up to 100 machines at a time.
-
 ## Save a job and run it on a schedule {#schedule}
 
-Save a command you use often as a job, so that you need not enter it again. A saved job runs with one click, on a schedule, or [when something fails](healing.md).
+Save a command you use often as a job. A saved job runs with one click, on a schedule, or [when something fails](healing.md).
 
 1. In **Quick command**, select the machines, enter the command, click **Save as job** at the top right and enter a **Name**.
 
@@ -28,14 +26,14 @@ Save a command you use often as a job, so that you need not enter it again. A sa
 
 Your jobs are under **Saved jobs**, where you can change or disable one, or click **Run now**. Every run is in **Execution history**.
 
-A job runs as the person who saved it. If that person loses access to a machine, the job stops running there.
+A job runs as the person who saved it, so if that person loses access to a machine, the job stops running there.
 
 ## Send a file {#send-a-file}
 
-To put one file on several machines, open **Bastion › Send a file**. Tick the machines, choose the file, enter where it goes under **Path on each machine**, for example `/tmp/`, and click **Send file**. The file can be up to 64 MiB.
+To put one file on several machines, open **Bastion › Send a file**. Tick the machines, choose the file (up to 64 MiB), enter where it goes under **Path on each machine**, for example `/tmp/`, and click **Send file**.
 
 ## Next {#next}
 
 - [Run a job automatically when something fails](healing.md)
 - [See the commands that were run](sessions.md)
-- [Limit who can use which machines](access.md)
+- [Set who can use which machines](access.md)

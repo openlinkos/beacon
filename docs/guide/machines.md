@@ -1,6 +1,6 @@
 # Machines
 
-Hand a server's key to everyone who needs to log in, and you cannot easily take it back. Once a machine is added to Beacon, colleagues and agents log in through Beacon instead: nobody's key is stored on the machine, and what they do after logging in is recorded.
+The more people and agents need to log in to your servers, the harder the keys you hand out are to take back. Once a machine is added to Beacon, people and agents log in through Beacon, each with their own access, and nobody's key has to be kept on the machine. Everything they do after logging in can be replayed.
 
 ## Add a machine {#add-a-machine}
 
@@ -20,7 +20,7 @@ Beacon must be able to reach the machine's SSH port.
 
    ![The machine's page, showing Ready](/media/guide/machine-ready-en.webp)
 
-The setup script creates an account called `beacon` on the machine and makes the machine trust certificates signed by Beacon. Nobody's key needs to be stored on the machine.
+The setup script creates an account called `beacon` on the machine and makes the machine trust certificates signed by Beacon.
 
 ## Limit what the account can do {#limit-the-account}
 
@@ -53,5 +53,5 @@ A machine that Beacon cannot reach directly can still be added: it can [connect 
 ## Next {#next}
 
 - [Log in to a machine](login.md)
-- [Authorise a colleague to log in](access.md)
+- [Authorise a member to log in](access.md)
 - [Authorise an agent to take over your work](agents.md)

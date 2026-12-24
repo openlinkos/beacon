@@ -1,6 +1,6 @@
 # Permissions
 
-Permissions are worked out afresh on every request, so a change of role, preset or access rule takes effect immediately.
+A change of role, preset or access rule takes effect immediately, because permissions are checked afresh on every request.
 
 ## Roles {#roles}
 
@@ -28,7 +28,7 @@ An agent can do only what both its preset and its owner's role allow.
 | **Operator** | `operator` | An operator's, and `secrets:use` |
 | **Custom** | `custom` | Those listed for it, with `beacon agent add -scopes` or the API |
 
-- An agent never manages people or other agents, even with `accounts:write`.
+- Even with `accounts:write`, an agent cannot manage people or other agents.
 - A client that signs in through the browser is also held to what was chosen on the consent page.
 - An agent needs [access rules](#access-rules) of its own. Even then it can never reach more than its owner can.
 
@@ -61,7 +61,7 @@ A token with `probe:write`, `host:write` or `heartbeat:write` writes only under 
 
 ## Access rules {#access-rules}
 
-A rule can only allow, never forbid. What someone can use is the sum of every rule in force for them.
+Rules only allow, so what someone can use is the sum of every rule in force for them.
 
 | Part of a rule | Values |
 | --- | --- |
@@ -77,7 +77,7 @@ A rule can only allow, never forbid. What someone can use is the sum of every ru
 - A new Beacon has the rule **Everyone: all machines**.
 - Agents and tokens also have machine access of their own, set on their page or with `beacon agent machines` and `beacon token machines`. A machine named there can have an end: `web-1@72h`, `web-1@2026-12-31`.
 
-## Who may change what {#changes}
+## Rights a change needs {#changes}
 
 | Change | Needs |
 | --- | --- |

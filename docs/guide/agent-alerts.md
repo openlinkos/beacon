@@ -8,9 +8,9 @@ Handle the alerts firing in Beacon, and leave the cause and the outcome as a not
 
 ## Start it automatically {#start}
 
-To have Claude Code start investigating the moment an alert fires, you need a macOS or Linux computer that stays on, with Claude Code signed in. It must be able to open Beacon's **Public address** (under **System settings**), and Beacon must be able to reach its port 17007.
+What starts an agent when an alert fires is a self-healing rule: the rule sends an HTTP callback to a computer, where `beacon-oncall` receives it and starts Claude Code. So you need a macOS or Linux computer that stays on, with Claude Code signed in. It must be able to open Beacon's **Public address** (under **System settings**), and Beacon must be able to reach its port 17007.
 
-1. Under **User management › Agents**, click **New agent**. Enter a name, choose **Token** under **How it connects** and the machines it can log in to under **Machines**, then click **Make the agent**. The token is shown only once, so copy it now.
+1. Under **User management › Agents**, click **New agent**, so that the agent the rule starts has an identity of its own. Enter a name, choose **Token** under **How it connects** and the machines it can log in to under **Machines**, then click **Make the agent**. The token is shown only once, so copy it now.
 
 2. On that computer, copy the link of the `beacon-oncall` for its system from the [releases page](https://github.com/openlinkos/beacon/releases). Unpack it in a new folder and save the token there as the file `token`:
 
@@ -20,7 +20,7 @@ To have Claude Code start investigating the moment an alert fires, you need a ma
    echo 'TOKEN' > token
    ```
 
-3. Back in the console, open **Monitoring › Self-healing** and click **Add rule**. Enter a name, choose **HTTP callback** under **Kind**, and enter `http://ADDRESS_OF_THIS_COMPUTER:17007` under **URL**. Click **Generate** beside **Signing secret**. The secret is also shown only once: copy it, save it in the same folder as the file `secret`, then click **Save**.
+3. Back in the console, open **Monitoring › Self-healing** and click **Add rule**. Enter a name, choose **HTTP callback** under **Kind**, and enter `http://ADDRESS_OF_THIS_COMPUTER:17007` under **URL**. Click **Generate** beside **Signing secret**. The secret is also shown only once, so copy it, save it in the same folder as the file `secret`, then click **Save**.
 
 4. In that folder, start `beacon-oncall`:
 
@@ -33,11 +33,11 @@ To have Claude Code start investigating the moment an alert fires, you need a ma
 
 5. In the rule's **⋯** menu, click **Edit**, then **Send a test**. HTTP 200 means the address and the secret are right. A 401 means the `secret` file differs from the rule's secret.
 
-From now on, Claude Code starts automatically when a critical alert fires. It reads what each probe location saw, checks the machines you authorised, and writes its findings and conclusion as notes on the alert:
+From now on, the rule starts Claude Code when a critical alert fires. It reads what each probe location saw, checks the machines this agent was granted, and writes its findings and conclusion as notes on the alert:
 
 ![An alert's timeline with an agent's finding and conclusion](/media/guide/alert-agent-en.webp)
 
-People are notified as usual, and acknowledging remains their decision. Every command the agent runs can be [replayed](sessions.md), and each run's output is in the `logs` folder.
+The recipients are notified as usual, and acknowledging remains their decision. Every command the agent runs can be [replayed](sessions.md), and each run's output is in the `logs` folder.
 
 ## Adjust how the agent works {#adjust}
 

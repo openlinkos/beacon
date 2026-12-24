@@ -1,6 +1,6 @@
 # Back up
 
-Back up two things, and keep them apart: Beacon's data, and `master.key`, the key file that unlocks it.
+Back up two things: Beacon's data, and `master.key`, the key file that unlocks it. Keep them apart, so that someone who gets only a backup cannot read the passwords and credentials in it.
 
 ## Make a backup {#steps}
 
@@ -13,7 +13,7 @@ Run these commands in the folder that holds `compose.yaml`.
    ```
 
    ::: warning
-   Keep `master.key` somewhere else, never beside the backups. Without it, no backup can be opened.
+   Keep `master.key` somewhere other than with the backups. If it is lost, no backup can be opened.
    :::
 
 2. Back up the data:

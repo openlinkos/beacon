@@ -89,7 +89,7 @@ Each has the labels `job="probe"`, `location`, `region`, `network` and `host`. C
 
 A host enrolled with `beacon enroll host` has `job="host"` and `host`. A job that reports with its own token has `job="heartbeat"`.
 
-## The probe itself {#probe-agent}
+## The probe {#probe-agent}
 
 | Metric | Labels | Meaning |
 | --- | --- | --- |
@@ -123,9 +123,9 @@ Beacon judges the monitors. vmalert evaluates the other rules, which are files i
 | `GatewayErrors` | `warning` | `meta.yml` | The address for machines answers with server errors for 10 minutes |
 | `ProbeQueueBacklog` | `warning` | `meta.yml` | A probe location has over 8 MB of results waiting to be sent |
 
-### Rules of your own {#own-rules}
+### Custom rules {#own-rules}
 
-Give the rule the labels `severity` (`critical`, `warning` or `info`) and `service`, and the annotation `summary`. `description`, `runbook` and `dashboard` are shown too.
+A custom rule needs the labels `severity` (`critical`, `warning` or `info`) and `service`, and the annotation `summary`. `description`, `runbook` and `dashboard` are shown too.
 
 ```yaml
 groups:

@@ -56,7 +56,7 @@ docker compose exec beacon beacon user two-factor-reset 用户名
 
 ### 机器没有就绪 {#machine-not-ready}
 
-打开这台机器的页面，点**检测 SSH**，看它报的是哪一种结果：
+打开这台机器的页面，点**检测 SSH**，按显示的结果处理：
 
 | 结果 | 怎么做 |
 | --- | --- |

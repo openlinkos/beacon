@@ -42,7 +42,7 @@ This demonstration has a self-healing rule that starts Claude Code when the shop
 
 ## Know the moment something breaks {#monitoring}
 
-Monitor websites, databases, certificates and scheduled jobs. Several probe locations must agree before a service counts as down, so one network blip raises no false alarm. Alerts go to the channels your team already uses, 58 kinds in all, including Slack, Telegram and email. [Monitoring docs](/guide/monitors)
+Monitor websites, databases, certificates and scheduled jobs. Several probe locations must agree before a service counts as down. Alerts go to the channels your team already uses, 58 kinds in all, including Slack, Telegram and email. [Monitoring docs](/guide/monitors)
 
 <template #wide>
 
@@ -55,7 +55,7 @@ Monitor websites, databases, certificates and scheduled jobs. Several probe loca
 
 <HomePart ground="morning" join>
 
-## Server access without handing out keys {#bastion}
+## One place to authorise server access {#bastion}
 
 People and agents all log in through Beacon, in the browser or with their own ssh, kubectl and psql. Nobody's key has to be kept on a server. Access rules decide, for each person and each agent, which machines they can log in to, as which account, and until when. [Bastion docs](/guide/machines)
 
@@ -82,7 +82,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 ## Agents use a credential without ever seeing it {#vault}
 
-Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, shared in collections with the people who need them and filled in by the browser extension. When you grant an agent an API credential, Beacon sends the request for it, and the grant ends on the date you set. [Vault docs](/guide/vault)
+Your team's passwords, one-time codes, SSH keys and API credentials live in the vault, where each person sees only what is shared with them, and the browser extension fills them in. When an agent has to call an API, you can let it use one API credential until a date you set. [Vault docs](/guide/vault)
 
 <template #side>
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f9ee5256
+sourceHash: sha256-c7ddb75e
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -10,7 +10,7 @@ import "../../.vitepress/reference/ref.css"
 
 # 指标
 
-指标保存在 VictoriaMetrics。可以直接在那里查询，也可以用带 `metrics:read` 的令牌在[供机器使用的地址](api.md#the-gateway)查询。
+指标保存在 VictoriaMetrics。可以直接在那里查询，也可以用带 `metrics:read` 的令牌在[机器上报地址](api.md#the-gateway)查询。
 
 ## Beacon {#beacon}
 
@@ -50,7 +50,7 @@ import "../../.vitepress/reference/ref.css"
 | `beacon_ssh_sessions_total` | `kind`、`via` | 会话数 |
 | `beacon_ssh_connections_refused_total` | `reason` | 被拒绝的 SSH 连接：`blocked`（多次登录失败）、`busy`（同时进行的登录太多） |
 | `beacon_audit_write_failures_total` |  | 未能写入的操作日志 |
-| `beacon_gateway_requests_total` | `route`、`code` | [供机器使用的地址](api.md#the-gateway)收到的请求 |
+| `beacon_gateway_requests_total` | `route`、`code` | [机器上报地址](api.md#the-gateway)收到的请求 |
 | `beacon_gateway_last_write_timestamp_seconds` | `subject` | 拨测节点或主机最近上报的时间 |
 | `beacon_gateway_samples_dropped_total` | `subject`、`reason` | 丢弃的样本：`syntax`、`name_label`（用 `__name__` 命名）、`labels`（标签重复）、`too_many_labels`（超过 64 个）、`heartbeat`（属于其他机器）、`reserved`（规则引擎的名称） |
 | `beacon_gateway_changes_limited_total` |  | 每分钟超过 60 个而被拒绝的变更事件 |
@@ -90,7 +90,7 @@ import "../../.vitepress/reference/ref.css"
 
 用 `beacon enroll host` 登记的主机带有 `job="host"` 和 `host`。任务用自己的令牌上报时，`job` 是 `heartbeat`。
 
-## 拨测程序自身 {#probe-agent}
+## 拨测程序 {#probe-agent}
 
 | 指标 | 标签 | 含义 |
 | --- | --- | --- |
@@ -121,12 +121,12 @@ import "../../.vitepress/reference/ref.css"
 | `Watchdog` | `none` | `meta.yml` | 始终触发，不会显示。能收到它就说明规则引擎在工作 |
 | `VMAlertRuleErrors` | `warning` | `meta.yml` | vmalert 无法计算规则 |
 | `VictoriaMetricsDiskLow` | `warning` | `meta.yml` | VictoriaMetrics 的磁盘剩余不足 5 GB |
-| `GatewayErrors` | `warning` | `meta.yml` | 供机器使用的地址返回服务器错误，持续 10 分钟 |
+| `GatewayErrors` | `warning` | `meta.yml` | 机器上报地址返回服务器错误，持续 10 分钟 |
 | `ProbeQueueBacklog` | `warning` | `meta.yml` | 拨测节点等待上报的数据超过 8 MB |
 
-### 自己的规则 {#own-rules}
+### 自定义规则 {#own-rules}
 
-自己写的规则要有标签 `severity`（`critical`、`warning` 或 `info`）和 `service`，以及注解 `summary`。`description`、`runbook` 和 `dashboard` 也会显示。
+自定义规则要有标签 `severity`（`critical`、`warning` 或 `info`）和 `service`，以及注解 `summary`。`description`、`runbook` 和 `dashboard` 也会显示。
 
 ```yaml
 groups:

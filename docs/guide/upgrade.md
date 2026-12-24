@@ -36,7 +36,7 @@ Everything changed since the upgrade is lost.
 
 ## Upgrade probe locations {#probes}
 
-Older probe locations keep working after Beacon is upgraded, so they need not be upgraded at the same time. To upgrade one:
+Older probe locations keep working after Beacon is upgraded. To upgrade one:
 
 1. Open **Monitoring › Probe locations**, open the location, click **Make a new token** and copy the command it shows.
 

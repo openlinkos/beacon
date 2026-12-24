@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-ad410d0d
+sourceHash: sha256-91b6585a
 ---
 
 # 让 Agent 处理告警
@@ -12,9 +12,9 @@ sourceHash: sha256-ad410d0d
 
 ## 告警时自动启动 {#start}
 
-要让 Claude Code 在告警触发时自动开始排查，需要一台保持开机的 macOS 或 Linux 电脑。这台电脑上已经登录 Claude Code，可以访问 Beacon 的**公开地址**（在**系统设置**里查看），Beacon 也可以连接它的 17007 端口。
+告警触发时启动 Agent 的是一条自愈规则：规则向一台电脑发出 HTTP 回调，这台电脑上的 `beacon-oncall` 收到后启动 Claude Code。所以需要一台保持开机的 macOS 或 Linux 电脑，上面已经登录 Claude Code，可以访问 Beacon 的**公开地址**（在**系统设置**里查看），Beacon 也可以连接它的 17007 端口。
 
-1. 在**用户管理 › Agent** 点**新建 Agent**。填一个名称，**连接方式**选**令牌**，**机器**选 Agent 可以登录的机器，点**创建 Agent**。令牌只显示这一次，请立即复制。
+1. 在**用户管理 › Agent** 点**新建 Agent**，为自动启动的 Agent 单独建一个身份。填一个名称，**连接方式**选**令牌**，**机器**选 Agent 可以登录的机器，点**创建 Agent**。令牌只显示这一次，请立即复制。
 
 2. 到这台电脑上，从[发布页](https://github.com/openlinkos/beacon/releases)复制适合它的 `beacon-oncall` 链接，下载到一个新文件夹，再把刚才的令牌存成文件 `token`：
 
@@ -24,9 +24,9 @@ sourceHash: sha256-ad410d0d
    echo '令牌' > token
    ```
 
-3. 回到控制台，在**监控 › 故障自愈**点**添加规则**。填一个名称，**类型**选 **HTTP 回调**，**URL** 填 `http://这台电脑的地址:17007`。点**签名密钥**旁边的**生成**，这个密钥也只显示一次：复制下来，用同样的办法在那个文件夹里存成文件 `secret`，然后点**保存**。
+3. 回到控制台，在**监控 › 故障自愈**点**添加规则**。填一个名称，**类型**选 **HTTP 回调**，**URL** 填 `http://这台电脑的地址:17007`。点**签名密钥**旁边的**生成**，这个密钥同样只显示一次，复制后在刚才的文件夹里存成文件 `secret`，然后点**保存**。
 
-4. 还在那个文件夹里，启动 `beacon-oncall`：
+4. 仍在这个文件夹里，启动 `beacon-oncall`：
 
    ```bash
    BEACON_TOKEN_FILE=$PWD/token ./beacon-oncall -secret-file secret -log-dir logs \
@@ -37,11 +37,11 @@ sourceHash: sha256-ad410d0d
 
 5. 在这条规则的 **⋯** 菜单里点**编辑**，再点**发送测试**。返回 HTTP 200 说明地址和密钥都正确。返回 401 说明 `secret` 文件与规则里的密钥不一致。
 
-此后出现严重告警时，Claude Code 会自动启动。它先查看各拨测节点的检测结果，再登录你授权的机器排查，最后把发现和结论写入告警的备注：
+此后出现严重告警时，这条规则会启动 Claude Code。它先查看各拨测节点的检测结果，再登录授权给这个 Agent 的机器排查，最后把发现和结论写入告警的备注：
 
 ![告警的时间线，有 Agent 写下的发现和结论](/media/guide/alert-agent-zh.webp)
 
-告警仍会照常通知到人，是否认领也由人决定。Agent 执行的每条命令都可以[回放](sessions.md)，每次运行的输出保存在 `logs` 文件夹里。
+告警仍会照常通知接收人，是否认领由他们决定。Agent 执行的每条命令都可以[回放](sessions.md)，每次运行的输出保存在 `logs` 文件夹里。
 
 ## 调整 Agent 的做法 {#adjust}
 
