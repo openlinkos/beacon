@@ -2,6 +2,7 @@
 import { useMemo } from 'react'
 import { useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
+import { bothNames } from '../../lib/people'
 import { useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { Choose, setFilter } from '../../ui'
@@ -24,7 +25,7 @@ export function WhoFilter({ username }: { username?: boolean }) {
   const person = useQueryParam(name)
   const actor = useQueryParam('actor')
   const choices = useMemo((): Choices => {
-    const names = new Map((people.data?.users ?? []).map(u => [u.username, u.display_name && u.display_name !== u.username ? u.username + ' · ' + u.display_name : u.username]))
+    const names = new Map((people.data?.users ?? []).map(u => [u.username, bothNames(u)]))
     const others = new Set((agents.data?.agents ?? []).map(a => a.actor))
     if (!admin && me.username) names.set(me.username, me.username)
     for (const s of seen.data?.sessions ?? []) {

@@ -8,6 +8,7 @@ import { Icon } from '../../icons'
 import { api, ApiError, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
+import { bothNames } from '../../lib/people'
 import { href, navigate } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Menu, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
@@ -75,10 +76,10 @@ export function GroupsPage({ selected }: { selected?: string }) {
       value: g => g.members.length,
       render: g => g.members.length === 0
         ? <span className="muted-text">{t('No members')}</span>
-        : (
+        : g.members.length === 1 ? <Who name={g.members[0]} /> : (
           <span className="member-stack">
-            {g.members.slice(0, 5).map(m => <span key={m} title={names.get(m) || m}><Avatar username={m} name={names.get(m)} /></span>)}
-            <span>{g.members.length === 1 ? names.get(g.members[0]) || g.members[0] : g.members.length}</span>
+            {g.members.slice(0, 5).map(m => <span key={m} title={bothNames({ username: m, display_name: names.get(m) })}><Avatar username={m} name={names.get(m)} /></span>)}
+            <span>{g.members.length}</span>
           </span>
         ),
     },

@@ -74,7 +74,7 @@ func (s *Server) landing(w http.ResponseWriter, r *http.Request) {
 	}
 	name := s.Branding.Name()
 	v := &statusView{Lang: l.HTML(), Title: name, Name: name, Brand: "beacon", Version: s.version(), Icons: statusSprite,
-		L: statusLabelsIn(l), Root: "/", Description: i18n.T(l, "Self-hosted monitoring, bastion and password vault.")}
+		L: statusLabelsIn(l), Root: "/", Description: i18n.T(l, "Agent-native SRE infrastructure.")}
 	v.Mark = mark(v.Brand)
 	v.SignIn, v.private = s.consoleLink(r, l, false)
 	if _, err := r.Cookie(langCookie); err == nil {

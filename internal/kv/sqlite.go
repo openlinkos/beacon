@@ -419,6 +419,9 @@ func (s *SQLite) Where() string {
 	return fmt.Sprintf("sqlite %s (%d bytes, journal %s)", s.path, s.Size(), s.JournalMode())
 }
 
+// Buckets names every bucket that holds a key or has a sequence.
+func (s *SQLite) Buckets(ctx context.Context) ([]string, error) { return bucketNames(ctx, s.read) }
+
 // Handle is the database behind the pools, for what lives beside the key-value space (the event
 // tables): a query on it sees the committed state, not what an open Update holds.
 func (s *SQLite) Handle() *sql.DB { return s.read }

@@ -1,0 +1,53 @@
+# smoke.sh puts its own host name in place of status.example.com.
+monitors:
+  - id: beacon
+    name: beacon
+    type: http
+    target: https://status.example.com/healthz
+    interval: 60
+    timeout: 20
+    retries: 2
+    cert_expiry_days: 14
+    severity: warning
+    failure_domain: monitoring
+    ip_version: ip4
+    http:
+      accepted_status: ["200"]
+      max_redirects: 0
+      require_tls: true
+
+  # The drill's target. A location fails it after four failed checks in a row, 50 seconds apart: by then its last
+  # success is more than three minutes old, the window in which Beacon verifies, with gateway.exercise_target set
+  # to this URL, that every failure was the rehearsal's, and marks the incident as an exercise in its history.
+  - id: drill
+    name: drill
+    type: http
+    target: https://status.example.com/drill/healthz
+    interval: 60
+    timeout: 10
+    retries: 3
+    retry_interval: 50
+    severity: critical
+    failure_domain: monitoring
+    ip_version: ip4
+    http:
+      accepted_status: ["200"]
+      max_redirects: 0
+      require_tls: true
+
+  - id: example.com
+    name: example.com
+    type: http
+    target: https://status.example.com/healthz
+    interval: 60
+    timeout: 20
+    retries: 2
+    cert_expiry_days: 14
+    severity: critical
+    failure_domain: origin-1
+    ip_version: ip4
+    http:
+      method: HEAD
+      accepted_status: ["200"]
+      max_redirects: 0
+      require_tls: true

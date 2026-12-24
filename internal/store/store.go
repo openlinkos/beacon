@@ -46,14 +46,6 @@ var (
 	bucketSessions = []byte("sessions")
 )
 
-// Buckets lists the bucket names the store keeps, for the migration's count check.
-var Buckets = [][]byte{bucketGroups, bucketTokens, bucketMeta, bucketSilences, bucketMachines,
-	bucketSessions, bucketAccounts, bucketLinks, bucketAgents, bucketClients, bucketGrants,
-	bucketAccess, bucketChanges, bucketConfig, bucketConfigChanges, bucketConsole,
-	bucketIncidents, bucketMaintenance, bucketMachineRevisions, bucketOutcomes, bucketOutcomeDeliveries, bucketConsoleTargets, bucketSlackNotices, bucketPageLinkGenerations,
-	bucketRetired, bucketSettings, bucketUserGroups, bucketChallenges,
-	bucketMachineGroups, bucketAccessRules, bucketCommandRules, bucketJobs, bucketClusters, bucketWaitingAlerts}
-
 // ErrLocked means another process holds the database (the service is running).
 var ErrLocked = errors.New("another process has the database open")
 

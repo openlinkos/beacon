@@ -2540,7 +2540,8 @@ components:
         - type: object
           properties:
             state: {$ref: "#/components/schemas/MonitorState"}
-            push_path: {type: string, description: "Where a push monitor's job reports on the gateway, with its token for {token}"}
+            push_url: {type: string, description: "Where a push monitor's job reports, with its token for {token}; left out while public_url is not set"}
+            push_path: {type: string, description: "The path of push_url"}
             has_push_token: {type: boolean}
     Heartbeat:
       type: object
@@ -2655,6 +2656,7 @@ components:
           properties:
             secret: {type: string}
             token: {type: object}
+        push_url: {type: string, description: "The address the new push monitor's job reports to, with its token, shown once; left out while public_url is not set"}
     NotificationRecord:
       type: object
       required: [id, alert, event, to, channel, at, result, attempts]
@@ -4783,9 +4785,11 @@ paths:
       tags: [Governance]
       summary: One section of the system settings
       description: >-
-        Scope: config:write or accounts:write; not an agent. The sections are general (public URL, proxies,
+        Scope: config:write or accounts:write; not an agent. The sections are general (public_url, gateway.public_url for machines where it is another, trusted_proxies, where
+        docker stands for the networks of Beacon's own container,
         language, time zone, branding, links, share-link lifetime, OAuth, the healthchecks.io ping), security (two-factor sign-in required
-        of everyone, session lifetime, recent sign-in window), ssh, storage, probe (builtin_probe: whether Beacon
+        of everyone, session lifetime, recent sign-in window), ssh, storage (retention, VictoriaMetrics, rule_engine.expected: whether Beacon is not ready without a
+        rule engine's Watchdog, turned on by the first one that arrives), probe (builtin_probe: whether Beacon
         checks from itself as its own probe location, beacon, and that location's public name and region), and alerting (grouping, escalation, the
         Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, alert callbacks (agents), change events and the older
         webhook and Slack settings), vault (the hosts API credentials may be sent to, the exposed-password check),
@@ -4879,6 +4883,8 @@ paths:
                 properties:
                   secret: {type: string}
                   token: {type: object}
+                  gateway: {type: string, description: "The address the machine sends to (gateway.public_url, or else public_url); left out while neither is set"}
+                  command: {type: string, description: "For a probe: the Docker command that starts it on the location's machine, its token in it; BEACON_ADDRESS stands for the address while none is set"}
         default: {$ref: "#/components/responses/Error"}
   /openapi.yaml:
     get:
@@ -5237,9 +5243,9 @@ paths:
       tags: [Incidents]
       summary: Change events, newest first
       description: >-
-        Scope: status:read. Deployments, configuration changes and Flux events, which senders post to the gateway
-        (port 17006: POST /api/v1/changes, or /api/v1/changes/flux for Flux's generic provider) with a
-        changes:write token. Kept 30 days by default (changes.keep).
+        Scope: status:read. Deployments, configuration changes and Flux events, which senders post with a
+        changes:write token to /api/v1/changes, or to /api/v1/changes/flux for Flux's generic provider, at Beacon's
+        address or on the gateway's port (17006). Kept 30 days by default (changes.keep).
       parameters:
         - {name: service, in: query, schema: {type: string}}
         - {name: machine, in: query, schema: {type: string}}
@@ -8302,7 +8308,8 @@ paths:
         No credential. A setup link (beacon setup), an invitation, a password reset link or the link that
         confirms an email address (verify), without its code: its kind, an invitation's role, note, who made
         it and the address it was sent to, the account a reset or a confirmation is for, the address a verify
-        link confirms, and the tokens of the person's agents a new password leaves working. A link that does not work is link.not_found
+        link confirms, the tokens of the person's agents a new password leaves working, and what of the
+        install's language and time zone a setup link takes. A link that does not work is link.not_found
         (404: used already, or wrong; counts as a failed attempt from the address), link.expired or
         link.withdrawn (410: whoever made it may no longer make such a link); a setup link once Beacon has
         an account is setup.done (409). Too many failures from the address: auth.too_many_failures (429).
@@ -8324,6 +8331,7 @@ paths:
                   email: {type: string, format: email, description: "Where an invitation was sent; the address a verify link confirms"}
                   expires: {type: string, format: date-time}
                   tokens: {type: array, items: {type: string}}
+                  choose: {type: array, items: {type: string, enum: [language, timezone]}, description: "Setup: what the first owner chooses for the install, as its first start was not given it (BEACON_LANGUAGE, BEACON_TIMEZONE) and nobody has set it since"}
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Identity & Agents]
@@ -8354,8 +8362,8 @@ paths:
                 display_name: {type: string, maxLength: 64}
                 password: {type: string, minLength: 10}
                 revoke_tokens: {type: boolean, description: "Reset: also revoke the tokens of the person's agents"}
-                language: {type: string, enum: [en, zh], description: "Setup: the first owner's browser's language, which becomes the install's language when its first start was not given one (BEACON_LANGUAGE) and nobody has set it since"}
-                timezone: {type: string, examples: [Europe/London], description: "Setup: the first owner's browser's time zone, kept as language is"}
+                language: {type: string, enum: [en, zh], description: "Setup: the install's language, where choose of the link names it. The setup page offers the browser's"}
+                timezone: {type: string, examples: [Europe/London], description: "Setup: the install's time zone, where choose of the link names it. One Beacon does not know is ignored"}
       responses:
         "200":
           description: Signed in, or sign in next; or, for a verify link, the address confirmed
@@ -9828,14 +9836,14 @@ paths:
     post:
       tags: [Monitoring]
       summary: Issue a push monitor's token anew
-      description: "Scope: config:write. The secret is shown once; the old token stops working. The job pushes to the gateway's push_path."
+      description: "Scope: config:write. The secret is shown once; the old token stops working. The job pushes to push_url, or to push_path at Beacon's address while public_url is not set."
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "200":
           description: The token
           content:
             application/json:
-              schema: {type: object, properties: {push_token: {type: object}, push_path: {type: string}}}
+              schema: {type: object, properties: {push_token: {type: object}, push_url: {type: string}, push_path: {type: string}}}
         default: {$ref: "#/components/responses/Error"}
   /tags:
     get:

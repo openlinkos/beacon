@@ -534,6 +534,11 @@ func TestReadyWithoutWatchdog(t *testing.T) {
 	if ok, why := e.b.Ready(); ok || !strings.Contains(why[0], "Watchdog") {
 		t.Errorf("not ready without a Watchdog: %v", why)
 	}
+	none := false
+	e.b.d.Config.RuleEngine.Expected = &none
+	if ok, why := e.b.Ready(); !ok {
+		t.Errorf("ready where no rule engine is in use: %v", why)
+	}
 }
 
 func TestReadyAndHumanDeliveryConfiguration(t *testing.T) {

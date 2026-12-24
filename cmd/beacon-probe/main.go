@@ -4,6 +4,9 @@
 // fetches its targets and modules from the status service's gateway, probes every minute, and pushes
 // the results with a queue on disk for when the gateway cannot be reached.
 //
+// The agent's gateway and token come from BEACON_PROBE_GATEWAY and BEACON_PROBE_TOKEN too, which is how a
+// container is given them.
+//
 //	beacon-probe agent -gateway URL -token-file FILE [-state DIR] [-interval 1m] [-listen 127.0.0.1:17009] [-secrets-dir DIR] [-docker-host ADDR] [-browser ADDR] [-tailscale-socket PATH]
 //	beacon-probe serve [-listen 127.0.0.1:17009] [-modules FILE] [-textfile DIR] [-proc /proc] [-secrets-dir DIR] [-docker-host ADDR] [-browser ADDR] [-tailscale-socket PATH]
 //	beacon-probe check [-modules FILE]                 validate the module file
@@ -47,7 +50,9 @@ func usage(w io.Writer) {
   beacon-probe agent -gateway URL -token-file FILE [-state /var/lib/beacon-probe] [-interval 1m]
                      [-textfile DIR] [-proc /proc] [-listen 127.0.0.1:17009] [-secrets-dir `+probe.DefaultSecretsDir+`]
                      [-docker-host `+probe.DefaultDockerHost+`] [-browser ADDR] [-tailscale-socket PATH]
-                                                     probe, collect and push to the gateway (the agent)
+                                                     probe, collect and push to the gateway (the agent);
+                                                     BEACON_PROBE_GATEWAY, BEACON_PROBE_TOKEN and
+                                                     BEACON_PROBE_TOKEN_FILE stand for the first two
   beacon-probe serve [-listen 127.0.0.1:17009] [-modules FILE] [-textfile DIR] [-proc /proc] [-secrets-dir DIR]
                      [-docker-host ADDR] [-browser ADDR] [-tailscale-socket PATH]
                                                      only answer /probe and /metrics (for a scraper)
@@ -228,11 +233,35 @@ func serve(args []string, stderr io.Writer) int {
 	return 0
 }
 
+func envOr(key, otherwise string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return otherwise
+}
+
+// readToken is the location's token: BEACON_PROBE_TOKEN, or the file's, which is meant when the command line
+// names it.
+func readToken(file string, named bool) (string, error) {
+	if t := strings.TrimSpace(os.Getenv("BEACON_PROBE_TOKEN")); t != "" && !named {
+		return t, nil
+	}
+	b, err := os.ReadFile(file) //nolint:gosec // the operator names it
+	if err != nil {
+		return "", err
+	}
+	t := strings.TrimSpace(string(b))
+	if t == "" {
+		return "", fmt.Errorf("%s is empty", file)
+	}
+	return t, nil
+}
+
 func runAgent(args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	gateway := fs.String("gateway", "", "the status service's gateway, such as https://metrics.example.com")
-	tokenFile := fs.String("token-file", "/etc/beacon-probe/token", "file with the token from 'beacon enroll probe NAME'")
+	gateway := fs.String("gateway", os.Getenv("BEACON_PROBE_GATEWAY"), "Beacon's address for machines, such as https://beacon.example.com (BEACON_PROBE_GATEWAY)")
+	tokenFile := fs.String("token-file", envOr("BEACON_PROBE_TOKEN_FILE", "/etc/beacon-probe/token"), "file with the token from 'beacon enroll probe NAME' (BEACON_PROBE_TOKEN_FILE); without the flag, BEACON_PROBE_TOKEN is the token itself")
 	state := fs.String("state", "/var/lib/beacon-probe", "cache of targets and modules, and the queue")
 	interval := fs.Duration("interval", time.Minute, "how often to probe and push")
 	textfile := fs.String("textfile", "/var/lib/beacon-probe/textfile", "directory of *.prom files (heartbeats); empty for none")
@@ -246,13 +275,15 @@ func runAgent(args []string, stderr io.Writer) int {
 		return 2
 	}
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	b, err := os.ReadFile(*tokenFile)
+	named := false
+	fs.Visit(func(f *flag.Flag) { named = named || f.Name == "token-file" })
+	token, err := readToken(*tokenFile, named)
 	if err != nil || *gateway == "" {
-		log.Error("cannot start: need -gateway and a readable -token-file", "err", err)
+		log.Error("cannot start: need -gateway (BEACON_PROBE_GATEWAY) and a token (BEACON_PROBE_TOKEN, or a readable -token-file)", "err", err)
 		return 1
 	}
 	host := &hostmetrics.Collector{ProcRoot: *proc, TextfileDir: *textfile}
-	a := agent.New(agent.Config{Gateway: *gateway, Token: strings.TrimSpace(string(b)), StateDir: *state, Interval: *interval,
+	a := agent.New(agent.Config{Gateway: *gateway, Token: token, StateDir: *state, Interval: *interval,
 		Prober: &probe.Prober{UserAgent: userAgent(), SecretsDir: *secrets, DockerHost: *docker, Browser: *browser, TailscaleSocket: *tailscale}, Host: host, Log: log})
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

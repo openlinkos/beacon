@@ -1159,14 +1159,15 @@ func (b *Bridge) onCallIDs() []string {
 	return ids
 }
 
-// Ready checks the alerting pipeline's Watchdog and the configured notification providers. The console
-// translates the reasons by their text (frontend/src/areas/monitoring/overview.tsx): change both.
+// Ready checks the rule engine's Watchdog, where one is in use, and the configured notification providers.
+// The console translates the reasons by their text (frontend/src/areas/overview/page.tsx): change both.
 func (b *Bridge) Ready() (bool, []string) {
 	var why []string
 	now := b.now()
 	rt := b.rt()
 	wd := b.watchdogAt.Load()
 	switch {
+	case rt.Config != nil && !rt.Config.RuleEngine.InUse():
 	case wd == 0 && now.Sub(b.started) > watchdogMax:
 		why = append(why, "no Watchdog from the rule engine since start")
 	case wd != 0 && now.Sub(time.Unix(0, wd)) > watchdogMax:

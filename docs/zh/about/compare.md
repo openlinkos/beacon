@@ -1,12 +1,12 @@
 ---
-sourceHash: sha256-190866e2
+sourceHash: sha256-97baf9b1
 ---
 
 # 与同类产品对比
 
 监控对比 [Uptime Kuma](https://github.com/louislam/uptime-kuma)，故障自愈对比[夜莺](https://github.com/ccfos/nightingale)和[蓝鲸监控平台](https://github.com/TencentBlueKing/bk-monitor)，堡垒机对比 [JumpServer](https://github.com/jumpserver/jumpserver)，密码库对比 [Vaultwarden](https://github.com/dani-garcia/vaultwarden) 及 Bitwarden 的客户端。
 
-版本：Beacon `v0.3.0-rc.65`；对方为 2026 年 12 月的开源版本，即 Uptime Kuma 2、夜莺 9.4、蓝鲸监控平台（`master` 分支）、JumpServer 4（社区版），以及 Vaultwarden 配合 Bitwarden 的网页版、浏览器扩展和应用。计划中的功能不标**是**。代码和测试的位置见[怎样核对](#how-to-check)。
+版本：Beacon `v0.3.0-rc.66`；对方为 2026 年 12 月的开源版本，即 Uptime Kuma 2、夜莺 9.4、蓝鲸监控平台（`master` 分支）、JumpServer 4（社区版），以及 Vaultwarden 配合 Bitwarden 的网页版、浏览器扩展和应用。计划中的功能不标**是**。代码和测试的位置见[怎样核对](#how-to-check)。
 
 | 标记 | 含义 |
 | --- | --- |

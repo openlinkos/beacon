@@ -14,11 +14,12 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Beacon's own alerts in words: those its rules raise (deploy/rules, deploy/try/rules) and those it raises
-// from the monitors (package monitor). Their annotations are English and keep the value of the moment the
-// alert fired, so Beacon says itself what each is and what to do, in the language of whoever reads it, from
-// the alert's name, its labels and what it knows now. What the rule wrote stays beside it (GroupView's and
-// AlertBrief's annotations), and nothing here touches an alert's labels, fingerprint or id.
+// Beacon's own alerts in words: those its rules raise (deploy/rules), the same ones where it judges them
+// without a rule engine (package watch), and those it raises from the monitors (package monitor). Their
+// annotations are English and keep the value of the moment the alert fired, so Beacon says itself what each
+// is and what to do, in the language of whoever reads it, from the alert's name, its labels and what it
+// knows now. What the rule wrote stays beside it (GroupView's and AlertBrief's annotations), and nothing
+// here touches an alert's labels, fingerprint or id.
 //
 // An alert is one of Beacon's own when no token sent it and its summary is one that its rule writes or
 // ever wrote: an installation may keep an old copy of the rule files. A rule whose summary someone changed,

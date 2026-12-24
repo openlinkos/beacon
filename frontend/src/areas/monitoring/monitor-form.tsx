@@ -14,7 +14,7 @@ import { bindingOf, machineChange, namesMachine } from './machine-binding'
 import type { EnrolledMachine, MachineBinding } from './machine-binding'
 import { refusedAt, webAddress } from './refused'
 import {
-  gamePorts, gameWords, kafkaMechanisms, monitorTypes, providerWords, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols,
+  gamePorts, gameWords, kafkaMechanisms, monitorTypes, ownAddress, providerWords, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols,
   typeMarks, typeWords, useDockerHosts, useLocations,
 } from './shared'
 import type {
@@ -95,7 +95,7 @@ function monitorLabels(t: (s: string) => string, channels: Channel[]): Labels<Mo
 }
 
 function strip(m: MonitorItem): Monitor {
-  const { state: _state, push_path: _p, has_push_token: _h, ...rest } = m
+  const { state: _state, push_url: _u, push_path: _p, has_push_token: _h, ...rest } = m
   return rest
 }
 
@@ -112,7 +112,7 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const [refused, setRefused] = useState<Record<string, string>>({}) // by the field's id
-  const [added, setAdded] = useState<{ id: string; pushPath: string } | null>(null) // a push monitor, with its address
+  const [added, setAdded] = useState<{ id: string; push: string } | null>(null) // a push monitor, with its address
   const outcome = useRef<HTMLParagraphElement>(null) // comes last in a long form: it is brought into view
   // A new monitor begins with its type: on a phone the dialog's first field, the name, would scroll it away.
   useEffect(() => { if (!existing && innerWidth < 760) document.querySelector<HTMLElement>('.kind[aria-checked=true]')?.focus() }, []) // eslint-disable-line react-hooks/exhaustive-deps -- once, as it opens
@@ -152,12 +152,12 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
       if (!existing && seesExpiry(whole, dockerHosts)) whole.cert_expiry_days = warnDays(whole, true) // as the form shows it
       if (whole.target !== m.target) set('target', whole.target)
       const body = tidy({ ...whole, name: m.name.trim() || (existing ? '' : nameFrom(whole)) })
-      const out = await draft.save<{ monitor: { id: string }; push_token?: { secret: string } }>((_, version) => existing
+      const out = await draft.save<{ monitor: { id: string }; push_token?: { secret: string }; push_url?: string }>((_, version) => existing
         ? api.put('/monitors/' + encodeURIComponent(existing.id), body, { query: { if_version: version } })
         : api.post('/monitors', body))
       toast(existing ? t('Monitor {name} saved', { name: body.name }) : t('Monitor {name} added', { name: body.name }))
       const token = out.push_token
-      if (!existing && token) setAdded({ id: out.monitor.id, pushPath: '/api/v1/push/' + token.secret })
+      if (!existing && token) setAdded({ id: out.monitor.id, push: out.push_url ?? ownAddress() + '/api/v1/push/' + token.secret })
       else await onSaved(out.monitor.id)
     } catch (err) {
       if (err instanceof ApiError && err.code === 'config.conflict' && err.message.includes('machine enrolment')) {
@@ -179,8 +179,8 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
     return (
       <Dialog title={t('Push address')} subtitle={m.name} onClose={done}
         footer={<button type="button" className="button primary" onClick={done}>{t('Done')}</button>}>
-        <Mono copy={s => void copyText(s, t('Copied'), true)}>{added.pushPath}</Mono>
-        <p className="muted-text">{t('Shown once. The job calls it with GET or POST on port 17006.')}</p>
+        <Mono copy={s => void copyText(s, t('Copied'), true)}>{added.push}</Mono>
+        <p className="muted-text">{t('Shown once. The job calls it with GET or POST.')}</p>
         <p className="muted-text">{t('Add ?status=down&msg=… to report a failure, and &ping=… for how long the job took in milliseconds.')}</p>
       </Dialog>
     )

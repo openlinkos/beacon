@@ -38,7 +38,8 @@ export default function UPlotChart({ height = 220, ...props }: ChartProps) {
     if (!el) return
     const css = getComputedStyle(document.documentElement)
     const v = (name: string) => css.getPropertyValue(name).trim()
-    const font = '11.5px ' + v('--font-sans')
+    // whole pixels: uPlot scales only the digits right before px to the screen, of 11.5px the 5
+    const font = '12px ' + v('--font-sans')
     const value = (n: number) => latest.current.format?.(n) ?? fmt.number(n)
     const dayOf = new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en-GB', { month: 'numeric', day: 'numeric' })
     const colours = latest.current.series.map((s, i) => resolve(s.color ?? `var(${palette[i % palette.length]})`, css))
@@ -63,7 +64,7 @@ export default function UPlotChart({ height = 220, ...props }: ChartProps) {
           values: (_u, ticks) => ticks.map(value),
           size: (u, words) => { // as wide as its longest number, so that the plot begins where the card's words do
             if (!words?.length) return 40
-            u.ctx.font = font.replace('11.5', String(11.5 * devicePixelRatio))
+            u.ctx.font = font.replace('12', String(12 * devicePixelRatio))
             return Math.ceil(Math.max(...words.map(w => u.ctx.measureText(w).width)) / devicePixelRatio) + 11
           },
         },

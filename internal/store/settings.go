@@ -87,6 +87,18 @@ func (s *Store) InitSettingsSeeds(cfgBytes, secretBytes, sshBytes []byte, defaul
 	return ver, err
 }
 
+// Defaulted names the settings TakeDefaulted would, and leaves them.
+func (s *Store) Defaulted() ([]string, error) {
+	var out []string
+	err := s.db.View(func(tx kv.Tx) error {
+		if v := tx.Get(bucketSettings, keySettingsDefault); len(v) > 0 {
+			out = strings.Split(string(v), ",")
+		}
+		return nil
+	})
+	return out, err
+}
+
 // TakeDefaulted names the settings a new install took Beacon's defaults for, and forgets them: they are
 // one person's to choose, the first owner's (config.Manager.FirstOwner).
 func (s *Store) TakeDefaulted() ([]string, error) {

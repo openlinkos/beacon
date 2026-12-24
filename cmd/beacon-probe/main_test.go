@@ -88,3 +88,40 @@ func TestSecretsDir(t *testing.T) {
 		t.Fatalf("run without the file: %d %s %s", code, out.String(), errb.String())
 	}
 }
+
+func TestReadToken(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(file, []byte("from-the-file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := readToken(file, false); got != "from-the-file" || err != nil {
+		t.Errorf("the file: %q %v", got, err)
+	}
+	t.Setenv("BEACON_PROBE_TOKEN", " from-the-environment ")
+	if got, err := readToken(file+"-missing", false); got != "from-the-environment" || err != nil {
+		t.Errorf("the variable: %q %v", got, err)
+	}
+	if got, err := readToken(file, true); got != "from-the-file" || err != nil {
+		t.Errorf("a file the command line names: %q %v", got, err)
+	}
+	t.Setenv("BEACON_PROBE_TOKEN", "")
+	if _, err := readToken(file+"-missing", false); err == nil {
+		t.Error("no token at all")
+	}
+	if err := os.WriteFile(file, []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readToken(file, false); err == nil {
+		t.Error("an empty file")
+	}
+}
+
+// The agent says what it lacks when a container gives it neither address nor token.
+func TestAgentNeedsAddressAndToken(t *testing.T) {
+	t.Setenv("BEACON_PROBE_GATEWAY", "")
+	t.Setenv("BEACON_PROBE_TOKEN", "x")
+	var out, errb bytes.Buffer
+	if code := run([]string{"agent", "-state", t.TempDir()}, &out, &errb); code != 1 || !strings.Contains(errb.String(), "BEACON_PROBE_GATEWAY") {
+		t.Fatalf("no address: %d %s", code, errb.String())
+	}
+}

@@ -32,12 +32,13 @@ type settingsSection struct {
 // SettingsSections are the sections and the settings in each.
 var SettingsSections = map[string]settingsSection{
 	// healthchecks, the healthchecks.io ping that says Beacon itself is alive, is the platform's; alerting
-	// keeps it as well, for whoever set it there.
-	"general": {keys: []string{"public_url", "trusted_proxies", "language", "timezone", "branding", "links", "pages", "oauth", "healthchecks"},
+	// keeps it as well, for whoever set it there. gateway holds the machines' address, beside Beacon's own.
+	"general": {keys: []string{"public_url", "gateway", "trusted_proxies", "language", "timezone", "branding", "links", "pages", "oauth", "healthchecks"},
 		secrets: []string{"healthchecks_bridge_url"}},
 	"security": {keys: []string{"security"}},
 	"ssh":      {keys: []string{"ssh"}, secrets: []string{"s3_access_key_id", "s3_secret_access_key"}},
-	"storage":  {keys: []string{"storage", "victoriametrics", "gateway"}, secrets: []string{"victoriametrics_password"}},
+	// rule_engine says whether vmalert, beside VictoriaMetrics, is in use
+	"storage": {keys: []string{"storage", "victoriametrics", "rule_engine", "gateway"}, secrets: []string{"victoriametrics_password"}},
 	// probe is Beacon's own probe location (monitoring's): whether Beacon checks from itself, and the
 	// location's public name and region.
 	"probe": {keys: []string{"builtin_probe"}},

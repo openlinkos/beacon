@@ -1,7 +1,8 @@
 # Probe locations. Whether a monitor is down Beacon judges itself, from the results the probes push through
 # the gateway (docs/guide/monitoring.md): ServiceDown, ServiceDegraded, MainlandPathDegraded and the expiry
-# warnings come from Beacon, with each monitor's own retries, interval, pause and maintenance. These rules keep
-# what only the time-series database sees: a location that has stopped sending anything.
+# warnings come from Beacon, with each monitor's own retries, interval, pause and maintenance. Beacon judges a
+# location that has stopped sending by itself too, under the same name and with the same labels, so that an
+# installation without vmalert has this alert; where both do, it is one alert.
 #
 # Input: probe_success{job="probe"}, pushed by every location's beacon-probe and labelled by the gateway with
 # location and region; the gateway sets job to the kind of token that wrote a sample (probe, host or heartbeat),

@@ -13,6 +13,7 @@ package gateway
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
@@ -74,6 +75,9 @@ type Deps struct {
 	Leader func() bool
 	// Results takes the monitors' results as probes and jobs push them (results.go); nil drops them.
 	Results func([]monitor.Result)
+	// Heard is told that a probe location reported, and when what it sent was measured (never later than
+	// now), whether or not VictoriaMetrics takes it; nil drops it.
+	Heard func(location string, at time.Time)
 	// Screenshots keeps a probe's screenshot of a page (screenshots.go), refusing one of a monitor the
 	// location does not check in a browser with ErrNotChecked; nil answers 404, as an older gateway.
 	Screenshots func(store.Screenshot) error
@@ -87,6 +91,17 @@ var readPaths = []string{
 	"GET /api/v1/query", "POST /api/v1/query", "GET /api/v1/query_range", "POST /api/v1/query_range",
 	"GET /api/v1/series", "POST /api/v1/series", "GET /api/v1/labels", "GET /api/v1/label/{name}/values",
 	"GET /api/v1/metadata", "GET /api/v1/status/{what}", "GET /api/v1/export", "GET /api/v1/rules", "GET /api/v1/alerts",
+}
+
+// MachineRoutes are what machines call, which Beacon's own address answers as well as the gateway's port
+// (package server). The reads of the metrics store are the port's alone: some of their paths are the REST
+// API's there.
+var MachineRoutes = []string{
+	"POST /api/v1/write", "GET /api/v1/targets", "GET /api/v1/modules", "GET /api/v1/agent",
+	"GET /api/v1/agent/requests", "POST /api/v1/agent/requests/{id}", "POST /api/v1/import/prometheus",
+	"GET /api/v1/push/{token}", "POST /api/v1/push/{token}", "POST /api/v1/push",
+	"POST /api/v2/alerts", "POST /api/v1/changes", "POST /api/v1/changes/flux",
+	"POST " + exercise.ObservationPath, "POST " + targets.ScreenshotPath,
 }
 
 type gateway struct {
@@ -416,10 +431,18 @@ func (g *gateway) write(w http.ResponseWriter, r *http.Request, t store.Token) {
 		q.Add("extra_label", l[0]+"="+l[1])
 	}
 	r.URL.Path, r.URL.RawQuery = "/api/v1/write", q.Encode()
+	g.wrote(t)
+	if g.Heard != nil && t.Has("probe:write") {
+		g.Heard(t.Subject, g.Now())
+	}
+	g.serveVM(w, r)
+}
+
+// wrote notes that the token's location or host wrote now.
+func (g *gateway) wrote(t store.Token) {
 	g.mu.Lock()
 	g.lastWrite[t.Subject] = g.Now()
 	g.mu.Unlock()
-	g.serveVM(w, r)
 }
 
 // readBody reads a request's body of at most limit bytes: at once, into a buffer of its length, when the
@@ -501,71 +524,92 @@ func protocol(r *http.Request) int {
 	return max(p, 0)
 }
 
+// storeWait is how long an import waits for VictoriaMetrics to take it: less than a probe waits for the
+// gateway's answer, so that a store that hangs costs the probe one queued batch and not its next checks.
+const storeWait = 15 * time.Second
+
 // importText takes samples in the Prometheus text format (what beacon-probe pushes, and heartbeats),
 // labelled like remote write: a probe's with its location, a host's with its name. A probe or a host
 // writes a heartbeat's sample only for a heartbeat the catalogue gives its machine (machineCheck). A
 // heartbeat token writes only its heartbeat's sample, labelled with the heartbeat it was enrolled for.
-// The text is bounded and checked on its way (imports.go).
+//
+// The text is bounded and checked twice (imports.go): once to judge what is in it, before anything is sent
+// on, so that no alert waits for VictoriaMetrics or is lost with it; then on its way there. When
+// VictoriaMetrics does not take the batch the probe is told so, and sends it again later: the evaluation
+// passes over results it has judged and any older than a location's last (monitor.Evaluator.Observe).
 func (g *gateway) importText(w http.ResponseWriter, r *http.Request, t store.Token) {
 	if g.refuseStandby(w) {
 		return
 	}
-	q := url.Values{}
+	var labels [][2]string
 	var results *collector
-	var body io.Reader
+	var lim importLimits
 	if t.Has("probe:write") || t.Has("host:write") {
-		labels, why := g.labels(t)
-		if why != "" {
+		var why string
+		if labels, why = g.labels(t); why != "" {
 			fail(w, http.StatusForbidden, "location.inactive", why)
 			return
-		}
-		for _, l := range labels {
-			q.Add("extra_label", l[0]+"="+l[1])
 		}
 		location := ""
 		if t.Has("probe:write") {
 			location = t.Subject
 		}
 		results = newCollector(location, "", g.Now())
-		var err error
-		body, err = importBody(r, importLimits{bytes: maxImportBytes, samples: maxImportSamples, forced: names(labels), check: g.machineCheck(t),
-			drop: g.dropped(t), observe: results.observe})
-		if refused(w, err) {
-			return
-		}
-		r.Body = io.NopCloser(body)
-		g.mu.Lock()
-		g.lastWrite[t.Subject] = g.Now()
-		g.mu.Unlock()
+		lim = importLimits{bytes: maxImportBytes, samples: maxImportSamples, forced: names(labels), check: g.machineCheck(t)}
 	} else {
 		if t.Subject == "" {
 			fail(w, http.StatusForbidden, "heartbeat.unnamed", "this heartbeat token names no heartbeat; enrol the heartbeat with beacon enroll heartbeat NAME and send with its token")
 			return
 		}
-		labels := [][2]string{{"job", "heartbeat"}, {"heartbeat", t.Subject}, {"source", "heartbeat"}, {"sender", t.Subject}}
+		labels = [][2]string{{"job", "heartbeat"}, {"heartbeat", t.Subject}, {"source", "heartbeat"}, {"sender", t.Subject}}
 		results = newCollector("", t.Subject, g.Now())
-		b, err := readImport(r, importLimits{bytes: maxHeartbeatBytes, samples: maxHeartbeatSamples, forced: names(labels), check: heartbeatOnly,
-			refuse: heartbeatRefusal, observe: results.observe})
-		if refused(w, err) {
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(b))
-		for _, l := range labels {
-			q.Add("extra_label", l[0]+"="+l[1])
-		}
+		lim = importLimits{bytes: maxHeartbeatBytes, samples: maxHeartbeatSamples, forced: names(labels), check: heartbeatOnly, refuse: heartbeatRefusal}
 	}
-	r.ContentLength = -1 // decompressed, of a length not known in advance
+	sent, err := readBody(w, r, MaxBody)
+	if err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			err = bodyTooLarge(tooLarge)
+		}
+		refused(w, err)
+		return
+	}
+	judge := lim
+	judge.observe, judge.drop = results.observe, g.dropped(t)
+	r.Body = io.NopCloser(bytes.NewReader(sent))
+	body, err := importBody(r, judge)
+	if err == nil {
+		_, err = io.Copy(io.Discard, body)
+	}
+	if lim.refuse == nil {
+		g.wrote(t)
+	}
+	if g.Heard != nil && !results.heard.IsZero() {
+		g.Heard(results.location, results.heard)
+	}
+	if g.Results != nil && (err == nil || lim.refuse == nil) { // a heartbeat's import is refused whole
+		g.Results(results.results())
+	}
+	if refused(w, err) {
+		return
+	}
+
+	r.Body = io.NopCloser(bytes.NewReader(sent))
+	if body, err = importBody(r, lim); refused(w, err) {
+		return
+	}
+	q := url.Values{}
+	for _, l := range labels {
+		q.Add("extra_label", l[0]+"="+l[1])
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), storeWait)
+	defer cancel()
+	r = r.WithContext(ctx)
+	r.Body, r.ContentLength = io.NopCloser(body), -1 // decompressed, of a length not known in advance
 	r.Header.Del("Content-Length")
 	r.Header.Del("Content-Encoding")
 	r.URL.Path, r.URL.RawQuery = "/api/v1/import/prometheus", q.Encode()
 	g.serveVM(w, r)
-	if body != nil {
-		// what VictoriaMetrics did not read (it failed, or is not there) still has results in it
-		_, _ = io.Copy(io.Discard, body)
-	}
-	if g.Results != nil {
-		g.Results(results.results())
-	}
 }
 
 // refused answers an import's error, if there is one, and reports whether it did.

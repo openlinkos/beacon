@@ -22,7 +22,7 @@ golangci-lint run ./...                          # v2.15 (.golangci.yml); and ag
 GOOS=linux golangci-lint run ./...               # some files are Unix-only
 ```
 
-The reference deployment under `deploy/` has its own checks, which the `deploy` workflow runs: `docker compose -f deploy/compose.yaml config -q`, `caddy validate`, `vmalert -dryRun` and `vmalert-tool unittest` on `deploy/rules`, `beacon-probe check` and `beacon config import` on `deploy/catalog` and `deploy/targets`, and `shellcheck` on the scripts.
+What installs Beacon, under `deploy/`, has its own checks, which the `deploy` workflow runs: `docker compose config`, `caddy validate`, `vmalert -dryRun` and `vmalert-tool unittest` on `deploy/rules`, a configuration imported and exported, and `shellcheck` on the scripts. Then it installs the image built from your branch as people do: `deploy/smoke-install.sh` from `compose.yaml` alone, `deploy/smoke-upgrade.sh` over an earlier release, and `deploy/smoke.sh` behind HTTPS. They need a disposable machine with Docker.
 
 ## The documentation site
 
@@ -88,7 +88,7 @@ No sign-off (Developer Certificate of Origin) and no contributor licence agreeme
 
 A release starts as a release candidate: tag `vX.Y.Z-rc.N`. The `release` workflow builds the binaries and archives for `linux/amd64` and `linux/arm64` (reproducibly), signs `SHA256SUMS` and the image `ghcr.io/openlinkos/beacon` with cosign (keyless), attaches SBOMs and build provenance, publishes the GitHub release, then pulls the image anonymously, verifies its signature and runs it once. A pre-release gets only its own image tag. Run the candidate somewhere real; the makers run it in production. When it holds, tag `vX.Y.Z` on the same commit: the release also moves the `vX.Y` and `latest` tags.
 
-Before tagging, move the `CHANGELOG.md` entries from Unreleased to the version, and raise the pinned version in `deploy/.env.example` and `deploy/probe/install.sh`.
+Before tagging, move the `CHANGELOG.md` entries from Unreleased to the version, and raise the version in `deploy/compose.yaml` and `deploy/probe/install.sh`.
 
 The site is not tied to releases: the `site` workflow builds it and publishes it on Cloudflare Pages whenever `docs/` or `CHANGELOG.md` changes on `main`. A pull request that touches them, from a branch of this repository, gets a preview of the site at its own address, linked in a comment on the pull request; every deployment, preview or not, passes the smoke test (`docs/smoke.sh`) first. Moving a page means adding its old address to `docs/public/_redirects`. The version in the site's navigation is the newest one in `CHANGELOG.md`.
 

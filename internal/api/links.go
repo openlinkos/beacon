@@ -39,6 +39,9 @@ type LinkInfo struct {
 	// Tokens, for a reset, are the tokens of the person's agents that a new password leaves working
 	// unless the reset revokes them too.
 	Tokens []string `json:"tokens,omitempty"`
+	// Choose, for a setup link, are those of language and timezone that whoever uses it chooses for the
+	// install, as nobody has given them.
+	Choose []string `json:"choose,omitempty"`
 }
 
 // linkBlocked answers 429 when the address has failed too often.
@@ -105,6 +108,14 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 	}
 	out := LinkInfo{Kind: l.Kind, Role: l.Role, Expires: l.Expires}
 	switch l.Kind {
+	case store.LinkSetup:
+		if s.Settings != nil {
+			var err error
+			if out.Choose, err = s.Settings.FirstOwnerChooses(); err != nil {
+				s.linkError(w, r, err)
+				return
+			}
+		}
 	case store.LinkInvite:
 		out.Note, out.InvitedBy, out.Email = l.Note, l.CreatedBy, l.Email
 	case store.LinkVerify:
@@ -120,9 +131,9 @@ func (s *Server) getLink(w http.ResponseWriter, r *http.Request) {
 
 // useLink takes {username, display_name, password} for a setup link or an invitation, {password,
 // revoke_tokens} for a reset. It answers the finished sign-in, as POST /sign-in does, or {status:
-// sign_in} when the person signs in with the second factor next. A setup link also takes the first
-// owner's browser's {language, timezone}, which become the install's own where its first start took
-// Beacon's defaults for them (config.Manager.FirstOwner).
+// sign_in} when the person signs in with the second factor next. A setup link also takes the {language,
+// timezone} the first owner chose, which become the install's own where its first start took Beacon's
+// defaults for them (config.Manager.FirstOwner).
 func (s *Server) useLink(w http.ResponseWriter, r *http.Request) {
 	if !fromSameSite(w, r) {
 		return
