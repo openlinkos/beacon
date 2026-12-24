@@ -24,7 +24,7 @@ sourceHash: sha256-c2fea79b
 
    ![机器页面，状态为就绪](/media/guide/machine-ready-zh.webp)
 
-安装脚本会在机器上创建 `beacon` 账号，并让机器信任 Beacon 签发的证书。每张证书 5 分钟后失效，所以机器上不需要保存任何人的密钥。
+安装脚本会在机器上创建 `beacon` 账号，并让机器信任 Beacon 签发的证书。机器上不需要保存任何人的密钥。
 
 ## 限制账号能做什么 {#limit-the-account}
 
