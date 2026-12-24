@@ -10,7 +10,7 @@ import CliHelp from '../../.vitepress/reference/CliHelp.vue'
 
 # 命令行
 
-在 Beacon 所在主机的容器里运行 `beacon`。这样运行的命令有所有者的权限，不需要登录。
+在 Beacon 所在主机的容器里运行 `beacon`。这样运行的命令拥有所有者的权限，无需登录。
 
 ```bash
 docker compose exec beacon beacon machine list
@@ -232,13 +232,13 @@ docker compose exec beacon beacon machine list
 
 ## beacon serve {#serve}
 
-容器启动时运行的就是这个命令。其他设置都在[控制台](config.md)里。
+容器启动时运行这个命令。其他设置都在[控制台](config.md)里。
 
 | 参数 | 环境变量 | 默认 | 含义 |
 | --- | --- | --- | --- |
 | `-data-dir` | `BEACON_DATA_DIR` | `/var/lib/beacon` | 存放数据库、`master.key` 和录像的目录 |
 | `-listen` | `BEACON_LISTEN` | `:17001` | 控制台、REST API 和 MCP |
-| `-gateway-listen` | `BEACON_GATEWAY_LISTEN` | `:17006` | [供机器使用的地址](api.md#the-gateway)，或 `off` |
+| `-gateway-listen` | `BEACON_GATEWAY_LISTEN` | `:17006` | [机器上报地址](api.md#the-gateway)，或 `off` |
 | `-ssh-listen` | `BEACON_SSH_LISTEN` | `:17002` | SSH，或 `off` |
 | `-storage` | `BEACON_STORAGE_DRIVER` | `sqlite` | `sqlite` 或 `postgres` |
 | `-postgres-dsn-file` | `BEACON_POSTGRES_DSN_FILE` | | 存放 PostgreSQL 连接串的文件 |
@@ -279,7 +279,7 @@ docker compose exec beacon beacon machine list
 
 | 参数 | 默认 | 含义 |
 | --- | --- | --- |
-| `-gateway` | | Beacon 供机器使用的地址 |
+| `-gateway` | | Beacon 的机器上报地址 |
 | `-token-file` | `/etc/beacon-probe/token` | `beacon enroll probe` 输出的令牌 |
 | `-interval` | `1m` | 检测间隔 |
 | `-state` | `/var/lib/beacon-probe` | 连不上 Beacon 时暂存待上报的结果，最多 64 MB |

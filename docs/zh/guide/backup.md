@@ -1,10 +1,10 @@
 ---
-sourceHash: sha256-bce53ad9
+sourceHash: sha256-ca08f305
 ---
 
 # 备份
 
-需要备份的有两项：Beacon 的数据，以及解密这些数据所需的密钥文件 `master.key`。两项要分开存放。
+需要备份的有两项：Beacon 的数据，以及解密这些数据所需的密钥文件 `master.key`。两项分开存放，只拿到备份的人无法读取其中的密码和凭据。
 
 ## 做一次备份 {#steps}
 
@@ -17,7 +17,7 @@ sourceHash: sha256-bce53ad9
    ```
 
    ::: warning
-   把 `master.key` 保存在其他地方，不要和备份放在一起。丢失 `master.key` 后，所有备份都无法解密。
+   把 `master.key` 保存在备份以外的地方。一旦丢失，所有备份都无法解密。
    :::
 
 2. 备份数据：

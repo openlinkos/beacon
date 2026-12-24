@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-667654ae
+sourceHash: sha256-ba7ce323
 description: "每种监控项的字段、默认值和取值范围，以及检测失败的原因。"
 outline: [2, 3]
 pageClass: rf-page rf-fields-page
@@ -109,7 +109,7 @@ docker run -d --name chromium --restart unless-stopped -p 127.0.0.1:3000:3000 \
 beacon-probe agent -browser 'ws://127.0.0.1:3000?token=a-long-random-token' …
 ```
 
-用 `--remote-debugging-port=9222` 启动的 Chromium 也可以，写作 `http://127.0.0.1:9222`。这个端口只能让拨测程序访问，因为谁能连上，谁就能操作浏览器。
+用 `--remote-debugging-port=9222` 启动的 Chromium 也可以，写作 `http://127.0.0.1:9222`。这个端口只对拨测程序开放，因为能连接它就能操作浏览器。
 
 一个拨测程序同时最多打开两个页面。拨测程序会上传截图（最大 1 MiB）：第一次失败时、失败期间每五分钟、恢复时各一张，正常期间每小时一张。每个拨测节点只保留最近一张失败和最近一张正常的截图，最长 30 天。
 
@@ -160,7 +160,7 @@ Linux 上，拨测程序的用户组要在 `net.ipv4.ping_group_range` 范围内
 curl -fsS "PUSH_ADDRESS?status=up&msg=done&ping=120"
 ```
 
-`status` 是 `up`（默认）或 `down`，`msg` 是一段简短的文字，`ping` 是任务用时的毫秒数。地址只显示一次。没记下来的话，在监控项的菜单里点**新的推送令牌**换一个。
+`status` 是 `up`（默认）或 `down`，`msg` 是一段简短的文字，`ping` 是任务用时的毫秒数。地址只显示一次。地址丢失时，在监控项的菜单里点**新的推送令牌**重新生成。
 
 ### PostgreSQL {#postgres}
 
@@ -176,7 +176,7 @@ curl -fsS "PUSH_ADDRESS?status=up&msg=done&ping=120"
 | `query` | `SELECT 1` | 最多 4096 个字符 |  |
 | `expected` |  | 最多 1024 个字符 | 第一行第一列应当是这个值 |
 
-为拨测单独建一个没有其他权限的账号。不用 TLS，密码也不会以明文发送。
+为拨测单独建一个没有其他权限的账号。不使用 TLS 时，密码也不会以明文发送。
 
 ### MySQL / MariaDB {#mysql}
 

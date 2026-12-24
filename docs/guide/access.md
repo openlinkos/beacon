@@ -1,8 +1,8 @@
 # Access rules
 
-Not everyone on a team needs to log in to every machine. Access rules decide who can use which machines, as which account and until when. You set them under **Bastion › Access rules**.
+People on a team do different work and need different machines. Access rules set, for each person and each agent, which machines they can use, as which account and until when.
 
-## Let a colleague use some machines {#add-a-rule}
+## Give a member or an agent access to machines {#add-a-rule}
 
 A newly installed Beacon has one rule, **Everyone: all machines**, so every member can use every machine. To open only some of them, add your own rules first and delete that one afterwards.
 
@@ -21,18 +21,18 @@ A newly installed Beacon has one rule, **Everyone: all machines**, so every memb
 6. Back in the list, open **Everyone: all machines** and click **Delete rule**.
 
 ::: warning
-Deleting **Everyone: all machines** immediately disconnects anyone no other rule covers. Add the rules you need first.
+Deleting **Everyone: all machines** immediately disconnects every member no other rule covers. Add the rules you need first.
 :::
 
-Rules do not limit owners, who can always use every machine.
+Owners can always use every machine and need no rule.
 
-A colleague's agent needs a rule of its own, and never reaches more machines than the colleague can.
+A member's agent needs a rule of its own, and can use at most the machines that member can.
 
 ## Take access away {#take-away}
 
 When access is no longer needed, open its rule and click **Delete rule**. Any session that depended on this rule alone is closed immediately.
 
-A rule with a **Valid until** date ends on that date without being deleted.
+A rule with a **Valid until** date ends on that date.
 
 ## See who can use a machine {#who}
 
@@ -40,7 +40,7 @@ On the machine's page, open **Authorised users**. For each person it shows the a
 
 ![Authorised users on a machine's page, with accounts and rules](/media/guide/access-who-en.webp)
 
-To see which machines one person can use, filter **Access rules** by **Granted to**.
+To see which machines one member or agent can use, filter **Access rules** by **Granted to**.
 
 ## Pause all access {#stop}
 

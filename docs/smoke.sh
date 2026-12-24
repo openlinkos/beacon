@@ -13,7 +13,7 @@ get() { curl -sS --retry 5 --retry-all-errors --retry-delay 3 "$@"; }
 page() { get -f "$s$1"; }
 has() { page "$1" | grep -F -- "$2" >/dev/null || { echo "$1 lacks: $2" >&2; exit 1; }; }
 
-has / 'Open-source, self-hosted monitoring, bastion and vault'
+has / 'Agent SRE Infra'
 has / 'docker compose up -d'
 has / '/media/social-en.png'
 has / 'hreflang="zh-CN"'

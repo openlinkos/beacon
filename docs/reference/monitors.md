@@ -108,7 +108,7 @@ docker run -d --name chromium --restart unless-stopped -p 127.0.0.1:3000:3000 \
 beacon-probe agent -browser 'ws://127.0.0.1:3000?token=a-long-random-token' …
 ```
 
-A Chromium started with `--remote-debugging-port=9222` works too, as `http://127.0.0.1:9222`. Keep the port to the probe: whoever reaches it drives the browser.
+A Chromium started with `--remote-debugging-port=9222` works too, as `http://127.0.0.1:9222`. Open the port to the probe only, because whoever reaches it controls the browser.
 
 A probe opens two pages at a time. The probe uploads a screenshot (at most 1 MiB) at the first failure, every five minutes while the check keeps failing, on recovery, and hourly while up. The latest failed and the latest passed one of each location are kept, for 30 days at most.
 
@@ -175,7 +175,7 @@ curl -fsS "PUSH_ADDRESS?status=up&msg=done&ping=120"
 | `query` | `SELECT 1` | Up to 4096 characters |  |
 | `expected` |  | Up to 1024 characters | What the first value of the first row must be |
 
-Give the probe an account that can do nothing else. A password is never sent in clear text without TLS.
+Give the probe an account that can do nothing else. Without TLS, the password is still not sent in clear text.
 
 ### MySQL / MariaDB {#mysql}
 

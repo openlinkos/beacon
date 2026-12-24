@@ -1,6 +1,6 @@
 # Session audit
 
-When something breaks in production, the first question is often who did what on the machine beforehand. Beacon records the commands your colleagues and agents run through it and the files they change, and every session can be replayed.
+When something breaks in production, the first question is often who did what on the machine beforehand. Beacon keeps the commands that people and agents run through it, and the files they change, in one record, and every session can be replayed.
 
 ## Find a command and replay it {#replay}
 
@@ -30,7 +30,7 @@ To show a recording to someone without a Beacon account, create a share link. On
 
 Anyone with the link can watch the replay and download the recording without signing in, so do not post it anywhere public. The link expires after 30 days. To end it sooner, click **Revoke all links** in the same menu.
 
-If the menu has no **Create share link**, fill in the **Public address** under **System settings › General** first.
+If the menu has no **Create share link**, the **Public address** is not set: fill it in under **System settings › General** first.
 
 ## Watch or end a session in progress {#live}
 
@@ -38,6 +38,6 @@ Open **Bastion › Sessions**. **Online** lists the sessions that are open now. 
 
 ## Next {#next}
 
-- [Limit who can log in](access.md)
+- [Change who can log in](access.md)
 - [Run a command on many machines](jobs.md)
 - [Authorise an agent to take over your work](agents.md)

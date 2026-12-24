@@ -1,14 +1,14 @@
 ---
-sourceHash: sha256-e685b00e
+sourceHash: sha256-de4f6450
 ---
 
 # 登录机器
 
-机器[添加](machines.md)到 Beacon 以后，你可以在浏览器里登录，也可以继续使用自己电脑上的 ssh。两种方式都不需要机器的密钥，登录后的操作都会被记录。
+机器[添加](machines.md)到 Beacon 以后，你可以在浏览器里登录，也可以继续使用自己电脑上的 ssh。两种方式都无需持有机器的密钥，登录后的操作都可以[回放](sessions.md)。
 
 ## 在浏览器里登录 {#in-the-browser}
 
-浏览器里的终端不需要安装任何软件，适合临时登录查看。
+临时登录查看时，直接使用浏览器里的终端。
 
 1. 打开**堡垒机 › 机器**，点这台机器右边的**连接**，终端会在浏览器里打开。
 
@@ -19,8 +19,6 @@ sourceHash: sha256-e685b00e
 3. 需要传输文件时点**文件**，可以上传、下载，也可以直接编辑机器上的文件。
 
    ![文件窗口，列出一个目录里的文件](/media/guide/files-zh.webp)
-
-这次登录的全部操作，之后都可以[回放](sessions.md)。
 
 ## 用自己电脑上的 ssh {#own-client}
 
@@ -53,6 +51,6 @@ ssh -p 17002 deploy@web-1@beacon.example.com
 
 ## 接下来 {#next}
 
-- [授权同事登录](access.md)
+- [授权成员登录](access.md)
 - [查看操作回放](sessions.md)
 - [登录数据库](databases.md)

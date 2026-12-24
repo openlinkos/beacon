@@ -10,7 +10,7 @@ You need a machine that has Docker and can reach Beacon.
 
    ![The list of probe locations with their state and last check](/media/guide/probe-list-en.webp)
 
-2. Enter an **ID**, such as `tokyo`, and a **Public name**, such as "Japan - Tokyo", then click **Add location**. The ID cannot be changed later. The public name is shown on your status pages.
+2. Enter an **ID**, such as `tokyo`, which cannot be changed later. Enter the **Public name** your status pages will show, such as "Japan - Tokyo", then click **Add location**.
 
 3. In the location's dialog, which opens next, click **Issue token** under **Probe token**. The command is shown only once, so click **Copy** now.
 
@@ -28,7 +28,7 @@ To monitor a service inside a private network, put a location there and tick onl
 
 ## Stop using or remove a location {#remove}
 
-When a location's machine shuts down or goes offline, you need not do anything. The location's status changes to **Not reporting** and its results no longer count towards the verdict.
+When a location's machine shuts down or goes offline, its status changes to **Not reporting** and its results no longer count towards the verdict, so you need not disable it.
 
 A location you no longer use can be removed. First give any monitor that uses only this location another one. Then open the location from the list, click **Remove location**, and run this on its machine:
 

@@ -2,7 +2,7 @@
 
 ## Share a set of passwords with colleagues {#collections}
 
-Put the items you want to share into a collection, and every member of the collection can use them. Only owners and vault admins can add collections.
+Put the passwords your team shares into a collection, then add the people or user groups who need them, each with a permission of their own. Adding a collection takes an owner or a vault admin.
 
 1. Open **Vault › Items** and click the plus sign beside **Collections**.
 2. Enter a name. Under **Members**, enter a colleague's username, choose a permission and click **Add**. To add a whole user group, enter `@` and the group's name.
@@ -25,17 +25,17 @@ To pass some text or a file to someone for a short time, create a Send. It is a 
 
 3. Click **Make the link**, then **Copy link** straight away, and send the link to the recipient. Afterwards, only this browser can copy it again.
 
-The content is encrypted in your browser and the key exists only in the link, so even Beacon cannot read it.
+The content is encrypted in your browser and the key is only in the link, so what Beacon stores is ciphertext.
 
 ## Let an agent use a secret {#agent}
 
-When an agent has to call a service's API, you can let it use the secret without ever showing it the secret.
+When an agent has to call a service's API, grant it the use of that service's API credential. The secret itself stays in the vault.
 
 Add an item of the type **API credential** and enter its **Endpoint**, such as `https://api.example.com`, and its **Secret**. Then open the item, open **Access**, enter the agent's name under **Agent**, choose **Use without seeing** and how long it lasts, and click **Give access**.
 
 ![An item's Access with an agent about to be given it](/media/guide/agent-secret-en.webp)
 
-From then on, Beacon adds the secret to each request the agent makes, and the agent gets only the response. Every use is recorded. For items of other types, see [Authorise an agent](agents.md#secrets).
+From then on, Beacon adds the secret to each request the agent makes and hands it the response, and every use is recorded. Each agent is granted access on its own, and the grant ends when its time is up. For items of other types, see [Authorise an agent](agents.md#secrets).
 
 ## Next {#next}
 

@@ -1,6 +1,6 @@
 # Contributing
 
-Beacon is self-hosted monitoring, a bastion and a password vault. [GOALS.md](GOALS.md) says what it is for, what it will not do, and how to choose when goals pull apart; [AGENTS.md](AGENTS.md) holds the rules for anyone, person or agent, who changes the code. This page is the short form: how to build and test, what a change must respect, and how it gets in and out.
+Beacon is agent-native SRE infrastructure for teams of people and agents: monitoring, alerts, self-healing, a bastion and a vault, with access, authorisation and a record of every action. [GOALS.md](GOALS.md) says what it is for, what it will not do, and how to choose when goals pull apart; [AGENTS.md](AGENTS.md) holds the rules for anyone, person or agent, who changes the code. This page is the short form: how to build and test, what a change must respect, and how it gets in and out.
 
 Before you plan a change, say which goal it serves. A change that serves none waits.
 

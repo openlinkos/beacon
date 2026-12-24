@@ -1,6 +1,6 @@
 # Security
 
-Beacon holds the credentials agents never see, signs the certificates that let them into machines, and decides who is told when something breaks. A hole in it is a hole in every deployment. Please report one privately.
+Beacon is agent-native SRE infrastructure: it keeps a team's credentials, authorises people and agents to reach machines, and decides who is told when something breaks. A hole in it is a hole in every deployment. Please report one privately.
 
 ## Reporting a vulnerability
 
@@ -39,4 +39,4 @@ Out of scope, and best reported to the project concerned: vulnerabilities in Vic
 
 ## How Beacon is built to stay safe
 
-Tokens are stored only as SHA-256 hashes, carry scopes and expire; failed attempts are limited per client address. A probe's or host's token writes only as its own location or host, and an expired machine cannot write. Agents never hold a key for a machine: Beacon signs a certificate valid for five minutes for each connection, and machines trust only its certificate authority; every session is recorded. Secrets are read from files the configuration names and never logged. The rule engine's alerts need the rules token. `/metrics` answers direct connections only. Releases are reproducible, signed with cosign, and carry SBOMs and build provenance; the release notes say how to verify them. Base images are pinned by digest and updated by Dependabot.
+Tokens are stored only as SHA-256 hashes, carry scopes and expire; failed attempts are limited per client address. A probe's or host's token writes only as its own location or host, and an expired machine cannot write. People and agents never hold a key for a machine: Beacon signs a short-lived certificate for each connection, and machines trust only its certificate authority; every session is recorded. Settings and secrets are kept encrypted in Beacon's database and never logged. The rule engine's alerts need the rules token. `/metrics` answers direct connections only. Releases are reproducible, signed with cosign, and carry SBOMs and build provenance; the release notes say how to verify them. Base images are pinned by digest and updated by Dependabot.

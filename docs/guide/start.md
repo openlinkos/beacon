@@ -18,14 +18,14 @@ Databases, scheduled jobs and certificate expiry can be monitored in the same wa
 
 ![The Add channel dialog after a test was sent](/media/guide/channel-add-en.webp)
 
-Leave **Default for new monitors** and **Add to every monitor** ticked, as they are for your first channel.
+For your first channel, **Default for new monitors** and **Add to every monitor** are already ticked. Leave them so, and every monitor you have or add later sends its alerts to this channel.
 
 ## 3. Add a machine {#machine}
 
 You need a machine whose SSH port Beacon can reach.
 
 1. Open **Bastion › Machines**, click **Add machine**, enter a name and an address, and click **Add machine**.
-2. On the machine's page, which opens next, click **Run setup**. Enter the machine's root password or private key and click **Set up**. The password or key is used for this setup only, and Beacon does not keep it.
+2. On the machine's page, which opens next, click **Run setup**. Enter the machine's root password or private key and click **Set up**. The password or key is used for this setup only and is not kept.
 
 ![The machine's Setup tab with Run setup marked](/media/guide/machine-setup-en.webp)
 
@@ -37,7 +37,7 @@ On the machine's page, click **Connect**. A terminal opens in the browser. Type 
 
 Then open **Bastion › Command records** and click **Replay** beside your `uptime` to watch the terminal as it was.
 
-Anything anyone does on this machine can be reviewed in the same way.
+Whatever your colleagues and agents do on this machine later can be replayed in the same way.
 
 ![A session's replay: the terminal on the left, its commands on the right](/media/guide/replay-en.webp)
 

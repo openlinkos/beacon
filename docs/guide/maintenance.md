@@ -18,7 +18,7 @@ During maintenance these monitors raise no alerts, and the downtime does not cou
 
 ## Repeat maintenance on a schedule {#repeat}
 
-Regular work, such as a restart early every Sunday, need not be added each time. Select **Weekly** under **Repeats**, tick the days, and fill in **At** and **For (minutes)**. You can also choose **Every few days** or **Monthly**, or write a **Cron** expression.
+Regular work, such as a restart early every Sunday, can repeat on a schedule. Select **Weekly** under **Repeats**, tick the days, and fill in **At** and **For (minutes)**. You can also choose **Every few days** or **Monthly**, or write a **Cron** expression.
 
 If you cannot say when the work will finish, select **Until ended**, and click **End maintenance** when it is done.
 

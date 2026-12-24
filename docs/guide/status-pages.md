@@ -40,7 +40,7 @@ To serve the status page from a name such as `status.example.com`:
 
 ## Show the status on another site {#badges}
 
-A badge is a small image that follows a monitor's status, for a README or another web page. In the status page's editor, click **⋯** beside a monitor, then **Badges**, then **Copy Markdown**, and paste it where you need it. If the menu has no **Badges**, click **Publish** first to publish your pending changes.
+A badge is a small image that follows a monitor's status, for a README or another web page. In the status page's editor, click **⋯** beside a monitor, then **Badges**, then **Copy Markdown**, and paste it where you need it. If the menu has no **Badges**, you have unpublished changes: click **Publish** first.
 
 ## Next {#next}
 

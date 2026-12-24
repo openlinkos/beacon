@@ -2,7 +2,7 @@
 
 ## Add a notification channel {#add-a-channel}
 
-An alert is seen in time only when it arrives where you already look. A notification channel decides where alerts go: a chat room, a bot or your phone.
+An alert is handled in time when it arrives where your team already looks: the group chat, or a member's phone. Each of those places is a notification channel.
 
 1. Open **Monitoring › Notification channels**, click **Add channel** and choose a type, such as Slack, Telegram, Microsoft Teams, Discord or email.
 
@@ -24,7 +24,7 @@ Follow the link in the notification, or open the alert from **Monitoring › Ale
 
 On the alert's page you can:
 
-- **Acknowledge**: let the others know you are dealing with it. An acknowledged alert is not escalated.
+- **Acknowledge**: let the rest of the team know you are dealing with it. An acknowledged alert is not escalated.
 - **Silence**: stop notifications about it for a set time.
 - **Check again**: have every probe location check immediately, to confirm after a fix that the service is back.
 - **Add note**: write down the cause and what you did. A note that begins with `public:` is shown on the [status page](status-pages.md).
@@ -33,7 +33,7 @@ If someone was not notified, the **Notification record** on the page shows wheth
 
 ## Acknowledge from the chat {#chat}
 
-Alert messages from the Feishu app, Slack and Telegram can carry **Acknowledge** and **Silence** buttons, so you can handle an alert in the chat without opening Beacon.
+Alert messages from the Feishu app, Slack and Telegram can carry **Acknowledge** and **Silence** buttons, so recipients can handle an alert in the chat.
 
 1. Edit the channel and set **Actions from the chat** to **On**. The Feishu app needs no setting: its messages always have the buttons.
 
@@ -49,7 +49,7 @@ When nobody acknowledges a critical alert, Beacon can follow it with a reminder 
 
 2. Open **Monitoring › Notification rules**. Under **Escalation**, set how long an alert can stay unacknowledged before each is sent, and click **Save**.
 
-By default a Feishu buzz is sent after 10 minutes, Pushover after 15, and Bark not at all. Only critical alerts escalate.
+By default a Feishu buzz is sent after 10 minutes, Pushover after 15, and Bark not at all.
 
 ## Next {#next}
 

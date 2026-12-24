@@ -10,7 +10,7 @@ import "../../.vitepress/reference/ref.css"
 
 # 系统设置
 
-只有所有者可以修改，保存后马上生效。时长写成 `30s`、`5m`、`4h` 或 `720h`，在控制台里也可以写天数（`30d`）。
+只有所有者可以修改，保存后立即生效。时长写成 `30s`、`5m`、`4h` 或 `720h`，在控制台里也可以写天数（`30d`）。
 
 ## 系统设置 › 常规 {#general}
 
@@ -225,7 +225,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 
 ## 密钥 {#secrets}
 
-以 `secrets.` 开头的键放在 `secrets` 里，与 `settings` 并列。密钥用 `master.key` 加密保存，保存后不再显示，哪些已经设置看 `configured_secrets`。`""` 表示清除。
+以 `secrets.` 开头的键放在 `secrets` 里，与 `settings` 并列。密钥用 `master.key` 加密保存，保存后不再显示，已设置的密钥列在 `configured_secrets` 里。`""` 表示清除。
 
 密钥只发往当初填写的服务器。修改下面的设置时，要在同一个请求里重新填写密钥：
 

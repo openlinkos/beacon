@@ -1,10 +1,10 @@
 ---
-sourceHash: sha256-ae3dbb72
+sourceHash: sha256-591427cb
 ---
 
 # 部署
 
-## 需要什么 {#requirements}
+## 环境要求 {#requirements}
 
 | | |
 | --- | --- |
@@ -37,7 +37,7 @@ sourceHash: sha256-ae3dbb72
 
 | 变量 | 用途 |
 | --- | --- |
-| `BEACON_LANGUAGE`、`BEACON_TIMEZONE` | 告警和消息的语言（`zh` 或 `en`）和时区。不填的话，在创建第一个账号时选 |
+| `BEACON_LANGUAGE`、`BEACON_TIMEZONE` | 告警和消息的语言（`zh` 或 `en`）和时区。不填时，在创建第一个账号时选择 |
 | `BEACON_BUILTIN_PROBE` | `off`：Beacon 自己不检测监控项 |
 | `BEACON_VM_URL`、`BEACON_VM_USER`、`BEACON_VM_PASSWORD` | [VictoriaMetrics](#victoriametrics) 的地址、用户名和密码 |
 | `BEACON_SSH_HOST_KEY`、`BEACON_SSH_CA_KEY` | 沿用已有的 SSH 主机密钥和证书签发密钥，两个要一起给 |
@@ -59,7 +59,7 @@ sourceHash: sha256-ae3dbb72
 
 ## 受信任的代理 {#trusted-proxies}
 
-访问者的真实地址由代理告诉 Beacon，Beacon 只信这里列出的代理。`docker` 表示 Beacon 容器所在的网络，包括同一台服务器上的代理。
+Beacon 从代理转发的请求里读取访问者的真实地址，并且只信任这里列出的代理。`docker` 表示 Beacon 容器所在的网络，包括同一台服务器上的代理。
 
 代理在另一台机器上时：
 
@@ -104,7 +104,7 @@ BEACON_TRUSTED_PROXIES=docker, 10.0.0.9
    POSTGRES_DSN=postgres://beacon:密码@db.example.com:5432/beacon?sslmode=verify-full
    ```
 
-3. 已经在用 SQLite 的，先把数据移过去。PostgreSQL 里的数据库要是空的：
+3. 已经在用 SQLite 时，先迁移数据。PostgreSQL 里的数据库必须为空：
 
    ```bash
    docker compose stop beacon
@@ -113,11 +113,11 @@ BEACON_TRUSTED_PROXIES=docker, 10.0.0.9
 
 4. 运行 `docker compose up -d`。
 
-备份时先照常[备份](../guide/backup.md)数据卷，里面有密钥文件和录像，再用 `pg_dump` 备份数据库。如果数据库比数据卷旧，密码库会打不开。恢复时先停止 Beacon，恢复数据库，再恢复数据卷。
+备份时先照常[备份](../guide/backup.md)数据卷，里面有密钥文件和录像，再用 `pg_dump` 备份数据库。数据库比数据卷旧时，密码库无法打开。恢复时先停止 Beacon，恢复数据库，再恢复数据卷。
 
 ## 主备 {#standby}
 
-两台服务器共用一个 PostgreSQL。主机停掉大约 15 秒后，备机接替。
+两台服务器共用一个 PostgreSQL。主机停止约 15 秒后，备机接替。
 
 | 两台都要有 | |
 | --- | --- |
@@ -129,7 +129,7 @@ BEACON_TRUSTED_PROXIES=docker, 10.0.0.9
 
 让前面的负载均衡把请求发给 `/healthz` 返回 200 的那台。切换时，正在进行的会话和工具调用会断开，要重新连接。启用主备后不能使用密码库。
 
-## 已有的 VictoriaMetrics {#victoriametrics}
+## 外部 VictoriaMetrics {#victoriametrics}
 
 第一次启动之前，新建 `compose.override.yaml`：
 
@@ -144,9 +144,9 @@ services:
 
 用户名和密码写在 `.env` 的 `BEACON_VM_USER` 和 `BEACON_VM_PASSWORD` 里。启动过之后，在**系统设置 › 存储**里修改。
 
-## 自己的告警规则 {#vmalert}
+## 自定义告警规则 {#vmalert}
 
-Beacon 自己不需要规则引擎。想用 PromQL 写规则，就加上 vmalert：
+要用 PromQL 编写告警规则，加上 vmalert。监控项由 Beacon 判断，不依赖它：
 
 1. 从 [deploy 目录](https://github.com/openlinkos/beacon/tree/main/deploy)取 `compose.vmalert.yaml`、`metrics/` 和 `rules/`，放在 `compose.yaml` 旁边。规则写在 `rules/` 里。
 
@@ -159,9 +159,9 @@ Beacon 自己不需要规则引擎。想用 PromQL 写规则，就加上 vmalert
 
 3. 运行 `docker compose up -d`。
 
-如果已有 `compose.override.yaml`，把它也加进 `COMPOSE_FILE`。以后不用 vmalert 了，在**系统设置 › 存储**里关闭**Watchdog 中断时提醒**。
+如果已有 `compose.override.yaml`，把它也加进 `COMPOSE_FILE`。停用 vmalert 后，在**系统设置 › 存储**里关闭**Watchdog 中断时提醒**。
 
-## 不用容器 {#without-containers}
+## 二进制部署 {#without-containers}
 
 1. 从[版本页](https://github.com/openlinkos/beacon/releases)下载 `beacon`，有 Linux 和 macOS 的 x86_64 和 arm64 版。再下载 [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics/releases)。
 
@@ -182,11 +182,11 @@ Beacon 自己不需要规则引擎。想用 PromQL 写规则，就加上 vmalert
 
 代理在同一台机器上时，把 `BEACON_TRUSTED_PROXIES` 设为 `127.0.0.1`。全部参数见[命令行](cli.md)。
 
-## 用 install.sh 安装的旧部署 {#from-install-sh}
+## 从 install.sh 迁移 {#from-install-sh}
 
 旧的文件可以继续使用：在 `.env` 里改 `BEACON_VERSION`，再运行 `docker compose pull && docker compose up -d`。
 
-想改成只用一个文件，先[备份](../guide/backup.md)，再在原来的目录里操作：
+要改用单个 `compose.yaml`，先[备份](../guide/backup.md)，再在原目录里操作：
 
 1. 把旧文件移开：
 
@@ -215,7 +215,7 @@ Beacon 自己不需要规则引擎。想用 PromQL 写规则，就加上 vmalert
 
 账号、机器、拨测节点和正在进行的告警都会保留。
 
-## 怎样保存密钥 {#secrets}
+## 密钥存储 {#secrets}
 
 | 内容 | 保存方式 |
 | --- | --- |
@@ -228,4 +228,4 @@ Beacon 自己不需要规则引擎。想用 PromQL 写规则，就加上 vmalert
 | Send 的内容 | 在浏览器里加密，密钥只在链接里 |
 | 会话的录像 | 不加密，只有 Beacon 的系统账号能读 |
 
-谁同时拿到 `master.key` 和数据库，就能读出全部密钥，所以两样要分开保存。发现安全问题，请按[安全政策](https://github.com/openlinkos/beacon/blob/main/SECURITY.md)私下报告。
+同时拿到 `master.key` 和数据库就能读出全部密钥，所以两者要分开保存。发现安全问题，请按[安全政策](https://github.com/openlinkos/beacon/blob/main/SECURITY.md)私下报告。

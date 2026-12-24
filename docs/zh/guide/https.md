@@ -1,14 +1,14 @@
 ---
-sourceHash: sha256-92755a50
+sourceHash: sha256-0931101b
 ---
 
 # 配置 HTTPS
 
-服务器上的 Beacon 必须通过域名和 HTTPS 访问。先把域名（例如 `beacon.example.com`）解析到服务器，再根据服务器上是否已有反向代理，按对应的一节配置。
+团队成员通过域名和 HTTPS 访问服务器上的 Beacon。先把域名（例如 `beacon.example.com`）解析到服务器，再根据服务器上是否已有反向代理，按对应的一节配置。
 
 ## 没有反向代理 {#built-in}
 
-服务器上没有反向代理时，由 Beacon 自带的 Caddy 申请证书。
+服务器上没有反向代理时，使用 Beacon 自带的 Caddy。
 
 1. 放行服务器的 80 和 443 端口。
 
@@ -21,7 +21,7 @@ sourceHash: sha256-92755a50
 
 3. 运行 `docker compose up -d`，等一会儿，打开 `https://beacon.example.com`。
 
-证书会自动申请并自动续期。
+证书由它自动申请和续期。
 
 ## 已有反向代理 {#own-proxy}
 

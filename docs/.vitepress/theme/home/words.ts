@@ -4,9 +4,6 @@ import { useData } from 'vitepress';
 import { computed } from 'vue';
 import type { Recording } from './recording.data';
 
-/** The day of the recording, in words. */
-const day = (r: Recording, language: string): string => new Intl.DateTimeFormat(language, { timeZone: 'UTC', dateStyle: 'long' }).format(new Date(r.day));
-
 const en = {
   docs: 'Docs',
   changelog: 'Changelog',
@@ -42,9 +39,9 @@ const en = {
   terminal: 'Replay: an agent finds and fixes the fault in the shop',
   play: 'Play',
   film: (r: Recording) =>
-    `Recorded on a demonstration machine at ${r.facts.session.at.slice(0, 5)} on ${day(r, 'en-GB')}. ` +
-    (r.took > r.lasts ? `${r.took} seconds in all, with pauses over ${r.idle} seconds shortened` : `${r.took} seconds, uncut`) +
-    '. The fault was set up for the demonstration. A self-healing rule started Claude Code when the alert fired, and it ran every command.',
+    'A complete recording from a demonstration environment, ' +
+    (r.took > r.lasts ? `${r.took} seconds long with pauses over ${r.idle} seconds shortened` : `${r.took} seconds long`) +
+    '. The fault was set up in advance.',
   licence: 'Apache License 2.0',
   privacy: { text: 'Privacy', link: 'https://openlinkos.com/privacy' },
 };
@@ -84,9 +81,9 @@ const zh: typeof en = {
   terminal: '回放：Agent 排查并修复商城的故障',
   play: '播放',
   film: (r) =>
-    `${day(r, 'zh-CN')} ${r.facts.session.at.slice(0, 5)} 录于演示环境，` +
-    (r.took > r.lasts ? `全长 ${r.took} 秒，超过 ${r.idle} 秒的停顿已剪短` : `${r.took} 秒，未剪辑`) +
-    '。故障是人为制造的。自愈规则在告警时启动了 Claude Code，全部命令由它执行。',
+    '演示环境中的完整录像，' +
+    (r.took > r.lasts ? `全程 ${r.took} 秒，超过 ${r.idle} 秒的停顿已剪短` : `全程 ${r.took} 秒`) +
+    '，故障为预先设置。',
   licence: 'Apache 许可证 2.0',
   privacy: { text: '隐私说明', link: 'https://openlinkos.com/zh/privacy' },
 };

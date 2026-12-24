@@ -27,9 +27,9 @@ Change them under **Bastion › SSH access**. Their keys are in [System settings
 | **Keep sessions for** | How long sessions, recordings, command records and file transfers stay, 180 days by default |
 | **Recordings go to** | This machine, or S3-compatible storage |
 
-## A machine that connects to Beacon {#behind-nat}
+## Machines behind NAT {#behind-nat}
 
-For a machine Beacon cannot reach. The machine must be able to reach Beacon's public address.
+For a machine Beacon cannot connect to directly. The machine must be able to reach Beacon's public address.
 
 1. On the machine, as root, make a key and copy the public key it prints:
 
@@ -56,9 +56,9 @@ docker compose exec beacon beacon machine connector nas-1 -key "ssh-ed25519 AAAA
 
 Give each machine a key of its own.
 
-## Through another machine {#gateway}
+## Through a gateway {#gateway}
 
-For a network with one machine that can be reached from outside. That machine is the gateway. Nothing is installed on it.
+For a network with one machine that can be reached from outside. That machine serves as the gateway, with nothing installed on it.
 
 1. [Add the gateway](../guide/machines.md#add-a-machine) as any machine, for example `edge-1`.
 
@@ -181,7 +181,7 @@ Beacon gives the inventory, and `ansible-playbook` runs on your computer with an
 
 Telnet devices are not in the inventory. `become` uses `sudo` on the machine, and `sudoers` there says what it may do.
 
-## Say which alert it was for {#run}
+## Agent runs {#run}
 
 An agent using `ssh` can add the alert's id and a reason. The timeline can then be filtered by it:
 
@@ -192,7 +192,7 @@ ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the 
 
 `BEACON_RUN` is the `ALERT/DELIVERY` Beacon gave when it notified the agent, or an id of the agent's own. `BEACON_REASON` is one line. With Beacon's **SSH config**, setting environment variables of these names is enough.
 
-## The CSV of machines {#import}
+## CSV import format {#import}
 
 | Column | Content |
 | --- | --- |
@@ -205,7 +205,7 @@ ssh -o SetEnv=BEACON_RUN=0cdfbada62dd/9f3c -o SetEnv="BEACON_REASON=restart the 
 
 Separate several values in one cell with semicolons. A file has at most 500 rows and 1 MiB, in UTF-8.
 
-## A Mac {#macos}
+## macOS machines {#macos}
 
 1. Turn on **Remote Login** in **System Settings › General › Sharing**, and make an account called `beacon`.
 
@@ -236,7 +236,7 @@ From OpenSSH 9.8, sshd refuses an address for a while after failed logins from i
 PerSourcePenaltyExemptList 203.0.113.7
 ```
 
-Earlier versions do not know this line. Do not add it there.
+Earlier versions do not support this line. Do not add it there.
 
 ## Pause access from the command line {#pause}
 

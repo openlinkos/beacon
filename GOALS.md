@@ -2,13 +2,13 @@
 
 ## Purpose
 
-Beacon is a self-hosted service for operations teams. It has three functions, monitoring, a bastion and a vault, on one set of accounts and one audit log.
+Beacon is agent-native SRE infrastructure (Agent SRE Infra) for teams whose people and agents look after the same production systems. It has monitoring, alerts, self-healing, a bastion and a vault, grants each person and each agent access to the machines and credentials they need, and keeps a record of every action.
 
-People can authorise an agent to take over their work.
+Its functions share one set of accounts and one audit log. People can authorise an agent to take over their work.
 
 ## Who it is for
 
-Operations engineers who host their own services, from one person with a dozen machines to a small team. Beacon's makers run their own operations on it first.
+Teams that host their own services, from one person with a dozen machines to a small team of people and agents. Beacon's makers run their own operations on it first.
 
 ## Functions
 

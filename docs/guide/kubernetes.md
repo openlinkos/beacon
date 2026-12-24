@@ -1,6 +1,6 @@
 # Kubernetes
 
-Hand every colleague a copy of the cluster's kubeconfig, and a leaked credential is hard to trace or take back. Once a cluster is added to Beacon, its credential stays in Beacon: colleagues look at pods in the browser or connect kubectl through Beacon, and every request is recorded.
+Hand every person and agent a copy of the cluster's kubeconfig, and a leaked credential is hard to trace or take back. Once a cluster is added to Beacon, its credential stays in Beacon. People and agents reach the cluster through Beacon, each with their own access, and every request is recorded.
 
 ## Add a cluster {#add-a-cluster}
 
@@ -22,7 +22,7 @@ Beacon stores the cluster's credential encrypted and never shows it again.
 
 ## Look at pods in the browser {#pods}
 
-You can look into a pod without opening a terminal for kubectl. Open **Objects** on the cluster's page and click a pod. You can read its **YAML**, **Events** and **Logs**, open a **Terminal** in a container, or upload and download under **Files**.
+When you are looking into a problem, open **Objects** on the cluster's page and click a pod. You can read its **YAML**, **Events** and **Logs**, open a **Terminal** in a container, or upload and download under **Files**.
 
 ![Objects on the cluster's page, listing pods](/media/guide/cluster-page-en.webp)
 
@@ -35,7 +35,7 @@ export KUBECONFIG=~/Downloads/beacon-prod.kubeconfig
 kubectl get pods -A
 ```
 
-The file is valid for 12 hours, after which you download a new one. Before a colleague can use the cluster, add it to an [access rule](access.md) for them. They then download a kubeconfig of their own.
+The file is valid for 12 hours, after which you download a new one. Before another member can use the cluster, add it to an [access rule](access.md) for them. They then download a kubeconfig of their own.
 
 ## When a kubeconfig cannot be imported {#service-account}
 
@@ -68,6 +68,6 @@ Everyone who uses the cluster through Beacon works with this account's permissio
 
 ## Next {#next}
 
-- [Authorise a colleague to use the cluster](access.md)
+- [Authorise a member to use the cluster](access.md)
 - [Replay a session](sessions.md)
 - [Authorise an agent to take over your work](agents.md)

@@ -105,7 +105,7 @@ Give numbers in international format, such as `+15551234567`.
 | --- | --- | --- |
 | Webhook (signed JSON) | `webhook` | A URL and a signing secret. The format is in [Webhooks](webhooks.md#notifications) |
 
-## Settings of every channel {#common}
+## Common settings {#common}
 
 | Field | API | What it does |
 | --- | --- | --- |
@@ -176,14 +176,14 @@ Alerts arrive as cards with buttons, and the same card changes when the alert en
 
 To receive the button clicks over HTTP instead, see `feishu.callback` in [System settings](config.md#feishu).
 
-## Who may press the buttons {#chat-actions}
+## Actions from the chat {#chat-actions}
 
-- Only the recipients under **Monitoring › Notification rules** can use them. Beacon recognises each by their ID in that chat, and anyone else who clicks gets a message saying so.
+- Only the recipients under **Monitoring › Notification rules** can press the buttons. Beacon recognises each by their ID in that chat, and anyone else who clicks gets a message saying so.
 - **Acknowledge** stops the escalation. **Silence** lasts 1, 4 or 24 hours. Both are recorded under the name of the person who clicked.
 - Buttons on a message about an earlier failure, or after the recovery, do nothing.
-- Beacon needs no public address for this. When it cannot receive the clicks, the channel's form says why.
+- Receiving the clicks needs no public address. When it cannot receive the clicks, the channel's form says why.
 
-## Channels of the notification rules {#rule-channels}
+## Notification rule channels {#rule-channels}
 
 The group **Notification rules** in the list of types holds four channels, and you can add only one of each. They receive the alerts of every monitor, and [escalation](config.md#escalation-and-acknowledgements) uses them.
 

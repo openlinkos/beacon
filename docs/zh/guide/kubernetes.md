@@ -1,10 +1,10 @@
 ---
-sourceHash: sha256-4cf4fd5e
+sourceHash: sha256-e273f268
 ---
 
 # Kubernetes
 
-把集群的 kubeconfig 分发给每位同事，凭据一旦泄露就很难追查和收回。集群添加到 Beacon 以后，凭据只保存在 Beacon 里：同事在浏览器里查看 Pod，或者让 kubectl 通过 Beacon 连接，每个请求都有记录。
+把集群的 kubeconfig 分发给每个成员和 Agent，凭据一旦泄露就很难追查和收回。集群添加到 Beacon 以后，凭据只保存在 Beacon 里，成员和 Agent 按各自的授权通过 Beacon 访问集群，每个请求都有记录。
 
 ## 添加集群 {#add-a-cluster}
 
@@ -26,7 +26,7 @@ sourceHash: sha256-4cf4fd5e
 
 ## 在浏览器里查看 Pod {#pods}
 
-排查问题时不必打开终端使用 kubectl。在集群页面的**对象**里点一个 Pod，可以查看 **YAML**、**事件**和**日志**，还可以打开**终端**进入容器，或者在**文件**里上传和下载文件。
+排查问题时，在集群页面的**对象**里点一个 Pod，可以查看 **YAML**、**事件**和**日志**，还可以打开**终端**进入容器，或者在**文件**里上传和下载文件。
 
 ![集群页面的对象，列出 Pod](/media/guide/cluster-page-zh.webp)
 
@@ -39,7 +39,7 @@ export KUBECONFIG=~/Downloads/beacon-prod.kubeconfig
 kubectl get pods -A
 ```
 
-这个文件的有效期是 12 小时，过期后重新下载。同事要使用这个集群，先在[授权规则](access.md)里把集群授权给他，再由他下载自己的 kubeconfig。
+这个文件的有效期是 12 小时，过期后重新下载。其他成员要使用这个集群，先在[授权规则](access.md)里为其授权，再由本人下载自己的 kubeconfig。
 
 ## kubeconfig 不能导入时 {#service-account}
 
@@ -72,6 +72,6 @@ kubectl -n kube-system get secret beacon -o jsonpath='{.data.token}' | base64 -d
 
 ## 接下来 {#next}
 
-- [授权同事使用集群](access.md)
+- [授权成员使用集群](access.md)
 - [查看操作回放](sessions.md)
 - [授权 Agent 接替你的工作](agents.md)

@@ -9,9 +9,9 @@
 
 3. The link is shown only this once, so copy it straight away and send it to that person alone. It works once and expires after 24 hours.
 
-They are in once they open the link and choose a username and a password.
+They can sign in once they open the link and choose a username and a password. Each member has an account of their own, and what they do is recorded under it.
 
-Each role can do everything the roles above it can:
+A role decides what a member can do, and each role includes everything in the rows above it:
 
 | Role | Can |
 | --- | --- |

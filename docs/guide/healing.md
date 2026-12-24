@@ -16,7 +16,7 @@ First [save a job](jobs.md#schedule), such as `sudo systemctl restart nginx`, an
 
    ![The Add rule dialog with a service, a job and a machine](/media/guide/healing-add-en.webp)
 
-5. Click **Save**. The rule runs at the next matching alert.
+5. Click **Save**.
 
 To avoid restart loops, a rule runs once for each failure, and at most 3 times an hour on one machine. After the job succeeds, the alert ends only when the checks pass again.
 
@@ -32,7 +32,7 @@ If you would rather decide each time, add no rule. When an alert fires, click **
 
 ## Notify another system {#callback}
 
-Besides running a job, a healing rule can notify a program of your own or start a GitHub workflow when something fails. With **Kind** set to **HTTP callback**, the alert is sent to the **URL** you enter. With **GitHub workflow**, a workflow starts in your repository. [Webhooks](../reference/webhooks.md) describes what is sent.
+A healing rule can also hand the alert to a program of your own. With **Kind** set to **HTTP callback**, the alert is sent to the **URL** you enter. With **GitHub workflow**, it starts a workflow in your repository. [Webhooks](../reference/webhooks.md) describes what is sent.
 
 ## Next {#next}
 

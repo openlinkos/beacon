@@ -1,6 +1,6 @@
 # Browser extension
 
-With the browser extension installed, you no longer copy passwords out of the vault: one click fills them in when you sign in to a website.
+With the browser extension installed, the usernames and passwords in your vault are filled in on a website's sign-in page.
 
 ## Install and connect {#install}
 
@@ -19,7 +19,7 @@ On a website's sign-in page, click the Beacon icon in the toolbar, then **Fill**
 
 ![The extension lists the logins for this site, each with a Fill button](/media/guide/extension-fill-en.webp)
 
-You can also press Ctrl+Shift+L, or ⌘⇧L on a Mac. The extension fills the form but never submits it.
+You can also press Ctrl+Shift+L, or ⌘⇧L on a Mac. The extension fills the form and leaves submitting it to you.
 
 If the login you want is not listed, its item probably lacks the website's address. Add the address to the item and the login appears.
 

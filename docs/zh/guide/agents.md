@@ -1,10 +1,12 @@
 ---
-sourceHash: sha256-9d207278
+sourceHash: sha256-f23a1a07
 ---
 
 # 授权 Agent
 
-Claude Code、Codex 等 Agent 接入 Beacon 后，可以在你授权的范围内替你查看告警、登录机器、执行命令。Agent 的每一步操作都有记录，授权可以随时收回。
+Claude Code、Codex 等 Agent 接入 Beacon 后，每个都有自己的身份。你为它设定权限、可以登录的机器和有效期，它在这个范围内接替你处理告警和登录机器。团队接入多个 Agent 时，各自的授权互不影响，操作也记录在各自名下。
+
+接入后的 Agent 在你发出指令时工作。要让它在告警触发时自动开始，再添加一条[自愈规则](agent-alerts.md#start)，由规则启动它。
 
 ## 连接 Claude Code {#connect}
 
@@ -24,7 +26,7 @@ Claude Code、Codex 等 Agent 接入 Beacon 后，可以在你授权的范围内
 
    ![授权页面，可以选择权限、机器和有效期](/media/guide/agent-consent-zh.webp)
 
-4. 回到 Claude Code 试一下，比如对它说：“列出 Beacon 上的机器，看看 web-1 的磁盘还剩多少。”
+4. 回到 Claude Code，交给它一件事，例如：“列出 Beacon 上的机器，看看 web-1 的磁盘还剩多少。”
 
 其他客户端的步骤相同，登录时打开的是同一个授权页面：
 
@@ -36,11 +38,11 @@ Claude Code、Codex 等 Agent 接入 Beacon 后，可以在你授权的范围内
 
 无法打开网页的程序（例如运行在服务器上的脚本）需要使用令牌：在**用户管理 › Agent** 点**新建 Agent**，**连接方式**选**令牌**。
 
-通过浏览器登录的 Agent 不能访问 Kubernetes 集群。需要 Agent 使用 `kubectl` 时，同样为它创建一个令牌。
+Agent 需要用 `kubectl` 访问 Kubernetes 集群时，同样为它创建一个令牌，浏览器登录的授权不包含集群。
 
-## 让它使用密码库里的条目 {#secrets}
+## 授权 Agent 使用条目 {#secrets}
 
-Agent 只能使用你明确授权的条目。
+密码库里的条目需要逐个授权给 Agent，每个 Agent 的授权分开设置。
 
 在**密码库**里打开这个条目，展开**访问权限**，在 **Agent** 一栏填写 Agent 的名称（即授权页面上的名称，例如 `claude-code`），选择方式和有效期，点**授权**。
 
@@ -48,16 +50,16 @@ Agent 只能使用你明确授权的条目。
 
 方式有两种：
 
-- **使用但看不到**：用于 API 凭据。请求由 Beacon 附上密钥发出，Agent 只得到结果，看不到密钥。
+- **使用但看不到**：用于 API 凭据。请求由 Beacon 附上密钥发出，Agent 得到的是请求的结果。
 - **读取密钥**：用于其他类型的条目。Agent 可以读取内容，每次读取都有记录。
 
-## 查看它做了什么 {#review}
+## 查看 Agent 的操作 {#review}
 
 打开**用户管理 › Agent**，点开这个 Agent，在 **⋯** 菜单里点**时间线**。Agent 执行过的命令、修改过的文件和打开过的会话按时间顺序列出，会话可以回放。
 
 ![Agent 页面，显示角色和当前权限](/media/guide/agent-page-zh.webp)
 
-## 暂停或收回 {#stop}
+## 收回授权 {#stop}
 
 根据需要停止的范围，选择下面一种方式：
 
