@@ -45,6 +45,7 @@ const rows = computed(() => {
         <i class="lit" />
     <header>
       <span>{{ t.timeline }}</span>
+      <button type="button" @click="$emit('again')">{{ t.again }}</button>
     </header>
     <ol>
       <li v-for="(row, i) in rows" :key="i" :class="{ less: row.less }" :style="{ '--at': `${row.at.toFixed(2)}s` }">
@@ -155,12 +156,11 @@ header {
 }
 
 button {
-  display: grid;
-  width: 30px;
-  height: 30px;
+  padding: 4px 10px;
   border-radius: 6px;
   color: var(--ink-2);
-  place-items: center;
+  font-size: 13px;
+  font-weight: 400;
 }
 
 button:hover {

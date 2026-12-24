@@ -30,9 +30,6 @@ const again = (): void => {
   run.value += 1;
   wait();
 };
-const enter = (event: PointerEvent): void => {
-  if (over.value && event.pointerType === 'mouse' && !matchMedia('(prefers-reduced-motion: reduce)').matches) again();
-};
 onMounted(() => {
   const sheet = night.value?.querySelector('.sheet');
   if (!sheet || !('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return wait();
@@ -58,7 +55,7 @@ onBeforeUnmount(() => {
   <section ref="night" class="night on-night" :class="{ held }">
     <div class="in">
       <div class="words"><slot /></div>
-      <HomeChain :key="`c${run}`" class="chain" @pointerenter="enter" />
+      <HomeChain :key="`c${run}`" class="chain" />
       <HomeSheet :key="`s${run}`" class="sheet" :turned="run > 0" @again="again" />
     </div>
   </section>
