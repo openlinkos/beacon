@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c7ddb75e
+sourceHash: sha256-90b007d5
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -103,7 +103,7 @@ import "../../.vitepress/reference/ref.css"
 
 ## 告警 {#alert-rules}
 
-监控项由 Beacon 判断，其他规则由 vmalert 执行，文件在 `deploy/rules/`。
+监控项、拨测节点和到期资源由 Beacon 自己判断。其他告警需要安装 [vmalert](deployment.md#vmalert)，由它执行 `deploy/rules/` 里的规则。这些规则里也有 `ProbeLocationDown` 和 `ResourceExpiring`，两边同时触发时只会收到一条告警。
 
 | 告警 | 级别 | 来源 | 条件 |
 | --- | --- | --- | --- |
@@ -112,8 +112,8 @@ import "../../.vitepress/reference/ref.css"
 | `MainlandPathDegraded` | `warning` | Beacon | 中国大陆的拨测节点全部失败而其他节点正常，持续 5 分钟 |
 | `CertificateExpiring` | `warning`、`critical` | Beacon | 证书在监控项设定的天数内到期（`warning`），或 7 天内到期（`critical`） |
 | `DomainExpiring` | `warning`、`critical` | Beacon | 域名同上 |
-| `ProbeLocationDown` | `warning` | `probes.yml` | 拨测节点 10 分钟没有上报 |
-| `ResourceExpiring` | `warning`、`critical` | `expiry.yml` | 资源在 30 天内到期（`warning`），或 7 天内到期（`critical`） |
+| `ProbeLocationDown` | `warning` | Beacon | 拨测节点 15 分钟没有上报 |
+| `ResourceExpiring` | `warning`、`critical` | Beacon | 资源在 30 天内到期（`warning`），或 7 天内到期（`critical`） |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | 节点正常，但不在 DNS 轮询里 |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | 备用节点在轮询里 |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | 轮询里有不属于任何拨测节点的地址 |

@@ -102,7 +102,7 @@ A host enrolled with `beacon enroll host` has `job="host"` and `host`. A job tha
 
 ## Alerts {#alert-rules}
 
-Beacon judges the monitors. vmalert evaluates the other rules, which are files in `deploy/rules/`.
+Beacon itself judges the monitors, the probe locations and the expiring resources. The other alerts need [vmalert](deployment.md#vmalert), which evaluates the rules in `deploy/rules/`. `ProbeLocationDown` and `ResourceExpiring` are among those rules too; when both raise one, you get a single alert.
 
 | Alert | Severity | From | When |
 | --- | --- | --- | --- |
@@ -111,8 +111,8 @@ Beacon judges the monitors. vmalert evaluates the other rules, which are files i
 | `MainlandPathDegraded` | `warning` | Beacon | All locations in mainland China fail and the others succeed, for 5 minutes |
 | `CertificateExpiring` | `warning`, `critical` | Beacon | A certificate expires within the monitor's days (`warning`) or within 7 days (`critical`) |
 | `DomainExpiring` | `warning`, `critical` | Beacon | The same for a domain |
-| `ProbeLocationDown` | `warning` | `probes.yml` | A location sent nothing for 10 minutes |
-| `ResourceExpiring` | `warning`, `critical` | `expiry.yml` | A resource expires within 30 days (`warning`) or within 7 days (`critical`) |
+| `ProbeLocationDown` | `warning` | Beacon | A location sent nothing for 15 minutes |
+| `ResourceExpiring` | `warning`, `critical` | Beacon | A resource expires within 30 days (`warning`) or within 7 days (`critical`) |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | A node works, but its DNS rotation leaves it out |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | A standby node is in the rotation |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | The rotation has an address of no location |

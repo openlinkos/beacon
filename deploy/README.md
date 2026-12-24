@@ -7,7 +7,7 @@ docker compose up -d
 docker compose exec beacon beacon setup    # prints the link that makes the first account
 ```
 
-Beacon answers at `http://localhost:17001`. On a server, put its address into a file `.env` beside `compose.yaml`: `BEACON_PUBLIC_URL=https://beacon.example.com` with your own reverse proxy in front of port 17001, and `COMPOSE_PROFILES=https` too where there is none. [docs/self-hosting/install.md](../docs/self-hosting/install.md) goes through it.
+Beacon answers at `http://localhost:17001`. On a server, put its address into a file `.env` beside `compose.yaml`: `BEACON_PUBLIC_URL=https://beacon.example.com` with your own reverse proxy in front of port 17001, and `COMPOSE_PROFILES=https` too where there is none. [Install](../docs/guide/install.md) goes through it.
 
 | Path | What |
 | --- | --- |
