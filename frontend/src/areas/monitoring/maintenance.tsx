@@ -282,7 +282,7 @@ function MaintenanceForm({ was, monitors, onClose, onSaved, onChanged }: {
   const labels: Labels<typeof draft.value> = {
     title: t('Title'), description: t('Description'), services: [t('Monitors'), ids => ids.map(id => monitors?.monitors.find(m => m.id === id)?.name ?? id).join(t(', '))],
     strategy: [t('Repeats'), x => t(strategyWords[x] ?? x)], starts: [t('Starts'), local], ends: [t('Ends'), local], intervalDays: t('Every (days)'),
-    weekdays: [t('On'), list => list.map(d => t(weekdayWords[d])).join(t(', '))], days: t('Days of the month'), startTime: t('At'), minutes: t('For (minutes)'), cron: t('Cron expression'),
+    weekdays: [t('Days of the week'), list => list.map(d => t(weekdayWords[d])).join(t(', '))], days: t('Days of the month'), startTime: t('At'), minutes: t('For (minutes)'), cron: t('Cron expression'),
     timezone: t('Time zone'),
   }
   return (
@@ -344,7 +344,7 @@ function MaintenanceForm({ was, monitors, onClose, onSaved, onChanged }: {
           </Field>
         )}
         {strategy === 'weekly' && (
-          <Field label={t('On')}>
+          <Field label={t('Days of the week')}>
             <div className="mon-weekdays">
               {weekdayWords.map((w, i) => (
                 <Check key={i} label={t(w)} checked={weekdays.includes(i)} onChange={v => set({ weekdays: v ? [...weekdays, i].sort() : weekdays.filter(x => x !== i) })} />
