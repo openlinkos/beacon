@@ -1,7 +1,6 @@
 package events
 
 import (
-	"crypto/rand"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -450,9 +449,9 @@ func TestAppendTxCommitsWithTheCaller(t *testing.T) {
 	}
 }
 
-func TestProvidedSignKey(t *testing.T) {
-	key := []byte("0123456789abcdef0123456789abcdef") // 32 bytes, for the tests only
-	f := open(t, Options{SignKey: key, SignerID: "root"})
+// TestStoredKeySigns: the log signs with the one key it made for itself, by default every 24 hours.
+func TestStoredKeySigns(t *testing.T) {
+	f := open(t, Options{})
 	if _, err := f.log.Append(Event{Actor: "alice", Action: "a"}); err != nil {
 		t.Fatal(err)
 	}
@@ -464,14 +463,12 @@ func TestProvidedSignKey(t *testing.T) {
 	if err != nil || len(cps) != 2 { // one at the first record, one when the 24 hours passed
 		t.Fatalf("checkpoints: %v %+v", err, cps)
 	}
-	if cps[0].Signer != "root" {
+	if cps[0].Signer != "generated" {
 		t.Fatalf("signer: %s", cps[0].Signer)
 	}
-	// the key is not in the database when the caller provides it
 	var n int
-	_ = f.db.Handle().QueryRow(`SELECT COUNT(*) FROM event_keys`).Scan(&n)
-	if n != 0 {
-		t.Fatalf("event_keys has %d rows", n)
+	if err := f.db.Handle().QueryRow(`SELECT COUNT(*) FROM event_keys`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("event_keys has %d rows: %v", n, err)
 	}
 	if _, err := f.log.Verify(); err != nil {
 		t.Fatal(err)
@@ -610,11 +607,7 @@ func TestConcurrentAppendFromTwoConnections(t *testing.T) {
 		t.Cleanup(func() { _ = pg.Close() })
 		return pg
 	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		t.Fatal(err)
-	}
-	o := Options{Dialect: PostgreSQL, SignKey: key, SignerID: "test", Now: time.Now, CheckpointInterval: time.Hour}
+	o := Options{Dialect: PostgreSQL, Now: time.Now, CheckpointInterval: time.Hour}
 	oneDB, twoDB := openPG(), openPG()
 	one, err := Open(oneDB.Handle(), oneDB.WriteHandle(), "audit_events", o)
 	if err != nil {

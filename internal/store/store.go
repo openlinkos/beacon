@@ -324,32 +324,17 @@ type Store struct {
 	keepers       []NameKeeper                            // who else keeps records under names (names.go)
 }
 
-// Options is how the database is opened. The zero options beside Path (SQLite) or DSN (PostgreSQL)
-// are the plan's defaults: WAL, synchronous FULL, checkpoints every 24 hours, a read pool of four
-// PostgreSQL connections and a 15s statement timeout.
+// Options is how the database is opened: SQLite at Path, or PostgreSQL at DSN.
 type Options struct {
 	// Driver is "sqlite" (the default) or "postgres".
 	Driver string
 	// Path is the SQLite database file.
 	Path string
-	// JournalMode and Synchronous are SQLite's pragmas; the defaults (WAL, FULL) are what a
-	// deployment should keep.
-	JournalMode, Synchronous string
 	// DSN is the PostgreSQL connection string, read from the file the configuration names
 	// (storage.dsn_file); it never appears in logs or errors.
 	DSN string
-	// PoolSize is the PostgreSQL read pool's size; writes take one connection of their own. 4 by
-	// default.
-	PoolSize int
 	// StatementTimeout bounds each PostgreSQL statement; 15s by default, zero turns it off.
 	StatementTimeout time.Duration
-	// BusyTimeout is how long a SQLite statement waits for a lock; 15s by default.
-	BusyTimeout time.Duration
-	// CheckpointInterval is how often the audit chain's checkpoints are written; 24h by default.
-	CheckpointInterval time.Duration
-	// SignKey signs the checkpoints (nil: one is generated and kept in the database; the key
-	// hierarchy that comes with the vault will pass its own).
-	SignKey []byte
 }
 
 // Open opens or creates the SQLite database at path; it fails with ErrLocked when another process
@@ -408,7 +393,7 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 		if err := os.MkdirAll(filepath.Dir(o.Path), 0o700); err != nil {
 			return nil, nil, err
 		}
-		sq, err := kv.OpenSQLite(kv.SQLiteOptions{Path: o.Path, JournalMode: o.JournalMode, Synchronous: o.Synchronous, BusyTimeout: o.BusyTimeout, ReadOnly: ro})
+		sq, err := kv.OpenSQLite(kv.SQLiteOptions{Path: o.Path, ReadOnly: ro})
 		if err != nil {
 			if errors.Is(err, kv.ErrLocked) {
 				return nil, nil, fmt.Errorf("open %s: %w", o.Path, ErrLocked)
@@ -417,7 +402,7 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 		}
 		db, dialect = sq, events.SQLite
 	case "postgres":
-		pg, err := kv.OpenPostgres(kv.PostgresOptions{DSN: o.DSN, PoolSize: o.PoolSize, StatementTimeout: o.StatementTimeout, ReadOnly: ro})
+		pg, err := kv.OpenPostgres(kv.PostgresOptions{DSN: o.DSN, StatementTimeout: o.StatementTimeout, ReadOnly: ro})
 		if err != nil {
 			return nil, nil, err
 		}
@@ -430,7 +415,7 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 	if !ro {
 		write = db.WriteHandle()
 	}
-	eo := events.Options{Dialect: dialect, SignKey: o.SignKey, CheckpointInterval: o.CheckpointInterval, Now: s.now}
+	eo := events.Options{Dialect: dialect, Now: s.now}
 	audit, err := events.Open(db.Handle(), write, "audit_events", eo)
 	if err != nil {
 		_ = db.Close()
