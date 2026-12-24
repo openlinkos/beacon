@@ -194,11 +194,11 @@ const site: Omit<OpenLinkOSConfig, 'brand'> = {
   },
   locales: {
     root: {
-      description: 'Open-source Agent SRE Infra: the keys stay with you while agents handle outages on your servers, within the access you grant and with every step replayable.',
+      description: 'Open-source, agent-native SRE infrastructure: each person and each agent on your team gets access to the machines and credentials they need, and every action can be replayed.',
       themeConfig: { nav: nav(false), sidebar: sidebar(false) },
     },
     zh: {
-      description: '为 Agent 准备的开源运维基础设施：密钥始终在你手里，Agent 只能访问你授权的机器，每一步操作都可以回放。',
+      description: 'Agent 原生的开源运维基础设施：为团队的每个成员、每个 Agent 单独授权可访问的机器和凭据，每一次操作都可以回放。',
       themeConfig: { nav: nav(true), sidebar: sidebar(true) },
     },
   },
