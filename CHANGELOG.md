@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### Fixed
+
+- A session that Beacon closes at its recording limit always ends with an error for the client. Now and then it ended with exit status 0.
+
 ## 0.3.0
 
 ### rc.66 (2026-12-23)
