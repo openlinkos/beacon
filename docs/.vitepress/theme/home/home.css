@@ -2,6 +2,11 @@
  * The home page's look. Two grounds, and a hard edge between them: night, a terminal's screen, the same in both
  * themes; and morning, the console's sheet, which in the dark theme is the console's own dark one step lighter than
  * night. Ink says everything. Ember is only what is down, green only what is well. No shadow, no gradient, no glow.
+ *
+ * Movement says what led to what, and is the same everywhere: a thing arrives from a little below in --arrive and
+ * stops (--ease has no overshoot); what answers a hand takes --quick; things that come together are a --beat apart,
+ * which is also what a second of the event lasts on the first screen. Only transform and opacity move. At rest, with
+ * reduced motion and without JavaScript, everything is where it ends.
  */
 .home {
   --night: #0c0d0f;
@@ -23,6 +28,12 @@
 
   --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Noto Sans', sans-serif;
   --mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --quick: 160ms;
+  --arrive: 420ms;
+  --rise: 10px;
+  --beat: 80ms;
+
   --page: min(1200px, 100vw - 2 * var(--side));
   --side: clamp(20px, 6vw, 80px);
 
@@ -123,6 +134,7 @@
 
 .home .home-actions a,
 .home .home-button {
+  position: relative;
   display: inline-flex;
   align-items: center;
   height: 44px;
@@ -134,6 +146,21 @@
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
+  transition:
+    opacity var(--quick) var(--ease),
+    transform var(--quick) var(--ease);
+}
+
+/* the line around it turns to ink under the pointer */
+.home .home-actions a::after,
+.home .home-button::after {
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--ink);
+  border-radius: inherit;
+  content: '';
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease);
 }
 
 .home .home-actions a:first-child,
@@ -143,14 +170,40 @@
   color: var(--fill-ink);
 }
 
-.home .home-actions a:hover,
-.home .home-button:hover {
-  border-color: var(--ink);
+.home .home-actions a:hover::after,
+.home .home-button:hover::after {
+  opacity: 1;
 }
 
 .home .home-actions a:first-child:hover,
 .home .home-button.filled:hover {
-  background: color-mix(in oklab, var(--fill), var(--ground) 14%);
+  opacity: 0.86;
+}
+
+.home .home-actions a:active,
+.home .home-button:active {
+  transform: translateY(1px);
+}
+
+/* What comes in as the page is read (entrance.ts): it waits a little below its place, and goes there once */
+.home .enter-wait {
+  opacity: 0;
+  transform: translateY(var(--rise));
+}
+
+.home .enter-go {
+  transition:
+    opacity var(--arrive) var(--ease) calc(var(--nth, 0) * var(--beat)),
+    transform var(--arrive) var(--ease) calc(var(--nth, 0) * var(--beat));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home *,
+  .home *::before,
+  .home *::after {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 
 /* A terminal: the night's screen, wherever it stands */

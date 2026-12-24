@@ -1,38 +1,33 @@
 <script setup lang="ts">
 // The sheet: the timeline of that night, as the console's page of an alert shows it (the time, what it was, who, and
 // under it what was done), in the console's words. It is the event of the film (recording.data.ts), with some of its
-// commands. It writes itself, a row at a time.
+// commands. It writes itself, a row at a time, each when the page's clock says (story.ts); where one thing led to the
+// next (the verdict, the notification, the probes' agreement), the row says how many seconds lay between.
 import { computed } from 'vue';
 import { data as recording } from './recording.data';
+import { story } from './story';
 import { useWords } from './words';
 
+defineProps<{ turned?: boolean }>();
 defineEmits<{ again: [] }>();
 
 const t = useWords();
-const { facts } = recording;
-const down = facts.monitor.find((e) => e.state === 'down')!;
-const up = facts.monitor.findLast((e) => e.state === 'up')!;
-const file = facts.files[0];
-// The commands the sheet has room for: whether it answers, whether it runs, and its start.
-const [answers, runs, start] = [/^curl /, /^systemctl --failed/, /systemctl start/].map((which) => {
-  const found = facts.commands.find((c) => which.test(c.command));
-  if (!found) throw new Error(`the film has no command like ${which}`);
-  return found;
-});
+const { facts, loop } = recording;
+const { at, down, up, answers, runs, start, file } = story;
 const command = (c: { at: string; command: string; exit?: number }) => ({ time: c.at, kind: t.value.rows.command, who: true, code: c.command, exit: c.exit });
 const rows = computed(() => {
   const r = t.value.rows;
   const from = (down.locations ?? []).map((l) => t.value.towers[l]).join(r.comma);
   return [
-    { at: 3.5, time: down.at, kind: r.monitor, text: r.why(from), state: 'down' },
-    { at: 4.1, time: facts.told.at, kind: r.told, facts: r.channel, less: true },
-    { at: 4.7, time: facts.session.at, kind: r.session, who: true, facts: `SSH · ${facts.machine}` },
-    { at: 5.3, ...command(answers), less: true },
-    { at: 5.9, ...command(runs) },
-    { at: 6.5, time: file.at, kind: r.file, who: true, code: file.path, change: [file.added, file.removed] },
-    { at: 7.1, ...command(start) },
-    { at: 8.9, time: up.at, kind: r.monitor, state: 'up' },
-    { at: 9.5, time: facts.resolved.at, kind: r.resolved },
+    { at: at.down, time: down.at, kind: r.monitor, text: r.why(from), state: 'down', after: loop.judged },
+    { at: at.told, time: facts.told.at, kind: r.told, facts: r.channel, less: true, after: loop.called },
+    { at: at.session, time: facts.session.at, kind: r.session, who: true, facts: `SSH · ${facts.machine}` },
+    { at: at.answers, ...command(answers), less: true },
+    { at: at.runs, ...command(runs) },
+    { at: at.file, time: file.at, kind: r.file, who: true, code: file.path, change: [file.added, file.removed] },
+    { at: at.start, ...command(start) },
+    { at: at.up, time: up.at, kind: r.monitor, state: 'up', after: loop.confirmed },
+    { at: at.resolved, time: facts.resolved.at, kind: r.resolved },
   ];
 });
 </script>
@@ -41,14 +36,14 @@ const rows = computed(() => {
   <figure class="sheet" :aria-label="t.timeline">
     <header>
       <span>{{ t.timeline }}</span>
-      <button type="button" :aria-label="t.again" :title="t.again" @click="$emit('again')">
+      <button type="button" :class="{ turned }" :aria-label="t.again" :title="t.again" @click="$emit('again')">
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M4 10a6 6 0 1 0 1.8-4.3L4 7.5M4 4v3.5h3.5" />
         </svg>
       </button>
     </header>
     <ol>
-      <li v-for="(row, i) in rows" :key="i" :class="{ less: row.less }" :style="{ '--at': `${row.at}s` }">
+      <li v-for="(row, i) in rows" :key="i" :class="{ less: row.less }" :style="{ '--at': `${row.at.toFixed(2)}s` }">
         <time>{{ row.time }}</time>
         <div>
           <span class="kind">{{ row.kind }}</span>
@@ -61,6 +56,7 @@ const rows = computed(() => {
           </span>
           <span v-if="row.state" class="state" :class="row.state"><i />{{ row.state === 'down' ? t.rows.down : t.rows.up }}</span>
           <span v-if="row.facts" class="facts">{{ row.facts }}</span>
+          <span v-if="row.after" class="after">{{ t.after(row.after) }}</span>
           <p v-if="row.text || row.code">
             <code v-if="row.code">{{ row.code }}</code><template v-else>{{ row.text }}</template>
             <span v-if="row.exit !== undefined" class="exit" :class="{ bad: row.exit }">{{ row.exit }}</span>
@@ -69,7 +65,7 @@ const rows = computed(() => {
         </div>
       </li>
     </ol>
-    <a href="#replay" class="play"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 1.8v12.4L14 8z" /></svg>{{ t.replay }}</a>
+    <a href="#replay" class="play" :style="{ '--at': `${at.play.toFixed(2)}s` }"><svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M3 1.8v12.4L14 8z" /></svg>{{ t.replay }}</a>
   </figure>
 </template>
 
@@ -164,6 +160,14 @@ p {
   flex-basis: 100%;
 }
 
+/* the seconds since what led to this row */
+.after {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
 code {
   margin-right: 12px;
   color: var(--ink);
@@ -200,6 +204,7 @@ code {
 }
 
 .play {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -215,24 +220,58 @@ code {
   height: 13px;
 }
 
-.play:hover {
+.play svg {
+  transition: transform var(--quick) var(--ease);
+}
+
+/* under the pointer the row is a shade lighter, and the triangle leans towards the film */
+.play::before {
+  position: absolute;
+  inset: 0;
   background: var(--night-ink);
-  color: var(--night);
+  content: '';
+  opacity: 0;
+  transition: opacity var(--quick) var(--ease);
+}
+
+.play:hover::before {
+  opacity: 0.07;
+}
+
+.play:hover svg {
+  transform: translateX(3px);
+}
+
+button svg {
+  transition: transform var(--quick) var(--ease);
+}
+
+button:active svg {
+  transform: rotate(-30deg);
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  li {
-    animation: come 1ms var(--at) backwards steps(1);
+  li,
+  .play {
+    animation: come var(--arrive) var(--ease) var(--at) backwards;
   }
 
-  .play {
-    animation: come 1ms 10.1s backwards steps(1);
+  /* asked for again, the arrow goes round once */
+  button.turned svg {
+    animation: turn 500ms var(--ease);
   }
 }
 
 @keyframes come {
   from {
-    visibility: hidden;
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+@keyframes turn {
+  from {
+    transform: rotate(360deg);
   }
 }
 

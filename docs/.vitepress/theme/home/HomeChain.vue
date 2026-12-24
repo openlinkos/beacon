@@ -1,25 +1,20 @@
 <script setup lang="ts">
-// The towers: five probe locations on the horizon, and the ticks of the heartbeat between them, along which the
-// signal goes from tower to tower and on to the sheet, a step at a time. Which saw the failure first, and which three
-// were enough to call it one, is as it was in the event of the film (recording.data.ts). calm draws them as they stand when nothing is
-// wrong, from edge to edge of the page: its end.
+// The towers: five probe locations on the horizon, and the ticks of the heartbeat between them. One after another
+// they see the failure; when the third does, it is one, and the signal goes along the horizon to the sheet, which
+// then begins to write. They come back one after another too, before the sheet says the service is up. Which saw it
+// first, and which three were enough, is as it was in the event of the film (recording.data.ts); when, on the page,
+// is in story.ts. calm draws them as they stand when nothing is wrong, from edge to edge of the page: its end.
 import { data as recording } from './recording.data';
+import { story } from './story';
 import { useWords } from './words';
 
 defineProps<{ calm?: boolean }>();
 const t = useWords();
 const ticks = 75;
-const step = 3; // ticks that light together
 const { monitor } = recording.facts;
 const first = monitor.find((e) => e.state !== 'up')!;
-const down = monitor.find((e) => e.state === 'down')!;
-const up = monitor.findLast((e) => e.state === 'up')!;
+const { at, fails, signal, pace, down, up } = story;
 const order = [...new Set([...(first.locations ?? []), ...(down.locations ?? []), ...Object.keys(t.value.towers)])];
-const starts = [1.5, 2.5, 2.75, 3.1, 3.3]; // the second each sees the failure, in that order
-const seen = (location: string): [number, number] => {
-  const i = order.indexOf(location);
-  return [starts[i], 8 + 0.15 * i];
-};
 // the minute of a time of day, or the one before it
 const minute = (time: string, before = 0) => {
   const [h, m] = time.split(':').map(Number);
@@ -27,9 +22,10 @@ const minute = (time: string, before = 0) => {
   return [Math.floor(all / 60), all % 60].map((n) => String(n).padStart(2, '0')).join(':');
 };
 const [well, again] = [minute(first.at, 1), minute(up.at)];
-const spell = (from: number, to: number) => ({ '--at': `${from}s`, '--for': `${(to - from).toFixed(2)}s` });
+const spell = (from: number, to: number) => ({ '--at': `${from.toFixed(2)}s`, '--until': `${to.toFixed(2)}s` });
+const seen = (location: string) => spell(fails[order.indexOf(location)], at.recover + pace * Object.keys(t.value.towers).indexOf(location));
 // the words beside the last tower: the first three come and go, the fourth stays
-const captions = [spell(0, 1.5), spell(1.5, 2.5), spell(2.5, 8.9)];
+const captions = [spell(0, fails[0]), spell(fails[0], at.verdict), spell(at.verdict, at.up)];
 </script>
 
 <template>
@@ -38,16 +34,19 @@ const captions = [spell(0, 1.5), spell(1.5, 2.5), spell(2.5, 8.9)];
     <div v-for="n in 5" :key="n" class="tower" :style="{ '--n': n - 1 }"><b /></div>
   </div>
   <div v-else class="chain" role="img" :aria-label="t.chain(again)">
-    <div class="ticks">
-      <i v-for="n in ticks" :key="n" :style="{ '--at': `${(2.5 + Math.floor((n - 1) / step) * 0.04).toFixed(2)}s` }" />
+    <div class="ticks"><i v-for="n in ticks" :key="n" /></div>
+    <div class="signal" :style="{ ...spell(at.verdict, at.up), '--for': `${signal}s` }">
+      <div>
+        <div class="lit"><i v-for="n in ticks" :key="n" /></div>
+      </div>
     </div>
-    <div v-for="(tower, location, i) in t.towers" :key="location" class="tower" :style="{ '--n': i, ...spell(...seen(location)) }">
-      <b class="burns" />
+    <div v-for="(tower, location, i) in t.towers" :key="location" class="tower" :style="{ '--n': i, ...seen(location) }">
+      <b /><b class="burns" />
       <span class="name">{{ tower }}</span>
       <span class="why">{{ t.failed }}</span>
     </div>
-    <p class="caption">
-      <span v-for="(c, i) in captions" :key="i" class="passing" :style="c">{{ t.captions(well)[i] }}</span>
+    <p class="caption" :style="{ '--last': `${at.up.toFixed(2)}s` }">
+      <span v-for="(c, i) in captions" :key="i" class="passing" :class="{ first: !i }" :style="c">{{ t.captions(well)[i] }}</span>
       <span class="last">{{ t.captions(again)[0] }}</span>
     </p>
   </div>
@@ -63,19 +62,45 @@ const captions = [spell(0, 1.5), spell(1.5, 2.5), spell(2.5, 8.9)];
   line-height: 18px;
 }
 
-.ticks {
+.ticks,
+.signal {
   position: absolute;
   right: 8px;
   bottom: 0;
   left: 0;
+}
+
+.ticks,
+.lit {
   display: flex;
   justify-content: space-between;
 }
 
-.ticks i {
+.ticks i,
+.lit i {
   width: 2px;
   height: 9px;
   background: var(--night-tick);
+}
+
+/* the same ticks, burning: uncovered from the left as the signal goes. The window comes in from the left and what
+   is seen through it moves as far the other way, so the ticks stand still */
+.signal {
+  overflow: hidden;
+  opacity: 0;
+}
+
+.signal > div {
+  overflow: hidden;
+  transform: translateX(-100%);
+}
+
+.lit {
+  transform: translateX(100%);
+}
+
+.lit i {
+  background: var(--ember);
 }
 
 .tower {
@@ -97,6 +122,12 @@ const captions = [spell(0, 1.5), spell(1.5, 2.5), spell(2.5, 8.9)];
   background: var(--well);
 }
 
+/* the fire over it, while the location sees the failure */
+.tower .burns {
+  background: var(--ember);
+  opacity: 0;
+}
+
 .name,
 .why {
   position: absolute;
@@ -109,7 +140,7 @@ const captions = [spell(0, 1.5), spell(1.5, 2.5), spell(2.5, 8.9)];
 .why {
   top: calc(100% + 31px);
   color: var(--ember);
-  visibility: hidden;
+  opacity: 0;
 }
 
 .caption {
@@ -125,7 +156,11 @@ const captions = [spell(0, 1.5), spell(1.5, 2.5), spell(2.5, 8.9)];
   position: absolute;
   bottom: 0;
   left: 0;
-  visibility: hidden;
+  opacity: 0;
+}
+
+.last {
+  display: inline-block;
 }
 
 /* the morning's towers */
@@ -149,42 +184,95 @@ const captions = [spell(0, 1.5), spell(1.5, 2.5), spell(2.5, 8.9)];
   background: var(--ink);
 }
 
+/* Each thing comes at --at and goes at --until: the going is a second animation, which takes over from the first. */
 @media (prefers-reduced-motion: no-preference) {
-  .chain:not(.calm) .ticks i {
-    animation: burn 6.4s var(--at) steps(1);
-  }
-
   .burns {
-    animation: burn var(--for) var(--at) steps(1);
+    animation:
+      light 240ms var(--ease) var(--at) both,
+      out 240ms ease-in var(--until) forwards;
   }
 
   .why,
   .passing {
-    animation: stay var(--for) var(--at) steps(1);
+    animation:
+      come 320ms var(--ease) var(--at) both,
+      go var(--quick) ease-out var(--until) forwards;
+  }
+
+  .passing.first {
+    animation: go var(--quick) ease-out var(--until) both;
   }
 
   .last {
-    animation: come 1ms 8.9s backwards steps(1);
+    animation: come 320ms var(--ease) var(--last) backwards;
+  }
+
+  .signal {
+    animation:
+      show 1ms var(--at) both,
+      go 400ms ease-out var(--until) forwards;
+  }
+
+  .signal > div,
+  .lit {
+    animation: cross var(--for) linear var(--at) forwards;
   }
 }
 
-@keyframes burn {
-  0%,
-  100% {
-    background: var(--ember);
+@keyframes light {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
   }
 }
 
-@keyframes stay {
-  0%,
-  100% {
-    visibility: visible;
+@keyframes out {
+  to {
+    opacity: 0;
+    transform: scale(0.4);
   }
 }
 
 @keyframes come {
   from {
-    visibility: hidden;
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes show {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes go {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes cross {
+  to {
+    transform: none;
   }
 }
 
@@ -203,7 +291,7 @@ const captions = [spell(0, 1.5), spell(1.5, 2.5), spell(2.5, 8.9)];
     --pace: 20.5%;
   }
 
-  .chain:not(.calm) .ticks {
+  .chain:not(.calm) :is(.ticks, .signal) {
     right: 0;
   }
 
@@ -218,7 +306,7 @@ const captions = [spell(0, 1.5), spell(1.5, 2.5), spell(2.5, 8.9)];
     font-size: 11px;
   }
 
-  .ticks i:nth-child(even) {
+  :is(.ticks, .lit) i:nth-child(even) {
     display: none;
   }
 }
