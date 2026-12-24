@@ -31,10 +31,11 @@ const (
 // MoveOlderNotices gives each of the two's waiting notices to the channel made of it (to, by the name of
 // the two), in the order they had, and says how many there were. The rows of what waits, and of the alerts
 // that fire, become the channel's too, so that a recovery goes where its alert went. say makes the
-// channel's message of a notice, whose row says it was about event. It changes nothing the second time.
+// channel's message of a notice, whose row says it was about event. It changes nothing the second time. What
+// the database refuses is kept in memory (kept.go).
 func (s *Store) MoveOlderNotices(to map[string]NotificationChannel, say func(from, event string, g Group, n OlderNotice) json.RawMessage) (int, error) {
 	moved := 0
-	err := s.update(func(tx kv.Tx) error {
+	err := s.keep(func(tx kv.Tx) error {
 		moved = 0
 		var groups []Group
 		known := map[string]bool{}

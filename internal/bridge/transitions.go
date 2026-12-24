@@ -81,9 +81,16 @@ func (b *Bridge) keep(g store.Group, outcome *store.IncidentOutcome) error {
 // people.
 func (b *Bridge) OnChannelRoutes(fn func(service string) []string) { b.channelRoutes.Store(&fn) }
 
-// OnChannelsBehind tells the bridge how to ask whether a channel that takes every monitor's alerts has
-// failed one that still waits: the alerts may not reach people then (Ready).
-func (b *Bridge) OnChannelsBehind(fn func() bool) { b.channelsBehind.Store(&fn) }
+// OnNotReady tells the bridge how to ask why the notification channels may not reach people (Ready): one of
+// the reasons below, or "".
+func (b *Bridge) OnNotReady(fn func() string) { b.notReady.Store(&fn) }
+
+// Of the webhook and Slack settings from before there were notification channels: they are not channels yet,
+// or the channel of one has failed an alert that waits. The console translates them, as Ready's.
+const (
+	NotTakenOver  = "the older webhook and Slack settings are not channels yet"
+	ChannelBehind = "a notification channel has a failed delivery waiting to retry"
+)
 
 func (b *Bridge) channelsFor(service string) []string {
 	if fn := b.channelRoutes.Load(); fn != nil {

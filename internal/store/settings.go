@@ -29,7 +29,7 @@ type StoredSettings struct {
 // LoadSettings reads the stored runtime settings, encrypted secrets and SSH keys.
 func (s *Store) LoadSettings() (StoredSettings, error) {
 	var out StoredSettings
-	err := s.db.View(func(tx kv.Tx) error {
+	err := s.view(func(tx kv.Tx) error {
 		if raw := tx.Get(bucketSettings, keySettingsVersion); len(raw) == 8 {
 			out.Version = int64(binary.BigEndian.Uint64(raw))
 		}
@@ -117,27 +117,9 @@ func (s *Store) TakeDefaulted() ([]string, error) {
 // and recording an immutable audit event in the same SQL transaction.
 func (s *Store) CommitSettings(actor, via, detail string, expectVersion int64, cfgBytes, secretBytes []byte) (int64, error) {
 	var next int64
-	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
-		var cur int64
-		if b := tx.Get(bucketSettings, keySettingsVersion); len(b) == 8 {
-			cur = int64(binary.BigEndian.Uint64(b))
-		}
-		if expectVersion > 0 && cur != expectVersion {
-			return ErrConflict
-		}
-		next = cur + 1
-		var buf [8]byte
-		binary.BigEndian.PutUint64(buf[:], uint64(next))
-		if err := tx.Put(bucketSettings, keySettingsVersion, buf[:]); err != nil {
+	err := s.updateBoth(func(tx kv.Tx, raw *sql.Tx) (err error) {
+		if next, err = putSettings(tx, expectVersion, cfgBytes, secretBytes); err != nil {
 			return err
-		}
-		if err := tx.Put(bucketSettings, keySettingsBody, cfgBytes); err != nil {
-			return err
-		}
-		if secretBytes != nil {
-			if err := tx.Put(bucketSettings, keySettingsSecrets, secretBytes); err != nil {
-				return err
-			}
 		}
 		return s.AppendAuditTx(raw, events.Event{
 			Actor:  actor,
@@ -148,4 +130,39 @@ func (s *Store) CommitSettings(actor, via, detail string, expectVersion int64, c
 		})
 	})
 	return next, err
+}
+
+// KeepSettings is CommitSettings for settings that alerts go by whether or not the database takes them: what
+// it refuses is kept in memory (kept.go), as Unsaved then says.
+func (s *Store) KeepSettings(expectVersion int64, cfgBytes, secretBytes []byte, entry AuditEntry) (int64, error) {
+	var next int64
+	err := s.keep(func(tx kv.Tx) (err error) {
+		next, err = putSettings(tx, expectVersion, cfgBytes, secretBytes)
+		return err
+	}, entry)
+	return next, err
+}
+
+func putSettings(tx kv.Tx, expectVersion int64, cfgBytes, secretBytes []byte) (int64, error) {
+	var cur int64
+	if b := tx.Get(bucketSettings, keySettingsVersion); len(b) == 8 {
+		cur = int64(binary.BigEndian.Uint64(b))
+	}
+	if expectVersion > 0 && cur != expectVersion {
+		return 0, ErrConflict
+	}
+	var buf [8]byte
+	binary.BigEndian.PutUint64(buf[:], uint64(cur+1))
+	if err := tx.Put(bucketSettings, keySettingsVersion, buf[:]); err != nil {
+		return 0, err
+	}
+	if err := tx.Put(bucketSettings, keySettingsBody, cfgBytes); err != nil {
+		return 0, err
+	}
+	if secretBytes != nil {
+		if err := tx.Put(bucketSettings, keySettingsSecrets, secretBytes); err != nil {
+			return 0, err
+		}
+	}
+	return cur + 1, nil
 }

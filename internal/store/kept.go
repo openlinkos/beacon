@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/openlinkos/beacon/internal/kv"
 )
@@ -19,7 +20,8 @@ const maxKept = 64 << 20
 
 type keptChanges struct {
 	changes kv.Changes
-	err     error // why the database refused them
+	err     error        // why the database refused them
+	entries []AuditEntry // the audit entries of what is kept, written once it is saved
 }
 
 // errGuard marks a refusal of the write guard: another instance leads, and its records are the ones
@@ -74,22 +76,32 @@ func (s *Store) writeKept(fn func(tx kv.Tx, raw *sql.Tx) error) error {
 	})
 	if err == nil && k != nil {
 		s.kept.Store(nil)
+		for _, e := range k.entries {
+			_ = s.Audit(e) // which reports its failure itself
+		}
 	}
 	return err
 }
 
 // keep is update for what must hold even when the database refuses it: then fn's changes are kept in
-// memory. An error means that they are not, and that nothing changed.
-func (s *Store) keep(fn func(tx kv.Tx) error) error {
+// memory. An error means that they are not, and that nothing changed. The audit entries are written after
+// the changes: at once, or when what is kept is saved.
+func (s *Store) keep(fn func(tx kv.Tx) error, entries ...AuditEntry) error {
 	s.keptMu.Lock()
 	defer s.keptMu.Unlock()
 	refused := s.writeKept(func(tx kv.Tx, _ *sql.Tx) error { return fn(tx) })
-	if refused == nil || errors.As(refused, new(errGuard)) {
+	if refused == nil {
+		for _, e := range entries {
+			_ = s.Audit(e)
+		}
+		return nil
+	}
+	if errors.As(refused, new(errGuard)) {
 		return refused
 	}
 	changes := kv.Changes{}
 	if k := s.kept.Load(); k != nil {
-		changes = k.changes.Clone()
+		changes, entries = k.changes.Clone(), append(slices.Clone(k.entries), entries...)
 	}
 	if err := s.db.View(func(tx kv.Tx) error { return fn(changes.Over(tx)) }); err != nil {
 		return refused
@@ -97,7 +109,7 @@ func (s *Store) keep(fn func(tx kv.Tx) error) error {
 	if changes.Size() > maxKept {
 		return refused
 	}
-	s.kept.Store(&keptChanges{changes: changes, err: refused})
+	s.kept.Store(&keptChanges{changes: changes, err: refused, entries: entries})
 	return nil
 }
 

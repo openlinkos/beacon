@@ -145,8 +145,8 @@ type Bridge struct {
 	untold       map[string][]Transition
 	// channelRoutes, when set, names the notification channels a service's alerts go to (transitions.go).
 	channelRoutes atomic.Pointer[func(service string) []string]
-	// channelsBehind, when set, reports whether a channel of every monitor's alerts has failed one that waits.
-	channelsBehind atomic.Pointer[func() bool]
+	// notReady, when set, says why the notification channels may not reach people, or "".
+	notReady atomic.Pointer[func() string]
 	// vaultMayRead, when set, says who may read the details of the vault's audit entries (session_audit.go).
 	vaultMayRead atomic.Pointer[mayRead]
 	jobsMayRead  atomic.Pointer[mayRead] // the same of the entries about jobs
@@ -1147,8 +1147,10 @@ func (b *Bridge) Ready() (bool, []string) {
 			why = append(why, "the Feishu API budget for this month is used up")
 		}
 	}
-	if behind := b.channelsBehind.Load(); behind != nil && (*behind)() {
-		why = append(why, "a notification channel has a failed delivery waiting to retry")
+	if fn := b.notReady.Load(); fn != nil {
+		if s := (*fn)(); s != "" {
+			why = append(why, s)
+		}
 	}
 	if b.d.Store.Unsaved() != nil {
 		why = append(why, "the database takes no writes, its disk may be full")

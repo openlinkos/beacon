@@ -24,7 +24,8 @@ var (
 // NotificationChannel is one channel. Secrets is the sealed JSON of its secret fields; SecretFields
 // names them, so that a reader knows which are set without seeing any. Every has it take the alerts of
 // every monitor, whichever channels each names. Twin names the setting from before there were channels
-// (notification_webhook, slack) it was made from, so that it is made once (package channels: TakeOver).
+// (notification_webhook, slack) it was made from, so that it is made once (package channels: TakeOver), and
+// TookOver has it send as that setting did: no reminders, and tried for a week.
 type NotificationChannel struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name"`
@@ -36,6 +37,7 @@ type NotificationChannel struct {
 	Every        bool              `json:"every,omitempty"`
 	Disabled     bool              `json:"disabled,omitempty"`
 	Twin         string            `json:"twin,omitempty"`
+	TookOver     bool              `json:"took_over,omitempty"`
 	// TitleTemplate and BodyTemplate are the channel's own wording, Go templates (package channels);
 	// empty: Beacon's.
 	TitleTemplate string    `json:"title_template,omitempty"`
@@ -146,7 +148,20 @@ func (s *Store) Channel(id string) (NotificationChannel, bool) {
 // PutChannel stores a channel, and then its audit entry; ifVersion is the version it was read at, if it
 // matters (CheckVersion).
 func (s *Store) PutChannel(c NotificationChannel, ifVersion *int64, entry AuditEntry) error {
-	err := s.update(func(tx kv.Tx) error {
+	if err := s.update(putChannel(c, ifVersion)); err != nil {
+		return err
+	}
+	return s.Audit(entry)
+}
+
+// KeepChannel is PutChannel for a channel that alerts go to whether or not the database takes it: one it
+// refuses is kept in memory (kept.go).
+func (s *Store) KeepChannel(c NotificationChannel, ifVersion *int64, entry AuditEntry) error {
+	return s.keep(putChannel(c, ifVersion), entry)
+}
+
+func putChannel(c NotificationChannel, ifVersion *int64) func(kv.Tx) error {
+	return func(tx kv.Tx) error {
 		var old NotificationChannel
 		decodeKey(tx, bucketChannels, []byte(c.ID), &old)
 		if err := CheckVersion(ifVersion, old.Version); err != nil {
@@ -158,11 +173,7 @@ func (s *Store) PutChannel(c NotificationChannel, ifVersion *int64, entry AuditE
 			return err
 		}
 		return tx.Put(bucketChannels, []byte(c.ID), b)
-	})
-	if err != nil {
-		return err
 	}
-	return s.Audit(entry)
 }
 
 // DeleteChannel removes a channel, and what waits for it, whose rows in the record of notifications then

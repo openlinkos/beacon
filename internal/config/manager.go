@@ -151,6 +151,7 @@ type Manager struct {
 	caKey   ssh.Signer
 	sshView SSHIdentityView
 	older   *Older // what is still to become notification channels (older.go)
+	kept    bool   // version is of settings the store kept in memory: they may be lost with the lead
 	hooks   []func(*Config)
 	checks  []func(*Config) error
 }
@@ -416,7 +417,7 @@ func (m *Manager) Reload() error {
 		return err
 	}
 	m.mu.RLock()
-	same := stored.Version == m.version
+	same := stored.Version == m.version && (!m.kept || m.store.Unsaved() != nil)
 	sshPair := storedSSHKeys{HostKey: m.sec.SSHHostKey, CAKey: m.sec.SSHCAKey}
 	m.mu.RUnlock()
 	if same {
@@ -453,7 +454,7 @@ func (m *Manager) Reload() error {
 	m.raw = savedCfg
 	m.cfg = compiled
 	m.sec = sec
-	m.older = older
+	m.older, m.kept = older, false
 	hooks := slices.Clone(m.hooks)
 	m.mu.Unlock()
 	for _, fn := range hooks {
@@ -594,7 +595,7 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		}
 		return nil, SettingsView{}, err
 	}
-	m.version = ver
+	m.version, m.kept = ver, false
 	m.raw = cleanCfg
 	m.cfg = compiled
 	m.sec = nextSec

@@ -150,17 +150,15 @@ func TestCriticalDeviceAcknowledgementBelongsToExactPushoverSubmission(t *testin
 	}
 }
 
-// A failed delivery of a channel that takes every monitor's alerts makes Beacon not ready while it waits.
-func TestReadyWhileAChannelIsBehind(t *testing.T) {
+// Beacon is not ready while the channels say why they may not reach people.
+func TestReadyAsTheChannelsAre(t *testing.T) {
 	e := newEnv(t)
-	behind := true
-	e.b.OnChannelsBehind(func() bool { return behind })
-	if ok, why := e.b.Ready(); ok || len(why) != 1 || why[0] != "a notification channel has a failed delivery waiting to retry" {
-		t.Errorf("behind: %v %v", ok, why)
-	}
-	behind = false
-	if ok, why := e.b.Ready(); !ok {
-		t.Errorf("no longer behind: %v", why)
+	said := ""
+	e.b.OnNotReady(func() string { return said })
+	for _, said = range []string{NotTakenOver, ChannelBehind, ""} {
+		if ok, why := e.b.Ready(); ok != (said == "") || strings.Join(why, "") != said {
+			t.Errorf("%q: %v %q", said, ok, why)
+		}
 	}
 }
 

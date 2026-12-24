@@ -356,11 +356,15 @@ func serve(args []string, stderr io.Writer) int {
 		log.Error("cannot load settings from database", "err", err)
 		return 1
 	}
-	if !boot.HAEnabled { // of a pair, the one that leads takes over (leading), and the console has the addresses
-		if err := takeOver(context.Background(), st, masterKey, mgr, log); err != nil {
-			log.Error("cannot start", "err", err)
-			return 1
-		}
+	older, err := newTakeOver(st, masterKey, mgr, log)
+	if err != nil {
+		log.Error("cannot start", "err", err)
+		return 1
+	}
+	olderCtx, stopOlder := context.WithCancel(context.Background())
+	defer stopOlder()
+	if !boot.HAEnabled { // of a pair, the one that leads takes over (lead), and the console has the addresses
+		<-older.begin(olderCtx)
 		if changed, err := mgr.FollowEnvironment(context.Background(), boot.Seed); err != nil {
 			log.Error("what the environment says of Beacon's addresses could not be taken into the settings; the settings stay as they are", "err", err)
 		} else if len(changed) > 0 {
@@ -634,6 +638,7 @@ func serve(args []string, stderr io.Writer) int {
 		log.Error("cannot start", "err", err)
 		return 1
 	}
+	br.OnNotReady(func() string { return older.notReady(notifyChannels) })
 	monitorService := &monitors.Service{Config: cdb, Eval: evaluator, Bridge: br, DefaultChannels: notifyChannels.Defaults,
 		Address: func() string {
 			c, _ := mgr.Current()
@@ -854,9 +859,8 @@ func serve(args []string, stderr io.Writer) int {
 			return 1
 		}
 		st.SetWriteGuard(lease.CheckWrite)
-		once := leading(st, masterKey, mgr, log)
 		single = func(fn func(context.Context)) {
-			go ha.Single(ctx, lease, once(fn))
+			go ha.Single(ctx, lease, fn)
 		}
 		single(func(context.Context) {
 			if err := migrateMachineAccess(st, log); err != nil {
@@ -924,6 +928,9 @@ func serve(args []string, stderr io.Writer) int {
 		cdb.Reload()
 		migrateMonitors(lctx, cdb, log)
 		_ = mgr.Reload()
+		if lease != nil {
+			older.lead(lctx)
+		}
 		if moved, err := mgr.Migrate(lctx); err != nil {
 			log.Error("the default inhibit rule could not be changed to name the machine; it is tried again at the next start", "err", err)
 		} else if moved {

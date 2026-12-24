@@ -586,6 +586,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"a Feishu API call failed in the last 10 minutes":               "最近 10 分钟内有飞书 API 调用失败",
 	"the Feishu API budget for this month is used up":               "本月的飞书 API 额度已用完",
 	"a notification channel has a failed delivery waiting to retry": "通知渠道有发送失败的通知，正在等待重试",
+	"the older webhook and Slack settings are not channels yet":     "旧版的 Webhook 和 Slack 设置尚未转为通知渠道",
 	"the database takes no writes, its disk may be full":            "数据库无法写入，磁盘可能已满",
 	"%d probe locations":                                            "%d 个拨测节点",
 	"Repository":                                                    "仓库",

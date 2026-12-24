@@ -48,6 +48,11 @@ const takeOverTries = 5
 // TakeOver makes channels of the webhook and Slack destinations the settings may still hold, gives them
 // what waits, and then clears the settings. The instance that leads calls it before it handles any alert;
 // with nothing to do it changes nothing, and after it was interrupted it goes on where it was.
+//
+// A database that takes no writes stops none of it: the channels, what waits for them and the settings
+// without the two are then kept in memory, as alerts are (store.KeepGroup), so that every alert goes where
+// it went, and are stored with the first write the database takes. Until then it has the older settings as
+// they were, for the next start.
 func (s *Service) TakeOver(ctx context.Context, settings *config.Manager) error {
 	for n := 1; ; n++ {
 		o := settings.Older()
@@ -57,6 +62,12 @@ func (s *Service) TakeOver(ctx context.Context, settings *config.Manager) error 
 		err := s.takeOver(*o)
 		if err == nil {
 			err = settings.ForgetOlder(ctx)
+		}
+		if err == nil {
+			if refused := s.d.Store.Unsaved(); refused != nil {
+				s.d.Log.Error("the older notification settings could not be stored as notification channels, as the database takes no writes; "+
+					"their alerts go out all the same, and storing them is tried until it succeeds", "err", refused)
+			}
 		}
 		if !errors.Is(err, store.ErrConflict) && !errors.Is(err, config.ErrSettingsConflict) || n == takeOverTries {
 			return err
@@ -157,7 +168,7 @@ func (s *Service) settle(c store.NotificationChannel, d older) (store.Notificati
 		if c.Severities, _, err = checkLimits(d.severities, nil); err != nil {
 			return c, err
 		}
-		c.Default, c.Every, c.Hours = true, true, nil
+		c.Default, c.Every, c.TookOver, c.Hours = true, true, true, nil
 	}
 	if reflect.DeepEqual(was, c) {
 		return c, nil
@@ -172,7 +183,7 @@ func (s *Service) settle(c store.NotificationChannel, d older) (store.Notificati
 func (s *Service) putOlder(c store.NotificationChannel, action string, d older, detail string) error {
 	version := c.Version // 0 of a new one: nobody else may have made it meanwhile
 	c.Updated, c.By = s.d.Now(), olderActor
-	return s.d.Store.PutChannel(c, &version, store.AuditEntry{Time: c.Updated, Actor: olderActor, Via: "start", Action: action, Target: c.ID, Detail: d.typ + ": " + detail})
+	return s.d.Store.KeepChannel(c, &version, store.AuditEntry{Time: c.Updated, Actor: olderActor, Via: "start", Action: action, Target: c.ID, Detail: d.typ + ": " + detail})
 }
 
 // olderMessage says a notice that waited for one of the two as a channel's message: the webhook's body is

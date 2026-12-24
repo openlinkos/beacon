@@ -123,7 +123,8 @@ func (m *Manager) Older() *Older {
 	return &o
 }
 
-// ForgetOlder stores the settings without the older destinations, once they are channels.
+// ForgetOlder stores the settings without the older destinations, once they are channels. While the database
+// takes no writes they are without them in memory, as the channels are.
 func (m *Manager) ForgetOlder(_ context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -138,13 +139,14 @@ func (m *Manager) ForgetOlder(_ context.Context) error {
 	if err != nil {
 		return err
 	}
-	ver, err := m.store.CommitSettings("beacon", "start", "settings; the webhook and Slack settings are notification channels now", m.version, cfg, sec)
+	ver, err := m.store.KeepSettings(m.version, cfg, sec, store.AuditEntry{Actor: "beacon", Via: "start", Action: "settings.update", Target: "system",
+		Detail: "settings; the webhook and Slack settings are notification channels now"})
 	if errors.Is(err, store.ErrConflict) {
 		return ErrSettingsConflict
 	}
 	if err != nil {
 		return err
 	}
-	m.version, m.older = ver, nil
+	m.version, m.older, m.kept = ver, nil, m.store.Unsaved() != nil
 	return nil
 }
