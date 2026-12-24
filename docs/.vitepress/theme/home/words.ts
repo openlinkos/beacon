@@ -36,12 +36,12 @@ const en = {
   replay: 'Replay',
   commands: 'Commands',
   changed: 'File changed',
-  terminal: 'Replay: an agent finds and fixes the fault in the shop',
+  terminal: 'Replay of the session on web-1',
   play: 'Play',
   film: (r: Recording) =>
     (r.took > r.lasts
       ? `The whole run took ${r.took} seconds, with pauses over ${r.idle} seconds shortened in the recording`
-      : `The whole run took ${r.took} seconds`) + ', and the fault was set up in advance for the demonstration.',
+      : `The whole run took ${r.took} seconds`) + ', and the fault was set up in advance.',
   licence: 'Apache License 2.0',
   privacy: { text: 'Privacy', link: 'https://openlinkos.com/privacy' },
 };
@@ -60,7 +60,7 @@ const zh: typeof en = {
   timeline: '时间线',
   towers: { frankfurt: '法兰克福', singapore: '新加坡', tokyo: '东京', 'sao-paulo': '圣保罗', virginia: '弗吉尼亚' },
   failed: '连接失败',
-  captions: (time) => [`${time} 正常`, '1 个节点失败', '3 个节点失败，故障'],
+  captions: (time) => [`${time} 正常`, '1 个节点失败', '3 个节点失败，判定故障'],
   chain: (time) => `五个拨测节点先后检测到故障，${time} 全部恢复正常。`,
   rows: {
     monitor: '监控项',
@@ -78,11 +78,11 @@ const zh: typeof en = {
   replay: '回放',
   commands: '命令',
   changed: '改了文件',
-  terminal: '回放：Agent 排查并修复商城的故障',
+  terminal: 'web-1 会话回放',
   play: '播放',
   film: (r) =>
     (r.took > r.lasts ? `整个过程用时 ${r.took} 秒，录像中超过 ${r.idle} 秒的停顿已缩短` : `整个过程用时 ${r.took} 秒`) +
-    '，故障是为演示预先设置的。',
+    '，故障是预先设置的。',
   licence: 'Apache 许可证 2.0',
   privacy: { text: '隐私说明', link: 'https://openlinkos.com/zh/privacy' },
 };
