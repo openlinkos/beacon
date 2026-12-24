@@ -7,6 +7,7 @@ import type { FormEvent } from 'react'
 import { useResource } from '../lib/api'
 import { useI18n } from '../lib/i18n'
 import { setQuery, useQuery, useQueryParam } from '../lib/router'
+import { localInput } from '../lib/zone'
 import { Icon } from '../icons'
 import { EmptyState, Field } from './bits'
 import { Glide } from './Glide'
@@ -57,9 +58,6 @@ export function useTimeRange(standard: Standard = '7d'): { from: string; to: str
   return useMemo(() => spanOf({ range, from, to }, standard), [range, from, to, standard])
 }
 
-// a moment as the browser's date field writes it, in the reader's own time zone, and back
-const written = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
-
 export function TimeRange({ standard = '7d' }: { standard?: Standard }) {
   const { t, format } = useI18n()
   const range = useQueryParam('range')
@@ -91,8 +89,8 @@ export function TimeRange({ standard = '7d' }: { standard?: Standard }) {
       </Glide>
       {open && (
         <form className="range-form" onSubmit={apply}>
-          <Field label={t('Start time')} htmlFor="range-from"><input id="range-from" name="from" type="datetime-local" defaultValue={written(from ? new Date(from) : new Date(new Date().setHours(0, 0, 0, 0)))} autoFocus /></Field>
-          <Field label={t('End time')} htmlFor="range-to"><input id="range-to" name="to" type="datetime-local" defaultValue={to || !from ? written(to ? new Date(to) : new Date()) : ''} /></Field>
+          <Field label={t('Start time')} htmlFor="range-from"><input id="range-from" name="from" type="datetime-local" defaultValue={localInput(from || new Date().setHours(0, 0, 0, 0))} autoFocus /></Field>
+          <Field label={t('End time')} htmlFor="range-to"><input id="range-to" name="to" type="datetime-local" defaultValue={to || !from ? localInput(to || Date.now()) : ''} /></Field>
           <button type="submit" className="button primary">{t('Apply')}</button>
         </form>
       )}

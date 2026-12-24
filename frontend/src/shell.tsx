@@ -190,7 +190,7 @@ function Account({ areas, own, current }: { areas: Area[]; own?: Group; current:
   )
 }
 
-export function Shell({ areas, children }: { areas: Area[]; homeHref: string; children: ReactNode }) {
+export function Shell({ areas, children }: { areas: Area[]; children: ReactNode }) {
   const me = useMe()
   const { t, language, languages, setLanguage } = useI18n()
   const other = languages.find(l => l.code !== language)

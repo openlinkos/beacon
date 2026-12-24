@@ -51,7 +51,7 @@ export function Health({ m, stats: st, timed, note, tipOf }: {
     <div className="mon-health">
       <div className="mon-strips">
         <Strip label={t('Latest checks')} note={said.filter(Boolean).join(' · ')} max={Math.max(100, beats.length)}
-          beats={beats.map(b => ({ status: beatStatus(b), time: b.at, tip: tipOf(b), size: 1 }))} endOf={b => time(String(b.time))} />
+          beats={beats.map(b => ({ status: beatStatus(b), time: b.at, tip: tipOf(b) }))} endOf={b => time(String(b.time))} />
         <Strip label={t('Uptime')} note={t('{count} days', { count: days })} max={days} name={t('Uptime') + ' · ' + t('{count} days', { count: days })}
           beats={dayBeats(st.daily_uptime ?? [], (day, share) => format.date(day) + ' · ' + (share === undefined ? t('No data') : percent(format, share)))} endOf={b => format.date(b.time)} />
       </div>
@@ -84,7 +84,7 @@ function dayBeats(shares: NonNullable<Stats['daily_uptime']>, tipOf: (day: strin
     const share = by.get(day)
     const noon = day + 'T12:00:00' // the same day wherever it is read
     const uptime = uptimeOf(share)
-    return { status: uptime ? barOf[uptime] : 'none', time: noon, tip: tipOf(noon, share), size: 1 }
+    return { status: uptime ? barOf[uptime] : 'none', time: noon, tip: tipOf(noon, share) }
   })
 }
 

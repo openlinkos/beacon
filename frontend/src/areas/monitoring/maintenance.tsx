@@ -13,6 +13,7 @@ import { shut } from '../../lib/panels'
 import { href, Link, setQuery } from '../../lib/router'
 import { useCan } from '../../lib/session'
 import { timeZoneNamed } from '../../lib/timezone'
+import { localInput } from '../../lib/zone'
 import { Counts, DataTable, Dialog, EmptyState, Field, FormProblem, Mark, PageHeader, Who, toast, useConfirm, useDraft, useOpen } from '../../ui'
 import type { Column, Labels } from '../../ui'
 import { Check } from './monitor-form'
@@ -182,11 +183,6 @@ function sameDay(a: string, b: string): boolean {
   return new Date(a).toDateString() === new Date(b).toDateString()
 }
 
-function localInput(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
-}
-
 const day = 86400_000
 
 // daysOf reads the days of the month as typed, 1, 15, -1; null when one is none.
@@ -209,11 +205,11 @@ function MaintenanceForm({ was, monitors, onClose, onSaved, onChanged }: {
   soon.setMinutes(0, 0, 0)
   const s = was?.schedule
   const began = !!was && Date.parse(was.starts_at) <= Date.now()
-  const wasStarts = was && localInput(new Date(was.starts_at))
-  const wasEnds = was && localInput(new Date(was.ends_at))
+  const wasStarts = was && localInput(was.starts_at)
+  const wasEnds = was && localInput(was.ends_at)
   const draft = useDraft({
     title: was?.title ?? '', description: was?.description ?? '', services: was?.services ?? [], strategy: s?.strategy ?? 'once',
-    starts: wasStarts ?? localInput(soon), ends: wasEnds ?? localInput(new Date(soon.getTime() + 60 * 60 * 1000)),
+    starts: wasStarts ?? localInput(soon), ends: wasEnds ?? localInput(soon.getTime() + 60 * 60 * 1000),
     intervalDays: String(s?.interval_days ?? 7), weekdays: s?.weekdays ?? [0], days: s?.days_of_month?.join(', ') ?? '1', startTime: s?.start_time ?? '02:00',
     minutes: String(s?.minutes ?? 60), cron: s?.cron ?? '0 2 * * 0', timezone: (s?.minutes ? s.timezone || 'UTC' : '') || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
   }, was?.version)
@@ -321,7 +317,7 @@ function MaintenanceForm({ was, monitors, onClose, onSaved, onChanged }: {
             const from = next === 'manual' && !was ? '' : starts || localInput(soon)
             // One window needs its end; a recurring one runs for a year unless an end is given, so the
             // one-time window's end (an hour from its start) is not kept as the end of every occurrence.
-            const until = next === 'once' && (!ends || strategy === 'manual') ? localInput(new Date(Math.max(Date.parse(from), Date.now()) + 60 * 60 * 1000))
+            const until = next === 'once' && (!ends || strategy === 'manual') ? localInput(Math.max(Date.parse(from), Date.now()) + 60 * 60 * 1000)
               : next !== 'once' && strategy === 'once' ? '' : ends
             set({ strategy: next, starts: from, ends: until })
           }}>

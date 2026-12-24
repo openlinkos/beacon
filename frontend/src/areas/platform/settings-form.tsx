@@ -91,13 +91,11 @@ function merge(a: Record<string, unknown>, b: Record<string, unknown>): Record<s
 }
 
 // SettingsForm is a section's form under its page's heading, with what comes before it: while it is read, and if it
-// cannot be. check finds what is wrong with the secrets typed that the API would say in words of its own; children
-// come after the last group.
-export function SettingsForm({ id, from, groups, check, children }: {
+// cannot be; children come after the last group.
+export function SettingsForm({ id, from, groups, children }: {
   id: string
   from: ReturnType<typeof useResource<Section>>
   groups: GroupDef[]
-  check?: (secrets: Record<string, string>) => string[]
   children?: ReactNode
 }) {
   const got = from.data?.section === id ? from.data : undefined
@@ -105,13 +103,13 @@ export function SettingsForm({ id, from, groups, check, children }: {
     <>
       {from.error && <p className="operation-error" role="alert">{errorText(from.error)}</p>}
       {!got && !from.error && <SkeletonRows rows={4} />}
-      {got && <SettingsPage key={id}><Groups id={id} groups={groups} data={got} reload={from.reload} check={check}>{children}</Groups></SettingsPage>}
+      {got && <SettingsPage key={id}><Groups id={id} groups={groups} data={got} reload={from.reload}>{children}</Groups></SettingsPage>}
     </>
   )
 }
 
 // Groups is the form itself: the button stays at the foot of the window while there is more of the form below.
-function Groups({ id, groups, data, reload, check, children }: { id: string; groups: GroupDef[]; data: Section; reload: () => Promise<unknown>; check?: (secrets: Record<string, string>) => string[]; children?: ReactNode }) {
+function Groups({ id, groups, data, reload, children }: { id: string; groups: GroupDef[]; data: Section; reload: () => Promise<unknown>; children?: ReactNode }) {
   const canSave = useCan('accounts:write')
   const { t } = useI18n()
   const [secrets, setSecrets] = useState<Record<string, string>>({})
@@ -140,9 +138,7 @@ function Groups({ id, groups, data, reload, check, children }: { id: string; gro
 
   async function save(e: FormEvent) {
     e.preventDefault()
-    const wrong = check?.(secrets) ?? []
-    setErrors({ byKey: {}, rest: wrong })
-    if (wrong.length) return
+    setErrors({ byKey: {}, rest: [] })
     setBusy(true)
     let patch: Record<string, unknown> = {}
     const unseen = groups.flatMap(g => g.fields).filter(hidden).map(f => f.path)

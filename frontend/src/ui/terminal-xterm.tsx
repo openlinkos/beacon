@@ -104,16 +104,16 @@ function themeFor(mode: 'light' | 'dark', chosen?: TerminalTheme): ITheme {
 }
 
 type Server = {
-  type?: string; sessionId?: string; user?: string; error?: string; code?: string; message?: string
+  type?: string; sessionId?: string; code?: string; message?: string
   participants?: TerminalPerson[]
 }
 
 // Followed is what the live view and a shared session's WebSocket send: the header, the session's
 // events, and for a share the person's own place, or why they could not join.
 type Followed = {
-  type?: string; data?: string; cols?: number; rows?: number; code?: string; error?: string
+  type?: string; data?: string; cols?: number; rows?: number; code?: string
   participants?: TerminalPerson[]; you?: TerminalPerson
-  session?: { machine: string; account?: string; agent: string; principal?: string; pty?: boolean }
+  session?: { machine: string; account?: string; agent: string; pty?: boolean }
 }
 
 // A monospace stack with CJK monospace fallbacks, so that Chinese cells keep their width.
@@ -240,8 +240,6 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
     onHandle?.({
       focus: () => t.focus(),
       findNext: text => search.findNext(text),
-      findPrevious: text => search.findPrevious(text),
-      clearSearch: () => search.clearDecorations(),
       paste: text => pasteText(text),
       send: text => {
         if (!readOnly.current) send(encoder.encode(text))
@@ -320,7 +318,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
         t.options.convertEol = !!s && !s.pty // without a terminal on the machine, a line ends with a line feed alone
         state = {
           status: 'connected', sessionId: live, participants: msg.participants ?? [], you: msg.you,
-          session: s ? { machine: s.machine, account: s.account, agent: s.agent, principal: s.principal } : undefined,
+          session: s ? { machine: s.machine, account: s.account, agent: s.agent } : undefined,
         }
         if (msg.you) {
           if (msg.you.mode === 'type') {
@@ -347,7 +345,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
         report({ ...state, status: 'closed' })
       } else if (msg.type === 'error') {
         failed = true
-        report({ status: 'error', sessionId: live, error: { text: failure.current, code: msg.code, technical: msg.error } })
+        report({ status: 'error', sessionId: live, error: { text: failure.current, code: msg.code } })
       }
     }
     ws.onerror = () => {
@@ -483,7 +481,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
       session = msg.sessionId ?? session
       if (msg.type === 'ready') {
         ended = addShell()
-        ready = { status: 'connected', sessionId: session, user: msg.user }
+        ready = { status: 'connected', sessionId: session }
         report(now())
         t.focus()
       } else if (msg.type === 'participants') {
@@ -491,7 +489,7 @@ export default function XTermView({ machine, watch, join, pod, csrf, account, fo
         report(now())
       } else if (msg.type === 'error') {
         failed = true
-        report({ status: 'error', sessionId: session, error: { text: msg.message || failure.current, code: msg.code, technical: msg.error } })
+        report({ status: 'error', sessionId: session, error: { text: msg.message || failure.current, code: msg.code } })
       } else if (msg.type === 'exit') {
         report({ status: 'closed', sessionId: session })
       }

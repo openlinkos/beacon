@@ -99,22 +99,3 @@ func TestPages(t *testing.T) {
 		t.Error("a path without a leading slash gets a link")
 	}
 }
-
-func TestMoved(t *testing.T) {
-	for old, want := range map[string]string{
-		"/alerts/0cdfbada62dd":                         "/console/alerts/0cdfbada62dd",
-		"/sessions/20261102-100000-abcdef-1":           "/console/sessions/20261102-100000-abcdef-1",
-		"/sessions/20261102-100000-abcdef-1/recording": "/console/sessions/20261102-100000-abcdef-1/recording",
-		"/alerts":           "",
-		"/alerts/x/ack":     "",
-		"/alerts/..":        "",
-		"/machines/edge-1":  "",
-		"/sessions/x/other": "",
-		"/console/alerts/x": "",
-	} {
-		got, ok := Moved(old)
-		if got != want || ok != (want != "") {
-			t.Errorf("Moved(%q) = %q, %v; want %q", old, got, ok, want)
-		}
-	}
-}

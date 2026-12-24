@@ -6,8 +6,7 @@
 #
 # It fetches the package with npm pack (no install, no scripts run), copies the stylesheet, the icon
 # set, the fonts and the licences, and writes NOTICE with the version, where it came from and the
-# SHA-256 of the package and of every file. Review the diff, run go test ./internal/web/..., and
-# delete internal/web/static/beacon-brand.css once the package ships data-brand="beacon".
+# SHA-256 of the package and of every file. Review the diff and run go test ./internal/web/...
 set -eu
 
 version=${1:-0.7.0}

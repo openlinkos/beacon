@@ -144,7 +144,6 @@ form:has(> .settings-save) :is(input, select, textarea) { scroll-margin-bottom: 
   .data-grid .data-detail-body .mon-table tr { padding: 10px 0; }
   .data-grid .data-detail-body .mon-table tbody td { padding: 0; border: 0; }
 }
-.hook-target { font-family: var(--font-mono); font-size: 12.5px; overflow-wrap: anywhere; }
 .hook-secret { display: flex; gap: 6px; align-items: center; }
 .hook-secret input { flex: 1; min-width: 0; }
 .hook-severities { display: flex; gap: 16px; flex-wrap: wrap; }

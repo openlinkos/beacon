@@ -5,8 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useI18n } from '../lib/i18n'
 
 export type BeatStatus = 'up' | 'down' | 'pending' | 'maintenance' | 'unknown'
-// size, from 0 to 1, is how tall the bar stands, where a bar counts something
-export type Beat = { status: BeatStatus | 'none'; time: string | number | Date; tip?: string; size?: number }
+export type Beat = { status: BeatStatus | 'none'; time: string | number | Date; tip?: string }
 
 const BAR = 3 // the thinnest it is drawn (styles/parts.css)
 const GAP = 3
@@ -42,7 +41,6 @@ export function HeartbeatBar({ beats, max = 50, label }: { beats: Beat[]; max?: 
   return (
     <div
       className="heartbeat"
-      data-sized={shown.some(b => b.size !== undefined) || undefined}
       ref={box}
       role="img"
       tabIndex={0}
@@ -63,7 +61,6 @@ export function HeartbeatBar({ beats, max = 50, label }: { beats: Beat[]; max?: 
           className="beat"
           data-status={b.status}
           data-current={at === i ? 'true' : undefined}
-          style={b.size !== undefined ? { height: `${Math.round(b.size * 100)}%` } : undefined}
           onPointerEnter={() => setAt(i)}
         />
       ))}

@@ -3,7 +3,6 @@ package web
 import (
 	"html/template"
 	"net/http"
-	"strings"
 
 	"github.com/openlinkos/beacon/internal/version"
 	"github.com/openlinkos/beacon/internal/web/link"
@@ -11,8 +10,6 @@ import (
 
 // The shell of the pages a link opens: a bar with the brand and what kind of page this is, a heading with
 // its state and the way to sign in, and the project's footer; and, for consent and messages, one card.
-
-type crumb struct{ Label, Href string }
 
 type badge struct{ Text, Tone string }
 
@@ -24,13 +21,12 @@ type shellLabels struct {
 type shell struct {
 	Lang, Title, Heading string
 	Badges               []badge
-	Crumbs               []crumb
+	Crumbs               []string
 	Version              string
 	Access               string // how a page opened without signing in was opened
 	S                    shellLabels
 	Mark, Icons          template.HTML
 	Bare                 bool // consent and messages: one card
-	Host                 string
 	Home                 string
 	SignInHref           string  // the sign-in page, returning to the unsigned path for this object
 	Project              project // Beacon's version and the project's links, at the foot of every page
@@ -56,7 +52,7 @@ func (s *Server) baseShell(title string) shell {
 // or a token: the page alone, and a way to sign in for the rest.
 func (s *Server) viewOnly(r *http.Request, kind, title string, a access) shell {
 	sh := s.baseShell(title)
-	sh.Crumbs = []crumb{{Label: kind}}
+	sh.Crumbs = []string{kind}
 	if a.Token != "" {
 		sh.Access = s.t("Opened with API access")
 	} else {
@@ -69,14 +65,9 @@ func (s *Server) viewOnly(r *http.Request, kind, title string, a access) shell {
 }
 
 // bare is the shell of the consent page and of a message.
-func (s *Server) bare(r *http.Request, title string) shell {
+func (s *Server) bare(title string) shell {
 	sh := s.baseShell(title)
 	sh.Bare = true
-	if u := s.Pages.BaseURL(); u != "" {
-		sh.Host = strings.TrimPrefix(strings.TrimPrefix(u, "https://"), "http://")
-	} else {
-		sh.Host = r.Host
-	}
 	return sh
 }
 
@@ -90,7 +81,7 @@ type messagePage struct {
 var messageTmpl = parse("message.html")
 
 // message is a page that says what went wrong, on a card as the consent page is.
-func (s *Server) message(w http.ResponseWriter, r *http.Request, status int, title, text string) {
-	p := messagePage{shell: s.bare(r, title), Text: text, Back: s.t("Back to the console"), BackHref: "/workspace/"}
+func (s *Server) message(w http.ResponseWriter, status int, title, text string) {
+	p := messagePage{shell: s.bare(title), Text: text, Back: s.t("Back to the console"), BackHref: "/workspace/"}
 	s.renderStatus(w, status, messageTmpl, p)
 }

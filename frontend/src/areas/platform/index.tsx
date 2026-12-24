@@ -71,12 +71,6 @@ export const platform: Area = {
     { path: '/mcp', render: () => <McpPage /> },
     { path: '/api', render: () => <ApiPage /> },
   ],
-  redirects: [
-    { from: '/settings', to: '/settings/general' },
-    { from: '/members', to: '/people' },
-    { from: '/members/agents/:name', to: '/agents/:name' },
-    { from: '/members/:name', to: '/people/:name' },
-  ],
   palette: [{
     id: 'settings',
     scope: 'config:write|accounts:write',

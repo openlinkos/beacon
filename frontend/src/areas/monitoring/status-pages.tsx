@@ -448,7 +448,7 @@ function PageHistory({ c }: { c: PublicComponent }) {
       const state = stateOf(d.status)
       const noon = d.date + 'T12:00:00' // the same day wherever it is read
       return {
-        status: state === 'degraded' ? 'pending' : state === 'unknown' ? 'none' : state as BeatStatus, time: noon, size: 1,
+        status: state === 'degraded' ? 'pending' : state === 'unknown' ? 'none' : state as BeatStatus, time: noon,
         tip: [format.date(noon), state === 'unknown' ? t('No data') : t(statusWord(state)), d.availability !== undefined && format.percent(d.availability / 100)].filter(Boolean).join(' · '),
       }
     })} />

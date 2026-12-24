@@ -16,8 +16,8 @@ import (
 
 // The console's session as the server's own pages read it. People sign in on the console (the REST API,
 // POST /api/v1/sign-in), which runs in the browser at /workspace; what the server still renders for a
-// signed-in person is the OAuth consent page. Every older address under /console but the shared pages
-// (an alert's or a session's, opened with a signed link) is the console's page of the same name.
+// signed-in person is the OAuth consent page. Every address under /console but the shared pages (an
+// alert's or a session's, opened with a signed link) is the console's page of the same name.
 //
 // The cookie holds only the session's id, HttpOnly, Secure and SameSite=Strict; every form carries the
 // session's CSRF secret.
@@ -81,8 +81,8 @@ func (s *Server) registerConsole(mux *http.ServeMux) {
 	}
 }
 
-// toWorkspace sends an older address under /console to the console's page of the same name, with its
-// query; the console's own redirects take it on from there when the page has moved again.
+// toWorkspace sends an address under /console, as links in the chat have it, to the console's page of the
+// same name, with its query.
 func toWorkspace(w http.ResponseWriter, r *http.Request) {
 	headers(w)
 	w.Header().Set("Cache-Control", "no-store")

@@ -55,12 +55,11 @@ func (e *env) signedInAs(username string) *browser {
 	if !ok {
 		e.t.Fatalf("no account %s", username)
 	}
-	id, cs, err := e.st.CreateAccountSession(a, time.Hour, store.SessionInfo{})
+	id, _, err := e.st.CreateAccountSession(a, time.Hour, store.SessionInfo{})
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	b := e.browser()
 	b.cookies[sessionCookie] = &http.Cookie{Name: sessionCookie, Value: id}
-	b.csrf = cs.CSRF
 	return b
 }

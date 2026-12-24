@@ -10,15 +10,20 @@ import (
 )
 
 // The icons the server's pages draw, all from the design system's set (static/ol/icons.json, Lucide). Every
-// page carries them as one hidden sprite of symbols, so that an icon is <use href="#i-name"> and nothing
+// page carries its own as one hidden sprite of symbols, so that an icon is <use href="#i-name"> and nothing
 // is fetched for it; TestIcons checks that each exists in the set and is plain shapes.
-var iconNames = []string{"download"}
+var (
+	iconNames   = []string{"download"}                                                                          // the pages a link opens
+	statusIcons = []string{"chevron-down", "arrow-left", "arrow-right", "activity", "terminal", "shield-check"} // the status pages and the landing page
+
+	sprite, statusSprite = spriteOf(iconNames), spriteOf(statusIcons)
+)
 
 // iconShape is what a symbol may hold: the plain shapes Lucide draws with, and their geometry.
 var iconShape = regexp.MustCompile(`^(\s*<(path|circle|rect|line|polyline|polygon|ellipse)(\s+[a-z][a-z0-9-]*="[-0-9a-zA-Z .,]*")*\s*/>)*\s*$`)
 
-// sprite is the hidden <svg> with a <symbol> for each icon, made once from the vendored set.
-var sprite = func() template.HTML {
+// spriteOf is the hidden <svg> with a <symbol> for each icon named, from the vendored set.
+func spriteOf(names []string) template.HTML {
 	b, err := static.ReadFile("static/ol/icons.json")
 	if err != nil {
 		panic(err)
@@ -35,7 +40,7 @@ var sprite = func() template.HTML {
 	}
 	var sb strings.Builder
 	sb.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" hidden aria-hidden="true">`)
-	for _, name := range iconNames {
+	for _, name := range names {
 		shape, ok := set.Icons[name]
 		if !ok || !iconShape.MatchString(shape) {
 			panic(fmt.Sprintf("icons.json: icon %q is missing or not plain shapes", name))
@@ -44,23 +49,17 @@ var sprite = func() template.HTML {
 	}
 	sb.WriteString(`</svg>`)
 	return template.HTML(sb.String()) //nolint:gosec // G203: built from the vendored icon set, checked above to be plain shapes
-}()
-
-// icon draws an icon from the sprite; size is "", "sm" or "lg".
-func icon(name, size string) (template.HTML, error) {
-	if !slices.Contains(iconNames, name) {
-		return "", fmt.Errorf("no icon %q in the console's set", name)
-	}
-	cls := "ol-icon"
-	if size == "sm" || size == "lg" {
-		cls += " ol-icon-" + size
-	}
-	return template.HTML(`<svg class="` + cls + `" aria-hidden="true"><use href="#i-` + name + `"/></svg>`), nil //nolint:gosec // G203: a known name and class
 }
 
-// funcs are the console templates' functions: icons, and console, the path of a page of the console.
-var funcs = template.FuncMap{
-	"icon":    func(name string) (template.HTML, error) { return icon(name, "") },
-	"iconSm":  func(name string) (template.HTML, error) { return icon(name, "sm") },
-	"console": consolePath,
+// iconFuncs are the templates' functions that draw an icon from the sprite of names: icon, and iconSm, smaller.
+func iconFuncs(names []string) template.FuncMap {
+	draw := func(class string) func(string) (template.HTML, error) {
+		return func(name string) (template.HTML, error) {
+			if !slices.Contains(names, name) {
+				return "", fmt.Errorf("no icon %q in the page's sprite", name)
+			}
+			return template.HTML(`<svg class="` + class + `" aria-hidden="true"><use href="#i-` + name + `"/></svg>`), nil //nolint:gosec // G203: a known name and class
+		}
+	}
+	return template.FuncMap{"icon": draw("ol-icon"), "iconSm": draw("ol-icon ol-icon-sm")}
 }
