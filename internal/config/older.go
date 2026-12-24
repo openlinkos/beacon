@@ -49,10 +49,25 @@ func OlderSetting(key string) string {
 	return key + " is a notification channel now: add one of type " + typ + " at /api/v1/notification-channels"
 }
 
+// EmptyOlderSection reports whether a setting is the empty section an earlier version had for one of the
+// two, which held secrets alone: settings read from that version and sent back have it, and it says nothing.
+func EmptyOlderSection(key string, value json.RawMessage) bool {
+	var fields map[string]json.RawMessage
+	return (key == olderWebhook || key == olderSlack) && json.Unmarshal(value, &fields) == nil && len(fields) == 0
+}
+
 // UnmarshalJSON reads a change of the settings, which names no setting there is not.
 func (in *SettingsInput) UnmarshalJSON(b []byte) error {
+	var all map[string]json.RawMessage
 	var given struct{ Settings, Secrets map[string]json.RawMessage }
-	_ = json.Unmarshal(b, &given)
+	if json.Unmarshal(b, &all) == nil && json.Unmarshal(b, &given) == nil {
+		n := len(given.Settings)
+		maps.DeleteFunc(given.Settings, EmptyOlderSection)
+		if len(given.Settings) < n {
+			all["settings"], _ = json.Marshal(given.Settings)
+			b, _ = json.Marshal(all)
+		}
+	}
 	for _, keys := range []map[string]json.RawMessage{given.Settings, given.Secrets} {
 		for _, k := range slices.Sorted(maps.Keys(keys)) {
 			if gone := OlderSetting(k); gone != "" {

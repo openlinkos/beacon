@@ -296,7 +296,11 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 	if !readBody(w, r, &in, 256<<10) {
 		return
 	}
-	for k := range in.Settings {
+	for k, v := range in.Settings {
+		if raw, _ := json.Marshal(v); config.EmptyOlderSection(k, raw) {
+			delete(in.Settings, k)
+			continue
+		}
 		if !slices.Contains(sec.keys, k) {
 			writeError(w, http.StatusBadRequest, "settings.not_in_section", cmp.Or(config.OlderSetting(k), k+" is not in the "+name+" section"))
 			return

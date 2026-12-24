@@ -217,13 +217,15 @@ func TestRulesTokenKeepsOlderDestinations(t *testing.T) {
 
 func TestOlderSettingsAreRefused(t *testing.T) {
 	for body, want := range map[string]string{
-		`{"settings":{"notification_webhook":{}}}`:             "notification_webhook is a notification channel now: add one of type webhook",
-		`{"settings":{"slack":{}}}`:                            "slack is a notification channel now: add one of type slack",
-		`{"secrets":{"slack_webhook_url":"marker"}}`:           "slack_webhook_url is a notification channel now",
-		`{"secrets":{"notification_webhook_url":""}}`:          "notification_webhook_url is a notification channel now",
-		`{"secrets":{"notification_webhook_secret":"marker"}}`: "notification_webhook_secret is a notification channel now",
-		`{"settings":{"colour":"red"}}`:                        `unknown field "colour"`,
-		`{"colour":"red"}`:                                     `unknown field "colour"`,
+		`{"settings":{"notification_webhook":{"url":"marker"}}}`: "notification_webhook is a notification channel now: add one of type webhook",
+		`{"settings":{"slack":{"x":{}}}}`:                        "slack is a notification channel now: add one of type slack",
+		`{"settings":{"slack":"marker"}}`:                        "slack is a notification channel now: add one of type slack",
+		`{"settings":{"slack":{},"colour":"red"}}`:               `unknown field "colour"`,
+		`{"secrets":{"slack_webhook_url":"marker"}}`:             "slack_webhook_url is a notification channel now",
+		`{"secrets":{"notification_webhook_url":""}}`:            "notification_webhook_url is a notification channel now",
+		`{"secrets":{"notification_webhook_secret":"marker"}}`:   "notification_webhook_secret is a notification channel now",
+		`{"settings":{"colour":"red"}}`:                          `unknown field "colour"`,
+		`{"colour":"red"}`:                                       `unknown field "colour"`,
 	} {
 		var in SettingsInput
 		if err := json.Unmarshal([]byte(body), &in); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "marker") {
@@ -234,6 +236,12 @@ func TestOlderSettingsAreRefused(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"if_version":3,"settings":{"language":"en"},"secrets":{"bark_url":"x"},"note":"n"}`), &in); err != nil ||
 		in.IfVersion != 3 || in.Settings.Language != "en" || *in.Secrets.BarkURL != "x" || in.Note != "n" {
 		t.Errorf("a change: %+v %v", in, err)
+	}
+	// settings read from an earlier version and sent back have its two sections, which held nothing but secrets
+	in = SettingsInput{}
+	if err := json.Unmarshal([]byte(`{"if_version":3,"settings":{"slack":{},"notification_webhook": { },"language":"en"},"secrets":{"bark_url":"x"}}`), &in); err != nil ||
+		in.IfVersion != 3 || in.Settings.Language != "en" || *in.Secrets.BarkURL != "x" {
+		t.Errorf("with the empty sections: %+v %v", in, err)
 	}
 	cfg := Defaults()
 	cfg.Escalation = map[string]Policy{"critical": {Channel: "slack"}}
