@@ -495,8 +495,6 @@ const texts: [string, string][] = [
   ['pushover.expire must be at most 3h (a Pushover limit)', msg('At most 3 hours.')],
   ['escalation.{severity} uses the Feishu app, but Feishu app credentials are not configured', msg('Set the Feishu app first.')],
   ['escalation.{severity} uses the group bot, but feishu_webhook_url is not configured', msg('Set the group bot\'s webhook first.')],
-  ['escalation.{severity} uses the notification webhook, but notification_webhook is not configured', msg('Set the notification webhook first.')],
-  ['escalation.{severity} uses Slack, but slack_webhook_url is not configured', msg('Set the Slack webhook first.')],
   ['escalation.{severity} escalates to Pushover, but Pushover is not configured', msg('Set Pushover first.')],
   ['escalation.{severity} escalates to Bark, but Bark is not configured', msg('Set Bark first.')],
   ['escalation.{severity}: durations cannot be negative', msg('This cannot be negative.')],
@@ -513,9 +511,6 @@ const texts: [string, string][] = [
   ['email.from is one address such as beacon@example.com, without a name: the name is email.from_name', msg('Give one email address, such as alice@example.com.')],
   ['email.from_name is one line of at most 80 characters', msg('The name is one line of at most 80 characters.')],
   ['email_password needs email.username: the mail server is signed in to with both', msg('Give both the username and the password.')],
-  ['notification_webhook url and secret go together', msg('Give both the address and the secret.')],
-  ['notification_webhook.url must be an absolute HTTP(S) URL without userinfo or a fragment', msg('Give a web address, such as https://example.com, without a password in it.')],
-  ['slack_webhook_url must be a Slack or GovSlack incoming webhook URL', msg('Give a Slack incoming webhook\'s address.')],
   // a kept secret beside an address, anywhere
   ['the destination changed: give {what} again, as a kept secret goes only where it was saved to go', msg('The destination changed. Give its secrets again.')],
   // healing rules

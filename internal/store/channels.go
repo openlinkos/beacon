@@ -22,9 +22,9 @@ var (
 )
 
 // NotificationChannel is one channel. Secrets is the sealed JSON of its secret fields; SecretFields
-// names them, so that a reader knows which are set without seeing any. Twin names an older
-// single-purpose setting (notification_webhook, slack) the channel was made from: while that setting is
-// still in force, the channel stays quiet so that nothing is sent twice.
+// names them, so that a reader knows which are set without seeing any. Every has it take the alerts of
+// every monitor, whichever channels each names. Twin names the setting from before there were channels
+// (notification_webhook, slack) it was made from, so that it is made once (package channels: TakeOver).
 type NotificationChannel struct {
 	ID           string            `json:"id"`
 	Name         string            `json:"name"`
@@ -33,6 +33,7 @@ type NotificationChannel struct {
 	Secrets      []byte            `json:"secrets,omitempty"`
 	SecretFields []string          `json:"secret_fields,omitempty"`
 	Default      bool              `json:"default,omitempty"`
+	Every        bool              `json:"every,omitempty"`
 	Disabled     bool              `json:"disabled,omitempty"`
 	Twin         string            `json:"twin,omitempty"`
 	// TitleTemplate and BodyTemplate are the channel's own wording, Go templates (package channels);

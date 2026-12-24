@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
@@ -148,8 +149,61 @@ func pruneScreenshots(cdb *configdb.Service, st *store.Store, log *slog.Logger) 
 	}
 }
 
-// newChannels opens the notification channels and has the bridge tell them of every firing and
-// recovery. The older webhook and Slack settings count as in force while they are set.
+// takeOver makes notification channels of the webhook and Slack destinations the settings held before
+// there were channels, once (channels.TakeOver). Nothing handles an alert before it is done.
+func takeOver(ctx context.Context, st *store.Store, key []byte, mgr *config.Manager, log *slog.Logger) error {
+	if mgr.Older() == nil {
+		return nil
+	}
+	ch, err := channels.New(channels.Deps{Store: st, Key: key, Log: log})
+	if err != nil {
+		return err
+	}
+	return ch.TakeOver(ctx, mgr)
+}
+
+// leading runs fn as the leader once takeOver is done, which it tries until it is: each task the leader
+// has goes through here, and the first does it. It gives up when the lead is lost.
+func leading(st *store.Store, key []byte, mgr *config.Manager, log *slog.Logger) func(func(context.Context)) func(context.Context) {
+	var one sync.Mutex
+	settle := func(ctx context.Context) bool {
+		one.Lock()
+		defer one.Unlock()
+		for n := 1; ; n++ {
+			err := mgr.Reload() // what the leader before this one left
+			if err != nil && n >= reloadTries && mgr.Older() == nil {
+				log.Error("the settings could not be read again; the leader goes on with those it has", "err", err)
+				return ctx.Err() == nil
+			}
+			if err == nil {
+				err = takeOver(ctx, st, key, mgr, log)
+			}
+			if err == nil {
+				return ctx.Err() == nil
+			}
+			log.Error("the leader's work waits until the settings are read, and the older notification settings are notification channels; trying again", "err", err)
+			select {
+			case <-ctx.Done():
+				return false
+			case <-time.After(takeOverAgain):
+			}
+		}
+	}
+	return func(fn func(context.Context)) func(context.Context) {
+		return func(ctx context.Context) {
+			if settle(ctx) {
+				fn(ctx)
+			}
+		}
+	}
+}
+
+const (
+	takeOverAgain = 3 * time.Second
+	reloadTries   = 5
+)
+
+// newChannels opens the notification channels and has the bridge tell them of every firing and recovery.
 func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.Service, mgr *config.Manager, log *slog.Logger) (*channels.Service, error) {
 	ch, err := channels.New(channels.Deps{Store: st, Bridge: br, Key: key, Monitors: cdb.Monitors, Log: log,
 		LocationName: func(id string) string {
@@ -163,10 +217,6 @@ func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.S
 			_, err := cdb.AddChannel(ctx, configdb.Actor{Name: who.Name, Via: who.Via}, id)
 			return err
 		},
-		Twins: func() map[string]bool {
-			c, _ := mgr.Current()
-			return channels.Twins(c)
-		},
 		Zone: func() *time.Location { c, _ := mgr.Current(); return c.Location },
 	})
 	if err != nil {
@@ -174,17 +224,10 @@ func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.S
 	}
 	br.OnTransition(ch.Prepare, ch.Wake)
 	br.OnChannelRoutes(ch.RouteNames)
+	br.OnChannelsBehind(ch.Behind)
 	cdb.CheckMonitors(ch.CheckMonitors)
 	mgr.Check(ch.CheckSettings)
 	return ch, nil
-}
-
-// runChannels makes channels of the older settings once, then delivers until the lead is lost.
-func runChannels(ctx context.Context, ch *channels.Service, mgr *config.Manager) {
-	c, _ := mgr.Current()
-	ch.MigrateSettings(ctx, channels.Older{WebhookURL: c.Secrets.NotificationWebhookURL, WebhookSecret: c.Secrets.NotificationWebhookSecret,
-		SlackURL: c.Secrets.SlackWebhookURL})
-	ch.Run(ctx)
 }
 
 // inMaintenance reports whether a person's maintenance window covers the monitor at a time. An agent's

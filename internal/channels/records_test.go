@@ -43,7 +43,7 @@ func same(t *testing.T, what string, got []string, want ...string) {
 // again and why, given up after a day, or withdrawn with its channel. A delivered one used to leave no
 // trace, and a given-up one only a line of the operation log under the channel.
 func TestNotificationsAreRecorded(t *testing.T) {
-	s, st, now := newService(t, []monitor.Monitor{{ID: "web", Channels: []string{"works", "fails", "goes"}}}, map[string]bool{})
+	s, st, now := newService(t, []monitor.Monitor{{ID: "web", Channels: []string{"works", "fails", "goes"}}})
 	ctx, who := context.Background(), Actor{Name: "alice", Via: "api"}
 	good, bad := &receiver{}, &receiver{fail: true}
 	for name, url := range map[string]string{"Works": good.server(t).URL, "Fails": bad.server(t).URL, "Goes": bad.server(t).URL} {
@@ -103,7 +103,7 @@ func TestNotificationsAreRecorded(t *testing.T) {
 // the monitor names since; one of an alert from before the record goes where it went.
 func TestRecoveryFollowsItsNotice(t *testing.T) {
 	ms := []monitor.Monitor{{ID: "web", Channels: []string{"first"}}}
-	s, st, now := newService(t, ms, map[string]bool{})
+	s, st, now := newService(t, ms)
 	ctx, who := context.Background(), Actor{Name: "alice", Via: "api"}
 	rcv := &receiver{}
 	srv := rcv.server(t)

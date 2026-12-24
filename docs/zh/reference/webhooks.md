@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9cc4362e
+sourceHash: sha256-e0aae0b3
 ---
 
 # Webhook
@@ -52,7 +52,9 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | `alert.reason`、`alert.seen`、`alert.expected` | [失败原因](monitors.md#reasons)。部分原因还有检测到的值和应有的值 |
 | `alert.url` | 告警的页面，登录后打开 |
 
-收到后要在 15 秒内返回任意 `2xx`。否则 Beacon 一分钟后重试，间隔每次翻倍，最长一小时，一天后放弃。
+收到后要在 15 秒内返回任意 `2xx`。否则 Beacon 每分钟重试一次，七天后放弃。
+
+渠道的**格式版本**选 1 时，内容更少：`version` 是 `1`，`event` 只有 `firing`、`resolved` 和 `test`，没有 `title` 和 `text`，`alert` 只有 `id`、`episode`、`severity`、`title` 和 `url`。
 
 ## HTTP 回调 {#callback}
 

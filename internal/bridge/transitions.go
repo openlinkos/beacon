@@ -81,6 +81,10 @@ func (b *Bridge) keep(g store.Group, outcome *store.IncidentOutcome) error {
 // people.
 func (b *Bridge) OnChannelRoutes(fn func(service string) []string) { b.channelRoutes.Store(&fn) }
 
+// OnChannelsBehind tells the bridge how to ask whether a channel that takes every monitor's alerts has
+// failed one that still waits: the alerts may not reach people then (Ready).
+func (b *Bridge) OnChannelsBehind(fn func() bool) { b.channelsBehind.Store(&fn) }
+
 func (b *Bridge) channelsFor(service string) []string {
 	if fn := b.channelRoutes.Load(); fn != nil {
 		return (*fn)(service)

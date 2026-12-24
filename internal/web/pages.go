@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
@@ -155,9 +154,9 @@ func (s *Server) channel(ch string) string {
 		return s.t("the Feishu app")
 	case "webhook":
 		return s.t("the group bot")
-	case config.NotificationWebhookChannel:
+	case store.OlderWebhook:
 		return s.t("Notification webhook")
-	case config.SlackChannel:
+	case store.OlderSlack:
 		return "Slack"
 	case "pushover":
 		return "Pushover"

@@ -20,7 +20,7 @@ import (
 // warning; and Unheard has them for as long as it is so. It used to happen without a word.
 func TestLastChannelSaysSo(t *testing.T) {
 	ms := []monitor.Monitor{{ID: "web", Name: "Website"}, {ID: "pay", Name: "Payments", Channels: []string{"night"}}, {ID: "cert", Name: "Certificate", Severity: "warning", Channels: []string{"gone"}}}
-	s, _, _ := newService(t, ms, nil)
+	s, _, _ := newService(t, ms)
 	ctx, who := context.Background(), Actor{Name: "alice", Via: "api"}
 	add := func(name string, def bool) Input {
 		t.Helper()
@@ -110,7 +110,7 @@ func TestLastChannelSaysSo(t *testing.T) {
 // TestUnheardNeedsAlerts: where nothing makes a critical alert, nothing is said to be unheard; the first
 // alert of any sender changes that.
 func TestUnheardNeedsAlerts(t *testing.T) {
-	s, st, now := newService(t, []monitor.Monitor{{ID: "web", Severity: "warning"}, {ID: "pay", Paused: true, Channels: []string{"gone"}}}, nil)
+	s, st, now := newService(t, []monitor.Monitor{{ID: "web", Severity: "warning"}, {ID: "pay", Paused: true, Channels: []string{"gone"}}})
 	if u := s.Unheard(); len(u) != 0 {
 		t.Errorf("no critical monitor: %v", u)
 	}
@@ -161,7 +161,7 @@ func TestSettingsMayLeaveNobody(t *testing.T) {
 // while newer notices wait behind the one that fails, and after they were given up, when it used to look
 // as if it worked.
 func TestFailingChannel(t *testing.T) {
-	s, _, now := newService(t, []monitor.Monitor{{ID: "web", Channels: []string{"ops"}}}, nil)
+	s, _, now := newService(t, []monitor.Monitor{{ID: "web", Channels: []string{"ops"}}})
 	ctx, who := context.Background(), Actor{Name: "alice", Via: "api"}
 	rcv := &receiver{fail: true}
 	in := Input{Name: "Ops", Type: "discord", Secrets: map[string]string{"webhook_url": rcv.server(t).URL + secretURLPath}}

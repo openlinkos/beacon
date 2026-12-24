@@ -7,7 +7,7 @@ const channel = over => ({ disabled: false, default: false, monitors: 0, ...over
 test('a channel that is on and that no monitor uses is told of nothing', () => {
   assert.equal(idle(channel()), true)
   assert.equal(heard(channel()), false)
-  for (const used of [{ default: true }, { monitors: 1 }]) {
+  for (const used of [{ default: true }, { every_monitor: true }, { monitors: 1 }]) {
     assert.equal(idle(channel(used)), false)
     assert.equal(heard(channel(used)), true)
   }

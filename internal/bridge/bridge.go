@@ -78,21 +78,19 @@ type Querier interface {
 
 // Deps are the bridge's collaborators. Notification providers and VM may be nil.
 type Deps struct {
-	Config              *config.Config
-	Store               *store.Store
-	AM                  Silencer
-	Feishu              feishu.API
-	Pushover            Pusher
-	Bark                Barker
-	Bot                 Poster
-	NotificationWebhook WebhookSender
-	Slack               WebhookSender
-	VM                  Querier
-	Catalog             func() *catalog.Catalog
-	MonitorMachine      func(scope targets.OutageScope, started time.Time) (store.MonitorMachine, bool)
-	Metrics             *metrics.Metrics
-	Log                 *slog.Logger
-	Now                 func() time.Time
+	Config         *config.Config
+	Store          *store.Store
+	AM             Silencer
+	Feishu         feishu.API
+	Pushover       Pusher
+	Bark           Barker
+	Bot            Poster
+	VM             Querier
+	Catalog        func() *catalog.Catalog
+	MonitorMachine func(scope targets.OutageScope, started time.Time) (store.MonitorMachine, bool)
+	Metrics        *metrics.Metrics
+	Log            *slog.Logger
+	Now            func() time.Time
 	// WSReady reports whether Feishu's long connection is up; nil when callbacks come over HTTP.
 	WSReady func() bool
 	// ProbeNow is the board of requests to probe on demand (probenow.go); nil without a gateway.
@@ -125,16 +123,14 @@ type Deps struct {
 
 // RuntimeDeps holds the mutable collaborators swapped atomically by UpdateConfig.
 type RuntimeDeps struct {
-	Config              *config.Config
-	Lang                i18n.Lang
-	Feishu              feishu.API
-	Pushover            Pusher
-	Bark                Barker
-	Bot                 Poster
-	NotificationWebhook WebhookSender
-	Slack               WebhookSender
-	VM                  Querier
-	WSReady             func() bool
+	Config   *config.Config
+	Lang     i18n.Lang
+	Feishu   feishu.API
+	Pushover Pusher
+	Bark     Barker
+	Bot      Poster
+	VM       Querier
+	WSReady  func() bool
 }
 
 // Bridge is the alert bridge.
@@ -149,18 +145,17 @@ type Bridge struct {
 	untold       map[string][]Transition
 	// channelRoutes, when set, names the notification channels a service's alerts go to (transitions.go).
 	channelRoutes atomic.Pointer[func(service string) []string]
+	// channelsBehind, when set, reports whether a channel of every monitor's alerts has failed one that waits.
+	channelsBehind atomic.Pointer[func() bool]
 	// vaultMayRead, when set, says who may read the details of the vault's audit entries (session_audit.go).
 	vaultMayRead atomic.Pointer[mayRead]
 	jobsMayRead  atomic.Pointer[mayRead] // the same of the entries about jobs
 
 	mu             sync.Mutex // serialises every change to the groups
 	watchdogAt     atomic.Int64
-	feishuFail     atomic.Int64    // unix nanoseconds of the last failed Feishu call, 0 after a success
-	hooks          hooks           // calls that wake agents, in flight (agents.go)
-	healing        map[string]bool // the runs of saved jobs this process follows, by delivery, protected by mu (healing.go)
-	webhookWake    chan struct{}
-	webhookActive  map[string]bool   // one in-flight notice per group, protected by mu
-	slackActive    bool              // one request at a time to the Slack channel, protected by mu
+	feishuFail     atomic.Int64      // unix nanoseconds of the last failed Feishu call, 0 after a success
+	hooks          hooks             // calls that wake agents, in flight (agents.go)
+	healing        map[string]bool   // the runs of saved jobs this process follows, by delivery, protected by mu (healing.go)
 	deliveryRoutes map[string]string // keyed identities of the configured notification destinations
 
 	pushoverCancelCursor int // next group to check for cancellation, protected by mu
@@ -198,12 +193,10 @@ func New(d Deps) *Bridge {
 		lang = i18n.EN
 	}
 	b := &Bridge{
-		d:             d,
-		lang:          lang,
-		started:       d.Now(),
-		webhookWake:   make(chan struct{}, 1),
-		webhookActive: make(map[string]bool),
-		untold:        make(map[string][]Transition),
+		d:       d,
+		lang:    lang,
+		started: d.Now(),
+		untold:  make(map[string][]Transition),
 	}
 	b.lanes.active, b.lanes.running, b.lanes.run = map[string]*delivery{}, map[string]bool{}, b.deliver
 	b.deliveryRoutes = b.notificationRoutes()
@@ -245,16 +238,14 @@ func (b *Bridge) rt() RuntimeDeps {
 		return *p
 	}
 	return RuntimeDeps{
-		Config:              b.d.Config,
-		Lang:                b.lang,
-		Feishu:              b.d.Feishu,
-		Pushover:            b.d.Pushover,
-		Bark:                b.d.Bark,
-		Bot:                 b.d.Bot,
-		NotificationWebhook: b.d.NotificationWebhook,
-		Slack:               b.d.Slack,
-		VM:                  b.d.VM,
-		WSReady:             b.d.WSReady,
+		Config:   b.d.Config,
+		Lang:     b.lang,
+		Feishu:   b.d.Feishu,
+		Pushover: b.d.Pushover,
+		Bark:     b.d.Bark,
+		Bot:      b.d.Bot,
+		VM:       b.d.VM,
+		WSReady:  b.d.WSReady,
 	}
 }
 
@@ -276,17 +267,12 @@ func (b *Bridge) UpdateConfig(rt RuntimeDeps) {
 	b.d.Pushover = rt.Pushover
 	b.d.Bark = rt.Bark
 	b.d.Bot = rt.Bot
-	b.d.NotificationWebhook = rt.NotificationWebhook
-	b.d.Slack = rt.Slack
 	b.d.VM = rt.VM
 	b.d.WSReady = rt.WSReady
 	b.deliveryRoutes = b.notificationRoutes()
 	snap := rt
 	b.live.Store(&snap)
 	b.mu.Unlock()
-	if rt.NotificationWebhook != nil || rt.Slack != nil {
-		b.wakeWebhooks()
-	}
 }
 
 func (b *Bridge) count(channel, result string) {
@@ -427,19 +413,10 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 		g.ResolvedAt = b.now()
 		b.queuePushoverCancellation(&g)
 		queuedRecovery := b.queueChatRecovery(ctx, &g)
-		if g.NotifyWebhook {
-			b.queueWebhook(&g, config.NotificationWebhookChannel, "resolved")
-		}
-		if g.NotifySlack {
-			b.queueWebhook(&g, config.SlackChannel, "resolved")
-		}
 		b.wake(&g, "resolved")
 		b.transition(&g, "resolved")
 		if err := b.keep(g, b.outcome(g, b.now(), time.Time{})); err != nil {
 			return err
-		}
-		if len(g.WebhookNotices) > 0 || len(g.SlackNotices) > 0 {
-			b.wakeWebhooks()
 		}
 		b.submitNewPushoverCancellation(&g)
 		if queuedRecovery {
@@ -454,9 +431,6 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 	if err == nil {
 		b.startHealing(ctx, &g, start, not)
 	}
-	if err == nil && (len(g.WebhookNotices) > 0 || len(g.SlackNotices) > 0) {
-		b.wakeWebhooks()
-	}
 	return err
 }
 
@@ -467,12 +441,6 @@ func (b *Bridge) notifyNew(g *store.Group) {
 	g.Channel = "none"
 	if pol.InitialPushover && b.d.Pushover != nil {
 		b.push(g)
-		return
-	}
-	if pol.Channel == config.NotificationWebhookChannel || pol.Channel == config.SlackChannel {
-		g.NotifyWebhook = g.NotifyWebhook || pol.Channel == config.NotificationWebhookChannel
-		g.NotifySlack = g.NotifySlack || pol.Channel == config.SlackChannel
-		b.queueWebhook(g, pol.Channel, "firing")
 		return
 	}
 	if pol.Channel != "app" && pol.Channel != "webhook" {
@@ -1049,9 +1017,6 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 			if upkeep && now.Sub(g.ResolvedAt) > keepResolved {
 				if err := b.d.Store.DropResolvedGroup(g, b.archiveOutcome(g, now, now)); err != nil {
 					b.d.Log.Error("archive resolved alert group", "group", g.ID, "err", err)
-				} else {
-					b.auditExpiredWebhooks(g.ID, config.NotificationWebhookChannel, len(g.WebhookNotices))
-					b.auditExpiredWebhooks(g.ID, config.SlackChannel, len(g.SlackNotices))
 				}
 			}
 			continue
@@ -1111,8 +1076,6 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 		if changed {
 			if err := b.keep(g, nil); err != nil {
 				b.d.Log.Error("save group", "err", err)
-			} else if len(g.WebhookNotices) > 0 || len(g.SlackNotices) > 0 {
-				b.wakeWebhooks()
 			}
 			groups[i] = g
 		}
@@ -1184,14 +1147,8 @@ func (b *Bridge) Ready() (bool, []string) {
 			why = append(why, "the Feishu API budget for this month is used up")
 		}
 	}
-	if rt.NotificationWebhook != nil || rt.Slack != nil {
-		failedWebhook, failedSlack := b.failedWebhookDeliveries(now)
-		if failedWebhook {
-			why = append(why, "the notification webhook has a failed delivery waiting to retry")
-		}
-		if failedSlack {
-			why = append(why, "Slack has a failed delivery waiting to retry")
-		}
+	if behind := b.channelsBehind.Load(); behind != nil && (*behind)() {
+		why = append(why, "a notification channel has a failed delivery waiting to retry")
 	}
 	if b.d.Store.Unsaved() != nil {
 		why = append(why, "the database takes no writes, its disk may be full")
@@ -1207,7 +1164,6 @@ func (b *Bridge) Run(ctx context.Context, ping func(ctx context.Context, ok bool
 	defer b.lanes.stop()
 	b.resumeWakes(ctx)
 	b.initOutcomes()
-	b.sendWebhooks(ctx, &background)
 	if ping != nil {
 		background.Go(func() { b.runHealthchecks(ctx, ping) })
 	}
@@ -1227,9 +1183,6 @@ func (b *Bridge) Run(ctx context.Context, ping func(ctx context.Context, ok bool
 			}
 		case <-tick.C:
 			b.Tick(ctx)
-			b.sendWebhooks(ctx, &background)
-		case <-b.webhookWake:
-			b.sendWebhooks(ctx, &background)
 		case <-prune.C:
 			b.pruneOutcomes()
 		}
@@ -1400,16 +1353,14 @@ type Summary struct {
 
 // DeliverySetup describes configuration, independently of Watchdog and of any delivery attempt.
 type DeliverySetup struct {
-	CriticalToPeople    bool            `json:"critical_to_people"`
-	FeishuApp           bool            `json:"feishu_app"`
-	GroupBot            bool            `json:"group_bot"`
-	Pushover            bool            `json:"pushover"`
-	Bark                bool            `json:"bark"`
-	NotificationWebhook bool            `json:"notification_webhook,omitempty"`
-	Slack               bool            `json:"slack,omitempty"`
-	CriticalChat        string          `json:"critical_chat"`
-	CriticalPhone       []string        `json:"critical_phone_escalation,omitempty"`
-	CriticalRoutes      []DeliveryRoute `json:"critical_routes,omitempty"`
+	CriticalToPeople bool            `json:"critical_to_people"`
+	FeishuApp        bool            `json:"feishu_app"`
+	GroupBot         bool            `json:"group_bot"`
+	Pushover         bool            `json:"pushover"`
+	Bark             bool            `json:"bark"`
+	CriticalChat     string          `json:"critical_chat"`
+	CriticalPhone    []string        `json:"critical_phone_escalation,omitempty"`
+	CriticalRoutes   []DeliveryRoute `json:"critical_routes,omitempty"`
 }
 
 // DeliveryRoute is when a provider is called for a critical alert.
@@ -1423,9 +1374,7 @@ type DeliveryRoute struct {
 func (b *Bridge) Delivery() DeliverySetup {
 	rt := b.rt()
 	d := DeliverySetup{FeishuApp: rt.Feishu != nil, GroupBot: rt.Bot != nil, Pushover: rt.Pushover != nil,
-		NotificationWebhook: rt.NotificationWebhook != nil,
-		Slack:               rt.Slack != nil,
-		Bark:                rt.Bark != nil, CriticalChat: "none"}
+		Bark: rt.Bark != nil, CriticalChat: "none"}
 	pol := rt.Config.Policy("critical")
 	chatSelected := pol.Channel == "app" || pol.Channel == "webhook"
 	switch {
@@ -1441,12 +1390,6 @@ func (b *Bridge) Delivery() DeliverySetup {
 	case chatSelected && d.GroupBot:
 		d.CriticalChat = "webhook"
 		d.CriticalRoutes = append(d.CriticalRoutes, DeliveryRoute{Channel: "webhook", Initial: "primary"})
-	case pol.Channel == config.NotificationWebhookChannel && d.NotificationWebhook:
-		d.CriticalChat = config.NotificationWebhookChannel
-		d.CriticalRoutes = append(d.CriticalRoutes, DeliveryRoute{Channel: config.NotificationWebhookChannel, Initial: "primary"})
-	case pol.Channel == config.SlackChannel && d.Slack:
-		d.CriticalChat = config.SlackChannel
-		d.CriticalRoutes = append(d.CriticalRoutes, DeliveryRoute{Channel: config.SlackChannel, Initial: "primary"})
 	}
 	if pol.Pushover > 0 && d.Pushover {
 		d.CriticalPhone = append(d.CriticalPhone, "Pushover")
@@ -1737,8 +1680,6 @@ func (b *Bridge) ExpireSilence(ctx context.Context, silenceID string, who Actor)
 		}
 		if err := b.keep(g, nil); err != nil {
 			b.d.Log.Error("save group", "err", err)
-		} else if len(g.WebhookNotices) > 0 || len(g.SlackNotices) > 0 {
-			b.wakeWebhooks()
 		}
 	}
 	_ = b.d.Store.Audit(store.AuditEntry{Run: who.Run, Reason: who.Reason, Actor: who.Name, Via: who.Via, Action: "expire_silence", Target: silenceID})

@@ -10,7 +10,7 @@ import (
 
 // A channel is told which alert joined a group, and a rise says what raised it when another alert did.
 func TestAlertAddedWords(t *testing.T) {
-	s, _, _ := newService(t, nil, nil)
+	s, _, _ := newService(t, nil)
 	tr := bridge.Transition{Event: bridge.EventAlertAdded, Group: "g1", Episode: "e1", Severity: "critical", Was: "warning", Title: "HostDown", Added: "db-1 is down"}
 	m := s.message(tr)
 	if m.Title != "[Alert added] HostDown" || m.Text != "Critical · New: db-1 is down" || m.Was != "" {

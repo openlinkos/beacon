@@ -1,0 +1,635 @@
+package channels
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/monitor"
+	"github.com/openlinkos/beacon/internal/notify"
+	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
+)
+
+const (
+	olderHook   = "https://relay.example.com/alerts?token=hook-marker"
+	olderSecret = "secret-marker"
+	olderSlack  = "https://hooks.slack.com/services/T0/B0/slack-marker"
+)
+
+var (
+	hookSetting  = map[string]string{"notification_webhook_url": olderHook, "notification_webhook_secret": olderSecret}
+	slackSetting = map[string]string{"slack_webhook_url": olderSlack}
+	bothSettings = map[string]string{"notification_webhook_url": olderHook, "notification_webhook_secret": olderSecret, "slack_webhook_url": olderSlack}
+)
+
+// wire has every request of the channels answered by answer, and keeps what each address got.
+type wire struct {
+	mu     sync.Mutex
+	got    map[string][]string // bodies by address
+	sigs   []string
+	answer func(r *http.Request) (int, string)
+}
+
+type wireTransport func(*http.Request) (*http.Response, error)
+
+func (f wireTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func newWire(t *testing.T) *wire {
+	t.Helper()
+	w := &wire{got: map[string][]string{}, answer: func(*http.Request) (int, string) { return 200, "ok" }}
+	was := client.Transport
+	client.Transport = wireTransport(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		code, reply := w.answer(r)
+		if code/100 == 2 {
+			w.got[r.URL.String()] = append(w.got[r.URL.String()], string(body))
+			w.sigs = append(w.sigs, r.Header.Get("X-Beacon-Signature"))
+		}
+		return &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(reply)), Request: r}, nil
+	})
+	t.Cleanup(func() { client.Transport = was })
+	return w
+}
+
+// install is an installation with settings of an older version.
+type install struct {
+	t    *testing.T
+	path string
+	st   *store.Store
+	key  []byte
+	now  *time.Time
+	mons []monitor.Monitor
+}
+
+func olderInstall(t *testing.T, escalation string, sec map[string]string) *install {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "beacon.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
+	i := &install{t: t, path: path, st: st, key: bytes.Repeat([]byte{0x5a}, 32), now: &now}
+	t.Cleanup(func() { _ = i.st.Close() })
+	i.settings()
+	if sec != nil {
+		testutil.OlderSettings(t, st, i.key, escalation, sec)
+	}
+	return i
+}
+
+// write puts values into the database as they are, by bucket and key, for what no code writes any more.
+func (i *install) write(values map[string]map[string]string) {
+	i.t.Helper()
+	if err := i.st.Close(); err != nil {
+		i.t.Fatal(err)
+	}
+	db, err := kv.OpenSQLite(kv.SQLiteOptions{Path: i.path})
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	err = db.Update(func(tx kv.Tx) error {
+		for bucket, kvs := range values {
+			for k, v := range kvs {
+				if err := tx.Put([]byte(bucket), []byte(k), []byte(v)); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+	if err := errors.Join(err, db.Close()); err != nil {
+		i.t.Fatal(err)
+	}
+	if i.st, err = store.Open(i.path); err != nil {
+		i.t.Fatal(err)
+	}
+}
+
+// read is everything stored in a bucket.
+func (i *install) read(bucket string) string {
+	i.t.Helper()
+	db, err := kv.OpenSQLite(kv.SQLiteOptions{Path: i.path, ReadOnly: true})
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	var out strings.Builder
+	err = db.View(func(tx kv.Tx) error {
+		tx.Range([]byte(bucket), kv.Range{}, func(k, v []byte) bool {
+			out.WriteString(string(k) + " " + string(v) + "\n")
+			return true
+		})
+		return nil
+	})
+	if err := errors.Join(err, db.Close()); err != nil {
+		i.t.Fatal(err)
+	}
+	return out.String()
+}
+
+func (i *install) settings() *config.Manager {
+	i.t.Helper()
+	mgr, err := config.OpenManager(i.st, i.key, config.Seed{PublicURL: "https://beacon.example.com"})
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	return mgr
+}
+
+func (i *install) service() *Service {
+	i.t.Helper()
+	s, err := New(Deps{Store: i.st, Key: i.key, Monitors: func() []monitor.Monitor { return i.mons }, Now: func() time.Time { return *i.now }})
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	return s
+}
+
+// start is what a start of Beacon does with them.
+func (i *install) start() *Service {
+	i.t.Helper()
+	s, mgr := i.service(), i.settings()
+	if err := s.TakeOver(context.Background(), mgr); err != nil {
+		i.t.Fatal(err)
+	}
+	if mgr.Older() != nil {
+		i.t.Error("the settings still hold them")
+	}
+	return s
+}
+
+func (i *install) channel(id string) store.NotificationChannel {
+	i.t.Helper()
+	c, ok := i.st.Channel(id)
+	if !ok {
+		i.t.Fatalf("no channel %s; there are %+v", id, i.st.Channels())
+	}
+	return c
+}
+
+func alertOf(now time.Time, group, severity, mon string) bridge.Transition {
+	return bridge.Transition{Event: "firing", Group: group, Episode: "e1", Severity: severity, Title: "Website is down", Monitor: mon, StartsAt: now,
+		URL: "https://beacon.example.com/a/" + group}
+}
+
+const (
+	bySlackAndHook = `{"critical":{"channel":"slack"},"warning":{"channel":"notification_webhook"},"info":{"channel":"none"}}`
+	noRules        = "null"
+)
+
+// TestOlderDestinationsBecomeChannels: each of the two, however the settings had it, is a channel after the
+// first start, which gets every alert the setting got and no other, sealed as any channel's secrets are;
+// a second start changes nothing.
+func TestOlderDestinationsBecomeChannels(t *testing.T) {
+	type sent struct{ critical, warning, info []string } // the addresses an alert of each severity goes to
+	h, s := []string{olderHook}, []string{olderSlack}
+	for _, tc := range []struct {
+		name       string
+		escalation string
+		secrets    map[string]string
+		channels   []string // id, and what limits it
+		sent       sent
+	}{
+		{"the webhook", noRules, hookSetting, []string{"notification-webhook all"}, sent{h, h, h}},
+		{"Slack", noRules, slackSetting, []string{"slack all"}, sent{s, s, s}},
+		{"both, by severity", bySlackAndHook, bothSettings, []string{"notification-webhook warning", "slack critical"}, sent{s, h, nil}},
+		{"both, and no rules: the webhook was used", noRules, bothSettings, []string{"notification-webhook all", "slack off"}, sent{h, h, h}},
+		{"a webhook without its secret", noRules, map[string]string{"notification_webhook_url": olderHook}, nil, sent{}},
+		{"a rule whose destination is gone", bySlackAndHook, map[string]string{}, nil, sent{}},
+		{"nothing", noRules, nil, nil, sent{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			w := newWire(t)
+			i := olderInstall(t, tc.escalation, tc.secrets)
+			// one monitor names a channel of its own, which kept no alert from the settings' destinations
+			i.mons = []monitor.Monitor{{ID: "web", Channels: []string{"own"}}, {ID: "shop"}}
+			svc := i.start()
+
+			var got []string
+			for _, c := range i.st.Channels() {
+				what := "all"
+				switch {
+				case c.Disabled:
+					what = "off"
+				case len(c.Severities) > 0:
+					what = strings.Join(c.Severities, ",")
+				}
+				if !c.Disabled && (!c.Every || !c.Default) {
+					t.Errorf("%s does not take every monitor's alerts: %+v", c.ID, c)
+				}
+				got = append(got, c.ID+" "+what)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.channels) {
+				t.Fatalf("channels: %q", got)
+			}
+
+			for sev, want := range map[string][]string{"critical": tc.sent.critical, "warning": tc.sent.warning, "info": tc.sent.info} {
+				for _, mon := range []string{"web", "shop", ""} {
+					w.got = map[string][]string{}
+					svc.Notify(alertOf(*i.now, "g-"+sev+mon, sev, mon))
+					svc.Deliver(ctx)
+					var to []string
+					for u := range w.got {
+						to = append(to, u)
+					}
+					if !slices.Equal(to, want) {
+						t.Errorf("%s of monitor %q went to %v, want %v", sev, mon, to, want)
+					}
+				}
+			}
+
+			// neither the operation log nor what is stored has a value of theirs
+			log, _ := json.Marshal(i.st.AuditLog(50))
+			stored, _ := json.Marshal(i.st.Channels())
+			views, _ := json.Marshal(svc.List())
+			if all := string(log) + string(stored) + string(views); strings.Contains(all, "marker") {
+				t.Errorf("a secret is readable: %s", all)
+			}
+			if n := strings.Count(string(log), `"channel_add"`); n != len(tc.channels) {
+				t.Errorf("%d channels in the operation log: %s", n, log)
+			}
+
+			before, entries := i.st.Channels(), len(i.st.AuditLog(100))
+			version := func() int64 { _, v := i.settings().Current(); return v }
+			was := version()
+			i.start()
+			if after := i.st.Channels(); !reflect.DeepEqual(after, before) || version() != was || len(i.st.AuditLog(100)) != entries {
+				t.Errorf("a second start changed something: %+v", after)
+			}
+		})
+	}
+}
+
+// TestOlderWebhookKeepsItsPayload: the receiver gets the very bytes it got before, signed as before, and
+// only the two events it knows.
+func TestOlderWebhookKeepsItsPayload(t *testing.T) {
+	ctx := context.Background()
+	w := newWire(t)
+	i := olderInstall(t, noRules, hookSetting)
+	s := i.start()
+	at := *i.now
+	tr := alertOf(at, "g1", "critical", "")
+	for _, event := range []string{"firing", "severity_raised", "alert_added", "silence_ended", "ack_ended", "reminder", "resolved"} {
+		tr.Event, tr.ResolvedAt = event, at
+		s.Notify(tr)
+		s.Deliver(ctx)
+	}
+	bodies := w.got[olderHook]
+	if len(bodies) != 7 {
+		t.Fatalf("sent: %q", bodies)
+	}
+	for n, b := range bodies {
+		var got struct{ Delivery string }
+		if err := json.Unmarshal([]byte(b), &got); err != nil || got.Delivery == "" {
+			t.Fatalf("%s: %v", b, err)
+		}
+		event := "firing"
+		if n == 6 {
+			event = "resolved"
+		}
+		want := `{"version":1,"delivery":"` + got.Delivery + `","event":"` + event + `","at":"2026-12-01T08:00:00Z",` +
+			`"alert":{"id":"g1","episode":"e1","severity":"critical","title":"Website is down","url":"https://beacon.example.com/a/g1"}}`
+		if b != want {
+			t.Errorf("%d:\n got %s\nwant %s", n, b, want)
+		}
+		if w.sigs[n] != notify.SignWebhook(olderSecret, []byte(b)) {
+			t.Errorf("%d: the signature is %q", n, w.sigs[n])
+		}
+	}
+}
+
+// twin is a channel as the versions between made one of a setting: a quiet default one.
+func (i *install) twin(id, typ, setting string, sec map[string]string) store.NotificationChannel {
+	i.t.Helper()
+	box, names, err := i.service().seal(id, sec)
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	at := i.now.Add(-time.Hour)
+	c := store.NotificationChannel{ID: id, Name: id, Type: typ, Secrets: box, SecretFields: names, Default: true, Twin: setting, Created: at, Updated: at, By: "beacon"}
+	if err := i.st.PutChannel(c, nil, store.AuditEntry{Time: at, Actor: "beacon", Via: "start", Action: "channel_add", Target: id}); err != nil {
+		i.t.Fatal(err)
+	}
+	return i.channel(id)
+}
+
+// TestQuietTwinsTakeOver: the channel an earlier version made of a setting, quiet until now, is the one
+// that takes over when it sends to the same place, with what somebody named it; one that nobody touched
+// follows the setting; one that somebody pointed elsewhere stays quiet.
+func TestQuietTwinsTakeOver(t *testing.T) {
+	same := map[string]string{"webhook_url": olderSlack}
+	for _, tc := range []struct {
+		name    string
+		prepare func(*install)
+		want    string // the channel that takes over
+		off     []string
+	}{
+		{"as it was made", func(i *install) { i.twin("slack", "slack", "slack", same) }, "slack", nil},
+		{"renamed, limited and switched off", func(i *install) {
+			c := i.twin("slack", "slack", "slack", same)
+			c.Name, c.Default, c.Disabled, c.Severities, c.Updated, c.By = "Operations", false, true, []string{"info"}, *i.now, "alice"
+			c.Hours = []store.ChannelHours{{StartTime: "09:00", EndTime: "18:00"}}
+			if err := i.st.PutChannel(c, nil, store.AuditEntry{Action: "channel_change"}); err != nil {
+				i.t.Fatal(err)
+			}
+		}, "slack", nil},
+		{"of an address the setting had before", func(i *install) {
+			i.twin("slack", "slack", "slack", map[string]string{"webhook_url": "https://hooks.slack.com/services/T0/B0/before"})
+		}, "slack", nil},
+		{"pointed elsewhere by somebody", func(i *install) {
+			c := i.twin("slack", "slack", "slack", map[string]string{"webhook_url": "https://hooks.slack.com/services/T0/B0/other"})
+			c.Updated, c.By = *i.now, "alice"
+			if err := i.st.PutChannel(c, nil, store.AuditEntry{Action: "channel_change"}); err != nil {
+				i.t.Fatal(err)
+			}
+		}, "slack-2", []string{"slack"}},
+		{"a channel of somebody's own has its id", func(i *install) {
+			i.twin("slack", "discord", "", map[string]string{"webhook_url": "https://chat.example.com/x"})
+		}, "slack-2", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWire(t)
+			i := olderInstall(t, noRules, slackSetting)
+			tc.prepare(i)
+			s := i.start()
+			c := i.channel(tc.want)
+			if c.Disabled || !c.Every || len(c.Severities) > 0 || len(c.Hours) > 0 || c.Twin != "slack" {
+				t.Errorf("the channel: %+v", c)
+			}
+			for _, x := range i.st.Channels() {
+				if x.Disabled != slices.Contains(tc.off, x.ID) {
+					t.Errorf("%s is off: %v", x.ID, x.Disabled)
+				}
+			}
+			s.Notify(alertOf(*i.now, "g1", "critical", ""))
+			s.Deliver(context.Background())
+			for u := range w.got {
+				if u != olderSlack && u != "https://chat.example.com/x" {
+					t.Errorf("an alert went to %s, which was told nothing before", u)
+				}
+			}
+			if len(w.got[olderSlack]) != 1 {
+				t.Errorf("Slack was told %d times: %v", len(w.got[olderSlack]), w.got)
+			}
+			n := len(i.st.AuditLog(100))
+			if i.start(); len(i.st.AuditLog(100)) != n {
+				t.Errorf("a second start did something: %+v", i.st.AuditLog(3))
+			}
+		})
+	}
+}
+
+// TestTwoInstancesTakeOver: two that start at once make one channel of each.
+func TestTwoInstancesTakeOver(t *testing.T) {
+	i := olderInstall(t, bySlackAndHook, bothSettings)
+	var start, done sync.WaitGroup
+	start.Add(1)
+	for range 4 {
+		s, mgr := i.service(), i.settings()
+		done.Go(func() {
+			start.Wait()
+			if err := s.TakeOver(context.Background(), mgr); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	start.Done()
+	done.Wait()
+	if chs := i.st.Channels(); len(chs) != 2 {
+		t.Errorf("channels: %+v", chs)
+	}
+	if i.settings().Older() != nil {
+		t.Error("the settings still hold them")
+	}
+}
+
+// TestInterruptedTakeOver: a start that stopped after the channels were made and before the settings were
+// cleared is gone on with, by the same channels.
+func TestInterruptedTakeOver(t *testing.T) {
+	i := olderInstall(t, bySlackAndHook, bothSettings)
+	if err := i.service().takeOver(*i.settings().Older()); err != nil {
+		t.Fatal(err)
+	}
+	before := i.st.Channels()
+	i.start()
+	if after := i.st.Channels(); len(after) != 2 || !reflect.DeepEqual(after, before) {
+		t.Errorf("channels: %+v, were %+v", after, before)
+	}
+}
+
+// slackBody and hookBody are bodies as the versions before kept them until they were taken.
+const (
+	slackBody = `{"text":"Firing · Critical\nWebsite is down","mrkdwn":false,"unfurl_links":false,"unfurl_media":false,"blocks":[` +
+		`{"type":"section","text":{"type":"plain_text","text":"Firing · Critical\nWebsite is down"}},` +
+		`{"type":"section","text":{"type":"mrkdwn","text":"\u003chttps://beacon.example.com/a?x=1|Open alert\u003e","verbatim":true}}]}`
+	hookBody = `{"version":1,"delivery":"d1","event":"firing","at":"2026-12-01T07:30:00Z","alert":{"id":"g1","episode":"e1","severity":"critical","title":"Website is down","url":"https://beacon.example.com/a/g1"}}`
+)
+
+// TestWhatWaitedGoesOn: what the older destinations had not taken yet goes out by their channels, the
+// webhook's in the same bytes under the same delivery, in the order it had; and an alert they were told of
+// tells them of its recovery.
+func TestWhatWaitedGoesOn(t *testing.T) {
+	ctx := context.Background()
+	w := newWire(t)
+	i := olderInstall(t, bySlackAndHook, bothSettings)
+	at := i.now.Add(-30 * time.Minute)
+	id := store.NoticeID(at, "d1")
+	row := func(alert, id, channel, result string, attempts int, sent time.Time) store.NotificationRecord {
+		return store.NotificationRecord{ID: id, Alert: alert, Episode: "e1", Event: "firing", To: store.NoticeToRecipients, Channel: channel, At: sent, Result: result, Attempts: attempts}
+	}
+	at8601 := at.Format(time.RFC3339)
+	group := func(id, severity, more string) string {
+		return `{"id":"` + id + `","status":"firing","episode":"e1","severity":"` + severity + `","starts_at":"` + at8601 + `",` + more + `}`
+	}
+	notice := func(delivery, more string) string {
+		return `{"delivery":"` + delivery + `","event":"firing","episode":"e1","at":"` + at8601 + `",` + more + `}`
+	}
+	// g1 waits for the webhook, and was raised from a warning; g2 was told to Slack, and fires; g3 waits for Slack
+	i.write(map[string]map[string]string{
+		"groups": {
+			"g1": group("g1", "critical", `"channel":"none","notify_webhook":true,"webhook_notices":[`+notice("d1", `"retry_at":"`+i.now.Add(20*time.Second).Format(time.RFC3339)+`","body":`+hookBody)+`]`),
+			"g2": group("g2", "critical", `"channel":"slack"`),
+			"g3": group("g3", "critical", `"channel":"none"`),
+		},
+		"slack-notices": {
+			"g2": `{"episode":"e1"}`,
+			"g3": `{"episode":"e1","queue":[` + notice("d3", `"body":`+slackBody) + `]}`,
+		},
+	})
+	old := store.NotificationRecord{ID: store.NoticeID(at.Add(-24*time.Hour), "d0"), Alert: "g2", Episode: "e0", Event: "firing", To: store.NoticeToRecipients, Channel: "slack", Result: store.NoticeDelivered, Attempts: 1}
+	if err := i.st.PutNotification(row("g1", id, "notification_webhook", store.NoticeRetrying, 3, at), row("g2", store.NoticeID(at, "d2"), "slack", store.NoticeDelivered, 1, at),
+		row("g3", store.NoticeID(at, "d3"), "slack", store.NoticeWaiting, 0, at), old); err != nil {
+		t.Fatal(err)
+	}
+
+	s := i.start()
+	if n := i.st.Notices(); len(n) != 2 || strings.Contains(i.read("groups")+i.read("slack-notices"), "notice") {
+		t.Fatalf("what waits: %+v", n)
+	}
+	same(t, "a delivery that failed", told(t, i.st, "g1", "e1"), "notification-webhook firing retrying 3")
+	if g, _ := i.st.Group("g2"); g.Channel != "none" {
+		t.Errorf("the alert's chat: %q", g.Channel)
+	}
+	s.Deliver(ctx)
+	if len(w.got[olderHook]) != 0 || len(w.got[olderSlack]) != 1 {
+		t.Fatalf("the pause between two tries: %v", w.got)
+	}
+	var slack struct {
+		Text   string
+		Blocks []struct{ Text struct{ Text string } }
+	}
+	if err := json.Unmarshal([]byte(w.got[olderSlack][0]), &slack); err != nil || slack.Text != "Firing · Critical\nWebsite is down" ||
+		len(slack.Blocks) != 2 || slack.Blocks[1].Text.Text != "<https://beacon.example.com/a?x=1|Open>" {
+		t.Errorf("to Slack: %+v %v", slack, err)
+	}
+	*i.now = i.now.Add(time.Minute)
+	s.Deliver(ctx)
+	if got := w.got[olderHook]; len(got) != 1 || got[0] != hookBody {
+		t.Fatalf("to the webhook:\n got %q\nwant %s", got, hookBody)
+	}
+	same(t, "and arrived", told(t, i.st, "g1", "e1"), "notification-webhook firing delivered 4")
+
+	// the recoveries go where the alerts went
+	for _, g := range []string{"g1", "g2", "g3"} {
+		tr := alertOf(at, g, "critical", "")
+		tr.Event, tr.ResolvedAt = "resolved", *i.now
+		s.Notify(tr)
+	}
+	s.Deliver(ctx)
+	if len(w.got[olderHook]) != 2 || len(w.got[olderSlack]) != 3 {
+		t.Errorf("recoveries: %d to the webhook, %d to Slack", len(w.got[olderHook])-1, len(w.got[olderSlack])-1)
+	}
+	if r, ok := i.st.Notification("g2", old.ID); !ok || r.To != store.NoticeToRecipients || r.Channel != "slack" {
+		t.Errorf("a row of an earlier episode: %+v", r)
+	}
+}
+
+// TestSlackSaysItTookIt: Slack's own webhook answers ok when it took a message; a page of something in
+// between is no answer. What only speaks its format may say anything.
+func TestSlackSaysItTookIt(t *testing.T) {
+	w := newWire(t)
+	m := Message{Event: "firing", Title: "[Firing] Website is down", Text: strings.Repeat("ü", 4000)}
+	send := func(u, reply string) error {
+		w.got, w.answer = map[string][]string{}, func(*http.Request) (int, string) { return 200, reply }
+		return Send(context.Background(), "slack", nil, map[string]string{"webhook_url": u}, m)
+	}
+	if err := send(olderSlack, "ok\n"); err != nil {
+		t.Errorf("taken: %v", err)
+	}
+	var body struct {
+		Blocks []struct{ Text struct{ Text string } }
+	}
+	if err := json.Unmarshal([]byte(w.got[olderSlack][0]), &body); err != nil || len([]rune(body.Blocks[0].Text.Text)) > 3000 {
+		t.Errorf("a block of %d characters: %v", len([]rune(body.Blocks[0].Text.Text)), err)
+	}
+	for _, reply := range []string{"<html>Sign in to slack-marker</html>", "", "ok" + strings.Repeat("x", 70)} {
+		if err := send(olderSlack, reply); err == nil || strings.Contains(err.Error(), "marker") {
+			t.Errorf("answered %q: %v", reply, err)
+		}
+	}
+	if err := send("https://chat.example.com/hooks/x", "done"); err != nil {
+		t.Errorf("another server that takes Slack's format: %v", err)
+	}
+}
+
+// TestSteadyKindsAreTriedForAWeek: a webhook or Slack that is out of reach is tried every minute, for
+// seven days, or after the pause it asks for; the others with growing pauses, for a day.
+func TestSteadyKindsAreTriedForAWeek(t *testing.T) {
+	for typ, sec := range map[string]map[string]string{"webhook": {"url": olderHook, "signing_secret": olderSecret}, "slack": {"webhook_url": olderSlack}, "discord": {"webhook_url": olderHook}} {
+		t.Run(typ, func(t *testing.T) {
+			ctx := context.Background()
+			w := newWire(t)
+			w.answer = func(*http.Request) (int, string) { return 503, "" }
+			s, st, now := newService(t, nil)
+			if _, err := s.Save(ctx, Actor{Name: "alice", Via: "api"}, Input{Name: "ops", Type: typ, Default: true, Secrets: sec}, false); err != nil {
+				t.Fatal(err)
+			}
+			s.Notify(alertOf(*now, "g1", "critical", ""))
+			start := *now
+			for n, want := range []time.Duration{time.Minute, 2 * time.Minute, 4 * time.Minute} {
+				if typ != "discord" {
+					want = time.Minute
+				}
+				s.Deliver(ctx)
+				if ns := st.Notices(); len(ns) != 1 || ns[0].Attempts != n+1 || ns[0].NextAt.Sub(*now) != want {
+					t.Fatalf("try %d: %+v, want the next in %s", n+1, ns, want)
+				}
+				*now = now.Add(want)
+			}
+			*now = start.Add(6 * 24 * time.Hour)
+			s.Deliver(ctx)
+			if waits := len(st.Notices()) == 1; waits != (typ != "discord") {
+				t.Errorf("after six days it waits: %v", waits)
+			}
+			*now = start.Add(7*24*time.Hour + time.Second)
+			s.Deliver(ctx)
+			if len(st.Notices()) != 0 {
+				t.Error("after a week it still waits")
+			}
+			same(t, "the record", told(t, st, "g1", "e1")[:1], "ops firing given_up "+map[bool]string{true: "3 discord: HTTP 503", false: "4 " + typ + ": HTTP 503"}[typ == "discord"])
+		})
+	}
+}
+
+// TestEveryMonitorsChannel: a channel for every monitor's alerts hears of those whose monitor names others,
+// counts as somebody for critical alerts, and stays so when who saves it does not say.
+func TestEveryMonitorsChannel(t *testing.T) {
+	ctx, who := context.Background(), Actor{Name: "alice", Via: "api"}
+	ms := []monitor.Monitor{{ID: "web", Name: "Web", Severity: "critical", Channels: []string{"gone"}}}
+	s, st, now := newService(t, ms)
+	w := newWire(t)
+	every := true
+	in := Input{Name: "Ops", Type: "discord", Every: &every, Secrets: map[string]string{"webhook_url": olderHook}}
+	if len(s.Unheard()) != 1 {
+		t.Fatalf("before: %+v", s.Unheard())
+	}
+	v, err := s.Save(ctx, who, in, false)
+	if err != nil || !v.Every || v.Default || len(s.Unheard()) != 0 || s.NeedsRecipients() {
+		t.Fatalf("saved: %+v %v, unheard %+v", v, err, s.Unheard())
+	}
+	if got := s.RouteNames("web"); !slices.Equal(got, []string{"Ops"}) {
+		t.Errorf("the monitor's alerts go to %v", got)
+	}
+	s.Notify(alertOf(*now, "g1", "critical", "web"))
+	s.Notify(alertOf(*now, "g2", "critical", "other"))
+	w.answer = func(*http.Request) (int, string) { return 503, "" }
+	if s.Behind() {
+		t.Error("nothing failed yet")
+	}
+	s.Deliver(ctx)
+	if !s.Behind() {
+		t.Error("a failed one waits")
+	}
+	w.answer = func(*http.Request) (int, string) { return 200, "" }
+	*now = now.Add(2 * time.Minute)
+	s.Deliver(ctx)
+	if len(w.got[olderHook]) != 2 || s.Behind() || len(st.Notices()) != 0 {
+		t.Errorf("delivered %d, behind %v", len(w.got[olderHook]), s.Behind())
+	}
+	in.ID, in.Every, in.Secrets, in.Default = "ops", nil, nil, true
+	if v, err = s.Save(ctx, who, in, true); err != nil || !v.Every {
+		t.Errorf("saved by who does not know of it: %+v %v", v, err)
+	}
+	every, in.Every = false, &every
+	if v, err = s.Save(ctx, who, in, true); err != nil || v.Every {
+		t.Errorf("no longer every monitor's: %+v %v", v, err)
+	}
+}

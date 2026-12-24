@@ -44,7 +44,7 @@ func testsLogged(st *store.Store) []string {
 // or as the form stands. The message names itself as a test and wakes nobody: no emergency's priority
 // for Pushover, no ringing through silent mode for Bark, and no buttons on Feishu's card.
 func TestRuleChannels(t *testing.T) {
-	s, st, _ := newService(t, nil, nil)
+	s, st, _ := newService(t, nil)
 	ctx := context.Background()
 	who := Actor{Name: "alice", Via: "console"}
 	var path, body string

@@ -25,7 +25,7 @@ func workdays(start, end string) []store.ChannelHours {
 // TestLimitsHold: what the severities and the hours of a channel say of an alert at a time, in Beacon's
 // time zone; hours that end no later than they begin go on into the next day.
 func TestLimitsHold(t *testing.T) {
-	s, _, _ := newService(t, nil, nil)
+	s, _, _ := newService(t, nil)
 	zone, err := time.LoadLocation("Asia/Shanghai")
 	if err != nil {
 		t.Fatal(err)
@@ -175,7 +175,7 @@ func TestNoCatchUpWhileHeld(t *testing.T) {
 // first one in a channel that did not take the alert before.
 func TestIncidentToolIsToldOfARise(t *testing.T) {
 	ms := []monitor.Monitor{{ID: "web", Channels: []string{"all", "worst"}}}
-	s, st, _ := newService(t, ms, nil)
+	s, st, _ := newService(t, ms)
 	ctx, who := context.Background(), Actor{Name: "alice", Via: "api"}
 	rcv := &receiver{}
 	for name, sevs := range map[string][]string{"All": nil, "Worst": {"critical"}} {
@@ -205,7 +205,7 @@ func TestIncidentToolIsToldOfARise(t *testing.T) {
 // refused, and says when: of a channel, of what the monitors name, and of the recipients.
 func TestCriticalAlertsKeepAChannel(t *testing.T) {
 	ms := []monitor.Monitor{{ID: "shop", Name: "Shop", Severity: "critical", Channels: []string{"day", "night"}}, {ID: "blog", Severity: "warning", Channels: []string{"day"}}}
-	s, _, _ := newService(t, ms, nil)
+	s, _, _ := newService(t, ms)
 	ctx, who := context.Background(), Actor{Name: "alice", Via: "api"}
 	save := func(existing bool, in Input) error {
 		in.Type, in.Secrets = "discord", map[string]string{"webhook_url": "http://127.0.0.1:9/x"}

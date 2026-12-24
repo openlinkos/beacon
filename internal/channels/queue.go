@@ -19,7 +19,8 @@ import (
 
 // Delivery: a transition becomes one notice per channel of its monitor (or the default channels), in
 // the queue in the database; the leading instance sends what is due every few seconds, each channel by
-// itself and in order, and a notice that fails is tried again after a minute, then after growing pauses, until a day has passed.
+// itself and in order, and a notice that fails is tried again after a minute, then after growing pauses,
+// until a day has passed (or as the channel's kind has it: steady).
 
 const (
 	giveUpAfter = 24 * time.Hour
@@ -32,6 +33,27 @@ const (
 	// a silence is told by a notice of its own, which comes first.
 	afterHold = time.Minute
 )
+
+// steady are the kinds whose receiver may be a team's own, down for a weekend: a notice to one is tried
+// again every minute, and given up only after a week.
+var steady = map[string]bool{"webhook": true, "slack": true}
+
+const steadyFor = 7 * 24 * time.Hour
+
+// patience is how long a kind's notices are tried, and pause how long after a number of tries the next is.
+func patience(typ string) time.Duration {
+	if steady[typ] {
+		return steadyFor
+	}
+	return giveUpAfter
+}
+
+func pause(typ string, tries int) time.Duration {
+	if steady[typ] {
+		return firstRetry
+	}
+	return min(firstRetry<<min(tries-1, 6), maxRetry)
+}
 
 // perMinute is how many messages a minute a provider takes from one channel, by the channel's kind.
 // DingTalk takes nothing for ten minutes once it had more.
@@ -46,8 +68,8 @@ func most(typ string) int {
 	return perMinuteOther
 }
 
-// routes are the channels a transition goes to: its monitor's, or the default ones; never a disabled
-// channel or a twin whose setting is still in force.
+// routes are the channels a transition goes to: its monitor's, or the default ones, and those that take
+// every monitor's; never a disabled one.
 func (s *Service) routes(t bridge.Transition) []store.NotificationChannel {
 	var named []string
 	m, ok := s.monitor(t)
@@ -56,26 +78,31 @@ func (s *Service) routes(t bridge.Transition) []store.NotificationChannel {
 	}
 	var out []store.NotificationChannel
 	for _, c := range s.speaking() {
-		if (len(named) > 0 && slices.Contains(named, c.ID)) || (len(named) == 0 && c.Default) {
+		if c.Every || (len(named) > 0 && slices.Contains(named, c.ID)) || (len(named) == 0 && c.Default) {
 			out = append(out, c)
 		}
 	}
 	return out
 }
 
-// speaking are the channels that send at all: not disabled, nor a twin whose setting is still in force.
-func speaking(chs []store.NotificationChannel, twins map[string]bool) []store.NotificationChannel {
-	return slices.DeleteFunc(chs, func(c store.NotificationChannel) bool {
-		return c.Disabled || c.Twin != "" && twins[c.Twin]
-	})
+// speaking are the channels that send at all: those not disabled.
+func speaking(chs []store.NotificationChannel) []store.NotificationChannel {
+	return slices.DeleteFunc(chs, func(c store.NotificationChannel) bool { return c.Disabled })
 }
 
-func (s *Service) speaking() []store.NotificationChannel {
-	return speaking(s.d.Store.Channels(), s.twins())
+func (s *Service) speaking() []store.NotificationChannel { return speaking(s.d.Store.Channels()) }
+
+// Behind reports whether a channel that takes every monitor's alerts has failed one that still waits.
+func (s *Service) Behind() bool {
+	every := map[string]bool{}
+	for _, c := range s.speaking() {
+		every[c.ID] = c.Every
+	}
+	return slices.ContainsFunc(s.d.Store.Notices(), func(n store.ChannelNotice) bool { return n.Attempts > 0 && every[n.Channel] })
 }
 
 // RouteNames names the channels a service's critical alerts go to: its monitor's, or with "" (or a
-// service whose monitor names none) the default ones.
+// service whose monitor names none) the default ones, and those that take every monitor's.
 func (s *Service) RouteNames(service string) []string {
 	var names []string
 	for _, c := range s.routes(bridge.Transition{Service: service}) {
@@ -104,7 +131,7 @@ func (s *Service) monitor(t bridge.Transition) (monitor.Monitor, bool) {
 
 // message is what channels are told of a transition, in the chat's language.
 func (s *Service) message(t bridge.Transition) Message {
-	m := Message{Event: t.Event, Severity: t.Severity, Alert: t.Group, Episode: t.Episode, Monitor: t.Monitor, Service: t.Service,
+	m := Message{Event: t.Event, Subject: t.Title, Severity: t.Severity, Alert: t.Group, Episode: t.Episode, Monitor: t.Monitor, Service: t.Service,
 		Reason: t.Reason, Seen: t.Seen, Expected: t.Expected, URL: t.URL, At: s.d.Now(), Delivery: newID()}
 	severity := s.severity(t.Severity)
 	switch t.Event {
@@ -529,8 +556,8 @@ func (s *Service) deliver(ctx context.Context, id string, ns []store.ChannelNoti
 		}
 		var m Message
 		_ = json.Unmarshal(n.Body, &m)
-		if now.Sub(n.Created) > giveUpAfter {
-			s.d.Log.Warn("a notification channel notice was given up after a day", "channel", n.Channel, "event", n.Event, "last_error", n.LastErr)
+		if limit := patience(c.Type); now.Sub(n.Created) > limit {
+			s.d.Log.Warn("a notification channel notice was given up", "after", limit, "channel", n.Channel, "event", n.Event, "last_error", n.LastErr)
 			_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: "beacon", Via: "channel", Action: "channel_give_up", Target: n.Channel,
 				Detail: n.Event + " " + n.Group + ": " + n.LastErr})
 			s.finish(n, true, record(n, c, m, store.NoticeGivenUp))
@@ -585,7 +612,7 @@ func (s *Service) deliver(ctx context.Context, id string, ns []store.ChannelNoti
 		}
 		waiting[n.Group] = true
 		n.LastErr = bridge.NoticeError(err, slices.Collect(maps.Values(sec))...)
-		wait := min(firstRetry<<min(n.Attempts-1, 6), maxRetry)
+		wait := pause(c.Type, n.Attempts)
 		if refused := (*errSend)(nil); errors.As(err, &refused) && refused.status == http.StatusTooManyRequests {
 			if refused.after > 0 {
 				wait = min(refused.after, maxRetry)

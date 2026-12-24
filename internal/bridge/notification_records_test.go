@@ -119,33 +119,13 @@ func TestRecipientsAreRecorded(t *testing.T) {
 	}
 }
 
-type flakyWebhook struct{ err error }
-
-func (f *flakyWebhook) Send(context.Context, []byte) error { return f.err }
-
-// TestQueuedRecipientsAreRecorded: the notification webhook has a queue of its own, and its rows go by it.
-func TestQueuedRecipientsAreRecorded(t *testing.T) {
+// TestAlertCarriesItsRecord: an alert, read by itself, has what was sent for it.
+func TestAlertCarriesItsRecord(t *testing.T) {
 	e := newEnv(t)
-	ctx := context.Background()
-	hookTo := &flakyWebhook{err: errors.New("notification webhook: HTTP 500")}
-	e.b.d.NotificationWebhook = hookTo
-	e.b.d.Config.Escalation["critical"] = config.Policy{Channel: config.NotificationWebhookChannel}
-	if err := e.b.HandleWebhook(ctx, hook("firing", "critical", "f1")); err != nil {
+	if err := e.b.HandleWebhook(context.Background(), hook("firing", "critical", "f1")); err != nil {
 		t.Fatal(err)
 	}
-	id := GroupID(hook("firing", "critical").GroupKey)
-	sameNotices(t, "queued", noticesOf(t, e, id, ""), "notification_webhook firing waiting 0")
-	try := func() {
-		t.Helper()
-		g, _ := e.st.Group(id)
-		e.b.finishWebhook(ctx, id, config.NotificationWebhookChannel, g.WebhookNotices[0], hookTo.err)
-	}
-	try()
-	sameNotices(t, "failed", noticesOf(t, e, id, ""), "notification_webhook firing retrying 1")
-	hookTo.err = nil
-	try()
-	sameNotices(t, "delivered", noticesOf(t, e, id, ""), "notification_webhook firing delivered 2")
-	raw, _ := json.Marshal(mustDetail(t, e, id))
+	raw, _ := json.Marshal(mustDetail(t, e, GroupID(hook("firing", "critical").GroupKey)))
 	if !strings.Contains(string(raw), `"notifications":[{"id":`) {
 		t.Errorf("the alert does not carry its record: %s", raw)
 	}

@@ -5,6 +5,9 @@
 #### New
 
 - `beacon audit verify` checks the sign-in log too.
+- A notification channel can receive the alerts of every monitor, also of those that name other channels: tick **Alerts of every monitor**.
+- Webhook and Slack channels retry a failed message every minute for seven days. Before, the pauses doubled and they gave up after a day.
+- Webhook channels have a **Payload version**. Version 1 is what the old webhook setting sent.
 
 #### Fixed
 
@@ -13,6 +16,7 @@
 
 #### Before you upgrade
 
+- A webhook or Slack address in the settings from before notification channels becomes a notification channel on the first start and receives the same alerts. Nothing needs doing, unless a script sets the address through the API: it now belongs at `/api/v1/notification-channels`.
 - Bookmarks of console pages whose address changed in rc.65 or earlier, such as `/workspace/silences` or `/workspace/settings/ssh`, no longer redirect. Open the page from the menu and save it again.
 - Shared links to alerts and sessions made before rc.13 no longer open. Share the page again for whoever still needs it.
 

@@ -103,7 +103,7 @@ Give numbers in international format, such as `+15551234567`.
 
 | Channel | `type` | What to fill in |
 | --- | --- | --- |
-| Webhook (signed JSON) | `webhook` | A URL and a signing secret. The format is in [Webhooks](webhooks.md#notifications) |
+| Webhook (signed JSON) | `webhook` | A URL, a signing secret and the payload version, `2` or `1`. The format is in [Webhooks](webhooks.md#notifications) |
 
 ## Common settings {#common}
 
@@ -111,6 +111,7 @@ Give numbers in international format, such as `+15551234567`.
 | --- | --- | --- |
 | **Severities** | `severities` | The alerts it takes: critical, warning, info. None chosen is all |
 | **Hours** | `hours` | When it takes them: weekdays with a start and an end, at most 20 entries, in the time zone of **System settings › General**. None is always |
+| **Alerts of every monitor** | `every_monitor` | It receives the alerts of every monitor, also of those that name other channels, and alerts of no monitor |
 | **Default for new monitors** | `default` | New monitors use it. Alerts of monitors that name no channel, and alerts of no monitor, go to the default channels |
 | **Add to every monitor** | `apply_to_all` | Adds it to the existing monitors |
 | **Message templates** | `title_template`, `body_template` | [Your own words](#message-templates) |
@@ -120,7 +121,7 @@ Give numbers in international format, such as `+15551234567`.
 - A change that would leave critical alerts with nobody to reach at some hour cannot be saved, and the message names the hours.
 - Secrets are not shown again once saved. If you change the host, the port or the region, enter them again.
 
-**Delivery.** A message that fails is sent again after a minute, then after pauses that double up to an hour, and given up after a day. A channel sends at most this many messages a minute:
+**Delivery.** A message that fails is sent again after a minute, then after pauses that double up to an hour, and given up after a day. Slack and webhook channels are tried every minute, for seven days. A channel sends at most this many messages a minute:
 
 | DingTalk, WeCom, Telegram | Discord | Slack | Feishu | Others |
 | --- | --- | --- | --- | --- |

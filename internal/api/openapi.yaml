@@ -528,7 +528,7 @@ components:
         alerts: {type: integer, description: Alerts firing in the group}
         starts_at: {type: string, format: date-time}
         resolved_at: {type: string, format: date-time}
-        channel: {type: string, enum: [app, webhook, notification_webhook, slack, none]}
+        channel: {type: string, enum: [app, webhook, none, notification_webhook, slack], description: "The chat that took the alert first; notification_webhook and slack only of an alert from before these two were notification channels"}
         ack: {$ref: "#/components/schemas/Ack"}
         ack_version: {type: string, description: "The acknowledgement as read: send it as expected_ack to acknowledge or take over only if it has not changed"}
         silence: {$ref: "#/components/schemas/SilenceRef"}
@@ -644,7 +644,7 @@ components:
         signed_webhook: {type: boolean, description: The active hook is a webhook with a loaded HMAC signing secret.}
         matches_drill: {type: boolean, description: The hook matches a firing critical alert for the built-in drill service.}
         drill_only: {type: boolean, description: The configured service selector is the literal drill or ^drill$.}
-        critical_chat: {type: string, enum: [none, app, webhook, notification_webhook, slack, channels], description: The configured critical chat route; channels when the drill's alert reaches people only through notification channels.}
+        critical_chat: {type: string, enum: [none, app, webhook, channels], description: The configured critical chat route; channels when the drill's alert reaches people only through notification channels.}
     AgentRun:
       type: object
       required: [status, at, by, via]
@@ -2666,7 +2666,7 @@ components:
         episode: {type: string}
         event: {type: string, enum: [firing, severity_raised, alert_added, silence_ended, ack_ended, reminder, resolved], description: What it was about}
         to: {type: string, enum: [channel, recipients], description: "A notification channel, or the notification rules' recipients"}
-        channel: {type: string, description: "The notification channel's id, or for the recipients: app, webhook, feishu-buzz, pushover, bark, notification_webhook or slack"}
+        channel: {type: string, description: "The notification channel's id, or for the recipients: app, webhook, feishu-buzz, pushover or bark; notification_webhook and slack in rows from before these two were notification channels"}
         name: {type: string, description: "The notification channel's name then"}
         type: {type: string, description: "The notification channel's type"}
         names: {type: array, items: {type: string}, description: "The people it named, where it names any"}
@@ -2689,12 +2689,11 @@ components:
         type: {type: string, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
         settings: {type: object, additionalProperties: {type: string}}
         secrets_set: {type: array, items: {type: string}, description: The secret fields that are set}
-        default: {type: boolean}
+        default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}
+        every_monitor: {type: boolean, description: "It takes the alerts of every monitor, also of those that name other channels"}
         disabled: {type: boolean}
-        replaces_setting: {type: string, description: "The older setting (notification_webhook, slack) this channel was made from"}
         title_template: {type: string, description: "Its own title template, if it has one"}
         body_template: {type: string, description: "Its own body template, if it has one"}
-        quiet: {type: boolean, description: "A channel made from an older setting stays quiet while that setting is in force"}
         monitors: {type: integer, description: Monitors that name it}
         pending: {type: integer, description: Notices waiting to be delivered}
         last_error: {type: string, description: "Why the last send failed, until one arrives"}
@@ -2729,9 +2728,10 @@ components:
         id: {type: string, description: "Made from the name when left out on create"}
         name: {type: string}
         type: {type: string}
-        settings: {type: object, additionalProperties: {type: string}}
+        settings: {type: object, additionalProperties: {type: string}, description: "The type's own fields (docs/reference/channels.md); of a webhook, version is the payload it sends, 2 when left out or 1"}
         secrets: {type: object, additionalProperties: {type: string}, description: "Secret fields to set; written, never read back"}
-        default: {type: boolean}
+        default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}
+        every_monitor: {type: boolean, description: "It takes the alerts of every monitor, also of those that name other channels; left out of a change, as it was"}
         disabled: {type: boolean}
         title_template: {type: string, maxLength: 300, description: "The channel's own title: a Go template on one line, with {monitor}, {status}, {reason}, {locations}, {url}, {time}, {severity}, {title} and {event} or their fields ({{.Monitor}}), and upper, lower, trim and default; empty for Beacon's"}
         body_template: {type: string, maxLength: 4000, description: "The channel's own body, as title_template; it places the link itself ({url})"}
@@ -4788,8 +4788,7 @@ paths:
         of everyone, session lifetime, recent sign-in window), ssh, storage (retention, VictoriaMetrics, rule_engine.expected: whether Beacon is not ready without a
         rule engine's Watchdog, turned on by the first one that arrives), probe (builtin_probe: whether Beacon
         checks from itself as its own probe location, beacon, and that location's public name and region), and alerting (grouping, escalation, the
-        Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, alert callbacks (agents), change events and the older
-        webhook and Slack settings), vault (the hosts API credentials may be sent to, the exposed-password check),
+        Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, alert callbacks (agents) and change events), vault (the hosts API credentials may be sent to, the exposed-password check),
         and email (the system mailer: host, port, security, username, from and from_name, with the secret
         email_password; mail says how it stands). Notification channels live with
         monitoring. Secrets are shown only as configured or not.

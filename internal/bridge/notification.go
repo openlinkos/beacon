@@ -8,7 +8,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -79,12 +78,6 @@ func (b *Bridge) notificationRoutes() map[string]string {
 	}
 	if b.d.Bot != nil {
 		destinations["webhook"] = []string{sec.FeishuWebhookURL, sec.FeishuWebhookSecret, c.Feishu.WebhookKeyword}
-	}
-	if b.d.NotificationWebhook != nil {
-		destinations[config.NotificationWebhookChannel] = []string{sec.NotificationWebhookURL, sec.NotificationWebhookSecret}
-	}
-	if b.d.Slack != nil {
-		destinations[config.SlackChannel] = []string{sec.SlackWebhookURL}
 	}
 	if b.d.Pushover != nil {
 		destinations["pushover"] = []string{c.Pushover.API, sec.PushoverUserKey, sec.PushoverToken}

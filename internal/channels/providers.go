@@ -2,6 +2,7 @@ package channels
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -31,9 +32,10 @@ import (
 
 // Message is what a channel is told.
 type Message struct {
-	Event    string `json:"event"` // firing, severity_raised, alert_added, silence_ended, ack_ended, reminder, resolved or test
-	Title    string `json:"title"` // one line
-	Text     string `json:"text"`  // a few lines for people
+	Event    string `json:"event"`             // firing, severity_raised, alert_added, silence_ended, ack_ended, reminder, resolved or test
+	Title    string `json:"title"`             // one line
+	Subject  string `json:"subject,omitempty"` // the alert's own title, without what happened to it
+	Text     string `json:"text"`              // a few lines for people
 	Severity string `json:"severity,omitempty"`
 	Was      string `json:"was,omitempty"`   // the severity before, for severity_raised
 	First    bool   `json:"first,omitempty"` // its channel was told nothing of the episode before
@@ -75,7 +77,8 @@ type Field struct {
 // actions from the chat on through a bot (its token and the channel's id), and takes presses over Socket
 // Mode with an app-level token (actions.go).
 var Providers = map[string][]Field{
-	"webhook":  {{Name: "url", Secret: true, Required: true, Kind: "url"}, {Name: "signing_secret", Secret: true, Signs: true, Required: true}},
+	"webhook": {{Name: "url", Secret: true, Required: true, Kind: "url"}, {Name: "signing_secret", Secret: true, Signs: true, Required: true},
+		{Name: "version", Kind: "choice", Choices: []string{"1", "2"}, Default: "2"}},
 	"slack":    {{Name: "webhook_url", Secret: true, Kind: "url"}, actionsField, {Name: "bot_token", Secret: true}, {Name: "channel_id"}, {Name: "app_token", Secret: true}},
 	"discord":  {{Name: "webhook_url", Secret: true, Required: true, Kind: "url"}},
 	"telegram": {{Name: "bot_token", Secret: true, Required: true}, {Name: "chat_id", Required: true}, {Name: "api_url", Kind: "url", Default: "https://api.telegram.org"}, actionsField},
@@ -328,6 +331,9 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 	text := line(m)
 	switch typ {
 	case "webhook":
+		if get(all, "version", "2") == "1" {
+			return sendWebhook(ctx, all, m, asJSON(webhookV1(m)))
+		}
 		alert := map[string]any{"id": m.Alert, "episode": m.Episode, "severity": m.Severity, "monitor": m.Monitor, "service": m.Service,
 			"reason": m.Reason, "url": m.URL}
 		if m.Seen != "" {
@@ -340,16 +346,12 @@ func Send(ctx context.Context, typ string, settings, secrets map[string]string, 
 			alert["previous_severity"] = m.Was
 		}
 		body := asJSON(map[string]any{"version": 2, "delivery": m.Delivery, "event": m.Event, "at": m.At, "title": m.Title, "text": m.Text, "alert": alert})
-		if !notify.ValidWebhookURL(all["url"]) {
-			return &errSend{provider: "webhook", reason: "invalid endpoint"}
-		}
-		return post(ctx, "webhook", http.MethodPost, all["url"], "application/json", body,
-			map[string]string{"X-Beacon-Signature": notify.SignWebhook(all["signing_secret"], body), "X-Beacon-Delivery": m.Delivery}, nil)
+		return sendWebhook(ctx, all, m, body)
 	case "slack":
 		if actionsOn(all) {
 			return sendSlackBot(ctx, all, m)
 		}
-		return post(ctx, "slack", http.MethodPost, all["webhook_url"], "application/json", notify.SlackMessage(m.Title+"\n"+m.Text, m.URL, "Open"), nil, nil)
+		return sendSlackWebhook(ctx, all["webhook_url"], m)
 	case "discord":
 		return post(ctx, "discord", http.MethodPost, all["webhook_url"], "application/json",
 			asJSON(map[string]any{"content": trunc(text, 1900), "allowed_mentions": map[string]any{"parse": []string{}}}), nil, nil)
@@ -822,6 +824,54 @@ func list(s string) []string {
 func paragraphs(s string) string {
 	return strings.ReplaceAll(s, "\n", "\n\n")
 }
+
+// webhookNotice is version 1 of the webhook's payload: a firing or a recovery, by the alert's own title.
+type webhookNotice struct {
+	Version  int          `json:"version"`
+	Delivery string       `json:"delivery"`
+	Event    string       `json:"event"`
+	At       time.Time    `json:"at"`
+	Alert    webhookAlert `json:"alert"`
+}
+
+type webhookAlert struct {
+	ID       string `json:"id"`
+	Episode  string `json:"episode"`
+	Severity string `json:"severity"`
+	Title    string `json:"title"`
+	URL      string `json:"url,omitempty"`
+}
+
+// webhookV1 is a message in version 1, in which an alert that still fires is told as firing again.
+func webhookV1(m Message) webhookNotice {
+	n := webhookNotice{Version: 1, Delivery: m.Delivery, Event: bridge.EventFiring, At: m.At.UTC(),
+		Alert: webhookAlert{ID: m.Alert, Episode: m.Episode, Severity: m.Severity, Title: cmp.Or(m.Subject, m.Title), URL: m.URL}}
+	if m.Event == bridge.EventResolved || m.Event == "test" {
+		n.Event = m.Event
+	}
+	return n
+}
+
+func sendWebhook(ctx context.Context, all map[string]string, m Message, body []byte) error {
+	if !notify.ValidWebhookURL(all["url"]) {
+		return &errSend{provider: "webhook", reason: "invalid endpoint"}
+	}
+	return post(ctx, "webhook", http.MethodPost, all["url"], "application/json", body,
+		map[string]string{"X-Beacon-Signature": notify.SignWebhook(all["signing_secret"], body), "X-Beacon-Delivery": m.Delivery}, nil)
+}
+
+// sendSlackWebhook posts to an incoming webhook. Slack's own says ok when it took the message: any other
+// answer comes from something in between. What only speaks its format may say what it likes.
+func sendSlackWebhook(ctx context.Context, u string, m Message) error {
+	took := func(reply []byte) bool { return string(bytes.TrimSpace(reply)) == "ok" }
+	if !notify.ValidSlackWebhookURL(u) {
+		took = nil
+	}
+	return post(ctx, "slack", http.MethodPost, u, "application/json", notify.SlackMessage(trunc(m.Title+"\n"+m.Text, slackText), m.URL, "Open"), nil, took)
+}
+
+// slackText is how long a message to Slack may be: a block of text has at most 3000 characters.
+const slackText = 2900
 
 // trunc cuts s to at most n bytes and an ellipsis, never inside a character. A service's limit in
 // characters, or in UTF-16 units, holds too.

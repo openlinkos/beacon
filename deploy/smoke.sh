@@ -320,7 +320,7 @@ printf 'The signed first-drill checker verified the Agent access rule and report
 curl -fsS -H "Authorization: Bearer $reporter_token" "$status_url/api/v1/agent-hooks/smoke-oncall/first-drill" |
   jq -e '.signed_webhook and .matches_drill and .drill_only and .critical_chat == "none"' >/dev/null
 if "$work/beacon-oncall" check "${check_args[@]}" -reporter "$reporter_name" \
-  -hook smoke-oncall -chat notification_webhook > "$work/check-no-chat.log" 2>&1; then
+  -hook smoke-oncall -chat channels > "$work/check-no-chat.log" 2>&1; then
   echo 'The first drill check accepted a deployment without a critical chat route.' >&2
   exit 1
 fi

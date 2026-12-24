@@ -6,10 +6,9 @@
 // Splunk On-Call, Grafana OnCall, GoAlert, PagerTree, SIGNL4, Squadcast and Alerta; SMS by Twilio).
 // Each keeps its provider's settings and, sealed with the master key, its secrets, which are never
 // shown again. A monitor names its channels; an alert without a monitor, or whose monitor names none,
-// goes to the default channels.
+// goes to the default channels. A channel may take every monitor's alerts besides.
 // Firing, recovery and reminders while a monitor stays down wait in a queue in the database until
-// delivered, retried with growing pauses for a day, so that a restart or an outage of a provider loses
-// nothing.
+// delivered, retried for a day or longer, so that a restart or an outage of a provider loses nothing.
 //
 // The notification rules' path (the Feishu app's cards, the incident chat, Pushover and Bark escalation) is the
 // bridge's and stays as it is: channels tell, people are paged there.
@@ -66,9 +65,6 @@ type Deps struct {
 	Key      []byte // the master key
 	Monitors func() []monitor.Monitor
 	Apply    func(ctx context.Context, who Actor, id string) error
-	// Twins says which older single-purpose settings are still in force (notification_webhook,
-	// slack): a channel made from one stays quiet while it is.
-	Twins func() map[string]bool
 	// LocationName names a probe location for people, by its id; nil: the id.
 	LocationName func(id string) string
 	// Zone is the time zone of the channels' hours; nil: UTC.
@@ -126,9 +122,8 @@ type View struct {
 	Settings     map[string]string `json:"settings"`
 	SecretFields []string          `json:"secrets_set"`
 	Default      bool              `json:"default"`
+	Every        bool              `json:"every_monitor"` // it takes every monitor's alerts, whichever channels each names
 	Disabled     bool              `json:"disabled"`
-	Twin         string            `json:"replaces_setting,omitempty"`
-	Quiet        bool              `json:"quiet,omitempty"` // a twin while its setting is still in force
 	// TitleTemplate and BodyTemplate are its own wording of firing, recovery and reminders (templates.go).
 	TitleTemplate string    `json:"title_template,omitempty"`
 	BodyTemplate  string    `json:"body_template,omitempty"`
@@ -163,7 +158,9 @@ type Input struct {
 	Settings map[string]string `json:"settings,omitempty"`
 	Secrets  map[string]string `json:"secrets,omitempty"`
 	Default  bool              `json:"default,omitempty"`
-	Disabled bool              `json:"disabled,omitempty"`
+	// Every has it take every monitor's alerts, whichever channels each names; left out, it stays as it is.
+	Every    *bool `json:"every_monitor,omitempty"`
+	Disabled bool  `json:"disabled,omitempty"`
 	// TitleTemplate and BodyTemplate are the channel's own wording (templates.go); empty, Beacon's.
 	TitleTemplate string `json:"title_template,omitempty"`
 	BodyTemplate  string `json:"body_template,omitempty"`
@@ -177,8 +174,8 @@ type Input struct {
 }
 
 func (s *Service) view(c store.NotificationChannel, n standing) View {
-	v := View{ID: c.ID, Name: c.Name, Type: c.Type, Settings: c.Settings, SecretFields: c.SecretFields, Default: c.Default,
-		Disabled: c.Disabled, Twin: c.Twin, Quiet: c.Twin != "" && n.twins[c.Twin], TitleTemplate: c.TitleTemplate, BodyTemplate: c.BodyTemplate,
+	v := View{ID: c.ID, Name: c.Name, Type: c.Type, Settings: c.Settings, SecretFields: c.SecretFields, Default: c.Default, Every: c.Every,
+		Disabled: c.Disabled, TitleTemplate: c.TitleTemplate, BodyTemplate: c.BodyTemplate,
 		Created: c.Created, Updated: c.Updated, By: c.By, Severities: c.Severities, Hours: c.Hours, Version: c.Version}
 	if v.Settings == nil {
 		v.Settings = map[string]string{}
@@ -213,19 +210,11 @@ func (s *Service) view(c store.NotificationChannel, n standing) View {
 type standing struct {
 	notices  []store.ChannelNotice
 	failures map[string]store.ChannelFailure
-	twins    map[string]bool
 	lastFor  map[string][]string
 }
 
 func (s *Service) standing() standing {
-	return standing{notices: s.d.Store.Notices(), failures: s.d.Store.ChannelFailures(), twins: s.twins(), lastFor: s.lastFor()}
-}
-
-func (s *Service) twins() map[string]bool {
-	if s.d.Twins == nil {
-		return map[string]bool{}
-	}
-	return s.d.Twins()
+	return standing{notices: s.d.Store.Notices(), failures: s.d.Store.ChannelFailures(), lastFor: s.lastFor()}
 }
 
 // Zone names the time zone of the channels' hours.
@@ -631,6 +620,9 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	}
 	c.Name, c.Type, c.Settings, c.Secrets, c.SecretFields = in.Name, in.Type, settings, box, names
 	c.Default, c.Disabled, c.Updated, c.By = in.Default, in.Disabled, now, who.Name
+	if in.Every != nil {
+		c.Every = *in.Every
+	}
 	c.TitleTemplate, c.BodyTemplate = in.TitleTemplate, in.BodyTemplate
 	if c.Severities, c.Hours, err = checkLimits(in.Severities, in.Hours); err != nil {
 		return View{}, err

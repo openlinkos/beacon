@@ -224,20 +224,20 @@ func TestManagerLifecycleAndEncryptionAtRest(t *testing.T) {
 	var notified *Config
 	mgr.OnChange(func(next *Config) { notified = next })
 
-	// Update settings from View() without clearing Escalation: auto-selection still picks Slack and survives restart.
-	const secretSlack = "https://hooks.slack.com/services/T000/B000/super-secret-token"
+	// Update settings from View() without clearing Escalation: auto-selection still picks the group bot and survives restart.
+	const secretBot = "https://open.feishu.cn/open-apis/bot/v2/hook/super-secret-token"
 	nextSettings := mgr.View().Settings
 	nextSettings.Timezone = "UTC"
 	_, view, err := mgr.Update(context.Background(), "alice", "console", SettingsInput{
 		IfVersion: 1,
 		Settings:  &nextSettings,
-		Secrets:   &SecretUpdates{SlackWebhookURL: ptr(secretSlack)},
-		Note:      "configure slack",
+		Secrets:   &SecretUpdates{FeishuWebhookURL: ptr(secretBot)},
+		Note:      "configure the group bot",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if view.Version != 2 || !view.Configured.SlackWebhook || notified == nil || notified.Policy("critical").Channel != SlackChannel {
+	if view.Version != 2 || !view.Configured.FeishuGroupBot || notified == nil || notified.Policy("critical").Channel != "webhook" {
 		t.Fatalf("updated view: %+v", view)
 	}
 	viewJSON, _ := json.Marshal(view)
@@ -263,7 +263,7 @@ func TestManagerLifecycleAndEncryptionAtRest(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg2, ver2 := mgr2.Current()
-	if ver2 != 2 || cfg2.PublicURL != "https://status.example.com" || cfg2.Secrets.SlackWebhookURL != secretSlack {
+	if ver2 != 2 || cfg2.PublicURL != "https://status.example.com" || cfg2.Secrets.FeishuWebhookURL != secretBot {
 		t.Fatalf("reopened manager lost state: ver=%d url=%s", ver2, cfg2.PublicURL)
 	}
 	host2, ca2 := mgr2.SSHSigners()

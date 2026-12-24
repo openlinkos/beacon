@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,11 +50,10 @@ var SettingsSections = map[string]settingsSection{
 	"email": {keys: []string{"email"}, secrets: []string{"email_password"}},
 	// alerting is the way to people (monitoring's): grouping, escalation, the recipients, the Feishu app and
 	// its group bot, Pushover, Bark, the healthchecks.io ping, the healing rules (agents) with their secrets and
-	// change events, and the older webhook and Slack settings that notification channels replace.
-	"alerting": {keys: []string{"routing", "escalation", "ack_ttl", "feishu", "pushover", "bark", "healthchecks", "agents", "changes", "notification_webhook", "slack"},
+	// change events.
+	"alerting": {keys: []string{"routing", "escalation", "ack_ttl", "feishu", "pushover", "bark", "healthchecks", "agents", "changes"},
 		secrets: []string{"feishu_app_id", "feishu_app_secret", "feishu_verification_token", "feishu_encrypt_key", "feishu_webhook_url", "feishu_webhook_secret",
-			"pushover_user_key", "pushover_token", "bark_url", "healthchecks_bridge_url", "notification_webhook_url", "notification_webhook_secret", "slack_webhook_url",
-			"agent_secrets"}},
+			"pushover_user_key", "pushover_token", "bark_url", "healthchecks_bridge_url", "agent_secrets"}},
 }
 
 // agentSecrets is the secret that is not one value but one per hook: {hook: {secret, headers}}, merged
@@ -146,10 +146,6 @@ func sectionView(name string, sec settingsSection, view config.SettingsView) (Se
 				out.Configured["bark"] = c.Bark
 			case "healthchecks_bridge_url":
 				out.Configured["healthchecks"] = c.Healthchecks
-			case "notification_webhook_url", "notification_webhook_secret":
-				out.Configured["notification_webhook"] = c.NotificationWebhook
-			case "slack_webhook_url":
-				out.Configured["slack_webhook"] = c.SlackWebhook
 			case "hibp_api_key":
 				out.Configured["hibp"] = c.HIBP
 			case "email_password":
@@ -302,13 +298,13 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 	}
 	for k := range in.Settings {
 		if !slices.Contains(sec.keys, k) {
-			writeError(w, http.StatusBadRequest, "settings.not_in_section", k+" is not in the "+name+" section")
+			writeError(w, http.StatusBadRequest, "settings.not_in_section", cmp.Or(config.OlderSetting(k), k+" is not in the "+name+" section"))
 			return
 		}
 	}
 	for k := range in.Secrets {
 		if !slices.Contains(sec.secrets, k) {
-			writeError(w, http.StatusBadRequest, "settings.not_in_section", "the secret "+k+" is not in the "+name+" section")
+			writeError(w, http.StatusBadRequest, "settings.not_in_section", cmp.Or(config.OlderSetting(k), "the secret "+k+" is not in the "+name+" section"))
 			return
 		}
 	}

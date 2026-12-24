@@ -37,9 +37,8 @@ export type Channel = {
   settings: Record<string, string>
   secrets_set: string[] | null
   default: boolean
+  every_monitor?: boolean // also of those that name other channels
   disabled: boolean
-  replaces_setting?: string
-  quiet?: boolean
   title_template?: string
   body_template?: string
   monitors: number
@@ -65,6 +64,7 @@ export type ChannelList = { channels: Channel[]; providers: Record<string, Provi
 const fieldWords: Record<string, string> = {
   url: msg('URL'),
   signing_secret: msg('Signing secret'),
+  'webhook.version': msg('Payload version'),
   webhook_url: msg('Webhook URL'),
   bot_token: msg('Bot token'),
   chat_id: msg('Chat ID'),
@@ -150,6 +150,7 @@ const choiceWords: Record<string, string> = { on: msg('On'), off: msg('Off'), fe
 // fieldHelp says more of a provider's field, keyed type.name.
 const fieldHelp: Record<string, string> = {
   'email.to': msg('Comma-separated addresses.'),
+  'webhook.version': msg('Version 1 has only the alert’s severity, title and link.'),
   'mattermost.channel': msg('The webhook’s own channel when left empty.'),
   'pagerduty.routing_key': msg('The integration key of an Events API v2 integration on a PagerDuty service.'),
   'opsgenie.api_key': msg('The key of an API integration in Opsgenie, not an account’s API key.'),
@@ -256,7 +257,7 @@ export function NotificationsPage({ selected }: { selected?: string }) {
       },
     },
     { key: 'state', header: t('State'), width: '240px', keep: true, sortable: false, searchable: false, render: c => <ChannelState c={c} /> },
-    { key: 'monitors', header: t('Monitors'), width: '110px', align: 'end', phone: false, searchable: false, value: c => (c.rule && !c.unused ? Infinity : c.monitors), render: c => (c.rule && !c.unused ? t('All') : c.monitors) },
+    { key: 'monitors', header: t('Monitors'), width: '110px', align: 'end', phone: false, searchable: false, value: c => (hearsAll(c) ? Infinity : c.monitors), render: c => (hearsAll(c) ? t('All') : c.monitors) },
   ]
 
   const add = canWrite && (
@@ -300,6 +301,9 @@ export function NotificationsPage({ selected }: { selected?: string }) {
     </div>
   )
 }
+
+// hearsAll reports whether a channel takes the alerts of all monitors, whichever channels they name.
+const hearsAll = (c: Channel) => (c.rule ? !c.unused : !!c.every_monitor)
 
 // useCover has a channel hear of every monitor, those added later as well.
 function useCover(done: () => unknown) {
@@ -351,7 +355,6 @@ function ChannelState({ c }: { c: Channel }) {
   if ((c.failures ?? 0) > 1) return <span className="pill-status danger" title={c.last_error}>{t('Keeps failing')}</span>
   if (c.last_error) return <span className="pill-status danger" title={c.last_error}>{t('Last delivery failed')}</span>
   if (c.actions_error) return <span className="pill-status danger" title={c.actions_error}>{t('Chat actions off')}</span>
-  if (c.quiet) return <span className="pill-status warning">{t('Old setting in force')}</span>
   if (c.unused) return <span className="pill-status neutral">{t('Not used')}</span>
   if (idle(c)) return <span className="pill-status warning">{t('No monitor uses it')}</span>
   if (c.pending > 0) return <span className="pill-status warning">{t('{count} waiting', { count: c.pending })}</span>
@@ -463,11 +466,11 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   const [secrets, setSecrets] = useState<Record<string, string>>({})
   const [applyAll, setApplyAll] = useState(first)
   const draft = useDraft({
-    name: channel?.name ?? '', settings: channel?.settings ?? {}, default: channel?.default ?? first, disabled: channel?.disabled ?? false,
+    name: channel?.name ?? '', settings: channel?.settings ?? {}, default: channel?.default ?? first, every_monitor: channel?.every_monitor ?? false, disabled: channel?.disabled ?? false,
     title_template: channel?.title_template ?? '', body_template: channel?.body_template ?? '', ...limitsOf(channel),
   }, channel ? channel.version : ruleChannels[type] && rules?.version, applyAll !== first || Object.keys(secrets).length > 0)
   const { value: v, set: setFields } = draft
-  const { name, settings, default: isDefault, disabled, title_template: titleTemplate, body_template: bodyTemplate } = v
+  const { name, settings, default: isDefault, every_monitor: every, disabled, title_template: titleTemplate, body_template: bodyTemplate } = v
   const limits = { severities: v.severities, hours: v.hours }
   const setSetting = (name: string, value: string) => setFields(now => ({ ...now, settings: { ...now.settings, [name]: value } }))
   const [busy, setBusy] = useState(false)
@@ -528,7 +531,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     if (rule) return saveRule()
     const missing = limitsProblem(t, limits)
     if (missing) return setProblem(missing)
-    if ((disabled && channel?.last_for?.length) || (!isDefault && channel?.last_for?.includes('default'))) {
+    if (channel?.last_for?.some(who => disabled || (!every && (who === 'default' ? !isDefault : !!channel.every_monitor)))) {
       return confirm({ title: t('Save the channel {name}?', { name: channel.name }), consequence: t('Nobody will receive critical alerts.'), confirmLabel: t('Save'), run: keep })
     }
     await keep()
@@ -538,7 +541,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     setBusy(true)
     try {
       const body = {
-        ...destination(), default: isDefault, disabled, apply_to_all: applyAll || undefined,
+        ...destination(), default: isDefault, every_monitor: every, disabled, apply_to_all: (applyAll && !every) || undefined,
         title_template: titleTemplate.trim() || undefined, body_template: bodyTemplate.trim() ? bodyTemplate : undefined,
         ...limitsBody(limits),
       }
@@ -595,25 +598,6 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
     }
   }
 
-  // clearOld clears the older setting this channel replaces, so that the channel sends from now on.
-  async function clearOld() {
-    if (!channel?.replaces_setting) return
-    setBusy(true)
-    try {
-      const current = await api.get<{ version: number }>('/settings/alerting')
-      const secrets: Record<string, string> = channel.replaces_setting === 'slack'
-        ? { slack_webhook_url: '' }
-        : { notification_webhook_url: '', notification_webhook_secret: '' }
-      await api.patch('/settings/alerting', { if_version: current.version, secrets })
-      toast(t('Old setting cleared'))
-      await onChanged()
-    } catch (err) {
-      toast(errorText(err), 'danger')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const last = rule ? !!needsRecipients && !!rules && isLastRuleChannel(rules, type) : !!channel?.last_for?.length
   const remove = () => confirm({
     title: t('Remove the channel {name}?', { name: channel!.name }),
@@ -628,7 +612,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   })
 
   const labels: Labels<typeof v> = {
-    name: t('Name'), settings: Object.fromEntries(fields.map(f => [f.name, labelOf(f.name)])), default: t('Default for new monitors'), disabled: t('Disabled'),
+    name: t('Name'), settings: Object.fromEntries(fields.map(f => [f.name, labelOf(f.name)])), default: t('Default for new monitors'), every_monitor: t('Alerts of every monitor'), disabled: t('Disabled'),
     severities: [t('Severities'), list => list.map(s => t(severityWords[s] ?? s)).join(t(', '))], hours: [t('Hours'), list => list.map(h => h.start_time + '–' + h.end_time).join(t(', '))],
     title_template: t('Title'), body_template: t('Body'),
   }
@@ -723,8 +707,9 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
           {!rule && (
             <>
               <LimitsFields value={limits} zone={zone} onChange={setFields} />
-              <Check label={t('Default for new monitors')} checked={isDefault} onChange={on => setFields({ default: on })} />
-              <Check label={t('Add to every monitor')} checked={applyAll} onChange={setApplyAll} />
+              <Check label={t('Alerts of every monitor')} checked={every} onChange={on => setFields({ every_monitor: on })} />
+              {!every && <Check label={t('Default for new monitors')} checked={isDefault} onChange={on => setFields({ default: on })} />}
+              {!every && <Check label={t('Add to every monitor')} checked={applyAll} onChange={setApplyAll} />}
               {channel && <Check label={t('Disabled')} checked={disabled} onChange={on => setFields({ disabled: on })} />}
             </>
           )}
@@ -735,12 +720,6 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
               <MessageTemplates title={titleTemplate} body={bodyTemplate} onTitle={text => setFields({ title_template: text })} onBody={text => setFields({ body_template: text })} preview={editable} />
             </fieldset>
           </Fold>
-        )}
-        {channel?.quiet && (
-          <div className="callout callout-warning">
-            <p>{t('This channel stays quiet until the old setting is cleared.')}</p>
-            {editable && <button type="button" className="button btn-sm" disabled={busy} onClick={() => void clearOld()}>{t('Clear old setting')}</button>}
-          </div>
         )}
         {channel?.last_error && <p className="operation-error">{t('Last delivery failed: {error}', { error: channel.last_error })}</p>}
         {channel?.actions_error && <p className="operation-error">{t('Presses in the chat are not received: {error}', { error: channel.actions_error })}</p>}

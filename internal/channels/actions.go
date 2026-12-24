@@ -227,12 +227,11 @@ func listenerKey(typ, api, token string) string {
 }
 
 // wanted are the listeners the channels whose actions are on need now, with the channels each serves.
-// A channel that is off, or a twin kept quiet by its older setting, needs none.
+// A channel that is off needs none.
 func (s *Service) wanted() map[string]*listener {
-	twins := s.twins()
 	out := map[string]*listener{}
 	for _, c := range s.d.Store.Channels() {
-		if c.Disabled || !channelActionsOn(c) || c.Twin != "" && twins[c.Twin] {
+		if c.Disabled || !channelActionsOn(c) {
 			continue
 		}
 		sec, err := s.unseal(c)

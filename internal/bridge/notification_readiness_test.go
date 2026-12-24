@@ -16,12 +16,12 @@ import (
 // once the address or the credential is another, and told to nobody.
 func TestDeliveriesKeepTheirDestinationsIdentity(t *testing.T) {
 	e := newEnv(t)
-	const channel = config.NotificationWebhookChannel
+	const channel = "webhook"
 	deps := e.b.d
-	deps.NotificationWebhook = webhookSendFunc(func(context.Context, []byte) error { return nil })
+	deps.Bot = e.bot
 	oldConfig := *deps.Config
-	oldConfig.Secrets.NotificationWebhookURL = "https://notifications.example.com/one"
-	oldConfig.Secrets.NotificationWebhookSecret = "isolated receiver secret"
+	oldConfig.Secrets.FeishuWebhookURL = "https://notifications.example.com/one"
+	oldConfig.Secrets.FeishuWebhookSecret = "isolated receiver secret"
 	deps.Config = &oldConfig
 	b := New(deps)
 	g := store.Group{ID: GroupID("delivery readiness"), Severity: "critical", Status: "firing", StartsAt: e.now}
@@ -30,7 +30,7 @@ func TestDeliveriesKeepTheirDestinationsIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	kept := latestNotification(&g, channel)
-	if kept.Result != "ok" || kept.RouteID == "" || strings.Contains(kept.RouteID, oldConfig.Secrets.NotificationWebhookSecret) {
+	if kept.Result != "ok" || kept.RouteID == "" || strings.Contains(kept.RouteID, oldConfig.Secrets.FeishuWebhookSecret) {
 		t.Fatal("delivery route identity is missing or exposes its secret")
 	}
 	if got := New(deps).deliveryRoutes[channel]; got != kept.RouteID {
@@ -38,12 +38,12 @@ func TestDeliveriesKeepTheirDestinationsIdentity(t *testing.T) {
 	}
 
 	newConfig := oldConfig
-	newConfig.Secrets.NotificationWebhookURL = "https://notifications.example.com/two"
+	newConfig.Secrets.FeishuWebhookURL = "https://notifications.example.com/two"
 	deps.Config = &newConfig
 	newBridge := New(deps)
 	moved := newBridge.deliveryRoutes[channel]
 	rotatedConfig := newConfig
-	rotatedConfig.Secrets.NotificationWebhookSecret = "rotated isolated receiver secret"
+	rotatedConfig.Secrets.FeishuWebhookSecret = "rotated isolated receiver secret"
 	deps.Config = &rotatedConfig
 	if rotated := New(deps).deliveryRoutes[channel]; moved == "" || rotated == "" || moved == kept.RouteID || rotated == moved {
 		t.Fatal("another address or credential kept the former destination's identity")
@@ -65,7 +65,7 @@ func TestDeliveriesKeepTheirDestinationsIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(public), g.Notifications[0].RouteID) || strings.Contains(string(public), newConfig.Secrets.NotificationWebhookURL) {
+	if strings.Contains(string(public), g.Notifications[0].RouteID) || strings.Contains(string(public), newConfig.Secrets.FeishuWebhookURL) {
 		t.Fatal("the timeline exposed private notification routing metadata")
 	}
 }
@@ -147,5 +147,40 @@ func TestCriticalDeviceAcknowledgementBelongsToExactPushoverSubmission(t *testin
 	if ep, got := latest(); ep == "" || ep == episode ||
 		got.RouteID != b.deliveryRoutes["pushover"] || got.Result != "ok" || !got.DeviceAcknowledgedAt.IsZero() {
 		t.Fatalf("a new episode inherited an earlier device acknowledgement: %+v", got)
+	}
+}
+
+// A failed delivery of a channel that takes every monitor's alerts makes Beacon not ready while it waits.
+func TestReadyWhileAChannelIsBehind(t *testing.T) {
+	e := newEnv(t)
+	behind := true
+	e.b.OnChannelsBehind(func() bool { return behind })
+	if ok, why := e.b.Ready(); ok || len(why) != 1 || why[0] != "a notification channel has a failed delivery waiting to retry" {
+		t.Errorf("behind: %v %v", ok, why)
+	}
+	behind = false
+	if ok, why := e.b.Ready(); !ok {
+		t.Errorf("no longer behind: %v", why)
+	}
+}
+
+// Where only the monitors' channels tell of critical alerts, the phone still rings when nobody has
+// acknowledged one by then, as it did after a webhook or Slack of the older settings.
+func TestPhoneAfterChannelsAlone(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	e.b.d.Config.Escalation["critical"] = config.Policy{Channel: "none", Pushover: config.Duration(15 * time.Minute)}
+	if err := e.b.HandleWebhook(ctx, hook("firing", "critical", "f1")); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct {
+		wait time.Duration
+		sent int
+	}{{14 * time.Minute, 0}, {time.Minute, 1}, {time.Minute, 1}} {
+		e.now = e.now.Add(step.wait)
+		e.b.Tick(ctx)
+		if len(e.push.sent) != step.sent || len(e.fs.sends) != 0 || len(e.bot.texts) != 0 {
+			t.Fatalf("at %s: %d pages, %d cards, %d texts", e.now, len(e.push.sent), len(e.fs.sends), len(e.bot.texts))
+		}
 	}
 }
