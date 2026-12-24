@@ -32,16 +32,22 @@ const taken = computed(() => {
 </template>
 
 <style scoped>
+/* A sheet lifted off the ground: a line that is lighter above, and its shadow under it */
 .shot {
   margin: 0;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--sheet);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background:
+    linear-gradient(var(--sheet), var(--sheet)) padding-box,
+    var(--edge) border-box;
+  box-shadow: var(--shade);
 }
 
 .shot.night {
-  background: oklch(0.178 0.005 264);
+  background:
+    linear-gradient(oklch(0.178 0.005 264), oklch(0.178 0.005 264)) padding-box,
+    var(--edge) border-box;
 }
 
 .shot.inset {
@@ -64,7 +70,9 @@ const taken = computed(() => {
   .shot.over {
     position: relative;
     margin: -174px 40px 0 auto;
-    border-color: color-mix(in oklab, var(--ink) 40%, var(--sheet));
+    box-shadow:
+      0 0 0 1px color-mix(in oklab, var(--ink) 16%, transparent),
+      var(--shade);
   }
 }
 

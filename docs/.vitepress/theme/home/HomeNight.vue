@@ -85,7 +85,7 @@ onBeforeUnmount(() => {
   bottom: var(--horizon);
   left: 0;
   height: 1px;
-  background: var(--night-line);
+  background: linear-gradient(90deg, var(--night-line), #3b3e45 30%, #50535b 62%, var(--night-line));
   content: '';
 }
 

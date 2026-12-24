@@ -7,7 +7,9 @@
 // Over the film is the loop it closes, in four stages with the seconds each took, as wide as it was long where there
 // is room. The first two were over before the session began: when the film is first seen they are told, a beat of the
 // page to a second as on the first screen, and then the film starts. From there the line follows the film, also to
-// where a command is pressed. Before JavaScript, and when the film cannot be had, all four are done.
+// where a command is pressed, and the stage it is in counts its seconds, which are the session's own. Before
+// JavaScript, and when the film cannot be had, all four are done. The frame stands in the same light as the sheet of
+// the first screen: the fire's while the loop is open, the green once when the probes agree.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { data as recording } from './recording.data';
 import { beat } from './story';
@@ -35,19 +37,35 @@ const current = ref(-1);
 const { loop, marks } = recording;
 const place = ref(4); // how far the loop is: 2.5 is half-way through the third stage
 const pace = ref(0); // the milliseconds the line takes to get there
+const relieved = ref(false); // the loop has just closed before the reader's eyes
 const stages = computed(() =>
-  [loop.judged, loop.called, loop.worked, loop.confirmed].map((seconds, i) => ({
-    name: t.value.stages[i],
-    seconds,
-    state: ['down', '', '', 'up'][i],
-    reached: place.value > i,
-    done: place.value >= i + 1,
-    now: place.value > i && place.value < i + 1,
-    line: Math.min(Math.max(place.value - i, 0), 1),
-  })),
+  [loop.judged, loop.called, loop.worked, loop.confirmed].map((seconds, i) => {
+    const line = Math.min(Math.max(place.value - i, 0), 1);
+    const now = place.value > i && place.value < i + 1;
+    return {
+      name: t.value.stages[i],
+      took: t.value.seconds(seconds),
+      shown: t.value.seconds(now ? Math.round(line * seconds) : seconds),
+      state: ['down', '', '', 'up'][i],
+      reached: place.value > i,
+      done: place.value >= i + 1,
+      now,
+      line,
+    };
+  }),
 );
+// The session's own second at a second of the film, which leaves its long pauses out.
+const real = (film: number): number => film + (marks.cuts.findLast((c) => c.at <= film)?.lost ?? 0);
+const [mended, confirmed] = [real(marks.mended), real(marks.confirmed)];
+// Where the loop is at a second of the film: the agent had been started marks.opened seconds before it begins.
+const where = (film: number): number => {
+  const now = real(film);
+  if (now >= confirmed) return 4;
+  if (now >= mended) return 3 + (now - mended) / (confirmed - mended);
+  return 2 + Math.max((marks.opened + now) / (marks.opened + mended), 0.002);
+};
+let moving = 0;
 const widths = [loop.judged, loop.called, loop.worked, loop.confirmed].map((seconds) => `minmax(max-content, ${seconds}fr)`).join(' ');
-let telling: ReturnType<typeof setTimeout> | undefined;
 let told = true; // the stages before the film have been told, or need not be
 let watching: IntersectionObserver[] = [];
 let ticking: ReturnType<typeof setInterval> | undefined;
@@ -75,17 +93,24 @@ const follow = async (): Promise<void> => {
   current.value = recording.steps.findLastIndex((c) => c.at <= now + 0.05);
   if (!told || Number.isNaN(now)) return;
   pace.value = 120;
-  if (now >= marks.confirmed) place.value = 4;
-  else if (now >= marks.mended) place.value = 3 + (now - marks.mended) / (marks.confirmed - marks.mended);
-  else place.value = 2 + Math.max(now / marks.mended, 0.002);
+  const to = where(now);
+  if (to === 4 && place.value < 4 && place.value > 2) relieved.value = true;
+  if (to < 4) relieved.value = false;
+  place.value = to;
 };
 
-// tell moves the line to a place in so many seconds of the event.
+// tell moves the line to a place in so many seconds of the event, a frame at a time, so that its seconds count.
 const tell = (to: number, seconds: number): Promise<void> =>
   new Promise((done) => {
-    pace.value = seconds * beat * 1000;
-    place.value = to;
-    telling = setTimeout(done, pace.value);
+    const [from, lasts, began] = [place.value, seconds * beat * 1000, performance.now()];
+    pace.value = 0;
+    const step = (now: number): void => {
+      const part = Math.min((now - began) / lasts, 1);
+      place.value = from + (to - from) * part;
+      if (part < 1) moving = requestAnimationFrame(step);
+      else done();
+    };
+    moving = requestAnimationFrame(step);
   });
 
 // begin tells what led to the session, and then plays it.
@@ -94,6 +119,8 @@ const begin = async (): Promise<void> => {
   await tell(1, loop.judged);
   if (told) return;
   await tell(2, loop.called);
+  if (told) return;
+  await tell(where(0), marks.opened);
   if (told) return;
   told = true;
   const p = await film;
@@ -137,7 +164,7 @@ const load = (): Promise<Player | undefined> =>
     .catch(() => undefined)); // the page keeps the still picture
 
 const go = async (i: number): Promise<void> => {
-  clearTimeout(telling);
+  cancelAnimationFrame(moving);
   told = true;
   const p = await load();
   if (!p) {
@@ -170,7 +197,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   clearInterval(ticking);
-  clearTimeout(telling);
+  cancelAnimationFrame(moving);
   for (const o of watching) o.disconnect();
   watching = [];
   player.value?.dispose();
@@ -178,12 +205,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <figure class="replay">
+  <div class="centre lifts" :class="{ open: place > 0 && place < 4, relieved }">
+    <i class="light" /><i class="light alarm" /><i class="light relief" />
+    <figure class="replay">
     <ol class="stages" :style="{ '--widths': widths, '--pace': `${pace}ms` }">
-      <li v-for="(s, i) in stages" :key="i" :class="{ reached: s.reached, done: s.done }" :aria-current="s.now ? 'step' : undefined">
+      <li v-for="(s, i) in stages" :key="i" :class="{ reached: s.reached, done: s.done, now: s.now }" :aria-current="s.now ? 'step' : undefined">
         <span class="name"><i v-if="s.state" :class="s.state" />{{ s.name }}</span>
-        <span class="took">{{ t.seconds(s.seconds) }}</span>
-        <span class="line"><b :style="{ transform: `scaleX(${s.line})` }" /></span>
+        <span class="took"><i>{{ s.took }}</i><b>{{ s.shown }}</b></span>
+        <span class="line"><span><b :style="{ transform: `translateX(${(s.line - 1) * 100}%)` }"><i /></b></span></span>
       </li>
     </ol>
     <div class="screen" :style="room">
@@ -202,17 +231,51 @@ onBeforeUnmount(() => {
       </ol>
     </div>
     <figcaption>{{ t.film(recording) }}</figcaption>
-  </figure>
+    </figure>
+  </div>
 </template>
 
 <style scoped>
+.centre {
+  position: relative;
+}
+
+/* the light the frame stands in: its own, the fire's while the loop is open, and once the green of its closing */
+.light {
+  position: absolute;
+  z-index: -1;
+  inset: -22% -9% 30%;
+  background: radial-gradient(ellipse 50% 50% at 50% 40%, rgb(255 238 222 / 0.13), transparent 70%);
+  pointer-events: none;
+}
+
+.light.alarm,
+.light.relief {
+  background: radial-gradient(ellipse 50% 50% at 50% 40%, color-mix(in oklab, var(--ember) 30%, transparent), transparent 70%);
+  opacity: 0;
+  transition: opacity 1200ms ease-in-out;
+}
+
+.light.relief {
+  background: radial-gradient(ellipse 50% 50% at 50% 40%, color-mix(in oklab, var(--well) 26%, transparent), transparent 70%);
+}
+
+.open .light.alarm {
+  opacity: 1;
+}
+
 .replay {
   display: grid;
   margin: 0;
   overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--sheet);
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background:
+    linear-gradient(180deg, #17191d, var(--sheet) 120px) padding-box,
+    var(--edge) border-box;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    var(--shade);
 }
 
 /* The room of the terminal and its controls, kept before the player comes: a character is 0.6 of the type's size
@@ -272,7 +335,7 @@ onBeforeUnmount(() => {
 .stages {
   display: grid;
   margin: 0;
-  padding: 20px 20px 14px;
+  padding: 24px 24px 18px;
   border-bottom: 1px solid var(--line);
   gap: 0 4px;
   grid-template-columns: var(--widths);
@@ -283,9 +346,9 @@ onBeforeUnmount(() => {
   position: relative;
   display: flex;
   align-items: baseline;
-  padding: 12px 16px 0 0;
+  padding: 14px 18px 0 0;
   color: var(--ink-2);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 20px;
   gap: 2px 14px;
   white-space: nowrap;
@@ -317,26 +380,66 @@ onBeforeUnmount(() => {
   background: var(--well);
 }
 
+/* the seconds, counted while the stage passes, in the room of what they come to */
 .took {
+  display: inline-grid;
   font-variant-numeric: tabular-nums;
 }
 
+.took > * {
+  font: inherit;
+  grid-area: 1 / 1;
+}
+
+.took i {
+  visibility: hidden;
+}
+
+.now .took b {
+  color: var(--ink);
+}
+
+/* the length of line, and over it a window as wide and a little higher, through which what has passed comes in from
+   the left; at its head is the fire while the stage is passing */
 .line {
   position: absolute;
   top: 0;
   right: 0;
   left: 0;
   height: 2px;
-  overflow: hidden;
+  border-radius: 1px;
   background: var(--line);
 }
 
+.line span {
+  position: absolute;
+  inset: -9px 0;
+  overflow: hidden;
+}
+
 .line b {
-  display: block;
-  height: 100%;
+  position: absolute;
+  inset: 9px 0;
+  border-radius: 1px;
   background: var(--ink);
-  transform-origin: left;
   transition: transform var(--pace) linear;
+}
+
+.line b i {
+  position: absolute;
+  top: -9px;
+  right: 0;
+  width: 64px;
+  height: 20px;
+  background:
+    linear-gradient(90deg, transparent, var(--fire) 70%, #fff) 0 9px / 100% 2px no-repeat,
+    radial-gradient(closest-side, color-mix(in oklab, var(--fire) 80%, transparent), transparent) 100% 50% / 36px 16px no-repeat;
+  opacity: 0;
+  transition: opacity 400ms ease-out;
+}
+
+.now .line b i {
+  opacity: 1;
 }
 
 h3 {
@@ -411,6 +514,26 @@ figcaption {
   border-top: 1px solid var(--line);
   color: var(--ink-2);
   font-size: 14px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .relieved .light.relief {
+    animation: relief 3200ms ease-out both;
+  }
+}
+
+@keyframes relief {
+  from {
+    opacity: 0;
+  }
+
+  16% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
 }
 
 @media (min-width: 900px) {
