@@ -2,7 +2,7 @@
 
 ## Restart a service when it fails {#run-a-job}
 
-Save a restart command as a job, add a healing rule, and the job runs whenever a matching alert fires.
+Some faults clear when a service is restarted, and need not wait for a person. Save the restart command as a job and add a healing rule: Beacon then runs the job whenever a matching alert fires.
 
 First [save a job](jobs.md#schedule), such as `sudo systemctl restart nginx`, and run it once by hand to make sure it works.
 
@@ -16,7 +16,7 @@ First [save a job](jobs.md#schedule), such as `sudo systemctl restart nginx`, an
 
    ![The Add rule dialog with a service, a job and a machine](/media/guide/healing-add-en.webp)
 
-5. Click **Save**.
+5. Click **Save**. The rule runs at the next matching alert.
 
 To avoid restart loops, a rule runs once for each failure, and at most 3 times an hour on one machine. After the job succeeds, the alert ends only when the checks pass again.
 
@@ -28,11 +28,11 @@ In **Monitoring › Self-healing**, click a rule to expand its runs: which alert
 
 If a rule's status is **Cannot run**, expand it to see the reason.
 
-To decide each time yourself, add no rule: click **Run job** on the alert's page and choose the job.
+If you would rather decide each time, add no rule. When an alert fires, click **Run job** on its page and choose the job yourself.
 
 ## Notify another system {#callback}
 
-A rule can also notify a program of your own or start a GitHub workflow. With **Kind** set to **HTTP callback**, the alert is sent to the **URL** you enter. With **GitHub workflow**, a workflow starts in your repository. [Webhooks](../reference/webhooks.md) describes what is sent.
+Besides running a job, a healing rule can notify a program of your own or start a GitHub workflow when something fails. With **Kind** set to **HTTP callback**, the alert is sent to the **URL** you enter. With **GitHub workflow**, a workflow starts in your repository. [Webhooks](../reference/webhooks.md) describes what is sent.
 
 ## Next {#next}
 

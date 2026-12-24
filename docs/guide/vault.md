@@ -11,13 +11,13 @@ Everything you keep in the vault is an item: a website's username and password, 
 
 3. Click **Add item**.
 
-The item is kept in **My vault**, where only you can see it. Not even owners can.
+The new item is kept in **My vault**, where only you can see it. Owners cannot see it either.
 
 To keep something else, choose another type at the top of the dialog: a card, an identity, a secure note, an SSH key or an API credential.
 
 ## Copy a password {#copy}
 
-The icons at the end of an item's row copy its username, password or verification code without opening it. Passwords and codes are cleared from the clipboard after 30 seconds.
+You do not need to open an item to use it: the icons at the end of its row copy the username, password or verification code. Passwords and codes are cleared from the clipboard after 30 seconds.
 
 To see everything in an item, click its name:
 
@@ -35,7 +35,7 @@ An item can generate the two-step verification codes a website asks for.
 
 ## Generate a password on its own {#generator}
 
-For a random password without an item, open **Vault › Generator**. Choose password, passphrase or username at the top right, set the length and click **Copy**.
+When you need a random password but no item for it, open **Vault › Generator**. Choose password, passphrase or username at the top right, set the length and click **Copy**.
 
 ![The generator with a strong password and its options](/media/guide/generator-en.webp)
 

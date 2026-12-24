@@ -1,6 +1,6 @@
 # Job centre
 
-Run the same command on several machines without logging in to each one.
+When the same command has to run on several machines, you need not log in to each one. Select the machines in the job centre, run the command once, and read every machine's result in one list.
 
 ## Run a command on many machines {#run}
 
@@ -18,7 +18,7 @@ You can select up to 100 machines at a time.
 
 ## Save a job and run it on a schedule {#schedule}
 
-A saved job runs with one click, on a schedule, or [when something fails](healing.md).
+Save a command you use often as a job, so that you need not enter it again. A saved job runs with one click, on a schedule, or [when something fails](healing.md).
 
 1. In **Quick command**, select the machines, enter the command, click **Save as job** at the top right and enter a **Name**.
 
@@ -32,10 +32,10 @@ A job runs as the person who saved it. If that person loses access to a machine,
 
 ## Send a file {#send-a-file}
 
-Open **Bastion › Send a file**. Tick the machines, choose the file, enter where it goes under **Path on each machine**, for example `/tmp/`, and click **Send file**. The file can be up to 64 MiB.
+To put one file on several machines, open **Bastion › Send a file**. Tick the machines, choose the file, enter where it goes under **Path on each machine**, for example `/tmp/`, and click **Send file**. The file can be up to 64 MiB.
 
 ## Next {#next}
 
 - [Run a job automatically when something fails](healing.md)
 - [See the commands that were run](sessions.md)
-- [Limit which machines can be used](access.md)
+- [Limit who can use which machines](access.md)

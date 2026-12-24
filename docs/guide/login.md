@@ -1,8 +1,10 @@
 # Log in to a machine
 
-Log in to a machine you have [added](machines.md) from the browser or with the ssh on your own computer. Either way, what you do is recorded.
+Once a machine is [added](machines.md) to Beacon, you can log in from the browser or keep using the ssh on your own computer. Neither way needs the machine's key, and what you do after logging in is recorded.
 
 ## Log in from the browser {#in-the-browser}
+
+The terminal in the browser needs nothing installed, which suits a quick look at a machine.
 
 1. Open **Bastion › Machines** and click **Connect** beside the machine. A terminal opens in the browser.
 
@@ -14,11 +16,11 @@ Log in to a machine you have [added](machines.md) from the browser or with the s
 
    ![The Files window, listing a directory](/media/guide/files-en.webp)
 
-To see later what was done, [replay the session](sessions.md).
+Everything done in the session can be [replayed](sessions.md) later.
 
 ## Use the ssh on your own computer {#own-client}
 
-To use your own terminal, scp, rsync or VS Code, give Beacon your public key first.
+If you prefer your own terminal, or need scp, rsync or VS Code, add your SSH public key to Beacon first.
 
 1. Click your initial at the top right and open **Personal settings › My account**. Click **Add SSH key** and paste the content of `~/.ssh/id_ed25519.pub`.
 
@@ -35,7 +37,7 @@ To use your own terminal, scp, rsync or VS Code, give Beacon your public key fir
 
 In VS Code, install the Remote - SSH extension and choose `web-1` from the list of hosts.
 
-To use a password instead of a key, for example in FileZilla or WinSCP, generate a [connection token](../reference/ssh.md#connection-tokens).
+Where setting up a key is inconvenient, as in FileZilla or WinSCP, generate a [connection token](../reference/ssh.md#connection-tokens) and enter it as the password.
 
 ## Log in as another account {#another-account}
 
@@ -47,6 +49,6 @@ ssh -p 17002 deploy@web-1@beacon.example.com
 
 ## Next {#next}
 
-- [Let a colleague log in](access.md)
+- [Authorise a colleague to log in](access.md)
 - [Replay a session](sessions.md)
 - [Log in to a database](databases.md)

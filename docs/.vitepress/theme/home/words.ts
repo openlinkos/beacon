@@ -21,7 +21,7 @@ const en = {
   timeline: 'Timeline',
   towers: { frankfurt: 'Frankfurt', singapore: 'Singapore', tokyo: 'Tokyo', 'sao-paulo': 'São Paulo', virginia: 'Virginia' } as Record<string, string>,
   failed: 'Failed',
-  captions: (time: string) => [`${time} Up`, '1 location fails. Not down yet.', '3 locations fail. Down.'],
+  captions: (time: string) => [`${time} Up`, '1 location fails', '3 fail. Down.'],
   chain: (time: string) => `Five probe locations see the service fail, one after another. At ${time} all five see it up again.`,
   rows: {
     monitor: 'Monitor',
@@ -39,12 +39,12 @@ const en = {
   replay: 'Replay',
   commands: 'Commands',
   changed: 'File changed',
-  terminal: 'Terminal replay: an agent finds out why the shop is down and brings it back',
+  terminal: 'Replay: an agent finds and fixes the fault in the shop',
   play: 'Play',
   film: (r: Recording) =>
     `Recorded on a demonstration machine at ${r.facts.session.at.slice(0, 5)} on ${day(r, 'en-GB')}. ` +
     (r.took > r.lasts ? `${r.took} seconds in all, with pauses over ${r.idle} seconds shortened` : `${r.took} seconds, uncut`) +
-    '. We planted the fault. The alert started Claude Code, and it typed every command.',
+    '. The fault was set up for the demonstration. A self-healing rule started Claude Code when the alert fired, and it ran every command.',
   licence: 'Apache License 2.0',
   privacy: { text: 'Privacy', link: 'https://openlinkos.com/privacy' },
 };
@@ -63,7 +63,7 @@ const zh: typeof en = {
   timeline: '时间线',
   towers: { frankfurt: '法兰克福', singapore: '新加坡', tokyo: '东京', 'sao-paulo': '圣保罗', virginia: '弗吉尼亚' },
   failed: '连接失败',
-  captions: (time) => [`${time} 正常`, '1 个节点失败，还不算故障', '3 个节点失败，故障'],
+  captions: (time) => [`${time} 正常`, '1 个节点失败', '3 个节点失败，故障'],
   chain: (time) => `五个拨测节点先后检测到故障，${time} 全部恢复正常。`,
   rows: {
     monitor: '监控项',
@@ -81,12 +81,12 @@ const zh: typeof en = {
   replay: '回放',
   commands: '命令',
   changed: '改了文件',
-  terminal: '终端回放：Agent 查出商城打不开的原因，把它修好',
+  terminal: '回放：Agent 排查并修复商城的故障',
   play: '播放',
   film: (r) =>
-    `${day(r, 'zh-CN')} ${r.facts.session.at.slice(0, 5)} 录于演示机器，` +
-    (r.took > r.lasts ? `全长 ${r.took} 秒，超过 ${r.idle} 秒的停顿剪短了` : `${r.took} 秒，一刀未剪`) +
-    '。故障是我们埋的。告警启动了 Claude Code，命令全是它敲的。',
+    `${day(r, 'zh-CN')} ${r.facts.session.at.slice(0, 5)} 录于演示环境，` +
+    (r.took > r.lasts ? `全长 ${r.took} 秒，超过 ${r.idle} 秒的停顿已剪短` : `${r.took} 秒，未剪辑`) +
+    '。故障是人为制造的。自愈规则在告警时启动了 Claude Code，全部命令由它执行。',
   licence: 'Apache 许可证 2.0',
   privacy: { text: '隐私说明', link: 'https://openlinkos.com/zh/privacy' },
 };

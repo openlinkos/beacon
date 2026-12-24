@@ -1,6 +1,6 @@
 # Machines
 
-Add a machine to Beacon to log in to it from the browser, run commands on many at once, and see who did what on it.
+Hand a server's key to everyone who needs to log in, and you cannot easily take it back. Once a machine is added to Beacon, colleagues and agents log in through Beacon instead: nobody's key is stored on the machine, and what they do after logging in is recorded.
 
 ## Add a machine {#add-a-machine}
 
@@ -14,13 +14,13 @@ Beacon must be able to reach the machine's SSH port.
 
    ![The machine's Setup tab with Run setup marked](/media/guide/machine-setup-en.webp)
 
-   The password or key is used once and not kept. To avoid entering it, click **Copy**, run the script on the machine as root, then click **Check SSH**.
+   The password or key is used once and not kept. If you would rather not enter it, click **Copy**, run the script on the machine as root, then click **Check SSH**.
 
 3. Once the status changes to **Ready**, click **Connect** to log in.
 
    ![The machine's page, showing Ready](/media/guide/machine-ready-en.webp)
 
-The setup script creates an account called `beacon` that trusts certificates signed by Beacon. A certificate expires after 5 minutes, so nobody's key is stored on the machine.
+The setup script creates an account called `beacon` on the machine and makes the machine trust certificates signed by Beacon. Nobody's key needs to be stored on the machine.
 
 ## Limit what the account can do {#limit-the-account}
 
@@ -34,7 +34,7 @@ For another account, such as `deploy`, click **Add account** under **Accounts** 
 
 ## Add many machines at once {#import}
 
-Import a CSV file whose first line names the columns:
+If you have many machines, import them from one CSV file. Its first line names the columns:
 
 ```csv
 name,address,accounts
@@ -42,16 +42,16 @@ web-1,web-1.example.com,beacon
 web-2,web-2.example.com:2222,beacon
 ```
 
-Click the import button beside **Add machine**, then **Choose CSV file**. A row with a problem shows the reason and is not imported. Then click **Import N machines**. One file can hold up to 500 machines.
+Click the import button beside **Add machine**, then **Choose CSV file**. Every row is checked first: a row with a problem shows the reason and is not imported. When the rows are right, click **Import N machines**. One file can hold up to 500 machines.
 
 Each imported machine still needs the setup script run once. Copy it from the import results. To use a `groups` column, create the machine groups first.
 
 ## Add a machine on a private network {#behind-nat}
 
-A machine that Beacon cannot reach can [connect to Beacon itself](../reference/ssh.md#behind-nat) or be [reached through another machine](../reference/ssh.md#gateway).
+A machine that Beacon cannot reach directly can still be added: it can [connect to Beacon itself](../reference/ssh.md#behind-nat) or be [reached through another machine](../reference/ssh.md#gateway).
 
 ## Next {#next}
 
 - [Log in to a machine](login.md)
-- [Let a colleague log in](access.md)
+- [Authorise a colleague to log in](access.md)
 - [Authorise an agent to take over your work](agents.md)

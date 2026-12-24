@@ -1,18 +1,18 @@
 ---
-sourceHash: sha256-a53e2fb2
+sourceHash: sha256-fc378d99
 layout: home
-title: 烽火 Beacon：开源的监控、堡垒机和密码库
+title: 烽火 Beacon：为 Agent 准备的运维基础设施
 titleTemplate: false
-description: 烽火 Beacon 是开源的监控、堡垒机和密码库，装在自己的服务器上。告警发出后，你授权的 Agent 先登上机器处理，它敲的每条命令都能回放。
+description: 把线上故障交给 Agent 处理，服务器的密钥仍然只在你手里。Agent 只能访问你授权的机器，它的每一步操作都可以回放。
 ---
 
 <HomeNight>
 
-<p class="home-kind">开源的监控、堡垒机和密码库</p>
+<p class="home-kind">开源 · Agent SRE Infra</p>
 
-# 半夜告警，<br> <strong>让 AI 先起床。</strong> {#beacon}
+# 为 Agent 准备的<br> <strong>运维基础设施</strong> {#beacon}
 
-告警发出后，你授权的 Agent（Claude Code、Codex 这类）先登上机器排查、修复。通知照常发给你，它敲的每条命令都能回放。
+把线上故障交给 Agent 处理，服务器的密钥仍然只在你手里。Agent 只能访问你授权的机器，它的每一步操作都可以回放。
 
 <div class="home-actions">
 
@@ -26,9 +26,9 @@ description: 烽火 Beacon 是开源的监控、堡垒机和密码库，装在�
 
 <HomePart ground="night">
 
-## 看它修一次 {#replay}
+## 看 Agent 处理一次故障 {#replay}
 
-把 root 密码发给 AI，它也能修，只是修了什么你看不到。让它经 Beacon 上机器，就是下面这样。[让 Agent 处理告警](/zh/guide/agent-alerts)
+这套演示环境配置了一条自愈规则：商城告警时启动 Claude Code。下面是它登录 web-1 排查和修复的全过程，每条命令、每处改动都有记录。[让 Agent 处理告警](/zh/guide/agent-alerts)
 
 <template #wide>
 
@@ -41,9 +41,9 @@ description: 烽火 Beacon 是开源的监控、堡垒机和密码库，装在�
 
 <HomePart ground="morning">
 
-## 网络抖一下，不算故障 {#monitoring}
+## 故障发生时，第一时间知道 {#monitoring}
 
-网站、数据库、证书到期、每晚的备份都能监控。失败了先重试，拨测节点不止一个时，要至少两个、至少一半失败才算故障。告警发到飞书、钉钉、企业微信等 58 种通知渠道。[监控文档](/zh/guide/monitors)
+网站、数据库、证书和定时任务都可以监控。多个拨测节点交叉确认后才判定故障，一次网络波动不会造成误报。告警可以发到飞书、钉钉、企业微信等 58 种通知渠道。[监控文档](/zh/guide/monitors)
 
 <template #wide>
 
@@ -56,9 +56,9 @@ description: 烽火 Beacon 是开源的监控、堡垒机和密码库，装在�
 
 <HomePart ground="morning" join>
 
-## 机器的密钥<br>不用发给任何人 {#bastion}
+## 登录服务器<br>不再分发密钥 {#bastion}
 
-在浏览器里开终端，或者照旧用自己的 ssh、kubectl、psql。机器只认 Beacon 临时签发的证书，五分钟后作废。谁能上哪台机器、用哪个账号、到哪天为止，写在授权规则里。[堡垒机文档](/zh/guide/machines)
+同事和 Agent 都通过 Beacon 登录，可以用浏览器，也可以继续用自己的 ssh、kubectl 和 psql。服务器上不需要保存任何人的密钥，谁能登录哪台机器、使用哪个账号、到哪天为止，都由授权规则决定。[堡垒机文档](/zh/guide/machines)
 
 <template #side>
 
@@ -81,9 +81,9 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 <HomePart ground="morning" join>
 
-## 团队的密码<br>放在一处 {#vault}
+## Agent 使用凭据<br>看不到密钥 {#vault}
 
-登录密码、验证码、SSH 密钥和 API 凭据，按集合共享给成员，浏览器扩展自动填写。API 凭据可以授权 Agent“使用但看不到”，请求由 Beacon 代发，到期自动收回。[密码库文档](/zh/guide/vault)
+团队的密码、验证码、SSH 密钥和 API 凭据集中保存在密码库里，按集合共享，浏览器扩展自动填写。授权给 Agent 的 API 凭据，请求由 Beacon 代为发出，到期自动收回。[密码库文档](/zh/guide/vault)
 
 <template #side>
 
@@ -95,9 +95,9 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 <HomePart ground="morning" join>
 
-## 授权 Agent<br>接替你的工作 {#agents}
+## 一条命令<br>接入你的 Agent {#agents}
 
-Claude Code、Codex、Cursor 用一条命令连上。Beacon 不审批命令，也不过滤命令。Agent 能上哪些机器、用到哪天，你来定，随时可以收回。[授权 Agent](/zh/guide/agents)
+Claude Code、Codex、Cursor 等支持 MCP 的 Agent 都可以接入。配置故障自愈后，告警会自动启动 Agent 去处理。Agent 能访问哪些机器、授权多久由你决定，随时可以收回。Beacon 不会审批或拦截它的命令。[授权 Agent](/zh/guide/agents)
 
 <template #side>
 
@@ -115,7 +115,7 @@ Claude Code、Codex、Cursor 用一条命令连上。Beacon 不审批命令，�
 
 <HomePart ground="morning" join last>
 
-## 装在自己的服务器上 {#install}
+## 安装 Beacon {#install}
 
 <HomeStart />
 
@@ -124,7 +124,7 @@ Claude Code、Codex、Cursor 用一条命令连上。Beacon 不审批命令，�
 <dl class="home-facts">
 <div><dt>配置</dt><dd>2 核 4 GB，装有 Docker</dd></div>
 <div><dt>云账号</dt><dd>不需要</dd></div>
-<div><dt>模型</dt><dd>不内置，接你自己的 Agent</dd></div>
+<div><dt>模型</dt><dd>不内置，接入你自己的 Agent</dd></div>
 <div><dt>许可证</dt><dd>Apache 2.0</dd></div>
 <div><dt>版本</dt><dd>0.3 候选版</dd></div>
 <div><dt>界面</dt><dd>中文、英文</dd></div>
@@ -134,7 +134,7 @@ Claude Code、Codex、Cursor 用一条命令连上。Beacon 不审批命令，�
 
 <template #edge>
 
-<p class="home-name">烽火：一处点火，下一处看见，就有人来。</p>
+<p class="home-name">Beacon 取名自烽火台：发现险情后把警讯传出去，让能解决问题的人及时赶到。</p>
 
 <HomeChain calm />
 

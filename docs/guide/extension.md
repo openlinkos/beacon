@@ -1,6 +1,6 @@
 # Browser extension
 
-The extension fills in your password with one click when you sign in to a website.
+With the browser extension installed, you no longer copy passwords out of the vault: one click fills them in when you sign in to a website.
 
 ## Install and connect {#install}
 
@@ -21,7 +21,7 @@ On a website's sign-in page, click the Beacon icon in the toolbar, then **Fill**
 
 You can also press Ctrl+Shift+L, or ⌘⇧L on a Mac. The extension fills the form but never submits it.
 
-If the login you want is not listed, add the website's address to its item.
+If the login you want is not listed, its item probably lacks the website's address. Add the address to the item and the login appears.
 
 ## Save new passwords {#save}
 

@@ -2,6 +2,8 @@
 
 ## Monitor a website {#add-a-monitor}
 
+When your site stops responding or starts serving the wrong page, you need to know straight away. Add a monitor for the site: Beacon checks it on a schedule and raises an alert when it goes down.
+
 1. Open **Monitoring › Monitors** and click **Add monitor**.
 
    ![The list of monitors with their state, uptime and response time](/media/guide/monitor-list-en.webp)
@@ -12,17 +14,17 @@
 
    ![The Add monitor dialog with an address and a keyword](/media/guide/monitor-add-en.webp)
 
-4. Click **Add monitor**. The monitor's page opens, and after about a minute it shows **Up**.
+4. Click **Add monitor**. The monitor's page opens. After about a minute it shows **Up**, which means checks are running.
 
    ![A monitor's page: up, with its uptime and response time](/media/guide/monitor-page-en.webp)
 
-A monitor goes **Down** and raises an alert once it has failed more times in a row than its **Retries** (1 by default). With several probe locations, at least two of them, and at least half, must see the failure. One successful check brings it back **Up**.
+A monitor goes **Down** and raises an alert once it has failed more times in a row than its **Retries** (1 by default). With several probe locations, at least two of them, and at least half, must see the failure, so a network blip at one location raises no false alarm. One successful check brings the monitor back **Up**.
 
-For a TCP port, a database, a Docker container and more, change **Type** in the same dialog. [Monitor types](../reference/monitors.md) lists the fields for each.
+To monitor a TCP port, a database, a Docker container and more, change **Type** in the same dialog. [Monitor types](../reference/monitors.md) lists the fields for each.
 
 ## Monitor a scheduled job {#push}
 
-A scheduled job, such as the nightly backup, tells Beacon each time it succeeds. Its monitor goes down when no report arrives in time.
+When a scheduled job such as the nightly backup stops running, it often goes unnoticed for a long time. Have the job report to Beacon each time it succeeds: when a report does not arrive in time, Beacon marks the monitor down and raises an alert.
 
 1. Add a monitor and set **Type** to **Push**. Set **Expect a push every (seconds)** a little longer than the job's interval: `90000` (25 hours) for a daily job.
 
@@ -34,13 +36,13 @@ A scheduled job, such as the nightly backup, tells Beacon each time it succeeds.
    /usr/local/bin/backup.sh && curl -fsS --retry 5 "PUSH_ADDRESS"
    ```
 
-A job that knows it has failed can say so: add `?status=down&msg=disk+full` to the address and the alert is raised straight away.
+When the job itself detects a failure, it can report that directly: add `?status=down&msg=disk+full` to the address and Beacon raises the alert immediately, without waiting for the interval to pass.
 
 ## Certificates and domains {#expiry}
 
-The monitor for an HTTPS site alerts you 14 days before its certificate expires. To change that, edit the monitor and set **Days before expiry** under **Alerts**. To turn the alert off, untick **Warn before the certificate expires**.
+A certificate needs no monitor of its own: the monitor for an HTTPS site alerts you 14 days before its certificate expires. To change the number of days, edit the monitor and set **Days before expiry** under **Alerts**. To turn the alert off, untick **Warn before the certificate expires**.
 
-For a domain, add a monitor with **Type** set to **Domain expiry**. It alerts you 30 days before the domain expires.
+A domain does need its own monitor: set **Type** to **Domain expiry** and enter the domain. Beacon alerts you 30 days before the domain expires.
 
 ## Next {#next}
 

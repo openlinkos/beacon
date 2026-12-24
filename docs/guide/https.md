@@ -1,10 +1,10 @@
 # Set up HTTPS
 
-On a server, Beacon opens only at a domain name over HTTPS. Point a domain, such as `beacon.example.com`, at the server, then follow the section for a server without or with a reverse proxy.
+On a server, Beacon has to be reached at a domain name over HTTPS. Point a domain, such as `beacon.example.com`, at the server, then follow the section that matches your server: without a reverse proxy, or with one.
 
 ## Without a reverse proxy {#built-in}
 
-The Caddy that comes with Beacon gets the certificate.
+When the server has no reverse proxy, the Caddy that comes with Beacon requests the certificate.
 
 1. Open ports 80 and 443 on the server.
 
@@ -109,7 +109,7 @@ Open only these ports in the firewall or your cloud provider's security group:
 | 80, 443 | Browsers, probe locations and kubectl |
 | 17002 | The ssh on your own computer. It does not go through the reverse proxy |
 
-Leave 17001 closed: only the reverse proxy uses it.
+Leave 17001 closed, because only the reverse proxy on this server uses it.
 
 If the domain is behind a CDN, connections to port 17002 never reach the server. Point a second domain straight at the server and add it to `.env`:
 

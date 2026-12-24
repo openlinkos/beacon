@@ -1,14 +1,14 @@
 ---
-sourceHash: sha256-5fbc4793
+sourceHash: sha256-92755a50
 ---
 
 # 配置 HTTPS
 
-装在服务器上的 Beacon 要用域名和 HTTPS 访问。先把域名（比如 `beacon.example.com`）解析到服务器，再看服务器上有没有反向代理，选对应的一节。
+服务器上的 Beacon 必须通过域名和 HTTPS 访问。先把域名（例如 `beacon.example.com`）解析到服务器，再根据服务器上是否已有反向代理，按对应的一节配置。
 
 ## 没有反向代理 {#built-in}
 
-这是最省事的做法，证书由 Beacon 自带的 Caddy 申请。
+服务器上没有反向代理时，由 Beacon 自带的 Caddy 申请证书。
 
 1. 放行服务器的 80 和 443 端口。
 
@@ -21,11 +21,11 @@ sourceHash: sha256-5fbc4793
 
 3. 运行 `docker compose up -d`，等一会儿，打开 `https://beacon.example.com`。
 
-证书会自动申请，到期自动续。
+证书会自动申请并自动续期。
 
 ## 已有反向代理 {#own-proxy}
 
-服务器上已经跑着 Caddy 或 Nginx，证书还是由它管，只要把这个域名转给 Beacon。
+服务器上已经运行 Caddy 或 Nginx 时，证书仍由这个代理管理，只需要把域名转发给 Beacon。
 
 1. 在 `.env` 里只写 `BEACON_PUBLIC_URL=https://beacon.example.com` 这一行，运行 `docker compose up -d`。
 
@@ -62,11 +62,11 @@ sourceHash: sha256-5fbc4793
 
    :::
 
-3. 重新加载代理的配置，打开 `https://beacon.example.com`。能登录，还能打开一台机器的终端，就说明配好了。用 Nginx 时终端打不开，先看 `Upgrade` 和 `Connection` 那两行有没有加上。
+3. 重新加载代理的配置，打开 `https://beacon.example.com`。可以登录，并且可以打开一台机器的终端，说明配置正确。使用 Nginx 时如果终端无法打开，先检查 `Upgrade` 和 `Connection` 两行是否已经添加。
 
 ## 代理在容器里 {#proxy-in-container}
 
-代理自己也跑在容器里的话，它够不着 `127.0.0.1:17001`，要让 Beacon 加入它的网络。在 `compose.yaml` 旁边新建 `compose.override.yaml`，网络名用 `docker network ls` 查。
+运行在容器里的代理无法访问 `127.0.0.1:17001`，需要让 Beacon 加入代理所在的网络。在 `compose.yaml` 旁边新建 `compose.override.yaml`，网络名用 `docker network ls` 查看。
 
 ::: code-group
 
@@ -98,7 +98,7 @@ networks:
 
 :::
 
-写好以后运行 `docker compose up -d`，再按你用的代理补上这几处：
+保存后运行 `docker compose up -d`，再按所用的代理完成下面的配置：
 
 - **Traefik**：`websecure` 和 `letsencrypt` 是例子，换成你自己的入口和证书解析器的名称。
 - **Nginx Proxy Manager**：添加一个代理服务，转发到 `http`、`beacon`、`17001`，打开 **Websockets 支持**。再申请证书，打开**强制 SSL**，并在自定义 Nginx 配置里填 `proxy_buffering off;`。
@@ -106,16 +106,16 @@ networks:
 
 ## 开放端口 {#ports}
 
-防火墙和云厂商的安全组里，只用放行这几个端口：
+防火墙和云厂商的安全组里，只需要放行下面的端口：
 
 | 端口 | 用途 |
 | --- | --- |
 | 80、443 | 浏览器、拨测节点和 kubectl |
 | 17002 | 用自己电脑上的 ssh 登录机器，不经过反向代理 |
 
-17001 不用放行，它只给这台服务器上的反向代理用。
+17001 不需要放行，这个端口只供这台服务器上的反向代理使用。
 
-如果域名套了 CDN，17002 端口的连接到不了服务器。这时再准备一个直接解析到服务器的域名，写进 `.env`：
+如果域名接入了 CDN，17002 端口的连接无法到达服务器。这时需要另外准备一个直接解析到服务器的域名，写入 `.env`：
 
 ```bash
 BEACON_SSH_PUBLIC_ADDRESS=ssh.example.com:17002
@@ -123,6 +123,6 @@ BEACON_SSH_PUBLIC_ADDRESS=ssh.example.com:17002
 
 ## 接下来 {#next}
 
-- [给状态页配一个单独的域名](status-pages.md#domain)
+- [为状态页配置单独的域名](status-pages.md#domain)
 - [开启两步验证](people.md#two-step)
 - [查看全部部署选项](../reference/deployment.md)
