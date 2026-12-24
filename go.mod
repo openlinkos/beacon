@@ -3,7 +3,7 @@ module github.com/openlinkos/beacon
 go 1.27.5
 
 require (
-	github.com/google/jsonschema-go v0.4.3
+	github.com/google/jsonschema-go v0.4.4
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/larksuite/oapi-sdk-go/v3 v3.15.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
