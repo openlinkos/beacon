@@ -68,9 +68,8 @@ const CSP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src
 // links inside pages (nil: only tokens open pages, and pages link nowhere).
 //
 // The console needs Store, where its sign-ins are kept: nil leaves it out, and only the pages opened
-// from the chat are served. Config is the configuration Beacon holds (the badges read it), Hooks the
-// agent hooks configured, and Version Beacon's own. Branding is what the public pages say of the
-// deployment and of Beacon.
+// from the chat are served. Config is the configuration Beacon holds (the badges read it), and Version
+// Beacon's own. Branding is what the public pages say of the deployment and of Beacon.
 type Server struct {
 	Bridge   *bridge.Bridge
 	SSH      *sshgate.Gate
@@ -83,7 +82,6 @@ type Server struct {
 
 	Store  *store.Store
 	Config *configdb.Service
-	Hooks  []config.Agent
 	// MonitorFigures are a monitor's figures for its public badges (monitor_badges.go); nil: no badges.
 	MonitorFigures func(id string) (MonitorFigures, bool)
 	// MonitorUptime is a monitor's uptime and average response time over a window of the badge's own.
@@ -103,21 +101,19 @@ type Server struct {
 type webRuntime struct {
 	lang     i18n.Lang
 	location *time.Location
-	hooks    []config.Agent
 	branding config.Branding
 }
 
 const langCookie = "beacon-lang"
 
-// UpdateSettings updates the web server's live language, timezone, wake hooks and branding without restarting.
-func (s *Server) UpdateSettings(lang i18n.Lang, loc *time.Location, hooks []config.Agent, branding config.Branding) {
+// UpdateSettings updates the web server's live language, timezone and branding without restarting.
+func (s *Server) UpdateSettings(lang i18n.Lang, loc *time.Location, branding config.Branding) {
 	if s.live == nil {
 		return
 	}
 	s.live.Store(&webRuntime{
 		lang:     lang,
 		location: loc,
-		hooks:    slices.Clone(hooks),
 		branding: branding,
 	})
 }
@@ -131,20 +127,18 @@ func (s *Server) runtime() webRuntime {
 	return webRuntime{
 		lang:     s.Lang,
 		location: s.Location,
-		hooks:    s.Hooks,
 		branding: s.Branding,
 	}
 }
 
-// current returns a shallow view of Server with the settings as they are now (language, time zone, wake
-// hooks, branding), without any reader's preference: for the public pages any cache may keep, which
-// choose their own language.
+// current returns a shallow view of Server with the settings as they are now (language, time zone,
+// branding), without any reader's preference: for the public pages any cache may keep, which choose
+// their own language.
 func (s *Server) current() *Server {
 	rt := s.runtime()
 	cp := *s
 	cp.Lang = rt.lang
 	cp.Location = rt.location
-	cp.Hooks = rt.hooks
 	cp.Branding = rt.branding
 	return &cp
 }
