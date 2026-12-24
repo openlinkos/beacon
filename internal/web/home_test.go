@@ -98,7 +98,7 @@ func TestPagesFollowTheSettingsAndTheReader(t *testing.T) {
 		t.Skip("no time zone database:", err)
 	}
 	e.srv.UpdateSettings(i18n.ZH, shanghai, nil, config.Branding{})
-	english, chinese := "Self-hosted monitoring, bastion and password vault.", i18n.T(i18n.ZH, "Self-hosted monitoring, bastion and password vault.")
+	english, chinese := "Agent-native SRE infrastructure.", i18n.T(i18n.ZH, "Agent-native SRE infrastructure.")
 	// the deployment's language for a browser that asks for none
 	if a := e.get("/"); !strings.Contains(a.body, chinese) || strings.Contains(a.body, english) {
 		t.Errorf("the landing page in the deployment's language: %d", a.code)
@@ -190,7 +190,7 @@ func TestLandingPage(t *testing.T) {
 	}
 	for _, want := range []string{
 		`<html lang="en">`, `data-brand="beacon"`, `class="ol-site-header"`, `class="ol-site-footer"`, "<title>Beacon</title>",
-		`<h1 class="ol-hero-title" id="hero-title">Beacon</h1>`, "Self-hosted monitoring, bastion and password vault.",
+		`<h1 class="ol-hero-title" id="hero-title">Beacon</h1>`, "Agent-native SRE infrastructure.",
 		`<a class="ol-btn ol-btn-primary ol-btn-lg" href="/workspace/">`, `<a class="ol-btn ol-btn-ghost ol-btn-sm" href="/workspace/">Sign in</a>`,
 		poweredLine, `<a href="https://github.com/openlinkos/beacon">GitHub</a>`,
 	} {
