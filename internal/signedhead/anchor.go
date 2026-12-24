@@ -111,16 +111,6 @@ func renameOver(tmp, dest string) error {
 	return os.Rename(tmp, dest)
 }
 
-// Epoch is name's recorded epoch, or 0 when the file or the name is not there. A corrupt file
-// is 0; Load treats a read error as failsafe instead of calling this.
-func (a FileAnchor) Epoch(name string) uint64 {
-	m, err := a.readAll()
-	if err != nil || m == nil {
-		return 0
-	}
-	return m[name]
-}
-
 // Tracks reports whether the epochs file contains an entry for name, including epoch zero.
 func (a FileAnchor) Tracks(name string) (bool, error) {
 	m, err := a.readAll()

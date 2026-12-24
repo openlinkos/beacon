@@ -118,8 +118,8 @@ func TestGroups(t *testing.T) {
 	if g, ok := s.Group("b"); !ok || g.Ack == nil || g.Ack.By != "x" || g.Updated.IsZero() {
 		t.Fatalf("Group: %+v", g)
 	}
-	if n := s.DeleteGroups(func(g Group) bool { return !g.Firing() }); n != 1 {
-		t.Fatalf("deleted %d", n)
+	if err := s.DropResolvedGroup(gs[2], nil); err != nil {
+		t.Fatal(err)
 	}
 	if _, ok := s.Group("a"); ok {
 		t.Fatal("resolved group should be gone")

@@ -679,32 +679,6 @@ func (s *Store) Groups() []Group {
 	return out
 }
 
-// DeleteGroups removes the groups for which drop returns true and reports how many.
-func (s *Store) DeleteGroups(drop func(Group) bool) int {
-	n := 0
-	_ = s.update(func(tx kv.Tx) error {
-		var keys [][]byte
-		tx.Range(bucketGroups, kv.Range{}, func(k, v []byte) bool {
-			var g Group
-			if json.Unmarshal(v, &g) == nil && drop(g) {
-				keys = append(keys, bytesClone(k))
-			}
-			return true
-		})
-		for _, k := range keys {
-			if err := tx.Delete(bucketSlackNotices, k); err != nil {
-				return err
-			}
-			if err := tx.Delete(bucketGroups, k); err != nil {
-				return err
-			}
-			n++
-		}
-		return nil
-	})
-	return n
-}
-
 // ---- Tokens
 
 // Scopes are the token scopes. PeopleScopes also work through human and delegated identities.
@@ -1437,33 +1411,6 @@ func (s *Store) DeleteSession(id string) error {
 		s.pruned.Store(true)
 	}
 	return err
-}
-
-// DeleteSessionsBefore removes the records of sessions that started before t and returns them.
-func (s *Store) DeleteSessionsBefore(t time.Time) []SessionRecord {
-	var gone []SessionRecord
-	_ = s.db.Update(func(tx kv.Tx) error {
-		var keys [][]byte
-		tx.Range(bucketSessions, kv.Range{}, func(k, v []byte) bool {
-			var r SessionRecord
-			if err := json.Unmarshal(v, &r); err != nil {
-				return true // not ours to judge; keep it
-			}
-			if !r.Started.Before(t) {
-				return false // keys sort by start time
-			}
-			gone = append(gone, r)
-			keys = append(keys, bytesClone(k))
-			return true
-		})
-		for _, k := range keys {
-			if err := tx.Delete(bucketSessions, k); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	return gone
 }
 
 // ---- Audit

@@ -167,7 +167,7 @@ func TestSetupAndInvitations(t *testing.T) {
 		t.Errorf("an expired invitation: %v", err)
 	}
 	inv, l, _ = s.CreateInvitation("viewer", "", LinkMaker{Name: "alice", Key: "user:alice"})
-	if _, err := s.WithdrawInvitation(l.ID()); err != nil {
+	if _, err := s.WithdrawLink(l.ID()); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Join(inv, "bob", "", "another long password"); !errors.Is(err, ErrBadLink) {

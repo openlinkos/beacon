@@ -233,18 +233,6 @@ func (s *Store) MaintenanceSnapshot() (MaintenanceSnapshot, error) {
 	return out, err
 }
 
-// StatusPublicationSnapshot reads the retained content a status-page change might expose.
-func (s *Store) StatusPublicationSnapshot() (MaintenanceSnapshot, []Incident, error) {
-	var maintenance MaintenanceSnapshot
-	var incidents []Incident
-	err := s.db.View(func(tx kv.Tx) error {
-		maintenance = maintenanceSnapshot(tx)
-		incidents = statusRecords[Incident](tx, bucketIncidents)
-		return nil
-	})
-	return maintenance, incidents, err
-}
-
 func maintenanceSnapshot(tx kv.Tx) MaintenanceSnapshot {
 	return MaintenanceSnapshot{
 		Revision: tx.Sequence(bucketMaintenanceRevision),

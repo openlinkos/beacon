@@ -25,14 +25,9 @@ const SetSuffix = "-monitors"
 // ModuleName is the name of a monitor's module, the module label of its results.
 func ModuleName(id string) string { return "monitor-" + id }
 
-// Compile makes the target groups and modules of the monitors the probes check. locations maps each
-// probe location's id to its region, to give a monitor scoped to a region and to some locations of
-// another one each location once.
-func Compile(ms []Monitor, locations map[string]string) (Compiled, error) {
-	return Known{Locations: locations}.Compile(ms)
-}
-
-// Compile is Compile with k's locations, and its Docker hosts for the docker monitors that name one.
+// Compile makes the target groups and modules of the monitors the probes check, by what k knows: each
+// probe location's region, to give a monitor scoped to a region and to some locations of another one each
+// location once, and the Docker hosts, for the docker monitors that name one.
 func (k Known) Compile(ms []Monitor) (Compiled, error) {
 	locations := k.Locations
 	c := Compiled{Sets: map[string][]targets.Group{}, Modules: map[string]*probe.Module{}}

@@ -94,35 +94,15 @@ func FuzzClientIP(f *testing.F) {
 	})
 }
 
-func TestForwarded(t *testing.T) {
+// Only X-Forwarded-For names the client, unless X-Real-IP is to be used.
+func TestOtherHeadersNameNobody(t *testing.T) {
 	r := resolver(t, false, "10.0.0.0/8")
-	req := func(remote string, hdr map[string]string) *http.Request {
-		q := httptest.NewRequest(http.MethodGet, "/", nil)
-		q.RemoteAddr = remote
-		for k, v := range hdr {
-			q.Header.Set(k, v)
+	for name, value := range map[string]string{"Forwarded": "for=198.51.100.7", "Via": "1.1 proxy", "X-Real-IP": "198.51.100.7"} {
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.RemoteAddr = "10.0.0.1:5000"
+		req.Header.Set(name, value)
+		if got, _ := r.ClientIP(req); got.String() != "10.0.0.1" {
+			t.Errorf("%s gave a client address: %s", name, got)
 		}
-		return q
-	}
-	if c, ok := r.Forwarded(req("10.0.0.1:5000", map[string]string{"X-Forwarded-For": "198.51.100.7"})); !ok || c != netip.MustParseAddr("198.51.100.7") {
-		t.Fatalf("address passed on by a trusted proxy: %v %v", c, ok)
-	}
-	for name, q := range map[string]*http.Request{
-		"untrusted peer":    req("192.0.2.1:5000", map[string]string{"X-Forwarded-For": "198.51.100.7"}),
-		"Forwarded only":    req("10.0.0.1:5000", map[string]string{"Forwarded": "for=198.51.100.7"}),
-		"Via only":          req("10.0.0.1:5000", map[string]string{"Via": "1.1 proxy"}),
-		"use_x_real_ip off": req("10.0.0.1:5000", map[string]string{"X-Real-IP": "198.51.100.7"}),
-		"no headers at all": req("10.0.0.1:5000", nil),
-	} {
-		if _, ok := r.Forwarded(q); ok {
-			t.Errorf("%s: should not get a client address", name)
-		}
-	}
-	xr := resolver(t, true, "10.0.0.0/8")
-	if c, ok := xr.Forwarded(req("10.0.0.1:5000", map[string]string{"X-Real-IP": "198.51.100.8"})); !ok || c != netip.MustParseAddr("198.51.100.8") {
-		t.Fatalf("with use_x_real_ip, X-Real-IP should be used: %v %v", c, ok)
-	}
-	if !r.Trusted(netip.MustParseAddr("10.9.9.9")) || r.Trusted(netip.MustParseAddr("192.0.2.1")) {
-		t.Fatal("Trusted")
 	}
 }

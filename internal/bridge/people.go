@@ -409,45 +409,27 @@ func (b *Bridge) Invite(ctx context.Context, who Actor, role, note string) (Link
 	return b.InviteWith(ctx, who, InviteInput{Role: role, Note: note})
 }
 
-// WithdrawInvitation deletes a pending invitation.
-func (b *Bridge) WithdrawInvitation(ctx context.Context, who Actor, id string) error {
-	return b.withdraw(ctx, who, id, b.d.Store.WithdrawInvitation)
-}
-
 // WithdrawLink deletes a pending invitation or password reset link, by its ID (LinkView.ID), for an
 // admin. Withdrawing only takes access away, so any admin may.
 func (b *Bridge) WithdrawLink(ctx context.Context, who Actor, id string) (LinkView, error) {
-	var gone store.AccountLink
-	err := b.withdraw(ctx, who, id, func(id string) (store.AccountLink, error) {
-		l, err := b.d.Store.WithdrawLink(id)
-		gone = l
-		return l, err
-	})
-	if err != nil {
-		return LinkView{}, err
-	}
-	return linkView(gone, ""), nil
-}
-
-func (b *Bridge) withdraw(ctx context.Context, who Actor, id string, del func(string) (store.AccountLink, error)) error {
 	if !b.admin(who) {
-		return fmt.Errorf("%w: withdrawing a link needs an owner account or a standalone token with accounts:write", ErrForbidden)
+		return LinkView{}, fmt.Errorf("%w: withdrawing a link needs an owner account or a standalone token with accounts:write", ErrForbidden)
 	}
-	l, err := del(id)
+	l, err := b.d.Store.WithdrawLink(id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return fmt.Errorf("%w: no pending link %q", store.ErrNotFound, id)
+			return LinkView{}, fmt.Errorf("%w: no pending link %q", store.ErrNotFound, id)
 		}
-		return err
+		return LinkView{}, err
 	}
 	if l.Kind == store.LinkReset {
 		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_reset_withdraw", Target: l.User, Detail: id})
 		b.echo(ctx, b.t("%s withdrew a password reset link for %s via %s", who.Name, l.User, b.viaName(who.Via)))
-		return nil
+		return linkView(l, ""), nil
 	}
 	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_invite_withdraw", Target: id, Detail: l.Role})
 	b.echo(ctx, b.t("%s withdrew an invitation via %s", who.Name, b.viaName(who.Via)))
-	return nil
+	return linkView(l, ""), nil
 }
 
 // ResetLinks lists the password reset links that still work, the newest first; for an admin only. Their

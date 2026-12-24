@@ -391,7 +391,7 @@ func (g fakeGroups) GroupExists(name string) bool {
 
 func TestGroupMembers(t *testing.T) {
 	e := newEnv(t)
-	e.v.SetGroups(fakeGroups{"carol": {"sre"}})
+	e.v.d.Groups = fakeGroups{"carol": {"sre"}}
 	c := e.collection("SRE", Member{Kind: MemberGroup, Name: "sre", Permission: PermView})
 	it := e.login(e.alice, "Pager", c.ID)
 	got, err := e.v.Get(e.carol, it.ID)

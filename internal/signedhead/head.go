@@ -2,8 +2,7 @@
 // and the SHA-256 of each stored row. The signature is HMAC-SHA256 with a type prefix and
 // length-prefixed fields, so holding the database file alone cannot widen a limit by putting
 // rows back, deleting them, or rolling the head to an older pair. An epochs file beside the
-// secrets is the rollback anchor; Beacon does not rebuild a head by scanning rows except on
-// the explicit Rebuild command.
+// secrets is the rollback anchor; Beacon never rebuilds a head by scanning rows.
 package signedhead
 
 import (

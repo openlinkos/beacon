@@ -88,7 +88,7 @@ func TestIncidentChangesInvalidateTheReviewedStatusPublication(t *testing.T) {
 	}
 	read := func() MaintenanceSnapshot {
 		t.Helper()
-		snapshot, _, err := s.StatusPublicationSnapshot()
+		snapshot, err := s.MaintenanceSnapshot()
 		if err != nil {
 			t.Fatal(err)
 		}

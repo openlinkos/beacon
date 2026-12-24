@@ -138,10 +138,6 @@ func (p TerminalPrefs) Check() error {
 	return nil
 }
 
-// MachineAccess is the person's own machine access, the most their role lets their rules give: every
-// machine as an owner, or all machines for anyone else (their access rules say which).
-func (a Account) MachineAccess() MachineAccess { return accountAccess(a) }
-
 // Account errors.
 var (
 	// ErrBadCredentials is the one answer to a wrong username or password, so that a sign-in does not
@@ -858,17 +854,8 @@ func (s *Store) pendingLinks(kind string) []AccountLink {
 	return out
 }
 
-// WithdrawInvitation deletes the pending invitation with this ID (AccountLink.ID).
-func (s *Store) WithdrawInvitation(id string) (AccountLink, error) {
-	return s.withdrawLink(id, LinkInvite)
-}
-
 // WithdrawLink deletes the pending invitation or password reset link with this ID (AccountLink.ID).
 func (s *Store) WithdrawLink(id string) (AccountLink, error) {
-	return s.withdrawLink(id, LinkInvite, LinkReset)
-}
-
-func (s *Store) withdrawLink(id string, kinds ...string) (AccountLink, error) {
 	var gone AccountLink
 	err := s.db.Update(func(tx kv.Tx) error {
 		if len(id) != 16 {
@@ -877,7 +864,7 @@ func (s *Store) withdrawLink(id string, kinds ...string) (AccountLink, error) {
 		var key []byte
 		tx.Range(bucketLinks, kv.Range{}, func(k, v []byte) bool {
 			var l AccountLink
-			if json.Unmarshal(v, &l) == nil && slices.Contains(kinds, l.Kind) && strings.HasPrefix(l.Hash, id) {
+			if json.Unmarshal(v, &l) == nil && (l.Kind == LinkInvite || l.Kind == LinkReset) && strings.HasPrefix(l.Hash, id) {
 				key, gone = append([]byte(nil), k...), l
 			}
 			return true

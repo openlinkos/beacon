@@ -173,8 +173,8 @@ func TestCatchUpRewritesFile(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if tab.Anchor.Epoch("settings") != 0 {
-		t.Fatal("the file should still be empty before AfterCommit")
+	if e, err := tab.fileEpoch(); err != nil || e != 0 {
+		t.Fatalf("the file should still be empty before AfterCommit: %d, %v", e, err)
 	}
 	var res LoadResult
 	_ = db.View(func(tx kv.Tx) error {
@@ -184,8 +184,8 @@ func TestCatchUpRewritesFile(t *testing.T) {
 	if res.Status != StatusCatchUp {
 		t.Fatalf("catch-up: %v", res.Status)
 	}
-	if tab.Anchor.Epoch("settings") != 1 {
-		t.Fatalf("catch-up did not rewrite the file: %d", tab.Anchor.Epoch("settings"))
+	if e, err := tab.fileEpoch(); err != nil || e != 1 {
+		t.Fatalf("catch-up did not rewrite the file: %d, %v", e, err)
 	}
 	if !Accept(res, "k", []byte("v")) {
 		t.Fatal("catch-up should Accept like OK")
@@ -235,6 +235,12 @@ func TestCommitFailsafeDoesNotWrite(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	_ = db.View(func(tx kv.Tx) error {
+		if res := tab.Load(tx); res.Status != StatusFailsafe {
+			t.Fatalf("missing head: %v", res.Status)
+		}
+		return nil
+	})
 	err := db.Update(func(tx kv.Tx) error {
 		_, err := tab.Commit(tx, map[string][]byte{"other": []byte("x")}, nil)
 		return err
@@ -242,51 +248,4 @@ func TestCommitFailsafeDoesNotWrite(t *testing.T) {
 	if err == nil {
 		t.Fatal("Commit on a missing head should fail")
 	}
-}
-
-func TestRebuildRestoresAccept(t *testing.T) {
-	db := openDB(t)
-	tab := newTable(t, db)
-	if err := db.Update(func(tx kv.Tx) error {
-		if err := tx.Put(tab.Bucket, []byte("k"), []byte("v")); err != nil {
-			return err
-		}
-		h, err := tab.Commit(tx, map[string][]byte{"k": []byte("v")}, nil)
-		if err != nil {
-			return err
-		}
-		return tab.AfterCommit(h)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Update(func(tx kv.Tx) error {
-		return tx.Delete(tab.Bucket, tab.HeadKey)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.View(func(tx kv.Tx) error {
-		if res := tab.Load(tx); res.Status != StatusFailsafe {
-			t.Fatalf("missing head: %v", res.Status)
-		}
-		return nil
-	})
-	if err := db.Update(func(tx kv.Tx) error {
-		h, err := tab.Rebuild(tx, map[string][]byte{"k": []byte("v")})
-		if err != nil {
-			return err
-		}
-		return tab.AfterCommit(h)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.View(func(tx kv.Tx) error {
-		res := tab.Load(tx)
-		if res.Status != StatusOK && res.Status != StatusCatchUp {
-			t.Fatalf("after rebuild: %v", res.Status)
-		}
-		if !Accept(res, "k", []byte("v")) {
-			t.Fatal("rebuild did not restore Accept")
-		}
-		return nil
-	})
 }

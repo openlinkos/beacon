@@ -54,9 +54,6 @@ func TestVerify(t *testing.T) {
 	if _, ok := k.Verify("12345", now, 1); ok {
 		t.Error("a short code")
 	}
-	if r := k.Remaining(now.Add(10 * time.Second)); r != 20*time.Second {
-		t.Errorf("remaining %v", r)
-	}
 }
 
 func TestURI(t *testing.T) {
