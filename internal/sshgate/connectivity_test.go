@@ -13,6 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 func readinessSSHD(host ssh.Signer, ca ssh.PublicKey, channels *atomic.Int64) func(net.Conn) {
@@ -58,7 +59,7 @@ func readinessListen(t *testing.T, serve func(net.Conn)) net.Listener {
 func TestMachineSSHCheckDirect(t *testing.T) {
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
-	host, other := signer(t), signer(t)
+	host, other := testutil.Signer(t), testutil.Signer(t)
 	trusted := e.g.d.CA.PublicKey()
 	channels := &atomic.Int64{}
 	for _, tt := range []struct {
@@ -109,7 +110,7 @@ func TestMachineSSHCheckDirect(t *testing.T) {
 func TestDialTellsRefusalFromUnreachable(t *testing.T) {
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
-	host, other := signer(t), signer(t)
+	host, other := testutil.Signer(t), testutil.Signer(t)
 	channels := &atomic.Int64{}
 	dial := func(serve func(net.Conn), pin ssh.Signer) (*ssh.Client, error) {
 		ln := readinessListen(t, serve)
@@ -156,7 +157,7 @@ func TestDialTellsRefusalFromUnreachable(t *testing.T) {
 func TestGettingInIsACheck(t *testing.T) {
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
-	host, other := signer(t), signer(t)
+	host, other := testutil.Signer(t), testutil.Signer(t)
 	channels := &atomic.Int64{}
 	for _, tt := range []struct {
 		name    string
@@ -199,7 +200,7 @@ func TestGettingInIsACheck(t *testing.T) {
 func TestMachineSSHCheckNAT(t *testing.T) {
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code"}
-	connectorKey := signer(t)
+	connectorKey := testutil.Signer(t)
 	e.addConnector(t, "nat-box", connectorKey, authorized(e.nat.hostKey))
 	out, err := e.g.CheckSSH(t.Context(), who, "nat-box", "", "")
 	if err != nil || out.Status != SSHCheckDisconnected || out.Route != "connector" {
@@ -218,7 +219,7 @@ func TestMachineSSHCheckNAT(t *testing.T) {
 func TestMachineSSHCheckStopsAtDeadlineWithoutClosingConnector(t *testing.T) {
 	e := setup(t)
 	who := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
-	connectorKey := signer(t)
+	connectorKey := testutil.Signer(t)
 	e.addConnector(t, "nat-box", connectorKey, authorized(e.nat.hostKey))
 	cl, err := e.client(t, "nat-box", connectorKey)
 	if err != nil {

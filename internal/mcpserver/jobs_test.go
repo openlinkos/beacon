@@ -24,7 +24,7 @@ func TestRunJob(t *testing.T) {
 	var gate *sshgate.Gate
 	e := testutil.NewWith(t, func(d *bridge.Deps) {
 		var err error
-		gate, err = sshgate.New(sshgate.Deps{Store: d.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"), Lang: i18n.EN, Log: slog.Default()})
+		gate, err = sshgate.New(sshgate.Deps{Store: d.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"), Lang: i18n.EN, Log: slog.Default()})
 		if err != nil {
 			t.Fatal(err)
 		}

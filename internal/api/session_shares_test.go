@@ -177,8 +177,8 @@ func TestSessionShares(t *testing.T) {
 	}
 	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
 	e := testutil.New(t)
-	ca, hostKey := lockSigner(t), lockSigner(t)
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: ca, Dir: t.TempDir(), Keep: time.Hour, Lang: i18n.EN,
+	ca, hostKey := testutil.Signer(t), testutil.Signer(t)
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: ca, Dir: t.TempDir(), Keep: time.Hour, Lang: i18n.EN,
 		Bot: e.Bot, LocalMachines: true})
 	if err != nil {
 		t.Fatal(err)

@@ -19,7 +19,7 @@ import (
 // with the scopes and the machine access that route takes.
 func TestListCommands(t *testing.T) {
 	e := testutil.New(t)
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: t.TempDir(), Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: t.TempDir(), Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)
 	}

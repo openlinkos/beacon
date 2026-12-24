@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/testutil/pgtest"
 )
 
 // TestMain makes password hashing cheap for the tests: the parameters are recorded in each hash, so the
@@ -23,8 +25,8 @@ func openTest(t *testing.T) (*Store, *time.Time) {
 	noFailedReads(t)
 	var s *Store
 	var err error
-	if dsn := os.Getenv("BEACON_TEST_POSTGRES_DSN"); dsn != "" {
-		s, err = OpenWith(Options{Driver: "postgres", DSN: testDatabase(t, dsn)})
+	if dsn := pgtest.Database(t); dsn != "" {
+		s, err = OpenWith(Options{Driver: "postgres", DSN: dsn})
 	} else {
 		s, err = Open(filepath.Join(t.TempDir(), "s.db"))
 	}

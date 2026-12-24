@@ -70,7 +70,7 @@ func (f *fakeCluster) last() (*http.Request, string) {
 // then takes kubectl's way through the proxy and is on the record as the console's.
 func TestClusterProxyRoute(t *testing.T) {
 	e := testutil.New(t)
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"),
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +198,7 @@ func TestClusterProxyRoute(t *testing.T) {
 // comes back with a code of its own), and is on the record as the proxy's requests are.
 func TestPodFilesRoute(t *testing.T) {
 	e := testutil.New(t)
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: lockSigner(t), Dir: filepath.Join(t.TempDir(), "rec"),
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: testutil.Signer(t), Dir: filepath.Join(t.TempDir(), "rec"),
 		Lang: i18n.EN, Bot: e.Bot, Log: slog.Default()})
 	if err != nil {
 		t.Fatal(err)

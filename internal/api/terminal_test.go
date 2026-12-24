@@ -43,10 +43,10 @@ func TestMachineTerminal(t *testing.T) {
 	}
 	e := testutil.New(t)
 
-	ca := lockSigner(t)
-	targetHostKey := lockSigner(t)
+	ca := testutil.Signer(t)
+	targetHostKey := testutil.Signer(t)
 	sshdAddr := startTestSSHD(t, ca.PublicKey(), targetHostKey)
-	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: lockSigner(t), CA: ca, Dir: t.TempDir(), Keep: time.Hour, Lang: i18n.EN, LocalMachines: true})
+	gate, err := sshgate.New(sshgate.Deps{Store: e.Store, HostKey: testutil.Signer(t), CA: ca, Dir: t.TempDir(), Keep: time.Hour, Lang: i18n.EN, LocalMachines: true})
 	if err != nil {
 		t.Fatal(err)
 	}

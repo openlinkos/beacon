@@ -13,6 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 func authorized(k ssh.Signer) string {
@@ -53,7 +54,7 @@ func (e *env) connectOutTo(t *testing.T, machine string, key ssh.Signer, serve f
 
 func TestConnectorKeepsFastExecReply(t *testing.T) {
 	e := setup(t)
-	ck := signer(t)
+	ck := testutil.Signer(t)
 	e.addConnector(t, "nat-box", ck, authorized(e.nat.hostKey))
 	e.connectOutTo(t, "nat-box", ck, func(nc net.Conn) {
 		sc, chans, reqs, err := ssh.NewServerConn(nc, e.nat.cfg)
@@ -138,7 +139,7 @@ func closed(cl *ssh.Client) bool {
 func TestConnectorLearnsHostKey(t *testing.T) {
 	e := setup(t)
 	e.g.d.PublicAddress = "ssh.example.com:17002"
-	ck := signer(t)
+	ck := testutil.Signer(t)
 	a := e.addConnector(t, "nat-box", ck, "")
 	if !a.Machine.Connector || a.Machine.Connected == nil || *a.Machine.Connected || a.Machine.HostKey != "" || a.Connector == nil || !a.Connector.HostKeyPending {
 		t.Fatalf("added %+v %+v", a.Machine, a.Connector)
@@ -203,7 +204,7 @@ func TestConnectorRefusals(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	root := Actor{Name: "root", Via: "cli"}
-	ck := signer(t)
+	ck := testutil.Signer(t)
 	e.addConnector(t, "nat-box", ck, authorized(e.nat.hostKey))
 
 	// a connector connection carries no channels
@@ -239,14 +240,14 @@ func TestConnectorRefusals(t *testing.T) {
 	if _, err := e.g.Add(ctx, root, MachineInput{Name: "nat-box", Address: "connector"}); !errors.Is(err, ErrExists) {
 		t.Errorf("added twice: %v", err)
 	}
-	if _, err := e.g.SetConnector(ctx, root, "box", authorized(signer(t))); !errors.Is(err, ErrBadInput) {
+	if _, err := e.g.SetConnector(ctx, root, "box", authorized(testutil.Signer(t))); !errors.Is(err, ErrBadInput) {
 		t.Errorf("a connector key on a dialled machine: %v", err)
 	}
-	if _, err := e.g.SetConnector(ctx, root, "nowhere", authorized(signer(t))); !errors.Is(err, ErrNoMachine) {
+	if _, err := e.g.SetConnector(ctx, root, "nowhere", authorized(testutil.Signer(t))); !errors.Is(err, ErrNoMachine) {
 		t.Errorf("unknown machine: %v", err)
 	}
 	// a new key ends the connection made with the old one; the old key no longer signs in
-	nk := signer(t)
+	nk := testutil.Signer(t)
 	v, err := e.g.SetConnector(ctx, root, "nat-box", authorized(nk))
 	if err != nil || !v.Connector {
 		t.Fatalf("set connector: %+v %v", v, err)
@@ -281,7 +282,7 @@ func TestConnectorSessions(t *testing.T) {
 	e := setup(t)
 	e.g.d.SourceAddresses = []string{"127.0.0.0/8"} // the test machines see every connection come from loopback
 	ctx := context.Background()
-	ck := signer(t)
+	ck := testutil.Signer(t)
 	e.addConnector(t, "nat-box", ck, "")
 	if _, errOut, code := e.run(t, "nat-box", "true"); code != 1 || !strings.Contains(errOut, "connector is not connected") {
 		t.Errorf("disconnected over ssh: %q %d", errOut, code)

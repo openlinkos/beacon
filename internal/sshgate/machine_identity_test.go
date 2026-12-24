@@ -13,6 +13,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 // TestMachineIsOneRecord: no machine is added or registered again at another machine's address or with
@@ -60,7 +61,7 @@ func TestMachineIsOneRecord(t *testing.T) {
 	}
 
 	// a connector machine that forwards box's sshd: its host key is not pinned, and it reaches nothing
-	ck := signer(t)
+	ck := testutil.Signer(t)
 	e.addConnector(t, "nat-alias", ck, "")
 	e.connectOutTo(t, "nat-alias", ck, e.tg.serve)
 	waitFor(t, "the connector", func() bool { return e.g.connectors.get("nat-alias") != nil })
@@ -84,13 +85,13 @@ func TestMachineIsOneRecord(t *testing.T) {
 	}
 	// a host key of another kind than Ed25519 takes a person or the command line
 	other := ecdsaKey(t)
-	if _, err := e.g.Add(ctx, wide, MachineInput{Name: "nat-2", Address: store.ConnectorAddress, ConnectorKey: authorized(signer(t)), HostKey: other}); !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "Ed25519") {
+	if _, err := e.g.Add(ctx, wide, MachineInput{Name: "nat-2", Address: store.ConnectorAddress, ConnectorKey: authorized(testutil.Signer(t)), HostKey: other}); !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "Ed25519") {
 		t.Errorf("a credential gives an ECDSA host key: %v", err)
 	}
-	if _, err := e.g.Add(ctx, wide, MachineInput{Name: "nat-2", Address: store.ConnectorAddress, ConnectorKey: authorized(signer(t)), HostKey: authorized(signer(t))}); err != nil {
+	if _, err := e.g.Add(ctx, wide, MachineInput{Name: "nat-2", Address: store.ConnectorAddress, ConnectorKey: authorized(testutil.Signer(t)), HostKey: authorized(testutil.Signer(t))}); err != nil {
 		t.Errorf("a credential gives an Ed25519 host key: %v", err)
 	}
-	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "nat-3", Address: store.ConnectorAddress, ConnectorKey: authorized(signer(t)), HostKey: other}); err != nil {
+	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "nat-3", Address: store.ConnectorAddress, ConnectorKey: authorized(testutil.Signer(t)), HostKey: other}); err != nil {
 		t.Errorf("the command line gives an ECDSA host key: %v", err)
 	}
 }

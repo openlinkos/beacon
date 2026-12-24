@@ -3,22 +3,18 @@ package vault
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
-
 	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil/pgtest"
 )
 
 type env struct {
@@ -80,7 +76,7 @@ func newEnv(t *testing.T) *env {
 	t.Helper()
 	e := &env{t: t, dir: t.TempDir(), now: time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC), ctx: context.Background(),
 		key: bytes.Repeat([]byte{0x42}, 32)}
-	e.dsn = testDatabase(t)
+	e.dsn = pgtest.Database(t)
 	e.openStore()
 	t.Cleanup(func() { _ = e.db.Close() })
 	db := e.db
@@ -116,40 +112,6 @@ func (e *env) openStore() {
 	}
 	db.SetClock(e.clock)
 	e.db = db
-}
-
-// testDatabase makes a database of the test's own on the server BEACON_TEST_POSTGRES_DSN names, dropped
-// when the test ends, and returns how to open it; none without one, when the tests run on SQLite. It
-// mirrors the store's (test packages cannot share code).
-func testDatabase(t *testing.T) string {
-	t.Helper()
-	dsn := os.Getenv("BEACON_TEST_POSTGRES_DSN")
-	if dsn == "" {
-		return ""
-	}
-	u, err := url.Parse(dsn)
-	if err != nil || u.Host == "" {
-		t.Fatal("BEACON_TEST_POSTGRES_DSN is a URL: postgres://USER:PASSWORD@HOST:PORT/DATABASE")
-	}
-	admin, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = admin.Close() })
-	name := "beacon_test_" + newID()[:8]
-	if _, err := admin.ExecContext(context.Background(), "CREATE DATABASE "+name); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		for range 3 { // the store's pools close asynchronously
-			if _, err := admin.ExecContext(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)"); err == nil {
-				return
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
-	})
-	u.Path = "/" + name
-	return u.String()
 }
 
 func (e *env) open() *Service {

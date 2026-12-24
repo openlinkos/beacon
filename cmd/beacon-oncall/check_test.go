@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,8 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
@@ -58,14 +54,7 @@ func TestCheckDrillUsesCurrentPermissionsAndEnrolment(t *testing.T) {
 	reporter := env.Token(t, "drill-reporter", "alerts:report")
 	broad := env.Token(t, "broad-reporter", "alerts:report", "status:read")
 	dir := t.TempDir()
-	_, key, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := ssh.NewSignerFromKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
+	signer := testutil.Signer(t)
 	g, err := sshgate.New(sshgate.Deps{Store: env.Store, Dir: filepath.Join(dir, "recordings"), HostKey: signer, CA: signer})
 	if err != nil {
 		t.Fatal(err)
