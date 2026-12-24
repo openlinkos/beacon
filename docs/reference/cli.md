@@ -213,7 +213,7 @@ Formats: `bitwarden_json`, `bitwarden_csv`, `1password_1pux`, `1password_1pif`, 
 | --- | --- |
 | `beacon storage check` | Check the database |
 | `beacon storage migrate -to postgres -postgres-dsn-file dsn` | Copy the SQLite database to PostgreSQL. Stop the service first |
-| `beacon audit verify` | Check that the audit log was not altered. Exits with 1 when it was |
+| `beacon audit verify` | Check that the audit log and the sign-in log were not altered. Exits with 1 when either was |
 
 <CliHelp of="storage audit" />
 

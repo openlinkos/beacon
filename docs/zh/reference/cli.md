@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-8d947956
+sourceHash: sha256-f4ea8689
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -214,7 +214,7 @@ docker compose exec beacon beacon machine list
 | --- | --- |
 | `beacon storage check` | 检查数据库 |
 | `beacon storage migrate -to postgres -postgres-dsn-file dsn` | 把 SQLite 数据库复制到 PostgreSQL，先停止服务 |
-| `beacon audit verify` | 检查操作日志是否被改动，被改动时退出码为 1 |
+| `beacon audit verify` | 检查操作日志和登录日志是否被改动，任一被改动时退出码为 1 |
 
 <CliHelp of="storage audit" />
 

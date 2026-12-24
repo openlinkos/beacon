@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+#### New
+
+- `beacon audit verify` checks the sign-in log too.
+
 #### Fixed
 
 - A session that Beacon closes at its recording limit always ends with an error for the client. Now and then it ended with exit status 0.
