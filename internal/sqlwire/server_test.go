@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openlinkos/beacon/internal/mysqlwire"
 )
 
 // pgPacket is a client's first packet: its length, code and rest.
@@ -182,22 +184,22 @@ func myHandshake(caps uint32, user string, auth []byte, database, plugin string,
 	b = append(append(b, 0x21), make([]byte, 23)...)
 	b = append(append(b, user...), 0)
 	switch {
-	case caps&MyClientPluginAuthLenenc != 0:
+	case caps&mysqlwire.ClientPluginAuthLenenc != 0:
 		b = append(b, 0xfc, byte(len(auth)), byte(len(auth)>>8)) // a needlessly long length, as a client may send it
-	case caps&MyClientSecureConnection != 0:
+	case caps&mysqlwire.ClientSecureConnection != 0:
 		b = append(b, byte(len(auth)))
 	}
 	b = append(b, auth...)
-	if caps&MyClientSecureConnection == 0 {
+	if caps&mysqlwire.ClientSecureConnection == 0 {
 		b = append(b, 0)
 	}
-	if caps&MyClientConnectWithDB != 0 {
+	if caps&mysqlwire.ClientConnectWithDB != 0 {
 		b = append(append(b, database...), 0)
 	}
-	if caps&MyClientPluginAuth != 0 {
+	if caps&mysqlwire.ClientPluginAuth != 0 {
 		b = append(append(b, plugin...), 0)
 	}
-	if caps&MyClientConnectAttrs != 0 {
+	if caps&mysqlwire.ClientConnectAttrs != 0 {
 		var kv []byte
 		for k, v := range attrs {
 			kv = append(appendLenenc(kv, uint64(len(k))), k...)
@@ -226,9 +228,9 @@ func readPacket(t *testing.T, r io.Reader) (byte, []byte) {
 // reads its answer, signs in to the server asking for the client's capabilities, and welcomes the client.
 func TestMyServer(t *testing.T) {
 	srvTLS, _ := testPKI(t)
-	base := MyClientLongPassword | MyClientProtocol41 | MyClientSecureConnection | MyClientTransactions | MyClientPluginAuth |
-		MyClientMultiResults | MyClientMultiStatements | MyClientDeprecateEOF | MyClientQueryAttributes | MyClientLocalFiles |
-		MyClientPSMultiResults | MyClientSessionTrack
+	base := mysqlwire.ClientLongPassword | mysqlwire.ClientProtocol41 | mysqlwire.ClientSecureConnection | mysqlwire.ClientTransactions | mysqlwire.ClientPluginAuth |
+		mysqlwire.ClientMultiResults | mysqlwire.ClientMultiStatements | mysqlwire.ClientDeprecateEOF | mysqlwire.ClientQueryAttributes | mysqlwire.ClientLocalFiles |
+		mysqlwire.ClientPSMultiResults | mysqlwire.ClientSessionTrack
 	auth := bytes.Repeat([]byte{7}, 32)
 	attrs := map[string]string{"_client_name": "libmysql", "program_name": "mysql"}
 	for _, tc := range []struct {
@@ -239,20 +241,20 @@ func TestMyServer(t *testing.T) {
 		want     MyHello
 		error    bool
 	}{
-		{name: "with a database, attributes", resp: myHandshake(base|MyClientConnectWithDB|MyClientConnectAttrs|MyClientCompress, "alice", auth, "shop",
-			myCachingSHA2, attrs), database: "shop", want: MyHello{User: "alice", Database: "shop", Caps: base | MyClientConnectWithDB | MyClientConnectAttrs | MyClientCompress}},
-		{name: "without a database", resp: myHandshake(base, "bob", auth[:20], "", myNativePassword, nil),
+		{name: "with a database, attributes", resp: myHandshake(base|mysqlwire.ClientConnectWithDB|mysqlwire.ClientConnectAttrs|mysqlwire.ClientCompress, "alice", auth, "shop",
+			mysqlwire.CachingSHA2, attrs), database: "shop", want: MyHello{User: "alice", Database: "shop", Caps: base | mysqlwire.ClientConnectWithDB | mysqlwire.ClientConnectAttrs | mysqlwire.ClientCompress}},
+		{name: "without a database", resp: myHandshake(base, "bob", auth[:20], "", mysqlwire.NativePassword, nil),
 			want: MyHello{User: "bob", Caps: base}},
-		{name: "lenenc authentication data, over TLS", resp: myHandshake(base|MyClientPluginAuthLenenc|MyClientConnectWithDB, "carol", auth, "", myNativePassword, nil),
-			tls: true, database: "shop", want: MyHello{User: "carol", Caps: base | MyClientPluginAuthLenenc | MyClientConnectWithDB}},
-		{name: "an SSL request", resp: myHandshake(base|MyClientSSL, "", nil, "", "", nil)[:32], error: true},
-		{name: "protocol 4.0", resp: myHandshake(MyClientLongPassword, "dave", nil, "", "", nil), error: true},
+		{name: "lenenc authentication data, over TLS", resp: myHandshake(base|mysqlwire.ClientPluginAuthLenenc|mysqlwire.ClientConnectWithDB, "carol", auth, "", mysqlwire.NativePassword, nil),
+			tls: true, database: "shop", want: MyHello{User: "carol", Caps: base | mysqlwire.ClientPluginAuthLenenc | mysqlwire.ClientConnectWithDB}},
+		{name: "an SSL request", resp: myHandshake(base|mysqlwire.ClientSSL, "", nil, "", "", nil)[:32], error: true},
+		{name: "protocol 4.0", resp: myHandshake(mysqlwire.ClientLongPassword, "dave", nil, "", "", nil), error: true},
 		{name: "a short answer", resp: []byte{0, 2, 0, 0}, error: true},
 		{name: "no user's end", resp: append(myHandshake(base, "", nil, "", "", nil)[:32], "eve"...), error: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			logins := make(chan myLogin, 1)
-			f := &myFake{plugin: myCachingSHA2, password: testPassword, status: 0x0002 | mySessionStateChanged, logins: logins}
+			f := &myFake{plugin: mysqlwire.CachingSHA2, password: testPassword, status: 0x0002 | mySessionStateChanged, logins: logins}
 			if tc.tls {
 				f.tls = srvTLS
 			}
@@ -282,12 +284,12 @@ func TestMyServer(t *testing.T) {
 			if err != nil || seq != 0 {
 				t.Fatalf("the greeting: %d %v", seq, err)
 			}
-			if g.version != "8.0.36" || g.caps != myFakeCaps&^MyClientCompress || g.connID != 7 || g.charset != 0xff || g.status != 2 ||
-				g.plugin != myNativePassword || len(g.nonce) != 20 || bytes.Equal(g.nonce, []byte("abcdefghij0123456789")) || bytes.IndexByte(g.nonce, 0) >= 0 {
-				t.Errorf("the greeting: %+v (caps %#x)", g, g.caps)
+			if g.Version != "8.0.36" || g.Caps != myFakeCaps&^mysqlwire.ClientCompress || g.ConnID != 7 || g.Charset != 0xff || g.Status != 2 ||
+				g.Plugin != mysqlwire.NativePassword || len(g.Nonce) != 20 || bytes.Equal(g.Nonce, []byte("abcdefghij0123456789")) || bytes.IndexByte(g.Nonce, 0) >= 0 {
+				t.Errorf("the greeting: %+v (caps %#x)", g, g.Caps)
 			}
 			next := byte(1)
-			if _, err := client.Write(myPackets(&next, tc.resp)); err != nil {
+			if _, err := client.Write(mysqlwire.Packets(&next, tc.resp)); err != nil {
 				t.Fatal(err)
 			}
 			got := <-done
@@ -309,12 +311,12 @@ func TestMyServer(t *testing.T) {
 			}
 			defer func() { _ = c.Close() }()
 			login := <-logins
-			want := got.h.Caps&^(MyClientCompress|MyClientConnectAttrs|MyClientConnectWithDB) | MyClientPluginAuth
+			want := got.h.Caps&^(mysqlwire.ClientCompress|mysqlwire.ClientConnectAttrs|mysqlwire.ClientConnectWithDB) | mysqlwire.ClientPluginAuth
 			if tc.database != "" {
-				want |= MyClientConnectWithDB
+				want |= mysqlwire.ClientConnectWithDB
 			}
 			if tc.tls {
-				want |= MyClientSSL
+				want |= mysqlwire.ClientSSL
 			}
 			if login.caps != want || c.Caps() != want || login.charset != 0x21 || login.maxPacket != 16<<20 || login.user != "app" ||
 				login.database != tc.database || login.overTLS != tc.tls {

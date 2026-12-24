@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/mysqlwire"
 	"github.com/openlinkos/beacon/internal/scram/scramtest"
 )
 
@@ -330,7 +331,7 @@ type myBackend struct {
 }
 
 // write writes payload as one packet, or several from 16 MiB - 1 bytes on.
-func (b *myBackend) write(payload []byte) { _, _ = b.conn.Write(myPackets(&b.seq, payload)) }
+func (b *myBackend) write(payload []byte) { _, _ = b.conn.Write(mysqlwire.Packets(&b.seq, payload)) }
 
 // read reads a packet, joined from its parts; nil when the connection ends.
 func (b *myBackend) read() []byte {
@@ -347,7 +348,7 @@ func (b *myBackend) read() []byte {
 		}
 		b.seq = h[3] + 1
 		out = append(out, part...)
-		if n < myMaxPayload {
+		if n < mysqlwire.MaxPayload {
 			if out == nil {
 				out = []byte{}
 			}
@@ -413,10 +414,10 @@ type myLogin struct {
 }
 
 // The capabilities the fake MySQL server offers.
-const myFakeCaps = MyClientLongPassword | MyClientFoundRows | MyClientConnectWithDB | MyClientCompress | MyClientLocalFiles |
-	MyClientProtocol41 | MyClientTransactions | MyClientSecureConnection | MyClientMultiStatements | MyClientMultiResults |
-	MyClientPSMultiResults | MyClientPluginAuth | MyClientConnectAttrs | MyClientPluginAuthLenenc | MyClientSessionTrack |
-	MyClientDeprecateEOF | MyClientQueryAttributes
+const myFakeCaps = mysqlwire.ClientLongPassword | mysqlwire.ClientFoundRows | mysqlwire.ClientConnectWithDB | mysqlwire.ClientCompress | mysqlwire.ClientLocalFiles |
+	mysqlwire.ClientProtocol41 | mysqlwire.ClientTransactions | mysqlwire.ClientSecureConnection | mysqlwire.ClientMultiStatements | mysqlwire.ClientMultiResults |
+	mysqlwire.ClientPSMultiResults | mysqlwire.ClientPluginAuth | mysqlwire.ClientConnectAttrs | mysqlwire.ClientPluginAuthLenenc | mysqlwire.ClientSessionTrack |
+	mysqlwire.ClientDeprecateEOF | mysqlwire.ClientQueryAttributes
 
 // myFake is a MySQL server that signs a user in and answers each COM_QUERY with answer.
 type myFake struct {
@@ -440,7 +441,7 @@ func (f *myFake) serve(c net.Conn) {
 	nonce := []byte("abcdefghij0123456789")
 	caps := myFakeCaps
 	if f.tls != nil {
-		caps |= MyClientSSL
+		caps |= mysqlwire.ClientSSL
 	}
 	g := append([]byte{10}, "8.0.36\x00"...)
 	g = append(g, 7, 0, 0, 0)
@@ -470,11 +471,11 @@ func (f *myFake) serve(c net.Conn) {
 	login.user = string(user)
 	scramble := rest[1 : 1+int(rest[0])]
 	rest = rest[1+int(rest[0]):]
-	if login.caps&MyClientConnectWithDB != 0 {
+	if login.caps&mysqlwire.ClientConnectWithDB != 0 {
 		db, after, _ := cutNUL(rest)
 		login.database, rest = string(db), after
 	}
-	if login.caps&MyClientPluginAuth != 0 {
+	if login.caps&mysqlwire.ClientPluginAuth != 0 {
 		plugin, _, _ := cutNUL(rest)
 		login.plugin = string(plugin)
 	}
@@ -489,7 +490,7 @@ func (f *myFake) serve(c net.Conn) {
 	}
 	good := false
 	switch plugin {
-	case myNativePassword:
+	case mysqlwire.NativePassword:
 		s1 := sha1.Sum([]byte(f.password))
 		stored := sha1.Sum(s1[:])
 		x := sha1.Sum(append(append([]byte{}, nonce...), stored[:]...))
@@ -499,9 +500,9 @@ func (f *myFake) serve(c net.Conn) {
 			}
 			good = sha1.Sum(x[:]) == stored
 		}
-	case myClearPassword:
+	case mysqlwire.ClearPassword:
 		good = string(scramble) == f.password+"\x00"
-	case myCachingSHA2:
+	case mysqlwire.CachingSHA2:
 		if f.fullAuth {
 			b.write([]byte{1, 4})
 			answer := b.read()
