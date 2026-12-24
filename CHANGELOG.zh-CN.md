@@ -2,6 +2,10 @@
 
 ## 未发布 {#unreleased}
 
+## 0.3.0
+
+### rc.67 (2026-12-24)
+
 #### 新增
 
 - `beacon audit verify` 也检查登录日志。
@@ -24,8 +28,6 @@
 - 控制台有些页面在 rc.65 及更早的版本里换过地址，例如 `/workspace/silences` 和 `/workspace/settings/ssh`。旧地址不再跳转，收藏过的请从菜单打开页面后重新收藏。
 - rc.13 之前分享的告警和会话链接不再有效，仍需要的请重新分享。
 - 如果 vmalert 使用了 Beacon 自带的规则文件，请删除 `rules/` 里的 `probes.yml` 和 `expiry.yml`，再重启 vmalert。`ProbeLocationDown` 和 `ResourceExpiring` 由 Beacon 自己触发。
-
-## 0.3.0
 
 ### rc.66 (2026-12-23)
 
