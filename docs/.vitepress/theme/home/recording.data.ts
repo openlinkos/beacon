@@ -49,8 +49,10 @@ export type Recording = {
    * there to the last thing the agent changed, from that to the probes' agreement that the service is up, and from the
    * verdict to that agreement. */
   loop: { judged: number; called: number; worked: number; confirmed: number; whole: number };
-  /** Where the film is, in its own seconds, when the agent makes its last change and when the probes agree. */
-  marks: { mended: number; confirmed: number };
+  /** Where the film is, in its own seconds, when the agent makes its last change and when the probes agree; how many
+   * seconds after its start the agent had its session, where the film begins; and after which second of the film how
+   * many seconds of the session have been left out of it in all. */
+  marks: { mended: number; confirmed: number; opened: number; cuts: { at: number; lost: number }[] };
   /** The event, with the machine's own times of day (HH:MM:SS) and its date. */
   day: string;
   facts: Facts;
@@ -102,7 +104,12 @@ export default defineLoader({
       confirmed: Math.round(at(up) - at(mended)),
       whole: Math.round(at(up) - at(down)),
     };
-    const marks = { mended: Number(toFilm(at(mended) - start).toFixed(3)), confirmed: Number(toFilm(at(up) - start).toFixed(3)) };
+    const marks = {
+      mended: Number(toFilm(at(mended) - start).toFixed(3)),
+      confirmed: Number(toFilm(at(up) - start).toFixed(3)),
+      opened: Number((start - at(facts.called)).toFixed(3)),
+      cuts: cut.filter((e) => e.session - e.film > 0.001 && e.gap === idle).map((e) => ({ at: Number(e.film.toFixed(3)), lost: Number((e.session - e.film).toFixed(3)) })),
+    };
 
     const day = new Intl.DateTimeFormat('sv-SE', { timeZone: facts.zone, dateStyle: 'short' }).format(new Date(facts.session.at));
     const time = new Intl.DateTimeFormat('en-GB', { timeZone: facts.zone, timeStyle: 'medium' });

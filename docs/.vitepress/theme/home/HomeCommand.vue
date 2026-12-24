@@ -38,9 +38,12 @@ const copy = async (): Promise<void> => {
   display: inline-flex;
   max-width: 100%;
   align-items: stretch;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--sheet);
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background:
+    linear-gradient(var(--sheet), var(--sheet)) padding-box,
+    var(--edge) border-box;
+  box-shadow: 0 12px 28px -18px rgb(0 0 0 / 0.35);
   font-size: 14px;
 }
 

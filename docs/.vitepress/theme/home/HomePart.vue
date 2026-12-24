@@ -29,10 +29,35 @@ useEntrance(() => part.value?.querySelectorAll(':scope > .in > .words, :scope > 
   z-index: 2;
   padding: clamp(88px, 12vw, 168px) 0;
   background: var(--ground);
+  overflow-x: clip; /* the light a thing stands in ends at the page's edge */
 }
 
 .part.join {
   padding-top: 0;
+}
+
+/* Where the night ends: the fire's light lies along the edge of the morning, and a little of it reaches back */
+.part.on-night + .part:not(.on-night)::before,
+.part.on-night + .part:not(.on-night)::after {
+  position: absolute;
+  right: 0;
+  left: 0;
+  margin: 0 auto;
+  content: '';
+  pointer-events: none;
+}
+
+.part.on-night + .part:not(.on-night)::before {
+  top: -1px;
+  width: var(--page);
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--fire) 80%, transparent) 30%, var(--fire) 50%, color-mix(in oklab, var(--fire) 80%, transparent) 70%, transparent);
+}
+
+.part.on-night + .part:not(.on-night)::after {
+  top: -120px;
+  height: 120px;
+  background: radial-gradient(ellipse 40% 100% at 50% 100%, color-mix(in oklab, var(--fire) 17%, transparent), transparent 72%);
 }
 
 .part.last {
@@ -67,6 +92,26 @@ useEntrance(() => part.value?.querySelectorAll(':scope > .in > .words, :scope > 
 .words :deep(p + .start),
 .words :deep(h2 + .start) {
   margin-top: 28px;
+}
+
+/* The page ends where it began: the command is a terminal of the night, standing in the morning */
+.part.last .words :deep(.command) {
+  --sheet: var(--night-sheet);
+  --ink: var(--night-ink);
+  --ink-2: var(--night-ink-2);
+  --edge: linear-gradient(180deg, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0.06) 40%);
+
+  display: flex;
+  justify-content: space-between;
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, #1a1c20, var(--night) 70%) padding-box,
+    var(--edge) border-box;
+  box-shadow: var(--shade);
+}
+
+.part.last .words :deep(.command code) {
+  padding: 16px 0 16px 20px;
 }
 
 /* the way to the documentation: the last thing a section says, on a line of its own */
@@ -118,7 +163,7 @@ useEntrance(() => part.value?.querySelectorAll(':scope > .in > .words, :scope > 
   }
 
   .last .beside {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 6fr) minmax(0, 5fr);
   }
 }
 </style>
