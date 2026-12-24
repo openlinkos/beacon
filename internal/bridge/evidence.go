@@ -115,7 +115,7 @@ type AlertLinks struct {
 }
 
 // Evidence is what an agent needs to judge an alert group. Heartbeats are there when its labels name a
-// heartbeat (HeartbeatStale, HeartbeatMissing).
+// heartbeat, as those of a rule of one's own may.
 type Evidence struct {
 	Alert      AlertBrief      `json:"alert"`
 	Window     Window          `json:"window"`

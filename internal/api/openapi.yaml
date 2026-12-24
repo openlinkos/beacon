@@ -898,7 +898,7 @@ components:
             error: {type: string}
         heartbeats:
           type: array
-          description: "The heartbeats the alert's labels name (heartbeat), as HeartbeatStale and HeartbeatMissing carry it; absent otherwise"
+          description: "The heartbeats the alert's labels name (heartbeat), as an alert rule of your own over beacon_heartbeat_last_success_timestamp_seconds carries it; absent otherwise"
           items: {$ref: "#/components/schemas/HeartbeatState"}
         screenshots:
           type: array
