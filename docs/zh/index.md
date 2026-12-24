@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a87a1506
+sourceHash: sha256-a6f46f39
 layout: home
 title: 烽火 Beacon：Agent 原生运维基础设施
 titleTemplate: false
