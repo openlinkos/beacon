@@ -198,7 +198,7 @@ const site: Omit<OpenLinkOSConfig, 'brand'> = {
       themeConfig: { nav: nav(false), sidebar: sidebar(false) },
     },
     zh: {
-      description: 'Agent 原生的开源运维基础设施：为团队的每个成员、每个 Agent 单独授权可访问的机器和凭据，每一次操作都可以回放。',
+      description: '开源 Agent 原生运维基础设施：为团队的每个成员、每个 Agent 单独授权可访问的机器和凭据，每一次操作都可以回放。',
       themeConfig: { nav: nav(true), sidebar: sidebar(true) },
     },
   },
