@@ -33,7 +33,7 @@ description: 团队成员和 Agent 共同维护同一套线上环境。Beacon �
 <template #wide>
 
 <HomeReplay />
-<HomeShot name="diff" night alt="Agent 在 web-1 上改的 nginx 配置：两行，证书从 shop-2026 换成 shop-2027" />
+<HomeShot name="diff" night alt="Agent 在 web-1 上修改的 nginx 配置，证书从 shop-2026 换成 shop-2027" />
 
 </template>
 
@@ -58,7 +58,7 @@ description: 团队成员和 Agent 共同维护同一套线上环境。Beacon �
 
 ## 服务器访问<br>统一授权 {#bastion}
 
-成员和 Agent 都通过 Beacon 登录，可以用浏览器，也可以继续用自己的 ssh、kubectl 和 psql。服务器上无需保存任何人的密钥，每个成员、每个 Agent 能登录哪台机器、使用哪个账号、到哪天为止，都由授权规则决定。[堡垒机文档](/zh/guide/machines)
+成员和 Agent 都通过 Beacon 登录，可以用浏览器，也可以继续用自己的 ssh、kubectl 和 psql。服务器上无需保存任何人的密钥，谁能登录哪台机器、使用哪个账号、到哪天为止，由授权规则决定。[堡垒机文档](/zh/guide/machines)
 
 <template #side>
 
@@ -73,7 +73,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 <template #wide>
 
-<HomeShot name="rules" alt="授权规则：成员、用户组和 Agent 各能用哪些机器、用哪个账号、到哪天" />
+<HomeShot name="rules" alt="授权规则列表，每条规则有授权对象、机器、账号和有效期" />
 
 </template>
 
@@ -83,11 +83,11 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 ## Agent 使用凭据<br>看不到密钥 {#vault}
 
-团队的密码、验证码、SSH 密钥和 API 凭据集中保存在密码库里，按需要共享给成员，登录网站时由浏览器扩展填写。Agent 需要调用接口时，可以授权它使用其中一条 API 凭据，并设定有效期。[密码库文档](/zh/guide/vault)
+团队的密码、验证码、SSH 密钥和 API 凭据保存在密码库里，按需要共享给成员，登录网站时由浏览器扩展填写。Agent 需要调用接口时，可以授权它使用其中一条 API 凭据，并设定有效期。[密码库文档](/zh/guide/vault)
 
 <template #side>
 
-<HomeShot name="grant" alt="密码库里的一条 API 凭据，正在授权给 claude-code：使用但看不到，30 天" />
+<HomeShot name="grant" alt="密码库里的一条 API 凭据，正在授权 claude-code 使用 30 天" />
 
 </template>
 
@@ -97,7 +97,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 ## 每个 Agent<br>都有自己的身份和权限 {#agents}
 
-Claude Code、Codex、Cursor 等支持 MCP 的 Agent 用一条命令接入，授权范围和有效期在接入时选定，随时可以收回。配置故障自愈后，告警触发时会启动 Agent 处理。Agent 执行命令无需等待审批，它和成员的操作记录在同一条时间线上。[授权 Agent](/zh/guide/agents)
+Claude Code、Codex、Cursor 等支持 MCP 的 Agent 用一条命令接入，授权范围和有效期在接入时选定，随时可以收回。Agent 和成员的操作记录在同一条时间线上。[授权 Agent](/zh/guide/agents)
 
 <template #side>
 
@@ -107,7 +107,7 @@ Claude Code、Codex、Cursor 等支持 MCP 的 Agent 用一条命令接入，授
 
 <template #wide>
 
-<HomeShot name="timeline" inset alt="web-1 上的命令记录：同事的和 Agent 的排在一起，Agent 的写着原因" />
+<HomeShot name="timeline" inset alt="web-1 的命令记录，成员和 Agent 的操作按时间排列" />
 
 </template>
 

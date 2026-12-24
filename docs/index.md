@@ -57,7 +57,7 @@ Monitor websites, databases, certificates and scheduled jobs. Several probe loca
 
 ## One place to authorise server access {#bastion}
 
-People and agents all log in through Beacon, in the browser or with their own ssh, kubectl and psql. Nobody's key has to be kept on a server. Access rules decide, for each person and each agent, which machines they can log in to, as which account, and until when. [Bastion docs](/guide/machines)
+People and agents all log in through Beacon, in the browser or with their own ssh, kubectl and psql. Nobody's key has to be kept on a server. Access rules decide who can log in to which machines, as which account, and until when. [Bastion docs](/guide/machines)
 
 <template #side>
 
@@ -72,7 +72,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 <template #wide>
 
-<HomeShot name="rules" alt="Access rules: for each person, group or agent, which machines, as which account, until when" />
+<HomeShot name="rules" alt="The list of access rules, each with who it is for, the machines, the accounts and its end" />
 
 </template>
 
@@ -86,7 +86,7 @@ Your team's passwords, one-time codes, SSH keys and API credentials live in the 
 
 <template #side>
 
-<HomeShot name="grant" alt="An API credential in the vault, being granted to claude-code: use without seeing, for 30 days" />
+<HomeShot name="grant" alt="An API credential in the vault, being granted to claude-code for 30 days" />
 
 </template>
 
@@ -96,7 +96,7 @@ Your team's passwords, one-time codes, SSH keys and API credentials live in the 
 
 ## Every agent has its own identity and access {#agents}
 
-Claude Code, Codex, Cursor and any other MCP client connect with one command. You choose what each can reach and for how long as it connects, and can withdraw that at any time. With self-healing set up, an alert that fires starts an agent to handle it. Agents run commands without waiting for approval, and what they and your colleagues do is recorded on one timeline. [Authorise an agent](/guide/agents)
+Claude Code, Codex, Cursor and any other MCP client connect with one command. You choose what each can reach and for how long as it connects, and can withdraw that at any time. What agents and people do is recorded on one timeline. [Authorise an agent](/guide/agents)
 
 <template #side>
 
@@ -106,7 +106,7 @@ Claude Code, Codex, Cursor and any other MCP client connect with one command. Yo
 
 <template #wide>
 
-<HomeShot name="timeline" inset alt="The commands run on web-1: a colleague's and an agent's in one list, the agent's with its reason" />
+<HomeShot name="timeline" inset alt="The commands run on web-1, a person's and an agent's in order of time" />
 
 </template>
 
