@@ -94,16 +94,37 @@ func auditCmd(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer func() { _ = st.Close() }()
+	audit, signIns := verifyAuditChain(st, *from, stdout), verifySignInChain(st, stdout)
+	if !audit || !signIns {
+		return 1
+	}
+	return 0
+}
+
+// verifySignInChain says on stdout whether the sign-in log's chain is whole, and reports it.
+func verifySignInChain(st *store.Store, stdout io.Writer) bool {
+	res, err := st.VerifySignIns()
+	if err != nil {
+		fmt.Fprintf(stdout, "sign-in chain broken at %d: %v\n", res.BrokenAt, err)
+		return false
+	}
+	fmt.Fprintf(stdout, "sign-in chain OK: %d records\n", res.Events)
+	return true
+}
+
+// verifyAuditChain says on stdout whether the audit log's chain is whole, from the checkpoint at from on
+// when it is above 0, and reports it.
+func verifyAuditChain(st *store.Store, from uint64, stdout io.Writer) bool {
 	var res store.Result
 	var err error
-	if *from > 0 {
-		res, err = st.VerifyAuditSince(*from)
+	if from > 0 {
+		res, err = st.VerifyAuditSince(from)
 	} else {
 		res, err = st.VerifyAudit()
 	}
 	if err != nil {
 		fmt.Fprintf(stdout, "audit chain broken at %d: %v\n", res.BrokenAt, err)
-		return 1
+		return false
 	}
 	cps, cpErr := st.AuditCheckpoints()
 	last := "none yet"
@@ -115,7 +136,7 @@ func auditCmd(args []string, stdout, stderr io.Writer) int {
 	if res.Events == 0 && res.Head == "" {
 		fmt.Fprintln(stdout, "the audit log is empty")
 	}
-	return 0
+	return true
 }
 
 const storageUsage = "storage check [-data-dir DIR]\n       beacon storage migrate -to postgres [-data-dir DIR] -postgres-dsn-file FILE"

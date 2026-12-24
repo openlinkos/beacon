@@ -37,24 +37,43 @@ func TestAuditVerifyCLI(t *testing.T) {
 	if _, err := st.CheckpointAudit(); err != nil {
 		t.Fatal(err)
 	}
+	for _, name := range []string{"alice", "bob", "carol"} {
+		if err := st.RecordSignIn(store.SignIn{Username: name, Kind: "console", Method: "password", Result: store.SignInSuccess}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	_ = st.Close()
 
-	var out, errb bytes.Buffer
-	if code := run([]string{"audit", "verify", "-data-dir", dataDir}, &out, &errb); code != 0 || !strings.Contains(out.String(), "audit chain OK: 5 records") {
-		t.Fatalf("verify: %d %s %s", code, out.String(), errb.String())
+	verify := func(wantCode int, want ...string) {
+		t.Helper()
+		var out, errb bytes.Buffer
+		code := run([]string{"audit", "verify", "-data-dir", dataDir}, &out, &errb)
+		if code != wantCode {
+			t.Errorf("exit %d: %s %s", code, out.String(), errb.String())
+		}
+		for _, w := range want {
+			if !strings.Contains(out.String(), w) {
+				t.Errorf("no %q in:\n%s%s", w, out.String(), errb.String())
+			}
+		}
 	}
-	db, err := kv.OpenSQLite(kv.SQLiteOptions{Path: dbPath})
-	if err != nil {
-		t.Fatal(err)
+	change := func(query string) {
+		t.Helper()
+		db, err := kv.OpenSQLite(kv.SQLiteOptions{Path: dbPath})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = db.Close() }()
+		if _, err := db.WriteHandle().Exec(query); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if _, err := db.WriteHandle().Exec(`UPDATE audit_events SET detail = 'not what happened' WHERE seq = 2`); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.Close()
-	out.Reset()
-	if code := run([]string{"audit", "verify", "-data-dir", dataDir}, &out, &errb); code != 1 || !strings.Contains(out.String(), "broken") {
-		t.Fatalf("a tampered chain: %d %s %s", code, out.String(), errb.String())
-	}
+	verify(0, "audit chain OK: 5 records", "sign-in chain OK: 3 records")
+	change(`UPDATE sign_ins SET actor = 'mallory' WHERE seq = 2`)
+	verify(1, "audit chain OK: 5 records", "sign-in chain broken at 2")
+	change(`UPDATE sign_ins SET actor = 'bob' WHERE seq = 2`)
+	change(`UPDATE audit_events SET detail = 'not what happened' WHERE seq = 2`)
+	verify(1, "audit chain broken at 2", "sign-in chain OK: 3 records")
 }
 
 func TestStorageCheckCLI(t *testing.T) {
