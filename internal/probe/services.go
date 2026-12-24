@@ -178,7 +178,9 @@ func (p *Prober) connect(ctx context.Context, ip IPConfig, addr string, t Servic
 func (p *Prober) startTLS(ctx context.Context, conn net.Conn, addr string, cfg *TLSConfig, r *Result) (*tls.Conn, error) {
 	host, _, _ := net.SplitHostPort(addr)
 	insecure := cfg != nil && cfg.InsecureSkipVerify
-	tc := tls.Client(conn, &tls.Config{ServerName: host, RootCAs: p.RootCAs, MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure}) //nolint:gosec // G402: only when the module asks for it
+	cc := &certConn{Conn: conn}
+	tc := tls.Client(cc, &tls.Config{ServerName: host, RootCAs: p.RootCAs, MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure, //nolint:gosec // G402: only when the module asks for it
+		GetClientCertificate: func(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) { return cc.answer(cri, nil) }})
 	if err := tc.HandshakeContext(ctx); err != nil {
 		if reason := classify(ctx, err); reason == ReasonTimeout {
 			return nil, err

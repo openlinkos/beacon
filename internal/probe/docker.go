@@ -143,7 +143,7 @@ func (p *Prober) dockerEngine(m DockerModule) (*http.Transport, string, error) {
 			return nil, "", err
 		}
 		tr.TLSClientConfig = p.targetTLS(m.TLSConfig, files)
-		return tr, "https://" + addr, nil
+		return newCertTransport(tr).Transport, "https://" + addr, nil // over HTTP/1.1, whose errors are the connection's own
 	}
 	host := p.DockerHost
 	if host == "" {

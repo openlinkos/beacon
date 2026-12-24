@@ -57,7 +57,7 @@ func (p *Prober) http(ctx context.Context, m HTTPModule, target, challenge strin
 	var rt http.RoundTripper = tr
 	var nt *ntlmTransport
 	if m.NTLM != nil {
-		if nt, err = p.ntlm(tr, req.URL.Host, m.NTLM); err != nil {
+		if nt, err = p.ntlm(tr.Transport, req.URL.Host, m.NTLM); err != nil {
 			return fail(ReasonConfig, err)
 		}
 		defer tr.CloseIdleConnections() // the connection NTLM signed in is kept for this check alone
