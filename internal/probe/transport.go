@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 )
 
 // The http prober's transport, of the fifth protocol: a proxy between the probe and the target, and the
@@ -154,6 +155,92 @@ func (p *Prober) targetTLS(c *TLSConfig, f tlsFiles) *tls.Config {
 	return conf
 }
 
+// certConn is a connection to a server that may ask for a client certificate. A server that does not get a good
+// one says so in an alert, and from TLS 1.3 on only after the client has finished the handshake and sent its
+// request. The alert may be lost then: the server closes with that request unread, its system resets the
+// connection, and a write fails, or on Windows a read too, with the alert waiting to be read. What is left
+// says as much: the server asked for a certificate, and hung up without another word. That is the reason tls.
+type certConn struct {
+	net.Conn
+	asked atomic.Pointer[string] // what the server was answered; nil while it has not asked
+	since atomic.Int64           // the bytes it has sent after that
+}
+
+// alertSize is how long an alert is at most when it answers a certificate. What a server sends that goes on is
+// longer: a session ticket, the end of a handshake.
+const alertSize = 5 + 2 + 1 + 16
+
+// answer is GetClientCertificate: it chooses among certs as the standard library does without it, and an empty
+// certificate says that there is none.
+func (c *certConn) answer(cri *tls.CertificateRequestInfo, certs []tls.Certificate) (*tls.Certificate, error) {
+	cert, what := new(tls.Certificate), "got none"
+	for i := range certs {
+		if cri.SupportsCertificate(&certs[i]) == nil {
+			cert, what = &certs[i], "got the probe's"
+			break
+		}
+	}
+	c.since.Store(0)
+	c.asked.Store(&what)
+	return cert, nil
+}
+
+func (c *certConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.since.Add(int64(n))
+	return n, c.refused(err)
+}
+
+func (c *certConn) Write(p []byte) (int, error) {
+	n, err := c.Conn.Write(p)
+	return n, c.refused(err)
+}
+
+// refused is err as the server's refusal of the client certificate, when it is that.
+func (c *certConn) refused(err error) error {
+	what := c.asked.Load()
+	var ne net.Error
+	if err == nil || what == nil || c.since.Load() > alertSize || errors.Is(err, net.ErrClosed) || errors.As(err, &ne) && ne.Timeout() {
+		return err
+	}
+	return &stepError{ReasonTLS, fmt.Errorf("the server asked for a client certificate, %s and closed the connection: %w", *what, err)}
+}
+
+// certTransport is a transport whose connections are certConns. It is one check's, which makes its requests one
+// after another: the last connection is the one that a request failed on.
+type certTransport struct {
+	*http.Transport
+	last atomic.Pointer[certConn]
+}
+
+func newCertTransport(tr *http.Transport) *certTransport {
+	t := &certTransport{Transport: tr}
+	dial, certs := tr.DialContext, tr.TLSClientConfig.Certificates
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+		c := &certConn{Conn: conn}
+		t.last.Store(c)
+		return c, nil
+	}
+	tr.TLSClientConfig.GetClientCertificate = func(cri *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		return t.last.Load().answer(cri, certs)
+	}
+	return t
+}
+
+// RoundTrip is the transport's. Over HTTP/2, a server that hangs up before the request is sent shows as a
+// connection that could not be established, the alert that it sent unsaid.
+func (t *certTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.Transport.RoundTrip(req)
+	if c := t.last.Load(); err != nil && c != nil && classify(req.Context(), err) == ReasonConnect {
+		err = c.refused(err)
+	}
+	return resp, err
+}
+
 // proxy is the module's proxy with the user and password it signs in with, the password read from the
 // secrets directory; nil for none. The URL is never put in an error or a log.
 func (p *Prober) proxy(m HTTPModule) (*url.URL, error) {
@@ -178,8 +265,8 @@ func (p *Prober) proxy(m HTTPModule) (*url.URL, error) {
 // connection open between probes; with proxy, it goes through the proxy. What fails on the way to the
 // proxy, or the proxy refusing the probe, is the reason proxy; a proxy that cannot reach the target is
 // the target's failure (connect), as a direct connection's would be.
-func (p *Prober) transport(ip IPConfig, conf *tls.Config, proxy *url.URL) *http.Transport {
-	tr := &http.Transport{DialContext: p.dial(ip), TLSClientConfig: conf, DisableKeepAlives: true, ForceAttemptHTTP2: true}
+func (p *Prober) transport(ip IPConfig, conf *tls.Config, proxy *url.URL) *certTransport {
+	tr := newCertTransport(&http.Transport{DialContext: p.dial(ip), TLSClientConfig: conf, DisableKeepAlives: true, ForceAttemptHTTP2: true})
 	if proxy == nil {
 		return tr
 	}

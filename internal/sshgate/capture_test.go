@@ -345,7 +345,7 @@ func TestCaptureTypedAhead(t *testing.T) {
 	const me, box, taken = "me@web-01:~$ ", "root@box:# ", "\r\n\x1b[?2004l\r"
 	const mark = "\x1b[1m\x1b[7m%\x1b[27m\x1b[1m\x1b[0m                                                                               \r \r" // zsh's, before its prompt
 	const zsh = "\r\x1b[0m\x1b[27m\x1b[24m\x1b[J\x1b[32m\u279c\x1b[39m  work \x1b[K\x1b[62C\x1b[34m[9:37:04]\x1b[39m\x1b[71D\x1b[?2004h"
-	const over = "\x1b[?2004l\r\r\n"
+	const over, arrowUp = "\x1b[?2004l\r\r\n", "\x1b[A"
 	long := strings.Repeat("abcdefghi ", 14) + "end"
 	for _, c := range []struct {
 		name string
@@ -365,6 +365,31 @@ func TestCaptureTypedAhead(t *testing.T) {
 		{"kept/begun before the prompt and completed at it", played(0, "o"+mark, 1, "o"+zsh, 90, "itouch unique-name\r", 121, "ot\btouch unique-name"+over, 201, "ils uni", 201, "ols uni", 280, "o"+mark, 280, "o"+zsh+"l\bls uni",
 			370, "i\t", 388, "oque-name\x1b[1m \x1b[0m", 476, "i\r", 482, "o\b\x1b[0m \b", 482, "o"+over, 485, "ounique-name\r\n", 485, "o"+mark, 485, "o"+zsh),
 			[]string{"touch unique-name", "ls unique-name"}, map[string]string{"ls unique-name": "unique-name"}},
+		// bash 5 on a busy machine: the terminal shows the keys while the command before them runs, and bash shows them again behind its prompt
+		{"kept/shown before the prompt and completed at it", played(2, "o\x1b[?2004hme@box:$ ", 41, "itouch unique-name\r", 93, "otouch unique-name"+taken, 131, "ils uni", 182, "ols uni", 200, "o\x1b[?2004h", 200, "ome@box:$ ls uni", 240, "i\t", 290, "oque-name ", 326, "i\r",
+			380, "o"+taken, 387, "ounique-name\r\n", 388, "o\x1b[?2004hme@box:$ "), []string{"touch unique-name", "ls unique-name"}, map[string]string{"ls unique-name": "unique-name"}},
+		{"kept/shown before the prompt and completed at it, the prompt and the line at once", played(1, "o\x1b[?2004h", 1, "ome@box:$ ", 33, "itouch unique-name\r", 84, "otouch unique-name"+taken, 117, "ils uni", 167, "ols uni", 197, "o\x1b[?2004hme@box:$ ls uni", 233, "i\t", 283, "oque-name ",
+			318, "i\r", 371, "o"+taken, 375, "ounique-name\r\n", 376, "o\x1b[?2004h", 376, "ome@box:$ "), []string{"touch unique-name", "ls unique-name"}, map[string]string{"ls unique-name": "unique-name"}},
+		{"kept/completed before the prompt", played(2, "o\x1b[?2004hme@box:$ ", 41, "itouch unique-name\r", 93, "otouch unique-name"+taken, 181, "ils uni", 182, "ols uni", 183, "i\t", 184, "o\t", 200, "o\x1b[?2004hme@box:$ ", 200, "ols unique-name ", 326, "i\r",
+			380, "o"+taken, 387, "ounique-name\r\n", 388, "o\x1b[?2004hme@box:$ "), []string{"touch unique-name", "ls unique-name"}, map[string]string{"ls unique-name": "unique-name"}},
+		{"kept/completed and entered before the prompt", played(2, "o\x1b[?2004hme@box:$ ", 41, "itouch unique-name\r", 93, "otouch unique-name"+taken, 181, "ils uni", 182, "ols uni", 183, "i\t", 184, "o\t", 185, "i\r", 186, "o\r\n", 200, "o\x1b[?2004hme@box:$ ", 200, "ols unique-name ",
+			201, "o"+taken, 207, "ounique-name\r\n", 208, "o\x1b[?2004hme@box:$ "), []string{"touch unique-name", "ls unique-name"}, map[string]string{"ls unique-name": "unique-name"}},
+		{"kept/completed before the first prompt", played(2, "ils uni", 3, "ols uni", 60, "i\t", 61, "o\t", 200, "o\x1b[?2004hme@box:$ ", 200, "ols unique-name ", 340, "i\r", 380, "o"+taken, 387, "ounique-name\r\n", 388, "o\x1b[?2004hme@box:$ ",
+			500, "iid\r", 501, "oid"+taken+"uid=0\r\n\x1b[?2004hme@box:$ "), []string{"ls unique-name", "id"}, map[string]string{"ls unique-name": "unique-name", "id": "uid=0"}},
+		{"kept/taken from the history before the prompt", played(2, "o\x1b[?2004hme@box:$ ", 41, "iecho one\r", 93, "oecho one"+taken+"one\r\n", 181, "i"+arrowUp, 182, "o^[[A", 200, "o\x1b[?2004hme@box:$ ", 200, "oecho one", 326, "i\r", 380, "o"+taken, 387, "oone\r\n", 388, "o\x1b[?2004hme@box:$ "),
+			[]string{"echo one", "echo one"}, map[string]string{"echo one": "one"}},
+		{"kept/taken from the history before the prompt, and a line after it", played(0, "o\x1b[?2004hme@box:$ ", 2, "itouch f\r", 3, "otouch f"+taken, 5, "i"+arrowUp, 5, "o^[[A", 6, "i\r", 6, "o\r\n", 9, "iecho one\r", 10, "oecho one\r\n", 11, "o\x1b[?2004hme@box:$ touch f\x1b[K"+taken,
+			294, "o\x1b[?2004hme@box:$ ", 294, "oecho one"+taken, 295, "oone\r\n\x1b[?2004hme@box:$ "), []string{"touch f", "touch f", "echo one"}, map[string]string{"echo one": "one"}},
+		{"kept/typed in the first row under a line that was completed", played(0, "o\x1b[?2004hme@box:$ ", 176, "ils uni", 190, "ols uni", 217, "i\t", 231, "oque-name ", 410, "i\r", 424, "o"+taken, 559, "itouch f\r", 573, "otouch f", 577, "o\r\n", 724, "ounique-name\r\n", 735, "o\x1b[?2004hme@box:$ ",
+			735, "otouch f"+taken, 739, "o\x1b[?2004hme@box:$ "), []string{"ls unique-name", "touch f"}, nil},
+		{"kept/typed where the output came right behind it", played(0, "o\x1b[?2004hme@box:$ ", 90, "iecho one\r", 130, "oecho one"+taken, 424, "itouch f", 464, "otouch f", 551, "i\r", 697, "oone\r\n", 698, "o\r\n\x1b[?2004hme@box:$ ", 699, "otouch f"+taken, 720, "o\x1b[?2004hme@box:$ "),
+			[]string{"echo one", "touch f"}, nil},
+		{"kept/one command entered twice before it was shown", played(0, "o\x1b[?2004hme@box:$ ", 4, "itrue\r", 10, "iid\r", 12, "itrue\r", 20, "otrue"+taken, 33, "oid\r\n", 34, "otrue\r\n", 46, "o\x1b[?2004hme@box:$ id"+taken, 47, "ouid=0\r\n\x1b[?2004hme@box:$ ",
+			47, "otrue"+taken, 50, "o\x1b[?2004hme@box:$ "), []string{"true", "id", "true"}, map[string]string{"id": "uid=0"}},
+		{"kept/completed before the prompt of the marked shell", played(0, marked(0, me), 80, "isleep 1\r", 81, runs("sleep 1", "sleep 1"), 182, "ils uni", 183, "ols uni", 213, "i\t", 214, "o\t", 244, "i\r", 245, "o\r\n", 413, marked(0, me), 414, "ols unique-name ", 415, runs("", "ls unique-name "),
+			416, "ounique-name\r\n", 417, marked(0, me)), []string{"sleep 1", "ls unique-name"}, map[string]string{"ls unique-name": "unique-name"}},
+		{"kept/given to a program with a tab in it", played(0, "o\x1b[?2004hme@box:$ ", 90, "icat\r", 91, "ocat"+taken, 200, "ia $ a", 201, "oa $ a", 210, "i\t", 211, "o\t", 220, "ib\r", 221, "ob\r\n", 222, "oa $ a\tb\r\n", 400, "i\x04", 401, "o\x1b[?2004hme@box:$ "),
+			[]string{"cat", "cat > a $ a   b"}, map[string]string{"a $ a   b": "a $ a\tb"}},
 		{"kept/recalled before the prompt, and more typed", played(0, "o"+mark, 1, "o"+zsh, 90, "iecho one\r", 93, "oe\becho one"+over, 94, "oone\r\n"+mark, 180, "i\x1b[A", 200, "o"+zsh+"echo one", 290, "i more", 300, "o mor", 300, "oe",
 			390, "i\r", 391, "o\x1b[?2004l", 391, "o\r\r\n", 392, "oone more\r\n"+mark, 392, "o"+zsh), []string{"echo one", "echo one more"}, map[string]string{"echo one": "one", "echo one more": "one more"}},
 		{"kept/shown by the terminal, and again by the shell", played(0, "o"+me, 100, "asleep 0.4\r", 174, "osleep 0.4\r\n", 330, "aecho fir''st\r", 345, "oecho fir''st\r\n", 510, "aecho sec''ond\r", 510, "o"+me, 511, "oecho fir''st\r\nfirst\r\n"+me+"echo sec''ond\r\n",

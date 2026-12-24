@@ -14,6 +14,8 @@
 
 - A session that Beacon closes at its recording limit always ends with an error for the client. Now and then it ended with exit status 0.
 - On PostgreSQL, a statement that hangs is cancelled after 15 seconds and no longer holds up other changes. The setting `storage.audit.checkpoint_interval` takes effect again. Before, the operation log was signed every 24 hours whatever it said.
+- A command you begin to type before the prompt is back, then complete with Tab or take from the history, is on record as it ran. Before, it could be missing or have the wrong text.
+- A monitor whose server refuses the client certificate gives the reason `tls`. Now and then it said `connect`, mostly from probes on Windows and over HTTP/2.
 
 #### Before you upgrade
 

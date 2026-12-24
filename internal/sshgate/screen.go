@@ -96,6 +96,7 @@ type running struct {
 	open    bool     // it may go on in the next line: it does not run yet
 	early   bool     // it was entered before the machine answered Ctrl-C, whose prompt may still come
 	ahead   bool     // it was typed before the prompt it was read at, so that the terminal may show it twice
+	edited  bool     // it was read as the terminal showed the keys, one of which is no text (Tab, an arrow)
 	unseen  []string // its lines that were typed ahead, whose prompts come once the shell reads them
 	hid     int      // how many of the lines that it hides (hidesRe) it has had
 	behind  string   // entry's, and how much had been printed when it was read
@@ -179,6 +180,7 @@ type shellLog struct {
 	readAt   termscreen.Mark // where a line was read last
 	accepted bool            // it was at pasteOff: the new line that follows ends the same
 	below    bool            // the machine has gone to a new line since
+	readRow  termscreen.Mark // on the line that was read last as one of those entered: it is no other's
 	alt      bool            // the alternate screen is shown
 	arrows   bool            // a program reads keys (termscreen's Keys)
 	ends     bool            // a shell of the machine's own has marked the end of a command
@@ -362,7 +364,7 @@ func (l *shellLog) show(b []byte) {
 		l.feed(b[:i])
 		at := l.scr.Cursor()
 		again := false
-		if n == 1 && l.accepted { // it goes down from the line it took, whose end may be rows below
+		if n == 1 && l.accepted && !l.below { // it goes down from the line it took, whose end may be rows below
 			up, _, ok := l.scr.Find(l.readAt)
 			again = ok && up == 0
 		}
@@ -417,7 +419,7 @@ func (l *shellLog) accept() {
 	l.readAt = l.scr.Cursor()
 	l.newLine(true)
 	l.accepted = len(l.entered) < n || len(l.entered) == n && len(l.loose) < ahead // some shells go down first, and the line that stands here comes later
-	l.below = l.below || l.scr.Before() == ""
+	l.below = l.below && !l.accepted || l.scr.Before() == ""
 }
 
 // elsewhere reports, at little cost, that the line on the screen is not the one line that was typed ahead,
@@ -671,14 +673,21 @@ func (l *shellLog) place(e *entry) {
 	}
 }
 
-// edited is e on a line of the screen, when it was both typed and edited before the first prompt came: the
-// line has a shell's prompt, and then a text that begins with the word that was typed first.
+// edited is e on a line of the screen, when it was both typed and edited, and typed before the prompt came: the
+// line has what the terminal showed of the keys until then, if anything, a shell's prompt, and then a text. At a
+// prompt never seen before, that text begins with the word that was typed first.
 func (l *shellLog) edited(e *entry, line string) (text, prompt string) {
-	word, _, _ := strings.Cut(strings.TrimSpace(string(e.keys)), " ")
-	if e.plain || e.stop || e.keyed || len(word) < 2 || strings.TrimSpace(e.prompt) != "" || len(l.loose) > 0 || strings.HasPrefix(line, word) || l.levelAt(line) != nil {
+	keys := string(e.keys)
+	if e.plain || e.stop || e.keyed || !e.ahead && strings.TrimSpace(e.prompt) != "" || l.levelAt(line) != nil {
 		return "", ""
 	}
-	for i := 1; i < len(line); i++ {
+	for _, v := range slices.Backward(l.levels[l.floor():]) {
+		if before, text, ok := strings.Cut(line, v.prompt); ok && strings.TrimSpace(v.prompt) != "" && echoed(before, keys) == len(before) {
+			return strings.TrimSpace(text), v.prompt
+		}
+	}
+	word, _, _ := strings.Cut(strings.TrimSpace(keys), " ")
+	for i := max(echoed(line, keys), 1); i < len(line) && len(word) > 1; i++ {
 		n := strings.Index(line[i:], word)
 		if n < 0 {
 			break
@@ -686,12 +695,30 @@ func (l *shellLog) edited(e *entry, line string) (text, prompt string) {
 		if i += n; !shellPrompt(line[:i]) || asksSecret(line[:i]) != "" {
 			continue
 		}
-		if first, last := l.atEdge(line); last != "" && len(first) > i && !strings.Contains(string(e.keys), last) {
+		if first, last := l.atEdge(line); last != "" && len(first) > i && !strings.Contains(keys, last) {
 			line, l.right = first, last // a prompt at the right end too
 		}
 		return strings.TrimSpace(line[i:]), line[:i]
 	}
 	return "", ""
+}
+
+// caretRe is how a terminal shows a key that is no text: ^W, ^[[D.
+var caretRe = regexp.MustCompile(`^\^(?:\[(?:\[[0-9;]*[@-~]|O?.)|.)`)
+
+// echoed is how much of line, from its beginning, the terminal showed of keys as they were typed, before
+// anything read them: a tab as spaces, and the other keys that are no text as carets.
+func echoed(line, keys string) int {
+	for rest := line; ; {
+		rest, keys = strings.TrimLeft(rest, " "), strings.TrimLeft(keys, " ")
+		if keys != "" && rest != "" && rest[0] == keys[0] {
+			rest, keys = rest[1:], keys[1:]
+		} else if key := caretRe.FindString(rest); key != "" {
+			rest = rest[len(key):]
+		} else {
+			return len(line) - len(rest)
+		}
+	}
 }
 
 // held is how many bytes of keys the lines waiting have.
@@ -834,6 +861,7 @@ func (l *shellLog) sees() {
 // is where it ends. taken is whether the machine has said that it took one.
 func (l *shellLog) newLine(taken bool) {
 	line := l.row()
+	l.redrawn(line, taken)
 	if len(l.entered) == 0 {
 		if !taken && asksSecret(line) != "" { // what a line editor took is a command that says so
 			l.hush()
@@ -841,7 +869,7 @@ func (l *shellLog) newLine(taken bool) {
 		l.unasked(line, taken)
 		return
 	}
-	i, text, prompt, what := l.find(line)
+	i, text, prompt, what := l.find(line, taken || l.scr.Pasting())
 	if e := l.entered[i]; what == shown && !taken && e.unsure(text, l.scr.Pasting()) {
 		if e.tab {
 			text, _, _ = strings.Cut(text, "\n") // the list of completions stands under it
@@ -895,6 +923,9 @@ func (l *shellLog) newLine(taken bool) {
 				c.hides() // that was a line it hides
 			}
 		}
+		if line != "" {
+			l.readRow = l.scr.Cursor()
+		}
 		if l.scr.EndLine(); prompt == "" && i > 0 { // the terminal's own echo: those before it had none, and may yet be read
 			l.entered = slices.Delete(l.entered, i, i+1)
 		} else {
@@ -920,6 +951,26 @@ func (l *shellLog) newLine(taken bool) {
 		if e.waited && !e.ahead && what != notYet {
 			e.ahead = true
 		}
+	}
+}
+
+// redrawn has the lines that came without a prompt wait for theirs again, when a line editor shows the first of
+// them at its prompt and has made something else of the keys: what they do to a line is known only there.
+func (l *shellLog) redrawn(line string, taken bool) {
+	if len(l.loose) == 0 || !l.loose[0].edited || l.state == 'B' || !taken && !l.scr.Pasting() {
+		return
+	}
+	v := l.levelAt(line)
+	if v == nil || strings.TrimSpace(line[len(v.prompt):]) == "" {
+		return
+	}
+	if i, _ := l.reread(line, taken); i >= 0 {
+		return
+	}
+	loose := l.loose
+	l.unread()
+	for i, r := range loose {
+		l.entered[i].plain = !r.edited
 	}
 }
 
@@ -1004,8 +1055,8 @@ func (l *shellLog) openText() string {
 // find looks for the line on the screen among those entered, the oldest first: which it is, its text and
 // the prompt before it. What was typed is only the clue. The text is always what the screen shows, so that
 // what is typed without an echo, a password above all, becomes no command; and a line that is not found
-// waits on, rather than is lost.
-func (l *shellLog) find(line string) (i int, text, prompt string, what sight) {
+// waits on, rather than is lost. editing is whether a line editor that says so shows the line.
+func (l *shellLog) find(line string, editing bool) (i int, text, prompt string, what sight) {
 	ask := asksSecret(line)
 	if ask != "" {
 		l.hush() // it may have been shown before the prompt came
@@ -1060,7 +1111,7 @@ func (l *shellLog) find(line string) (i int, text, prompt string, what sight) {
 		}
 	}
 	var last termscreen.Mark // where the text was read last: lines pasted together were typed at one place
-	there, found := "", false
+	there, up, found := "", 0, false
 	for i, e := range l.entered[:min(len(l.entered), maxSought)] { // surely this one
 		keys := strings.TrimSpace(string(e.keys))
 		if e.stop {
@@ -1105,18 +1156,23 @@ func (l *shellLog) find(line string) (i int, text, prompt string, what sight) {
 			continue
 		}
 		if i == 0 || e.at != last {
-			var n int
 			var before string
-			if n, before, found = l.scr.Find(e.at); found {
-				there = l.textFrom(n, len(before))
+			if up, before, found = l.scr.Find(e.at); found {
+				there = l.textFrom(up, len(before))
 			}
 			last = e.at
 		}
 		if found && there == keys {
-			return i, keys, "", shown
+			if n, _, ok := l.scr.Find(l.readRow); !ok || n != up { // not the same command, entered before this one
+				return i, keys, "", shown
+			}
 		}
 	}
-	if text, prompt := l.edited(first, line); text != "" {
+	// Of the lines typed ahead, those that are text alone may have been read as the terminal showed them: a line
+	// that was edited before them comes first all the same.
+	next := len(l.loose) == 0 || editing && !first.plain && !first.keyed && l.loose[0].Started.After(first.last)
+	if text, prompt := l.edited(first, line); text != "" && next {
+		first.ahead, first.sooner = true, true // the prompt has come since
 		return 0, text, prompt, shown
 	}
 	if first.waited && !first.ahead && !first.stop && first.maybe == "" {
@@ -1126,7 +1182,7 @@ func (l *shellLog) find(line string) (i int, text, prompt string, what sight) {
 	} else if first.plain && len(first.keys) == 0 && !first.stop && (line == "" || placed && text == "") {
 		return 0, "", prompt, nothing
 	}
-	if !asking || text == "" || len(l.loose) > 0 {
+	if !asking || text == "" || !next {
 		return 0, "", "", notYet
 	}
 	for i, e := range l.entered[:min(len(l.entered), maxSought)] { // completed or changed by the shell, at its prompt
@@ -1293,6 +1349,9 @@ func (l *shellLog) readHere(e *entry, line, keys string) (text, prompt string, w
 		if t, ok = u, true; e.plain && squash(t) == squash(keys) {
 			return keys, e.prompt, shown
 		}
+	}
+	if ok && e.plain && strings.TrimSpace(e.prompt) == "" && strings.HasPrefix(t, keys) {
+		t = keys // what follows was printed by what ran then, before it was entered
 	}
 	if v := l.top(); ok && !e.plain && strings.TrimSpace(e.prompt) == "" && !l.scr.Pasting() && v != nil && v.cur != nil && v.cur.taken && (keys == "" || !begins(t, keys)) {
 		return "", "", notYet // the shell reads nothing until what it runs has ended: that printed this
@@ -1539,7 +1598,7 @@ func (l *shellLog) enter(text, prompt string, e *entry) {
 			within = l.base
 		}
 		r := l.newCommand(text, within, e.by, at)
-		r.behind, r.printed = e.behind, l.scr.Printed()
+		r.edited, r.behind, r.printed = !e.plain, e.behind, l.scr.Printed()
 		l.loose = append(l.loose, r)
 		return
 	}
@@ -1981,17 +2040,18 @@ func (l *shellLog) runs(text string) {
 		l.line.waited, l.line.ahead = false, true
 	}
 	by := l.enteredBy
-	for i, r := range l.loose {
-		if squash(r.Command.Command) == squash(text) { // typed ahead, and read now
-			if r.By != "" {
-				by = &Actor{Name: r.By, Key: r.byKey}
-			}
-			rest := l.loose[i+1:]
-			l.loose = l.loose[:i]
-			l.inputs("")
-			l.loose = rest
-			break
+	i := slices.IndexFunc(l.loose, func(r *running) bool { return squash(r.Command.Command) == squash(text) })
+	if i < 0 && l.ownText == "" && len(l.loose) > 0 && l.loose[0].edited { // what the shell has made of its keys
+		i = 0
+	}
+	if i >= 0 { // typed ahead, and read now
+		if r := l.loose[i]; r.By != "" {
+			by = &Actor{Name: r.By, Key: r.byKey}
 		}
+		rest := l.loose[i+1:]
+		l.loose = l.loose[:i]
+		l.inputs("")
+		l.loose = rest
 	}
 	l.state, l.atStart, l.ownText, l.enteredBy = 'C', false, "", nil
 	l.levels = nil
