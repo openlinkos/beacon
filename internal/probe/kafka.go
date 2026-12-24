@@ -519,8 +519,7 @@ func (c *kafkaConn) produce(ctx context.Context, topic string, value []byte) err
 		name := rd.str()
 		for range rd.array(26) {
 			index, code := rd.int32(), rd.int16()
-			rd.int64() // base_offset
-			rd.int64() // log_append_time_ms
+			rd.take(8 + 8) // base_offset, log_append_time_ms
 			if rd.err != nil || name != topic || index != 0 {
 				continue
 			}
@@ -608,13 +607,6 @@ func (r *kafkaReader) int16() int16 {
 func (r *kafkaReader) int32() int32 {
 	if b := r.take(4); b != nil {
 		return int32(binary.BigEndian.Uint32(b))
-	}
-	return 0
-}
-
-func (r *kafkaReader) int64() int64 {
-	if b := r.take(8); b != nil {
-		return int64(binary.BigEndian.Uint64(b))
 	}
 	return 0
 }

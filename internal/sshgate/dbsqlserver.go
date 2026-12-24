@@ -34,7 +34,7 @@ func (g *Gate) forwardSQLServer(ctx context.Context, client *chanConn, who Actor
 		}
 		return
 	}
-	account, _, err := g.dbAccount(who, d, login.User)
+	account, err := g.dbAccount(who, d, login.User)
 	if err != nil {
 		_ = sqlwire.TDSRefuse(client, 18456, "beacon: "+err.Error())
 		return

@@ -472,7 +472,7 @@ func (s *Service) validate(typ string, c *Content) error {
 			}
 		}
 		if api.Endpoint != nil {
-			if _, ok := s.target(*api.Endpoint); !ok {
+			if !s.allowedTarget(*api.Endpoint) {
 				return inputErr("the endpoint is a fixed https:// address without a query, fragment or credentials, on an allowed host")
 			}
 		}
