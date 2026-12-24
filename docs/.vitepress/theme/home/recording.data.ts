@@ -46,6 +46,8 @@ export type Entry = {
   file?: string;
   added?: number;
   removed?: number;
+  /** The lines a file change took out and put in, where the session itself shows them. */
+  lines?: { old: string[]; new: string[] };
 };
 
 /** The whole loop as one replay, in its own seconds: Beacon's act before the session (from 0 to before), the
@@ -54,6 +56,10 @@ export type Whole = {
   before: number;
   after: number;
   end: number;
+  /** Where the replay turns from the session to Beacon again: when the probes agree, if the session is still open. */
+  turn: number;
+  /** When the probe locations the record does not name fail, one after another, after the verdict. */
+  follow: number[];
   /** Where the replay is at the first failed check, the verdict, the agent's start, its last change and the probes'
    * agreement: the ends of the loop's stages. */
   stages: number[];
@@ -164,7 +170,7 @@ export default defineLoader({
       on += Math.min(t - (i ? late[i - 1] : ended), wait);
       moments.push([t, on]);
     });
-    const end = on + 2.4;
+    const end = on + 3.6;
     const toWhole = (t: number): number => {
       if (t > start && t <= ended) return before + toFilm(t - start);
       const known = moments.find(([real]) => Math.abs(real - t) < 0.0005);
@@ -172,6 +178,32 @@ export default defineLoader({
       return known[1];
     };
     const entry = (e: { at: string }, what: Omit<Entry, 'at' | 'time'>): Entry => ({ at: Number(toWhole(at(e)).toFixed(3)), time: time.format(new Date(e.at)), ...what });
+    // What a file change took out and put in is not in the record, but the session shows it: the lines of the file
+    // that the agent searched out before the change, and the same lines as it read them after it.
+    const plain = (text: string): string => text.replace(/\u001b\][^\u0007]*\u0007|\u001b\[[0-9;?]*[A-Za-z]/g, '');
+    const said = commands.map((c, i) => ({
+      command: c.said,
+      session: c.session,
+      lines: plain(
+        cut
+          .filter((e) => e.kind === 'o' && e.session > c.session && (!commands[i + 1] || e.session <= commands[i + 1].session))
+          .map((e) => e.said)
+          .join(''),
+      ).split(/\r?\n/),
+    }));
+    const tidy = (line: string): string => line.trim().replace(/\s+/g, ' ');
+    const changed = (f: Facts['files'][number]): Entry['lines'] => {
+      const when = at(f) - start;
+      const old = said
+        .filter((c) => c.session < when)
+        .map((c) => c.lines.filter((l) => l.startsWith(`${f.path}:`)).map((l) => tidy(l.slice(f.path.length).replace(/^:\d+:/, ''))))
+        .findLast((lines) => lines.length);
+      const now = said
+        .filter((c) => c.session > when && c.command.includes(f.path))
+        .map((c) => c.lines.filter((l) => /^\d+:/.test(l)).map((l) => tidy(l.replace(/^\d+:/, ''))))
+        .find((lines) => lines.length);
+      return old?.length === f.removed && now?.length === f.added ? { old, new: now } : undefined;
+    };
     const record: Entry[] = [
       entry(first, { who: 'beacon', kind: 'probe', locations: first.locations }),
       entry(down, { who: 'beacon', kind: 'down', locations: down.locations }),
@@ -179,7 +211,7 @@ export default defineLoader({
       entry(facts.called, { who: 'beacon', kind: 'run' }),
       entry(facts.session, { who: 'agent', kind: 'session' }),
       ...commands.map((e) => ({ at: Number((before + e.film).toFixed(3)), time: time.format(new Date((start + e.session) * 1000)), who: 'agent' as const, kind: 'command' as const, command: e.said })),
-      ...facts.files.map((f) => entry(f, { who: 'agent', kind: 'file', file: f.path, added: f.added, removed: f.removed })),
+      ...facts.files.map((f) => entry(f, { who: 'agent', kind: 'file', file: f.path, added: f.added, removed: f.removed, lines: changed(f) })),
       entry(up, { who: 'beacon', kind: 'up' }),
       entry(facts.resolved, { who: 'beacon', kind: 'resolved' }),
     ].sort((a, b) => a.at - b.at);
@@ -203,6 +235,12 @@ export default defineLoader({
       before: Number(before.toFixed(3)),
       after: Number(after.toFixed(3)),
       end: Number(end.toFixed(3)),
+      turn: Number(Math.min(toWhole(at(up)), after).toFixed(3)),
+      // The record names the locations only at each change of the monitor's state: one at the first failed check,
+      // three at the verdict, which three failures are enough for. The service was down for every location, so the
+      // others failed too, after the verdict: the replay shows them failing then, in the order the first screen has,
+      // and without a time, because the record has none for them.
+      follow: [0.9, 1.5].map((later) => Number((toWhole(at(down)) + later).toFixed(3))),
       stages: [first, down, facts.called, mended, up].map((e) => Number(toWhole(at(e)).toFixed(3))),
       clock: pairs.sort((a, b) => a[0] - b[0]).map(([to, real]) => [Number(to.toFixed(3)), Number(real.toFixed(3))]),
       zero: zone.split(':').reduce((all, part) => all * 60 + Number(part), 0) + (Date.parse(first.at) % 1000) / 1000,

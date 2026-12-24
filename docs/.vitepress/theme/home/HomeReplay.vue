@@ -2,11 +2,15 @@
 // The whole loop, replayed on one clock (recording.data.ts, whole): what Beacon did before the agent, the agent's
 // session, and what Beacon did after it.
 //
-// Before: the probe locations fail, the monitor is degraded and then down, the notification goes to its channel, the
+// Before: the probe locations fail, the monitor is degraded and, at the third of them, down (the verdict: the light
+// goes from the locations to the monitor; the other two fail after it), the notification goes to its channel, the
 // self-healing rule starts the agent, and its session opens. These are Beacon's own things, drawn from the record in
 // the console's words; a wait between two of them is shown as it passes, shortened as the film's pauses are.
-// The session: the recording, played by asciinema-player (the site's own copy), loaded when the section comes near.
-// After: the locations agree, the monitor is up, the alert is resolved, and how long the loop took.
+// The session: the recording, played by asciinema-player (the site's own copy), loaded when the section comes near,
+// at twice its speed unless another is chosen; the clock and the stages' seconds are the event's own at any speed.
+// What the agent changed in a file is shown over the terminal as it happens.
+// After: the locations see the service again one after another, the monitor is up, the alert is resolved, and how
+// long the loop took stands over it all at the end.
 //
 // Over all three is the monitor, as it is at that second, and the loop's four stages, each as wide as it was long and
 // each pressable. Beside them is the record of the whole loop, Beacon's lines and the agent's told apart by their
@@ -37,8 +41,10 @@ const list = ref<HTMLElement>();
 const player = shallowRef<Player>();
 const mounted = ref(false);
 const now = ref(whole.end); // the second of the replay
+const speeds = [1, 2, 4];
+const speed = ref(2); // of the session's film
+const loaded = ref(false);
 const playing = ref(false);
-const relieved = ref(false); // the monitor has just come up before the reader's eyes
 let watching: IntersectionObserver[] = [];
 let loading: Promise<Player | undefined> | undefined;
 let frame = 0;
@@ -51,7 +57,12 @@ const of = (kind: Entry['kind']): Entry => {
   return found;
 };
 const [probe, down, told, run, session, up, resolved] = (['probe', 'down', 'told', 'run', 'session', 'up', 'resolved'] as const).map(of);
-const total = resolved.at + 0.9; // when the sum is drawn under the last line
+const judged = down.at + 0.34; // the verdict is the monitor's once the light of the third failure has come over to it
+const cleared = up.at + 0.25 + 4 * 0.12; // every location has seen the service again, one after another
+const healed = cleared + 0.34; // and the monitor is up once their light has come over to it
+const total = resolved.at + 0.7; // when the loop's seconds come over it all
+const changes = whole.record.filter((e) => e.kind === 'file' && e.lines);
+const show = 7; // seconds of the film a file's change stays over the terminal
 const second = (time: string): number => time.split(':').reduce((all, part) => all * 60 + Number(part), 0);
 const between = (from: Entry, to: Entry): number => second(to.time) - second(from.time);
 const part = (at: number, from: number, to: number): number => Math.min(Math.max((at - from) / (to - from), 0), 1);
@@ -69,9 +80,16 @@ const clock = computed(() => {
   return [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, '0')).join(':');
 });
 
-const act = computed(() => (now.value < whole.before ? 0 : now.value < whole.after ? 1 : 2));
+const act = computed(() => (now.value < whole.before ? 0 : now.value < whole.turn ? 1 : 2));
 const current = computed(() => (now.value >= whole.end ? -1 : whole.record.findLastIndex((e) => e.at <= now.value + 0.05)));
-const state = computed(() => (now.value < probe.at || now.value >= up.at ? 'up' : now.value < down.at ? 'degraded' : 'down'));
+const state = computed(() => (now.value < probe.at || now.value >= healed ? 'up' : now.value < judged ? 'degraded' : 'down'));
+const relieved = computed(() => mounted.value && now.value >= healed);
+const changing = computed(() => changes.find((e) => act.value === 1 && now.value >= e.at && now.value < e.at + show));
+// how far the line the replay is at has come towards the next
+const going = computed(() => {
+  const [e, next] = [whole.record[current.value], whole.record[current.value + 1]];
+  return e ? part(now.value, e.at, next?.at ?? whole.end) : 0;
+});
 const stateWord = computed(() => t.value.rows[state.value as 'up' | 'degraded' | 'down']);
 
 // The loop's stages: how far each is, and its seconds, counted on the event's own clock while it passes.
@@ -95,34 +113,45 @@ const stages = computed(() =>
 );
 const widths = [loop.judged, loop.called, loop.worked, loop.confirmed].map((seconds) => `minmax(max-content, ${seconds}fr)`).join(' ');
 
-// The probe locations: which sees the failure at this second, since when, and when it saw the service again.
+// The probe locations: which sees the failure at this second, since when, and whether it has seen the service again.
+// The record names one at the first failed check and three at the verdict: the last of these fails as the verdict is
+// given, the ones before it a moment earlier each; the others, which it does not name, after it and without a time
+// (whole.follow). They see the service again one after another, from the top.
+const named = [...new Set([...(probe.locations ?? []), ...(down.locations ?? [])])];
+const quorum = down.locations?.length ?? 0;
 const places = computed(() =>
-  Object.entries(t.value.towers).map(([key, name]) => {
-    const failed = probe.locations?.includes(key) ? probe : down.locations?.includes(key) ? down : undefined;
-    const fails = !!failed && now.value >= failed.at && now.value < up.at;
-    const back = !!failed && now.value >= up.at;
-    return { key, name, fails, word: fails ? t.value.failed : back ? t.value.rows.up : '', time: fails ? failed.time : back ? up.time : '' };
+  Object.entries(t.value.towers).map(([key, name], i) => {
+    const n = named.indexOf(key);
+    const first = probe.locations?.includes(key);
+    const from = first ? probe.at : n >= 0 ? down.at - (named.length - 1 - n) * 0.55 : (whole.follow[Object.keys(t.value.towers).filter((k) => !named.includes(k)).indexOf(key)] ?? down.at);
+    const back = now.value >= up.at + 0.25 + i * 0.12;
+    const fails = now.value >= from && !back;
+    const timed = first || (n >= 0 && now.value >= down.at);
+    return { key, name, fails, back, quiet: n < 0, word: fails ? t.value.failed : back ? t.value.rows.up : '', time: fails && timed ? (first ? probe : down).time : '' };
   }),
 );
+const failing = computed(() => places.value.filter((p) => p.fails).length);
 
 // What Beacon did, a line each: lit when the replay has come to it; the wait before it fills as it passes.
 type Card = { label: string; text?: string; who?: boolean; state?: string; word?: string; time: string; lit: boolean; wait: number; after?: number; sum?: boolean };
 const card = (at: number, from: number, rest: Omit<Card, 'lit' | 'wait'>): Card => ({ ...rest, lit: now.value >= at, wait: part(now.value, from, at) });
 const before = computed<Card[]>(() => {
   const r = t.value.rows;
-  const judged = now.value >= down.at;
+  const given = now.value >= judged;
   return [
-    { label: r.monitor, state: state.value, word: stateWord.value, time: judged ? down.time : now.value >= probe.at ? probe.time : '', lit: true, wait: part(now.value, probe.at, down.at), after: judged ? between(probe, down) : undefined },
+    { label: r.monitor, state: state.value, word: stateWord.value, time: given ? down.time : now.value >= probe.at ? probe.time : '', lit: true, wait: part(now.value, probe.at, down.at), after: given ? between(probe, down) : undefined },
     card(told.at, down.at, { label: t.value.channel, text: r.channel, time: told.time, after: between(down, told) }),
     card(run.at, told.at, { label: t.value.rule, who: true, time: run.time }),
     card(session.at, run.at, { label: r.session, text: `SSH · ${facts.machine}`, time: session.time, after: between(run, session) }),
   ];
 });
 const after = computed<Card[]>(() => [
-  { label: t.value.rows.monitor, state: 'up', word: t.value.rows.up, time: up.time, lit: true, wait: 1, after: loop.confirmed },
-  card(resolved.at, whole.after, { label: t.value.alert, text: t.value.rows.resolved, time: resolved.time, after: between(up, resolved) }),
-  card(total, resolved.at, { label: `${t.value.stages[0]} → ${t.value.stages[3]}`, time: t.value.seconds(loop.whole), sum: true }),
+  { label: t.value.rows.monitor, state: state.value, word: stateWord.value, time: now.value >= healed ? up.time : '', lit: true, wait: 1, after: now.value >= healed ? loop.confirmed : undefined },
+  card(resolved.at, healed, { label: t.value.alert, state: 'up', word: t.value.rows.resolved, time: resolved.time, after: between(up, resolved) }),
 ]);
+// The loop's seconds, counted up as they arrive, and the words around them.
+const sum = computed(() => Math.round(loop.whole * (1 - (1 - part(now.value, total + 0.25, total + 1.4)) ** 3)));
+const unit = t.value.seconds(loop.whole).split(String(loop.whole));
 // the words around a line's seconds, and the seconds as they are counted while the wait passes
 const around = (seconds: number): string[] => t.value.after(seconds).split(String(seconds));
 const counted = (c: Card): number => (c.lit ? c.after! : Math.round(c.wait * c.after!));
@@ -145,8 +174,6 @@ const library = (): Promise<Library> =>
 
 // to moves the replay to a second of it.
 const to = (at: number): void => {
-  if (at < up.at) relieved.value = false;
-  else if (now.value < up.at && playing.value) relieved.value = true;
   now.value = at;
 };
 
@@ -161,25 +188,27 @@ const load = (): Promise<Player | undefined> =>
         controls: false,
         theme: 'night',
         poster: 'npt:0:0.1',
+        speed: speed.value,
         terminalFontFamily: "'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
       });
       // the film's own end gives the clock back; a press on the film itself stops and starts the whole replay
       p.addEventListener('ended', () => {
-        if (!filming) return;
+        if (!filming || player.value !== p) return;
         filming = false;
         to(whole.after);
         playing.value = true;
         go();
       });
       p.addEventListener('pause', () => {
-        if (filming && playing.value) playing.value = false;
+        if (filming && playing.value && player.value === p) playing.value = false;
       });
       p.addEventListener('playing', () => {
-        if (!filming || playing.value) return;
+        if (!filming || playing.value || player.value !== p) return;
         playing.value = true;
         go();
       });
       player.value = p;
+      loaded.value = true;
       return p;
     })
     .catch(() => undefined)); // the page keeps the still picture, and the clock goes over it
@@ -187,10 +216,24 @@ const load = (): Promise<Player | undefined> =>
 // film gives the clock to the film, at the second the replay is at.
 const film = async (): Promise<void> => {
   const p = await load();
-  if (!p || !playing.value || act.value !== 1) return;
+  if (!p || p !== player.value || !playing.value || act.value !== 1) return;
   filming = true;
   await p.seek(Math.max(now.value - whole.before, 0));
-  if (playing.value && act.value === 1) await p.play();
+  if (playing.value && act.value === 1 && p === player.value) await p.play();
+};
+
+// pace sets the speed of the session's film. The player has its speed from the start, so it is made anew and goes
+// on from where the replay is.
+const pace = (times: number): void => {
+  if (times === speed.value) return;
+  speed.value = times;
+  if (!loading) return;
+  filming = false;
+  player.value?.dispose();
+  player.value = undefined;
+  loading = undefined;
+  if (playing.value && act.value === 1) void film();
+  else void load();
 };
 
 const step = (time: number): void => {
@@ -200,7 +243,13 @@ const step = (time: number): void => {
   last = time;
   if (filming && player.value) {
     void Promise.resolve(player.value.getCurrentTime()).then((at) => {
-      if (filming && playing.value) to(Math.min(whole.before + Number(at), whole.after));
+      if (!filming || !playing.value) return;
+      to(Math.min(whole.before + Number(at), whole.turn));
+      // from where the probes agree the clock is the replay's own again, at its own pace
+      if (now.value < whole.turn) return;
+      filming = false;
+      last = performance.now();
+      void player.value?.pause();
     });
   } else if (now.value + passed >= whole.end) {
     to(whole.end);
@@ -222,7 +271,6 @@ const go = (): void => {
 // seek plays from a second of the replay: a line of the record, a stage, or the very beginning.
 const seek = (at: number): void => {
   filming = false;
-  relieved.value = false;
   now.value = at;
   playing.value = true;
   if (act.value === 1) void film();
@@ -278,7 +326,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="centre lifts" :class="{ open: state !== 'up', relieved }">
+  <div class="centre lifts" :class="[state, { relieved }]">
     <i class="light" /><i class="light alarm" /><i class="light relief" />
     <figure class="replay">
       <ol class="stages" :style="{ '--widths': widths }">
@@ -292,51 +340,79 @@ onBeforeUnmount(() => {
       </ol>
 
       <div class="film" :style="room">
-        <header class="monitor">
+        <header class="monitor" :class="state">
           <span class="kind">{{ t.rows.monitor }}</span>
           <code>{{ address }}</code>
-          <span class="state" :class="state"><i />{{ stateWord }}</span>
+          <span :key="state" class="state" :class="state"><i />{{ stateWord }}</span>
+          <span class="with" :class="{ on: act === 1 }">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                          <rect x="4" y="8" width="16" height="12" rx="3" />
+                          <path d="M12 8V4H9M9 14h.01M15 14h.01M2 14h2M20 14h2" />
+                        </svg>
+            {{ facts.actor }}<small>SSH · {{ facts.machine }}</small>
+          </span>
           <span class="dots" role="img" :aria-label="t.locations"><i v-for="p in places" :key="p.key" :class="{ fails: p.fails }" /></span>
         </header>
 
         <div class="acts">
           <div class="room">
             <template v-for="(cards, n) in [before, after]" :key="n">
-              <section class="act beacon" :class="{ on: act === n * 2 }" :aria-hidden="act !== n * 2">
-                <div class="places">
-                  <h4>{{ t.locations }}</h4>
-                  <ul>
-                    <li v-for="p in places" :key="p.key" :class="{ fails: p.fails }">
-                      <i /><span>{{ p.name }}</span><em>{{ p.word }}</em><time>{{ p.time }}</time>
-                    </li>
-                  </ul>
-                </div>
-                <ol class="cards">
-                  <li v-for="(c, i) in cards" :key="i" :class="{ lit: c.lit, waits: c.wait > 0, sum: c.sum }">
-                    <span v-if="i" class="wait"><b :style="{ transform: `scaleY(${c.wait})` }" /></span>
-                    <div class="card">
-                      <span class="kind">{{ c.label }}</span>
-                      <span v-if="c.state" class="state" :class="c.state"><i />{{ c.word }}</span>
-                      <span v-if="c.who" class="who">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <section class="act beacon" :class="[n ? 'last' : 'first', { on: act === n * 2, struck: now >= down.at, judged: now >= judged, cleared: now >= cleared, healed: now >= healed, summed: now >= total }]" :aria-hidden="act !== n * 2">
+                <div class="facts">
+                  <div class="places">
+                    <h4>
+                      {{ t.locations }}
+                      <span class="tally" :class="{ on: failing > 0, enough: failing >= quorum }" aria-hidden="true"><b>{{ failing }}</b> / {{ places.length }}</span>
+                      <i class="beam"><i /></i>
+                    </h4>
+                    <ul>
+                      <li v-for="p in places" :key="p.key" :class="{ fails: p.fails, back: p.back, quiet: p.quiet }">
+                        <i /><span>{{ p.name }}</span><em :key="p.word">{{ p.word }}</em><time>{{ p.time }}</time>
+                      </li>
+                    </ul>
+                  </div>
+                  <ol class="cards">
+                    <li v-for="(c, i) in cards" :key="i" :class="[c.state && !i ? `is-${c.state}` : '', { lit: c.lit, waits: c.wait > 0 }]">
+                      <span v-if="i" class="wait"><b :style="{ transform: `scaleY(${c.wait})` }" /></span>
+                      <div class="card">
+                        <i v-if="!i" class="lit-by" />
+                        <span class="kind">{{ c.label }}</span>
+                        <span v-if="c.state" :key="c.state" class="state" :class="c.state"><i />{{ c.word }}</span>
+                        <span v-if="c.who" class="who">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                           <rect x="4" y="8" width="16" height="12" rx="3" />
                           <path d="M12 8V4H9M9 14h.01M15 14h.01M2 14h2M20 14h2" />
                         </svg>
-                        {{ facts.actor }}
-                      </span>
-                      <span v-if="c.text" class="text">{{ c.text }}</span>
-                      <span class="when">
-                        <span v-if="c.after !== undefined" class="after">{{ around(c.after)[0] }}<span class="count">{{ counted(c) }}</span>{{ around(c.after)[1] }}</span>
-                        <time>{{ c.time }}</time>
-                      </span>
-                    </div>
-                  </li>
-                </ol>
+                          {{ facts.actor }}
+                        </span>
+                        <span v-if="c.text" class="text">{{ c.text }}</span>
+                        <span class="when">
+                          <span v-if="c.after !== undefined" class="after">{{ around(c.after)[0] }}<span class="count">{{ counted(c) }}</span>{{ around(c.after)[1] }}</span>
+                          <time>{{ c.time }}</time>
+                        </span>
+                      </div>
+                    </li>
+                  </ol>
+                </div>
+                <div v-if="n" class="sum">
+                  <i class="dawn" />
+                  <p class="span">{{ t.stages[0] }}<i aria-hidden="true" />{{ t.stages[3] }}</p>
+                  <p class="figure"><b>{{ sum }}</b><span>{{ unit.join('').trim() }}</span></p>
+                </div>
               </section>
             </template>
             <section class="act session" :class="{ on: act === 1 }" :aria-hidden="act !== 1">
-              <pre v-if="!player" class="still" role="img" :aria-label="t.terminal">{{ recording.still }}</pre>
+              <pre v-if="!loaded" class="still" role="img" :aria-label="t.terminal">{{ recording.still }}</pre>
               <div ref="screen" class="terminal" />
+              <div v-for="(e, i) in changes" :key="i" class="change" :class="{ on: changing === e }" aria-hidden="true">
+                <p>
+                  <span>{{ t.changed }}</span><code>{{ e.file }}</code><b><i class="new">+{{ e.added }}</i> <i class="old">−{{ e.removed }}</i></b>
+                </p>
+                <ol>
+                  <li v-for="(l, k) in e.lines!.old" :key="`o${k}`" class="old" :style="{ '--k': k }"><i>−</i><code>{{ l }}</code></li>
+                  <li v-for="(l, k) in e.lines!.new" :key="`n${k}`" class="new" :style="{ '--k': k }"><i>+</i><code>{{ l }}</code></li>
+                </ol>
+              </div>
             </section>
           </div>
         </div>
@@ -346,11 +422,17 @@ onBeforeUnmount(() => {
             <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path :d="playing ? 'M3 2h3.6v12H3zM9.4 2H13v12H9.4z' : 'M3.5 1.8v12.4L14 8z'" /></svg>
           </button>
           <time>{{ clock }}</time>
+          <span class="speed" :class="{ on: act === 1 && mounted }" role="group" :aria-label="t.speed">
+            <small>{{ t.speed }}</small>
+            <span>
+              <button v-for="n in speeds" :key="n" type="button" :aria-pressed="n === speed" :disabled="act !== 1 || !mounted" @click="pace(n)">{{ n }}×</button>
+            </span>
+          </span>
           <button type="button" class="restart" :class="{ ended: now >= whole.end }" :disabled="!mounted" @click="seek(0)">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M4 10a6 6 0 1 0 1.8-4.3L4 7.5M4 4v3.5h3.5" />
             </svg>
-            {{ t.restart }}
+            <span>{{ t.restart }}</span>
           </button>
         </footer>
       </div>
@@ -358,7 +440,7 @@ onBeforeUnmount(() => {
       <div class="record">
         <h3>{{ t.timeline }}<span>{{ whole.record.length }}</span></h3>
         <ol ref="list">
-          <li v-for="(e, i) in whole.record" :key="i">
+          <li v-for="(e, i) in whole.record" :key="i" :class="{ ahead: e.at > now + 0.05 }">
             <button type="button" :class="e.who" :disabled="!mounted" :aria-current="i === current ? 'step' : undefined" @click="seek(e.at)">
               <time>{{ e.time }}</time>
               <HomeMark v-if="e.who === 'beacon'" class="by" />
@@ -367,7 +449,9 @@ onBeforeUnmount(() => {
                 <path d="M12 8V4H9M9 14h.01M15 14h.01M2 14h2M20 14h2" />
               </svg>
               <code v-if="e.kind === 'command'">{{ e.command }}</code>
-              <span v-else-if="e.kind === 'file'" class="said">{{ t.changed }} <code>{{ e.file }}</code> +{{ e.added }} −{{ e.removed }}</span>
+              <span v-else-if="e.kind === 'file'" class="said">
+                {{ t.changed }} <code>{{ e.file }}</code> <span class="lines"><i class="new">+{{ e.added }}</i> <i class="old">−{{ e.removed }}</i></span>
+              </span>
               <span v-else-if="e.kind === 'probe'" class="said">{{ (e.locations ?? []).map((l) => t.towers[l]).join(t.rows.comma) }} <em class="down">{{ t.failed }}</em></span>
               <span v-else-if="e.kind === 'down'" class="said">{{ t.rows.monitor }} <em class="down">{{ t.rows.down }}</em></span>
               <span v-else-if="e.kind === 'told'" class="said">{{ t.rows.told }} <small>{{ t.rows.channel }}</small></span>
@@ -375,6 +459,7 @@ onBeforeUnmount(() => {
               <span v-else-if="e.kind === 'session'" class="said">{{ t.rows.session }} <small>SSH · {{ facts.machine }}</small></span>
               <span v-else-if="e.kind === 'up'" class="said">{{ t.rows.monitor }} <em class="up">{{ t.rows.up }}</em></span>
               <span v-else class="said">{{ t.alert }} <em class="up">{{ t.rows.resolved }}</em></span>
+              <i v-if="i === current" class="going" :style="{ transform: `scaleX(${going})` }" />
             </button>
           </li>
         </ol>
@@ -409,7 +494,11 @@ onBeforeUnmount(() => {
   background: radial-gradient(ellipse 50% 50% at 50% 40%, color-mix(in oklab, var(--well) 26%, transparent), transparent 70%);
 }
 
-.open .light.alarm {
+.degraded .light.alarm {
+  opacity: 0.4;
+}
+
+.down .light.alarm {
   opacity: 1;
 }
 
@@ -477,6 +566,7 @@ button {
 .state i,
 .dots i,
 .places li > i {
+  position: relative;
   display: inline-block;
   width: 7px;
   height: 7px;
@@ -586,6 +676,7 @@ button {
 }
 
 .monitor {
+  position: relative;
   display: flex;
   height: 46px;
   flex: none;
@@ -623,9 +714,70 @@ button {
   color: var(--amber);
 }
 
+/* under the monitor, the fire's line while it is not up, and once the green of its return */
+.monitor::before,
+.monitor::after {
+  position: absolute;
+  right: 0;
+  bottom: -1px;
+  left: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--ember) 18%, var(--fire) 50%, var(--ember) 82%, transparent);
+  content: '';
+  opacity: 0;
+  transition: opacity 900ms ease-in-out;
+}
+
+.monitor::after {
+  background: linear-gradient(90deg, transparent, var(--well) 30%, var(--well) 70%, transparent);
+}
+
+.monitor.degraded::before {
+  opacity: 0.4;
+}
+
+.monitor.down::before {
+  opacity: 1;
+}
+
+/* who is at work on the machine, while the session is on */
+.with {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--ink);
+  gap: 7px;
+  opacity: 0;
+  transform: translateX(8px);
+  transition:
+    opacity var(--arrive) var(--ease),
+    transform var(--arrive) var(--ease);
+}
+
+.with.on {
+  opacity: 1;
+  transform: none;
+  transition-delay: 240ms;
+}
+
+.with svg {
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  border-radius: 5px;
+  background: #26282d;
+  color: var(--ink-2);
+}
+
+.with small {
+  margin-left: 3px;
+  color: var(--ink-2);
+  font-size: inherit;
+}
+
 .dots {
   display: inline-flex;
-  margin-left: auto;
+  margin-left: 14px;
   gap: 7px;
 }
 
@@ -635,6 +787,10 @@ button {
 
 /* The room of the terminal, kept for every act: a character is 0.6 of the type's size wide, a line 1.3333 of it
    high, and the player adds its border. */
+.film {
+  container-type: inline-size;
+}
+
 .acts {
   container-type: inline-size;
 }
@@ -647,23 +803,51 @@ button {
   container-type: size;
 }
 
-/* one act gives way to the next in place */
+/* One act gives way to the next in place: Beacon's draws back, the terminal opens from where the session's line
+   stood, and what Beacon does after it rises as everything on the page does */
 .act {
   position: absolute;
   inset: 0;
   opacity: 0;
-  transform: translateY(var(--rise));
   transition:
-    opacity var(--arrive) var(--ease),
+    opacity 300ms ease-out,
     transform var(--arrive) var(--ease),
     visibility 0s var(--arrive);
   visibility: hidden;
 }
 
+.first {
+  transform: scale(0.972);
+}
+
+.session {
+  transform: scale(0.86);
+  transform-origin: 72% 84%;
+}
+
+.last {
+  transform: translateY(var(--rise));
+}
+
+/* the terminal's edge shows once as it opens */
+.session::after {
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.34),
+    inset 0 0 60px rgb(255 255 255 / 0.07);
+  content: '';
+  opacity: 0;
+  pointer-events: none;
+}
+
 .act.on {
   opacity: 1;
   transform: none;
-  transition-delay: 0s;
+  transition:
+    opacity var(--arrive) var(--ease) 160ms,
+    transform var(--settle) var(--ease) 160ms,
+    visibility 0s;
   visibility: visible;
 }
 
@@ -700,20 +884,74 @@ button {
 
 /* Beacon's acts: the probe locations, and beside them what Beacon did, a line each with the wait before it */
 .beacon {
+  overflow: hidden;
+}
+
+.facts {
   display: grid;
+  height: 100%;
   align-content: center;
   padding: clamp(16px, 3cqw, 32px);
   font-size: clamp(13px, 1.95cqw, 15px);
   line-height: 1.6;
-  gap: 20px clamp(20px, 4cqw, 40px);
+  --gap: clamp(20px, 4cqw, 40px);
+  --under: 8px;
+  gap: 20px var(--gap);
   grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  transition:
+    opacity var(--settle) var(--ease),
+    transform 1100ms var(--ease);
+}
+
+/* the verdict: the fire's light goes once along the line under the locations' count and over to the monitor */
+.beam {
+  position: absolute;
+  top: calc(100% + var(--under) - 10px);
+  right: calc(-1 * var(--gap));
+  left: 0;
+  height: 21px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.beam i {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent, var(--ember) 55%, var(--fire) 90%, #fff) 0 9.5px / 100% 2px no-repeat,
+    radial-gradient(closest-side, color-mix(in oklab, var(--fire) 90%, transparent), transparent) 100% 50% / 64px 20px no-repeat;
+  opacity: 0;
 }
 
 h4 {
-  margin: 0 0 8px;
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  margin: 0 0 var(--under);
   color: var(--ink-2);
   font-size: inherit;
   font-weight: 400;
+}
+
+/* how many of the locations fail: at the third the verdict is given */
+.tally {
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+  transform-origin: right center;
+  transition: opacity var(--arrive) var(--ease);
+}
+
+.tally.on {
+  opacity: 1;
+}
+
+.tally b {
+  color: var(--amber);
+  font-weight: 500;
+}
+
+.tally.enough b {
+  color: var(--ember);
 }
 
 .places ul,
@@ -724,6 +962,7 @@ h4 {
 }
 
 .places li {
+  position: relative;
   display: flex;
   align-items: center;
   padding: clamp(4px, 1cqw, 9px) 0;
@@ -738,10 +977,51 @@ h4 {
   box-shadow: 0 0 9px color-mix(in oklab, var(--well) 60%, transparent);
 }
 
+/* a failing location has the fire's light on its line, fainter where the record has no time for it; around its
+   dot a ring goes out once as it fails, and once as it sees the service again */
+.places li::before {
+  position: absolute;
+  inset: 0 -10px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, color-mix(in oklab, var(--ember) 17%, transparent), transparent 88%);
+  content: '';
+  opacity: 0;
+  transition: opacity 500ms ease-out;
+}
+
+.places .fails::before {
+  opacity: 1;
+}
+
+.places .quiet.fails::before {
+  opacity: 0.5;
+}
+
+.places li > i::after {
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, transparent 30%, color-mix(in oklab, var(--well) 70%, transparent) 55%, transparent);
+  content: '';
+  opacity: 0;
+}
+
+.places .fails > i::after {
+  background: radial-gradient(closest-side, transparent 30%, color-mix(in oklab, var(--ember) 80%, transparent) 55%, transparent);
+}
+
+.places li > * {
+  position: relative;
+}
+
 .places em {
   margin-left: auto;
   color: var(--ink-2);
   font-style: normal;
+}
+
+.places .back em {
+  color: var(--well);
 }
 
 .places .fails em {
@@ -797,6 +1077,285 @@ h4 {
   opacity: 1;
 }
 
+/* the monitor's own line is the larger, and has the fire's edge and its light while the monitor is down */
+.cards > li:first-child .card {
+  padding-block: clamp(10px, 2.3cqw, 19px);
+}
+
+.cards > li:first-child .state {
+  font-size: 1.14em;
+  font-weight: 600;
+  transform-origin: left center;
+}
+
+.card::before {
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(100deg, var(--fire), var(--ember) 45%, color-mix(in oklab, var(--ember) 35%, transparent));
+  content: '';
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--settle) var(--ease);
+}
+
+/* the light as it arrives in the monitor's line, from the side of the locations */
+.card > .lit-by {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.lit-by::before {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--fire) 30%, transparent) 72%, color-mix(in oklab, #fff 22%, transparent) 97%, transparent);
+  content: '';
+  opacity: 0;
+}
+
+.is-degraded .card::before {
+  background: linear-gradient(100deg, var(--amber), transparent 70%);
+  opacity: 0.6;
+}
+
+.is-down .card {
+  background:
+    linear-gradient(180deg, color-mix(in oklab, var(--ember) 15%, #17191d), color-mix(in oklab, var(--ember) 5%, #111215)) padding-box,
+    var(--edge) border-box;
+  box-shadow: 0 0 34px color-mix(in oklab, var(--ember) 16%, transparent);
+}
+
+.is-down .card::before {
+  opacity: 0.85;
+}
+
+/* after the agent the light is the green of the service seen again */
+.last .card::after {
+  background: linear-gradient(100deg, var(--well), color-mix(in oklab, var(--well) 50%, transparent) 50%, transparent 80%);
+}
+
+.last .beam i {
+  background:
+    linear-gradient(90deg, transparent, color-mix(in oklab, var(--well) 60%, transparent) 55%, var(--well) 90%, #fff) 0 9.5px / 100% 2px no-repeat,
+    radial-gradient(closest-side, color-mix(in oklab, var(--well) 80%, transparent), transparent) 100% 50% / 64px 20px no-repeat;
+}
+
+.last .lit-by::before {
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--well) 26%, transparent) 72%, color-mix(in oklab, #fff 20%, transparent) 97%, transparent);
+}
+
+.cards .state.up {
+  color: var(--well);
+}
+
+/* The loop's seconds, over what Beacon did after the agent, which draws back behind them: the last picture */
+.last.summed .facts {
+  opacity: 0;
+  transform: scale(0.96);
+  transition-duration: 380ms, 700ms;
+}
+
+.sum {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--settle) var(--ease);
+}
+
+.summed .sum {
+  opacity: 1;
+  transition-delay: 240ms;
+}
+
+.dawn {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 62% 64% at 50% 112%, color-mix(in oklab, var(--well) 36%, transparent), transparent 72%),
+    radial-gradient(ellipse 34% 30% at 50% 106%, color-mix(in oklab, var(--well) 30%, transparent), transparent 74%);
+  opacity: 0;
+  transform: translateY(22%);
+  transition:
+    opacity 1400ms ease-out,
+    transform 1800ms var(--ease);
+}
+
+.summed .dawn {
+  opacity: 1;
+  transform: none;
+}
+
+.sum p {
+  position: relative;
+  margin: 0;
+}
+
+.span {
+  color: var(--ink-2);
+  font-size: clamp(13px, 2.3cqw, 17px);
+}
+
+.span i::before {
+  margin: 0 0.6em;
+  content: '→';
+  font-style: normal;
+}
+
+.figure {
+  display: flex;
+  align-items: baseline;
+  margin-top: 0.04em;
+  background: linear-gradient(180deg, #fff 38%, color-mix(in oklab, var(--well) 46%, #fff));
+  background-clip: text;
+  color: transparent;
+  font-size: min(27cqw, 42cqh, 176px);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  gap: 0.1em;
+  letter-spacing: -0.045em;
+  line-height: 1.05;
+  transform: translateY(0.09em);
+  transition: transform 1100ms var(--ease);
+}
+
+.summed .figure {
+  transform: none;
+  transition-delay: 240ms;
+}
+
+.figure b {
+  font-weight: inherit;
+}
+
+.figure span {
+  font-size: 0.3em;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* What the agent changed in a file, over the terminal as it happens: the lines it took out and the lines it put in */
+.change {
+  position: absolute;
+  right: clamp(10px, 2.4cqw, 22px);
+  bottom: clamp(10px, 2.4cqw, 22px);
+  width: min(100% - 2 * clamp(10px, 2.4cqw, 22px), 500px);
+  padding: 12px 12px 10px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background:
+    linear-gradient(180deg, #1d1f24, #141518) padding-box,
+    var(--edge) border-box;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 0.5),
+    0 18px 48px rgb(0 0 0 / 0.7);
+  font-size: clamp(11.5px, 1.75cqw, 13px);
+  line-height: 1.6;
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 320ms ease-out,
+    transform var(--arrive) var(--ease),
+    visibility 0s var(--arrive);
+  visibility: hidden;
+}
+
+.change.on {
+  opacity: 1;
+  transform: none;
+  transition-delay: 0s;
+  visibility: visible;
+}
+
+.change p {
+  display: flex;
+  margin: 0 4px 8px;
+  color: var(--ink-2);
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.change p code {
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 0.95em;
+  text-overflow: ellipsis;
+}
+
+.change p b {
+  margin-left: auto;
+  font-weight: 400;
+}
+
+.new,
+.old {
+  font-style: normal;
+}
+
+.new {
+  color: var(--well);
+}
+
+.old {
+  color: var(--ember);
+}
+
+.change ol {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  font-family: var(--mono);
+  font-size: 0.93em;
+  gap: 2px;
+  grid-template-columns: minmax(0, 1fr);
+  list-style: none;
+}
+
+.change li {
+  display: flex;
+  padding: 2px 8px;
+  border-radius: 5px;
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.change li.old {
+  background: color-mix(in oklab, var(--ember) 12%, transparent);
+  color: color-mix(in oklab, var(--ember) 55%, var(--ink-2));
+  opacity: 0.62;
+}
+
+.change li.new {
+  background: color-mix(in oklab, var(--well) 13%, transparent);
+  color: var(--ink);
+}
+
+.change li i {
+  flex: none;
+  font-style: normal;
+}
+
+.change li.new i {
+  color: var(--well);
+}
+
+.change li code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* as a thing happens, the fire's light goes once along its edge */
 .card::after {
   position: absolute;
@@ -849,12 +1408,6 @@ li:not(.lit, .waits) > .card .after {
   visibility: hidden;
 }
 
-.sum .when time {
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 500;
-}
-
 /* The controls: stop and go, the event's own clock, and the way back to the first failed check */
 .controls {
   display: flex;
@@ -886,12 +1439,67 @@ li:not(.lit, .waits) > .card .after {
   font-variant-numeric: tabular-nums;
 }
 
+/* the session's speed, while the session is on */
+.speed {
+  display: inline-flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: 13px;
+  gap: 9px;
+  opacity: 0;
+  transition:
+    opacity var(--arrive) var(--ease),
+    visibility 0s var(--arrive);
+  visibility: hidden;
+}
+
+.speed.on {
+  opacity: 1;
+  transition-delay: 0s;
+  visibility: visible;
+}
+
+.speed small {
+  font-size: inherit;
+}
+
+.speed span {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  background: rgb(255 255 255 / 0.06);
+  gap: 1px;
+}
+
+.speed button {
+  min-width: 30px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: center;
+  transition:
+    background-color var(--quick) ease-out,
+    color var(--quick) ease-out;
+}
+
+.speed button:hover:enabled {
+  color: var(--ink);
+}
+
+.speed button[aria-pressed='true'] {
+  background: rgb(255 255 255 / 0.15);
+  color: var(--ink);
+}
+
 .restart {
   position: relative;
   display: inline-flex;
   height: 30px;
   align-items: center;
-  margin-left: auto;
+  margin-left: 6px;
   padding: 0 12px 0 9px;
   border-radius: 7px;
   color: var(--ink-2);
@@ -946,6 +1554,7 @@ h3 span {
 }
 
 .record button {
+  position: relative;
   display: grid;
   width: 100%;
   align-items: start;
@@ -1014,17 +1623,39 @@ h3 span {
   color: var(--ink);
 }
 
-.record button[aria-current] {
-  background: var(--ink);
-  color: var(--night);
+/* what is still to come is fainter while the replay goes; the line it is at is lit, with the fire at its edge, and
+   under it a line that fills until the next */
+.record li {
+  transition: opacity var(--arrive) var(--ease);
 }
 
-.record button[aria-current] :is(.said, .said small, .said em, .by) {
-  color: inherit;
+.record .ahead {
+  opacity: 0.55;
+}
+
+.record button[aria-current] {
+  background: linear-gradient(90deg, rgb(255 255 255 / 0.11), rgb(255 255 255 / 0.05));
+  box-shadow: inset 2px 0 0 var(--fire);
+  color: var(--ink);
 }
 
 .record button[aria-current].agent .by {
-  background: none;
+  color: var(--ink);
+}
+
+.going {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 2px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--fire) 80%, transparent));
+  transform-origin: left;
+}
+
+.lines {
+  margin-left: 2px;
+  white-space: nowrap;
 }
 
 figcaption {
@@ -1035,12 +1666,77 @@ figcaption {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .relieved .light.relief {
-    animation: relief 3200ms ease-out both;
+  .relieved .light.relief,
+  .relieved .monitor::after {
+    animation: relief 3600ms ease-out both;
   }
 
   .lit .card::after {
     animation: pass 1100ms ease-out both;
+  }
+
+  .session.on::after {
+    animation: pass 1000ms ease-out 160ms both;
+  }
+
+  .last.cleared .beam i {
+    animation: beam 400ms ease-in both;
+  }
+
+  .last.healed .lit-by::before {
+    animation: arrive 900ms var(--ease) both;
+  }
+
+  .last.healed .is-up .card {
+    animation: ignite-well 1500ms ease-out both;
+  }
+
+  .last li:first-child .state.up {
+    animation: strike 560ms var(--ease) both;
+  }
+
+  /* a state arrives in its place; the verdict with more weight, as its light arrives */
+  .state,
+  .places em {
+    animation: land var(--arrive) var(--ease) both;
+  }
+
+  .first .state.down {
+    animation: strike 560ms var(--ease) both;
+  }
+
+  .first.judged .is-down .card {
+    animation: ignite 1300ms ease-out both;
+  }
+
+  .first.struck .beam i {
+    animation: beam 400ms ease-in both;
+  }
+
+  .first.judged .lit-by::before {
+    animation: arrive 900ms var(--ease) both;
+  }
+
+  .tally.enough {
+    animation: enough 700ms var(--ease) both;
+  }
+
+  .places .fails > i::after,
+  .places .back > i::after {
+    animation: ring 900ms ease-out both;
+  }
+
+  .places .back > i::after {
+    animation-name: ring-well;
+  }
+
+  /* the change itself: the old lines are struck, then the new ones are written */
+  .change.on li.old {
+    animation: struck 500ms ease-out calc(520ms + var(--k) * 110ms) both;
+  }
+
+  .change.on li.new {
+    animation: written 520ms var(--ease) calc(980ms + var(--k) * 150ms) both;
   }
 }
 
@@ -1069,6 +1765,109 @@ figcaption {
 
   to {
     opacity: 0;
+  }
+}
+
+@keyframes ignite-well {
+  from {
+    box-shadow:
+      0 0 0 1px var(--well),
+      0 0 70px color-mix(in oklab, var(--well) 60%, transparent);
+  }
+}
+
+@keyframes land {
+  from {
+    opacity: 0;
+    transform: translateY(0.45em);
+  }
+}
+
+@keyframes strike {
+  from {
+    filter: blur(5px);
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+
+@keyframes ignite {
+  from {
+    box-shadow:
+      0 0 0 1px var(--ember),
+      0 0 70px color-mix(in oklab, var(--fire) 70%, transparent);
+  }
+}
+
+@keyframes beam {
+  from {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+
+  80% {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+    transform: none;
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+
+  to {
+    opacity: 0;
+    transform: translateX(100%);
+  }
+}
+
+@keyframes enough {
+  from {
+    text-shadow: 0 0 18px var(--fire);
+    transform: scale(1.5);
+  }
+}
+
+@keyframes ring {
+  from {
+    opacity: 1;
+    transform: scale(0.3);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+@keyframes ring-well {
+  from {
+    opacity: 1;
+    transform: scale(0.3);
+  }
+
+  to {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+@keyframes struck {
+  from {
+    opacity: 1;
+  }
+}
+
+@keyframes written {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
   }
 }
 
@@ -1139,19 +1938,46 @@ figcaption {
     gap: 9px;
   }
 
+  /* the bar has room for the speed or for the words of the way back */
+  .speed small,
+  .speed.on + .restart span {
+    display: none;
+  }
+
+  .speed:not(.on) {
+    display: none;
+  }
+
+  .speed:not(.on) + .restart {
+    margin-left: auto;
+  }
+
+  .speed.on + .restart {
+    padding-right: 9px;
+  }
 }
 
 /* A film too narrow for the act as it is drawn: smaller, each thing on one line; narrower still, one under the
    other; and where that is too high, the locations are only the dots over the film */
+@container (max-width: 600px) {
+  .with {
+    display: none;
+  }
+
+  .dots {
+    margin-left: auto;
+  }
+}
+
 @container (max-width: 640px) {
-  .beacon {
+  .facts {
     padding: 12px 14px;
     font-size: 12.5px;
     gap: 10px 18px;
   }
 
-  h4 {
-    margin-bottom: 4px;
+  .facts {
+    --under: 4px;
   }
 
   .places li {
@@ -1192,8 +2018,12 @@ figcaption {
 }
 
 @container (max-width: 460px) {
-  .beacon {
+  .facts {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .beam {
+    display: none;
   }
 
   .places time {
