@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-a6f46f39
+sourceHash: sha256-0954b82c
 layout: home
 title: 烽火 Beacon：Agent 原生运维基础设施
 titleTemplate: false
@@ -95,7 +95,7 @@ psql "host=127.0.0.1 port=15432 user=ro dbname=orders sslmode=disable"
 
 <HomePart ground="morning" join>
 
-## 每个 Agent<br>都有自己的身份和权限 {#agents}
+## 每个 Agent<br>都有自己的权限 {#agents}
 
 Claude Code、Codex、Cursor 等支持 MCP 的 Agent 用一条命令接入，授权范围和有效期在接入时选定，随时可以收回。Agent 和成员的操作记录在同一条时间线上。[授权 Agent](/zh/guide/agents)
 
