@@ -29,7 +29,8 @@
 - A machine's page shows its new state as soon as **Run setup** is done.
 - An uptime of 100% is no longer red while the monitor is degraded.
 - Lists of self-healing rules, sessions and jobs are no longer cut off in a narrow window, and a monitor's figures stand on one line.
-- People are shown by username everywhere. An access rule shows each account by itself.
+- People are shown by username everywhere.
+- An access rule shows each account separately.
 - `beacon user reset` says that it also removes the person's SSH keys and passkeys.
 
 #### Before you upgrade
@@ -37,7 +38,7 @@
 - An installation made with `install.sh` goes on as it is: raise `BEACON_VERSION` in its `.env`, then run `docker compose pull && docker compose up -d`. To move it to the one file, see [Deployment](https://beacon.openlinkos.com/reference/deployment#from-install-sh).
 - With vmalert, `ProbeLocationDown` and `ResourceExpiring` stay one alert each. A label that your copy of these rules adds is dropped: change silences and notification rules that go by it.
 - Without vmalert, turn off **Warn when its Watchdog stops** in **System settings › Storage**.
-- Through a proxy, `/readyz` no longer says why Beacon is not ready. Ask port 17001 on the server.
+- Through a proxy, `/readyz` no longer says why Beacon is not ready. To see the reason, query port 17001 on the server itself.
 - If you moved to PostgreSQL with an earlier version, keep `beacon.db`: what stayed behind is still in it.
 - `deploy/install.sh`, `deploy/Caddyfile`, `deploy/.env.example`, `deploy/try/`, `deploy/catalog/` and `deploy/monitors/` are gone from the repository.
 
@@ -53,8 +54,10 @@
 - A self-healing rule whose runs fail is red, says why, and is under **To handle** from two failures in a row.
 - New HTTPS monitors warn 14 days before the certificate expires, domain monitors 30 days before the domain does.
 - An access rule says when another rule gives more, or when the person's role cannot connect.
-- Records are searched while you type, over a longer time when nothing is found. Replays and shared recordings start at the command.
-- The search finds settings, and each role says what it may do.
+- Records are searched as you type, and over a longer period when nothing is found.
+- Replays and shared recordings start at the command you found.
+- The search finds settings.
+- Each role says what it can do.
 - **Machines** lists each machine once: the tree beside the list has groups and favourites only.
 - Collections are added and managed in the vault's filters and have left the menu.
 - A probe location whose machine has expired says so, with **Change date** beside it.

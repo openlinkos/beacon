@@ -36,7 +36,7 @@ const style = `<style>
   .home .night { --record: 462px !important; height: 630px !important; }
   .home .words { padding-top: 122px !important; }
   .home .words .home-kind { font-size: 19px !important; }
-  .home .words h1 { font-size: 71px !important; }
+  .home .words h1 { font-size: 54px !important; }
   .home:lang(zh) .words h1 { font-size: 88px !important; }
   .home .bar { height: 84px !important; }
 </style></head>`

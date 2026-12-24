@@ -84,7 +84,7 @@ onBeforeUnmount(() => clearTimeout(timer));
 .words :deep(h1) {
   margin-top: 20px;
   color: var(--night-ink-2);
-  font-size: min(5vw, 10svh, 72px);
+  font-size: min(4.2vw, 10svh, 60px);
   line-height: 1.08;
   white-space: nowrap;
 }
@@ -113,18 +113,11 @@ onBeforeUnmount(() => clearTimeout(timer));
   margin-top: 20px;
 }
 
-/* wide enough for the towers and the sheet side by side: one screen, over which the morning comes */
+/* wide enough for the towers and the sheet side by side: one screen. The recording under it is night too, so the
+   two scroll as one night and nothing comes up over this one */
 @media (min-width: 1000px) {
   .night {
-    position: sticky;
-    top: min(0px, 100svh - 680px);
     height: clamp(680px, 100svh, 980px);
-  }
-
-  /* a link reached with the keyboard is not left under the morning */
-  .night:has(:focus-visible) {
-    position: relative;
-    top: 0;
   }
 
   .words {
@@ -162,9 +155,8 @@ onBeforeUnmount(() => clearTimeout(timer));
     padding-top: 112px;
   }
 
-  .words :deep(h1),
-  .home:lang(zh) .words :deep(h1) {
-    font-size: clamp(38px, 10.4vw, 80px);
+  .words :deep(h1) {
+    font-size: clamp(26px, 8.2vw, 80px);
   }
 
   .home:lang(zh) .words :deep(h1) {
@@ -176,8 +168,9 @@ onBeforeUnmount(() => clearTimeout(timer));
     margin-top: 72px;
   }
 
+  /* the recording's night follows with its own space above it */
   .sheet {
-    margin: 72px 0 80px;
+    margin: 72px 0 0;
   }
 }
 
@@ -216,7 +209,7 @@ onBeforeUnmount(() => clearTimeout(timer));
   }
 
   .sheet {
-    margin: 64px 0 56px;
+    margin: 64px 0 0;
   }
 }
 </style>

@@ -1,43 +1,48 @@
 # Troubleshooting
 
-Run the commands in the folder with `compose.yaml`.
+Find the heading closest to what you see. Run all of the commands in the folder that holds `compose.yaml`.
 
 ## Opening and signing in {#sign-in}
 
 ### The page does not open {#cannot-open}
 
-Run `docker compose ps`: both services should be running. If one is not, read `docker compose logs beacon`.
-`http://SERVER-IP:17001` does not open from another computer. [Use a domain](https.md).
+Run `docker compose ps` first. `beacon` and `victoriametrics` should both be running, and `caddy` too if you use the built-in HTTPS. If one is not, look for the error in `docker compose logs beacon`.
+
+If the services are fine but `http://SERVER-IP:17001` does not open, that is expected: the port is only open to the server itself. On a server, [use a domain](https.md).
 
 ### The certificate is not valid {#certificate}
 
-Check that the domain points at this server and that ports 80 and 443 are open. `docker compose logs caddy` says why a certificate was refused.
+When a certificate cannot be issued, it is usually because the domain does not point at this server, or because ports 80 and 443 are not open. Check both. `docker compose logs caddy` gives the exact reason.
 
 ### A port is already in use {#port-in-use}
 
-If it is 80 or 443, the server has a reverse proxy already. Delete `COMPOSE_PROFILES=https` from `.env` and [set up that proxy](https.md#own-proxy).
+If the port is 80 or 443, the server already has a reverse proxy. Delete `COMPOSE_PROFILES=https` from `.env` and [have that proxy forward to Beacon](https.md#own-proxy) instead.
 
 ### The sign-in page comes back after signing in {#sign-in-again}
 
-A browser keeps you signed in only at `https://` or, on the same computer, at `http://localhost:17001`. Open Beacon at its domain.
+You have most likely opened Beacon at `http://` with an IP address or a domain. A browser only keeps you signed in at an `https://` address. The one exception is `http://localhost:17001` on the computer Beacon is installed on. Open Beacon at its `https://` domain and sign in again.
 
 ### The link for the first account has expired {#setup-link}
 
-Run `docker compose exec beacon beacon setup` again.
+The link expires after 30 minutes, and after it has been used once. Run `docker compose exec beacon beacon setup` again to get a new one.
 
 ### An owner forgot the password {#owner-password}
 
-Run this, open the link it prints and choose a new password. Add your SSH keys again afterwards.
+On the server, run the command below, open the link it prints and choose a new password.
+
+::: warning
+Resetting a password this way also removes the account's SSH keys and passkeys. Add them again afterwards.
+:::
 
 ```bash
 docker compose exec beacon beacon user reset USERNAME
 ```
 
-`docker compose exec beacon beacon user list` shows the usernames.
+If you have forgotten the username as well, `docker compose exec beacon beacon user list` shows them.
 
 ### The phone with the two-step codes is lost {#lost-two-step}
 
-Sign in with a recovery code. Without one, ask an owner to [reset it](people.md#recover). An owner runs:
+Try signing in with a recovery code first. If you have none, ask an owner to [reset two-factor sign-in](people.md#recover) for you. If the phone belonged to the only owner, run this on the server:
 
 ```bash
 docker compose exec beacon beacon user two-factor-reset USERNAME
@@ -47,40 +52,42 @@ docker compose exec beacon beacon user two-factor-reset USERNAME
 
 ### A machine is not ready {#machine-not-ready}
 
-Open its page, press **Check SSH**, and go by the result:
+Open the machine's page, click **Check SSH**, and see which result it reports:
 
 | Result | What to do |
 | --- | --- |
 | **Unreachable** | Check the address and port, and let Beacon's address through the machine's firewall. For a machine in a private network, [let it connect to Beacon](../reference/ssh.md#behind-nat) |
-| **Login failed** | Copy the script under **Setup** and run it again as root. An account other than `beacon` must exist on the machine |
-| **Host key changed** | If the machine was reinstalled, choose **Remove** in the **⋯** menu and add it again. If it was not, find out why first |
+| **Login failed** | Copy the script under **Setup** and run it again on the machine as root. If you use an account other than `beacon`, make sure it exists on the machine |
+| **Host key changed** | If the machine was reinstalled, choose **Remove** in the **⋯** menu and add it again. If it was not, do not connect until you know why the key changed |
 | **Handshake failed** | Run `sshd -t` on the machine, then read sshd's log |
-| **Timed out** | Check again a little later. If it stays, check the network |
-| **No certificate used** | The machine's sshd lets anyone in unchecked. Look at its settings, such as `PermitEmptyPasswords` |
+| **Timed out** | Check again a little later. If it still times out, check the network between Beacon and the machine |
+| **No certificate used** | The machine's sshd lets people in without checking who they are. Look at its authentication settings, such as `PermitEmptyPasswords` |
 | **Connector offline** | Run `systemctl restart beacon-connector` on the machine |
 | **Gateway unreachable** | Get the machine that is the gateway ready first |
 
-### Your own ssh cannot connect {#ssh-port}
+### ssh on your own computer cannot connect {#ssh-port}
 
-If it times out, open port 17002 on the server. Behind a CDN, [give SSH an address of its own](https.md#ports).
-If it says `Permission denied`, [add your SSH key](login.md#own-client) under **My account**.
+- It times out: port 17002 is not open on the server. If the domain is behind a CDN, you also need to [give SSH its own address](https.md#ports).
+- It says `Permission denied`: Beacon does not have your public key yet. [Add your SSH key](login.md#own-client) under **My account**.
 
 ## Monitoring {#monitoring}
 
 ### A monitor stays Unknown {#monitor-unknown}
 
-Open **Monitoring › Probe locations**: at least one must say **Reporting**. For one that is **Not reporting**, read `docker logs beacon-probe` on its machine.
-A push monitor waits for the job's first call.
+A monitor has no state until a probe location checks it. Open **Monitoring › Probe locations** and see whether at least one location says **Reporting**. For a location that says **Not reporting**, read `docker logs beacon-probe` on its machine.
+
+A push monitor is different: it waits for your job to call the push address for the first time.
 
 ### A service on Beacon's own server shows Down {#localhost}
 
-Inside a container, `localhost` is the container. Use the server's address on your network instead.
+Beacon runs in a container, and inside a container `localhost` is the container, not the server. Change the address in the monitor to the server's address on your private network.
 
 ### No notification arrives {#no-notification}
 
-Open the alert and read **Notification record**. It has each channel's result and the reason it failed.
-If no channel is there, tick one on the monitor, then press **Send a test** under **Notification channels**.
+Open the alert and look at the **Notification record**. It shows whether each channel sent its message, and why one failed.
+
+If the record lists no channel at all, the monitor has no notification channel. Tick one on the monitor, then click **Send a test** under **Notification channels** to confirm that it arrives.
 
 ## Next {#next}
 
-- [Report a problem](https://github.com/openlinkos/beacon/issues)
+- [Not here? Report the problem on GitHub](https://github.com/openlinkos/beacon/issues)
