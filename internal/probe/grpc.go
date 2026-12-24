@@ -129,11 +129,13 @@ func (p *Prober) grpc(ctx context.Context, m GRPCModule, target string) Result {
 	protocols := new(http.Protocols)
 	scheme := "http"
 	tr := &http.Transport{DialContext: p.dial(m.IPConfig), DisableKeepAlives: true, Protocols: protocols}
+	var rt http.RoundTripper = tr
 	if m.TLS {
 		scheme = "https"
 		protocols.SetHTTP2(true)
 		insecure := m.TLSConfig != nil && m.TLSConfig.InsecureSkipVerify
 		tr.TLSClientConfig = &tls.Config{RootCAs: p.RootCAs, MinVersion: tls.VersionTLS12, InsecureSkipVerify: insecure} //nolint:gosec // G402: only when the module asks for it
+		rt = newCertTransport(tr)
 	} else {
 		protocols.SetUnencryptedHTTP2(true)
 	}
@@ -154,7 +156,7 @@ func (p *Prober) grpc(ctx context.Context, m GRPCModule, target string) Result {
 	if dl, ok := ctx.Deadline(); ok {
 		req.Header.Set("Grpc-Timeout", strconv.FormatInt(max(time.Until(dl).Milliseconds(), 1), 10)+"m")
 	}
-	resp, err := (&http.Client{Transport: tr}).Do(req)
+	resp, err := (&http.Client{Transport: rt}).Do(req)
 	if err != nil {
 		return fail(grpcFailure(ctx, err), err)
 	}

@@ -2,6 +2,7 @@ package probe
 
 import (
 	"bufio"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -11,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/pem"
+	"errors"
 	"io"
 	"log"
 	"math/big"
@@ -694,5 +696,125 @@ func TestFifthProtocolChecks(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "http.tls_config.cert_file") || !strings.Contains(err.Error(), "http.oauth2.client_secret_file") ||
 		strings.Contains(err.Error(), "ca_file") || strings.Contains(err.Error(), "proxy_auth") {
 		t.Errorf("the secret files are checked: %v", err)
+	}
+}
+
+// resetting is a listener of connections that end as Windows ends one whose server closed it with something
+// unread: the client gets a reset, and nothing of the alert that was sent just before.
+type resetting struct{ net.Listener }
+
+func (l resetting) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	_ = c.(*net.TCPConn).SetLinger(0)
+	return alertless{c}, nil
+}
+
+type alertless struct{ net.Conn }
+
+func (c alertless) Write(p []byte) (int, error) {
+	if len(p) <= alertSize {
+		return len(p), nil
+	}
+	return c.Conn.Write(p)
+}
+
+// TestClientCertificateReset: a server that asks for a client certificate and does not get a good one is a TLS
+// failure, though its alert is lost and the connection reset. A server that asked for none and resets the
+// connection is a failed connection.
+func TestClientCertificateReset(t *testing.T) {
+	ca, other := newTestCA(t), newTestCA(t)
+	pair, _, _ := ca.issue(t, 2, false, "api.example.test")
+	_, cert, key := other.issue(t, 3, true)
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.cert)
+	dir := t.TempDir()
+	writeSecret(t, dir, "client.pem", cert+key)
+	p := &Prober{SecretsDir: dir, RootCAs: roots}
+	serve := func(version uint16, h2 bool, auth tls.ClientAuthType) *httptest.Server {
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
+		srv.Listener, srv.EnableHTTP2 = resetting{srv.Listener}, h2
+		srv.TLS = &tls.Config{Certificates: []tls.Certificate{pair}, ClientAuth: auth, ClientCAs: roots, MinVersion: tls.VersionTLS12, MaxVersion: version}
+		srv.Config.ErrorLog = log.New(io.Discard, "", 0) // the handshakes refused on purpose
+		srv.StartTLS()
+		t.Cleanup(srv.Close)
+		return srv
+	}
+	for _, version := range []uint16{tls.VersionTLS12, tls.VersionTLS13} {
+		name := tls.VersionName(version)
+		none, another := TLSConfig{ServerName: "api.example.test"}, TLSConfig{ServerName: "api.example.test", CertFile: "client.pem", KeyFile: "client.pem"}
+		for _, h2 := range []bool{false, true} {
+			srv := serve(version, h2, tls.RequireAndVerifyClientCert)
+			r := p.runT(httpModule(HTTPModule{TLSConfig: &none}), srv.URL)
+			if wantReason(t, name+", no certificate", r, ReasonTLS); !strings.Contains(r.Detail, "asked for a client certificate, got none") {
+				t.Errorf("%s, no certificate: %s", name, r.Detail)
+			}
+			r = p.runT(httpModule(HTTPModule{TLSConfig: &another}), srv.URL)
+			if wantReason(t, name+", another CA's certificate", r, ReasonTLS); !strings.Contains(r.Detail, "asked for a client certificate, got the probe's") {
+				t.Errorf("%s, another CA's certificate: %s", name, r.Detail)
+			}
+		}
+		insecure := ServiceTLS{TLS: true, TLSConfig: &TLSConfig{InsecureSkipVerify: true}}
+		addr := serve(version, true, tls.RequireAnyClientCert).Listener.Addr().String()
+		wantReason(t, name+", gRPC", runService(t, p, Module{Prober: "grpc", GRPC: GRPCModule{ServiceTLS: insecure}}, addr), ReasonTLS)
+		wantReason(t, name+", Redis", runService(t, p, Module{Prober: "redis", Redis: RedisModule{ServiceTLS: insecure}}, addr), ReasonTLS)
+		wantReason(t, name+", not asked for", p.runT(httpModule(HTTPModule{TLSConfig: &another}), serve(version, false, tls.NoClientCert).URL), ReasonConnect)
+	}
+}
+
+// ending is a connection that sends n bytes and then fails with err.
+type ending struct {
+	net.Conn
+	n   int
+	err error
+}
+
+func (c *ending) Read(p []byte) (int, error) {
+	n := min(c.n, len(p))
+	if c.n -= n; n > 0 {
+		return n, nil
+	}
+	return 0, c.err
+}
+
+func (c *ending) Write([]byte) (int, error) { return 0, c.err }
+
+// TestCertConn: what a server does after it has asked for a client certificate, and what that makes of the
+// connection's end.
+func TestCertConn(t *testing.T) {
+	reset := errors.New("connection reset by peer")
+	for _, c := range []struct {
+		name  string
+		asked bool
+		sent  int
+		err   error
+		want  string
+	}{
+		{"it did not ask", false, 0, reset, ReasonConnect},
+		{"it said nothing", true, 0, reset, ReasonTLS},
+		{"it closed", true, 0, io.EOF, ReasonTLS},
+		{"it sent an alert", true, alertSize, reset, ReasonTLS},
+		{"it went on, with a session ticket say", true, 200, reset, ReasonConnect},
+		{"it did not answer in time", true, 0, os.ErrDeadlineExceeded, ReasonTimeout},
+		{"the probe closed", true, 0, net.ErrClosed, ReasonConnect},
+	} {
+		conn := &certConn{Conn: &ending{n: c.sent, err: c.err}}
+		if c.asked {
+			if _, err := conn.answer(&tls.CertificateRequestInfo{}, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		_, err := io.Copy(io.Discard, struct{ io.Reader }{conn})
+		if errors.Is(c.err, io.EOF) && err == nil {
+			err = c.err
+		}
+		if got := classify(context.Background(), err); got != c.want || !errors.Is(err, c.err) {
+			t.Errorf("%s: reading, %s (%v), want %s", c.name, got, err, c.want)
+		}
+		if _, err = conn.Write([]byte("GET")); classify(context.Background(), err) != c.want {
+			t.Errorf("%s: writing, %v, want %s", c.name, err, c.want)
+		}
 	}
 }
