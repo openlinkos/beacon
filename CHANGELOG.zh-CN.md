@@ -18,7 +18,7 @@
 #### 升级前
 
 - 升级前请先备份 Beacon。如需退回旧版本，请恢复这份备份。旧版本使用升级后的数据时，下面提到的 Webhook 或 Slack 地址会收不到部分告警。
-- 还没有通知渠道时，在设置里填写的 Webhook 或 Slack 地址，首次启动时会转为通知渠道，收到的告警与之前相同，无需操作。如果有脚本通过 API 设置这些地址，请改用 `/api/v1/notification-channels`。
+- 早期版本在设置里填写的 Webhook 或 Slack 地址，首次启动时会转为通知渠道，收到的告警与之前相同，无需操作。如果有脚本通过 API 设置这些地址，请改用 `/api/v1/notification-channels`。
 - 控制台有些页面在 rc.65 及更早的版本里换过地址，例如 `/workspace/silences` 和 `/workspace/settings/ssh`。旧地址不再跳转，收藏过的请从菜单打开页面后重新收藏。
 - rc.13 之前分享的告警和会话链接不再有效，仍需要的请重新分享。
 - 如果 vmalert 使用了 Beacon 自带的规则文件，请删除 `rules/` 里的 `probes.yml` 和 `expiry.yml`，再重启 vmalert。`ProbeLocationDown` 和 `ResourceExpiring` 由 Beacon 自己触发。
