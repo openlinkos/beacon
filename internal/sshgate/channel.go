@@ -223,6 +223,18 @@ func (c *conn) session(nc ssh.NewChannel) {
 		defer close(done)
 		for r := range treqs {
 			if r.Type == "exit-status" {
+				// A session Beacon closed did not end of itself. The machine's shell, its channel closing,
+				// may still end with status 0 and say so before the channel is gone: that status is not
+				// passed on, so that the agent never reads a session Beacon stopped as one that succeeded.
+				s.mu.Lock()
+				stopped := s.stopped != ""
+				s.mu.Unlock()
+				if stopped {
+					if r.WantReply {
+						_ = r.Reply(false, nil)
+					}
+					continue
+				}
 				var p struct{ Status uint32 }
 				if ssh.Unmarshal(r.Payload, &p) == nil {
 					n := int(p.Status)

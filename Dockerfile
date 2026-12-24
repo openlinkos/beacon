@@ -9,7 +9,7 @@
 # updated by Dependabot.
 
 # The data directories belong to nonroot (65532): a new named volume takes this ownership.
-FROM --platform=$BUILDPLATFORM docker.io/library/busybox:1.38@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4 AS files
+FROM --platform=$BUILDPLATFORM docker.io/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5 AS files
 RUN mkdir -p /out/var/lib/beacon /out/var/lib/beacon-probe /out/etc/beacon/catalog /out/etc/beacon/monitors \
  && chown 65532:65532 /out/var/lib/beacon /out/var/lib/beacon-probe \
  && chmod 0700 /out/var/lib/beacon /out/var/lib/beacon-probe
