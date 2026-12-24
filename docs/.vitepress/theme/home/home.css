@@ -147,8 +147,7 @@
   gap: 12px;
 }
 
-.home .home-actions a,
-.home .home-button {
+.home .home-actions a {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -168,8 +167,7 @@
   isolation: isolate;
 }
 
-.home .home-actions a:first-child,
-.home .home-button.filled {
+.home .home-actions a:first-child {
   border: 0;
   background: linear-gradient(180deg, var(--fill-lit), var(--fill));
   box-shadow:
@@ -179,8 +177,7 @@
 }
 
 /* its shadow, and on what is not filled a lighter face, shown by their opacity */
-.home .home-actions a::after,
-.home .home-button::after {
+.home .home-actions a::after {
   position: absolute;
   z-index: -1;
   inset: 0;
@@ -192,26 +189,22 @@
   transition: opacity var(--quick) var(--ease);
 }
 
-.home .home-actions a:first-child::after,
-.home .home-button.filled::after {
+.home .home-actions a:first-child::after {
   background: none;
   box-shadow:
     0 0 0 4px color-mix(in oklab, var(--fill) 14%, transparent),
     0 12px 28px -10px rgb(0 0 0 / 0.55);
 }
 
-.home .home-actions a:hover,
-.home .home-button:hover {
+.home .home-actions a:hover {
   transform: translateY(-1px);
 }
 
-.home .home-actions a:hover::after,
-.home .home-button:hover::after {
+.home .home-actions a:hover::after {
   opacity: 1;
 }
 
-.home .home-actions a:active,
-.home .home-button:active {
+.home .home-actions a:active {
   transform: translateY(0.5px);
 }
 
