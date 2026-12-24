@@ -211,9 +211,7 @@ type kv struct{ K, V string }
 // or Unreachable), in the tone of what that makes of the monitor, and Note says so.
 type probeRow struct {
 	Location, Service, Instance, Module      string
-	OK                                       bool
 	State, Since, Reason, Detail, Tone, Note string
-	Checked, CheckedISO                      string
 }
 
 // upsideDown says a check of an upside-down monitor in words, as the console does: what it found
@@ -228,7 +226,6 @@ func (s *Server) upsideDown(r *probeRow, reached bool) {
 
 type relatedRow struct {
 	Title, Severity, SeverityClass, Why, Href string
-	Acked                                     bool
 }
 
 type eventRow struct {
@@ -238,9 +235,9 @@ type eventRow struct {
 	Probe                                       *probeEvent
 }
 type probeEvent struct {
-	ID, Summary, RecoveryHint, Requested, Completed, ISO string
-	Open                                                 bool
-	Rows                                                 []probeRow
+	Summary, RecoveryHint string
+	Open                  bool
+	Rows                  []probeRow
 }
 
 type noteRow struct{ By, Via, At, ISO, Text string }
@@ -251,16 +248,15 @@ type commandRow struct {
 }
 
 type sessionRow struct {
-	ID, Agent, Via, Machine, Kind, Command, Started, Duration, Exit, Href string
-	Failed, Open                                                          bool
-	Commands                                                              []commandRow
+	Agent, Via, Machine, Kind, Command, Started, Duration, Exit, Href string
+	Failed, Open                                                      bool
+	Commands                                                          []commandRow
 }
 
 type changeRow struct {
 	At, Source, Kind, Summary, About, Href string
 }
 
-// alertActions are the forms the alert's page offers someone signed in with alerts:write.
 type handoverNote struct{ Preview, Full string }
 
 type alertAgentRun struct {
@@ -268,41 +264,41 @@ type alertAgentRun struct {
 }
 
 type alertPage struct {
-	shell                                                                        `json:"-"`
-	L                                                                            labels
-	ID, Heading, Status, StatusClass, Severity, SeverityClass, When, Description string
-	Service                                                                      string
-	Ownership, Escalation                                                        string
-	HookState, PeopleDelivery                                                    string
-	HookFailed, PeopleDeliveryFailed                                             bool
-	PhoneCancellation, PhoneAcknowledgement                                      string
-	PhoneCancellationPending                                                     bool
-	AgentRun                                                                     *alertAgentRun
-	Handover                                                                     handoverNote
-	LatestNote                                                                   *noteRow
-	Services                                                                     []string
-	Labels                                                                       []kv
-	Runbook, Dashboard, Window                                                   string
-	Probes                                                                       []probeRow
-	ProbesNote, ProbesError                                                      string
-	Related                                                                      []relatedRow
-	Events                                                                       []eventRow
-	Agents                                                                       []string
-	Notes                                                                        []noteRow
-	SessionsLine                                                                 string
-	SessionsHint                                                                 string
-	Sessions                                                                     []sessionRow
-	Changes                                                                      []changeRow
-	Channel                                                                      string
-	Paused                                                                       bool
-	SharedViewHint                                                               string
+	shell                                                                    `json:"-"`
+	L                                                                        labels
+	Heading, Status, StatusClass, Severity, SeverityClass, When, Description string
+	Service                                                                  string
+	Ownership, Escalation                                                    string
+	HookState, PeopleDelivery                                                string
+	HookFailed, PeopleDeliveryFailed                                         bool
+	PhoneCancellation, PhoneAcknowledgement                                  string
+	PhoneCancellationPending                                                 bool
+	AgentRun                                                                 *alertAgentRun
+	Handover                                                                 handoverNote
+	LatestNote                                                               *noteRow
+	Services                                                                 []string
+	Labels                                                                   []kv
+	Runbook, Dashboard, Window                                               string
+	Probes                                                                   []probeRow
+	ProbesNote, ProbesError                                                  string
+	Related                                                                  []relatedRow
+	Events                                                                   []eventRow
+	Agents                                                                   []string
+	Notes                                                                    []noteRow
+	SessionsLine                                                             string
+	SessionsHint                                                             string
+	Sessions                                                                 []sessionRow
+	Changes                                                                  []changeRow
+	Channel                                                                  string
+	Paused                                                                   bool
+	SharedViewHint                                                           string
 }
 
 func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeline, g bridge.GroupView, a access) alertPage {
 	now := s.now()
 	al := ev.Alert
 	p := alertPage{shell: s.viewOnly(r, s.t("Alert"), al.Title, a),
-		L: s.labels(), ID: al.ID, Heading: al.Title, Description: al.Description,
+		L: s.labels(), Heading: al.Title, Description: al.Description,
 		Service: al.Service, Services: al.Services, Severity: s.severity(al.Severity), SeverityClass: tone(al.Severity),
 		Runbook: external(g.Runbook), Dashboard: external(g.Dashboard),
 		Window: s.t("Window: %s to %s", s.clock(ev.Window.From), s.clock(ev.Window.To))}
@@ -378,7 +374,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 	p.ProbesError = ev.Probes.Error
 	for _, r := range ev.Related {
 		p.Related = append(p.Related, relatedRow{Title: r.Title, Severity: s.severity(r.Severity), SeverityClass: tone(r.Severity), Why: r.Why,
-			Acked: r.Acked, Href: s.relatedLink(link.AlertPath(r.ID))})
+			Href: s.relatedLink(link.AlertPath(r.ID))})
 	}
 	p.Events = s.events(tl, a, p.L, r.URL.Query().Get("probe"), g.Status == "firing")
 	for _, c := range ev.Done.Agents {
@@ -498,10 +494,7 @@ func currentHandover(tl bridge.Timeline, ack *store.Ack) handoverNote {
 func (s *Server) probes(pe bridge.ProbeEvidence, from time.Time, l labels) []probeRow {
 	var out []probeRow
 	for _, r := range pe.Results {
-		row := probeRow{Location: r.Location, Service: r.Service, Instance: r.Instance, Module: r.Module, OK: r.OK, Reason: r.Reason}
-		if !r.LastSeen.IsZero() {
-			row.Checked, row.CheckedISO = s.short(r.LastSeen), iso(r.LastSeen)
-		}
+		row := probeRow{Location: r.Location, Service: r.Service, Instance: r.Instance, Module: r.Module, Reason: r.Reason}
 		switch {
 		case r.Stale:
 			row.State, row.Tone = l.Stale, "warning"
@@ -851,10 +844,7 @@ func (s *Server) agentEvent(e bridge.Event) (text, detail string) {
 // probeEvent renders an on-demand check; of an upside-down monitor (upside), each location's check says
 // what it found, and none reached is what would end the alert.
 func (s *Server) probeEvent(e bridge.Event, l labels, open, firing, upside bool) *probeEvent {
-	p := &probeEvent{ID: e.ID, Open: open, ISO: iso(e.At), Completed: s.t("Completed at %s", s.clock(e.At))}
-	if e.By != "" {
-		p.Requested = s.t("Requested by %s", e.By)
-	}
+	p := &probeEvent{Open: open}
 	var passed, failed, missing int
 	for _, o := range e.Probes {
 		r := probeRow{Location: o.Location, Instance: o.Instance, Module: o.Module, Reason: o.Reason}
@@ -896,7 +886,7 @@ func (s *Server) probeEvent(e bridge.Event, l labels, open, firing, upside bool)
 func (s *Server) sessions(views []bridge.SessionView, a access) []sessionRow {
 	out := make([]sessionRow, 0, len(views))
 	for _, v := range views {
-		row := sessionRow{ID: v.ID, Agent: v.Agent, Via: s.via(v.Via), Machine: v.Machine, Kind: s.kind(v.Kind),
+		row := sessionRow{Agent: v.Agent, Via: s.via(v.Via), Machine: v.Machine, Kind: s.kind(v.Kind),
 			Started: s.clock(v.Started), Exit: s.exit(v.Exit), Failed: v.Exit != nil && *v.Exit != 0, Open: v.Ended == nil,
 			Href: s.relatedLink(link.SessionPath(v.ID))}
 		if v.Ended != nil {

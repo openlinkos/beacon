@@ -11,8 +11,6 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"just now": "刚刚",
 
 	// Incident handover checks.
-	"Completed at %s":          "于 %s 完成",
-	"Requested by %s":          "由 %s 发起",
 	"No observations recorded": "没有检测结果",
 
 	// Machine SSH readiness.

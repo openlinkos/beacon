@@ -1,10 +1,10 @@
 package web
 
 import (
+	"html/template"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -17,12 +17,10 @@ import (
 	"github.com/openlinkos/beacon/internal/web/link"
 )
 
-// browser is a person at the console: the cookies the console set, and the CSRF secret of the last
-// page that had one.
+// browser is a person at the console: the cookies the console set.
 type browser struct {
 	e       *env
 	cookies map[string]*http.Cookie
-	csrf    string
 	headers map[string]string
 }
 
@@ -36,18 +34,9 @@ type answer struct {
 	header http.Header
 }
 
-var csrfRe = regexp.MustCompile(`name="csrf" value="([^"]+)"`)
-
-func (b *browser) do(method, path string, form url.Values) answer {
+func (b *browser) get(path string) answer {
 	b.e.t.Helper()
-	var body io.Reader
-	if form != nil {
-		body = strings.NewReader(form.Encode())
-	}
-	req := httptest.NewRequest(method, path, body)
-	if form != nil {
-		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	}
+	req := httptest.NewRequest(http.MethodGet, path, nil)
 	for k, v := range b.headers {
 		req.Header.Set(k, v)
 	}
@@ -66,24 +55,7 @@ func (b *browser) do(method, path string, form url.Values) answer {
 		}
 	}
 	out, _ := io.ReadAll(res.Body)
-	a := answer{code: res.StatusCode, body: string(out), header: res.Header}
-	if m := csrfRe.FindStringSubmatch(a.body); m != nil {
-		b.csrf = m[1]
-	}
-	return a
-}
-
-func (b *browser) get(path string) answer { return b.do(http.MethodGet, path, nil) }
-
-// post sends a form with the page's CSRF secret.
-func (b *browser) post(path string, form url.Values) answer {
-	if form == nil {
-		form = url.Values{}
-	}
-	if form.Get("csrf") == "" {
-		form.Set("csrf", b.csrf)
-	}
-	return b.do(http.MethodPost, path, form)
+	return answer{code: res.StatusCode, body: string(out), header: res.Header}
 }
 
 // sharedPages are the pages a signed link opens, with what each must show of the test's data.
@@ -238,10 +210,11 @@ func TestViewOnlyLinks(t *testing.T) {
 		link.AlertPath(e.id):               "/workspace/alerts/" + e.id,
 		link.SessionPath(sessionID):        "/workspace/sessions/" + sessionID,
 		"/console":                         "/workspace/",
+		"/console/":                        "/workspace/",
+		"/console/machines/edge-1?page=2":  "/workspace/machines/edge-1?page=2",
 		"/console/alerts?state=firing":     "/workspace/alerts?state=firing",
 		"/console/setup?code=abc":          "/workspace/setup?code=abc",
 		"/console/sign-in?next=%2Fconsole": "/workspace/sign-in?next=%2Fconsole",
-		"/console/incident-outcomes/x":     "/workspace/incident-outcomes/x",
 	} {
 		if a := e.browser().get(path); a.code != http.StatusFound || a.header.Get("Location") != want {
 			t.Errorf("%s: %d %q, want %q", path, a.code, a.header.Get("Location"), want)
@@ -268,16 +241,25 @@ func TestTimelineKinds(t *testing.T) {
 }
 
 func TestIcons(t *testing.T) {
-	for _, name := range iconNames {
-		if !strings.Contains(string(sprite), `<symbol id="i-`+name+`"`) {
-			t.Errorf("the sprite lacks %s", name)
+	for _, page := range []struct {
+		names  []string
+		sprite template.HTML
+	}{{iconNames, sprite}, {statusIcons, statusSprite}} {
+		icon := iconFuncs(page.names)["icon"].(func(string) (template.HTML, error))
+		for _, name := range page.names {
+			if !strings.Contains(string(page.sprite), `<symbol id="i-`+name+`"`) {
+				t.Errorf("the sprite lacks %s", name)
+			}
+			if _, err := icon(name); err != nil {
+				t.Error(err)
+			}
 		}
-	}
-	if _, err := icon("no-such-icon", ""); err == nil {
-		t.Error("an unknown icon draws")
-	}
-	if strings.Contains(string(sprite), "<script") || strings.Contains(string(sprite), "style=") {
-		t.Error("the sprite holds more than shapes")
+		if _, err := icon("no-such-icon"); err == nil {
+			t.Error("an unknown icon draws")
+		}
+		if strings.Contains(string(page.sprite), "<script") || strings.Contains(string(page.sprite), "style=") {
+			t.Error("the sprite holds more than shapes")
+		}
 	}
 }
 

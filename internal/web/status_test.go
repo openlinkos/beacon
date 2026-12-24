@@ -439,18 +439,15 @@ func TestStatusOwnHost(t *testing.T) {
 func TestStatusRobots(t *testing.T) {
 	e := newStatusEnv(t)
 	r := e.get("/robots.txt")
-	// the public pages are read, the console, the API, MCP and the old paths of signed links are not
+	// the public pages are read, the console, the API and MCP are not
 	want := "User-agent: *\nAllow: /\nAllow: /status\nAllow: /static/\n" +
-		"Disallow: /console\nDisallow: /api/\nDisallow: /mcp\nDisallow: /alerts/\nDisallow: /sessions/\n"
+		"Disallow: /console\nDisallow: /api/\nDisallow: /mcp\n"
 	if r.code != http.StatusOK || r.body != want {
 		t.Errorf("robots: %q", r.body)
 	}
-	// the pages people open from the chat stay out of search engines, at their old paths too
+	// the pages people open from the chat stay out of search engines
 	if a := e.get("/console/alerts/" + e.incident); a.header.Get("X-Robots-Tag") == "" {
 		t.Error("the alert's page lost its X-Robots-Tag")
-	}
-	if a := e.get("/alerts/" + e.incident); a.header.Get("X-Robots-Tag") == "" {
-		t.Error("the alert's old path lost its X-Robots-Tag")
 	}
 	for _, path := range []string{"/status/public", "/"} {
 		if a := e.get(path); a.header.Get("X-Robots-Tag") != "" {

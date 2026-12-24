@@ -9,6 +9,7 @@
 #### Before you upgrade
 
 - Bookmarks of console pages whose address changed in rc.65 or earlier, such as `/workspace/silences` or `/workspace/settings/ssh`, no longer redirect. Open the page from the menu and save it again.
+- Shared links to alerts and sessions made before rc.13 no longer open. Share the page again for whoever still needs it.
 
 ## 0.3.0
 

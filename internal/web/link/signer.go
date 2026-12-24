@@ -117,24 +117,16 @@ func (s *Signer) mac(method, path, expiry, generation string) []byte {
 
 type resource struct{ kind, id string }
 
-// pageResource recognises only supported page and recording paths. The root aliases and canonical
-// paths of a resource share a generation, but their exact paths stay independently authenticated.
+// pageResource recognises only supported page and recording paths. The paths of a resource share a
+// generation, but each stays authenticated on its own.
 func pageResource(path string) resource {
-	relative, canonical := strings.CutPrefix(path, Root+"/")
-	if !canonical {
-		var rooted bool
-		relative, rooted = strings.CutPrefix(path, "/")
-		if !rooted {
-			return resource{}
-		}
-	}
+	relative, ok := strings.CutPrefix(path, Root+"/")
 	parts := strings.Split(relative, "/")
-	if len(parts) < 2 || !idRe.MatchString(parts[1]) {
+	if !ok || len(parts) < 2 || !idRe.MatchString(parts[1]) {
 		return resource{}
 	}
 	switch {
-	case parts[0] == "alerts" && (len(parts) == 2 ||
-		canonical && len(parts) == 4 && parts[2] == "episodes" && ValidEpisode(parts[3])):
+	case parts[0] == "alerts" && (len(parts) == 2 || len(parts) == 4 && parts[2] == "episodes" && ValidEpisode(parts[3])):
 		return resource{"alert", parts[1]}
 	case parts[0] == "sessions" && (len(parts) == 2 || len(parts) == 3 && parts[2] == "recording"):
 		return resource{"session", parts[1]}
@@ -155,7 +147,7 @@ func (s *Signer) current(r resource) (uint64, bool) {
 }
 
 // Grant represents one verified signed request. Its authenticated limits are kept privately for
-// deriving a canonical redirect or a recording link; Until is available to the page renderer.
+// deriving a recording link; Until is available to the page renderer.
 type Grant struct {
 	Until      time.Time
 	signer     *Signer
@@ -214,19 +206,17 @@ func (s *Signer) Verify(method, path, sig string) (time.Time, bool) {
 	return grant.Until, ok
 }
 
-// Derive authenticates the same page, its supported canonical move, or the recording needed by
-// its session replay. Derived links keep the verified expiry and generation, even if the resource
-// is revoked between this check and use of the derived URL.
+// Derive authenticates the same page, or the recording needed by its session replay. Derived links keep
+// the verified expiry and generation, even if the resource is revoked between this check and use of the
+// derived URL.
 func (s *Signer) Derive(method, target string, grant Grant) string {
 	r := pageResource(target)
 	if grant.signer != s || grant.method != method || r.kind == "" || r != grant.resource ||
 		!s.now().Before(time.Unix(grant.expiry, 0)) {
 		return ""
 	}
-	moved, _ := Moved(grant.path)
-	replay := r.kind == "session" && (grant.path == SessionPath(r.id) || moved == SessionPath(r.id))
-	recording := replay && target == RecordingPath(r.id)
-	if target != grant.path && target != moved && !recording {
+	recording := grant.path == SessionPath(r.id) && target == RecordingPath(r.id)
+	if target != grant.path && !recording {
 		return ""
 	}
 	current, ok := s.current(r)

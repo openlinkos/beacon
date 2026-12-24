@@ -5,15 +5,11 @@ import (
 	"strings"
 
 	"github.com/openlinkos/beacon/internal/i18n"
-	"github.com/openlinkos/beacon/internal/web/link"
 )
 
-// The site's root, and the console's old paths. / is public: the default status page, as /status
-// serves it, unless that page has a host name of its own (it lives there, and Beacon's own host is
-// then the console's); otherwise a landing page with the status pages, the way into the console, and
-// how to connect an agent. The console was at the root until 0.3.0; its old paths send people
-// on to /console, and the links handed out until then (signed for /alerts/{id} and /sessions/{id})
-// keep working until they expire.
+// The site's root. / is public: the default status page, as /status serves it, unless that page has a
+// host name of its own (it lives there, and Beacon's own host is then the console's); otherwise a
+// landing page with the status pages, the way into the console, and how to connect an agent.
 
 var landingTmpl = parseStatus("landing.html")
 
@@ -130,44 +126,4 @@ func (s *Server) consoleLink(r *http.Request, l i18n.Lang, onHost bool) (_ *link
 		return &linkView{Title: i18n.T(l, "Console"), URL: "/workspace/"}, true
 	}
 	return &linkView{Title: i18n.T(l, "Sign in"), URL: "/workspace/"}, false
-}
-
-// movedPaths are the console's pages as they were before it moved under /console.
-var movedPaths = []string{"/sign-in", "/alerts", "/alerts/{id}", "/machines", "/machines/{name}", "/sessions", "/sessions/{id}",
-	"/sessions/{id}/recording", "/tokens", "/config", "/config/history/{version}", "/agents", "/audit", "/changes"}
-
-func (s *Server) registerMoved(mux *http.ServeMux) {
-	for _, p := range movedPaths {
-		mux.HandleFunc("GET "+p, s.moved)
-	}
-}
-
-// moved sends a request for an old path on to the page's place under /console, with its query. A
-// signed link to an alert's or a session's page names the old path inside its signature: one that
-// verifies there goes on with a signature for the new path that expires when the old one does. Any
-// other signature (forged, expired, for another path) is dropped, and the page then judges the request
-// as it does any other: a plain 404, unless the reader is signed in or sends a token.
-func (s *Server) moved(w http.ResponseWriter, r *http.Request) {
-	headers(w)
-	w.Header().Set("Cache-Control", "no-store")
-	to, query := consolePath(r.URL.EscapedPath()), r.URL.RawQuery
-	if r.URL.Path == "/agents" { // the hooks' page, which was called Agents before agents had pages of their own
-		to = consolePath("/hooks")
-	}
-	if q := r.URL.Query(); q.Has(link.Param) {
-		sig := q.Get(link.Param)
-		q.Del(link.Param)
-		if now, ok := link.Moved(r.URL.Path); ok && s.Pages != nil && s.Pages.Signer != nil {
-			if grant, ok := s.Pages.Signer.VerifyGrant(http.MethodGet, r.URL.Path, sig); ok {
-				if movedSignature := s.Pages.Signer.Derive(http.MethodGet, now, grant); movedSignature != "" {
-					q.Set(link.Param, movedSignature)
-				}
-			}
-		}
-		query = q.Encode()
-	}
-	if query != "" {
-		to += "?" + query
-	}
-	http.Redirect(w, r, to, http.StatusPermanentRedirect) //nolint:gosec // G710: always a path under /console on this site
 }

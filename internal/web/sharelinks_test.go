@@ -72,24 +72,18 @@ func TestOwnerRevokesOutstandingSessionLinks(t *testing.T) {
 	if a.code != http.StatusOK || len(recordings) == 0 {
 		t.Fatalf("anonymous replay or scope: %d", a.code)
 	}
-	old := "/sessions/" + sessionID
-	old += "?" + legacy.Query(old)
-	redirect := anon.get(old)
-	if redirect.code != http.StatusPermanentRedirect || !strings.Contains(redirect.header.Get("Location"), "?s=") ||
-		anon.get(redirect.header.Get("Location")).code != http.StatusOK {
-		t.Fatalf("legacy link stopped too early: %d", redirect.code)
+	old := path + "?" + legacy.Query(path)
+	if a := anon.get(old); a.code != http.StatusOK {
+		t.Fatalf("legacy link stopped too early: %d", a.code)
 	}
 	other := e.link(link.AlertPath(e.id))
 	if err := e.b.RevokeShareLinks(context.Background(), owner, "session", sessionID); err != nil {
 		t.Fatalf("revocation: %v", err)
 	}
-	for _, removed := range []string{shared, recordings[0], redirect.header.Get("Location")} {
+	for _, removed := range []string{shared, recordings[0], old} {
 		if a := anon.get(removed); a.code != http.StatusNotFound {
 			t.Fatalf("revoked link still opens: %d", a.code)
 		}
-	}
-	if a := anon.get(old); a.code != http.StatusPermanentRedirect || a.header.Get("Location") != path {
-		t.Fatalf("old path re-issued a revoked credential: %d", a.code)
 	}
 	if a := anon.get(other); a.code != http.StatusOK {
 		t.Fatalf("revocation affected another resource: %d", a.code)

@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -216,90 +215,8 @@ func TestLandingPage(t *testing.T) {
 	}
 }
 
-func TestOldPathsMove(t *testing.T) {
+func TestPageLinks(t *testing.T) {
 	e := newEnv(t, i18n.EN)
-	b := e.owner()
-	for _, old := range []string{
-		"/sign-in?next=%2Fconsole%2Ftokens", "/alerts?state=firing&severity=critical", "/alerts/" + e.id + "?done=note", "/machines", "/machines/edge-1?page=2",
-		"/sessions?agent=codex", "/sessions/" + sessionID, "/sessions/" + sessionID + "/recording", "/tokens", "/config?before=3",
-		"/config/history/1", "/agents?hook=oncall", "/audit?q=add_note", "/changes?source=flux",
-	} {
-		for _, br := range []*browser{e.browser(), b} {
-			a := br.get(old)
-			want := "/console" + old
-			if rest, ok := strings.CutPrefix(old, "/agents"); ok { // the hooks' page was called Agents
-				want = "/console/hooks" + rest
-			}
-			if a.code != http.StatusPermanentRedirect || a.header.Get("Location") != want || a.header.Get("Cache-Control") != "no-store" {
-				t.Errorf("%s: %d %q", old, a.code, a.header.Get("Location"))
-			}
-		}
-	}
-	// followed, the old path is the console's page of that name
-	if a := b.get("/console/machines/edge-1?page=2"); a.code != http.StatusFound || a.header.Get("Location") != "/workspace/machines/edge-1?page=2" {
-		t.Errorf("the moved page: %d %q", a.code, a.header.Get("Location"))
-	}
-	if a := b.get("/console/"); a.code != http.StatusFound || a.header.Get("Location") != "/workspace/" {
-		t.Errorf("/console/: %d %q", a.code, a.header.Get("Location"))
-	}
-	// the forms post to the new paths only; nothing is posted to the old ones
-	if a := b.post("/alerts/"+e.id+"/notes", nil); a.code != http.StatusNotFound && a.code != http.StatusMethodNotAllowed {
-		t.Errorf("a form posted to the old path: %d", a.code)
-	}
-}
-
-func TestOldSignedLinks(t *testing.T) {
-	e := newEnv(t, i18n.EN)
-	until := e.now.Add(30 * time.Minute)
-	oldLink := func(path string, until time.Time) string {
-		return path + "?" + link.Param + "=" + e.signer.SignUntil(http.MethodGet, path, until)
-	}
-	for _, c := range []struct{ old, now string }{
-		{"/alerts/" + e.id, link.AlertPath(e.id)},
-		{"/sessions/" + sessionID, link.SessionPath(sessionID)},
-		{"/sessions/" + sessionID + "/recording", link.RecordingPath(sessionID)},
-	} {
-		// a link from the chat, made before the move: on to the new path, signed for it, expiring as it did
-		a := e.browser().get(oldLink(c.old, until) + "&lang=en")
-		u, err := url.Parse(a.header.Get("Location"))
-		if a.code != http.StatusPermanentRedirect || err != nil || u.Path != c.now || u.Query().Get("lang") != "en" {
-			t.Fatalf("%s: %d %q", c.old, a.code, a.header.Get("Location"))
-		}
-		got, ok := e.signer.Verify(http.MethodGet, u.Path, u.Query().Get(link.Param))
-		if !ok || !got.Equal(until.Truncate(time.Second)) {
-			t.Errorf("%s: the new link does not verify, or expires at %v rather than %v", c.old, got, until)
-		}
-		if a.header.Get("Cache-Control") != "no-store" {
-			t.Errorf("%s: a signed redirect may be cached", c.old)
-		}
-		if page := e.browser().get(u.String()); page.code != http.StatusOK {
-			t.Errorf("%s: following the new link: %d", c.old, page.code)
-		}
-
-		// forged, expired, for another path, or the new path's: no signature goes on, and the page is 404
-		for name, bad := range map[string]string{
-			"forged":       c.old + "?" + link.Param + "=" + strings.Repeat("A", 10) + ".AAAA",
-			"expired":      oldLink(c.old, e.now.Add(-time.Second)),
-			"another path": c.old + "?" + e.signer.Query("/alerts/other"),
-			"the new path": c.old + "?" + e.signer.Query(c.now),
-		} {
-			a := e.browser().get(bad)
-			u, _ := url.Parse(a.header.Get("Location"))
-			if a.code != http.StatusPermanentRedirect || u.Path != c.now || u.Query().Has(link.Param) {
-				t.Errorf("%s, %s: %d %q", c.old, name, a.code, a.header.Get("Location"))
-				continue
-			}
-			if page := e.browser().get(u.String()); page.code == http.StatusOK {
-				t.Errorf("%s, %s: the page opens", c.old, name)
-			}
-		}
-	}
-	// signed in, an expired old link still opens the alert, on the console
-	b := e.owner()
-	a := b.get(oldLink("/alerts/"+e.id, e.now.Add(-time.Minute)))
-	if page := b.get(a.header.Get("Location")); page.code != http.StatusFound || page.header.Get("Location") != "/workspace/alerts/"+e.id {
-		t.Errorf("signed in, an expired link: %d %q", page.code, page.header.Get("Location"))
-	}
 	// The alert sends the reader back to this incident after signing in for session history.
 	_, body, _ := e.get(e.link(link.AlertPath(e.id)), "")
 	if len(hrefs(body, link.SignInPath(link.AlertPath(e.id)))) == 0 || strings.Contains(body, sessionID) {
@@ -310,6 +227,15 @@ func TestOldSignedLinks(t *testing.T) {
 	}
 	if u := e.b.SessionPage(sessionID); !strings.HasPrefix(u, publicURL+"/console/sessions/"+sessionID+"?s=") {
 		t.Errorf("a session's link: %q", u)
+	}
+	// expired, a link opens nothing, unless its reader is signed in to the console
+	path := link.AlertPath(e.id)
+	expired := path + "?" + link.Param + "=" + e.signer.SignUntil(http.MethodGet, path, e.now.Add(-time.Minute))
+	if a := e.browser().get(expired); a.code != http.StatusNotFound {
+		t.Errorf("an expired link: %d", a.code)
+	}
+	if a := e.owner().get(expired); a.code != http.StatusFound || a.header.Get("Location") != "/workspace/alerts/"+e.id {
+		t.Errorf("signed in, an expired link: %d %q", a.code, a.header.Get("Location"))
 	}
 }
 

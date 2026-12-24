@@ -49,7 +49,7 @@ var static embed.FS
 
 // parse makes a page's template: the shell, the shared parts, then the page's own file.
 func parse(page string) *template.Template {
-	return template.Must(template.New("").Funcs(funcs).ParseFS(templates, "templates/shell.html", "templates/parts.html", "templates/"+page))
+	return template.Must(template.New("").Funcs(iconFuncs(iconNames)).ParseFS(templates, "templates/shell.html", "templates/parts.html", "templates/"+page))
 }
 
 var (
@@ -176,9 +176,8 @@ func (s *Server) reader(page func(*Server, http.ResponseWriter, *http.Request)) 
 	return func(w http.ResponseWriter, r *http.Request) { page(s.forRequest(r), w, r) }
 }
 
-// Register adds the pages' routes to mux: GET / is public (home.go), the console is under /workspace,
-// the pages a link opens under /console, and the paths those had before they moved there send people on
-// to their new place.
+// Register adds the pages' routes to mux: GET / is public (home.go), the console is under /workspace and
+// the pages a link opens under /console.
 func (s *Server) Register(mux *http.ServeMux) {
 	if s != nil && s.live == nil {
 		s.live = new(atomic.Pointer[webRuntime])
@@ -195,7 +194,6 @@ func (s *Server) Register(mux *http.ServeMux) {
 	})
 	mux.HandleFunc("GET /static/ol/{file}", s.static)
 	mux.HandleFunc("GET /static/ol/fonts/{file}", s.static)
-	s.registerMoved(mux)
 	s.registerStatus(mux)
 	if s.Console() {
 		s.registerConsole(mux)
@@ -219,9 +217,6 @@ func (s *Server) shared(page func(*Server, http.ResponseWriter, *http.Request)) 
 		toWorkspace(w, r)
 	}
 }
-
-// consolePath is the path of a page of the console: p under /console ("" for the overview).
-func consolePath(p string) string { return link.Root + p }
 
 // Console reports whether the console is served (it needs the store for its sign-ins).
 func (s *Server) Console() bool { return s != nil && s.Store != nil && s.Bridge != nil }

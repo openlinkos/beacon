@@ -8,8 +8,8 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// The choices the console offers when making or changing an agent (workspace_identity.go) and on the
-// OAuth consent page (oauth.go): presets within a role, scopes, token lifetimes.
+// The choices the console offers when making or changing an agent and on the OAuth consent page
+// (oauth.go): presets within a role, and what their scopes let an agent do.
 
 // presetOptions are the presets within role, the strongest selected unless selected names one.
 func (s *Server) presetOptions(role, selected string) []option {
@@ -71,5 +71,3 @@ type option struct {
 	Value, Label, Help string
 	Selected           bool
 }
-
-// ---- a value shown once
