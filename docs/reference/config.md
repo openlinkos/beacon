@@ -9,7 +9,7 @@ import "../.vitepress/reference/ref.css"
 
 # System settings
 
-Only an owner can change these settings. A change takes effect immediately. Durations are written as `30s`, `5m`, `4h` or `720h`; the console takes days too (`30d`).
+An owner can change these settings, and so can their agent with the preset [Owner](permissions.md#presets). A change takes effect immediately. Durations are written as `30s`, `5m`, `4h` or `720h`; the console takes days too (`30d`).
 
 ## System settings › General {#general}
 
@@ -131,7 +131,7 @@ When Pushover is the only channel, critical alerts go there immediately.
 | **Reporter**<br>`agents.reporter` |  | `token:NAME`, `agent:NAME` | Who may [report how the run went](webhooks.md#report-execution). Needs `alerts:report` |
 | **Enabled**<br>`agents.enabled` | `true` |  |  |
 
-Only a person can change a rule that runs a job, and only with a job of their own. **Send a test** calls the address once; a GitHub rule only checks its token.
+A rule that runs a job is added and changed by whoever saved the job, or by their agent, with `machines:ssh`. **Send a test** calls the address once; a GitHub rule only checks its token.
 
 ## Monitoring › Probe locations › Checks from Beacon {#beacons-own-probe-location}
 
@@ -164,7 +164,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
   -d '{"settings": {"feishu": {"monthly_budget": 20000}}}'
 ```
 
-The token needs `config:write` and `accounts:write`. A list, such as `agents` or `routing.routes`, is replaced as a whole. Send `if_version` with the `version` that `GET` returned, and the change is refused if someone else has made one in between (`settings.conflict`).
+The token needs `config:write` and `accounts:write`. An agent's, without the preset **Owner**, changes the sections `alerting` and `probe` only. A list, such as `agents` or `routing.routes`, is replaced as a whole. Send `if_version` with the `version` that `GET` returned, and the change is refused if someone else has made one in between (`settings.conflict`).
 
 ### Feishu {#feishu}
 

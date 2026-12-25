@@ -30,8 +30,8 @@ Each permission includes the ones above it. Someone who sees an item through sev
 
 | Who | May |
 | --- | --- |
-| Anyone | Use their own vault, which nobody else sees |
-| Owner | Manage all collections and export them together, change **Vault › Settings** |
+| Anyone | Use their own vault. Nobody else sees it, except the agents and emergency contacts they let in |
+| Owner, and their agent with the preset [Owner](permissions.md#presets) | Manage all collections and export them together, change **Vault › Settings** |
 | Vault admin (**Vault › Settings**, `credentials.admins`) | Manage all collections and export them together |
 
 - A shared item never becomes a personal one again. **Clone** makes a personal copy, without attachments and passkeys.
@@ -41,12 +41,20 @@ Each permission includes the ones above it. Someone who sees an item through sev
 
 ## Agents {#agents}
 
-| Access | In the API | The agent may |
-| --- | --- | --- |
-| **Use without seeing** | `use` | Send an API credential's request. Beacon adds the secret and takes it out of the answer |
-| **Read the secrets** | `read` | Also read the item, giving a reason that is recorded |
+You can give an agent an item, a collection or your own vault, for 1 to 365 days, with one of the collections' four permissions.
 
-Someone with **Manage** can give an agent access to an item or a whole collection, for 1 to 365 days. The access works on condition that the agent has the scope `secrets:use` and its owner can see the item; `read` also requires that the owner can see the item's secrets. Agents never get attachments or passkeys.
+| Permission | In the API | The agent may |
+| --- | --- | --- |
+| **View without secrets** | `use` | See the items, and send an API credential's request. Beacon adds the secret and takes it out of the answer |
+| **View** | `read` | Also read the secrets, giving a reason that is recorded, download attachments, and [export](#export) what it can read |
+| **Edit** | `edit` | Also add, change, trash and restore items, add attachments, and [import](#import-formats) a file |
+| **Manage** | `manage` | Also delete items for good, change the collection's name and members, and give other agents access |
+
+- An item or a collection is given by someone with **Manage** on it. Your own vault opens to your own agents only: click the edit button beside **My vault**.
+- The agent needs the scope `secrets:use`, which every preset has. It can never do more with an item than its owner can, and loses the access when its owner does.
+- An agent that gives another agent access gives no more than its own permission, and for no longer.
+- An agent exports a collection only when its owner manages it. Its files leave out passkeys.
+- Emergency access, Sends, favourites, and making or using passkeys stay with people.
 
 An endpoint is never at a loopback, private or link-local address. With **Allowed API hosts** (`credentials.allowed_hosts`) set, it must be on one of them.
 
@@ -79,7 +87,7 @@ An endpoint is never at a loopback, private or link-local address. With **Allowe
 | Give an agent access, make or use a passkey, name an emergency contact, ask for or approve emergency access | Unless you signed in or entered it within 15 minutes |
 | Copy or fill a password or code with the extension | Unless you signed in or entered it within 15 minutes |
 
-After five wrong passwords, you cannot try again for 15 minutes.
+After five wrong passwords, you cannot try again for 15 minutes. An agent is not asked, since its credential identifies it.
 
 ## Address matching {#matching}
 

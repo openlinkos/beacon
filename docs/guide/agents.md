@@ -36,18 +36,19 @@ A program that cannot open a web page, such as a script on a server, needs a tok
 
 For an agent to use Kubernetes clusters with `kubectl`, give it a token as well, because access granted in the browser does not cover clusters.
 
-## Let an agent use vault items {#secrets}
+## Let an agent use the vault {#secrets}
 
-Items in the vault are granted to an agent one by one, and each agent's grants are its own.
+When an agent needs something from the vault, you give it access, and each agent's access is its own.
 
-Open the item in the **Vault** and open **Access**. Under **Agent**, enter the agent's name as it was on the page where you allowed it, for example `claude-code`. Choose what it can do and for how long, then click **Give access**.
+Open the item in the **Vault** and open **Access**. Under **Agent**, enter the agent's name as it was on the page where you allowed it, for example `claude-code`. Choose a permission and for how long, then click **Give access**.
 
 ![An item's Access, being given to an agent](/media/guide/agent-secret-en.webp)
 
-There are two kinds of access:
+- **View without secrets** is enough for an API credential. Beacon adds the secret and sends the request, and the agent receives the result.
+- **View** also lets the agent read secrets, and every read is recorded.
+- **Edit** and **Manage** let it [look after the items](../reference/vault.md#agents) for you.
 
-- **Use without seeing** is for API credentials. Beacon adds the secret and sends the request, and the agent receives the result.
-- **Read the secrets** is for the other types of item. The agent can read the contents, and every read is recorded.
+For a whole collection or **My vault**, click the edit button beside its name and use **Agents** there.
 
 ## See what an agent did {#review}
 

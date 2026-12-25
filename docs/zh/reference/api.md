@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-9e9e79fd
+sourceHash: sha256-cd6084d8
 description: "Beacon 的 REST API：地址、令牌，以及每个接口的字段和错误码。"
 outline: [2, 3]
 pageClass: rf-page
@@ -35,6 +35,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 | --- | --- |
 | 地址 | 控制台地址下的 `/api/v1` |
 | 令牌是谁的，能做什么 | `GET /api/v1/me` |
+| Agent 的令牌 | 能做什么取决于[它的角色和所有者](permissions.md#presets)。少数只能由成员本人做的操作返回 `403` 和 `auth.person_required` |
 | 请求体 | JSON。接口没有的字段会被拒绝 |
 | 错误 | `{"error": "…", "code": "…"}`。程序里按[错误码](#error-codes)判断，错误码不会变 |
 | 令牌错误 | 同一地址 10 分钟内错 20 次，这 10 分钟剩下的时间里都会被拒绝：`429`，带 `Retry-After` |

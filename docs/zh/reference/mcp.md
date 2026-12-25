@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-06b5f918
+sourceHash: sha256-d6cac26c
 description: "Agent 在 Beacon 的 MCP 服务器上能用的工具，以及它们的参数和作用域。"
 pageClass: rf-page
 ---
@@ -19,7 +19,9 @@ import McpTools from '../../.vitepress/reference/McpTools.vue'
 | 错误 | `isError`。文字说明该怎么做，多数以[错误码](api.md#error-codes)开头 |
 | Agent 的一次运行 | 会做改动的工具可以带上 `run` 和 `reason`，之后用 `get_timeline` 就能按这次运行查到。也可以用请求头 `X-Beacon-Run` 和 `X-Beacon-Reason` |
 
-Kubernetes 用 [kubectl](../guide/kubernetes.md)。成员、Agent、令牌和设置只能在控制台、[REST API](api.md) 或[命令行](cli.md)里管理。
+Kubernetes 用 [kubectl](../guide/kubernetes.md)。成员、Agent、授权规则和设置没有对应的工具。[角色](permissions.md#presets)允许时，Agent 可以用自己的令牌通过 [REST API](api.md) 管理。
+
+[导入](api.md#import)密码时，Agent 把文件从磁盘直接发给 REST API，文件里的密钥不会进入对话。
 
 ## 身份 {#identity}
 

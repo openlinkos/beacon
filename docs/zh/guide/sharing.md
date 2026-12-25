@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-82330a70
+sourceHash: sha256-28dcf2e2
 ---
 
 # 共享密码
@@ -35,7 +35,7 @@ sourceHash: sha256-82330a70
 
 Agent 需要调用某个服务的 API 时，把这个服务的 API 凭据授权给它使用，密钥仍然留在密码库里。
 
-新建一个条目，类型选 **API 凭据**，填上**端点**（比如 `https://api.example.com`）和**密钥**。然后打开这个条目，展开**访问权限**，在 **Agent** 一栏填 Agent 的名称，选**使用但看不到**和有效期，点**授权**。
+新建一个条目，类型选 **API 凭据**，填上**端点**（比如 `https://api.example.com`）和**密钥**。然后打开这个条目，展开**访问权限**，在 **Agent** 一栏填 Agent 的名称，选**查看（不含密钥）**和有效期，点**授权**。
 
 ![条目的访问权限，正在授权一个 Agent](/media/guide/agent-secret-zh.webp)
 
