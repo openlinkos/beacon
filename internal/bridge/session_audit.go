@@ -55,6 +55,11 @@ type mayRead = func(p store.Principal, entries []store.AuditEntry) []bool
 // Until it is set nobody reads them.
 func (b *Bridge) SetVault(may mayRead) { b.vaultMayRead.Store(&may) }
 
+// SetPersonal gives the bridge the vault's word on which agents open somebody's own vault, whose credentials
+// their person alone gives (mayOpen). Until it is set there is no vault, and none does. It is asked in the
+// transactions that give a credential, so it takes no lock of the vault's.
+func (b *Bridge) SetPersonal(holds func(store.Agent) (bool, error)) { b.personal.Store(&holds) }
+
 // SetJobs gives the bridge the bastion's word on who may read the details of the entries about jobs. Until
 // it is set nobody reads them.
 func (b *Bridge) SetJobs(may mayRead) { b.jobsMayRead.Store(&may) }

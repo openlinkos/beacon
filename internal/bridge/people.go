@@ -332,8 +332,9 @@ func (b *Bridge) withinRole(who Actor, role string, subjects ...string) error {
 // person; beacon on the host; or a caller, read afresh, that holds every scope the agent's preset asks
 // for and reaches what the agent's rules reach, clusters and databases too. The owner preset asks for a
 // caller that administers, and so does an agent for another's credential (mayTakeOver). So a new
-// credential never carries more than whoever made it holds, now or after the owner's role changes. It
-// changes nothing.
+// credential never carries more than whoever made it holds, now or after the owner's role changes; and as
+// nobody holds another person's own vault, whatever they administer, nobody but its person gives one to an
+// agent that opens it (mayOpen). It changes nothing.
 func (b *Bridge) mayEquip(who Actor, a store.Agent) error {
 	if cliActor(who) {
 		return nil
@@ -344,6 +345,9 @@ func (b *Bridge) mayEquip(who Actor, a store.Agent) error {
 	}
 	if p.Person() && p.User == a.Owner {
 		return nil
+	}
+	if err := b.mayOpen(who, a); err != nil {
+		return err
 	}
 	wanted := a.Wanted()
 	if p.Agent != "" {
@@ -369,6 +373,26 @@ func (b *Bridge) mayEquip(who Actor, a store.Agent) error {
 		if err := b.givesRules(p, store.Subject{Kind: store.SubjectAgent, Name: a.Name}); err != nil {
 			return fmt.Errorf("%w; the owner of agent %s, an owner, or beacon on the host gives it a credential", err, a.Name)
 		}
+	}
+	return nil
+}
+
+// mayOpen reports whether who may have a credential of agent a as far as the vault goes: while the agent
+// holds a grant on its person's own vault, or on an item in it, that is that person, the agent itself, and
+// beacon on the host, which holds the vault's key anyway. It changes nothing.
+func (b *Bridge) mayOpen(who Actor, a store.Agent) error {
+	holds := b.personal.Load()
+	if holds == nil || cliActor(who) {
+		return nil
+	}
+	if p, ok := b.caller(who); ok && (p.Person() && p.User == a.Owner || p.Agent == a.Name) {
+		return nil
+	}
+	switch personal, err := (*holds)(a); {
+	case err != nil:
+		return fmt.Errorf("%w: the vault cannot say now whether agent %s opens the personal vault of %s; until it can, only %s gives it a credential", ErrForbidden, a.Name, a.Owner, a.Owner)
+	case personal:
+		return fmt.Errorf("%w: agent %s opens the personal vault of %s, which nobody else may open; only %s gives it a credential", ErrForbidden, a.Name, a.Owner, a.Owner)
 	}
 	return nil
 }
@@ -897,7 +921,7 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 	b.echo(ctx, b.t("%s made agent %s for %s (%s) via %s", who.Name, a.Name, a.Owner, b.presetName(a.Preset), b.viaName(who.Via)))
 	out := AgentCreated{Agent: b.agentView(a)}
 	if in.TTL > 0 {
-		return b.issueAgentToken(ctx, who, a, in.TTL, nil)
+		return b.issueAgentToken(ctx, who, a, in.TTL, func(a store.Agent) error { return b.mayOpen(who, a) })
 	}
 	return out, nil
 }
@@ -1086,7 +1110,8 @@ func (b *Bridge) RevokeGrant(ctx context.Context, who Actor, id string) error {
 }
 
 // ClaimToken makes a legacy token an agent's of owner (an admin only): see store.ClaimToken. Claiming it
-// into an agent there is gives that agent another credential, which an agent may do only as mayEquip says.
+// into an agent there is gives that agent another credential, which an agent may do only as mayEquip says,
+// and anyone only as mayOpen does.
 func (b *Bridge) ClaimToken(ctx context.Context, who Actor, token, owner, agent, preset string) (AgentView, error) {
 	if err := b.needsAdmin(who, "claiming tokens"); err != nil {
 		return AgentView{}, err
@@ -1098,7 +1123,7 @@ func (b *Bridge) ClaimToken(ctx context.Context, who Actor, token, owner, agent,
 		if p, ok := b.caller(who); ok && p.Agent != "" {
 			return b.mayEquip(who, a)
 		}
-		return nil
+		return b.mayOpen(who, a)
 	})
 	switch {
 	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden):

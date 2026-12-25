@@ -629,6 +629,7 @@ func serve(args []string, stderr io.Writer) int {
 			log.Error("the vault is unavailable", "err", err)
 		}
 		vlt.SetAdmins(cfg.Credentials.Admins)
+		br.SetPersonal(vlt.HoldsPersonal) // one that did not open cannot say
 	}
 	br.SetVault(vlt.MayRead) // without a vault too
 	br.SetJobs(gate.MayReadJobs)
