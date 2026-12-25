@@ -101,6 +101,27 @@ type ReportInput struct {
 	Exposed bool `json:"exposed,omitempty"`
 }
 
+// readsSome refuses an agent that may read no item's secrets a report on them. A person's report is empty
+// then; an agent hears what it would take.
+func (st *state) readsSome(w who) error {
+	if w.agent == nil {
+		return nil
+	}
+	found := false
+	st.eachItem(func(it *itemRow) { found = found || st.reported(w, it) })
+	if !found {
+		return Refusal{Kind: ErrDenied, Text: "you may read no item's secrets: a report covers the items a read grant, or a stronger one, gives you"}
+	}
+	return nil
+}
+
+// reported says whether w's reports cover it: out of the trash, of their own lists, and for an agent one
+// whose secrets it may read.
+func (st *state) reported(w who, it *itemRow) bool {
+	a := st.itemAccess(w, it)
+	return it.Deleted.IsZero() && a.sees() && !st.borrowed(w, it) && (w.agent == nil || a.canSecrets())
+}
+
 // Reports reads the health of the items whose secrets p may see. Passwords are compared and scored
 // on the server and never returned. The exposed-password check sends the first five hexadecimal digits
 // of each password's SHA-1 to the Have I Been Pwned range API, and only if switched on.
@@ -115,9 +136,6 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 	if in.Exposed && !exposedOn {
 		return Report{}, ErrExposedOff
 	}
-	if !p.Person() {
-		return Report{}, ErrDenied
-	}
 	type entry struct {
 		ref    ReportItem
 		row    itemRow
@@ -128,12 +146,14 @@ func (s *Service) Reports(ctx context.Context, p store.Principal, via string, in
 	}
 	var es []entry
 	err := s.read(p, func(st *state, w who) error {
+		if err := st.readsSome(w); err != nil {
+			return err
+		}
 		st.eachItem(func(it *itemRow) {
-			a := st.itemAccess(w, it)
-			if !it.Deleted.IsZero() || !a.sees() || st.borrowed(w, it) {
+			if !st.reported(w, it) {
 				return
 			}
-			es = append(es, entry{ref: reportItem(it), row: *it, user: it.Summary.Username, uris: it.Summary.URIs, secret: a.canSecrets() && it.Summary.HasPassword,
+			es = append(es, entry{ref: reportItem(it), row: *it, user: it.Summary.Username, uris: it.Summary.URIs, secret: st.itemAccess(w, it).canSecrets() && it.Summary.HasPassword,
 				totp: it.Summary.HasTOTP})
 		})
 		return nil
@@ -373,10 +393,10 @@ const MaxBreachAccount = 254
 // Breaches asks Have I Been Pwned which breaches an account (an email address or a username) was in,
 // as Bitwarden's data breach report does, with the owner's API key, and finds the caller's logins under
 // that account for each breached site whose password is older than the breach. Only the account leaves
-// Beacon. People only; recorded in the vault's audit without the account itself.
+// Beacon. An agent asks when it may read some item. Recorded in the vault's audit without the account itself.
 func (s *Service) Breaches(ctx context.Context, p store.Principal, via, account string) (BreachReport, error) {
-	if !p.Person() {
-		return BreachReport{}, ErrDenied
+	if err := s.read(p, func(st *state, w who) error { return st.readsSome(w) }); err != nil {
+		return BreachReport{}, err
 	}
 	key := s.breachKey()
 	if key == "" {
@@ -425,8 +445,7 @@ func (s *Service) Breaches(ctx context.Context, p store.Principal, via, account 
 	var mine []login
 	err = s.read(p, func(st *state, w who) error {
 		st.eachItem(func(it *itemRow) {
-			a := st.itemAccess(w, it)
-			if !it.Deleted.IsZero() || !a.sees() || st.borrowed(w, it) || it.Type != TypeLogin || !strings.EqualFold(it.Summary.Username, account) {
+			if !st.reported(w, it) || it.Type != TypeLogin || !strings.EqualFold(it.Summary.Username, account) {
 				return
 			}
 			l := login{ref: reportItem(it), changed: it.PasswordChanged}

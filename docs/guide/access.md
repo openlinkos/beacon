@@ -48,7 +48,7 @@ In an emergency, when everyone has to stop, open **Bastion › SSH access** and 
 
 Every session, of people and of agents, is closed, and nobody can reach a machine, a cluster or a database. While access is paused, the **Machines** page shows "SSH access is paused for all machines." at the top, and anyone who tries to connect is told the same.
 
-To resume, click **Resume SSH access** on the same page or beside that message. Pausing and resuming take an operator or an owner. An agent cannot resume access.
+To resume, click **Resume SSH access** on the same page or beside that message. Pausing and resuming take an operator or an owner. An agent of theirs can do both when it has either role too.
 
 ## Next {#next}
 

@@ -16,7 +16,7 @@ import { EmailRow } from './email'
 import { BrowserExtensionsSection } from './extension'
 import { SettingRow, SettingsGroup, SettingsPage } from './parts'
 import { PasskeysSection, RememberedDevicesSection } from './passkeys'
-import { EmailCodesRow, TwoFactorRow } from './twofactor'
+import { EmailCodesRow, TwoFactorRow, useSignInAgain } from './twofactor'
 
 export type SessionRow = {
   id: string; kind?: string; name?: string; current: boolean; address?: string; user_agent?: string; method?: string; created: string; last_seen?: string; expires: string
@@ -338,24 +338,25 @@ function PasswordDialog({ onClose, onSaved }: { onClose: () => void; onSaved: ()
   )
 }
 
-// KeyDialog adds an SSH key: one's own (/ssh-keys) or an agent's.
+// KeyDialog adds an SSH key: one's own (/ssh-keys), or an agent's, which takes a recent sign-in.
 export function KeyDialog({ path, onClose, onAdded }: { path: string; onClose: () => void; onAdded: () => void | Promise<void> }) {
   const { t } = useI18n()
   const [key, setKey] = useState('')
   const [comment, setComment] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const again = useSignInAgain('key')
 
   async function add(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      await api.post(path, { key: key.trim(), comment: comment.trim() })
+      await again.run(() => api.post(path, { key: key.trim(), comment: comment.trim() }))
       toast(t('SSH key added'))
       await onAdded()
     } catch (err) {
-      setError(err instanceof ApiError && err.code === 'key.exists' ? t('This key belongs to someone else. Use your own.') : errorText(err))
+      setError(err instanceof ApiError && err.code === 'key.exists' ? t('This key belongs to someone else. Use your own.') : again.problem(err))
     } finally {
       setBusy(false)
     }
@@ -377,6 +378,7 @@ export function KeyDialog({ path, onClose, onAdded }: { path: string; onClose: (
         <Field label={t('Comment')} htmlFor="key-comment">
           <input id="key-comment" value={comment} onChange={e => setComment(e.target.value)} maxLength={100} />
         </Field>
+        {again.fields}
       </form>
     </Dialog>
   )

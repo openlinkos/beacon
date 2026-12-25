@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/store"
@@ -81,7 +84,7 @@ func TestMCPVaultTools(t *testing.T) {
 			names = append(names, tool.Name)
 		}
 	}
-	if strings.Join(names, ",") != "list_secrets,read_secret,use_secret" {
+	if strings.Join(names, ",") != "delete_secret,list_secrets,read_secret,save_secret,use_secret" {
 		t.Fatalf("vault tools: %v", names)
 	}
 	in := map[string]any{"id": item.ID, "path": "/status"}
@@ -118,5 +121,174 @@ func TestMCPVaultTools(t *testing.T) {
 	}
 	if answer, text := call(t, session, "read_secret", map[string]any{"id": item.ID, "reason": "rotate the key"}); answer.IsError || !strings.Contains(text, secret) {
 		t.Fatalf("read: %v %s", answer.IsError, text)
+	}
+}
+
+// TestMCPSecretWrites: save_secret and delete_secret do what an agent's grant allows and its owner may do
+// themselves, and no answer, a refusal among them, has a secret.
+func TestMCPSecretWrites(t *testing.T) {
+	e := testutil.New(t)
+	ctx := context.Background()
+	code, _, err := e.Store.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	account, err := e.Store.Join(code, "alice", "", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID, _, err := e.Store.CreateAccountSession(account, time.Hour, store.SessionInfo{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice, _ := e.Store.AccountPrincipal("alice")
+	alice = alice.InConsoleSession(sessionID)
+	invited, _, err := e.Store.CreateInvitation("oncall", "", store.LinkMaker{Name: "cli:root", Key: store.LinkCLI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Store.Join(invited, "bob", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	v, err := vault.Open(bytes.Repeat([]byte{0x42}, 32), vault.Deps{Store: e.Store, AnchorDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithVault(v, true)))
+	t.Cleanup(srv.Close)
+	agent := func(name, owner string) *mcp.ClientSession {
+		if _, err := e.Store.CreateAgent(store.Agent{Name: name, Owner: owner, Preset: "readonly"}); err != nil {
+			t.Fatal(err)
+		}
+		token, _, err := e.Store.CreateAgentToken(name, time.Hour, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return connect(t, srv.URL, token)
+	}
+	alices, bobs := agent("alices-agent", "alice"), agent("bobs-agent", "bob")
+	name := "Ops"
+	coll, err := v.CreateCollection(ctx, alice, "console", vault.CollectionInput{Name: &name,
+		Members: &[]vault.Member{{Kind: vault.MemberPerson, Name: "bob", Permission: vault.PermEdit}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant := func(agent, collection, mode string) {
+		t.Helper()
+		if _, err := v.CreateGrant(ctx, alice, "console", vault.GrantInput{Agent: agent, CollectionID: collection, Personal: collection == "", Mode: mode,
+			Until: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secrets := []string{"Hunter-22-x", "Tr0ub4dor-33", "8675309"}
+	// tool calls a tool, sees that it answers no secret, and that it is refused with code, or not ("").
+	tool := func(s *mcp.ClientSession, name string, args map[string]any, code string) vault.Item {
+		t.Helper()
+		answer, text := call(t, s, name, args)
+		for _, secret := range secrets {
+			if strings.Contains(text, secret) {
+				t.Errorf("%s answers a secret: %s", name, text)
+			}
+		}
+		if answer.IsError != (code != "") || code != "" && !strings.Contains(text, code+": ") {
+			t.Fatalf("%s: %s, want %q", name, text, code)
+		}
+		var it vault.Item
+		if b, _ := json.Marshal(answer.StructuredContent); code == "" && json.Unmarshal(b, &it) != nil {
+			t.Fatalf("%s: %s", name, text)
+		}
+		return it
+	}
+	db := map[string]any{"type": "login", "name": "DB", "collection_ids": []string{coll.ID}, "login": map[string]any{"username": "app", "password": secrets[0]}}
+
+	// without a grant, or with one that reads
+	tool(bobs, "save_secret", db, "vault.denied")
+	grant("bobs-agent", coll.ID, vault.ModeRead)
+	tool(bobs, "save_secret", db, "vault.denied")
+	// with edit: added, changed at the revision read, moved to the trash
+	grant("bobs-agent", coll.ID, vault.ModeEdit)
+	made := tool(bobs, "save_secret", db, "")
+	if made.CreatedBy != "bob / bobs-agent" || made.Revision != 1 || made.Permission != vault.PermEdit || made.Content != nil {
+		t.Fatalf("made: %+v", made)
+	}
+	change := map[string]any{"id": made.ID, "login": map[string]any{"password": secrets[1]}}
+	tool(bobs, "save_secret", change, "bad_input")
+	change["if_version"] = 7
+	tool(bobs, "save_secret", change, "vault.conflict")
+	change["if_version"] = made.Revision
+	if changed := tool(bobs, "save_secret", change, ""); changed.Revision != 2 || changed.Name != "DB" || changed.Summary.Username != "app" {
+		t.Fatalf("changed: %+v", changed)
+	}
+	got, err := v.Reveal(ctx, alice, "console", made.ID, vault.RevealInput{})
+	if err != nil || *got.Login.Password != secrets[1] || len(got.PasswordHistory) != 1 || got.PasswordHistory[0].Password != secrets[0] {
+		t.Fatalf("what is kept: %+v %v", got, err)
+	}
+	tool(bobs, "save_secret", map[string]any{"if_version": 2, "type": "note", "name": "No id"}, "bad_input")
+
+	// a key Beacon makes, and an API credential
+	if key := tool(bobs, "save_secret", map[string]any{"type": "ssh_key", "name": "Deploy", "generate_key": true, "collection_ids": []string{coll.ID}}, ""); key.Summary.Fingerprint == "" {
+		t.Fatalf("a generated key: %+v", key)
+	}
+	service := tool(bobs, "save_secret", map[string]any{"type": "api", "name": "Status", "collection_ids": []string{coll.ID},
+		"api": map[string]any{"endpoint": "https://api.example.com/v1", "secret": secrets[0]}}, "")
+	if service.Summary.Endpoint != "https://api.example.com/v1" || !service.Summary.HasPassword {
+		t.Fatalf("an API credential: %+v", service)
+	}
+
+	// arguments of the wrong shape are refused by their names, never quoted
+	for field, args := range map[string]map[string]any{
+		"login.password": {"type": "login", "name": "DB", "login": map[string]any{"password": 8675309}},
+		"login":          {"type": "login", "name": "DB", "login": `{"password": "Hunter-22-x"}`},
+		"passwd":         {"type": "login", "name": "DB", "login": map[string]any{"passwd": secrets[0]}},
+	} {
+		tool(bobs, "save_secret", args, "bad_input")
+		if _, text := call(t, bobs, "save_secret", args); !strings.Contains(text, field) {
+			t.Errorf("the refusal does not name %s: %s", field, text)
+		}
+	}
+
+	// the owner's personal vault, by a grant of its own
+	mine := map[string]any{"type": "note", "name": "Mine", "notes": "n"}
+	tool(alices, "save_secret", mine, "vault.denied")
+	grant("alices-agent", "", vault.ModeEdit)
+	if it := tool(alices, "save_secret", mine, ""); it.Owner != "alice" || it.CreatedBy != "alice / alices-agent" {
+		t.Fatalf("mine: %+v", it)
+	}
+
+	// never beyond the owner: bob may only view now, and his agent's edit grant with him
+	members, revision := []vault.Member{{Kind: vault.MemberPerson, Name: "bob", Permission: vault.PermView}}, coll.Revision
+	if _, err := v.UpdateCollection(ctx, alice, "console", coll.ID, vault.CollectionInput{Members: &members, Revision: revision}); err != nil {
+		t.Fatal(err)
+	}
+	change["if_version"] = 2
+	tool(bobs, "save_secret", db, "vault.denied")
+	tool(bobs, "save_secret", change, "vault.denied")
+	tool(bobs, "delete_secret", map[string]any{"id": made.ID}, "vault.denied")
+	if it, err := v.Get(alice, made.ID); err != nil || it.Revision != 2 || !it.DeletedAt.IsZero() {
+		t.Fatalf("a refused change changed the item: %+v %v", it, err)
+	}
+
+	// bob may edit again: his agent moves it to the trash, and one that may only read does not
+	members[0].Permission = vault.PermEdit
+	if _, err := v.UpdateCollection(ctx, alice, "console", coll.ID, vault.CollectionInput{Members: &members, Revision: revision + 1}); err != nil {
+		t.Fatal(err)
+	}
+	tool(alices, "delete_secret", map[string]any{"id": made.ID}, "vault.not_found")
+	grant("alices-agent", coll.ID, vault.ModeRead)
+	tool(alices, "delete_secret", map[string]any{"id": made.ID}, "vault.denied")
+	if gone := tool(bobs, "delete_secret", map[string]any{"id": made.ID}, ""); gone.DeletedAt.IsZero() || gone.DeletedBy != "bob / bobs-agent" {
+		t.Fatalf("in the trash: %+v", gone)
+	}
+	if _, text := call(t, bobs, "list_secrets", map[string]any{}); strings.Contains(text, made.ID) {
+		t.Fatalf("the item is still listed: %s", text)
+	}
+	recorded := map[string]bool{}
+	for _, a := range e.Store.AuditLog(100) {
+		if a.Actor == "bob / bobs-agent" && a.Via == "mcp" && a.Target == made.ID {
+			recorded[a.Action] = true
+		}
+	}
+	if !recorded["vault.item.create"] || !recorded["vault.item.update"] || !recorded["vault.item.trash"] {
+		t.Errorf("the operation log: %v", recorded)
 	}
 }

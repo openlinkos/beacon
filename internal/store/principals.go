@@ -32,15 +32,19 @@ var bucketAgents = []byte("agents")
 var PeopleScopes = []string{"status:read", "alerts:write", "incidents:write", "maintenance:write",
 	"machines:ssh", "machines:write", "sessions:read", "config:write", "accounts:write", "secrets:use", "alerts:report", "kubernetes:access"}
 
-// Agent presets: what an agent may do, as a role says it for a person. An agent never does more than its
-// owner's role allows. PresetCustom keeps a list of scopes of its own (a claimed legacy token's, or one
-// an owner chose).
-const PresetCustom = "custom"
+// Agent presets: the agent's role, what it may do as a role says it for a person. An agent never does more
+// than its owner's role allows. PresetOwner is an owner's: an agent with it whose person is an owner
+// administers (Principal.Administers). PresetCustom keeps a list of scopes of its own (a claimed legacy
+// token's, or one chosen for it), and never administers, whatever its scopes.
+const (
+	PresetOwner  = "owner"
+	PresetCustom = "custom"
+)
 
 // Presets are the agents' presets, weakest first.
-var Presets = []string{"readonly", "oncall", "operator"}
+var Presets = []string{"readonly", "oncall", "operator", PresetOwner}
 
-var presetRoles = map[string]string{"readonly": "viewer", "oncall": "oncall", "operator": "operator"}
+var presetRoles = map[string]string{"readonly": "viewer", "oncall": "oncall", "operator": "operator", PresetOwner: "owner"}
 
 // PresetScopes are the scopes a preset gives; none for custom or an unknown one.
 func PresetScopes(preset string) []string { return RoleScopes(presetRoles[preset]) }
@@ -48,7 +52,8 @@ func PresetScopes(preset string) []string { return RoleScopes(presetRoles[preset
 // ValidPreset reports whether preset is one of Presets.
 func ValidPreset(preset string) bool { return slices.Contains(Presets, preset) }
 
-// PresetFor is the strongest preset within a role: what a person's agents get unless they choose less.
+// PresetFor is the preset a person's agents get unless another is chosen: their role's own, and an
+// operator's for an owner, whose agents administer only when someone chose that for them (PresetOwner).
 func PresetFor(role string) string {
 	switch role {
 	case "viewer":
@@ -66,18 +71,21 @@ func PresetAtMost(preset, most string) bool {
 	return ValidPreset(preset) && ValidPreset(most) && slices.Index(Presets, preset) <= slices.Index(Presets, most)
 }
 
-// PresetWithin reports whether preset gives nothing beyond role.
+// PresetWithin reports whether preset gives nothing beyond role: an owner's agents may have any.
 func PresetWithin(preset, role string) bool {
-	return ValidPreset(preset) && slices.Index(Presets, preset) <= slices.Index(Presets, PresetFor(role))
+	return ValidPreset(preset) && slices.Index(Roles, presetRoles[preset]) <= slices.Index(Roles, role)
 }
 
 // ClosestPreset is the preset with exactly these scopes, or PresetCustom: claiming a token never widens
-// what it may do.
+// what it may do. It is never PresetOwner, which gives more than its scopes (Principal.Administers).
 func ClosestPreset(scopes []string) string {
 	want := slices.Clone(scopes)
 	slices.Sort(want)
 	want = slices.Compact(want)
 	for _, p := range Presets {
+		if p == PresetOwner {
+			continue
+		}
 		got := PresetScopes(p)
 		slices.Sort(got)
 		if slices.Equal(got, want) {
@@ -110,6 +118,15 @@ func (a Agent) Wanted() []string {
 		return a.Scopes
 	}
 	return PresetScopes(a.Preset)
+}
+
+// AgentScopes are the scopes an agent with preset asks for, before its owner's role limits them:
+// VaultScope, which every preset gives, among them. For PresetCustom they are custom.
+func AgentScopes(preset string, custom []string) []string {
+	if preset == PresetCustom {
+		return custom
+	}
+	return withVault(preset, PresetScopes(preset))
 }
 
 var agentNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,39}$`)
@@ -200,12 +217,12 @@ func putAgent(tx kv.Tx, a Agent) error {
 
 // CreateAgent stores a new agent.
 func (s *Store) CreateAgent(a Agent) (Agent, error) {
-	return s.createAgent(a, nil, nil)
+	return s.createAgent(a, nil, nil, nil)
 }
 
 // createAgent stores a new agent with keys for the SSH channel, each under AddAgentSSHKey's rule, and
-// writes what record gives in the same transaction.
-func (s *Store) createAgent(a Agent, keys []SSHKey, record func(Agent) []AuditEntry) (Agent, error) {
+// writes what record gives in the same transaction, in which check says whether it may be made.
+func (s *Store) createAgent(a Agent, keys []SSHKey, check func() error, record func(Agent) []AuditEntry) (Agent, error) {
 	a.Created, a.Version = s.now().UTC(), 1
 	a.MachineAccess = a.normal()
 	a.Scopes = compactNames(a.Scopes)
@@ -235,6 +252,11 @@ func (s *Store) createAgent(a Agent, keys []SSHKey, record func(Agent) []AuditEn
 		return Agent{}, err
 	}
 	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+		if check != nil {
+			if err := check(); err != nil {
+				return err
+			}
+		}
 		if err := may(tx); err != nil {
 			return err
 		}
@@ -406,10 +428,10 @@ func (s *Store) RemoveAgent(name string) ([]string, error) {
 // stored and cannot be shown again. The token is called after the agent (name, name-2, …); what it may
 // do is the agent's.
 func (s *Store) CreateAgentToken(agent string, ttl time.Duration, by string) (string, Token, error) {
-	return s.createAgentToken(agent, ttl, by, nil)
+	return s.createAgentToken(agent, ttl, by, "", nil, nil)
 }
 
-func (s *Store) createAgentToken(agent string, ttl time.Duration, by string, record func(Token) []AuditEntry) (string, Token, error) {
+func (s *Store) createAgentToken(agent string, ttl time.Duration, by, cred string, check func(Agent) error, record func(Token) []AuditEntry) (string, Token, error) {
 	if _, ok := s.Agent(agent); !ok {
 		return "", Token{}, fmt.Errorf("%w: no agent %q", ErrNotFound, agent)
 	}
@@ -425,14 +447,23 @@ func (s *Store) createAgentToken(agent string, ttl time.Duration, by string, rec
 	defer s.tokenMu.Unlock()
 	var t Token
 	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
-		if _, ok := getAgent(tx, agent); !ok { // deleted meanwhile
+		a, ok := getAgent(tx, agent)
+		if !ok { // deleted meanwhile
 			return fmt.Errorf("%w: no agent %q", ErrNotFound, agent)
+		}
+		if check != nil {
+			if err := check(a); err != nil {
+				return err
+			}
 		}
 		name := agent
 		for i := 2; tx.Get(bucketTokens, []byte(name)) != nil; i++ {
 			name = fmt.Sprintf("%s-%d", agent, i)
 		}
-		t = Token{Name: name, Hash: hashToken(secret), Agent: agent, Created: now, CreatedBy: by, Expires: now.Add(ttl), Lifetime: ttl}
+		t = Token{Name: name, Hash: hashToken(secret), Agent: agent, Created: now, CreatedBy: by, Expires: now.Add(ttl), Lifetime: ttl, Via: grantOf(tx, cred)}
+		if err := t.withinSignIn(tx, now); err != nil {
+			return err
+		}
 		b, _ := json.Marshal(t)
 		if err := tx.Put(bucketTokens, []byte(name), b); err != nil {
 			return err
@@ -505,8 +536,12 @@ func (s *Store) keyVia(key, fp string) string {
 }
 
 // keyLive reports whether an agent's key still works: the credential it was added with, if any, has
-// not been revoked or expired.
+// not been revoked or expired. That may be another agent's sign-in, for a key given through it.
 func (s *Store) keyLive(k SSHKey, p Principal) bool {
+	if id, ok := strings.CutPrefix(k.Via, "grant:"); ok {
+		g, found := s.Grant(id)
+		return found && s.now().Before(g.Expires)
+	}
 	return k.Via == "" || s.CredentialLive(k.Via, p)
 }
 
@@ -516,10 +551,10 @@ const MaxSSHKeys = 20
 // AddAgentSSHKey gives an agent a key for the SSH channel. A key belongs to one principal and is never a
 // machine's connector key; adding a key the agent holds already is no change.
 func (s *Store) AddAgentSSHKey(agent string, k SSHKey) (Agent, error) {
-	return s.addAgentSSHKey(agent, k, nil)
+	return s.addAgentSSHKey(agent, k, nil, nil)
 }
 
-func (s *Store) addAgentSSHKey(agent string, k SSHKey, record Record[Agent]) (Agent, error) {
+func (s *Store) addAgentSSHKey(agent string, k SSHKey, check func(Agent) error, record Record[Agent]) (Agent, error) {
 	var out Agent
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		if err := checkSSHKeyOwner(tx, k.Fingerprint, "agent "+agent); err != nil {
@@ -528,6 +563,11 @@ func (s *Store) addAgentSSHKey(agent string, k SSHKey, record Record[Agent]) (Ag
 		a, ok := getAgent(tx, agent)
 		if !ok {
 			return ErrNotFound
+		}
+		if check != nil {
+			if err := check(a); err != nil {
+				return err
+			}
 		}
 		before := a
 		if !slices.ContainsFunc(a.SSHKeys, func(x SSHKey) bool { return x.Fingerprint == k.Fingerprint }) {
@@ -580,8 +620,9 @@ func Legacy(t Token) bool {
 // exist; preset "" takes the token's closest, custom when none matches exactly). The token keeps its
 // secret, expiry and lifetime; its machines and SSH keys move to the agent, and what it may do is the
 // agent's from then on. Claiming into an existing agent of the owner keeps that agent's preset and
-// machines and adds the token's keys.
-func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, Token, error) {
+// machines and adds the token's keys; check then says, in the transaction, whether that agent may be given
+// the token.
+func (s *Store) ClaimToken(name, owner, agentName, preset, by string, check func(existing Agent) error) (Agent, Token, error) {
 	if agentName == "" {
 		agentName = name
 	}
@@ -614,7 +655,11 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 			preset = ClosestPreset(t.Scopes)
 		}
 		// A preset named on the claim may narrow the token, never widen it: every scope it asks for must
-		// be one the token holds now. Custom keeps the token's own scopes.
+		// be one the token holds now. Custom keeps the token's own scopes. No token administers, so an
+		// owner's preset would widen it whatever its scopes.
+		if preset == PresetOwner {
+			return fmt.Errorf("%w: preset %s gives more than token %s may do now; leave the preset out to keep what it may do, and change the agent afterwards", ErrClaimWidens, preset, name)
+		}
 		if preset != PresetCustom {
 			if extra := slices.DeleteFunc(PresetScopes(preset), func(sc string) bool { return slices.Contains(t.Scopes, sc) }); len(extra) > 0 {
 				return fmt.Errorf("%w: preset %s gives more than token %s may do now (%s); leave the preset out to keep what it may do", ErrClaimWidens, preset, name, strings.Join(extra, ", "))
@@ -626,12 +671,17 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 			return fmt.Errorf("%w: agent %s is %s's", ErrExists, agentName, existing.Owner)
 		case ok:
 			// into an existing agent only when that gives the token nothing it could not do already
-			wider := slices.ContainsFunc(existing.Wanted(), func(sc string) bool { return !slices.Contains(t.Scopes, sc) })
+			wider := existing.Preset == PresetOwner || slices.ContainsFunc(existing.Wanted(), func(sc string) bool { return !slices.Contains(t.Scopes, sc) })
 			if !existing.Live(s.now()).Within(t.Live(s.now())) {
 				wider = true
 			}
 			if wider {
 				return fmt.Errorf("agent %s may do more than token %s may now; claim the token as an agent of its own", agentName, name)
+			}
+			if check != nil {
+				if err := check(existing); err != nil {
+					return err
+				}
 			}
 			a = existing
 		default:
@@ -685,7 +735,8 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 
 // Principal is who acts and what it may do now: a person (User), an agent (Agent, owned by User), or a
 // token of its own (Token alone: a machine's, or a legacy token). Token or Grant is the credential the
-// request came with, if any; Expires when that credential expires (for an agent signed in by its SSH
+// request came with, if any (both, for a token issued through an OAuth sign-in of the agent's own, which is
+// held to that sign-in as well); Expires when that credential expires (for an agent signed in by its SSH
 // key, when its last credential does). Scopes and MachineAccess are what it may do now: the machine
 // access every layer allows (an agent within its owner, a grant within its agent), without named
 // machines whose access has ended.
@@ -704,7 +755,7 @@ type Principal struct {
 	Lang i18n.Lang `json:"-"`
 
 	proof  credentialProof
-	owner  bool          // a person whose role is owner
+	owner  bool          // the role is an owner's: a person's own, or an agent's and its person's (Owner, Administers)
 	layers []accessLayer // what each layer's rules allow: its own, its owner's (access_rules.go)
 	facts  MachineFacts
 	at     time.Time // when it was resolved
@@ -755,10 +806,10 @@ func (p Principal) Key() string {
 // a person.
 func (p Principal) Cred() string {
 	switch {
-	case p.Grant != "":
-		return "grant:" + p.Grant
 	case p.Token != "":
 		return "token:" + p.Token
+	case p.Grant != "":
+		return "grant:" + p.Grant
 	}
 	return ""
 }
@@ -825,21 +876,15 @@ func (p Principal) NoMachines() bool { return p.None() }
 // anything short of all machines.
 func (p Principal) MachinesLimited() bool { return !p.IsAll() }
 
-// Owner reports whether the principal is a person whose role is owner: the only principal that changes a
-// critical machine or cluster, or marks one.
+// Owner reports whether the principal is a person whose role is owner: who reaches every machine, cluster
+// and database without a rule, and sees every record. It says nothing of an agent, which reaches what its
+// own rules name. For what an owner may do, rather than what an owner sees and reaches, ask Administers.
 func (p Principal) Owner() bool { return p.owner && p.Person() }
 
-// Person reports whether the principal is a person signed in to the console.
+// Person reports whether the principal is a person signed in to the console, themself and not their agent:
+// only for what stays a person's (PersonOnly) and for what a person has as such, an account of their own.
+// To tell people and their agents from tokens of their own, ask ActsForPerson.
 func (p Principal) Person() bool { return p.User != "" && p.Agent == "" }
-
-// accountAccess is a person's machine access as their role has it: every machine for an owner; all
-// machines for anyone else, which their access rules narrow.
-func accountAccess(a Account) MachineAccess {
-	if a.Role == "owner" {
-		return MachineAccess{Access: AccessEvery}
-	}
-	return MachineAccess{Access: AccessAll}
-}
 
 // resolved finishes a principal: its machine access is what every layer allows now, and a principal
 // that reaches no machine holds no machines:ssh either.
@@ -907,7 +952,8 @@ func agentPrincipal(tx kv.Tx, name string, now time.Time, extra ...MachineAccess
 	if !ok || owner.Disabled {
 		return Principal{}, false
 	}
-	p := Principal{User: a.Owner, Agent: a.Name, Preset: a.Preset, made: a.Created, Scopes: intersect(withVault(a.Preset, a.Wanted()), withVault("", RoleScopes(owner.Role)))}
+	p := Principal{User: a.Owner, Agent: a.Name, Preset: a.Preset, made: a.Created, Scopes: intersect(withVault(a.Preset, a.Wanted()), withVault("", RoleScopes(owner.Role))),
+		owner: a.Preset == PresetOwner && owner.Role == "owner"}
 	return resolveRules(tx, p, now, []accessLayer{layerFor(tx, "agent:"+a.Name, now), personLayer(tx, owner, now)}, extra...), true
 }
 
@@ -934,6 +980,7 @@ func grantPrincipal(tx kv.Tx, g Grant, now time.Time) (Principal, bool) {
 	}
 	if g.Preset != "" {
 		p.Scopes = intersect(p.Scopes, withVault(g.Preset, PresetScopes(g.Preset)))
+		p.owner = p.owner && g.Preset == PresetOwner
 	}
 	p.Grant, p.Client = g.ID, g.ClientName
 	return p, true
@@ -941,11 +988,20 @@ func grantPrincipal(tx kv.Tx, g Grant, now time.Time) (Principal, bool) {
 
 // PrincipalWith resolves a principal by its key (Principal.Key) and the credential it came with
 // (Principal.Cred): an agent reached through an OAuth grant may do what that grant allows, which can be
-// less than the agent may.
+// less than the agent may, and so may one reached with a key or a token it got through the grant.
 func (s *Store) PrincipalWith(key, cred string) (Principal, bool) {
-	if fp, isKey := strings.CutPrefix(cred, "key:"); isKey { // a key an agent added through a grant has that grant's ceiling
-		if via := s.keyVia(key, fp); strings.HasPrefix(via, "grant:") {
-			return s.PrincipalWith(key, via)
+	if fp, isKey := strings.CutPrefix(cred, "key:"); isKey {
+		via := s.keyVia(key, fp)
+		if id, isGrant := strings.CutPrefix(via, "grant:"); isGrant {
+			if g, ok := s.Grant(id); ok && "agent:"+g.Agent != key { // given through another agent's sign-in, which says nothing of this one
+				return s.Principal(key)
+			}
+		}
+		return s.PrincipalWith(key, via)
+	}
+	if name, isToken := strings.CutPrefix(cred, "token:"); isToken {
+		if t, ok := s.mintedToken(name); ok && "agent:"+t.Agent == key {
+			return s.TokenPrincipal(t)
 		}
 		return s.Principal(key)
 	}
@@ -1008,7 +1064,7 @@ func (s *Store) TokenPrincipal(t Token) (Principal, bool) {
 		return p, true
 	}
 	_ = s.db.View(func(tx kv.Tx) error {
-		p, ok = agentPrincipal(tx, t.Agent, now)
+		p, ok = agentTokenPrincipal(tx, t, now)
 		return nil
 	})
 	p.Token, p.Expires = t.Name, t.Expires
@@ -1112,10 +1168,7 @@ func (s *Store) PrincipalBySSHKey(fingerprint string) (Principal, bool) {
 			if !ok || !s.keyLive(k, p) {
 				return Principal{}, false
 			}
-			if strings.HasPrefix(k.Via, "grant:") { // no more than the grant it was added through
-				return s.PrincipalWith(p.Key(), k.Via)
-			}
-			return p, true
+			return s.PrincipalWith(p.Key(), "key:"+fingerprint) // no more than the grant it was added through
 		}
 	}
 	var p Principal

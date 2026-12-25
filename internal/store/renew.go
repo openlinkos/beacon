@@ -109,6 +109,9 @@ func (s *Store) renewToken(name string, record func(Token) []AuditEntry) (string
 		old = t.Hash
 		t.OldHash, t.OldUntil = old, now.Add(RenewGrace)
 		t.Hash, t.Expires, t.Renewed = hashToken(secret), now.Add(t.Lifetime), now
+		if err := t.withinSignIn(tx, now); err != nil {
+			return err
+		}
 		b, err := json.Marshal(t)
 		if err != nil {
 			return err

@@ -722,6 +722,24 @@ func TestAttentionOfRules(t *testing.T) {
 	if got := rules(e.person(t, "vera")); got != nil {
 		t.Errorf("a viewer's: %v", got)
 	}
+	// an agent sees them by what it may do, as people do: one that administers, not an operator, and not one
+	// whose person is no owner
+	for _, a := range []struct {
+		name, owner, preset string
+		want                []string
+	}{{"root", "alice", store.PresetOwner, []string{"restart ssh.disabled"}}, {"worker", "alice", "operator", nil}, {"bobs", "bob", store.PresetOwner, nil}} {
+		_ = must[store.Agent](t)(e.Store.CreateAgent(store.Agent{Name: a.name, Owner: a.owner, Preset: a.preset, CreatedBy: "cli:root"}))
+		if _, _, err := e.Store.CreateAgentToken(a.name, time.Hour, "cli:root"); err != nil {
+			t.Fatal(err)
+		}
+		p, found := e.Store.Principal("agent:" + a.name)
+		if !found {
+			t.Fatalf("no agent %s", a.name)
+		}
+		if got := rules(p); !slices.Equal(got, a.want) {
+			t.Errorf("agent %s of %s: %v", a.name, a.owner, got)
+		}
+	}
 }
 
 // A callback whose latest runs failed is a line of what needs handling, until one arrives or it is off.

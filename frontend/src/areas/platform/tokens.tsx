@@ -17,6 +17,7 @@ import { DataTable, Dialog, EmptyState, Few, Field, Menu, Mono, PageHeader, Tag,
 import type { Column } from '../../ui'
 import { NewToken } from './agents'
 import { MachinesCell, NamedMark } from './parts'
+import { useSignInAgain } from './twofactor'
 
 type Token = {
   name: string; kind: 'agent' | 'machine' | 'standalone'; agent?: string; owner?: string; subject?: string; scopes: string[]; legacy?: boolean
@@ -154,17 +155,18 @@ function ClaimDialog({ token, people, onClose, onDone }: { token: Token; people:
   const [preset, setPreset] = useState('readonly')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const again = useSignInAgain('claim')
 
   async function claim(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      await api.post('/tokens/' + encodeURIComponent(token.name) + '/claim', { owner, agent, preset })
+      await again.run(() => api.post('/tokens/' + encodeURIComponent(token.name) + '/claim', { owner, agent, preset }))
       toast(t('{name} is now an agent of {owner}', { name: agent, owner }))
       await onDone()
     } catch (err) {
-      setError(errorText(err))
+      setError(again.problem(err))
     } finally {
       setBusy(false)
     }
@@ -198,6 +200,7 @@ function ClaimDialog({ token, people, onClose, onDone }: { token: Token; people:
             <option value="custom">{t('Custom (keep its permissions)')}</option>
           </select>
         </Field>
+        {again.fields}
       </form>
     </Dialog>
   )

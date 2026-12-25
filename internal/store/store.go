@@ -154,19 +154,33 @@ type Ack struct {
 	Note string    `json:"note,omitempty"`
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind,omitempty"` // person, agent or unattributed; absent on older records
-	From string    `json:"from,omitempty"` // whose acknowledgement a person's took over, when it replaced someone else's
+	From string    `json:"from,omitempty"` // whose acknowledgement it took over, when it replaced someone else's
 	// Severity is the alert's when it was acknowledged: a rise above it ends the acknowledgement. Silence is
 	// the silence that made it, and ends it too; none for one made by itself. Older records have neither.
 	Severity string `json:"severity,omitempty"`
 	Silence  string `json:"silence,omitempty"`
+	// Paused is, on an agent's that took over from a person, when the person's was made: that one goes on
+	// pausing notifications to people as it would have, with its own Severity and Silence, no longer for the
+	// agent's and no less.
+	Paused time.Time `json:"paused,omitzero"`
 	// Run and Reason are the agent run the caller said it acted for, and why (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
 }
 
 // StopsEscalation reports whether the acknowledgement pauses notifications to people: only a person's
-// does (PausesPeople).
-func (a *Ack) StopsEscalation() bool { return a != nil && PausesPeople(a.Kind) }
+// does (PausesPeople), and one an agent took over from a person, for what is left of the person's (Paused).
+func (a *Ack) StopsEscalation() bool {
+	return a != nil && (PausesPeople(a.Kind) || !a.Paused.IsZero())
+}
+
+// Since is when the acknowledgement began, for how long it holds: when the person's that it took over did.
+func (a *Ack) Since() time.Time {
+	if !a.Paused.IsZero() {
+		return a.Paused
+	}
+	return a.At
+}
 
 // PausesPeople reports whether an acknowledgement, silence or maintenance window made by an actor of this
 // kind pauses notifications to people. Only a person's does: one made in the console with an account, by
@@ -227,7 +241,8 @@ func (g *Group) Firing() bool { return g.Status == "firing" }
 // its token file without a race. Tokens from before Lifetime was kept get Expires - Created when loaded.
 //
 // Agent names the agent (principals.go) whose credential the token is: then it has no scopes, machines
-// or keys of its own, and may do what the agent may.
+// or keys of its own, and may do what the agent may. Via is the OAuth sign-in it was issued through, if any
+// (minted.go): the token ends with it, and is held to it.
 type Token struct {
 	Name      string    `json:"name"`
 	Hash      string    `json:"hash"`
@@ -243,6 +258,7 @@ type Token struct {
 	OldHash  string        `json:"old_hash,omitempty"`
 	OldUntil time.Time     `json:"old_until,omitzero"`
 	Agent    string        `json:"agent,omitempty"`
+	Via      string        `json:"via,omitempty"`
 }
 
 // SSHKey is a public key in the authorized_keys form (without its comment) and its SHA256 fingerprint;
@@ -252,8 +268,9 @@ type SSHKey struct {
 	Fingerprint string    `json:"fingerprint"`
 	Comment     string    `json:"comment,omitempty"`
 	Added       time.Time `json:"added,omitzero"`
-	// Via is the credential an agent added its own key with (Principal.Cred): the key works while that
-	// credential does, and goes with it. None when a person or the command line added it.
+	// Via is the credential an agent added its own key with (Principal.Cred), or for a key of another agent
+	// the OAuth sign-in it was added through (Store.GrantOf): the key works while that does, and goes with
+	// it. None when a person or the command line added it.
 	Via string `json:"via,omitempty"`
 }
 
@@ -762,13 +779,18 @@ func (s *Store) createToken(name, subject string, scopes []string, ttl time.Dura
 	return secret, t, nil
 }
 
-// Tokens lists the tokens by name.
+// Tokens lists the tokens by name, without those whose OAuth sign-in ended (minted.go).
 func (s *Store) Tokens() []Token {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	out := make([]Token, 0, len(s.tokens))
+	minted := false
 	for _, t := range s.tokens {
 		out = append(out, t)
+		minted = minted || t.Via != ""
+	}
+	s.mu.RUnlock()
+	if minted {
+		out = s.withSignIn(out)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -792,21 +814,7 @@ func (s *Store) RevokeToken(name string) error {
 			return err
 		}
 		hash, gone = t.Hash, retiredHashes(t, now)
-		if err := tx.Delete(bucketTokens, []byte(name)); err != nil {
-			return err
-		}
-		if err := retire(tx, now, until, gone...); err != nil { // its holder may still send it (retired.go)
-			return err
-		}
-		// the invitations and reset links it made go with it, so that a later token of the same name
-		// does not inherit them
-		if err := deleteLinks(tx, func(l AccountLink) bool { return l.Maker == "token:"+name }); err != nil {
-			return err
-		}
-		if _, err := dropSubject(tx, "token:"+name); err != nil { // so that a later token of the same name does not inherit its rules
-			return err
-		}
-		return dropKeys(tx, "token:"+name) // the keys an agent added with this token go with it
+		return deleteToken(tx, t, now)
 	})
 	if err != nil {
 		return err
@@ -816,6 +824,25 @@ func (s *Store) RevokeToken(name string) error {
 	s.mu.Unlock()
 	s.noteRetired(until, gone...)
 	return nil
+}
+
+// deleteToken takes a token out of the store with what it made and what goes with it.
+func deleteToken(tx kv.Tx, t Token, now time.Time) error {
+	if err := tx.Delete(bucketTokens, []byte(t.Name)); err != nil {
+		return err
+	}
+	if err := retire(tx, now, now.Add(RetiredFor), retiredHashes(t, now)...); err != nil { // its holder may still send it (retired.go)
+		return err
+	}
+	// the invitations and reset links it made go with it, so that a later token of the same name
+	// does not inherit them
+	if err := deleteLinks(tx, func(l AccountLink) bool { return l.Maker == "token:"+t.Name }); err != nil {
+		return err
+	}
+	if _, err := dropSubject(tx, "token:"+t.Name); err != nil { // so that a later token of the same name does not inherit its rules
+		return err
+	}
+	return dropKeys(tx, "token:"+t.Name) // the keys an agent added with this token go with it
 }
 
 // UpdateToken changes the token called name with change, which cannot alter its name, hash or expiry.
@@ -922,7 +949,7 @@ func (s *Store) VerifyToken(secret string) (Token, bool) {
 	if ok && recheck != nil && recheck() {
 		t, ok = s.rechecked(t, h)
 	}
-	if !ok || !s.now().Before(t.Expires) {
+	if !ok || !s.now().Before(t.Expires) || t.Via != "" && len(s.withSignIn([]Token{t})) == 0 {
 		return Token{}, false
 	}
 	return t, true

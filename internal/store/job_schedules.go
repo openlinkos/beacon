@@ -14,9 +14,9 @@ import (
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
-// Saved jobs: a person's command on machines, kept under a name and run by hand or on a schedule (a cron
-// expression in a time zone, or every so many minutes), as a job of its own each time, always as the
-// person who made it and only as far as they may still reach the machines, checked afresh at each run.
+// Saved jobs: a person's or an agent's command on machines, kept under a name and run by hand or on a
+// schedule (a cron expression in a time zone, or every so many minutes), as a job of its own each time,
+// always as whoever made it and only as far as they may still reach the machines, checked afresh at each run.
 // The saved job keeps the history of its runs; each run is a normal job, with each machine's run a
 // recorded session.
 
@@ -43,8 +43,9 @@ type ScheduleRun struct {
 
 // JobSchedule is a saved job: a command run on machines, on a schedule given as Cron (five fields in
 // TimeZone, UTC when none) or Every (minutes), or only by hand when it has neither. Creator is the
-// principal that made it (user:NAME) and runs it; Enabled is whether its schedule starts it, and Next its
-// next run while it does.
+// principal that made it (user:NAME or agent:NAME) and runs it; Enabled is whether its schedule starts it,
+// and Next its next run while it does. CreatorCred is the OAuth sign-in (grant:ID) an agent saved it
+// through: it runs with no more than that sign-in allows, and not once it has ended.
 type JobSchedule struct {
 	ID          string        `json:"id"`
 	Name        string        `json:"name"`
@@ -60,6 +61,7 @@ type JobSchedule struct {
 	Enabled     bool          `json:"enabled"`
 	Creator     string        `json:"creator"`
 	CreatorName string        `json:"creator_name"`
+	CreatorCred string        `json:"creator_cred,omitempty"`
 	Next        time.Time     `json:"next_run,omitzero"`
 	Runs        []ScheduleRun `json:"runs,omitempty"` // the latest first
 	Version     int64         `json:"version"`
@@ -183,7 +185,7 @@ func (s *Store) JobSchedule(id string) (JobSchedule, bool) {
 }
 
 // ScheduleCheck decides, in the same transaction, whether a saved job may change from before (nil: a new
-// one) to after (nil: removed).
+// one) to after (nil: removed), and may say in after which sign-in it is held to from now on (CreatorCred).
 type ScheduleCheck func(before, after *JobSchedule) error
 
 // SaveJobSchedule adds a saved job (no ID) or replaces one at version ifVersion (0: whatever it is), with
@@ -209,7 +211,8 @@ func (s *Store) SaveJobSchedule(j JobSchedule, ifVersion int64, actor, via strin
 				return ErrConflict
 			}
 			before, action = &old, "job_schedule_update"
-			j.Version, j.Created, j.Creator, j.CreatorName, j.Runs = old.Version+1, old.Created, old.Creator, old.CreatorName, old.Runs
+			j.Version, j.Created, j.Runs = old.Version+1, old.Created, old.Runs
+			j.Creator, j.CreatorName, j.CreatorCred = old.Creator, old.CreatorName, old.CreatorCred
 			j.Updated, j.UpdatedBy = now, actor
 		}
 		j.Next = time.Time{}

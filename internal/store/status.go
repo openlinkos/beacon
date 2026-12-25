@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"sort"
 	"time"
 
@@ -170,6 +171,10 @@ type Maintenance struct {
 	// its silences mute nothing, and the status pages announce it without letting it cover what happens
 	// meanwhile.
 	ByAgent bool `json:"by_agent,omitempty"`
+	// Quiet is, on one of an agent's that a person planned, what goes on being theirs: the monitors and the
+	// time that both the person's plan and every change since have. There it mutes and covers as the
+	// person's did (Quiets); the rest is announced.
+	Quiet *MaintenanceSpan `json:"quiet,omitempty"`
 	// Schedule makes it recur, or last until ended (maintenance_schedule.go); without one it is the
 	// single window from StartsAt to EndsAt.
 	Schedule *MaintenanceSchedule `json:"schedule,omitempty"`
@@ -207,6 +212,37 @@ func (s MaintenanceSpan) Times(from time.Time) []MaintenanceTime {
 		m.StartsAt = s.Began
 	}
 	return m.Times(from, s.To)
+}
+
+// Within is what of the span s lies between from and to on services too; nil when nothing does.
+func (s MaintenanceSpan) Within(services []string, from, to time.Time) *MaintenanceSpan {
+	s.Services = slices.DeleteFunc(slices.Clone(s.Services), func(x string) bool { return !slices.Contains(services, x) })
+	if from.After(s.From) {
+		s.From = from
+	}
+	if to.Before(s.To) {
+		s.To = to
+	}
+	if len(s.Services) == 0 || !s.To.After(s.From) {
+		return nil
+	}
+	return &s
+}
+
+// Persons is what of the maintenance is a person's: all of one a person planned or changed last, Quiet of
+// one an agent changed since, nil of an agent's own.
+func (m Maintenance) Persons() *MaintenanceSpan {
+	if m.ByAgent {
+		return m.Quiet
+	}
+	return &MaintenanceSpan{Services: m.Services, From: m.StartsAt, To: m.EndsAt}
+}
+
+// Quiets reports whether the maintenance keeps people from being told of the monitor service (a service
+// label's value) at a time: a person's does while it is in force, an agent's only what is a person's of it.
+func (m Maintenance) Quiets(service string, at time.Time) bool {
+	p := m.Persons()
+	return p != nil && slices.Contains(p.Services, service) && !at.Before(p.From) && at.Before(p.To) && m.ActiveAt(at)
 }
 
 // End is when the window ends: when it was ended early, or as planned.

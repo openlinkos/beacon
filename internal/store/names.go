@@ -111,6 +111,11 @@ func (f *forgetting) in(tx kv.Tx, raw *sql.Tx) ([]string, error) {
 				return nil, err
 			}
 			f.agents, f.hashes = append(f.agents, n.Name), append(f.hashes, hashes...)
+			j, err := disownJobs(tx, n.key())
+			if err != nil {
+				return nil, err
+			}
+			jobs += j
 		}
 	}
 	if !f.made { // part of the account or the agent, as its groups and credentials are
@@ -194,7 +199,7 @@ func forgetPerson(tx kv.Tx, username string) (jobs, stars int, err error) {
 	if err := tx.Delete(bucketFavouriteMachines, []byte(username)); err != nil {
 		return 0, 0, err
 	}
-	jobs, err = disownJobs(tx, username)
+	jobs, err = disownJobs(tx, "user:"+username)
 	return jobs, stars, err
 }
 
@@ -218,20 +223,20 @@ func deleteOf(tx kv.Tx, bucket []byte, username string) error {
 	return nil
 }
 
-// disownJobs makes the jobs username saved nobody's: a job runs with the rights of whoever made it, from
-// its schedule and from an alert, so none may find another person under that name. CreatorName still says
-// whose it was.
-func disownJobs(tx kv.Tx, username string) (int, error) {
+// disownJobs makes the jobs that key, a person or an agent, saved nobody's: a job runs with the rights of
+// whoever made it, from its schedule and from an alert, so none may find someone else under that name.
+// CreatorName still says whose it was.
+func disownJobs(tx kv.Tx, key string) (int, error) {
 	var own []JobSchedule
 	tx.Range(bucketJobSchedules, kv.Range{}, func(_, v []byte) bool {
 		var j JobSchedule
-		if json.Unmarshal(v, &j) == nil && j.Creator == "user:"+username {
+		if json.Unmarshal(v, &j) == nil && j.Creator == key {
 			own = append(own, j)
 		}
 		return true
 	})
 	for _, j := range own {
-		j.Creator, j.Enabled, j.Next = noCreator, false, time.Time{}
+		j.Creator, j.CreatorCred, j.Enabled, j.Next = noCreator, "", false, time.Time{}
 		j.Version++
 		if err := putSchedule(tx, j); err != nil {
 			return 0, err
@@ -244,7 +249,7 @@ func disownJobs(tx kv.Tx, username string) (int, error) {
 const noCreator = "removed"
 
 // forgetAgent takes an agent's credentials out of the store: its tokens, its OAuth grants and their access
-// tokens. It returns the hashes of the secrets that went.
+// tokens, and the links it made. It returns the hashes of the secrets that went.
 func forgetAgent(tx kv.Tx, name string, now, until time.Time) ([]string, error) {
 	var names, hashes []string
 	tx.Range(bucketTokens, kv.Range{}, func(_, v []byte) bool {
@@ -261,6 +266,9 @@ func forgetAgent(tx kv.Tx, name string, now, until time.Time) ([]string, error) 
 		}
 	}
 	if err := retire(tx, now, until, hashes...); err != nil { // its harness may still send them (retired.go)
+		return nil, err
+	}
+	if err := deleteLinks(tx, func(l AccountLink) bool { return l.Maker == "agent:"+name }); err != nil {
 		return nil, err
 	}
 	return hashes, deleteGrants(tx, now, func(g Grant) bool { return g.Agent == name })

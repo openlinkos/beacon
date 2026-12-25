@@ -39,6 +39,10 @@ func (s *Store) appendRecords(raw *sql.Tx, entries []AuditEntry) error {
 	return nil
 }
 
+// What whoever makes such a change may give is asked in the same transaction: by the check some of these take
+// (nil: anyone may), or by the change of an update. No other write happens meanwhile, so rights that were just
+// taken from them do not count. A check may read the store, which it sees as it was before the transaction.
+
 // UpdateAccountRecorded is UpdateAccount, writing what record gives in the same transaction.
 func (s *Store) UpdateAccountRecorded(username string, change func(*Account) error, record Record[Account]) (Account, error) {
 	return s.updateAccount(username, change, record)
@@ -84,7 +88,7 @@ func (s *Store) CreateResetLinkRecorded(username string, by LinkMaker, record fu
 	if by.Key == "" {
 		return "", AccountLink{}, errors.New("a link names who made it")
 	}
-	return s.createLink(AccountLink{Kind: LinkReset, User: username, CreatedBy: by.Name, Maker: by.Key}, ResetTTL, resetCheck(username), record)
+	return s.createLink(AccountLink{Kind: LinkReset, User: username, CreatedBy: by.Name, Maker: by.Key, MakerCred: by.Cred}, ResetTTL, resetCheck(username), record)
 }
 
 // CreateSubjectTokenRecorded is CreateSubjectToken, writing what record gives for the new token in the
@@ -97,9 +101,10 @@ func (s *Store) CreateSubjectTokenRecorded(name, subject string, scopes []string
 }
 
 // RegisterMachineRecorded is RegisterMachine, writing what record gives in the same transaction: given
-// the registration replaced (the zero Machine for a new one) and the new one.
-func (s *Store) RegisterMachineRecorded(m Machine, previous *Machine, via string, record Record[Machine]) (Machine, error) {
-	return s.registerMachine(m, previous, via, record)
+// the registration replaced (the zero Machine for a new one) and the new one, as check is, which decides
+// whether it may be made: its error is returned and nothing is written.
+func (s *Store) RegisterMachineRecorded(m Machine, previous *Machine, via string, check func(before, after Machine) error, record Record[Machine]) (Machine, error) {
+	return s.registerMachine(m, previous, via, check, record)
 }
 
 // UpdateMachineIdentityRecorded is UpdateMachineIdentity, writing what record gives in the same
@@ -121,15 +126,16 @@ func (s *Store) RenewTokenRecorded(name string, record func(Token) []AuditEntry)
 }
 
 // CreateAgentRecorded is CreateAgent for an agent that holds keys for the SSH channel from the start,
-// each under AddAgentSSHKey's rule, writing what record gives for it in the same transaction.
-func (s *Store) CreateAgentRecorded(a Agent, keys []SSHKey, record func(Agent) []AuditEntry) (Agent, error) {
-	return s.createAgent(a, keys, record)
+// each under AddAgentSSHKey's rule, writing what record gives for it in the same transaction, if check allows.
+func (s *Store) CreateAgentRecorded(a Agent, keys []SSHKey, check func() error, record func(Agent) []AuditEntry) (Agent, error) {
+	return s.createAgent(a, keys, check, record)
 }
 
 // CreateAgentTokenRecorded is CreateAgentToken, writing what record gives for the new token in the same
-// transaction.
-func (s *Store) CreateAgentTokenRecorded(agent string, ttl time.Duration, by string, record func(Token) []AuditEntry) (string, Token, error) {
-	return s.createAgentToken(agent, ttl, by, record)
+// transaction, if check allows it for the agent as it is then. cred is the credential of who issues it
+// (Principal.Cred): one that comes from an OAuth sign-in gives a token that ends with that sign-in.
+func (s *Store) CreateAgentTokenRecorded(agent string, ttl time.Duration, by, cred string, check func(Agent) error, record func(Token) []AuditEntry) (string, Token, error) {
+	return s.createAgentToken(agent, ttl, by, cred, check, record)
 }
 
 // AddAccountSSHKeyRecorded is AddAccountSSHKey, writing what record gives in the same transaction.
@@ -137,9 +143,10 @@ func (s *Store) AddAccountSSHKeyRecorded(username string, k SSHKey, record Recor
 	return s.addAccountSSHKey(username, k, record)
 }
 
-// AddAgentSSHKeyRecorded is AddAgentSSHKey, writing what record gives in the same transaction.
-func (s *Store) AddAgentSSHKeyRecorded(agent string, k SSHKey, record Record[Agent]) (Agent, error) {
-	return s.addAgentSSHKey(agent, k, record)
+// AddAgentSSHKeyRecorded is AddAgentSSHKey, writing what record gives in the same transaction, if check
+// allows it for the agent as it is then.
+func (s *Store) AddAgentSSHKeyRecorded(agent string, k SSHKey, check func(Agent) error, record Record[Agent]) (Agent, error) {
+	return s.addAgentSSHKey(agent, k, check, record)
 }
 
 // TokenAccessWidens reports whether a token's machine access after a change reaches something it did

@@ -71,7 +71,7 @@ func terminalFailure(l i18n.Lang, err error) (code, message string) {
 	case errors.Is(err, sshgate.ErrDenied):
 		return "access.denied", i18n.T(l, "The access rules do not give you a shell on this machine as this account")
 	case errors.Is(err, sshgate.ErrTerminated):
-		return "session.terminated", i18n.T(l, "A person ended this session")
+		return "session.terminated", i18n.T(l, "Someone ended this session")
 	case errors.Is(err, sshgate.ErrDisabled):
 		return "ssh.disabled", i18n.T(l, "The SSH channel is off")
 	}
@@ -82,7 +82,7 @@ func terminalFailure(l i18n.Lang, err error) (code, message string) {
 // terminal it was: as the session's page and the chat say it.
 func terminatedMessage(l i18n.Lang, r store.SessionRecord) string {
 	if r.StoppedBy == "" {
-		return i18n.T(l, "A person ended this session")
+		return i18n.T(l, "Someone ended this session")
 	}
 	return i18n.T(l, "%s ended this session: %s", r.StoppedBy, r.StopReason)
 }
@@ -91,7 +91,7 @@ func (s *Server) machineTerminal(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.ConsoleSessionOf(r)
 	switch {
 	case !ok:
-		writeError(w, http.StatusUnauthorized, "auth.required", "sign in to Beacon")
+		s.noSession(w, r, "sign in to Beacon")
 		return
 	case !sameOrigin(r) || !wsconn.SameOrigin(r):
 		writeError(w, http.StatusForbidden, "auth.cross_origin", "the browser terminal opens only from Beacon's own pages")

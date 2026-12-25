@@ -79,7 +79,7 @@ func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.A
 		return nil, err
 	}
 	out = append(out, failed...)
-	if p.Agent == "" && may(p, ruleScopes) {
+	if may(p, ruleScopes) {
 		for _, r := range s.Bridge.StuckRules() {
 			a := Attention{Kind: KindRule, ID: r.ID, Name: r.Name, Status: RuleFailing, At: now.UTC(), now: true}
 			if r.Problem != nil {
@@ -100,7 +100,7 @@ func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.A
 		}
 	}
 	agents, err := s.Bridge.Agents(who, "")
-	if err != nil && !errors.Is(err, bridge.ErrForbidden) { // an agent and a token of its own list none
+	if err != nil && !errors.Is(err, bridge.ErrForbidden) { // an agent without accounts:write lists none
 		return nil, err
 	}
 	for _, a := range agents {

@@ -92,7 +92,7 @@ var ErrImportFile = errors.New("the file is not a CSV of machines")
 
 // ImportMachines reads a CSV file of machines and checks every row (commit false), or adds those without
 // problems (commit true). Who needs what adding a machine needs (machines:write, access to all machines;
-// an account other than beacon, a person).
+// an account other than beacon, a person or an agent).
 func (g *Gate) ImportMachines(ctx context.Context, who Actor, file []byte, commit bool) (ImportResult, error) {
 	if g == nil {
 		return ImportResult{}, ErrDisabled
@@ -323,6 +323,10 @@ func (g *Gate) checkImport(who Actor, rows []ImportRow) {
 			problem("%v", err)
 		}
 		if err := g.mayRegister(who, in, store.Machine{}, false); err != nil {
+			problem("%s", strings.TrimPrefix(err.Error(), ErrForbidden.Error()+": "))
+		} else if err := g.mayMove(who, func(reach store.Reach) error {
+			return reach.MovesMachine(store.Machine{Name: r.Name}, store.Machine{Name: r.Name, Labels: r.Labels, Groups: ids})
+		}); err != nil {
 			problem("%s", strings.TrimPrefix(err.Error(), ErrForbidden.Error()+": "))
 		}
 		if utf8.RuneCountInString(r.Note) > 500 {

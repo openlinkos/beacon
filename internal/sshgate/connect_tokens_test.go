@@ -200,10 +200,10 @@ func TestConnectToken(t *testing.T) {
 
 	// people only
 	agent := Actor{Name: "claude-code", Via: "api", Key: "token:claude-code"}
-	if _, err := e.g.CreateConnectToken(ctx, agent, ConnectTokenInput{Machine: "box"}, "", info); !errors.Is(err, ErrPersonOnly) {
+	if _, err := e.g.CreateConnectToken(ctx, agent, ConnectTokenInput{Machine: "box"}, "", info); !errors.Is(err, store.ErrPersonOnly) {
 		t.Errorf("a token made one: %v", err)
 	}
-	if _, err := e.g.ConnectTokens(agent); !errors.Is(err, ErrPersonOnly) {
+	if _, err := e.g.ConnectTokens(agent); !errors.Is(err, store.ErrPersonOnly) {
 		t.Errorf("a token listed them: %v", err)
 	}
 

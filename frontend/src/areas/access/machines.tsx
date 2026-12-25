@@ -396,7 +396,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
     })
   }
 
-  // While SSH is paused (Settings has the switch) the list says so, and a person resumes it here; the whole
+  // While SSH is paused (Settings has the switch) the list says so, and whoever may resumes it here; the whole
   // console shows it.
   const paused = channel.data?.paused ?? me.features.ssh_paused
   async function resume() {
@@ -459,8 +459,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
           <div>
             <strong>{t('SSH access is paused for all machines.')}</strong>
             <p>
-              {channel.data?.paused_since && <>{t('Paused')} {format.dateTime(channel.data.paused_since)} · </>}
-              {t('Only a person, or beacon ssh resume on the host, resumes SSH access.')}
+              {[channel.data?.paused_since && t('Paused') + ' ' + format.dateTime(channel.data.paused_since), !writer && t('An operator or an owner resumes it.')].filter(Boolean).join(' · ')}
             </p>
           </div>
           {writer && me.kind === 'person' && (

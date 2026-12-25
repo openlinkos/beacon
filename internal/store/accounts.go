@@ -419,10 +419,15 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 		if (a.Role != "owner" || a.Disabled) && owners(tx, username) == 0 && prev.Role == "owner" && !prev.Disabled {
 			return ErrLastOwner
 		}
-		// Disabled or demoted: the invitations and reset links they made go, whatever is left of their
-		// authority. A link made with the authority someone had no longer works once they lose it.
+		// Disabled or demoted: the invitations and reset links they and their agents made go, whatever is
+		// left of their authority. A link made with the authority someone had no longer works once they
+		// lose it.
 		if a.Disabled && !prev.Disabled || slices.Index(Roles, a.Role) < slices.Index(Roles, prev.Role) {
-			if err := deleteLinks(tx, func(l AccountLink) bool { return l.Maker == "user:"+username }); err != nil {
+			agents := agentsOf(tx, username)
+			if err := deleteLinks(tx, func(l AccountLink) bool {
+				name, byAgent := strings.CutPrefix(l.Maker, "agent:")
+				return l.Maker == "user:"+username || byAgent && slices.Contains(agents, name)
+			}); err != nil {
 				return err
 			}
 		}
@@ -524,15 +529,8 @@ func newPasswordEnds(tx kv.Tx, username string, now time.Time) error {
 	if _, err := forgetRemembered(tx, username); err != nil {
 		return err
 	}
-	agents := map[string]bool{}
-	tx.Range(bucketAgents, kv.Range{}, func(_, v []byte) bool {
-		var a Agent
-		if json.Unmarshal(v, &a) == nil && a.Owner == username {
-			agents[a.Name] = true
-		}
-		return true
-	})
-	if err := deleteGrants(tx, now, func(g Grant) bool { return agents[g.Agent] }); err != nil {
+	agents := agentsOf(tx, username)
+	if err := deleteGrants(tx, now, func(g Grant) bool { return slices.Contains(agents, g.Agent) }); err != nil {
 		return err
 	}
 	return deleteLinks(tx, func(l AccountLink) bool { return l.Kind == LinkReset && l.User == username })
@@ -572,8 +570,9 @@ const (
 
 // AccountLink is a one-time link: to set up the first account (setup), to join with a role (invite), or
 // to choose a new password (reset, for User). Only the SHA-256 of its code is kept; using it deletes it.
-// Maker is the principal that made an invitation or a reset link (LinkMaker.Key): the link works only
-// while that principal could still make it.
+// Maker is the principal that made an invitation or a reset link (LinkMaker.Key) and MakerCred the
+// credential an agent made it with (LinkMaker.Cred): the link works only while that principal, with that
+// credential, could still make it.
 type AccountLink struct {
 	Hash      string    `json:"hash"`
 	Kind      string    `json:"kind"`
@@ -583,6 +582,7 @@ type AccountLink struct {
 	Created   time.Time `json:"created"`
 	CreatedBy string    `json:"created_by,omitempty"`
 	Maker     string    `json:"maker,omitempty"`
+	MakerCred string    `json:"maker_cred,omitempty"`
 	Expires   time.Time `json:"expires"`
 	// Email is where an invitation was sent, or the address a verify link confirms. Joining with an
 	// invitation sent by email gives the new account that address, confirmed: only its mailbox had the
@@ -597,84 +597,39 @@ func (l AccountLink) ID() string { return l.Hash[:16] }
 const LinkCLI = "cli"
 
 // LinkMaker is who makes an invitation or a reset link: Name as the audit log and the console name them,
-// and Key the principal (Principal.Key: user:NAME or token:NAME), or LinkCLI.
+// and Key the principal (Principal.Key: user:NAME, agent:NAME or token:NAME), or LinkCLI. Cred is the
+// credential an agent came with (Principal.Cred), which bounds what it may do.
 type LinkMaker struct {
-	Name, Key string
+	Name, Key, Cred string
 }
 
 // linkMakerMay reports whether whoever made l could make it now, read afresh in tx: ErrLinkWithdrawn
-// when not. The command line always could. A person must be enabled, and a token of its own must exist
-// and not have expired; either must hold accounts:write and every scope of the role the link gives, or
-// of the role the account it resets has now, and reach what that role reaches (RoleWithin). A link that
-// names no maker was made before Beacon recorded makers, and is refused: who made it cannot be checked.
+// when not. The command line always could. A person must be enabled, a token of its own must exist and not
+// have expired, and an agent must still have the credential it made the link with (principalIn); each must
+// hold accounts:write and be able to give the role the link gives, or the role the account it resets has
+// now, with what the access rules give whoever opens it (Reach.GivesRole), and an agent that resets a password
+// must administer. A link that names no maker was made before Beacon recorded makers, and is refused: who
+// made it cannot be checked.
 func linkMakerMay(tx kv.Tx, l AccountLink, now time.Time) error {
 	if l.Kind == LinkSetup || l.Kind == LinkVerify || l.Maker == LinkCLI {
 		return nil
 	}
-	var scopes []string
-	var access MachineAccess
-	owner := false
-	kind, name, _ := strings.Cut(l.Maker, ":")
-	switch kind {
-	case "user":
-		a, ok := getAccount(tx, name)
-		if !ok || a.Disabled {
-			return ErrLinkWithdrawn
-		}
-		scopes, access, owner = RoleScopes(a.Role), accountAccess(a), a.Role == "owner"
-	case "token":
-		var t Token
-		if name == "" || !decodeKey(tx, bucketTokens, []byte(name), &t) || t.Agent != "" || !now.Before(t.Expires) {
-			return ErrLinkWithdrawn
-		}
-		machines, facts := machineFacts(tx)
-		scopes, access = t.Scopes, layerFor(tx, "token:"+name, now).coarse(machines, facts, now)
-	default:
+	maker, ok := principalIn(tx, l.Maker, l.MakerCred, l.Created, now)
+	if !ok || !maker.Has("accounts:write") {
 		return ErrLinkWithdrawn
 	}
-	role := l.Role
+	role, subjects := l.Role, []string{SubjectEveryone}
 	if l.Kind == LinkReset {
 		a, ok := getAccount(tx, l.User)
 		if !ok {
 			return ErrBadLink
 		}
-		role = a.Role
-	}
-	if !slices.Contains(scopes, "accounts:write") {
-		return ErrLinkWithdrawn
-	}
-	for _, sc := range RoleScopes(role) {
-		if !slices.Contains(scopes, sc) {
+		if role, subjects = a.Role, subjectKeys(tx, "user:"+l.User); maker.Agent != "" && !maker.Administers() {
 			return ErrLinkWithdrawn
 		}
 	}
-	if RoleWithin(role, owner, access) != nil {
+	if reachIn(tx, maker).GivesRole(role, subjects...) != nil {
 		return ErrLinkWithdrawn
-	}
-	return nil
-}
-
-// Why RoleWithin refuses.
-var (
-	// ErrOwnerRole means the role is owner, which reaches every machine and changes core ones.
-	ErrOwnerRole = errors.New("the owner role reaches every machine and changes core ones; only an owner, or beacon on the host, gives it or acts on an owner")
-	// ErrRoleMachines means the role reaches machines.
-	ErrRoleMachines = errors.New("the role reaches machines, so giving it, or acting on someone who has it, needs access to all machines")
-)
-
-// RoleWithin reports whether a caller may give someone role, or act on a person with role, as far as
-// machines go (the scopes are checked besides): the owner role, which reaches every machine and changes
-// core ones, only an owner; a role that reaches machines (machines:ssh) only a caller with access to all
-// machines. owner says whether the caller is an owner, a person; access is the caller's machine access.
-// The command line is not asked.
-func RoleWithin(role string, owner bool, access MachineAccess) error {
-	switch {
-	case owner:
-		return nil
-	case role == "owner":
-		return ErrOwnerRole
-	case slices.Contains(RoleScopes(role), "machines:ssh") && !access.IsAll():
-		return ErrRoleMachines
 	}
 	return nil
 }
@@ -772,7 +727,7 @@ func invitation(role, note string, by LinkMaker) (AccountLink, error) {
 	if utf8.RuneCountInString(note) > 200 || strings.ContainsFunc(note, unicode.IsControl) {
 		return AccountLink{}, errors.New("the note is at most 200 characters on one line")
 	}
-	return AccountLink{Kind: LinkInvite, Role: role, Note: note, CreatedBy: by.Name, Maker: by.Key}, nil
+	return AccountLink{Kind: LinkInvite, Role: role, Note: note, CreatedBy: by.Name, Maker: by.Key, MakerCred: by.Cred}, nil
 }
 
 // CreateResetLink makes a link with which username chooses a new password.

@@ -44,7 +44,7 @@ func TestPeopleOperations(t *testing.T) {
 	if _, err := e.Bridge.Join(ctx, u.Query().Get("code"), "bob", "", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	bob := bridge.Actor{Name: "bob", Via: "console", Key: "user:bob"}
+	bob := bridge.Actor{Name: "bob", Via: "console", Key: "user:bob", Recent: true}
 	carol := bridge.Actor{Name: "carol", Via: "console", Key: "user:carol"}
 
 	// a key that is a machine's connector key: no agent half made
@@ -67,8 +67,14 @@ func TestPeopleOperations(t *testing.T) {
 	if _, err := e.Bridge.CreateAgent(ctx, bob, bridge.AgentInput{Name: "x2", Owner: "alice", TTL: time.Hour}); !errors.Is(err, bridge.ErrForbidden) {
 		t.Errorf("bob makes alice's agent: %v", err)
 	}
-	if _, err := e.Bridge.CreateAgent(ctx, bob, bridge.AgentInput{Name: "x3", Preset: store.PresetCustom, Scopes: []string{"status:read"}, TTL: time.Hour}); !errors.Is(err, bridge.ErrForbidden) {
-		t.Errorf("custom scopes from the console: %v", err)
+	if _, err := e.Bridge.CreateAgent(ctx, bob, bridge.AgentInput{Name: "x3", Preset: store.PresetCustom, Scopes: []string{"status:read", "machines:write"}, TTL: time.Hour}); !errors.Is(err, bridge.ErrBadInput) {
+		t.Errorf("custom scopes beyond bob's role: %v", err)
+	}
+	if a, err := e.Bridge.CreateAgent(ctx, bob, bridge.AgentInput{Name: "x3", Preset: store.PresetCustom, Scopes: []string{"status:read", "secrets:use"}, TTL: time.Hour}); err != nil || !slices.Equal(a.Agent.Scopes, []string{"secrets:use", "status:read"}) {
+		t.Errorf("custom scopes for one's own agent: %+v %v", a.Agent, err)
+	}
+	if err := e.Bridge.DeleteAgent(ctx, bob, "x3"); err != nil {
+		t.Fatal(err)
 	}
 	// carol is nobody: she may not touch bob's agent
 	if err := e.Bridge.DeleteAgent(ctx, carol, "ci"); !errors.Is(err, bridge.ErrForbidden) {
@@ -131,8 +137,8 @@ func TestPeopleOperations(t *testing.T) {
 	}
 }
 
-// TestCustomScopes: an owner (and the command line) may set custom scopes within the owner's role;
-// an agent may not, even with accounts:write; a refused change writes nothing and is not audited.
+// TestCustomScopes: whoever holds accounts:write, an agent too, may set custom scopes within the owner's
+// role and within its own; a refused change writes nothing and is not audited.
 func TestCustomScopes(t *testing.T) {
 	e := testutil.New(t)
 	ctx := context.Background()
@@ -169,15 +175,18 @@ func TestCustomScopes(t *testing.T) {
 	}
 	p, _ := e.Store.Authenticate(admin.Secret)
 	agent := bridge.ActorOf(p, "api")
-	if _, err := e.Bridge.UpdateAgent(ctx, agent, "ops", bridge.AgentUpdate{Scopes: []string{"status:read"}}); !errors.Is(err, bridge.ErrForbidden) {
-		t.Fatalf("an agent changes scopes: %v", err)
+	if _, err := e.Bridge.UpdateAgent(ctx, agent, "ops", bridge.AgentUpdate{Scopes: []string{"config:write", "alerts:write", "status:read"}}); !errors.Is(err, bridge.ErrForbidden) {
+		t.Fatalf("an agent gives a scope it does not hold: %v", err)
 	}
 	machines := store.NamedAccess("edge-1")
 	if _, err := e.Bridge.UpdateAgent(ctx, agent, "ops", bridge.AgentUpdate{Machines: &machines}); !errors.Is(err, bridge.ErrForbidden) {
-		t.Fatalf("an agent changed another agent's machines: %v", err)
+		t.Fatalf("an agent gives a machine it does not reach: %v", err)
 	}
 	if a, _ := e.Store.Agent("ops"); !slices.Equal(a.Scopes, []string{"config:write", "status:read"}) || len(a.Machines) != 0 {
 		t.Fatalf("a refused edit changed the agent: %+v", a)
+	}
+	if _, err := e.Bridge.UpdateAgent(ctx, agent, "ops", bridge.AgentUpdate{Scopes: []string{"status:read"}}); err != nil {
+		t.Fatalf("an agent with accounts:write narrows another: %v", err)
 	}
 
 	secret := e.Token(t, "owner-script", store.PeopleScopes...)
@@ -207,7 +216,7 @@ func TestCustomScopes(t *testing.T) {
 	before, _ := e.Store.Agent("codex")
 	audits := len(e.Store.AuditLog(1000))
 	if _, err := e.Bridge.UpdateAgent(ctx, agent, "codex", bridge.AgentUpdate{Preset: &preset, Scopes: []string{"status:read", "machines:ssh"}}); !errors.Is(err, bridge.ErrForbidden) {
-		t.Fatalf("an agent sets scopes: %v", err)
+		t.Fatalf("an agent gives machines:ssh, which it does not hold: %v", err)
 	}
 	if a, _ := e.Store.Agent("codex"); a.Preset != before.Preset || !slices.Equal(a.Scopes, before.Scopes) {
 		t.Fatalf("a refused update changed codex: %+v", a)

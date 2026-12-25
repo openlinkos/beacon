@@ -40,7 +40,9 @@ test('a name in the detail is the object', () => {
   assert.deepEqual(says('channel_add', 'channel-2', 'webhook: Operations'), ['Operations', 'webhook'])
   assert.deepEqual(says('channel_test', '', 'the form, unsaved: webhook: Operations: ok'), ['Operations', 'webhook · not saved · Delivered'])
   assert.deepEqual(says('channel_test', 'feishu_app', 'the form, unsaved: feishu_app: Feishu app: ok'), ['Feishu app', 'not saved · Delivered'])
-  assert.deepEqual(says('vault.grant.create', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'bot use until 2026-12-29T13:40:34Z on Console'), ['Console', 'bot · use · Until THEN'])
+  assert.deepEqual(says('vault.grant.create', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'bot use until 2026-12-29T13:40:34Z on Console'), ['Console', 'bot · View without secrets · Until THEN'])
+  assert.deepEqual(says('vault.grant.create', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'bot manage until 2026-12-29T13:40:34Z on a personal vault'), ['a personal vault', 'bot · Manage · Until THEN'])
+  assert.deepEqual(says('vault.grant.revoke', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'bot on a personal vault'), ['a personal vault', 'bot'])
   assert.deepEqual(says('vault.emergency.request', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'to ana\'s vault (takeover, 7 days), granted at 2026-12-29T13:40:34Z unless rejected'), ['ana\'s vault', 'Can take over · waits 7 days · granted at THEN unless refused'])
 })
 

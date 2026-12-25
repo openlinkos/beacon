@@ -24,6 +24,16 @@
         <fieldset class="ol-fieldset"><legend class="ol-label">{{.L.Duration}}</legend>
           <div class="ol-cluster">{{range .Durations}}<label class="ol-check"><input class="ol-radio" type="radio" name="duration" value="{{.Value}}"{{if .Selected}} checked{{end}}><span>{{.Label}}</span></label>{{end}}</div>
         </fieldset>
+        {{with .Confirm}}<div class="ol-field">
+          <label class="ol-label" for="confirm-password">{{$.L.Password}}</label>
+          <input class="ol-input" id="confirm-password" name="confirm_password" type="password" autocomplete="current-password" maxlength="1024" autofocus aria-describedby="confirm-why">
+          <p class="ol-hint" id="confirm-why">{{.Why}}</p>
+        </div>
+        {{if .Code}}<div class="ol-field">
+          <label class="ol-label" for="confirm-code">{{$.L.Code}}</label>
+          <input class="ol-input ol-input-mono" id="confirm-code" name="confirm_code" inputmode="numeric" autocomplete="one-time-code" maxlength="32">
+          {{if .CodeSent}}<p class="ol-hint">{{.CodeSent}}</p>{{end}}
+        </div>{{end}}{{end}}
         <p class="ol-hint">{{.Return}}</p>
         <div class="bc-consent-actions">
           <button class="ol-btn ol-btn-primary ol-btn-lg" type="submit" name="decision" value="allow">{{.L.Allow}}</button>

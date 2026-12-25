@@ -241,7 +241,7 @@ func TestBastionRoutes(t *testing.T) {
 		t.Errorf("a group under its own child: %d %v", code, out)
 	}
 
-	// access rules: listed; given and changed by a person only (a token is refused)
+	// access rules: listed; given and changed by a person or an agent (a token of its own is refused)
 	code, out = c.do("GET", "/api/v1/access-rules", reader, "")
 	rules, _ := out["rules"].([]any)
 	if code != 200 || len(rules) < 2 {
@@ -324,7 +324,7 @@ func TestBastionRoutes(t *testing.T) {
 		t.Errorf("watching a session that does not exist: %d %v", code, out)
 	}
 
-	// machines' assets through PATCH: labels and groups by a token; accounts take a person
+	// machines' assets through PATCH: labels and groups by a token; accounts take a person or an agent
 	if code, out := c.do("PATCH", "/api/v1/machines/web", op, `{"labels": {"env": "staging"}}`); code != 200 || out["labels"].(map[string]any)["env"] != "staging" {
 		t.Errorf("labels: %d %v", code, out)
 	}

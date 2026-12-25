@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+#### New
+
+- An agent can have the role **Owner** and administer Beacon for you: people, agents, groups, access rules, settings, notification channels and self-healing rules. You choose this role by hand, for an owner's agent only, and the agent can never do more than its owner.
+- In the vault, an agent's access has four permissions: **View without secrets**, **View**, **Edit** and **Manage**. You give it on an item, a collection or **My vault**.
+- With that access, an agent can read, add, change and delete items, import and export them over the API, and give other agents access, within what its owner may do.
+- MCP has two new tools, `save_secret` and `delete_secret`, with which an agent adds, changes and deletes vault items. Their answers show no secrets.
+- `POST /api/v1/silences` silences every alert with the labels you name, for up to 24 hours.
+
+#### Before you upgrade
+
+- An operator can now give in an access rule only what they may use themselves. Rules you have stay as they are, and an owner can still give everything.
+- A job someone else saved can now be switched on only by an owner, or by you when your own agent saved it. Before, any operator could. Switching it off and deleting it are as before.
+- An agent with the role **Operator** can now resume SSH access and end sessions and, with access to all machines, change access rules within its own access. A **Custom** agent with `accounts:write` can now manage people and agents. Check your agents under **User management › Agents**, and choose a smaller role where this is too much.
+- An agent you let **Read the secrets** can now download the attachments too, and export a collection it was given when its owner manages that collection. End the access where this is too much.
+- API routes that only a person may use now answer an agent or a token with `403` and `auth.person_required`. Those that need a console sign-in answered `401` and `auth.required` before.
+- A **Custom** agent with `config:write` or `accounts:write` can now read `GET /api/v1/settings`, which shows only whether a secret is set.
+- Making an agent's token, adding its SSH key, and giving an agent the role **Owner** or a new permission now ask for your password again when you signed in more than 10 minutes ago. So does allowing a client the role **Owner**.
+- Changing the labels or groups of a machine, cluster or database is now refused when an access rule would then give more than you may use yourself. Owners are not affected.
+- Only an owner can now change who receives alerts and the keys of Feishu's callbacks, and turn on the buttons of a Telegram channel with an API address of its own. A script's token with `config:write` is refused.
+- Nobody but you can now make a token or add an SSH key for an agent that has access to **My vault**, not even an owner.
+- A token that an agent makes after signing in through the browser now ends with that sign-in. For a script that runs on its own, make the token on the agent's page. Tokens made before the upgrade are not affected.
+
 ## 0.3.0
 
 ### rc.67 (2026-12-24)

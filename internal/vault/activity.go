@@ -26,8 +26,8 @@ func (s *Service) History(p store.Principal, id string, limit int) ([]Activity, 
 	}
 	err := s.read(p, func(st *state, w who) error {
 		it := st.item(id)
-		if !w.person() || it == nil || !st.visible(w, it) {
-			return ErrNotFound
+		if it == nil || !st.visible(w, it) {
+			return w.notFound()
 		}
 		return nil
 	})
@@ -45,13 +45,10 @@ func (s *Service) History(p store.Principal, id string, limit int) ([]Activity, 
 	return out, nil
 }
 
-// ItemTOTP is an item's current TOTP code. A person needs view, and what gate asks: their
-// password again for a reprompt item. A person's looks at one item are recorded at most every ten minutes.
+// ItemTOTP is an item's current TOTP code. A person needs view, and what gate asks: their password again
+// for a reprompt item; an agent a read grant or a stronger one. A person's looks at one item, whose code
+// their page asks for as it changes, are recorded at most every ten minutes; each of an agent's is.
 func (s *Service) ItemTOTP(ctx context.Context, p store.Principal, via, id, password string) (TOTPCode, error) {
-	if !p.Person() {
-		return TOTPCode{}, Refusal{Kind: ErrDenied, Text: "an agent reads an item's current TOTP code with read_secret " +
-			"(POST /api/v1/vault/items/{id}/reveal), under a read grant"}
-	}
 	if err := s.limits.take("totp:"+p.Key(), 240, 10*time.Minute); err != nil {
 		return TOTPCode{}, err
 	}
@@ -62,10 +59,10 @@ func (s *Service) ItemTOTP(ctx context.Context, p store.Principal, via, id, pass
 	look := func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) {
-			return ErrNotFound
+			return w.notFound()
 		}
 		if !st.itemAccess(w, it).canSecrets() {
-			return ErrDenied
+			return st.unreadable(w, it)
 		}
 		if !it.Summary.HasTOTP {
 			return inputErr("the item has no TOTP")
@@ -76,7 +73,7 @@ func (s *Service) ItemTOTP(ctx context.Context, p store.Principal, via, id, pass
 	key := p.Key() + "\x00" + id
 	last, seen := s.totpSeen.Load(key)
 	var err error
-	if seen && s.d.Now().Sub(last.(time.Time)) < 10*time.Minute {
+	if seen && p.Person() && s.d.Now().Sub(last.(time.Time)) < 10*time.Minute {
 		err = s.read(p, look)
 	} else {
 		err = s.write(ctx, &p, func(st *state, w who) error {
@@ -85,6 +82,9 @@ func (s *Service) ItemTOTP(ctx context.Context, p store.Principal, via, id, pass
 			}
 			st.uses = true
 			st.record(w.innerEvent(via, "vault.item.totp", &row, strings.TrimPrefix(st.borrowedNote(w, &row), " ")))
+			if w.agent != nil {
+				st.echo(w, "vault.item.totp", &row, via)
+			}
 			return nil
 		})
 		if err == nil {

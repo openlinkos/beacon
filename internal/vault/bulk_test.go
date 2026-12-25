@@ -138,14 +138,16 @@ func TestBulkChecksEachItemAsAlone(t *testing.T) {
 		t.Fatalf("purged: %v", purged)
 	}
 
-	// What the request names as a whole is checked first; agents have no bulk actions.
+	// What the request names as a whole is checked first; what no grant gives an agent is not there for it.
 	nowhere := strings.Repeat("0", 32)
 	_, err = e.v.Bulk(e.ctx, e.bob, "console", BulkInput{Action: BulkFolder, IDs: []string{ledger.ID}, FolderID: &nowhere})
 	want(t, err, ErrNotFound, "an unknown folder")
 	_, err = e.v.Bulk(e.ctx, e.bob, "console", BulkInput{Action: BulkCollections, IDs: []string{ledger.ID}, AddCollectionIDs: []string{nowhere}})
 	want(t, err, ErrNotFound, "an unknown collection")
-	_, err = e.v.Bulk(e.ctx, e.agent, "mcp", BulkInput{Action: BulkTrash, IDs: []string{ledger.ID}})
-	want(t, err, ErrDenied, "an agent")
+	done, err := e.v.Bulk(e.ctx, e.agent, "mcp", BulkInput{Action: BulkTrash, IDs: []string{ledger.ID}})
+	if err != nil || len(done) != 1 || !errors.Is(done[0].Err, ErrNotFound) {
+		t.Fatalf("an agent without a grant: %+v %v", done, err)
+	}
 	for what, in := range map[string]BulkInput{
 		"no items":          {Action: BulkTrash},
 		"too many":          {Action: BulkTrash, IDs: make([]string, MaxBulk+1)},

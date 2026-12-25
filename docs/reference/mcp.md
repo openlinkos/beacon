@@ -18,7 +18,9 @@ import McpTools from '../.vitepress/reference/McpTools.vue'
 | Error | `isError`. The text says what to do, and often begins with a [code](api.md#error-codes) |
 | An agent's run | Tools that change something accept `run` and `reason`, and `get_timeline` can then find what the run did. The headers `X-Beacon-Run` and `X-Beacon-Reason` do the same |
 
-For Kubernetes, use [kubectl](../guide/kubernetes.md). People, agents, tokens and settings are managed in the console, the [REST API](api.md) or the [command line](cli.md) only.
+For Kubernetes, use [kubectl](../guide/kubernetes.md). People, agents, access rules and settings have no tools. An agent whose [role](permissions.md#presets) allows it manages them over the [REST API](api.md) with its token.
+
+To [import](api.md#import) passwords, an agent sends the file from its disk to the REST API, so that the secrets in it stay out of the conversation.
 
 ## Identity {#identity}
 

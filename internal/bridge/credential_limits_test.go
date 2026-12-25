@@ -116,10 +116,15 @@ func TestAgentCredentialsStayWithinWhoGivesThem(t *testing.T) {
 	}
 	alice, _ := e.Store.AccountPrincipal("alice")
 	bob, _ := e.Store.AccountPrincipal("bob")
+	signedIn := func(p store.Principal) bridge.Actor {
+		who := bridge.ActorOf(p, "console")
+		who.Recent = true
+		return who
+	}
 	for _, c := range []struct {
 		who   bridge.Actor
 		agent string
-	}{{bridge.ActorOf(bob, "console"), "helper"}, {bridge.ActorOf(alice, "console"), "helper"}, {bridge.ActorOf(alice, "console"), "deploy"}, {cli, "deploy"}} {
+	}{{signedIn(bob), "helper"}, {signedIn(alice), "helper"}, {signedIn(alice), "deploy"}, {cli, "deploy"}} {
 		if _, err := e.Bridge.NewAgentToken(ctx, c.who, c.agent, time.Hour); err != nil {
 			t.Errorf("%s giving %s a token: %v", c.who.Name, c.agent, err)
 		}

@@ -43,8 +43,12 @@ type viewer struct {
 // name is how the audit log names the viewer.
 func (v *viewer) name() string { return v.Principal.Name() }
 
-// actor is who the viewer is to the bridge.
-func (v *viewer) actor() bridge.Actor { return bridge.ActorOf(v.Principal, "console") }
+// actor is who the viewer is to the bridge, with whether they signed in recently (api.Auth.Recent).
+func (s *Server) actor(v *viewer) bridge.Actor {
+	who := bridge.ActorOf(v.Principal, "console")
+	who.Recent = s.Auth.Recent(v.Principal.InConsoleSession(v.ID), 0)
+	return who
+}
 
 // viewer returns the person signed in, or nil. A session whose account was disabled, or that is bound to a
 // token (as signing in with a token made them in earlier releases), is ended on the way.

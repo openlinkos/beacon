@@ -643,8 +643,9 @@ func keepOddTOTP(r *importRecord) {
 	}
 }
 
-// Import reads a file and, unless preview, adds what it holds to the caller's vault or a collection
-// they may edit, in one commit. Records that cannot be imported are listed and skipped.
+// Import reads a file and, unless preview, adds what it holds to the caller's vault (an agent's: its
+// owner's) or a collection they may edit, in one commit. Records that cannot be imported are listed and
+// skipped.
 func (s *Service) Import(ctx context.Context, p store.Principal, via string, in ImportInput, preview bool) (ImportPreview, error) {
 	return s.importAs(ctx, func(st *state) (who, error) { return s.resolve(st.tx, p) }, via, in, preview)
 }
@@ -693,9 +694,6 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 		}
 	}
 	err = s.writeWith(ctx, resolve, func(st *state, w who) error {
-		if !w.person() {
-			return ErrDenied
-		}
 		var target *[]string
 		if in.CollectionID != "" {
 			target = &[]string{in.CollectionID}
@@ -705,6 +703,11 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 		probe := &itemRow{}
 		if err := st.place(w, probe, target); err != nil {
 			return err
+		}
+		// the file's folders, favourites and archive are kept in a personal vault, when w may write there
+		mine := st.vaultAccess(w).canEdit()
+		if !mine {
+			out.Folders = []string{}
 		}
 		out.Problems = append(out.Problems, st.fitVault(probe.Owner, ok)...)
 		for _, r := range ok {
@@ -719,7 +722,7 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 			return nil
 		}
 		folderIDs := map[string]string{}
-		if w.user != "" {
+		if mine {
 			for _, f := range st.folders(w.user) {
 				folderIDs[f.Name] = f.ID
 			}
@@ -751,10 +754,13 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 			if err := st.saveItem(it); err != nil {
 				return err
 			}
-			if w.user == "" {
+			if !mine {
 				continue
 			}
-			pr := prefs{Favourite: r.favourite}
+			var pr prefs
+			if w.person() { // an agent files and archives for its person, and leaves their favourites to them (mayMark)
+				pr.Favourite = r.favourite
+			}
 			if r.archived {
 				pr.Archived = st.now
 			}

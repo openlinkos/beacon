@@ -58,9 +58,11 @@ var tools = map[string]toolDef{
 	"get_session":   {DomainSessions, "read", "GET /api/v1/sessions/{id}", []string{"sessions:read", "machines:ssh"}},
 	"get_timeline":  {DomainSessions, "read", "GET /api/v1/timeline", []string{"status:read", "sessions:read", "machines:ssh", "kubernetes:access"}},
 
-	"list_secrets": {DomainVault, "read", "GET /api/v1/vault/items", []string{"secrets:use"}},
-	"use_secret":   {DomainVault, "write", "POST /api/v1/vault/items/{id}/use", []string{"secrets:use"}},
-	"read_secret":  {DomainVault, "write", "POST /api/v1/vault/items/{id}/reveal", []string{"secrets:use"}},
+	"list_secrets":  {DomainVault, "read", "GET /api/v1/vault/items", []string{"secrets:use"}},
+	"use_secret":    {DomainVault, "write", "POST /api/v1/vault/items/{id}/use", []string{"secrets:use"}},
+	"read_secret":   {DomainVault, "write", "POST /api/v1/vault/items/{id}/reveal", []string{"secrets:use"}},
+	"save_secret":   {DomainVault, "write", "POST /api/v1/vault/items", []string{"secrets:use"}}, // with id: PATCH /api/v1/vault/items/{id}
+	"delete_secret": {DomainVault, "destructive", "DELETE /api/v1/vault/items/{id}", []string{"secrets:use"}},
 }
 
 // ToolMeta returns the MCP _meta attributes of a registered tool: its area (domain), whether it reads or

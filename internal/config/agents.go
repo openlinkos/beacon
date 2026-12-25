@@ -53,11 +53,16 @@ type Agent struct {
 	Reporter      string    `json:"reporter,omitempty"`       // optional agent:NAME or token:NAME allowed to report runs
 
 	// Job is the saved job a rule of the kind job runs (store.JobSchedule's ID), and Machines where: job (the
-	// default) or alert. SavedBy is whose rights it runs with, user:NAME, the person who last saved what the
-	// rule does, which must be the job's maker. The settings' manager sets it: what a client sends is ignored.
-	Job      string `json:"job,omitempty"`
-	Machines string `json:"machines,omitempty"`
-	SavedBy  string `json:"saved_by,omitempty"`
+	// default) or alert. SavedBy is whose rights it runs with, read afresh at each run: user:NAME or agent:NAME,
+	// whoever last saved what the rule does, whose own the job must be, or an agent's person's. SavedCred is the
+	// OAuth sign-in (grant:ID) an agent saved it through, which may allow less than the agent has; none for a
+	// person's and a token's. They are to a rule what Creator and CreatorCred are to a saved job
+	// (store.JobSchedule). The settings' manager sets both: what a client sends is ignored, and it shows
+	// SavedBy alone.
+	Job       string `json:"job,omitempty"`
+	Machines  string `json:"machines,omitempty"`
+	SavedBy   string `json:"saved_by,omitempty"`
+	SavedCred string `json:"saved_cred,omitempty"`
 	// External lets alerts start the job that a token with alerts:send posted (router.SenderLabel), such as a CI
 	// pipeline's: whoever holds the token then chooses the machine, the service and the severity, and with them
 	// when and where the job runs. Without it only the alerts of Beacon's own rules and monitors do.
@@ -319,7 +324,7 @@ func (c *Config) validateAgents() []error {
 			}
 			a.ServiceRe = re
 		}
-		if a.Kind != RuleJob && (a.Job != "" || a.Machines != "" || a.SavedBy != "") {
+		if a.Kind != RuleJob && (a.Job != "" || a.Machines != "" || a.SavedBy != "" || a.SavedCred != "") {
 			bad("%s: job and machines are for kind job", what)
 		}
 		if a.Kind != RuleJob && a.External {

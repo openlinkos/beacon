@@ -70,9 +70,4 @@ func TestAgentWithoutTheScope(t *testing.T) {
 	if !strings.Contains(err.Error(), "secrets:use scope") {
 		t.Fatalf("the agent is not told which scope it needs: %v", err)
 	}
-	_, err = e.v.ItemTOTP(e.ctx, e.agent, "mcp", strings.Repeat("0", 32), "")
-	want(t, err, ErrDenied, "an agent's TOTP code")
-	if !strings.Contains(err.Error(), "read_secret") {
-		t.Fatalf("the agent is not told how to read a code: %v", err)
-	}
 }

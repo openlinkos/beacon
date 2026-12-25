@@ -443,7 +443,7 @@ func (s *Service) runIn(ctx context.Context, who sshgate.Actor, p store.Principa
 	c.rec.Session, c.rec.Status = sess.ID(), http.StatusSwitchingProtocols
 	res := exchange(sess, x, protocol, backend, br, shut)
 	if c.ctx.Err() != nil && ctx.Err() == nil && res.exit == nil {
-		res.err = forbidden("kube.closed", "Beacon closed the command: access to the cluster ended, a person ended the session, or access through Beacon was paused")
+		res.err = forbidden("kube.closed", "Beacon closed the command: access to the cluster ended, someone ended the session, or access through Beacon was paused")
 	}
 	if x.done != nil {
 		x.done(sess, res)

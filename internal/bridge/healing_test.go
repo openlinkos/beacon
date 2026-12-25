@@ -34,6 +34,8 @@ type fakeJobs struct {
 	state map[string]string // how each machine's run ends: ok when not said
 	hold  bool              // jobs stay running
 	check error
+
+	checked Actor // whose rights CheckJob was last asked of
 }
 
 var (
@@ -42,7 +44,12 @@ var (
 	errAccess = errors.New("alice may not use web-1")
 )
 
-func (f *fakeJobs) CheckJob(Actor, string, bool) (string, error) { return "", f.check }
+func (f *fakeJobs) CheckJob(who Actor, _ string, _ bool) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checked = who
+	return "", f.check
+}
 
 func (f *fakeJobs) RunJob(_ context.Context, who Actor, in JobRun) (store.Job, []JobLeft, error) {
 	f.mu.Lock()
@@ -228,6 +235,40 @@ func TestRuleRunsAJobOnce(t *testing.T) {
 	rules := e.b.HealingRules("")
 	if len(rules) != 1 || len(rules[0].Runs) != 2 || rules[0].Problem != nil || rules[0].SavedBy != "alice" {
 		t.Errorf("the rule and its runs: %+v", rules)
+	}
+}
+
+// A rule an agent saved runs as the agent, not as its person, and within the OAuth sign-in it came with; the
+// alert, the rule and what is recorded name both.
+func TestRuleAnAgentSaved(t *testing.T) {
+	r := jobRule("restart", "job")
+	r.SavedBy, r.SavedCred = "agent:claude", "grant:g1"
+	e, f := healEnv(t, r)
+	want := Actor{Name: "claude", Key: "agent:claude", Cred: "grant:g1", Via: ViaHealing}
+	if got := e.b.savedBy(r); got != want {
+		t.Errorf("an agent removed since: %+v", got)
+	}
+	code, _, err := e.st.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.CreateAgent(store.Agent{Name: "claude", Owner: "alice", Preset: store.PresetOwner, CreatedBy: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	want.Name = "alice / claude"
+	if got := e.b.savedBy(r); got != want {
+		t.Errorf("it runs as %+v", got)
+	}
+	e.fire(t, alertsOn("web-1"))
+	cs := e.calls(t)
+	if len(f.started()) != 1 || len(cs) != 1 || cs[0].By != want.Name || len(f.who) != 1 || f.who[0] != want {
+		t.Errorf("as whom: %+v, %+v", cs, f.who)
+	}
+	if rules := e.b.HealingRules(""); rules[0].SavedBy != want.Name || f.checked != want {
+		t.Errorf("the rule: %+v, checked as %+v", rules[0], f.checked)
 	}
 }
 

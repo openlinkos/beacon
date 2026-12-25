@@ -133,8 +133,8 @@ func TestClusterProxyRoute(t *testing.T) {
 		code   string
 	}{
 		{"no session", nil, 401, "auth.required"},
-		{"a bearer token", []string{"Authorization", "Bearer " + e.Token(t, "ops", "kubernetes:access")}, 401, "auth.required"},
-		{"a bearer token beside the session", []string{"Cookie", sid, CSRFHeader, sess.CSRF, "Authorization", "Bearer x"}, 401, "auth.required"},
+		{"a bearer token", []string{"Authorization", "Bearer " + e.Token(t, "ops", "kubernetes:access")}, 403, "auth.person_required"},
+		{"a bearer token beside the session", []string{"Cookie", sid, CSRFHeader, sess.CSRF, "Authorization", "Bearer x"}, 401, "auth.invalid"},
 		{"no CSRF secret on a read", []string{"Cookie", sid}, 403, "auth.csrf"},
 		{"a wrong CSRF secret", []string{"Cookie", sid, CSRFHeader, "bogus"}, 403, "auth.csrf"},
 		{"from another site", []string{"Cookie", sid, CSRFHeader, sess.CSRF, "Sec-Fetch-Site", "cross-site"}, 403, "auth.cross_origin"},

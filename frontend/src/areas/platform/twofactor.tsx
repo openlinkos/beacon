@@ -95,6 +95,45 @@ export function codeError(err: unknown, t: (s: string) => string): string {
   }
 }
 
+// useSignInAgain is for a form whose action takes a recent sign-in. When the API asks for one
+// (auth.recent_sign_in), problem shows fields for the password and a code, and run sends them before the
+// action the next time the form is sent.
+export function useSignInAgain(id: string) {
+  const { t } = useI18n()
+  const [confirming, setConfirming] = useState(false)
+  const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
+  const twoFactor = useResource<TwoFactorStatus>(confirming ? '/me/two-factor' : null)
+
+  async function run<T>(act: () => Promise<T>): Promise<T> {
+    if (confirming) {
+      await api.post('/sign-in/confirm', { password, code: code.trim() })
+      setConfirming(false); setPassword(''); setCode('')
+    }
+    return act()
+  }
+
+  function problem(err: unknown): string {
+    if (!(err instanceof ApiError)) return errorText(err)
+    switch (err.code) {
+      case 'auth.recent_sign_in': setConfirming(true); return ''
+      case 'auth.bad_password': case 'auth.bad_code': case 'auth.code_expired': case 'auth.too_many_failures': return codeError(err, t)
+      default: return errorText(err)
+    }
+  }
+
+  const fields = confirming && (
+    <>
+      <p className="field-help">{t('This needs a recent sign-in. Enter your password again.')}</p>
+      <Field label={t('Password')} htmlFor={id + '-password'}>
+        <input id={id + '-password'} type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete="current-password" required maxLength={1024} autoFocus />
+      </Field>
+      <SecondFactorCode id={id + '-code'} status={twoFactor.data} value={code} onChange={setCode} />
+    </>
+  )
+  return { run, problem, fields }
+}
+
 // SecondFactorCode is the code a sensitive action asks for with the password, as the person signs in:
 // from their authenticator app, a recovery code, or one Beacon emails them for this session. It shows
 // nothing for someone who signs in without codes.

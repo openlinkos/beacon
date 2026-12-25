@@ -34,7 +34,8 @@ func TestVaultBulkREST(t *testing.T) {
 		t.Fatalf("an unknown collection: %d %v", code, out)
 	}
 	code, out = vaultDo(t, srv, agent, "POST", "/api/v1/vault/items/bulk", `{"action":"trash","ids":[`+ids+`]}`)
-	if code != http.StatusForbidden || out["code"] != "vault.denied" {
-		t.Fatalf("an agent: %d %v", code, out)
+	results = out["results"].([]any)
+	if code != http.StatusOK || out["failed"] != float64(len(results)) || results[0].(map[string]any)["code"] != "vault.not_found" {
+		t.Fatalf("an agent without a grant: %d %v", code, out)
 	}
 }

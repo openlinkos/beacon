@@ -70,7 +70,7 @@ func (s *Server) registerKube(mux *http.ServeMux) {
 func (s *Server) clusterProxy(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.ConsoleSessionOf(r)
 	if !ok || r.Header.Get("Authorization") != "" {
-		writeError(w, http.StatusUnauthorized, "auth.required", "the console's way to a cluster takes a person's console session: sign in to Beacon. "+
+		s.noSession(w, r, "the console's way to a cluster takes a person's console session: sign in to Beacon. "+
 			"With a Beacon token, use kubectl at /k8s/"+r.PathValue("name"))
 		return
 	}
@@ -212,6 +212,9 @@ func (s *Server) uploadPodFile(w http.ResponseWriter, r *http.Request, p store.P
 
 // kubeError maps the proxy's errors to HTTP answers.
 func (s *Server) kubeError(w http.ResponseWriter, err error) {
+	if personOnlyError(w, err) {
+		return
+	}
 	for _, e := range []struct {
 		err    error
 		status int

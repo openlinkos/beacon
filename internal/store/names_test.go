@@ -74,6 +74,9 @@ func living(t *testing.T, s *Store, now time.Time) (job JobSchedule, session, co
 	_, job, err = s.SaveJobSchedule(JobSchedule{Name: "Rotate", Command: "logrotate", Machines: []string{"web"}, Every: 10, Enabled: true,
 		Creator: "user:zorro", CreatorName: "zorro"}, 0, "olivia", "test", nil)
 	ok(err)
+	_, _, err = s.SaveJobSchedule(JobSchedule{Name: "Sweep", Command: "sweep", Machines: []string{"web"}, Every: 10, Enabled: true,
+		Creator: "agent:sidekick", CreatorName: "zorro / sidekick", CreatorCred: "grant:grant"}, 0, "olivia", "test", nil)
+	ok(err)
 	session, _, err = s.CreateAccountSession(a, 24*time.Hour, SessionInfo{})
 	ok(err)
 	connect, _, err = s.CreateConnectToken(a, ConnectTarget{Kind: "machine", Machine: "web", Account: "beacon"}, time.Hour, 5, SessionInfo{}, nil)
@@ -166,6 +169,11 @@ func TestPersonNameGivenAgain(t *testing.T) {
 			got, _ := s.JobSchedule(job.ID)
 			if got.Creator == p.Key() || got.Enabled || !got.Next.IsZero() || got.CreatorName != "zorro" {
 				t.Errorf("the job runs as them: %+v", got)
+			}
+			for _, j := range s.JobSchedules() {
+				if j.Creator != noCreator || j.CreatorCred != "" || j.Enabled {
+					t.Errorf("a job is still someone's: %+v", j)
+				}
 			}
 			if due := s.DueSchedules(now.Add(time.Hour)); len(due) != 0 {
 				t.Errorf("due: %+v", due)

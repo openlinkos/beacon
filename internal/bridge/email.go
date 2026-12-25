@@ -32,8 +32,8 @@ type InviteInput struct {
 // shown to the caller, and the person who joins with it has that address, confirmed. Sending needs a mail
 // server (mail.ErrOff); a message that cannot be queued withdraws the link.
 func (b *Bridge) InviteWith(ctx context.Context, who Actor, in InviteInput) (LinkView, error) {
-	if !b.admin(who) {
-		return LinkView{}, fmt.Errorf("%w: inviting people needs an owner account or a standalone token with accounts:write", ErrForbidden)
+	if err := b.needsAdmin(who, "inviting people"); err != nil {
+		return LinkView{}, err
 	}
 	email, err := store.CleanEmail(in.Email)
 	if err != nil {
@@ -94,14 +94,14 @@ func (b *Bridge) ResetLinkWith(ctx context.Context, who Actor, username string, 
 	if !send {
 		return b.ResetLink(ctx, who, username)
 	}
-	if !b.admin(who) {
-		return LinkView{}, fmt.Errorf("%w: resetting a password needs an owner account or a standalone token with accounts:write", ErrForbidden)
+	if err := b.needsAdmin(who, "resetting a password"); err != nil {
+		return LinkView{}, err
 	}
 	a, ok := b.d.Store.Account(username)
 	if !ok {
 		return LinkView{}, fmt.Errorf("%w: no account %q", store.ErrNotFound, username)
 	}
-	if err := b.withinRole(who, a.Role); err != nil {
+	if err := b.mayTakeOverPerson(who, a, "resetting a password"); err != nil {
 		return LinkView{}, err
 	}
 	m := b.Mailer()
@@ -132,7 +132,7 @@ func (b *Bridge) ResetLinkWith(ctx context.Context, who Actor, username string, 
 }
 
 // SetEmail gives the account called username an email address ("" removes it): the person themself, or
-// an admin who may act on them. A new address is unconfirmed, and the link that confirms it is sent there
+// an admin who may take over their way in (mayTakeOverPerson): their links and codes go there. A new address is unconfirmed, and the link that confirms it is sent there
 // when a mail server is set; the confirmed address it replaces is told. The same address again changes
 // nothing.
 func (b *Bridge) SetEmail(ctx context.Context, who Actor, username, email string) (UserView, error) {
@@ -143,7 +143,7 @@ func (b *Bridge) setEmail(ctx context.Context, who Actor, username, email string
 	self := false
 	if p, ok := b.caller(who); ok && p.Person() && p.User == username {
 		self = true
-	} else if err := b.actOnPerson(who, username, "changing someone's email address"); err != nil {
+	} else if err := b.takeOverPerson(who, username, "changing someone's email address"); err != nil {
 		return UserView{}, err
 	}
 	before, after, err := b.d.Store.SetEmailAtVersion(username, email, ifVersion, func(before, after store.Account) []store.AuditEntry {

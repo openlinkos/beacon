@@ -196,7 +196,7 @@ export function ItemDialog({ id, type = 'login', defaults = {}, listed, folders,
 
   const trash = () => confirm({
     title: t('Move {name} to the trash?', { name: item.name }),
-    consequence: t('Agents lose it at once. It can be restored for 30 days, then it is deleted for good.'),
+    consequence: t('Agents that cannot edit it lose it at once. It is deleted for good after 30 days.'),
     confirmLabel: t('Move to trash'),
     run: async () => {
       await api.del(`/vault/items/${item.id}`)

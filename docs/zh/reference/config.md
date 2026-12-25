@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-cdf9eb73
+sourceHash: sha256-c62358a8
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -10,7 +10,7 @@ import "../../.vitepress/reference/ref.css"
 
 # 系统设置
 
-只有所有者可以修改，保存后立即生效。时长写成 `30s`、`5m`、`4h` 或 `720h`，在控制台里也可以写天数（`30d`）。
+由所有者修改，他们角色为[所有者](permissions.md#presets)的 Agent 也可以。保存后立即生效。时长写成 `30s`、`5m`、`4h` 或 `720h`，在控制台里也可以写天数（`30d`）。
 
 ## 系统设置 › 常规 {#general}
 
@@ -31,7 +31,7 @@ import "../../.vitepress/reference/ref.css"
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
 | **登录有效期**<br>`security.session_lifetime` | `12h` | `1h`–`720h` | 登录控制台后多久失效 |
-| **敏感操作验证有效期**<br>`security.recent_sign_in` | `10m` | `1m`–`12h` | 登录后多久之内，修改通行密钥、邮箱、客户端和获取 kubectl 凭据不用再输密码 |
+| **敏感操作验证有效期**<br>`security.recent_sign_in` | `10m` | `1m`–`12h` | 登录后多久之内，修改通行密钥、邮箱和客户端，添加 Agent 的令牌和 SSH 密钥，获取 kubectl 凭据，都不用再输密码 |
 | **要求所有人使用两步验证**<br>`security.require_two_factor` | `false` |  | 没有两步验证的人下次登录时要先设置 |
 
 ## 系统设置 › 存储 {#storage}
@@ -132,7 +132,7 @@ import "../../.vitepress/reference/ref.css"
 | **上报方**<br>`agents.reporter` |  | `token:NAME`、`agent:NAME` | 谁可以[上报运行结果](webhooks.md#report-execution)，需要 `alerts:report` |
 | **启用**<br>`agents.enabled` | `true` |  |  |
 
-带作业的规则只能由成员修改，而且只能选自己的作业。**发送测试**会请求一次这个地址，GitHub 规则只检查令牌。
+带作业的规则由保存这个作业的成员或 Agent 添加和修改，成员的 Agent 也可以，都需要 `machines:ssh`。**发送测试**会请求一次这个地址，GitHub 规则只检查令牌。
 
 ## 监控 › 拨测节点 › Beacon 自身检测 {#beacons-own-probe-location}
 
@@ -165,7 +165,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
   -d '{"settings": {"feishu": {"monthly_budget": 20000}}}'
 ```
 
-令牌需要 `config:write` 和 `accounts:write`。`agents`、`routing.routes` 这样的列表会整体替换。带上 `if_version`（`GET` 返回的 `version`），如果这期间有人改过，请求会被拒绝（`settings.conflict`）。
+令牌需要 `config:write` 和 `accounts:write`。Agent 的角色不是**所有者**时，只能修改 `alerting` 和 `probe` 两组。`agents`、`routing.routes` 这样的列表会整体替换。带上 `if_version`（`GET` 返回的 `version`），如果这期间有人改过，请求会被拒绝（`settings.conflict`）。
 
 ### 飞书 {#feishu}
 
@@ -218,7 +218,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 | `pushover.api` | `https://api.pushover.net` | URL | 使用代理时填写 |
 | `agents.id` | 由名称生成 | 最多 63 个 `a-z0-9._-` | 自愈规则在 API 中的键 |
 | `agents.api` | `https://api.github.com` | URL | 用于 GitHub Enterprise |
-| `agents.saved_by` |  | `user:NAME` | 规则的作业以谁的权限执行，由 Beacon 填写 |
+| `agents.saved_by` |  | `user:NAME`、`agent:NAME` | 规则的作业以谁的权限执行，由 Beacon 填写。Agent 在浏览器里登录后保存的规则，作业的权限不超出这次登录 |
 
 ## 密钥 {#secrets}
 

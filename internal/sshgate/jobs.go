@@ -396,7 +396,7 @@ func (g *Gate) JobPage(p store.Principal, f JobFilter) (JobPage, error) {
 }
 
 // StopJob stops a running job: what still runs on its machines is killed, and what has not started does
-// not. Its own principal stops it, or a person with machines:write who may see it.
+// not. Its own principal stops it, or a person or an agent with machines:write who may see it.
 func (g *Gate) StopJob(ctx context.Context, who Actor, id string) (store.Job, error) {
 	if g == nil {
 		return store.Job{}, ErrDisabled
@@ -409,8 +409,8 @@ func (g *Gate) StopJob(ctx context.Context, who Actor, id string) (store.Job, er
 	if err != nil {
 		return store.Job{}, err
 	}
-	if p.Key() != j.Principal && (!p.Person() || !p.Has("machines:write")) {
-		return store.Job{}, fmt.Errorf("%w: a job is stopped by whoever started it, or a person with machines:write", ErrForbidden)
+	if p.Key() != j.Principal && (!p.ActsForPerson() || !p.Has("machines:write")) {
+		return store.Job{}, fmt.Errorf("%w: a job is stopped by whoever started it, or with machines:write, and not by a token of its own", ErrForbidden)
 	}
 	rj := g.jobs.get(id)
 	if rj == nil {

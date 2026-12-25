@@ -12,8 +12,9 @@ import (
 
 // Saved jobs run for an alert: by a healing rule when it fires, or by hand from it (bridge/healing.go,
 // which decides when and keeps the record on the alert). Such a run is a job like any other, started here
-// once it is known that whose it is may run it now: the saved job is still theirs, their account works,
-// access is not paused and a rule gives them a machine. The alert goes to the command's standard input,
+// once it is known that whose it is, a person or an agent, may run it now: the saved job is still theirs,
+// their account or a credential of the agent works, access is not paused and a rule gives them a machine. An
+// agent's runs with the agent's own rights, never its owner's. The alert goes to the command's standard input,
 // never into the command; a Telnet device, which has none, gets the command alone.
 
 const (
@@ -45,7 +46,7 @@ type NotRun struct {
 	Err     error
 }
 
-// OwnJobs are the saved jobs who may run: a person's own, an agent's owner's.
+// OwnJobs are the saved jobs who may run: a person's own; an agent's own, then its owner's.
 func (g *Gate) OwnJobs(who Actor) ([]store.JobSchedule, error) {
 	if g == nil {
 		return nil, ErrDisabled
@@ -57,22 +58,29 @@ func (g *Gate) OwnJobs(who Actor) ([]store.JobSchedule, error) {
 	return g.jobsOf(p), nil
 }
 
+// jobsOf are the saved jobs p may run, each with p's own rights. A person's agents' jobs are not among
+// theirs: what an agent wrote does not run with the rights of a person.
 func (g *Gate) jobsOf(p store.Principal) []store.JobSchedule {
-	out := []store.JobSchedule{}
+	own, owners := []store.JobSchedule{}, []store.JobSchedule(nil)
 	for _, s := range g.d.Store.JobSchedules() {
-		if p.User != "" && s.Creator == "user:"+p.User {
-			out = append(out, s)
+		switch s.Creator {
+		case p.Key():
+			own = append(own, s)
+		case "user:" + p.User:
+			owners = append(owners, s)
 		}
 	}
-	return out
+	return append(own, owners...)
 }
 
 // savedJobOf is the saved job called id (or named so) as who may run it now, with who as resolved now: a
-// person runs their own, an agent its owner's, with its own rights on its own machines.
-func (g *Gate) savedJobOf(who Actor, id string) (store.JobSchedule, store.Principal, error) {
+// person runs their own, an agent its own and its owner's, with its own rights on its own machines. A job an
+// agent saved through an OAuth sign-in runs with that sign-in's rights when a rule starts it with the
+// agent's (who comes back held to it), and not through another sign-in.
+func (g *Gate) savedJobOf(who Actor, id string) (Actor, store.JobSchedule, store.Principal, error) {
 	p, ok := g.principal(who)
 	if !ok {
-		return store.JobSchedule{}, p, fmt.Errorf("%w: the account of %s is disabled or gone", ErrForbidden, who.Name)
+		return who, store.JobSchedule{}, p, fmt.Errorf("%w: %s has no account or credential that works any more", ErrForbidden, who.Name)
 	}
 	jobs := g.jobsOf(p)
 	i := slices.IndexFunc(jobs, func(s store.JobSchedule) bool { return s.ID == id })
@@ -80,16 +88,26 @@ func (g *Gate) savedJobOf(who Actor, id string) (store.JobSchedule, store.Princi
 		i = slices.IndexFunc(jobs, func(s store.JobSchedule) bool { return s.Name == id })
 	}
 	if i < 0 {
-		return store.JobSchedule{}, p, fmt.Errorf("%w %q", ErrNoSchedule, id)
+		return who, store.JobSchedule{}, p, fmt.Errorf("%w %q", ErrNoSchedule, id)
 	}
 	s := jobs[i]
+	switch through := signIn(p); {
+	case s.CreatorCred == "" || s.CreatorCred == through:
+	case through != "":
+		return who, s, p, fmt.Errorf("%w: the job was saved through another sign-in of %s; save it again to run it", ErrForbidden, who.Name)
+	case who.Cred == "":
+		who.Cred = s.CreatorCred
+		if p, ok = g.principal(who); !ok {
+			return who, s, p, fmt.Errorf("%w: the sign-in the job was saved through has ended; %s saves it again", ErrForbidden, who.Name)
+		}
+	}
 	if !p.Has("machines:ssh") {
-		return s, p, fmt.Errorf("%w: %s may no longer run jobs (machines:ssh)", ErrForbidden, who.Name)
+		return who, s, p, fmt.Errorf("%w: %s may no longer run jobs (machines:ssh)", ErrForbidden, who.Name)
 	}
 	if g.Paused() {
-		return s, p, fmt.Errorf("%w since %s", ErrPaused, g.PausedSince().UTC().Format(time.RFC3339))
+		return who, s, p, fmt.Errorf("%w since %s", ErrPaused, g.PausedSince().UTC().Format(time.RFC3339))
 	}
-	return s, p, nil
+	return who, s, p, nil
 }
 
 // admitted says why who may run on none of machines as account; nil when they may on one.
@@ -113,7 +131,7 @@ func (g *Gate) CheckAlertJob(who Actor, id string, own bool) (string, error) {
 	if g == nil {
 		return "", ErrDisabled
 	}
-	s, p, err := g.savedJobOf(who, id)
+	who, s, p, err := g.savedJobOf(who, id)
 	if err != nil {
 		return s.Name, err
 	}
@@ -149,7 +167,7 @@ func (g *Gate) RunAlertJob(ctx context.Context, who Actor, in AlertJob) (store.J
 			return j, nil, nil
 		}
 	}
-	s, p, err := g.savedJobOf(who, in.Job)
+	who, s, p, err := g.savedJobOf(who, in.Job)
 	if err != nil {
 		return store.Job{}, nil, err
 	}

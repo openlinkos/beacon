@@ -12,7 +12,8 @@ import (
 
 // What a browser extension offers after a sign-in form is submitted, as Bitwarden's notification bar
 // does: to save a new login, or to update the password of one that changed. Each is the person's click;
-// these narrow operations are all a browser extension's credential may write.
+// these narrow operations are all a browser extension's credential may write. An agent may call them too,
+// each as the change of an item it is.
 
 // LoginInput is a login saved from a web page's sign-in form: the page's address (its origin is kept),
 // the username and the password, and a name (none: the page's host).
@@ -35,9 +36,6 @@ func pageOrigin(raw string) (origin, host string, ok bool) {
 // SaveLogin adds a login from a sign-in form to the person's own vault: only a login, never in a
 // collection, with the page's origin as its address. Recorded as any new item is.
 func (s *Service) SaveLogin(ctx context.Context, p store.Principal, via string, in LoginInput) (Item, error) {
-	if !p.Person() {
-		return Item{}, ErrDenied
-	}
 	origin, host, ok := pageOrigin(in.URI)
 	if !ok {
 		return Item{}, inputErr("uri is the http or https address of the page the login is for")
@@ -57,9 +55,6 @@ func (s *Service) SaveLogin(ctx context.Context, p store.Principal, via string, 
 // update after a changed password. It needs edit on the login, out of the trash; a browser extension
 // never changes a login that asks for the password every time (reprompt), which is the console's to do.
 func (s *Service) SetPassword(ctx context.Context, p store.Principal, via, id, password string) (Item, error) {
-	if !p.Person() {
-		return Item{}, ErrDenied
-	}
 	if password == "" {
 		return Item{}, inputErr("give the new password")
 	}
@@ -67,7 +62,7 @@ func (s *Service) SetPassword(ctx context.Context, p store.Principal, via, id, p
 	err := s.read(p, func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) {
-			return ErrNotFound
+			return w.notFound()
 		}
 		if it.Type != TypeLogin {
 			return inputErr("only a login's password changes here")
@@ -85,9 +80,6 @@ func (s *Service) SetPassword(ctx context.Context, p store.Principal, via, id, p
 // after it read the secret from a QR code on the page. As SetPassword, it needs edit on the login, out of
 // the trash, and a browser extension never changes a reprompt login.
 func (s *Service) SetTOTP(ctx context.Context, p store.Principal, via, id, totp string) (Item, error) {
-	if !p.Person() {
-		return Item{}, ErrDenied
-	}
 	if strings.TrimSpace(totp) == "" {
 		return Item{}, inputErr("give the TOTP secret or its otpauth:// URI")
 	}
@@ -95,7 +87,7 @@ func (s *Service) SetTOTP(ctx context.Context, p store.Principal, via, id, totp 
 	err := s.read(p, func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) {
-			return ErrNotFound
+			return w.notFound()
 		}
 		if it.Type != TypeLogin {
 			return inputErr("only a login keeps a TOTP secret")
@@ -114,9 +106,6 @@ func (s *Service) SetTOTP(ctx context.Context, p store.Principal, via, id, totp 
 // extension a recent sign-in, and never a reprompt item without the person's password, which the extension does not give)
 // and counts towards the reveals' limit. Nothing leaves, so nothing is recorded.
 func (s *Service) ComparePassword(p store.Principal, id, password string) (changed bool, err error) {
-	if !p.Person() {
-		return false, ErrDenied
-	}
 	if err := s.limits.take("reveal:"+p.Key(), 60, 10*time.Minute); err != nil {
 		return false, err
 	}
@@ -128,10 +117,12 @@ func (s *Service) ComparePassword(p store.Principal, id, password string) (chang
 		it := st.item(id)
 		switch {
 		case it == nil || !st.visible(w, it):
-			return ErrNotFound
+			return w.notFound()
 		case it.Type != TypeLogin:
 			return inputErr("only a login's password is compared")
-		case !st.itemAccess(w, it).canSecrets() || st.borrowed(w, it) || !it.Deleted.IsZero():
+		case !st.itemAccess(w, it).canSecrets():
+			return st.unreadable(w, it)
+		case st.borrowed(w, it) || !it.Deleted.IsZero():
 			return ErrDenied
 		}
 		row = *it

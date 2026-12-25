@@ -87,12 +87,12 @@ func TestRecordedCredentialsRollBack(t *testing.T) {
 	unrecorded("joining with an invitation", err)
 	_, _, err = s.RenewTokenRecorded("renewing", func(Token) []AuditEntry { return entry("token_renew") })
 	unrecorded("a renewal", err)
-	_, err = s.CreateAgentRecorded(Agent{Name: "gemini", Owner: "olive", Preset: "readonly"}, []SSHKey{key}, func(Agent) []AuditEntry { return entry("agent_create") })
+	_, err = s.CreateAgentRecorded(Agent{Name: "gemini", Owner: "olive", Preset: "readonly"}, []SSHKey{key}, nil, func(Agent) []AuditEntry { return entry("agent_create") })
 	unrecorded("an agent with a key", err)
-	_, _, err = s.CreateAgentTokenRecorded("codex", 24*time.Hour, "test", func(Token) []AuditEntry { return entry("agent_token") })
+	_, _, err = s.CreateAgentTokenRecorded("codex", 24*time.Hour, "test", "", nil, func(Token) []AuditEntry { return entry("agent_token") })
 	unrecorded("an agent's token", err)
 	unrecorded("a person's key", s.AddAccountSSHKeyRecorded("olive", key, func(_, _ Account) []AuditEntry { return entry("ssh_key_add") }))
-	_, err = s.AddAgentSSHKeyRecorded("codex", key, func(_, _ Agent) []AuditEntry { return entry("ssh_key_add") })
+	_, err = s.AddAgentSSHKeyRecorded("codex", key, nil, func(_, _ Agent) []AuditEntry { return entry("ssh_key_add") })
 	unrecorded("an agent's key", err)
 
 	if _, ok := s.Account("rita"); ok {
@@ -120,11 +120,11 @@ func TestRecordedCredentialsRollBack(t *testing.T) {
 	if _, _, err := s.RenewTokenRecorded("renewing", func(Token) []AuditEntry { return entry("token_renew") }); err != nil {
 		t.Errorf("a renewal once the log can be written: %v", err)
 	}
-	a, err := s.CreateAgentRecorded(Agent{Name: "gemini", Owner: "olive", Preset: "readonly"}, []SSHKey{key, key}, func(Agent) []AuditEntry { return entry("agent_create") })
+	a, err := s.CreateAgentRecorded(Agent{Name: "gemini", Owner: "olive", Preset: "readonly"}, []SSHKey{key, key}, nil, func(Agent) []AuditEntry { return entry("agent_create") })
 	if err != nil || len(a.SSHKeys) != 1 || s.KeyHolder(key.Fingerprint) == "" {
 		t.Errorf("an agent with a key once the log can be written: %+v %v", a, err)
 	}
-	if _, err := s.CreateAgentRecorded(Agent{Name: "claude", Owner: "olive", Preset: "readonly"}, []SSHKey{key}, nil); err == nil || !strings.Contains(err.Error(), "already registered") {
+	if _, err := s.CreateAgentRecorded(Agent{Name: "claude", Owner: "olive", Preset: "readonly"}, []SSHKey{key}, nil, nil); err == nil || !strings.Contains(err.Error(), "already registered") {
 		t.Errorf("an agent with another's key: %v", err)
 	}
 	var found []string

@@ -213,9 +213,13 @@ func (s *Server) resourceMetadata(path string) http.HandlerFunc {
 	}
 }
 
-// Scopes are the scopes a client may ask for: an agent's presets, and offline_access for a refresh
-// token.
-func Scopes() []string { return append(slices.Clone(store.Presets), OfflineAccess) }
+// Scopes are the scopes a client may ask for: an agent's presets but the owner's, and offline_access for a
+// refresh token. No client asks to administer Beacon: a person who wants it so chooses it on the consent
+// page.
+func Scopes() []string {
+	asked := slices.DeleteFunc(slices.Clone(store.Presets), func(p string) bool { return p == store.PresetOwner })
+	return append(asked, OfflineAccess)
+}
 
 func (s *Server) metadata(w http.ResponseWriter, r *http.Request) {
 	iss := s.Issuer(r)

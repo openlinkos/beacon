@@ -31,7 +31,7 @@ The content is encrypted in your browser and the key is only in the link, so wha
 
 When an agent has to call a service's API, grant it the use of that service's API credential. The secret itself stays in the vault.
 
-Add an item of the type **API credential** and enter its **Endpoint**, such as `https://api.example.com`, and its **Secret**. Then open the item, open **Access**, enter the agent's name under **Agent**, choose **Use without seeing** and how long it lasts, and click **Give access**.
+Add an item of the type **API credential** and enter its **Endpoint**, such as `https://api.example.com`, and its **Secret**. Then open the item, open **Access**, enter the agent's name under **Agent**, choose **View without secrets** and how long it lasts, and click **Give access**.
 
 ![An item's Access with an agent about to be given it](/media/guide/agent-secret-en.webp)
 

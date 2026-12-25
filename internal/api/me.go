@@ -145,13 +145,13 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 		scopes = []string{}
 	}
 	out := Me{Kind: "token", Name: p.Name(), Username: p.User, Agent: p.Agent, Preset: p.Preset, Token: p.Token, Subject: p.Subject, Scopes: scopes, Client: p.Client,
-		Admin: p.Agent == "" && p.Has("accounts:write"), MachineScope: bridge.MachineScope(p.MachineAccess),
+		Admin: p.Has("accounts:write"), MachineScope: bridge.MachineScope(p.MachineAccess),
 		MachineAccessView: bridge.AccessView(p.MachineAccess), Features: s.features(), Version: buildinfo.Version, Expires: p.Expires}
 	switch {
-	case p.Grant != "":
-		out.Credential = "oauth"
 	case p.Token != "":
 		out.Credential = "token"
+	case p.Grant != "":
+		out.Credential = "oauth"
 	default:
 		out.Credential = "console"
 	}
@@ -250,7 +250,7 @@ func (s *Server) setPreferences(w http.ResponseWriter, r *http.Request, p store.
 	}
 	_, console := sessionOf(r)
 	if !p.Person() && (!console || in.Terminal != nil || in.GettingStartedHidden != nil) {
-		writeError(w, http.StatusForbidden, "auth.person_required", "preferences belong to people's accounts; an agent or a token has none")
+		personOnlyError(w, store.ErrPersonOnly)
 		return
 	}
 	if p.Person() {

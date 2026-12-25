@@ -19,18 +19,21 @@ What people may do in the vault depends on the [collection](vault.md#permissions
 
 ## Agents {#presets}
 
-An agent can do only what both its preset and its owner's role allow.
+An agent can do only what both its preset and its owner's role allow. Within that, it can do what a person with the same rights can.
 
 | Preset | In the API | Scopes |
 | --- | --- | --- |
 | **Read only** | `readonly` | A viewer's, and `secrets:use` |
 | **User** | `oncall` | A user's, and `secrets:use` |
 | **Operator** | `operator` | An operator's, and `secrets:use` |
+| **Owner** | `owner` | An owner's |
 | **Custom** | `custom` | Those listed for it, with `beacon agent add -scopes` or the API |
 
-- Even with `accounts:write`, an agent cannot manage people or other agents.
-- A client that signs in through the browser is also held to what was chosen on the consent page.
-- An agent needs [access rules](#access-rules) of its own. Even then it can never reach more than its owner can.
+- With the preset **Owner**, an owner's agent administers Beacon as its owner does: people, agents, collections, settings, **Core** machines. It is never chosen for you.
+- With `accounts:write`, a **Custom** agent manages people and agents, except where a [change](#changes) needs an owner.
+- A person alone looks after their own sign-in and account, allows a client on the consent page and makes connection tokens. The vault keeps [a few things](vault.md#agents) for people too.
+- A client that signs in through the browser is also held to what was chosen on the consent page. The tokens and SSH keys it makes end with its sign-in.
+- An agent needs [access rules](#access-rules) of its own. Even then it can never reach more than its owner can. An agent with the preset **Owner** needs them too.
 
 ## Scopes {#scopes}
 
@@ -45,10 +48,10 @@ A token made with `beacon token create` has the scopes it names, fixed when it i
 | `kubernetes:access` | Use clusters, and read the sessions in their pods. Not with an OAuth sign-in |
 | `maintenance:write` | Plan and end maintenance |
 | `incidents:write` | Reserved, no route uses it |
-| `machines:write` | Add, change and remove machines, clusters and databases, pause access. Needs access to all machines |
+| `machines:write` | Pause and resume access. With access to all machines, change machines, clusters, databases and access rules |
 | `config:write` | Change monitors, notification channels, locations and status pages |
-| `accounts:write` | Manage people and everyone's agents, within the token's own scopes |
-| `secrets:use` | Let an agent use the vault items it was given |
+| `accounts:write` | Manage people, groups, everyone's agents and share links, within the holder's own rights. With `config:write`, change settings |
+| `secrets:use` | Let an agent use what it was [given in the vault](vault.md#agents) |
 | `alerts:report` | Report how an agent's run for an alert went |
 | `probe:write` | Send a probe location's results. From `beacon enroll probe NAME` |
 | `host:write` | Send a host's metrics. From `beacon enroll host NAME` |
@@ -79,17 +82,26 @@ Rules only allow, so what someone can use is the sum of every rule in force for 
 
 ## Rights a change needs {#changes}
 
+Nobody, person or agent, gives more than they have: no role, scope, machine or time beyond their own. Where the table names a person or an agent, a token made with `beacon token create` is not enough. Where it names an owner, their agent with the preset **Owner** can do it too.
+
 | Change | Needs |
 | --- | --- |
-| Access rules | A person with `machines:write` and access to all machines |
+| Access rules | A person or an agent with `machines:write` and access to all machines |
 | Machines, clusters, databases | `machines:write` and access to all machines |
+| Their labels, and the groups they are in | As above. When an access rule would then cover one more of them, also the access that this rule gives |
 | A **Core** machine, cluster or database, or the mark itself | An owner |
-| The account Beacon signs in to a machine with | A person. `root` only with `beacon machine` on Beacon's host |
+| The account Beacon signs in to a machine with | A person or an agent. `root` only with `beacon machine` on Beacon's host |
 | A machine or cluster on Beacon's own host | `beacon machine` or `beacon kube` on that host |
-| A database's login | A person |
+| A database's login | A person or an agent |
 | The machine named in a monitor | `config:write`, `machines:write` and access to the machine |
-| Access to all machines, for an agent or a token | A person |
-| The role **Owner**, or anything about an owner | An owner |
+| Access to all machines, for an agent or a token | A person, or an agent that has it |
+| The role **Owner**, or anything about an owner | An owner. An agent must also reach every machine with every account, every cluster and every database |
+| A token, an SSH key, the preset **Owner** or a new custom scope for an agent | A person must have signed in or entered their password within 10 minutes (`security.recent_sign_in`). This also applies to allowing a client the preset **Owner** |
+| A token or an SSH key for an agent that someone let into their own vault | That person |
+| Someone's password reset, second factor or email address | `accounts:write`. An agent also needs the preset **Owner** |
+| [Settings](config.md) | `config:write` and `accounts:write`. An agent also needs the preset **Owner**, except for those under **Monitoring** |
+| The recipients of alerts, the keys of Feishu's callbacks, and buttons in a Telegram channel that has an API address of its own | An owner |
+| Switching on a job someone else saved | An owner, or the person whose agent saved it. No agent |
 
 A machine is not added twice. An address or a host key that another machine has is refused (`machine.alias`).
 
@@ -100,6 +112,7 @@ A machine is not added twice. An address or a host key that another machine has 
 | Form | `lbt_` and 52 characters. Beacon keeps only a SHA-256 |
 | Lifetime | 1 hour to 2 years |
 | Renewing | `POST /api/v1/tokens/{name}/renew`, by the token itself, at most once a day. The old secret works for ten more minutes |
+| Tokens made after a sign-in through the browser | End with that sign-in at the latest |
 | Tokens of enrolled machines | Replaced with `beacon enroll -rotate` |
 | Revoking an agent's token | The agent, its owner, or whoever manages that owner's agents |
 | Revoking another token | `machines:write`, access to all machines, and every scope the token has |
@@ -118,7 +131,7 @@ A machine is not added twice. An address or a host key that another machine has 
 | Remembered device | Skips the second step for 30 days |
 | Passkeys | Work only at the host of `public_url`. After a change of host, everyone adds them again |
 | Email codes | Work for 10 minutes. Need a mail server and a confirmed address |
-| New password | Ends the person's other sign-ins, their agents' browser sign-ins and remembered devices. Agents' tokens keep working |
+| New password | Ends the person's other sign-ins, their agents' browser sign-ins and remembered devices. Agents' tokens keep working, except those made after such a browser sign-in |
 | Reset link used | Also removes the person's SSH keys and passkeys |
 | Person removed | Their account, agents, personal vault, attachments and Sends are deleted for good. The jobs they saved are switched off |
 | Names in the audit log | A person `alice`, their agent `alice / claude-code`, the command line `cli:root`, Beacon itself `beacon` |

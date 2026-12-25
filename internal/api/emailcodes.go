@@ -94,6 +94,17 @@ func (a *Auth) sendEmailCode(r *http.Request, acc store.Account, purpose, bound 
 	return rec, nil
 }
 
+// ReconfirmEmailCode sends an email code that Reconfirm takes in the console session bound (its hash).
+func (a *Auth) ReconfirmEmailCode(r *http.Request, acc store.Account, bound string) (store.EmailCode, error) {
+	switch {
+	case !acc.EmailCodesOn():
+		return store.EmailCode{}, store.ErrEmailCodesOff
+	case !a.emailReady(acc):
+		return store.EmailCode{}, errEmailUnavailable
+	}
+	return a.sendEmailCode(r, acc, store.EmailCodeConfirm, bound)
+}
+
 // SignInEmailCode sends an email code for the second step of the sign-in whose challenge this is, and
 // keeps the challenge open while the code works. It answers as the steps do, with
 // store.ErrEmailCodesOff when the account has no email codes, errEmailUnavailable when none can go, and
@@ -260,15 +271,7 @@ func (s *Server) signInEmailCode(w http.ResponseWriter, r *http.Request) {
 // /sign-in/confirm and the forms that ask for the password and a code): EmailCodeSent.
 func (s *Server) confirmEmailCode(w http.ResponseWriter, r *http.Request, c Session) {
 	acc := c.Account
-	switch {
-	case !acc.EmailCodesOn():
-		s.emailCodeRefused(w, store.EmailCode{}, store.ErrEmailCodesOff)
-		return
-	case !s.Auth.emailReady(acc):
-		s.emailCodeRefused(w, store.EmailCode{}, errEmailUnavailable)
-		return
-	}
-	rec, err := s.Auth.sendEmailCode(r, acc, store.EmailCodeConfirm, c.Session.Hash)
+	rec, err := s.Auth.ReconfirmEmailCode(r, acc, c.Session.Hash)
 	if err != nil {
 		if !s.emailCodeRefused(w, rec, err) {
 			s.twoFactorError(w, err)

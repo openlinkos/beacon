@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -149,7 +150,9 @@ type Bridge struct {
 	notReady atomic.Pointer[func() string]
 	// vaultMayRead, when set, says who may read the details of the vault's audit entries (session_audit.go).
 	vaultMayRead atomic.Pointer[mayRead]
-	jobsMayRead  atomic.Pointer[mayRead] // the same of the entries about jobs
+	// personal, when set, says whether an agent opens somebody's own vault (SetPersonal).
+	personal    atomic.Pointer[func(store.Agent) (bool, error)]
+	jobsMayRead atomic.Pointer[mayRead] // the same of the entries about jobs
 
 	mu             sync.Mutex // serialises every change to the groups
 	watchdogAt     atomic.Int64
@@ -840,7 +843,7 @@ var errUnknownAction = errors.New("unknown action")
 func (b *Bridge) act(ctx context.Context, g *store.Group, who Actor, act, note string, d time.Duration, comment string) (answer, takenFrom string, err error) {
 	switch act {
 	case "ack", "note":
-		takenFrom = b.ack(g, who, note)
+		takenFrom = b.ack(g, who, note, false)
 		recordParticipation(g, who, "ack", b.now())
 		return b.t("Acknowledged"), takenFrom, nil
 	case "silence":
@@ -867,22 +870,29 @@ func (b *Bridge) auditAct(g *store.Group, who Actor, act, takenFrom string) {
 
 // ack records who's acknowledgement on the group. Only a person's pauses notifications to people and
 // cancels a pending Pushover emergency (store.PausesPeople); an agent's or a token's is recorded beside a
-// person's without replacing it. A person's that replaces someone else's takes the alert over: it names
-// the holder it replaced (From), which ack returns.
-func (b *Bridge) ack(g *store.Group, who Actor, note string) (from string) {
+// person's without replacing it, unless the agent takes the alert over (takeOver). A person's that replaces
+// someone else's takes the alert over too: it names the holder it replaced (From), which ack returns.
+//
+// An agent that takes over from a person changes nothing for people's notifications: the person's pause
+// goes on as they made it (Ack.Paused), and ends when it would have.
+func (b *Bridge) ack(g *store.Group, who Actor, note string, takeOver bool) (from string) {
 	a := store.Ack{By: who.Name, Via: who.Via, Note: note, At: b.now(), Kind: actorKind(who), Severity: g.Severity, Run: who.Run, Reason: who.Reason}
-	if !a.StopsEscalation() && g.Ack.StopsEscalation() {
-		rememberAck(g, a)
-		return ""
+	person, own := store.PausesPeople(a.Kind), g.Ack != nil && g.Ack.By == a.By && g.Ack.Kind == a.Kind
+	if g.Ack.StopsEscalation() && !person {
+		if !takeOver && !own {
+			rememberAck(g, a)
+			return ""
+		}
+		a.Paused, a.Severity, a.Silence = g.Ack.Since(), g.Ack.Severity, g.Ack.Silence
 	}
 	if g.Ack != nil {
-		if a.StopsEscalation() && g.Ack.By != a.By {
+		if (person || takeOver) && !own {
 			a.From = g.Ack.By
 		}
 		rememberAck(g, *g.Ack)
 	}
 	g.Ack = &a
-	if a.StopsEscalation() {
+	if person {
 		b.queuePushoverCancellation(g)
 	}
 	return a.From
@@ -979,7 +989,7 @@ func (b *Bridge) markSilence(g *store.Group, silence store.Silence, who Actor) {
 	}
 	switch {
 	case g.Ack == nil:
-		b.ack(g, who, "")
+		b.ack(g, who, "", false)
 		g.Ack.Silence = silence.ID // it ends with the silence (endSilence)
 	case g.Silence != nil && g.Ack.Silence == g.Silence.ID:
 		g.Ack.Silence = silence.ID
@@ -1036,7 +1046,7 @@ func (b *Bridge) tick(ctx context.Context, upkeep bool) {
 		}
 		pol := b.d.Config.Policy(g.Severity)
 		silenced := g.Silence != nil && store.PausesPeople(g.Silence.Kind) // one that ended is off by now, unless maintenance puts it off
-		if g.Ack != nil && now.Sub(g.Ack.At) > ttl && !silenced && !b.InMaintenance(b.service(&g), now) {
+		if g.Ack != nil && now.Sub(g.Ack.Since()) > ttl && !silenced && !b.InMaintenance(b.service(&g), now) {
 			resume := g.Ack.StopsEscalation()
 			rememberAck(&g, *g.Ack)
 			g.Ack, g.Silence = nil, nil
@@ -1238,7 +1248,7 @@ var (
 	ErrNotFiring      = errors.New("the alert group is not firing")
 	ErrBadInput       = errors.New("bad input")
 	ErrAckChanged     = errors.New("the alert acknowledgement changed")
-	ErrTakeOverDenied = errors.New("only a person can take over an alert")
+	ErrTakeOverDenied = errors.New("only a person or an agent can take over an alert, not a token of its own")
 	ErrEpisodeChanged = errors.New("the alert incident changed")
 )
 
@@ -1250,6 +1260,9 @@ type Actor struct {
 	Via  string
 	Key  string
 	Cred string // the credential it came with (store.Principal.Cred), for the SSH channel's later checks
+	// Recent says that a person signed in, or entered their password again, within the window of the
+	// security settings (api.Auth.Recent): what gives an agent a way in asks for it (ErrRecentSignIn).
+	Recent bool
 	// Run and Reason are the agent run the caller said it acts for and why (store.ValidRun,
 	// store.CleanReason); what it writes keeps them.
 	Run    string
@@ -1485,10 +1498,11 @@ func (b *Bridge) viaName(via string) string {
 }
 
 // AckOptions are what an acknowledgement may also ask. TakeOver says the caller means to take the alert
-// over from whoever holds it now, which only a person may (ErrTakeOverDenied): an agent's or a token's
-// acknowledgement is only ever recorded beside a person's. Expected is the ack_version the caller read;
-// when the acknowledgement has changed since (someone else acknowledged, or the alert fired anew), it is
-// refused with ErrAckChanged, so that nobody takes over from someone they did not see.
+// over from whoever holds it now, as a person or an agent may, and a token of its own not
+// (ErrTakeOverDenied); a person's acknowledgement always does, and an agent's that does not ask is recorded
+// beside a person's. Expected is the ack_version the caller read; when the acknowledgement has changed since
+// (someone else acknowledged, or the alert fired anew), it is refused with ErrAckChanged, so that nobody
+// takes over from someone they did not see.
 type AckOptions struct {
 	TakeOver bool
 	Expected string
@@ -1511,7 +1525,7 @@ func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note str
 	if !ok {
 		return GroupView{}, ErrNotFound
 	}
-	if o.TakeOver && !pausesPeople(who) {
+	if o.TakeOver && actorKind(who) == "unattributed" {
 		return b.view(who.Lang, &g), ErrTakeOverDenied
 	}
 	if !g.Firing() {
@@ -1521,7 +1535,7 @@ func (b *Bridge) acknowledge(ctx context.Context, id string, who Actor, note str
 		return b.view(who.Lang, &g), ErrAckChanged
 	}
 	note = strings.TrimSpace(note)
-	from := b.ack(&g, who, note)
+	from := b.ack(&g, who, note, o.TakeOver)
 	recordParticipation(&g, who, "ack", b.now())
 	b.showCard(&g)
 	if err := b.d.Store.PutGroup(g); err != nil {
@@ -1588,10 +1602,15 @@ func (b *Bridge) silenceAlert(ctx context.Context, id string, d time.Duration, w
 	return b.view(who.Lang, &g), nil
 }
 
+// labelNameRe is a label's name, and maxMatchers how many labels a silence matches at most.
+var labelNameRe = regexp.MustCompile("^[a-zA-Z_][a-zA-Z0-9_]*$")
+
+const maxMatchers = 20
+
 // SilenceLabels silences every alert whose labels equal all of labels for d (at most 24 hours) with a
-// comment, as `beacon silence create -matchers` does; the router stops delivering what matches.
-// A firing group every alert of which matches is marked silenced (and acknowledged, as Silence does),
-// so that its card shows it.
+// comment, as POST /api/v1/silences and `beacon silence create -matchers` do; the router stops delivering
+// what matches. A firing group every alert of which matches is marked silenced (and acknowledged, as Silence
+// does), so that its card shows it.
 func (b *Bridge) SilenceLabels(ctx context.Context, labels map[string]string, d time.Duration, who Actor, comment string) (alertmanager.Silence, error) {
 	comment = strings.TrimSpace(comment)
 	if d <= 0 || d > maxSilence {
@@ -1603,8 +1622,11 @@ func (b *Bridge) SilenceLabels(ctx context.Context, labels map[string]string, d 
 	if len(labels) == 0 {
 		return alertmanager.Silence{}, fmt.Errorf("%w: a silence needs at least one matcher, such as alertname=ServiceDown", ErrBadInput)
 	}
+	if len(labels) > maxMatchers {
+		return alertmanager.Silence{}, fmt.Errorf("%w: a silence has at most %d matchers", ErrBadInput, maxMatchers)
+	}
 	for k, v := range labels {
-		if k == "" || v == "" {
+		if !labelNameRe.MatchString(k) || v == "" || cleanLine(v) != v {
 			return alertmanager.Silence{}, fmt.Errorf("%w: a matcher is label=value, such as service=example.com", ErrBadInput)
 		}
 	}

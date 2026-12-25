@@ -34,6 +34,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 | --- | --- |
 | Address | `/api/v1` at the console's address |
 | Whose token it is, and what it can do | `GET /api/v1/me` |
+| An agent's token | Does what its [role and owner](permissions.md#presets) allow. The few things only a person does answer `403` with `auth.person_required` |
 | Body | JSON. A field that the route does not have is refused |
 | Error | `{"error": "…", "code": "…"}`. Have your program test the [code](#error-codes), which never changes |
 | Wrong tokens | After 20 in 10 minutes from one address, that address is refused for the rest of the 10 minutes: `429`, with `Retry-After` |

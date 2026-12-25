@@ -130,7 +130,7 @@ function StatePills({ m }: { m: Row }) {
       {state === 'active' ? <span className="pill-status warning">{t('In progress')}</span>
         : state === 'planned' ? <span className="pill-status neutral">{t('Planned')}</span>
           : <span className="pill-status neutral">{m.cancelled ? t('Called off') : t('Past')}</span>}
-      {m.by_agent && <span className="pill-status neutral">{t('Announced only')}</span>}
+      {m.by_agent && !m.quiet && <span className="pill-status neutral">{t('Announced only')}</span>}
     </span>
   )
 }
@@ -156,6 +156,12 @@ function Details({ m, names }: { m: Row; names: Map<string, string> }) {
         <dd className="mon-names">{m.services.map(s => <Link key={s} href={href('/monitors/' + encodeURIComponent(s))}>{names.get(s) ?? s}</Link>)}</dd>
       </div>
       <div><dt>{t('Repeats')}</dt><dd>{describe(t, m)}</dd></div>
+      {m.by_agent && m.quiet && (
+        <div>
+          <dt>{t('Not alerting')}</dt>
+          <dd>{m.quiet.services.map(s => names.get(s) ?? s).join(t(', '))} · {format.dateTime(m.quiet.from)} – {format.dateTime(m.quiet.to)}</dd>
+        </div>
+      )}
       {m.cancelled && <div><dt>{t('Called off')}</dt><dd>{format.dateTime(m.ended)}</dd></div>}
       <div><dt>{t('Created')}</dt><dd><time dateTime={m.created}>{format.dateTime(m.created)}</time></dd></div>
     </dl>

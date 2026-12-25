@@ -79,7 +79,7 @@ func (b *Bridge) credentialView(p store.Principal, t store.Token, via string) To
 	v := TokenView{Name: p.Token, Actor: p.Name(), User: p.User, Agent: p.Agent, Preset: p.Preset, Credential: "token",
 		Scopes: slices.Clone(p.Scopes), Subject: p.Subject, MachineAccessView: AccessView(p.MachineAccess), Expires: p.Expires, Via: via}
 	v.MachineScope = MachineScope(p.MachineAccess)
-	if p.Grant != "" {
+	if p.Token == "" {
 		v.Name, v.Credential, v.Client, v.Lifetime = p.Agent, "oauth", p.Client, store.FormatTTL(store.AccessTTL)
 		if g, ok := b.d.Store.Grant(p.Grant); ok {
 			v.Created = g.Created
@@ -105,7 +105,7 @@ func (b *Bridge) credentialView(p store.Principal, t store.Token, via string) To
 // Whoami describes the caller's credential, so that an agent can learn who it is to Beacon, what it may
 // do and when its credential expires.
 func (b *Bridge) Whoami(p store.Principal, via string) (TokenView, error) {
-	if p.Grant != "" {
+	if p.Token == "" && p.Grant != "" {
 		return b.credentialView(p, store.Token{}, via), nil
 	}
 	t, ok := b.token(p.Token)
@@ -120,7 +120,7 @@ func (b *Bridge) Whoami(p store.Principal, via string) (TokenView, error) {
 // machine's token or an OAuth access token. Echoed to the chat, as every write is, and renewed only with
 // its audit entry (ErrUnrecorded otherwise: the token keeps the secret it had).
 func (b *Bridge) RenewToken(ctx context.Context, p store.Principal, via string) (Renewed, error) {
-	if p.Grant != "" || p.Token == "" {
+	if p.Token == "" {
 		return Renewed{}, ErrOAuthNotRenewable
 	}
 	secret, t, err := b.d.Store.RenewTokenRecorded(p.Token, func(t store.Token) []store.AuditEntry {
@@ -190,12 +190,12 @@ func ProbeCommand(gateway, token string) string {
 }
 
 // EnrollNode issues or rotates a subject-bound gateway token for a probe location, host, heartbeat sender
-// or rule engine. Requires a person or standalone credential with machines:write and config:write.
+// or rule engine, for whoever holds machines:write and config:write.
 func (b *Bridge) EnrollNode(ctx context.Context, who Actor, kind, subject string, rotate bool) (EnrolledNode, error) {
 	if !cliActor(who) {
 		p, ok := b.caller(who)
-		if !ok || p.Agent != "" || !p.Has("machines:write") || !p.Has("config:write") {
-			return EnrolledNode{}, fmt.Errorf("%w: enrolling gateway nodes requires a person or standalone credential with machines:write and config:write", ErrForbidden)
+		if !ok || !p.Has("machines:write") || !p.Has("config:write") {
+			return EnrolledNode{}, fmt.Errorf("%w: enrolling gateway nodes requires machines:write and config:write", ErrForbidden)
 		}
 	}
 	kind = strings.ToLower(strings.TrimSpace(kind))

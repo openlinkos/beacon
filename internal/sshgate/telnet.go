@@ -13,10 +13,10 @@ package sshgate
 // on the device's network. A device dialled at a name that turns out to be Beacon's own host is refused.
 //
 // Beacon signs in with the login it keeps for the account (telnet_login.go), before anyone may type;
-// without one, a person types the device's login at its prompt. Each session is recorded as an SSH
+// without one, whoever opened the shell types the device's login at its prompt. Each session is recorded as an SSH
 // browser session is (asciicast v3, the record, live watch, share, terminate, Recheck, the audit
 // log), and its transcript is the lines entered, as on an SSH shell without the shell integration.
-// What a person types while the device reads a password is not recorded: Beacon tells by the device's prompt (Password:, and the like), by the line
+// What is typed while the device reads a password is not recorded: Beacon tells by the device's prompt (Password:, and the like), by the line
 // after a login prompt typed before the device printed anything more, and by a device in line mode that
 // takes over the echo after printing text, as old devices do to hide a password. The recording says only
 // that input was hidden there. Beacon cannot know what a device does with what is typed; the limits are in
@@ -86,18 +86,18 @@ func telnetError(m store.Machine) error {
 	return fmt.Errorf("%w: %s has no files to read, write, search or copy (scp, sftp) and takes no forwarded ports; open its shell (the console's terminal, or ssh) or run commands on it (run_command)", ErrTelnet, m.Name)
 }
 
-// typist reports whether who may type a device's login at its prompt: a person may; an agent never holds
-// a device's login, so Beacon signs in for it or the device asks for none.
+// typist reports whether who may type a device's login at its prompt: a person or their agent. For a token
+// of its own Beacon signs in, or the device asks for no login.
 func (g *Gate) typist(who Actor) bool {
 	p, ok := g.principal(who)
-	return ok && p.Person()
+	return ok && p.ActsForPerson()
 }
 
 // telnetShell opens a recorded Telnet session on m, a Telnet device admitted for who's shell, and passes
 // the terminal's events to it until either side ends it: the console's browser terminal, the menu of
 // machines, or an ssh client's session through the channel (conn.telnetSession). Beacon signs in first
-// with the login it keeps for the account; without one a person types it, and an agent reaches only a
-// device that asks for none (telnet_login.go).
+// with the login it keeps for the account; without one a person or an agent types it, and a token of its
+// own reaches only a device that asks for none (telnet_login.go).
 func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io ShellIO) (Transcript, error) {
 	connID := newID(g.now())
 	ctx, cancel := context.WithCancel(ctx)
@@ -165,7 +165,7 @@ func (g *Gate) telnetShell(ctx context.Context, who Actor, m store.Machine, io S
 			cancel()
 			_ = nc.Close()
 			t, stopped := g.terminalEnd(s.finish(nil, true), who, m, ended.Load())
-			if stopped != nil { // ended by a person, its access, or its recording, rather than by the device
+			if stopped != nil { // ended by someone, its access, or its recording, rather than by the device
 				return t, stopped
 			}
 			return t, err

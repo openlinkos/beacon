@@ -177,7 +177,7 @@ type (
 		Address      string                   `json:"address,omitempty" jsonschema:"to add a machine (or replace one): host or host:port Beacon connects to (port 22 by default), or connector for a machine behind NAT"`
 		Gateway      *string                  `json:"gateway,omitempty" jsonschema:"the machine Beacon reaches this one through, as ssh -J does, for a machine in a network Beacon cannot reach: address is then where the gateway connects to. Another machine, behind no gateway itself; empty for none"`
 		Replace      bool                     `json:"replace,omitempty" jsonschema:"add it again, pinning its host key again after a reinstall"`
-		Protocol     string                   `json:"protocol,omitempty" jsonschema:"adding a machine: ssh (the default) or telnet, for a network device reached over Telnet (port 23 by default, no host key, not encrypted, a shell and commands but no files). A person gives Beacon its login in the console or with beacon machine login; you never hold it. Changed only by adding the machine again with replace"`
+		Protocol     string                   `json:"protocol,omitempty" jsonschema:"adding a machine: ssh (the default) or telnet, for a network device reached over Telnet (port 23 by default, no host key, not encrypted, a shell and commands but no files). Beacon signs in with the login given to it (PUT /api/v1/machines/{name}/accounts/{account}/login, the console or beacon machine login), which it never shows again. Changed only by adding the machine again with replace"`
 		User         *string                  `json:"user,omitempty" jsonschema:"the default account; beacon for a new machine"`
 		Accounts     *[]store.MachineAccount  `json:"accounts,omitempty" jsonschema:"the machine's accounts, each with a note on what it may do"`
 		Platform     *string                  `json:"platform,omitempty" jsonschema:"linux or other"`
@@ -195,7 +195,7 @@ type (
 		RemoveGroups   []string               `json:"remove_groups,omitempty" jsonschema:"with machines: machine group IDs to take them out of"`
 		SetLabels      map[string]string      `json:"set_labels,omitempty" jsonschema:"with machines: labels to give them, key to value; their other labels stay"`
 		RemoveLabels   []string               `json:"remove_labels,omitempty" jsonschema:"with machines: label keys to take away"`
-		AddAccounts    []store.MachineAccount `json:"add_accounts,omitempty" jsonschema:"with machines: accounts to give them, each with a note; an account a machine has already stays as it is. Only a person changes accounts"`
+		AddAccounts    []store.MachineAccount `json:"add_accounts,omitempty" jsonschema:"with machines: accounts to give them, each with a note; an account a machine has already stays as it is. A standalone token changes no accounts"`
 		RemoveAccounts []string               `json:"remove_accounts,omitempty" jsonschema:"with machines: account names to take away; a machine keeps at least one"`
 		runArgs
 	}
@@ -283,7 +283,7 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"With ansible, ansible_inventory is a YAML inventory of the machines listed for your own ansible-playbook: write it to a file and " +
 			"run ansible-playbook -i FILE; the channel's host key goes in known_hosts as known_hosts says. " +
 			"With users (a machine's name), users lists the users that exist on that machine, read in a recorded session, and which are its accounts already; " +
-			"a person adds those to use with save_machine (machines and add_accounts)."},
+			"add those to use with save_machine (machines and add_accounts)."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listMachinesIn) (*mcp.CallToolResult, sshgate.Machines, error) {
 			who, err := gate(ctx, "status:read", "machines:ssh")
 			if err != nil {

@@ -112,7 +112,7 @@ func (in UseInput) check(method string) error {
 }
 
 // Use sends an API item's request with its secret in the configured header, and returns the
-// answer without the secret. A person needs to see the item; an agent a live grant in either mode.
+// answer without the secret. A person needs to see the item; an agent a live grant, in any mode.
 // The audit record is committed before the secret is unsealed.
 func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in UseInput) (UseResult, error) {
 	if err := s.limits.take("use:"+p.Key(), 120, time.Minute); err != nil {

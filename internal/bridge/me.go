@@ -41,7 +41,7 @@ func (b *Bridge) ReaderLang(p store.Principal, acceptLanguage string) i18n.Lang 
 // is store.ErrBadTerminalPrefs.
 func (b *Bridge) SetPreferences(p store.Principal, via string, lang i18n.Lang, term *store.TerminalPrefs, hideFirstSteps *bool) error {
 	if !p.Person() {
-		return fmt.Errorf("%w: preferences belong to people's accounts", ErrForbidden)
+		return errPersonOnly
 	}
 	if term != nil {
 		if err := term.Check(); err != nil {

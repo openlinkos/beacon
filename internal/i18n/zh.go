@@ -550,7 +550,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Probe location": "拨测节点",
 	"Silences":       "静默",
 	// machines added, changed and removed from the console
-	"Only a person, or beacon ssh resume on the host, resumes SSH access.": "只能由成员恢复，或在主机上运行 beacon ssh resume。",
+	"An operator or an owner resumes it.": "由操作员或所有者恢复。",
 	// HTTP monitor and maintenance forms
 	"Cancel":               "取消",
 	"Remove monitor":       "删除监控项",
@@ -708,7 +708,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"S3 access key ID":     "S3 Access Key ID",
 	"S3 secret access key": "S3 Secret Access Key",
 	"Check SSH":            "检测 SSH",
-	"Closes every session of people and agents and refuses new ones until a person resumes access.": "立即关闭人和 Agent 的所有会话，并拒绝新会话，直到有人恢复。",
+	"Closes every session of people and agents and refuses new ones until someone resumes access.": "立即关闭人和 Agent 的所有会话，并拒绝新会话，直到有人恢复。",
 	"What":               "内容",
 	"This session":       "本次会话",
 	"Connecting…":        "正在连接…",
@@ -734,6 +734,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Issue token":             "签发令牌",
 	"User access":             "普通用户权限",
 	"Operator access":         "操作员权限",
+	"Owner access":            "所有者权限",
 	"Permissions":             "权限",
 	"Read-only access":        "只读权限",
 	"Go to the overview":      "前往概览",

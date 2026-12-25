@@ -11,8 +11,9 @@ import (
 )
 
 // User groups (teams of people; store/user_groups.go). Anyone may read them; changing them is people
-// management: an owner, or a standalone token with accounts:write (admin). Every change is made with
-// its audit entry or not at all, and echoed to the alert chat.
+// management, for whoever holds accounts:write (admin). Joining a group gives what its access rules and
+// vault collections give, so an agent adds people to one only within its own (mayFill). Every change is made
+// with its audit entry or not at all, and echoed to the alert chat.
 
 // ErrNotMember means the person is not in the group.
 var ErrNotMember = errors.New("the person is not in the group")
@@ -61,11 +62,20 @@ func (b *Bridge) UserGroup(name string) (store.UserGroup, error) {
 // UserGroupsOf names the groups username is in.
 func (b *Bridge) UserGroupsOf(username string) []string { return b.d.Store.UserGroupsOf(username) }
 
-func (b *Bridge) mayChangeGroups(who Actor) error {
-	if !b.admin(who) {
-		return fmt.Errorf("%w: changing groups needs an owner account or a standalone token with accounts:write", ErrForbidden)
+func (b *Bridge) mayChangeGroups(who Actor) error { return b.needsAdmin(who, "changing groups") }
+
+// mayFill reports whether who may add people to the group called name: an agent only when it administers,
+// since the vault's collections may name the group (store.Principal.Administers), and reaches what the access
+// rules that name the group give. A new group is named by nothing, and anyone else is not held to it.
+func (b *Bridge) mayFill(who Actor, name string) error {
+	p, ok := b.caller(who)
+	if !ok || p.Agent == "" {
+		return nil
 	}
-	return nil
+	if err := b.mayTakeOver(who, "adding people to a group there is"); err != nil {
+		return err
+	}
+	return b.givesRules(p, store.Subject{Kind: store.SubjectGroup, Name: name})
 }
 
 // CreateUserGroup makes a group.
@@ -93,6 +103,11 @@ func (b *Bridge) UpdateUserGroup(ctx context.Context, who Actor, name string, ch
 		if err := store.CheckVersion(ch.IfVersion, g.Version); err != nil {
 			return err
 		}
+		if ch.Members != nil && slices.ContainsFunc(*ch.Members, func(m string) bool { return !slices.Contains(g.Members, m) }) {
+			if err := b.mayFill(who, name); err != nil {
+				return err
+			}
+		}
 		if ch.Description != nil {
 			g.Description = *ch.Description
 		}
@@ -117,6 +132,9 @@ func (b *Bridge) AddGroupMembers(ctx context.Context, who Actor, name string, us
 		return store.UserGroup{}, fmt.Errorf("%w: name at least one person", ErrBadInput)
 	}
 	g, err := b.d.Store.UpdateUserGroup(name, who.Name, func(g *store.UserGroup) error {
+		if err := b.mayFill(who, name); err != nil {
+			return err
+		}
 		g.Members = append(g.Members, usernames...)
 		return nil
 	}, b.groupRecord(who, "group_member_add"))

@@ -11,7 +11,9 @@ import (
 )
 
 // forgetNames is the settings' store.NameKeeper: whoever is removed is no longer one of the vault's admins
-// nor who reports a healing rule's runs, and whoever is made under a name used before starts as neither.
+// nor who reports a healing rule's runs, and whoever is made under a name used before starts as neither. The
+// rules that run a job with the rights of an agent that is removed are nobody's and off, as a person's saved
+// jobs are.
 // The settings are saved before the transaction on the account, as they only take away: should that fail,
 // nobody has more than they had. Settings that cannot be saved do not keep anyone from being removed, but
 // nobody is made under a name they still give rights to.
@@ -25,7 +27,7 @@ func (m *Manager) forgetNames(names []store.Name, made bool) (store.NameWork, er
 }
 
 func (m *Manager) takeOut(names []store.Name) error {
-	var admins, reporters, words []string
+	var admins, agents, words []string
 	for _, n := range names {
 		switch n.Kind {
 		case store.NamePerson:
@@ -33,7 +35,7 @@ func (m *Manager) takeOut(names []store.Name) error {
 		case store.NameGroup:
 			admins = append(admins, "group:"+n.Name)
 		case store.NameAgent:
-			reporters = append(reporters, "agent:"+n.Name)
+			agents = append(agents, "agent:"+n.Name)
 		}
 		words = append(words, n.Name)
 	}
@@ -45,8 +47,9 @@ func (m *Manager) takeOut(names []store.Name) error {
 		named := func(list []string) func(string) bool {
 			return func(s string) bool { return slices.Contains(list, s) }
 		}
-		reports := func(a Agent) bool { return slices.Contains(reporters, a.Reporter) }
-		if !slices.ContainsFunc(next.Credentials.Admins, named(admins)) && !slices.ContainsFunc(next.Agents, reports) {
+		reports := func(a Agent) bool { return slices.Contains(agents, a.Reporter) }
+		saved := func(a Agent) bool { return slices.Contains(agents, a.SavedBy) }
+		if !slices.ContainsFunc(next.Credentials.Admins, named(admins)) && !slices.ContainsFunc(next.Agents, reports) && !slices.ContainsFunc(next.Agents, saved) {
 			return nil
 		}
 		next.Credentials.Admins = slices.DeleteFunc(slices.Clone(next.Credentials.Admins), named(admins))
@@ -56,7 +59,7 @@ func (m *Manager) takeOut(names []store.Name) error {
 				next.Agents[i].Reporter = ""
 			}
 		}
-		_, _, err = m.Update(context.Background(), "beacon", "system", SettingsInput{IfVersion: version, Settings: &next,
+		_, _, err = m.Update(context.Background(), "beacon", "system", SettingsInput{IfVersion: version, Settings: &next, gone: agents,
 			Note: "no longer names " + strings.Join(words, ", ")})
 		if !errors.Is(err, ErrSettingsConflict) {
 			return err

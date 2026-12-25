@@ -28,6 +28,8 @@ import (
 type settingsSection struct {
 	keys    []string // top-level keys of the settings
 	secrets []string // keys of config.SecretUpdates
+	// monitoring says that the section is monitoring's own, not the system's (mayChange).
+	monitoring bool
 }
 
 // SettingsSections are the sections and the settings in each.
@@ -42,7 +44,7 @@ var SettingsSections = map[string]settingsSection{
 	"storage": {keys: []string{"storage", "victoriametrics", "rule_engine", "gateway"}, secrets: []string{"victoriametrics_password"}},
 	// probe is Beacon's own probe location (monitoring's): whether Beacon checks from itself, and the
 	// location's public name and region.
-	"probe": {keys: []string{"builtin_probe"}},
+	"probe": {keys: []string{"builtin_probe"}, monitoring: true},
 	// vault is the password vault's: the hosts API credentials may be sent to, and whether the reports
 	// may ask Have I Been Pwned.
 	"vault": {keys: []string{"credentials"}, secrets: []string{"hibp_api_key"}},
@@ -53,7 +55,7 @@ var SettingsSections = map[string]settingsSection{
 	// change events.
 	"alerting": {keys: []string{"routing", "escalation", "ack_ttl", "feishu", "pushover", "bark", "healthchecks", "agents", "changes"},
 		secrets: []string{"feishu_app_id", "feishu_app_secret", "feishu_verification_token", "feishu_encrypt_key", "feishu_webhook_url", "feishu_webhook_secret",
-			"pushover_user_key", "pushover_token", "bark_url", "healthchecks_bridge_url", "agent_secrets"}},
+			"pushover_user_key", "pushover_token", "bark_url", "healthchecks_bridge_url", "agent_secrets"}, monitoring: true},
 }
 
 // agentSecrets is the secret that is not one value but one per hook: {hook: {secret, headers}}, merged
@@ -94,11 +96,7 @@ func (s *Server) watchAlerts() func() string {
 }
 
 // section reads the section named in the path, answering an unknown one.
-func (s *Server) section(w http.ResponseWriter, r *http.Request, p store.Principal) (string, settingsSection, bool) {
-	if p.Agent != "" {
-		writeError(w, http.StatusForbidden, "auth.scope", "delegated agents cannot read or change system settings")
-		return "", settingsSection{}, false
-	}
+func (s *Server) section(w http.ResponseWriter, r *http.Request) (string, settingsSection, bool) {
 	if s.Settings == nil {
 		writeError(w, http.StatusServiceUnavailable, "settings.unavailable", "system settings are unavailable on this instance")
 		return "", settingsSection{}, false
@@ -214,8 +212,7 @@ func secretUpdates(in map[string]json.RawMessage) (config.SecretUpdates, error) 
 // Pushover or Bark, as the settings have it or as its form stands, whose fields are named as PATCH names
 // them. It asks for what saving them asks, saves nothing, and answers as a notification channel's test.
 func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if p.Agent != "" || !p.Has("config:write") {
-		writeError(w, http.StatusForbidden, "auth.scope", "testing what the notification rules send with requires an owner or standalone credential with accounts:write and config:write")
+	if !mayChange(w, p, true) {
 		return
 	}
 	if s.Settings == nil || s.Channels == nil {
@@ -261,8 +258,8 @@ func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Pr
 	writeJSON(w, http.StatusOK, res)
 }
 
-func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	name, sec, ok := s.section(w, r, p)
+func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, _ store.Principal) {
+	name, sec, ok := s.section(w, r)
 	if !ok {
 		return
 	}
@@ -279,12 +276,8 @@ func (s *Server) getSettingsSection(w http.ResponseWriter, r *http.Request, p st
 // value, "" clears; agent_secrets: {hook: {secret, headers}}}, note}. Keys outside the section are
 // refused, and so is a hook's secret for a hook the patched agents do not list.
 func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	name, sec, ok := s.section(w, r, p)
-	if !ok {
-		return
-	}
-	if !p.Has("config:write") {
-		writeError(w, http.StatusForbidden, "auth.scope", "changing system settings requires an owner or standalone credential with accounts:write and config:write")
+	name, sec, ok := s.section(w, r)
+	if !ok || !mayChange(w, p, sec.monitoring) {
 		return
 	}
 	var in struct {
@@ -327,7 +320,9 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		writeError(w, http.StatusUnprocessableEntity, "settings.invalid", err.Error())
 		return
 	}
-	upd := config.SettingsInput{IfVersion: in.IfVersion, Settings: &cfg, Note: in.Note, By: settingsBy(p)}
+	// the patch is of the settings as read above: a change of another section since is a conflict, never undone
+	upd := config.SettingsInput{IfVersion: cmp.Or(in.IfVersion, view.Version), Settings: &cfg, Note: in.Note}
+	savedBy(p, &upd)
 	if len(in.Secrets) > 0 {
 		su, err := secretUpdates(in.Secrets)
 		if err != nil {
@@ -356,6 +351,8 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		writeJSON(w, http.StatusOK, out)
 	case errors.Is(err, config.ErrSettingsConflict):
 		writeError(w, http.StatusConflict, "settings.conflict", err.Error())
+	case errors.Is(err, config.ErrRecipients):
+		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
 	case errors.Is(err, store.ErrUnrecorded):
 		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
 	default:

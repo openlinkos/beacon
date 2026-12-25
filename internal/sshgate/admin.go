@@ -16,9 +16,10 @@ import (
 
 // The bastion's administration: machine groups, access rules, who reaches what, and the
 // records of commands and file transfers. Machine groups are changed as machines are (mayChange). Rules
-// give or limit access, so they are changed by a person (or beacon on the host) with machines:write and
-// access to all machines. Every change is audited and echoed to the chat, and what is open on the
-// channel is checked again at once (Recheck).
+// give access, so they are changed by a person or an agent with machines:write and access to all machines
+// (or beacon on the host), and nobody gives in one what they may not use themselves (mayGive). Every
+// change is audited and echoed to the chat, and what is open on the channel is checked again at once
+// (Recheck).
 
 // ErrNoRule is a rule that does not exist.
 var ErrNoRule = errors.New("no such rule")
@@ -40,10 +41,37 @@ func (g *Gate) mayRule(who Actor) error {
 		return fmt.Errorf("%w: changing rules requires the machines:write scope", ErrForbidden)
 	case who.Cred != "" && !g.d.Store.CredentialLive(who.Cred, p):
 		return fmt.Errorf("%w: the credential is no longer valid", ErrForbidden)
-	case !p.Person():
-		return fmt.Errorf("%w: only a person, or beacon on the host, changes access rules", ErrForbidden)
+	case !p.ActsForPerson():
+		return fmt.Errorf("%w: a token of its own does not change access rules; a person, their agent or beacon on the host does", ErrForbidden)
 	case !p.IsAll():
 		return fmt.Errorf("%w: changing rules requires access to all machines", ErrForbidden)
+	}
+	return nil
+}
+
+// mayGive holds what a change of a rule newly gives, whoever its subjects are, to what who may use
+// themselves (store.Reach). A change that gives nothing new, one that narrows a rule among them, is not
+// held to it.
+func (g *Gate) mayGive(who Actor, before *store.AccessRule, after store.AccessRule) error {
+	if cli(who) {
+		return nil
+	}
+	given := []store.AccessRule{after}
+	if before != nil {
+		given = after.Beyond(*before)
+	}
+	if len(given) == 0 {
+		return nil
+	}
+	p, ok := g.principal(who)
+	if !ok {
+		return fmt.Errorf("%w: the credential is no longer valid", ErrForbidden)
+	}
+	reach := g.d.Store.Reach(p)
+	for _, r := range given {
+		if err := reach.Gives(r); err != nil {
+			return fmt.Errorf("%w: %w", ErrForbidden, err)
+		}
 	}
 	return nil
 }
@@ -120,12 +148,18 @@ func (g *Gate) AccessRule(id string) (AccessRuleView, error) {
 	return g.ruleView(r), nil
 }
 
-// SaveAccessRule adds a rule (no ID) or replaces one at version ifVersion (0: whatever it is).
+// SaveAccessRule adds a rule (no ID) or replaces one at version ifVersion (0: whatever it is), giving no
+// more than who may use.
 func (g *Gate) SaveAccessRule(ctx context.Context, who Actor, r store.AccessRule, ifVersion int64) (AccessRuleView, error) {
 	if g == nil {
 		return AccessRuleView{}, ErrDisabled
 	}
-	check := func(_, _ *store.AccessRule) error { return g.mayRule(who) }
+	check := func(before, after *store.AccessRule) error {
+		if err := g.mayRule(who); err != nil {
+			return err
+		}
+		return g.mayGive(who, before, *after)
+	}
 	before, after, err := g.d.Store.SaveAccessRule(r, ifVersion, who.Name, who.Via, check)
 	if err != nil {
 		return AccessRuleView{}, storeError(err, ErrNoRule)
@@ -178,7 +212,7 @@ type SubjectAccess struct {
 var ErrNoSubject = errors.New("no such subject")
 
 // Access is what the subject key (user:NAME, agent:NAME, token:NAME; none: who itself) reaches now. Only
-// who itself, a person with machines:write or beacon on the host may ask about another.
+// who itself, a person or an agent with machines:write, or beacon on the host may ask about another.
 func (g *Gate) Access(who Actor, key string) (SubjectAccess, error) {
 	if g == nil {
 		return SubjectAccess{}, ErrDisabled
@@ -188,8 +222,8 @@ func (g *Gate) Access(who Actor, key string) (SubjectAccess, error) {
 	}
 	if key != who.Key && !cli(who) {
 		p, ok := g.principal(who)
-		if !ok || !p.Person() || !p.Has("machines:write") {
-			return SubjectAccess{}, fmt.Errorf("%w: only a person with machines:write asks what others reach", ErrForbidden)
+		if !ok || !p.ActsForPerson() || !p.Has("machines:write") {
+			return SubjectAccess{}, fmt.Errorf("%w: asking what others reach requires the machines:write scope, and not a token of its own", ErrForbidden)
 		}
 	}
 	p, ok := g.d.Store.Principal(key)
@@ -318,7 +352,9 @@ func (g *Gate) SaveMachineGroupAtVersion(ctx context.Context, who Actor, gr stor
 		return MachineGroupView{}, err
 	}
 	adding := gr.ID == ""
-	saved, err := g.d.Store.SaveMachineGroupAtVersion(gr, ifVersion, who.Name, who.Via)
+	saved, err := g.d.Store.SaveMachineGroupAtVersion(gr, ifVersion, who.Name, who.Via, func(gr store.MachineGroup) error {
+		return g.mayMove(who, func(r store.Reach) error { return r.MovesGroup(gr) })
+	})
 	if errors.Is(err, store.ErrConflict) {
 		return MachineGroupView{}, ErrGroupChanged
 	}
@@ -590,7 +626,7 @@ func (g *Gate) MayReadJobs(p store.Principal, entries []store.AuditEntry) []bool
 		if !ok {
 			if id, saved := strings.CutPrefix(e.Target, "schedule:"); saved {
 				s, kept := g.d.Store.JobSchedule(id)
-				may = mayOversee(p) || kept && maySee(Actor{Key: p.Key()}, p, s)
+				may = overseesAll(p) || kept && g.maySee(Actor{Key: p.Key()}, p, s)
 			} else if j, kept := g.d.Store.Job(e.Target); kept {
 				may = g.seesJob(p, access, j)
 			} else {

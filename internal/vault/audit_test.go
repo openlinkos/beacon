@@ -85,7 +85,7 @@ func TestPersonalNamesStayPersonal(t *testing.T) {
 		}
 	}
 	all := strings.Join(bot.texts, "\n")
-	if strings.Contains(strings.ToLower(all), "quokka") || !strings.Contains(all, "bob let agent bob-agent use a personal item until") || !strings.Contains(all, "bob revoked agent bob-agent's access to a personal item") {
+	if strings.Contains(strings.ToLower(all), "quokka") || !strings.Contains(all, "bob gave agent bob-agent access to a personal item until") || !strings.Contains(all, "bob revoked agent bob-agent's access to a personal item") {
 		t.Errorf("the chat: %s", all)
 	}
 	if n, err := e.db.VerifyAudit(); err != nil {

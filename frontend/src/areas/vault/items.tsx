@@ -2,7 +2,8 @@
 // trash) at the left and the list beside it, with quick copy and actions on several items at once. A row
 // opens its item in a dialog over the list (item.tsx), at an address of its own (/vault/items/{id}); the list
 // keeps its filters in its address (?type=login). Folders and collections are looked after where they are
-// chosen: a collection's members stand beside its name and open its dialog (/vault/collections/{id}).
+// chosen: a collection's members stand beside its name and open its dialog (/vault/collections/{id}), and the
+// agents let into the person's own vault beside My vault (/vault/collections/personal).
 import { useEffect, useMemo, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Icon } from '../../icons'
@@ -13,7 +14,7 @@ import { href, Link, navigate } from '../../lib/router'
 import { DataTable, Dialog, EmptyState, Menu, PageHeader, copyText, toast, useAsk, useConfirm, useNarrow } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import { CollectionsDialog, FolderDialog, useBulk } from './bulk'
-import { CollectionDialog } from './collections'
+import { CollectionDialog, PersonalVaultDialog } from './collections'
 import { EmergencyBanner } from './emergency'
 import { ItemDialog } from './item'
 import { ItemName, canEdit, canManage, canSeeSecrets, hostOf, itemTypes, nameTree, placeOf, typeOf, useManagesVault, usePassword } from './shared'
@@ -98,7 +99,7 @@ export function ItemsPage({ selected, collection, query }: { selected?: string; 
         : button('archive', t('Archive'), () => void bulk('archive', picked, n => n === 1 ? t('Archived') : t('{count} items archived', { count: n })).then(after)),
       button('trash', t('Move to trash'), () => confirm({
         title: picked.length === 1 ? t('Move {name} to the trash?', { name: picked[0].name }) : t('Move {count} items to the trash?', { count: picked.length }),
-        consequence: t('Agents lose them at once. They can be restored for 30 days, then they are deleted for good.'),
+        consequence: t('Agents that cannot edit them lose them at once. They are deleted for good after 30 days.'),
         confirmLabel: t('Move to trash'),
         run: async () => after(await bulk('trash', picked, n => n === 1 ? t('Moved to the trash') : t('{count} items moved to the trash', { count: n }))),
       }), true),
@@ -128,11 +129,11 @@ export function ItemsPage({ selected, collection, query }: { selected?: string; 
         <VaultFilters filter={filter} folders={folders.data?.folders} collections={collections.data?.collections} go={go}
           folderMenu={folderMenu} onAddFolder={addFolder} onCollection={manage} onAddCollection={manages ? () => setAddingCollection(true) : undefined} />
         <div className="page-stack">
-          <PageHeader title={heading} menu={menu} meta={chosen && (
+          <PageHeader title={heading} menu={menu} meta={chosen ? (
             <button type="button" className="link-button" onClick={() => manage(chosen.id)}>
               {chosen.members.length === 0 ? t('Owners only') : chosen.members.length === 1 ? t('1 member') : t('{count} members', { count: chosen.members.length })}
             </button>
-          )} actions={(
+          ) : filter.collection === 'personal' && <button type="button" className="link-button" onClick={() => manage('personal')}>{t('Agents')}</button>} actions={(
             <>
               <button type="button" className="button primary" onClick={add}><Icon name="plus" size="xs" /><span>{t('New item')}</span></button>
               <Link className="button icon-only" href={href('/vault/tools/import')} aria-label={t('Import')} title={t('Import')}><Icon name="upload" size="xs" /></Link>
@@ -165,7 +166,8 @@ export function ItemsPage({ selected, collection, query }: { selected?: string; 
           defaults={{ folder_id: filter.folder && filter.folder !== 'none' ? filter.folder : undefined, collection_id: editable.find(c => c.id === filter.collection)?.id }}
           folders={allFolders} collections={allCollections} onClose={selected ? close : () => setAdding(null)} onChanged={reload} onOpen={id => openRow(selected ? 'swap' : 'open', () => open(id))} />
       )}
-      {collection && collections.data && (allCollections.some(c => c.id === collection)
+      {collection === 'personal' && <PersonalVaultDialog onClose={closeCollection} />}
+      {collection && collection !== 'personal' && collections.data && (allCollections.some(c => c.id === collection)
         ? <CollectionDialog key={collection} collection={allCollections.find(c => c.id === collection)} all={allCollections} onClose={closeCollection} onSaved={async () => { closeCollection(); await collections.reload() }} />
         : (
           <Dialog title={t('Collection')} onClose={closeCollection}>
@@ -335,7 +337,7 @@ function VaultFilters({ filter, folders, collections, go, folderMenu, onAddFolde
   go: (changes: Record<string, string>) => void
   folderMenu: FolderMenu
   onAddFolder: () => Promise<void>
-  onCollection: (id: string) => void // opens its dialog
+  onCollection: (id: string) => void // opens its dialog, or that of the person's own vault (personal)
   onAddCollection?: () => void // for whoever may
 }) {
   const { t } = useI18n()
@@ -344,13 +346,14 @@ function VaultFilters({ filter, folders, collections, go, folderMenu, onAddFolde
   const collectionNodes = useMemo(() => nameTree(collections ?? []), [collections])
   const none = !filter.type && !filter.folder && !filter.collection && !filter.favourite && !filter.archived && !filter.trash
   // entry is one filter; the one that narrows the list now, pressed again, shows all items.
-  const entry = (key: string, label: string, icon: string, current: boolean, changes: Record<string, string>, hue?: number) => (
+  const entry = (key: string, label: string, icon: string, current: boolean, changes: Record<string, string>, hue?: number, action?: ReactNode) => (
     <li key={key}>
       <button type="button" className="vault-filter" aria-current={current ? 'true' : undefined} style={hue === undefined ? undefined : { '--hue': hue } as CSSProperties}
         data-hue={hue === undefined ? undefined : 'true'} onClick={() => go(current ? {} : changes)}>
         <Icon name={icon} size="xs" />
         <span>{label}</span>
       </button>
+      {action}
     </li>
   )
   // part is a group of filters that folds under its name, as in Bitwarden.
@@ -430,7 +433,9 @@ function VaultFilters({ filter, folders, collections, go, folderMenu, onAddFolde
       ))}
       {part('collections', t('Collections'), (
         <>
-          {entry('personal', t('My vault'), 'user', filter.collection === 'personal', { collection: 'personal' })}
+          {entry('personal', t('My vault'), 'user', filter.collection === 'personal', { collection: 'personal' }, undefined, (
+            <div><button type="button" className="icon-button" aria-label={t('Edit {name}', { name: t('My vault') })} title={t('Edit {name}', { name: t('My vault') })} onClick={() => onCollection('personal')}><Icon name="edit" size="xs" /></button></div>
+          ))}
           {collectionNodes.map(n => branch('collection', n, 0))}
         </>
       ), onAddCollection && (

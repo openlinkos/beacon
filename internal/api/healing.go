@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -23,10 +24,6 @@ func (s *Server) registerHealing(mux *http.ServeMux) {
 }
 
 func (s *Server) listHealingRules(w http.ResponseWriter, _ *http.Request, p store.Principal) {
-	if p.Agent != "" {
-		writeError(w, http.StatusForbidden, "auth.scope", "delegated agents cannot read system settings")
-		return
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"rules": s.Bridge.HealingRules(p.Lang), "services": s.ruleServices()})
 }
 
@@ -94,11 +91,13 @@ func (s *Server) runAlertJob(w http.ResponseWriter, r *http.Request, p store.Pri
 	}
 }
 
-// settingsBy is whom the healing rules that p saves run their jobs as (config.SettingsInput.By): a person
-// who may run jobs, or no one.
-func settingsBy(p store.Principal) string {
-	if p.Person() && p.Has("machines:ssh") {
-		return p.Key()
+// savedBy says in upd who saves the settings, for the healing rules that run a job with the rights of whoever
+// saved them: p's key when it is a person or an agent that may run jobs, or no one; the credential p came with,
+// since an OAuth sign-in may allow less than the agent has; whether p is an agent; and whether p may change
+// who the recipients are, which only who administers does.
+func savedBy(p store.Principal, upd *config.SettingsInput) {
+	upd.ByAgent, upd.SamePeople = p.Agent != "", !p.Administers()
+	if p.ActsForPerson() && p.Has("machines:ssh") {
+		upd.By, upd.ByCred = p.Key(), p.Cred()
 	}
-	return ""
 }

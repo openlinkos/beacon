@@ -78,11 +78,11 @@ func (r prefsRow) view() Preferences {
 
 // Preferences is the person's own vault preferences, with the global equivalent domains.
 func (s *Service) Preferences(p store.Principal) (Preferences, error) {
+	if err := personOnly(p); err != nil {
+		return Preferences{}, err
+	}
 	var out Preferences
 	err := s.read(p, func(st *state, w who) error {
-		if !w.person() {
-			return ErrDenied
-		}
 		out = st.prefsOf(w.user).view()
 		return nil
 	})
@@ -92,8 +92,8 @@ func (s *Service) Preferences(p store.Principal) (Preferences, error) {
 // SetPreferences changes the person's own vault preferences. Recorded, never with a token; never echoed
 // to the chat. A forwarding service's token is saved or removed in the console only.
 func (s *Service) SetPreferences(ctx context.Context, p store.Principal, via string, in PreferencesInput) (Preferences, error) {
-	if !p.Person() {
-		return Preferences{}, ErrDenied
+	if err := personOnly(p); err != nil {
+		return Preferences{}, err
 	}
 	if in.Forwarders != nil {
 		if p.Device() {

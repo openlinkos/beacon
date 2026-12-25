@@ -58,7 +58,7 @@ export function SSHAccessPage() {
 }
 
 // Heading is the page's name with whether access is on, paused or off, and the button that closes what is open on
-// every machine and refuses new sessions; only a person resumes.
+// every machine and refuses new sessions, until someone resumes it.
 function Heading() {
   const { t, format } = useI18n()
   const me = useMe()
@@ -71,7 +71,7 @@ function Heading() {
   function pause() {
     confirm({
       title: t('Pause all SSH access'),
-      consequence: t('Closes every session of people and agents and refuses new ones until a person resumes access.'),
+      consequence: t('Closes every session of people and agents and refuses new ones until someone resumes access.'),
       confirmLabel: t('Pause'),
       run: async () => {
         await api.post('/ssh/pause')

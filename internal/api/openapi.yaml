@@ -10,7 +10,11 @@ info:
     access token (`lba_…`) that an MCP client got when a person allowed it, or a person's console session
     (POST /sign-in sets it; changes send its CSRF secret in X-CSRF-Token), with the scope listed on the operation. An
     agent's credential may use a scope when its preset gives it and its owner's role does too, checked on
-    every request; people are under /users, agents under /agents, and SSH keys under /ssh-keys. Writes and sessions are recorded in the audit log and echoed to the alert chat.
+    every request, and then does what a person with that scope does. What is a person's alone (their own
+    sign-in and profile, and what is done in a browser) answers auth.person_required (403). Whoever gives a
+    role, scopes or machines, a person or an agent, gives no more than they have. People are under /users,
+    agents under /agents, and SSH keys under /ssh-keys. Writes and sessions are recorded in the audit log and
+    echoed to the alert chat.
 
     The console calls the same routes with the person's signed-in session instead of a token: the session
     cookie, from Beacon's own pages only (auth.cross_origin otherwise), and for anything but a read the
@@ -42,7 +46,7 @@ tags:
   - name: Monitoring
     description: Monitors with their states, checks, uptime, response times and events, tags, on-demand probing, and versioned configuration for locations, expiring resources and status page definitions.
   - name: Machines & SSH
-    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and databases (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), whose logins Beacon keeps and signs in with for people and agents."
+    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and databases (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), whose logins Beacon keeps and signs in with for people and agents. An agent does here what its preset and its owner's role both allow, on what both reach; where an owner is asked for, it is a person who is one, or their agent with the owner preset."
   - name: Status & Maintenance
     description: Public status pages with 90-day component history and scheduled maintenance windows.
   - name: Identity & Agents
@@ -214,13 +218,13 @@ components:
             favourite: {type: boolean, description: "The caller's own mark"}
             archived_at: {type: string, format: date-time, description: "When the caller archived it, as Bitwarden's archive: their own mark, as favourite is. Archived items are out of the caller's lists, search and browser extension unless archived=true asks for them"}
             reprompt: {type: boolean, description: "Secrets need the person's password every time"}
-            permission: {type: string, enum: [view_without_secrets, view, edit, manage], description: "A person's permission: the strongest their collections give"}
+            permission: {type: string, enum: [view_without_secrets, view, edit, manage], description: "What the caller may do with it: the strongest a person's collections give, or an agent's grants or role"}
             same_host: {type: boolean, description: "In a list for a page's address (uri): one of the login's addresses that match the page is on the page's own host and port, never only its base domain or an equivalent domain. What a browser extension fills when a page loads"}
             grant:
               type: object
-              description: "An agent's grant"
+              description: "The grant an agent holds it by, in the mode it gives now"
               properties:
-                mode: {type: string, enum: [use, read]}
+                mode: {type: string, enum: [use, read, edit, manage]}
                 until: {type: string, format: date-time}
             summary:
               type: object
@@ -406,7 +410,8 @@ components:
         item_name: {type: string}
         collection_id: {type: string}
         collection_name: {type: string}
-        mode: {type: string, enum: [use, read]}
+        personal: {type: boolean, description: "On the personal vault of owner, its folders and archive included, instead of an item or a collection"}
+        mode: {type: string, enum: [use, read, edit, manage], description: "The collections' permissions by the grants' names: use is view_without_secrets, read is view"}
         until: {type: string, format: date-time}
         expired: {type: boolean}
         created_at: {type: string, format: date-time}
@@ -504,9 +509,10 @@ components:
         note: {type: string}
         at: {type: string, format: date-time}
         kind: {type: string, enum: [person, agent, unattributed], description: Agent acknowledgements leave human escalation in effect. Absent for older acknowledgements.}
-        from: {type: string, description: "A person's acknowledgement that took the alert over: who held it before"}
+        from: {type: string, description: "On an acknowledgement that took the alert over: who held it before"}
         severity: {type: string, enum: [critical, warning, info], description: The alert's severity when it was acknowledged. A rise above it ends the acknowledgement.}
         silence: {type: string, description: The id of the silence that made the acknowledgement. It ends with that silence.}
+        paused: {type: string, format: date-time, description: "On an agent's that took over from a person: when the person's was made. The person's pause of notifications goes on as they made it, and ends when it would have"}
     SilenceRef:
       type: object
       properties:
@@ -601,7 +607,7 @@ components:
         job: {type: string, description: "The saved job of a rule of the kind job"}
         machines: {type: string, enum: [job, alert], description: "Where that job runs: on its own machines, or on the machine the alert is about"}
         external: {type: boolean, description: "Alerts that a token with alerts:send sent start the job too. Absent: only those of Beacon's own rules and monitors"}
-        saved_by: {type: string, description: The person with whose rights the job runs}
+        saved_by: {type: string, description: "With whose rights the job runs, read afresh at each run: the person or the agent (person / agent) who saved the rule"}
         problem:
           type: object
           description: "Why the job of a rule that is on could not run now; absent when it could"
@@ -1498,7 +1504,7 @@ components:
         command: {type: integer, description: "The command record's seq: GET /commands/{seq}/output"}
         transfer: {type: integer, description: "The file transfer's seq: GET /file-transfers/{id}/diff"}
         audit: {type: integer, description: The audit entry's seq in the hash chain}
-        from: {type: string, description: "The severity before, when it rose; whose acknowledgement a person's took over"}
+        from: {type: string, description: "The severity before, when it rose; whose acknowledgement another took over"}
         replay: {type: string}
         diff: {type: boolean}
         location: {type: string, description: "A screenshot's probe location, by its id"}
@@ -1607,7 +1613,7 @@ components:
         every: {type: integer, description: "Minutes between runs, instead of cron; absent without one"}
         time_zone: {type: string, description: "IANA; UTC when empty"}
         enabled: {type: boolean, description: "Whether its schedule starts it; it runs by hand either way"}
-        creator: {type: string, description: "The person who made it and as whom it runs (user:NAME)"}
+        creator: {type: string, description: "The person or agent who made it and as whom it runs (user:NAME or agent:NAME)"}
         creator_name: {type: string}
         next_run: {type: string, format: date-time, description: "Absent for a job run by hand, or switched off"}
         running: {type: boolean, description: Its latest run is still going; a run due meanwhile is skipped}
@@ -2968,7 +2974,14 @@ components:
         silences: {type: array, items: {type: string}, description: "One per service, with the comment maintenance: <title>; those a change replaced come after them, ended"}
         ended: {type: string, format: date-time, description: When it was ended early}
         cancelled: {type: boolean, description: Called off before it began}
-        by_agent: {type: boolean, description: "Scheduled by an agent or a standalone token, not a person: its silences mute nothing, so people are still paged, and the status pages announce it without covering what happens meanwhile"}
+        by_agent: {type: boolean, description: "Scheduled by an agent or a standalone token, not a person: its silences mute nothing, so people are still paged, and the status pages announce it without covering what happens meanwhile. So is a person's that an agent changed last, but for quiet"}
+        quiet:
+          type: object
+          description: "On a person's maintenance that an agent changed: what both the person's plan and the change have. These monitors stay quiet between these times, and the status pages show them covered; the rest is announced"
+          properties:
+            services: {type: array, items: {type: string}}
+            from: {type: string, format: date-time}
+            to: {type: string, format: date-time}
         schedule: {$ref: "#/components/schemas/MaintenanceSchedule"}
         active: {type: boolean, description: "In the list: whether it covers its monitors now"}
         version: {type: integer, description: "1 when planned, one more with each change, its end included"}
@@ -3052,7 +3065,7 @@ components:
         actor: {type: string, examples: ["alice / claude-code"], description: "How the audit log and the chat name the caller: person / agent, or a token's name"}
         user: {type: string, description: "The person the agent acts for"}
         agent: {type: string}
-        preset: {type: string, enum: [readonly, oncall, operator, custom]}
+        preset: {type: string, enum: [readonly, oncall, operator, owner, custom]}
         credential: {type: string, enum: [token, oauth], description: "A static token, or an OAuth access token (which its client refreshes; not renewable)"}
         client: {type: string, description: "The OAuth client's name, for an access token"}
         scopes: {type: array, items: {type: string}}
@@ -3119,7 +3132,7 @@ components:
         name: {type: string}
         owner: {type: string}
         actor: {type: string, examples: ["alice / ops-bot"], description: How the audit log and the chat name it}
-        preset: {type: string, enum: [readonly, oncall, operator, custom]}
+        preset: {type: string, enum: [readonly, oncall, operator, owner, custom]}
         version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes or the machines change; 0 for a record from before versions, until it changes. Send it back as if_version"}
         wanted: {type: array, items: {type: string}}
         scopes: {type: array, items: {type: string}}
@@ -3547,19 +3560,19 @@ paths:
     get:
       tags: [Governance]
       summary: The vault's state for the caller
-      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, and the attachments' limits."
+      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, whether the caller administers the vault (manages), and the attachments' limits. An agent (a token or an OAuth grant with secrets:use) does in the vault what its grants allow, on an item, a collection or its owner's personal vault: use is view_without_secrets, read is view, edit and manage are themselves, each never more than its owner may do there, measured at every request. An owner's or a vault admin's agent with the owner preset administers the vault: it manages every collection, and no personal vault without a grant. Its credential is its proof: a recent sign-in, the password for a reprompt item and for an export are asked of people only. What an agent changes names it (created_by, updated_by). What is a person's alone answers it with auth.person_required (403): emergency access, Sends, passkeys made and signed for sites, preferences, favourites and email aliases."
       responses:
         "200":
           description: The vault's state for the caller
           content:
             application/json:
-              schema: {type: object, properties: {available: {type: boolean}, verified_until: {type: string, format: date-time}, recent_window_seconds: {type: integer}, exposed_check: {type: boolean}, import_formats: {type: array, items: {type: string}}, types: {type: array, items: {type: string}}, permissions: {type: array, items: {type: string}}, attachment_max_bytes: {type: integer}, attachment_vault_max_bytes: {type: integer, description: "0: no limit"}}}
+              schema: {type: object, properties: {available: {type: boolean}, verified_until: {type: string, format: date-time}, recent_window_seconds: {type: integer}, exposed_check: {type: boolean}, import_formats: {type: array, items: {type: string}}, types: {type: array, items: {type: string}}, permissions: {type: array, items: {type: string}}, manages: {type: boolean}, attachment_max_bytes: {type: integer}, attachment_vault_max_bytes: {type: integer, description: "0: no limit"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/verify:
     post:
       tags: [Governance]
       summary: Enter the password again
-      description: "A person in the console, or their browser extension's device credential (which counts as a sign-in when it is connected). Grants to agents, emergency access and sites' passkeys, and a browser extension's reveals and TOTP codes, need a sign-in or a re-entered password within the last 15 minutes, in the same session or extension. Five wrong passwords lock this for a quarter of an hour."
+      description: "A person in the console, or their browser extension's device credential (which counts as a sign-in when it is connected). A person's grants to agents, emergency access and sites' passkeys, and a browser extension's reveals and TOTP codes, need a sign-in or a re-entered password within the last 15 minutes, in the same session or extension. Five wrong passwords lock this for a quarter of an hour."
       requestBody:
         required: true
         content:
@@ -3618,7 +3631,7 @@ paths:
     get:
       tags: [Governance]
       summary: List items
-      description: "People need their console session or their browser extension's device credential (logins only, never the trash nor the archive); agents a token or OAuth grant with secrets:use and a grant on the item. Items without their content, by name: a person's own and their collections'; an agent's granted ones (never the trash)."
+      description: "People need their console session or their browser extension's device credential (logins only, never the trash nor the archive); agents a token or OAuth grant with secrets:use and a grant on the item. Items without their content, by name: a person's own and their collections'; those an agent's grants give it, in the trash those it may edit. permission says what the caller may do with each, and grant how an agent holds it (absent when by its role)."
       parameters:
         - {name: type, in: query, schema: {type: string}}
         - {name: folder, in: query, schema: {type: string}, description: "A folder id, or none"}
@@ -3648,7 +3661,7 @@ paths:
     post:
       tags: [Governance]
       summary: Add an item
-      description: "A person: to their own vault, or to collections they may edit."
+      description: "To collections the caller may edit, or without collection_ids to the person's own vault: an agent's, with an edit grant on it, to its owner's."
       requestBody:
         required: true
         content:
@@ -3665,7 +3678,7 @@ paths:
     post:
       tags: [Governance]
       summary: Act on several items at once
-      description: "A person, as Bitwarden's web vault acts on the items chosen in its list: file them in one of their folders (action folder, folder_id, \"\" for none), add them to collections and take them out of others (collections: add_collection_ids, remove_collection_ids; a personal item added to one is shared from then on), archive them for themselves or take them out of their archive (archive, unarchive: that the person sees the item), move them to the trash (trash), and in the trash bring them back (restore) or delete them for good (purge). Each item is checked as the action on it alone checks it (folder: that the person sees it; collections: edit on it, out of the trash, and edit in each collection it joins or leaves; trash and restore: edit; purge: manage, in the trash) and recorded in the audit log as that records it, one record per item changed; an item already where the action puts it is left as it is. An item that may not be changed keeps its place in results with the code and message the action on it alone would have answered, and the others are changed, all in one transaction. The alert chat hears one line for each kind of change to shared items. An unknown folder or collection answers vault.not_found, an agent vault.denied."
+      description: "As Bitwarden's web vault acts on the items chosen in its list: file them in one of their folders (action folder, folder_id, \"\" for none), add them to collections and take them out of others (collections: add_collection_ids, remove_collection_ids; a personal item added to one is shared from then on), archive them for themselves or take them out of their archive (archive, unarchive: that the person sees the item), move them to the trash (trash), and in the trash bring them back (restore) or delete them for good (purge). Each item is checked as the action on it alone checks it (folder: that the person sees it; an agent files and archives in its owner's folders and archive, with an edit grant on their personal vault; collections: edit on it, out of the trash, and edit in each collection it joins or leaves; trash and restore: edit; purge: manage, in the trash) and recorded in the audit log as that records it, one record per item changed; an item already where the action puts it is left as it is. An item that may not be changed keeps its place in results with the code and message the action on it alone would have answered, and the others are changed, all in one transaction. The alert chat hears one line for each kind of change to shared items. An unknown folder or collection answers vault.not_found."
       requestBody:
         required: true
         content:
@@ -3706,7 +3719,7 @@ paths:
     get:
       tags: [Governance]
       summary: An item without its secrets
-      description: "People need their console session; agents a token or OAuth grant with secrets:use and a grant on the item."
+      description: "Whoever sees the item: people with their console session, agents with a token or OAuth grant with secrets:use and a grant that covers the item."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -3719,7 +3732,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change an item
-      description: "A person with edit (folder and favourite: anyone who sees it). Turning reprompt off needs password (vault.password_wrong). Secrets that change go to the password history (the last 5)."
+      description: "Edit on the item. A person's folder, favourite and archive are their own marks, for whoever sees the item; an agent sets the folder and the archive of its owner with an edit grant on their personal vault, and never a favourite (auth.person_required). Turning reprompt off needs a person's password (vault.password_wrong). Secrets that change go to the password history (the last 5)."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3737,7 +3750,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Move an item to the trash
-      description: "A person with edit. Agents lose it at once; it is deleted for good after 30 days."
+      description: "Edit on the item. Agents that may not edit it lose it at once; it is deleted for good after 30 days."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -3751,7 +3764,7 @@ paths:
     post:
       tags: [Governance]
       summary: Restore an item from the trash
-      description: "A person with edit."
+      description: "Edit on the item."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -3765,7 +3778,7 @@ paths:
     post:
       tags: [Governance]
       summary: Delete a trashed item for good
-      description: "A person with manage, or the owner of a personal item."
+      description: "Manage on the item, which the owner of a personal item has."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -3775,7 +3788,7 @@ paths:
     put:
       tags: [Governance]
       summary: Change a login's password
-      description: "A person with edit on the login, out of the trash, with their console session or browser extension's device credential: the old password goes to the history (the last 5), nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
+      description: "Edit on the login, out of the trash; a person with their console session or browser extension's device credential: the old password goes to the history (the last 5), nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3794,7 +3807,7 @@ paths:
     post:
       tags: [Governance]
       summary: Whether a password differs from a login's
-      description: "A person with view, from an extension with a recent sign-in, never for a reprompt login without the password (vault.password_wrong): what a browser extension asks before it offers to update a login. Neither password leaves Beacon; nothing is recorded; counts towards the reveals' limit."
+      description: "View on the login (an agent: read), from an extension with a recent sign-in, never for a person's reprompt login without the password (vault.password_wrong): what a browser extension asks before it offers to update a login. Neither password leaves Beacon; nothing is recorded; counts towards the reveals' limit."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3813,7 +3826,7 @@ paths:
     post:
       tags: [Governance]
       summary: Save a login from a sign-in form
-      description: "A person, with their console session or browser extension's device credential: a login in their own vault, never in a collection, with the page's origin as its address, the username and the password; name defaults to the page's host. Recorded as a new item, with via extension from the extension."
+      description: "A person, with their console session or browser extension's device credential, or their agent with an edit grant on their personal vault: a login in that vault, never in a collection, with the page's origin as its address, the username and the password; name defaults to the page's host. Recorded as a new item, with via extension from the extension."
       requestBody:
         required: true
         content:
@@ -3919,7 +3932,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a passkey from a login
-      description: "A person with edit on the login, out of the trash, in the console: the passkey and its private key go. Recorded as a change."
+      description: "Edit on the login, out of the trash, and not from a browser extension: the passkey and its private key go. Recorded as a change."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: credential, in: path, required: true, schema: {type: string}}
@@ -3934,7 +3947,7 @@ paths:
     post:
       tags: [Governance]
       summary: Clone an item
-      description: "A person who sees the item, out of the trash: a new item with everything they may see of it, its secrets only with view or more (then password every time for a reprompt item), never its attachments or password history. It goes to their own vault, or to collection_ids where they may edit; name (default: the item's with \" - Clone\") and folder_id (default: the folder they keep it in) are theirs to choose. Never an agent, a browser extension, or an item seen through emergency access. Recorded on both items."
+      description: "Whoever sees the item, out of the trash: a new item with everything they may see of it, its secrets only with view or more (then a person's password every time for a reprompt item), never its attachments or password history. It goes to their own vault (an agent's: its owner's, with an edit grant there), or to collection_ids where they may edit; name (default: the item's with \" - Clone\") and folder_id (default: the folder they keep it in) are theirs to choose. Never a browser extension, or an item seen through emergency access. Recorded on both items."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3953,7 +3966,7 @@ paths:
     post:
       tags: [Governance]
       summary: Reveal an item's secrets
-      description: "A person with view, from a browser extension with a recent sign-in (password every time for a reprompt item), naming the field and purpose (view, copy or fill) for the audit log; an agent with a read grant, giving its reason. An agent whose grant gives it the item for use only answers vault.use_only (403), saying what it may do with the item (use_secret, for an API credential) and what a read would take (a read grant from a person who manages the item, and its owner seeing the item's secrets); one that names an item no live grant gives it answers vault.not_found with how to get one, in the same words whether the item exists or not. A browser extension's device credential reveals only a login's password (field password) or its current TOTP code (field totp), to copy or fill, and gets the username, the addresses and that one secret (never the TOTP's secret, notes, custom fields or password history); recorded with via extension. Recorded before the secrets are unsealed. Limited to 60 in 10 minutes."
+      description: "A person with view, from a browser extension with a recent sign-in (password every time for a reprompt item), naming the field and purpose (view, copy or fill) for the audit log; an agent with a read grant or a stronger one, giving its reason, a reprompt item too. An agent whose grant gives it the item for use only answers vault.use_only (403), saying what it may do with the item (use_secret, for an API credential) and what a read would take (a read grant from a person who manages the item, and its owner seeing the item's secrets); one that names an item no live grant gives it answers vault.not_found with how to get one, in the same words whether the item exists or not. A browser extension's device credential reveals only a login's password (field password) or its current TOTP code (field totp), to copy or fill, and gets the username, the addresses and that one secret (never the TOTP's secret, notes, custom fields or password history); recorded with via extension. Recorded before the secrets are unsealed. Limited to 60 in 10 minutes."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3972,7 +3985,7 @@ paths:
     post:
       tags: [Governance]
       summary: An item's current TOTP code
-      description: "A person with view (password every time for a reprompt item). Recorded at most every 10 minutes per item."
+      description: "View on the item (a person's password every time for a reprompt item); an agent, a read grant or a stronger one (vault.use_only otherwise). A person's looks are recorded at most every 10 minutes per item, each of an agent's is."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3990,7 +4003,7 @@ paths:
     put:
       tags: [Governance]
       summary: Keep a TOTP secret in a login
-      description: "A person with edit on the login, out of the trash, with their console session or browser extension's device credential: what the extension offers after it reads the secret from a QR code on the page. totp is a base32 secret or an otpauth://totp/ URI; nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
+      description: "Edit on the login, out of the trash; a person with their console session or browser extension's device credential: what the extension offers after it reads the secret from a QR code on the page. totp is a base32 secret or an otpauth://totp/ URI; nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4009,7 +4022,7 @@ paths:
     get:
       tags: [Governance]
       summary: What was done with an item
-      description: "A person who sees the item: changes, reveals, copies, uses and agents' reads with their reasons, newest first."
+      description: "Whoever sees the item: changes, reveals, copies, uses and agents' reads with their reasons, newest first; a detail the caller may not read is left out."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: limit, in: query, schema: {type: integer, maximum: 500}}
@@ -4024,7 +4037,7 @@ paths:
     post:
       tags: [Governance]
       summary: Send an API credential's request
-      description: "A person who sees the item, or an agent with a use or read grant (vault.not_found otherwise, saying how to get one). Beacon sends the item's method to its endpoint (plus path and query) with the secret in its header, and returns the answer with the secret taken out of the body (64 KiB at most, text only). The caller never sees the secret."
+      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). Beacon sends the item's method to its endpoint (plus path and query) with the secret in its header, and returns the answer with the secret taken out of the body (64 KiB at most, text only). The caller never sees the secret."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4043,7 +4056,7 @@ paths:
     get:
       tags: [Governance]
       summary: An item's attachments
-      description: "A person who sees the item: each file's name, size, and who uploaded it when."
+      description: "Whoever sees the item: each file's name, size, and who uploaded it when."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4056,7 +4069,7 @@ paths:
     post:
       tags: [Governance]
       summary: Attach a file to an item
-      description: "A person with edit on the item, out of the trash. The body is the file (any type), at most credentials.attachment_max_mib (100 MiB unless set; vault.attachment_too_large), within the vault's room (vault.storage_full). It is encrypted as it arrives, under a key of its own sealed with the vault's. Recorded."
+      description: "Edit on the item, out of the trash. The body is the file (any type), at most credentials.attachment_max_mib (100 MiB unless set; vault.attachment_too_large), within the vault's room (vault.storage_full). It is encrypted as it arrives, under a key of its own sealed with the vault's. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: name, in: query, required: true, schema: {type: string, maxLength: 255}, description: "The file's name; a path keeps only its last part"}
@@ -4075,7 +4088,7 @@ paths:
     post:
       tags: [Governance]
       summary: Download an attachment
-      description: "As a reveal: a person with view on the item (view_without_secrets is not enough), and password for a reprompt item. Recorded before the file is sent. Agents cannot."
+      description: "As a reveal: a person with view on the item (view_without_secrets is not enough), and password for a reprompt item; an agent with a read grant or a stronger one (vault.use_only otherwise). Recorded before the file is sent."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: attachment, in: path, required: true, schema: {type: string}}
@@ -4094,7 +4107,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete an attachment
-      description: "A person with edit on the item, out of the trash. The file is deleted. Recorded."
+      description: "Edit on the item, out of the trash. The file is deleted. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: attachment, in: path, required: true, schema: {type: string}}
@@ -4105,7 +4118,7 @@ paths:
     get:
       tags: [Governance]
       summary: The caller's folders
-      description: "A person. Folders are their own, as in Bitwarden, and a name nests one: Work/Clients is inside Work when there is a folder Work."
+      description: "A person's folders are their own, as in Bitwarden; their agent sees them with any grant on their personal vault, and keeps them with edit. A name nests one: Work/Clients is inside Work when there is a folder Work."
       responses:
         "200":
           description: The caller's folders
@@ -4116,7 +4129,7 @@ paths:
     post:
       tags: [Governance]
       summary: Add a folder
-      description: "A person. name is 1 to 100 characters a level, at most 10 levels separated by / (Work/Clients nests Clients inside Work)."
+      description: "In the person's own vault; an agent, with an edit grant on its owner's. name is 1 to 100 characters a level, at most 10 levels separated by / (Work/Clients nests Clients inside Work)."
       requestBody:
         required: true
         content:
@@ -4133,7 +4146,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Rename a folder
-      description: "A person. The folders nested in it are renamed with it: renaming Work to Job makes Work/Clients Job/Clients."
+      description: "As making one. The folders nested in it are renamed with it: renaming Work to Job makes Work/Clients Job/Clients."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4151,7 +4164,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a folder
-      description: "A person. Its items stay, in no folder; the folders nested in it stay, under their whole names."
+      description: "As making one. Its items stay, in no folder; the folders nested in it stay, under their whole names."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4161,7 +4174,7 @@ paths:
     get:
       tags: [Governance]
       summary: The collections the caller is in
-      description: "A person; an owner sees every collection."
+      description: "Those the caller is in; whoever administers the vault sees every collection, and an agent those granted to it whole."
       responses:
         "200":
           description: The collections the caller is in
@@ -4172,7 +4185,7 @@ paths:
     post:
       tags: [Governance]
       summary: Add a collection
-      description: "An owner."
+      description: "Whoever administers the vault: an owner or a vault admin, or their agent with the owner preset."
       requestBody:
         required: true
         content:
@@ -4189,7 +4202,7 @@ paths:
     get:
       tags: [Governance]
       summary: A collection and its members
-      description: "A member."
+      description: "A member, or an agent with a grant on it."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4202,7 +4215,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Rename a collection or replace its members
-      description: "A person with manage there. Members are people and groups."
+      description: "Manage there. Members are people and groups."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4220,7 +4233,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a collection
-      description: "A person with manage there, when no item is only in it (vault.collection_not_empty). Its grants go with it."
+      description: "Manage there, when no item is only in it (vault.collection_not_empty). Its grants go with it."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4230,11 +4243,12 @@ paths:
     get:
       tags: [Governance]
       summary: Agents' grants
-      description: "A person: the grants on what they manage, and those to their own agents."
+      description: "The grants on what the caller manages, and those to a person's own agents, or to the agent itself."
       parameters:
         - {name: item, in: query, schema: {type: string}}
         - {name: collection, in: query, schema: {type: string}}
         - {name: agent, in: query, schema: {type: string}}
+        - {name: personal, in: query, schema: {type: boolean}, description: "Only those on the caller's own vault, or an agent's owner's"}
       responses:
         "200":
           description: Agents' grants
@@ -4244,16 +4258,16 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Governance]
-      summary: Give an agent an item or a collection
-      description: "A person with manage there and a recent sign-in. The agent needs secrets:use, and its owner must see the item (use) or its secrets (read) themselves; a grant on the same thing to the same agent is replaced. At most 365 days."
+      summary: Give an agent an item, a collection or a personal vault
+      description: "Manage there, and of a person a recent sign-in. The agent needs secrets:use, and its owner must have the permission the mode gives there themselves. personal is the caller's own vault, or an agent's owner's: it opens to its own person's agents only, by them or by an agent of theirs with manage on it. An agent gives no more than it holds: nothing to itself, and nothing that ends after its own grant there. A grant on the same thing to the same agent is replaced. At most 365 days."
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [agent, mode, until], properties: {agent: {type: string}, item_id: {type: string}, collection_id: {type: string}, mode: {type: string, enum: [use, read]}, until: {type: string, format: date-time}}}
+            schema: {type: object, required: [agent, mode, until], description: "One of item_id, collection_id and personal", properties: {agent: {type: string}, item_id: {type: string}, collection_id: {type: string}, personal: {type: boolean}, mode: {type: string, enum: [use, read, edit, manage]}, until: {type: string, format: date-time}}}
       responses:
         "201":
-          description: Give an agent an item or a collection
+          description: Give an agent an item, a collection or a personal vault
           content:
             application/json:
               schema: {$ref: "#/components/schemas/VaultGrant"}
@@ -4262,7 +4276,7 @@ paths:
     delete:
       tags: [Governance]
       summary: End a grant
-      description: "Whoever manages what it names, or the agent's owner."
+      description: "Whoever manages what it names, or as a person the agent's owner."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4417,7 +4431,7 @@ paths:
     post:
       tags: [Governance]
       summary: Generate a password, a passphrase or a username
-      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list. A username (type username) as Bitwarden's generator makes them: a random word from the same list (username_type word, with capitalise and include_number, four digits), email with +random before its @ (plus_email), a random address at domain (catch_all), or, for a person, a new alias at their email forwarding service (forwarded: forwarder, and website, the site it is for, if any), which Beacon's server asks for with the API token saved in their vault preferences, describing it as generated by Beacon for the site; the random part is eight lower-case letters and digits. Nothing generated is kept; a forwarded alias is recorded, without the token. A service that refuses answers vault.forwarder (502) with what it said; one out of reach the same; no token saved is bad_input; an agent vault.denied."
+      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list. A username (type username) as Bitwarden's generator makes them: a random word from the same list (username_type word, with capitalise and include_number, four digits), email with +random before its @ (plus_email), a random address at domain (catch_all), or, for a person, a new alias at their email forwarding service (forwarded: forwarder, and website, the site it is for, if any), which Beacon's server asks for with the API token saved in their vault preferences, describing it as generated by Beacon for the site; the random part is eight lower-case letters and digits. Nothing generated is kept; a forwarded alias is recorded, without the token. A service that refuses answers vault.forwarder (502) with what it said; one out of reach the same; no token saved is bad_input; an agent auth.person_required."
       requestBody:
         required: false
         content:
@@ -4549,7 +4563,7 @@ paths:
     post:
       tags: [Governance]
       summary: Preview an import
-      description: "A person: what the file holds and what cannot be imported, changing nothing."
+      description: "What the file holds and what cannot be imported, changing nothing: whoever may import it there."
       requestBody:
         required: true
         content:
@@ -4566,7 +4580,7 @@ paths:
     post:
       tags: [Governance]
       summary: Import a file
-      description: "A person, into their own vault or a collection they may edit, in one commit; folders are made by name. Recorded."
+      description: "Into a collection the caller may edit or the person's own vault (an agent's: its owner's, with an edit grant there), in one commit. Folders are made by name in that person's vault, and left out when an agent may not edit there. Recorded."
       requestBody:
         required: true
         content:
@@ -4583,25 +4597,25 @@ paths:
     post:
       tags: [Governance]
       summary: Export
-      description: "A person, giving their password: their own vault, a collection they manage, or, for an owner, the whole organisation (organization: every collection at once, named in the file as Bitwarden's organisation export names them, each item with its collectionIds), in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection or the organisation, an organisation's, each item's collections named in collections and joined by commas; an API credential is a login; linked fields are left out). Recorded; the organisation's export is also told in the alert chat. Someone other than an owner asking for the organisation gets vault.denied."
+      description: "A person giving their password, or an agent, whose credential is its proof: their own vault (an agent's: its owner's, with a read grant there), a collection they manage (an agent: one it may read and its owner manages), or, for whoever administers the vault, the whole organisation (organization: every collection at once, named in the file as Bitwarden's organisation export names them, each item with its collectionIds), in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection or the organisation, an organisation's, each item's collections named in collections and joined by commas; an API credential is a login; linked fields are left out). An agent's file holds only the items it may read. Recorded; the organisation's export, and an agent's of a collection, are also told in the alert chat. Someone else asking for the organisation gets vault.denied."
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [format, password], properties: {format: {type: string, enum: [json, encrypted_json, csv]}, collection_id: {type: string}, organization: {type: boolean, description: "Every collection at once: owners only; not with collection_id"}, password: {type: string}, export_password: {type: string, minLength: 8}}}
+            schema: {type: object, additionalProperties: false, required: [format], properties: {format: {type: string, enum: [json, encrypted_json, csv]}, collection_id: {type: string}, organization: {type: boolean, description: "Every collection at once, for whoever administers the vault; not with collection_id"}, password: {type: string, description: "Required of a person"}, export_password: {type: string, minLength: 8}}}
       responses:
         "200":
           description: Export
           content:
             application/json:
-              schema: {type: object, properties: {filename: {type: string}, content: {type: string}, items: {type: integer}, attachments_left_out: {type: integer, description: "Files on the exported items, which an export never holds, as in Bitwarden"}, items_left_out: {type: integer, description: "csv: the cards, identities and SSH keys a CSV file cannot hold, as in Bitwarden"}, passkeys_left_out: {type: integer, description: "json and csv: the passkeys a file without a password leaves out; their private keys leave Beacon only in encrypted_json"}}}
+              schema: {type: object, properties: {filename: {type: string}, content: {type: string}, items: {type: integer}, attachments_left_out: {type: integer, description: "Files on the exported items, which an export never holds, as in Bitwarden"}, items_left_out: {type: integer, description: "csv: the cards, identities and SSH keys a CSV file cannot hold, as in Bitwarden"}, passkeys_left_out: {type: integer, description: "json and csv, and every file of an agent's: the passkeys left out; their private keys leave Beacon only in a person's encrypted_json"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/reports/breaches:
     post:
       tags: [Governance]
       summary: The breaches an account was in
       description: >-
-        A person: asks Have I Been Pwned which breaches an account (an email address or a username) was in, with the API key an
+        A person, or an agent that may read some item: asks Have I Been Pwned which breaches an account (an email address or a username) was in, with the API key an
         owner saved in the vault's settings (hibp_api_key; vault.breach_check_off without one), and lists for each the caller's
         logins under that account for the breached site whose password has not changed since. Only the account leaves Beacon; the
         audit records the check without it.
@@ -4637,7 +4651,7 @@ paths:
     get:
       tags: [Governance]
       summary: Vault health
-      description: "A person, over the items whose secrets they may see: weak, reused, unsecured (http) addresses and old passwords; exposed passwords only when exposed=true and an owner switched the check on (only five hexadecimal digits of each password's SHA-1 leave Beacon)."
+      description: "Over the items whose secrets the caller may see (an agent that may read none gets vault.denied): weak, reused, unsecured (http) addresses and old passwords; exposed passwords only when exposed=true and an owner switched the check on (only five hexadecimal digits of each password's SHA-1 leave Beacon)."
       parameters:
         - {name: old_days, in: query, schema: {type: integer, default: 365}}
         - {name: exposed, in: query, schema: {type: boolean}}
@@ -4652,7 +4666,7 @@ paths:
     get:
       tags: [Governance]
       summary: Read runtime system settings and redacted secret flags
-      description: "Scopes: config:write or accounts:write on a person or standalone credential; delegated agents are refused."
+      description: "Scope: config:write or accounts:write. Secrets are shown only as configured or not."
       responses:
         "200":
           description: Current system settings and version
@@ -4663,7 +4677,7 @@ paths:
     put:
       tags: [Governance]
       summary: Validate, persist and hot-reload runtime system settings and encrypted secrets
-      description: "Scopes: accounts:write and config:write on a person or standalone credential; delegated agents are refused. Audited and echoed to the alert chat."
+      description: "Scopes: accounts:write and config:write; an agent needs the owner preset, as the settings of every section are changed (PATCH /settings/{section} says which it may change without). The recipients take an owner, as PATCH /settings/alerting says. Audited and echoed to the alert chat."
       requestBody:
         required: true
         content:
@@ -4688,9 +4702,10 @@ paths:
       tags: [Governance]
       summary: Send a test email to yourself
       description: >-
-        An owner in the console (config:write; a person, not a token or an agent): sends a test message at
-        once, not through the queue, to the caller's own address, with the saved System settings › Email. mail.off
-        (409) without a mail server; mail.no_address (409) when the caller has no address; mail.failed (502)
+        Scope: config:write. Sends a test message at once, not through the queue, with the saved System
+        settings › Email, to the caller's own address: a person's, or that of the person an agent acts for. A token of
+        its own has none (auth.scope, 403). mail.off (409) without a mail server; mail.no_address (409) when the
+        person has no address; mail.failed (502)
         names the step that failed (connecting, STARTTLS, signing in, the sender, a recipient, the message),
         never what the server said. Audited (mail_test).
       responses:
@@ -4709,8 +4724,7 @@ paths:
       tags: [Governance]
       summary: Send a test message by what the notification rules send with
       description: >-
-        Scope: accounts:write and config:write on a person or standalone credential; delegated agents are refused.
-        Sends a test by the Feishu app, its group bot, Pushover or Bark, as the settings have it or as its form
+        Scopes: accounts:write and config:write. Sends a test by the Feishu app, its group bot, Pushover or Bark, as the settings have it or as its form
         stands: settings and secrets are named as PATCH /settings/alerting names them, and what is left out or
         empty is the settings' own. Nothing is saved. The message names itself as a test and wakes nobody:
         Pushover's has normal priority, not the emergency's, and Bark's does not ring through silent mode.
@@ -4765,7 +4779,7 @@ paths:
     post:
       tags: [Governance]
       summary: Rotate the rule engine gateway token
-      description: "Scope: accounts:write on a person or standalone credential; delegated agents are refused. Returns the new secret once."
+      description: "Scope: accounts:write; an agent needs the owner preset. Returns the new secret once."
       responses:
         "200":
           description: Newly generated rule engine token
@@ -4782,7 +4796,7 @@ paths:
       tags: [Governance]
       summary: One section of the system settings
       description: >-
-        Scope: config:write or accounts:write; not an agent. The sections are general (public_url, gateway.public_url for machines where it is another, trusted_proxies, where
+        Scope: config:write or accounts:write. The sections are general (public_url, gateway.public_url for machines where it is another, trusted_proxies, where
         docker stands for the networks of Beacon's own container,
         language, time zone, branding, links, share-link lifetime, OAuth, the healthchecks.io ping), security (two-factor sign-in required
         of everyone, session lifetime, recent sign-in window), ssh, storage (retention, VictoriaMetrics, rule_engine.expected: whether Beacon is not ready without a
@@ -4805,7 +4819,12 @@ paths:
       tags: [Governance]
       summary: Change one section of the system settings
       description: >-
-        Scopes: accounts:write and config:write; not an agent. settings is a JSON merge patch (RFC 7386) of the
+        Scopes: accounts:write and config:write. With them an agent changes alerting and probe; the other sections
+        say how people sign in and get their mail, where the vault's secrets may go and how long the record is kept,
+        and take the owner preset (auth.scope otherwise). In alerting, feishu.on_call (the recipients, with their
+        ids in the chats) and the secrets feishu_verification_token and feishu_encrypt_key say who acts on an
+        alert in the chat, so only an owner, or an owner's agent with the owner preset, changes them; a token
+        made with beacon token create does not (auth.scope). settings is a JSON merge patch (RFC 7386) of the
         section's keys (settings.not_in_section, 400, for another key); secrets sets the section's secrets
         ("" clears one). In alerting, agents is the list of healing rules, so a patch sends all of it. Each has a
         name for people and an id, its key: one sent without an id keeps that of the rule with its name, or has
@@ -4816,7 +4835,8 @@ paths:
         change of the host, of the port, or from TLS to none, of the server it is sent to gives it again
         (settings.invalid: the destination changed), and a new path asks for nothing. This holds for
         victoriametrics_password, email_password, the S3 keys, Pushover's keys, the Feishu app's (feishu.domain),
-        a callback's headers and a workflow's token; a signing secret, which is never sent, stays. With if_version, a change made meanwhile is settings.conflict (409). Validated
+        a callback's headers and a workflow's token; a signing secret, which is never sent, stays. With if_version, a change made since that version is settings.conflict (409); without it, one made while
+        the patch was applied is. Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
         - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, probe, alerting, vault, email]}}
@@ -4855,7 +4875,7 @@ paths:
     post:
       tags: [Identity & Agents]
       summary: Issue or rotate a gateway token for a probe location, host, heartbeat sender or rule engine
-      description: "Scopes: machines:write and config:write on a person or standalone credential; delegated agents are refused."
+      description: "Scopes: machines:write and config:write."
       requestBody:
         required: true
         content:
@@ -5063,8 +5083,11 @@ paths:
       tags: [Governance]
       summary: Healing rules, with their latest runs
       description: >-
-        Scope: config:write or accounts:write; not an agent. The rules are changed as agents in the alerting section
-        (PATCH /settings/alerting). A rule of the kind job is added and changed by the person whose job it is.
+        Scope: config:write or accounts:write. The rules are changed as agents in the alerting section
+        (PATCH /settings/alerting). A rule of the kind job is added and changed by the person whose job it is, or by
+        their agent, with machines:ssh; it runs with the rights of whoever saved it (saved_by), read afresh, and those
+        of an agent signed in through OAuth are what that sign-in allows, while it lasts. A rule that an agent
+        switches on runs as the agent from then on.
       responses:
         "200":
           description: The rules, in the settings' order
@@ -5118,7 +5141,9 @@ paths:
         human escalation in effect. Only a person's acknowledgement (in the console with an account, on a card, or on the host's
         command line) pauses escalation, for the configured acknowledgement timeout. A person's acknowledgement replaces whoever
         held the alert and names them in ack.from; that takeover is audited (takeover) and echoed to the alert chat. With takeover,
-        a caller that is not a person is refused (alert.takeover_denied). With expected_ack, an acknowledgement that changed since
+        an agent's replaces whoever held the alert too, and leaves people's notifications as they were: a person's pause goes
+        on as they made it (ack.paused), and nothing else is paused. A token of its own is refused (alert.takeover_denied);
+        without takeover its acknowledgement, like an agent's, is recorded beside a person's. With expected_ack, an acknowledgement that changed since
         it was read is refused (alert.ack_changed).
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -5131,7 +5156,7 @@ paths:
               additionalProperties: false
               properties:
                 note: {type: string, description: What is being done about it; on a takeover, the handover}
-                takeover: {type: boolean, description: "Take the alert over from whoever acknowledged it. Only a person may"}
+                takeover: {type: boolean, description: "Take the alert over from whoever acknowledged it, as a person or an agent"}
                 expected_ack: {type: string, description: "The alert's ack_version as read: refuse if the acknowledgement changed since"}
       responses:
         "200":
@@ -5219,7 +5244,7 @@ paths:
       tags: [Governance]
       summary: Try a healing rule that calls out with a test call
       description: >-
-        Scopes: accounts:write and config:write; not an agent. A webhook gets one signed POST whose event is
+        Scopes: accounts:write and config:write. A webhook gets one signed POST whose event is
         test, about no alert (X-Beacon-Event test), which a receiver answers with a 2xx status without starting
         anyone; beacon-oncall answers 200 and runs nothing. A GitHub hook's token reads the workflow, which
         starts no run. A rule that runs a job is refused (bad_input). Not retried; audited as agent_hook_test. ok false with error and status says how the
@@ -5275,6 +5300,32 @@ paths:
                 type: object
                 properties:
                   silences: {type: array, items: {type: object}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Incidents]
+      summary: Silence every alert that has the labels given
+      description: >-
+        Scope: alerts:write. Silences the alerts that fire now and those that begin to while it lasts, for at most 24
+        hours. A silence made with an agent's credential or a standalone token is recorded and shown, but people are still
+        notified. Audited (silence) and echoed to the alert chat. To silence one alert group, POST /alerts/{id}/silence.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [matchers, duration, comment]
+              properties:
+                matchers: {type: object, minProperties: 1, maxProperties: 20, additionalProperties: {type: string}, description: "The labels an alert has, all of them, each with its value", examples: [{service: example.com}]}
+                duration: {type: string, examples: ["2h"]}
+                comment: {type: string, description: "Why"}
+      responses:
+        "201":
+          description: The silence
+          content:
+            application/json:
+              schema: {type: object}
         default: {$ref: "#/components/responses/Error"}
   /silences/{id}:
     delete:
@@ -5401,7 +5452,7 @@ paths:
     patch:
       tags: [Machines & SSH]
       summary: Change a database
-      description: "Scope: machines:write with access to all machines; an owner for a critical one or its mark. A change of address, via or TLS forgets the logins it keeps, and so does registering the machine it is reached through again with another host key. Audited (database_update) and echoed to the chat when its route or its accounts change; what is open on it closes when its route changes or someone may no longer use it."
+      description: "Scope: machines:write with access to all machines; an owner for a critical one or its mark. A change of address, via or TLS forgets the logins it keeps, and so does registering the machine it is reached through again with another host key. Audited (database_update) and echoed to the chat when its route or its accounts change; what is open on it closes when its route changes or someone may no longer use it. When a change of labels or groups has an access rule select it anew, the caller must be able to give it as that rule does (machine.forbidden)."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5429,7 +5480,7 @@ paths:
     put:
       tags: [Machines & SSH]
       summary: Keep the login Beacon signs in to a database's account with
-      description: "Scope: machines:write with access to all machines; a person, or beacon on the host, gives a login (machine.forbidden otherwise); an owner for a critical database. Sealed, bound to the database, its registration and the account, and never shown again: the answer says only that one is kept. A user or a password left out keeps the one kept; a new login needs its user. Audited (database_login_set, never the login) and echoed to the chat."
+      description: "Scope: machines:write with access to all machines; a person, an agent, or beacon on the host, gives a login, a token of its own does not (machine.forbidden); an owner for a critical database. Sealed, bound to the database, its registration and the account, and never shown again: the answer says only that one is kept. A user or a password left out keeps the one kept; a new login needs its user. Audited (database_login_set, never the login) and echoed to the chat."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: account, in: path, required: true, schema: {type: string}}
@@ -5568,7 +5619,7 @@ paths:
     patch:
       tags: [Machines & SSH]
       summary: Change a Kubernetes cluster, or replace its credential
-      description: "Scope: machines:write with access to all machines; an owner for a critical cluster or its mark. A kept token goes only to the server it was given for: another host or port, no TLS check, or another ca or tls_server_name gives the token again (bad_input: the destination changed); a client certificate, whose key is never sent, stays. Audited (cluster_update, without the credential) and echoed to the chat when the server or the credential changes."
+      description: "Scope: machines:write with access to all machines; an owner for a critical cluster or its mark. A kept token goes only to the server it was given for: another host or port, no TLS check, or another ca or tls_server_name gives the token again (bad_input: the destination changed); a client certificate, whose key is never sent, stays. Audited (cluster_update, without the credential) and echoed to the chat when the server or the credential changes. When a change of labels or groups has an access rule select it anew, the caller must be able to give it as that rule does (kube.forbidden)."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -5634,7 +5685,7 @@ paths:
       tags: [Machines & SSH]
       summary: The console's way to a cluster
       description: >-
-        The console's session only (a request with a bearer credential is refused with auth.required: kubectl and agents
+        The console's session only (a request with a bearer credential is refused with auth.person_required: kubectl and agents
         use https://BEACON/k8s/NAME). PATH is the Kubernetes API's own path under the cluster, with its query and methods, as
         kubectl sends it to /k8s/NAME/PATH, and the Kubernetes proxy serves it the same way, for the person signed in:
         kubernetes:access and an access rule that selects the cluster, the pause switch (kube.paused), the credential Beacon
@@ -5792,7 +5843,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Pause access to machines, clusters and databases, people's and agents', closing what is open
-      description: "Scope: machines:write"
+      description: "Scope: machines:write, whichever machines the caller reaches"
       responses:
         "200":
           description: State
@@ -5804,7 +5855,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Resume access to machines, clusters and databases
-      description: "Scope: machines:write, and a person: an agent's or a token's credential gets ssh.resume_forbidden. beacon ssh resume on the host resumes it too."
+      description: "Scope: machines:write, for a person or an agent, whichever machines they reach; a token of its own gets ssh.resume_forbidden. beacon ssh resume on the host resumes it too."
       responses:
         "200":
           description: State
@@ -5837,7 +5888,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Add a machine, pinning its host key
-      description: "Scope: machines:write, with access to all machines; a critical machine needs an owner, an account other than beacon (or, registering again, than the one it had) a person, and root or an address on Beacon's own host (loopback, unspecified, link-local, localhost) beacon on the host: machine.forbidden otherwise. Beacon asks the machine for a host key of each kind (Ed25519, ECDSA, RSA), one connection each, and pins the Ed25519 key when there is one. A machine at another machine's address, or with any of the host keys another machine is known by, is refused with machine.alias; so are host keys a connector carries that another machine has. A host key given for a machine behind NAT is an Ed25519 key unless a person gives it, and Beacon learns only an Ed25519 key through a connector. Made only with its audit entry (audit.not_recorded, 503, otherwise). The machine then needs the returned key in its TrustedUserCAKeys file, within a Match User block for its account. A machine behind NAT is added with the address connector and the public key it connects out with; its host key is given, or learned when it first connects. A machine in a network Beacon cannot reach is added with a gateway, another machine on record and behind no gateway itself, and its address in the gateway's network: Beacon signs in to the gateway with a certificate of its own, for the gateway's default account and port forwarding alone, asks it for a forward to that address (the gateway resolves a host name) and learns the host keys over it. The checks hold through the gateway: an address once per gateway, a host key once in all; a critical gateway takes an owner, and a gateway on Beacon's own host beacon on the host. A failure says which hop failed (machine.unreachable): the gateway, or the gateway's way on to the address. With protocol telnet, the machine is a Telnet device (a switch, a router, an old appliance) that people open in the console's browser terminal: at host or host:port (23 by default), or through a gateway, never behind NAT; Beacon does not dial it to add it, pins no host key and returns no setup. Telnet is not encrypted and Beacon cannot verify the device; through a gateway, the plaintext stays on the device's network. A Telnet device is nobody's gateway (bad_input). Like the address, the protocol changes only when the machine is added again with replace."
+      description: "Scope: machines:write, with access to all machines; a critical machine needs an owner, an account other than beacon (or, registering again, than the one it had) a person or an agent and not a token of its own, and root or an address on Beacon's own host (loopback, unspecified, link-local, localhost) beacon on the host: machine.forbidden otherwise. Beacon asks the machine for a host key of each kind (Ed25519, ECDSA, RSA), one connection each, and pins the Ed25519 key when there is one. A machine at another machine's address, or with any of the host keys another machine is known by, is refused with machine.alias; so are host keys a connector carries that another machine has. A host key given for a machine behind NAT is an Ed25519 key unless a person or an agent gives it, and Beacon learns only an Ed25519 key through a connector. Made only with its audit entry (audit.not_recorded, 503, otherwise). The machine then needs the returned key in its TrustedUserCAKeys file, within a Match User block for its account. A machine behind NAT is added with the address connector and the public key it connects out with; its host key is given, or learned when it first connects. A machine in a network Beacon cannot reach is added with a gateway, another machine on record and behind no gateway itself, and its address in the gateway's network: Beacon signs in to the gateway with a certificate of its own, for the gateway's default account and port forwarding alone, asks it for a forward to that address (the gateway resolves a host name) and learns the host keys over it. The checks hold through the gateway: an address once per gateway, a host key once in all; a critical gateway takes an owner, and a gateway on Beacon's own host beacon on the host. A failure says which hop failed (machine.unreachable): the gateway, or the gateway's way on to the address. With protocol telnet, the machine is a Telnet device (a switch, a router, an old appliance) that people open in the console's browser terminal: at host or host:port (23 by default), or through a gateway, never behind NAT; Beacon does not dial it to add it, pins no host key and returns no setup. Telnet is not encrypted and Beacon cannot verify the device; through a gateway, the plaintext stays on the device's network. A Telnet device is nobody's gateway (bad_input). Like the address, the protocol changes only when the machine is added again with replace. Its groups and labels are held to the caller's own access, as in a change of the machine."
       requestBody:
         required: true
         content:
@@ -5908,7 +5959,7 @@ paths:
     patch:
       tags: [Machines & SSH]
       summary: Change a machine's note, whether it is critical, its accounts, platform, labels, groups, database ports and gateway
-      description: "Scope: machines:write, with access to all machines. A critical machine, or a change of the critical flag, needs an owner; a change of user a person, and root beacon on the host (machine.forbidden). A change of gateway is a change of the machine's route: a critical gateway takes an owner, a gateway on Beacon's own host (or no gateway for a machine at a local address) beacon on the host; what was open on the old route closes. The host key and the address stay. A field left out stays as it is."
+      description: "Scope: machines:write, with access to all machines. A critical machine, or a change of the critical flag, needs an owner; a change of user a person or an agent and not a token of its own, and root beacon on the host (machine.forbidden). A change of gateway is a change of the machine's route: a critical gateway takes an owner, a gateway on Beacon's own host (or no gateway for a machine at a local address) beacon on the host; what was open on the old route closes. The host key and the address stay. A field left out stays as it is. Nobody gives more than they have by relabelling or regrouping: when an access rule would then select the machine anew, the caller must be able to give it as that rule does (machine.forbidden)."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -6035,8 +6086,8 @@ paths:
       tags: [Machines & SSH]
       summary: Set a machine up with a login on it given once
       description: >-
-        Scope: machines:write with access to all machines (an owner for a critical machine), and a person: as JumpServer pushes
-        accounts. Beacon signs in once with the login given (root, or an account with sudo; a password or a private key), checks
+        Scope: machines:write with access to all machines (an owner for a critical machine), for a person or an agent, not a token
+        of its own. Beacon signs in once with the login given (root, or an account with sudo; a password or a private key), checks
         that the machine shows its pinned host key, runs what the machine needs (the certificate authority trusted for its accounts,
         and the accounts) as root, then Check SSH. Nothing of the login is kept, logged or audited. machine.setup_failed says what
         the machine said.
@@ -6278,7 +6329,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: End a live session now, with a reason
-      description: "Scope: machines:write or machines:ssh: a person with machines:write who may see the session, or the session's own principal (session.terminate_forbidden otherwise). What it runs on the machine is closed; its record, the audit log (ssh_terminate) and the chat say who ended it and why. A session that has ended gets session.not_live."
+      description: "Scope: machines:write or machines:ssh: a person or an agent with machines:write who may see the session, or the session's own principal (session.terminate_forbidden otherwise). What it runs on the machine is closed; its record, the audit log (ssh_terminate) and the chat say who ended it and why. A session that has ended gets session.not_live."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -6307,9 +6358,9 @@ paths:
       tags: [Machines & SSH]
       summary: Share a live terminal session with a person, or as a link
       description: >-
-        Scope: machines:write or machines:ssh, and a person who may end the session: its own person, or a
-        person with machines:write who may see it (session.share_forbidden otherwise; agents and tokens never
-        share). Only a session with a terminal (a shell, or a command run with one) can be shared
+        Scope: machines:write or machines:ssh, for a person or an agent who may end the session: its own, or
+        with machines:write one they may see (session.share_forbidden otherwise, and for a token of its own).
+        It is shared with people; only they join. Only a session with a terminal (a shell, or a command run with one) can be shared
         (session.not_shareable otherwise). Give person, an account's name, or link true; mode watch or type;
         minutes, 10 to 1440. The share ends at its expiry, when someone ends it, or with the session. A person
         who may not see the session themselves cannot be given it (session.join_forbidden): a share widens
@@ -6343,7 +6394,7 @@ paths:
       tags: [Machines & SSH]
       summary: What a live session is shared with, and who is in it
       description: >-
-        Scope: machines:write or machines:ssh, and a person who may end the session (session.share_forbidden
+        Scope: machines:write or machines:ssh, and whoever may share the session (session.share_forbidden
         otherwise). The shares, without links' codes, and who is in the session through them now.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -6363,7 +6414,7 @@ paths:
       tags: [Machines & SSH]
       summary: End a share of a live session
       description: >-
-        Scope: machines:write or machines:ssh, and a person who may end the session (session.share_forbidden
+        Scope: machines:write or machines:ssh, and whoever may share the session (session.share_forbidden
         otherwise). Whoever joined through it leaves, told why; everyone in the session sees a line. Audited
         (ssh_share_end) and echoed to the chat. A share that ended or expired already gets
         session.share_not_found.
@@ -6387,7 +6438,7 @@ paths:
       tags: [Machines & SSH]
       summary: Remove a person from a shared session
       description: >-
-        Scope: machines:write or machines:ssh, and a person who may end the session (session.share_forbidden
+        Scope: machines:write or machines:ssh, and whoever may share the session (session.share_forbidden
         otherwise). Every place the person called name has in the session closes, told why, and none of its
         shares lets them in again. Audited (ssh_share_remove) and echoed to the chat. Someone who is not in it
         gets session.participant_not_found.
@@ -6410,8 +6461,8 @@ paths:
       tags: [Machines & SSH]
       summary: Join a shared live session (WebSocket)
       description: |
-        A person's console session only, from Beacon's own pages (auth.cross_origin otherwise), with the
-        session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and sessions:read or
+        A person's console session only (auth.person_required for an agent's or a token's credential), from
+        Beacon's own pages (auth.cross_origin otherwise), with the session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and sessions:read or
         machines:ssh; agents and tokens never join. A link's share takes its code. Upgrades to a WebSocket. The
         server sends JSON text messages: first a header, as for watching
         (`{"type":"header","session":{…Session},"cols":120,"rows":40,"participants":[…]}`), with `you` (the
@@ -6566,8 +6617,8 @@ paths:
       tags: [Machines & SSH]
       summary: Open a shell in the browser (WebSocket)
       description: |
-        A person's console session only, from Beacon's own pages (auth.cross_origin otherwise), with the
-        session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and machines:ssh; the access
+        A person's console session only (auth.person_required for an agent's or a token's credential), from
+        Beacon's own pages (auth.cross_origin otherwise), with the session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and machines:ssh; the access
         rules then decide as for SSH. Upgrades to a WebSocket carrying a recorded interactive shell on the
         machine, as the account (query account, else the machine's default). The browser sends what is typed
         as binary messages and `{"type":"resize","cols":120,"rows":36}`; the server sends the shell's output
@@ -6874,7 +6925,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Stop a running job
-      description: "Scope: machines:ssh or machines:write: whoever started it, or a person with machines:write who may see it. What still runs is killed; what has not started does not."
+      description: "Scope: machines:ssh or machines:write: whoever started it, or a person or an agent with machines:write who may see it. What still runs is killed; what has not started does not."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -6888,7 +6939,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Saved jobs
-      description: "Scope: sessions:read or machines:ssh. The caller's own; every one for a person with machines:write."
+      description: "Scope: sessions:read or machines:ssh. The caller's own; every one for a person with machines:write, for an agent with it those on machines it reaches, and for a person those of their own agents."
       responses:
         "200":
           description: Saved jobs, by name
@@ -6899,7 +6950,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Save a command with its machines as a job
-      description: "Scope: machines:ssh, and a person: a saved job is a person's and runs as them (agents use run_command). Give cron or every for a schedule, not both; neither, for a job run by hand (POST /job-schedules/{id}/run). Saving checks that they may run the command on its machines now (as for a job: the machine, as the account); each run checks again, machine by machine, and a run whose maker may no longer run jobs is refused and recorded. Audited and told to the chat."
+      description: "Scope: machines:ssh, for a person or an agent, not a token of its own: a saved job is its maker's and runs as them, an agent's with the agent's rights and never its owner's (saved through an OAuth sign-in, within what that sign-in allows). Give cron or every for a schedule, not both; neither, for a job run by hand (POST /job-schedules/{id}/run). Saving checks that they may run the command on its machines now (as for a job: the machine, as the account); each run checks again, machine by machine, and a run whose maker may no longer run jobs is refused and recorded. Audited and told to the chat."
       requestBody:
         required: true
         content:
@@ -6916,7 +6967,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: One saved job, with its latest runs
-      description: "Scope: sessions:read or machines:ssh; its maker, or a person with machines:write"
+      description: "Scope: sessions:read or machines:ssh; its maker, or whoever lists it at GET /job-schedules"
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -6929,7 +6980,7 @@ paths:
     patch:
       tags: [Machines & SSH]
       summary: Change a saved job, or switch its schedule off or on
-      description: "Scope: machines:ssh or machines:write. Only its maker changes what it runs and when; a person with machines:write may switch anyone's off or on. rule.changed when if_version is stale."
+      description: "Scope: machines:ssh or machines:write. Only its maker changes what it runs and when. Whoever lists it at GET /job-schedules with machines:write, and a person for their own agents', switches its schedule off. On, it runs with its maker's rights, so besides its maker only an owner switches it on, or the person whose agent made it (machine.forbidden otherwise). rule.changed when if_version is stale."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -6947,7 +6998,7 @@ paths:
     delete:
       tags: [Machines & SSH]
       summary: Remove a saved job; its runs stay on record
-      description: "Scope: machines:ssh or machines:write; its maker, or a person with machines:write"
+      description: "Scope: machines:ssh or machines:write; its maker, or whoever lists it at GET /job-schedules"
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -7099,7 +7150,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Change several machines at once
-      description: "Scope: machines:write, with access to all machines. One change to each machine named, in turn: put them in groups or take them out (add_groups, remove_groups), give or take labels (set_labels, remove_labels; their other labels stay), give or take accounts (add_accounts, each with a note, an account a machine has already staying as it is; remove_accounts, a machine keeping at least one, the first left its default when its default goes), set their note (note; empty clears it), or remove them (remove, alone). Each machine is checked exactly as the change to one machine is (only an owner changes a core machine, and only a person its accounts) and recorded as its own: a new version of its settings with its audit entry, or its removal's; one refused, or changed by someone else meanwhile (machine.changed), says why in its result while the others go on. A machine already as asked is left as it is. The alert chat hears of the change once. group.not_found for a group that is none."
+      description: "Scope: machines:write, with access to all machines. One change to each machine named, in turn: put them in groups or take them out (add_groups, remove_groups), give or take labels (set_labels, remove_labels; their other labels stay), give or take accounts (add_accounts, each with a note, an account a machine has already staying as it is; remove_accounts, a machine keeping at least one, the first left its default when its default goes), set their note (note; empty clears it), or remove them (remove, alone). Each machine is checked exactly as the change to one machine is (only an owner changes a core machine, and not a token of its own its accounts) and recorded as its own: a new version of its settings with its audit entry, or its removal's; one refused, or changed by someone else meanwhile (machine.changed), says why in its result while the others go on. A machine already as asked is left as it is. The alert chat hears of the change once. group.not_found for a group that is none."
       requestBody:
         required: true
         content:
@@ -7211,7 +7262,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Who reaches a machine, as which accounts, to do what, through which rules
-      description: "Scope: status:read or machines:ssh, and a person or machines:write"
+      description: "Scope: status:read or machines:ssh, and a person, an agent or machines:write"
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -7291,7 +7342,7 @@ paths:
     patch:
       tags: [Machines & SSH]
       summary: Rename, move or note a machine group
-      description: "Scope: machines:write, with access to all machines. A group cannot sit under itself or a group under it."
+      description: "Scope: machines:write, with access to all machines. A group cannot sit under itself or a group under it. A move that has an access rule select the group anew, through the one it is put under, takes the access that this rule gives (machine.forbidden)."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -7326,7 +7377,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Put machines in a group and take others out
-      description: "Scope: machines:write, with access to all machines; a critical machine takes an owner. Each is a change of that machine's settings, in its history."
+      description: "Scope: machines:write, with access to all machines; a critical machine takes an owner. Each is a change of that machine's settings, in its history, and is held to the caller's own access as that change is (machine.forbidden)."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -7364,7 +7415,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Add an access rule
-      description: "Scope: machines:write, a person with access to all machines. A rule reaches a critical machine or cluster as any other. Made with its audit entry; what is open on the channel is checked again at once."
+      description: "Scope: machines:write, for a person or an agent with access to all machines, not a token of its own. Nobody gives by a rule more than they reach themselves, now and for as long as the rule applies: a machine as an account, a cluster, a database as a login (machine.forbidden, 403); an owner who is a person reaches everything. A rule reaches a critical machine or cluster as any other. Made with its audit entry; what is open on the channel is checked again at once."
       requestBody:
         required: true
         content:
@@ -7394,7 +7445,7 @@ paths:
     patch:
       tags: [Machines & SSH]
       summary: Change an access rule, or switch it on or off (enabled)
-      description: "Scope: machines:write, as for adding one. A field left out stays. A subject's own rule gets rule.direct. What is open on the channel and no longer allowed closes."
+      description: "Scope: machines:write, as for adding one; what the change gives that the rule did not, whoever makes it must reach (machine.forbidden, 403). A field left out stays. A subject's own rule gets rule.direct. What is open on the channel and no longer allowed closes."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -7422,7 +7473,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: What a subject reaches now, machine by machine
-      description: "Scope: status:read or machines:ssh. Without subject, the caller; another subject takes a person with machines:write."
+      description: "Scope: status:read or machines:ssh. Without subject, the caller; another subject takes a person or an agent with machines:write."
       parameters:
         - {name: subject, in: query, schema: {type: string}, description: "user:NAME, agent:NAME or token:NAME"}
       responses:
@@ -7443,7 +7494,7 @@ paths:
     post:
       tags: [Governance]
       summary: Create a signed alert or session link
-      description: "Scope: accounts:write from a standalone credential. Creating a session share also requires sessions:read or machines:ssh and access to the enrolment. An alert link opens its current incident, and a session link opens the session and its recording. Anyone holding the URL may open that page before expiry."
+      description: "Scope: accounts:write. An alert's link also takes status:read from an agent; a session's takes sessions:read or machines:ssh and access to the machine's enrolment. An alert link opens its current incident, and a session link opens the session and its recording. Anyone holding the URL may open that page before expiry."
       parameters:
         - {name: kind, in: path, required: true, schema: {type: string, enum: [alert, session]}}
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -7463,7 +7514,7 @@ paths:
     post:
       tags: [Governance]
       summary: Revoke all outstanding links for one resource
-      description: "Scope: accounts:write from a standalone credential. This invalidates all signed links for the alert group's incidents or for the session and its recording."
+      description: "Scope: accounts:write. This invalidates all signed links for the alert group's incidents or for the session and its recording."
       parameters:
         - {name: kind, in: path, required: true, schema: {type: string, enum: [alert, session]}}
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -7695,8 +7746,8 @@ paths:
       tags: [Machines & SSH]
       summary: Keep the login Beacon signs in to a Telnet device with
       description: >-
-        Scope: machines:write, from a person (auth: machine.forbidden, 403, for an agent or a token not a
-        person's), with access to all machines; an owner for a critical device. The device must be a Telnet
+        Scope: machines:write, from a person or an agent (machine.forbidden, 403, for a token of its own),
+        with access to all machines; an owner for a critical device. The device must be a Telnet
         device and have the account. Beacon keeps the user name and password sealed with a key derived from the
         master key, bound to the device's registration and the account, and types them at the device's prompts
         for whoever opens its shell or runs a command on it, people and agents alike, before they may type
@@ -7733,7 +7784,7 @@ paths:
     delete:
       tags: [Machines & SSH]
       summary: Forget the login Beacon keeps for a Telnet device's account
-      description: "Scope: machines:write, from a person, with access to all machines; an owner for a critical device. From then on a person types the device's login at its prompt, and an agent reaches it only if it asks for none. Audited and echoed to the chat."
+      description: "Scope: machines:write, from a person or an agent, with access to all machines; an owner for a critical device. From then on a person types the device's login at its prompt, and an agent reaches it only if it asks for none. Audited and echoed to the chat."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: account, in: path, required: true, schema: {type: string}}
@@ -7803,11 +7854,11 @@ paths:
                   agent: {type: string}
                   token: {type: string, description: The token the caller came with}
                   subject: {type: string, description: "What a machine's or service's token writes as"}
-                  preset: {type: string, enum: [readonly, oncall, operator, custom], description: "An agent's preset"}
+                  preset: {type: string, enum: [readonly, oncall, operator, owner, custom], description: "An agent's preset"}
                   credential: {type: string, enum: [token, oauth, console], description: "What the caller came with; MCP's whoami gives this same view"}
                   client: {type: string, description: "The OAuth client's name, for an OAuth sign-in"}
                   role: {type: string, enum: [viewer, oncall, operator, owner], description: "The person's role; for an agent, its owner's"}
-                  admin: {type: boolean, description: "Manages people and everyone's agents"}
+                  admin: {type: boolean, description: "Holds accounts:write: manages people and everyone's agents"}
                   scopes: {type: array, items: {type: string}}
                   machine_scope: {type: string, enum: [all, listed, none]}
                   machine_access: {type: string}
@@ -7953,7 +8004,7 @@ paths:
       tags: [Identity & Agents]
       summary: Make a user group
       description: >-
-        Scope: accounts:write, held by an owner or a standalone administration token (auth.scope, 403, otherwise).
+        Scope: accounts:write.
         The name never changes, so that what names the group keeps meaning it (group.exists, 409, when it is taken).
         Members are people's usernames (group.member_unknown, 400, for one that names nobody). Made only with its
         audit entry (group_create; audit.not_recorded, 503, otherwise) and echoed to the alert chat.
@@ -7995,8 +8046,8 @@ paths:
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       description: >-
-        Scope: accounts:write, held by an owner or a standalone administration token. A field left out stays as it
-        is. Audited (group_update, with the members before and after) and echoed to the alert chat.
+        Scope: accounts:write; an agent that adds someone is held to what POST /groups/{name}/members says. A field
+        left out stays as it is. Audited (group_update, with the members before and after) and echoed to the alert chat.
       requestBody:
         required: true
         content:
@@ -8020,7 +8071,7 @@ paths:
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       description: >-
-        Scope: accounts:write, held by an owner or a standalone administration token. Whatever named the group no
+        Scope: accounts:write. Whatever named the group no
         longer reaches anyone through it. Audited (group_delete) and echoed to the alert chat.
       responses:
         "200":
@@ -8038,8 +8089,8 @@ paths:
       tags: [Identity & Agents]
       summary: Add people to a user group
       description: >-
-        Scope: accounts:write, held by an owner or a standalone administration token. People in the group already
-        stay as they are. Audited (group_member_add) and echoed to the alert chat.
+        Scope: accounts:write; an agent needs the owner preset, and no access the group gives may be beyond its own
+        (auth.scope, 403, otherwise). People in the group already stay as they are. Audited (group_member_add) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -8063,7 +8114,7 @@ paths:
       tags: [Identity & Agents]
       summary: Take a person out of a user group
       description: >-
-        Scope: accounts:write, held by an owner or a standalone administration token. group.not_member, 404, when
+        Scope: accounts:write. group.not_member, 404, when
         they are not in it. Audited (group_member_remove) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -8432,7 +8483,7 @@ paths:
         A person's own credential, or the console's session. A new link, valid for 24 hours, to your
         unconfirmed address; the one before stops working. mail.off (409) without a mail server,
         email.nothing_to_confirm (409) when your address is confirmed or you have none, mail.too_soon (429)
-        within a minute of the last; an agent or a token has no address (auth.scope, 403).
+        within a minute of the last; an agent or a token has no address (auth.person_required, 403).
       responses:
         "200": {$ref: "#/components/responses/VerificationSent"}
         default: {$ref: "#/components/responses/Error"}
@@ -8908,9 +8959,8 @@ paths:
       summary: The sign-in log
       description: >-
         Every attempt to sign in, to the console (with a password, a code, a token), for an MCP client's
-        consent, and to the SSH channel, whether it worked or not. An owner, or a standalone token with
-        accounts:write, reads everyone's; a person reads their own, whatever username says; agents read none
-        (auth.scope, 403). Newest first, with the total that match.
+        consent, and to the SSH channel, whether it worked or not. With accounts:write, everyone's; a person
+        without it reads their own, whatever username says, and an agent without it none (auth.scope, 403). Newest first, with the total that match.
       parameters:
         - {name: username, in: query, schema: {type: string}}
         - {name: kind, in: query, schema: {type: string, enum: [console, oauth, ssh, extension]}}
@@ -8955,8 +9005,8 @@ paths:
       tags: [Identity & Agents]
       summary: The tokens the caller may see
       description: >-
-        Any credential. An owner or a standalone token with accounts:write sees every token; a person their
-        agents'; an agent its own; a token of its own itself. Never a secret or a hash. revocable says whether
+        Any credential. With accounts:write, every token; without it a person sees their agents', an agent its
+        own, a token of its own itself. Never a secret or a hash. revocable says whether
         the caller may delete it with DELETE /tokens/{name}.
       responses:
         "200":
@@ -9020,8 +9070,9 @@ paths:
       summary: Make a legacy token an agent's
       description: >-
         Scope: accounts:write. A token from before agents becomes the token of an agent of owner, with a preset
-        no wider than its own scopes (custom keeps them). Claiming never widens what it may do. Audited and
-        echoed to the alert chat.
+        no wider than its own scopes (custom keeps them), never the owner preset. Claiming never widens what it
+        may do. An agent claims one into an agent that exists only when it could give that agent a token, and a
+        person with a recent sign-in (auth.recent_sign_in, 403). Audited and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -9046,7 +9097,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: List delegated agents visible to the caller
-      description: "Requires a person account (lists their own agents) or a standalone administration token with accounts:write (lists all agents, optionally filtered by owner)."
+      description: "With accounts:write, all agents, or those of owner; without it a person's own, and none for an agent (auth.scope, 403), which GET /me tells about itself."
       parameters:
         - {name: owner, in: query, schema: {type: string}, description: "Optional owner username filter"}
       responses:
@@ -9063,13 +9114,15 @@ paths:
       tags: [Identity & Agents]
       summary: Make an agent
       description: >-
-        Any credential may call; the bridge decides. A person makes agents for themself; an owner
-        (accounts:write) for anyone. preset is readonly, oncall, operator or custom, and may not exceed
-        the owner's role. Custom scopes are a list of the people's scopes. Only a person or a legacy
-        token with accounts:write may set them, never an agent, never beyond the owner's role and never
-        beyond what the caller itself may do; an empty list is refused (bad_input, 400). A caller never
-        gives an agent a scope or a machine it does not hold itself. expires, such
-        as 90d, makes a token and the answer carries its secret, shown once. Audited (agent_create) and
+        A person makes agents for themself; with accounts:write a person, an agent or a token makes them for
+        anyone. preset is readonly, oncall, operator, owner or custom, and may not exceed the owner's role. The
+        owner preset administers Beacon as its owner does; only an owner, or their agent with that preset, gives
+        it. Custom scopes are a list of the people's scopes, within the owner's role; an empty list is refused
+        (bad_input, 400). Nobody gives an agent a scope or a machine they do not hold themself (auth.scope, 403),
+        but secrets:use, which a person may give any agent they manage. expires, such
+        as 90d, makes a token and the answer carries its secret, shown once. With expires or the owner preset a
+        person's session needs a recent sign-in (auth.recent_sign_in, 403: enter the password again with POST
+        /sign-in/confirm); an agent's or a token's credential does not. Audited (agent_create) and
         echoed to the alert chat. An agent of that name already is agent.exists (409); an unknown owner
         is bad_input (400).
       requestBody:
@@ -9082,13 +9135,13 @@ paths:
               required: [name]
               properties:
                 name: {type: string, description: "2 to 40 lower-case letters, digits, dots, dashes and underscores"}
-                owner: {type: string, description: "Whose agent; the caller, when the caller is a person and this is left out"}
-                preset: {type: string, enum: [readonly, oncall, operator, custom], description: "What it may do; the strongest preset within the owner's role when left out"}
+                owner: {type: string, description: "Whose agent; when left out, the caller, or the person the calling agent acts for"}
+                preset: {type: string, enum: [readonly, oncall, operator, owner, custom], description: "What it may do; when left out, the strongest within the owner's role but owner, which is given only by name"}
                 scopes:
                   type: array
                   items: {type: string}
                   description: "Custom only. The people's scopes, within the owner's role and within what the caller may do. At least one."
-                machine_access: {type: string, enum: [all, named], description: "all: every machine, including machines added later; only a person gives it. named (or left out): only the machines listed"}
+                machine_access: {type: string, enum: [all, named], description: "all: every machine, including machines added later; only a person, or an agent that has it, gives it. named (or left out): only the machines listed"}
                 machines: {type: array, items: {type: string}, description: "The machines named; left out or empty, with machine_access named or left out, the agent reaches no machine. A machine named may end (machine_until)"}
                 expires: {type: string, examples: ["90d", "12h"], description: "The first token's lifetime; absent: no token"}
       responses:
@@ -9102,7 +9155,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: Get one delegated agent
-      description: "Inspect an agent's preset, wanted and effective scopes, machines, tokens, OAuth grants and SSH keys. Requires being the agent's owner or a standalone credential with accounts:write."
+      description: "Inspect an agent's preset, wanted and effective scopes, machines, tokens, OAuth grants and SSH keys. The agent's owner, or accounts:write; GET /me tells an agent about itself."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -9116,13 +9169,15 @@ paths:
       tags: [Identity & Agents]
       summary: Change an agent's preset, custom scopes or machines
       description: >-
-        Any credential may call; the bridge decides (the agent's owner, or accounts:write). A field left
-        out stays. Custom scopes follow the same rule as making an agent: accounts:write, not an agent,
-        within the owner's role and within what the caller may do. Sending a preset other than custom
-        clears custom scopes. A caller never gives an agent a scope or a machine it does not hold itself;
-        narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine; only a person gives machine_access all. An unknown agent is agent.not_found
+        The agent's owner, or accounts:write; an agent without it changes no agent, itself included. A field left
+        out stays. Presets, custom scopes and machines follow the same rules as making an agent: within the
+        owner's role, and within what the caller has. Sending a preset other than custom clears custom scopes.
+        Narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine;
+        only a person, or an agent that has it, gives machine_access all. An unknown agent is agent.not_found
         (404), including a legacy token, which is not an agent and is not widened by this route.
         A change that widens the agent is written only with its audit entry (audit.not_recorded, 503, otherwise).
+        The owner preset, or a custom scope the agent did not have, takes a recent sign-in from a person
+        (auth.recent_sign_in, 403).
         Audited (agent_update, with the preset and scopes before and after) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9134,7 +9189,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                preset: {type: string, enum: [readonly, oncall, operator, custom]}
+                preset: {type: string, enum: [readonly, oncall, operator, owner, custom]}
                 scopes:
                   type: array
                   items: {type: string}
@@ -9152,7 +9207,7 @@ paths:
     delete:
       tags: [Identity & Agents]
       summary: Delete a delegated agent and revoke all its credentials
-      description: "Requires being the agent's owner or a standalone credential with accounts:write. Revokes tokens, OAuth grants and SSH keys immediately; audit and session records remain."
+      description: "The agent's owner, or accounts:write. Revokes tokens, OAuth grants and SSH keys immediately; audit and session records remain."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -9172,8 +9227,11 @@ paths:
       tags: [Identity & Agents]
       summary: Give an agent another token
       description: >-
-        The agent's owner, an owner, or a caller that holds every scope the agent's preset asks for and reaches
-        every machine it reaches. expires such as 90d (30 days by default; 1 hour to 2 years). The secret is in
+        The agent's owner, an owner, or a caller with accounts:write that holds every scope the agent's preset
+        asks for and reaches every machine it reaches. For another agent it takes one with the owner preset, since
+        the token is that agent's way in. A person's session needs a recent sign-in (auth.recent_sign_in, 403). While the agent holds
+        a grant on its owner's personal vault, or on an item in it, only that owner gives it a token (auth.scope, 403, for
+        anyone else). A token issued through an OAuth sign-in ends with that sign-in at the latest. expires such as 90d (30 days by default; 1 hour to 2 years). The secret is in
         the answer only, with snippets that use it. Audited (agent_token) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9212,8 +9270,12 @@ paths:
       tags: [Identity & Agents]
       summary: Register a public key for an agent
       description: >-
-        The agent's owner, an owner, or a caller that holds every scope the agent's preset asks for and reaches
-        every machine it reaches. With it the agent's own ssh, scp, sftp and rsync reach the machines it may reach;
+        The agent itself, its owner, an owner, or a caller with accounts:write that holds every scope the agent's
+        preset asks for and reaches every machine it reaches; for another agent it takes one with the owner preset.
+        A person's session needs a recent sign-in (auth.recent_sign_in, 403). While the agent holds a grant on its
+        owner's personal vault, only that owner or the agent itself adds one. A key added through an OAuth sign-in
+        ends with that sign-in.
+        With it the agent's own ssh, scp, sftp and rsync reach the machines it may reach;
         an MCP client signed in through the browser gets its key this way. A key belongs to one account, agent or
         token and is never a machine's connector key (key.exists, 409). Audited (ssh_key_add) and echoed to the alert chat.
       parameters:
@@ -9249,7 +9311,7 @@ paths:
     delete:
       tags: [Identity & Agents]
       summary: End one of an agent's OAuth sign-ins
-      description: "The agent's owner or an owner. The MCP client's access and refresh tokens stop working at once (grant.not_found, 404, for a sign-in that is not this agent's). Audited and echoed to the alert chat."
+      description: "The agent's owner, or accounts:write. The MCP client's access and refresh tokens stop working at once (grant.not_found, 404, for a sign-in that is not this agent's). Audited and echoed to the alert chat."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -9261,7 +9323,7 @@ paths:
       tags: [Identity & Agents]
       summary: The people who sign in to Beacon, and the invitations and password reset links not yet used
       description: >-
-        Scope: accounts:write (an owner, or a standalone administration token). A pending link is listed only
+        Scope: accounts:write. A pending link is listed only
         while whoever made it could still make it; its code is never shown again.
       responses:
         "200":
@@ -9279,7 +9341,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: One person
-      description: "An owner, a standalone token with accounts:write, or the person themself."
+      description: "Scope: accounts:write, or the person themself."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -9293,9 +9355,11 @@ paths:
       tags: [Identity & Agents]
       summary: Change a person's role, display name or contact, or disable or enable them
       description: >-
-        Scope: accounts:write. A standalone token must also hold every scope of the person's role and of the role
-        it gives, and reach what those roles reach (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines; an
-        owner is changed only by an owner or on the host, never by a token. A lowered role or a
+        Scope: accounts:write. An agent or a standalone token must also hold every scope of the person's role and
+        of the role it gives, and reach what those roles reach (auth.scope, 403, otherwise): a role with
+        machines:ssh needs access to all machines as every account, and to the clusters and databases that the
+        rules for everyone and for this person give; an owner is changed only by an owner, by an owner's agent with
+        the owner preset that reaches every machine, cluster and database, or on the host, and so is another person's email address when an agent changes it. A lowered role or a
         disabled account limits the person's sessions and agents
         at once (their SSH sessions that may no longer reach a machine are closed) and withdraws the links they made; Beacon always keeps an
         enabled owner (user.last_owner, 409). A raised role or an enabled account is written only with its audit entry
@@ -9334,7 +9398,7 @@ paths:
         the links they made and the reset links for them. Their personal vault is deleted for good with its
         attachments (vault_items in GET /users/{name} says how many items), and with it their Sends, places in
         collections and emergency access. The jobs they saved stay, switched off, and nobody's to run. What they
-        did stays on record. Nobody removes their own account (auth.scope, 403), and Beacon keeps an enabled owner
+        did stays on record. Nobody removes their own account, nor an agent its owner's (auth.scope, 403), and Beacon keeps an enabled owner
         (user.last_owner, 409). All of it is one change, written only with its audit entries (user_delete, and
         name_forget for what went with the account); echoed to the alert chat.
       parameters:
@@ -9356,10 +9420,11 @@ paths:
       tags: [Identity & Agents]
       summary: Make a password reset link for a person
       description: >-
-        Scope: accounts:write, within the person's role as for a change. A one-time link, valid for 30 minutes,
+        Scope: accounts:write, within the person's role as for a change; an agent needs the owner preset, since
+        the link lets whoever opens it in as the person. A one-time link, valid for 30 minutes,
         with which the person chooses a new password. Their console sign-ins and the OAuth sign-ins of their
         agents end then, with the other reset links for them, the links they made and their remembered devices, and their own SSH keys, passkeys and security keys
-        are removed; their agents' tokens keep working unless they revoke them on the reset page. A person with
+        are removed; their agents' tokens keep working, except those issued through such an OAuth sign-in, unless they revoke them on the reset page. A person with
         an authenticator app still signs in with its code afterwards. The link works only while whoever made it
         could still make it. Made only with its audit entry (audit.not_recorded, 503, otherwise); audited
         (user_reset_link) and echoed to the alert chat, without the link. With send, the link goes by email to
@@ -9417,7 +9482,7 @@ paths:
       tags: [Identity & Agents]
       summary: Reset a person's two-factor sign-in
       description: >-
-        Scope: accounts:write, within the person's role as for a change. For someone who lost their
+        Scope: accounts:write, within the person's role as for a change; an agent needs the owner preset. For someone who lost their
         authenticator and their recovery codes, or their keys: the authenticator app, the passkeys and
         security keys and the remembered devices go, they sign in with their password alone next, and set it up
         again when the owner requires it. Their console sessions end. two_factor.off (409) when they have none.
@@ -9479,9 +9544,12 @@ paths:
       tags: [Identity & Agents]
       summary: Invite a person
       description: >-
-        Scope: accounts:write. A standalone token must also hold every scope of the role and reach what the
-        role reaches (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines, and the owner role is given only by
-        an owner or on the host, never by a token. A one-time link, valid for 24 hours, with which the person joins with the role,
+        Scope: accounts:write. An agent or a standalone token must also hold every scope of the role and reach
+        what the role reaches (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines as every
+        account, and to the clusters and databases that the rules for everyone give, and the owner role is given
+        only by an owner, by an owner's agent with the owner preset that reaches every machine, cluster and
+        database, or on the host. A
+        one-time link, valid for 24 hours, with which the person joins with the role,
         choosing their username and password. The link is in the answer only; Beacon keeps a hash of its code.
         It works only while whoever made it could still make it. Made only with its audit entry (audit.not_recorded, 503, otherwise);
         audited (user_invite) and echoed to the alert chat, without the link. With email, the link goes to
@@ -9908,7 +9976,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Add a notification channel
-      description: "Scope: config:write, by a person or a standalone credential (not a delegated agent). apply_to_all adds it to every monitor; default gives it to new monitors and to alerts of no monitor. severities and hours limit what it takes: an alert it does not take is in the alert's record of notifications (skipped); one that still fires when its hours begin is told then; a recovery goes where its alert went, at any hour. A change that would leave critical alerts with no channel and no recipient at some hour is refused (bad_input), and the error names the hours; so are such changes of the monitors (config.invalid) and of the settings (settings.invalid)."
+      description: "Scope: config:write; a telegram channel with actions on and an api_url of its own takes an owner, or an owner's agent with the owner preset (auth.scope otherwise), since that server says who pressed a button. apply_to_all adds it to every monitor; default gives it to new monitors and to alerts of no monitor. severities and hours limit what it takes: an alert it does not take is in the alert's record of notifications (skipped); one that still fires when its hours begin is told then; a recovery goes where its alert went, at any hour. A change that would leave critical alerts with no channel and no recipient at some hour is refused (bad_input), and the error names the hours; so are such changes of the monitors (config.invalid) and of the settings (settings.invalid)."
       requestBody:
         required: true
         content:
@@ -9937,7 +10005,7 @@ paths:
     put:
       tags: [Monitoring]
       summary: Change a notification channel
-      description: "Scope: config:write, by a person or a standalone credential. Secrets left out keep their values while the channel sends where it did: another host, port or region, or TLS turned off, gives its secrets again (bad_input: the destination changed), but for a signing secret, which is never sent; a new path asks for nothing. One given as an empty string is cleared. Its type cannot change."
+      description: "Scope: config:write. Secrets left out keep their values while the channel sends where it did: another host, port or region, or TLS turned off, gives its secrets again (bad_input: the destination changed), but for a signing secret, which is never sent; a new path asks for nothing. One given as an empty string is cleared. Its type cannot change. On a telegram channel with actions on and an api_url of its own, only an owner, or an owner's agent with the owner preset, sets the two together or changes api_url or bot_token (auth.scope otherwise)."
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true
@@ -9954,7 +10022,7 @@ paths:
     delete:
       tags: [Monitoring]
       summary: Remove a notification channel, and what waits for it
-      description: "Scope: config:write, by a person or a standalone credential. The last channel for critical alerts may go; the answer then says which of them reach nobody"
+      description: "Scope: config:write. The last channel for critical alerts may go; the answer then says which of them reach nobody"
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "200":
@@ -9972,7 +10040,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Preview a channel's message templates
-      description: "Scope: config:write, by a person or a standalone credential. What title_template and body_template make of a firing and a recovery of a sample monitor, in the channels' language; bad_input says what is wrong with them. Nothing is sent or saved."
+      description: "Scope: config:write. What title_template and body_template make of a firing and a recovery of a sample monitor, in the channels' language; bad_input says what is wrong with them. Nothing is sent or saved."
       requestBody:
         required: true
         content:
@@ -9998,7 +10066,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Send a test message through a channel now
-      description: "Scope: config:write, by a person or a standalone credential. The error names the provider's answer (such as telegram: HTTP 401), never an address or a secret."
+      description: "Scope: config:write. The error names the provider's answer (such as telegram: HTTP 401), never an address or a secret."
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "200":
@@ -10016,7 +10084,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Send a test message through a channel's form, before it is saved
-      description: "Scope: config:write, by a person or a standalone credential. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id), while the form sends where the channel does: another host, port or region, or TLS turned off, gives the channel's secrets again (bad_input: the destination changed), as a save does; a signing secret, which is never sent, stays. Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
+      description: "Scope: config:write. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id), while the form sends where the channel does: another host, port or region, or TLS turned off, gives the channel's secrets again (bad_input: the destination changed), as a save does; a signing secret, which is never sent, stays. Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
       requestBody:
         required: true
         content:
@@ -10163,10 +10231,11 @@ paths:
         later one leaves force until then. A monitor taken out alerts again, and one added is quiet from now on, while the
         status pages keep what was covered until now, by the schedule it had, as planned work, and an added monitor's time before now as it was. A
         single window lasts at most 7 days from its start, and recurring maintenance may run a year from the change. With
-        if_version, a window that has changed since is maintenance.changed; one that has ended is maintenance.ended. An agent
-        or a standalone token changes its own kind only: a person's is maintenance.by_person, since it quiets monitors. One of
-        theirs that a person changes is the person's from then on, and quiets its monitors. Audited and echoed to the alert
-        chat
+        if_version, a window that has changed since is maintenance.changed; one that has ended is maintenance.ended. When
+        an agent changes a person's, what the person planned and the change leaves in it stays quiet (quiet), and what the
+        agent adds is announced alone. A standalone token does not change a person's (maintenance.by_person). One of an
+        agent's or a token's that a person changes is the person's from then on, and quiets its monitors. Audited and echoed
+        to the alert chat
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true

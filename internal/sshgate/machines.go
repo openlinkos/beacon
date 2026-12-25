@@ -492,7 +492,10 @@ func (g *Gate) registerMachine(who Actor, m, old store.Machine, exists bool, rec
 	if exists {
 		previous = &old
 	}
-	m, err := g.d.Store.RegisterMachineRecorded(m, previous, who.Via, record)
+	m, err := g.d.Store.RegisterMachineRecorded(m, previous, who.Via, func(before, after store.Machine) error {
+		before.Name = after.Name // a new machine's before is empty: what selects it by its name gives nothing new
+		return g.mayMove(who, func(r store.Reach) error { return r.MovesMachine(before, after) })
+	}, record)
 	if errors.Is(err, store.ErrExists) && !exists {
 		return m, fmt.Errorf("%w (%s)", ErrExists, m.Name)
 	}

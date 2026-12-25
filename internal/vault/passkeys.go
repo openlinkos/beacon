@@ -337,8 +337,8 @@ func ceremony(origin, rpID, challenge string) (string, string, []byte, error) {
 // account the site already has one of Beacon's passkeys for (its exclude list) is refused with
 // ErrPasskeyExists. Recorded as a change of the login.
 func (s *Service) CreatePasskey(ctx context.Context, p store.Principal, via string, in PasskeyInput) (PasskeyCreated, error) {
-	if !p.Person() {
-		return PasskeyCreated{}, ErrDenied
+	if err := personOnly(p); err != nil {
+		return PasskeyCreated{}, err
 	}
 	origin, rpID, challenge, err := ceremony(in.Origin, in.RP.ID, in.Challenge)
 	if err != nil {
@@ -524,8 +524,8 @@ type PasskeyAssertionResponse struct {
 // the passkey is for the relying party the page may use, and they prove what a reveal asks. The use is
 // recorded, and the counter moved on, in the commit before the signature leaves.
 func (s *Service) SignPasskey(ctx context.Context, p store.Principal, via, id, credentialID string, in PasskeySignInput) (PasskeyAssertion, error) {
-	if !p.Person() {
-		return PasskeyAssertion{}, ErrDenied
+	if err := personOnly(p); err != nil {
+		return PasskeyAssertion{}, err
 	}
 	origin, rpID, challenge, err := ceremony(in.Origin, in.RPID, in.Challenge)
 	if err != nil {
@@ -603,20 +603,22 @@ func (s *Service) SignPasskey(ctx context.Context, p store.Principal, via, id, c
 	return out, nil
 }
 
-// DeletePasskey removes a passkey from a login the person may edit, with its private key. Recorded as a
-// change of the login.
+// DeletePasskey removes a passkey from a login p may edit, with its private key. Recorded as a change of
+// the login. Making one and signing with one are a person's alone; an agent never holds a private key.
 func (s *Service) DeletePasskey(ctx context.Context, p store.Principal, via, id, credentialID string) (Item, error) {
-	if !p.Person() || p.Device() {
+	if p.Device() {
 		return Item{}, ErrDenied
 	}
 	var out Item
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		it := st.item(id)
 		switch {
-		case !w.person() || it == nil || !st.visible(w, it):
-			return ErrNotFound
-		case st.borrowed(w, it) || !st.itemAccess(w, it).canEdit():
+		case it == nil || !st.visible(w, it):
+			return w.notFound()
+		case st.borrowed(w, it):
 			return ErrDenied
+		case !st.itemAccess(w, it).canEdit():
+			return w.lacks(PermEdit)
 		case !it.Deleted.IsZero():
 			return inputErr("restore the login from the trash first")
 		}

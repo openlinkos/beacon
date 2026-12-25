@@ -9,7 +9,7 @@ import "../.vitepress/reference/ref.css"
 
 # System settings
 
-Only an owner can change these settings. A change takes effect immediately. Durations are written as `30s`, `5m`, `4h` or `720h`; the console takes days too (`30d`).
+An owner can change these settings, and so can their agent with the preset [Owner](permissions.md#presets). A change takes effect immediately. Durations are written as `30s`, `5m`, `4h` or `720h`; the console takes days too (`30d`).
 
 ## System settings › General {#general}
 
@@ -30,7 +30,7 @@ Only an owner can change these settings. A change takes effect immediately. Dura
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
 | **A sign-in lasts**<br>`security.session_lifetime` | `12h` | `1h`–`720h` | How long a sign-in to the console lasts |
-| **Recent sign-in for sensitive actions**<br>`security.recent_sign_in` | `10m` | `1m`–`12h` | How long after a sign-in no password is asked for changes to passkeys, email, clients and kubectl |
+| **Recent sign-in for sensitive actions**<br>`security.recent_sign_in` | `10m` | `1m`–`12h` | How long after a sign-in no password is asked for changes to passkeys, email, clients, kubectl and agents' tokens and SSH keys |
 | **Require two-factor sign-in of everyone**<br>`security.require_two_factor` | `false` |  | Someone without a second step sets one up at the next sign-in |
 
 ## System settings › Storage {#storage}
@@ -80,7 +80,7 @@ A check opens a sign-in in the machine's log. With `off`, machines are checked o
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| **Recipient**<br>`feishu.on_call.name` |  |  | The name on cards. Only recipients can use the buttons in the chat |
+| **Recipient**<br>`feishu.on_call.name` |  |  | The name on cards. Only recipients can use the buttons in the chat, so only an owner changes the recipients |
 | **Feishu open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | One recipient needs it for the Feishu app |
 | **Telegram user ID**<br>`feishu.on_call.telegram_id` |  | A number |  |
 | **Slack member ID**<br>`feishu.on_call.slack_id` |  | `U…`, `W…` |  |
@@ -131,7 +131,7 @@ When Pushover is the only channel, critical alerts go there immediately.
 | **Reporter**<br>`agents.reporter` |  | `token:NAME`, `agent:NAME` | Who may [report how the run went](webhooks.md#report-execution). Needs `alerts:report` |
 | **Enabled**<br>`agents.enabled` | `true` |  |  |
 
-Only a person can change a rule that runs a job, and only with a job of their own. **Send a test** calls the address once; a GitHub rule only checks its token.
+A rule that runs a job is added and changed by whoever saved the job, or by their agent, with `machines:ssh`. **Send a test** calls the address once; a GitHub rule only checks its token.
 
 ## Monitoring › Probe locations › Checks from Beacon {#beacons-own-probe-location}
 
@@ -164,7 +164,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
   -d '{"settings": {"feishu": {"monthly_budget": 20000}}}'
 ```
 
-The token needs `config:write` and `accounts:write`. A list, such as `agents` or `routing.routes`, is replaced as a whole. Send `if_version` with the `version` that `GET` returned, and the change is refused if someone else has made one in between (`settings.conflict`).
+The token needs `config:write` and `accounts:write`. An agent's, without the preset **Owner**, changes the sections `alerting` and `probe` only. A list, such as `agents` or `routing.routes`, is replaced as a whole. Send `if_version` with the `version` that `GET` returned, and the change is refused if someone else has made one in between (`settings.conflict`).
 
 ### Feishu {#feishu}
 
@@ -217,7 +217,7 @@ The token needs `config:write` and `accounts:write`. A list, such as `agents` or
 | `pushover.api` | `https://api.pushover.net` | A URL | For a proxy |
 | `agents.id` | Made from the name | Up to 63 of `a-z0-9._-` | A healing rule's key in the API |
 | `agents.api` | `https://api.github.com` | A URL | For GitHub Enterprise |
-| `agents.saved_by` |  | `user:NAME` | Whose rights a rule's job runs with. Beacon sets it |
+| `agents.saved_by` |  | `user:NAME`, `agent:NAME` | Whose rights a rule's job runs with. When an agent saved the rule after signing in through the browser, the job also keeps to that sign-in. Beacon sets it |
 
 ## Secrets {#secrets}
 

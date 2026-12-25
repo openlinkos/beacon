@@ -208,7 +208,7 @@ func (s *Service) principal(who sshgate.Actor) (store.Principal, bool) {
 
 // mayManage reports whether who may add, change or remove a cluster, critical before or after the
 // change, as machines are changed: beacon on the host; or a principal with machines:write and access
-// to all machines, and an owner for a critical cluster or its mark.
+// to all machines, who administers (store.Principal.Administers) for a critical cluster or its mark.
 func (s *Service) mayManage(who sshgate.Actor, critical bool) error {
 	if cli(who) {
 		return nil
@@ -220,8 +220,8 @@ func (s *Service) mayManage(who sshgate.Actor, critical bool) error {
 	if !p.IsAll() {
 		return fmt.Errorf("%w: changing clusters requires access to all machines, as changing machines does", ErrForbidden)
 	}
-	if critical && !p.Owner() {
-		return fmt.Errorf("%w: only an owner, or beacon kube on the host, marks a cluster critical or changes a critical one", ErrForbidden)
+	if critical && !p.Administers() {
+		return fmt.Errorf("%w: only an owner, their agent with the owner preset, or beacon kube on the host, marks a cluster critical or changes a critical one", ErrForbidden)
 	}
 	return nil
 }
@@ -504,7 +504,17 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 		}
 		return nil
 	}, func(before, after *store.Cluster) error {
-		return s.mayManage(who, before.Critical || after.Critical)
+		if err := s.mayManage(who, before.Critical || after.Critical); err != nil || cli(who) {
+			return err
+		}
+		p, ok := s.principal(who)
+		if !ok {
+			return ErrForbidden
+		}
+		if err := s.d.Store.Reach(p).MovesCluster(*before, *after); err != nil {
+			return fmt.Errorf("%w: %w", ErrForbidden, err)
+		}
+		return nil
 	})
 	if err != nil {
 		return ClusterView{}, storeError(err)

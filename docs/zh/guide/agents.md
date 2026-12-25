@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f23a1a07
+sourceHash: sha256-6a943e0c
 ---
 
 # 授权 Agent
@@ -40,18 +40,19 @@ Claude Code、Codex 等 Agent 接入 Beacon 后，每个都有自己的身份。
 
 Agent 需要用 `kubectl` 访问 Kubernetes 集群时，同样为它创建一个令牌，浏览器登录的授权不包含集群。
 
-## 授权 Agent 使用条目 {#secrets}
+## 授权 Agent 使用密码库 {#secrets}
 
-密码库里的条目需要逐个授权给 Agent，每个 Agent 的授权分开设置。
+Agent 需要密码库里的内容时，由你授权，每个 Agent 的授权分开设置。
 
-在**密码库**里打开这个条目，展开**访问权限**，在 **Agent** 一栏填写 Agent 的名称（即授权页面上的名称，例如 `claude-code`），选择方式和有效期，点**授权**。
+在**密码库**里打开这个条目，展开**访问权限**，在 **Agent** 一栏填写 Agent 的名称（即授权页面上的名称，例如 `claude-code`），选择权限和有效期，点**授权**。
 
 ![条目的访问权限，正在授权给一个 Agent](/media/guide/agent-secret-zh.webp)
 
-方式有两种：
+- **查看（不含密钥）**：API 凭据选这一项就够用。请求由 Beacon 附上密钥发出，Agent 得到的是请求的结果。
+- **查看**：Agent 还可以读取密钥，每次读取都有记录。
+- **编辑**和**管理**：Agent 可以替你[维护条目](../reference/vault.md#agents)。
 
-- **使用但看不到**：用于 API 凭据。请求由 Beacon 附上密钥发出，Agent 得到的是请求的结果。
-- **读取密钥**：用于其他类型的条目。Agent 可以读取内容，每次读取都有记录。
+要授权整个集合或**我的密码库**，点名称旁边的编辑按钮，在 **Agent** 一栏里授权。
 
 ## 查看 Agent 的操作 {#review}
 

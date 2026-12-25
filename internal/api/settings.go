@@ -28,11 +28,29 @@ func (s *Server) registerSettings(mux *http.ServeMux) {
 	s.registerSettingsSections(mux)
 }
 
+// mayChange reports whether p may change settings, answering a refusal. Everyone needs accounts:write and
+// config:write, which people have as owners. Monitoring's own (the notification rules, the healing rules, the
+// built-in probe) take no more, but for who the recipients are, which only who administers changes
+// (config.ErrRecipients). The others say how people sign in and get their mail, where the vault's
+// secrets may go and how long the record is kept, so whoever changes them could become anyone: they are an
+// owner's, and an agent's with the owner preset (store.Principal.Administers), not a custom agent's that was
+// given the two scopes. A token of its own has them by its scopes, as before.
+func mayChange(w http.ResponseWriter, p store.Principal, monitoring bool) bool {
+	switch {
+	case !p.Has("accounts:write") || !p.Has("config:write"):
+		writeError(w, http.StatusForbidden, "auth.scope", "changing or testing settings requires accounts:write and config:write")
+	case !monitoring && p.ActsForPerson() && !p.Administers():
+		writeError(w, http.StatusForbidden, "auth.scope", "the system's settings are changed by an owner, or by an owner's agent with the owner preset; with your scopes you may change the sections alerting and probe")
+	default:
+		return true
+	}
+	return false
+}
+
 // testAgentHook calls a saved hook once with a test payload, for whoever may change the settings it
 // lives in.
 func (s *Server) testAgentHook(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if p.Agent != "" || !p.Has("config:write") {
-		writeError(w, http.StatusForbidden, "auth.scope", "testing a healing rule requires an owner or standalone credential with accounts:write and config:write")
+	if !mayChange(w, p, true) {
 		return
 	}
 	out, err := s.Bridge.TestHook(r.Context(), bridge.ActorOf(p, viaOf(r)), r.PathValue("name"))
@@ -51,11 +69,7 @@ func (s *Server) testAgentHook(w http.ResponseWriter, r *http.Request, p store.P
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request, p store.Principal) {
-	if p.Agent != "" {
-		writeError(w, http.StatusForbidden, "auth.scope", "delegated agents cannot read system settings")
-		return
-	}
+func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request, _ store.Principal) {
 	if s.Settings == nil {
 		writeError(w, http.StatusServiceUnavailable, "settings.unavailable", "system settings are unavailable on this instance")
 		return
@@ -64,8 +78,7 @@ func (s *Server) getSettings(w http.ResponseWriter, _ *http.Request, p store.Pri
 }
 
 func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if p.Agent != "" || !p.Has("config:write") {
-		writeError(w, http.StatusForbidden, "auth.scope", "updating system settings requires an owner or standalone credential with accounts:write and config:write")
+	if !mayChange(w, p, false) {
 		return
 	}
 	if s.Settings == nil {
@@ -76,7 +89,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 	if !readBody(w, r, &in, 256<<10) {
 		return
 	}
-	in.By = settingsBy(p)
+	savedBy(p, &in)
 	who := bridge.ActorOf(p, viaOf(r))
 	warning := s.watchAlerts()
 	_, view, err := s.Settings.Update(r.Context(), who.Name, "api", in)
@@ -91,6 +104,8 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 		}{view, warning()})
 	case errors.Is(err, config.ErrSettingsConflict):
 		writeError(w, http.StatusConflict, "settings.conflict", err.Error())
+	case errors.Is(err, config.ErrRecipients):
+		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
 	case errors.Is(err, store.ErrUnrecorded):
 		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
 	default:
@@ -98,9 +113,11 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 	}
 }
 
+// rotateRulesToken makes a new token for the rule engine and answers it once. Whoever holds it posts alerts
+// as Beacon's own rules do, which start the healing rules' jobs with the rights of whoever saved them: an
+// agent rotates it when it administers. A token of its own needs accounts:write, as before.
 func (s *Server) rotateRulesToken(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if p.Agent != "" {
-		writeError(w, http.StatusForbidden, "auth.scope", "delegated agents cannot rotate the rule engine token")
+	if p.ActsForPerson() && !mayChange(w, p, false) {
 		return
 	}
 	if s.Settings == nil {
@@ -126,8 +143,8 @@ func (s *Server) rotateRulesToken(w http.ResponseWriter, r *http.Request, p stor
 }
 
 func (s *Server) enrollNode(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if p.Agent != "" || !p.Has("config:write") {
-		writeError(w, http.StatusForbidden, "auth.scope", "enrolling gateway nodes requires a person or standalone credential with machines:write and config:write")
+	if !p.Has("config:write") {
+		writeError(w, http.StatusForbidden, "auth.scope", "enrolling gateway nodes requires machines:write and config:write")
 		return
 	}
 	var in struct {
