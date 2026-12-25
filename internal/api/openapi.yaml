@@ -508,9 +508,10 @@ components:
         note: {type: string}
         at: {type: string, format: date-time}
         kind: {type: string, enum: [person, agent, unattributed], description: Agent acknowledgements leave human escalation in effect. Absent for older acknowledgements.}
-        from: {type: string, description: "A person's acknowledgement that took the alert over: who held it before"}
+        from: {type: string, description: "On an acknowledgement that took the alert over: who held it before"}
         severity: {type: string, enum: [critical, warning, info], description: The alert's severity when it was acknowledged. A rise above it ends the acknowledgement.}
         silence: {type: string, description: The id of the silence that made the acknowledgement. It ends with that silence.}
+        paused: {type: string, format: date-time, description: "On an agent's that took over from a person: when the person's was made. The person's pause of notifications goes on as they made it, and ends when it would have"}
     SilenceRef:
       type: object
       properties:
@@ -605,7 +606,7 @@ components:
         job: {type: string, description: "The saved job of a rule of the kind job"}
         machines: {type: string, enum: [job, alert], description: "Where that job runs: on its own machines, or on the machine the alert is about"}
         external: {type: boolean, description: "Alerts that a token with alerts:send sent start the job too. Absent: only those of Beacon's own rules and monitors"}
-        saved_by: {type: string, description: The person with whose rights the job runs}
+        saved_by: {type: string, description: "With whose rights the job runs, read afresh at each run: the person or the agent (person / agent) who saved the rule"}
         problem:
           type: object
           description: "Why the job of a rule that is on could not run now; absent when it could"
@@ -1502,7 +1503,7 @@ components:
         command: {type: integer, description: "The command record's seq: GET /commands/{seq}/output"}
         transfer: {type: integer, description: "The file transfer's seq: GET /file-transfers/{id}/diff"}
         audit: {type: integer, description: The audit entry's seq in the hash chain}
-        from: {type: string, description: "The severity before, when it rose; whose acknowledgement a person's took over"}
+        from: {type: string, description: "The severity before, when it rose; whose acknowledgement another took over"}
         replay: {type: string}
         diff: {type: boolean}
         location: {type: string, description: "A screenshot's probe location, by its id"}
@@ -2972,7 +2973,14 @@ components:
         silences: {type: array, items: {type: string}, description: "One per service, with the comment maintenance: <title>; those a change replaced come after them, ended"}
         ended: {type: string, format: date-time, description: When it was ended early}
         cancelled: {type: boolean, description: Called off before it began}
-        by_agent: {type: boolean, description: "Scheduled by an agent or a standalone token, not a person: its silences mute nothing, so people are still paged, and the status pages announce it without covering what happens meanwhile"}
+        by_agent: {type: boolean, description: "Scheduled by an agent or a standalone token, not a person: its silences mute nothing, so people are still paged, and the status pages announce it without covering what happens meanwhile. So is a person's that an agent changed last, but for quiet"}
+        quiet:
+          type: object
+          description: "On a person's maintenance that an agent changed: what both the person's plan and the change have. These monitors stay quiet between these times, and the status pages show them covered; the rest is announced"
+          properties:
+            services: {type: array, items: {type: string}}
+            from: {type: string, format: date-time}
+            to: {type: string, format: date-time}
         schedule: {$ref: "#/components/schemas/MaintenanceSchedule"}
         active: {type: boolean, description: "In the list: whether it covers its monitors now"}
         version: {type: integer, description: "1 when planned, one more with each change, its end included"}
@@ -4656,7 +4664,7 @@ paths:
     get:
       tags: [Governance]
       summary: Read runtime system settings and redacted secret flags
-      description: "Scopes: config:write or accounts:write on a person or standalone credential; delegated agents are refused."
+      description: "Scope: config:write or accounts:write. Secrets are shown only as configured or not."
       responses:
         "200":
           description: Current system settings and version
@@ -4667,7 +4675,7 @@ paths:
     put:
       tags: [Governance]
       summary: Validate, persist and hot-reload runtime system settings and encrypted secrets
-      description: "Scopes: accounts:write and config:write on a person or standalone credential; delegated agents are refused. Audited and echoed to the alert chat."
+      description: "Scopes: accounts:write and config:write; an agent needs the owner preset, as the settings of every section are changed (PATCH /settings/{section} says which it may change without). Audited and echoed to the alert chat."
       requestBody:
         required: true
         content:
@@ -4692,9 +4700,10 @@ paths:
       tags: [Governance]
       summary: Send a test email to yourself
       description: >-
-        An owner in the console (config:write; a person, not a token or an agent): sends a test message at
-        once, not through the queue, to the caller's own address, with the saved System settings › Email. mail.off
-        (409) without a mail server; mail.no_address (409) when the caller has no address; mail.failed (502)
+        Scope: config:write. Sends a test message at once, not through the queue, with the saved System
+        settings › Email, to the caller's own address: a person's, or that of the person an agent acts for. A token of
+        its own has none (auth.scope, 403). mail.off (409) without a mail server; mail.no_address (409) when the
+        person has no address; mail.failed (502)
         names the step that failed (connecting, STARTTLS, signing in, the sender, a recipient, the message),
         never what the server said. Audited (mail_test).
       responses:
@@ -4713,8 +4722,7 @@ paths:
       tags: [Governance]
       summary: Send a test message by what the notification rules send with
       description: >-
-        Scope: accounts:write and config:write on a person or standalone credential; delegated agents are refused.
-        Sends a test by the Feishu app, its group bot, Pushover or Bark, as the settings have it or as its form
+        Scopes: accounts:write and config:write. Sends a test by the Feishu app, its group bot, Pushover or Bark, as the settings have it or as its form
         stands: settings and secrets are named as PATCH /settings/alerting names them, and what is left out or
         empty is the settings' own. Nothing is saved. The message names itself as a test and wakes nobody:
         Pushover's has normal priority, not the emergency's, and Bark's does not ring through silent mode.
@@ -4769,7 +4777,7 @@ paths:
     post:
       tags: [Governance]
       summary: Rotate the rule engine gateway token
-      description: "Scope: accounts:write on a person or standalone credential; delegated agents are refused. Returns the new secret once."
+      description: "Scope: accounts:write; an agent needs the owner preset. Returns the new secret once."
       responses:
         "200":
           description: Newly generated rule engine token
@@ -4786,7 +4794,7 @@ paths:
       tags: [Governance]
       summary: One section of the system settings
       description: >-
-        Scope: config:write or accounts:write; not an agent. The sections are general (public_url, gateway.public_url for machines where it is another, trusted_proxies, where
+        Scope: config:write or accounts:write. The sections are general (public_url, gateway.public_url for machines where it is another, trusted_proxies, where
         docker stands for the networks of Beacon's own container,
         language, time zone, branding, links, share-link lifetime, OAuth, the healthchecks.io ping), security (two-factor sign-in required
         of everyone, session lifetime, recent sign-in window), ssh, storage (retention, VictoriaMetrics, rule_engine.expected: whether Beacon is not ready without a
@@ -4809,7 +4817,9 @@ paths:
       tags: [Governance]
       summary: Change one section of the system settings
       description: >-
-        Scopes: accounts:write and config:write; not an agent. settings is a JSON merge patch (RFC 7386) of the
+        Scopes: accounts:write and config:write. With them an agent changes alerting and probe; the other sections
+        say how people sign in and get their mail, where the vault's secrets may go and how long the record is kept,
+        and take the owner preset (auth.scope otherwise). settings is a JSON merge patch (RFC 7386) of the
         section's keys (settings.not_in_section, 400, for another key); secrets sets the section's secrets
         ("" clears one). In alerting, agents is the list of healing rules, so a patch sends all of it. Each has a
         name for people and an id, its key: one sent without an id keeps that of the rule with its name, or has
@@ -4820,7 +4830,8 @@ paths:
         change of the host, of the port, or from TLS to none, of the server it is sent to gives it again
         (settings.invalid: the destination changed), and a new path asks for nothing. This holds for
         victoriametrics_password, email_password, the S3 keys, Pushover's keys, the Feishu app's (feishu.domain),
-        a callback's headers and a workflow's token; a signing secret, which is never sent, stays. With if_version, a change made meanwhile is settings.conflict (409). Validated
+        a callback's headers and a workflow's token; a signing secret, which is never sent, stays. With if_version, a change made since that version is settings.conflict (409); without it, one made while
+        the patch was applied is. Validated
         (settings.invalid, 422), audited, applied at once and echoed to the alert chat.
       parameters:
         - {name: section, in: path, required: true, schema: {type: string, enum: [general, security, ssh, storage, probe, alerting, vault, email]}}
@@ -5067,8 +5078,11 @@ paths:
       tags: [Governance]
       summary: Healing rules, with their latest runs
       description: >-
-        Scope: config:write or accounts:write; not an agent. The rules are changed as agents in the alerting section
-        (PATCH /settings/alerting). A rule of the kind job is added and changed by the person whose job it is.
+        Scope: config:write or accounts:write. The rules are changed as agents in the alerting section
+        (PATCH /settings/alerting). A rule of the kind job is added and changed by the person whose job it is, or by
+        their agent, with machines:ssh; it runs with the rights of whoever saved it (saved_by), read afresh, and those
+        of an agent signed in through OAuth are what that sign-in allows, while it lasts. A rule that an agent
+        switches on runs as the agent from then on.
       responses:
         "200":
           description: The rules, in the settings' order
@@ -5122,7 +5136,9 @@ paths:
         human escalation in effect. Only a person's acknowledgement (in the console with an account, on a card, or on the host's
         command line) pauses escalation, for the configured acknowledgement timeout. A person's acknowledgement replaces whoever
         held the alert and names them in ack.from; that takeover is audited (takeover) and echoed to the alert chat. With takeover,
-        a caller that is not a person is refused (alert.takeover_denied). With expected_ack, an acknowledgement that changed since
+        an agent's replaces whoever held the alert too, and leaves people's notifications as they were: a person's pause goes
+        on as they made it (ack.paused), and nothing else is paused. A token of its own is refused (alert.takeover_denied);
+        without takeover its acknowledgement, like an agent's, is recorded beside a person's. With expected_ack, an acknowledgement that changed since
         it was read is refused (alert.ack_changed).
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -5135,7 +5151,7 @@ paths:
               additionalProperties: false
               properties:
                 note: {type: string, description: What is being done about it; on a takeover, the handover}
-                takeover: {type: boolean, description: "Take the alert over from whoever acknowledged it. Only a person may"}
+                takeover: {type: boolean, description: "Take the alert over from whoever acknowledged it, as a person or an agent"}
                 expected_ack: {type: string, description: "The alert's ack_version as read: refuse if the acknowledgement changed since"}
       responses:
         "200":
@@ -5223,7 +5239,7 @@ paths:
       tags: [Governance]
       summary: Try a healing rule that calls out with a test call
       description: >-
-        Scopes: accounts:write and config:write; not an agent. A webhook gets one signed POST whose event is
+        Scopes: accounts:write and config:write. A webhook gets one signed POST whose event is
         test, about no alert (X-Beacon-Event test), which a receiver answers with a 2xx status without starting
         anyone; beacon-oncall answers 200 and runs nothing. A GitHub hook's token reads the workflow, which
         starts no run. A rule that runs a job is refused (bad_input). Not retried; audited as agent_hook_test. ok false with error and status says how the
@@ -5279,6 +5295,32 @@ paths:
                 type: object
                 properties:
                   silences: {type: array, items: {type: object}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Incidents]
+      summary: Silence every alert that has the labels given
+      description: >-
+        Scope: alerts:write. Silences the alerts that fire now and those that begin to while it lasts, for at most 24
+        hours. A silence made with an agent's credential or a standalone token is recorded and shown, but people are still
+        notified. Audited (silence) and echoed to the alert chat. To silence one alert group, POST /alerts/{id}/silences.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [matchers, duration, comment]
+              properties:
+                matchers: {type: object, minProperties: 1, maxProperties: 20, additionalProperties: {type: string}, description: "The labels an alert has, all of them, each with its value", examples: [{service: example.com}]}
+                duration: {type: string, examples: ["2h"]}
+                comment: {type: string, description: "Why"}
+      responses:
+        "201":
+          description: The silence
+          content:
+            application/json:
+              schema: {type: object}
         default: {$ref: "#/components/responses/Error"}
   /silences/{id}:
     delete:
@@ -9917,7 +9959,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Add a notification channel
-      description: "Scope: config:write, by a person or a standalone credential (not a delegated agent). apply_to_all adds it to every monitor; default gives it to new monitors and to alerts of no monitor. severities and hours limit what it takes: an alert it does not take is in the alert's record of notifications (skipped); one that still fires when its hours begin is told then; a recovery goes where its alert went, at any hour. A change that would leave critical alerts with no channel and no recipient at some hour is refused (bad_input), and the error names the hours; so are such changes of the monitors (config.invalid) and of the settings (settings.invalid)."
+      description: "Scope: config:write. apply_to_all adds it to every monitor; default gives it to new monitors and to alerts of no monitor. severities and hours limit what it takes: an alert it does not take is in the alert's record of notifications (skipped); one that still fires when its hours begin is told then; a recovery goes where its alert went, at any hour. A change that would leave critical alerts with no channel and no recipient at some hour is refused (bad_input), and the error names the hours; so are such changes of the monitors (config.invalid) and of the settings (settings.invalid)."
       requestBody:
         required: true
         content:
@@ -9946,7 +9988,7 @@ paths:
     put:
       tags: [Monitoring]
       summary: Change a notification channel
-      description: "Scope: config:write, by a person or a standalone credential. Secrets left out keep their values while the channel sends where it did: another host, port or region, or TLS turned off, gives its secrets again (bad_input: the destination changed), but for a signing secret, which is never sent; a new path asks for nothing. One given as an empty string is cleared. Its type cannot change."
+      description: "Scope: config:write. Secrets left out keep their values while the channel sends where it did: another host, port or region, or TLS turned off, gives its secrets again (bad_input: the destination changed), but for a signing secret, which is never sent; a new path asks for nothing. One given as an empty string is cleared. Its type cannot change."
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true
@@ -9963,7 +10005,7 @@ paths:
     delete:
       tags: [Monitoring]
       summary: Remove a notification channel, and what waits for it
-      description: "Scope: config:write, by a person or a standalone credential. The last channel for critical alerts may go; the answer then says which of them reach nobody"
+      description: "Scope: config:write. The last channel for critical alerts may go; the answer then says which of them reach nobody"
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "200":
@@ -9981,7 +10023,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Preview a channel's message templates
-      description: "Scope: config:write, by a person or a standalone credential. What title_template and body_template make of a firing and a recovery of a sample monitor, in the channels' language; bad_input says what is wrong with them. Nothing is sent or saved."
+      description: "Scope: config:write. What title_template and body_template make of a firing and a recovery of a sample monitor, in the channels' language; bad_input says what is wrong with them. Nothing is sent or saved."
       requestBody:
         required: true
         content:
@@ -10007,7 +10049,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Send a test message through a channel now
-      description: "Scope: config:write, by a person or a standalone credential. The error names the provider's answer (such as telegram: HTTP 401), never an address or a secret."
+      description: "Scope: config:write. The error names the provider's answer (such as telegram: HTTP 401), never an address or a secret."
       parameters: [{$ref: "#/components/parameters/ID"}]
       responses:
         "200":
@@ -10025,7 +10067,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Send a test message through a channel's form, before it is saved
-      description: "Scope: config:write, by a person or a standalone credential. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id), while the form sends where the channel does: another host, port or region, or TLS turned off, gives the channel's secrets again (bad_input: the destination changed), as a save does; a signing secret, which is never sent, stays. Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
+      description: "Scope: config:write. Takes the form as it stands (type, settings, secrets and name; the other fields of a channel are taken and ignored), checked as a save checks it (bad_input). With the id of a saved channel, a secret left out or empty is the channel's own, and the type is the channel's (channel.not_found for an unknown id), while the form sends where the channel does: another host, port or region, or TLS turned off, gives the channel's secrets again (bad_input: the destination changed), as a save does; a signing secret, which is never sent, stays. Nothing is saved; the test is recorded in the audit log like any other, never with a secret. The error names the provider's answer, never an address or a secret."
       requestBody:
         required: true
         content:
@@ -10172,10 +10214,11 @@ paths:
         later one leaves force until then. A monitor taken out alerts again, and one added is quiet from now on, while the
         status pages keep what was covered until now, by the schedule it had, as planned work, and an added monitor's time before now as it was. A
         single window lasts at most 7 days from its start, and recurring maintenance may run a year from the change. With
-        if_version, a window that has changed since is maintenance.changed; one that has ended is maintenance.ended. An agent
-        or a standalone token changes its own kind only: a person's is maintenance.by_person, since it quiets monitors. One of
-        theirs that a person changes is the person's from then on, and quiets its monitors. Audited and echoed to the alert
-        chat
+        if_version, a window that has changed since is maintenance.changed; one that has ended is maintenance.ended. When
+        an agent changes a person's, what the person planned and the change leaves in it stays quiet (quiet), and what the
+        agent adds is announced alone. A standalone token does not change a person's (maintenance.by_person). One of an
+        agent's or a token's that a person changes is the person's from then on, and quiets its monitors. Audited and echoed
+        to the alert chat
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true

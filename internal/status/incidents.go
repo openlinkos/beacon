@@ -260,7 +260,9 @@ func (s *Service) windows(p *Page, now time.Time, source store.MaintenanceSnapsh
 			switch {
 			case len(comps) == 0 || !c.To.After(oldest):
 			case c.Schedule != nil:
-				past = recurred(past, m, c.Title, comps, c.Times(oldest), !c.ByAgent)
+				if named := recurred(past, m, c.Title, comps, c.Times(oldest), !c.ByAgent); c.Title != "" { // without one: what was a person's of the one before
+					past = named
+				}
 			default:
 				out = append(out, window{Window: Window{Components: comps, Status: "completed"}, start: c.From, end: c.To, covers: !c.ByAgent, unlisted: true})
 			}
@@ -288,6 +290,25 @@ func (s *Service) windows(p *Page, now time.Time, source store.MaintenanceSnapsh
 		}
 		if len(out) > listed && m.CoversFrom.After(out[listed].start) { // changed in force: these monitors since then
 			out[listed].start = m.CoversFrom
+		}
+		if m.ByAgent && m.Quiet != nil { // what is a person's of it covers, until now
+			from, to := m.Quiet.From, m.Quiet.To
+			for _, t := range []time.Time{oldest, m.CoversFrom} {
+				if t.After(from) {
+					from = t
+				}
+			}
+			if soon := now.Add(time.Minute); soon.Before(to) {
+				to = soon
+			}
+			comps := componentsOf(p, m.Quiet.Services)
+			if times := m.Times(from, to); len(comps) > 0 && len(times) > 0 {
+				w := window{Window: Window{Components: comps, Status: "completed"}, start: times[0].From, end: times[len(times)-1].To, times: times, covers: true, unlisted: true}
+				if !now.Before(times[len(times)-1].From) && now.Before(w.end) {
+					w.Status = "active"
+				}
+				out = append(out, w)
+			}
 		}
 		sort.SliceStable(past, func(a, b int) bool { return past[a].start.After(past[b].start) })
 		for _, w := range past[:min(len(past), maxPastTimes)] {

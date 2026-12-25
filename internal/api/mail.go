@@ -10,11 +10,12 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Beacon's own email (package mail), over REST: the test email an owner sends from System settings › Email to
-// their own address, and the links that confirm people's addresses, sent again on request. The address
-// itself is changed with PATCH /api/v1/me (the person, with a recent sign-in) or PATCH
-// /api/v1/users/{name} (an owner); invitations and reset links are sent with POST /api/v1/invitations
-// and POST /api/v1/users/{name}/reset. The security notices are sent where what they tell of happens.
+// Beacon's own email (package mail), over REST: the test email whoever may change the settings sends from
+// System settings › Email to their own address, or to their person's, and the links that confirm people's
+// addresses, sent again on request. The address itself is changed with PATCH /api/v1/me (the person, with a
+// recent sign-in) or PATCH /api/v1/users/{name} (an owner); invitations and reset links are sent with POST
+// /api/v1/invitations and POST /api/v1/users/{name}/reset. The security notices are sent where what they tell
+// of happens.
 
 func init() {
 	Routes = append(Routes, "POST /api/v1/settings/email/test", "POST /api/v1/me/email/verify", "POST /api/v1/users/{name}/email/verify")
@@ -62,17 +63,13 @@ func mailError(w http.ResponseWriter, err error) bool {
 	return true
 }
 
-// testEmail sends a test message at once to the signed-in owner's own address, from the saved settings,
-// and answers what came of it: {ok, to}, or mail.failed with the step that failed. It is audited
-// (mail_test).
+// testEmail sends a test message at once, from the saved settings, to the caller's own address, or to the
+// address of the person an agent acts for, and answers what came of it: {ok, to}, or mail.failed with the
+// step that failed. A token of its own has no address. It is audited (mail_test).
 func (s *Server) testEmail(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if p.Agent != "" || !p.Person() {
-		writeError(w, http.StatusForbidden, "auth.scope", "a test email goes to the signed-in owner's own address: sign in to the console as an owner")
-		return
-	}
 	acc, ok := s.Auth.Store.Account(p.User)
-	if !ok {
-		writeError(w, http.StatusForbidden, "auth.scope", "sign in to the console as an owner")
+	if !p.ActsForPerson() || !ok {
+		writeError(w, http.StatusForbidden, "auth.scope", "a test email goes to the address of the person who sends it, or whose agent does: a token of its own has none")
 		return
 	}
 	if !s.Mail.Enabled() {
@@ -80,7 +77,11 @@ func (s *Server) testEmail(w http.ResponseWriter, r *http.Request, p store.Princ
 		return
 	}
 	if acc.Email == "" {
-		writeError(w, http.StatusConflict, "mail.no_address", "you have no email address: add yours on My account first")
+		whose := "you have no email address: add yours on My account first"
+		if !p.Person() {
+			whose = acc.Username + " has no email address: they add it on My account first"
+		}
+		writeError(w, http.StatusConflict, "mail.no_address", whose)
 		return
 	}
 	err := s.Mail.SendTest(r.Context(), acc.Email, p.Name(), s.callerLanguage(r, acc))

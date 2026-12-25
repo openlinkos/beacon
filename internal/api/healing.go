@@ -23,10 +23,6 @@ func (s *Server) registerHealing(mux *http.ServeMux) {
 }
 
 func (s *Server) listHealingRules(w http.ResponseWriter, _ *http.Request, p store.Principal) {
-	if p.Agent != "" {
-		writeError(w, http.StatusForbidden, "auth.scope", "delegated agents cannot read system settings")
-		return
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"rules": s.Bridge.HealingRules(p.Lang), "services": s.ruleServices()})
 }
 
@@ -94,11 +90,16 @@ func (s *Server) runAlertJob(w http.ResponseWriter, r *http.Request, p store.Pri
 	}
 }
 
-// settingsBy is whom the healing rules that p saves run their jobs as (config.SettingsInput.By): a person
-// who may run jobs, or no one.
-func settingsBy(p store.Principal) string {
-	if p.Person() && p.Has("machines:ssh") {
-		return p.Key()
+// settingsBy is whom the healing rules that p saves run their jobs as (config.SettingsInput.By): a person or
+// an agent who may run jobs, or no one; the OAuth sign-in an agent came with (With), which may allow less
+// than the agent has; and whether p is an agent (ByAgent).
+func settingsBy(p store.Principal) (by, with string, agent bool) {
+	agent = p.Agent != ""
+	if !p.ActsForPerson() || !p.Has("machines:ssh") {
+		return "", "", agent
 	}
-	return ""
+	if p.Grant != "" {
+		with = p.Cred()
+	}
+	return p.Key(), with, agent
 }

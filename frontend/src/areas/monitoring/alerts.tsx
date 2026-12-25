@@ -27,7 +27,7 @@ import type { Facts, MonitorItem, MonitorList, Screenshot } from './shared'
 import { Silences, useStandingSilences } from './silences'
 import type { Silence } from './silences'
 
-type Ack = { by: string; via: string; note?: string; at: string; kind?: string; from?: string }
+type Ack = { by: string; via: string; note?: string; at: string; kind?: string; from?: string; paused?: string }
 type Note = { by: string; via: string; text: string; at: string }
 
 export type Alert = {
@@ -929,7 +929,7 @@ function TakeOverModal({ alert, ack, onClose, onDone }: { alert: Alert; ack: Ack
     )}>
       <form id="takeover-form" className="ws-form" onSubmit={save}>
         <p className="confirm-consequence">
-          {personsAck(ack)
+          {personsAck(ack) || ack.paused // an agent's that took over from a person, whose pause goes on
             ? t('{who} acknowledged this alert {when}. You become its owner.', { who: ack.by, when: format.relative(ack.at) })
             : t('{who} recorded an Agent acknowledgement {when}. Taking over pauses escalation to people.', { who: ack.by, when: format.relative(ack.at) })}
         </p>

@@ -81,6 +81,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/agent-hooks/{name}/first-drill", s.with(bridge.AgentRunScope, s.checkDrillHook))
 	mux.Handle("GET /api/v1/changes", s.with("status:read", s.listChanges))
 	mux.Handle("GET /api/v1/silences", s.with("status:read", s.listSilences))
+	mux.Handle("POST /api/v1/silences", s.with("alerts:write", s.createSilence))
 	mux.Handle("DELETE /api/v1/silences/{id}", s.with("alerts:write", s.expireSilence))
 	mux.Handle("GET /api/v1/audit", s.withPrincipal("status:read", s.audit))
 
@@ -109,7 +110,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.
 var Routes = []string{
 	"GET /api/v1/alerts", "GET /api/v1/alerts/{id}", "GET /api/v1/alerts/{id}/notifications", "POST /api/v1/alerts/{id}/ack",
-	"POST /api/v1/alerts/bulk", "GET /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
+	"POST /api/v1/alerts/bulk", "GET /api/v1/silences", "POST /api/v1/silences", "DELETE /api/v1/silences/{id}", "GET /api/v1/audit",
 	"POST /api/v1/alerts/{id}/silence", "POST /api/v1/alerts/{id}/notes", "GET /api/v1/changes",
 	"PUT /api/v1/alerts/{id}/agent-runs/{delivery}", "GET /api/v1/agent-hooks/{name}/first-drill",
 	"POST /api/v1/probe-now",
@@ -270,8 +271,8 @@ func (s *Server) opError(w http.ResponseWriter, err error) {
 	case errors.Is(err, bridge.ErrNotFiring):
 		writeError(w, http.StatusConflict, "alert.not_firing", "the alert group is not firing")
 	case errors.Is(err, bridge.ErrTakeOverDenied):
-		writeError(w, http.StatusForbidden, "alert.takeover_denied", "only a person can take over an alert. Acknowledge without takeover "+
-			"to record an agent's or a token's acknowledgement beside the current one")
+		writeError(w, http.StatusForbidden, "alert.takeover_denied", "a token of its own cannot take over an alert, only a person or an agent. "+
+			"Acknowledge without takeover to record its acknowledgement beside the current one")
 	case errors.Is(err, bridge.ErrAckChanged):
 		writeError(w, http.StatusConflict, "alert.ack_changed", "the alert's acknowledgement changed since expected_ack was read. Read the alert again before retrying")
 	case errors.Is(err, bridge.ErrBadInput):

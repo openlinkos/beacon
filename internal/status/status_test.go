@@ -853,9 +853,9 @@ func TestMaintenanceChangedInForce(t *testing.T) {
 	if _, err := e.b.UpdateMaintenance(ctx, m.ID, who, in, 7); !errors.Is(err, bridge.ErrMaintenanceChanged) {
 		t.Errorf("another version: %v", err)
 	}
-	agent := bridge.Actor{Name: "alice / claude", Via: "mcp", Key: "agent:claude"}
-	if _, err := e.b.UpdateMaintenance(ctx, m.ID, agent, in, 0); !errors.Is(err, bridge.ErrPersonsMaintenance) {
-		t.Errorf("an agent changes a person's: %v", err)
+	token := bridge.Actor{Name: "maint-bot", Via: "api", Key: "token:maint-bot"}
+	if _, err := e.b.UpdateMaintenance(ctx, m.ID, token, in, 0); !errors.Is(err, bridge.ErrPersonsMaintenance) {
+		t.Errorf("a token of its own changes a person's: %v", err)
 	}
 	was := m.Silences
 	if m, err = e.b.UpdateMaintenance(ctx, m.ID, who, in, 1); err != nil {
@@ -942,6 +942,129 @@ func TestMaintenanceTakenOver(t *testing.T) {
 	in.EndsAt = e.now.Add(-time.Hour)
 	if _, err := e.b.UpdateMaintenance(ctx, m.ID, person, in, 0); !errors.Is(err, bridge.ErrBadInput) {
 		t.Errorf("an end that has passed: %v", err)
+	}
+}
+
+// An agent changes a person's maintenance and never makes more quiet of it: the monitors and the time that
+// the person planned and the agent leaves in it stay quiet and cover what the work breaks, and what the
+// agent adds is announced only, however often agents change it.
+func TestMaintenanceAnAgentChanges(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	person := bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	agent := bridge.Actor{Name: "alice / claude", Via: "mcp", Key: "agent:claude"}
+	const api, mirror, docker = "api.example.com", "ghcr.example.com", "docker.example.com"
+	begin := e.now
+	quiet := func(what string, want ...string) {
+		t.Helper()
+		for _, svc := range []string{api, mirror, docker} {
+			if got := e.b.InMaintenance(svc, e.now); got != slices.Contains(want, svc) {
+				t.Errorf("%s: %s quiet is %v", what, svc, got)
+			}
+		}
+	}
+	m, err := e.b.ScheduleMaintenance(ctx, person, bridge.MaintenanceInput{Services: []string{api, docker}, EndsAt: begin.Add(2 * time.Hour), Title: "Database upgrade"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.now = begin.Add(30 * time.Minute)
+	quiet("as planned", api, docker)
+	muting := len(e.am.Created)
+	in := bridge.MaintenanceInput{Services: []string{api, mirror}, EndsAt: begin.Add(3 * time.Hour), Title: "Database and mirror upgrade"}
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, agent, in, m.Version); err != nil {
+		t.Fatal(err)
+	}
+	if q := m.Quiet; !m.ByAgent || m.UpdatedBy != "alice / claude" || m.CreatedBy != "alice" || q == nil || !slices.Equal(q.Services, []string{api}) ||
+		!q.From.Equal(begin) || !q.To.Equal(begin.Add(2*time.Hour)) {
+		t.Fatalf("changed by an agent: %+v, quiet %+v", m, m.Quiet)
+	}
+	if len(e.am.Created) != muting {
+		t.Errorf("an agent's change mutes: %v", e.am.Created)
+	}
+	quiet("changed by an agent", api)
+
+	// both are down from here on: planned work for the one, an outage for the other
+	e.state[api], e.state[mirror] = between(e.now, begin.Add(24*time.Hour), minDown), between(e.now, begin.Add(24*time.Hour), minDown)
+	e.now = begin.Add(45 * time.Minute)
+	p := e.page("public", "")
+	if a, g := component(t, p, "api"), component(t, p, "mirrors"); a.Status != Maintenance || g.Status != Down {
+		t.Errorf("the person's %s, the agent's %s", a.Status, g.Status)
+	}
+	if len(p.Maintenance) != 1 || p.Maintenance[0].Title != in.Title || p.Maintenance[0].Status != "active" {
+		t.Errorf("one window on the page: %+v", p.Maintenance)
+	}
+
+	// what an agent took out it cannot put back, nor by a token's hand, nor make last longer
+	token := bridge.Actor{Name: "maint-bot", Via: "api", Key: "token:maint-bot"}
+	in.Services, in.EndsAt = []string{api, docker, mirror}, begin.Add(4*time.Hour)
+	if _, err := e.b.UpdateMaintenance(ctx, m.ID, token, in, 0); !errors.Is(err, bridge.ErrPersonsMaintenance) {
+		t.Errorf("a token changes what is a person's in part: %v", err)
+	}
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, agent, in, 0); err != nil || !slices.Equal(m.Quiet.Services, []string{api}) || !m.Quiet.To.Equal(begin.Add(2*time.Hour)) {
+		t.Fatalf("changed again: %+v %v", m.Quiet, err)
+	}
+	quiet("changed again", api)
+	e.now = begin.Add(2*time.Hour + 10*time.Minute)
+	quiet("past the person's end")
+	p = e.page("public", "")
+	c := component(t, p, "api")
+	if c.Status != Down || !m.ActiveAt(e.now) {
+		t.Errorf("past the person's end: %s", c.Status)
+	}
+	down := 0
+	for _, x := range c.Recent {
+		if x.Status == Down {
+			down++
+		}
+	}
+	if down < 9 || down > 11 {
+		t.Errorf("only what came after the person's end is an outage: %d minutes", down)
+	}
+
+	// another time altogether is none of the person's
+	in.StartsAt, in.EndsAt = begin.Add(24*time.Hour), begin.Add(25*time.Hour)
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, agent, in, 0); err != nil || m.Quiet != nil || !m.ByAgent {
+		t.Errorf("put off beyond the person's: %+v %v", m, err)
+	}
+	if got := e.st.AuditLog(1); got[0].Action != "maintenance_update" || got[0].Actor != "alice / claude" || !strings.Contains(got[0].Detail, "announced only") {
+		t.Errorf("audited: %+v", got)
+	}
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, person, in, 0); err != nil || m.ByAgent || m.Quiet != nil {
+		t.Errorf("a person's again: %+v %v", m, err)
+	}
+	e.now = begin.Add(24*time.Hour + time.Minute)
+	quiet("a person's again", api, docker, mirror)
+}
+
+// Recurring maintenance an agent changes keeps the person's quiet for the monitors left in it while its
+// schedule is the person's, and none of it under a schedule of the agent's.
+func TestMaintenanceAnAgentReschedules(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	person := bridge.Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	agent := bridge.Actor{Name: "alice / claude", Via: "mcp", Key: "agent:claude"}
+	in := bridge.MaintenanceInput{Services: []string{"api.example.com"}, Title: "Backups",
+		Schedule: &store.MaintenanceSchedule{Strategy: store.MaintenanceInterval, IntervalDays: 1, StartTime: "00:00", Minutes: 1440}}
+	m, err := e.b.ScheduleMaintenance(ctx, person, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(48 * time.Hour)
+	in.Services, in.Title = []string{"api.example.com", "ghcr.example.com"}, "Nightly backups"
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, agent, in, 0); err != nil || m.Quiet == nil {
+		t.Fatalf("a monitor added: %+v %v", m, err)
+	}
+	if !e.b.InMaintenance("api.example.com", e.now) || e.b.InMaintenance("ghcr.example.com", e.now) || !m.ActiveAt(e.now) {
+		t.Error("the person's monitor stays quiet, the agent's is announced")
+	}
+	s := *in.Schedule
+	s.IntervalDays = 2
+	in.Schedule = &s
+	if m, err = e.b.UpdateMaintenance(ctx, m.ID, agent, in, 0); err != nil || m.Quiet != nil || e.b.InMaintenance("api.example.com", e.now) {
+		t.Errorf("a schedule of the agent's: %+v %v", m, err)
+	}
+	if _, err = e.b.EndMaintenance(ctx, m.ID, agent); err != nil {
+		t.Errorf("ended by the agent: %v", err)
 	}
 }
 

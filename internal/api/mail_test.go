@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	netmail "net/mail"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -166,6 +167,10 @@ func TestEmailSettingsAndTest(t *testing.T) {
 	if code, out := c.as(alice, "POST", "/api/v1/settings/email/test", ""); code != http.StatusConflict || out["code"] != "mail.no_address" {
 		t.Errorf("the test without an address: %d %v", code, out)
 	}
+	agent, _, without, fallen := adminAgents(t, env.e)
+	if code, out := c.do("POST", "/api/v1/settings/email/test", agent, ""); code != http.StatusConflict || out["code"] != "mail.no_address" || !strings.Contains(out["error"].(string), "alice has no email address") {
+		t.Errorf("an agent's test while its person has no address: %d %v", code, out)
+	}
 	if code, out := c.as(alice, "PATCH", "/api/v1/me", `{"email": "alice@example.com"}`); code != http.StatusOK || out["email"] != "alice@example.com" || out["email_verified"] != false {
 		t.Fatalf("alice gives her address: %d %v", code, out)
 	}
@@ -184,6 +189,20 @@ func TestEmailSettingsAndTest(t *testing.T) {
 	}
 	if code, out := c.do("GET", "/api/v1/audit?action=mail_test", admin, ""); code != http.StatusOK || out["total"] != float64(1) {
 		t.Errorf("the test is audited: %d %v", code, out)
+	}
+	// an agent that may change the settings has it sent to its person, never elsewhere
+	if code, out := c.do("POST", "/api/v1/settings/email/test", agent, `{"to": "mallory@example.com"}`); code != http.StatusOK || out["to"] != "alice@example.com" {
+		t.Errorf("an agent's test: %d %v", code, out)
+	}
+	if msgs = env.srv.Messages(); len(msgs) != 3 || !slices.Equal(msgs[2].To, []string{"alice@example.com"}) {
+		t.Errorf("an agent's test reached %+v", msgs)
+	} else if _, text := textOf(t, msgs[2].Data); !strings.Contains(text, "alice / root sent it from System settings › Email.") {
+		t.Errorf("an agent's test message: %s", text)
+	}
+	for who, token := range map[string]string{"without config:write": without, "of a former owner": fallen} {
+		if code, out := c.do("POST", "/api/v1/settings/email/test", token, ""); code != http.StatusForbidden || out["code"] != "auth.scope" {
+			t.Errorf("an agent %s: %d %v", who, code, out)
+		}
 	}
 	// a server that does not take it is said, and the section shows the failure
 	env.srv.Close()

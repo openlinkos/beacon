@@ -11,8 +11,8 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// A person takes an alert over from an agent and from another person; an agent or a token may not take
-// it over from anyone, and a takeover made on a view that has since changed is refused.
+// A person takes an alert over from an agent and from another person; a token of its own may not take it
+// over from anyone, and a takeover made on a view that has since changed is refused.
 func TestTakeOver(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
@@ -30,10 +30,8 @@ func TestTakeOver(t *testing.T) {
 	if err != nil || byAgent.Ack.Kind != "agent" || byAgent.AckVersion == "" {
 		t.Fatalf("agent acknowledgement: %+v, %v", byAgent.Ack, err)
 	}
-	for _, who := range []Actor{agent, token} {
-		if _, err := e.b.AckWith(ctx, id, who, "mine now", AckOptions{TakeOver: true}); !errors.Is(err, ErrTakeOverDenied) {
-			t.Fatalf("%s took the alert over: %v", who.Name, err)
-		}
+	if _, err := e.b.AckWith(ctx, id, token, "mine now", AckOptions{TakeOver: true}); !errors.Is(err, ErrTakeOverDenied) {
+		t.Fatalf("a token took the alert over: %v", err)
 	}
 
 	e.now = e.now.Add(time.Minute)
@@ -52,9 +50,9 @@ func TestTakeOver(t *testing.T) {
 	if _, err := e.b.AckWith(ctx, id, bob, "stale", AckOptions{TakeOver: true, Expected: byAgent.AckVersion}); !errors.Is(err, ErrAckChanged) {
 		t.Fatalf("a takeover on a stale view: %v", err)
 	}
-	// An agent cannot take over from a person; its plain acknowledgement is recorded beside hers.
-	if _, err := e.b.AckWith(ctx, id, agent, "", AckOptions{TakeOver: true, Expected: byAlice.AckVersion}); !errors.Is(err, ErrTakeOverDenied) {
-		t.Fatalf("an agent took over from a person: %v", err)
+	// A token cannot take over from a person; an agent's plain acknowledgement is recorded beside hers.
+	if _, err := e.b.AckWith(ctx, id, token, "", AckOptions{TakeOver: true, Expected: byAlice.AckVersion}); !errors.Is(err, ErrTakeOverDenied) {
+		t.Fatalf("a token took over from a person: %v", err)
 	}
 	beside, err := e.b.Ack(ctx, id, agent, "still checking")
 	if err != nil || beside.Ack.By != "alice" || beside.AckVersion != byAlice.AckVersion {
@@ -108,6 +106,122 @@ func TestTakeOver(t *testing.T) {
 	}
 	if _, err := e.b.AckWith(ctx, id, alice, "", AckOptions{TakeOver: true}); !errors.Is(err, ErrNotFiring) {
 		t.Fatalf("took over a resolved alert: %v", err)
+	}
+}
+
+// An agent takes an alert over from another agent and from a person. It holds the alert then, and people are
+// notified as they were: from an agent nothing is paused, and from a person the pause is the person's, for as
+// long as theirs would have lasted and no longer, whatever the agent does with it.
+func TestAgentTakesOver(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	w := hook("firing", "critical", "f1")
+	if err := e.b.HandleWebhook(ctx, w); err != nil {
+		t.Fatal(err)
+	}
+	id := GroupID(w.GroupKey)
+	oncall := ActorOf(store.Principal{User: "alex", Agent: "oncall"}, "mcp")
+	claude := ActorOf(store.Principal{User: "alice", Agent: "claude"}, "mcp")
+	alice := Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	take := func(who Actor, note string) *store.Ack {
+		t.Helper()
+		v, err := e.b.AckWith(ctx, id, who, note, AckOptions{TakeOver: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.Ack
+	}
+	if a := take(oncall, ""); a.By != "alex / oncall" || a.From != "" || a.StopsEscalation() {
+		t.Errorf("held by nobody: %+v", a)
+	}
+	if a := take(claude, "I know this one"); a.By != "alice / claude" || a.From != "alex / oncall" || a.StopsEscalation() || !a.Paused.IsZero() {
+		t.Errorf("from an agent, which paused nothing: %+v", a)
+	}
+
+	e.now = e.now.Add(time.Minute)
+	acked := e.now
+	if _, err := e.b.Ack(ctx, id, alice, "on it"); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(time.Hour)
+	if a := take(claude, "taking it from here"); a.By != "alice / claude" || a.Kind != "agent" || a.From != "alice" || !a.Paused.Equal(acked) || !a.At.Equal(e.now) || !a.StopsEscalation() {
+		t.Fatalf("from a person: %+v", a)
+	}
+	e.now = e.now.Add(time.Hour)
+	if a := take(oncall, ""); a.From != "alice / claude" || !a.Paused.Equal(acked) {
+		t.Errorf("from the agent that took over: %+v", a)
+	}
+	beside, err := e.b.Ack(ctx, id, claude, "still here")
+	if err != nil || beside.Ack.By != "alex / oncall" {
+		t.Errorf("another agent's acknowledgement is recorded beside it: %+v %v", beside.Ack, err)
+	}
+	own, err := e.b.Ack(ctx, id, oncall, "restarting")
+	if err != nil || own.Ack.Note != "restarting" || own.Ack.From != "" || !own.Ack.Paused.Equal(acked) {
+		t.Errorf("the holder's own again: %+v %v", own.Ack, err)
+	}
+	token := Actor{Name: "alex / oncall", Via: "api", Key: "token:alex"} // named as the holder
+	if v, err := e.b.Ack(ctx, id, token, ""); err != nil || v.Ack.Kind != "agent" {
+		t.Errorf("a token named as the holder replaces it: %+v %v", v.Ack, err)
+	}
+	e.now = acked.Add(4*time.Hour - time.Minute)
+	e.b.Tick(ctx)
+	if g, _ := e.st.Group(id); !g.Ack.StopsEscalation() {
+		t.Errorf("within alice's four hours: %+v", g.Ack)
+	}
+	e.now = acked.Add(4*time.Hour + time.Second)
+	e.b.Tick(ctx)
+	if g, _ := e.st.Group(id); g.Ack != nil {
+		t.Errorf("alice's pause has lapsed, and with it the agent's: %+v", g.Ack)
+	}
+	entries, _, err := e.st.AuditQuery(store.AuditFilter{Action: "takeover", Limit: 10})
+	if err != nil || len(entries) != 4 || entries[0].Actor != "alex / oncall" || entries[0].Detail != "from alice / claude" ||
+		entries[1].Actor != "alice / claude" || entries[1].Detail != "from alice: taking it from here" {
+		t.Errorf("audited: %+v %v", entries, err)
+	}
+}
+
+// What ends a person's acknowledgement ends it for the agent that took over: a rise in severity above the
+// person's, and the end of the silence that made it.
+func TestAgentTakesOverWithinThePersons(t *testing.T) {
+	ctx := context.Background()
+	alice := Actor{Name: "alice", Via: "console", Key: "user:alice"}
+	claude := ActorOf(store.Principal{User: "alice", Agent: "claude"}, "mcp")
+
+	e := newEnv(t)
+	if err := e.b.HandleWebhook(ctx, hook("firing", "warning", "f1")); err != nil {
+		t.Fatal(err)
+	}
+	id := GroupID(hook("firing", "warning", "f1").GroupKey)
+	if _, err := e.b.Ack(ctx, id, alice, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.b.AckWith(ctx, id, claude, "", AckOptions{TakeOver: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.b.HandleWebhook(ctx, hook("firing", "critical", "f1")); err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := e.st.Group(id); g.Severity != "critical" || g.Ack != nil {
+		t.Errorf("a rise in severity: %s %+v", g.Severity, g.Ack)
+	}
+
+	e = newEnv(t)
+	if err := e.b.HandleWebhook(ctx, hook("firing", "critical", "f1")); err != nil {
+		t.Fatal(err)
+	}
+	id = GroupID(hook("firing", "critical", "f1").GroupKey)
+	v, err := e.b.Silence(ctx, id, time.Hour, alice, "deploy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, err = e.b.AckWith(ctx, id, claude, "", AckOptions{TakeOver: true}); err != nil || v.Ack.Silence != v.Silence.ID {
+		t.Fatalf("with the silence that made it: %+v %v", v.Ack, err)
+	}
+	if err := e.b.ExpireSilence(ctx, v.Silence.ID, alice); err != nil {
+		t.Fatal(err)
+	}
+	if g, _ := e.st.Group(id); g.Ack != nil || g.Silence != nil {
+		t.Errorf("the silence ended: %+v %+v", g.Ack, g.Silence)
 	}
 }
 

@@ -132,9 +132,16 @@ type SettingsInput struct {
 	Settings  *Config        `json:"settings,omitempty"`
 	Secrets   *SecretUpdates `json:"secrets,omitempty"`
 	Note      string         `json:"note,omitempty"`
-	// By is the person changing them (store.Principal.Key: user:NAME) when they may run jobs, for the healing
-	// rules that run one with their rights; none for a token, an import or the command line.
-	By string `json:"-"`
+	// By is the person or the agent changing them (store.Principal.Key) when they may run jobs, for the healing
+	// rules that run one with their rights, and With the OAuth sign-in an agent came with (grant:ID); none for a
+	// token, an import or the command line.
+	By   string `json:"-"`
+	With string `json:"-"`
+	// ByAgent says that an agent changes them, whether or not it may run jobs: a rule it switches on runs as
+	// the agent, not as whoever saved it.
+	ByAgent bool `json:"-"`
+	// gone are the agents that are no more (names.go): the rules they saved are nobody's.
+	gone []string
 }
 
 // Manager coordinates reading, encrypting, validating and hot-reloading Beacon's database settings.
@@ -544,7 +551,7 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		}
 	}
 	giveRuleIDs(nextCfg.Agents, m.raw.Agents)
-	if err := m.ownJobRules(nextCfg.Agents, in.By); err != nil {
+	if err := m.ownJobRules(nextCfg.Agents, in); err != nil {
 		m.mu.Unlock()
 		return nil, SettingsView{}, err
 	}
@@ -647,14 +654,16 @@ func ruleKey(rules []Agent, key string) string {
 	return key
 }
 
-// ownJobRules says of each rule of the kind job in next with whose rights it runs (SavedBy). One that does
-// what it did keeps whom it had, so anyone who may change the settings switches it off and on; one that is
-// new, or does something else, takes by, a person, whose own the job must be: only a job's maker changes
-// what it runs, so nobody's command runs with another person's rights.
-func (m *Manager) ownJobRules(next []Agent, by string) error {
+// ownJobRules says of each rule of the kind job in next with whose rights it runs (SavedBy, SavedWith). One
+// that does what it did keeps whom it had, so any person who may change the settings switches it off and on;
+// one that is new, or does something else, or that an agent switches on, takes who saves it, a person or an
+// agent. The job must be their own, or an agent's person's: nobody has another person's command run, and no
+// agent has one run with rights it lacks.
+// One that is off because its agent is gone is nobody's until someone whose job it is switches it on.
+func (m *Manager) ownJobRules(next []Agent, in SettingsInput) error {
 	for i := range next {
 		a := &next[i]
-		a.SavedBy = ""
+		a.SavedBy, a.SavedWith = "", ""
 		if a.Kind != RuleJob {
 			continue
 		}
@@ -665,21 +674,43 @@ func (m *Manager) ownJobRules(next []Agent, by string) error {
 			a.Machines = OnJobMachines
 		}
 		if j := slices.IndexFunc(m.raw.Agents, func(old Agent) bool { return old.sameWork(*a) }); j >= 0 {
-			a.SavedBy = m.raw.Agents[j].SavedBy
-			continue
+			old := m.raw.Agents[j]
+			if slices.Contains(in.gone, old.SavedBy) {
+				a.Enabled = new(bool)
+				continue
+			}
+			if !a.On() || old.SavedBy != "" && (old.On() || !in.ByAgent) {
+				a.SavedBy, a.SavedWith = old.SavedBy, old.SavedWith
+				continue
+			}
 		}
 		if a.Job == "" {
 			continue // Compile says so
 		}
-		if by == "" {
-			return fmt.Errorf("agents.%s.job: a rule that runs a job is added and changed by the person whose job it is, signed in and with machines:ssh", a.Name)
+		if in.By == "" {
+			return fmt.Errorf("agents.%s.job: a rule that runs a job is added and changed by the person whose job it is, or by their agent, with machines:ssh", a.Name)
 		}
-		if j, ok := m.store.JobSchedule(a.Job); !ok || j.Creator != by {
-			return fmt.Errorf("agents.%s.job: you have no saved job %q; a rule runs only a job of the person who saves it", a.Name, a.Job)
+		if j, ok := m.store.JobSchedule(a.Job); !ok || !m.mayRun(in.By, j) {
+			return fmt.Errorf("agents.%s.job: you have no saved job %q; a rule runs only a job of whoever saves it, or of an agent's person", a.Name, a.Job)
 		}
-		a.SavedBy = by
+		a.SavedBy, a.SavedWith = in.By, in.With
 	}
 	return nil
+}
+
+// mayRun reports whether a rule by may run the saved job j: their own, or an agent's person's, as an agent
+// runs it by hand. A person's rule never runs a job an agent made: the agent could change what it runs, and
+// have it run with the person's rights.
+func (m *Manager) mayRun(by string, j store.JobSchedule) bool {
+	if j.Creator == by {
+		return true
+	}
+	name, isAgent := strings.CutPrefix(by, "agent:")
+	if !isAgent {
+		return false
+	}
+	a, ok := m.store.Agent(name)
+	return ok && j.Creator == "user:"+a.Owner
 }
 
 // FirstOwnerChooses names those of language and timezone that FirstOwner would take now.
