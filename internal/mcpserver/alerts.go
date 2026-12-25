@@ -37,7 +37,7 @@ type (
 		ID          string   `json:"id,omitempty" jsonschema:"the alert group id; or ids"`
 		IDs         []string `json:"ids,omitempty" jsonschema:"several alert group ids, at most 100, in place of id; those somebody has already are left out, and results says which"`
 		Note        string   `json:"note,omitempty" jsonschema:"what is being done about it"`
-		TakeOver    bool     `json:"takeover,omitempty" jsonschema:"take the alert over from whoever acknowledged it; only a person can"`
+		TakeOver    bool     `json:"takeover,omitempty" jsonschema:"take the alert over from whoever acknowledged it, as a person or an agent may and a standalone token may not"`
 		ExpectedAck string   `json:"expected_ack,omitempty" jsonschema:"the alert's ack_version as you read it: refuse if the acknowledgement changed since"`
 		runArgs
 	}
@@ -143,7 +143,7 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 	registerTool(s, &mcp.Tool{Name: "ack_alert", Title: "Acknowledge an alert",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), IdempotentHint: true, OpenWorldHint: t(false)},
 		Description: "Acknowledge a firing alert group and say what is being done in the note. An acknowledgement made here, with an agent's credential or a standalone token, is recorded and leaves human escalation in effect. Only a person's acknowledgement (in the console, on a card or on the host) pauses escalation, for the configured acknowledgement timeout. " +
-			"takeover, which only a person may ask, takes the alert over from whoever acknowledged it; the timeline names both. " +
+			"takeover takes the alert over from whoever acknowledged it, and the timeline names both; without it yours is recorded beside a person's. An agent that takes over from a person leaves that person's pause of escalation as it was. A standalone token cannot take over. " +
 			"With ids, several at once: results says what came of each, and by whom those left out are held."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in ackIn) (*mcp.CallToolResult, alertsOut, error) {
 			who, err := acting(ctx, in.runArgs, "alerts:write")

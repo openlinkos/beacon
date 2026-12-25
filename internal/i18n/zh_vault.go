@@ -35,7 +35,11 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 
 	"Send a granted API credential's request with its secret, which the caller never sees.": "代为发送已授权 API 凭据的请求并附上密钥，调用方始终看不到密钥。",
 
-	"Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit.": "凭读取授权读取密码库条目的密钥和当前 TOTP 验证码，并把原因写入操作日志。",
+	"Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit.": "凭查看授权读取密码库条目的密钥和当前 TOTP 验证码，并把原因写入操作日志。",
+
+	"Add a vault item, or change one, under an edit grant.": "凭编辑授权添加或修改密码库条目。",
+
+	"Move a vault item to the trash under an edit grant.": "凭编辑授权把密码库条目移入回收站。",
 
 	// the console's vault pages
 	"Owners only":     "仅所有者",

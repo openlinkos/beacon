@@ -65,6 +65,8 @@ const areas: Area[] = [
     { name: 'list_secrets', rest: 'GET /api/v1/vault/items', access: 'read', scopes: ['secrets:use'], feature: 'vault', summary: msg('List the vault items granted to the caller, without their secrets.') },
     { name: 'use_secret', rest: 'POST /api/v1/vault/items/{id}/use', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg("Send a granted API credential's request with its secret, which the caller never sees.") },
     { name: 'read_secret', rest: 'POST /api/v1/vault/items/{id}/reveal', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg("Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit.") },
+    { name: 'save_secret', rest: 'POST /api/v1/vault/items', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg('Add a vault item, or change one, under an edit grant.') },
+    { name: 'delete_secret', rest: 'DELETE /api/v1/vault/items/{id}', access: 'destructive', scopes: ['secrets:use'], feature: 'vault', summary: msg('Move a vault item to the trash under an edit grant.') },
   ] },
 ]
 

@@ -227,7 +227,7 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 		Description: "Plan work on some monitors, once (a window of at most 7 days, starting within 90), until ended (manual), or recurring every so many days, weekly, monthly or by cron in a time zone: " +
 			"the public status pages show it ahead of time and while it lasts, and the monitors are quiet meanwhile. Maintenance an agent or a standalone token plans is announced but quiets " +
 			"nothing, so people are still paged for what breaks meanwhile. With id, change that maintenance: one in force keeps its start unless a later one is given, a monitor taken out " +
-			"alerts again and one added is covered from now on; a person's is changed by people only. With end (a maintenance's id) and nothing else, end that maintenance now, or call it off before it begins: " +
+			"alerts again and one added is covered from now on. What a person planned stays quiet when you change theirs, and what you add to it is announced only; a standalone token does not change a person's. With end (a maintenance's id) and nothing else, end that maintenance now, or call it off before it begins: " +
 			"its monitors alert again and the status pages say so."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in scheduleIn) (*mcp.CallToolResult, store.Maintenance, error) {
 			who, err := acting(ctx, in.runArgs, "maintenance:write")

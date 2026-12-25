@@ -90,8 +90,8 @@ func TestSchemasOpenToNewFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Tools) != 30 {
-		t.Errorf("%d tools: this test is to see all 30 of them", len(listed.Tools))
+	if len(listed.Tools) != 32 {
+		t.Errorf("%d tools: this test is to see all 32 of them", len(listed.Tools))
 	}
 	described := 0
 	outputs := map[string]*mcp.Tool{}
