@@ -14,7 +14,9 @@ import (
 )
 
 // The vault's routes (vault.Service): people with their console session, agents with a token or an
-// OAuth grant holding secrets:use; the service checks who may do what. A Send's access is public.
+// OAuth grant holding secrets:use, which do what their grants on items, collections and their owner's
+// personal vault allow; the service checks who may do what, and keeps a person's what is theirs
+// (auth.person_required). A Send's access is public.
 
 type vaultHandler func(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service)
 
@@ -132,6 +134,9 @@ func vaultError(w http.ResponseWriter, err error) {
 // VaultErrorOf is the status, code and message the API, and MCP's vault tools, answer err with: a
 // refusal that tells an agent how to get what it asked for (vault.Refusal) in its own words.
 func VaultErrorOf(err error) (status int, code, msg string) {
+	if errors.Is(err, store.ErrPersonOnly) {
+		return http.StatusForbidden, "auth.person_required", store.ErrPersonOnly.Error()
+	}
 	type answer struct {
 		status int
 		code   string
@@ -525,7 +530,7 @@ func vaultDeleteCollection(w http.ResponseWriter, r *http.Request, p store.Princ
 
 func vaultGrants(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
 	q := r.URL.Query()
-	gs, err := v.Grants(p, vault.GrantFilter{Item: q.Get("item"), Collection: q.Get("collection"), Agent: q.Get("agent")})
+	gs, err := v.Grants(p, vault.GrantFilter{Item: q.Get("item"), Collection: q.Get("collection"), Agent: q.Get("agent"), Personal: q.Get("personal") == "true"})
 	vaultAnswer(w, http.StatusOK, map[string]any{"grants": gs}, err)
 }
 

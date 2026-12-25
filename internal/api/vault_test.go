@@ -167,7 +167,7 @@ func TestVaultREST(t *testing.T) {
 		t.Fatalf("alice's clone: %d %v", code, out)
 	}
 	code, out = vaultDo(t, srv, agent, "POST", "/api/v1/vault/items/"+id+"/clone", "")
-	if code != http.StatusForbidden || out["code"] != "vault.denied" {
+	if code != http.StatusNotFound || out["code"] != "vault.not_found" {
 		t.Fatalf("an agent's clone: %d %v", code, out)
 	}
 
