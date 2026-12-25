@@ -220,6 +220,90 @@ func TestMonitoringRoutesByPermission(t *testing.T) {
 	}
 }
 
+// healed has an alert about the service shop fire, and answers the job that the one healing rule there is
+// started for it, once it has ended.
+func (env monitoringEnv) healed(t *testing.T) store.Job {
+	t.Helper()
+	if err := env.e.Bridge.HandleWebhook(context.Background(), alertmanager.Webhook{Version: "4", GroupKey: `{}:{alertname="ServiceDown",service="shop"}`, Status: "firing",
+		GroupLabels:       map[string]string{"alertname": "ServiceDown", "service": "shop"},
+		CommonLabels:      map[string]string{"alertname": "ServiceDown", "service": "shop", "severity": "critical"},
+		CommonAnnotations: map[string]string{"summary": "Shop is down"},
+		Alerts:            []alertmanager.Alert{{Status: "firing", Fingerprint: "s", StartsAt: time.Now()}}}); err != nil {
+		t.Fatal(err)
+	}
+	var ran []bridge.HealingRun
+	for range 500 { // it is run aside
+		if ran = env.e.Bridge.HealingRules("")[0].Runs; len(ran) > 0 && ran[0].Job != "" {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(ran) != 1 || ran[0].Job == "" {
+		t.Fatalf("its runs: %+v", ran)
+	}
+	j, ok := env.gate.AlertJobEnd(t.Context(), ran[0].Job, 10*time.Second)
+	if !ok {
+		t.Fatalf("the job %s is not on record", ran[0].Job)
+	}
+	return j
+}
+
+// TestAgentsRuleRunsItsOwnJob: from end to end, a custom agent with the scopes for it saves a job of its own and
+// a healing rule that runs it; the alert fires, and the job runs as the agent, on the machines the agent
+// reaches then and not on those its person does. Its person sees both, runs neither with their own rights and
+// saves no rule for it; an agent that may not run jobs saves neither.
+func TestAgentsRuleRunsItsOwnJob(t *testing.T) {
+	env := newMonitoringEnv(t)
+	e, c := env.e, env.c
+	for _, m := range []string{"web", "db"} {
+		if err := e.Store.PutMachine(store.Machine{Name: m, Address: "127.0.0.1:1", User: "deploy"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const alerting = "/api/v1/settings/alerting"
+	healer := env.agent(t, "healer", "status:read", "config:write", "accounts:write", "machines:ssh")
+	clerk := env.agent(t, "clerk-2", "status:read", "config:write", "accounts:write")
+	job := `{"name": "Restart shop", "command": "systemctl restart shop", "machines": ["web", "db"]}`
+	if code, out := c.do("POST", "/api/v1/job-schedules", clerk, job); code != 403 {
+		t.Errorf("an agent that may not run jobs saves one: %d %v", code, out)
+	}
+	code, made := c.do("POST", "/api/v1/job-schedules", healer, job)
+	id := asString(made["id"])
+	if code != 201 || made["creator"] != "agent:healer" {
+		t.Fatalf("the agent's job: %d %v", code, made)
+	}
+	rule := `{"settings": {"agents": [{"name": "restart", "kind": "job", "job": "` + id + `"}]}}`
+	alice := signIn(t, e.Store, "alice")
+	if code, out := c.do("PATCH", alerting, clerk, rule); code != 422 || out["code"] != "settings.invalid" {
+		t.Errorf("a rule for it by an agent that may not run jobs: %d %v", code, out)
+	}
+	if code, out := c.as(alice, "PATCH", alerting, rule); code != 422 || out["code"] != "settings.invalid" {
+		t.Errorf("a rule for it by its person, with whose rights it would run: %d %v", code, out)
+	}
+	if code, out := c.do("PATCH", alerting, healer, rule); code != 200 {
+		t.Fatalf("a rule for it by the agent: %d %v", code, out)
+	}
+	_, out := c.as(alice, "GET", "/api/v1/healing-rules", "")
+	if r, _ := out["rules"].([]any)[0].(map[string]any); r["saved_by"] != "alice / healer" || r["target"] != "Restart shop" || r["problem"] != nil {
+		t.Errorf("the rule as alice sees it: %v", r)
+	}
+
+	// since then the agent reaches web alone; alice reaches both
+	web := store.NamedAccess("web")
+	if _, err := e.Bridge.UpdateAgent(t.Context(), bridge.Actor{Name: "cli:root", Via: "cli"}, "healer", bridge.AgentUpdate{Machines: &web}); err != nil {
+		t.Fatal(err)
+	}
+	j := env.healed(t)
+	if j.Principal != "agent:healer" || j.Actor != "alice / healer" || j.Schedule != id || j.Command != "systemctl restart shop" || len(j.Results) != 2 {
+		t.Fatalf("the job: %+v", j)
+	}
+	for _, r := range j.Results { // web is dialled, where nothing listens; db is refused to the agent
+		if want := map[string]string{"web": "machine.unreachable", "db": "machine.forbidden"}[r.Machine]; r.Code != want {
+			t.Errorf("on %s: %s %s, want %s", r.Machine, r.Code, r.Error, want)
+		}
+	}
+}
+
 // TestHealingRulesOfAnAgent: a healing rule an agent saves runs its job as the agent, with what the agent, and
 // the sign-in it came with, may do when the alert fires and not when it was saved, and never as its person.
 func TestHealingRulesOfAnAgent(t *testing.T) {
@@ -285,25 +369,7 @@ func TestHealingRulesOfAnAgent(t *testing.T) {
 		t.Fatalf("saved by the agent, whatever it says: %+v, %v", a, problem())
 	}
 	// an alert runs it as the agent
-	key := `{}:{alertname="ServiceDown",service="shop"}`
-	if err := e.Bridge.HandleWebhook(context.Background(), alertmanager.Webhook{Version: "4", GroupKey: key, Status: "firing",
-		GroupLabels:       map[string]string{"alertname": "ServiceDown", "service": "shop"},
-		CommonLabels:      map[string]string{"alertname": "ServiceDown", "service": "shop", "severity": "critical"},
-		CommonAnnotations: map[string]string{"summary": "Shop is down"},
-		Alerts:            []alertmanager.Alert{{Status: "firing", Fingerprint: "s", StartsAt: time.Now()}}}); err != nil {
-		t.Fatal(err)
-	}
-	var ran []bridge.HealingRun
-	for range 500 { // it is run aside
-		if ran = e.Bridge.HealingRules("")[0].Runs; len(ran) > 0 && ran[0].Job != "" {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if len(ran) != 1 || ran[0].Job == "" {
-		t.Fatalf("its runs: %+v", ran)
-	}
-	if j, ok := env.gate.AlertJobEnd(t.Context(), ran[0].Job, 10*time.Second); !ok || j.Actor != "alice / root" || j.Schedule != hers {
+	if j := env.healed(t); j.Actor != "alice / root" || j.Principal != "agent:root" || j.Schedule != hers {
 		t.Errorf("the job: %+v", j)
 	}
 
