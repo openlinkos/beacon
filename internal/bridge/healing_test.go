@@ -231,6 +231,36 @@ func TestRuleRunsAJobOnce(t *testing.T) {
 	}
 }
 
+// A rule an agent saved runs its job as the agent, held to the sign-in it came through, never as its owner;
+// people read whose it is.
+func TestAgentsRule(t *testing.T) {
+	r := jobRule("restart", "job")
+	r.SavedBy, r.SavedCred = "agent:claude", "grant:g1"
+	e, f := healEnv(t, r)
+	who := Actor{Name: "claude", Key: "agent:claude", Cred: "grant:g1", Via: ViaHealing}
+	if got := e.b.savedAs(r); got != who {
+		t.Errorf("an agent removed since: %+v", got)
+	}
+	code, _, _ := e.st.CreateSetupLink()
+	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.CreateAgent(store.Agent{Name: "claude", Owner: "alice", Preset: "operator"}); err != nil {
+		t.Fatal(err)
+	}
+	who.Name = "alice / claude"
+	if got := e.b.savedAs(r); got != who {
+		t.Errorf("it runs as %+v", got)
+	}
+	e.fire(t, alertsOn("web-1"))
+	if cs := e.calls(t); len(f.started()) != 1 || len(cs) != 1 || cs[0].By != "alice / claude" {
+		t.Errorf("its run: %+v", cs)
+	}
+	if rules := e.b.HealingRules(""); rules[0].SavedBy != "alice / claude" {
+		t.Errorf("the rule: %+v", rules[0])
+	}
+}
+
 // An alert a token with alerts:send posted starts no job, whatever machine, service and severity it names:
 // whoever holds the token would run it with the rights of the rule's owner. The alert says so. A rule may take
 // such alerts, and callbacks do as they did.

@@ -466,31 +466,35 @@ func (g *Gate) PausedSince() time.Time {
 	return g.d.Store.Time(PauseKey)
 }
 
-// ErrResumeByPerson is the answer to an agent or a token that asks to resume the channel.
-var ErrResumeByPerson = errors.New("only a person, or beacon ssh resume on the host, resumes SSH access")
+// ErrResumeForbidden is the answer to whoever may not resume the channel.
+var ErrResumeForbidden = errors.New("resuming SSH access takes machines:write and access to all machines, and not a token of its own; beacon ssh resume on the host resumes it too")
 
-// mayResume reports whether who may resume the channel: a person, read afresh, or beacon on the host.
-// Whoever may pause it may pause it; a pause an agent cannot undo is what makes it a brake.
-func (g *Gate) mayResume(who Actor) error {
+// mayPause reports whether who may pause the channel or, when resume is set, resume it. It is one rule for
+// people and agents and for both ways, since it stops everyone's work on every machine: machines:write and
+// access to all machines, read afresh. A token of its own pauses it with machines:write alone and never
+// resumes it: nobody stands behind it to decide that work may go on. Beacon on the host does both.
+func (g *Gate) mayPause(who Actor, resume bool) error {
 	if cli(who) {
 		return nil
 	}
-	if p, ok := g.principal(who); ok && p.Person() {
+	p, ok := g.livePrincipal(who)
+	if ok && p.Has("machines:write") && (p.ActsForPerson() && p.IsAll() || !p.ActsForPerson() && !resume) {
 		return nil
 	}
-	return ErrResumeByPerson
+	if resume {
+		return ErrResumeForbidden
+	}
+	return fmt.Errorf("%w: pausing SSH access requires the machines:write scope and access to all machines", ErrForbidden)
 }
 
-// SetPaused pauses or resumes access. Pausing closes every open client connection and tool call;
-// resuming takes a person or beacon on the host (mayResume).
+// SetPaused pauses or resumes access, for who may (mayPause). Pausing closes every open client connection
+// and tool call.
 func (g *Gate) SetPaused(ctx context.Context, who Actor, paused bool) error {
 	if g == nil {
 		return ErrDisabled
 	}
-	if !paused {
-		if err := g.mayResume(who); err != nil {
-			return err
-		}
+	if err := g.mayPause(who, !paused); err != nil {
+		return err
 	}
 	var t time.Time
 	if paused {
@@ -549,7 +553,7 @@ func (g *Gate) machineFor(who Actor, name string) (store.Machine, store.Principa
 		return store.Machine{}, store.Principal{}, ErrDisabled
 	}
 	if g.Paused() {
-		return store.Machine{}, store.Principal{}, fmt.Errorf("%w since %s; a person resumes it with beacon ssh resume", ErrPaused,
+		return store.Machine{}, store.Principal{}, fmt.Errorf("%w since %s; resume it in the console, or with beacon ssh resume", ErrPaused,
 			g.PausedSince().Format(time.RFC3339))
 	}
 	t, ok := g.principal(who)

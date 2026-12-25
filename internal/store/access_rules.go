@@ -145,6 +145,53 @@ func (r AccessRule) end(machine string) time.Time {
 	return u
 }
 
+// Beyond is what r gives that old does not, for Reach.Gives to hold to whoever changes old into r: rules
+// that select it, none when r keeps or narrows what old gives. A rule switched on, given to more people, or
+// that begins earlier or ends later gives all it says. What a new entry selects counts even where another
+// entry of old selected it already.
+func (r AccessRule) Beyond(old AccessRule) []AccessRule {
+	later := func(a, b time.Time) bool { return !b.IsZero() && (a.IsZero() || a.After(b)) }
+	if old.Disabled && !r.Disabled || r.ValidFrom.Before(old.ValidFrom) || later(r.ValidUntil, old.ValidUntil) ||
+		slices.ContainsFunc(r.Subjects, func(s Subject) bool { return !old.Matches(s.Key()) }) {
+		return []AccessRule{r}
+	}
+	added := func(now, was MachineSelector, longer func(name string) bool) (s MachineSelector) {
+		switch {
+		case was.All:
+			return s
+		case now.All:
+			return MachineSelector{All: true}
+		}
+		s.Names = slices.DeleteFunc(slices.Clone(now.Names), func(n string) bool { return slices.Contains(was.Names, n) && !longer(n) })
+		s.Groups = slices.DeleteFunc(slices.Clone(now.Groups), func(g string) bool { return slices.Contains(was.Groups, g) })
+		s.Labels = slices.DeleteFunc(slices.Clone(now.Labels), func(l LabelSelector) bool { return slices.Contains(was.Labels, l) })
+		return s
+	}
+	never := func(string) bool { return false }
+	more := r
+	more.Machines = added(r.Machines, old.Machines, func(m string) bool { return later(r.end(m), old.end(m)) })
+	more.Clusters, more.Databases = added(r.Clusters, old.Clusters, never), added(r.Databases, old.Databases, never)
+	out := []AccessRule{more}
+	accounts := func(now, was []string) ([]string, bool) { // those added; true when there are any, every one (none named) among them
+		if len(was) == 0 || len(now) == 0 {
+			return nil, len(was) > 0
+		}
+		a := slices.DeleteFunc(slices.Clone(now), func(x string) bool { return slices.Contains(was, x) })
+		return a, len(a) > 0
+	}
+	if a, ok := accounts(r.Accounts, old.Accounts); ok {
+		x := r
+		x.Accounts, x.Clusters, x.Databases = a, MachineSelector{}, MachineSelector{}
+		out = append(out, x)
+	}
+	if a, ok := accounts(r.DatabaseAccounts, old.DatabaseAccounts); ok {
+		x := r
+		x.DatabaseAccounts, x.Machines, x.Clusters = a, MachineSelector{}, MachineSelector{}
+		out = append(out, x)
+	}
+	return slices.DeleteFunc(out, func(x AccessRule) bool { return x.Machines.Empty() && x.Clusters.Empty() && x.Databases.Empty() })
+}
+
 // Matches reports whether the rule applies to subject key, a principal's own key or one of its groups.
 func (r AccessRule) Matches(keys ...string) bool {
 	for _, s := range r.Subjects {

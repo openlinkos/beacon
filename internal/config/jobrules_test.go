@@ -44,7 +44,7 @@ func TestJobRules(t *testing.T) {
 	off := false
 	rule := Agent{Name: "restart-web", Kind: RuleJob, Job: job.ID, SavedBy: "user:root"}
 
-	if err := save("", rule); err == nil || !strings.Contains(err.Error(), "by the person whose job it is") {
+	if err := save("", rule); err == nil || !strings.Contains(err.Error(), "by the person or the agent whose job it is") {
 		t.Errorf("a token, an import or the command line adds one: %v", err)
 	}
 	if err := save("user:bob", rule); err == nil || !strings.Contains(err.Error(), "you have no saved job") {
@@ -97,6 +97,69 @@ func TestJobRules(t *testing.T) {
 	}
 	if err := save(""); err != nil || len(rules()) != 0 {
 		t.Errorf("removed: %v", err)
+	}
+}
+
+// TestAgentJobRules: an agent saves a rule for a job of its own, never for its owner's, which would then run
+// with the owner's rights, nor its owner one for the agent's; the rule keeps the OAuth sign-in it came
+// through, and one that does not say what it came with is refused.
+func TestAgentJobRules(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "beacon.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := OpenManager(st, key, Seed{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := func(creator string) string {
+		_, j, err := st.SaveJobSchedule(store.JobSchedule{Name: "Restart web", Command: "true", Machines: []string{"web-1"}, Creator: creator, CreatorName: creator}, 0, "alice", "api", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j.ID
+	}
+	alices, claudes := job("user:alice"), job("agent:claude")
+	save := func(by, cred string, rules ...Agent) ([]Agent, error) {
+		cfg := m.View().Settings
+		cfg.Agents = rules
+		_, _, err := m.Update(ctx, "someone", "api", SettingsInput{Settings: &cfg, By: by, ByCred: cred})
+		c, _ := m.Current()
+		return c.Agents, err
+	}
+	rule := func(job string) Agent {
+		return Agent{Name: "restart-web", Kind: RuleJob, Job: job, SavedBy: "user:alice", SavedCred: "grant:made-up"}
+	}
+	for what, c := range map[string][3]string{
+		"an agent its owner's job":        {"agent:claude", "token:t", alices},
+		"an owner their agent's job":      {"user:alice", "", claudes},
+		"another agent":                   {"agent:codex", "token:t", claudes},
+		"an agent through who knows what": {"agent:claude", "", claudes},
+	} {
+		if _, err := save(c[0], c[1], rule(c[2])); err == nil {
+			t.Errorf("%s: saved", what)
+		}
+	}
+	got, err := save("agent:claude", "token:t", rule(claudes))
+	if err != nil || got[0].SavedBy != "agent:claude" || got[0].SavedCred != "" {
+		t.Fatalf("an agent its own job: %+v %v", got, err)
+	}
+	wider := rule(claudes)
+	wider.Severities = []string{"critical", "warning"}
+	if got, err = save("agent:claude", "grant:g1", wider); err != nil || got[0].SavedCred != "grant:g1" {
+		t.Errorf("through an OAuth sign-in: %+v %v", got, err)
+	}
+	off := false
+	wider.Enabled = &off
+	if got, err = save("user:bob", "", wider); err != nil || got[0].On() || got[0].SavedBy != "agent:claude" || got[0].SavedCred != "grant:g1" {
+		t.Errorf("switched off by another, it stays the agent's through that sign-in: %+v %v", got, err)
 	}
 }
 

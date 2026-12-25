@@ -65,8 +65,8 @@ func (e *env) person(t *testing.T, name, role string) {
 	}
 }
 
-// TestShareSession: alice shares her console terminal's session. Only a person who may end it shares it;
-// people join it from the console, an agent never. bob, with a shell of his own on the machine, types in
+// TestShareSession: alice shares her console terminal's session. Only who may end it shares it, never a
+// token of its own; people join it from the console, nobody else does. bob, with a shell of his own on the machine, types in
 // it and the machine gets what he types; dave, whose rules do not let him use it as its account, and
 // carol, a viewer, only watch, whatever the share says, and what they type is dropped. Everyone sees a
 // line when someone joins or leaves; removing someone, ending a share and its expiry each close the
@@ -123,7 +123,7 @@ func TestShareSession(t *testing.T) {
 
 	// who may share, and what
 	if _, err := e.g.Share(ctx, agent, id, ShareInput{Person: "bob", Mode: ShareType, Minutes: 60}); !errors.Is(err, ErrShareForbidden) {
-		t.Errorf("an agent sharing: %v", err)
+		t.Errorf("a token sharing: %v", err)
 	}
 	if _, err := e.g.Share(ctx, bob, id, ShareInput{Person: "dave", Mode: ShareWatch, Minutes: 60}); !errors.Is(err, ErrShareForbidden) {
 		t.Errorf("someone else without machines:write sharing: %v", err)
@@ -158,8 +158,8 @@ func TestShareSession(t *testing.T) {
 	}
 
 	// who may join
-	if _, err := e.join(t, agent, id, link.ID, link.Code); !errors.Is(err, ErrJoinForbidden) {
-		t.Errorf("an agent joining: %v", err)
+	if _, err := e.join(t, agent, id, link.ID, link.Code); !errors.Is(err, store.ErrPersonOnly) {
+		t.Errorf("a token joining: %v", err)
 	}
 	if _, err := e.join(t, dave, id, toBob.ID, ""); !errors.Is(err, ErrNoShare) {
 		t.Errorf("dave through bob's share: %v", err)

@@ -986,6 +986,34 @@ func TestManage(t *testing.T) {
 	if err := e.svc.Remove(context.Background(), oscar, "prod"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("on call removes it: %v", err)
 	}
+	// agents as their owners: the mark takes an owner's agent with the owner preset
+	agent := func(name, owner, preset string, access store.MachineAccess) sshgate.Actor {
+		if _, err := e.st.CreateAgent(store.Agent{Name: name, Owner: owner, Preset: preset, MachineAccess: access}); err != nil {
+			t.Fatal(err)
+		}
+		secret, _, err := e.st.CreateAgentToken(name, time.Hour, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, _ := e.st.Authenticate(secret)
+		return sshgate.Actor{Name: p.Name(), Via: "api", Key: p.Key(), Cred: p.Cred()}
+	}
+	root := agent("root", "olivia", store.PresetOwner, store.AllAccess())
+	for _, who := range []sshgate.Actor{agent("ops", "olivia", "operator", store.AllAccess()), agent("ottos", "otto", store.PresetOwner, store.AllAccess()),
+		agent("boxed", "olivia", store.PresetOwner, store.NamedAccess("web"))} {
+		if _, err := e.svc.Update(context.Background(), who, "prod", ClusterUpdate{Critical: new(true)}); !errors.Is(err, ErrForbidden) {
+			t.Errorf("%s marks it critical: %v", who.Name, err)
+		}
+	}
+	for _, critical := range []bool{true, false} {
+		if _, err := e.svc.Update(context.Background(), root, "prod", ClusterUpdate{Critical: &critical}); err != nil {
+			t.Errorf("an agent that administers marks it (critical: %v): %v", critical, err)
+		}
+	}
+	e.rule(t, "root on prod", store.Subject{Kind: store.SubjectAgent, Name: "root"})
+	if _, err := e.svc.Kubeconfig(root, "prod", KubeconfigOptions{Base: "https://beacon.example.com", Issue: true}); !errors.Is(err, store.ErrPersonOnly) {
+		t.Errorf("an agent is issued a person's credential: %v", err)
+	}
 	e.svc.d.LocalClusters = false
 	olivia := sshgate.Actor{Name: "olivia", Via: "api", Key: "user:olivia"}
 	if _, err := e.svc.Add(context.Background(), olivia, ClusterInput{Name: "local", Server: "https://127.0.0.1:6443", Insecure: true, Token: "t"}); !errors.Is(err, ErrForbidden) {
@@ -998,7 +1026,7 @@ func TestManage(t *testing.T) {
 		t.Fatalf("no credential: %v", err)
 	}
 	got := e.kubeEntries(t, "cluster_update")
-	if len(got) != 1 || strings.Contains(got[0].Detail, clusterToken) {
+	if len(got) != 3 || strings.Contains(got[0].Detail, clusterToken) || got[0].Actor != "olivia / root" {
 		t.Fatalf("the change's record: %+v", got)
 	}
 }

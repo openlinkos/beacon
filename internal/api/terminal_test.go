@@ -86,6 +86,9 @@ func TestMachineTerminal(t *testing.T) {
 	if res.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("expected 401 unauthenticated, got %d", res.StatusCode)
 	}
+	if code, out := (client{t, ts}).do("GET", "/api/v1/machines/edge-1/terminal", agentToken(t, e, "admin", "alice", store.PresetOwner, store.AllAccess()), ""); code != 403 || out["code"] != "auth.person_required" {
+		t.Errorf("an agent's terminal: %d %v", code, out)
+	}
 
 	// 2. Missing CSRF token or cross-origin Origin header is rejected with 403.
 	for _, tc := range []struct {

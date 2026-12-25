@@ -132,9 +132,12 @@ type SettingsInput struct {
 	Settings  *Config        `json:"settings,omitempty"`
 	Secrets   *SecretUpdates `json:"secrets,omitempty"`
 	Note      string         `json:"note,omitempty"`
-	// By is the person changing them (store.Principal.Key: user:NAME) when they may run jobs, for the healing
-	// rules that run one with their rights; none for a token, an import or the command line.
-	By string `json:"-"`
+	// By is the person or the agent changing them (store.Principal.Key: user:NAME or agent:NAME) when they may
+	// run jobs, for the healing rules that run one with their rights; none for a token of its own, an import
+	// or the command line. ByCred is the credential an agent came with (store.Principal.Cred), which it must
+	// say: a rule saved through an OAuth sign-in is held to that sign-in.
+	By     string `json:"-"`
+	ByCred string `json:"-"`
 }
 
 // Manager coordinates reading, encrypting, validating and hot-reloading Beacon's database settings.
@@ -544,7 +547,7 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		}
 	}
 	giveRuleIDs(nextCfg.Agents, m.raw.Agents)
-	if err := m.ownJobRules(nextCfg.Agents, in.By); err != nil {
+	if err := m.ownJobRules(nextCfg.Agents, in.By, in.ByCred); err != nil {
 		m.mu.Unlock()
 		return nil, SettingsView{}, err
 	}
@@ -649,12 +652,13 @@ func ruleKey(rules []Agent, key string) string {
 
 // ownJobRules says of each rule of the kind job in next with whose rights it runs (SavedBy). One that does
 // what it did keeps whom it had, so anyone who may change the settings switches it off and on; one that is
-// new, or does something else, takes by, a person, whose own the job must be: only a job's maker changes
-// what it runs, so nobody's command runs with another person's rights.
-func (m *Manager) ownJobRules(next []Agent, by string) error {
+// new, or does something else, takes by, a person or an agent, whose own the job must be: only a job's maker
+// changes what it runs, so nobody's command runs with someone else's rights, an agent's never with its
+// owner's. An agent's rule is held to the OAuth sign-in it came through, if cred says so (SavedCred).
+func (m *Manager) ownJobRules(next []Agent, by, cred string) error {
 	for i := range next {
 		a := &next[i]
-		a.SavedBy = ""
+		a.SavedBy, a.SavedCred = "", ""
 		if a.Kind != RuleJob {
 			continue
 		}
@@ -665,19 +669,25 @@ func (m *Manager) ownJobRules(next []Agent, by string) error {
 			a.Machines = OnJobMachines
 		}
 		if j := slices.IndexFunc(m.raw.Agents, func(old Agent) bool { return old.sameWork(*a) }); j >= 0 {
-			a.SavedBy = m.raw.Agents[j].SavedBy
+			a.SavedBy, a.SavedCred = m.raw.Agents[j].SavedBy, m.raw.Agents[j].SavedCred
 			continue
 		}
 		if a.Job == "" {
 			continue // Compile says so
 		}
 		if by == "" {
-			return fmt.Errorf("agents.%s.job: a rule that runs a job is added and changed by the person whose job it is, signed in and with machines:ssh", a.Name)
+			return fmt.Errorf("agents.%s.job: a rule that runs a job is added and changed by the person or the agent whose job it is, with machines:ssh", a.Name)
+		}
+		if strings.HasPrefix(by, "agent:") && cred == "" { // it could be held to a sign-in: do not guess that it is not
+			return fmt.Errorf("agents.%s.job: %s saves a rule without saying which credential it came with", a.Name, by)
 		}
 		if j, ok := m.store.JobSchedule(a.Job); !ok || j.Creator != by {
-			return fmt.Errorf("agents.%s.job: you have no saved job %q; a rule runs only a job of the person who saves it", a.Name, a.Job)
+			return fmt.Errorf("agents.%s.job: you have no saved job %q; a rule runs only a job of whoever saves it", a.Name, a.Job)
 		}
 		a.SavedBy = by
+		if strings.HasPrefix(cred, "grant:") {
+			a.SavedCred = cred
+		}
 	}
 	return nil
 }

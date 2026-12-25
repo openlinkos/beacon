@@ -164,10 +164,11 @@ func asString(v any) string {
 	return s
 }
 
-// TestSessionShares: alice shares her live terminal session through the API. An agent or a person who may
-// not end it cannot share it; bob, shared with to type, finds it among the sessions shared with him and
-// joins it over the WebSocket from the console, and what he types reaches the machine; a link needs its
-// code; alice sees who is in it, removes bob and ends the link; the audit log has it all.
+// TestSessionShares: alice shares her live terminal session through the API. Whoever may not end it, a
+// person or an agent, cannot share it; an agent that may shares it, and only people join. bob, shared with to
+// type, finds it among the sessions shared with him and joins it over the WebSocket from the console, and what
+// he types reaches the machine; a link needs its code; alice sees who is in it, removes bob and ends the link;
+// the audit log has it all.
 func TestSessionShares(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the test machine runs commands with sh")
@@ -237,7 +238,17 @@ func TestSessionShares(t *testing.T) {
 
 	// who may share
 	if code, got := c.do("POST", shares, agent, `{"person":"bob","mode":"type","minutes":30}`); code != 403 || got["code"] != "session.share_forbidden" {
-		t.Errorf("an agent sharing: %d %v", code, got)
+		t.Errorf("a token of its own sharing: %d %v", code, got)
+	}
+	helper := agentToken(t, e, "helper", "alice", "oncall", store.AllAccess())
+	if code, got := c.do("POST", shares, helper, `{"person":"bob","mode":"type","minutes":30}`); code != 403 || got["code"] != "session.share_forbidden" {
+		t.Errorf("an agent that may not end it sharing: %d %v", code, got)
+	}
+	admin := agentToken(t, e, "admin", "alice", "operator", store.AllAccess())
+	if code, got := c.do("POST", shares, admin, `{"person":"carol","mode":"watch","minutes":10}`); code != 201 {
+		t.Errorf("an agent that may end it sharing: %d %v", code, got)
+	} else if code, got := c.do("DELETE", shares+"/"+asString(got["id"]), admin, ""); code != 200 {
+		t.Errorf("an agent ending a share: %d %v", code, got)
 	}
 	if code, got := c.as(bob, "POST", shares, `{"person":"carol","mode":"watch","minutes":30}`); code != 403 || got["code"] != "session.share_forbidden" {
 		t.Errorf("bob sharing alice's session: %d %v", code, got)
@@ -263,12 +274,8 @@ func TestSessionShares(t *testing.T) {
 		t.Errorf("shared with bob: %d %v", code, mine)
 	}
 	join := shares + "/" + asString(toBob["id"]) + "/join?csrf="
-	req, _ := http.NewRequest("GET", srv.URL+join+"x", nil)
-	req.Header.Set("Authorization", "Bearer "+agent)
-	if res, err := srv.Client().Do(req); err != nil || res.StatusCode != 401 {
-		t.Errorf("an agent's token joining: %v %v", res, err)
-	} else {
-		_ = res.Body.Close()
+	if code, got := c.do("GET", join+"x", admin, ""); code != 403 || got["code"] != "auth.person_required" {
+		t.Errorf("an agent joining: %d %v", code, got)
 	}
 	if _, status := openWS(t, srv, join+"wrong", bob); !strings.Contains(status, "403") {
 		t.Errorf("joining without the CSRF secret: %q", status)

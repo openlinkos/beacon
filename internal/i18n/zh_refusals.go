@@ -141,6 +141,7 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Only an owner can do this.":                                                               "只有所有者可以执行这项操作。",
 	"Your role cannot do this. An owner can change it.":                                        "你的角色不能进行此操作，可请所有者调整。",
 	"You have no access. Ask an owner for an access rule.":                                     "你没有访问权限，请所有者添加授权规则。",
+	"This gives more access than your own. Ask an owner.":                                      "授权超出了你自己的访问范围，请找所有者操作。",
 	"The role gives more than your own. Ask an owner.":                                         "这个角色的权限超过你自己的，请找所有者操作。",
 	"This needs access to all machines.":                                                       "这项操作需要能访问全部机器。",
 	"The description has at most 200 characters.":                                              "说明最多 200 个字符。",

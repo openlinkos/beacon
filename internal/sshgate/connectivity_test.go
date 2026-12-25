@@ -293,7 +293,7 @@ func TestMachineSSHCheckAdmissionAndRevocation(t *testing.T) {
 		t.Fatalf("standby should fail: %v", err)
 	}
 	e.g.SetLeader(nil)
-	if err := e.g.SetPaused(t.Context(), who, true); err != nil {
+	if err := e.g.SetPaused(t.Context(), Actor{Name: "cli:root", Via: "cli"}, true); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.g.CheckSSH(t.Context(), who, "box", "", ""); !errors.Is(err, ErrPaused) {
@@ -302,7 +302,7 @@ func TestMachineSSHCheckAdmissionAndRevocation(t *testing.T) {
 	if dials.Load() != 0 {
 		t.Fatal("a refused check reached the upstream machine")
 	}
-	if err := e.g.SetPaused(t.Context(), Actor{Name: "cli:root", Via: "cli"}, false); err != nil { // a person or the command line resumes
+	if err := e.g.SetPaused(t.Context(), Actor{Name: "cli:root", Via: "cli"}, false); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)

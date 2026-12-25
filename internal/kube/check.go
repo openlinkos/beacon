@@ -183,7 +183,10 @@ func (s *Service) Kubeconfig(who sshgate.Actor, name string, o KubeconfigOptions
 	}
 	in := KubeconfigInput{Cluster: name, Server: server, Namespace: o.Namespace, TokenFile: o.TokenFile, CA: o.CA}
 	if o.Issue {
-		if !p.Person() || !p.UsesCluster(c) {
+		if err := p.PersonOnly(); err != nil { // an agent's kubectl has its own token
+			return nil, fmt.Errorf("%w: %w", ErrForbidden, err)
+		}
+		if !p.UsesCluster(c) {
 			return nil, fmt.Errorf("%w: a credential for kubectl is issued to a person who may use the cluster", ErrForbidden)
 		}
 		a, ok := s.d.Store.Account(p.User)

@@ -222,15 +222,15 @@ func TestCriticalByLabel(t *testing.T) {
 	}
 }
 
-// TestMachineAccountChanges: the account Beacon signs certificates for is changed by a person or beacon
-// on the host, never by another credential, and root only by beacon on the host.
+// TestMachineAccountChanges: the account Beacon signs certificates for is changed by a person, an agent or
+// beacon on the host, never by a token of its own, and root only by beacon on the host.
 func TestMachineAccountChanges(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	wide := e.token(t, "wide", store.AllAccess())
 	_, bob := e.people(t)
 	root, ops := "root", "ops"
-	if _, err := e.g.Update(ctx, wide, "box", MachineUpdate{User: &ops}); !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "person") {
+	if _, err := e.g.Update(ctx, wide, "box", MachineUpdate{User: &ops}); !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "a token of its own") {
 		t.Errorf("a credential changes the account: %v", err)
 	}
 	if _, err := e.g.Add(ctx, wide, MachineInput{Name: "box", Address: e.tg.addr, User: "ops", Replace: true}); !errors.Is(err, ErrForbidden) {

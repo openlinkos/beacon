@@ -92,7 +92,7 @@ var ErrImportFile = errors.New("the file is not a CSV of machines")
 
 // ImportMachines reads a CSV file of machines and checks every row (commit false), or adds those without
 // problems (commit true). Who needs what adding a machine needs (machines:write, access to all machines;
-// an account other than beacon, a person).
+// an account other than beacon, a person or an agent).
 func (g *Gate) ImportMachines(ctx context.Context, who Actor, file []byte, commit bool) (ImportResult, error) {
 	if g == nil {
 		return ImportResult{}, ErrDisabled

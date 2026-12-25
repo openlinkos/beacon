@@ -55,7 +55,7 @@ var (
 	ErrDatabaseUnreachable = errors.New("the database cannot be reached")
 	// ErrDatabaseSignIn is a server that refused the login Beacon keeps for the account.
 	ErrDatabaseSignIn = errors.New("Beacon could not sign in to the database") //nolint:staticcheck // Beacon is a name
-	// ErrNoDatabaseLogin is an account Beacon keeps no login for yet: a person sets one.
+	// ErrNoDatabaseLogin is an account Beacon keeps no login for yet: who may change the database sets one.
 	ErrNoDatabaseLogin = errors.New("Beacon keeps no login for the database's account") //nolint:staticcheck // Beacon is a name
 )
 
@@ -191,7 +191,7 @@ func (g *Gate) livePrincipal(who Actor) (store.Principal, bool) {
 
 // mayManageDatabase reports whether who may add, change or remove a database, critical before or after
 // the change (or reached through a critical machine), as machines and clusters are changed: beacon on the
-// host; or a principal with machines:write and access to all machines, and an owner for a critical one.
+// host; or a principal with machines:write and access to all machines, who administers for a critical one.
 func (g *Gate) mayManageDatabase(who Actor, critical bool) error {
 	if cli(who) {
 		return nil
@@ -202,8 +202,8 @@ func (g *Gate) mayManageDatabase(who Actor, critical bool) error {
 		return fmt.Errorf("%w: changing databases requires the machines:write scope", ErrForbidden)
 	case !p.IsAll():
 		return fmt.Errorf("%w: changing databases requires access to all machines, as changing machines does", ErrForbidden)
-	case critical && !p.Owner():
-		return fmt.Errorf("%w: only an owner, or beacon on the host, marks a database critical, changes a critical one or reaches one through a critical machine", ErrForbidden)
+	case critical && !p.Administers():
+		return fmt.Errorf("%w: only an owner, their agent with the owner preset, or beacon on the host, marks a database critical, changes a critical one or reaches one through a critical machine", ErrForbidden)
 	}
 	return nil
 }
@@ -440,12 +440,11 @@ type DatabaseLoginInput struct {
 	Password *string `json:"password,omitempty"`
 }
 
-// mayKeepDatabaseLogin reports whether who may give Beacon a database's login: a person who may change
-// the database, or beacon on the host, as for a Telnet device's login.
+// mayKeepDatabaseLogin reports whether who may give Beacon a database's login: a person or an agent who may
+// change the database, or beacon on the host, as for a Telnet device's login. Nobody reads it back.
 func (g *Gate) mayKeepDatabaseLogin(who Actor, d store.Database) error {
-	p, ok := g.livePrincipal(who)
-	if !cli(who) && (!ok || !p.Person() || p.Device()) {
-		return fmt.Errorf("%w: only a person, or beacon on the host, gives Beacon a database's login", ErrForbidden)
+	if !g.givesLogins(who) {
+		return fmt.Errorf("%w: a token of its own does not give Beacon a database's login", ErrForbidden)
 	}
 	return g.mayManageDatabase(who, d.Critical || g.criticalVia(&d))
 }
@@ -596,9 +595,9 @@ func (g *Gate) dbLogin(d store.Database, account string) (store.Database, store.
 	switch {
 	case err != nil:
 		g.d.Log.Error("a database login could not be opened", "database", d.Name, "account", account, "err", err)
-		return cur, store.DatabaseLogin{}, fmt.Errorf("%w: the login kept for %s of database %s cannot be opened; a person sets it again", ErrNoDatabaseLogin, account, d.Name)
+		return cur, store.DatabaseLogin{}, fmt.Errorf("%w: the login kept for %s of database %s cannot be opened; set it again", ErrNoDatabaseLogin, account, d.Name)
 	case !ok:
-		return cur, store.DatabaseLogin{}, fmt.Errorf("%w: %s of database %s; a person sets it in the console (Databases)", ErrNoDatabaseLogin, account, d.Name)
+		return cur, store.DatabaseLogin{}, fmt.Errorf("%w: %s of database %s; set it on the database's page", ErrNoDatabaseLogin, account, d.Name)
 	case cur.Registration != d.Registration:
 		return cur, store.DatabaseLogin{}, fmt.Errorf("%w: database %s was added again meanwhile", ErrDatabaseChanged, d.Name)
 	}
