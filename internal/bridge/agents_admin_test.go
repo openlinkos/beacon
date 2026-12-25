@@ -61,6 +61,16 @@ func (e *adminEnv) agent(in bridge.AgentInput) bridge.Actor {
 	return bridge.ActorOf(p, "api")
 }
 
+// person is someone signed in to the console.
+func (e *adminEnv) person(username string) bridge.Actor {
+	e.t.Helper()
+	p, ok := e.Store.AccountPrincipal(username)
+	if !ok {
+		e.t.Fatalf("no person %s", username)
+	}
+	return bridge.ActorOf(p, "console")
+}
+
 // next is a name nothing has yet.
 func (e *adminEnv) next(prefix string) string {
 	e.n++
@@ -72,6 +82,20 @@ func (e *adminEnv) group(name string, members ...string) {
 	e.t.Helper()
 	_, err := e.Bridge.CreateUserGroup(context.Background(), e.cli, name, "", members)
 	e.must(err)
+}
+
+// rule saves an access rule for one subject on the host.
+func (e *adminEnv) rule(kind, name string, r store.AccessRule) {
+	e.t.Helper()
+	r.Name, r.Subjects = e.next("rule"), []store.Subject{{Kind: kind, Name: name}}
+	_, _, err := e.Store.SaveAccessRule(r, 0, "test", "cli", nil)
+	e.must(err)
+}
+
+// everything gives an agent that has all machines the clusters and databases too: all that an owner reaches.
+func (e *adminEnv) everything(agent string) {
+	e.t.Helper()
+	e.rule(store.SubjectAgent, agent, store.AccessRule{Clusters: store.MachineSelector{All: true}, Databases: store.MachineSelector{All: true}})
 }
 
 func (e *adminEnv) must(err error) {
@@ -265,6 +289,7 @@ func TestAgentsNeverGiveMoreThanTheyHave(t *testing.T) {
 	b := e.Bridge
 	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
 	all := e.agent(bridge.AgentInput{Name: "clerk", Owner: "alice", Preset: store.PresetCustom, Scopes: store.PeopleScopes, Machines: store.AllAccess()})
+	e.everything("root")
 	narrow := e.agent(bridge.AgentInput{Name: "narrow", Owner: "alice", Preset: store.PresetCustom,
 		Scopes: []string{"status:read", "sessions:read", "accounts:write", "machines:ssh"}, Machines: store.NamedAccess("edge-1")})
 	worker := e.agent(bridge.AgentInput{Name: "worker", Owner: "alice", Preset: "operator", Machines: store.AllAccess()})
@@ -369,6 +394,7 @@ func TestAgentsLinksEndWithThem(t *testing.T) {
 	e := newAdminEnv(t)
 	ctx := context.Background()
 	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	e.everything("root")
 	inv, err := e.Bridge.Invite(ctx, root, "owner", "")
 	e.must(err)
 	reset, err := e.Bridge.ResetLink(ctx, root, "bob")
@@ -438,4 +464,92 @@ func TestAgentsFillGroupsWithinTheirReach(t *testing.T) {
 	if _, err := e.Bridge.UpdateUserGroup(ctx, root, "near", bridge.GroupChange{Members: &empty}); err != nil {
 		t.Errorf("a group emptied: %v", err)
 	}
+}
+
+// TestAgentsGiveRolesWithinTheirReach: someone with a role uses what the access rules give everyone, and an
+// owner everything, so an agent gives a role, or gets hold of a person's way in, only when it could give all
+// of that itself.
+func TestAgentsGiveRolesWithinTheirReach(t *testing.T) {
+	e := newAdminEnv(t)
+	ctx := context.Background()
+	clerk := e.agent(bridge.AgentInput{Name: "clerk", Owner: "alice", Preset: store.PresetCustom, Machines: store.AllAccess(),
+		Scopes: []string{"status:read", "sessions:read", "alerts:write", "machines:ssh", "kubernetes:access", "accounts:write"}})
+	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	steward := e.agent(bridge.AgentInput{Name: "steward", Owner: "alice", Preset: store.PresetOwner})
+	e.rule(store.SubjectAgent, "steward", store.AccessRule{Machines: store.MachineSelector{All: true}, Accounts: []string{"logs"}})
+	e.agent(bridge.AgentInput{Name: "big", Owner: "carol", Preset: "operator", Machines: store.AllAccess()})
+	invite := func(who bridge.Actor, role string) (bridge.LinkView, error) {
+		return e.Bridge.Invite(ctx, who, role, "")
+	}
+	reset := func(who bridge.Actor, name string) error {
+		_, err := e.Bridge.ResetLink(ctx, who, name)
+		return err
+	}
+	refused := func(what string, err error) {
+		t.Helper()
+		if !errors.Is(err, bridge.ErrForbidden) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+
+	// every machine, but as one account: neither an owner's sign-in nor a role that uses machines
+	refused("one account on every machine resets an owner", reset(steward, "carol"))
+	refused("one account on every machine resets bob", reset(steward, "bob"))
+	_, err := invite(steward, "oncall")
+	refused("one account on every machine invites", err)
+	_, err = e.Bridge.NewAgentToken(ctx, steward, "big", time.Hour)
+	refused("one account on every machine equips an agent with every account", err)
+	_, err = invite(steward, "viewer")
+	e.must(err)
+
+	// an owner's sign-in takes everything an owner reaches
+	refused("every machine, no cluster, resets an owner", reset(root, "carol"))
+	refused("every machine, no cluster, takes an owner's two-factor off", e.Bridge.ResetTwoFactor(ctx, root, "carol"))
+	_, err = e.Bridge.SetEmail(ctx, root, "carol", "carol@example.com")
+	refused("every machine, no cluster, moves an owner's email", err)
+	e.everything("root")
+	e.must(reset(root, "carol"))
+
+	// what a rule gives everyone, whoever joins has
+	early, err := invite(clerk, "oncall")
+	e.must(err)
+	e.rule(store.SubjectEveryone, "", store.AccessRule{Clusters: store.MachineSelector{Names: []string{"prod"}}})
+	if _, err := e.Bridge.Join(ctx, linkCode(t, early), "mallory", "", "correct horse battery"); err == nil {
+		t.Error("the invitation of an agent that uses no cluster gives one")
+	}
+	_, err = invite(clerk, "oncall")
+	refused("an agent that uses no cluster invites someone who will", err)
+	role := "operator"
+	_, err = e.Bridge.UpdateUser(ctx, clerk, "bob", bridge.UserChange{Role: &role})
+	refused("an agent that uses no cluster changes someone who does", err)
+	_, err = invite(clerk, "viewer") // who uses no cluster
+	e.must(err)
+	_, err = invite(root, "oncall")
+	e.must(err)
+	e.must(reset(e.person("alice"), "carol"))
+}
+
+// TestAgentsTakeOverNobodyBeyondThem: a person's way in is theirs with what the rules give them by name or
+// through their groups, so an agent without that gets hold of it by no link.
+func TestAgentsTakeOverNobodyBeyondThem(t *testing.T) {
+	e := newAdminEnv(t)
+	ctx := context.Background()
+	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	link, err := e.Bridge.ResetLink(ctx, root, "bob")
+	e.must(err)
+	e.group("cluster-team", "bob")
+	e.rule(store.SubjectGroup, "cluster-team", store.AccessRule{Clusters: store.MachineSelector{Names: []string{"prod"}}})
+	if _, err := e.Store.Reset(linkCode(t, link), "another fine password"); err == nil {
+		t.Error("a reset link made before bob had the cluster works")
+	}
+	if _, err := e.Bridge.ResetLink(ctx, root, "bob"); !errors.Is(err, bridge.ErrForbidden) {
+		t.Errorf("an agent without the cluster resets someone who has it: %v", err)
+	}
+	name := "Bob"
+	if _, err := e.Bridge.UpdateUser(ctx, root, "bob", bridge.UserChange{DisplayName: &name}); err != nil { // no way in
+		t.Error(err)
+	}
+	e.rule(store.SubjectAgent, "root", store.AccessRule{Clusters: store.MachineSelector{Names: []string{"prod"}}})
+	_, err = e.Bridge.ResetLink(ctx, root, "bob")
+	e.must(err)
 }

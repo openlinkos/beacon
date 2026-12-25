@@ -245,6 +245,20 @@ func (b *Bridge) mayTakeOver(who Actor, what string) error {
 	return fmt.Errorf("%w: %s needs an agent with the owner preset, whose own person is an owner", ErrForbidden, what)
 }
 
+// mayTakeOverPerson is mayTakeOver for the way in of one person, a: who has it uses what the access rules give
+// that person, by name, through their groups and as one of everyone, so whoever gets hold of it must be able
+// to give all of that (withinRole).
+func (b *Bridge) mayTakeOverPerson(who Actor, a store.Account, what string) error {
+	if err := b.mayTakeOver(who, what); err != nil {
+		return err
+	}
+	subjects := []string{store.Subject{Kind: store.SubjectPerson, Name: a.Username}.Key()}
+	for _, g := range b.d.Store.UserGroupsOf(a.Username) {
+		subjects = append(subjects, store.Subject{Kind: store.SubjectGroup, Name: g}.Key())
+	}
+	return b.withinRole(who, a.Role, subjects...)
+}
+
 // mayManage reports whether who may manage the agents of owner: an admin, or owner themself. One's own
 // agents are a person's to manage: an agent without accounts:write manages neither itself nor its siblings.
 func (b *Bridge) mayManage(who Actor, owner string) bool {
@@ -288,12 +302,13 @@ func linkMaker(who Actor) store.LinkMaker {
 }
 
 // withinRole reports whether who may act on an account with role, or give someone that role: the
-// command line may; anyone else, read afresh, must be able to give the role (store.Principal.MayGiveRole):
-// hold every scope it gives, and reach what it reaches. So an agent or a token with accounts:write but less
+// command line may; anyone else, read afresh, must be able to give the role (store.Reach.GivesRole): hold
+// every scope it gives, and reach what it brings with it. So an agent or a token with accounts:write but less
 // than an owner's scopes cannot invite an owner, reset an owner's password or change an owner; only an owner,
-// or an agent that administers, gives or acts on the owner role; and a role that reaches machines is given
-// or acted on only by a caller with access to all machines. It changes nothing.
-func (b *Bridge) withinRole(who Actor, role string) error {
+// or an agent that administers and reaches all that an owner does, gives or acts on the owner role; and a role
+// that uses machines is given or acted on only by a caller with every machine as every account, and with what
+// the access rules give everyone, and each of subjects besides (mayTakeOverPerson). It changes nothing.
+func (b *Bridge) withinRole(who Actor, role string, subjects ...string) error {
 	if cliActor(who) {
 		return nil
 	}
@@ -301,12 +316,12 @@ func (b *Bridge) withinRole(who Actor, role string) error {
 	if !ok {
 		return ErrForbidden
 	}
-	switch err := caller.MayGiveRole(role); {
+	switch err := b.d.Store.Reach(caller).GivesRole(role, append(subjects, store.SubjectEveryone)...); {
 	case errors.Is(err, store.ErrNotHeld):
 		_, scope, _ := strings.Cut(err.Error(), ": ")
 		return fmt.Errorf("%w: the %s role gives %s, which you do not hold", ErrForbidden, role, scope)
-	case errors.Is(err, store.ErrRoleMachines):
-		return fmt.Errorf("%w: the %s role reaches machines, so giving it, or acting on someone who has it, needs access to all machines; this credential reaches only the machines it names", ErrForbidden, role)
+	case errors.Is(err, store.ErrRoleReach):
+		return fmt.Errorf("%w: the %s role: %w", ErrForbidden, role, err)
 	case err != nil:
 		return fmt.Errorf("%w: %v", ErrForbidden, err) //nolint:errorlint // one wrapped error is enough
 	}
@@ -610,20 +625,19 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 }
 
 // ResetLink makes a one-time link, valid 30 minutes, with which username chooses a new password. The
-// caller must hold every scope of the account's role and reach what the person reaches (withinRole), an
-// agent must administer (mayTakeOver), and the link works only while they still do. It is made with its
+// caller must hold every scope of the account's role and reach what the person reaches, an agent must
+// administer (mayTakeOverPerson), and the link works only while they still do. It is made with its
 // audit entry, or not at all (ErrUnrecorded).
 func (b *Bridge) ResetLink(ctx context.Context, who Actor, username string) (LinkView, error) {
 	if err := b.needsAdmin(who, "resetting a password"); err != nil {
 		return LinkView{}, err
 	}
-	if err := b.mayTakeOver(who, "resetting a password"); err != nil {
-		return LinkView{}, err
+	a, ok := b.d.Store.Account(username)
+	if !ok {
+		return LinkView{}, store.ErrNotFound
 	}
-	if a, ok := b.d.Store.Account(username); ok {
-		if err := b.withinRole(who, a.Role); err != nil {
-			return LinkView{}, err
-		}
+	if err := b.mayTakeOverPerson(who, a, "resetting a password"); err != nil {
+		return LinkView{}, err
 	}
 	code, l, err := b.d.Store.CreateResetLinkRecorded(username, linkMaker(who), func(store.AccountLink) []store.AuditEntry {
 		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_reset_link", Target: username}}

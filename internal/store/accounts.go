@@ -607,8 +607,9 @@ type LinkMaker struct {
 // when not. The command line always could. A person must be enabled, a token of its own must exist and not
 // have expired, and an agent must still have the credential it made the link with (principalIn); each must
 // hold accounts:write and be able to give the role the link gives, or the role the account it resets has
-// now (MayGiveRole), and an agent that resets a password must administer. A link that names no maker was
-// made before Beacon recorded makers, and is refused: who made it cannot be checked.
+// now, with what the access rules give whoever opens it (Reach.GivesRole), and an agent that resets a password
+// must administer. A link that names no maker was made before Beacon recorded makers, and is refused: who
+// made it cannot be checked.
 func linkMakerMay(tx kv.Tx, l AccountLink, now time.Time) error {
 	if l.Kind == LinkSetup || l.Kind == LinkVerify || l.Maker == LinkCLI {
 		return nil
@@ -617,41 +618,18 @@ func linkMakerMay(tx kv.Tx, l AccountLink, now time.Time) error {
 	if !ok || !maker.Has("accounts:write") {
 		return ErrLinkWithdrawn
 	}
-	role := l.Role
+	role, subjects := l.Role, []string{SubjectEveryone}
 	if l.Kind == LinkReset {
 		a, ok := getAccount(tx, l.User)
 		if !ok {
 			return ErrBadLink
 		}
-		if role = a.Role; maker.Agent != "" && !maker.Administers() {
+		if role, subjects = a.Role, subjectKeys(tx, "user:"+l.User); maker.Agent != "" && !maker.Administers() {
 			return ErrLinkWithdrawn
 		}
 	}
-	if maker.MayGiveRole(role) != nil {
+	if reachIn(tx, maker).GivesRole(role, subjects...) != nil {
 		return ErrLinkWithdrawn
-	}
-	return nil
-}
-
-// Why RoleWithin refuses.
-var (
-	// ErrOwnerRole means the role is owner, which reaches every machine and changes core ones.
-	ErrOwnerRole = errors.New("the owner role reaches every machine and changes core ones; only an owner, their agent with the owner preset, or beacon on the host, gives it or acts on an owner")
-	// ErrRoleMachines means the role reaches machines.
-	ErrRoleMachines = errors.New("the role reaches machines, so giving it, or acting on someone who has it, needs access to all machines")
-)
-
-// RoleWithin reports whether a caller may give someone role, or act on a person with role, as far as
-// machines go (Principal.MayGiveRole checks the scopes besides): the owner role, which reaches every machine
-// and changes core ones, only a caller that administers (Principal.Administers); a role that reaches
-// machines (machines:ssh), the owner role among them, only one with access to all machines. An owner's
-// access is every machine. The command line is not asked.
-func RoleWithin(role string, administers bool, access MachineAccess) error {
-	switch {
-	case role == "owner" && !administers:
-		return ErrOwnerRole
-	case slices.Contains(RoleScopes(role), "machines:ssh") && !access.IsAll():
-		return ErrRoleMachines
 	}
 	return nil
 }

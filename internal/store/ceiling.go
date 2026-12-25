@@ -18,7 +18,7 @@ import (
 //     role, read afresh on every request, so nothing more is asked of an agent than of a person.
 //   - Principal.Administers(): where only an owner decides (critical machines, clusters and databases,
 //     the owner role, the vault's administration, someone else's sign-in).
-//   - Principal.MayGiveRole, Reach.Gives and Reach.GivesAccess: the ceiling of what it gives others.
+//   - Reach.GivesRole, Reach.Gives and Reach.GivesAccess: the ceiling of what it gives others.
 //   - Principal.PersonOnly(): for the few things that stay a person's own.
 //
 // Principal.Owner stays a question about people: an owner reaches every machine, an agent never does
@@ -60,20 +60,6 @@ func (p Principal) MayGiveScope(scope string) bool {
 	return p.Has(scope) || scope == "machines:ssh" && p.Administers()
 }
 
-// MayGiveRole reports whether the principal may give someone role, or act on a person who has it: it holds
-// every scope the role gives (ErrNotHeld otherwise), administers when the role is owner (ErrOwnerRole), and
-// reaches all machines when the role reaches machines (ErrRoleMachines). An owner may give every role; so
-// may an agent that administers and has access to all machines. Whether it manages people at all
-// (accounts:write) is asked besides.
-func (p Principal) MayGiveRole(role string) error {
-	for _, sc := range RoleScopes(role) {
-		if !p.MayGiveScope(sc) {
-			return fmt.Errorf("%w: %s", ErrNotHeld, sc)
-		}
-	}
-	return RoleWithin(role, p.Administers(), p.MachineAccess)
-}
-
 // ErrBeyondReach means whoever would give access to machines, clusters or databases does not have it.
 var ErrBeyondReach = errors.New("you cannot give access beyond your own")
 
@@ -85,18 +71,29 @@ type Reach struct {
 	machines  map[string]Machine
 	clusters  map[string]Cluster
 	databases map[string]Database
+	rules     []AccessRule // every rule there is, whoever its subjects are
 }
 
 // Reach reads what p may give others now.
 func (s *Store) Reach(p Principal) Reach {
-	r := Reach{p: p, machines: map[string]Machine{}, clusters: map[string]Cluster{}, databases: map[string]Database{}}
-	for _, m := range s.Machines() {
+	var r Reach
+	_ = s.db.View(func(tx kv.Tx) error {
+		r = reachIn(tx, p)
+		return nil
+	})
+	return r
+}
+
+func reachIn(tx kv.Tx, p Principal) Reach {
+	r := Reach{p: p, machines: map[string]Machine{}, clusters: map[string]Cluster{}, databases: map[string]Database{}, rules: accessRules(tx)}
+	ms, _ := machineFacts(tx)
+	for _, m := range ms {
 		r.machines[m.Name] = m
 	}
-	for _, c := range s.Clusters() {
+	for _, c := range clusters(tx) {
 		r.clusters[c.Name] = c
 	}
-	for _, d := range s.Databases() {
+	for _, d := range databases(tx) {
 		r.databases[d.Name] = d
 	}
 	return r
@@ -136,7 +133,10 @@ func (r Reach) Gives(rule AccessRule) error {
 		}
 		err := r.gives("cluster", rule.Clusters, nil, func(string) time.Time { return rule.ValidUntil }, func(x AccessRule, name string) bool {
 			c, ok := r.clusters[name]
-			return ok && x.SelectsCluster(c, p.facts, p.at)
+			if !ok {
+				c = Cluster{Name: name} // named before it is added, or after it was removed
+			}
+			return x.SelectsCluster(c, p.facts, p.at)
 		}, func(x AccessRule) (MachineSelector, []string) { return x.Clusters, nil })
 		if err != nil {
 			return err
@@ -148,7 +148,10 @@ func (r Reach) Gives(rule AccessRule) error {
 		}
 		return r.gives("database", rule.Databases, rule.DatabaseAccounts, func(string) time.Time { return rule.ValidUntil }, func(x AccessRule, name string) bool {
 			d, ok := r.databases[name]
-			return ok && x.SelectsDatabase(d, p.facts)
+			if !ok {
+				d = Database{Name: name}
+			}
+			return x.SelectsDatabase(d, p.facts)
 		}, func(x AccessRule) (MachineSelector, []string) { return x.Databases, x.DatabaseAccounts })
 	}
 	return nil
@@ -157,6 +160,91 @@ func (r Reach) Gives(rule AccessRule) error {
 // GivesAccess is Gives for a subject's own machine access, which lets it use its machines as every account.
 func (r Reach) GivesAccess(a MachineAccess) error {
 	return r.Gives(AccessRule{Machines: MachineSelector{All: a.IsAll(), Names: a.Machines}, MachineUntil: a.MachineUntil})
+}
+
+// Why GivesRole refuses, besides ErrNotHeld.
+var (
+	// ErrOwnerRole means the role is owner, which reaches everything and changes what is critical.
+	ErrOwnerRole = errors.New("the owner role reaches every machine and changes core ones; only an owner, their agent with the owner preset, or beacon on the host, gives it or acts on an owner")
+	// ErrRoleReach means someone with the role reaches what whoever would give it does not.
+	ErrRoleReach = errors.New("whoever has it reaches more than you do")
+)
+
+// GivesRole reports whether the principal may give someone role, or act on a person who has it. An owner may
+// give every role. Anyone else holds every scope the role gives (ErrNotHeld), and reaches all that the role
+// brings with it (ErrRoleReach): every machine as every account when the role uses machines, since its
+// holder may be given any; what the rules that name one of subjects give (Subject.Key; everyone, for whoever
+// is yet to join), as far as the role uses it; and for the owner role, which only who administers gives
+// (ErrOwnerRole), every cluster and database too. Whether it manages people at all (accounts:write) is asked
+// besides.
+func (r Reach) GivesRole(role string, subjects ...string) error {
+	p := r.p
+	scopes := RoleScopes(role)
+	for _, sc := range scopes {
+		if !p.MayGiveScope(sc) {
+			return fmt.Errorf("%w: %s", ErrNotHeld, sc)
+		}
+	}
+	if role == "owner" && !p.Administers() {
+		return ErrOwnerRole
+	}
+	if p.Owner() {
+		return nil
+	}
+	every := MachineSelector{All: true}
+	if role == "owner" {
+		return roleReach(r.Gives(AccessRule{Machines: every, Clusters: every, Databases: every}))
+	}
+	machines, clusters := slices.Contains(scopes, "machines:ssh"), slices.Contains(scopes, ClusterKubeScope)
+	if machines {
+		if err := r.GivesAccess(AllAccess()); err != nil {
+			return roleReach(err)
+		}
+	}
+	return roleReach(r.givesRules(func(x AccessRule) AccessRule {
+		if !x.Matches(subjects...) {
+			return AccessRule{}
+		}
+		if !machines {
+			x.Machines, x.Databases = MachineSelector{}, MachineSelector{}
+		}
+		if !clusters {
+			x.Clusters = MachineSelector{}
+		}
+		return x
+	}))
+}
+
+func roleReach(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", ErrRoleReach, err)
+}
+
+// GivesSubject reports whether the principal may give what every rule that names subject gives: what
+// joining a group, or a credential of an agent, brings with it.
+func (r Reach) GivesSubject(subject Subject) error {
+	return r.givesRules(func(x AccessRule) AccessRule {
+		if !x.Matches(subject.Key()) {
+			return AccessRule{}
+		}
+		return x
+	})
+}
+
+// givesRules is Gives of what part takes of every rule that applies or may apply yet: switched on, not
+// ended, those that begin later among them.
+func (r Reach) givesRules(part func(AccessRule) AccessRule) error {
+	for _, x := range r.rules {
+		if x.Disabled || !x.ValidUntil.IsZero() && !r.p.at.Before(x.ValidUntil) {
+			continue
+		}
+		if err := r.Gives(part(x)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (r Reach) givesMachines(rule AccessRule) error {

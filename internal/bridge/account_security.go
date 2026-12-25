@@ -75,16 +75,25 @@ func (b *Bridge) actOnPerson(who Actor, username, what string) error {
 	return b.withinRole(who, a.Role)
 }
 
+// takeOverPerson is actOnPerson for what gets hold of the person's way in (mayTakeOverPerson).
+func (b *Bridge) takeOverPerson(who Actor, username, what string) error {
+	if err := b.needsAdmin(who, what); err != nil {
+		return err
+	}
+	a, ok := b.d.Store.Account(username)
+	if !ok {
+		return fmt.Errorf("%w: no account %q", store.ErrNotFound, username)
+	}
+	return b.mayTakeOverPerson(who, a, what)
+}
+
 // ResetTwoFactor takes a person's second factors off their account, for someone who lost their
 // authenticator and their recovery codes, or their keys, or whose email codes cannot reach them: the
 // authenticator app, the passkeys and security keys, email codes, and the remembered devices. They sign
 // in with their password alone next, and are asked to set it up again when the owner requires it.
-// Their console sessions end. An agent does it only when it administers (mayTakeOver).
+// Their console sessions end. An agent does it only when it administers (mayTakeOverPerson).
 func (b *Bridge) ResetTwoFactor(ctx context.Context, who Actor, username string) error {
-	if err := b.actOnPerson(who, username, "resetting two-factor sign-in"); err != nil {
-		return err
-	}
-	if err := b.mayTakeOver(who, "resetting two-factor sign-in"); err != nil {
+	if err := b.takeOverPerson(who, username, "resetting two-factor sign-in"); err != nil {
 		return err
 	}
 	_, _, err := b.d.Store.ResetSecondFactors(username, func(before, _ store.Account) []store.AuditEntry {

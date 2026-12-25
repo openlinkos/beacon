@@ -109,33 +109,69 @@ func TestAdministers(t *testing.T) {
 	}
 }
 
-func TestMayGiveRole(t *testing.T) {
+// TestReachGivesRole: nobody gives a role that brings more than they hold: its scopes, every machine as every
+// account when it uses machines, what the rules give everyone (or the person it is about), and everything an
+// owner reaches for the owner role.
+func TestReachGivesRole(t *testing.T) {
 	s, _ := openTest(t)
 	owner(t, s, "alice")
-	alice, _ := s.AccountPrincipal("alice")
-	all, _ := agentToken(t, s, Agent{Name: "all", Owner: "alice", Preset: PresetOwner, MachineAccess: AllAccess()})
-	some, _ := agentToken(t, s, Agent{Name: "some", Owner: "alice", Preset: PresetOwner, MachineAccess: NamedAccess("web")})
-	none, _ := agentToken(t, s, Agent{Name: "none", Owner: "alice", Preset: PresetOwner})
-	custom, _ := agentToken(t, s, Agent{Name: "custom", Owner: "alice", Preset: PresetCustom, Scopes: PeopleScopes, MachineAccess: AllAccess()})
-	reader, _ := agentToken(t, s, Agent{Name: "reader", Owner: "alice", Preset: PresetCustom, Scopes: []string{"accounts:write", "status:read", "sessions:read"}})
-	for _, c := range []struct {
-		name string
-		p    Principal
-		want [4]error // viewer, oncall, operator, owner
-	}{
-		{"an owner", alice, [4]error{}},
-		{"an agent that administers, all machines", all, [4]error{}},
-		{"an agent that administers, one machine", some, [4]error{nil, ErrRoleMachines, ErrRoleMachines, ErrRoleMachines}},
-		{"an agent that administers, no machine", none, [4]error{nil, ErrRoleMachines, ErrRoleMachines, ErrRoleMachines}},
-		{"a custom agent with every scope", custom, [4]error{nil, nil, nil, ErrOwnerRole}},
-		{"a custom agent that manages viewers", reader, [4]error{nil, ErrNotHeld, ErrNotHeld, ErrNotHeld}},
-	} {
+	every := MachineSelector{All: true}
+	rule := func(r AccessRule, subject Subject) {
+		t.Helper()
+		r.Name, r.Subjects = "rule for "+subject.Key(), []Subject{subject}
+		if _, _, err := s.SaveAccessRule(r, 0, "alice", "test", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agent := func(a Agent) Principal {
+		t.Helper()
+		a.Owner = "alice"
+		p, _ := agentToken(t, s, a)
+		return p
+	}
+	agent(Agent{Name: "full", Preset: PresetOwner, MachineAccess: AllAccess()})
+	agent(Agent{Name: "all", Preset: PresetOwner, MachineAccess: AllAccess()})
+	agent(Agent{Name: "some", Preset: PresetOwner, MachineAccess: NamedAccess("web")})
+	agent(Agent{Name: "none", Preset: PresetOwner})
+	agent(Agent{Name: "account", Preset: PresetOwner})
+	agent(Agent{Name: "custom", Preset: PresetCustom, Scopes: PeopleScopes, MachineAccess: AllAccess()})
+	agent(Agent{Name: "reader", Preset: PresetCustom, Scopes: []string{"accounts:write", "status:read", "sessions:read"}})
+	rule(AccessRule{Clusters: every, Databases: every}, Subject{Kind: SubjectAgent, Name: "full"})
+	rule(AccessRule{Machines: every, Accounts: []string{"beacon"}}, Subject{Kind: SubjectAgent, Name: "account"})
+	check := func(when string, name string, want [4]error, subjects ...string) { // viewer, oncall, operator, owner
+		t.Helper()
+		key := "agent:" + name
+		if name == "alice" {
+			key = "user:alice"
+		}
+		p, ok := s.Principal(key)
+		if !ok {
+			t.Fatalf("no principal %s", key)
+		}
 		for i, role := range Roles {
-			if err := c.p.MayGiveRole(role); !errors.Is(err, c.want[i]) {
-				t.Errorf("%s gives %s: %v, want %v", c.name, role, err, c.want[i])
+			if err := s.Reach(p).GivesRole(role, append(subjects, SubjectEveryone)...); !errors.Is(err, want[i]) {
+				t.Errorf("%s: %s gives %s: %v, want %v", when, name, role, err, want[i])
 			}
 		}
 	}
+	beyond := [4]error{nil, ErrRoleReach, ErrRoleReach, ErrRoleReach}
+	check("no rule for everyone", "alice", [4]error{})
+	check("no rule for everyone", "full", [4]error{})
+	check("no rule for everyone", "all", [4]error{nil, nil, nil, ErrRoleReach}) // no cluster, no database
+	check("no rule for everyone", "some", beyond)
+	check("no rule for everyone", "none", beyond)
+	check("every machine as one account", "account", beyond)
+	check("no rule for everyone", "custom", [4]error{nil, nil, nil, ErrOwnerRole})
+	check("no rule for everyone", "reader", [4]error{nil, ErrNotHeld, ErrNotHeld, ErrNotHeld})
+
+	invite(t, s, "bob", "oncall")
+	rule(AccessRule{Clusters: MachineSelector{Names: []string{"prod"}}}, Subject{Kind: SubjectPerson, Name: "bob"})
+	check("a rule for bob", "all", [4]error{nil, nil, nil, ErrRoleReach})
+	check("a rule for bob, about bob", "all", beyond, "user:bob") // a viewer uses no cluster
+	rule(AccessRule{Clusters: MachineSelector{Names: []string{"prod"}}}, Subject{Kind: SubjectEveryone})
+	check("a rule for everyone", "all", beyond)
+	check("a rule for everyone", "full", [4]error{})
+	check("a rule for everyone", "alice", [4]error{})
 }
 
 // TestReachGives: nobody gives access to machines, clusters and databases beyond their own, by name, group,
@@ -256,6 +292,10 @@ func TestAgentLinksFollowTheirMaker(t *testing.T) {
 	invite(t, s, "carol", "owner")
 	invite(t, s, "vic", "viewer")
 	_, by := agentToken(t, s, Agent{Name: "admin", Owner: "carol", Preset: PresetOwner, MachineAccess: AllAccess()})
+	if _, _, err := s.SaveAccessRule(AccessRule{Name: "what an owner reaches", Subjects: []Subject{{Kind: SubjectAgent, Name: "admin"}},
+		Clusters: MachineSelector{All: true}, Databases: MachineSelector{All: true}}, 0, "alice", "test", nil); err != nil {
+		t.Fatal(err)
+	}
 	_, custom := agentToken(t, s, Agent{Name: "custom", Owner: "carol", Preset: PresetCustom, Scopes: []string{"accounts:write", "status:read", "sessions:read"}})
 	works := func(what, code string, want error) {
 		t.Helper()
