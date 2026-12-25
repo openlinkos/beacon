@@ -5,14 +5,14 @@ import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
-import { msg, useI18n } from '../../lib/i18n'
+import { useI18n } from '../../lib/i18n'
 import { leave } from '../../lib/panels'
 import { usernameOf } from '../../lib/people'
 import { useMe } from '../../lib/session'
 import { Dialog, Field, FormProblem, Who, toast, useConfirm, useDraft } from '../../ui'
 import { GrantsPanel } from './grants'
 import { GroupName } from './item'
-import { FirstClick, canManage, permissionLabels, permissions } from './shared'
+import { FirstClick, canManage, permissionHelp, permissionLabels, permissions } from './shared'
 import type { Collection, Member, Permission } from './shared'
 
 function MemberName({ member }: { member: Member }) {
@@ -22,12 +22,19 @@ function MemberName({ member }: { member: Member }) {
 type Person = { username: string; display_name: string; disabled: boolean }
 type Group = { name: string }
 
-// permissionHelp says what the permission about to be given lets its members do.
-const permissionHelp: Record<Permission, string> = {
-  view_without_secrets: msg('Sees the items without their secrets, and may send an API credential\'s request.'),
-  view: msg('Also reveals and copies secrets and sees TOTP codes.'),
-  edit: msg('Also adds, changes, trashes and restores items.'),
-  manage: msg('Also changes the members, deletes items for good and gives agents access.'),
+// PersonalVaultDialog has the agents a person let into their own vault. Only they let one in, and it has no
+// members.
+export function PersonalVaultDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
+  return (
+    <Dialog title={t('My vault')} onClose={onClose}>
+      <FirstClick />
+      <section className="vault-part">
+        <header><h3>{t('Agents')}</h3></header>
+        <GrantsPanel target={{ personal: true }} manage />
+      </section>
+    </Dialog>
+  )
 }
 
 export function CollectionDialog({ collection, all = [], onClose, onSaved }: {

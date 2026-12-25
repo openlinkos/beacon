@@ -20,7 +20,7 @@ import (
 
 // Bulk actions.
 const (
-	BulkFolder      = "folder"      // FolderID: one of the person's folders, or "" for none
+	BulkFolder      = "folder"      // FolderID: one of the person's own folders, or "" for none
 	BulkCollections = "collections" // AddCollectionIDs and RemoveCollectionIDs
 	BulkTrash       = "trash"
 	BulkRestore     = "restore"
@@ -80,16 +80,13 @@ func (in *BulkInput) check() error {
 	return nil
 }
 
-// Bulk does one action on several items of a person's.
+// Bulk does one action on several items.
 func (s *Service) Bulk(ctx context.Context, p store.Principal, via string, in BulkInput) ([]BulkResult, error) {
 	if err := in.check(); err != nil {
 		return nil, err
 	}
 	var out []BulkResult
 	err := s.write(ctx, &p, func(st *state, w who) error {
-		if !w.person() {
-			return ErrDenied
-		}
 		if in.FolderID != nil && *in.FolderID != "" && st.tx.Get(personal, folderKey(w.user, *in.FolderID)) == nil {
 			return ErrNotFound
 		}

@@ -194,7 +194,10 @@ func (s *Service) GenerateFor(ctx context.Context, p store.Principal, via string
 // forward asks the person's forwarding service for a new alias, recording it first. People only, in the
 // console.
 func (s *Service) forward(ctx context.Context, p store.Principal, via, service, website string) (Generated, error) {
-	if !p.Person() || p.Device() {
+	if err := personOnly(p); err != nil { // the alias is made at their own account there, with their token
+		return Generated{}, err
+	}
+	if p.Device() {
 		return Generated{}, ErrDenied
 	}
 	f, ok := forwarders[service]

@@ -10,8 +10,8 @@ import (
 )
 
 // The vault's admins besides the owners, as Bitwarden's Admin role: people and groups an owner names in
-// the vault's settings (credentials.admins), who manage every collection and export the organisation.
-// They say who manages; they restrict nobody.
+// the vault's settings (credentials.admins), who manage every collection and export the organisation, as
+// their agents with the owner preset do. They say who manages; they restrict nobody.
 
 var adminNameRe = regexp.MustCompile(`^(group:)?[a-z0-9][a-z0-9._-]{0,63}$`)
 
@@ -54,17 +54,34 @@ func (s *Service) admin(user string, groups []string) bool {
 	return false
 }
 
-// Manages reports whether p manages the whole vault: an owner, or one of its admins.
-func (s *Service) Manages(p store.Principal) bool {
-	if !p.Person() {
-		return false
-	}
-	if p.Owner() {
+// administers reports whether p, whose person is in groups, administers the vault: manages every
+// collection, makes them and exports the organisation. An owner does (store.Principal.Administers), and one
+// of the vault's admins; so does their agent, when it was given the owner preset. An admin's agent signed in
+// through OAuth does not: what its person consented to is not asked here. Nobody's personal vault opens to
+// one who administers.
+func (s *Service) administers(p store.Principal, groups []string) bool {
+	if p.Administers() {
 		return true
+	}
+	return (p.Person() || p.Agent != "" && p.Preset == store.PresetOwner && p.Grant == "") && s.admin(p.User, groups)
+}
+
+// notAdmin refuses w what takes administering the vault.
+func (w who) notAdmin() error {
+	if w.agent == nil {
+		return ErrDenied
+	}
+	return Refusal{Kind: ErrDenied, Text: "this takes administering the vault: an owner or an admin of the vault does it, or their agent with the owner preset"}
+}
+
+// Manages reports whether p manages the whole vault (administers).
+func (s *Service) Manages(p store.Principal) bool {
+	if !p.ActsForPerson() {
+		return false
 	}
 	var groups []string
 	if g := s.groups(); g != nil {
 		groups = g.GroupsOf(p.User)
 	}
-	return s.admin(p.User, groups)
+	return s.administers(p, groups)
 }

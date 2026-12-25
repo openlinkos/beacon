@@ -99,7 +99,8 @@ type Item struct {
 	*Content
 }
 
-// GrantMode is how an agent holds an item.
+// GrantMode is how an agent holds an item: the strongest of the grants that give it, in the mode it gives
+// now. An agent that holds the item by its role has none.
 type GrantMode struct {
 	Mode  string    `json:"mode"`
 	Until time.Time `json:"until"`
@@ -140,13 +141,10 @@ func (st *state) view(w who, it *itemRow) Item {
 	if v.CollectionIDs == nil {
 		v.CollectionIDs = []string{}
 	}
-	if w.agent != nil {
-		if g, ok := st.agentGrant(w.agent, it); ok {
-			v.Grant = &GrantMode{Mode: g.Mode, Until: g.Until}
-		}
-		return v
+	a, by := st.itemHold(w, it)
+	if by != nil {
+		v.Grant = &GrantMode{Mode: by.Mode, Until: by.Until}
 	}
-	a := st.itemAccess(w, it)
 	v.Permission = permName(a)
 	if !a.canSecrets() {
 		v.Summary.HasTOTP = false
@@ -154,8 +152,10 @@ func (st *state) view(w who, it *itemRow) Item {
 	if len(it.Attachments) > 0 {
 		v.Attachments = attachmentViews(it)
 	}
-	p := st.prefs(w.user, it.ID)
-	v.FolderID, v.Favourite, v.ArchivedAt = p.Folder, p.Favourite, p.Archived
+	if st.vaultAccess(w).sees() { // an agent sees its person's marks with a grant on their personal vault
+		p := st.prefs(w.user, it.ID)
+		v.FolderID, v.Favourite, v.ArchivedAt = p.Folder, p.Favourite, p.Archived
+	}
 	return v
 }
 
@@ -214,8 +214,8 @@ func (f Filter) admits(v Item, it *itemRow) bool {
 	return true
 }
 
-// List returns the items p may see that f admits, by name: a person's own and their collections'; an
-// agent's, only those a live grant gives it (never the trash). A browser extension's device credential
+// List returns the items p may see that f admits, by name: a person's own and their collections'; for an
+// agent, those its grants or its role give it (in the trash, those it may edit). A browser extension's device credential
 // lists logins only, never the trash nor the archive, so that it never offers an archived login.
 func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 	if p.Device() {
@@ -230,13 +230,10 @@ func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 	}
 	out := []Item{}
 	err := s.read(p, func(st *state, w who) error {
-		if w.agent != nil && f.Trash {
-			return nil
-		}
 		if f.URI != "" && w.person() {
 			pg.equivalent = st.prefsOf(w.user).equivalents(pg.domain)
 		}
-		if f.Nested && w.person() {
+		if f.Nested {
 			f.within = st.nestedUnder(w, f.Collection)
 		}
 		st.eachItem(func(it *itemRow) {
@@ -263,7 +260,7 @@ func (s *Service) List(p store.Principal, f Filter) ([]Item, error) {
 // borrowed reports whether it is someone else's personal item that w sees through emergency access:
 // it stays out of w's own lists, folders and reports, and w may only read it.
 func (st *state) borrowed(w who, it *itemRow) bool {
-	return w.person() && it.Owner != "" && it.Owner != w.user
+	return it.Owner != "" && it.Owner != w.user
 }
 
 // borrowedNote is what an audit record of w's look at it adds when it came through emergency access.
@@ -274,13 +271,7 @@ func (st *state) borrowedNote(w who, it *itemRow) string {
 	return ""
 }
 
-func (st *state) visible(w who, it *itemRow) bool {
-	if w.agent != nil {
-		_, ok := st.agentGrant(w.agent, it)
-		return ok
-	}
-	return st.itemAccess(w, it).sees()
-}
+func (st *state) visible(w who, it *itemRow) bool { return st.itemAccess(w, it).sees() }
 
 // Get returns one item with its content, without secrets.
 func (s *Service) Get(p store.Principal, id string) (Item, error) {
@@ -326,7 +317,8 @@ func (in ItemInput) contentOnly() bool {
 		reflect.ValueOf(in.Content).IsZero()
 }
 
-// CreateItem adds an item to the person's own vault, or to collections they may edit.
+// CreateItem adds an item to the person's own vault, or to collections they may edit. What an agent makes
+// without naming a collection belongs to its owner, in whose personal vault it needs an edit grant.
 func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string, in ItemInput) (Item, error) {
 	if !slices.Contains(Types, in.Type) {
 		return Item{}, inputErr("the type is login, note, card, identity, ssh_key or api")
@@ -352,9 +344,6 @@ func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string,
 	}
 	var out Item
 	err = s.write(ctx, &p, func(st *state, w who) error {
-		if !w.person() {
-			return ErrDenied
-		}
 		it := &itemRow{ID: newID(), Schema: schema, Type: in.Type, Name: name, Created: st.now, CreatedBy: w.name(),
 			Updated: st.now, UpdatedBy: w.name(), Version: 1}
 		if in.Reprompt != nil {
@@ -380,9 +369,12 @@ func (s *Service) CreateItem(ctx context.Context, p store.Principal, via string,
 	return out, err
 }
 
-// place puts a new item in the person's vault or in collections they may edit.
+// place puts a new item in the personal vault of w's person, or in collections w may edit.
 func (st *state) place(w who, it *itemRow, collections *[]string) error {
 	if collections == nil || len(*collections) == 0 {
+		if !st.vaultAccess(w).canEdit() {
+			return w.lacksVault(PermEdit)
+		}
 		it.Owner = w.user
 		return nil
 	}
@@ -392,7 +384,7 @@ func (st *state) place(w who, it *itemRow, collections *[]string) error {
 			return ErrNotFound
 		}
 		if !st.collAccess(w, id).canEdit() {
-			return ErrDenied
+			return w.lacks(PermEdit)
 		}
 	}
 	it.Collections = ids
@@ -421,9 +413,27 @@ type marks struct {
 
 func (in ItemInput) marks() marks { return marks{in.FolderID, in.Favourite, in.Archived} }
 
-// setItemPrefs sets w's marks m on item id over p; archiving it, or taking it out of the archive, is
-// recorded.
+// mayMark checks that w may set marks m over p. They are a person's own, and they need only see the item.
+// Their agent files and archives for them with an edit grant on their personal vault; what their favourites
+// are stays theirs to say.
+func (st *state) mayMark(w who, p prefs, m marks) error {
+	switch {
+	case w.agent == nil || m == marks{}:
+		return nil
+	case !st.vaultAccess(w).canEdit():
+		return w.lacksVault(PermEdit)
+	case m.favourite != nil && *m.favourite != p.Favourite:
+		return personOnly(w.p)
+	}
+	return nil
+}
+
+// setItemPrefs sets the marks m of w's person on item id over p; archiving it, or taking it out of the
+// archive, is recorded.
 func (st *state) setItemPrefs(w who, via, id string, p prefs, m marks) error {
+	if err := st.mayMark(w, p, m); err != nil {
+		return err
+	}
 	if m.folder != nil {
 		if *m.folder != "" && st.tx.Get(personal, folderKey(w.user, *m.folder)) == nil {
 			return ErrNotFound
@@ -545,8 +555,8 @@ func (s *Service) UpdateItem(ctx context.Context, p store.Principal, via, id str
 // is only read.
 func (st *state) seen(w who, id string) (*itemRow, error) {
 	it := st.item(id)
-	if !w.person() || it == nil || !st.visible(w, it) {
-		return nil, ErrNotFound
+	if it == nil || !st.visible(w, it) {
+		return nil, w.notFound()
 	}
 	if st.borrowed(w, it) {
 		return nil, ErrDenied
@@ -558,7 +568,9 @@ func (st *state) seen(w who, id string) (*itemRow, error) {
 // console only.
 func (st *state) changeable(w who, p store.Principal, it *itemRow) error {
 	switch {
-	case !st.itemAccess(w, it).canEdit(), p.Device() && it.Reprompt:
+	case !st.itemAccess(w, it).canEdit():
+		return w.lacks(PermEdit)
+	case p.Device() && it.Reprompt:
 		return ErrDenied
 	case !it.Deleted.IsZero():
 		return inputErr("restore the item from the trash before changing it")
@@ -600,7 +612,7 @@ func (st *state) move(w who, it *itemRow, ids []string) error {
 			continue
 		}
 		if !st.collAccess(w, id).canEdit() {
-			return ErrDenied
+			return w.lacks(PermEdit)
 		}
 	}
 	it.Owner, it.Collections = "", ids
@@ -668,7 +680,7 @@ func mergePtrs(dst, src any) {
 	}
 }
 
-// Trash moves an item to the trash; agents lose it at once. Restore brings it back.
+// Trash moves an item to the trash; agents that may not edit it lose it at once. Restore brings it back.
 func (s *Service) Trash(ctx context.Context, p store.Principal, via, id string) (Item, error) {
 	return s.trashState(ctx, p, via, id, true)
 }
@@ -695,7 +707,7 @@ func (st *state) setTrashed(w who, via, id string, trash bool) (Item, error) {
 		return Item{}, err
 	}
 	if !st.itemAccess(w, it).canEdit() {
-		return Item{}, ErrDenied
+		return Item{}, w.lacks(PermEdit)
 	}
 	if trash == !it.Deleted.IsZero() {
 		return st.view(w, it), nil
@@ -729,7 +741,7 @@ func (st *state) purge(w who, via, id string) error {
 		return err
 	}
 	if !st.itemAccess(w, it).canManage() {
-		return ErrDenied
+		return w.lacks(PermManage)
 	}
 	if it.Deleted.IsZero() {
 		return inputErr("move the item to the trash before deleting it for good")
@@ -784,7 +796,7 @@ type RevealInput struct {
 
 // Reveal returns an item whole, with its password history and current TOTP code, after its audit
 // record is committed. A person needs view and what gate asks (their password again for a
-// reprompt item); an agent needs a live read grant and gives a reason.
+// reprompt item); an agent needs a read grant, or a stronger one, and gives a reason.
 func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string, in RevealInput) (Item, error) {
 	in.Reason = strings.TrimSpace(in.Reason)
 	if in.Purpose == "" {
@@ -812,23 +824,20 @@ func (s *Service) Reveal(ctx context.Context, p store.Principal, via, id string,
 		if it == nil || !st.visible(w, it) {
 			return w.notFound()
 		}
+		if !st.itemAccess(w, it).canSecrets() {
+			return st.unreadable(w, it)
+		}
+		if p.Device() && it.Type != TypeLogin {
+			return ErrDenied
+		}
 		action, detail := "vault.item.reveal", in.Field+st.borrowedNote(w, it)
-		if w.person() {
-			if !st.itemAccess(w, it).canSecrets() || p.Device() && it.Type != TypeLogin {
-				return ErrDenied
-			}
-			switch in.Purpose {
-			case "copy":
-				action = "vault.item.copy"
-			case "fill":
-				action = "vault.item.fill"
-			}
-		} else {
-			g, _ := st.agentGrant(w.agent, it)
-			if g.Mode != ModeRead {
-				return st.useOnly(w, it)
-			}
+		switch {
+		case w.agent != nil:
 			action, detail = "vault.item.read", in.Reason
+		case in.Purpose == "copy":
+			action = "vault.item.copy"
+		case in.Purpose == "fill":
+			action = "vault.item.fill"
 		}
 		st.uses = true
 		st.record(w.innerEvent(via, action, it, detail))
@@ -887,7 +896,10 @@ func (s *Service) deviceReveal(out Item, c Content, field string) Item {
 
 // gate checks what a person must prove before a secret leaves the vault: in the console, being signed
 // in is enough; from a browser extension, a recent sign-in; and their password again for a reprompt
-// item.
+// item. An agent proves nothing more: these ask whether the person who signed in is still the one at the
+// screen, which a session left open leaves in doubt, and an agent has no screen and no password. Its
+// credential comes with every request and is its proof, for a reprompt item too; what it may do with the
+// item is its grant's to say.
 func (s *Service) gate(p store.Principal, id, password string) error {
 	if !p.Person() {
 		return nil
@@ -908,7 +920,7 @@ func (s *Service) gate(p store.Principal, id, password string) error {
 }
 
 // prove is gate's check for an item that asks for the password every time (reprompt) or not, once
-// the item is known.
+// the item is known. As there, it asks nothing of an agent.
 func (s *Service) prove(p store.Principal, reprompt bool, password string) error {
 	if !p.Person() {
 		return nil

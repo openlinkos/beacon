@@ -129,8 +129,8 @@ button.vault-folder-caret:hover { color: var(--ink); }
 .vault-grant-list .who { flex: 1; }
 .vault-grant-list .who small { margin-left: 6px; color: var(--muted); }
 .vault-grant-form { display: flex; flex-wrap: wrap; gap: 8px; }
-.vault-grant-form input { flex: 1 1 140px; min-width: 0; }
-.vault-grant-form .operation-error { flex: 1 1 100%; }
+.vault-grant-form input { flex: 1 1 120px; min-width: 0; }
+.vault-grant-form .operation-error, .vault-grant-form .field-help { flex: 1 1 100%; }
 
 /* ---- the form of an item */
 .vault-types { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }

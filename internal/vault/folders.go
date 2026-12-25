@@ -14,7 +14,8 @@ import (
 
 // Folder is one of a person's own folders. Anyone may file any item they see in their folders; folders
 // are not shared, as in Bitwarden. As in Bitwarden, a name nests a folder: "Work/Clients" is Clients
-// inside Work, when there is a folder Work; renaming Work renames what is inside it too.
+// inside Work, when there is a folder Work; renaming Work renames what is inside it too. A person's agent
+// sees and keeps their folders by its grant on their personal vault.
 type Folder struct {
 	ID        string    `json:"id"`
 	Name      string    `json:"name"`
@@ -45,8 +46,8 @@ func (st *state) folders(user string) []Folder {
 func (s *Service) Folders(p store.Principal) ([]Folder, error) {
 	var out []Folder
 	err := s.read(p, func(st *state, w who) error {
-		if !w.person() {
-			return ErrDenied
+		if !st.vaultAccess(w).sees() {
+			return w.lacksVault(PermViewWithoutSecrets)
 		}
 		out = st.folders(w.user)
 		counts := map[string]int{}
@@ -93,7 +94,7 @@ func (st *state) putFolder(user string, f Folder) error {
 	return st.tx.Put(personal, folderKey(user, f.ID), b)
 }
 
-// CreateFolder makes a folder of p's own.
+// CreateFolder makes a folder among p's own, or an agent's owner's.
 func (s *Service) CreateFolder(ctx context.Context, p store.Principal, via, name string) (Folder, error) {
 	name, err := folderName(name)
 	if err != nil {
@@ -101,8 +102,8 @@ func (s *Service) CreateFolder(ctx context.Context, p store.Principal, via, name
 	}
 	var out Folder
 	err = s.write(ctx, &p, func(st *state, w who) error {
-		if !w.person() {
-			return ErrDenied
+		if !st.vaultAccess(w).canEdit() {
+			return w.lacksVault(PermEdit)
 		}
 		if len(st.folders(w.user)) >= maxFolders {
 			return inputErr("a person has at most 500 folders")
@@ -123,8 +124,11 @@ func (s *Service) RenameFolder(ctx context.Context, p store.Principal, via, id, 
 	}
 	var out Folder
 	err = s.write(ctx, &p, func(st *state, w who) error {
+		if !st.vaultAccess(w).canEdit() {
+			return w.lacksVault(PermEdit)
+		}
 		b := st.tx.Get(personal, folderKey(w.user, id))
-		if !w.person() || b == nil || json.Unmarshal(b, &out) != nil {
+		if b == nil || json.Unmarshal(b, &out) != nil {
 			return ErrNotFound
 		}
 		old := out.Name
@@ -160,9 +164,12 @@ func (s *Service) RenameFolder(ctx context.Context, p store.Principal, via, id, 
 // stay too, under their whole names.
 func (s *Service) DeleteFolder(ctx context.Context, p store.Principal, via, id string) error {
 	return s.write(ctx, &p, func(st *state, w who) error {
+		if !st.vaultAccess(w).canEdit() {
+			return w.lacksVault(PermEdit)
+		}
 		var f Folder
 		b := st.tx.Get(personal, folderKey(w.user, id))
-		if !w.person() || b == nil || json.Unmarshal(b, &f) != nil {
+		if b == nil || json.Unmarshal(b, &f) != nil {
 			return ErrNotFound
 		}
 		var filed []string

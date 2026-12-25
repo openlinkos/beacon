@@ -44,7 +44,7 @@ func TestVaultFileSendREST(t *testing.T) {
 	if code, out := put("bob", bytes.Repeat([]byte{1}, 2000)); code != http.StatusRequestEntityTooLarge || out["code"] != "send.file_too_large" {
 		t.Fatalf("an upload above the limit: %d %v", code, out)
 	}
-	if code, out := put(agent, blob); code != http.StatusForbidden || out["code"] != "vault.denied" {
+	if code, out := put(agent, blob); code != http.StatusForbidden || out["code"] != "auth.person_required" {
 		t.Fatalf("an agent's upload: %d %v", code, out)
 	}
 	if code, out := put("alice", blob); code != http.StatusNotFound {

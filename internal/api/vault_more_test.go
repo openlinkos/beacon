@@ -72,7 +72,7 @@ func TestVaultAttachmentsREST(t *testing.T) {
 	if code, out := vaultDo(t, srv, "bob", "GET", base, ""); code != http.StatusNotFound || out["code"] != "vault.not_found" {
 		t.Fatal(code, out)
 	}
-	if code, out := vaultDo(t, srv, agent, "POST", base+"/"+id+"/download", ""); code != http.StatusForbidden || out["code"] != "vault.denied" {
+	if code, out := vaultDo(t, srv, agent, "POST", base+"/"+id+"/download", ""); code != http.StatusNotFound || out["code"] != "vault.not_found" {
 		t.Fatal(code, out)
 	}
 	if code, out := vaultDo(t, srv, "alice", "DELETE", base+"/"+id, ""); code != http.StatusNoContent {
@@ -125,7 +125,7 @@ func TestVaultEmergencyAccessREST(t *testing.T) {
 	if code, out := vaultDo(t, srv, "alice", "POST", base+"/reject", ""); code != http.StatusOK || out["status"] != "accepted" {
 		t.Fatal(code, out)
 	}
-	if code, out := vaultDo(t, srv, agent, "GET", "/api/v1/vault/emergency-access", ""); code != http.StatusForbidden || out["code"] != "vault.denied" {
+	if code, out := vaultDo(t, srv, agent, "GET", "/api/v1/vault/emergency-access", ""); code != http.StatusForbidden || out["code"] != "auth.person_required" {
 		t.Fatal(code, out)
 	}
 	if code, _ := vaultDo(t, srv, "bob", "DELETE", base, ""); code != http.StatusNoContent {
@@ -139,7 +139,7 @@ func TestVaultForwardedAliasREST(t *testing.T) {
 	if code, out := vaultDo(t, srv, "alice", "POST", "/api/v1/vault/generate", alias); code != http.StatusBadRequest || out["code"] != "bad_input" {
 		t.Fatalf("without a token: %d %v", code, out)
 	}
-	if code, out := vaultDo(t, srv, agent, "POST", "/api/v1/vault/generate", alias); code != http.StatusForbidden || out["code"] != "vault.denied" {
+	if code, out := vaultDo(t, srv, agent, "POST", "/api/v1/vault/generate", alias); code != http.StatusForbidden || out["code"] != "auth.person_required" {
 		t.Fatalf("an agent: %d %v", code, out)
 	}
 	const token = "sl-token-0123456789"

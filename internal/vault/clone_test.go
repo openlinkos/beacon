@@ -65,13 +65,11 @@ func TestCloneOwnItem(t *testing.T) {
 		t.Errorf("a long name: %d runes", len([]rune(got)))
 	}
 
-	// Nobody else reaches a personal item to clone it; an agent and the trash never.
-	for _, p := range []store.Principal{e.alice, e.carol} {
+	// Nobody else reaches a personal item to clone it; the trash never.
+	for _, p := range []store.Principal{e.alice, e.carol, e.agent} {
 		_, err := e.v.Clone(e.ctx, p, "console", it.ID, CloneInput{})
 		want(t, err, ErrNotFound, "clone by "+p.Name())
 	}
-	_, err = e.v.Clone(e.ctx, e.agent, "api", it.ID, CloneInput{})
-	want(t, err, ErrDenied, "an agent's clone")
 	if _, err := e.v.Trash(e.ctx, e.bob, "console", cl2.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +150,7 @@ func TestCloneSharedItems(t *testing.T) {
 		t.Fatalf("into a collection bob edits: %+v %v", cl, err)
 	}
 
-	// carol sees none of them; an agent with a grant still may not clone
+	// carol sees none of them; an agent that may read one has nowhere to put a copy
 	_, err = e.v.Clone(e.ctx, e.carol, "console", api.ID, CloneInput{})
 	want(t, err, ErrNotFound, "carol")
 	e.fresh(e.alice)
@@ -160,7 +158,9 @@ func TestCloneSharedItems(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = e.v.Clone(e.ctx, e.agent, "api", api.ID, CloneInput{})
-	want(t, err, ErrDenied, "an agent with a read grant")
+	want(t, err, ErrDenied, "an agent with a read grant, into its owner's vault")
+	_, err = e.v.Clone(e.ctx, e.agent, "api", api.ID, CloneInput{CollectionIDs: &[]string{edited.ID}})
+	want(t, err, ErrDenied, "an agent with a read grant, into a collection")
 }
 
 func TestCloneNotThroughEmergencyAccess(t *testing.T) {

@@ -73,7 +73,10 @@ func idOK(id string) bool {
 // client announced (-1: none), and what arrives must be the file_size the Send was made with. Only its
 // owner uploads it; its link opens when it is whole.
 func (s *Service) UploadSendFile(ctx context.Context, p store.Principal, via, id string, size int64, body io.Reader) (Send, error) {
-	if !p.Person() || p.Device() {
+	if err := personOnly(p); err != nil {
+		return Send{}, err
+	}
+	if p.Device() {
 		return Send{}, ErrDenied
 	}
 	var want int64

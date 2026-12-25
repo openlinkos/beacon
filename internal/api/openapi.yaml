@@ -218,13 +218,13 @@ components:
             favourite: {type: boolean, description: "The caller's own mark"}
             archived_at: {type: string, format: date-time, description: "When the caller archived it, as Bitwarden's archive: their own mark, as favourite is. Archived items are out of the caller's lists, search and browser extension unless archived=true asks for them"}
             reprompt: {type: boolean, description: "Secrets need the person's password every time"}
-            permission: {type: string, enum: [view_without_secrets, view, edit, manage], description: "A person's permission: the strongest their collections give"}
+            permission: {type: string, enum: [view_without_secrets, view, edit, manage], description: "What the caller may do with it: the strongest a person's collections give, or an agent's grants or role"}
             same_host: {type: boolean, description: "In a list for a page's address (uri): one of the login's addresses that match the page is on the page's own host and port, never only its base domain or an equivalent domain. What a browser extension fills when a page loads"}
             grant:
               type: object
-              description: "An agent's grant"
+              description: "The grant an agent holds it by, in the mode it gives now"
               properties:
-                mode: {type: string, enum: [use, read]}
+                mode: {type: string, enum: [use, read, edit, manage]}
                 until: {type: string, format: date-time}
             summary:
               type: object
@@ -410,7 +410,8 @@ components:
         item_name: {type: string}
         collection_id: {type: string}
         collection_name: {type: string}
-        mode: {type: string, enum: [use, read]}
+        personal: {type: boolean, description: "On the personal vault of owner, its folders and archive included, instead of an item or a collection"}
+        mode: {type: string, enum: [use, read, edit, manage], description: "The collections' permissions by the grants' names: use is view_without_secrets, read is view"}
         until: {type: string, format: date-time}
         expired: {type: boolean}
         created_at: {type: string, format: date-time}
@@ -3551,19 +3552,19 @@ paths:
     get:
       tags: [Governance]
       summary: The vault's state for the caller
-      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, and the attachments' limits."
+      description: "Any person or agent. Whether a recent sign-in is in force (verified_until), the window, the import formats, whether the exposed-password check is on, whether the caller administers the vault (manages), and the attachments' limits. An agent (a token or an OAuth grant with secrets:use) does in the vault what its grants allow, on an item, a collection or its owner's personal vault: use is view_without_secrets, read is view, edit and manage are themselves, each never more than its owner may do there, measured at every request. An owner's or a vault admin's agent with the owner preset administers the vault: it manages every collection, and no personal vault without a grant. Its credential is its proof: a recent sign-in, the password for a reprompt item and for an export are asked of people only. What an agent changes names it (created_by, updated_by). What is a person's alone answers it with auth.person_required (403): emergency access, Sends, passkeys made and signed for sites, preferences, favourites and email aliases."
       responses:
         "200":
           description: The vault's state for the caller
           content:
             application/json:
-              schema: {type: object, properties: {available: {type: boolean}, verified_until: {type: string, format: date-time}, recent_window_seconds: {type: integer}, exposed_check: {type: boolean}, import_formats: {type: array, items: {type: string}}, types: {type: array, items: {type: string}}, permissions: {type: array, items: {type: string}}, attachment_max_bytes: {type: integer}, attachment_vault_max_bytes: {type: integer, description: "0: no limit"}}}
+              schema: {type: object, properties: {available: {type: boolean}, verified_until: {type: string, format: date-time}, recent_window_seconds: {type: integer}, exposed_check: {type: boolean}, import_formats: {type: array, items: {type: string}}, types: {type: array, items: {type: string}}, permissions: {type: array, items: {type: string}}, manages: {type: boolean}, attachment_max_bytes: {type: integer}, attachment_vault_max_bytes: {type: integer, description: "0: no limit"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/verify:
     post:
       tags: [Governance]
       summary: Enter the password again
-      description: "A person in the console, or their browser extension's device credential (which counts as a sign-in when it is connected). Grants to agents, emergency access and sites' passkeys, and a browser extension's reveals and TOTP codes, need a sign-in or a re-entered password within the last 15 minutes, in the same session or extension. Five wrong passwords lock this for a quarter of an hour."
+      description: "A person in the console, or their browser extension's device credential (which counts as a sign-in when it is connected). A person's grants to agents, emergency access and sites' passkeys, and a browser extension's reveals and TOTP codes, need a sign-in or a re-entered password within the last 15 minutes, in the same session or extension. Five wrong passwords lock this for a quarter of an hour."
       requestBody:
         required: true
         content:
@@ -3622,7 +3623,7 @@ paths:
     get:
       tags: [Governance]
       summary: List items
-      description: "People need their console session or their browser extension's device credential (logins only, never the trash nor the archive); agents a token or OAuth grant with secrets:use and a grant on the item. Items without their content, by name: a person's own and their collections'; an agent's granted ones (never the trash)."
+      description: "People need their console session or their browser extension's device credential (logins only, never the trash nor the archive); agents a token or OAuth grant with secrets:use and a grant on the item. Items without their content, by name: a person's own and their collections'; those an agent's grants give it, in the trash those it may edit. permission says what the caller may do with each, and grant how an agent holds it (absent when by its role)."
       parameters:
         - {name: type, in: query, schema: {type: string}}
         - {name: folder, in: query, schema: {type: string}, description: "A folder id, or none"}
@@ -3652,7 +3653,7 @@ paths:
     post:
       tags: [Governance]
       summary: Add an item
-      description: "A person: to their own vault, or to collections they may edit."
+      description: "To collections the caller may edit, or without collection_ids to the person's own vault: an agent's, with an edit grant on it, to its owner's."
       requestBody:
         required: true
         content:
@@ -3669,7 +3670,7 @@ paths:
     post:
       tags: [Governance]
       summary: Act on several items at once
-      description: "A person, as Bitwarden's web vault acts on the items chosen in its list: file them in one of their folders (action folder, folder_id, \"\" for none), add them to collections and take them out of others (collections: add_collection_ids, remove_collection_ids; a personal item added to one is shared from then on), archive them for themselves or take them out of their archive (archive, unarchive: that the person sees the item), move them to the trash (trash), and in the trash bring them back (restore) or delete them for good (purge). Each item is checked as the action on it alone checks it (folder: that the person sees it; collections: edit on it, out of the trash, and edit in each collection it joins or leaves; trash and restore: edit; purge: manage, in the trash) and recorded in the audit log as that records it, one record per item changed; an item already where the action puts it is left as it is. An item that may not be changed keeps its place in results with the code and message the action on it alone would have answered, and the others are changed, all in one transaction. The alert chat hears one line for each kind of change to shared items. An unknown folder or collection answers vault.not_found, an agent vault.denied."
+      description: "As Bitwarden's web vault acts on the items chosen in its list: file them in one of their folders (action folder, folder_id, \"\" for none), add them to collections and take them out of others (collections: add_collection_ids, remove_collection_ids; a personal item added to one is shared from then on), archive them for themselves or take them out of their archive (archive, unarchive: that the person sees the item), move them to the trash (trash), and in the trash bring them back (restore) or delete them for good (purge). Each item is checked as the action on it alone checks it (folder: that the person sees it; an agent files and archives in its owner's folders and archive, with an edit grant on their personal vault; collections: edit on it, out of the trash, and edit in each collection it joins or leaves; trash and restore: edit; purge: manage, in the trash) and recorded in the audit log as that records it, one record per item changed; an item already where the action puts it is left as it is. An item that may not be changed keeps its place in results with the code and message the action on it alone would have answered, and the others are changed, all in one transaction. The alert chat hears one line for each kind of change to shared items. An unknown folder or collection answers vault.not_found."
       requestBody:
         required: true
         content:
@@ -3710,7 +3711,7 @@ paths:
     get:
       tags: [Governance]
       summary: An item without its secrets
-      description: "People need their console session; agents a token or OAuth grant with secrets:use and a grant on the item."
+      description: "Whoever sees the item: people with their console session, agents with a token or OAuth grant with secrets:use and a grant that covers the item."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -3723,7 +3724,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change an item
-      description: "A person with edit (folder and favourite: anyone who sees it). Turning reprompt off needs password (vault.password_wrong). Secrets that change go to the password history (the last 5)."
+      description: "Edit on the item. A person's folder, favourite and archive are their own marks, for whoever sees the item; an agent sets the folder and the archive of its owner with an edit grant on their personal vault, and never a favourite (auth.person_required). Turning reprompt off needs a person's password (vault.password_wrong). Secrets that change go to the password history (the last 5)."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3741,7 +3742,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Move an item to the trash
-      description: "A person with edit. Agents lose it at once; it is deleted for good after 30 days."
+      description: "Edit on the item. Agents that may not edit it lose it at once; it is deleted for good after 30 days."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -3755,7 +3756,7 @@ paths:
     post:
       tags: [Governance]
       summary: Restore an item from the trash
-      description: "A person with edit."
+      description: "Edit on the item."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -3769,7 +3770,7 @@ paths:
     post:
       tags: [Governance]
       summary: Delete a trashed item for good
-      description: "A person with manage, or the owner of a personal item."
+      description: "Manage on the item, which the owner of a personal item has."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -3779,7 +3780,7 @@ paths:
     put:
       tags: [Governance]
       summary: Change a login's password
-      description: "A person with edit on the login, out of the trash, with their console session or browser extension's device credential: the old password goes to the history (the last 5), nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
+      description: "Edit on the login, out of the trash; a person with their console session or browser extension's device credential: the old password goes to the history (the last 5), nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3798,7 +3799,7 @@ paths:
     post:
       tags: [Governance]
       summary: Whether a password differs from a login's
-      description: "A person with view, from an extension with a recent sign-in, never for a reprompt login without the password (vault.password_wrong): what a browser extension asks before it offers to update a login. Neither password leaves Beacon; nothing is recorded; counts towards the reveals' limit."
+      description: "View on the login (an agent: read), from an extension with a recent sign-in, never for a person's reprompt login without the password (vault.password_wrong): what a browser extension asks before it offers to update a login. Neither password leaves Beacon; nothing is recorded; counts towards the reveals' limit."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3817,7 +3818,7 @@ paths:
     post:
       tags: [Governance]
       summary: Save a login from a sign-in form
-      description: "A person, with their console session or browser extension's device credential: a login in their own vault, never in a collection, with the page's origin as its address, the username and the password; name defaults to the page's host. Recorded as a new item, with via extension from the extension."
+      description: "A person, with their console session or browser extension's device credential, or their agent with an edit grant on their personal vault: a login in that vault, never in a collection, with the page's origin as its address, the username and the password; name defaults to the page's host. Recorded as a new item, with via extension from the extension."
       requestBody:
         required: true
         content:
@@ -3923,7 +3924,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a passkey from a login
-      description: "A person with edit on the login, out of the trash, in the console: the passkey and its private key go. Recorded as a change."
+      description: "Edit on the login, out of the trash, and not from a browser extension: the passkey and its private key go. Recorded as a change."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: credential, in: path, required: true, schema: {type: string}}
@@ -3938,7 +3939,7 @@ paths:
     post:
       tags: [Governance]
       summary: Clone an item
-      description: "A person who sees the item, out of the trash: a new item with everything they may see of it, its secrets only with view or more (then password every time for a reprompt item), never its attachments or password history. It goes to their own vault, or to collection_ids where they may edit; name (default: the item's with \" - Clone\") and folder_id (default: the folder they keep it in) are theirs to choose. Never an agent, a browser extension, or an item seen through emergency access. Recorded on both items."
+      description: "Whoever sees the item, out of the trash: a new item with everything they may see of it, its secrets only with view or more (then a person's password every time for a reprompt item), never its attachments or password history. It goes to their own vault (an agent's: its owner's, with an edit grant there), or to collection_ids where they may edit; name (default: the item's with \" - Clone\") and folder_id (default: the folder they keep it in) are theirs to choose. Never a browser extension, or an item seen through emergency access. Recorded on both items."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3957,7 +3958,7 @@ paths:
     post:
       tags: [Governance]
       summary: Reveal an item's secrets
-      description: "A person with view, from a browser extension with a recent sign-in (password every time for a reprompt item), naming the field and purpose (view, copy or fill) for the audit log; an agent with a read grant, giving its reason. An agent whose grant gives it the item for use only answers vault.use_only (403), saying what it may do with the item (use_secret, for an API credential) and what a read would take (a read grant from a person who manages the item, and its owner seeing the item's secrets); one that names an item no live grant gives it answers vault.not_found with how to get one, in the same words whether the item exists or not. A browser extension's device credential reveals only a login's password (field password) or its current TOTP code (field totp), to copy or fill, and gets the username, the addresses and that one secret (never the TOTP's secret, notes, custom fields or password history); recorded with via extension. Recorded before the secrets are unsealed. Limited to 60 in 10 minutes."
+      description: "A person with view, from a browser extension with a recent sign-in (password every time for a reprompt item), naming the field and purpose (view, copy or fill) for the audit log; an agent with a read grant or a stronger one, giving its reason, a reprompt item too. An agent whose grant gives it the item for use only answers vault.use_only (403), saying what it may do with the item (use_secret, for an API credential) and what a read would take (a read grant from a person who manages the item, and its owner seeing the item's secrets); one that names an item no live grant gives it answers vault.not_found with how to get one, in the same words whether the item exists or not. A browser extension's device credential reveals only a login's password (field password) or its current TOTP code (field totp), to copy or fill, and gets the username, the addresses and that one secret (never the TOTP's secret, notes, custom fields or password history); recorded with via extension. Recorded before the secrets are unsealed. Limited to 60 in 10 minutes."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3976,7 +3977,7 @@ paths:
     post:
       tags: [Governance]
       summary: An item's current TOTP code
-      description: "A person with view (password every time for a reprompt item). Recorded at most every 10 minutes per item."
+      description: "View on the item (a person's password every time for a reprompt item); an agent, a read grant or a stronger one (vault.use_only otherwise). A person's looks are recorded at most every 10 minutes per item, each of an agent's is."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -3994,7 +3995,7 @@ paths:
     put:
       tags: [Governance]
       summary: Keep a TOTP secret in a login
-      description: "A person with edit on the login, out of the trash, with their console session or browser extension's device credential: what the extension offers after it reads the secret from a QR code on the page. totp is a base32 secret or an otpauth://totp/ URI; nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
+      description: "Edit on the login, out of the trash; a person with their console session or browser extension's device credential: what the extension offers after it reads the secret from a QR code on the page. totp is a base32 secret or an otpauth://totp/ URI; nothing else changes. A browser extension never changes a reprompt login (vault.denied). Recorded as a change, with via extension from the extension."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4013,7 +4014,7 @@ paths:
     get:
       tags: [Governance]
       summary: What was done with an item
-      description: "A person who sees the item: changes, reveals, copies, uses and agents' reads with their reasons, newest first."
+      description: "Whoever sees the item: changes, reveals, copies, uses and agents' reads with their reasons, newest first; a detail the caller may not read is left out."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: limit, in: query, schema: {type: integer, maximum: 500}}
@@ -4028,7 +4029,7 @@ paths:
     post:
       tags: [Governance]
       summary: Send an API credential's request
-      description: "A person who sees the item, or an agent with a use or read grant (vault.not_found otherwise, saying how to get one). Beacon sends the item's method to its endpoint (plus path and query) with the secret in its header, and returns the answer with the secret taken out of the body (64 KiB at most, text only). The caller never sees the secret."
+      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). Beacon sends the item's method to its endpoint (plus path and query) with the secret in its header, and returns the answer with the secret taken out of the body (64 KiB at most, text only). The caller never sees the secret."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4047,7 +4048,7 @@ paths:
     get:
       tags: [Governance]
       summary: An item's attachments
-      description: "A person who sees the item: each file's name, size, and who uploaded it when."
+      description: "Whoever sees the item: each file's name, size, and who uploaded it when."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4060,7 +4061,7 @@ paths:
     post:
       tags: [Governance]
       summary: Attach a file to an item
-      description: "A person with edit on the item, out of the trash. The body is the file (any type), at most credentials.attachment_max_mib (100 MiB unless set; vault.attachment_too_large), within the vault's room (vault.storage_full). It is encrypted as it arrives, under a key of its own sealed with the vault's. Recorded."
+      description: "Edit on the item, out of the trash. The body is the file (any type), at most credentials.attachment_max_mib (100 MiB unless set; vault.attachment_too_large), within the vault's room (vault.storage_full). It is encrypted as it arrives, under a key of its own sealed with the vault's. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: name, in: query, required: true, schema: {type: string, maxLength: 255}, description: "The file's name; a path keeps only its last part"}
@@ -4079,7 +4080,7 @@ paths:
     post:
       tags: [Governance]
       summary: Download an attachment
-      description: "As a reveal: a person with view on the item (view_without_secrets is not enough), and password for a reprompt item. Recorded before the file is sent. Agents cannot."
+      description: "As a reveal: a person with view on the item (view_without_secrets is not enough), and password for a reprompt item; an agent with a read grant or a stronger one (vault.use_only otherwise). Recorded before the file is sent."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: attachment, in: path, required: true, schema: {type: string}}
@@ -4098,7 +4099,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete an attachment
-      description: "A person with edit on the item, out of the trash. The file is deleted. Recorded."
+      description: "Edit on the item, out of the trash. The file is deleted. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
         - {name: attachment, in: path, required: true, schema: {type: string}}
@@ -4109,7 +4110,7 @@ paths:
     get:
       tags: [Governance]
       summary: The caller's folders
-      description: "A person. Folders are their own, as in Bitwarden, and a name nests one: Work/Clients is inside Work when there is a folder Work."
+      description: "A person's folders are their own, as in Bitwarden; their agent sees them with any grant on their personal vault, and keeps them with edit. A name nests one: Work/Clients is inside Work when there is a folder Work."
       responses:
         "200":
           description: The caller's folders
@@ -4120,7 +4121,7 @@ paths:
     post:
       tags: [Governance]
       summary: Add a folder
-      description: "A person. name is 1 to 100 characters a level, at most 10 levels separated by / (Work/Clients nests Clients inside Work)."
+      description: "In the person's own vault; an agent, with an edit grant on its owner's. name is 1 to 100 characters a level, at most 10 levels separated by / (Work/Clients nests Clients inside Work)."
       requestBody:
         required: true
         content:
@@ -4137,7 +4138,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Rename a folder
-      description: "A person. The folders nested in it are renamed with it: renaming Work to Job makes Work/Clients Job/Clients."
+      description: "As making one. The folders nested in it are renamed with it: renaming Work to Job makes Work/Clients Job/Clients."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4155,7 +4156,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a folder
-      description: "A person. Its items stay, in no folder; the folders nested in it stay, under their whole names."
+      description: "As making one. Its items stay, in no folder; the folders nested in it stay, under their whole names."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4165,7 +4166,7 @@ paths:
     get:
       tags: [Governance]
       summary: The collections the caller is in
-      description: "A person; an owner sees every collection."
+      description: "Those the caller is in; whoever administers the vault sees every collection, and an agent those granted to it whole."
       responses:
         "200":
           description: The collections the caller is in
@@ -4176,7 +4177,7 @@ paths:
     post:
       tags: [Governance]
       summary: Add a collection
-      description: "An owner."
+      description: "Whoever administers the vault: an owner or a vault admin, or their agent with the owner preset."
       requestBody:
         required: true
         content:
@@ -4193,7 +4194,7 @@ paths:
     get:
       tags: [Governance]
       summary: A collection and its members
-      description: "A member."
+      description: "A member, or an agent with a grant on it."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4206,7 +4207,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Rename a collection or replace its members
-      description: "A person with manage there. Members are people and groups."
+      description: "Manage there. Members are people and groups."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4224,7 +4225,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a collection
-      description: "A person with manage there, when no item is only in it (vault.collection_not_empty). Its grants go with it."
+      description: "Manage there, when no item is only in it (vault.collection_not_empty). Its grants go with it."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4234,11 +4235,12 @@ paths:
     get:
       tags: [Governance]
       summary: Agents' grants
-      description: "A person: the grants on what they manage, and those to their own agents."
+      description: "The grants on what the caller manages, and those to a person's own agents, or to the agent itself."
       parameters:
         - {name: item, in: query, schema: {type: string}}
         - {name: collection, in: query, schema: {type: string}}
         - {name: agent, in: query, schema: {type: string}}
+        - {name: personal, in: query, schema: {type: boolean}, description: "Only those on the caller's own vault, or an agent's owner's"}
       responses:
         "200":
           description: Agents' grants
@@ -4248,16 +4250,16 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     post:
       tags: [Governance]
-      summary: Give an agent an item or a collection
-      description: "A person with manage there and a recent sign-in. The agent needs secrets:use, and its owner must see the item (use) or its secrets (read) themselves; a grant on the same thing to the same agent is replaced. At most 365 days."
+      summary: Give an agent an item, a collection or a personal vault
+      description: "Manage there, and of a person a recent sign-in. The agent needs secrets:use, and its owner must have the permission the mode gives there themselves. personal is the caller's own vault, or an agent's owner's: it opens to its own person's agents only, by them or by an agent of theirs with manage on it. An agent gives no more than it holds: nothing to itself, and nothing that ends after its own grant there. A grant on the same thing to the same agent is replaced. At most 365 days."
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, required: [agent, mode, until], properties: {agent: {type: string}, item_id: {type: string}, collection_id: {type: string}, mode: {type: string, enum: [use, read]}, until: {type: string, format: date-time}}}
+            schema: {type: object, required: [agent, mode, until], description: "One of item_id, collection_id and personal", properties: {agent: {type: string}, item_id: {type: string}, collection_id: {type: string}, personal: {type: boolean}, mode: {type: string, enum: [use, read, edit, manage]}, until: {type: string, format: date-time}}}
       responses:
         "201":
-          description: Give an agent an item or a collection
+          description: Give an agent an item, a collection or a personal vault
           content:
             application/json:
               schema: {$ref: "#/components/schemas/VaultGrant"}
@@ -4266,7 +4268,7 @@ paths:
     delete:
       tags: [Governance]
       summary: End a grant
-      description: "Whoever manages what it names, or the agent's owner."
+      description: "Whoever manages what it names, or as a person the agent's owner."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -4421,7 +4423,7 @@ paths:
     post:
       tags: [Governance]
       summary: Generate a password, a passphrase or a username
-      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list. A username (type username) as Bitwarden's generator makes them: a random word from the same list (username_type word, with capitalise and include_number, four digits), email with +random before its @ (plus_email), a random address at domain (catch_all), or, for a person, a new alias at their email forwarding service (forwarded: forwarder, and website, the site it is for, if any), which Beacon's server asks for with the API token saved in their vault preferences, describing it as generated by Beacon for the site; the random part is eight lower-case letters and digits. Nothing generated is kept; a forwarded alias is recorded, without the token. A service that refuses answers vault.forwarder (502) with what it said; one out of reach the same; no token saved is bad_input; an agent vault.denied."
+      description: "Any person or agent. crypto/rand; a passphrase from the EFF large word list. A username (type username) as Bitwarden's generator makes them: a random word from the same list (username_type word, with capitalise and include_number, four digits), email with +random before its @ (plus_email), a random address at domain (catch_all), or, for a person, a new alias at their email forwarding service (forwarded: forwarder, and website, the site it is for, if any), which Beacon's server asks for with the API token saved in their vault preferences, describing it as generated by Beacon for the site; the random part is eight lower-case letters and digits. Nothing generated is kept; a forwarded alias is recorded, without the token. A service that refuses answers vault.forwarder (502) with what it said; one out of reach the same; no token saved is bad_input; an agent auth.person_required."
       requestBody:
         required: false
         content:
@@ -4553,7 +4555,7 @@ paths:
     post:
       tags: [Governance]
       summary: Preview an import
-      description: "A person: what the file holds and what cannot be imported, changing nothing."
+      description: "What the file holds and what cannot be imported, changing nothing: whoever may import it there."
       requestBody:
         required: true
         content:
@@ -4570,7 +4572,7 @@ paths:
     post:
       tags: [Governance]
       summary: Import a file
-      description: "A person, into their own vault or a collection they may edit, in one commit; folders are made by name. Recorded."
+      description: "Into a collection the caller may edit or the person's own vault (an agent's: its owner's, with an edit grant there), in one commit. Folders are made by name in that person's vault, and left out when an agent may not edit there. Recorded."
       requestBody:
         required: true
         content:
@@ -4587,25 +4589,25 @@ paths:
     post:
       tags: [Governance]
       summary: Export
-      description: "A person, giving their password: their own vault, a collection they manage, or, for an owner, the whole organisation (organization: every collection at once, named in the file as Bitwarden's organisation export names them, each item with its collectionIds), in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection or the organisation, an organisation's, each item's collections named in collections and joined by commas; an API credential is a login; linked fields are left out). Recorded; the organisation's export is also told in the alert chat. Someone other than an owner asking for the organisation gets vault.denied."
+      description: "A person giving their password, or an agent, whose credential is its proof: their own vault (an agent's: its owner's, with a read grant there), a collection they manage (an agent: one it may read and its owner manages), or, for whoever administers the vault, the whole organisation (organization: every collection at once, named in the file as Bitwarden's organisation export names them, each item with its collectionIds), in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection or the organisation, an organisation's, each item's collections named in collections and joined by commas; an API credential is a login; linked fields are left out). An agent's file holds only the items it may read. Recorded; the organisation's export, and an agent's of a collection, are also told in the alert chat. Someone else asking for the organisation gets vault.denied."
       requestBody:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [format, password], properties: {format: {type: string, enum: [json, encrypted_json, csv]}, collection_id: {type: string}, organization: {type: boolean, description: "Every collection at once: owners only; not with collection_id"}, password: {type: string}, export_password: {type: string, minLength: 8}}}
+            schema: {type: object, additionalProperties: false, required: [format], properties: {format: {type: string, enum: [json, encrypted_json, csv]}, collection_id: {type: string}, organization: {type: boolean, description: "Every collection at once, for whoever administers the vault; not with collection_id"}, password: {type: string, description: "Required of a person"}, export_password: {type: string, minLength: 8}}}
       responses:
         "200":
           description: Export
           content:
             application/json:
-              schema: {type: object, properties: {filename: {type: string}, content: {type: string}, items: {type: integer}, attachments_left_out: {type: integer, description: "Files on the exported items, which an export never holds, as in Bitwarden"}, items_left_out: {type: integer, description: "csv: the cards, identities and SSH keys a CSV file cannot hold, as in Bitwarden"}, passkeys_left_out: {type: integer, description: "json and csv: the passkeys a file without a password leaves out; their private keys leave Beacon only in encrypted_json"}}}
+              schema: {type: object, properties: {filename: {type: string}, content: {type: string}, items: {type: integer}, attachments_left_out: {type: integer, description: "Files on the exported items, which an export never holds, as in Bitwarden"}, items_left_out: {type: integer, description: "csv: the cards, identities and SSH keys a CSV file cannot hold, as in Bitwarden"}, passkeys_left_out: {type: integer, description: "json and csv, and every file of an agent's: the passkeys left out; their private keys leave Beacon only in a person's encrypted_json"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/reports/breaches:
     post:
       tags: [Governance]
       summary: The breaches an account was in
       description: >-
-        A person: asks Have I Been Pwned which breaches an account (an email address or a username) was in, with the API key an
+        A person, or an agent that may read some item: asks Have I Been Pwned which breaches an account (an email address or a username) was in, with the API key an
         owner saved in the vault's settings (hibp_api_key; vault.breach_check_off without one), and lists for each the caller's
         logins under that account for the breached site whose password has not changed since. Only the account leaves Beacon; the
         audit records the check without it.
@@ -4641,7 +4643,7 @@ paths:
     get:
       tags: [Governance]
       summary: Vault health
-      description: "A person, over the items whose secrets they may see: weak, reused, unsecured (http) addresses and old passwords; exposed passwords only when exposed=true and an owner switched the check on (only five hexadecimal digits of each password's SHA-1 leave Beacon)."
+      description: "Over the items whose secrets the caller may see (an agent that may read none gets vault.denied): weak, reused, unsecured (http) addresses and old passwords; exposed passwords only when exposed=true and an owner switched the check on (only five hexadecimal digits of each password's SHA-1 leave Beacon)."
       parameters:
         - {name: old_days, in: query, schema: {type: integer, default: 365}}
         - {name: exposed, in: query, schema: {type: boolean}}

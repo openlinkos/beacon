@@ -201,7 +201,8 @@ var vaultRefusals = []string{"grants.go", "collections.go", "send.go", "send_fil
 
 // notInConsole are what only a script meets there: the console's own forms never send such a request.
 var notInConsole = []string{
-	"the mode is use or read", "grant either an item_id or a collection_id",
+	"the mode is use, read, edit or manage", "grant one of an item_id, a collection_id and personal",
+	"a grant you give ends no later than your own there, at %s", // only an agent's grant is held to its own
 	"a member's permission is view_without_secrets, view, edit or manage", "a member's kind is person or group",
 	"a Send's type and file stay as they were made; make a new Send for another", "a file Send's file stays as it was made; make a new Send for another",
 	"hide_text is for a text Send; a file Send shows its file's name and size alone", "send the ciphertext and its iv together",
