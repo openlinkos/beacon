@@ -239,7 +239,7 @@ func deliveredAlert(service, status string) alertmanager.Webhook {
 func TestFirstMessageHasButtons(t *testing.T) {
 	f, srv := newFakeTelegram(t, "123:ABC")
 	s, e, _ := pressEnv(t)
-	if _, err := s.Save(context.Background(), Actor{Name: "alice", Via: "api"}, Input{Name: "Ops chat", Type: "telegram", Default: true,
+	if _, err := s.Save(context.Background(), Actor{Name: "alice", Via: "api", Administers: true}, Input{Name: "Ops chat", Type: "telegram", Default: true,
 		Settings: map[string]string{"chat_id": "-100123", "api_url": srv.URL, "actions": "on"}, Secrets: map[string]string{"bot_token": "123:ABC"}}, false); err != nil {
 		t.Fatal(err)
 	}

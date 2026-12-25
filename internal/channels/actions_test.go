@@ -195,7 +195,7 @@ func TestTelegramPressAcknowledgesForThePersonOnCall(t *testing.T) {
 	f, srv := newFakeTelegram(t, "123:ABC")
 	s, e, g := pressEnv(t)
 	ctx := context.Background()
-	who := Actor{Name: "alice", Via: "api"}
+	who := Actor{Name: "alice", Via: "api", Administers: true}
 
 	// with actions off, the channel sends as it always has, and nothing listens
 	v, err := s.Save(ctx, who, Input{Name: "Ops chat", Type: "telegram", Default: true, Settings: map[string]string{"chat_id": "-100123", "api_url": srv.URL},
@@ -269,12 +269,71 @@ func TestTelegramPressAcknowledgesForThePersonOnCall(t *testing.T) {
 	}
 }
 
+// TestPressesFromAnotherServer: whoever pressed a button is whom the chat's server names, so a channel whose
+// actions are on asks another server than Telegram's only as someone who administers set it up; everything
+// else about such a channel, and either of the two alone, is anyone's who changes channels.
+func TestPressesFromAnotherServer(t *testing.T) {
+	s, _, _ := pressEnv(t)
+	ctx := context.Background()
+	admin, other := Actor{Name: "alice", Via: "api", Administers: true}, Actor{Name: "alice / tuner", Via: "api"}
+	settings := func(api, actions string) map[string]string {
+		return map[string]string{"chat_id": "-100123", "api_url": api, "actions": actions}
+	}
+	const own, elsewhere = "https://telegram.example.com", "https://telegram.example.net"
+	token := map[string]string{"bot_token": "123:ABC"}
+	add := func(who Actor, id, api, actions string) error {
+		_, err := s.Save(ctx, who, Input{ID: id, Name: id, Type: "telegram", Settings: settings(api, actions), Secrets: token}, false)
+		return err
+	}
+	for _, c := range []struct {
+		id, api, actions string
+		want             error
+	}{
+		{"both", own, "on", ErrPresses}, {"spaced", " " + own + "/", "on", ErrPresses},
+		{"address", own, "off", nil}, {"actions", "", "on", nil}, {"default", telegram.DefaultAPI + "/", "on", nil},
+	} {
+		if err := add(other, c.id, c.api, c.actions); !errors.Is(err, c.want) {
+			t.Errorf("%s, by someone who does not administer: %v", c.id, err)
+		}
+	}
+	if err := add(admin, "owners", own, "on"); err != nil {
+		t.Fatal(err)
+	}
+	change := func(who Actor, id string, settings, secrets map[string]string) error {
+		_, err := s.Save(ctx, who, Input{ID: id, Name: "renamed", Settings: settings, Secrets: secrets}, true)
+		return err
+	}
+	for what, err := range map[string]error{
+		"switches actions on at another server": change(other, "address", settings(own, "on"), nil),
+		"gives an address to one with actions":  change(other, "actions", settings(own, "on"), token),
+		"changes the address":                   change(other, "owners", settings(elsewhere, "on"), token),
+		"changes the bot":                       change(other, "owners", settings(own, "on"), map[string]string{"bot_token": "456:DEF"}),
+	} {
+		if !errors.Is(err, ErrPresses) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	for _, c := range []struct {
+		what string
+		err  error
+	}{
+		{"renames it", change(other, "owners", settings(own, "on"), nil)},
+		{"changes the bot, as an owner", change(admin, "owners", settings(own, "on"), map[string]string{"bot_token": "456:DEF"})},
+		{"moves it, as an owner", change(admin, "owners", settings(elsewhere, "on"), token)},
+		{"switches its actions off", change(other, "owners", settings(elsewhere, "off"), nil)},
+	} {
+		if c.err != nil {
+			t.Errorf("%s: %v", c.what, c.err)
+		}
+	}
+}
+
 func TestTelegramWebhookIsReportedNotRemoved(t *testing.T) {
 	f, srv := newFakeTelegram(t, "123:ABC")
 	f.webhook = "https://hooks.example.com/telegram/secret-path"
 	s, _, _ := pressEnv(t)
 	ctx := context.Background()
-	v, err := s.Save(ctx, Actor{Name: "alice", Via: "api"}, Input{Name: "Ops chat", Type: "telegram", Settings: map[string]string{"chat_id": "-100123", "api_url": srv.URL, "actions": "on"},
+	v, err := s.Save(ctx, Actor{Name: "alice", Via: "api", Administers: true}, Input{Name: "Ops chat", Type: "telegram", Settings: map[string]string{"chat_id": "-100123", "api_url": srv.URL, "actions": "on"},
 		Secrets: map[string]string{"bot_token": "123:ABC"}}, false)
 	if err != nil {
 		t.Fatal(err)
@@ -307,7 +366,7 @@ func TestOnlyTheLeaderReceivesPresses(t *testing.T) {
 	}
 	quick(standby)
 	ctx := context.Background()
-	v, err := standby.Save(ctx, Actor{Name: "alice", Via: "api"}, Input{Name: "Ops chat", Type: "telegram", Settings: map[string]string{"chat_id": "-100123", "api_url": srv.URL, "actions": "on"},
+	v, err := standby.Save(ctx, Actor{Name: "alice", Via: "api", Administers: true}, Input{Name: "Ops chat", Type: "telegram", Settings: map[string]string{"chat_id": "-100123", "api_url": srv.URL, "actions": "on"},
 		Secrets: map[string]string{"bot_token": "123:ABC"}}, false)
 	if err != nil {
 		t.Fatal(err)

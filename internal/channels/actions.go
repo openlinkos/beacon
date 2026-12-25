@@ -42,6 +42,17 @@ func channelActionsOn(c store.NotificationChannel) bool {
 	return (c.Type == "telegram" || c.Type == "slack") && actionsOn(c.Settings)
 }
 
+// telegramAPI is the server a Telegram channel's bot is asked at.
+func telegramAPI(settings map[string]string) string {
+	return strings.TrimRight(get(settings, "api_url", telegram.DefaultAPI), "/")
+}
+
+// actionsElsewhere reports whether a channel takes its presses from a server other than its chat's own: a
+// Telegram channel may name one. Slack's address is fixed.
+func actionsElsewhere(typ string, settings map[string]string) bool {
+	return typ == "telegram" && actionsOn(settings) && telegramAPI(settings) != telegram.DefaultAPI
+}
+
 var (
 	slackChannelRe = regexp.MustCompile(`^[CGD][A-Z0-9]{2,20}$`)
 	telegramChatRe = regexp.MustCompile(`^(-?[0-9]{1,20}|@[A-Za-z][A-Za-z0-9_]{3,31})$`)

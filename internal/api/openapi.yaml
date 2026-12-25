@@ -4677,7 +4677,7 @@ paths:
     put:
       tags: [Governance]
       summary: Validate, persist and hot-reload runtime system settings and encrypted secrets
-      description: "Scopes: accounts:write and config:write; an agent needs the owner preset, as the settings of every section are changed (PATCH /settings/{section} says which it may change without). Audited and echoed to the alert chat."
+      description: "Scopes: accounts:write and config:write; an agent needs the owner preset, as the settings of every section are changed (PATCH /settings/{section} says which it may change without). The recipients take an owner, as PATCH /settings/alerting says. Audited and echoed to the alert chat."
       requestBody:
         required: true
         content:
@@ -4821,7 +4821,10 @@ paths:
       description: >-
         Scopes: accounts:write and config:write. With them an agent changes alerting and probe; the other sections
         say how people sign in and get their mail, where the vault's secrets may go and how long the record is kept,
-        and take the owner preset (auth.scope otherwise). settings is a JSON merge patch (RFC 7386) of the
+        and take the owner preset (auth.scope otherwise). In alerting, feishu.on_call (the recipients, with their
+        ids in the chats) and the secrets feishu_verification_token and feishu_encrypt_key say who acts on an
+        alert in the chat, so only an owner, or an owner's agent with the owner preset, changes them; a token
+        made with beacon token create does not (auth.scope). settings is a JSON merge patch (RFC 7386) of the
         section's keys (settings.not_in_section, 400, for another key); secrets sets the section's secrets
         ("" clears one). In alerting, agents is the list of healing rules, so a patch sends all of it. Each has a
         name for people and an id, its key: one sent without an id keeps that of the rule with its name, or has
@@ -9961,7 +9964,7 @@ paths:
     post:
       tags: [Monitoring]
       summary: Add a notification channel
-      description: "Scope: config:write. apply_to_all adds it to every monitor; default gives it to new monitors and to alerts of no monitor. severities and hours limit what it takes: an alert it does not take is in the alert's record of notifications (skipped); one that still fires when its hours begin is told then; a recovery goes where its alert went, at any hour. A change that would leave critical alerts with no channel and no recipient at some hour is refused (bad_input), and the error names the hours; so are such changes of the monitors (config.invalid) and of the settings (settings.invalid)."
+      description: "Scope: config:write; a telegram channel with actions on and an api_url of its own takes an owner, or an owner's agent with the owner preset (auth.scope otherwise), since that server says who pressed a button. apply_to_all adds it to every monitor; default gives it to new monitors and to alerts of no monitor. severities and hours limit what it takes: an alert it does not take is in the alert's record of notifications (skipped); one that still fires when its hours begin is told then; a recovery goes where its alert went, at any hour. A change that would leave critical alerts with no channel and no recipient at some hour is refused (bad_input), and the error names the hours; so are such changes of the monitors (config.invalid) and of the settings (settings.invalid)."
       requestBody:
         required: true
         content:
@@ -9990,7 +9993,7 @@ paths:
     put:
       tags: [Monitoring]
       summary: Change a notification channel
-      description: "Scope: config:write. Secrets left out keep their values while the channel sends where it did: another host, port or region, or TLS turned off, gives its secrets again (bad_input: the destination changed), but for a signing secret, which is never sent; a new path asks for nothing. One given as an empty string is cleared. Its type cannot change."
+      description: "Scope: config:write. Secrets left out keep their values while the channel sends where it did: another host, port or region, or TLS turned off, gives its secrets again (bad_input: the destination changed), but for a signing secret, which is never sent; a new path asks for nothing. One given as an empty string is cleared. Its type cannot change. On a telegram channel with actions on and an api_url of its own, only an owner, or an owner's agent with the owner preset, sets the two together or changes api_url or bot_token (auth.scope otherwise)."
       parameters: [{$ref: "#/components/parameters/ID"}]
       requestBody:
         required: true

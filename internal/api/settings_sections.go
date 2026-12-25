@@ -351,6 +351,8 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		writeJSON(w, http.StatusOK, out)
 	case errors.Is(err, config.ErrSettingsConflict):
 		writeError(w, http.StatusConflict, "settings.conflict", err.Error())
+	case errors.Is(err, config.ErrRecipients):
+		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
 	case errors.Is(err, store.ErrUnrecorded):
 		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
 	default:

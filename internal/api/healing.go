@@ -93,9 +93,10 @@ func (s *Server) runAlertJob(w http.ResponseWriter, r *http.Request, p store.Pri
 
 // savedBy says in upd who saves the settings, for the healing rules that run a job with the rights of whoever
 // saved them: p's key when it is a person or an agent that may run jobs, or no one; the credential p came with,
-// since an OAuth sign-in may allow less than the agent has; and whether p is an agent.
+// since an OAuth sign-in may allow less than the agent has; whether p is an agent; and whether p may change
+// who the recipients are, which only who administers does.
 func savedBy(p store.Principal, upd *config.SettingsInput) {
-	upd.ByAgent = p.Agent != ""
+	upd.ByAgent, upd.SamePeople = p.Agent != "", !p.Administers()
 	if p.ActsForPerson() && p.Has("machines:ssh") {
 		upd.By, upd.ByCred = p.Key(), p.Cred()
 	}

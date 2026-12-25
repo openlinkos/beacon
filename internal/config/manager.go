@@ -32,6 +32,9 @@ const (
 // ErrSettingsConflict indicates that a concurrent update modified the settings since if_version.
 var ErrSettingsConflict = errors.New("settings changed since if_version")
 
+// ErrRecipients refuses a change of who people are in the chat to whoever does not administer.
+var ErrRecipients = errors.New("the recipients, and the keys Feishu's callbacks are checked with, say who acts on an alert in the chat: only an owner, or an owner's agent with the owner role, changes them")
+
 type storedSecrets struct {
 	RulesToken              string                 `json:"rules_token,omitempty"`
 	FeishuAppID             string                 `json:"feishu_app_id,omitempty"`
@@ -141,6 +144,10 @@ type SettingsInput struct {
 	// ByAgent says that an agent changes them, whether or not it may run jobs: a rule it switches on runs as
 	// the agent, not as whoever saved it.
 	ByAgent bool `json:"-"`
+	// SamePeople holds the change to who people are in the chat now (ErrRecipients): whoever makes it does not
+	// administer (store.Principal.Administers). A recipient's press on a card or a message acts as that person,
+	// so whoever chose the recipients, or the keys the presses are checked with, would act as anyone.
+	SamePeople bool `json:"-"`
 	// gone are the agents that are no more (names.go): the rules they saved are nobody's.
 	gone []string
 }
@@ -564,6 +571,11 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 	if err != nil {
 		m.mu.Unlock()
 		return nil, SettingsView{}, err
+	}
+	if in.SamePeople && (!slices.Equal(nextCfg.Feishu.OnCall, m.raw.Feishu.OnCall) ||
+		nextSec.FeishuVerificationToken != m.sec.FeishuVerificationToken || nextSec.FeishuEncryptKey != m.sec.FeishuEncryptKey) {
+		m.mu.Unlock()
+		return nil, SettingsView{}, ErrRecipients
 	}
 	compiled, err := Compile(nextCfg, nextSec)
 	if err == nil {

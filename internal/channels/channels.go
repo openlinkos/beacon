@@ -50,6 +50,8 @@ var (
 	ErrBadInput = errors.New("bad input")
 	ErrExists   = errors.New("a notification channel has that id")
 	ErrChanged  = errors.New("the channel changed since it was read; read it again")
+	// ErrPresses refuses a channel that has Beacon take the word of a server for who presses its buttons.
+	ErrPresses = errors.New("a channel with actions on and an API address of its own is set up by an owner, or by an owner's agent with the owner role: that server tells Beacon who presses its buttons. Leave out actions or api_url, or ask an owner")
 )
 
 // sealContext binds a channel's sealed secrets to the channel.
@@ -80,6 +82,8 @@ type Deps struct {
 // Actor is who changes channels.
 type Actor struct {
 	Name, Via string
+	// Administers says that they decide what an owner decides (store.Principal.Administers).
+	Administers bool
 }
 
 // Service holds the channels.
@@ -555,7 +559,9 @@ func errCarried(names []string) error {
 
 // Save adds a channel (no id: one made from its name) or changes one (id given and existing, when
 // existing is true). Secrets left out keep their values, while the channel sends where it did: a change
-// of its destination gives the secrets again (carried).
+// of its destination gives the secrets again (carried). Who pressed a button is what the chat's server
+// says, and a recipient's press acts as that person, so only who administers has Beacon ask another server
+// than the chat's own (actionsElsewhere), or changes the bot it asks there (ErrPresses).
 func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) (View, error) {
 	in.Name, in.Type = strings.TrimSpace(in.Name), strings.ToLower(strings.TrimSpace(in.Type))
 	if in.Name == "" || len(in.Name) > 100 || strings.ContainsAny(in.Name, "\r\n") {
@@ -608,6 +614,10 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	settings, err := fill(in, current, false)
 	if err != nil {
 		return View{}, err
+	}
+	if !who.Administers && actionsElsewhere(in.Type, settings) &&
+		(!actionsElsewhere(in.Type, c.Settings) || telegramAPI(settings) != telegramAPI(c.Settings) || saved["bot_token"] != current["bot_token"]) {
+		return View{}, ErrPresses
 	}
 	moved := !maps.Equal(saved, current) || !maps.Equal(c.Settings, settings)
 	in.TitleTemplate, in.BodyTemplate = strings.TrimSpace(in.TitleTemplate), strings.TrimRightFunc(in.BodyTemplate, unicode.IsSpace)

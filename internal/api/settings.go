@@ -30,7 +30,8 @@ func (s *Server) registerSettings(mux *http.ServeMux) {
 
 // mayChange reports whether p may change settings, answering a refusal. Everyone needs accounts:write and
 // config:write, which people have as owners. Monitoring's own (the notification rules, the healing rules, the
-// built-in probe) take no more. The others say how people sign in and get their mail, where the vault's
+// built-in probe) take no more, but for who the recipients are, which only who administers changes
+// (config.ErrRecipients). The others say how people sign in and get their mail, where the vault's
 // secrets may go and how long the record is kept, so whoever changes them could become anyone: they are an
 // owner's, and an agent's with the owner preset (store.Principal.Administers), not a custom agent's that was
 // given the two scopes. A token of its own has them by its scopes, as before.
@@ -103,6 +104,8 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 		}{view, warning()})
 	case errors.Is(err, config.ErrSettingsConflict):
 		writeError(w, http.StatusConflict, "settings.conflict", err.Error())
+	case errors.Is(err, config.ErrRecipients):
+		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
 	case errors.Is(err, store.ErrUnrecorded):
 		writeError(w, http.StatusServiceUnavailable, "audit.not_recorded", err.Error())
 	default:
