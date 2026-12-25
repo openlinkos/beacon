@@ -132,9 +132,10 @@ func (s *Store) CreateAgentRecorded(a Agent, keys []SSHKey, check func() error, 
 }
 
 // CreateAgentTokenRecorded is CreateAgentToken, writing what record gives for the new token in the same
-// transaction, if check allows it for the agent as it is then.
-func (s *Store) CreateAgentTokenRecorded(agent string, ttl time.Duration, by string, check func(Agent) error, record func(Token) []AuditEntry) (string, Token, error) {
-	return s.createAgentToken(agent, ttl, by, check, record)
+// transaction, if check allows it for the agent as it is then. cred is the credential of who issues it
+// (Principal.Cred): one that comes from an OAuth sign-in gives a token that ends with that sign-in.
+func (s *Store) CreateAgentTokenRecorded(agent string, ttl time.Duration, by, cred string, check func(Agent) error, record func(Token) []AuditEntry) (string, Token, error) {
+	return s.createAgentToken(agent, ttl, by, cred, check, record)
 }
 
 // AddAccountSSHKeyRecorded is AddAccountSSHKey, writing what record gives in the same transaction.

@@ -227,7 +227,8 @@ func putGrant(tx kv.Tx, g Grant) error {
 	return tx.Put(bucketGrants, []byte(g.ID), v)
 }
 
-// deleteGrants deletes the grants that match, with their access tokens and the keys added with them. Their
+// deleteGrants deletes the grants that match, with their access tokens, and the tokens and the keys made
+// through them. Their
 // refresh and access tokens are retired at now (retired.go): the client may go on sending them for a while,
 // and its retries are not guesses.
 func deleteGrants(tx kv.Tx, now time.Time, match func(Grant) bool) error {
@@ -243,10 +244,13 @@ func deleteGrants(tx kv.Tx, now time.Time, match func(Grant) bool) error {
 	if len(gone) == 0 {
 		return nil
 	}
-	for id := range gone { // the keys an agent added with this grant go with it
+	for id := range gone { // the keys and the tokens made through this grant go with it
 		if err := dropKeys(tx, "grant:"+id); err != nil {
 			return err
 		}
+	}
+	if err := dropMinted(tx, now, gone); err != nil {
+		return err
 	}
 	access, err := deleteAccess(tx, func(a accessRecord) bool { return gone[a.Grant] })
 	if err != nil {

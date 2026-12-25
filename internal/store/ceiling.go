@@ -460,7 +460,7 @@ func principalIn(tx kv.Tx, key, cred string, since, now time.Time) (Principal, b
 			if !decodeKey(tx, bucketTokens, []byte(with.Name), &t) || t.Agent != sub.Name || !now.Before(t.Expires) || t.Created.After(since) {
 				return Principal{}, false
 			}
-			return agentPrincipal(tx, sub.Name, now)
+			return agentTokenPrincipal(tx, t, now)
 		}
 		for _, g := range grants(tx, func(g Grant) bool { return cred == "grant:"+g.ID && g.Agent == sub.Name }) {
 			if now.Before(g.Expires) {

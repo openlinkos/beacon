@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
@@ -552,4 +554,145 @@ func TestAgentsTakeOverNobodyBeyondThem(t *testing.T) {
 	e.rule(store.SubjectAgent, "root", store.AccessRule{Clusters: store.MachineSelector{Names: []string{"prod"}}})
 	_, err = e.Bridge.ResetLink(ctx, root, "bob")
 	e.must(err)
+}
+
+// TestWhatASignInGivesEndsWithIt: a person lets a client in for a time and can end that. The tokens and keys
+// that whoever holds the sign-in makes with it, for its agent, for another or with a token it made, end with
+// it, expire no later, and as its own agent do no more than the consent allowed. A token's successor does not
+// end with the token: that is how a harness rotates it.
+func TestWhatASignInGivesEndsWithIt(t *testing.T) {
+	e := newAdminEnv(t)
+	ctx := context.Background()
+	shift := time.Duration(0)
+	now := func() time.Time { return time.Now().Add(shift) }
+	e.Store.SetClock(now)
+	static := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.NamedAccess("edge-1")})
+	e.agent(bridge.AgentInput{Name: "helper", Owner: "bob", Preset: "readonly"})
+	signIn := func() (bridge.Actor, store.Grant) {
+		t.Helper()
+		g, err := e.Store.CreateGrant(store.Grant{Agent: "root", Client: "c", ClientName: "C", Preset: store.PresetOwner,
+			MachineAccess: store.AllAccess(), Expires: now().Add(2 * time.Hour)}, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, ok := e.Store.Authenticate(g.Access)
+		if !ok {
+			t.Fatal("the sign-in does not work")
+		}
+		return bridge.ActorOf(p, "api"), g.Grant
+	}
+	actor := func(secret string) bridge.Actor {
+		t.Helper()
+		p, ok := e.Store.Authenticate(secret)
+		if !ok {
+			t.Fatal("the token does not work")
+		}
+		return bridge.ActorOf(p, "api")
+	}
+	issue := func(who bridge.Actor, agent string) bridge.AgentCreated {
+		t.Helper()
+		out, err := e.Bridge.NewAgentToken(ctx, who, agent, 90*24*time.Hour)
+		if err != nil {
+			t.Fatalf("a token for %s: %v", agent, err)
+		}
+		return out
+	}
+	addKey := func(who bridge.Actor, agent string) string {
+		t.Helper()
+		line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(testutil.Signer(t).PublicKey())))
+		k, err := e.Bridge.AddSSHKey(ctx, who, agent, line, "")
+		if err != nil {
+			t.Fatalf("a key for %s: %v", agent, err)
+		}
+		return k.Fingerprint
+	}
+	for _, ending := range []string{"revoked", "expired"} {
+		before := len(e.Store.Tokens())
+		who, g := signIn()
+		own := issue(who, "root")
+		second := issue(actor(own.Secret), "root")
+		made, err := e.Bridge.CreateAgent(ctx, who, bridge.AgentInput{Name: "made-" + ending, Owner: "carol", Preset: "readonly", TTL: 48 * time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		tokens := map[string]bridge.AgentCreated{"its own": own, "one more": second, "another agent's": issue(who, "helper"), "a new agent's": made}
+		keys := map[string]string{"its own": addKey(who, "root"), "one more": addKey(actor(own.Secret), "root"), "another agent's": addKey(who, "helper")}
+		check := func(when string, live bool) {
+			t.Helper()
+			for what, tok := range tokens {
+				if _, ok := e.Store.Authenticate(tok.Secret); ok != live {
+					t.Errorf("%s: %s token works %v", when, what, ok)
+				}
+				if tok.Token.Expires.After(g.Expires) {
+					t.Errorf("%s token lasts beyond the sign-in: %s", what, tok.Token.Expires)
+				}
+			}
+			for what, fp := range keys {
+				if _, ok := e.Store.PrincipalBySSHKey(fp); ok != live {
+					t.Errorf("%s: %s key works %v", when, what, ok)
+				}
+			}
+		}
+		check("during the sign-in", true)
+		p, _ := e.Store.Authenticate(own.Secret)
+		if me, err := e.Bridge.Whoami(p, "api"); err != nil || me.Credential != "token" || me.Name != own.Token.Name {
+			t.Errorf("who the token is: %+v %v", me, err)
+		}
+		if r, err := e.Bridge.RenewToken(ctx, p, "api"); err != nil || r.Token.Expires.After(g.Expires) {
+			t.Errorf("a renewal goes beyond the sign-in: %+v %v", r.Token, err)
+		} else {
+			tokens["renewed"] = bridge.AgentCreated{Secret: r.Secret, Token: own.Token}
+		}
+		opened := actor(own.Secret)
+		if ending == "revoked" {
+			if err := e.Bridge.RevokeGrant(ctx, e.cli, g.ID); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			shift += 3 * time.Hour
+		}
+		check(ending, false)
+		if n := len(e.Store.Tokens()); n != before {
+			t.Errorf("%s: %d tokens listed, %d before the sign-in", ending, n, before)
+		}
+		q, _ := e.Store.Principal("agent:root")
+		if e.Store.CredentialLive(opened.Cred, q) {
+			t.Errorf("%s: what the token opened stays open", ending)
+		}
+		if err := e.Store.RefreshTokens(); err != nil {
+			t.Fatal(err)
+		}
+		check(ending+", after a restart", false)
+	}
+
+	// the consent holds the token as it holds the sign-in, whatever its agent is given later
+	who, _ := signIn()
+	narrow, err := e.Store.CreateGrant(store.Grant{Agent: "root", Client: "c", ClientName: "C", Preset: store.PresetOwner,
+		MachineAccess: store.NamedAccess("edge-1"), Expires: now().Add(2 * time.Hour)}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wide, held := issue(who, "root"), issue(actor(narrow.Access), "root")
+	key := addKey(actor(held.Secret), "root")
+	all := store.AllAccess()
+	if _, err := e.Bridge.UpdateAgent(ctx, e.cli, "root", bridge.AgentUpdate{Machines: &all}); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := e.Store.Authenticate(wide.Secret); !ok || !p.Covers("edge-2") {
+		t.Errorf("a token of a sign-in for all machines: %v", ok)
+	}
+	if p, ok := e.Store.Authenticate(held.Secret); !ok || p.Covers("edge-2") {
+		t.Errorf("a token goes beyond its sign-in's consent (works %v)", ok)
+	}
+	if p, ok := e.Store.PrincipalBySSHKey(key); !ok || p.Covers("edge-2") {
+		t.Errorf("a key goes beyond its sign-in's consent (works %v)", ok)
+	}
+
+	next := issue(static, "root")
+	if err := e.Store.RevokeToken(strings.TrimPrefix(static.Cred, "token:")); err != nil {
+		t.Fatal(err)
+	}
+	if p, ok := e.Store.Authenticate(next.Secret); !ok || !p.Administers() {
+		t.Error("a token issued with one that was replaced ended with it")
+	}
 }

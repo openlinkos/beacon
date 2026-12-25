@@ -542,7 +542,7 @@ func TestChecksAreAskedInTheWrite(t *testing.T) {
 			return err
 		},
 		"a token": func() error {
-			_, _, err := s.CreateAgentTokenRecorded("claude", time.Hour, "test", ofClaude, nil)
+			_, _, err := s.CreateAgentTokenRecorded("claude", time.Hour, "test", "", ofClaude, nil)
 			return err
 		},
 		"a key":   func() error { _, err := s.AddAgentSSHKeyRecorded("claude", key, ofClaude, nil); return err },

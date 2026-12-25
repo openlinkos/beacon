@@ -51,7 +51,7 @@ func (s *Store) TeamPrincipal(tx kv.Tx, p Principal) (Principal, Agent, bool) {
 			token.Agent != p.Agent || !matchesTeamToken(token, p.proof.hash, now) {
 			return Principal{}, Agent{}, false
 		}
-		current, _ = agentPrincipal(tx, token.Agent, now)
+		current, _ = agentTokenPrincipal(tx, token, now)
 	case proofAccess:
 		var a accessRecord
 		if p.Agent == "" || !decodeKey(tx, bucketAccess, []byte(p.proof.hash), &a) || a.Grant != p.Grant || !now.Before(a.Expires) {

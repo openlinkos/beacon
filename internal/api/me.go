@@ -148,10 +148,10 @@ func (s *Server) MeOf(p store.Principal, lang i18n.Lang) Me {
 		Admin: p.Has("accounts:write"), MachineScope: bridge.MachineScope(p.MachineAccess),
 		MachineAccessView: bridge.AccessView(p.MachineAccess), Features: s.features(), Version: buildinfo.Version, Expires: p.Expires}
 	switch {
-	case p.Grant != "":
-		out.Credential = "oauth"
 	case p.Token != "":
 		out.Credential = "token"
+	case p.Grant != "":
+		out.Credential = "oauth"
 	default:
 		out.Credential = "console"
 	}

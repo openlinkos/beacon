@@ -89,7 +89,7 @@ func TestRecordedCredentialsRollBack(t *testing.T) {
 	unrecorded("a renewal", err)
 	_, err = s.CreateAgentRecorded(Agent{Name: "gemini", Owner: "olive", Preset: "readonly"}, []SSHKey{key}, nil, func(Agent) []AuditEntry { return entry("agent_create") })
 	unrecorded("an agent with a key", err)
-	_, _, err = s.CreateAgentTokenRecorded("codex", 24*time.Hour, "test", nil, func(Token) []AuditEntry { return entry("agent_token") })
+	_, _, err = s.CreateAgentTokenRecorded("codex", 24*time.Hour, "test", "", nil, func(Token) []AuditEntry { return entry("agent_token") })
 	unrecorded("an agent's token", err)
 	unrecorded("a person's key", s.AddAccountSSHKeyRecorded("olive", key, func(_, _ Account) []AuditEntry { return entry("ssh_key_add") }))
 	_, err = s.AddAgentSSHKeyRecorded("codex", key, nil, func(_, _ Agent) []AuditEntry { return entry("ssh_key_add") })

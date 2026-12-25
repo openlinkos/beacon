@@ -900,7 +900,7 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 		if _, ok := b.d.Store.MachineByConnectorKey(k.Fingerprint); ok {
 			return AgentCreated{}, fmt.Errorf("%w: the key %s is already registered; use a key of the agent's own", ErrBadInput, k.Fingerprint)
 		}
-		k.Added = b.now().UTC()
+		k.Added, k.Via = b.now().UTC(), b.d.Store.GrantOf(who.Cred)
 		keys = append(keys, k)
 	}
 	// what who may give, the agent, its keys and its record are one write: a key taken meanwhile, or a
@@ -1039,7 +1039,7 @@ func agentChangeText(a store.Agent) string {
 }
 
 // NewAgentToken gives an agent another static token, for its owner, or an admin who holds what the
-// agent may use (mayEquip).
+// agent may use (mayEquip). One given through an OAuth sign-in ends with that sign-in, at the latest.
 func (b *Bridge) NewAgentToken(ctx context.Context, who Actor, name string, ttl time.Duration) (AgentCreated, error) {
 	a, err := b.manageableAgent(who, name)
 	if err != nil {
@@ -1050,7 +1050,7 @@ func (b *Bridge) NewAgentToken(ctx context.Context, who Actor, name string, ttl 
 
 func (b *Bridge) issueAgentToken(ctx context.Context, who Actor, a store.Agent, ttl time.Duration, may func(store.Agent) error) (AgentCreated, error) {
 	// whether who may, the token and its record are one write: it is not issued without its record
-	secret, t, err := b.d.Store.CreateAgentTokenRecorded(a.Name, ttl, who.Name, may, func(t store.Token) []store.AuditEntry {
+	secret, t, err := b.d.Store.CreateAgentTokenRecorded(a.Name, ttl, who.Name, who.Cred, may, func(t store.Token) []store.AuditEntry {
 		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_token", Target: t.Name,
 			Detail: a.Name + " expires " + t.Expires.UTC().Format(time.DateOnly)}}
 	})
@@ -1339,6 +1339,8 @@ func (b *Bridge) AddSSHKey(ctx context.Context, who Actor, agent, line, comment 
 	k.Added = b.now().UTC()
 	if p, ok := b.caller(who); ok && p.Agent != "" && p.Agent == owner.agent.Name && who.Cred != "" {
 		k.Via = who.Cred // an agent's own key lives as long as the credential it added it with
+	} else {
+		k.Via = b.d.Store.GrantOf(who.Cred) // and one it gives another, as long as the sign-in it came with
 	}
 	// whether who may, the key and its record are one write: it is not added without its record
 	may := func(a store.Agent) error {

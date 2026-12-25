@@ -428,10 +428,10 @@ func (s *Store) RemoveAgent(name string) ([]string, error) {
 // stored and cannot be shown again. The token is called after the agent (name, name-2, …); what it may
 // do is the agent's.
 func (s *Store) CreateAgentToken(agent string, ttl time.Duration, by string) (string, Token, error) {
-	return s.createAgentToken(agent, ttl, by, nil, nil)
+	return s.createAgentToken(agent, ttl, by, "", nil, nil)
 }
 
-func (s *Store) createAgentToken(agent string, ttl time.Duration, by string, check func(Agent) error, record func(Token) []AuditEntry) (string, Token, error) {
+func (s *Store) createAgentToken(agent string, ttl time.Duration, by, cred string, check func(Agent) error, record func(Token) []AuditEntry) (string, Token, error) {
 	if _, ok := s.Agent(agent); !ok {
 		return "", Token{}, fmt.Errorf("%w: no agent %q", ErrNotFound, agent)
 	}
@@ -460,7 +460,10 @@ func (s *Store) createAgentToken(agent string, ttl time.Duration, by string, che
 		for i := 2; tx.Get(bucketTokens, []byte(name)) != nil; i++ {
 			name = fmt.Sprintf("%s-%d", agent, i)
 		}
-		t = Token{Name: name, Hash: hashToken(secret), Agent: agent, Created: now, CreatedBy: by, Expires: now.Add(ttl), Lifetime: ttl}
+		t = Token{Name: name, Hash: hashToken(secret), Agent: agent, Created: now, CreatedBy: by, Expires: now.Add(ttl), Lifetime: ttl, Via: grantOf(tx, cred)}
+		if err := t.withinSignIn(tx, now); err != nil {
+			return err
+		}
 		b, _ := json.Marshal(t)
 		if err := tx.Put(bucketTokens, []byte(name), b); err != nil {
 			return err
@@ -533,8 +536,12 @@ func (s *Store) keyVia(key, fp string) string {
 }
 
 // keyLive reports whether an agent's key still works: the credential it was added with, if any, has
-// not been revoked or expired.
+// not been revoked or expired. That may be another agent's sign-in, for a key given through it.
 func (s *Store) keyLive(k SSHKey, p Principal) bool {
+	if id, ok := strings.CutPrefix(k.Via, "grant:"); ok {
+		g, found := s.Grant(id)
+		return found && s.now().Before(g.Expires)
+	}
 	return k.Via == "" || s.CredentialLive(k.Via, p)
 }
 
@@ -728,7 +735,8 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string, check func
 
 // Principal is who acts and what it may do now: a person (User), an agent (Agent, owned by User), or a
 // token of its own (Token alone: a machine's, or a legacy token). Token or Grant is the credential the
-// request came with, if any; Expires when that credential expires (for an agent signed in by its SSH
+// request came with, if any (both, for a token issued through an OAuth sign-in of the agent's own, which is
+// held to that sign-in as well); Expires when that credential expires (for an agent signed in by its SSH
 // key, when its last credential does). Scopes and MachineAccess are what it may do now: the machine
 // access every layer allows (an agent within its owner, a grant within its agent), without named
 // machines whose access has ended.
@@ -798,10 +806,10 @@ func (p Principal) Key() string {
 // a person.
 func (p Principal) Cred() string {
 	switch {
-	case p.Grant != "":
-		return "grant:" + p.Grant
 	case p.Token != "":
 		return "token:" + p.Token
+	case p.Grant != "":
+		return "grant:" + p.Grant
 	}
 	return ""
 }
@@ -980,11 +988,20 @@ func grantPrincipal(tx kv.Tx, g Grant, now time.Time) (Principal, bool) {
 
 // PrincipalWith resolves a principal by its key (Principal.Key) and the credential it came with
 // (Principal.Cred): an agent reached through an OAuth grant may do what that grant allows, which can be
-// less than the agent may.
+// less than the agent may, and so may one reached with a key or a token it got through the grant.
 func (s *Store) PrincipalWith(key, cred string) (Principal, bool) {
-	if fp, isKey := strings.CutPrefix(cred, "key:"); isKey { // a key an agent added through a grant has that grant's ceiling
-		if via := s.keyVia(key, fp); strings.HasPrefix(via, "grant:") {
-			return s.PrincipalWith(key, via)
+	if fp, isKey := strings.CutPrefix(cred, "key:"); isKey {
+		via := s.keyVia(key, fp)
+		if id, isGrant := strings.CutPrefix(via, "grant:"); isGrant {
+			if g, ok := s.Grant(id); ok && "agent:"+g.Agent != key { // given through another agent's sign-in, which says nothing of this one
+				return s.Principal(key)
+			}
+		}
+		return s.PrincipalWith(key, via)
+	}
+	if name, isToken := strings.CutPrefix(cred, "token:"); isToken {
+		if t, ok := s.mintedToken(name); ok && "agent:"+t.Agent == key {
+			return s.TokenPrincipal(t)
 		}
 		return s.Principal(key)
 	}
@@ -1047,7 +1064,7 @@ func (s *Store) TokenPrincipal(t Token) (Principal, bool) {
 		return p, true
 	}
 	_ = s.db.View(func(tx kv.Tx) error {
-		p, ok = agentPrincipal(tx, t.Agent, now)
+		p, ok = agentTokenPrincipal(tx, t, now)
 		return nil
 	})
 	p.Token, p.Expires = t.Name, t.Expires
@@ -1151,10 +1168,7 @@ func (s *Store) PrincipalBySSHKey(fingerprint string) (Principal, bool) {
 			if !ok || !s.keyLive(k, p) {
 				return Principal{}, false
 			}
-			if strings.HasPrefix(k.Via, "grant:") { // no more than the grant it was added through
-				return s.PrincipalWith(p.Key(), k.Via)
-			}
-			return p, true
+			return s.PrincipalWith(p.Key(), "key:"+fingerprint) // no more than the grant it was added through
 		}
 	}
 	var p Principal
