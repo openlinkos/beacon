@@ -5304,7 +5304,7 @@ paths:
       description: >-
         Scope: alerts:write. Silences the alerts that fire now and those that begin to while it lasts, for at most 24
         hours. A silence made with an agent's credential or a standalone token is recorded and shown, but people are still
-        notified. Audited (silence) and echoed to the alert chat. To silence one alert group, POST /alerts/{id}/silences.
+        notified. Audited (silence) and echoed to the alert chat. To silence one alert group, POST /alerts/{id}/silence.
       requestBody:
         required: true
         content:
