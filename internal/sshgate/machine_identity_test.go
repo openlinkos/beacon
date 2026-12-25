@@ -96,9 +96,9 @@ func TestMachineIsOneRecord(t *testing.T) {
 	}
 }
 
-// TestResumeByPerson: a token pauses the channel and cannot resume it; a person, or beacon on the host,
-// resumes it.
-func TestResumeByPerson(t *testing.T) {
+// TestResumeNotByToken: a token of its own pauses the channel and cannot resume it; a person, or beacon on
+// the host, resumes it.
+func TestResumeNotByToken(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	wide := e.token(t, "wide", store.AllAccess())

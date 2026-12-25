@@ -395,8 +395,46 @@ func wideAgain(r, was store.AccessRule) store.AccessRule {
 	return was
 }
 
-// TestLimitedAgentKeepsToItsMachines: an agent limited to some machines may not pause or resume access for
-// everyone, sees and switches off only the saved jobs on its machines, and ends no session on another.
+// TestPauseNeedsNoMachines: whoever holds machines:write pauses access and resumes it, a person and an agent
+// alike, with a rule for some machines, or for none; whoever does not hold it does neither.
+func TestPauseNeedsNoMachines(t *testing.T) {
+	e := telnetPeople(t)
+	ctx := context.Background()
+	if _, err := e.st.DeleteAccessRule(store.EveryoneRuleID, "alice", "test", nil); err != nil {
+		t.Fatal(err)
+	}
+	e.person(t, "carol", "operator")
+	e.person(t, "dave", "oncall")
+	carol, dave := Actor{Name: "carol", Via: "console", Key: "user:carol"}, Actor{Name: "dave", Via: "console", Key: "user:dave"}
+	if p, _ := e.st.AccountPrincipal("carol"); !p.NoMachines() {
+		t.Fatalf("carol reaches %+v", p.MachineAccess)
+	}
+	boxed := e.agentOf(t, "boxed", "alice", "operator", store.NamedAccess("box"))
+	hers := e.agentOf(t, "hers", "carol", "operator", store.AllAccess())
+	worker := e.agentOf(t, "worker", "alice", "oncall", store.AllAccess())
+	daves := e.agentOf(t, "daves", "dave", store.PresetOwner, store.AllAccess())
+	for _, who := range []Actor{carol, boxed, hers} {
+		for _, no := range []Actor{dave, worker, daves} {
+			if err := e.g.SetPaused(ctx, no, true); !errors.Is(err, ErrForbidden) || e.g.Paused() {
+				t.Errorf("%s pauses it: %v", no.Name, err)
+			}
+		}
+		if err := e.g.SetPaused(ctx, who, true); err != nil || !e.g.Paused() {
+			t.Errorf("%s pauses it: %v", who.Name, err)
+		}
+		for _, no := range []Actor{dave, worker, daves} {
+			if err := e.g.SetPaused(ctx, no, false); !errors.Is(err, ErrResumeForbidden) || !e.g.Paused() {
+				t.Errorf("%s resumes it: %v", no.Name, err)
+			}
+		}
+		if err := e.g.SetPaused(ctx, who, false); err != nil || e.g.Paused() {
+			t.Errorf("%s resumes it: %v", who.Name, err)
+		}
+	}
+}
+
+// TestLimitedAgentKeepsToItsMachines: an agent limited to some machines sees and switches off only the saved
+// jobs on its machines, and ends no session on another.
 func TestLimitedAgentKeepsToItsMachines(t *testing.T) {
 	needShell(t)
 	e := telnetPeople(t)
@@ -407,19 +445,6 @@ func TestLimitedAgentKeepsToItsMachines(t *testing.T) {
 		t.Fatal(err)
 	}
 	boxed := e.agentOf(t, "boxed", "alice", store.PresetOwner, store.NamedAccess("box"))
-	if err := e.g.SetPaused(ctx, boxed, true); !errors.Is(err, ErrForbidden) || e.g.Paused() {
-		t.Errorf("it pauses everyone's access: %v", err)
-	}
-	if err := e.g.SetPaused(ctx, consoleBob, true); err != nil {
-		t.Fatal(err)
-	}
-	if err := e.g.SetPaused(ctx, boxed, false); !errors.Is(err, ErrResumeForbidden) || !e.g.Paused() {
-		t.Errorf("it resumes what someone paused: %v", err)
-	}
-	if err := e.g.SetPaused(ctx, consoleBob, false); err != nil {
-		t.Fatal(err)
-	}
-
 	save := func(name string, machines ...string) ScheduleView {
 		v, err := e.g.SaveSchedule(ctx, consoleBob, store.JobSchedule{Name: name, Command: "true", Machines: machines, Every: 60, Enabled: true}, 0)
 		if err != nil {

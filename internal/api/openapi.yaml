@@ -5840,7 +5840,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Pause access to machines, clusters and databases, people's and agents', closing what is open
-      description: "Scope: machines:write, with access to all machines (machine.forbidden otherwise); a token of its own needs the scope alone"
+      description: "Scope: machines:write, whichever machines the caller reaches"
       responses:
         "200":
           description: State
@@ -5852,7 +5852,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Resume access to machines, clusters and databases
-      description: "Scope: machines:write, with access to all machines, for a person or an agent; anyone else, a token of its own too, gets ssh.resume_forbidden. beacon ssh resume on the host resumes it too."
+      description: "Scope: machines:write, for a person or an agent, whichever machines they reach; a token of its own gets ssh.resume_forbidden. beacon ssh resume on the host resumes it too."
       responses:
         "200":
           description: State

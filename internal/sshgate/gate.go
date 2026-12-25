@@ -467,24 +467,25 @@ func (g *Gate) PausedSince() time.Time {
 }
 
 // ErrResumeForbidden is the answer to whoever may not resume the channel.
-var ErrResumeForbidden = errors.New("resuming SSH access takes machines:write and access to all machines, and not a token of its own; beacon ssh resume on the host resumes it too")
+var ErrResumeForbidden = errors.New("resuming SSH access takes the machines:write scope, and not a token of its own; beacon ssh resume on the host resumes it too")
 
 // mayPause reports whether who may pause the channel or, when resume is set, resume it. It is one rule for
-// people and agents and for both ways, since it stops everyone's work on every machine: machines:write and
-// access to all machines, read afresh. A token of its own pauses it with machines:write alone and never
-// resumes it: nobody stands behind it to decide that work may go on. Beacon on the host does both.
+// people and agents and for both ways: machines:write, read afresh, whichever machines they reach. The pause
+// is the brake, so whoever manages machines can pull it, one whose rules give them some machines or none too,
+// and whoever can pull it can let it go. A token of its own pauses it and never resumes it: nobody stands
+// behind it to decide that work may go on. Beacon on the host does both.
 func (g *Gate) mayPause(who Actor, resume bool) error {
 	if cli(who) {
 		return nil
 	}
 	p, ok := g.livePrincipal(who)
-	if ok && p.Has("machines:write") && (p.ActsForPerson() && p.IsAll() || !p.ActsForPerson() && !resume) {
+	if ok && p.Has("machines:write") && (p.ActsForPerson() || !resume) {
 		return nil
 	}
 	if resume {
 		return ErrResumeForbidden
 	}
-	return fmt.Errorf("%w: pausing SSH access requires the machines:write scope and access to all machines", ErrForbidden)
+	return fmt.Errorf("%w: pausing SSH access requires the machines:write scope", ErrForbidden)
 }
 
 // SetPaused pauses or resumes access, for who may (mayPause). Pausing closes every open client connection
