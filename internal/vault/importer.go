@@ -757,7 +757,10 @@ func (s *Service) importAs(ctx context.Context, resolve func(*state) (who, error
 			if !mine {
 				continue
 			}
-			pr := prefs{Favourite: r.favourite}
+			var pr prefs
+			if w.person() { // an agent files and archives for its person, and leaves their favourites to them (mayMark)
+				pr.Favourite = r.favourite
+			}
 			if r.archived {
 				pr.Archived = st.now
 			}

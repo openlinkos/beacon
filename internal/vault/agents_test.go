@@ -1149,3 +1149,213 @@ func TestAgentWritesAreRecorded(t *testing.T) {
 		t.Errorf("%d looks recorded", len(looks))
 	}
 }
+
+// Edit on one personal item changes it where it is: taking it out of its person's vault, which cannot be
+// undone, needs edit on the vault. The person moves their own as before.
+func TestAGrantOnAPersonalItemKeepsItInItsVault(t *testing.T) {
+	e := newEnv(t)
+	bot := e.bot("bob-bot", "bob", "operator")
+	c := e.collection("Team", Member{Kind: MemberPerson, Name: "bob", Permission: PermEdit}, Member{Kind: MemberPerson, Name: "carol", Permission: PermView})
+	e.give(e.alice, "bob-bot", ModeEdit, GrantInput{CollectionID: c.ID})
+	share := func(p store.Principal, id string) error {
+		t.Helper()
+		cur, err := e.v.Get(e.bob, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = e.v.UpdateItem(e.ctx, p, "api", id, ItemInput{Revision: cur.Revision, CollectionIDs: &[]string{c.ID}})
+		return err
+	}
+	shareMany := func(p store.Principal, id string) error {
+		t.Helper()
+		rs, err := e.v.Bulk(e.ctx, p, "api", BulkInput{Action: BulkCollections, IDs: []string{id}, AddCollectionIDs: []string{c.ID}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rs[0].Err
+	}
+	still := func(id, when string) {
+		t.Helper()
+		if it, err := e.v.Get(e.bob, id); err != nil || it.Owner != "bob" || len(it.CollectionIDs) != 0 || it.Permission != PermManage {
+			t.Errorf("bob's item %s: owner %q in %v, %q %v", when, it.Owner, it.CollectionIDs, it.Permission, err)
+		}
+		_, err := e.v.Reveal(e.ctx, e.carol, "console", id, RevealInput{})
+		want(t, err, ErrNotFound, "carol's look at bob's item "+when)
+	}
+
+	bank := e.login(e.bob, "Bob's bank")
+	for _, mode := range []string{ModeEdit, ModeManage} { // the item's own grant, whatever its mode
+		e.give(e.bob, "bob-bot", mode, GrantInput{ItemID: bank.ID})
+		for how, err := range map[string]error{"alone": share(bot, bank.ID), "in bulk": shareMany(bot, bank.ID)} {
+			want(t, err, ErrDenied, "sharing it "+how+" with "+mode+" on the item")
+			if !strings.Contains(err.Error(), "an edit grant on that vault") {
+				t.Errorf("the refusal does not say what it takes: %v", err)
+			}
+		}
+		still(bank.ID, "after a move with "+mode+" on it")
+	}
+	if it, err := e.v.UpdateItem(e.ctx, bot, "api", bank.ID, ItemInput{Revision: bank.Revision, Name: s("Bank"), CollectionIDs: &[]string{}}); err != nil || it.Owner != "bob" {
+		t.Fatalf("a change where it is: %+v %v", it, err)
+	}
+	// a copy is the agent's own new item in the collection; bob's stays where it is
+	if copied, err := e.v.Clone(e.ctx, bot, "api", bank.ID, CloneInput{CollectionIDs: &[]string{c.ID}}); err != nil || copied.Owner != "" || copied.ID == bank.ID {
+		t.Fatalf("a clone into the collection: %+v %v", copied, err)
+	}
+	still(bank.ID, "after a clone")
+
+	// on the vault it takes edit
+	e.give(e.bob, "bob-bot", ModeRead, GrantInput{Personal: true})
+	want(t, share(bot, bank.ID), ErrDenied, "sharing it with read on the vault")
+	still(bank.ID, "with read on the vault")
+	e.give(e.bob, "bob-bot", ModeEdit, GrantInput{Personal: true})
+	for how, move := range map[string]func(store.Principal, string) error{"alone": share, "in bulk": shareMany} {
+		for who, p := range map[string]store.Principal{"the agent with edit on the vault": bot, "bob": e.bob} {
+			it := e.login(e.bob, "Shared "+how+" by "+who)
+			if err := move(p, it.ID); err != nil {
+				t.Errorf("sharing %s by %s: %v", how, who, err)
+			}
+			if got, err := e.v.Get(e.carol, it.ID); err != nil || got.Owner != "" {
+				t.Errorf("shared %s by %s: %+v %v", how, who, got, err)
+			}
+		}
+	}
+}
+
+// What a file calls a favourite is one when the person imports it. Their agent's import files and archives
+// for them, and leaves their favourites to them.
+func TestAnAgentsImportSetsNoFavourites(t *testing.T) {
+	e := newEnv(t)
+	bot := e.bot("bob-bot", "bob", "operator")
+	c := e.collection("Team", Member{Kind: MemberPerson, Name: "bob", Permission: PermEdit})
+	e.give(e.bob, "bob-bot", ModeEdit, GrantInput{Personal: true})
+	e.give(e.alice, "bob-bot", ModeEdit, GrantInput{CollectionID: c.ID})
+	const file = `{"items":[{"type":1,"name":"Imported","folderId":"f1","favorite":true,"login":{"username":"u","password":"Imported-Pass-1"}}],"folders":[{"id":"f1","name":"From the file"}]}`
+	favourites := func() int {
+		t.Helper()
+		list, err := e.v.List(e.bob, Filter{Favourite: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(list)
+	}
+	for _, into := range []string{"", c.ID} {
+		if out, err := e.v.Import(e.ctx, bot, "api", ImportInput{Format: "bitwarden_json", Content: file, CollectionID: into}, false); err != nil || out.Imported != 1 {
+			t.Fatalf("the agent's import: %+v %v", out, err)
+		}
+	}
+	if n := favourites(); n != 0 {
+		t.Errorf("the agent's imports made %d favourites of bob's", n)
+	}
+	fs, err := e.v.Folders(e.bob)
+	if err != nil || len(fs) != 1 {
+		t.Fatalf("bob's folders: %+v %v", fs, err)
+	}
+	if filed, err := e.v.List(e.bob, Filter{Folder: fs[0].ID}); err != nil || len(filed) != 2 {
+		t.Errorf("filed for bob: %d %v", len(filed), err)
+	}
+
+	// nor by any other way in
+	_, err = e.v.CreateItem(e.ctx, bot, "api", ItemInput{Type: TypeNote, Name: s("n"), Favourite: b(true)})
+	want(t, err, store.ErrPersonOnly, "a new favourite by the agent")
+	star := e.login(e.bob, "Starred")
+	if _, err := e.v.UpdateItem(e.ctx, e.bob, "console", star.ID, ItemInput{Favourite: b(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if copied, err := e.v.Clone(e.ctx, bot, "api", star.ID, CloneInput{}); err != nil || copied.Favourite {
+		t.Errorf("the agent's clone of a favourite: %+v %v", copied, err)
+	}
+	if n := favourites(); n != 1 {
+		t.Errorf("bob chose one favourite and has %d", n)
+	}
+
+	if _, err := e.v.Import(e.ctx, e.bob, "console", ImportInput{Format: "bitwarden_json", Content: file}, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := favourites(); n != 2 {
+		t.Errorf("bob's own import kept no favourite: %d", n)
+	}
+}
+
+// A grant is listed after it ended, and after its agent's owner lost their access. It names what it is on
+// only to who sees that now, an agent or a person; so does the record of its end by who does not.
+func TestGrantsNameOnlyWhatIsSeen(t *testing.T) {
+	e := newEnv(t)
+	bot := e.bot("bob-bot", "bob", "operator")
+	at := place{coll: e.collection("Ops", Member{Kind: MemberPerson, Name: "bob", Permission: PermView})}
+	it := e.login(e.alice, "Database", at.coll.ID)
+	give := func() {
+		t.Helper()
+		e.give(e.alice, "bob-bot", ModeUse, GrantInput{ItemID: it.ID})
+		e.give(e.alice, "bob-bot", ModeUse, GrantInput{CollectionID: at.coll.ID})
+	}
+	rename := func(item, collection string, members ...Member) {
+		t.Helper()
+		var err error
+		if it, err = e.v.UpdateItem(e.ctx, e.alice, "console", it.ID, ItemInput{Revision: it.Revision, Name: &item}); err != nil {
+			t.Fatal(err)
+		}
+		members = append([]Member{}, members...)
+		if at.coll, err = e.v.UpdateCollection(e.ctx, e.alice, "console", at.coll.ID, CollectionInput{Revision: at.coll.Revision, Name: &collection, Members: &members}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// names are what p's list tells of the two grants: the item's name and the collection's
+	names := func(p store.Principal, what, item, collection string) {
+		t.Helper()
+		gs, err := e.v.Grants(p, GrantFilter{Agent: "bob-bot"})
+		if err != nil || len(gs) != 2 {
+			t.Fatalf("%s: %+v %v", what, gs, err)
+		}
+		for _, g := range gs {
+			if g.ItemID != "" && g.ItemName != item || g.CollectionID != "" && g.CollectionName != collection || g.ItemID == "" && g.CollectionID == "" {
+				t.Errorf("%s: a grant on item %q, collection %q", what, g.ItemName, g.CollectionName)
+			}
+		}
+	}
+	bob := Member{Kind: MemberPerson, Name: "bob", Permission: PermView}
+	give()
+	names(bot, "the agent, with its grants", "Database", "Ops")
+
+	// bob is no member any more: neither he nor his agent sees what became of them
+	rename("Merger", "Merger with Example")
+	for what, p := range map[string]store.Principal{"the agent": bot, "bob": e.bob} {
+		_, err := e.v.Get(p, it.ID)
+		want(t, err, ErrNotFound, "the item, without access, for "+what)
+		names(p, what+", without access", "", "")
+	}
+	names(e.alice, "alice, who manages them", "Merger", "Merger with Example")
+
+	// back again, and then the grants end: the agent sees nothing there, and bob does
+	rename("Database 2", "Ops 2", bob)
+	names(bot, "the agent, with bob back", "Database 2", "Ops 2")
+	e.advance(25 * time.Hour)
+	rename("Database 3", "Ops 3", bob)
+	_, err := e.v.Get(bot, it.ID)
+	want(t, err, ErrNotFound, "the item, after the grant's end")
+	names(bot, "the agent, after the end", "", "")
+	names(e.bob, "bob, after the end", "Database 3", "Ops 3")
+
+	// bob, no member, ends them: his own entry in the log has the ids, the chat the names it always has
+	rename("Merger", "Merger with Example")
+	chat := &recordingBot{}
+	e.v.UpdateSettings(nil, false, "en", chat)
+	gs, _ := e.v.Grants(e.bob, GrantFilter{Agent: "bob-bot"})
+	for _, g := range gs {
+		if err := e.v.RevokeGrant(e.ctx, e.bob, "console", g.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var logged []string
+	for _, a := range e.db.AuditLog(100) {
+		if a.Action == "vault.grant.revoke" {
+			logged = append(logged, a.Detail)
+		}
+	}
+	slices.Sort(logged)
+	if ids := slices.Sorted(slices.Values([]string{"bob-bot on " + it.ID, "bob-bot on " + at.coll.ID})); !slices.Equal(logged, ids) {
+		t.Errorf("the entries of bob's revocations: %q", logged)
+	}
+	if lines := strings.Join(chat.lines(), "\n"); !strings.Contains(lines, "access to Merger via") || !strings.Contains(lines, "access to Merger with Example via") {
+		t.Errorf("the chat: %s", lines)
+	}
+}
