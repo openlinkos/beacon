@@ -23,14 +23,14 @@ func init() {
 
 func (s *Server) registerAgents(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/agents", s.with("", s.listAgents))
-	mux.Handle("POST /api/v1/agents", s.with("", s.createAgent))
+	mux.Handle("POST /api/v1/agents", s.recently("", s.createAgent))
 	mux.Handle("GET /api/v1/agents/{name}", s.with("", s.getAgent))
-	mux.Handle("PATCH /api/v1/agents/{name}", s.with("", s.updateAgent))
+	mux.Handle("PATCH /api/v1/agents/{name}", s.recently("", s.updateAgent))
 	mux.Handle("DELETE /api/v1/agents/{name}", s.with("", s.deleteAgent))
-	mux.Handle("POST /api/v1/agents/{name}/tokens", s.with("", s.newAgentToken))
+	mux.Handle("POST /api/v1/agents/{name}/tokens", s.recently("", s.newAgentToken))
 	mux.Handle("DELETE /api/v1/agents/{name}/grants/{id}", s.with("", s.revokeAgentGrant))
 	mux.Handle("GET /api/v1/agents/{name}/ssh-keys", s.with("", s.agentKeys))
-	mux.Handle("POST /api/v1/agents/{name}/ssh-keys", s.with("", s.addAgentKey))
+	mux.Handle("POST /api/v1/agents/{name}/ssh-keys", s.recently("", s.addAgentKey))
 	mux.Handle("DELETE /api/v1/agents/{name}/ssh-keys", s.with("", s.removeAgentKey))
 }
 
@@ -48,7 +48,7 @@ type agentBody struct {
 // agentError maps an agent operation's error. notFound is the code for an agent that does not exist;
 // empty means a missing name on create is bad input (a 404 on POST is not a refusal).
 func (s *Server) agentError(w http.ResponseWriter, err error, notFound string) {
-	if personOnlyError(w, err) {
+	if personOnlyError(w, err) || recentError(w, err) {
 		return
 	}
 	switch {

@@ -423,7 +423,7 @@ func TestPeopleAdministration(t *testing.T) {
 	}
 
 	// an agent's SSH keys: its owner registers one for it (an OAuth client cannot itself)
-	bobSession := bridge.Actor{Name: "bob", Via: "console", Key: "user:bob"}
+	bobSession := bridge.Actor{Name: "bob", Via: "console", Key: "user:bob", Recent: true}
 	if _, err := e.Bridge.AddSSHKey(context.Background(), bobSession, "codex", pubKey(t), "laptop"); err != nil {
 		t.Fatal(err)
 	}

@@ -45,7 +45,7 @@ func (s *Server) registerPeople(mux *http.ServeMux) {
 // peopleError maps the operations' errors on people and keys to HTTP answers; notFound is the code for
 // a person or a key that does not exist.
 func (s *Server) peopleError(w http.ResponseWriter, err error, notFound string) {
-	if mailError(w, err) || personOnlyError(w, err) {
+	if mailError(w, err) || personOnlyError(w, err) || recentError(w, err) {
 		return
 	}
 	switch {

@@ -165,6 +165,29 @@ func (s *Server) with(scope string, h handler) http.Handler {
 	})
 }
 
+// recently is with for what a person does only with a recent sign-in (bridge.ErrRecentSignIn): it says in
+// Actor.Recent whether the console session has one.
+func (s *Server) recently(scope string, h handler) http.Handler {
+	return s.withPrincipal(scope, func(w http.ResponseWriter, r *http.Request, p store.Principal) {
+		who, err := s.actor(r, p)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+			return
+		}
+		who.Recent = s.Auth.Recent(p, 0)
+		h(w, r, who)
+	})
+}
+
+// recentError answers a person who has to enter their password again first, and reports whether it did.
+func recentError(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, bridge.ErrRecentSignIn) {
+		return false
+	}
+	writeError(w, http.StatusForbidden, "auth.recent_sign_in", err.Error())
+	return true
+}
+
 // actor is p as it acts with this request: what it came through, its agent run and reason, its address.
 func (s *Server) actor(r *http.Request, p store.Principal) (bridge.Actor, error) {
 	who := bridge.ActorOf(p, viaOf(r))

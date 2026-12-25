@@ -44,7 +44,7 @@ func TestPeopleOperations(t *testing.T) {
 	if _, err := e.Bridge.Join(ctx, u.Query().Get("code"), "bob", "", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	bob := bridge.Actor{Name: "bob", Via: "console", Key: "user:bob"}
+	bob := bridge.Actor{Name: "bob", Via: "console", Key: "user:bob", Recent: true}
 	carol := bridge.Actor{Name: "carol", Via: "console", Key: "user:carol"}
 
 	// a key that is a machine's connector key: no agent half made

@@ -328,6 +328,21 @@ func (b *Bridge) withinRole(who Actor, role string, subjects ...string) error {
 	return nil
 }
 
+// ErrRecentSignIn refuses a person whose session is older than the recent sign-in window. What they give an
+// agent here outlasts the session and may do what only their password opens: an agent with the owner role
+// exports every collection with its token alone.
+var ErrRecentSignIn = errors.New("this needs a recent sign-in; enter your password again (POST /api/v1/sign-in/confirm)")
+
+// recently is nil for a caller who may give an agent a token, an SSH key, the owner preset or a scope it did
+// not have: a person who signed in recently (Actor.Recent), or anyone who is no person, whose credential is
+// the proof: an agent, a token of its own, beacon on the host.
+func (b *Bridge) recently(who Actor) error {
+	if p, ok := b.caller(who); ok && p.Person() && !who.Recent {
+		return ErrRecentSignIn
+	}
+	return nil
+}
+
 // mayEquip reports whether who may give agent a a new credential (a token) or an SSH key: its owner, a
 // person; beacon on the host; or a caller, read afresh, that holds every scope the agent's preset asks
 // for and reaches what the agent's rules reach, clusters and databases too. The owner preset asks for a
@@ -863,7 +878,8 @@ func (b *Bridge) Agent(who Actor, name string) (AgentView, error) {
 // acts for), with a first token when in.TTL is set, and returns the token's secret, shown once, with the
 // snippets that use it. A person makes agents for themself; an admin for anyone. The preset may not exceed
 // the owner's role. The preset's scopes, or custom ones (checkCustom), and the machine access must be within
-// what the caller may give (withinCaller). The command line is exempt.
+// what the caller may give (withinCaller). With the owner preset, a token or a key, a person must have signed
+// in recently (recently). The command line is exempt.
 func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (AgentCreated, error) {
 	if in.Owner == "" {
 		if p, ok := b.caller(who); ok {
@@ -886,6 +902,11 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 		}
 	} else if !store.PresetWithin(in.Preset, owner.Role) {
 		return AgentCreated{}, fmt.Errorf("%w: preset %s gives more than %s's role (%s) allows; choose %s or less", ErrBadInput, in.Preset, owner.Username, owner.Role, store.PresetFor(owner.Role))
+	}
+	if in.Preset == store.PresetOwner || in.TTL > 0 || len(in.SSHKeys) > 0 {
+		if err := b.recently(who); err != nil {
+			return AgentCreated{}, err
+		}
 	}
 	in.Machines = b.agentAccess(in.Machines, store.MachineAccess{}, in.Forever)
 	var keys []store.SSHKey
@@ -942,7 +963,8 @@ type AgentUpdate struct {
 // UpdateAgent sets what an agent may do and the machines it reaches, for its owner or an admin. The
 // preset may not exceed the owner's role. Custom scopes follow checkCustom: never beyond the owner's role
 // or the caller's own scopes. A change that would give the agent a scope it did not want, the owner preset,
-// or a machine it did not reach, must stay within what the caller holds. Narrowing keeps working. A refusal
+// or a machine it did not reach, must stay within what the caller holds; the owner preset and a custom scope
+// it did not have also take a person's recent sign-in (recently). Narrowing keeps working. A refusal
 // changes nothing and is not audited. The command line is exempt.
 func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up AgentUpdate) (AgentView, error) {
 	a, err := b.manageableAgent(who, name)
@@ -976,6 +998,11 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 		}
 	} else if !store.PresetWithin(preset, owner.Role) {
 		return AgentView{}, fmt.Errorf("%w: preset %s gives more than %s's role (%s) allows", ErrBadInput, preset, owner.Username, owner.Role)
+	}
+	if preset != a.Preset && preset == store.PresetOwner || preset == store.PresetCustom && gainsScope(a, scopes) {
+		if err := b.recently(who); err != nil {
+			return AgentView{}, err
+		}
 	}
 	// Only a change that gives the agent something new is held to the caller. Narrowing, or leaving it
 	// as it is, stays allowed: the caller is not granting a scope or a machine.
@@ -1029,6 +1056,12 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	return b.agentView(a), nil
 }
 
+// gainsScope reports whether the custom scopes give agent a one it did not ask for before.
+func gainsScope(a store.Agent, scopes []string) bool {
+	had := a.Wanted()
+	return slices.ContainsFunc(scopes, func(sc string) bool { return !slices.Contains(had, sc) })
+}
+
 // agentChangeText is an agent's preset, its custom scopes and its machines, for the audit log.
 func agentChangeText(a store.Agent) string {
 	text := a.Preset
@@ -1039,10 +1072,13 @@ func agentChangeText(a store.Agent) string {
 }
 
 // NewAgentToken gives an agent another static token, for its owner, or an admin who holds what the
-// agent may use (mayEquip). One given through an OAuth sign-in ends with that sign-in, at the latest.
+// agent may use (mayEquip), each signed in recently (recently). One given through an OAuth sign-in ends with that sign-in, at the latest.
 func (b *Bridge) NewAgentToken(ctx context.Context, who Actor, name string, ttl time.Duration) (AgentCreated, error) {
 	a, err := b.manageableAgent(who, name)
 	if err != nil {
+		return AgentCreated{}, err
+	}
+	if err := b.recently(who); err != nil {
 		return AgentCreated{}, err
 	}
 	return b.issueAgentToken(ctx, who, a, ttl, func(a store.Agent) error { return b.mayEquip(who, a) })
@@ -1111,7 +1147,7 @@ func (b *Bridge) RevokeGrant(ctx context.Context, who Actor, id string) error {
 
 // ClaimToken makes a legacy token an agent's of owner (an admin only): see store.ClaimToken. Claiming it
 // into an agent there is gives that agent another credential, which an agent may do only as mayEquip says,
-// and anyone only as mayOpen does.
+// and anyone only as mayOpen and recently do.
 func (b *Bridge) ClaimToken(ctx context.Context, who Actor, token, owner, agent, preset string) (AgentView, error) {
 	if err := b.needsAdmin(who, "claiming tokens"); err != nil {
 		return AgentView{}, err
@@ -1123,10 +1159,13 @@ func (b *Bridge) ClaimToken(ctx context.Context, who Actor, token, owner, agent,
 		if p, ok := b.caller(who); ok && p.Agent != "" {
 			return b.mayEquip(who, a)
 		}
+		if err := b.recently(who); err != nil {
+			return err
+		}
 		return b.mayOpen(who, a)
 	})
 	switch {
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden), errors.Is(err, ErrRecentSignIn):
 		return AgentView{}, err
 	case errors.Is(err, store.ErrClaimWidens):
 		return AgentView{}, fmt.Errorf("%w: %w", ErrBadInput, err)
@@ -1155,7 +1194,7 @@ func (b *Bridge) LegacyTokens() []store.Token {
 // person's, by its name, is never changed, and the grant may do no more than it may (a preset no
 // stronger than its own, machine access within its own), so that allowing a client never widens an agent
 // or its other credentials. The preset may not exceed the person's role, and the machine access is held
-// to the person as any other (withinCaller). It returns the agent and the grant's machine access. Audited
+// to the person as any other (withinCaller). The owner preset takes a recent sign-in (recently). It returns the agent and the grant's machine access. Audited
 // and echoed to the chat.
 func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName, name, preset string, machines store.MachineAccess, until time.Time) (store.Agent, store.MachineAccess, error) {
 	p, ok := b.caller(who)
@@ -1168,6 +1207,11 @@ func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName
 	}
 	if !store.PresetWithin(preset, owner.Role) {
 		return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: preset %s gives more than your role (%s) allows", ErrBadInput, preset, owner.Role)
+	}
+	if preset == store.PresetOwner {
+		if err := b.recently(who); err != nil {
+			return store.Agent{}, store.MachineAccess{}, err
+		}
 	}
 	a, exists := b.d.Store.Agent(name)
 	machines = b.agentAccess(machines, store.MachineAccess{}, nil)
@@ -1321,7 +1365,8 @@ func (b *Bridge) SSHKeys(who Actor, agent string) ([]SSHKeyView, error) {
 }
 
 // AddSSHKey gives an agent or the caller a public key for the SSH channel. A key for an agent, other than
-// by the agent itself, is added by its owner, or an admin who holds what the agent may use (mayEquip).
+// by the agent itself, is added by its owner, or an admin who holds what the agent may use (mayEquip), each
+// signed in recently (recently); one's own key takes no more than the session.
 func (b *Bridge) AddSSHKey(ctx context.Context, who Actor, agent, line, comment string) (SSHKeyView, error) {
 	owner, err := b.keyOwner(who, agent)
 	if err != nil {
@@ -1335,6 +1380,11 @@ func (b *Bridge) AddSSHKey(ctx context.Context, who Actor, agent, line, comment 
 		k.Comment = c
 	} else if fields := strings.Fields(line); len(fields) > 2 {
 		k.Comment = store.CleanComment(strings.Join(fields[2:], " "))
+	}
+	if owner.account == nil && owner.token == "" {
+		if err := b.recently(who); err != nil {
+			return SSHKeyView{}, err
+		}
 	}
 	k.Added = b.now().UTC()
 	if p, ok := b.caller(who); ok && p.Agent != "" && p.Agent == owner.agent.Name && who.Cred != "" {

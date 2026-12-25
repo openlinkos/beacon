@@ -138,3 +138,78 @@ func TestNobodyElseEquipsAnAgentOfAPersonalVault(t *testing.T) {
 		t.Errorf("an owner, once the access ended: %d %v", code, out)
 	}
 }
+
+// TestAnAgentsWayInTakesARecentSignIn: a session left open does what its person does without their password,
+// and no more. An agent with the owner role exports every collection with its token, so a person who gives an
+// agent a token or an SSH key, the owner preset or a scope it did not have signed in recently, or enters their
+// password again. An agent's credential is its proof, and what gives an agent nothing new asks for nothing.
+func TestAnAgentsWayInTakesARecentSignIn(t *testing.T) {
+	e, c, as, later := agentsAndVault(t)
+	alice, bob := as["alice"], as["bob"]
+	made := func(b *browser, path, body string) map[string]any {
+		t.Helper()
+		code, out := b.do("POST", path, body)
+		if code != 201 {
+			t.Fatalf("%s: %d %v", path, code, out)
+		}
+		return out
+	}
+	ops := made(alice, "/api/v1/vault/collections", `{"name": "Ops"}`)["id"].(string)
+	made(alice, "/api/v1/vault/items", `{"type": "login", "name": "Root", "collection_ids": ["`+ops+`"], "login": {"username": "root", "password": "Hunter-22-x"}}`)
+	steward, _ := made(alice, "/api/v1/agents", `{"name": "steward", "preset": "owner", "machine_access": "all", "expires": "30d"}`)["secret"].(string)
+	made(alice, "/api/v1/agents", `{"name": "clerk", "preset": "custom", "scopes": ["status:read", "sessions:read"], "machine_access": "named"}`)
+	made(bob, "/api/v1/agents", `{"name": "bobs", "preset": "readonly", "machine_access": "named"}`)
+	e.Token(t, "script", "status:read", "sessions:read")
+
+	key := func() string { return `{"key": "` + newPublicKey(t) + `"}` }
+	type change struct {
+		what, method, path, body string
+		by                       *browser
+		ok                       int
+	}
+	changes := []change{
+		{"an agent with a token", "POST", "/api/v1/agents", `{"name": "mallory", "preset": "readonly", "machine_access": "named", "expires": "1h"}`, alice, 201},
+		{"an agent with the owner preset", "POST", "/api/v1/agents", `{"name": "root", "preset": "owner", "machine_access": "all"}`, alice, 201},
+		{"a token for her agent", "POST", "/api/v1/agents/steward/tokens", `{"expires": "1h"}`, alice, 201},
+		{"a token for somebody's agent", "POST", "/api/v1/agents/bobs/tokens", `{"expires": "1h"}`, alice, 201},
+		{"a token for his own agent", "POST", "/api/v1/agents/bobs/tokens", `{"expires": "1h"}`, bob, 201},
+		{"an SSH key", "POST", "/api/v1/agents/clerk/ssh-keys", key(), alice, 201},
+		{"a claimed token", "POST", "/api/v1/tokens/script/claim", `{"owner": "alice", "agent": "clerk"}`, alice, 200},
+		{"a scope it did not have", "PATCH", "/api/v1/agents/clerk", `{"preset": "custom", "scopes": ["status:read", "sessions:read", "config:write"]}`, alice, 200},
+		{"custom scopes beyond the preset", "PATCH", "/api/v1/agents/bobs", `{"preset": "custom", "scopes": ["status:read", "alerts:write"]}`, bob, 200},
+		{"the owner preset", "PATCH", "/api/v1/agents/clerk", `{"preset": "owner"}`, alice, 200},
+	}
+	later(time.Hour)
+	entries := len(e.Store.AuditLog(1000))
+	for _, x := range changes {
+		if code, out := x.by.do(x.method, x.path, x.body); code != 403 || out["code"] != "auth.recent_sign_in" || out["secret"] != nil {
+			t.Errorf("%s, an hour after the sign-in: %d %v", x.what, code, out)
+		}
+	}
+	if n := len(e.Store.AuditLog(1000)); n != entries {
+		t.Errorf("%d entries for what was refused", n-entries)
+	}
+	for _, x := range []change{
+		{"an agent that has no way in", "POST", "/api/v1/agents", `{"name": "quiet", "preset": "readonly", "machine_access": "named"}`, bob, 201},
+		{"fewer scopes", "PATCH", "/api/v1/agents/clerk", `{"preset": "custom", "scopes": ["status:read"]}`, alice, 200},
+		{"a person's own SSH key", "POST", "/api/v1/ssh-keys", key(), alice, 201},
+	} {
+		if code, out := x.by.do(x.method, x.path, x.body); code != x.ok {
+			t.Errorf("%s, an hour after the sign-in: %d %v", x.what, code, out)
+		}
+	}
+	if code, out := c.do("POST", "/api/v1/agents/clerk/tokens", steward, `{"expires": "1h"}`); code != 201 {
+		t.Errorf("an agent that administers: %d %v", code, out)
+	}
+
+	for _, b := range []*browser{alice, bob} {
+		if code, out := b.do("POST", "/api/v1/sign-in/confirm", `{"password": "correct horse battery"}`); code != 200 {
+			t.Fatalf("entering the password again: %d %v", code, out)
+		}
+	}
+	for _, x := range changes {
+		if code, out := x.by.do(x.method, x.path, x.body); code != x.ok {
+			t.Errorf("%s, with the password entered again: %d %v", x.what, code, out)
+		}
+	}
+}

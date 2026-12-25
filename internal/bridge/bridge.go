@@ -1260,6 +1260,9 @@ type Actor struct {
 	Via  string
 	Key  string
 	Cred string // the credential it came with (store.Principal.Cred), for the SSH channel's later checks
+	// Recent says that a person signed in, or entered their password again, within the window of the
+	// security settings (api.Auth.Recent): what gives an agent a way in asks for it (ErrRecentSignIn).
+	Recent bool
 	// Run and Reason are the agent run the caller said it acts for and why (store.ValidRun,
 	// store.CleanReason); what it writes keeps them.
 	Run    string

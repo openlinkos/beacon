@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/oauth"
 	"github.com/openlinkos/beacon/internal/store"
@@ -26,9 +27,12 @@ import (
 // The machines are all of them, or only those ticked: ticking none is asked again, never taken for all.
 // A reused agent's sign-in reaches no machine the agent does not, and none for longer than the agent
 // does; a reused agent that reaches no machine is allowed with none.
+//
+// The owner preset takes a recent sign-in, as an agent's token does: without one the form comes back with
+// what they chose and asks for their password, and their code when they sign in with one (consentConfirm).
 
 type consentLabels struct {
-	Agent, Preset, Machines, All, Some, Duration, Allow, Deny string
+	Agent, Preset, Machines, All, Some, Duration, Allow, Deny, Password, Code string
 }
 
 type consentPage struct {
@@ -48,11 +52,20 @@ type consentPage struct {
 	BrokenWhy          string // what the checks found, in English as an API error: why a client is unknown
 	SignedInAs, Return string
 	CSRF               string // the session's, which the form carries
+	Confirm            *consentConfirm
 
 	// Provenance says where what the client says about itself comes from: who registered it and when,
 	// or the host of its metadata document. RedirectWarning says, prominently, that the answer goes to a
 	// website rather than to a program on this computer.
 	Provenance, RedirectWarning string
+}
+
+// consentConfirm asks for the password again: Why, and Code when a code goes with it, CodeSent once one
+// went by email.
+type consentConfirm struct {
+	Why      string
+	Code     bool
+	CodeSent string
 }
 
 var consentTmpl = parse("consent.html")
@@ -92,7 +105,8 @@ func (s *Server) consentLabels() consentLabels {
 		Agent:  s.t("Agent name"),
 		Preset: s.t("Permissions"), Machines: s.t("Machines"), Some: s.t("Only these"),
 		Duration: s.t("Valid for"), Allow: s.t("Allow"), Deny: s.t("Deny"),
-		All: s.t("All machines, including ones added later"),
+		All:      s.t("All machines, including ones added later"),
+		Password: s.t("Password"), Code: s.t("Code"),
 	}
 }
 
@@ -165,6 +179,7 @@ type consentChoice struct {
 	Machines      store.MachineAccess
 	Duration      int // index in oauth.Durations
 	Problem       string
+	Confirm       *consentConfirm
 }
 
 // consentDefaults are what the consent form starts with: the person's agent made for this client, or a
@@ -247,7 +262,7 @@ func (s *Server) consentProvenance(page *consentPage, q oauth.Request) {
 func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, q oauth.Request, status int, c consentChoice) {
 	name := q.ClientName
 	page := consentPage{shell: s.bare(s.t("Allow %s", name)), L: s.consentLabels(), Heading: s.t("%s wants to use Beacon as you", name),
-		AgentName: c.Agent, Presets: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), CanAll: true, Error: c.Problem,
+		AgentName: c.Agent, Presets: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), CanAll: true, Error: c.Problem, Confirm: c.Confirm,
 		SignedInAs: s.t("Signed in as %s (%s).", v.Account.DisplayName, v.Account.Username),
 		Return:     s.t("Either answer returns you to %s.", q.FormAction())}
 	s.consentProvenance(&page, q)
@@ -329,8 +344,16 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		s.consentForm(w, r, v, q, http.StatusBadRequest, c)
 		return
 	}
+	who := s.actor(v)
+	if c.Preset == store.PresetOwner && !who.Recent {
+		if !s.confirmed(r, v, &c) {
+			s.consentForm(w, r, v, q, http.StatusForbidden, c)
+			return
+		}
+		who.Recent = true
+	}
 	until := s.now().Add(oauth.Durations[i])
-	a, machines, err := s.Bridge.OAuthAgent(r.Context(), v.actor(), q.ClientID, q.ClientName, c.Agent, c.Preset, access, until)
+	a, machines, err := s.Bridge.OAuthAgent(r.Context(), who, q.ClientID, q.ClientName, c.Agent, c.Preset, access, until)
 	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrExists):
@@ -352,6 +375,49 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 	}
 	consentCSP(w, q)
 	http.Redirect(w, r, to, http.StatusSeeOther) //nolint:gosec // G710: the client's registered redirect URI, checked by Parse
+}
+
+// confirmed takes the password, and the code, that the form asked for again, for this session as the console
+// does (POST /api/v1/sign-in/confirm). Until they are right it writes into c what to ask and why, and sends
+// a code to someone who has email codes alone.
+func (s *Server) confirmed(r *http.Request, v *viewer, c *consentChoice) bool {
+	byApp := v.Account.TwoFactorEnabled()
+	byEmail := v.Account.EmailCodesOn() && !byApp
+	c.Confirm = &consentConfirm{Why: s.t("This needs a recent sign-in. Enter your password again."), Code: byApp || byEmail}
+	password, send := r.PostForm.Get("confirm_password"), byEmail
+	if password != "" {
+		err := s.Auth.Reconfirm(r, v.Account.Username, password, strings.TrimSpace(r.PostForm.Get("confirm_code")), v.Session.Hash)
+		if err == nil {
+			_, err = s.Store.ConfirmConsoleSession(v.ID)
+		}
+		send = byEmail && errors.Is(err, store.ErrEmailCodeExpired)
+		switch {
+		case err == nil:
+			return true
+		case errors.Is(err, api.ErrBlocked):
+			c.Problem = s.t("Too many failed sign-ins. Try again in a few minutes.")
+		case errors.Is(err, store.ErrBadCredentials):
+			c.Problem = s.t("The password is wrong.")
+		case byEmail:
+			c.Problem = s.t("The code is wrong. Enter the latest code sent to your email.")
+		case errors.Is(err, store.ErrBadCode):
+			c.Problem = s.t("The code is wrong or was just used. Enter the latest one.")
+		default:
+			c.Problem = s.t("That did not work: see the log.")
+			s.log().Error("oauth: confirming a sign-in failed", "err", err)
+		}
+	}
+	if send {
+		if _, err := s.Auth.ReconfirmEmailCode(r, v.Account, v.Session.Hash); err != nil && !errors.Is(err, store.ErrEmailCodeTooSoon) {
+			s.log().Warn("oauth: no email code could be sent", "err", err)
+			c.Problem = s.t("Email codes cannot be sent now. Sign in another way, or ask an owner to reset two-factor sign-in.")
+			return false
+		}
+	}
+	if byEmail {
+		c.Confirm.CodeSent = s.t("The code is in your email.")
+	}
+	return false
 }
 
 // consentMachines reads the machines the person chose into c, and returns the grant's machine access, or

@@ -27,7 +27,7 @@ func (s *Server) registerToken(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/tokens", s.with("", s.listTokens))
 	mux.Handle("DELETE /api/v1/tokens/{name}", s.with("", s.revokeToken))
 	mux.Handle("POST /api/v1/tokens/{name}/renew", s.withPrincipal("", s.renewToken))
-	mux.Handle("POST /api/v1/tokens/{name}/claim", s.with("accounts:write", s.claimToken))
+	mux.Handle("POST /api/v1/tokens/{name}/claim", s.recently("accounts:write", s.claimToken))
 }
 
 // ScopeProblem says why p may not use scope ("a|b"): for an agent, what its preset within its owner's

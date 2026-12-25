@@ -19,6 +19,7 @@ import { KeyDialog } from './account'
 import type { AuditEntry } from './entries'
 import { useEntryWords } from './logs'
 import { auditText, timelineOf } from './timeline'
+import { useSignInAgain } from './twofactor'
 import { AuthorisedMachines, MachinesCell, NamedMark, Once, useAccess, SettingsGroup, SettingsPage } from './parts'
 
 type Key = { key: string; fingerprint: string; comment?: string; added?: string; via?: string }
@@ -108,16 +109,17 @@ export function NewToken({ agent, agents = [], onClose, onMade }: { agent?: stri
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [created, setCreated] = useState<Created | null>(null)
+  const again = useSignInAgain('token')
 
   async function make(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      setCreated(await api.post<Created>('/agents/' + encodeURIComponent(whose) + '/tokens', { expires }))
+      setCreated(await again.run(() => api.post<Created>('/agents/' + encodeURIComponent(whose) + '/tokens', { expires })))
       onMade()
     } catch (err) {
-      setError(errorText(err))
+      setError(again.problem(err))
     } finally {
       setBusy(false)
     }
@@ -142,6 +144,7 @@ export function NewToken({ agent, agents = [], onClose, onMade }: { agent?: stri
           </Field>
         )}
         <Field label={t('Token expires after')} htmlFor="token-expires"><ExpirySelect id="token-expires" value={expires} onChange={setExpires} /></Field>
+        {again.fields}
       </form>
     </Dialog>
   )
@@ -223,6 +226,7 @@ function NewAgent({ people, onClose, onMade, onDone }: { people?: Person[]; onCl
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [created, setCreated] = useState<Created | null>(null)
+  const again = useSignInAgain('agent')
   const roleOf = (owner: string) => (owner === me.username ? me.role : people?.find(p => p.username === owner)?.role) ?? 'viewer'
   const role = roleOf(form.owner)
 
@@ -231,15 +235,15 @@ function NewAgent({ people, onClose, onMade, onDone }: { people?: Person[]; onCl
     setBusy(true)
     setError('')
     try {
-      const out = await api.post<Created>('/agents', {
+      const out = await again.run(() => api.post<Created>('/agents', {
         name: form.name.trim(), owner: form.owner, preset: form.preset,
         expires: form.connects === 'token' ? form.expires : undefined, ...accessBody(form.access, form.machines),
-      })
+      }))
       await onMade()
       if (out.secret) setCreated(out)
       else onDone(out.agent.name)
     } catch (err) {
-      setError(err instanceof ApiError && err.code === 'agent.exists' ? t('An agent with this name exists.') : errorText(err))
+      setError(err instanceof ApiError && err.code === 'agent.exists' ? t('An agent with this name exists.') : again.problem(err))
     } finally {
       setBusy(false)
     }
@@ -282,6 +286,7 @@ function NewAgent({ people, onClose, onMade, onDone }: { people?: Person[]; onCl
         <Field label={t('Machines')} htmlFor="agent-machines">
           <MachinesPicker access={form.access} machines={form.machines} onChange={(access, machines) => setForm({ ...form, access, machines })} />
         </Field>
+        {again.fields}
       </form>
     </Dialog>
   )
@@ -314,19 +319,20 @@ function EditAgent({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
   const { value: { preset, reach }, own, set } = draft
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const again = useSignInAgain('agent-edit')
 
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true)
     setError('')
     try {
-      await draft.save((_, version) => api.patch('/agents/' + encodeURIComponent(agent.name), {
+      await again.run(() => draft.save((_, version) => api.patch('/agents/' + encodeURIComponent(agent.name), {
         if_version: version, preset: own.preset, ...(own.reach && accessBody(own.reach.access, own.reach.machines)),
-      }))
+      })))
       toast(t('Saved'))
       onSaved()
     } catch (err) {
-      setError(errorText(err))
+      setError(again.problem(err))
     } finally {
       setBusy(false)
     }
@@ -349,6 +355,7 @@ function EditAgent({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
         <Field label={t('Machines')} htmlFor="agent-machines">
           <MachinesPicker access={reach.access} machines={reach.machines} onChange={(access, machines) => set({ reach: { access, machines } })} />
         </Field>
+        {again.fields}
       </form>
     </Dialog>
   )

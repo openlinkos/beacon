@@ -9071,8 +9071,8 @@ paths:
       description: >-
         Scope: accounts:write. A token from before agents becomes the token of an agent of owner, with a preset
         no wider than its own scopes (custom keeps them), never the owner preset. Claiming never widens what it
-        may do. An agent claims one into an agent that exists only when it could give that agent a token. Audited
-        and echoed to the alert chat.
+        may do. An agent claims one into an agent that exists only when it could give that agent a token, and a
+        person with a recent sign-in (auth.recent_sign_in, 403). Audited and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -9120,7 +9120,9 @@ paths:
         it. Custom scopes are a list of the people's scopes, within the owner's role; an empty list is refused
         (bad_input, 400). Nobody gives an agent a scope or a machine they do not hold themself (auth.scope, 403),
         but secrets:use, which a person may give any agent they manage. expires, such
-        as 90d, makes a token and the answer carries its secret, shown once. Audited (agent_create) and
+        as 90d, makes a token and the answer carries its secret, shown once. With expires or the owner preset a
+        person's session needs a recent sign-in (auth.recent_sign_in, 403: enter the password again with POST
+        /sign-in/confirm); an agent's or a token's credential does not. Audited (agent_create) and
         echoed to the alert chat. An agent of that name already is agent.exists (409); an unknown owner
         is bad_input (400).
       requestBody:
@@ -9174,6 +9176,8 @@ paths:
         only a person, or an agent that has it, gives machine_access all. An unknown agent is agent.not_found
         (404), including a legacy token, which is not an agent and is not widened by this route.
         A change that widens the agent is written only with its audit entry (audit.not_recorded, 503, otherwise).
+        The owner preset, or a custom scope the agent did not have, takes a recent sign-in from a person
+        (auth.recent_sign_in, 403).
         Audited (agent_update, with the preset and scopes before and after) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9225,7 +9229,7 @@ paths:
       description: >-
         The agent's owner, an owner, or a caller with accounts:write that holds every scope the agent's preset
         asks for and reaches every machine it reaches. For another agent it takes one with the owner preset, since
-        the token is that agent's way in. expires such as 90d (30 days by default; 1 hour to 2 years). The secret is in
+        the token is that agent's way in. A person's session needs a recent sign-in (auth.recent_sign_in, 403). expires such as 90d (30 days by default; 1 hour to 2 years). The secret is in
         the answer only, with snippets that use it. Audited (agent_token) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9266,6 +9270,7 @@ paths:
       description: >-
         The agent itself, its owner, an owner, or a caller with accounts:write that holds every scope the agent's
         preset asks for and reaches every machine it reaches; for another agent it takes one with the owner preset.
+        A person's session needs a recent sign-in (auth.recent_sign_in, 403).
         With it the agent's own ssh, scp, sftp and rsync reach the machines it may reach;
         an MCP client signed in through the browser gets its key this way. A key belongs to one account, agent or
         token and is never a machine's connector key (key.exists, 409). Audited (ssh_key_add) and echoed to the alert chat.
