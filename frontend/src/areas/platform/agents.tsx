@@ -35,11 +35,14 @@ type Person = { username: string; display_name: string; role: string }
 type Machine = { name: string; critical?: boolean }
 
 const rank: Record<string, number> = { viewer: 0, oncall: 1, operator: 2, owner: 3 }
-const presetFloor: Record<string, number> = { readonly: 0, oncall: 1, operator: 2 }
+const presetFloor: Record<string, number> = { readonly: 0, oncall: 1, operator: 2, owner: 3 }
+
+// presetFor is the preset a new agent of a person with role starts with: the strongest but the owner's, which is chosen on purpose.
+const presetFor = (role?: string) => role === 'viewer' ? 'readonly' : role === 'oncall' ? 'oncall' : 'operator'
 
 function usePresetName() {
   const { t } = useI18n()
-  return (p: string) => ({ readonly: t('Read only'), oncall: t('User'), operator: t('Operator'), custom: t('Custom') } as Record<string, string>)[p] ?? p
+  return (p: string) => ({ readonly: t('Read only'), oncall: t('User'), operator: t('Operator'), owner: t('Owner'), custom: t('Custom') } as Record<string, string>)[p] ?? p
 }
 
 function MachinesPicker({ access, machines, onChange }: { access: string; machines: string[]; onChange: (access: string, machines: string[]) => void }) {
@@ -214,13 +217,14 @@ function NewAgent({ people, onClose, onMade, onDone }: { people?: Person[]; onCl
   const { t } = useI18n()
   const me = useMe()
   const [form, setForm] = useState({
-    name: '', owner: me.username ?? '', preset: me.role === 'viewer' ? 'readonly' : me.role === 'oncall' ? 'oncall' : 'operator',
+    name: '', owner: me.username ?? '', preset: presetFor(me.role),
     connects: 'browser', expires: '90d', access: 'none', machines: [] as string[],
   })
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [created, setCreated] = useState<Created | null>(null)
-  const role = (form.owner === me.username ? me.role : people?.find(p => p.username === form.owner)?.role) ?? 'viewer'
+  const roleOf = (owner: string) => (owner === me.username ? me.role : people?.find(p => p.username === owner)?.role) ?? 'viewer'
+  const role = roleOf(form.owner)
 
   async function create(e: FormEvent) {
     e.preventDefault()
@@ -257,7 +261,10 @@ function NewAgent({ people, onClose, onMade, onDone }: { people?: Person[]; onCl
         </Field>
         {people && (
           <Field label={t('Owner')} htmlFor="agent-owner">
-            <select id="agent-owner" value={form.owner} onChange={e => setForm({ ...form, owner: e.target.value })}>
+            <select id="agent-owner" value={form.owner} onChange={e => {
+              const next = roleOf(e.target.value)
+              setForm({ ...form, owner: e.target.value, preset: presetFloor[form.preset] <= rank[next] ? form.preset : presetFor(next) })
+            }}>
               {people.map(p => <option key={p.username} value={p.username}>{bothNames(p)}</option>)}
             </select>
           </Field>
@@ -284,7 +291,7 @@ function NewAgent({ people, onClose, onMade, onDone }: { people?: Person[]; onCl
 function PresetField({ role, value, custom, onChange }: { role?: string; value: string; custom?: boolean; onChange: (v: string) => void }) {
   const { t } = useI18n()
   const presetName = usePresetName()
-  const offered = Object.keys(presetFloor).filter(p => role === undefined || presetFloor[p] <= Math.min(rank[role] ?? 0, 2))
+  const offered = Object.keys(presetFloor).filter(p => p === value || presetFloor[p] <= (rank[role ?? 'operator'] ?? 0))
   return (
     <Field label={t('Preset')} htmlFor="agent-preset">
       <select id="agent-preset" value={value} onChange={e => onChange(e.target.value)}>
@@ -294,9 +301,12 @@ function PresetField({ role, value, custom, onChange }: { role?: string; value: 
   )
 }
 
-// EditAgent changes what an agent may do and the machines it may use.
+// EditAgent changes what an agent may do, within its owner's role, and the machines it may use.
 function EditAgent({ agent, onClose, onSaved }: { agent: Agent; onClose: () => void; onSaved: () => void }) {
   const { t } = useI18n()
+  const me = useMe()
+  const owner = useResource<Person>(agent.owner === me.username ? null : '/users/' + encodeURIComponent(agent.owner))
+  const role = agent.owner === me.username ? me.role : owner.data?.role
   const presetName = usePresetName()
   const draft = useDraft({
     preset: agent.preset, reach: { access: agent.machine_access === 'all' ? 'all' : agent.machines?.length ? 'named' : 'none', machines: agent.machines ?? [] },
@@ -335,7 +345,7 @@ function EditAgent({ agent, onClose, onSaved }: { agent: Agent; onClose: () => v
           preset: [t('Preset'), presetName],
           reach: [t('Machines'), r => (r.access === 'all' ? t('All machines') : r.access === 'none' ? t('No machines') : r.machines.join(t(', ')))],
         }} />
-        <PresetField value={preset} custom={agent.preset === 'custom'} onChange={p => set({ preset: p })} />
+        <PresetField role={role} value={preset} custom={agent.preset === 'custom'} onChange={p => set({ preset: p })} />
         <Field label={t('Machines')} htmlFor="agent-machines">
           <MachinesPicker access={reach.access} machines={reach.machines} onChange={(access, machines) => set({ reach: { access, machines } })} />
         </Field>

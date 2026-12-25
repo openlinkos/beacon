@@ -170,7 +170,7 @@ type consentChoice struct {
 // consentDefaults are what the consent form starts with: the person's agent made for this client, or a
 // new name after the client's (never an existing agent made for another client, or for none: the name
 // is the client's own say); the strongest preset the client asked for within the person's role (or the
-// role's own); all machines (a reused agent's own, when it names them); 30 days.
+// role's own), never the owner's, which a person chooses knowingly; all machines (a reused agent's own, when it names them); 30 days.
 func (s *Server) consentDefaults(v *viewer, q oauth.Request) consentChoice {
 	c := consentChoice{Duration: 1, Machines: store.AllAccess()}
 	role := v.Account.Role

@@ -29,7 +29,7 @@ user role NAME viewer|oncall|operator|owner
 user reset NAME                     (a link for a new password; it also removes their SSH keys, passkeys and security keys)
 user two-factor-reset NAME          (for someone who lost their authenticator and recovery codes)`
 
-const agentUsage = `agent add NAME -owner USER [-preset readonly|oncall|operator] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
+const agentUsage = `agent add NAME -owner USER [-preset readonly|oncall|operator|owner] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
 agent add NAME -owner USER -scopes a,b    (custom scopes, still within USER's role)
 agent list
 agent machines NAME all|a,b|none          (name@72h, name@2026-12-31 or name@never: when its access to a machine ends)
@@ -223,7 +223,7 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		fs := flag.NewFlagSet("agent add", flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		owner := fs.String("owner", "", "the person the agent acts for")
-		preset := fs.String("preset", "", "what it may do: "+strings.Join(store.Presets, ", ")+"; the strongest the owner's role allows by default")
+		preset := fs.String("preset", "", "what it may do: "+strings.Join(store.Presets, ", ")+"; by default the strongest the owner's role allows, but "+store.PresetOwner+", which administers Beacon and must be named")
 		scopes := fs.String("scopes", "", "comma-separated scopes instead of a preset (custom), within the owner's role")
 		machines := fs.String("machines", "", "the machines it reaches through the SSH channel: all, or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
 		expires := fs.String("expires", "365d", "its token's lifetime, such as 90d or 720h")
