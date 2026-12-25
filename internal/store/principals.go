@@ -217,12 +217,12 @@ func putAgent(tx kv.Tx, a Agent) error {
 
 // CreateAgent stores a new agent.
 func (s *Store) CreateAgent(a Agent) (Agent, error) {
-	return s.createAgent(a, nil, nil)
+	return s.createAgent(a, nil, nil, nil)
 }
 
 // createAgent stores a new agent with keys for the SSH channel, each under AddAgentSSHKey's rule, and
-// writes what record gives in the same transaction.
-func (s *Store) createAgent(a Agent, keys []SSHKey, record func(Agent) []AuditEntry) (Agent, error) {
+// writes what record gives in the same transaction, in which check says whether it may be made.
+func (s *Store) createAgent(a Agent, keys []SSHKey, check func() error, record func(Agent) []AuditEntry) (Agent, error) {
 	a.Created, a.Version = s.now().UTC(), 1
 	a.MachineAccess = a.normal()
 	a.Scopes = compactNames(a.Scopes)
@@ -252,6 +252,11 @@ func (s *Store) createAgent(a Agent, keys []SSHKey, record func(Agent) []AuditEn
 		return Agent{}, err
 	}
 	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+		if check != nil {
+			if err := check(); err != nil {
+				return err
+			}
+		}
 		if err := may(tx); err != nil {
 			return err
 		}
@@ -423,10 +428,10 @@ func (s *Store) RemoveAgent(name string) ([]string, error) {
 // stored and cannot be shown again. The token is called after the agent (name, name-2, …); what it may
 // do is the agent's.
 func (s *Store) CreateAgentToken(agent string, ttl time.Duration, by string) (string, Token, error) {
-	return s.createAgentToken(agent, ttl, by, nil)
+	return s.createAgentToken(agent, ttl, by, nil, nil)
 }
 
-func (s *Store) createAgentToken(agent string, ttl time.Duration, by string, record func(Token) []AuditEntry) (string, Token, error) {
+func (s *Store) createAgentToken(agent string, ttl time.Duration, by string, check func(Agent) error, record func(Token) []AuditEntry) (string, Token, error) {
 	if _, ok := s.Agent(agent); !ok {
 		return "", Token{}, fmt.Errorf("%w: no agent %q", ErrNotFound, agent)
 	}
@@ -442,8 +447,14 @@ func (s *Store) createAgentToken(agent string, ttl time.Duration, by string, rec
 	defer s.tokenMu.Unlock()
 	var t Token
 	err = s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
-		if _, ok := getAgent(tx, agent); !ok { // deleted meanwhile
+		a, ok := getAgent(tx, agent)
+		if !ok { // deleted meanwhile
 			return fmt.Errorf("%w: no agent %q", ErrNotFound, agent)
+		}
+		if check != nil {
+			if err := check(a); err != nil {
+				return err
+			}
 		}
 		name := agent
 		for i := 2; tx.Get(bucketTokens, []byte(name)) != nil; i++ {
@@ -533,10 +544,10 @@ const MaxSSHKeys = 20
 // AddAgentSSHKey gives an agent a key for the SSH channel. A key belongs to one principal and is never a
 // machine's connector key; adding a key the agent holds already is no change.
 func (s *Store) AddAgentSSHKey(agent string, k SSHKey) (Agent, error) {
-	return s.addAgentSSHKey(agent, k, nil)
+	return s.addAgentSSHKey(agent, k, nil, nil)
 }
 
-func (s *Store) addAgentSSHKey(agent string, k SSHKey, record Record[Agent]) (Agent, error) {
+func (s *Store) addAgentSSHKey(agent string, k SSHKey, check func(Agent) error, record Record[Agent]) (Agent, error) {
 	var out Agent
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		if err := checkSSHKeyOwner(tx, k.Fingerprint, "agent "+agent); err != nil {
@@ -545,6 +556,11 @@ func (s *Store) addAgentSSHKey(agent string, k SSHKey, record Record[Agent]) (Ag
 		a, ok := getAgent(tx, agent)
 		if !ok {
 			return ErrNotFound
+		}
+		if check != nil {
+			if err := check(a); err != nil {
+				return err
+			}
 		}
 		before := a
 		if !slices.ContainsFunc(a.SSHKeys, func(x SSHKey) bool { return x.Fingerprint == k.Fingerprint }) {
@@ -597,8 +613,9 @@ func Legacy(t Token) bool {
 // exist; preset "" takes the token's closest, custom when none matches exactly). The token keeps its
 // secret, expiry and lifetime; its machines and SSH keys move to the agent, and what it may do is the
 // agent's from then on. Claiming into an existing agent of the owner keeps that agent's preset and
-// machines and adds the token's keys.
-func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, Token, error) {
+// machines and adds the token's keys; check then says, in the transaction, whether that agent may be given
+// the token.
+func (s *Store) ClaimToken(name, owner, agentName, preset, by string, check func(existing Agent) error) (Agent, Token, error) {
 	if agentName == "" {
 		agentName = name
 	}
@@ -653,6 +670,11 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 			}
 			if wider {
 				return fmt.Errorf("agent %s may do more than token %s may now; claim the token as an agent of its own", agentName, name)
+			}
+			if check != nil {
+				if err := check(existing); err != nil {
+					return err
+				}
 			}
 			a = existing
 		default:

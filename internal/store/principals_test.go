@@ -156,10 +156,10 @@ func TestClaimToken(t *testing.T) {
 	if p, ok := s.Authenticate(secret); !ok || p.Name() != "claude-code" || !p.Has("machines:ssh") {
 		t.Fatalf("legacy: %+v %v", p, ok)
 	}
-	if _, _, err := s.ClaimToken("probe-edge-1", "alice", "", "", "alice"); err == nil {
+	if _, _, err := s.ClaimToken("probe-edge-1", "alice", "", "", "alice", nil); err == nil {
 		t.Error("a machine's token claimed")
 	}
-	a, tok, err := s.ClaimToken("claude-code", "carol", "", "", "alice")
+	a, tok, err := s.ClaimToken("claude-code", "carol", "", "", "alice", nil)
 	if err != nil || a.Name != "claude-code" || a.Owner != "carol" || a.Preset != "oncall" || !slices.Equal(a.Machines, []string{"edge-1"}) ||
 		len(a.SSHKeys) != 1 || tok.Agent != "claude-code" || len(tok.Scopes) != 0 || len(tok.SSHKeys) != 0 || !tok.Expires.Equal(legacy.Expires) {
 		t.Fatalf("claim: %+v %+v %v", a, tok, err)
@@ -171,14 +171,14 @@ func TestClaimToken(t *testing.T) {
 	if p, ok := s.PrincipalBySSHKey("SHA256:k"); !ok || p.Agent != "claude-code" {
 		t.Errorf("the key moved: %+v %v", p, ok)
 	}
-	if _, _, err := s.ClaimToken("claude-code", "carol", "", "", "alice"); err == nil {
+	if _, _, err := s.ClaimToken("claude-code", "carol", "", "", "alice", nil); err == nil {
 		t.Error("claimed twice")
 	}
 
 	// a custom token stays custom, and its owner's role still limits it
 	secret, _, _ = s.CreateToken("ops-bot", []string{"status:read", "machines:ssh", "config:write"}, 30*24*time.Hour, "cli:root")
 	_, _ = s.UpdateToken("ops-bot", func(t *Token) error { t.MachineAccess = AllAccess(); return nil })
-	a, _, err = s.ClaimToken("ops-bot", "carol", "", "", "alice")
+	a, _, err = s.ClaimToken("ops-bot", "carol", "", "", "alice", nil)
 	if err != nil || a.Preset != PresetCustom || !slices.Equal(a.Scopes, []string{"config:write", "machines:ssh", "status:read"}) {
 		t.Fatalf("custom claim: %+v %v", a, err)
 	}
@@ -187,16 +187,16 @@ func TestClaimToken(t *testing.T) {
 	}
 	// into another person's agent: refused
 	_, _, _ = s.CreateToken("third", []string{"status:read"}, 24*time.Hour, "cli:root")
-	if _, _, err := s.ClaimToken("third", "alice", "claude-code", "", "alice"); !errors.Is(err, ErrExists) {
+	if _, _, err := s.ClaimToken("third", "alice", "claude-code", "", "alice", nil); !errors.Is(err, ErrExists) {
 		t.Errorf("into carol's agent for alice: %v", err)
 	}
 	// into carol's own agent: only when that widens nothing
-	if _, _, err := s.ClaimToken("third", "carol", "claude-code", "", "alice"); err == nil || !strings.Contains(err.Error(), "may do more") {
+	if _, _, err := s.ClaimToken("third", "carol", "claude-code", "", "alice", nil); err == nil || !strings.Contains(err.Error(), "may do more") {
 		t.Errorf("a status:read token into an on-call agent: %v", err)
 	}
 	_, _, _ = s.CreateToken("fourth", []string{"status:read", "sessions:read", "alerts:write", "machines:ssh", "kubernetes:access"}, 24*time.Hour, "cli:root")
 	_, _ = s.UpdateToken("fourth", func(t *Token) error { t.MachineAccess = NamedAccess("edge-1", "edge-2"); return nil })
-	if _, _, err := s.ClaimToken("fourth", "carol", "claude-code", "", "alice"); err != nil {
+	if _, _, err := s.ClaimToken("fourth", "carol", "claude-code", "", "alice", nil); err != nil {
 		t.Errorf("into carol's own agent: %v", err)
 	}
 	if got := s.AgentTokens("claude-code"); len(got) != 2 {
@@ -211,7 +211,7 @@ func TestClaimTokenPresetNeverWidens(t *testing.T) {
 	owner(t, s, "alice")
 	secret, _, _ := s.CreateToken("reader", []string{"status:read", "sessions:read"}, 24*time.Hour, "cli:root")
 	for _, preset := range []string{"oncall", "operator"} {
-		if _, _, err := s.ClaimToken("reader", "alice", "", preset, "alice"); err == nil || !strings.Contains(err.Error(), "more than token reader may do") {
+		if _, _, err := s.ClaimToken("reader", "alice", "", preset, "alice", nil); err == nil || !strings.Contains(err.Error(), "more than token reader may do") {
 			t.Errorf("claimed with %s: %v", preset, err)
 		}
 	}
@@ -224,20 +224,20 @@ func TestClaimTokenPresetNeverWidens(t *testing.T) {
 
 	// a custom token claimed under a named preset: only one within its scopes
 	_, _, _ = s.CreateToken("odd", []string{"status:read", "alerts:write"}, 24*time.Hour, "cli:root")
-	if _, _, err := s.ClaimToken("odd", "alice", "", "oncall", "alice"); err == nil {
+	if _, _, err := s.ClaimToken("odd", "alice", "", "oncall", "alice", nil); err == nil {
 		t.Error("an odd token claimed as on call, which adds sessions:read and machines:ssh")
 	}
-	if _, _, err := s.ClaimToken("odd", "alice", "", "readonly", "alice"); err == nil {
+	if _, _, err := s.ClaimToken("odd", "alice", "", "readonly", "alice", nil); err == nil {
 		t.Error("an odd token claimed as read only, which adds sessions:read")
 	}
-	a, _, err := s.ClaimToken("odd", "alice", "", PresetCustom, "alice")
+	a, _, err := s.ClaimToken("odd", "alice", "", PresetCustom, "alice", nil)
 	if err != nil || a.Preset != PresetCustom || !slices.Equal(a.Scopes, []string{"alerts:write", "status:read"}) {
 		t.Errorf("custom claim: %+v %v", a, err)
 	}
 
 	// a narrower preset is allowed
 	secret, _, _ = s.CreateToken("wide", []string{"status:read", "sessions:read", "alerts:write", "machines:ssh"}, 24*time.Hour, "cli:root")
-	if a, _, err := s.ClaimToken("wide", "alice", "", "readonly", "alice"); err != nil || a.Preset != "readonly" {
+	if a, _, err := s.ClaimToken("wide", "alice", "", "readonly", "alice", nil); err != nil || a.Preset != "readonly" {
 		t.Fatalf("a narrower claim: %+v %v", a, err)
 	}
 	if p, _ := s.Authenticate(secret); p.Has("alerts:write") || !p.Has("status:read") {

@@ -99,13 +99,14 @@ func (b *Bridge) UpdateUserGroup(ctx context.Context, who Actor, name string, ch
 	if err := b.mayChangeGroups(who); err != nil {
 		return store.UserGroup{}, err
 	}
-	fill := b.mayFill(who, name) // asked before the write, and answered only when it adds someone
 	g, err := b.d.Store.UpdateUserGroup(name, who.Name, func(g *store.UserGroup) error {
 		if err := store.CheckVersion(ch.IfVersion, g.Version); err != nil {
 			return err
 		}
-		if ch.Members != nil && fill != nil && slices.ContainsFunc(*ch.Members, func(m string) bool { return !slices.Contains(g.Members, m) }) {
-			return fill
+		if ch.Members != nil && slices.ContainsFunc(*ch.Members, func(m string) bool { return !slices.Contains(g.Members, m) }) {
+			if err := b.mayFill(who, name); err != nil {
+				return err
+			}
 		}
 		if ch.Description != nil {
 			g.Description = *ch.Description
@@ -130,10 +131,10 @@ func (b *Bridge) AddGroupMembers(ctx context.Context, who Actor, name string, us
 	if len(usernames) == 0 {
 		return store.UserGroup{}, fmt.Errorf("%w: name at least one person", ErrBadInput)
 	}
-	if err := b.mayFill(who, name); err != nil {
-		return store.UserGroup{}, err
-	}
 	g, err := b.d.Store.UpdateUserGroup(name, who.Name, func(g *store.UserGroup) error {
+		if err := b.mayFill(who, name); err != nil {
+			return err
+		}
 		g.Members = append(g.Members, usernames...)
 		return nil
 	}, b.groupRecord(who, "group_member_add"))

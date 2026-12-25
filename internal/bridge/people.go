@@ -540,14 +540,6 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 			return UserView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 		}
 	}
-	if err := b.withinRole(who, before.Role); err != nil {
-		return UserView{}, err
-	}
-	if ch.Role != nil && store.ValidRole(*ch.Role) {
-		if err := b.withinRole(who, *ch.Role); err != nil {
-			return UserView{}, err
-		}
-	}
 	recorded := map[string]bool{} // the entries written with the change
 	a, err := b.d.Store.UpdateAccountRecorded(username, func(a *store.Account) error {
 		if err := store.CheckVersion(ch.IfVersion, a.Version); err != nil {
@@ -556,7 +548,15 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 		if a.Role != before.Role || a.Disabled != before.Disabled {
 			return fmt.Errorf("%w: %s changed meanwhile; look again and retry", ErrBadInput, username)
 		}
+		if err := b.withinRole(who, a.Role); err != nil {
+			return err
+		}
 		if ch.Role != nil {
+			if store.ValidRole(*ch.Role) {
+				if err := b.withinRole(who, *ch.Role); err != nil {
+					return err
+				}
+			}
 			a.Role = *ch.Role
 		}
 		if ch.Disabled != nil {
@@ -588,7 +588,7 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
 		return UserView{}, unrecorded("user_change", username)
-	case errors.Is(err, store.ErrLastOwner), errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrConflict), errors.Is(err, ErrBadInput):
+	case errors.Is(err, store.ErrLastOwner), errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrConflict), errors.Is(err, ErrBadInput), errors.Is(err, ErrForbidden):
 		return UserView{}, err
 	case err != nil:
 		return UserView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
@@ -864,9 +864,6 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 		return AgentCreated{}, fmt.Errorf("%w: preset %s gives more than %s's role (%s) allows; choose %s or less", ErrBadInput, in.Preset, owner.Username, owner.Role, store.PresetFor(owner.Role))
 	}
 	in.Machines = b.agentAccess(in.Machines, store.MachineAccess{}, in.Forever)
-	if err := b.withinCaller(who, in.Preset, in.Scopes, in.Machines); err != nil {
-		return AgentCreated{}, err
-	}
 	var keys []store.SSHKey
 	for _, line := range in.SSHKeys {
 		k, err := store.ParseSSHKey(line)
@@ -882,16 +879,17 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 		k.Added = b.now().UTC()
 		keys = append(keys, k)
 	}
-	// the agent, its keys and its record are one write: a key taken meanwhile, or a record that cannot
-	// be written, leaves no agent half made
+	// what who may give, the agent, its keys and its record are one write: a key taken meanwhile, or a
+	// record that cannot be written, leaves no agent half made
 	a, err := b.d.Store.CreateAgentRecorded(store.Agent{Name: in.Name, Owner: in.Owner, Preset: in.Preset, Scopes: in.Scopes, MachineAccess: in.Machines, CreatedBy: who.Name}, keys,
+		func() error { return b.withinCaller(who, in.Preset, in.Scopes, in.Machines) },
 		func(a store.Agent) []store.AuditEntry {
 			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_create", Target: a.Name, Detail: a.Owner + " " + a.Preset + " " + a.String()}}
 		})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
 		return AgentCreated{}, unrecorded("agent_create", in.Name)
-	case errors.Is(err, store.ErrExists):
+	case errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput):
 		return AgentCreated{}, err
 	case err != nil:
 		return AgentCreated{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
@@ -899,7 +897,7 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 	b.echo(ctx, b.t("%s made agent %s for %s (%s) via %s", who.Name, a.Name, a.Owner, b.presetName(a.Preset), b.viaName(who.Via)))
 	out := AgentCreated{Agent: b.agentView(a)}
 	if in.TTL > 0 {
-		return b.issueAgentToken(ctx, who, a, in.TTL)
+		return b.issueAgentToken(ctx, who, a, in.TTL, nil)
 	}
 	return out, nil
 }
@@ -958,14 +956,9 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	// Only a change that gives the agent something new is held to the caller. Narrowing, or leaving it
 	// as it is, stays allowed: the caller is not granting a scope or a machine.
 	widens := b.grantWidens(who, a, preset, scopes, machines)
-	if widens {
-		if err := b.withinCaller(who, preset, scopes, machines); err != nil {
-			return AgentView{}, err
-		}
-	}
-	// A change that widens is written with its audit entry, or not at all; one that narrows is recorded
-	// afterwards, and goes ahead whatever the audit log says. The agent checked above must be the one
-	// changed: one that changed meanwhile is refused, to be looked at again.
+	// A change that widens is written with its audit entry, or not at all, and held to the caller in the same
+	// write; one that narrows is recorded afterwards, and goes ahead whatever the audit log says. The agent
+	// read above must be the one changed: one that changed meanwhile is refused, to be looked at again.
 	before := agentChangeText(a)
 	a, err = b.d.Store.UpdateAgentRecorded(name, func(x *store.Agent) error {
 		if err := store.CheckVersion(up.IfVersion, x.Version); err != nil {
@@ -973,6 +966,11 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 		}
 		if agentChangeText(*x) != before {
 			return fmt.Errorf("agent %s changed meanwhile; look again and retry", name)
+		}
+		if widens {
+			if err := b.withinCaller(who, preset, scopes, machines); err != nil {
+				return err
+			}
 		}
 		x.Preset, x.MachineAccess = preset, machines
 		if preset == store.PresetCustom {
@@ -990,7 +988,7 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
 		return AgentView{}, unrecorded("agent_update", name)
-	case errors.Is(err, store.ErrConflict):
+	case errors.Is(err, store.ErrConflict), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput):
 		return AgentView{}, err
 	case err != nil:
 		return AgentView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
@@ -1023,21 +1021,20 @@ func (b *Bridge) NewAgentToken(ctx context.Context, who Actor, name string, ttl 
 	if err != nil {
 		return AgentCreated{}, err
 	}
-	if err := b.mayEquip(who, a); err != nil {
-		return AgentCreated{}, err
-	}
-	return b.issueAgentToken(ctx, who, a, ttl)
+	return b.issueAgentToken(ctx, who, a, ttl, func(a store.Agent) error { return b.mayEquip(who, a) })
 }
 
-func (b *Bridge) issueAgentToken(ctx context.Context, who Actor, a store.Agent, ttl time.Duration) (AgentCreated, error) {
-	// the token and its record are one write: it is not issued without its record
-	secret, t, err := b.d.Store.CreateAgentTokenRecorded(a.Name, ttl, who.Name, func(t store.Token) []store.AuditEntry {
+func (b *Bridge) issueAgentToken(ctx context.Context, who Actor, a store.Agent, ttl time.Duration, may func(store.Agent) error) (AgentCreated, error) {
+	// whether who may, the token and its record are one write: it is not issued without its record
+	secret, t, err := b.d.Store.CreateAgentTokenRecorded(a.Name, ttl, who.Name, may, func(t store.Token) []store.AuditEntry {
 		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_token", Target: t.Name,
 			Detail: a.Name + " expires " + t.Expires.UTC().Format(time.DateOnly)}}
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
 		return AgentCreated{}, unrecorded("agent_token", a.Name)
+	case errors.Is(err, ErrForbidden):
+		return AgentCreated{}, err
 	case err != nil:
 		return AgentCreated{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 	}
@@ -1097,20 +1094,14 @@ func (b *Bridge) ClaimToken(ctx context.Context, who Actor, token, owner, agent,
 	if preset != "" && preset != store.PresetCustom && !store.ValidPreset(preset) {
 		return AgentView{}, fmt.Errorf("%w: unknown preset %q", ErrBadInput, preset)
 	}
-	into := agent
-	if into == "" {
-		into = token
-	}
-	if p, ok := b.caller(who); ok && p.Agent != "" {
-		if a, exists := b.d.Store.Agent(into); exists {
-			if err := b.mayEquip(who, a); err != nil {
-				return AgentView{}, err
-			}
+	a, _, err := b.d.Store.ClaimToken(token, owner, agent, preset, who.Name, func(a store.Agent) error {
+		if p, ok := b.caller(who); ok && p.Agent != "" {
+			return b.mayEquip(who, a)
 		}
-	}
-	a, _, err := b.d.Store.ClaimToken(token, owner, agent, preset, who.Name)
+		return nil
+	})
 	switch {
-	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrExists):
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden):
 		return AgentView{}, err
 	case errors.Is(err, store.ErrClaimWidens):
 		return AgentView{}, fmt.Errorf("%w: %w", ErrBadInput, err)
@@ -1186,6 +1177,7 @@ func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName
 		err = b.recordGrant(allow)
 	} else {
 		a, err = b.d.Store.CreateAgentRecorded(store.Agent{Name: name, Owner: p.User, Preset: preset, MachineAccess: machines, Client: clientID, CreatedBy: who.Name}, nil,
+			func() error { return b.withinCaller(who, preset, nil, machines) },
 			func(store.Agent) []store.AuditEntry { return []store.AuditEntry{allow} })
 	}
 	switch {
@@ -1193,7 +1185,7 @@ func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName
 		return store.Agent{}, store.MachineAccess{}, err
 	case errors.Is(err, store.ErrUnrecorded):
 		return store.Agent{}, store.MachineAccess{}, unrecorded("oauth_allow", name)
-	case errors.Is(err, store.ErrExists):
+	case errors.Is(err, store.ErrExists), errors.Is(err, ErrForbidden), errors.Is(err, ErrBadInput):
 		return store.Agent{}, store.MachineAccess{}, err
 	case err != nil:
 		return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
@@ -1310,13 +1302,6 @@ func (b *Bridge) AddSSHKey(ctx context.Context, who Actor, agent, line, comment 
 	if err != nil {
 		return SSHKeyView{}, err
 	}
-	if owner.account == nil && owner.token == "" {
-		if p, ok := b.caller(who); !ok || p.Agent != owner.agent.Name {
-			if err := b.mayEquip(who, owner.agent); err != nil {
-				return SSHKeyView{}, err
-			}
-		}
-	}
 	k, err := store.ParseSSHKey(line)
 	if err != nil {
 		return SSHKeyView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
@@ -1330,7 +1315,13 @@ func (b *Bridge) AddSSHKey(ctx context.Context, who Actor, agent, line, comment 
 	if p, ok := b.caller(who); ok && p.Agent != "" && p.Agent == owner.agent.Name && who.Cred != "" {
 		k.Via = who.Cred // an agent's own key lives as long as the credential it added it with
 	}
-	// the key and its record are one write: it is not added without its record
+	// whether who may, the key and its record are one write: it is not added without its record
+	may := func(a store.Agent) error {
+		if p, ok := b.caller(who); ok && p.Agent == a.Name {
+			return nil
+		}
+		return b.mayEquip(who, a)
+	}
 	var holder string
 	entry := func(holder string) []store.AuditEntry {
 		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "ssh_key_add", Target: holder, Detail: k.Fingerprint + " " + k.Comment}}
@@ -1347,7 +1338,7 @@ func (b *Bridge) AddSSHKey(ctx context.Context, who Actor, agent, line, comment 
 		_, err = b.d.Store.AddTokenSSHKeyRecorded(holder, k, func(_, _ store.Token) []store.AuditEntry { return entry(holder) })
 	default:
 		holder = owner.agent.Owner + " / " + owner.agent.Name
-		_, err = b.d.Store.AddAgentSSHKeyRecorded(owner.agent.Name, k, func(_, _ store.Agent) []store.AuditEntry { return entry(holder) })
+		_, err = b.d.Store.AddAgentSSHKeyRecorded(owner.agent.Name, k, may, func(_, _ store.Agent) []store.AuditEntry { return entry(holder) })
 	}
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):

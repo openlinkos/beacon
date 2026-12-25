@@ -310,7 +310,9 @@ func TestReachMoves(t *testing.T) {
 	main, orders := Cluster{Name: "main", Groups: []string{prod.ID}}, Database{Name: "orders", Groups: []string{prod.ID}}
 	agentToken(t, s, Agent{Name: "ops", Owner: "alice", Preset: "operator"})
 	ops, bob, all := Subject{Kind: SubjectAgent, Name: "ops"}, Subject{Kind: SubjectPerson, Name: "bob"}, MachineSelector{All: true}
-	label := func(v string) MachineSelector { return MachineSelector{Labels: []LabelSelector{{Key: "env", Value: v}}} }
+	label := func(v string) MachineSelector {
+		return MachineSelector{Labels: []LabelSelector{{Key: "env", Value: v}}}
+	}
 	in := func(g MachineGroup) MachineSelector { return MachineSelector{Groups: []string{g.ID}} }
 	for _, r := range []AccessRule{
 		{Subjects: []Subject{ops, bob}, Machines: all, Accounts: []string{"logs"}},
@@ -482,14 +484,77 @@ func TestClaimNeverMakesAnAdministrator(t *testing.T) {
 	if _, _, err := s.CreateToken("script", PeopleScopes, time.Hour, "cli:root"); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.ClaimToken("script", "alice", "", PresetOwner, "alice"); !errors.Is(err, ErrClaimWidens) {
+	if _, _, err := s.ClaimToken("script", "alice", "", PresetOwner, "alice", nil); !errors.Is(err, ErrClaimWidens) {
 		t.Errorf("claimed with the owner preset: %v", err)
 	}
-	if _, _, err := s.ClaimToken("script", "alice", "admin", "", "alice"); err == nil {
+	if _, _, err := s.ClaimToken("script", "alice", "admin", "", "alice", nil); err == nil {
 		t.Error("claimed into an agent that administers")
 	}
-	a, _, err := s.ClaimToken("script", "alice", "", "", "alice")
+	a, _, err := s.ClaimToken("script", "alice", "", "", "alice", nil)
 	if err != nil || a.Preset != PresetCustom {
 		t.Errorf("claimed as %s: %v", a.Preset, err)
+	}
+}
+
+// TestChecksAreAskedInTheWrite: what whoever makes a change may give is asked in the transaction that makes
+// it, while no other write happens, of the agent as it is then; and a refusal leaves nothing behind.
+func TestChecksAreAskedInTheWrite(t *testing.T) {
+	s, _ := openTest(t)
+	owner(t, s, "alice")
+	agentToken(t, s, Agent{Name: "claude", Owner: "alice", Preset: "readonly"})
+	refused := errors.New("refused")
+	asked := 0
+	check := func() error {
+		asked++
+		done := make(chan error, 1)
+		go func() {
+			_, err := s.UpdateAccount("alice", func(a *Account) error { a.DisplayName = "Alice"; return nil })
+			done <- err
+		}()
+		t.Cleanup(func() { <-done })
+		select {
+		case <-done:
+			t.Error("another write went ahead while the check was asked")
+			done <- nil
+		case <-time.After(50 * time.Millisecond):
+		}
+		if p, ok := s.AccountPrincipal("alice"); !ok || s.Reach(p).GivesAccess(AllAccess()) != nil {
+			t.Error("a check cannot read the store")
+		}
+		return refused
+	}
+	ofClaude := func(a Agent) error {
+		if a.Name != "claude" || a.Preset != "readonly" {
+			t.Errorf("asked about %+v", a)
+		}
+		return check()
+	}
+	key, err := ParseSSHKey("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGdW4IRo2jQ8l5gDLrPqSYl7Dl1VcA3KLb5aR7Fo3uqo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.CreateToken("script", AgentScopes("readonly", nil), 24*time.Hour, "test"); err != nil {
+		t.Fatal(err)
+	}
+	for what, change := range map[string]func() error{
+		"an agent": func() error {
+			_, err := s.CreateAgentRecorded(Agent{Name: "codex", Owner: "alice", Preset: "readonly"}, nil, check, nil)
+			return err
+		},
+		"a token": func() error {
+			_, _, err := s.CreateAgentTokenRecorded("claude", time.Hour, "test", ofClaude, nil)
+			return err
+		},
+		"a key":   func() error { _, err := s.AddAgentSSHKeyRecorded("claude", key, ofClaude, nil); return err },
+		"a claim": func() error { _, _, err := s.ClaimToken("script", "alice", "claude", "", "test", ofClaude); return err },
+	} {
+		before := asked
+		if err := change(); !errors.Is(err, refused) || asked != before+1 {
+			t.Errorf("%s: %v, asked %d times", what, err, asked-before)
+		}
+	}
+	a, _ := s.Agent("claude")
+	if _, made := s.Agent("codex"); made || len(a.SSHKeys) != 0 || len(s.AgentTokens("claude")) != 1 {
+		t.Errorf("a refused change was made: %+v, %d tokens", a, len(s.AgentTokens("claude")))
 	}
 }
