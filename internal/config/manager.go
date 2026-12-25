@@ -704,12 +704,12 @@ func (m *Manager) ownJobRules(next []Agent, in SettingsInput) error {
 		if in.By == "" {
 			return fmt.Errorf("agents.%s.job: a rule that runs a job is added and changed by the person or the agent whose job it is, or by that person's agent, with machines:ssh", a.Name)
 		}
-		through, err := signIn(in.By, in.ByCred)
-		if err != nil {
-			return fmt.Errorf("agents.%s.job: %w", a.Name, err)
-		}
 		if j, ok := m.store.JobSchedule(a.Job); !ok || !m.mayRun(in.By, j) {
 			return fmt.Errorf("agents.%s.job: you have no saved job %q; a rule runs only a job of whoever saves it, or of an agent's person", a.Name, a.Job)
+		}
+		through, err := m.signIn(in.By, in.ByCred)
+		if err != nil {
+			return fmt.Errorf("agents.%s.job: %w", a.Name, err)
 		}
 		a.SavedBy, a.SavedCred = in.By, through
 	}
@@ -717,9 +717,9 @@ func (m *Manager) ownJobRules(next []Agent, in SettingsInput) error {
 }
 
 // signIn is the OAuth sign-in (grant:ID) that by, who came with cred, is held to; none for a person, nor for
-// an agent with a token. An agent whose credential is not said, or is of another kind, could be held to one:
+// an agent with a token, but one that a sign-in of the agent's gave it (store.Token.Via). An agent whose credential is not said, or is of another kind, could be held to one:
 // it is refused rather than guessed.
-func signIn(by, cred string) (string, error) {
+func (m *Manager) signIn(by, cred string) (string, error) {
 	if !strings.HasPrefix(by, "agent:") {
 		return "", nil
 	}
@@ -727,6 +727,13 @@ func signIn(by, cred string) (string, error) {
 	case "grant":
 		return cred, nil
 	case "token":
+		p, ok := m.store.PrincipalWith(by, cred)
+		switch {
+		case !ok:
+			return "", fmt.Errorf("%s saves a rule with a token that has ended", by)
+		case p.Grant != "":
+			return "grant:" + p.Grant, nil
+		}
 		return "", nil
 	}
 	return "", fmt.Errorf("%s saves a rule without saying which credential it came with", by)

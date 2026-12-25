@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
@@ -128,6 +129,9 @@ func agentRulesEnv(t *testing.T) (m *Manager, st *store.Store, agent func(name s
 	agent = func(name string) {
 		t.Helper()
 		if _, err := st.CreateAgent(store.Agent{Name: name, Owner: "alice", Preset: store.PresetOwner, CreatedBy: "alice"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := st.CreateAgentToken(name, time.Hour, "alice"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -262,7 +266,7 @@ func TestAgentsJobRules(t *testing.T) {
 // the agent, never with the owner's rights; its owner saves none for the agent's. The rule keeps the OAuth
 // sign-in it came through, and one that does not say what it came with is refused.
 func TestAgentJobRules(t *testing.T) {
-	m, _, _, job := agentRulesEnv(t)
+	m, st, _, job := agentRulesEnv(t)
 	alices, claudes := job("user:alice"), job("agent:claude")
 	save := func(by, cred string, rules ...Agent) ([]Agent, error) {
 		cfg := m.View().Settings
@@ -301,6 +305,20 @@ func TestAgentJobRules(t *testing.T) {
 	wider.Enabled = &off
 	if got, err = save("user:bob", "", wider); err != nil || got[0].On() || got[0].SavedBy != "agent:claude" || got[0].SavedCred != "grant:g1" {
 		t.Errorf("switched off by another, it stays the agent's through that sign-in: %+v %v", got, err)
+	}
+
+	// a token that a sign-in gave the agent is held to that sign-in, and so is what is saved with it
+	in, err := st.CreateGrant(store.Grant{Agent: "claude", Client: "c", ClientName: "C", Preset: store.PresetOwner, MachineAccess: store.AllAccess(), Expires: time.Now().Add(time.Hour)}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, minted, err := st.CreateAgentTokenRecorded("claude", 24*time.Hour, "test", "grant:"+in.Grant.ID, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wider = rule(claudes)
+	if got, err = save("agent:claude", "token:"+minted.Name, wider); err != nil || got[0].SavedCred != "grant:"+in.Grant.ID {
+		t.Errorf("with a token of a sign-in: %+v %v", got, err)
 	}
 }
 
