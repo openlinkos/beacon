@@ -30,7 +30,7 @@ An owner can change these settings, and so can their agent with the preset [Owne
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
 | **A sign-in lasts**<br>`security.session_lifetime` | `12h` | `1h`–`720h` | How long a sign-in to the console lasts |
-| **Recent sign-in for sensitive actions**<br>`security.recent_sign_in` | `10m` | `1m`–`12h` | How long after a sign-in no password is asked for changes to passkeys, email, clients and kubectl |
+| **Recent sign-in for sensitive actions**<br>`security.recent_sign_in` | `10m` | `1m`–`12h` | How long after a sign-in no password is asked for changes to passkeys, email, clients, kubectl and agents' tokens and SSH keys |
 | **Require two-factor sign-in of everyone**<br>`security.require_two_factor` | `false` |  | Someone without a second step sets one up at the next sign-in |
 
 ## System settings › Storage {#storage}
@@ -80,7 +80,7 @@ A check opens a sign-in in the machine's log. With `off`, machines are checked o
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| **Recipient**<br>`feishu.on_call.name` |  |  | The name on cards. Only recipients can use the buttons in the chat |
+| **Recipient**<br>`feishu.on_call.name` |  |  | The name on cards. Only recipients can use the buttons in the chat, so only an owner changes the recipients |
 | **Feishu open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | One recipient needs it for the Feishu app |
 | **Telegram user ID**<br>`feishu.on_call.telegram_id` |  | A number |  |
 | **Slack member ID**<br>`feishu.on_call.slack_id` |  | `U…`, `W…` |  |

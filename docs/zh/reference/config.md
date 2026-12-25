@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b6f0c28e
+sourceHash: sha256-c62358a8
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -31,7 +31,7 @@ import "../../.vitepress/reference/ref.css"
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
 | **登录有效期**<br>`security.session_lifetime` | `12h` | `1h`–`720h` | 登录控制台后多久失效 |
-| **敏感操作验证有效期**<br>`security.recent_sign_in` | `10m` | `1m`–`12h` | 登录后多久之内，修改通行密钥、邮箱、客户端和获取 kubectl 凭据不用再输密码 |
+| **敏感操作验证有效期**<br>`security.recent_sign_in` | `10m` | `1m`–`12h` | 登录后多久之内，修改通行密钥、邮箱和客户端，添加 Agent 的令牌和 SSH 密钥，获取 kubectl 凭据，都不用再输密码 |
 | **要求所有人使用两步验证**<br>`security.require_two_factor` | `false` |  | 没有两步验证的人下次登录时要先设置 |
 
 ## 系统设置 › 存储 {#storage}

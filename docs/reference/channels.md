@@ -184,7 +184,7 @@ To receive the button clicks over HTTP instead, see `feishu.callback` in [System
 - Only the recipients under **Monitoring › Notification rules** can press the buttons. Beacon recognises each by their ID in that chat, and anyone else who clicks gets a message saying so.
 - **Acknowledge** stops the escalation. **Silence** lasts 1, 4 or 24 hours. Both are recorded under the name of the person who clicked.
 - Buttons on a message about an earlier failure, or after the recovery, do nothing.
-- Receiving the clicks needs no public address. When it cannot receive the clicks, the channel's form says why.
+- Receiving the clicks needs no public address. For a Telegram channel with an API address of its own, only an owner can turn the buttons on. When it cannot receive the clicks, the channel's form says why.
 
 ## Notification rule channels {#rule-channels}
 

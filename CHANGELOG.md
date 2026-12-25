@@ -18,6 +18,11 @@
 - An agent you let **Read the secrets** can now download the attachments too, and export a collection it was given when its owner manages that collection. End the access where this is too much.
 - API routes that only a person may use now answer an agent or a token with `403` and `auth.person_required`. Those that need a console sign-in answered `401` and `auth.required` before.
 - A **Custom** agent with `config:write` or `accounts:write` can now read `GET /api/v1/settings`, which shows only whether a secret is set.
+- Making an agent's token, adding its SSH key, and giving an agent the role **Owner** or a new permission now ask for your password again when you signed in more than 10 minutes ago. So does allowing a client the role **Owner**.
+- Changing the labels or groups of a machine, cluster or database is now refused when an access rule would then give more than you may use yourself. Owners are not affected.
+- Only an owner can now change who receives alerts and the keys of Feishu's callbacks, and turn on the buttons of a Telegram channel with an API address of its own. A script's token with `config:write` is refused.
+- Nobody but you can now make a token or add an SSH key for an agent that has access to **My vault**, not even an owner.
+- A token that an agent makes after signing in through the browser now ends with that sign-in. For a script that runs on its own, make the token on the agent's page. Tokens made before the upgrade are not affected.
 
 ## 0.3.0
 
