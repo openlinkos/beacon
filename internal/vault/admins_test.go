@@ -33,7 +33,7 @@ func TestVaultAdmins(t *testing.T) {
 		t.Fatal("bob still edits Ops once dropped")
 	}
 	if e.v.Manages(e.agent) {
-		t.Error("an agent manages the vault")
+		t.Error("an agent without the owner preset manages the vault")
 	}
 	for _, bad := range [][]string{{"Bob"}, {"group:"}, {"bob smith"}} {
 		if CheckAdmins(bad) == nil {

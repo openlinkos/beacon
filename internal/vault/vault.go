@@ -18,6 +18,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path/filepath"
@@ -51,14 +52,35 @@ const (
 // Permissions lists the collection permissions, weakest first.
 var Permissions = []string{PermViewWithoutSecrets, PermView, PermEdit, PermManage}
 
-// Grant modes for agents.
+// Modes of an agent's grant, weakest first: the four permissions, each by its own name.
 const (
-	ModeUse  = "use"  // the server sends the secret in the API item's request; the agent never sees it
-	ModeRead = "read" // the agent may read the item's secrets, giving a reason each time
+	ModeUse    = "use"    // view without secrets: the server sends the secret in an API item's request, and the agent never sees it
+	ModeRead   = "read"   // view: the agent may read the item's secrets, giving a reason each time
+	ModeEdit   = "edit"   // edit: it also adds, changes, trashes and restores items
+	ModeManage = "manage" // manage: it also deletes for good, changes the collection and gives grants to other agents
 )
 
-// access is what a person may do with an item or in a collection: the capabilities their permission
-// gives, joined over every collection that gives them one, so the strongest of them.
+// Modes lists the grants' modes, weakest first.
+var Modes = []string{ModeUse, ModeRead, ModeEdit, ModeManage}
+
+var modePerm = map[string]string{ModeUse: PermViewWithoutSecrets, ModeRead: PermView, ModeEdit: PermEdit, ModeManage: PermManage}
+
+// modeAccess is what a grant of mode gives; none for an unknown mode.
+func modeAccess(mode string) access { return accessOf(modePerm[mode]) }
+
+// modeOf is the mode that gives exactly a; "" for none.
+func modeOf(a access) string {
+	for _, m := range Modes {
+		if modeAccess(m) == a {
+			return m
+		}
+	}
+	return ""
+}
+
+// access is what a person or an agent may do with an item or in a collection: the capabilities their
+// permission gives, joined over every collection that gives them one, so the strongest of them. Each
+// permission holds the ones below it, so a greater access is a stronger one.
 type access uint8
 
 const (
@@ -172,9 +194,42 @@ func (w who) notFound() error {
 	return ErrNotFound
 }
 
-// useOnly refuses agent w a read of it, which its grant lets it only use: what it may do with the item,
-// and what reading it would take.
-func (st *state) useOnly(w who, it *itemRow) error {
+// lacks refuses w, who holds less than perm on what they asked to change: an agent hears which grant
+// that takes.
+func (w who) lacks(perm string) error {
+	if w.agent == nil {
+		return ErrDenied
+	}
+	return Refusal{Kind: ErrDenied, Text: "this needs " + modeArticle[perm] + " grant there, from whoever manages it, and that your owner, " +
+		w.user + ", may do as much there themselves"}
+}
+
+// lacksVault refuses w, who holds less than perm in the personal vault it takes: an agent hears that its
+// owner alone opens it.
+func (w who) lacksVault(perm string) error {
+	if w.agent == nil {
+		return ErrDenied
+	}
+	return Refusal{Kind: ErrDenied, Text: "this is in the personal vault of your owner, " + w.user + ", its folders and archive included, and needs " +
+		modeArticle[perm] + " grant on that vault, from them; an item for a collection you may edit names it in collection_ids"}
+}
+
+var modeArticle = map[string]string{PermViewWithoutSecrets: "a use", PermView: "a read", PermEdit: "an edit", PermManage: "a manage"}
+
+// personOnly refuses an agent what stays a person's own (store.ErrPersonOnly), as the vault refuses.
+func personOnly(p store.Principal) error {
+	if err := p.PersonOnly(); err != nil {
+		return fmt.Errorf("%w: %w", ErrDenied, err)
+	}
+	return nil
+}
+
+// unreadable refuses w the secrets of an item they see: an agent hears what its grant lets it do with the
+// item, and what reading it would take.
+func (st *state) unreadable(w who, it *itemRow) error {
+	if w.agent == nil {
+		return ErrDenied
+	}
 	text := "this item is granted to you for use only: you may list it, but only an API credential's secret is used without being seen (use_secret)"
 	if it.Type == TypeAPI && it.Summary.Endpoint != "" {
 		text = "this item is granted to you for use only: use_secret (POST /api/v1/vault/items/" + it.ID + "/use) sends its request " +
@@ -445,7 +500,7 @@ type who struct {
 	p      store.Principal
 	user   string       // the person, or the agent's owner
 	agent  *store.Agent // set for an agent
-	owner  bool         // a person whose role is owner: manages every collection
+	owner  bool         // administers the vault (administers): manages every collection, and nobody's personal vault
 	groups []string
 	// direct is a person asking for themselves, who may read the vaults their emergency access opens;
 	// never a person measured for their agent or for a grant.
@@ -480,16 +535,16 @@ func (s *Service) resolve(tx kv.Tx, p store.Principal) (who, error) {
 		return who{}, ErrDenied
 	}
 	if current.Agent == "" {
-		w := who{p: current, user: current.User, owner: current.Owner(), direct: true}
+		w := who{p: current, user: current.User, direct: true}
 		w.groups = s.groupsOf(tx, current.User)
-		w.owner = w.owner || s.admin(w.user, w.groups)
+		w.owner = s.administers(current, w.groups)
 		return w, nil
 	}
 	if !current.Has(UseScope) || !p.Has(UseScope) {
 		return who{}, Refusal{Kind: ErrDenied, Text: "your credential does not hold the secrets:use scope, which the vault needs: " +
 			"every agent preset gives it, a custom agent has it when its owner chooses it, and an OAuth sign-in when its consent includes it"}
 	}
-	return who{p: current, user: current.User, agent: &a}, nil
+	return who{p: current, user: current.User, agent: &a, owner: s.administers(current, s.groupsOf(tx, current.User))}, nil
 }
 
 // personWho is username as a person, for measuring an agent's access against its owner's.
@@ -498,9 +553,9 @@ func (s *Service) personWho(tx kv.Tx, username string) (who, bool) {
 	if !ok {
 		return who{}, false
 	}
-	w := who{p: p, user: username, owner: p.Owner()}
+	w := who{p: p, user: username}
 	w.groups = s.groupsOf(tx, username)
-	w.owner = w.owner || s.admin(w.user, w.groups)
+	w.owner = s.administers(p, w.groups)
 	return w, true
 }
 
@@ -629,15 +684,29 @@ func (st *state) record(e events.Event) { st.audit = append(st.audit, e) }
 
 func (st *state) tell(text string) { st.tells = append(st.tells, text) }
 
-// collAccess is what w may do in collection id: an owner manages every collection; a member gets what
-// their permissions there give, as a person and through their groups.
+// collAccess is what w may do in collection id: whoever administers the vault manages every collection; a
+// member gets what their permissions there give, as a person and through their groups; an agent what its
+// grants on the collection give (collHold).
 func (st *state) collAccess(w who, id string) access {
+	a, _ := st.collHold(w, id)
+	return a
+}
+
+// collHold is collAccess, with the grant an agent holds it by.
+func (st *state) collHold(w who, id string) (access, *Grant) {
 	c := st.colls[id]
-	if c == nil || w.agent != nil {
-		return accessNone
+	if c == nil {
+		return accessNone, nil
+	}
+	if w.agent != nil {
+		owner := st.ownerOf(w.agent)
+		if owner == nil {
+			return accessNone, nil
+		}
+		return st.byGrants(w, st.collAccess(*owner, id), w.owner, func(g *Grant) bool { return g.Collection == id })
 	}
 	if w.owner {
-		return accessOf(PermManage)
+		return accessOf(PermManage), nil
 	}
 	a := accessNone
 	for _, m := range c.Members {
@@ -645,32 +714,75 @@ func (st *state) collAccess(w who, id string) access {
 			a |= accessOf(m.Permission)
 		}
 	}
+	return a, nil
+}
+
+// itemAccess is what w may do with an item: the owner of a personal item manages it, and an emergency
+// contact whose access is granted may view it; a shared item gives what its collections give together; an
+// agent has what its grants give (itemHold).
+func (st *state) itemAccess(w who, it *itemRow) access {
+	a, _ := st.itemHold(w, it)
 	return a
 }
 
-// itemAccess is what a person may do with an item: the owner of a personal item manages it, and an
-// emergency contact whose access is granted may view it; a shared item gives what its collections give
-// together.
-func (st *state) itemAccess(w who, it *itemRow) access {
+// itemHold is itemAccess, with the grant an agent holds it by. An agent that may not edit an item loses it
+// with the item's move to the trash, at once.
+func (st *state) itemHold(w who, it *itemRow) (access, *Grant) {
 	if w.agent != nil {
-		return accessNone
+		owner := st.ownerOf(w.agent)
+		if owner == nil {
+			return accessNone, nil
+		}
+		a, g := st.byGrants(w, st.itemAccess(*owner, it), w.owner && it.Owner == "", func(g *Grant) bool {
+			switch {
+			case g.Personal:
+				return it.Owner == g.Owner
+			case g.Collection != "":
+				return slices.Contains(it.Collections, g.Collection)
+			}
+			return g.Item == it.ID
+		})
+		if !it.Deleted.IsZero() && !a.canEdit() {
+			return accessNone, nil
+		}
+		return a, g
 	}
 	if it.Owner != "" {
 		if it.Owner == w.user {
-			return accessOf(PermManage)
+			return accessOf(PermManage), nil
 		}
 		if w.direct && st.emergencyFor(w.user, it.Owner) != nil {
-			return accessOf(PermView)
+			return accessOf(PermView), nil
 		}
-		return accessNone
+		return accessNone, nil
 	}
 	a := accessNone
 	for _, c := range it.Collections {
 		a |= st.collAccess(w, c)
 	}
+	return a, nil
+}
+
+// vaultAccess is what w may do in the personal vault of w.user, its folders and archive included: all, as
+// its person; what a grant on it gives, as their agent, whatever its role; nothing, as the command line.
+func (st *state) vaultAccess(w who) access {
+	a, _ := st.vaultHold(w)
 	return a
 }
 
+// vaultHold is vaultAccess, with the grant an agent holds it by.
+func (st *state) vaultHold(w who) (access, *Grant) {
+	switch {
+	case w.agent != nil && st.ownerOf(w.agent) != nil:
+		return st.byGrants(w, accessOf(PermManage), false, func(g *Grant) bool { return g.Personal })
+	case w.agent != nil || w.user == "":
+		return accessNone, nil
+	}
+	return accessOf(PermManage), nil
+}
+
+// ownerOf is an agent's owner as a person, measured for the agent; nil when their account is disabled or
+// gone, and their agents hold nothing.
 func (st *state) ownerOf(a *store.Agent) *who {
 	if w, ok := st.owners[a.Owner]; ok {
 		return w
@@ -683,36 +795,31 @@ func (st *state) ownerOf(a *store.Agent) *who {
 	return out
 }
 
-// agentGrant is the live grant that gives agent a the item, in the strongest mode its owner's own
-// permission allows: read needs the owner to see secrets, use only to see the item.
-func (st *state) agentGrant(a *store.Agent, it *itemRow) (Grant, bool) {
-	if !it.Deleted.IsZero() {
-		return Grant{}, false
+// byGrants is what agent w holds where its owner's own permission is within: its live grants that cover the
+// place, joined and each capped at within, now. An agent that administers the vault for its owner holds
+// within itself, by its role (byRole), with no grant. The grant is the strongest of them, in the mode it
+// gives now, and of two as strong the one that lasts longer.
+func (st *state) byGrants(w who, within access, byRole bool, covers func(*Grant) bool) (access, *Grant) {
+	if byRole {
+		return within, nil
 	}
-	owner := st.ownerOf(a)
-	if owner == nil {
-		return Grant{}, false
-	}
-	ownerAccess := st.itemAccess(*owner, it)
-	var best Grant
-	found := false
+	held := accessNone
+	var by *Grant
 	for _, g := range st.grants {
-		if !g.matches(a) || !st.now.Before(g.Until) || g.Item != it.ID && (g.Collection == "" || !slices.Contains(it.Collections, g.Collection)) {
+		if !g.matches(w.agent) || !st.now.Before(g.Until) || !covers(g) {
 			continue
 		}
-		mode := g.Mode
-		if mode == ModeRead && !ownerAccess.canSecrets() {
-			mode = ModeUse
-		}
-		if !ownerAccess.sees() {
+		a := modeAccess(g.Mode) & within
+		if a == accessNone {
 			continue
 		}
-		if !found || mode == ModeRead && best.Mode != ModeRead || mode == best.Mode && g.Until.After(best.Until) {
-			best, found = *g, true
-			best.Mode = mode
+		if a > held || a == held && g.Until.After(by.Until) {
+			best := *g
+			best.Mode = modeOf(a)
+			held, by = a, &best
 		}
 	}
-	return best, found
+	return held, by
 }
 
 // ---- transactions

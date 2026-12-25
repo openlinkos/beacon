@@ -220,10 +220,10 @@ func sortEmergency(xs []EmergencyAccess) {
 // EmergencyAccessList lists the relationships p is in, and for an owner every one.
 func (s *Service) EmergencyAccessList(p store.Principal) (EmergencyLists, error) {
 	out := EmergencyLists{Trusted: []EmergencyAccess{}, Designated: []EmergencyAccess{}}
+	if err := personOnly(p); err != nil {
+		return out, err
+	}
 	err := s.read(p, func(st *state, w who) error {
-		if !w.person() {
-			return ErrDenied
-		}
 		a := st.account(w.user)
 		for _, r := range st.emerg {
 			v := st.emergencyView(r)
@@ -265,8 +265,8 @@ func levelWords(r *emergencyRow) string {
 
 // emergencyWrite runs fn for a person, on relationship id as the transaction sees it.
 func (s *Service) emergencyWrite(ctx context.Context, p store.Principal, id string, fn func(*state, who, *emergencyRow) error) error {
-	if !p.Person() {
-		return ErrDenied
+	if err := personOnly(p); err != nil {
+		return err
 	}
 	return s.write(ctx, &p, func(st *state, w who) error {
 		r := st.emerg[id]
@@ -321,8 +321,8 @@ func (s *Service) InviteEmergencyContact(ctx context.Context, p store.Principal,
 	if err := checkLevel(in.Level, in.WaitDays); err != nil {
 		return EmergencyAccess{}, err
 	}
-	if !p.Person() {
-		return EmergencyAccess{}, ErrDenied
+	if err := personOnly(p); err != nil {
+		return EmergencyAccess{}, err
 	}
 	if !s.recent(p) {
 		return EmergencyAccess{}, ErrReauth
@@ -373,8 +373,8 @@ func (s *Service) InviteEmergencyContact(ctx context.Context, p store.Principal,
 // UpdateEmergencyContact changes the level or the wait time of a contact who has not asked for
 // access: only the grantor may, with a recent sign-in.
 func (s *Service) UpdateEmergencyContact(ctx context.Context, p store.Principal, via, id string, in EmergencyInput) (EmergencyAccess, error) {
-	if !p.Person() {
-		return EmergencyAccess{}, ErrDenied
+	if err := personOnly(p); err != nil {
+		return EmergencyAccess{}, err
 	}
 	if !s.recent(p) {
 		return EmergencyAccess{}, ErrReauth
@@ -557,8 +557,8 @@ func (st *state) granted(w who, id string) (*emergencyRow, error) {
 // granted: read-only, with each item's own routes to reveal, download and see what was done with it.
 // A contact's looks are recorded, at most once every ten minutes.
 func (s *Service) EmergencyItems(ctx context.Context, p store.Principal, via, id string) ([]Item, error) {
-	if !p.Person() {
-		return nil, ErrDenied
+	if err := personOnly(p); err != nil {
+		return nil, err
 	}
 	out := []Item{}
 	seen := p.Key() + "\x00" + id
@@ -602,8 +602,8 @@ func (s *Service) EmergencyItems(ctx context.Context, p store.Principal, via, id
 // their password. The items keep their ids, content, history and attachments; agents' grants on them
 // end, since they were the grantor's to give. Each item's move is recorded.
 func (s *Service) TakeOver(ctx context.Context, p store.Principal, via, id string, in TakeoverInput) (Takeover, error) {
-	if !p.Person() {
-		return Takeover{}, ErrDenied
+	if err := personOnly(p); err != nil {
+		return Takeover{}, err
 	}
 	if _, err := s.checkPassword(p, in.Password); err != nil {
 		return Takeover{}, err

@@ -30,7 +30,7 @@ func TestTOTPFoldersAndKeys(t *testing.T) {
 		t.Fatalf("TOTP looks within ten minutes are recorded once, got %d", looks)
 	}
 	_, err = e.v.ItemTOTP(e.ctx, e.agent, "mcp", it.ID, "")
-	want(t, err, ErrDenied, "an agent's TOTP outside read_secret")
+	want(t, err, ErrNotFound, "the TOTP of an item no grant gives the agent")
 
 	// folders: deleting one leaves its items in no folder
 	f, _ := e.v.CreateFolder(e.ctx, e.bob, "console", "Work")

@@ -134,11 +134,11 @@ func (st *state) usage(owner string) int64 {
 // its vault has room.
 func (st *state) attachable(w who, id string, size int64) (*itemRow, error) {
 	it := st.item(id)
-	if !w.person() || it == nil || !st.visible(w, it) {
-		return nil, ErrNotFound
+	if it == nil || !st.visible(w, it) {
+		return nil, w.notFound()
 	}
 	if !st.itemAccess(w, it).canEdit() {
-		return nil, ErrDenied
+		return nil, w.lacks(PermEdit)
 	}
 	if !it.Deleted.IsZero() {
 		return nil, inputErr("restore the item from the trash before changing it")
@@ -157,8 +157,8 @@ func (s *Service) Attachments(p store.Principal, id string) ([]Attachment, error
 	var out []Attachment
 	err := s.read(p, func(st *state, w who) error {
 		it := st.item(id)
-		if !w.person() || it == nil || !st.visible(w, it) {
-			return ErrNotFound
+		if it == nil || !st.visible(w, it) {
+			return w.notFound()
 		}
 		out = attachmentViews(it)
 		return nil
@@ -172,9 +172,6 @@ func (s *Service) AddAttachment(ctx context.Context, p store.Principal, via, id,
 	name, err := attachmentName(name)
 	if err != nil {
 		return Attachment{}, err
-	}
-	if !p.Person() {
-		return Attachment{}, ErrDenied
 	}
 	limit, _ := s.AttachmentLimits()
 	if size > limit {
@@ -417,13 +414,10 @@ type fileReader struct {
 
 func (r fileReader) Close() error { return r.f.Close() }
 
-// OpenAttachment gives a person an item's file, after its audit record is committed. As for a reveal,
-// they need view on the item (view without secrets is not enough), and their password again for a
-// reprompt item. The reader fails if the file was tampered with.
+// OpenAttachment gives an item's file, after its audit record is committed. As for a reveal, a person needs
+// view on the item (view without secrets is not enough), and their password again for a reprompt item; an
+// agent a read grant or a stronger one. The reader fails if the file was tampered with.
 func (s *Service) OpenAttachment(ctx context.Context, p store.Principal, via, id, aid, password string) (Attachment, io.ReadCloser, error) {
-	if !p.Person() {
-		return Attachment{}, nil, ErrDenied
-	}
 	if err := s.limits.take("download:"+p.Key(), 60, 10*time.Minute); err != nil {
 		return Attachment{}, nil, err
 	}
@@ -434,10 +428,10 @@ func (s *Service) OpenAttachment(ctx context.Context, p store.Principal, via, id
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) {
-			return ErrNotFound
+			return w.notFound()
 		}
 		if !st.itemAccess(w, it).canSecrets() {
-			return ErrDenied
+			return st.unreadable(w, it)
 		}
 		i := slices.IndexFunc(it.Attachments, func(x attachmentRow) bool { return x.ID == aid })
 		if i < 0 {
@@ -446,6 +440,9 @@ func (s *Service) OpenAttachment(ctx context.Context, p store.Principal, via, id
 		a = it.Attachments[i]
 		st.uses = true
 		st.record(w.itemEvent(via, "vault.attachment.download", it, a.Name, strings.TrimPrefix(st.borrowedNote(w, it), " ")))
+		if w.agent != nil {
+			st.echo(w, "vault.attachment.download", it, via)
+		}
 		return nil
 	})
 	if err != nil {
@@ -474,15 +471,15 @@ func (s *Service) OpenAttachment(ctx context.Context, p store.Principal, via, id
 func (s *Service) DeleteAttachment(ctx context.Context, p store.Principal, via, id, aid string) error {
 	return s.write(ctx, &p, func(st *state, w who) error {
 		it := st.item(id)
-		if !w.person() || it == nil || !st.visible(w, it) {
-			return ErrNotFound
+		if it == nil || !st.visible(w, it) {
+			return w.notFound()
 		}
 		i := slices.IndexFunc(it.Attachments, func(x attachmentRow) bool { return x.ID == aid })
 		switch {
 		case i < 0:
 			return ErrNotFound
 		case !st.itemAccess(w, it).canEdit():
-			return ErrDenied
+			return w.lacks(PermEdit)
 		case !it.Deleted.IsZero():
 			return inputErr("restore the item from the trash before changing it")
 		}

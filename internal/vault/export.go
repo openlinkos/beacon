@@ -28,10 +28,10 @@ const (
 	ExportCSV           = "csv"            // Bitwarden's CSV: logins and secure notes only
 )
 
-// ExportInput says what to export: the caller's own vault, a collection they manage, or, for an owner,
-// the whole organisation (Organization): every collection at once, named in the file as Bitwarden's
-// organisation export names them. A person gives their account password; an encrypted export also an
-// export password, which the file is sealed with.
+// ExportInput says what to export: the caller's own vault (an agent's: its owner's), a collection they
+// manage, or, for who administers the vault, the whole organisation (Organization): every collection at
+// once, named in the file as Bitwarden's organisation export names them. A person gives their account
+// password; an encrypted export also an export password, which the file is sealed with.
 type ExportInput struct {
 	Format         string `json:"format"`
 	CollectionID   string `json:"collection_id,omitempty"`
@@ -51,8 +51,8 @@ type Exported struct {
 	// ItemsLeftOut counts the items a CSV file cannot hold, as Bitwarden's cannot: cards, identities
 	// and SSH keys. Export JSON for them.
 	ItemsLeftOut int `json:"items_left_out,omitempty"`
-	// PasskeysLeftOut counts the passkeys a file without a password leaves out: a passkey's private key
-	// leaves Beacon only in a password-protected export (encrypted_json).
+	// PasskeysLeftOut counts the passkeys a file without a password, or an agent's, leaves out: a passkey's
+	// private key leaves Beacon only in a person's password-protected export (encrypted_json).
 	PasskeysLeftOut int `json:"passkeys_left_out,omitempty"`
 }
 
@@ -60,17 +60,18 @@ type Exported struct {
 const pbkdf2Iterations = 600000
 
 // Export writes the caller's own vault, a collection they manage, or (for an owner) every collection, in
-// Bitwarden's JSON, plain or password-protected, or in Bitwarden's CSV. It needs the person's password
-// every time and is recorded; an organisation's export is also told in the alert chat.
+// Bitwarden's JSON, plain or password-protected, or in Bitwarden's CSV. It needs a person's password every
+// time; an agent's credential is its proof (gate), and its file holds the items it may read the secrets of,
+// where its owner could export them. Recorded; an organisation's export, and an agent's of a collection, are
+// also told in the alert chat.
 func (s *Service) Export(ctx context.Context, p store.Principal, via string, in ExportInput) (Exported, error) {
-	if !p.Person() {
-		return Exported{}, ErrDenied
-	}
 	if err := in.check(); err != nil {
 		return Exported{}, err
 	}
-	if _, err := s.checkPassword(p, in.Password); err != nil {
-		return Exported{}, err
+	if p.Person() {
+		if _, err := s.checkPassword(p, in.Password); err != nil {
+			return Exported{}, err
+		}
 	}
 	return s.exportWith(ctx, func(st *state) (who, error) { return s.resolve(st.tx, p) }, via, in)
 }
@@ -94,14 +95,13 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 	folderNames := map[string]string{} // the caller's folders: name by id as exported (a UUID)
 	collNames := map[string]string{}   // the exported collections: name by id as exported (a UUID)
 	shared := in.CollectionID != "" || in.Organization
+	withKeys := in.Format == ExportEncryptedJSON // the passkeys' private keys
 	err := s.writeWith(ctx, resolve, func(st *state, w who) error {
-		if !w.person() {
-			return ErrDenied
-		}
+		withKeys = withKeys && w.agent == nil
 		ex = bwExport{Folders: []bwFolder{}, Items: []bwItem{}}
 		if in.Organization {
 			if !w.owner {
-				return ErrDenied
+				return w.notAdmin()
 			}
 			ids := slices.Sorted(maps.Keys(st.colls))
 			for _, id := range ids {
@@ -115,8 +115,8 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 			if c == nil || !st.collAccess(w, c.ID).sees() {
 				return ErrNotFound
 			}
-			if !st.collAccess(w, c.ID).canManage() {
-				return ErrDenied
+			if err := st.exportable(w, c.ID); err != nil {
+				return err
 			}
 			label = c.Name
 			ex.Collections = []bwCollection{{ID: uuidOf(c.ID), OrganizationID: orgID, Name: c.Name}}
@@ -125,6 +125,9 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 			if w.user == "" {
 				return inputErr("export a collection")
 			}
+			if !st.vaultAccess(w).canSecrets() {
+				return w.lacksVault(PermView)
+			}
 			label = w.user
 			for _, f := range st.folders(w.user) {
 				ex.Folders = append(ex.Folders, bwFolder{ID: uuidOf(f.ID), Name: f.Name})
@@ -132,7 +135,7 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 			}
 		}
 		st.eachItem(func(it *itemRow) {
-			if !it.Deleted.IsZero() {
+			if !it.Deleted.IsZero() || !st.itemAccess(w, it).canSecrets() {
 				return
 			}
 			switch {
@@ -154,8 +157,11 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 			exported -= csvLeftOut(rows)
 		}
 		st.record(w.event(via, "vault.export", in.CollectionID, in.Format+": "+itoa(exported)+" items of "+label))
-		if in.Organization {
+		switch {
+		case in.Organization:
 			st.tell(i18n.T(st.lang, "%s exported every vault collection (%d items) via %s", w.name(), exported, via))
+		case w.agent != nil && in.CollectionID != "":
+			st.tell(i18n.T(st.lang, "%s exported vault collection %s (%d items) via %s", w.name(), label, exported, via))
 		}
 		for i := range rows {
 			if w.user != "" && !shared {
@@ -176,10 +182,10 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 		if err != nil {
 			return Exported{}, err
 		}
-		// A passkey's private key leaves only in a password-protected file; the others leave passkeys out.
+		// A passkey's private key leaves only in a person's password-protected file; the others leave passkeys out.
 		var keys passkeyKeys
 		if c.Login != nil && len(c.Login.Passkeys) > 0 {
-			if in.Format == ExportEncryptedJSON {
+			if withKeys {
 				if keys, err = s.unsealKeys(&rows[i]); err != nil {
 					return Exported{}, err
 				}
@@ -233,6 +239,24 @@ func (s *Service) exportWith(ctx context.Context, resolve func(*state) (who, err
 		out.Content, out.Filename = string(sealed), "beacon_vault_encrypted_"+kind+stamp+".json"
 	}
 	return out, nil
+}
+
+// exportable checks that w may export collection id: a person manages it; an agent reads it, and its owner
+// manages it.
+func (st *state) exportable(w who, id string) error {
+	if w.agent == nil {
+		if !st.collAccess(w, id).canManage() {
+			return ErrDenied
+		}
+		return nil
+	}
+	if !st.collAccess(w, id).canSecrets() {
+		return w.lacks(PermView)
+	}
+	if owner := st.ownerOf(w.agent); owner == nil || !st.collAccess(*owner, id).canManage() {
+		return Refusal{Kind: ErrDenied, Text: "exporting a collection needs your owner, " + w.user + ", to manage it"}
+	}
+	return nil
 }
 
 // ExportAs exports a collection for the command line, password-protected.

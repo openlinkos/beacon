@@ -17,8 +17,8 @@ func inConsole(p store.Principal) bool { return p.Person() && !p.Device() && p.S
 // checkPassword checks a person's password, a few failures at most per quarter hour, and counts a
 // right one as a re-authentication of the console session.
 func (s *Service) checkPassword(p store.Principal, password string) (time.Time, error) {
-	if !p.Person() {
-		return time.Time{}, ErrDenied
+	if err := personOnly(p); err != nil {
+		return time.Time{}, err
 	}
 	key := "password:" + p.User
 	if s.limits.over(key, 5, 15*time.Minute) {
@@ -42,6 +42,9 @@ func (s *Service) checkPassword(p store.Principal, password string) (time.Time, 
 // Verify takes a person's password again, for the sensitive actions that need a recent sign-in, and
 // says until when it counts.
 func (s *Service) Verify(p store.Principal, password string) (time.Time, error) {
+	if err := personOnly(p); err != nil {
+		return time.Time{}, err
+	}
 	if p.SessionProof() == "" {
 		return time.Time{}, ErrDenied
 	}

@@ -429,7 +429,7 @@ func TestAgentGrants(t *testing.T) {
 		t.Fatal(err)
 	}
 	list, _ := e.v.List(e.agent, Filter{})
-	if len(list) != 1 || list[0].ID != api.ID || list[0].Grant == nil || list[0].Grant.Mode != ModeUse || list[0].Permission != "" {
+	if len(list) != 1 || list[0].ID != api.ID || list[0].Grant == nil || list[0].Grant.Mode != ModeUse || list[0].Permission != PermViewWithoutSecrets {
 		t.Fatalf("agent list: %+v", list)
 	}
 	res, err := e.v.Use(e.ctx, e.agent, "mcp", api.ID, UseInput{Path: "/status"})
@@ -456,13 +456,14 @@ func TestAgentGrants(t *testing.T) {
 	}
 	_, err = e.v.Use(e.ctx, e.agent, "mcp", db.ID, UseInput{})
 	want(t, err, ErrInput, "use a login")
-	// the agent cannot change anything or act as a person
+	// reading is not changing (agents_test.go has the grants that do)
 	_, err = e.v.UpdateItem(e.ctx, e.agent, "mcp", db.ID, ItemInput{Name: s("x")})
-	want(t, err, ErrNotFound, "agent edit")
+	want(t, err, ErrDenied, "agent edit")
 	_, err = e.v.CreateItem(e.ctx, e.agent, "mcp", ItemInput{Type: TypeNote, Name: s("x")})
 	want(t, err, ErrDenied, "agent create")
-	_, err = e.v.Collections(e.agent)
-	want(t, err, ErrDenied, "agent collections")
+	if cs, err := e.v.Collections(e.agent); err != nil || len(cs) != 1 || cs[0].ID != c.ID || cs[0].Permission != PermView {
+		t.Fatalf("agent collections: %+v %v", cs, err)
+	}
 
 	// trash hides the item from the agent; restore brings it back
 	if _, err := e.v.Trash(e.ctx, e.alice, "console", db.ID); err != nil {

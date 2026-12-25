@@ -283,8 +283,8 @@ func (in SendInput) apply(r *sendRow, now time.Time) error {
 }
 
 func (s *Service) sendWrite(ctx context.Context, p store.Principal, fn func(*state, who) error) error {
-	if !p.Person() {
-		return ErrDenied
+	if err := personOnly(p); err != nil {
+		return err
 	}
 	return s.write(ctx, &p, fn)
 }
@@ -292,8 +292,8 @@ func (s *Service) sendWrite(ctx context.Context, p store.Principal, fn func(*sta
 // Sends lists p's Sends, newest first, each with its wrapped key.
 func (s *Service) Sends(p store.Principal) ([]Send, error) {
 	out := []Send{}
-	if !p.Person() {
-		return nil, ErrDenied
+	if err := personOnly(p); err != nil {
+		return nil, err
 	}
 	err := s.read(p, func(st *state, w who) error {
 		for _, r := range st.sendsOf(w.user) {

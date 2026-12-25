@@ -92,13 +92,11 @@ func (st *state) collView(w who, c *Collection) CollectionView {
 		Items: n, Revision: c.Version, CreatedAt: c.Created, CreatedBy: c.CreatedBy, UpdatedAt: c.Updated}
 }
 
-// Collections lists the collections p is in (an owner: all of them), by name.
+// Collections lists the collections p is in (an owner: all of them; an agent: those granted to it whole),
+// by name.
 func (s *Service) Collections(p store.Principal) ([]CollectionView, error) {
 	out := []CollectionView{}
 	err := s.read(p, func(st *state, w who) error {
-		if !w.person() {
-			return ErrDenied
-		}
 		for _, c := range st.colls {
 			if st.collAccess(w, c.ID).sees() {
 				out = append(out, st.collView(w, c))
@@ -117,7 +115,7 @@ func (s *Service) Collection(p store.Principal, id string) (CollectionView, erro
 	var out CollectionView
 	err := s.read(p, func(st *state, w who) error {
 		c := st.colls[id]
-		if !w.person() || c == nil || !st.collAccess(w, id).sees() {
+		if c == nil || !st.collAccess(w, id).sees() {
 			return ErrNotFound
 		}
 		out = st.collView(w, c)
@@ -190,7 +188,7 @@ func collectionFields(in CollectionInput, c *Collection) error {
 	return nil
 }
 
-// CreateCollection makes a collection; only an owner may.
+// CreateCollection makes a collection; only who administers the vault may.
 func (s *Service) CreateCollection(ctx context.Context, p store.Principal, via string, in CollectionInput) (CollectionView, error) {
 	c := Collection{ID: newID(), Version: 1}
 	if in.Name == nil {
@@ -208,8 +206,8 @@ func (s *Service) CreateCollection(ctx context.Context, p store.Principal, via s
 	}
 	var out CollectionView
 	err := s.write(ctx, &p, func(st *state, w who) error {
-		if !w.person() || !w.owner {
-			return ErrDenied
+		if !w.owner {
+			return w.notAdmin()
 		}
 		c.Created, c.Updated, c.CreatedBy = st.now, st.now, w.name()
 		st.colls[c.ID] = &c
@@ -236,11 +234,11 @@ func (s *Service) UpdateCollection(ctx context.Context, p store.Principal, via, 
 	var out CollectionView
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		old := st.colls[id]
-		if !w.person() || old == nil || !st.collAccess(w, id).sees() {
+		if old == nil || !st.collAccess(w, id).sees() {
 			return ErrNotFound
 		}
 		if !st.collAccess(w, id).canManage() {
-			return ErrDenied
+			return w.lacks(PermManage)
 		}
 		if in.Revision != old.Version {
 			return ErrConflict
@@ -312,11 +310,11 @@ func memberWords(ms []Member) string {
 func (s *Service) DeleteCollection(ctx context.Context, p store.Principal, via, id string) error {
 	return s.write(ctx, &p, func(st *state, w who) error {
 		c := st.colls[id]
-		if !w.person() || c == nil || !st.collAccess(w, id).sees() {
+		if c == nil || !st.collAccess(w, id).sees() {
 			return ErrNotFound
 		}
 		if !st.collAccess(w, id).canManage() {
-			return ErrDenied
+			return w.lacks(PermManage)
 		}
 		var lonely bool
 		var shared []*itemRow

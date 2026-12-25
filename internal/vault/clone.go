@@ -7,7 +7,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// CloneInput says where an item's copy goes: the caller's own vault (no collections), or collections
+// CloneInput says where an item's copy goes: the caller's own vault (no collections; an agent's: its owner's), or collections
 // they may edit; under a name (none: the item's, with " - Clone"), in a folder of the caller's own (none:
 // the folder they keep the item in). A person gives their password for a reprompt item.
 type CloneInput struct {
@@ -29,11 +29,10 @@ func cloneName(name string) string {
 
 // Clone copies an item as a new one: everything the person may see of it, its secrets only when they
 // may reveal them (view or more), never its attachments, its passkeys or its password history. Copying secrets asks
-// what a reveal asks: the password again for a reprompt item. An item seen through
-// emergency access, an item in the trash, an agent and a browser extension cannot be cloned. Recorded
-// on both items.
+// what a reveal asks: a person's password again for a reprompt item. An item seen through emergency access
+// or in the trash cannot be cloned, and a browser extension clones none. Recorded on both items.
 func (s *Service) Clone(ctx context.Context, p store.Principal, via, id string, in CloneInput) (Item, error) {
-	if !p.Person() || p.Device() {
+	if p.Device() {
 		return Item{}, ErrDenied
 	}
 	var name string
@@ -107,7 +106,11 @@ func (s *Service) Clone(ctx context.Context, p store.Principal, via, id string, 
 		if err := st.finish(next, &c); err != nil {
 			return err
 		}
-		if err := st.setItemPrefs(w, via, next.ID, prefs{Folder: st.prefs(w.user, it.ID).Folder}, marks{folder: in.FolderID}); err != nil {
+		var kept prefs
+		if st.vaultAccess(w).canEdit() {
+			kept.Folder = st.prefs(w.user, it.ID).Folder
+		}
+		if err := st.setItemPrefs(w, via, next.ID, kept, marks{folder: in.FolderID}); err != nil {
 			return err
 		}
 		// each by the other's id: who sees one may not see the other
@@ -130,8 +133,8 @@ func (s *Service) Clone(ctx context.Context, p store.Principal, via, id string, 
 func (st *state) cloneable(w who, id string) (*itemRow, error) {
 	it := st.item(id)
 	switch {
-	case !w.person() || it == nil || !st.visible(w, it):
-		return nil, ErrNotFound
+	case it == nil || !st.visible(w, it):
+		return nil, w.notFound()
 	case st.borrowed(w, it):
 		return nil, ErrDenied // emergency access reads a vault; it copies nothing out of it
 	case !it.Deleted.IsZero():

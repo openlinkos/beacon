@@ -36,7 +36,7 @@ func TestSaveLoginFromAPage(t *testing.T) {
 		}
 	}
 	_, err = e.v.SaveLogin(e.ctx, e.agent, "api", LoginInput{URI: "https://example.com", Password: "p"})
-	want(t, err, ErrDenied, "an agent saves a login")
+	want(t, err, ErrDenied, "an agent without a grant on its owner's vault saves a login")
 }
 
 func TestSetAndComparePassword(t *testing.T) {
@@ -74,7 +74,7 @@ func TestSetAndComparePassword(t *testing.T) {
 	_, err = e.v.ComparePassword(e.carol, own.ID, "x")
 	want(t, err, ErrNotFound, "someone else's login")
 	_, err = e.v.ComparePassword(e.agent, own.ID, "x")
-	want(t, err, ErrDenied, "an agent")
+	want(t, err, ErrNotFound, "an agent without a grant")
 	for _, a := range e.actions(own.ID) {
 		if !hasAction([]string{a}, "vault.item.create") {
 			t.Errorf("a comparison was recorded: %s", a)
@@ -107,7 +107,7 @@ func TestSetAndComparePassword(t *testing.T) {
 	_, err = e.v.SetPassword(e.ctx, e.carol, "extension", own.ID, "x")
 	want(t, err, ErrNotFound, "someone else's login")
 	_, err = e.v.SetPassword(e.ctx, e.agent, "api", own.ID, "x")
-	want(t, err, ErrDenied, "an agent")
+	want(t, err, ErrNotFound, "an agent without a grant")
 	// in the console, a reprompt login changes as any other
 	if _, err := e.v.SetPassword(e.ctx, e.bob, "console", bank.ID, "bank-pass-456"); err != nil {
 		t.Fatalf("a reprompt login from the console: %v", err)
