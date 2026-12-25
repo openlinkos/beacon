@@ -177,12 +177,7 @@ func newChannels(st *store.Store, br *bridge.Bridge, key []byte, cdb *configdb.S
 // inMaintenance reports whether a person's maintenance window covers the monitor at a time. An agent's
 // window is announced but quiets nothing.
 func inMaintenance(st *store.Store, id string, at time.Time) bool {
-	for _, w := range st.MaintenanceWindows() {
-		if !w.ByAgent && slices.Contains(w.Services, id) && w.ActiveAt(at) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(st.MaintenanceWindows(), func(w store.Maintenance) bool { return w.Quiets(id, at) })
 }
 
 // monitorFigures are a monitor's figures for its public badges.

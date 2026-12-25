@@ -260,6 +260,7 @@ export type Maintenance = {
   ended?: string
   cancelled?: boolean
   by_agent?: boolean
+  quiet?: { services: string[]; from: string; to: string } // of an agent's change: what a person planned of it
   version: number
   schedule?: {
     strategy: string

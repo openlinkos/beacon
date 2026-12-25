@@ -24,7 +24,9 @@ import (
 //
 // A window an agent or a token schedules is an agent's, as its silence is (createSilence): its silences
 // are recorded and mute nothing, so people are still paged for what breaks, and the status pages announce
-// it without letting it cover an outage (ByAgent). Only a person's window stops paging.
+// it without letting it cover an outage (ByAgent). Only a person's window stops paging. An agent may change
+// a person's window: what the person planned and the agent leaves in it stays quiet (Maintenance.Quiet), and
+// what the agent adds is announced.
 
 // MaintenancePrefix begins the comment of every silence that is a maintenance window.
 const MaintenancePrefix = "maintenance:"
@@ -37,12 +39,12 @@ const (
 
 // ErrNoMaintenance means there is no maintenance window with that id; ErrMaintenanceEnded that it has
 // ended, or was called off, already; ErrMaintenanceChanged that it changed since the version the caller
-// last saw; ErrPersonsMaintenance that a person planned it, and only a person changes it.
+// last saw; ErrPersonsMaintenance that a person planned it, and a token of its own does not change it.
 var (
 	ErrNoMaintenance      = errors.New("no such maintenance window")
 	ErrMaintenanceEnded   = errors.New("the maintenance window has ended")
 	ErrMaintenanceChanged = errors.New("the maintenance changed since it was read")
-	ErrPersonsMaintenance = errors.New("a person planned this maintenance, and only a person changes it; plan one of your own, or end it")
+	ErrPersonsMaintenance = errors.New("a person planned this maintenance, and only a person or an agent changes it, not a token of its own; plan one of your own, or end it")
 )
 
 // MaintenanceInput is a maintenance window to plan. A start in the past, or none, is now: a window
@@ -197,8 +199,11 @@ func (b *Bridge) undoSilences(ctx context.Context, window string, ids []string) 
 // on. What it covered until now, by the schedule it had, stays planned work on the status pages, and an
 // added monitor's time before now does not become so (Covered, CoversFrom).
 //
-// Only a person changes a person's maintenance, since it quiets monitors; an agent may end it, which brings
-// the alerts back. An agent's that a person changes is the person's from then on, and quiets its monitors.
+// An agent that changes a person's maintenance never has more quiet than the person planned: the monitors
+// and the time that were in it and still are stay quiet, and what is added is announced alone (keptQuiet).
+// One an agent changed or planned that a person changes is the person's from then on, and quiets all its
+// monitors. A token of its own changes only what is no person's; whoever may change maintenance may end it,
+// which brings the alerts back.
 func (b *Bridge) UpdateMaintenance(ctx context.Context, id string, who Actor, in MaintenanceInput, ifVersion int64) (store.Maintenance, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -210,7 +215,7 @@ func (b *Bridge) UpdateMaintenance(ctx context.Context, id string, who Actor, in
 	switch {
 	case was.Cancelled || !was.End().After(now):
 		return was, fmt.Errorf("%w: maintenance window %s ended already", ErrMaintenanceEnded, id)
-	case !was.ByAgent && !pausesPeople(who):
+	case was.Persons() != nil && actorKind(who) == "unattributed":
 		return was, ErrPersonsMaintenance
 	case ifVersion != 0 && ifVersion != was.Version:
 		return was, fmt.Errorf("%w: version %d is in force, not %d", ErrMaintenanceChanged, was.Version, ifVersion)
@@ -226,6 +231,9 @@ func (b *Bridge) UpdateMaintenance(ctx context.Context, id string, who Actor, in
 	m := was
 	m.Title, m.Description, m.Services, m.StartsAt, m.EndsAt, m.Schedule = next.Title, next.Description, next.Services, next.StartsAt, next.EndsAt, next.Schedule
 	m.ByAgent, m.Version, m.Updated, m.UpdatedBy = !pausesPeople(who), was.Version+1, now, who.Name
+	if m.Quiet = nil; m.ByAgent {
+		m.Quiet = keptQuiet(was, m)
+	}
 	keepCovered(&m, was, now)
 	if m.Schedule != nil || was.Schedule != nil || m.Title != was.Title || m.ByAgent != was.ByAgent || !slices.Equal(m.Services, was.Services) ||
 		!m.StartsAt.Equal(was.StartsAt) || !m.EndsAt.Equal(was.EndsAt) {
@@ -252,9 +260,23 @@ func (b *Bridge) UpdateMaintenance(ctx context.Context, id string, who Actor, in
 	return m, nil
 }
 
+// keptQuiet is what of was, a person's or in part, stays quiet once an agent has changed it to m: what both
+// have. A new way of recurring, or a new day that an interval counts from, has other times altogether, and
+// nothing is kept.
+func keptQuiet(was, m store.Maintenance) *store.MaintenanceSpan {
+	p := was.Persons()
+	switch {
+	case p == nil, !reflect.DeepEqual(was.Schedule, m.Schedule):
+		return nil
+	case m.Schedule != nil && m.Schedule.Strategy == store.MaintenanceInterval && !m.StartsAt.Equal(was.StartsAt):
+		return nil
+	}
+	return p.Within(m.Services, m.StartsAt, m.EndsAt)
+}
+
 // keepCovered notes in m, changed from was at now, what was covered until now, unless m goes on covering
 // the same from the same start: of recurring maintenance the schedule it had, and of one in force now the
-// time since its start.
+// time since its start. What was a person's of an agent's is noted beside it, for itself (without a title).
 func keepCovered(m *store.Maintenance, was store.Maintenance, now time.Time) {
 	m.Covered = slices.DeleteFunc(slices.Clone(was.Covered), func(s store.MaintenanceSpan) bool { return s.To.Before(now.Add(-store.KeepStatus)) })
 	var from, start time.Time
@@ -265,7 +287,7 @@ func keepCovered(m *store.Maintenance, was store.Maintenance, now time.Time) {
 		start, _, _ = m.Occurrence(now)
 	}
 	same := !was.Recurs() || m.StartsAt.Equal(was.StartsAt) && reflect.DeepEqual(m.Schedule, was.Schedule)
-	if same && from.Equal(start) && slices.Equal(m.Services, was.Services) && m.ByAgent == was.ByAgent {
+	if same && from.Equal(start) && slices.Equal(m.Services, was.Services) && m.ByAgent == was.ByAgent && reflect.DeepEqual(m.Quiet, was.Quiet) {
 		return
 	}
 	since := func(t time.Time) time.Time {
@@ -278,6 +300,13 @@ func keepCovered(m *store.Maintenance, was store.Maintenance, now time.Time) {
 		if s.To.After(s.From) {
 			s.Services, s.ByAgent = was.Services, was.ByAgent
 			m.Covered = append(m.Covered, s)
+			if !was.ByAgent || was.Quiet == nil {
+				return
+			}
+			if q := s.Within(was.Quiet.Services, was.Quiet.From, was.Quiet.To); q != nil {
+				q.ByAgent, q.Title = false, ""
+				m.Covered = append(m.Covered, *q)
+			}
 		}
 	}
 	if was.Recurs() {
@@ -310,8 +339,11 @@ func maintenanceChange(a, b store.Maintenance) string {
 	add("starts", at(a.StartsAt), at(b.StartsAt))
 	add("ends", at(a.EndsAt), at(b.EndsAt))
 	add("repeats", a.Schedule.String(), b.Schedule.String())
-	if a.ByAgent && !b.ByAgent {
+	switch {
+	case a.ByAgent && !b.ByAgent:
 		parts = append(parts, "a person's now, quieting its monitors")
+	case a.Persons() != nil && b.Persons() == nil:
+		parts = append(parts, "announced only")
 	}
 	if len(parts) == 0 {
 		return "nothing changed"
@@ -359,14 +391,9 @@ func (b *Bridge) MaintenanceWindows() []store.Maintenance {
 }
 
 // InMaintenance reports whether a person's maintenance covers the monitor (a service label's value) at
-// a time. Maintenance an agent planned is announced but quiets nothing.
+// a time (store.Maintenance.Quiets). Maintenance an agent planned is announced but quiets nothing.
 func (b *Bridge) InMaintenance(id string, at time.Time) bool {
-	for _, w := range b.d.Store.MaintenanceWindows() {
-		if !w.ByAgent && slices.Contains(w.Services, id) && w.ActiveAt(at) {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(b.d.Store.MaintenanceWindows(), func(w store.Maintenance) bool { return w.Quiets(id, at) })
 }
 
 // when is a time as the chat reads it, where the configuration says Beacon is.

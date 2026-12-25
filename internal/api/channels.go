@@ -12,8 +12,7 @@ import (
 // The notification channels' routes: list them with the providers and their fields, add, read, change
 // and remove one, send a test through it or through its form before it is saved, and preview its
 // message templates. Their secrets are written, never read back: a channel says which of its secrets
-// are set. Changing channels takes config:write and a person or a standalone credential, not a delegated
-// agent, as a channel sends alerts out of Beacon.
+// are set, to people and agents alike. Changing channels takes config:write.
 
 var channelRoutes = []string{
 	"GET /api/v1/notification-channels", "POST /api/v1/notification-channels",
@@ -57,10 +56,6 @@ func (s *Server) previewChannel(w http.ResponseWriter, r *http.Request, _ channe
 
 func (s *Server) withChannelActor(h func(w http.ResponseWriter, r *http.Request, who channels.Actor)) http.Handler {
 	return s.withPrincipal("config:write", func(w http.ResponseWriter, r *http.Request, p store.Principal) {
-		if p.Agent != "" {
-			writeError(w, http.StatusForbidden, "auth.scope", "notification channels are changed by a person or a standalone credential, not a delegated agent")
-			return
-		}
 		b := bridge.ActorOf(p, "api")
 		h(w, r, channels.Actor{Name: b.Name, Via: b.Via})
 	})

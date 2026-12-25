@@ -21,9 +21,9 @@ import (
 
 // Self-healing: the rules of the settings' agents list. A rule of the kinds webhook and github calls
 // something outside (agents.go); one of the kind job runs a saved job on machines, here. It runs once for a
-// machine in an incident, when an alert it takes begins to fire, with the rights of the person who last
-// saved the rule, read afresh. The alert goes to the command's standard input as the JSON a webhook gets,
-// never into the command. An alert that a token with alerts:send posted starts no job, unless the rule says it may
+// machine in an incident, when an alert it takes begins to fire, with the rights of whoever last saved the
+// rule, a person or an agent, read afresh. The alert goes to the command's standard input as the JSON a
+// webhook gets, never into the command. An alert that a token with alerts:send posted starts no job, unless the rule says it may
 // (config.Agent.External): its machine, service and severity are the token's holder's to write. What a rule did, or why it did nothing, is kept on the alert group with its other
 // calls and shown on its timeline; the run itself is a job of the execution history. Nothing here holds a
 // notification back, and nothing says an alert ended because of a run.
@@ -213,7 +213,7 @@ func (b *Bridge) heal(g *store.Group, before *firingAlerts) (start []healCall, n
 		}
 		call := func(status, reason string, machines []string) store.AgentCall {
 			c := store.AgentCall{Hook: h.Key(), HookName: ruleName(h), Kind: store.KindJob, Event: "firing", Delivery: newDelivery(), Status: status, At: b.now(),
-				JobCall: store.JobCall{SavedJob: h.Job, JobName: b.jobName(h.Job), Machines: machines, By: strings.TrimPrefix(h.SavedBy, "user:"), Reason: reason}}
+				JobCall: store.JobCall{SavedJob: h.Job, JobName: b.jobName(h.Job), Machines: machines, By: b.savedBy(h).Name, Reason: reason}}
 			if status != "pending" {
 				c.Done, c.Error = c.At, reasonText(reason)
 			}
@@ -377,7 +377,7 @@ func (b *Bridge) startJob(ctx context.Context, group, episode string, c store.Ag
 	if g, ok := b.d.Store.Group(group); ok && !h.External && !fromRuleEngine(&g) { // no longer, since it was asked for
 		return b.unrun(c, store.CallRefused, reasonExternal, reasonText(reasonExternal)), nil, false
 	}
-	who := Actor{Name: strings.TrimPrefix(h.SavedBy, "user:"), Key: h.SavedBy, Via: ViaHealing}
+	who := b.savedBy(h)
 	c.By = who.Name
 	j, left, err := b.runJob(ctx, who, JobRun{Job: c.SavedJob, Machines: c.Machines, Stdin: stdin,
 		Trigger: store.JobTrigger{Alert: group, Episode: episode, Rule: c.Hook, RuleName: c.HookName, Delivery: c.Delivery}})
@@ -386,6 +386,19 @@ func (b *Bridge) startJob(ctx context.Context, group, episode string, c store.Ag
 	}
 	c, more = b.settle(c, j, left, err)
 	return c, more, false
+}
+
+// savedBy is whose rights a job's rule runs with: the person or the agent who saved it, an agent signed in
+// through OAuth held to what that sign-in allows (Cred), as when they saved it.
+func (b *Bridge) savedBy(h config.Agent) Actor {
+	name := strings.TrimPrefix(h.SavedBy, "user:")
+	if agent, ok := strings.CutPrefix(name, "agent:"); ok {
+		name = agent
+		if a, ok := b.d.Store.Agent(agent); ok {
+			name = a.Owner + " / " + a.Name // as store.Principal.Name has it
+		}
+	}
+	return Actor{Name: name, Key: h.SavedBy, Cred: h.SavedWith, Via: ViaHealing}
 }
 
 func (b *Bridge) runJob(ctx context.Context, who Actor, in JobRun) (store.Job, []JobLeft, error) {
@@ -776,7 +789,7 @@ func (b *Bridge) HealingRules(l i18n.Lang) []HealingRule {
 		r := HealingRule{ID: h.Key(), Name: h.Name, Kind: h.Kind, Enabled: h.On(), Severities: h.Severities, Service: h.Service, Runs: []HealingRun{}}
 		switch h.Kind {
 		case config.RuleJob:
-			r.Job, r.Machines, r.External, r.SavedBy, r.Target = h.Job, h.Machines, h.External, strings.TrimPrefix(h.SavedBy, "user:"), b.jobName(h.Job)
+			r.Job, r.Machines, r.External, r.SavedBy, r.Target = h.Job, h.Machines, h.External, b.savedBy(h).Name, b.jobName(h.Job)
 			if h.On() {
 				r.Problem = b.ruleProblem(h)
 			}
@@ -843,7 +856,7 @@ func (b *Bridge) healingNow(delivery string) bool {
 func (b *Bridge) ruleProblem(h config.Agent) *RuleProblem {
 	err := ErrNoJobs
 	if b.d.Jobs != nil {
-		_, err = b.d.Jobs.CheckJob(Actor{Name: strings.TrimPrefix(h.SavedBy, "user:"), Key: h.SavedBy, Via: ViaHealing}, h.Job, h.Machines != config.OnAlertMachine)
+		_, err = b.d.Jobs.CheckJob(b.savedBy(h), h.Job, h.Machines != config.OnAlertMachine)
 	}
 	if err == nil {
 		return nil

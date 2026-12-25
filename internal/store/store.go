@@ -154,19 +154,33 @@ type Ack struct {
 	Note string    `json:"note,omitempty"`
 	At   time.Time `json:"at"`
 	Kind string    `json:"kind,omitempty"` // person, agent or unattributed; absent on older records
-	From string    `json:"from,omitempty"` // whose acknowledgement a person's took over, when it replaced someone else's
+	From string    `json:"from,omitempty"` // whose acknowledgement it took over, when it replaced someone else's
 	// Severity is the alert's when it was acknowledged: a rise above it ends the acknowledgement. Silence is
 	// the silence that made it, and ends it too; none for one made by itself. Older records have neither.
 	Severity string `json:"severity,omitempty"`
 	Silence  string `json:"silence,omitempty"`
+	// Paused is, on an agent's that took over from a person, when the person's was made: that one goes on
+	// pausing notifications to people as it would have, with its own Severity and Silence, no longer for the
+	// agent's and no less.
+	Paused time.Time `json:"paused,omitzero"`
 	// Run and Reason are the agent run the caller said it acted for, and why (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
 }
 
 // StopsEscalation reports whether the acknowledgement pauses notifications to people: only a person's
-// does (PausesPeople).
-func (a *Ack) StopsEscalation() bool { return a != nil && PausesPeople(a.Kind) }
+// does (PausesPeople), and one an agent took over from a person, for what is left of the person's (Paused).
+func (a *Ack) StopsEscalation() bool {
+	return a != nil && (PausesPeople(a.Kind) || !a.Paused.IsZero())
+}
+
+// Since is when the acknowledgement began, for how long it holds: when the person's that it took over did.
+func (a *Ack) Since() time.Time {
+	if !a.Paused.IsZero() {
+		return a.Paused
+	}
+	return a.At
+}
 
 // PausesPeople reports whether an acknowledgement, silence or maintenance window made by an actor of this
 // kind pauses notifications to people. Only a person's does: one made in the console with an account, by

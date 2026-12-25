@@ -45,7 +45,8 @@ func TestSettingsEnrollDeleteAgentAndCredentialRead(t *testing.T) {
 
 	admin := e.Token(t, "admin", "status:read", "accounts:write", "config:write", "machines:write")
 
-	// 1. Read and update settings, and verify delegated agents are refused.
+	// 1. Read and update settings; an agent without the owner preset reads them, and changes monitoring's
+	// alone (TestMonitoringRoutesByPermission has the others).
 	code, out := c.do("GET", "/api/v1/settings", admin, "")
 	if code != http.StatusOK || out["version"] == nil {
 		t.Fatalf("get settings: %d %v", code, out)
@@ -58,8 +59,11 @@ func TestSettingsEnrollDeleteAgentAndCredentialRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, _ := c.do("GET", "/api/v1/settings", botCreated.Secret, ""); code != http.StatusForbidden {
-		t.Fatalf("delegated agent must not read settings: %d", code)
+	if code, out := c.do("GET", "/api/v1/settings", botCreated.Secret, ""); code != http.StatusOK || out["version"] != float64(1) {
+		t.Fatalf("an agent with the scopes reads the settings: %d %v", code, out)
+	}
+	if code, out := c.do("PUT", "/api/v1/settings", botCreated.Secret, `{"settings": {"public_url": "https://elsewhere.example.com"}}`); code != http.StatusForbidden || out["code"] != "auth.scope" {
+		t.Fatalf("an agent that does not administer changes them all: %d %v", code, out)
 	}
 
 	nextCfg := mgr.View().Settings

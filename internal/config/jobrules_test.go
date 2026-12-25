@@ -42,7 +42,7 @@ func TestJobRules(t *testing.T) {
 	}
 	rules := func() []Agent { c, _ := m.Current(); return c.Agents }
 	off := false
-	rule := Agent{Name: "restart-web", Kind: RuleJob, Job: job.ID, SavedBy: "user:root"}
+	rule := Agent{Name: "restart-web", Kind: RuleJob, Job: job.ID, SavedBy: "user:root", SavedWith: "grant:other"}
 
 	if err := save("", rule); err == nil || !strings.Contains(err.Error(), "by the person whose job it is") {
 		t.Errorf("a token, an import or the command line adds one: %v", err)
@@ -53,7 +53,7 @@ func TestJobRules(t *testing.T) {
 	if err := save("user:alice", rule); err != nil {
 		t.Fatal(err)
 	}
-	if r := rules()[0]; r.SavedBy != "user:alice" || r.Machines != OnJobMachines || !r.On() || r.ResolvedAfter != nil || r.Severities[0] != "critical" {
+	if r := rules()[0]; r.SavedBy != "user:alice" || r.SavedWith != "" || r.Machines != OnJobMachines || !r.On() || r.ResolvedAfter != nil || r.Severities[0] != "critical" {
 		t.Errorf("saved: %+v", r)
 	}
 	switched := rule
@@ -97,6 +97,157 @@ func TestJobRules(t *testing.T) {
 	}
 	if err := save(""); err != nil || len(rules()) != 0 {
 		t.Errorf("removed: %v", err)
+	}
+}
+
+// TestAgentsJobRules: an agent saves rules as its person does, for its own jobs and its person's, and the
+// rule runs as the agent, within the OAuth sign-in it came with. Nobody saves one for another person's job,
+// and no person one for a job an agent may change, which would run the agent's command as the person. Once
+// the agent is removed its rules are off and nobody's, whoever is made under its name.
+func TestAgentsJobRules(t *testing.T) {
+	store.PasswordParams = store.Argon2Params{Time: 1, Memory: 64, Threads: 1}
+	ctx := context.Background()
+	dir := t.TempDir()
+	st, err := store.Open(filepath.Join(dir, "beacon.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	key, err := secrets.LoadOrCreateKey(filepath.Join(dir, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := OpenManager(st, key, Seed{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, _, err := st.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Join(code, "alice", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	agent := func(name string) {
+		t.Helper()
+		if _, err := st.CreateAgent(store.Agent{Name: name, Owner: "alice", Preset: store.PresetOwner, CreatedBy: "alice"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agent("claude")
+	agent("other")
+	job := func(creator string) string {
+		t.Helper()
+		_, j, err := st.SaveJobSchedule(store.JobSchedule{Name: "Restart " + creator, Command: "true", Machines: []string{"web-1"}, Creator: creator, CreatorName: creator}, 0, "alice", "api", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j.ID
+	}
+	hers, own, others, bobs := job("user:alice"), job("agent:claude"), job("agent:other"), job("user:bob")
+	save := func(by, with string, rules ...Agent) error {
+		cfg := m.View().Settings
+		cfg.Agents = rules
+		_, _, err := m.Update(ctx, "someone", "api", SettingsInput{Settings: &cfg, By: by, With: with})
+		return err
+	}
+	rule := func(job string) Agent {
+		return Agent{Name: "restart-web", Kind: RuleJob, Job: job, SavedBy: "user:alice"}
+	}
+	for what, c := range map[string]struct{ by, job string }{
+		"another person's job, by an agent":   {"agent:claude", bobs},
+		"another agent's job, by an agent":    {"agent:claude", others},
+		"her agent's job, by a person":        {"user:alice", own},
+		"a job, by an agent there is not":     {"agent:nobody", hers},
+		"a job of nobody's, by an agent":      {"agent:claude", job("removed")},
+		"her person's job, by another person": {"user:bob", hers},
+	} {
+		if err := save(c.by, "", rule(c.job)); err == nil || !strings.Contains(err.Error(), "you have no saved job") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	first := func() Agent { c, _ := m.Current(); return c.Agents[0] }
+	for _, j := range []string{hers, own} {
+		if err := save("agent:claude", "", rule(j)); err != nil || first().SavedBy != "agent:claude" || first().SavedWith != "" {
+			t.Errorf("job %s by the agent: %v %+v", j, err, first())
+		}
+	}
+	warnings := rule(hers)
+	warnings.Severities = []string{"warning"}
+	if err := save("agent:claude", "grant:g1", warnings); err != nil || first().SavedWith != "grant:g1" {
+		t.Fatalf("signed in through OAuth: %v %+v", err, first())
+	}
+	if err := save("agent:other", "", warnings); err != nil || first().SavedBy != "agent:claude" || first().SavedWith != "grant:g1" {
+		t.Errorf("kept by another agent's save: %v %+v", err, first())
+	}
+	if err := save("user:alice", "", rule(hers)); err != nil || first().SavedBy != "user:alice" || first().SavedWith != "" {
+		t.Errorf("alice changes what it does, and it is hers: %v %+v", err, first())
+	}
+
+	// her rule is hers whoever saves the settings, and one an agent switches on runs as the agent, if its job
+	// is the agent's to run
+	off := false
+	hersOff := rule(hers)
+	hersOff.Enabled = &off
+	byAgent := func(by, with string, r Agent) error {
+		cfg := m.View().Settings
+		cfg.Agents = []Agent{r}
+		_, _, err := m.Update(ctx, "someone", "api", SettingsInput{Settings: &cfg, By: by, With: with, ByAgent: true})
+		return err
+	}
+	if err := byAgent("agent:claude", "", rule(hers)); err != nil || first().SavedBy != "user:alice" {
+		t.Errorf("an agent saves the settings, her rule being on: %v %+v", err, first())
+	}
+	if err := byAgent("", "", hersOff); err != nil || first().On() || first().SavedBy != "user:alice" {
+		t.Errorf("an agent that runs no jobs switches her rule off: %v %+v", err, first())
+	}
+	if err := byAgent("", "", rule(hers)); err == nil || first().On() {
+		t.Errorf("an agent that runs no jobs switches it on: %v %+v", err, first())
+	}
+	if err := byAgent("agent:claude", "grant:g1", rule(hers)); err != nil || first().SavedBy != "agent:claude" || first().SavedWith != "grant:g1" {
+		t.Errorf("an agent switches it on, and it runs as the agent: %v %+v", err, first())
+	}
+	bobsOff := rule(bobs)
+	bobsOff.Enabled = &off
+	if err := save("user:bob", "", rule(bobs)); err != nil {
+		t.Fatal(err)
+	}
+	if err := byAgent("agent:claude", "", bobsOff); err != nil || first().SavedBy != "user:bob" {
+		t.Errorf("an agent switches another person's rule off: %v %+v", err, first())
+	}
+	if err := byAgent("agent:claude", "", rule(bobs)); err == nil || first().On() {
+		t.Errorf("an agent switches another person's rule on: %v %+v", err, first())
+	}
+	if err := save("user:alice", "", rule(bobs)); err != nil || !first().On() || first().SavedBy != "user:bob" {
+		t.Errorf("a person switches it on, and it stays bob's: %v %+v", err, first())
+	}
+
+	if err := save("agent:claude", "grant:g1", warnings); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteAgent("claude"); err != nil {
+		t.Fatal(err)
+	}
+	nobodys := func(when string) {
+		t.Helper()
+		if a := first(); a.On() || a.SavedBy != "" || a.SavedWith != "" || a.Job != hers {
+			t.Errorf("%s: %+v", when, a)
+		}
+	}
+	nobodys("its agent is removed")
+	agent("claude")
+	nobodys("another agent of the name is made")
+	if err := save("", "", first()); err != nil {
+		t.Errorf("the settings are saved with it, by a token too: %v", err)
+	}
+	nobodys("the settings are saved")
+	on := first()
+	on.Enabled = nil
+	if err := save("user:bob", "", on); err == nil {
+		t.Error("someone whose job it is not switches it on")
+	}
+	if err := save("user:alice", "", on); err != nil || !first().On() || first().SavedBy != "user:alice" {
+		t.Errorf("alice switches it on, and it is hers: %v %+v", err, first())
 	}
 }
 

@@ -231,6 +231,7 @@ const wordings: [string, string[], Say][] = [
   ['bridge: maintenance', ['{monitors} from {from} to {to}: {text}'], (v, w) => ({ name: v.text, detail: wide(v.monitors, v.from + ' – ' + v.to) })],
   ['bridge: .window', ['nothing changed'], msg('unchanged')],
   ['bridge: .window', ['a person\'s now, quieting its monitors'], msg('now a person\'s')],
+  ['bridge: .window', ['announced only'], msg('Announced only')],
   ['bridge: .window', ['{what} {a} -> {b}'], (v, w) => changed(part('.field', v.what, w), v.a, v.b) || ''],
   ['bridge: .window', ['description'], msg('Description')],
   ['bridge: .field', ['title'], msg('Title')],
