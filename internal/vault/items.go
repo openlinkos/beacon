@@ -592,7 +592,9 @@ func (st *state) file(w who, via, id string, m marks) (Item, error) {
 }
 
 // move changes a shared item's collections: each one added or removed needs edit there; a personal
-// item may go to collections (shared), but a shared one never back to a personal vault.
+// item may go to collections (shared), but a shared one never back to a personal vault. So a personal item
+// leaves its vault for good, which takes edit on the vault itself: an agent's grant on the item alone changes
+// it where it is.
 func (st *state) move(w who, it *itemRow, ids []string) error {
 	ids = slices.Compact(slices.Sorted(slices.Values(ids)))
 	if len(ids) == 0 {
@@ -614,6 +616,10 @@ func (st *state) move(w who, it *itemRow, ids []string) error {
 		if !st.collAccess(w, id).canEdit() {
 			return w.lacks(PermEdit)
 		}
+	}
+	if it.Owner != "" && !st.vaultAccess(w).canEdit() {
+		return Refusal{Kind: ErrDenied, Text: "sharing this item takes it out of the personal vault of your owner, " + w.user +
+			", for good, and needs an edit grant on that vault, from them"}
 	}
 	it.Owner, it.Collections = "", ids
 	return nil

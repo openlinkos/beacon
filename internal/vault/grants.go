@@ -32,7 +32,8 @@ func (g *Grant) matches(a *store.Agent) bool {
 	return g.Agent == a.Name && g.Owner == a.Owner && g.AgentCreated.Equal(a.Created)
 }
 
-// GrantView is a grant as a person sees it.
+// GrantView is a grant as whoever lists it sees it: with the name of its item or collection only while they
+// see that themselves.
 type GrantView struct {
 	ID             string    `json:"id"`
 	Agent          string    `json:"agent"`
@@ -65,16 +66,26 @@ type GrantFilter struct {
 	Personal                bool // only grants on the personal vault of p's person
 }
 
-func (st *state) grantView(g *Grant) GrantView {
+// grantView is g for someone who sees what it is on, or not: a grant is listed after its end, and after its
+// agent's owner lost their access, and then tells no name its target has now.
+func (st *state) grantView(g *Grant, sees bool) GrantView {
 	v := GrantView{ID: g.ID, Agent: g.Agent, Owner: g.Owner, ItemID: g.Item, CollectionID: g.Collection, Personal: g.Personal, Mode: g.Mode,
 		Until: g.Until, Expired: !st.now.Before(g.Until), CreatedAt: g.Created, CreatedBy: g.CreatedBy}
-	if it := st.item(g.Item); it != nil {
-		v.ItemName = it.Name
-	}
-	if c := st.colls[g.Collection]; c != nil {
-		v.CollectionName = c.Name
+	if sees {
+		v.ItemName, v.CollectionName = st.grantNames(g)
 	}
 	return v
+}
+
+// grantNames are the names of the item and the collection g is on, as they are now.
+func (st *state) grantNames(g *Grant) (item, collection string) {
+	if it := st.item(g.Item); it != nil {
+		item = it.Name
+	}
+	if c := st.colls[g.Collection]; c != nil {
+		collection = c.Name
+	}
+	return item, collection
 }
 
 // target is what a grant is on.
@@ -125,7 +136,7 @@ func (s *Service) Grants(p store.Principal, f GrantFilter) ([]GrantView, error) 
 				continue
 			}
 			if a, _, _ := st.targetHold(w, g.target()); a.canManage() || w.given(g) {
-				out = append(out, st.grantView(g))
+				out = append(out, st.grantView(g, a.sees()))
 			}
 		}
 		return nil
@@ -242,8 +253,8 @@ func (s *Service) CreateGrant(ctx context.Context, p store.Principal, via string
 		if err := st.save(grantKey+g.ID, g); err != nil {
 			return err
 		}
-		out = st.grantView(g)
-		name, mark := st.grantTarget(g, out)
+		out = st.grantView(g, true)
+		name, mark := st.grantTarget(g)
 		detail := a.Name + " " + g.Mode + " until " + g.Until.Format(time.RFC3339) + " on "
 		st.record(marked(w.event(via, "vault.grant.create", g.ID, detail+name), mark))
 		st.tell(i18n.T(st.lang, "%s gave agent %s access to %s until %s via %s: %s", w.name(), a.Name, st.grantWords(name, mark), g.Until.Format(time.RFC3339), via,
@@ -278,14 +289,15 @@ const (
 )
 
 // grantTarget is what the audit log says a grant is on, with the entry's mark.
-func (st *state) grantTarget(g *Grant, v GrantView) (name, mark string) {
+func (st *state) grantTarget(g *Grant) (name, mark string) {
 	if g.Personal {
 		return personalVault, store.VaultOpen
 	}
 	if it := st.item(g.Item); g.Item != "" && (it == nil || it.Owner != "") {
 		return personalItem, store.VaultOpen
 	}
-	return v.ItemName + v.CollectionName, store.VaultShared
+	item, collection := st.grantNames(g)
+	return item + collection, store.VaultShared
 }
 
 // grantWords is grantTarget's name as the chat says it.
@@ -306,17 +318,21 @@ func (s *Service) RevokeGrant(ctx context.Context, p store.Principal, via, id st
 		if g == nil {
 			return ErrNotFound
 		}
-		if a, _, _ := st.targetHold(w, g.target()); !a.canManage() && (w.agent != nil || !w.given(g)) {
+		a, _, _ := st.targetHold(w, g.target())
+		if !a.canManage() && (w.agent != nil || !w.given(g)) {
 			if w.given(g) {
 				return w.lacks(PermManage)
 			}
 			return ErrNotFound
 		}
-		v := st.grantView(g)
 		st.drop(grantKey + id)
 		delete(st.grants, id)
-		name, mark := st.grantTarget(g, v)
-		st.record(marked(w.event(via, "vault.grant.revoke", id, g.Agent+" on "+name), mark))
+		name, mark := st.grantTarget(g)
+		logged := name
+		if mark == store.VaultShared && !a.sees() { // they read their own entry, and no name they may not see now
+			logged = g.Item + g.Collection
+		}
+		st.record(marked(w.event(via, "vault.grant.revoke", id, g.Agent+" on "+logged), mark))
 		st.tell(i18n.T(st.lang, "%s revoked agent %s's access to %s via %s", w.name(), g.Agent, st.grantWords(name, mark), via))
 		return nil
 	})
