@@ -17,7 +17,7 @@
 - 角色为**操作员**的 Agent 现在可以恢复 SSH 访问、结束会话；能访问全部机器的，还可以在自己的访问范围内修改授权规则。角色为**自定义**并且有 `accounts:write` 的 Agent 可以管理成员和 Agent。请在**用户管理 › Agent** 里检查，权限过大的换成较低的角色。
 - 之前授权为**读取密钥**的 Agent，现在还可以下载附件。授权的是集合，并且它的所有者能管理这个集合时，Agent 还可以导出整个集合。不需要的请收回授权。
 - 只能由成员本人使用的 API 接口，现在对 Agent 和令牌返回 `403` 和 `auth.person_required`。其中需要登录控制台的接口，此前返回 `401` 和 `auth.required`。
-- 角色为**自定义**并且有 `config:write` 或 `accounts:write` 的 Agent，现在可以读取 `GET /api/v1/settings`，其中的密钥只显示是否已设置。自愈规则增加字段 `agents.saved_cred`，由 Beacon 填写，表示 Agent 保存规则时使用的登录。
+- 角色为**自定义**并且有 `config:write` 或 `accounts:write` 的 Agent，现在可以读取 `GET /api/v1/settings`，其中的密钥只显示是否已设置。
 
 ## 0.3.0
 

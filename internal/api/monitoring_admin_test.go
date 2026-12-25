@@ -3,6 +3,8 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -351,7 +353,7 @@ func TestHealingRulesOfAnAgent(t *testing.T) {
 	if n := len(env.mgr.View().Settings.Agents); n != 0 {
 		t.Fatalf("%d rules were saved", n)
 	}
-	first := func() config.Agent { return env.mgr.View().Settings.Agents[0] }
+	first := func() config.Agent { c, _ := env.mgr.Current(); return c.Agents[0] }
 	problem := func() any {
 		t.Helper()
 		code, out := c.do("GET", "/api/v1/healing-rules", env.owner, "")
@@ -394,8 +396,23 @@ func TestHealingRulesOfAnAgent(t *testing.T) {
 		t.Errorf("a sign-in of less than the owner preset: %d %v", code, out)
 	}
 	g := grant(store.PresetOwner, store.MachineAccess{Machines: []string{"db"}})
-	if code, out := c.do("PATCH", path, g.Access, rule(hers, `, "severities": ["warning"]`)); code != 200 || first().SavedCred != "grant:"+g.Grant.ID {
+	if code, out := c.do("PATCH", path, g.Access, rule(hers, `, "severities": ["warning"]`)); code != 200 || first().SavedCred != "grant:"+g.Grant.ID || strings.Contains(fmt.Sprint(out), g.Grant.ID) {
 		t.Fatalf("signed in through OAuth: %d %v", code, out)
+	}
+	// which sign-in is Beacon's to know, as of a saved job: the settings show whose rule it is, and saving
+	// them as they were read keeps it
+	for _, read := range []string{"/api/v1/settings", "/api/v1/settings/alerting", "/api/v1/healing-rules"} {
+		if code, out := c.do("GET", read, env.owner, ""); code != 200 || strings.Contains(fmt.Sprint(out), g.Grant.ID) || !strings.Contains(fmt.Sprint(out), "agent:root") && read != "/api/v1/healing-rules" {
+			t.Errorf("%s: %d %v", read, code, out)
+		}
+	}
+	_, whole := c.do("GET", "/api/v1/settings", env.owner, "")
+	back, err := json.Marshal(map[string]any{"if_version": whole["version"], "settings": whole["settings"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := c.do("PUT", "/api/v1/settings", env.owner, string(back)); code != 200 || first().SavedCred != "grant:"+g.Grant.ID || strings.Contains(fmt.Sprint(out), g.Grant.ID) {
+		t.Errorf("the settings saved as they were read: %d %v", code, out)
 	}
 	if got := problem(); got != "machine.forbidden" {
 		t.Errorf("the sign-in reaches another machine alone: %v", got)

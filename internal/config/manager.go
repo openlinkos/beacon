@@ -499,9 +499,13 @@ func (m *Manager) viewLocked() SettingsView {
 			HeaderNames: names,
 		}
 	}
+	settings := stripRuntime(*m.cfg) // with rules of its own
+	for i := range settings.Agents {
+		settings.Agents[i].SavedCred = "" // kept, and shown to nobody, as a saved job's (store.JobSchedule.CreatorCred)
+	}
 	return SettingsView{
 		Version:  m.version,
-		Settings: stripRuntime(*m.cfg),
+		Settings: settings,
 		Configured: ConfiguredSecrets{
 			RulesToken:               m.sec.RulesToken != "",
 			VictoriaMetricsPassword:  m.sec.VictoriaMetricsPassword != "",

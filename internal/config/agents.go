@@ -57,7 +57,8 @@ type Agent struct {
 	// whoever last saved what the rule does, whose own the job must be, or an agent's person's. SavedCred is the
 	// OAuth sign-in (grant:ID) an agent saved it through, which may allow less than the agent has; none for a
 	// person's and a token's. They are to a rule what Creator and CreatorCred are to a saved job
-	// (store.JobSchedule). The settings' manager sets both: what a client sends is ignored.
+	// (store.JobSchedule). The settings' manager sets both: what a client sends is ignored, and it shows
+	// SavedBy alone.
 	Job       string `json:"job,omitempty"`
 	Machines  string `json:"machines,omitempty"`
 	SavedBy   string `json:"saved_by,omitempty"`

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5391414b
+sourceHash: sha256-b6f0c28e
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -218,8 +218,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 | `pushover.api` | `https://api.pushover.net` | URL | 使用代理时填写 |
 | `agents.id` | 由名称生成 | 最多 63 个 `a-z0-9._-` | 自愈规则在 API 中的键 |
 | `agents.api` | `https://api.github.com` | URL | 用于 GitHub Enterprise |
-| `agents.saved_by` |  | `user:NAME`、`agent:NAME` | 规则的作业以谁的权限执行，由 Beacon 填写 |
-| `agents.saved_cred` |  | `grant:ID` | Agent 保存规则时使用的 OAuth 登录，作业的权限不超出这次登录，由 Beacon 填写 |
+| `agents.saved_by` |  | `user:NAME`、`agent:NAME` | 规则的作业以谁的权限执行，由 Beacon 填写。Agent 在浏览器里登录后保存的规则，作业的权限不超出这次登录 |
 
 ## 密钥 {#secrets}
 

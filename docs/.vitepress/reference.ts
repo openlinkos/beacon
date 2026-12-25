@@ -40,6 +40,9 @@ const configStructs = (): Map<string, Node[]> => {
   return structs;
 };
 
+/** What Beacon keeps with the settings and shows in no answer (Manager.viewLocked). */
+const kept = ['agents.saved_cred'];
+
 /** Every setting as a dotted path. A list's settings are its entry's, and a severity's stand under each severity. */
 const configKeys = (): string[] => {
   const structs = configStructs();
@@ -53,7 +56,7 @@ const configKeys = (): string[] => {
       if (!inner) return [prefix + f.key];
       return f.type!.startsWith('map[') ? severities.flatMap((s) => walk(inner, `${prefix}${f.key}.${s}.`)) : walk(inner, `${prefix}${f.key}.`);
     });
-  return walk(structs.get('Config') ?? [], '');
+  return walk(structs.get('Config') ?? [], '').filter((k) => !kept.includes(k));
 };
 
 /** The secrets the settings' sections take. */
