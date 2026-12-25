@@ -97,7 +97,7 @@ Nobody, person or agent, gives more than they have: no role, scope, machine or t
 | Access to all machines, for an agent or a token | A person, or an agent that has it |
 | The role **Owner**, or anything about an owner | An owner. An agent must also reach every machine with every account, every cluster and every database |
 | A token, an SSH key, the preset **Owner** or a new custom scope for an agent | A person must have signed in or entered their password within 10 minutes (`security.recent_sign_in`). This also applies to allowing a client the preset **Owner** |
-| A token or an SSH key for an agent that someone let into their own vault | That person, or `beacon agent` on Beacon's host |
+| A token or an SSH key for an agent that someone let into their own vault | That person |
 | Someone's password reset, second factor or email address | `accounts:write`. An agent also needs the preset **Owner** |
 | [Settings](config.md) | `config:write` and `accounts:write`. An agent also needs the preset **Owner**, except for those under **Monitoring** |
 | The recipients of alerts, the keys of Feishu's callbacks, and buttons in a Telegram channel that has an API address of its own | An owner |
