@@ -544,3 +544,102 @@ func TestAgentsShareAndEndSessions(t *testing.T) {
 		t.Errorf("connection tokens stay a person's: %v", err)
 	}
 }
+
+// TestLabelsAndGroupsStayWithinReach: rules select by label and by group, so nobody, a person or an agent,
+// relabels a machine or a database, or moves it or its group, so that a rule gives more than they may give.
+func TestLabelsAndGroupsStayWithinReach(t *testing.T) {
+	e := telnetPeople(t)
+	ctx := context.Background()
+	host := Actor{Name: "cli:root", Via: "cli"}
+	ops := e.agentOf(t, "ops", "alice", "operator", store.MachineAccess{})
+	if _, err := e.st.DeleteAccessRule(store.EveryoneRuleID, "test", "cli", nil); err != nil { // which gives bob every machine
+		t.Fatal(err)
+	}
+	p, _ := e.st.AccountPrincipal("bob")
+	bob := Actor{Name: p.Name(), Via: "console", Key: p.Key()}
+	group := func(name string) store.MachineGroup {
+		t.Helper()
+		v, err := e.g.SaveMachineGroup(ctx, host, store.MachineGroup{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.MachineGroup
+	}
+	dev, prod := group("dev"), group("prod")
+	if _, err := e.g.AddDatabase(ctx, host, DatabaseInput{Name: "orders", Engine: "postgres", Address: "192.0.2.9:5432", Groups: []string{prod.ID},
+		Accounts: []store.MachineAccount{{Name: "app"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.g.SetGroupMachines(ctx, host, prod.ID, []string{"box"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	label := store.MachineSelector{Labels: []store.LabelSelector{{Key: "env", Value: "dev"}}}
+	under := store.MachineSelector{Groups: []string{dev.ID}}
+	everyone := []store.Subject{{Kind: store.SubjectAgent, Name: "ops"}, {Kind: store.SubjectPerson, Name: "bob"}}
+	for _, r := range []store.AccessRule{
+		{Name: "logs everywhere", Machines: store.MachineSelector{All: true}, Accounts: []string{"logs"}},
+		{Name: "labelled dev", Machines: label, Databases: label},
+		{Name: "the group dev", Machines: under, Databases: under},
+	} {
+		r.Subjects = everyone
+		if _, _, err := e.st.SaveAccessRule(r, 0, "test", "cli", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	labels, groups := map[string]string{"env": "dev"}, []string{dev.ID}
+	for i, who := range []Actor{ops, bob} {
+		moved := prod
+		moved.Parent = dev.ID
+		version := func() int64 { m, _ := e.st.Machine("box"); return m.MetadataVersion }()
+		for what, change := range map[string]func() error{
+			"labels a machine":  func() error { _, err := e.g.Update(ctx, who, "box", MachineUpdate{Labels: &labels}); return err },
+			"moves a machine":   func() error { _, err := e.g.Update(ctx, who, "box", MachineUpdate{Groups: &groups}); return err },
+			"puts a machine in": func() error { _, err := e.g.SetGroupMachines(ctx, who, dev.ID, []string{"box"}, nil); return err },
+			"labels a database": func() error {
+				_, err := e.g.UpdateDatabase(ctx, who, "orders", DatabaseUpdate{Labels: &labels})
+				return err
+			},
+			"moves a database": func() error {
+				_, err := e.g.UpdateDatabase(ctx, who, "orders", DatabaseUpdate{Groups: &groups})
+				return err
+			},
+			"moves the group of both": func() error { _, err := e.g.SaveMachineGroup(ctx, who, moved); return err },
+			"registers a machine anew": func() error {
+				_, err := e.g.Add(ctx, who, MachineInput{Name: "box", Address: store.ConnectorAddress, Labels: labels, Replace: true})
+				return err
+			},
+			"adds a machine": func() error {
+				_, err := e.g.Add(ctx, who, MachineInput{Name: "nas", Address: store.ConnectorAddress, Groups: groups})
+				return err
+			},
+		} {
+			if err := change(); !errors.Is(err, ErrForbidden) || !errors.Is(err, store.ErrBeyondReach) {
+				t.Errorf("%s %s: %v", who.Name, what, err)
+			}
+		}
+		p, _ := e.g.livePrincipal(who)
+		m, _ := e.st.Machine("box")
+		d, _ := e.st.Database("orders")
+		if p.Allows(m, "beacon") || p.CoversDatabase(d) || m.MetadataVersion != version {
+			t.Errorf("%s reaches what it relabelled", who.Name)
+		}
+		rows, err := e.g.ImportRows(ctx, who, []ImportRow{{Name: "nas", Address: "192.0.2.30", Labels: labels}}, false)
+		if err != nil || len(rows.Rows[0].Problems) != 1 {
+			t.Errorf("%s previews an import beyond its reach: %+v %v", who.Name, rows.Rows, err)
+		}
+		// what gives nothing new, and what it could give itself, goes ahead
+		test := map[string]string{"env": fmt.Sprintf("test-%d", i)}
+		if _, err := e.g.Update(ctx, who, "box", MachineUpdate{Labels: &test}); err != nil {
+			t.Errorf("%s labels a machine as no rule names it: %v", who.Name, err)
+		}
+		noted := prod
+		noted.Note = "changed by " + who.Name
+		if _, err := e.g.SaveMachineGroup(ctx, who, noted); err != nil {
+			t.Errorf("%s notes a group: %v", who.Name, err)
+		}
+	}
+	p, _ = e.st.AccountPrincipal("alice")
+	if _, err := e.g.Update(ctx, Actor{Name: p.Name(), Via: "console", Key: p.Key()}, "box", MachineUpdate{Labels: &labels}); err != nil {
+		t.Errorf("an owner: %v", err)
+	}
+}

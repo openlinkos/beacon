@@ -362,11 +362,13 @@ func MachineGroupID(name string) string {
 // SaveMachineGroup adds a group (no ID yet: one is made from its name) or changes one: its name, note and
 // parent. The change and its audit entry are one write.
 func (s *Store) SaveMachineGroup(g MachineGroup, actor, via string) (MachineGroup, error) {
-	return s.SaveMachineGroupAtVersion(g, nil, actor, via)
+	return s.SaveMachineGroupAtVersion(g, nil, actor, via, nil)
 }
 
-// SaveMachineGroupAtVersion is SaveMachineGroup for whoever read the group at ifVersion (CheckVersion).
-func (s *Store) SaveMachineGroupAtVersion(g MachineGroup, ifVersion *int64, actor, via string) (MachineGroup, error) {
+// SaveMachineGroupAtVersion is SaveMachineGroup for whoever read the group at ifVersion (CheckVersion). check,
+// when not nil, decides in the same transaction whether the group may be saved as it is given; its error is
+// returned and nothing is written.
+func (s *Store) SaveMachineGroupAtVersion(g MachineGroup, ifVersion *int64, actor, via string, check func(MachineGroup) error) (MachineGroup, error) {
 	g.Name = strings.TrimSpace(g.Name)
 	g.Note = strings.TrimSpace(g.Note)
 	if g.Name == "" || utf8.RuneCountInString(g.Name) > 64 || strings.ContainsAny(g.Name, "/\r\n") {
@@ -415,6 +417,11 @@ func (s *Store) SaveMachineGroupAtVersion(g MachineGroup, ifVersion *int64, acto
 		for _, o := range others {
 			if o.Parent == g.Parent && strings.EqualFold(o.Name, g.Name) {
 				return fmt.Errorf("%w: a group called %s is there already", ErrExists, o.Name)
+			}
+		}
+		if check != nil {
+			if err := check(g); err != nil {
+				return err
 			}
 		}
 		b, err := json.Marshal(g)

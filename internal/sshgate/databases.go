@@ -397,7 +397,10 @@ func (g *Gate) UpdateDatabase(ctx context.Context, who Actor, name string, in Da
 		}
 		return nil
 	}, func(before, after *store.Database) error {
-		return g.mayManageDatabase(who, before.Critical || after.Critical || g.criticalVia(after) && after.Via != before.Via)
+		if err := g.mayManageDatabase(who, before.Critical || after.Critical || g.criticalVia(after) && after.Via != before.Via); err != nil {
+			return err
+		}
+		return g.mayMove(who, func(r store.Reach) error { return r.MovesDatabase(*before, *after) })
 	})
 	if err != nil {
 		return DatabaseView{}, dbStoreError(err)

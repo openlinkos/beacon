@@ -155,10 +155,10 @@ func (s *Store) startMachineHistory(tx kv.Tx, m *Machine, action, via string) er
 // previous is the registration as read before any host key discovery, or nil for a new machine. A machine
 // that would be another's second record is refused (ErrMachineAlias, machine_alias.go).
 func (s *Store) RegisterMachine(m Machine, previous *Machine, via string) (Machine, error) {
-	return s.registerMachine(m, previous, via, nil)
+	return s.registerMachine(m, previous, via, nil, nil)
 }
 
-func (s *Store) registerMachine(m Machine, previous *Machine, via string, record Record[Machine]) (Machine, error) {
+func (s *Store) registerMachine(m Machine, previous *Machine, via string, check func(before, after Machine) error, record Record[Machine]) (Machine, error) {
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		old, err := machineIn(tx, m.Name)
 		switch {
@@ -181,6 +181,11 @@ func (s *Store) registerMachine(m Machine, previous *Machine, via string, record
 		}
 		if err := checkProtocol(tx, m); err != nil {
 			return err
+		}
+		if check != nil {
+			if err := check(old, m); err != nil {
+				return err
+			}
 		}
 		if err := s.startMachineHistory(tx, &m, "registered", via); err != nil {
 			return err

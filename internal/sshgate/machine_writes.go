@@ -32,6 +32,9 @@ import (
 // kind Beacon pins when it learns one through a connector. A machine's gateway is part of its route, as its
 // address is (gateway.go): setting or changing it takes what any change of the machine takes, who
 // administers when the gateway named is critical, and beacon on the host for a gateway on Beacon's own host.
+//
+// Access rules select machines by label and by group, so a change of either, on a machine, a cluster, a
+// database or a group's place among the groups, is held to what who makes it may give (mayMove).
 
 // rootUser is the account only the command line may have Beacon sign certificates for.
 const rootUser = "root"
@@ -168,7 +171,27 @@ func (g *Gate) mayEdit(who Actor, before, after store.Machine) error {
 		root: after.HasAccount(rootUser) && !before.HasAccount(rootUser)}); err != nil {
 		return err
 	}
+	if err := g.mayMove(who, func(r store.Reach) error { return r.MovesMachine(before, after) }); err != nil {
+		return err
+	}
 	return g.mayRoute(who, before, after)
+}
+
+// mayMove holds a change of labels or groups to what who may give: rules select machines, clusters and
+// databases by them, so one that a rule selects anew is given to that rule's subjects, who among them
+// perhaps. moves asks who's reach (store.Reach.MovesMachine and its kin), read as the write finds it.
+func (g *Gate) mayMove(who Actor, moves func(store.Reach) error) error {
+	if cli(who) {
+		return nil
+	}
+	p, ok := g.principal(who)
+	if !ok {
+		return ErrForbidden
+	}
+	if err := moves(g.d.Store.Reach(p)); err != nil {
+		return fmt.Errorf("%w: %w", ErrForbidden, err)
+	}
+	return nil
 }
 
 // TidyMachineAccess forgets the named machines whose access ended, on every credential and account, each

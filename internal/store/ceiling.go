@@ -19,6 +19,8 @@ import (
 //   - Principal.Administers(): where only an owner decides (critical machines, clusters and databases,
 //     the owner role, the vault's administration, someone else's sign-in).
 //   - Reach.GivesRole, Reach.Gives and Reach.GivesAccess: the ceiling of what it gives others.
+//   - Reach.MovesMachine, MovesCluster, MovesDatabase and MovesGroup: the same ceiling for a change of what
+//     rules select by, labels and groups.
 //   - Principal.PersonOnly(): for the few things that stay a person's own.
 //
 // Principal.Owner stays a question about people: an owner reaches every machine, an agent never does
@@ -71,6 +73,7 @@ type Reach struct {
 	machines  map[string]Machine
 	clusters  map[string]Cluster
 	databases map[string]Database
+	groups    []MachineGroup
 	rules     []AccessRule // every rule there is, whoever its subjects are
 }
 
@@ -85,7 +88,8 @@ func (s *Store) Reach(p Principal) Reach {
 }
 
 func reachIn(tx kv.Tx, p Principal) Reach {
-	r := Reach{p: p, machines: map[string]Machine{}, clusters: map[string]Cluster{}, databases: map[string]Database{}, rules: accessRules(tx)}
+	r := Reach{p: p, machines: map[string]Machine{}, clusters: map[string]Cluster{}, databases: map[string]Database{},
+		groups: machineGroups(tx), rules: accessRules(tx)}
 	ms, _ := machineFacts(tx)
 	for _, m := range ms {
 		r.machines[m.Name] = m
@@ -243,6 +247,82 @@ func (r Reach) givesRules(part func(AccessRule) AccessRule) error {
 		if err := r.Gives(part(x)); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// MovesMachine reports whether the principal may change a machine's labels and groups from before's to
+// after's: nil, or ErrBeyondReach. A rule that selects after by them and did not select before gives the
+// machine to its subjects, whoever they are, so the principal must be able to give it as that rule does. A
+// new machine's before has its name alone.
+func (r Reach) MovesMachine(before, after Machine) error {
+	return r.moves(func(x AccessRule, was, is MachineFacts) AccessRule {
+		if x.Selects(before, was, r.p.at) || !x.Selects(after, is, r.p.at) {
+			return AccessRule{}
+		}
+		return AccessRule{Machines: MachineSelector{Names: []string{after.Name}}, Accounts: x.Accounts}
+	}, r.groups)
+}
+
+// MovesCluster is MovesMachine for a cluster.
+func (r Reach) MovesCluster(before, after Cluster) error {
+	return r.moves(func(x AccessRule, was, is MachineFacts) AccessRule {
+		if x.SelectsCluster(before, was, r.p.at) || !x.SelectsCluster(after, is, r.p.at) {
+			return AccessRule{}
+		}
+		return AccessRule{Clusters: MachineSelector{Names: []string{after.Name}}}
+	}, r.groups)
+}
+
+// MovesDatabase is MovesMachine for a database.
+func (r Reach) MovesDatabase(before, after Database) error {
+	return r.moves(func(x AccessRule, was, is MachineFacts) AccessRule {
+		if x.SelectsDatabase(before, was) || !x.SelectsDatabase(after, is) {
+			return AccessRule{}
+		}
+		return AccessRule{Databases: MachineSelector{Names: []string{after.Name}}, DatabaseAccounts: x.DatabaseAccounts}
+	}, r.groups)
+}
+
+// MovesGroup is MovesMachine for a machine group saved as g: under another group, what is in it and under it
+// is selected by the rules on that one, and on those above it.
+func (r Reach) MovesGroup(g MachineGroup) error {
+	groups := append(slices.DeleteFunc(slices.Clone(r.groups), func(o MachineGroup) bool { return o.ID == g.ID }), g)
+	return r.moves(func(x AccessRule, was, is MachineFacts) AccessRule {
+		more := AccessRule{Accounts: x.Accounts, DatabaseAccounts: x.DatabaseAccounts}
+		for _, m := range r.machines {
+			if !x.Selects(m, was, r.p.at) && x.Selects(m, is, r.p.at) {
+				more.Machines.Names = append(more.Machines.Names, m.Name)
+			}
+		}
+		for _, c := range r.clusters {
+			if !x.SelectsCluster(c, was, r.p.at) && x.SelectsCluster(c, is, r.p.at) {
+				more.Clusters.Names = append(more.Clusters.Names, c.Name)
+			}
+		}
+		for _, d := range r.databases {
+			if !x.SelectsDatabase(d, was) && x.SelectsDatabase(d, is) {
+				more.Databases.Names = append(more.Databases.Names, d.Name)
+			}
+		}
+		return more
+	}, groups)
+}
+
+// moves reports whether the principal may give what each rule selects anew, as part says of the rule with
+// the groups there are and with those there are to be.
+func (r Reach) moves(part func(x AccessRule, was, is MachineFacts) AccessRule, groups []MachineGroup) error {
+	if r.p.Owner() {
+		return nil
+	}
+	was, is := MachineFacts{Descendants: GroupDescendants(r.groups)}, MachineFacts{Descendants: GroupDescendants(groups)}
+	err := r.givesRules(func(x AccessRule) AccessRule {
+		more := part(x, was, is)
+		more.ValidUntil = x.ValidUntil
+		return more
+	})
+	if err != nil {
+		return fmt.Errorf("with these labels and groups an access rule would give more than you may: %w", err)
 	}
 	return nil
 }

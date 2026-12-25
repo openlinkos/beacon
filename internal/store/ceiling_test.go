@@ -284,6 +284,103 @@ func TestReachGives(t *testing.T) {
 	}
 }
 
+// TestReachMoves: a change of labels, of groups or of a group's place is held to what whoever makes it may
+// give, as far as a rule selects something anew by it, whoever that rule is for.
+func TestReachMoves(t *testing.T) {
+	s, now := openTest(t)
+	owner(t, s, "alice")
+	invite(t, s, "bob", "operator")
+	if _, err := s.DeleteAccessRule(EveryoneRuleID, "alice", "test", nil); err != nil { // which gives bob every machine
+		t.Fatal(err)
+	}
+	group := func(name, parent string) MachineGroup {
+		t.Helper()
+		g, err := s.SaveMachineGroup(MachineGroup{Name: name, Parent: parent}, "alice", "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	dev, prod := group("dev", ""), group("prod", "")
+	web := group("web", dev.ID)
+	box := Machine{Name: "box", Address: "192.0.2.1:22", User: "beacon", Groups: []string{prod.ID}, Labels: map[string]string{"env": "prod"}}
+	if err := s.PutMachine(box); err != nil {
+		t.Fatal(err)
+	}
+	main, orders := Cluster{Name: "main", Groups: []string{prod.ID}}, Database{Name: "orders", Groups: []string{prod.ID}}
+	agentToken(t, s, Agent{Name: "ops", Owner: "alice", Preset: "operator"})
+	ops, bob, all := Subject{Kind: SubjectAgent, Name: "ops"}, Subject{Kind: SubjectPerson, Name: "bob"}, MachineSelector{All: true}
+	label := func(v string) MachineSelector { return MachineSelector{Labels: []LabelSelector{{Key: "env", Value: v}}} }
+	in := func(g MachineGroup) MachineSelector { return MachineSelector{Groups: []string{g.ID}} }
+	for _, r := range []AccessRule{
+		{Subjects: []Subject{ops, bob}, Machines: all, Accounts: []string{"logs"}},
+		{Subjects: []Subject{ops, bob}, Machines: label("dev"), Clusters: label("dev"), Databases: label("dev")},
+		{Subjects: []Subject{{Kind: SubjectEveryone}}, Machines: label("logs"), Accounts: []string{"logs"}},
+		{Subjects: []Subject{{Kind: SubjectEveryone}}, Machines: label("off"), Disabled: true},
+		{Subjects: []Subject{{Kind: SubjectEveryone}}, Machines: label("later"), ValidFrom: now.Add(time.Hour)},
+		{Subjects: []Subject{{Kind: SubjectEveryone}}, Machines: in(dev), Clusters: in(dev), Databases: in(dev)},
+	} {
+		r.Name = "rule"
+		if _, _, err := s.SaveAccessRule(r, 0, "alice", "test", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	to := func(env string, groups ...string) (Machine, Cluster, Database) {
+		l := map[string]string{"env": env}
+		return Machine{Name: "box", Labels: l, Groups: groups}, Cluster{Name: "main", Labels: l, Groups: groups}, Database{Name: "orders", Labels: l, Groups: groups}
+	}
+	for _, key := range []string{"agent:ops", "user:bob"} {
+		p, _ := s.Principal(key)
+		reach := s.Reach(p)
+		for _, c := range []struct {
+			name               string
+			env                string
+			group              string
+			machine, elsewhere bool // whether a machine may be moved so, and a cluster and a database
+		}{
+			{"nothing a rule names", "test", prod.ID, true, true},
+			{"a label of its own rule", "dev", prod.ID, false, false},
+			{"a label of a rule for others, as an account it has", "logs", prod.ID, true, true},
+			{"a label of a rule that is off", "off", prod.ID, true, true},
+			{"a label of a rule that begins later", "later", prod.ID, false, true},
+			{"a group a rule names", "prod", dev.ID, false, false},
+			{"a group under it", "prod", web.ID, false, false},
+		} {
+			m, k, d := to(c.env, c.group)
+			for what, got := range map[string]struct {
+				err error
+				may bool
+			}{
+				"machine": {reach.MovesMachine(box, m), c.machine}, "new machine": {reach.MovesMachine(Machine{Name: "box"}, m), c.machine},
+				"cluster": {reach.MovesCluster(main, k), c.elsewhere}, "database": {reach.MovesDatabase(orders, d), c.elsewhere},
+			} {
+				if (got.err == nil) != got.may || got.err != nil && !errors.Is(got.err, ErrBeyondReach) {
+					t.Errorf("%s, %s to %s: %v, want allowed %v", key, what, c.name, got.err, got.may)
+				}
+			}
+		}
+		if m, _, _ := to("dev", web.ID); reach.MovesMachine(m, m) != nil {
+			t.Errorf("%s: no change of labels or groups is refused", key)
+		}
+		moved := prod
+		moved.Parent = web.ID
+		if err := reach.MovesGroup(moved); !errors.Is(err, ErrBeyondReach) {
+			t.Errorf("%s moves the group of box under one a rule names: %v", key, err)
+		}
+		moved.Parent, moved.Note = "", "production"
+		if err := reach.MovesGroup(moved); err != nil {
+			t.Errorf("%s notes a group: %v", key, err)
+		}
+		if err := reach.MovesGroup(MachineGroup{ID: "new", Name: "new", Parent: dev.ID}); err != nil {
+			t.Errorf("%s adds an empty group: %v", key, err)
+		}
+	}
+	alice, _ := s.AccountPrincipal("alice")
+	if m, _, _ := to("dev", dev.ID); s.Reach(alice).MovesMachine(box, m) != nil {
+		t.Error("an owner, who reaches everything, is held")
+	}
+}
+
 // TestAgentLinksFollowTheirMaker: an invitation or a reset link an agent made works only while the agent,
 // with the credential it made it with, could still make it.
 func TestAgentLinksFollowTheirMaker(t *testing.T) {

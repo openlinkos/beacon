@@ -352,7 +352,9 @@ func (g *Gate) SaveMachineGroupAtVersion(ctx context.Context, who Actor, gr stor
 		return MachineGroupView{}, err
 	}
 	adding := gr.ID == ""
-	saved, err := g.d.Store.SaveMachineGroupAtVersion(gr, ifVersion, who.Name, who.Via)
+	saved, err := g.d.Store.SaveMachineGroupAtVersion(gr, ifVersion, who.Name, who.Via, func(gr store.MachineGroup) error {
+		return g.mayMove(who, func(r store.Reach) error { return r.MovesGroup(gr) })
+	})
 	if errors.Is(err, store.ErrConflict) {
 		return MachineGroupView{}, ErrGroupChanged
 	}

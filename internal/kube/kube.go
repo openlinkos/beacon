@@ -504,7 +504,17 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 		}
 		return nil
 	}, func(before, after *store.Cluster) error {
-		return s.mayManage(who, before.Critical || after.Critical)
+		if err := s.mayManage(who, before.Critical || after.Critical); err != nil || cli(who) {
+			return err
+		}
+		p, ok := s.principal(who)
+		if !ok {
+			return ErrForbidden
+		}
+		if err := s.d.Store.Reach(p).MovesCluster(*before, *after); err != nil {
+			return fmt.Errorf("%w: %w", ErrForbidden, err)
+		}
+		return nil
 	})
 	if err != nil {
 		return ClusterView{}, storeError(err)

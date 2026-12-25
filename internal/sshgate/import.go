@@ -324,6 +324,10 @@ func (g *Gate) checkImport(who Actor, rows []ImportRow) {
 		}
 		if err := g.mayRegister(who, in, store.Machine{}, false); err != nil {
 			problem("%s", strings.TrimPrefix(err.Error(), ErrForbidden.Error()+": "))
+		} else if err := g.mayMove(who, func(reach store.Reach) error {
+			return reach.MovesMachine(store.Machine{Name: r.Name}, store.Machine{Name: r.Name, Labels: r.Labels, Groups: ids})
+		}); err != nil {
+			problem("%s", strings.TrimPrefix(err.Error(), ErrForbidden.Error()+": "))
 		}
 		if utf8.RuneCountInString(r.Note) > 500 {
 			problem("the note is at most 500 characters")

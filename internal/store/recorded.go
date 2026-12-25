@@ -97,9 +97,10 @@ func (s *Store) CreateSubjectTokenRecorded(name, subject string, scopes []string
 }
 
 // RegisterMachineRecorded is RegisterMachine, writing what record gives in the same transaction: given
-// the registration replaced (the zero Machine for a new one) and the new one.
-func (s *Store) RegisterMachineRecorded(m Machine, previous *Machine, via string, record Record[Machine]) (Machine, error) {
-	return s.registerMachine(m, previous, via, record)
+// the registration replaced (the zero Machine for a new one) and the new one, as check is, which decides
+// whether it may be made: its error is returned and nothing is written.
+func (s *Store) RegisterMachineRecorded(m Machine, previous *Machine, via string, check func(before, after Machine) error, record Record[Machine]) (Machine, error) {
+	return s.registerMachine(m, previous, via, check, record)
 }
 
 // UpdateMachineIdentityRecorded is UpdateMachineIdentity, writing what record gives in the same
