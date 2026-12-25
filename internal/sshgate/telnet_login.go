@@ -4,9 +4,9 @@ package sshgate
 // own user name and password at its prompts. Beacon keeps that login for one of the device's accounts
 // (store/machine_logins.go), sealed and never shown, and types it at the prompts for whoever connects,
 // a person or an agent, before they may type anything: so agents reach a Telnet device without holding
-// its password, as they reach any machine without its keys. Without a kept login, a person types the
-// device's login at its prompt as before (telnet.go); an agent cannot, so Beacon waits for the device's
-// shell prompt and stops at a login prompt.
+// its password, as they reach any machine without its keys. Without a kept login, whoever opens its shell
+// types the device's login at its prompt (telnet.go); for a command, which nobody types, and for a token
+// of its own, Beacon waits for the device's shell prompt and stops at a login prompt.
 //
 // Beacon reads the device's current line (what it printed since its last line ended, escape sequences
 // out) and matches it against three prompts, regular expressions set with the login or the defaults: the
@@ -101,12 +101,11 @@ func checkLoginField(name string, v *string) error {
 	return nil
 }
 
-// mayKeepLogin reports whether who may give Beacon a device's login: a person who may change the
-// machine, or beacon on the host, as for setting a machine up with a login of theirs (setup.go).
+// mayKeepLogin reports whether who may give Beacon a device's login: a person or an agent who may change
+// the machine, or beacon on the host, as for setting a machine up with a login (setup.go).
 func (g *Gate) mayKeepLogin(who Actor, m store.Machine) error {
-	p, ok := g.principal(who)
-	if !cli(who) && (!ok || !p.Person() || p.Device()) {
-		return fmt.Errorf("%w: only a person, or beacon machine on the host, gives Beacon a device's login", ErrForbidden)
+	if !g.givesLogins(who) {
+		return fmt.Errorf("%w: a token of its own does not give Beacon a device's login", ErrForbidden)
 	}
 	return g.mayChange(who, machineChange{critical: m.Critical})
 }
@@ -199,8 +198,8 @@ func loginChangeText(account string, in TelnetLoginInput, before *store.MachineL
 }
 
 // ClearTelnetLogin forgets the login Beacon keeps for the Telnet device machine's account (none: its
-// default one). From then on a person types the device's login at its prompt, and agents reach it only
-// if it asks for none.
+// default one). From then on whoever opens its shell types the device's login at its prompt, and commands
+// run on it only if it asks for none.
 func (g *Gate) ClearTelnetLogin(ctx context.Context, who Actor, machine, account string) (MachineView, error) {
 	if g == nil {
 		return MachineView{}, ErrDisabled
@@ -464,7 +463,7 @@ func (s *scrubber) flush() []byte {
 	return out
 }
 
-// signIn signs in to the device before anyone may type, unless a person types the login (typist and no
+// signIn signs in to the device before anyone may type, unless they type the login (typist and no
 // kept login): it answers the login and password prompts with the kept login and waits for the shell
 // prompt; without a kept login it waits for the shell prompt and stops at a login prompt. What the device
 // prints passes to show, which records it and shows it to whoever follows the session; the password does
@@ -519,7 +518,7 @@ func (g *Gate) signIn(m store.Machine, s *session, tc *telnetConn, out *deviceOu
 			s.signedIn(l.user)
 			return s.markOK("beacon: signed in by Beacon as " + l.user)
 		case !l.kept:
-			return fail(fmt.Errorf("%w: %s asks for a login, and Beacon keeps none for its account %s; a person sets one in the machine's drawer, or with beacon machine login",
+			return fail(fmt.Errorf("%w: %s asks for a login, and Beacon keeps none for its account %s; set one on the machine's page, or with beacon machine login",
 				ErrTelnetSignIn, where(m), m.User))
 		case what == promptLogin && step == promptNone && l.user == "":
 			return fail(fmt.Errorf("%w: %s asks for a user name, and the login Beacon keeps for its account %s has none", ErrTelnetSignIn, where(m), m.User))

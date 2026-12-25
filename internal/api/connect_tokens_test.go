@@ -61,7 +61,7 @@ func TestConnectTokens(t *testing.T) {
 		if r[0] == "DELETE" {
 			path += "/0123456789abcdef"
 		}
-		if code, out := c.do(r[0], path, agent, r[1]); code != 403 || out["code"] != "auth.person_required" || !strings.Contains(asString(out["error"]), "own keys") {
+		if code, out := c.do(r[0], path, agent, r[1]); code != 403 || out["code"] != "auth.person_required" || !strings.Contains(asString(out["error"]), store.ErrPersonOnly.Error()) {
 			t.Errorf("an agent's %s: %d %v", r[0], code, out)
 		}
 	}

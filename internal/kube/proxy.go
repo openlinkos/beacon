@@ -246,9 +246,8 @@ func (s *Service) ServeConsole(w http.ResponseWriter, r *http.Request, p store.P
 		return
 	}
 	s.serve(w, r, d, name, path, "", func(*http.Request) (sshgate.Actor, store.Principal, string, *refusal) {
-		if !p.Person() {
-			return sshgate.Actor{}, store.Principal{}, "", forbidden("auth.person_required",
-				"the console's way to clusters is a person's; agents and tokens use kubectl at /k8s/CLUSTER")
+		if err := p.PersonOnly(); err != nil { // agents and tokens use kubectl at /k8s/CLUSTER
+			return sshgate.Actor{}, store.Principal{}, "", forbidden("auth.person_required", err.Error())
 		}
 		return sshgate.Actor{Name: p.Name(), Via: ViaConsole, Key: p.Key(), Cred: p.Cred(), Address: s.client(r)}, p, "", nil
 	})

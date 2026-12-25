@@ -456,3 +456,72 @@ func TestMachineAssets(t *testing.T) {
 		t.Errorf("restored: %+v %v", restored, err)
 	}
 }
+
+// TestRuleBeyond: what a changed rule gives that it did not, which is all of it when it reaches more people
+// or applies for longer, and nothing when it narrows.
+func TestRuleBeyond(t *testing.T) {
+	soon := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	was := AccessRule{Name: "web", Subjects: []Subject{{Kind: SubjectPerson, Name: "bob"}}, Accounts: []string{"deploy"},
+		Machines:  MachineSelector{Names: []string{"web-1"}, Groups: []string{"g1"}, Labels: []LabelSelector{{Key: "env", Value: "prod"}}},
+		Databases: MachineSelector{Names: []string{"orders"}}, DatabaseAccounts: []string{"app"}, ValidFrom: soon, ValidUntil: soon.AddDate(0, 1, 0),
+		MachineUntil: map[string]time.Time{"web-1": soon.AddDate(0, 0, 7)}}
+	whole := []AccessRule{was}
+	names := func(n ...string) MachineSelector { return MachineSelector{Names: n} }
+	for name, c := range map[string]struct {
+		change func(*AccessRule)
+		want   []AccessRule // Machines, Clusters, Databases, Accounts and DatabaseAccounts alone are compared
+	}{
+		"nothing":      {func(*AccessRule) {}, nil},
+		"another name": {func(r *AccessRule) { r.Name = "all of web" }, nil},
+		"switched off": {func(r *AccessRule) { r.Disabled = true }, nil},
+		"fewer":        {func(r *AccessRule) { r.Machines, r.Databases = names("web-1"), MachineSelector{} }, nil},
+		"later":        {func(r *AccessRule) { r.ValidFrom = soon.AddDate(0, 0, 1) }, nil},
+		"ends earlier": {func(r *AccessRule) { r.ValidUntil = soon.AddDate(0, 0, 1) }, nil},
+		"nobody":       {func(r *AccessRule) { r.Subjects = nil }, nil},
+		"one more person": {func(r *AccessRule) {
+			r.Subjects = append(slices.Clone(r.Subjects), Subject{Kind: SubjectPerson, Name: "eve"})
+		}, whole},
+		"someone else":     {func(r *AccessRule) { r.Subjects = []Subject{{Kind: SubjectAgent, Name: "bob"}} }, whole},
+		"earlier":          {func(r *AccessRule) { r.ValidFrom = time.Time{} }, whole},
+		"ends later":       {func(r *AccessRule) { r.ValidUntil = soon.AddDate(1, 0, 0) }, whole},
+		"without an end":   {func(r *AccessRule) { r.ValidUntil = time.Time{} }, whole},
+		"another machine":  {func(r *AccessRule) { r.Machines.Names = []string{"web-1", "web-2"} }, []AccessRule{{Machines: names("web-2"), Accounts: []string{"deploy"}, DatabaseAccounts: []string{"app"}}}},
+		"a machine longer": {func(r *AccessRule) { r.MachineUntil = nil }, []AccessRule{{Machines: names("web-1"), Accounts: []string{"deploy"}, DatabaseAccounts: []string{"app"}}}},
+		"another group": {func(r *AccessRule) { r.Machines.Groups = []string{"g2"} },
+			[]AccessRule{{Machines: MachineSelector{Groups: []string{"g2"}}, Accounts: []string{"deploy"}, DatabaseAccounts: []string{"app"}}}},
+		"any value of a label": {func(r *AccessRule) { r.Machines.Labels = []LabelSelector{{Key: "env"}} },
+			[]AccessRule{{Machines: MachineSelector{Labels: []LabelSelector{{Key: "env"}}}, Accounts: []string{"deploy"}, DatabaseAccounts: []string{"app"}}}},
+		"every machine": {func(r *AccessRule) { r.Machines = MachineSelector{All: true} },
+			[]AccessRule{{Machines: MachineSelector{All: true}, Accounts: []string{"deploy"}, DatabaseAccounts: []string{"app"}}}},
+		"a cluster": {func(r *AccessRule) { r.Clusters = names("prod") },
+			[]AccessRule{{Clusters: names("prod"), Accounts: []string{"deploy"}, DatabaseAccounts: []string{"app"}}}},
+		"another account": {func(r *AccessRule) { r.Accounts = []string{"admin", "deploy"} },
+			[]AccessRule{{Machines: was.Machines, Accounts: []string{"admin"}, DatabaseAccounts: []string{"app"}}}},
+		"every account": {func(r *AccessRule) { r.Accounts = nil }, []AccessRule{{Machines: was.Machines, DatabaseAccounts: []string{"app"}}}},
+		"every account of a database": {func(r *AccessRule) { r.DatabaseAccounts = nil },
+			[]AccessRule{{Databases: was.Databases, Accounts: []string{"deploy"}}}},
+	} {
+		now := was
+		c.change(&now)
+		got := now.Beyond(was)
+		if len(got) != len(c.want) {
+			t.Errorf("%s: %+v", name, got)
+			continue
+		}
+		for i, g := range got {
+			w := c.want[i]
+			if sel(g.Machines) != sel(w.Machines) || sel(g.Clusters) != sel(w.Clusters) || sel(g.Databases) != sel(w.Databases) ||
+				!slices.Equal(g.Accounts, w.Accounts) || !slices.Equal(g.DatabaseAccounts, w.DatabaseAccounts) {
+				t.Errorf("%s: %+v, want %+v", name, g, w)
+			}
+		}
+	}
+	off := was
+	off.Disabled = true
+	if got := was.Beyond(off); len(got) != 1 || !slices.Equal(got[0].Machines.Names, was.Machines.Names) {
+		t.Errorf("switched on: %+v", got)
+	}
+}
+
+// sel is a selector to compare, whether a part it does not have is nil or empty.
+func sel(s MachineSelector) string { return fmt.Sprint(s.All, s.Names, s.Groups, s.Labels) }

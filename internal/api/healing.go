@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -90,16 +91,12 @@ func (s *Server) runAlertJob(w http.ResponseWriter, r *http.Request, p store.Pri
 	}
 }
 
-// settingsBy is whom the healing rules that p saves run their jobs as (config.SettingsInput.By): a person or
-// an agent who may run jobs, or no one; the OAuth sign-in an agent came with (With), which may allow less
-// than the agent has; and whether p is an agent (ByAgent).
-func settingsBy(p store.Principal) (by, with string, agent bool) {
-	agent = p.Agent != ""
-	if !p.ActsForPerson() || !p.Has("machines:ssh") {
-		return "", "", agent
+// savedBy says in upd who saves the settings, for the healing rules that run a job with the rights of whoever
+// saved them: p's key when it is a person or an agent that may run jobs, or no one; the credential p came with,
+// since an OAuth sign-in may allow less than the agent has; and whether p is an agent.
+func savedBy(p store.Principal, upd *config.SettingsInput) {
+	upd.ByAgent = p.Agent != ""
+	if p.ActsForPerson() && p.Has("machines:ssh") {
+		upd.By, upd.ByCred = p.Key(), p.Cred()
 	}
-	if p.Grant != "" {
-		with = p.Cred()
-	}
-	return p.Key(), with, agent
 }

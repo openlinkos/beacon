@@ -322,7 +322,7 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 	}
 	// the patch is of the settings as read above: a change of another section since is a conflict, never undone
 	upd := config.SettingsInput{IfVersion: cmp.Or(in.IfVersion, view.Version), Settings: &cfg, Note: in.Note}
-	upd.By, upd.With, upd.ByAgent = settingsBy(p)
+	savedBy(p, &upd)
 	if len(in.Secrets) > 0 {
 		su, err := secretUpdates(in.Secrets)
 		if err != nil {

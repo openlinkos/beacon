@@ -88,7 +88,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 	if !readBody(w, r, &in, 256<<10) {
 		return
 	}
-	in.By, in.With, in.ByAgent = settingsBy(p)
+	savedBy(p, &in)
 	who := bridge.ActorOf(p, viaOf(r))
 	warning := s.watchAlerts()
 	_, view, err := s.Settings.Update(r.Context(), who.Name, "api", in)

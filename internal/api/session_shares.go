@@ -87,8 +87,7 @@ func (s *Server) removeParticipant(w http.ResponseWriter, r *http.Request, who b
 
 // sharedSessions lists the live sessions shared with the person calling.
 func (s *Server) sharedSessions(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !p.Person() {
-		writeError(w, http.StatusForbidden, "auth.person_required", "sessions are shared with people; an agent or a token has none")
+	if personOnlyError(w, p.PersonOnly()) {
 		return
 	}
 	if s.SSH == nil {
@@ -121,7 +120,7 @@ func (s *Server) joinSession(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.ConsoleSessionOf(r)
 	switch {
 	case !ok:
-		writeError(w, http.StatusUnauthorized, "auth.required", "sign in to Beacon")
+		s.noSession(w, r, "sign in to Beacon")
 		return
 	case !sameOrigin(r) || !wsconn.SameOrigin(r):
 		writeError(w, http.StatusForbidden, "auth.cross_origin", "a shared session opens only from Beacon's own pages")

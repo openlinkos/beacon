@@ -7,8 +7,8 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Saved jobs (sshgate/schedules.go): a person's command on machines, run by hand or on a schedule, each run
-// a job. Agents use run_command, so MCP has no tools for them.
+// Saved jobs (sshgate/schedules.go): a person's or an agent's command on machines, run by hand or on a
+// schedule, each run a job with the rights of whoever saved it.
 
 func init() {
 	Routes = append(Routes, "GET /api/v1/job-schedules", "POST /api/v1/job-schedules", "GET /api/v1/job-schedules/{id}",

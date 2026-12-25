@@ -22,8 +22,8 @@ import (
 // Self-healing: the rules of the settings' agents list. A rule of the kinds webhook and github calls
 // something outside (agents.go); one of the kind job runs a saved job on machines, here. It runs once for a
 // machine in an incident, when an alert it takes begins to fire, with the rights of whoever last saved the
-// rule, a person or an agent, read afresh. The alert goes to the command's standard input as the JSON a
-// webhook gets, never into the command. An alert that a token with alerts:send posted starts no job, unless the rule says it may
+// rule, a person or an agent, read afresh (savedBy). The alert goes to the command's standard input as the
+// JSON a webhook gets, never into the command. An alert that a token with alerts:send posted starts no job, unless the rule says it may
 // (config.Agent.External): its machine, service and severity are the token's holder's to write. What a rule did, or why it did nothing, is kept on the alert group with its other
 // calls and shown on its timeline; the run itself is a job of the execution history. Nothing here holds a
 // notification back, and nothing says an alert ended because of a run.
@@ -388,17 +388,19 @@ func (b *Bridge) startJob(ctx context.Context, group, episode string, c store.Ag
 	return c, more, false
 }
 
-// savedBy is whose rights a job's rule runs with: the person or the agent who saved it, an agent signed in
-// through OAuth held to what that sign-in allows (Cred), as when they saved it.
+// savedBy is who the job of rule h runs as: the person or the agent who saved it (config.Agent.SavedBy), an
+// agent held to the OAuth sign-in it came with, if any (SavedCred), and named as the operation log names it.
+// It is only who: the bastion resolves it afresh each time (sshgate's savedJobOf), as it does whoever made a
+// saved job (store.JobSchedule's Creator and CreatorCred).
 func (b *Bridge) savedBy(h config.Agent) Actor {
-	name := strings.TrimPrefix(h.SavedBy, "user:")
-	if agent, ok := strings.CutPrefix(name, "agent:"); ok {
-		name = agent
-		if a, ok := b.d.Store.Agent(agent); ok {
-			name = a.Owner + " / " + a.Name // as store.Principal.Name has it
+	who := Actor{Name: strings.TrimPrefix(h.SavedBy, "user:"), Key: h.SavedBy, Cred: h.SavedCred, Via: ViaHealing}
+	if name, ok := strings.CutPrefix(h.SavedBy, "agent:"); ok {
+		who.Name = name
+		if a, ok := b.d.Store.Agent(name); ok {
+			who.Name = a.Owner + " / " + name // as store.Principal.Name has it
 		}
 	}
-	return Actor{Name: name, Key: h.SavedBy, Cred: h.SavedWith, Via: ViaHealing}
+	return who
 }
 
 func (b *Bridge) runJob(ctx context.Context, who Actor, in JobRun) (store.Job, []JobLeft, error) {
@@ -632,8 +634,8 @@ type AlertJobInput struct {
 	Episode  *string
 }
 
-// RunAlertJob runs a saved job from an alert, or for none when id is empty: a person's own, or for an agent
-// its owner's, with the caller's own rights. The alert goes to its standard input. The run is on the alert
+// RunAlertJob runs a saved job from an alert, or for none when id is empty: a person's own, or for an agent its
+// own or its owner's, with the caller's own rights. The alert goes to its standard input. The run is on the alert
 // with the caller's name.
 func (b *Bridge) RunAlertJob(ctx context.Context, who Actor, id string, in AlertJobInput) (store.Job, error) {
 	c := store.AgentCall{Kind: store.KindJob, Delivery: newDelivery(), Status: "pending", At: b.now(), JobCall: store.JobCall{By: who.Name}}

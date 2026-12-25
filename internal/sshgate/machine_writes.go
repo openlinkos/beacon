@@ -17,21 +17,21 @@ import (
 // names the machines it reaches may use them, never add, replace, re-address, re-account or remove a
 // machine, or change its connector. Those take machines:write and access to all machines, so that a
 // credential limited to some machines cannot point a name it does not reach, or one it does, at another
-// host. A critical machine (critical before or after the change) is changed only by an owner or by
-// beacon on the host, and so is the mark itself. The account Beacon signs certificates for is changed,
-// or a new machine given one other than beacon, only by a person or beacon on the host, and root only by
-// beacon on the host: it is the account the machine's own sudoers cannot bound.
+// host. A critical machine (critical before or after the change) is changed only by who administers, an
+// owner or their agent with the owner preset (store.Principal.Administers), or by beacon on the host, and
+// so is the mark itself. The account Beacon signs certificates for is changed, or a new machine given one
+// other than beacon, by a person, their agent or beacon on the host, never by a token of its own, and root
+// only by beacon on the host: it is the account the machine's own sudoers cannot bound.
 //
 // One machine has one record: a machine is not added or registered again at another machine's address or
 // with any host key another machine is known by (store.ErrMachineAlias, host_keys.go), so that a second
 // name cannot reach a machine past its critical mark, its account or its access. A machine at a
 // loopback, unspecified or link-local address, or at localhost, is added only by beacon on the host:
 // Beacon's own host holds the certificate authority. Beacon checks the address it was given and the one
-// it reached. A host key given for a connector machine by anyone but a person or beacon on the host is an
-// Ed25519 key, the only kind Beacon pins when it learns one through a connector. A machine's gateway is
-// part of its route, as its address is (gateway.go): setting or changing it takes what any change of the
-// machine takes, an owner when the gateway named is critical, and beacon on the host for a gateway on
-// Beacon's own host.
+// it reached. A host key given for a connector machine by a token of its own is an Ed25519 key, the only
+// kind Beacon pins when it learns one through a connector. A machine's gateway is part of its route, as its
+// address is (gateway.go): setting or changing it takes what any change of the machine takes, who
+// administers when the gateway named is critical, and beacon on the host for a gateway on Beacon's own host.
 
 // rootUser is the account only the command line may have Beacon sign certificates for.
 const rootUser = "root"
@@ -109,14 +109,14 @@ func (g *Gate) mayChange(who Actor, c machineChange) error {
 		}
 		return fmt.Errorf("%w: changing machines requires access to all machines; this credential reaches only the machines it names (%s)", ErrForbidden, reach)
 	}
-	if c.critical && !p.Owner() {
-		return fmt.Errorf("%w: only an owner, or beacon machine on the host, marks a machine critical or changes a critical one", ErrForbidden)
+	if c.critical && !p.Administers() {
+		return fmt.Errorf("%w: only an owner, their agent with the owner preset, or beacon machine on the host, marks a machine critical or changes a critical one", ErrForbidden)
 	}
 	if c.root {
 		return fmt.Errorf("%w: only beacon machine on the host has Beacon sign in to a machine as root", ErrForbidden)
 	}
-	if c.user && !p.Person() {
-		return fmt.Errorf("%w: only a person, or beacon machine on the host, gives a machine an account other than %s or changes the account Beacon signs in to a machine with", ErrForbidden, defaultUser)
+	if c.user && !p.ActsForPerson() {
+		return fmt.Errorf("%w: a token of its own does not give a machine an account other than %s or change the account Beacon signs in to a machine with", ErrForbidden, defaultUser)
 	}
 	return nil
 }
@@ -132,8 +132,8 @@ func (g *Gate) mayRegister(who Actor, in MachineInput, old store.Machine, exists
 		root: slices.Contains(names, rootUser) && (!exists || !old.HasAccount(rootUser))})
 }
 
-// mayGiveHostKey checks a host key given for a connector machine: anything but Ed25519 takes a person or
-// beacon on the host. Beacon pins only an Ed25519 key when it learns one through a connector; a key of
+// mayGiveHostKey checks a host key given for a connector machine: a token of its own gives nothing but
+// Ed25519. Beacon pins only an Ed25519 key when it learns one through a connector; a key of
 // another kind may be one no other record shows, of a machine recorded already with its Ed25519 key.
 func (g *Gate) mayGiveHostKey(who Actor, key string) error {
 	k, _, _, _, err := ssh.ParseAuthorizedKey([]byte(key))
@@ -143,10 +143,10 @@ func (g *Gate) mayGiveHostKey(who Actor, key string) error {
 	if k.Type() == ssh.KeyAlgoED25519 || cli(who) {
 		return nil
 	}
-	if p, ok := g.principal(who); ok && p.Person() {
+	if p, ok := g.principal(who); ok && p.ActsForPerson() {
 		return nil
 	}
-	return fmt.Errorf("%w: give the machine's Ed25519 host key (/etc/ssh/ssh_host_ed25519_key.pub), or leave it out for Beacon to learn; only a person, or beacon machine on the host, gives a %s key", ErrForbidden, k.Type())
+	return fmt.Errorf("%w: give the machine's Ed25519 host key (/etc/ssh/ssh_host_ed25519_key.pub), or leave it out for Beacon to learn; a token of its own does not give a %s key", ErrForbidden, k.Type())
 }
 
 // registrationError is a store error from registering a machine, as the channel answers it.

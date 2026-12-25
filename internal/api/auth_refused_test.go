@@ -49,7 +49,7 @@ func TestTerminatedSaysWho(t *testing.T) {
 	if got := terminatedMessage(i18n.ZH, rec); got == terminatedMessage(i18n.EN, rec) || !strings.Contains(got, "alice") || !strings.Contains(got, "maintenance window") {
 		t.Errorf("Chinese: %q", got)
 	}
-	if got := terminatedMessage(i18n.EN, store.SessionRecord{}); got != "A person ended this session" {
+	if got := terminatedMessage(i18n.EN, store.SessionRecord{}); got != "Someone ended this session" {
 		t.Errorf("no name on record: %q", got)
 	}
 }

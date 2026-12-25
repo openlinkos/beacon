@@ -12,7 +12,7 @@ import (
 )
 
 // Live sessions: what is open on the channel can be listed, watched as it happens (the same events its
-// recording gets, without what is typed), and ended by a person.
+// recording gets, without what is typed), and ended by who may (mayStop).
 
 // LiveEvent is one event of a live session as a watcher gets it: o output, r a resize ("COLSxROWS"),
 // m a command starting (the command) or a marker from Beacon, x the exit status, and end when the
@@ -64,7 +64,7 @@ type liveSession struct {
 }
 
 // ErrTerminated is the answer to a tool call whose session someone ended.
-var ErrTerminated = errors.New("the session was ended by a person")
+var ErrTerminated = errors.New("the session was ended")
 
 // ErrNotLive is a session that is not open (any more).
 var ErrNotLive = errors.New("the session is not open")
@@ -253,7 +253,7 @@ func (g *Gate) Watch(ctx context.Context, p store.Principal, id string) (LiveHea
 func (g *Gate) Live(id string) bool { return g != nil && g.live.get(id) != nil }
 
 // ErrTerminateForbidden is the answer to whoever may not end a session.
-var ErrTerminateForbidden = errors.New("ending a session takes a person with machines:write who may see it, or the session's own principal")
+var ErrTerminateForbidden = errors.New("ending a session takes machines:write and seeing it, or being the session's own principal")
 
 // liveFor is the live session id, or why there is none: ErrNotLive for one that has ended, ErrNoSession
 // for one that never was.
@@ -268,8 +268,8 @@ func (g *Gate) liveFor(id string) (*liveSession, error) {
 	return ls, nil
 }
 
-// mayStop reports whether who may end ls: beacon on the host, a person with machines:write who may see
-// the session, or the principal own names (the session's own).
+// mayStop reports whether who may end ls: beacon on the host, a person or an agent with machines:write who
+// may see the session, or the principal own names (the session's own).
 func (g *Gate) mayStop(who Actor, ls *liveSession, own string) bool {
 	if cli(who) {
 		return true
@@ -280,16 +280,16 @@ func (g *Gate) mayStop(who Actor, ls *liveSession, own string) bool {
 		return false
 	case own != "" && p.Key() == own:
 		return true
-	case p.Person() && p.Has("machines:write") && g.d.Store.SessionAccess(p).Visible(ls.rec):
+	case p.ActsForPerson() && p.Has("machines:write") && g.d.Store.SessionAccess(p).Visible(ls.rec):
 		return true
 	}
 	return false
 }
 
 // Terminate ends a live session at once, for reason: what it runs on the machine is closed, its record
-// says who ended it and why, the audit log and the chat hear of it. It takes a person with
-// machines:write who may see the session, or the principal the session is (its own work), or beacon on
-// the host.
+// says who ended it and why, the audit log and the chat hear of it. It takes a person or an
+// agent with machines:write who may see the session, or the principal the session is (its own work), or beacon
+// on the host.
 func (g *Gate) Terminate(ctx context.Context, who Actor, id, reason string) error {
 	if g == nil {
 		return ErrDisabled

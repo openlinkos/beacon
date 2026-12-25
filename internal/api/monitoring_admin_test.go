@@ -278,10 +278,10 @@ func TestHealingRulesOfAnAgent(t *testing.T) {
 		return p["code"]
 	}
 
-	if code, out := c.do("PATCH", path, env.owner, rule(hers, `, "saved_by": "user:alice", "saved_with": "grant:none"`)); code != 200 {
+	if code, out := c.do("PATCH", path, env.owner, rule(hers, `, "saved_by": "user:alice", "saved_cred": "grant:none"`)); code != 200 {
 		t.Fatalf("its person's job: %d %v", code, out)
 	}
-	if a := first(); a.SavedBy != "agent:root" || a.SavedWith != "" || problem() != nil {
+	if a := first(); a.SavedBy != "agent:root" || a.SavedCred != "" || problem() != nil {
 		t.Fatalf("saved by the agent, whatever it says: %+v, %v", a, problem())
 	}
 	// an alert runs it as the agent
@@ -328,7 +328,7 @@ func TestHealingRulesOfAnAgent(t *testing.T) {
 		t.Errorf("a sign-in of less than the owner preset: %d %v", code, out)
 	}
 	g := grant(store.PresetOwner, store.MachineAccess{Machines: []string{"db"}})
-	if code, out := c.do("PATCH", path, g.Access, rule(hers, `, "severities": ["warning"]`)); code != 200 || first().SavedWith != "grant:"+g.Grant.ID {
+	if code, out := c.do("PATCH", path, g.Access, rule(hers, `, "severities": ["warning"]`)); code != 200 || first().SavedCred != "grant:"+g.Grant.ID {
 		t.Fatalf("signed in through OAuth: %d %v", code, out)
 	}
 	if got := problem(); got != "machine.forbidden" {

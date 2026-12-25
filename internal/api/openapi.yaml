@@ -46,7 +46,7 @@ tags:
   - name: Monitoring
     description: Monitors with their states, checks, uptime, response times and events, tags, on-demand probing, and versioned configuration for locations, expiring resources and status page definitions.
   - name: Machines & SSH
-    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and databases (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), whose logins Beacon keeps and signs in with for people and agents."
+    description: "Enrolled hosts (direct or behind NAT), SSH readiness checks, command execution, file operations, recorded sessions and the SSH pause switch; Kubernetes clusters, whose credentials Beacon keeps and which kubectl reaches through Beacon's proxy at /k8s/CLUSTER (outside /api/v1: it answers as the Kubernetes API does, a Status with Beacon's code among its causes); and databases (PostgreSQL, MySQL, SQL Server, MongoDB, Redis), whose logins Beacon keeps and signs in with for people and agents. An agent does here what its preset and its owner's role both allow, on what both reach; where an owner is asked for, it is a person who is one, or their agent with the owner preset."
   - name: Status & Maintenance
     description: Public status pages with 90-day component history and scheduled maintenance windows.
   - name: Identity & Agents
@@ -1613,7 +1613,7 @@ components:
         every: {type: integer, description: "Minutes between runs, instead of cron; absent without one"}
         time_zone: {type: string, description: "IANA; UTC when empty"}
         enabled: {type: boolean, description: "Whether its schedule starts it; it runs by hand either way"}
-        creator: {type: string, description: "The person who made it and as whom it runs (user:NAME)"}
+        creator: {type: string, description: "The person or agent who made it and as whom it runs (user:NAME or agent:NAME)"}
         creator_name: {type: string}
         next_run: {type: string, format: date-time, description: "Absent for a job run by hand, or switched off"}
         running: {type: boolean, description: Its latest run is still going; a run due meanwhile is skipped}
@@ -5477,7 +5477,7 @@ paths:
     put:
       tags: [Machines & SSH]
       summary: Keep the login Beacon signs in to a database's account with
-      description: "Scope: machines:write with access to all machines; a person, or beacon on the host, gives a login (machine.forbidden otherwise); an owner for a critical database. Sealed, bound to the database, its registration and the account, and never shown again: the answer says only that one is kept. A user or a password left out keeps the one kept; a new login needs its user. Audited (database_login_set, never the login) and echoed to the chat."
+      description: "Scope: machines:write with access to all machines; a person, an agent, or beacon on the host, gives a login, a token of its own does not (machine.forbidden); an owner for a critical database. Sealed, bound to the database, its registration and the account, and never shown again: the answer says only that one is kept. A user or a password left out keeps the one kept; a new login needs its user. Audited (database_login_set, never the login) and echoed to the chat."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: account, in: path, required: true, schema: {type: string}}
@@ -5682,7 +5682,7 @@ paths:
       tags: [Machines & SSH]
       summary: The console's way to a cluster
       description: >-
-        The console's session only (a request with a bearer credential is refused with auth.required: kubectl and agents
+        The console's session only (a request with a bearer credential is refused with auth.person_required: kubectl and agents
         use https://BEACON/k8s/NAME). PATH is the Kubernetes API's own path under the cluster, with its query and methods, as
         kubectl sends it to /k8s/NAME/PATH, and the Kubernetes proxy serves it the same way, for the person signed in:
         kubernetes:access and an access rule that selects the cluster, the pause switch (kube.paused), the credential Beacon
@@ -5840,7 +5840,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Pause access to machines, clusters and databases, people's and agents', closing what is open
-      description: "Scope: machines:write"
+      description: "Scope: machines:write, with access to all machines (machine.forbidden otherwise); a token of its own needs the scope alone"
       responses:
         "200":
           description: State
@@ -5852,7 +5852,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Resume access to machines, clusters and databases
-      description: "Scope: machines:write, and a person: an agent's or a token's credential gets ssh.resume_forbidden. beacon ssh resume on the host resumes it too."
+      description: "Scope: machines:write, with access to all machines, for a person or an agent; anyone else, a token of its own too, gets ssh.resume_forbidden. beacon ssh resume on the host resumes it too."
       responses:
         "200":
           description: State
@@ -5885,7 +5885,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Add a machine, pinning its host key
-      description: "Scope: machines:write, with access to all machines; a critical machine needs an owner, an account other than beacon (or, registering again, than the one it had) a person, and root or an address on Beacon's own host (loopback, unspecified, link-local, localhost) beacon on the host: machine.forbidden otherwise. Beacon asks the machine for a host key of each kind (Ed25519, ECDSA, RSA), one connection each, and pins the Ed25519 key when there is one. A machine at another machine's address, or with any of the host keys another machine is known by, is refused with machine.alias; so are host keys a connector carries that another machine has. A host key given for a machine behind NAT is an Ed25519 key unless a person gives it, and Beacon learns only an Ed25519 key through a connector. Made only with its audit entry (audit.not_recorded, 503, otherwise). The machine then needs the returned key in its TrustedUserCAKeys file, within a Match User block for its account. A machine behind NAT is added with the address connector and the public key it connects out with; its host key is given, or learned when it first connects. A machine in a network Beacon cannot reach is added with a gateway, another machine on record and behind no gateway itself, and its address in the gateway's network: Beacon signs in to the gateway with a certificate of its own, for the gateway's default account and port forwarding alone, asks it for a forward to that address (the gateway resolves a host name) and learns the host keys over it. The checks hold through the gateway: an address once per gateway, a host key once in all; a critical gateway takes an owner, and a gateway on Beacon's own host beacon on the host. A failure says which hop failed (machine.unreachable): the gateway, or the gateway's way on to the address. With protocol telnet, the machine is a Telnet device (a switch, a router, an old appliance) that people open in the console's browser terminal: at host or host:port (23 by default), or through a gateway, never behind NAT; Beacon does not dial it to add it, pins no host key and returns no setup. Telnet is not encrypted and Beacon cannot verify the device; through a gateway, the plaintext stays on the device's network. A Telnet device is nobody's gateway (bad_input). Like the address, the protocol changes only when the machine is added again with replace."
+      description: "Scope: machines:write, with access to all machines; a critical machine needs an owner, an account other than beacon (or, registering again, than the one it had) a person or an agent and not a token of its own, and root or an address on Beacon's own host (loopback, unspecified, link-local, localhost) beacon on the host: machine.forbidden otherwise. Beacon asks the machine for a host key of each kind (Ed25519, ECDSA, RSA), one connection each, and pins the Ed25519 key when there is one. A machine at another machine's address, or with any of the host keys another machine is known by, is refused with machine.alias; so are host keys a connector carries that another machine has. A host key given for a machine behind NAT is an Ed25519 key unless a person or an agent gives it, and Beacon learns only an Ed25519 key through a connector. Made only with its audit entry (audit.not_recorded, 503, otherwise). The machine then needs the returned key in its TrustedUserCAKeys file, within a Match User block for its account. A machine behind NAT is added with the address connector and the public key it connects out with; its host key is given, or learned when it first connects. A machine in a network Beacon cannot reach is added with a gateway, another machine on record and behind no gateway itself, and its address in the gateway's network: Beacon signs in to the gateway with a certificate of its own, for the gateway's default account and port forwarding alone, asks it for a forward to that address (the gateway resolves a host name) and learns the host keys over it. The checks hold through the gateway: an address once per gateway, a host key once in all; a critical gateway takes an owner, and a gateway on Beacon's own host beacon on the host. A failure says which hop failed (machine.unreachable): the gateway, or the gateway's way on to the address. With protocol telnet, the machine is a Telnet device (a switch, a router, an old appliance) that people open in the console's browser terminal: at host or host:port (23 by default), or through a gateway, never behind NAT; Beacon does not dial it to add it, pins no host key and returns no setup. Telnet is not encrypted and Beacon cannot verify the device; through a gateway, the plaintext stays on the device's network. A Telnet device is nobody's gateway (bad_input). Like the address, the protocol changes only when the machine is added again with replace."
       requestBody:
         required: true
         content:
@@ -5956,7 +5956,7 @@ paths:
     patch:
       tags: [Machines & SSH]
       summary: Change a machine's note, whether it is critical, its accounts, platform, labels, groups, database ports and gateway
-      description: "Scope: machines:write, with access to all machines. A critical machine, or a change of the critical flag, needs an owner; a change of user a person, and root beacon on the host (machine.forbidden). A change of gateway is a change of the machine's route: a critical gateway takes an owner, a gateway on Beacon's own host (or no gateway for a machine at a local address) beacon on the host; what was open on the old route closes. The host key and the address stay. A field left out stays as it is."
+      description: "Scope: machines:write, with access to all machines. A critical machine, or a change of the critical flag, needs an owner; a change of user a person or an agent and not a token of its own, and root beacon on the host (machine.forbidden). A change of gateway is a change of the machine's route: a critical gateway takes an owner, a gateway on Beacon's own host (or no gateway for a machine at a local address) beacon on the host; what was open on the old route closes. The host key and the address stay. A field left out stays as it is."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -6083,8 +6083,8 @@ paths:
       tags: [Machines & SSH]
       summary: Set a machine up with a login on it given once
       description: >-
-        Scope: machines:write with access to all machines (an owner for a critical machine), and a person: as JumpServer pushes
-        accounts. Beacon signs in once with the login given (root, or an account with sudo; a password or a private key), checks
+        Scope: machines:write with access to all machines (an owner for a critical machine), for a person or an agent, not a token
+        of its own. Beacon signs in once with the login given (root, or an account with sudo; a password or a private key), checks
         that the machine shows its pinned host key, runs what the machine needs (the certificate authority trusted for its accounts,
         and the accounts) as root, then Check SSH. Nothing of the login is kept, logged or audited. machine.setup_failed says what
         the machine said.
@@ -6326,7 +6326,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: End a live session now, with a reason
-      description: "Scope: machines:write or machines:ssh: a person with machines:write who may see the session, or the session's own principal (session.terminate_forbidden otherwise). What it runs on the machine is closed; its record, the audit log (ssh_terminate) and the chat say who ended it and why. A session that has ended gets session.not_live."
+      description: "Scope: machines:write or machines:ssh: a person or an agent with machines:write who may see the session, or the session's own principal (session.terminate_forbidden otherwise). What it runs on the machine is closed; its record, the audit log (ssh_terminate) and the chat say who ended it and why. A session that has ended gets session.not_live."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -6355,9 +6355,9 @@ paths:
       tags: [Machines & SSH]
       summary: Share a live terminal session with a person, or as a link
       description: >-
-        Scope: machines:write or machines:ssh, and a person who may end the session: its own person, or a
-        person with machines:write who may see it (session.share_forbidden otherwise; agents and tokens never
-        share). Only a session with a terminal (a shell, or a command run with one) can be shared
+        Scope: machines:write or machines:ssh, for a person or an agent who may end the session: its own, or
+        with machines:write one they may see (session.share_forbidden otherwise, and for a token of its own).
+        It is shared with people; only they join. Only a session with a terminal (a shell, or a command run with one) can be shared
         (session.not_shareable otherwise). Give person, an account's name, or link true; mode watch or type;
         minutes, 10 to 1440. The share ends at its expiry, when someone ends it, or with the session. A person
         who may not see the session themselves cannot be given it (session.join_forbidden): a share widens
@@ -6391,7 +6391,7 @@ paths:
       tags: [Machines & SSH]
       summary: What a live session is shared with, and who is in it
       description: >-
-        Scope: machines:write or machines:ssh, and a person who may end the session (session.share_forbidden
+        Scope: machines:write or machines:ssh, and whoever may share the session (session.share_forbidden
         otherwise). The shares, without links' codes, and who is in the session through them now.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -6411,7 +6411,7 @@ paths:
       tags: [Machines & SSH]
       summary: End a share of a live session
       description: >-
-        Scope: machines:write or machines:ssh, and a person who may end the session (session.share_forbidden
+        Scope: machines:write or machines:ssh, and whoever may share the session (session.share_forbidden
         otherwise). Whoever joined through it leaves, told why; everyone in the session sees a line. Audited
         (ssh_share_end) and echoed to the chat. A share that ended or expired already gets
         session.share_not_found.
@@ -6435,7 +6435,7 @@ paths:
       tags: [Machines & SSH]
       summary: Remove a person from a shared session
       description: >-
-        Scope: machines:write or machines:ssh, and a person who may end the session (session.share_forbidden
+        Scope: machines:write or machines:ssh, and whoever may share the session (session.share_forbidden
         otherwise). Every place the person called name has in the session closes, told why, and none of its
         shares lets them in again. Audited (ssh_share_remove) and echoed to the chat. Someone who is not in it
         gets session.participant_not_found.
@@ -6458,8 +6458,8 @@ paths:
       tags: [Machines & SSH]
       summary: Join a shared live session (WebSocket)
       description: |
-        A person's console session only, from Beacon's own pages (auth.cross_origin otherwise), with the
-        session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and sessions:read or
+        A person's console session only (auth.person_required for an agent's or a token's credential), from
+        Beacon's own pages (auth.cross_origin otherwise), with the session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and sessions:read or
         machines:ssh; agents and tokens never join. A link's share takes its code. Upgrades to a WebSocket. The
         server sends JSON text messages: first a header, as for watching
         (`{"type":"header","session":{…Session},"cols":120,"rows":40,"participants":[…]}`), with `you` (the
@@ -6614,8 +6614,8 @@ paths:
       tags: [Machines & SSH]
       summary: Open a shell in the browser (WebSocket)
       description: |
-        A person's console session only, from Beacon's own pages (auth.cross_origin otherwise), with the
-        session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and machines:ssh; the access
+        A person's console session only (auth.person_required for an agent's or a token's credential), from
+        Beacon's own pages (auth.cross_origin otherwise), with the session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and machines:ssh; the access
         rules then decide as for SSH. Upgrades to a WebSocket carrying a recorded interactive shell on the
         machine, as the account (query account, else the machine's default). The browser sends what is typed
         as binary messages and `{"type":"resize","cols":120,"rows":36}`; the server sends the shell's output
@@ -6922,7 +6922,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Stop a running job
-      description: "Scope: machines:ssh or machines:write: whoever started it, or a person with machines:write who may see it. What still runs is killed; what has not started does not."
+      description: "Scope: machines:ssh or machines:write: whoever started it, or a person or an agent with machines:write who may see it. What still runs is killed; what has not started does not."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -6936,7 +6936,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Saved jobs
-      description: "Scope: sessions:read or machines:ssh. The caller's own; every one for a person with machines:write."
+      description: "Scope: sessions:read or machines:ssh. The caller's own; every one for a person with machines:write, for an agent with it those on machines it reaches, and for a person those of their own agents."
       responses:
         "200":
           description: Saved jobs, by name
@@ -6947,7 +6947,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Save a command with its machines as a job
-      description: "Scope: machines:ssh, and a person: a saved job is a person's and runs as them (agents use run_command). Give cron or every for a schedule, not both; neither, for a job run by hand (POST /job-schedules/{id}/run). Saving checks that they may run the command on its machines now (as for a job: the machine, as the account); each run checks again, machine by machine, and a run whose maker may no longer run jobs is refused and recorded. Audited and told to the chat."
+      description: "Scope: machines:ssh, for a person or an agent, not a token of its own: a saved job is its maker's and runs as them, an agent's with the agent's rights and never its owner's (saved through an OAuth sign-in, within what that sign-in allows). Give cron or every for a schedule, not both; neither, for a job run by hand (POST /job-schedules/{id}/run). Saving checks that they may run the command on its machines now (as for a job: the machine, as the account); each run checks again, machine by machine, and a run whose maker may no longer run jobs is refused and recorded. Audited and told to the chat."
       requestBody:
         required: true
         content:
@@ -6964,7 +6964,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: One saved job, with its latest runs
-      description: "Scope: sessions:read or machines:ssh; its maker, or a person with machines:write"
+      description: "Scope: sessions:read or machines:ssh; its maker, or whoever lists it at GET /job-schedules"
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -6977,7 +6977,7 @@ paths:
     patch:
       tags: [Machines & SSH]
       summary: Change a saved job, or switch its schedule off or on
-      description: "Scope: machines:ssh or machines:write. Only its maker changes what it runs and when; a person with machines:write may switch anyone's off or on. rule.changed when if_version is stale."
+      description: "Scope: machines:ssh or machines:write. Only its maker changes what it runs and when; with machines:write a person switches anyone's off or on, an agent those on machines it reaches, and a person those of their own agents. rule.changed when if_version is stale."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -6995,7 +6995,7 @@ paths:
     delete:
       tags: [Machines & SSH]
       summary: Remove a saved job; its runs stay on record
-      description: "Scope: machines:ssh or machines:write; its maker, or a person with machines:write"
+      description: "Scope: machines:ssh or machines:write; its maker, or whoever lists it at GET /job-schedules"
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -7147,7 +7147,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Change several machines at once
-      description: "Scope: machines:write, with access to all machines. One change to each machine named, in turn: put them in groups or take them out (add_groups, remove_groups), give or take labels (set_labels, remove_labels; their other labels stay), give or take accounts (add_accounts, each with a note, an account a machine has already staying as it is; remove_accounts, a machine keeping at least one, the first left its default when its default goes), set their note (note; empty clears it), or remove them (remove, alone). Each machine is checked exactly as the change to one machine is (only an owner changes a core machine, and only a person its accounts) and recorded as its own: a new version of its settings with its audit entry, or its removal's; one refused, or changed by someone else meanwhile (machine.changed), says why in its result while the others go on. A machine already as asked is left as it is. The alert chat hears of the change once. group.not_found for a group that is none."
+      description: "Scope: machines:write, with access to all machines. One change to each machine named, in turn: put them in groups or take them out (add_groups, remove_groups), give or take labels (set_labels, remove_labels; their other labels stay), give or take accounts (add_accounts, each with a note, an account a machine has already staying as it is; remove_accounts, a machine keeping at least one, the first left its default when its default goes), set their note (note; empty clears it), or remove them (remove, alone). Each machine is checked exactly as the change to one machine is (only an owner changes a core machine, and not a token of its own its accounts) and recorded as its own: a new version of its settings with its audit entry, or its removal's; one refused, or changed by someone else meanwhile (machine.changed), says why in its result while the others go on. A machine already as asked is left as it is. The alert chat hears of the change once. group.not_found for a group that is none."
       requestBody:
         required: true
         content:
@@ -7259,7 +7259,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Who reaches a machine, as which accounts, to do what, through which rules
-      description: "Scope: status:read or machines:ssh, and a person or machines:write"
+      description: "Scope: status:read or machines:ssh, and a person, an agent or machines:write"
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -7412,7 +7412,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Add an access rule
-      description: "Scope: machines:write, a person with access to all machines. A rule reaches a critical machine or cluster as any other. Made with its audit entry; what is open on the channel is checked again at once."
+      description: "Scope: machines:write, for a person or an agent with access to all machines, not a token of its own. Nobody gives by a rule more than they reach themselves, now and for as long as the rule applies: a machine as an account, a cluster, a database as a login (machine.forbidden, 403); an owner who is a person reaches everything. A rule reaches a critical machine or cluster as any other. Made with its audit entry; what is open on the channel is checked again at once."
       requestBody:
         required: true
         content:
@@ -7442,7 +7442,7 @@ paths:
     patch:
       tags: [Machines & SSH]
       summary: Change an access rule, or switch it on or off (enabled)
-      description: "Scope: machines:write, as for adding one. A field left out stays. A subject's own rule gets rule.direct. What is open on the channel and no longer allowed closes."
+      description: "Scope: machines:write, as for adding one; what the change gives that the rule did not, whoever makes it must reach (machine.forbidden, 403). A field left out stays. A subject's own rule gets rule.direct. What is open on the channel and no longer allowed closes."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -7470,7 +7470,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: What a subject reaches now, machine by machine
-      description: "Scope: status:read or machines:ssh. Without subject, the caller; another subject takes a person with machines:write."
+      description: "Scope: status:read or machines:ssh. Without subject, the caller; another subject takes a person or an agent with machines:write."
       parameters:
         - {name: subject, in: query, schema: {type: string}, description: "user:NAME, agent:NAME or token:NAME"}
       responses:
@@ -7743,8 +7743,8 @@ paths:
       tags: [Machines & SSH]
       summary: Keep the login Beacon signs in to a Telnet device with
       description: >-
-        Scope: machines:write, from a person (auth: machine.forbidden, 403, for an agent or a token not a
-        person's), with access to all machines; an owner for a critical device. The device must be a Telnet
+        Scope: machines:write, from a person or an agent (machine.forbidden, 403, for a token of its own),
+        with access to all machines; an owner for a critical device. The device must be a Telnet
         device and have the account. Beacon keeps the user name and password sealed with a key derived from the
         master key, bound to the device's registration and the account, and types them at the device's prompts
         for whoever opens its shell or runs a command on it, people and agents alike, before they may type
@@ -7781,7 +7781,7 @@ paths:
     delete:
       tags: [Machines & SSH]
       summary: Forget the login Beacon keeps for a Telnet device's account
-      description: "Scope: machines:write, from a person, with access to all machines; an owner for a critical device. From then on a person types the device's login at its prompt, and an agent reaches it only if it asks for none. Audited and echoed to the chat."
+      description: "Scope: machines:write, from a person or an agent, with access to all machines; an owner for a critical device. From then on a person types the device's login at its prompt, and an agent reaches it only if it asks for none. Audited and echoed to the chat."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: account, in: path, required: true, schema: {type: string}}

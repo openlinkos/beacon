@@ -136,8 +136,7 @@ type machineItem struct {
 // own, which gives no access. Agents and tokens have none.
 func (s *Server) favourite(on bool) func(http.ResponseWriter, *http.Request, store.Principal) {
 	return func(w http.ResponseWriter, r *http.Request, p store.Principal) {
-		if !p.Person() {
-			writeError(w, http.StatusForbidden, "auth.person_required", "favourite machines are a person's; an agent or a token has none")
+		if personOnlyError(w, p.PersonOnly()) {
 			return
 		}
 		list, err := s.Auth.Store.SetFavouriteMachine(p.User, r.PathValue("name"), on)
@@ -321,10 +320,10 @@ func (s *Server) getMachine(w http.ResponseWriter, r *http.Request, p store.Prin
 	writeJSON(w, http.StatusOK, out)
 }
 
-// machineAccess lists who reaches a machine: for a person, or a credential with machines:write.
+// machineAccess lists who reaches a machine: for people and agents, and a token of its own with machines:write.
 func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !p.Person() && !p.Has("machines:write") {
-		writeError(w, http.StatusForbidden, "auth.scope", "who reaches a machine is shown to people and to credentials with machines:write")
+	if !p.ActsForPerson() && !p.Has("machines:write") {
+		writeError(w, http.StatusForbidden, "auth.scope", "who reaches a machine is shown to people, agents and tokens with machines:write")
 		return
 	}
 	who := gateActor(bridge.ActorOf(p, "api"))

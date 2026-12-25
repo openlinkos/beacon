@@ -17,7 +17,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Setting a machine up from Beacon, as JumpServer pushes accounts: a person who may change the machine
+// Setting a machine up from Beacon, as JumpServer pushes accounts: who may change the machine
 // gives, once, a login on it that may act as root (root itself, or an account with sudo), and Beacon
 // signs in with it, checks that the machine shows its pinned host key, and runs what the machine's drawer
 // says to run (machineSetup): the certificate authority trusted for the machine's accounts alone, and
@@ -49,12 +49,18 @@ var ErrSetupFailed = errors.New("the machine was not set up")
 // setupOutputMax is the most of the machine's output a setup keeps.
 const setupOutputMax = 16 << 10
 
-// SetupMachine sets up a machine Beacon dials with a login given once. People only, with what changing
-// the machine takes (machines:write and access to all machines; an owner for a critical one).
+// givesLogins reports whether who may hand Beacon a login of a machine, a device or a database: a person, an
+// agent, or beacon on the host; not a token of its own, nor a browser extension's credential.
+func (g *Gate) givesLogins(who Actor) bool {
+	p, ok := g.livePrincipal(who)
+	return cli(who) || ok && p.ActsForPerson() && !p.Device()
+}
+
+// SetupMachine sets up a machine Beacon dials with a login given once, for who may give one (givesLogins)
+// and change the machine (machines:write and access to all machines; who administers for a critical one).
 func (g *Gate) SetupMachine(ctx context.Context, who Actor, name string, in SetupInput) (SetupResult, error) {
-	p, ok := g.principal(who)
-	if !cli(who) && (!ok || !p.Person() || p.Device()) {
-		return SetupResult{}, fmt.Errorf("%w: only a person sets a machine up with a login of theirs", ErrForbidden)
+	if !g.givesLogins(who) {
+		return SetupResult{}, fmt.Errorf("%w: a token of its own does not set a machine up with a login", ErrForbidden)
 	}
 	m, ok := g.d.Store.Machine(name)
 	if !ok {

@@ -79,13 +79,18 @@ function useJobActions() {
 }
 
 // useMay is what the reader may do with a job: its maker runs and changes it, whoever manages machines
-// switches its schedule and removes it.
+// switches its schedule and removes it, and so does a person with the jobs of their agents.
 function useMay() {
   const me = useMe()
   const ssh = useCan('machines:ssh') && me.kind === 'person'
   const overseer = useCan('machines:write') && me.kind === 'person'
   const mine = useMine()
-  return (s: JobSchedule) => ({ change: mine(s) && ssh, turn: scheduled(s) && (mine(s) && ssh || overseer), remove: mine(s) || overseer })
+  const agents = (s: JobSchedule) => me.kind === 'person' && s.creator.startsWith('agent:') && s.creator_name.startsWith((me.username ?? me.name) + ' / ')
+  return (s: JobSchedule) => ({
+    change: mine(s) && ssh,
+    turn: scheduled(s) && ((mine(s) || agents(s)) && ssh || overseer),
+    remove: mine(s) || agents(s) && ssh || overseer,
+  })
 }
 
 // RunState is how a run of a saved job went: result is its outcome, once known.

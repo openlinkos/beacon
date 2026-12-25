@@ -39,9 +39,6 @@ const (
 
 // Errors of connection tokens.
 var (
-	// ErrPersonOnly is an agent or a token asking for a connection token: they sign in to the channel
-	// with keys of their own.
-	ErrPersonOnly = errors.New("connection tokens are for people's own SSH clients; agents and tokens sign in to the SSH channel with their own keys")
 	// ErrNoConnectToken is a connection token that is not the caller's, or has ended.
 	ErrNoConnectToken = errors.New("no such connection token of yours")
 )
@@ -110,16 +107,17 @@ func connectView(cs store.ConsoleSession) ConnectToken {
 	return v
 }
 
-// person resolves who, afresh, as a person; ErrPersonOnly for anyone else.
+// person resolves who, afresh, as a person; store.ErrPersonOnly for anyone else. An agent and a token sign
+// in to the channel with SSH keys of their own.
 func (g *Gate) person(who Actor) (store.Principal, error) {
 	if g == nil {
 		return store.Principal{}, ErrDisabled
 	}
 	p, ok := g.principal(who)
-	if !ok || !p.Person() {
-		return store.Principal{}, ErrPersonOnly
+	if !ok {
+		return store.Principal{}, store.ErrPersonOnly
 	}
-	return p, nil
+	return p, p.PersonOnly()
 }
 
 // CreateConnectToken makes who, a person, a connection token for a machine as one of the accounts the

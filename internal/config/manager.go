@@ -132,11 +132,12 @@ type SettingsInput struct {
 	Settings  *Config        `json:"settings,omitempty"`
 	Secrets   *SecretUpdates `json:"secrets,omitempty"`
 	Note      string         `json:"note,omitempty"`
-	// By is the person or the agent changing them (store.Principal.Key) when they may run jobs, for the healing
-	// rules that run one with their rights, and With the OAuth sign-in an agent came with (grant:ID); none for a
-	// token, an import or the command line.
-	By   string `json:"-"`
-	With string `json:"-"`
+	// By is the person or the agent changing them (store.Principal.Key: user:NAME or agent:NAME) when they may
+	// run jobs, for the healing rules that run one with their rights; none for a token of its own, an import
+	// or the command line. ByCred is the credential they came with (store.Principal.Cred), which an agent must
+	// say: a rule saved through an OAuth sign-in is held to that sign-in.
+	By     string `json:"-"`
+	ByCred string `json:"-"`
 	// ByAgent says that an agent changes them, whether or not it may run jobs: a rule it switches on runs as
 	// the agent, not as whoever saved it.
 	ByAgent bool `json:"-"`
@@ -654,16 +655,17 @@ func ruleKey(rules []Agent, key string) string {
 	return key
 }
 
-// ownJobRules says of each rule of the kind job in next with whose rights it runs (SavedBy, SavedWith). One
+// ownJobRules says of each rule of the kind job in next with whose rights it runs (SavedBy, SavedCred). One
 // that does what it did keeps whom it had, so any person who may change the settings switches it off and on;
 // one that is new, or does something else, or that an agent switches on, takes who saves it, a person or an
-// agent. The job must be their own, or an agent's person's: nobody has another person's command run, and no
-// agent has one run with rights it lacks.
+// agent, an agent held to the OAuth sign-in it came through. The job must be their own, or an agent's
+// person's: nobody has another person's command run, and no agent has one run with rights it lacks, its
+// person's among them.
 // One that is off because its agent is gone is nobody's until someone whose job it is switches it on.
 func (m *Manager) ownJobRules(next []Agent, in SettingsInput) error {
 	for i := range next {
 		a := &next[i]
-		a.SavedBy, a.SavedWith = "", ""
+		a.SavedBy, a.SavedCred = "", ""
 		if a.Kind != RuleJob {
 			continue
 		}
@@ -680,7 +682,7 @@ func (m *Manager) ownJobRules(next []Agent, in SettingsInput) error {
 				continue
 			}
 			if !a.On() || old.SavedBy != "" && (old.On() || !in.ByAgent) {
-				a.SavedBy, a.SavedWith = old.SavedBy, old.SavedWith
+				a.SavedBy, a.SavedCred = old.SavedBy, old.SavedCred
 				continue
 			}
 		}
@@ -688,14 +690,34 @@ func (m *Manager) ownJobRules(next []Agent, in SettingsInput) error {
 			continue // Compile says so
 		}
 		if in.By == "" {
-			return fmt.Errorf("agents.%s.job: a rule that runs a job is added and changed by the person whose job it is, or by their agent, with machines:ssh", a.Name)
+			return fmt.Errorf("agents.%s.job: a rule that runs a job is added and changed by the person or the agent whose job it is, or by that person's agent, with machines:ssh", a.Name)
+		}
+		through, err := signIn(in.By, in.ByCred)
+		if err != nil {
+			return fmt.Errorf("agents.%s.job: %w", a.Name, err)
 		}
 		if j, ok := m.store.JobSchedule(a.Job); !ok || !m.mayRun(in.By, j) {
 			return fmt.Errorf("agents.%s.job: you have no saved job %q; a rule runs only a job of whoever saves it, or of an agent's person", a.Name, a.Job)
 		}
-		a.SavedBy, a.SavedWith = in.By, in.With
+		a.SavedBy, a.SavedCred = in.By, through
 	}
 	return nil
+}
+
+// signIn is the OAuth sign-in (grant:ID) that by, who came with cred, is held to; none for a person, nor for
+// an agent with a token. An agent whose credential is not said, or is of another kind, could be held to one:
+// it is refused rather than guessed.
+func signIn(by, cred string) (string, error) {
+	if !strings.HasPrefix(by, "agent:") {
+		return "", nil
+	}
+	switch kind, _, _ := strings.Cut(cred, ":"); kind {
+	case "grant":
+		return cred, nil
+	case "token":
+		return "", nil
+	}
+	return "", fmt.Errorf("%s saves a rule without saying which credential it came with", by)
 }
 
 // mayRun reports whether a rule by may run the saved job j: their own, or an agent's person's, as an agent

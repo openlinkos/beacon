@@ -68,7 +68,7 @@ func (g *Gate) KubeReady() error {
 		return err
 	}
 	if g.Paused() {
-		return fmt.Errorf("%w since %s; a person resumes it with beacon ssh resume", ErrPaused, g.PausedSince().Format(time.RFC3339))
+		return fmt.Errorf("%w since %s; resume it in the console, or with beacon ssh resume", ErrPaused, g.PausedSince().Format(time.RFC3339))
 	}
 	return nil
 }

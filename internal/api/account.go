@@ -103,13 +103,7 @@ func (s *Server) withSession(h func(w http.ResponseWriter, r *http.Request, c Se
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, ok := s.ConsoleSessionOf(r)
 		if !ok {
-			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") { // an agent or a token: say that it is not its own to do
-				s.withPrincipal("", func(w http.ResponseWriter, _ *http.Request, _ store.Principal) {
-					personOnlyError(w, store.ErrPersonOnly)
-				}).ServeHTTP(w, r)
-				return
-			}
-			writeError(w, http.StatusUnauthorized, "auth.required", "sign in to Beacon")
+			s.noSession(w, r, "sign in to Beacon")
 			return
 		}
 		switch {
@@ -123,6 +117,18 @@ func (s *Server) withSession(h func(w http.ResponseWriter, r *http.Request, c Se
 		s.Auth.Store.TouchConsoleSession(c.Session)
 		h(w, s.withClient(r), c)
 	})
+}
+
+// noSession answers a request without the console session it takes: an agent or a token, whose credential
+// works, is told that this stays a person's (auth.person_required), anyone else to sign in, as msg says.
+func (s *Server) noSession(w http.ResponseWriter, r *http.Request, msg string) {
+	if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
+		s.withPrincipal("", func(w http.ResponseWriter, _ *http.Request, _ store.Principal) {
+			personOnlyError(w, store.ErrPersonOnly)
+		}).ServeHTTP(w, r)
+		return
+	}
+	writeError(w, http.StatusUnauthorized, "auth.required", msg)
 }
 
 // Recent reports whether p, a person in a console session (store.Principal.InConsoleSession), signed in

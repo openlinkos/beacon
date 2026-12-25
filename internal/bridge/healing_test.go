@@ -242,8 +242,12 @@ func TestRuleRunsAJobOnce(t *testing.T) {
 // alert, the rule and what is recorded name both.
 func TestRuleAnAgentSaved(t *testing.T) {
 	r := jobRule("restart", "job")
-	r.SavedBy, r.SavedWith = "agent:claude", "grant:g1"
+	r.SavedBy, r.SavedCred = "agent:claude", "grant:g1"
 	e, f := healEnv(t, r)
+	want := Actor{Name: "claude", Key: "agent:claude", Cred: "grant:g1", Via: ViaHealing}
+	if got := e.b.savedBy(r); got != want {
+		t.Errorf("an agent removed since: %+v", got)
+	}
 	code, _, err := e.st.CreateSetupLink()
 	if err != nil {
 		t.Fatal(err)
@@ -254,10 +258,13 @@ func TestRuleAnAgentSaved(t *testing.T) {
 	if _, err := e.st.CreateAgent(store.Agent{Name: "claude", Owner: "alice", Preset: store.PresetOwner, CreatedBy: "alice"}); err != nil {
 		t.Fatal(err)
 	}
-	e.fire(t, alertsOn(""))
+	want.Name = "alice / claude"
+	if got := e.b.savedBy(r); got != want {
+		t.Errorf("it runs as %+v", got)
+	}
+	e.fire(t, alertsOn("web-1"))
 	cs := e.calls(t)
-	want := Actor{Name: "alice / claude", Key: "agent:claude", Cred: "grant:g1", Via: ViaHealing}
-	if len(cs) != 1 || cs[0].By != want.Name || len(f.who) != 1 || f.who[0] != want {
+	if len(f.started()) != 1 || len(cs) != 1 || cs[0].By != want.Name || len(f.who) != 1 || f.who[0] != want {
 		t.Errorf("as whom: %+v, %+v", cs, f.who)
 	}
 	if rules := e.b.HealingRules(""); rules[0].SavedBy != want.Name || f.checked != want {

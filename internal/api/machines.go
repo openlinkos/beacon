@@ -38,6 +38,7 @@ func gateProblem(err error) (int, string, bool) {
 		status int
 		code   string
 	}{
+		{store.ErrPersonOnly, http.StatusForbidden, "auth.person_required"},
 		{sshgate.ErrDisabled, http.StatusServiceUnavailable, "ssh.disabled"},
 		{sshgate.ErrPaused, http.StatusConflict, "ssh.paused"},
 		{sshgate.ErrStandby, http.StatusServiceUnavailable, "ssh.standby"},
@@ -66,7 +67,7 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrGatewayInUse, http.StatusConflict, "machine.gateway_in_use"},
 		{sshgate.ErrTelnet, http.StatusConflict, "machine.telnet"},
 		{sshgate.ErrTelnetSignIn, http.StatusServiceUnavailable, "machine.telnet_sign_in"},
-		{sshgate.ErrResumeByPerson, http.StatusForbidden, "ssh.resume_forbidden"},
+		{sshgate.ErrResumeForbidden, http.StatusForbidden, "ssh.resume_forbidden"},
 		{sshgate.ErrNoFile, http.StatusNotFound, "file.not_found"},
 		{sshgate.ErrNotRegular, http.StatusBadRequest, "file.not_regular"},
 		{sshgate.ErrBinary, http.StatusUnsupportedMediaType, "file.binary"},
@@ -98,7 +99,6 @@ func gateProblem(err error) (int, string, bool) {
 		{sshgate.ErrJobGoesOn, http.StatusConflict, "job.running"},
 		{sshgate.ErrNoSchedule, http.StatusNotFound, "schedule.not_found"},
 		{sshgate.ErrDisconnected, http.StatusServiceUnavailable, "machine.disconnected"},
-		{sshgate.ErrPersonOnly, http.StatusForbidden, "auth.person_required"},
 		{sshgate.ErrNoConnectToken, http.StatusNotFound, "connection_token.not_found"},
 		{store.ErrUnrecorded, http.StatusServiceUnavailable, "audit.not_recorded"},
 	} {

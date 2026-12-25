@@ -83,7 +83,7 @@ func TestMachineIsOneRecord(t *testing.T) {
 	if _, err := e.g.Add(ctx, cli, MachineInput{Name: "nat-alias", Address: store.ConnectorAddress, Replace: true, HostKey: box.HostKey}); !errors.Is(err, ErrAlias) {
 		t.Errorf("a connector machine given box's host key: %v", err)
 	}
-	// a host key of another kind than Ed25519 takes a person or the command line
+	// a host key of another kind than Ed25519 takes a person, an agent or the command line
 	other := ecdsaKey(t)
 	if _, err := e.g.Add(ctx, wide, MachineInput{Name: "nat-2", Address: store.ConnectorAddress, ConnectorKey: authorized(testutil.Signer(t)), HostKey: other}); !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "Ed25519") {
 		t.Errorf("a credential gives an ECDSA host key: %v", err)
@@ -107,7 +107,7 @@ func TestResumeByPerson(t *testing.T) {
 		if err := e.g.SetPaused(ctx, wide, true); err != nil || !e.g.Paused() {
 			t.Fatalf("a token pauses: %v", err)
 		}
-		if err := e.g.SetPaused(ctx, wide, false); !errors.Is(err, ErrResumeByPerson) || !e.g.Paused() {
+		if err := e.g.SetPaused(ctx, wide, false); !errors.Is(err, ErrResumeForbidden) || !e.g.Paused() {
 			t.Errorf("a token resumes: %v", err)
 		}
 		if err := e.g.SetPaused(ctx, who, false); err != nil || e.g.Paused() {
@@ -159,8 +159,8 @@ func ecdsaSigner(t *testing.T) ssh.Signer {
 	return s
 }
 
-// TestNewMachinesAccountAndAddress: a new machine's account other than beacon takes a person or the
-// command line, as a change of account does, so that removing a machine and adding it again changes
+// TestNewMachinesAccountAndAddress: a new machine's account other than beacon takes a person, an agent
+// or the command line, as a change of account does, so that removing a machine and adding it again changes
 // nothing a change could not; and a machine on Beacon's own host, or its link, takes the command line,
 // whatever its address is called.
 func TestNewMachinesAccountAndAddress(t *testing.T) {
@@ -178,7 +178,7 @@ func TestNewMachinesAccountAndAddress(t *testing.T) {
 	if err := e.g.Remove(ctx, wide, "box"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.g.Add(ctx, wide, MachineInput{Name: "box", Address: "box.example.net", User: "ops"}); !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "person") {
+	if _, err := e.g.Add(ctx, wide, MachineInput{Name: "box", Address: "box.example.net", User: "ops"}); !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "a token of its own") {
 		t.Errorf("a credential adds a machine reached as another account: %v", err)
 	}
 	if _, ok := e.st.Machine("box"); ok {

@@ -17,11 +17,11 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Sharing a live session, as JumpServer shares one. Whoever may end a session with a terminal, if a
-// person (its own person, or a person with machines:write who may see it), shares it with another person
-// or makes a link that any person signed in to the console may use, to watch it or to watch and type in
-// it, for 10 minutes to 24 hours and never beyond the session. People join from the console; an agent or
-// a token never joins. A share widens nobody's access: joining takes seeing the session in detail as the
+// Sharing a live session, as JumpServer shares one. A person or an agent who may end a session with a
+// terminal (their own, or with machines:write one they may see) shares it with another person or makes a
+// link that any person signed in to the console may use, to watch it or to watch and type in it, for 10
+// minutes to 24 hours and never beyond the session. People join from the console; an agent or a token
+// never joins (store.Principal.PersonOnly). A share widens nobody's access: joining takes seeing the session in detail as the
 // joiner, as watching it does; typing takes the access rules letting them use the machine as the
 // session's account, checked as they join and again whenever access changes (Recheck closes them).
 // Without a shell of their own they watch, and are told why.
@@ -49,10 +49,10 @@ const (
 
 // Errors of shares.
 var (
-	ErrShareForbidden = errors.New("sharing a session, and seeing or ending its shares, takes a person who may end it: its own person, or a person with machines:write who may see it")
+	ErrShareForbidden = errors.New("sharing a session, and seeing or ending its shares, takes a person or an agent who may end it: their own session, or with machines:write one they may see")
 	ErrNotShareable   = errors.New("only a live session with a terminal (a shell, or a command run with one) can be shared")
 	ErrNoShare        = errors.New("no such share of this session for you: it ended, expired, or was made for someone else")
-	ErrJoinForbidden  = errors.New("joining a shared session takes a person signed in to the console who may see the session themselves: a share does not widen anyone's access")
+	ErrJoinForbidden  = errors.New("joining a shared session takes seeing the session yourself: a share does not widen anyone's access")
 	ErrNoParticipant  = errors.New("no such person is in the session")
 )
 
@@ -170,10 +170,11 @@ func (g *Gate) sessionMachine(rec store.SessionRecord) store.Machine {
 	return m
 }
 
-// mayShare reports whether who may share ls, see its shares and end them: a person who may end it.
+// mayShare reports whether who may share ls, see its shares and end them: a person or an agent who may end
+// it.
 func (g *Gate) mayShare(who Actor, ls *liveSession) bool {
 	p, ok := g.principal(who)
-	return ok && p.Person() && g.mayStop(who, ls, ls.rec.Principal)
+	return ok && p.ActsForPerson() && g.mayStop(who, ls, ls.rec.Principal)
 }
 
 // shareable finds the live session id that who may share, or says why not.
@@ -191,7 +192,7 @@ func (g *Gate) shareable(who Actor, id string) (*liveSession, error) {
 	return ls, nil
 }
 
-// Share shares the live session id with a person or as a link, for who, a person who may end it. For a
+// Share shares the live session id with a person or as a link, for who, who may end it (mayShare). For a
 // link, the answer has its code, once.
 func (g *Gate) Share(ctx context.Context, who Actor, id string, in ShareInput) (SessionShare, error) {
 	in.Person = strings.TrimSpace(in.Person)
@@ -276,8 +277,8 @@ func (g *Gate) modeText(mode string) string {
 	return i18n.T(g.lang(), "watch only")
 }
 
-// Shares lists what the live session id is shared with and who is in it, for who, a person who may end
-// it. Links' codes are not kept, so not given.
+// Shares lists what the live session id is shared with and who is in it, for who may end it (mayShare).
+// Links' codes are not kept, so not given.
 func (g *Gate) Shares(who Actor, id string) (SessionShares, error) {
 	ls, err := g.shareable(who, id)
 	if err != nil {
@@ -293,8 +294,8 @@ func (g *Gate) Shares(who Actor, id string) (SessionShares, error) {
 	return out, nil
 }
 
-// EndShare ends a share of the live session id, for who, a person who may end the session: whoever
-// joined through it leaves.
+// EndShare ends a share of the live session id, for who may end the session (mayShare): whoever joined
+// through it leaves.
 func (g *Gate) EndShare(ctx context.Context, who Actor, id, shareID string) error {
 	ls, err := g.shareable(who, id)
 	if err != nil {
@@ -323,8 +324,8 @@ func (g *Gate) EndShare(ctx context.Context, who Actor, id, shareID string) erro
 	return nil
 }
 
-// RemoveParticipant removes the person called name from the live session id, for who, a person who may
-// end it: each place they have in it closes, and none of its shares lets them in again.
+// RemoveParticipant removes the person called name from the live session id, for who may end it
+// (mayShare): each place they have in it closes, and none of its shares lets them in again.
 func (g *Gate) RemoveParticipant(ctx context.Context, who Actor, id, name string) error {
 	ls, err := g.shareable(who, id)
 	if err != nil {
@@ -406,8 +407,11 @@ func (g *Gate) Join(ctx context.Context, who Actor, id, shareID, code string, ty
 		return Joined{}, nil, ErrDisabled
 	}
 	p, ok := g.principal(who)
-	if !ok || !p.Person() {
+	if !ok {
 		return Joined{}, nil, ErrJoinForbidden
+	}
+	if err := p.PersonOnly(); err != nil {
+		return Joined{}, nil, err
 	}
 	ls := g.live.get(id)
 	if ls == nil {

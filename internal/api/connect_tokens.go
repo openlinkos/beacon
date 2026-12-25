@@ -24,17 +24,8 @@ func (s *Server) registerConnectTokens(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/connection-tokens/{id}", s.withPrincipal("", s.revokeConnectToken))
 }
 
-// personOnly refuses anyone but a person, with what agents and tokens use instead.
-func personOnly(w http.ResponseWriter, p store.Principal) bool {
-	if p.Person() {
-		return true
-	}
-	writeError(w, http.StatusForbidden, "auth.person_required", sshgate.ErrPersonOnly.Error())
-	return false
-}
-
 func (s *Server) listConnectTokens(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !personOnly(w, p) {
+	if personOnlyError(w, p.PersonOnly()) {
 		return
 	}
 	out, err := s.SSH.ConnectTokens(gateActor(bridge.ActorOf(p, viaOf(r))))
@@ -46,7 +37,7 @@ func (s *Server) listConnectTokens(w http.ResponseWriter, r *http.Request, p sto
 }
 
 func (s *Server) createConnectToken(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !personOnly(w, p) {
+	if personOnlyError(w, p.PersonOnly()) {
 		return
 	}
 	var in sshgate.ConnectTokenInput
@@ -67,7 +58,7 @@ func (s *Server) createConnectToken(w http.ResponseWriter, r *http.Request, p st
 }
 
 func (s *Server) revokeConnectToken(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !personOnly(w, p) {
+	if personOnlyError(w, p.PersonOnly()) {
 		return
 	}
 	out, err := s.SSH.RevokeConnectToken(r.Context(), gateActor(bridge.ActorOf(p, viaOf(r))), r.PathValue("id"))
