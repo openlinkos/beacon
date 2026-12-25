@@ -97,11 +97,18 @@ func (s *Server) ConsoleSessionOf(r *http.Request) (Session, bool) {
 }
 
 // withSession guards h with a person's console session; a change also needs the session's CSRF secret
-// in X-CSRF-Token and, when the browser says, a request from Beacon's own pages.
+// in X-CSRF-Token and, when the browser says, a request from Beacon's own pages. What it guards is a
+// person's own (store.ErrPersonOnly): a bearer credential that works is refused with auth.person_required.
 func (s *Server) withSession(h func(w http.ResponseWriter, r *http.Request, c Session)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		c, ok := s.ConsoleSessionOf(r)
 		if !ok {
+			if strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") { // an agent or a token: say that it is not its own to do
+				s.withPrincipal("", func(w http.ResponseWriter, _ *http.Request, _ store.Principal) {
+					personOnlyError(w, store.ErrPersonOnly)
+				}).ServeHTTP(w, r)
+				return
+			}
 			writeError(w, http.StatusUnauthorized, "auth.required", "sign in to Beacon")
 			return
 		}

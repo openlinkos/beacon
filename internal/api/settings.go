@@ -126,8 +126,8 @@ func (s *Server) rotateRulesToken(w http.ResponseWriter, r *http.Request, p stor
 }
 
 func (s *Server) enrollNode(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if p.Agent != "" || !p.Has("config:write") {
-		writeError(w, http.StatusForbidden, "auth.scope", "enrolling gateway nodes requires a person or standalone credential with machines:write and config:write")
+	if !p.Has("config:write") {
+		writeError(w, http.StatusForbidden, "auth.scope", "enrolling gateway nodes requires machines:write and config:write")
 		return
 	}
 	var in struct {

@@ -11,9 +11,9 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Agents. Any credential may call; the bridge decides who may manage whose agent. Custom scopes need
-// accounts:write from a person or a legacy token, never from an agent, and stay within the owner's role
-// and within what the caller itself may do.
+// Agents. Any credential may call; the bridge decides who may manage whose agent: a person their own, and
+// whoever holds accounts:write (an agent too) anyone's. What it gives one stays within the owner's role and
+// within what the caller itself may do.
 
 func init() {
 	Routes = append(Routes, "GET /api/v1/agents", "POST /api/v1/agents", "GET /api/v1/agents/{name}", "PATCH /api/v1/agents/{name}", "DELETE /api/v1/agents/{name}",
@@ -48,6 +48,9 @@ type agentBody struct {
 // agentError maps an agent operation's error. notFound is the code for an agent that does not exist;
 // empty means a missing name on create is bad input (a 404 on POST is not a refusal).
 func (s *Server) agentError(w http.ResponseWriter, err error, notFound string) {
+	if personOnlyError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, bridge.ErrForbidden):
 		writeError(w, http.StatusForbidden, "auth.scope", err.Error())

@@ -734,6 +734,7 @@ var zhCore = map[string]string{ //nolint:gosec // G101: translations, some of wh
 	"Issue token":             "签发令牌",
 	"User access":             "普通用户权限",
 	"Operator access":         "操作员权限",
+	"Owner access":            "所有者权限",
 	"Permissions":             "权限",
 	"Read-only access":        "只读权限",
 	"Go to the overview":      "前往概览",

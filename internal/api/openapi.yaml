@@ -10,7 +10,11 @@ info:
     access token (`lba_…`) that an MCP client got when a person allowed it, or a person's console session
     (POST /sign-in sets it; changes send its CSRF secret in X-CSRF-Token), with the scope listed on the operation. An
     agent's credential may use a scope when its preset gives it and its owner's role does too, checked on
-    every request; people are under /users, agents under /agents, and SSH keys under /ssh-keys. Writes and sessions are recorded in the audit log and echoed to the alert chat.
+    every request, and then does what a person with that scope does. What is a person's alone (their own
+    sign-in and profile, and what is done in a browser) answers auth.person_required (403). Whoever gives a
+    role, scopes or machines, a person or an agent, gives no more than they have. People are under /users,
+    agents under /agents, and SSH keys under /ssh-keys. Writes and sessions are recorded in the audit log and
+    echoed to the alert chat.
 
     The console calls the same routes with the person's signed-in session instead of a token: the session
     cookie, from Beacon's own pages only (auth.cross_origin otherwise), and for anything but a read the
@@ -3052,7 +3056,7 @@ components:
         actor: {type: string, examples: ["alice / claude-code"], description: "How the audit log and the chat name the caller: person / agent, or a token's name"}
         user: {type: string, description: "The person the agent acts for"}
         agent: {type: string}
-        preset: {type: string, enum: [readonly, oncall, operator, custom]}
+        preset: {type: string, enum: [readonly, oncall, operator, owner, custom]}
         credential: {type: string, enum: [token, oauth], description: "A static token, or an OAuth access token (which its client refreshes; not renewable)"}
         client: {type: string, description: "The OAuth client's name, for an access token"}
         scopes: {type: array, items: {type: string}}
@@ -3119,7 +3123,7 @@ components:
         name: {type: string}
         owner: {type: string}
         actor: {type: string, examples: ["alice / ops-bot"], description: How the audit log and the chat name it}
-        preset: {type: string, enum: [readonly, oncall, operator, custom]}
+        preset: {type: string, enum: [readonly, oncall, operator, owner, custom]}
         version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes or the machines change; 0 for a record from before versions, until it changes. Send it back as if_version"}
         wanted: {type: array, items: {type: string}}
         scopes: {type: array, items: {type: string}}
@@ -4855,7 +4859,7 @@ paths:
     post:
       tags: [Identity & Agents]
       summary: Issue or rotate a gateway token for a probe location, host, heartbeat sender or rule engine
-      description: "Scopes: machines:write and config:write on a person or standalone credential; delegated agents are refused."
+      description: "Scopes: machines:write and config:write."
       requestBody:
         required: true
         content:
@@ -7443,7 +7447,7 @@ paths:
     post:
       tags: [Governance]
       summary: Create a signed alert or session link
-      description: "Scope: accounts:write from a standalone credential. Creating a session share also requires sessions:read or machines:ssh and access to the enrolment. An alert link opens its current incident, and a session link opens the session and its recording. Anyone holding the URL may open that page before expiry."
+      description: "Scope: accounts:write. An alert's link also takes status:read from an agent; a session's takes sessions:read or machines:ssh and access to the machine's enrolment. An alert link opens its current incident, and a session link opens the session and its recording. Anyone holding the URL may open that page before expiry."
       parameters:
         - {name: kind, in: path, required: true, schema: {type: string, enum: [alert, session]}}
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -7463,7 +7467,7 @@ paths:
     post:
       tags: [Governance]
       summary: Revoke all outstanding links for one resource
-      description: "Scope: accounts:write from a standalone credential. This invalidates all signed links for the alert group's incidents or for the session and its recording."
+      description: "Scope: accounts:write. This invalidates all signed links for the alert group's incidents or for the session and its recording."
       parameters:
         - {name: kind, in: path, required: true, schema: {type: string, enum: [alert, session]}}
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -7803,11 +7807,11 @@ paths:
                   agent: {type: string}
                   token: {type: string, description: The token the caller came with}
                   subject: {type: string, description: "What a machine's or service's token writes as"}
-                  preset: {type: string, enum: [readonly, oncall, operator, custom], description: "An agent's preset"}
+                  preset: {type: string, enum: [readonly, oncall, operator, owner, custom], description: "An agent's preset"}
                   credential: {type: string, enum: [token, oauth, console], description: "What the caller came with; MCP's whoami gives this same view"}
                   client: {type: string, description: "The OAuth client's name, for an OAuth sign-in"}
                   role: {type: string, enum: [viewer, oncall, operator, owner], description: "The person's role; for an agent, its owner's"}
-                  admin: {type: boolean, description: "Manages people and everyone's agents"}
+                  admin: {type: boolean, description: "Holds accounts:write: manages people and everyone's agents"}
                   scopes: {type: array, items: {type: string}}
                   machine_scope: {type: string, enum: [all, listed, none]}
                   machine_access: {type: string}
@@ -7953,7 +7957,7 @@ paths:
       tags: [Identity & Agents]
       summary: Make a user group
       description: >-
-        Scope: accounts:write, held by an owner or a standalone administration token (auth.scope, 403, otherwise).
+        Scope: accounts:write.
         The name never changes, so that what names the group keeps meaning it (group.exists, 409, when it is taken).
         Members are people's usernames (group.member_unknown, 400, for one that names nobody). Made only with its
         audit entry (group_create; audit.not_recorded, 503, otherwise) and echoed to the alert chat.
@@ -7995,8 +7999,8 @@ paths:
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       description: >-
-        Scope: accounts:write, held by an owner or a standalone administration token. A field left out stays as it
-        is. Audited (group_update, with the members before and after) and echoed to the alert chat.
+        Scope: accounts:write; an agent that adds someone is held to what POST /groups/{name}/members says. A field
+        left out stays as it is. Audited (group_update, with the members before and after) and echoed to the alert chat.
       requestBody:
         required: true
         content:
@@ -8020,7 +8024,7 @@ paths:
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       description: >-
-        Scope: accounts:write, held by an owner or a standalone administration token. Whatever named the group no
+        Scope: accounts:write. Whatever named the group no
         longer reaches anyone through it. Audited (group_delete) and echoed to the alert chat.
       responses:
         "200":
@@ -8038,8 +8042,8 @@ paths:
       tags: [Identity & Agents]
       summary: Add people to a user group
       description: >-
-        Scope: accounts:write, held by an owner or a standalone administration token. People in the group already
-        stay as they are. Audited (group_member_add) and echoed to the alert chat.
+        Scope: accounts:write; an agent needs the owner preset, and no access the group gives may be beyond its own
+        (auth.scope, 403, otherwise). People in the group already stay as they are. Audited (group_member_add) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -8063,7 +8067,7 @@ paths:
       tags: [Identity & Agents]
       summary: Take a person out of a user group
       description: >-
-        Scope: accounts:write, held by an owner or a standalone administration token. group.not_member, 404, when
+        Scope: accounts:write. group.not_member, 404, when
         they are not in it. Audited (group_member_remove) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -8432,7 +8436,7 @@ paths:
         A person's own credential, or the console's session. A new link, valid for 24 hours, to your
         unconfirmed address; the one before stops working. mail.off (409) without a mail server,
         email.nothing_to_confirm (409) when your address is confirmed or you have none, mail.too_soon (429)
-        within a minute of the last; an agent or a token has no address (auth.scope, 403).
+        within a minute of the last; an agent or a token has no address (auth.person_required, 403).
       responses:
         "200": {$ref: "#/components/responses/VerificationSent"}
         default: {$ref: "#/components/responses/Error"}
@@ -8908,9 +8912,8 @@ paths:
       summary: The sign-in log
       description: >-
         Every attempt to sign in, to the console (with a password, a code, a token), for an MCP client's
-        consent, and to the SSH channel, whether it worked or not. An owner, or a standalone token with
-        accounts:write, reads everyone's; a person reads their own, whatever username says; agents read none
-        (auth.scope, 403). Newest first, with the total that match.
+        consent, and to the SSH channel, whether it worked or not. With accounts:write, everyone's; a person
+        without it reads their own, whatever username says, and an agent without it none (auth.scope, 403). Newest first, with the total that match.
       parameters:
         - {name: username, in: query, schema: {type: string}}
         - {name: kind, in: query, schema: {type: string, enum: [console, oauth, ssh, extension]}}
@@ -8955,8 +8958,8 @@ paths:
       tags: [Identity & Agents]
       summary: The tokens the caller may see
       description: >-
-        Any credential. An owner or a standalone token with accounts:write sees every token; a person their
-        agents'; an agent its own; a token of its own itself. Never a secret or a hash. revocable says whether
+        Any credential. With accounts:write, every token; without it a person sees their agents', an agent its
+        own, a token of its own itself. Never a secret or a hash. revocable says whether
         the caller may delete it with DELETE /tokens/{name}.
       responses:
         "200":
@@ -9020,8 +9023,9 @@ paths:
       summary: Make a legacy token an agent's
       description: >-
         Scope: accounts:write. A token from before agents becomes the token of an agent of owner, with a preset
-        no wider than its own scopes (custom keeps them). Claiming never widens what it may do. Audited and
-        echoed to the alert chat.
+        no wider than its own scopes (custom keeps them), never the owner preset. Claiming never widens what it
+        may do. An agent claims one into an agent that exists only when it could give that agent a token. Audited
+        and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -9046,7 +9050,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: List delegated agents visible to the caller
-      description: "Requires a person account (lists their own agents) or a standalone administration token with accounts:write (lists all agents, optionally filtered by owner)."
+      description: "With accounts:write, all agents, or those of owner; without it a person's own, and none for an agent (auth.scope, 403), which GET /me tells about itself."
       parameters:
         - {name: owner, in: query, schema: {type: string}, description: "Optional owner username filter"}
       responses:
@@ -9063,12 +9067,12 @@ paths:
       tags: [Identity & Agents]
       summary: Make an agent
       description: >-
-        Any credential may call; the bridge decides. A person makes agents for themself; an owner
-        (accounts:write) for anyone. preset is readonly, oncall, operator or custom, and may not exceed
-        the owner's role. Custom scopes are a list of the people's scopes. Only a person or a legacy
-        token with accounts:write may set them, never an agent, never beyond the owner's role and never
-        beyond what the caller itself may do; an empty list is refused (bad_input, 400). A caller never
-        gives an agent a scope or a machine it does not hold itself. expires, such
+        A person makes agents for themself; with accounts:write a person, an agent or a token makes them for
+        anyone. preset is readonly, oncall, operator, owner or custom, and may not exceed the owner's role. The
+        owner preset administers Beacon as its owner does; only an owner, or their agent with that preset, gives
+        it. Custom scopes are a list of the people's scopes, within the owner's role; an empty list is refused
+        (bad_input, 400). Nobody gives an agent a scope or a machine they do not hold themself (auth.scope, 403),
+        but secrets:use, which a person may give any agent they manage. expires, such
         as 90d, makes a token and the answer carries its secret, shown once. Audited (agent_create) and
         echoed to the alert chat. An agent of that name already is agent.exists (409); an unknown owner
         is bad_input (400).
@@ -9082,13 +9086,13 @@ paths:
               required: [name]
               properties:
                 name: {type: string, description: "2 to 40 lower-case letters, digits, dots, dashes and underscores"}
-                owner: {type: string, description: "Whose agent; the caller, when the caller is a person and this is left out"}
-                preset: {type: string, enum: [readonly, oncall, operator, custom], description: "What it may do; the strongest preset within the owner's role when left out"}
+                owner: {type: string, description: "Whose agent; when left out, the caller, or the person the calling agent acts for"}
+                preset: {type: string, enum: [readonly, oncall, operator, owner, custom], description: "What it may do; when left out, the strongest within the owner's role but owner, which is given only by name"}
                 scopes:
                   type: array
                   items: {type: string}
                   description: "Custom only. The people's scopes, within the owner's role and within what the caller may do. At least one."
-                machine_access: {type: string, enum: [all, named], description: "all: every machine, including machines added later; only a person gives it. named (or left out): only the machines listed"}
+                machine_access: {type: string, enum: [all, named], description: "all: every machine, including machines added later; only a person, or an agent that has it, gives it. named (or left out): only the machines listed"}
                 machines: {type: array, items: {type: string}, description: "The machines named; left out or empty, with machine_access named or left out, the agent reaches no machine. A machine named may end (machine_until)"}
                 expires: {type: string, examples: ["90d", "12h"], description: "The first token's lifetime; absent: no token"}
       responses:
@@ -9102,7 +9106,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: Get one delegated agent
-      description: "Inspect an agent's preset, wanted and effective scopes, machines, tokens, OAuth grants and SSH keys. Requires being the agent's owner or a standalone credential with accounts:write."
+      description: "Inspect an agent's preset, wanted and effective scopes, machines, tokens, OAuth grants and SSH keys. The agent's owner, or accounts:write; GET /me tells an agent about itself."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -9116,11 +9120,11 @@ paths:
       tags: [Identity & Agents]
       summary: Change an agent's preset, custom scopes or machines
       description: >-
-        Any credential may call; the bridge decides (the agent's owner, or accounts:write). A field left
-        out stays. Custom scopes follow the same rule as making an agent: accounts:write, not an agent,
-        within the owner's role and within what the caller may do. Sending a preset other than custom
-        clears custom scopes. A caller never gives an agent a scope or a machine it does not hold itself;
-        narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine; only a person gives machine_access all. An unknown agent is agent.not_found
+        The agent's owner, or accounts:write; an agent without it changes no agent, itself included. A field left
+        out stays. Presets, custom scopes and machines follow the same rules as making an agent: within the
+        owner's role, and within what the caller has. Sending a preset other than custom clears custom scopes.
+        Narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine;
+        only a person, or an agent that has it, gives machine_access all. An unknown agent is agent.not_found
         (404), including a legacy token, which is not an agent and is not widened by this route.
         A change that widens the agent is written only with its audit entry (audit.not_recorded, 503, otherwise).
         Audited (agent_update, with the preset and scopes before and after) and echoed to the alert chat.
@@ -9134,7 +9138,7 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                preset: {type: string, enum: [readonly, oncall, operator, custom]}
+                preset: {type: string, enum: [readonly, oncall, operator, owner, custom]}
                 scopes:
                   type: array
                   items: {type: string}
@@ -9152,7 +9156,7 @@ paths:
     delete:
       tags: [Identity & Agents]
       summary: Delete a delegated agent and revoke all its credentials
-      description: "Requires being the agent's owner or a standalone credential with accounts:write. Revokes tokens, OAuth grants and SSH keys immediately; audit and session records remain."
+      description: "The agent's owner, or accounts:write. Revokes tokens, OAuth grants and SSH keys immediately; audit and session records remain."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -9172,8 +9176,9 @@ paths:
       tags: [Identity & Agents]
       summary: Give an agent another token
       description: >-
-        The agent's owner, an owner, or a caller that holds every scope the agent's preset asks for and reaches
-        every machine it reaches. expires such as 90d (30 days by default; 1 hour to 2 years). The secret is in
+        The agent's owner, an owner, or a caller with accounts:write that holds every scope the agent's preset
+        asks for and reaches every machine it reaches. For another agent it takes one with the owner preset, since
+        the token is that agent's way in. expires such as 90d (30 days by default; 1 hour to 2 years). The secret is in
         the answer only, with snippets that use it. Audited (agent_token) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9212,8 +9217,9 @@ paths:
       tags: [Identity & Agents]
       summary: Register a public key for an agent
       description: >-
-        The agent's owner, an owner, or a caller that holds every scope the agent's preset asks for and reaches
-        every machine it reaches. With it the agent's own ssh, scp, sftp and rsync reach the machines it may reach;
+        The agent itself, its owner, an owner, or a caller with accounts:write that holds every scope the agent's
+        preset asks for and reaches every machine it reaches; for another agent it takes one with the owner preset.
+        With it the agent's own ssh, scp, sftp and rsync reach the machines it may reach;
         an MCP client signed in through the browser gets its key this way. A key belongs to one account, agent or
         token and is never a machine's connector key (key.exists, 409). Audited (ssh_key_add) and echoed to the alert chat.
       parameters:
@@ -9249,7 +9255,7 @@ paths:
     delete:
       tags: [Identity & Agents]
       summary: End one of an agent's OAuth sign-ins
-      description: "The agent's owner or an owner. The MCP client's access and refresh tokens stop working at once (grant.not_found, 404, for a sign-in that is not this agent's). Audited and echoed to the alert chat."
+      description: "The agent's owner, or accounts:write. The MCP client's access and refresh tokens stop working at once (grant.not_found, 404, for a sign-in that is not this agent's). Audited and echoed to the alert chat."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -9261,7 +9267,7 @@ paths:
       tags: [Identity & Agents]
       summary: The people who sign in to Beacon, and the invitations and password reset links not yet used
       description: >-
-        Scope: accounts:write (an owner, or a standalone administration token). A pending link is listed only
+        Scope: accounts:write. A pending link is listed only
         while whoever made it could still make it; its code is never shown again.
       responses:
         "200":
@@ -9279,7 +9285,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: One person
-      description: "An owner, a standalone token with accounts:write, or the person themself."
+      description: "Scope: accounts:write, or the person themself."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -9293,9 +9299,10 @@ paths:
       tags: [Identity & Agents]
       summary: Change a person's role, display name or contact, or disable or enable them
       description: >-
-        Scope: accounts:write. A standalone token must also hold every scope of the person's role and of the role
-        it gives, and reach what those roles reach (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines; an
-        owner is changed only by an owner or on the host, never by a token. A lowered role or a
+        Scope: accounts:write. An agent or a standalone token must also hold every scope of the person's role and
+        of the role it gives, and reach what those roles reach (auth.scope, 403, otherwise): a role with
+        machines:ssh needs access to all machines; an owner is changed only by an owner, by an owner's agent with
+        the owner preset, or on the host, and so is another person's email address when an agent changes it. A lowered role or a
         disabled account limits the person's sessions and agents
         at once (their SSH sessions that may no longer reach a machine are closed) and withdraws the links they made; Beacon always keeps an
         enabled owner (user.last_owner, 409). A raised role or an enabled account is written only with its audit entry
@@ -9334,7 +9341,7 @@ paths:
         the links they made and the reset links for them. Their personal vault is deleted for good with its
         attachments (vault_items in GET /users/{name} says how many items), and with it their Sends, places in
         collections and emergency access. The jobs they saved stay, switched off, and nobody's to run. What they
-        did stays on record. Nobody removes their own account (auth.scope, 403), and Beacon keeps an enabled owner
+        did stays on record. Nobody removes their own account, nor an agent its owner's (auth.scope, 403), and Beacon keeps an enabled owner
         (user.last_owner, 409). All of it is one change, written only with its audit entries (user_delete, and
         name_forget for what went with the account); echoed to the alert chat.
       parameters:
@@ -9356,7 +9363,8 @@ paths:
       tags: [Identity & Agents]
       summary: Make a password reset link for a person
       description: >-
-        Scope: accounts:write, within the person's role as for a change. A one-time link, valid for 30 minutes,
+        Scope: accounts:write, within the person's role as for a change; an agent needs the owner preset, since
+        the link lets whoever opens it in as the person. A one-time link, valid for 30 minutes,
         with which the person chooses a new password. Their console sign-ins and the OAuth sign-ins of their
         agents end then, with the other reset links for them, the links they made and their remembered devices, and their own SSH keys, passkeys and security keys
         are removed; their agents' tokens keep working unless they revoke them on the reset page. A person with
@@ -9417,7 +9425,7 @@ paths:
       tags: [Identity & Agents]
       summary: Reset a person's two-factor sign-in
       description: >-
-        Scope: accounts:write, within the person's role as for a change. For someone who lost their
+        Scope: accounts:write, within the person's role as for a change; an agent needs the owner preset. For someone who lost their
         authenticator and their recovery codes, or their keys: the authenticator app, the passkeys and
         security keys and the remembered devices go, they sign in with their password alone next, and set it up
         again when the owner requires it. Their console sessions end. two_factor.off (409) when they have none.
@@ -9479,9 +9487,10 @@ paths:
       tags: [Identity & Agents]
       summary: Invite a person
       description: >-
-        Scope: accounts:write. A standalone token must also hold every scope of the role and reach what the
-        role reaches (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines, and the owner role is given only by
-        an owner or on the host, never by a token. A one-time link, valid for 24 hours, with which the person joins with the role,
+        Scope: accounts:write. An agent or a standalone token must also hold every scope of the role and reach
+        what the role reaches (auth.scope, 403, otherwise): a role with machines:ssh needs access to all machines,
+        and the owner role is given only by an owner, by an owner's agent with the owner preset, or on the host. A
+        one-time link, valid for 24 hours, with which the person joins with the role,
         choosing their username and password. The link is in the answer only; Beacon keeps a hash of its code.
         It works only while whoever made it could still make it. Made only with its audit entry (audit.not_recorded, 503, otherwise);
         audited (user_invite) and echoed to the alert chat, without the link. With email, the link goes to

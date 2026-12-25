@@ -140,6 +140,17 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, body)
 }
 
+// personOnlyError answers err when it says that only a person does this (store.ErrPersonOnly), with the
+// code and the words every such refusal has, and reports whether it did. A handler asks it before it looks
+// at other errors, since a package may wrap it in its own refusal.
+func personOnlyError(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, store.ErrPersonOnly) {
+		return false
+	}
+	writeError(w, http.StatusForbidden, "auth.person_required", store.ErrPersonOnly.Error())
+	return true
+}
+
 // with guards h with a credential (a token or an OAuth access token) that may use scope now, or one of
 // the scopes in "a|b"; h is given who it is, as the audit log names it.
 func (s *Server) with(scope string, h handler) http.Handler {

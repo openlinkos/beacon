@@ -12,9 +12,12 @@ package api
 //	                                and, when "expires" is given, its token's "secret"; custom scopes need accounts:write
 //	PATCH /api/v1/agents/{name}     {"preset", "scopes", "machines"}; 200 with the agent; audited as agent_update
 //
-// Custom scopes: only a caller with accounts:write that is not an agent (a person's session, a legacy
-// token, the command line) may set them; never beyond the agent's owner's role, never beyond what the
-// caller itself may do, only scopes of people and agents (store.PeopleScopes).
+// Custom scopes: a caller with accounts:write (a person's session, an agent, a legacy token, the command
+// line) may set them; never beyond the agent's owner's role, never beyond what the caller itself may do,
+// only scopes of people and agents (store.PeopleScopes).
+//
+// The coordinator revised this contract on 2026-12-25, for agents by permission: an agent that holds
+// accounts:write sets them too, within the same ceiling.
 
 import (
 	"context"
@@ -185,13 +188,18 @@ func lockSorted(v []string) []string {
 	return out
 }
 
-func TestLockAPIAgentCustomScopesRefused(t *testing.T) {
+func TestLockAPIAgentCustomScopesCeiling(t *testing.T) {
 	e, c, agent := lockSetup(t)
 	ctx := context.Background()
 	cli := bridge.Actor{Name: "cli:root", Via: "cli"}
 	owner := e.Token(t, "owner-script", store.PeopleScopes...)
 	admin, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "admin-bot", Owner: "alice", Preset: store.PresetCustom,
 		Scopes: slices.Clone(store.PeopleScopes), TTL: 24 * time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	narrowBot, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "narrow-bot", Owner: "alice", Preset: store.PresetCustom,
+		Scopes: []string{"status:read", "accounts:write"}, TTL: 24 * time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,13 +215,16 @@ func TestLockAPIAgentCustomScopesRefused(t *testing.T) {
 			t.Errorf("%s: %d %v", what, code, out)
 		}
 	}
-	// no token, or an agent's token even with accounts:write
+	// no token, or an agent's token without accounts:write
 	refused("no token", "POST", "/api/v1/agents", "", `{"name": "x-1", "owner": "alice", "preset": "custom", "scopes": ["status:read"]}`)
 	refused("bob's agent makes one", "POST", "/api/v1/agents", agent, `{"name": "x-2", "owner": "bob", "preset": "custom", "scopes": ["status:read"]}`)
 	refused("bob's agent widens itself", "PATCH", "/api/v1/agents/codex", agent, `{"preset": "custom", "scopes": ["status:read", "alerts:write", "machines:write"]}`)
-	refused("admin-bot makes one", "POST", "/api/v1/agents", admin.Secret, `{"name": "x-3", "owner": "alice", "preset": "custom", "scopes": ["config:write"]}`)
-	refused("admin-bot widens codex", "PATCH", "/api/v1/agents/codex", admin.Secret, `{"preset": "custom", "scopes": ["status:read", "alerts:write"]}`)
-	refused("admin-bot changes itself", "PATCH", "/api/v1/agents/admin-bot", admin.Secret, `{"preset": "custom", "scopes": ["status:read"]}`)
+	// an agent with accounts:write, beyond the owner's role, with a machine's scope, or beyond what it may do itself
+	refused("admin-bot beyond bob's role", "POST", "/api/v1/agents", admin.Secret, `{"name": "x-10", "owner": "bob", "preset": "custom", "scopes": ["status:read", "config:write"]}`)
+	refused("admin-bot beyond bob's role (update)", "PATCH", "/api/v1/agents/codex", admin.Secret, `{"preset": "custom", "scopes": ["machines:write"]}`)
+	refused("admin-bot gives a machine's scope", "POST", "/api/v1/agents", admin.Secret, `{"name": "x-11", "owner": "alice", "preset": "custom", "scopes": ["probe:write"]}`)
+	refused("narrow-bot beyond itself", "POST", "/api/v1/agents", narrowBot.Secret, `{"name": "x-12", "owner": "alice", "preset": "custom", "scopes": ["status:read", "config:write"]}`)
+	refused("narrow-bot widens itself", "PATCH", "/api/v1/agents/narrow-bot", narrowBot.Secret, `{"preset": "custom", "scopes": ["status:read", "accounts:write", "config:write"]}`)
 	// beyond the owner's role, unknown, machines' scopes, none
 	refused("beyond bob's role", "POST", "/api/v1/agents", owner, `{"name": "x-4", "owner": "bob", "preset": "custom", "scopes": ["status:read", "config:write"]}`)
 	refused("beyond bob's role (update)", "PATCH", "/api/v1/agents/codex", owner, `{"preset": "custom", "scopes": ["machines:write"]}`)
@@ -251,6 +262,27 @@ func TestLockAPIAgentCustomScopesRefused(t *testing.T) {
 			t.Errorf("a refused request was audited: %+v", a)
 		}
 	}
+
+	// an agent with accounts:write, within the ceiling
+	allowed := func(what, method, path, body string, want int) {
+		t.Helper()
+		if code, out := c.do(method, path, admin.Secret, body); code != want {
+			t.Errorf("%s: %d %v", what, code, out)
+		}
+	}
+	allowed("admin-bot makes one", "POST", "/api/v1/agents", `{"name": "x-3", "owner": "alice", "preset": "custom", "scopes": ["config:write"]}`, 201)
+	allowed("admin-bot changes codex", "PATCH", "/api/v1/agents/codex", `{"preset": "custom", "scopes": ["status:read", "alerts:write"]}`, 200)
+	allowed("admin-bot narrows itself", "PATCH", "/api/v1/agents/admin-bot", `{"preset": "custom", "scopes": ["status:read"]}`, 200)
+	if a, _ := e.Store.Agent("codex"); a.Preset != store.PresetCustom || !slices.Equal(lockSorted(a.Scopes), []string{"alerts:write", "status:read"}) {
+		t.Errorf("codex after admin-bot's change: %+v", a)
+	}
+	if a, _ := e.Store.Agent("admin-bot"); !slices.Equal(a.Scopes, []string{"status:read"}) {
+		t.Errorf("admin-bot after narrowing itself: %+v", a)
+	}
+	if !lockAudited(e.Store, "agent_create", "x-3", "custom") || !lockAudited(e.Store, "agent_update", "codex", "alerts:write") || !lockAudited(e.Store, "agent_update", "admin-bot", "status:read") {
+		t.Errorf("an agent's changes are not audited: %+v", e.Store.AuditLog(5))
+	}
+	refused("admin-bot after it narrowed itself", "POST", "/api/v1/agents", admin.Secret, `{"name": "x-13", "owner": "alice", "preset": "custom", "scopes": ["status:read"]}`)
 }
 
 func TestLockAPIRoutesListed(t *testing.T) {

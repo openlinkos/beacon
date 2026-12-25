@@ -36,7 +36,7 @@ func (s *Server) shareError(w http.ResponseWriter, err error) {
 	case errors.Is(err, bridge.ErrShareDisabled):
 		writeError(w, http.StatusServiceUnavailable, "share.unavailable", err.Error())
 	case errors.Is(err, bridge.ErrForbidden):
-		writeError(w, http.StatusForbidden, "auth.scope", "a standalone credential with accounts:write is required")
+		writeError(w, http.StatusForbidden, "auth.scope", err.Error())
 	case errors.Is(err, bridge.ErrBadInput):
 		writeError(w, http.StatusBadRequest, "bad_input", "kind is alert or session")
 	default:

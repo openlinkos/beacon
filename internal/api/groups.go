@@ -9,8 +9,8 @@ import (
 )
 
 // User groups, teams of people that access rules and vault collections name: anyone with status:read
-// lists and reads them; changing them is people management (accounts:write, held by an owner or a
-// standalone administration token). Every change is audited and echoed to the alert chat.
+// lists and reads them; changing them is people management (accounts:write, which an owner has, and an agent
+// or a token that was given it). Every change is audited and echoed to the alert chat.
 
 func init() {
 	Routes = append(Routes, "GET /api/v1/groups", "POST /api/v1/groups", "GET /api/v1/groups/{name}", "PATCH /api/v1/groups/{name}",

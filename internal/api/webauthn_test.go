@@ -422,7 +422,7 @@ func TestPasskeysArePeoplesOwn(t *testing.T) {
 	for _, r := range []string{"GET /api/v1/me/passkeys", "POST /api/v1/me/passkeys/options", "POST /api/v1/me/passkeys", "DELETE /api/v1/me/passkeys/x",
 		"GET /api/v1/me/remembered-devices", "DELETE /api/v1/me/remembered-devices", "DELETE /api/v1/me/remembered-devices/x"} {
 		method, path, _ := strings.Cut(r, " ")
-		if code, out := c.do(method, path, token, `{"kind": "passkey"}`); code != 401 || out["code"] != "auth.required" {
+		if code, out := c.do(method, path, token, `{"kind": "passkey"}`); code != 403 || out["code"] != "auth.person_required" {
 			t.Errorf("%s with a token: %d %v", r, code, out)
 		}
 	}

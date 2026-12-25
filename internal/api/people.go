@@ -8,12 +8,12 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// People, invitations and the caller's SSH keys. Managing people needs an owner account or a standalone
-// administration token with accounts:write (the bridge checks it, and that the caller covers the role
-// of whoever it acts on): listing them, inviting, changing roles, disabling, making and withdrawing
-// password reset links, resetting two-factor sign-in, ending their sessions, removing them. A person
-// reads their own account; any credential with machines:ssh manages its own SSH keys (an agent's are its
-// agent's, shown to its owner).
+// People, invitations and the caller's SSH keys. Managing people needs accounts:write, which an owner has,
+// and an agent or a token that was given it (the bridge checks that the caller covers the role of whoever it
+// acts on, and that an agent administers where it gets hold of someone's way in): listing them, inviting,
+// changing roles, disabling, making and withdrawing password reset links, resetting two-factor sign-in,
+// ending their sessions, removing them. A person reads their own account; any credential with machines:ssh
+// manages its own SSH keys (an agent's are its agent's, shown to its owner).
 
 func init() {
 	Routes = append(Routes,
@@ -45,7 +45,7 @@ func (s *Server) registerPeople(mux *http.ServeMux) {
 // peopleError maps the operations' errors on people and keys to HTTP answers; notFound is the code for
 // a person or a key that does not exist.
 func (s *Server) peopleError(w http.ResponseWriter, err error, notFound string) {
-	if mailError(w, err) {
+	if mailError(w, err) || personOnlyError(w, err) {
 		return
 	}
 	switch {

@@ -43,6 +43,10 @@ func (s *Server) scopeWords(scopes []string) []string {
 		"kubernetes:access": s.t("Use Kubernetes clusters"),
 		"maintenance:write": s.t("Schedule maintenance"),
 		"machines:write":    s.t("Change machines"),
+		"config:write":      s.t("Change monitors and status pages"),
+		"accounts:write":    s.t("Manage people and agents"),
+		"secrets:use":       s.t("Use vault items granted to it"),
+		"alerts:report":     s.t("Report agent runs"),
 	}
 	out := make([]string, len(scopes))
 	for i, scope := range scopes {
@@ -61,6 +65,8 @@ func (s *Server) presetName(preset string) string {
 		return s.t("User access")
 	case "operator":
 		return s.t("Operator access")
+	case store.PresetOwner:
+		return s.t("Owner access")
 	case store.PresetCustom:
 		return s.t("Custom access")
 	}

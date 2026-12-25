@@ -19,11 +19,16 @@ import (
 // act on whose), audited and echoed to the chat; secrets and the codes of links never reach the chat or
 // the audit log.
 //
-// An owner (accounts:write) manages everyone; a person manages their own agents; an agent manages its
-// own SSH keys; the command line on the host may do everything.
+// Whoever holds accounts:write manages everyone: an owner, an agent whose preset and person's role give it,
+// a token of its own. A person manages their own agents besides, and an agent its own SSH keys and token.
+// Nobody gives more than they hold: no role, scope or machine beyond the caller's own (withinRole,
+// withinCaller, mayEquip), whether a person or an agent. The command line on the host may do everything.
 
 // ErrForbidden means the caller may not act on this.
 var ErrForbidden = errors.New("not allowed")
+
+// errPersonOnly refuses an agent or a token what a person does for themself (store.ErrPersonOnly).
+var errPersonOnly = fmt.Errorf("%w: %w", ErrForbidden, store.ErrPersonOnly)
 
 // UserView is an account as the API shows it: never its password's hash.
 type UserView struct {
@@ -181,6 +186,8 @@ func (b *Bridge) presetName(preset string) string {
 		return b.t("User")
 	case "operator":
 		return b.t("Operator")
+	case store.PresetOwner:
+		return b.t("Owner")
 	case store.PresetCustom:
 		return b.t("Custom")
 	}
@@ -202,17 +209,44 @@ func (b *Bridge) caller(who Actor) (store.Principal, bool) {
 	return b.d.Store.PrincipalWith(who.Key, who.Cred)
 }
 
-// admin reports whether who may manage identities: the local command line, an owner account, or a
-// standalone token with accounts:write. Agents handle their own credentials through separate methods.
+// admin reports whether who may manage identities: the local command line, or whoever holds accounts:write
+// now: an owner, an agent whose preset and person's role give it, a token of its own. What they give, and
+// whom they act on, is held to what they hold besides (withinRole, withinCaller, mayEquip, mayTakeOver).
 func (b *Bridge) admin(who Actor) bool {
-	if who.Via == "cli" && who.Key == "" {
+	if cliActor(who) {
 		return true
 	}
 	p, ok := b.caller(who)
-	return ok && p.Agent == "" && p.Has("accounts:write")
+	return ok && p.Has("accounts:write")
 }
 
-// mayManage reports whether who may manage the agents of owner: an admin, or owner themself.
+// needsAdmin is nil for an admin; what names the operation in the refusal.
+func (b *Bridge) needsAdmin(who Actor, what string) error {
+	if b.admin(who) {
+		return nil
+	}
+	return notAdmin(what)
+}
+
+// notAdmin refuses whoever is no admin.
+func notAdmin(what string) error {
+	return fmt.Errorf("%w: %s needs accounts:write, which an owner has, and an agent or a token that was given it", ErrForbidden, what)
+}
+
+// mayTakeOver reports whether who may get hold of someone else's way in: a password reset link, second
+// factors taken off, the address their links go to, a credential of another agent. Whoever has it does all
+// that person or agent may do, in the vault too, which no scope measures. So an agent does it only when it
+// administers (store.Principal.Administers), as a person does only as an owner. It is asked besides admin
+// and the ceilings.
+func (b *Bridge) mayTakeOver(who Actor, what string) error {
+	if p, ok := b.caller(who); cliActor(who) || ok && (p.Agent == "" || p.Administers()) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s needs an agent with the owner preset, whose own person is an owner", ErrForbidden, what)
+}
+
+// mayManage reports whether who may manage the agents of owner: an admin, or owner themself. One's own
+// agents are a person's to manage: an agent without accounts:write manages neither itself nor its siblings.
 func (b *Bridge) mayManage(who Actor, owner string) bool {
 	if b.admin(who) {
 		return true
@@ -229,7 +263,7 @@ func (b *Bridge) manageableAgent(who Actor, name string) (store.Agent, error) {
 	if !b.admin(who) {
 		p, ok := b.caller(who)
 		if !ok || !p.Person() {
-			return store.Agent{}, ErrForbidden
+			return store.Agent{}, notAdmin("managing agents")
 		}
 		a, found := b.d.Store.Agent(name)
 		if !found || a.Owner != p.User {
@@ -247,18 +281,18 @@ func (b *Bridge) manageableAgent(who Actor, name string) (store.Agent, error) {
 // linkMaker is who makes an invitation or a reset link, as the link records it: the command line, or
 // the principal the caller is. The link works only while that principal could still make it.
 func linkMaker(who Actor) store.LinkMaker {
-	if who.Via == "cli" && who.Key == "" {
+	if cliActor(who) {
 		return store.LinkMaker{Name: who.Name, Key: store.LinkCLI}
 	}
-	return store.LinkMaker{Name: who.Name, Key: who.Key}
+	return store.LinkMaker{Name: who.Name, Key: who.Key, Cred: who.Cred}
 }
 
 // withinRole reports whether who may act on an account with role, or give someone that role: the
-// command line may; anyone else, read afresh, must hold every scope the role gives, and reach what the
-// role reaches (store.RoleWithin). So a token with accounts:write but less than an owner's scopes cannot
-// invite an owner, reset an owner's password or change an owner; only an owner gives or acts on the
-// owner role; and a role that reaches machines is given or acted on only by a caller with access to all
-// machines. It changes nothing.
+// command line may; anyone else, read afresh, must be able to give the role (store.Principal.MayGiveRole):
+// hold every scope it gives, and reach what it reaches. So an agent or a token with accounts:write but less
+// than an owner's scopes cannot invite an owner, reset an owner's password or change an owner; only an owner,
+// or an agent that administers, gives or acts on the owner role; and a role that reaches machines is given
+// or acted on only by a caller with access to all machines. It changes nothing.
 func (b *Bridge) withinRole(who Actor, role string) error {
 	if cliActor(who) {
 		return nil
@@ -267,12 +301,10 @@ func (b *Bridge) withinRole(who Actor, role string) error {
 	if !ok {
 		return ErrForbidden
 	}
-	for _, sc := range store.RoleScopes(role) {
-		if !caller.Has(sc) {
-			return fmt.Errorf("%w: the %s role gives %s, which you do not hold", ErrForbidden, role, sc)
-		}
-	}
-	switch err := store.RoleWithin(role, caller.Owner(), caller.MachineAccess); {
+	switch err := caller.MayGiveRole(role); {
+	case errors.Is(err, store.ErrNotHeld):
+		_, scope, _ := strings.Cut(err.Error(), ": ")
+		return fmt.Errorf("%w: the %s role gives %s, which you do not hold", ErrForbidden, role, scope)
 	case errors.Is(err, store.ErrRoleMachines):
 		return fmt.Errorf("%w: the %s role reaches machines, so giving it, or acting on someone who has it, needs access to all machines; this credential reaches only the machines it names", ErrForbidden, role)
 	case err != nil:
@@ -283,7 +315,8 @@ func (b *Bridge) withinRole(who Actor, role string) error {
 
 // mayEquip reports whether who may give agent a a new credential (a token) or an SSH key: its owner, a
 // person; beacon on the host; or a caller, read afresh, that holds every scope the agent's preset asks
-// for and whose machine access covers the agent's. So a new
+// for and reaches what the agent's rules reach, clusters and databases too. The owner preset asks for a
+// caller that administers, and so does an agent for another's credential (mayTakeOver). So a new
 // credential never carries more than whoever made it holds, now or after the owner's role changes. It
 // changes nothing.
 func (b *Bridge) mayEquip(who Actor, a store.Agent) error {
@@ -297,37 +330,62 @@ func (b *Bridge) mayEquip(who Actor, a store.Agent) error {
 	if p.Person() && p.User == a.Owner {
 		return nil
 	}
-	for _, sc := range a.Wanted() {
-		if !p.Has(sc) {
+	wanted := a.Wanted()
+	if p.Agent != "" {
+		if p.Agent != a.Name {
+			if err := b.mayTakeOver(who, "giving another agent a credential"); err != nil {
+				return err
+			}
+		}
+		wanted = store.AgentScopes(a.Preset, a.Scopes)
+	}
+	for _, sc := range wanted {
+		if !p.MayGiveScope(sc) {
 			return fmt.Errorf("%w: agent %s may use %s, which you do not hold; its owner, an owner, or beacon on the host gives it a credential", ErrForbidden, a.Name, sc)
 		}
+	}
+	if a.Preset == store.PresetOwner && !p.Administers() {
+		return fmt.Errorf("%w: agent %s administers Beacon, which you do not; its owner, an owner, or beacon on the host gives it a credential", ErrForbidden, a.Name)
 	}
 	if !a.Live(b.now()).Within(p.MachineAccess) {
 		return fmt.Errorf("%w: agent %s reaches machines you do not (%s); its owner, an owner, or beacon on the host gives it a credential", ErrForbidden, a.Name, a.Live(b.now()).Summary())
 	}
+	if p.Agent != "" {
+		if err := b.givesRules(p, store.Subject{Kind: store.SubjectAgent, Name: a.Name}); err != nil {
+			return fmt.Errorf("%w; the owner of agent %s, an owner, or beacon on the host gives it a credential", err, a.Name)
+		}
+	}
 	return nil
 }
 
-// checkCustom reports whether scopes may be an agent's custom scopes: at least one, each a scope of
-// people (store.PeopleScopes), each within the agent's owner's role, and, except for the command line,
-// each a scope the caller itself holds. It changes nothing.
+// givesRules reports whether p may give what every access rule gives that names subject and is switched on,
+// those that begin later too: what joining a group, or a credential of an agent, brings with it.
+func (b *Bridge) givesRules(p store.Principal, subject store.Subject) error {
+	reach := b.d.Store.Reach(p)
+	for _, r := range b.d.Store.AccessRules() {
+		if r.Disabled || !r.ValidUntil.IsZero() && !b.now().Before(r.ValidUntil) || !r.Matches(subject.Key()) {
+			continue
+		}
+		if err := reach.Gives(r); err != nil {
+			return fmt.Errorf("%w: %v", ErrForbidden, err) //nolint:errorlint // one wrapped error is enough
+		}
+	}
+	return nil
+}
+
+// checkCustom reports whether scopes may be an agent's custom scopes, set by who may manage it: at least
+// one, each a scope of people (store.PeopleScopes), each within the agent's owner's role, and, except for
+// the command line, each a scope the caller itself holds, but store.VaultScope, which any person may choose
+// for an agent they manage (freeVault). It changes nothing.
 func (b *Bridge) checkCustom(who Actor, owner store.Account, scopes []string) error {
-	if !b.admin(who) {
-		return fmt.Errorf("%w: custom scopes need accounts:write from a person or the command line, never an agent", ErrForbidden)
+	if !b.mayManage(who, owner.Username) {
+		return notAdmin("setting the scopes of someone's agent")
 	}
 	if len(scopes) == 0 {
 		return fmt.Errorf("%w: a custom agent needs at least one scope", ErrBadInput)
 	}
-	cli := who.Via == "cli" && who.Key == ""
-	var caller store.Principal
-	if !cli {
-		var ok bool
-		caller, ok = b.caller(who)
-		if !ok {
-			return fmt.Errorf("%w: custom scopes need accounts:write from a person or the command line", ErrForbidden)
-		}
-	}
-	allowed := store.RoleScopes(owner.Role)
+	caller, _ := b.caller(who)
+	allowed := append(store.RoleScopes(owner.Role), store.VaultScope)
 	for _, sc := range scopes {
 		if !slices.Contains(store.PeopleScopes, sc) {
 			return fmt.Errorf("%w: an agent's scope is one of the people's scopes, not %q", ErrBadInput, sc)
@@ -335,7 +393,7 @@ func (b *Bridge) checkCustom(who Actor, owner store.Account, scopes []string) er
 		if !slices.Contains(allowed, sc) {
 			return fmt.Errorf("%w: %s gives more than %s's role (%s) allows", ErrBadInput, sc, owner.Username, owner.Role)
 		}
-		if !cli && !caller.Has(sc) {
+		if !cliActor(who) && !caller.MayGiveScope(sc) && !freeVault(caller, store.PresetCustom, sc) {
 			return fmt.Errorf("%w: you cannot grant %s; you do not hold it", ErrForbidden, sc)
 		}
 	}
@@ -375,8 +433,8 @@ func (b *Bridge) UserViewOf(a store.Account) UserView { return b.userView(a) }
 
 // Users lists the accounts and the pending invitations; for an admin only.
 func (b *Bridge) Users(who Actor) ([]UserView, []LinkView, error) {
-	if !b.admin(who) {
-		return nil, nil, fmt.Errorf("%w: listing people needs an owner account or a standalone token with accounts:write", ErrForbidden)
+	if err := b.needsAdmin(who, "listing people"); err != nil {
+		return nil, nil, err
 	}
 	users := []UserView{}
 	for _, a := range b.d.Store.Accounts() {
@@ -412,8 +470,8 @@ func (b *Bridge) Invite(ctx context.Context, who Actor, role, note string) (Link
 // WithdrawLink deletes a pending invitation or password reset link, by its ID (LinkView.ID), for an
 // admin. Withdrawing only takes access away, so any admin may.
 func (b *Bridge) WithdrawLink(ctx context.Context, who Actor, id string) (LinkView, error) {
-	if !b.admin(who) {
-		return LinkView{}, fmt.Errorf("%w: withdrawing a link needs an owner account or a standalone token with accounts:write", ErrForbidden)
+	if err := b.needsAdmin(who, "withdrawing a link"); err != nil {
+		return LinkView{}, err
 	}
 	l, err := b.d.Store.WithdrawLink(id)
 	if err != nil {
@@ -435,8 +493,8 @@ func (b *Bridge) WithdrawLink(ctx context.Context, who Actor, id string) (LinkVi
 // ResetLinks lists the password reset links that still work, the newest first; for an admin only. Their
 // codes are never shown again.
 func (b *Bridge) ResetLinks(who Actor) ([]LinkView, error) {
-	if !b.admin(who) {
-		return nil, fmt.Errorf("%w: listing reset links needs an owner account or a standalone token with accounts:write", ErrForbidden)
+	if err := b.needsAdmin(who, "listing reset links"); err != nil {
+		return nil, err
 	}
 	out := []LinkView{}
 	for _, l := range b.d.Store.ResetLinks() {
@@ -452,8 +510,8 @@ func (b *Bridge) ResetLinks(who Actor) ([]LinkView, error) {
 // written with its audit entry, or not at all (ErrUnrecorded); an account that changed meanwhile is
 // refused, to be looked at again.
 func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch UserChange) (UserView, error) {
-	if !b.admin(who) {
-		return UserView{}, fmt.Errorf("%w: changing people needs an owner account or a standalone token with accounts:write", ErrForbidden)
+	if err := b.needsAdmin(who, "changing people"); err != nil {
+		return UserView{}, err
 	}
 	before, ok := b.d.Store.Account(username)
 	if !ok {
@@ -552,12 +610,15 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 }
 
 // ResetLink makes a one-time link, valid 30 minutes, with which username chooses a new password. The
-// caller must hold every scope of the account's role and reach what the person reaches (withinRole), and
-// the link works only while it still does. It is made with its audit entry, or not at all
-// (ErrUnrecorded).
+// caller must hold every scope of the account's role and reach what the person reaches (withinRole), an
+// agent must administer (mayTakeOver), and the link works only while they still do. It is made with its
+// audit entry, or not at all (ErrUnrecorded).
 func (b *Bridge) ResetLink(ctx context.Context, who Actor, username string) (LinkView, error) {
-	if !b.admin(who) {
-		return LinkView{}, fmt.Errorf("%w: resetting a password needs an owner account or a standalone token with accounts:write", ErrForbidden)
+	if err := b.needsAdmin(who, "resetting a password"); err != nil {
+		return LinkView{}, err
+	}
+	if err := b.mayTakeOver(who, "resetting a password"); err != nil {
+		return LinkView{}, err
 	}
 	if a, ok := b.d.Store.Account(username); ok {
 		if err := b.withinRole(who, a.Role); err != nil {
@@ -681,7 +742,7 @@ func (b *Bridge) PersonTokens(username string) []store.Token {
 func (b *Bridge) ChangePassword(ctx context.Context, who Actor, current, password, keep string) error {
 	p, ok := b.caller(who)
 	if !ok || !p.Person() {
-		return ErrForbidden
+		return errPersonOnly
 	}
 	if err := b.d.Store.ChangePassword(p.User, current, password, keep); err != nil {
 		return err
@@ -696,7 +757,7 @@ func (b *Bridge) ChangePassword(ctx context.Context, who Actor, current, passwor
 func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string) (UserView, error) {
 	p, ok := b.caller(who)
 	if !ok || !p.Person() {
-		return UserView{}, ErrForbidden
+		return UserView{}, errPersonOnly
 	}
 	displayName = strings.TrimSpace(displayName)
 	a, err := b.d.Store.UpdateAccountRecorded(p.User, func(a *store.Account) error {
@@ -740,7 +801,7 @@ func (b *Bridge) Agents(who Actor, owner string) ([]AgentView, error) {
 	if !b.admin(who) {
 		p, ok := b.caller(who)
 		if !ok || !p.Person() || (owner != "" && owner != p.User) {
-			return nil, ErrForbidden
+			return nil, notAdmin("listing someone's agents")
 		}
 		owner = p.User
 	}
@@ -760,19 +821,19 @@ func (b *Bridge) Agent(who Actor, name string) (AgentView, error) {
 	return b.agentView(a), nil
 }
 
-// CreateAgent makes an agent for a person (in.Owner; the caller when it is a person), with a first
-// token when in.TTL is set, and returns the token's secret, shown once, with the snippets that use it. A
-// person makes agents for themself; an admin for anyone. The preset may not exceed the owner's role. A
-// named preset's scopes, and the machine access, must be within what the caller may give
-// (withinCaller); custom scopes go through checkCustom. The command line is exempt.
+// CreateAgent makes an agent for a person (in.Owner; by default the caller, or the person a calling agent
+// acts for), with a first token when in.TTL is set, and returns the token's secret, shown once, with the
+// snippets that use it. A person makes agents for themself; an admin for anyone. The preset may not exceed
+// the owner's role. The preset's scopes, or custom ones (checkCustom), and the machine access must be within
+// what the caller may give (withinCaller). The command line is exempt.
 func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (AgentCreated, error) {
 	if in.Owner == "" {
-		if p, ok := b.caller(who); ok && p.Person() {
+		if p, ok := b.caller(who); ok {
 			in.Owner = p.User
 		}
 	}
 	if !b.mayManage(who, in.Owner) {
-		return AgentCreated{}, fmt.Errorf("%w: a person makes agents for themself; an owner for anyone", ErrForbidden)
+		return AgentCreated{}, notAdmin("making an agent for someone else")
 	}
 	owner, ok := b.d.Store.Account(in.Owner)
 	if !ok {
@@ -781,17 +842,15 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 	if in.Preset == "" {
 		in.Preset = store.PresetFor(owner.Role)
 	}
-	grant := store.PresetScopes(in.Preset)
 	if in.Preset == store.PresetCustom {
 		if err := b.checkCustom(who, owner, in.Scopes); err != nil {
 			return AgentCreated{}, err
 		}
-		grant = in.Scopes
 	} else if !store.PresetWithin(in.Preset, owner.Role) {
 		return AgentCreated{}, fmt.Errorf("%w: preset %s gives more than %s's role (%s) allows; choose %s or less", ErrBadInput, in.Preset, owner.Username, owner.Role, store.PresetFor(owner.Role))
 	}
 	in.Machines = b.agentAccess(in.Machines, store.MachineAccess{}, in.Forever)
-	if err := b.withinCaller(who, grant, in.Machines); err != nil {
+	if err := b.withinCaller(who, in.Preset, in.Scopes, in.Machines); err != nil {
 		return AgentCreated{}, err
 	}
 	var keys []store.SSHKey
@@ -845,11 +904,10 @@ type AgentUpdate struct {
 }
 
 // UpdateAgent sets what an agent may do and the machines it reaches, for its owner or an admin. The
-// preset may not exceed the owner's role. Custom scopes follow checkCustom: a person or a legacy token
-// with accounts:write, or the command line, never an agent, and never beyond the owner's role or the
-// caller's own scopes. A change that would give the agent a scope it did not want, or a machine it did
-// not reach, must stay within what the caller holds. Narrowing keeps working. A refusal changes nothing
-// and is not audited. The command line is exempt.
+// preset may not exceed the owner's role. Custom scopes follow checkCustom: never beyond the owner's role
+// or the caller's own scopes. A change that would give the agent a scope it did not want, the owner preset,
+// or a machine it did not reach, must stay within what the caller holds. Narrowing keeps working. A refusal
+// changes nothing and is not audited. The command line is exempt.
 func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up AgentUpdate) (AgentView, error) {
 	a, err := b.manageableAgent(who, name)
 	if err != nil {
@@ -883,15 +941,11 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	} else if !store.PresetWithin(preset, owner.Role) {
 		return AgentView{}, fmt.Errorf("%w: preset %s gives more than %s's role (%s) allows", ErrBadInput, preset, owner.Username, owner.Role)
 	}
-	wanted := scopes
-	if preset != store.PresetCustom {
-		wanted = store.PresetScopes(preset)
-	}
 	// Only a change that gives the agent something new is held to the caller. Narrowing, or leaving it
 	// as it is, stays allowed: the caller is not granting a scope or a machine.
-	widens := b.grantWidens(a, wanted, machines)
+	widens := b.grantWidens(who, a, preset, scopes, machines)
 	if widens {
-		if err := b.withinCaller(who, wanted, machines); err != nil {
+		if err := b.withinCaller(who, preset, scopes, machines); err != nil {
 			return AgentView{}, err
 		}
 	}
@@ -1005,8 +1059,11 @@ func (b *Bridge) RevokeGrant(ctx context.Context, who Actor, id string) error {
 		return fmt.Errorf("%w: no grant %q", store.ErrNotFound, id)
 	}
 	a, ok := b.d.Store.Agent(g.Agent)
-	if !ok || !b.mayManage(who, a.Owner) {
+	if !ok {
 		return ErrForbidden
+	}
+	if !b.mayManage(who, a.Owner) {
+		return notAdmin("ending the sign-in of someone's agent")
 	}
 	if err := b.d.Store.RevokeGrant(id); err != nil {
 		return err
@@ -1017,13 +1074,25 @@ func (b *Bridge) RevokeGrant(ctx context.Context, who Actor, id string) error {
 	return nil
 }
 
-// ClaimToken makes a legacy token an agent's of owner (an admin only): see store.ClaimToken.
+// ClaimToken makes a legacy token an agent's of owner (an admin only): see store.ClaimToken. Claiming it
+// into an agent there is gives that agent another credential, which an agent may do only as mayEquip says.
 func (b *Bridge) ClaimToken(ctx context.Context, who Actor, token, owner, agent, preset string) (AgentView, error) {
-	if !b.admin(who) {
-		return AgentView{}, fmt.Errorf("%w: claiming tokens needs an owner account or a standalone token with accounts:write", ErrForbidden)
+	if err := b.needsAdmin(who, "claiming tokens"); err != nil {
+		return AgentView{}, err
 	}
 	if preset != "" && preset != store.PresetCustom && !store.ValidPreset(preset) {
 		return AgentView{}, fmt.Errorf("%w: unknown preset %q", ErrBadInput, preset)
+	}
+	into := agent
+	if into == "" {
+		into = token
+	}
+	if p, ok := b.caller(who); ok && p.Agent != "" {
+		if a, exists := b.d.Store.Agent(into); exists {
+			if err := b.mayEquip(who, a); err != nil {
+				return AgentView{}, err
+			}
+		}
 	}
 	a, _, err := b.d.Store.ClaimToken(token, owner, agent, preset, who.Name)
 	switch {
@@ -1061,7 +1130,7 @@ func (b *Bridge) LegacyTokens() []store.Token {
 func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName, name, preset string, machines store.MachineAccess, until time.Time) (store.Agent, store.MachineAccess, error) {
 	p, ok := b.caller(who)
 	if !ok || !p.Person() {
-		return store.Agent{}, store.MachineAccess{}, fmt.Errorf("%w: a person allows a client, signed in with their account", ErrForbidden)
+		return store.Agent{}, store.MachineAccess{}, errPersonOnly
 	}
 	owner, ok := b.d.Store.Account(p.User)
 	if !ok {
@@ -1080,7 +1149,7 @@ func (b *Bridge) OAuthAgent(ctx context.Context, who Actor, clientID, clientName
 	if exists && a.Owner == p.User { // never beyond the reused agent's own access to a machine
 		machines = capEnds(machines, a.Live(b.now()))
 	}
-	if err := b.withinCaller(who, store.PresetScopes(preset), machines); err != nil {
+	if err := b.withinCaller(who, preset, nil, machines); err != nil {
 		return store.Agent{}, store.MachineAccess{}, err
 	}
 	var err error

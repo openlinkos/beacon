@@ -190,12 +190,12 @@ func ProbeCommand(gateway, token string) string {
 }
 
 // EnrollNode issues or rotates a subject-bound gateway token for a probe location, host, heartbeat sender
-// or rule engine. Requires a person or standalone credential with machines:write and config:write.
+// or rule engine, for whoever holds machines:write and config:write.
 func (b *Bridge) EnrollNode(ctx context.Context, who Actor, kind, subject string, rotate bool) (EnrolledNode, error) {
 	if !cliActor(who) {
 		p, ok := b.caller(who)
-		if !ok || p.Agent != "" || !p.Has("machines:write") || !p.Has("config:write") {
-			return EnrolledNode{}, fmt.Errorf("%w: enrolling gateway nodes requires a person or standalone credential with machines:write and config:write", ErrForbidden)
+		if !ok || !p.Has("machines:write") || !p.Has("config:write") {
+			return EnrolledNode{}, fmt.Errorf("%w: enrolling gateway nodes requires machines:write and config:write", ErrForbidden)
 		}
 	}
 	kind = strings.ToLower(strings.TrimSpace(kind))

@@ -106,8 +106,7 @@ func (s *Server) testEmail(w http.ResponseWriter, r *http.Request, p store.Princ
 
 // sendOwnVerification sends the link that confirms the caller's own address again: {email, expires}.
 func (s *Server) sendOwnVerification(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	if !p.Person() {
-		writeError(w, http.StatusForbidden, "auth.scope", "only a person has an email address: sign in to the console")
+	if personOnlyError(w, p.PersonOnly()) {
 		return
 	}
 	s.verification(w, r, bridge.ActorOf(p, viaOf(r)), p.User)

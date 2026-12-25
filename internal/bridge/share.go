@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -18,7 +19,7 @@ var (
 
 const ShareScope = "accounts:write"
 
-// ShareTarget is the record whose outstanding signed links an owner can manage.
+// ShareTarget is the record whose outstanding signed links who manages people can manage.
 type ShareTarget struct {
 	Kind, ID, Title string
 	path            string
@@ -32,8 +33,8 @@ type SharedLink struct {
 
 // ShareTarget returns the current target, without issuing a credential.
 func (b *Bridge) ShareTarget(who Actor, kind, id string) (ShareTarget, error) {
-	if !b.admin(who) {
-		return ShareTarget{}, ErrForbidden
+	if err := b.needsAdmin(who, "sharing a page"); err != nil {
+		return ShareTarget{}, err
 	}
 	switch kind {
 	case "alert":
@@ -50,14 +51,18 @@ func (b *Bridge) ShareTarget(who Actor, kind, id string) (ShareTarget, error) {
 	return ShareTarget{}, ErrShareNotFound
 }
 
-// CreateShareLink issues a signed URL for the current alert episode or the selected session.
+// CreateShareLink issues a signed URL for the current alert episode or the selected session. Whoever has it
+// reads the page, so the caller must be able to read a session it shares, and an agent an alert too.
 func (b *Bridge) CreateShareLink(ctx context.Context, who Actor, kind, id string) (SharedLink, error) {
 	target, err := b.ShareTarget(who, kind, id)
 	if err != nil {
 		return SharedLink{}, err
 	}
-	if kind == "session" && (who.Via != "cli" || who.Key != "") {
-		p, ok := b.caller(who)
+	p, ok := b.caller(who)
+	if kind == "alert" && ok && p.Agent != "" && !p.Has("status:read") {
+		return SharedLink{}, fmt.Errorf("%w: sharing an alert needs status:read, which you do not hold", ErrForbidden)
+	}
+	if kind == "session" && !cliActor(who) {
 		r, found := b.d.Store.Session(id)
 		access := b.d.Store.SessionAccess(p)
 		if !ok || !found || !access.Details() || !access.Visible(r) {
