@@ -42,20 +42,30 @@ const nameOf = (synopsis: string): string => {
   return (end < 0 ? words : words.slice(0, end)).join(' ');
 };
 
-/** A list of the store's that a text joins, such as store.Roles. */
+/** A text constant of the store's, such as store.PresetOwner. */
+const constant = (name: string): string => {
+  for (const src of goFiles('internal/store')) {
+    const m = new RegExp(`^(?:const |\\t)${name}\\s*= "([^"]*)"`, 'm').exec(src);
+    if (m) return m[1];
+  }
+  throw new Error(`internal/store has no text ${name}, which a flag's text names`);
+};
+
+/** A list of the store's that a text joins, such as store.Roles: of texts and of constants. */
 const list = (name: string): string => {
   for (const src of goFiles('internal/store')) {
     const m = new RegExp(`^var ${name} = \\[\\]string\\{([^}]*)\\}`, 'm').exec(src);
-    if (m) return [...m[1].matchAll(/"([^"]*)"/g)].map((x) => x[1]).join(', ');
+    if (m) return [...m[1].matchAll(/"([^"]*)"|(\w+)/g)].map((x) => (x[2] ? constant(x[2]) : x[1])).join(', ');
   }
   throw new Error(`internal/store has no list ${name}, which a flag's text names`);
 };
 
-/** What a Go expression of texts says: "one of "+strings.Join(store.Roles, ", "). */
+/** What a Go expression of texts says: "one of "+strings.Join(store.Roles, ", ")+", but "+store.PresetOwner. */
 const said = (expression: string): string => {
-  const left = expression.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/strings\.Join\(store\.\w+, ""\)/g, '""').replace(/""|\s|\+/g, '');
+  const left = expression.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/strings\.Join\(store\.\w+, ""\)/g, '""').replace(/\bstore\.\w+/g, '""').replace(/""|\s|\+/g, '');
   if (left) throw new Error(`docs/.vitepress/reference/cli.ts cannot read a flag's text: ${expression}`);
-  return [...expression.matchAll(/strings\.Join\(store\.(\w+), "[^"]*"\)|"(?:[^"\\]|\\.)*"/g)].map((m) => (m[1] ? list(m[1]) : (JSON.parse(m[0]) as string))).join('');
+  return [...expression.matchAll(/strings\.Join\(store\.(\w+), "[^"]*"\)|store\.(\w+)|"(?:[^"\\]|\\.)*"/g)]
+    .map((m) => (m[1] ? list(m[1]) : m[2] ? constant(m[2]) : (JSON.parse(m[0]) as string))).join('');
 };
 
 /** The flags of each command, by its name. */
