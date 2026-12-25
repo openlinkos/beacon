@@ -190,9 +190,13 @@ export type VaultPreferences = {
 // API token for it, never the token.
 export type Forwarder = { service: string; name: string; token_set: boolean; domain?: string; needs_domain?: boolean }
 
+// GrantMode is what an agent may do with what it was given: each mode is one of the collections' permissions.
+export type GrantMode = 'use' | 'read' | 'edit' | 'manage'
+
 export type Grant = {
   id: string; agent: string; owner: string; item_id?: string; item_name?: string; collection_id?: string; collection_name?: string
-  mode: 'use' | 'read'; until: string; expired: boolean; created_at: string; created_by?: string
+  personal?: boolean // the owner's personal vault
+  mode: GrantMode; until: string; expired: boolean; created_at: string; created_by?: string
 }
 
 export const itemTypes: { type: ItemType; label: string; icon: string; hue: number }[] = [
@@ -217,6 +221,16 @@ export const permissionLabels: Record<Permission, string> = {
   edit: msg('Edit'),
   manage: msg('Manage'),
 }
+
+// permissionHelp says what the permission about to be given lets a member, or an agent, do.
+export const permissionHelp: Record<Permission, string> = {
+  view_without_secrets: msg('Sees the items without their secrets, and may send an API credential\'s request.'),
+  view: msg('Also reveals and copies secrets and sees TOTP codes.'),
+  edit: msg('Also adds, changes, trashes and restores items.'),
+  manage: msg('Also changes the members, deletes items for good and gives agents access.'),
+}
+
+export const grantModes: Record<GrantMode, Permission> = { use: 'view_without_secrets', read: 'view', edit: 'edit', manage: 'manage' }
 
 // capabilities are what each permission lets a person do; each gives what the one before it gives, and
 // more.
