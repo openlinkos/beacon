@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+#### New
+
+- An agent can have the role **Owner** and administer Beacon for you: people, agents, groups, access rules, settings, notification channels and self-healing rules. You choose this role by hand, for an owner's agent only, and the agent can never do more than its owner.
+- In the vault, an agent's access has four permissions: **View without secrets**, **View**, **Edit** and **Manage**. You give it on an item, a collection or **My vault**.
+- With that access, an agent can read, add, change and delete items, import and export them over the API, and give other agents access, within what its owner may do.
+- MCP has two new tools, `save_secret` and `delete_secret`, with which an agent adds, changes and deletes vault items. Their answers show no secrets.
+- `POST /api/v1/silences` silences every alert with the labels you name, for up to 24 hours.
+
+#### Before you upgrade
+
+- An operator can now give in an access rule only what they may use themselves. Rules you have stay as they are, and an owner can still give everything.
+- A job someone else saved can now be switched on only by an owner, or by you when your own agent saved it. Before, any operator could. Switching it off and deleting it are as before.
+- An agent with the role **Operator** can now resume SSH access and end sessions and, with access to all machines, change access rules within its own access. A **Custom** agent with `accounts:write` can now manage people and agents. Check your agents under **User management › Agents**, and choose a smaller role where this is too much.
+- An agent you let **Read the secrets** can now download the attachments too, and export a collection it was given when its owner manages that collection. End the access where this is too much.
+- API routes that only a person may use now answer an agent or a token with `403` and `auth.person_required`. Those that need a console sign-in answered `401` and `auth.required` before.
+- A **Custom** agent with `config:write` or `accounts:write` can now read `GET /api/v1/settings`, which shows only whether a secret is set. Self-healing rules there have a new field, `agents.saved_cred`: the sign-in an agent saved the rule through, filled in by Beacon.
+
 ## 0.3.0
 
 ### rc.67 (2026-12-24)
