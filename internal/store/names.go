@@ -244,7 +244,7 @@ func disownJobs(tx kv.Tx, username string) (int, error) {
 const noCreator = "removed"
 
 // forgetAgent takes an agent's credentials out of the store: its tokens, its OAuth grants and their access
-// tokens. It returns the hashes of the secrets that went.
+// tokens, and the links it made. It returns the hashes of the secrets that went.
 func forgetAgent(tx kv.Tx, name string, now, until time.Time) ([]string, error) {
 	var names, hashes []string
 	tx.Range(bucketTokens, kv.Range{}, func(_, v []byte) bool {
@@ -261,6 +261,9 @@ func forgetAgent(tx kv.Tx, name string, now, until time.Time) ([]string, error) 
 		}
 	}
 	if err := retire(tx, now, until, hashes...); err != nil { // its harness may still send them (retired.go)
+		return nil, err
+	}
+	if err := deleteLinks(tx, func(l AccountLink) bool { return l.Maker == "agent:"+name }); err != nil {
 		return nil, err
 	}
 	return hashes, deleteGrants(tx, now, func(g Grant) bool { return g.Agent == name })

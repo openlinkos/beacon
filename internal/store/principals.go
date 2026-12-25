@@ -32,15 +32,19 @@ var bucketAgents = []byte("agents")
 var PeopleScopes = []string{"status:read", "alerts:write", "incidents:write", "maintenance:write",
 	"machines:ssh", "machines:write", "sessions:read", "config:write", "accounts:write", "secrets:use", "alerts:report", "kubernetes:access"}
 
-// Agent presets: what an agent may do, as a role says it for a person. An agent never does more than its
-// owner's role allows. PresetCustom keeps a list of scopes of its own (a claimed legacy token's, or one
-// an owner chose).
-const PresetCustom = "custom"
+// Agent presets: the agent's role, what it may do as a role says it for a person. An agent never does more
+// than its owner's role allows. PresetOwner is an owner's: an agent with it whose person is an owner
+// administers (Principal.Administers). PresetCustom keeps a list of scopes of its own (a claimed legacy
+// token's, or one chosen for it), and never administers, whatever its scopes.
+const (
+	PresetOwner  = "owner"
+	PresetCustom = "custom"
+)
 
 // Presets are the agents' presets, weakest first.
-var Presets = []string{"readonly", "oncall", "operator"}
+var Presets = []string{"readonly", "oncall", "operator", PresetOwner}
 
-var presetRoles = map[string]string{"readonly": "viewer", "oncall": "oncall", "operator": "operator"}
+var presetRoles = map[string]string{"readonly": "viewer", "oncall": "oncall", "operator": "operator", PresetOwner: "owner"}
 
 // PresetScopes are the scopes a preset gives; none for custom or an unknown one.
 func PresetScopes(preset string) []string { return RoleScopes(presetRoles[preset]) }
@@ -48,7 +52,8 @@ func PresetScopes(preset string) []string { return RoleScopes(presetRoles[preset
 // ValidPreset reports whether preset is one of Presets.
 func ValidPreset(preset string) bool { return slices.Contains(Presets, preset) }
 
-// PresetFor is the strongest preset within a role: what a person's agents get unless they choose less.
+// PresetFor is the preset a person's agents get unless another is chosen: their role's own, and an
+// operator's for an owner, whose agents administer only when someone chose that for them (PresetOwner).
 func PresetFor(role string) string {
 	switch role {
 	case "viewer":
@@ -66,18 +71,21 @@ func PresetAtMost(preset, most string) bool {
 	return ValidPreset(preset) && ValidPreset(most) && slices.Index(Presets, preset) <= slices.Index(Presets, most)
 }
 
-// PresetWithin reports whether preset gives nothing beyond role.
+// PresetWithin reports whether preset gives nothing beyond role: an owner's agents may have any.
 func PresetWithin(preset, role string) bool {
-	return ValidPreset(preset) && slices.Index(Presets, preset) <= slices.Index(Presets, PresetFor(role))
+	return ValidPreset(preset) && slices.Index(Roles, presetRoles[preset]) <= slices.Index(Roles, role)
 }
 
 // ClosestPreset is the preset with exactly these scopes, or PresetCustom: claiming a token never widens
-// what it may do.
+// what it may do. It is never PresetOwner, which gives more than its scopes (Principal.Administers).
 func ClosestPreset(scopes []string) string {
 	want := slices.Clone(scopes)
 	slices.Sort(want)
 	want = slices.Compact(want)
 	for _, p := range Presets {
+		if p == PresetOwner {
+			continue
+		}
 		got := PresetScopes(p)
 		slices.Sort(got)
 		if slices.Equal(got, want) {
@@ -110,6 +118,15 @@ func (a Agent) Wanted() []string {
 		return a.Scopes
 	}
 	return PresetScopes(a.Preset)
+}
+
+// AgentScopes are the scopes an agent with preset asks for, before its owner's role limits them:
+// VaultScope, which every preset gives, among them. For PresetCustom they are custom.
+func AgentScopes(preset string, custom []string) []string {
+	if preset == PresetCustom {
+		return custom
+	}
+	return withVault(preset, PresetScopes(preset))
 }
 
 var agentNameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{1,39}$`)
@@ -614,7 +631,11 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 			preset = ClosestPreset(t.Scopes)
 		}
 		// A preset named on the claim may narrow the token, never widen it: every scope it asks for must
-		// be one the token holds now. Custom keeps the token's own scopes.
+		// be one the token holds now. Custom keeps the token's own scopes. No token administers, so an
+		// owner's preset would widen it whatever its scopes.
+		if preset == PresetOwner {
+			return fmt.Errorf("%w: preset %s gives more than token %s may do now; leave the preset out to keep what it may do, and change the agent afterwards", ErrClaimWidens, preset, name)
+		}
 		if preset != PresetCustom {
 			if extra := slices.DeleteFunc(PresetScopes(preset), func(sc string) bool { return slices.Contains(t.Scopes, sc) }); len(extra) > 0 {
 				return fmt.Errorf("%w: preset %s gives more than token %s may do now (%s); leave the preset out to keep what it may do", ErrClaimWidens, preset, name, strings.Join(extra, ", "))
@@ -626,7 +647,7 @@ func (s *Store) ClaimToken(name, owner, agentName, preset, by string) (Agent, To
 			return fmt.Errorf("%w: agent %s is %s's", ErrExists, agentName, existing.Owner)
 		case ok:
 			// into an existing agent only when that gives the token nothing it could not do already
-			wider := slices.ContainsFunc(existing.Wanted(), func(sc string) bool { return !slices.Contains(t.Scopes, sc) })
+			wider := existing.Preset == PresetOwner || slices.ContainsFunc(existing.Wanted(), func(sc string) bool { return !slices.Contains(t.Scopes, sc) })
 			if !existing.Live(s.now()).Within(t.Live(s.now())) {
 				wider = true
 			}
@@ -704,7 +725,7 @@ type Principal struct {
 	Lang i18n.Lang `json:"-"`
 
 	proof  credentialProof
-	owner  bool          // a person whose role is owner
+	owner  bool          // the role is an owner's: a person's own, or an agent's and its person's (Owner, Administers)
 	layers []accessLayer // what each layer's rules allow: its own, its owner's (access_rules.go)
 	facts  MachineFacts
 	at     time.Time // when it was resolved
@@ -825,21 +846,15 @@ func (p Principal) NoMachines() bool { return p.None() }
 // anything short of all machines.
 func (p Principal) MachinesLimited() bool { return !p.IsAll() }
 
-// Owner reports whether the principal is a person whose role is owner: the only principal that changes a
-// critical machine or cluster, or marks one.
+// Owner reports whether the principal is a person whose role is owner: who reaches every machine, cluster
+// and database without a rule, and sees every record. It says nothing of an agent, which reaches what its
+// own rules name. For what an owner may do, rather than what an owner sees and reaches, ask Administers.
 func (p Principal) Owner() bool { return p.owner && p.Person() }
 
-// Person reports whether the principal is a person signed in to the console.
+// Person reports whether the principal is a person signed in to the console, themself and not their agent:
+// only for what stays a person's (PersonOnly) and for what a person has as such, an account of their own.
+// To tell people and their agents from tokens of their own, ask ActsForPerson.
 func (p Principal) Person() bool { return p.User != "" && p.Agent == "" }
-
-// accountAccess is a person's machine access as their role has it: every machine for an owner; all
-// machines for anyone else, which their access rules narrow.
-func accountAccess(a Account) MachineAccess {
-	if a.Role == "owner" {
-		return MachineAccess{Access: AccessEvery}
-	}
-	return MachineAccess{Access: AccessAll}
-}
 
 // resolved finishes a principal: its machine access is what every layer allows now, and a principal
 // that reaches no machine holds no machines:ssh either.
@@ -907,7 +922,8 @@ func agentPrincipal(tx kv.Tx, name string, now time.Time, extra ...MachineAccess
 	if !ok || owner.Disabled {
 		return Principal{}, false
 	}
-	p := Principal{User: a.Owner, Agent: a.Name, Preset: a.Preset, made: a.Created, Scopes: intersect(withVault(a.Preset, a.Wanted()), withVault("", RoleScopes(owner.Role)))}
+	p := Principal{User: a.Owner, Agent: a.Name, Preset: a.Preset, made: a.Created, Scopes: intersect(withVault(a.Preset, a.Wanted()), withVault("", RoleScopes(owner.Role))),
+		owner: a.Preset == PresetOwner && owner.Role == "owner"}
 	return resolveRules(tx, p, now, []accessLayer{layerFor(tx, "agent:"+a.Name, now), personLayer(tx, owner, now)}, extra...), true
 }
 
@@ -934,6 +950,7 @@ func grantPrincipal(tx kv.Tx, g Grant, now time.Time) (Principal, bool) {
 	}
 	if g.Preset != "" {
 		p.Scopes = intersect(p.Scopes, withVault(g.Preset, PresetScopes(g.Preset)))
+		p.owner = p.owner && g.Preset == PresetOwner
 	}
 	p.Grant, p.Client = g.ID, g.ClientName
 	return p, true

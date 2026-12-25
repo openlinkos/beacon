@@ -84,7 +84,7 @@ func (s *Store) CreateResetLinkRecorded(username string, by LinkMaker, record fu
 	if by.Key == "" {
 		return "", AccountLink{}, errors.New("a link names who made it")
 	}
-	return s.createLink(AccountLink{Kind: LinkReset, User: username, CreatedBy: by.Name, Maker: by.Key}, ResetTTL, resetCheck(username), record)
+	return s.createLink(AccountLink{Kind: LinkReset, User: username, CreatedBy: by.Name, Maker: by.Key, MakerCred: by.Cred}, ResetTTL, resetCheck(username), record)
 }
 
 // CreateSubjectTokenRecorded is CreateSubjectToken, writing what record gives for the new token in the
