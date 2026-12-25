@@ -253,6 +253,78 @@ func TestAgentsJobsKeepToTheAgent(t *testing.T) {
 	}
 }
 
+// TestNobodySwitchesOnWiderRights: a saved job runs with its maker's rights, so whoever oversees it, a person
+// or an agent, switches it off, changes nothing of what it runs, and does not switch it on again unless they
+// are an owner, or the person whose agent made it. An agent does neither with its person's.
+func TestNobodySwitchesOnWiderRights(t *testing.T) {
+	needShell(t)
+	e := telnetPeople(t)
+	ctx := context.Background()
+	e.person(t, "carol", "operator")
+	carol := Actor{Name: "carol", Via: "console", Key: "user:carol"}
+	root := e.agentOf(t, "root", "alice", store.PresetOwner, store.AllAccess())
+	helper := e.agentOf(t, "helper", "bob", "operator", store.AllAccess())
+	narrow := e.signedIn(t, "root", store.PresetOwner, store.AllAccess())
+	made := func(maker Actor) store.JobSchedule {
+		t.Helper()
+		v, err := e.g.SaveSchedule(ctx, maker, store.JobSchedule{Name: "Of " + maker.Key, Command: "true", Machines: []string{"box"}, Every: 60, Enabled: true}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s, _ := e.st.JobSchedule(v.ID)
+		return s
+	}
+	turn := func(who Actor, id string, on bool) error {
+		s, _ := e.st.JobSchedule(id)
+		s.Enabled = on
+		_, err := e.g.SaveSchedule(ctx, who, s, 0)
+		return err
+	}
+	for _, c := range []struct {
+		maker       Actor
+		may, mayNot []Actor
+	}{
+		{consoleAlice, nil, []Actor{consoleBob, root, narrow, helper}},
+		{consoleBob, []Actor{consoleAlice}, []Actor{carol, helper, root}},
+		{helper, []Actor{consoleBob, consoleAlice}, []Actor{carol, root}},
+		{root, []Actor{consoleAlice}, []Actor{consoleBob, helper}},
+	} {
+		s := made(c.maker)
+		for _, who := range append(c.mayNot, c.may...) {
+			for what, change := range map[string]func(*store.JobSchedule){
+				"command": func(j *store.JobSchedule) { j.Command = "id" },
+				"account": func(j *store.JobSchedule) { j.Account = "root" },
+				"times":   func(j *store.JobSchedule) { j.Every = 5 },
+			} {
+				changed := s
+				change(&changed)
+				if _, err := e.g.SaveSchedule(ctx, who, changed, 0); !errors.Is(err, ErrForbidden) {
+					t.Errorf("%s changes the %s of a job of %s: %v", who.Name, what, c.maker.Name, err)
+				}
+			}
+			if err := turn(who, s.ID, false); err != nil {
+				t.Errorf("%s switches off a job of %s: %v", who.Name, c.maker.Name, err)
+			}
+		}
+		for _, who := range c.mayNot {
+			if err := turn(who, s.ID, true); !errors.Is(err, ErrForbidden) || !strings.Contains(err.Error(), "only "+c.maker.Name) {
+				t.Errorf("%s switches on a job of %s: %v", who.Name, c.maker.Name, err)
+			}
+		}
+		if now, _ := e.st.JobSchedule(s.ID); now.Enabled || now.Command != "true" || now.Creator != c.maker.Key || !now.Next.IsZero() {
+			t.Errorf("the job of %s after all that: %+v", c.maker.Name, now)
+		}
+		for _, who := range append(c.may, c.maker) {
+			if err := turn(who, s.ID, true); err != nil {
+				t.Errorf("%s switches on a job of %s: %v", who.Name, c.maker.Name, err)
+			}
+			if err := turn(who, s.ID, false); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 // TestAgentsStopJobs: an agent with machines:write stops a job it may see, whoever started it; one without
 // it, or whose owner lost it, does not.
 func TestAgentsStopJobs(t *testing.T) {

@@ -483,6 +483,7 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"The timeout is at most 600 seconds.":                                                                "超时最长 600 秒。",
 	"The last run has not ended yet.":                                                                    "上一次执行还没有结束。",
 	"Only {name} changes this job.":                                                                      "只有 {name} 可以修改这个作业。",
+	"Only {name} or an owner enables this job.":                                                          "只有 {name} 或所有者可以启用这个作业。",
 	"Only who started it can stop it.":                                                                   "只有启动它的人可以停止它。",
 	"The account may not do this with {path}.":                                                           "这个账号无权操作 {path}。",
 	"Give the whole path, beginning with /.":                                                             "请填写以 / 开头的完整路径。",

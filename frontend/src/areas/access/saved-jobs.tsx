@@ -79,7 +79,8 @@ function useJobActions() {
 }
 
 // useMay is what the reader may do with a job: its maker runs and changes it, whoever manages machines
-// switches its schedule and removes it, and so does a person with the jobs of their agents.
+// switches its schedule off and removes it, and so does a person with the jobs of their agents. On, it runs with its
+// maker's rights: only the maker, the person of the agent that made it, or an owner switches it on.
 function useMay() {
   const me = useMe()
   const ssh = useCan('machines:ssh') && me.kind === 'person'
@@ -88,7 +89,7 @@ function useMay() {
   const agents = (s: JobSchedule) => me.kind === 'person' && s.creator.startsWith('agent:') && s.creator_name.startsWith((me.username ?? me.name) + ' / ')
   return (s: JobSchedule) => ({
     change: mine(s) && ssh,
-    turn: scheduled(s) && ((mine(s) || agents(s)) && ssh || overseer),
+    turn: scheduled(s) && ((mine(s) || agents(s)) && ssh || overseer && (s.enabled || me.role === 'owner')),
     remove: mine(s) || agents(s) && ssh || overseer,
   })
 }

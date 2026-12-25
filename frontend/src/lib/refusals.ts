@@ -705,6 +705,7 @@ const texts: [string, string][] = [
   ['time_zone {zone} is not a time zone such as Asia/Shanghai', msg('{zone} is not a time zone such as Asia/Shanghai.')],
   ['the run before is still going', msg('The last run has not ended yet.')],
   ['only {name} changes what this job runs; you may switch it off or remove it', msg('Only {name} changes this job.')],
+  ['only {name} or an owner switches this job on; you may switch it off or remove it', msg('Only {name} or an owner enables this job.')],
   ['a job is stopped by whoever started it, or with machines:write, and not by a token of its own', msg('Only who started it can stop it.')],
   ['{path}: permission denied on the machine', msg('The account may not do this with {path}.')],
   ['path is absolute: /etc/app/app.conf, or a directory ending in /', msg('Give the whole path, beginning with /.')],

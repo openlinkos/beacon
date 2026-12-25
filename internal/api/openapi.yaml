@@ -6977,7 +6977,7 @@ paths:
     patch:
       tags: [Machines & SSH]
       summary: Change a saved job, or switch its schedule off or on
-      description: "Scope: machines:ssh or machines:write. Only its maker changes what it runs and when; with machines:write a person switches anyone's off or on, an agent those on machines it reaches, and a person those of their own agents. rule.changed when if_version is stale."
+      description: "Scope: machines:ssh or machines:write. Only its maker changes what it runs and when. Whoever lists it at GET /job-schedules with machines:write, and a person for their own agents', switches its schedule off. On, it runs with its maker's rights, so besides its maker only an owner switches it on, or the person whose agent made it (machine.forbidden otherwise). rule.changed when if_version is stale."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:

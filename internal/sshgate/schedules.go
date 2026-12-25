@@ -16,10 +16,12 @@ import (
 // machines, run as a job of its own each time they ask, or its schedule comes due when it has one, always
 // as whoever made it, never as anyone with wider rights. A saved job is made and changed by its maker, who
 // must be able to run the command on its machines when they save it; who oversees it (mayOversee) may also
-// switch its schedule off or remove it, never change what it runs. At each run the maker is read afresh: a
-// person who may no longer run jobs, or an agent that may not, whose owner may not or that has no credential
-// left, gets a refused run on record, and each machine is checked as any job's is. What an agent saves
-// through an OAuth sign-in runs with what that sign-in allows, and ends with it (JobSchedule.CreatorCred).
+// switch its schedule off or remove it, never change what it runs, nor switch it on with less than its
+// maker's rights (maySwitchOn): nobody's edit has a command run with rights wider than their own. At each run
+// the maker is read afresh: a person who may no longer run jobs, or an agent that may not, whose owner may
+// not or that has no credential left, gets a refused run on record, and each machine is checked as any job's
+// is. What an agent saves through an OAuth sign-in runs with what that sign-in allows, and ends with it
+// (JobSchedule.CreatorCred).
 // A run its schedule starts has no client address, so an access rule limited to source networks gives it
 // nothing. Schedules run on the instance that holds the channel, at most one run of a saved job at a time,
 // whatever started it; runs missed while Beacon was stopped are not made up.
@@ -91,11 +93,23 @@ func (g *Gate) mayOversee(p store.Principal, s store.JobSchedule) bool {
 	case overseesAll(p):
 		return true
 	case p.Person():
-		name, ok := strings.CutPrefix(s.Creator, "agent:")
-		a, known := g.d.Store.Agent(name)
-		return ok && known && a.Owner == p.User
+		return g.byAgentOf(p, s)
 	}
 	return p.ActsForPerson() && p.Has("machines:write") && g.reachesAll(p, s)
+}
+
+// byAgentOf reports whether an agent of p, a person, made the saved job s.
+func (g *Gate) byAgentOf(p store.Principal, s store.JobSchedule) bool {
+	name, ok := strings.CutPrefix(s.Creator, "agent:")
+	a, known := g.d.Store.Agent(name)
+	return p.Person() && ok && known && a.Owner == p.User
+}
+
+// maySwitchOn reports whether p, who oversees the saved job s of someone else, may switch its schedule on: it
+// then runs with its maker's rights, so only who has no fewer does, an owner, and a person for the jobs of
+// their own agents. An agent switches on none but its own, its person's neither.
+func (g *Gate) maySwitchOn(p store.Principal, s store.JobSchedule) bool {
+	return p.Owner() || g.byAgentOf(p, s)
 }
 
 // reachesAll reports whether p reaches every machine s names, and every one in its groups.
@@ -191,7 +205,8 @@ func sameWork(a, b store.JobSchedule) bool {
 }
 
 // SaveSchedule adds a saved job (no ID) or changes one at version ifVersion (0: whatever it is). Who
-// makes it runs it; only they change what it runs, and who oversees it may switch its schedule off or on.
+// makes it runs it; only they change what it runs. Who oversees it may switch its schedule off, and on when
+// they have no fewer rights than its maker.
 func (g *Gate) SaveSchedule(ctx context.Context, who Actor, s store.JobSchedule, ifVersion int64) (ScheduleView, error) {
 	if g == nil {
 		return ScheduleView{}, ErrDisabled
@@ -205,11 +220,14 @@ func (g *Gate) SaveSchedule(ctx context.Context, who Actor, s store.JobSchedule,
 	}
 	check := func(before, after *store.JobSchedule) error {
 		if before != nil && before.Creator != who.Key {
-			if po, ok := g.livePrincipal(who); !ok || !g.mayOversee(po, *before) {
+			po, ok := g.livePrincipal(who)
+			switch {
+			case !ok || !g.mayOversee(po, *before):
 				return fmt.Errorf("%w %q", ErrNoSchedule, before.ID)
-			}
-			if !sameWork(*before, *after) {
+			case !sameWork(*before, *after):
 				return fmt.Errorf("%w: only %s changes what this job runs; you may switch it off or remove it", ErrForbidden, before.CreatorName)
+			case after.Enabled && !before.Enabled && !g.maySwitchOn(po, *before):
+				return fmt.Errorf("%w: only %s or an owner switches this job on; you may switch it off or remove it", ErrForbidden, before.CreatorName)
 			}
 			return nil
 		}
