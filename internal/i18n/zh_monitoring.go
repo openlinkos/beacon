@@ -1191,4 +1191,6 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"At least 10 within 10 minutes, or an export. Disable the agent if that is not its work.": "10 分钟内读取至少 10 个条目，或导出了密码库。若不是它的工作，请停用该 Agent。",
 	"Raised by":        "发出者",
 	"Raised by {name}": "发出者：{name}",
+	"Open %s":          "打开 %s",
+	"It fires again only when it happens anew.": "再次发生时才会重新触发。",
 }

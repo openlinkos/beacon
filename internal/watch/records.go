@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -18,7 +19,8 @@ import (
 
 // What Beacon judges from its own accounts and records: that a person or an agent was given the owner role,
 // that sign-ins fail in a burst, that an agent reads many secrets at once, and that a service gave a secret back
-// to whoever used it. The thresholds are fixed and stated in the reference (docs/reference/metrics.md): what is
+// to whoever used it. A person with the owner role who gives it to an agent of their own is not told of: they
+// signed in again to do it, and the agent does nothing they do not. The thresholds are fixed and stated in the reference (docs/reference/metrics.md): what is
 // unusual for one team is not learnt here, and an agent that supervises the others judges the rest and raises
 // what it finds (alerts:raise).
 //
@@ -80,8 +82,9 @@ type given struct {
 // standing is a burst that is told of: when there were last as many, and the name its alert has instead of the
 // address or the account.
 type standing struct {
-	Last time.Time `json:"last"`
-	Case string    `json:"case,omitempty"`
+	Last  time.Time `json:"last"`
+	Case  string    `json:"case,omitempty"`
+	Ended bool      `json:"ended,omitempty"` // somebody ended the alert: this burst is told of no more, the next one is
 }
 
 // reflected is a use of a secret whose answer had it.
@@ -361,7 +364,11 @@ func (w *Watch) judgeOwners(l looked, now time.Time, off bool, want map[string]r
 	if !silent {
 		for k, o := range l.owners {
 			if had, held := was[k]; !held || !had.Made.Equal(o.Made) {
-				r.Given[k] = given{At: now, By: w.gave(k, o), Kind: o.Kind, Name: o.Name}
+				by, recorded := w.gave(k, o, l.agents)
+				g := given{At: now, By: by, Kind: o.Kind, Name: o.Name}
+				if _, owns := was["user:"+by]; !recorded || !owns || !g.toOwnAgent() {
+					r.Given[k] = g
+				}
 			}
 		}
 		held := map[string]string{} // who had it as each change was made, by what they are called
@@ -373,8 +380,12 @@ func (w *Watch) judgeOwners(l looked, now time.Time, off bool, want map[string]r
 			_, had := held[k]
 			switch {
 			case change == roleGiven, change == roleHeld && !had:
+				held[k] = g.Name
+				if _, owns := held["user:"+g.By]; owns && g.toOwnAgent() {
+					continue
+				}
 				g.At = now
-				r.Given[k], held[k] = g, g.Name
+				r.Given[k] = g
 			case change == roleTaken:
 				delete(held, k)
 				if e.Action == "user_delete" {
@@ -465,18 +476,34 @@ func roleChange(e store.AuditEntry, agents map[string]string) (k string, g given
 	return agent, g, roleOther
 }
 
-// gave is who gave o the role: whoever changed it last on the operation log, or made the account or agent.
-func (w *Watch) gave(k string, o owner) string {
+// toOwnAgent reports whether a person gave the role to an agent of their own.
+func (g given) toOwnAgent() bool {
+	return g.Kind == "agent" && !strings.Contains(g.By, " / ") && strings.HasPrefix(g.Name, g.By+" / ")
+}
+
+// gave is who gave o the role: whoever did last on the operation log (recorded), or, where it has no record of
+// that, whoever changed or made the account or agent. Agents are as roleChange takes them.
+func (w *Watch) gave(k string, o owner, agents map[string]string) (by string, recorded bool) {
 	kind, name, _ := strings.Cut(k, ":")
 	actions := []string{"user_role"}
 	if kind == "agent" {
 		actions = []string{"agent_update", "agent_create", "token_claim", "oauth_allow"}
 	}
-	log, err := w.d.Store.AuditWhere(events.Filter{Actions: actions, Objects: []string{name}, From: o.Made.Add(-time.Second), Limit: 1, Uncounted: true})
-	if err == nil && len(log) > 0 {
-		return log[0].Actor
+	log, err := w.d.Store.AuditWhere(events.Filter{Actions: actions, Objects: []string{name}, From: o.Made.Add(-time.Second), Limit: 20, Uncounted: true})
+	if err == nil {
+		for _, e := range log {
+			switch _, _, change := roleChange(e, agents); change {
+			case roleGiven, roleHeld:
+				return e.Actor, true
+			case roleTaken:
+				return log[0].Actor, false
+			}
+		}
+		if len(log) > 0 {
+			return log[0].Actor, false
+		}
 	}
-	return cmp.Or(o.By, "beacon")
+	return cmp.Or(o.By, "beacon"), false
 }
 
 // judgeBursts tells of who reached a threshold; w.mu is held.
@@ -519,12 +546,52 @@ func (w *Watch) judgeBursts(l looked, now time.Time, off map[string]bool, want m
 			delete(r.Standing, k)
 			continue
 		}
+		if s.Ended {
+			continue
+		}
 		if alert == AlertSecrets {
 			want[key(alert, k, "")] = w.secretsRead(name)
 		} else {
 			want[key(alert, k, "")] = w.signInsFail(of, name, s.Case)
 		}
 	}
+}
+
+// End ends the alert with these labels that Beacon raised from its accounts or its records, before its time: the
+// bridge has it so when somebody who administers says that it is dealt with, once people were told of it. It
+// reports whether there is one.
+func (w *Watch) End(labels map[string]string) (bool, error) {
+	now := w.now()
+	var out []router.Postable
+	w.mu.Lock()
+	r := &w.s.Records
+	for k, a := range w.s.Alerts {
+		if !maps.Equal(a.Labels, labels) {
+			continue
+		}
+		alert, rest, _ := strings.Cut(k, "\x00")
+		of := strings.TrimSuffix(rest, "\x00")
+		switch alert {
+		case AlertOwner:
+			delete(r.Given, of)
+		case AlertReflected:
+			delete(r.Reflected, of)
+		case AlertSignIns, AlertSecrets:
+			s := r.Standing[of]
+			s.Ended = true
+			r.Standing[of] = s
+		default:
+			continue
+		}
+		delete(w.s.Alerts, k)
+		out = append(out, router.Postable{Labels: a.Labels, StartsAt: a.Starts, EndsAt: now, Own: true})
+	}
+	w.mu.Unlock()
+	if len(out) == 0 {
+		return false, nil
+	}
+	w.save()
+	return true, w.d.Post("", out)
 }
 
 func (w *Watch) ownerGiven(g given) router.Postable {

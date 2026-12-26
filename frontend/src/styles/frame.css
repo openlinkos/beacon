@@ -157,7 +157,7 @@
   .page-actions + .page-tools:not(:empty, :has(.search-input-wrap)) { margin-left: 0; }
   .page-tools .search-input-wrap { flex: 1 1 100%; }
   .object-actions { width: 100%; }
-  .object-actions > .primary { order: -1; }
+  .object-actions > :is(.primary, [data-first]) { order: -1; }
 }
 
 /* a row that goes on past the window's edge fades there */

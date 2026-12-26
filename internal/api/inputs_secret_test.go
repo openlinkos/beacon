@@ -360,13 +360,17 @@ func TestFilledSecretIsNowhere(t *testing.T) {
 				continue
 			}
 			code, done := x.alice.fill(id, "v", value)
-			if code != 200 || done["state"] != "done" {
+			refused := done["status"] == 400.0 || done["status"] == 422.0
+			if code != 200 || done["state"] != map[bool]string{false: "done", true: "open"}[refused] {
 				t.Fatalf("%s: %d %v", what, code, done)
 			}
 			if done["status"].(float64) < 300 && value == c.good {
 				took[c.route+" "+c.field] = true
 			}
 			_, read := x.c.do("GET", "/api/v1/inputs/"+id, x.root, "")
+			if refused && (read["code"] == nil || read["error"] != nil || read["error_input"] != nil || read["status"] != nil || read["use"] != nil) {
+				t.Errorf("%s: whoever asked reads more of the refusal than its code: %v", what, read)
+			}
 			if a, ok := read["answer"].(map[string]any); ok {
 				for key := range a {
 					if key != "id" && key != "name" && key != "version" {
@@ -379,6 +383,9 @@ func TestFilledSecretIsNowhere(t *testing.T) {
 				if len(found) > 0 {
 					t.Errorf("%s: %q is in %q (%v)", what, form, found, read)
 				}
+			}
+			if refused { // an agent has only so many open at once
+				x.must(200, x.alice, "POST", "inputs/"+id+"/decline", "")
 			}
 		}
 	}

@@ -108,7 +108,7 @@ func TestConsentOnlyOwnAgents(t *testing.T) {
 		"alices": "You have no agent called alices. Choose another.",
 		"nobody": "You have no agent called nobody. Choose another.",
 		"past":   "Agent past has ended. Choose another.",
-		"":       "Choose an agent.",
+		"":       "Choose which agent it signs in as.",
 	} {
 		code, body, to := bob.answer(t, c, url.Values{"as": {as}, "agent": {"fresh"}, "preset": {"readonly"}, "machines": {"all"}})
 		if code != http.StatusBadRequest || to != "" || !strings.Contains(body, says) {

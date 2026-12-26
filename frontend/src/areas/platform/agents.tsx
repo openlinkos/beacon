@@ -315,6 +315,13 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
     <button type="button" className="button btn-sm" aria-expanded={form === part} onClick={() => toggleForm(part)}><Icon name="edit" size="xs" /><span>{t('Edit')}</span></button>
   )
 
+  const able = () => (agent.disabled ? toggleForm('enable') : confirm({
+    title: t('Disable {name}?', { name: agent.name }),
+    consequence: t('What it has open closes, and its jobs and healing rules stop. Enable it to undo this.'),
+    confirmLabel: t('Disable'),
+    run: async () => { await api.patch(path, { disabled: true }); toast(t('{name} disabled', { name: agent.name })); onChanged() },
+  }))
+
   const may = (
     <SettingsPage>
       <SettingsGroup title={t('Role')} actions={change('role')}>
@@ -415,19 +422,12 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
         mark={<Mark icon="bot" size="lg" />}
         status={agent.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}
         meta={<><span>{roleOf(agent.preset)}</span>{signedIn(agent) && <span>{signedIn(agent)}</span>}</>}
-        actions={<button type="button" className="button primary" aria-expanded={form === 'connect'} onClick={() => toggleForm('connect')}><Icon name="plug" size="xs" /><span>{t('Connect')}</span></button>}
+        actions={<>
+          <button type="button" className="button" aria-expanded={form === 'enable'} onClick={able}><Icon name={agent.disabled ? 'check' : 'lock'} size="xs" /><span>{agent.disabled ? t('Enable') : t('Disable')}</span></button>
+          <button type="button" className="button primary" aria-expanded={form === 'connect'} onClick={() => toggleForm('connect')}><Icon name="plug" size="xs" /><span>{t('Connect')}</span></button>
+        </>}
         menu={[
           { label: t('Timeline'), icon: 'calendar-clock', onSelect: () => navigate(timelineOf({ actor: agent.actor })) },
-          {
-            label: agent.disabled ? t('Enable') : t('Disable'), icon: agent.disabled ? 'check' : 'lock', onSelect: () => agent.disabled
-              ? toggleForm('enable')
-              : confirm({
-                title: t('Disable {name}?', { name: agent.name }),
-                consequence: t('What it has open closes, and its jobs and healing rules stop. Enable it to undo this.'),
-                confirmLabel: t('Disable'),
-                run: async () => { await api.patch(path, { disabled: true }); toast(t('{name} disabled', { name: agent.name })); onChanged() },
-              }),
-          },
           {
             label: t('Delete agent'), icon: 'trash', danger: true, onSelect: () => confirm({
               title: t('Delete {name}?', { name: agent.name }),

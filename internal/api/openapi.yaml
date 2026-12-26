@@ -134,7 +134,17 @@ components:
         to: {type: string, description: "The person asked, who alone may fill it in, and whom the email went to; left out once their account is gone, when it is the agent's owner"}
         method: {type: string}
         path: {type: string}
-        summary: {type: string, description: "What the route does, from this description"}
+        summary: {type: string, description: "What the route does, from this description; in the reader's language for a route that takes a secret"}
+        use:
+          type: object
+          description: "For the person who may fill it in, while it is open: what becomes of the values, in their language; left out of lists"
+          required: [text]
+          properties:
+            text: {type: string, examples: ["Saved in the notification channel Ops chat."]}
+            facts:
+              type: array
+              description: "The addresses the values go to, and what the call changes of its target"
+              items: {$ref: "#/components/schemas/InputFact"}
         body: {type: object, additionalProperties: true, description: "The call's body with its blanks, while the request is open; left out of lists"}
         target:
           type: object
@@ -147,13 +157,7 @@ components:
             facts:
               type: array
               description: "Where it points: a cluster's server, a database's address and the machines it is reached through, a channel's host, where a vault item is kept and who can read it"
-              items:
-                type: object
-                required: [label]
-                properties:
-                  label: {type: string}
-                  value: {type: string}
-                  new: {type: string, description: "What the call makes it, when that differs"}
+              items: {$ref: "#/components/schemas/InputFact"}
             changed_by: {type: string, description: "Who changed it last"}
             changed_at: {type: string, format: date-time}
             asker_changed: {type: string, format: date-time, description: "When whoever asks last changed it, within the last 7 days"}
@@ -180,8 +184,10 @@ components:
         answered_at: {type: string, format: date-time}
         note: {type: string, description: "Why it was declined"}
         status: {type: integer, description: "The HTTP status of the call"}
-        code: {type: string, description: "The code of the error the call answered"}
-        error: {type: string, description: "What the call answered when it failed, or that it was interrupted and may have taken effect"}
+        code: {type: string, description: "The code of the error the call answered. On an open request, that of the last values the call refused (400 or 422) without taking any: the person can correct them"}
+        error: {type: string, description: "What the call answered when it failed, or that it was interrupted and may have taken effect. What values were refused with is told to the person who gave them alone, in the answer of POST /inputs/{id}/fill"}
+        error_input: {type: string, description: "In that answer, the name of the input the error is about, when it can be told"}
+        tries_left: {type: integer, description: "For the person who may fill it in, while it is open: how often they may still submit values"}
         answer:
           type: object
           description: "Of what the call answered, what names the thing, where the answer has it; the rest is read on its own route"
@@ -189,6 +195,13 @@ components:
             id: {type: [string, number]}
             name: {type: [string, number]}
             version: {type: [string, number]}
+    InputFact:
+      type: object
+      required: [label]
+      properties:
+        label: {type: string}
+        value: {type: string}
+        new: {type: string, description: "What the call makes it, when that differs"}
     VaultURI:
       type: object
       required: [uri]
@@ -604,12 +617,13 @@ components:
         raised_by: {type: string, description: "The person, agent or token that raised or sent it. Absent: Beacon judged it, or its rule engine"}
         about:
           type: array
-          description: "Of a SignInFailures alert, in GET /alerts and GET /alerts/{id}: the addresses and the accounts whose sign-ins fail. Only for whoever reads everyone's sign-ins (audit:read or accounts:write); the title says how many"
+          description: "In GET /alerts and GET /alerts/{id}, whom it is about: the person or the agent that an alert of Beacon's own names, the agent that a raised alert names in its label agent, and the addresses and accounts whose sign-ins fail, these only for whoever reads everyone's sign-ins (audit:read or accounts:write)"
           items:
             type: object
             properties:
-              kind: {type: string, enum: [address, account]}
+              kind: {type: string, enum: [person, agent, address, account]}
               name: {type: string}
+              owner: {type: string, description: Whose agent it is}
         service: {type: string}
         labels: {type: object, additionalProperties: {type: string}}
         alerts: {type: integer, description: Alerts firing in the group}
@@ -9747,8 +9761,10 @@ paths:
         An agent or a token prepares a call of this API whose body needs a value it should not see, such as a
         webhook's address or a password, and asks a person to fill it in. In the body, {"$input": "NAME"}
         stands where a value goes, always as a whole JSON value. The answer's url is the page to give the
-        person. Once they fill it in, the call is made once, with the rights of the credential that asked as
-        they are then: a token revoked since, or a role made smaller, makes it fail. GET /inputs/{id} gives
+        person. Once they fill it in, the call is made, with the rights of the credential that asked as
+        they are then: a token revoked since, or a role made smaller, makes it fail. Values the call refuses
+        without taking any (400 or 422) are the person's to correct, five times in all, and the request stays
+        open with the refusal's code; anything else the call answers ends it. GET /inputs/{id} gives
         the outcome: the status, code and error of the call, and the id, name and version it answered. This is no
         approval: the person gives a value and no right of theirs.
         A value is a secret unless its input says secret: false, and may then stand only in a field no answer and no
@@ -9824,7 +9840,10 @@ paths:
         The person asked, and nobody else: another person gets input.not_found (404), an agent and a token are refused
         whatever their role (auth.person_required, 403). target is the version of what the request showed them: when that
         has changed since, nothing is called and the request stays open (input.changed, 409), and while the call is made
-        it stays as it was shown. The call is made once, as the agent; the answer's status says how it went. A request
+        it stays as it was shown. The call is made as the agent; the answer's status says how it went. When the call refuses
+        the values without taking any (400 or 422), the request stays open and the answer has the refusal's error and, where
+        it can be told, the input it is about (error_input): the values can be corrected and submitted again, five times in
+        all, the last refusal ending the request. Any other answer of the call ends it, so that it succeeds once. A request
         that was answered, has expired or whose agent's credential no longer works is input.closed (409), and no call is
         made. The values are used for the call alone and not kept with the request; what the call saves keeps them where
         the request's places say. Audited (input_fill), besides the entry of the call itself, and echoed to the alert chat.
@@ -9843,7 +9862,7 @@ paths:
                 target: {type: string, description: "The target's version, when the request has a target"}
       responses:
         "200":
-          description: The request, done
+          description: The request, done, or open again when the call refused the values
           content:
             application/json:
               schema: {$ref: "#/components/schemas/InputRequest"}

@@ -11,6 +11,7 @@ import (
 	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/watch"
 )
 
 var supervisor = Actor{Name: "alice / supervisor", Key: "agent:supervisor", Via: "mcp", Run: "watch-1", Reason: "the night's commands"}
@@ -355,4 +356,57 @@ type heardBark struct{ body string }
 func (b *heardBark) Send(_ context.Context, _, body, _ string) error {
 	b.body = body
 	return nil
+}
+
+// Whoever administers ends Beacon's own alerts about accounts and records, once a group has them; nobody else
+// does, nor any other alert of Beacon's own.
+func TestOwnAlertEnded(t *testing.T) {
+	e := newRaising(t)
+	e.b.d.Config.PublicURL = "https://beacon.example.com"
+	about := func(name string) map[string]string {
+		return map[string]string{"alertname": watch.AlertOwner, "severity": "warning", "service": "beacon", "kind": "agent", "name": name, "by": "bob"}
+	}
+	code, _, err := e.st.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	var ended []map[string]string
+	e.b.d.EndOwn = func(labels map[string]string) (bool, error) { ended = append(ended, labels); return true, nil }
+	if err := e.r.Ingest("", []router.Postable{{Own: true, StartsAt: e.now, EndsAt: e.now.Add(time.Hour), Labels: about("alice / builder"),
+		Annotations: map[string]string{"summary": "alice / builder was given the owner role"}}}); err != nil {
+		t.Fatal(err)
+	}
+	in := RaiseInput{Name: watch.AlertOwner, Labels: map[string]string{"service": "beacon"}, Resolved: true}
+	if _, err := e.b.RaiseAlert(t.Context(), alice, in); !errors.Is(err, ErrNotRaised) || len(ended) != 0 {
+		t.Fatalf("ended before anyone was told: %v %v", err, ended)
+	}
+	e.after(31 * time.Second)
+	g := e.group()
+	if about := e.b.subjectsOf(&g); len(about) != 1 || about[0] != (About{Kind: "agent", Name: "builder", Owner: "alice"}) {
+		t.Errorf("it is about %+v", about)
+	}
+	if card := cardText(e.fs.sends[0]); !strings.Contains(card, "Open builder") || !strings.Contains(card, "%2Fconsole%2Fagents%2Fbuilder") {
+		t.Errorf("the card does not open the agent's page: %s", card)
+	}
+	if _, err := e.b.RaiseAlert(t.Context(), supervisor, in); !errors.Is(err, ErrNotRaised) || len(ended) != 0 {
+		t.Fatalf("ended by an agent that does not administer: %v", err)
+	}
+	other := in
+	other.Labels = map[string]string{"name": "alice / other"}
+	if _, err := e.b.RaiseAlert(t.Context(), alice, other); !errors.Is(err, ErrNotRaised) {
+		t.Fatalf("ended another: %v", err)
+	}
+	if _, err := e.b.RaiseAlert(t.Context(), alice, RaiseInput{Name: watch.AlertLocation, Resolved: true}); err == nil {
+		t.Fatal("ended an alert whose cause goes on")
+	}
+	out := e.raise(t, alice, in)
+	if out.Ended != 1 || out.AlertID != g.ID || len(ended) != 1 || ended[0]["name"] != "alice / builder" {
+		t.Fatalf("ended %+v: %v", out, ended)
+	}
+	if log := e.st.AuditLog(1); len(log) != 1 || log[0].Action != "end_alert" || log[0].Target != g.ID || log[0].Actor != alice.Name {
+		t.Fatalf("on the log: %+v", log)
+	}
 }

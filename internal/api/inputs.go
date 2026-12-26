@@ -26,7 +26,8 @@ import (
 
 // Input requests: an agent prepares a call of this API with blanks in its body, {"$input": "NAME"} where a
 // value goes that it should not see, and a person fills them in. Beacon then makes the call as the agent
-// (call.go), once, and the agent reads what became of it. It is no approval: the person gives values, not
+// (call.go), and the agent reads what became of it. A call that takes none of the values, as they are not what its
+// fields need, can be corrected and made again; any other is made once. It is no approval: the person gives values, not
 // leave, and lends no right of theirs, so the call does what the agent could do.
 //
 // The agent never reads a secret filled in, by how this is built and not by looking for it afterwards: one may
@@ -82,7 +83,8 @@ type InputAskFor struct {
 	Multiline bool   `json:"multiline,omitempty" jsonschema:"for a value of several lines, such as a private key"`
 }
 
-// InputView is an input request as whoever may read it does. Target is for the person who may fill it in.
+// InputView is an input request as whoever may read it does. Use, Target and TriesLeft are for the person who may fill
+// it in; Error of values that were refused, and the input it is about, are for the one who gave them, as they did.
 type InputView struct {
 	ID         string          `json:"id"`
 	URL        string          `json:"url"`
@@ -93,6 +95,7 @@ type InputView struct {
 	Method     string          `json:"method"`
 	Path       string          `json:"path"`
 	Summary    string          `json:"summary,omitempty"`
+	Use        *InputUse       `json:"use,omitempty"`
 	Body       json.RawMessage `json:"body,omitempty"`
 	Target     *InputTarget    `json:"target,omitempty"`
 	Inputs     []InputFor      `json:"inputs"`
@@ -106,6 +109,8 @@ type InputView struct {
 	Status     int             `json:"status,omitempty"`
 	Code       string          `json:"code,omitempty"`
 	Error      string          `json:"error,omitempty"`
+	ErrorInput string          `json:"error_input,omitempty"`
+	TriesLeft  int             `json:"tries_left,omitempty"`
 	Answer     *InputAnswer    `json:"answer,omitempty"`
 }
 
@@ -496,7 +501,7 @@ func (s *Server) askInput(w http.ResponseWriter, r *http.Request, p store.Princi
 func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal) InputView {
 	now := s.Auth.now()
 	v := InputView{ID: r.ID, URL: "/workspace/inputs/" + r.ID, State: r.StateAt(now), Asker: r.AskerName, To: r.To, Method: r.Method, Path: r.Path,
-		Reason: r.Reason, Run: r.Run, Created: r.Created, Expires: r.Expires, AnsweredBy: r.By, AnsweredAt: r.Answered, Note: r.Note, Status: r.Status}
+		Reason: r.Reason, Run: r.Run, Created: r.Created, Expires: r.Expires, AnsweredBy: r.By, AnsweredAt: r.Answered, Note: r.Note, Code: r.Refused, Status: r.Status}
 	if s.Bridge != nil {
 		v.URL = s.Bridge.InputURL(r.ID)
 	}
@@ -506,14 +511,16 @@ func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal)
 	}
 	route, routeErr := s.inputRoute(r.Method, r.Path)
 	if routeErr == nil {
-		v.Summary = route.Summary
+		v.Summary = summaryOf(route, p.Lang)
 	}
 	found := map[string][]string{}
 	if doc, err := decodeBody(body); err == nil {
 		_ = places(doc, "", found)
 		v.Body = body
 		if routeErr == nil && v.State == store.InputOpen && s.mayFill(r, p) {
-			v.Target = s.inputTarget(newInputCall(route, r, doc, p.Lang))
+			c := newInputCall(route, r, doc, p.Lang)
+			v.Target = s.inputTarget(c)
+			v.Use, v.TriesLeft = inputUse(c, v.Target, r), store.MaxInputTries-r.Tries
 		}
 	}
 	for _, f := range r.Inputs {
@@ -648,6 +655,9 @@ func (s *Server) inputAudit(who bridge.Actor, action, note string) func(store.In
 		if r.Vault != "" { // whose person's own words it would show
 			note = ""
 		}
+		if r.Tries > 0 && r.State == store.InputDone {
+			note = "attempt " + strconv.Itoa(r.Tries+1)
+		}
 		return []store.AuditEntry{{Run: r.Run, Time: r.Answered, Actor: who.Name, Via: who.Via, Action: action, Target: r.ID,
 			Detail: strings.TrimSuffix(route+" of "+r.AskerName+"; "+note, "; ")}}
 	}
@@ -687,18 +697,24 @@ func (s *Server) fillInput(w http.ResponseWriter, r *http.Request, p store.Princ
 		s.inputError(w, err)
 		return
 	}
-	// The request is answered from here on: the call is made once, whatever comes of it, and whether or not
-	// the person's browser still waits.
+	// The request is answered from here on, whether or not the person's browser still waits: a call that takes the
+	// values, or may have, is made once, whatever comes of it.
 	asked, said, err := s.callFilled(asked, body, asker, in.Values, target)
 	if err != nil {
 		s.Log.Error("the outcome of an input request was not kept", "id", id, "err", err)
+	}
+	if asked.State == store.InputOpen { // none of the values was taken: they are the person's to correct
+		v := s.inputView(asked, body, p)
+		v.Status, v.Error, v.ErrorInput = said.status, said.text, said.input
+		writeJSON(w, http.StatusOK, v)
+		return
 	}
 	if s.Bridge != nil {
 		s.Bridge.InputAnswered(r.Context(), who, asked)
 	}
 	v := s.inputView(asked, nil, p)
-	if said != "" { // to the person it is told whole
-		v.Error = said
+	if said.text != "" { // to the person it is told whole
+		v.Error = said.text
 	}
 	writeJSON(w, http.StatusOK, v)
 }
@@ -750,24 +766,44 @@ var loginRoutes = map[string]bool{
 // them in reads it, and whoever asked reads this instead.
 var quotes = map[string]string{"machine.setup_failed": "the machine was not set up; the person who filled the login in was told why"}
 
+// refusedValues is what whoever asked reads in place of the words the last values were refused with, which say what
+// they are not.
+const refusedValues = "the values were refused; the person who filled them in was told why"
+
+// saidOf is what a call answered as the person who filled it in reads it: its status, its error, and the one input
+// the error is about, if it can be told.
+type saidOf struct {
+	status      int
+	text, input string
+}
+
+// takesNone reports whether a status says that a call refused what it was given and took none of it.
+func takesNone(status int) bool {
+	return status == http.StatusBadRequest || status == http.StatusUnprocessableEntity
+}
+
 // callFilled makes the call of r as asker with the values, whatever the person's request came with, held to target
-// as the person saw it. It keeps of the answer what whoever asked may read, and returns the error it gave.
-func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Principal, values map[string]string, target *InputTarget) (store.InputRequest, string, error) {
+// as the person saw it. It keeps of the answer what whoever asked may read, and returns the error it gave. When the
+// call took none of the values, r is open again for others.
+func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Principal, values map[string]string, target *InputTarget) (store.InputRequest, saidOf, error) {
+	var said saidOf
 	doc, err := decodeBody(body)
 	if err != nil {
-		return r, "", err
+		return r, said, err
 	}
 	o, err := s.inputRoute(r.Method, r.Path)
 	if err != nil {
-		return r, "", err
+		return r, said, err
 	}
+	found := map[string][]string{}
+	_ = places(doc, "", found)
 	at := r.Path
 	if target != nil {
 		at = pinned(o, at, doc, target.pin)
 	}
 	full, err := json.Marshal(filled(doc, values))
 	if err != nil {
-		return r, "", err
+		return r, said, err
 	}
 	defer clear(full)
 	ctx, cancel := context.WithTimeout(context.Background(), inputCallTime)
@@ -781,9 +817,20 @@ func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Princ
 	default:
 		out = outcomeOf(a)
 	}
-	said := out.Error
+	said = saidOf{a.Status, out.Error, inputSaid(found, out.Error)}
 	if instead := quotes[out.Code]; instead != "" {
 		out.Error = instead
+	}
+	if takesNone(a.Status) {
+		reopened, ok, err := s.Auth.Store.ReopenInput(r, body, out.Code)
+		switch {
+		case err != nil:
+			r.Status = a.Status
+			return r, said, err
+		case ok:
+			return reopened, said, nil
+		}
+		out.Error = refusedValues
 	}
 	answer, err := json.Marshal(out)
 	if err != nil {

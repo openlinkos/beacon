@@ -183,19 +183,36 @@ func TestOwnerRoleGivenAndTakenBackAtOnce(t *testing.T) {
 	e.audit(store.AuditEntry{Actor: "alice", Via: "oauth", Action: "oauth_allow", Target: "helper", Detail: "owner everything until 2026-12-31 viewer none until 2026-12-31"})
 	e.run(time.Minute)
 	e.want("other roles, and a client that calls itself an owner")
+	for _, own := range []store.AuditEntry{
+		{Actor: "alice", Via: "api", Action: "agent_create", Target: "mine", Detail: "alice owner every machine"},
+		{Actor: "alice", Via: "oauth", Action: "oauth_allow", Target: "desk", Detail: "Some Client owner every machine until 2026-12-31"},
+	} {
+		e.audit(own)
+	}
+	if _, err := e.st.CreateAgent(store.Agent{Name: "mine", Owner: "alice", Preset: store.PresetOwner, CreatedBy: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	e.run(10 * time.Second)
+	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_update", Target: "mine", Detail: "owner every machine -> owner none"})
+	e.start()
+	e.run(10 * time.Second)
+	e.want("an owner who gives the role to agents of their own")
+	if err := e.st.DeleteAgent("mine"); err != nil {
+		t.Fatal(err)
+	}
 
 	e.role("bob", "owner")
 	e.role("bob", "oncall")
-	if _, err := e.st.CreateAgent(store.Agent{Name: "ghost", Owner: "alice", Preset: store.PresetOwner, CreatedBy: "alice"}); err != nil {
+	if _, err := e.st.CreateAgent(store.Agent{Name: "ghost", Owner: "alice", Preset: store.PresetOwner, CreatedBy: "alice / mine"}); err != nil {
 		t.Fatal(err)
 	}
-	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_create", Target: "ghost", Detail: "alice owner every machine until 2026-12-01 00:00Z"})
+	e.audit(store.AuditEntry{Actor: "alice / mine", Via: "api", Action: "agent_create", Target: "ghost", Detail: "alice owner every machine until 2026-12-01 00:00Z"})
 	if err := e.st.DeleteAgent("ghost"); err != nil {
 		t.Fatal(err)
 	}
 	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_delete", Target: "ghost", Detail: "alice"})
 	e.run(10 * time.Second)
-	if w := e.words(); !strings.Contains(w, "bob was given the owner role | mallory gave it.") || !strings.Contains(w, "alice / ghost was given the owner role | alice gave it.") {
+	if w := e.words(); !strings.Contains(w, "bob was given the owner role | mallory gave it.") || !strings.Contains(w, "alice / ghost was given the owner role | alice / mine gave it.") {
 		t.Fatalf("given and taken back within seconds: %q", w)
 	}
 	e.want("two owners", "+"+ownerGiven)
@@ -209,7 +226,7 @@ func TestOwnerRoleGivenAndTakenBackAtOnce(t *testing.T) {
 		"an account that was made with it": {Actor: "carol", Via: "link", Action: "user_join", Target: "carol", Detail: "owner"},
 		"an agent that was changed":        {Actor: "bob", Via: "api", Action: "agent_update", Target: "ghost", Detail: "operator every machine -> owner every machine"},
 		"a token claimed for an agent":     {Actor: "bob", Via: "api", Action: "token_claim", Target: "ci", Detail: "alice / runner owner"},
-		"an agent that signed in":          {Actor: "alice", Via: "oauth", Action: "oauth_allow", Target: "helper", Detail: "Some Client owner every machine until 2026-12-31"},
+		"an agent that signed in":          {Actor: "bob", Via: "oauth", Action: "oauth_allow", Target: "helper", Detail: "Some Client owner every machine until 2026-12-31"},
 	} {
 		e.now = e.now.Add(time.Hour) // Beacon did not run
 		e.audit(entry)
@@ -221,6 +238,42 @@ func TestOwnerRoleGivenAndTakenBackAtOnce(t *testing.T) {
 		e.run(2 * time.Hour)
 		e.out = nil
 	}
+}
+
+// An alert that somebody ends is over at once and stays over, while what made it goes on; the next one is told of.
+func TestRecordAlertEnded(t *testing.T) {
+	e := people(t)
+	e.account("bob", "oncall")
+	e.role("bob", "owner")
+	e.reads("alice / builder", "vault.item.read", items(10)...)
+	e.run(10 * time.Second)
+	e.want("two alerts", "+"+ownerGiven, "+"+secretsRead)
+	end := func(alert string, labels map[string]string) bool {
+		t.Helper()
+		labels["alertname"], labels["severity"], labels["service"] = alert, "warning", "beacon"
+		ended, err := e.w.End(labels)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ended
+	}
+	if end(AlertOwner, map[string]string{"kind": "person", "name": "carol", "by": "mallory"}) {
+		t.Fatal("ended an alert there is not")
+	}
+	if !end(AlertOwner, map[string]string{"kind": "person", "name": "bob", "by": "mallory"}) || !end(AlertSecrets, map[string]string{"agent": "alice / builder"}) {
+		t.Fatal("an alert that fires could not be ended")
+	}
+	e.want("ended", "-"+ownerGiven, "-"+secretsRead)
+	e.reads("alice / builder", "vault.item.read", items(12)...)
+	e.start()
+	e.run(20 * time.Minute)
+	e.want("the same burst goes on, over a restart")
+	e.run(time.Hour)
+	e.reads("alice / builder", "vault.item.read", items(10)...)
+	e.role("bob", "oncall")
+	e.role("bob", "owner")
+	e.run(10 * time.Second)
+	e.want("another burst, and the role given again", "+"+ownerGiven, "+"+secretsRead)
 }
 
 // A burst of failures from one address, or on one account, is told of, each by itself; what is under the

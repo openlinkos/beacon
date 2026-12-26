@@ -558,6 +558,7 @@ func serve(args []string, stderr io.Writer) int {
 		Pages:          pages,
 		ProbeNow:       board,
 		Raise:          rt.Raise,
+		EndOwn:         watcher.End,
 	}
 	if vmQuery != nil {
 		deps.VM = vmQuery

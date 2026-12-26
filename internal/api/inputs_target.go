@@ -56,6 +56,8 @@ type InputFact struct {
 	Label string `json:"label"`
 	Value string `json:"value,omitempty"`
 	New   string `json:"new,omitempty"`
+
+	goes bool // it is an address that the values go to (InputUse)
 }
 
 // trail is an object of the operation log, with the actions that change where it points.
@@ -159,9 +161,13 @@ func (s *Server) changeOf(f events.Filter) (store.AuditEntry, bool) {
 	return es[0], true
 }
 
+// goesTo are the facts that say where the values are sent.
+var goesTo = map[string]bool{"API server": true, "Address": true, "Through": true, "Callback address": true}
+
 // fact adds what the target is at a place: now, and next, the value of the body for it, if the body has one.
 func (t *InputTarget) fact(c inputCall, label, now string, next any) {
 	t.named(c, i18n.T(c.lang, label), now, next)
+	t.Facts[len(t.Facts)-1].goes = goesTo[label]
 }
 
 // named is a fact whose label is in the reader's language already, or a name.
@@ -317,6 +323,7 @@ func (s *Server) channelTarget(c inputCall) *InputTarget {
 			next = f.Default
 		}
 		t.named(c, f.Name, cmp.Or(x.Settings[f.Name], f.Default), next)
+		t.Facts[len(t.Facts)-1].goes = f.Kind == "url"
 	}
 	t.ChangedBy, t.ChangedAt = x.By, x.Updated
 	t.state = []any{x.ID, x.Created, x.Version}
@@ -361,6 +368,7 @@ func (s *Server) settingsTarget(c inputCall) *InputTarget {
 			next = ""
 		}
 		t.named(c, x.label, now, next)
+		t.Facts[len(t.Facts)-1].goes = section != "" && section != "alerting" && x.path != "email.port"
 	}
 	t.rules(c, all)
 	t.state = []any{view.Version}
@@ -386,6 +394,7 @@ func (t *InputTarget) rules(c inputCall, all map[string]any) {
 	for _, rule := range slices.Sorted(maps.Keys(given)) {
 		now, _ := shownValue(where(all["agents"], rule))
 		t.named(c, rule, now, where(in(c.body, "settings.agents"), rule))
+		t.Facts[len(t.Facts)-1].goes = true
 	}
 }
 

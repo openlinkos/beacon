@@ -160,7 +160,7 @@ func (br *browser) signIn(username string) {
 }
 
 // asRe finds the agent the consent page has chosen: one of the person's, or + for a new one.
-var asRe = regexp.MustCompile(`name="as" value="([^"]*)" required checked`)
+var asRe = regexp.MustCompile(`name="as" value="([^"]*)" checked`)
 
 // chosen is the agent the consent page has chosen, "" while the person has to choose; + is a new one, and the
 // only choice of a person without agents.
@@ -592,7 +592,7 @@ func TestFlowChecks(t *testing.T) {
 
 	// the consent page: who asks, where it sends you back, the preset within bob's role
 	_, page, hd := br.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil)
-	if !strings.Contains(page, "Test &lt;client&gt; wants to use Beacon as you") || !strings.Contains(page, "http://127.0.0.1:41000") ||
+	if !strings.Contains(page, "Test &lt;client&gt; wants to sign in to Beacon") || !strings.Contains(page, "http://127.0.0.1:41000") ||
 		strings.Contains(page, `value="operator"`) || !strings.Contains(page, `value="oncall" checked`) || strings.Contains(page, "<client>") {
 		t.Errorf("consent page: %s", page)
 	}

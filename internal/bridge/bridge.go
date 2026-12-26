@@ -121,6 +121,9 @@ type Deps struct {
 	// Raise gives the router an alert that a person or an agent raised, and answers the key of its group
 	// (raise.go); nil without a router.
 	Raise func(sender string, a router.Postable) (string, error)
+	// EndOwn ends the alert with these labels that Beacon raised about accounts or records (package watch), and
+	// reports whether there is one; nil without a watch.
+	EndOwn func(labels map[string]string) (bool, error)
 	// Jobs runs saved jobs on machines, for the healing rules and from an alert by hand; nil without the SSH
 	// channel.
 	Jobs JobRunner
@@ -1297,7 +1300,7 @@ type GroupView struct {
 	Description string            `json:"description,omitempty"` // the same: what to do, or what its rule says
 	Annotations map[string]string `json:"annotations,omitempty"` // the summary and the description as the rule wrote them, where those differ
 	RaisedBy    string            `json:"raised_by,omitempty"`   // the person, agent or token that raised or sent it; none on what Beacon judged
-	About       []About           `json:"about,omitempty"`       // the addresses and accounts whose sign-ins fail, for whoever may read the sign-in log
+	About       []About           `json:"about,omitempty"`       // the people and agents it is about; the addresses and accounts whose sign-ins fail, for whoever may read the sign-in log
 	Service     string            `json:"service,omitempty"`
 	Labels      map[string]string `json:"labels"`
 	Alerts      int               `json:"alerts"`

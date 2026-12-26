@@ -40,7 +40,9 @@ type consentLabels struct {
 type consentPage struct {
 	shell
 	L                  consentLabels
-	Heading            string
+	Heading, About     string
+	Choose             string // what is missing when no agent is chosen; Unchosen: they answered without
+	Unchosen           bool
 	Fields             []kv
 	Agents             []option // the person's, to act as; none: the client gets a new one
 	New                bool     // a new agent is chosen
@@ -180,6 +182,7 @@ type consentChoice struct {
 	Machines         store.MachineAccess
 	Duration         int // index in oauth.Durations
 	Problem          string
+	Unchosen         bool // they allowed it without choosing an agent
 	Confirm          *consentConfirm
 }
 
@@ -277,21 +280,22 @@ func (s *Server) newAgentName(base, username string) string {
 func (s *Server) consentProvenance(page *consentPage, q oauth.Request) {
 	switch {
 	case q.Document():
-		page.Provenance = s.t("Its name and return address come from a document on %s. Allow it only if you expect a client from that site.", q.DocumentHost())
+		page.Provenance = s.t("This client is from %s. Allow only a sign-in you started yourself.", q.DocumentHost())
 	case !q.Registered.IsZero():
-		page.Provenance = s.t("It registered itself at %s under a name it chose, as anyone can under any name. Allow it only if you just started this sign-in.", s.clock(q.Registered))
+		page.Provenance = s.t("This client registered at %s and chose its name itself. Allow only a sign-in you started yourself.", s.clock(q.Registered))
 	}
 	if !q.RedirectLocal() {
-		page.RedirectWarning = s.t("Your answer and the sign-in code go to the website %s, not to a program on this computer. Allow it only if you trust that site.", q.FormAction())
+		page.RedirectWarning = s.t("This signs in the website %s, not a program on this computer. Allow it only if you trust that site.", q.FormAction())
 	}
 }
 
 func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, q oauth.Request, status int, c consentChoice) {
 	name := q.ClientName
-	page := consentPage{shell: s.bare(s.t("Allow %s", name)), L: s.consentLabels(), Heading: s.t("%s wants to use Beacon as you", name),
-		New: c.As == asNew, AgentName: c.Name, Roles: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), Error: c.Problem, Confirm: c.Confirm,
+	page := consentPage{shell: s.bare(s.t("Allow %s", name)), L: s.consentLabels(), Heading: s.t("%s wants to sign in to Beacon", name),
+		About: s.t("It signs in as an agent, which has an identity of its own and acts for you within what you allow."),
+		New:   c.As == asNew, AgentName: c.Name, Roles: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), Error: c.Problem, Confirm: c.Confirm,
 		SignedInAs: s.t("Signed in as %s (%s).", v.Account.DisplayName, v.Account.Username),
-		Return:     s.t("Either answer returns you to %s.", q.FormAction())}
+		Return:     s.t("You go back to %s afterwards.", q.FormAction())}
 	s.consentProvenance(&page, q)
 	page.CSRF = v.Session.CSRF
 	for k, vals := range q.Fields() {
@@ -304,6 +308,9 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 		}
 	}
 	page.New = page.New || len(page.Agents) == 0
+	if !page.New && !slices.ContainsFunc(page.Agents, func(o option) bool { return o.Selected }) {
+		page.Choose, page.Unchosen = s.t("Choose which agent it signs in as."), c.Unchosen
+	}
 	for _, m := range s.Store.Machines() {
 		if v.Principal.Covers(m.Name) { // a new agent: what the person reaches
 			page.Machines = append(page.Machines, option{Value: m.Name, Label: m.Name, Selected: !c.Machines.IsAll() && c.Machines.Names(m.Name)})
@@ -390,7 +397,8 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		a, ok := s.Store.Agent(c.As)
 		switch {
 		case c.As == "":
-			again(http.StatusBadRequest, s.t("Choose an agent."))
+			c.Unchosen = true
+			again(http.StatusBadRequest, "")
 			return
 		case !ok || a.Owner != v.Account.Username: // somebody else's is not there either
 			again(http.StatusBadRequest, s.t("You have no agent called %s. Choose another.", c.As))
