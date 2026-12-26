@@ -116,6 +116,7 @@ Beacon itself judges the monitors, the probe locations and the expiring resource
 | `OwnerRoleGiven` | `warning` | Beacon | A person or an agent was given the role **Owner** |
 | `SignInFailures` | `warning` | Beacon | Sign-ins fail repeatedly from one address or on one account |
 | `SecretReadsUnusual` | `warning` | Beacon | An agent reads many secrets |
+| `SecretReflected` | `warning` | Beacon | A service gave a secret back to whoever used it in a request |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | A node works, but its DNS rotation leaves it out |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | A standby node is in the rotation |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | The rotation has an address of no location |
@@ -154,6 +155,17 @@ The limits are fixed. Each alert can be turned off under **Monitoring › Notifi
 
 | Alert | Fires | Ends |
 | --- | --- | --- |
-| `OwnerRoleGiven` | When the role is given. Not for the first owner, nor for those who had the role before the upgrade | After 24 hours, or when the role is taken back |
-| `SignInFailures` | At 10 wrong passwords, codes or passkeys within 10 minutes, from one address or on one account. An IPv6 address counts by its /64. SSH keys that are refused do not count | 30 minutes after there were last as many |
+| `OwnerRoleGiven` | When the role is given, even if it is taken back at once. Not for the first owner, nor for those who had the role before the upgrade | After 24 hours, or when the role is taken back, at the earliest an hour after it was given |
+| `SignInFailures` | At 10 wrong passwords, codes or passkeys within 10 minutes. Each address and each account is counted by itself, and an IPv6 address by its /64. SSH keys that are refused do not count | 30 minutes after there were last as many |
 | `SecretReadsUnusual` | When one agent reads 10 different items within 10 minutes, or exports any. Use without seeing the secret does not count, nor do people's reads | 30 minutes after there were last as many |
+| `SecretReflected` | Each time the answer to a [request with a secret](vault.md#use-request) holds the secret. The answer is withheld | After an hour |
+
+`SignInFailures` says how many addresses and accounts are concerned. Which ones is on the alert's page, and in `about` in the API, for whoever may read the sign-in log (`audit:read` or `accounts:write`).
+
+### Raised alerts {#raised-alerts}
+
+People and agents raise alerts too, with `raise_alert` in MCP or `POST /api/v1/alerts`. This needs `alerts:write` or `alerts:raise`.
+
+- Every notification and page says **Raised by** and the name. Nothing that only Beacon says can be set: neither the names of its own alerts nor the labels `monitor`, `service`, `location`, `instance`, `job` and the others that say what a monitor's alert is about.
+- One person, agent or token raises at most 30 alerts an hour, and further ones answer `alerts.rate_limited`. Raising an alert again that still stands does not count.
+- A raised alert starts a self-healing rule only where **Also run for external alerts** is on, whatever the rule's kind. The same goes for an alert sent with an `alerts:send` token.

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-85b35a83
+sourceHash: sha256-7c170cbc
 ---
 
 # 监督 Agent
@@ -52,7 +52,7 @@ sourceHash: sha256-85b35a83
 
 ## Beacon 自带的安全告警 {#security-alerts}
 
-有人被授予**所有者**角色、登录连续失败、某个 Agent 大量读取密码时，Beacon 会直接发出告警，[触发条件](../reference/metrics.md#security-alerts)是固定的。在**监控 › 通知规则**的**安全告警**里可以分别开启或关闭。
+有人被授予**所有者**角色、登录连续失败、某个 Agent 大量读取密码，或服务在响应中返回了使用的密钥时，Beacon 会直接发出告警，[触发条件](../reference/metrics.md#security-alerts)是固定的。在**监控 › 通知规则**的**安全告警**里可以分别开启或关闭。
 
 ## 接下来 {#next}
 

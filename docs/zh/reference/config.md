@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-1b092407
+sourceHash: sha256-58bdd0ad
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -119,7 +119,7 @@ import "../../.vitepress/reference/ref.css"
 | **类型**<br>`agents.kind` |  | `job`、`webhook`、`github` | 作业、HTTP 回调、GitHub 工作流 |
 | **作业**<br>`agents.job` |  |  | 作业的 ID |
 | **机器**<br>`agents.machines` | `job` | `job`、`alert` | 作业的机器，或告警的机器 |
-| **外部发来的告警也执行**<br>`agents.external` | `false` |  | 有 `alerts:send` 令牌的人也能触发这个作业 |
+| **外部发来的告警也执行**<br>`agents.external` | `false` |  | 开启后，有 `alerts:send` 令牌或可以[发出告警](metrics.md#raised-alerts)的人也能触发这条规则，三种类型都一样 |
 | **URL**<br>`agents.url` |  | URL | 接收[带签名的请求](webhooks.md#callback) |
 | **签名密钥**<br>`secrets.agent_secrets.ID.secret` |  | 至少 24 个字符 |  |
 | **请求头**<br>`secrets.agent_secrets.ID.headers` |  | `Name: value` | 每行一个 |
@@ -209,7 +209,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
-| `own_alerts_off` | `[]` | `OwnerRoleGiven`、`SignInFailures`、`SecretReadsUnusual` | 已关闭的[安全告警](metrics.md#security-alerts)。也可以在**通知规则**里设置 |
+| `own_alerts_off` | `[]` | `OwnerRoleGiven`、`SignInFailures`、`SecretReadsUnusual`、`SecretReflected` | 已关闭的[安全告警](metrics.md#security-alerts)。也可以在**通知规则**里设置 |
 | `links.grafana_service` |  | 带 `{service}` 的 URL | `general`：卡片链接到的仪表盘 |
 | `links.runbook` |  | 带 `{alertname}` 的 URL | `general`：处理手册 |
 | `oauth.client_id_documents` | `true` |  | `general`：Beacon 无法访问互联网时设为 `false`，MCP 客户端改为自行注册 |

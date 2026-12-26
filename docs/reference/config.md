@@ -118,7 +118,7 @@ When Pushover is the only channel, critical alerts go there immediately.
 | **Kind**<br>`agents.kind` |  | `job`, `webhook`, `github` | A job, an HTTP callback, a GitHub workflow |
 | **Job**<br>`agents.job` |  |  | The saved job's ID |
 | **Machines**<br>`agents.machines` | `job` | `job`, `alert` | The job's machines, or the alert's |
-| **Also run for external alerts**<br>`agents.external` | `false` |  | Whoever has an `alerts:send` token can then start the job |
+| **Also run for external alerts**<br>`agents.external` | `false` |  | Whoever has an `alerts:send` token, or may [raise alerts](metrics.md#raised-alerts), can then start the rule, whatever its kind |
 | **URL**<br>`agents.url` |  | A URL | Takes the [signed request](webhooks.md#callback) |
 | **Signing secret**<br>`secrets.agent_secrets.ID.secret` |  | At least 24 characters |  |
 | **Headers**<br>`secrets.agent_secrets.ID.headers` |  | `Name: value` | One a line |
@@ -208,7 +208,7 @@ The token needs `config:write` and `accounts:write`. An agent's, without the rol
 
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
-| `own_alerts_off` | `[]` | `OwnerRoleGiven`, `SignInFailures`, `SecretReadsUnusual` | The [security alerts](metrics.md#security-alerts) that are turned off. Also under **Notification rules** |
+| `own_alerts_off` | `[]` | `OwnerRoleGiven`, `SignInFailures`, `SecretReadsUnusual`, `SecretReflected` | The [security alerts](metrics.md#security-alerts) that are turned off. Also under **Notification rules** |
 | `links.grafana_service` |  | A URL with `{service}` | `general`. The dashboard a card links to |
 | `links.runbook` |  | A URL with `{alertname}` | `general`. The runbook |
 | `oauth.client_id_documents` | `true` |  | `general`. `false` where Beacon cannot reach the internet: MCP clients then register themselves |

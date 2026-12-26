@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7297dd7e
+sourceHash: sha256-d95a269b
 ---
 
 # Webhook
@@ -50,12 +50,13 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | `title`、`text` | 通知的文字。里面有外部内容，请按纯文本显示 |
 | `alert.id`、`alert.episode` | `alert.id` 是告警的编号；`alert.episode` 是这一次故障的编号，下次故障会换一个 |
 | `alert.monitor`、`alert.service` | 监控项的标识，告警不属于任何监控项时为空；服务的名称 |
+| `alert.raised_by` | [发出](metrics.md#raised-alerts)或发来这条告警的成员、Agent 或令牌。由 Beacon 判断的告警没有这一项 |
 | `alert.reason`、`alert.seen`、`alert.expected` | [失败原因](monitors.md#reasons)。部分原因还有检测到的值和应有的值 |
 | `alert.url` | 告警的页面，登录后打开 |
 
 收到后要在 15 秒内返回任意 `2xx`。否则 Beacon 一分钟后重试，间隔每次翻倍，最长一小时，一天后放弃。
 
-渠道的**格式版本**选 1 时，内容更少：`version` 是 `1`，`event` 只有 `firing`、`resolved` 和 `test`，没有 `title` 和 `text`，`alert` 只有 `id`、`episode`、`severity`、`title` 和 `url`。
+渠道的**格式版本**选 1 时，内容更少：`version` 是 `1`，`event` 只有 `firing`、`resolved` 和 `test`，没有 `title` 和 `text`，`alert` 只有 `id`、`episode`、`severity`、`title`、`raised_by` 和 `url`。
 
 ## HTTP 回调 {#callback}
 
@@ -106,7 +107,7 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | `delivery` | 这次调用的 ID，重试时不变，可以用来去重 |
 | `at` | 发生的时间，可以用来拒绝过旧的调用 |
 | `hook` | 规则的 `id` |
-| `alert` | `id`、`status`、`severity`、`title`、`description`、`service`（多个时是 `services`）、共同的 `labels`、触发中的告警数 `alerts`、`starts_at` 和 `resolved_at` |
+| `alert` | `id`、`status`、`severity`、`title`、`description`、`service`（多个时是 `services`）、共同的 `labels`、触发中的告警数 `alerts`、`raised_by`、`starts_at` 和 `resolved_at` |
 | `links.alert` | 告警的详情和时间线，需要 `status:read` 令牌。`evidence` 和 `timeline` 是同一个地址 |
 | `links.mcp` | Beacon 的 MCP 地址 |
 | `links.runbook`、`links.dashboard` | 来自设置，或规则引擎发来的告警 |
