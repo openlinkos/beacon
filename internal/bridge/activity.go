@@ -240,15 +240,15 @@ func (b *Bridge) SetCallback(ctx context.Context, who Actor, agent string, in Ca
 	err = b.d.Store.SetAgentCallback(a.Name, func(a store.Agent, had *store.AgentCallback) (*store.AgentCallback, error) {
 		c := store.AgentCallback{Agent: a.Name, Made: a.Created, ID: newDelivery(), URL: address, Kinds: kinds, SetBy: who.Name, SetAt: b.now().UTC(), After: here.Resume}
 		if had != nil {
-			c.After, c.Secret, c.LastAt = had.After, had.Secret, had.LastAt
+			c.After, c.Sealed, c.LastAt = had.After, had.Sealed, had.LastAt
 		}
 		out.Secret = ""
-		if secret == "" && (in.NewSecret || len(c.Secret) == 0) {
+		if secret == "" && (in.NewSecret || len(c.Sealed) == 0) {
 			out.Secret = newCallbackSecret()
 		}
 		if plain := cmp.Or(secret, out.Secret); plain != "" {
 			var err error
-			if c.Secret, err = secrets.SealValue(b.activity.aead, []byte(plain), c.SealedFor()); err != nil {
+			if c.Sealed, err = secrets.SealValue(b.activity.aead, []byte(plain), c.SealedFor()); err != nil {
 				return nil, err
 			}
 		}
@@ -352,7 +352,7 @@ func (b *Bridge) activityLinks(resume string) ActivityLinks {
 }
 
 func (b *Bridge) sendActivity(ctx context.Context, c store.AgentCallback, event, delivery string, body []byte) (int, error) {
-	secret, err := secrets.UnsealValue(b.activity.aead, c.Secret, c.SealedFor())
+	secret, err := secrets.UnsealValue(b.activity.aead, c.Sealed, c.SealedFor())
 	if err != nil {
 		return 0, errors.New("its secret cannot be read with this Beacon's master key; set a new one")
 	}

@@ -20,7 +20,7 @@ type AgentCallback struct {
 	ID     string    `json:"id"`   // of this setting; anew each time it is set
 	URL    string    `json:"url"`
 	Kinds  []string  `json:"kinds"`
-	Secret []byte    `json:"secret"` // what its calls are signed with, sealed (SealedFor)
+	Sealed []byte    `json:"sealed"` // the secret its calls are signed with, sealed (SealedFor)
 	SetBy  string    `json:"set_by"`
 	SetAt  time.Time `json:"set_at"`
 

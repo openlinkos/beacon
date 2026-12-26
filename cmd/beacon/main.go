@@ -963,7 +963,7 @@ func serve(args []string, stderr io.Writer) int {
 	single(func(lctx context.Context) { recordJudged(lctx, evaluator, vmWrite.Load, log) })
 	single(notifyChannels.Run)
 	single(br.RunCallbacks) // what is recorded, to the agents that supervise
-	single(mailer.Run) // Beacon's own email, from the queue in the database
+	single(mailer.Run)      // Beacon's own email, from the queue in the database
 	inv := &inventory.Checker{Catalog: cdb.Catalog}
 	inv.Register(m)
 	go inv.Run(ctx)
