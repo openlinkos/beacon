@@ -73,7 +73,7 @@ func (r Reach) GivesScope(scope string) error {
 	if scope == AuditScope && !r.p.Has(AuditScope) && r.p.Administers() {
 		every := MachineSelector{All: true}
 		if err := r.Gives(AccessRule{Machines: every, Clusters: every, Databases: every}); err != nil {
-			return fmt.Errorf("%s reads every record: %w", scope, err)
+			return fmt.Errorf("%s reads every record, and you give it once a person gives you an access rule on every machine, cluster and database: %w", scope, err)
 		}
 		return nil
 	}

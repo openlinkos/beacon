@@ -1089,6 +1089,8 @@ func TestProviderChecks(t *testing.T) {
 		{"threema", map[string]string{"from": "*BEACON1", "to": "ECHO"}, map[string]string{"secret": "s"}, "Threema ID of eight"},
 		{"alerta", map[string]string{"api_url": "https://alerta.example.com/api"}, nil, "alerta needs api_key"},
 		{"kook", map[string]string{"channel_id": "1"}, nil, "kook needs bot_token"},
+		{"webhook", nil, nil, "webhook needs url, signing_secret"},
+		{"webhook", map[string]string{"address": "https://example.com/"}, nil, "webhook has no setting \"address\"; its settings are version, its secrets url, signing_secret"},
 		{"signl4", nil, map[string]string{"webhook_url": "connect.signl4.com/webhook/x"}, "webhook_url is an http:// or https:// address"},
 		{"mailgun", map[string]string{"domain": "mg.example.com", "from": "alerts@example.com", "to": "ops"}, map[string]string{"api_key": "k"}, "email addresses"},
 		{"mailgun", map[string]string{"domain": "mg example", "from": "alerts@example.com", "to": "ops@example.com"}, map[string]string{"api_key": "k"},

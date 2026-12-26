@@ -164,7 +164,8 @@ func TestWhoGivesTheAuditorRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if code, out := c.do("POST", "/api/v1/agents", admin.Secret, `{"name": "second", "owner": "alice", "preset": "auditor"}`); code != 403 || out["code"] != "auth.scope" {
+	if code, out := c.do("POST", "/api/v1/agents", admin.Secret, `{"name": "second", "owner": "alice", "preset": "auditor"}`); code != 403 || out["code"] != "auth.scope" ||
+		!strings.Contains(out["error"].(string), "once a person gives you an access rule on every machine, cluster and database") {
 		t.Errorf("an agent gives a reading beyond its own: %d %v", code, out)
 	}
 	if code, out := c.do("POST", "/api/v1/invitations", admin.Secret, `{"role": "auditor"}`); code != 403 {

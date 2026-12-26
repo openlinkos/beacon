@@ -278,6 +278,20 @@ func slug(name string) string {
 	return out
 }
 
+// unknownField refuses a setting or a secret (what) a type does not have, and says which it has.
+func unknownField(typ, what, name string) error {
+	var settings, secrets []string
+	for _, f := range Providers[typ] {
+		if f.Secret {
+			secrets = append(secrets, f.Name)
+		} else {
+			settings = append(settings, f.Name)
+		}
+	}
+	return fmt.Errorf("%w: %s has no %s %q; its settings are %s, its secrets %s", ErrBadInput, typ, what, name,
+		cmp.Or(strings.Join(settings, ", "), "none"), cmp.Or(strings.Join(secrets, ", "), "none"))
+}
+
 // check checks a channel's fields for its type, its settings and all its secrets (old and new).
 func check(typ string, settings, all map[string]string) error {
 	fields, ok := Providers[typ]
@@ -290,14 +304,20 @@ func check(typ string, settings, all map[string]string) error {
 	}
 	for k := range settings {
 		if f, ok := known[k]; !ok || f.Secret {
-			return fmt.Errorf("%w: %s has no setting %q", ErrBadInput, typ, k)
+			return unknownField(typ, "setting", k)
 		}
+	}
+	var missing []string // all of them at once: an agent asks a person for what it lacks
+	for _, f := range fields {
+		if f.Required && strings.TrimSpace(all[f.Name]) == "" {
+			missing = append(missing, f.Name)
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%w: %s needs %s", ErrBadInput, typ, strings.Join(missing, ", "))
 	}
 	for _, f := range fields {
 		v := strings.TrimSpace(all[f.Name])
-		if f.Required && v == "" {
-			return fmt.Errorf("%w: %s needs %s", ErrBadInput, typ, f.Name)
-		}
 		if v == "" {
 			continue
 		}
@@ -488,7 +508,7 @@ func (s *Service) unseal(c store.NotificationChannel) (map[string]string, error)
 func fill(in Input, current map[string]string, keep bool) (map[string]string, error) {
 	for k, v := range in.Secrets {
 		if !slices.ContainsFunc(Providers[in.Type], func(f Field) bool { return f.Name == k && f.Secret }) {
-			return nil, fmt.Errorf("%w: %s has no secret %q", ErrBadInput, in.Type, k)
+			return nil, unknownField(in.Type, "secret", k)
 		}
 		if v = strings.TrimSpace(v); v != "" || !keep {
 			current[k] = v

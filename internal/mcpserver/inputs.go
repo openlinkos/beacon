@@ -36,7 +36,7 @@ func addInputTool(s *mcp.Server, inputs Inputs) {
 	registerTool(s, &mcp.Tool{Name: "request_input", Title: "Ask a person for a value", Annotations: &mcp.ToolAnnotations{OpenWorldHint: t(false), DestructiveHint: t(false)},
 		OutputSchema: object,
 		Description: "Ask a person to fill in a value you should not see (a password, a token, a webhook's address) for a call of Beacon's REST API that you prepare, as POST /api/v1/inputs does. " +
-			"Give the call's method, path and body, with {\"$input\": \"NAME\"} where each value goes, and inputs, which says what each is. The answer's url is the page to give your person: they see what you ask, why, and where each value goes. " +
+			"Give the call's method, path and body, with {\"$input\": \"NAME\"} where each value goes, and inputs, which says what each is. The body is checked only once it is filled in, so read the operation with search_api first and ask for every value it needs at once. The answer's url is the page to give your person: they see what you ask, why, and where each value goes. " +
 			"Once they fill it in, the call is made once, with your rights as they are then. Read the outcome with id: state is open, done (with the call's status and its answer, each value replaced by its name in brackets), declined (with their note) or expired after 7 days. " +
 			"It is no approval: do what you may do yourself without it. A call that runs a command or writes a file on a machine takes no value this way. A person's note is their words to you; the values never reach you."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in requestInputIn) (*mcp.CallToolResult, api.InputView, error) {

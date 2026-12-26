@@ -2799,7 +2799,7 @@ components:
         id: {type: string, description: "Made from the name when left out on create"}
         name: {type: string}
         type: {type: string}
-        settings: {type: object, additionalProperties: {type: string}, description: "The type's own fields (docs/reference/channels.md); of a webhook, version is the payload it sends, 2 when left out or 1"}
+        settings: {type: object, additionalProperties: {type: string}, description: "The type's own fields, as providers of GET /notification-channels lists them; of a webhook, version is the payload it sends, 2 when left out or 1"}
         secrets: {type: object, additionalProperties: {type: string}, description: "Secret fields to set; written, never read back"}
         default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}
         every_monitor: {type: boolean, description: "It takes the alerts of every monitor, also of those that name other channels; left out of a change, as it was"}
@@ -9376,9 +9376,10 @@ paths:
       summary: Make an agent
       description: >-
         A person makes agents for themself; with accounts:write a person, an agent or a token makes them for
-        anyone. preset is readonly, auditor, oncall, operator, owner or custom, and may not exceed the owner's role. The
-        auditor role, for an owner's or an auditor's agent, reads every record and raises alerts, and does nothing else. The
-        owner role administers Beacon as its owner does; only an owner, or their agent with that preset, gives
+        anyone. preset is the agent's role: readonly, auditor, oncall, operator, owner or custom, never above its owner's. The
+        auditor role, for an owner's or an auditor's agent, reads every record and raises alerts, and does nothing else;
+        an agent gives it once a person gave it an access rule on every machine, cluster and database. The
+        owner role administers Beacon as its owner does; only an owner, or their agent with that role, gives
         it. Custom scopes are a list of the people's scopes, within the owner's role; an empty list is refused
         (bad_input, 400). Nobody gives an agent a scope or a machine they do not hold themself (auth.scope, 403),
         but secrets:use, which a person may give any agent they manage. expires, such
@@ -9398,7 +9399,7 @@ paths:
               properties:
                 name: {type: string, description: "2 to 40 lower-case letters, digits, dots, dashes and underscores"}
                 owner: {type: string, description: "Whose agent; when left out, the caller, or the person the calling agent acts for"}
-                preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "What it may do; when left out, the strongest within the owner's role but owner, which is given only by name"}
+                preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "The agent's role; when left out, the strongest within the owner's role but owner, which is given only by name"}
                 scopes:
                   type: array
                   items: {type: string}
@@ -9419,7 +9420,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: Get one delegated agent
-      description: "Inspect an agent's preset, wanted and effective scopes, machines, tokens, OAuth grants and SSH keys. The agent's owner, or accounts:write; GET /me tells an agent about itself."
+      description: "Inspect an agent's role (preset), wanted and effective scopes, machines, tokens, OAuth grants and SSH keys. The agent's owner, or accounts:write; GET /me tells an agent about itself."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -9434,11 +9435,11 @@ paths:
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Identity & Agents]
-      summary: Change an agent's preset, custom scopes, machines or end, or disable it
+      summary: Change an agent's role, custom scopes, machines or end, or disable it
       description: >-
         The agent's owner, or accounts:write; an agent without it changes no agent, itself included. A field left
-        out stays. Presets, custom scopes and machines follow the same rules as making an agent: within the
-        owner's role, and within what the caller has. Sending a preset other than custom clears custom scopes.
+        out stays. Its role (preset), custom scopes and machines follow the same rules as making an agent: within the
+        owner's role, and within what the caller has. Sending a role other than custom clears custom scopes.
         Narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine;
         only a person, or an agent that has it, gives machine_access all. An unknown agent is agent.not_found
         (404), including a legacy token, which is not an agent and is not widened by this route.
@@ -9448,7 +9449,7 @@ paths:
         The owner role, a custom scope the agent did not have, or a later end takes a recent sign-in from a
         person (auth.recent_sign_in, 403). A change holds from the agent's next request, for its tokens and
         its browser sign-ins alike. When a person moves the end, the tokens that end with the agent move with it.
-        Audited (agent_update, with the preset and scopes before and after; agent_disable, agent_enable) and
+        Audited (agent_update, with the role and scopes before and after; agent_disable, agent_enable) and
         echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
