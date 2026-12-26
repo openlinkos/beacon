@@ -17,4 +17,4 @@ It was not its work: disable the agent (its page, or `beacon agent disable NAME`
 
 The agent is disabled or reads no more, and the alert resolves by itself.
 
-To be told no longer: Monitoring settings, Beacon's own alerts.
+To be told no longer: Monitoring, Notification rules, Security alerts.

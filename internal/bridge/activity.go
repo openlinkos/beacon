@@ -331,7 +331,7 @@ func (b *Bridge) TestCallback(ctx context.Context, who Actor, agent string) (Cal
 	}
 	out := CallbackTest{Delivery: newDelivery()}
 	body, _ := json.Marshal(ActivityPayload{Delivery: out.Delivery, Event: "test", At: b.now().UTC(), Agent: c.Agent, Kinds: c.Kinds, Events: []Event{},
-		Links: b.activityLinks(""), Hint: hintActivityTest, Untrusted: untrusted()})
+		Links: b.activityLinks(""), Hint: hintActivityTest, Untrusted: Untrusted{Fields: []string{}, Note: untrustedNote}})
 	start := time.Now()
 	out.Status, err = b.sendActivity(ctx, c, "test", out.Delivery, body)
 	out.DurationMS, out.OK = time.Since(start).Milliseconds(), err == nil

@@ -16,6 +16,8 @@ import { machineAccessText, scopesText } from '../../lib/words'
 import { Card, DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Moment, Mono, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
 import type { Column } from '../../ui'
 import { KeyDialog } from './account'
+import { CallbackFact } from './activity-callback'
+import type { Callback } from './activity-callback'
 import type { AuditEntry } from './entries'
 import { useEntryWords } from './logs'
 import { auditText, timelineOf } from './timeline'
@@ -29,21 +31,24 @@ export type Agent = {
   name: string; owner: string; actor: string; preset: string; wanted: string[]; scopes: string[]
   machine_access: string; machines?: string[]; machine_summary: string
   ssh_keys?: Key[]; tokens?: AgentToken[]; grants?: Grant[]; client?: string; created: string; created_by?: string
-  version: number
+  version: number; disabled?: boolean; callback?: Callback
 }
 type Created = { agent: Agent; token?: AgentToken; secret?: string; snippets?: { key: string; title: string; text: string }[] }
 type Person = { username: string; display_name: string; role: string }
 type Machine = { name: string; critical?: boolean }
 
-const rank: Record<string, number> = { viewer: 0, oncall: 1, operator: 2, owner: 3 }
-const presetFloor: Record<string, number> = { readonly: 0, oncall: 1, operator: 2, owner: 3 }
+// presetsOf are the presets an agent may have, by its owner's role, the weakest first.
+const presetsOf: Record<string, string[]> = {
+  viewer: ['readonly'], auditor: ['readonly', 'auditor'], oncall: ['readonly', 'oncall'], operator: ['readonly', 'oncall', 'operator'],
+  owner: ['readonly', 'auditor', 'oncall', 'operator', 'owner'],
+}
 
 // presetFor is the preset a new agent of a person with role starts with: the strongest but the owner's, which is chosen on purpose.
-const presetFor = (role?: string) => role === 'viewer' ? 'readonly' : role === 'oncall' ? 'oncall' : 'operator'
+const presetFor = (role?: string) => role === 'viewer' ? 'readonly' : role === 'auditor' || role === 'oncall' ? role : 'operator'
 
 function usePresetName() {
   const { t } = useI18n()
-  return (p: string) => ({ readonly: t('Read only'), oncall: t('User'), operator: t('Operator'), owner: t('Owner'), custom: t('Custom') } as Record<string, string>)[p] ?? p
+  return (p: string) => ({ readonly: t('Read only'), auditor: t('Auditor'), oncall: t('User'), operator: t('Operator'), owner: t('Owner'), custom: t('Custom') } as Record<string, string>)[p] ?? p
 }
 
 function MachinesPicker({ access, machines, onChange }: { access: string; machines: string[]; onChange: (access: string, machines: string[]) => void }) {
@@ -155,7 +160,7 @@ export function AgentTable({ agents, loading, error, all, action, active }: { ag
   const { t, format } = useI18n()
   const presetName = usePresetName()
   const columns: Column<Agent>[] = [
-    { key: 'name', header: t('Agent'), primary: true, width: '26%', render: a => <NamedMark icon="bot" name={a.name} sub={a.client} /> },
+    { key: 'name', header: t('Agent'), primary: true, width: '26%', render: a => <NamedMark icon="bot" name={a.name} sub={a.client}>{a.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}</NamedMark> },
     ...(all ? [{ key: 'owner', header: t('Owner'), render: a => <Who name={a.owner} /> } as Column<Agent>] : []),
     { key: 'preset', header: t('Preset'), width: '120px', value: a => presetName(a.preset) },
     { key: 'machines', header: t('Machines'), width: '24%', phone: false, value: a => machineAccessText(t, a.machine_access, a.machines), render: a => <MachinesCell access={a.machine_access} machines={a.machines} /> },
@@ -267,7 +272,7 @@ function NewAgent({ people, onClose, onMade, onDone }: { people?: Person[]; onCl
           <Field label={t('Owner')} htmlFor="agent-owner">
             <select id="agent-owner" value={form.owner} onChange={e => {
               const next = roleOf(e.target.value)
-              setForm({ ...form, owner: e.target.value, preset: presetFloor[form.preset] <= rank[next] ? form.preset : presetFor(next) })
+              setForm({ ...form, owner: e.target.value, preset: presetsOf[next]?.includes(form.preset) ? form.preset : presetFor(next) })
             }}>
               {people.map(p => <option key={p.username} value={p.username}>{bothNames(p)}</option>)}
             </select>
@@ -296,7 +301,7 @@ function NewAgent({ people, onClose, onMade, onDone }: { people?: Person[]; onCl
 function PresetField({ role, value, custom, onChange }: { role?: string; value: string; custom?: boolean; onChange: (v: string) => void }) {
   const { t } = useI18n()
   const presetName = usePresetName()
-  const offered = Object.keys(presetFloor).filter(p => p === value || presetFloor[p] <= (rank[role ?? 'operator'] ?? 0))
+  const offered = presetsOf.owner.filter(p => p === value || (presetsOf[role ?? 'operator'] ?? presetsOf.viewer).includes(p))
   return (
     <Field label={t('Preset')} htmlFor="agent-preset">
       <select id="agent-preset" value={value} onChange={e => onChange(e.target.value)}>
@@ -370,6 +375,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   const path = '/agents/' + encodeURIComponent(agent.name)
   const others = useCan('machines:write') && me.kind === 'person' // who may ask what somebody else's access comes to
   const people = useCan('accounts:write') && me.kind !== 'agent'
+  const calls = useCan('config:write') && me.kind !== 'agent' // who may have Beacon call an address
   const access = useAccess(others ? 'agent:' + agent.name : null)
   const runs = useRuns(agent.actor)
 
@@ -386,6 +392,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
         <div className="fact-wide"><dt>{t('May do now')}</dt><dd>{agent.scopes.length
           ? <ul className="fact-list">{scopesText(t, agent.scopes).map(w => <li key={w}>{w}</li>)}</ul>
           : t('Nothing: its owner\'s role allows none of it')}</dd></div>
+        <CallbackFact agent={agent.name} callback={agent.callback} may={calls} onChanged={onChanged} />
       </dl>
     </Card>
   )
@@ -462,10 +469,21 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
       <ObjectPage
         title={agent.name}
         mark={<Mark icon="bot" size="lg" />}
+        status={agent.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}
         meta={<><span>{presetName(agent.preset)}</span>{agent.client && <span>{agent.client}</span>}</>}
         actions={editButton}
         menu={[
           { label: t('Timeline'), icon: 'calendar-clock', onSelect: () => navigate(timelineOf({ actor: agent.actor })) },
+          {
+            label: agent.disabled ? t('Enable') : t('Disable'), icon: agent.disabled ? 'check' : 'lock', onSelect: () => agent.disabled
+              ? void run(() => api.patch(path, { disabled: false }), t('{name} enabled', { name: agent.name }))
+              : confirm({
+                title: t('Disable {name}?', { name: agent.name }),
+                consequence: t('What it has open closes and its jobs stop. Enable it to undo this.'),
+                confirmLabel: t('Disable'),
+                run: async () => { await api.patch(path, { disabled: true }); toast(t('{name} disabled', { name: agent.name })); onChanged() },
+              }),
+          },
           {
             label: t('Delete agent'), icon: 'trash', danger: true, onSelect: () => confirm({
               title: t('Delete {name}?', { name: agent.name }),

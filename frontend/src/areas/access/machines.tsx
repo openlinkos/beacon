@@ -399,6 +399,7 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
   // While SSH is paused (Settings has the switch) the list says so, and whoever may resumes it here; the whole
   // console shows it.
   const paused = channel.data?.paused ?? me.features.ssh_paused
+  const administers = useCan('accounts:write')
   async function resume() {
     try {
       await api.post('/ssh/resume')
@@ -459,10 +460,10 @@ export function MachinesPage({ selected, session, terminals = false }: { selecte
           <div>
             <strong>{t('SSH access is paused for all machines.')}</strong>
             <p>
-              {[channel.data?.paused_since && t('Paused') + ' ' + format.dateTime(channel.data.paused_since), !writer && t('An operator or an owner resumes it.')].filter(Boolean).join(' · ')}
+              {[channel.data?.paused_since && t('Paused') + ' ' + format.dateTime(channel.data.paused_since), !administers && t('An owner resumes it.')].filter(Boolean).join(' · ')}
             </p>
           </div>
-          {writer && me.kind === 'person' && (
+          {administers && me.kind === 'person' && (
             <button type="button" className="button" onClick={() => void resume()}>
               <Icon name="play" size="xs" /><span>{t('Resume SSH access')}</span>
             </button>

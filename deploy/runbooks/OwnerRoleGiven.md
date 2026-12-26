@@ -17,4 +17,4 @@ It was meant: acknowledge the alert. It was not: change the role back on the per
 
 The person or the agent has another role, and the alert resolves within a minute.
 
-To be told no longer: Monitoring settings, Beacon's own alerts.
+To be told no longer: Monitoring, Notification rules, Security alerts.

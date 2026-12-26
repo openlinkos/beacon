@@ -265,6 +265,9 @@ func (b *Bridge) cardWithSessions(ctx context.Context, g *store.Group, sessions 
 	if d := b.descriptionIn("", g); d != "" {
 		md = append(md, mdEscape(clean(d, maxLong, true)))
 	}
+	if by := raisedBy(g); by != "" {
+		md = append(md, b.t("**Raised by**: %s", mdEscape(cleanLine(by))))
+	}
 	if svc := b.service(g); svc != "" {
 		md = append(md, b.t("**Service**: %s", mdEscape(cleanLine(svc))))
 	} else if svcs := b.services(g); len(svcs) > 0 {

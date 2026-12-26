@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -70,6 +71,18 @@ func raiser(who Actor) string {
 		return "user:" + user
 	}
 	return who.Name
+}
+
+// raisedBy is the person or the agent who raised g's alerts; empty for what a token or the rule engine sent.
+func raisedBy(g *store.Group) string {
+	sender := cmp.Or(g.Common[router.SenderLabel], g.Labels[router.SenderLabel])
+	if user, ok := strings.CutPrefix(sender, "user:"); ok {
+		return user
+	}
+	if strings.Contains(sender, " / ") {
+		return sender
+	}
+	return ""
 }
 
 // RaiseAlert raises an alert, says it anew, or ends it. The same name and labels are the same alert: raised

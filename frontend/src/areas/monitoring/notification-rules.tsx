@@ -1,7 +1,7 @@
 // Notification rules: whom alerts go to, and when. First who is told now: the channels alerts go out by, each with
 // the monitors or the recipients it is for. The recipients (feishu.on_call) are the list, each added and changed in a
-// dialog and saved at once; under it is what sends a critical alert, and what follows while nobody has
-// acknowledged it. Both are the settings' alerting section (GET and PATCH /settings/alerting, with if_version). The
+// dialog and saved at once; under it is what sends a critical alert, what follows while nobody has
+// acknowledged it, and the alerts Beacon judges from its own accounts and records. All are the settings' alerting section (GET and PATCH /settings/alerting, with if_version). The
 // channels it names are with the other channels (rule-channels.ts).
 import { useState } from 'react'
 import { Icon } from '../../icons'
@@ -116,6 +116,13 @@ export function NotificationRulesPage() {
       { path: 'escalation.critical.pushover', label: t('Send to Pushover after'), kind: 'duration', never: t('Do not send') },
       { path: 'escalation.critical.bark', label: t('Send to Bark after'), kind: 'duration', never: t('Do not send') },
       { path: 'ack_ttl', label: t('An acknowledgement holds for'), help: t('At least 10 minutes.'), kind: 'duration' },
+    ],
+  }, {
+    title: t('Security alerts'),
+    fields: [
+      { path: 'own_alerts_off', off: 'OwnerRoleGiven', label: t('Owner role given'), kind: 'bool' },
+      { path: 'own_alerts_off', off: 'SignInFailures', label: t('Repeated sign-in failures'), help: t('10 within 10 minutes, from one address or on one account'), kind: 'bool' },
+      { path: 'own_alerts_off', off: 'SecretReadsUnusual', label: t('An agent reads many secrets'), help: t('10 different ones within 10 minutes, or an export'), kind: 'bool' },
     ],
   }]
   return (

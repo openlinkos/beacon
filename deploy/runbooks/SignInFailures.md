@@ -18,4 +18,4 @@ A sign-in succeeded that its person did not make: disable the account, end its s
 
 No more failures in the sign-in log; the alert resolves by itself.
 
-To be told no longer: Monitoring settings, Beacon's own alerts.
+To be told no longer: Monitoring, Notification rules, Security alerts.

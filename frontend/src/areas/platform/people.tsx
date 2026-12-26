@@ -31,12 +31,13 @@ type User = {
 type OneTimeLink = { id: string; kind: string; role?: string; note?: string; user?: string; url?: string; created: string; created_by?: string; expires: string; email?: string }
 type Users = { users: User[]; invitations: OneTimeLink[]; reset_links: OneTimeLink[] }
 
-const roles = ['viewer', 'oncall', 'operator', 'owner']
+const roles = ['viewer', 'auditor', 'oncall', 'operator', 'owner']
 
-// what each role may do; each may do what the one before it may
+// what each role may do; each may do what the one before it may, but an auditor, who only reads
 const roleHelp: Record<string, string> = {
   viewer: msg('Sees alerts, machines, sessions and replays'),
-  oncall: msg('Also handles alerts and uses authorised machines and clusters'),
+  auditor: msg('Reads all records, raises alerts and changes nothing'),
+  oncall: msg('Handles alerts and uses authorised machines and clusters'),
   operator: msg('Also manages machines and schedules maintenance'),
   owner: msg('Everything, with people, agents and settings'),
 }
