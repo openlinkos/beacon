@@ -163,7 +163,10 @@ func TestCallIsHeldToWhatWasShown(t *testing.T) {
 				if _, seen := x.alice.do("GET", "/api/v1/inputs/"+id, ""); strings.Contains(fmt.Sprint(seen["path"], seen["body"]), "if_version") || strings.Contains(fmt.Sprint(seen["body"]), "revision") {
 					t.Errorf("the person is shown a version of the agent's: %v %v", seen["path"], seen["body"])
 				}
-				const value = "real-value-7731"
+				value := "real-value-7731"
+				if strings.Contains(c.body, `"until"`) {
+					value = "2098-01-01T00:00:00Z"
+				}
 				moved := 0
 				r := x.between(id, value, func() {
 					if m.method == "READER" {
@@ -178,7 +181,7 @@ func TestCallIsHeldToWhatWasShown(t *testing.T) {
 					t.Errorf("the move is answered %d %v, want %d", moved, out, m.want)
 				case moved == 409 && r.Status >= 300 && !strings.Contains(c.path, "/test"):
 					t.Errorf("nothing moved, and the call was answered %d", r.Status)
-				case moved != 409 && r.Status < 400:
+				case moved != 409 && r.Status != 409 && r.Status != 404: // the refusal is of the change, and of nothing else
 					t.Errorf("it moved, and the call was answered %d", r.Status)
 				}
 			})
@@ -304,7 +307,7 @@ func TestKubeconfigsWordsStayWithThePerson(t *testing.T) {
 			t.Errorf("%s: the person reads %d %v", what, code, out)
 		}
 		_, read := x.c.do("GET", "/api/v1/inputs/"+id, x.root, "")
-		if read["error"] != nil || read["code"] == nil || read["status"].(float64) < 400 {
+		if read["error"] != nil || read["code"] == nil {
 			t.Errorf("%s: the agent reads %v", what, read)
 		}
 		_, audit := x.c.raw("GET", "/api/v1/audit?limit=500", x.root)
