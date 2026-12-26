@@ -172,6 +172,8 @@ func roleName(lang i18n.Lang, role string) string {
 	switch role {
 	case "viewer":
 		return i18n.T(lang, "Viewer")
+	case "auditor":
+		return i18n.T(lang, "Auditor")
 	case "oncall":
 		return i18n.T(lang, "User")
 	case "operator":

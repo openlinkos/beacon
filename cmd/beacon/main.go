@@ -99,6 +99,9 @@ func usage(w io.Writer) {
                                               an agent of USER and its token, with the commands that use it
   beacon agent list | agent remove NAME
   beacon agent machines NAME all|a,b|none     the machines an agent reaches
+  beacon agent disable NAME | agent enable NAME
+                                              refuse every credential of an agent, and end what it has open
+  beacon agent callback NAME -url URL         tell an agent what people and agents do, as it is recorded
   beacon token claim NAME -owner USER [-agent NAME] [-preset P]
                                               make a legacy token an agent of USER
   beacon token create NAME -scopes status:read,alerts:write [-expires 365d]
