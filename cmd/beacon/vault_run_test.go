@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/events"
+	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/vault"
@@ -169,6 +171,30 @@ func TestVaultRun(t *testing.T) {
 		if status, _, _ := runVault(t, args...); status != 2 {
 			t.Errorf("%q: exit %d", args, status)
 		}
+	}
+}
+
+// TestVaultRunShowsAPrompt: what a command prints before it waits for an answer is seen before one is given.
+func TestVaultRunShowsAPrompt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the command is a shell's")
+	}
+	stdin, answer := io.Pipe()
+	printed, stdout := io.Pipe()
+	ended := make(chan int, 1)
+	go func() {
+		ended <- runMasked([]string{"sh", "-c", `printf 'token %s, sure? ' "$PW"; read -r x; echo "you said $x"`}, append(os.Environ(), "PW=s3cret-value"),
+			mask.New(mask.Secret{Value: "s3cret-value", Label: "[secret:db]"}), stdin, stdout, io.Discard)
+		_ = stdout.Close()
+	}()
+	b := make([]byte, 100)
+	n, err := printed.Read(b)
+	if err != nil || string(b[:n]) != "token [secret:db], sure? " {
+		t.Fatalf("%q %v", b[:n], err)
+	}
+	go func() { _, _ = io.WriteString(answer, "yes\n"); _ = answer.Close() }()
+	if rest, err := io.ReadAll(printed); err != nil || string(rest) != "you said yes\n" || <-ended != 0 {
+		t.Errorf("%q %v", rest, err)
 	}
 }
 

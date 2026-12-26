@@ -107,7 +107,7 @@ components:
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
-            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only, secret.unsupported,
+            vault.attachment_too_large, vault.storage_full, vault.emergency_state, vault.passkey_exists, vault.use_only, secret.unsupported, secret.reflected, secret.too_short,
             send.not_found, send.password_required, send.password_wrong, send.file_too_large,
             settings.unavailable, settings.invalid, settings.conflict, enroll.exists,
             share.not_found, share.unavailable,
@@ -1730,7 +1730,7 @@ components:
       type: object
       additionalProperties: false
       required: [id]
-      description: "A field of a vault item for a command, by one of env, file and stdin. The caller needs any grant on the item, and never sees the value"
+      description: "A field of a vault item for a command, by one of env, file and stdin. The caller needs any grant on the item, and is not shown the value"
       properties:
         id: {type: string, description: "The item's id"}
         field: {type: string, description: "password, username, totp (the current code), private_key, secret, or a custom field's name; left out, the item's main secret: a login's password, an API credential's secret, an SSH key's private key"}
@@ -4155,7 +4155,7 @@ paths:
     post:
       tags: [Governance]
       summary: Send a request with an item's secret
-      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). An API credential goes to its endpoint (plus path and query) with the secret in its header; a login to the host of one of its own https:// addresses, with its username and password as HTTP Basic. Nowhere else, and a redirect is answered, not followed. The address must be public, whatever its name resolves to, unless an owner allows the host (credentials.allowed_hosts). The answer has the status, the headers a caller goes on from and the body (64 KiB at most, text only), with [secret:ITEM] wherever the secret was. The caller never sees the secret. Two entries on the audit log: vault.item.use before it is sent, vault.item.use_result with the status."
+      description: "A person who sees the item, or an agent with any grant that covers it (vault.not_found otherwise, saying how to get one). An API credential goes to its endpoint (plus path and query) with the secret in its header; a login to one of its own https:// addresses, with its username and password as HTTP Basic: anywhere on the host, or for an address matched by exact or starts_with only where it matches. Nowhere else, and a redirect is answered, not followed. The address must be public, whatever its name resolves to, unless an owner allows the host (credentials.allowed_hosts). The answer has the status, the headers a caller goes on from and the body (64 KiB at most, UTF-8 text only). An answer that holds a secret of the item is withheld: status and note alone. It is recorded as vault.item.use_reflected and raises SecretReflected; after 3 within 24 hours the caller's use of the item is refused until 24 hours after the first (secret.reflected). A secret shorter than 8 characters is refused to an agent, a token and a person who may not see it (secret.too_short); an item that asks for a person's password each time, to a person (bad_input). Two entries on the audit log: vault.item.use before it is sent, vault.item.use_result with the status."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -4168,9 +4168,9 @@ paths:
               properties:
                 method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE], description: "For an API credential one the item allows, its own when left out; for a login any, GET when left out"}
                 uri: {type: string, description: "A login with several addresses: which of them, as the item has it; the first https:// one when left out"}
-                path: {type: string, description: "Appended under an API credential's endpoint, or the path on a login's host; starts with /, no .."}
-                query: {type: string}
-                headers: {type: object, additionalProperties: {type: string}, maxProperties: 20, description: "Other headers. Refused (bad_input): the header the secret goes in, Authorization, and those that say where a request goes, how it is framed or that it is another method (Host, X-Forwarded-*, X-HTTP-Method-Override and the like), Accept-Encoding and Range"}
+                path: {type: string, description: "Appended under an API credential's endpoint, or the path on a login's host, by default / or the address matched by exact or starts_with; starts with /, no .., nothing percent-encoded twice"}
+                query: {type: string, description: "Refused, as in a form or a JSON body: a field that names another method (_method)"}
+                headers: {type: object, additionalProperties: {type: string}, maxProperties: 20, description: "Other headers. Refused (bad_input): the header the secret goes in, Authorization, and those that say where a request goes, how it is framed or that it is another method (Host, X-Forwarded-*, X-HTTP-Method-Override and the like), and those that change how the answer is written (Accept-Encoding, Accept-Charset, a charset in Accept, Range, A-IM). Written with _ or another sign for -, a name is the same"}
                 body: {type: string, maxLength: 65536}
                 content_type: {type: string}
       responses:
@@ -4178,7 +4178,7 @@ paths:
           description: What the service answered
           content:
             application/json:
-              schema: {type: object, required: [status], properties: {status: {type: integer}, content_type: {type: string}, headers: {type: object, additionalProperties: {type: string}, description: "Those a caller goes on from: Content-Type, Link, Location, ETag, Last-Modified, Retry-After, the rate limit's and the request's id"}, body: {type: string}, truncated: {type: boolean}}}
+              schema: {type: object, required: [status], properties: {status: {type: integer}, content_type: {type: string}, headers: {type: object, additionalProperties: {type: string}, description: "Those a caller goes on from: Content-Type, Link, Location, ETag, Last-Modified, Retry-After, the rate limit's and the request's id"}, body: {type: string}, truncated: {type: boolean, description: "The body is longer, is no text, or could not be read (note)"}, note: {type: string, description: "Why the answer, or its body, is left out: it held the secret, or is not UTF-8"}}}
         default: {$ref: "#/components/responses/Error"}
   /vault/items/{id}/attachments:
     get:
@@ -6362,7 +6362,7 @@ paths:
     put:
       tags: [Machines & SSH]
       summary: Write a file, making its directory if needed
-      description: "Scope: machines:ssh. At most 1 MiB. With secrets, {{secret:NAME}} in the content is where the one of that name goes: a place without one, or one without a place, is bad_input. The caller needs any grant on each item, and never sees the values; the diff on record has [secret:ITEM] there, and a new file with one is made with mode 0600."
+      description: "Scope: machines:ssh. At most 1 MiB. With secrets, {{secret:NAME}} in the content is where the one of that name goes: a place without one, or one without a place, is bad_input. The caller needs any grant on each item, and is not shown the values; the diff on record has [secret:ITEM] there, and a new file with one is made with mode 0600."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       requestBody:

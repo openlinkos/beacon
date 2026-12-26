@@ -128,7 +128,10 @@ func (r *recorder) write(b []byte, cost int64, last bool) bool {
 
 // pass records what passed on one of the session's streams, and reports whether it may, as event does. The
 // bytes of a character that has not come whole are recorded with its others.
-func (r *recorder) pass(stream int, p []byte) bool {
+func (r *recorder) pass(stream int, p []byte) bool { return r.passed(stream, p, time.Time{}) }
+
+// passed is pass of what came earlier, at a time that is not before what is recorded already.
+func (r *recorder) passed(stream int, p []byte, at time.Time) bool {
 	if r == nil {
 		return true
 	}
@@ -142,7 +145,7 @@ func (r *recorder) pass(stream int, p []byte) bool {
 		data = slices.Concat(r.begun[stream], p)
 	}
 	n := len(data) - cutCharacter(data)
-	if n > 0 && !r.put(streamCode(stream), string(data[:n]), false) {
+	if n > 0 && !r.putAt(at, streamCode(stream), string(data[:n]), false) {
 		return false
 	}
 	r.begun[stream] = bytes.Clone(data[n:])
@@ -214,10 +217,21 @@ func (r *recorder) add(code, data string, last bool) bool {
 
 // put is add with mu held.
 func (r *recorder) put(code, data string, last bool) bool {
+	return r.putAt(time.Time{}, code, data, last)
+}
+
+// putAt is put of an event of an earlier time; zero: now.
+func (r *recorder) putAt(at time.Time, code, data string, last bool) bool {
 	if r.err != nil || r.f == nil || r.full && !last {
 		return false
 	}
-	now := r.now()
+	now := at
+	switch {
+	case at.IsZero():
+		now = r.now()
+	case at.Before(r.last):
+		now = r.last
+	}
 	b, cost := eventLine(math.Round(now.Sub(r.last).Seconds()*1e6)/1e6, code, data)
 	if !r.write(b, cost, last) {
 		return false

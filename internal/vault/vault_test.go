@@ -387,8 +387,12 @@ func TestMovingItems(t *testing.T) {
 func TestAgentGrants(t *testing.T) {
 	e := newEnv(t)
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer sk-live-0123456789" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"path":"` + r.URL.Path + `","echo":"` + r.Header.Get("Authorization") + `"}`))
+		_, _ = w.Write([]byte(`{"path":"` + r.URL.Path + `"}`))
 	}))
 	defer upstream.Close()
 	e.v.http = upstream.Client()
@@ -433,7 +437,7 @@ func TestAgentGrants(t *testing.T) {
 		t.Fatalf("agent list: %+v", list)
 	}
 	res, err := e.v.Use(e.ctx, e.agent, "mcp", api.ID, UseInput{Path: "/status"})
-	if err != nil || res.Status != 200 || strings.Contains(res.Body, "sk-live") || !strings.Contains(res.Body, "/v1/status") {
+	if err != nil || res.Status != 200 || !strings.Contains(res.Body, "/v1/status") {
 		t.Fatalf("use: %+v %v", res, err)
 	}
 	_, err = e.v.Use(e.ctx, e.agent, "mcp", api.ID, UseInput{Path: "/../admin"})

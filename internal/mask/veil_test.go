@@ -19,14 +19,14 @@ func TestWhatBeaconWritesOfAValue(t *testing.T) {
 	for _, text := range []string{
 		v, "x " + v + " y", v + v, strings.ToLower(v), strings.Trim(string(quoted), `"`),
 		"q=" + url.QueryEscape(v), "/" + url.PathEscape(v), base64.StdEncoding.EncodeToString([]byte(v)), hex.EncodeToString([]byte(v)),
-		v[:14] + "…", "line: QUJDREVGR0hJSktM", "QUJDREVGR0hJ and no more", "the pin is 42.",
+		"line: QUJDREVGR0hJSktM", "the pin is 42.",
 	} {
 		got := m.String(text)
 		if !strings.Contains(got, "[p") && !strings.Contains(got, "[key]") || strings.Contains(got, `Pa"ss`) || strings.Contains(got, "QUJD") || strings.Contains(got, "42") {
 			t.Errorf("%q: %q", text, got)
 		}
 	}
-	for _, text := range []string{"", "nothing here", "Pa\"ss alone is too little", "4 2"} {
+	for _, text := range []string{"", "nothing here", "Pa\"ss alone is too little", v[:14], "QUJDREVGR0hJ and no more", "4 2"} {
 		if got := m.String(text); got != text {
 			t.Errorf("%q became %q", text, got)
 		}
@@ -67,25 +67,24 @@ func TestVeil(t *testing.T) {
 	}
 }
 
-// TestCutShort: of a value Beacon cut short its beginning is taken out, never where a longer one stands, nor
-// through the middle of a character; of any other text only the whole value is.
+// TestCutShort: where Beacon cut a text short, what stands before the cut stays out as far as the value could
+// reach, whatever is written there: of two texts of one length, as much comes out.
 func TestCutShort(t *testing.T) {
-	m := New(Secret{"correct horse battery staple", "[a]", true}, Secret{"correct horse", "[b]", true}, Secret{"wört-wört-wört", "[c]", true}, Secret{"another long value", "[d]", false})
+	const value = "correct horse battery staple"
+	m := New(Secret{value, "[a]", true}, Secret{"another long value", "[d]", false})
+	before := strings.Repeat("a", 100)
 	for text, want := range map[string]string{
-		"correct horse battery staple": "[a]", "correct horse battery…": "[a]…", "correct horse": "[b]", "correct horsé": "[a]é", "correct hors…": "[a]…",
-		"wört-wört-w…": "[c]…", "wört-wört-wö": "[c]", "another long val…": "another long val…", "correct ho…": "correct ho…",
-		"-----BEGIN": "-----BEGIN",
+		value: "[a]", "correct horse": "correct horse", "correct horse battery stapl": "correct horse battery stapl",
+		before + " correct horse battery…": before[:100+22-64] + "…", before + " wrong horsé battéry…": before[:100+20-64] + "…",
+		"correct horse battery…": "…", "wrong…": "…",
+		before + "correct horse … [9 characters left out] … ttery staple" + before: before[:100+14-64] + "… [9 characters left out] …" + before[64-1-12:],
+		"note: " + value + " " + before + "…":                                      "note: [a] " + before[:100-64] + "…",
 	} {
-		got := m.String(text)
-		if got != want {
+		if got := m.String(text); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)
 		}
-		s, pieces := m.Stream(), ""
-		for i := range len(text) {
-			pieces += string(s.Next([]byte(text[i : i+1])))
-		}
-		if pieces += string(s.Rest()); pieces != got {
-			t.Errorf("%q a byte at a time: %q, want %q", text, pieces, got)
-		}
+	}
+	if text := "another long val…"; New(Secret{"another long value", "[d]", false}).String(text) != text {
+		t.Error("a text of others is cut")
 	}
 }

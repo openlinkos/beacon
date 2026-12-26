@@ -186,6 +186,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Used":                           "被使用",
 	"Used {when}":                    "{when}使用过",
 	"Request ended":                  "请求结束",
+	"Answer held the secret":         "响应中含有密钥",
 	"TOTP code shown":                "查看了 TOTP 验证码",
 	"This item is not here":          "找不到这个条目",
 	"Copied for 30 seconds":          "已复制，30 秒后清除",
