@@ -32,7 +32,8 @@ const areas: Area[] = [
     { name: 'list_alerts', rest: 'GET /api/v1/alerts', access: 'read', scopes: ['status:read'], summary: msg('List alert groups by state: firing, unacknowledged, silenced or resolved.') },
     { name: 'get_alert', rest: 'GET /api/v1/alerts/{id}', access: 'read', scopes: ['status:read'], summary: msg('Read one alert group with its evidence from every location, timeline, silences and outcomes.') },
     { name: 'ack_alert', rest: 'POST /api/v1/alerts/{id}/ack', access: 'write', scopes: ['alerts:write'], summary: msg('Acknowledge a firing alert group with an optional note.') },
-    { name: 'add_note', rest: 'POST /api/v1/alerts/{id}/notes', access: 'write', scopes: ['alerts:write'], summary: msg("Post a note on an alert group (prefix 'public:' for public status pages).") },
+    { name: 'raise_alert', rest: 'POST /api/v1/alerts', access: 'write', scopes: ['alerts:write', 'alerts:raise'], summary: msg('Raise an alert about what no monitor watches, or end one it raised.') },
+    { name: 'add_note', rest: 'POST /api/v1/alerts/{id}/notes', access: 'write', scopes: ['alerts:write', 'alerts:raise'], summary: msg("Post a note on an alert group (prefix 'public:' for public status pages).") },
     { name: 'silence_alert', rest: 'POST /api/v1/alerts/{id}/silence', access: 'write', scopes: ['alerts:write'], summary: msg('Silence a firing alert group for up to 24 hours with a reason.') },
     { name: 'expire_silence', rest: 'DELETE /api/v1/silences/{id}', access: 'destructive', scopes: ['alerts:write'], summary: msg('End an active silence immediately.') },
     { name: 'probe_now', rest: 'POST /api/v1/probe-now', access: 'write', scopes: ['alerts:write'], feature: 'probe_now', summary: msg('Trigger immediate multi-location checks for an alert, target or service.') },
@@ -115,7 +116,7 @@ export function McpPage() {
 
   const all = areas.flatMap(a => a.tools)
   const usable = all.filter(tool => !unavailable(tool)).length
-  const role = ({ viewer: t('Viewer'), oncall: t('User'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[me.role ?? ''] ?? me.role ?? ''
+  const role = ({ viewer: t('Viewer'), auditor: t('Auditor'), oncall: t('User'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[me.role ?? ''] ?? me.role ?? ''
   let summary
   if (me.kind === 'person') {
     summary = usable === all.length
