@@ -11,7 +11,7 @@ The steps are in the guide: [Items](../guide/vault.md), [Share passwords](../gui
 | Identity | form of address, names, address, company, email, phone, username, **social security number**, **passport number**, **licence number** |
 | Secure note | the note |
 | SSH key | **private key**, public key, fingerprint. Beacon can generate an Ed25519 pair |
-| API credential | HTTPS endpoint, method, header name, **secret** |
+| API credential | HTTPS endpoint, method, other methods, header name, **secret** |
 
 Every item also has a name, notes, attachments and custom fields: text, **hidden**, checkbox, and on a login also linked. A linked field is named after the page field's `id`, `name`, label or placeholder, and fills it with the username or password. With `id=`, `name=`, `label=` or `placeholder=` before the name, only that one is compared.
 
@@ -23,7 +23,7 @@ Each permission includes the ones above it. Someone who sees an item through sev
 
 | Permission | In the API | May |
 | --- | --- | --- |
-| **View without secrets** | `view_without_secrets` | See the items without their secrets, and send an API credential's request |
+| **View without secrets** | `view_without_secrets` | See the items without their secrets, and [use](#use) them in requests, commands and files |
 | **View** | `view` | Reveal and copy secrets, see TOTP codes, download attachments, sign in with passkeys |
 | **Edit** | `edit` | Add, change, trash and restore items, assign them to collections, add attachments and passkeys |
 | **Manage** | `manage` | Delete items for good, change the collection's name and members, delete the collection, give agents access |
@@ -45,7 +45,7 @@ You can give an agent an item, a collection or your own vault, for 1 to 365 days
 
 | Permission | In the API | The agent may |
 | --- | --- | --- |
-| **View without secrets** | `use` | See the items, and send an API credential's request. Beacon adds the secret and takes it out of the answer |
+| **View without secrets** | `use` | See the items, and [use](#use) them in requests, commands and files. Beacon puts the secret in and takes it out of the result |
 | **View** | `read` | Also read the secrets, giving a reason that is recorded, download attachments, and [export](#export) what it can read |
 | **Edit** | `edit` | Also add, change, trash and restore items, add attachments, and [import](#import-formats) a file |
 | **Manage** | `manage` | Also delete items for good, change the collection's name and members, and give other agents access |
@@ -55,8 +55,94 @@ You can give an agent an item, a collection or your own vault, for 1 to 365 days
 - An agent that gives another agent access gives no more than its own permission, and for no longer.
 - An agent exports a collection only when its owner manages it. Its files leave out passkeys.
 - Emergency access, Sends, favourites, and making or using passkeys stay with people.
+- An item's **Access** shows when each agent last used it. `GET /api/v1/vault/grants?agent=NAME` lists what one agent was given, with `last_used`.
 
-An endpoint is never at a loopback, private or link-local address. With **Allowed API hosts** (`credentials.allowed_hosts`) set, it must be on one of them.
+## Use a secret without reading it {#use}
+
+An agent that needs a password or a key for a task can have Beacon put it where it belongs. The agent names the item and gets the result, with `[secret:ITEM]` wherever the value was. **View without secrets** is enough for this.
+
+| Where it goes | MCP | REST |
+| --- | --- | --- |
+| [A request](#use-request) | `use_secret` | `POST /api/v1/vault/items/{id}/use` |
+| [A command](#use-command) | `run_command` with `secrets` | `POST /api/v1/machines/{name}/run`, `POST /api/v1/jobs` |
+| [A file](#use-file) | `write_file` with `secrets` | `PUT /api/v1/machines/{name}/files/text` |
+| [A program on its own computer](#vault-run), with **View** | `beacon vault run` in its shell | |
+
+Each use is in the item's activity and the audit log before the value is taken out, with the machine and session, and the agent's [run and reason](ssh.md#run). The command record names the items a command was given.
+
+### In a request {#use-request}
+
+| Item | Goes to | With |
+| --- | --- | --- |
+| API credential | Its endpoint, and paths under it | The secret in its header. The method is its own, or one of its **Other methods** |
+| Login | The host of one of its own `https://` addresses. `uri` chooses between several | The username and password as HTTP Basic, with any method |
+
+- The answer holds the status, the text up to 64 KiB, and the headers for going on: `Link`, `Location`, `Content-Type`, `ETag`, `Last-Modified`, `Retry-After`, `X-Total-Count`, `X-Request-Id` and the rate limits. A redirect is answered, not followed.
+- A request takes up to 20 headers of its own. Refused are the header the secret goes in, `Authorization`, and those that change where a request goes or how it is read, such as `Host`, `X-Forwarded-*`, `X-HTTP-Method-Override`, `Accept-Encoding` and `Range`.
+- The address must be public, also when its name leads to a private one. To use a service in your own network, an owner adds its host to **Allowed API hosts** (`credentials.allowed_hosts`). With hosts in that list, all others are refused.
+
+### In a command {#use-command}
+
+```json
+{
+  "machine": "db-1",
+  "command": "pg_dump -h 127.0.0.1 -U backup shop > /backup/shop.sql",
+  "secrets": [{"id": "743b833d27138fe8c9d18e02c3786e00", "env": "PGPASSWORD"}]
+}
+```
+
+| Each secret has | |
+| --- | --- |
+| `id` | The item |
+| `field` | `password`, `username`, `totp` (the current code), `private_key`, `secret` or a custom field's name. Without it, the password of a login, the secret of an API credential or the private key of an SSH key |
+| One of `env` | The environment variable that holds the value |
+| `file` | The environment variable that holds the path of a temporary file with the value. Only the account can read the file, and it is deleted when the command ends. If the connection breaks before that, `note` in the result says where the file is |
+| `stdin` | `true`: the value is the command's standard input |
+
+A command takes up to 20 secrets, and a job takes them for each machine. The value is never on the command line, so the machine's process list does not show it. It needs nothing set up on the machine.
+
+Telnet devices and databases answer `secret.unsupported`. Beacon [signs in to them](ssh.md#telnet) itself. Saved jobs and self-healing rules take no secrets. An item with **Ask for my password each time** does not go into its owner's own commands.
+
+### In a file {#use-file}
+
+```json
+{
+  "machine": "web-1",
+  "path": "/etc/shop/db.conf",
+  "content": "user = shop\npassword = {{secret:db}}\n",
+  "secrets": [{"id": "743b833d27138fe8c9d18e02c3786e00", "name": "db"}]
+}
+```
+
+A new file can be read by the account only (`0600`), and an existing one keeps its mode. The recorded diff shows `[secret:ITEM]` in place of the value.
+
+### What is taken out {#masking}
+
+Beacon looks for the value in the output, the recording, the transcript, the command record, the diff and the chat message before it keeps or answers any of them. It also finds the value written for JSON, HTML, a URL or a shell, and in base64 or hexadecimal.
+
+::: warning
+A secret can still get out in these ways. Let an agent use an item on machines only if you would trust it with the secret there.
+
+- The command changes the value before it prints it: a part of it, reversed, encrypted, or in base64 together with other text.
+- The command sends the value somewhere else, or writes it to a file that is read later.
+- The administrator of the machine, or the same account, looks at the command's environment while it runs.
+:::
+
+Values shorter than 4 characters are refused, because they cannot be told from other text.
+
+### On the agent's own computer {#vault-run}
+
+```bash
+export BEACON_URL=https://beacon.example.com BEACON_TOKEN=…
+beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:username" -- psql -h db.example.com shop
+```
+
+`beacon vault run` reads the items, starts the program with the values in its environment, and takes them out of what the program prints. An item is named by its id or name, and a field follows after a colon.
+
+- The value leaves Beacon, so this needs **View** (`read`). It is recorded as a read with the reason `vault run`.
+- `BEACON_TOKEN` is the agent's token. With `BEACON_RUN` and `BEACON_REASON` set, the record has them too.
+- The program's exit status is returned. Its output does not go to a terminal directly, so a program with a full screen of its own does not work.
+- `beacon` for Linux and macOS is on the [releases page](https://github.com/openlinkos/beacon/releases).
 
 ## Limits {#limits}
 
@@ -75,7 +161,8 @@ An endpoint is never at a loopback, private or link-local address. With **Allowe
 | Generated passphrase | 3 to 20 words |
 | Generator history | The last 20 values, in the browser tab only |
 | Showing or copying secrets | 60 in ten minutes for each person or agent |
-| Using an API credential | 120 a minute for each person or agent |
+| Using a secret in a request, a command or a file | 120 a minute for each person or agent |
+| Secrets in a command or a file | 20 |
 | Opening Sends | 60 a minute for each address; 10 wrong passwords in ten minutes for each Send |
 
 ## Password prompts {#password}

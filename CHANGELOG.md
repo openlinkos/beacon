@@ -9,9 +9,18 @@
 - With that access, an agent can read, add, change and delete items, import and export them over the API, and give other agents access, within what its owner may do.
 - MCP has two new tools, `save_secret` and `delete_secret`, with which an agent adds, changes and deletes vault items. Their answers show no secrets.
 - `POST /api/v1/silences` silences every alert with the labels you name, for up to 24 hours.
+- An agent can now use a password or a key from the vault in a command or a file on a machine without seeing it. **View without secrets** is enough. Beacon takes the value out of the output, the recording and the records.
+- `use_secret` also signs in with a login's username and password, takes a method and headers, and answers with the headers for paging and rate limits. An API credential can allow several methods, under **Other methods**.
+- `beacon vault run` starts a program on an agent's own computer with secrets from the vault in its environment. The agent needs the permission **View**.
+- An item's **Access** shows when each agent last used it, and the vault's records have the agent's run and reason.
+
+#### Fixed
+
+- A request with an API credential is no longer sent to a private address when the endpoint's name leads to one. For a service in your own network, add its host to **Allowed API hosts** under **Vault › Settings**.
 
 #### Before you upgrade
 
+- An agent with the permission **View without secrets** could only send an API credential's request. It can now also use the item's secret in commands and files on the machines it can log in to, and send requests with a login. End the access where this is too much.
 - An operator can now give in an access rule only what they may use themselves. Rules you have stay as they are, and an owner can still give everything.
 - A job someone else saved can now be switched on only by an owner, or by you when your own agent saved it. Before, any operator could. Switching it off and deleting it are as before.
 - An agent with the role **Operator** can now resume SSH access and end sessions and, with access to all machines, change access rules within its own access. A **Custom** agent with `accounts:write` can now manage people and agents. Check your agents under **User management › Agents**, and choose a smaller role where this is too much.

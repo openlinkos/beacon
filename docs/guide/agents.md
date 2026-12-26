@@ -44,7 +44,7 @@ Open the item in the **Vault** and open **Access**. Under **Agent**, enter the a
 
 ![An item's Access, being given to an agent](/media/guide/agent-secret-en.webp)
 
-- **View without secrets** is enough for an API credential. Beacon adds the secret and sends the request, and the agent receives the result.
+- **View without secrets** is enough when a request, a command on a machine or a configuration file needs the secret. Beacon [puts it in](../reference/vault.md#use), and the agent receives the result.
 - **View** also lets the agent read secrets, and every read is recorded.
 - **Edit** and **Manage** let it [look after the items](../reference/vault.md#agents) for you.
 

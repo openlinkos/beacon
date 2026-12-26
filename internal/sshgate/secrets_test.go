@@ -169,7 +169,7 @@ func TestSecretsUnderEachShell(t *testing.T) {
 			if name == "busybox" {
 				sh = "#!/bin/sh\nexec " + quote(path) + " sh \"$@\"\n"
 			}
-			if err := os.WriteFile(filepath.Join(bin, "sh"), []byte(sh), 0o755); err != nil { //nolint:gosec // a program
+			if err := os.WriteFile(filepath.Join(bin, "sh"), []byte(sh), 0o755); err != nil {
 				t.Fatal(err)
 			}
 			values := []SecretValue{{Value: testPassword}, {Value: testKey}, {Value: "/nowhere"}, {Value: "a\n\n b\\ \r\n"}}
@@ -370,8 +370,8 @@ func TestWriteFileWithSecrets(t *testing.T) {
 	}
 
 	// a file that had another password: its mode stays, and that password is not on record either
-	_ = os.WriteFile(filepath.Join(dir, "old.conf"), []byte("user = web\npassword = Winter-2019 # ours\n"), 0o640) //nolint:gosec // the test's
-	_ = os.Chmod(filepath.Join(dir, "old.conf"), 0o640)                                                            //nolint:gosec // the test's
+	_ = os.WriteFile(filepath.Join(dir, "old.conf"), []byte("user = web\npassword = Winter-2019 # ours\n"), 0o640)
+	_ = os.Chmod(filepath.Join(dir, "old.conf"), 0o640)
 	_, rec = write("old.conf", conf, db)
 	if fi, _ := os.Stat(filepath.Join(dir, "old.conf")); fi.Mode().Perm() != 0o640 {
 		t.Errorf("an existing file's mode: %v", fi.Mode())

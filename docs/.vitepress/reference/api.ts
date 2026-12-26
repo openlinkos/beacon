@@ -309,6 +309,7 @@ const more: Record<string, Words> = {
   'edit.ambiguous': { en: 'old_string occurs more than once. Give more of the text around it, or replace_all.', zh: 'old_string 出现了多次，请多给一些上下文，或使用 replace_all。' },
   'edit.no_match': { en: 'old_string is not in the file.', zh: '文件里没有 old_string。' },
   'kube.spdy': { en: 'exec and attach need kubectl 1.30 or later.', zh: 'exec 和 attach 需要 kubectl 1.30 或更新的版本。' },
+  'secret.unsupported': { en: 'Secrets go into commands and files over SSH only, not to a Telnet device or a database.', zh: '密钥只能用在通过 SSH 执行的命令和写入的文件里，Telnet 设备和数据库不支持。' },
   'token.not_renewable': { en: 'This token is not renewed: enrol the machine again, or refresh the sign-in.', zh: '这个令牌不能续期：重新登记机器，或刷新登录。' },
   'token.not_yours': { en: 'A token renews only itself.', zh: '令牌只能为自己续期。' },
   'token.too_soon': { en: 'Renewed less than 24 hours ago.', zh: '24 小时内已经续期过。' },

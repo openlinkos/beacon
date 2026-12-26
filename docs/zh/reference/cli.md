@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f4ea8689
+sourceHash: sha256-bd5f7a4b
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -203,6 +203,7 @@ docker compose exec beacon beacon machine list
 | `beacon vault import -collection Ops -format bitwarden_json export.json` | 把文件导入集合 |
 | `beacon vault export -collection Ops -password-file password -out ops.json` | 导出集合，用密码加密 |
 | `beacon vault purge` | 立即删除回收站里满 30 天的条目和过期的 Send |
+| `beacon vault run -env PGPASSWORD="Shop database" -- psql -h db.example.com` | [运行程序](vault.md#vault-run)，密钥放在环境变量里。可以在任何电脑上运行，需要设置 `BEACON_URL`，并把 Agent 的令牌放在 `BEACON_TOKEN` 里 |
 
 <CliHelp of="vault" />
 

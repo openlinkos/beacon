@@ -333,7 +333,7 @@ func TestSecretsNeverPassThrough(t *testing.T) {
 			if err != nil || d.IsDir() {
 				return err
 			}
-			b, err := os.ReadFile(path) //nolint:gosec // the test's own directories
+			b, err := os.ReadFile(path)
 			if bytes.Contains(b, []byte("Fx-9 lent")) {
 				t.Errorf("the secret is kept in %s", path)
 			}
@@ -453,7 +453,7 @@ func runningSSHD(t *testing.T) (string, ssh.PublicKey, func() string) {
 			_ = ssh.Unmarshal(r.Payload, &p)
 			_, _ = asked.Write([]byte(p.Command + "\n"))
 			_ = r.Reply(true, nil)
-			cmd := exec.Command("sh", "-c", p.Command) //nolint:gosec // what the test's own commands are
+			cmd := exec.Command("sh", "-c", p.Command)
 			cmd.Stdout, cmd.Stderr = ch, ch.Stderr()
 			in, err := cmd.StdinPipe()
 			if err != nil || cmd.Start() != nil {
@@ -462,7 +462,7 @@ func runningSSHD(t *testing.T) (string, ssh.PublicKey, func() string) {
 			go func() { _, _ = io.Copy(in, ch); _ = in.Close() }()
 			go ssh.DiscardRequests(reqs)
 			_ = cmd.Wait()
-			_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(cmd.ProcessState.ExitCode())})) //nolint:gosec // 0 to 255
+			_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{uint32(cmd.ProcessState.ExitCode())}))
 			return
 		}
 	}

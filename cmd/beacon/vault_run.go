@@ -84,7 +84,7 @@ func vaultRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // runMasked runs a command with the environment given, passes its input and the signals sent to this
 // process on, and writes what it prints without the secrets.
 func runMasked(args, env []string, masks *mask.Masker, stdin io.Reader, stdout, stderr io.Writer) int {
-	cmd := exec.Command(args[0], args[1:]...) //nolint:gosec // running what the caller names is what this is for
+	cmd := exec.CommandContext(context.Background(), args[0], args[1:]...) //nolint:gosec // running what the caller names is what this is for
 	cmd.Env = env
 	cmd.Stdin = stdin
 	out, errs := &maskedWriter{w: stdout, s: masks.Stream()}, &maskedWriter{w: stderr, s: masks.Stream()}

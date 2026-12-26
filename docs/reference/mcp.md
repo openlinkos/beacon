@@ -48,6 +48,8 @@ To [import](api.md#import) passwords, an agent sends the file from its disk to t
 
 ## Vault {#vault}
 
+To use a secret in a request, a command or a file without reading it, see [Vault](vault.md#use).
+
 <McpTools area="vault" />
 
 ## Prompts {#prompts}
