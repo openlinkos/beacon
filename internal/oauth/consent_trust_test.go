@@ -121,8 +121,8 @@ func TestDocumentsFetchedOnlyForSignedInPeople(t *testing.T) {
 	}
 }
 
-// TestConsentPageSaysWhoAsks: the consent page never offers, by default, an existing agent made for
-// another client, says where what the client says about itself comes from, and makes plain when the
+// TestConsentPageSaysWhoAsks: the consent page never chooses, for a website, an existing agent it did not sign
+// in as before, says where what the client says about itself comes from, and makes plain when the
 // answer goes to a website.
 func TestConsentPageSaysWhoAsks(t *testing.T) {
 	b := start(t)
@@ -140,8 +140,11 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 		t.Fatalf("consent: %d %s", code, page)
 	}
 	m := agentFieldRe.FindStringSubmatch(page)
-	if m == nil || m[1] == "claude-code" || !strings.HasPrefix(m[1], "claude-code-") {
-		t.Errorf("the agent offered for a client that names itself after an existing agent: %v", m)
+	if chosen(page) != "+" || m == nil || m[1] == "claude-code" || !strings.HasPrefix(m[1], "claude-code-") {
+		t.Errorf("the agent chosen for a website that names itself after an existing agent: %q, %v", chosen(page), m)
+	}
+	if !strings.Contains(page, `name="as" value="claude-code"`) {
+		t.Errorf("bob's agent is not among those to sign in as: %s", page)
 	}
 	if !strings.Contains(page, "It registered itself at") || !strings.Contains(page, "as anyone can under any name") {
 		t.Errorf("the page does not say the client registered itself: %s", page)
@@ -165,8 +168,8 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 		t.Fatalf("the agent made for the client: %q", made)
 	}
 	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil)
-	if m := agentFieldRe.FindStringSubmatch(page); m == nil || m[1] != made {
-		t.Errorf("the agent made for this client is not offered again: %v, want %s", m, made)
+	if chosen(page) != made {
+		t.Errorf("the agent made for this client is not chosen again: %q, want %s", chosen(page), made)
 	}
 
 	// a client on the loopback: no warning about a website
@@ -190,7 +193,15 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	if !strings.Contains(page, "from a document on "+host) {
 		t.Errorf("a document client's page does not name the document's host %s: %s", host, page)
 	}
-	if m := agentFieldRe.FindStringSubmatch(page); m == nil || m[1] == "claude-code" || m[1] == made {
-		t.Errorf("the agent offered to another client of the same name: %v", m)
+	// a program on this computer: the agent bob made for it, which nothing signs in as yet, not the website's
+	if chosen(page) != "claude-code" {
+		t.Errorf("the agent chosen for a local client named as one nothing uses: %q", chosen(page))
+	}
+	if _, _, err := b.env.Store.CreateAgentToken("claude-code", 24*time.Hour, "bob"); err != nil {
+		t.Fatal(err)
+	}
+	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+authorizeQuery(docURL, "http://localhost:5555/callback", "s", challenge(strings.Repeat("v", 50)), "").Encode(), nil)
+	if chosen(page) != "+" {
+		t.Errorf("the agent chosen for a local client named as one in use: %q", chosen(page))
 	}
 }

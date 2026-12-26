@@ -168,7 +168,7 @@
 @media (hover: none) { .mono-copy .icon-btn { opacity: 1; } }
 /* a line to copy */
 .copy-line { display: flex; align-items: center; gap: 4px; min-width: 0; min-height: 32px; padding: 2px 2px 2px 12px; border-radius: var(--radius-md); box-shadow: var(--line-inside); }
-.copy-line code { flex: 1; min-width: 0; font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.copy-line code { flex: 1; min-width: 0; max-height: 260px; padding: 4px 0; overflow-y: auto; white-space: pre-wrap; font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
 .copy-line .icon-btn { align-self: flex-start; }
 .dialog-body:has(> .copy-line) > p { margin: 0; }
 

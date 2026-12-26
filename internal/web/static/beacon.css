@@ -110,6 +110,8 @@
 .ol-check:has(.ol-mono) { min-width: 0; overflow-wrap: anywhere; }
 .ol-fieldset .ol-cluster { gap: 0.25rem 1rem; }
 .bc-consent-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+/* a new agent's name, role and machines are asked only for a new agent */
+form:has(#as-new:not(:checked)) .bc-consent-new { display: none; }
 
 /* ---- narrow screens */
 @media (max-width: 640px) {

@@ -1,5 +1,5 @@
-// The two ways a program connects to Beacon, a page each: MCP (/mcp: Claude Code, Codex and other
-// clients, and the tools they get) and the REST API (/api: its address, how to authenticate, and the
+// The two ways a program connects to Beacon, a page each: MCP (/mcp: its address and the tools; a client is
+// connected with Connect agent, agents-connect.tsx) and the REST API (/api: its address, how to authenticate, and the
 // routes the tools stand for). Who the caller is and what Beacon offers come from GET /api/v1/me; the
 // tools are listed here, by the areas MCP groups them in (internal/api/tools.go has the same names,
 // which a test keeps in step).
@@ -23,7 +23,7 @@ const machine = (name: string, rest: string, access: Access, summary: string, sc
 
 const areas: Area[] = [
   { id: 'identity', title: msg('Identity'), icon: 'users', tools: [
-    { name: 'whoami', rest: 'GET /api/v1/me', access: 'read', summary: msg('Inspect caller identity, owner, preset, effective scopes, machines and credential expiry.') },
+    { name: 'whoami', rest: 'GET /api/v1/me', access: 'read', summary: msg('Read who the caller is: owner, role, scopes, machines and credential expiry.') },
   ] },
   { id: 'overview', title: msg('Overview'), icon: 'layout-dashboard', tools: [
     { name: 'get_overview', rest: 'GET /api/v1/overview', access: 'read', summary: msg('Read outages, uptime against the period before, changes, sessions and what expires soon.') },
@@ -111,7 +111,6 @@ export function McpPage() {
   const unavailable = useUnavailable()
   const [query, setQuery] = useState('')
   const [mineOnly, setMineOnly] = useState(false)
-  const mcp = fullURL(me.links.mcp)
 
   const all = areas.flatMap(a => a.tools)
   const usable = all.filter(tool => !unavailable(tool)).length
@@ -132,18 +131,11 @@ export function McpPage() {
 
   return (
     <div className="page-stack">
-      <PageHeader title={t('MCP')} />
+      <PageHeader title={t('MCP')} actions={me.kind === 'person' && <Link className="button primary" href={href('/agents?connect=1')}><Icon name="plus" size="xs" /><span>{t('Connect agent')}</span></Link>} />
 
       <SettingsPage>
-        <SettingsGroup title={t('Connect a client')}>
-          <p className="setting-line">{t('Add Beacon to the client, then sign in from it.')}</p>
-          <CopyRow name="Claude Code" text={`claude mcp add --transport http --scope user beacon ${mcp}`} />
-          <CopyRow name="Codex" text={`codex mcp add beacon --url ${mcp}`} />
-          <CopyRow name={t('Other MCP clients')} text={mcp} />
-          <p className="setting-line">
-            {t('A client that cannot sign in uses an agent’s token.')}{' '}
-            <Link href={href('/agents')}>{t('Agents')}</Link>
-          </p>
+        <SettingsGroup title={t('Address')}>
+          <CopyRow name={t('MCP address')} text={fullURL(me.links.mcp)} />
         </SettingsGroup>
 
         <header className="settings-part">

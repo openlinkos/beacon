@@ -86,7 +86,7 @@ func TestPeopleOverTheSocket(t *testing.T) {
 	if err != nil || !strings.HasPrefix(out.Secret, store.TokenPrefix) || out.Agent.Actor != "alice / ci" || len(out.Snippets) < 3 {
 		t.Fatalf("agent add: %+v %v", out, err)
 	}
-	if !strings.Contains(out.Snippets[0].Text, "claude mcp add --transport http beacon") || !strings.Contains(out.Snippets[0].Text, out.Secret) {
+	if !strings.Contains(out.Snippets[0].Text, "claude mcp add --transport http --scope user beacon") || !strings.Contains(out.Snippets[0].Text, out.Secret) {
 		t.Errorf("snippets: %+v", out.Snippets)
 	}
 	// custom scopes from the command line, still within the owner's role

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/openlinkos/beacon/internal/api"
 	"github.com/openlinkos/beacon/internal/bridge"
@@ -19,20 +20,21 @@ import (
 // /oauth/authorize, where an MCP client such as Claude Code or Codex sends a person to let it use Beacon
 // (package oauth speaks the rest of the protocol). The person signs in to the console with their account
 // if they have not, and sees who asks, where they will be sent back to, and what they allow: the agent it
-// acts as (made, or reused by its name), its preset (the strongest their role allows unless the client
-// asked for less, and they may lower it), its machines, and for how long. Allowing makes the code the
-// client exchanges for its tokens; denying tells the client so. A token's sign-in cannot allow a client:
-// an OAuth client always acts for a person.
+// acts as, one of theirs or a new one, and for how long. Allowing makes the code the client exchanges for its
+// tokens; denying tells the client so. A token's sign-in cannot allow a client: an OAuth client always acts
+// for a person.
 //
-// The machines are all of them, or only those ticked: ticking none is asked again, never taken for all.
-// A reused agent's sign-in reaches no machine the agent does not, and none for longer than the agent
-// does; a reused agent that reaches no machine is allowed with none.
+// An agent they have stays as it is, and the page says what it may do. For a new one they choose its name, its
+// role (the strongest their own allows unless the client asked for less, never an owner's by itself) and its
+// machines: all of them, or only those ticked, where ticking none is asked again, never taken for all. What is
+// sent of these with an agent they have is not read.
 //
-// The owner preset takes a recent sign-in, as an agent's token does: without one the form comes back with
-// what they chose and asks for their password, and their code when they sign in with one (consentConfirm).
+// An agent with the owner role takes a recent sign-in, as an agent's token does: without one the form comes
+// back with what they chose and asks for their password, and their code when they sign in with one
+// (consentConfirm). None is chosen for them.
 
 type consentLabels struct {
-	Agent, Preset, Machines, All, Some, Duration, Allow, Deny, Password, Code string
+	Agent, New, Name, Role, Machines, All, Some, Duration, Allow, Deny, Password, Code string
 }
 
 type consentPage struct {
@@ -40,14 +42,12 @@ type consentPage struct {
 	L                  consentLabels
 	Heading            string
 	Fields             []kv
+	Agents             []option // the person's, to act as; none: the client gets a new one
+	New                bool     // a new agent is chosen
 	AgentName          string
-	Presets, Durations []option
+	Roles, Durations   []option
 	Machines           []option
 	AllMachines        bool
-	CanAll             bool
-	// NoMachines says that a reused agent reaches no machine, so that there is nothing to choose: the
-	// sign-in reaches none.
-	NoMachines         string
 	Error, Broken      string
 	BrokenWhy          string // what the checks found, in English as an API error: why a client is unknown
 	SignedInAs, Return string
@@ -102,8 +102,8 @@ func (s *Server) oauthBroken(w http.ResponseWriter, r *http.Request, p *oauth.Pr
 
 func (s *Server) consentLabels() consentLabels {
 	return consentLabels{
-		Agent:  s.t("Agent name"),
-		Preset: s.t("Permissions"), Machines: s.t("Machines"), Some: s.t("Only these"),
+		Agent: s.t("Agent"), New: s.t("New agent"), Name: s.t("Name"),
+		Role: s.t("Role"), Machines: s.t("Machines"), Some: s.t("Only these"),
 		Duration: s.t("Valid for"), Allow: s.t("Allow"), Deny: s.t("Deny"),
 		All:      s.t("All machines, including ones added later"),
 		Password: s.t("Password"), Code: s.t("Code"),
@@ -172,53 +172,80 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 	s.consentForm(w, r, v, q, http.StatusOK, s.consentDefaults(v, q))
 }
 
-// consentChoice is what the person chose, or what the form starts with: Machines all of them, or those
-// ticked.
+// consentChoice is what the person chose, or what the form starts with: As is the agent of theirs the client
+// acts as, asNew for a new one, and "" while they have to choose. Name, Preset and Machines are the new one's,
+// Machines all of them, or those ticked.
 type consentChoice struct {
-	Agent, Preset string
-	Machines      store.MachineAccess
-	Duration      int // index in oauth.Durations
-	Problem       string
-	Confirm       *consentConfirm
+	As, Name, Preset string
+	Machines         store.MachineAccess
+	Duration         int // index in oauth.Durations
+	Problem          string
+	Confirm          *consentConfirm
 }
 
-// consentDefaults are what the consent form starts with: the person's agent made for this client, or a
-// new name after the client's (never an existing agent made for another client, or for none: the name
-// is the client's own say); the strongest preset the client asked for within the person's role (or the
-// role's own), never the owner's, which a person chooses knowingly; all machines (a reused agent's own, when it names them); 30 days.
+// asNew is the form's value for a new agent: no agent has such a name (store.ValidAgentName).
+const asNew = "+"
+
+// consentDefaults are what the consent form starts with: the agent of the person's the client is expected to
+// act as (expectedAgent), or a new one named after the client; for that one the strongest preset the client
+// asked for within the person's role (or the role's own), never the owner's, and all machines; 30 days. An
+// agent with the owner role is never chosen for them: where one is expected, they choose.
 func (s *Server) consentDefaults(v *viewer, q oauth.Request) consentChoice {
-	c := consentChoice{Duration: 1, Machines: store.AllAccess()}
 	role := v.Account.Role
-	found := false
-	for _, a := range s.Store.Agents(v.Account.Username) { // the person's agent for this client: the one named after it, or another
-		if a.Client == q.ClientID && (!found || a.Name == store.AgentName(q.ClientName)) {
-			c.Agent, found = a.Name, true
+	c := consentChoice{As: asNew, Duration: 1, Machines: store.AllAccess(), Preset: store.PresetFor(role)}
+	if a, ok := s.expectedAgent(v, q); ok {
+		c.As = a.Name
+		if a.Preset == store.PresetOwner {
+			c.As = ""
 		}
 	}
-	if !found {
-		c.Agent = s.newAgentName(store.AgentName(q.ClientName), v.Account.Username)
-	}
-	c.Preset = store.PresetFor(role)
-	if asked := q.Presets(); len(asked) > 0 {
-		best := ""
-		for _, p := range store.Presets {
-			if slices.Contains(asked, p) && store.PresetWithin(p, role) {
-				best = p
-			}
-		}
-		if best != "" {
-			c.Preset = best
-		}
-	}
-	if a, ok := s.Store.Agent(c.Agent); ok && a.Owner == v.Account.Username { // reused: never more than it may already do
-		if a.Preset != store.PresetCustom && !store.PresetAtMost(c.Preset, a.Preset) {
-			c.Preset = a.Preset
-		}
-		if !a.IsAll() {
-			c.Machines = store.NamedAccess(a.Live(s.now()).Machines...)
+	c.Name = s.newAgentName(store.AgentName(q.ClientName), v.Account.Username)
+	asked := q.Presets()
+	for _, p := range store.Presets { // the strongest last
+		if slices.Contains(asked, p) && store.PresetWithin(p, role) {
+			c.Preset = p
 		}
 	}
 	return c
+}
+
+// expectedAgent is the agent of the person's that a client asking to sign in is taken to be: the one it
+// signed in as before, the one named after it first. A program on the person's own computer may also be the one
+// they just made for it: an agent no credential of which works, named after the client, or else the last one
+// made within the hour that no client signed in as. A website gets no such guess, since its name is its own say.
+func (s *Server) expectedAgent(v *viewer, q oauth.Request) (store.Agent, bool) {
+	now, named := s.now(), store.AgentName(q.ClientName)
+	var before, waiting []store.Agent
+	for _, a := range s.Store.Agents(v.Account.Username) {
+		switch {
+		case a.Ended(now):
+		case a.Client == q.ClientID:
+			before = append(before, a)
+		case q.RedirectLocal() && (a.Name == named || a.Client == "" && now.Sub(a.Created) < time.Hour) && !s.credentialed(a.Name, now):
+			waiting = append(waiting, a)
+		}
+	}
+	for _, list := range [][]store.Agent{before, waiting} {
+		if len(list) > 0 {
+			slices.SortFunc(list, func(a, b store.Agent) int {
+				if (a.Name == named) != (b.Name == named) {
+					if a.Name == named {
+						return -1
+					}
+					return 1
+				}
+				return b.Created.Compare(a.Created)
+			})
+			return list[0], true
+		}
+	}
+	return store.Agent{}, false
+}
+
+// credentialed reports whether some credential of the agent works at now.
+func (s *Server) credentialed(agent string, now time.Time) bool {
+	return slices.ContainsFunc(s.Store.AgentTokens(agent), func(t store.Token) bool { return now.Before(t.Expires) }) ||
+		slices.ContainsFunc(s.Store.Grants(agent), func(g store.Grant) bool { return now.Before(g.Expires) })
 }
 
 // newAgentName is a name for a new agent after base that no agent has: base; base-username when someone
@@ -262,37 +289,27 @@ func (s *Server) consentProvenance(page *consentPage, q oauth.Request) {
 func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, q oauth.Request, status int, c consentChoice) {
 	name := q.ClientName
 	page := consentPage{shell: s.bare(s.t("Allow %s", name)), L: s.consentLabels(), Heading: s.t("%s wants to use Beacon as you", name),
-		AgentName: c.Agent, Presets: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), CanAll: true, Error: c.Problem, Confirm: c.Confirm,
+		New: c.As == asNew, AgentName: c.Name, Roles: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), Error: c.Problem, Confirm: c.Confirm,
 		SignedInAs: s.t("Signed in as %s (%s).", v.Account.DisplayName, v.Account.Username),
 		Return:     s.t("Either answer returns you to %s.", q.FormAction())}
 	s.consentProvenance(&page, q)
 	page.CSRF = v.Session.CSRF
-	reused, isReused := s.Store.Agent(c.Agent)
-	isReused = isReused && reused.Owner == v.Account.Username
-	if isReused && reused.Preset != store.PresetCustom { // a reused agent: no preset beyond its own
-		page.Presets = slices.DeleteFunc(page.Presets, func(o option) bool { return !store.PresetAtMost(o.Value, reused.Preset) })
-	}
 	for k, vals := range q.Fields() {
 		page.Fields = append(page.Fields, kv{K: k, V: vals[0]})
 	}
 	slices.SortFunc(page.Fields, func(a, b kv) int { return strings.Compare(a.K, b.K) })
-	agentAccess := v.Principal.MachineAccess // a new agent: what the person reaches
-	if isReused {
-		agentAccess = reused.Live(s.now())
-		page.CanAll = agentAccess.IsAll() // a reused agent that names its machines: no more than those
-		page.AllMachines = page.AllMachines && page.CanAll
-	}
-	for _, m := range s.Store.Machines() {
-		if !agentAccess.Covers(m.Name) {
-			continue // a reused agent: no machine beyond its own
+	for _, a := range s.Store.Agents(v.Account.Username) {
+		if !a.Ended(s.now()) {
+			page.Agents = append(page.Agents, option{Value: a.Name, Label: a.Name, Help: s.agentWords(a), Selected: a.Name == c.As})
 		}
-		page.Machines = append(page.Machines, option{Value: m.Name, Label: m.Name, Selected: !c.Machines.IsAll() && c.Machines.Names(m.Name)})
+	}
+	page.New = page.New || len(page.Agents) == 0
+	for _, m := range s.Store.Machines() {
+		if v.Principal.Covers(m.Name) { // a new agent: what the person reaches
+			page.Machines = append(page.Machines, option{Value: m.Name, Label: m.Name, Selected: !c.Machines.IsAll() && c.Machines.Names(m.Name)})
+		}
 	}
 	slices.SortFunc(page.Machines, func(a, b option) int { return strings.Compare(a.Value, b.Value) })
-	if !page.CanAll && len(page.Machines) == 0 { // nothing to choose
-		page.AllMachines = false
-		page.NoMachines = s.t("Agent %s reaches no machines", c.Agent)
-	}
 	for i, d := range oauth.Durations {
 		label := s.t("%d days", int(d.Hours()/24))
 		if d.Hours() == 24 {
@@ -302,6 +319,24 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 	}
 	consentCSP(w, q)
 	s.renderStatus(w, status, consentTmpl, page)
+}
+
+// agentWords says what an agent may do now: its role, its machines and its end.
+func (s *Server) agentWords(a store.Agent) string {
+	access := a.Live(s.now())
+	words := []string{s.presetName(a.Preset)}
+	switch {
+	case access.IsAll():
+		words = append(words, s.t("All machines"))
+	case access.None():
+		words = append(words, s.t("No machines"))
+	default:
+		words = append(words, strings.Join(access.Machines, ", "))
+	}
+	if !a.Ends.IsZero() {
+		words = append(words, s.t("until %s", s.clock(a.Ends)))
+	}
+	return strings.Join(words, " · ")
 }
 
 func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
@@ -332,20 +367,40 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, s.OAuth.Denied(r, q), http.StatusSeeOther) //nolint:gosec // G710: the client's registered redirect URI, checked by Parse
 		return
 	}
-	c := consentChoice{Agent: strings.TrimSpace(f.Get("agent")), Preset: f.Get("preset"), Machines: store.AllAccess()}
+	c := consentChoice{As: f.Get("as"), Name: strings.TrimSpace(f.Get("agent")), Preset: f.Get("preset"), Machines: store.AllAccess()}
 	i, err := strconv.Atoi(f.Get("duration"))
 	if err != nil || i < 0 || i >= len(oauth.Durations) {
 		i = 1
 	}
 	c.Duration = i
-	access, why := s.consentMachines(f, &c)
-	if why != "" {
-		c.Problem = why
-		s.consentForm(w, r, v, q, http.StatusBadRequest, c)
-		return
+	again := func(status int, problem string) {
+		c.Problem = problem
+		s.consentForm(w, r, v, q, status, c)
+	}
+	owner := false
+	if c.As == asNew {
+		if why := s.consentNew(v, f, &c); why != "" {
+			again(http.StatusBadRequest, why)
+			return
+		}
+		owner = c.Preset == store.PresetOwner
+	} else {
+		a, ok := s.Store.Agent(c.As)
+		switch {
+		case c.As == "":
+			again(http.StatusBadRequest, s.t("Choose an agent."))
+			return
+		case !ok || a.Owner != v.Account.Username: // somebody else's is not there either
+			again(http.StatusBadRequest, s.t("You have no agent called %s. Choose another.", c.As))
+			return
+		case a.Ended(s.now()):
+			again(http.StatusBadRequest, s.t("Agent %s has ended. Choose another.", c.As))
+			return
+		}
+		owner = a.Preset == store.PresetOwner
 	}
 	who := s.actor(v)
-	if c.Preset == store.PresetOwner && !who.Recent {
+	if owner && !who.Recent {
 		if !s.confirmed(r, v, &c) {
 			s.consentForm(w, r, v, q, http.StatusForbidden, c)
 			return
@@ -353,24 +408,20 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		who.Recent = true
 	}
 	until := s.now().Add(oauth.Durations[i])
-	a, machines, err := s.Bridge.OAuthAgent(r.Context(), who, q.ClientID, q.ClientName, c.Agent, c.Preset, access, until)
+	var a store.Agent
+	if c.As == asNew {
+		a, err = s.Bridge.OAuthAgent(r.Context(), who, q.ClientID, q.ClientName, c.Name, c.Preset, c.Machines, until)
+	} else {
+		a, err = s.Bridge.SignInAgent(r.Context(), who, q.ClientID, q.ClientName, c.As, until)
+	}
 	if err != nil {
-		switch {
-		case errors.Is(err, store.ErrExists):
-			c.Problem = s.t("That name is taken: choose another.")
-		case errors.Is(err, bridge.ErrUnrecorded):
-			c.Problem = s.t("The audit log cannot be written, so nothing changed: try again later.")
-		default:
-			c.Problem = s.t("That did not work. Check the name (2 to 40 lower-case letters, digits, dots, dashes or underscores), the machines and the preset.")
-		}
-		s.consentForm(w, r, v, q, http.StatusBadRequest, c)
+		again(http.StatusBadRequest, s.consentProblem(err, c))
 		return
 	}
-	to, err := s.OAuth.Code(r, q, a.Name, c.Preset, machines, until)
+	to, err := s.OAuth.Code(r, q, a.Name, until)
 	if err != nil {
 		s.log().Error("oauth: issuing a code failed", "err", err)
-		c.Problem = s.t("That did not work: see the log.")
-		s.consentForm(w, r, v, q, http.StatusInternalServerError, c)
+		again(http.StatusInternalServerError, s.t("That did not work: see the log."))
 		return
 	}
 	consentCSP(w, q)
@@ -420,20 +471,36 @@ func (s *Server) confirmed(r *http.Request, v *viewer, c *consentChoice) bool {
 	return false
 }
 
-// consentMachines reads the machines the person chose into c, and returns the grant's machine access, or
-// what to ask again: no machine ticked under only these, a machine that is not enrolled. none, which the
-// form sends for a reused agent that reaches no machine, is none: never all.
-func (s *Server) consentMachines(f url.Values, c *consentChoice) (store.MachineAccess, string) {
-	enrolled := map[string]bool{}
-	for _, m := range s.Store.Machines() {
-		enrolled[m.Name] = true
+// consentNew checks what the person chose for a new agent, and reads its machines into c; it returns what is
+// wrong with it, for them to put right.
+func (s *Server) consentNew(v *viewer, f url.Values, c *consentChoice) string {
+	if store.ValidAgentName(c.Name) != nil {
+		return s.t("Use 2 to 40 lower-case letters, digits, dots, dashes or underscores in the name.")
 	}
-	var names []string
-	for _, name := range f["machine"] {
-		if !enrolled[name] {
-			return store.MachineAccess{}, s.t("Choose machines from the list.")
+	if a, taken := s.Store.Agent(c.Name); taken {
+		if a.Owner == v.Account.Username {
+			return s.t("You have an agent called %s. Choose it above, or another name.", c.Name)
 		}
-		names = append(names, name)
+		return s.t("That name is taken: choose another.")
+	}
+	if !store.PresetWithin(c.Preset, v.Account.Role) {
+		return s.t("Choose a role from the list.")
+	}
+	return s.consentMachines(v, f, c)
+}
+
+// consentMachines reads the machines the person chose into c, and returns what to ask again: no machine ticked
+// under only these, a machine that is not enrolled or that they do not reach.
+func (s *Server) consentMachines(v *viewer, f url.Values, c *consentChoice) string {
+	reached := map[string]bool{}
+	for _, m := range s.Store.Machines() {
+		reached[m.Name] = v.Principal.Covers(m.Name)
+	}
+	names := f["machine"]
+	for _, name := range names {
+		if !reached[name] {
+			return s.t("Choose machines from the list.")
+		}
 	}
 	switch f.Get("machines") {
 	case "all":
@@ -441,15 +508,27 @@ func (s *Server) consentMachines(f url.Values, c *consentChoice) (store.MachineA
 	case "some":
 		c.Machines = store.NamedAccess(names...)
 		if len(names) == 0 {
-			return store.MachineAccess{}, s.t("Tick at least one machine, or choose all machines.")
-		}
-	case "none":
-		c.Machines = store.NamedAccess()
-		if len(names) > 0 {
-			return store.MachineAccess{}, s.t("Choose machines from the list.")
+			return s.t("Tick at least one machine, or choose all machines.")
 		}
 	default:
-		return store.MachineAccess{}, s.t("Choose which machines it reaches.")
+		return s.t("Choose which machines it reaches.")
 	}
-	return c.Machines, ""
+	return ""
+}
+
+// consentProblem says why a client was not allowed after all, though what the person chose was right when it was
+// checked: somebody took the name, or changed the agent, meanwhile.
+func (s *Server) consentProblem(err error, c consentChoice) string {
+	switch {
+	case errors.Is(err, store.ErrExists):
+		return s.t("That name is taken: choose another.")
+	case errors.Is(err, store.ErrNotFound):
+		return s.t("You have no agent called %s. Choose another.", c.As)
+	case errors.Is(err, bridge.ErrUnrecorded):
+		return s.t("The audit log cannot be written, so nothing changed: try again later.")
+	case errors.Is(err, bridge.ErrForbidden), errors.Is(err, bridge.ErrRecentSignIn):
+		return s.t("Your role or your machines changed meanwhile. Try again.")
+	}
+	s.log().Error("oauth: allowing a client failed", "err", err)
+	return s.t("That did not work: see the log.")
 }

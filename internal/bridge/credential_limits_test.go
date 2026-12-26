@@ -254,6 +254,9 @@ func TestAccessIsRecordedOrRefused(t *testing.T) {
 	if _, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "codex", Owner: "bob", Preset: "readonly", Machines: store.NamedAccess("box")}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "hers", Owner: "alice", Preset: "readonly"}); err != nil {
+		t.Fatal(err)
+	}
 	disabled := true
 	if _, err := e.Bridge.UpdateUser(ctx, cli, "bob", bridge.UserChange{Disabled: &disabled}); err != nil {
 		t.Fatal(err)
@@ -287,7 +290,11 @@ func TestAccessIsRecordedOrRefused(t *testing.T) {
 			return err
 		}(),
 		"allowing an OAuth client": func() error {
-			_, _, err := e.Bridge.OAuthAgent(ctx, owner, "lbc_fixture", "Fixture", "fixture", "oncall", store.NamedAccess("box"), time.Now().Add(24*time.Hour))
+			_, err := e.Bridge.OAuthAgent(ctx, owner, "lbc_fixture", "Fixture", "fixture", "oncall", store.NamedAccess("box"), time.Now().Add(24*time.Hour))
+			return err
+		}(),
+		"signing in as an agent": func() error {
+			_, err := e.Bridge.SignInAgent(ctx, owner, "lbc_fixture", "Fixture", "hers", time.Now().Add(24*time.Hour))
 			return err
 		}(),
 	} {
@@ -306,6 +313,9 @@ func TestAccessIsRecordedOrRefused(t *testing.T) {
 	}
 	if _, ok := e.Store.Agent("fixture"); ok {
 		t.Error("an OAuth client's agent was made without its record")
+	}
+	if a, _ := e.Store.Agent("hers"); a.Client != "" {
+		t.Errorf("an agent has a client without a record: %+v", a)
 	}
 
 	// narrowing and taking away go ahead

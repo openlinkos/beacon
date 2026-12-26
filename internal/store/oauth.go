@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
 )
 
@@ -70,9 +72,11 @@ func (c OAuthClient) evictable(now time.Time) bool {
 	return c.Used.IsZero() && now.Sub(c.Created) >= ClientFresh && now.Sub(c.Asked) >= ClientFresh
 }
 
-// Grant is what a person allowed an OAuth client to do as one of their agents: Agent, until Expires, with
-// Preset and MachineAccess as the person chose them on the consent page: a ceiling of the grant's own, within
-// what the agent may do (and the agent's owner's role), so that allowing another client never widens it.
+// Grant is what a person allowed an OAuth client: to be one of their agents, Agent, until Expires. It says
+// nothing of its own about what that agent may do, which is read afresh on every request, so that a change of
+// the agent holds for its sign-ins at once. Preset and MachineAccess are a ceiling only sign-ins from before
+// that have, chosen on the consent page of the time: one keeps it until it ends, as the person allowed no
+// more, unless it took nothing away (MigrateSignInCeilings). New ones have every machine and no preset here.
 // Refresh is the SHA-256 of its refresh token (none without offline_access), Spent those of the refresh
 // tokens it replaced, and Code that of the authorization code it came from.
 type Grant struct {
@@ -344,6 +348,53 @@ func (s *Store) CreateGrant(g Grant, offline bool) (Issued, error) {
 	return out, err
 }
 
+// metaSignInCeilings marks MigrateSignInCeilings as done.
+var metaSignInCeilings = []byte("oauth_ceilings_v1")
+
+// MigrateSignInCeilings lets, once, the OAuth sign-ins from when the consent named a preset and machines follow
+// their agent as new ones do, where that ceiling takes nothing from what the agent may do now: nobody gets
+// more by it, and a later change of the agent holds for the sign-in as well. A sign-in allowed less than its
+// agent stays within that until it ends. It returns how many follow now, each of them in the audit log.
+func (s *Store) MigrateSignInCeilings() (int, error) {
+	n, now := 0, s.now().UTC()
+	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
+		n = 0
+		if tx.Get(bucketMeta, metaSignInCeilings) != nil {
+			return nil
+		}
+		machines, facts := machineFacts(tx)
+		for _, g := range grants(tx, func(g Grant) bool { return g.Preset != "" || !g.IsAll() }) {
+			a, ok := getAgent(tx, g.Agent)
+			if !ok {
+				continue
+			}
+			was, reached := g.Preset, g.String()
+			given := withVault(g.Preset, PresetScopes(g.Preset))
+			if (a.Preset != PresetOwner || g.Preset == PresetOwner) &&
+				!slices.ContainsFunc(withVault(a.Preset, a.Wanted()), func(sc string) bool { return !slices.Contains(given, sc) }) {
+				g.Preset = ""
+			}
+			l := layerFor(tx, "agent:"+a.Name, now)
+			if !l.selectsDatabases(now) && l.coarse(machines, facts, now).Within(g.Live(now)) { // a named ceiling gives no database
+				g.MachineAccess = AllAccess()
+			}
+			if was == g.Preset && reached == g.String() {
+				continue
+			}
+			if err := putGrant(tx, g); err != nil {
+				return err
+			}
+			n++
+			if err := s.audit.AppendTx(raw, &events.Event{Time: now, Actor: "beacon", Via: "migration", Action: "machine_access_migrate", Object: "agent:" + g.Agent,
+				Detail: fmt.Sprintf("the sign-in of %s follows its agent; it was allowed %s %s", g.ClientName, was, reached)}); err != nil {
+				return err
+			}
+		}
+		return tx.Put(bucketMeta, metaSignInCeilings, []byte(now.Format(time.RFC3339Nano)))
+	})
+	return n, err
+}
+
 // RefreshGrant uses a refresh token of client: it is replaced by a new one, with a new access token. A
 // refresh token used again after it was replaced revokes its grant (ErrReplayed, with the grant that was
 // revoked); an unknown or expired
@@ -501,7 +552,7 @@ func (s *Store) verifyAccess(secret string) (Principal, bool) {
 		}
 		g = gs[0]
 		if p, ok = grantPrincipal(tx, g, now); ok {
-			p.Expires = a.Expires
+			p.Expires = earlier(a.Expires, p.ends)
 			p.proof = credentialProof{kind: proofAccess, hash: h}
 		}
 		return nil

@@ -1,0 +1,126 @@
+// What the pages and dialogs of agents share: an agent as the API answers it, the names of the roles, and the
+// fields that choose what an agent may do: its role, its machines and what it gets of the vault.
+import { api, useResource } from '../../lib/api'
+import { msg, useI18n } from '../../lib/i18n'
+import { Field, Mono } from '../../ui'
+import { canManage, grantModes, permissionLabels } from '../vault/shared'
+import type { Collection, Grant, GrantMode } from '../vault/shared'
+
+export type Key = { key: string; fingerprint: string; comment?: string; added?: string; via?: string }
+export type AgentToken = { name: string; created: string; expires: string; lifetime: string; renewed?: string }
+// SignIn is a client signed in as the agent through the browser. One that is limited keeps to less than the agent.
+export type SignIn = { id: string; client: string; preset: string; limited?: boolean; machine_access: string; machines?: string[]; created: string; last_used?: string; expires: string }
+export type Agent = {
+  name: string; owner: string; actor: string; preset: string; wanted: string[]; scopes: string[]
+  machine_access: string; machines?: string[]; machine_summary: string
+  ssh_keys?: Key[]; tokens?: AgentToken[]; grants?: SignIn[]; client?: string; created: string; created_by?: string
+  until?: string // when it ends, with every credential of it
+  version: number
+}
+export type Person = { username: string; display_name: string; role: string }
+type Machine = { name: string; critical?: boolean }
+
+const rank: Record<string, number> = { viewer: 0, oncall: 1, operator: 2, owner: 3 }
+const presetFloor: Record<string, number> = { readonly: 0, oncall: 1, operator: 2, owner: 3 }
+
+// presetFor is the role a new agent of a person with role starts with: the strongest but the owner's, which is chosen on purpose.
+export const presetFor = (role?: string) => role === 'viewer' ? 'readonly' : role === 'oncall' ? 'oncall' : 'operator'
+
+// within is preset, or the strongest a person with role gives where preset is more than that.
+export const within = (preset: string, role?: string) => presetFloor[preset] <= (rank[role ?? ''] ?? 0) ? preset : presetFor(role)
+
+export function useAgentRole() {
+  const { t } = useI18n()
+  return (p: string) => ({ readonly: t('Read only'), oncall: t('User'), operator: t('Operator'), owner: t('Owner'), custom: t('Custom') } as Record<string, string>)[p] ?? p
+}
+
+// what each role may do; each may do what the one before it may
+const roleHelp: Record<string, string> = {
+  readonly: msg('Sees alerts, machines, sessions and replays'),
+  oncall: msg('Also handles alerts and uses authorised machines and clusters'),
+  operator: msg('Also manages machines and schedules maintenance'),
+  owner: msg('Everything, with people, agents and settings'),
+}
+
+// AgentRoleField chooses an agent's role, no more than its owner's; a custom one stays where it is.
+export function AgentRoleField({ role, value, custom, onChange }: { role?: string; value: string; custom?: boolean; onChange: (v: string) => void }) {
+  const { t } = useI18n()
+  const name = useAgentRole()
+  const offered = Object.keys(presetFloor).filter(p => p === value || presetFloor[p] <= (rank[role ?? 'operator'] ?? 0))
+  return (
+    <Field label={t('Role')}>
+      <div className="choice-list" role="radiogroup" aria-label={t('Role')}>
+        {[...offered, ...(custom ? ['custom'] : [])].map(p => (
+          <label key={p} className="choice">
+            <input type="radio" name="agent-role" value={p} checked={value === p} onChange={() => onChange(p)} />
+            <span className="choice-text"><span>{name(p)}</span>{roleHelp[p] && <small className="field-help">{t(roleHelp[p])}</small>}</span>
+          </label>
+        ))}
+      </div>
+    </Field>
+  )
+}
+
+export type Reach = { access: string; machines: string[] }
+
+export function MachinesPicker({ value: { access, machines }, onChange }: { value: Reach; onChange: (v: Reach) => void }) {
+  const { t } = useI18n()
+  const list = useResource<{ machines: Machine[] }>('/machines')
+  const pick = (access: string, machines: string[]) => onChange({ access, machines })
+  return (
+    <div className="admin-form">
+      <div className="choice-list" role="radiogroup" aria-label={t('Machines')}>
+        <label className="choice"><input type="radio" checked={access === 'all'} onChange={() => pick('all', [])} /><span>{t('All machines, including machines added later')}</span></label>
+        <label className="choice"><input type="radio" checked={access === 'named'} onChange={() => pick('named', machines)} /><span>{t('Selected machines')}</span></label>
+        <label className="choice"><input type="radio" checked={access === 'none'} onChange={() => pick('none', [])} /><span>{t('No machines')}</span></label>
+      </div>
+      {access === 'named' && (
+        <div className="member-list">
+          {(list.data?.machines ?? []).map(m => (
+            <label key={m.name} className="choice">
+              <input type="checkbox" checked={machines.includes(m.name)} onChange={e => pick(access, e.target.checked ? [...machines, m.name] : machines.filter(x => x !== m.name))} />
+              <span><Mono>{m.name}</Mono>{m.critical && <span className="state-pill" data-tone="warning">{t('Core')}</span>}</span>
+            </label>
+          ))}
+          {list.data && list.data.machines.length === 0 && <p className="field-help">{t('No machines')}</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// accessBody is a reach as the API takes it.
+export const accessBody = ({ access, machines }: Reach) => access === 'none' ? { machine_access: 'named', machines: [] } : { machine_access: access, machines }
+
+// Place is a part of the vault that is opened as a whole: a collection, or somebody's own vault.
+export type Place = { key: string; name: string; body: { personal: true } | { collection_id: string } }
+
+// usePlaces are the places this person may open to an agent of owner: the collections they manage and, to their own
+// agents, their own vault. None are read unless on.
+export function usePlaces(own: boolean, on = true): Place[] {
+  const { t } = useI18n()
+  const list = useResource<{ collections: Collection[] }>(on ? '/vault/collections' : null)
+  if (!on) return []
+  return [
+    ...(own ? [{ key: 'personal', name: t('My vault'), body: { personal: true } } as Place] : []),
+    ...(list.data?.collections ?? []).filter(c => canManage(c.permission)).map(c => ({ key: c.id, name: c.name, body: { collection_id: c.id } })),
+  ]
+}
+
+export const grantLabel = (mode: GrantMode) => permissionLabels[grantModes[mode]]
+export const modes = Object.keys(grantModes) as GrantMode[]
+
+export const openPlace = (agent: string, place: Place, mode: GrantMode, until: string) => api.post<Grant>('/vault/grants', { ...place.body, agent, mode, until })
+
+export const lasting = (days: number) => new Date(Date.now() + days * 86400_000).toISOString()
+
+// DaysSelect is for how long: days, or 0 for no end where that is offered.
+export function DaysSelect({ id, value, endless, onChange }: { id: string; value: number; endless?: boolean; onChange: (days: number) => void }) {
+  const { t } = useI18n()
+  return (
+    <select id={id} value={value} onChange={e => onChange(Number(e.target.value))}>
+      {[1, 7, 30, 90, 365].map(d => <option key={d} value={d}>{d === 1 ? t('1 day') : t('{count} days', { count: d })}</option>)}
+      {endless && <option value={0}>{t('No end')}</option>}
+    </select>
+  )
+}

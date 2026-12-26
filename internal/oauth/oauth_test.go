@@ -159,8 +159,24 @@ func (br *browser) signIn(username string) {
 	}
 }
 
+// asRe finds the agent the consent page has chosen: one of the person's, or + for a new one.
+var asRe = regexp.MustCompile(`name="as" value="([^"]*)" required checked`)
+
+// chosen is the agent the consent page has chosen, "" while the person has to choose; + is a new one, and the
+// only choice of a person without agents.
+func chosen(page string) string {
+	if strings.Contains(page, `type="hidden" name="as" value="+"`) {
+		return "+"
+	}
+	if m := asRe.FindStringSubmatch(page); m != nil {
+		return html.UnescapeString(m[1])
+	}
+	return ""
+}
+
 // consent opens an authorization URL and answers the consent page with choices (decision allow or deny,
-// agent, preset, duration…), returning where Beacon sends the browser.
+// agent, preset, duration…), returning where Beacon sends the browser. An agent among the choices is chosen
+// when the page lists it, and made otherwise.
 func (br *browser) consent(authURL string, choices url.Values) (*url.URL, string) {
 	br.b.t.Helper()
 	code, page, _ := br.do(http.MethodGet, authURL, nil)
@@ -181,6 +197,13 @@ func (br *browser) consent(authURL string, choices url.Values) (*url.URL, string
 	}
 	if m := regexp.MustCompile(`name="machines" value="([^"]+)" checked`).FindStringSubmatch(page); m != nil {
 		form.Set("machines", m[1])
+	}
+	form.Set("as", chosen(page))
+	if name := choices.Get("agent"); name != "" {
+		form.Set("as", "+")
+		if strings.Contains(page, `name="as" value="`+name+`"`) {
+			form.Set("as", name)
+		}
 	}
 	for k, v := range choices {
 		form[k] = v
@@ -712,8 +735,7 @@ func TestFlowChecks(t *testing.T) {
 		t.Errorf("bob's agents: %+v", ags)
 	}
 
-	// allowing a client never widens an agent: a read-only agent stays read-only, and a grant for it may
-	// not ask for more; each grant keeps what its own consent allowed
+	// allowing a client never widens an agent: a read-only agent stays read-only, whatever is sent with it
 	to, _ = br.consent("/oauth/authorize?"+q.Encode(), url.Values{"agent": {"reader"}, "preset": {"readonly"}})
 	exchange.Set("code", to.Query().Get("code"))
 	_, tok = token(t, b, exchange)
@@ -735,8 +757,13 @@ func TestFlowChecks(t *testing.T) {
 	form.Set("agent", "reader")
 	form.Set("machines", "all")
 	form.Set("preset", "oncall")
-	if code, body, _ := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || !strings.Contains(body, "That did not work") {
-		t.Errorf("a stronger preset for a read-only agent: %d", code)
+	form.Set("as", "+")
+	if code, body, _ := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || !strings.Contains(body, "You have an agent called reader. Choose it above, or another name.") {
+		t.Errorf("a new agent under the name of a read-only one: %d %s", code, body)
+	}
+	form.Set("as", "reader")
+	if code, body, _ := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusSeeOther {
+		t.Errorf("signing in as the read-only agent: %d %s", code, body)
 	}
 	if a, _ := b.env.Store.Agent("reader"); a.Preset != "readonly" {
 		t.Errorf("the agent was widened: %+v", a)

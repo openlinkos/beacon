@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -42,7 +43,24 @@ type agentBody struct {
 	MachineAccess *string   `json:"machine_access"`
 	Machines      *[]string `json:"machines"`
 	Expires       string    `json:"expires"`
+	Until         *string   `json:"until"`      // when the agent ends, RFC 3339; "" for no end
+	SSHKeys       []string  `json:"ssh_keys"`   // of a new agent: authorized_keys lines
 	IfVersion     *int64    `json:"if_version"` // of a change: the version the agent was read at
+}
+
+// ends reads until: nil when it was not sent, the zero time for no end.
+func (in agentBody) ends() (*time.Time, error) {
+	if in.Until == nil {
+		return nil, nil
+	}
+	if *in.Until == "" {
+		return &time.Time{}, nil
+	}
+	t, err := time.Parse(time.RFC3339, *in.Until)
+	if err != nil {
+		return nil, fmt.Errorf("%w: until is a time such as 2027-01-31T00:00:00Z, or empty for no end", bridge.ErrBadInput)
+	}
+	return &t, nil
 }
 
 // agentError maps an agent operation's error. notFound is the code for an agent that does not exist;
@@ -89,7 +107,10 @@ func (s *Server) getAgent(w http.ResponseWriter, r *http.Request, who bridge.Act
 		s.agentError(w, err, "agent.not_found")
 		return
 	}
-	writeJSON(w, http.StatusOK, v)
+	writeJSON(w, http.StatusOK, struct {
+		bridge.AgentView
+		Connection bridge.Connection `json:"connection"` // for a client that signs in as it
+	}{v, s.Bridge.Connection(v.Name, "")})
 }
 
 func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
@@ -110,7 +131,15 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, who bridge.
 	if in.Preset != nil {
 		preset = *in.Preset
 	}
-	agent := bridge.AgentInput{Name: strings.TrimSpace(in.Name), Owner: in.Owner, Preset: preset, TTL: ttl}
+	agent := bridge.AgentInput{Name: strings.TrimSpace(in.Name), Owner: in.Owner, Preset: preset, TTL: ttl, SSHKeys: in.SSHKeys}
+	until, err := in.ends()
+	if err != nil {
+		s.agentError(w, err, "")
+		return
+	}
+	if until != nil {
+		agent.Until = *until
+	}
 	machines, err := bridge.MachineChoice(in.MachineAccess, in.Machines)
 	if err != nil {
 		s.agentError(w, err, "")
@@ -143,7 +172,12 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		s.agentError(w, err, "agent.not_found")
 		return
 	}
-	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Preset: in.Preset, Scopes: in.Scopes, Machines: machines, IfVersion: in.IfVersion})
+	until, err := in.ends()
+	if err != nil {
+		s.agentError(w, err, "agent.not_found")
+		return
+	}
+	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Preset: in.Preset, Scopes: in.Scopes, Machines: machines, Until: until, IfVersion: in.IfVersion})
 	if err != nil {
 		s.agentError(w, err, "agent.not_found")
 		return

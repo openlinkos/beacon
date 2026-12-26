@@ -3133,7 +3133,8 @@ components:
         owner: {type: string}
         actor: {type: string, examples: ["alice / ops-bot"], description: How the audit log and the chat name it}
         preset: {type: string, enum: [readonly, oncall, operator, owner, custom]}
-        version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes or the machines change; 0 for a record from before versions, until it changes. Send it back as if_version"}
+        version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes, the machines or the end change; 0 for a record from before versions, until it changes. Send it back as if_version"}
+        until: {type: string, format: date-time, description: "When the agent ends: from then on none of its credentials work. Absent: it does not end"}
         wanted: {type: array, items: {type: string}}
         scopes: {type: array, items: {type: string}}
         machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
@@ -3159,7 +3160,8 @@ components:
               id: {type: string}
               client: {type: string}
               scope: {type: string}
-              preset: {type: string}
+              preset: {type: string, description: "The agent's own, which a sign-in follows; with limited, what the sign-in was allowed"}
+              limited: {type: boolean, description: "The sign-in may do less than the agent: it is from when the consent page named a preset and machines, and stays within them until it ends"}
               machine_access: {type: string, enum: [all, named, none]}
               machines: {type: array, items: {type: string}}
               machine_until: {type: object, additionalProperties: {type: string, format: date-time}}
@@ -3167,23 +3169,32 @@ components:
               created: {type: string, format: date-time}
               last_used: {type: string, format: date-time}
               expires: {type: string, format: date-time}
-        client: {type: string, description: The OAuth client it was made for, when one was}
+        client: {type: string, description: "The OAuth client it was made for or first signed in with, when one was"}
         created: {type: string, format: date-time}
         created_by: {type: string}
     AgentCreated:
-      type: object
-      description: An agent just made, or given a new token. secret is shown once.
-      properties:
-        agent: {$ref: "#/components/schemas/Agent"}
-        token:
-          type: object
+      description: An agent just made, or given a new token, and what connects it. secret is shown once.
+      allOf:
+        - $ref: "#/components/schemas/AgentConnection"
+        - type: object
           properties:
-            name: {type: string}
-            created: {type: string, format: date-time}
-            expires: {type: string, format: date-time}
-            lifetime: {type: string}
-        secret: {type: string, description: "The token's secret, shown once; present when the agent was made with expires"}
+            agent: {$ref: "#/components/schemas/Agent"}
+            token:
+              type: object
+              properties:
+                name: {type: string}
+                created: {type: string, format: date-time}
+                expires: {type: string, format: date-time}
+                lifetime: {type: string}
+            secret: {type: string, description: "The token's secret, shown once; present when the agent was made with expires"}
+    AgentConnection:
+      type: object
+      description: What connects a client to Beacon as an agent
+      properties:
+        address: {type: string, description: "Where MCP clients find Beacon: its public address with /mcp"}
+        private_address: {type: boolean, description: "The address is localhost, a private one or not set, so that a client somebody else hosts does not reach it"}
         snippets:
+          description: "What connects the agent, by kind of client. With a token: claude-code, codex, cursor, mcp (the address and the header), curl, and ssh when the agent has a key. Without one, for a client that signs in as the agent in the browser: claude-code, codex and mcp (the address)"
           type: array
           items:
             type: object
@@ -9144,6 +9155,8 @@ paths:
                 machine_access: {type: string, enum: [all, named], description: "all: every machine, including machines added later; only a person, or an agent that has it, gives it. named (or left out): only the machines listed"}
                 machines: {type: array, items: {type: string}, description: "The machines named; left out or empty, with machine_access named or left out, the agent reaches no machine. A machine named may end (machine_until)"}
                 expires: {type: string, examples: ["90d", "12h"], description: "The first token's lifetime; absent: no token"}
+                until: {type: string, format: date-time, description: "When the agent ends, with every credential it has. Absent or empty: it does not end, which an agent that ends gives no other agent (auth.scope, 403)"}
+                ssh_keys: {type: array, items: {type: string}, description: "Public keys for the SSH channel, authorized_keys lines. They work while the agent has a token or a sign-in. A person's session needs a recent sign-in"}
       responses:
         "201":
           description: The agent, and the token's secret when expires was set
@@ -9160,14 +9173,17 @@ paths:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
         "200":
-          description: The agent
+          description: The agent, and what connects a client that signs in as it in the browser
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/Agent"}
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Agent"
+                  - {type: object, properties: {connection: {$ref: "#/components/schemas/AgentConnection"}}}
         default: {$ref: "#/components/responses/Error"}
     patch:
       tags: [Identity & Agents]
-      summary: Change an agent's preset, custom scopes or machines
+      summary: Change an agent's preset, custom scopes, machines or end
       description: >-
         The agent's owner, or accounts:write; an agent without it changes no agent, itself included. A field left
         out stays. Presets, custom scopes and machines follow the same rules as making an agent: within the
@@ -9176,8 +9192,9 @@ paths:
         only a person, or an agent that has it, gives machine_access all. An unknown agent is agent.not_found
         (404), including a legacy token, which is not an agent and is not widened by this route.
         A change that widens the agent is written only with its audit entry (audit.not_recorded, 503, otherwise).
-        The owner preset, or a custom scope the agent did not have, takes a recent sign-in from a person
-        (auth.recent_sign_in, 403).
+        The owner preset, a custom scope the agent did not have, or a later end takes a recent sign-in from a
+        person (auth.recent_sign_in, 403). A change holds from the agent's next request, for its tokens and
+        its browser sign-ins alike. When a person moves the end, the tokens that end with the agent move with it.
         Audited (agent_update, with the preset and scopes before and after) and echoed to the alert chat.
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -9196,6 +9213,7 @@ paths:
                   description: "Custom only. Left out, the scopes stay. An empty list is refused."
                 machine_access: {type: string, enum: [all, named], description: "With machines left out too, the machine access stays"}
                 machines: {type: array, items: {type: string}, description: "The machines named; empty names none"}
+                until: {type: string, description: "When the agent ends, such as 2027-01-31T00:00:00Z; empty: it does not end. Left out, its end stays"}
                 if_version: {type: integer, minimum: 0, description: "Refuse the change if the agent's version has changed (agent.changed); 0 is checked like any other"}
       responses:
         "200":
