@@ -473,7 +473,10 @@ func serve(args []string, stderr io.Writer) int {
 	m.Register("beacon_alerts_firing", "Firing alerts the router holds", "gauge", func() []metrics.Sample {
 		return []metrics.Sample{{Value: float64(rt.Firing())}}
 	})
-	watcher := watch.New(watch.Deps{Catalog: cdb.Catalog, Post: rt.Ingest, Store: st, Log: log})
+	watcher := watch.New(watch.Deps{Catalog: cdb.Catalog, Post: rt.Ingest, Store: st, Log: log, Off: func() []string {
+		c, _ := mgr.Current()
+		return c.OwnAlertsOff
+	}})
 	evaluator := newEvaluator(cdb, st, rt, watcher.Reporting, log)
 	evaluator.Metrics(m)
 	var vmWrite atomic.Pointer[vm.Client] // where recordJudged writes, as the settings say

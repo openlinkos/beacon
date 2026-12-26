@@ -1,0 +1,20 @@
+# SecretReadsUnusual: an agent reads many secrets
+
+## What it means
+
+One agent read at least 10 different secrets within 10 minutes, or exported a vault. Reading is what gives the agent the value: revealing or copying a field, filling a form, a one-time code, an attachment. Using a secret through Beacon without seeing it does not count. The alert ends 30 minutes after the last time there were as many.
+
+## What to check
+
+1. What it read, and the reason it gave: the operation log, filtered by the agent (`GET /api/v1/timeline?actor=AGENT&kinds=secret`).
+2. Why: its run and its commands around that time, and what it was asked to do. Text on a page or in a file can ask an agent for this.
+
+## How to fix
+
+It was not its work: disable the agent (its page, or `beacon agent disable NAME`), then change each secret it read, where it is used and in the vault. Give it back less: only the items it needs, and *use* instead of *read* where that is enough.
+
+## How to verify
+
+The agent is disabled or reads no more, and the alert resolves by itself.
+
+To be told no longer: Monitoring settings, Beacon's own alerts.

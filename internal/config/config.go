@@ -26,6 +26,10 @@ import (
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
+// OwnAlerts are the alerts Beacon judges from its own accounts and records (package watch), which can be
+// switched off.
+var OwnAlerts = []string{"OwnerRoleGiven", "SignInFailures", "SecretReadsUnusual"}
+
 // Severities are the alert severities the bridge knows, from the most to the least urgent.
 var Severities = []string{"critical", "warning", "info"}
 
@@ -61,7 +65,10 @@ type Config struct {
 	Escalation   map[string]Policy `json:"escalation"`
 	AckTTL       Duration          `json:"ack_ttl"`
 	Agents       []Agent           `json:"agents"`
-	Changes      Changes           `json:"changes"`
+	// OwnAlertsOff are the alerts Beacon judges from its accounts and records that are switched off, by name
+	// (OwnAlerts).
+	OwnAlertsOff []string `json:"own_alerts_off"`
+	Changes      Changes  `json:"changes"`
 
 	Secrets    Secrets             `json:"-"`
 	Location   *time.Location      `json:"-"`
@@ -491,6 +498,9 @@ func (c *Config) defaults(sec Secrets) {
 	if c.Agents == nil {
 		c.Agents = []Agent{}
 	}
+	if c.OwnAlertsOff == nil {
+		c.OwnAlertsOff = []string{}
+	}
 	if c.Storage.Audit.CheckpointInterval == 0 {
 		c.Storage.Audit.CheckpointInterval = Duration(24 * time.Hour)
 	}
@@ -822,6 +832,11 @@ func (c *Config) validate() error {
 		}
 		if p.Buzz > 0 && p.Channel != "app" {
 			bad("escalation.%s: buzz requires the Feishu app channel", sev)
+		}
+	}
+	for _, name := range c.OwnAlertsOff {
+		if !slices.Contains(OwnAlerts, name) {
+			bad("own_alerts_off: %q is not one of %s", name, strings.Join(OwnAlerts, ", "))
 		}
 	}
 	if c.AckTTL.D() < 10*time.Minute {

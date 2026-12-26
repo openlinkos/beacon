@@ -22,8 +22,11 @@ type env struct {
 	st  *store.Store
 	cat *catalog.Catalog
 	now time.Time
-	out []router.Postable
+	out []posted
+	off []string // the alerts switched off
 }
+
+type posted = router.Postable
 
 func newEnv(t *testing.T, cat string) *env {
 	t.Helper()
@@ -49,7 +52,7 @@ func (e *env) catalogue(y string) {
 
 // start is a Beacon that begins to lead: another process on the same database.
 func (e *env) start() {
-	e.w = New(Deps{Catalog: func() *catalog.Catalog { return e.cat }, Store: e.st, Now: func() time.Time { return e.now },
+	e.w = New(Deps{Catalog: func() *catalog.Catalog { return e.cat }, Off: func() []string { return e.off }, Store: e.st, Now: func() time.Time { return e.now },
 		Post: func(sender string, in []router.Postable) error {
 			if sender != "" {
 				e.t.Errorf("posted as %q", sender)
@@ -333,7 +336,7 @@ func TestUpgradeUnderAnotherRuleEngineTellsNothingTwice(t *testing.T) {
 	people := &told{}
 	rt := router.New(router.Config{GroupBy: []string{"alertname", "service"}, GroupInterval: time.Minute, ResolveTimeout: 5 * time.Minute}, e.st, people,
 		func() time.Time { return e.now }, nil)
-	e.w = New(Deps{Catalog: func() *catalog.Catalog { return e.cat }, Store: e.st, Now: func() time.Time { return e.now }, Post: rt.Ingest})
+	e.w = New(Deps{Catalog: func() *catalog.Catalog { return e.cat }, Off: func() []string { return e.off }, Store: e.st, Now: func() time.Time { return e.now }, Post: rt.Ingest})
 	rt.Restore(e.w.AdoptGroups(before))
 	e.w.load()
 	pass := func(d time.Duration, firing bool, reporting ...string) {

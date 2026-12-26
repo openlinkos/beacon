@@ -51,9 +51,9 @@ var SettingsSections = map[string]settingsSection{
 	// email is the system mailer: the mail server Beacon sends its own email through, and its password.
 	"email": {keys: []string{"email"}, secrets: []string{"email_password"}},
 	// alerting is the way to people (monitoring's): grouping, escalation, the recipients, the Feishu app and
-	// its group bot, Pushover, Bark, the healthchecks.io ping, the healing rules (agents) with their secrets and
-	// change events.
-	"alerting": {keys: []string{"routing", "escalation", "ack_ttl", "feishu", "pushover", "bark", "healthchecks", "agents", "changes"},
+	// its group bot, Pushover, Bark, the healthchecks.io ping, the healing rules (agents) with their secrets,
+	// the alerts Beacon judges by itself that are switched off, and change events.
+	"alerting": {keys: []string{"routing", "escalation", "ack_ttl", "feishu", "pushover", "bark", "healthchecks", "agents", "own_alerts_off", "changes"},
 		secrets: []string{"feishu_app_id", "feishu_app_secret", "feishu_verification_token", "feishu_encrypt_key", "feishu_webhook_url", "feishu_webhook_secret",
 			"pushover_user_key", "pushover_token", "bark_url", "healthchecks_bridge_url", "agent_secrets"}, monitoring: true},
 }
