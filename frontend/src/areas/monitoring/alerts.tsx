@@ -508,6 +508,18 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   }
 
   const menu: MenuItem[] = []
+  // What a person or an agent raised stands until they, or an owner, end it; the rest ends with its cause.
+  const { alertname, severity: _, machine, sender = '', ...labels } = a.labels
+  if (firing && alertname && (sender === 'user:' + me.username || (sender.startsWith('user:') || sender.includes(' / ')) && me.role === 'owner')) {
+    menu.push({
+      label: t('End alert'), icon: 'check', onSelect: () => confirm({
+        title: t('End this alert?'),
+        consequence: t('It can be raised again.'),
+        confirmLabel: t('End alert'),
+        run: async () => { await api.post('/alerts', { name: alertname, machine, labels, resolved: true }); toast(t('Alert ended')); await reread() },
+      }),
+    })
+  }
   if (canShare) {
     menu.push({
       label: t('Copy share link'), icon: 'external-link', onSelect: () => void (async () => {

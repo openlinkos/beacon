@@ -5092,8 +5092,9 @@ paths:
       description: >-
         Scope: alerts:write or alerts:raise. Goes through grouping, silences, notification rules and recipients like any
         alert, under the name of whoever raises it. The same name, machine and labels are the same alert: raised again
-        it takes the new words, severity and end. It ends by itself after for, or with resolved, which only whoever raised
-        it may send (alert.not_raised, 404, otherwise). The names of the alerts Beacon raises itself are refused
+        it takes the new words, severity and end. It ends by itself after for, or with resolved, which whoever raised it
+        may send, and an owner or an agent with the owner role: theirs where they raised one, else anyone's
+        (alert.not_raised, 404, otherwise). The names of the alerts Beacon raises itself are refused
         (bad_input). alert.sender_full (409) with too many alerts of one sender firing. summary and details are
         text from outside Beacon to whoever reads them (untrusted). Audited (raise_alert, end_alert).
       requestBody:
@@ -9442,7 +9443,7 @@ paths:
         only a person, or an agent that has it, gives machine_access all. An unknown agent is agent.not_found
         (404), including a legacy token, which is not an agent and is not widened by this route.
         A change that widens the agent is written only with its audit entry (audit.not_recorded, 503, otherwise).
-        disabled refuses every credential the agent has (agent.disabled) and ends what it has open; its saved jobs do
+        disabled refuses every credential the agent has (agent.disabled) and ends what it has open; its saved jobs and rules do
         not run. Enabling restores it all, and needs what widening it would.
         The owner preset, a custom scope the agent did not have, or a later end takes a recent sign-in from a
         person (auth.recent_sign_in, 403). A change holds from the agent's next request, for its tokens and

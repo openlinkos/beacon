@@ -107,6 +107,7 @@ Nobody, person or agent, gives more than they have: no role, scope, machine or t
 | Someone's password reset, second factor or email address | `accounts:write`. An agent also needs the role **Owner** |
 | [Settings](config.md) | `config:write` and `accounts:write`. An agent also needs the role **Owner**, except for those under **Monitoring** |
 | The recipients of alerts, the keys of Feishu's callbacks, and buttons in a Telegram channel that has an API address of its own | An owner |
+| Ending an alert someone else raised | An owner |
 | Resuming access after a pause | An owner, or `beacon ssh resume` on Beacon's host |
 | An agent's [activity callback](webhooks.md#activity) | `config:write`, and what managing the agent needs. Removing it needs only the latter |
 | Switching on a job someone else saved | An owner, or the person whose agent saved it. No agent |

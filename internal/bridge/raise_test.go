@@ -136,6 +136,50 @@ func TestRaisedAlertIsItsRaisers(t *testing.T) {
 	}
 }
 
+// An owner, and an agent with the owner role, ends an alert somebody else raised, their own first; an operator,
+// and the owner's agent with a smaller role, does not.
+func TestWhoAdministersEndsRaisedAlerts(t *testing.T) {
+	e := newRaising(t)
+	code, _, err := e.st.CreateSetupLink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	for name, preset := range map[string]string{"root": store.PresetOwner, "hand": "operator"} {
+		if _, err := e.st.CreateAgent(store.Agent{Name: name, Owner: "alice", Preset: preset}); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := e.st.CreateAgentToken(name, time.Hour, "alice"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agent := func(name string) Actor { return Actor{Name: "alice / " + name, Key: "agent:" + name, Via: "mcp"} }
+	end := RaiseInput{Name: "Tampering", Resolved: true}
+	for _, who := range []Actor{agent("root"), {Name: "alice", Key: "user:alice", Via: "console"}} {
+		in := RaiseInput{Name: "Tampering", Summary: "the log was cut"}
+		e.raise(t, supervisor, in)
+		e.raise(t, who, in)
+		if _, err := e.b.RaiseAlert(t.Context(), agent("hand"), end); !errors.Is(err, ErrNotRaised) {
+			t.Errorf("an operator agent ended them: %v", err)
+		}
+		if out := e.raise(t, who, end); out.Ended != 1 || out.Labels["sender"] == supervisor.Name {
+			t.Errorf("%s ends their own first: %+v", who.Name, out)
+		}
+		if out := e.raise(t, who, end); out.Ended != 1 || out.Labels["sender"] != supervisor.Name {
+			t.Errorf("%s ends another's: %+v", who.Name, out)
+		}
+		if a := e.st.AuditLog(1)[0]; a.Action != "end_alert" || a.Actor != who.Name || a.Detail != "Tampering, raised by alice / supervisor: the log was cut" {
+			t.Errorf("on the log: %+v", a)
+		}
+	}
+	e.after(time.Minute)
+	if n := e.r.Firing(); n != 0 {
+		t.Errorf("%d still fire", n)
+	}
+}
+
 // What an alert says is text from outside: cleaned of what hides or reorders it, escaped on the card, and
 // it can pass for none of Beacon's own.
 func TestRaisedTextIsUntrusted(t *testing.T) {

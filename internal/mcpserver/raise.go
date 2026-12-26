@@ -18,7 +18,7 @@ type raiseIn struct {
 	Machine  string            `json:"machine,omitempty" jsonschema:"the machine it is about, by its name"`
 	Labels   map[string]string `json:"labels,omitempty" jsonschema:"more labels to group and route it by, at most 20"`
 	For      string            `json:"for,omitempty" jsonschema:"how long it stands unless you end it, from 1m to 7d; default 4h"`
-	Resolved bool              `json:"resolved,omitempty" jsonschema:"end the alert you raised under this name, on this machine and with these labels where you give them"`
+	Resolved bool              `json:"resolved,omitempty" jsonschema:"end the alert you raised under this name, on this machine and with these labels where you give them; with the owner role, anyone's where you raised none"`
 	runArgs
 }
 

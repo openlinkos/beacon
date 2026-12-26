@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-e77f55e2
+sourceHash: sha256-ee07796e
 ---
 
 # 权限
@@ -111,6 +111,7 @@ Agent 能做的事不会超出自己的角色，也不会超出所有者的角�
 | 重设成员的密码或两步验证，修改成员的邮箱地址 | `accounts:write`。Agent 的角色还要是**所有者** |
 | [设置](config.md) | `config:write` 和 `accounts:write`。Agent 的角色还要是**所有者**，**监控**里的设置除外 |
 | 告警接收人，飞书回调的密钥，使用自定义 API 地址的 Telegram 渠道的聊天内操作 | 所有者 |
+| 结束别人发出的告警 | 所有者 |
 | 暂停后恢复访问 | 所有者，或在 Beacon 的主机上用 `beacon ssh resume` |
 | Agent 的[操作回调](webhooks.md#activity) | `config:write`，并能管理这个 Agent。移除回调只需要能管理它 |
 | 启用别人保存的作业 | 所有者。自己的 Agent 保存的作业，成员本人也可以启用。Agent 不能启用 |

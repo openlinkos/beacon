@@ -18,8 +18,8 @@ import (
 
 // An alert that a person or an agent raises: what it saw, said to the people who handle alerts. It goes
 // through the router like any alert (grouping, silences, notification rules, recipients), under the name of
-// who raised it, and its text is text from outside Beacon wherever it is shown. It stands until who raised it
-// ends it, or for as long as it was given.
+// who raised it, and its text is text from outside Beacon wherever it is shown. It stands until who raised it,
+// or whoever administers, ends it, or for as long as it was given.
 
 const (
 	raisedFor    = 4 * time.Hour // how long an alert stands when nothing is said
@@ -32,8 +32,8 @@ var (
 	raisedNameRe  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
 	raisedLabelRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,62}$`)
 
-	// ErrNotRaised means the caller raised no alert that still stands under this name.
-	ErrNotRaised = errors.New("you raised no alert of this name and these labels that still stands")
+	// ErrNotRaised means that no alert the caller may end still stands under this name.
+	ErrNotRaised = errors.New("you raised no alert of this name and these labels that still stands; whoever raised one ends it, or an owner")
 	// ErrRaisedFull means the caller has as many alerts firing as one may.
 	ErrRaisedFull = router.ErrSenderFull
 )
@@ -86,7 +86,8 @@ func raisedBy(g *store.Group) string {
 }
 
 // RaiseAlert raises an alert, says it anew, or ends it. The same name and labels are the same alert: raised
-// again it keeps when it began and takes the new words, severity and end. Only who raised it ends it.
+// again it keeps when it began and takes the new words, severity and end. Who raised it ends it, and so does
+// whoever administers (store.Principal.Administers).
 func (b *Bridge) RaiseAlert(_ context.Context, who Actor, in RaiseInput) (Raised, error) {
 	if b.d.Raise == nil {
 		return Raised{}, errors.New("this Beacon has no router to raise an alert with")
@@ -159,10 +160,16 @@ func (b *Bridge) RaiseAlert(_ context.Context, who Actor, in RaiseInput) (Raised
 		RaisedAt: a.Raised, EndsAt: a.Until}, nil
 }
 
-// endRaised ends every alert who raised that has these labels.
+// endRaised ends every alert who raised that has these labels or, where they raised none and administer,
+// everyone's.
 func (b *Bridge) endRaised(who Actor, labels map[string]string, now time.Time) (Raised, error) {
-	sender := raiser(who)
-	was := b.standing(sender, labels, false, now)
+	own := raiser(who)
+	was := b.standing(own, labels, false, now)
+	if len(was) == 0 {
+		if p, ok := b.caller(who); ok && p.Administers() {
+			was = b.standing("", labels, false, now)
+		}
+	}
 	if len(was) == 0 {
 		return Raised{}, ErrNotRaised
 	}
@@ -170,25 +177,29 @@ func (b *Bridge) endRaised(who Actor, labels map[string]string, now time.Time) (
 	var entries []store.AuditEntry
 	var last Raised
 	for _, a := range was {
-		key, err := b.d.Raise(sender, router.Postable{Labels: a.Labels, EndsAt: now})
+		key, err := b.d.Raise(a.Sender, router.Postable{Labels: a.Labels, EndsAt: now})
 		if err != nil {
 			return Raised{}, err
 		}
 		id := GroupID(key)
 		drop = append(drop, a.Fingerprint)
+		what := a.Labels["alertname"]
+		if a.Sender != own {
+			what += ", raised by " + strings.TrimPrefix(a.Sender, "user:")
+		}
 		entries = append(entries, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "end_alert", Target: id, Run: who.Run, Reason: who.Reason,
-			Detail: clean(a.Labels["alertname"]+": "+a.Annotations["summary"], 500, false)})
-		last = Raised{Status: "resolved", AlertID: id, Name: a.Labels["alertname"], Severity: a.Labels["severity"], Labels: shownLabels(sender, a.Labels),
+			Detail: clean(what+": "+a.Annotations["summary"], 500, false)})
+		last = Raised{Status: "resolved", AlertID: id, Name: a.Labels["alertname"], Severity: a.Labels["severity"], Labels: shownLabels(a.Sender, a.Labels),
 			RaisedAt: a.Raised, EndsAt: now, Ended: len(was)}
 	}
 	return last, b.d.Store.ChangeRaisedAlerts(nil, drop, now, entries...)
 }
 
-// standing are the alerts sender raised that stand and have labels: these and no others with exactly, apart
-// from the severity.
+// standing are the alerts sender raised, or anyone where it is "", that stand and have labels: these and no
+// others with exactly, apart from the severity.
 func (b *Bridge) standing(sender string, labels map[string]string, exactly bool, now time.Time) []store.RaisedAlert {
 	return slices.DeleteFunc(b.d.Store.RaisedAlerts(now), func(a store.RaisedAlert) bool {
-		if a.Sender != sender || exactly && len(a.Labels) != len(labels)+1 {
+		if sender != "" && a.Sender != sender || exactly && len(a.Labels) != len(labels)+1 {
 			return true
 		}
 		for k, v := range labels {
