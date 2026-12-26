@@ -44,6 +44,27 @@ func TestMonitorTools(t *testing.T) {
 	if res.IsError || !strings.Contains(text, `"id":"shop"`) || !strings.Contains(text, `"via":"mcp"`) {
 		t.Fatalf("save_monitor: %s", text)
 	}
+	latest := func() (note string, entry store.AuditEntry) {
+		t.Helper()
+		changes, err := cfg.History(configdb.HistoryFilter{Limit: 1})
+		if err != nil || len(changes) != 1 {
+			t.Fatalf("the history: %v %v", changes, err)
+		}
+		return changes[0].Note, e.Store.AuditLog(1)[0]
+	}
+	// The reason is on record for the run, and is the note where none is given.
+	if res, text := call(t, write, "save_monitor", map[string]any{"monitor": map[string]any{"id": "shop", "name": "Shop", "type": "http", "target": "https://shop.example.com/"}, "reason": "The shop moved", "run": "move-1"}); res.IsError {
+		t.Errorf("save_monitor with a reason: %s", text)
+	}
+	if note, a := latest(); a.Action != "config_put" || a.Reason != "The shop moved" || a.Run != "move-1" || note != "The shop moved" {
+		t.Errorf("the change: %q %+v", note, a)
+	}
+	if res, text := call(t, write, "save_monitor", map[string]any{"monitor": map[string]any{"id": "shop", "name": "Shop", "type": "http", "target": "https://shop.example.com/a"}, "reason": "The shop moved", "note": "New page"}); res.IsError {
+		t.Errorf("save_monitor with a note: %s", text)
+	}
+	if note, a := latest(); a.Reason != "The shop moved" || note != "New page" {
+		t.Errorf("the change with a note: %q %+v", note, a)
+	}
 	cache := map[string]any{"monitor": map[string]any{"name": "Cache", "type": "redis", "target": "cache.example.com:6380",
 		"redis": map[string]any{"tls": true, "username": "probe", "password_file": "cache"}}}
 	if res, text := call(t, write, "save_monitor", cache); res.IsError || !strings.Contains(text, `"password_file":"cache"`) {

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,11 +49,13 @@ type (
 	saveMonitorIn struct {
 		Monitor   map[string]any `json:"monitor" jsonschema:"the whole monitor: type, target, name, interval, retries, locations, tags, settings of its type (http, browser, tcp, ping, dns, postgres, mysql, sqlserver, mongodb, redis, mqtt, rabbitmq, kafka, smtp, grpc, docker, snmp, radius, game, registry, git, rdap; http also takes proxy_url, proxy_auth, tls_config and oauth2 with the Blackbox Exporter's fields, and ntlm (username, password_file, domain, workstation); passwords, keys and client secrets only as *_file, a file name in the probes' secrets directory; a docker monitor's target is a container's name, checked on each of its locations' own hosts, or with docker.host on a Docker host of GET /api/v1/config/docker_hosts; a tailscale monitor's target is a tailnet node, pinged from locations whose hosts are in the tailnet); without an id a new one gets one from its name"`
 		IfVersion int64          `json:"if_version,omitempty" jsonschema:"the version you last saw (list_monitors returns it): refused with config.conflict when a later one is in force"`
-		Note      string         `json:"note,omitempty" jsonschema:"why; kept with the change and shown in the alert chat"`
+		Note      string         `json:"note,omitempty" jsonschema:"kept with the change and shown in the alert chat; the reason when left out"`
+		runArgs
 	}
 	deleteMonitorIn struct {
 		ID   string `json:"id" jsonschema:"the monitor's id"`
-		Note string `json:"note,omitempty" jsonschema:"why"`
+		Note string `json:"note,omitempty" jsonschema:"kept with the change; the reason when left out"`
+		runArgs
 	}
 	scheduleIn struct {
 		ID          string   `json:"id,omitempty" jsonschema:"change this maintenance (its id, as get_monitor or list_monitors shows it) instead of planning one: give all of it as it should be, since what is left out goes"`
@@ -143,6 +146,19 @@ func screenshotResult(ms *monitors.Service, d monitors.Detail, kind, location st
 	}}, nil
 }
 
+// changing is who changes the configuration, for the run and the reason args give, as both packages name them.
+func changing(ctx context.Context, args runArgs) (bridge.Actor, configdb.Actor, error) {
+	p, err := needPrincipal(ctx, "config:write")
+	if err != nil {
+		return bridge.Actor{}, configdb.Actor{}, err
+	}
+	who, err := actorOf(ctx, p)
+	if err == nil {
+		who, err = withRun(who, args)
+	}
+	return who, configdb.Actor{Name: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Principal: &p}, err
+}
+
 func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}
 
@@ -188,15 +204,11 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 			"answer, shown once, with the address its job reports to (push_url) by GET or POST. Secrets for HTTP authentication, proxies, client certificates and " +
 			"OAuth 2 are file names in the probes' secrets directory, never values."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in saveMonitorIn) (*mcp.CallToolResult, monitors.Saved, error) {
-			p, err := needPrincipal(ctx, "config:write")
+			actor, who, err := changing(ctx, in.runArgs)
 			if err != nil {
 				return nil, monitors.Saved{}, err
 			}
-			actor, err := actorOf(ctx, p)
-			if err != nil {
-				return nil, monitors.Saved{}, err
-			}
-			who := configdb.Actor{Name: actor.Name, Via: actor.Via, Run: actor.Run, Reason: actor.Reason, Principal: &p}
+			note := cmp.Or(in.Note, in.Reason)
 			var m monitor.Monitor
 			raw, _ := json.Marshal(in.Monitor)
 			dec := json.NewDecoder(bytes.NewReader(raw))
@@ -205,10 +217,10 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 				return nil, monitors.Saved{}, fmt.Errorf("bad_input: not a monitor: %w", err)
 			}
 			if _, exists := ms.Config.Monitor(strings.TrimSpace(m.ID)); m.ID != "" && exists {
-				out, err := ms.Replace(ctx, who, m.ID, m, in.Note, in.IfVersion)
+				out, err := ms.Replace(ctx, who, m.ID, m, note, in.IfVersion)
 				return nil, out, monitorError(err)
 			}
-			out, err := ms.Create(ctx, who, actor, m, in.Note)
+			out, err := ms.Create(ctx, who, actor, m, note)
 			return nil, out, monitorError(err)
 		})
 
@@ -216,15 +228,11 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(false)},
 		Description: "Remove a monitor: the probes stop checking it, its alerts resolve and a push monitor's token is revoked. The change is in the history and can be reverted."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in deleteMonitorIn) (*mcp.CallToolResult, store.ConfigChange, error) {
-			p, err := needPrincipal(ctx, "config:write")
+			_, who, err := changing(ctx, in.runArgs)
 			if err != nil {
 				return nil, store.ConfigChange{}, err
 			}
-			actor, err := actorOf(ctx, p)
-			if err != nil {
-				return nil, store.ConfigChange{}, err
-			}
-			ch, err := ms.Delete(ctx, configdb.Actor{Name: actor.Name, Via: actor.Via, Run: actor.Run, Reason: actor.Reason, Principal: &p}, []string{in.ID}, in.Note)
+			ch, err := ms.Delete(ctx, who, []string{in.ID}, cmp.Or(in.Note, in.Reason))
 			return nil, ch, monitorError(err)
 		})
 

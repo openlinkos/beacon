@@ -3199,7 +3199,8 @@ components:
         name: {type: string}
         owner: {type: string}
         actor: {type: string, examples: ["alice / ops-bot"], description: How the audit log and the chat name it}
-        preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
+        role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
+        preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "The same as role, under its earlier name"}
         version: {type: integer, minimum: 0, description: "Rises when the preset, the custom scopes, the machines, the end or disabled change; 0 for a record from before versions, until it changes. Send it back as if_version"}
         until: {type: string, format: date-time, description: "When the agent ends: from then on none of its credentials work. Absent: it does not end"}
         wanted: {type: array, items: {type: string}}
@@ -3230,7 +3231,8 @@ components:
               id: {type: string}
               client: {type: string}
               scope: {type: string}
-              preset: {type: string, description: "The agent's own, which a sign-in follows; with limited, what the sign-in was allowed"}
+              role: {type: string, description: "The agent's own, which a sign-in follows; with limited, what the sign-in was allowed"}
+              preset: {type: string, description: "The same as role"}
               limited: {type: boolean, description: "The sign-in may do less than the agent: it is from when the consent page named a preset and machines, and stays within them until it ends"}
               machine_access: {type: string, enum: [all, named, none]}
               everything: {type: boolean}
@@ -7025,10 +7027,11 @@ paths:
                               type: array
                               items:
                                 type: object
-                                required: [method, path]
+                                required: [method, path, tool]
                                 properties:
                                   method: {type: string}
                                   path: {type: string}
+                                  tool: {type: string, examples: [save_monitor], description: "The MCP tool an agent makes it with: the one that does it, request_input where a person gives the value, else call_api"}
                             page: {type: string, description: "The console's page for it, under /workspace"}
                             person: {type: boolean, description: "It takes a value that a person has to give, such as an address or a secret: an agent asks for it with POST /inputs"}
                   left: {type: integer, description: How many steps are not done}
@@ -8110,16 +8113,17 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [kind, name, admin, scopes, machine_scope, machine_access, language, features, version, links]
+                required: [kind, name, summary, admin, scopes, machine_scope, machine_access, language, features, version, links]
                 properties:
                   kind: {type: string, enum: [person, agent, token]}
+                  summary: {type: string, examples: ["operator role, for alice (owner); all machines, clusters and databases, including those added later; this token works until 2027-01-31T00:00:00Z"], description: "What the caller is, may use and until when, in one line of English"}
                   name: {type: string, description: As the audit log names the caller}
                   username: {type: string, description: "The person; for an agent, the person it acts for"}
                   display_name: {type: string}
                   agent: {type: string}
                   token: {type: string, description: The token the caller came with}
                   subject: {type: string, description: "What a machine's or service's token writes as"}
-                  preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "An agent's preset"}
+                  preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "An agent's own role; role is its owner's"}
                   credential: {type: string, enum: [token, oauth, console], description: "What the caller came with; MCP's whoami gives this same view"}
                   client: {type: string, description: "The OAuth client's name, for an OAuth sign-in"}
                   role: {type: string, enum: [viewer, auditor, oncall, operator, owner], description: "The person's role; for an agent, its owner's"}
@@ -9336,7 +9340,7 @@ paths:
       tags: [Identity & Agents]
       summary: Make a legacy token an agent's
       description: >-
-        Scope: accounts:write. A token from before agents becomes the token of an agent of owner, with a preset
+        Scope: accounts:write. A token from before agents becomes the token of an agent of owner, with a role
         no wider than its own scopes (custom keeps them), never the owner role. Claiming never widens what it
         may do. An agent claims one into an agent that exists only when it could give that agent a token, and a
         person with a recent sign-in (auth.recent_sign_in, 403). Audited and echoed to the alert chat.
@@ -9352,7 +9356,8 @@ paths:
               properties:
                 owner: {type: string}
                 agent: {type: string}
-                preset: {type: string, enum: [readonly, auditor, oncall, operator, custom]}
+                role: {type: string, enum: [readonly, auditor, oncall, operator, custom]}
+                preset: {type: string, enum: [readonly, auditor, oncall, operator, custom], description: "Another name for role"}
       responses:
         "200":
           description: The agent
@@ -9382,7 +9387,7 @@ paths:
       summary: Make an agent
       description: >-
         A person makes agents for themself; with accounts:write a person, an agent or a token makes them for
-        anyone. preset is the agent's role: readonly, auditor, oncall, operator, owner or custom, never above its owner's. The
+        anyone. role is readonly, auditor, oncall, operator, owner or custom, never above its owner's. The
         auditor role, for an owner's or an auditor's agent, reads every record and raises alerts, and does nothing else;
         an agent gives it once it has access to every machine, cluster and database itself (machine_access all). The
         owner role administers Beacon as its owner does; only an owner, or their agent with that role, gives
@@ -9405,7 +9410,8 @@ paths:
               properties:
                 name: {type: string, description: "2 to 40 lower-case letters, digits, dots, dashes and underscores"}
                 owner: {type: string, description: "Whose agent; when left out, the caller, or the person the calling agent acts for"}
-                preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "The agent's role; when left out, the strongest within the owner's role but owner, which is given only by name"}
+                role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "When left out, the strongest within the owner's role but owner, which is given only by name"}
+                preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "Another name for role; send one of them"}
                 scopes:
                   type: array
                   items: {type: string}
@@ -9426,7 +9432,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: Get one delegated agent
-      description: "Inspect an agent's role (preset), wanted and effective scopes, machines, tokens, OAuth grants and SSH keys. The agent's owner, or accounts:write; GET /me tells an agent about itself."
+      description: "Inspect an agent's role, wanted and effective scopes, machines, tokens, OAuth grants and SSH keys. The agent's owner, or accounts:write; GET /me tells an agent about itself."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
       responses:
@@ -9444,7 +9450,7 @@ paths:
       summary: Change an agent's role, custom scopes, machines or end, or disable it
       description: >-
         The agent's owner, or accounts:write; an agent without it changes no agent, itself included. A field left
-        out stays. Its role (preset), custom scopes and machines follow the same rules as making an agent: within the
+        out stays. Its role, custom scopes and machines follow the same rules as making an agent: within the
         owner's role, and within what the caller has. Sending a role other than custom clears custom scopes.
         Narrowing an agent stays allowed. An empty machines list names none, so the agent reaches no machine;
         only a person, or an agent that has it, gives machine_access all. An unknown agent is agent.not_found
@@ -9467,7 +9473,8 @@ paths:
               type: object
               additionalProperties: false
               properties:
-                preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
+                role: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom]}
+                preset: {type: string, enum: [readonly, auditor, oncall, operator, owner, custom], description: "Another name for role; send one of them"}
                 scopes:
                   type: array
                   items: {type: string}

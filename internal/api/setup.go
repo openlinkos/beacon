@@ -47,10 +47,23 @@ type SetupHow struct {
 	Person     bool             `json:"person,omitempty"`
 }
 
-// SetupOperation is one of the API's operations.
+// SetupOperation is one of the API's operations, and the MCP tool an agent makes it with (setupTool).
 type SetupOperation struct {
 	Method string `json:"method"`
 	Path   string `json:"path"`
+	Tool   string `json:"tool"`
+}
+
+// setupTool is the MCP tool for an operation of a step: the one that does it, request_input for a call that takes
+// a value only a person has, and call_api for the rest.
+func setupTool(operation string, person bool) string {
+	switch tool := ToolOf(operation); {
+	case tool != "":
+		return tool
+	case person && !strings.HasSuffix(operation, "/test"):
+		return "request_input"
+	}
+	return "call_api"
 }
 
 func (s *Server) getSetup(w http.ResponseWriter, _ *http.Request, p store.Principal) {
@@ -75,7 +88,7 @@ func (s *Server) Setup(p store.Principal) Setup {
 		st := SetupStep{ID: id, Title: title, Done: done, How: SetupHow{Page: page, Person: person}}
 		for _, o := range operations {
 			method, path, _ := strings.Cut(o, " ")
-			st.How.Operations = append(st.How.Operations, SetupOperation{Method: method, Path: prefix + path})
+			st.How.Operations = append(st.How.Operations, SetupOperation{Method: method, Path: prefix + path, Tool: setupTool(method+" "+prefix+path, person)})
 		}
 		if !done {
 			out.Left++

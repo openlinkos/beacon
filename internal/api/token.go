@@ -106,17 +106,26 @@ func (s *Server) revokeToken(w http.ResponseWriter, r *http.Request, who bridge.
 	}
 }
 
-// claimToken makes a legacy token an agent's: {owner, agent, preset}.
+// claimToken makes a legacy token an agent's: {owner, agent, role}; preset is the role's earlier name.
 func (s *Server) claimToken(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {
-		Owner  string `json:"owner"`
-		Agent  string `json:"agent"`
-		Preset string `json:"preset"`
+		Owner  string  `json:"owner"`
+		Agent  string  `json:"agent"`
+		Role   *string `json:"role"`
+		Preset *string `json:"preset"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	v, err := s.Bridge.ClaimToken(r.Context(), who, r.PathValue("name"), in.Owner, in.Agent, in.Preset)
+	role, err := oneRole(in.Role, in.Preset)
+	if err != nil {
+		s.agentError(w, err, "token.not_found")
+		return
+	}
+	if role == nil {
+		role = new(string)
+	}
+	v, err := s.Bridge.ClaimToken(r.Context(), who, r.PathValue("name"), in.Owner, in.Agent, *role)
 	if err != nil {
 		s.agentError(w, err, "token.not_found")
 		return

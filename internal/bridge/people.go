@@ -92,6 +92,7 @@ type GrantView struct {
 	ID      string `json:"id"`
 	Client  string `json:"client"`
 	Scope   string `json:"scope"`
+	Role    string `json:"role"` // the same as Preset, its earlier name
 	Preset  string `json:"preset"`
 	Limited bool   `json:"limited,omitempty"`
 	MachineAccessView
@@ -108,6 +109,7 @@ type AgentView struct {
 	Name   string   `json:"name"`
 	Owner  string   `json:"owner"`
 	Actor  string   `json:"actor"`
+	Role   string   `json:"role"` // the same as Preset, its earlier name
 	Preset string   `json:"preset"`
 	Wanted []string `json:"wanted"`
 	Scopes []string `json:"scopes"`
@@ -870,7 +872,7 @@ func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string)
 // ---- agents
 
 func (b *Bridge) agentView(a store.Agent) AgentView {
-	v := AgentView{Name: a.Name, Owner: a.Owner, Actor: a.Owner + " / " + a.Name, Preset: a.Preset, Wanted: a.Wanted(), Scopes: []string{},
+	v := AgentView{Name: a.Name, Owner: a.Owner, Actor: a.Owner + " / " + a.Name, Role: a.Preset, Preset: a.Preset, Wanted: a.Wanted(), Scopes: []string{},
 		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Disabled: a.Disabled, Callback: b.callbackOf(a.Name), Created: a.Created, CreatedBy: a.CreatedBy, Ends: a.Ends, Version: a.Version}
 	ends := func(t time.Time) time.Time { // a credential works no longer than its agent
 		if !a.Ends.IsZero() && a.Ends.Before(t) {
@@ -896,6 +898,7 @@ func (b *Bridge) agentView(a store.Agent) AgentView {
 		if !g.IsAll() || a.IsEverything() && !g.IsEverything() { // from before all covered the clusters
 			gv.MachineAccessView, gv.Limited = AccessView(g.MachineAccess), true
 		}
+		gv.Role = gv.Preset
 		v.Grants = append(v.Grants, gv)
 	}
 	return v

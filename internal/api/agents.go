@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"net/http"
@@ -38,7 +39,8 @@ func (s *Server) registerAgents(mux *http.ServeMux) {
 type agentBody struct {
 	Name          string    `json:"name"`
 	Owner         string    `json:"owner"`
-	Preset        *string   `json:"preset"`
+	Role          *string   `json:"role"`
+	Preset        *string   `json:"preset"` // the role's earlier name
 	Scopes        []string  `json:"scopes"`
 	MachineAccess *string   `json:"machine_access"`
 	Machines      *[]string `json:"machines"`
@@ -47,6 +49,14 @@ type agentBody struct {
 	Until         *string   `json:"until"`      // when the agent ends, RFC 3339; "" for no end
 	SSHKeys       []string  `json:"ssh_keys"`   // of a new agent: authorized_keys lines
 	IfVersion     *int64    `json:"if_version"` // of a change: the version the agent was read at
+}
+
+// oneRole is what a body says under role or preset, two names of one field; nil when it has neither.
+func oneRole(role, preset *string) (*string, error) {
+	if role != nil && preset != nil && *role != *preset {
+		return nil, fmt.Errorf("%w: role and preset are two names of the same thing; send one", bridge.ErrBadInput)
+	}
+	return cmp.Or(role, preset), nil
 }
 
 // ends reads until: nil when it was not sent, the zero time for no end.
@@ -132,9 +142,14 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		writeError(w, http.StatusBadRequest, "bad_input", "disabled is for an agent that exists; PATCH /api/v1/agents/{name} sets it")
 		return
 	}
+	role, err := oneRole(in.Role, in.Preset)
+	if err != nil {
+		s.agentError(w, err, "")
+		return
+	}
 	preset := ""
-	if in.Preset != nil {
-		preset = *in.Preset
+	if role != nil {
+		preset = *role
 	}
 	agent := bridge.AgentInput{Name: strings.TrimSpace(in.Name), Owner: in.Owner, Preset: preset, TTL: ttl, SSHKeys: in.SSHKeys}
 	until, err := in.ends()
@@ -182,7 +197,12 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		s.agentError(w, err, "agent.not_found")
 		return
 	}
-	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Disabled: in.Disabled, Preset: in.Preset, Scopes: in.Scopes, Machines: machines, Until: until, IfVersion: in.IfVersion})
+	role, err := oneRole(in.Role, in.Preset)
+	if err != nil {
+		s.agentError(w, err, "agent.not_found")
+		return
+	}
+	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Disabled: in.Disabled, Preset: role, Scopes: in.Scopes, Machines: machines, Until: until, IfVersion: in.IfVersion})
 	if err != nil {
 		s.agentError(w, err, "agent.not_found")
 		return

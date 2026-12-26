@@ -110,6 +110,13 @@ func TestSchemasOpenToNewFields(t *testing.T) {
 				t.Errorf("%s: its arguments%s take fields it does not know", tool.Name, at)
 			}
 		})
+		if fields := tool.InputSchema.(map[string]any)["properties"]; api.ToolMeta(tool.Name)["access"] != "read" {
+			for _, arg := range []string{"run", "reason"} {
+				if named, _ := fields.(map[string]any); named[arg] == nil {
+					t.Errorf("%s changes something and takes no %s", tool.Name, arg)
+				}
+			}
+		}
 		if strict == 0 {
 			t.Errorf("%s: its arguments are not described: %v", tool.Name, tool.InputSchema)
 		}

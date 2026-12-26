@@ -375,7 +375,7 @@ func TestSearchAPI(t *testing.T) {
 	}
 	o := out.Operations[0]
 	body, _ := json.Marshal(o.Body)
-	if !slices.Equal(o.Scopes, []string{"config:write"}) || !strings.Contains(string(body), `"expiry_days"`) && !strings.Contains(string(body), `"interval"`) || len(o.Answers) == 0 || o.Tool != "" {
+	if !slices.Equal(o.Scopes, []string{"config:write"}) || !strings.Contains(string(body), `"expiry_days"`) && !strings.Contains(string(body), `"interval"`) || len(o.Answers) == 0 || o.Tool != "save_monitor" {
 		t.Errorf("POST /monitors: %+v", o)
 	}
 	for query, want := range map[string]string{"get /agents/codex": "/api/v1/agents/{name}", "PATCH /api/v1/settings/general": "/api/v1/settings/{section}", "GET /api/v1/monitors": "/api/v1/monitors"} {
@@ -411,6 +411,18 @@ func TestSetupTool(t *testing.T) {
 		b, _ := json.Marshal(res.StructuredContent)
 		if res.IsError || failed || json.Unmarshal(b, &tool) != nil || json.Unmarshal(out.Body, &route) != nil || !reflect.DeepEqual(tool, route) {
 			t.Errorf("%s: %s\n%s", preset, text, out.Body)
+		}
+		used := map[string]string{}
+		for _, step := range tool.(map[string]any)["steps"].([]any) {
+			for _, o := range step.(map[string]any)["how"].(map[string]any)["operations"].([]any) {
+				o := o.(map[string]any)
+				used[strings.TrimPrefix(o["path"].(string), "/api/v1/")] = o["tool"].(string)
+			}
+		}
+		if preset == store.PresetOwner && !reflect.DeepEqual(used, map[string]string{"agents": "call_api", "settings/general": "request_input", "config/locations/{id}": "call_api",
+			"enrolments": "call_api", "settings/probe": "call_api", "monitors": "save_monitor", "notification-channels": "request_input", "notification-channels/{id}/test": "call_api",
+			"settings/alerting": "request_input", "machines": "save_machine", "vault/items": "save_secret", "settings/email": "request_input", "settings/email/test": "call_api", "config/status_pages/{name}": "call_api"}) {
+			t.Errorf("the tools of the steps: %v", used)
 		}
 		if n := len(tool.(map[string]any)["steps"].([]any)); n != map[string]int{store.PresetOwner: 10, "operator": 1}[preset] {
 			t.Errorf("%s: %d steps", preset, n)
