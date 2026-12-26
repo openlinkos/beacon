@@ -103,8 +103,12 @@ func TestConsentOwnerPresetTakesARecentSignIn(t *testing.T) {
 	if err := b.env.Store.DeleteAgent("plain"); err != nil {
 		t.Fatal(err)
 	}
-	if _, page, _ := alice.do(http.MethodGet, ask, nil); chosen(page) != "" || !strings.Contains(page, `name="as" value="steward"`) {
+	_, page, _ = alice.do(http.MethodGet, ask, nil)
+	if chosen(page) != "" || !strings.Contains(page, `name="as" value="steward"`) {
 		t.Errorf("an agent with the owner role is chosen for the person: %q", chosen(page))
+	}
+	for _, m := range hiddenRe.FindAllStringSubmatch(page, -1) { // the form of this page, which shows it
+		form.Set(m[1], html.UnescapeString(m[2]))
 	}
 	form.Set("as", "")
 	form.Del("confirm_password")

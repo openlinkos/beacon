@@ -55,6 +55,7 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Personal vault of %s":  "%s 的个人密码库",
 	"It connects to Beacon": "由机器主动连接",
 	"Callback address":      "回调地址",
+	"Agent %s changed meanwhile. Check it and choose again.":  "Agent %s 的权限或有效期刚刚有改动，请核对后重新选择。",
 	"This request is gone, or someone else is to answer it.":  "请求已不存在，或应由其他人处理。",
 	"This request is closed: it was answered or has expired.": "请求已处理或已过期。",
 	"Input requested":  "请求填写",

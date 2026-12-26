@@ -294,7 +294,7 @@ func TestAccessIsRecordedOrRefused(t *testing.T) {
 			return err
 		}(),
 		"signing in as an agent": func() error {
-			_, err := e.Bridge.SignInAgent(ctx, owner, "lbc_fixture", "Fixture", "hers", time.Now().Add(24*time.Hour))
+			_, err := e.Bridge.SignInAgent(ctx, owner, "lbc_fixture", "Fixture", "hers", shown(e.Store, "hers"), time.Now().Add(24*time.Hour))
 			return err
 		}(),
 	} {

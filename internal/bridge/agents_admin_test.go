@@ -37,6 +37,12 @@ func newAdminEnv(t *testing.T) *adminEnv {
 	return e
 }
 
+// shown is the state of the agent called name as the consent page shows it now.
+func shown(st *store.Store, name string) string {
+	a, _ := st.Agent(name)
+	return bridge.AgentShown(a)
+}
+
 func (e *adminEnv) join(name, role string) {
 	e.t.Helper()
 	inv, err := e.Bridge.Invite(context.Background(), e.cli, role, "")
@@ -429,7 +435,7 @@ func TestWhatOnlyAPersonDoes(t *testing.T) {
 				return err
 			}(),
 			"let a client act as an agent": func() error {
-				_, err := e.Bridge.SignInAgent(ctx, who, "client", "Client", "root", time.Now().Add(time.Hour))
+				_, err := e.Bridge.SignInAgent(ctx, who, "client", "Client", "root", shown(e.Store, "root"), time.Now().Add(time.Hour))
 				return err
 			}(),
 		} {
