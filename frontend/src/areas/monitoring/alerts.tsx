@@ -37,6 +37,7 @@ export type Alert = {
   title: string
   description?: string
   raised_by?: string // who raised or sent it, when Beacon did not judge it
+  about?: { kind: string; name: string }[] // whose sign-ins fail, for whoever may read the sign-in log
   service?: string
   labels: Record<string, string>
   alerts: number
@@ -586,6 +587,10 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
               <div><dt>{t('Started')}</dt><dd><time dateTime={a.starts_at}>{format.dateTime(a.starts_at)}</time></dd></div>
               <div><dt>{t('Duration')}</dt><dd>{format.duration((a.resolved_at ? Date.parse(a.resolved_at) : Date.now()) - Date.parse(a.starts_at))}</dd></div>
               {a.raised_by && <div><dt>{t('Raised by')}</dt><dd><Who name={a.raised_by} /></dd></div>}
+              {[['address', t('Address')], ['account', t('Account')]].map(([kind, label]) => {
+                const names = a.about?.filter(x => x.kind === kind).map(x => x.name)
+                return !!names?.length && <div key={kind}><dt>{label}</dt><dd>{names.join(', ')}</dd></div>
+              })}
               {machines.length > 0 && <div><dt>{t('Machine')}</dt><dd className="mon-names"><MachineLinks names={machines} /></dd></div>}
               {service && <div><dt>{mon.data ? t('Monitor') : t('Service')}</dt><dd>{service}</dd></div>}
               {a.ack && (

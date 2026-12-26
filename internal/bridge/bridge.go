@@ -1298,6 +1298,7 @@ type GroupView struct {
 	Description string            `json:"description,omitempty"` // the same: what to do, or what its rule says
 	Annotations map[string]string `json:"annotations,omitempty"` // the summary and the description as the rule wrote them, where those differ
 	RaisedBy    string            `json:"raised_by,omitempty"`   // the person, agent or token that raised or sent it; none on what Beacon judged
+	About       []About           `json:"about,omitempty"`       // the addresses and accounts whose sign-ins fail, for whoever may read the sign-in log
 	Service     string            `json:"service,omitempty"`
 	Labels      map[string]string `json:"labels"`
 	Alerts      int               `json:"alerts"`

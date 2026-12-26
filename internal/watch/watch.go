@@ -119,7 +119,7 @@ type Watch struct {
 	from  time.Time // when it began to listen
 	saved time.Time
 
-	still *store.Place // how far the records went when none in the window counted, for look; nil: some did
+	counted counts // for look alone, which runs on Tick's goroutine
 }
 
 // New makes a watch; Run reads its state.
@@ -186,6 +186,7 @@ func (w *Watch) load() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	heard := w.s.Locations // since the gateway opened, before this
+	w.counted = counts{}
 	w.s, w.from, w.saved = state{At: now, Locations: map[string]*location{}, Alerts: map[string]*raised{}}, now, now
 	if w.d.Store != nil {
 		raw, err := w.d.Store.WatchState()

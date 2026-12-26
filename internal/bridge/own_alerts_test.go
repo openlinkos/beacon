@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -309,6 +310,9 @@ func TestWatchedAlertsAreKnown(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			if err := e.st.Audit(store.AuditEntry{Time: now, Actor: "alice / builder", Action: "vault.item.use_reflected", Target: "1"}); err != nil {
+				t.Fatal(err)
+			}
 		}
 		w.Tick()
 		now = now.Add(10 * time.Second)
@@ -339,6 +343,115 @@ func ownAlertsOn() []string {
 		out = append(out, name+" warning")
 	}
 	return out
+}
+
+// Which addresses and accounts sign-ins fail for is read by whoever may read the sign-in log; the chat, the
+// channels, the record and everyone else are told how many.
+func TestSignInFailuresNameNobody(t *testing.T) {
+	e := newRaising(t)
+	reader := func(name string, scopes ...string) store.Principal {
+		if _, _, err := e.st.CreateToken(name, scopes, 24*time.Hour, "test"); err != nil {
+			t.Fatal(err)
+		}
+		p, ok := e.st.PrincipalWith("token:"+name, "")
+		if !ok {
+			t.Fatalf("no token %s", name)
+		}
+		return p
+	}
+	watcher, auditor, admin := reader("watcher", "status:read"), reader("auditor", "status:read", "audit:read"), reader("admin", "status:read", "accounts:write")
+	post := func(ends time.Time) {
+		var alerts []router.Postable
+		for i, about := range [][2]string{{"address", "192.0.2.7"}, {"address", "2001:db8:1:2::/64"}, {"account", "dora"}} {
+			one := map[string]string{"address": oneAddress, "account": oneAccount}[about[0]]
+			alerts = append(alerts, router.Postable{Own: true, StartsAt: e.now, EndsAt: ends,
+				Labels:      map[string]string{"alertname": watch.AlertSignIns, "severity": "critical", "service": "beacon", "kind": about[0], "case": strconv.Itoa(i)},
+				Annotations: map[string]string{"summary": one, "description": "At least 10.", watch.AboutAnnotation: about[1]}})
+		}
+		if err := e.r.Ingest("", alerts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	quiet := func(what string, v any) {
+		t.Helper()
+		text, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(text); strings.Contains(s, "192.0.2.7") || strings.Contains(s, "2001:db8") || strings.Contains(s, "dora") {
+			t.Errorf("%s names whom: %s", what, s)
+		}
+	}
+	post(e.now.Add(time.Hour))
+	e.after(31 * time.Second)
+	const title = "Sign-ins keep failing (accounts: 1, addresses: 2)"
+	id := e.group().ID
+	list, err := e.b.ListAlerts(watcher, AlertFilter{}, "")
+	if err != nil || len(list.Alerts) != 1 || list.Alerts[0].Title != title || list.Alerts[0].About != nil {
+		t.Fatalf("a reader of alerts: %+v %v", list, err)
+	}
+	detail, err := e.b.AlertDetail(t.Context(), watcher, id, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet("the alert", detail)
+	quiet("the list", list)
+	quiet("the card", e.fs.sends)
+	quiet("the channels", e.told)
+	if len(e.fs.sends) == 0 || len(e.told) == 0 || !strings.Contains(cardText(e.fs.sends[0]), title) {
+		t.Errorf("told: %d cards, %+v", len(e.fs.sends), e.told)
+	}
+	want := []About{{"address", "192.0.2.7"}, {"address", "2001:db8:1:2::/64"}, {"account", "dora"}}
+	for _, p := range []store.Principal{auditor, admin} {
+		list, err := e.b.ListAlerts(p, AlertFilter{}, "")
+		detail, derr := e.b.AlertDetail(t.Context(), p, id, "", "")
+		if err != nil || derr != nil || !sameAbout(list.Alerts[0].About, want) || !sameAbout(detail.Alert.About, want) {
+			t.Errorf("%s reads %+v and %+v: %v %v", p.Token, list.Alerts, detail.Alert.About, err, derr)
+		}
+	}
+	post(e.now)
+	e.after(10 * time.Minute)
+	if g := e.group(); g.Firing() {
+		t.Fatal("it still fires")
+	}
+	over, err := e.b.ListAlerts(watcher, AlertFilter{State: AlertsResolved}, "")
+	if err != nil || len(over.History.Outcomes) != 1 || over.History.Outcomes[0].Title != title {
+		t.Fatalf("once it is over: %+v %v", over.History, err)
+	}
+	quiet("the history", over)
+	quiet("the operation log", e.st.AuditLog(100))
+	if got, want := e.b.keptTitle(i18n.ZH, title, []string{"beacon"}), zh(bothFail, "accounts", "1", "addresses", "2"); got != want {
+		t.Errorf("in Chinese: %q, not %q", got, want)
+	}
+}
+
+// Alerts of one kind are counted too, in either language, now and in the history.
+func TestSignInFailuresAreCounted(t *testing.T) {
+	e := newEnv(t)
+	for _, c := range []struct {
+		addresses, accounts int
+		en                  string
+	}{{1, 0, "Sign-ins from one address keep failing"}, {0, 1, "Sign-ins to one account keep failing"}, {3, 0, "Sign-ins from 3 addresses keep failing"},
+		{0, 2, "Sign-ins to 2 accounts keep failing"}, {1, 1, "Sign-ins keep failing (accounts: 1, addresses: 1)"}} {
+		g := store.Group{Status: "firing", Labels: map[string]string{"alertname": watch.AlertSignIns}}
+		for i := range c.addresses + c.accounts {
+			summary := oneAddress
+			if i >= c.addresses {
+				summary = oneAccount
+			}
+			g.Alerts = append(g.Alerts, store.Alert{Status: "firing", Labels: map[string]string{"service": "beacon"}, Annotations: map[string]string{"summary": summary}})
+		}
+		if titles, todo := e.b.own(i18n.EN, &g); len(titles) != 1 || titles[0] != c.en || todo == "" || e.b.recorded(&g) != c.en {
+			t.Errorf("%+v: %q, kept as %q", c, titles, e.b.recorded(&g))
+		}
+		if titles, _ := e.b.own(i18n.ZH, &g); len(titles) != 1 || e.b.keptTitle(i18n.ZH, c.en, []string{"beacon"}) != titles[0] {
+			t.Errorf("%+v in Chinese: %q, of the history %q", c, titles, e.b.keptTitle(i18n.ZH, c.en, []string{"beacon"}))
+		}
+	}
+}
+
+func sameAbout(got, want []About) bool {
+	return len(got) == len(want) && !slices.ContainsFunc(want, func(a About) bool { return !slices.Contains(got, a) })
 }
 
 // A rule fails again and again once its last two runs failed, until one succeeds, a test of the callback is

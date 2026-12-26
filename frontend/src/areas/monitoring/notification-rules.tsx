@@ -123,6 +123,7 @@ export function NotificationRulesPage() {
       { path: 'own_alerts_off', off: 'OwnerRoleGiven', label: t('Owner role given'), kind: 'bool' },
       { path: 'own_alerts_off', off: 'SignInFailures', label: t('Repeated sign-in failures'), help: t('10 within 10 minutes, from one address or on one account'), kind: 'bool' },
       { path: 'own_alerts_off', off: 'SecretReadsUnusual', label: t('An agent reads many secrets'), help: t('10 different ones within 10 minutes, or an export'), kind: 'bool' },
+      { path: 'own_alerts_off', off: 'SecretReflected', label: t('A service gives a secret back'), help: t('The answer is withheld.'), kind: 'bool' },
     ],
   }]
   return (

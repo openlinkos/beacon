@@ -38,10 +38,16 @@ func (e *env) account(name, role string) {
 
 func (e *env) role(name, role string) {
 	e.t.Helper()
+	was, _ := e.st.Account(name)
 	if _, err := e.st.UpdateAccount(name, func(a *store.Account) error { a.Role = role; return nil }); err != nil {
 		e.t.Fatal(err)
 	}
-	if err := e.st.Audit(store.AuditEntry{Actor: "mallory", Via: "api", Action: "user_role", Target: name}); err != nil {
+	e.audit(store.AuditEntry{Actor: "mallory", Via: "api", Action: "user_role", Target: name, Detail: was.Role + " -> " + role})
+}
+
+func (e *env) audit(entry store.AuditEntry) {
+	e.t.Helper()
+	if err := e.st.Audit(entry); err != nil {
 		e.t.Fatal(err)
 	}
 }
@@ -72,7 +78,7 @@ func items(n int) []string {
 	return out
 }
 
-const ownerGiven, signInsFail, secretsRead = "OwnerRoleGiven beacon warning", "SignInFailures beacon warning", "SecretReadsUnusual beacon warning"
+const ownerGiven, signInsFail, secretsRead, givenBack = "OwnerRoleGiven beacon warning", "SignInFailures beacon warning", "SecretReadsUnusual beacon warning", "SecretReflected beacon warning"
 
 // words are what the alerts posted since the last look say, each once.
 func (e *env) words() string {
@@ -85,8 +91,34 @@ func (e *env) words() string {
 	return strings.Join(out, "\n")
 }
 
-// Whoever is given the owner role is told of, with who gave it, once, over restarts, for a day or until it
-// is taken back; the owners there were before are not.
+// about are whom the alerts of sign-ins posted since the last look are about, each once: it is in no label and in
+// no words, which go to chats.
+func (e *env) about() []string {
+	e.t.Helper()
+	var out []string
+	for _, a := range e.out {
+		name := a.Annotations[AboutAnnotation]
+		if name == "" {
+			continue
+		}
+		for k, v := range a.Labels {
+			if strings.Contains(v, name) {
+				e.t.Errorf("the label %s names %s", k, name)
+			}
+		}
+		if strings.Contains(a.Annotations["summary"]+a.Annotations["description"], name) {
+			e.t.Errorf("the words name %s: %q", name, a.Annotations)
+		}
+		if name = a.Labels["kind"] + " " + name; !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Whoever is given the owner role is told of, with who gave it, once, over restarts, for a day or, an hour after it
+// was given at the earliest, until it is taken back; the owners there were before are not.
 func TestOwnerRoleGiven(t *testing.T) {
 	e := people(t)
 	e.account("bob", "oncall")
@@ -111,7 +143,12 @@ func TestOwnerRoleGiven(t *testing.T) {
 	}
 	e.out = nil
 	e.role("bob", "oncall")
-	e.run(10 * time.Second)
+	e.run(10 * time.Minute)
+	if n := slices.IndexFunc(e.out, func(a posted) bool { return !a.EndsAt.After(e.now) && a.Annotations == nil }); n >= 0 {
+		t.Fatalf("taken back within the minute, it ends before anyone is told: %+v", e.out[n])
+	}
+	e.out = nil
+	e.run(time.Hour)
 	if n := slices.IndexFunc(e.out, func(a posted) bool { return a.Labels["name"] == "bob" && !a.EndsAt.After(e.now) }); n < 0 {
 		t.Fatalf("taken back, and it still stands: %+v", e.out)
 	}
@@ -134,7 +171,59 @@ func TestOwnerRoleGiven(t *testing.T) {
 	}
 }
 
-// A burst of failures from one address, or on one account from many, is told of; what is under the
+// The record of the change is what tells: a role given and taken back before the next look, an agent or an account
+// made with it and deleted, and one given while Beacon did not run are told of all the same. What does not give it
+// is not.
+func TestOwnerRoleGivenAndTakenBackAtOnce(t *testing.T) {
+	e := people(t)
+	e.account("bob", "oncall")
+	e.audit(store.AuditEntry{Actor: "bob", Via: "link", Action: "user_join", Target: "bob", Detail: "oncall"})
+	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_create", Target: "owner", Detail: "alice operator every machine"})
+	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_update", Target: "root", Detail: "owner named owner -> owner none"})
+	e.audit(store.AuditEntry{Actor: "alice", Via: "oauth", Action: "oauth_allow", Target: "helper", Detail: "owner everything until 2026-12-31 viewer none until 2026-12-31"})
+	e.run(time.Minute)
+	e.want("other roles, and a client that calls itself an owner")
+
+	e.role("bob", "owner")
+	e.role("bob", "oncall")
+	if _, err := e.st.CreateAgent(store.Agent{Name: "ghost", Owner: "alice", Preset: store.PresetOwner, CreatedBy: "alice"}); err != nil {
+		t.Fatal(err)
+	}
+	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_create", Target: "ghost", Detail: "alice owner every machine until 2026-12-01 00:00Z"})
+	if err := e.st.DeleteAgent("ghost"); err != nil {
+		t.Fatal(err)
+	}
+	e.audit(store.AuditEntry{Actor: "alice", Via: "api", Action: "agent_delete", Target: "ghost", Detail: "alice"})
+	e.run(10 * time.Second)
+	if w := e.words(); !strings.Contains(w, "bob was given the owner role | mallory gave it.") || !strings.Contains(w, "alice / ghost was given the owner role | alice gave it.") {
+		t.Fatalf("given and taken back within seconds: %q", w)
+	}
+	e.want("two owners", "+"+ownerGiven)
+	e.start()
+	e.run(50 * time.Minute)
+	e.want("and for long enough to be told, over a restart", "+"+ownerGiven)
+	e.run(15 * time.Minute)
+	e.want("then it is over", "+"+ownerGiven, "-"+ownerGiven)
+
+	for what, entry := range map[string]store.AuditEntry{
+		"an account that was made with it": {Actor: "carol", Via: "link", Action: "user_join", Target: "carol", Detail: "owner"},
+		"an agent that was changed":        {Actor: "bob", Via: "api", Action: "agent_update", Target: "ghost", Detail: "operator every machine -> owner every machine"},
+		"a token claimed for an agent":     {Actor: "bob", Via: "api", Action: "token_claim", Target: "ci", Detail: "alice / runner owner"},
+		"an agent that signed in":          {Actor: "alice", Via: "oauth", Action: "oauth_allow", Target: "helper", Detail: "Some Client owner every machine until 2026-12-31"},
+	} {
+		e.now = e.now.Add(time.Hour) // Beacon did not run
+		e.audit(entry)
+		e.start()
+		e.run(10 * time.Second)
+		if w := e.words(); !strings.Contains(w, "was given the owner role | "+entry.Actor+" gave it.") {
+			t.Errorf("%s: %q", what, w)
+		}
+		e.run(2 * time.Hour)
+		e.out = nil
+	}
+}
+
+// A burst of failures from one address, or on one account, is told of, each by itself; what is under the
 // threshold, spread over time, refused by the SSH channel or typed as a name nobody has is not.
 func TestSignInFailures(t *testing.T) {
 	e := people(t)
@@ -149,8 +238,8 @@ func TestSignInFailures(t *testing.T) {
 	e.want("nine more, ten minutes later")
 	e.signIns(1, "alice", "192.0.2.7", store.SignInLocked)
 	e.run(10 * time.Second)
-	if w := e.words(); !strings.HasPrefix(w, "Sign-ins from 192.0.2.7 keep failing") || strings.Contains(w, "\n") {
-		t.Fatalf("ten: %q", w)
+	if got := e.about(); !slices.Equal(got, []string{"account alice", "address 192.0.2.7"}) {
+		t.Fatalf("ten: %q", got)
 	}
 	e.want("ten", "+"+signInsFail)
 	e.start()
@@ -164,8 +253,8 @@ func TestSignInFailures(t *testing.T) {
 		e.signIns(1, "hunter2-is-my-password", fmt.Sprintf("192.0.2.%d", 100+i), store.SignInWrongPassword)
 	}
 	e.run(10 * time.Second)
-	if w := e.words(); !strings.HasPrefix(w, "Sign-ins as alice keep failing") || strings.Contains(w, "hunter2") || strings.Contains(w, "\n") {
-		t.Fatalf("on one account: %q", w)
+	if got, w := e.about(), e.words(); !slices.Equal(got, []string{"account alice"}) || !strings.HasPrefix(w, "Sign-ins to one account keep failing") || strings.Contains(w, "\n") {
+		t.Fatalf("on one account: %q: %q", got, w)
 	}
 	e.out = nil
 	e.run(time.Hour)
@@ -174,9 +263,78 @@ func TestSignInFailures(t *testing.T) {
 		e.signIns(1, "nobody", fmt.Sprintf("2001:db8:1:2::%d", i+1), store.SignInWrongPassword)
 	}
 	e.run(10 * time.Second)
-	if w := e.words(); !strings.HasPrefix(w, "Sign-ins from 2001:db8:1:2::/64 keep failing") {
-		t.Fatalf("over IPv6: %q", w)
+	if got, w := e.about(), e.words(); !slices.Equal(got, []string{"address 2001:db8:1:2::/64"}) || !strings.HasPrefix(w, "Sign-ins from one address keep failing") {
+		t.Fatalf("over IPv6: %q: %q", got, w)
 	}
+}
+
+// Neither failures on names nobody has, however many and from however many networks, nor a crowd of addresses that
+// reached the threshold hide the failures on an account.
+func TestDecoysHideNoAccount(t *testing.T) {
+	e := people(t)
+	for look := range 2 {
+		for i := range 20 { // each under the threshold for its address
+			e.signIns(1, "alice", fmt.Sprintf("198.51.100.%d", 1+i), store.SignInWrongPassword)
+		}
+		for i := range 1100 {
+			e.signIns(1, "x", fmt.Sprintf("2001:db8:%x:%x::1", look, i), store.SignInWrongPassword)
+		}
+		e.run(10 * time.Second)
+		if got := e.about(); look == 0 && !slices.Contains(got, "account alice") {
+			t.Fatalf("20 failures on alice under 1100 others: %q", got)
+		}
+	}
+	e.start()
+	e.run(time.Hour)
+	e.out = nil
+
+	for i := range maxAddresses + 10 {
+		e.signIns(burst, "x", fmt.Sprintf("203.0.113.%d", 1+i), store.SignInWrongPassword)
+	}
+	e.run(10 * time.Second)
+	if n := len(e.about()); n != maxAddresses {
+		t.Errorf("%d addresses are told of, not %d", n, maxAddresses)
+	}
+	for i := range burst {
+		e.signIns(1, "alice", fmt.Sprintf("203.0.113.%d", 1+i), store.SignInWrongPassword)
+	}
+	e.run(10 * time.Second)
+	if !slices.Contains(e.about(), "account alice") {
+		t.Errorf("an account behind %d addresses is not told of: %q", maxAddresses+10, e.about())
+	}
+}
+
+// Each use of a secret whose answer had it is told of by itself, by the name of whoever made it and nothing of the
+// item, which may be somebody's own.
+func TestSecretReflected(t *testing.T) {
+	e := people(t)
+	e.audit(store.AuditEntry{Actor: "alice / builder", Via: "mcp", Action: "vault.item.use", Target: "item-1", Detail: "GET https://api.example.com/x: 200"})
+	e.run(time.Minute)
+	e.want("a use whose answer had nothing of it")
+	reflect := func() {
+		e.audit(store.AuditEntry{Actor: "alice / builder", Via: "mcp", Action: "vault.item.use_reflected", Target: "item-1", Detail: "GET https://api.example.com/x"})
+		e.run(10 * time.Second)
+	}
+	reflect()
+	if w := e.words(); !strings.HasPrefix(w, "alice / builder used a secret and the service gave it back") || strings.Contains(w, "item-1") || strings.Contains(w, "example.com") {
+		t.Errorf("it says %q", w)
+	}
+	first := e.out[0].Labels["case"]
+	reflect()
+	if n := slices.IndexFunc(e.out, func(a posted) bool { return a.Labels["case"] != first }); n < 0 {
+		t.Error("the second one is no alert of its own")
+	}
+	e.want("two", "+"+givenBack)
+	e.start()
+	e.run(30 * time.Minute)
+	e.want("over a restart", "+"+givenBack)
+	e.run(time.Hour)
+	e.want("it ends", "+"+givenBack, "-"+givenBack)
+	e.off = []string{AlertReflected}
+	reflect()
+	e.off = nil
+	e.run(time.Minute)
+	e.want("switched off when it was")
 }
 
 // One agent that reads many different secrets, or exports them, is told of; one that reads the same again,

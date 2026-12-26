@@ -570,6 +570,14 @@ components:
         description: {type: string, description: "For an alert of Beacon's own rules and monitors, what to do, or why; else the description its rule or sender wrote"}
         annotations: {type: object, additionalProperties: {type: string}, description: "summary and description as the rule wrote them when it fired, where the title and the description say something else"}
         raised_by: {type: string, description: "The person, agent or token that raised or sent it. Absent: Beacon judged it, or its rule engine"}
+        about:
+          type: array
+          description: "Of a SignInFailures alert, in GET /alerts and GET /alerts/{id}: the addresses and the accounts whose sign-ins fail. Only for whoever reads everyone's sign-ins (audit:read or accounts:write); the title says how many"
+          items:
+            type: object
+            properties:
+              kind: {type: string, enum: [address, account]}
+              name: {type: string}
         service: {type: string}
         labels: {type: object, additionalProperties: {type: string}}
         alerts: {type: integer, description: Alerts firing in the group}
@@ -4954,7 +4962,7 @@ paths:
         rule engine's Watchdog, turned on by the first one that arrives), probe (builtin_probe: whether Beacon
         checks from itself as its own probe location, beacon, and that location's public name and region), and alerting (grouping, escalation, the
         Feishu app and group bot, Pushover, Bark, the healthchecks.io ping, alert callbacks (agents), own_alerts_off: which of OwnerRoleGiven,
-        SignInFailures and SecretReadsUnusual are switched off, and change events), vault (the hosts API credentials may be sent to, the exposed-password check),
+        SignInFailures, SecretReadsUnusual and SecretReflected are switched off, and change events), vault (the hosts API credentials may be sent to, the exposed-password check),
         and email (the system mailer: host, port, security, username, from and from_name, with the secret
         email_password; mail says how it stands). Notification channels live with
         monitoring. Secrets are shown only as configured or not.
