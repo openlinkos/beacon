@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/api"
@@ -50,30 +49,13 @@ func objects(at string, schema any, visit func(at string, o map[string]any)) {
 	}
 }
 
-// grown is an answer with one more field in every object. It has the value of another of its fields, which
-// a map, whose values are all of a kind, takes too.
-func grown(v any) any {
-	switch v := v.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(v)+1)
-		for _, k := range slices.Sorted(maps.Keys(v)) {
-			out[k] = grown(v[k])
-			out["added_later"] = out[k]
-		}
-		return out
-	case []any:
-		out := make([]any, len(v))
-		for i, x := range v {
-			out[i] = grown(x)
-		}
-		return out
-	}
-	return v
-}
+// maxToolList is how many bytes tools/list may have: a client puts all of it into the agent's context at the start
+// of each conversation. What does not fit belongs in search_api, or in the documentation.
+const maxToolList = 60_000
 
-// A client keeps the schemas it listed when it connected, and checks each answer against them. An answer of
-// a newer Beacon, with fields added since, must still pass; an argument that is not one must not.
-func TestSchemasOpenToNewFields(t *testing.T) {
+// TestToolSchemas: tools/list stays small, no tool puts the schema of its answer in it, against which a client would
+// refuse a field added later, and every tool refuses an argument it does not know.
+func TestToolSchemas(t *testing.T) {
 	e := testutil.New(t)
 	v, err := vault.Open(bytes.Repeat([]byte{0x42}, 32), vault.Deps{Store: e.Store, AnchorDir: t.TempDir()})
 	if err != nil {
@@ -93,16 +75,22 @@ func TestSchemasOpenToNewFields(t *testing.T) {
 	if len(listed.Tools) != 37 {
 		t.Errorf("%d tools: this test is to see all 37 of them", len(listed.Tools))
 	}
-	described := 0
-	outputs := map[string]*mcp.Tool{}
+	list, err := json.Marshal(listed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) > maxToolList {
+		sizes := map[string]int{}
+		for _, tool := range listed.Tools {
+			one, _ := json.Marshal(tool)
+			sizes[tool.Name] = len(one)
+		}
+		t.Errorf("tools/list has %d bytes, over the %d an agent's context has room for; shorten the longest: %v", len(list), maxToolList, sizes)
+	}
 	for _, tool := range listed.Tools {
-		outputs[tool.Name] = tool
-		objects("", tool.OutputSchema, func(at string, o map[string]any) {
-			described++
-			if rest, set := o["additionalProperties"]; set && rest != true {
-				t.Errorf("%s: its answer%s takes no other fields: a client would refuse one added later", tool.Name, at)
-			}
-		})
+		if tool.OutputSchema != nil {
+			t.Errorf("%s has a schema of its answer: say in its description what it holds", tool.Name)
+		}
 		strict := 0
 		objects("", tool.InputSchema, func(at string, o map[string]any) {
 			strict++
@@ -121,9 +109,6 @@ func TestSchemasOpenToNewFields(t *testing.T) {
 			t.Errorf("%s: its arguments are not described: %v", tool.Name, tool.InputSchema)
 		}
 	}
-	if described < 30 {
-		t.Errorf("only %d objects of answers are described", described)
-	}
 
 	for name, args := range map[string]map[string]any{
 		"whoami": {}, "list_alerts": {}, "get_alert": {"id": testutil.GroupID()}, "list_monitors": {},
@@ -131,34 +116,6 @@ func TestSchemasOpenToNewFields(t *testing.T) {
 		res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: args})
 		if err != nil || res.IsError || res.StructuredContent == nil {
 			t.Fatalf("%s: %v %+v", name, err, res)
-		}
-		// The answer as any client reads it from the wire: the SDK's own client keeps numbers as
-		// json.Number, which the validator takes for strings.
-		wire, err := json.Marshal(res.StructuredContent)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var answer any
-		if err := json.Unmarshal(wire, &answer); err != nil {
-			t.Fatal(err)
-		}
-		raw, err := json.Marshal(outputs[name].OutputSchema)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var schema jsonschema.Schema
-		if err := json.Unmarshal(raw, &schema); err != nil {
-			t.Fatal(err)
-		}
-		resolved, err := schema.Resolve(nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := resolved.Validate(answer); err != nil {
-			t.Errorf("%s: its own answer does not match its schema: %v", name, err)
-		}
-		if err := resolved.Validate(grown(answer)); err != nil {
-			t.Errorf("%s: an answer with fields added later is refused: %v", name, err)
 		}
 	}
 

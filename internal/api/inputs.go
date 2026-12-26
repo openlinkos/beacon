@@ -70,11 +70,11 @@ type InputAsk struct {
 
 // InputAskFor is one value asked for. It is a secret unless it says otherwise.
 type InputAskFor struct {
-	Name      string `json:"name" jsonschema:"letters, digits, dashes and underscores, as the body names it"`
-	Label     string `json:"label" jsonschema:"what it is, as the person reads it above the field"`
+	Name      string `json:"name" jsonschema:"letters, digits, dashes and underscores, as in the body"`
+	Label     string `json:"label" jsonschema:"what it is, as the person reads it"`
 	Hint      string `json:"hint,omitempty" jsonschema:"where to find it, or its format"`
 	Secret    *bool  `json:"secret,omitempty" jsonschema:"false shows the value as it is typed; true by default"`
-	Multiline bool   `json:"multiline,omitempty" jsonschema:"true for a value of several lines, such as a private key"`
+	Multiline bool   `json:"multiline,omitempty" jsonschema:"for a value of several lines, such as a private key"`
 }
 
 // InputView is an input request as whoever may read it does. Answer is for who asked alone.

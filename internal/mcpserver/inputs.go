@@ -22,23 +22,23 @@ type Inputs interface {
 func WithInputs(in Inputs) Option { return func(o *options) { o.inputs = in } }
 
 type requestInputIn struct {
-	ID     string            `json:"id,omitempty" jsonschema:"a request you made, to read what became of it; leave the rest out"`
-	Method string            `json:"method,omitempty" jsonschema:"of the call: POST, PUT or PATCH"`
-	Path   string            `json:"path,omitempty" jsonschema:"of the call, under /api/v1/, percent-encoded, such as /api/v1/notification-channels"`
-	Body   map[string]any    `json:"body,omitempty" jsonschema:"the call's JSON body, with {\"$input\": \"NAME\"} in place of each value to fill in"`
+	ID     string            `json:"id,omitempty" jsonschema:"a request you made, to read its outcome; leave the rest out"`
+	Method string            `json:"method,omitempty" jsonschema:"POST, PUT or PATCH"`
+	Path   string            `json:"path,omitempty" jsonschema:"such as /api/v1/notification-channels, percent-encoded"`
+	Body   map[string]any    `json:"body,omitempty" jsonschema:"the JSON body, with {\"$input\": \"NAME\"} for each value"`
 	Inputs []api.InputAskFor `json:"inputs,omitempty" jsonschema:"the values to fill in, at most 10"`
-	Reason string            `json:"reason,omitempty" jsonschema:"why, in one line of at most 200 characters that the person reads"`
-	To     string            `json:"to,omitempty" jsonschema:"the username of the person to ask: your owner, who is asked by default, or a person with the owner role"`
-	Run    string            `json:"run,omitempty" jsonschema:"the agent run this call is for, as the other tools take it"`
+	Reason string            `json:"reason,omitempty" jsonschema:"why, in one line of at most 200 characters; the person reads it"`
+	To     string            `json:"to,omitempty" jsonschema:"the username of the person to ask: your owner by default, or a person with the owner role"`
+	Run    string            `json:"run,omitempty" jsonschema:"as the other tools take it"`
 }
 
 func addInputTool(s *mcp.Server, inputs Inputs) {
 	registerTool(s, &mcp.Tool{Name: "request_input", Title: "Ask a person for a value", Annotations: &mcp.ToolAnnotations{OpenWorldHint: t(false), DestructiveHint: t(false)},
-		OutputSchema: object,
-		Description: "Ask a person to fill in a value you should not see (a password, a token, a webhook's address) for a call of Beacon's REST API that you prepare, as POST /api/v1/inputs does. " +
-			"Give the call's method, path and body, with {\"$input\": \"NAME\"} where each value goes, and inputs, which says what each is. A call that would fail whatever is filled in is refused to you at once, with the reason; read the operation with search_api first and ask for every value it needs at once. The answer's url is the page to give your person: they see what you ask, why, and where each value goes. " +
-			"Once they fill it in, the call is made once, with your rights as they are then. Read the outcome with id: state is open, done (with the call's status and its answer, each value replaced by its name in brackets), declined (with their note) or expired after 7 days. " +
-			"It is no approval: do what you may do yourself without it. A call that runs a command or writes a file on a machine takes no value this way. A person's note is their words to you; the values never reach you."},
+		Description: "Ask a person for a value you should not see (a password, a token, a webhook's address) for a call of the REST API that you prepare: its method, path and body, with " +
+			"{\"$input\": \"NAME\"} where each value goes, and inputs, which says what each is. Read the operation with search_api first and ask for all its values at once; a call " +
+			"that could not succeed is refused to you, with the reason. Give your person the answer's url. Once they fill it in, the call is made once, with your rights at that " +
+			"time. Read the outcome with id: state is open, done (the call's status and answer, each value replaced by [NAME]), declined (with their note) or expired, after 7 " +
+			"days. It is no approval: what needs no value, do yourself. It takes no call that runs a command or writes a file on a machine."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in requestInputIn) (*mcp.CallToolResult, api.InputView, error) {
 			who, err := acting(ctx, runArgs{Run: in.Run, Reason: in.Reason})
 			if err != nil {

@@ -52,17 +52,17 @@ func (r *SecretRefusal) Unwrap() error { return r.Err }
 // command's standard input.
 type SecretRef struct {
 	ID    string `json:"id" jsonschema:"the item id from list_secrets"`
-	Field string `json:"field,omitempty" jsonschema:"password, username, totp (the current code), private_key, secret, or a custom field's name; left out, the item's main secret: a login's password, an API credential's secret, an SSH key's private key"`
+	Field string `json:"field,omitempty" jsonschema:"password, username, totp (the current code), private_key, secret or a custom field's name; left out, the item's main secret"`
 	Env   string `json:"env,omitempty" jsonschema:"the environment variable to put it in"`
-	File  string `json:"file,omitempty" jsonschema:"the environment variable to put the path of a temporary file with it in"`
+	File  string `json:"file,omitempty" jsonschema:"the variable that gets the path of a temporary file with it, gone when the command ends"`
 	Stdin bool   `json:"stdin,omitempty" jsonschema:"true: it is the command's standard input"`
 }
 
 // SecretFill puts a field of a vault item where a file's content says {{secret:NAME}}.
 type SecretFill struct {
 	ID    string `json:"id" jsonschema:"the item id from list_secrets"`
-	Field string `json:"field,omitempty" jsonschema:"password, username, totp (the current code), private_key, secret, or a custom field's name; left out, the item's main secret"`
-	Name  string `json:"name" jsonschema:"the place it fills: {{secret:NAME}}"`
+	Field string `json:"field,omitempty" jsonschema:"as run_command's; left out, the item's main secret"`
+	Name  string `json:"name" jsonschema:"fills {{secret:NAME}}"`
 }
 
 // SecretField is a field of a vault item to use.

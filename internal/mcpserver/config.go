@@ -32,9 +32,5 @@ func WithResourceMetadata(url func(*http.Request) string) Option {
 	return func(o *options) { o.metadata = url }
 }
 
-// object is the output schema of tools whose results hold items a schema inferred from the Go types
-// would not describe.
-var object = map[string]any{"type": "object"}
-
 // WithMonitors adds the monitor tools, which read and change the monitors Beacon holds.
 func WithMonitors(m *monitors.Service) Option { return func(o *options) { o.monitors = m } }

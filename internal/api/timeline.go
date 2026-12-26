@@ -38,19 +38,19 @@ func (s *Server) registerTimeline(mux *http.ServeMux) {
 // TimelineInput is a timeline's query as the API and MCP take it: times in RFC 3339, machines and kinds
 // as lists.
 type TimelineInput struct {
-	From     string   `json:"from,omitempty"`
-	To       string   `json:"to,omitempty"`
+	From     string   `json:"from,omitempty" jsonschema:"RFC 3339; an hour before to by default"`
+	To       string   `json:"to,omitempty" jsonschema:"now by default; the window is at most 7 days"`
 	Machines []string `json:"machines,omitempty"`
 	Cluster  string   `json:"cluster,omitempty"`
 	Database string   `json:"database,omitempty"`
-	Actor    string   `json:"actor,omitempty"`
-	Run      string   `json:"run,omitempty"`
-	Alert    string   `json:"alert,omitempty"`
-	Before   string   `json:"before,omitempty"`
-	Kinds    []string `json:"kinds,omitempty"`
-	Cursor   string   `json:"cursor,omitempty"`
-	After    string   `json:"after,omitempty"`
-	Limit    int      `json:"limit,omitempty"`
+	Actor    string   `json:"actor,omitempty" jsonschema:"a person (with their agents), person / agent, an agent or a token"`
+	Run      string   `json:"run,omitempty" jsonschema:"ALERT/DELIVERY or an id: all an agent run did, over its alert's window"`
+	Alert    string   `json:"alert,omitempty" jsonschema:"an alert group's id: its window, machines and services"`
+	Before   string   `json:"before,omitempty" jsonschema:"with alert: how long before it started the window opens, 30m by default"`
+	Kinds    []string `json:"kinds,omitempty" jsonschema:"alert, monitor, change, session, command, file, sql, kube, secret, sign_in, config, note"`
+	Cursor   string   `json:"cursor,omitempty" jsonschema:"next of the page before"`
+	After    string   `json:"after,omitempty" jsonschema:"instead of a window"`
+	Limit    int      `json:"limit,omitempty" jsonschema:"default 100, at most 1000"`
 }
 
 // Query is the bridge's query for in.

@@ -275,8 +275,8 @@ func clientOf(a *api.Auth, r *http.Request) string {
 // keeps them, as given. They take the place of the X-Beacon-Run and X-Beacon-Reason headers a client may
 // send with every request instead.
 type runArgs struct {
-	Run    string `json:"run,omitempty" jsonschema:"the agent run this call is for, recorded on all it does: ALERT/DELIVERY from the call that started you (the alert's id and the delivery), or an id of your own (letters, digits, - _ .)"`
-	Reason string `json:"reason,omitempty" jsonschema:"why you do this, in one line of at most 500 characters; recorded as given, for people and agents reading the record later"`
+	Run    string `json:"run,omitempty" jsonschema:"the agent run this is for: ALERT/DELIVERY, or an id of your own"`
+	Reason string `json:"reason,omitempty" jsonschema:"why, in one line, for the record"`
 }
 
 // withRun is who acting for the run and with the reason args give, which replace those of the headers.
