@@ -1,0 +1,439 @@
+package sshgate
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/mask"
+	"github.com/openlinkos/beacon/internal/store"
+)
+
+// testVault is a vault of items by id for the tests: what it lends is told apart by the id, its label.
+type testVault struct {
+	mu     sync.Mutex
+	items  map[string]string
+	refuse error // what Check answers
+	late   error // what Lend answers, once Check let it pass
+	lent   []SecretPlace
+}
+
+func (v *testVault) Check(want []SecretField) error {
+	for _, w := range want {
+		if _, ok := v.items[w.Item]; !ok {
+			return &SecretRefusal{Status: 404, Code: "vault.not_found", Err: errors.New("no item with this id is granted to you")}
+		}
+	}
+	return v.refuse
+}
+
+func (v *testVault) Lend(_ context.Context, at SecretPlace, want []SecretField) ([]SecretValue, *mask.Masker, error) {
+	if v.late != nil {
+		return nil, nil, v.late
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.lent = append(v.lent, at)
+	var out []SecretValue
+	var hide []mask.Secret
+	for _, w := range want {
+		out = append(out, SecretValue{Used: store.UsedSecret{Item: w.Item, Name: w.Item, Field: w.Field}, Value: v.items[w.Item]})
+		hide = append(hide, mask.Secret{Value: v.items[w.Item], Label: "[secret:" + w.Item + "]"})
+	}
+	return out, mask.New(hide...), nil
+}
+
+func (v *testVault) places() []SecretPlace {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Clone(v.lent)
+}
+
+var vaultAgent = Actor{Name: "claude-code", Via: "mcp", Key: "token:claude-code", Run: "g1/d1", Reason: "dump it"}
+
+const (
+	testPassword = `s3cr3t $(id) 'q' "d" \n é`
+	testKey      = "-----BEGIN KEY-----\nAAAAB3NzaC1yc2EAAAADAQAB\nQmVhY29uIGlzIGEgdGVzdA\n-----END KEY-----\n"
+	testToken    = "tok_0123456789abcdef"
+)
+
+// commands are what the machine was asked to run.
+func (tg *target) commands() string {
+	tg.mu.Lock()
+	defer tg.mu.Unlock()
+	return strings.Join(tg.asked, "\n---\n")
+}
+
+// TestSecretsReachACommandAlone: a command has the vault's values in its environment, in a file and on its
+// standard input, to the byte; and what the machine was asked to run, its list of processes, the answer and
+// all that Beacon keeps have none of them, also when the command prints them.
+func TestSecretsReachACommandAlone(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	var log bytes.Buffer
+	e.g.d.Log = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	v := &testVault{items: map[string]string{"db": testPassword, "key": testKey, "token": testToken}}
+	in := RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", Env: "DB_PASSWORD"}, {ID: "key", Field: "private_key", File: "KEY_FILE"}, {ID: "token", Stdin: true}}, Command: `
+cat > "$HOME/stdin"; printf %s "$DB_PASSWORD" > "$HOME/env"; cp "$KEY_FILE" "$HOME/file"
+ls -ld "$KEY_FILE" | cut -c1-10; ls -ld "$(dirname "$KEY_FILE")" | cut -c1-10; echo "at $KEY_FILE"
+ps -axww -o args= > "$HOME/ps"
+echo "== $DB_PASSWORD"; cat "$KEY_FILE" >&2; cat "$HOME/stdin"; echo
+printf 's3cr3t $('; sleep 0.2; printf "id) 'q' \"d\" \\\\n é"; echo
+printf %s "$DB_PASSWORD" | base64
+env | grep -c '^_beacon' ; exit 3`}
+	r, err := e.g.Run(context.Background(), vaultAgent, "box", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.ExitCode == nil || *r.ExitCode != 3 {
+		t.Fatalf("the command's exit status: %+v", r)
+	}
+	for file, want := range map[string]string{"env": testPassword, "file": testKey, "stdin": testToken} {
+		if got, _ := os.ReadFile(filepath.Join(e.tg.home, file)); string(got) != want {
+			t.Errorf("%s got %q, want %q", file, got, want)
+		}
+	}
+	modes, rest, _ := strings.Cut(r.Stdout, "at ")
+	if modes != "-rw-------\ndrwx------\n" {
+		t.Errorf("the modes of the file and its directory: %q", modes)
+	}
+	path, rest, _ := strings.Cut(rest, "\n")
+	if _, err := os.Stat(filepath.Dir(path)); !errors.Is(err, os.ErrNotExist) || !strings.Contains(path, "/beacon-") {
+		t.Errorf("the file at %s is still there: %v", path, err)
+	}
+	processes, _ := os.ReadFile(filepath.Join(e.tg.home, "ps"))
+	if !bytes.Contains(processes, []byte("dirname")) {
+		t.Errorf("the machine's processes have not the command: %s", processes)
+	}
+	if rest != "== [secret:db]\n[secret:token]\n[secret:db]\n[secret:db]\n0\n" {
+		t.Errorf("what the command printed: %q", rest)
+	}
+	if strings.Trim(r.Stderr, "\n") != "[secret:key]" {
+		t.Errorf("on stderr: %q", r.Stderr)
+	}
+
+	secret := []string{testPassword, testKey, testToken, "AAAAB3NzaC1yc2EAAAADAQAB", "QmVhY29uIGlzIGEgdGVzdA", base64.StdEncoding.EncodeToString([]byte(testPassword))}
+	tr, err := e.g.Session(r.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recs, _, err := e.st.CommandRecords(store.RecordFilter{Session: r.Session})
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("the command records: %+v %v", recs, err)
+	}
+	if got := fmt.Sprint(recs[0].Secrets); got != "[{db db  DB_PASSWORD} {key key private_key KEY_FILE} {token token  stdin}]" {
+		t.Errorf("the record names %s", got)
+	}
+	if got := v.places(); len(got) != 1 || got[0] != (SecretPlace{Machine: "box", Session: r.Session, For: "a command", Run: "g1/d1", Reason: "dump it"}) {
+		t.Errorf("the vault was told %+v", got)
+	}
+	if tr.Stdin != "[secret:token]" {
+		t.Errorf("the transcript's stdin: %q", tr.Stdin)
+	}
+	audit := fmt.Sprintf("%+v", e.st.AuditLog(100))
+	for what, text := range map[string]string{"the commands asked for": e.tg.commands(), "the machine's list of processes": string(processes), "the answer": fmt.Sprintf("%+v", r), "the transcript": fmt.Sprintf("%+v", tr),
+		"the audit log": audit, "the log": log.String(), "the chat": e.bot.all()} {
+		for _, s := range secret {
+			if strings.Contains(text, s) {
+				t.Errorf("%s has %q", what, s)
+			}
+		}
+	}
+	e.noSecrets(t, secret...)
+	e.noSecrets(t, `s3cr3t $(id)`)
+}
+
+// TestSecretsUnderEachShell: what gives a command its secrets runs with whatever sh the machine has, and the
+// command with its account's own shell.
+func TestSecretsUnderEachShell(t *testing.T) {
+	needShell(t)
+	for _, name := range []string{"bash", "dash", "ksh", "mksh", "zsh", "busybox", "yash"} {
+		path, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		t.Run(name, func(t *testing.T) {
+			bin, home := t.TempDir(), t.TempDir()
+			sh := "#!/bin/sh\nexec " + quote(path) + " \"$@\"\n"
+			if name == "busybox" {
+				sh = "#!/bin/sh\nexec " + quote(path) + " sh \"$@\"\n"
+			}
+			if err := os.WriteFile(filepath.Join(bin, "sh"), []byte(sh), 0o755); err != nil { //nolint:gosec // a program
+				t.Fatal(err)
+			}
+			values := []SecretValue{{Value: testPassword}, {Value: testKey}, {Value: "/nowhere"}, {Value: "a\n\n b\\ \r\n"}}
+			refs := []SecretRef{{Env: "A"}, {File: "B"}, {Env: "PATH"}, {Env: "IFS"}}
+			p := placeInCommand(`printf %s "$A" > a; IFS=; while read -r l; do printf '%s\n' "$l"; done < "$B" > b; read -r l; printf %s "$l" > in; printf %s "${B%/*}" > dir; exit 7`,
+				"the rest\n", refs, values, nil)
+			cmd := exec.Command(path, "-c", p.command)
+			if name == "busybox" {
+				cmd = exec.Command(path, "sh", "-c", p.command)
+			}
+			cmd.Dir, cmd.Stdin = home, bytes.NewReader(p.stdin)
+			cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"), "HOME=" + home, "SHELL=/bin/sh", "TMPDIR=" + home}
+			out, err := cmd.CombinedOutput()
+			if ee := (*exec.ExitError)(nil); !errors.As(err, &ee) || ee.ExitCode() != 7 {
+				t.Fatalf("%v: %s", err, out)
+			}
+			for file, want := range map[string]string{"a": testPassword, "b": testKey, "in": "the rest"} {
+				if got, _ := os.ReadFile(filepath.Join(home, file)); string(got) != want {
+					t.Errorf("%s got %q, want %q", file, got, want)
+				}
+			}
+			dir, _ := os.ReadFile(filepath.Join(home, "dir"))
+			if _, err := os.Stat(string(dir)); len(dir) == 0 || !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("the directory %s is still there", dir)
+			}
+		})
+	}
+}
+
+// TestSecretFilesGoWhenACommandIsCutShort: the file of a command that ran past its time is removed all the
+// same, and so is that of one whose access ended.
+func TestSecretFilesGoWhenACommandIsCutShort(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	v := &testVault{items: map[string]string{"db": testPassword}}
+	in := RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", File: "F"}}, Command: `echo "$F" > where; sleep 20`, Timeout: 1}
+	gone := func(why string) {
+		t.Helper()
+		b, _ := os.ReadFile(filepath.Join(e.tg.home, "where"))
+		dir := filepath.Dir(strings.TrimSpace(string(b)))
+		if !strings.Contains(dir, "/beacon-") {
+			t.Fatalf("%s: the file was at %q", why, dir)
+		}
+		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: %s is still there", why, dir)
+		}
+		_ = os.Remove(filepath.Join(e.tg.home, "where"))
+	}
+	r, err := e.g.Run(context.Background(), vaultAgent, "box", in)
+	if err != nil || !r.TimedOut || r.Note != "" {
+		t.Fatalf("%+v %v", r, err)
+	}
+	gone("a timeout")
+
+	in.Timeout = 30
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.g.Run(context.Background(), vaultAgent, "box", in)
+		done <- err
+	}()
+	waitFor(t, "the command to run", func() bool {
+		b, _ := os.ReadFile(filepath.Join(e.tg.home, "where"))
+		return bytes.HasSuffix(b, []byte("\n"))
+	})
+	if err := e.st.SetTime(PauseKey, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	e.g.Recheck()
+	if err := <-done; !errors.Is(err, ErrPaused) {
+		t.Fatalf("a pause: %v", err)
+	}
+	gone("a pause")
+}
+
+// TestSecretsRefused: a command that may not have its secrets does not run, and there is no session of it.
+func TestSecretsRefused(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	v := &testVault{items: map[string]string{"db": testPassword}}
+	ran := func() bool { _, err := os.Stat(filepath.Join(e.tg.home, "ran")); return err == nil }
+	for what, c := range map[string]struct {
+		in   RunInput
+		code string
+	}{
+		"no vault":                       {RunInput{Secrets: []SecretRef{{ID: "db", Env: "A"}}}, "vault.unavailable"},
+		"an item that is not granted":    {RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", Env: "A"}, {ID: "other", Env: "B"}}}, "vault.not_found"},
+		"no item":                        {RunInput{Vault: v, Secrets: []SecretRef{{Env: "A"}}}, "bad_input"},
+		"nowhere to go":                  {RunInput{Vault: v, Secrets: []SecretRef{{ID: "db"}}}, "bad_input"},
+		"two places to go":               {RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", Env: "A", Stdin: true}}}, "bad_input"},
+		"a name that is a command":       {RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", Env: "A=1;id;B"}}}, "bad_input"},
+		"one name for two":               {RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", Env: "A"}, {ID: "db", File: "A"}}}, "bad_input"},
+		"a name of the script's own":     {RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", Env: "_beacon_sh"}}}, "bad_input"},
+		"two standard inputs":            {RunInput{Vault: v, Stdin: "x", Secrets: []SecretRef{{ID: "db", Stdin: true}}}, "bad_input"},
+		"a grant that ended just before": {RunInput{Vault: &testVault{items: v.items, late: &SecretRefusal{Status: 404, Code: "vault.not_found", Err: errors.New("gone")}}, Secrets: []SecretRef{{ID: "db", Env: "A"}}}, "vault.not_found"},
+	} {
+		c.in.Command = "touch ran"
+		_, err := e.g.Run(context.Background(), vaultAgent, "box", c.in)
+		if err == nil || ErrorCode(err) != c.code || ran() {
+			t.Errorf("%s: %v (%s), ran %v", what, err, ErrorCode(err), ran())
+		}
+	}
+	if got := e.st.Sessions(10, nil); len(got) != 0 {
+		t.Errorf("sessions of commands that did not run: %+v", got)
+	}
+	if len(v.places()) != 0 {
+		t.Error("the vault gave a secret to a command that did not run")
+	}
+	if err := e.st.PutMachine(store.Machine{Name: "switch-1", Protocol: store.ProtocolTelnet, Address: "192.0.2.7:23", User: "admin"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.g.Run(context.Background(), vaultAgent, "switch-1", RunInput{Command: "show version", Vault: v, Secrets: []SecretRef{{ID: "db", Env: "A"}}}); ErrorCode(err) != "secret.unsupported" {
+		t.Errorf("a Telnet device: %v", err)
+	}
+	if _, err := e.g.WriteFileWith(context.Background(), vaultAgent, "switch-1", WriteInput{Path: "/x", Content: "{{secret:a}}", Vault: v, Secrets: []SecretFill{{ID: "db", Name: "a"}}}); !errors.Is(err, ErrTelnet) {
+		t.Errorf("a file on a Telnet device: %v", err)
+	}
+}
+
+// TestJobsWithSecrets: each machine of a job has the secret for its own session, and a job's output is
+// masked as it comes.
+func TestJobsWithSecrets(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	e.second(t)
+	v := &testVault{items: map[string]string{"token": testToken}}
+	in := JobInput{Command: `printf 'x \033[1mtok_\033[0m'; echo "0123456789abcdef $T"`, Machines: []string{"box", "other"}, Vault: v, Secrets: []SecretRef{{ID: "token", Env: "T"}}}
+	j, err := e.g.StartJob(context.Background(), vaultAgent, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j = e.waitJob(t, j.ID)
+	sessions := map[string]bool{}
+	for _, r := range j.Results {
+		if r.State != "ok" || r.Output != "x [secret:token] [secret:token]\n" {
+			t.Errorf("%s: %+v", r.Machine, r)
+		}
+		sessions[r.Machine+" "+r.Session] = true
+	}
+	for _, p := range v.places() {
+		if !sessions[p.Machine+" "+p.Session] {
+			t.Errorf("lent to %+v, which is no session of the job", p)
+		}
+		delete(sessions, p.Machine+" "+p.Session)
+	}
+	if len(sessions) != 0 {
+		t.Errorf("sessions the vault was not told of: %v", sessions)
+	}
+	e.noSecrets(t, testToken)
+	in.Secrets = []SecretRef{{ID: "other", Env: "T"}}
+	if _, err := e.g.StartJob(context.Background(), vaultAgent, in); ErrorCode(err) != "vault.not_found" {
+		t.Errorf("a job with an item that is not granted: %v", err)
+	}
+}
+
+func TestWriteFileWithSecrets(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	ctx := context.Background()
+	v := &testVault{items: map[string]string{"db": `p&{{secret:key}}\1 é`, "key": testKey}}
+	dir := t.TempDir()
+	write := func(name, content string, fills ...SecretFill) (string, store.TransferRecord) {
+		t.Helper()
+		path := filepath.ToSlash(filepath.Join(dir, name))
+		w, err := e.g.WriteFileWith(ctx, vaultAgent, "box", WriteInput{Path: path, Content: content, Secrets: fills, Vault: v})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, _ := os.ReadFile(path)
+		if w.Bytes != len(got) {
+			t.Errorf("%s: %d bytes said, %d written", name, w.Bytes, len(got))
+		}
+		rec := lastTransfer(t, e.st, path)
+		if len(fills) > 0 && rec.SHA256Before+rec.SHA256After != "" {
+			t.Errorf("%s: a hash of a file with a secret: %+v", name, rec)
+		}
+		return string(got), rec
+	}
+	diff := func(rec store.TransferRecord) string {
+		t.Helper()
+		d, err := e.g.TransferDiffFor(ctx, owner, rec.Seq)
+		if err != nil {
+			t.Fatalf("%s: %v", rec.Path, err)
+		}
+		return d.Diff
+	}
+	db, key := SecretFill{ID: "db", Name: "db"}, SecretFill{ID: "key", Name: "key"}
+
+	const conf = "user = app\npassword = {{secret:db}} # ours\n"
+	got, rec := write("app.conf", conf, db)
+	if got != "user = app\npassword = "+v.items["db"]+" # ours\n" {
+		t.Fatalf("the file: %q", got)
+	}
+	if fi, _ := os.Stat(filepath.Join(dir, "app.conf")); fi.Mode().Perm() != 0o600 {
+		t.Errorf("a new file's mode: %v", fi.Mode())
+	}
+	if d := diff(rec); !strings.Contains(d, "+password = [secret:db] # ours") {
+		t.Errorf("the diff of a new file: %s", d)
+	}
+
+	// a file that had another password: its mode stays, and that password is not on record either
+	_ = os.WriteFile(filepath.Join(dir, "old.conf"), []byte("user = web\npassword = Winter-2019 # ours\n"), 0o640) //nolint:gosec // the test's
+	_ = os.Chmod(filepath.Join(dir, "old.conf"), 0o640)                                                            //nolint:gosec // the test's
+	_, rec = write("old.conf", conf, db)
+	if fi, _ := os.Stat(filepath.Join(dir, "old.conf")); fi.Mode().Perm() != 0o640 {
+		t.Errorf("an existing file's mode: %v", fi.Mode())
+	}
+	if d := diff(rec); !strings.Contains(d, "-user = web\n") || !strings.Contains(d, "-password = [secret:earlier] # ours\n") || !strings.Contains(d, "+password = [secret:db] # ours\n") {
+		t.Errorf("the diff of a change: %s", d)
+	}
+
+	// a secret alone on its line: nothing tells which line of the old file was one
+	got, rec = write("bundle.txt", "{{secret:key}}\nnote\n", key)
+	if got != testKey+"\nnote\n" || !strings.Contains(diff(rec), "+[secret:key]\n+note\n") {
+		t.Fatalf("a key: %q, %s", got, diff(rec))
+	}
+	_ = os.WriteFile(filepath.Join(dir, "bundle.txt"), []byte("Another-Old-Secret\n"), 0o600)
+	if _, rec = write("bundle.txt", "{{secret:key}}\nnote\n", key); rec.Diff || rec.DiffOmitted != store.DiffSecret {
+		t.Errorf("over a file that had one: %+v", rec)
+	}
+
+	// without secrets a place is text like any other
+	if got, _ = write("plain.txt", conf); got != conf {
+		t.Errorf("a file without secrets: %q", got)
+	}
+
+	for what, in := range map[string]WriteInput{
+		"a place no secret is for": {Content: "{{secret:db}} {{secret:other}}", Secrets: []SecretFill{db}},
+		"a secret without a place": {Content: "{{secret:db}}", Secrets: []SecretFill{db, key}},
+		"a name twice":             {Content: "{{secret:db}}", Secrets: []SecretFill{db, db}},
+		"a name that is none":      {Content: "{{secret:a b}}", Secrets: []SecretFill{{ID: "db", Name: "a b"}}},
+		"no name":                  {Content: "x", Secrets: []SecretFill{{ID: "db"}}},
+	} {
+		in.Path, in.Vault = filepath.Join(dir, "no"), v
+		if _, err := e.g.WriteFileWith(ctx, vaultAgent, "box", in); !errors.Is(err, ErrBadInput) {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "no")); err == nil {
+		t.Error("a refused write wrote")
+	}
+	if strings.Contains(e.tg.commands(), "p&") {
+		t.Error("the secret is in the command the machine was asked to run")
+	}
+	e.noSecrets(t, v.items["db"], "AAAAB3NzaC1yc2EAAAADAQAB", "Winter-2019", "Another-Old-Secret")
+	for _, p := range v.places() {
+		if p.For != "a file" || p.Session == "" || p.Machine != "box" {
+			t.Errorf("the vault was told %+v", p)
+		}
+	}
+}
+
+// TestSecretsKeepTheRecordUp: a command whose output is held back until a secret could be told from it ends
+// with all of it on record.
+func TestSecretsKeepTheRecordUp(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	v := &testVault{items: map[string]string{"token": testToken}}
+	start := time.Now()
+	r, err := e.g.Run(context.Background(), vaultAgent, "box", RunInput{Vault: v, Secrets: []SecretRef{{ID: "token", Env: "T"}}, Command: `printf 'the end is tok_0123'`})
+	if err != nil || r.Stdout != "the end is tok_0123" {
+		t.Fatalf("%+v %v after %v", r, err, time.Since(start))
+	}
+	tr, err := e.g.Session(r.Session)
+	if err != nil || tr.Stdout != "the end is tok_0123" {
+		t.Errorf("the transcript: %q %v", tr.Stdout, err)
+	}
+}

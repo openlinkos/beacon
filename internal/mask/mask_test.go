@@ -34,6 +34,13 @@ func TestValuesAreFoundInEachForm(t *testing.T) {
 	}
 }
 
+func TestAnEchoThatReadsBackslashes(t *testing.T) {
+	m := New(Secret{`a\nb\\c\td`, "[secret:x]"})
+	if got := m.String("a\nb\\c\td " + `a\nb\\c\td`); got != "[secret:x] [secret:x]" {
+		t.Error(got)
+	}
+}
+
 func TestLinesOfAKeyAreFound(t *testing.T) {
 	key := "-----BEGIN KEY-----\nAAAAB3NzaC1yc2E\nQmVhY29uIGlzIG\n-----END KEY-----\n"
 	m := New(Secret{key, "[secret:key]"})
@@ -91,5 +98,34 @@ func TestPiecesReadAsOneText(t *testing.T) {
 	s := m.Stream()
 	if got := string(s.Next([]byte("a s3cret-"))); got != "a " {
 		t.Errorf("the beginning of a value came out: %q", got)
+	}
+}
+
+func TestColoursInsideAValue(t *testing.T) {
+	m := New(Secret{"s3cret-value", "[A]"}, Secret{"line one long\nline two long", "[C]"})
+	for text, want := range map[string]string{
+		"x s3\x1b[01;31m\x1b[Kcret\x1b[m-value.": "x [A].",
+		"\x1b[32ms3cret-value\x1b[0m":            "\x1b[32m[A]\x1b[0m",
+		"s3\x1b]0;title\x07cret-value":           "s3\x1b]0;title\x07cret-value",
+		"line one long\r\nline two long":         "[C]",
+		"s3cret\x1b[1":                           "s3cret\x1b[1",
+	} {
+		if got := m.String(text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
+		s, got := m.Stream(), ""
+		for i := range len(text) {
+			got += string(s.Next([]byte(text[i : i+1])))
+		}
+		if got += string(s.Rest()); got != want {
+			t.Errorf("%q a byte at a time: %q, want %q", text, got, want)
+		}
+	}
+	s, n := m.Stream(), 0 // what never ends is not kept for ever
+	for range 5000 {
+		n += len(s.Next([]byte("s\x1b[1m")))
+	}
+	if n == 0 || len(s.held) > 2*maxColours {
+		t.Errorf("%d bytes came out, %d are held", n, len(s.held))
 	}
 }

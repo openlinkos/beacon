@@ -144,10 +144,10 @@ type Summary struct {
 	Endpoint     string `json:"endpoint,omitempty"`
 	Method       string `json:"method,omitempty"`
 	// Methods are the methods an API credential may be used with besides Method.
-	Methods    []string `json:"methods,omitempty"`
-	HeaderName string   `json:"header_name,omitempty"`
-	HasPassword  bool   `json:"has_password,omitempty"`
-	HasTOTP      bool   `json:"has_totp,omitempty"`
+	Methods     []string `json:"methods,omitempty"`
+	HeaderName  string   `json:"header_name,omitempty"`
+	HasPassword bool     `json:"has_password,omitempty"`
+	HasTOTP     bool     `json:"has_totp,omitempty"`
 	// Passkeys are a login's passkeys as a list names them: for which site and which account.
 	Passkeys []PasskeySummary `json:"passkeys,omitempty"`
 	// EmptySecrets are a card's or an identity's secret fields that hold nothing (number, code, ssn,

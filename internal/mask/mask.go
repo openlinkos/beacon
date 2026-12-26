@@ -1,7 +1,7 @@
 // Package mask takes the values of secrets out of text: what a command prints that was given one, what a
 // server answers to a request made with one. Each occurrence of a value becomes its label, also where it
 // stands escaped or encoded in one of the ways programs write a whole value (Forms). A value a program
-// changed otherwise, or prints a part of, is not found: nothing that looks at text can.
+// changed otherwise, or prints a part of, is not found.
 package mask
 
 import (
@@ -74,8 +74,8 @@ func (m *Masker) finds(text string) bool {
 }
 
 // Forms are the texts value is looked for in: as it is, without the spaces around it, escaped for JSON,
-// HTML, a URL and a shell's single quotes, in base64 and in hexadecimal; and, of a value of several lines, each
-// longer line.
+// HTML, a URL and a shell's single quotes, as an echo that reads backslashes writes it, in base64 and in
+// hexadecimal; and, of a value of several lines, each longer line.
 func Forms(value string) []string {
 	var out []string
 	add := func(forms ...string) {
@@ -92,7 +92,7 @@ func Forms(value string) []string {
 	for _, v := range []string{value, trimmed} {
 		raw := []byte(v)
 		add(v, jsonText(v, true), jsonText(v, false), html.EscapeString(v), url.QueryEscape(v), url.PathEscape(v),
-			strings.ReplaceAll(v, "'", `'\''`), hex.EncodeToString(raw), strings.ToUpper(hex.EncodeToString(raw)))
+			strings.ReplaceAll(v, "'", `'\''`), echoed(v), hex.EncodeToString(raw), strings.ToUpper(hex.EncodeToString(raw)))
 		for _, b := range [][]byte{raw, append(raw[:len(raw):len(raw)], '\n')} { // as echo writes it too
 			add(base64.StdEncoding.EncodeToString(b), base64.RawStdEncoding.EncodeToString(b),
 				base64.URLEncoding.EncodeToString(b), base64.RawURLEncoding.EncodeToString(b))
@@ -108,6 +108,11 @@ func Forms(value string) []string {
 	}
 	return out
 }
+
+// echoes is what the echo of some shells (dash, sh of macOS) writes for a backslash and the letter after it.
+var echoes = strings.NewReplacer(`\\`, `\`, `\a`, "\a", `\b`, "\b", `\f`, "\f", `\n`, "\n", `\r`, "\r", `\t`, "\t", `\v`, "\v")
+
+func echoed(v string) string { return echoes.Replace(v) }
 
 func jsonText(v string, escapeHTML bool) string {
 	var b bytes.Buffer
@@ -167,20 +172,18 @@ func (s *Stream) run(p []byte, end bool) []byte {
 	for i := 0; i < len(data); i++ {
 		rest := data[i:]
 		for _, f := range s.m.first[rest[0]] {
-			if len(rest) < len(f.text) {
-				if !end && bytes.HasPrefix(f.text, rest) {
-					s.held = bytes.Clone(rest)
-					return out
-				}
-				continue
+			n, short := match(rest, f.text)
+			if short && !end {
+				s.held = bytes.Clone(rest)
+				return out
 			}
-			if !bytes.HasPrefix(rest, f.text) {
+			if n == 0 {
 				continue
 			}
 			if s.cover == 0 {
 				out = append(out, f.label...)
 			}
-			s.cover = max(s.cover, len(f.text))
+			s.cover = max(s.cover, n)
 			break // the longest that begins here
 		}
 		if s.cover > 0 {
@@ -190,4 +193,56 @@ func (s *Stream) run(p []byte, end bool) []byte {
 		out = append(out, rest[0])
 	}
 	return out
+}
+
+// maxColours is how many bytes of a terminal's colours may stand inside a value and it is found still.
+const maxColours = 1 << 10
+
+// match reads value at the beginning of data, past the colours set inside it (grep --color writes them
+// around what it found) and the carriage return before a new line: how many bytes it takes there, none when
+// it is not there; short when data ends before that can be told.
+func match(data, value []byte) (n int, short bool) {
+	for k := 0; k < len(value); {
+		switch {
+		case n == len(data):
+			return 0, true
+		case data[n] == value[k]:
+			n++
+			k++
+		case k > 0 && data[n] == '\r' && value[k] == '\n':
+			n++
+		case k > 0 && data[n] == 0x1b && n < len(value)+maxColours:
+			m, cut := colour(data[n:])
+			if cut {
+				return 0, true
+			}
+			if m == 0 {
+				return 0, false
+			}
+			n += m
+		default:
+			return 0, false
+		}
+	}
+	return n, false
+}
+
+// colour is the length of the control sequence (ESC [ parameters, a letter) data begins with, 0 for none;
+// cut when data ends inside it.
+func colour(data []byte) (n int, cut bool) {
+	const longest = 32
+	for i, c := range data[:min(len(data), longest)] {
+		switch {
+		case i == 0:
+		case i == 1:
+			if c != '[' {
+				return 0, false
+			}
+		case c >= 0x40 && c <= 0x7e:
+			return i + 1, false
+		case c < 0x20 || c > 0x3f:
+			return 0, false
+		}
+	}
+	return 0, len(data) < longest
 }

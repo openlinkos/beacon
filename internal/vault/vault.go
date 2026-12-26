@@ -582,7 +582,7 @@ type state struct {
 	put   map[string][]byte
 	del   []string
 	audit []events.Event
-	uses  bool // the audit records also go to the uses log
+	uses  bool   // the audit records also go to the uses log
 	run   string // the agent run the request was for, and why (WithRun)
 	why   string
 	tells []string
