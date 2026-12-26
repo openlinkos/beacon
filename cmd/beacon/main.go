@@ -95,14 +95,14 @@ func usage(w io.Writer) {
   beacon user reset NAME                      a link for a new password; it also removes their SSH keys,
                                               passkeys and security keys
   beacon user two-factor-reset NAME           for someone who lost their authenticator and recovery codes
-  beacon agent add NAME -owner USER [-preset oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
+  beacon agent add NAME -owner USER [-role oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
                                               an agent of USER and its token, with the commands that use it
   beacon agent list | agent remove NAME
   beacon agent machines NAME all|a,b|none     the machines an agent reaches
   beacon agent disable NAME | agent enable NAME
                                               refuse every credential of an agent, and end what it has open
   beacon agent callback NAME -url URL         tell an agent what people and agents do, as it is recorded
-  beacon token claim NAME -owner USER [-agent NAME] [-preset P]
+  beacon token claim NAME -owner USER [-agent NAME] [-role R]
                                               make a legacy token an agent of USER
   beacon token create NAME -scopes status:read,alerts:write [-expires 365d]
          [-ssh-key KEY|@FILE] [-machines all|a,b]
@@ -240,7 +240,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 }
 
 // migrateMachineAccess makes legacy implicit machine access explicit once, then moves machine access
-// onto access rules once, and logs each change; then makes the rules simple (SimplifyAccessRules).
+// onto access rules once, and logs each change; then makes the rules simple (SimplifyAccessRules), and the
+// agents' browser sign-ins follow their agents where that gives them nothing more (MigrateSignInCeilings).
 func migrateMachineAccess(st *store.Store, log *slog.Logger) error {
 	moved, err := st.MigrateMachineAccess()
 	for _, c := range moved {
@@ -256,7 +257,14 @@ func migrateMachineAccess(st *store.Store, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	return st.SimplifyAccessRules()
+	if err := st.SimplifyAccessRules(); err != nil {
+		return err
+	}
+	n, err := st.MigrateSignInCeilings()
+	if n > 0 {
+		log.Info("agents' browser sign-ins follow their agents", "sign_ins", n)
+	}
+	return err
 }
 
 func buildNotificationSenders(cfg *config.Config, log *slog.Logger, countFeishu func()) (

@@ -873,3 +873,24 @@ func (s SSH) ConnectivityEvery() time.Duration {
 // ConnectivityAll reports whether Beacon's own checks sign in as each of a machine's accounts, not only
 // its default.
 func (s SSH) ConnectivityAll() bool { return s.ConnectivityAccounts == "all" }
+
+// PrivateURL reports whether address, Beacon's public_url, is one that only clients on the same computer or
+// network reach: none, a loopback, private or link-local address, one of a carrier's or an overlay's shared
+// range (100.64.0.0/10), a name without a domain, or one under a domain kept for local use.
+func PrivateURL(address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" {
+		return true
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if ip, err := netip.ParseAddr(host); err == nil {
+		ip = ip.Unmap()
+		return !ip.IsGlobalUnicast() || ip.IsPrivate() || netip.MustParsePrefix("100.64.0.0/10").Contains(ip)
+	}
+	_, domain, named := strings.Cut(host, ".")
+	if !named {
+		return true
+	}
+	last := domain[strings.LastIndex(domain, ".")+1:]
+	return slices.Contains([]string{"localhost", "local", "internal", "lan", "home", "test"}, last) || strings.HasSuffix(host, ".home.arpa")
+}

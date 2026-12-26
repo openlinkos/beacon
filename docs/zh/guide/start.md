@@ -1,12 +1,21 @@
 ---
-sourceHash: sha256-482e4776
+sourceHash: sha256-980ab4b9
 ---
 
 # 十分钟上手
 
-[安装](install.md)并登录 Beacon 后，按下面四步操作一遍，就能了解最常用的功能。
+[安装](install.md)并登录 Beacon 后，按下面五步操作一遍，就能了解最常用的功能。
 
-## 1. 监控一个网站 {#monitor}
+## 1. 连接你的 Agent {#agent}
+
+如果你平时使用 Claude Code 等 Agent，可以先把它接入 Beacon，让它协助完成后面几步。
+
+1. 在**用户管理 › Agent** 点**连接 Agent**，选择**客户端**和**角色**，再点一次**连接 Agent**。角色选**所有者**，Agent 才能替你设置 Beacon。
+2. 按客户端使用下一个窗口里的内容。使用 Claude Code 时，在终端里运行窗口中的命令，浏览器会打开授权页面，点**允许**。
+
+角色为**所有者**的 Agent 现在就可以完成下一步，例如告诉它：“在 Beacon 里监控 https://example.com。”它的角色随时可以[调低](agents.md#change)。
+
+## 2. 监控一个网站 {#monitor}
 
 打开**监控 › 监控项**，点**添加监控项**，在 **URL** 里填上你的网址，再点一次**添加监控项**。大约一分钟后，状态变为**正常**，说明检测已经开始。
 
@@ -14,7 +23,7 @@ sourceHash: sha256-482e4776
 
 数据库、定时任务和证书到期同样可以监控，见[监控项](monitors.md)。
 
-## 2. 把告警发到手机 {#channel}
+## 3. 把告警发到手机 {#channel}
 
 1. 打开**监控 › 通知渠道**，点**添加渠道**，选一个你手机上在用的应用，比如飞书、企业微信、Telegram 或 Bark。
 2. 填写这个应用提供的 Webhook 地址或令牌，获取方法见[通知渠道类型](../reference/channels.md)。
@@ -24,7 +33,7 @@ sourceHash: sha256-482e4776
 
 添加第一个渠道时，**新监控项默认使用**和**添加到所有监控项**已经勾选。保持不变，现有和以后添加的监控项都会向这个渠道发送告警。
 
-## 3. 添加一台机器 {#machine}
+## 4. 添加一台机器 {#machine}
 
 先准备一台机器，Beacon 要能连接它的 SSH 端口。
 
@@ -35,7 +44,7 @@ sourceHash: sha256-482e4776
 
 状态变为**就绪**后，这台机器就可以使用了。如果一直没有就绪，按[常见问题](troubleshooting.md#machine-not-ready)排查。
 
-## 4. 执行一条命令，再回放 {#replay}
+## 5. 执行一条命令，再回放 {#replay}
 
 在机器页面点**连接**，浏览器里会打开终端。输入 `uptime` 回车，再输入 `exit` 退出。
 
@@ -49,4 +58,4 @@ sourceHash: sha256-482e4776
 
 - [邀请成员](people.md)
 - [在密码库中保存密码](vault.md)
-- [授权 Agent 接替你的工作](agents.md)
+- [让 Agent 处理告警](agent-alerts.md)

@@ -15,7 +15,7 @@ import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Few, Field, Menu, Mono, PageHeader, Tag, toast, useConfirm, Who } from '../../ui'
 import type { Column } from '../../ui'
-import { NewToken } from './agents'
+import { NewToken } from './agents-connect'
 import { MachinesCell, NamedMark } from './parts'
 import { useSignInAgain } from './twofactor'
 
@@ -192,7 +192,7 @@ function ClaimDialog({ token, people, onClose, onDone }: { token: Token; people:
         <Field label={t('Agent name')} htmlFor="claim-agent">
           <input id="claim-agent" value={agent} onChange={e => setAgent(e.target.value)} required maxLength={40} />
         </Field>
-        <Field label={t('Preset')} htmlFor="claim-preset">
+        <Field label={t('Role')} htmlFor="claim-preset">
           <select id="claim-preset" value={preset} onChange={e => setPreset(e.target.value)}>
             <option value="readonly">{t('Read only')}</option>
             <option value="auditor">{t('Auditor')}</option>

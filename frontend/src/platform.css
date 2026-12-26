@@ -24,6 +24,20 @@
 .member-list label:hover { background: var(--surface-hover); }
 .member-list li.muted-text { padding: 10px 8px; }
 
+/* places of the vault, each with what an agent gets of it */
+.place-list { max-height: 216px; }
+.place-list li { display: grid; grid-template-columns: minmax(0, 1fr) 190px; align-items: center; gap: 10px; padding: 4px 4px 4px 8px; font-size: 13px; }
+.place-list li > span { overflow-wrap: anywhere; }
+@media (max-width: 480px) { .place-list li { grid-template-columns: minmax(0, 1fr) 150px; } }
+
+/* ---- what is pasted into a client */
+.paste { display: flex; flex-direction: column; gap: 14px; }
+.paste p, .paste ul { margin: 0; }
+.paste ul { padding-left: 18px; }
+
+/* ---- what an agent may do, on its page */
+.agent-fact { margin: 0; padding: 6px 0; font-size: 13.5px; line-height: 20px; }
+
 /* ---- what is shown only now */
 .once { display: flex; flex-direction: column; gap: 14px; }
 .once-note { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 13px; color: var(--ink-2); }

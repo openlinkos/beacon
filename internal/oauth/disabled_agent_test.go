@@ -58,14 +58,17 @@ func TestDisabledAgentKeepsItsSignIn(t *testing.T) {
 	if res.StatusCode != http.StatusForbidden {
 		t.Errorf("its access token: %d", res.StatusCode)
 	}
-	// allowing a client to act as it: refused on the consent page
+	// allowing a client to act as it: not offered, and refused on the consent page
 	_, page, _ := br.do(http.MethodGet, authorize, nil)
-	form := url.Values{"decision": {"allow"}, "agent": {"test-client"}, "preset": {"oncall"}}
+	if strings.Contains(page, `name="as" value="test-client"`) {
+		t.Error("the disabled agent is offered")
+	}
+	form := url.Values{"decision": {"allow"}}
 	for _, m := range hiddenRe.FindAllStringSubmatch(page, -1) {
 		form.Set(m[1], html.UnescapeString(m[2]))
 	}
+	form.Set("as", "test-client")
 	form.Set("duration", "1")
-	form.Set("machines", "all")
 	if code, body, hd := br.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(body, "disabled") {
 		t.Errorf("allowing a client to act as it: %d %q %s", code, hd.Get("Location"), body)
 	}

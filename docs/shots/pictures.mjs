@@ -238,13 +238,23 @@ clusters:
   } },
 
   // ---- agents and people
-  { name: 'agent-page', path: '/agents/claude-code', height: 1000, cut: ['.object-head', object + ' .card'], pad: [8, 24, 16, 24] },
+  { name: 'agent-connect', fresh: true, height: 1100, cut: dialog, async steps(p, { world, open }) {
+    const owner = await world.machine(), name = words[world.lang].team
+    if (!(await owner.get('/vault/collections')).collections?.some(c => c.name === name)) await owner.post('/vault/collections', { name })
+    await open('/agents?connect=1')
+    await p.set('.place-list li:nth-child(2) select', 'use')
+  } },
+  { name: 'agent-page', path: '/agents/claude-code', changes: true, height: 1200, cut: ['.object-head', [object + ' .settings-group', { zh: '失效时间', en: 'Valid until' }]], pad: [8, 0, 0, 0], async steps(p) {
+    await p.click('.settings-group button', { zh: '授权', en: 'Give access' })
+    await p.js(`(s => { s.value = [...s.options].find(o => o.text.includes(${JSON.stringify(words[p.world.lang].team)})).value; s.dispatchEvent(new Event('change', { bubbles: true })) })(document.querySelector('#agent-place'))`)
+    await p.click(primary)
+    await sleep(1200)
+  } },
   { name: 'agent-consent', fresh: true, width: 760, height: 1100, async steps(p, { world, consent }) {
     const owner = await world.machine(), have = (await owner.get('/machines')).machines.map(m => m.name)
-    for (const name of ['web-2', 'api-1', 'db-1'].filter(n => !have.includes(n))) await owner.post('/machines', { name, address: name + '.example.com' })
+    if (!have.includes('web-2')) await owner.post('/machines', { name: 'web-2', address: 'web-2.example.com' })
+    if (!(await owner.get('/agents')).agents.length) await owner.post('/agents', { name: 'claude-code', preset: 'operator', machine_access: 'named', machines: ['web-1', 'web-2'] })
     await p.go(await consent(world))
-    await p.click('input[name=machines][value=some]')
-    for (const m of ['web-1', 'web-2']) await p.click(`input[name=machine][value=${m}]`)
   }, cut: '.ol-auth-card', pad: 24 },
   { name: 'agent-auditor', fresh: true, path: '/agents', height: 1000, cut: dialog, async steps(p) {
     await p.click('button', { zh: '新建 Agent', en: 'New agent' })

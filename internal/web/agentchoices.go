@@ -9,9 +9,10 @@ import (
 )
 
 // The choices the console offers when making or changing an agent and on the OAuth consent page
-// (oauth.go): presets within a role, and what their scopes let an agent do.
+// (oauth.go): an agent's roles within its person's, and what their scopes let it do. The API calls an agent's
+// role its preset; people read role everywhere.
 
-// presetOptions are the presets within role, the strongest selected unless selected names one.
+// presetOptions are the agents' roles within role, the strongest selected unless selected names one.
 func (s *Server) presetOptions(role, selected string) []option {
 	if selected == "" {
 		selected = store.PresetFor(role)
@@ -57,22 +58,21 @@ func (s *Server) scopeWords(scopes []string) []string {
 	return out
 }
 
-// presetName is how the console names an agent's preset: a set of permissions, never a role's name, so
-// that an agent's "user access" is not read as a person.
+// presetName names an agent's role, as the console and the chat do.
 func (s *Server) presetName(preset string) string {
 	switch preset {
 	case "readonly":
-		return s.t("Read-only access")
+		return s.t("Read only")
 	case store.PresetAuditor:
-		return s.t("Auditor access")
+		return s.t("Auditor")
 	case "oncall":
-		return s.t("User access")
+		return s.t("User")
 	case "operator":
-		return s.t("Operator access")
+		return s.t("Operator")
 	case store.PresetOwner:
-		return s.t("Owner access")
+		return s.t("Owner")
 	case store.PresetCustom:
-		return s.t("Custom access")
+		return s.t("Custom")
 	}
 	return preset
 }

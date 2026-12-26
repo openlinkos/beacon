@@ -22,15 +22,22 @@
 - In the API, the timeline, the audit log and the commands take `after`, so that a program reads on where it stopped and misses nothing.
 - You can disable an agent on its page and enable it again later. Meanwhile its sessions are closed, its tokens and keys are refused, and the jobs it saved do not run.
 - Beacon raises an alert when someone is given the role **Owner**, when sign-ins fail repeatedly and when an agent reads many secrets. Turn each on or off under **Monitoring › Notification rules**.
+- **Connect agent** under **User management › Agents** sets an agent's role, machines, vault access and end in one dialog, then shows what to paste into Claude Code, Codex, Cursor, another MCP client such as a hosted chat bot, or the command line.
+- An agent's page shows its role, machines, vault access and end on one tab, and each is changed there.
+- An agent can have an end, after which its tokens, sign-ins and SSH keys stop working.
+- `beacon agent add` prints what to paste into each client, and `beacon setup` ends with how to connect your agent. The role is now set with `-role`; `-preset` still works.
 
 #### Fixed
 
 - Changes to monitors, notification channels, settings and vault items made in the console are now recorded as made in the console. The operation log said API before.
 - A request with an API credential is no longer sent to a private address when the endpoint's name leads to one. For a service in your own network, add its host to **Allowed API hosts** under **Vault › Settings**.
+- The page that opens when a client signs in lists your agents, so that Claude Code signs in as the agent you made for it and not as a second one. When something is wrong there, it says what.
+- A change to an agent's role or machines now reaches clients that signed in through the browser at their next request, without signing in again.
 
 #### Before you upgrade
 
 - An agent with the permission **View without secrets** could only send an API credential's request. It can now also use the item's secret in commands and files on the machines it can log in to, and send requests with a login. End the access where this is too much.
+- A client that signed in through the browser with fewer machines or a lower role than its agent keeps that limit until its sign-in ends, and its agent's page shows it under **Credentials**. Sign in again to have it follow the agent.
 - An operator can now give in an access rule only what they may use themselves. Rules you have stay as they are, and an owner can still give everything.
 - A job someone else saved can now be switched on only by an owner, or by you when your own agent saved it. Before, any operator could. Switching it off and deleting it are as before.
 - Only an owner, or an owner's agent with the role **Owner**, can now resume SSH access after a pause. Operators can still pause it, and `beacon ssh resume` on the host works as before.

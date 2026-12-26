@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-7fa2876f
+sourceHash: sha256-30423fe2
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---

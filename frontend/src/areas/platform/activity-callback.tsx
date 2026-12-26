@@ -1,5 +1,5 @@
 // An agent's activity callback: the address Beacon sends what people and other agents do to, for an agent that
-// supervises them (PUT /agents/{name}/callback). The agent's page has it as a fact, with how the last call went; it is
+// supervises them (PUT /agents/{name}/callback). The agent's page has it among its settings, with how the last call went; it is
 // set in a dialog. Its secret is shown once, when Beacon makes one.
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -8,7 +8,7 @@ import { api, say } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { Dialog, Field, Tag, toast, useConfirm, useDraft } from '../../ui'
-import { Once } from './parts'
+import { Once, SettingsGroup } from './parts'
 import { useSignInAgain } from './twofactor'
 
 export type Callback = { url: string; kinds: string[]; set_by: string; set_at: string; last_at?: string; failed_since?: string; error?: string }
@@ -24,28 +24,25 @@ function hostOf(url: string): string {
   try { return new URL(url).host } catch { return url }
 }
 
-// CallbackFact is the callback on the agent's page; may says whether the reader may set it.
+// CallbackFact is the callback among the agent's settings; may says whether the reader may set it.
 export function CallbackFact({ agent, callback, may, onChanged }: { agent: string; callback?: Callback; may: boolean; onChanged: () => void }) {
   const { t, format } = useI18n()
   const [editing, toggle, close] = useOpen()
   if (!callback && !may) return null
   return (
-    <div className="fact-wide">
-      <dt>{t('Activity callback')}</dt>
-      <dd>
-        <span className="tag-list">
-          {callback ? <>
-            <span>{hostOf(callback.url)}</span>
-            {callback.kinds.length < kinds.length && kinds.filter(([k]) => callback.kinds.includes(k)).map(([k, label]) => <Tag key={k} name={t(label)} />)}
-            {callback.failed_since && <span className="pill-status danger" title={say(callback.error ?? '')}>{t('Failed')}</span>}
-            {!callback.failed_since && callback.last_at && <small className="muted-text" title={format.dateTime(callback.last_at)}>{format.relative(callback.last_at)}</small>}
-          </> : <span className="muted-text">{t('Not set')}</span>}
-          {may && <button type="button" className="button btn-sm" aria-expanded={!!editing} onClick={() => toggle()}>{callback ? t('Edit') : t('Set callback')}</button>}
-        </span>
-        {callback?.failed_since && <p className="operation-error">{t('Failing since')} {format.dateTime(callback.failed_since)} · {say(callback.error ?? '')}</p>}
-      </dd>
+    <SettingsGroup title={t('Activity callback')}
+      actions={may && <button type="button" className="button btn-sm" aria-expanded={!!editing} onClick={() => toggle()}><Icon name="edit" size="xs" /><span>{callback ? t('Edit') : t('Set callback')}</span></button>}>
+      <p className="agent-fact tag-list">
+        {callback ? <>
+          <span>{hostOf(callback.url)}</span>
+          {callback.kinds.length < kinds.length && kinds.filter(([k]) => callback.kinds.includes(k)).map(([k, label]) => <Tag key={k} name={t(label)} />)}
+          {callback.failed_since && <span className="pill-status danger" title={say(callback.error ?? '')}>{t('Failed')}</span>}
+          {!callback.failed_since && callback.last_at && <small className="muted-text" title={format.dateTime(callback.last_at)}>{format.relative(callback.last_at)}</small>}
+        </> : <span className="muted-text">{t('Not set')}</span>}
+      </p>
+      {callback?.failed_since && <p className="operation-error">{t('Failing since')} {format.dateTime(callback.failed_since)} · {say(callback.error ?? '')}</p>}
       {editing && <CallbackDialog agent={agent} callback={callback} onClose={close} onChanged={onChanged} />}
-    </div>
+    </SettingsGroup>
   )
 }
 

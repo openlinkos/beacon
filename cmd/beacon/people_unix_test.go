@@ -82,9 +82,12 @@ func TestPeopleCommands(t *testing.T) {
 	if !strings.Contains(logs.String(), "https://status.example.com/workspace/setup?code=") {
 		t.Fatalf("no setup link in the log:\n%s", logs.String())
 	}
-	code, out, _ := cli("setup")
-	if code != 0 || !strings.HasPrefix(out, "https://status.example.com/workspace/setup?code=") {
+	code, out, errOut := cli("setup")
+	if code != 0 || !strings.HasPrefix(out, "https://status.example.com/workspace/setup?code=") || strings.Count(out, "\n") != 1 {
 		t.Fatalf("setup: %d %s", code, out)
+	}
+	if !strings.Contains(errOut, "Agents › Connect agent") || !strings.Contains(errOut, "beacon agent add claude-code -owner USERNAME -machines all") {
+		t.Errorf("setup does not say how to connect an agent: %s", errOut)
 	}
 	link, _ := url.Parse(strings.TrimSpace(out))
 
@@ -99,7 +102,7 @@ func TestPeopleCommands(t *testing.T) {
 		t.Errorf("setup again: %d %s", code, errOut)
 	}
 
-	code, out, errOut := cli("user", "invite", "-role", "oncall", "-note", "bob")
+	code, out, errOut = cli("user", "invite", "-role", "oncall", "-note", "bob")
 	if code != 0 || !strings.HasPrefix(out, "https://status.example.com/workspace/join?code=") || !strings.Contains(errOut, "works once") {
 		t.Errorf("invite: %d %s %s", code, out, errOut)
 	}
@@ -123,7 +126,7 @@ func TestPeopleCommands(t *testing.T) {
 	code, out, errOut = cli("agent", "add", "ci-bot", "-owner", "alice", "-preset", "oncall", "-machines", "edge-1", "-expires", "90d")
 	secret := strings.TrimSpace(out)
 	if code != 0 || !strings.HasPrefix(secret, "lbt_") || strings.Count(out, "\n") != 1 ||
-		!strings.Contains(errOut, "claude mcp add --transport http beacon https://status.example.com/mcp") ||
+		!strings.Contains(errOut, "claude mcp add --transport http --scope user beacon https://status.example.com/mcp --header") ||
 		!strings.Contains(errOut, "codex mcp add beacon --url https://status.example.com/mcp --bearer-token-env-var BEACON_TOKEN") {
 		t.Fatalf("agent add: %d %q %s", code, out, errOut)
 	}
@@ -159,12 +162,15 @@ func TestPeopleCommands(t *testing.T) {
 		}
 	}
 	sameScopes(secret, errOut)
-	code, out, errOut = cli("agent", "add", "docs-bot", "-owner", "alice", "-preset", "oncall", "-expires", "90d")
-	if code != 0 || strings.Contains(errOut, "machines:ssh") {
+	if !strings.Contains(errOut, "https://status.example.com/mcp\nAuthorization: Bearer "+secret) || !strings.Contains(errOut, "~/.cursor/mcp.json") || strings.Contains(errOut, "cannot reach") {
+		t.Errorf("what connects another client: %s", errOut)
+	}
+	code, out, errOut = cli("agent", "add", "docs-bot", "-owner", "alice", "-role", "oncall", "-expires", "90d")
+	if code != 0 || strings.Contains(errOut, "machines:ssh") || !strings.Contains(errOut, "beacon agent machines docs-bot all") {
 		t.Fatalf("an agent without machines: %d %s", code, errOut)
 	}
 	sameScopes(strings.TrimSpace(out), errOut)
-	if code, out, _ := cli("agent", "list"); code != 0 || !strings.Contains(out, "ci-bot") || !strings.Contains(out, "edge-1") {
+	if code, out, _ := cli("agent", "list"); code != 0 || !strings.Contains(out, "ci-bot") || !strings.Contains(out, "edge-1") || !regexp.MustCompile(`docs-bot +alice +oncall`).MatchString(out) {
 		t.Errorf("agent list: %d %s", code, out)
 	}
 	supervising(t, cli, "docs-bot")

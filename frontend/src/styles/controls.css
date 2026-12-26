@@ -67,7 +67,7 @@ input:is([type='checkbox'], [type='radio']):active { transform: scale(0.9); }
 .ws-form { display: flex; flex-direction: column; gap: 14px; }
 .admin-form { display: flex; flex-direction: column; gap: 12px; max-width: 560px; }
 .form-field, .field { display: flex; flex-direction: column; gap: 6px; }
-.form-field > label, .field > span { font-size: 13px; font-weight: 450; color: var(--ink-2); }
+.form-field > :is(label, .form-field-name), .field > span { font-size: 13px; font-weight: 450; color: var(--ink-2); }
 .form-field > :is(input, textarea, select) { width: 100%; }
 .form-field .search-input-wrap { flex: none; }
 /* a length of time: a number and its unit; the unit alone where it is turned off */

@@ -156,8 +156,6 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Choose at least one permission.":                                                                   "请至少选择一项权限。",
 	"This gives more than the owner's role ({role}) allows.":                                            "权限超过了所属用户的角色（{role}）。",
 	"This gives more than your role ({role}) allows.":                                                   "权限超过了你的角色（{role}）。",
-	"This gives more than the agent may do. Change the agent first.":                                    "权限超过了这个 Agent 现有的，请先修改 Agent。",
-	"This reaches more machines than the agent may. Change the agent first.":                            "机器范围超过了这个 Agent 现有的，请先修改 Agent。",
 	"It has {count} keys already. Remove one first.":                                                    "已有 {count} 个密钥，请先移除一个。",
 	"Give a public key, which begins with ssh-ed25519 or ssh-rsa.":                                      "请填写公钥，以 ssh-ed25519 或 ssh-rsa 开头。",
 	"The key's name is one line of at most 64 characters.":                                              "密钥名称只能一行，最多 64 个字符。",

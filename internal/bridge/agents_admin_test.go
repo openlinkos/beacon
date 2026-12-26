@@ -425,7 +425,11 @@ func TestWhatOnlyAPersonDoes(t *testing.T) {
 			"change a password": e.Bridge.ChangePassword(ctx, who, "correct horse battery", "another fine password", ""),
 			"change a profile":  func() error { _, err := e.Bridge.UpdateProfile(ctx, who, "Alice"); return err }(),
 			"allow a client": func() error {
-				_, _, err := e.Bridge.OAuthAgent(ctx, who, "client", "Client", "client", "readonly", store.AllAccess(), time.Now().Add(time.Hour))
+				_, err := e.Bridge.OAuthAgent(ctx, who, "client", "Client", "client", "readonly", store.AllAccess(), time.Now().Add(time.Hour))
+				return err
+			}(),
+			"let a client act as an agent": func() error {
+				_, err := e.Bridge.SignInAgent(ctx, who, "client", "Client", "root", time.Now().Add(time.Hour))
 				return err
 			}(),
 		} {

@@ -109,6 +109,10 @@ func (s *Store) renewToken(name string, record func(Token) []AuditEntry) (string
 		old = t.Hash
 		t.OldHash, t.OldUntil = old, now.Add(RenewGrace)
 		t.Hash, t.Expires, t.Renewed = hashToken(secret), now.Add(t.Lifetime), now
+		if t.Agent != "" {
+			a, _ := getAgent(tx, t.Agent)
+			t.Expires = earlier(t.Expires, a.Ends)
+		}
 		if err := t.withinSignIn(tx, now); err != nil {
 			return err
 		}

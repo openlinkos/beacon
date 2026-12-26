@@ -91,12 +91,10 @@ type window struct {
 // pending is an authorization code waiting to be exchanged.
 type pending struct {
 	Request
-	Agent    string
-	Made     time.Time // when the agent was made: its name may be given again
-	Preset   string
-	Machines store.MachineAccess
-	Until    time.Time // when the grant ends
-	Expires  time.Time // when the code does
+	Agent   string
+	Made    time.Time // when the agent was made: its name may be given again
+	Until   time.Time // when the grant ends
+	Expires time.Time // when the code does
 }
 
 func (s *Server) now() time.Time {
@@ -630,10 +628,9 @@ func hashCode(code string) string {
 	return base64.RawURLEncoding.EncodeToString(sum[:])
 }
 
-// Code issues the authorization code for an allowed request, for agent with preset and machine access
-// (within the agent's) until the given time, and returns where to send the person: the client's redirect
-// URI with the code, the state and the issuer (RFC 9207).
-func (s *Server) Code(r *http.Request, q Request, agent, preset string, machines store.MachineAccess, until time.Time) (string, error) {
+// Code issues the authorization code for an allowed request, to act as agent until the given time, and returns
+// where to send the person: the client's redirect URI with the code, the state and the issuer (RFC 9207).
+func (s *Server) Code(r *http.Request, q Request, agent string, until time.Time) (string, error) {
 	code, err := api.RandomCode()
 	if err != nil {
 		return "", err
@@ -653,7 +650,7 @@ func (s *Server) Code(r *http.Request, q Request, agent, preset string, machines
 		s.mu.Unlock()
 		return "", errors.New("too many sign-ins waiting; try again in a minute")
 	}
-	s.codes[hashCode(code)] = &pending{Request: q, Agent: agent, Made: a.Created, Preset: preset, Machines: machines, Until: until, Expires: now.Add(codeTTL)}
+	s.codes[hashCode(code)] = &pending{Request: q, Agent: agent, Made: a.Created, Until: until, Expires: now.Add(codeTTL)}
 	s.mu.Unlock()
 	if !q.Document() {
 		s.Store.UseClient(q.ClientID)
@@ -790,17 +787,19 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request, id string) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "code_verifier does not match the code_challenge")
 		return
 	}
-	if a, ok := s.Store.Agent(p.Agent); !ok || !a.Created.Equal(p.Made) {
+	a, ok := s.Store.Agent(p.Agent)
+	if !ok || !a.Created.Equal(p.Made) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the agent this code was for is gone")
 		return
 	}
-	scope := p.Preset
+	scope := a.Preset
 	if p.Offline {
 		scope += " " + OfflineAccess
 	}
 	// Every grant gets a refresh token, valid as long as the person allowed on the consent page: MCP
-	// clients refresh by themselves, and Claude Code does not ask for offline_access.
-	in, err := s.Store.CreateGrant(store.Grant{Agent: p.Agent, Client: p.ClientID, ClientName: p.ClientName, Scope: scope, Preset: p.Preset, MachineAccess: p.Machines, Expires: p.Until, Code: h}, true)
+	// clients refresh by themselves, and Claude Code does not ask for offline_access. What it may do is the
+	// agent's, read on every request: the grant holds no copy of it (store.Grant).
+	in, err := s.Store.CreateGrant(store.Grant{Agent: p.Agent, Client: p.ClientID, ClientName: p.ClientName, Scope: scope, MachineAccess: store.AllAccess(), Expires: p.Until, Code: h}, true)
 	if errors.Is(err, store.ErrAgentDisabled) {
 		oauthError(w, http.StatusForbidden, "access_denied", err.Error())
 		return
