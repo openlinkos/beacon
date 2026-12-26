@@ -27,6 +27,7 @@ const areas: Area[] = [
   ] },
   { id: 'overview', title: msg('Overview'), icon: 'layout-dashboard', tools: [
     { name: 'get_overview', rest: 'GET /api/v1/overview', access: 'read', summary: msg('Read outages, uptime against the period before, changes, sessions and what expires soon.') },
+    { name: 'get_setup', rest: 'GET /api/v1/setup', access: 'read', summary: msg('Read what this Beacon still needs, and how to do each step.') },
   ] },
   { id: 'alerts', title: msg('Alerts'), icon: 'triangle-alert', tools: [
     { name: 'list_alerts', rest: 'GET /api/v1/alerts', access: 'read', scopes: ['status:read'], summary: msg('List alert groups by state: firing, unacknowledged, silenced or resolved.') },
@@ -67,6 +68,10 @@ const areas: Area[] = [
     { name: 'read_secret', rest: 'POST /api/v1/vault/items/{id}/reveal', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg("Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit.") },
     { name: 'save_secret', rest: 'POST /api/v1/vault/items', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg('Add a vault item, or change one, under an edit grant.') },
     { name: 'delete_secret', rest: 'DELETE /api/v1/vault/items/{id}', access: 'destructive', scopes: ['secrets:use'], feature: 'vault', summary: msg('Move a vault item to the trash under an edit grant.') },
+  ] },
+  { id: 'api', title: msg('API'), icon: 'braces', tools: [
+    { name: 'search_api', rest: 'GET /api/v1/openapi.yaml', access: 'read', summary: msg('Find an operation of the REST API, with what it takes.') },
+    { name: 'call_api', rest: 'GET /api/v1/openapi.yaml', access: 'destructive', summary: msg('Make a request to the REST API, with the caller’s own permissions.') },
   ] },
 ]
 
@@ -212,7 +217,7 @@ export function ApiPage() {
         </SettingsGroup>
 
         <header className="settings-part"><h2>{t('Endpoints')}</h2></header>
-        {areas.map(area => (
+        {areas.filter(area => area.id !== 'api').map(area => (
           <SettingsGroup key={area.id} title={areaTitle(t, area)}>
             <ul className="tool-rows" data-routes="true">
               {area.tools.map(tool => {

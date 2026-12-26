@@ -101,7 +101,7 @@ export function OverviewPage() {
           <Icon name="triangle-alert" size="xs" /> {t('Alerts may not reach people: {why}', { why: (alerting.not_ready ?? []).map(w => (readinessWords.includes(w) ? t(w) : w)).join('; ') })}
         </p>
       )}
-      {list.data && data.machines && <FirstSteps monitors={list.data.total} machines={data.machines.total} />}
+      <FirstSteps />
       {bastion ? (
         <div className="ov-main">
           <div>

@@ -249,7 +249,7 @@ func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Pr
 		FeishuWebhookURL: in.Secrets.FeishuWebhookURL, FeishuSecret: in.Secrets.FeishuWebhookSecret,
 		PushoverUserKey: in.Secrets.PushoverUserKey, PushoverToken: in.Secrets.PushoverToken, BarkURL: in.Secrets.BarkURL}
 	cfg, _ := s.Settings.Current()
-	who := bridge.ActorOf(p, "api")
+	who := bridge.ActorOf(p, viaOf(r))
 	res, err := s.Channels.TestRule(r.Context(), channels.Actor{Name: who.Name, Via: who.Via}, cfg, form)
 	if err != nil {
 		s.channelError(w, err)
@@ -337,9 +337,9 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		}
 		upd.Secrets = &su
 	}
-	who := bridge.ActorOf(p, "api")
+	who := bridge.ActorOf(p, viaOf(r))
 	warning := s.watchAlerts()
-	_, after, err := s.Settings.Update(r.Context(), who.Name, "api", upd)
+	_, after, err := s.Settings.Update(r.Context(), who.Name, who.Via, upd)
 	switch {
 	case err == nil:
 		if s.Bridge != nil {

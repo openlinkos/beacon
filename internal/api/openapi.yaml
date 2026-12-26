@@ -3572,6 +3572,7 @@ paths:
     post:
       tags: [Governance]
       summary: Enter the password again
+      x-person-only: true
       description: "A person in the console, or their browser extension's device credential (which counts as a sign-in when it is connected). A person's grants to agents, emergency access and sites' passkeys, and a browser extension's reveals and TOTP codes, need a sign-in or a re-entered password within the last 15 minutes, in the same session or extension. Five wrong passwords lock this for a quarter of an hour."
       requestBody:
         required: true
@@ -3589,6 +3590,7 @@ paths:
     get:
       tags: [Governance]
       summary: The person's vault preferences
+      x-person-only: true
       description: "A person: their own groups of equivalent domains, and Beacon's global groups with those they excluded."
       responses:
         "200":
@@ -3600,6 +3602,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change the person's vault preferences
+      x-person-only: true
       description: "A person: what is left out stays. equivalent_domains replaces their own groups (at most 100, each of 2 to 50 host names, kept as base domains); excluded_global_equivalent_domains replaces the global groups they exclude, by id; forwarders saves, replaces or removes the API tokens of the email forwarding services named (an empty token or null removes one), sealed with the vault's key like items' secrets, in the console only. Recorded, never with a token."
       requestBody:
         required: true
@@ -3843,6 +3846,7 @@ paths:
     post:
       tags: [Governance]
       summary: Make a passkey for a site
+      x-person-only: true
       description: "A person, with their console session or browser extension's device credential: Beacon answers a site's navigator.credentials.create() as the authenticator. It makes an ES256 key pair, keeps the private key sealed in the login item_id (one they may edit, out of the trash; the password every time for a reprompt login) or in a new login in their own vault (named name, else after the site, with the account's name and the page's origin), and answers the registration in WebAuthn's JSON form: an attestation of format none, authenticator data with Beacon's AAGUID 6d094b3d-4673-465d-8f5a-7ca3d2f4a387, the person present and verified, the credential backed up, counter 0, and the client data Beacon writes from origin and challenge. origin is the page's (https, or http on localhost); rp.id must be its host or a registrable domain it is under (none: the host). Needs a recent sign-in, in the console as from a browser extension (vault.reauth_required). An account the site already has one of Beacon's passkeys for (exclude_credentials) answers vault.passkey_exists; algorithms without ES256 (-7) answer bad_input. Recorded, with via extension from the extension; counts towards the reveals' limit."
       requestBody:
         required: true
@@ -3897,6 +3901,7 @@ paths:
     post:
       tags: [Governance]
       summary: Sign a site's sign-in with a passkey
+      x-person-only: true
       description: "A person with view on the login, out of the trash, with their console session or browser extension's device credential: Beacon answers a site's navigator.credentials.get() with the login's passkey, signing with its private key, which never leaves Beacon. The passkey must be for rp_id (none: the page's host), and rp_id must be origin's host or a registrable domain it is under. Needs a recent sign-in (vault.reauth_required), and the password every time for a reprompt login. The use is recorded, and the counter moved on, before the signature leaves; counts towards the reveals' limit."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4286,6 +4291,7 @@ paths:
     get:
       tags: [Governance]
       summary: Emergency access
+      x-person-only: true
       description: "A person: the trusted emergency contacts they named, and the people who named them; an owner also every relationship in the team (all), which gives the owner nothing."
       responses:
         "200":
@@ -4297,6 +4303,7 @@ paths:
     post:
       tags: [Governance]
       summary: Name a trusted emergency contact
+      x-person-only: true
       description: "A person with a recent sign-in names another person (grantee), with a level (view, the default, or takeover) and a wait time of 1 to 90 days (7). At most 20. The contact must accept. Recorded and echoed to the chat."
       requestBody:
         required: true
@@ -4314,6 +4321,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change a contact's level or wait time
+      x-person-only: true
       description: "The grantor, with a recent sign-in, at the revision, while the contact has not asked for access (vault.emergency_state)."
       requestBody:
         required: true
@@ -4332,6 +4340,7 @@ paths:
     delete:
       tags: [Governance]
       summary: End an emergency access
+      x-person-only: true
       description: "The grantor or the contact, in any state; access ends at once."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4342,6 +4351,7 @@ paths:
     post:
       tags: [Governance]
       summary: Accept being an emergency contact
+      x-person-only: true
       description: "The contact, while invited."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4356,6 +4366,7 @@ paths:
     post:
       tags: [Governance]
       summary: Ask for emergency access
+      x-person-only: true
       description: "The contact, accepted, with a recent sign-in. The grantor is told (chat, console); access is granted when they approve, or by itself once the wait time has run out unless they reject it first."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4370,6 +4381,7 @@ paths:
     post:
       tags: [Governance]
       summary: Grant a pending request now
+      x-person-only: true
       description: "The grantor, with a recent sign-in."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4384,6 +4396,7 @@ paths:
     post:
       tags: [Governance]
       summary: Reject a request, or revoke access
+      x-person-only: true
       description: "The grantor, at any time while access is asked for or granted. The contact stays one and may ask again."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4398,6 +4411,7 @@ paths:
     get:
       tags: [Governance]
       summary: The grantor's personal items, for their emergency contact
+      x-person-only: true
       description: "The contact, with access granted: the grantor's personal items outside the trash, without their content. Each opens, reveals and downloads through its own routes with view permission, read-only, recorded as emergency access. Looks are recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4412,6 +4426,7 @@ paths:
     post:
       tags: [Governance]
       summary: Take over the grantor's personal items
+      x-person-only: true
       description: "The contact, with takeover access granted, giving their password: every personal item of the grantor (those in the trash too) moves into the contact's own vault, or into collection_id where the contact may edit. The items keep their ids, content, history and attachments; agents' grants on them end. Each move is recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4448,6 +4463,7 @@ paths:
     get:
       tags: [Governance]
       summary: The caller's Sends
+      x-person-only: true
       description: "A person, each Send with its link_key."
       responses:
         "200":
@@ -4459,6 +4475,7 @@ paths:
     post:
       tags: [Governance]
       summary: Store a Send the browser encrypted
+      x-person-only: true
       description: "A person."
       requestBody:
         required: true
@@ -4476,6 +4493,7 @@ paths:
     patch:
       tags: [Governance]
       summary: Change a Send
+      x-person-only: true
       description: "Its owner, with the revision last seen: its name, deletion date, expiry, password (set, changed, or removed with an empty one), most views, hidden sender, disabled and link_key; what is left out stays, and its content need not be sent again. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4494,6 +4512,7 @@ paths:
     delete:
       tags: [Governance]
       summary: Delete a Send
+      x-person-only: true
       description: "Its owner. The link stops working at once."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4504,6 +4523,7 @@ paths:
     put:
       tags: [Governance]
       summary: Upload a file Send's encrypted file
+      x-person-only: true
       description: "Its owner, once: the body is the encrypted file, exactly file_size bytes as the Send was made with, written as it arrives. The Send's link opens once it is whole. Recorded."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
@@ -4563,6 +4583,7 @@ paths:
     post:
       tags: [Governance]
       summary: Preview an import
+      x-file: request
       description: "What the file holds and what cannot be imported, changing nothing: whoever may import it there."
       requestBody:
         required: true
@@ -4580,6 +4601,7 @@ paths:
     post:
       tags: [Governance]
       summary: Import a file
+      x-file: request
       description: "Into a collection the caller may edit or the person's own vault (an agent's: its owner's, with an edit grant there), in one commit. Folders are made by name in that person's vault, and left out when an agent may not edit there. Recorded."
       requestBody:
         required: true
@@ -4597,6 +4619,7 @@ paths:
     post:
       tags: [Governance]
       summary: Export
+      x-file: answer
       description: "A person giving their password, or an agent, whose credential is its proof: their own vault (an agent's: its owner's, with a read grant there), a collection they manage (an agent: one it may read and its owner manages), or, for whoever administers the vault, the whole organisation (organization: every collection at once, named in the file as Bitwarden's organisation export names them, each item with its collectionIds), in Bitwarden's JSON (json), its password-protected form (encrypted_json, needs export_password) or Bitwarden's CSV (csv: logins and secure notes only, with a personal vault's columns or, for a collection or the organisation, an organisation's, each item's collections named in collections and joined by commas; an API credential is a login; linked fields are left out). An agent's file holds only the items it may read. Recorded; the organisation's export, and an agent's of a collection, are also told in the alert chat. Someone else asking for the organisation gets vault.denied."
       requestBody:
         required: true
@@ -4796,7 +4819,7 @@ paths:
       tags: [Governance]
       summary: One section of the system settings
       description: >-
-        Scope: config:write or accounts:write. The sections are general (public_url, gateway.public_url for machines where it is another, trusted_proxies, where
+        Scope: config:write or accounts:write. The sections are general (public_url, Beacon's public address; gateway.public_url for machines where it is another; trusted_proxies, where
         docker stands for the networks of Beacon's own container,
         language, time zone, branding, links, share-link lifetime, OAuth, the healthchecks.io ping), security (two-factor sign-in required
         of everyone, session lifetime, recent sign-in window), ssh, storage (retention, VictoriaMetrics, rule_engine.expected: whether Beacon is not ready without a
@@ -5684,6 +5707,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: The console's way to a cluster
+      x-person-only: true
       description: >-
         The console's session only (a request with a bearer credential is refused with auth.person_required: kubectl and agents
         use https://BEACON/k8s/NAME). PATH is the Kubernetes API's own path under the cluster, with its query and methods, as
@@ -5713,24 +5737,28 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: The console's way to a cluster (create)
+      x-person-only: true
       description: "As GET, with X-CSRF-Token. The body goes to the cluster as it is; the audit entry keeps it, as JSON, with Secrets' values redacted."
       parameters: *clusterProxyParameters
       responses: *clusterProxyResponses
     put:
       tags: [Machines & SSH]
       summary: The console's way to a cluster (update)
+      x-person-only: true
       description: "As POST."
       parameters: *clusterProxyParameters
       responses: *clusterProxyResponses
     patch:
       tags: [Machines & SSH]
       summary: The console's way to a cluster (patch)
+      x-person-only: true
       description: "As POST: a merge, strategic merge or JSON patch, by its Content-Type."
       parameters: *clusterProxyParameters
       responses: *clusterProxyResponses
     delete:
       tags: [Machines & SSH]
       summary: The console's way to a cluster (delete)
+      x-person-only: true
       description: "As POST."
       parameters: *clusterProxyParameters
       responses: *clusterProxyResponses
@@ -6460,6 +6488,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Join a shared live session (WebSocket)
+      x-person-only: true
       description: |
         A person's console session only (auth.person_required for an agent's or a token's credential), from
         Beacon's own pages (auth.cross_origin otherwise), with the session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and sessions:read or
@@ -6489,6 +6518,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Live sessions shared with me
+      x-person-only: true
       description: >-
         Scope: sessions:read or machines:ssh, and a person (auth.person_required otherwise). The shares made to
         the person calling, of live sessions they may see, newest first, each with url, the console's page that
@@ -6508,6 +6538,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Your connection tokens
+      x-person-only: true
       description: >-
         A person (auth.person_required otherwise: agents and tokens sign in to the SSH channel with their own
         keys). The caller's connection tokens that have not ended, the newest first, never their secrets.
@@ -6524,6 +6555,7 @@ paths:
     post:
       tags: [Machines & SSH]
       summary: Make a connection token for your own SSH client
+      x-person-only: true
       description: >-
         A person (auth.person_required otherwise: agents and tokens sign in with their own keys), with a recent
         sign-in (auth.recent_sign_in). A token for machine as account (none: the machine's default account the
@@ -6577,6 +6609,7 @@ paths:
     delete:
       tags: [Machines & SSH]
       summary: Revoke one of your connection tokens
+      x-person-only: true
       description: >-
         A person (auth.person_required otherwise). The token signs in no more, and what it opened closes at
         once. connection_token.not_found (404) for one that is not the caller's or has ended. Audited
@@ -6616,6 +6649,7 @@ paths:
     get:
       tags: [Machines & SSH]
       summary: Open a shell in the browser (WebSocket)
+      x-person-only: true
       description: |
         A person's console session only (auth.person_required for an agent's or a token's credential), from
         Beacon's own pages (auth.cross_origin otherwise), with the session's CSRF secret in the csrf query parameter (auth.csrf otherwise) and machines:ssh; the access
@@ -6773,6 +6807,50 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/Overview"}
+        default: {$ref: "#/components/responses/Error"}
+  /setup:
+    get:
+      tags: [Governance]
+      summary: What this Beacon still needs
+      description: >-
+        Any credential. The steps that make a new Beacon useful, read from what it holds: an agent that can sign in and has something
+        to work with, a public address others reach, a probe location, a monitor, a notification channel by which a test
+        arrived, recipients of critical alerts, a machine, a secret, email and a status page. Each reader gets the steps they
+        may take, with the operations that do them. A backup is made outside Beacon, which does not know of it.
+      responses:
+        "200":
+          description: The steps, in the order they come
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [steps, left, new]
+                properties:
+                  steps:
+                    type: array
+                    items:
+                      type: object
+                      required: [id, done, title, how]
+                      properties:
+                        id: {type: string, enum: [agent, address, location, monitor, channel, recipients, machine, secret, email, status-page]}
+                        done: {type: boolean}
+                        title: {type: string, description: "In the reader's language"}
+                        how:
+                          type: object
+                          required: [operations, page]
+                          properties:
+                            operations:
+                              type: array
+                              items:
+                                type: object
+                                required: [method, path]
+                                properties:
+                                  method: {type: string}
+                                  path: {type: string}
+                            page: {type: string, description: "The console's page for it, under /workspace"}
+                            person: {type: boolean, description: "It takes a value that a person has to give, such as an address or a secret"}
+                  left: {type: integer, description: How many steps are not done}
+                  new: {type: boolean, description: "Whether Beacon is still being set up: its first account is less than a week old, or it has neither a machine nor a monitor"}
         default: {$ref: "#/components/responses/Error"}
   /timeline:
     get:
@@ -7235,6 +7313,7 @@ paths:
     put:
       tags: [Machines & SSH]
       summary: Star a machine, so that it comes first in the person's lists
+      x-person-only: true
       description: "Scope: status:read or machines:ssh, and a person (auth.person_required otherwise). A preference of the person's own, like their language: it gives no access and is not audited."
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -7248,6 +7327,7 @@ paths:
     delete:
       tags: [Machines & SSH]
       summary: Take the star away from a machine
+      x-person-only: true
       description: "Scope: status:read or machines:ssh, and a person"
       parameters:
         - {name: name, in: path, required: true, schema: {type: string}}
@@ -8479,6 +8559,7 @@ paths:
     post:
       tags: [Identity & Agents]
       summary: Send the link that confirms your address again
+      x-person-only: true
       description: >-
         A person's own credential, or the console's session. A new link, valid for 24 hours, to your
         unconfirmed address; the one before stops working. mail.off (409) without a mail server,

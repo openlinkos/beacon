@@ -204,7 +204,6 @@ func TestOpenAPIInStep(t *testing.T) {
 		}
 		delete(documented, r)
 	}
-	delete(documented, "GET /api/v1/openapi.yaml")
 	for r := range documented {
 		t.Errorf("%s is documented but not served", r)
 	}

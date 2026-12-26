@@ -57,7 +57,7 @@ func (s *Server) previewChannel(w http.ResponseWriter, r *http.Request, _ channe
 
 func (s *Server) withChannelActor(h func(w http.ResponseWriter, r *http.Request, who channels.Actor)) http.Handler {
 	return s.withPrincipal("config:write", func(w http.ResponseWriter, r *http.Request, p store.Principal) {
-		b := bridge.ActorOf(p, "api")
+		b := bridge.ActorOf(p, viaOf(r))
 		h(w, r, channels.Actor{Name: b.Name, Via: b.Via, Administers: p.Administers()})
 	})
 }

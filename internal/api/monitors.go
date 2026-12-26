@@ -69,7 +69,7 @@ type monitorActor struct {
 
 func (s *Server) withMonitorActor(h func(w http.ResponseWriter, r *http.Request, who monitorActor)) http.Handler {
 	return s.withPrincipal("config:write", func(w http.ResponseWriter, r *http.Request, p store.Principal) {
-		b := bridge.ActorOf(p, "api")
+		b := bridge.ActorOf(p, viaOf(r))
 		h(w, r, monitorActor{config: configdb.Actor{Name: b.Name, Via: b.Via, Principal: &p}, bridge: b})
 	})
 }

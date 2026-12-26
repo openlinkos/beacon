@@ -228,7 +228,7 @@ func (s *Server) listMachines(w http.ResponseWriter, r *http.Request, p store.Pr
 		writeError(w, http.StatusBadRequest, "bad_input", "format is json or ansible")
 		return
 	}
-	who := gateActor(bridge.ActorOf(p, "api"))
+	who := gateActor(bridge.ActorOf(p, viaOf(r)))
 	l, err := s.SSH.List(who, s.sshAddr())
 	if err != nil {
 		s.gateError(w, err)
@@ -301,7 +301,7 @@ type machineDetail struct {
 }
 
 func (s *Server) getMachine(w http.ResponseWriter, r *http.Request, p store.Principal) {
-	who := gateActor(bridge.ActorOf(p, "api"))
+	who := gateActor(bridge.ActorOf(p, viaOf(r)))
 	d, err := s.SSH.Detail(who, r.PathValue("name"), s.sshAddr())
 	if err != nil {
 		s.gateError(w, err)
@@ -326,7 +326,7 @@ func (s *Server) machineAccess(w http.ResponseWriter, r *http.Request, p store.P
 		writeError(w, http.StatusForbidden, "auth.scope", "who reaches a machine is shown to people, agents and tokens with machines:write")
 		return
 	}
-	who := gateActor(bridge.ActorOf(p, "api"))
+	who := gateActor(bridge.ActorOf(p, viaOf(r)))
 	if _, err := s.SSH.Detail(who, r.PathValue("name"), ""); err != nil {
 		s.gateError(w, err)
 		return

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
@@ -52,6 +53,11 @@ type Server struct {
 	Kube            *kube.Service     // Kubernetes clusters (kubernetes.go); nil: the proxy is off
 
 	deviceCodes deviceCodes // browser extensions' approvals waiting for their exchange (devices.go)
+
+	innerOnce sync.Once // the routes again, for calls made inside Beacon (call.go)
+	innerMux  *http.ServeMux
+	described sync.Once // the operations openapi.yaml describes (operations.go)
+	opsByName map[string]*Operation
 }
 
 // Register adds the API's routes to mux. It also gives the sign-in the server's mailer, for email codes
@@ -60,7 +66,12 @@ func (s *Server) Register(mux *http.ServeMux) {
 	if s.Auth != nil {
 		s.Auth.Mail = s.Mail
 	}
-	mux.HandleFunc("GET /api/v1/openapi.yaml", func(w http.ResponseWriter, _ *http.Request) {
+	s.routes(mux)
+}
+
+// routes adds the API's routes to mux.
+func (s *Server) routes(mux *http.ServeMux) {
+	mux.HandleFunc(descriptionRoute, func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/yaml; charset=utf-8")
 		_, _ = w.Write(openAPI)
 	})
@@ -88,6 +99,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerBastion(mux)       // bastion.go: machines, rules, sessions, records, jobs, the pause switch
 	s.registerConnectTokens(mux) // connect_tokens.go: people's own SSH clients with a connection token
 	s.registerOverview(mux)      // overview.go: the console's overview
+	s.registerSetup(mux)         // setup.go: what this Beacon still needs
 	s.registerTimeline(mux)      // timeline.go: what happened, a command's output, a file's diff, the incident bundle
 	s.registerKube(mux)          // kubernetes.go: clusters, their check and kubeconfigs
 	s.registerDatabases(mux)     // databases.go: databases Beacon keeps the logins of, and SQL on them
@@ -211,7 +223,7 @@ func RunOf(h http.Header) (run, reason string, err error) {
 
 // withPrincipal is with for a handler that needs the principal itself (token.go); an empty scope admits
 // any credential. A request without a bearer credential may come with the console's session instead
-// (session.go).
+// (session.go), and one made inside Beacon for a principal comes without any (call.go).
 func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r *http.Request, p store.Principal)) http.Handler {
 	h := func(w http.ResponseWriter, r *http.Request, p store.Principal) {
 		if _, console := sessionOf(r); console && s.Console != nil {
@@ -221,10 +233,18 @@ func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r 
 		}
 		next(w, s.withClient(r), p)
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return guarded{scope: scope, HandlerFunc: func(w http.ResponseWriter, r *http.Request) {
 		lockedOut := func(d time.Duration) {
 			w.Header().Set("Retry-After", RetryAfter(d))
 			writeError(w, http.StatusTooManyRequests, "auth.too_many_failures", "too many failed attempts from this address; try again in "+WaitWords(d))
+		}
+		if c, ok := callOf(r); ok && c.as != nil {
+			if !hasScope(*c.as, scope) {
+				writeError(w, http.StatusForbidden, "auth.scope", ScopeProblem(*c.as, scope))
+				return
+			}
+			h(w, r, *c.as)
+			return
 		}
 		secret, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || secret == "" {
@@ -254,12 +274,25 @@ func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r 
 			writeError(w, http.StatusUnauthorized, "auth.invalid", "the token is unknown or has expired")
 			return
 		}
-		if scope != "" && !slices.ContainsFunc(strings.Split(scope, "|"), t.Has) {
+		if !hasScope(t, scope) {
 			writeError(w, http.StatusForbidden, "auth.scope", ScopeProblem(t, scope))
 			return
 		}
 		h(w, r, t)
-	})
+	}}
+}
+
+// guarded is a handler behind a credential, with the scope its guard asks for ("a|b": one of them, "":
+// any credential) or that it takes a person's console session, for what tells callers so (operations.go).
+type guarded struct {
+	http.HandlerFunc
+	scope  string
+	person bool
+}
+
+// hasScope reports whether p has the scope a guard asks for.
+func hasScope(p store.Principal, scope string) bool {
+	return scope == "" || slices.ContainsFunc(strings.Split(scope, "|"), p.Has)
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {

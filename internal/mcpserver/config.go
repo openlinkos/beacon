@@ -19,6 +19,7 @@ type options struct {
 	metadata        func(*http.Request) string
 	me              func(store.Principal) api.Me
 	overview        overviewFunc
+	api             *api.Server
 }
 
 // WithMe gives whoami the view GET /api/v1/me gives (api.Server.MeOf).
