@@ -303,6 +303,8 @@ const more: Record<string, Words> = {
   'agent_run.conflict': { en: 'Another outcome was reported for this run already.', zh: '这次运行已经上报过不同的结果。' },
   'agent_run.not_found': { en: 'No such call of a healing rule for this alert.', zh: '这个告警没有对应的一次回调。' },
   'alert.takeover_denied': { en: 'A person or an agent takes an alert over, not a token of its own. Leave takeover out.', zh: '独立的令牌不能接手告警，成员和 Agent 可以。请去掉 takeover。' },
+  'alert.not_raised': { en: 'You raised no alert under this name, on this machine and with these labels, that still stands.', zh: '你没有以这个名称、机器和标签发出过仍在触发的告警。' },
+  'alert.sender_full': { en: 'You have too many alerts firing. End some first.', zh: '你发出的告警仍在触发的已达上限，请先结束一些。' },
   'auth.device_scope': { en: "The browser extension's credential reaches only the vault's logins.", zh: '浏览器扩展的凭据只能访问密码库的登录条目。' },
   'auth.forbidden': { en: 'A WebSocket must come from Beacon’s own pages.', zh: 'WebSocket 只能由 Beacon 自己的页面发起。' },
   'device.code_invalid': { en: 'The code expired, was used or does not match. Connect the extension again.', zh: '授权码已过期、已使用或不匹配，请重新连接扩展。' },

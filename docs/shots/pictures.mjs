@@ -23,6 +23,12 @@ const choose = async (p, command) => {
   for (const m of ['web-1', 'web-2']) await p.click('.job-machines label', m)
   await p.type('.job-command', command)
 }
+// supervisor is the token of an agent that supervises the others, made the first time it is asked for.
+const supervisor = async world => world.supervisor ??= (await (await world.owner()).post('/agents', { name: 'supervisor', preset: 'auditor', expires: '90d' })).secret
+const raisedAlert = {
+  zh: { summary: 'deploy-bot 在 web-1 上读取了所有用户的 SSH 私钥', details: '3 分钟内执行了 41 条命令，与它的任务无关。请先查看会话回放。' },
+  en: { summary: 'deploy-bot read every user’s SSH private key on web-1', details: '41 commands in 3 minutes that have nothing to do with its task. Replay the session first.' },
+}
 // days waits until the status page has worked out its 90 days, which Beacon does after it starts.
 const days = async world => {
   for (let i = 0; i < 60; i++, await sleep(1000)) {
@@ -240,6 +246,24 @@ clusters:
     await p.click('input[name=machines][value=some]')
     for (const m of ['web-1', 'web-2']) await p.click(`input[name=machine][value=${m}]`)
   }, cut: '.ol-auth-card', pad: 24 },
+  { name: 'agent-auditor', fresh: true, path: '/agents', height: 1000, cut: dialog, async steps(p) {
+    await p.click('button', { zh: '新建 Agent', en: 'New agent' })
+    await p.type('#agent-name', 'supervisor')
+    await p.click(dialog + ' label', { zh: '令牌', en: 'Token' })
+    await p.js(`(() => { const e = document.querySelector('#agent-preset'); e.value = 'auditor'; e.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+  } },
+  { name: 'agent-callback', fresh: true, height: 1000, cut: dialog, async steps(p, { world, open }) {
+    await supervisor(world)
+    await open('/agents/supervisor')
+    await p.click('button', { zh: '设置回调', en: 'Set callback' })
+    await p.type('#callback-url', 'http://agent.example.com:17007')
+  } },
+  { name: 'alert-raised', fresh: true, path: '/alerts', height: 1100, cut: ['.object-head', object + ' [data-part=facts]'], pad: [8, 24, 16, 24], async steps(p, { world, open }) {
+    const token = await supervisor(world)
+    const raised = await fetch(world.url + '/api/v1/alerts', { method: 'POST', headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'UnusualCommands', severity: 'critical', ...raisedAlert[world.lang] }) }).then(r => r.json())
+    for (let i = 0; i < 90 && !(await p.api('/alerts?state=firing')).alerts.length; i++) await sleep(1000) // told of after the grouping's wait
+    await open('/alerts/' + raised.alert_id)
+  } },
   { name: 'alert-agent', path: '/alerts', height: 1400, async steps(p, { open }) {
     await open('/alerts/' + (await p.api('/alerts?state=resolved')).alerts.find(a => a.service === 'api').id)
     await p.click(object + ' .choice-row button', { zh: '备注', en: 'Notes' })

@@ -59,7 +59,7 @@ docker compose exec beacon beacon machine list
 | --- | --- |
 | `beacon ssh status` | Show whether access is on, and the host key |
 | `beacon ssh pause` | Stop everyone's access to machines, clusters and databases |
-| `beacon ssh resume` | Allow it again |
+| `beacon ssh resume` | Allow it again. In the console and the API, only an owner can |
 | `beacon ssh terminate SESSION -reason "wrong machine"` | End a live session |
 
 <CliHelp of="ssh" />
@@ -145,6 +145,8 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 | `beacon agent add claude-code -owner alice -preset readonly` | Make an agent and print its token |
 | `beacon agent list` | List the agents |
 | `beacon agent machines claude-code web-1,web-2@72h` | Set the machines an agent may use, each until an end if it has one |
+| `beacon agent disable claude-code` | Refuse everything an agent holds until `beacon agent enable claude-code` |
+| `beacon agent callback supervisor -url https://agent.example.com:17007` | Set an agent's [activity callback](webhooks.md#activity) and print its signing secret. `-test` tries it, `-remove` removes it |
 | `beacon agent remove claude-code` | Remove an agent with its tokens and keys |
 
 <CliHelp of="agent" />

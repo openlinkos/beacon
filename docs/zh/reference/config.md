@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-c62358a8
+sourceHash: sha256-c5ac60a8
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -209,6 +209,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
 
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
+| `own_alerts_off` | `[]` | `OwnerRoleGiven`、`SignInFailures`、`SecretReadsUnusual` | 已关闭的[安全告警](metrics.md#security-alerts)。也可以在**通知规则**里设置 |
 | `links.grafana_service` |  | 带 `{service}` 的 URL | `general`：卡片链接到的仪表盘 |
 | `links.runbook` |  | 带 `{alertname}` 的 URL | `general`：处理手册 |
 | `oauth.client_id_documents` | `true` |  | `general`：Beacon 无法访问互联网时设为 `false`，MCP 客户端改为自行注册 |

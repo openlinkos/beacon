@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f4ea8689
+sourceHash: sha256-d9066d39
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -60,7 +60,7 @@ docker compose exec beacon beacon machine list
 | --- | --- |
 | `beacon ssh status` | 查看访问是否开启，以及主机密钥 |
 | `beacon ssh pause` | 暂停所有人对机器、集群和数据库的访问 |
-| `beacon ssh resume` | 恢复访问 |
+| `beacon ssh resume` | 恢复访问。在控制台和 API 里只有所有者可以恢复 |
 | `beacon ssh terminate SESSION -reason "wrong machine"` | 结束正在进行的会话 |
 
 <CliHelp of="ssh" />
@@ -146,6 +146,8 @@ docker compose exec beacon beacon machine list
 | `beacon agent add claude-code -owner alice -preset readonly` | 创建 Agent 并输出令牌 |
 | `beacon agent list` | 列出 Agent |
 | `beacon agent machines claude-code web-1,web-2@72h` | 设置 Agent 能使用的机器，可以带截止时间 |
+| `beacon agent disable claude-code` | 停用 Agent，它的凭据全部被拒绝，用 `beacon agent enable claude-code` 恢复 |
+| `beacon agent callback supervisor -url https://agent.example.com:17007` | 设置 Agent 的[操作回调](webhooks.md#activity)并输出签名密钥。`-test` 发送测试，`-remove` 移除 |
 | `beacon agent remove claude-code` | 移除 Agent 和它的令牌、密钥 |
 
 <CliHelp of="agent" />

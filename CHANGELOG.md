@@ -9,12 +9,19 @@
 - With that access, an agent can read, add, change and delete items, import and export them over the API, and give other agents access, within what its owner may do.
 - MCP has two new tools, `save_secret` and `delete_secret`, with which an agent adds, changes and deletes vault items. Their answers show no secrets.
 - `POST /api/v1/silences` silences every alert with the labels you name, for up to 24 hours.
+- People and agents can have the role **Auditor**. It reads every record and can raise alerts, but it changes nothing and reads no secrets.
+- An agent can raise an alert about something it found, with the MCP tool `raise_alert` or `POST /api/v1/alerts`. The recipients are notified as for any alert.
+- With an **Activity callback** on its page, an agent is sent what people and other agents do, seconds after it is recorded. The guide page "Supervise agents" shows how to use it.
+- In the API, the timeline, the audit log and the commands take `after`, so that a program reads on where it stopped and misses nothing.
+- You can disable an agent on its page and enable it again later. Meanwhile its sessions are closed, its tokens and keys are refused, and the jobs it saved do not run.
+- Beacon raises an alert when someone is given the role **Owner**, when sign-ins fail repeatedly and when an agent reads many secrets. Turn each on or off under **Monitoring › Notification rules**.
 
 #### Before you upgrade
 
 - An operator can now give in an access rule only what they may use themselves. Rules you have stay as they are, and an owner can still give everything.
 - A job someone else saved can now be switched on only by an owner, or by you when your own agent saved it. Before, any operator could. Switching it off and deleting it are as before.
-- An agent with the role **Operator** can now resume SSH access and end sessions and, with access to all machines, change access rules within its own access. A **Custom** agent with `accounts:write` can now manage people and agents. Check your agents under **User management › Agents**, and choose a smaller role where this is too much.
+- Only an owner, or an owner's agent with the role **Owner**, can now resume SSH access after a pause. Operators can still pause it, and `beacon ssh resume` on the host works as before.
+- An agent with the role **Operator** can now end sessions and, with access to all machines, change access rules within its own access. A **Custom** agent with `accounts:write` can now manage people and agents. Check your agents under **User management › Agents**, and choose a smaller role where this is too much.
 - An agent you let **Read the secrets** can now download the attachments too, and export a collection it was given when its owner manages that collection. End the access where this is too much.
 - API routes that only a person may use now answer an agent or a token with `403` and `auth.person_required`. Those that need a console sign-in answered `401` and `auth.required` before.
 - A **Custom** agent with `config:write` or `accounts:write` can now read `GET /api/v1/settings`, which shows only whether a secret is set.
