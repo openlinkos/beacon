@@ -291,7 +291,7 @@ const wordings: [string, string[], Say][] = [
   ['vault: vault.grant.revoke', ['{agent} on {item}'], (v, w) => ({ name: part('.item', v.item, w), detail: v.agent })],
   ['vault: .item', ['a personal item'], msg('a personal item')],
   ['vault: .item', ['a personal vault'], msg('a personal vault')],
-  ['vault: .may', ['use'], msg('View without secrets')],
+  ['vault: .may', ['use'], msg('Use only')],
   ['vault: .may', ['read'], msg('View')],
   ['vault: .may', ['edit'], msg('Edit')],
   ['vault: .may', ['manage'], msg('Manage')],

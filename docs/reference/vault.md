@@ -41,11 +41,11 @@ Each permission includes the ones above it. Someone who sees an item through sev
 
 ## Agents {#agents}
 
-You can give an agent an item, a collection or your own vault, for 1 to 365 days, with one of the collections' four permissions.
+You can give an agent an item, a collection or your own vault, for 1 to 365 days, with one of four permissions.
 
 | Permission | In the API | The agent may |
 | --- | --- | --- |
-| **View without secrets** | `use` | See the items, and [use](#use) them in requests, commands and files. Beacon puts the secret in and takes it out of the result |
+| **Use only** | `use` | See the items, and [use](#use) them in requests, commands and files. Beacon puts the secret in and takes it out of the result |
 | **View** | `read` | Also read the secrets, giving a reason that is recorded, download attachments, and [export](#export) what it can read |
 | **Edit** | `edit` | Also add, change, trash and restore items, add attachments, and [import](#import-formats) a file |
 | **Manage** | `manage` | Also delete items for good, change the collection's name and members, and give other agents access |
@@ -59,7 +59,7 @@ You can give an agent an item, a collection or your own vault, for 1 to 365 days
 
 ## Use a secret without reading it {#use}
 
-An agent that needs a password or a key for a task can have Beacon put it where it belongs. The agent names the item and gets the result, with `[secret:ITEM]` wherever a command or a file has the value. **View without secrets** is enough for this.
+An agent that needs a password or a key for a task can have Beacon put it where it belongs. The agent names the item and gets the result, with `[secret:ITEM]` wherever a command or a file has the value. **Use only** is enough for this.
 
 | Where it goes | MCP | REST |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ Beacon looks for the value in the output, the recording, the transcript, the com
 A part of the value stays in the text. If it were taken out, somebody could find the value by guessing one character after the other.
 
 ::: warning
-This keeps a secret from getting into a prompt, a record or a chat by accident. It does not stop an agent that sets out to get it: with a shell on a machine, **View without secrets** is enough to do so. Let an agent use an item on machines only if you would trust it with the secret.
+This keeps a secret from getting into a prompt, a record or a chat by accident. It does not stop an agent that sets out to get it: with a shell on a machine, **Use only** is enough to do so. Let an agent use an item on machines only if you would trust it with the secret.
 
 - The command changes the value before it prints it: a part of it, reversed, encrypted, or in base64 together with other text.
 - The command sends the value somewhere else, or writes it to a file that is read later.

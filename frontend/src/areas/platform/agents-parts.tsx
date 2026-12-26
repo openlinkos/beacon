@@ -3,7 +3,7 @@
 import { api, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Field, Mono } from '../../ui'
-import { canManage, grantModes, permissionLabels } from '../vault/shared'
+import { canManage } from '../vault/shared'
 import type { Collection, Grant, GrantMode } from '../vault/shared'
 import type { Callback } from './activity-callback'
 
@@ -116,9 +116,6 @@ export function usePlaces(own: boolean, on = true): Place[] {
     ...(list.data?.collections ?? []).filter(c => canManage(c.permission)).map(c => ({ key: c.id, name: c.name, body: { collection_id: c.id } })),
   ]
 }
-
-export const grantLabel = (mode: GrantMode) => permissionLabels[grantModes[mode]]
-export const modes = Object.keys(grantModes) as GrantMode[]
 
 export const openPlace = (agent: string, place: Place, mode: GrantMode, until: string) => api.post<Grant>('/vault/grants', { ...place.body, agent, mode, until })
 

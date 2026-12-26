@@ -10,9 +10,9 @@ import { msg, useI18n } from '../../lib/i18n'
 import { bothNames } from '../../lib/people'
 import { useMe } from '../../lib/session'
 import { Dialog, Field, Modal } from '../../ui'
-import { usePassword } from '../vault/shared'
+import { grantHelp, grantLabel, modes, usePassword } from '../vault/shared'
 import type { GrantMode } from '../vault/shared'
-import { accessBody, AgentRoleField, DaysSelect, grantLabel, lasting, MachinesPicker, modes, openPlace, presetFor, usePlaces, within } from './agents-parts'
+import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, openPlace, presetFor, usePlaces, within } from './agents-parts'
 import type { Agent, AgentToken, Person, Place, Reach } from './agents-parts'
 import { CopyLine } from './parts'
 import { useSignInAgain } from './twofactor'
@@ -55,7 +55,7 @@ function ClientField({ value, onChange }: { value: string; onChange: (key: strin
 function VaultField({ places, value, onChange }: { places: Place[]; value: Record<string, GrantMode | ''>; onChange: (v: Record<string, GrantMode | ''>) => void }) {
   const { t } = useI18n()
   return (
-    <Field label={t('Vault')}>
+    <Field label={t('Vault')} help={Object.values(value).includes('use') ? t(grantHelp('use')) : undefined}>
       <ul className="member-list place-list">
         {places.map(p => (
           <li key={p.key}>

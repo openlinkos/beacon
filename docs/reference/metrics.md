@@ -155,12 +155,14 @@ The limits are fixed. Each alert can be turned off under **Monitoring › Notifi
 
 | Alert | Fires | Ends |
 | --- | --- | --- |
-| `OwnerRoleGiven` | When the role is given, even if it is taken back at once. Not for the first owner, nor for those who had the role before the upgrade | After 24 hours, or when the role is taken back, at the earliest an hour after it was given |
+| `OwnerRoleGiven` | When the role is given, even if it is taken back at once. Not for the first owner, for those who had the role before the upgrade, nor when an owner gives it to an agent of their own | After 24 hours, or when the role is taken back, at the earliest an hour after it was given |
 | `SignInFailures` | At 10 wrong passwords, codes or passkeys within 10 minutes. Each address and each account is counted by itself, and an IPv6 address by its /64. SSH keys that are refused do not count | 30 minutes after there were last as many |
 | `SecretReadsUnusual` | When one agent reads 10 different items within 10 minutes, or exports any. Use without seeing the secret does not count, nor do people's reads | 30 minutes after there were last as many |
 | `SecretReflected` | Each time the answer to a [request with a secret](vault.md#use-request) holds the secret. The answer is withheld | After an hour |
 
-`SignInFailures` says how many addresses and accounts are concerned. Which ones is on the alert's page, and in `about` in the API, for whoever may read the sign-in log (`audit:read` or `accounts:write`).
+The alert's page and its Feishu card link to the person or agent it is about, `about` in the API. `SignInFailures` says only how many addresses and accounts are concerned: which ones is shown to whoever may read the sign-in log (`audit:read` or `accounts:write`).
+
+An owner can end such an alert sooner with **End alert** in the **⋯** menu of its page, or with `raise_alert` and `resolved`. It fires again only when it happens anew.
 
 ### Raised alerts {#raised-alerts}
 

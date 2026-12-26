@@ -11,7 +11,8 @@ sourceHash: sha256-980ab4b9
 如果你平时使用 Claude Code 等 Agent，可以先把它接入 Beacon，让它协助完成后面几步。
 
 1. 在**用户管理 › Agent** 点**连接 Agent**，选择**客户端**和**角色**，再点一次**连接 Agent**。角色选**所有者**，Agent 才能替你设置 Beacon。
-2. 按客户端使用下一个窗口里的内容。使用 Claude Code 时，在终端里运行窗口中的命令，浏览器会打开授权页面，点**允许**。
+2. 按客户端使用下一个窗口里的内容。使用 Claude Code 时，在终端里运行窗口中的命令。
+3. 浏览器会打开授权页面，在 **Agent** 下面选择刚才连接的 Agent，点**允许**。
 
 角色为**所有者**的 Agent 现在就可以完成下一步，例如告诉它：“在 Beacon 里监控 https://example.com。”它的角色随时可以[调低](agents.md#change)。
 

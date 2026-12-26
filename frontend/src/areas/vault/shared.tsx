@@ -222,7 +222,7 @@ export const permissionLabels: Record<Permission, string> = {
   manage: msg('Manage'),
 }
 
-// permissionHelp says what the permission about to be given lets a member, or an agent, do.
+// permissionHelp says what the permission about to be given lets a member do.
 export const permissionHelp: Record<Permission, string> = {
   view_without_secrets: msg('Sees the items without their secrets, and may use them in requests, commands and files.'),
   view: msg('Also reveals and copies secrets and sees TOTP codes.'),
@@ -230,7 +230,14 @@ export const permissionHelp: Record<Permission, string> = {
   manage: msg('Also changes the members, deletes items for good and gives agents access.'),
 }
 
-export const grantModes: Record<GrantMode, Permission> = { use: 'view_without_secrets', read: 'view', edit: 'edit', manage: 'manage' }
+const grantModes: Record<GrantMode, Permission> = { use: 'view_without_secrets', read: 'view', edit: 'edit', manage: 'manage' }
+export const modes = Object.keys(grantModes) as GrantMode[]
+
+// grantLabel names an agent's permission as a member's, but for the lowest: an agent is given that to use what it is
+// not shown. grantHelp says what it lets the agent do; place says whether it is on a collection.
+export const grantLabel = (mode: GrantMode) => (mode === 'use' ? msg('Use only') : permissionLabels[grantModes[mode]])
+export const grantHelp = (mode: GrantMode, place?: 'collection') => (mode === 'use' ? msg('The agent can use it in requests, commands and files without being shown the value.')
+  : mode === 'manage' && place !== 'collection' ? msg('Also deletes items for good and gives agents access.') : permissionHelp[grantModes[mode]])
 
 // capabilities are what each permission lets a person do; each gives what the one before it gives, and
 // more.

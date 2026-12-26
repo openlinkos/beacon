@@ -156,12 +156,14 @@ vmalert '-rule=/etc/vmalert/rules/*.yml' -datasource.url=http://victoriametrics:
 
 | 告警 | 触发 | 结束 |
 | --- | --- | --- |
-| `OwnerRoleGiven` | 授予这个角色时，立即收回也会触发。第一个所有者和升级前已有的所有者除外 | 24 小时后，或角色被收回时，但至少持续 1 小时 |
+| `OwnerRoleGiven` | 授予这个角色时，立即收回也会触发。第一个所有者、升级前已有的所有者，以及所有者授予自己的 Agent 时除外 | 24 小时后，或角色被收回时，但至少持续 1 小时 |
 | `SignInFailures` | 10 分钟内输错密码、验证码或通行密钥验证失败共 10 次。每个地址和每个账号分别计数，IPv6 地址按 /64 计算，被拒绝的 SSH 密钥不计入 | 最后一次达到这个次数的 30 分钟后 |
 | `SecretReadsUnusual` | 同一个 Agent 10 分钟内读取 10 个不同条目，或导出密码库。使用但不查看密钥不计入，成员的读取也不计入 | 最后一次达到这个数量的 30 分钟后 |
 | `SecretReflected` | 每次[使用密钥的请求](vault.md#use-request)在响应中含有密钥时。这个响应不会返回 | 1 小时后 |
 
-`SignInFailures` 只说明涉及多少个地址和账号。具体是哪些，可以查看登录日志的人（`audit:read` 或 `accounts:write`）能在告警页面和 API 的 `about` 里看到。
+告警页面和飞书卡片上有相关成员或 Agent 的链接，API 里是 `about`。`SignInFailures` 只说明涉及多少个地址和账号，具体是哪些，只有可以查看登录日志的人（`audit:read` 或 `accounts:write`）能看到。
+
+所有者可以提前结束这类告警：在告警页面的 **⋯** 菜单里点**结束告警**，或使用 `raise_alert` 并传入 `resolved`。再次发生时才会重新触发。
 
 ### 手动发出的告警 {#raised-alerts}
 

@@ -802,7 +802,7 @@ func TestInputTriedInVain(t *testing.T) {
 	if _, out := x.carol.fill(id, "secret", signing, "address", "short"); out["state"] != "open" {
 		t.Fatalf("refused: %v", out)
 	}
-	if code, out := x.carol.do("POST", "/api/v1/agents/builder/disable", ""); code != 200 {
+	if code, out := x.carol.do("PATCH", "/api/v1/agents/builder", `{"disabled": true}`); code != 200 {
 		t.Fatalf("disabling the agent: %d %v", code, out)
 	}
 	if code, out := x.carol.fill(id, "secret", signing, "address", "https://hook.example.com/ops-7731"); code != 409 || out["code"] != "input.closed" || len(x.channels()) != 1 {

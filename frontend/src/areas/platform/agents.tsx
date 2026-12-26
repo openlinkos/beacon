@@ -15,12 +15,12 @@ import { accessOf, machineAccessText, scopesText } from '../../lib/words'
 import { localInput } from '../../lib/zone'
 import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Modal, Moment, Mono, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
 import type { Column } from '../../ui'
-import { usePassword } from '../vault/shared'
+import { grantHelp, grantLabel, modes, usePassword } from '../vault/shared'
 import type { Grant, GrantMode } from '../vault/shared'
 import { KeyDialog } from './account'
 import { CallbackFact } from './activity-callback'
 import { ConnectAgent, ConnectClient, NewToken } from './agents-connect'
-import { accessBody, AgentRoleField, DaysSelect, grantLabel, lasting, MachinesPicker, modes, openPlace, useAgentRole, usePlaces } from './agents-parts'
+import { accessBody, AgentRoleField, DaysSelect, lasting, MachinesPicker, openPlace, useAgentRole, usePlaces } from './agents-parts'
 import type { Agent, Person, Reach, SignIn } from './agents-parts'
 import type { AuditEntry } from './entries'
 import { InputTable, useInputs } from './inputs'
@@ -256,7 +256,7 @@ function OpenVault({ agent, onClose, onOpened }: { agent: Agent; onClose: () => 
               {places.map(p => <option key={p.key} value={p.key}>{p.name}</option>)}
             </select>
           </Field>
-          <Field label={t('Permission')} htmlFor="agent-mode">
+          <Field label={t('Permission')} htmlFor="agent-mode" help={t(grantHelp(mode, place?.key === 'personal' ? undefined : 'collection'))}>
             <select id="agent-mode" value={mode} onChange={e => setMode(e.target.value as GrantMode)}>
               {modes.map(m => <option key={m} value={m}>{t(grantLabel(m))}</option>)}
             </select>

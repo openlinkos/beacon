@@ -50,7 +50,7 @@ test('a name in the detail is the object', () => {
   assert.deepEqual(says('agent_callback_set', 'watcher', 'https://agent.example.com:8443: command, secret'), ['watcher', 'https://agent.example.com:8443 · Commands, Vault'])
   assert.deepEqual(says('agent_callback_test', 'watcher', 'ok 202'), ['watcher', 'Delivered · 202'])
   assert.deepEqual(says('agent_callback_failed', 'watcher', '503 Service Unavailable'), ['watcher', '503 Service Unavailable'])
-  assert.deepEqual(says('vault.grant.create', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'bot use until 2026-12-29T13:40:34Z on Console'), ['Console', 'bot · View without secrets · Until THEN'])
+  assert.deepEqual(says('vault.grant.create', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'bot use until 2026-12-29T13:40:34Z on Console'), ['Console', 'bot · Use only · Until THEN'])
   assert.deepEqual(says('vault.grant.create', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'bot manage until 2026-12-29T13:40:34Z on a personal vault'), ['a personal vault', 'bot · Manage · Until THEN'])
   assert.deepEqual(says('vault.grant.revoke', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'bot on a personal vault'), ['a personal vault', 'bot'])
   assert.deepEqual(says('vault.emergency.request', 'f3ca8f09d82bf4b18c713b22695a8e6b', 'to ana\'s vault (takeover, 7 days), granted at 2026-12-29T13:40:34Z unless rejected'), ['ana\'s vault', 'Can take over · waits 7 days · granted at THEN unless refused'])
