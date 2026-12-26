@@ -15,18 +15,17 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// A call is a request to the API made inside Beacon, for whoever sent another one: MCP's call_api, and
-// what else acts through the API for an agent. It goes through the routes' own guards and handlers, so
-// that scopes, ceilings, the audit entry and the chat's echo are the route's, written once.
+// A call is a request to the API made inside Beacon, for whoever sent another one: MCP's call_api, and a
+// call an agent prepared whose values a person filled in (inputs.go). It goes through the routes' own guards
+// and handlers, so that scopes, ceilings, the audit entry and the chat's echo are the route's, written once.
 
 const prefix = "/api/v1/"
 
 // CallMethods are the methods the API's operations have.
 var CallMethods = []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
 
-// Call is one request. Whose it is: the bearer credential From came with, or, for who acts without
-// presenting one, the principal As names, resolved afresh. Neither gives a console session, so that what
-// is a person's alone stays theirs.
+// Call is one request. Whose it is: the bearer credential From came with or, where that is not at hand, As.
+// Neither gives a console session, so that what is a person's alone stays theirs.
 type Call struct {
 	Method string
 	Path   string // from /api/v1/, as a client would write it: its segments escaped, with a query or none
@@ -34,7 +33,10 @@ type Call struct {
 	Body   []byte // JSON; nil: none
 
 	From *http.Request // the request this one is made for: its credential, its client's address and language
-	As   string        // a principal's key (store.Principal.Key), in place of From's credential
+	// As is an agent or a token to act as, in place of From's credential: as the store resolved it just now
+	// from the exact credential that asked (store.FillInput). What checks a credential in its own transaction,
+	// as the vault does, checks that one again, and refuses a principal that came without any.
+	As *store.Principal
 
 	Via         string // the way it came, as the audit log names it
 	Run, Reason string // the agent run it is part of, and why
@@ -54,7 +56,8 @@ const maxAnswer = 16 << 20
 var (
 	// ErrNoOperation says that a call names no operation of the API.
 	ErrNoOperation = errors.New("no such operation")
-	// ErrAnswerTooLarge says that the route answered more than a call holds. What it did is done.
+	// ErrAnswerTooLarge says that the route answered more than a call holds. What it did is done, and the
+	// answer has its status.
 	ErrAnswerTooLarge = errors.New("the answer is larger than 16 MiB")
 )
 
@@ -83,10 +86,12 @@ func (s *Server) Call(ctx context.Context, c Call) (Answer, error) {
 	}
 	w := &answerWriter{header: http.Header{}}
 	s.serveCall(w, r)
+	a := Answer{Status: cmp.Or(w.status, http.StatusOK)}
 	if w.over {
-		return Answer{}, ErrAnswerTooLarge
+		return a, ErrAnswerTooLarge
 	}
-	return Answer{Status: cmp.Or(w.status, http.StatusOK), Header: w.header, Body: w.body.Bytes()}, nil
+	a.Header, a.Body = w.header, w.body.Bytes()
+	return a, nil
 }
 
 // callRequest is the request a call makes. Of the one it is made for it takes the credential and what
@@ -99,14 +104,10 @@ func (s *Server) callRequest(ctx context.Context, c Call) (*http.Request, error)
 	if !slices.Contains(CallMethods, c.Method) {
 		return nil, fmt.Errorf("%w: a method is %s", ErrNoOperation, strings.Join(CallMethods, ", "))
 	}
-	in := calling{via: c.Via}
-	if c.As != "" {
-		p, ok := s.Auth.Store.Principal(c.As)
-		if !ok {
-			return nil, errors.New("whoever this is made for may not act now")
-		}
-		in.as = &p
+	if c.As != nil && (c.As.Person() || c.As.Agent == "" && c.As.Token == "") { // a person acts with their own session
+		return nil, errors.New("a call is made as an agent or a token")
 	}
+	in := calling{via: c.Via, as: c.As}
 	// What the context says of a console session or an extension is another request's.
 	ctx = context.WithValue(context.WithValue(ctx, sessionKey{}, nil), deviceKey{}, nil)
 	r, err := http.NewRequestWithContext(context.WithValue(ctx, callingKey{}, in), c.Method, "/", bytes.NewReader(c.Body))
@@ -121,7 +122,7 @@ func (s *Server) callRequest(ctx context.Context, c Call) (*http.Request, error)
 				r.Header[h] = slices.Clone(v)
 			}
 		}
-		if c.As == "" {
+		if c.As == nil {
 			r.Header.Set("Authorization", c.From.Header.Get("Authorization"))
 		}
 	}

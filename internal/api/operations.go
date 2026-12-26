@@ -28,6 +28,8 @@ type Operation struct {
 	Body        any              // the JSON body's schema
 	Required    bool             // the body must be there
 	Responses   map[string]any   // per status: description, and the schema of a JSON answer
+
+	guarded bool // its route takes a credential, and nothing serves it without one
 }
 
 // Name is the operation as a caller names it: its method and path.
@@ -114,7 +116,7 @@ func (s *Server) guard(o *Operation) bool {
 		return false
 	}
 	if g, ok := h.(guarded); ok {
-		o.Person = o.Person || g.person
+		o.Person, o.guarded = o.Person || g.person, true
 		if g.scope != "" {
 			o.Scopes = strings.Split(g.scope, "|")
 		}

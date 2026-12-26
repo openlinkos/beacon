@@ -83,9 +83,6 @@ func viaOf(r *http.Request) string {
 	if fromDevice(r) {
 		return "extension"
 	}
-	if _, ok := calledAs(r); ok {
-		return store.ViaInput
-	}
 	return "api"
 }
 

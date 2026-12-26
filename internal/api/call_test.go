@@ -132,14 +132,19 @@ func TestCallIsRecorded(t *testing.T) {
 	}
 }
 
-// TestCallAs: whoever acts for an agent without its credential gets what the agent may do now, and no more.
+// TestCallAs: a call as an agent does what the agent may do, and no more, whatever the request beside it came
+// with; nobody makes one as a person or as no one.
 func TestCallAs(t *testing.T) {
 	e, s, _ := wholeServer(t)
 	agentOf(t, e, "reader", "alice", "readonly")
 	agentOf(t, e, "root", "alice", store.PresetOwner)
 	do := func(as, method, path, body string) (int, map[string]any) {
 		t.Helper()
-		a, err := s.Call(t.Context(), Call{Method: method, Path: path, Body: []byte(body), As: as, From: cameWith("lbt_someone-elses"), Via: "console"})
+		p, ok := e.Store.Principal(as)
+		if !ok {
+			t.Fatalf("no %s", as)
+		}
+		a, err := s.Call(t.Context(), Call{Method: method, Path: path, Body: []byte(body), As: &p, From: cameWith("lbt_someone-elses"), Via: "console"})
 		return answered(t, a, err)
 	}
 	if code, out := do("agent:reader", "GET", "/api/v1/me", ""); code != 200 || out["name"] != "alice / reader" {
@@ -154,9 +159,13 @@ func TestCallAs(t *testing.T) {
 	if code, out := do("agent:root", "GET", "/api/v1/me/sessions", ""); code != 403 || out["code"] != "auth.person_required" {
 		t.Errorf("a person's own as root: %d %v", code, out)
 	}
-	for _, as := range []string{"agent:nobody", "agent:", "root"} {
-		if _, err := s.Call(t.Context(), Call{Method: "GET", Path: "/api/v1/me", As: as, From: cameWith("lbt_x")}); err == nil {
-			t.Errorf("%q acts", as)
+	alice, ok := e.Store.AccountPrincipal("alice")
+	if !ok {
+		t.Fatal("no alice")
+	}
+	for _, as := range []store.Principal{{}, alice, {User: "alice"}, {Subject: "x", Scopes: []string{"status:read"}}} {
+		if _, err := s.Call(t.Context(), Call{Method: "GET", Path: "/api/v1/me", As: &as, From: cameWith("lbt_x")}); err == nil {
+			t.Errorf("%+v acts", as)
 		}
 	}
 }

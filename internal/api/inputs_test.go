@@ -447,8 +447,8 @@ func TestInputRoutes(t *testing.T) {
 			t.Errorf("%s is not a route", r)
 		}
 	}
-	if len(operations()) < 200 || operations()["POST /api/v1/notification-channels"] == "" {
-		t.Errorf("the description gives %d summaries", len(operations()))
+	if o, err := x.s.inputRoute("POST", "/api/v1/notification-channels"); err != nil || o.Summary == "" {
+		t.Errorf("adding a channel: %+v %v", o, err)
 	}
 }
 

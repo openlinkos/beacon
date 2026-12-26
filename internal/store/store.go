@@ -33,7 +33,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
-	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/mask"
 )
 
 // The buckets, with the names they have had since the bbolt file; the migration copies them as
@@ -326,7 +326,7 @@ type Store struct {
 	twoFactor     atomic.Pointer[twoFactorKey]            // twofactor.go
 	machineLogins atomic.Pointer[machineLoginKey]         // machine_logins.go
 	inputKey      atomic.Pointer[cipher.AEAD]             // inputs.go
-	filling       secrets.Veil                            // the values of the calls being made for input requests (inputs.go)
+	filling       mask.Veil                               // the values of the calls being made for input requests (inputs.go)
 	signIns       *events.Log                             // signins.go
 	ceremonies    atomic.Int64                            // when ended WebAuthn ceremonies were last cleared (webauthn.go)
 	keptMu        sync.Mutex                              // one write at a time of an alert's records (kept.go)

@@ -13,7 +13,7 @@ import (
 const pw = `p@ss "w'ord" <&/9>`
 
 func TestValuesAreFoundInEachForm(t *testing.T) {
-	m := New(Secret{pw, "[secret:db]"})
+	m := New(Secret{pw, "[secret:db]", false})
 	j, _ := json.Marshal(map[string]string{"password": pw})
 	for what, text := range map[string]string{
 		"as it is": "x " + pw + " y", "json": string(j), "a query": "?p=" + url.QueryEscape(pw), "a path": "/p/" + url.PathEscape(pw),
@@ -29,13 +29,13 @@ func TestValuesAreFoundInEachForm(t *testing.T) {
 	if m.String("nothing here") != "nothing here" || (*Masker)(nil).String("x") != "x" {
 		t.Error("text without a value changed")
 	}
-	if New(Secret{"abc", "[secret:x]"}) != nil || New(Secret{" ab \n", "[secret:x]"}) != nil {
+	if New(Secret{"abc", "[secret:x]", false}) != nil || New(Secret{" ab \n", "[secret:x]", false}) != nil {
 		t.Error("a value too short to look for")
 	}
 }
 
 func TestAnEchoThatReadsBackslashes(t *testing.T) {
-	m := New(Secret{`a\nb\\c\td`, "[secret:x]"})
+	m := New(Secret{`a\nb\\c\td`, "[secret:x]", false})
 	if got := m.String("a\nb\\c\td " + `a\nb\\c\td`); got != "[secret:x] [secret:x]" {
 		t.Error(got)
 	}
@@ -43,7 +43,7 @@ func TestAnEchoThatReadsBackslashes(t *testing.T) {
 
 func TestLinesOfAKeyAreFound(t *testing.T) {
 	key := "-----BEGIN KEY-----\nAAAAB3NzaC1yc2E\nQmVhY29uIGlzIG\n-----END KEY-----\n"
-	m := New(Secret{key, "[secret:key]"})
+	m := New(Secret{key, "[secret:key]", false})
 	if got := m.String("a " + key + "b"); got != "a [secret:key]b" {
 		t.Errorf("the key: %q", got)
 	}
@@ -53,7 +53,7 @@ func TestLinesOfAKeyAreFound(t *testing.T) {
 }
 
 func TestOverlappingValuesLeaveNothing(t *testing.T) {
-	m := New(Secret{"abcdef", "[1]"}, Secret{"defghi", "[2]"}, Secret{"abcdefxyz", "[3]"})
+	m := New(Secret{"abcdef", "[1]", false}, Secret{"defghi", "[2]", false}, Secret{"abcdefxyz", "[3]", false})
 	for text, want := range map[string]string{
 		"-abcdefghi-": "-[1]-", "-abcdefxyz-": "-[3]-", "abcdefabcdef": "[1][1]", "abcdefxy": "[1]xy", "abcabcdef": "abc[1]", "defghidefghi.": "[2][2].",
 	} {
@@ -64,7 +64,7 @@ func TestOverlappingValuesLeaveNothing(t *testing.T) {
 }
 
 func TestALabelNeverSaysAValue(t *testing.T) {
-	m := New(Secret{"hunter22", "[secret:hunter22]"})
+	m := New(Secret{"hunter22", "[secret:hunter22]", false})
 	if got := m.String("is hunter22"); got != "is [secret]" {
 		t.Error(got)
 	}
@@ -73,7 +73,7 @@ func TestALabelNeverSaysAValue(t *testing.T) {
 // TestPiecesReadAsOneText: however a text is cut into pieces, what comes out is the same as of the whole,
 // and no piece that came out before the end holds the beginning of a value.
 func TestPiecesReadAsOneText(t *testing.T) {
-	m := New(Secret{"s3cret-value", "[A]"}, Secret{"value-other", "[B]"}, Secret{"line one long\nline two long", "[C]"})
+	m := New(Secret{"s3cret-value", "[A]", false}, Secret{"value-other", "[B]", false}, Secret{"line one long\nline two long", "[C]", false})
 	rng := rand.New(rand.NewSource(1))
 	parts := []string{"s3cret-value", "value-other", "s3cret-", "value", "line one long", "\n", "line two long", " ", "s3", "x", "-other"}
 	for range 2000 {
@@ -102,7 +102,7 @@ func TestPiecesReadAsOneText(t *testing.T) {
 }
 
 func TestColoursInsideAValue(t *testing.T) {
-	m := New(Secret{"s3cret-value", "[A]"}, Secret{"line one long\nline two long", "[C]"})
+	m := New(Secret{"s3cret-value", "[A]", false}, Secret{"line one long\nline two long", "[C]", false})
 	for text, want := range map[string]string{
 		"x s3\x1b[01;31m\x1b[Kcret\x1b[m-value.": "x [A].",
 		"\x1b[32ms3cret-value\x1b[0m":            "\x1b[32m[A]\x1b[0m",

@@ -7,7 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -17,13 +20,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/secrets"
+	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
 // Input requests: an agent prepares a call of this API with blanks in its body, {"$input": "NAME"} where a
 // value goes that it should not see, and a person fills them in. Beacon then makes the call as the agent
-// (inputs_call.go), once, and the agent reads its answer without the values. It is no approval: the person
+// (call.go), once, and the agent reads its answer without the values. It is no approval: the person
 // gives values, not leave, and lends no right of theirs, so the call does what the agent could do.
 //
 // An agent chooses where the values go, and may choose a place it can read them from later. So the person is
@@ -42,8 +45,12 @@ func (s *Server) registerInputs(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/inputs/{id}/decline", s.withPrincipal("", s.declineInput))
 }
 
-// The most of an input request.
+// The most of an input request, and of its call: how long that may take, within what the server gives an
+// answer, of the person who waits, and how much of its answer is kept.
 const (
+	inputCallTime  = 100 * time.Second
+	maxInputAnswer = 256 << 10
+
 	maxInputs     = 10
 	maxInputLabel = 80
 	maxInputHint  = 200
@@ -136,6 +143,67 @@ func (s *Server) inputError(w http.ResponseWriter, err error) {
 }
 
 // ---- asking
+
+// onMachines are the routes that run something on a machine, a cluster or a database, or put a file there.
+// What was run and written is on record, with the values: such a call takes none from a person.
+var onMachines = map[string]bool{
+	"POST /api/v1/machines/{name}/run":                                            true,
+	"POST /api/v1/machines/{name}/search":                                         true,
+	"POST /api/v1/machines/{name}/files":                                          true,
+	"PUT /api/v1/machines/{name}/files/content":                                   true,
+	"PUT /api/v1/machines/{name}/files/text":                                      true,
+	"PATCH /api/v1/machines/{name}/files/text":                                    true,
+	"POST /api/v1/jobs":                                                           true,
+	"POST /api/v1/jobs/files":                                                     true,
+	"POST /api/v1/job-schedules":                                                  true,
+	"PATCH /api/v1/job-schedules/{id}":                                            true,
+	"POST /api/v1/job-schedules/{id}/run":                                         true,
+	"POST /api/v1/alerts/{id}/jobs":                                               true,
+	"POST /api/v1/databases/{name}/run":                                           true,
+	"PUT /api/v1/kubernetes/clusters/{name}/pods/{namespace}/{pod}/files/content": true,
+}
+
+// Why a call cannot be prepared; the messages are the answer.
+var (
+	errCallMethod   = errors.New("method is POST, PUT or PATCH: a value goes into a JSON body")
+	errCallPath     = errors.New("path is a path of this API under /api/v1/, percent-encoded, without a host, a fragment or dot segments")
+	errCallRoute    = errors.New("this API has no such route that an agent or a token calls with JSON; GET /api/v1/openapi.yaml lists them")
+	errCallInputs   = errors.New("an input request cannot ask for, fill in or decline another")
+	errCallMachines = errors.New("a command, a statement or a file cannot take a value this way: what is run or written on a machine is recorded with it")
+)
+
+// inputRoute is the operation a call with values to be filled in goes to, or why there can be none.
+func (s *Server) inputRoute(method, target string) (*Operation, error) {
+	if method != http.MethodPost && method != http.MethodPut && method != http.MethodPatch {
+		return nil, errCallMethod
+	}
+	if !strings.HasPrefix(target, prefix) || len(target) > 1000 || strings.ContainsAny(target, `\#`) ||
+		strings.ContainsFunc(target, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return nil, errCallPath
+	}
+	u, err := url.ParseRequestURI(target)
+	if err != nil || u.Host != "" || u.Scheme != "" || u.RawPath != "" || path.Clean(u.Path) != u.Path || !plainText(u.Path) {
+		return nil, errCallPath
+	}
+	if q, err := url.QueryUnescape(u.RawQuery); err != nil || !plainText(q) {
+		return nil, errCallPath
+	}
+	o, err := s.Operation(method, target)
+	switch {
+	case err != nil:
+		return nil, errCallRoute
+	case o.Path == prefix+"inputs", strings.HasPrefix(o.Path, prefix+"inputs/"):
+		return nil, errCallInputs
+	case onMachines[o.Name()]:
+		return nil, errCallMachines
+	case !o.guarded, o.Person, o.Public, o.WebSocket:
+		return nil, errCallRoute
+	}
+	return o, nil
+}
+
+// plainText reports whether s holds nothing a reader would not see.
+func plainText(s string) bool { return store.CleanText(s, len(s)+1, true) == strings.TrimSpace(s) }
 
 var inputName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 
@@ -236,12 +304,12 @@ func (s *Server) AskInput(ctx context.Context, p store.Principal, who bridge.Act
 		return InputView{}, badInput("you know the values: make the call itself; an input request is how an agent or a token asks a person")
 	}
 	r := store.InputRequest{Method: in.Method, Path: in.Path, Reason: store.CleanText(in.Reason, 200, false), Run: who.Run, To: in.To}
-	route, pattern, err := s.callRoute(in.Method, in.Path)
+	route, err := s.inputRoute(in.Method, in.Path)
 	if err != nil {
 		return InputView{}, badInput("%s", err)
 	}
-	if !hasScope(p, route.scope) {
-		return InputView{}, &InputProblem{http.StatusForbidden, "auth.scope", ScopeProblem(p, route.scope)}
+	if scope := strings.Join(route.Scopes, "|"); !hasScope(p, scope) {
+		return InputView{}, &InputProblem{http.StatusForbidden, "auth.scope", ScopeProblem(p, scope)}
 	}
 	if r.Reason == "" {
 		return InputView{}, badInput("reason says in one line why a person should fill this in")
@@ -264,7 +332,7 @@ func (s *Server) AskInput(ctx context.Context, p store.Principal, who bridge.Act
 		return InputView{}, err
 	}
 	r, err = s.Auth.Store.AskInput(p, r, body, func(r store.InputRequest) []store.AuditEntry {
-		detail := pattern + ": " + strings.Join(inputNames(r), ", ")
+		detail := route.Name() + ": " + strings.Join(inputNames(r), ", ")
 		if r.To != "" {
 			detail += "; asks " + r.To
 		}
@@ -375,8 +443,8 @@ func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal)
 	if v.Agent == r.Asker {
 		v.Agent = ""
 	}
-	if _, pattern, err := s.callRoute(r.Method, r.Path); err == nil {
-		v.Summary = operations()[pattern]
+	if route, err := s.inputRoute(r.Method, r.Path); err == nil {
+		v.Summary = route.Summary
 	}
 	found := map[string][]string{}
 	if doc, err := decodeBody(body); err == nil {
@@ -481,9 +549,9 @@ func (s *Server) answerer(p store.Principal, id string) (store.InputRequest, err
 // what the call was about is in the entry the call itself writes.
 func (s *Server) inputAudit(who bridge.Actor, action, note string) func(store.InputRequest) []store.AuditEntry {
 	return func(r store.InputRequest) []store.AuditEntry {
-		_, route, err := s.callRoute(r.Method, r.Path)
-		if err != nil { // a route of an earlier version
-			route = r.Method
+		route := r.Method // of a route of an earlier version
+		if o, err := s.inputRoute(r.Method, r.Path); err == nil {
+			route = o.Name()
 		}
 		return []store.AuditEntry{{Run: r.Run, Time: r.Answered, Actor: who.Name, Via: who.Via, Action: action, Target: r.ID,
 			Detail: strings.TrimSuffix(route+" of "+r.AskerName+"; "+note, "; ")}}
@@ -528,7 +596,8 @@ func (s *Server) fillInput(w http.ResponseWriter, r *http.Request, p store.Princ
 	writeJSON(w, http.StatusOK, s.inputView(asked, nil, p))
 }
 
-// callFilled makes the call of r as asker with the values, and keeps its answer without them.
+// callFilled makes the call of r as asker with the values, whatever the person's request came with, and keeps
+// its answer without them.
 func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Principal, values map[string]string) (store.InputRequest, error) {
 	doc, err := decodeBody(body)
 	if err != nil {
@@ -539,19 +608,28 @@ func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Princ
 		return r, err
 	}
 	defer clear(full)
-	mask := secrets.NewMask(values)
-	defer s.Auth.Store.Filling().Cover(asker.Name(), mask)()
-	status, answer, cut := s.callAs(asker, r.Method, r.Path, full, r.Run, r.Reason, mask)
-	masked := []byte(mask.JSON(answer))
-	switch {
-	case cut:
-		masked = []byte(`"the answer was too long to keep"`)
-	case len(answer) == 0:
-		masked = []byte("null")
+	hidden := make([]mask.Secret, 0, len(values))
+	for _, name := range slices.Sorted(maps.Keys(values)) {
+		hidden = append(hidden, mask.Secret{Value: values[name], Label: "[" + name + "]", Own: true})
 	}
-	kept, err := s.Auth.Store.KeepInputAnswer(r.ID, status, masked)
+	m := mask.New(hidden...)
+	defer s.Auth.Store.Filling().Cover(asker.Name(), m)()
+	ctx, cancel := context.WithTimeout(mask.NewContext(context.Background(), m), inputCallTime)
+	defer cancel()
+	a, err := s.Call(ctx, Call{Method: r.Method, Path: r.Path, Body: full, As: &asker, Via: store.ViaInput, Run: r.Run, Reason: r.Reason})
+	answer := []byte(m.JSON(a.Body))
+	switch {
+	case errors.Is(err, ErrAnswerTooLarge), len(a.Body) > maxInputAnswer:
+		answer = []byte(`"the answer was too long to keep"`)
+	case err != nil: // the route was there when the agent asked
+		a.Status = http.StatusNotFound
+		answer, _ = json.Marshal(map[string]string{"code": "not_found", "error": m.String(err.Error())})
+	case len(a.Body) == 0:
+		answer = []byte("null")
+	}
+	kept, err := s.Auth.Store.KeepInputAnswer(r.ID, a.Status, answer)
 	if err != nil {
-		r.Status = status
+		r.Status = a.Status
 		return r, err
 	}
 	return kept, nil

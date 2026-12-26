@@ -12,6 +12,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/secrets"
 )
 
@@ -99,7 +100,7 @@ var (
 func (s *Store) SetInputKey(a cipher.AEAD) { s.inputKey.Store(&a) }
 
 // Filling holds the values of the calls being made for input requests, for whoever writes a log.
-func (s *Store) Filling() *secrets.Veil { return &s.filling }
+func (s *Store) Filling() *mask.Veil { return &s.filling }
 
 // unfilled takes out of an event the values of a call that is being made as its actor.
 func (s *Store) unfilled(e *events.Event) {

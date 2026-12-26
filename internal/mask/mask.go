@@ -1,7 +1,8 @@
 // Package mask takes the values of secrets out of text: what a command prints that was given one, what a
-// server answers to a request made with one. Each occurrence of a value becomes its label, also where it
-// stands escaped or encoded in one of the ways programs write a whole value (Forms). A value a program
-// changed otherwise, or prints a part of, is not found.
+// server answers to a request made with one, what Beacon records of a call a person's values completed. Each
+// occurrence of a value becomes its label, also where it stands escaped or encoded in one of the ways
+// programs write a whole value (Forms). A value a program changed otherwise, or prints a part of, is not
+// found; what Beacon itself writes of a value, changed or cut short, is (Secret.Own).
 package mask
 
 import (
@@ -13,7 +14,9 @@ import (
 	"html"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Shortest is the fewest characters a value has that is looked for. A shorter one stands in too much text
@@ -24,15 +27,22 @@ const Shortest = 4
 // looked for on its own.
 const lineShortest = 8
 
-// Secret is a value to take out and the label put in its place.
+// ownCut is how many bytes from the start of a longer value count as it in text Beacon cut short.
+const ownCut = 12
+
+// Secret is a value to take out and the label put in its place. Own is for text that Beacon writes itself of a
+// call made with the value: there it is found however short it is, in lower case, quoted as Go does, and where
+// the text was cut short inside it.
 type Secret struct {
 	Value string
 	Label string
+	Own   bool
 }
 
 type form struct {
 	text  []byte
 	label string
+	least int // how many bytes from its start count as the value
 }
 
 // Masker finds the values it was made of. It is not changed after New and may be used by many at once. A
@@ -47,11 +57,16 @@ func New(secrets ...Secret) *Masker {
 	m := &Masker{}
 	seen := map[string]bool{}
 	for _, s := range secrets {
-		for _, f := range Forms(s.Value) {
-			if !seen[f] {
-				seen[f] = true
-				m.all = append(m.all, form{text: []byte(f), label: s.Label})
+		for _, f := range s.forms() {
+			if seen[f] {
+				continue
 			}
+			seen[f] = true
+			least := len(f)
+			if s.Own && !strings.HasPrefix(f, "-----") { // every key begins so
+				least = min(least, ownCut)
+			}
+			m.all = append(m.all, form{text: []byte(f), label: s.Label, least: least})
 		}
 	}
 	if len(m.all) == 0 {
@@ -109,6 +124,31 @@ func Forms(value string) []string {
 	return out
 }
 
+// forms are the texts s is looked for in.
+func (s Secret) forms() []string {
+	out := Forms(s.Value)
+	trimmed := strings.TrimSpace(s.Value)
+	if !s.Own || trimmed == "" {
+		return out
+	}
+	plain := []string{s.Value, trimmed}
+	for line := range strings.SplitSeq(trimmed, "\n") {
+		if line = strings.TrimSpace(line); len(line) >= lineShortest && !strings.HasPrefix(line, "-----") {
+			plain = append(plain, line)
+		}
+	}
+	for _, p := range plain {
+		for _, v := range []string{p, strings.ToLower(p)} {
+			quoted := strconv.Quote(v)
+			out = append(out, v, quoted[1:len(quoted)-1], jsonText(v, true), jsonText(v, false), url.QueryEscape(v), url.PathEscape(v))
+		}
+		if len(p) >= Shortest { // the code of less is found in anything
+			out = append(out, base64.RawStdEncoding.EncodeToString([]byte(p)), base64.RawURLEncoding.EncodeToString([]byte(p)), hex.EncodeToString([]byte(p)))
+		}
+	}
+	return out
+}
+
 // echoes is what the echo of some shells (dash, sh of macOS) writes for a backslash and the letter after it.
 var echoes = strings.NewReplacer(`\\`, `\`, `\a`, "\a", `\b`, "\b", `\f`, "\f", `\n`, "\n", `\r`, "\r", `\t`, "\t", `\v`, "\v")
 
@@ -145,6 +185,48 @@ func (m *Masker) String(text string) string {
 	return string(m.Bytes([]byte(text)))
 }
 
+// JSON is raw with the values taken out of every string and key in it, and a number that is a value replaced
+// by its label. What is no JSON is masked as text, and given back as a JSON string.
+func (m *Masker) JSON(raw []byte) json.RawMessage {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil || dec.More() {
+		v = string(raw)
+	}
+	out, err := json.Marshal(m.value(v))
+	if err != nil {
+		return json.RawMessage(`null`)
+	}
+	return out
+}
+
+func (m *Masker) value(v any) any {
+	switch v := v.(type) {
+	case string:
+		return m.String(v)
+	case json.Number:
+		if m != nil {
+			for _, f := range m.all {
+				if string(f.text) == v.String() {
+					return f.label
+				}
+			}
+		}
+	case []any:
+		for i := range v {
+			v[i] = m.value(v[i])
+		}
+	case map[string]any:
+		out := make(map[string]any, len(v))
+		for k, x := range v {
+			out[m.String(k)] = m.value(x)
+		}
+		return out
+	}
+	return v
+}
+
 // Stream is a masker of text that comes in pieces: what may be the beginning of a value is kept until the
 // next piece says whether it is.
 type Stream struct {
@@ -171,20 +253,25 @@ func (s *Stream) run(p []byte, end bool) []byte {
 	out := make([]byte, 0, len(data))
 	for i := 0; i < len(data); i++ {
 		rest := data[i:]
+		found, label := 0, ""
 		for _, f := range s.m.first[rest[0]] {
-			n, short := match(rest, f.text)
+			n, whole, short := match(rest, f)
 			if short && !end {
 				s.held = bytes.Clone(rest)
 				return out
 			}
-			if n == 0 {
-				continue
+			if n > found || whole && n == found {
+				found, label = n, f.label
 			}
+			if whole {
+				break // the others are shorter
+			}
+		}
+		if found > 0 {
 			if s.cover == 0 {
-				out = append(out, f.label...)
+				out = append(out, label...)
 			}
-			s.cover = max(s.cover, n)
-			break // the longest that begins here
+			s.cover = max(s.cover, found)
 		}
 		if s.cover > 0 {
 			s.cover--
@@ -198,33 +285,45 @@ func (s *Stream) run(p []byte, end bool) []byte {
 // maxColours is how many bytes of a terminal's colours may stand inside a value and it is found still.
 const maxColours = 1 << 10
 
-// match reads value at the beginning of data, past the colours set inside it (grep --color writes them
+// match reads f's value at the beginning of data, past the colours set inside it (grep --color writes them
 // around what it found) and the carriage return before a new line: how many bytes it takes there, none when
-// it is not there; short when data ends before that can be told.
-func match(data, value []byte) (n int, short bool) {
-	for k := 0; k < len(value); {
+// it is not there; whole when all of it is, and short when data ends before that can be told.
+func match(data []byte, f form) (n int, whole, short bool) {
+	value, k, last := f.text, 0, 0
+	// cut is what of the value is there when no more of it is
+	cut := func() int {
+		if k < f.least {
+			return 0
+		}
+		for last > 0 && last < len(data) && !utf8.RuneStart(data[last]) { // between two characters
+			last--
+		}
+		return last
+	}
+	for k < len(value) {
 		switch {
 		case n == len(data):
-			return 0, true
+			return cut(), false, true
 		case data[n] == value[k]:
 			n++
 			k++
+			last = n
 		case k > 0 && data[n] == '\r' && value[k] == '\n':
 			n++
 		case k > 0 && data[n] == 0x1b && n < len(value)+maxColours:
-			m, cut := colour(data[n:])
-			if cut {
-				return 0, true
+			m, open := colour(data[n:])
+			if open {
+				return cut(), false, true
 			}
 			if m == 0 {
-				return 0, false
+				return cut(), false, false
 			}
 			n += m
 		default:
-			return 0, false
+			return cut(), false, false
 		}
 	}
-	return n, false
+	return n, true, false
 }
 
 // colour is the length of the control sequence (ESC [ parameters, a letter) data begins with, 0 for none;
