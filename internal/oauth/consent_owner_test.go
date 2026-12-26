@@ -112,8 +112,10 @@ func TestConsentOwnerPresetTakesARecentSignIn(t *testing.T) {
 	}
 	form.Set("as", "")
 	form.Del("confirm_password")
-	if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(page, "Choose an agent.") {
+	if code, page, hd := alice.do(http.MethodPost, "/oauth/authorize", form); code != http.StatusBadRequest || hd.Get("Location") != "" || !strings.Contains(page, "Choose which agent it signs in as.") {
 		t.Errorf("no agent chosen: %d %s", code, page)
+	} else if strings.Contains(page, " required") || !strings.Contains(page, " novalidate>") || !strings.Contains(page, `role="alert">Choose which`) {
+		t.Errorf("what is missing is said by the browser and not by the page: %s", page)
 	}
 	form.Set("as", "steward")
 	form.Set("preset", "readonly") // what is sent with an agent they have changes nothing

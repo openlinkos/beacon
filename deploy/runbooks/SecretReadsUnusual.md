@@ -6,7 +6,7 @@ One agent read at least 10 different secrets within 10 minutes, or exported a va
 
 ## What to check
 
-1. What it read, and the reason it gave: the operation log, filtered by the agent (`GET /api/v1/timeline?actor=AGENT&kinds=secret`).
+1. What it read, and the reason it gave: the audit log, filtered by the agent (`GET /api/v1/timeline?actor=AGENT&kinds=secret`).
 2. Why: its run and its commands around that time, and what it was asked to do. Text on a page or in a file can ask an agent for this.
 
 ## How to fix

@@ -134,11 +134,21 @@ components:
         to: {type: string, description: "The person asked, who alone may fill it in, and whom the email went to; left out once their account is gone, when it is the agent's owner"}
         method: {type: string}
         path: {type: string}
-        summary: {type: string, description: "What the route does, from this description"}
+        summary: {type: string, description: "What the route does, from this description; in the reader's language for a route that takes a secret"}
+        use:
+          type: object
+          description: "For the person who may fill it in, while it is open: what becomes of the values, in their language; left out of lists"
+          required: [text]
+          properties:
+            text: {type: string, examples: ["Saved in the notification channel Ops chat."]}
+            facts:
+              type: array
+              description: "The addresses the values go to, what tells a cluster's server from another, and what the call changes of its target"
+              items: {$ref: "#/components/schemas/InputFact"}
         body: {type: object, additionalProperties: true, description: "The call's body with its blanks, while the request is open; left out of lists"}
         target:
           type: object
-          description: "For the person who may fill it in, while it is open: what the call changes as it is now, read by Beacon and not from the request; left out of lists, and when the call adds something its body says all of"
+          description: "For the person who may fill it in, while it is open: what the call changes as it is now, read by Beacon and not from the request; left out of lists, and when the call adds something but a cluster, of which its body says all"
           required: [kind, name, version]
           properties:
             kind: {type: string, enum: [cluster, database, machine, channel, settings, monitor, item, vault, agent]}
@@ -147,13 +157,7 @@ components:
             facts:
               type: array
               description: "Where it points: a cluster's server, a database's address and the machines it is reached through, a channel's host, where a vault item is kept and who can read it"
-              items:
-                type: object
-                required: [label]
-                properties:
-                  label: {type: string}
-                  value: {type: string}
-                  new: {type: string, description: "What the call makes it, when that differs"}
+              items: {$ref: "#/components/schemas/InputFact"}
             changed_by: {type: string, description: "Who changed it last"}
             changed_at: {type: string, format: date-time}
             asker_changed: {type: string, format: date-time, description: "When whoever asks last changed it, within the last 7 days"}
@@ -181,8 +185,10 @@ components:
         answered_at: {type: string, format: date-time}
         note: {type: string, description: "Why it was declined"}
         status: {type: integer, description: "The HTTP status of the call"}
-        code: {type: string, description: "The code of the error the call answered; input.failed for one without, and for a test that failed though its status is 200; input.interrupted when Beacon stopped meanwhile, so that it may have taken effect"}
-        error: {type: string, description: "What the call answered when it failed, which may repeat a value: only in the answer to the person who filled it in, and kept nowhere"}
+        code: {type: string, description: "The code of the error the call answered; input.failed for one without, and for a test that failed though its status is 200; input.interrupted when Beacon stopped meanwhile, so that it may have taken effect. On an open request, that of the last values the call refused (400 or 422) without taking any: the person can correct them"}
+        error: {type: string, description: "What the call answered when it failed, which may repeat a value: only in the answer of POST /inputs/{id}/fill, to the person who gave the values, and kept nowhere"}
+        error_input: {type: string, description: "In that answer, the name of the input the error is about, when it can be told"}
+        tries_left: {type: integer, description: "For the person who may fill it in, while it is open: how often they may still submit values"}
         answer:
           type: object
           description: "Of what the call answered, what names the thing, where the answer has it; the rest is read on its own route"
@@ -190,6 +196,13 @@ components:
             id: {type: [string, number]}
             name: {type: [string, number]}
             version: {type: [string, number]}
+    InputFact:
+      type: object
+      required: [label]
+      properties:
+        label: {type: string}
+        value: {type: string}
+        new: {type: string, description: "What the call makes it, when that differs"}
     VaultURI:
       type: object
       required: [uri]
@@ -606,12 +619,13 @@ components:
         raised_by: {type: string, description: "The person, agent or token that raised or sent it. Absent: Beacon judged it, or its rule engine"}
         about:
           type: array
-          description: "Of a SignInFailures alert, in GET /alerts and GET /alerts/{id}: the addresses and the accounts whose sign-ins fail. Only for whoever reads everyone's sign-ins (audit:read or accounts:write); the title says how many"
+          description: "In GET /alerts and GET /alerts/{id}, whom it is about: the person or the agent that an alert of Beacon's own names, the agent that a raised alert names in its label agent, and the addresses and accounts whose sign-ins fail, these only for whoever reads everyone's sign-ins (audit:read or accounts:write)"
           items:
             type: object
             properties:
-              kind: {type: string, enum: [address, account]}
+              kind: {type: string, enum: [person, agent, address, account]}
               name: {type: string}
+              owner: {type: string, description: "Whose agent it is; when the alert names the agent alone, only for its owner and for whoever reads everyone's sign-ins"}
         service: {type: string}
         labels: {type: object, additionalProperties: {type: string}}
         alerts: {type: integer, description: Alerts firing in the group}
@@ -1485,7 +1499,7 @@ components:
             type: object
             properties:
               item: {type: string, description: "The item's id"}
-              name: {type: string, description: "The item's name; left out for one in someone's own vault"}
+              name: {type: string, description: "The item's name; left out for one in someone else's own vault"}
               field: {type: string}
               as: {type: string, description: "The environment variable it was in (of a file, the one with its path), or stdin"}
         running: {type: boolean, description: "It runs now: under running only, with seq 0 and no exit or duration_ms"}
@@ -1571,6 +1585,7 @@ components:
         One entry of a timeline. kind is started, severity_raised (from the severity before, result the one it took),
         alert_added (another alert began to fire in the group: text which), notified, buzzed, pushover, notification, acknowledged, silenced, silence_ended, agent, agent_run, job, probe_now, resolved (the kind alert), note, change, heartbeat, monitor or screenshot (the kind monitor),
         session, command, sql, file, kube, secret, sign_in or config. session, command, transfer and audit are the ids to read more.
+        A session opened for one command, or for one file that a tool read or wrote, is told by that command or file alone.
         A monitor's change of state says the state it took in result and the one it left in type, the monitor's name in target_name,
         and why and where in parts: failure_reason, locations and location_names; in a group monitor's alert, a member's says the
         group it is in as member_of. A screenshot says its check in parts: location,
@@ -1609,7 +1624,7 @@ components:
         failure_reason: {type: string, description: "Why a screenshot's check failed, or why a monitor changed state: the reason (body, http_status, connect, no_push, …)"}
         seen: {type: string, description: "On a monitor's change of state, what the check saw, where failure_reason alone hides it: an HTTP status, a DNS answer, a value"}
         expected: {type: string, description: And what the monitor expects}
-        target_name: {type: string, description: "A monitor's name, on its change of state"}
+        target_name: {type: string, description: "A monitor's name, on its change of state; a vault item's, on what was done with it, for whoever sees the item"}
         locations: {type: array, items: {type: string}, description: "On a monitor's change of state, the locations failing by id; a group's: its monitors failing"}
         location_names: {type: array, items: {type: string}, description: "The same by name: the locations' public names, or the group's monitors' names"}
         member_of: {type: string, description: "In a group monitor's alert, a member's change of state: the group it is in, the alert's own or a group within it"}
@@ -7066,8 +7081,8 @@ paths:
       summary: What this Beacon still needs
       description: >-
         Any credential. The steps that make a new Beacon useful, read from what it holds: an agent that can sign in and has something
-        to work with, a public address others reach, a probe location, a monitor, a notification channel by which a test
-        arrived, recipients of critical alerts, a machine, a secret, email and a status page. Each reader gets the steps they
+        to work with, a public address others reach, a probe location, a monitor, a channel that delivered a test and that
+        critical alerts take, a machine, a secret, email and a status page. Each reader gets the steps they
         may take, with the operations that do them. A backup is made outside Beacon, which does not know of it.
       responses:
         "200":
@@ -7084,9 +7099,10 @@ paths:
                       type: object
                       required: [id, done, title, how]
                       properties:
-                        id: {type: string, enum: [agent, address, location, monitor, channel, recipients, machine, secret, email, status-page]}
+                        id: {type: string, enum: [agent, address, location, monitor, channel, machine, secret, email, status-page]}
                         done: {type: boolean}
-                        title: {type: string, description: "In the reader's language"}
+                        given: {type: boolean, description: "Done from the start and not by anyone's work: the address the installation was given, the location Beacon brings"}
+                        title: {type: string, description: "In the reader's language: what is left of the step, or that it is done"}
                         how:
                           type: object
                           required: [operations, page]
@@ -7100,7 +7116,7 @@ paths:
                                   method: {type: string}
                                   path: {type: string}
                                   tool: {type: string, examples: [save_monitor], description: "The MCP tool an agent makes it with: the one that does it, request_input where a person gives the value, else call_api"}
-                            page: {type: string, description: "The console's page for it, under /workspace"}
+                            page: {type: string, description: "The console's page for it, under /workspace, with its form open where it has one"}
                             person: {type: boolean, description: "It takes a value that a person has to give, such as an address or a secret: an agent asks for it with POST /inputs"}
                   left: {type: integer, description: How many steps are not done}
                   new: {type: boolean, description: "Whether Beacon is still being set up: its first account is less than a week old, or it has neither a machine nor a monitor"}
@@ -9763,8 +9779,10 @@ paths:
         An agent or a token prepares a call of this API whose body needs a value it should not see, such as a
         webhook's address or a password, and asks a person to fill it in. In the body, {"$input": "NAME"}
         stands where a value goes, always as a whole JSON value. The answer's url is the page to give the
-        person. Once they fill it in, the call is made once, with the rights of the credential that asked as
-        they are then: a token revoked since, or a role made smaller, makes it fail. GET /inputs/{id} gives
+        person. Once they fill it in, the call is made, with the rights of the credential that asked as
+        they are then: a token revoked since, or a role made smaller, makes it fail. Values the call refuses
+        without taking any (400 or 422) are the person's to correct, five times in all, and the request stays
+        open with the refusal's code; anything else the call answers ends it. GET /inputs/{id} gives
         the outcome: the status of the call and the code of its error, and the id, name and version it answered. What
         the error says is shown to the person alone, since it may repeat a value. This is no
         approval: the person gives a value and no right of theirs.
@@ -9845,7 +9863,10 @@ paths:
         The person asked, and nobody else: another person gets input.not_found (404), an agent and a token are refused
         whatever their role (auth.person_required, 403). target is the version of what the request showed them: when that
         has changed since, nothing is called and the request stays open (input.changed, 409), and while the call is made
-        it stays as it was shown. The call is made once, as the agent; the answer's status says how it went. A request
+        it stays as it was shown. The call is made as the agent; the answer's status says how it went. When the call refuses
+        the values without taking any (400 or 422), the request stays open and the answer has the refusal's error and, where
+        it can be told, the input it is about (error_input): the values can be corrected and submitted again, five times in
+        all, the last refusal ending the request. Any other answer of the call ends it, so that it succeeds once. A request
         that was answered, has expired or whose agent's credential no longer works is input.closed (409), and no call is
         made. The values are used for the call alone and not kept with the request; what the call saves keeps them where
         the request's places say. Audited (input_fill), besides the entry of the call itself, and echoed to the alert chat.
@@ -9864,7 +9885,7 @@ paths:
                 target: {type: string, description: "The target's version, when the request has a target"}
       responses:
         "200":
-          description: The request, done
+          description: The request, done, or open again when the call refused the values
           content:
             application/json:
               schema: {$ref: "#/components/schemas/InputRequest"}

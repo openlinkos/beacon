@@ -558,6 +558,7 @@ func serve(args []string, stderr io.Writer) int {
 		Pages:          pages,
 		ProbeNow:       board,
 		Raise:          rt.Raise,
+		EndOwn:         watcher.End,
 	}
 	if vmQuery != nil {
 		deps.VM = vmQuery
@@ -669,6 +670,8 @@ func serve(args []string, stderr io.Writer) int {
 		br.SetPersonal(vlt.HoldsPersonal) // one that did not open cannot say
 	}
 	br.SetVault(vlt.MayRead) // without a vault too
+	br.SetItemNames(vlt.ItemNames)
+	gate.SetItemNames(vlt.ItemNames)
 	br.SetJobs(gate.MayReadJobs)
 
 	notifyChannels, err := newChannels(st, br, masterKey, cdb, mgr, log)

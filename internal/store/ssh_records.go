@@ -327,6 +327,15 @@ func (s *Store) CommandTallies(ctx context.Context, scope *RecordScope, exclude 
 // CommandsOf counts the command records of each session named, by its id, within scope only (nil: any),
 // in one query. A session without any has no count.
 func (s *Store) CommandsOf(ctx context.Context, sessions []SessionRecord, scope *RecordScope) (map[string]int, error) {
+	return s.countOf(ctx, s.cmds, sessions, scope)
+}
+
+// TransfersOf counts the file transfers of each session named, as CommandsOf counts its commands.
+func (s *Store) TransfersOf(ctx context.Context, sessions []SessionRecord, scope *RecordScope) (map[string]int, error) {
+	return s.countOf(ctx, s.moves, sessions, scope)
+}
+
+func (s *Store) countOf(ctx context.Context, log *events.Log, sessions []SessionRecord, scope *RecordScope) (map[string]int, error) {
 	var f events.Filter
 	of := map[string]bool{}
 	for _, r := range sessions {
@@ -352,7 +361,7 @@ func (s *Store) CommandsOf(ctx context.Context, sessions []SessionRecord, scope 
 		return map[string]int{}, nil
 	}
 	f.From, f.To = f.From.Add(-time.Minute), f.To.Add(time.Minute) // their commands ran while they did
-	out, err := s.cmds.CountByField(ctx, f, "session")
+	out, err := log.CountByField(ctx, f, "session")
 	maps.DeleteFunc(out, func(id string, _ int) bool { return !of[id] })
 	return out, err
 }

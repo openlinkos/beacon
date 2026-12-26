@@ -14,7 +14,7 @@ import { msg, useI18n } from '../../lib/i18n'
 import { fullURL, href, Link, navigate, setQuery } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { viaText } from '../../lib/words'
-import { Card, Counts, DataTable, Dialog, EmptyState, Field, Glide, Mark, Modal, ObjectPage, PageHeader, SkeletonRows, Who, copyText, shut, toast, useConfirm, useOpen } from '../../ui'
+import { Card, Counts, DataTable, Dialog, EmptyState, Field, Glide, Mark, Modal, ObjectPage, PageHeader, SkeletonRows, Who, WhoLink, copyText, shut, toast, useConfirm, useOpen } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import { ExportBundle, TimelineView } from '../platform/timeline'
 import { HealingRuns, jobEventText, RunJob } from './alert-job'
@@ -37,7 +37,7 @@ export type Alert = {
   title: string
   description?: string
   raised_by?: string // who raised or sent it, when Beacon did not judge it
-  about?: { kind: string; name: string }[] // whose sign-ins fail, for whoever may read the sign-in log
+  about?: { kind: string; name: string; owner?: string }[] // the people and agents it is about, and whose sign-ins fail, for whoever may read the sign-in log
   service?: string
   labels: Record<string, string>
   alerts: number
@@ -121,6 +121,9 @@ type Detail = {
 
 // The alerts that Beacon raises from monitors as failing; their titles come in the reader's language.
 const monitorAlerts = ['ServiceDown', 'ServiceDegraded', 'MainlandPathDegraded']
+
+// The alerts Beacon raises about accounts and secrets, which stand for a time: whoever administers may end them sooner.
+const recordAlerts = ['OwnerRoleGiven', 'SignInFailures', 'SecretReadsUnusual', 'SecretReflected']
 
 // isOwnAlert reports whether Beacon raised the alert from a monitor, so its evidence says what its
 // English description says.
@@ -437,7 +440,6 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const [dating, toggleDating, closeDating] = useOpen()
   const [running, toggleRunning, closeRunning] = useOpen()
   const [takingOver, setTakingOver] = useState(false)
-  const [acked, setAcked] = useState(false) // on this page, just now: the button's place is kept
   const { locations } = useLocations()
   const say = useCheckedToast()
   const [busy, setBusy] = useState(false)
@@ -445,7 +447,8 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   // The alert's monitor, when a monitor raised it. No probe checks a group or a push monitor: it offers no
   // check again, and a group's reason is its monitors'.
   const da = d.data?.alert
-  const mon = useResource<MonitorItem>(da?.service ? '/monitors/' + encodeURIComponent(da.service) : null, { interval: 15_000, query: { beats: 0 } })
+  const watched = da?.about?.length ? undefined : da?.service // one about a person or an agent names Beacon as its service
+  const mon = useResource<MonitorItem>(watched ? '/monitors/' + encodeURIComponent(watched) : null, { interval: 15_000, query: { beats: 0 } })
   const kind = mon.data?.type
   const group = kind === 'group' ? mon.data?.id : undefined
   const members = useResource<MonitorList>(group ? '/monitors' : null, { interval: 15_000, query: { group } })
@@ -460,9 +463,9 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   }
   if (!d.data) return <ObjectPage title={t('Alert')} onClose={onClose}><SkeletonRows rows={10} /></ObjectPage>
   const { alert: a, evidence, outcomes } = d.data
-  const service = a.service && (mon.data
-    ? <Link href={href('/monitors/' + encodeURIComponent(a.service))}>{mon.data.name}</Link>
-    : a.service)
+  const service = watched && (mon.data
+    ? <Link href={href('/monitors/' + encodeURIComponent(watched))}>{mon.data.name}</Link>
+    : watched)
   // A link to an episode (from a card, a notification or the history) shows the alert itself when it
   // names the current episode, and what was kept of an earlier one when Beacon still keeps it.
   const shown = episode && episode !== a.episode ? outcomes.find(o => episodeOf(o) === episode) : undefined
@@ -512,11 +515,12 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const menu: MenuItem[] = []
   // What a person or an agent raised stands until they, or an owner, end it; the rest ends with its cause.
   const { alertname, severity: _, machine, sender = '', ...labels } = a.labels
-  if (firing && alertname && (sender === 'user:' + me.username || (sender.startsWith('user:') || sender.includes(' / ')) && me.role === 'owner')) {
+  const raised = sender.startsWith('user:') || sender.includes(' / ')
+  if (firing && alertname && (sender === 'user:' + me.username || me.role === 'owner' && (raised || !sender && recordAlerts.includes(alertname)))) {
     menu.push({
       label: t('End alert'), icon: 'check', onSelect: () => confirm({
         title: t('End this alert?'),
-        consequence: t('It can be raised again.'),
+        consequence: raised ? t('It can be raised again.') : t('It fires again only when it happens anew.'),
         confirmLabel: t('End alert'),
         run: async () => { await api.post('/alerts', { name: alertname, machine, labels, resolved: true }); toast(t('Alert ended')); await reread() },
       }),
@@ -586,10 +590,16 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
             <dl className="facts">
               <div><dt>{t('Started')}</dt><dd><time dateTime={a.starts_at}>{format.dateTime(a.starts_at)}</time></dd></div>
               <div><dt>{t('Duration')}</dt><dd>{format.duration((a.resolved_at ? Date.parse(a.resolved_at) : Date.now()) - Date.parse(a.starts_at))}</dd></div>
-              {a.raised_by && <div><dt>{t('Raised by')}</dt><dd><Who name={a.raised_by} /></dd></div>}
-              {[['address', t('Address')], ['account', t('Account')]].map(([kind, label]) => {
-                const names = a.about?.filter(x => x.kind === kind).map(x => x.name)
-                return !!names?.length && <div key={kind}><dt>{label}</dt><dd>{names.join(', ')}</dd></div>
+              {a.raised_by && <div><dt>{t('Raised by')}</dt><dd><WhoLink name={a.raised_by} kind={raised ? undefined : 'token'} /></dd></div>}
+              {[['agent', t('Agent')], ['person', t('Member')], ['account', t('Account')], ['address', t('Address')]].map(([kind, label]) => {
+                const about = a.about?.filter(x => x.kind === kind) ?? []
+                return about.length > 0 && (
+                  <div key={kind}>
+                    <dt>{label}</dt>
+                    <dd className="mon-names">{kind === 'address' ? about.map(x => x.name).join(', ')
+                      : about.map(x => <WhoLink key={x.name} name={x.owner ? x.owner + ' / ' + x.name : x.name} kind={kind === 'agent' ? 'agent' : 'person'} />)}</dd>
+                  </div>
+                )
               })}
               {machines.length > 0 && <div><dt>{t('Machine')}</dt><dd className="mon-names"><MachineLinks names={machines} /></dd></div>}
               {service && <div><dt>{mon.data ? t('Monitor') : t('Service')}</dt><dd>{service}</dd></div>}
@@ -659,11 +669,12 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
           </button>
         )}
         {canWrite && !a.ack && (
-          <button type="button" className="button primary" disabled={busy} onClick={() => void act(async () => { await api.post(path + '/ack', {}); setAcked(true) }, t('Acknowledged'))}>
+          <button type="button" className="button primary" disabled={busy} onClick={() => void act(() => api.post(path + '/ack', {}), t('Acknowledged'))}>
             <Icon name="check" size="xs" /><span>{t('Acknowledge')}</span>
           </button>
         )}
-        {canWrite && a.ack && acked && !canTakeOver && <button type="button" className="button" disabled><Icon name="check" size="xs" /><span>{t('Acknowledged')}</span></button>}
+        {/* its place is kept, or what acts next to it moves under the finger */}
+        {canWrite && a.ack && !canTakeOver && <button type="button" className="button" data-first="" disabled><Icon name="check" size="xs" /><span>{t('Acknowledged')}</span></button>}
         {canTakeOver && (
           <button type="button" className="button primary" disabled={busy} onClick={() => setTakingOver(true)}>
             <Icon name="user" size="xs" /><span>{t('Take over alert')}</span>
@@ -858,7 +869,7 @@ function EarlierIncident({ alert: a, outcome: o, until, service, onClose }: { al
         <div>
           <Card>
             <dl className="facts">
-              {o.raised_by && <div><dt>{t('Raised by')}</dt><dd><Who name={o.raised_by} /></dd></div>}
+              {o.raised_by && <div><dt>{t('Raised by')}</dt><dd><WhoLink name={o.raised_by} kind={o.raised_by.includes(' / ') || a.labels.sender === 'user:' + o.raised_by ? undefined : 'token'} /></dd></div>}
               {service && <div><dt>{t('Monitor')}</dt><dd>{service}</dd></div>}
               <div><dt>{t('Started')}</dt><dd><time dateTime={o.started_at}>{format.dateTime(o.started_at)}</time></dd></div>
               <div><dt>{t('Resolved')}</dt><dd><time dateTime={o.resolved_at}>{format.dateTime(o.resolved_at)}</time></dd></div>

@@ -13,7 +13,7 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// TestConsentMachines: on the consent page, only these with nothing ticked is asked again, never taken
+// TestConsentMachines: on the consent page, selected machines with nothing ticked is asked again, never taken
 // for all; a machine must be one in the list; a critical machine is offered as any other, and the
 // sign-in reaches it with no end of its own.
 func TestConsentMachines(t *testing.T) {
@@ -58,12 +58,20 @@ func TestConsentMachines(t *testing.T) {
 	}
 	f.Set("agent", "bob-client")
 	f.Set("machines", "some")
-	asked(bob, f, "only these with nothing ticked", "Tick at least one machine")
+	asked(bob, f, "selected machines with nothing ticked", "Tick at least one machine")
 	f.Set("machine", "elsewhere")
 	asked(bob, f, "a machine that is not enrolled", "Choose machines from the list.")
 	if _, ok := st.Agent("bob-client"); ok {
 		t.Fatal("a refused consent made an agent")
 	}
+	f.Set("machine", "box")
+	f.Set("agent", "")
+	asked(bob, f, "no name", "Use 2 to 40 lower-case letters")
+	if _, body, _ := bob.do(http.MethodPost, "/oauth/authorize", f); !strings.Contains(body, `name="machines" value="some" checked`) ||
+		!strings.Contains(body, `name="machine" value="box" checked`) || strings.Contains(body, `value="ca" checked`) {
+		t.Errorf("a name asked again changes the machines chosen: %s", body)
+	}
+	f.Set("agent", "bob-client")
 	f.Del("machines")
 	f.Del("machine")
 	asked(bob, f, "no machine choice", "Choose which machines it reaches.")
@@ -127,5 +135,21 @@ func TestConsentKeepsTheAgent(t *testing.T) {
 		if after.Version != before.Version || after.Preset != before.Preset || after.String() != before.String() {
 			t.Errorf("signing in as %s changed it: %+v, before %+v", name, after, before)
 		}
+	}
+}
+
+// TestConsentAuditor: an auditor signs in to no machine, so that none is given to one made on the consent page,
+// whatever the form says of machines.
+func TestConsentAuditor(t *testing.T) {
+	b := start(t)
+	c := newClient(t, b, "Fixture", "http://127.0.0.1:41000/callback")
+	alice := b.browser()
+	alice.signIn("alice")
+	access := c.signIn(alice, url.Values{"as": {"+"}, "agent": {"supervisor"}, "preset": {"auditor"}, "machines": {"all"}})
+	if p, ok := b.env.Store.Authenticate(access); !ok || p.Agent != "supervisor" || !p.NoMachines() || p.Has("machines:ssh") {
+		t.Errorf("the sign-in: %+v %v", p, ok)
+	}
+	if a, _ := b.env.Store.Agent("supervisor"); a.Preset != "auditor" || a.Access != store.AccessNamed || len(a.Machines) != 0 {
+		t.Errorf("the agent: %+v", a)
 	}
 }

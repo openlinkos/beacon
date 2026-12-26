@@ -401,7 +401,7 @@ func TestSignInFailuresNameNobody(t *testing.T) {
 	if len(e.fs.sends) == 0 || len(e.told) == 0 || !strings.Contains(cardText(e.fs.sends[0]), title) {
 		t.Errorf("told: %d cards, %+v", len(e.fs.sends), e.told)
 	}
-	want := []About{{"address", "192.0.2.7"}, {"address", "2001:db8:1:2::/64"}, {"account", "dora"}}
+	want := []About{{Kind: "address", Name: "192.0.2.7"}, {Kind: "address", Name: "2001:db8:1:2::/64"}, {Kind: "account", Name: "dora"}}
 	for _, p := range []store.Principal{auditor, admin} {
 		list, err := e.b.ListAlerts(p, AlertFilter{}, "")
 		detail, derr := e.b.AlertDetail(t.Context(), p, id, "", "")

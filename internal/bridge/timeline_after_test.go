@@ -114,7 +114,7 @@ func TestAfterPages(t *testing.T) {
 			}
 			want = append(want, "file "+text)
 		case 2:
-			if err := e.st.PutSession(store.SessionRecord{ID: e.now.Format("20060102-150405") + "-aaaaaa-" + fmt.Sprint(i), Agent: "bob", Via: "ssh", Machine: "pve-us1", Kind: "exec", Command: text, Started: e.now}); err != nil {
+			if err := e.st.PutSession(store.SessionRecord{ID: e.now.Format("20060102-150405") + "-aaaaaa-" + fmt.Sprint(i), Agent: "bob", Via: "ssh", Machine: "pve-us1", Kind: "shell", Command: text, Started: e.now}); err != nil {
 				t.Fatal(err)
 			}
 			want = append(want, "session "+text)
@@ -146,6 +146,89 @@ func TestAfterPages(t *testing.T) {
 	f.q = TimelineQuery{Actor: "alice"}
 	if got := f.poll(); !slices.Equal(got, []string{"command later"}) {
 		t.Errorf("narrowed otherwise from there: %q", got)
+	}
+}
+
+// TestAfterTellsACommandOnce: a session of one command, or of one file, is told by that record once it is
+// written, and never beside it; one without a record is told itself.
+func TestAfterTellsACommandOnce(t *testing.T) {
+	e := newEnv(t)
+	f := &follower{t: t, e: e, after: e.now.Format(time.RFC3339)}
+	f.poll()
+	r := store.SessionRecord{ID: e.now.Format("20060102-150405") + "-aaaaaa-1", Agent: "alice / codex", Via: "mcp", Machine: "pve-us1", Kind: "exec", Command: "uptime", Started: e.now}
+	put := func(r store.SessionRecord) {
+		t.Helper()
+		if err := e.st.PutSession(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(r)
+	e.now = e.now.Add(time.Minute)
+	if got := f.poll(); len(got) != 0 {
+		t.Errorf("while it runs: %q", got)
+	}
+	r.Ended = e.now
+	put(r)
+	if err := e.st.RecordCommand(store.CommandRecord{Time: r.Started, Session: r.ID, Actor: r.Agent, Via: "mcp", Kind: "exec", Machine: r.Machine, Command: r.Command, Ms: 60000}); err != nil {
+		t.Fatal(err)
+	}
+	read := r
+	read.ID, read.Kind, read.Command = r.ID[:len(r.ID)-1]+"2", "file", "read /etc/hosts"
+	put(read)
+	if err := e.st.RecordTransfer(store.TransferRecord{Time: e.now, Session: read.ID, Actor: r.Agent, Via: "mcp", Machine: r.Machine, Operation: "download", Path: "/etc/hosts", Result: "ok"}); err != nil {
+		t.Fatal(err)
+	}
+	search := read
+	search.ID, search.Command = r.ID[:len(r.ID)-1]+"3", "search /etc"
+	put(search)
+	e.now = e.now.Add(time.Minute)
+	want := []string{"command uptime", "file /etc/hosts", "session search /etc"}
+	got := f.poll()
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("followed: %q, want %q", got, want)
+	}
+	page, err := e.b.TimelineTrusted(context.Background(), TimelineQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(kindsOf(page.Events), " "); got != "session command file" {
+		t.Errorf("the window: %s", got)
+	}
+}
+
+// TestSessionsPageBeyondCommands: narrowed to sessions, a page is full however many sessions of one command
+// stand between them.
+func TestSessionsPageBeyondCommands(t *testing.T) {
+	e := newEnv(t)
+	for i := range 60 {
+		at := e.now.Add(time.Duration(i-60) * time.Second)
+		r := store.SessionRecord{ID: at.Format("20060102-150405") + "-aaaaaa-1", Agent: "alice / codex", Via: "mcp", Machine: "pve-us1", Kind: "exec", Command: "uptime", Started: at, Ended: at}
+		if i%20 == 19 {
+			r.Kind, r.Command = "shell", fmt.Sprint("shell ", i)
+		} else if err := e.st.RecordCommand(store.CommandRecord{Time: at, Session: r.ID, Actor: r.Agent, Via: "mcp", Kind: "exec", Machine: r.Machine, Command: r.Command}); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.st.PutSession(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	q := TimelineQuery{Kinds: []string{KindSession}, Limit: 2}
+	for range 5 {
+		page, err := e.b.TimelineTrusted(context.Background(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ev := range page.Events {
+			got = append(got, ev.Text)
+		}
+		if q.Cursor = page.Next; q.Cursor == "" {
+			break
+		}
+	}
+	if want := []string{"shell 19", "shell 39", "shell 59"}; !slices.Equal(got, want) {
+		t.Errorf("sessions: %q, want %q", got, want)
 	}
 }
 

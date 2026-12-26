@@ -443,6 +443,7 @@ func (g *Gate) CommandRecords(p store.Principal, f store.RecordFilter) ([]store.
 	}
 	out, total, err := g.d.Store.CommandRecordsOn(f, scope)
 	g.ofSessions(out)
+	g.nameItems(p, out)
 	return out, total, err
 }
 
@@ -460,6 +461,7 @@ func (g *Gate) RunningCommands(p store.Principal, f store.RecordFilter) []store.
 			out = append(out, c)
 		}
 	}
+	g.nameItems(p, out)
 	slices.SortStableFunc(out, func(a, b store.CommandRecord) int { return b.Time.Compare(a.Time) })
 	return out
 }

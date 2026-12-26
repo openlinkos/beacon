@@ -1,16 +1,16 @@
 // An input request: a call that an agent prepared and that waits for values it should not see. It
-// opens in a dialog that says who asks, why and what the call is, with the places each value goes to as the
-// server read them from the body, and what the call changes as it is now (target), since the agent chose both.
-// What is typed is sent once, with the version of the target that was shown, so that it goes there or nowhere,
-// and is kept nowhere here.
+// opens in a dialog that says who asks, why, and what becomes of the value in one sentence (use), with the
+// addresses it goes to as they are now, since the agent may have chosen them; the call itself, with the places the
+// server read from its body, is in the details. What is typed is sent with the version of the target that was shown,
+// so that it goes there or nowhere, and is kept nowhere here; what the call does not take is corrected and sent again.
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import { api, ApiError, errorText, refresh, say, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
-import { href, Link, navigate } from '../../lib/router'
+import { href, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
-import { DataTable, Dialog, EmptyState, Field, Modal, Mono, SecretInput, toast, Who } from '../../ui'
+import { DataTable, Dialog, EmptyState, Field, Fold, Modal, Mono, SecretInput, toast, Who, WhoLink } from '../../ui'
 import { channelFieldWord, providerWords, typeWords } from '../monitoring/shared'
 import type { MonitorType } from '../monitoring/shared'
 
@@ -22,13 +22,14 @@ type Target = {
 type Asked = { name: string; label: string; hint?: string; secret?: boolean; multiline?: boolean; places?: string[] }
 type InputRequest = {
   id: string; state: 'open' | 'done' | 'declined' | 'expired'; asker: string; agent?: string; method: string; path: string; summary?: string
-  body?: unknown; target?: Target; inputs: Asked[]; reason: string; created: string; expires: string
-  answered_by?: string; answered_at?: string; note?: string; status?: number; code?: string; error?: string
+  body?: unknown; use?: { text: string; facts?: Fact[] }; target?: Target; inputs: Asked[]; reason: string; created: string; expires: string
+  answered_by?: string; answered_at?: string; note?: string; status?: number; code?: string; error?: string; error_input?: string; tries_left?: number
 }
 
-// plain is a text of the body as JSON writes it, with what does not show, or turns the line round, written out:
-// what the person checks must be what is sent.
-const plain = (text: string) => JSON.stringify(text).replace(/[\p{C}\p{Zl}\p{Zp}\p{DI}\u2800]/gu, c => '\\u{' + (c.codePointAt(0) ?? 0).toString(16) + '}')
+// visible is a text with what does not show, or turns the line round, written out, and plain is that of a text as
+// JSON writes it: what the person checks must be what is sent.
+const plain = (text: string) => visible(JSON.stringify(text))
+const visible = (text: string) => text.replace(/[\p{C}\p{Zl}\p{Zp}\p{DI}\u2800]/gu, c => '\\u{' + (c.codePointAt(0) ?? 0).toString(16) + '}')
 
 const kindWords: Record<Target['kind'], string> = {
   cluster: msg('Cluster'), database: msg('Database'), machine: msg('Machine'), channel: msg('Notification channel'), settings: msg('Settings'),
@@ -66,6 +67,7 @@ export function InputDialog({ id }: { id: string }) {
   const request = useResource<InputRequest>(path)
   const [values, setValues] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
+  const [wrong, setWrong] = useState('') // the input the error is about, when it can be told
   const [busy, setBusy] = useState(false)
   const [declining, toggleDeclining, closeDeclining] = useOpen()
   const r = request.data
@@ -84,12 +86,18 @@ export function InputDialog({ id }: { id: string }) {
   async function answered(send: () => Promise<InputRequest>, said: string) {
     setBusy(true)
     setError('')
+    setWrong('')
     try {
       const next = await send()
+      request.setData(next)
+      if (next.state === 'open' && next.error) { // none of it was taken: what was typed stays, to be corrected
+        setError(say(next.error))
+        setWrong(next.error_input ?? '')
+        return
+      }
       setValues({})
       closeDeclining()
-      request.setData(next)
-      if (!next.error && !next.code) toast(said)
+      if (next.state !== 'done' || (!next.error && !next.code)) toast(said)
       void refresh('/inputs')
     } catch (err) {
       setError(errorText(err))
@@ -99,6 +107,15 @@ export function InputDialog({ id }: { id: string }) {
     }
   }
   const target = r.target
+  const given = r.use?.facts?.filter(f => !target || f.new !== undefined) ?? [] // by the agent, in the call
+  const warnings: string[] = []
+  if (target?.gone) warnings.push(t('What this request changes is not there any more.'))
+  else {
+    if (target?.asker_changed) warnings.push(t('{asker} changed this {time}, so check where the value goes.', { asker: r.asker, time: format.relative(target.asker_changed) }))
+    else if (target && given.some(f => f.value)) warnings.push(t('The agent changes what is marked, so check it first.'))
+    else if (given.length) warnings.push(t('The agent gave this address, so check it first.'))
+    if (target?.insecure) warnings.push(t("The server's certificate is not checked, so the value may reach another server."))
+  }
   const submit = (e: FormEvent) => { e.preventDefault(); void answered(() => api.post<InputRequest>(path + '/fill', { values, target: target?.version }), t('Values submitted')) }
 
   return (
@@ -109,11 +126,10 @@ export function InputDialog({ id }: { id: string }) {
       </>
     )}>
       <dl className="facts">
-        <div><dt>{t('Asked by')}</dt><dd>{r.agent ? <Link href={href('/agents/' + encodeURIComponent(r.agent))}><Who name={r.asker} /></Link> : <Who name={r.asker} />}</dd></div>
+        <div><dt>{t('Asked by')}</dt><dd><WhoLink name={r.asker} /></dd></div>
         <div><dt>{t('Reason')}</dt><dd>{r.reason}</dd></div>
-        <div><dt>{t('Request')}</dt><dd>{r.summary && <div>{r.summary}</div>}<Mono>{r.method + ' ' + r.path}</Mono></dd></div>
-        {target && <TargetFacts target={target} />}
-        {r.body !== undefined && <div><dt>{t('Body')}</dt><dd><pre className="mono-block" tabIndex={0}>{written(r.body, label)}</pre></dd></div>}
+        {r.use ? <div><dt>{t('Once filled in')}</dt><dd>{r.use.text}</dd></div> : r.summary && <div><dt>{t('Request')}</dt><dd>{r.summary}</dd></div>}
+        {r.use?.facts?.map((f, i) => <FactRow key={i} fact={f} target={target} />)}
         {r.state === 'open' && <div><dt>{t('Open until')}</dt><dd>{format.dateTime(r.expires)}</dd></div>}
         {r.state !== 'open' && <div><dt>{t('Result')}</dt><dd><Outcome r={r} /></dd></div>}
         {r.answered_by && <div><dt>{t('Answered by')}</dt><dd><Who name={r.answered_by} /> · {format.dateTime(r.answered_at)}</dd></div>}
@@ -121,29 +137,45 @@ export function InputDialog({ id }: { id: string }) {
       </dl>
       {open && (
         <form id="input-form" className="admin-form" autoComplete="off" onSubmit={submit}>
-          <p className="callout callout-warning" role={target?.gone || target?.asker_changed ? 'alert' : undefined}>
-            {target?.gone ? t('What this request changes is not there any more.')
-              : target?.asker_changed ? t('{asker} changed this {time}, so check where the value goes.', { asker: r.asker, time: format.relative(target.asker_changed) })
-                : t('The agent chose where each value goes, so check it first.')}
-          </p>
-          {target?.insecure && <p className="callout callout-warning" role="alert">{t("The server's certificate is not checked, so the value may reach another server.")}</p>}
+          {warnings.map(w => <p key={w} className="callout callout-warning" role="alert">{w}</p>)}
           {target?.asker_reads && <p className="callout callout-warning">{t('{asker} can read the value where it is kept.', { asker: r.asker })}</p>}
-          {error && !declining && <p className="operation-error" role="alert">{error}</p>}
+          {error && !wrong && !declining && <p className="operation-error" role="alert">{error}</p>}
           {r.inputs.map(f => {
             const field = 'input-' + f.name, value = values[f.name] ?? ''
             const set = (v: string) => setValues(old => ({ ...old, [f.name]: v }))
             return (
-              <Field key={f.name} label={f.label} htmlFor={field} help={<>{f.hint && <>{f.hint}<br /></>}{t('Goes to')} <code>{f.places?.join(', ')}</code>{!f.secret && <> · {t('Not kept secret')}</>}</>}>
+              <Field key={f.name} label={f.label} htmlFor={field} error={wrong === f.name ? error : undefined} help={f.hint || !f.secret ? <>{f.hint}{f.hint && !f.secret && ' · '}{!f.secret && t('Not kept secret')}</> : undefined}>
                 {f.multiline ? <textarea id={field} className="mono" rows={5} required spellCheck={false} autoComplete="off" value={value} onChange={e => set(e.target.value)} />
                   : f.secret ? <SecretInput id={field} required value={value} onChange={set} />
                     : <input id={field} required spellCheck={false} autoComplete="off" value={value} onChange={e => set(e.target.value)} />}
               </Field>
             )
           })}
+          {!!r.code && !!r.tries_left && <p className="muted">{t('Attempts left: {count}', { count: r.tries_left })}</p>}
+          {!target?.asker_reads && r.inputs.every(f => f.secret) && <p className="muted">{t('The agent is not shown what you type.')}</p>}
         </form>
       )}
+      <Fold title={t('Details')}>
+        <dl className="facts">
+          <div><dt>{t('Request')}</dt><dd>{r.use && r.summary && <div>{r.summary}</div>}<Mono>{r.method + ' ' + r.path}</Mono></dd></div>
+          {target && <TargetFacts target={target} />}
+          {r.inputs.some(f => f.places?.length) && <div><dt>{t('Goes to')}</dt><dd>{r.inputs.map(f => <div key={f.name}>{f.label} <code>{f.places?.join(', ')}</code></div>)}</dd></div>}
+          {r.body !== undefined && <div><dt>{t('Body')}</dt><dd><pre className="mono-block" tabIndex={0}>{written(r.body, label)}</pre></dd></div>}
+        </dl>
+      </Fold>
       {declining && <Decline busy={busy} error={error} onClose={closeDeclining} onDecline={note => void answered(() => api.post<InputRequest>(path + '/decline', { note }), t('Request declined'))} />}
     </Dialog>
+  )
+}
+
+// FactRow is one thing of what the request changes: what it is, and what the call makes it.
+function FactRow({ fact: f, target }: { fact: Fact; target?: Target }) {
+  const { t } = useI18n()
+  return (
+    <div>
+      <dt>{target?.kind === 'channel' ? t(channelFieldWord(target.type ?? '', f.label)) : f.label}</dt>
+      <dd>{f.value !== undefined && visible(f.value)}{f.new !== undefined && <>{f.value && ' → '}<mark>{visible(f.new)}</mark></>}</dd>
+    </div>
   )
 }
 
@@ -151,13 +183,10 @@ export function InputDialog({ id }: { id: string }) {
 function TargetFacts({ target }: { target: Target }) {
   const { t, format } = useI18n()
   const type = target.type && t(target.kind === 'monitor' ? typeWords[target.type as MonitorType] ?? target.type : providerWords[target.type] ?? target.type)
-  const label = (name: string) => (target.kind === 'channel' ? t(channelFieldWord(target.type ?? '', name)) : name)
   return (
     <>
       <div><dt>{t(kindWords[target.kind])}</dt><dd><strong>{target.kind === 'settings' ? t(sectionWords[target.name] ?? target.name) : target.name}</strong>{type && ' · ' + type}</dd></div>
-      {target.facts?.map((f, i) => (
-        <div key={i}><dt>{label(f.label)}</dt><dd>{f.value}{f.new !== undefined && <>{f.value && ' → '}<mark>{f.new}</mark></>}</dd></div>
-      ))}
+      {target.facts?.map((f, i) => <FactRow key={i} fact={f} target={target} />)}
       {target.changed_at && <div><dt>{t('Last changed')}</dt><dd>{target.changed_by && <><Who name={target.changed_by} /> · </>}{format.dateTime(target.changed_at)}</dd></div>}
     </>
   )

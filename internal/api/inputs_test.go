@@ -19,6 +19,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/channels"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 	"github.com/openlinkos/beacon/internal/vault"
@@ -279,6 +280,16 @@ func TestInputFilled(t *testing.T) {
 	}
 	if a := by["input_fill"]; a.Actor != "carol" || a.Via != "console" || a.Target != id || !strings.Contains(a.Detail, "carol / builder") {
 		t.Errorf("input_fill: %+v", a)
+	}
+	// whose object is what the call does, in the reader's words, there and in the timeline
+	for _, action := range []string{"input_request", "input_fill"} {
+		if name := callAsked(i18n.EN, action, by[action].Detail); name != "Add a notification channel" {
+			t.Errorf("%s: called %q", action, name)
+		}
+	}
+	_, line := x.carol.do("GET", "/api/v1/timeline?kinds=config", "")
+	if text := jsonText(line); strings.Count(text, "target_nameAdd a notification channel") != 2 {
+		t.Errorf("the timeline: %s", text)
 	}
 	made := false
 	for action, a := range by {
@@ -686,6 +697,160 @@ func TestInputOnce(t *testing.T) {
 	}
 	if code, out := x.carol.do("POST", "/api/v1/inputs/"+id+"/fill", values("token", botToken)); code != 409 || len(x.channels()) != 1 {
 		t.Errorf("filled in after all: %d %v", code, out)
+	}
+}
+
+// askHook asks for two values, one of which has to be of a form: a web address.
+const askHook = `{"method": "POST", "path": "/api/v1/notification-channels", "reason": "Alerts should reach the ops chat",
+	"body": {"name": "Ops chat", "type": "webhook", "secrets": {"url": {"$input": "address"}, "signing_secret": {"$input": "secret"}}},
+	"inputs": [{"name": "address", "label": "Address"}, {"name": "secret", "label": "Signing secret"}]}`
+
+const signing = "a-signing-secret-of-the-hook-5521"
+
+// TestInputCorrected: values the call refuses without taking any are the person's to correct: they read why and which
+// field it is about, and the request stays open; the call succeeds once.
+func TestInputCorrected(t *testing.T) {
+	x := newInputsEnv(t)
+	id := x.ask(x.builder, askHook)
+	path := "/api/v1/inputs/" + id
+	told := len(x.e.Bot.Texts)
+	code, out := x.carol.fill(id, "secret", signing, "address", "short-7731")
+	if said, _ := out["error"].(string); code != 200 || out["state"] != "open" || out["status"] != 400.0 || out["code"] != "bad_input" || !strings.Contains(said, "url") ||
+		out["error_input"] != "address" || out["tries_left"] != 4.0 || out["body"] == nil || out["use"] == nil || out["answered_by"] != nil {
+		t.Fatalf("refused: %d %v", code, out)
+	}
+	if len(x.e.Bot.Texts) != told {
+		t.Errorf("the chat is told of an answer there was none of: %v", x.e.Bot.Texts[told:])
+	}
+	if code, out := x.carol.do("GET", path, ""); code != 200 || out["code"] != "bad_input" || out["error"] != nil || out["tries_left"] != 4.0 {
+		t.Errorf("the page, opened again: %d %v", code, out)
+	}
+	if code, out := x.carol.do("GET", "/api/v1/inputs", ""); code != 200 || len(out["inputs"].([]any)) != 1 {
+		t.Errorf("it waits for her still: %d %v", code, out)
+	}
+	const good = "https://hook.example.com/ops-7731"
+	if code, out := x.carol.fill(id, "secret", signing, "address", good); code != 200 || out["state"] != "done" || out["status"] != 201.0 || out["code"] != nil || out["tries_left"] != nil {
+		t.Fatalf("corrected: %d %v", code, out)
+	}
+	if code, out := x.carol.fill(id, "secret", signing, "address", good); code != 409 || out["code"] != "input.closed" || len(x.channels()) != 1 {
+		t.Errorf("a second time: %d %v, %v", code, out, x.channels())
+	}
+	if code, out := x.c.do("GET", path, x.builder, ""); code != 200 || out["state"] != "done" || out["status"] != 201.0 || out["code"] != nil {
+		t.Errorf("the agent reads: %d %v", code, out)
+	}
+	var fills []string
+	for _, a := range x.e.Store.AuditLog(50) {
+		if a.Action == "input_fill" {
+			fills = append(fills, a.Detail)
+		}
+	}
+	if len(fills) != 2 || !strings.HasSuffix(fills[0], "; attempt 2") || strings.Contains(fills[1], "attempt") {
+		t.Errorf("each time is on record: %q", fills)
+	}
+	for _, value := range []string{"short-7731", good, signing} {
+		if found := x.everywhere(value); len(found) > 0 {
+			t.Errorf("%s is in %q", value, found)
+		}
+	}
+}
+
+// TestInputTriedInVain: an agent that has its person correct a value reads the code of the refusal and nothing that
+// tells of the value, whichever credential of its it uses, and cannot have them go on: the fifth refusal ends the
+// request, and so does whatever else the call answers, the agent's own credential ending among them.
+func TestInputTriedInVain(t *testing.T) {
+	x := newInputsEnv(t)
+	id := x.ask(x.builder, askHook)
+	path := "/api/v1/inputs/" + id
+	reads := func(state string) {
+		t.Helper()
+		_, one := x.c.do("GET", path, x.builder, "")
+		_, list := x.c.do("GET", "/api/v1/inputs", x.builder, "")
+		for how, out := range map[string]map[string]any{"it": one, "the list": list["inputs"].([]any)[0].(map[string]any)} {
+			if out["state"] != state || out["code"] != "bad_input" || out["error_input"] != nil || out["tries_left"] != nil || out["use"] != nil ||
+				out["error"] != nil {
+				t.Errorf("the agent reads of %s: %v", how, out)
+			}
+			if text := jsonText(out); strings.Contains(text, "short-") || strings.Contains(text, "http") {
+				t.Errorf("%s tells of the value: %s", how, text)
+			}
+		}
+	}
+	for n := range store.MaxInputTries {
+		if n > 0 {
+			reads("open")
+		}
+		if code, out := x.carol.fill(id, "secret", signing, "address", fmt.Sprintf("short-%d", n)); code != 200 || out["error"] == nil || (out["state"] == "open") != (n < store.MaxInputTries-1) {
+			t.Fatalf("attempt %d: %d %v", n+1, code, out)
+		}
+	}
+	reads("done")
+	if code, out := x.carol.fill(id, "secret", signing, "address", "https://hook.example.com/ops-7731"); code != 409 || out["code"] != "input.closed" || len(x.channels()) != 0 {
+		t.Errorf("a sixth time: %d %v", code, out)
+	}
+
+	// submitted again by many at once, one is made, and nothing brings a request back that a call succeeded for
+	id = x.ask(x.builder, askHook)
+	if _, out := x.carol.fill(id, "secret", signing, "address", "short"); out["state"] != "open" {
+		t.Fatalf("refused: %v", out)
+	}
+	var wg sync.WaitGroup
+	codes := make([]int, 8)
+	for i := range codes {
+		b := *x.carol
+		wg.Go(func() {
+			codes[i], _ = b.do("POST", "/api/v1/inputs/"+id+"/fill", values("secret", signing, "address", "https://hook.example.com/ops-7731"))
+		})
+	}
+	wg.Wait()
+	slices.Sort(codes)
+	if codes[0] != 200 || slices.ContainsFunc(codes[1:], func(c int) bool { return c != 409 }) || len(x.channels()) != 1 {
+		t.Errorf("corrected eight times at once: %v, %v", codes, x.channels())
+	}
+
+	// a credential that ended between two attempts makes no call
+	id = x.ask(x.builder, askHook)
+	if _, out := x.carol.fill(id, "secret", signing, "address", "short"); out["state"] != "open" {
+		t.Fatalf("refused: %v", out)
+	}
+	if code, out := x.carol.do("PATCH", "/api/v1/agents/builder", `{"disabled": true}`); code != 200 {
+		t.Fatalf("disabling the agent: %d %v", code, out)
+	}
+	if code, out := x.carol.fill(id, "secret", signing, "address", "https://hook.example.com/ops-7731"); code != 409 || out["code"] != "input.closed" || len(x.channels()) != 1 {
+		t.Errorf("for an agent that is off: %d %v", code, out)
+	}
+}
+
+// TestInputWords: every operation that takes a secret says what becomes of it, in both languages, and names the object.
+func TestInputWords(t *testing.T) {
+	_, s, _ := wholeServer(t)
+	marked := map[string]bool{}
+	for _, o := range s.Operations() {
+		if o.Person || len(secretFields(o.Body)) == 0 {
+			continue
+		}
+		marked[o.Name()] = true
+		w, ok := inputWords[o.Name()]
+		if !ok {
+			t.Errorf("%s takes a secret, and nothing says what becomes of it", o.Name())
+			continue
+		}
+		c := inputCall{route: o, path: map[string]string{"account": "root"}, body: map[string]any{"name": "Ops", "uri": "https://a.example.com", "channel": "bark"}}
+		said := map[i18n.Lang]string{}
+		for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+			c.lang = lang
+			said[lang] = w.use(c, "Ops", false)
+			if n := len([]rune(said[lang])); n > 100 || strings.ContainsAny(said[lang], ";%") || summaryOf(o, lang) == "" {
+				t.Errorf("%s: %q, %q", o.Name(), summaryOf(o, lang), said[lang])
+			}
+		}
+		if said[i18n.EN] == said[i18n.ZH] || summaryOf(o, i18n.EN) == summaryOf(o, i18n.ZH) {
+			t.Errorf("%s is not translated: %v", o.Name(), said)
+		}
+	}
+	for name := range inputWords {
+		if !marked[name] {
+			t.Errorf("words for %s, which takes no secret", name)
+		}
 	}
 }
 

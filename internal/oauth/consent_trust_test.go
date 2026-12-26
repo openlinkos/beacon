@@ -113,7 +113,7 @@ func TestDocumentsFetchedOnlyForSignedInPeople(t *testing.T) {
 	}
 	br := b.browser()
 	br.signIn("bob")
-	if code, body, _ := br.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); code != http.StatusOK || !strings.Contains(body, "Codex wants to use Beacon as you") {
+	if code, body, _ := br.do(http.MethodGet, "/oauth/authorize?"+q.Encode(), nil); code != http.StatusOK || !strings.Contains(body, "Codex wants to sign in to Beacon") {
 		t.Fatalf("signed in: %d %s", code, body)
 	}
 	if n := fetched.Load(); n != 1 {
@@ -146,10 +146,10 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	if !strings.Contains(page, `name="as" value="claude-code"`) {
 		t.Errorf("bob's agent is not among those to sign in as: %s", page)
 	}
-	if !strings.Contains(page, "It registered itself at") || !strings.Contains(page, "as anyone can under any name") {
+	if !strings.Contains(page, "This client registered at") || !strings.Contains(page, "and chose its name itself") {
 		t.Errorf("the page does not say the client registered itself: %s", page)
 	}
-	if !strings.Contains(page, "to the website https://client.example.com, not to a program on this computer") {
+	if !strings.Contains(page, "This signs in the website https://client.example.com, not a program on this computer") {
 		t.Errorf("the page does not make plain the answer goes to a website: %s", page)
 	}
 
@@ -175,7 +175,7 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	// a client on the loopback: no warning about a website
 	_, reg = register(t, b, `{"redirect_uris": ["http://127.0.0.1:41000/callback"], "client_name": "Local"}`)
 	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+authorizeQuery(reg["client_id"].(string), "http://127.0.0.1:41000/callback", "s", challenge(strings.Repeat("v", 50)), "").Encode(), nil)
-	if strings.Contains(page, "not to a program on this computer") || !strings.Contains(page, "Either answer returns you to http://127.0.0.1:41000") {
+	if strings.Contains(page, "not a program on this computer") || !strings.Contains(page, "You go back to http://127.0.0.1:41000 afterwards") {
 		t.Errorf("a loopback client's page: %s", page)
 	}
 
@@ -190,7 +190,7 @@ func TestConsentPageSaysWhoAsks(t *testing.T) {
 	b.oauth.Fetch = doc.Client()
 	host := strings.TrimPrefix(doc.URL, "https://")
 	_, page, _ = br.do(http.MethodGet, "/oauth/authorize?"+authorizeQuery(docURL, "http://localhost:5555/callback", "s", challenge(strings.Repeat("v", 50)), "").Encode(), nil)
-	if !strings.Contains(page, "from a document on "+host) {
+	if !strings.Contains(page, "This client is from "+host) {
 		t.Errorf("a document client's page does not name the document's host %s: %s", host, page)
 	}
 	// a program on this computer: the agent bob made for it, which nothing signs in as yet, not the website's

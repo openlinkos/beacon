@@ -4,6 +4,7 @@
 // with its output, or what a file became, and then only what the row does not say. A command's replay is a press on
 // its row away: it opens the session's page over the list, at the command's moment of the film, and going back finds
 // the list as it was. The page of a machine or a database shows its own commands (CommandTable).
+import { Fragment } from 'react'
 import type { ReactNode } from 'react'
 import { Icon } from '../../icons'
 import { errorText, say } from '../../lib/api'
@@ -141,6 +142,16 @@ function kindText(t: I18n['t'], kind: string): string {
   return ({ shell: t('Terminal'), exec: t('One command'), job: t('Jobs'), sql: 'SQL', kube_exec: 'Pod', beacon: 'Beacon' } as Record<string, string>)[kind] ?? kind
 }
 
+// UsedItems are the vault's items a command was given, each open to whoever sees it; of one in somebody's own vault,
+// nobody else reads the name.
+function UsedItems({ secrets }: { secrets: NonNullable<CommandRecord['secrets']> }) {
+  const { t } = useI18n()
+  const items = [...new Map(secrets.map(s => [s.item, s.name])).entries()]
+  return items.map(([id, name], i) => (
+    <Fragment key={id}>{i > 0 && ', '}{name ? <Link href={href('/vault/items/' + encodeURIComponent(id))}>{name}</Link> : t('a personal item')}</Fragment>
+  ))
+}
+
 // CommandDetail is a command as it was on the screen, whole, with its output as Beacon has it (the transcript, or the
 // recording between it and the next command), and then what its row does not say: its kind and how it was sent, how long
 // it took, on a database as whom and how many rows, and its session. On the session's own page (without from) only
@@ -148,16 +159,17 @@ function kindText(t: I18n['t'], kind: string): string {
 export function CommandDetail({ c, from }: { c: CommandRecord; from?: string }) {
   const { t, format } = useI18n()
   const gone = c.session_state === 'gone'
-  const facts = [
+  const facts = ([
     from && [t('Kind'), kindText(t, c.kind)],
     from && [t('Through'), viaText(t, c.via)],
     c.duration_ms !== undefined && [t('Duration'), tookText(c.duration_ms, format)],
     !!c.database && [t('Database'), t('{database} as {user}', { database: c.database, user: c.database_user ?? '' })],
     c.rows !== undefined && [t('Rows'), format.number(c.rows)],
     !!c.prepared && [t('Parameters'), t('Not recorded')],
-    !!c.secrets?.length && [t('Vault items'), [...new Set(c.secrets.map(s => s.name || t('a personal item')))].join(', ')],
+    !!c.secrets?.length && [t('Vault items'), <UsedItems secrets={c.secrets} />],
+    from && !!c.reason && [t('Reason'), <span className="pre-wrap">{c.reason}</span>],
     from && !gone && !isOpen(c) && c.recording_available === false && [t('Replay'), t('Not recorded')],
-  ].filter((x): x is string[] => !!x)
+  ] as ([string, ReactNode] | false | '' | undefined)[]).filter(x => !!x)
   return (
     <>
       <CommandOutput seq={gone || c.running ? undefined : c.seq} command={from && c.command} none={gone ? t('No output kept') : undefined} />

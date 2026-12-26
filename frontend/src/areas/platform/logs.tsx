@@ -5,22 +5,19 @@
 // on its day when the time shown leaves it out, and even where the list leaves it out.
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
-import { api, errorText, say } from '../../lib/api'
-import { bytesText } from '../../lib/bytes'
-import { jobReason } from '../../lib/healing'
+import { api, errorText } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Link, setQuery, useQueryParam } from '../../lib/router'
-import { roleName, useCan, useMe } from '../../lib/session'
-import { scopeText, viaText } from '../../lib/words'
+import { useCan, useMe } from '../../lib/session'
+import { viaText } from '../../lib/words'
 import {
   Choose, ClearFilters, DataTable, ExportCSV, Mark, Moment, NoRecords, Only, PAGE, PageHeader, Pager, SearchRecords, setFilter, TimeRange, toast, useAsked, useFilters, usePaged, useTimeRange, Who,
 } from '../../ui'
 import type { Choices, Column } from '../../ui'
 import { WhoFilter } from '../access/filters'
 import { device, useMethodName } from './account'
-import { partText } from './changes'
-import { entryWords } from './entries'
 import type { AuditEntry } from './entries'
+import { useEntryWords } from './entry-words'
 import { auditActions, auditText, timelineOf } from './timeline'
 
 type Entry = { seq: number; time: string }
@@ -119,16 +116,6 @@ const parts: [RegExp, string, string][] = [
   [/^(settings|config_|migrate|timeline_export|create_page_link|revoke_page_links)/, 'settings', msg('Settings')], [/^/, 'user', msg('People')],
 ]
 const partOf = (action: string) => parts.find(([re]) => re.test(action))!
-
-// useEntryWords says what an entry was done to and its detail, in the reader's words.
-export function useEntryWords(): (e: AuditEntry) => { name: string; detail: string } {
-  const { t, format } = useI18n()
-  return e => entryWords(e, {
-    t, duration: format.duration, bytes: bytesText, fault: say, why: r => jobReason(t, r, r), scope: s => scopeText(t, s), part: k => partText(t, k),
-    role: r => ({ readonly: t('Read only'), custom: t('Custom') } as Record<string, string>)[r] ?? roleName(t, r),
-    time: x => (/^[\d-]{10}$/.test(x) ? format.date(x + 'T00:00') : format.moment(x)),
-  })
-}
 
 export function AuditPage({ selected }: { selected?: string }) {
   const { t } = useI18n()

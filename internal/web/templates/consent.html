@@ -1,17 +1,19 @@
 {{define "content"}}<h1 class="ol-auth-title">{{.Heading}}</h1>
+      {{with .About}}<p class="ol-hint">{{.}}</p>{{end}}
       {{if .Broken}}<div class="ol-alert ol-alert-danger" role="alert"><div class="ol-alert-body"><p>{{.Broken}}</p>{{if .BrokenWhy}}<p><code>{{.BrokenWhy}}</code></p>{{end}}</div></div>
       {{else}}
       {{if .Provenance}}<div class="ol-alert ol-alert-info" role="note"><div class="ol-alert-body"><p>{{.Provenance}}</p></div></div>{{end}}
       {{if .RedirectWarning}}<div class="ol-alert ol-alert-warning" role="alert"><div class="ol-alert-body"><p>{{.RedirectWarning}}</p></div></div>{{end}}
       {{if .Error}}<div class="ol-alert ol-alert-danger" role="alert"><div class="ol-alert-body"><p>{{.Error}}</p></div></div>{{end}}
-      <form method="post" action="/oauth/authorize" class="ol-stack">
+      <form method="post" action="/oauth/authorize" class="ol-stack" novalidate>
         <input type="hidden" name="csrf" value="{{.CSRF}}">
         {{range .Fields}}<input type="hidden" name="{{.K}}" value="{{.V}}">
         {{end}}{{range .Shown}}<input type="hidden" name="{{.K}}" value="{{.V}}">
         {{end}}
-        {{if .Agents}}<fieldset class="ol-fieldset"><legend class="ol-label">{{.L.Agent}}</legend>
-          {{range .Agents}}<label class="ol-check"><input class="ol-radio" type="radio" name="as" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span><span class="ol-mono">{{.Label}}</span> <span class="ol-hint">{{.Help}}</span></span></label>
-          {{end}}<label class="ol-check"><input class="ol-radio" id="as-new" type="radio" name="as" value="+" required{{if .New}} checked{{end}}><span>{{.L.New}}</span></label>
+        {{if .Agents}}<fieldset class="ol-fieldset"{{if .Choose}} aria-describedby="as-why"{{end}}><legend class="ol-label">{{.L.Agent}}</legend>
+          {{range .Agents}}<label class="ol-check"><input class="ol-radio" type="radio" name="as" value="{{.Value}}"{{if .Selected}} checked{{end}}><span><span class="ol-mono">{{.Label}}</span> <span class="ol-hint">{{.Help}}</span></span></label>
+          {{end}}<label class="ol-check"><input class="ol-radio" id="as-new" type="radio" name="as" value="+"{{if .New}} checked{{end}}><span>{{.L.New}}</span></label>
+          {{with .Choose}}<p class="ol-hint{{if $.Unchosen}} bc-wrong{{end}}" id="as-why"{{if $.Unchosen}} role="alert"{{end}}>{{.}}</p>{{end}}
         </fieldset>{{else}}<input type="hidden" name="as" value="+">{{end}}
         <div class="ol-stack bc-consent-new">
         <div class="ol-field">
@@ -21,7 +23,7 @@
         <fieldset class="ol-fieldset"><legend class="ol-label">{{.L.Role}}</legend>
           {{range .Roles}}<label class="ol-check"><input class="ol-radio" type="radio" name="preset" value="{{.Value}}"{{if .Selected}} checked{{end}}><span>{{.Label}} <span class="ol-hint">{{.Help}}</span></span></label>
           {{end}}</fieldset>
-        <fieldset class="ol-fieldset"><legend class="ol-label">{{.L.Machines}}</legend>
+        <fieldset class="ol-fieldset bc-consent-machines"><legend class="ol-label">{{.L.Machines}}</legend>
           <label class="ol-check"><input class="ol-radio" type="radio" name="machines" value="all"{{if .AllMachines}} checked{{end}}><span>{{.L.All}}</span></label>
           {{if .Machines}}<label class="ol-check"><input class="ol-radio" type="radio" name="machines" value="some"{{if not .AllMachines}} checked{{end}}><span>{{.L.Some}}</span></label>
           <div class="ol-cluster">{{range .Machines}}<label class="ol-check"><input class="ol-checkbox" type="checkbox" name="machine" value="{{.Value}}"{{if .Selected}} checked{{end}}><span class="ol-mono">{{.Label}}</span></label>{{end}}</div>{{end}}
@@ -43,7 +45,7 @@
         <p class="ol-hint">{{.Return}}</p>
         <div class="bc-consent-actions">
           <button class="ol-btn ol-btn-primary ol-btn-lg" type="submit" name="decision" value="allow">{{.L.Allow}}</button>
-          <button class="ol-btn ol-btn-secondary ol-btn-lg" type="submit" name="decision" value="deny" formnovalidate>{{.L.Deny}}</button>
+          <button class="ol-btn ol-btn-secondary ol-btn-lg" type="submit" name="decision" value="deny">{{.L.Deny}}</button>
         </div>
       </form>
       <p class="ol-hint">{{.SignedInAs}}</p>

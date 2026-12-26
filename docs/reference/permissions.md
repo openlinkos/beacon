@@ -37,7 +37,7 @@ An agent can do only what both its role and its owner's role allow. Within that,
 - A client that signs in through the browser signs in as one of the person's agents and may do what that agent may, except use Kubernetes clusters. The tokens and SSH keys it makes end with its sign-in.
 - An agent can have an end. From then on, all its tokens, sign-ins and SSH keys are refused, and none of them can outlast it.
 - A disabled agent is refused everywhere with `agent.disabled`: its tokens, SSH keys and sign-ins. What it has open closes, its [callback](webhooks.md#activity) is not called, and the jobs and self-healing rules it saved do not run. **Enable** gives everything back, so it needs what giving the agent a new token needs, a recent sign-in included; disabling needs only what managing the agent needs.
-- Agents and tokens that an agent made belong to their own owners, and keep working when it is disabled or deleted. The operation log lists what it made.
+- Agents and tokens that an agent made belong to their own owners, and keep working when it is disabled or deleted. The audit log lists what it made.
 - An agent's access is chosen on its page: all machines, clusters and databases, or the machines you name. [Access rules](#access-rules) can add more. It can never reach more than its owner can, and one with the role **Owner** is held to the same.
 - The API takes and returns the role as `role`. `preset`, its earlier name, still works. `GET /api/v1/me` and `whoami` describe an agent's role, owner, access and end in one line, `summary`.
 
@@ -99,7 +99,7 @@ Nobody, person or agent, gives more than they have: no role, scope, machine or t
 | Their labels, and the groups they are in | As above. When an access rule would then cover one more of them, also the access that this rule gives |
 | A **Core** machine, cluster or database, or the mark itself | An owner |
 | The account Beacon signs in to a machine with | A person or an agent. `root` only with `beacon machine` on Beacon's host |
-| A machine or cluster on Beacon's own host | `beacon machine` or `beacon kube` on that host |
+| A machine or cluster at Beacon's own `localhost` | `beacon machine` or `beacon kube` on that host. By the server's LAN or public address, as any other |
 | A database's login | A person or an agent |
 | The machine named in a monitor | `config:write`, `machines:write` and access to the machine |
 | Access to all machines, clusters and databases, for an agent or a token | A person, or an agent that has it |

@@ -158,7 +158,7 @@ An agent's activity callback sends it what people and agents do, as it is record
 | Kind | What is sent |
 | --- | --- |
 | `command` | Commands, SQL statements and requests to clusters |
-| `session` | Sessions, opened and closed |
+| `session` | Sessions, opened and closed. A session of one command is in `command` alone |
 | `file` | File transfers and edited files |
 | `secret` | What is done in the vault. Never a secret itself |
 | `access` | Roles, people, groups, access rules and access to vault items and collections |

@@ -118,7 +118,7 @@ func TestBulkChecksEachItemAsAlone(t *testing.T) {
 		t.Fatalf("trashed: %v", trashed)
 	}
 	lines := bot.lines()
-	if last := lines[len(lines)-1]; !strings.Contains(last, "alice performed vault.item.trash on 2 vault items via console: Ops DB, Ledger") {
+	if last := lines[len(lines)-1]; !strings.Contains(last, "alice moved 2 vault items to the trash via console: Ops DB, Ledger") {
 		t.Fatalf("chat: %q", lines)
 	}
 	if got := bulk(e.bob, BulkInput{Action: BulkPurge, IDs: []string{mail.ID}}); got[mail.ID] != "denied" {

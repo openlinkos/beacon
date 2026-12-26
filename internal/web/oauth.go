@@ -41,7 +41,9 @@ type consentLabels struct {
 type consentPage struct {
 	shell
 	L                  consentLabels
-	Heading            string
+	Heading, About     string
+	Choose             string // what is missing when no agent is chosen; Unchosen: they answered without
+	Unchosen           bool
 	Fields             []kv
 	Agents             []option // the person's, to act as; none: the client gets a new one
 	Shown              []kv     // the state each of them is shown in, by its field
@@ -105,7 +107,7 @@ func (s *Server) oauthBroken(w http.ResponseWriter, r *http.Request, p *oauth.Pr
 func (s *Server) consentLabels() consentLabels {
 	return consentLabels{
 		Agent: s.t("Agent"), New: s.t("New agent"), Name: s.t("Name"),
-		Role: s.t("Role"), Machines: s.t("Machines"), Some: s.t("Only these"),
+		Role: s.t("Role"), Machines: s.t("Machines"), Some: s.t("Selected machines"),
 		Duration: s.t("Valid for"), Allow: s.t("Allow"), Deny: s.t("Deny"),
 		All:      s.t("All machines, clusters and databases, including those added later"),
 		Password: s.t("Password"), Code: s.t("Code"),
@@ -182,6 +184,7 @@ type consentChoice struct {
 	Machines         store.MachineAccess
 	Duration         int // index in oauth.Durations
 	Problem          string
+	Unchosen         bool // they allowed it without choosing an agent
 	Confirm          *consentConfirm
 }
 
@@ -282,21 +285,22 @@ func (s *Server) newAgentName(base, username string) string {
 func (s *Server) consentProvenance(page *consentPage, q oauth.Request) {
 	switch {
 	case q.Document():
-		page.Provenance = s.t("Its name and return address come from a document on %s. Allow it only if you expect a client from that site.", q.DocumentHost())
+		page.Provenance = s.t("This client is from %s. Allow only a sign-in you started yourself.", q.DocumentHost())
 	case !q.Registered.IsZero():
-		page.Provenance = s.t("It registered itself at %s under a name it chose, as anyone can under any name. Allow it only if you just started this sign-in.", s.clock(q.Registered))
+		page.Provenance = s.t("This client registered at %s and chose its name itself. Allow only a sign-in you started yourself.", s.clock(q.Registered))
 	}
 	if !q.RedirectLocal() {
-		page.RedirectWarning = s.t("Your answer and the sign-in code go to the website %s, not to a program on this computer. Allow it only if you trust that site.", q.FormAction())
+		page.RedirectWarning = s.t("This signs in the website %s, not a program on this computer. Allow it only if you trust that site.", q.FormAction())
 	}
 }
 
 func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, q oauth.Request, status int, c consentChoice) {
 	name := q.ClientName
-	page := consentPage{shell: s.bare(s.t("Allow %s", name)), L: s.consentLabels(), Heading: s.t("%s wants to use Beacon as you", name),
-		New: c.As == asNew, AgentName: c.Name, Roles: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), Error: c.Problem, Confirm: c.Confirm,
+	page := consentPage{shell: s.bare(s.t("Allow %s", name)), L: s.consentLabels(), Heading: s.t("%s wants to sign in to Beacon", name),
+		About: s.t("It signs in as an agent, which has an identity of its own and acts for you within what you allow."),
+		New:   c.As == asNew, AgentName: c.Name, Roles: s.presetOptions(v.Account.Role, c.Preset), AllMachines: c.Machines.IsAll(), Error: c.Problem, Confirm: c.Confirm,
 		SignedInAs: s.t("Signed in as %s (%s).", v.Account.DisplayName, v.Account.Username),
-		Return:     s.t("Either answer returns you to %s.", q.FormAction())}
+		Return:     s.t("You go back to %s afterwards.", q.FormAction())}
 	s.consentProvenance(&page, q)
 	page.CSRF = v.Session.CSRF
 	for k, vals := range q.Fields() {
@@ -310,6 +314,9 @@ func (s *Server) consentForm(w http.ResponseWriter, r *http.Request, v *viewer, 
 		}
 	}
 	page.New = page.New || len(page.Agents) == 0
+	if !page.New && !slices.ContainsFunc(page.Agents, func(o option) bool { return o.Selected }) {
+		page.Choose, page.Unchosen = s.t("Choose which agent it signs in as."), c.Unchosen
+	}
 	for _, m := range s.Store.Machines() {
 		if v.Principal.Covers(m.Name) { // a new agent: what the person reaches
 			page.Machines = append(page.Machines, option{Value: m.Name, Label: m.Name, Selected: !c.Machines.IsAll() && c.Machines.Names(m.Name)})
@@ -376,6 +383,9 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := consentChoice{As: f.Get("as"), Name: strings.TrimSpace(f.Get("agent")), Preset: f.Get("preset"), Machines: store.AllAccess()}
+	if f.Get("machines") == "some" { // what they chose stays chosen, whatever else is asked again
+		c.Machines = store.NamedAccess(f["machine"]...)
+	}
 	i, err := strconv.Atoi(f.Get("duration"))
 	if err != nil || i < 0 || i >= len(oauth.Durations) {
 		i = 1
@@ -401,7 +411,8 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		a, ok := s.Store.Agent(c.As)
 		switch {
 		case c.As == "":
-			again(http.StatusBadRequest, s.t("Choose an agent."))
+			c.Unchosen = true
+			again(http.StatusBadRequest, "")
 			return
 		case !ok || a.Owner != v.Account.Username: // somebody else's is not there either
 			again(http.StatusBadRequest, s.t("You have no agent called %s. Choose another.", c.As))
@@ -509,11 +520,15 @@ func (s *Server) consentNew(v *viewer, f url.Values, c *consentChoice) string {
 	if !store.PresetWithin(c.Preset, v.Account.Role) {
 		return s.t("Choose a role from the list.")
 	}
+	if c.Preset == store.PresetAuditor { // which signs in to no machine, and is asked for none
+		c.Machines = store.NamedAccess()
+		return ""
+	}
 	return s.consentMachines(v, f, c)
 }
 
 // consentMachines reads the machines the person chose into c, and returns what to ask again: no machine ticked
-// under only these, a machine that is not enrolled or that they do not reach.
+// under selected machines, a machine that is not enrolled or that they do not reach.
 func (s *Server) consentMachines(v *viewer, f url.Values, c *consentChoice) string {
 	reached := map[string]bool{}
 	for _, m := range s.Store.Machines() {

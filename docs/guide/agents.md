@@ -23,7 +23,7 @@ Each agent you connect to Beacon, such as Claude Code or a chat bot, has an iden
    A token is shown only once. Copy it before you close the window.
    :::
 
-4. For Claude Code and Codex, the page in the browser has your agent chosen already. Click **Allow**.
+4. For Claude Code and Codex, check in the browser that your agent is chosen, and click **Allow**. An agent with the role **Owner** you choose yourself.
 
    ![The page in the browser, with the agent to sign in as](/media/guide/agent-consent-en.webp)
 
@@ -49,17 +49,17 @@ Open the agent under **User management › Agents**. **Basic** shows its role, m
 
 On the agent's page, click **Give access** beside **Vault** and choose a collection or **My vault**. For a single item, open it in the **Vault** and use **Access**.
 
-**View without secrets** is enough when a request, a command on a machine or a configuration file needs the secret: Beacon [puts it in](../reference/vault.md#use), and the agent receives the result. An agent that runs commands on a machine can still get at a secret used there if it sets out to, so give it only items you would trust it with. With the [other permissions](../reference/vault.md#agents) it reads secrets or looks after the items for you.
+**Use only** is enough when a request, a command on a machine or a configuration file needs the secret: Beacon [puts it in](../reference/vault.md#use), and the agent receives the result. An agent that runs commands on a machine can still get at a secret used there if it sets out to, so give it only items you would trust it with. With the [other permissions](../reference/vault.md#agents) it reads secrets or looks after the items for you.
 
 ## Fill in a value for an agent {#inputs}
 
 An agent that sets something up for you may need a password or a webhook address. It asks for it with an input request, and you enter the value on a page of Beacon instead of in the conversation.
 
 1. Open the address the agent gives you. You also find the request under **To handle** on the overview and, when Beacon can send email, in your mailbox.
-2. Check what the request changes and where it points. A warning tells you when the agent changed it in the last 7 days, or can read the value where it is kept.
+2. Check what the request changes and where it points. A warning tells you when the agent changed it in the last 7 days, when a cluster's certificate is not checked, or when the agent can read the value where it is kept.
 3. Enter the value and click **Submit values**. To refuse, click **Decline request**. The agent reads your note.
 
-The request is then made with the agent's permissions, and the agent learns whether it worked. If the address or anything else shown has changed since you opened the page, nothing is sent and you check it again. A request is open for 7 days.
+The request is then made with the agent's permissions, and the agent learns whether it worked, never the value. When the value is refused, correct it and submit again, up to five times in all. If the address or anything else shown has changed since you opened the page, nothing is sent and you check it again. A request is open for 7 days.
 
 ## See what it did {#review}
 
@@ -68,7 +68,7 @@ On the agent's page, choose **Timeline** from the **⋯** menu. It lists the com
 ## Withdraw its access {#stop}
 
 - **Keep it off the machines**: click **Edit** beside **Machines** and choose **No machines**. Its open sessions are closed immediately.
-- **Disconnect it completely**: choose **Disable** from the **⋯** menu, and **Enable** to let it back in. **Delete agent** is for good.
+- **Disconnect it completely**: click **Disable** on its page, and **Enable** to let it back in. **Delete agent** in the **⋯** menu is for good.
 - **Stop everyone**: under **Bastion › SSH access**, click **Pause all SSH access**. This [pauses](access.md#stop) people as well.
 
 ## Next {#next}

@@ -6,15 +6,15 @@
 
 - An agent that may use all machines can now use every cluster and database its owner may use too, including those added later. The choice is now called **All machines, clusters and databases**, and `-machines all` means the same.
 - An agent can have the role **Owner** and administer Beacon for you: people, agents, groups, access rules, settings, notification channels and self-healing rules. You choose this role by hand, for an owner's agent only, and the agent can never do more than its owner.
-- In the vault, an agent's access has four permissions: **View without secrets**, **View**, **Edit** and **Manage**. You give it on an item, a collection or **My vault**.
+- In the vault, an agent's access has four permissions: **Use only**, **View**, **Edit** and **Manage**. You give it on an item, a collection or **My vault**.
 - With that access, an agent can read, add, change and delete items, import and export them over the API, and give other agents access, within what its owner may do.
 - MCP has two new tools, `save_secret` and `delete_secret`, with which an agent adds, changes and deletes vault items. Their answers show no secrets.
-- When an agent needs a password or another value it should not see, it can ask you with the MCP tool `request_input` or `POST /api/v1/inputs`. You see the call it prepared, what it changes and where that points, and fill in the value. The agent learns whether the call worked, never the value, and nothing is sent if the target changed after you looked. A call that could not succeed is refused before you are asked.
+- When an agent needs a password or another value it should not see, it can ask you with the MCP tool `request_input` or `POST /api/v1/inputs`. You see who asks and why, what will happen and where the value goes, and fill it in. The agent learns whether the call worked, never the value, and nothing is sent if the target changed after you looked. A value that is refused can be corrected and submitted again, 5 times at most.
 - `POST /api/v1/silences` silences every alert with the labels you name, for up to 24 hours.
 - An agent can set Beacon up and administer it over MCP, as far as its role allows. `get_setup` lists what is still missing and the tool for each step, and `search_api` and `call_api` reach every route of the REST API, down to the settings of each type of notification channel.
 - The list of MCP tools takes far less of an agent's context at the start of a conversation.
-- **Getting started** on the overview begins with connecting an agent, and a notification channel counts once a test has arrived by it. `GET /api/v1/setup` returns the same list.
-- An agent can now use a password or a key from the vault in a command or a file on a machine without seeing it. **View without secrets** is enough. Beacon takes the value out of the output, the recording and the records, which protects against accidents and not against an agent that sets out to get it: give an agent on machines only what you would trust it with.
+- **Getting started** on the overview is now a list in order, and each step opens the form that does it. It begins with connecting an agent, and notifications count as set up once critical alerts go to a channel that has delivered a test. `GET /api/v1/setup` returns the same list.
+- An agent can now use a password or a key from the vault in a command or a file on a machine without seeing it. **Use only** is enough. Beacon takes the value out of the output, the recording and the records, which protects against accidents and not against an agent that sets out to get it: give an agent on machines only what you would trust it with.
 - `use_secret` also signs in with a login's username and password, takes a method and headers, and answers with the headers for paging and rate limits. An API credential can allow several methods, under **Other methods**. A login is used only where its **Match** allows. An agent needs a secret of at least 8 characters and, unless it may read the item, one that is not weak.
 - When a service gives the secret back in its answer to `use_secret`, Beacon withholds the answer, records it and raises an alert. Whoever may not read the item cannot use it in requests from then on, until someone who manages it chooses **Resume use** on its page.
 - `beacon vault run` starts a program on an agent's own computer with secrets from the vault in its environment. The agent needs the permission **View**.
@@ -24,28 +24,41 @@
 - With an **Activity callback** on its page, an agent is sent what people and other agents do, seconds after it is recorded. The guide page "Supervise agents" shows how to use it.
 - In the API, the timeline, the audit log and the commands take `after`, so that a program reads on where it stopped and misses nothing.
 - You can disable an agent on its page and enable it again later. Meanwhile its sessions are closed, its tokens and keys are refused, and the jobs and self-healing rules it saved do not run.
-- Beacon raises an alert when someone is given the role **Owner**, when sign-ins fail repeatedly on an account or from an address, when an agent reads many secrets and when a service gives a secret back. Turn each on or off under **Monitoring › Notification rules**.
+- An alert about a person or an agent links to their page, and an owner can end it on the alert's page.
+- Beacon raises an alert when someone is given the role **Owner**, except by an owner to their own agent, when sign-ins fail repeatedly on an account or from an address, when an agent reads many secrets and when a service gives a secret back. Turn each on or off under **Monitoring › Notification rules**.
 - **Connect agent** under **User management › Agents** sets an agent's role, machines, vault access and end in one dialog, then shows what to paste into Claude Code, Codex, Cursor, another MCP client such as a hosted chat bot, or the command line.
 - An agent's page shows its role, machines, vault access and end on one tab, and each is changed there.
 - An agent can have an end, after which its tokens, sign-ins and SSH keys stop working.
+- When you add a notification channel, one choice, **Used for**, decides whose alerts it receives. Each type is listed once, and a webhook URL stays readable while you type it.
+- The record of a command names the vault items it was given and shows the agent's reason. The timeline, an item's activity and the alert chat say which agent used which password for a command on which machine.
 - `beacon agent add` prints what to paste into each client, and `beacon setup` ends with how to connect your agent. The role is now set with `-role`; `-preset` still works.
 
 #### Fixed
 
-- Changes to monitors, notification channels, settings and vault items made in the console are now recorded as made in the console. The operation log said API before.
-- The reason and the run an agent gives are now recorded on everything it changes. The operation log left them out for agents, groups, access rules, monitors, notification channels and settings.
+- Changes to monitors, notification channels, settings and vault items made in the console are now recorded as made in the console. The audit log said API before.
+- The reason and the run an agent gives are now recorded on everything it changes. The audit log left them out for agents, groups, access rules, monitors, notification channels and settings.
 - A request with an API credential is no longer sent to a private address when the endpoint's name leads to one. For a service in your own network, add its host to **Allowed API hosts** under **Vault › Settings**.
 - The page that opens when a client signs in lists your agents, so that Claude Code signs in as the agent you made for it and not as a second one. When something is wrong there, it says what.
+- The timeline now shows a single command, or a single file read or written, on one line. Before, its session had a second one.
+- **Recipients** asks for chat IDs only for the chats that have a channel, and refuses an ID for a chat without one. IDs already saved stay.
+- Adding the server Beacon runs on by `localhost` is refused with what to do instead: use its LAN or public address.
+- An auditor's page no longer says it can use all machines: an auditor reads every record and signs in to no machine.
+- An agent or a person can no longer be saved with **Selected machines** and none chosen.
+- On the page where you allow an agent to sign in, the machines you selected stay selected when its name has to be corrected. Before, the choice went back to all machines.
+- The dialog that pauses SSH access now says that sessions on clusters and databases close too.
+- On a phone, **Disable** is a button on an agent's page, and nothing moves into the place of **Acknowledge** once you have pressed it.
+- An empty list now has the button that adds its first entry, and a count of one is written in the singular.
 - A change to an agent's role or machines now reaches clients that signed in through the browser at their next request, without signing in again.
 
 #### Before you upgrade
 
 - Self-healing rules that call an address or start a GitHub workflow no longer run for alerts sent with an `alerts:send` token, as rules that run a job never did. If one should, turn on **Also run for external alerts** in the rule.
 - An agent or a token that already had all machines keeps the machines alone. To add clusters and databases, choose **All machines, clusters and databases** on the agent's page, and have clients that signed in through the browser sign in again.
-- An agent with the permission **View without secrets** could only send an API credential's request. It can now also use the item's secret in commands and files on the machines it can log in to, and send requests with a login. End the access where this is too much.
+- An agent's vault permission **View without secrets** is now called **Use only**. Such an agent could only send an API credential's request. It can now also use the item's secret in commands and files on the machines it can log in to, and send requests with a login. End the access where this is too much.
 - A client that signed in through the browser with fewer machines or a lower role than its agent keeps that limit until its sign-in ends, and its agent's page shows it under **Credentials**. Sign in again to have it follow the agent.
 - An operator can now give in an access rule only what they may use themselves. Rules you have stay as they are, and an owner can still give everything.
 - A job someone else saved can now be switched on only by an owner, or by you when your own agent saved it. Before, any operator could. Switching it off and deleting it are as before.
+- In the API and MCP, the timeline no longer has a `session` event for a session of one command or one file. Scripts read the `command` or `file` event instead, which has the session's id.
 - Only an owner, or an owner's agent with the role **Owner**, can now resume SSH access after a pause. Operators can still pause it, and `beacon ssh resume` on the host works as before.
 - An agent with the role **Operator** can now end sessions and, with access to all machines, change access rules within its own access. A **Custom** agent with `accounts:write` can now manage people and agents. Check your agents under **User management › Agents**, and choose a smaller role where this is too much.
 - An agent you let **Read the secrets** can now download the attachments too, and export a collection it was given when its owner manages that collection. End the access where this is too much.

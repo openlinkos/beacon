@@ -81,9 +81,9 @@ A check opens a sign-in in the machine's log. With `off`, machines are checked o
 | Setting | Default | Values | What it does |
 | --- | --- | --- | --- |
 | **Recipient**<br>`feishu.on_call.name` |  |  | The name on cards. Only recipients can use the buttons in the chat, so only an owner changes the recipients |
-| **Feishu open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | One recipient needs it for the Feishu app |
-| **Telegram user ID**<br>`feishu.on_call.telegram_id` |  | A number |  |
-| **Slack member ID**<br>`feishu.on_call.slack_id` |  | `U…`, `W…` |  |
+| **Feishu open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | One recipient needs it for the Feishu app, and it is asked for once there is one |
+| **Telegram user ID**<br>`feishu.on_call.telegram_id` |  | A number | Asked for once there is a Telegram channel |
+| **Slack member ID**<br>`feishu.on_call.slack_id` |  | `U…`, `W…` | Asked for once there is a Slack channel |
 | **Critical alerts go to**<br>`escalation.critical.channel` | The first one set up | `app`, `webhook`, `none` | The Feishu app, the group bot, or only the channels of the monitor |
 | **Buzz recipients in Feishu after**<br>`escalation.critical.buzz` | `10m` with the app | `0s`: never | When nobody has acknowledged by then. The same for the two below |
 | **Send to Pushover after**<br>`escalation.critical.pushover` | `15m` with Pushover | `0s`: never |  |

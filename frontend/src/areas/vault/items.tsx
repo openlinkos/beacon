@@ -10,7 +10,7 @@ import { Icon } from '../../icons'
 import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { openRow } from '../../lib/panels'
-import { href, Link, navigate } from '../../lib/router'
+import { href, Link, navigate, useFormLink } from '../../lib/router'
 import { DataTable, Dialog, EmptyState, Menu, PageHeader, copyText, toast, useAsk, useConfirm, useNarrow } from '../../ui'
 import type { Column, MenuItem } from '../../ui'
 import { CollectionsDialog, FolderDialog, useBulk } from './bulk'
@@ -44,6 +44,7 @@ export function ItemsPage({ selected, collection, query }: { selected?: string; 
   const manages = useManagesVault()
   const narrow = useNarrow()
   const [adding, setAdding] = useState<ItemType | null>(null)
+  useFormLink('add', () => setAdding('login'))
   const [addingCollection, setAddingCollection] = useState(false)
   // The new item takes the empty form's place in the dialog.
   useEffect(() => { if (selected) setAdding(null) }, [selected])
@@ -112,6 +113,7 @@ export function ItemsPage({ selected, collection, query }: { selected?: string; 
         : filter.collection ? (filter.collection === 'personal' ? t('My vault') : allCollections.find(c => c.id === filter.collection)?.name ?? t('Collection'))
           : t('All items')
   const add = () => setAdding((filter.type as ItemType) || 'login')
+  const newItem = <button type="button" className="button primary" onClick={add}><Icon name="plus" size="xs" /><span>{t('New item')}</span></button>
   const chosen = allCollections.find(c => c.id === filter.collection)
   const folder = allFolders.find(f => f.id === filter.folder)
   // where each item lives, unless it is where all of them do
@@ -135,7 +137,7 @@ export function ItemsPage({ selected, collection, query }: { selected?: string; 
             </button>
           ) : filter.collection === 'personal' && <button type="button" className="link-button" onClick={() => manage('personal')}>{t('Agents')}</button>} actions={(
             <>
-              <button type="button" className="button primary" onClick={add}><Icon name="plus" size="xs" /><span>{t('New item')}</span></button>
+              {newItem}
               <Link className="button icon-only" href={href('/vault/tools/import')} aria-label={t('Import')} title={t('Import')}><Icon name="upload" size="xs" /></Link>
             </>
           )} />
@@ -156,7 +158,7 @@ export function ItemsPage({ selected, collection, query }: { selected?: string; 
             activeKey={selected}
             empty={(
               <EmptyState icon={filter.trash ? 'trash' : filter.archived ? 'archive' : 'lock'}
-                title={filter.trash ? t('The trash is empty') : filter.archived ? t('The archive is empty') : t('No items')} />
+                title={filter.trash ? t('The trash is empty') : filter.archived ? t('The archive is empty') : t('No items')} action={!filter.trash && !filter.archived && newItem} />
             )}
           />
         </div>

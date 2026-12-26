@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-b9ffeb01
+sourceHash: sha256-0b81ec60
 ---
 
 # 通知渠道类型
@@ -115,9 +115,11 @@ sourceHash: sha256-b9ffeb01
 | --- | --- | --- |
 | **适用级别** | `severities` | 接收哪些级别的告警：严重、警告、提示。都不选表示全部 |
 | **适用时段** | `hours` | 什么时间接收：星期、开始和结束时间，最多 20 条，时区在**系统设置 › 常规**里设置。不添加表示全天 |
-| **接收所有监控项的告警** | `every_monitor` | 接收所有监控项的告警，包括选了其他渠道的监控项，也包括不属于任何监控项的告警 |
-| **新监控项默认使用** | `default` | 新监控项自动使用这个渠道。监控项没有选渠道时，告警发到默认渠道，不属于任何监控项的告警也发到这里 |
-| **添加到所有监控项** | `apply_to_all` | 加到已有的监控项上 |
+| **用于：所有监控项** | `every_monitor` | 接收所有监控项的告警，包括选了其他渠道的监控项，也包括不属于任何监控项的告警 |
+| **用于：未指定渠道的监控项** | `default` | 接收没有选渠道的监控项的告警，也接收不属于任何监控项的告警。新建监控项时已选好它 |
+| **用于：指定了它的监控项** | 上面两项都不设 | 只接收在设置里选了它的监控项的告警 |
+| **用于：通知规则** | [通知规则渠道](#rule-channels) | 飞书群机器人、Pushover 和 Bark 可选 |
+|  | `apply_to_all` | 加到已有的监控项上，仅 API 可用 |
 | **消息模板** | `title_template`、`body_template` | [自定义内容](#message-templates) |
 
 - 适用时段开始时，仍在触发的告警会补发一次，除非已有人认领或静默。
@@ -174,8 +176,8 @@ sourceHash: sha256-b9ffeb01
    | `im:chat:readonly` | 查询群和群成员 |
 
 3. 把应用加入告警群。在开放平台的 API 调试台里用这个应用查询：群的 `chat_id`（`oc_…`）用 [`GET /im/v1/chats`](https://open.feishu.cn/document/server-docs/group/chat/list)，每个人的 open ID（`ou_…`）用 [`GET /im/v1/chats/{chat_id}/members`](https://open.feishu.cn/document/server-docs/group/chat-member/get)。
-4. 在 Beacon 的**监控 › 通知规则**里添加接收人，填写**飞书 open ID**。
-5. 在**监控 › 通知渠道**里添加**飞书应用**，填写**飞书版本**、**告警群 ID**、**应用 ID** 和**应用密钥**。
+4. 在 Beacon 的**监控 › 通知渠道**里添加**飞书应用**，填写**飞书版本**、**告警群 ID**、**应用 ID** 和**应用密钥**，再填第一位接收人和对应的 open ID。
+5. 其他处理告警的人，在**监控 › 通知规则**里添加，填写各自的**飞书 open ID**。
 6. 回到开放平台，在**事件与回调 › 回调配置**里选择**使用长连接接收回调**。Beacon 连上之后，飞书才允许保存。
 7. 添加回调**卡片回传交互**（`card.action.trigger`），再发布一次。
 
@@ -192,7 +194,7 @@ sourceHash: sha256-b9ffeb01
 
 ## 通知规则渠道 {#rule-channels}
 
-类型列表里的**通知规则**一组有四种渠道，每种只能添加一个。它们接收所有监控项的告警，[告警升级](config.md#escalation-and-acknowledgements)也用它们。
+飞书应用，以及**用于**设为**通知规则**的飞书群机器人、Pushover 和 Bark，是通知规则使用的渠道，每种只能添加一个。它们接收所有监控项的告警，[告警升级](config.md#escalation-and-acknowledgements)也用它们。
 
 | 渠道 | 要填什么 | 用途 |
 | --- | --- | --- |

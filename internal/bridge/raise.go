@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
@@ -86,8 +87,11 @@ func raisedBy(g *store.Group) string {
 
 // RaiseAlert raises an alert, says it anew, or ends it. The same name and labels are the same alert: raised
 // again it keeps when it began and takes the new words, severity and end. Who raised it ends it, and so does
-// whoever administers (store.Principal.Administers).
+// whoever administers (store.Principal.Administers), who also ends Beacon's own about accounts and records.
 func (b *Bridge) RaiseAlert(_ context.Context, who Actor, in RaiseInput) (Raised, error) {
+	if in.Resolved && slices.Contains(config.OwnAlerts, in.Name) {
+		return b.endOwn(who, in)
+	}
 	if b.d.Raise == nil {
 		return Raised{}, errors.New("this Beacon has no router to raise an alert with")
 	}
@@ -204,6 +208,48 @@ func (b *Bridge) endRaised(who Actor, labels map[string]string, now time.Time) (
 	return last, b.d.Store.ChangeRaisedAlerts(nil, 0, drop, now, entries...)
 }
 
+// endOwn ends Beacon's own alerts of a name about accounts or records that have these labels, for whoever
+// administers. Only those that a group has: people have been told of them.
+func (b *Bridge) endOwn(who Actor, in RaiseInput) (Raised, error) {
+	if p, ok := b.caller(who); !ok || !p.Administers() || b.d.EndOwn == nil || in.Machine != "" {
+		return Raised{}, ErrNotRaised
+	}
+	now := b.now().UTC()
+	var out Raised
+	for _, g := range b.d.Store.Groups() {
+		for _, a := range g.Alerts {
+			if a.Status != "firing" || !g.Firing() || sent(&g, a) || a.Labels["alertname"] != in.Name || !hasLabels(a.Labels, in.Labels) {
+				continue
+			}
+			ended, err := b.d.EndOwn(a.Labels)
+			if err != nil {
+				return Raised{}, err
+			}
+			if !ended {
+				continue
+			}
+			if err := b.d.Store.Audit(store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "end_alert", Target: g.ID, Run: who.Run, Reason: who.Reason,
+				Detail: clean(in.Name+": "+a.Annotations["summary"], 500, false)}); err != nil {
+				return Raised{}, err
+			}
+			out = Raised{Status: "resolved", AlertID: g.ID, Name: in.Name, Severity: a.Labels["severity"], Labels: a.Labels, RaisedAt: a.StartsAt, EndsAt: now, Ended: out.Ended + 1}
+		}
+	}
+	if out.Ended == 0 {
+		return Raised{}, ErrNotRaised
+	}
+	return out, nil
+}
+
+func hasLabels(has, asked map[string]string) bool {
+	for k, v := range asked {
+		if has[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
 // standing are the alerts sender raised, or anyone where it is "", that stand and have labels: these and no
 // others with exactly, apart from the severity.
 func (b *Bridge) standing(sender string, labels map[string]string, exactly bool, now time.Time) []store.RaisedAlert {
@@ -211,12 +257,7 @@ func (b *Bridge) standing(sender string, labels map[string]string, exactly bool,
 		if sender != "" && a.Sender != sender || exactly && len(a.Labels) != len(labels)+1 {
 			return true
 		}
-		for k, v := range labels {
-			if a.Labels[k] != v {
-				return true
-			}
-		}
-		return false
+		return !hasLabels(a.Labels, labels)
 	})
 }
 

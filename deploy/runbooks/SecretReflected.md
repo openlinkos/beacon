@@ -8,7 +8,7 @@ Each time is an alert of its own, which stands for an hour. From the first on, B
 
 ## What to check
 
-1. Which item and which address: the operation log, filtered by whoever used it (`GET /api/v1/timeline?actor=NAME&kinds=secret`), as **Answer held the secret**.
+1. Which item and which address: the audit log, filtered by whoever used it (`GET /api/v1/timeline?actor=NAME&kinds=secret`), as **Answer held the secret**.
 2. Does the request belong to what they were asked to do? An address nobody expected, or a body full of candidates, does not.
 
 ## How to fix
@@ -19,6 +19,6 @@ Then let the item be used again: **Resume use** on its page, or `POST /api/v1/va
 
 ## How to verify
 
-No new entry of the kind in the operation log; the alert resolves by itself after an hour.
+No new entry of the kind in the audit log; the alert resolves by itself after an hour.
 
 To be told no longer: Monitoring, Notification rules, Security alerts.

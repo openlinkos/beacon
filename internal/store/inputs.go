@@ -20,6 +20,10 @@ import (
 // values go, never a value: they go from the person's request into the call and nowhere else. The body and
 // what is kept of the answer are sealed with a key derived from the master key (SetInputKey).
 //
+// Values the call refuses without taking any are the person's to correct, up to MaxInputTries times: the request is
+// open again, with its body and none of the values, and whoever asked reads the refusal's code (ReopenInput).
+// Anything else the call answers ends it, so that it succeeds once.
+//
 // The call is made as who asked, and whether they still may is read when a person fills it in: with the very
 // credential that asked, as it is then (askerIn). The person lends no right of theirs. One person may fill it in
 // (MayFill), and what became of it is for them and for that credential alone (AskedBy).
@@ -31,6 +35,8 @@ const (
 	InputTTL = 7 * 24 * time.Hour
 	// InputKept is how long after that, or after it was answered, a request can be read.
 	InputKept = 7 * 24 * time.Hour
+	// MaxInputTries is how often a person's values may be refused before the request ends.
+	MaxInputTries = 5
 	// MaxOpenInputs is how many requests one agent or token may have open at once.
 	MaxOpenInputs = 20
 	// inputCallTime is how long the call of a filled request may take at most: one without an outcome after
@@ -77,10 +83,12 @@ type InputRequest struct {
 	State     string       `json:"state"`
 	By        string       `json:"by,omitempty"` // the person who answered
 	Answered  time.Time    `json:"answered,omitzero"`
-	Note      string       `json:"note,omitempty"`   // why it was declined
-	Status    int          `json:"status,omitempty"` // of the call's answer; 0 while it is being made
-	Sealed    []byte       `json:"sealed,omitempty"` // the body, gone once it was answered
-	Answer    []byte       `json:"answer,omitempty"` // what is kept of the call's answer, sealed
+	Note      string       `json:"note,omitempty"`    // why it was declined
+	Tries     int          `json:"tries,omitempty"`   // how often the call refused a person's values
+	Refused   string       `json:"refused,omitempty"` // the code it last did so with
+	Status    int          `json:"status,omitempty"`  // of the call's answer; 0 while it is being made
+	Sealed    []byte       `json:"sealed,omitempty"`  // the body, gone while the call is made and after it
+	Answer    []byte       `json:"answer,omitempty"`  // what is kept of the call's answer, sealed
 
 	// Owner is the person the asker acts for as this was read, "" for a token of its own; Live whether the
 	// asker's credential still works.
@@ -347,6 +355,31 @@ func (s *Store) answerInput(id string, by Principal, change func(*InputRequest),
 // whatever becomes of the call. It returns the body with its blanks, and who to make the call as.
 func (s *Store) FillInput(id string, by Principal, record func(InputRequest) []AuditEntry) (InputRequest, []byte, Principal, error) {
 	return s.answerInput(id, by, func(r *InputRequest) { r.State = InputDone }, record)
+}
+
+// ReopenInput has a person correct the values of a filled request, whose call took none of them and answered code.
+// r and body are what FillInput gave: only the answer they are of is taken back, while no outcome of it is kept. It
+// answers false, and leaves the request closed, once the values were refused MaxInputTries times.
+func (s *Store) ReopenInput(r InputRequest, body []byte, code string) (InputRequest, bool, error) {
+	var kept InputRequest
+	reopened := false
+	err := s.db.Update(func(tx kv.Tx) error {
+		var ok bool
+		if kept, _, ok = inputIn(tx, r.ID, s.now()); !ok || kept.State != InputDone || kept.Status != 0 || kept.By != r.By || !kept.Answered.Equal(r.Answered) {
+			return ErrNotFound
+		}
+		kept.Tries++
+		kept.Refused = code
+		if reopened = kept.Tries < MaxInputTries; reopened {
+			var err error
+			if kept.Sealed, err = s.sealInput(kept, "body", body); err != nil {
+				return err
+			}
+			kept.State, kept.By, kept.Answered = InputOpen, "", time.Time{}
+		}
+		return putInput(tx, kept)
+	})
+	return kept, reopened && err == nil, err
 }
 
 // DeclineInput closes the open request id without the call, with by's note.

@@ -7,7 +7,8 @@ Once Beacon is [installed](install.md) and you are signed in, work through these
 If you work with an agent, such as Claude Code, connect it first, so that it can help with the next steps.
 
 1. Open **User management › Agents** and click **Connect agent**. Choose your **Client** and the **Role**: **Owner** lets the agent set Beacon up for you. Then click **Connect agent** again.
-2. Paste what the next window shows where the client needs it. For Claude Code, that is a command to run in a terminal. A page then opens in your browser, where you click **Allow**.
+2. Paste what the next window shows where the client needs it. For Claude Code, that is a command to run in a terminal.
+3. A page opens in your browser. Under **Agent**, choose the agent you just connected, and click **Allow**.
 
 Now an agent with the role **Owner** can do the next step when you ask it, for example: "Monitor https://example.com in Beacon." You can [lower its role](agents.md#change) at any time.
 
@@ -27,7 +28,7 @@ Databases, scheduled jobs and certificate expiry can be monitored in the same wa
 
 ![The Add channel dialog after a test was sent](/media/guide/channel-add-en.webp)
 
-For your first channel, **Default for new monitors** and **Add to every monitor** are already ticked. Leave them so, and every monitor you have or add later sends its alerts to this channel.
+For your first channel, **Used for** is already set to **All monitors**. Leave it so, and every monitor you have or add later sends its alerts to this channel.
 
 ## 4. Add a machine {#machine}
 

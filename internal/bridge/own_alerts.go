@@ -78,7 +78,7 @@ var ownAlerts = map[string]ownAlert{
 		summaries: []string{"{name} was given the owner role"},
 		service:   "beacon",
 		title:     msg("{name} was given the owner role"),
-		todo:      msg("Given by {by}. If it was not meant, take it back and check the operation log."),
+		todo:      msg("Given by {by}. If it was not meant, take it back and check the audit log."),
 	},
 	"SignInFailures": {
 		summaries: []string{oneAddress, oneAccount, manyAddresses, manyAccounts, bothFail}, // the last three: of a group
@@ -340,19 +340,62 @@ func (b *Bridge) own(l i18n.Lang, g *store.Group) (titles []string, todo string)
 	return titles, todo
 }
 
-// About is whom an alert is about where its words do not say: an address, or an account.
+// About is whom an alert is about, each with a page of their own: a person, or an agent and whose it is; or, where
+// its words do not say, the address or the account whose sign-ins fail.
 type About struct {
-	Kind string `json:"kind"` // address or account
-	Name string `json:"name"`
+	Kind  string `json:"kind"` // person, agent, address or account
+	Name  string `json:"name"`
+	Owner string `json:"owner,omitempty"` // whose agent it is
 }
 
-// aboutOf are the addresses and the accounts of g's sign-in failures, for whoever may read everyone's
-// sign-ins; nil for anybody else.
-func (b *Bridge) aboutOf(p store.Principal, g *store.Group) []About {
-	if cmp.Or(g.Common["alertname"], g.Labels["alertname"]) != watch.AlertSignIns || !b.readsSignIns(ActorOf(p, "")) {
-		return nil
-	}
+// subjectsOf are the people and the agents that Beacon's own alerts in g name, and the agent that an alert
+// somebody raised names in its label agent, by its name or as records do (OWNER / AGENT), where there is such an agent.
+func (b *Bridge) subjectsOf(g *store.Group) []About {
 	var out []About
+	for _, a := range g.Alerts {
+		if g.Firing() && a.Status != "firing" {
+			continue
+		}
+		name, raised := "", sent(g, a)
+		switch alert := a.Labels["alertname"]; {
+		case raised, alert == watch.AlertSecrets:
+			name = a.Labels["agent"]
+		case alert == watch.AlertOwner, alert == watch.AlertReflected:
+			name = a.Labels["name"]
+		}
+		x := About{Kind: "person", Name: cleanLine(name)}
+		owner, agent, ok := strings.Cut(name, " / ")
+		if raised && !ok {
+			owner, agent = "", name
+		}
+		if ok || raised {
+			x = About{Kind: "agent", Name: cleanLine(agent), Owner: cleanLine(owner)}
+		}
+		if had, there := b.d.Store.Agent(agent); raised && (!there || owner != "" && had.Owner != owner) {
+			continue
+		}
+		if x.Name != "" && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// aboutOf are whom g is about: its subjects, an agent named alone with its owner for that owner and whoever
+// reads everyone's records, and for the latter the addresses and the accounts of its sign-in failures.
+func (b *Bridge) aboutOf(p store.Principal, g *store.Group) []About {
+	out := b.subjectsOf(g)
+	for i, x := range out {
+		if x.Kind != "agent" || x.Owner != "" {
+			continue
+		}
+		if a, ok := b.d.Store.Agent(x.Name); ok && (a.Owner == p.User || b.readsSignIns(ActorOf(p, ""))) {
+			out[i].Owner = cleanLine(a.Owner)
+		}
+	}
+	if cmp.Or(g.Common["alertname"], g.Labels["alertname"]) != watch.AlertSignIns || !b.readsSignIns(ActorOf(p, "")) {
+		return out
+	}
 	for _, a := range g.Alerts {
 		name := a.Annotations[watch.AboutAnnotation]
 		if name == "" || sent(g, a) || g.Firing() && a.Status != "firing" {

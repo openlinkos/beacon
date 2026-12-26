@@ -14,7 +14,7 @@ import { bindingOf, machineChange, namesMachine } from './machine-binding'
 import type { EnrolledMachine, MachineBinding } from './machine-binding'
 import { refusedAt, webAddress } from './refused'
 import {
-  gamePorts, gameWords, kafkaMechanisms, monitorTypes, ownAddress, providerWords, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols,
+  gamePorts, gameWords, kafkaMechanisms, monitorTypes, ownAddress, placeText, providerWords, regionWords, servicePorts, serviceTypes, severities, severityWords, snmpAuthProtocols, snmpPrivProtocols,
   typeMarks, typeWords, useDockerHosts, useLocations,
 } from './shared'
 import type {
@@ -388,7 +388,7 @@ function Form({ existing, version, monitors, onClose, onSaved }: {
                 <Check
                   key={l.id}
                   label={l.name || l.id}
-                  hint={t(regionWords[l.region] ?? l.region)}
+                  hint={placeText(t, l.id, l.region)}
                   checked={(m.locations ?? []).includes(l.id)}
                   onChange={v => set('locations', toggle(m.locations, l.id, v))}
                 />

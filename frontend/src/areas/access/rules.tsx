@@ -228,10 +228,10 @@ export function AccessRulesPage() {
     return list.length > 0 && <optgroup label={label}>{list.map(x => <option key={x.name} value={kind + ':' + x.name}>{x.name}</option>)}</optgroup>
   }
   const tokens = [...new Set(all.flatMap(r => r.subjects.filter(s => s.kind === 'token').map(s => s.name ?? '')))]
+  const addRule = writer && <button type="button" className="button primary" aria-expanded={adding !== null} onClick={() => add()}><Icon name="plus" size="xs" /><span>{t('Add rule')}</span></button>
   return (
     <div className="page-stack">
-      <PageHeader title={t('Access rules')}
-        actions={writer && <button type="button" className="button primary" aria-expanded={adding !== null} onClick={() => add()}><Icon name="plus" size="xs" /><span>{t('Add rule')}</span></button>} />
+      <PageHeader title={t('Access rules')} actions={addRule} />
       <div className="rule-query" role="search" aria-label={t('Access rules')}>
         <label data-on={who ? 'true' : undefined}>
           <Icon name="user" size="xs" />
@@ -258,7 +258,7 @@ export function AccessRulesPage() {
         rowKey={g => g.rule.id} urlState searchPlaceholder={t('Search rules')} onRowClick={g => setQuery({ rule: g.rule.id })} activeKey={selected?.id}
         empty={who && target
           ? <EmptyState icon="shield" title={unlimited || (answer.role ? t("{name}'s role may not use {target}", { name: whoName, target: target.name }) : t('{name} has no access to {target}', { name: whoName, target: target.name }))} />
-          : <EmptyState icon="shield" title={t('No access rules')} />} />
+          : <EmptyState icon="shield" title={t('No access rules')} action={addRule} />} />
       {selected && (writer && !selected.direct
         ? <RuleDialog key={selected.id} rule={selected} rules={all} machineGroups={machineGroups} subjects={subjects} targets={targets} onClose={close} onSaved={async () => { shut(close); await rules.reload() }} />
         : <RuleFacts rule={selected} paths={paths} accounts={accountPicks({ rule: selected, accounts: target ? accountsOn(selected, target) : [] }, target, t)} notes={<RuleNotes rule={selected} rules={all} subjects={subjects} targets={targets} />} onClose={close} />)}

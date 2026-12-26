@@ -67,7 +67,7 @@ func TestPageLinksAndCardBlock(t *testing.T) {
 	}
 	g, _ := e.st.Group(id)
 	c := cardText(e.b.card(ctx, &g))
-	for _, want := range []string{"**Finished SSH sessions**", "2 sessions on 1 machines, 3 commands", "Latest session ended at 10-30 09:59"} {
+	for _, want := range []string{"**Finished SSH sessions**", "2 sessions on 1 machine, 3 commands", "Latest session ended at 10-30 09:59"} {
 		if !strings.Contains(c, want) {
 			t.Errorf("the card lacks %q: %s", want, c)
 		}

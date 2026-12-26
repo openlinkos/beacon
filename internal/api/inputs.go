@@ -27,12 +27,13 @@ import (
 
 // Input requests: an agent prepares a call of this API with blanks in its body, {"$input": "NAME"} where a
 // value goes that it should not see, and a person fills them in. Beacon then makes the call as the agent
-// (call.go), once, and the agent reads what became of it. It is no approval: the person gives values, not
+// (call.go), and the agent reads what became of it. A call that takes none of the values, as they are not what its
+// fields need, can be corrected and made again; any other is made once. It is no approval: the person gives values, not
 // leave, and lends no right of theirs, so the call does what the agent could do.
 //
 // The agent never reads a secret filled in, by how this is built and not by looking for it afterwards: one may
 // stand only in a field that the API seals and never answers (inputs_fields.go), and of the answer the agent
-// reads the status, an error, and what names the thing. The agent chooses where a value goes, so the person is
+// reads the status, a code, and what names the thing. The agent chooses where a value goes, so the person is
 // shown every place of it, as Beacon read it from the body, and the object the call changes as it is now, and
 // what they fill in goes to that object as they saw it or nowhere (inputs_target.go).
 
@@ -83,7 +84,8 @@ type InputAskFor struct {
 	Multiline bool   `json:"multiline,omitempty" jsonschema:"for a value of several lines, such as a private key"`
 }
 
-// InputView is an input request as whoever may read it does. Target is for the person who may fill it in.
+// InputView is an input request as whoever may read it does. Use, Target and TriesLeft are for the person who may fill
+// it in; Error of values that were refused, and the input it is about, are for the one who gave them, as they did.
 type InputView struct {
 	ID         string          `json:"id"`
 	URL        string          `json:"url"`
@@ -94,6 +96,7 @@ type InputView struct {
 	Method     string          `json:"method"`
 	Path       string          `json:"path"`
 	Summary    string          `json:"summary,omitempty"`
+	Use        *InputUse       `json:"use,omitempty"`
 	Body       json.RawMessage `json:"body,omitempty"`
 	Target     *InputTarget    `json:"target,omitempty"`
 	Inputs     []InputFor      `json:"inputs"`
@@ -107,6 +110,8 @@ type InputView struct {
 	Status     int             `json:"status,omitempty"`
 	Code       string          `json:"code,omitempty"`
 	Error      string          `json:"error,omitempty"`
+	ErrorInput string          `json:"error_input,omitempty"`
+	TriesLeft  int             `json:"tries_left,omitempty"`
 	Answer     *InputAnswer    `json:"answer,omitempty"`
 }
 
@@ -504,7 +509,7 @@ func (s *Server) askInput(w http.ResponseWriter, r *http.Request, p store.Princi
 func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal) InputView {
 	now := s.Auth.now()
 	v := InputView{ID: r.ID, URL: "/workspace/inputs/" + r.ID, State: r.StateAt(now), Asker: r.AskerName, To: r.To, Method: r.Method, Path: r.Path,
-		Reason: r.Reason, Run: r.Run, Created: r.Created, Expires: r.Expires, AnsweredBy: r.By, AnsweredAt: r.Answered, Note: r.Note, Status: r.Status}
+		Reason: r.Reason, Run: r.Run, Created: r.Created, Expires: r.Expires, AnsweredBy: r.By, AnsweredAt: r.Answered, Note: r.Note, Code: r.Refused, Status: r.Status}
 	if s.Bridge != nil {
 		v.URL = s.Bridge.InputURL(r.ID)
 	}
@@ -514,14 +519,16 @@ func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal)
 	}
 	route, routeErr := s.inputRoute(r.Method, r.Path)
 	if routeErr == nil {
-		v.Summary = route.Summary
+		v.Summary = summaryOf(route, p.Lang)
 	}
 	found := map[string][]string{}
 	if doc, err := decodeBody(body); err == nil {
 		_ = places(doc, "", found)
 		v.Body = body
 		if routeErr == nil && v.State == store.InputOpen && s.mayFill(r, p) {
-			v.Target = s.shown.show(r.ID, s.inputTarget(newInputCall(route, r, doc, p.Lang)), now)
+			c := newInputCall(route, r, doc, p.Lang)
+			v.Target = s.shown.show(r.ID, s.inputTarget(c), now)
+			v.Use, v.TriesLeft = inputUse(c, v.Target, r), store.MaxInputTries-r.Tries
 		}
 	}
 	for _, f := range r.Inputs {
@@ -653,11 +660,13 @@ func (s *Server) inputAudit(who bridge.Actor, action, note string) func(store.In
 		if o, err := s.inputRoute(r.Method, r.Path); err == nil {
 			route = o.Name()
 		}
-		if r.Vault != "" { // whose person's own words it would show
-			note = ""
+		detail := route + " of " + r.AskerName
+		if r.Tries > 0 && r.State == store.InputDone {
+			detail += "; attempt " + strconv.Itoa(r.Tries+1)
+		} else if note != "" && r.Vault == "" { // whose person's own words it would show
+			detail += "; " + note
 		}
-		return []store.AuditEntry{{Run: r.Run, Time: r.Answered, Actor: who.Name, Via: who.Via, Action: action, Target: r.ID,
-			Detail: strings.TrimSuffix(route+" of "+r.AskerName+"; "+note, "; ")}}
+		return []store.AuditEntry{{Run: r.Run, Time: r.Answered, Actor: who.Name, Via: who.Via, Action: action, Target: r.ID, Detail: detail}}
 	}
 }
 
@@ -695,17 +704,23 @@ func (s *Server) fillInput(w http.ResponseWriter, r *http.Request, p store.Princ
 		s.inputError(w, err)
 		return
 	}
-	// The request is answered from here on: the call is made once, whatever comes of it, and whether or not
-	// the person's browser still waits.
+	// The request is answered from here on, whether or not the person's browser still waits: a call that takes the
+	// values, or may have, is made once, whatever comes of it.
 	asked, said, err := s.callFilled(asked, body, asker, in.Values, target)
 	if err != nil {
 		s.Log.Error("the outcome of an input request was not kept", "id", id, "err", err)
+	}
+	if asked.State == store.InputOpen { // none of the values was taken: they are the person's to correct
+		v := s.inputView(asked, body, p)
+		v.Status, v.Error, v.ErrorInput = said.status, said.text, said.input
+		writeJSON(w, http.StatusOK, v)
+		return
 	}
 	if s.Bridge != nil {
 		s.Bridge.InputAnswered(r.Context(), who, asked)
 	}
 	v := s.inputView(asked, nil, p)
-	v.Error = said // to the person alone, who gave the values it may repeat, and now alone: it is not kept
+	v.Error = said.text // to the person alone, who gave the values it may repeat, and now alone: it is not kept
 	writeJSON(w, http.StatusOK, v)
 }
 
@@ -746,24 +761,40 @@ func (s *Server) heldTarget(r store.InputRequest, seen string) (t *InputTarget, 
 	return shown, release, nil
 }
 
+// saidOf is what a call answered as the person who filled it in reads it: its status, its error, and the one input
+// the error is about, if it can be told.
+type saidOf struct {
+	status      int
+	text, input string
+}
+
+// takesNone reports whether a status says that a call refused what it was given and took none of it.
+func takesNone(status int) bool {
+	return status == http.StatusBadRequest || status == http.StatusUnprocessableEntity
+}
+
 // callFilled makes the call of r as asker with the values, whatever the person's request came with, held to target
-// as the person was shown it. It keeps of the answer what whoever asked may read, and returns the error it gave.
-func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Principal, values map[string]string, target *InputTarget) (store.InputRequest, string, error) {
+// as the person was shown it. It keeps of the answer what whoever asked may read, and returns the error it gave. When the
+// call took none of the values, r is open again for others.
+func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Principal, values map[string]string, target *InputTarget) (store.InputRequest, saidOf, error) {
+	var said saidOf
 	doc, err := decodeBody(body)
 	if err != nil {
-		return r, "", err
+		return r, said, err
 	}
 	o, err := s.inputRoute(r.Method, r.Path)
 	if err != nil {
-		return r, "", err
+		return r, said, err
 	}
+	found := map[string][]string{}
+	_ = places(doc, "", found)
 	at := r.Path
 	if target != nil {
 		at = pinned(o, at, doc, target.pin)
 	}
 	full, err := json.Marshal(filled(doc, values))
 	if err != nil {
-		return r, "", err
+		return r, said, err
 	}
 	defer clear(full)
 	ctx, cancel := context.WithTimeout(context.Background(), inputCallTime)
@@ -773,13 +804,25 @@ func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Princ
 	}
 	a, err := s.Call(ctx, Call{Method: r.Method, Path: at, Body: full, As: &asker, Via: store.ViaInput, Run: r.Run, Reason: r.Reason})
 	var out inputOutcome
-	said := ""
 	switch {
 	case errors.Is(err, ErrAnswerTooLarge): // it was made, and answered more than is read here
 	case err != nil: // the route was there when the agent asked
-		a.Status, out.Code, said = http.StatusNotFound, "input.failed", err.Error()
+		a.Status, out.Code = http.StatusNotFound, "input.failed"
+		said = saidOf{status: a.Status, text: err.Error()}
 	default:
-		out, said = s.outcomeOf(a)
+		var words string
+		out, words = s.outcomeOf(a)
+		said = saidOf{a.Status, words, inputSaid(found, words)}
+	}
+	if takesNone(a.Status) {
+		reopened, ok, err := s.Auth.Store.ReopenInput(r, body, out.Code)
+		switch {
+		case err != nil:
+			r.Status = a.Status
+			return r, said, err
+		case ok:
+			return reopened, said, nil
+		}
 	}
 	answer, err := json.Marshal(out)
 	if err != nil {

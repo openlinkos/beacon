@@ -93,16 +93,17 @@ export function ClustersPage({ selected, kind = 'pods', object, view, session }:
     closeForm()
     openRow('open', () => navigate(href('/clusters/' + enc(c.name)) + '?tab=basic'))
   }
+  const add = writer && <button type="button" className="button primary" aria-expanded={form === 'add'} onClick={() => toggleForm('add')}><Icon name="plus" size="xs" /><span>{t('Add cluster')}</span></button>
   return (
     <div className="page-stack">
       <PageHeader title={t('Kubernetes clusters')}
         actions={writer && <>
-          <button type="button" className="button primary" aria-expanded={form === 'add'} onClick={() => toggleForm('add')}><Icon name="plus" size="xs" /><span>{t('Add cluster')}</span></button>
+          {add}
           <button type="button" className="button" aria-expanded={form === 'import'} onClick={() => toggleForm('import')}><Icon name="upload" size="xs" /><span>{t('Import kubeconfig')}</span></button>
         </>} />
       <DataTable label={t('Kubernetes clusters')} rows={list.data?.clusters?.filter(c => manage || c.use)} loading={list.loading} error={list.error && errorText(list.error)} columns={columns}
         rowKey={c => c.name} urlState searchPlaceholder={t('Search clusters')} onRowClick={c => navigate(href('/clusters/' + enc(c.name)))} activeKey={selected}
-        empty={<EmptyState icon="container" title={t('No clusters')} />} />
+        empty={<EmptyState icon="container" title={t('No clusters')} action={add} />} />
       {selected && (
         <ClusterPage key={selected} name={selected} at={workspacePath(session ? listAddress()?.pathname ?? '' : location.pathname) ?? undefined} cluster={cluster} missing={!!list.data && !cluster} usable={usable} writer={writer}
           kind={kind} event={shown?.id === 'events' ? object : undefined} changes={changes} last={cluster && lastOf(cluster)} authorised={cluster && authorised?.(cluster)}

@@ -303,11 +303,11 @@ var errOwnerCannot = inputErr("the agent's owner cannot see this themselves, so 
 // permWords are the permissions as a refusal says them.
 var permWords = map[string]string{PermViewWithoutSecrets: "view without secrets", PermView: "view", PermEdit: "edit"}
 
-// modeWords is a mode as people read it: the collections' permission of the same reach.
+// modeWords is a mode as people read it: the collections' permission of the same reach, but for ModeUse.
 func modeWords(lang i18n.Lang, mode string) string {
 	switch mode {
 	case ModeUse:
-		return i18n.T(lang, "View without secrets")
+		return i18n.T(lang, "Use only")
 	case ModeRead:
 		return i18n.T(lang, "View")
 	case ModeEdit:

@@ -1,6 +1,5 @@
 // Agents' grants on an item, a collection or the person's own vault: who has it, with which permission and
-// until when, with a form to give one and a button to end one. The permissions are the collections' members',
-// by the same names. Giving one needs a recent sign-in (usePassword asks).
+// until when, with a form to give one and a button to end one. Giving one needs a recent sign-in (usePassword asks).
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -8,7 +7,7 @@ import { api, errorText, useResource } from '../../lib/api'
 import { useI18n } from '../../lib/i18n'
 import { useMe } from '../../lib/session'
 import { Who, toast, useConfirm } from '../../ui'
-import { grantModes, permissionHelp, permissionLabels, usePassword } from './shared'
+import { grantHelp, grantLabel, modes, usePassword } from './shared'
 import type { Grant, GrantMode } from './shared'
 
 type Agent = { name: string; owner: string }
@@ -72,7 +71,7 @@ export function GrantsPanel({ target, manage }: { target: { item_id: string } | 
           {list.map(g => (
             <li key={g.id}>
               <Who name={g.agent} kind="agent"><small title={g.last_used && format.dateTime(g.last_used)}>{t('of {owner}', { owner: g.owner })} · {g.last_used ? t('Used {when}', { when: format.relative(g.last_used) }) : t('Not used')}</small></Who>
-              <span className="muted-text">{t(permissionLabels[grantModes[g.mode]])}</span>
+              <span className="muted-text">{t(grantLabel(g.mode))}</span>
               <small className="muted-text">{g.expired ? t('Ended {when}', { when: format.date(g.until) }) : t('Until {when}', { when: format.date(g.until) })}</small>
               {manage && (
                 <button type="button" className="icon-button" onClick={() => revoke(g)} title={t('End access')} aria-label={t('End {agent}\'s access', { agent: g.agent })}>
@@ -90,7 +89,7 @@ export function GrantsPanel({ target, manage }: { target: { item_id: string } | 
             {(agents.data?.agents ?? []).filter(a => !personal || a.owner === me.username).map(a => <option key={a.name} value={a.name}>{a.owner}</option>)}
           </datalist>
           <select value={mode} aria-label={t('Permission')} onChange={e => setMode(e.target.value as GrantMode)}>
-            {(Object.keys(grantModes) as GrantMode[]).map(m => <option key={m} value={m}>{t(permissionLabels[grantModes[m]])}</option>)}
+            {modes.map(m => <option key={m} value={m}>{t(grantLabel(m))}</option>)}
           </select>
           <select value={days} aria-label={t('For how long')} onChange={e => setDays(Number(e.target.value))}>
             {lifetimes.map(d => <option key={d} value={d}>{d === 1 ? t('1 day') : t('{count} days', { count: d })}</option>)}
@@ -98,7 +97,7 @@ export function GrantsPanel({ target, manage }: { target: { item_id: string } | 
           <button type="submit" className="button" disabled={busy || agent.trim() === ''}>{t('Give access')}</button>
           {problem
             ? <p className="operation-error" role="alert">{problem}</p>
-            : <small className="field-help">{mode === 'manage' && !('collection_id' in target) ? t('Also deletes items for good and gives agents access.') : t(permissionHelp[grantModes[mode]])}</small>}
+            : <small className="field-help">{t(grantHelp(mode, 'collection_id' in target ? 'collection' : undefined))}</small>}
         </form>
       )}
       {passwordDialog}

@@ -84,7 +84,7 @@ docker compose exec beacon beacon machine list
 | Token | A ServiceAccount's, or another that does not expire soon |
 | Client certificate | With its key, both PEM |
 | Where it goes | Only to the server it was given for. A new server needs the credential again |
-| A cluster on Beacon's own host | Added with this command only |
+| A cluster at Beacon's own `localhost` | Added with this command only. By the server's LAN or public address, in the console too |
 | Who acts, in the cluster's own log | With `-impersonate`, and a credential that may impersonate: the user `beacon:alice` in the groups `beacon:people` and `beacon:group:GROUP`, or `beacon:agent:claude-code` in `beacon:agents` and `beacon:agents-of:alice`. Otherwise, the credential's own user |
 | kubectl | 1.30 or later for `exec`, 1.31 or later for `port-forward` |
 

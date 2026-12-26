@@ -993,7 +993,7 @@ func (st *state) echo(w who, action string, it *itemRow, via string) {
 		st.batch[action] = append(st.batch[action], name)
 		return
 	}
-	st.tell(i18n.T(st.lang, "%s performed %s on vault item %s via %s", w.name(), action, name, via))
+	st.tell(didWords(st.lang, action, w.name(), name, via))
 }
 
 // SetTwoFactorCheck switches the inactive two-step login report on or off, as an owner saved it.

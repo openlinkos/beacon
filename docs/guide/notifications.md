@@ -12,7 +12,7 @@ An alert is handled in time when it arrives where your team already looks: the g
 
    ![The Add channel dialog after a test was sent](/media/guide/channel-add-en.webp)
 
-Your first channel is used for every monitor. For channels you add later, **Default for new monitors** and **Add to every monitor** decide which monitors use them.
+Your first channel receives the alerts of every monitor. For channels you add later, choose under **Used for** whose alerts they receive, for example only those of the monitors that name them.
 
 To receive only critical alerts, or only during working hours, set **Severities** and **Hours** in the same dialog.
 
@@ -37,7 +37,7 @@ Alert messages from the Feishu app, Slack and Telegram can carry **Acknowledge**
 
 1. Edit the channel and set **Actions from the chat** to **On**. The Feishu app needs no setting: its messages always have the buttons.
 
-2. Open **Monitoring › Notification rules**, click **Add recipient** and enter the person's ID in that chat. The buttons work only for recipients.
+2. Once the channel is saved, open **Monitoring › Notification rules**, click **Add recipient** and enter the person's ID in that chat. The buttons work only for recipients.
 
 To create the bot and find the IDs, see [Slack](../reference/channels.md#slack), [Telegram](../reference/channels.md#telegram) and [Feishu](../reference/channels.md#feishu-app).
 
@@ -45,7 +45,7 @@ To create the bot and find the IDs, see [Slack](../reference/channels.md#slack),
 
 When nobody acknowledges a critical alert, Beacon can follow it with a reminder that is harder to miss: a Feishu buzz, Pushover or Bark.
 
-1. Add a channel: in the list of types, choose **Feishu app**, **Pushover** or **Bark** from the group **Notification rules**.
+1. Add a channel of the type **Feishu app**, **Pushover** or **Bark**. For Pushover and Bark, choose **Notification rules** under **Used for**.
 
 2. Open **Monitoring › Notification rules**. Under **Escalation**, set how long an alert can stay unacknowledged before each is sent, and click **Save**.
 

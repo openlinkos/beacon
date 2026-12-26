@@ -54,6 +54,7 @@ type InputTarget struct {
 	pin     map[string]any // the version that was shown, which holds the call to it, by the name its operation has for it
 	hold    []string       // what to hold while the call is made (store.Hold)
 	expects []vault.Kept   // where the vault keeps it, and who reads it there, which holds the call to that
+	place   string         // which part of the vault keeps it after the call, in the reader's words within a sentence
 }
 
 // InputFact is one thing of a target: what it is now, and what the call makes it, when it says so. Its label is in
@@ -62,6 +63,8 @@ type InputFact struct {
 	Label string `json:"label"`
 	Value string `json:"value,omitempty"`
 	New   string `json:"new,omitempty"`
+
+	goes bool // it says where the values go (InputUse)
 }
 
 // trail is an object of the operation log, with the actions that change where it points.
@@ -78,6 +81,7 @@ type inputCall struct {
 	owner string // the person whoever asks acts for
 	asker string // whoever asks, as the operation log names them
 	to    string // the person asked, who is shown it
+	place string // which part of the vault keeps the value (InputTarget)
 	lang  i18n.Lang
 }
 
@@ -166,9 +170,13 @@ func (s *Server) changeOf(f events.Filter) (store.AuditEntry, bool) {
 	return es[0], true
 }
 
+// goesTo are the facts that say where the values are sent, and what tells that server from another.
+var goesTo = map[string]bool{"API server": true, "CA fingerprint": true, "TLS server name": true, "Address": true, "Through": true, "Callback address": true}
+
 // fact adds what the target is at a place: now, and next, the value of the body for it, if the body has one.
 func (t *InputTarget) fact(c inputCall, label, now string, next any) {
 	t.named(c, i18n.T(c.lang, label), now, next)
+	t.Facts[len(t.Facts)-1].goes = goesTo[label]
 }
 
 // named is a fact whose label is in the reader's language already, or a name.
@@ -227,7 +235,7 @@ func (s *Server) clusterTarget(c inputCall) *InputTarget {
 	}
 	var change kube.ClusterUpdate
 	c.read(&change)
-	t.pointing(c, x, change.Pointing(x))
+	t.pointing(c, &x, change.Pointing(x))
 	t.ChangedBy, t.ChangedAt = cmp.Or(x.UpdatedBy, x.AddedBy), latest(x.Updated, x.Added)
 	t.state = []any{x.Registration, x.Version}
 	t.keep(c, store.ClusterTarget(x.Name), "if_version", x.Version)
@@ -245,28 +253,35 @@ func (s *Server) newClusterTarget(c inputCall) *InputTarget {
 	t := &InputTarget{Kind: "cluster", Name: name}
 	var cluster kube.ClusterInput
 	c.read(&cluster)
-	next := cluster.Pointing()
-	if next.Server == "" { // in a kubeconfig that a person fills in, or that is refused
-		next.Server, _ = shownValue(in(c.body, "kubeconfig"))
-	}
-	now := next
+	var now *store.Cluster
 	if x, ok := s.Auth.Store.Cluster(name); ok && cluster.Replace {
-		now, t.ChangedBy, t.ChangedAt = x, cmp.Or(x.UpdatedBy, x.AddedBy), latest(x.Updated, x.Added)
+		now, t.ChangedBy, t.ChangedAt = &x, cmp.Or(x.UpdatedBy, x.AddedBy), latest(x.Updated, x.Added)
 		t.state = []any{x.Registration, x.Version}
 		t.trail = clusterTrail(x.Name)
 	}
-	t.pointing(c, now, next)
+	if next := cluster.Pointing(); next.Server != "" { // else it is in the kubeconfig that the person fills in
+		t.pointing(c, now, next)
+	}
 	return t
 }
 
-// pointing says where a cluster points, now and after the call: its API server, and what tells that one from another
-// which stands in its place.
-func (t *InputTarget) pointing(c inputCall, now, next store.Cluster) {
+// pointing says where a cluster points, now, unless it is new, and after the call: its API server, and what tells that
+// one from another which stands in its place.
+func (t *InputTarget) pointing(c inputCall, now *store.Cluster, next store.Cluster) {
+	var was store.Cluster
+	if now != nil {
+		was = *now
+	}
 	check := map[bool]string{false: i18n.T(c.lang, "On"), true: i18n.T(c.lang, "Off")}
-	t.fact(c, "API server", now.Server, next.Server)
-	t.fact(c, "TLS verification", check[now.Insecure], check[next.Insecure])
-	t.fact(c, "CA fingerprint", fingerprints(now.CA), fingerprints(next.CA))
-	t.fact(c, "TLS server name", now.TLSServerName, next.TLSServerName)
+	checked := check[was.Insecure]
+	if now == nil && next.Insecure {
+		checked = ""
+	}
+	t.fact(c, "API server", was.Server, next.Server)
+	t.fact(c, "TLS verification", checked, check[next.Insecure])
+	t.Facts[len(t.Facts)-1].goes = was.Insecure || next.Insecure
+	t.fact(c, "CA fingerprint", fingerprints(was.CA), fingerprints(next.CA))
+	t.fact(c, "TLS server name", was.TLSServerName, next.TLSServerName)
 	t.Insecure = next.Insecure
 }
 
@@ -413,6 +428,7 @@ func (s *Server) channelTarget(c inputCall) *InputTarget {
 			next = f.Default
 		}
 		t.named(c, f.Name, cmp.Or(x.Settings[f.Name], f.Default), next)
+		t.Facts[len(t.Facts)-1].goes = f.Kind == "url"
 	}
 	t.ChangedBy, t.ChangedAt = x.By, x.Updated
 	t.state = []any{x.ID, x.Created, x.Version}
@@ -457,6 +473,7 @@ func (s *Server) settingsTarget(c inputCall) *InputTarget {
 			next = ""
 		}
 		t.named(c, x.label, now, next)
+		t.Facts[len(t.Facts)-1].goes = section != "" && section != "alerting" && x.path != "email.port"
 	}
 	t.rules(c, all)
 	t.state = []any{view.Version}
@@ -482,6 +499,7 @@ func (t *InputTarget) rules(c inputCall, all map[string]any) {
 	for _, rule := range slices.Sorted(maps.Keys(given)) {
 		now, _ := shownValue(where(all["agents"], rule))
 		t.named(c, rule, now, where(in(c.body, "settings.agents"), rule))
+		t.Facts[len(t.Facts)-1].goes = true
 	}
 }
 
@@ -609,6 +627,9 @@ func (t *InputTarget) kept(c inputCall, now, next vault.Kept) {
 	t.fact(c, "Kept in", where(now), then)
 	t.fact(c, "Readers", someOf(now.Readers), someOf(next.Readers))
 	t.AskerReads = slices.Contains(next.Readers, c.asker)
+	if t.place = i18n.T(c.lang, "collection %s", strings.Join(next.Collections, ", ")); next.Owner != "" {
+		t.place = i18n.T(c.lang, "the personal vault of %s", next.Owner)
+	}
 }
 
 // someOf are the first names of a list, and how many more there are.

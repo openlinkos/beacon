@@ -16,9 +16,9 @@ type raiseIn struct {
 	Summary  string            `json:"summary,omitempty" jsonschema:"what is wrong, in one line of at most 300 characters; required unless resolved"`
 	Details  string            `json:"details,omitempty" jsonschema:"what you saw and where to look, at most 2000 characters; no secrets"`
 	Machine  string            `json:"machine,omitempty" jsonschema:"the machine it is about"`
-	Labels   map[string]string `json:"labels,omitempty" jsonschema:"more labels to group and route it by, at most 20"`
+	Labels   map[string]string `json:"labels,omitempty" jsonschema:"more labels to group and route it by, at most 20; agent is the name of the agent it is about, whose page people then open from it"`
 	For      string            `json:"for,omitempty" jsonschema:"how long it stands unless you end it, 1m to 7d; default 4h"`
-	Resolved bool              `json:"resolved,omitempty" jsonschema:"end the alert you raised under this name, machine and labels; with the owner role, anyone's where you raised none"`
+	Resolved bool              `json:"resolved,omitempty" jsonschema:"end the alert you raised under this name, machine and labels; with the owner role, anyone's where you raised none, and Beacon's own about accounts and secrets"`
 	runArgs
 }
 

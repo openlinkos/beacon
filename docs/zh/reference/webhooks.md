@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-d95a269b
+sourceHash: sha256-f1611420
 ---
 
 # Webhook
@@ -162,7 +162,7 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 | 类型 | 发送的内容 |
 | --- | --- |
 | `command` | 命令、SQL 语句和对集群的请求 |
-| `session` | 会话的打开和关闭 |
+| `session` | 会话的打开和关闭。只执行一条命令的会话只归入 `command` |
 | `file` | 文件传输和文件修改 |
 | `secret` | 密码库里的操作，不包含密钥本身 |
 | `access` | 角色、成员、用户组、授权规则，以及密码库条目和集合的授权 |

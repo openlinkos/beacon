@@ -9,23 +9,20 @@
 //     placeholders, in whatever order its sentence needs.
 //   - Every literal needs an entry in your area's part of the catalogue (zh_monitoring.go, zh_access.go,
 //     zh_vault.go, zh_platform.go); an entry no code uses fails the test too.
+//   - What is counted is written for more than one, '{count} machines': one is said as one (fill.ts).
 //   - Dates, times, durations and numbers go through the formatters here, never through t().
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
+import { fill } from './fill'
+import type { Vars } from './fill'
 import { speak } from './refusals'
 import { sayTimes } from './zone'
 
 export type Language = 'en' | 'zh'
-type Vars = Record<string, string | number>
 
 // msg marks English text kept in data for the catalogue; show it with t(text).
 export function msg(text: string): string {
   return text
-}
-
-function interpolate(text: string, vars?: Vars): string {
-  if (!vars) return text
-  return text.replace(/\{([A-Za-z0-9_]+)\}/g, (whole, name: string) => (name in vars ? String(vars[name]) : whole))
 }
 
 type DateLike = Date | string | number | null | undefined
@@ -127,7 +124,7 @@ export type I18n = {
 const english: I18n = {
   language: 'en',
   languages: [],
-  t: interpolate,
+  t: fill,
   format: formatters('en'),
   setLanguage: async () => undefined,
 }
@@ -172,7 +169,7 @@ export function I18nProvider({ language, zone, onChange, fallback = null, childr
     loadCatalogue(language).then(
       c => {
         if (!live) return
-        speak({ language: c.language, t: (text, vars) => interpolate(c.entries[text] ?? text, vars) })
+        speak({ language: c.language, t: (text, vars) => fill(c.entries[text] ?? text, vars) })
         setCatalogue(c)
       },
       () => { if (live) setCatalogue(prev => ({ language: language ?? 'en', entries: {}, languages: prev?.languages ?? [] })) }, // English rather than nothing
@@ -190,7 +187,7 @@ export function I18nProvider({ language, zone, onChange, fallback = null, childr
     return {
       language: catalogue.language,
       languages,
-      t: (text, vars) => interpolate(entries[text] ?? text, vars),
+      t: (text, vars) => fill(entries[text] ?? text, vars),
       format: formatters(catalogue.language, entries),
       setLanguage,
     }

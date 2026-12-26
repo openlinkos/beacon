@@ -393,7 +393,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"1 row":                           "1 行",
 	"{count} rows":                    "{count} 行",
 	"Local client":                    "本地客户端",
-	"as {account}":                    "以 {account} 身份",
 	"No rows":                         "没有行",
 	"Set by {who} {when}":             "{who} {when}设置",
 	"The login works":                 "可以登录",
@@ -884,4 +883,6 @@ var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of 
 	"No answer":              "无响应",
 	"Closed at once":         "立即断开",
 	"{name} has the {role} role and cannot connect.": "{name} 的角色是{role}，不能连接。",
+	"Account {account}": "账号 {account}",
+	"as {account}":      "以 {account} 身份",
 }

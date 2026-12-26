@@ -44,7 +44,7 @@ With `resume`, each run continues where the last one ended and misses nothing.
 
 ## Disable an agent {#disable}
 
-When an alert is about an agent, open that agent's page and choose **Disable** from its **⋯** menu. Its sessions close at once, its tokens and keys are refused, and the jobs and self-healing rules it saved stop. **Enable** gives everything back.
+When an alert is about an agent, open that agent from the alert's page and click **Disable**. Its sessions close at once, its tokens and keys are refused, and the jobs and self-healing rules it saved stop. **Enable** gives everything back.
 
 ## Alerts from Beacon itself {#security-alerts}
 

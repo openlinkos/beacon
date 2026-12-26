@@ -272,20 +272,20 @@ export function EmergencyAccessPage({ contact, vault, item }: { contact?: string
   const others = (data?.all ?? []).filter(r => r.grantor !== me.username && r.grantee !== me.username)
   const shown = data?.trusted.find(r => r.id === contact)
   const taken = data?.designated.find(r => r.id === takeover)
+  const add = (
+    <button type="button" className="button primary" onClick={() => setAdding(true)}>
+      <Icon name="user-plus" size="xs" />
+      <span>{t('Add emergency contact')}</span>
+    </button>
+  )
   return (
     <div className="page-stack vault-lists">
-      <PageHeader title={t('Emergency access')}
-        actions={(
-          <button type="button" className="button primary" onClick={() => setAdding(true)}>
-            <Icon name="user-plus" size="xs" />
-            <span>{t('Add emergency contact')}</span>
-          </button>
-        )} />
+      <PageHeader title={t('Emergency access')} actions={add} />
       {lists.error && <p className="operation-error">{errorText(lists.error)}</p>}
       <h2>{t('Trusted emergency contacts')}</h2>
       <DataTable label={t('Trusted emergency contacts')} rows={data?.trusted} loading={lists.loading} columns={trustedColumns} rowKey={r => r.id} search={false} pageSize={0}
         onRowClick={r => navigate(href(`${path}/contacts/${encodeURIComponent(r.id)}`))} activeKey={contact}
-        empty={<EmptyState icon="life-buoy" title={t('No emergency contacts')} />} />
+        empty={<EmptyState icon="life-buoy" title={t('No emergency contacts')} action={add} />} />
       <h2>{t('Designated as emergency contact')}</h2>
       <DataTable label={t('Designated as emergency contact')} rows={data?.designated} loading={lists.loading} columns={designatedColumns} rowKey={r => r.id} search={false} pageSize={0}
         empty={<EmptyState icon="users" title={t('Nobody has named you')} />} />

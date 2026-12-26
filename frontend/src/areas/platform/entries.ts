@@ -6,7 +6,7 @@ export type AuditEntry = {
   seq: number; time: string; actor: string; via: string; action: string; target?: string; target_name?: string; detail?: string; run?: string; reason?: string
 }
 
-type Words = {
+export type Words = {
   t: (text: string, vars?: Record<string, string | number>) => string
   role: (role: string) => string // a role or an agent's preset
   scope: (scope: string) => string
@@ -180,7 +180,7 @@ const wordings: [string, string[], Say][] = [
   ['bridge: user_delete', ['{role}, with agents {names}'], (v, w) => wide(w.role(v.role), 'Agent ' + v.names)],
   ['bridge: user_email', ['removed'], msg('Removed')],
   ['bridge: user_email', ['{address}, unconfirmed'], (v, w) => wide(v.address, w.t('Unconfirmed'))],
-  ['bridge: two_factor_reset', ['with {count} passkeys and security keys'], msg('with {count} passkeys and security keys')],
+  ['bridge: two_factor_reset', ['with {count} passkeys and security keys'], (v, w) => v.count === '1' ? w.t('with a passkey or security key') : w.t('with {count} passkeys and security keys', v)],
   ['bridge: revoke_token ssh_key_remove', ['with a password reset'], msg('with a password reset')],
   ['bridge: webauthn_remove', ['{key} with a password reset'], (v, w) => wide(v.key, w.t('with a password reset'))],
   ['bridge: group_create group_delete', ['members: {names}'], (v, w) => w.t('Members') + ' ' + none(v.names)],
@@ -195,8 +195,11 @@ const wordings: [string, string[], Say][] = [
   ['ctl: token_machines', ['{a} -> {b}'], (v, w) => access(v.a, w) + ' → ' + access(v.b, w)],
   ['bridge: token_renew', ['expires {time}; the old secret works until {until}'], (v, w) => wide(w.t('Until {when}', { when: v.time }), w.t('the old one until {when}', { when: v.until }))],
   ['bridge: agent_token', ['{agent} expires {time}'], (v, w) => w.t('Until {when}', { when: v.time })],
-  ['api: input_request', ['{text}: {what}', '?; asks {name}'], (v, w) => ({ name: v.text, detail: wide(v.what, v.name && w.t('{name} is asked', v)) })],
-  ['api: input_fill input_decline', ['{text} of {who}', '?; {what}'], (v, w) => ({ name: v.text, detail: wide(w.t('asked by {who}', v), v.what) })],
+  // of a request for a value: what it does by its call, which GET /audit names in the reader's language
+  ['api: input_request', ['{text}: {what}', '?; asks {name}'], (v, w) => ({ name: v.text, detail: v.name ? w.t('{name} is asked', v) : '' })],
+  ['api: input_request', ['{text}; asks {name}'], (v, w) => ({ name: v.text, detail: w.t('{name} is asked', v) })], // for a personal vault
+  ['api: input_fill', ['{text} of {who}', '?; attempt {count}'], (v, w) => ({ name: v.text, detail: wide(w.t('asked by {who}', v), v.count && w.t('{count} attempts', v)) })],
+  ['api: input_decline', ['{text} of {who}', '?; {what}'], (v, w) => ({ name: v.text, detail: wide(w.t('asked by {who}', v), v.what) })],
   ['bridge: push_token push_token_rotate', ['monitor {name}'], (v, w) => w.t('Monitor') + ' ' + v.name],
   ['bridge: agent_create', ['{owner} {preset} {access} until {time}'], (v, w) => wide(w.t('Owner') + ' ' + v.owner, w.role(v.preset), access(v.access, w), w.t('Until {when}', { when: v.time }))],
   ['bridge: agent_create', ['{owner} {preset} {access}'], (v, w) => wide(w.t('Owner') + ' ' + v.owner, w.role(v.preset), access(v.access, w))],
@@ -280,18 +283,16 @@ const wordings: [string, string[], Say][] = [
   ['vault: vault.item.clone', ['as {id}', '?, without secrets'], (v, w) => v.$1 ? w.t('without secrets') : ''],
   ['vault: vault.item.takeover', ['from {who}\'s vault to ', '{place}'], (v, w) => w.t('{who}\'s vault', v) + ' → ' + part('.place', v.place, w)],
   ['vault: vault.item.reveal vault.item.copy vault.item.fill', ['{field}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(field(v.field, w), v.who && w.t('emergency access to {who}\'s vault', v))],
-  ['vault: vault.item.use', ['{field} for {what} on {machine}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(v.field.split(', ').map(f => field(f, w)).join(', '), part('.use', v.what, w), v.machine, v.who && w.t('emergency access to {who}\'s vault', v))],
+  ['vault: vault.item.use', ['{field} for {what} on {machine}', '? (emergency access to {who}\'s vault)'], (v, w) => wide(usedOn(v, w), v.who && w.t('emergency access to {who}\'s vault', v))],
   ['vault: vault.item.use_result', ['{method} {address}: {outcome}'], (v, w) => wide(v.method + ' ' + v.address, part('.answer', v.outcome, w))],
   ['vault: .answer', ['no answer'], msg('No answer')],
   ['vault: .answer', ['not sent'], msg('Not sent')],
-  ['sshgate: .use', ['a command'], msg('Command')],
-  ['sshgate: .use', ['a file'], msg('File')],
   ['vault: vault.item.totp vault.attachment.download', [' (emergency access to {who}\'s vault)'], msg('emergency access to {who}\'s vault')],
   ['vault: vault.grant.create', ['{agent} {mode} until {time} on ', '{item}'], (v, w) => ({ name: part('.item', v.item, w), detail: wide(v.agent, part('.may', v.mode, w), w.t('Until {when}', { when: v.time })) })],
   ['vault: vault.grant.revoke', ['{agent} on {item}'], (v, w) => ({ name: part('.item', v.item, w), detail: v.agent })],
   ['vault: .item', ['a personal item'], msg('a personal item')],
   ['vault: .item', ['a personal vault'], msg('a personal vault')],
-  ['vault: .may', ['use'], msg('View without secrets')],
+  ['vault: .may', ['use'], msg('Use only')],
   ['vault: .may', ['read'], msg('View')],
   ['vault: .may', ['edit'], msg('Edit')],
   ['vault: .may', ['manage'], msg('Manage')],
@@ -307,7 +308,7 @@ const wordings: [string, string[], Say][] = [
   ['vault: vault.emergency.request', ['to {who}\'s vault ({terms}), granted at {time} unless rejected'], (v, w) => ({ name: w.t('{who}\'s vault', v), detail: wide(part('.level', v.terms, w), w.t('granted at {time} unless refused', v)) })],
   ['vault: vault.emergency.auto_approve', ['{whom} to {who}\'s vault ({terms})'], (v, w) => ({ name: v.whom, detail: wide(w.t('{who}\'s vault', v), part('.level', v.terms, w)) })],
   ['vault: vault.emergency.view', ['{who}\'s vault: {count} items'], (v, w) => ({ name: w.t('{who}\'s vault', v), detail: w.t('{count} items', v) })],
-  ['vault: vault.emergency.takeover', ['{count} items of {who}\'s vault to {place}', '?; {ended} agents\' grants on them ended'], (v, w) => ({ name: w.t('{who}\'s vault', v), detail: wide(w.t('{count} items', v) + ' → ' + part('.place', v.place, w), v.ended && w.t('{count} agents\' grants ended', { count: v.ended })) })],
+  ['vault: vault.emergency.takeover', ['{count} items of {who}\'s vault to {place}', '?; {ended} agents\' grants on them ended'], (v, w) => ({ name: w.t('{who}\'s vault', v), detail: wide(w.t('{count} items', v) + ' → ' + part('.place', v.place, w), v.ended && w.t('{count} grants to agents ended', { count: v.ended })) })],
   ['vault: vault.export', ['{format}: {count} items of {who}'], (v, w) => wide(v.format, w.t('{count} items', v), v.who)],
   ['vault: vault.import', ['{format}: {count} items', '?, {more} attachments'], (v, w) => wide(v.format, w.t('{count} items', v), v.more && w.t('{count} attachments', { count: v.more }))],
   ['vault: vault.send.create', ['a file of {bytes} bytes, encrypted'], (v, w) => w.t('a file of {size}', { size: w.bytes(Number(v.bytes)) })],
@@ -423,6 +424,21 @@ function field(name: string, w: Words): string {
   return name
 }
 
+// usedOn says what of an item was used on a machine, for a command or for a file: and of which item, where what shows
+// it does not say so already.
+function usedOn(v: Values, w: Words, item?: string): string {
+  const vars = { machine: v.machine, item: item ?? '', field: v.field.split(', ').map(f => field(f, w).replace(/^[A-Z](?=[a-z])/, c => c.toLowerCase())).join(', ') }
+  if (v.what === 'a file') return item ? w.t('Used the {field} of {item} for a file on {machine}', vars) : w.t('Used the {field} for a file on {machine}', vars)
+  return item ? w.t('Used the {field} of {item} for a command on {machine}', vars) : w.t('Used the {field} for a command on {machine}', vars)
+}
+
+// usedText is what an entry about the use of an item's secret on a machine says in one line, with the item's name;
+// undefined for any other entry.
+export function usedText(e: AuditEntry, w: Words, item: string): string | undefined {
+  const m = e.action === 'vault.item.use' ? /^(.+?) for (a command|a file) on (\S+)/.exec(e.detail ?? '') : null
+  return m ? usedOn({ field: m[1], what: m[2], machine: m[3] }, w, item) : undefined
+}
+
 const selected = (text: string, w: Words) => text.split(',').map(x => part('.selected', x, w)).join(', ')
 
 // rule says an access rule: who, what they may use as which account, and when.
@@ -475,7 +491,7 @@ export function entryWords(e: AuditEntry, w: Words): Said {
     if (each.every(x => typeof x === 'string') && split(raw).some(x => said(e.action, x, w) !== undefined)) out = wide(...each)
   }
   if (typeof out === 'string') return { name, detail: out }
-  if (out) return { name: out.name || name, detail: out.detail }
+  if (out) return { name: (e.action.startsWith('input_') && e.target_name) || out.name || name, detail: out.detail }
   if (named.test(e.action)) return { name: plain(raw, w) || name, detail: '' }
   return { name, detail: plain(raw, w) }
 }

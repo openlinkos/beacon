@@ -445,7 +445,7 @@ func TestUseStopsAtTheFirstReflectedAnswer(t *testing.T) {
 		"resumed alice", "reflected alice / reader" + at, "reflected alice / reader" + at}; !slices.Equal(said, want) {
 		t.Errorf("recorded:\n%s\nwant\n%s", strings.Join(said, "\n"), strings.Join(want, "\n"))
 	}
-	if chat := strings.Join(bot.lines(), "\n"); strings.Count(chat, "vault.item.use_resumed") != 2 {
+	if chat := strings.Join(bot.lines(), "\n"); strings.Count(chat, "resumed the use of vault item") != 2 {
 		t.Errorf("the chat was told: %s", chat)
 	}
 }
@@ -524,7 +524,7 @@ func TestRecordOfUseSaysNoGuess(t *testing.T) {
 			t.Errorf("on record: %+v", a)
 		}
 	}
-	if chat := strings.Join(bot.lines(), "\n"); !strings.Contains(chat, "vault.item.use") || strings.Contains(chat, "[secret") {
+	if chat := strings.Join(bot.lines(), "\n"); !strings.Contains(chat, "used vault item Upstream in a request") || strings.Contains(chat, "[secret") {
 		t.Errorf("the chat was told: %s", chat)
 	}
 	if got, err := e.v.Get(e.alice, it.ID); err != nil || !got.UseSuspendedAt.IsZero() {

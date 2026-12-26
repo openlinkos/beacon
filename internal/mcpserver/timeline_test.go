@@ -93,7 +93,7 @@ func TestReconstructThroughMCP(t *testing.T) {
 	for _, ev := range page.Events {
 		got = append(got, ev.Kind)
 	}
-	if strings.Join(got, " ") != "session command file" || page.Events[1].Command != cmds[0].Seq || page.Events[1].Reason != "read the logs" {
+	if strings.Join(got, " ") != "command file" || page.Events[0].Command != cmds[0].Seq || page.Events[0].Reason != "read the logs" {
 		t.Fatalf("get_timeline by run: %s", text)
 	}
 	if res, text := call(t, reader, "get_session", map[string]any{"command": cmds[0].Seq, "limit": 4}); res.IsError ||

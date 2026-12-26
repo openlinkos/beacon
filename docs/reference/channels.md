@@ -111,9 +111,11 @@ Give numbers in international format, such as `+15551234567`.
 | --- | --- | --- |
 | **Severities** | `severities` | The alerts it takes: critical, warning, info. None chosen is all |
 | **Hours** | `hours` | When it takes them: weekdays with a start and an end, at most 20 entries, in the time zone of **System settings › General**. None is always |
-| **Alerts of every monitor** | `every_monitor` | It receives the alerts of every monitor, also of those that name other channels, and alerts of no monitor |
-| **Default for new monitors** | `default` | New monitors use it. Alerts of monitors that name no channel, and alerts of no monitor, go to the default channels |
-| **Add to every monitor** | `apply_to_all` | Adds it to the existing monitors |
+| **Used for: All monitors** | `every_monitor` | It receives the alerts of every monitor, also of those that name other channels, and alerts of no monitor |
+| **Used for: Monitors without a channel** | `default` | It receives the alerts of the monitors that name no channel, and alerts of no monitor. A new monitor's form has it chosen |
+| **Used for: Monitors that name it** | None of the two | It receives the alerts of the monitors whose form names it |
+| **Used for: Notification rules** | A [notification rule channel](#rule-channels) | Offered for a Feishu group bot, Pushover and Bark |
+|  | `apply_to_all` | Names it in the existing monitors. API only |
 | **Message templates** | `title_template`, `body_template` | [Your own words](#message-templates) |
 
 - An alert still firing when a channel's hours begin is sent then, unless someone has acknowledged or silenced it.
@@ -170,8 +172,8 @@ Alerts arrive as cards with buttons, and the same card changes when the alert en
    | `im:chat:readonly` | Looking up the group and its members |
 
 3. Add the app to the group. In the platform's API explorer, with this app, find the group's `chat_id` (`oc_…`) with [`GET /im/v1/chats`](https://open.feishu.cn/document/server-docs/group/chat/list), and each person's open ID (`ou_…`) with [`GET /im/v1/chats/{chat_id}/members`](https://open.feishu.cn/document/server-docs/group/chat-member/get).
-4. In Beacon, add each person under **Monitoring › Notification rules** with their Feishu open ID.
-5. Under **Monitoring › Notification channels**, add **Feishu app**: the edition, the alert chat ID, the app ID and the app secret.
+4. In Beacon, open **Monitoring › Notification channels** and add **Feishu app**: the edition, the alert chat ID, the app ID and the app secret, and the first recipient with their open ID.
+5. Add everyone else who handles alerts under **Monitoring › Notification rules**, with their open IDs.
 6. In the platform, under **Events & callbacks › Callback configuration**, choose **Receive callbacks through a persistent connection**. Feishu saves this only while Beacon is connected.
 7. Add the callback **Card action** (`card.action.trigger`), and publish again.
 
@@ -188,7 +190,7 @@ To receive the button clicks over HTTP instead, see `feishu.callback` in [System
 
 ## Notification rule channels {#rule-channels}
 
-The group **Notification rules** in the list of types holds four channels, and you can add only one of each. They receive the alerts of every monitor, and [escalation](config.md#escalation-and-acknowledgements) uses them.
+The Feishu app, and the three types whose **Used for** is set to **Notification rules**, are channels of the notification rules. You can add only one of each. They receive the alerts of every monitor, and [escalation](config.md#escalation-and-acknowledgements) uses them.
 
 | Channel | What to fill in | Used for |
 | --- | --- | --- |

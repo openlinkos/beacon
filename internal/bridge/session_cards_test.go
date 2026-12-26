@@ -64,7 +64,7 @@ func TestFinishedSessionsRefreshOnlyTheRelatedCard(t *testing.T) {
 		t.Fatalf("got %d patches for two related session closes", len(e.fs.patches))
 	}
 	card := cardText(e.fs.patches[0])
-	for _, want := range []string{"**Finished SSH sessions**", "2 sessions on 1 machines, 4 commands",
+	for _, want := range []string{"**Finished SSH sessions**", "2 sessions on 1 machine, 4 commands",
 		"Latest session ended at " + e.b.clock(e.now), "/console/alerts/" + GroupID(w.GroupKey)} {
 		if !strings.Contains(card, want) {
 			t.Errorf("patched card lacks %q", want)
@@ -189,7 +189,7 @@ func TestSessionClosingDuringPatchStaysPending(t *testing.T) {
 
 	e.now = e.now.Add(patchEvery)
 	e.b.Tick(ctx)
-	if len(e.fs.patches) != 1 || !strings.Contains(cardText(e.fs.patches[0]), "1 sessions") {
+	if len(e.fs.patches) != 1 || !strings.Contains(cardText(e.fs.patches[0]), "1 session") {
 		t.Fatal("the first patch should only show the session that finished before it was rendered")
 	}
 	e.b.d.Feishu = e.fs

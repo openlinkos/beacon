@@ -352,7 +352,7 @@ func TestTimelineOfAWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "sign_in sign_in session command file session command sql file session kube secret config"
+	want := "sign_in sign_in command file command sql file session kube secret config" // a session of one command is its command
 	if got := strings.Join(kindsOf(page.Events), " "); got != want {
 		t.Errorf("kinds:\n %s\nwant\n %s", got, want)
 	}
@@ -364,11 +364,11 @@ func TestTimelineOfAWindow(t *testing.T) {
 			t.Errorf("event %d has no summary: %+v", i, ev)
 		}
 	}
-	file := page.Events[4]
+	file := page.Events[3]
 	if file.Transfer == 0 || !file.Diff || file.Session == "" || file.Run != "A1/d1" || file.Reason != "check load" {
 		t.Errorf("file: %+v", file)
 	}
-	if page.Events[3].Command == 0 || page.Events[11].Audit == 0 || page.Window.To.Sub(page.Window.From) != time.Hour {
+	if page.Events[2].Command == 0 || page.Events[9].Audit == 0 || page.Window.To.Sub(page.Window.From) != time.Hour {
 		t.Errorf("ids or window: %+v", page)
 	}
 
@@ -395,13 +395,14 @@ func TestTimelineOfAWindow(t *testing.T) {
 		q    TimelineQuery
 		want string
 	}{
-		{"a machine", TimelineQuery{Machines: []string{"web-1"}}, "session command file config"},
-		{"two machines", TimelineQuery{Machines: []string{"web-1", "db-1"}}, "session command file session command sql file config"},
+		{"a machine", TimelineQuery{Machines: []string{"web-1"}}, "command file config"},
+		{"two machines", TimelineQuery{Machines: []string{"web-1", "db-1"}}, "command file command sql file config"},
 		{"a cluster", TimelineQuery{Cluster: "prod"}, "session kube"},
-		{"an actor", TimelineQuery{Actor: "bob"}, "sign_in session command sql file"},
-		{"an agent", TimelineQuery{Actor: "claude"}, "session command file session kube secret"},
-		{"a run", TimelineQuery{Run: "A1/d1"}, "session command file session kube secret"},
+		{"an actor", TimelineQuery{Actor: "bob"}, "sign_in command sql file"},
+		{"an agent", TimelineQuery{Actor: "claude"}, "command file session kube secret"},
+		{"a run", TimelineQuery{Run: "A1/d1"}, "command file session kube secret"},
 		{"kinds", TimelineQuery{Kinds: []string{"sql", "file"}}, "file sql file"},
+		{"sessions alone", TimelineQuery{Kinds: []string{"session"}}, "session"},
 		{"a window", TimelineQuery{From: e.now.Add(-4 * time.Hour), To: e.now.Add(-2 * time.Hour)}, "session"},
 	} {
 		p, err := e.b.TimelineTrusted(ctx, tc.q)
@@ -476,7 +477,7 @@ func TestTimelineVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(kindsOf(all.Events), " "); got != "sign_in session command file session command sql file session kube secret config" { // a person sees their own sign-ins
+	if got := strings.Join(kindsOf(all.Events), " "); got != "sign_in command file command sql file session kube secret config" { // a person sees their own sign-ins
 		t.Errorf("an owner sees: %s", got)
 	}
 	// A reader limited to web-1 sees its sessions and records, and the audit log as its route shows it.
@@ -485,7 +486,7 @@ func TestTimelineVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(kindsOf(page.Events), " "); got != "session command file kube secret config" {
+	if got := strings.Join(kindsOf(page.Events), " "); got != "command file kube secret config" {
 		t.Errorf("a reader limited to web-1 sees: %s", got)
 	}
 	for _, ev := range page.Events {
@@ -518,7 +519,7 @@ func TestTimelineVisibility(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(kindsOf(page.Events), " "); got != "session command file" {
+	if got := strings.Join(kindsOf(page.Events), " "); got != "command file" {
 		t.Errorf("an agent with machines:ssh on web-1 sees: %s", got)
 	}
 }

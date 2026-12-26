@@ -573,11 +573,11 @@ func TestClusterSaysWhatProvesIt(t *testing.T) {
 		"no check": {"PATCH", "clusters/prod", `{"insecure_skip_tls_verify": true, ` + v + `}`, true,
 			map[string]string{"TLS verification": "On -> Off", "CA fingerprint": print + " -> None"}},
 		"another name":        {"PATCH", "clusters/prod", `{"tls_server_name": "", ` + v + `}`, false, map[string]string{"TLS server name": "k8s.example.com -> None"}},
-		"a new one":           {"POST", "clusters", `{"name": "new", "server": "https://new.example.com", "ca": ` + jsonOf(cert) + `, ` + v + `}`, false, map[string]string{"API server": "https://new.example.com", "CA fingerprint": print, "TLS verification": "On"}},
-		"a new one, no check": {"POST", "clusters", `{"name": "new", "server": "https://new.example.com", "insecure_skip_tls_verify": true, ` + v + `}`, true, map[string]string{"TLS verification": "Off"}},
+		"a new one":           {"POST", "clusters", `{"name": "new", "server": "https://new.example.com", "ca": ` + jsonOf(cert) + `, ` + v + `}`, false, map[string]string{"API server": " -> https://new.example.com", "CA fingerprint": " -> " + print, "TLS verification": "On"}},
+		"a new one, no check": {"POST", "clusters", `{"name": "new", "server": "https://new.example.com", "insecure_skip_tls_verify": true, ` + v + `}`, true, map[string]string{"TLS verification": " -> Off"}},
 		"one in its place": {"POST", "clusters", `{"name": "prod", "replace": true, "server": "https://new.example.com", "insecure_skip_tls_verify": true, ` + v + `}`, true,
 			map[string]string{"API server": "https://192.0.2.7:6443 -> https://new.example.com", "TLS verification": "On -> Off", "CA fingerprint": print + " -> None"}},
-		"a kubeconfig": {"POST", "clusters", `{"name": "new", "kubeconfig": {"$input": "v"}}`, false, map[string]string{"API server": "[v]"}},
+		"a kubeconfig": {"POST", "clusters", `{"name": "new", "kubeconfig": {"$input": "v"}}`, false, map[string]string{"API server": "", "TLS verification": ""}},
 	} {
 		id := x.ask(c.method, "kubernetes/"+c.path, c.body)
 		target, facts := x.target(x.alice, id)
@@ -589,10 +589,46 @@ func TestClusterSaysWhatProvesIt(t *testing.T) {
 				t.Errorf("%s: %s is %q, want %q", what, label, facts[label], want)
 			}
 		}
+		// what tells the server from another is told beside the sentence, and not in the details alone
+		_, seen := x.alice.do("GET", "/api/v1/inputs/"+id, "")
+		use, _ := seen["use"].(map[string]any)
+		told := map[string]bool{}
+		for _, f := range sequence(use["facts"]) {
+			told[f.(map[string]any)["label"].(string)] = true
+		}
+		for label, text := range facts {
+			if plain := label == "TLS verification" && text == "On"; told[label] == plain {
+				t.Errorf("%s: %s (%s) beside the sentence: %v", what, label, text, told[label])
+			}
+		}
 	}
 	// a cluster nobody checks says so without being changed
 	x.must(200, x.alice, "PATCH", "kubernetes/clusters/prod", `{"insecure_skip_tls_verify": true, "token": "expired-token"}`)
 	if target, facts := x.target(x.alice, x.ask("PATCH", "kubernetes/clusters/prod", `{`+v+`}`)); target["insecure"] != true || facts["TLS verification"] != "Off" || facts["CA fingerprint"] != "" {
 		t.Errorf("a cluster nobody checks: %v", target)
+	}
+}
+
+// TestRetryLooksAgain: a value corrected after the target changed is not sent until the person has seen the change.
+func TestRetryLooksAgain(t *testing.T) {
+	x := newFilledEnv(t)
+	cert, _ := clientKey(t)
+	x.must(201, x.alice, "POST", "kubernetes/clusters", `{"name": "prod", "server": "https://192.0.2.7:6443", "ca": `+jsonOf(cert)+`, "token": "expired-token"}`)
+	id := x.ask("PATCH", "kubernetes/clusters/prod", `{"token": {"$input": "v"}}`)
+	target, _ := x.target(x.alice, id)
+	seen := target["version"].(string)
+	fill := func(version, v string) (int, map[string]any) {
+		return x.alice.do("POST", "/api/v1/inputs/"+id+"/fill", `{"target": `+jsonOf(version)+`, "values": {"v": `+jsonOf(v)+`}}`)
+	}
+	if code, out := fill(seen, "two\nlines"); code != 200 || out["state"] != "open" || out["status"] != 400.0 {
+		t.Fatalf("a value that is no token: %d %v", code, out)
+	}
+	x.must(200, x.alice, "PATCH", "kubernetes/clusters/prod", `{"server": "https://moved.example.com", "token": "expired-token"}`)
+	if code, out := fill(seen, "good-token-1"); code != 409 || out["code"] != "input.changed" {
+		t.Errorf("the second try, held to the first look: %d %v", code, out)
+	}
+	target, _ = x.target(x.alice, id)
+	if code, out := fill(target["version"].(string), "good-token-1"); code != 200 || out["state"] != "done" || out["status"] != 200.0 {
+		t.Errorf("once seen: %d %v", code, out)
 	}
 }

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-58bdd0ad
+sourceHash: sha256-70f09eaf
 description: "Beacon 的所有设置，按控制台页面列出：名称、键、默认值和取值。"
 pageClass: rf-page rf-fields-page
 ---
@@ -82,9 +82,9 @@ import "../../.vitepress/reference/ref.css"
 | 设置 | 默认 | 取值 | 作用 |
 | --- | --- | --- | --- |
 | **接收人**<br>`feishu.on_call.name` |  |  | 卡片上显示的名字。只有接收人能在聊天里点按钮 |
-| **飞书 open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | 使用飞书应用时至少要有一人填写 |
-| **Telegram 用户 ID**<br>`feishu.on_call.telegram_id` |  | 数字 |  |
-| **Slack 成员 ID**<br>`feishu.on_call.slack_id` |  | `U…`、`W…` |  |
+| **飞书 open ID**<br>`feishu.on_call.open_id` |  | `ou_…` | 有飞书应用后才能填写，至少要有一人填写 |
+| **Telegram 用户 ID**<br>`feishu.on_call.telegram_id` |  | 数字 | 有 Telegram 渠道后才能填写 |
+| **Slack 成员 ID**<br>`feishu.on_call.slack_id` |  | `U…`、`W…` | 有 Slack 渠道后才能填写 |
 | **严重告警发往**<br>`escalation.critical.channel` | 第一个已配置的渠道 | `app`、`webhook`、`none` | 飞书应用、群机器人，或仅监控项的通知渠道 |
 | **多久未认领发送飞书加急**<br>`escalation.critical.buzz` | 有飞书应用时 `10m` | `0s`：不发送 | 到时间还没人认领才发，下面两项也一样 |
 | **多久未认领发送 Pushover**<br>`escalation.critical.pushover` | 有 Pushover 时 `15m` | `0s`：不发送 |  |

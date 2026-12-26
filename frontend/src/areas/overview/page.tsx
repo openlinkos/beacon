@@ -163,7 +163,7 @@ function ToHandle({ down, alerts, rows, vault }: { down: MonitorList['monitors']
     if (a.kind === 'location') return a.status === 'expired' ? t('Machine expired') : t('Probe offline')
     if (a.kind === 'unheard') return a.status === 'monitor' ? t('Critical alerts reach nobody') : t('Reach nobody')
     if (a.kind === 'channel') return t('Keeps failing')
-    if (a.kind === 'input') return t('Asks for a value')
+    if (a.kind === 'input') return t('{who} asks for a value', { who: a.name })
     return t('Maintenance')
   }
   const now = (a: Attention) => a.kind === 'machine' || a.kind === 'location' || a.kind === 'job' || a.kind === 'rule' || a.kind === 'unheard' || a.kind === 'channel'
@@ -176,7 +176,7 @@ function ToHandle({ down, alerts, rows, vault }: { down: MonitorList['monitors']
     ...alerts.filter(a => !isOwnAlert(a)).map(a => ({ key: 'a' + a.id, to: '/alerts/' + encodeURIComponent(a.id), icon: 'triangle-alert', name: a.title, text: t('Alerting'), tone: 'danger' as const, at: lasting(a.starts_at) })),
     // (a location's own alert says why it is silent)
     ...rows.filter(a => a.kind !== 'location' || !alerts.some(x => x.service === a.id || x.service === 'probe-' + a.id)).map(a => ({
-      key: a.kind + a.id, to: attentionKinds[a.kind]?.to(a) ?? '/', icon: attentionKinds[a.kind]?.icon ?? 'triangle-alert', name: a.kind === 'unheard' && a.status !== 'monitor' ? t('Critical alerts') : a.name, text: text(a),
+      key: a.kind + a.id, to: attentionKinds[a.kind]?.to(a) ?? '/', icon: attentionKinds[a.kind]?.icon ?? 'triangle-alert', name: a.kind === 'unheard' && a.status !== 'monitor' ? t('Critical alerts') : a.kind === 'input' ? a.status ?? '' : a.name, text: text(a),
       tone: a.kind === 'maintenance' || a.kind === 'input' ? undefined : now(a) || (a.days ?? 99) < 7 ? 'danger' as const : 'warning' as const,
       at: (a.kind === 'maintenance' || a.kind === 'input') && a.at ? format.relative(a.at) : undefined,
     })),

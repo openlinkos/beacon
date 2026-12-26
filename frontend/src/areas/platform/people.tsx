@@ -321,6 +321,7 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
   const basic = (
     <Card>
       <dl className="facts">
+        {user.role === 'auditor' && <div><dt>{t('Machines')}</dt><dd>{t('Reads every record, and signs in to no machine')}</dd></div>}
         <div><dt>{t('Two-factor')}</dt><dd><TwoFactorPill on={user.two_factor} /></dd></div>
         <div><dt>{t('Email address')}</dt><dd>{user.email ? <EmailState email={user.email} confirmed={user.email_verified} /> : <span className="muted-text">{t('None')}</span>}</dd></div>
         <div><dt>{t('Groups')}</dt><dd className="tag-list">{memberOf.length ? memberOf.map(g => <Link key={g.name} href={href('/groups/' + encodeURIComponent(g.name))}>{g.name}</Link>) : <span className="muted-text">{t('None')}</span>}</dd></div>
@@ -342,7 +343,7 @@ function PersonPage({ user, self, onClose, onChanged }: { user: User; self: bool
         onClose={onClose}
         tabs={[
           { key: 'basic', label: t('Basic'), render: () => basic },
-          { key: 'machines', label: t('Authorised machines'), count: access.data?.machines.length, render: () => <AuthorisedMachines access={access.data} loading={access.loading} error={access.problem} /> },
+          { key: 'machines', label: t('Authorised machines'), count: access.data?.machines.length, hidden: user.role === 'auditor', render: () => <AuthorisedMachines access={access.data} loading={access.loading} error={access.problem} /> },
           {
             key: 'agents', label: t('Agents'), count: own?.length,
             render: () => <AgentTable agents={own} loading={agents.loading} error={agents.error && errorText(agents.error)} />,

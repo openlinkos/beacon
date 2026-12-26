@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"io"
@@ -127,6 +128,9 @@ func (s *Server) timeline(w http.ResponseWriter, r *http.Request, p store.Princi
 	if err != nil {
 		s.timelineError(w, err)
 		return
+	}
+	for i, e := range page.Events {
+		page.Events[i].TargetName = cmp.Or(callAsked(p.Lang, e.Type, e.Text), e.TargetName)
 	}
 	writeJSON(w, http.StatusOK, page)
 }

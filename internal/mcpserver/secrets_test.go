@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -21,6 +22,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/openlinkos/beacon/internal/api"
+	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
@@ -33,6 +35,7 @@ const lentSecret = "Fx-9 lent'value&77"
 // lendingSetup is a machine that runs what it is told in sh, a vault with one login in a collection of
 // alice's that bob may see, and both doors to them. alice's agent and bob's reach the machine.
 type lendingSetup struct {
+	gate       *sshgate.Gate
 	e          *testutil.Env
 	v          *vault.Service
 	alice, bob store.Principal
@@ -140,6 +143,9 @@ func newLendingSetup(t *testing.T) *lendingSetup {
 		}
 	}
 	s.e.Bridge.SetVault(s.v.MayRead)
+	s.e.Bridge.SetItemNames(s.v.ItemNames)
+	gate.SetItemNames(s.v.ItemNames)
+	s.gate = gate
 	auth := &api.Auth{Store: s.e.Store}
 	mux := http.NewServeMux()
 	(&api.Server{Bridge: s.e.Bridge, SSH: gate, Auth: auth, Log: log, Vault: s.v}).Register(mux)
@@ -184,6 +190,46 @@ func nowhere(t *testing.T, where, text string) {
 	for _, form := range []string{lentSecret, strings.Trim(string(quoted), `"`), `Fx-9 lent'\''value&77`} {
 		if strings.Contains(text, form) {
 			t.Errorf("the secret is in %s: %.600s", where, text)
+		}
+	}
+}
+
+// TestSecretOfAPersonalItemIsNamedToItsOwner: the record of a command and the timeline say which of its owner's own
+// items it was given, to the owner and to nobody else.
+func TestSecretOfAPersonalItemIsNamedToItsOwner(t *testing.T) {
+	s := newLendingSetup(t)
+	name, secret := "Own database", lentSecret
+	item, err := s.v.CreateItem(t.Context(), s.alice, "console", vault.ItemInput{Type: vault.TypeLogin, Name: &name, Content: vault.Content{Login: &vault.Login{Password: &secret}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.item = item.ID
+	s.grant(t, s.alice, "alices-agent", vault.ModeUse)
+	cs := connect(t, s.url+"/mcp", s.tokens["alices-agent"])
+	if res, text := call(t, cs, "run_command", map[string]any{"machine": "db-1", "command": "true", "secrets": []map[string]any{{"id": s.item, "env": "PW"}}, "reason": "nightly dump"}); res.IsError {
+		t.Fatal(text)
+	}
+	for _, reader := range []struct {
+		p       store.Principal
+		name    string
+		summary string
+	}{
+		{s.alice, name, "alice / alices-agent used the password of Own database for a command on db-1 (why: nightly dump)"},
+		{s.bob, "", "alice / alices-agent: vault.item.use " + s.item},
+	} {
+		list, err := s.gate.Commands(reader.p, store.RecordFilter{Limit: 10})
+		if err != nil || len(list.Commands) != 1 || len(list.Commands[0].Secrets) != 1 {
+			t.Fatalf("%s reads the records: %+v %v", reader.p.User, list, err)
+		}
+		if c := list.Commands[0]; c.Secrets[0].Item != s.item || c.Secrets[0].Name != reader.name || c.Reason != "nightly dump" {
+			t.Errorf("%s reads that the command was given %+v (why: %s)", reader.p.User, c.Secrets, c.Reason)
+		}
+		page, err := s.e.Bridge.TimelineRecords(t.Context(), reader.p, bridge.TimelineQuery{Kinds: []string{bridge.KindSecret}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i := slices.IndexFunc(page.Events, func(e bridge.Event) bool { return e.Type == "vault.item.use" }); i < 0 || page.Events[i].TargetName != reader.name || page.Events[i].Summary != reader.summary {
+			t.Errorf("%s reads in the timeline: %+v", reader.p.User, page.Events)
 		}
 	}
 }
