@@ -13,7 +13,7 @@ import (
 // auditNamed are the audit log's actions whose target is only an id, with what the id is of. An entry
 // says what its target is called (target_name) when whoever reads the log may read that where it is kept.
 var auditNamed = map[string]string{
-	"ack": "alert", "takeover": "alert", "note": "alert", "add_note": "alert", "silence": "alert", "wake_agent": "alert", "notify_people": "alert", "report_agent_run": "alert",
+	"ack": "alert", "takeover": "alert", "note": "alert", "add_note": "alert", "silence": "alert", "wake_agent": "alert", "raise_alert": "alert", "end_alert": "alert", "notify_people": "alert", "report_agent_run": "alert",
 	"expire_silence":   "silence",
 	"job_stop":         "job",
 	"create_page_link": "page", "revoke_page_links": "page",

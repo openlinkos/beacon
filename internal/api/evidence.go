@@ -62,6 +62,24 @@ func (s *Server) alertNotifications(w http.ResponseWriter, r *http.Request, _ br
 	writeJSON(w, http.StatusOK, out)
 }
 
+// raiseAlert raises an alert in the caller's name, says it anew, or ends it (resolved).
+func (s *Server) raiseAlert(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+	var in bridge.RaiseInput
+	if !readJSON(w, r, &in) {
+		return
+	}
+	out, err := s.Bridge.RaiseAlert(r.Context(), who, in)
+	if err != nil {
+		s.opError(w, err)
+		return
+	}
+	code := http.StatusCreated
+	if in.Resolved {
+		code = http.StatusOK
+	}
+	writeJSON(w, code, out)
+}
+
 func (s *Server) silenceAlert(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
 	var in struct {
 		Duration string `json:"duration"`

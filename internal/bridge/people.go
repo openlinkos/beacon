@@ -115,10 +115,12 @@ type AgentView struct {
 	Grants  []GrantView      `json:"grants,omitempty"`
 	Client  string           `json:"client,omitempty"`
 	// Disabled is an agent whose every credential is refused until it is enabled; Scopes says what it may do then.
-	Disabled  bool      `json:"disabled,omitempty"`
-	Created   time.Time `json:"created"`
-	CreatedBy string    `json:"created_by,omitempty"`
-	Version   int64     `json:"version"`
+	Disabled bool `json:"disabled,omitempty"`
+	// Callback is where Beacon sends it what people and agents do (activity.go); nil: nowhere.
+	Callback  *CallbackView `json:"callback,omitempty"`
+	Created   time.Time     `json:"created"`
+	CreatedBy string        `json:"created_by,omitempty"`
+	Version   int64         `json:"version"`
 }
 
 // Snippet is a ready-made way to connect an agent: a command or a configuration block.
@@ -840,7 +842,7 @@ func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string)
 
 func (b *Bridge) agentView(a store.Agent) AgentView {
 	v := AgentView{Name: a.Name, Owner: a.Owner, Actor: a.Owner + " / " + a.Name, Preset: a.Preset, Wanted: a.Wanted(), Scopes: []string{},
-		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Disabled: a.Disabled, Created: a.Created, CreatedBy: a.CreatedBy, Version: a.Version}
+		MachineAccessView: AccessView(a.MachineAccess), Client: a.Client, Disabled: a.Disabled, Callback: b.callbackOf(a.Name), Created: a.Created, CreatedBy: a.CreatedBy, Version: a.Version}
 	if p, ok := b.d.Store.AgentPrincipalAnyway(a.Name); ok {
 		v.Scopes = append(v.Scopes, p.Scopes...)
 	}

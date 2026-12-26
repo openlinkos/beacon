@@ -75,10 +75,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/alerts", s.withPrincipal("status:read", s.listAlerts))
 	mux.Handle("GET /api/v1/alerts/{id}", s.withPrincipal("status:read", s.getAlert))
 	mux.Handle("GET /api/v1/alerts/{id}/notifications", s.with("status:read", s.alertNotifications))
+	mux.Handle("POST /api/v1/alerts", s.with("alerts:write|alerts:raise", s.raiseAlert))
 	mux.Handle("POST /api/v1/alerts/bulk", s.with("alerts:write", s.bulkAlerts))
 	mux.Handle("POST /api/v1/alerts/{id}/silence", s.with("alerts:write", s.silenceAlert))
 	mux.Handle("POST /api/v1/alerts/{id}/ack", s.with("alerts:write", s.ackAlert))
-	mux.Handle("POST /api/v1/alerts/{id}/notes", s.with("alerts:write", s.addNote))
+	mux.Handle("POST /api/v1/alerts/{id}/notes", s.with("alerts:write|alerts:raise", s.addNote))
 	mux.Handle("PUT /api/v1/alerts/{id}/agent-runs/{delivery}", s.with(bridge.AgentRunScope, s.reportAgentRun))
 	mux.Handle("GET /api/v1/agent-hooks/{name}/first-drill", s.with(bridge.AgentRunScope, s.checkDrillHook))
 	mux.Handle("GET /api/v1/changes", s.with("status:read", s.listChanges))
@@ -103,6 +104,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	s.registerGroups(mux)
 	s.registerPeople(mux)
 	s.registerAgents(mux)
+	s.registerCallbacks(mux)
 	s.registerShareLinks(mux)
 	mux.Handle("POST /api/v1/probe-now", s.with("alerts:write", s.probeNow))
 	s.registerStatus(mux)
@@ -303,6 +305,10 @@ func (s *Server) opError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, bridge.ErrNotFound):
 		writeError(w, http.StatusNotFound, "alert.not_found", "no alert group with this id")
+	case errors.Is(err, bridge.ErrNotRaised):
+		writeError(w, http.StatusNotFound, "alert.not_raised", err.Error())
+	case errors.Is(err, bridge.ErrRaisedFull):
+		writeError(w, http.StatusConflict, "alert.sender_full", err.Error())
 	case errors.Is(err, bridge.ErrNotFiring):
 		writeError(w, http.StatusConflict, "alert.not_firing", "the alert group is not firing")
 	case errors.Is(err, bridge.ErrTakeOverDenied):

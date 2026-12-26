@@ -110,6 +110,9 @@ func (f *forgetting) in(tx kv.Tx, raw *sql.Tx) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
+			if err := tx.Delete(bucketAgentCallbacks, []byte(n.Name)); err != nil {
+				return nil, err
+			}
 			f.agents, f.hashes = append(f.agents, n.Name), append(f.hashes, hashes...)
 			j, err := disownJobs(tx, n.key())
 			if err != nil {

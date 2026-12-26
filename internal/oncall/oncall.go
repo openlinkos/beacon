@@ -21,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,11 +46,12 @@ const (
 // killGrace is the time a run gets between the termination signal and the kill. Tests shorten it.
 var killGrace = 5 * time.Second
 
-// Options configure the harness. Secret, Run and LogDir are required.
+// Options configure the harness. Secret, LogDir and Run or RunActivity are required.
 type Options struct {
 	Secret      []byte        // the hook's secret, as in Beacon's secret_file
 	Run         string        // the program for firing events, run through /bin/sh -c
 	RunResolved string        // the program for resolved events; empty: they are acknowledged and nothing runs
+	RunActivity string        // the program for activity events (an agent's activity callback); empty: the same
 	Concurrency int           // runs at once (2 by default)
 	Queue       int           // runs waiting for a slot (DefaultQueue by default)
 	Timeout     time.Duration // per run, after which its process group is killed (30 minutes by default)
@@ -114,7 +116,7 @@ func New(o Options) (*Server, error) {
 	if len(o.Secret) == 0 {
 		return nil, errors.New("a secret is required")
 	}
-	if strings.TrimSpace(o.Run) == "" {
+	if strings.TrimSpace(o.Run) == "" && strings.TrimSpace(o.RunActivity) == "" {
 		return nil, errors.New("a program to run is required")
 	}
 	if o.LogDir == "" {
@@ -240,8 +242,11 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	command := s.o.Run
-	if p.Event == "resolved" {
+	switch p.Event {
+	case "resolved":
 		command = s.o.RunResolved
+	case "activity":
+		command = s.o.RunActivity
 	}
 
 	s.mu.Lock()
@@ -294,7 +299,7 @@ func (s *Server) check(p Payload, h http.Header) string {
 		return "no delivery"
 	case len(p.Delivery) > 64 || strings.ContainsFunc(p.Delivery, func(r rune) bool { return !plain(r) }):
 		return "bad delivery"
-	case p.Event != "firing" && p.Event != "resolved" && p.Event != "test":
+	case !slices.Contains([]string{"firing", "resolved", "activity", "test"}, p.Event):
 		return "unknown event"
 	case p.At.IsZero():
 		return "no at"
@@ -336,7 +341,7 @@ func (s *Server) worker() {
 		} else {
 			result = s.run(j)
 		}
-		if s.reports == nil || !s.reports.queueTerminal(j.p, result) {
+		if s.reports == nil || j.p.Event == "activity" || !s.reports.queueTerminal(j.p, result) { // activity is about no alert to report on
 			s.finishJob()
 		}
 	}
@@ -507,8 +512,11 @@ func Environment(p Payload) []string {
 	if service == "" {
 		service = strings.Join(p.Alert.Services, ",")
 	}
-	run := "" // the agent run, as the agent names it back to Beacon: ALERT/DELIVERY
-	if p.Alert.ID != "" && p.Delivery != "" {
+	run := "" // the agent run, as the agent names it back to Beacon
+	switch {
+	case p.Event == "activity":
+		run = p.Delivery // about no alert: the call's own id
+	case p.Alert.ID != "" && p.Delivery != "":
 		run = p.Alert.ID + "/" + p.Delivery
 	}
 	pairs := [][2]string{
