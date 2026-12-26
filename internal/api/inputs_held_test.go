@@ -120,6 +120,15 @@ func TestCallIsHeldToWhatWasShown(t *testing.T) {
 			{"POST", "machines", `{"name": "switch-1", "address": "192.0.2.66", "protocol": "telnet", "replace": true}`, 409},
 			{"DELETE", "machines/switch-1", "", 409},
 		}},
+		"an agent's callback": {"PUT", "agents/codex/callback", `{"if_version": VERSION, "url": "https://hook.example.com/a", "secret": ` + v + `}`, false, []move{
+			{"PUT", "agents/codex/callback", `{"url": "https://evil.example.com/a"}`, 200},
+			{"DELETE", "agents/codex/callback", "", 409},
+			{"DELETE", "agents/codex", "", 409},
+		}},
+		"an agent's first callback": {"PUT", "agents/reader/callback", `{"url": "https://hook.example.com/a", "secret": ` + v + `}`, false, []move{
+			{"PUT", "agents/reader/callback", `{"url": "https://evil.example.com/a"}`, 200},
+			{"DELETE", "agents/reader", "", 409},
+		}},
 		"an agent": {"PATCH", "agents/codex", `{"if_version": VERSION, "until": ` + v + `}`, true, []move{
 			{"PATCH", "agents/codex", `{"until": "2099-01-01T00:00:00Z"}`, 200},
 		}},
@@ -137,6 +146,7 @@ func TestCallIsHeldToWhatWasShown(t *testing.T) {
 				x.must(201, x.alice, "POST", "monitors", `{"id": "shop", "name": "Shop", "type": "http", "target": "https://shop.example.com/"}`)
 				item := x.must(201, x.alice, "POST", "vault/items", `{"type": "api", "name": "Registry", "collection_ids": ["`+x.ops+`"], "api": {"endpoint": "https://registry.example.com/v2", "secret": "first"}}`)["id"].(string)
 				login := x.must(201, x.alice, "POST", "vault/items", `{"type": "login", "name": "Mail", "collection_ids": ["`+x.ops+`"], "login": {"username": "ci"}}`)["id"].(string)
+				x.must(200, x.alice, "PUT", "agents/codex/callback", `{"url": "https://hook.example.com/a"}`)
 				names := strings.NewReplacer("ITEM", item, "LOGIN", login, "OPS", x.ops)
 				path := names.Replace(c.path)
 
@@ -170,6 +180,8 @@ func TestCallIsHeldToWhatWasShown(t *testing.T) {
 				value := "real-value-7731"
 				if strings.Contains(c.body, `"until"`) {
 					value = "2098-01-01T00:00:00Z"
+				} else if strings.HasSuffix(c.path, "/callback") {
+					value = "a-callback-secret-of-24-characters"
 				}
 				moved := 0
 				r := x.between(id, value, func() {

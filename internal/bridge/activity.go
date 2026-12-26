@@ -90,6 +90,7 @@ var ErrNoCallback = fmt.Errorf("%w: the agent has no activity callback", store.E
 type CallbackView struct {
 	URL         string     `json:"url"`
 	Kinds       []string   `json:"kinds"`
+	Version     int64      `json:"version"` // for if_version of a change made from it
 	SetBy       string     `json:"set_by"`
 	SetAt       time.Time  `json:"set_at"`
 	LastAt      *time.Time `json:"last_at,omitempty"`      // the last call that was answered well
@@ -104,6 +105,8 @@ type CallbackInput struct {
 	Kinds     []string `json:"kinds"` // all when empty
 	Secret    string   `json:"secret,omitempty"`
 	NewSecret bool     `json:"new_secret,omitempty"`
+	// IfVersion refuses the change unless the callback is at this version; 0 is none.
+	IfVersion *int64 `json:"if_version,omitempty"`
 }
 
 // CallbackSet is a callback as it was set. Secret is the one Beacon made, which is not shown again.
@@ -237,10 +240,15 @@ func (b *Bridge) SetCallback(ctx context.Context, who Actor, agent string, in Ca
 		return CallbackSet{}, err
 	}
 	var out CallbackSet
+	var set *store.AgentCallback
 	err = b.d.Store.SetAgentCallback(a.Name, func(a store.Agent, had *store.AgentCallback) (*store.AgentCallback, error) {
 		c := store.AgentCallback{Agent: a.Name, Made: a.Created, ID: newDelivery(), URL: address, Kinds: kinds, SetBy: who.Name, SetAt: b.now().UTC(), After: here.Resume}
+		version := int64(0)
 		if had != nil {
-			c.After, c.Sealed, c.LastAt = had.After, had.Sealed, had.LastAt
+			c.After, c.Sealed, c.LastAt, version = had.After, had.Sealed, had.LastAt, had.Version
+		}
+		if err := store.CheckVersion(in.IfVersion, version); err != nil {
+			return nil, err
 		}
 		out.Secret = ""
 		if secret == "" && (in.NewSecret || len(c.Sealed) == 0) {
@@ -252,13 +260,14 @@ func (b *Bridge) SetCallback(ctx context.Context, who Actor, agent string, in Ca
 				return nil, err
 			}
 		}
-		out.Callback = callbackView(c)
-		return &c, nil
+		set = &c
+		return set, nil
 	}, store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "agent_callback_set", Target: a.Name, Run: who.Run, Reason: who.Reason,
 		Detail: callbackWhere(address) + ": " + strings.Join(kinds, ", ")})
 	if err != nil {
 		return CallbackSet{}, recorded(err)
 	}
+	out.Callback = callbackView(*set)
 	b.echo(ctx, b.t("%s set the activity callback of agent %s", chatSafe(who.Name), chatSafe(a.Name)))
 	return out, nil
 }
@@ -306,7 +315,7 @@ func callbackWhere(address string) string {
 }
 
 func callbackView(c store.AgentCallback) CallbackView {
-	return CallbackView{URL: c.URL, Kinds: c.Kinds, SetBy: c.SetBy, SetAt: c.SetAt, LastAt: tp(c.LastAt), FailedSince: tp(c.FailedSince), Error: c.Error}
+	return CallbackView{URL: c.URL, Kinds: c.Kinds, Version: c.Version, SetBy: c.SetBy, SetAt: c.SetAt, LastAt: tp(c.LastAt), FailedSince: tp(c.FailedSince), Error: c.Error}
 }
 
 // callbackOf is an agent's callback for its view; nil without one.

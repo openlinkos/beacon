@@ -219,10 +219,9 @@ func TestEveryTargetIsShownAsItIs(t *testing.T) {
 func TestSecretsHaveATarget(t *testing.T) {
 	_, s, _ := wholeServer(t)
 	unheld := map[string]string{
-		"PUT /api/v1/agents/{name}/callback": "its own body says where the calls go",
-		"POST /api/v1/kubernetes/clusters":   "its own body says where the cluster is",
-		"POST /api/v1/vault/items":           "it is new, and the vault holds it to the readers of its collections (vault.Expecting)",
-		"POST /api/v1/vault/logins":          "it is new, and the vault holds it to the readers of the personal vault (vault.Expecting)",
+		"POST /api/v1/kubernetes/clusters": "its own body says where the cluster is",
+		"POST /api/v1/vault/items":         "it is new, and the vault holds it to the readers of its collections (vault.Expecting)",
+		"POST /api/v1/vault/logins":        "it is new, and the vault holds it to the readers of the personal vault (vault.Expecting)",
 	}
 	n := 0
 	for _, o := range s.Operations() {

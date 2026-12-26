@@ -21,8 +21,10 @@ type AgentCallback struct {
 	URL    string    `json:"url"`
 	Kinds  []string  `json:"kinds"`
 	Sealed []byte    `json:"sealed"` // the secret its calls are signed with, sealed (SealedFor)
-	SetBy  string    `json:"set_by"`
-	SetAt  time.Time `json:"set_at"`
+	// Version counts how often it was set since there was none, for a change that says which one it was read as.
+	Version int64     `json:"version"`
+	SetBy   string    `json:"set_by"`
+	SetAt   time.Time `json:"set_at"`
 
 	After string `json:"after"` // the place it was sent everything up to: TimelinePage.Resume
 
@@ -41,6 +43,7 @@ func getAgentCallback(tx kv.Tx, agent string) (AgentCallback, bool) {
 	if v := tx.Get(bucketAgentCallbacks, []byte(agent)); v == nil || json.Unmarshal(v, &c) != nil {
 		return AgentCallback{}, false
 	}
+	c.Version = max(c.Version, 1) // one set before it was counted
 	a, ok := getAgent(tx, agent)
 	return c, ok && a.Created.Equal(c.Made)
 }
@@ -61,7 +64,10 @@ func (s *Store) AgentCallback(agent string) (AgentCallback, bool) {
 		c, ok = getAgentCallback(tx, agent)
 		return nil
 	})
-	return c, ok
+	if !ok { // that of an agent before it, perhaps
+		return AgentCallback{}, false
+	}
+	return c, true
 }
 
 // AgentCallbacks are the activity callbacks of the agents that are not disabled, by the agent's name.
@@ -88,7 +94,7 @@ func (s *Store) AgentCallbacks() []AgentCallback {
 
 // SetAgentCallback sets the activity callback of the agent, or with change returning nil takes it away, and
 // writes audit in the same transaction. change is given the agent as it is now and the callback it has (nil:
-// none).
+// none). While someone gives a value for it, it is not taken away, as its versions would begin anew (Hold).
 func (s *Store) SetAgentCallback(agent string, change func(a Agent, had *AgentCallback) (*AgentCallback, error), audit AuditEntry) error {
 	return s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		a, ok := getAgent(tx, agent)
@@ -104,9 +110,14 @@ func (s *Store) SetAgentCallback(agent string, change func(a Agent, had *AgentCa
 			return err
 		}
 		if next == nil {
-			err = tx.Delete(bucketAgentCallbacks, []byte(agent))
+			if err = s.unheld(AgentHold(agent)); err == nil {
+				err = tx.Delete(bucketAgentCallbacks, []byte(agent))
+			}
 		} else {
-			next.Agent, next.Made, next.Kinds = a.Name, a.Created, slices.Clone(next.Kinds)
+			next.Agent, next.Made, next.Kinds, next.Version = a.Name, a.Created, slices.Clone(next.Kinds), 1
+			if had != nil {
+				next.Version = had.Version + 1
+			}
 			err = putAgentCallback(tx, *next)
 		}
 		if err != nil {

@@ -1054,6 +1054,11 @@ func (s *Store) DeleteAccount(username string, record func(Account, []string) []
 		if !slices.Equal(known, agents) { // an agent was made or removed meanwhile
 			return ErrConflict
 		}
+		for _, ag := range agents {
+			if err := s.unheld(AgentHold(ag)); err != nil {
+				return err
+			}
+		}
 		words, err := f.in(tx, raw)
 		if err != nil {
 			return err

@@ -507,6 +507,9 @@ func (s *Store) RemoveAgent(name string) ([]string, error) {
 		if tx.Get(bucketAgents, []byte(name)) == nil {
 			return ErrNotFound
 		}
+		if err := s.unheld(AgentHold(name)); err != nil {
+			return err
+		}
 		var err error
 		if words, err = f.in(tx, raw); err != nil {
 			return err

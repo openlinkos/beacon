@@ -18,6 +18,9 @@ func MachineHold(name string) string { return "machine:" + name }
 // ChannelHold is what Hold takes for the notification channel id.
 func ChannelHold(id string) string { return "channel:" + id }
 
+// AgentHold is what Hold takes for the agent called name, with its activity callback.
+func AgentHold(name string) string { return "agent:" + name }
+
 // Versioned has Hold keep target from being removed, replaced, and changed in what its version does not count, and
 // lets the changes through that move its version on.
 func Versioned(target string) string { return target + " by its version" }

@@ -590,12 +590,11 @@ func (s *Server) agentTarget(c inputCall) *InputTarget {
 		return t
 	}
 	t.fact(c, "Owner", a.Owner, nil)
-	callback := ""
-	if x, ok := s.Auth.Store.AgentCallback(a.Name); ok {
-		callback = x.URL
-	}
+	now, _ := s.Auth.Store.AgentCallback(a.Name)
+	callback := now.URL
 	var next any
-	if strings.HasSuffix(c.route.Path, "/callback") {
+	if strings.HasSuffix(c.route.Path, "/callback") { // whose version is the callback's own
+		t.pin, t.hold = map[string]any{"if_version": now.Version}, []string{store.Versioned(store.AgentHold(a.Name))}
 		next = c.body["url"]
 		at, _ := shownValue(next)
 		t.going.signs = true
@@ -603,8 +602,10 @@ func (s *Server) agentTarget(c inputCall) *InputTarget {
 	}
 	t.fact(c, "Callback address", callback, next)
 	t.ChangedAt = a.Created
-	t.state = []any{a.Created, a.Version, callback}
-	t.pin = map[string]any{"if_version": a.Version}
+	t.state = []any{a.Created, a.Version, callback, now.Version}
+	if t.pin == nil {
+		t.keep(c, store.AgentHold(a.Name), "if_version", a.Version)
+	}
 	t.trail = []trail{{a.Name, []string{"agent_create", "agent_update", "agent_enable", "agent_disable", "agent_callback_set", "agent_callback_remove"}}}
 	return t
 }

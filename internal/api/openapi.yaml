@@ -3337,6 +3337,7 @@ components:
       properties:
         url: {type: string, format: uri}
         kinds: {type: array, items: {$ref: "#/components/schemas/ActivityKind"}}
+        version: {type: integer, description: "Give it as if_version, to change the callback as it was read"}
         set_by: {type: string}
         set_at: {type: string, format: date-time}
         last_at: {type: string, format: date-time, description: The last call the receiver took}
@@ -9627,6 +9628,7 @@ paths:
                 kinds: {type: array, items: {$ref: "#/components/schemas/ActivityKind"}, description: "What to send; left out or empty, everything"}
                 secret: {type: string, minLength: 24, maxLength: 200, writeOnly: true, description: "What the calls are signed with"}
                 new_secret: {type: boolean, description: "Have Beacon make another secret"}
+                if_version: {type: integer, minimum: 0, description: "The version of the callback the change was made from, 0 for none: one that was set or removed since is refused (agent.changed, 409)"}
       responses:
         "200":
           description: The callback, and the secret when Beacon made one
