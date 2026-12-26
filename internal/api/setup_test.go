@@ -185,3 +185,31 @@ func TestReachable(t *testing.T) {
 		}
 	}
 }
+
+// TestSetupTellsNothingOfOthersVaults: the step about the vault is done for whoever sees an item there. What is
+// in somebody's personal vault, or in a collection the reader is not in, is told to nobody else.
+func TestSetupTellsNothingOfOthersVaults(t *testing.T) {
+	x := newInputsEnv(t)
+	done := func(c *browser) bool {
+		t.Helper()
+		_, _, all := steps(t, func() (int, map[string]any) { return c.do("GET", "/api/v1/setup", "") })
+		return all["secret"]["done"] == true
+	}
+	add := func(c *browser, path, body string) map[string]any {
+		t.Helper()
+		code, out := c.do("POST", path, body)
+		if code != 201 {
+			t.Fatalf("%s: %d %v", path, code, out)
+		}
+		return out
+	}
+	add(x.alice, "/api/v1/vault/items", `{"type": "note", "name": "Mine", "notes": "x"}`)
+	if !done(x.alice) || done(x.bob) || done(x.carol) {
+		t.Errorf("an item in alice's personal vault: alice %v, bob %v, carol %v", done(x.alice), done(x.bob), done(x.carol))
+	}
+	ops := add(x.carol, "/api/v1/vault/collections", `{"name": "Ops", "members": [{"kind": "person", "name": "carol", "permission": "manage"}]}`)["id"].(string)
+	add(x.carol, "/api/v1/vault/items", `{"type": "note", "name": "Shared", "notes": "x", "collection_ids": ["`+ops+`"]}`)
+	if done(x.bob) || !done(x.carol) {
+		t.Errorf("an item in a collection of carol's: bob %v, carol %v", done(x.bob), done(x.carol))
+	}
+}
