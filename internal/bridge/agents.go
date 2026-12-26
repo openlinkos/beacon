@@ -231,10 +231,17 @@ func (b *Bridge) whenDue(h config.Agent, groupID string, c store.AgentCall, wait
 	return b.hookBody(&g, h, g.Agents[i]), true
 }
 
-// call tries the hook until it answers, it refuses for good, or the retries run out.
+// call tries the hook until it answers, it refuses for good, or the retries run out. What an agent saved is
+// not called once the agent is disabled or has ended.
 func (b *Bridge) call(h config.Agent, groupID string, c store.AgentCall, body []byte) {
 	ctx := context.Background()
 	for {
+		if why := b.stoppedWith(h); why != "" {
+			c.Status, c.Done, c.Code, c.Reason, c.Error = "failed", b.now(), 0, why, reasonText(why)
+			b.count("agent", "error")
+			b.recordCall(ctx, groupID, c)
+			return
+		}
 		code, err := b.send(ctx, h, c, body)
 		c.Attempts++
 		c.Code, c.Error = code, ""
@@ -388,7 +395,7 @@ func (b *Bridge) called(ctx context.Context, g *store.Group, c store.AgentCall, 
 	title := chatSafe(b.title(g))
 	switch {
 	case c.Status != "ok":
-		b.echo(ctx, b.t("Delivery to callback %s for \"%s\" failed: %s", chatSafe(c.Called()), title, chatSafe(c.Error)))
+		b.echo(ctx, b.t("Delivery to callback %s for \"%s\" failed: %s", chatSafe(c.Called()), title, chatSafe(runReason(b.rt().Lang, c.Reason, c.Error))))
 	case c.Event == "resolved":
 		b.echo(ctx, b.t("Delivered recovery notice for \"%s\" to callback %s", title, chatSafe(c.Called())))
 	default:

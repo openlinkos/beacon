@@ -473,3 +473,74 @@ func TestRuleNames(t *testing.T) {
 		t.Errorf("the log: %+v", d)
 	}
 }
+
+// TestCallRules: a rule that calls out keeps who saved it last, as one that runs a job does, though it needs
+// none: who changes something else leaves it as it was, one that nobody known saved stays so, and one whose
+// agent is gone is off until somebody switches it on.
+func TestCallRules(t *testing.T) {
+	m, _, _, _ := agentRulesEnv(t)
+	secret, off := strings.Repeat("s", 32), false
+	save := func(by, cred string, secrets map[string]AgentSecretUpdate, rules ...Agent) error {
+		cfg := m.View().Settings
+		cfg.Agents, cfg.PublicURL = rules, "https://beacon.example.com"
+		_, _, err := m.Update(t.Context(), "someone", "api", SettingsInput{Settings: &cfg, By: by, ByCred: cred, ByAgent: strings.HasPrefix(by, "agent:"), NoJobs: true,
+			Secrets: &SecretUpdates{AgentSecrets: secrets}})
+		return err
+	}
+	saver := func() string {
+		c, _ := m.Current()
+		if len(c.Agents) != 1 {
+			t.Fatalf("rules: %+v", c.Agents)
+		}
+		return strings.TrimSuffix(c.Agents[0].SavedBy+" "+c.Agents[0].SavedCred, " ")
+	}
+	given := map[string]AgentSecretUpdate{"oncall": {Secret: &secret}}
+	rule := Agent{Name: "oncall", Kind: RuleWebhook, URL: "https://agent.example.com/hook", SavedBy: "user:root", SavedCred: "grant:other"}
+
+	if err := save("", "", given, rule); err != nil || saver() != "" {
+		t.Fatalf("a token of its own saves one, and says it is root's: %v %q", err, saver())
+	}
+	if err := save("agent:claude", "grant:g1", nil, rule); err != nil || saver() != "" {
+		t.Errorf("an agent changes something else: %v %q", err, saver())
+	}
+	warnings, switched := rule, rule
+	warnings.Severities = []string{"warning"}
+	if err := save("agent:claude", "grant:g1", nil, warnings); err != nil || saver() != "agent:claude grant:g1" {
+		t.Errorf("an agent changes what it does: %v %q", err, saver())
+	}
+	if m.View().Settings.Agents[0].SavedCred != "" {
+		t.Error("the view shows the sign-in")
+	}
+	if err := save("user:alice", "", nil, rule); err != nil || saver() != "user:alice" {
+		t.Errorf("a person does: %v %q", err, saver())
+	}
+	if err := save("agent:other", "token:t", given, rule); err != nil || saver() != "agent:other" {
+		t.Errorf("an agent gives it a secret: %v %q", err, saver())
+	}
+	switched.Enabled = &off
+	if err := save("user:alice", "", nil, switched); err != nil || saver() != "agent:other" {
+		t.Errorf("a person switches it off: %v %q", err, saver())
+	}
+	if err := save("user:alice", "", nil, rule); err != nil || saver() != "user:alice" {
+		t.Errorf("and on: %v %q", err, saver())
+	}
+	if err := save("agent:claude", "", nil, warnings); err == nil || saver() != "user:alice" {
+		t.Errorf("an agent that does not say what it came with: %v %q", err, saver())
+	}
+	warnings.Reporter = "agent:other"
+	if err := save("agent:claude", "token:t", nil, warnings); err != nil || saver() != "agent:claude" {
+		t.Fatalf("claude: %v %q", err, saver())
+	}
+	if err := m.takeOut([]store.Name{{Kind: store.NameAgent, Name: "other"}}); err != nil || saver() != "agent:claude" || m.View().Settings.Agents[0].Reporter != "" {
+		t.Fatalf("who reports its runs is gone: %v %q", err, saver())
+	}
+	if err := m.takeOut([]store.Name{{Kind: store.NameAgent, Name: "claude"}}); err != nil {
+		t.Fatal(err)
+	}
+	if c, _ := m.Current(); c.Agents[0].On() || saver() != "" {
+		t.Errorf("its agent is gone: %+v", c.Agents[0])
+	}
+	if err := save("user:alice", "", nil, warnings); err != nil || saver() != "user:alice" {
+		t.Errorf("switched on again: %v %q", err, saver())
+	}
+}

@@ -20,7 +20,7 @@
 - An agent can raise an alert about something it found, with the MCP tool `raise_alert` or `POST /api/v1/alerts`. The recipients are notified as for any alert.
 - With an **Activity callback** on its page, an agent is sent what people and other agents do, seconds after it is recorded. The guide page "Supervise agents" shows how to use it.
 - In the API, the timeline, the audit log and the commands take `after`, so that a program reads on where it stopped and misses nothing.
-- You can disable an agent on its page and enable it again later. Meanwhile its sessions are closed, its tokens and keys are refused, and the jobs it saved do not run.
+- You can disable an agent on its page and enable it again later. Meanwhile its sessions are closed, its tokens and keys are refused, and the jobs and self-healing rules it saved do not run.
 - Beacon raises an alert when someone is given the role **Owner**, when sign-ins fail repeatedly and when an agent reads many secrets. Turn each on or off under **Monitoring › Notification rules**.
 - **Connect agent** under **User management › Agents** sets an agent's role, machines, vault access and end in one dialog, then shows what to paste into Claude Code, Codex, Cursor, another MCP client such as a hosted chat bot, or the command line.
 - An agent's page shows its role, machines, vault access and end on one tab, and each is changed there.

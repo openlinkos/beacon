@@ -12,8 +12,7 @@ import (
 
 // forgetNames is the settings' store.NameKeeper: whoever is removed is no longer one of the vault's admins
 // nor who reports a healing rule's runs, and whoever is made under a name used before starts as neither. The
-// rules that run a job with the rights of an agent that is removed are nobody's and off, as a person's saved
-// jobs are.
+// rules an agent saved that is removed are nobody's and off, as a person's saved jobs are.
 // The settings are saved before the transaction on the account, as they only take away: should that fail,
 // nobody has more than they had. Settings that cannot be saved do not keep anyone from being removed, but
 // nobody is made under a name they still give rights to.

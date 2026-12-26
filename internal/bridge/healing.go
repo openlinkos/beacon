@@ -45,6 +45,8 @@ const (
 	reasonRuleGone    = "rule.gone"      // removed or switched off before the run could start
 	reasonInterrupted = "job.interrupted"
 	reasonStopped     = "job.stopped"
+	reasonDisabled    = "agent.disabled" // the agent that saved the rule is
+	reasonSaverEnded  = "rule.saver_ended"
 	codeStandby       = "ssh.standby"
 	codePaused        = "ssh.paused"
 	codeDisabled      = "ssh.disabled"
@@ -312,6 +314,30 @@ func reasonText(reason string) string {
 		return "the rule was removed or switched off before the job could start"
 	case reasonInterrupted:
 		return "Beacon restarted"
+	case reasonDisabled:
+		return "the agent that saved the rule is disabled"
+	case reasonSaverEnded:
+		return "the access of the agent that saved the rule has ended"
+	}
+	return ""
+}
+
+// stoppedWith is why rule h does nothing now, whatever fires: the agent that saved it is disabled or, for a rule
+// that calls out, no credential of it works any more, or not the sign-in it saved the rule through. "" when the
+// rule goes on: a person's call takes no right of theirs, and whose job runs is for the bastion to say.
+func (b *Bridge) stoppedWith(h config.Agent) string {
+	name, ok := strings.CutPrefix(h.SavedBy, "agent:")
+	if !ok {
+		return ""
+	}
+	if a, ok := b.d.Store.Agent(name); ok && a.Disabled {
+		return reasonDisabled
+	}
+	if h.Kind == config.RuleJob {
+		return ""
+	}
+	if _, ok := b.d.Store.PrincipalWith(h.SavedBy, h.SavedCred); !ok {
+		return reasonSaverEnded
 	}
 	return ""
 }
@@ -379,6 +405,9 @@ func (b *Bridge) startJob(ctx context.Context, group, episode string, c store.Ag
 	}
 	who := b.savedBy(h)
 	c.By = who.Name
+	if why := b.stoppedWith(h); why != "" {
+		return b.unrun(c, store.CallRefused, why, reasonText(why)), nil, false
+	}
 	j, left, err := b.runJob(ctx, who, JobRun{Job: c.SavedJob, Machines: c.Machines, Stdin: stdin,
 		Trigger: store.JobTrigger{Alert: group, Episode: episode, Rule: c.Hook, RuleName: c.HookName, Delivery: c.Delivery}})
 	if err != nil && b.jobCode(err) == codeStandby {
@@ -388,7 +417,7 @@ func (b *Bridge) startJob(ctx context.Context, group, episode string, c store.Ag
 	return c, more, false
 }
 
-// savedBy is who the job of rule h runs as: the person or the agent who saved it (config.Agent.SavedBy), an
+// savedBy is who saved rule h, as whom its job runs: the person or the agent (config.Agent.SavedBy), an
 // agent held to the OAuth sign-in it came with, if any (SavedCred), and named as the operation log names it.
 // It is only who: the bastion resolves it afresh each time (sshgate's savedJobOf), as it does whoever made a
 // saved job (store.JobSchedule's Creator and CreatorCred).
@@ -683,7 +712,7 @@ func (b *Bridge) RunAlertJob(ctx context.Context, who Actor, id string, in Alert
 // ---- the rules as people see them
 
 // HealingRule is a rule with how it fares: Target is what it runs or calls, Problem why it cannot run now
-// (a job's rule that is on), Failing that its latest runs failed, and Runs its latest runs, the newest first.
+// (a rule that is on), Failing that its latest runs failed, and Runs its latest runs, the newest first.
 type HealingRule struct {
 	ID         string       `json:"id"`
 	Name       string       `json:"name"`
@@ -788,13 +817,13 @@ func (b *Bridge) HealingRules(l i18n.Lang) []HealingRule {
 	at := map[string]int{}
 	agents := b.rt().Config.Agents
 	for _, h := range agents {
-		r := HealingRule{ID: h.Key(), Name: h.Name, Kind: h.Kind, Enabled: h.On(), Severities: h.Severities, Service: h.Service, Runs: []HealingRun{}}
+		r := HealingRule{ID: h.Key(), Name: h.Name, Kind: h.Kind, Enabled: h.On(), Severities: h.Severities, Service: h.Service, SavedBy: b.savedBy(h).Name, Runs: []HealingRun{}}
+		if h.On() {
+			r.Problem = b.ruleProblem(h)
+		}
 		switch h.Kind {
 		case config.RuleJob:
-			r.Job, r.Machines, r.External, r.SavedBy, r.Target = h.Job, h.Machines, h.External, b.savedBy(h).Name, b.jobName(h.Job)
-			if h.On() {
-				r.Problem = b.ruleProblem(h)
-			}
+			r.Job, r.Machines, r.External, r.Target = h.Job, h.Machines, h.External, b.jobName(h.Job)
 		case config.RuleGitHub:
 			r.Target = h.Repository + " / " + h.Workflow
 		default:
@@ -854,8 +883,15 @@ func (b *Bridge) healingNow(delivery string) bool {
 	return b.healing[delivery]
 }
 
-// ruleProblem is why a job's rule could not run if an alert fired now; nil when it could.
+// ruleProblem is why a rule could not run if an alert fired now; nil when it could, or, for one that calls
+// out, when nothing here keeps it from calling.
 func (b *Bridge) ruleProblem(h config.Agent) *RuleProblem {
+	if why := b.stoppedWith(h); why != "" {
+		return &RuleProblem{Code: why, Error: reasonText(why)}
+	}
+	if h.Kind != config.RuleJob {
+		return nil
+	}
 	err := ErrNoJobs
 	if b.d.Jobs != nil {
 		_, err = b.d.Jobs.CheckJob(b.savedBy(h), h.Job, h.Machines != config.OnAlertMachine)

@@ -218,7 +218,7 @@ The token needs `config:write` and `accounts:write`. An agent's, without the rol
 | `pushover.api` | `https://api.pushover.net` | A URL | For a proxy |
 | `agents.id` | Made from the name | Up to 63 of `a-z0-9._-` | A healing rule's key in the API |
 | `agents.api` | `https://api.github.com` | A URL | For GitHub Enterprise |
-| `agents.saved_by` |  | `user:NAME`, `agent:NAME` | Whose rights a rule's job runs with. When an agent saved the rule after signing in through the browser, the job also keeps to that sign-in. Beacon sets it |
+| `agents.saved_by` |  | `user:NAME`, `agent:NAME` | Who saved the rule, set by Beacon. A job runs with their rights, within the agent's sign-in when it came through the browser. An agent's rule stops while the agent is disabled, and once its access has ended |
 
 ## Secrets {#secrets}
 

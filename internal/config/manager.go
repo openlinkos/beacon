@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -135,14 +136,15 @@ type SettingsInput struct {
 	Settings  *Config        `json:"settings,omitempty"`
 	Secrets   *SecretUpdates `json:"secrets,omitempty"`
 	Note      string         `json:"note,omitempty"`
-	// By is the person or the agent changing them (store.Principal.Key: user:NAME or agent:NAME) when they may
-	// run jobs, for the healing rules that run one with their rights; none for a token of its own, an import
-	// or the command line. ByCred is the credential they came with (store.Principal.Cred), which an agent must
-	// say: a rule saved through an OAuth sign-in is held to that sign-in.
+	// By is the person or the agent changing them (store.Principal.Key: user:NAME or agent:NAME), whose the
+	// healing rules they save are; none for a token of its own, an import or the command line. ByCred is the
+	// credential they came with (store.Principal.Cred), which an agent must say: a rule saved through an OAuth
+	// sign-in is held to that sign-in.
 	By     string `json:"-"`
 	ByCred string `json:"-"`
-	// ByAgent says that an agent changes them, whether or not it may run jobs: a rule it switches on runs as
-	// the agent, not as whoever saved it.
+	// NoJobs says that they may not run jobs, and so save no rule that runs one with their rights.
+	NoJobs bool `json:"-"`
+	// ByAgent says that an agent changes them: a rule it switches on runs as the agent, not as whoever saved it.
 	ByAgent bool `json:"-"`
 	// SamePeople holds the change to who people are in the chat now (ErrRecipients): whoever makes it does not
 	// administer (store.Principal.Administers). A recipient's press on a card or a message acts as that person,
@@ -563,7 +565,7 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 		}
 	}
 	giveRuleIDs(nextCfg.Agents, m.raw.Agents)
-	if err := m.ownJobRules(nextCfg.Agents, in); err != nil {
+	if err := m.ownRules(nextCfg.Agents, in); err != nil {
 		m.mu.Unlock()
 		return nil, SettingsView{}, err
 	}
@@ -671,26 +673,24 @@ func ruleKey(rules []Agent, key string) string {
 	return key
 }
 
-// ownJobRules says of each rule of the kind job in next with whose rights it runs (SavedBy, SavedCred). One
-// that does what it did keeps whom it had, so any person who may change the settings switches it off and on;
+// ownRules says of each rule in next who saved it (SavedBy, SavedCred), with whose rights one of the kind job
+// runs. A job's that does what it did keeps whom it had, so any person who may change the settings switches it off and on;
 // one that is new, or does something else, or that an agent switches on, takes who saves it, a person or an
 // agent, an agent held to the OAuth sign-in it came through. The job must be their own, or an agent's
 // person's: nobody has another person's command run, and no agent has one run with rights it lacks, its
 // person's among them.
 // One that is off because its agent is gone is nobody's until someone whose job it is switches it on.
-func (m *Manager) ownJobRules(next []Agent, in SettingsInput) error {
+func (m *Manager) ownRules(next []Agent, in SettingsInput) error {
 	for i := range next {
 		a := &next[i]
 		a.SavedBy, a.SavedCred = "", ""
 		if a.Kind != RuleJob {
+			if err := m.ownCall(a, in); err != nil {
+				return fmt.Errorf("agents.%s: %w", a.Name, err)
+			}
 			continue
 		}
-		if len(a.Severities) == 0 {
-			a.Severities = []string{"critical"}
-		}
-		if a.Machines == "" {
-			a.Machines = OnJobMachines
-		}
+		a.fill()
 		if j := slices.IndexFunc(m.raw.Agents, func(old Agent) bool { return old.sameWork(*a) }); j >= 0 {
 			old := m.raw.Agents[j]
 			if slices.Contains(in.gone, old.SavedBy) {
@@ -705,7 +705,7 @@ func (m *Manager) ownJobRules(next []Agent, in SettingsInput) error {
 		if a.Job == "" {
 			continue // Compile says so
 		}
-		if in.By == "" {
+		if in.By == "" || in.NoJobs {
 			return fmt.Errorf("agents.%s.job: a rule that runs a job is added and changed by the person or the agent whose job it is, or by that person's agent, with machines:ssh", a.Name)
 		}
 		if j, ok := m.store.JobSchedule(a.Job); !ok || !m.mayRun(in.By, j) {
@@ -717,6 +717,34 @@ func (m *Manager) ownJobRules(next []Agent, in SettingsInput) error {
 		}
 		a.SavedBy, a.SavedCred = in.By, through
 	}
+	return nil
+}
+
+// ownCall says who saved a rule that calls out: who had it, while it does what it did, and else, or when it is
+// switched on, whoever saves it now. A call takes nobody's rights, so nobody need be known: a rule from before
+// they were kept, or saved with a token of its own, is nobody's, and is called as ever.
+func (m *Manager) ownCall(a *Agent, in SettingsInput) error {
+	secret := in.Secrets != nil && slices.ContainsFunc(slices.Collect(maps.Keys(in.Secrets.AgentSecrets)), func(key string) bool {
+		return ruleKey([]Agent{*a}, key) == a.Key()
+	})
+	if j := slices.IndexFunc(m.raw.Agents, func(old Agent) bool { return old.Key() == a.Key() }); j >= 0 {
+		switch old := m.raw.Agents[j]; {
+		case slices.Contains(in.gone, old.SavedBy):
+			a.Enabled = new(bool)
+			return nil
+		case in.gone != nil, old.sameCall(*a) && !secret && (old.On() || !a.On()): // it may lose its reporter
+			a.SavedBy, a.SavedCred = old.SavedBy, old.SavedCred
+			return nil
+		}
+	}
+	if in.By == "" {
+		return nil
+	}
+	through, err := m.signIn(in.By, in.ByCred)
+	if err != nil {
+		return err
+	}
+	a.SavedBy, a.SavedCred = in.By, through
 	return nil
 }
 

@@ -383,7 +383,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
               ? void run(() => api.patch(path, { disabled: false }), t('{name} enabled', { name: agent.name }))
               : confirm({
                 title: t('Disable {name}?', { name: agent.name }),
-                consequence: t('What it has open closes and its jobs stop. Enable it to undo this.'),
+                consequence: t('What it has open closes, and its jobs and healing rules stop. Enable it to undo this.'),
                 confirmLabel: t('Disable'),
                 run: async () => { await api.patch(path, { disabled: true }); toast(t('{name} disabled', { name: agent.name })); onChanged() },
               }),

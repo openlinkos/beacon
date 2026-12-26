@@ -631,7 +631,7 @@ components:
         machines: {type: array, items: {type: string}, description: "A job's: the machines"}
         by: {type: string, description: "A job's: whose rights it ran with, or who ran it by hand"}
         job: {type: string, description: "A job's: the run (GET /jobs/{id}), once it started"}
-        reason: {type: string, description: "A job's: the stable code of why it did not run or did not end well: alert.no_machine, alert.external (a token with alerts:send sent the alert, and the rule takes none of those), alert.resolved, rule.gone, job.running, job.limit, job.stopped, job.interrupted, or an error code"}
+        reason: {type: string, description: "A job's: the stable code of why it did not run or did not end well: alert.no_machine, alert.external (a token with alerts:send sent the alert, and the rule takes none of those), alert.resolved, rule.gone, job.running, job.limit, job.stopped, job.interrupted, or an error code. Of any kind: agent.disabled or rule.saver_ended, when the agent that saved the rule is disabled or has ended"}
     HealingRule:
       type: object
       description: "A healing rule (the settings' agents list) with how it fares"
@@ -647,10 +647,10 @@ components:
         job: {type: string, description: "The saved job of a rule of the kind job"}
         machines: {type: string, enum: [job, alert], description: "Where that job runs: on its own machines, or on the machine the alert is about"}
         external: {type: boolean, description: "Alerts that a token with alerts:send sent start the job too. Absent: only those of Beacon's own rules and monitors"}
-        saved_by: {type: string, description: "With whose rights the job runs, read afresh at each run: the person or the agent (person / agent) who saved the rule"}
+        saved_by: {type: string, description: "The person or the agent (person / agent) who saved the rule. A job runs with their rights, read afresh at each run. Absent: a rule that calls out, saved before this was kept or with a token of its own"}
         problem:
           type: object
-          description: "Why the job of a rule that is on could not run now; absent when it could"
+          description: "Why a rule that is on could not run now; absent when it could. agent.disabled: the agent that saved it is; rule.saver_ended: that agent, or the sign-in it saved the rule through, has ended"
           properties:
             code: {type: string}
             error: {type: string}
@@ -5266,7 +5266,8 @@ paths:
         (PATCH /settings/alerting). A rule of the kind job is added and changed by the person whose job it is, or by
         their agent, with machines:ssh; it runs with the rights of whoever saved it (saved_by), read afresh, and those
         of an agent signed in through OAuth are what that sign-in allows, while it lasts. A rule that an agent
-        switches on runs as the agent from then on.
+        switches on runs as the agent from then on. A rule of any kind that an agent saved does nothing while the
+        agent is disabled, nor once the agent, or the sign-in it saved the rule through, has ended.
       responses:
         "200":
           description: The rules, in the settings' order

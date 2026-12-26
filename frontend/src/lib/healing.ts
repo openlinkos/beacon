@@ -15,7 +15,7 @@ export type HealingCall = {
   event: string
   delivery: string
   status: string // pending, ok, failed; a job's also running, skipped, refused
-  error?: string // a callback's: "400 Bad Request: what the receiver said", or "no answer: why"
+  error?: string // a callback's: "400 Bad Request: what the receiver said", or "no answer: why", with a reason when it was not made
   at: string
   done?: string
   run?: { status: string; exit_code?: number; at: string; by?: string; via?: string } // what a callback's agent reported
@@ -44,6 +44,7 @@ export function jobState(t: T, status: string): State {
 export function callState(t: T, c: Outcome): State {
   if (c.kind === 'job') return jobState(t, c.status)
   if (!c.run) {
+    if (c.reason) return jobState(t, 'refused') // stopped before it was made
     return ({ pending: { text: t('Waiting'), tone: 'neutral' }, ok: { text: t('Reached'), tone: 'neutral' }, failed: { text: answer(c.error).code ? t('Failed') : t('Not reached'), tone: 'danger' } } as Record<string, State>)[c.status]
       ?? { text: c.status, tone: 'neutral' }
   }
@@ -58,6 +59,7 @@ export function jobReason(t: T, reason?: string, text?: string): string {
   return ({
     'alert.no_machine': t('The alert names no machine'), 'alert.external': t('The alert came from outside'), 'machine.not_found': t('The machine is not enrolled'),
     'machine.changed': t('The machine was added again'), 'alert.resolved': t('The alert had resolved'), 'rule.gone': t('The rule is off or gone'),
+    'agent.disabled': t('The agent that saved the rule is disabled'), 'rule.saver_ended': t('The agent that saved the rule has ended'),
     'job.interrupted': t('Beacon restarted'), 'job.stopped': t('Stopped'), 'job.running': t('The run before is still going'),
     'job.limit': t('It ran 3 times within an hour'), 'schedule.not_found': t('The job is gone'), 'machine.forbidden': t('The account may not run jobs'),
     'access.denied': t('No access to the machine'), 'ssh.paused': t('Access to machines is paused'), 'ssh.disabled': t('The bastion is off'),
@@ -68,7 +70,7 @@ export function jobReason(t: T, reason?: string, text?: string): string {
 // callReason says why a call failed or did not run: a job's by its code, a callback's by what its program reported,
 // else by the answer it got, with what the receiver said.
 export function callReason(t: T, c: Outcome): string {
-  if (c.kind === 'job') return jobReason(t, c.reason, c.error)
+  if (c.kind === 'job' || c.reason) return jobReason(t, c.reason, c.error)
   if (c.run) return c.run.exit_code ? t('Exit {code}', { code: c.run.exit_code }) : ''
   if (!c.error || c.status === 'ok') return ''
   const { code, said } = answer(c.error)

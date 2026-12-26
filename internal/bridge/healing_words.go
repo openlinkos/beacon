@@ -68,6 +68,10 @@ func runReason(lang i18n.Lang, reason, text string) string {
 		return i18n.T(lang, "Beacon restarted")
 	case reasonStopped:
 		return i18n.T(lang, "Stopped")
+	case reasonDisabled:
+		return i18n.T(lang, "The agent that saved the rule is disabled")
+	case reasonSaverEnded:
+		return i18n.T(lang, "The agent that saved the rule has ended")
 	case "job.running":
 		return i18n.T(lang, "The run before is still going")
 	case "job.limit":

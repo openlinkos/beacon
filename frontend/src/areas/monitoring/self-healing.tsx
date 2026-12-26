@@ -36,7 +36,7 @@ type Rule = {
   job?: string
   machines?: 'job' | 'alert'
   external?: boolean // a job's: alerts sent with a token start it too
-  saved_by?: string // user:NAME
+  saved_by?: string // user:NAME or agent:NAME
   resolved?: boolean
   resolved_after?: string
   reporter?: string
@@ -190,7 +190,7 @@ function RuleRuns({ rule: r }: { rule: Row }) {
         {failed && callReason(t, failed) && <><br />{callReason(t, failed)}</>}
       </p>
     )}
-    {r.kind === 'job' && r.fare?.saved_by && <p className="muted-text">{t('Runs as {person}', { person: r.fare.saved_by })}</p>}
+    {r.fare?.saved_by && <p className="muted-text">{r.kind === 'job' ? t('Runs as {person}', { person: r.fare.saved_by }) : t('Saved by {person}', { person: r.fare.saved_by })}</p>}
     {r.kind !== 'job' && keyOf(r) !== r.name && <p className="muted-text">ID <Mono copy={v => void copyText(v, t('ID copied'))}>{keyOf(r)}</Mono></p>}
     {runs.length === 0 ? !problem && <p className="muted-text">{t('Not run yet')}</p> : (
       <div className="mon-table-wrap">

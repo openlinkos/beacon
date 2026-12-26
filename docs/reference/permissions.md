@@ -36,7 +36,7 @@ An agent can do only what both its role and its owner's role allow. Within that,
 - A person alone looks after their own sign-in and account, allows a client on the consent page and makes connection tokens. The vault keeps [a few things](vault.md#agents) for people too.
 - A client that signs in through the browser signs in as one of the person's agents and may do what that agent may, except use Kubernetes clusters. The tokens and SSH keys it makes end with its sign-in.
 - An agent can have an end. From then on, all its tokens, sign-ins and SSH keys are refused, and none of them can outlast it.
-- A disabled agent is refused everywhere with `agent.disabled`: its tokens, SSH keys and sign-ins. What it has open closes, its [callback](webhooks.md#activity) is not called, and the jobs it saved do not run. **Enable** gives everything back. Disabling needs what managing the agent needs, enabling what giving it its access needs.
+- A disabled agent is refused everywhere with `agent.disabled`: its tokens, SSH keys and sign-ins. What it has open closes, its [callback](webhooks.md#activity) is not called, and the jobs and self-healing rules it saved do not run. **Enable** gives everything back. Disabling needs what managing the agent needs, enabling what giving it its access needs.
 - An agent's machines are chosen on its page. [Access rules](#access-rules) add to them, and give clusters and databases. It can never reach more than its owner can, and one with the role **Owner** is held to the same.
 
 ## Scopes {#scopes}
