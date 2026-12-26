@@ -103,7 +103,7 @@ func TestMCPVaultTools(t *testing.T) {
 		t.Fatalf("list: %v %s", answer.IsError, text)
 	}
 	if answer, text := call(t, session, "use_secret", in); answer.IsError || !strings.Contains(text, "200") || strings.Contains(text, secret) ||
-		!strings.Contains(text, "[redacted]") || !strings.Contains(text, "/v1/status") {
+		!strings.Contains(text, "[secret:Team API]") || !strings.Contains(text, "/v1/status") {
 		t.Fatalf("use: %v %s", answer.IsError, text)
 	}
 	if answer, text := call(t, session, "read_secret", map[string]any{"id": item.ID, "reason": "check"}); !answer.IsError ||

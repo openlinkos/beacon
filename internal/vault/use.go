@@ -370,7 +370,7 @@ func (s *Service) request(ctx context.Context, row *itemRow, method, address str
 		return UseResult{}, ErrUpstream
 	}
 	defer func() { _ = res.Body.Close() }()
-	masks := mask.New(maskOf(row, &c)...)
+	masks := mask.New(maskOf(labelOf(row), &c)...)
 	out := UseResult{Status: res.StatusCode, ContentType: masks.String(res.Header.Get("Content-Type")), Headers: answerHeaders(res.Header, masks)}
 	raw, _ := io.ReadAll(io.LimitReader(res.Body, maxUseBody+1))
 	out.Truncated = len(raw) > maxUseBody

@@ -22,6 +22,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/sshgate"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/vault"
 	"github.com/openlinkos/beacon/internal/version"
 )
 
@@ -81,6 +82,8 @@ func t(b bool) *bool { return &b }
 type SSH struct {
 	Gate    *sshgate.Gate
 	Address string
+
+	vault *vault.Service // whose secrets commands and files take (WithVault)
 }
 
 func (g SSH) addr() string {
@@ -207,10 +210,16 @@ func need(ctx context.Context, scopes ...string) (bridge.Actor, error) {
 	if err != nil {
 		return bridge.Actor{}, err
 	}
+	return actorOf(ctx, p)
+}
+
+// actorOf is p acting with this request: the agent run and the reason its headers name, and its address.
+func actorOf(ctx context.Context, p store.Principal) (bridge.Actor, error) {
 	who := bridge.ActorOf(p, "mcp")
 	if ti := auth.TokenInfoFromContext(ctx); ti != nil {
 		run, _ := ti.Extra[runKey].(string)
 		reason, _ := ti.Extra[reasonKey].(string)
+		var err error
 		if who, err = withRun(who, runArgs{Run: run, Reason: reason}); err != nil {
 			return bridge.Actor{}, errors.New("bad_input: the X-Beacon-Run header " + strings.TrimPrefix(err.Error(), "bad_input: run "))
 		}
@@ -303,6 +312,7 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 	if o.monitors != nil {
 		addMonitorTools(s, b, o.monitors)
 	}
+	g.vault = o.vault
 	addMachineTools(s, b, g)
 	if o.vault != nil || o.vaultConfigured {
 		addVaultTools(s, o.vault)

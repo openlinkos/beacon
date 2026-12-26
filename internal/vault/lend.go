@@ -166,7 +166,7 @@ func (s *Service) lend(rows []itemRow, want []SecretField) ([]Lent, []mask.Secre
 		if err != nil {
 			return nil, nil, err
 		}
-		v, err := s.fieldOf(it, &c, f.Field)
+		v, err := fieldOf(it.Type, &c, f.Field, func() (string, error) { code, err := s.totpNow(str(c.Login.TOTP)); return code.Code, err })
 		if err != nil {
 			return nil, nil, err
 		}
@@ -178,15 +178,41 @@ func (s *Service) lend(rows []itemRow, want []SecretField) ([]Lent, []mask.Secre
 			}
 		}
 		if v.secret {
-			if len(strings.TrimSpace(v.value)) < mask.Shortest {
-				return nil, nil, inputErr("the value of " + quoteName(fieldName(it.Type, f.Field)) + " is shorter than 4 characters, so it could not be kept out of the record")
+			if err := v.long(); err != nil {
+				return nil, nil, err
 			}
 			masks = append(masks, mask.Secret{Value: v.value, Label: labelOf(it)})
 		}
 		out = append(out, l)
-		masks = append(masks, maskOf(it, &c)...)
+		masks = append(masks, maskOf(labelOf(it), &c)...)
 	}
 	return out, masks, nil
+}
+
+// Take is a field of a revealed item, named as a command names it, for a command its reader runs on their
+// own machine, with what to take out of what that prints.
+func (it Item) Take(field string) (string, []mask.Secret, error) {
+	if it.Content == nil {
+		return "", nil, inputErr("the item has no field to use")
+	}
+	v, err := fieldOf(it.Type, it.Content, field, func() (string, error) {
+		if it.TOTP == nil {
+			return "", inputErr("the item's TOTP secret gives no code")
+		}
+		return it.TOTP.Code, nil
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	label := "[secret:" + it.Name + "]"
+	masks := maskOf(label, it.Content)
+	if v.secret {
+		if err := v.long(); err != nil {
+			return "", nil, err
+		}
+		masks = append(masks, mask.Secret{Value: v.value, Label: label})
+	}
+	return v.value, masks, nil
 }
 
 // labelOf is what stands in the place of an item's secrets. The records it stands in have readers who may
@@ -198,10 +224,9 @@ func labelOf(it *itemRow) string {
 	return "[secret:" + it.Name + "]"
 }
 
-// maskOf is what to take out of an answer or an output of an item: its secrets, the passwords it had
+// maskOf is what to take out of an answer or an output of an item, for label: its secrets, the passwords it had
 // before, and a login's as HTTP Basic sends it.
-func maskOf(it *itemRow, c *Content) []mask.Secret {
-	label := labelOf(it)
+func maskOf(label string, c *Content) []mask.Secret {
 	var out []mask.Secret
 	for _, v := range secretsOf(c) {
 		out = append(out, mask.Secret{Value: v, Label: label})
@@ -230,9 +255,17 @@ type fieldValue struct {
 	custom bool
 }
 
-// fieldOf is a field of an item for a command: one of the type's own, a login's TOTP as its code now, or a
-// custom field by its name.
-func (s *Service) fieldOf(it *itemRow, c *Content, field string) (fieldValue, error) {
+// long refuses a value that is too short to be told from the rest of an output.
+func (v fieldValue) long() error {
+	if len(strings.TrimSpace(v.value)) < mask.Shortest {
+		return inputErr("the value of " + quoteName(v.name) + " is shorter than 4 characters, so it could not be kept out of the record")
+	}
+	return nil
+}
+
+// fieldOf is a field of an item of type typ for a command: one of the type's own, a login's TOTP as its
+// code now, or a custom field by its name.
+func fieldOf(typ string, c *Content, field string, code func() (string, error)) (fieldValue, error) {
 	var own []fieldValue
 	add := func(name string, value *string, secret bool) {
 		if str(value) != "" {
@@ -270,7 +303,7 @@ func (s *Service) fieldOf(it *itemRow, c *Content, field string) (fieldValue, er
 			own = append(own, fieldValue{name: f.Name, value: *f.Value, secret: f.Type == FieldHidden, custom: true})
 		}
 	}
-	name := fieldName(it.Type, field)
+	name := fieldName(typ, field)
 	names := make([]string, 0, len(own))
 	for _, v := range own {
 		if v.name != name || name == "" {
@@ -278,11 +311,11 @@ func (s *Service) fieldOf(it *itemRow, c *Content, field string) (fieldValue, er
 			continue
 		}
 		if v.name == "totp" && !v.custom {
-			code, err := s.totpNow(str(c.Login.TOTP))
+			now, err := code()
 			if err != nil {
 				return fieldValue{}, err
 			}
-			v.value = code.Code
+			v.value = now
 		}
 		return v, nil
 	}

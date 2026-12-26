@@ -8,6 +8,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/api"
+	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
 )
 
@@ -28,16 +29,21 @@ type secretsOut struct {
 }
 
 type useSecretIn struct {
-	ID          string `json:"id" jsonschema:"the item id from list_secrets; an API credential"`
-	Path        string `json:"path,omitempty" jsonschema:"appended under the item's endpoint, starting with /"`
-	Query       string `json:"query,omitempty" jsonschema:"the query string, without ?"`
-	Body        string `json:"body,omitempty" jsonschema:"the request body, for an item whose method takes one"`
-	ContentType string `json:"content_type,omitempty" jsonschema:"the body's media type"`
+	ID          string            `json:"id" jsonschema:"the item id from list_secrets: an API credential, or a login with an https:// address"`
+	Method      string            `json:"method,omitempty" jsonschema:"GET, HEAD, POST, PUT, PATCH or DELETE; for an API credential one it allows (its method, the default, or one of its methods)"`
+	URI         string            `json:"uri,omitempty" jsonschema:"for a login with several addresses, the one to ask; the first https:// one when left out"`
+	Path        string            `json:"path,omitempty" jsonschema:"starting with /: under an API credential's endpoint, or on a login's host"`
+	Query       string            `json:"query,omitempty" jsonschema:"the query string, without ?"`
+	Headers     map[string]string `json:"headers,omitempty" jsonschema:"other request headers, such as Accept; not the one the secret goes in"`
+	Body        string            `json:"body,omitempty" jsonschema:"the request body, for a method that takes one"`
+	ContentType string            `json:"content_type,omitempty" jsonschema:"the body's media type"`
+	runArgs
 }
 
 type readSecretIn struct {
 	ID     string `json:"id" jsonschema:"the item id from list_secrets"`
 	Reason string `json:"reason" jsonschema:"why you need the secret now; recorded in the audit log before it is unsealed"`
+	Run    string `json:"run,omitempty" jsonschema:"the agent run this call is for, as on the other tools"`
 }
 
 // saveSecretIn is a new item, or a change of one: vault.ItemInput without what is a person's own (favourite,
@@ -57,6 +63,7 @@ type saveSecretIn struct {
 	Card          *vault.Card     `json:"card,omitempty" jsonschema:"for type card"`
 	Identity      *vault.Identity `json:"identity,omitempty" jsonschema:"for type identity"`
 	Fields        []vault.Field   `json:"fields,omitempty" jsonschema:"custom fields, in place of all it has: name, type (text, hidden, boolean or, on a login, linked) and value; a hidden one sent without its value keeps it"`
+	runArgs
 }
 
 type secretLogin struct {
@@ -67,10 +74,11 @@ type secretLogin struct {
 }
 
 type secretAPI struct {
-	Endpoint   *string `json:"endpoint,omitempty" jsonschema:"the HTTPS address use_secret sends to"`
-	Method     *string `json:"method,omitempty" jsonschema:"GET when left out"`
-	HeaderName *string `json:"header_name,omitempty" jsonschema:"the header the secret goes in; left out, Authorization: Bearer"`
-	Secret     *string `json:"secret,omitempty"`
+	Endpoint   *string  `json:"endpoint,omitempty" jsonschema:"the HTTPS address use_secret sends to"`
+	Method     *string  `json:"method,omitempty" jsonschema:"what it is used with when a use names no method; GET when left out"`
+	Methods    []string `json:"methods,omitempty" jsonschema:"the other methods it may be used with, in place of all it has"`
+	HeaderName *string  `json:"header_name,omitempty" jsonschema:"the header the secret goes in; left out, Authorization: Bearer"`
+	Secret     *string  `json:"secret,omitempty"`
 }
 
 type secretSSHKey struct {
@@ -85,7 +93,7 @@ func (in saveSecretIn) item() vault.ItemInput {
 		out.Login = &vault.Login{Username: l.Username, Password: l.Password, TOTP: l.TOTP, URIs: l.URIs}
 	}
 	if a := in.API; a != nil {
-		out.API = &vault.API{Endpoint: a.Endpoint, Method: a.Method, HeaderName: a.HeaderName, Secret: a.Secret}
+		out.API = &vault.API{Endpoint: a.Endpoint, Method: a.Method, Methods: a.Methods, HeaderName: a.HeaderName, Secret: a.Secret}
 	}
 	if k := in.SSHKey; k != nil {
 		out.SSHKey = &vault.SSHKey{PrivateKey: k.PrivateKey, PublicKey: k.PublicKey}
@@ -95,6 +103,21 @@ func (in saveSecretIn) item() vault.ItemInput {
 
 type deleteSecretIn struct {
 	ID string `json:"id" jsonschema:"the item id from list_secrets"`
+	runArgs
+}
+
+// vaultRun is the caller of a vault tool that acts, and ctx with the run and the reason the call is for,
+// which the vault keeps on what it records.
+func vaultRun(ctx context.Context, args runArgs) (context.Context, store.Principal, error) {
+	p, _ := principal(ctx)
+	who, err := actorOf(ctx, p)
+	if err == nil {
+		who, err = withRun(who, args)
+	}
+	if err != nil {
+		return ctx, p, err
+	}
+	return vault.WithRun(ctx, who.Run, who.Reason), p, nil
 }
 
 // vaultToolError says why a vault tool did nothing, its code first, as the API says it: what the agent's
@@ -110,7 +133,7 @@ func vaultToolError(err error) error {
 func addVaultTools(s *mcp.Server, v *vault.Service) {
 	registerTool(s, &mcp.Tool{Name: "list_secrets", Title: "List the secrets granted to you",
 		Description: "List the vault items you hold, without their secrets: each with its type, what a list shows (username, addresses, an API credential's endpoint and method), its collections, its revision, and the mode and end of the grant that gives it to you, on the item, on a collection or on your owner's personal vault. " +
-			"Each mode gives what the one before it gives, and never more than your owner may do there: use (use_secret), read (read_secret), edit (save_secret, delete_secret), manage (delete for good, change the collection, give other agents grants, over the REST API).",
+			"Each mode gives what the one before it gives, and never more than your owner may do there: use (use_secret, and secrets on run_command and write_file), read (read_secret), edit (save_secret, delete_secret), manage (delete for good, change the collection, give other agents grants, over the REST API).",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in listSecretsIn) (*mcp.CallToolResult, secretsOut, error) {
 			if v == nil {
@@ -120,25 +143,32 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 			list, err := v.List(p, vault.Filter{Search: in.Search, Type: in.Type, URI: in.URI})
 			return nil, secretsOut{Secrets: list}, vaultToolError(err)
 		})
-	registerTool(s, &mcp.Tool{Name: "use_secret", Title: "Use an API credential without seeing it",
-		Description: "Send an API credential's request: Beacon adds the secret in the item's header, sends the item's method to its endpoint (plus path and query) and returns the status and the answer's text with the secret taken out. You never see the secret. Any grant on the item is enough; recorded.",
-		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(true)}},
+	registerTool(s, &mcp.Tool{Name: "use_secret", Title: "Use a secret in a request without seeing it",
+		Description: "Send an HTTPS request with a secret you never see: an API credential's in its header, to its endpoint (plus path and query); a login's username and password as HTTP Basic, to one of its own addresses. It goes nowhere else. " +
+			"Answers the status, the headers to go on from (Link, Location, Retry-After, rate limits) and the text, with the secret taken out. Any grant on the item is enough; the request and its status are recorded. For a command or a file on a machine, use secrets on run_command and write_file.",
+		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), OpenWorldHint: t(true)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in useSecretIn) (*mcp.CallToolResult, vault.UseResult, error) {
 			if v == nil {
 				return nil, vault.UseResult{}, vaultToolError(vault.ErrState)
 			}
-			p, _ := principal(ctx)
-			out, err := v.Use(ctx, p, "mcp", in.ID, vault.UseInput{Path: in.Path, Query: in.Query, Body: in.Body, ContentType: in.ContentType})
+			ctx, p, err := vaultRun(ctx, in.runArgs)
+			if err != nil {
+				return nil, vault.UseResult{}, err
+			}
+			out, err := v.Use(ctx, p, "mcp", in.ID, vault.UseInput{Method: in.Method, URI: in.URI, Path: in.Path, Query: in.Query, Headers: in.Headers, Body: in.Body, ContentType: in.ContentType})
 			return nil, out, vaultToolError(err)
 		})
 	registerTool(s, &mcp.Tool{Name: "read_secret", Title: "Read a secret",
-		Description: "Read a vault item whole: password, TOTP secret and the current code, card number, private key, API secret, hidden fields and password history. Needs a read grant or a stronger one, and a reason, recorded in the audit log before the secret is unsealed. Prefer use_secret for API credentials.",
+		Description: "Read a vault item whole: password, TOTP secret and the current code, card number, private key, API secret, hidden fields and password history. Needs a read grant or a stronger one, and a reason, recorded in the audit log before the secret is unsealed. Prefer use_secret, or secrets on run_command and write_file: with them the secret never passes through you.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(false), OpenWorldHint: t(false)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in readSecretIn) (*mcp.CallToolResult, vault.Item, error) {
 			if v == nil {
 				return nil, vault.Item{}, vaultToolError(vault.ErrState)
 			}
-			p, _ := principal(ctx)
+			ctx, p, err := vaultRun(ctx, runArgs{Run: in.Run, Reason: in.Reason})
+			if err != nil {
+				return nil, vault.Item{}, err
+			}
 			out, err := v.Reveal(ctx, p, "mcp", in.ID, vault.RevealInput{Reason: in.Reason})
 			return nil, out, vaultToolError(err)
 		})
@@ -150,7 +180,10 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 			if v == nil {
 				return nil, vault.Item{}, vaultToolError(vault.ErrState)
 			}
-			p, _ := principal(ctx)
+			ctx, p, err := vaultRun(ctx, in.runArgs)
+			if err != nil {
+				return nil, vault.Item{}, err
+			}
 			in.ID = strings.TrimSpace(in.ID)
 			switch {
 			case in.ID == "" && in.IfVersion != 0:
@@ -171,7 +204,10 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 			if v == nil {
 				return nil, vault.Item{}, vaultToolError(vault.ErrState)
 			}
-			p, _ := principal(ctx)
+			ctx, p, err := vaultRun(ctx, in.runArgs)
+			if err != nil {
+				return nil, vault.Item{}, err
+			}
 			out, err := v.Trash(ctx, p, "mcp", in.ID)
 			return nil, out, vaultToolError(err)
 		})

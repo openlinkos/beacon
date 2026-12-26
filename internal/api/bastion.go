@@ -69,10 +69,10 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/machines/{name}/users", s.with("machines:ssh", s.machineUsers))
 	mux.Handle("PUT /api/v1/machines/{name}/favourite", s.withPrincipal("status:read|machines:ssh", s.favourite(true)))
 	mux.Handle("DELETE /api/v1/machines/{name}/favourite", s.withPrincipal("status:read|machines:ssh", s.favourite(false)))
-	mux.Handle("POST /api/v1/machines/{name}/run", s.with("machines:ssh", s.runCommand))
+	mux.Handle("POST /api/v1/machines/{name}/run", s.withSecrets("machines:ssh", s.runCommand))
 	mux.Handle("POST /api/v1/machines/{name}/search", s.with("machines:ssh", s.searchFiles))
 	mux.Handle("GET /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.readFile))
-	mux.Handle("PUT /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.writeFile))
+	mux.Handle("PUT /api/v1/machines/{name}/files/text", s.withSecrets("machines:ssh", s.writeFile))
 	mux.Handle("PATCH /api/v1/machines/{name}/files/text", s.with("machines:ssh", s.editFile))
 	mux.Handle("GET /api/v1/machines/{name}/files", s.with("machines:ssh", s.listFiles))
 	mux.Handle("POST /api/v1/machines/{name}/files", s.with("machines:ssh", s.changeFiles))
@@ -107,7 +107,7 @@ func (s *Server) registerBastion(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/file-transfers", s.withPrincipal("sessions:read|machines:ssh", s.transferRecords))
 
 	mux.Handle("GET /api/v1/jobs", s.withPrincipal("sessions:read|machines:ssh", s.listJobs))
-	mux.Handle("POST /api/v1/jobs", s.with("machines:ssh", s.startJob))
+	mux.Handle("POST /api/v1/jobs", s.withSecrets("machines:ssh", s.startJob))
 	mux.Handle("POST /api/v1/jobs/files", s.with("machines:ssh", s.sendFile))
 	mux.Handle("GET /api/v1/jobs/{id}", s.withPrincipal("sessions:read|machines:ssh", s.getJob))
 	mux.Handle("POST /api/v1/jobs/{id}/stop", s.with("machines:ssh|machines:write", s.stopJob))
@@ -994,11 +994,12 @@ func (s *Server) sendFile(w http.ResponseWriter, r *http.Request, who bridge.Act
 	writeJSON(w, http.StatusAccepted, j)
 }
 
-func (s *Server) startJob(w http.ResponseWriter, r *http.Request, who bridge.Actor) {
+func (s *Server) startJob(w http.ResponseWriter, r *http.Request, who bridge.Actor, secrets sshgate.SecretSource) {
 	var in sshgate.JobInput
 	if !readBody(w, r, &in, 2<<20) {
 		return
 	}
+	in.Vault = secrets
 	j, err := s.SSH.StartJob(r.Context(), gateActor(who), in)
 	if err != nil {
 		s.gateError(w, err)

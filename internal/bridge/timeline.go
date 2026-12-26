@@ -1241,7 +1241,7 @@ func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
 				e.Session = k.Session
 			}
 		case strings.HasPrefix(a.Action, "vault."):
-			e.Kind = KindSecret
+			e.Kind, e.Machine, e.Session = KindSecret, a.Machine, a.Session
 		case strings.HasPrefix(a.Target, "database:"):
 			e.Kind = KindConfig
 			if db, ok := store.TargetDatabase(a.Target); ok {
