@@ -164,7 +164,7 @@ An agent's activity callback sends it what people and agents do, as it is record
 | `agent` | Agents, tokens, SSH keys and client sign-ins |
 | `sign_in` | Sign-ins, failed ones too |
 
-- The agent is sent only what it may read itself, checked at each call. Give it the preset **Auditor** to have it see everyone's work. What it does itself is left out.
+- The agent is sent only what it may read itself, checked at each call. Give it the role **Auditor** to have it see everyone's work. What it does itself is left out.
 - The first call has what is recorded after the callback was set. Two calls are at least 10 seconds apart.
 - A call that fails is repeated as [above](#delivery-and-retries), then every 5 minutes until it succeeds, so nothing is skipped. The chat is told once.
 - There are no calls while the agent is disabled or has no token, key or sign-in that works. They go on afterwards where they stopped.

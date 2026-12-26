@@ -34,7 +34,7 @@ const areas: Area[] = [
     { name: 'list_alerts', rest: 'GET /api/v1/alerts', access: 'read', scopes: ['status:read'], summary: msg('List alert groups by state: firing, unacknowledged, silenced or resolved.') },
     { name: 'get_alert', rest: 'GET /api/v1/alerts/{id}', access: 'read', scopes: ['status:read'], summary: msg('Read one alert group with its evidence from every location, timeline, silences and outcomes.') },
     { name: 'ack_alert', rest: 'POST /api/v1/alerts/{id}/ack', access: 'write', scopes: ['alerts:write'], summary: msg('Acknowledge a firing alert group with an optional note.') },
-    { name: 'raise_alert', rest: 'POST /api/v1/alerts', access: 'write', scopes: ['alerts:write', 'alerts:raise'], summary: msg('Raise an alert about what no monitor watches, or end one it raised.') },
+    { name: 'raise_alert', rest: 'POST /api/v1/alerts', access: 'write', scopes: ['alerts:write', 'alerts:raise'], summary: msg('Raise an alert about what no monitor watches, or end one.') },
     { name: 'add_note', rest: 'POST /api/v1/alerts/{id}/notes', access: 'write', scopes: ['alerts:write', 'alerts:raise'], summary: msg("Post a note on an alert group (prefix 'public:' for public status pages).") },
     { name: 'silence_alert', rest: 'POST /api/v1/alerts/{id}/silence', access: 'write', scopes: ['alerts:write'], summary: msg('Silence a firing alert group for up to 24 hours with a reason.') },
     { name: 'expire_silence', rest: 'DELETE /api/v1/silences/{id}', access: 'destructive', scopes: ['alerts:write'], summary: msg('End an active silence immediately.') },
@@ -66,7 +66,7 @@ const areas: Area[] = [
   ] },
   { id: 'vault', title: msg('Vault'), icon: 'lock', tools: [
     { name: 'list_secrets', rest: 'GET /api/v1/vault/items', access: 'read', scopes: ['secrets:use'], feature: 'vault', summary: msg('List the vault items granted to the caller, without their secrets.') },
-    { name: 'use_secret', rest: 'POST /api/v1/vault/items/{id}/use', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg("Send a granted API credential's request with its secret, which the caller never sees.") },
+    { name: 'use_secret', rest: 'POST /api/v1/vault/items/{id}/use', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg("Send a request with a granted login's or API credential's secret, which the caller never sees.") },
     { name: 'read_secret', rest: 'POST /api/v1/vault/items/{id}/reveal', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg("Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit.") },
     { name: 'save_secret', rest: 'POST /api/v1/vault/items', access: 'write', scopes: ['secrets:use'], feature: 'vault', summary: msg('Add a vault item, or change one, under an edit grant.') },
     { name: 'delete_secret', rest: 'DELETE /api/v1/vault/items/{id}', access: 'destructive', scopes: ['secrets:use'], feature: 'vault', summary: msg('Move a vault item to the trash under an edit grant.') },

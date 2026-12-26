@@ -256,11 +256,10 @@ clusters:
     if (!(await owner.get('/agents')).agents.length) await owner.post('/agents', { name: 'claude-code', preset: 'operator', machine_access: 'named', machines: ['web-1', 'web-2'] })
     await p.go(await consent(world))
   }, cut: '.ol-auth-card', pad: 24 },
-  { name: 'agent-auditor', fresh: true, path: '/agents', height: 1000, cut: dialog, async steps(p) {
-    await p.click('button', { zh: '新建 Agent', en: 'New agent' })
+  { name: 'agent-auditor', fresh: true, path: '/agents?connect=1', height: 1000, cut: dialog, async steps(p) {
+    await p.set('#agent-client', 'shell')
     await p.type('#agent-name', 'supervisor')
-    await p.click(dialog + ' label', { zh: '令牌', en: 'Token' })
-    await p.js(`(() => { const e = document.querySelector('#agent-preset'); e.value = 'auditor'; e.dispatchEvent(new Event('change', { bubbles: true })) })()`)
+    await p.click('[name=agent-role][value=auditor]')
   } },
   { name: 'agent-callback', fresh: true, height: 1000, cut: dialog, async steps(p, { world, open }) {
     await supervisor(world)

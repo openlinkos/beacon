@@ -1,14 +1,14 @@
 # Supervise agents
 
-The more agents work for a team, the more there is to review, and nobody reads every command. An agent with the preset **Auditor** reads the records for you as they are made and raises an alert when something looks wrong. It cannot log in to machines, change anything or read what is kept in the vault.
+The more agents work for a team, the more there is to review, and nobody reads every command. An agent with the role **Auditor** reads the records for you as they are made and raises an alert when something looks wrong. It cannot log in to machines, change anything or read what is kept in the vault.
 
 ## Set up a supervising agent {#set-up}
 
 You need the role **Owner**, and a computer that stays on, as for [an agent that handles alerts](agent-alerts.md#start). Beacon must be able to reach its port 17007.
 
-1. Under **User management › Agents**, click **New agent**. Enter a name, for example `supervisor`, choose **Token** under **How it connects** and **Auditor** under **Preset**, then click **Make the agent**. The token is shown only once, so copy it now.
+1. Under **User management › Agents**, click **Connect agent**. Choose **Command line** under **Client** and **Auditor** under **Role**, enter a name, for example `supervisor`, and click **Connect agent**. The token is shown only once, so copy it now.
 
-   ![The New agent dialog with a token and the preset Auditor](/media/guide/agent-auditor-en.webp)
+   ![The Connect agent dialog with the command line and the role Auditor](/media/guide/agent-auditor-en.webp)
 
 2. On that computer, [unpack `beacon-oncall`](agent-alerts.md#start) in a new folder and save the token there as the file `token`.
 
@@ -44,7 +44,7 @@ With `resume`, each run continues where the last one ended and misses nothing.
 
 ## Disable an agent {#disable}
 
-When an alert is about an agent, open that agent's page and choose **Disable** from its **⋯** menu. Its sessions close at once, its tokens and keys are refused, and the jobs it saved stop. **Enable** gives everything back.
+When an alert is about an agent, open that agent's page and choose **Disable** from its **⋯** menu. Its sessions close at once, its tokens and keys are refused, and the jobs and self-healing rules it saved stop. **Enable** gives everything back.
 
 ## Alerts from Beacon itself {#security-alerts}
 

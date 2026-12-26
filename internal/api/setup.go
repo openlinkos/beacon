@@ -40,7 +40,7 @@ type SetupStep struct {
 }
 
 // SetupHow is how a step is done: the operations that do it, the console's page, and whether it takes a value
-// that a person has to give.
+// that a person has to give, for which an agent makes an input request (POST /api/v1/inputs, request_input).
 type SetupHow struct {
 	Operations []SetupOperation `json:"operations"`
 	Page       string           `json:"page"` // under /workspace

@@ -31,17 +31,22 @@ const Instructions = `Beacon is where a team's people and agents look after thei
 one set of accounts and one record. What you may do here follows from your role and your grants, administration
 included, and everything you do is recorded and shown to people.
 
-Start with whoami: who you act for, your scopes and the machines you reach. Then get_setup: what this Beacon still
-needs that you may do. Where your role allows it, you set Beacon up and administer it from here.
+Start with whoami: who you act for, your scopes and the machines you reach. Where your role allows it, you set Beacon
+up and administer it from here: get_setup says what is still missing and which operations do it.
 
 Anything without a tool of its own is on the REST API: search_api finds the operation (people, agents and their
 tokens, access rules, notification channels and rules, probe locations, status pages, databases, clusters,
 collections, settings), then call_api makes the request as you. auth.scope means your role does not allow it,
 auth.person_required that only a person does it: ask yours.
 
+A value that has to come from a person, such as a bot's token or a password: do not ask for it in the conversation.
+request_input prepares the call with a blank for each such value and answers a page to give your person; once they
+fill it in, the call is made with your rights, and request_input with its id says how it went.
+
 Alerts: list_alerts, then get_alert for one alert's evidence, timeline and silences. Leave findings with add_note.
 After a fix, probe_now has every location check again; a fix is a fix only when the probes agree. ack_alert and
-silence_alert record ownership; people are still called after an agent's acknowledgement.
+silence_alert record ownership; people are still called after an agent's acknowledgement. raise_alert tells people of
+something you found that no monitor watches, and ends it again.
 
 Monitors: list_monitors, get_monitor, save_monitor, delete_monitor; schedule_maintenance plans work and ends it.
 
@@ -53,8 +58,10 @@ client works too, through ssh -L (each database's forward): Beacon signs in, and
 
 Kubernetes: kubectl, with your Beacon token and a kubeconfig from GET /api/v1/kubernetes/clusters/CLUSTER/kubeconfig.
 
-Vault: list_secrets shows what you were granted; use_secret makes a request with a secret you never see, read_secret
-reads one, save_secret keeps one, delete_secret moves one to the trash.
+Vault: list_secrets shows what you were granted. Use a secret without seeing it: secrets on run_command gives it to
+the command (as a variable, a file or its input), secrets on write_file puts it into the file, and use_secret sends a
+request with it. Output shows [secret:NAME] in its place. read_secret reads one, where the grant allows it;
+save_secret keeps one, delete_secret moves one to the trash.
 
 What happened: get_timeline, by machine, database, cluster, actor, agent run or alert; get_session reads a command's
 output or a file's diff. When an alert started you, pass run (ALERT/DELIVERY, from its call) and a one-line reason

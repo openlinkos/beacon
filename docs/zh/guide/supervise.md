@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-205d4f94
+sourceHash: sha256-85b35a83
 ---
 
 # 监督 Agent
@@ -10,9 +10,9 @@ sourceHash: sha256-205d4f94
 
 需要**所有者**角色，还需要一台保持开机的电脑，要求与[处理告警的 Agent](agent-alerts.md#start) 相同，Beacon 可以连接它的 17007 端口。
 
-1. 在**用户管理 › Agent** 点**新建 Agent**。填一个名称，例如 `supervisor`，**连接方式**选**令牌**，**角色**选**审计员**，点**创建 Agent**。令牌只显示这一次，请立即复制。
+1. 在**用户管理 › Agent** 点**连接 Agent**。**客户端**选**命令行**，**角色**选**审计员**，再填一个名称，例如 `supervisor`，点**连接 Agent**。令牌只显示这一次，请立即复制。
 
-   ![新建 Agent 的窗口，选择了令牌和审计员](/media/guide/agent-auditor-zh.webp)
+   ![连接 Agent 的窗口，选择了命令行和审计员](/media/guide/agent-auditor-zh.webp)
 
 2. 到这台电脑上，在一个新文件夹里[下载 `beacon-oncall`](agent-alerts.md#start)，把令牌存成文件 `token`。
 
@@ -48,7 +48,7 @@ sourceHash: sha256-205d4f94
 
 ## 停用 Agent {#disable}
 
-告警涉及某个 Agent 时，打开它的页面，在 **⋯** 菜单里点**停用**。它的会话会立即断开，令牌和密钥不能再使用，它保存的作业也会停止。点**启用**即可恢复。
+告警涉及某个 Agent 时，打开它的页面，在 **⋯** 菜单里点**停用**。它的会话会立即断开，令牌和密钥不能再使用，它保存的作业和自愈规则也会停止。点**启用**即可恢复。
 
 ## Beacon 自带的安全告警 {#security-alerts}
 

@@ -33,7 +33,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	// the agent tools, as the console's API page describes them
 	"List the vault items granted to the caller, without their secrets.": "列出授权给调用方的密码库条目，不含密钥。",
 
-	"Send a granted API credential's request with its secret, which the caller never sees.": "代为发送已授权 API 凭据的请求并附上密钥，调用方始终看不到密钥。",
+	"Send a request with a granted login's or API credential's secret, which the caller never sees.": "用已授权的登录或 API 凭据代为发送请求，调用方始终看不到密钥。",
 
 	"Read a vault item's secrets and current TOTP code under a read grant, recording the reason in audit.": "凭查看授权读取密码库条目的密钥和当前 TOTP 验证码，并把原因写入操作日志。",
 

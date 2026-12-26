@@ -7025,7 +7025,7 @@ paths:
                                   method: {type: string}
                                   path: {type: string}
                             page: {type: string, description: "The console's page for it, under /workspace"}
-                            person: {type: boolean, description: "It takes a value that a person has to give, such as an address or a secret"}
+                            person: {type: boolean, description: "It takes a value that a person has to give, such as an address or a secret: an agent asks for it with POST /inputs"}
                   left: {type: integer, description: How many steps are not done}
                   new: {type: boolean, description: "Whether Beacon is still being set up: its first account is less than a week old, or it has neither a machine nor a monitor"}
         default: {$ref: "#/components/responses/Error"}

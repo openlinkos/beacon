@@ -2,7 +2,7 @@
 
 ## What it means
 
-A person was given the role Owner, or an agent the preset Owner. An owner reads and changes everything in Beacon: accounts, agents, settings, every machine an access rule names for them. The alert stands for 24 hours, or until the role is taken back. The first owner of a new installation is not told of.
+A person or an agent was given the role Owner. An owner reads and changes everything in Beacon: accounts, agents, settings, every machine an access rule names for them. The alert stands for 24 hours, or until the role is taken back. The first owner of a new installation is not told of.
 
 ## What to check
 
