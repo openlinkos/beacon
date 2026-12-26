@@ -21,7 +21,7 @@ func TestLend(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.v.SetPassword(e.ctx, e.alice, "console", it.ID, "Correct-Horse-10"); err != nil {
+	if _, err := e.v.SetPassword(e.ctx, e.alice, "console", it.ID, "Correct-Horse-10", 0); err != nil {
 		t.Fatal(err)
 	}
 	want1 := []SecretField{{Item: it.ID}}

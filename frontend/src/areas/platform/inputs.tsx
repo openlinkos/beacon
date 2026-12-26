@@ -1,26 +1,43 @@
 // An input request: a call that an agent prepared and that waits for values it should not see. It
 // opens in a dialog that says who asks, why and what the call is, with the places each value goes to as the
-// server read them from the body, since the agent chose them and may be able to read there. What is typed is
-// sent once and kept nowhere, here or there.
+// server read them from the body, and what the call changes as it is now (target), since the agent chose both.
+// What is typed is sent once, with the version of the target that was shown, so that it goes there or nowhere,
+// and is kept nowhere here.
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
-import { api, errorText, refresh, say, useResource } from '../../lib/api'
-import { useI18n } from '../../lib/i18n'
+import { api, ApiError, errorText, refresh, say, useResource } from '../../lib/api'
+import { msg, useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { href, Link, navigate } from '../../lib/router'
 import { useMe } from '../../lib/session'
 import { DataTable, Dialog, EmptyState, Field, Modal, Mono, SecretInput, toast, Who } from '../../ui'
+import { channelFieldWord, providerWords, typeWords } from '../monitoring/shared'
+import type { MonitorType } from '../monitoring/shared'
 
+type Fact = { label: string; value?: string; new?: string }
+type Target = {
+  kind: 'cluster' | 'database' | 'machine' | 'channel' | 'settings' | 'monitor' | 'item' | 'vault' | 'agent'
+  name: string; type?: string; facts?: Fact[]; changed_by?: string; changed_at?: string; asker_changed?: string; asker_reads?: boolean; gone?: boolean; version: string
+}
 type Asked = { name: string; label: string; hint?: string; secret?: boolean; multiline?: boolean; places?: string[] }
 type InputRequest = {
   id: string; state: 'open' | 'done' | 'declined' | 'expired'; asker: string; agent?: string; method: string; path: string; summary?: string
-  body?: unknown; inputs: Asked[]; reason: string; created: string; expires: string
+  body?: unknown; target?: Target; inputs: Asked[]; reason: string; created: string; expires: string
   answered_by?: string; answered_at?: string; note?: string; status?: number; error?: string
 }
 
 // plain is a text of the body as JSON writes it, with what does not show, or turns the line round, written out:
 // what the person checks must be what is sent.
 const plain = (text: string) => JSON.stringify(text).replace(/[\p{C}\p{Zl}\p{Zp}\p{DI}\u2800]/gu, c => '\\u{' + (c.codePointAt(0) ?? 0).toString(16) + '}')
+
+const kindWords: Record<Target['kind'], string> = {
+  cluster: msg('Cluster'), database: msg('Database'), machine: msg('Machine'), channel: msg('Notification channel'), settings: msg('Settings'),
+  monitor: msg('Monitor'), item: msg('Item'), vault: msg('Vault'), agent: msg('Agent'),
+}
+const sectionWords: Record<string, string> = {
+  '': msg('All settings'), general: msg('General'), security: msg('Security'), ssh: msg('SSH access'), storage: msg('Storage'), probe: msg('Probe locations'),
+  vault: msg('Vault'), email: msg('Email'), alerting: msg('Notification rules'),
+}
 
 const blankOf = (v: unknown) => (v && typeof v === 'object' && '$input' in v ? String(v.$input) : undefined)
 
@@ -76,23 +93,26 @@ export function InputDialog({ id }: { id: string }) {
       void refresh('/inputs')
     } catch (err) {
       setError(errorText(err))
+      if (err instanceof ApiError && (err.code === 'input.changed' || err.code === 'input.no_target')) await request.reload()
     } finally {
       setBusy(false)
     }
   }
-  const submit = (e: FormEvent) => { e.preventDefault(); void answered(() => api.post<InputRequest>(path + '/fill', { values }), t('Values submitted')) }
+  const target = r.target
+  const submit = (e: FormEvent) => { e.preventDefault(); void answered(() => api.post<InputRequest>(path + '/fill', { values, target: target?.version }), t('Values submitted')) }
 
   return (
     <Dialog title={t('Input request')} onClose={close} footer={open && (
       <>
         <button type="button" className="button" disabled={busy} aria-expanded={!!declining} onClick={() => toggleDeclining()}>{t('Decline request')}</button>
-        <button type="submit" form="input-form" className="button primary" disabled={busy}>{t('Submit values')}</button>
+        <button type="submit" form="input-form" className="button primary" disabled={busy || target?.gone}>{t('Submit values')}</button>
       </>
     )}>
       <dl className="facts">
         <div><dt>{t('Asked by')}</dt><dd>{r.agent ? <Link href={href('/agents/' + encodeURIComponent(r.agent))}><Who name={r.asker} /></Link> : <Who name={r.asker} />}</dd></div>
         <div><dt>{t('Reason')}</dt><dd>{r.reason}</dd></div>
         <div><dt>{t('Request')}</dt><dd>{r.summary && <div>{r.summary}</div>}<Mono>{r.method + ' ' + r.path}</Mono></dd></div>
+        {target && <TargetFacts target={target} />}
         {r.body !== undefined && <div><dt>{t('Body')}</dt><dd><pre className="mono-block" tabIndex={0}>{written(r.body, label)}</pre></dd></div>}
         {r.state === 'open' && <div><dt>{t('Open until')}</dt><dd>{format.dateTime(r.expires)}</dd></div>}
         {r.state !== 'open' && <div><dt>{t('Result')}</dt><dd><Outcome r={r} /></dd></div>}
@@ -101,13 +121,18 @@ export function InputDialog({ id }: { id: string }) {
       </dl>
       {open && (
         <form id="input-form" className="admin-form" autoComplete="off" onSubmit={submit}>
-          <p className="callout callout-warning">{t('The agent may be able to read what this request stores, so check where each value goes.')}</p>
+          <p className="callout callout-warning" role={target?.gone || target?.asker_changed ? 'alert' : undefined}>
+            {target?.gone ? t('What this request changes is not there any more.')
+              : target?.asker_changed ? t('{asker} changed this {time}, so check where the value goes.', { asker: r.asker, time: format.relative(target.asker_changed) })
+                : t('The agent chose where each value goes, so check it first.')}
+          </p>
+          {target?.asker_reads && <p className="callout callout-warning">{t('{asker} can read the value where it is kept.', { asker: r.asker })}</p>}
           {error && !declining && <p className="operation-error" role="alert">{error}</p>}
           {r.inputs.map(f => {
             const field = 'input-' + f.name, value = values[f.name] ?? ''
             const set = (v: string) => setValues(old => ({ ...old, [f.name]: v }))
             return (
-              <Field key={f.name} label={f.label} htmlFor={field} help={<>{f.hint && <>{f.hint}<br /></>}{t('Goes to')} <code>{f.places?.join(', ')}</code></>}>
+              <Field key={f.name} label={f.label} htmlFor={field} help={<>{f.hint && <>{f.hint}<br /></>}{t('Goes to')} <code>{f.places?.join(', ')}</code>{!f.secret && <> · {t('Not kept secret')}</>}</>}>
                 {f.multiline ? <textarea id={field} className="mono" rows={5} required spellCheck={false} autoComplete="off" value={value} onChange={e => set(e.target.value)} />
                   : f.secret ? <SecretInput id={field} required value={value} onChange={set} />
                     : <input id={field} required spellCheck={false} autoComplete="off" value={value} onChange={e => set(e.target.value)} />}
@@ -118,6 +143,22 @@ export function InputDialog({ id }: { id: string }) {
       )}
       {declining && <Decline busy={busy} error={error} onClose={closeDeclining} onDecline={note => void answered(() => api.post<InputRequest>(path + '/decline', { note }), t('Request declined'))} />}
     </Dialog>
+  )
+}
+
+// TargetFacts are what the request changes as it is now, each with what the call makes it.
+function TargetFacts({ target }: { target: Target }) {
+  const { t, format } = useI18n()
+  const type = target.type && t(target.kind === 'monitor' ? typeWords[target.type as MonitorType] ?? target.type : providerWords[target.type] ?? target.type)
+  const label = (name: string) => (target.kind === 'channel' ? t(channelFieldWord(target.type ?? '', name)) : name)
+  return (
+    <>
+      <div><dt>{t(kindWords[target.kind])}</dt><dd><strong>{target.kind === 'settings' ? t(sectionWords[target.name] ?? target.name) : target.name}</strong>{type && ' · ' + type}</dd></div>
+      {target.facts?.map((f, i) => (
+        <div key={i}><dt>{label(f.label)}</dt><dd>{f.value}{f.new !== undefined && <>{f.value && ' → '}<mark>{f.new}</mark></>}</dd></div>
+      ))}
+      {target.changed_at && <div><dt>{t('Last changed')}</dt><dd>{target.changed_by && <><Who name={target.changed_by} /> · </>}{format.dateTime(target.changed_at)}</dd></div>}
+    </>
   )
 }
 
@@ -149,7 +190,7 @@ function Decline({ busy, error, onClose, onDecline }: { busy: boolean; error: st
   )
 }
 
-// useInputs are the open requests of an agent that the person may fill in, for the agent's page.
+// useInputs are the open requests of an agent that ask the person, for the agent's page.
 export function useInputs(agent: string): InputRequest[] {
   return useResource<{ inputs: InputRequest[] }>('/inputs', { query: { agent }, interval: 60_000 }).data?.inputs ?? []
 }

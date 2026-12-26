@@ -398,6 +398,9 @@ func (s *Store) AddDatabase(d Database, replace bool, actor, via string, check D
 			if !replace {
 				return fmt.Errorf("%w: a database is called %q already", ErrExists, d.Name)
 			}
+			if err := s.unheld(DatabaseTarget(d.Name)); err != nil {
+				return err
+			}
 			before = &old
 			action = "database_replace"
 		}
@@ -434,6 +437,9 @@ func (s *Store) UpdateDatabase(name string, ifVersion int64, actor, via string, 
 		}
 		if ifVersion != 0 && ifVersion != old.Version {
 			return ErrConflict
+		}
+		if err := s.unheld(DatabaseTarget(name)); err != nil {
+			return err
 		}
 		before = old
 		d := old
@@ -482,6 +488,9 @@ func (s *Store) DeleteDatabase(name, actor, via string, check DatabaseCheck, why
 			if err := check(&old, nil); err != nil {
 				return err
 			}
+		}
+		if err := s.unheld(DatabaseTarget(name)); err != nil {
+			return err
 		}
 		if err := tx.Delete(bucketDatabases, []byte(name)); err != nil {
 			return err

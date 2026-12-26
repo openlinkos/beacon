@@ -367,14 +367,13 @@ func serve(args []string, stderr io.Writer) int {
 		return 1
 	}
 	st.SetMachineLoginKey(loginKey)
-	// So are the calls agents prepared that wait for a person's values, which no log is given.
+	// So are the calls agents prepared that wait for a person's values, which are kept nowhere.
 	inputKey, err := secrets.DeriveAEAD(masterKey, "beacon/input-requests/v1")
 	if err != nil {
 		log.Error("cannot derive the key for input requests", "err", err)
 		return 1
 	}
 	st.SetInputKey(inputKey)
-	log = slog.New(st.Filling().Handler(log.Handler()))
 
 	mgr, err := config.OpenManager(st, masterKey, boot.Seed)
 	if err != nil {

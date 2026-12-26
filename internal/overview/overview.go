@@ -63,7 +63,9 @@ type Service struct {
 	Gate     *sshgate.Gate
 	Monitors *monitors.Service
 	Channels *channels.Service // nil: nothing is said of them
-	Now      func() time.Time
+	// Inputs are the open input requests that ask p (package api); nil: nothing is said of them.
+	Inputs func(p store.Principal) []store.InputRequest
+	Now    func() time.Time
 }
 
 // Figure is one number over the range, the same over the time just before it, and its course. Nil is no

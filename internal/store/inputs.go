@@ -1,6 +1,7 @@
 package store
 
 import (
+	"cmp"
 	"crypto/cipher"
 	"database/sql"
 	"encoding/json"
@@ -10,19 +11,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
-	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/secrets"
 )
 
 // Input requests: an agent has a call ready but for a value it should not see (a webhook's address, a
 // password), and asks a person to fill it in. Kept is the call as it was asked for, with blanks where the
 // values go, never a value: they go from the person's request into the call and nowhere else. The body and
-// the answer the agent reads are sealed with a key derived from the master key (SetInputKey).
+// what is kept of the answer are sealed with a key derived from the master key (SetInputKey).
 //
 // The call is made as who asked, and whether they still may is read when a person fills it in: with the very
-// credential that asked, as it is then (askerIn). The person lends no right of theirs.
+// credential that asked, as it is then (askerIn). The person lends no right of theirs. One person may fill it in
+// (MayFill), and what became of it is for them and for that credential alone (AskedBy).
 
 var bucketInputs = []byte("input-requests")
 
@@ -65,7 +65,8 @@ type InputRequest struct {
 	Asker     string       `json:"asker"`
 	AskerCred string       `json:"asker_cred"`
 	AskerName string       `json:"asker_name"`
-	To        string       `json:"to,omitempty"` // the person asked, whom the email goes to
+	To        string       `json:"to,omitempty"`    // the person asked; none: the asker's own
+	Vault     string       `json:"vault,omitempty"` // whose personal vault the call is about, if anyone's
 	Method    string       `json:"method"`
 	Path      string       `json:"path"`
 	Inputs    []InputField `json:"inputs"`
@@ -79,7 +80,7 @@ type InputRequest struct {
 	Note      string       `json:"note,omitempty"`   // why it was declined
 	Status    int          `json:"status,omitempty"` // of the call's answer; 0 while it is being made
 	Sealed    []byte       `json:"sealed,omitempty"` // the body, gone once it was answered
-	Answer    []byte       `json:"answer,omitempty"` // the call's answer without the values, sealed
+	Answer    []byte       `json:"answer,omitempty"` // what is kept of the call's answer, sealed
 
 	// Owner is the person the asker acts for as this was read, "" for a token of its own; Live whether the
 	// asker's credential still works.
@@ -98,16 +99,6 @@ var (
 
 // SetInputKey sets the cipher the bodies and answers of input requests are sealed with.
 func (s *Store) SetInputKey(a cipher.AEAD) { s.inputKey.Store(&a) }
-
-// Filling holds the values of the calls being made for input requests, for whoever writes a log.
-func (s *Store) Filling() *mask.Veil { return &s.filling }
-
-// unfilled takes out of an event the values of a call that is being made as its actor.
-func (s *Store) unfilled(e *events.Event) {
-	for _, text := range []*string{&e.Object, &e.Detail, &e.Reason, &e.Context} {
-		*text = s.filling.Of(e.Actor, *text)
-	}
-}
 
 func (s *Store) sealInput(r InputRequest, part string, plain []byte) ([]byte, error) {
 	k := s.inputKey.Load()
@@ -197,18 +188,18 @@ func putInput(tx kv.Tx, r InputRequest) error {
 	return tx.Put(bucketInputs, []byte(r.ID), b)
 }
 
-// MayFill reports whether p may fill in, decline and read r: a person whose agent asked, or one who
-// administers. Never an agent or a token, whatever its role.
+// MayFill reports whether p may read r, fill it in and decline it: the person it asks, or the asker's own when it
+// names none, who is the asker's own or administers as this is read. Never an agent or a token, whatever its role,
+// nor another person, an owner included; and what is about someone's personal vault is for that person alone.
 func (r InputRequest) MayFill(p Principal) bool {
-	return p.Person() && (r.Owner != "" && r.Owner == p.User || p.Administers())
+	return p.Person() && p.User != "" && p.User == cmp.Or(r.To, r.Owner) && (p.User == r.Owner || p.Administers()) &&
+		(r.Vault == "" || r.Vault == p.User)
 }
 
-// AskedBy reports whether p is who asked: not an agent or a token made later under the same name.
+// AskedBy reports whether p came with the very credential that asked: not with another of the same agent, which
+// may be allowed less or lie elsewhere, nor with one made later under the same name.
 func (r InputRequest) AskedBy(p Principal) bool {
-	if p.Person() || r.Asker == "" {
-		return false
-	}
-	return p.Did(r.Asker, r.Created) && (p.Agent != "" || r.Live)
+	return !p.Person() && r.Live && p.Key() == r.Asker && p.Cred() == r.AskerCred
 }
 
 // AskInput keeps a request of asker's for body, a JSON document with blanks, with the operation log's entries
@@ -286,7 +277,7 @@ func (s *Store) Input(id string) (InputRequest, []byte, bool) {
 	return r, body, true
 }
 
-// InputAnswer is what the call answered, without the values; nil when there is none.
+// InputAnswer is what was kept of the call's answer (KeepInputAnswer); nil when there is none.
 func (s *Store) InputAnswer(r InputRequest) []byte {
 	if len(r.Answer) == 0 {
 		return nil
@@ -364,7 +355,8 @@ func (s *Store) DeclineInput(id string, by Principal, note string, record func(I
 	return r, err
 }
 
-// KeepInputAnswer keeps what the call of a filled request answered. The values are out of answer already.
+// KeepInputAnswer keeps the status the call of a filled request answered, and answer: what whoever asked may read
+// of the rest, which is never the whole of it.
 func (s *Store) KeepInputAnswer(id string, status int, answer []byte) (InputRequest, error) {
 	var r InputRequest
 	err := s.db.Update(func(tx kv.Tx) error {
@@ -415,7 +407,7 @@ func deleteInputs(tx kv.Tx, goes func(InputRequest) bool) (int, error) {
 	return len(keys), nil
 }
 
-// forgetInputs takes a person out of the requests kept: those that named them ask whoever else may answer.
+// forgetInputs takes a person out of the requests kept: those that named them ask the asker's own person.
 func forgetInputs(tx kv.Tx, username string) error {
 	var changed []InputRequest
 	tx.Range(bucketInputs, kv.Range{}, func(_, v []byte) bool {

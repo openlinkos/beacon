@@ -27,6 +27,7 @@ var wrappers = map[string]int{
 	"bridge.t":   0, // (*Bridge).t
 	"bridge.msg": 0, // the words for Beacon's own alerts, with {placeholders}
 	"web.t":      0, // (*Server).t, the pages
+	"api.fact":   1, // (*InputTarget).fact, what an input request changes
 }
 
 // formats collects the literal format strings passed to this package and to the wrappers, with the

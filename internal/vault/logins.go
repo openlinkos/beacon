@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"net/url"
@@ -54,7 +55,8 @@ func (s *Service) SaveLogin(ctx context.Context, p store.Principal, via string, 
 // SetPassword changes a login's password, the old one going to its history: a browser extension's
 // update after a changed password. It needs edit on the login, out of the trash; a browser extension
 // never changes a login that asks for the password every time (reprompt), which is the console's to do.
-func (s *Service) SetPassword(ctx context.Context, p store.Principal, via, id, password string) (Item, error) {
+// at is the revision of the login it is for, 0 for whichever it has.
+func (s *Service) SetPassword(ctx context.Context, p store.Principal, via, id, password string, at int64) (Item, error) {
 	if password == "" {
 		return Item{}, inputErr("give the new password")
 	}
@@ -73,13 +75,13 @@ func (s *Service) SetPassword(ctx context.Context, p store.Principal, via, id, p
 	if err != nil {
 		return Item{}, err
 	}
-	return s.UpdateItem(ctx, p, via, id, ItemInput{Revision: revision, Content: Content{Login: &Login{Password: &password}}})
+	return s.UpdateItem(ctx, p, via, id, ItemInput{Revision: cmp.Or(at, revision), Content: Content{Login: &Login{Password: &password}}})
 }
 
 // SetTOTP keeps a TOTP secret (base32, or an otpauth:// URI) in a login: a browser extension's offer
 // after it read the secret from a QR code on the page. As SetPassword, it needs edit on the login, out of
-// the trash, and a browser extension never changes a reprompt login.
-func (s *Service) SetTOTP(ctx context.Context, p store.Principal, via, id, totp string) (Item, error) {
+// the trash, and a browser extension never changes a reprompt login. at is as SetPassword takes it.
+func (s *Service) SetTOTP(ctx context.Context, p store.Principal, via, id, totp string, at int64) (Item, error) {
 	if strings.TrimSpace(totp) == "" {
 		return Item{}, inputErr("give the TOTP secret or its otpauth:// URI")
 	}
@@ -98,7 +100,7 @@ func (s *Service) SetTOTP(ctx context.Context, p store.Principal, via, id, totp 
 	if err != nil {
 		return Item{}, err
 	}
-	return s.UpdateItem(ctx, p, via, id, ItemInput{Revision: revision, Content: Content{Login: &Login{TOTP: &totp}}})
+	return s.UpdateItem(ctx, p, via, id, ItemInput{Revision: cmp.Or(at, revision), Content: Content{Login: &Login{TOTP: &totp}}})
 }
 
 // ComparePassword says whether password differs from a login's own, without either leaving Beacon: a

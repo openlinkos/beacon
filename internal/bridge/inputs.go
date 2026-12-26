@@ -8,7 +8,8 @@ import (
 )
 
 // What people are told of input requests (package api, inputs.go): the alert chat, and by email the person
-// who is asked. The addresses and the wishes of the call are not told, only who asks and where to look.
+// who is asked. The addresses and the wishes of the call are not told, only who asks and where to look; and of what
+// is about a person's own vault the chat is not told why.
 
 // InputURL is the console's page of an input request.
 func (b *Bridge) InputURL(id string) string { return b.apiURL("/workspace/inputs/" + id) }
@@ -16,7 +17,11 @@ func (b *Bridge) InputURL(id string) string { return b.apiURL("/workspace/inputs
 // InputAsked tells the chat that who asks for a value, and the person asked by email, when they have a
 // confirmed address and a mail server is set.
 func (b *Bridge) InputAsked(ctx context.Context, who Actor, r store.InputRequest) {
-	b.echo(ctx, b.t("%s asks for a value to be filled in via %s: %s", who.Name, b.viaName(who.Via), chatSafe(r.Reason)))
+	if r.Vault != "" {
+		b.echo(ctx, b.t("%s asks for a value for a personal vault to be filled in via %s", who.Name, b.viaName(who.Via)))
+	} else {
+		b.echo(ctx, b.t("%s asks for a value to be filled in via %s: %s", who.Name, b.viaName(who.Via), chatSafe(r.Reason)))
+	}
 	a, ok := b.d.Store.Account(r.To)
 	if !ok || !b.Mailer().Enabled() {
 		return

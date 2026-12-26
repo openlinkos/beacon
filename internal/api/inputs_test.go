@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -76,7 +77,7 @@ func newInputsEnv(t *testing.T) *inputsEnv {
 	x.wait = func(d time.Duration) { mu.Lock(); defer mu.Unlock(); shift += d }
 	e.Store.SetClock(now)
 	e.Store.SetInputKey(twoFactorKey(t))
-	log := slog.New(e.Store.Filling().Handler(slog.NewJSONHandler(x.log, nil)))
+	log := slog.New(slog.NewJSONHandler(x.log, nil))
 	ch, err := channels.New(channels.Deps{Store: e.Store, Key: make([]byte, 32), Bridge: e.Bridge})
 	if err != nil {
 		t.Fatal(err)
@@ -155,10 +156,36 @@ func values(kv ...string) string {
 	return string(b)
 }
 
+// fill has b fill in the request id with the values, as the page does: having read what the call changes.
+func (b *browser) fill(id string, kv ...string) (int, map[string]any) {
+	b.c.t.Helper()
+	_, seen := b.do("GET", "/api/v1/inputs/"+id, "")
+	target, _ := seen["target"].(map[string]any)
+	version, _ := target["version"].(string)
+	return b.do("POST", "/api/v1/inputs/"+id+"/fill", strings.TrimSuffix(values(kv...), "}")+`, "target": "`+version+`"}`)
+}
+
 // everywhere are the places a value of an input request may not be found in: the database but for what the
 // call was for, Beacon's log and the chat.
 func (x *inputsEnv) everywhere(value string) []string {
 	x.t.Helper()
+	return append(whereKept(x.t, x.e, value), whereSaid(value, map[string]string{"the log": x.log.String(), "the chat": strings.Join(x.e.Bot.Texts, "\n")})...)
+}
+
+// whereSaid are the texts that hold value, as it is or as JSON writes it.
+func whereSaid(value string, texts map[string]string) (found []string) {
+	inJSON, _ := json.Marshal(value)
+	for where, text := range texts {
+		if strings.Contains(text, value) || strings.Contains(text, strings.Trim(string(inJSON), `"`)) {
+			found = append(found, where)
+		}
+	}
+	return found
+}
+
+// whereKept are the records of the database that hold value in the open.
+func whereKept(t *testing.T, e *testutil.Env, value string) []string {
+	t.Helper()
 	var found []string
 	inJSON, _ := json.Marshal(value)
 	in := func(where, text string) {
@@ -166,41 +193,39 @@ func (x *inputsEnv) everywhere(value string) []string {
 			found = append(found, where)
 		}
 	}
-	db := x.e.Store.Storage().Handle()
+	db := e.Store.Storage().Handle()
 	rows, err := db.Query("SELECT bucket || '/' || k, v FROM kv")
 	if err != nil {
-		x.t.Fatal(err)
+		t.Fatal(err)
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var k string
 		var v []byte
 		if err := rows.Scan(&k, &v); err != nil {
-			x.t.Fatal(err)
+			t.Fatal(err)
 		}
 		in(k, string(v))
 	}
 	for _, table := range []string{"audit_events", "secret_uses", "ssh_commands", "ssh_transfers"} {
 		rows, err := db.Query("SELECT action || ' ' || object || ' ' || detail || ' ' || reason || ' ' || context FROM " + table)
 		if err != nil {
-			x.t.Fatal(err)
+			t.Fatal(err)
 		}
 		for rows.Next() {
 			var text string
 			if err := rows.Scan(&text); err != nil {
-				x.t.Fatal(err)
+				t.Fatal(err)
 			}
 			in(table+": "+text, text)
 		}
 		_ = rows.Close()
 	}
-	in("the log", x.log.String())
-	in("the chat", strings.Join(x.e.Bot.Texts, "\n"))
 	return found
 }
 
 // TestInputFilled: an agent prepares a call, its person sees where the value goes and fills it in, the call
-// is made as the agent, and the agent reads what came of it without the value.
+// is made as the agent, and the agent reads what came of it: its status, and what names what it made.
 func TestInputFilled(t *testing.T) {
 	x := newInputsEnv(t)
 	id := x.ask(x.builder, askChannel)
@@ -223,7 +248,7 @@ func TestInputFilled(t *testing.T) {
 	}
 
 	code, done := x.carol.do("POST", path+"/fill", values("token", botToken))
-	if code != 200 || done["state"] != "done" || done["status"] != 201.0 || done["answered_by"] != "carol" || done["answer"] != nil || done["body"] != nil {
+	if code != 200 || done["state"] != "done" || done["status"] != 201.0 || done["answered_by"] != "carol" || done["body"] != nil {
 		t.Fatalf("filled in: %d %v", code, done)
 	}
 	if got := x.channels(); !slices.Equal(got, []string{"ops-chat"}) {
@@ -231,7 +256,7 @@ func TestInputFilled(t *testing.T) {
 	}
 	code, out := x.c.do("GET", path, x.builder, "")
 	answer, _ := out["answer"].(map[string]any)
-	if code != 200 || out["state"] != "done" || out["status"] != 201.0 || answer["id"] != "ops-chat" {
+	if code != 200 || out["state"] != "done" || out["status"] != 201.0 || !maps.Equal(answer, map[string]any{"id": "ops-chat", "name": "Ops chat", "version": 1.0}) {
 		t.Fatalf("what the agent reads: %d %v", code, out)
 	}
 	if code, out := x.c.do("GET", "/api/v1/inputs", x.builder, ""); code != 200 || len(out["inputs"].([]any)) != 1 || strings.Contains(jsonText(out), "ops-chat") {
@@ -296,25 +321,55 @@ func TestOnlyPeopleFillInputs(t *testing.T) {
 	}
 }
 
-// TestOtherPeoplesInputs: a person who neither owns the agent nor has the owner role cannot tell a request
-// from none; an owner fills in anyone's.
+// TestOtherPeoplesInputs: a person who is not asked cannot tell a request from none, whatever their role; the one
+// asked is the agent's own person, or one with the owner role whom it names, for as long as they have it.
 func TestOtherPeoplesInputs(t *testing.T) {
 	x := newInputsEnv(t)
 	id := x.ask(x.builder, askChannel)
 	for _, target := range []string{id, "no-such-request"} {
 		for _, call := range []struct{ method, path, body string }{{"GET", "", ""}, {"POST", "/fill", values("token", botToken)}, {"POST", "/decline", ""}} {
-			if code, out := x.bob.do(call.method, "/api/v1/inputs/"+target+call.path, call.body); code != 404 || out["code"] != "input.not_found" {
-				t.Errorf("bob: %s %s%s: %d %v", call.method, target, call.path, code, out)
+			for who, b := range map[string]*browser{"bob": x.bob, "alice, an owner who is not asked": x.alice} {
+				if code, out := b.do(call.method, "/api/v1/inputs/"+target+call.path, call.body); code != 404 || out["code"] != "input.not_found" {
+					t.Errorf("%s: %s %s%s: %d %v", who, call.method, target, call.path, code, out)
+				}
 			}
 		}
 	}
-	if code, out := x.bob.do("GET", "/api/v1/inputs", ""); code != 200 || len(out["inputs"].([]any)) != 0 {
-		t.Errorf("bob's list: %d %v", code, out)
+	for who, b := range map[string]*browser{"bob": x.bob, "alice": x.alice} {
+		if code, out := b.do("GET", "/api/v1/inputs", ""); code != 200 || len(out["inputs"].([]any)) != 0 {
+			t.Errorf("%s's list: %d %v", who, code, out)
+		}
+		if code, out := b.do("GET", "/api/v1/overview", ""); code != 200 || strings.Contains(jsonText(out), id) {
+			t.Errorf("%s's overview: %d %v", who, code, out)
+		}
 	}
-	if code, out := x.alice.do("POST", "/api/v1/inputs/"+id+"/fill", values("token", botToken)); code != 200 || out["status"] != 201.0 {
-		t.Errorf("an owner: %d %v", code, out)
+	if code, out := x.carol.do("GET", "/api/v1/overview", ""); code != 200 || !strings.Contains(jsonText(out), id) {
+		t.Errorf("carol's overview: %d %v", code, out)
 	}
-	id = x.ask(x.codex, `{"method": "POST", "path": "/api/v1/alerts/`+testutil.GroupID()+`/notes", "reason": "r", "body": {"text": {"$input": "v"}}, "inputs": [{"name": "v", "label": "l"}]}`)
+
+	// one it names: alice alone, and only while she administers
+	id = x.ask(x.builder, askAlice)
+	if code, out := x.carol.do("GET", "/api/v1/inputs/"+id, ""); code != 404 {
+		t.Errorf("the agent's own person, who is not asked: %d %v", code, out)
+	}
+	if code, out := x.alice.fill(id, "token", botToken); code != 200 || out["status"] != 201.0 {
+		t.Errorf("an owner who is asked: %d %v", code, out)
+	}
+	id = x.ask(x.builder, askAlice)
+	if code, out := x.carol.do("PATCH", "/api/v1/users/alice", `{"role": "operator"}`); code != 200 {
+		t.Fatalf("alice's role: %d %v", code, out)
+	}
+	if code, out := x.alice.do("GET", "/api/v1/inputs/"+id, ""); code != 404 {
+		t.Errorf("alice, who is no owner now: %d %v", code, out)
+	}
+	if code, out := x.alice.do("POST", "/api/v1/inputs/"+id+"/fill", values("token", botToken)); code != 404 {
+		t.Errorf("alice, who is no owner now, fills it in: %d %v", code, out)
+	}
+	if code, out := x.carol.do("PATCH", "/api/v1/users/alice", `{"role": "owner"}`); code != 200 {
+		t.Fatalf("alice's role: %d %v", code, out)
+	}
+
+	id = x.ask(x.codex, `{"method": "POST", "path": "/api/v1/alerts/`+testutil.GroupID()+`/notes", "reason": "r", "body": {"text": {"$input": "v"}}, "inputs": [{"name": "v", "label": "l", "secret": false}]}`)
 	if code, out := x.bob.do("POST", "/api/v1/inputs/"+id+"/fill", values("v", "as told")); code != 200 || out["status"] != 201.0 {
 		t.Errorf("bob, for his own agent: %d %v", code, out)
 	}
@@ -328,49 +383,30 @@ func TestOtherPeoplesInputs(t *testing.T) {
 			t.Errorf("asking %s: %d %v", to, code, out)
 		}
 	}
+	script := x.e.Token(t, "script", "status:read", "config:write") // nobody's: it says whom
+	if code, out := x.c.do("POST", "/api/v1/inputs", script, askChannel); code != 400 || !strings.Contains(fmt.Sprint(out["error"]), "to is the username") {
+		t.Errorf("a token of its own asks nobody: %d %v", code, out)
+	}
 }
 
-// TestInputValuesNowhere: a value that the call itself writes in the open, that the API says back alone, in
-// a longer text, in an error or cut short, is in none of the logs, the chat and the agent's answer.
-func TestInputValuesNowhere(t *testing.T) {
+// TestPlainInputIsData: a value that is no secret stands anywhere and is what the field holds, for whoever reads it
+// there; the same field takes no secret, and the refusal says what the operation has instead.
+func TestPlainInputIsData(t *testing.T) {
 	x := newInputsEnv(t)
-	alert := "/api/v1/alerts/" + testutil.GroupID()
-	long := strings.Repeat("s3cret-", 100)
-	for _, call := range []struct {
-		what, ask, value string
-		status           float64
-		kept             int // the records that hold the value because the call was for that
-	}{
-		{"a note, echoed to the chat", `{"method": "POST", "path": "` + alert + `/notes", "reason": "r", "body": {"text": {"$input": "v"}}, "inputs": [{"name": "v", "label": "l"}]}`, "Zebra-Quartz-77", 201, 1},
-		{"a note that the log cuts", `{"method": "POST", "path": "` + alert + `/notes", "reason": "r", "body": {"text": {"$input": "v"}}, "inputs": [{"name": "v", "label": "l"}]}`, long, 201, 1},
-		{"a name inside a sentence", `{"method": "POST", "path": "/api/v1/notification-channels/test", "reason": "r", "body": {"id": {"$input": "v"}, "type": "telegram"}, "inputs": [{"name": "v", "label": "l"}]}`, "carrier-pigeon-9", 404, 0},
-		{"a value the API quotes", `{"method": "POST", "path": "/api/v1/notification-channels/test", "reason": "r", "body": {"id": {"$input": "v"}, "type": "telegram"}, "inputs": [{"name": "v", "label": "l"}]}`, `pig"eon<&>9\`, 404, 0},
-		{"a name of two letters", `{"method": "POST", "path": "/api/v1/notification-channels/test", "reason": "r", "body": {"id": {"$input": "v"}, "type": "telegram"}, "inputs": [{"name": "v", "label": "l"}]}`, "~q", 404, 0},
-	} {
-		id := x.ask(x.builder, call.ask)
-		code, done := x.carol.do("POST", "/api/v1/inputs/"+id+"/fill", values("v", call.value))
-		if code != 200 || done["status"] != call.status {
-			t.Fatalf("%s: %d %v", call.what, code, done)
-		}
-		_, read := x.c.do("GET", "/api/v1/inputs/"+id, x.builder, "")
-		for who, out := range map[string]map[string]any{"the person": done, "the agent": read} {
-			if text := fmt.Sprint(out); strings.Contains(text, call.value) || strings.Contains(text, call.value[:min(len(call.value), 40)]) {
-				t.Errorf("%s: %s reads the value: %s", call.what, who, text)
-			}
-		}
-		if !strings.Contains(fmt.Sprint(read["answer"]), "[v]") {
-			t.Errorf("%s: the answer does not say where the value was: %v", call.what, read["answer"])
-		}
-		if call.status >= 400 && !strings.Contains(fmt.Sprint(done["error"]), "[v]") {
-			t.Errorf("%s: the person is not told what went wrong: %v", call.what, done)
-		}
-		found := x.everywhere(call.value[:min(len(call.value), 40)])
-		if len(found) != call.kept || call.kept == 1 && !strings.HasPrefix(found[0], "groups/") {
-			t.Errorf("%s: the value is in %q", call.what, found)
-		}
+	note := `{"method": "POST", "path": "/api/v1/alerts/` + testutil.GroupID() + `/notes", "reason": "r", "body": {"text": {"$input": "v"}}, "inputs": [{"name": "v", "label": "l", "secret": false}]}`
+	if code, out := x.c.do("POST", "/api/v1/inputs", x.builder, strings.Replace(note, `, "secret": false`, "", 1)); code != 400 || out["code"] != "input.not_secret_field" ||
+		!strings.Contains(fmt.Sprint(out["error"]), "text of POST /api/v1/alerts/{id}/notes can be read later, so it takes no secret; it has no field for a secret") {
+		t.Errorf("a secret in a note: %d %v", code, out)
 	}
-	if chat := strings.Join(x.e.Bot.Texts, "\n"); !strings.Contains(chat, "[v]") {
-		t.Errorf("the chat was not told of the note: %s", chat)
+	id := x.ask(x.builder, note)
+	if code, out := x.carol.fill(id, "v", "Zebra-Quartz-77"); code != 200 || out["status"] != 201.0 {
+		t.Fatalf("filled in: %d %v", code, out)
+	}
+	if chat := strings.Join(x.e.Bot.Texts, "\n"); !strings.Contains(chat, "Zebra-Quartz-77") {
+		t.Errorf("the note is not echoed as any note is: %s", chat)
+	}
+	if _, read := x.c.do("GET", "/api/v1/inputs/"+id, x.builder, ""); strings.Contains(jsonText(read), "Zebra-Quartz-77") {
+		t.Errorf("the outcome has more of the answer than what names the thing: %v", read)
 	}
 }
 
@@ -524,7 +560,7 @@ func TestInputCallIsTheAgents(t *testing.T) {
 		t.Errorf("a call beyond the agent: %d %v", code, out)
 	}
 	// one whose handler decides is refused when it is made, though alice may do it
-	id := x.ask(x.builder, `{"method": "POST", "path": "/api/v1/agents", "reason": "r", "body": {"name": {"$input": "n"}, "owner": "alice", "preset": "owner"}, "inputs": [{"name": "n", "label": "Name", "secret": false}]}`)
+	id := x.ask(x.builder, `{"method": "POST", "path": "/api/v1/agents", "reason": "r", "to": "alice", "body": {"name": {"$input": "n"}, "owner": "alice", "preset": "owner"}, "inputs": [{"name": "n", "label": "Name", "secret": false}]}`)
 	if code, out := x.alice.do("POST", "/api/v1/inputs/"+id+"/fill", values("n", "mole-agent")); code != 200 || out["status"] != 403.0 {
 		t.Errorf("an agent for alice: %d %v", code, out)
 	}
@@ -532,7 +568,7 @@ func TestInputCallIsTheAgents(t *testing.T) {
 		t.Error("the call was made with the person's rights")
 	}
 	// rights taken since it asked
-	id = x.ask(x.builder, askChannel)
+	id = x.ask(x.builder, askAlice)
 	if code, out := x.alice.do("PATCH", "/api/v1/agents/builder", `{"preset": "readonly"}`); code != 200 {
 		t.Fatalf("narrowing the agent: %d %v", code, out)
 	}
@@ -541,6 +577,9 @@ func TestInputCallIsTheAgents(t *testing.T) {
 		t.Errorf("a narrowed agent: %d %v %v", code, out, x.channels())
 	}
 }
+
+// askAlice asks alice, an owner, instead of the agent's own person.
+var askAlice = strings.Replace(askChannel, `"reason"`, `"to": "alice", "reason"`, 1)
 
 // TestInputAskerEnded: once the credential that asked works no more, no call is made, whatever else of the
 // agent's still works.
@@ -579,7 +618,7 @@ func TestInputAskerEnded(t *testing.T) {
 		},
 	} {
 		x := newInputsEnv(t)
-		id := x.ask(x.builder, askChannel)
+		id := x.ask(x.builder, askAlice)
 		end(x)
 		if code, out := x.alice.do("POST", "/api/v1/inputs/"+id+"/fill", values("token", botToken)); code != 409 || out["code"] != "input.closed" || len(x.channels()) != 0 {
 			t.Errorf("%s: %d %v %v", what, code, out, x.channels())
@@ -595,7 +634,7 @@ func TestInputAskerEnded(t *testing.T) {
 	// an agent, and a token, made again under the same name have no part in it
 	x := newInputsEnv(t)
 	script := x.e.Token(t, "script", "status:read", "config:write")
-	gone, own := x.ask(x.builder, askChannel), x.ask(script, askChannel)
+	gone, own := x.ask(x.builder, askChannel), x.ask(script, askAlice)
 	if code, out := x.alice.do("DELETE", "/api/v1/agents/builder", ""); code != 200 && code != 204 {
 		t.Fatalf("%d %v", code, out)
 	}
@@ -615,8 +654,8 @@ func TestInputAskerEnded(t *testing.T) {
 	}
 }
 
-// TestInputOnce: a request is answered once: not filled in again, not after it was declined, and not by two
-// people at the same time.
+// TestInputOnce: a request is answered once: not filled in again, not after it was declined, and not from two
+// places at the same time.
 func TestInputOnce(t *testing.T) {
 	x := newInputsEnv(t)
 	id := x.ask(x.builder, askChannel)
@@ -625,9 +664,6 @@ func TestInputOnce(t *testing.T) {
 	codes := make([]int, 8)
 	for i := range codes {
 		b := *x.carol
-		if i%2 == 1 {
-			b = *x.alice
-		}
 		wg.Go(func() { codes[i], _ = b.do("POST", fill, values("token", botToken)) })
 	}
 	wg.Wait()
@@ -700,13 +736,16 @@ func TestInputForTheVault(t *testing.T) {
 	if _, out := x.carol.do("GET", "/api/v1/inputs/"+id, ""); fmt.Sprint(out["inputs"].([]any)[0].(map[string]any)["places"]) != "[login.password]" {
 		t.Errorf("where the password goes: %v", out)
 	}
-	code, out := x.carol.do("POST", "/api/v1/inputs/"+id+"/fill", values("password", password))
+	code, out := x.carol.fill(id, "password", password)
 	if code != 200 || out["status"] != 201.0 {
 		t.Fatalf("filled in: %d %v", code, out)
 	}
 	_, read := x.c.do("GET", "/api/v1/inputs/"+id, x.builder, "")
-	item, _ := read["answer"].(map[string]any)
-	if item["created_by"] != "carol / builder" && !strings.Contains(fmt.Sprint(item), "builder") {
+	made, _ := read["answer"].(map[string]any)
+	if made["name"] != "Registry" || len(made) != 2 {
+		t.Errorf("what the agent reads: %v", made)
+	}
+	if _, item := x.c.do("GET", "/api/v1/vault/items/"+fmt.Sprint(made["id"]), x.builder, ""); item["updated_by"] != "carol / builder" {
 		t.Errorf("the item is not the agent's: %v", item)
 	}
 	if found := x.everywhere(password); len(found) > 0 {
@@ -717,7 +756,7 @@ func TestInputForTheVault(t *testing.T) {
 	if code, out := x.carol.do("DELETE", "/api/v1/vault/grants/"+grant["id"].(string), ""); code != 200 && code != 204 {
 		t.Fatalf("ending the grant: %d %v", code, out)
 	}
-	if code, out := x.carol.do("POST", "/api/v1/inputs/"+id+"/fill", values("password", password)); code != 200 || out["status"].(float64) < 400 {
+	if code, out := x.carol.fill(id, "password", password); code != 200 || out["status"].(float64) < 400 {
 		t.Errorf("without a grant: %d %v", code, out)
 	}
 }
@@ -735,7 +774,7 @@ func TestInputByEmail(t *testing.T) {
 	ask := func() string {
 		t.Helper()
 		code, out := env.c.do("POST", "/api/v1/inputs", made.Secret, `{"method": "POST", "path": "/api/v1/alerts/`+testutil.GroupID()+`/notes", "reason": "The shop's supplier has a hotline",
-			"body": {"text": {"$input": "hotline"}}, "inputs": [{"name": "hotline", "label": "Hotline"}]}`)
+			"body": {"text": {"$input": "hotline"}}, "inputs": [{"name": "hotline", "label": "Hotline", "secret": false}]}`)
 		if code != http.StatusCreated {
 			t.Fatalf("asking: %d %v", code, out)
 		}

@@ -110,8 +110,8 @@ func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.A
 			}
 		}
 	}
-	for _, r := range s.Store.Inputs() {
-		if r.MayFill(p) && r.StateAt(now) == store.InputOpen {
+	if s.Inputs != nil {
+		for _, r := range s.Inputs(p) {
 			out = append(out, Attention{Kind: KindInput, ID: r.ID, Name: r.AskerName, Status: r.Reason, At: r.Created, Until: tp(r.Expires), now: true})
 		}
 	}

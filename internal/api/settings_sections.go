@@ -220,8 +220,9 @@ func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Pr
 		return
 	}
 	var in struct {
-		Channel  string `json:"channel"`
-		Settings struct {
+		Channel   string `json:"channel"`
+		IfVersion *int64 `json:"if_version"`
+		Settings  struct {
 			Feishu struct {
 				Domain string `json:"domain"`
 				ChatID string `json:"chat_id"`
@@ -248,7 +249,11 @@ func (s *Server) testAlerting(w http.ResponseWriter, r *http.Request, p store.Pr
 		FeishuAppID: in.Secrets.FeishuAppID, FeishuAppSecret: in.Secrets.FeishuAppSecret,
 		FeishuWebhookURL: in.Secrets.FeishuWebhookURL, FeishuSecret: in.Secrets.FeishuWebhookSecret,
 		PushoverUserKey: in.Secrets.PushoverUserKey, PushoverToken: in.Secrets.PushoverToken, BarkURL: in.Secrets.BarkURL}
-	cfg, _ := s.Settings.Current()
+	cfg, version := s.Settings.Current()
+	if in.IfVersion != nil && *in.IfVersion != version {
+		writeError(w, http.StatusConflict, "settings.conflict", config.ErrSettingsConflict.Error())
+		return
+	}
 	who := bridge.ActorOf(p, viaOf(r))
 	res, err := s.Channels.TestRule(r.Context(), channels.Actor{Name: who.Name, Via: who.Via}, cfg, form)
 	if err != nil {

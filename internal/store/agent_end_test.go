@@ -236,7 +236,9 @@ func TestMigrationKeepsCeilingsThatBindLater(t *testing.T) {
 		rule func(now time.Time) AccessRule
 		goes bool
 	}{
-		{"begins later", func(now time.Time) AccessRule { return AccessRule{Machines: names("edge-2"), ValidFrom: now.Add(7 * day)} }, false},
+		{"begins later", func(now time.Time) AccessRule {
+			return AccessRule{Machines: names("edge-2"), ValidFrom: now.Add(7 * day)}
+		}, false},
 		{"switched off", func(time.Time) AccessRule { return AccessRule{Machines: names("edge-2"), Disabled: true} }, false},
 		{"every machine later", func(now time.Time) AccessRule {
 			return AccessRule{Machines: MachineSelector{All: true}, ValidFrom: now.Add(7 * day)}
@@ -247,7 +249,9 @@ func TestMigrationKeepsCeilingsThatBindLater(t *testing.T) {
 		{"databases later", func(now time.Time) AccessRule {
 			return AccessRule{Databases: MachineSelector{All: true}, ValidFrom: now.Add(7 * day)}
 		}, false},
-		{"the same machine later", func(now time.Time) AccessRule { return AccessRule{Machines: names("edge-1"), ValidFrom: now.Add(7 * day)} }, true},
+		{"the same machine later", func(now time.Time) AccessRule {
+			return AccessRule{Machines: names("edge-1"), ValidFrom: now.Add(7 * day)}
+		}, true},
 		{"nothing more", nil, true},
 	} {
 		t.Run(x.name, func(t *testing.T) {
