@@ -177,6 +177,8 @@ const codes: Record<string, string> = {
   'input.closed': msg('This request is closed: it was answered or has expired.'),
   'input.changed': msg('It changed meanwhile. Check it again, then submit.'),
   'input.no_target': msg('What this request changes is not there any more.'),
+  'input.failed': msg('The call failed.'),
+  'input.interrupted': msg('The call was interrupted. Check whether it took effect.'),
   'agent.exists': msg('An agent with this name exists.'),
   'agent.changed': msg('Someone changed this meanwhile. Try again.'),
   'agent.disabled': msg('This agent is disabled.'),

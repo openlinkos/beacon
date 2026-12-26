@@ -54,12 +54,14 @@ type Server struct {
 	Console         Console           // the console's signed-in sessions (session.go); nil: bearer credentials only
 	Kube            *kube.Service     // Kubernetes clusters (kubernetes.go); nil: the proxy is off
 
-	deviceCodes deviceCodes // browser extensions' approvals waiting for their exchange (devices.go)
+	deviceCodes deviceCodes  // browser extensions' approvals waiting for their exchange (devices.go)
+	shown       shownTargets // what people were shown of what input requests change (inputs_held.go)
 
 	innerOnce sync.Once // the routes again, for calls made inside Beacon (call.go)
 	innerMux  *http.ServeMux
 	described sync.Once // the operations openapi.yaml describes (operations.go)
 	opsByName map[string]*Operation
+	codes     map[string]bool // the codes of its errors
 }
 
 // Register adds the API's routes to mux. It also gives the sign-in the server's mailer, for email codes

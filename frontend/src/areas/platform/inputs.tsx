@@ -17,13 +17,13 @@ import type { MonitorType } from '../monitoring/shared'
 type Fact = { label: string; value?: string; new?: string }
 type Target = {
   kind: 'cluster' | 'database' | 'machine' | 'channel' | 'settings' | 'monitor' | 'item' | 'vault' | 'agent'
-  name: string; type?: string; facts?: Fact[]; changed_by?: string; changed_at?: string; asker_changed?: string; asker_reads?: boolean; gone?: boolean; version: string
+  name: string; type?: string; facts?: Fact[]; changed_by?: string; changed_at?: string; asker_changed?: string; asker_reads?: boolean; insecure?: boolean; gone?: boolean; version: string
 }
 type Asked = { name: string; label: string; hint?: string; secret?: boolean; multiline?: boolean; places?: string[] }
 type InputRequest = {
   id: string; state: 'open' | 'done' | 'declined' | 'expired'; asker: string; agent?: string; method: string; path: string; summary?: string
   body?: unknown; target?: Target; inputs: Asked[]; reason: string; created: string; expires: string
-  answered_by?: string; answered_at?: string; note?: string; status?: number; error?: string
+  answered_by?: string; answered_at?: string; note?: string; status?: number; code?: string; error?: string
 }
 
 // plain is a text of the body as JSON writes it, with what does not show, or turns the line round, written out:
@@ -89,7 +89,7 @@ export function InputDialog({ id }: { id: string }) {
       setValues({})
       closeDeclining()
       request.setData(next)
-      if (!next.error) toast(said)
+      if (!next.error && !next.code) toast(said)
       void refresh('/inputs')
     } catch (err) {
       setError(errorText(err))
@@ -126,6 +126,7 @@ export function InputDialog({ id }: { id: string }) {
               : target?.asker_changed ? t('{asker} changed this {time}, so check where the value goes.', { asker: r.asker, time: format.relative(target.asker_changed) })
                 : t('The agent chose where each value goes, so check it first.')}
           </p>
+          {target?.insecure && <p className="callout callout-warning" role="alert">{t("The server's certificate is not checked, so the value may reach another server.")}</p>}
           {target?.asker_reads && <p className="callout callout-warning">{t('{asker} can read the value where it is kept.', { asker: r.asker })}</p>}
           {error && !declining && <p className="operation-error" role="alert">{error}</p>}
           {r.inputs.map(f => {
@@ -166,7 +167,10 @@ function Outcome({ r }: { r: InputRequest }) {
   const { t } = useI18n()
   if (r.state === 'declined') return <span className="pill-status">{t('Declined')}</span>
   if (r.state === 'expired') return <span className="pill-status">{t('Expired')}</span>
-  if (r.error || (r.status ?? 0) >= 400) return <><span className="pill-status danger">{t('Failed')}</span>{r.error && <div>{say(r.error)}</div>}</>
+  if (r.error || r.code || (r.status ?? 0) >= 400) { // what it said is told once, when the values were given
+    const why = r.error ? say(r.error) : r.code && errorText(new ApiError(r.status ?? 0, r.code, ''))
+    return <><span className="pill-status danger">{t('Failed')}</span>{why && <div>{why}</div>}</>
+  }
   return <span className="pill-status success">{t('Done')}</span>
 }
 

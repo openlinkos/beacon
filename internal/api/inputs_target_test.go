@@ -213,10 +213,10 @@ func TestEveryTargetIsShownAsItIs(t *testing.T) {
 func TestSecretsHaveATarget(t *testing.T) {
 	_, s, _ := wholeServer(t)
 	unheld := map[string]string{
-		"PUT /api/v1/agents/{name}/callback":      "its own body says where the calls go",
-		"POST /api/v1/notification-channels/test": "its own body says where the message goes",
-		"POST /api/v1/vault/items":                "it is new, and its own body says which collections it goes in",
-		"POST /api/v1/vault/logins":               "it is new, and goes in the owner's personal vault",
+		"PUT /api/v1/agents/{name}/callback": "its own body says where the calls go",
+		"POST /api/v1/kubernetes/clusters":   "its own body says where the cluster is",
+		"POST /api/v1/vault/items":           "it is new, and the vault holds it to the readers of its collections (vault.Expecting)",
+		"POST /api/v1/vault/logins":          "it is new, and the vault holds it to the readers of the personal vault (vault.Expecting)",
 	}
 	n := 0
 	for _, o := range s.Operations() {
@@ -227,9 +227,9 @@ func TestSecretsHaveATarget(t *testing.T) {
 		if describesTarget(o) == nil {
 			t.Errorf("%s takes a secret, and nobody can be shown what it changes", o.Name())
 		}
-		versioned := slices.ContainsFunc([]string{"if_version", "revision"}, func(name string) bool { return len(fieldOf(formsOf(o.Body), name)) > 0 })
-		if unheld[o.Name()] == "" && versioned == loginRoutes[o.Name()] {
-			t.Errorf("%s: it takes a version %v, is held %v", o.Name(), versioned, loginRoutes[o.Name()])
+		versioned := slices.ContainsFunc(versionFields, func(name string) bool { return takesField(o, name) })
+		if unheld[o.Name()] == "" && versioned == heldWhole[o.Name()] {
+			t.Errorf("%s: it takes a version %v, is held whole %v", o.Name(), versioned, heldWhole[o.Name()])
 		}
 	}
 	if n < 12 {

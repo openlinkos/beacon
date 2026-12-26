@@ -460,7 +460,7 @@ func TestSecretBlanksElsewhere(t *testing.T) {
 }
 
 // TestMachinesWordsAreThePersons: what a machine printed while it had the login says why the setup failed to the
-// person who filled it in, and to whoever asked that they were told.
+// person who filled it in, then and there; whoever asked reads the code, and nobody the words later on.
 func TestMachinesWordsAreThePersons(t *testing.T) {
 	x := newFilledEnv(t)
 	address, hostKey := quoting(t)
@@ -477,7 +477,7 @@ func TestMachinesWordsAreThePersons(t *testing.T) {
 		"the agent":            func() (int, map[string]any) { return x.c.do("GET", "/api/v1/inputs/"+id, x.root, "") },
 		"the person, later on": func() (int, map[string]any) { return x.alice.do("GET", "/api/v1/inputs/"+id, "") },
 	} {
-		if code, out := read(); code != 200 || out["code"] != "machine.setup_failed" || out["error"] != quotes["machine.setup_failed"] {
+		if code, out := read(); code != 200 || out["code"] != "machine.setup_failed" || out["error"] != nil {
 			t.Errorf("%s: %d %v", who, code, out)
 		}
 	}

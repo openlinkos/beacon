@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"maps"
 	"net/http"
@@ -17,6 +18,7 @@ import (
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/i18n"
+	"github.com/openlinkos/beacon/internal/kube"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
 )
@@ -24,7 +26,8 @@ import (
 // Whoever asks chooses what the call changes, and may have changed that itself first: a value for a cluster goes to
 // the address the cluster has. So the person who fills a request in is shown the object as it is now, where it
 // points and who changed it last, read by Beacon and not from the request; and what they fill in goes there or
-// nowhere, since the fill says which version of it they saw (InputTarget.Version).
+// nowhere, since the fill says which version of it they saw (InputTarget.Version), and the call is held to that one
+// (inputs_held.go).
 
 // lately is how far back a change of the object by whoever asks is pointed out.
 const lately = 7 * 24 * time.Hour
@@ -40,14 +43,17 @@ type InputTarget struct {
 	// AskerChanged is when whoever asks last changed it, within the last seven days.
 	AskerChanged time.Time `json:"asker_changed,omitzero"`
 	// AskerReads says that whoever asks can read the value where the call keeps it: in the vault, by its grant.
-	AskerReads bool   `json:"asker_reads,omitempty"`
-	Gone       bool   `json:"gone,omitempty"` // it is not there any more
-	Version    string `json:"version"`
+	AskerReads bool `json:"asker_reads,omitempty"`
+	// Insecure says that nobody checks the certificate of the server the value is sent to, once the call is made.
+	Insecure bool   `json:"insecure,omitempty"`
+	Gone     bool   `json:"gone,omitempty"` // it is not there any more
+	Version  string `json:"version"`
 
-	state []any          // what Version is worked out from
-	trail []trail        // where the operation log has its changes
-	pin   map[string]any // what holds the call to what was shown, by the names its operation has for it
-	hold  []string       // what to hold while the call is made, which has no such field (store.Hold)
+	state   []any          // what Version is worked out from
+	trail   []trail        // where the operation log has its changes
+	pin     map[string]any // the version that was shown, which holds the call to it, by the name its operation has for it
+	hold    []string       // what to hold while the call is made (store.Hold)
+	expects []vault.Kept   // where the vault keeps it, and who reads it there, which holds the call to that
 }
 
 // InputFact is one thing of a target: what it is now, and what the call makes it, when it says so. Its label is in
@@ -98,6 +104,7 @@ var describers = map[string]func(*Server, inputCall) *InputTarget{
 	prefix + "agents/{name}":              (*Server).agentTarget,
 	prefix + "settings/{section}":         (*Server).settingsTarget,
 
+	"POST " + prefix + "kubernetes/clusters":        (*Server).newClusterTarget,
 	"PUT " + prefix + "settings":                    (*Server).settingsTarget,
 	"POST " + prefix + "settings/alerting/test":     (*Server).settingsTarget,
 	"POST " + prefix + "notification-channels/test": (*Server).channelTarget,
@@ -218,12 +225,98 @@ func (s *Server) clusterTarget(c inputCall) *InputTarget {
 	if t.Gone = !ok; t.Gone {
 		return t
 	}
-	t.fact(c, "API server", x.Server, in(c.body, "server"))
+	var change kube.ClusterUpdate
+	c.read(&change)
+	t.pointing(c, x, change.Pointing(x))
 	t.ChangedBy, t.ChangedAt = cmp.Or(x.UpdatedBy, x.AddedBy), latest(x.Updated, x.Added)
 	t.state = []any{x.Registration, x.Version}
-	t.pin = map[string]any{"if_version": x.Version}
-	t.trail = []trail{{store.ClusterTarget(x.Name), []string{"cluster_add", "cluster_replace", "cluster_update"}}}
+	t.keep(c, store.ClusterTarget(x.Name), "if_version", x.Version)
+	t.trail = clusterTrail(x.Name)
 	return t
+}
+
+func clusterTrail(name string) []trail {
+	return []trail{{store.ClusterTarget(name), []string{"cluster_add", "cluster_replace", "cluster_update"}}}
+}
+
+// newClusterTarget is a cluster that is not there yet, as its body has it, or the one of its name that it replaces.
+func (s *Server) newClusterTarget(c inputCall) *InputTarget {
+	name, _ := shownValue(in(c.body, "name"))
+	t := &InputTarget{Kind: "cluster", Name: name}
+	var cluster kube.ClusterInput
+	c.read(&cluster)
+	next := cluster.Pointing()
+	if next.Server == "" { // in a kubeconfig that a person fills in, or that is refused
+		next.Server, _ = shownValue(in(c.body, "kubeconfig"))
+	}
+	now := next
+	if x, ok := s.Auth.Store.Cluster(name); ok && cluster.Replace {
+		now, t.ChangedBy, t.ChangedAt = x, cmp.Or(x.UpdatedBy, x.AddedBy), latest(x.Updated, x.Added)
+		t.state = []any{x.Registration, x.Version}
+		t.trail = clusterTrail(x.Name)
+	}
+	t.pointing(c, now, next)
+	return t
+}
+
+// pointing says where a cluster points, now and after the call: its API server, and what tells that one from another
+// which stands in its place.
+func (t *InputTarget) pointing(c inputCall, now, next store.Cluster) {
+	check := map[bool]string{false: i18n.T(c.lang, "On"), true: i18n.T(c.lang, "Off")}
+	t.fact(c, "API server", now.Server, next.Server)
+	t.fact(c, "TLS verification", check[now.Insecure], check[next.Insecure])
+	t.fact(c, "CA fingerprint", fingerprints(now.CA), fingerprints(next.CA))
+	t.fact(c, "TLS server name", now.TLSServerName, next.TLSServerName)
+	t.Insecure = next.Insecure
+}
+
+// fingerprints are the SHA-256 fingerprints of a bundle's certificates, as openssl x509 writes them. What is none is
+// shown as it stands.
+func fingerprints(bundle string) string {
+	var out []string
+	for rest := []byte(bundle); ; {
+		var block *pem.Block
+		if block, rest = pem.Decode(rest); block == nil {
+			break
+		}
+		sum := sha256.Sum256(block.Bytes)
+		out = append(out, strings.ReplaceAll(fmt.Sprintf("% X", sum[:]), " ", ":"))
+	}
+	if len(out) == 0 {
+		return store.CleanText(bundle, 200, false)
+	}
+	return someOf(out)
+}
+
+// read reads the body as its operation does, with the name of each blank, in brackets, where its value goes.
+func (c inputCall) read(into any) {
+	b, err := json.Marshal(named(c.body))
+	if err == nil {
+		_ = json.Unmarshal(b, into) // what does not fit its field is refused when it is asked for
+	}
+}
+
+// named is v with the name of each blank, in brackets, in its place.
+func named(v any) any {
+	switch v := v.(type) {
+	case []any:
+		out := make([]any, len(v))
+		for i := range v {
+			out[i] = named(v[i])
+		}
+		return out
+	case map[string]any:
+		if _, is, _ := blankOf(v); is {
+			text, _ := shownValue(v)
+			return text
+		}
+		out := map[string]any{}
+		for k := range v {
+			out[k] = named(v[k])
+		}
+		return out
+	}
+	return v
 }
 
 func (s *Server) databaseTarget(c inputCall) *InputTarget {
@@ -237,7 +330,7 @@ func (s *Server) databaseTarget(c inputCall) *InputTarget {
 	t.fact(c, "Account", c.path["account"], nil)
 	t.ChangedBy, t.ChangedAt = cmp.Or(x.UpdatedBy, x.AddedBy), latest(x.Updated, x.Added)
 	t.state = append(t.state, x.Registration, x.Version)
-	t.hold = append(t.hold, store.DatabaseTarget(x.Name))
+	t.keep(c, store.DatabaseTarget(x.Name), "if_version", x.Version)
 	t.trail = append(t.trail, trail{store.DatabaseTarget(x.Name), []string{"database_add", "database_replace", "database_update"}})
 	return t
 }
@@ -257,6 +350,9 @@ func (s *Server) machineTarget(c inputCall) *InputTarget {
 	t.fact(c, "Account", c.path["account"], nil)
 	t.ChangedBy, t.ChangedAt = x.AddedBy, x.Added
 	t.through(x)
+	if t.keep(c, store.MachineHold(x.Name), "if_version", x.MetadataVersion); t.pin != nil {
+		t.state = append(t.state, x.MetadataVersion)
+	}
 	return t
 }
 
@@ -267,6 +363,7 @@ func (t *InputTarget) route(c inputCall, by []store.Machine, field string) {
 	for _, m := range by {
 		way = append(way, m.Name+" ("+m.Address+")")
 		t.through(m)
+		t.hold = append(t.hold, store.MachineHold(m.Name))
 	}
 	next := c.body[field]
 	if len(by) > 0 && next == by[0].Name {
@@ -275,10 +372,9 @@ func (t *InputTarget) route(c inputCall, by []store.Machine, field string) {
 	t.fact(c, "Through", strings.Join(way, ", "), next)
 }
 
-// through has the target's version say where a machine is and what it proves itself with, and holds it.
+// through has the target's version say where a machine is and what it proves itself with.
 func (t *InputTarget) through(m store.Machine) {
 	t.state = append(t.state, m.Name, m.Registration(), m.Address, m.Gateway, m.Protocol, m.HostKey, m.HostKeys, m.ConnectorFingerprint)
-	t.hold = append(t.hold, store.MachineHold(m.Name))
 	t.trail = append(t.trail, trail{m.Name, []string{"machine_add", "machine_import", "machine_update", "machine_host_key", "machine_connector"}})
 }
 
@@ -320,7 +416,7 @@ func (s *Server) channelTarget(c inputCall) *InputTarget {
 	}
 	t.ChangedBy, t.ChangedAt = x.By, x.Updated
 	t.state = []any{x.ID, x.Created, x.Version}
-	t.pin = map[string]any{"if_version": x.Version}
+	t.keep(c, store.ChannelHold(x.ID), "if_version", x.Version)
 	t.trail = []trail{{x.ID, []string{"channel_add", "channel_change"}}}
 	return t
 }
@@ -434,6 +530,7 @@ func (s *Server) agentTarget(c inputCall) *InputTarget {
 	t.fact(c, "Callback address", callback, next)
 	t.ChangedAt = a.Created
 	t.state = []any{a.Created, a.Version, callback}
+	t.pin = map[string]any{"if_version": a.Version}
 	t.trail = []trail{{a.Name, []string{"agent_create", "agent_update", "agent_enable", "agent_disable", "agent_callback_set", "agent_callback_remove"}}}
 	return t
 }
@@ -452,11 +549,13 @@ func (s *Server) itemTarget(c inputCall) *InputTarget {
 	}
 	t.Name = at.Name
 	next := at
+	t.expects = []vault.Kept{at}
 	if ids := textsOf(c.body["collection_ids"]); len(ids) > 0 {
 		if next, err = s.Vault.PlaceIn(c.to, c.owner, ids); err != nil {
 			t.Gone = true
 			return t
 		}
+		t.expects = append(t.expects, next)
 	}
 	t.kept(c, at, next)
 	uses := in(c.body, "api.endpoint")
@@ -484,6 +583,7 @@ func (s *Server) vaultTarget(c inputCall) *InputTarget {
 		return t
 	}
 	t.Name = cmp.Or(strings.Join(at.Collections, ", "), i18n.T(c.lang, "Personal vault"))
+	t.expects = []vault.Kept{at}
 	t.kept(c, at, at)
 	t.state = []any{ids, at}
 	for _, id := range ids {
@@ -500,7 +600,13 @@ func (t *InputTarget) kept(c inputCall, now, next vault.Kept) {
 		}
 		return strings.Join(p.Collections, ", ")
 	}
-	t.fact(c, "Kept in", where(now), where(next))
+	then := where(next)
+	for _, x := range sequence(c.body["collection_ids"]) { // which a person names, of what is no secret
+		if name, blank := shownValue(x); blank && !slices.Contains(textsOf([]any{x}), name) {
+			then += ", " + name
+		}
+	}
+	t.fact(c, "Kept in", where(now), then)
 	t.fact(c, "Readers", someOf(now.Readers), someOf(next.Readers))
 	t.AskerReads = slices.Contains(next.Readers, c.asker)
 }

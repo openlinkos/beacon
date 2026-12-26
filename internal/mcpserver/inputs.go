@@ -39,8 +39,8 @@ func addInputTool(s *mcp.Server, inputs Inputs) {
 		Description: "Ask a person for a value you should not see (a password, a token, a webhook's address) for a call of the REST API that you prepare: its method, path and body, with " +
 			"{\"$input\": \"NAME\"} where each value goes, and inputs, which says what each is. Read the operation with search_api first and ask for all its values at once; a call " +
 			"that could not succeed is refused to you, with the reason. A secret goes only into a field the operation marks writeOnly or x-secret; ask for anything else with secret: " +
-			"false. Give your person the answer's url. Once they fill it in, the call is made once, with your rights at that time. Read the outcome with id, with the credential you " +
-			"asked with: state is open, done (the call's status, its code and error, and the id, name and version it answered), declined (with their note) or expired, after 7 " +
+			"false. Write where a secret goes (an address, a server, a collection) in the body yourself. Give your person the answer's url. Once they fill it in, the call is made once, with your rights at that time. Read the outcome with id, with the credential you " +
+			"asked with: state is open, done (the call's status, the code of its error, and the id, name and version it answered), declined (with their note) or expired, after 7 " +
 			"days. It is no approval: what needs no value, do yourself. It takes no call that runs a command or writes a file on a machine."},
 		func(ctx context.Context, req *mcp.CallToolRequest, in requestInputIn) (*mcp.CallToolResult, api.InputView, error) {
 			who, err := acting(ctx, runArgs{Run: in.Run, Reason: in.Reason})

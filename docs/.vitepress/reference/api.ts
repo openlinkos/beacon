@@ -314,6 +314,9 @@ const more: Record<string, Words> = {
   'edit.no_match': { en: 'old_string is not in the file.', zh: '文件里没有 old_string。' },
   'input.not_secret_field': { en: 'The field can be read later, so it takes no secret. The message names the fields that do, or set "secret": false.', zh: '这个字段的内容以后可以读取，不能填写保密的值。error 会列出可用的字段，也可以设置 "secret": false。' },
   'input.ambiguous_key': { en: 'The body has a key twice, or written otherwise than the operation has it. Keep one, as in the reference.', zh: '请求内容里有重复的键，或键的写法与参考文档不一致。请只保留一个，并按参考文档书写。' },
+  'input.destination_blank': { en: 'A person is asked for a secret and for where it goes. Write the address, the collection or the folder in the body yourself.', zh: '保密的值要发到哪里、存到哪里，不能也让成员填写。请在请求内容里直接写明地址、集合或文件夹。' },
+  'input.failed': { en: 'Read with an input request: its call failed without a code of its own, or was a test that failed.', zh: '读取填写请求时返回：调用失败但没有错误码，或测试未通过。' },
+  'input.interrupted': { en: 'Read with an input request: Beacon stopped during its call, which may have taken effect.', zh: '读取填写请求时返回：调用期间 Beacon 停止运行，调用可能已经生效。' },
   'input.too_many': { en: 'Your agent or token has 20 open input requests. Wait until some are answered.', zh: '这个 Agent 或令牌已有 20 个等待处理的填写请求，请等其中一些处理后再试。' },
   'kube.spdy': { en: 'exec and attach need kubectl 1.30 or later.', zh: 'exec 和 attach 需要 kubectl 1.30 或更新的版本。' },
   'secret.reflected': { en: 'The service gave this secret back in 3 of its answers to you. Use the item again 24 hours after the first.', zh: '服务已经 3 次在响应里返回这个密钥。第一次满 24 小时后才能再使用这个条目。' },
@@ -343,10 +346,13 @@ const more: Record<string, Words> = {
   not_found: { en: 'No such address.', zh: '没有这个地址。' },
 };
 
-/** The status of the codes whose handlers do not name the two together: those of a list's results have none. */
+/** The status of the codes whose handlers do not name the two together: those of a list's results, or of a call made
+ * for somebody, have none. */
 const statuses: Record<string, string> = {
   'alert.acknowledged': 'results',
   'alert.silenced': 'results',
+  'input.failed': 'results',
+  'input.interrupted': 'results',
   'kube.exec_refused': '4xx, 502',
 };
 
