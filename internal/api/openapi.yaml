@@ -9693,7 +9693,10 @@ paths:
         path is any route under /api/v1/ that takes a JSON body from an agent or a token, but /inputs itself
         and those that run a command or a statement, save a job or write a file on a machine, whose records
         hold what was run or written (bad_input, 400). The caller needs the scope of that route
-        (auth.scope, 403). At most 20 requests are open for each agent or token (input.too_many, 429).
+        (auth.scope, 403). A call that would be refused whatever is filled in is refused here, as the route would
+        refuse it, and nobody is asked: its body has to satisfy the operation's description, {"$input": "NAME"}
+        standing for text, what the path names has to be there, and a notification channel, a monitor, a Docker
+        host or a section of the settings is checked as saving it would. At most 20 requests are open for each agent or token (input.too_many, 429).
         A request lasts 7 days. Audited (input_request) without the body, and echoed to the alert chat. The
         person is told by email when a mail server is set and their address is confirmed.
       requestBody:

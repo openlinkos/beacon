@@ -544,7 +544,6 @@ func escalationSame(a, b map[string]Policy) bool {
 
 // Update validates, persists, audits and hot-reloads a settings and/or secrets change.
 func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInput) (*Config, SettingsView, error) {
-	_ = ctx
 	m.mu.Lock()
 	if in.IfVersion > 0 && in.IfVersion != m.version {
 		cur := m.version
@@ -606,6 +605,11 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 	if err != nil {
 		m.mu.Unlock()
 		return nil, SettingsView{}, err
+	}
+	if store.Rehearsing(ctx) {
+		view := m.viewLocked()
+		m.mu.Unlock()
+		return compiled, view, nil
 	}
 	ssec := fromSecrets(nextSec)
 	secBytes, err := m.sealSecrets(ssec)

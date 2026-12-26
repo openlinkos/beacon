@@ -9,7 +9,7 @@
 - 在密码库里给 Agent 授权时，有四种权限可以选择：**查看（不含密钥）**、**查看**、**编辑**和**管理**。可以授权一个条目、一个集合，或者**我的密码库**。
 - 获得授权的 Agent 可以读取、添加、修改和删除条目，通过 API 导入和导出，也可以给其他 Agent 授权，范围不超过它的所有者。
 - MCP 增加 `save_secret` 和 `delete_secret` 两个工具，Agent 用它们添加、修改和删除密码库条目，返回结果不含密钥。
-- Agent 需要密码等不应由它看到的值时，可以用 MCP 工具 `request_input` 或 `POST /api/v1/inputs` 发起填写请求。你核对它准备的调用和填入位置后填写，Agent 得到的结果不含填写的值。
+- Agent 需要密码等不应由它看到的值时，可以用 MCP 工具 `request_input` 或 `POST /api/v1/inputs` 发起填写请求。你核对它准备的调用和填入位置后填写，Agent 得到的结果不含填写的值。注定失败的调用会事先拒绝，不会让你白填一次。
 - `POST /api/v1/silences` 按标签静默告警，最长 24 小时。
 - 角色允许时，Agent 可以通过 MCP 设置和管理 Beacon：`get_setup` 列出还没有完成的设置，`search_api` 和 `call_api` 可以使用 REST API 的全部接口。
 - 概览里的**开始使用**第一步改为连接 Agent，通知渠道在测试消息送达后才算完成。`GET /api/v1/setup` 返回同样的列表。

@@ -37,6 +37,9 @@ func (c client) do(method, path, token, body string) (int, map[string]any) {
 	b, _ := io.ReadAll(resp.Body)
 	var out map[string]any
 	_ = json.Unmarshal(b, &out)
+	if resp.StatusCode < 300 {
+		takenAsDescribed(c.t, method, path, body)
+	}
 	return resp.StatusCode, out
 }
 

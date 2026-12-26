@@ -284,6 +284,7 @@ An agent prepares a call whose body needs a value it should not see, and a perso
 | --- | --- |
 | Who fills it in | The agent's owner, or a person with the role **Owner** |
 | Rights | The agent's own, as they are when the value is submitted |
+| Checked first | The route, the agent's rights and the body without its values. A call that could not succeed is refused to the agent, and nobody is asked |
 | The value | Used for the call only. The answer the agent reads and Beacon's records show `[token]` in its place |
 | What the call stores | Whoever may read it there reads the value too, the agent included |
 | Not accepted | Calls that run a command or a statement, save a job or write a file on a machine, because their records keep what was run or written |

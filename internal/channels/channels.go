@@ -295,10 +295,7 @@ func unknownField(typ, what, name string) error {
 
 // check checks a channel's fields for its type, its settings and all its secrets (old and new).
 func check(typ string, settings, all map[string]string) error {
-	fields, ok := Providers[typ]
-	if !ok {
-		return fmt.Errorf("%w: type is one of %s", ErrBadInput, strings.Join(Types, ", "))
-	}
+	fields := Providers[typ]
 	known := map[string]Field{}
 	for _, f := range fields {
 		known[f.Name] = f
@@ -507,6 +504,9 @@ func (s *Service) unseal(c store.NotificationChannel) (map[string]string, error)
 // settings, once both are checked for its type. A secret given replaces the one kept; one given as ""
 // clears it, or with keep leaves it.
 func fill(in Input, current map[string]string, keep bool) (map[string]string, error) {
+	if _, ok := Providers[in.Type]; !ok {
+		return nil, fmt.Errorf("%w: type is one of %s", ErrBadInput, strings.Join(Types, ", "))
+	}
 	for k, v := range in.Secrets {
 		if !slices.ContainsFunc(Providers[in.Type], func(f Field) bool { return f.Name == k && f.Secret }) {
 			return nil, unknownField(in.Type, "secret", k)
@@ -657,6 +657,9 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	c.TitleTemplate, c.BodyTemplate = in.TitleTemplate, in.BodyTemplate
 	if c.Severities, c.Hours, err = checkLimits(in.Severities, in.Hours); err != nil {
 		return View{}, err
+	}
+	if store.Rehearsing(ctx) {
+		return View{ID: c.ID, Name: c.Name, Type: c.Type}, nil
 	}
 	applied := ""
 	if in.ApplyToAll && s.d.Apply != nil {

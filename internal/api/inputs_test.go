@@ -480,12 +480,21 @@ func TestInputBody(t *testing.T) {
 			t.Errorf("%.60s %s: %d %v", body, inputs, code, out)
 		}
 	}
-	code, out := ask(`{"list": [1, {"deep": {"$input": "v"}}], "odd key\u202e": {"$input": "v"}, "plain": {"$input": "v"}}`, `[{"name": "v", "label": "Name\u202e of it", "secret": false, "multiline": true}]`)
+	code, out := x.c.do("POST", "/api/v1/inputs", x.builder, `{"method": "PATCH", "path": "/api/v1/vault/items/none", "reason": "r", "body": {"list": 1}, "inputs": `+v+`}`)
+	if code != 400 {
+		t.Errorf("a body without its blank: %d %v", code, out)
+	}
+	found := map[string][]string{}
+	doc, _ := decodeBody([]byte(`{"list": [1, {"deep": {"$input": "v"}}], "odd key\u202e": {"$input": "v"}, "plain": {"$input": "v"}}`))
+	if err := places(doc, "", found); err != nil || fmt.Sprint(found["v"]) != `[list[1].deep ["odd key\u202e"] plain]` {
+		t.Errorf("the places: %v %v", found, err)
+	}
+	code, out = ask(`{"name": {"$input": "v"}, "type": "telegram", "settings": {"chat_id": "1"}, "secrets": {"bot_token": {"$input": "v"}}}`, `[{"name": "v", "label": "Name\u202e of it", "secret": false, "multiline": true}]`)
 	if code != 201 {
 		t.Fatalf("%d %v", code, out)
 	}
 	f := out["inputs"].([]any)[0].(map[string]any)
-	if got := fmt.Sprint(f["places"]); got != `[list[1].deep ["odd key\u202e"] plain]` || f["label"] != "Name of it" || f["secret"] != false || f["multiline"] != true {
+	if got := fmt.Sprint(f["places"]); got != `[name secrets.bot_token]` || f["label"] != "Name of it" || f["secret"] != false || f["multiline"] != true {
 		t.Errorf("the field: %v", f)
 	}
 

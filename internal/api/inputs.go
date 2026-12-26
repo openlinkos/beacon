@@ -224,8 +224,6 @@ func blankOf(v map[string]any) (name string, ok bool, err error) {
 	return name, true, nil
 }
 
-var plainKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_-]*$`)
-
 // places walks v, a body, and gives the places of each value to be filled in, in the body's order of keys.
 func places(v any, at string, found map[string][]string) error {
 	switch v := v.(type) {
@@ -250,14 +248,7 @@ func places(v any, at string, found map[string][]string) error {
 		}
 		slices.Sort(keys)
 		for _, k := range keys {
-			next := k
-			switch {
-			case !plainKey.MatchString(k):
-				next = at + "[" + strconv.QuoteToASCII(k) + "]"
-			case at != "":
-				next = at + "." + k
-			}
-			if err := places(v[k], next, found); err != nil {
+			if err := places(v[k], placeOf(at, k), found); err != nil {
 				return err
 			}
 		}
@@ -329,6 +320,9 @@ func (s *Server) AskInput(ctx context.Context, p store.Principal, who bridge.Act
 		return InputView{}, badInput("body has at most %d KB of JSON", maxInputBody>>10)
 	}
 	if r.To, err = s.inputPerson(p, in.To); err != nil {
+		return InputView{}, err
+	}
+	if err := s.checkCall(ctx, p, who, route, in, found); err != nil {
 		return InputView{}, err
 	}
 	r, err = s.Auth.Store.AskInput(p, r, body, func(r store.InputRequest) []store.AuditEntry {

@@ -345,6 +345,10 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 	_, after, err := s.Settings.Update(r.Context(), who.Name, who.Via, upd)
 	switch {
 	case err == nil:
+		if store.Rehearsing(r.Context()) {
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
 		if s.Bridge != nil {
 			s.Bridge.AnnounceSettingsChange(r.Context(), who, after.Version)
 		}

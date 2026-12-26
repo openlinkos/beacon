@@ -233,7 +233,8 @@ func (s *Service) ModuleProtocol(name string) int { return s.state.Load().module
 func (s *Service) Version() int64 { return s.state.Load().Version }
 
 // commitChecked makes next the configuration, if it passes the checks and changes anything, as one
-// version. The caller holds s.mu. With dryRun the change is worked out but not made. An import is exact.
+// version. The caller holds s.mu. With dryRun, or when ctx only rehearses (store.Rehearsal), the change is
+// worked out but not made. An import is exact.
 // expectVersion (0: none) is the version the change must be made on; maintenance, when set, the status
 // content revision a status page change was reviewed at.
 func (s *Service) commitChecked(ctx context.Context, who Actor, action, note string, reverts int64,
@@ -261,7 +262,7 @@ func (s *Service) commitChecked(ctx context.Context, who Actor, action, note str
 			return store.ConfigChange{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 	}
-	if dryRun {
+	if dryRun || store.Rehearsing(ctx) {
 		ch.Warnings = warnings
 		return ch, nil
 	}
