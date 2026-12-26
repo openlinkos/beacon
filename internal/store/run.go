@@ -97,6 +97,23 @@ func CleanText(s string, limit int, multiline bool) string {
 	return out
 }
 
+// Cause is why a change is made, as whoever made it said: the agent run it was for and the reason. The
+// writers that record a change with it take one at most.
+type Cause struct{ Run, Reason string }
+
+func causeOf(why []Cause) Cause {
+	if len(why) == 0 {
+		return Cause{}
+	}
+	return why[0]
+}
+
+// causeContext is the cause as an audit event's context keeps it.
+func causeContext(why []Cause) string {
+	c := causeOf(why)
+	return contextOf(AuditEntry{Run: c.Run, Reason: c.Reason})
+}
+
 // RunContext is the JSON fragment a record's context holds for run, to find a run's records with
 // ContextContains; "" for none.
 func RunContext(run string) string {

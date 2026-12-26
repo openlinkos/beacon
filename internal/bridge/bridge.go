@@ -870,7 +870,7 @@ func (b *Bridge) act(ctx context.Context, g *store.Group, who Actor, act, note s
 
 // auditAct records what a button pressed in a chat did: act, or the takeover an acknowledgement was.
 func (b *Bridge) auditAct(g *store.Group, who Actor, act, takenFrom string) {
-	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Action: act, Target: g.ID, Detail: b.recorded(g)}
+	audit := store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: act, Target: g.ID, Detail: b.recorded(g)}
 	if takenFrom != "" {
 		audit.Action, audit.Detail = "takeover", "from "+takenFrom+": "+b.recorded(g)
 	}

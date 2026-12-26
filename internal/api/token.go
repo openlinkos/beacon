@@ -76,7 +76,11 @@ func (s *Server) renewToken(w http.ResponseWriter, r *http.Request, p store.Prin
 		writeError(w, http.StatusForbidden, "token.not_yours", "a token renews only itself: send this request with the token named in the path")
 		return
 	}
-	out, err := s.Bridge.RenewToken(r.Context(), p, viaOf(r))
+	who, ok := s.actorFor(w, r, p)
+	if !ok {
+		return
+	}
+	out, err := s.Bridge.RenewToken(r.Context(), p, who)
 	if err != nil {
 		s.tokenError(w, err)
 		return

@@ -469,7 +469,7 @@ type RuleCheck func(before, after *AccessRule) error
 // SaveAccessRule adds a rule (no ID: one is made) or replaces one, when ifVersion is its current
 // version (0 skips the check). A subject's own rule is not changed here (ErrDirectRule). The change and
 // its audit entry are one write.
-func (s *Store) SaveAccessRule(r AccessRule, ifVersion int64, actor, via string, check RuleCheck) (before *AccessRule, after AccessRule, err error) {
+func (s *Store) SaveAccessRule(r AccessRule, ifVersion int64, actor, via string, check RuleCheck, why ...Cause) (before *AccessRule, after AccessRule, err error) {
 	normalRule(&r)
 	if r.Origin != "" {
 		return nil, AccessRule{}, ErrDirectRule
@@ -509,7 +509,7 @@ func (s *Store) SaveAccessRule(r AccessRule, ifVersion int64, actor, via string,
 			return err
 		}
 		after = r
-		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Action: action, Object: "rule:" + r.ID,
+		return s.audit.AppendTx(raw, &events.Event{Time: now, Actor: actor, Via: via, Context: causeContext(why), Action: action, Object: "rule:" + r.ID,
 			Detail: RuleSummary(r)})
 	})
 	return before, after, err
@@ -533,7 +533,7 @@ func keepMachineUntil(r, old AccessRule) map[string]time.Time {
 
 // DeleteAccessRule removes a rule. Taking access away is recorded, and goes ahead whatever the audit
 // log says.
-func (s *Store) DeleteAccessRule(id, actor, via string, check RuleCheck) (AccessRule, error) {
+func (s *Store) DeleteAccessRule(id, actor, via string, check RuleCheck, why ...Cause) (AccessRule, error) {
 	var old AccessRule
 	err := s.db.Update(func(tx kv.Tx) error {
 		if !decodeKey(tx, bucketAccessRules, []byte(id), &old) {
@@ -552,7 +552,7 @@ func (s *Store) DeleteAccessRule(id, actor, via string, check RuleCheck) (Access
 	if err != nil {
 		return AccessRule{}, err
 	}
-	_ = s.Audit(AuditEntry{Actor: actor, Via: via, Action: "access_rule_remove", Target: "rule:" + id, Detail: RuleSummary(old)})
+	_ = s.Audit(AuditEntry{Actor: actor, Via: via, Run: causeOf(why).Run, Reason: causeOf(why).Reason, Action: "access_rule_remove", Target: "rule:" + id, Detail: RuleSummary(old)})
 	return old, nil
 }
 

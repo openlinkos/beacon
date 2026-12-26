@@ -320,7 +320,7 @@ func (g *Gate) Terminate(ctx context.Context, who Actor, id, reason string) erro
 	if ls.session.terminate != nil {
 		closeEach([]tracked{{close: ls.session.terminate}})
 	}
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "ssh_terminate", Target: ls.rec.Machine,
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "ssh_terminate", Target: ls.rec.Machine,
 		Detail: id + " (" + ls.rec.Agent + "): " + reason})
 	g.post(ctx, i18n.T(g.lang(), "%s ended %s's session on %s: %s", who.Name, ls.rec.Agent, ls.rec.Machine, reason))
 	return nil

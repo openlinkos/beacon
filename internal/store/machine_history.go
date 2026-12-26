@@ -288,7 +288,7 @@ func (s *Store) MachineMetadataHistory(name string, before int64, limit int) (Ma
 // returned before and after, and the new revision, describe the same atomic update. check, if given,
 // decides in the same transaction whether the change from before to after may be made; its error is
 // returned and nothing is written.
-func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, restore int64, actor, via string, check func(before, after Machine) error) (Machine, Machine, error) {
+func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, restore int64, actor, via string, check func(before, after Machine) error, why ...Cause) (Machine, Machine, error) {
 	var before, after Machine
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		var err error
@@ -360,6 +360,7 @@ func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, r
 			return err
 		}
 		event := machineMetadataAudit(before, after, rev, gone)
+		event.Context = causeContext(why)
 		return s.audit.AppendTx(raw, &event)
 	})
 	return before, after, err

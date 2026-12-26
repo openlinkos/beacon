@@ -582,7 +582,7 @@ func (g *Gate) addConnector(ctx context.Context, who Actor, in MachineInput) (Ad
 	var err error
 	m, err = g.registerMachine(who, m, old, exists, func(_, m store.Machine) []store.AuditEntry {
 		detail := strings.Join(strings.Fields("connector "+m.ConnectorFingerprint+" "+keyFingerprints(m)), " ")
-		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_add", Target: m.Name, Detail: detail}}
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_add", Target: m.Name, Detail: detail}}
 	})
 	if err != nil {
 		return Added{}, err
@@ -628,7 +628,7 @@ func (g *Gate) SetConnector(ctx context.Context, who Actor, name, key string) (M
 		changed = cur.ConnectorFingerprint != fp
 		cur.ConnectorKey, cur.ConnectorFingerprint = k, fp
 	}, func(_, _ store.Machine) []store.AuditEntry {
-		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_connector", Target: name, Detail: fp}}
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_connector", Target: name, Detail: fp}}
 	})
 	if err != nil {
 		return MachineView{}, machineVersionError(name, err)

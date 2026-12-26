@@ -242,7 +242,7 @@ func (g *Gate) SaveSchedule(ctx context.Context, who Actor, s store.JobSchedule,
 		}
 		return nil
 	}
-	before, after, serr := g.d.Store.SaveJobSchedule(s, ifVersion, who.Name, who.Via, check)
+	before, after, serr := g.d.Store.SaveJobSchedule(s, ifVersion, who.Name, who.Via, check, store.Cause{Run: who.Run, Reason: who.Reason})
 	if serr != nil {
 		return ScheduleView{}, scheduleError(serr)
 	}
@@ -275,7 +275,7 @@ func (g *Gate) DeleteSchedule(ctx context.Context, who Actor, id string) error {
 		}
 		return fmt.Errorf("%w %q", ErrNoSchedule, id)
 	}
-	old, err := g.d.Store.DeleteJobSchedule(id, who.Name, who.Via, check)
+	old, err := g.d.Store.DeleteJobSchedule(id, who.Name, who.Via, check, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return scheduleError(err)
 	}

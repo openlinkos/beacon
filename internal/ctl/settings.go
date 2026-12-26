@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/openlinkos/beacon/internal/config"
+	"github.com/openlinkos/beacon/internal/store"
 )
 
 // Settings is what the admin socket needs from config.Manager.
@@ -14,7 +15,7 @@ type Settings interface {
 	View() config.SettingsView
 	Update(ctx context.Context, actor, via string, in config.SettingsInput) (*config.Config, config.SettingsView, error)
 	RulesToken() string
-	RotateRulesToken(ctx context.Context, actor, via string) (string, error)
+	RotateRulesToken(ctx context.Context, actor, via string, why store.Cause) (string, error)
 }
 
 // RulesTokenResponse carries the rule engine's bearer token over the local Unix admin socket.
@@ -51,7 +52,7 @@ func SettingsHandler(s Settings) http.Handler {
 		writeJSON(w, http.StatusOK, RulesTokenResponse{Token: s.RulesToken()})
 	})
 	mux.HandleFunc("POST /v1/settings/rules-token", func(w http.ResponseWriter, r *http.Request) {
-		tok, err := s.RotateRulesToken(r.Context(), cliActor(r), "cli")
+		tok, err := s.RotateRulesToken(r.Context(), cliActor(r), "cli", store.Cause{})
 		if err != nil {
 			fail(w, http.StatusInternalServerError, err)
 			return

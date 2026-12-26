@@ -83,9 +83,10 @@ var (
 // change through the API or the console is held to: one that changes a monitor's response machine needs
 // access to that machine. The command line and Beacon itself have none.
 type Actor struct {
-	Name      string
-	Via       string
-	Principal *store.Principal
+	Name        string
+	Via         string
+	Run, Reason string // the agent run it is for and why, for the record
+	Principal   *store.Principal
 }
 
 // Poster sends a plain message to the alert chat.

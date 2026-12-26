@@ -642,7 +642,7 @@ func TestWhatASignInGivesEndsWithIt(t *testing.T) {
 		if me, err := e.Bridge.Whoami(p, "api"); err != nil || me.Credential != "token" || me.Name != own.Token.Name {
 			t.Errorf("who the token is: %+v %v", me, err)
 		}
-		if r, err := e.Bridge.RenewToken(ctx, p, "api"); err != nil || r.Token.Expires.After(g.Expires) {
+		if r, err := e.Bridge.RenewToken(ctx, p, bridge.ActorOf(p, "api")); err != nil || r.Token.Expires.After(g.Expires) {
 			t.Errorf("a renewal goes beyond the sign-in: %+v %v", r.Token, err)
 		} else {
 			tokens["renewed"] = bridge.AgentCreated{Secret: r.Secret, Token: own.Token}

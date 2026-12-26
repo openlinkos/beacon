@@ -509,7 +509,7 @@ func (g *Gate) SetPaused(ctx context.Context, who Actor, paused bool) error {
 		action = "ssh_pause"
 		g.closeAll()
 	}
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: action})
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: action})
 	if paused {
 		g.post(ctx, i18n.T(g.lang(), "%s paused SSH access to machines", who.Name))
 	} else {

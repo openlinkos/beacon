@@ -162,7 +162,7 @@ func (b *Bridge) EndUserSessions(ctx context.Context, who Actor, username string
 	}
 	n := b.d.Store.DeleteAccountSessions(username, "")
 	b.Recheck() // what their connection tokens opened closes at once
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_sessions_end", Target: username, Detail: fmt.Sprint(n)})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_sessions_end", Target: username, Detail: fmt.Sprint(n)})
 	if n > 0 {
 		b.echo(ctx, b.t("%s signed %s out everywhere via %s", who.Name, username, b.viaName(who.Via)))
 	}
@@ -187,7 +187,7 @@ func (b *Bridge) DeleteUser(ctx context.Context, who Actor, username string) ([]
 		if len(agents) > 0 {
 			detail += ", with agents " + strings.Join(agents, ", ")
 		}
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_delete", Target: username, Detail: detail}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_delete", Target: username, Detail: detail}}
 	})
 	b.Recheck() // what they and their agents had open on machines closes
 	switch {

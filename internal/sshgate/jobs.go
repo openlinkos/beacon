@@ -431,7 +431,7 @@ func (g *Gate) StopJob(ctx context.Context, who Actor, id string) (store.Job, er
 	rj.stopped, rj.job.StoppedBy = store.JobStopped, who.Name
 	rj.mu.Unlock()
 	rj.cancel()
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "job_stop", Target: id})
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "job_stop", Target: id})
 	select {
 	case <-rj.done:
 	case <-time.After(5 * time.Second):

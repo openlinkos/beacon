@@ -322,7 +322,11 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 	}
 	// the patch is of the settings as read above: a change of another section since is a conflict, never undone
 	upd := config.SettingsInput{IfVersion: cmp.Or(in.IfVersion, view.Version), Settings: &cfg, Note: in.Note}
-	savedBy(p, &upd)
+	who, ok := s.actorFor(w, r, p)
+	if !ok {
+		return
+	}
+	savedBy(p, who, &upd)
 	if len(in.Secrets) > 0 {
 		su, err := secretUpdates(in.Secrets)
 		if err != nil {
@@ -337,7 +341,6 @@ func (s *Server) patchSettingsSection(w http.ResponseWriter, r *http.Request, p 
 		}
 		upd.Secrets = &su
 	}
-	who := bridge.ActorOf(p, viaOf(r))
 	warning := s.watchAlerts()
 	_, after, err := s.Settings.Update(r.Context(), who.Name, who.Via, upd)
 	switch {

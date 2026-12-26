@@ -58,7 +58,11 @@ func (s *Server) testAgentHook(w http.ResponseWriter, r *http.Request, p store.P
 	if !mayChange(w, p, true) {
 		return
 	}
-	out, err := s.Bridge.TestHook(r.Context(), bridge.ActorOf(p, viaOf(r)), r.PathValue("name"))
+	who, ok := s.actorFor(w, r, p)
+	if !ok {
+		return
+	}
+	out, err := s.Bridge.TestHook(r.Context(), who, r.PathValue("name"))
 	if errors.Is(err, bridge.ErrNoHook) {
 		writeError(w, http.StatusNotFound, "agent_hook.not_found", err.Error()+"; save the rule before testing it")
 		return
@@ -94,8 +98,11 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 	if !readBody(w, r, &in, 256<<10) {
 		return
 	}
-	savedBy(p, &in)
-	who := bridge.ActorOf(p, viaOf(r))
+	who, ok := s.actorFor(w, r, p)
+	if !ok {
+		return
+	}
+	savedBy(p, who, &in)
 	warning := s.watchAlerts()
 	_, view, err := s.Settings.Update(r.Context(), who.Name, who.Via, in)
 	switch {
@@ -129,8 +136,11 @@ func (s *Server) rotateRulesToken(w http.ResponseWriter, r *http.Request, p stor
 		writeError(w, http.StatusServiceUnavailable, "settings.unavailable", "system settings are unavailable on this instance")
 		return
 	}
-	who := bridge.ActorOf(p, viaOf(r))
-	tok, err := s.Settings.RotateRulesToken(r.Context(), who.Name, who.Via)
+	who, ok := s.actorFor(w, r, p)
+	if !ok {
+		return
+	}
+	tok, err := s.Settings.RotateRulesToken(r.Context(), who.Name, who.Via, store.Cause{Run: who.Run, Reason: who.Reason})
 	switch {
 	case err == nil:
 		if s.Bridge != nil {
@@ -160,7 +170,11 @@ func (s *Server) enrollNode(w http.ResponseWriter, r *http.Request, p store.Prin
 	if !readJSON(w, r, &in) {
 		return
 	}
-	out, err := s.Bridge.EnrollNode(r.Context(), bridge.ActorOf(p, viaOf(r)), in.Kind, in.Subject, in.Rotate)
+	who, ok := s.actorFor(w, r, p)
+	if !ok {
+		return
+	}
+	out, err := s.Bridge.EnrollNode(r.Context(), who, in.Kind, in.Subject, in.Rotate)
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusCreated, out)

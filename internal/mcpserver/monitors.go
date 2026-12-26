@@ -192,8 +192,11 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 			if err != nil {
 				return nil, monitors.Saved{}, err
 			}
-			actor := bridge.ActorOf(p, "mcp")
-			who := configdb.Actor{Name: actor.Name, Via: actor.Via, Principal: &p}
+			actor, err := actorOf(ctx, p)
+			if err != nil {
+				return nil, monitors.Saved{}, err
+			}
+			who := configdb.Actor{Name: actor.Name, Via: actor.Via, Run: actor.Run, Reason: actor.Reason, Principal: &p}
 			var m monitor.Monitor
 			raw, _ := json.Marshal(in.Monitor)
 			dec := json.NewDecoder(bytes.NewReader(raw))
@@ -217,8 +220,11 @@ func addMonitorTools(s *mcp.Server, b *bridge.Bridge, ms *monitors.Service) {
 			if err != nil {
 				return nil, store.ConfigChange{}, err
 			}
-			actor := bridge.ActorOf(p, "mcp")
-			ch, err := ms.Delete(ctx, configdb.Actor{Name: actor.Name, Via: actor.Via, Principal: &p}, []string{in.ID}, in.Note)
+			actor, err := actorOf(ctx, p)
+			if err != nil {
+				return nil, store.ConfigChange{}, err
+			}
+			ch, err := ms.Delete(ctx, configdb.Actor{Name: actor.Name, Via: actor.Via, Run: actor.Run, Reason: actor.Reason, Principal: &p}, []string{in.ID}, in.Note)
 			return nil, ch, monitorError(err)
 		})
 

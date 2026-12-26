@@ -85,7 +85,7 @@ func (b *Bridge) CreateUserGroup(ctx context.Context, who Actor, name, descripti
 	}
 	name = strings.TrimSpace(name)
 	g, err := b.d.Store.CreateUserGroup(store.UserGroup{Name: name, Description: description, Members: members}, who.Name, func(g store.UserGroup) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "group_create", Target: g.Name, Detail: membersDetail(g.Members)}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "group_create", Target: g.Name, Detail: membersDetail(g.Members)}}
 	})
 	if err := groupError(err, "group_create", name); err != nil {
 		return store.UserGroup{}, err
@@ -171,7 +171,7 @@ func (b *Bridge) DeleteUserGroup(ctx context.Context, who Actor, name string) er
 		return err
 	}
 	_, err := b.d.Store.DeleteUserGroup(name, func(g store.UserGroup) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "group_delete", Target: g.Name, Detail: membersDetail(g.Members)}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "group_delete", Target: g.Name, Detail: membersDetail(g.Members)}}
 	})
 	if err := groupError(err, "group_delete", name); err != nil {
 		return err
@@ -193,7 +193,7 @@ func (b *Bridge) groupRecord(who Actor, action string) store.Record[store.UserGr
 		if len(detail) == 0 {
 			return nil
 		}
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: action, Target: after.Name, Detail: strings.Join(detail, "; ")}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: action, Target: after.Name, Detail: strings.Join(detail, "; ")}}
 	}
 }
 

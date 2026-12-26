@@ -81,7 +81,7 @@ func (g *Gate) SendFile(ctx context.Context, who Actor, in SendFileInput, conten
 	if err := g.d.Store.PutJob(j); err != nil {
 		return store.Job{}, ErrEvidenceUnavailable
 	}
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "job_send_file", Target: j.ID,
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "job_send_file", Target: j.ID,
 		Detail: fmt.Sprintf("%s (%d bytes, sha256 %s) to %s on %d machines", in.Name, len(content), j.File.SHA256[:12], target, len(machines))})
 	jctx, cancel := context.WithCancel(context.Background())
 	rj := &runningJob{job: j, cancel: cancel, done: make(chan struct{})}

@@ -136,6 +136,8 @@ type SettingsInput struct {
 	Settings  *Config        `json:"settings,omitempty"`
 	Secrets   *SecretUpdates `json:"secrets,omitempty"`
 	Note      string         `json:"note,omitempty"`
+	// Cause is the agent run they are changed for and why, for the record.
+	Cause store.Cause `json:"-"`
 	// By is the person or the agent changing them (store.Principal.Key: user:NAME or agent:NAME), whose the
 	// healing rules they save are; none for a token of its own, an import or the command line. ByCred is the
 	// credential they came with (store.Principal.Cred), which an agent must say: a rule saved through an OAuth
@@ -613,7 +615,7 @@ func (m *Manager) Update(ctx context.Context, actor, via string, in SettingsInpu
 	}
 	detail := buildAuditDetail(in.Settings != nil, changedSecrets, ruleChanges(m.raw.Agents, cleanCfg.Agents), in.Note)
 	expect := m.version
-	ver, err := m.store.CommitSettings(actor, via, detail, expect, cfgBytes, secBytes)
+	ver, err := m.store.CommitSettings(actor, via, detail, expect, cfgBytes, secBytes, in.Cause)
 	if err != nil {
 		m.mu.Unlock()
 		if errors.Is(err, store.ErrConflict) {
@@ -844,7 +846,7 @@ func (m *Manager) FirstOwner(ctx context.Context, actor, lang, zone string) (int
 
 // RotateRulesToken generates a fresh 48-character hex rules token, commits it with an audit record,
 // hot-reloads the gateway and returns the new token once.
-func (m *Manager) RotateRulesToken(ctx context.Context, actor, via string) (string, error) {
+func (m *Manager) RotateRulesToken(ctx context.Context, actor, via string, why store.Cause) (string, error) {
 	tok, err := randomHex(24)
 	if err != nil {
 		return "", err
@@ -852,6 +854,7 @@ func (m *Manager) RotateRulesToken(ctx context.Context, actor, via string) (stri
 	_, _, err = m.Update(ctx, actor, via, SettingsInput{
 		Secrets: &SecretUpdates{RulesToken: &tok},
 		Note:    "rotate rules token",
+		Cause:   why,
 	})
 	if err != nil {
 		return "", err

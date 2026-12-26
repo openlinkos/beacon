@@ -160,7 +160,7 @@ func (g *Gate) SaveAccessRule(ctx context.Context, who Actor, r store.AccessRule
 		}
 		return g.mayGive(who, before, *after)
 	}
-	before, after, err := g.d.Store.SaveAccessRule(r, ifVersion, who.Name, who.Via, check)
+	before, after, err := g.d.Store.SaveAccessRule(r, ifVersion, who.Name, who.Via, check, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return AccessRuleView{}, storeError(err, ErrNoRule)
 	}
@@ -179,7 +179,7 @@ func (g *Gate) DeleteAccessRule(ctx context.Context, who Actor, id string) error
 		return ErrDisabled
 	}
 	check := func(_, _ *store.AccessRule) error { return g.mayRule(who) }
-	old, err := g.d.Store.DeleteAccessRule(id, who.Name, who.Via, check)
+	old, err := g.d.Store.DeleteAccessRule(id, who.Name, who.Via, check, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return storeError(err, ErrNoRule)
 	}
@@ -354,7 +354,7 @@ func (g *Gate) SaveMachineGroupAtVersion(ctx context.Context, who Actor, gr stor
 	adding := gr.ID == ""
 	saved, err := g.d.Store.SaveMachineGroupAtVersion(gr, ifVersion, who.Name, who.Via, func(gr store.MachineGroup) error {
 		return g.mayMove(who, func(r store.Reach) error { return r.MovesGroup(gr) })
-	})
+	}, store.Cause{Run: who.Run, Reason: who.Reason})
 	if errors.Is(err, store.ErrConflict) {
 		return MachineGroupView{}, ErrGroupChanged
 	}
@@ -380,7 +380,7 @@ func (g *Gate) DeleteMachineGroup(ctx context.Context, who Actor, id string) err
 	if !ok {
 		return fmt.Errorf("%w %q", ErrNoGroup, id)
 	}
-	if _, err := g.d.Store.DeleteMachineGroup(id, who.Name, who.Via); err != nil {
+	if _, err := g.d.Store.DeleteMachineGroup(id, who.Name, who.Via, store.Cause{Run: who.Run, Reason: who.Reason}); err != nil {
 		return storeError(err, ErrNoGroup)
 	}
 	g.Recheck()

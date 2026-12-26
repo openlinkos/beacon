@@ -30,6 +30,7 @@
 #### Fixed
 
 - Changes to monitors, notification channels, settings and vault items made in the console are now recorded as made in the console. The operation log said API before.
+- The reason and the run an agent gives are now recorded on everything it changes. The operation log left them out for agents, groups, access rules, monitors, notification channels and settings.
 - A request with an API credential is no longer sent to a private address when the endpoint's name leads to one. For a service in your own network, add its host to **Allowed API hosts** under **Vault › Settings**.
 - The page that opens when a client signs in lists your agents, so that Claude Code signs in as the agent you made for it and not as a second one. When something is wrong there, it says what.
 - A change to an agent's role or machines now reaches clients that signed in through the browser at their next request, without signing in again.

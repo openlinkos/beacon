@@ -157,7 +157,7 @@ func (g *Gate) SetTelnetLogin(ctx context.Context, who Actor, machine, account s
 	change := store.MachineLoginChange{Username: in.Username, Password: in.Password, LoginPrompt: in.LoginPrompt,
 		PasswordPrompt: in.PasswordPrompt, ShellPrompt: in.ShellPrompt, By: who.Name}
 	_, err := g.d.Store.PutMachineLogin(machine, account, change, check, func(before *store.MachineLogin, after store.MachineLogin) []store.AuditEntry {
-		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_login_set", Target: machine, Detail: loginChangeText(account, in, before)}}
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_login_set", Target: machine, Detail: loginChangeText(account, in, before)}}
 	})
 	if err != nil {
 		return MachineView{}, loginError(machine, err)
@@ -219,7 +219,7 @@ func (g *Gate) ClearTelnetLogin(ctx context.Context, who Actor, machine, account
 		return MachineView{}, err
 	}
 	if found { // taking a login away gives nothing: recorded afterwards, as such changes are
-		_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_login_clear", Target: machine, Detail: "account " + account})
+		_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_login_clear", Target: machine, Detail: "account " + account})
 		g.post(ctx, i18n.T(g.lang(), "%s removed the login Beacon kept for account %s on Telnet device %s", who.Name, account, machine))
 	}
 	return g.machineView(who, machine)

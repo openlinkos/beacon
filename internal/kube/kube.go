@@ -397,7 +397,7 @@ func (s *Service) Add(ctx context.Context, who sshgate.Actor, in ClusterInput) (
 	_, after, err := s.d.Store.AddCluster(c, in.Replace, who.Name, who.Via, func(c *store.Cluster) error { return s.seal(c, cred) },
 		func(before, after *store.Cluster) error {
 			return s.mayManage(who, after.Critical || before != nil && before.Critical)
-		})
+		}, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return ClusterView{}, storeError(err)
 	}
@@ -515,7 +515,7 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 			return fmt.Errorf("%w: %w", ErrForbidden, err)
 		}
 		return nil
-	})
+	}, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return ClusterView{}, storeError(err)
 	}
@@ -538,7 +538,7 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 func (s *Service) Remove(ctx context.Context, who sshgate.Actor, name string) error {
 	_, err := s.d.Store.DeleteCluster(name, who.Name, who.Via, func(before, _ *store.Cluster) error {
 		return s.mayManage(who, before.Critical)
-	})
+	}, store.Cause{Run: who.Run, Reason: who.Reason})
 	if err != nil {
 		return storeError(err)
 	}

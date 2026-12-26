@@ -222,6 +222,15 @@ func (s *Server) actor(r *http.Request, p store.Principal) (bridge.Actor, error)
 	return who, nil
 }
 
+// actorFor is actor for a handler that answers a request which names no run a record can keep (false).
+func (s *Server) actorFor(w http.ResponseWriter, r *http.Request, p store.Principal) (bridge.Actor, bool) {
+	who, err := s.actor(r, p)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", err.Error())
+	}
+	return who, err == nil
+}
+
 // RunOf reads the agent run a request says it acts for (X-Beacon-Run: ALERT/DELIVERY, or one id of its
 // own) and why (X-Beacon-Reason, one line), as Beacon keeps them on what the request does (store.RunHeader).
 func RunOf(h http.Header) (run, reason string, err error) {

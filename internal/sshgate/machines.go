@@ -418,7 +418,7 @@ func (g *Gate) Add(ctx context.Context, who Actor, in MachineInput) (Added, erro
 		route += " through the gateway " + in.Gateway
 	}
 	m, err = g.registerMachine(who, m, old, exists, func(_, m store.Machine) []store.AuditEntry {
-		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_add", Target: m.Name, Detail: route + " " + keys.fingerprints()}}
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_add", Target: m.Name, Detail: route + " " + keys.fingerprints()}}
 	})
 	if err != nil {
 		return Added{}, err
@@ -453,7 +453,7 @@ func (g *Gate) addTelnet(ctx context.Context, who Actor, in MachineInput, addr s
 		route += " through the gateway " + in.Gateway
 	}
 	m, err := g.registerMachine(who, m, old, exists, func(_, m store.Machine) []store.AuditEntry {
-		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Action: "machine_add", Target: m.Name, Detail: route}}
+		return []store.AuditEntry{{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_add", Target: m.Name, Detail: route}}
 	})
 	if err != nil {
 		return Added{}, err
@@ -567,7 +567,7 @@ func (g *Gate) RestoreMachine(ctx context.Context, who Actor, name string, in Ma
 // caller closes what the change ends (Recheck) and tells the chat.
 func (g *Gate) patchMachine(who Actor, name string, in MachineUpdate, restore int64) (before, after store.Machine, err error) {
 	check := func(before, after store.Machine) error { return g.mayEdit(who, before, after) }
-	before, after, err = g.d.Store.PatchMachineMetadata(name, in, restore, who.Name, who.Via, check)
+	before, after, err = g.d.Store.PatchMachineMetadata(name, in, restore, who.Name, who.Via, check, store.Cause{Run: who.Run, Reason: who.Reason})
 	return before, after, machineVersionError(name, err)
 }
 
@@ -628,7 +628,7 @@ func (g *Gate) forget(who Actor, name string) error {
 		return err
 	}
 	g.connectors.close(name)
-	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "machine_remove", Target: name})
+	_ = g.d.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "machine_remove", Target: name})
 	return nil
 }
 

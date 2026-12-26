@@ -574,11 +574,11 @@ func (b *Bridge) WithdrawLink(ctx context.Context, who Actor, id string) (LinkVi
 		return LinkView{}, err
 	}
 	if l.Kind == store.LinkReset {
-		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_reset_withdraw", Target: l.User, Detail: id})
+		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_reset_withdraw", Target: l.User, Detail: id})
 		b.echo(ctx, b.t("%s withdrew a password reset link for %s via %s", who.Name, l.User, b.viaName(who.Via)))
 		return linkView(l, ""), nil
 	}
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_invite_withdraw", Target: id, Detail: l.Role})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_invite_withdraw", Target: id, Detail: l.Role})
 	b.echo(ctx, b.t("%s withdrew an invitation via %s", who.Name, b.viaName(who.Via)))
 	return linkView(l, ""), nil
 }
@@ -654,11 +654,11 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 	}, func(prev, after store.Account) []store.AuditEntry {
 		var out []store.AuditEntry
 		if store.RoleRaised(prev.Role, after.Role) {
-			out = append(out, store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_role", Target: username, Detail: prev.Role + " -> " + after.Role})
+			out = append(out, store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_role", Target: username, Detail: prev.Role + " -> " + after.Role})
 			recorded["user_role"] = true
 		}
 		if prev.Disabled && !after.Disabled {
-			out = append(out, store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_enable", Target: username})
+			out = append(out, store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_enable", Target: username})
 			recorded["user_enable"] = true
 		}
 		return out
@@ -675,7 +675,7 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 	via := b.viaName(who.Via)
 	if a.Role != before.Role {
 		if !recorded["user_role"] {
-			_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_role", Target: username, Detail: before.Role + " -> " + a.Role})
+			_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_role", Target: username, Detail: before.Role + " -> " + a.Role})
 		}
 		b.echo(ctx, b.t("%s changed the role of %s to %s via %s", who.Name, username, b.roleName(a.Role), via))
 	}
@@ -685,12 +685,12 @@ func (b *Bridge) UpdateUser(ctx context.Context, who Actor, username string, ch 
 			action, text = "user_disable", b.t("%s disabled %s via %s", who.Name, username, via)
 		}
 		if !recorded[action] {
-			_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: action, Target: username})
+			_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: action, Target: username})
 		}
 		b.echo(ctx, text)
 	}
 	if a.DisplayName != before.DisplayName || a.FeishuOpenID != before.FeishuOpenID {
-		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_update", Target: username})
+		_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_update", Target: username})
 	}
 	if ch.Email != nil {
 		var ifVersion *int64
@@ -718,7 +718,7 @@ func (b *Bridge) ResetLink(ctx context.Context, who Actor, username string) (Lin
 		return LinkView{}, err
 	}
 	code, l, err := b.d.Store.CreateResetLinkRecorded(username, linkMaker(who), func(store.AccountLink) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_reset_link", Target: username}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_reset_link", Target: username}}
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -840,7 +840,7 @@ func (b *Bridge) ChangePassword(ctx context.Context, who Actor, current, passwor
 		return err
 	}
 	b.Recheck() // the OAuth sign-ins of their agents ended, and so does what those had open on machines
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_password", Target: p.User})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_password", Target: p.User})
 	b.notify(ctx, p.User, mail.Notice{Kind: mail.NoticePassword})
 	return nil
 }
@@ -856,7 +856,7 @@ func (b *Bridge) UpdateProfile(_ context.Context, who Actor, displayName string)
 		a.DisplayName = displayName
 		return nil
 	}, func(_, after store.Account) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "user_profile", Target: p.User, Detail: after.DisplayName}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "user_profile", Target: p.User, Detail: after.DisplayName}}
 	})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -988,7 +988,7 @@ func (b *Bridge) CreateAgent(ctx context.Context, who Actor, in AgentInput) (Age
 			return b.withinCaller(who, in.Preset, in.Scopes, in.Machines)
 		},
 		func(a store.Agent) []store.AuditEntry {
-			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_create", Target: a.Name, Detail: a.Owner + " " + a.Preset + " " + a.String() + endText(a.Ends)}}
+			return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "agent_create", Target: a.Name, Detail: a.Owner + " " + a.Preset + " " + a.String() + endText(a.Ends)}}
 		})
 	switch {
 	case errors.Is(err, store.ErrUnrecorded):
@@ -1097,7 +1097,7 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 	// read above must be the one changed: one that changed meanwhile is refused, to be looked at again.
 	was, before := a.Disabled, agentChangeText(a)
 	entries := func(x store.Agent) (out []store.AuditEntry) {
-		e := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Target: name}
+		e := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Target: name}
 		if after := agentChangeText(x); after != before {
 			e.Action, e.Detail = "agent_update", before+" -> "+after
 			out = append(out, e)
@@ -1214,7 +1214,7 @@ func (b *Bridge) NewAgentToken(ctx context.Context, who Actor, name string, ttl 
 func (b *Bridge) issueAgentToken(ctx context.Context, who Actor, a store.Agent, ttl time.Duration, may func(store.Agent) error) (AgentCreated, error) {
 	// whether who may, the token and its record are one write: it is not issued without its record
 	secret, t, err := b.d.Store.CreateAgentTokenRecorded(a.Name, ttl, who.Name, who.Cred, may, func(t store.Token) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_token", Target: t.Name,
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "agent_token", Target: t.Name,
 			Detail: a.Name + " expires " + t.Expires.UTC().Format(time.DateOnly)}}
 	})
 	switch {
@@ -1242,7 +1242,7 @@ func (b *Bridge) DeleteAgent(ctx context.Context, who Actor, name string) error 
 		return err
 	}
 	b.Recheck()
-	removed := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "agent_delete", Target: name, Detail: a.Owner}
+	removed := store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "agent_delete", Target: name, Detail: a.Owner}
 	for _, e := range append([]store.AuditEntry{removed}, store.Forgot(removed, name, words)...) {
 		_ = b.d.Store.Audit(e)
 	}
@@ -1267,7 +1267,7 @@ func (b *Bridge) RevokeGrant(ctx context.Context, who Actor, id string) error {
 		return err
 	}
 	b.Recheck()
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "oauth_revoke", Target: a.Name, Detail: g.ClientName})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "oauth_revoke", Target: a.Name, Detail: g.ClientName})
 	b.echo(ctx, b.t("%s revoked %s's sign-in to Beacon as agent %s via %s", who.Name, clean(g.ClientName, maxShort, false), a.Name, b.viaName(who.Via)))
 	return nil
 }
@@ -1300,7 +1300,7 @@ func (b *Bridge) ClaimToken(ctx context.Context, who Actor, token, owner, agent,
 		return AgentView{}, fmt.Errorf("%w: %v", ErrBadInput, err) //nolint:errorlint // one wrapped error is enough
 	}
 	b.Recheck()
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "token_claim", Target: token, Detail: owner + " / " + a.Name + " " + a.Preset})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "token_claim", Target: token, Detail: owner + " / " + a.Name + " " + a.Preset})
 	b.echo(ctx, b.t("%s claimed token %s as agent %s of %s via %s", who.Name, token, a.Name, owner, b.viaName(who.Via)))
 	return b.agentView(a), nil
 }
@@ -1396,7 +1396,7 @@ func (b *Bridge) SignInAgent(ctx context.Context, who Actor, clientID, clientNam
 
 // allowed is the audit entry of a person who lets a client act as agent a.
 func (b *Bridge) allowed(who Actor, clientName string, a store.Agent, until time.Time) store.AuditEntry {
-	return store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "oauth_allow", Target: a.Name,
+	return store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "oauth_allow", Target: a.Name,
 		Detail: clientName + " " + a.Preset + " " + a.String() + " until " + until.UTC().Format(time.DateOnly)}
 }
 
@@ -1535,7 +1535,7 @@ func (b *Bridge) AddSSHKey(ctx context.Context, who Actor, agent, line, comment 
 	}
 	var holder string
 	entry := func(holder string) []store.AuditEntry {
-		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "ssh_key_add", Target: holder, Detail: k.Fingerprint + " " + k.Comment}}
+		return []store.AuditEntry{{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "ssh_key_add", Target: holder, Detail: k.Fingerprint + " " + k.Comment}}
 	}
 	switch {
 	case owner.account != nil:
@@ -1583,7 +1583,7 @@ func (b *Bridge) RemoveSSHKey(ctx context.Context, who Actor, agent, fp string) 
 		return err
 	}
 	b.Recheck()
-	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Action: "ssh_key_remove", Target: holder, Detail: fp})
+	_ = b.d.Store.Audit(store.AuditEntry{Time: b.now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "ssh_key_remove", Target: holder, Detail: fp})
 	b.echo(ctx, b.t("%s removed SSH key %s from %s via %s", who.Name, fp, holder, b.viaName(who.Via)))
 	return nil
 }

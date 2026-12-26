@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -129,6 +130,51 @@ func TestCallIsRecorded(t *testing.T) {
 	entries, _, err = e.Store.AuditQuery(store.AuditFilter{Actor: "alice / root", Limit: 1})
 	if err != nil || len(entries) != 1 || entries[0].Via != "mcp" {
 		t.Errorf("the vault's record: %+v %v", entries, err)
+	}
+}
+
+// TestReasonsAreRecorded: whatever an agent administers, with the run and the reason it gives, is on the
+// operation log with both: people read there why it was done.
+func TestReasonsAreRecorded(t *testing.T) {
+	e, s, _ := wholeServer(t)
+	r := cameWith(agentOf(t, e, "root", "alice", store.PresetOwner))
+	if err := e.Store.PutMachine(store.Machine{Name: "web-1", Address: "192.0.2.7:22", User: "ops"}); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range []struct{ method, path, body, action string }{
+		{"POST", "groups", `{"name": "ops"}`, "group_create"},
+		{"POST", "agents", `{"name": "helper", "preset": "readonly"}`, "agent_create"},
+		{"PATCH", "agents/helper", `{"disabled": true}`, "agent_disable"},
+		{"PATCH", "agents/helper", `{"disabled": false}`, "agent_enable"},
+		{"DELETE", "agents/helper", "", "agent_delete"},
+		{"PATCH", "machines/web-1", `{"note": "shop"}`, "machine_update"},
+		{"POST", "machine-groups", `{"name": "Shop"}`, "machine_group_add"},
+		{"POST", "access-rules", `{"name": "Shop", "subjects": [{"kind": "person", "name": "alice"}], "machines": {"names": ["web-1"]}}`, "access_rule_add"},
+		{"POST", "databases", `{"name": "orders", "engine": "postgres", "address": "db.example.com:5432", "accounts": [{"name": "app"}]}`, "database_add"},
+		{"POST", "monitors", `{"name": "Shop", "type": "http", "target": "https://shop.example.com"}`, "config_put"},
+		{"POST", "notification-channels", `{"name": "Ops", "type": "ntfy", "settings": {"topic": "ops"}}`, "channel_add"},
+		{"PATCH", "settings/general", `{"settings": {"public_url": "https://beacon.example.com"}}`, "settings.update"},
+		{"POST", "vault/collections", `{"name": "Ops"}`, "vault.collection.create"},
+	} {
+		run, reason := fmt.Sprintf("setup-%d", i), "as asked: "+c.action
+		a, err := s.Call(t.Context(), Call{Method: c.method, Path: "/api/v1/" + c.path, Body: []byte(c.body), From: r, Via: "mcp", Run: run, Reason: reason})
+		if code, out := answered(t, a, err); code/100 != 2 {
+			t.Errorf("%s: %d %v", c.action, code, out)
+			continue
+		}
+		entries, _, err := e.Store.AuditQuery(store.AuditFilter{Run: run, Limit: 10})
+		if err != nil || len(entries) == 0 {
+			t.Errorf("%s is recorded without its run", c.action)
+			continue
+		}
+		for _, got := range entries {
+			if got.Reason != reason || got.Actor != "alice / root" || got.Via != "mcp" {
+				t.Errorf("%s: %+v", c.action, got)
+			}
+		}
+		if last := entries[len(entries)-1]; last.Action != c.action {
+			t.Errorf("%s: recorded as %s", c.action, last.Action)
+		}
 	}
 }
 

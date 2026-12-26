@@ -81,7 +81,8 @@ type Deps struct {
 
 // Actor is who changes channels.
 type Actor struct {
-	Name, Via string
+	Name, Via   string
+	Run, Reason string // the agent run it is for and why, for the record
 	// Administers says that they decide what an owner decides (store.Principal.Administers).
 	Administers bool
 }
@@ -667,7 +668,7 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	}
 	warning := s.Watch()
 	err = s.change(c.ID, &c, applied, func() error {
-		return s.d.Store.PutChannel(c, in.IfVersion, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: action, Target: c.ID, Detail: c.Type + ": " + c.Name})
+		return s.d.Store.PutChannel(c, in.IfVersion, store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: action, Target: c.ID, Detail: c.Type + ": " + c.Name})
 	})
 	if errors.Is(err, store.ErrConflict) {
 		return View{}, ErrChanged
@@ -699,7 +700,7 @@ func (s *Service) Delete(ctx context.Context, who Actor, id string) (string, err
 	}
 	warning := s.Watch()
 	if err := s.change(id, nil, "", func() error {
-		return s.d.Store.DeleteChannel(id, store.AuditEntry{Time: s.d.Now(), Actor: who.Name, Via: who.Via, Action: "channel_remove", Target: id, Detail: c.Type + ": " + c.Name})
+		return s.d.Store.DeleteChannel(id, store.AuditEntry{Time: s.d.Now(), Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "channel_remove", Target: id, Detail: c.Type + ": " + c.Name})
 	}); err != nil {
 		return "", err
 	}
@@ -811,7 +812,7 @@ func (s *Service) try(ctx context.Context, who Actor, target, name, typ, note st
 	} else if _, rule := ruleNames[typ]; rule {
 		result = typ + ": " + name + ": " + result
 	}
-	_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "channel_test", Target: target, Detail: result})
+	_ = s.d.Store.Audit(store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Run: who.Run, Reason: who.Reason, Action: "channel_test", Target: target, Detail: result})
 	return res
 }
 
