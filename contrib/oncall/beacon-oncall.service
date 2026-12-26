@@ -8,7 +8,7 @@
 #   install -m 0640 -o root -g beacon-oncall beacon-token /etc/beacon-oncall/beacon-token   # the agent's Beacon token
 #   install -d /usr/local/lib/beacon-oncall
 #   install -m 0755 claude-code.sh /usr/local/lib/beacon-oncall/   # or codex.sh
-#   install -m 0644 prompt.md /usr/local/lib/beacon-oncall/
+#   install -m 0644 prompt.md supervise.md /usr/local/lib/beacon-oncall/
 #   install -m 0755 beacon-oncall /usr/local/bin/
 #   install -m 0644 beacon-oncall.service /etc/systemd/system/ && systemctl daemon-reload
 #   systemctl enable --now beacon-oncall
