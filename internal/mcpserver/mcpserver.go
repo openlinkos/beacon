@@ -66,6 +66,7 @@ Vault: list_secrets shows the items granted to you and what each grant allows: u
 a secret you never see, read_secret reads one, save_secret adds or changes one, delete_secret moves one to the
 trash. The rest is on the REST API under /api/v1/vault: collections, grants, export and import. There is no tool
 for import: send the file from disk to POST /api/v1/vault/import, so that its secrets stay out of your context.
+When a call of the REST API needs a value you do not have or should not see, request_input has a person fill it in.
 
 Administration (people, agents, tokens, SSH keys, access rules, settings, notification and healing rules, share
 links, the pause switch) has no tools here: where your role allows it, use the REST API with the same credential
@@ -188,13 +189,13 @@ func principal(ctx context.Context) (store.Principal, bool) {
 	return p, ok
 }
 
-// needPrincipal checks a required scope and keeps the caller's resolved credential restrictions.
+// needPrincipal checks a required scope (none given: any credential will do) and keeps the caller's resolved credential restrictions.
 func needPrincipal(ctx context.Context, scopes ...string) (store.Principal, error) {
 	p, err := caller(ctx)
 	if err != nil {
 		return store.Principal{}, err
 	}
-	if !slices.ContainsFunc(scopes, p.Has) {
+	if len(scopes) > 0 && !slices.ContainsFunc(scopes, p.Has) {
 		return store.Principal{}, errors.New(api.ScopeProblem(p, strings.Join(scopes, "|")))
 	}
 	return p, nil
@@ -298,6 +299,9 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 	addWhoami(s, me)
 	if o.overview != nil {
 		addOverviewTool(s, o.overview)
+	}
+	if o.inputs != nil {
+		addInputTool(s, o.inputs)
 	}
 	addAlertTools(s, b)
 	if o.monitors != nil {

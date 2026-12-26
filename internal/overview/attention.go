@@ -26,7 +26,7 @@ const (
 const day = 24 * time.Hour
 
 // attention lists what needs handling, the most urgent first: what is so already (critical alerts that
-// reach nobody, a channel that keeps failing, a location that stopped reporting, a machine Beacon could not sign in to, a saved job that failed, a healing rule that cannot run or keeps failing, something that expired), then
+// reach nobody, a channel that keeps failing, a location that stopped reporting, a machine Beacon could not sign in to, a saved job that failed, a healing rule that cannot run or keeps failing, a value an agent asked the caller for, something that expired), then
 // what comes, by when. Certificates, domains, locations and maintenance are read with the monitors
 // (watched), machines are the caller's (views), saved jobs and tokens those the caller lists.
 func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.Actor, now time.Time, ms []monitor.Monitor, watched bool, views []sshgate.MachineView) ([]Attention, error) {
@@ -110,6 +110,11 @@ func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.A
 			}
 		}
 	}
+	for _, r := range s.Store.Inputs() {
+		if r.MayFill(p) && r.StateAt(now) == store.InputOpen {
+			out = append(out, Attention{Kind: KindInput, ID: r.ID, Name: r.AskerName, Status: r.Reason, At: r.Created, Until: tp(r.Expires), now: true})
+		}
+	}
 	rank := func(a Attention) int {
 		switch {
 		case !a.now:
@@ -120,7 +125,7 @@ func (s *Service) attention(ctx context.Context, p store.Principal, who bridge.A
 			return 1
 		case a.Kind == KindMachine:
 			return 2
-		case a.Kind == KindJob, a.Kind == KindRule:
+		case a.Kind == KindJob, a.Kind == KindRule, a.Kind == KindInput:
 			return 3
 		}
 		return 4

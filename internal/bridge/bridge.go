@@ -36,6 +36,7 @@ import (
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/probenow"
+	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
 	"github.com/openlinkos/beacon/internal/vm"
@@ -1465,6 +1466,7 @@ func (b *Bridge) Summarize() Summary {
 // echo tells the alert chat what someone did, in a plain message that mentions nobody whatever it
 // quotes: titles, notes, comments and names are text from outside Beacon or from people (chatSafe).
 func (b *Bridge) echo(ctx context.Context, text string) {
+	text = secrets.Masked(ctx, text)                        // of a call a person's values completed (package api, inputs.go)
 	if kept, ok := ctx.Value(echoesKey{}).(*[]string); ok { // one message for several alerts (alerts_bulk.go)
 		*kept = append(*kept, text)
 		return
@@ -1493,6 +1495,8 @@ func (b *Bridge) viaName(via string) string {
 		return b.t("the command line")
 	case "console":
 		return b.t("the console")
+	case store.ViaInput:
+		return b.t("an input request")
 	}
 	return "API"
 }

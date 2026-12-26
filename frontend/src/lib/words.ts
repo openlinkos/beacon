@@ -77,7 +77,7 @@ const viaWords: Record<string, string> = {
   console: msg('Console'), cli: msg('Command line'), api: 'API', mcp: 'MCP', ssh: 'SSH', oauth: 'OAuth', kube: 'Kubernetes',
   feishu: msg('Feishu'), telegram: 'Telegram', slack: 'Slack', pushover: 'Pushover', send: 'Send',
   extension: msg('Browser extension'), schedule: msg('Job schedule'), hook: msg('Healing rule'), healing: msg('Healing rule'), start: msg('Startup'),
-  system: msg('Internal system'), migration: msg('Migration'),
+  input: msg('Input request'), system: msg('Internal system'), migration: msg('Migration'),
 }
 
 // viaText says what an action came through; a token's or a grant's own name, and an unknown word, as they are.

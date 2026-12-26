@@ -10,6 +10,7 @@ package store
 
 import (
 	"context"
+	"crypto/cipher"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
@@ -32,6 +33,7 @@ import (
 
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
+	"github.com/openlinkos/beacon/internal/secrets"
 )
 
 // The buckets, with the names they have had since the bbolt file; the migration copies them as
@@ -318,6 +320,8 @@ type Store struct {
 	auditFailed   atomic.Pointer[func(AuditEntry, error)] // audit_failure.go
 	twoFactor     atomic.Pointer[twoFactorKey]            // twofactor.go
 	machineLogins atomic.Pointer[machineLoginKey]         // machine_logins.go
+	inputKey      atomic.Pointer[cipher.AEAD]             // inputs.go
+	filling       secrets.Veil                            // the values of the calls being made for input requests (inputs.go)
 	signIns       *events.Log                             // signins.go
 	ceremonies    atomic.Int64                            // when ended WebAuthn ceremonies were last cleared (webauthn.go)
 	keptMu        sync.Mutex                              // one write at a time of an alert's records (kept.go)
@@ -444,6 +448,8 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 		return nil, nil, err
 	}
 	s.audit, s.uses, s.signIns = audit, uses, signIns
+	audit.SetEdit(s.unfilled) // inputs.go
+	uses.SetEdit(s.unfilled)
 	return s, db, nil
 }
 

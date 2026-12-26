@@ -8,6 +8,7 @@ import { AgentsPage } from './agents'
 import { ChangesPage } from './changes'
 import { ApiPage, McpPage } from './connect'
 import { GroupsPage } from './groups'
+import { InputDialog } from './inputs'
 import { LinkPage } from './links'
 import { AuditPage, SignInsPage } from './logs'
 import { PeoplePage } from './people'
@@ -30,7 +31,7 @@ export const platform: Area = {
     { key: 'changes', label: msg('Changes'), path: '/changes', icon: 'git-commit', scope: 'status:read' },
     { key: 'people', label: msg('People'), path: '/people', icon: 'users', scope: 'accounts:write', when: me => me.kind !== 'agent' },
     { key: 'groups', label: msg('Groups'), path: '/groups', icon: 'group', scope: 'status:read' },
-    { key: 'agents', label: msg('Agents'), path: '/agents', icon: 'bot' },
+    { key: 'agents', label: msg('Agents'), path: '/agents', under: ['/inputs'], icon: 'bot' },
     { key: 'tokens', label: msg('Tokens'), path: '/tokens', icon: 'key-round' },
     { key: 'settings-general', label: msg('General'), path: '/settings/general', icon: 'settings', scope: 'config:write|accounts:write', when: me => me.features.settings && me.kind !== 'agent' },
     { key: 'settings-security', label: msg('Security'), path: '/settings/security', icon: 'shield', scope: 'config:write|accounts:write', when: me => me.features.settings && me.kind !== 'agent' },
@@ -53,6 +54,7 @@ export const platform: Area = {
     { path: '/groups/:name', scope: 'status:read', render: ({ params }) => <GroupsPage selected={params.name} /> },
     { path: '/agents', render: () => <AgentsPage /> },
     { path: '/agents/:name', render: ({ params }) => <AgentsPage selected={params.name} /> },
+    { path: '/inputs/:id', render: ({ params }) => <><AgentsPage /><InputDialog key={params.id} id={params.id} /></> },
     { path: '/tokens', render: () => <TokensPage /> },
     { path: '/tokens/:name', render: ({ params }) => <TokensPage selected={params.name} /> },
     { path: '/account', render: () => <AccountPage /> },

@@ -344,6 +344,7 @@ type Log struct {
 	interval    atomic.Int64 // a time.Duration: the settings change it while records arrive
 	now         func() time.Time
 	guard       func(context.Context, *sql.Tx) error
+	edit        func(*Event)
 }
 
 // appendLockNamespace is the first key of the per-log advisory lock AppendTx takes, so two
@@ -356,6 +357,10 @@ const appendLockNamespace = 784222
 func (l *Log) SetGuard(fn func(context.Context, *sql.Tx) error) {
 	l.guard = fn
 }
+
+// SetEdit has fn change each event before it is written, whoever writes it, for what may not be in the log.
+// It is set before the log is written to.
+func (l *Log) SetEdit(fn func(*Event)) { l.edit = fn }
 
 // Open prepares the log called name (audit_events, secret_uses) over the two pools (write may be
 // nil for a read-only log). The name becomes the table's; lower-case letters, digits and
@@ -701,6 +706,9 @@ func (l *Log) appendTx(tx *sql.Tx, es []Event) error {
 				e.Time = l.now()
 			}
 			e.Time = e.Time.UTC()
+			if l.edit != nil {
+				l.edit(e)
+			}
 			seq++
 			e.Seq = seq
 			e.Hash = sum(hash, e)

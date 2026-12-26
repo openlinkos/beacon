@@ -148,6 +148,7 @@ const (
 	KindMaintenance = "maintenance"
 	KindUnheard     = "unheard" // critical alerts that reach nobody
 	KindChannel     = "channel" // a notification channel that fails again and again
+	KindInput       = "input"   // a call an agent prepared that waits for a value from the caller
 )
 
 // JobRefused is the status of a job that did not run at all: its row leads to the saved job, not to a run.

@@ -102,7 +102,7 @@ components:
             config.not_found, config.invalid, config.conflict, monitor.not_found, monitor.unavailable, monitor.not_probed, screenshot.not_found, channel.not_found, channel.exists, channel.changed, status.not_found, maintenance.not_found, maintenance.ended, maintenance.changed, maintenance.by_person,
             token.too_soon, token.not_renewable, token.not_found, token.forbidden, machine.disconnected,
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, user.changed, group.not_found, group.exists, group.changed, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
-            agent.not_found, agent.exists, agent.changed,
+            agent.not_found, agent.exists, agent.changed, input.not_found, input.closed, input.too_many,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
@@ -120,6 +120,42 @@ components:
           type: string
           format: uri
           description: "On a 401 (auth.required, auth.invalid): the API's reference, which says how to get a token"
+    InputRequest:
+      type: object
+      required: [id, url, state, asker, method, path, inputs, reason, created, expires]
+      properties:
+        id: {type: string}
+        url: {type: string, description: "The page a person fills it in on. An agent gives this address to its person"}
+        state: {type: string, enum: [open, done, declined, expired], description: "open: it waits, or its call is being made. done: the call was made, status is what it answered. expired: nobody answered within 7 days, or the credential that asked no longer works. It can be read for 7 days more"}
+        asker: {type: string, description: "Who asks, as the operation log names them"}
+        agent: {type: string, description: "The agent that asks; left out for a token of its own"}
+        to: {type: string, description: "The person asked, whom the email went to"}
+        method: {type: string}
+        path: {type: string}
+        summary: {type: string, description: "What the route does, from this description"}
+        body: {type: object, additionalProperties: true, description: "The call's body with its blanks, while the request is open; left out of lists"}
+        inputs:
+          type: array
+          items:
+            type: object
+            required: [name, label, secret]
+            properties:
+              name: {type: string}
+              label: {type: string, description: "The agent's words, not checked"}
+              hint: {type: string}
+              secret: {type: boolean}
+              multiline: {type: boolean}
+              places: {type: array, items: {type: string}, examples: [["config.url"]], description: "Every place of the body the value goes to, as Beacon read it"}
+        reason: {type: string, description: "The agent's words, not checked"}
+        run: {type: string}
+        created: {type: string, format: date-time}
+        expires: {type: string, format: date-time}
+        answered_by: {type: string, description: "Who filled it in or declined it"}
+        answered_at: {type: string, format: date-time}
+        note: {type: string, description: "Why it was declined"}
+        status: {type: integer, description: "The HTTP status of the call"}
+        error: {type: string, description: "What the call answered when it failed, or that it was interrupted and may have taken effect"}
+        answer: {description: "What the call answered, for whoever asked alone, each value replaced by its name in brackets, such as [token]"}
     VaultURI:
       type: object
       required: [uri]
@@ -777,12 +813,12 @@ components:
             type: object
             required: [kind, id, name, at]
             properties:
-              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel], description: "unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why, or whose latest two or more runs failed, status is failing (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting, or status is expired when the expiry of the vps of its name has passed and its results are refused. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
-              id: {type: string, description: "The monitor's, machine's, location's or maintenance's id; a token's name, or an agent's sign-in's id; for a job the run's (GET /jobs/{id}), or the saved job's (GET /job-schedules/{id}) when status is refused; a channel's; for unheard the monitor's, or critical"}
+              kind: {type: string, enum: [certificate, domain, machine, job, rule, location, token, maintenance, unheard, channel, input], description: "input: an agent or a token asks for a value the caller may fill in (/inputs), status is its reason. unheard: critical alerts reach nobody, no notification channel and no recipient (one row at most; status is monitor when they are one monitor's). channel: at least two sends by a notification channel failed in a row and none arrived since. rule: a healing rule that is on and cannot run its job, status is why, or whose latest two or more runs failed, status is failing (config:write or accounts:write). certificate: expires within the monitor's cert_expiry_days, 21 without one. domain: within 30 days. machine: its last connectivity check failed. job: the latest finished run of a saved job failed on a machine, or the latest run of one with a schedule was refused. location: stopped reporting, or status is expired when the expiry of the vps of its name has passed and its results are refused. token: an API token or an agent's sign-in expires within 14 days. maintenance: starts within 7 days"}
+              id: {type: string, description: "The monitor's, machine's, location's or maintenance's id; a token's name, or an agent's sign-in's id; for a job the run's (GET /jobs/{id}), or the saved job's (GET /job-schedules/{id}) when status is refused; a channel's; for unheard the monitor's, or critical; the input request's"}
               name: {type: string}
               status: {type: string, description: "A machine's: the outcome of the check; a job's: refused when it did not run; a rule's: why it cannot run, or failing; a location's: expired"}
               at: {type: string, format: date-time, description: "When it expires or starts; for a machine its last check, for a location its last result or, when it expired, the end of its last day, for a job when the run ended or was refused, for a channel and a failing rule the first of its failures"}
-              until: {type: string, format: date-time, description: When the maintenance ends}
+              until: {type: string, format: date-time, description: "When the maintenance ends, or the input request expires"}
               days: {type: integer, description: Whole days until it expires}
         machines:
           type: object
@@ -9317,6 +9353,141 @@ paths:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         "200": {description: Ended}
+        default: {$ref: "#/components/responses/Error"}
+  /inputs:
+    get:
+      tags: [Identity & Agents]
+      summary: List input requests
+      description: "Any credential. For a person, the open requests they may fill in: their agents', and with the owner role everyone's. For an agent or a token, those it made, answered and expired ones too. The newest first, without body and answer."
+      parameters:
+        - {name: agent, in: query, schema: {type: string}, description: Only this agent's}
+      responses:
+        "200":
+          description: The requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  inputs: {type: array, items: {$ref: "#/components/schemas/InputRequest"}}
+        default: {$ref: "#/components/responses/Error"}
+    post:
+      tags: [Identity & Agents]
+      summary: Ask a person for a value
+      description: >-
+        An agent or a token prepares a call of this API whose body needs a value it should not see, such as a
+        webhook's address or a password, and asks a person to fill it in. In the body, {"$input": "NAME"}
+        stands where a value goes, always as a whole JSON value. The answer's url is the page to give the
+        person. Once they fill it in, the call is made once, with the rights of the credential that asked as
+        they are then: a token revoked since, or a role made smaller, makes it fail. GET /inputs/{id} gives
+        the outcome. This is no approval: the person gives a value and no right of theirs.
+        path is any route under /api/v1/ that takes a JSON body from an agent or a token, but /inputs itself
+        and those that run a command or a statement, save a job or write a file on a machine, whose records
+        hold what was run or written (bad_input, 400). The caller needs the scope of that route
+        (auth.scope, 403). At most 20 requests are open for each agent or token (input.too_many, 429).
+        A request lasts 7 days. Audited (input_request) without the body, and echoed to the alert chat. The
+        person is told by email when a mail server is set and their address is confirmed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [method, path, body, inputs, reason]
+              properties:
+                method: {type: string, enum: [POST, PUT, PATCH]}
+                path: {type: string, maxLength: 1000, examples: ["/api/v1/notification-channels"], description: "Percent-encoded, with its query if it has one"}
+                body: {type: object, additionalProperties: true, description: 'The call''s JSON body, at most 48 KB, with {"$input": "NAME"} where a value goes'}
+                inputs:
+                  type: array
+                  minItems: 1
+                  maxItems: 10
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required: [name, label]
+                    properties:
+                      name: {type: string, maxLength: 40, description: "Letters, digits, dashes and underscores, as the body names it"}
+                      label: {type: string, maxLength: 80, description: "What it is, above the field"}
+                      hint: {type: string, maxLength: 200, description: "Where to find it, or its format"}
+                      secret: {type: boolean, default: true, description: "false shows the value as it is typed"}
+                      multiline: {type: boolean, default: false, description: "For a value of several lines, such as a private key"}
+                reason: {type: string, maxLength: 200, description: "Why, in one line"}
+                to: {type: string, description: "The username of the person to ask: the agent's owner, who is asked by default, or a person with the owner role. Whoever may fill it in still may"}
+      responses:
+        "201":
+          description: The request, with the address for the person
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InputRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /inputs/{id}:
+    get:
+      tags: [Identity & Agents]
+      summary: Read an input request
+      description: "Whoever asked, and a person who may fill it in; anyone else gets input.not_found (404). The answer of the call is for whoever asked."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      responses:
+        "200":
+          description: The request as it stands
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InputRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /inputs/{id}/fill:
+    post:
+      tags: [Identity & Agents]
+      summary: Fill in an input request
+      description: >-
+        A person: the agent's owner, or one with the owner role. An agent and a token are refused whatever
+        their role (auth.person_required, 403), another person gets input.not_found (404). The call is made
+        once, as the agent; the answer's status says how it went. A request that was answered, has expired or
+        whose agent's credential no longer works is input.closed (409), and no call is made. The values are
+        used for the call alone: they are not kept with the request, and are masked in the operation log,
+        Beacon's logs, the chat and the answer the agent reads. What the call saves keeps them where the
+        request's places say, for whoever may read it there. Audited (input_fill) and echoed to the alert chat.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [values]
+              properties:
+                values: {type: object, additionalProperties: {type: string}, description: "Each value by its input's name, at most 16 KB each; line breaks only in a multiline input"}
+      responses:
+        "200":
+          description: The request, done
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InputRequest"}
+        default: {$ref: "#/components/responses/Error"}
+  /inputs/{id}/decline:
+    post:
+      tags: [Identity & Agents]
+      summary: Decline an input request
+      description: "Whoever may fill it in; nobody else, as there. No call is made, and the agent reads the note. Audited (input_decline) and echoed to the alert chat."
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                note: {type: string, maxLength: 500, description: "What the agent should know"}
+      responses:
+        "200":
+          description: The request, declined
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InputRequest"}
         default: {$ref: "#/components/responses/Error"}
   /users:
     get:

@@ -74,13 +74,16 @@ func sessionOf(r *http.Request) (ConsoleSession, bool) {
 }
 
 // viaOf is how the audit log names the way the request came: the console, a browser extension
-// (devices.go), or the API.
+// (devices.go), an input request a person filled in (inputs_call.go), or the API.
 func viaOf(r *http.Request) string {
 	if _, ok := sessionOf(r); ok {
 		return "console"
 	}
 	if fromDevice(r) {
 		return "extension"
+	}
+	if _, ok := calledAs(r); ok {
+		return store.ViaInput
 	}
 	return "api"
 }

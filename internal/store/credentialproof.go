@@ -13,13 +13,15 @@ const (
 	proofAccess
 	proofConsole
 	proofDevice // a browser extension's device credential (devices.go)
+	proofAsked  // the credential an input request was asked with (inputs.go): hash is its Principal.Cred
 )
 
 // credentialProof carries the credential that was presented, by its hash, without ever being
 // serialised as principal metadata. Team credentials recheck this proof in their transaction.
 type credentialProof struct {
-	kind proofKind
-	hash string
+	kind  proofKind
+	hash  string
+	since time.Time // of proofAsked: when it asked, which no credential made later did
 }
 
 // InConsoleSession ties the current principal to the exact console session id that was presented.
@@ -32,7 +34,7 @@ func (p Principal) InConsoleSession(id string) Principal {
 
 // TeamPrincipal revalidates a person using an account session or their browser extension's device
 // credential, or an agent using the exact OAuth access token or standalone agent token that
-// authenticated the request. It reads identity and policy from the same database transaction that will
+// authenticated the request, or asked for the call a person's values complete (inputs.go). It reads identity and policy from the same database transaction that will
 // record the operation.
 func (s *Store) TeamPrincipal(tx kv.Tx, p Principal) (Principal, Agent, bool) {
 	var current Principal
@@ -62,6 +64,8 @@ func (s *Store) TeamPrincipal(tx kv.Tx, p Principal) (Principal, Agent, bool) {
 			return Principal{}, Agent{}, false
 		}
 		current, _ = grantPrincipal(tx, gs[0], now)
+	case proofAsked:
+		current, _ = askerIn(tx, InputRequest{Asker: p.Key(), AskerCred: p.proof.hash, Created: p.proof.since}, now)
 	default:
 		return Principal{}, Agent{}, false
 	}

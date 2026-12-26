@@ -26,8 +26,9 @@ type toolDef struct {
 }
 
 var tools = map[string]toolDef{
-	"whoami":       {DomainIdentity, "read", "GET /api/v1/me", nil},
-	"get_overview": {DomainOverview, "read", "GET /api/v1/overview", nil},
+	"whoami":        {DomainIdentity, "read", "GET /api/v1/me", nil},
+	"request_input": {DomainIdentity, "write", "POST /api/v1/inputs", nil}, // with id: GET /api/v1/inputs/{id}
+	"get_overview":  {DomainOverview, "read", "GET /api/v1/overview", nil},
 
 	"list_alerts":    {DomainAlerts, "read", "GET /api/v1/alerts", []string{"status:read"}},
 	"get_alert":      {DomainAlerts, "read", "GET /api/v1/alerts/{id}", []string{"status:read"}},

@@ -10,7 +10,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -51,12 +50,14 @@ type Server struct {
 	Console         Console           // the console's signed-in sessions (session.go); nil: bearer credentials only
 	Kube            *kube.Service     // Kubernetes clusters (kubernetes.go); nil: the proxy is off
 
-	deviceCodes deviceCodes // browser extensions' approvals waiting for their exchange (devices.go)
+	deviceCodes deviceCodes    // browser extensions' approvals waiting for their exchange (devices.go)
+	mux         *http.ServeMux // the routes, for the calls input requests make (inputs_call.go)
 }
 
 // Register adds the API's routes to mux. It also gives the sign-in the server's mailer, for email codes
 // (emailcodes.go).
 func (s *Server) Register(mux *http.ServeMux) {
+	s.mux = mux
 	if s.Auth != nil {
 		s.Auth.Mail = s.Mail
 	}
@@ -105,6 +106,7 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/probe-now", s.with("alerts:write", s.probeNow))
 	s.registerStatus(mux)
 	s.registerHealing(mux)
+	s.registerInputs(mux) // inputs.go: values a person fills in for a call an agent prepared
 }
 
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.
@@ -221,7 +223,15 @@ func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r 
 		}
 		next(w, s.withClient(r), p)
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return guarded{scope, func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := calledAs(r); ok { // a call inside Beacon (inputs_call.go)
+			if !holds(p, scope) {
+				writeError(w, http.StatusForbidden, "auth.scope", ScopeProblem(p, scope))
+				return
+			}
+			h(w, r, p)
+			return
+		}
 		lockedOut := func(d time.Duration) {
 			w.Header().Set("Retry-After", RetryAfter(d))
 			writeError(w, http.StatusTooManyRequests, "auth.too_many_failures", "too many failed attempts from this address; try again in "+WaitWords(d))
@@ -254,12 +264,12 @@ func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r 
 			writeError(w, http.StatusUnauthorized, "auth.invalid", "the token is unknown or has expired")
 			return
 		}
-		if scope != "" && !slices.ContainsFunc(strings.Split(scope, "|"), t.Has) {
+		if !holds(t, scope) {
 			writeError(w, http.StatusForbidden, "auth.scope", ScopeProblem(t, scope))
 			return
 		}
 		h(w, r, t)
-	})
+	}}
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {

@@ -1,0 +1,742 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/channels"
+	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
+	"github.com/openlinkos/beacon/internal/vault"
+)
+
+// inputsEnv is the API with channels and a vault for alice, an owner; bob, on call, with his agent codex; and
+// carol, another owner, with her agent builder, which has some scopes alone. All three are signed in, on a clock the test moves.
+type inputsEnv struct {
+	t              *testing.T
+	e              *testutil.Env
+	c              client
+	s              *Server
+	alice, bob     *browser
+	carol          *browser
+	codex, builder string // the agents' tokens
+	log            *lockedBuffer
+	wait           func(time.Duration)
+}
+
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+func newInputsEnv(t *testing.T) *inputsEnv {
+	t.Helper()
+	e := testutil.New(t)
+	x := &inputsEnv{t: t, e: e, log: &lockedBuffer{}}
+	x.codex = people(t, e)
+	cli := bridge.Actor{Name: "cli:root", Via: "cli"}
+	inv, err := e.Bridge.Invite(t.Context(), cli, "owner", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(inv.URL)
+	if _, err := e.Bridge.Join(t.Context(), u.Query().Get("code"), "carol", "", "correct horse battery"); err != nil {
+		t.Fatal(err)
+	}
+	x.builder = x.agent("builder", "carol", store.PresetCustom)
+
+	var mu sync.Mutex
+	var shift time.Duration
+	now := func() time.Time { mu.Lock(); defer mu.Unlock(); return time.Now().Add(shift) }
+	x.wait = func(d time.Duration) { mu.Lock(); defer mu.Unlock(); shift += d }
+	e.Store.SetClock(now)
+	e.Store.SetInputKey(twoFactorKey(t))
+	log := slog.New(e.Store.Filling().Handler(slog.NewJSONHandler(x.log, nil)))
+	ch, err := channels.New(channels.Deps{Store: e.Store, Key: make([]byte, 32), Bridge: e.Bridge})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := vault.Open(bytes.Repeat([]byte{7}, 32), vault.Deps{Store: e.Store, AnchorDir: t.TempDir(), Now: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.s = &Server{Bridge: e.Bridge, Auth: &Auth{Store: e.Store, Now: now}, Log: log, Channels: ch, Vault: v}
+	x.s.Console = cookieConsole{x.s}
+	mux := http.NewServeMux()
+	x.s.Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	x.c = client{t, srv}
+	x.signIn()
+	return x
+}
+
+func (x *inputsEnv) signIn() {
+	x.t.Helper()
+	x.alice, x.bob, x.carol = &browser{c: x.c}, &browser{c: x.c}, &browser{c: x.c}
+	for name, b := range map[string]*browser{"alice": x.alice, "bob": x.bob, "carol": x.carol} {
+		if code, out := b.do("POST", "/api/v1/sign-in", `{"username": "`+name+`", "password": "correct horse battery"}`); code != 200 {
+			x.t.Fatalf("%s signing in: %d %v", name, code, out)
+		}
+	}
+}
+
+func (x *inputsEnv) agent(name, owner, preset string) (token string) {
+	x.t.Helper()
+	in := bridge.AgentInput{Name: name, Owner: owner, Preset: preset, TTL: 60 * 24 * time.Hour}
+	if preset == store.PresetCustom {
+		in.Scopes = []string{"status:read", "config:write", "alerts:write", vault.UseScope}
+	}
+	out, err := x.e.Bridge.CreateAgent(context.Background(), bridge.Actor{Name: "cli:root", Via: "cli"}, in)
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	return out.Secret
+}
+
+// ask has token ask for the call; the request's id.
+func (x *inputsEnv) ask(token, body string) string {
+	x.t.Helper()
+	code, out := x.c.do("POST", "/api/v1/inputs", token, body)
+	id, _ := out["id"].(string)
+	if code != 201 || id == "" || out["state"] != "open" || !strings.HasSuffix(out["url"].(string), "/workspace/inputs/"+id) {
+		x.t.Fatalf("asking: %d %v", code, out)
+	}
+	return id
+}
+
+func (x *inputsEnv) channels() []string {
+	x.t.Helper()
+	var ids []string
+	for _, c := range x.s.Channels.List() {
+		ids = append(ids, c.ID)
+	}
+	return ids
+}
+
+const (
+	botToken   = `987654:Sup3r-s3cret/token+x&y"z`
+	askChannel = `{"method": "POST", "path": "/api/v1/notification-channels", "reason": "Alerts should reach the ops chat",
+		"body": {"name": "Ops chat", "type": "telegram", "settings": {"chat_id": "-100123"}, "secrets": {"bot_token": {"$input": "token"}}},
+		"inputs": [{"name": "token", "label": "Bot token", "hint": "From BotFather"}]}`
+)
+
+func values(kv ...string) string {
+	m := map[string]string{}
+	for i := 0; i+1 < len(kv); i += 2 {
+		m[kv[i]] = kv[i+1]
+	}
+	b, _ := json.Marshal(map[string]any{"values": m})
+	return string(b)
+}
+
+// everywhere are the places a value of an input request may not be found in: the database but for what the
+// call was for, Beacon's log and the chat.
+func (x *inputsEnv) everywhere(value string) []string {
+	x.t.Helper()
+	var found []string
+	inJSON, _ := json.Marshal(value)
+	in := func(where, text string) {
+		if strings.Contains(text, value) || strings.Contains(text, strings.Trim(string(inJSON), `"`)) {
+			found = append(found, where)
+		}
+	}
+	db := x.e.Store.Storage().Handle()
+	rows, err := db.Query("SELECT bucket || '/' || k, v FROM kv")
+	if err != nil {
+		x.t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var k string
+		var v []byte
+		if err := rows.Scan(&k, &v); err != nil {
+			x.t.Fatal(err)
+		}
+		in(k, string(v))
+	}
+	for _, table := range []string{"audit_events", "secret_uses", "ssh_commands", "ssh_transfers"} {
+		rows, err := db.Query("SELECT action || ' ' || object || ' ' || detail || ' ' || reason || ' ' || context FROM " + table)
+		if err != nil {
+			x.t.Fatal(err)
+		}
+		for rows.Next() {
+			var text string
+			if err := rows.Scan(&text); err != nil {
+				x.t.Fatal(err)
+			}
+			in(table+": "+text, text)
+		}
+		_ = rows.Close()
+	}
+	in("the log", x.log.String())
+	in("the chat", strings.Join(x.e.Bot.Texts, "\n"))
+	return found
+}
+
+// TestInputFilled: an agent prepares a call, its person sees where the value goes and fills it in, the call
+// is made as the agent, and the agent reads what came of it without the value.
+func TestInputFilled(t *testing.T) {
+	x := newInputsEnv(t)
+	id := x.ask(x.builder, askChannel)
+	path := "/api/v1/inputs/" + id
+
+	code, seen := x.carol.do("GET", path, "")
+	if code != 200 || seen["asker"] != "carol / builder" || seen["agent"] != "builder" || seen["to"] != "carol" || seen["reason"] != "Alerts should reach the ops chat" ||
+		seen["method"] != "POST" || seen["path"] != "/api/v1/notification-channels" || seen["summary"] == nil {
+		t.Fatalf("what the person sees: %d %v", code, seen)
+	}
+	field := seen["inputs"].([]any)[0].(map[string]any)
+	if field["label"] != "Bot token" || field["secret"] != true || fmt.Sprint(field["places"]) != "[secrets.bot_token]" {
+		t.Errorf("the field: %v", field)
+	}
+	if body := fmt.Sprint(seen["body"]); !strings.Contains(body, "map[$input:token]") || !strings.Contains(body, "-100123") {
+		t.Errorf("the body with its blank: %v", body)
+	}
+	if code, out := x.carol.do("GET", "/api/v1/inputs?agent=builder", ""); code != 200 || len(out["inputs"].([]any)) != 1 {
+		t.Errorf("her list: %d %v", code, out)
+	}
+
+	code, done := x.carol.do("POST", path+"/fill", values("token", botToken))
+	if code != 200 || done["state"] != "done" || done["status"] != 201.0 || done["answered_by"] != "carol" || done["answer"] != nil || done["body"] != nil {
+		t.Fatalf("filled in: %d %v", code, done)
+	}
+	if got := x.channels(); !slices.Equal(got, []string{"ops-chat"}) {
+		t.Fatalf("the channels: %v", got)
+	}
+	code, out := x.c.do("GET", path, x.builder, "")
+	answer, _ := out["answer"].(map[string]any)
+	if code != 200 || out["state"] != "done" || out["status"] != 201.0 || answer["id"] != "ops-chat" {
+		t.Fatalf("what the agent reads: %d %v", code, out)
+	}
+	if code, out := x.c.do("GET", "/api/v1/inputs", x.builder, ""); code != 200 || len(out["inputs"].([]any)) != 1 || strings.Contains(jsonText(out), "ops-chat") {
+		t.Errorf("the agent's list: %d %v", code, out)
+	}
+	if code, out := x.carol.do("GET", "/api/v1/inputs", ""); code != 200 || len(out["inputs"].([]any)) != 0 {
+		t.Errorf("an answered request waits for nobody: %d %v", code, out)
+	}
+	if found := x.everywhere(botToken); len(found) > 0 {
+		t.Errorf("the value is in %q", found)
+	}
+
+	// the operation log: who asked, who filled it in, and the call as the agent's own
+	by := map[string]store.AuditEntry{}
+	for _, a := range x.e.Store.AuditLog(50) {
+		by[a.Action] = a
+	}
+	if a := by["input_request"]; a.Actor != "carol / builder" || a.Target != id || !strings.Contains(a.Detail, "POST /api/v1/notification-channels: token") {
+		t.Errorf("input_request: %+v", a)
+	}
+	if a := by["input_fill"]; a.Actor != "carol" || a.Via != "console" || a.Target != id || !strings.Contains(a.Detail, "carol / builder") {
+		t.Errorf("input_fill: %+v", a)
+	}
+	made := false
+	for action, a := range by {
+		if strings.Contains(action, "channel") {
+			made = a.Actor == "carol / builder"
+		}
+	}
+	if !made {
+		t.Errorf("the call was not recorded as the agent's: %+v", by)
+	}
+}
+
+// TestOnlyPeopleFillInputs: no agent and no token fills in or declines a request, its own or another's,
+// whatever its role, and it does not learn whether there is one.
+func TestOnlyPeopleFillInputs(t *testing.T) {
+	x := newInputsEnv(t)
+	id := x.ask(x.builder, askChannel)
+	steward := x.agent("steward", "alice", "owner")
+	script := x.e.Token(t, "script", store.PeopleScopes...)
+	for who, token := range map[string]string{"the agent itself": x.builder, "another agent": x.codex, "an owner's agent": steward, "a token with every scope": script} {
+		for _, target := range []string{id, "no-such-request"} {
+			for what, body := range map[string]string{"fill": values("token", "x"), "decline": `{"note": "no"}`} {
+				if code, out := x.c.do("POST", "/api/v1/inputs/"+target+"/"+what, token, body); code != 403 || out["code"] != "auth.person_required" {
+					t.Errorf("%s, %s %s: %d %v", who, what, target, code, out)
+				}
+			}
+		}
+		if token == x.builder {
+			continue
+		}
+		if code, out := x.c.do("GET", "/api/v1/inputs/"+id, token, ""); code != 404 || out["code"] != "input.not_found" {
+			t.Errorf("%s reads it: %d %v", who, code, out)
+		}
+		if code, out := x.c.do("GET", "/api/v1/inputs", token, ""); code != 200 || len(out["inputs"].([]any)) != 0 {
+			t.Errorf("%s lists it: %d %v", who, code, out)
+		}
+	}
+	if code, out := x.c.do("GET", "/api/v1/inputs/"+id, x.builder, ""); code != 200 || out["state"] != "open" || len(x.channels()) != 0 {
+		t.Errorf("a refused answer changed something: %d %v %v", code, out, x.channels())
+	}
+}
+
+// TestOtherPeoplesInputs: a person who neither owns the agent nor has the owner role cannot tell a request
+// from none; an owner fills in anyone's.
+func TestOtherPeoplesInputs(t *testing.T) {
+	x := newInputsEnv(t)
+	id := x.ask(x.builder, askChannel)
+	for _, target := range []string{id, "no-such-request"} {
+		for _, call := range []struct{ method, path, body string }{{"GET", "", ""}, {"POST", "/fill", values("token", botToken)}, {"POST", "/decline", ""}} {
+			if code, out := x.bob.do(call.method, "/api/v1/inputs/"+target+call.path, call.body); code != 404 || out["code"] != "input.not_found" {
+				t.Errorf("bob: %s %s%s: %d %v", call.method, target, call.path, code, out)
+			}
+		}
+	}
+	if code, out := x.bob.do("GET", "/api/v1/inputs", ""); code != 200 || len(out["inputs"].([]any)) != 0 {
+		t.Errorf("bob's list: %d %v", code, out)
+	}
+	if code, out := x.alice.do("POST", "/api/v1/inputs/"+id+"/fill", values("token", botToken)); code != 200 || out["status"] != 201.0 {
+		t.Errorf("an owner: %d %v", code, out)
+	}
+	id = x.ask(x.codex, `{"method": "POST", "path": "/api/v1/alerts/`+testutil.GroupID()+`/notes", "reason": "r", "body": {"text": {"$input": "v"}}, "inputs": [{"name": "v", "label": "l"}]}`)
+	if code, out := x.bob.do("POST", "/api/v1/inputs/"+id+"/fill", values("v", "as told")); code != 200 || out["status"] != 201.0 {
+		t.Errorf("bob, for his own agent: %d %v", code, out)
+	}
+	if code, out := x.carol.do("POST", "/api/v1/inputs", askChannel); code != 400 || out["code"] != "bad_input" {
+		t.Errorf("a person asks: %d %v", code, out)
+	}
+
+	// whom to ask: the agent's own person or one with the owner role
+	for to, want := range map[string]int{"alice": 201, "carol": 201, "bob": 400, "nobody": 400} {
+		if code, out := x.c.do("POST", "/api/v1/inputs", x.builder, strings.Replace(askChannel, `"reason"`, `"to": "`+to+`", "reason"`, 1)); code != want {
+			t.Errorf("asking %s: %d %v", to, code, out)
+		}
+	}
+}
+
+// TestInputValuesNowhere: a value that the call itself writes in the open, that the API says back alone, in
+// a longer text, in an error or cut short, is in none of the logs, the chat and the agent's answer.
+func TestInputValuesNowhere(t *testing.T) {
+	x := newInputsEnv(t)
+	alert := "/api/v1/alerts/" + testutil.GroupID()
+	long := strings.Repeat("s3cret-", 100)
+	for _, call := range []struct {
+		what, ask, value string
+		status           float64
+		kept             int // the records that hold the value because the call was for that
+	}{
+		{"a note, echoed to the chat", `{"method": "POST", "path": "` + alert + `/notes", "reason": "r", "body": {"text": {"$input": "v"}}, "inputs": [{"name": "v", "label": "l"}]}`, "Zebra-Quartz-77", 201, 1},
+		{"a note that the log cuts", `{"method": "POST", "path": "` + alert + `/notes", "reason": "r", "body": {"text": {"$input": "v"}}, "inputs": [{"name": "v", "label": "l"}]}`, long, 201, 1},
+		{"a name inside a sentence", `{"method": "POST", "path": "/api/v1/notification-channels/test", "reason": "r", "body": {"id": {"$input": "v"}, "type": "telegram"}, "inputs": [{"name": "v", "label": "l"}]}`, "carrier-pigeon-9", 404, 0},
+		{"a value the API quotes", `{"method": "POST", "path": "/api/v1/notification-channels/test", "reason": "r", "body": {"id": {"$input": "v"}, "type": "telegram"}, "inputs": [{"name": "v", "label": "l"}]}`, `pig"eon<&>9\`, 404, 0},
+		{"a name of two letters", `{"method": "POST", "path": "/api/v1/notification-channels/test", "reason": "r", "body": {"id": {"$input": "v"}, "type": "telegram"}, "inputs": [{"name": "v", "label": "l"}]}`, "~q", 404, 0},
+	} {
+		id := x.ask(x.builder, call.ask)
+		code, done := x.carol.do("POST", "/api/v1/inputs/"+id+"/fill", values("v", call.value))
+		if code != 200 || done["status"] != call.status {
+			t.Fatalf("%s: %d %v", call.what, code, done)
+		}
+		_, read := x.c.do("GET", "/api/v1/inputs/"+id, x.builder, "")
+		for who, out := range map[string]map[string]any{"the person": done, "the agent": read} {
+			if text := fmt.Sprint(out); strings.Contains(text, call.value) || strings.Contains(text, call.value[:min(len(call.value), 40)]) {
+				t.Errorf("%s: %s reads the value: %s", call.what, who, text)
+			}
+		}
+		if !strings.Contains(fmt.Sprint(read["answer"]), "[v]") {
+			t.Errorf("%s: the answer does not say where the value was: %v", call.what, read["answer"])
+		}
+		if call.status >= 400 && !strings.Contains(fmt.Sprint(done["error"]), "[v]") {
+			t.Errorf("%s: the person is not told what went wrong: %v", call.what, done)
+		}
+		found := x.everywhere(call.value[:min(len(call.value), 40)])
+		if len(found) != call.kept || call.kept == 1 && !strings.HasPrefix(found[0], "groups/") {
+			t.Errorf("%s: the value is in %q", call.what, found)
+		}
+	}
+	if chat := strings.Join(x.e.Bot.Texts, "\n"); !strings.Contains(chat, "[v]") {
+		t.Errorf("the chat was not told of the note: %s", chat)
+	}
+}
+
+// TestInputRoutes: a call goes to a route of this API that an agent calls with JSON, and to nothing else.
+func TestInputRoutes(t *testing.T) {
+	x := newInputsEnv(t)
+	ask := func(method, path string) (int, map[string]any) {
+		b, _ := json.Marshal(map[string]any{"method": method, "path": path, "reason": "r", "body": map[string]any{"a": map[string]any{"$input": "v"}},
+			"inputs": []any{map[string]any{"name": "v", "label": "l"}}})
+		return x.c.do("POST", "/api/v1/inputs", x.builder, string(b))
+	}
+	for _, bad := range []struct{ method, path string }{
+		{"POST", "https://example.com/api/v1/notification-channels"},
+		{"POST", "//example.com/api/v1/notification-channels"},
+		{"POST", "/mcp"},
+		{"POST", "/k8s/prod/api/v1/namespaces"},
+		{"POST", "/api/v2/notification-channels"},
+		{"POST", "/api/v1/../../mcp"},
+		{"POST", "/api/v1/notification-channels/../inputs"},
+		{"POST", "/api/v1/%2e%2e/%2e%2e/mcp"},
+		{"POST", "/api/v1/%69nputs"},
+		{"POST", "/api/v1/alerts%2Fx/notes"},
+		{"POST", "/api/v1//notification-channels"},
+		{"POST", "/api/v1/notification-channels/"},
+		{"POST", "/api/v1/notification-channels#x"},
+		{"POST", `/api/v1\notification-channels`},
+		{"POST", "/api/v1/notification-channels?a=%E2%80%AEx"},
+		{"POST", "/api/v1/tags/\u202e"},
+		{"POST", "/api/v1/notification-channels\r\nX-Beacon-Run: a"},
+		{"POST", "/api/v1/no-such-route"},
+		{"POST", "/api/v1/inputs"},
+		{"POST", "/api/v1/inputs/abc/fill"},
+		{"POST", "/api/v1/inputs/abc/decline"},
+		{"POST", "/api/v1/sign-in"},
+		{"POST", "/api/v1/links/abc"},
+		{"POST", "/api/v1/devices/token"},
+		{"POST", "/api/v1/me/two-factor"},
+		{"PUT", "/api/v1/me/password"},
+		{"GET", "/api/v1/alerts"},
+		{"DELETE", "/api/v1/agents/codex"},
+		{"CONNECT", "/api/v1/notification-channels"},
+		{"post", "/api/v1/notification-channels"},
+		{"", ""},
+	} {
+		if code, out := ask(bad.method, bad.path); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("%s %q: %d %v", bad.method, bad.path, code, out)
+		}
+	}
+	// nothing that is run or written on a machine, on record as it is, takes a value
+	machines := regexp.MustCompile(`/(run|search|files|jobs|job-schedules)(/|$)`)
+	n := 0
+	for _, r := range Routes {
+		method, path, _ := strings.Cut(r, " ")
+		if method == "GET" || method == "DELETE" || !machines.MatchString(path) || strings.HasSuffix(path, "/stop") {
+			continue
+		}
+		n++
+		for _, name := range []string{"name", "id", "namespace", "pod"} {
+			path = strings.ReplaceAll(path, "{"+name+"}", "x")
+		}
+		if code, out := ask(method, path); code != 400 || !regexp.MustCompile("recorded with it|no such route").MatchString(fmt.Sprint(out["error"])) {
+			t.Errorf("%s: %d %v", r, code, out)
+		}
+	}
+	if n < 13 {
+		t.Errorf("only %d routes run or write something on a machine", n)
+	}
+	served := map[string]bool{}
+	for _, r := range Routes {
+		served[r] = true
+	}
+	for r := range onMachines {
+		if !served[r] {
+			t.Errorf("%s is not a route", r)
+		}
+	}
+	if len(operations()) < 200 || operations()["POST /api/v1/notification-channels"] == "" {
+		t.Errorf("the description gives %d summaries", len(operations()))
+	}
+}
+
+// TestInputBody: every blank is asked for, every value has a place, and nothing looks like a blank that is
+// none; the places are the body's own.
+func TestInputBody(t *testing.T) {
+	x := newInputsEnv(t)
+	ask := func(body, inputs string) (int, map[string]any) {
+		return x.c.do("POST", "/api/v1/inputs", x.builder, `{"method": "POST", "path": "/api/v1/notification-channels", "reason": "r", "body": `+body+`, "inputs": `+inputs+`}`)
+	}
+	const v = `[{"name": "v", "label": "l"}]`
+	for body, inputs := range map[string]string{
+		`{"a": 1}`:                                     v,
+		`{"$input": "v"}`:                              v,
+		`{"a": {"$input": "v", "b": 1}}`:               v,
+		`{"a": {"$input": 1}}`:                         v,
+		`{"a": {"$input": "w"}}`:                       v,
+		`{"a": {"$input": "v"}, "b": {"$input": "w"}}`: v,
+		`[{"$input": "v"}]`:                            v,
+		`"v"`:                                          v,
+		`null`:                                         v,
+		`{"a": {"$input": "v"}} `:                      `[]`,
+		`{"a": {"$input": "v"}}  `:                     `[{"name": "v", "label": "l"}, {"name": "v", "label": "m"}]`,
+		`{"a": {"$input": "v"}}   `:                    `[{"name": "v", "label": "\u202e\u200b"}]`,
+		`{"a": {"$input": "v v"}}`:                     `[{"name": "v v", "label": "l"}]`,
+		`{"a": {"$input": "v"}, "b": "` + strings.Repeat("x", maxInputBody) + `"}`: v,
+	} {
+		if code, out := ask(body, inputs); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("%.60s %s: %d %v", body, inputs, code, out)
+		}
+	}
+	code, out := ask(`{"list": [1, {"deep": {"$input": "v"}}], "odd key\u202e": {"$input": "v"}, "plain": {"$input": "v"}}`, `[{"name": "v", "label": "Name\u202e of it", "secret": false, "multiline": true}]`)
+	if code != 201 {
+		t.Fatalf("%d %v", code, out)
+	}
+	f := out["inputs"].([]any)[0].(map[string]any)
+	if got := fmt.Sprint(f["places"]); got != `[list[1].deep ["odd key\u202e"] plain]` || f["label"] != "Name of it" || f["secret"] != false || f["multiline"] != true {
+		t.Errorf("the field: %v", f)
+	}
+
+	// what a person gives: every value, and no more
+	path := "/api/v1/inputs/" + out["id"].(string) + "/fill"
+	for _, bad := range []string{`{}`, values(), values("w", "x"), values("v", ""), values("v", " \n"), values("v", "x", "w", "y"), values("v", "a\x00b"),
+		values("v", strings.Repeat("x", maxInputValue+1))} {
+		if code, out := x.carol.do("POST", path, bad); code != 400 || out["code"] != "bad_input" {
+			t.Errorf("%.60s: %d %v", bad, code, out)
+		}
+	}
+	id := x.ask(x.builder, askChannel)
+	if code, out := x.carol.do("POST", "/api/v1/inputs/"+id+"/fill", values("token", "two\nlines")); code != 400 {
+		t.Errorf("two lines in a field of one: %d %v", code, out)
+	}
+	if code, out := x.carol.do("GET", "/api/v1/inputs/"+id, ""); code != 200 || out["state"] != "open" {
+		t.Errorf("a refused value closed the request: %d %v", code, out)
+	}
+}
+
+// TestInputCallIsTheAgents: the call has the agent's rights as they are when it is made, whoever fills the
+// request in, and never the person's.
+func TestInputCallIsTheAgents(t *testing.T) {
+	x := newInputsEnv(t)
+	// a call the agent may not make is refused when it asks
+	if code, out := x.c.do("POST", "/api/v1/inputs", x.codex, askChannel); code != 403 || out["code"] != "auth.scope" {
+		t.Errorf("a call beyond the agent: %d %v", code, out)
+	}
+	// one whose handler decides is refused when it is made, though alice may do it
+	id := x.ask(x.builder, `{"method": "POST", "path": "/api/v1/agents", "reason": "r", "body": {"name": {"$input": "n"}, "owner": "alice", "preset": "owner"}, "inputs": [{"name": "n", "label": "Name", "secret": false}]}`)
+	if code, out := x.alice.do("POST", "/api/v1/inputs/"+id+"/fill", values("n", "mole-agent")); code != 200 || out["status"] != 403.0 {
+		t.Errorf("an agent for alice: %d %v", code, out)
+	}
+	if _, ok := x.e.Store.Agent("mole-agent"); ok {
+		t.Error("the call was made with the person's rights")
+	}
+	// rights taken since it asked
+	id = x.ask(x.builder, askChannel)
+	if code, out := x.alice.do("PATCH", "/api/v1/agents/builder", `{"preset": "readonly"}`); code != 200 {
+		t.Fatalf("narrowing the agent: %d %v", code, out)
+	}
+	code, out := x.alice.do("POST", "/api/v1/inputs/"+id+"/fill", values("token", botToken))
+	if code != 200 || out["state"] != "done" || out["status"] != 403.0 || !strings.Contains(fmt.Sprint(out["error"]), "config:write") || len(x.channels()) != 0 {
+		t.Errorf("a narrowed agent: %d %v %v", code, out, x.channels())
+	}
+}
+
+// TestInputAskerEnded: once the credential that asked works no more, no call is made, whatever else of the
+// agent's still works.
+func TestInputAskerEnded(t *testing.T) {
+	for what, end := range map[string]func(x *inputsEnv){
+		"its token revoked": func(x *inputsEnv) {
+			tokens := x.e.Store.AgentTokens("builder")
+			if _, _, err := x.e.Store.CreateAgentToken("builder", 60*24*time.Hour, "test"); err != nil {
+				x.t.Fatal(err)
+			}
+			if err := x.e.Store.RevokeToken(tokens[0].Name); err != nil {
+				x.t.Fatal(err)
+			}
+		},
+		"its owner disabled": func(x *inputsEnv) {
+			if code, out := x.alice.do("PATCH", "/api/v1/users/carol", `{"disabled": true}`); code != 200 {
+				x.t.Fatalf("%d %v", code, out)
+			}
+		},
+	} {
+		x := newInputsEnv(t)
+		id := x.ask(x.builder, askChannel)
+		end(x)
+		if code, out := x.alice.do("POST", "/api/v1/inputs/"+id+"/fill", values("token", botToken)); code != 409 || out["code"] != "input.closed" || len(x.channels()) != 0 {
+			t.Errorf("%s: %d %v %v", what, code, out, x.channels())
+		}
+		if code, out := x.alice.do("GET", "/api/v1/inputs/"+id, ""); code != 200 || out["state"] != "expired" {
+			t.Errorf("%s, read: %d %v", what, code, out)
+		}
+		if code, out := x.alice.do("GET", "/api/v1/inputs", ""); code != 200 || len(out["inputs"].([]any)) != 0 {
+			t.Errorf("%s, listed: %d %v", what, code, out)
+		}
+	}
+
+	// an agent, and a token, made again under the same name have no part in it
+	x := newInputsEnv(t)
+	script := x.e.Token(t, "script", "status:read", "config:write")
+	gone, own := x.ask(x.builder, askChannel), x.ask(script, askChannel)
+	if code, out := x.alice.do("DELETE", "/api/v1/agents/builder", ""); code != 200 && code != 204 {
+		t.Fatalf("%d %v", code, out)
+	}
+	if err := x.e.Store.RevokeToken("script"); err != nil {
+		t.Fatal(err)
+	}
+	x.wait(time.Second)
+	again, script := x.agent("builder", "carol", store.PresetCustom), x.e.Token(t, "script", "status:read", "config:write")
+	if code, out := x.c.do("GET", "/api/v1/inputs/"+gone, again, ""); code != 404 {
+		t.Errorf("the new agent reads the old one's: %d %v", code, out)
+	}
+	if code, out := x.c.do("GET", "/api/v1/inputs/"+own, script, ""); code != 404 {
+		t.Errorf("the new token reads the old one's: %d %v", code, out)
+	}
+	if code, out := x.alice.do("POST", "/api/v1/inputs/"+own+"/fill", values("token", botToken)); code != 409 || out["code"] != "input.closed" || len(x.channels()) != 0 {
+		t.Errorf("the old token's request: %d %v", code, out)
+	}
+}
+
+// TestInputOnce: a request is answered once: not filled in again, not after it was declined, and not by two
+// people at the same time.
+func TestInputOnce(t *testing.T) {
+	x := newInputsEnv(t)
+	id := x.ask(x.builder, askChannel)
+	fill := "/api/v1/inputs/" + id + "/fill"
+	var wg sync.WaitGroup
+	codes := make([]int, 8)
+	for i := range codes {
+		b := *x.carol
+		if i%2 == 1 {
+			b = *x.alice
+		}
+		wg.Go(func() { codes[i], _ = b.do("POST", fill, values("token", botToken)) })
+	}
+	wg.Wait()
+	slices.Sort(codes)
+	if codes[0] != 200 || slices.ContainsFunc(codes[1:], func(c int) bool { return c != 409 }) || len(x.channels()) != 1 {
+		t.Errorf("filled in eight times at once: %v, %v", codes, x.channels())
+	}
+	for _, how := range []string{"/fill", "/decline"} {
+		if code, out := x.carol.do("POST", "/api/v1/inputs/"+id+how, map[string]string{"/fill": values("token", botToken)}[how]); code != 409 || out["code"] != "input.closed" {
+			t.Errorf("again %s: %d %v", how, code, out)
+		}
+	}
+
+	id = x.ask(x.builder, askChannel)
+	if code, out := x.carol.do("POST", "/api/v1/inputs/"+id+"/decline", `{"note": "Use the team's bot"}`); code != 200 || out["state"] != "declined" {
+		t.Fatalf("declining: %d %v", code, out)
+	}
+	if code, out := x.c.do("GET", "/api/v1/inputs/"+id, x.builder, ""); code != 200 || out["state"] != "declined" || out["note"] != "Use the team's bot" || out["answered_by"] != "carol" || out["status"] != nil {
+		t.Errorf("the agent reads why: %d %v", code, out)
+	}
+	if code, out := x.carol.do("POST", "/api/v1/inputs/"+id+"/fill", values("token", botToken)); code != 409 || len(x.channels()) != 1 {
+		t.Errorf("filled in after all: %d %v", code, out)
+	}
+}
+
+// TestInputExpires: nobody answers a request after its week; it is read for another, then forgotten.
+func TestInputExpires(t *testing.T) {
+	x := newInputsEnv(t)
+	id := x.ask(x.builder, askChannel)
+	x.wait(store.InputTTL + time.Second)
+	x.signIn()
+	if code, out := x.carol.do("POST", "/api/v1/inputs/"+id+"/fill", values("token", botToken)); code != 409 || out["code"] != "input.closed" || len(x.channels()) != 0 {
+		t.Errorf("filled in too late: %d %v", code, out)
+	}
+	if code, out := x.c.do("GET", "/api/v1/inputs/"+id, x.builder, ""); code != 200 || out["state"] != "expired" {
+		t.Errorf("read after it expired: %d %v", code, out)
+	}
+	x.wait(store.InputKept)
+	if code, out := x.c.do("GET", "/api/v1/inputs/"+id, x.builder, ""); code != 404 {
+		t.Errorf("read long after: %d %v", code, out)
+	}
+	if n, err := x.e.Store.PruneInputs(); err != nil || n != 1 {
+		t.Errorf("forgotten: %d %v", n, err)
+	}
+	for range store.MaxOpenInputs {
+		x.ask(x.builder, askChannel)
+	}
+	if code, out := x.c.do("POST", "/api/v1/inputs", x.builder, askChannel); code != 429 || out["code"] != "input.too_many" {
+		t.Errorf("one too many: %d %v", code, out)
+	}
+}
+
+// TestInputForTheVault: a password for a vault item goes in with the agent's own grant, checked in the
+// vault's transaction by the credential that asked, and the person is shown that the item keeps it.
+func TestInputForTheVault(t *testing.T) {
+	x := newInputsEnv(t)
+	code, coll := x.carol.do("POST", "/api/v1/vault/collections", `{"name": "Ops"}`)
+	if code != 201 {
+		t.Fatalf("collection: %d %v", code, coll)
+	}
+	until := time.Now().Add(20 * 24 * time.Hour).UTC().Format(time.RFC3339)
+	code, grant := x.carol.do("POST", "/api/v1/vault/grants", `{"agent": "builder", "collection_id": "`+coll["id"].(string)+`", "mode": "edit", "until": "`+until+`"}`)
+	if code != 201 {
+		t.Fatalf("grant: %d %v", code, grant)
+	}
+	ask := `{"method": "POST", "path": "/api/v1/vault/items", "reason": "Keep the registry's login", "inputs": [{"name": "password", "label": "Password"}],
+		"body": {"type": "login", "name": "Registry", "collection_ids": ["` + coll["id"].(string) + `"], "login": {"username": "ci", "password": {"$input": "password"}}}}`
+	const password = "Registry-Pass-8841"
+	id := x.ask(x.builder, ask)
+	if _, out := x.carol.do("GET", "/api/v1/inputs/"+id, ""); fmt.Sprint(out["inputs"].([]any)[0].(map[string]any)["places"]) != "[login.password]" {
+		t.Errorf("where the password goes: %v", out)
+	}
+	code, out := x.carol.do("POST", "/api/v1/inputs/"+id+"/fill", values("password", password))
+	if code != 200 || out["status"] != 201.0 {
+		t.Fatalf("filled in: %d %v", code, out)
+	}
+	_, read := x.c.do("GET", "/api/v1/inputs/"+id, x.builder, "")
+	item, _ := read["answer"].(map[string]any)
+	if item["created_by"] != "carol / builder" && !strings.Contains(fmt.Sprint(item), "builder") {
+		t.Errorf("the item is not the agent's: %v", item)
+	}
+	if found := x.everywhere(password); len(found) > 0 {
+		t.Errorf("the password is in %q", found)
+	}
+	// the grant ended between asking and filling in
+	id = x.ask(x.builder, ask)
+	if code, out := x.carol.do("DELETE", "/api/v1/vault/grants/"+grant["id"].(string), ""); code != 200 && code != 204 {
+		t.Fatalf("ending the grant: %d %v", code, out)
+	}
+	if code, out := x.carol.do("POST", "/api/v1/inputs/"+id+"/fill", values("password", password)); code != 200 || out["status"].(float64) < 400 {
+		t.Errorf("without a grant: %d %v", code, out)
+	}
+}
+
+// TestInputByEmail: the person asked gets one letter at their confirmed address, with who asks, why and where
+// to look, and without anything of the call, which the page shows with the places of the values.
+func TestInputByEmail(t *testing.T) {
+	env := newMailEnv(t)
+	env.setMailServer(t, env.e.Token(t, "admin", "status:read", "accounts:write", "config:write"))
+	env.e.Store.SetInputKey(twoFactorKey(t))
+	made, err := env.e.Bridge.CreateAgent(t.Context(), bridge.Actor{Name: "cli:root", Via: "cli"}, bridge.AgentInput{Name: "duty", Owner: "bob", Preset: "oncall", TTL: time.Hour * 24 * 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := func() string {
+		t.Helper()
+		code, out := env.c.do("POST", "/api/v1/inputs", made.Secret, `{"method": "POST", "path": "/api/v1/alerts/`+testutil.GroupID()+`/notes", "reason": "The shop's supplier has a hotline",
+			"body": {"text": {"$input": "hotline"}}, "inputs": [{"name": "hotline", "label": "Hotline"}]}`)
+		if code != http.StatusCreated {
+			t.Fatalf("asking: %d %v", code, out)
+		}
+		return out["id"].(string)
+	}
+	ask()
+	if _, _, err := env.e.Store.SetEmail("bob", "bob@example.com", nil); err != nil {
+		t.Fatal(err)
+	}
+	ask()
+	env.m.Deliver(context.Background())
+	if got := env.srv.Messages(); len(got) != 0 {
+		t.Fatalf("a letter to no address, or to one nobody confirmed: %v", got)
+	}
+	code, _, err := env.e.Store.CreateVerifyLink("bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.e.Store.VerifyEmail(code, nil); err != nil {
+		t.Fatal(err)
+	}
+	id := ask()
+	got := env.delivered(t, 1)
+	subject, text := textOf(t, got[0].Data)
+	if len(got) != 1 || !slices.Equal(got[0].To, []string{"bob@example.com"}) || subject != "bob / duty asks you to fill in a value" ||
+		!strings.Contains(text, "The shop's supplier has a hotline") || !strings.Contains(text, "https://beacon.example.com/workspace/inputs/"+id) ||
+		strings.Contains(text, "/notes") || strings.Contains(text, "$input") {
+		t.Errorf("%d letters to %v: %s\n%s", len(got), got[0].To, subject, text)
+	}
+}
