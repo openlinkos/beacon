@@ -195,8 +195,11 @@ const wordings: [string, string[], Say][] = [
   ['ctl: token_machines', ['{a} -> {b}'], (v, w) => access(v.a, w) + ' → ' + access(v.b, w)],
   ['bridge: token_renew', ['expires {time}; the old secret works until {until}'], (v, w) => wide(w.t('Until {when}', { when: v.time }), w.t('the old one until {when}', { when: v.until }))],
   ['bridge: agent_token', ['{agent} expires {time}'], (v, w) => w.t('Until {when}', { when: v.time })],
-  ['api: input_request', ['{text}: {what}', '?; asks {name}'], (v, w) => ({ name: v.text, detail: wide(v.what, v.name && w.t('{name} is asked', v)) })],
-  ['api: input_fill input_decline', ['{text} of {who}', '?; {what}'], (v, w) => ({ name: v.text, detail: wide(w.t('asked by {who}', v), v.what) })],
+  // of a request for a value: what it does by its call, which GET /audit names in the reader's language
+  ['api: input_request', ['{text}: {what}', '?; asks {name}'], (v, w) => ({ name: v.text, detail: v.name ? w.t('{name} is asked', v) : '' })],
+  ['api: input_request', ['{text}; asks {name}'], (v, w) => ({ name: v.text, detail: w.t('{name} is asked', v) })], // for a personal vault
+  ['api: input_fill', ['{text} of {who}', '?; attempt {count}'], (v, w) => ({ name: v.text, detail: wide(w.t('asked by {who}', v), v.count && w.t('{count} attempts', v)) })],
+  ['api: input_decline', ['{text} of {who}', '?; {what}'], (v, w) => ({ name: v.text, detail: wide(w.t('asked by {who}', v), v.what) })],
   ['bridge: push_token push_token_rotate', ['monitor {name}'], (v, w) => w.t('Monitor') + ' ' + v.name],
   ['bridge: agent_create', ['{owner} {preset} {access} until {time}'], (v, w) => wide(w.t('Owner') + ' ' + v.owner, w.role(v.preset), access(v.access, w), w.t('Until {when}', { when: v.time }))],
   ['bridge: agent_create', ['{owner} {preset} {access}'], (v, w) => wide(w.t('Owner') + ' ' + v.owner, w.role(v.preset), access(v.access, w))],
@@ -488,7 +491,7 @@ export function entryWords(e: AuditEntry, w: Words): Said {
     if (each.every(x => typeof x === 'string') && split(raw).some(x => said(e.action, x, w) !== undefined)) out = wide(...each)
   }
   if (typeof out === 'string') return { name, detail: out }
-  if (out) return { name: out.name || name, detail: out.detail }
+  if (out) return { name: (e.action.startsWith('input_') && e.target_name) || out.name || name, detail: out.detail }
   if (named.test(e.action)) return { name: plain(raw, w) || name, detail: '' }
   return { name, detail: plain(raw, w) }
 }

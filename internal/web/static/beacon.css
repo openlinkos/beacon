@@ -113,6 +113,8 @@
 .bc-consent-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
 /* a new agent's name, role and machines are asked only for a new agent */
 form:has(#as-new:not(:checked)) .bc-consent-new { display: none; }
+form:has([value=auditor]:checked) .bc-consent-machines { display: none; } /* it signs in to no machine */
+form:has([name=machines][value=all]:checked) .bc-consent-machines .ol-cluster { display: none; }
 
 /* ---- narrow screens */
 @media (max-width: 640px) {

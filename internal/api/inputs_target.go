@@ -48,6 +48,7 @@ type InputTarget struct {
 	trail []trail        // where the operation log has its changes
 	pin   map[string]any // what holds the call to what was shown, by the names its operation has for it
 	hold  []string       // what to hold while the call is made, which has no such field (store.Hold)
+	place string         // which part of the vault keeps it after the call, in the reader's words within a sentence
 }
 
 // InputFact is one thing of a target: what it is now, and what the call makes it, when it says so. Its label is in
@@ -74,6 +75,7 @@ type inputCall struct {
 	owner string // the person whoever asks acts for
 	asker string // whoever asks, as the operation log names them
 	to    string // the person asked, who is shown it
+	place string // which part of the vault keeps the value (InputTarget)
 	lang  i18n.Lang
 }
 
@@ -512,6 +514,9 @@ func (t *InputTarget) kept(c inputCall, now, next vault.Kept) {
 	t.fact(c, "Kept in", where(now), where(next))
 	t.fact(c, "Readers", someOf(now.Readers), someOf(next.Readers))
 	t.AskerReads = slices.Contains(next.Readers, c.asker)
+	if t.place = i18n.T(c.lang, "collection %s", strings.Join(next.Collections, ", ")); next.Owner != "" {
+		t.place = i18n.T(c.lang, "the personal vault of %s", next.Owner)
+	}
 }
 
 // someOf are the first names of a list, and how many more there are.

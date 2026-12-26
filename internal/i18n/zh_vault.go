@@ -661,7 +661,7 @@ var zhVault = map[string]string{ //nolint:gosec // G101: translations, no creden
 	"Remove API key":                   "移除 API 密钥",
 	"Size limits":                      "大小限制",
 	"Use only":                         "仅使用",
-	"The agent can use it in requests, commands and files without being shown the value.": "Agent 可以在请求、命令和文件里使用它，但看不到它的值。",
+	"The agent can use it in requests, commands and files without being shown the value.": "Agent 可以在请求、命令和文件里使用密钥，但看不到内容。",
 	"%s created vault item %s via %s":                     "%[1]s 经 %[3]s 新建了密码库条目 %[2]s",
 	"%s changed vault item %s via %s":                     "%[1]s 经 %[3]s 修改了密码库条目 %[2]s",
 	"%s cloned vault item %s via %s":                      "%[1]s 经 %[3]s 克隆了密码库条目 %[2]s",

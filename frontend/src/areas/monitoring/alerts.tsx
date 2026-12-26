@@ -447,7 +447,8 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   // The alert's monitor, when a monitor raised it. No probe checks a group or a push monitor: it offers no
   // check again, and a group's reason is its monitors'.
   const da = d.data?.alert
-  const mon = useResource<MonitorItem>(da?.service ? '/monitors/' + encodeURIComponent(da.service) : null, { interval: 15_000, query: { beats: 0 } })
+  const watched = da?.about?.length ? undefined : da?.service // one about a person or an agent names Beacon as its service
+  const mon = useResource<MonitorItem>(watched ? '/monitors/' + encodeURIComponent(watched) : null, { interval: 15_000, query: { beats: 0 } })
   const kind = mon.data?.type
   const group = kind === 'group' ? mon.data?.id : undefined
   const members = useResource<MonitorList>(group ? '/monitors' : null, { interval: 15_000, query: { group } })
@@ -462,9 +463,9 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   }
   if (!d.data) return <ObjectPage title={t('Alert')} onClose={onClose}><SkeletonRows rows={10} /></ObjectPage>
   const { alert: a, evidence, outcomes } = d.data
-  const service = a.service && (mon.data
-    ? <Link href={href('/monitors/' + encodeURIComponent(a.service))}>{mon.data.name}</Link>
-    : a.service)
+  const service = watched && (mon.data
+    ? <Link href={href('/monitors/' + encodeURIComponent(watched))}>{mon.data.name}</Link>
+    : watched)
   // A link to an episode (from a card, a notification or the history) shows the alert itself when it
   // names the current episode, and what was kept of an earlier one when Beacon still keeps it.
   const shown = episode && episode !== a.episode ? outcomes.find(o => episodeOf(o) === episode) : undefined

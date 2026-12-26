@@ -168,6 +168,12 @@ func TestEveryTargetIsShownAsItIs(t *testing.T) {
 			continue
 		}
 		target, facts := x.target(x.alice, id)
+		if place := facts["Kept in"]; place != "" {
+			_, read := x.alice.do("GET", "/api/v1/inputs/"+id, "")
+			if use, _ := read["use"].(map[string]any); !strings.Contains(fmt.Sprint(use["text"]), " in collection "+place+", where whoever can view the item can read it.") {
+				t.Errorf("%s: what becomes of it: %v", what, use)
+			}
+		}
 		if target["kind"] != c.kind || target["name"] != c.name || target["asker_changed"] != nil && c.kind != "settings" || // one log for every section
 			(target["asker_reads"] == true) != (facts["Readers"] != "") {
 			t.Errorf("%s: shown %v", what, target)

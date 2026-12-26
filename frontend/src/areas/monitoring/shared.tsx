@@ -519,7 +519,7 @@ export const providerWords: Record<string, string> = {
   telegram: msg('Telegram'),
   teams: msg('Microsoft Teams'),
   email: msg('E-mail (SMTP)'),
-  feishu: msg('Feishu group bot'),
+  feishu_app: msg('Feishu app'), feishu: msg('Feishu group bot'),
   dingtalk: msg('DingTalk'),
   wecom: msg('WeCom'),
   pushover: msg('Pushover'),

@@ -1042,7 +1042,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"What the browser at {location} saw: {what}":        "{location} 的浏览器所见：{what}",
 
 	"Latest checks":            "最近几次检测",
-	"{name} when left empty.":  "留空则为 {name}。",
+	"{name} when left empty.":  "留空则为“{name}”。",
 	"Now when left empty.":     "留空则从现在开始。",
 	"Monitors in the group":    "组内监控项",
 	"from %s":                  "来自 %s",

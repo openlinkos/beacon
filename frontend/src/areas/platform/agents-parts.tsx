@@ -1,5 +1,6 @@
 // What the pages and dialogs of agents share: an agent as the API answers it, the names of the roles, and the
 // fields that choose what an agent may do: its role, its machines and what it gets of the vault.
+import { useEffect, useRef } from 'react'
 import { api, useResource } from '../../lib/api'
 import { msg, useI18n } from '../../lib/i18n'
 import { Field, Mono } from '../../ui'
@@ -75,8 +76,11 @@ export type Reach = { access: string; machines: string[] }
 // noneChosen is whether a reach is of chosen machines, and none is: it is asked about before it is saved.
 export const noneChosen = (r: Reach) => r.access === 'named' && r.machines.length === 0
 
-export function MachinesPicker({ value: { access, machines }, onChange, machinesOnly }: { value: Reach; onChange: (v: Reach) => void; machinesOnly?: boolean }) {
+export function MachinesPicker({ value: { access, machines }, onChange, machinesOnly, unchosen }: { value: Reach; onChange: (v: Reach) => void; machinesOnly?: boolean; unchosen?: boolean }) {
   const { t } = useI18n()
+  const missing = unchosen && access === 'named' && !machines.length // it was to be saved so
+  const problem = useRef<HTMLElement>(null)
+  useEffect(() => { if (missing) problem.current?.scrollIntoView({ block: 'center' }) }, [missing])
   const list = useResource<{ machines: Machine[] }>('/machines')
   const pick = (access: string, machines: string[]) => onChange({ access, machines })
   return (
@@ -87,6 +91,7 @@ export function MachinesPicker({ value: { access, machines }, onChange, machines
         <label className="choice"><input type="radio" checked={access === 'named'} onChange={() => pick('named', machines)} /><span>{t('Selected machines')}</span></label>
         <label className="choice"><input type="radio" checked={access === 'none'} onChange={() => pick('none', [])} /><span>{t('No machines')}</span></label>
       </div>
+      {missing && <small ref={problem} className="form-field-error" role="alert">{t('Choose at least one, or No machines.')}</small>}
       {access === 'named' && (
         <div className="member-list">
           {(list.data?.machines ?? []).map(m => (

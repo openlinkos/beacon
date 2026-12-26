@@ -105,7 +105,7 @@ func (s *Server) oauthBroken(w http.ResponseWriter, r *http.Request, p *oauth.Pr
 func (s *Server) consentLabels() consentLabels {
 	return consentLabels{
 		Agent: s.t("Agent"), New: s.t("New agent"), Name: s.t("Name"),
-		Role: s.t("Role"), Machines: s.t("Machines"), Some: s.t("Only these"),
+		Role: s.t("Role"), Machines: s.t("Machines"), Some: s.t("Selected machines"),
 		Duration: s.t("Valid for"), Allow: s.t("Allow"), Deny: s.t("Deny"),
 		All:      s.t("All machines, clusters and databases, including those added later"),
 		Password: s.t("Password"), Code: s.t("Code"),
@@ -377,6 +377,9 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c := consentChoice{As: f.Get("as"), Name: strings.TrimSpace(f.Get("agent")), Preset: f.Get("preset"), Machines: store.AllAccess()}
+	if f.Get("machines") == "some" { // what they chose stays chosen, whatever else is asked again
+		c.Machines = store.NamedAccess(f["machine"]...)
+	}
 	i, err := strconv.Atoi(f.Get("duration"))
 	if err != nil || i < 0 || i >= len(oauth.Durations) {
 		i = 1
@@ -496,11 +499,15 @@ func (s *Server) consentNew(v *viewer, f url.Values, c *consentChoice) string {
 	if !store.PresetWithin(c.Preset, v.Account.Role) {
 		return s.t("Choose a role from the list.")
 	}
+	if c.Preset == store.PresetAuditor { // which signs in to no machine, and is asked for none
+		c.Machines = store.NamedAccess()
+		return ""
+	}
 	return s.consentMachines(v, f, c)
 }
 
 // consentMachines reads the machines the person chose into c, and returns what to ask again: no machine ticked
-// under only these, a machine that is not enrolled or that they do not reach.
+// under selected machines, a machine that is not enrolled or that they do not reach.
 func (s *Server) consentMachines(v *viewer, f url.Values, c *consentChoice) string {
 	reached := map[string]bool{}
 	for _, m := range s.Store.Machines() {

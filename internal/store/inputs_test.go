@@ -144,6 +144,75 @@ func TestInputInterrupted(t *testing.T) {
 	}
 }
 
+// TestReopenInput: a request whose values were refused is open again five times in all, by nobody but the filling that
+// was refused: never one that is open, declined or has an outcome, nor for a filling that came later.
+func TestReopenInput(t *testing.T) {
+	s, now := openTest(t)
+	owner(t, s, "olivia")
+	s.SetInputKey(inputKey(t, 1))
+	token, _, err := s.CreateToken("script", []string{"status:read"}, 90*24*time.Hour, "olivia")
+	if err != nil {
+		t.Fatal(err)
+	}
+	person, _ := s.AccountPrincipal("olivia")
+	fill := func(id string) InputRequest {
+		t.Helper()
+		*now = now.Add(time.Minute)
+		r, _, _, err := s.FillInput(id, person, noInputRecord)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	never := func(what string, r InputRequest) {
+		t.Helper()
+		before, _, _ := s.Input(r.ID)
+		if _, ok, err := s.ReopenInput(r, []byte("{}"), "bad_input"); ok || !errors.Is(err, ErrNotFound) {
+			t.Errorf("%s: open again: %v %v", what, ok, err)
+		}
+		if after, _, _ := s.Input(r.ID); after.State != before.State || after.Tries != before.Tries {
+			t.Errorf("%s: it is %+v, was %+v", what, after, before)
+		}
+	}
+
+	r := askedBy(t, s, token, "olivia")
+	never("nobody filled it in", r)
+	body := []byte(`{"note": "not-in-the-open", "v": {"$input": "v"}}`)
+	var first InputRequest
+	for n := 1; n <= MaxInputTries; n++ {
+		filled := fill(r.ID)
+		if n == 1 {
+			first = filled
+		} else {
+			never("an earlier filling", first)
+		}
+		got, ok, err := s.ReopenInput(filled, body, "bad_input")
+		if err != nil || ok != (n < MaxInputTries) || got.Tries != n || got.Refused != "bad_input" || (got.State == InputOpen) != ok || ok && got.By != "" {
+			t.Fatalf("refused %d times: %+v %v %v", n, got, ok, err)
+		}
+		if _, kept, _ := s.Input(r.ID); ok && string(kept) != string(body) {
+			t.Errorf("the call after %d refusals: %s", n, kept)
+		}
+	}
+	if _, _, _, err := s.FillInput(r.ID, person, noInputRecord); err == nil {
+		t.Error("filled in once more after the last refusal")
+	}
+
+	done := fill(askedBy(t, s, token, "olivia").ID)
+	if _, err := s.KeepInputAnswer(done.ID, 201, []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+	never("its call was made", done)
+	no, err := s.DeclineInput(askedBy(t, s, token, "olivia").ID, person, "", noInputRecord)
+	if err != nil {
+		t.Fatal(err)
+	}
+	never("declined", no)
+	if found := named(t, s, "not-in-the-open"); len(found) != 0 {
+		t.Errorf("the body is in the open: %q", found)
+	}
+}
+
 // TestInputAnswererAsOfNow: who may answer is read in the transaction that answers, so that a role taken away
 // after the request was opened, or a principal nobody checked, answers nothing.
 func TestInputAnswererAsOfNow(t *testing.T) {

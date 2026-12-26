@@ -1,11 +1,13 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
 	"strings"
 
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
 )
@@ -126,7 +128,21 @@ func (s *Server) auditNames(ctx context.Context, p store.Principal, f *store.Aud
 
 // fill names the targets of entries.
 func (n *auditNames) fill(entries []store.AuditEntry) {
-	for i := range entries {
-		entries[i].TargetName = n.of(entries[i].Action, entries[i].Target)
+	for i, e := range entries {
+		entries[i].TargetName = cmp.Or(callAsked(n.p.Lang, e.Action, e.Detail), n.of(e.Action, e.Target))
 	}
+}
+
+// callAsked is what the call of a request for a value does, in words, for an entry of the operation log about one: its
+// detail begins with the operation. Empty for any other entry, and for an operation that has no words (inputWords).
+func callAsked(lang i18n.Lang, action, detail string) string {
+	if action != "input_request" && action != "input_fill" && action != "input_decline" {
+		return ""
+	}
+	method, rest, _ := strings.Cut(detail, " ")
+	path, _, _ := strings.Cut(rest, " ")
+	if w, ok := inputWords[method+" "+strings.TrimRight(path, ":;")]; ok {
+		return w.summary(lang)
+	}
+	return ""
 }

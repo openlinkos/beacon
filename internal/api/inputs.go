@@ -652,14 +652,13 @@ func (s *Server) inputAudit(who bridge.Actor, action, note string) func(store.In
 		if o, err := s.inputRoute(r.Method, r.Path); err == nil {
 			route = o.Name()
 		}
-		if r.Vault != "" { // whose person's own words it would show
-			note = ""
-		}
+		detail := route + " of " + r.AskerName
 		if r.Tries > 0 && r.State == store.InputDone {
-			note = "attempt " + strconv.Itoa(r.Tries+1)
+			detail += "; attempt " + strconv.Itoa(r.Tries+1)
+		} else if note != "" && r.Vault == "" { // whose person's own words it would show
+			detail += "; " + note
 		}
-		return []store.AuditEntry{{Run: r.Run, Time: r.Answered, Actor: who.Name, Via: who.Via, Action: action, Target: r.ID,
-			Detail: strings.TrimSuffix(route+" of "+r.AskerName+"; "+note, "; ")}}
+		return []store.AuditEntry{{Run: r.Run, Time: r.Answered, Actor: who.Name, Via: who.Via, Action: action, Target: r.ID, Detail: detail}}
 	}
 }
 

@@ -166,8 +166,8 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
         }} />
         {part === 'role' && <AgentRoleField role={role} value={preset} custom={agent.preset === 'custom'} onChange={p => set({ preset: p })} />}
         {reaches && (
-          <Field label={t('Machines')} error={unchosen && noneChosen(reach) ? t('Choose at least one, or No machines.') : undefined}>
-            <MachinesPicker value={reach} machinesOnly={agent.machine_access === 'all' && !agent.everything} onChange={r => { setUnchosen(false); set({ reach: r }) }} />
+          <Field label={t('Machines')}>
+            <MachinesPicker value={reach} unchosen={unchosen} machinesOnly={agent.machine_access === 'all' && !agent.everything} onChange={r => { setUnchosen(false); set({ reach: r }) }} />
           </Field>
         )}
         {part === 'until' && (

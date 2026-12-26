@@ -178,8 +178,8 @@ export function ConnectAgent({ people, taken, onClose, onMade, onDone }: {
           )}
           <AgentRoleField role={roleOf(form.owner)} value={form.preset} onChange={preset => setForm({ ...form, preset })} />
           {form.preset !== 'auditor' && (
-            <Field label={t('Machines')} error={unchosen && noneChosen(form.reach) ? t('Choose at least one, or No machines.') : undefined}>
-              <MachinesPicker value={form.reach} onChange={reach => { setUnchosen(false); setForm({ ...form, reach }) }} />
+            <Field label={t('Machines')}>
+              <MachinesPicker value={form.reach} unchosen={unchosen} onChange={reach => { setUnchosen(false); setForm({ ...form, reach }) }} />
             </Field>
           )}
           {places.length > 0 && <VaultField places={places} value={form.vault} onChange={vault => setForm({ ...form, vault })} />}

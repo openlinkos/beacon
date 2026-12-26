@@ -117,30 +117,30 @@ var inputWords = map[string]inputWord{
 	},
 	"POST " + prefix + "vault/items": {
 		func(l i18n.Lang) string { return i18n.T(l, "Add a vault item") },
-		func(c inputCall, name string, _ bool) string {
+		func(c inputCall, _ string, _ bool) string {
 			item := cmp.Or(bodyText(c, "name"), i18n.T(c.lang, "Item"))
 			if len(textsOf(c.body["collection_ids"])) == 0 {
 				return i18n.T(c.lang, "Stored in the vault item %s in your personal vault.", item)
 			}
-			return i18n.T(c.lang, "Stored in the vault item %s in %s, where whoever can view the item can read it.", item, name)
+			return i18n.T(c.lang, "Stored in the vault item %s in %s, where whoever can view the item can read it.", item, c.place)
 		},
 	},
 	"PATCH " + prefix + "vault/items/{id}": {
 		func(l i18n.Lang) string { return i18n.T(l, "Change a vault item") },
 		func(c inputCall, name string, _ bool) string {
-			return i18n.T(c.lang, "Stored in the vault item %s, where whoever can view the item can read it.", name)
+			return i18n.T(c.lang, "Stored in the vault item %s in %s, where whoever can view the item can read it.", name, c.place)
 		},
 	},
 	"PUT " + prefix + "vault/items/{id}/password": {
 		func(l i18n.Lang) string { return i18n.T(l, "Change a vault item's password") },
 		func(c inputCall, name string, _ bool) string {
-			return i18n.T(c.lang, "Kept as the password of the vault item %s, where whoever can view the item can read it.", name)
+			return i18n.T(c.lang, "Kept as the password of the vault item %s in %s, where whoever can view the item can read it.", name, c.place)
 		},
 	},
 	"PUT " + prefix + "vault/items/{id}/totp": {
 		func(l i18n.Lang) string { return i18n.T(l, "Set a vault item's TOTP secret") },
 		func(c inputCall, name string, _ bool) string {
-			return i18n.T(c.lang, "Kept as the TOTP secret of the vault item %s, where whoever can view the item can read it.", name)
+			return i18n.T(c.lang, "Kept as the TOTP secret of the vault item %s in %s, where whoever can view the item can read it.", name, c.place)
 		},
 	},
 	"POST " + prefix + "vault/logins": {
@@ -171,7 +171,7 @@ func inputUse(c inputCall, t *InputTarget, r store.InputRequest) *InputUse {
 	use := &InputUse{}
 	name := cmp.Or(bodyText(c, "name"), bodyText(c, "type"))
 	if t != nil {
-		name = cmp.Or(t.Name, name)
+		name, c.place = cmp.Or(t.Name, name), t.place
 		use.Facts = slices.DeleteFunc(slices.Clone(t.Facts), func(f InputFact) bool { return !f.goes && f.New == "" })
 	} else {
 		use.Facts = newAddresses(c)

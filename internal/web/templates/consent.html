@@ -22,7 +22,7 @@
         <fieldset class="ol-fieldset"><legend class="ol-label">{{.L.Role}}</legend>
           {{range .Roles}}<label class="ol-check"><input class="ol-radio" type="radio" name="preset" value="{{.Value}}"{{if .Selected}} checked{{end}}><span>{{.Label}} <span class="ol-hint">{{.Help}}</span></span></label>
           {{end}}</fieldset>
-        <fieldset class="ol-fieldset"><legend class="ol-label">{{.L.Machines}}</legend>
+        <fieldset class="ol-fieldset bc-consent-machines"><legend class="ol-label">{{.L.Machines}}</legend>
           <label class="ol-check"><input class="ol-radio" type="radio" name="machines" value="all"{{if .AllMachines}} checked{{end}}><span>{{.L.All}}</span></label>
           {{if .Machines}}<label class="ol-check"><input class="ol-radio" type="radio" name="machines" value="some"{{if not .AllMachines}} checked{{end}}><span>{{.L.Some}}</span></label>
           <div class="ol-cluster">{{range .Machines}}<label class="ol-check"><input class="ol-checkbox" type="checkbox" name="machine" value="{{.Value}}"{{if .Selected}} checked{{end}}><span class="ol-mono">{{.Label}}</span></label>{{end}}</div>{{end}}
