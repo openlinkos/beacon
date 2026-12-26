@@ -424,6 +424,84 @@ func TestWriteFileWithSecrets(t *testing.T) {
 	}
 }
 
+// TestWhatACallerSendsIsOnRecordAsWritten: a caller who may not read a secret and tries values in what they send, the
+// command, its standard input or a file, reads no answer in the records of it. What the machine sends is without it.
+func TestWhatACallerSendsIsOnRecordAsWritten(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	ctx := context.Background()
+	const secret = "Quarry-13377-Saffron"
+	v := &testVault{items: map[string]string{"token": secret, "other": "Another-Value-07"}}
+	guesses := []string{"Quarry-13376-Saffron", secret, base64.StdEncoding.EncodeToString([]byte(secret)), "Quarry-13378-Saffron"}
+	list := strings.Join(guesses, " ")
+	recording := func(rec store.SessionRecord) string {
+		t.Helper()
+		b, err := e.g.d.Files.ReadFile(rec.Recording + ".cast")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+
+	command := "true " + list + `; test "$T" = x || cat >/dev/null; echo "it is $T"`
+	r, err := e.g.Run(ctx, vaultAgent, "box", RunInput{Command: command, Stdin: list + "\n", Vault: v, Secrets: []SecretRef{{ID: "token", Env: "T"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Stdout != "it is [secret:token]\n" {
+		t.Errorf("what the machine sent: %q", r.Stdout)
+	}
+	tr, err := e.g.Session(r.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recs, _, err := e.st.CommandRecords(store.RecordFilter{Session: r.Session})
+	if err != nil || len(recs) != 1 || recs[0].Command != command {
+		t.Errorf("the command record: %+v %v", recs, err)
+	}
+	if tr.Command != command || tr.Stdin != list+"\n" || tr.Stdout != "it is [secret:token]\n" {
+		t.Errorf("the transcript: %q, %q, %q", tr.Command, tr.Stdin, tr.Stdout)
+	}
+	if cast := recording(tr.SessionRecord); !strings.Contains(cast, list+`\n"`) || !strings.Contains(cast, "it is [secret:token]") {
+		t.Errorf("the recording: %s", cast)
+	}
+	// beside a secret that is the standard input itself, which is on record by its name
+	if r, err = e.g.Run(ctx, vaultAgent, "box", RunInput{Command: "true " + list + "; wc -c", Vault: v, Secrets: []SecretRef{{ID: "token", Stdin: true}}}); err != nil {
+		t.Fatal(err)
+	}
+	if tr, err = e.g.Session(r.Session); err != nil || tr.Command != "true "+list+"; wc -c" || tr.Stdin != "[secret:token]" {
+		t.Errorf("with the secret as its standard input: %q, %q, %v", tr.Command, tr.Stdin, err)
+	}
+	j, err := e.g.StartJob(ctx, vaultAgent, JobInput{Command: command, Machines: []string{"box"}, Vault: v, Secrets: []SecretRef{{ID: "token", Env: "T"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j = e.waitJob(t, j.ID); j.Command != command || j.Results[0].Output != "it is [secret:token]\n" {
+		t.Errorf("the job: %q, %+v", j.Command, j.Results)
+	}
+
+	path := filepath.ToSlash(filepath.Join(t.TempDir(), "guesses.conf"))
+	content := "tried = " + list + "\ntoken = {{secret:token}} {{secret:other}}\n"
+	w, err := e.g.WriteFileWith(ctx, vaultAgent, "box", WriteInput{Path: path, Content: content, Vault: v,
+		Secrets: []SecretFill{{ID: "token", Name: "token"}, {ID: "other", Name: "other"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "tried = "+list+"\ntoken = "+secret+" Another-Value-07\n" {
+		t.Errorf("the file: %q", got)
+	}
+	d, err := e.g.TransferDiffFor(ctx, owner, lastTransfer(t, e.st, path).Seq)
+	if err != nil || !strings.Contains(d.Diff, "+tried = "+list+"\n+token = [secret:token] [secret:other]\n") {
+		t.Errorf("the diff: %s %v", d.Diff, err)
+	}
+	if tr, err = e.g.Session(w.Session); err != nil {
+		t.Fatal(err)
+	}
+	if cast := recording(tr.SessionRecord); !strings.Contains(cast, "tried = "+list+`\ntoken = [secret:token] [secret:other]`) {
+		t.Errorf("the recording of the file: %s", cast)
+	}
+}
+
 // TestSecretsKeepTheRecordUp: a command whose output is held back until a secret could be told from it ends
 // with all of it on record.
 func TestSecretsKeepTheRecordUp(t *testing.T) {

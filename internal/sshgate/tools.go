@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -127,7 +128,6 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 			return Transcript{}, false, err
 		}
 		x.command, x.stdin, kept = given.command, given.stdin, given.kept
-		x.label = s.mask.String(x.label)
 	}
 	if err := s.start(x.kind, x.label); err != nil {
 		_ = sess.Close()
@@ -599,11 +599,14 @@ func (g *Gate) WriteFileWith(ctx context.Context, who Actor, machine string, in 
 		}
 		lent.scrub = earlier.scrub
 		lent.place = func(values []SecretValue, masks *mask.Masker) (placed, error) {
-			whole := fill(in.Content, in.Secrets, values)
+			whole, shown := fill(in.Content, in.Secrets, values), slices.Clone(values)
+			for i := range shown { // the values alone: what else the content says is the caller's, who knows it
+				shown[i].Value = masks.String(shown[i].Value)
+			}
 			if size = len(whole); size > maxFile {
 				return placed{}, fmt.Errorf("%w: content with its secrets is over 1 MiB", ErrTooLarge)
 			}
-			content = masks.String(whole)
+			content = fill(in.Content, in.Secrets, shown)
 			return placed{command: script(writeSecretScript, path, mode, "secrets"), stdin: []byte(whole), kept: []byte(content)}, nil
 		}
 		x.secrets = lent

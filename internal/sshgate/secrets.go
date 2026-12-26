@@ -20,9 +20,13 @@ import (
 )
 
 // A command and a file written may use secrets of the vault their caller never sees. The vault gives the
-// values once the session has its id, so that its record of the use names the session; from then on every
-// place where one could be kept or answered goes through the session's masker: the recording, the
-// transcript, a job's output, the command record, the chat.
+// values once the session has its id, so that its record of the use names the session; from then on all that the
+// machine sends goes through the session's masker before it is kept or answered: into the recording, the
+// transcript, a job's output, the diff of a file.
+//
+// What the caller sent (the command, its standard input, a file's content) is recorded as they wrote it, with a
+// secret's label where the secret went. Nobody looks for the values in it: the caller knows what they wrote, and
+// a record that hid a value there would tell them which of their guesses it is.
 //
 // The values reach the machine on the command's standard input, before the command's own, since sshd takes
 // no environment from its client unless it is told to, and what is on a command line every account of the
@@ -275,11 +279,11 @@ func (checkedSource) Check([]SecretField) error { return nil }
 // long, is on its standard input alone.
 func placeInCommand(command, stdin string, refs []SecretRef, values []SecretValue, masks *mask.Masker) placed {
 	var head, vars, files strings.Builder
-	tail, dir := stdin, "beacon-"+randomName()
+	tail, kept, dir := stdin, stdin, "beacon-"+randomName()
 	for i, r := range refs {
 		v := values[i].Value
 		if r.Stdin {
-			tail = v
+			tail, kept = v, masks.String(v)
 			continue
 		}
 		fmt.Fprintf(&head, "%d\n%s\n", strings.Count(v, "\n")+1, v)
@@ -290,7 +294,7 @@ func placeInCommand(command, stdin string, refs []SecretRef, values []SecretValu
 			fmt.Fprintf(&vars, "%s=$_beacon_dir/%d; export %s\n", r.File, i, r.File)
 		}
 	}
-	out := placed{command: command, stdin: []byte(tail), kept: []byte(masks.String(tail))}
+	out := placed{command: command, stdin: []byte(tail), kept: []byte(kept)}
 	if head.Len() == 0 {
 		return out
 	}

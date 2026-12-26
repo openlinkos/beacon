@@ -1479,7 +1479,7 @@ components:
         reason: {type: string, description: "Why, in the client's words (one line, at most 500 characters, cleaned), as given"}
         secrets:
           type: array
-          description: "The vault's secrets the command was given. The command and its output have [secret:ITEM] where a value was"
+          description: "The vault's secrets the command was given. Its output has [secret:ITEM] where a value was; the command is as the caller wrote it"
           items:
             type: object
             properties:
@@ -6320,7 +6320,7 @@ paths:
                 command: {type: string}
                 cwd: {type: string}
                 stdin: {type: string}
-                secrets: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/SecretForCommand"}, description: "Secrets of the vault for the command. They are never on its command line, and every record and the answer have [secret:ITEM] where the command printed one as it is; one it changed first is not found. Refused as the item's use is (vault.not_found), and on a Telnet device with secret.unsupported"}
+                secrets: {type: array, maxItems: 20, items: {$ref: "#/components/schemas/SecretForCommand"}, description: "Secrets of the vault for the command. They are never on its command line, and every record and the answer have [secret:ITEM] where the command printed one as it is; one it changed first is not found. The command and its stdin are recorded as sent. Refused as the item's use is (vault.not_found), and on a Telnet device with secret.unsupported"}
                 timeout: {type: integer, description: Seconds, default 120, at most 600}
                 account: {type: string, description: "The machine's account to run as"}
       responses:

@@ -716,8 +716,8 @@ func (s *session) finish(exit *int, reachedTarget bool) Transcript {
 	}
 	if commandKind(rec.Kind) || s.sent != nil {
 		t.raw = raw
-		// masked again: cleaned of a terminal's controls, a text may hold a value it did not hold before
-		t.Stdin, t.Stdout, t.Stderr = s.mask.String(clean(stdin)), s.mask.String(clean(raw)), s.mask.String(clean(stderr))
+		// the machine's masked again: cleaned of a terminal's controls, a text may hold a value it did not hold before
+		t.Stdin, t.Stdout, t.Stderr = clean(stdin), s.mask.String(clean(raw)), s.mask.String(clean(stderr))
 		if shell == nil {
 			s.commands.wait()
 			t.Commands, rec.Commands = ran, len(ran)
