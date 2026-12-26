@@ -20,7 +20,7 @@ import (
 const pw = `p@ss "w'ord" <&/9>`
 
 func TestValuesAreFoundInEachForm(t *testing.T) {
-	m := New(Secret{pw, "[secret:db]", false})
+	m := New(Secret{pw, "[secret:db]"})
 	j, _ := json.Marshal(map[string]string{"password": pw})
 	for what, text := range map[string]string{
 		"as it is": "x " + pw + " y", "json": string(j), "a query": "?p=" + url.QueryEscape(pw), "a path": "/p/" + url.PathEscape(pw),
@@ -36,13 +36,13 @@ func TestValuesAreFoundInEachForm(t *testing.T) {
 	if m.String("nothing here") != "nothing here" || (*Masker)(nil).String("x") != "x" {
 		t.Error("text without a value changed")
 	}
-	if New(Secret{"abc", "[secret:x]", false}) != nil || New(Secret{" ab \n", "[secret:x]", false}) != nil {
+	if New(Secret{"abc", "[secret:x]"}) != nil || New(Secret{" ab \n", "[secret:x]"}) != nil {
 		t.Error("a value too short to look for")
 	}
 }
 
 func TestAnEchoThatReadsBackslashes(t *testing.T) {
-	m := New(Secret{`a\nb\\c\td`, "[secret:x]", false})
+	m := New(Secret{`a\nb\\c\td`, "[secret:x]"})
 	if got := m.String("a\nb\\c\td " + `a\nb\\c\td`); got != "[secret:x] [secret:x]" {
 		t.Error(got)
 	}
@@ -50,7 +50,7 @@ func TestAnEchoThatReadsBackslashes(t *testing.T) {
 
 func TestLinesOfAKeyAreFound(t *testing.T) {
 	key := "-----BEGIN KEY-----\nAAAAB3NzaC1yc2E\nQmVhY29uIGlzIG\n-----END KEY-----\n"
-	m := New(Secret{key, "[secret:key]", false})
+	m := New(Secret{key, "[secret:key]"})
 	if got := m.String("a " + key + "b"); got != "a [secret:key]b" {
 		t.Errorf("the key: %q", got)
 	}
@@ -60,7 +60,7 @@ func TestLinesOfAKeyAreFound(t *testing.T) {
 }
 
 func TestOverlappingValuesLeaveNothing(t *testing.T) {
-	m := New(Secret{"abcdef", "[1]", false}, Secret{"defghi", "[2]", false}, Secret{"abcdefxyz", "[3]", false})
+	m := New(Secret{"abcdef", "[1]"}, Secret{"defghi", "[2]"}, Secret{"abcdefxyz", "[3]"})
 	for text, want := range map[string]string{
 		"-abcdefghi-": "-[1]-", "-abcdefxyz-": "-[3]-", "abcdefabcdef": "[1][1]", "abcdefxy": "[1]xy", "abcabcdef": "abc[1]", "defghidefghi.": "[2][2].",
 	} {
@@ -71,7 +71,7 @@ func TestOverlappingValuesLeaveNothing(t *testing.T) {
 }
 
 func TestALabelNeverSaysAValue(t *testing.T) {
-	m := New(Secret{"hunter22", "[secret:hunter22]", false})
+	m := New(Secret{"hunter22", "[secret:hunter22]"})
 	if got := m.String("is hunter22"); got != "is [secret]" {
 		t.Error(got)
 	}
@@ -79,7 +79,7 @@ func TestALabelNeverSaysAValue(t *testing.T) {
 
 // TestPiecesReadAsOneText: however a text is cut into pieces, what comes out is the same as of the whole.
 func TestPiecesReadAsOneText(t *testing.T) {
-	m := New(Secret{"s3cret-value", "[A]", false}, Secret{"value-other", "[B]", false}, Secret{"line one long\nline two long", "[C]", false})
+	m := New(Secret{"s3cret-value", "[A]"}, Secret{"value-other", "[B]"}, Secret{"line one long\nline two long", "[C]"})
 	rng := rand.New(rand.NewSource(1))
 	parts := []string{"s3cret-value", "value-other", "s3cret-", "value", "line one long", "\n", "line two long", " ", "s3", "x", "-other"}
 	for range 2000 {
@@ -106,7 +106,7 @@ func TestPiecesReadAsOneText(t *testing.T) {
 // TestControlsInsideAValue: whatever a terminal takes for a control and does not show may stand inside a value,
 // whose characters go and whose controls stay.
 func TestControlsInsideAValue(t *testing.T) {
-	m := New(Secret{"s3cret-value", "[A]", false}, Secret{"line one long\nline two long", "[C]", false})
+	m := New(Secret{"s3cret-value", "[A]"}, Secret{"line one long\nline two long", "[C]"})
 	for text, want := range map[string]string{
 		"x s3\x1b[01;31m\x1b[Kcret\x1b[m-value.":      "x [A]\x1b[01;31m\x1b[K\x1b[m.",
 		"\x1b[32ms3cret-value\x1b[0m":                 "\x1b[32m[A]\x1b[0m",
@@ -152,7 +152,7 @@ func TestControlsInsideAValue(t *testing.T) {
 // its length does: as it is, and in the same pieces, wherever it is cut.
 func TestAGuessIsNotAnswered(t *testing.T) {
 	const value = "sk-live-Zq8vN4tR7wXc2LpD6hJm"
-	m := New(Secret{value, "[secret:x]", false})
+	m := New(Secret{value, "[secret:x]"})
 	forms := map[string]string{"as it is": value, "in hexadecimal": hex.EncodeToString([]byte(value)), "in base64": base64.RawStdEncoding.EncodeToString([]byte(value)),
 		"in lines": "736b2d6c 6976652d\n5a713876 4e347452\n37775863 324c7044\n36684a6d", "escaped": strings.ReplaceAll(url.QueryEscape(value), "Z", "%5A")}
 	for what, form := range forms {
@@ -198,7 +198,7 @@ func pieces(m *Masker, parts ...string) (out []string) {
 // TestPiecesKeepWhereTheyCameFrom: each part comes out with its own time and place, and a value that two places
 // share is found.
 func TestPiecesKeepWhereTheyCameFrom(t *testing.T) {
-	m := New(Secret{"s3cret-value", "[A]", false})
+	m := New(Secret{"s3cret-value", "[A]"})
 	s, at := m.Stream(), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	got := s.Pieces([]byte(strings.Repeat("a", 300)), 1, at)
 	got = append(got, s.Pieces([]byte("b s3cre"), 1, at.Add(time.Second))...)
@@ -236,7 +236,7 @@ const awkward = `wJalr/XUtn$FEMI"K7&MDENG!bPx'RfiCY<EX>MPLE KEY+0123456789\abc%4
 
 // TestWaysProgramsWriteAValue: as the writers of each format leave it, exactly.
 func TestWaysProgramsWriteAValue(t *testing.T) {
-	m := New(Secret{awkward, "[secret:x]", false})
+	m := New(Secret{awkward, "[secret:x]"})
 	b64 := base64.StdEncoding.EncodeToString([]byte(awkward))
 	digits := hex.EncodeToString([]byte(awkward))
 	lines := func(s string, n int, with string) string {
@@ -308,7 +308,7 @@ func TestProgramsPrintTheValue(t *testing.T) {
 		t.Skip("the programs are a Unix system's")
 	}
 	const secret = `wJalr/XUtn$FEMI"K7&MDENG!bPxRfiCYEXAMPLEKEY+0123456789abcdefghij` // as long as an API key, with symbols in it
-	m := New(Secret{secret, "[secret:x]", false})
+	m := New(Secret{secret, "[secret:x]"})
 	for _, c := range []struct{ prog, script string }{
 		{"base64", `printf %s "$X" | base64 -b 76 2>/dev/null || printf %s "$X" | base64`}, // GNU's default is 76 columns
 		{"openssl", `printf %s "$X" | openssl base64`},
@@ -353,7 +353,7 @@ func TestProgramsPrintTheValue(t *testing.T) {
 // ways is read in no time.
 func TestManyReadingsOfAText(t *testing.T) {
 	for _, value := range []string{`\\\\\\\\`, `''''''''`, `%25%25%25`, `&amp;&amp;`, `""""""`, `a\nb\tc\u0041`} {
-		m := New(Secret{value, "[A]", false})
+		m := New(Secret{value, "[A]"})
 		quoted, _ := json.Marshal(value)
 		for _, text := range []string{value, string(quoted), url.QueryEscape(value), html.EscapeString(value), "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"} {
 			if got := m.String("x" + text + "y"); !strings.Contains(got, "[A]") || strings.Contains(got, value) {
@@ -361,7 +361,7 @@ func TestManyReadingsOfAText(t *testing.T) {
 			}
 		}
 	}
-	m, start := New(Secret{strings.Repeat(`\`, 40), "[A]", false}), time.Now()
+	m, start := New(Secret{strings.Repeat(`\`, 40), "[A]"}), time.Now()
 	m.String(strings.Repeat(`\`, 20000) + "x")
 	if d := time.Since(start); d > 20*time.Second {
 		t.Errorf("it took %s", d)

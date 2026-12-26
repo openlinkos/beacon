@@ -64,7 +64,7 @@ func patternsOf(s Secret) []*pattern {
 		}
 	}
 	trimmed := strings.TrimSpace(s.Value)
-	if trimmed == "" || len(trimmed) < Shortest && !s.Own {
+	if len(trimmed) < Shortest {
 		return nil
 	}
 	plain := []string{s.Value, trimmed, echoed(s.Value), echoed(trimmed)}
@@ -78,13 +78,6 @@ func patternsOf(s Secret) []*pattern {
 	}
 	for _, v := range plain {
 		add(pattern{text: []byte(v)})
-		if s.Own { // and as a name in lower case, or on one line
-			add(pattern{text: []byte(strings.ToLower(v))})
-			add(pattern{text: []byte(strings.Join(strings.Fields(v), " "))})
-		}
-	}
-	if len(trimmed) < Shortest { // the code of less is found in anything
-		return out
 	}
 	for _, v := range []string{s.Value, trimmed} {
 		add(pattern{text: []byte(hex.EncodeToString([]byte(v))), fold: true, every: 2})
