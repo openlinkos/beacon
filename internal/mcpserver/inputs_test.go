@@ -50,12 +50,18 @@ func TestRequestInputTool(t *testing.T) {
 	other := connect(t, srv.URL+"/mcp", e.Token(t, "other", "status:read", "alerts:write"))
 
 	ask := map[string]any{"method": "POST", "path": "/api/v1/alerts/" + testutil.GroupID() + "/notes", "body": map[string]any{"text": map[string]any{"$input": "words"}},
-		"inputs": []any{map[string]any{"name": "words", "label": "What you saw"}}, "reason": "The note is yours to write"}
+		"inputs": []any{map[string]any{"name": "words", "label": "What you saw", "secret": false}}, "reason": "The note is yours to write", "to": "olivia"}
 	for what, change := range map[string]func(map[string]any){
 		"auth.scope: ":                func(m map[string]any) { m["path"] = "/api/v1/groups" },
 		"bad_input: reason":           func(m map[string]any) { delete(m, "reason") },
 		"bad_input: path":             func(m map[string]any) { m["path"] = "https://example.com/" },
 		"bad_input: an input request": func(m map[string]any) { m["path"] = "/api/v1/inputs" },
+		"input.not_secret_field: ": func(m map[string]any) {
+			m["inputs"] = []any{map[string]any{"name": "words", "label": "What you saw"}}
+		},
+		"input.ambiguous_key: ": func(m map[string]any) {
+			m["body"] = json.RawMessage(`{"text": {"$input": "words"}, "text": "mine"}`)
+		},
 	} {
 		in := map[string]any{}
 		for k, v := range ask {
@@ -93,7 +99,7 @@ func TestRequestInputTool(t *testing.T) {
 		t.Fatalf("filling in: %d", resp.StatusCode)
 	}
 	res, text = call(t, s, "request_input", map[string]any{"id": v.ID})
-	if v = read(text); res.IsError || v.State != "done" || v.Status != 201 || strings.Contains(text, "Smoke-And-Mirrors") || !strings.Contains(string(v.Answer), "[words]") {
+	if v = read(text); res.IsError || v.State != "done" || v.Status != 201 || strings.Contains(text, "Smoke-And-Mirrors") || v.Error != "" {
 		t.Errorf("the outcome: %s", text)
 	}
 }

@@ -86,7 +86,7 @@ func TestSetAndComparePassword(t *testing.T) {
 	}
 
 	// set: with edit, keeping the old password in the history
-	got, err := e.v.SetPassword(e.ctx, e.bob, "extension", own.ID, "Correct-Horse-10")
+	got, err := e.v.SetPassword(e.ctx, e.bob, "extension", own.ID, "Correct-Horse-10", 0)
 	if err != nil || got.Revision != 2 {
 		t.Fatalf("set: %+v %v", got, err)
 	}
@@ -95,26 +95,26 @@ func TestSetAndComparePassword(t *testing.T) {
 		str(r.Login.Username) != "app" || str(r.Notes) != "primary database" || len(r.Login.URIs) != 1 {
 		t.Fatalf("after: %+v %+v", r.Login, r.PasswordHistory)
 	}
-	if _, err := e.v.SetPassword(e.ctx, e.bob, "extension", edited.ID, "Edited-Pass-2"); err != nil {
+	if _, err := e.v.SetPassword(e.ctx, e.bob, "extension", edited.ID, "Edited-Pass-2", 0); err != nil {
 		t.Fatalf("a login bob edits: %v", err)
 	}
-	_, err = e.v.SetPassword(e.ctx, e.bob, "extension", viewed.ID, "x")
+	_, err = e.v.SetPassword(e.ctx, e.bob, "extension", viewed.ID, "x", 0)
 	want(t, err, ErrDenied, "a login bob only views")
-	_, err = e.v.SetPassword(e.ctx, e.bob, "extension", note.ID, "x")
+	_, err = e.v.SetPassword(e.ctx, e.bob, "extension", note.ID, "x", 0)
 	want(t, err, ErrInput, "a note's password")
-	_, err = e.v.SetPassword(e.ctx, e.bob, "extension", own.ID, "")
+	_, err = e.v.SetPassword(e.ctx, e.bob, "extension", own.ID, "", 0)
 	want(t, err, ErrInput, "an empty password")
-	_, err = e.v.SetPassword(e.ctx, e.carol, "extension", own.ID, "x")
+	_, err = e.v.SetPassword(e.ctx, e.carol, "extension", own.ID, "x", 0)
 	want(t, err, ErrNotFound, "someone else's login")
-	_, err = e.v.SetPassword(e.ctx, e.agent, "api", own.ID, "x")
+	_, err = e.v.SetPassword(e.ctx, e.agent, "api", own.ID, "x", 0)
 	want(t, err, ErrNotFound, "an agent without a grant")
 	// in the console, a reprompt login changes as any other
-	if _, err := e.v.SetPassword(e.ctx, e.bob, "console", bank.ID, "bank-pass-456"); err != nil {
+	if _, err := e.v.SetPassword(e.ctx, e.bob, "console", bank.ID, "bank-pass-456", 0); err != nil {
 		t.Fatalf("a reprompt login from the console: %v", err)
 	}
 	if _, err := e.v.Trash(e.ctx, e.bob, "console", own.ID); err != nil {
 		t.Fatal(err)
 	}
-	_, err = e.v.SetPassword(e.ctx, e.bob, "extension", own.ID, "x")
+	_, err = e.v.SetPassword(e.ctx, e.bob, "extension", own.ID, "x", 0)
 	want(t, err, ErrInput, "a login in the trash")
 }

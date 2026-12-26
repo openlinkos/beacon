@@ -1,0 +1,252 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+// A secret a person fills in may stand only where the operation takes one: in a field that the API seals and
+// never answers, and that no record holds. So nothing has to look for the value in what comes back, which would
+// tell whoever plants a guess there whether it was right. openapi.yaml marks these fields, and only what it marks
+// takes a secret: writeOnly, or x-secret where one schema serves a request and an answer, for every field of a
+// free map, or, given as an object, for a field that is one beside other fields of these values.
+
+// takesSecret reports whether a field of object with the schema s takes a secret.
+func takesSecret(s, object map[string]any) bool {
+	switch when := s["x-secret"].(type) {
+	case bool:
+		return when
+	case map[string]any:
+		for name, value := range when {
+			if object[name] != value {
+				return false
+			}
+		}
+		return true
+	}
+	return s["writeOnly"] == true
+}
+
+// personsOwn reports whether a field takes the person's own password, which nobody asks them for: writeOnly, and
+// said to be no secret an input request may ask for.
+func personsOwn(s map[string]any) bool { return s["writeOnly"] == true && s["x-secret"] == false }
+
+// formsOf are the schema v and those it is made of, whichever of them a value then has.
+func formsOf(v any) []map[string]any {
+	s, _ := v.(map[string]any)
+	if s == nil {
+		return nil
+	}
+	out := []map[string]any{s}
+	for _, word := range []string{"allOf", "oneOf", "anyOf"} {
+		for _, x := range sequence(s[word]) {
+			out = append(out, formsOf(x)...)
+		}
+	}
+	return out
+}
+
+// fieldOf are the schemas of the field name of an object that has the schemas forms.
+func fieldOf(forms []map[string]any, name string) (out []map[string]any) {
+	for _, s := range forms {
+		fields, _ := s["properties"].(map[string]any)
+		if x, ok := fields[name]; ok {
+			out = append(out, formsOf(x)...)
+		} else {
+			out = append(out, formsOf(s["additionalProperties"])...)
+		}
+	}
+	return out
+}
+
+// blank is a place of a body where a value goes, and what the operation says of it.
+type blank struct {
+	name, at    string
+	secret, own bool // it takes a secret; it takes the person's own password
+}
+
+// blanksOf are the blanks of v, a body or a part of one at a place, which has the schemas forms.
+func blanksOf(forms []map[string]any, v any, at string, secret, own bool) (out []blank) {
+	switch v := v.(type) {
+	case []any:
+		var items []map[string]any
+		for _, s := range forms {
+			items = append(items, formsOf(s["items"])...)
+		}
+		for i, x := range v {
+			out = append(out, blanksOf(items, x, at+"["+strconv.Itoa(i)+"]", secret, own)...)
+		}
+	case map[string]any:
+		if name, is, _ := blankOf(v); is {
+			return []blank{{name, at, secret, own}}
+		}
+		for _, name := range slices.Sorted(maps.Keys(v)) {
+			field := fieldOf(forms, name)
+			out = append(out, blanksOf(field, v[name], placeOf(at, name),
+				secret || slices.ContainsFunc(field, func(s map[string]any) bool { return takesSecret(s, v) }),
+				own || slices.ContainsFunc(field, personsOwn))...)
+		}
+	}
+	return out
+}
+
+// secretFields names the fields of a body with the schema v that take a secret, in the order of their names.
+func secretFields(v any) []string {
+	var out []string
+	add := func(name string) {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	var walk func(v any, at string)
+	field := func(x any, at string) {
+		for _, s := range formsOf(x) {
+			switch when := s["x-secret"].(type) {
+			case map[string]any:
+				var beside []string
+				for _, name := range slices.Sorted(maps.Keys(when)) {
+					beside = append(beside, fmt.Sprintf("%s %v", name, when[name]))
+				}
+				add(at + " (" + strings.Join(beside, ", ") + ")")
+				return
+			default:
+				if !takesSecret(s, nil) {
+					continue
+				}
+				if slices.Contains(schemaTypes(s), "object") {
+					at += ".*"
+				}
+				add(at)
+				return
+			}
+		}
+		walk(x, at)
+	}
+	walk = func(v any, at string) {
+		for _, s := range formsOf(v) {
+			fields, _ := s["properties"].(map[string]any)
+			for _, name := range slices.Sorted(maps.Keys(fields)) {
+				field(fields[name], placeOf(at, name))
+			}
+			if s["items"] != nil {
+				field(s["items"], at+"[]")
+			}
+			if s["additionalProperties"] != nil {
+				field(s["additionalProperties"], at+".*")
+			}
+		}
+	}
+	walk(v, "")
+	return out
+}
+
+// checkSecretPlaces refuses a request that asks for a secret where the operation takes none, and one that asks for
+// the person's own password, whatever it says of it.
+func checkSecretPlaces(o *Operation, in InputAsk) error {
+	secret := map[string]bool{}
+	for _, f := range in.Inputs {
+		secret[f.Name] = f.Secret == nil || *f.Secret
+	}
+	for _, b := range blanksOf(formsOf(o.Body), any(in.Body), "", false, false) {
+		if b.own {
+			return &InputProblem{http.StatusBadRequest, "input.not_secret_field", b.at + " is the person's own password, which nobody asks them for"}
+		}
+		if !secret[b.name] || b.secret {
+			continue
+		}
+		takes := "it has no field for a secret"
+		if fields := secretFields(o.Body); len(fields) > 0 {
+			takes = "its fields for a secret are " + strings.Join(fields, ", ")
+		}
+		return &InputProblem{http.StatusBadRequest, "input.not_secret_field", fmt.Sprintf(
+			"%s of %s can be read later, so it takes no secret; %s. Ask for a value that is no secret with secret: false", placeName(b.at), o.Name(), takes)}
+	}
+	return nil
+}
+
+// foldKey is a key as encoding/json compares it with a field's name where the two differ: without case, by
+// Unicode's simple folding.
+func foldKey(key string) string {
+	return strings.Map(func(r rune) rune {
+		least := r
+		for x := unicode.SimpleFold(r); x != r; x = unicode.SimpleFold(x) {
+			least = min(least, x)
+		}
+		return least
+	}, key)
+}
+
+// oneReading refuses a JSON document that two readers may read differently: with a key twice in one object, or
+// with keys that only case or Unicode folding tells apart, from each other or from the name of a field in schema.
+// The person would be shown the one, and the operation could take the other.
+func oneReading(raw []byte, schema any) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	return readOnce(dec, formsOf(schema), "")
+}
+
+func ambiguous(at, key, other string) error {
+	if key == other {
+		return &InputProblem{http.StatusBadRequest, "input.ambiguous_key", fmt.Sprintf("%s has the key %s twice", placeName(at), strconv.QuoteToASCII(key))}
+	}
+	return &InputProblem{http.StatusBadRequest, "input.ambiguous_key", fmt.Sprintf("in %s the key %s is read as %s too; keep one, written as the operation has it",
+		placeName(at), strconv.QuoteToASCII(key), strconv.QuoteToASCII(other))}
+}
+
+func readOnce(dec *json.Decoder, forms []map[string]any, at string) error {
+	t, err := dec.Token()
+	if err != nil {
+		return errors.New("not JSON")
+	}
+	switch t {
+	case json.Delim('['):
+		var items []map[string]any
+		for _, s := range forms {
+			items = append(items, formsOf(s["items"])...)
+		}
+		for i := 0; dec.More(); i++ {
+			if err := readOnce(dec, items, at+"["+strconv.Itoa(i)+"]"); err != nil {
+				return err
+			}
+		}
+	case json.Delim('{'):
+		known := map[string]string{foldKey(blankKey): blankKey}
+		for _, s := range forms {
+			fields, _ := s["properties"].(map[string]any)
+			for name := range fields {
+				known[foldKey(name)] = name
+			}
+		}
+		seen := map[string]string{}
+		for dec.More() {
+			k, err := dec.Token()
+			key, isKey := k.(string)
+			if err != nil || !isKey {
+				return errors.New("not JSON")
+			}
+			folded := foldKey(key)
+			if other, twice := seen[folded]; twice {
+				return ambiguous(at, key, other)
+			}
+			if name, ok := known[folded]; ok && name != key {
+				return ambiguous(at, key, name)
+			}
+			seen[folded] = key
+			if err := readOnce(dec, fieldOf(forms, key), placeOf(at, key)); err != nil {
+				return err
+			}
+		}
+	default:
+		return nil
+	}
+	_, err = dec.Token()
+	return err
+}

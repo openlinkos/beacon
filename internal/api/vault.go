@@ -369,11 +369,14 @@ type passwordBody struct {
 
 // vaultSetPassword changes a login's password, the old one to its history.
 func vaultSetPassword(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	var in passwordBody
+	var in struct {
+		passwordBody
+		Revision int64 `json:"revision"`
+	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	it, err := v.SetPassword(r.Context(), p, viaOf(r), r.PathValue("id"), in.Password)
+	it, err := v.SetPassword(r.Context(), p, viaOf(r), r.PathValue("id"), in.Password, in.Revision)
 	vaultAnswer(w, http.StatusOK, it, err)
 }
 
@@ -391,12 +394,13 @@ func vaultComparePassword(w http.ResponseWriter, r *http.Request, p store.Princi
 // QR code on the page.
 func vaultSetTOTP(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
 	var in struct {
-		TOTP string `json:"totp"`
+		TOTP     string `json:"totp"`
+		Revision int64  `json:"revision"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	it, err := v.SetTOTP(r.Context(), p, viaOf(r), r.PathValue("id"), in.TOTP)
+	it, err := v.SetTOTP(r.Context(), p, viaOf(r), r.PathValue("id"), in.TOTP, in.Revision)
 	vaultAnswer(w, http.StatusOK, it, err)
 }
 

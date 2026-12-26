@@ -223,3 +223,69 @@ func TestMigrateSignInCeilings(t *testing.T) {
 		t.Errorf("a later sign-in was moved: %+v", g)
 	}
 }
+
+// TestMigrationKeepsCeilingsThatBindLater: a sign-in held to the machines its consent named keeps that ceiling
+// while any rule on record could take the agent beyond it: one that begins later, is switched off, has ended or
+// lasts longer, or that selects by a group, a label or a database. So the move never gives it more, then or
+// later; one whose agent has nothing beyond it follows the agent.
+func TestMigrationKeepsCeilingsThatBindLater(t *testing.T) {
+	const day = 24 * time.Hour
+	names := func(n ...string) MachineSelector { return MachineSelector{Names: n} }
+	for _, x := range []struct {
+		name string
+		rule func(now time.Time) AccessRule
+		goes bool
+	}{
+		{"begins later", func(now time.Time) AccessRule {
+			return AccessRule{Machines: names("edge-2"), ValidFrom: now.Add(7 * day)}
+		}, false},
+		{"switched off", func(time.Time) AccessRule { return AccessRule{Machines: names("edge-2"), Disabled: true} }, false},
+		{"every machine later", func(now time.Time) AccessRule {
+			return AccessRule{Machines: MachineSelector{All: true}, ValidFrom: now.Add(7 * day)}
+		}, false},
+		{"a label", func(time.Time) AccessRule {
+			return AccessRule{Machines: MachineSelector{Labels: []LabelSelector{{Key: "zone", Value: "a"}}}}
+		}, false},
+		{"databases later", func(now time.Time) AccessRule {
+			return AccessRule{Databases: MachineSelector{All: true}, ValidFrom: now.Add(7 * day)}
+		}, false},
+		{"the same machine later", func(now time.Time) AccessRule {
+			return AccessRule{Machines: names("edge-1"), ValidFrom: now.Add(7 * day)}
+		}, true},
+		{"nothing more", nil, true},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			s, now := openTest(t)
+			owner(t, s, "alice")
+			for _, m := range []string{"edge-1", "edge-2"} {
+				if err := s.PutMachine(Machine{Name: m, Address: "192.0.2.10:22", User: "ops", HostKey: "ssh-ed25519 AAAA", Labels: map[string]string{"zone": m}, Added: *now}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.CreateAgent(Agent{Name: "codex", Owner: "alice", Preset: "operator", MachineAccess: NamedAccess("edge-1")}); err != nil {
+				t.Fatal(err)
+			}
+			if x.rule != nil {
+				r := x.rule(*now)
+				r.Name, r.Subjects = "more", []Subject{{Kind: SubjectAgent, Name: "codex"}}
+				if _, _, err := s.SaveAccessRule(r, 0, "test", "cli", nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			in, err := s.CreateGrant(Grant{Agent: "codex", Client: "c", ClientName: "C", MachineAccess: NamedAccess("edge-1"), Expires: now.Add(30 * day)}, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.MigrateSignInCeilings(); err != nil {
+				t.Fatal(err)
+			}
+			if g, _ := s.Grant(in.Grant.ID); g.IsAll() != x.goes {
+				t.Errorf("its ceiling is %s now", g.String())
+			}
+			*now = now.Add(8 * day)
+			if p, ok := s.PrincipalWith("agent:codex", "grant:"+in.Grant.ID); !ok || p.Reaches("edge-2") || !p.Reaches("edge-1") {
+				t.Errorf("a sign-in consented to for edge-1 alone reaches edge-2 after the move, or no longer edge-1: %v", ok)
+			}
+		})
+	}
+}

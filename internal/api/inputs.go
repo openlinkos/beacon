@@ -2,12 +2,12 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -20,17 +20,20 @@ import (
 	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/bridge"
-	"github.com/openlinkos/beacon/internal/mask"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
 // Input requests: an agent prepares a call of this API with blanks in its body, {"$input": "NAME"} where a
 // value goes that it should not see, and a person fills them in. Beacon then makes the call as the agent
-// (call.go), once, and the agent reads its answer without the values. It is no approval: the person
-// gives values, not leave, and lends no right of theirs, so the call does what the agent could do.
+// (call.go), once, and the agent reads what became of it. It is no approval: the person gives values, not
+// leave, and lends no right of theirs, so the call does what the agent could do.
 //
-// An agent chooses where the values go, and may choose a place it can read them from later. So the person is
-// shown every place of each value, as Beacon read it from the body, beside the agent's own words.
+// The agent never reads a secret filled in, by how this is built and not by looking for it afterwards: one may
+// stand only in a field that the API seals and never answers (inputs_fields.go), and of the answer the agent
+// reads the status, an error, and what names the thing. The agent chooses where a value goes, so the person is
+// shown every place of it, as Beacon read it from the body, and the object the call changes as it is now, and
+// what they fill in goes to that object as they saw it or nowhere (inputs_target.go).
 
 func init() {
 	Routes = append(Routes, "GET /api/v1/inputs", "POST /api/v1/inputs", "GET /api/v1/inputs/{id}",
@@ -46,10 +49,9 @@ func (s *Server) registerInputs(mux *http.ServeMux) {
 }
 
 // The most of an input request, and of its call: how long that may take, within what the server gives an
-// answer, of the person who waits, and how much of its answer is kept.
+// answer, of the person who waits.
 const (
-	inputCallTime  = 100 * time.Second
-	maxInputAnswer = 256 << 10
+	inputCallTime = 100 * time.Second
 
 	maxInputs     = 10
 	maxInputLabel = 80
@@ -66,6 +68,9 @@ type InputAsk struct {
 	Inputs []InputAskFor  `json:"inputs" jsonschema:"the values to be filled in, at most 10"`
 	Reason string         `json:"reason" jsonschema:"why, in one line the person reads"`
 	To     string         `json:"to,omitempty" jsonschema:"the username of the person to ask; your owner by default"`
+
+	// Raw is the body as it was sent, which has what a map of it has lost: a key given twice.
+	Raw json.RawMessage `json:"-"`
 }
 
 // InputAskFor is one value asked for. It is a secret unless it says otherwise.
@@ -77,7 +82,7 @@ type InputAskFor struct {
 	Multiline bool   `json:"multiline,omitempty" jsonschema:"for a value of several lines, such as a private key"`
 }
 
-// InputView is an input request as whoever may read it does. Answer is for who asked alone.
+// InputView is an input request as whoever may read it does. Target is for the person who may fill it in.
 type InputView struct {
 	ID         string          `json:"id"`
 	URL        string          `json:"url"`
@@ -89,6 +94,7 @@ type InputView struct {
 	Path       string          `json:"path"`
 	Summary    string          `json:"summary,omitempty"`
 	Body       json.RawMessage `json:"body,omitempty"`
+	Target     *InputTarget    `json:"target,omitempty"`
 	Inputs     []InputFor      `json:"inputs"`
 	Reason     string          `json:"reason"`
 	Run        string          `json:"run,omitempty"`
@@ -98,8 +104,23 @@ type InputView struct {
 	AnsweredAt time.Time       `json:"answered_at,omitzero"`
 	Note       string          `json:"note,omitempty"`
 	Status     int             `json:"status,omitempty"`
+	Code       string          `json:"code,omitempty"`
 	Error      string          `json:"error,omitempty"`
-	Answer     json.RawMessage `json:"answer,omitempty"`
+	Answer     *InputAnswer    `json:"answer,omitempty"`
+}
+
+// InputAnswer is what is kept of the answer of a filled call: what names the thing it made or changed.
+type InputAnswer struct {
+	ID      any `json:"id,omitempty"`
+	Name    any `json:"name,omitempty"`
+	Version any `json:"version,omitempty"`
+}
+
+// inputOutcome is what became of a filled call, as it is kept.
+type inputOutcome struct {
+	Code   string       `json:"code,omitempty"`
+	Error  string       `json:"error,omitempty"`
+	Answer *InputAnswer `json:"answer,omitempty"`
 }
 
 // InputFor is one value of a request, with every place of the body it goes to.
@@ -294,7 +315,7 @@ func (s *Server) AskInput(ctx context.Context, p store.Principal, who bridge.Act
 	if p.Person() {
 		return InputView{}, badInput("you know the values: make the call itself; an input request is how an agent or a token asks a person")
 	}
-	r := store.InputRequest{Method: in.Method, Path: in.Path, Reason: store.CleanText(in.Reason, 200, false), Run: who.Run, To: in.To}
+	r := store.InputRequest{Method: in.Method, Path: in.Path, AskerName: p.Name(), Owner: p.User, Reason: store.CleanText(in.Reason, 200, false), Run: who.Run, To: in.To}
 	route, err := s.inputRoute(in.Method, in.Path)
 	if err != nil {
 		return InputView{}, badInput("%s", err)
@@ -304,6 +325,14 @@ func (s *Server) AskInput(ctx context.Context, p store.Principal, who bridge.Act
 	}
 	if r.Reason == "" {
 		return InputView{}, badInput("reason says in one line why a person should fill this in")
+	}
+	if len(in.Raw) > 0 {
+		if err := oneReading(in.Raw, route.Body); err != nil {
+			return InputView{}, err
+		}
+		if in.Body, err = decodeBody(in.Raw); err != nil {
+			return InputView{}, badInput("body is a JSON object with the call's fields")
+		}
 	}
 	found := map[string][]string{}
 	if err := places(in.Body, "", found); err != nil {
@@ -319,18 +348,31 @@ func (s *Server) AskInput(ctx context.Context, p store.Principal, who bridge.Act
 	if err != nil || len(body) > maxInputBody {
 		return InputView{}, badInput("body has at most %d KB of JSON", maxInputBody>>10)
 	}
-	if r.To, err = s.inputPerson(p, in.To); err != nil {
+	if len(in.Raw) == 0 { // a body of our own making, whose keys may still differ by their case
+		if err := oneReading(body, route.Body); err != nil {
+			return InputView{}, err
+		}
+	}
+	if err := s.checkCall(ctx, p, who, route, in, found); err != nil { // first, as it knows only what p may see
 		return InputView{}, err
 	}
-	if err := s.checkCall(ctx, p, who, route, in, found); err != nil {
+	if err := checkSecretPlaces(route, in); err != nil {
+		return InputView{}, err
+	}
+	r.Vault = s.personalOf(newInputCall(route, r, in.Body, i18n.EN))
+	if r.To, err = s.inputPerson(p, in.To, r.Vault); err != nil {
+		return InputView{}, err
+	}
+	if err := s.checkTarget(newInputCall(route, r, in.Body, i18n.EN), r); err != nil {
 		return InputView{}, err
 	}
 	r, err = s.Auth.Store.AskInput(p, r, body, func(r store.InputRequest) []store.AuditEntry {
-		detail := route.Name() + ": " + strings.Join(inputNames(r), ", ")
-		if r.To != "" {
-			detail += "; asks " + r.To
+		detail, reason := route.Name()+": "+strings.Join(inputNames(r), ", "), who.Reason
+		if r.Vault != "" { // what is asked for a personal vault, and why, is its person's to know
+			detail, reason = route.Name(), ""
 		}
-		return []store.AuditEntry{{Run: who.Run, Reason: who.Reason, Time: r.Created, Actor: who.Name, Via: who.Via, Action: "input_request", Target: r.ID, Detail: detail}}
+		detail += "; asks " + r.To
+		return []store.AuditEntry{{Run: who.Run, Reason: reason, Time: r.Created, Actor: who.Name, Via: who.Via, Action: "input_request", Target: r.ID, Detail: detail}}
 	})
 	if errors.Is(err, store.ErrNotFound) {
 		return InputView{}, &InputProblem{http.StatusUnauthorized, "auth.invalid", "the credential you ask with has ended"}
@@ -382,11 +424,40 @@ func inputFields(in []InputAskFor, found map[string][]string) ([]store.InputFiel
 	return out, nil
 }
 
-// inputPerson is whom a request asks: the person named, who has to be one who may fill it in, else the
-// agent's own; "" for a token of its own, which every owner may answer.
-func (s *Server) inputPerson(p store.Principal, to string) (string, error) {
-	if to == "" || to == p.User {
-		return p.User, nil
+// checkTarget refuses a request for a secret whose call changes something the person cannot be shown: what is not
+// there, or what no description of its route says.
+func (s *Server) checkTarget(c inputCall, r store.InputRequest) error {
+	if !asksSecret(r) {
+		return nil
+	}
+	switch t := s.inputTarget(c); {
+	case t == nil && changesObject(c.route):
+		return &InputProblem{http.StatusBadRequest, "input.not_secret_field", "nobody can be shown what " + c.route.Name() + " changes, so it takes no secret from a person"}
+	case t != nil && t.Gone:
+		return errNoTarget
+	}
+	return nil
+}
+
+var errNoTarget = &InputProblem{http.StatusNotFound, "input.no_target", "what this call changes, or keeps the value in, is not there"}
+
+func asksSecret(r store.InputRequest) bool {
+	return slices.ContainsFunc(r.Inputs, func(f store.InputField) bool { return f.Secret })
+}
+
+// inputPerson is whom a request asks, the one person who may fill it in: the person named, who has to be the
+// asker's own or administer, else the asker's own. A token of its own has none and names one. What is about the
+// personal vault of someone is asked of them alone.
+func (s *Server) inputPerson(p store.Principal, to, personal string) (string, error) {
+	to = cmp.Or(to, p.User)
+	if to == "" {
+		return "", badInput("to is the username of a person with the owner role: a token of its own has no person who is asked by default")
+	}
+	if personal != "" && to != personal {
+		return "", badInput("this is about the personal vault of %s, who alone may be asked: leave to out", personal)
+	}
+	if to == p.User {
+		return to, nil
 	}
 	if a, ok := s.Auth.Store.Account(to); ok && !a.Disabled {
 		if person, ok := s.Auth.Store.AccountPrincipal(to); ok && person.Administers() {
@@ -409,12 +480,7 @@ func (s *Server) askInput(w http.ResponseWriter, r *http.Request, p store.Princi
 	if !readBig(w, r, &in, 2*maxInputBody) {
 		return
 	}
-	if len(in.Body) > 0 {
-		if in.InputAsk.Body, err = decodeBody(in.Body); err != nil {
-			writeError(w, http.StatusBadRequest, "bad_input", "body is a JSON object with the call's fields")
-			return
-		}
-	}
+	in.Raw = in.Body
 	v, err := s.AskInput(r.Context(), p, who, in.InputAsk)
 	if err != nil {
 		s.inputError(w, err)
@@ -425,7 +491,8 @@ func (s *Server) askInput(w http.ResponseWriter, r *http.Request, p store.Princi
 
 // ---- reading
 
-// inputView is r as p reads it, with its body while it is open.
+// inputView is r as p reads it, with its body while it is open, and for the person who may fill it in what the call
+// changes.
 func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal) InputView {
 	now := s.Auth.now()
 	v := InputView{ID: r.ID, URL: "/workspace/inputs/" + r.ID, State: r.StateAt(now), Asker: r.AskerName, To: r.To, Method: r.Method, Path: r.Path,
@@ -437,13 +504,17 @@ func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal)
 	if v.Agent == r.Asker {
 		v.Agent = ""
 	}
-	if route, err := s.inputRoute(r.Method, r.Path); err == nil {
+	route, routeErr := s.inputRoute(r.Method, r.Path)
+	if routeErr == nil {
 		v.Summary = route.Summary
 	}
 	found := map[string][]string{}
 	if doc, err := decodeBody(body); err == nil {
 		_ = places(doc, "", found)
 		v.Body = body
+		if routeErr == nil && v.State == store.InputOpen && s.mayFill(r, p) {
+			v.Target = s.inputTarget(newInputCall(route, r, doc, p.Lang))
+		}
 	}
 	for _, f := range r.Inputs {
 		v.Inputs = append(v.Inputs, InputFor{f, found[f.Name]})
@@ -454,24 +525,36 @@ func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal)
 	case v.State == store.InputDone && r.Status == 0:
 		v.State = store.InputOpen // it is being made
 	case v.State == store.InputDone:
-		answer := s.Auth.Store.InputAnswer(r)
-		var said struct {
-			Error string `json:"error"`
-		}
-		if r.Status >= http.StatusBadRequest && json.Unmarshal(answer, &said) == nil {
-			v.Error = said.Error
-		}
-		if r.AskedBy(p) {
-			v.Answer = answer
+		var out inputOutcome
+		if json.Unmarshal(s.Auth.Store.InputAnswer(r), &out) == nil {
+			v.Code, v.Error, v.Answer = out.Code, out.Error, out.Answer
 		}
 	}
 	return v
 }
 
-// Input is the request id as p reads it: who asked, and who may fill it in. Nobody else learns of it.
+// mayFill reports whether p may read and fill in r now. An item of the vault may have gone into a personal vault
+// since r was asked for: then it is for that vault's person alone.
+func (s *Server) mayFill(r store.InputRequest, p store.Principal) bool {
+	if !r.MayFill(p) {
+		return false
+	}
+	if !strings.HasPrefix(r.Path, prefix+"vault/items/") {
+		return true
+	}
+	o, err := s.inputRoute(r.Method, r.Path)
+	if err != nil {
+		return false
+	}
+	personal := s.personalOf(newInputCall(o, r, nil, p.Lang))
+	return personal == "" || personal == p.User
+}
+
+// Input is the request id as p reads it: the credential that asked, and the person who may fill it in. Nobody else
+// learns of it.
 func (s *Server) Input(p store.Principal, id string) (InputView, error) {
 	r, body, ok := s.Auth.Store.Input(id)
-	if !ok || !r.AskedBy(p) && !r.MayFill(p) {
+	if !ok || !r.AskedBy(p) && !s.mayFill(r, p) {
 		return InputView{}, errNoInput
 	}
 	return s.inputView(r, body, p), nil
@@ -486,14 +569,29 @@ func (s *Server) getInput(w http.ResponseWriter, r *http.Request, p store.Princi
 	writeJSON(w, http.StatusOK, v)
 }
 
+// openInputs are the open requests p may fill in.
+func (s *Server) openInputs(p store.Principal) (out []store.InputRequest) {
+	now := s.Auth.now()
+	for _, r := range s.Auth.Store.Inputs() {
+		if r.StateAt(now) == store.InputOpen && s.mayFill(r, p) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
 // listInputs gives a person the open requests they may fill in, of one agent with agent=, and an agent or a
-// token those it made, whatever became of them; the newest first, without their bodies and answers.
+// token those it made with this credential, whatever became of them; the newest first, without their bodies and
+// answers.
 func (s *Server) listInputs(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	out := []InputView{}
-	now := s.Auth.now()
 	agent := r.URL.Query().Get("agent")
-	for _, x := range s.Auth.Store.Inputs() {
-		if p.Person() && (!x.MayFill(p) || x.StateAt(now) != store.InputOpen) || !p.Person() && !x.AskedBy(p) || agent != "" && x.Asker != "agent:"+agent {
+	list := s.openInputs(p)
+	if !p.Person() {
+		list = slices.DeleteFunc(s.Auth.Store.Inputs(), func(x store.InputRequest) bool { return !x.AskedBy(p) })
+	}
+	for _, x := range list {
+		if agent != "" && x.Asker != "agent:"+agent {
 			continue
 		}
 		v := s.inputView(x, nil, p)
@@ -533,7 +631,7 @@ func (s *Server) answerer(p store.Principal, id string) (store.InputRequest, err
 		return store.InputRequest{}, err
 	}
 	r, _, ok := s.Auth.Store.Input(id)
-	if !ok || !r.MayFill(p) {
+	if !ok || !s.mayFill(r, p) {
 		return store.InputRequest{}, errNoInput
 	}
 	return r, nil
@@ -546,6 +644,9 @@ func (s *Server) inputAudit(who bridge.Actor, action, note string) func(store.In
 		route := r.Method // of a route of an earlier version
 		if o, err := s.inputRoute(r.Method, r.Path); err == nil {
 			route = o.Name()
+		}
+		if r.Vault != "" { // whose person's own words it would show
+			note = ""
 		}
 		return []store.AuditEntry{{Run: r.Run, Time: r.Answered, Actor: who.Name, Via: who.Via, Action: action, Target: r.ID,
 			Detail: strings.TrimSuffix(route+" of "+r.AskerName+"; "+note, "; ")}}
@@ -566,6 +667,7 @@ func (s *Server) fillInput(w http.ResponseWriter, r *http.Request, p store.Princ
 	}
 	var in struct {
 		Values map[string]string `json:"values"`
+		Target string            `json:"target"`
 	}
 	if !readBig(w, r, &in, 2*maxInputs*maxInputValue) {
 		return
@@ -574,6 +676,12 @@ func (s *Server) fillInput(w http.ResponseWriter, r *http.Request, p store.Princ
 		s.inputError(w, err)
 		return
 	}
+	target, release, err := s.heldTarget(asked, in.Target)
+	if err != nil {
+		s.inputError(w, err)
+		return
+	}
+	defer release()
 	asked, body, asker, err := s.Auth.Store.FillInput(id, p, s.inputAudit(who, "input_fill", ""))
 	if err != nil {
 		s.inputError(w, err)
@@ -581,52 +689,163 @@ func (s *Server) fillInput(w http.ResponseWriter, r *http.Request, p store.Princ
 	}
 	// The request is answered from here on: the call is made once, whatever comes of it, and whether or not
 	// the person's browser still waits.
-	if asked, err = s.callFilled(asked, body, asker, in.Values); err != nil {
+	asked, said, err := s.callFilled(asked, body, asker, in.Values, target)
+	if err != nil {
 		s.Log.Error("the outcome of an input request was not kept", "id", id, "err", err)
 	}
 	if s.Bridge != nil {
 		s.Bridge.InputAnswered(r.Context(), who, asked)
 	}
-	writeJSON(w, http.StatusOK, s.inputView(asked, nil, p))
+	v := s.inputView(asked, nil, p)
+	if said != "" { // to the person it is told whole
+		v.Error = said
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
-// callFilled makes the call of r as asker with the values, whatever the person's request came with, and keeps
-// its answer without them.
-func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Principal, values map[string]string) (store.InputRequest, error) {
+// heldTarget is what the call of r changes, once it is as the person saw it, whose version seen is; and from then on
+// it stays so until release. A call that changes nothing yet has none.
+func (s *Server) heldTarget(r store.InputRequest, seen string) (t *InputTarget, release func(), err error) {
+	release = func() {}
+	_, body, ok := s.Auth.Store.Input(r.ID)
+	o, routeErr := s.inputRoute(r.Method, r.Path)
+	doc, bodyErr := decodeBody(body)
+	if !ok || routeErr != nil || bodyErr != nil { // FillInput says why it is closed
+		return nil, release, nil //nolint:nilerr // as above
+	}
+	c := newInputCall(o, r, doc, i18n.EN)
+	if t = s.inputTarget(c); t == nil {
+		if asksSecret(r) && changesObject(o) {
+			return nil, release, errNoTarget
+		}
+		return nil, release, nil
+	}
+	if len(t.hold) > 0 && loginRoutes[o.Name()] {
+		if release, err = s.Auth.Store.Hold(t.hold...); err != nil {
+			return nil, func() {}, err
+		}
+		t = s.inputTarget(c) // as it stays
+	}
+	switch {
+	case t.Version != seen:
+		err = &InputProblem{http.StatusConflict, "input.changed", "what this call changes is not as you were shown it: nothing was sent; look at it again"}
+	case t.Gone && asksSecret(r):
+		err = errNoTarget
+	}
+	if err != nil {
+		release()
+		return nil, func() {}, err
+	}
+	return t, release, nil
+}
+
+// loginRoutes give a machine or a database a login and take no version of it, so it is held meanwhile.
+var loginRoutes = map[string]bool{
+	"PUT " + prefix + "databases/{name}/accounts/{account}/login": true,
+	"PUT " + prefix + "machines/{name}/accounts/{account}/login":  true,
+	"POST " + prefix + "machines/{name}/setup":                    true,
+}
+
+// quotes are the errors whose message repeats what a machine printed while it had the values: the person who filled
+// them in reads it, and whoever asked reads this instead.
+var quotes = map[string]string{"machine.setup_failed": "the machine was not set up; the person who filled the login in was told why"}
+
+// callFilled makes the call of r as asker with the values, whatever the person's request came with, held to target
+// as the person saw it. It keeps of the answer what whoever asked may read, and returns the error it gave.
+func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Principal, values map[string]string, target *InputTarget) (store.InputRequest, string, error) {
 	doc, err := decodeBody(body)
 	if err != nil {
-		return r, err
+		return r, "", err
+	}
+	o, err := s.inputRoute(r.Method, r.Path)
+	if err != nil {
+		return r, "", err
+	}
+	at := r.Path
+	if target != nil {
+		at = pinned(o, at, doc, target.pin)
 	}
 	full, err := json.Marshal(filled(doc, values))
 	if err != nil {
-		return r, err
+		return r, "", err
 	}
 	defer clear(full)
-	hidden := make([]mask.Secret, 0, len(values))
-	for _, name := range slices.Sorted(maps.Keys(values)) {
-		hidden = append(hidden, mask.Secret{Value: values[name], Label: "[" + name + "]", Own: true})
-	}
-	m := mask.New(hidden...)
-	defer s.Auth.Store.Filling().Cover(asker.Name(), m)()
-	ctx, cancel := context.WithTimeout(mask.NewContext(context.Background(), m), inputCallTime)
+	ctx, cancel := context.WithTimeout(context.Background(), inputCallTime)
 	defer cancel()
-	a, err := s.Call(ctx, Call{Method: r.Method, Path: r.Path, Body: full, As: &asker, Via: store.ViaInput, Run: r.Run, Reason: r.Reason})
-	answer := []byte(m.JSON(a.Body))
+	a, err := s.Call(ctx, Call{Method: r.Method, Path: at, Body: full, As: &asker, Via: store.ViaInput, Run: r.Run, Reason: r.Reason})
+	var out inputOutcome
 	switch {
-	case errors.Is(err, ErrAnswerTooLarge), len(a.Body) > maxInputAnswer:
-		answer = []byte(`"the answer was too long to keep"`)
+	case errors.Is(err, ErrAnswerTooLarge): // it was made, and answered more than is read here
 	case err != nil: // the route was there when the agent asked
-		a.Status = http.StatusNotFound
-		answer, _ = json.Marshal(map[string]string{"code": "not_found", "error": m.String(err.Error())})
-	case len(a.Body) == 0:
-		answer = []byte("null")
+		a.Status, out.Code, out.Error = http.StatusNotFound, "not_found", err.Error()
+	default:
+		out = outcomeOf(a)
+	}
+	said := out.Error
+	if instead := quotes[out.Code]; instead != "" {
+		out.Error = instead
+	}
+	answer, err := json.Marshal(out)
+	if err != nil {
+		return r, said, err
 	}
 	kept, err := s.Auth.Store.KeepInputAnswer(r.ID, a.Status, answer)
 	if err != nil {
 		r.Status = a.Status
-		return r, err
+		return r, said, err
 	}
-	return kept, nil
+	return kept, said, nil
+}
+
+// pinned gives the call to o the versions of what it changes, in its body or its query, where o takes them. One the
+// agent wrote itself stays, unless it asks for none; the path answered is the call's.
+func pinned(o *Operation, at string, body, pin map[string]any) string {
+	none := func(v string) bool { return v == "" || v == "0" }
+	for name, version := range pin {
+		if len(fieldOf(formsOf(o.Body), name)) > 0 {
+			if given, _ := shownValue(body[name]); none(given) {
+				body[name] = version
+			}
+			continue
+		}
+		path, raw, _ := strings.Cut(at, "?")
+		query, err := url.ParseQuery(raw)
+		if err == nil && none(query.Get(name)) && slices.ContainsFunc(o.Parameters, func(p map[string]any) bool { return p["name"] == name && p["in"] == "query" }) {
+			query.Set(name, fmt.Sprint(version))
+			at = path + "?" + query.Encode()
+		}
+	}
+	return at
+}
+
+// outcomeOf is what is kept of an answer: its code and its error, and what names the thing. The rest is not for
+// whoever asked, who reads what the call made as anyone may.
+func outcomeOf(a Answer) (out inputOutcome) {
+	var said map[string]any
+	dec := json.NewDecoder(bytes.NewReader(a.Body))
+	dec.UseNumber()
+	if dec.Decode(&said) != nil {
+		if a.Status >= http.StatusBadRequest {
+			out.Code, out.Error = refusalOf(a)
+		}
+		return out
+	}
+	out.Code, _ = said["code"].(string)
+	out.Error, _ = said["error"].(string)
+	if a.Status >= http.StatusBadRequest {
+		return out
+	}
+	plain := func(name string) any {
+		switch v := said[name].(type) {
+		case string, json.Number:
+			return v
+		}
+		return nil
+	}
+	if x := (InputAnswer{plain("id"), plain("name"), plain("version")}); x != (InputAnswer{}) {
+		out.Answer = &x
+	}
+	return out
 }
 
 func (s *Server) declineInput(w http.ResponseWriter, r *http.Request, p store.Principal) {

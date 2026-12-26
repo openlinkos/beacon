@@ -311,6 +311,8 @@ const more: Record<string, Words> = {
   'device.code_invalid': { en: 'The code expired, was used or does not match. Connect the extension again.', zh: '授权码已过期、已使用或不匹配，请重新连接扩展。' },
   'edit.ambiguous': { en: 'old_string occurs more than once. Give more of the text around it, or replace_all.', zh: 'old_string 出现了多次，请多给一些上下文，或使用 replace_all。' },
   'edit.no_match': { en: 'old_string is not in the file.', zh: '文件里没有 old_string。' },
+  'input.not_secret_field': { en: 'The field can be read later, so it takes no secret. The message names the fields that do, or set "secret": false.', zh: '这个字段的内容以后可以读取，不能填写保密的值。error 会列出可用的字段，也可以设置 "secret": false。' },
+  'input.ambiguous_key': { en: 'The body has a key twice, or written otherwise than the operation has it. Keep one, as in the reference.', zh: '请求内容里有重复的键，或键的写法与参考文档不一致。请只保留一个，并按参考文档书写。' },
   'input.too_many': { en: 'Your agent or token has 20 open input requests. Wait until some are answered.', zh: '这个 Agent 或令牌已有 20 个等待处理的填写请求，请等其中一些处理后再试。' },
   'kube.spdy': { en: 'exec and attach need kubectl 1.30 or later.', zh: 'exec 和 attach 需要 kubectl 1.30 或更新的版本。' },
   'secret.unsupported': { en: 'Secrets go into commands and files over SSH only, not to a Telnet device or a database.', zh: '密钥只能用在通过 SSH 执行的命令和写入的文件里，Telnet 设备和数据库不支持。' },

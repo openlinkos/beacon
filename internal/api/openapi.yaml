@@ -104,6 +104,7 @@ components:
             token.too_soon, token.not_renewable, token.not_found, token.forbidden, machine.disconnected,
             probe.busy, probe.not_found, probe.unavailable, probe.not_recorded, user.not_found, user.last_owner, user.changed, group.not_found, group.exists, group.changed, group.member_unknown, group.not_member, link.not_found, link.expired, link.withdrawn, link.failed, setup.done, user.bad_username, user.reserved, user.exists, key.not_found, key.exists,
             agent.not_found, agent.exists, agent.changed, agent.disabled, agent.no_callback, input.not_found, input.closed, input.too_many,
+            input.not_secret_field, input.ambiguous_key, input.no_target, input.changed,
             audit.unavailable, audit.not_recorded, incident.not_found, incident.unavailable, incident.changed,
             vault.not_found, vault.denied, vault.conflict, vault.reauth_required, vault.password_wrong, vault.rate_limited,
             vault.collection_not_empty, vault.exposed_check_off, vault.breach_check_off, vault.upstream, vault.forwarder, vault.unavailable, vault.anchor_pending,
@@ -130,11 +131,35 @@ components:
         state: {type: string, enum: [open, done, declined, expired], description: "open: it waits, or its call is being made. done: the call was made, status is what it answered. expired: nobody answered within 7 days, or the credential that asked no longer works. It can be read for 7 days more"}
         asker: {type: string, description: "Who asks, as the operation log names them"}
         agent: {type: string, description: "The agent that asks; left out for a token of its own"}
-        to: {type: string, description: "The person asked, whom the email went to"}
+        to: {type: string, description: "The person asked, who alone may fill it in, and whom the email went to; left out once their account is gone, when it is the agent's owner"}
         method: {type: string}
         path: {type: string}
         summary: {type: string, description: "What the route does, from this description"}
         body: {type: object, additionalProperties: true, description: "The call's body with its blanks, while the request is open; left out of lists"}
+        target:
+          type: object
+          description: "For the person who may fill it in, while it is open: what the call changes as it is now, read by Beacon and not from the request; left out of lists, and when the call adds something its body says all of"
+          required: [kind, name, version]
+          properties:
+            kind: {type: string, enum: [cluster, database, machine, channel, settings, monitor, item, vault, agent]}
+            name: {type: string, description: "Of settings, the section, empty for all of them"}
+            type: {type: string, description: "A channel's or a monitor's"}
+            facts:
+              type: array
+              description: "Where it points: a cluster's server, a database's address and the machines it is reached through, a channel's host, where a vault item is kept and who can read it"
+              items:
+                type: object
+                required: [label]
+                properties:
+                  label: {type: string}
+                  value: {type: string}
+                  new: {type: string, description: "What the call makes it, when that differs"}
+            changed_by: {type: string, description: "Who changed it last"}
+            changed_at: {type: string, format: date-time}
+            asker_changed: {type: string, format: date-time, description: "When whoever asks last changed it, within the last 7 days"}
+            asker_reads: {type: boolean, description: "Whoever asks can read the value where the call keeps it, in the vault"}
+            gone: {type: boolean, description: "It is not there any more"}
+            version: {type: string, description: "What POST /inputs/{id}/fill gives back, so that the value goes to what was shown or nowhere"}
         inputs:
           type: array
           items:
@@ -144,7 +169,7 @@ components:
               name: {type: string}
               label: {type: string, description: "The agent's words, not checked"}
               hint: {type: string}
-              secret: {type: boolean}
+              secret: {type: boolean, description: "true: it goes to a field that no answer and no record of Beacon holds. false: it is ordinary data, which whoever may read the field reads"}
               multiline: {type: boolean}
               places: {type: array, items: {type: string}, examples: [["config.url"]], description: "Every place of the body the value goes to, as Beacon read it"}
         reason: {type: string, description: "The agent's words, not checked"}
@@ -155,8 +180,15 @@ components:
         answered_at: {type: string, format: date-time}
         note: {type: string, description: "Why it was declined"}
         status: {type: integer, description: "The HTTP status of the call"}
+        code: {type: string, description: "The code of the error the call answered"}
         error: {type: string, description: "What the call answered when it failed, or that it was interrupted and may have taken effect"}
-        answer: {description: "What the call answered, for whoever asked alone, each value replaced by its name in brackets, such as [token]"}
+        answer:
+          type: object
+          description: "Of what the call answered, what names the thing, where the answer has it; the rest is read on its own route"
+          properties:
+            id: {type: [string, number]}
+            name: {type: [string, number]}
+            version: {type: [string, number]}
     VaultURI:
       type: object
       required: [uri]
@@ -169,7 +201,7 @@ components:
       properties:
         name: {type: string, maxLength: 200}
         type: {type: string, enum: [text, hidden, boolean, linked], description: "linked (a login's only, as Bitwarden's): name is a page's field, by its id, name, label or placeholder, which a browser extension fills with the login's own field named in value"}
-        value: {type: string, description: "Left out of a hidden field unless revealed; on a change, a hidden field without a value keeps the value of the field of that name. A boolean field's is true or false; a linked field's is username or password, never a secret"}
+        value: {type: string, x-secret: {type: hidden}, description: "Left out of a hidden field unless revealed; on a change, a hidden field without a value keeps the value of the field of that name. A boolean field's is true or false; a linked field's is username or password, never a secret"}
     VaultContent:
       type: object
       description: "An item's content. Secrets (login.password and totp, card.number and code, identity.ssn, passport_number and license_number, ssh_key.private_key, api.secret, hidden fields' values, password_history) appear only in a reveal. On a change, a field left out stays and an empty string clears it."
@@ -180,8 +212,8 @@ components:
           type: object
           properties:
             username: {type: string}
-            password: {type: string}
-            totp: {type: string, description: "A base32 secret or an otpauth://totp/ URI"}
+            password: {type: string, x-secret: true}
+            totp: {type: string, x-secret: true, description: "A base32 secret or an otpauth://totp/ URI"}
             uris: {type: array, items: {$ref: "#/components/schemas/VaultURI"}}
             passkeys:
               type: array
@@ -193,10 +225,10 @@ components:
           properties:
             cardholder_name: {type: string}
             brand: {type: string}
-            number: {type: string}
+            number: {type: string, x-secret: true}
             exp_month: {type: string}
             exp_year: {type: string}
-            code: {type: string}
+            code: {type: string, x-secret: true}
         identity:
           type: object
           properties:
@@ -215,13 +247,13 @@ components:
             email: {type: string}
             phone: {type: string}
             username: {type: string}
-            ssn: {type: string}
-            passport_number: {type: string}
-            license_number: {type: string}
+            ssn: {type: string, x-secret: true}
+            passport_number: {type: string, x-secret: true}
+            license_number: {type: string, x-secret: true}
         ssh_key:
           type: object
           properties:
-            private_key: {type: string}
+            private_key: {type: string, x-secret: true}
             public_key: {type: string}
             fingerprint: {type: string, description: "Worked out from the public key"}
         api:
@@ -232,7 +264,7 @@ components:
             method: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE], description: "The method of a use that names none; GET when left out"}
             methods: {type: array, items: {type: string, enum: [GET, HEAD, POST, PUT, PATCH, DELETE]}, description: "The other methods a use may name. In a change, left out they stay, and an empty list clears them"}
             header_name: {type: string, description: "Where the secret goes; Authorization: Bearer when empty"}
-            secret: {type: string}
+            secret: {type: string, x-secret: true}
         password_history:
           type: array
           items:
@@ -319,7 +351,7 @@ components:
             archived: {type: boolean, description: "Archive the item for the caller, or take it out of their archive; recorded (vault.item.archive, vault.item.unarchive). Needs only that they see it"}
             generate_key: {type: boolean, description: "An SSH key item: make a new Ed25519 pair"}
             revision: {type: integer, description: "Required to change anything but folder_id, favourite and archived: the revision last seen"}
-            password: {type: string, writeOnly: true, description: "The person's own password, to turn reprompt off"}
+            password: {type: string, writeOnly: true, x-secret: false, description: "The person's own password, to turn reprompt off, which no input request asks for"}
     VaultPreferences:
       type: object
       description: "A person's own vault preferences: the domain rules and the email forwarding services"
@@ -1824,6 +1856,21 @@ components:
         added_by: {type: string}
         updated: {type: string, format: date-time}
         updated_by: {type: string}
+    SettingsSecrets:
+      type: object
+      description: "Secret settings by name, as configured_secrets lists them; written, never read back. One left out stays, an empty string clears it"
+      properties:
+        agent_secrets:
+          type: object
+          description: "alerting only: each hook's signing secret (a webhook's, at least 24 characters) or token (a GitHub hook's), and custom headers as Name: value lines, or by their names in header_map"
+          additionalProperties:
+            type: object
+            additionalProperties: false
+            properties:
+              secret: {type: string, writeOnly: true}
+              headers: {type: string, description: "The names in it are answered"}
+              header_map: {type: object, additionalProperties: {type: string, writeOnly: true}}
+      additionalProperties: {type: string, writeOnly: true}
     ClusterInput:
       type: object
       additionalProperties: false
@@ -1835,10 +1882,10 @@ components:
         ca: {type: string}
         insecure_skip_tls_verify: {type: boolean}
         tls_server_name: {type: string}
-        token: {type: string, description: Write-only}
-        client_certificate: {type: string, description: PEM; write-only}
-        client_key: {type: string, description: PEM; write-only}
-        kubeconfig: {type: string, description: YAML; write-only}
+        token: {type: string, writeOnly: true}
+        client_certificate: {type: string, writeOnly: true, description: PEM}
+        client_key: {type: string, writeOnly: true, description: PEM}
+        kubeconfig: {type: string, writeOnly: true, description: YAML}
         context: {type: string}
         impersonate: {type: boolean}
         labels: {type: object, additionalProperties: {type: string}}
@@ -1855,9 +1902,9 @@ components:
         ca: {type: string}
         insecure_skip_tls_verify: {type: boolean}
         tls_server_name: {type: string}
-        token: {type: string}
-        client_certificate: {type: string}
-        client_key: {type: string}
+        token: {type: string, writeOnly: true}
+        client_certificate: {type: string, writeOnly: true, description: PEM}
+        client_key: {type: string, writeOnly: true, description: PEM}
         impersonate: {type: boolean}
         labels: {type: object, additionalProperties: {type: string}}
         groups: {type: array, items: {type: string}}
@@ -2800,7 +2847,7 @@ components:
         name: {type: string}
         type: {type: string, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
         settings: {type: object, additionalProperties: {type: string}, description: "The type's own fields, as providers of GET /notification-channels lists them; of a webhook, version is the payload it sends, 2 when left out or 1"}
-        secrets: {type: object, additionalProperties: {type: string}, description: "Secret fields to set; written, never read back"}
+        secrets: {type: object, additionalProperties: {type: string, writeOnly: true}, description: "Secret fields to set; written, never read back"}
         default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}
         every_monitor: {type: boolean, description: "It takes the alerts of every monitor, also of those that name other channels; left out of a change, as it was"}
         disabled: {type: boolean}
@@ -3911,7 +3958,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [password], properties: {password: {type: string}}}
+            schema: {type: object, additionalProperties: false, required: [password], properties: {password: {type: string, writeOnly: true}, revision: {type: integer, description: "Refuse the change if the login has another revision (vault.conflict)"}}}
       responses:
         "200":
           description: The login, without its secrets
@@ -3947,7 +3994,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [uri, password], properties: {uri: {type: string, description: "The http or https page the form was on"}, username: {type: string}, password: {type: string}, name: {type: string, maxLength: 200}}}
+            schema: {type: object, additionalProperties: false, required: [uri, password], properties: {uri: {type: string, description: "The http or https page the form was on"}, username: {type: string}, password: {type: string, writeOnly: true}, name: {type: string, maxLength: 200}}}
       responses:
         "201":
           description: The new login, without its secrets
@@ -4128,7 +4175,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {type: object, additionalProperties: false, required: [totp], properties: {totp: {type: string}}}
+            schema: {type: object, additionalProperties: false, required: [totp], properties: {totp: {type: string, writeOnly: true}, revision: {type: integer, description: "Refuse the change if the login has another revision (vault.conflict)"}}}
       responses:
         "200":
           description: The login, without its secrets
@@ -4834,7 +4881,7 @@ paths:
               properties:
                 if_version: {type: integer, minimum: 1}
                 settings: {type: object}
-                secrets: {type: object}
+                secrets: {$ref: "#/components/schemas/SettingsSecrets"}
                 note: {type: string}
       responses:
         "200":
@@ -4885,6 +4932,7 @@ paths:
               required: [channel]
               properties:
                 channel: {type: string, enum: [feishu_app, feishu_group_bot, pushover, bark]}
+                if_version: {type: integer, minimum: 0, description: "Refuse the test if the settings' version has changed (settings.conflict)"}
                 settings:
                   type: object
                   properties:
@@ -4902,13 +4950,13 @@ paths:
                 secrets:
                   type: object
                   properties:
-                    feishu_app_id: {type: string}
-                    feishu_app_secret: {type: string}
-                    feishu_webhook_url: {type: string}
-                    feishu_webhook_secret: {type: string}
-                    pushover_user_key: {type: string}
-                    pushover_token: {type: string}
-                    bark_url: {type: string}
+                    feishu_app_id: {type: string, writeOnly: true}
+                    feishu_app_secret: {type: string, writeOnly: true}
+                    feishu_webhook_url: {type: string, writeOnly: true}
+                    feishu_webhook_secret: {type: string, writeOnly: true}
+                    pushover_user_key: {type: string, writeOnly: true}
+                    pushover_token: {type: string, writeOnly: true}
+                    bark_url: {type: string, writeOnly: true}
       responses:
         "200":
           description: How it went
@@ -4996,20 +5044,7 @@ paths:
               properties:
                 if_version: {type: integer}
                 settings: {type: object, additionalProperties: true, examples: [{security: {require_two_factor: true}}]}
-                secrets:
-                  type: object
-                  properties:
-                    agent_secrets:
-                      type: object
-                      description: "alerting only: each hook's signing secret (a webhook's, at least 24 characters) or token (a GitHub hook's), and custom headers as Name: value lines"
-                      additionalProperties:
-                        type: object
-                        additionalProperties: false
-                        properties:
-                          secret: {type: string}
-                          headers: {type: string}
-                          header_map: {type: object, additionalProperties: {type: string}}
-                  additionalProperties: {type: string}
+                secrets: {$ref: "#/components/schemas/SettingsSecrets"}
                 note: {type: string}
       responses:
         "200":
@@ -5685,7 +5720,7 @@ paths:
               additionalProperties: false
               properties:
                 user: {type: string, description: The database server's user name}
-                password: {type: string, description: Write-only}
+                password: {type: string, writeOnly: true}
       responses:
         "200":
           description: The database
@@ -6300,10 +6335,10 @@ paths:
               required: [username]
               properties:
                 username: {type: string}
-                password: {type: string, format: password}
-                private_key: {type: string, format: password}
-                passphrase: {type: string, format: password}
-                sudo_password: {type: string, format: password, description: "When sudo asks for a password other than the login's"}
+                password: {type: string, format: password, writeOnly: true}
+                private_key: {type: string, format: password, writeOnly: true}
+                passphrase: {type: string, format: password, writeOnly: true}
+                sudo_password: {type: string, format: password, writeOnly: true, description: "When sudo asks for a password other than the login's"}
       responses:
         "200":
           description: What the machine said, and Check SSH afterwards
@@ -8038,7 +8073,7 @@ paths:
               additionalProperties: false
               properties:
                 username: {type: string, maxLength: 256, description: "The device's user name; one line without control characters"}
-                password: {type: string, maxLength: 256, format: password, description: "The device's password; one line without control characters. Write-only"}
+                password: {type: string, maxLength: 256, format: password, writeOnly: true, description: "The device's password; one line without control characters"}
                 login_prompt: {type: string, maxLength: 200, description: "Default (?i)(login|username|user name)\\s*:\\s*$"}
                 password_prompt: {type: string, maxLength: 200, description: "Default (?i)password\\s*:\\s*$"}
                 shell_prompt: {type: string, maxLength: 200, description: "Default [>#$%]\\s*$"}
@@ -9457,9 +9492,10 @@ paths:
         (404), including a legacy token, which is not an agent and is not widened by this route.
         A change that widens the agent is written only with its audit entry (audit.not_recorded, 503, otherwise).
         disabled refuses every credential the agent has (agent.disabled) and ends what it has open; its saved jobs and rules do
-        not run. Enabling restores it all, and needs what widening it would.
-        The owner role, a custom scope the agent did not have, or a later end takes a recent sign-in from a
-        person (auth.recent_sign_in, 403). A change holds from the agent's next request, for its tokens and
+        not run. The agents and tokens it made belong to their own owners and go on. Enabling restores it all, so
+        it asks for what giving the agent a new token does (POST /agents/{name}/tokens), as a later end does.
+        The owner role, a custom scope the agent did not have, a later end, or enabling takes a recent sign-in
+        from a person (auth.recent_sign_in, 403). A change holds from the agent's next request, for its tokens and
         its browser sign-ins alike. When a person moves the end, the tokens that end with the agent move with it.
         Audited (agent_update, with the role and scopes before and after; agent_disable, agent_enable) and
         echoed to the alert chat.
@@ -9531,7 +9567,7 @@ paths:
               properties:
                 url: {type: string, format: uri, description: "http or https, without a user name or password"}
                 kinds: {type: array, items: {$ref: "#/components/schemas/ActivityKind"}, description: "What to send; left out or empty, everything"}
-                secret: {type: string, minLength: 24, maxLength: 200, description: "What the calls are signed with"}
+                secret: {type: string, minLength: 24, maxLength: 200, writeOnly: true, description: "What the calls are signed with"}
                 new_secret: {type: boolean, description: "Have Beacon make another secret"}
       responses:
         "200":
@@ -9674,7 +9710,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: List input requests
-      description: "Any credential. For a person, the open requests they may fill in: their agents', and with the owner role everyone's. For an agent or a token, those it made, answered and expired ones too. The newest first, without body and answer."
+      description: "Any credential. For a person, the open requests that ask them. For an agent or a token, those made with this very credential, answered and expired ones too. The newest first, without body, target and answer."
       parameters:
         - {name: agent, in: query, schema: {type: string}, description: Only this agent's}
       responses:
@@ -9696,7 +9732,14 @@ paths:
         stands where a value goes, always as a whole JSON value. The answer's url is the page to give the
         person. Once they fill it in, the call is made once, with the rights of the credential that asked as
         they are then: a token revoked since, or a role made smaller, makes it fail. GET /inputs/{id} gives
-        the outcome. This is no approval: the person gives a value and no right of theirs.
+        the outcome: the status, code and error of the call, and the id, name and version it answered. This is no
+        approval: the person gives a value and no right of theirs.
+        A value is a secret unless its input says secret: false, and may then stand only in a field no answer and no
+        record holds: one marked writeOnly in this description, or x-secret (given as an object, beside fields of these
+        values). Anywhere else it is refused (input.not_secret_field, 400), as it is where the person could not be shown
+        what the call changes. What the call changes, or keeps the secret in, has to be there (input.no_target, 404). A
+        body with a key twice, or with keys that only case or Unicode folding tells apart from each other or from a
+        field of the operation, is refused (input.ambiguous_key, 400).
         path is any route under /api/v1/ that takes a JSON body from an agent or a token, but /inputs itself
         and those that run a command or a statement, save a job or write a file on a machine, whose records
         hold what was run or written (bad_input, 400). The caller needs the scope of that route
@@ -9733,7 +9776,7 @@ paths:
                       secret: {type: boolean, default: true, description: "false shows the value as it is typed"}
                       multiline: {type: boolean, default: false, description: "For a value of several lines, such as a private key"}
                 reason: {type: string, maxLength: 200, description: "Why, in one line"}
-                to: {type: string, description: "The username of the person to ask: the agent's owner, who is asked by default, or a person with the owner role. Whoever may fill it in still may"}
+                to: {type: string, description: "The username of the one person who may fill it in: the agent's owner by default, or a person with the owner role. A token of its own names one. A call about someone's personal vault asks that person alone"}
       responses:
         "201":
           description: The request, with the address for the person
@@ -9745,7 +9788,7 @@ paths:
     get:
       tags: [Identity & Agents]
       summary: Read an input request
-      description: "Whoever asked, and a person who may fill it in; anyone else gets input.not_found (404). The answer of the call is for whoever asked."
+      description: "The very credential that asked, and the person asked; anyone else gets input.not_found (404), another credential of the same agent and an owner who is not asked too."
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
@@ -9761,13 +9804,13 @@ paths:
       summary: Fill in an input request
       x-person-only: true
       description: >-
-        A person: the agent's owner, or one with the owner role. An agent and a token are refused whatever
-        their role (auth.person_required, 403), another person gets input.not_found (404). The call is made
-        once, as the agent; the answer's status says how it went. A request that was answered, has expired or
-        whose agent's credential no longer works is input.closed (409), and no call is made. The values are
-        used for the call alone: they are not kept with the request, and are masked in the operation log,
-        Beacon's logs, the chat and the answer the agent reads. What the call saves keeps them where the
-        request's places say, for whoever may read it there. Audited (input_fill) and echoed to the alert chat.
+        The person asked, and nobody else: another person gets input.not_found (404), an agent and a token are refused
+        whatever their role (auth.person_required, 403). target is the version of what the request showed them: when that
+        has changed since, nothing is called and the request stays open (input.changed, 409), and while the call is made
+        it stays as it was shown. The call is made once, as the agent; the answer's status says how it went. A request
+        that was answered, has expired or whose agent's credential no longer works is input.closed (409), and no call is
+        made. The values are used for the call alone and not kept with the request; what the call saves keeps them where
+        the request's places say. Audited (input_fill), besides the entry of the call itself, and echoed to the alert chat.
       parameters:
         - {name: id, in: path, required: true, schema: {type: string}}
       requestBody:
@@ -9780,6 +9823,7 @@ paths:
               required: [values]
               properties:
                 values: {type: object, additionalProperties: {type: string}, description: "Each value by its input's name, at most 16 KB each; line breaks only in a multiline input"}
+                target: {type: string, description: "The target's version, when the request has a target"}
       responses:
         "200":
           description: The request, done
@@ -10588,7 +10632,7 @@ paths:
                 name: {type: string, description: "Said in the test message; the channel's, or its type, when left out"}
                 type: {type: string}
                 settings: {type: object, additionalProperties: {type: string}}
-                secrets: {type: object, additionalProperties: {type: string}}
+                secrets: {type: object, additionalProperties: {type: string, writeOnly: true}}
       responses:
         "200":
           description: How it went

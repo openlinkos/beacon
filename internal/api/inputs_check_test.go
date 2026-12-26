@@ -16,6 +16,11 @@ func asked(method, path, body string) string {
 	return `{"method": "` + method + `", "path": "` + path + `", "reason": "r", "body": ` + body + `, "inputs": [{"name": "v", "label": "Value"}]}`
 }
 
+// plainly is a request like it for a value that is no secret.
+func plainly(ask string) string {
+	return strings.Replace(ask, `"label": "Value"`, `"label": "Value", "secret": false`, 1)
+}
+
 // kept is everything the database keeps: what a refused or a rehearsed call may not change.
 func kept(t *testing.T, e *testutil.Env) string {
 	t.Helper()
@@ -97,7 +102,11 @@ func TestInputCheckedWhenAsked(t *testing.T) {
 		{"PATCH", "monitors/shop", `{"target": ` + v + `}`},
 		{"PATCH", "settings/alerting", `{"secrets": {"pushover_token": ` + v + `, "pushover_user_key": ` + v + `}}`},
 	} {
-		if code, out := c.do("POST", "/api/v1/inputs", root, asked(x.method, "/api/v1/"+x.path, x.body)); code != 201 {
+		ask := asked(x.method, "/api/v1/"+x.path, x.body)
+		if strings.HasPrefix(x.path, "monitors") {
+			ask = plainly(ask)
+		}
+		if code, out := c.do("POST", "/api/v1/inputs", root, ask); code != 201 {
 			t.Errorf("%s %s: %d %v", x.method, x.path, code, out)
 		}
 	}
@@ -114,7 +123,7 @@ func TestInputOfEveryChannel(t *testing.T) {
 	for i, typ := range channels.Types {
 		in := map[string]any{"name": typ, "type": typ}
 		settings, secrets := map[string]any{}, map[string]any{}
-		blank := map[string]any{"$input": "v"}
+		blank, plain := map[string]any{"$input": "v"}, map[string]any{"$input": "w"}
 		for _, f := range channels.Providers[typ] {
 			switch {
 			case !f.Required:
@@ -123,14 +132,14 @@ func TestInputOfEveryChannel(t *testing.T) {
 			case f.Kind == "choice":
 				settings[f.Name] = f.Choices[0]
 			default:
-				settings[f.Name] = blank
+				settings[f.Name] = plain
 			}
 		}
 		switch typ { // what the fields that are not marked required say between them
 		case "slack":
 			secrets["webhook_url"] = blank
 		case "zulip":
-			settings["recipients"] = blank
+			settings["recipients"] = plain
 		case "apprise_api":
 			secrets["config_key"] = blank
 		}
@@ -140,7 +149,14 @@ func TestInputOfEveryChannel(t *testing.T) {
 		in["settings"], in["secrets"] = settings, secrets
 		body, _ := json.Marshal(in)
 		token := agentOf(t, e, fmt.Sprintf("root-%d", i), "alice", store.PresetOwner) // each may have a few requests open
-		if code, out := c.do("POST", "/api/v1/inputs", token, asked("POST", "/api/v1/notification-channels", string(body))); code != 201 {
+		var fields []string
+		for name, secret := range map[string]string{"v": "true", "w": "false"} {
+			if strings.Contains(string(body), `{"$input":"`+name+`"}`) {
+				fields = append(fields, `{"name": "`+name+`", "label": "Value", "secret": `+secret+`}`)
+			}
+		}
+		ask := `{"method": "POST", "path": "/api/v1/notification-channels", "reason": "r", "body": ` + string(body) + `, "inputs": [` + strings.Join(fields, ", ") + `]}`
+		if code, out := c.do("POST", "/api/v1/inputs", token, ask); code != 201 {
 			t.Errorf("%s: %d %v: %s", typ, code, out, body)
 		}
 	}

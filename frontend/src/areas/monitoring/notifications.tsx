@@ -22,7 +22,7 @@ import type { ChannelHours } from './channel-limits'
 import { idle } from './channel-use'
 import { Check } from './monitor-form'
 import { hasFeishuRecipient, isLastRuleChannel, removeRuleChannel, ruleChannels, ruleChannelsOf, saveRuleChannel, settingsProblem, testRuleChannel } from './rule-channels'
-import { ChannelMark, channelGroups, providerWords, RowName, severityWords } from './shared'
+import { ChannelMark, channelFieldWord, channelGroups, providerWords, RowName, severityWords } from './shared'
 
 export type ProviderField = {
   name: string; secret?: boolean; required?: boolean; kind?: string; choices?: string[]; default?: string
@@ -59,90 +59,6 @@ export type Channel = {
 }
 
 export type ChannelList = { channels: Channel[]; providers: Record<string, ProviderField[]>; types: string[]; timezone: string; unheard: { monitor?: string; name?: string }[]; needs_recipients: boolean }
-
-// fieldWords label a provider's fields by name; a provider's own word for one, keyed type.name, comes first.
-const fieldWords: Record<string, string> = {
-  url: msg('URL'),
-  signing_secret: msg('Signing secret'),
-  'webhook.version': msg('Payload version'),
-  webhook_url: msg('Webhook URL'),
-  bot_token: msg('Bot token'),
-  chat_id: msg('Chat ID'),
-  actions: msg('Actions from the chat'),
-  'slack.app_token': msg('App-level token'),
-  api_url: msg('API address'),
-  host: msg('SMTP server'),
-  port: msg('Port'),
-  security: msg('Security'),
-  username: msg('Username'),
-  password: msg('Password'),
-  from: msg('Sender'),
-  to: msg('Recipients'),
-  sign_secret: msg('Signing secret'),
-  user_key: msg('User key'),
-  app_token: msg('Application token'),
-  priority: msg('Priority'),
-  device_url: msg('Device URL'),
-  server_url: msg('Server address'),
-  topic: msg('Topic'),
-  token: msg('Access token'),
-  homeserver_url: msg('Homeserver address'),
-  room_id: msg('Room ID'),
-  access_token: msg('Access token'),
-  channel: msg('Channel'),
-  routing_key: msg('Integration key'),
-  region: msg('Region'),
-  api_key: msg('API key'),
-  number: msg('Sender number'),
-  recipients: msg('Recipients'),
-  account_sid: msg('Account SID'),
-  auth_token: msg('Auth token'),
-  send_key: msg('SendKey'),
-  push_key: msg('Push key'),
-  service: msg('Notify action'),
-  rest_url: msg('REST endpoint URL'),
-  channel_access_token: msg('Channel access token'),
-  'twilio.from': msg('Sender number'),
-  'twilio.to': msg('Recipient number'),
-  'line.to': msg('Recipient'),
-  integration_url: msg('Integration URL'),
-  environment: msg('Environment'),
-  private_key: msg('Private key'),
-  device: msg('Device'),
-  device_tokens: msg('Device tokens'),
-  platform: msg('Platform'),
-  site_url: msg('Site address'),
-  bot_email: msg('Bot email'),
-  channel_id: msg('Channel ID'),
-  secret: msg('API secret'),
-  'gorush.topic': msg('Bundle ID'),
-  'threema.from': msg('Gateway ID'),
-  'threema.to': msg('Recipient’s Threema ID'),
-  domain: msg('Sending domain'),
-  api_login: msg('Account email'),
-  sender: msg('Sender name'),
-  sms_type: msg('SMS type'),
-  login: msg('Login name'),
-  dialog_id: msg('Chat ID'),
-  config_key: msg('Configuration key'),
-  urls: msg('Apprise URLs'),
-  tag: msg('Tags'),
-  message_type: msg('Message type'),
-  target_id: msg('Recipient'),
-  session: msg('Session'),
-  'sevenio.from': msg('Sender'),
-  '46elks.from': msg('Sender'),
-  '46elks.to': msg('Recipient number'),
-  '46elks.username': msg('API username'),
-  '46elks.password': msg('API password'),
-  'whapi.to': msg('Recipient'),
-  'feishu_app.domain': msg('Feishu edition'),
-  'feishu_app.chat_id': msg('Alert chat ID'),
-  app_id: msg('App ID'),
-  app_secret: msg('App secret'),
-  retry: msg('Repeats every'),
-  expire: msg('Stops after'),
-}
 
 // choiceWords say a choice whose value is not its name.
 const choiceWords: Record<string, string> = { on: msg('On'), off: msg('Off'), feishu: msg('Feishu'), lark: msg('Lark') }
@@ -484,7 +400,7 @@ function ChannelForm({ channel, first = false, providers, types, zone, needsReci
   const set = channel?.secrets_set ?? []
   const moved = !!channel && goesElsewhere(type, fields, channel.settings, settings)
   const again = (f: ProviderField) => moved && !!f.secret && !f.signs && set.includes(f.name)
-  const labelOf = (name: string) => t(fieldWords[type + '.' + name] ?? fieldWords[name] ?? name)
+  const labelOf = (name: string) => t(channelFieldWord(type, name))
   // what became of a save or a test comes last in a long form: it is brought into view
   const outcome = useRef<HTMLParagraphElement>(null)
   useEffect(() => { if (test) outcome.current?.scrollIntoView({ block: 'nearest' }) }, [test])

@@ -2,6 +2,7 @@ package mcpserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
@@ -29,7 +30,7 @@ type requestInputIn struct {
 	Body   map[string]any    `json:"body,omitempty" jsonschema:"the JSON body, with {\"$input\": \"NAME\"} for each value"`
 	Inputs []api.InputAskFor `json:"inputs,omitempty" jsonschema:"the values to fill in, at most 10"`
 	Reason string            `json:"reason,omitempty" jsonschema:"why, in one line of at most 200 characters; the person reads it"`
-	To     string            `json:"to,omitempty" jsonschema:"the username of the person to ask: your owner by default, or a person with the owner role"`
+	To     string            `json:"to,omitempty" jsonschema:"the username of the one person who may fill it in: your owner by default, or a person with the owner role"`
 	Run    string            `json:"run,omitempty" jsonschema:"as the other tools take it"`
 }
 
@@ -37,10 +38,11 @@ func addInputTool(s *mcp.Server, inputs Inputs) {
 	registerTool(s, &mcp.Tool{Name: "request_input", Title: "Ask a person for a value", Annotations: &mcp.ToolAnnotations{OpenWorldHint: t(false), DestructiveHint: t(false)},
 		Description: "Ask a person for a value you should not see (a password, a token, a webhook's address) for a call of the REST API that you prepare: its method, path and body, with " +
 			"{\"$input\": \"NAME\"} where each value goes, and inputs, which says what each is. Read the operation with search_api first and ask for all its values at once; a call " +
-			"that could not succeed is refused to you, with the reason. Give your person the answer's url. Once they fill it in, the call is made once, with your rights at that " +
-			"time. Read the outcome with id: state is open, done (the call's status and answer, each value replaced by [NAME]), declined (with their note) or expired, after 7 " +
+			"that could not succeed is refused to you, with the reason. A secret goes only into a field the operation marks writeOnly or x-secret; ask for anything else with secret: " +
+			"false. Give your person the answer's url. Once they fill it in, the call is made once, with your rights at that time. Read the outcome with id, with the credential you " +
+			"asked with: state is open, done (the call's status, its code and error, and the id, name and version it answered), declined (with their note) or expired, after 7 " +
 			"days. It is no approval: what needs no value, do yourself. It takes no call that runs a command or writes a file on a machine."},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in requestInputIn) (*mcp.CallToolResult, api.InputView, error) {
+		func(ctx context.Context, req *mcp.CallToolRequest, in requestInputIn) (*mcp.CallToolResult, api.InputView, error) {
 			who, err := acting(ctx, runArgs{Run: in.Run, Reason: in.Reason})
 			if err != nil {
 				return nil, api.InputView{}, err
@@ -53,7 +55,11 @@ func addInputTool(s *mcp.Server, inputs Inputs) {
 			if in.ID != "" {
 				out, err = inputs.Input(p, in.ID)
 			} else {
-				out, err = inputs.AskInput(ctx, p, who, api.InputAsk{Method: in.Method, Path: in.Path, Body: in.Body, Inputs: in.Inputs, Reason: in.Reason, To: in.To})
+				var raw struct { // the body as it was sent, in which a key given twice still is
+					Body json.RawMessage `json:"body"`
+				}
+				_ = json.Unmarshal(req.Params.Arguments, &raw)
+				out, err = inputs.AskInput(ctx, p, who, api.InputAsk{Method: in.Method, Path: in.Path, Body: in.Body, Raw: raw.Body, Inputs: in.Inputs, Reason: in.Reason, To: in.To})
 			}
 			return nil, out, inputError(err)
 		})

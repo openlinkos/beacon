@@ -357,9 +357,10 @@ func (s *Store) CreateGrant(g Grant, offline bool) (Issued, error) {
 var metaSignInCeilings = []byte("oauth_ceilings_v1")
 
 // MigrateSignInCeilings lets, once, the OAuth sign-ins from when the consent named a preset and machines follow
-// their agent as new ones do, where that ceiling takes nothing from what the agent may do now: nobody gets
-// more by it, and a later change of the agent holds for the sign-in as well. A sign-in allowed less than its
-// agent stays within that until it ends. It returns how many follow now, each of them in the audit log.
+// their agent as new ones do, where that ceiling takes nothing from what the agent may do now nor from what any
+// rule on record gives it, whenever that begins and whether it is switched on: nobody gets more by it, and a
+// later change of the agent holds for the sign-in as well. A sign-in allowed less than its agent stays within
+// that until it ends. It returns how many follow now, each of them in the audit log.
 func (s *Store) MigrateSignInCeilings() (int, error) {
 	n, now := 0, s.now().UTC()
 	err := s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
@@ -367,7 +368,7 @@ func (s *Store) MigrateSignInCeilings() (int, error) {
 		if tx.Get(bucketMeta, metaSignInCeilings) != nil {
 			return nil
 		}
-		machines, facts := machineFacts(tx)
+		rules := accessRules(tx)
 		for _, g := range grants(tx, func(g Grant) bool { return g.Preset != "" || !g.IsAll() }) {
 			a, ok := getAgent(tx, g.Agent)
 			if !ok {
@@ -379,8 +380,7 @@ func (s *Store) MigrateSignInCeilings() (int, error) {
 				!slices.ContainsFunc(withVault(a.Preset, a.Wanted()), func(sc string) bool { return !slices.Contains(given, sc) }) {
 				g.Preset = ""
 			}
-			l := layerFor(tx, "agent:"+a.Name, now)
-			if !l.selectsDatabases(now) && l.coarse(machines, facts, now).Within(g.Live(now)) { // a named ceiling gives no database
+			if !g.IsAll() && !slices.ContainsFunc(rules, func(r AccessRule) bool { return r.Matches("agent:"+a.Name) && !r.staysWithin(g.MachineAccess) }) {
 				g.MachineAccess = AllMachines()
 			}
 			if was == g.Preset && reached == g.String() {

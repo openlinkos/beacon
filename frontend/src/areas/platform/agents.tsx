@@ -13,7 +13,7 @@ import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
 import { accessOf, machineAccessText, scopesText } from '../../lib/words'
 import { localInput } from '../../lib/zone'
-import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Moment, Mono, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
+import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Modal, Moment, Mono, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
 import type { Column } from '../../ui'
 import { usePassword } from '../vault/shared'
 import type { Grant, GrantMode } from '../vault/shared'
@@ -171,6 +171,46 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
   )
 }
 
+// EnableAgent enables an agent, which gives it back what it signs in with: that takes a recent sign-in, as a new
+// token does.
+function EnableAgent({ agent, onClose, onEnabled }: { agent: string; onClose: () => void; onEnabled: () => void }) {
+  const { t } = useI18n()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const again = useSignInAgain('agent-enable')
+
+  async function enable(e: FormEvent) {
+    e.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      await again.run(() => api.patch('/agents/' + encodeURIComponent(agent), { disabled: false }))
+      toast(t('{name} enabled', { name: agent }))
+      onEnabled()
+    } catch (err) {
+      setError(again.problem(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal open title={t('Enable {name}?', { name: agent })} onClose={onClose}
+      footer={(
+        <>
+          <button type="button" className="button" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
+          <button type="submit" form="agent-enable-form" className="button primary" disabled={busy}>{t('Enable')}</button>
+        </>
+      )}>
+      <form id="agent-enable-form" className="admin-form" onSubmit={e => void enable(e)}>
+        <p>{t('Its tokens, sign-ins and SSH keys work again.')}</p>
+        {error && <p className="operation-error" role="alert">{error}</p>}
+        {again.fields}
+      </form>
+    </Modal>
+  )
+}
+
 // OpenVault opens a collection, or the person's own vault, to an agent.
 function OpenVault({ agent, onClose, onOpened }: { agent: Agent; onClose: () => void; onOpened: () => void }) {
   const { t } = useI18n()
@@ -258,7 +298,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   const me = useMe()
   const roleOf = useAgentRole()
   const [confirm, confirmDialog] = useConfirm()
-  const [form, toggleForm, closeForm] = useOpen<Part | 'vault' | 'connect' | 'token' | 'key'>()
+  const [form, toggleForm, closeForm] = useOpen<Part | 'vault' | 'connect' | 'token' | 'key' | 'enable'>()
   const path = '/agents/' + encodeURIComponent(agent.name)
   const others = useCan('machines:write') && me.kind === 'person' // who may ask what somebody else's access comes to
   const people = useCan('accounts:write') && me.kind !== 'agent'
@@ -380,7 +420,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
           { label: t('Timeline'), icon: 'calendar-clock', onSelect: () => navigate(timelineOf({ actor: agent.actor })) },
           {
             label: agent.disabled ? t('Enable') : t('Disable'), icon: agent.disabled ? 'check' : 'lock', onSelect: () => agent.disabled
-              ? void run(() => api.patch(path, { disabled: false }), t('{name} enabled', { name: agent.name }))
+              ? toggleForm('enable')
               : confirm({
                 title: t('Disable {name}?', { name: agent.name }),
                 consequence: t('What it has open closes, and its jobs and healing rules stop. Enable it to undo this.'),
@@ -408,6 +448,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
       />
       {(form === 'role' || form === 'machines' || form === 'until') && <EditAgent agent={agent} part={form} onClose={closeForm} onSaved={() => { closeForm(); onChanged(); void access.reload() }} />}
       {form === 'vault' && <OpenVault agent={agent} onClose={closeForm} onOpened={() => { closeForm(); void vault.reload() }} />}
+      {form === 'enable' && <EnableAgent agent={agent.name} onClose={closeForm} onEnabled={() => { closeForm(); onChanged() }} />}
       {form === 'connect' && <ConnectClient agent={agent.name} onClose={closeForm} onMade={onChanged} />}
       {form === 'token' && <NewToken agent={agent.name} onClose={closeForm} onMade={onChanged} />}
       {form === 'key' && <KeyDialog path={path + '/ssh-keys'} onClose={closeForm} onAdded={() => { closeForm(); onChanged() }} />}

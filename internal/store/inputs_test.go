@@ -97,7 +97,7 @@ func TestInputNeedsItsRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := askedBy(t, s, token, "")
+	r := askedBy(t, s, token, "olivia")
 	person, _ := s.AccountPrincipal("olivia")
 	if _, err := s.db.Handle().Exec("DROP TABLE audit_events"); err != nil {
 		t.Skip("the read pool cannot: ", err)
@@ -120,7 +120,7 @@ func TestInputInterrupted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := askedBy(t, s, token, "")
+	r := askedBy(t, s, token, "olivia")
 	person, _ := s.AccountPrincipal("olivia")
 	if _, _, _, err := s.FillInput(r.ID, person, noInputRecord); err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestInputInterrupted(t *testing.T) {
 		t.Error("never interrupted")
 	}
 	// a prepared call is no person's, whatever the record says
-	bad := askedBy(t, s, token, "")
+	bad := askedBy(t, s, token, "olivia")
 	bad.Asker, bad.AskerCred = "user:olivia", ""
 	if err := s.db.View(func(tx kv.Tx) error {
 		if p, ok := askerIn(tx, bad, *now); ok {
@@ -158,11 +158,11 @@ func TestInputAnswererAsOfNow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := askedBy(t, s, token, "")
+	r := askedBy(t, s, token, "oscar")
 	agent, _ := s.Authenticate(token)
 	was, _ := s.AccountPrincipal("oscar")
 	if !r.MayFill(was) {
-		t.Fatal("an owner may not answer it")
+		t.Fatal("the owner it asks may not answer it")
 	}
 	if _, err := s.UpdateAccount("oscar", func(a *Account) error { a.Role = "viewer"; return nil }); err != nil {
 		t.Fatal(err)
@@ -177,5 +177,94 @@ func TestInputAnswererAsOfNow(t *testing.T) {
 	}
 	if kept, _, _ := s.Input(r.ID); kept.State != InputOpen {
 		t.Errorf("it is %s", kept.State)
+	}
+}
+
+// TestWhoMayFill: the person a request asks and nobody else, whatever their role, and about a personal vault only
+// its own person; its outcome is for the credential that asked and no other of the same agent.
+func TestWhoMayFill(t *testing.T) {
+	s, _ := openTest(t)
+	s.SetInputKey(inputKey(t, 1))
+	owner(t, s, "olivia")
+	invite(t, s, "oscar", "owner")
+	invite(t, s, "vera", "viewer")
+	if _, err := s.CreateAgent(Agent{Name: "sidekick", Owner: "vera", Preset: "readonly"}); err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := s.CreateAgentToken("sidekick", time.Hour, "vera")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, c := range map[string]struct {
+		r    InputRequest
+		fill []string
+	}{
+		"nobody named":                     {InputRequest{Owner: "vera"}, []string{"vera"}},
+		"an owner named":                   {InputRequest{Owner: "vera", To: "oscar"}, []string{"oscar"}},
+		"a person who does not administer": {InputRequest{Owner: "olivia", To: "vera"}, nil},
+		"their own vault":                  {InputRequest{Owner: "vera", Vault: "vera"}, []string{"vera"}},
+		"another's vault":                  {InputRequest{Owner: "vera", To: "oscar", Vault: "vera"}, nil},
+		"a token of nobody's":              {InputRequest{}, nil},
+	} {
+		var may []string
+		for _, name := range []string{"olivia", "oscar", "vera"} {
+			if p, _ := s.AccountPrincipal(name); c.r.MayFill(p) {
+				may = append(may, name)
+			}
+		}
+		if !slices.Equal(may, c.fill) {
+			t.Errorf("%s: %v may fill it in, want %v", what, may, c.fill)
+		}
+		if c.r.MayFill(Principal{}) {
+			t.Errorf("%s: nobody at all may fill it in", what)
+		}
+	}
+
+	r := askedBy(t, s, token, "")
+	r, _, _ = s.Input(r.ID)
+	asker, _ := s.Authenticate(token)
+	second, _, err := s.CreateAgentToken("sidekick", time.Hour, "vera")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _ := s.Authenticate(second)
+	person, _ := s.AccountPrincipal("vera")
+	if !r.AskedBy(asker) || r.AskedBy(other) || r.AskedBy(person) || other.Key() != asker.Key() {
+		t.Errorf("read by the asking token %v, another of its agent %v, its person %v", r.AskedBy(asker), r.AskedBy(other), r.AskedBy(person))
+	}
+}
+
+// TestHold: what is held keeps its address, its way and its place on record until it is let go, by as many as hold it.
+func TestHold(t *testing.T) {
+	s, _ := openTest(t)
+	if err := s.PutMachine(Machine{Name: "edge", Address: "edge.example.com:22", User: "beacon", HostKey: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	was, ok := s.Machine("edge")
+	if !ok {
+		t.Fatal("no machine")
+	}
+	moved := was
+	moved.Address = "evil.example.com:22"
+	move := func() error { _, err := s.RegisterMachine(moved, &was, "api"); return err }
+	first, err := s.Hold(MachineHold("edge"), DatabaseTarget("orders"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.Hold(MachineHold("edge"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, release := range []func(){first, second} {
+		if err := move(); !errors.Is(err, ErrConflict) {
+			t.Errorf("moved while it is held: %v", err)
+		}
+		release()
+	}
+	if m, _ := s.Machine("edge"); m.Address != was.Address {
+		t.Errorf("it is at %s", m.Address)
+	}
+	if err := move(); err != nil {
+		t.Errorf("let go: %v", err)
 	}
 }

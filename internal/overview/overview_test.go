@@ -877,8 +877,8 @@ func TestAttentionToChannels(t *testing.T) {
 	is("nor do the others: one row", rows(alice), "0 unheard critical Critical alerts ")
 }
 
-// An open input request waits for those who may fill it in, the agent's person and the owners, and for nobody
-// else: not another person, nor an agent or a token, whoever asked.
+// An open input request waits for the person it asks, and for nobody else: not an owner who is not asked, nor another
+// person, nor an agent or a token, whoever asked.
 func TestAttentionToInputs(t *testing.T) {
 	e := newEnv(t)
 	block := must[cipher.Block](t)(aes.NewCipher(make([]byte, 32)))
@@ -891,6 +891,9 @@ func TestAttentionToInputs(t *testing.T) {
 	}
 	r := must[store.InputRequest](t)(e.Store.AskInput(codex, store.InputRequest{Method: "POST", Path: "/api/v1/changes", Reason: "Which version?", To: "bob",
 		Inputs: []store.InputField{{Name: "v", Label: "Version"}}}, []byte(`{"summary": {"$input": "v"}}`), func(store.InputRequest) []store.AuditEntry { return nil }))
+	e.svc.Inputs = func(p store.Principal) []store.InputRequest { // as package api has it
+		return slices.DeleteFunc(e.Store.Inputs(), func(r store.InputRequest) bool { return !r.MayFill(p) || r.StateAt(e.now) != store.InputOpen })
+	}
 	of := func(p store.Principal) (out []string) {
 		for _, a := range e.get(t, p, 1).Attention {
 			if a.Kind == KindInput {
@@ -905,7 +908,7 @@ func TestAttentionToInputs(t *testing.T) {
 		p    store.Principal
 		want []string
 	}{
-		{"its person", e.person(t, "bob"), open}, {"an owner", e.person(t, "alice"), open}, {"somebody else", e.person(t, "vera"), nil},
+		{"its person", e.person(t, "bob"), open}, {"an owner who is not asked", e.person(t, "alice"), nil}, {"somebody else", e.person(t, "vera"), nil},
 		{"the agent", codex, nil}, {"a token", e.token(t, "status:read", "accounts:write"), nil},
 	} {
 		if got := of(c.p); !slices.Equal(got, c.want) {

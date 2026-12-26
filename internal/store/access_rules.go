@@ -145,6 +145,17 @@ func (r AccessRule) end(machine string) time.Time {
 	return u
 }
 
+// staysWithin reports whether r, live now or not, gives its subjects no machine or database beyond the ceiling:
+// it selects machines by name alone, each of them named by the ceiling and for no longer, and no database, which
+// a ceiling of named machines never gives. A group or a label may select more by tomorrow.
+func (r AccessRule) staysWithin(ceiling MachineAccess) bool {
+	m := r.Machines
+	return !m.All && len(m.Groups)+len(m.Labels) == 0 && r.Databases.Empty() && !slices.ContainsFunc(m.Names, func(name string) bool {
+		until, end := ceiling.Until(name), r.end(name)
+		return !ceiling.Names(name) || !until.IsZero() && (end.IsZero() || end.After(until))
+	})
+}
+
 // Beyond is what r gives that old does not, for Reach.Gives to hold to whoever changes old into r: rules
 // that select it, none when r keeps or narrows what old gives. A rule switched on, given to more people, or
 // that begins earlier or ends later gives all it says. What a new entry selects counts even where another

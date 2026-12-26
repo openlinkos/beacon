@@ -169,6 +169,9 @@ func (s *Store) registerMachine(m Machine, previous *Machine, via string, check 
 		case previous != nil && (err != nil || !MachineEqual(old, *previous)):
 			return ErrConflict
 		}
+		if err := s.unheld(MachineHold(m.Name)); err != nil {
+			return err
+		}
 		if err := checkAlias(tx, m); err != nil {
 			return err
 		}
@@ -239,6 +242,9 @@ func (s *Store) updateMachineIdentity(name string, same func(Machine) bool, chan
 		}
 		if !same(before) {
 			return ErrConflict
+		}
+		if err := s.unheld(MachineHold(name)); err != nil {
+			return err
 		}
 		m = before
 		change(&m)
@@ -326,6 +332,9 @@ func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, r
 			return nil
 		}
 		if after.Gateway != before.Gateway { // a change of route: through a gateway that may be one, to no other machine's
+			if err := s.unheld(MachineHold(name)); err != nil {
+				return err
+			}
 			if err := checkGateway(tx, after); err != nil {
 				return err
 			}

@@ -700,3 +700,52 @@ func TestWhatASignInGivesEndsWithIt(t *testing.T) {
 		t.Error("a token issued with one that was replaced ended with it")
 	}
 }
+
+// TestEnablingIsACredential: enabling an agent makes the token it has work again, and moving its end on makes it
+// work for longer, so either asks for what a new token for it asks for: an agent that reaches one machine gives
+// neither to an agent whose access rules reach more, and what was off stays off.
+func TestEnablingIsACredential(t *testing.T) {
+	e := newAdminEnv(t)
+	ctx := context.Background()
+	clerk := e.agent(bridge.AgentInput{Name: "clerk", Owner: "alice", Preset: store.PresetCustom,
+		Scopes: []string{"status:read", "accounts:write", "machines:ssh"}, Machines: store.NamedAccess("edge-1")})
+	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	out, err := e.Bridge.CreateAgent(ctx, e.cli, bridge.AgentInput{Name: "deploy", Owner: "alice", Preset: store.PresetCustom,
+		Scopes: []string{"status:read", "machines:ssh"}, Machines: store.NamedAccess("edge-1"), TTL: 24 * time.Hour})
+	e.must(err)
+	e.rule(store.SubjectAgent, "deploy", store.AccessRule{Name: "deploys", Machines: store.MachineSelector{Names: []string{"edge-2"}}, Accounts: []string{"*"}})
+	off, on := true, false
+	soon, later := time.Now().Add(10*24*time.Hour), time.Now().Add(20*24*time.Hour)
+	for _, change := range []struct {
+		name         string
+		before, back bridge.AgentUpdate
+	}{
+		{"enabling", bridge.AgentUpdate{Disabled: &off}, bridge.AgentUpdate{Disabled: &on}},
+		{"a later end", bridge.AgentUpdate{Until: &soon}, bridge.AgentUpdate{Until: &later}},
+	} {
+		t.Run(change.name, func(t *testing.T) {
+			if _, err := e.Bridge.UpdateAgent(ctx, clerk, "deploy", change.before); err != nil {
+				t.Fatalf("narrowing it: %v", err)
+			}
+			was, _ := e.Store.Agent("deploy")
+			if _, err := e.Bridge.NewAgentToken(ctx, clerk, "deploy", time.Hour); !errors.Is(err, bridge.ErrForbidden) {
+				t.Fatalf("a token for it: %v", err)
+			}
+			if _, err := e.Bridge.UpdateAgent(ctx, clerk, "deploy", change.back); !errors.Is(err, bridge.ErrForbidden) {
+				t.Errorf("clerk, which reaches edge-1 alone, gave deploy its access back: %v", err)
+			}
+			if is, _ := e.Store.Agent("deploy"); is.Disabled != was.Disabled || !is.Ends.Equal(was.Ends) {
+				t.Errorf("a refused change changed it: %+v", is)
+			}
+			if _, works := e.Store.Authenticate(out.Secret); works == was.Disabled {
+				t.Errorf("its token works: %v", works)
+			}
+			if _, err := e.Bridge.UpdateAgent(ctx, root, "deploy", change.back); err != nil {
+				t.Errorf("an owner's agent with the owner role: %v", err)
+			}
+			if p, works := e.Store.Authenticate(out.Secret); !works || !p.Reaches("edge-2") {
+				t.Error("its token does not work again")
+			}
+		})
+	}
+}

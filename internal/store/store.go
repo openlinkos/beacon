@@ -33,7 +33,6 @@ import (
 
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/kv"
-	"github.com/openlinkos/beacon/internal/mask"
 )
 
 // The buckets, with the names they have had since the bbolt file; the migration copies them as
@@ -326,13 +325,14 @@ type Store struct {
 	twoFactor     atomic.Pointer[twoFactorKey]            // twofactor.go
 	machineLogins atomic.Pointer[machineLoginKey]         // machine_logins.go
 	inputKey      atomic.Pointer[cipher.AEAD]             // inputs.go
-	filling       mask.Veil                               // the values of the calls being made for input requests (inputs.go)
-	signIns       *events.Log                             // signins.go
-	ceremonies    atomic.Int64                            // when ended WebAuthn ceremonies were last cleared (webauthn.go)
-	keptMu        sync.Mutex                              // one write at a time of an alert's records (kept.go)
-	kept          atomic.Pointer[keptChanges]             // what the database refused of them
-	pruned        atomic.Bool                             // the database's log holds what a retention run deleted (Forget)
-	keepers       []NameKeeper                            // who else keeps records under names (names.go)
+	holdMu        sync.Mutex
+	holds         map[string]int              // what may not move now, by how often it is held (holds.go)
+	signIns       *events.Log                 // signins.go
+	ceremonies    atomic.Int64                // when ended WebAuthn ceremonies were last cleared (webauthn.go)
+	keptMu        sync.Mutex                  // one write at a time of an alert's records (kept.go)
+	kept          atomic.Pointer[keptChanges] // what the database refused of them
+	pruned        atomic.Bool                 // the database's log holds what a retention run deleted (Forget)
+	keepers       []NameKeeper                // who else keeps records under names (names.go)
 }
 
 // Options is how the database is opened: SQLite at Path, or PostgreSQL at DSN.
@@ -453,8 +453,6 @@ func openBackend(o Options, ro bool) (*Store, kv.SQL, error) {
 		return nil, nil, err
 	}
 	s.audit, s.uses, s.signIns = audit, uses, signIns
-	audit.SetEdit(s.unfilled) // inputs.go
-	uses.SetEdit(s.unfilled)
 	return s, db, nil
 }
 
