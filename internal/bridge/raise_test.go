@@ -3,8 +3,11 @@ package bridge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -295,6 +298,42 @@ func TestRaisingIsLimitedByTheHour(t *testing.T) {
 	e.after(time.Hour)
 	if err := raised(supervisor, "Another", "critical"); err != nil {
 		t.Errorf("an hour later: %v", err)
+	}
+}
+
+// Alerts raised at once, by calls that know nothing of each other, are no more than those raised one by one, and
+// those refused stand nowhere: neither in the store nor with the router nor on the log.
+func TestRaisingAtOnceKeepsToTheLimit(t *testing.T) {
+	e := newRaising(t)
+	const bridges, each = 4, 20
+	var raised atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range bridges {
+		b := New(e.b.d) // a bridge of its own on the same store and router: nothing in memory holds them apart
+		for j := range each {
+			wg.Go(func() {
+				<-start
+				_, err := b.RaiseAlert(t.Context(), supervisor, RaiseInput{Name: "Many", Labels: map[string]string{"n": fmt.Sprint(i, "-", j)}, Summary: "look at this now"})
+				switch {
+				case err == nil:
+					raised.Add(1)
+				case !errors.Is(err, ErrRaisedOften):
+					t.Error(err)
+				}
+			})
+		}
+	}
+	close(start)
+	wg.Wait()
+	kept := e.st.RaisedAlerts(e.now)
+	log := slices.DeleteFunc(e.st.AuditLog(200), func(a store.AuditEntry) bool { return a.Action != "raise_alert" })
+	if n := e.st.RaisedSince(supervisor.Name, e.now.Add(-time.Hour)); raised.Load() != raisedHourly || len(kept) != raisedHourly || len(log) != raisedHourly || n != raisedHourly {
+		t.Errorf("of %d at once %d were raised, %d are kept, %d on the log, %d counted; want %d", bridges*each, raised.Load(), len(kept), len(log), n, raisedHourly)
+	}
+	e.after(31 * time.Second)
+	if g := e.group(); len(firingNow(&g)) != raisedHourly {
+		t.Errorf("the router tells of %d", len(firingNow(&g)))
 	}
 }
 

@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"time"
 
@@ -59,10 +60,14 @@ func raisedTimes(tx kv.Tx, sender string, since time.Time) []time.Time {
 	return slices.DeleteFunc(times, func(t time.Time) bool { return !t.After(since) })
 }
 
+// ErrRaisedOften means a sender raised as many alerts within the hour as it may.
+var ErrRaisedOften = errors.New("the sender raised as many alerts within the hour as it may")
+
 // ChangeRaisedAlerts keeps the alerts of add, forgets those with the fingerprints of drop and those that
 // ended before now, and writes audits with them: what is raised is on the operation log, or is not raised.
-// With count they are new, not said anew, and RaisedSince counts them.
-func (s *Store) ChangeRaisedAlerts(add []RaisedAlert, count bool, drop []string, now time.Time, audits ...AuditEntry) error {
+// With an hourly limit the alerts are new, not said anew: RaisedSince counts them, and once their sender has
+// raised as many within the hour nothing is changed (ErrRaisedOften), however many are raised at once.
+func (s *Store) ChangeRaisedAlerts(add []RaisedAlert, hourly int, drop []string, now time.Time, audits ...AuditEntry) error {
 	return s.db.UpdateBoth(func(tx kv.Tx, raw *sql.Tx) error {
 		var ended [][]byte
 		tx.Range(bucketRaisedAlerts, kv.Range{}, func(k, v []byte) bool {
@@ -88,10 +93,14 @@ func (s *Store) ChangeRaisedAlerts(add []RaisedAlert, count bool, drop []string,
 			if err := tx.Put(bucketRaisedAlerts, []byte(a.Fingerprint), b); err != nil {
 				return err
 			}
-			if !count {
+			if hourly <= 0 {
 				continue
 			}
-			if b, err = json.Marshal(append(raisedTimes(tx, a.Sender, now.Add(-time.Hour)), now)); err != nil {
+			times := raisedTimes(tx, a.Sender, now.Add(-time.Hour))
+			if len(times) >= hourly {
+				return ErrRaisedOften
+			}
+			if b, err = json.Marshal(append(times, now)); err != nil {
 				return err
 			}
 			if err := tx.Put(bucketRaisedTimes, []byte(a.Sender), b); err != nil {

@@ -129,7 +129,10 @@ func (b *Bridge) RaiseAlert(_ context.Context, who Actor, in RaiseInput) (Raised
 		a.Annotations["description"] = details
 	}
 	said := slices.ContainsFunc(was, func(old store.RaisedAlert) bool { return old.Fingerprint == a.Fingerprint })
-	if !said && b.d.Store.RaisedSince(sender, now.Add(-time.Hour)) >= raisedHourly {
+	hourly := raisedHourly
+	if said {
+		hourly = 0
+	} else if b.d.Store.RaisedSince(sender, now.Add(-time.Hour)) >= raisedHourly { // before the router has it; the write below decides
 		return Raised{}, ErrRaisedOften
 	}
 	var drop []string
@@ -148,9 +151,12 @@ func (b *Bridge) RaiseAlert(_ context.Context, who Actor, in RaiseInput) (Raised
 	id := GroupID(key)
 	entry := store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "raise_alert", Target: id, Run: who.Run, Reason: who.Reason,
 		Detail: clean(fmt.Sprintf("%s, %s, until %s: %s", labels["alertname"], severity, a.Until.Format(time.RFC3339), summary), 500, false)}
-	if err := b.d.Store.ChangeRaisedAlerts([]store.RaisedAlert{a}, !said, drop, now, entry); err != nil {
-		if len(was) == 0 { // it is on no record, so it is not raised
+	if err := b.d.Store.ChangeRaisedAlerts([]store.RaisedAlert{a}, hourly, drop, now, entry); err != nil {
+		if !said { // it is on no record, so it is not raised
 			_, _ = b.d.Raise(sender, router.Postable{Labels: labels, EndsAt: now})
+		}
+		if errors.Is(err, store.ErrRaisedOften) {
+			err = ErrRaisedOften
 		}
 		return Raised{}, err
 	}
@@ -195,7 +201,7 @@ func (b *Bridge) endRaised(who Actor, labels map[string]string, now time.Time) (
 		last = Raised{Status: "resolved", AlertID: id, Name: a.Labels["alertname"], Severity: a.Labels["severity"], Labels: shownLabels(a.Sender, a.Labels),
 			RaisedAt: a.Raised, EndsAt: now, Ended: len(was)}
 	}
-	return last, b.d.Store.ChangeRaisedAlerts(nil, false, drop, now, entries...)
+	return last, b.d.Store.ChangeRaisedAlerts(nil, 0, drop, now, entries...)
 }
 
 // standing are the alerts sender raised, or anyone where it is "", that stand and have labels: these and no
