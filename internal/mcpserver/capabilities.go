@@ -37,7 +37,9 @@ func registerSecretTool[In, Out any](s *mcp.Server, tool *mcp.Tool, h mcp.ToolHa
 		res, err := &mcp.CallToolResult{}, decodeArguments(req.Params.Arguments, &in)
 		if err == nil {
 			var out Out
-			if _, out, err = h(ctx, req, in); err == nil {
+			var said *mcp.CallToolResult
+			if said, out, err = h(ctx, req, in); err == nil {
+				res.IsError = said != nil && said.IsError
 				var answer []byte
 				if answer, err = json.Marshal(out); err == nil {
 					res.StructuredContent, res.Content = json.RawMessage(answer), []mcp.Content{&mcp.TextContent{Text: string(answer)}}

@@ -119,7 +119,7 @@ func (s *Service) TestRule(ctx context.Context, who Actor, cfg *config.Config, i
 	}
 	note := ""
 	if unsaved {
-		note = "the form, unsaved: "
+		note = unsavedForm
 	}
 	return s.try(ctx, who, in.Channel, name, in.Channel, note, secrets, send), nil
 }

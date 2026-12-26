@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -105,7 +106,7 @@ func TestToolsInStep(t *testing.T) {
 		listed[m[1]] = m[2]
 	}
 	served := map[string]bool{}
-	for _, r := range Routes {
+	for _, r := range slices.Concat(Routes, PublicRoutes) {
 		served[r] = true
 	}
 	for name, tool := range tools {

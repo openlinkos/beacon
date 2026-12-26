@@ -1060,7 +1060,10 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"Make a status page":          "创建状态页",
 	"Add a machine":               "添加机器",
 	"Keep a secret in the vault":  "添加密码库条目",
-	"Connect an agent over MCP":   "通过 MCP 接入 Agent",
+	"Set the public address":      "设置公开地址",
+	"Test a notification channel": "测试通知渠道",
+	"Set the recipients":          "设置接收人",
+	"Set up email":                "设置邮件",
 
 	// The pages of an alert, a status page and a location.
 	"Acknowledged by":        "认领人",

@@ -83,15 +83,15 @@ func TestSchemasOpenToNewFields(t *testing.T) {
 	srv := httptest.NewServer(Handler(e.Bridge, SSH{}, &api.Auth{Store: e.Store}, slog.Default(), WithMonitors(ms), WithVault(v, true),
 		WithOverview(func(context.Context, store.Principal, string, int) (overview.Overview, error) {
 			return overview.Overview{}, nil
-		})))
+		}), WithAPI(&api.Server{Bridge: e.Bridge, Auth: &api.Auth{Store: e.Store}, Log: slog.Default()})))
 	t.Cleanup(srv.Close)
 	session := connect(t, srv.URL, e.Token(t, "reader", "status:read"))
 	listed, err := session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(listed.Tools) != 32 {
-		t.Errorf("%d tools: this test is to see all 32 of them", len(listed.Tools))
+	if len(listed.Tools) != 35 {
+		t.Errorf("%d tools: this test is to see all 35 of them", len(listed.Tools))
 	}
 	described := 0
 	outputs := map[string]*mcp.Tool{}

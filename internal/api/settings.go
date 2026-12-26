@@ -39,12 +39,17 @@ func mayChange(w http.ResponseWriter, p store.Principal, monitoring bool) bool {
 	switch {
 	case !p.Has("accounts:write") || !p.Has("config:write"):
 		writeError(w, http.StatusForbidden, "auth.scope", "changing or testing settings requires accounts:write and config:write")
-	case !monitoring && p.ActsForPerson() && !p.Administers():
+	case !maySettings(p, monitoring):
 		writeError(w, http.StatusForbidden, "auth.scope", "the system's settings are changed by an owner, or by an owner's agent with the owner preset; with your scopes you may change the sections alerting and probe")
 	default:
 		return true
 	}
 	return false
+}
+
+// maySettings reports what mayChange does, for who only asks.
+func maySettings(p store.Principal, monitoring bool) bool {
+	return p.Has("accounts:write") && p.Has("config:write") && (monitoring || !p.ActsForPerson() || p.Administers())
 }
 
 // testAgentHook calls a saved hook once with a test payload, for whoever may change the settings it
@@ -92,7 +97,7 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request, p store.
 	savedBy(p, &in)
 	who := bridge.ActorOf(p, viaOf(r))
 	warning := s.watchAlerts()
-	_, view, err := s.Settings.Update(r.Context(), who.Name, "api", in)
+	_, view, err := s.Settings.Update(r.Context(), who.Name, who.Via, in)
 	switch {
 	case err == nil:
 		if s.Bridge != nil {

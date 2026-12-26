@@ -691,7 +691,7 @@ func serve(args []string, stderr io.Writer) int {
 	sd := server.Deps{
 		Bridge:   br,
 		API:      apiSrv,
-		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithMonitors(monitorService), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled), mcpserver.WithOverview(apiSrv.Overview)),
+		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithMonitors(monitorService), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled), mcpserver.WithOverview(apiSrv.Overview), mcpserver.WithAPI(apiSrv)),
 		Metrics:  m,
 		DrillRun: st.DrillRun,
 		Exercise: drillProof,

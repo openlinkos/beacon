@@ -754,7 +754,7 @@ func (s *Service) TestForm(ctx context.Context, who Actor, in Input) (TestResult
 	if in.Name == "" {
 		in.Name = in.Type
 	}
-	return s.test(ctx, who, in.ID, in.Name, in.Type, settings, sec, "the form, unsaved: "), nil
+	return s.test(ctx, who, in.ID, in.Name, in.Type, settings, sec, unsavedForm), nil
 }
 
 // test sends the test message and records it in the audit log (on target, with how it went after

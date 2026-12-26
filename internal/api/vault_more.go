@@ -38,7 +38,7 @@ func vaultUploadAttachment(w http.ResponseWriter, r *http.Request, p store.Princ
 	}
 	// A large file takes longer than the server's read timeout, which is for ordinary requests.
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(transferTime))
-	a, err := v.AddAttachment(r.Context(), p, "api", r.PathValue("id"), name, r.ContentLength, r.Body)
+	a, err := v.AddAttachment(r.Context(), p, viaOf(r), r.PathValue("id"), name, r.ContentLength, r.Body)
 	vaultAnswer(w, http.StatusCreated, a, err)
 }
 
@@ -51,7 +51,7 @@ func vaultDownloadAttachment(w http.ResponseWriter, r *http.Request, p store.Pri
 	if !readOptional(w, r, &in) {
 		return
 	}
-	a, file, err := v.OpenAttachment(r.Context(), p, "api", r.PathValue("id"), r.PathValue("attachment"), in.Password)
+	a, file, err := v.OpenAttachment(r.Context(), p, viaOf(r), r.PathValue("id"), r.PathValue("attachment"), in.Password)
 	if err != nil {
 		vaultError(w, err)
 		return
@@ -73,7 +73,7 @@ func vaultDownloadAttachment(w http.ResponseWriter, r *http.Request, p store.Pri
 }
 
 func vaultDeleteAttachment(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteAttachment(r.Context(), p, "api", r.PathValue("id"), r.PathValue("attachment")))
+	vaultAnswer(w, http.StatusNoContent, nil, v.DeleteAttachment(r.Context(), p, viaOf(r), r.PathValue("id"), r.PathValue("attachment")))
 }
 
 func vaultEmergencyList(w http.ResponseWriter, _ *http.Request, p store.Principal, v *vault.Service) {
@@ -86,7 +86,7 @@ func vaultEmergencyInvite(w http.ResponseWriter, r *http.Request, p store.Princi
 	if !readJSON(w, r, &in) {
 		return
 	}
-	out, err := v.InviteEmergencyContact(r.Context(), p, "api", in)
+	out, err := v.InviteEmergencyContact(r.Context(), p, viaOf(r), in)
 	vaultAnswer(w, http.StatusCreated, out, err)
 }
 
@@ -95,36 +95,36 @@ func vaultEmergencyUpdate(w http.ResponseWriter, r *http.Request, p store.Princi
 	if !readJSON(w, r, &in) {
 		return
 	}
-	out, err := v.UpdateEmergencyContact(r.Context(), p, "api", r.PathValue("id"), in)
+	out, err := v.UpdateEmergencyContact(r.Context(), p, viaOf(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusOK, out, err)
 }
 
 func vaultEmergencyRemove(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	vaultAnswer(w, http.StatusNoContent, nil, v.RemoveEmergencyContact(r.Context(), p, "api", r.PathValue("id")))
+	vaultAnswer(w, http.StatusNoContent, nil, v.RemoveEmergencyContact(r.Context(), p, viaOf(r), r.PathValue("id")))
 }
 
 func vaultEmergencyAccept(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	out, err := v.AcceptEmergencyInvitation(r.Context(), p, "api", r.PathValue("id"))
+	out, err := v.AcceptEmergencyInvitation(r.Context(), p, viaOf(r), r.PathValue("id"))
 	vaultAnswer(w, http.StatusOK, out, err)
 }
 
 func vaultEmergencyRequest(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	out, err := v.RequestEmergencyAccess(r.Context(), p, "api", r.PathValue("id"))
+	out, err := v.RequestEmergencyAccess(r.Context(), p, viaOf(r), r.PathValue("id"))
 	vaultAnswer(w, http.StatusOK, out, err)
 }
 
 func vaultEmergencyApprove(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	out, err := v.ApproveEmergencyAccess(r.Context(), p, "api", r.PathValue("id"))
+	out, err := v.ApproveEmergencyAccess(r.Context(), p, viaOf(r), r.PathValue("id"))
 	vaultAnswer(w, http.StatusOK, out, err)
 }
 
 func vaultEmergencyReject(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	out, err := v.RejectEmergencyAccess(r.Context(), p, "api", r.PathValue("id"))
+	out, err := v.RejectEmergencyAccess(r.Context(), p, viaOf(r), r.PathValue("id"))
 	vaultAnswer(w, http.StatusOK, out, err)
 }
 
 func vaultEmergencyItems(w http.ResponseWriter, r *http.Request, p store.Principal, v *vault.Service) {
-	items, err := v.EmergencyItems(r.Context(), p, "api", r.PathValue("id"))
+	items, err := v.EmergencyItems(r.Context(), p, viaOf(r), r.PathValue("id"))
 	vaultAnswer(w, http.StatusOK, map[string]any{"items": items}, err)
 }
 
@@ -133,6 +133,6 @@ func vaultEmergencyTakeover(w http.ResponseWriter, r *http.Request, p store.Prin
 	if !readJSON(w, r, &in) {
 		return
 	}
-	out, err := v.TakeOver(r.Context(), p, "api", r.PathValue("id"), in)
+	out, err := v.TakeOver(r.Context(), p, viaOf(r), r.PathValue("id"), in)
 	vaultAnswer(w, http.StatusOK, out, err)
 }
