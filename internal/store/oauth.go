@@ -335,8 +335,11 @@ func (s *Store) CreateGrant(g Grant, offline bool) (Issued, error) {
 	}
 	var out Issued
 	err = s.db.Update(func(tx kv.Tx) error {
-		if _, ok := getAgent(tx, g.Agent); !ok {
+		switch a, ok := getAgent(tx, g.Agent); {
+		case !ok:
 			return fmt.Errorf("%w: no agent %q", ErrNotFound, g.Agent)
+		case a.Disabled:
+			return ErrAgentDisabled
 		}
 		out, err = s.issue(tx, &g, offline)
 		return err
@@ -376,7 +379,7 @@ func (s *Store) RefreshGrant(refresh, client string) (Issued, error) {
 			_ = deleteGrants(tx, now, func(x Grant) bool { return x.ID == g.ID })
 			return ErrBadGrant
 		}
-		if _, ok := agentPrincipal(tx, g.Agent, now); !ok { // the agent is gone, or its owner disabled
+		if _, ok := agentPrincipal(tx, g.Agent, now); !ok { // the agent is gone, or it or its owner is disabled
 			return ErrBadGrant
 		}
 		g.Spent = append(g.Spent, h)

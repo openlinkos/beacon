@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,43 @@ func (s *Store) Issued(secret string) bool {
 		return s.issuedDevice(secret)
 	}
 	return false
+}
+
+// ErrAgentDisabled refuses a disabled agent, whatever it comes with: its credentials are genuine, and work
+// again once someone who manages it enables it.
+var ErrAgentDisabled = errors.New("this agent is disabled; its owner or an administrator can enable it again")
+
+// DisabledAgent is the agent whose live token, or OAuth access or refresh token, secret is, when that agent
+// is disabled: to say so to whoever holds the secret, instead of that it is unknown.
+func (s *Store) DisabledAgent(secret string) (string, bool) {
+	name, disabled := "", false
+	if strings.HasPrefix(secret, TokenPrefix) {
+		if t, ok := s.VerifyToken(secret); ok {
+			name = t.Agent
+		}
+	}
+	h, now := hashToken(secret), s.now()
+	_ = s.db.View(func(tx kv.Tx) error {
+		switch {
+		case strings.HasPrefix(secret, AccessPrefix):
+			var a accessRecord
+			if decodeKey(tx, bucketAccess, []byte(h), &a) && now.Before(a.Expires) {
+				for _, g := range grants(tx, func(g Grant) bool { return g.ID == a.Grant && now.Before(g.Expires) }) {
+					name = g.Agent
+				}
+			}
+		case strings.HasPrefix(secret, RefreshPrefix):
+			for _, g := range grants(tx, func(g Grant) bool { return g.Refresh == h && now.Before(g.Expires) }) {
+				name = g.Agent
+			}
+		}
+		if name != "" {
+			a, ok := getAgent(tx, name)
+			disabled = ok && a.Disabled
+		}
+		return nil
+	})
+	return name, disabled
 }
 
 // issuedOAuth reports whether the OAuth token secret, whose hash is h, is one Beacon issued that is live,

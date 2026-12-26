@@ -42,6 +42,7 @@ type agentBody struct {
 	MachineAccess *string   `json:"machine_access"`
 	Machines      *[]string `json:"machines"`
 	Expires       string    `json:"expires"`
+	Disabled      *bool     `json:"disabled"`   // of a change
 	IfVersion     *int64    `json:"if_version"` // of a change: the version the agent was read at
 }
 
@@ -106,6 +107,10 @@ func (s *Server) createAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		}
 		ttl = d
 	}
+	if in.Disabled != nil {
+		writeError(w, http.StatusBadRequest, "bad_input", "disabled is for an agent that exists; PATCH /api/v1/agents/{name} sets it")
+		return
+	}
 	preset := ""
 	if in.Preset != nil {
 		preset = *in.Preset
@@ -143,7 +148,7 @@ func (s *Server) updateAgent(w http.ResponseWriter, r *http.Request, who bridge.
 		s.agentError(w, err, "agent.not_found")
 		return
 	}
-	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Preset: in.Preset, Scopes: in.Scopes, Machines: machines, IfVersion: in.IfVersion})
+	v, err := s.Bridge.UpdateAgent(r.Context(), who, r.PathValue("name"), bridge.AgentUpdate{Disabled: in.Disabled, Preset: in.Preset, Scopes: in.Scopes, Machines: machines, IfVersion: in.IfVersion})
 	if err != nil {
 		s.agentError(w, err, "agent.not_found")
 		return

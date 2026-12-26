@@ -233,7 +233,7 @@ func TestMetadataAndChallenge(t *testing.T) {
 		}
 	}
 	for k, want := range map[string]string{"code_challenge_methods_supported": "S256", "grant_types_supported": "authorization_code refresh_token",
-		"response_types_supported": "code", "token_endpoint_auth_methods_supported": "none", "scopes_supported": "readonly oncall operator offline_access"} {
+		"response_types_supported": "code", "token_endpoint_auth_methods_supported": "none", "scopes_supported": "readonly auditor oncall operator offline_access"} {
 		var got []string
 		for _, v := range asm[k].([]any) {
 			got = append(got, v.(string))

@@ -49,13 +49,14 @@ type TimelineInput struct {
 	Before   string   `json:"before,omitempty"`
 	Kinds    []string `json:"kinds,omitempty"`
 	Cursor   string   `json:"cursor,omitempty"`
+	After    string   `json:"after,omitempty"`
 	Limit    int      `json:"limit,omitempty"`
 }
 
 // Query is the bridge's query for in.
 func (in TimelineInput) Query() (bridge.TimelineQuery, error) {
 	q := bridge.TimelineQuery{Machines: in.Machines, Cluster: in.Cluster, Database: in.Database, Actor: in.Actor, Run: in.Run, Alert: in.Alert, Before: in.Before,
-		Kinds: in.Kinds, Cursor: in.Cursor, Limit: in.Limit}
+		Kinds: in.Kinds, Cursor: in.Cursor, After: in.After, Limit: in.Limit}
 	for name, v := range map[string]struct {
 		s    string
 		into *time.Time
@@ -87,7 +88,7 @@ func list(q url.Values, name string) []string {
 
 func timelineInput(q url.Values) (TimelineInput, error) {
 	in := TimelineInput{From: q.Get("from"), To: q.Get("to"), Machines: list(q, "machine"), Cluster: q.Get("cluster"), Database: q.Get("database"), Actor: q.Get("actor"),
-		Run: q.Get("run"), Alert: q.Get("alert"), Before: q.Get("before"), Kinds: list(q, "kinds"), Cursor: q.Get("cursor")}
+		Run: q.Get("run"), Alert: q.Get("alert"), Before: q.Get("before"), Kinds: list(q, "kinds"), Cursor: q.Get("cursor"), After: q.Get("after")}
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 1 || n > bridge.MaxTimelineLimit {
@@ -109,7 +110,8 @@ func (s *Server) timelineError(w http.ResponseWriter, err error) {
 }
 
 // timeline reads a page of the timeline: from and to (RFC 3339; the last hour by default, at most 7
-// days), machine (several), cluster, database, actor, run, alert (with before), kinds, cursor and limit.
+// days), machine (several), cluster, database, actor, run, alert (with before), kinds, cursor and limit; or,
+// with after instead of a window, what was recorded since.
 func (s *Server) timeline(w http.ResponseWriter, r *http.Request, p store.Principal) {
 	in, err := timelineInput(r.URL.Query())
 	if err != nil {

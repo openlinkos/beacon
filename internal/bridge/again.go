@@ -263,8 +263,9 @@ func (b *Bridge) open(g *store.Group, exerciseRun string, starts time.Time, trun
 	g.PushoverCancelID, g.PushoverCancelStatus = "", ""
 	g.CardSessionHash, g.CardSessionAttemptAt = "", time.Time{}
 	g.StartsAt = starts
+	g.Opened = b.now()
 	if g.StartsAt.IsZero() {
-		g.StartsAt = b.now()
+		g.StartsAt = g.Opened
 	}
 }
 

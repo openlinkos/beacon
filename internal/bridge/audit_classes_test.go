@@ -21,7 +21,7 @@ import (
 // request. An action of any other kind is classed in session_audit.go (hiddenDetails, askedActions).
 var plainDetails = []string{
 	"access_rule_add", "access_rule_migrate", "access_rule_remove", "access_rule_update", "ack", "add_note",
-	"agent_create", "agent_delete", "agent_hook_test", "agent_token", "agent_update", "channel_add", "channel_change",
+	"agent_create", "agent_delete", "agent_disable", "agent_enable", "agent_hook_test", "agent_token", "agent_update", "channel_add", "channel_change",
 	"channel_give_up", "channel_remove", "channel_test", "cluster_add", "cluster_check", "cluster_remove",
 	"cluster_replace", "cluster_update", "command_rules_remove", "config_delete", "config_import", "config_put",
 	"config_revert", "connection_token_create", "connection_token_revoke", "connection_token_use", "console_sign_in",

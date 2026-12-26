@@ -152,6 +152,10 @@ func (s *Server) exportTimeline(w http.ResponseWriter, r *http.Request, p store.
 	if !ok {
 		return
 	}
+	if in.After != "" { // an export is of a window, proven by its files
+		writeError(w, http.StatusBadRequest, "bad_input", "an export is of a window: give from and to, not after")
+		return
+	}
 	in.Cursor, in.Limit = "", bridge.MaxTimelineLimit
 	q, err := in.Query()
 	if err != nil {

@@ -10,7 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -141,6 +143,12 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, body)
 }
 
+// WriteError answers with an error as the REST API does: for the MCP endpoint, where the library has no
+// answer of its own.
+func WriteError(w http.ResponseWriter, status int, code, msg string) {
+	writeError(w, status, code, msg)
+}
+
 // personOnlyError answers err when it says that only a person does this (store.ErrPersonOnly), with the
 // code and the words every such refusal has, and reports whether it did. A handler asks it before it looks
 // at other errors, since a package may wrap it in its own refusal.
@@ -249,6 +257,10 @@ func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r 
 			lockedOut(d)
 			return
 		}
+		if errors.Is(err, store.ErrAgentDisabled) { // no 401: its client would drop the credential, and sign in again
+			writeError(w, http.StatusForbidden, "agent.disabled", err.Error())
+			return
+		}
 		if err != nil {
 			w.Header().Set("WWW-Authenticate", `Bearer realm="beacon", error="invalid_token"`)
 			writeError(w, http.StatusUnauthorized, "auth.invalid", "the token is unknown or has expired")
@@ -349,6 +361,9 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal
 	if !ok {
 		return
 	}
+	if asCSV && noAfter(w, q) {
+		return
+	}
 	f := store.AuditFilter{Limit: 100, Actor: q.Get("actor"), Action: q.Get("action"), Target: q.Get("target"), Person: q.Get("person"), Text: strings.TrimSpace(q.Get("q"))}
 	if !excludeParam(w, q, &f.Exclude) {
 		return
@@ -362,6 +377,16 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal
 	}
 	if !pageParams(w, q, &f.Limit, &f.Offset) || !timeParams(w, q, &f.From, &f.To) {
 		return
+	}
+	if q.Has("after") {
+		st := s.Auth.Store
+		if !afterParam(w, q, st.AuditHead, st.AuditBefore, &f.After, &f.MaxSeq) {
+			return
+		}
+		if f.Resume = true; f.After == f.MaxSeq { // nothing since
+			writeJSON(w, http.StatusOK, map[string]any{"entries": []store.AuditEntry{}, "total": 0, "resume": f.MaxSeq})
+			return
+		}
 	}
 	names, err := s.auditNames(r.Context(), p, &f)
 	var search *bridge.AuditSearch
@@ -386,7 +411,59 @@ func (s *Server) audit(w http.ResponseWriter, r *http.Request, p store.Principal
 	if search.Cut {
 		out["truncated"] = true
 	}
+	if f.Resume {
+		out["resume"] = f.MaxSeq
+		if total > len(entries) && len(entries) > 0 {
+			out["resume"], out["more"] = entries[len(entries)-1].Seq, true
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// noAfter refuses after for a CSV, which is of a window, and reports whether it did.
+func noAfter(w http.ResponseWriter, q url.Values) bool {
+	if q.Has("after") {
+		writeError(w, http.StatusBadRequest, "bad_input", "after goes without format=csv")
+		return true
+	}
+	return false
+}
+
+// afterParam reads after, for a reader that comes back for what a log has had since: the sequence number the
+// last answer gave as resume, or an RFC 3339 time to begin at. head is the log's last number, before what is
+// read, and before the number before a time. It answers what is wrong with it.
+func afterParam(w http.ResponseWriter, q url.Values, head func() (uint64, error), before func(time.Time) (uint64, error), after, max *uint64) bool {
+	bad := func(text string) bool {
+		writeError(w, http.StatusBadRequest, "bad_input", text)
+		return false
+	}
+	if q.Has("offset") {
+		return bad("after goes without offset")
+	}
+	v := q.Get("after")
+	last, err := head()
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "records.unavailable", "the records cannot be read")
+		return false
+	}
+	*max = last
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		if *after, err = before(t); err != nil {
+			writeError(w, http.StatusServiceUnavailable, "records.unavailable", "the records cannot be read")
+			return false
+		}
+		*after = min(*after, last)
+		return true
+	}
+	n, err := strconv.ParseUint(v, 10, 63)
+	switch {
+	case err != nil:
+		return bad("after is the resume of the last answer, or an RFC 3339 time to begin at")
+	case n > last: // a database put back from a backup: what is recorded now would be skipped
+		return bad("after is beyond what is recorded; begin again with a time")
+	}
+	*after = n
+	return true
 }
 
 // exportAudit answers with the audit entries f selects as CSV, as p may read them.

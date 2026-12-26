@@ -1,6 +1,7 @@
 package bridge
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -73,8 +74,10 @@ func (b *Bridge) withinCaller(who Actor, preset string, custom []string, access 
 		return fmt.Errorf("%w: you cannot grant a scope you do not hold", ErrForbidden)
 	}
 	for _, sc := range store.AgentScopes(preset, custom) {
-		if !caller.MayGiveScope(sc) && !freeVault(caller, preset, sc) {
-			return fmt.Errorf("%w: you cannot grant %s; you do not hold it", ErrForbidden, sc)
+		if !freeVault(caller, preset, sc) {
+			if err := b.givesScope(caller, sc); err != nil {
+				return err
+			}
 		}
 	}
 	if preset == store.PresetOwner && !caller.Administers() {
@@ -95,6 +98,17 @@ func (b *Bridge) withinCaller(who Actor, preset string, custom []string, access 
 		if err := b.d.Store.Reach(caller).GivesAccess(access); err != nil {
 			return fmt.Errorf("%w: %v", ErrForbidden, err) //nolint:errorlint // one wrapped error is enough
 		}
+	}
+	return nil
+}
+
+// givesScope reports whether caller may give an agent scope (store.Reach.GivesScope).
+func (b *Bridge) givesScope(caller store.Principal, scope string) error {
+	switch err := b.d.Store.Reach(caller).GivesScope(scope); {
+	case errors.Is(err, store.ErrNotHeld):
+		return fmt.Errorf("%w: you cannot grant %s; you do not hold it", ErrForbidden, scope)
+	case err != nil:
+		return fmt.Errorf("%w: %v", ErrForbidden, err) //nolint:errorlint // one wrapped error is enough
 	}
 	return nil
 }

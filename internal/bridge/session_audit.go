@@ -16,7 +16,7 @@ import (
 // bodies, sessions in pods) keeps its detail, path and body for an owner and for whoever covers
 // the cluster with the scopes that read sessions; anyone else sees who did what to which
 // resource, without them. A session on a database keeps its statement for whoever covers the database
-// with those scopes.
+// with those scopes. An auditor (store.AuditScope) reads them all.
 //
 // The details of the vault's entries (vault.*) are for whoever may see what they are about, as the
 // vault says (SetVault); their reasons too. Those of jobs (job_*: the command, a file's name and place,
@@ -177,8 +177,11 @@ func (b *Bridge) askedFound(p store.Principal, f store.AuditFilter) (out []uint6
 	return out, cut, nil
 }
 
-// hiddenDetails names the entries whose detail p may not read.
+// hiddenDetails names the entries whose detail p may not read: none for whoever reads every record.
 func (b *Bridge) hiddenDetails(p store.Principal) (out []events.Hidden) {
+	if p.Has(store.AuditScope) {
+		return nil
+	}
 	full := p.Has("sessions:read") || p.Has("machines:ssh")
 	if !p.IsEvery() {
 		databases := events.Hidden{ActionPrefix: "database_session", Except: map[string]time.Time{}}

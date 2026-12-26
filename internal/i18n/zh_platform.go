@@ -385,6 +385,8 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Only {names}":                     "只有 {names}",
 	"Read metrics":                     "读取指标",
 	"Record incident outcomes":         "记录事件结果",
+	"Raise alerts and add notes":       "发出告警、添加备注",
+	"Read all records":                 "查看全部记录",
 	"Report agent runs":                "上报 Agent 运行结果",
 	"Report changes":                   "上报变更",
 	"See alerts, monitors and history": "查看告警、监控项和历史",

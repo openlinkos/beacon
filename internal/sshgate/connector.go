@@ -145,8 +145,8 @@ func (g *Gate) registerConnectorMetrics(m *metrics.Metrics) {
 // publicKey authenticates a person, agent, token or machine by its key. A connector key only signs
 // in as its machine. The other identities can open sessions on allowed machines.
 //
-// A key whose credential may not sign in (it lacks machines:ssh, or it is revoked, expired or its owner
-// disabled) is refused when it is offered, before the client signs, with the answer a key Beacon does
+// A key whose credential may not sign in (it lacks machines:ssh, or it is revoked, expired or its agent or
+// owner disabled) is refused when it is offered, before the client signs, with the answer a key Beacon does
 // not know gets: the SSH port tells no one which keys Beacon knows.
 func (g *Gate) publicKey(cm ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 	fp := ssh.FingerprintSHA256(k)

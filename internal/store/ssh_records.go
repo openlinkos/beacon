@@ -188,6 +188,11 @@ type RecordFilter struct {
 	AfterSeq                                   uint64
 	Seq                                        uint64 // the one record with this sequence number
 	MaxSeq                                     uint64
+	// Resume reads the records written after the one with the sequence ResumeAfter, in the order they were
+	// written, when what they record ended: a command that ran for an hour comes after those that began and
+	// ended meanwhile, and none is missed.
+	Resume      bool
+	ResumeAfter uint64
 }
 
 func (f RecordFilter) events() events.Filter {
@@ -202,10 +207,14 @@ func (f RecordFilter) events() events.Filter {
 	if f.Account != "" {
 		holds = append(holds, contextField("account", f.Account))
 	}
-	return events.Filter{Actor: f.Actor, ActorOrPart: f.By, OnBehalf: f.Person, Action: f.Kind, NotActions: f.Exclude, Object: f.Machine, Reason: f.Risk,
+	out := events.Filter{Actor: f.Actor, ActorOrPart: f.By, OnBehalf: f.Person, Action: f.Kind, NotActions: f.Exclude, Object: f.Machine, Reason: f.Risk,
 		DetailContains: f.Search, From: f.From, To: f.To, Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run),
 		ContextHolds: holds, ContextFailed: f.Failed, Ascending: f.Ascending, After: f.After, AfterTime: f.AfterTime, AfterSeq: f.AfterSeq,
 		Seq: f.Seq, MaxSeq: f.MaxSeq}
+	if f.Resume {
+		out.Recorded, out.MinSeq = true, f.ResumeAfter+1
+	}
+	return out
 }
 
 // sessionStamp is how a session's id begins.
@@ -239,7 +248,7 @@ func (s *Store) CommandRecordsOn(f RecordFilter, scope *RecordScope) ([]CommandR
 	if scope.none() {
 		return []CommandRecord{}, 0, nil
 	}
-	if r, ok := s.Session(f.Session); ok { // its commands ran on its machine, before it ended: found by index
+	if r, ok := s.Session(f.Session); ok && !f.Resume { // its commands ran on its machine, before it ended: found by index
 		if f.Machine == "" {
 			f.Machine = r.Machine
 		}
@@ -248,7 +257,7 @@ func (s *Store) CommandRecordsOn(f RecordFilter, scope *RecordScope) ([]CommandR
 		}
 	}
 	ef := f.events()
-	ef.ByTime = true
+	ef.ByTime = !f.Resume
 	scope.narrow(&ef)
 	got, total, err := s.cmds.Query(ef)
 	if err != nil {
@@ -286,11 +295,8 @@ func (s *Store) CommandRecordsWhere(f events.Filter) ([]CommandRecord, error) {
 
 // LastCommand is the sequence number of the newest command record written; 0 when there is none.
 func (s *Store) LastCommand() uint64 {
-	got, _, err := s.cmds.Query(events.Filter{Limit: 1})
-	if err != nil || len(got) == 0 {
-		return 0
-	}
-	return got[0].Seq
+	seq, _ := s.cmds.Head()
+	return seq
 }
 
 // CommandTallies counts the command records within scope (nil: any) from start to end, the kinds in

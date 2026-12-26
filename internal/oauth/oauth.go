@@ -801,6 +801,10 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request, id string) {
 	// Every grant gets a refresh token, valid as long as the person allowed on the consent page: MCP
 	// clients refresh by themselves, and Claude Code does not ask for offline_access.
 	in, err := s.Store.CreateGrant(store.Grant{Agent: p.Agent, Client: p.ClientID, ClientName: p.ClientName, Scope: scope, Preset: p.Preset, MachineAccess: p.Machines, Expires: p.Until, Code: h}, true)
+	if errors.Is(err, store.ErrAgentDisabled) {
+		oauthError(w, http.StatusForbidden, "access_denied", err.Error())
+		return
+	}
 	if err != nil {
 		s.log().Error("oauth: issuing tokens failed", "err", err)
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "the agent this code was for is gone")
@@ -822,6 +826,10 @@ func (s *Server) refresh(w http.ResponseWriter, r *http.Request, id string) {
 		oauthError(w, http.StatusBadRequest, "invalid_grant", err.Error())
 		return
 	case err != nil:
+		if _, off := s.Store.DisabledAgent(presented); off { // not invalid_grant: its client would forget the sign-in, which works again once the agent is enabled
+			oauthError(w, http.StatusForbidden, "access_denied", store.ErrAgentDisabled.Error())
+			return
+		}
 		if !s.Store.Issued(presented) { // a refresh token of a sign-in that ended is no guess (store.Issued)
 			s.fail(r)
 		}
