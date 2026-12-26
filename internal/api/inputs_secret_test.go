@@ -162,8 +162,17 @@ func clientKey(t *testing.T) (cert, key string) {
 }
 
 // A secretCall is an operation that takes a secret, with the body an agent asks for it in: v stands for the value, and
-// TRY for a letter of its own each time. good is a value it takes, for the field as openapi.yaml marks it.
-type secretCall struct{ route, path, body, good, field string }
+// TRY for a letter of its own each time. good is a value it takes, for the field as openapi.yaml marks it, and goes is
+// what the person is told of where it goes: a server, or what the sentence says instead of one (TestDialogSaysWhere).
+type secretCall struct{ route, path, body, good, field, goes string }
+
+// What the sentence says of a value that is sent to no server the call names.
+const (
+	itsAddress = "as the address "
+	signsOnly  = "to sign "
+	nowhere    = " sent nowhere."
+	keptInOps  = "Kept in “Ops”"
+)
 
 func (c secretCall) String() string { return c.route + " " + c.field + " " + c.path }
 
@@ -235,33 +244,34 @@ func newEverySecret(t *testing.T) *everySecret {
 	sshKey := string(pem.EncodeToMemory(block))
 	kubeconfig := "apiVersion: v1\nkind: Config\ncurrent-context: c\nclusters: [{name: k, cluster: {server: \"https://other.example.com:6443\"}}]\nusers: [{name: u, user: {token: kube-config-token-7731}}]\ncontexts: [{name: c, context: {cluster: k, user: u}}]\n"
 	const v = `{"$input": "v"}`
+	host := strings.TrimPrefix(receiver.URL, "http://")
 	calls := []secretCall{
-		{"PUT /agents/{name}/callback", "agents/codex/callback", `{"url": "` + receiver.URL + `", "secret": ` + v + `}`, "a-callback-secret-of-24-characters", "secret"},
-		{"PUT /databases/{name}/accounts/{account}/login", "databases/orders/accounts/ro/login", `{"user": "orders_ro", "password": ` + v + `}`, "pa55-for-orders", "password"},
-		{"POST /kubernetes/clusters", "kubernetes/clusters", `{"name": "one-TRY", "server": "https://one.example.com:6443", "token": ` + v + `}`, "token-of-cluster-one", "token"},
-		{"POST /kubernetes/clusters", "kubernetes/clusters", `{"name": "two-TRY", "kubeconfig": ` + v + `}`, kubeconfig, "kubeconfig"},
-		{"POST /kubernetes/clusters", "kubernetes/clusters", `{"name": "three-TRY", "server": "https://three.example.com:6443", "client_certificate": ` + jsonOf(cert) + `, "client_key": ` + v + `}`, key, "client_key"},
-		{"POST /kubernetes/clusters", "kubernetes/clusters", `{"name": "four-TRY", "server": "https://four.example.com:6443", "client_key": ` + jsonOf(key) + `, "client_certificate": ` + v + `}`, cert, "client_certificate"},
-		{"PATCH /kubernetes/clusters/{name}", "kubernetes/clusters/prod", `{"token": ` + v + `}`, "a-newer-token-of-prod", "token"},
-		{"PATCH /kubernetes/clusters/{name}", "kubernetes/clusters/prod", `{"client_certificate": ` + jsonOf(cert) + `, "client_key": ` + v + `}`, key, "client_key"},
-		{"PATCH /kubernetes/clusters/{name}", "kubernetes/clusters/prod", `{"client_key": ` + jsonOf(key) + `, "client_certificate": ` + v + `}`, cert, "client_certificate"},
-		{"PUT /machines/{name}/accounts/{account}/login", "machines/switch-1/accounts/beacon/login", `{"username": "admin", "password": ` + v + `}`, "pa55-of-the-switch", "password"},
-		{"POST /machines/{name}/setup", "machines/fresh/setup", `{"username": "root", "password": ` + v + `}`, "pa55-of-root", "password"},
-		{"POST /machines/{name}/setup", "machines/fresh/setup", `{"username": "admin", "password": "its-own", "sudo_password": ` + v + `}`, "pa55-of-sudo", "sudo_password"},
-		{"POST /machines/{name}/setup", "machines/fresh/setup", `{"username": "root", "private_key": ` + v + `}`, sshKey, "private_key"},
-		{"POST /machines/{name}/setup", "machines/fresh/setup", `{"username": "root", "private_key": ` + jsonOf(sshKey) + `, "passphrase": ` + v + `}`, "a-passphrase-7731", "passphrase"},
-		{"POST /notification-channels/test", "notification-channels/test", `{"name": "Push", "type": "gotify", "settings": {"server_url": "` + receiver.URL + `"}, "secrets": {"app_token": ` + v + `}}`, "gotify-token-7731", "secrets.*"},
-		{"POST /notification-channels/test", "notification-channels/test", `{"name": "Hook", "type": "webhook", "secrets": {"signing_secret": "a-signing-secret-of-24-chars", "url": ` + v + `}}`, receiver.URL + "/hook-7731", "secrets.*"},
-		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "pushover", "secrets": {"pushover_user_key": "a-key", "pushover_token": ` + v + `}}`, "pushover-token-7731", "secrets.pushover_token"},
-		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "pushover", "secrets": {"pushover_token": "a-token", "pushover_user_key": ` + v + `}}`, "pushover-key-7731", "secrets.pushover_user_key"},
-		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "bark", "secrets": {"bark_url": ` + v + `}}`, receiver.URL + "/bark-7731", "secrets.bark_url"},
-		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "feishu_group_bot", "secrets": {"feishu_webhook_url": ` + v + `}}`, receiver.URL + "/feishu-7731", "secrets.feishu_webhook_url"},
-		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "feishu_group_bot", "secrets": {"feishu_webhook_url": "` + receiver.URL + `", "feishu_webhook_secret": ` + v + `}}`, "feishu-signing-7731", "secrets.feishu_webhook_secret"},
-		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "feishu_app", "settings": {"feishu": {"chat_id": "oc_1"}}, "secrets": {"feishu_app_id": "cli_1", "feishu_app_secret": ` + v + `}}`, "feishu-app-7731", "secrets.feishu_app_secret"},
-		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "feishu_app", "settings": {"feishu": {"chat_id": "oc_1"}}, "secrets": {"feishu_app_secret": "s", "feishu_app_id": ` + v + `}}`, "cli_feishu-7731", "secrets.feishu_app_id"},
-		{"POST /vault/logins", "vault/logins", `{"uri": "https://shop.example.com/", "username": "bob", "password": ` + v + `}`, "shop-password-7731", "password"},
-		{"PUT /vault/items/{id}/password", "vault/items/" + items["login"] + "/password", `{"password": ` + v + `}`, "ci-password-7731", "password"},
-		{"PUT /vault/items/{id}/totp", "vault/items/" + items["login"] + "/totp", `{"totp": ` + v + `}`, "JBSWY3DPEHPK3PXPJBSWY3DP", "totp"},
+		{"PUT /agents/{name}/callback", "agents/codex/callback", `{"url": "` + receiver.URL + `", "secret": ` + v + `}`, "a-callback-secret-of-24-characters", "secret", host},
+		{"PUT /databases/{name}/accounts/{account}/login", "databases/orders/accounts/ro/login", `{"user": "orders_ro", "password": ` + v + `}`, "pa55-for-orders", "password", "db.example.com:5432"},
+		{"POST /kubernetes/clusters", "kubernetes/clusters", `{"name": "one-TRY", "server": "https://one.example.com:6443", "token": ` + v + `}`, "token-of-cluster-one", "token", "one.example.com:6443"},
+		{"POST /kubernetes/clusters", "kubernetes/clusters", `{"name": "two-TRY", "kubeconfig": ` + v + `}`, kubeconfig, "kubeconfig", "sent to the server it names."},
+		{"POST /kubernetes/clusters", "kubernetes/clusters", `{"name": "three-TRY", "server": "https://three.example.com:6443", "client_certificate": ` + jsonOf(cert) + `, "client_key": ` + v + `}`, key, "client_key", "three.example.com:6443"},
+		{"POST /kubernetes/clusters", "kubernetes/clusters", `{"name": "four-TRY", "server": "https://four.example.com:6443", "client_key": ` + jsonOf(key) + `, "client_certificate": ` + v + `}`, cert, "client_certificate", "four.example.com:6443"},
+		{"PATCH /kubernetes/clusters/{name}", "kubernetes/clusters/prod", `{"token": ` + v + `}`, "a-newer-token-of-prod", "token", "k8s.example.com:6443"},
+		{"PATCH /kubernetes/clusters/{name}", "kubernetes/clusters/prod", `{"client_certificate": ` + jsonOf(cert) + `, "client_key": ` + v + `}`, key, "client_key", "k8s.example.com:6443"},
+		{"PATCH /kubernetes/clusters/{name}", "kubernetes/clusters/prod", `{"client_key": ` + jsonOf(key) + `, "client_certificate": ` + v + `}`, cert, "client_certificate", "k8s.example.com:6443"},
+		{"PUT /machines/{name}/accounts/{account}/login", "machines/switch-1/accounts/beacon/login", `{"username": "admin", "password": ` + v + `}`, "pa55-of-the-switch", "password", "192.0.2.20:23"},
+		{"POST /machines/{name}/setup", "machines/fresh/setup", `{"username": "root", "password": ` + v + `}`, "pa55-of-root", "password", address},
+		{"POST /machines/{name}/setup", "machines/fresh/setup", `{"username": "admin", "password": "its-own", "sudo_password": ` + v + `}`, "pa55-of-sudo", "sudo_password", address},
+		{"POST /machines/{name}/setup", "machines/fresh/setup", `{"username": "root", "private_key": ` + v + `}`, sshKey, "private_key", address},
+		{"POST /machines/{name}/setup", "machines/fresh/setup", `{"username": "root", "private_key": ` + jsonOf(sshKey) + `, "passphrase": ` + v + `}`, "a-passphrase-7731", "passphrase", address},
+		{"POST /notification-channels/test", "notification-channels/test", `{"name": "Push", "type": "gotify", "settings": {"server_url": "` + receiver.URL + `"}, "secrets": {"app_token": ` + v + `}}`, "gotify-token-7731", "secrets.*", host},
+		{"POST /notification-channels/test", "notification-channels/test", `{"name": "Hook", "type": "webhook", "secrets": {"signing_secret": "a-signing-secret-of-24-chars", "url": ` + v + `}}`, receiver.URL + "/hook-7731", "secrets.*", itsAddress},
+		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "pushover", "secrets": {"pushover_user_key": "a-key", "pushover_token": ` + v + `}}`, "pushover-token-7731", "secrets.pushover_token", host},
+		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "pushover", "secrets": {"pushover_token": "a-token", "pushover_user_key": ` + v + `}}`, "pushover-key-7731", "secrets.pushover_user_key", host},
+		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "bark", "secrets": {"bark_url": ` + v + `}}`, receiver.URL + "/bark-7731", "secrets.bark_url", itsAddress},
+		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "feishu_group_bot", "secrets": {"feishu_webhook_url": ` + v + `}}`, receiver.URL + "/feishu-7731", "secrets.feishu_webhook_url", itsAddress},
+		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "feishu_group_bot", "secrets": {"feishu_webhook_url": "` + receiver.URL + `", "feishu_webhook_secret": ` + v + `}}`, "feishu-signing-7731", "secrets.feishu_webhook_secret", signsOnly},
+		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "feishu_app", "settings": {"feishu": {"chat_id": "oc_1"}}, "secrets": {"feishu_app_id": "cli_1", "feishu_app_secret": ` + v + `}}`, "feishu-app-7731", "secrets.feishu_app_secret", "open.feishu.cn"},
+		{"POST /settings/alerting/test", "settings/alerting/test", `{"channel": "feishu_app", "settings": {"feishu": {"chat_id": "oc_1"}}, "secrets": {"feishu_app_secret": "s", "feishu_app_id": ` + v + `}}`, "cli_feishu-7731", "secrets.feishu_app_id", "open.feishu.cn"},
+		{"POST /vault/logins", "vault/logins", `{"uri": "https://shop.example.com/", "username": "bob", "password": ` + v + `}`, "shop-password-7731", "password", "shop.example.com"},
+		{"PUT /vault/items/{id}/password", "vault/items/" + items["login"] + "/password", `{"password": ` + v + `}`, "ci-password-7731", "password", keptInOps},
+		{"PUT /vault/items/{id}/totp", "vault/items/" + items["login"] + "/totp", `{"totp": ` + v + `}`, "JBSWY3DPEHPK3PXPJBSWY3DP", "totp", keptInOps},
 	}
 	for _, how := range []string{"PATCH /settings/{section}", "PUT /settings"} {
 		for section, in := range SettingsSections {
@@ -269,15 +279,19 @@ func newEverySecret(t *testing.T) *everySecret {
 				path, field := map[string]string{"PATCH /settings/{section}": "settings/" + section, "PUT /settings": "settings"}[how], "secrets.*"
 				if name == "agent_secrets" {
 					calls = append(calls,
-						secretCall{how, path, `{"secrets": {"agent_secrets": {"oncall": {"secret": ` + v + `}}}}`, "the-hook-s-secret-of-24-characters", "secrets.agent_secrets.*.secret"},
-						secretCall{how, path, `{"secrets": {"agent_secrets": {"oncall": {"header_map": {"X-Api-Key": ` + v + `}}}}}`, "a-header-value-7731", "secrets.agent_secrets.*.header_map.*"})
+						secretCall{how, path, `{"secrets": {"agent_secrets": {"oncall": {"secret": ` + v + `}}}}`, "the-hook-s-secret-of-24-characters", "secrets.agent_secrets.*.secret", signsOnly},
+						secretCall{how, path, `{"secrets": {"agent_secrets": {"oncall": {"header_map": {"X-Api-Key": ` + v + `}}}}}`, "a-header-value-7731", "secrets.agent_secrets.*.header_map.*", host})
 					continue
 				}
 				good := name + "-7731"
 				if strings.HasSuffix(name, "_url") {
 					good = "https://secret.example.com/" + good
 				}
-				calls = append(calls, secretCall{how, path, `{"secrets": {"` + name + `": ` + v + `}}`, good, field})
+				goes := map[string]string{"email_password": "mail.example.com:587", "victoriametrics_password": "metrics.example.com", "hibp_api_key": "haveibeenpwned.com",
+					"s3_access_key_id": "s3.example.com", "s3_secret_access_key": "s3.example.com", "pushover_user_key": host, "pushover_token": host,
+					"feishu_app_id": "open.feishu.cn", "feishu_app_secret": "open.feishu.cn", "feishu_verification_token": nowhere, "feishu_encrypt_key": nowhere,
+					"feishu_webhook_secret": signsOnly, "feishu_webhook_url": itsAddress, "bark_url": itsAddress, "healthchecks_bridge_url": itsAddress}[name]
+				calls = append(calls, secretCall{how, path, `{"secrets": {"` + name + `": ` + v + `}}`, good, field, goes})
 			}
 		}
 	}
@@ -288,6 +302,7 @@ func newEverySecret(t *testing.T) *everySecret {
 			}
 			// what the other fields need is not this test's: those of a save that is refused are looked for as well
 			settings, secrets := map[string]any{}, map[string]any{}
+			goes := itsAddress
 			for _, o := range fields {
 				good := map[string]string{"url": "https://provider.example.com/" + o.Name, "email": "ops@example.com", "number": "587"}[o.Kind]
 				switch {
@@ -335,11 +350,17 @@ func newEverySecret(t *testing.T) *everySecret {
 				good = "https://provider.example.com/" + good
 			}
 			id := strings.ReplaceAll(typ+"-"+f.Name, "_", "-") + "-TRY"
+			if f.Signs {
+				goes = signsOnly
+			} else if f.Kind != "url" {
+				at, _ := channels.SentTo(typ, texts(settings), texts(secrets)) // which goes there by TestSentToIsWhereItSends
+				goes = serverName(at)
+			}
 			body, _ := json.Marshal(map[string]any{"id": id, "name": id, "type": typ, "settings": settings, "secrets": secrets})
-			calls = append(calls, secretCall{"POST /notification-channels", "notification-channels", string(body), good, "secrets.*"})
+			calls = append(calls, secretCall{"POST /notification-channels", "notification-channels", string(body), good, "secrets.*", goes})
 		}
 	}
-	calls = append(calls, secretCall{"PUT /notification-channels/{id}", "notification-channels/ops", `{"name": "Ops", "type": "discord", "secrets": {"webhook_url": ` + v + `}}`, "https://discord.example.com/hook-7731", "secrets.*"})
+	calls = append(calls, secretCall{"PUT /notification-channels/{id}", "notification-channels/ops", `{"name": "Ops", "type": "discord", "secrets": {"webhook_url": ` + v + `}}`, "https://discord.example.com/hook-7731", "secrets.*", itsAddress})
 	x.must(201, x.alice, "POST", "notification-channels", `{"id": "ops", "name": "Ops", "type": "discord", "secrets": {"webhook_url": "https://discord.example.com/first"}}`)
 	contents := []struct{ typ, body, good, field string }{
 		{"login", `"login": {"password": ` + v + `}`, "login-password-7731", "login.password"},
@@ -355,8 +376,8 @@ func newEverySecret(t *testing.T) *everySecret {
 	}
 	for _, c := range contents {
 		calls = append(calls,
-			secretCall{"POST /vault/items", "vault/items", `{"type": "` + c.typ + `", "name": "Another, ` + c.typ + `", "collection_ids": ["` + x.ops + `"], ` + c.body + `}`, c.good, c.field},
-			secretCall{"PATCH /vault/items/{id}", "vault/items/" + items[c.typ], `{` + c.body + `}`, c.good, c.field})
+			secretCall{"POST /vault/items", "vault/items", `{"type": "` + c.typ + `", "name": "Another, ` + c.typ + `", "collection_ids": ["` + x.ops + `"], ` + c.body + `}`, c.good, c.field, keptInOps},
+			secretCall{"PATCH /vault/items/{id}", "vault/items/" + items[c.typ], `{` + c.body + `}`, c.good, c.field, keptInOps})
 	}
 
 	x.calls, x.items, x.open = calls, items, []string{cert, kubeconfig}

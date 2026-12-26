@@ -140,11 +140,14 @@ components:
           description: "For the person who may fill it in, while it is open: what becomes of the values, in their language; left out of lists"
           required: [text]
           properties:
-            text: {type: string, examples: ["Saved in the notification channel Ops chat."]}
+            text: {type: string, description: "One sentence: what keeps the values, and the server they are sent to. What an agent may have chosen stands in quotation marks, and is cut when it is long", examples: ["Saved in the notification channel “Ops chat” and sent to “push.example.com”."]}
             facts:
               type: array
-              description: "The addresses the values go to, what tells a cluster's server from another, and what the call changes of its target"
+              description: "The addresses the values go to with their port and encryption, what tells a cluster's server from another, where the vault keeps them and who can read them there, and what the call changes of its target"
               items: {$ref: "#/components/schemas/InputFact"}
+            given: {type: boolean, description: "Whoever asks wrote, in this call, to which server the values go"}
+            unencrypted: {type: boolean, description: "The way to that server is not encrypted: http://, a mail server without TLS, a database without it, Telnet"}
+            lookalike: {type: boolean, description: "The server's name has letters outside ASCII, which can look like others. It is shown by its xn-- name"}
         body: {type: object, additionalProperties: true, description: "The call's body with its blanks, while the request is open; left out of lists"}
         target:
           type: object
@@ -160,9 +163,15 @@ components:
               items: {$ref: "#/components/schemas/InputFact"}
             changed_by: {type: string, description: "Who changed it last"}
             changed_at: {type: string, format: date-time}
-            asker_changed: {type: string, format: date-time, description: "When whoever asks last changed it, within the last 7 days"}
+            agent_changed:
+              type: object
+              description: "Its last change within the last 7 days by an agent, whichever it was, or by a token of its own"
+              required: [by, at]
+              properties:
+                by: {type: string, description: "As the operation log names them"}
+                at: {type: string, format: date-time}
             asker_reads: {type: boolean, description: "Whoever asks can read the value where the call keeps it, in the vault"}
-            insecure: {type: boolean, description: "A cluster's: the certificate of its API server is not checked once the call is made. The facts say so too, with the fingerprints of its CA and the TLS server name"}
+            insecure: {type: boolean, description: "The certificate of a cluster's API server, or of a database, is not checked once the call is made. A cluster's facts say so too, with the fingerprints of its CA and the TLS server name"}
             gone: {type: boolean, description: "It is not there any more"}
             version: {type: string, description: "What POST /inputs/{id}/fill gives back, so that the value goes to what was shown or nowhere"}
         inputs:

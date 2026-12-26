@@ -289,9 +289,9 @@ An agent prepares a call whose body needs a value it should not see, and a perso
 | Secret values | Accepted only in fields the API never returns, such as passwords, tokens and a channel's `secrets`. For any other field the answer is `input.not_secret_field`, with the fields that do |
 | Where a secret goes | Written in the body, so that the person can read it there. A request for a secret cannot also ask for the address, server, collection or folder it goes to (`input.destination_blank`) |
 | Other values | With `"secret": false` an input may stand in any other field. The person is told that it is not kept secret |
-| What the person sees | The call, and what it changes as it is now: where it points, who changed it last, and whether the agent changed it in the last 7 days |
+| What the person sees | The call, the server a secret is sent to, and what the call changes as it is now: where it points, who changed it last, and whether an agent changed it in the last 7 days. What the agent wrote is in quotation marks |
 | Changed meanwhile | Nothing is sent. The answer is `input.changed`, and the person checks the request again. An `if_version` in the body is checked when you ask, and the call then uses the version the person saw |
-| Refused values | A call answered with 400, or with 422 before anything is saved, leaves the request open: the person corrects the value, five attempts in all. The asker reads `open` and the last refusal's `code` |
+| Refused values | A call answered with 400 or 422 that has saved nothing leaves the request open: the person corrects the value, five attempts in all. The asker reads `open` and the last refusal's `code` |
 | The result | `status`, `code`, and from the answer `id`, `name` and `version`. Only the token or sign-in that asked can read it. The text of an error may repeat a value, so it is shown to the person alone |
 | Values stored in the vault | Can be read by everyone with access to the item. The request says when the agent is one of them |
 | Keys in `body` | Written as in the reference. A key that appears twice, or differs only in case, is refused with `input.ambiguous_key` |

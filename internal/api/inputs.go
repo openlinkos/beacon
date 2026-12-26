@@ -528,7 +528,7 @@ func (s *Server) inputView(r store.InputRequest, body []byte, p store.Principal)
 		if routeErr == nil && v.State == store.InputOpen && s.mayFill(r, p) {
 			c := newInputCall(route, r, doc, p.Lang)
 			v.Target = s.shown.show(r.ID, s.inputTarget(c), now)
-			v.Use, v.TriesLeft = inputUse(c, v.Target, r), store.MaxInputTries-r.Tries
+			v.Use, v.TriesLeft = s.inputUse(c, v.Target, r), store.MaxInputTries-r.Tries
 		}
 	}
 	for _, f := range r.Inputs {

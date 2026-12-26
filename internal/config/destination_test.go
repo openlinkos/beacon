@@ -2,7 +2,10 @@ package config
 
 import (
 	"context"
+	"fmt"
+	"net/url"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -119,7 +122,33 @@ func TestKeptSecretsStayWithTheirDestination(t *testing.T) {
 			if err := save(m, c.give, c.first); err != nil {
 				t.Fatal(err)
 			}
+			// what a person is told of where it goes moves with it, and only then
+			goes := func(change func(*Config)) (out string) {
+				cfg := m.View().Settings
+				change(&cfg)
+				for _, k := range c.keys {
+					d, ok := cfg.SecretGoes(k)
+					if !ok || d.Address == "" || d.Itself || d.Signs || len(d.Settings) == 0 {
+						t.Errorf("%s goes to %+v, %v", k, d, ok)
+					}
+					server := d.Address
+					if u, err := url.Parse(d.Address); err == nil && u.Host != "" {
+						server = u.Host
+					}
+					out += fmt.Sprint(server, d.Clear, ";")
+				}
+				return out
+			}
+			now := goes(func(*Config) {})
+			for _, x := range c.moves {
+				if goes(x.change) == now {
+					t.Errorf("%s: it is said to go to %s still", x.what, now)
+				}
+			}
 			for _, x := range c.stays {
+				if at := goes(x.change); at != now {
+					t.Errorf("%s: it is said to go to %s, not to %s", x.what, at, now)
+				}
 				if err := save(m, nil, x.change); err != nil {
 					t.Errorf("%s asks for the secret again: %v", x.what, err)
 				}
@@ -171,5 +200,36 @@ func TestKeptSecretsStayWithTheirDestination(t *testing.T) {
 	// clearing it needs no secret
 	if err := save(m, &SecretUpdates{VictoriaMetricsPassword: s("")}, func(c *Config) { c.VictoriaMetrics = VictoriaMetrics{URL: "https://metrics.example.net"} }); err != nil {
 		t.Errorf("a new address without a password: %v", err)
+	}
+}
+
+// TestEverySecretSaysWhereItGoes: whoever is asked for a secret of the settings, or of a rule, is told where it goes. A
+// new secret has to say so too.
+func TestEverySecretSaysWhereItGoes(t *testing.T) {
+	var none Config
+	fields := reflect.TypeFor[SecretUpdates]()
+	for i := range fields.NumField() {
+		name, _, _ := strings.Cut(fields.Field(i).Tag.Get("json"), ",")
+		if _, ok := none.SecretGoes(name); !ok && name != "agent_secrets" {
+			t.Errorf("nothing says where %s goes", name)
+		}
+	}
+	c := Config{Agents: []Agent{
+		{ID: "hook", Name: "On call", Kind: RuleWebhook, URL: "http://hook.example.com/a"}, {ID: "flow", Name: "Flow", Kind: RuleGitHub}, {ID: "own", Name: "Own", Kind: RuleGitHub, API: "https://git.example.com/api"}}}
+	for name, want := range map[string][2]Destination{ // the secret, and the headers
+		"hook":    {{Signs: true, Address: "http://hook.example.com/a"}, {Address: "http://hook.example.com/a", Clear: true}},
+		"On call": {{Signs: true, Address: "http://hook.example.com/a"}, {Address: "http://hook.example.com/a", Clear: true}},
+		"flow":    {{Address: "https://api.github.com"}, {Address: "https://api.github.com"}},
+		"own":     {{Address: "https://git.example.com/api"}, {Address: "https://git.example.com/api"}},
+	} {
+		for i, w := range want {
+			w.Settings = []string{"agents"}
+			if d, ok := c.RuleSecretGoes(name, i == 1); !ok || !reflect.DeepEqual(d, w) {
+				t.Errorf("%s, headers %v: %+v %v", name, i == 1, d, ok)
+			}
+		}
+	}
+	if _, ok := c.RuleSecretGoes("none", false); ok {
+		t.Error("a rule there is not has a server")
 	}
 }

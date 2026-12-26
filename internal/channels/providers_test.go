@@ -2,6 +2,7 @@ package channels
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -11,6 +12,7 @@ import (
 	"log/slog"
 	"mime"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1145,5 +1147,84 @@ func TestTruncKeepsCharactersWhole(t *testing.T) {
 	}
 	if got := clip("short", 32); got != "short" {
 		t.Errorf("clip: %q", got)
+	}
+}
+
+// TestSentToIsWhereItSends: what a person is told of where a channel's secrets go is where a message goes, of every
+// type, in each region, by an address of its own and by the type's default. A new type says so or fails here.
+func TestSentToIsWhereItSends(t *testing.T) {
+	var asked []string
+	was := client.Transport
+	client.Transport = wireTransport(func(r *http.Request) (*http.Response, error) {
+		asked = append(asked, r.URL.Scheme+"://"+r.URL.Host)
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{}`)), Request: r}, nil
+	})
+	t.Cleanup(func() { client.Transport = was })
+	for _, typ := range Types {
+		if typ == "email" {
+			continue
+		}
+		for _, how := range []string{"own", "default", "eu", "actions"} {
+			settings, secrets := map[string]string{}, map[string]string{}
+			for _, f := range Providers[typ] {
+				v := cmp.Or(f.Default, map[string]string{"email": "ops@example.com", "number": "1", "choice": strings.Join(f.Choices[:min(1, len(f.Choices))], "")}[f.Kind], "1")
+				switch {
+				case f.Kind == "url" && (how == "own" || f.Default == ""):
+					v = "http://own.example.com:8080/" + f.Name
+				case f.Kind == "url":
+					v = ""
+				case f.Name == "region":
+					v = map[string]string{"eu": "eu"}[how]
+				case f.Name == "actions":
+					v = map[string]string{"actions": "on"}[how]
+				case f.Name == "from" || f.Name == "to":
+					v = "ops@example.com"
+				}
+				if f.Secret {
+					secrets[f.Name] = v
+				} else {
+					settings[f.Name] = v
+				}
+			}
+			asked = nil
+			_ = Send(context.Background(), typ, settings, secrets, sampleFiring) // the answer is no service's
+			address, clear := SentTo(typ, settings, secrets)
+			u, err := url.Parse(address)
+			if err != nil || len(asked) == 0 || asked[0] != u.Scheme+"://"+u.Host || clear != (u.Scheme == "http") {
+				t.Errorf("%s, %s: it is said to go to %q (in the clear: %v) and went to %q", typ, how, address, clear, asked)
+			}
+		}
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	reached := make(chan struct{})
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			_ = c.Close()
+			close(reached)
+		}
+	}()
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	form := map[string]string{"host": host, "port": port, "security": "none", "from": "a@example.com", "to": "b@example.com"}
+	_ = Send(context.Background(), "email", form, nil, sampleFiring)
+	if at, clear := SentTo("email", form, nil); at != ln.Addr().String() || !clear {
+		t.Errorf("email: %q %v", at, clear)
+	}
+	select {
+	case <-reached:
+	case <-time.After(5 * time.Second):
+		t.Error("the mail server was not asked")
+	}
+	for security, clear := range map[string]bool{"": false, "starttls": false, "tls": false, "none": true} {
+		if at, in := SentTo("email", map[string]string{"host": "mail.example.com", "security": security}, nil); at != "mail.example.com:587" || in != clear {
+			t.Errorf("email with security %q: %q %v", security, at, in)
+		}
+	}
+	if at, _ := SentTo("email", nil, nil); at != "" {
+		t.Errorf("email with no server: %q", at)
 	}
 }

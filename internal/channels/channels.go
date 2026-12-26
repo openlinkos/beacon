@@ -25,6 +25,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"net/mail"
 	"net/url"
 	"regexp"
@@ -39,6 +40,7 @@ import (
 	"github.com/openlinkos/beacon/internal/bridge"
 	"github.com/openlinkos/beacon/internal/feishu"
 	"github.com/openlinkos/beacon/internal/i18n"
+	beaconmail "github.com/openlinkos/beacon/internal/mail"
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
@@ -548,6 +550,29 @@ func Destination(typ, name string) (destination, signs bool) {
 		}
 	}
 	return true, false
+}
+
+// SentTo is the server that a channel of type typ sends its secrets to, as its settings and secrets are filled in: a web
+// address, and for email the mail server with its port. It is "" while the field that says it is empty. In the clear,
+// whoever is on the way reads them. A secret that only signs goes to no server (Destination).
+func SentTo(typ string, settings, secrets map[string]string) (address string, clear bool) {
+	if typ == "email" {
+		m := mailServer(settings)
+		if m.Host == "" {
+			return "", false
+		}
+		return net.JoinHostPort(m.Host, m.Port), m.Security == beaconmail.None
+	}
+	if typ == "slack" && actionsOn(settings) {
+		return apiURLs["slack"], false
+	}
+	address = regional(typ, get(settings, "region", "us"))
+	for _, f := range Providers[typ] {
+		if f.Kind == "url" {
+			address = cmp.Or(get(secrets, f.Name, ""), get(settings, f.Name, f.Default))
+		}
+	}
+	return address, strings.HasPrefix(strings.ToLower(address), "http://")
 }
 
 // mailServer is where an email channel sends.

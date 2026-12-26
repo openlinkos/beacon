@@ -1,7 +1,8 @@
 // An input request: a call that an agent prepared and that waits for values it should not see. It
 // opens in a dialog that says who asks, why, and what becomes of the value in one sentence (use), with the
-// addresses it goes to as they are now, since the agent may have chosen them; the call itself, with the places the
-// server read from its body, is in the details. What is typed is sent with the version of the target that was shown,
+// addresses it goes to as they are now, and warns when an agent chose one, when the way there is not encrypted and when
+// its name can pass for another; the call itself, with the places the server read from its body, is in the details. The
+// agent's own words, the reason and the hints, stand in quotation marks. What is typed is sent with the version of the target that was shown,
 // so that it goes there or nowhere, and is kept nowhere here; what the call does not take is corrected and sent again.
 import { useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
@@ -17,12 +18,13 @@ import type { MonitorType } from '../monitoring/shared'
 type Fact = { label: string; value?: string; new?: string }
 type Target = {
   kind: 'cluster' | 'database' | 'machine' | 'channel' | 'settings' | 'monitor' | 'item' | 'vault' | 'agent'
-  name: string; type?: string; facts?: Fact[]; changed_by?: string; changed_at?: string; asker_changed?: string; asker_reads?: boolean; insecure?: boolean; gone?: boolean; version: string
+  name: string; type?: string; facts?: Fact[]; changed_by?: string; changed_at?: string; agent_changed?: { by: string; at: string }; asker_reads?: boolean; insecure?: boolean; gone?: boolean; version: string
 }
+type Use = { text: string; facts?: Fact[]; given?: boolean; unencrypted?: boolean; lookalike?: boolean }
 type Asked = { name: string; label: string; hint?: string; secret?: boolean; multiline?: boolean; places?: string[] }
 type InputRequest = {
   id: string; state: 'open' | 'done' | 'declined' | 'expired'; asker: string; agent?: string; method: string; path: string; summary?: string
-  body?: unknown; use?: { text: string; facts?: Fact[] }; target?: Target; inputs: Asked[]; reason: string; created: string; expires: string
+  body?: unknown; use?: Use; target?: Target; inputs: Asked[]; reason: string; created: string; expires: string
   answered_by?: string; answered_at?: string; note?: string; status?: number; code?: string; error?: string; error_input?: string; tries_left?: number
 }
 
@@ -107,13 +109,14 @@ export function InputDialog({ id }: { id: string }) {
     }
   }
   const target = r.target
-  const given = r.use?.facts?.filter(f => !target || f.new !== undefined) ?? [] // by the agent, in the call
   const warnings: string[] = []
   if (target?.gone) warnings.push(t('What this request changes is not there any more.'))
   else {
-    if (target?.asker_changed) warnings.push(t('{asker} changed this {time}, so check where the value goes.', { asker: r.asker, time: format.relative(target.asker_changed) }))
-    else if (target && given.some(f => f.value)) warnings.push(t('The agent changes what is marked, so check it first.'))
-    else if (given.length) warnings.push(t('The agent gave this address, so check it first.'))
+    if (target?.agent_changed) warnings.push(t('{agent} changed this {time}, so check where the value goes.', { agent: target.agent_changed.by, time: format.relative(target.agent_changed.at) }))
+    if (r.use?.given) warnings.push(t('The agent gave this address, so check it first.'))
+    else if (r.use?.facts?.some(f => f.new !== undefined)) warnings.push(t('The agent changes what is marked, so check it first.'))
+    if (r.use?.lookalike) warnings.push(t('The address uses letters that can look like others, so check it.'))
+    if (r.use?.unencrypted) warnings.push(t('The connection is not encrypted, so others may read the value on the way.'))
     if (target?.insecure) warnings.push(t("The server's certificate is not checked, so the value may reach another server."))
   }
   const submit = (e: FormEvent) => { e.preventDefault(); void answered(() => api.post<InputRequest>(path + '/fill', { values, target: target?.version }), t('Values submitted')) }
@@ -127,7 +130,7 @@ export function InputDialog({ id }: { id: string }) {
     )}>
       <dl className="facts">
         <div><dt>{t('Asked by')}</dt><dd><WhoLink name={r.asker} /></dd></div>
-        <div><dt>{t('Reason')}</dt><dd>{r.reason}</dd></div>
+        <div><dt>{t('Reason')}</dt><dd>{t('“{text}”', { text: r.reason })}</dd></div>
         {r.use ? <div><dt>{t('Once filled in')}</dt><dd>{r.use.text}</dd></div> : r.summary && <div><dt>{t('Request')}</dt><dd>{r.summary}</dd></div>}
         {r.use?.facts?.map((f, i) => <FactRow key={i} fact={f} target={target} />)}
         {r.state === 'open' && <div><dt>{t('Open until')}</dt><dd>{format.dateTime(r.expires)}</dd></div>}
@@ -144,7 +147,7 @@ export function InputDialog({ id }: { id: string }) {
             const field = 'input-' + f.name, value = values[f.name] ?? ''
             const set = (v: string) => setValues(old => ({ ...old, [f.name]: v }))
             return (
-              <Field key={f.name} label={f.label} htmlFor={field} error={wrong === f.name ? error : undefined} help={f.hint || !f.secret ? <>{f.hint}{f.hint && !f.secret && ' · '}{!f.secret && t('Not kept secret')}</> : undefined}>
+              <Field key={f.name} label={f.label} htmlFor={field} error={wrong === f.name ? error : undefined} help={f.hint || !f.secret ? <>{f.hint && <div>{t('“{text}”', { text: f.hint })}</div>}{!f.secret && <div>{t('Not kept secret')}</div>}</> : undefined}>
                 {f.multiline ? <textarea id={field} className="mono" rows={5} required spellCheck={false} autoComplete="off" value={value} onChange={e => set(e.target.value)} />
                   : f.secret ? <SecretInput id={field} required value={value} onChange={set} />
                     : <input id={field} required spellCheck={false} autoComplete="off" value={value} onChange={e => set(e.target.value)} />}

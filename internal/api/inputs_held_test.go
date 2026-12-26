@@ -460,7 +460,7 @@ func TestNoBlankSaysWhereASecretGoes(t *testing.T) {
 	if code != 201 {
 		t.Fatalf("%d %v", code, out)
 	}
-	if _, facts := x.target(x.alice, out["id"].(string)); facts["Kept in"] != "Ops -> Ops, [v]" {
+	if _, facts := x.target(x.alice, out["id"].(string)); facts["Kept in"] != "“Ops” -> “Ops”, [v]" {
 		t.Errorf("where it is kept: %q", facts["Kept in"])
 	}
 }

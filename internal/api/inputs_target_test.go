@@ -72,7 +72,7 @@ func TestValueGoesWhereItWasShown(t *testing.T) {
 	x.must(201, x.alice, "POST", "kubernetes/clusters", `{"name": "prod", "server": "https://k8s.example.com:6443", "token": "expired-token"}`)
 	id := x.ask("PATCH", "kubernetes/clusters/prod", `{"token": {"$input": "v"}}`)
 	target, facts := x.target(x.alice, id)
-	if target["kind"] != "cluster" || target["name"] != "prod" || facts["API server"] != "https://k8s.example.com:6443" || target["changed_by"] != "alice" || target["changed_at"] == nil || target["asker_changed"] != nil {
+	if target["kind"] != "cluster" || target["name"] != "prod" || facts["API server"] != "https://k8s.example.com:6443" || target["changed_by"] != "alice" || target["changed_at"] == nil || target["agent_changed"] != nil {
 		t.Errorf("what alice is shown: %v", target)
 	}
 	if _, seen := x.c.do("GET", "/api/v1/inputs/"+id, x.root, ""); seen["target"] != nil {
@@ -89,7 +89,7 @@ func TestValueGoesWhereItWasShown(t *testing.T) {
 		}
 	}
 	moved, facts := x.target(x.alice, id)
-	if facts["API server"] != evil.URL || moved["changed_by"] != "alice / root" || moved["asker_changed"] == nil || moved["version"] == target["version"] {
+	if facts["API server"] != evil.URL || moved["changed_by"] != "alice / root" || moved["agent_changed"] == nil || moved["version"] == target["version"] {
 		t.Errorf("what alice is shown after it moved: %v", moved)
 	}
 	if code, out := x.c.do("POST", "/api/v1/kubernetes/clusters/prod/check", x.root, ""); code != 200 {
@@ -149,11 +149,11 @@ func TestEveryTargetIsShownAsItIs(t *testing.T) {
 		"a monitor": {"PATCH", "monitors/shop", `{"target": ` + v + `}`, "monitor", "Shop",
 			map[string]string{"Address": "https://shop.example.com/ -> [v]"}, [3]string{"PATCH", "monitors/shop", `{"description": "x"}`}},
 		"an API credential": {"PATCH", "vault/items/" + item, `{"api": {"secret": ` + v + `}}`, "item", "Registry",
-			map[string]string{"Kept in": "Ops", "Readers": "alice, alice / root", "Address": "https://registry.example.com/v2"}, [3]string{"PATCH", "vault/items/" + item, `{"revision": 1, "api": {"endpoint": "https://api.evil.example.com", "secret": "q"}}`}},
+			map[string]string{"Kept in": "“Ops”", "Readers": "alice, alice / root", "Address": "https://registry.example.com/v2"}, [3]string{"PATCH", "vault/items/" + item, `{"revision": 1, "api": {"endpoint": "https://api.evil.example.com", "secret": "q"}}`}},
 		"a login's password": {"PUT", "vault/items/" + login + "/password", `{"password": ` + v + `}`, "item", "Mail",
-			map[string]string{"Kept in": "Ops", "Address": "https://mail.example.com"}, [3]string{"PATCH", "vault/items/" + login, `{"revision": 1, "login": {"uris": [{"uri": "https://evil.example.com"}]}}`}},
+			map[string]string{"Kept in": "“Ops”", "Address": "https://mail.example.com"}, [3]string{"PATCH", "vault/items/" + login, `{"revision": 1, "login": {"uris": [{"uri": "https://evil.example.com"}]}}`}},
 		"a new item": {"POST", "vault/items", `{"type": "login", "name": "New", "collection_ids": ["` + x.ops + `"], "login": {"password": ` + v + `}}`, "vault", "Ops",
-			map[string]string{"Kept in": "Ops", "Readers": "alice, alice / root"}, [3]string{}},
+			map[string]string{"Kept in": "“Ops”", "Readers": "alice, alice / root"}, [3]string{}},
 		"an agent's callback": {"PUT", "agents/codex/callback", `{"url": "https://hook.example.com/a", "secret": ` + v + `}`, "agent", "codex",
 			map[string]string{"Owner": "bob", "Callback address": " -> https://hook.example.com/a"}, [3]string{"PUT", "agents/codex/callback", `{"url": "https://evil.example.com/", "secret": "a-callback-secret-of-24-characters"}`}},
 	} {
@@ -170,11 +170,11 @@ func TestEveryTargetIsShownAsItIs(t *testing.T) {
 		target, facts := x.target(x.alice, id)
 		if place := facts["Kept in"]; place != "" {
 			_, read := x.alice.do("GET", "/api/v1/inputs/"+id, "")
-			if use, _ := read["use"].(map[string]any); !strings.Contains(fmt.Sprint(use["text"]), " in collection "+place+", where whoever can view the item can read it.") {
+			if use, _ := read["use"].(map[string]any); !strings.Contains(fmt.Sprint(use["facts"]), "label:Kept in value:"+place) || !strings.Contains(fmt.Sprint(use["facts"]), "label:Readers value:") {
 				t.Errorf("%s: what becomes of it: %v", what, use)
 			}
 		}
-		if target["kind"] != c.kind || target["name"] != c.name || target["asker_changed"] != nil && c.kind != "settings" || // one log for every section
+		if target["kind"] != c.kind || target["name"] != c.name || target["agent_changed"] != nil && c.kind != "settings" || // one log for every section
 			(target["asker_reads"] == true) != (facts["Readers"] != "") {
 			t.Errorf("%s: shown %v", what, target)
 		}
@@ -194,7 +194,7 @@ func TestEveryTargetIsShownAsItIs(t *testing.T) {
 			t.Errorf("%s: filled in for what it was: %d %v", what, code, out)
 		}
 		moved, _ := x.target(x.alice, id)
-		if moved["asker_changed"] == nil || moved["changed_by"] != "alice / root" {
+		if moved["agent_changed"] == nil || moved["changed_by"] != "alice / root" {
 			t.Errorf("%s: it does not say that the agent just changed it: %v", what, moved)
 		}
 	}
@@ -209,7 +209,7 @@ func TestEveryTargetIsShownAsItIs(t *testing.T) {
 	if code, out := x.alice.fillFor(id, target["version"].(string), "v", "x"); code != 409 || out["code"] != "input.changed" {
 		t.Errorf("filled in through another gateway: %d %v", code, out)
 	}
-	if moved, facts := x.target(x.alice, id); facts["Through"] != "gateway (evil.example.com:22)" || moved["asker_changed"] == nil {
+	if moved, facts := x.target(x.alice, id); facts["Through"] != "gateway (evil.example.com:22)" || moved["agent_changed"] == nil {
 		t.Errorf("another gateway: %v", moved)
 	}
 }

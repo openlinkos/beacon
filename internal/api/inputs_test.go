@@ -919,17 +919,22 @@ func TestInputWords(t *testing.T) {
 			t.Errorf("%s takes a secret, and nothing says what becomes of it", o.Name())
 			continue
 		}
-		c := inputCall{route: o, path: map[string]string{"account": "root"}, body: map[string]any{"name": "Ops", "uri": "https://a.example.com", "channel": "bark"}}
-		said := map[i18n.Lang]string{}
-		for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
-			c.lang = lang
-			said[lang] = w.use(c, "Ops", false)
-			if n := len([]rune(said[lang])); n > 100 || strings.ContainsAny(said[lang], ";%") || summaryOf(o, lang) == "" {
-				t.Errorf("%s: %q, %q", o.Name(), summaryOf(o, lang), said[lang])
+		c := inputCall{route: o, path: map[string]string{"account": "root", "section": "email"}, body: map[string]any{"channel": "bark"}}
+		for _, b := range []becomes{{secret: true}, {secret: true, itself: true}, {secret: true, signs: true}, {secret: true, several: true}, {}} {
+			if b == (becomes{secret: true}) || b.several {
+				b.to = "“a.example.com”"
 			}
-		}
-		if said[i18n.EN] == said[i18n.ZH] || summaryOf(o, i18n.EN) == summaryOf(o, i18n.ZH) {
-			t.Errorf("%s is not translated: %v", o.Name(), said)
+			said := map[i18n.Lang]string{}
+			for _, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+				c.lang, b.name = lang, quoted(lang, "Ops")
+				said[lang] = w.use(c, b)
+				if n := len([]rune(said[lang])); n > 100 || strings.ContainsAny(said[lang], ";%") || strings.Count(said[lang], ".")-strings.Count(b.to, ".") > 1 || summaryOf(o, lang) == "" {
+					t.Errorf("%s: %q, %q", o.Name(), summaryOf(o, lang), said[lang])
+				}
+			}
+			if said[i18n.EN] == said[i18n.ZH] || summaryOf(o, i18n.EN) == summaryOf(o, i18n.ZH) {
+				t.Errorf("%s is not translated: %v", o.Name(), said)
+			}
 		}
 	}
 	for name := range inputWords {

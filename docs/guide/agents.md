@@ -56,7 +56,7 @@ On the agent's page, click **Give access** beside **Vault** and choose a collect
 An agent that sets something up for you may need a password or a webhook address. It asks for it with an input request, and you enter the value on a page of Beacon instead of in the conversation.
 
 1. Open the address the agent gives you. You also find the request under **To handle** on the overview and, when Beacon can send email, in your mailbox.
-2. Check what the request changes and where it points. A warning tells you when the agent changed it in the last 7 days, when a cluster's certificate is not checked, or when the agent can read the value where it is kept.
+2. Check what the request changes and which server the value is sent to. A warning tells you when the agent chose that server, when any agent changed it in the last 7 days, when the connection is not encrypted or not verified, or when the agent can read the value where it is kept.
 3. Enter the value and click **Submit values**. To refuse, click **Decline request**. The agent reads your note.
 
 The request is then made with the agent's permissions, and the agent learns whether it worked, never the value. When the value is refused, correct it and submit again, up to five times in all. If the address or anything else shown has changed since you opened the page, nothing is sent and you check it again. A request is open for 7 days.

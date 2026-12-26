@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/channels"
+	"github.com/openlinkos/beacon/internal/config"
 	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/i18n"
@@ -29,7 +30,7 @@ import (
 // nowhere, since the fill says which version of it they saw (InputTarget.Version), and the call is held to that one
 // (inputs_held.go).
 
-// lately is how far back a change of the object by whoever asks is pointed out.
+// lately is how far back a change of the object by an agent is pointed out.
 const lately = 7 * 24 * time.Hour
 
 // InputTarget is what a call changes as it is now, for the person who may fill the request in.
@@ -40,8 +41,9 @@ type InputTarget struct {
 	Facts     []InputFact `json:"facts,omitempty"`
 	ChangedBy string      `json:"changed_by,omitempty"`
 	ChangedAt time.Time   `json:"changed_at,omitzero"`
-	// AskerChanged is when whoever asks last changed it, within the last seven days.
-	AskerChanged time.Time `json:"asker_changed,omitzero"`
+	// AgentChanged is the last change of it by an agent, whichever it was, or by a token of its own, within the last
+	// seven days: what one agent asks a value for, another may have moved.
+	AgentChanged *InputChange `json:"agent_changed,omitempty"`
 	// AskerReads says that whoever asks can read the value where the call keeps it: in the vault, by its grant.
 	AskerReads bool `json:"asker_reads,omitempty"`
 	// Insecure says that nobody checks the certificate of the server the value is sent to, once the call is made.
@@ -54,7 +56,13 @@ type InputTarget struct {
 	pin     map[string]any // the version that was shown, which holds the call to it, by the name its operation has for it
 	hold    []string       // what to hold while the call is made (store.Hold)
 	expects []vault.Kept   // where the vault keeps it, and who reads it there, which holds the call to that
-	place   string         // which part of the vault keeps it after the call, in the reader's words within a sentence
+	going   going          // where the secrets go, once the call is made
+}
+
+// InputChange is who changed something, as the operation log names them, and when.
+type InputChange struct {
+	By string    `json:"by"`
+	At time.Time `json:"at"`
 }
 
 // InputFact is one thing of a target: what it is now, and what the call makes it, when it says so. Its label is in
@@ -64,7 +72,8 @@ type InputFact struct {
 	Value string `json:"value,omitempty"`
 	New   string `json:"new,omitempty"`
 
-	goes bool // it says where the values go (InputUse)
+	goes  bool // it is told beside the sentence: where the values go or are kept, and who reads them there (InputUse)
+	leads bool // it says to which server they go, and whoever asks wrote what is new of it
 }
 
 // trail is an object of the operation log, with the actions that change where it points.
@@ -81,12 +90,16 @@ type inputCall struct {
 	owner string // the person whoever asks acts for
 	asker string // whoever asks, as the operation log names them
 	to    string // the person asked, who is shown it
-	place string // which part of the vault keeps the value (InputTarget)
 	lang  i18n.Lang
+
+	secret map[string]bool // the blanks that ask for a secret, by their names
 }
 
 func newInputCall(o *Operation, r store.InputRequest, body map[string]any, lang i18n.Lang) inputCall {
-	c := inputCall{route: o, path: map[string]string{}, body: body, owner: r.Owner, asker: r.AskerName, to: cmp.Or(r.To, r.Owner), lang: lang}
+	c := inputCall{route: o, path: map[string]string{}, body: body, owner: r.Owner, asker: r.AskerName, to: cmp.Or(r.To, r.Owner), lang: lang, secret: map[string]bool{}}
+	for _, f := range r.Inputs {
+		c.secret[f.Name] = f.Secret
+	}
 	at, _, _ := strings.Cut(r.Path, "?")
 	names, values := strings.Split(o.Path, "/"), strings.Split(at, "/")
 	for i, name := range names {
@@ -146,6 +159,11 @@ func (s *Server) inputTarget(c inputCall) *InputTarget {
 		return nil
 	}
 	t.Facts = slices.DeleteFunc(t.Facts, func(f InputFact) bool { return f.Value == "" && f.New == "" })
+	for i, f := range t.Facts {
+		if f.leads || t.Kind == "channel" {
+			t.Facts[i].Value, t.Facts[i].New = plainAddresses(f.Value), plainAddresses(f.New)
+		}
+	}
 	b, _ := json.Marshal([]any{t.Kind, t.Gone, t.state}) // which read the same in each language
 	sum := sha256.Sum256(b)
 	t.Version = hex.EncodeToString(sum[:16])
@@ -153,11 +171,37 @@ func (s *Server) inputTarget(c inputCall) *InputTarget {
 		if e, ok := s.changeOf(events.Filter{Object: x.object, Actions: x.actions}); ok && e.Time.After(t.ChangedAt) {
 			t.ChangedBy, t.ChangedAt = e.Actor, e.Time
 		}
-		if e, ok := s.changeOf(events.Filter{Object: x.object, Actions: x.actions, Actor: c.asker, From: s.Auth.now().Add(-lately)}); ok && e.Time.After(t.AskerChanged) {
-			t.AskerChanged = e.Time
+		if e, ok := s.agentsChange(x); ok && (t.AgentChanged == nil || e.Time.After(t.AgentChanged.At)) {
+			t.AgentChanged = &InputChange{e.Actor, e.Time}
 		}
 	}
 	return t
+}
+
+// agentsChange is the last change of x by an agent, or a token of its own, within the last seven days.
+func (s *Server) agentsChange(x trail) (store.AuditEntry, bool) {
+	f := events.Filter{Object: x.object, Actions: x.actions, From: s.Auth.now().Add(-lately), Limit: 100}
+	for ; ; f.Offset += f.Limit {
+		es, err := s.Auth.Store.AuditWhere(f)
+		for _, e := range es {
+			if !s.byPerson(e) {
+				return e, true
+			}
+		}
+		if err != nil || len(es) < f.Limit {
+			return store.AuditEntry{}, false
+		}
+	}
+}
+
+// byPerson reports whether a person did what e records, or Beacon itself. Whom Beacon does not know for a person, such as
+// a token that has gone since, is none.
+func (s *Server) byPerson(e store.AuditEntry) bool {
+	if e.Via == "cli" || e.Actor == "beacon" {
+		return true
+	}
+	_, known := s.Auth.Store.Account(e.Actor)
+	return known && !slices.ContainsFunc(s.Auth.Store.Tokens(), func(t store.Token) bool { return t.Name == e.Actor })
 }
 
 // changeOf is the latest entry of the operation log that f selects.
@@ -170,13 +214,18 @@ func (s *Server) changeOf(f events.Filter) (store.AuditEntry, bool) {
 	return es[0], true
 }
 
-// goesTo are the facts that say where the values are sent, and what tells that server from another.
-var goesTo = map[string]bool{"API server": true, "CA fingerprint": true, "TLS server name": true, "Address": true, "Through": true, "Callback address": true}
+// goesTo are the facts told beside the sentence, true for those that say to which server the values are sent; the others
+// tell that server from another, or who reads them where they are kept.
+var goesTo = map[string]bool{"API server": true, "Address": true, "Through": true, "Callback address": true, "Encryption": true,
+	"CA fingerprint": false, "TLS server name": false, "Kept in": false, "Readers": false}
 
 // fact adds what the target is at a place: now, and next, the value of the body for it, if the body has one.
 func (t *InputTarget) fact(c inputCall, label, now string, next any) {
 	t.named(c, i18n.T(c.lang, label), now, next)
-	t.Facts[len(t.Facts)-1].goes = goesTo[label]
+	f := &t.Facts[len(t.Facts)-1]
+	_, blank, _ := blankOf(asObject(next))
+	f.leads, f.goes = goesTo[label]
+	f.leads = f.leads && !blank
 }
 
 // named is a fact whose label is in the reader's language already, or a name.
@@ -259,8 +308,10 @@ func (s *Server) newClusterTarget(c inputCall) *InputTarget {
 		t.state = []any{x.Registration, x.Version}
 		t.trail = clusterTrail(x.Name)
 	}
-	if next := cluster.Pointing(); next.Server != "" { // else it is in the kubeconfig that the person fills in
+	if next := cluster.Pointing(); next.Server != "" {
 		t.pointing(c, now, next)
+	} else { // it is in the kubeconfig that the person fills in
+		t.going.itself = true
 	}
 	return t
 }
@@ -283,6 +334,7 @@ func (t *InputTarget) pointing(c inputCall, now *store.Cluster, next store.Clust
 	t.fact(c, "CA fingerprint", fingerprints(was.CA), fingerprints(next.CA))
 	t.fact(c, "TLS server name", was.TLSServerName, next.TLSServerName)
 	t.Insecure = next.Insecure
+	t.going.to(next.Server, unencrypted(next.Server))
 }
 
 // fingerprints are the SHA-256 fingerprints of a bundle's certificates, as openssl x509 writes them. What is none is
@@ -342,6 +394,11 @@ func (s *Server) databaseTarget(c inputCall) *InputTarget {
 	}
 	t.fact(c, "Address", x.Address, in(c.body, "address"))
 	t.route(c, s.machinesTo(x.Via), "via")
+	tls := map[string]string{store.DatabaseTLSOff: "none", store.DatabaseTLSRequire: "tls", store.DatabaseTLSVerify: "tls"}
+	how := cmp.Or(x.TLS, store.DatabaseTLSOff)
+	t.fact(c, "Encryption", encryption(c.lang, tls[how]), nil)
+	t.Insecure = how == store.DatabaseTLSRequire
+	t.going.to(x.Address, how == store.DatabaseTLSOff)
 	t.fact(c, "Account", c.path["account"], nil)
 	t.ChangedBy, t.ChangedAt = cmp.Or(x.UpdatedBy, x.AddedBy), latest(x.Updated, x.Added)
 	t.state = append(t.state, x.Registration, x.Version)
@@ -359,9 +416,14 @@ func (s *Server) machineTarget(c inputCall) *InputTarget {
 	address := x.Address
 	if x.Connector() {
 		address = i18n.T(c.lang, "It connects to Beacon")
+	} else {
+		t.going.to(x.Address, x.Protocol == store.ProtocolTelnet)
 	}
 	t.fact(c, "Address", address, in(c.body, "address"))
 	t.route(c, s.machinesTo(x.Gateway), "gateway")
+	if x.Protocol == store.ProtocolTelnet {
+		t.fact(c, "Encryption", encryption(c.lang, "none"), nil)
+	}
 	t.fact(c, "Account", c.path["account"], nil)
 	t.ChangedBy, t.ChangedAt = x.AddedBy, x.Added
 	t.through(x)
@@ -428,7 +490,7 @@ func (s *Server) channelTarget(c inputCall) *InputTarget {
 			next = f.Default
 		}
 		t.named(c, f.Name, cmp.Or(x.Settings[f.Name], f.Default), next)
-		t.Facts[len(t.Facts)-1].goes = f.Kind == "url"
+		t.Facts[len(t.Facts)-1].leads, _ = channels.Destination(x.Type, f.Name) // which channelGoes tells in words
 	}
 	t.ChangedBy, t.ChangedAt = x.By, x.Updated
 	t.state = []any{x.ID, x.Created, x.Version}
@@ -450,57 +512,48 @@ func (s *Server) settingsTarget(c inputCall) *InputTarget {
 		return t
 	}
 	view := s.Settings.View()
-	all, err := toMap(view.Settings)
-	if err != nil {
+	once := settingsOnce(c, view.Settings)
+	now, err := toMap(view.Settings)
+	next, errNext := toMap(once)
+	if err != nil || errNext != nil {
 		t.Gone = true
 		return t
 	}
-	whole := c.route.Path == prefix+"settings" && c.body["settings"] != nil // it replaces every setting
+	by := t.settingsGo(c, view.Settings, once)
+	rules := t.Facts
+	t.Facts = nil
 	for _, x := range []struct{ section, label, path string }{
 		{"ssh", i18n.T(c.lang, "Endpoint"), "ssh.recordings_s3.endpoint"},
 		{"storage", i18n.T(c.lang, "Address"), "victoriametrics.url"},
 		{"email", i18n.T(c.lang, "Mail server"), "email.host"},
 		{"email", i18n.T(c.lang, "Port"), "email.port"},
+		{"email", i18n.T(c.lang, "Encryption"), "email.security"},
 		{"alerting", "Pushover", "pushover.api"},
 		{"alerting", i18n.T(c.lang, "Feishu"), "feishu.domain"},
 	} {
 		if section != "" && x.section != section {
 			continue
 		}
-		now, _ := shownValue(in(all, x.path))
-		next := in(c.body, "settings."+x.path)
-		if next == nil && whole {
-			next = ""
+		words := func(all map[string]any, cfg config.Config) string {
+			text, _ := shownValue(in(all, x.path))
+			switch x.path {
+			case "email.security":
+				return encryption(c.lang, text)
+			case "feishu.domain":
+				d, _ := cfg.SecretGoes("feishu_app_id")
+				return d.Address
+			}
+			return text
 		}
-		t.named(c, x.label, now, next)
-		t.Facts[len(t.Facts)-1].goes = section != "" && section != "alerting" && x.path != "email.port"
+		t.server(c, x.label, words(now, view.Settings), words(next, once), blankIn(c.body, "settings."+x.path))
+		f := &t.Facts[len(t.Facts)-1]
+		f.goes, f.leads = by[x.path], f.leads && by[x.path]
 	}
-	t.rules(c, all)
+	t.Facts = append(t.Facts, rules...)
 	t.state = []any{view.Version}
 	t.pin = map[string]any{"if_version": view.Version}
 	t.trail = []trail{{"system", []string{"settings.update"}}}
 	return t
-}
-
-// rules says where the self-healing rules call whose secrets the body gives.
-func (t *InputTarget) rules(c inputCall, all map[string]any) {
-	where := func(list any, rule string) any {
-		for _, x := range sequence(list) {
-			if a, _ := x.(map[string]any); a != nil && (in(a, "id") == rule || in(a, "name") == rule) {
-				if in(a, "kind") == "github" {
-					return cmp.Or(fmt.Sprint(cmp.Or(in(a, "api"), any(""))), "https://api.github.com")
-				}
-				return in(a, "url")
-			}
-		}
-		return nil
-	}
-	given, _ := in(c.body, "secrets.agent_secrets").(map[string]any)
-	for _, rule := range slices.Sorted(maps.Keys(given)) {
-		now, _ := shownValue(where(all["agents"], rule))
-		t.named(c, rule, now, where(in(c.body, "settings.agents"), rule))
-		t.Facts[len(t.Facts)-1].goes = true
-	}
 }
 
 func (s *Server) monitorTarget(c inputCall) *InputTarget {
@@ -544,6 +597,9 @@ func (s *Server) agentTarget(c inputCall) *InputTarget {
 	var next any
 	if strings.HasSuffix(c.route.Path, "/callback") {
 		next = c.body["url"]
+		at, _ := shownValue(next)
+		t.going.signs = true
+		t.going.to(cmp.Or(at, callback), false)
 	}
 	t.fact(c, "Callback address", callback, next)
 	t.ChangedAt = a.Created
@@ -576,11 +632,7 @@ func (s *Server) itemTarget(c inputCall) *InputTarget {
 		t.expects = append(t.expects, next)
 	}
 	t.kept(c, at, next)
-	uses := in(c.body, "api.endpoint")
-	if uses == nil {
-		uses = urisOf(in(c.body, "login.uris"))
-	}
-	t.fact(c, "Address", strings.Join(at.Addresses, ", "), uses)
+	t.usedAt(c, at.Addresses)
 	t.ChangedBy, t.ChangedAt = at.UpdatedBy, at.Updated
 	t.state = []any{id, at, next}
 	t.pin = map[string]any{"revision": at.Revision}
@@ -603,11 +655,34 @@ func (s *Server) vaultTarget(c inputCall) *InputTarget {
 	t.Name = cmp.Or(strings.Join(at.Collections, ", "), i18n.T(c.lang, "Personal vault"))
 	t.expects = []vault.Kept{at}
 	t.kept(c, at, at)
+	t.usedAt(c, nil)
 	t.state = []any{ids, at}
 	for _, id := range ids {
 		t.trail = append(t.trail, trail{id, []string{"vault.collection.create", "vault.collection.update"}})
 	}
 	return t
+}
+
+// usedAt says where an item of the vault is used, now and after the call: an API credential is sent there, and a login is
+// for a page of there.
+func (t *InputTarget) usedAt(c inputCall, now []string) {
+	next := in(c.body, "api.endpoint")
+	if next == nil {
+		next = urisOf(in(c.body, "login.uris"))
+	}
+	if next == nil {
+		next = c.body["uri"] // of a new login
+	}
+	t.fact(c, "Address", strings.Join(now, ", "), next)
+	then := now
+	if list, many := next.([]any); many {
+		then = textsOf(list)
+	} else if text, ok := next.(string); ok {
+		then = []string{text}
+	}
+	for _, at := range then {
+		t.going.to(at, unencrypted(at))
+	}
 }
 
 // kept says in which vault an item is, and who reads its secrets there: now, and after the call.
@@ -616,7 +691,11 @@ func (t *InputTarget) kept(c inputCall, now, next vault.Kept) {
 		if p.Owner != "" {
 			return i18n.T(c.lang, "Personal vault of %s", p.Owner)
 		}
-		return strings.Join(p.Collections, ", ")
+		var names []string
+		for _, name := range p.Collections {
+			names = append(names, quoted(c.lang, name))
+		}
+		return strings.Join(names, ", ")
 	}
 	then := where(next)
 	for _, x := range sequence(c.body["collection_ids"]) { // which a person names, of what is no secret
@@ -627,9 +706,6 @@ func (t *InputTarget) kept(c inputCall, now, next vault.Kept) {
 	t.fact(c, "Kept in", where(now), then)
 	t.fact(c, "Readers", someOf(now.Readers), someOf(next.Readers))
 	t.AskerReads = slices.Contains(next.Readers, c.asker)
-	if t.place = i18n.T(c.lang, "collection %s", strings.Join(next.Collections, ", ")); next.Owner != "" {
-		t.place = i18n.T(c.lang, "the personal vault of %s", next.Owner)
-	}
 }
 
 // someOf are the first names of a list, and how many more there are.

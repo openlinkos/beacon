@@ -445,6 +445,12 @@ func cloneSecrets(s Secrets) Secrets {
 	return out
 }
 
+// WithDefaults is c with what it leaves out as Beacon then has it, for settings that are not saved yet.
+func (c Config) WithDefaults() *Config {
+	c.defaults(Secrets{})
+	return &c
+}
+
 func (c *Config) defaults(sec Secrets) {
 	set := func(s *string, v string) {
 		if *s == "" {
@@ -517,7 +523,7 @@ func (c *Config) defaults(sec Secrets) {
 	set(&c.Feishu.Domain, "feishu")
 	set(&c.Feishu.Callback, "websocket")
 	set(&c.Feishu.WebhookKeyword, "Beacon")
-	set(&c.Pushover.API, "https://api.pushover.net")
+	set(&c.Pushover.API, pushoverAPI)
 	if c.Feishu.MonthlyBudget == 0 {
 		c.Feishu.MonthlyBudget = 10000
 	}
