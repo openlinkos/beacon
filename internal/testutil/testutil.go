@@ -143,8 +143,7 @@ const GroupKey = `{}:{alertname="ServiceDown",service="hub-example-com"}`
 func GroupID() string { return bridge.GroupID(GroupKey) }
 
 // Token creates a token with scopes and returns its secret. A token with people's scopes is given access
-// to all machines, as beacon token create -machines all gives it; tests of a
-// narrower access set it themselves.
+// to all machines, and to no cluster or database: tests of another access set it themselves.
 func (e *Env) Token(t *testing.T, name string, scopes ...string) string {
 	t.Helper()
 	secret, _, err := e.Store.CreateToken(name, scopes, time.Hour, "test")
@@ -152,7 +151,7 @@ func (e *Env) Token(t *testing.T, name string, scopes ...string) string {
 		t.Fatal(err)
 	}
 	if slices.ContainsFunc(scopes, func(sc string) bool { return slices.Contains(store.PeopleScopes, sc) }) {
-		if _, err := e.Store.UpdateToken(name, func(tok *store.Token) error { tok.MachineAccess = store.AllAccess(); return nil }); err != nil {
+		if _, err := e.Store.UpdateToken(name, func(tok *store.Token) error { tok.MachineAccess = store.AllMachines(); return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}

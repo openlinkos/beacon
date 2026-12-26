@@ -457,11 +457,14 @@ func (p Principal) CoversCluster(c Cluster) bool {
 	return true
 }
 
+// takesClusters reports whether the credential the principal came with goes with the use of clusters: any but
+// an OAuth sign-in, and one whose consent page said that its agent has every cluster (Grant).
+func (p Principal) takesClusters() bool { return p.Grant == "" || p.clustersAllowed }
+
 // UsesCluster reports whether the principal may use cluster c through Beacon's proxy now: it holds
-// kubernetes:access, came with a credential the proxy takes (not an OAuth sign-in, whose consent named
-// no cluster), and covers the cluster.
+// kubernetes:access, its credential goes with clusters, and it covers the cluster.
 func (p Principal) UsesCluster(c Cluster) bool {
-	return p.Has(ClusterKubeScope) && p.Grant == "" && p.CoversCluster(c)
+	return p.Has(ClusterKubeScope) && p.takesClusters() && p.CoversCluster(c)
 }
 
 // ClustersCovered are the clusters p covers (CoversCluster) by name, each with when it was added: for

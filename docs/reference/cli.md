@@ -142,7 +142,7 @@ One run returns 100 rows (at most 1,000) and can take 60 seconds (at most 600). 
 
 | Command | What it does |
 | --- | --- |
-| `beacon agent add claude-code -owner alice -role oncall -machines all` | Make an agent, and print its token and what to paste into each client. Without `-machines` it reaches none |
+| `beacon agent add claude-code -owner alice -role oncall -machines all` | Make an agent, and print its token and what to paste into each client. `-machines all` covers every machine, cluster and database alice may use, and without `-machines` it reaches none |
 | `beacon agent list` | List the agents |
 | `beacon agent machines claude-code web-1,web-2@72h` | Set the machines an agent may use, each until an end if it has one |
 | `beacon agent disable claude-code` | Refuse everything an agent holds until `beacon agent enable claude-code` |

@@ -26,7 +26,7 @@ func TestLabelsStayWithinReach(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := e.st.CreateAgent(store.Agent{Name: "ops", Owner: "olivia", Preset: preset, MachineAccess: store.AllAccess()}); err != nil {
+		if _, err := e.st.CreateAgent(store.Agent{Name: "ops", Owner: "olivia", Preset: preset, MachineAccess: store.AllMachines()}); err != nil {
 			t.Fatal(err)
 		}
 		secret, _, err := e.st.CreateAgentToken("ops", time.Hour, "test")

@@ -11,7 +11,7 @@ import { useI18n } from '../../lib/i18n'
 import { useOpen } from '../../lib/panels'
 import { href, Link, navigate, setQuery, useQueryParam } from '../../lib/router'
 import { useCan, useMe } from '../../lib/session'
-import { machineAccessText, scopesText } from '../../lib/words'
+import { accessOf, machineAccessText, scopesText } from '../../lib/words'
 import { localInput } from '../../lib/zone'
 import { DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Moment, Mono, ObjectPage, PageHeader, toast, useConfirm, useDraft, Who } from '../../ui'
 import type { Column } from '../../ui'
@@ -42,7 +42,7 @@ export function AgentTable({ agents, loading, error, all, action, active }: { ag
     { key: 'name', header: t('Agent'), primary: true, width: '26%', render: a => <NamedMark icon="bot" name={a.name} sub={signedIn(a)}>{a.disabled && <span className="pill-status neutral">{t('Disabled')}</span>}</NamedMark> },
     ...(all ? [{ key: 'owner', header: t('Owner'), render: a => <Who name={a.owner} /> } as Column<Agent>] : []),
     { key: 'preset', header: t('Role'), width: '120px', value: a => roleOf(a.preset) },
-    { key: 'machines', header: t('Machines'), width: '24%', phone: false, value: a => machineAccessText(t, a.machine_access, a.machines), render: a => <MachinesCell access={a.machine_access} machines={a.machines} /> },
+    { key: 'machines', header: t('Machines'), width: '24%', phone: false, value: a => machineAccessText(t, accessOf(a), a.machines), render: a => <MachinesCell access={accessOf(a)} machines={a.machines} /> },
     { key: 'credentials', header: t('Credentials'), phone: false, value: a => (a.tokens?.length ?? 0) + (a.grants?.length ?? 0), render: a => t('{tokens} tokens, {grants} sign-ins', { tokens: a.tokens?.length ?? 0, grants: a.grants?.length ?? 0 }) },
     { key: 'until', header: t('Valid until'), width: '150px', phone: false, value: a => a.until ?? '', render: a => a.until ? <Ends at={a.until} /> : <span className="muted-text">{t('No end')}</span> },
   ]
@@ -119,7 +119,7 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
   const roleOf = useAgentRole()
   const draft = useDraft({
     preset: agent.preset, until: localInput(agent.until),
-    reach: { access: agent.machine_access === 'all' ? 'all' : agent.machines?.length ? 'named' : 'none', machines: agent.machines ?? [] } as Reach,
+    reach: { access: agent.everything ? 'all' : agent.machine_access === 'all' ? 'machines' : agent.machines?.length ? 'named' : 'none', machines: agent.machines ?? [] } as Reach,
   }, agent.version)
   const { value: { preset, reach, until }, own, set } = draft
   const [error, setError] = useState('')
@@ -155,11 +155,11 @@ function EditAgent({ agent, part, onClose, onSaved }: { agent: Agent; part: Part
       <form id="agent-edit-form" className="admin-form" onSubmit={e => void save(e)}>
         <FormProblem draft={draft} error={error} labels={{
           preset: [t('Role'), roleOf],
-          reach: [t('Machines'), r => (r.access === 'all' ? t('All machines') : r.access === 'none' ? t('No machines') : r.machines.join(t(', ')))],
+          reach: [t('Machines'), r => (r.access === 'all' ? t('All machines, clusters and databases') : r.access === 'machines' ? t('All machines') : r.access === 'none' ? t('No machines') : r.machines.join(t(', ')))],
           until: [t('Valid until'), v => v.replace('T', ' ') || t('No end')],
         }} />
         {part === 'role' && <AgentRoleField role={role} value={preset} custom={agent.preset === 'custom'} onChange={p => set({ preset: p })} />}
-        {part === 'machines' && <Field label={t('Machines')}><MachinesPicker value={reach} onChange={r => set({ reach: r })} /></Field>}
+        {part === 'machines' && <Field label={t('Machines')}><MachinesPicker value={reach} machinesOnly={agent.machine_access === 'all' && !agent.everything} onChange={r => set({ reach: r })} /></Field>}
         {part === 'until' && (
           <Field label={t('Valid until')} htmlFor="agent-until" help={t('Leave empty for no end')}>
             <input id="agent-until" type="datetime-local" value={until} onChange={e => set({ until: e.target.value })} />
@@ -286,7 +286,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
       <SettingsGroup title={t('Machines')} actions={change('machines')}>
         {agent.machine_access === 'named' && agent.machines?.length
           ? <p className="agent-fact tag-list">{agent.machines.map(m => <Link key={m} href={href('/machines/' + encodeURIComponent(m))}>{m}</Link>)}</p>
-          : <p className="agent-fact">{machineAccessText(t, agent.machine_access, agent.machines)}</p>}
+          : <p className="agent-fact">{machineAccessText(t, accessOf(agent), agent.machines)}</p>}
       </SettingsGroup>
       {(vault.data || vault.error) && (
         <SettingsGroup title={t('Vault')} actions={<button type="button" className="button btn-sm" aria-expanded={form === 'vault'} onClick={() => toggleForm('vault')}><Icon name="plus" size="xs" /><span>{t('Give access')}</span></button>}>
@@ -307,7 +307,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
       </SettingsGroup>
     </SettingsPage>
   )
-  const limits = (g: SignIn) => [roleOf(g.preset), machineAccessText(t, g.machine_access, g.machines)].join(' · ')
+  const limits = (g: SignIn) => [roleOf(g.preset), machineAccessText(t, accessOf(g), g.machines)].join(' · ')
   const credentials = (
     <SettingsPage>
       <SettingsGroup title={t('Tokens')} actions={<button type="button" className="button btn-sm" aria-expanded={form === 'token'} onClick={() => toggleForm('token')}><Icon name="plus" size="xs" /><span>{t('New token')}</span></button>}>

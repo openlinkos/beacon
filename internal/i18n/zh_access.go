@@ -3,7 +3,6 @@ package i18n
 // zhAccess holds the Chinese for machines, SSH access, the terminal, sessions and access rules.
 var zhAccess = map[string]string{ //nolint:gosec // G101: translations, some of which mention keys and accounts; no credential here
 	"All clusters, clusters added later included":                                                 "全部集群，包括以后添加的集群",
-	"All machines, including ones added later":                                                    "全部机器，包括以后添加的",
 	"All machines, machines added later included":                                                 "全部机器，包括以后添加的机器",
 	"Core machine: only an owner changes it":                                                      "核心机器：只有所有者能修改它",
 	"Everyone: all machines":                                                                      "所有人：全部机器",

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-51927676
+sourceHash: sha256-0d541375
 ---
 
 # 授权 Agent
@@ -33,7 +33,7 @@ Claude Code、聊天机器人等 Agent 接入 Beacon 后，每个都有自己的
 
 5. 交给 Agent 一件事，例如：“列出 Beacon 上的机器，看看 web-1 的磁盘还剩多少。”
 
-Agent 要使用集群和数据库时，还需要为它添加[授权规则](access.md)。
+选择**全部机器、集群和数据库**时，你能使用的，Agent 都能使用，包括以后添加的。选择**指定机器**时，集群和数据库需要另外为它添加[授权规则](access.md)。
 
 接入后的 Agent 在你发出指令时工作。要让它在告警触发时自动开始，再添加一条[自愈规则](agent-alerts.md#start)。
 

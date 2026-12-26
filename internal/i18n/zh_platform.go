@@ -433,6 +433,8 @@ var zhPlatform = map[string]string{ //nolint:gosec // G101: translations, some o
 	"Acknowledge, note and silence alerts":                                       "认领、备注和静默告警",
 	"Times here are in {zone}, those in messages and on status pages in {other}": "控制台按 {zone} 显示时间，消息和状态页按 {other} 显示",
 	"All machines, including machines added later":                               "全部机器，包括以后添加的",
+	"All machines, clusters and databases, including those added later":          "全部机器、集群和数据库，包括以后添加的",
+	"Everything":                       "全部",
 	"Change machines":                  "修改机器",
 	"Change monitors and status pages": "修改监控项和状态页",
 	"Connect to machines":              "连接机器",

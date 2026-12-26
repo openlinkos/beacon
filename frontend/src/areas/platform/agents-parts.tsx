@@ -10,10 +10,10 @@ import type { Callback } from './activity-callback'
 export type Key = { key: string; fingerprint: string; comment?: string; added?: string; via?: string }
 export type AgentToken = { name: string; created: string; expires: string; lifetime: string; renewed?: string }
 // SignIn is a client signed in as the agent through the browser. One that is limited keeps to less than the agent.
-export type SignIn = { id: string; client: string; preset: string; limited?: boolean; machine_access: string; machines?: string[]; created: string; last_used?: string; expires: string }
+export type SignIn = { id: string; client: string; preset: string; limited?: boolean; machine_access: string; everything?: boolean; machines?: string[]; created: string; last_used?: string; expires: string }
 export type Agent = {
   name: string; owner: string; actor: string; preset: string; wanted: string[]; scopes: string[]
-  machine_access: string; machines?: string[]; machine_summary: string
+  machine_access: string; everything?: boolean; machines?: string[]; machine_summary: string
   ssh_keys?: Key[]; tokens?: AgentToken[]; grants?: SignIn[]; client?: string; created: string; created_by?: string
   until?: string // when it ends, with every credential of it
   version: number; disabled?: boolean; callback?: Callback
@@ -68,16 +68,19 @@ export function AgentRoleField({ role, value, custom, onChange }: { role?: strin
   )
 }
 
+// Reach is what an agent is given: all (machines, clusters and databases), machines (all of them alone, which an agent
+// may have from before all covered the rest), named or none.
 export type Reach = { access: string; machines: string[] }
 
-export function MachinesPicker({ value: { access, machines }, onChange }: { value: Reach; onChange: (v: Reach) => void }) {
+export function MachinesPicker({ value: { access, machines }, onChange, machinesOnly }: { value: Reach; onChange: (v: Reach) => void; machinesOnly?: boolean }) {
   const { t } = useI18n()
   const list = useResource<{ machines: Machine[] }>('/machines')
   const pick = (access: string, machines: string[]) => onChange({ access, machines })
   return (
     <div className="admin-form">
       <div className="choice-list" role="radiogroup" aria-label={t('Machines')}>
-        <label className="choice"><input type="radio" checked={access === 'all'} onChange={() => pick('all', [])} /><span>{t('All machines, including machines added later')}</span></label>
+        <label className="choice"><input type="radio" checked={access === 'all'} onChange={() => pick('all', [])} /><span>{t('All machines, clusters and databases, including those added later')}</span></label>
+        {machinesOnly && <label className="choice"><input type="radio" checked={access === 'machines'} onChange={() => pick('machines', [])} /><span>{t('All machines, including machines added later')}</span></label>}
         <label className="choice"><input type="radio" checked={access === 'named'} onChange={() => pick('named', machines)} /><span>{t('Selected machines')}</span></label>
         <label className="choice"><input type="radio" checked={access === 'none'} onChange={() => pick('none', [])} /><span>{t('No machines')}</span></label>
       </div>

@@ -14,6 +14,7 @@ export type Me = {
   scopes: string[]
   machine_scope: 'all' | 'listed' | 'none'
   machine_access: string
+  everything?: boolean
   machines?: string[]
   machine_summary: string
   language: 'en' | 'zh'

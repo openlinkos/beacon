@@ -105,7 +105,7 @@ func (s *Server) consentLabels() consentLabels {
 		Agent: s.t("Agent"), New: s.t("New agent"), Name: s.t("Name"),
 		Role: s.t("Role"), Machines: s.t("Machines"), Some: s.t("Only these"),
 		Duration: s.t("Valid for"), Allow: s.t("Allow"), Deny: s.t("Deny"),
-		All:      s.t("All machines, including ones added later"),
+		All:      s.t("All machines, clusters and databases, including those added later"),
 		Password: s.t("Password"), Code: s.t("Code"),
 	}
 }
@@ -188,7 +188,7 @@ const asNew = "+"
 
 // consentDefaults are what the consent form starts with: the agent of the person's the client is expected to
 // act as (expectedAgent), or a new one named after the client; for that one the strongest preset the client
-// asked for within the person's role (or the role's own), never the owner's, and all machines; 30 days. An
+// asked for within the person's role (or the role's own), never the owner's, and everything they reach; 30 days. An
 // agent with the owner role is never chosen for them: where one is expected, they choose.
 func (s *Server) consentDefaults(v *viewer, q oauth.Request) consentChoice {
 	role := v.Account.Role
@@ -326,6 +326,8 @@ func (s *Server) agentWords(a store.Agent) string {
 	access := a.Live(s.now())
 	words := []string{s.presetName(a.Preset)}
 	switch {
+	case access.IsEverything():
+		words = append(words, s.t("All machines, clusters and databases"))
 	case access.IsAll():
 		words = append(words, s.t("All machines"))
 	case access.None():

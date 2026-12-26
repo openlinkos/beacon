@@ -62,7 +62,8 @@ export function MachinesCell({ access, machines = [] }: { access?: string; machi
   const { t } = useI18n()
   if (!access) return null
   if (machines.length > 0) return <div className="cell-fill" title={machines.join(t(', '))}><Few items={machines} max={2} text={m => m} render={m => <Tag key={m} name={m} />} /></div>
-  return <span className={access === 'none' || access === 'named' ? 'muted-text' : undefined} title={machineAccessText(t, access)}>{access === 'none' || access === 'named' ? t('No machines') : t('All machines')}</span>
+  const none = access === 'none' || access === 'named'
+  return <span className={none ? 'muted-text' : undefined} title={machineAccessText(t, access)}>{none ? t('No machines') : access === 'all' ? t('All machines') : t('Everything')}</span>
 }
 
 type Reach = { machine: string; critical?: boolean; access: { account: string }[]; rules: string[] }

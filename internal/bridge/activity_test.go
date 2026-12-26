@@ -339,7 +339,7 @@ func TestWhoSetsACallback(t *testing.T) {
 	e.join("dan", "operator")
 	e.agent(bridge.AgentInput{Name: "dans", Owner: "dan", Preset: "oncall"})
 	e.agent(bridge.AgentInput{Name: "watcher", Owner: "alice", Preset: store.PresetAuditor})
-	admin := e.agent(bridge.AgentInput{Name: "admin", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	admin := e.agent(bridge.AgentInput{Name: "admin", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllMachines()})
 	in := bridge.CallbackInput{URL: e.to.URL, Secret: strings.Repeat("s", 32)}
 	e.to.secret = in.Secret
 	recent := func(who bridge.Actor) bridge.Actor { who.Recent = true; return who }

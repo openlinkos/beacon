@@ -893,7 +893,7 @@ func (b *Bridge) agentView(a store.Agent) AgentView {
 		if g.Preset != "" {
 			gv.Preset, gv.Limited = g.Preset, true
 		}
-		if !g.IsAll() {
+		if !g.IsAll() || a.IsEverything() && !g.IsEverything() { // from before all covered the clusters
 			gv.MachineAccessView, gv.Limited = AccessView(g.MachineAccess), true
 		}
 		v.Grants = append(v.Grants, gv)

@@ -270,8 +270,8 @@ func TestRulesGiveNoMoreThanHeld(t *testing.T) {
 	if _, err := save(cli, held); err != nil {
 		t.Fatal(err)
 	}
-	bobs := e.agentOf(t, "helper", "bob", "operator", store.AllAccess())
-	root := e.agentOf(t, "root", "alice", store.PresetOwner, store.AllAccess())
+	bobs := e.agentOf(t, "helper", "bob", "operator", store.AllMachines())
+	root := e.agentOf(t, "root", "alice", store.PresetOwner, store.AllMachines())
 	boxed := e.agentOf(t, "boxed", "alice", store.PresetOwner, store.NamedAccess("box"))
 
 	give := func(change func(*store.AccessRule)) store.AccessRule {
@@ -343,7 +343,7 @@ func TestRulesGiveNoMoreThanHeld(t *testing.T) {
 	if _, err := save(root, cluster); err != nil {
 		t.Errorf("an agent gives a cluster it uses: %v", err)
 	}
-	if _, err := save(e.signedIn(t, "root", store.PresetOwner, store.AllAccess()), cluster); !errors.Is(err, store.ErrBeyondReach) {
+	if _, err := save(e.signedIn(t, "root", store.PresetOwner, store.AllMachines()), cluster); !errors.Is(err, store.ErrBeyondReach) {
 		t.Errorf("an OAuth sign-in, which reaches no cluster, gives one: %v", err)
 	}
 

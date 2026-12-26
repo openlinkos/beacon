@@ -160,12 +160,12 @@ func TestWhoGivesTheAuditorRole(t *testing.T) {
 	}
 
 	// an administering agent that reaches the machines, and no cluster or database by a rule on all
-	admin, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "admin", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess(), TTL: time.Hour})
+	admin, err := e.Bridge.CreateAgent(ctx, cli, bridge.AgentInput{Name: "admin", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllMachines(), TTL: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if code, out := c.do("POST", "/api/v1/agents", admin.Secret, `{"name": "second", "owner": "alice", "preset": "auditor"}`); code != 403 || out["code"] != "auth.scope" ||
-		!strings.Contains(out["error"].(string), "once a person gives you an access rule on every machine, cluster and database") {
+		!strings.Contains(out["error"].(string), "once a person gives you access to all machines, clusters and databases") {
 		t.Errorf("an agent gives a reading beyond its own: %d %v", code, out)
 	}
 	if code, out := c.do("POST", "/api/v1/invitations", admin.Secret, `{"role": "auditor"}`); code != 403 {
@@ -178,5 +178,26 @@ func TestWhoGivesTheAuditorRole(t *testing.T) {
 	}
 	if code, out := c.do("POST", "/api/v1/agents", admin.Secret, `{"name": "second", "owner": "alice", "preset": "auditor"}`); code != 201 {
 		t.Errorf("once it reaches everything: %d %v", code, out)
+	}
+
+	// one given all by a person needs no rule beside that; one given machines by name gives none of it
+	person, _ := e.Store.AccountPrincipal("alice")
+	who := bridge.ActorOf(person, "console")
+	who.Recent = true
+	for _, x := range []struct {
+		name     string
+		machines store.MachineAccess
+		want     int
+	}{{"steward", store.AllAccess(), 201}, {"clerk", store.NamedAccess("web", "db"), 403}} {
+		made, err := e.Bridge.CreateAgent(ctx, who, bridge.AgentInput{Name: x.name, Owner: "alice", Preset: store.PresetOwner, Machines: x.machines, TTL: time.Hour})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, out := c.do("POST", "/api/v1/agents", made.Secret, `{"name": "`+x.name+`-watch", "owner": "alice", "preset": "auditor"}`); code != x.want {
+			t.Errorf("%s gives the auditor role: %d %v", x.name, code, out)
+		}
+		if code, out := c.do("POST", "/api/v1/agents", made.Secret, `{"name": "`+x.name+`-hand", "owner": "alice", "preset": "operator", "machine_access": "all"}`); code != x.want {
+			t.Errorf("%s gives all: %d %v", x.name, code, out)
+		}
 	}
 }

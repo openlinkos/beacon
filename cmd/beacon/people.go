@@ -32,7 +32,7 @@ user two-factor-reset NAME          (for someone who lost their authenticator an
 const agentUsage = `agent add NAME -owner USER [-role readonly|auditor|oncall|operator|owner] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
 agent add NAME -owner USER -scopes a,b    (custom scopes, still within USER's role)
 agent list
-agent machines NAME all|a,b|none          (name@72h, name@2026-12-31 or name@never: when its access to a machine ends)
+agent machines NAME all|a,b|none          (all: every machine, cluster and database its owner reaches; name@72h, name@2026-12-31 or name@never: when its access to a machine ends)
 agent disable NAME | agent enable NAME
 agent callback NAME -url URL [-kinds command,secret] [-secret-file FILE | -new-secret]
 agent callback NAME -test | -remove
@@ -238,7 +238,7 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		preset := fs.String("role", "", "what it may do: "+strings.Join(store.Presets, ", ")+"; by default the strongest the owner's role allows, but "+store.PresetOwner+", which administers Beacon and must be named")
 		fs.StringVar(preset, "preset", "", "the same as -role, its name before")
 		scopes := fs.String("scopes", "", "comma-separated scopes instead of a role (custom), within the owner's role")
-		machines := fs.String("machines", "", "the machines it reaches through the SSH channel: all, or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
+		machines := fs.String("machines", "", "the machines it reaches: all (clusters and databases too), or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
 		expires := fs.String("expires", "365d", "its token's lifetime, such as 90d or 720h")
 		sshKey := fs.String("ssh-key", "", "a public key for the SSH channel (an authorized_keys line), or @FILE")
 		pos, ok := positional(fs, args[1:])

@@ -22,7 +22,7 @@ func (e *env) supervised(t *testing.T) (codex Actor, key ssh.Signer) {
 	if _, err := e.st.Join(code, "alice", "", "correct horse battery"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.st.CreateAgent(store.Agent{Name: "codex", Owner: "alice", Preset: "operator", MachineAccess: store.AllAccess()}); err != nil {
+	if _, err := e.st.CreateAgent(store.Agent{Name: "codex", Owner: "alice", Preset: "operator", MachineAccess: store.AllMachines()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := e.st.CreateAgentToken("codex", 24*time.Hour, "alice"); err != nil {

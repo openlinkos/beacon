@@ -73,6 +73,7 @@ test('a detail says it in the person\'s words, without ids', () => {
   assert.deepEqual(says('user_invite', 'ac5f1c300b0b25de', 'viewer Ana, night shift, sent by email to ana@example.com'), ['Ana, night shift', 'Viewer · emailed to ana@example.com'])
   assert.deepEqual(says('agent_create', 'bot', 'ana oncall named web-01 (until 2026-12-31 10:00Z), web-02'), ['bot', 'Owner ana · User · web-01, until THEN, web-02'])
   assert.deepEqual(says('agent_update', 'bot', 'oncall none -> readonly all'), ['bot', 'User · No machines → Read only · All machines'])
+  assert.deepEqual(says('agent_update', 'bot', 'oncall all -> oncall everything'), ['bot', 'User · All machines → User · All machines, clusters and databases'])
   assert.deepEqual(says('agent_create', 'bot', 'ana oncall named web-01 (until 2026-12-31 10:00Z), web-02 until 2027-01-31T10:00:00Z'), ['bot', 'Owner ana · User · web-01, until THEN, web-02 · Until THEN'])
   assert.deepEqual(says('agent_update', 'bot', 'oncall all until 2027-01-31T10:00:00Z -> oncall all'), ['bot', 'User · All machines · Until THEN → User · All machines'])
   assert.deepEqual(says('agent_update', 'bot', 'oncall none -> custom alerts:write,status:read named web-01 until 2027-01-31T10:00:00Z'), ['bot', 'User · No machines → custom · alerts:write, status:read · web-01 · Until THEN'])

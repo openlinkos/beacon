@@ -84,7 +84,7 @@ Rules only allow, so what someone can use is the sum of every rule in force for 
 - A rule covers every way to use a machine: terminal, commands, files, jobs and forwarded ports. What happens inside a cluster is up to its RBAC, and inside a database to the account's rights.
 - Beacon checks the rules each time something starts. When a rule changes, any connection it no longer allows is closed.
 - A new Beacon has the rule **Everyone: all machines**.
-- Agents and tokens also have machine access of their own, set on their page or with `beacon agent machines` and `beacon token machines`. A machine named there can have an end: `web-1@72h`, `web-1@2026-12-31`.
+- Agents and tokens also have machine access of their own, set on their page or with `beacon agent machines` and `beacon token machines`. A machine named there can have an end: `web-1@72h`, `web-1@2026-12-31`. **All machines, clusters and databases** (`all`) covers whatever the owner may use, including what is added later. With machines named, clusters and databases need an access rule for the agent. One on all machines alone gives it the machines without the rest.
 
 ## Rights a change needs {#changes}
 
@@ -100,8 +100,8 @@ Nobody, person or agent, gives more than they have: no role, scope, machine or t
 | A machine or cluster on Beacon's own host | `beacon machine` or `beacon kube` on that host |
 | A database's login | A person or an agent |
 | The machine named in a monitor | `config:write`, `machines:write` and access to the machine |
-| Access to all machines, for an agent or a token | A person, or an agent that has it |
-| The role **Owner** or **Auditor**, or anything about an owner | An owner. An agent must also reach every machine with every account, every cluster and every database |
+| Access to all machines, clusters and databases, for an agent or a token | A person, or an agent that has it |
+| The role **Owner** or **Auditor**, or anything about an owner | An owner. An agent must also reach every machine with every account, every cluster and every database, as **All machines, clusters and databases** gives it |
 | A token, an SSH key, the role **Owner** or a new custom scope for an agent | A person must have signed in or entered their password within 10 minutes (`security.recent_sign_in`). This also applies to allowing a client the role **Owner** |
 | A token or an SSH key for an agent that someone let into their own vault | That person |
 | Someone's password reset, second factor or email address | `accounts:write`. An agent also needs the role **Owner** |

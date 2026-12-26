@@ -3136,7 +3136,8 @@ components:
         scopes: {type: array, items: {type: string}}
         subject: {type: string, description: "The location or host a machine's token writes as"}
         machine_scope: {type: string, enum: [all, listed, none], description: "The effective machine selection, in the older words of machine_access. Each operation also requires its own scope."}
-        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
+        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later, and with everything every cluster and database too; named: only the machines in machines; none: no machine; every: everything, as an owner reaches it"}
+        everything: {type: boolean, description: "machine_access all or every that covers every cluster and database as well. An access of all given before that meant machines alone has none, until it is given again"}
         machines: {type: array, items: {type: string}, description: "The machines named, with named"}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
         machine_summary: {type: string, description: The machine access in a sentence}
@@ -3184,7 +3185,8 @@ components:
         email_verified: {type: boolean, description: "They confirmed it with the link sent there: security notices go only to a confirmed address"}
         agents: {type: array, items: {type: string}, description: The agents the person owns}
         vault_items: {type: integer, minimum: 0, description: "How many items the person's own vault holds, the archive and the trash included: what removing them deletes. Only in GET /users/{name}, and only with a vault"}
-        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
+        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later, and with everything every cluster and database too; named: only the machines in machines; none: no machine; every: everything, as an owner reaches it"}
+        everything: {type: boolean, description: "machine_access all or every that covers every cluster and database as well. An access of all given before that meant machines alone has none, until it is given again"}
         machines: {type: array, items: {type: string}, description: "The machines named, with named"}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
         machine_summary: {type: string, description: The machine access in a sentence}
@@ -3202,7 +3204,8 @@ components:
         until: {type: string, format: date-time, description: "When the agent ends: from then on none of its credentials work. Absent: it does not end"}
         wanted: {type: array, items: {type: string}}
         scopes: {type: array, items: {type: string}}
-        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later; named: only the machines in machines; none: no machine; every: every machine, as an owner reaches them"}
+        machine_access: {type: string, enum: [all, named, none, every], description: "all: every machine, including machines added later, and with everything every cluster and database too; named: only the machines in machines; none: no machine; every: everything, as an owner reaches it"}
+        everything: {type: boolean, description: "machine_access all or every that covers every cluster and database as well. An access of all given before that meant machines alone has none, until it is given again"}
         machines: {type: array, items: {type: string}, description: "The machines named, with named"}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}, description: When the access to a named machine ends; a machine not listed does not end}
         machine_summary: {type: string, description: The machine access in a sentence}
@@ -3230,6 +3233,7 @@ components:
               preset: {type: string, description: "The agent's own, which a sign-in follows; with limited, what the sign-in was allowed"}
               limited: {type: boolean, description: "The sign-in may do less than the agent: it is from when the consent page named a preset and machines, and stays within them until it ends"}
               machine_access: {type: string, enum: [all, named, none]}
+              everything: {type: boolean}
               machines: {type: array, items: {type: string}}
               machine_until: {type: object, additionalProperties: {type: string, format: date-time}}
               machine_summary: {type: string}
@@ -3526,6 +3530,7 @@ components:
         scopes: {type: array, items: {type: string}, description: "A token of its own's; an agent's follow the agent"}
         legacy: {type: boolean}
         machine_access: {type: string, enum: [all, named, none, every]}
+        everything: {type: boolean}
         machines: {type: array, items: {type: string}}
         machine_until: {type: object, additionalProperties: {type: string, format: date-time}}
         machine_summary: {type: string}
@@ -8122,6 +8127,7 @@ paths:
                   scopes: {type: array, items: {type: string}}
                   machine_scope: {type: string, enum: [all, listed, none]}
                   machine_access: {type: string}
+                  everything: {type: boolean, description: "Every machine, cluster and database"}
                   machines: {type: array, items: {type: string}}
                   machine_until: {type: object, additionalProperties: {type: string, format: date-time}}
                   machine_summary: {type: string}
@@ -9378,7 +9384,7 @@ paths:
         A person makes agents for themself; with accounts:write a person, an agent or a token makes them for
         anyone. preset is the agent's role: readonly, auditor, oncall, operator, owner or custom, never above its owner's. The
         auditor role, for an owner's or an auditor's agent, reads every record and raises alerts, and does nothing else;
-        an agent gives it once a person gave it an access rule on every machine, cluster and database. The
+        an agent gives it once it has access to every machine, cluster and database itself (machine_access all). The
         owner role administers Beacon as its owner does; only an owner, or their agent with that role, gives
         it. Custom scopes are a list of the people's scopes, within the owner's role; an empty list is refused
         (bad_input, 400). Nobody gives an agent a scope or a machine they do not hold themself (auth.scope, 403),
@@ -9404,7 +9410,7 @@ paths:
                   type: array
                   items: {type: string}
                   description: "Custom only. The people's scopes, within the owner's role and within what the caller may do. At least one."
-                machine_access: {type: string, enum: [all, named], description: "all: every machine, including machines added later; only a person, or an agent that has it, gives it. named (or left out): only the machines listed"}
+                machine_access: {type: string, enum: [all, named], description: "all: every machine, cluster and database its owner reaches, those added later included; only a person, or an agent that has it, gives it. named (or left out): only the machines listed"}
                 machines: {type: array, items: {type: string}, description: "The machines named; left out or empty, with machine_access named or left out, the agent reaches no machine. A machine named may end (machine_until)"}
                 expires: {type: string, examples: ["90d", "12h"], description: "The first token's lifetime; absent: no token"}
                 until: {type: string, format: date-time, description: "When the agent ends, with every credential it has. Absent or empty: it does not end, which an agent that ends gives no other agent (auth.scope, 403)"}
@@ -9466,7 +9472,7 @@ paths:
                   type: array
                   items: {type: string}
                   description: "Custom only. Left out, the scopes stay. An empty list is refused."
-                machine_access: {type: string, enum: [all, named], description: "With machines left out too, the machine access stays"}
+                machine_access: {type: string, enum: [all, named], description: "all: every machine, cluster and database its owner reaches. With machines left out too, the machine access stays"}
                 machines: {type: array, items: {type: string}, description: "The machines named; empty names none"}
                 disabled: {type: boolean}
                 until: {type: string, description: "When the agent ends, such as 2027-01-31T00:00:00Z; empty: it does not end. Left out, its end stays"}

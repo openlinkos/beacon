@@ -232,6 +232,43 @@ func TestSignInFollowsItsAgent(t *testing.T) {
 	}
 }
 
+// TestSignInCoversWhatThePageSaid: the consent page says what an agent has, and a sign-in allowed for all
+// machines, clusters and databases administers as its agent. One allowed when the page said all machines takes no
+// cluster, though the agent is given all later, until the client signs in again.
+func TestSignInCoversWhatThePageSaid(t *testing.T) {
+	b := start(t)
+	st := b.env.Store
+	alice := b.browser()
+	alice.signIn("alice")
+	if _, _, err := st.AddCluster(store.Cluster{Name: "prod", Server: "https://k8s.example.com", Credential: store.CredentialToken, Sealed: []byte("sealed")}, false, "alice", "api", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	prod, _ := st.Cluster("prod")
+	b.agent(bridge.AgentInput{Name: "fixture", Owner: "alice", Preset: "owner", Machines: store.AllMachines()})
+	c := newClient(t, b, "Fixture", "http://127.0.0.1:41000/callback")
+	allowed := func(says string, clusters bool) {
+		t.Helper()
+		if page := alice.page(t, c); !strings.Contains(page, says) {
+			t.Errorf("the page does not say %q", says)
+		}
+		p, ok := st.Authenticate(c.signIn(alice, url.Values{"as": {"fixture"}, "confirm_password": {"correct horse battery"}}))
+		if !ok || p.UsesCluster(prod) != clusters || p.IsEverything() != clusters || (st.Reach(p).GivesRole(store.RoleAuditor) == nil) != clusters {
+			t.Errorf("a sign-in told %q: %s, uses the cluster %v", says, p.Summary(), p.UsesCluster(prod))
+		}
+	}
+	allowed("Owner · All machines<", false)
+	every := store.AllAccess()
+	b.update("fixture", bridge.AgentUpdate{Machines: &every})
+	v, err := b.env.Bridge.Agent(host, "fixture")
+	if err != nil || !v.Everything || len(v.Grants) != 1 || v.Grants[0].Everything || !v.Grants[0].Limited {
+		t.Errorf("the page of an agent given all after its sign-in: %+v %v", v, err)
+	}
+	allowed("Owner · All machines, clusters and databases<", true)
+	if v, _ := b.env.Bridge.Agent(host, "fixture"); len(v.Grants) != 2 || !v.Grants[0].Everything || v.Grants[0].Limited || v.Grants[1].Everything {
+		t.Errorf("after signing in again: %+v", v.Grants)
+	}
+}
+
 // TestSignInOfADemotedPerson: a sign-in stays within what its person may do, though its agent asks for more.
 func TestSignInOfADemotedPerson(t *testing.T) {
 	b := start(t)

@@ -131,8 +131,9 @@ func TestReachGivesRole(t *testing.T) {
 		p, _ := agentToken(t, s, a)
 		return p
 	}
-	agent(Agent{Name: "full", Preset: PresetOwner, MachineAccess: AllAccess()})
-	agent(Agent{Name: "all", Preset: PresetOwner, MachineAccess: AllAccess()})
+	agent(Agent{Name: "full", Preset: PresetOwner, MachineAccess: AllMachines()}) // and the rest by a rule
+	agent(Agent{Name: "everything", Preset: PresetOwner, MachineAccess: AllAccess()})
+	agent(Agent{Name: "all", Preset: PresetOwner, MachineAccess: AllMachines()})
 	agent(Agent{Name: "some", Preset: PresetOwner, MachineAccess: NamedAccess("web")})
 	agent(Agent{Name: "none", Preset: PresetOwner})
 	agent(Agent{Name: "account", Preset: PresetOwner})
@@ -161,6 +162,7 @@ func TestReachGivesRole(t *testing.T) {
 	beyond := [5]error{nil, ErrRoleReach, ErrRoleReach, ErrRoleReach, ErrRoleReach}
 	check("no rule for everyone", "alice", [5]error{})
 	check("no rule for everyone", "full", [5]error{})
+	check("no rule for everyone", "everything", [5]error{})
 	// no cluster, no database: an auditor would read more than it does
 	check("no rule for everyone", "all", [5]error{nil, ErrRoleReach, nil, nil, ErrRoleReach})
 	check("no rule for everyone", "supervisor", [5]error{nil, nil, ErrNotHeld, ErrNotHeld, ErrNotHeld}) // and holds no accounts:write
@@ -178,6 +180,7 @@ func TestReachGivesRole(t *testing.T) {
 	rule(AccessRule{Clusters: MachineSelector{Names: []string{"prod"}}}, Subject{Kind: SubjectEveryone})
 	check("a rule for everyone", "all", beyond)
 	check("a rule for everyone", "full", [5]error{})
+	check("a rule for everyone", "everything", [5]error{})
 	check("a rule for everyone", "alice", [5]error{})
 }
 
@@ -270,7 +273,8 @@ func TestReachGives(t *testing.T) {
 		may    bool
 	}{
 		{AllAccess(), AccessRule{Machines: names("web")}, true},
-		{AllAccess(), AccessRule{Clusters: MachineSelector{Groups: []string{dbs.ID}}}, false},
+		{AllMachines(), AccessRule{Machines: names("web")}, true},
+		{AllMachines(), AccessRule{Clusters: MachineSelector{Groups: []string{dbs.ID}}}, false},
 		{NamedAccess("web"), AccessRule{Machines: names("web")}, true},
 		{NamedAccess("web"), AccessRule{Machines: MachineSelector{Groups: []string{dbs.ID}}}, false},
 		{NamedAccess("nas"), AccessRule{Machines: names("web")}, false},

@@ -29,7 +29,7 @@ Each agent you connect to Beacon, such as Claude Code or a chat bot, has an iden
 
 5. Give the agent something to do, for example: "List the machines in Beacon, and check how much disk web-1 has left."
 
-Clusters and databases need an [access rule](access.md) for the agent as well.
+With **All machines, clusters and databases**, the agent reaches whatever you do, including what is added later. With **Selected machines**, clusters and databases need an [access rule](access.md) for it.
 
 A connected agent works when you ask it to. To have it start when an alert fires, add a [self-healing rule](agent-alerts.md#start).
 

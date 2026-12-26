@@ -73,7 +73,7 @@ func (r Reach) GivesScope(scope string) error {
 	if scope == AuditScope && !r.p.Has(AuditScope) && r.p.Administers() {
 		every := MachineSelector{All: true}
 		if err := r.Gives(AccessRule{Machines: every, Clusters: every, Databases: every}); err != nil {
-			return fmt.Errorf("%s reads every record, and you give it once a person gives you an access rule on every machine, cluster and database: %w", scope, err)
+			return fmt.Errorf("%s reads every record, and you give it once a person gives you access to all machines, clusters and databases: %w", scope, err)
 		}
 		return nil
 	}
@@ -136,9 +136,10 @@ func reachIn(tx kv.Tx, p Principal) Reach {
 //   - everything, a rule on everything;
 //   - every account (none named), a rule on every account.
 //
-// An agent signed in through OAuth is held to its sign-in's consent too: it gives no cluster, and where the
-// consent named machines, no more than those and no database. A rule that is switched off or begins later is
-// held to the same; whether its subjects may be given anything is not asked.
+// An agent signed in through OAuth is held to its sign-in's consent too: it gives a cluster only when the
+// consent covered them (takesClusters), and where the consent named machines, no more than those and no
+// database. A rule that is switched off or begins later is held to the same; whether its subjects may be given
+// anything is not asked.
 func (r Reach) Gives(rule AccessRule) error {
 	p := r.p
 	if p.Owner() {
@@ -153,8 +154,11 @@ func (r Reach) Gives(rule AccessRule) error {
 		}
 	}
 	if !rule.Clusters.Empty() {
-		if !p.Has(ClusterKubeScope) || p.Grant != "" {
+		if !p.Has(ClusterKubeScope) {
 			return fmt.Errorf("%w: you use no cluster", ErrBeyondReach)
+		}
+		if !p.takesClusters() {
+			return fmt.Errorf("%w: your sign-in covers no cluster; once you have access to all machines, clusters and databases, sign in again", ErrBeyondReach)
 		}
 		err := r.gives("cluster", rule.Clusters, nil, func(string) time.Time { return rule.ValidUntil }, func(x AccessRule, name string) bool {
 			c, ok := r.clusters[name]
@@ -182,9 +186,11 @@ func (r Reach) Gives(rule AccessRule) error {
 	return nil
 }
 
-// GivesAccess is Gives for a subject's own machine access, which lets it use its machines as every account.
+// GivesAccess is Gives for a subject's own machine access, which lets it use its machines as every account,
+// and with Everything every cluster and every database.
 func (r Reach) GivesAccess(a MachineAccess) error {
-	return r.Gives(AccessRule{Machines: MachineSelector{All: a.IsAll(), Names: a.Machines}, MachineUntil: a.MachineUntil})
+	more := MachineSelector{All: a.IsEverything()}
+	return r.Gives(AccessRule{Machines: MachineSelector{All: a.IsAll(), Names: a.Machines}, MachineUntil: a.MachineUntil, Clusters: more, Databases: more})
 }
 
 // Why GivesRole refuses, besides ErrNotHeld.
@@ -228,7 +234,7 @@ func (r Reach) GivesRole(role string, subjects ...string) error {
 	}
 	machines, clusters := slices.Contains(scopes, "machines:ssh"), slices.Contains(scopes, ClusterKubeScope)
 	if machines {
-		if err := r.GivesAccess(AllAccess()); err != nil {
+		if err := r.Gives(AccessRule{Machines: every}); err != nil {
 			return roleReach(err)
 		}
 	}

@@ -3,7 +3,7 @@
 // dialog that then shows its secret once; machines' are made with beacon enroll and beacon token on the host.
 // Revoke where the API says the caller may (revocable); an owner turns a legacy token into an agent's
 // (POST /tokens/{name}/claim).
-import { machineAccessText, scopesText, scopeText } from '../../lib/words'
+import { accessOf, machineAccessText, scopesText, scopeText } from '../../lib/words'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import { Icon } from '../../icons'
@@ -21,7 +21,7 @@ import { useSignInAgain } from './twofactor'
 
 type Token = {
   name: string; kind: 'agent' | 'machine' | 'standalone'; agent?: string; owner?: string; subject?: string; scopes: string[]; legacy?: boolean
-  machine_summary?: string; machine_access?: string; machines?: string[]; created_by?: string; created: string; expires: string; lifetime: string; renewed?: string
+  machine_summary?: string; machine_access?: string; everything?: boolean; machines?: string[]; created_by?: string; created: string; expires: string; lifetime: string; renewed?: string
   expired: boolean; current: boolean; revocable: boolean
 }
 type Person = { username: string; display_name: string; role: string }
@@ -82,7 +82,7 @@ export function TokensPage({ selected }: { selected?: string }) {
       render: tk => tk.kind === 'agent' ? ofAgent
         : <div className="cell-fill" title={scopesText(t, tk.scopes).join(t(', '))}><Few items={tk.scopes} max={2} text={s => scopeText(t, s)} render={s => <Tag key={s} name={scopeText(t, s)} />} /></div>,
     },
-    { key: 'machines', header: t('Machines'), width: '22%', phone: false, value: tk => tk.machine_access ? machineAccessText(t, tk.machine_access, tk.machines) : '', render: tk => <MachinesCell access={tk.machine_access} machines={tk.machines} /> },
+    { key: 'machines', header: t('Machines'), width: '22%', phone: false, value: tk => tk.machine_access ? machineAccessText(t, accessOf(tk), tk.machines) : '', render: tk => <MachinesCell access={accessOf(tk)} machines={tk.machines} /> },
     {
       key: 'expires', header: t('Expires'), width: '150px', value: tk => tk.expires,
       render: tk => tk.expired
@@ -127,7 +127,7 @@ export function TokensPage({ selected }: { selected?: string }) {
             {open.agent && <div><dt>{t('Agent')}</dt><dd><Link href={href('/agents/' + encodeURIComponent(open.agent))}><Who name={`${open.owner} / ${open.agent}`} /></Link></dd></div>}
             {open.subject && <div><dt>{t('Writes as')}</dt><dd><Mono>{open.subject}</Mono></dd></div>}
             <div><dt>{t('May do')}</dt><dd>{open.kind === 'agent' ? ofAgent : <ul className="fact-list">{open.scopes.map(s => <li key={s} title={s}>{scopeText(t, s)}</li>)}</ul>}</dd></div>
-            {open.machine_access && <div><dt>{t('Machines')}</dt><dd>{open.machines?.length ? <span className="tag-list">{open.machines.map(m => <Tag key={m} name={m} />)}</span> : machineAccessText(t, open.machine_access)}</dd></div>}
+            {open.machine_access && <div><dt>{t('Machines')}</dt><dd>{open.machines?.length ? <span className="tag-list">{open.machines.map(m => <Tag key={m} name={m} />)}</span> : machineAccessText(t, accessOf(open))}</dd></div>}
             <div><dt>{t('Created')}</dt><dd><time dateTime={open.created}>{format.dateTime(open.created)}</time>{open.created_by ? ' · ' + open.created_by : ''}</dd></div>
             {open.renewed && <div><dt>{t('Renewed')}</dt><dd><time dateTime={open.renewed}>{format.dateTime(open.renewed)}</time></dd></div>}
             <div><dt>{t('Expires')}</dt><dd>{open.expired ? <span className="pill-status danger">{t('Expired')}</span> : <time dateTime={open.expires}>{format.dateTime(open.expires)}</time>}</dd></div>

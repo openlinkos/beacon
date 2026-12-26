@@ -299,9 +299,9 @@ func TestParseMachineList(t *testing.T) {
 	}{
 		{in: "", want: "none"},
 		{in: "none", want: "none"},
-		{in: "all", want: "all"},
+		{in: "all", want: "everything"},
 		{in: "box,ca", want: "named box, ca"},
-		{in: "all,ca@72h", want: "all"},
+		{in: "all,ca@72h", want: "everything"},
 		{in: "ca@30d", want: "named ca (until 2026-12-02 10:00Z)"},
 		{in: "ca@2026-12-31", want: "named ca (until 2026-12-31 00:00Z)"},
 		{in: "ca@never", want: "named ca", forever: []string{"ca"}},
@@ -336,6 +336,8 @@ func TestMachineAccessWithinAndIntersect(t *testing.T) {
 		{"no end is not within an end", NamedAccess("ca"), ending, false},
 		{"an end within no end", ending, NamedAccess("ca"), true},
 		{"anything within every machine", AllAccess(), MachineAccess{Access: AccessEvery}, true},
+		{"everything is not within all machines", AllAccess(), AllMachines(), false},
+		{"all machines within everything", AllMachines(), AllAccess(), true},
 		{"none within named none", NamedAccess(), NamedAccess(), true},
 	} {
 		if got := tc.a.Within(tc.b); got != tc.want {
@@ -347,8 +349,9 @@ func TestMachineAccessWithinAndIntersect(t *testing.T) {
 		layers []MachineAccess
 		want   string
 	}{
-		{"an agent within an owner", []MachineAccess{AllAccess(), {Access: AccessEvery}}, "all"},
-		{"an agent within a person", []MachineAccess{AllAccess(), AllAccess()}, "all"},
+		{"an agent within an owner", []MachineAccess{AllAccess(), {Access: AccessEvery}}, "everything"},
+		{"an agent within a person", []MachineAccess{AllAccess(), AllAccess()}, "everything"},
+		{"all machines within everything", []MachineAccess{AllAccess(), AllMachines()}, "all"},
 		{"named within all", []MachineAccess{NamedAccess("box", "ca"), AllAccess()}, "named box, ca"},
 		{"the earliest end", []MachineAccess{ending, NamedAccess("ca")}, "named ca (until 2026-12-01 00:00Z)"},
 		{"nothing in common", []MachineAccess{NamedAccess("box"), NamedAccess("db")}, "none"},

@@ -76,7 +76,9 @@ func (c OAuthClient) evictable(now time.Time) bool {
 // nothing of its own about what that agent may do, which is read afresh on every request, so that a change of
 // the agent holds for its sign-ins at once. Preset and MachineAccess are a ceiling only sign-ins from before
 // that have, chosen on the consent page of the time: one keeps it until it ends, as the person allowed no
-// more, unless it took nothing away (MigrateSignInCeilings). New ones have every machine and no preset here.
+// more, unless it took nothing away (MigrateSignInCeilings). New ones have every machine and no preset here,
+// and Everything when the agent had it as the person allowed the client: the consent page says so, and only then
+// does the sign-in go with the clusters.
 // Refresh is the SHA-256 of its refresh token (none without offline_access), Spent those of the refresh
 // tokens it replaced, and Code that of the authorization code it came from.
 type Grant struct {
@@ -379,7 +381,7 @@ func (s *Store) MigrateSignInCeilings() (int, error) {
 			}
 			l := layerFor(tx, "agent:"+a.Name, now)
 			if !l.selectsDatabases(now) && l.coarse(machines, facts, now).Within(g.Live(now)) { // a named ceiling gives no database
-				g.MachineAccess = AllAccess()
+				g.MachineAccess = AllMachines()
 			}
 			if was == g.Preset && reached == g.String() {
 				continue

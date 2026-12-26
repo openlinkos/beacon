@@ -61,10 +61,15 @@ export function scopesText(t: T, scopes: string[]): string[] {
   return scopes.map(s => scopeText(t, s))
 }
 
-// machineAccessText says which machines an access reaches: access is every, all, named or none.
+// accessOf is a machine access as the texts here take it: everything when all covers clusters and databases too.
+export const accessOf = (a: { machine_access?: string; everything?: boolean }) => a.everything ? 'everything' : a.machine_access
+
+// machineAccessText says what an access reaches: access is every, everything, all (machines alone), named or none.
 export function machineAccessText(t: T, access: string | undefined, machines: string[] = []): string {
   switch (access) {
     case 'every': // an owner's
+    case 'everything':
+      return t('All machines, clusters and databases, including those added later')
     case 'all':
       return t('All machines, including machines added later')
     case 'named':

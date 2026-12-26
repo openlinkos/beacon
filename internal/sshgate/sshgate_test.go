@@ -368,7 +368,7 @@ func setup(t *testing.T, scopes ...string) *env {
 	if _, _, err := st.CreateToken("claude-code", scopes, 24*time.Hour, "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpdateToken("claude-code", func(tk *store.Token) error { tk.MachineAccess = store.AllAccess(); return nil }); err != nil {
+	if _, err := st.UpdateToken("claude-code", func(tk *store.Token) error { tk.MachineAccess = store.AllMachines(); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	e.giveKey(t, "claude-code", e.agentKey)
@@ -667,7 +667,7 @@ func TestRefusals(t *testing.T) {
 	if _, errOut, code := e.run(t, "box", "true"); code != 1 || !strings.Contains(errOut, "may not reach") {
 		t.Errorf("forbidden: %q %d", errOut, code)
 	}
-	if _, err := e.st.UpdateToken("claude-code", func(tk *store.Token) error { tk.MachineAccess = store.AllAccess(); return nil }); err != nil {
+	if _, err := e.st.UpdateToken("claude-code", func(tk *store.Token) error { tk.MachineAccess = store.AllMachines(); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.client(t, "box", testutil.Signer(t)); err == nil {

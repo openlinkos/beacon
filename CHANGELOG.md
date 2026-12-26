@@ -4,6 +4,7 @@
 
 #### New
 
+- An agent that may use all machines can now use every cluster and database its owner may use too, including those added later. The choice is now called **All machines, clusters and databases**, and `-machines all` means the same.
 - An agent can have the role **Owner** and administer Beacon for you: people, agents, groups, access rules, settings, notification channels and self-healing rules. You choose this role by hand, for an owner's agent only, and the agent can never do more than its owner.
 - In the vault, an agent's access has four permissions: **View without secrets**, **View**, **Edit** and **Manage**. You give it on an item, a collection or **My vault**.
 - With that access, an agent can read, add, change and delete items, import and export them over the API, and give other agents access, within what its owner may do.
@@ -37,6 +38,7 @@
 
 #### Before you upgrade
 
+- An agent or a token that already had all machines keeps the machines alone. To add clusters and databases, choose **All machines, clusters and databases** on the agent's page, and have clients that signed in through the browser sign in again.
 - An agent with the permission **View without secrets** could only send an API credential's request. It can now also use the item's secret in commands and files on the machines it can log in to, and send requests with a login. End the access where this is too much.
 - A client that signed in through the browser with fewer machines or a lower role than its agent keeps that limit until its sign-in ends, and its agent's page shows it under **Credentials**. Sign in again to have it follow the agent.
 - An operator can now give in an access rule only what they may use themselves. Rules you have stay as they are, and an owner can still give everything.

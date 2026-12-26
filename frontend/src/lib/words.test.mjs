@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import test from 'node:test'
-import { machineAccessText, refusedText } from './words.ts'
+import { accessOf, machineAccessText, refusedText } from './words.ts'
 
 // scopes are what the pages of an area ask for, read from its routes: a text, or the name of one.
 function scopes(area) {
@@ -26,10 +26,11 @@ test('a page that is not for one\'s role says so in words, never with a scope', 
   assert.equal(refusedText(t => t, 'some:thing'), 'Your role cannot open this page')
 })
 
-test('an access to all machines is said to be to all of them, core ones too', () => {
+test('an access to all is said to cover clusters and databases, one from before to cover machines alone', () => {
   const said = (access, machines) => machineAccessText((s, v = {}) => s.replace(/\{(\w+)\}/g, (_, k) => v[k]), access, machines)
-  assert.equal(said('all'), 'All machines, including machines added later')
-  assert.equal(said('every'), 'All machines, including machines added later')
+  assert.equal(said(accessOf({ machine_access: 'all' })), 'All machines, including machines added later')
+  assert.equal(said(accessOf({ machine_access: 'all', everything: true })), 'All machines, clusters and databases, including those added later')
+  assert.equal(said('every'), 'All machines, clusters and databases, including those added later')
   assert.equal(said('named', ['web-01', 'db-01']), 'Only web-01, db-01')
   assert.equal(said('named'), 'No machines')
   assert.equal(said('none'), 'No machines')

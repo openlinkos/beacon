@@ -98,7 +98,8 @@ func usage(w io.Writer) {
   beacon agent add NAME -owner USER [-role oncall] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
                                               an agent of USER and its token, with the commands that use it
   beacon agent list | agent remove NAME
-  beacon agent machines NAME all|a,b|none     the machines an agent reaches
+  beacon agent machines NAME all|a,b|none     the machines an agent reaches; all: every machine, cluster
+                                              and database its owner does, later ones included
   beacon agent disable NAME | agent enable NAME
                                               refuse every credential of an agent, and end what it has open
   beacon agent callback NAME -url URL         tell an agent what people and agents do, as it is recorded
@@ -110,8 +111,9 @@ func usage(w io.Writer) {
   beacon token list
   beacon token revoke NAME
   beacon token ssh-key NAME add KEY|@FILE | token ssh-key NAME remove FINGERPRINT
-  beacon token machines NAME all|a,b|none     all: every machine, machines added later included; a
-                                              machine named may end (name@72h, name@2026-12-31)
+  beacon token machines NAME all|a,b|none     all: every machine, cluster and database, later ones
+                                              included; a machine named may end (name@72h,
+                                              name@2026-12-31)
   beacon machine add NAME HOST[:PORT] [-protocol ssh|telnet] [-user beacon] [-accounts a,b:note]
          [-labels k=v] [-groups g] [-platform linux] [-critical] [-note TEXT] [-replace]
                                               pin a machine's host key; prints what the machine needs
@@ -1305,7 +1307,7 @@ func token(args []string, stdout, stderr io.Writer) int {
 		scopes := fs.String("scopes", "status:read", "comma-separated scopes: "+strings.Join(store.Scopes, ", "))
 		expires := fs.String("expires", "365d", "lifetime, such as 90d or 720h")
 		sshKey := fs.String("ssh-key", "", "a public key for the SSH channel (an authorized_keys line), or @FILE")
-		machines := fs.String("machines", "", "the machines the token reaches through the SSH channel: all, or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
+		machines := fs.String("machines", "", "the machines the token reaches: all (clusters and databases too), or names (name@72h, name@2026-12-31 or name@never for an end); none when empty")
 		if err := fs.Parse(args[2:]); err != nil {
 			return 2
 		}

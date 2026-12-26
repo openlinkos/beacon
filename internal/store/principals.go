@@ -858,8 +858,8 @@ type Principal struct {
 	made   time.Time // when the person's account or the agent was made (Did)
 	ends   time.Time // when the agent ends, whatever its credential's own end; zero: it does not
 	// namedCeiling says a ceiling (an OAuth sign-in's consent) named machines rather than all of them: it
-	// reaches no database (databases.go).
-	namedCeiling bool
+	// reaches no database (databases.go). clustersAllowed says that every ceiling covers the clusters too.
+	namedCeiling, clustersAllowed bool
 }
 
 // Name is how the audit log, the chat and the console name the principal: the person, "person / agent"
@@ -1022,6 +1022,7 @@ func resolveRules(tx kv.Tx, p Principal, now time.Time, layers []accessLayer, ce
 	p = resolved(p, now, append(coarse, ceilings...)...)
 	p.layers, p.facts, p.at = layers, facts, now
 	p.namedCeiling = slices.ContainsFunc(ceilings, func(c MachineAccess) bool { return !c.IsAll() })
+	p.clustersAllowed = len(ceilings) > 0 && !slices.ContainsFunc(ceilings, func(c MachineAccess) bool { return !c.IsEverything() })
 	if ssh && !p.Has("machines:ssh") && !p.namedCeiling && len(layers) > 0 &&
 		!slices.ContainsFunc(layers, func(l accessLayer) bool { return !l.selectsDatabases(now) }) {
 		p.Scopes = append(p.Scopes, "machines:ssh")

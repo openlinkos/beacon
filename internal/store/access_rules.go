@@ -684,13 +684,13 @@ func directAccess(tx kv.Tx, key string) MachineAccess {
 func ruleAccess(r AccessRule) MachineAccess {
 	a := MachineAccess{Access: AccessNamed, Machines: slices.Clone(r.Machines.Names), MachineUntil: maps.Clone(r.MachineUntil)}
 	if r.Machines.All {
-		a.Access = AccessAll
+		a.Access, a.Everything = AccessAll, r.Clusters.All && r.Databases.All
 	}
 	return a.normal()
 }
 
 // putDirectAccess makes access the subject's own machine access: its rule lets it use the machines it
-// covers as every account; none removes the rule.
+// covers as every account, and with Everything every cluster and database; none removes the rule.
 func putDirectAccess(tx kv.Tx, key string, access MachineAccess, now time.Time) error {
 	access = access.normal()
 	id := directRuleID(key)
@@ -711,15 +711,16 @@ func putDirectAccess(tx kv.Tx, key string, access MachineAccess, now time.Time) 
 	r.Name = sub.Kind + " " + sub.Name + ": own machine access"
 	r.Origin, r.Subjects = key, []Subject{sub}
 	r.Machines = MachineSelector{All: access.IsAll(), Names: slices.Clone(access.Machines)}
+	r.Clusters, r.Databases = MachineSelector{All: access.IsEverything()}, MachineSelector{All: access.IsEverything()}
 	r.MachineUntil = maps.Clone(access.MachineUntil)
-	r.Accounts = nil
+	r.Accounts, r.DatabaseAccounts = nil, nil
 	normalRule(&r)
 	return putAccessRule(tx, r)
 }
 
 func sameAccess(a, b MachineAccess) bool {
 	a, b = a.normal(), b.normal()
-	return a.Access == b.Access && slices.Equal(a.Machines, b.Machines) && maps.EqualFunc(a.MachineUntil, b.MachineUntil, time.Time.Equal)
+	return a.Access == b.Access && a.Everything == b.Everything && slices.Equal(a.Machines, b.Machines) && maps.EqualFunc(a.MachineUntil, b.MachineUntil, time.Time.Equal)
 }
 
 // ---- who reaches what
@@ -756,8 +757,9 @@ func layerFor(tx kv.Tx, key string, now time.Time) accessLayer {
 	return l
 }
 
-// coarse is the layer as a machine access over the machines there are: all when a rule selects all,
-// and the machines its rules select otherwise, each until the latest end a rule gives it.
+// coarse is the layer as a machine access over the machines there are: all when a rule selects all, with
+// Everything when its rules select every cluster and every database as every account too, and the machines its
+// rules select otherwise, each until the latest end a rule gives it.
 func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time) MachineAccess {
 	if l.every {
 		return MachineAccess{Access: AccessEvery}
@@ -786,6 +788,8 @@ func (l accessLayer) coarse(machines []Machine, f MachineFacts, now time.Time) M
 			x.until = u
 		}
 	}
+	out.Everything = slices.ContainsFunc(l.rules, func(r AccessRule) bool { return r.Clusters.All }) &&
+		slices.ContainsFunc(l.rules, func(r AccessRule) bool { return r.Databases.All && len(r.DatabaseAccounts) == 0 })
 	if out.Access == AccessAll { // every machine: names add nothing
 		return out.normal()
 	}

@@ -478,9 +478,9 @@ func TestAgentsFillGroupsWithinTheirReach(t *testing.T) {
 func TestAgentsGiveRolesWithinTheirReach(t *testing.T) {
 	e := newAdminEnv(t)
 	ctx := context.Background()
-	clerk := e.agent(bridge.AgentInput{Name: "clerk", Owner: "alice", Preset: store.PresetCustom, Machines: store.AllAccess(),
+	clerk := e.agent(bridge.AgentInput{Name: "clerk", Owner: "alice", Preset: store.PresetCustom, Machines: store.AllMachines(),
 		Scopes: []string{"status:read", "sessions:read", "alerts:write", "machines:ssh", "kubernetes:access", "accounts:write"}})
-	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllMachines()})
 	steward := e.agent(bridge.AgentInput{Name: "steward", Owner: "alice", Preset: store.PresetOwner})
 	e.rule(store.SubjectAgent, "steward", store.AccessRule{Machines: store.MachineSelector{All: true}, Accounts: []string{"logs"}})
 	e.agent(bridge.AgentInput{Name: "big", Owner: "carol", Preset: "operator", Machines: store.AllAccess()})
@@ -540,7 +540,7 @@ func TestAgentsGiveRolesWithinTheirReach(t *testing.T) {
 func TestAgentsTakeOverNobodyBeyondThem(t *testing.T) {
 	e := newAdminEnv(t)
 	ctx := context.Background()
-	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllAccess()})
+	root := e.agent(bridge.AgentInput{Name: "root", Owner: "alice", Preset: store.PresetOwner, Machines: store.AllMachines()})
 	link, err := e.Bridge.ResetLink(ctx, root, "bob")
 	e.must(err)
 	e.group("cluster-team", "bob")

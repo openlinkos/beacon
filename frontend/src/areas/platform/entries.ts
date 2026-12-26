@@ -110,7 +110,8 @@ const wordings: [string, string[], Say][] = [
     changed(w.t('Databases'), v.d1, v.d2), changed(w.t('Gateway'), none(v.w1), none(v.w2)), v.$7 && w.t('kept logins deleted'))],
   ['store: machine_group_remove', ['{count} machines left it'], msg('{count} machines left it')],
   ['store: machine_access_end', ['access ended to {machines}', '?; now {access}'], (v, w) => wide(v.machines, v.access && w.t('now {what}', { what: access(v.access, w) }))],
-  ['store: .access', ['every machine'], msg('All machines')],
+  ['store: .access', ['every machine'], msg('All machines, clusters and databases')],
+  ['store: .access', ['everything'], msg('All machines, clusters and databases')],
   ['store: .access', ['all'], msg('All machines')],
   ['store: .access', ['none'], msg('No machines')],
   ['store: .access', ['named {machines}'], (v, w) => v.machines.split(', ').map(m => part('.until', m, w)).join(', ')],
@@ -340,7 +341,7 @@ const kinds: [RegExp, string][] = [
   [/^(?:time|from|until|to)$/, '\\d{4}-\\d\\d-\\d\\d(?:[T ]\\d\\d:\\d\\d(?::\\d\\d(?:\\.\\d+)?)?(?:Z|[+-]\\d\\d:\\d\\d| [A-Z]+)?)?'],
   [/^duration$/, '(?:\\d+h)?(?:\\d+m)?(?:[\\d.]+s)?'],
   [/^(?:zone|role|preset|scopes|status|reachable|signed|on|code|mode|owner|agent|version|level|address)$/, '\\S+?'],
-  [/^(?:access)$/, '(?:every machine|all|none|named .+)'],
+  [/^(?:access)$/, '(?:every machine|everything|all|none|named .+)'],
   [/^text$/, '[\\s\\S]*?'],
   [/^changes$/, '(?:title|description|monitors|starts|ends|repeats|nothing|a person)\\b[\\s\\S]*'],
   [/^(?:name|names|a|b|[a-z][12])$/, '[^;]*?'], // of a part, and it may be empty: a semicolon begins the next

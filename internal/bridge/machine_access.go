@@ -15,13 +15,15 @@ import (
 // does; an agent only when it has them itself; a token of its own never. A change that gives nothing new
 // (it narrows, or keeps what was there) is not held to the caller.
 
-// MachineAccessView is a machine access as the API shows it: Access is all, named or none; Machines the
-// machines named; Until when the access to a named machine ends; Summary the same in a sentence.
+// MachineAccessView is a machine access as the API shows it: Access is all, named or none; Everything whether
+// all covers every cluster and database too; Machines the machines named; Until when the access to a named
+// machine ends; Summary the same in a sentence.
 type MachineAccessView struct {
-	Access   string               `json:"machine_access"`
-	Machines []string             `json:"machines,omitempty"`
-	Until    map[string]time.Time `json:"machine_until,omitempty"`
-	Summary  string               `json:"machine_summary"`
+	Access     string               `json:"machine_access"`
+	Everything bool                 `json:"everything,omitempty"`
+	Machines   []string             `json:"machines,omitempty"`
+	Until      map[string]time.Time `json:"machine_until,omitempty"`
+	Summary    string               `json:"machine_summary"`
 }
 
 // MachineAccess is the access the view shows.
@@ -30,14 +32,14 @@ func (v MachineAccessView) MachineAccess() store.MachineAccess {
 	case store.AccessEvery:
 		return store.MachineAccess{Access: store.AccessEvery}
 	case store.AccessAll:
-		return store.MachineAccess{Access: store.AccessAll, Machines: slices.Clone(v.Machines), MachineUntil: v.Until}
+		return store.MachineAccess{Access: store.AccessAll, Everything: v.Everything}
 	}
 	return store.MachineAccess{Access: store.AccessNamed, Machines: slices.Clone(v.Machines), MachineUntil: v.Until}
 }
 
 // AccessView shows a.
 func AccessView(a store.MachineAccess) MachineAccessView {
-	v := MachineAccessView{Access: a.Access, Machines: slices.Clone(a.Machines), Until: a.MachineUntil, Summary: a.Summary()}
+	v := MachineAccessView{Access: a.Access, Everything: a.IsEverything(), Machines: slices.Clone(a.Machines), Until: a.MachineUntil, Summary: a.Summary()}
 	switch {
 	case a.IsEvery():
 		v.Access, v.Machines, v.Until = store.AccessEvery, nil, nil
@@ -85,6 +87,9 @@ func (b *Bridge) withinCaller(who Actor, preset string, custom []string, access 
 	}
 	if access.IsAll() && !caller.Person() && (caller.Agent == "" || !caller.IsAll()) {
 		return fmt.Errorf("%w: only a person, an agent that has it, or beacon on the host, gives access to all machines; name the machines instead", ErrForbidden)
+	}
+	if access.IsEverything() && caller.Agent != "" && !caller.IsEverything() {
+		return fmt.Errorf("%w: access to all covers every cluster and database too, which you do not have; name the machines instead", ErrForbidden)
 	}
 	for _, m := range access.Machines {
 		if !caller.Covers(m) {
@@ -141,6 +146,8 @@ func (b *Bridge) agentAccess(access, before store.MachineAccess, forever []strin
 func (b *Bridge) accessWords(a store.MachineAccess) string {
 	names := strings.Join(a.Machines, ", ")
 	switch {
+	case a.IsEverything():
+		return b.t("all machines, clusters and databases")
 	case a.IsAll():
 		return b.t("all machines")
 	case names == "":
@@ -150,8 +157,9 @@ func (b *Bridge) accessWords(a store.MachineAccess) string {
 }
 
 // MachineChoice reads a machine access sent to the API or MCP: access is all or named, machines the
-// machines named. Neither sent is nil: nothing to change. machines alone names those machines; an empty
-// list names none, which reaches no machine. Nothing sent ever means all.
+// machines named; all is every cluster and database as well (store.AllAccess). Neither sent is nil: nothing to
+// change. machines alone names those machines; an empty list names none, which reaches no machine. Nothing sent
+// ever means all.
 func MachineChoice(access *string, machines *[]string) (*store.MachineAccess, error) {
 	if access == nil && machines == nil {
 		return nil, nil

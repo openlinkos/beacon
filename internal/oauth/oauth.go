@@ -92,9 +92,10 @@ type window struct {
 type pending struct {
 	Request
 	Agent   string
-	Made    time.Time // when the agent was made: its name may be given again
-	Until   time.Time // when the grant ends
-	Expires time.Time // when the code does
+	Made    time.Time           // when the agent was made: its name may be given again
+	Access  store.MachineAccess // the most the sign-in reaches (store.Grant)
+	Until   time.Time           // when the grant ends
+	Expires time.Time           // when the code does
 }
 
 func (s *Server) now() time.Time {
@@ -637,6 +638,10 @@ func (s *Server) Code(r *http.Request, q Request, agent string, until time.Time)
 	}
 	now := s.now()
 	a, _ := s.Store.Agent(agent)
+	access := store.AllMachines()
+	if a.IsEverything() {
+		access = store.AllAccess()
+	}
 	s.mu.Lock()
 	if s.codes == nil {
 		s.codes = map[string]*pending{}
@@ -650,7 +655,7 @@ func (s *Server) Code(r *http.Request, q Request, agent string, until time.Time)
 		s.mu.Unlock()
 		return "", errors.New("too many sign-ins waiting; try again in a minute")
 	}
-	s.codes[hashCode(code)] = &pending{Request: q, Agent: agent, Made: a.Created, Until: until, Expires: now.Add(codeTTL)}
+	s.codes[hashCode(code)] = &pending{Request: q, Agent: agent, Made: a.Created, Access: access, Until: until, Expires: now.Add(codeTTL)}
 	s.mu.Unlock()
 	if !q.Document() {
 		s.Store.UseClient(q.ClientID)
@@ -799,7 +804,7 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request, id string) {
 	// Every grant gets a refresh token, valid as long as the person allowed on the consent page: MCP
 	// clients refresh by themselves, and Claude Code does not ask for offline_access. What it may do is the
 	// agent's, read on every request: the grant holds no copy of it (store.Grant).
-	in, err := s.Store.CreateGrant(store.Grant{Agent: p.Agent, Client: p.ClientID, ClientName: p.ClientName, Scope: scope, MachineAccess: store.AllAccess(), Expires: p.Until, Code: h}, true)
+	in, err := s.Store.CreateGrant(store.Grant{Agent: p.Agent, Client: p.ClientID, ClientName: p.ClientName, Scope: scope, MachineAccess: p.Access, Expires: p.Until, Code: h}, true)
 	if errors.Is(err, store.ErrAgentDisabled) {
 		oauthError(w, http.StatusForbidden, "access_denied", err.Error())
 		return
