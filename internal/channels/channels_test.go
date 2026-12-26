@@ -18,6 +18,7 @@ import (
 	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/store"
+	"github.com/openlinkos/beacon/internal/testutil"
 )
 
 type receiver struct {
@@ -348,5 +349,31 @@ func TestChannelsKeepAnAlertsOrder(t *testing.T) {
 	if len(rcv.bodies) != 3 || !strings.Contains(rcv.bodies[1], `"event":"firing"`) || !strings.Contains(rcv.bodies[2], `"event":"resolved"`) ||
 		len(st.Notices()) != 0 {
 		t.Fatalf("the firing first, then its recovery: %v", rcv.bodies)
+	}
+}
+
+// TestRefusedForTheMonitorsIsNotSaved: a channel for every monitor that the monitors refuse is not saved, so that
+// whoever corrects it does not save it twice; where they refuse it once it is saved, the error says that it is.
+func TestRefusedForTheMonitorsIsNotSaved(t *testing.T) {
+	refused := errors.New("a monitor is invalid")
+	var rehearsal, change error
+	e := testutil.New(t)
+	s, err := New(Deps{Store: e.Store, Bridge: e.Bridge, Key: make([]byte, 32), Apply: func(ctx context.Context, _ Actor, _ string) error {
+		if store.Rehearsing(ctx) {
+			return rehearsal
+		}
+		return change
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := Input{Name: "Ops", Type: "discord", Secrets: map[string]string{"webhook_url": "https://hook.example.com/a"}, ApplyToAll: true}
+	rehearsal = refused
+	if _, err := s.Save(t.Context(), Actor{Name: "alice"}, in, false); !errors.Is(err, refused) || errors.Is(err, ErrNotApplied) || len(e.Store.Channels()) != 0 {
+		t.Errorf("refused before it is saved: %v, %d channels", err, len(e.Store.Channels()))
+	}
+	rehearsal, change = nil, refused
+	if _, err := s.Save(t.Context(), Actor{Name: "alice"}, in, false); !errors.Is(err, refused) || !errors.Is(err, ErrNotApplied) || len(e.Store.Channels()) != 1 {
+		t.Errorf("refused once it is saved: %v, %d channels", err, len(e.Store.Channels()))
 	}
 }

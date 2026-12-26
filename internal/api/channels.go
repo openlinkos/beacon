@@ -67,6 +67,8 @@ func (s *Server) withChannelActor(h func(w http.ResponseWriter, r *http.Request,
 
 func (s *Server) channelError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, channels.ErrNotApplied) && !errors.Is(err, store.ErrUnrecorded): // no refusal: it is saved
+		writeError(w, http.StatusConflict, "config.conflict", err.Error())
 	case errors.Is(err, channels.ErrNotFound):
 		writeError(w, http.StatusNotFound, "channel.not_found", err.Error())
 	case errors.Is(err, channels.ErrExists):

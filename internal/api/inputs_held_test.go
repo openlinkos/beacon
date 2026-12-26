@@ -1,6 +1,9 @@
 package api
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/channels"
+	"github.com/openlinkos/beacon/internal/configdb"
 	"github.com/openlinkos/beacon/internal/store"
 )
 
@@ -630,5 +634,51 @@ func TestRetryLooksAgain(t *testing.T) {
 	target, _ = x.target(x.alice, id)
 	if code, out := fill(target["version"].(string), "good-token-1"); code != 200 || out["state"] != "done" || out["status"] != 200.0 {
 		t.Errorf("once seen: %d %v", code, out)
+	}
+}
+
+// TestRetryNeverStoresTwice: a filled call that changed something is over, whatever it answers; one that changed
+// nothing is open for other values.
+func TestRetryNeverStoresTwice(t *testing.T) {
+	refused := fmt.Errorf("%w: a monitor is invalid", configdb.ErrInvalid)
+	for name, c := range map[string]struct {
+		apply  func(ctx context.Context, x *filledEnv, who channels.Actor) error
+		state  string
+		status float64
+		saved  int
+	}{
+		"refused before anything is saved": {func(context.Context, *filledEnv, channels.Actor) error { return refused }, "open", 422, 0},
+		"refused once the channel is saved": {func(ctx context.Context, _ *filledEnv, _ channels.Actor) error {
+			if store.Rehearsing(ctx) {
+				return nil
+			}
+			return refused
+		}, "done", 409, 1},
+		"refused as a bad value after a change": {func(_ context.Context, x *filledEnv, who channels.Actor) error {
+			return errors.Join(refused, x.e.Store.Audit(store.AuditEntry{Actor: who.Name, Via: who.Via, Action: "config_put", Target: "nightly"}))
+		}, "done", 422, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			x := newFilledEnv(t)
+			id := x.ask("POST", "notification-channels", `{"name": "Ops", "type": "discord", "apply_to_all": true, "secrets": {"webhook_url": {"$input": "v"}}}`)
+			ch, err := channels.New(channels.Deps{Store: x.e.Store, Bridge: x.e.Bridge, Key: bytes.Repeat([]byte{0x5a}, 32),
+				Apply: func(ctx context.Context, who channels.Actor, _ string) error { return c.apply(ctx, x, who) }})
+			if err != nil {
+				t.Fatal(err)
+			}
+			x.s.Channels = ch
+			for range 2 {
+				code, out := x.alice.fill(id, "v", "https://hook.example.com/a")
+				if again := code == 409 && out["code"] == "input.closed"; again && c.state == "done" {
+					break
+				}
+				if code != 200 || out["state"] != c.state || out["status"] != c.status {
+					t.Fatalf("%d %v", code, out)
+				}
+			}
+			if n := len(x.e.Store.Channels()); n != c.saved {
+				t.Errorf("%d channels, not %d", n, c.saved)
+			}
+		})
 	}
 }

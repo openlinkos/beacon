@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/vault"
@@ -773,9 +774,17 @@ func takesNone(status int) bool {
 	return status == http.StatusBadRequest || status == http.StatusUnprocessableEntity
 }
 
+// recorded reports whether a filled call of asker's has changed something since the entry before of the operation log. Every
+// change is recorded in its own transaction, so a call that made one is over whatever it answers: made again, it would
+// store twice.
+func (s *Server) recorded(asker store.Principal, before uint64) bool {
+	es, err := s.Auth.Store.AuditWhere(events.Filter{Actor: asker.Name(), MinSeq: before + 1})
+	return err != nil || slices.ContainsFunc(es, func(e store.AuditEntry) bool { return e.Via == store.ViaInput })
+}
+
 // callFilled makes the call of r as asker with the values, whatever the person's request came with, held to target
 // as the person was shown it. It keeps of the answer what whoever asked may read, and returns the error it gave. When the
-// call took none of the values, r is open again for others.
+// call took none of the values, and changed nothing, r is open again for others.
 func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Principal, values map[string]string, target *InputTarget) (store.InputRequest, saidOf, error) {
 	var said saidOf
 	doc, err := decodeBody(body)
@@ -802,6 +811,7 @@ func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Princ
 	if target != nil {
 		ctx = vault.Expecting(ctx, target.expects...)
 	}
+	before, _ := s.changeOf(events.Filter{})
 	a, err := s.Call(ctx, Call{Method: r.Method, Path: at, Body: full, As: &asker, Via: store.ViaInput, Run: r.Run, Reason: r.Reason})
 	var out inputOutcome
 	switch {
@@ -814,7 +824,7 @@ func (s *Server) callFilled(r store.InputRequest, body []byte, asker store.Princ
 		out, words = s.outcomeOf(a)
 		said = saidOf{a.Status, words, inputSaid(found, words)}
 	}
-	if takesNone(a.Status) {
+	if takesNone(a.Status) && !s.recorded(asker, before.Seq) {
 		reopened, ok, err := s.Auth.Store.ReopenInput(r, body, out.Code)
 		switch {
 		case err != nil:

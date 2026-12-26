@@ -50,8 +50,10 @@ import (
 var (
 	ErrNotFound = errors.New("no such notification channel")
 	ErrBadInput = errors.New("bad input")
-	ErrExists   = errors.New("a notification channel has that id")
-	ErrChanged  = errors.New("the channel changed since it was read; read it again")
+	// ErrNotApplied means that a channel was saved and the monitors did not take it (ApplyToAll).
+	ErrNotApplied = errors.New("the channel is saved, but the monitors do not have it; add it to them")
+	ErrExists     = errors.New("a notification channel has that id")
+	ErrChanged    = errors.New("the channel changed since it was read; read it again")
 	// ErrPresses refuses a channel that has Beacon take the word of a server for who presses its buttons.
 	ErrPresses = errors.New("a channel with actions on and an API address of its own is set up by an owner, or by an owner's agent with the owner role: that server tells Beacon who presses its buttons. Leave out actions or api_url, or ask an owner")
 )
@@ -694,12 +696,16 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 	if c.Severities, c.Hours, err = checkLimits(in.Severities, in.Hours); err != nil {
 		return View{}, err
 	}
-	if store.Rehearsing(ctx) {
-		return View{ID: c.ID, Name: c.Name, Type: c.Type}, nil
-	}
 	applied := ""
 	if in.ApplyToAll && s.d.Apply != nil {
+		// first, as a refusal of what is saved already would have whoever reads it save the channel again
+		if err := s.d.Apply(store.Rehearsal(ctx), who, c.ID); err != nil {
+			return View{}, err
+		}
 		applied = c.ID
+	}
+	if store.Rehearsing(ctx) {
+		return View{ID: c.ID, Name: c.Name, Type: c.Type}, nil
 	}
 	action := "channel_add"
 	if existing {
@@ -716,9 +722,9 @@ func (s *Service) Save(ctx context.Context, who Actor, in Input, existing bool) 
 		return View{}, err
 	}
 	s.echo(ctx, i18n.T(s.lang(), "%s saved notification channel %s (%s) via %s", who.Name, c.Name, c.Type, who.Via))
-	if in.ApplyToAll && s.d.Apply != nil {
-		if err := s.d.Apply(ctx, who, c.ID); err != nil {
-			return View{}, err
+	if applied != "" {
+		if err := s.d.Apply(ctx, who, c.ID); err != nil { // the monitors changed since
+			return View{}, fmt.Errorf("%w: %w", ErrNotApplied, err)
 		}
 	}
 	if existing && moved {
