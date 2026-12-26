@@ -68,6 +68,7 @@ type Group struct {
 	Annotations          map[string]string            `json:"annotations"`
 	Alerts               []Alert                      `json:"alerts"`
 	StartsAt             time.Time                    `json:"starts_at"`
+	Opened               time.Time                    `json:"opened,omitzero"` // when Beacon began this episode, which can be after it started
 	ResolvedAt           time.Time                    `json:"resolved_at,omitzero"`
 	Channel              string                       `json:"channel"`                 // the initial chat route that accepted the alert
 	ChatRouteID          string                       `json:"chat_route_id,omitempty"` // the destination that accepted the initial chat notification
@@ -663,6 +664,7 @@ func (s *Store) Groups() []Group {
 // Scopes are the token scopes. PeopleScopes also work through human and delegated identities.
 var Scopes = []string{"status:read", "alerts:write", "incidents:write", "maintenance:write",
 	"machines:ssh", "machines:write", "sessions:read", "config:write", "accounts:write", "secrets:use", "alerts:report", "kubernetes:access",
+	AuditScope, RaiseScope,
 	"probe:write", "host:write", "heartbeat:write", "metrics:read", "alerts:send", "changes:write"}
 
 // SubjectScopes need a subject: the gateway labels everything written with it, and a heartbeat token
@@ -1318,7 +1320,14 @@ const StoppedUnread = "unread"
 // PutSession stores a session record. IDs begin with the start time, so they sort by it.
 func (s *Store) PutSession(r SessionRecord) error {
 	b, _ := json.Marshal(r)
-	return s.db.Update(func(tx kv.Tx) error { return tx.Put(bucketSessions, []byte(r.ID), b) })
+	return s.db.Update(func(tx kv.Tx) error {
+		if tx.Get(bucketSessions, []byte(r.ID)) == nil {
+			if err := inSessionOrder(tx, r.ID, r.Started); err != nil {
+				return err
+			}
+		}
+		return tx.Put(bucketSessions, []byte(r.ID), b)
+	})
 }
 
 // Session returns the session with id.
@@ -1446,14 +1455,23 @@ type AuditFilter struct {
 	Targets      []string
 	Hides        []events.Hidden
 	Seqs         []uint64 // entries that match the text all the same
+	// Resume reads the entries written after the one with the sequence After, in the order they were
+	// written: what a reader that comes back has not seen.
+	Resume bool
+	After  uint64
+	MaxSeq uint64 // none written after it (0: any)
 }
 
 func (f AuditFilter) events() events.Filter {
-	return events.Filter{
+	out := events.Filter{
 		Actor: f.Actor, Action: f.Action, Object: f.Target, From: f.From, To: f.To,
 		Limit: f.Limit, Offset: f.Offset, ContextContains: RunContext(f.Run), NotActions: f.Exclude,
-		Person: f.Person, Text: f.Text, TextObjects: f.Targets, TextHides: f.Hides, TextSeqs: f.Seqs,
+		Person: f.Person, Text: f.Text, TextObjects: f.Targets, TextHides: f.Hides, TextSeqs: f.Seqs, MaxSeq: f.MaxSeq,
 	}
+	if f.Resume {
+		out.Recorded, out.MinSeq = true, f.After+1
+	}
+	return out
 }
 
 // AuditTargets returns the targets of the entries f selects with one of actions, each once with each
@@ -1507,7 +1525,7 @@ func (s *Store) AuditWhere(f events.Filter) ([]AuditEntry, error) {
 func (s *Store) AuditDetails(f AuditFilter, prefix string, before uint64, limit int) ([]AuditEntry, error) {
 	q := f.events()
 	q.DetailContains, q.Text, q.TextObjects, q.TextHides, q.TextSeqs = f.Text, "", nil, nil, nil
-	q.ActionPrefix, q.Ascending, q.Limit, q.Offset = prefix, false, limit, 0
+	q.ActionPrefix, q.Recorded, q.Limit, q.Offset = prefix, false, limit, 0
 	if before > 0 {
 		q.MaxSeq = before - 1
 	}

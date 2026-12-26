@@ -4,14 +4,15 @@ A change of role, preset or access rule takes effect immediately, because permis
 
 ## Roles {#roles}
 
-Each role includes the ones above it.
+Each role includes the ones above it. **Auditor** stands apart: it is a viewer that also reads every record, and only an owner includes it.
 
 | Role | In the API | Adds | Scopes it adds |
 | --- | --- | --- | --- |
 | **Viewer** | `viewer` | See monitoring, alerts, machines and session replays | `status:read`, `sessions:read` |
 | **User** | `oncall` | Handle alerts, use machines, clusters and databases | `alerts:write`, `machines:ssh`, `kubernetes:access` |
 | **Operator** | `operator` | Add, change and remove machines, plan maintenance, pause access | `maintenance:write`, `incidents:write`, `machines:write` |
-| **Owner** | `owner` | Change the configuration, manage people and everyone's agents | `config:write`, `accounts:write`, `secrets:use`, `alerts:report` |
+| **Owner** | `owner` | Change the configuration, manage people and everyone's agents | `config:write`, `accounts:write`, `secrets:use`, `alerts:report`, and an auditor's |
+| **Auditor** | `auditor` | Added to a viewer: read every record, raise alerts, add notes | `audit:read`, `alerts:raise` |
 
 Owners use every machine, cluster and database. Everyone else uses what an [access rule](#access-rules) gives them. Beacon always keeps at least one enabled owner.
 
@@ -27,12 +28,14 @@ An agent can do only what both its preset and its owner's role allow. Within tha
 | **User** | `oncall` | A user's, and `secrets:use` |
 | **Operator** | `operator` | An operator's, and `secrets:use` |
 | **Owner** | `owner` | An owner's |
+| **Auditor** | `auditor` | An auditor's. Its owner must be an owner or an auditor, who can also make it |
 | **Custom** | `custom` | Those listed for it, with `beacon agent add -scopes` or the API |
 
 - With the preset **Owner**, an owner's agent administers Beacon as its owner does: people, agents, collections, settings, **Core** machines. It is never chosen for you.
 - With `accounts:write`, a **Custom** agent manages people and agents, except where a [change](#changes) needs an owner.
 - A person alone looks after their own sign-in and account, allows a client on the consent page and makes connection tokens. The vault keeps [a few things](vault.md#agents) for people too.
 - A client that signs in through the browser is also held to what was chosen on the consent page. The tokens and SSH keys it makes end with its sign-in.
+- A disabled agent is refused everywhere with `agent.disabled`: its tokens, SSH keys and sign-ins. What it has open closes, its [callback](webhooks.md#activity) is not called, and the jobs it saved do not run. **Enable** gives everything back. Disabling needs what managing the agent needs, enabling what giving it its access needs.
 - An agent needs [access rules](#access-rules) of its own. Even then it can never reach more than its owner can. An agent with the preset **Owner** needs them too.
 
 ## Scopes {#scopes}
@@ -43,12 +46,14 @@ A token made with `beacon token create` has the scopes it names, fixed when it i
 | --- | --- |
 | `status:read` | Read alerts, monitors, machines, sessions, the configuration and the audit log |
 | `sessions:read` | Read the commands, transcripts and recordings of sessions |
-| `alerts:write` | Acknowledge and silence alerts, add notes, check now |
+| `audit:read` | Read every record, whatever machines its holder can use: the audit log with its details, everyone's sign-ins, sessions, commands, file transfers, and what was done in shared collections. Never a secret, nor anything of another person's own vault |
+| `alerts:write` | Raise, acknowledge and silence alerts, add notes, check now |
+| `alerts:raise` | Raise alerts and add notes, nothing else |
 | `machines:ssh` | Use machines and databases. Includes `sessions:read` |
 | `kubernetes:access` | Use clusters, and read the sessions in their pods. Not with an OAuth sign-in |
 | `maintenance:write` | Plan and end maintenance |
 | `incidents:write` | Reserved, no route uses it |
-| `machines:write` | Pause and resume access. With access to all machines, change machines, clusters, databases and access rules |
+| `machines:write` | Pause access and end sessions. With access to all machines, change machines, clusters, databases and access rules |
 | `config:write` | Change monitors, notification channels, locations and status pages |
 | `accounts:write` | Manage people, groups, everyone's agents and share links, within the holder's own rights. With `config:write`, change settings |
 | `secrets:use` | Let an agent use what it was [given in the vault](vault.md#agents) |
@@ -95,12 +100,14 @@ Nobody, person or agent, gives more than they have: no role, scope, machine or t
 | A database's login | A person or an agent |
 | The machine named in a monitor | `config:write`, `machines:write` and access to the machine |
 | Access to all machines, for an agent or a token | A person, or an agent that has it |
-| The role **Owner**, or anything about an owner | An owner. An agent must also reach every machine with every account, every cluster and every database |
+| The role **Owner** or **Auditor**, or anything about an owner | An owner. An agent must also reach every machine with every account, every cluster and every database |
 | A token, an SSH key, the preset **Owner** or a new custom scope for an agent | A person must have signed in or entered their password within 10 minutes (`security.recent_sign_in`). This also applies to allowing a client the preset **Owner** |
 | A token or an SSH key for an agent that someone let into their own vault | That person |
 | Someone's password reset, second factor or email address | `accounts:write`. An agent also needs the preset **Owner** |
 | [Settings](config.md) | `config:write` and `accounts:write`. An agent also needs the preset **Owner**, except for those under **Monitoring** |
 | The recipients of alerts, the keys of Feishu's callbacks, and buttons in a Telegram channel that has an API address of its own | An owner |
+| Resuming access after a pause | An owner, or `beacon ssh resume` on Beacon's host |
+| An agent's [activity callback](webhooks.md#activity) | `config:write`, and what managing the agent needs. Removing it needs only the latter |
 | Switching on a job someone else saved | An owner, or the person whose agent saved it. No agent |
 
 A machine is not added twice. An address or a host key that another machine has is refused (`machine.alias`).

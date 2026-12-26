@@ -47,6 +47,8 @@ func (s *Server) scopeWords(scopes []string) []string {
 		"accounts:write":    s.t("Manage people and agents"),
 		"secrets:use":       s.t("Use vault items granted to it"),
 		"alerts:report":     s.t("Report agent runs"),
+		store.RaiseScope:    s.t("Raise alerts and add notes"),
+		store.AuditScope:    s.t("Read all records"),
 	}
 	out := make([]string, len(scopes))
 	for i, scope := range scopes {
@@ -61,6 +63,8 @@ func (s *Server) presetName(preset string) string {
 	switch preset {
 	case "readonly":
 		return s.t("Read-only access")
+	case store.PresetAuditor:
+		return s.t("Auditor access")
 	case "oncall":
 		return s.t("User access")
 	case "operator":

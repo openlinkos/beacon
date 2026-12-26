@@ -857,6 +857,16 @@ func (s *Server) commandRecords(w http.ResponseWriter, r *http.Request, p store.
 		writeError(w, http.StatusBadRequest, "bad_input", "result is failed")
 		return
 	}
+	if asCSV && noAfter(w, q) {
+		return
+	}
+	if q.Has("after") {
+		st, max := s.SSH.Store(), uint64(0)
+		if !afterParam(w, q, st.CommandHead, st.CommandBefore, &f.ResumeAfter, &max) {
+			return
+		}
+		f.Resume = true
+	}
 	if asCSV {
 		start, limit := f.Offset, f.Limit
 		f.MaxSeq = s.SSH.Store().LastCommand() // what is recorded while the export reads its pages does not move them

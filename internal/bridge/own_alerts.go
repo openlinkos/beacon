@@ -14,8 +14,8 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// Beacon's own alerts in words: those its rules raise (deploy/rules), those about probe locations and
-// resources (package watch), and those it raises from the monitors (package monitor). Their annotations
+// Beacon's own alerts in words: those its rules raise (deploy/rules), those about probe locations,
+// resources, accounts and records (package watch), and those it raises from the monitors (package monitor). Their annotations
 // are English and keep the value of the moment the alert fired, so Beacon says itself what each
 // is and what to do, in the language of whoever reads it, from the alert's name, its labels and what it
 // knows now. What the rule wrote stays beside it (GroupView's and AlertBrief's annotations), and nothing
@@ -70,6 +70,29 @@ var ownAlerts = map[string]ownAlert{
 		service:   "probe-{location}",
 		title:     msg("Probe location {location} stopped reporting"),
 		todo:      msg("Check the machine, beacon-probe and its network to Beacon."),
+	},
+	"OwnerRoleGiven": {
+		summaries: []string{"{name} was given the owner role"},
+		service:   "beacon",
+		title:     msg("{name} was given the owner role"),
+		todo:      msg("Given by {by}. Take the role back if it was not meant."),
+	},
+	"SignInFailures": {
+		summaries: []string{"Sign-ins from {address} keep failing", "Sign-ins as {account} keep failing"},
+		service:   "beacon",
+		words: func(_ *Bridge, l i18n.Lang, f ownFacts) (string, string) {
+			todo := say(l, msg("At least 10 failed within 10 minutes. Look in the sign-in log for one that succeeded."), f.values)
+			if f.values["account"] != "" {
+				return say(l, msg("Sign-ins as {account} keep failing"), f.values), todo
+			}
+			return say(l, msg("Sign-ins from {address} keep failing"), f.values), todo
+		},
+	},
+	"SecretReadsUnusual": {
+		summaries: []string{"{agent} reads many secrets"},
+		service:   "beacon",
+		title:     msg("{agent} reads many secrets"),
+		todo:      msg("At least 10 within 10 minutes, or an export. Disable the agent if that is not its work."),
 	},
 	"Watchdog": {
 		summaries: []string{"Watchdog - always firing while the alerting pipeline works"},

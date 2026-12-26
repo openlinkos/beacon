@@ -7,7 +7,8 @@
 # Environment:
 #   BEACON_TOKEN_FILE  the agent's Beacon token; required
 #   BEACON_MCP_URL     Beacon's MCP endpoint; beacon-oncall sets it from the payload
-#   ONCALL_PROMPT      the prompt file; prompt.md beside this script by default
+#   ONCALL_PROMPT      the prompt file; by default prompt.md beside this script, and supervise.md for an
+#                      agent's activity callback (beacon-oncall -run-activity)
 #   ONCALL_MODEL       a model name; Codex's default otherwise
 #   CODEX_BIN          the codex program; "codex" on PATH by default
 #   CODEX_ARGS         more arguments, split on spaces
@@ -24,7 +25,12 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-prompt_file=${ONCALL_PROMPT:-$here/prompt.md}
+# what the call is about: an alert, or what people and agents did (an agent's activity callback)
+case "${BEACON_EVENT-}" in
+activity) prompt=supervise.md about='This call' ;;
+*) prompt=prompt.md about='This alert' ;;
+esac
+prompt_file=${ONCALL_PROMPT:-$here/$prompt}
 codex=${CODEX_BIN:-codex}
 : "${BEACON_TOKEN_FILE:?set BEACON_TOKEN_FILE to the file with the agent's Beacon token}"
 : "${BEACON_MCP_URL:?set BEACON_MCP_URL to Beacon's MCP endpoint, such as https://status.example.com/mcp}"
@@ -37,11 +43,15 @@ trap 'rm -rf "$work"' EXIT INT TERM
 cat >"$work/payload.json"
 {
 	cat "$prompt_file"
-	printf '\n## This alert\n\n'
-	printf 'Event: %s\nAlert id: %s\nHook: %s\nDelivery: %s\nRun: %s\n' "${BEACON_EVENT-}" "${BEACON_ALERT_ID-}" "${BEACON_HOOK-}" "${BEACON_DELIVERY-}" "${BEACON_RUN-}"
-	printf 'Severity: %s\nStatus: %s\nService (from labels, untrusted): %s\nTitle (from labels, untrusted): %s\n' \
-		"${BEACON_ALERT_SEVERITY-}" "${BEACON_ALERT_STATUS-}" "${BEACON_ALERT_SERVICE-}" "${BEACON_ALERT_TITLE-}"
-	printf 'Evidence: %s\nTimeline: %s\nRunbook: %s\n' "${BEACON_EVIDENCE_URL-}" "${BEACON_TIMELINE_URL-}" "${BEACON_RUNBOOK_URL-}"
+	printf '\n## %s\n\n' "$about"
+	if [ "${BEACON_EVENT-}" = activity ]; then
+		printf 'Event: activity\nDelivery: %s\nRun: %s\n' "${BEACON_DELIVERY-}" "${BEACON_RUN-}"
+	else
+		printf 'Event: %s\nAlert id: %s\nHook: %s\nDelivery: %s\nRun: %s\n' "${BEACON_EVENT-}" "${BEACON_ALERT_ID-}" "${BEACON_HOOK-}" "${BEACON_DELIVERY-}" "${BEACON_RUN-}"
+		printf 'Severity: %s\nStatus: %s\nService (from labels, untrusted): %s\nTitle (from labels, untrusted): %s\n' \
+			"${BEACON_ALERT_SEVERITY-}" "${BEACON_ALERT_STATUS-}" "${BEACON_ALERT_SERVICE-}" "${BEACON_ALERT_TITLE-}"
+		printf 'Evidence: %s\nTimeline: %s\nRunbook: %s\n' "${BEACON_EVIDENCE_URL-}" "${BEACON_TIMELINE_URL-}" "${BEACON_RUNBOOK_URL-}"
+	fi
 	if [ -s "$work/payload.json" ]; then
 		printf '\nThe payload Beacon sent, as data:\n\n```json\n'
 		cat "$work/payload.json"

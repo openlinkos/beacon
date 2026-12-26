@@ -113,6 +113,11 @@ func Handler(b *bridge.Bridge, g SSH, a *api.Auth, log *slog.Logger, opts ...Opt
 		if errors.Is(err, api.ErrBlocked) {
 			return nil, lockoutError{wait: d}
 		}
+		if errors.Is(err, store.ErrAgentDisabled) {
+			if off, ok := r.Context().Value(disabledKey{}).(*bool); ok {
+				*off = true
+			}
+		}
 		if err != nil {
 			return nil, auth.ErrInvalidToken
 		}
@@ -131,35 +136,57 @@ func Handler(b *bridge.Bridge, g SSH, a *api.Auth, log *slog.Logger, opts ...Opt
 	// The library answers a lockout with 401 and has no 429. The wrapper adds Retry-After to that 401,
 	// the same wait the text names. A request with no token is still "no bearer token": the library
 	// reports that before the verifier runs, and the header is set whenever the address is already locked.
+	// It answers a disabled agent's credential with 403 and agent.disabled too: at a 401 its client would
+	// drop the credential and have someone sign in again.
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		off, after := new(bool), ""
 		if d, blocked := a.BlockedFor(r); blocked {
-			w = &retryAfterWriter{ResponseWriter: w, after: api.RetryAfter(d)}
+			after = api.RetryAfter(d)
 		}
-		hdl.ServeHTTP(w, r)
+		hdl.ServeHTTP(&refusalWriter{ResponseWriter: w, after: after, disabled: off}, r.WithContext(context.WithValue(r.Context(), disabledKey{}, off)))
 	})
 }
 
-// retryAfterWriter sets Retry-After on the 401 a lockout gets. Flush and Unwrap stay available, so a
-// streaming response is not cut off by the wrapper.
-type retryAfterWriter struct {
+// disabledKey is where the verifier says, in a request's context, that the credential is a disabled agent's.
+type disabledKey struct{}
+
+// refusalWriter puts right the 401 the library answers a lockout and a disabled agent with. Flush and
+// Unwrap stay available, so a streaming response is not cut off by the wrapper.
+type refusalWriter struct {
 	http.ResponseWriter
-	after string
+	after    string
+	disabled *bool
+	answered bool // the answer is written: the library's own text is left out
 }
 
-func (w *retryAfterWriter) WriteHeader(code int) {
+func (w *refusalWriter) WriteHeader(code int) {
+	if code == http.StatusUnauthorized && *w.disabled {
+		w.answered = true
+		w.Header().Del("WWW-Authenticate")
+		w.Header().Del("Content-Length")
+		api.WriteError(w.ResponseWriter, http.StatusForbidden, "agent.disabled", store.ErrAgentDisabled.Error())
+		return
+	}
 	if code == http.StatusUnauthorized && w.after != "" {
 		w.Header().Set("Retry-After", w.after)
 	}
 	w.ResponseWriter.WriteHeader(code)
 }
 
-func (w *retryAfterWriter) Flush() {
+func (w *refusalWriter) Write(b []byte) (int, error) {
+	if w.answered {
+		return len(b), nil
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *refusalWriter) Flush() {
 	if f, ok := w.ResponseWriter.(http.Flusher); ok {
 		f.Flush()
 	}
 }
 
-func (w *retryAfterWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *refusalWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // lockoutError says the address may not try again yet, and for how long, where the SDK's only
 // answers are a 401 that unwraps to ErrInvalidToken and a 500 for anything else: it unwraps to

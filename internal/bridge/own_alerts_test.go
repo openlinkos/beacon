@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -278,17 +279,41 @@ func TestWatchedAlertsAreKnown(t *testing.T) {
 	withResources(t, e, "example.com domain 2026-10-20", "example.org domain 2026-10-04")
 	now := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	fired := map[string]router.Postable{}
-	w := watch.New(watch.Deps{Catalog: e.b.d.Catalog, Now: func() time.Time { return now }, Post: func(_ string, alerts []router.Postable) error {
+	w := watch.New(watch.Deps{Catalog: e.b.d.Catalog, Store: e.st, Now: func() time.Time { return now }, Post: func(_ string, alerts []router.Postable) error {
 		for _, a := range alerts {
 			fired[a.Labels["alertname"]+" "+a.Labels["severity"]] = a
 		}
 		return nil
 	}})
-	for range 60 { // ten minutes in which no location reports
+	join := func(name, role string) {
+		code, _, err := e.st.CreateSetupLink()
+		if err != nil {
+			code, _, err = e.st.CreateInvitation(role, "", store.LinkMaker{Name: "alice", Key: store.LinkCLI})
+		}
+		if err == nil {
+			_, err = e.st.Join(code, name, "", "correct horse battery")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	join("alice", "owner")
+	for i := range 60 { // ten minutes in which no location reports
+		if i == 50 {
+			join("bob", "owner")
+			for n := range 10 {
+				if err := e.st.RecordSignIn(store.SignIn{Time: now, Username: "alice", Kind: store.SignInConsole, Result: store.SignInWrongPassword, Address: "192.0.2.7"}); err != nil {
+					t.Fatal(err)
+				}
+				if err := e.st.Audit(store.AuditEntry{Time: now, Actor: "alice / builder", Action: "vault.item.read", Target: strconv.Itoa(n)}); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		w.Tick()
 		now = now.Add(10 * time.Second)
 	}
-	for _, name := range []string{"ProbeLocationDown warning", "ResourceExpiring warning", "ResourceExpiring critical"} {
+	for _, name := range append([]string{"ProbeLocationDown warning", "ResourceExpiring warning", "ResourceExpiring critical"}, ownAlertsOn()...) {
 		a, ok := fired[name]
 		if !ok {
 			t.Errorf("%s does not fire: %v", name, fired)
@@ -305,6 +330,15 @@ func TestWatchedAlertsAreKnown(t *testing.T) {
 			t.Errorf("%s: its runbook: %v", name, err)
 		}
 	}
+}
+
+// ownAlertsOn are the alerts the settings switch off, each with its severity: the words for each are tested.
+func ownAlertsOn() []string {
+	var out []string
+	for _, name := range config.OwnAlerts {
+		out = append(out, name+" warning")
+	}
+	return out
 }
 
 // A rule fails again and again once its last two runs failed, until one succeeds, a test of the callback is

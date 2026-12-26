@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-25fb3eb5
+sourceHash: sha256-91acc7a7
 ---
 
 # Webhook
@@ -8,6 +8,7 @@ sourceHash: sha256-25fb3eb5
 | --- | --- | --- |
 | Beacon 把告警告诉其他系统 | 类型为 **Webhook（签名 JSON）** 的[通知渠道](../guide/notifications.md) | [通知](#notifications) |
 | 告警时启动程序或 Agent | 类型为 **HTTP 回调**的[自愈规则](../guide/healing.md) | [HTTP 回调](#callback) |
+| Beacon 把成员和 Agent 的操作告诉一个 Agent | [Agent 页面](../guide/supervise.md)上的**操作回调** | [操作回调](#activity) |
 | 告警时启动工作流 | 类型为 **GitHub 工作流**的自愈规则 | [GitHub 工作流](#github) |
 | CI 或 Flux 把部署告诉 Beacon | 有 `changes:write` 权限的令牌 | [变更事件](#changes) |
 
@@ -120,6 +121,62 @@ Beacon 发出的请求都是 `POST`，内容是 JSON，不跟随重定向。
 
 每次调用 Beacon 最多等 10 秒，返回任意 `2xx` 就算成功。没有应答，或返回 `408`、`429`、`5xx` 时，在 5 秒、20 秒、1 分钟和 3 分钟后重试。其他状态码不重试。结果显示在告警的时间线里。
 
+## 操作回调 {#activity}
+
+成员和 Agent 的操作产生记录后，会通过操作回调发送给指定的 Agent。请求的签名和请求头与 HTTP 回调相同。可以在 Agent 的页面上设置，也可以用 `PUT /api/v1/agents/{name}/callback` 或 `beacon agent callback`。
+
+```json
+{
+  "delivery": "9c1f0e7a55d2b386",
+  "event": "activity",
+  "at": "2026-11-03T02:17:31Z",
+  "agent": "supervisor",
+  "kinds": ["command", "secret"],
+  "events": [
+    {
+      "at": "2026-11-03T02:14:09Z",
+      "kind": "command",
+      "by": "alice / deploy-bot",
+      "machine": "web-1",
+      "text": "cat /home/*/.ssh/id_ed25519",
+      "summary": "…"
+    }
+  ],
+  "more": false,
+  "resume": "eyJjIjo0MTJ9",
+  "links": {"timeline": "https://beacon.example.com/api/v1/timeline?after=…", "mcp": "https://beacon.example.com/mcp"},
+  "hint": "People and agents did this since the last call. …",
+  "untrusted": {"fields": ["events[].by", "events[].text"], "note": "…"}
+}
+```
+
+| 字段 | 含义 |
+| --- | --- |
+| `event` | `activity`。点**发送测试**时为 `test`，返回 `2xx` 即可，不要运行程序 |
+| `events` | 最多 100 条，从早到晚排列，格式与 `GET /api/v1/timeline` 相同 |
+| `more` | 还有更多记录，会在下一次发送 |
+| `resume` | 这次结束的位置。在[时间线](api.md#timeline)里作为 `after` 传入，就从这里继续 |
+| `hint`、`untrusted`、`links.mcp` | 与[上面](#the-payload)相同 |
+
+| 类型 | 发送的内容 |
+| --- | --- |
+| `command` | 命令、SQL 语句和对集群的请求 |
+| `session` | 会话的打开和关闭 |
+| `file` | 文件传输和文件修改 |
+| `secret` | 密码库里的操作，不包含密钥本身 |
+| `access` | 角色、成员、用户组、授权规则，以及密码库条目和集合的授权 |
+| `agent` | Agent、令牌、SSH 密钥和客户端登录 |
+| `sign_in` | 登录，包括失败的登录 |
+
+- 只发送这个 Agent 自己有权查看的内容，每次发送前都会检查。要看到所有人的操作，把它的角色设为**审计员**。它自己的操作不会发送。
+- 从设置回调之后的记录开始发送，两次之间至少间隔 10 秒。
+- 发送失败时先按[上面](#delivery-and-retries)的方式重试，之后每 5 分钟重试一次，直到成功，不会遗漏。失败会在聊天里通知一次。
+- Agent 停用后，或者没有可用的令牌、密钥和登录时，不会发送。恢复后从停止的位置继续。
+
+### 从指定位置继续读取 {#after}
+
+时间线、操作日志和命令记录都支持 `after`，返回这个位置之后的记录，从早到晚排列，并给出新的 `resume`。位置按记录写入的先后计算，所以运行一小时的命令也不会遗漏。第一次可以用 RFC 3339 时间，之后请用 `resume`：在这个时间之前开始、之后才结束的命令，只有用 `resume` 才能读到。
+
 ## 校验签名 {#checking-the-signature}
 
 `X-Beacon-Signature` 是 `sha256=` 加上请求体的 HMAC-SHA256 十六进制值，密钥是签名密钥。先对收到的原始请求体校验，再解析：
@@ -159,8 +216,9 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 | 参数 | 默认 | 作用 |
 | --- | --- | --- |
 | `-secret-file` | 必填 | 存放签名密钥的文件 |
-| `-run` | 必填 | 收到 `firing` 时运行的程序，由 `/bin/sh -c` 执行 |
+| `-run` | 必填，指定了 `-run-activity` 时可省略 | 收到 `firing` 时运行的程序，由 `/bin/sh -c` 执行 |
 | `-run-resolved` | 无 | 收到 `resolved` 时运行的程序 |
+| `-run-activity` | 无 | 收到[操作回调](#activity)时运行的程序 |
 | `-listen` | `:17007` | 监听地址 |
 | `-concurrency` | `2` | 同时运行几个程序，另外最多 32 个排队 |
 | `-timeout` | `30m` | 每个程序最多运行多久 |
@@ -183,7 +241,7 @@ Beacon 用 `workflow_dispatch` 启动工作流，输入是 `alert`（告警的 I
 | 变量 | 含义 |
 | --- | --- |
 | `BEACON_TOKEN_FILE` | 必填，存放 Agent 令牌的文件。路径只能有字母、数字、`_`、`.`、`/` 和 `-` |
-| `ONCALL_PROMPT` | 提示词文件，默认是脚本旁边的 `prompt.md` |
+| `ONCALL_PROMPT` | 提示词文件，默认是脚本旁边的 `prompt.md`，操作回调默认用 `supervise.md` |
 | `ONCALL_MODEL` | 使用的模型 |
 | `ONCALL_MAX_TURNS` | 仅 Claude Code，默认 `60` |
 | `CLAUDE_BIN`、`CLAUDE_ARGS`、`CODEX_BIN`、`CODEX_ARGS` | 程序的位置和附加参数 |

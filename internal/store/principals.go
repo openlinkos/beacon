@@ -30,7 +30,8 @@ var bucketAgents = []byte("agents")
 // PeopleScopes are the scopes of people and agents: the REST API, MCP and the SSH channel. The others
 // in Scopes are machines', on the metrics gateway.
 var PeopleScopes = []string{"status:read", "alerts:write", "incidents:write", "maintenance:write",
-	"machines:ssh", "machines:write", "sessions:read", "config:write", "accounts:write", "secrets:use", "alerts:report", "kubernetes:access"}
+	"machines:ssh", "machines:write", "sessions:read", "config:write", "accounts:write", "secrets:use", "alerts:report", "kubernetes:access",
+	AuditScope, RaiseScope}
 
 // Agent presets: the agent's role, what it may do as a role says it for a person. An agent never does more
 // than its owner's role allows. PresetOwner is an owner's: an agent with it whose person is an owner
@@ -42,12 +43,23 @@ const (
 )
 
 // Presets are the agents' presets, weakest first.
-var Presets = []string{"readonly", "oncall", "operator", PresetOwner}
+var Presets = []string{"readonly", PresetAuditor, "oncall", "operator", PresetOwner}
 
-var presetRoles = map[string]string{"readonly": "viewer", "oncall": "oncall", "operator": "operator", PresetOwner: "owner"}
+// PresetAuditor is RoleAuditor for an agent: it supervises the others. Its person is an owner or an auditor.
+const PresetAuditor = "auditor"
 
-// PresetScopes are the scopes a preset gives; none for custom or an unknown one.
-func PresetScopes(preset string) []string { return RoleScopes(presetRoles[preset]) }
+var presetRoles = map[string]string{"readonly": "viewer", PresetAuditor: RoleAuditor, "oncall": "oncall", "operator": "operator", PresetOwner: "owner"}
+
+// PresetScopes are the scopes a preset gives; none for custom or an unknown one. An agent with the owner
+// preset reads the records of what its rules name, as it reaches no more than that: AuditScope is chosen for
+// an agent (PresetAuditor, or a custom one's), never brought by a role it was given for something else.
+func PresetScopes(preset string) []string {
+	scopes := RoleScopes(presetRoles[preset])
+	if preset == PresetOwner {
+		scopes = slices.DeleteFunc(scopes, func(s string) bool { return s == AuditScope })
+	}
+	return scopes
+}
 
 // ValidPreset reports whether preset is one of Presets.
 func ValidPreset(preset string) bool { return slices.Contains(Presets, preset) }
@@ -58,6 +70,8 @@ func PresetFor(role string) string {
 	switch role {
 	case "viewer":
 		return "readonly"
+	case RoleAuditor:
+		return PresetAuditor
 	case "oncall":
 		return "oncall"
 	case "":
@@ -68,12 +82,12 @@ func PresetFor(role string) string {
 
 // PresetAtMost reports whether preset gives nothing beyond the preset most.
 func PresetAtMost(preset, most string) bool {
-	return ValidPreset(preset) && ValidPreset(most) && slices.Index(Presets, preset) <= slices.Index(Presets, most)
+	return ValidPreset(preset) && ValidPreset(most) && within(PresetScopes(preset), PresetScopes(most))
 }
 
 // PresetWithin reports whether preset gives nothing beyond role: an owner's agents may have any.
 func PresetWithin(preset, role string) bool {
-	return ValidPreset(preset) && slices.Index(Roles, presetRoles[preset]) <= slices.Index(Roles, role)
+	return ValidPreset(preset) && RoleWithin(presetRoles[preset], role)
 }
 
 // ClosestPreset is the preset with exactly these scopes, or PresetCustom: claiming a token never widens
@@ -109,7 +123,10 @@ type Agent struct {
 	Client    string    `json:"client,omitempty"`
 	Created   time.Time `json:"created"`
 	CreatedBy string    `json:"created_by,omitempty"`
-	Version   int64     `json:"version"` // moves with the preset, the scopes and the machines (versions.go)
+	Version   int64     `json:"version"` // moves with the preset, the scopes, the machines and Disabled (versions.go)
+	// Disabled refuses every credential the agent has, on every door, until someone enables it again. What it
+	// was given stays as it is: its tokens, sign-ins, keys, rules and grants.
+	Disabled bool `json:"disabled,omitempty"`
 }
 
 // Wanted are the scopes its preset asks for, before its owner's role limits them.
@@ -121,7 +138,7 @@ func (a Agent) Wanted() []string {
 }
 
 // AgentScopes are the scopes an agent with preset asks for, before its owner's role limits them:
-// VaultScope, which every preset gives, among them. For PresetCustom they are custom.
+// VaultScope, which every preset but PresetAuditor gives, among them. For PresetCustom they are custom.
 func AgentScopes(preset string, custom []string) []string {
 	if preset == PresetCustom {
 		return custom
@@ -372,7 +389,7 @@ func (s *Store) updateAgent(name string, change func(*Agent) error, record Recor
 			return err
 		}
 		moved := !sameAccess(before.MachineAccess, a.MachineAccess)
-		if moved || a.Preset != before.Preset || !slices.Equal(a.Scopes, before.Scopes) {
+		if moved || a.Preset != before.Preset || !slices.Equal(a.Scopes, before.Scopes) || a.Disabled != before.Disabled {
 			a.Version++
 		}
 		out = a
@@ -940,14 +957,20 @@ func personLayer(tx kv.Tx, a Account, now time.Time) accessLayer {
 	return layerFor(tx, "user:"+a.Username, now)
 }
 
-// agentPrincipal resolves an agent: its owner must exist and be enabled; it may do what its preset and
-// its owner's role both allow, on the machines both its rules and its owner's allow, and within extra
-// ceilings (a grant's) as well.
+// agentPrincipal resolves an agent: it and its owner must exist and be enabled; it may do what its preset
+// and its owner's role both allow, on the machines both its rules and its owner's allow, and within extra
+// ceilings (a grant's) as well. Whatever an agent comes with, and whatever it left to run for it (saved
+// jobs, healing rules), is resolved here, so that a disabled agent is refused everywhere at once.
 func agentPrincipal(tx kv.Tx, name string, now time.Time, extra ...MachineAccess) (Principal, bool) {
 	a, ok := getAgent(tx, name)
-	if !ok {
+	if !ok || a.Disabled {
 		return Principal{}, false
 	}
+	return agentWould(tx, a, now, extra...)
+}
+
+// agentWould is agentPrincipal for a disabled agent too: what it may do once it is enabled, only to show it.
+func agentWould(tx kv.Tx, a Agent, now time.Time, extra ...MachineAccess) (Principal, bool) {
 	owner, ok := getAccount(tx, a.Owner)
 	if !ok || owner.Disabled {
 		return Principal{}, false
@@ -959,12 +982,13 @@ func agentPrincipal(tx kv.Tx, name string, now time.Time, extra ...MachineAccess
 
 // VaultScope is an agent's use of the vault. Every agent's preset gives it, whatever its owner's role:
 // it reaches only the items someone granted that agent, and the vault caps each grant by the owner's
-// own permission on the item. A custom agent has it when chosen.
+// own permission on the item. A custom agent has it when chosen, and an auditor never: it reads what was
+// done with secrets, not the secrets.
 const VaultScope = "secrets:use"
 
-// withVault adds VaultScope to scopes, unless preset is custom.
+// withVault adds VaultScope to scopes, unless preset is custom or an auditor's.
 func withVault(preset string, scopes []string) []string {
-	if preset == PresetCustom || slices.Contains(scopes, VaultScope) {
+	if preset == PresetCustom || preset == PresetAuditor || slices.Contains(scopes, VaultScope) {
 		return scopes
 	}
 	return append(slices.Clone(scopes), VaultScope)
@@ -1103,12 +1127,14 @@ func (s *Store) AgentPrincipal(name string) (Principal, bool) {
 }
 
 // AgentPrincipalAnyway resolves an agent by name as it would be with a live credential, whether or not it
-// has one: for showing what it reaches.
+// has one, or is disabled: only for showing what it reaches.
 func (s *Store) AgentPrincipalAnyway(name string) (Principal, bool) {
 	var p Principal
 	ok := false
 	_ = s.db.View(func(tx kv.Tx) error {
-		p, ok = agentPrincipal(tx, name, s.now())
+		if a, found := getAgent(tx, name); found {
+			p, ok = agentWould(tx, a, s.now())
+		}
 		return nil
 	})
 	return p, ok

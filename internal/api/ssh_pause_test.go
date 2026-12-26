@@ -22,9 +22,10 @@ func agentToken(t *testing.T, e *testutil.Env, name, owner, preset string, acces
 	return secret
 }
 
-// TestPauseAndResume: an agent with machines:write pauses the SSH channel and resumes it, as a person does,
-// whichever machines it reaches. One without the scope, or whose owner has it not, does neither. A token of
-// its own pauses it and does not resume it.
+// TestPauseAndResume: an agent with machines:write pauses the SSH channel, as a person does, whichever
+// machines it reaches, and does not resume it: what was stopped does not start itself again. An agent that
+// administers Beacon resumes it. One without the scope, or whose owner has it not, does neither, and a token
+// of its own pauses it only.
 func TestPauseAndResume(t *testing.T) {
 	e, c, _ := lockSetup(t) // alice is an owner, bob on call
 	state := func(what string, want bool) {
@@ -35,6 +36,7 @@ func TestPauseAndResume(t *testing.T) {
 	}
 	ops := agentToken(t, e, "ops-agent", "alice", "operator", store.AllAccess())
 	limited := agentToken(t, e, "limited", "alice", "operator", store.NamedAccess("edge-1"))
+	admin := agentToken(t, e, "admin", "alice", store.PresetOwner, store.NamedAccess("edge-1"))
 	bobs := agentToken(t, e, "bobs", "bob", "operator", store.AllAccess())
 	op := e.Token(t, "op-script", "status:read", "machines:write")
 	oncall := agentToken(t, e, "worker", "alice", "oncall", store.AllAccess())
@@ -50,21 +52,21 @@ func TestPauseAndResume(t *testing.T) {
 	if code, out := c.do("POST", "/api/v1/ssh/resume", op, ""); code != 403 || out["code"] != "ssh.resume_forbidden" {
 		t.Errorf("a token resumes: %d %v", code, out)
 	}
-	for name, tok := range map[string]string{"without the scope": oncall, "whose owner has it not": bobs} {
+	for name, tok := range map[string]string{"without the scope": oncall, "whose owner has it not": bobs, "of an operator's rights": ops, "limited to a machine": limited} {
 		if code, out := c.do("POST", "/api/v1/ssh/resume", tok, ""); code != 403 {
 			t.Errorf("an agent %s resumes: %d %v", name, code, out)
 		}
 	}
 	state("refused-resumes", true)
-	if code, out := c.do("POST", "/api/v1/ssh/resume", ops, ""); code != 200 || out["paused"] != false {
-		t.Errorf("an agent resumes: %d %v", code, out)
-	}
-	if code, out := c.do("POST", "/api/v1/ssh/pause", ops, ""); code != 200 || out["paused"] != true {
-		t.Errorf("an agent pauses: %d %v", code, out)
-	}
-	for _, way := range []string{"resume", "pause"} {
-		if code, out := c.do("POST", "/api/v1/ssh/"+way, limited, ""); code != 200 || out["paused"] != (way == "pause") {
-			t.Errorf("an agent limited to a machine, %s: %d %v", way, code, out)
+	for name, tok := range map[string]string{"an agent": ops, "an agent limited to a machine": limited} {
+		if code, out := c.do("POST", "/api/v1/ssh/resume", admin, ""); code != 200 || out["paused"] != false {
+			t.Errorf("an agent that administers resumes: %d %v", code, out)
+		}
+		if code, out := c.do("POST", "/api/v1/ssh/pause", tok, ""); code != 200 || out["paused"] != true {
+			t.Errorf("%s pauses: %d %v", name, code, out)
+		}
+		if code, out := c.do("POST", "/api/v1/ssh/resume", tok, ""); code != 403 || out["code"] != "ssh.resume_forbidden" {
+			t.Errorf("%s resumes what it paused: %d %v", name, code, out)
 		}
 	}
 	var did []string
@@ -73,7 +75,8 @@ func TestPauseAndResume(t *testing.T) {
 			did = append(did, a.Actor+" "+a.Action)
 		}
 	}
-	if !slices.Equal(did, []string{"alice / limited ssh_pause", "alice / limited ssh_resume", "alice / ops-agent ssh_pause", "alice / ops-agent ssh_resume", "op-script ssh_pause"}) {
-		t.Errorf("the operation log, newest first: %q", did)
+	slices.Sort(did)
+	if !slices.Equal(did, []string{"alice / admin ssh_resume", "alice / admin ssh_resume", "alice / limited ssh_pause", "alice / ops-agent ssh_pause", "op-script ssh_pause"}) {
+		t.Errorf("the operation log: %q", did)
 	}
 }

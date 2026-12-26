@@ -105,8 +105,8 @@ func TestLend(t *testing.T) {
 	if err := e.v.MayLend(e.agent, want1); err != nil {
 		t.Fatal(err)
 	}
-	for name, role := range map[string]string{"bob": "owner", "alice": "operator"} {
-		if _, err := e.db.UpdateAccount(name, func(a *store.Account) error { a.Role = role; return nil }); err != nil {
+	for _, to := range [][2]string{{"bob", "owner"}, {"alice", "operator"}} { // in this order: Beacon keeps an owner
+		if _, err := e.db.UpdateAccount(to[0], func(a *store.Account) error { a.Role = to[1]; return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}

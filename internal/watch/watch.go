@@ -1,7 +1,8 @@
 // Package watch judges what Beacon knows without any monitor: a probe location that has stopped
-// reporting (ProbeLocationDown) and a resource of the catalogue about to expire (ResourceExpiring).
+// reporting (ProbeLocationDown), a resource of the catalogue about to expire (ResourceExpiring), and what its
+// own accounts and records show (records.go).
 //
-// Up to v0.3.0-rc.66 Beacon shipped rules for vmalert that judged the same two, and an installation may
+// Up to v0.3.0-rc.66 Beacon shipped rules for vmalert that judged the first two, and an installation may
 // still run its copy of them beside this. So the alerts here are theirs: the same names, labels,
 // severities, thresholds and waits, which keeps groups, silences, notification rules and history as they
 // were. An alert that both raise is one alert, which fires while either says so (Adopt, and
@@ -24,6 +25,7 @@ import (
 	"time"
 
 	"github.com/openlinkos/beacon/internal/catalog"
+	"github.com/openlinkos/beacon/internal/events"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -60,6 +62,12 @@ type Store interface {
 	WatchState() ([]byte, error)
 	PutWatchState([]byte) error
 	Groups() []store.Group
+
+	Accounts() []store.Account
+	Agents(owner string) []store.Agent
+	Recorded() (store.Place, error)
+	SignInsWhere(f events.Filter) ([]store.SignIn, error)
+	AuditWhere(f events.Filter) ([]store.AuditEntry, error)
 }
 
 // Deps are what the watch needs. Post takes the alerts (the router's Ingest as the rule engine). Store,
@@ -70,6 +78,8 @@ type Deps struct {
 	Store   Store
 	Now     func() time.Time
 	Log     *slog.Logger
+	// Off are the alerts of records.go that the settings switch off (config.OwnAlerts); nil: none.
+	Off func() []string
 	// Runbooks is where an alert's runbook lives: the alert's name and .md are added.
 	Runbooks string
 }
@@ -98,6 +108,7 @@ type state struct {
 	At        time.Time            `json:"at"` // when Beacon last listened
 	Locations map[string]*location `json:"locations"`
 	Alerts    map[string]*raised   `json:"alerts"` // by key
+	Records   recordState          `json:"records"`
 }
 
 // Watch judges the probe locations and the resources.
@@ -107,6 +118,8 @@ type Watch struct {
 	s     state
 	from  time.Time // when it began to listen
 	saved time.Time
+
+	still *store.Place // how far the records went when none in the window counted, for look; nil: some did
 }
 
 // New makes a watch; Run reads its state.
@@ -193,6 +206,7 @@ func (w *Watch) load() {
 			if s.Alerts != nil {
 				w.s.Alerts = s.Alerts
 			}
+			w.s.Records = s.Records
 			w.absent(now.Sub(s.At))
 		}
 	}
@@ -321,9 +335,13 @@ func (w *Watch) AdoptGroups(groups []store.Group) []store.Group {
 	return out
 }
 
-// Tick judges every location and resource now, and posts the alerts that fire and those that end.
+// Tick judges every location, every resource and the records now, and posts the alerts that fire and those that end.
 func (w *Watch) Tick() {
 	now, cat := w.now(), w.d.Catalog()
+	var records looked
+	if w.d.Store != nil {
+		records = w.look(now)
+	}
 	w.mu.Lock()
 	if gap := now.Sub(w.s.At); gap > away {
 		w.absent(gap)
@@ -365,6 +383,9 @@ func (w *Watch) Tick() {
 		}
 		want[key(AlertResource, r.Name+"\x00"+r.Kind, severity)] = w.resourceExpiring(r, severity)
 	}
+	if w.d.Store != nil {
+		w.judgeRecords(records, now, want)
+	}
 	out := w.settle(want, now)
 	due := now.Sub(w.saved) >= saveEvery
 	if due {
@@ -373,7 +394,7 @@ func (w *Watch) Tick() {
 	w.mu.Unlock()
 	if len(out) > 0 && w.d.Post != nil {
 		if err := w.d.Post("", out); err != nil {
-			w.d.Log.Error("alerts about probe locations and resources could not be posted", "err", err)
+			w.d.Log.Error("Beacon's own alerts could not be posted", "err", err)
 		}
 	}
 	if due || w.changed(out, now) {

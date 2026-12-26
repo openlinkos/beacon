@@ -62,6 +62,27 @@ func (p Principal) MayGiveScope(scope string) bool {
 	return p.Has(scope) || scope == "machines:ssh" && p.Administers()
 }
 
+// ReadsEveryRecord reports whether the principal reads the records of every machine, cluster and database,
+// whatever it reaches: a person who is an owner, and whoever holds AuditScope.
+func (p Principal) ReadsEveryRecord() bool { return p.IsEvery() || p.Has(AuditScope) }
+
+// GivesScope reports whether the principal may give an agent scope: nil, ErrNotHeld or ErrBeyondReach.
+// AuditScope reads the records of everything there is and will be, so an agent that administers and does not
+// hold it gives it only when it reaches everything itself, as it gives the owner role.
+func (r Reach) GivesScope(scope string) error {
+	if scope == AuditScope && !r.p.Has(AuditScope) && r.p.Administers() {
+		every := MachineSelector{All: true}
+		if err := r.Gives(AccessRule{Machines: every, Clusters: every, Databases: every}); err != nil {
+			return fmt.Errorf("%s reads every record: %w", scope, err)
+		}
+		return nil
+	}
+	if !r.p.MayGiveScope(scope) {
+		return fmt.Errorf("%w: %s", ErrNotHeld, scope)
+	}
+	return nil
+}
+
 // ErrBeyondReach means whoever would give access to machines, clusters or databases does not have it.
 var ErrBeyondReach = errors.New("you cannot give access beyond your own")
 
@@ -176,8 +197,8 @@ var (
 
 // GivesRole reports whether the principal may give someone role, or act on a person who has it. An owner may
 // give every role. Anyone else holds every scope the role gives (ErrNotHeld), and reaches all that the role
-// brings with it (ErrRoleReach): every machine as every account when the role uses machines, since its
-// holder may be given any; what the rules that name one of subjects give (Subject.Key; everyone, for whoever
+// brings with it (ErrRoleReach): everything, for RoleAuditor, which reads the records of everything
+// (GivesScope); every machine as every account when the role uses machines, since its holder may be given any; what the rules that name one of subjects give (Subject.Key; everyone, for whoever
 // is yet to join), as far as the role uses it; and for the owner role, which only who administers gives
 // (ErrOwnerRole), every cluster and database too. Whether it manages people at all (accounts:write) is asked
 // besides.
@@ -185,8 +206,14 @@ func (r Reach) GivesRole(role string, subjects ...string) error {
 	p := r.p
 	scopes := RoleScopes(role)
 	for _, sc := range scopes {
-		if !p.MayGiveScope(sc) {
-			return fmt.Errorf("%w: %s", ErrNotHeld, sc)
+		if role == "owner" && sc == AuditScope && !p.Administers() {
+			continue // refused below, as the owner role is
+		}
+		switch err := r.GivesScope(sc); {
+		case errors.Is(err, ErrBeyondReach):
+			return roleReach(err)
+		case err != nil:
+			return err
 		}
 	}
 	if role == "owner" && !p.Administers() {

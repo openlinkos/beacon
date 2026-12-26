@@ -140,7 +140,7 @@ const auditWords: Record<string, string> = {
   kube_credential_issue: msg('kubeconfig issued'),
   // alerts, maintenance and notifications
   ack: msg('Acknowledged'), takeover: msg('Alert taken over'), note: msg('Acknowledged with a note'), silence: msg('Silenced'),
-  expire_silence: msg('Silence ended'), add_note: msg('Note'), probe_now: msg('Checked again'), wake_agent: msg('Healing rule called'), healing_not_run: msg('Healing rule not run'),
+  expire_silence: msg('Silence ended'), add_note: msg('Note'), raise_alert: msg('Alert raised'), end_alert: msg('Raised alert ended'), probe_now: msg('Checked again'), wake_agent: msg('Healing rule called'), healing_not_run: msg('Healing rule not run'),
   report_agent_run: msg('Agent run reported'), notify_people: msg('People notified'), pushover_cancel: msg('Pushover emergency cancelled'),
   maintenance: msg('Maintenance set'), maintenance_update: msg('Maintenance changed'), end_maintenance: msg('Maintenance ended'), timeline_export: msg('Timeline exported'),
   create_page_link: msg('Share link made'), revoke_page_links: msg('Share links revoked'),
@@ -149,6 +149,9 @@ const auditWords: Record<string, string> = {
   channel_give_up: msg('Notification given up'), mail_give_up: msg('Email given up'),
   // agents and apps
   agent_create: msg('Agent made'), agent_update: msg('Agent changed'), agent_delete: msg('Agent removed'),
+  agent_disable: msg('Agent disabled'), agent_enable: msg('Agent enabled'),
+  agent_callback_set: msg('Activity callback set'), agent_callback_remove: msg('Activity callback removed'),
+  agent_callback_test: msg('Activity callback tested'), agent_callback_failed: msg('Activity callback failing'),
   agent_token: msg('Agent token issued'), input_request: msg('Input requested'), input_fill: msg('Input filled in'), input_decline: msg('Input declined'), agent_hook_test: msg('Healing rule tested'),
   oauth_allow: msg('App allowed to sign in'), oauth_deny: msg('App sign-in refused'), oauth_revoke: msg('App sign-in revoked'),
   oauth_token_revoke: msg('App token revoked'), oauth_replay: msg('App sign-in revoked for a reused code'),

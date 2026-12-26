@@ -115,7 +115,7 @@ const parts: [RegExp, string, string][] = [
   [/^vault\./, 'lock', msg('Vault')], [/^(wake_agent|agent_hook_test|healing_)/, 'wand', msg('Self-healing')], [/^(agent_|oauth_|report_agent_run)/, 'bot', msg('Agents')], [/^(create_token|revoke_token|token_|enroll|push_token)/, 'key-round', msg('Tokens')],
   [/^(cluster_|kube_)/, 'container', msg('Clusters')], [/^database_/, 'database', msg('Databases')], [/^job_/, 'timer', msg('Jobs')], [/^access_rule_|^command_rules/, 'shield-check', msg('Access rules')],
   [/^(machine_|ssh_|telnet_|account_template|connection_token)/, 'server', msg('Machines')],
-  [/^(ack|takeover|note|silence|expire_silence|add_note|probe_now|notify_people|pushover|maintenance|end_maintenance|channel_|mail_|drill|monitor_)/, 'bell', msg('Alerts')],
+  [/^(ack|takeover|note|silence|expire_silence|add_note|raise_alert|end_alert|probe_now|notify_people|pushover|maintenance|end_maintenance|channel_|mail_|drill|monitor_)/, 'bell', msg('Alerts')],
   [/^(settings|config_|migrate|timeline_export|create_page_link|revoke_page_links)/, 'settings', msg('Settings')], [/^/, 'user', msg('People')],
 ]
 const partOf = (action: string) => parts.find(([re]) => re.test(action))!
@@ -224,7 +224,7 @@ export function SignInsPage({ selected }: { selected?: string }) {
 export function SignInTable({ username: of, selected }: { username?: string; selected?: string }) {
   const { t } = useI18n()
   const me = useMe()
-  const who = useCan('accounts:write') && me.kind !== 'agent' && !of
+  const who = useCan('accounts:write|audit:read') && me.kind !== 'agent' && !of
   const query = useSignInQuery(of)
   const log = useLog<SignIn>('/sign-ins', 'sign_ins', query, selected)
   const { count, narrowed, clear } = useFilters(['range', 'from', 'to', 'kind', 'result', ...(who ? ['username'] : [])])

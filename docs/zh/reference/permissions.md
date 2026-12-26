@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-caff78dc
+sourceHash: sha256-09ea2c90
 ---
 
 # 权限
@@ -8,14 +8,15 @@ sourceHash: sha256-caff78dc
 
 ## 角色 {#roles}
 
-每个角色都包含上面角色的权限。
+每个角色都包含上面角色的权限。**审计员**单独列出：在只读的基础上可以查看全部记录，其他角色里只有所有者包含它的权限。
 
 | 角色 | API 中的值 | 增加的权限 | 增加的作用域 |
 | --- | --- | --- | --- |
 | **只读** | `viewer` | 查看监控、告警、机器和会话回放 | `status:read`、`sessions:read` |
 | **普通用户** | `oncall` | 处理告警，使用机器、集群和数据库 | `alerts:write`、`machines:ssh`、`kubernetes:access` |
 | **操作员** | `operator` | 添加、修改和移除机器，安排计划维护，暂停访问 | `maintenance:write`、`incidents:write`、`machines:write` |
-| **所有者** | `owner` | 修改配置，管理成员和所有人的 Agent | `config:write`、`accounts:write`、`secrets:use`、`alerts:report` |
+| **所有者** | `owner` | 修改配置，管理成员和所有人的 Agent | `config:write`、`accounts:write`、`secrets:use`、`alerts:report`，以及审计员的作用域 |
+| **审计员** | `auditor` | 在只读之上：查看全部记录，发出告警，添加备注 | `audit:read`、`alerts:raise` |
 
 所有者能使用所有机器、集群和数据库，其他人只能使用[授权规则](#access-rules)允许的那些。至少要有一个启用的所有者。
 
@@ -31,12 +32,14 @@ Agent 能做的事不会超出自己的角色，也不会超出所有者的角�
 | **普通用户** | `oncall` | 与成员的普通用户相同，加上 `secrets:use` |
 | **操作员** | `operator` | 与成员的操作员相同，加上 `secrets:use` |
 | **所有者** | `owner` | 与成员的所有者相同 |
+| **审计员** | `auditor` | 与成员的审计员相同。它的所有者必须是所有者或审计员，审计员也可以自己创建 |
 | **自定义** | `custom` | 单独列出，用 `beacon agent add -scopes` 或 API 设置 |
 
 - 角色选**所有者**后，所有者的 Agent 可以代为管理 Beacon：成员、Agent、集合、设置和标为**核心**的机器。这个角色不会默认选中，需要自己选择。
 - 角色为**自定义**的 Agent 有 `accounts:write` 时可以管理成员和 Agent，但[需要所有者的修改](#changes)除外。
 - 只能由成员自己做的有：管理自己的登录方式和账号，在授权页面上允许客户端接入，生成连接令牌，以及[密码库里的几项操作](vault.md#agents)。
 - 在浏览器里登录的客户端，还要受登录时授权页面上所选范围的限制。它创建的令牌和添加的 SSH 密钥，在这次登录结束时一起失效。
+- Agent 停用后，它的令牌、SSH 密钥和登录在任何地方都会被拒绝，返回 `agent.disabled`。正在进行的连接会断开，不再调用它的[操作回调](webhooks.md#activity)，它保存的作业也不会执行。点**启用**即可恢复。停用需要能管理这个 Agent，启用还需要能授予它现有的权限。
 - Agent 要有自己的[授权规则](#access-rules)，而且能用的不会超出所有者能用的范围。角色为**所有者**的 Agent 也一样。
 
 ## 作用域 {#scopes}
@@ -47,12 +50,14 @@ Agent 能做的事不会超出自己的角色，也不会超出所有者的角�
 | --- | --- |
 | `status:read` | 读取告警、监控项、机器、会话、配置和操作日志 |
 | `sessions:read` | 读取会话的命令、文字记录和录像 |
-| `alerts:write` | 认领和静默告警，添加备注，立即检测 |
+| `audit:read` | 查看全部记录，不受可用机器的限制：操作日志及详情、所有人的登录日志、会话、命令、文件传输，以及共享集合里的操作。不包含密钥和其他成员个人密码库里的内容 |
+| `alerts:write` | 发出、认领和静默告警，添加备注，立即检测 |
+| `alerts:raise` | 只能发出告警和添加备注 |
 | `machines:ssh` | 使用机器和数据库。包含 `sessions:read` |
 | `kubernetes:access` | 使用集群，读取集群 Pod 里的会话。OAuth 登录不能使用 |
 | `maintenance:write` | 安排和结束计划维护 |
 | `incidents:write` | 预留，目前没有接口使用 |
-| `machines:write` | 暂停和恢复访问。能访问全部机器时，还能修改机器、集群、数据库和授权规则 |
+| `machines:write` | 暂停访问，结束会话。能访问全部机器时，还能修改机器、集群、数据库和授权规则 |
 | `config:write` | 修改监控项、通知渠道、拨测节点和状态页 |
 | `accounts:write` | 管理成员、用户组、所有人的 Agent 和分享链接，不超过自身的权限。加上 `config:write` 可以修改设置 |
 | `secrets:use` | Agent 使用[密码库里授权给它的内容](vault.md#agents) |
@@ -99,12 +104,14 @@ Agent 能做的事不会超出自己的角色，也不会超出所有者的角�
 | 数据库的登录信息 | 成员或 Agent |
 | 监控项里指定的机器 | `config:write`、`machines:write`，并能访问这台机器 |
 | 让 Agent 或令牌访问全部机器 | 成员，或自己能访问全部机器的 Agent |
-| **所有者**角色，或对所有者的任何修改 | 所有者。Agent 还要能用全部账号访问全部机器，并能访问全部集群和数据库 |
+| **所有者**或**审计员**角色，或对所有者的任何修改 | 所有者。Agent 还要能用全部账号访问全部机器，并能访问全部集群和数据库 |
 | 给 Agent 添加令牌或 SSH 密钥，把角色改为**所有者**，增加自定义作用域 | 成员需要 10 分钟内登录过或输入过密码（`security.recent_sign_in`）。在授权页面上为客户端选择**所有者**时也一样 |
 | 给能打开某个成员个人密码库的 Agent 添加令牌或 SSH 密钥 | 这个成员本人 |
 | 重设成员的密码或两步验证，修改成员的邮箱地址 | `accounts:write`。Agent 的角色还要是**所有者** |
 | [设置](config.md) | `config:write` 和 `accounts:write`。Agent 的角色还要是**所有者**，**监控**里的设置除外 |
 | 告警接收人，飞书回调的密钥，使用自定义 API 地址的 Telegram 渠道的聊天内操作 | 所有者 |
+| 暂停后恢复访问 | 所有者，或在 Beacon 的主机上用 `beacon ssh resume` |
+| Agent 的[操作回调](webhooks.md#activity) | `config:write`，并能管理这个 Agent。移除回调只需要能管理它 |
 | 启用别人保存的作业 | 所有者。自己的 Agent 保存的作业，成员本人也可以启用。Agent 不能启用 |
 
 同一台机器不能添加两次。地址或主机密钥与另一台机器相同时会被拒绝（`machine.alias`）。

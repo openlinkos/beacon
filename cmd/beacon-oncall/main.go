@@ -4,7 +4,7 @@
 // a file under -log-dir. The harness decides nothing: the program does. See docs/guide/agent-alerts.md and
 // docs/reference/webhooks.md, and contrib/oncall for wrappers around Claude Code and Codex.
 //
-//	beacon-oncall -secret-file FILE -run CMD [-run-resolved CMD] [-listen :17007] [-concurrency 2]
+//	beacon-oncall -secret-file FILE -run CMD [-run-resolved CMD] [-run-activity CMD] [-listen :17007] [-concurrency 2]
 //	              [-timeout 30m] [-log-dir /var/lib/beacon-oncall/logs] [-keep 720h]
 //	              [-report-url BEACON_URL -report-token-file FILE]
 //	beacon-oncall check -help
@@ -34,7 +34,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 
 func usage(w io.Writer) {
 	fmt.Fprint(w, `Usage:
-  beacon-oncall -secret-file FILE -run CMD [-run-resolved CMD] [-listen :17007] [-concurrency 2]
+  beacon-oncall -secret-file FILE -run CMD [-run-resolved CMD] [-run-activity CMD] [-listen :17007] [-concurrency 2]
                 [-timeout 30m] [-log-dir /var/lib/beacon-oncall/logs] [-keep 720h]
                 [-report-url BEACON_URL -report-token-file FILE]
                                                      take Beacon's webhook and run the program for each alert
@@ -73,8 +73,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() { usage(stderr); fs.PrintDefaults() }
 	listen := fs.String("listen", ":17007", "address to take Beacon's webhook on")
 	secretFile := fs.String("secret-file", "", "file with the hook's secret, the same as Beacon's secret_file (required)")
-	runCmd := fs.String("run", "", "program for firing events, run through /bin/sh -c (required)")
+	runCmd := fs.String("run", "", "program for firing events, run through /bin/sh -c (required, unless -run-activity is given)")
 	runResolved := fs.String("run-resolved", "", "program for resolved events; without it they are acknowledged and nothing runs")
+	runActivity := fs.String("run-activity", "", "program for an agent's activity callback, about what people and agents do; without it the calls are acknowledged and nothing runs")
 	concurrency := fs.Int("concurrency", 2, "programs running at once; the rest wait, at most 32")
 	timeout := fs.Duration("timeout", 30*time.Minute, "time a program gets before its process group is killed")
 	logDir := fs.String("log-dir", "/var/lib/beacon-oncall/logs", "directory for each run's output, as <time>-<delivery>.log")
@@ -89,8 +90,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		usage(stderr)
 		return 2
 	}
-	if *secretFile == "" || *runCmd == "" {
-		fmt.Fprintln(stderr, "-secret-file and -run are required")
+	if *secretFile == "" || *runCmd == "" && *runActivity == "" {
+		fmt.Fprintln(stderr, "-secret-file and -run (or -run-activity) are required")
 		usage(stderr)
 		return 2
 	}
@@ -125,7 +126,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 	}
-	s, err := oncall.New(oncall.Options{Secret: secret, Run: *runCmd, RunResolved: *runResolved, Concurrency: *concurrency,
+	s, err := oncall.New(oncall.Options{Secret: secret, Run: *runCmd, RunResolved: *runResolved, RunActivity: *runActivity, Concurrency: *concurrency,
 		Timeout: *timeout, LogDir: *logDir, Keep: *keep, Log: log, ReportURL: *reportURL, ReportToken: reportToken})
 	if err != nil {
 		log.Error("cannot start", "err", err)
@@ -139,7 +140,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	log.Info("beacon-oncall started", "version", version.Version, "listen", *listen, "concurrency", *concurrency,
-		"timeout", *timeout, "log_dir", *logDir, "resolved", *runResolved != "")
+		"timeout", *timeout, "log_dir", *logDir, "resolved", *runResolved != "", "activity", *runActivity != "")
 	select {
 	case <-ctx.Done():
 	case err := <-errc:

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-5b22161f
+sourceHash: sha256-aa12cc7a
 description: "Beacon 和拨测节点的指标，以及自带的告警规则。"
 pageClass: rf-page rf-names-page
 ---
@@ -114,6 +114,9 @@ import "../../.vitepress/reference/ref.css"
 | `DomainExpiring` | `warning`、`critical` | Beacon | 域名同上 |
 | `ProbeLocationDown` | `warning` | Beacon | 拨测节点 15 分钟没有上报 |
 | `ResourceExpiring` | `warning`、`critical` | Beacon | 资源在 30 天内到期（`warning`），或 7 天内到期（`critical`） |
+| `OwnerRoleGiven` | `warning` | Beacon | 有成员或 Agent 被授予**所有者**角色 |
+| `SignInFailures` | `warning` | Beacon | 同一地址或同一账号登录连续失败 |
+| `SecretReadsUnusual` | `warning` | Beacon | 某个 Agent 大量读取密码 |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | 节点正常，但不在 DNS 轮询里 |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | 备用节点在轮询里 |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | 轮询里有不属于任何拨测节点的地址 |
@@ -145,3 +148,13 @@ groups:
 vmalert '-rule=/etc/vmalert/rules/*.yml' -datasource.url=http://victoriametrics:8428 \
   -notifier.url=http://beacon:17006 -notifier.bearerTokenFile=/etc/vmalert/rules-token
 ```
+
+### 安全告警 {#security-alerts}
+
+触发条件是固定的。每一项都可以在**监控 › 通知规则**里关闭，也可以用设置中 `alerting` 部分的 `own_alerts_off` 关闭。关闭期间发生的事，重新开启后不会补发告警。
+
+| 告警 | 触发 | 结束 |
+| --- | --- | --- |
+| `OwnerRoleGiven` | 授予这个角色时。第一个所有者和升级前已有的所有者除外 | 24 小时后，或角色被收回时 |
+| `SignInFailures` | 同一地址或同一账号 10 分钟内输错密码、验证码或通行密钥验证失败共 10 次。IPv6 地址按 /64 计算，被拒绝的 SSH 密钥不计入 | 最后一次达到这个次数的 30 分钟后 |
+| `SecretReadsUnusual` | 同一个 Agent 10 分钟内读取 10 个不同条目，或导出密码库。使用但不查看密钥不计入，成员的读取也不计入 | 最后一次达到这个数量的 30 分钟后 |

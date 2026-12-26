@@ -389,7 +389,7 @@ func TestSearchAPI(t *testing.T) {
 	if o := found(t, s, "POST /api/v1/vault/import").Operations[0]; !strings.Contains(o.Note, "file") {
 		t.Errorf("an import carries a file: %+v", o)
 	}
-	if out := found(t, s, "POST /api/v1/alerts"); out.Note == "" || len(out.Operations) == 0 {
+	if out := found(t, s, "POST /api/v1/overview"); out.Note == "" || len(out.Operations) == 0 {
 		t.Errorf("an operation that is not there: %+v", out)
 	}
 	if out := found(t, s, "xyzzy"); out.Note == "" || out.Matches != 0 {

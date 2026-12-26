@@ -374,6 +374,9 @@ func (s *Service) authenticate(r *http.Request) (sshgate.Actor, store.Principal,
 			return sshgate.Actor{}, store.Principal{}, "", &refusal{http.StatusTooManyRequests, "TooManyRequests", "auth.too_many_failures",
 				"too many failed attempts from this address; try again later"}
 		}
+		if _, off := s.d.Store.DisabledAgent(secret); off {
+			return sshgate.Actor{}, store.Principal{}, "", forbidden("agent.disabled", store.ErrAgentDisabled.Error())
+		}
 		return sshgate.Actor{}, store.Principal{}, "", unauthorised("auth.invalid", "the token is unknown or has expired")
 	}
 	who := sshgate.Actor{Name: p.Name(), Via: Via, Key: p.Key(), Cred: p.Cred(), Address: s.client(r)}

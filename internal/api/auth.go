@@ -361,8 +361,8 @@ func (a *Auth) Verify(r *http.Request, secret string) (store.Token, bool) {
 }
 
 // Check checks a bearer secret for the API, MCP and the pages, counting failures: a token or an OAuth
-// access token, resolved to who it is and what it may do now. It reports ErrBlocked with the wait, or
-// ErrInvalid.
+// access token, resolved to who it is and what it may do now. It reports ErrBlocked with the wait,
+// store.ErrAgentDisabled for the credential of a disabled agent, or ErrInvalid.
 func (a *Auth) Check(r *http.Request, secret string) (store.Principal, time.Duration, error) {
 	var p store.Principal
 	wait, err := a.Attempt(r, secret, func() (bool, bool) {
@@ -370,6 +370,11 @@ func (a *Auth) Check(r *http.Request, secret string) (store.Principal, time.Dura
 		p, ok = a.Store.Authenticate(secret)
 		return ok, !ok && a.Store.Issued(secret)
 	})
+	if errors.Is(err, ErrInvalid) {
+		if _, off := a.Store.DisabledAgent(secret); off {
+			err = store.ErrAgentDisabled
+		}
+	}
 	if err != nil {
 		return store.Principal{}, wait, err
 	}

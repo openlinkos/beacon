@@ -9,6 +9,8 @@ type T = (text: string, vars?: Record<string, string | number>) => string
 const scopeWords: Record<string, string> = {
   'status:read': msg('See alerts, monitors and history'),
   'alerts:write': msg('Acknowledge, note and silence alerts'),
+  'alerts:raise': msg('Raise alerts and add notes'),
+  'audit:read': msg('Read all records'),
   'incidents:write': msg('Record incident outcomes'),
   'maintenance:write': msg('Schedule maintenance'),
   'machines:ssh': msg('Connect to machines'),

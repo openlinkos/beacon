@@ -90,6 +90,7 @@ const parts = (zh: boolean): Part[] => {
           'Agent',
           p('/guide/agents', 'Authorise an agent', '授权 Agent'),
           p('/guide/agent-alerts', 'Let an agent handle alerts', '让 Agent 处理告警'),
+          p('/guide/supervise', 'Supervise agents', '监督 Agent'),
         ),
         g(
           'Administration',

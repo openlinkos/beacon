@@ -96,19 +96,22 @@ func TestMachineIsOneRecord(t *testing.T) {
 	}
 }
 
-// TestResumeNotByToken: a token of its own pauses the channel and cannot resume it; a person, or beacon on
-// the host, resumes it.
+// TestResumeNotByToken: a token of its own pauses the channel and cannot resume it, nor can an operator; an
+// owner, or beacon on the host, resumes it.
 func TestResumeNotByToken(t *testing.T) {
 	e := setup(t)
 	ctx := context.Background()
 	wide := e.token(t, "wide", store.AllAccess())
 	alice, bob := e.people(t)
-	for _, who := range []Actor{alice, bob, {Name: "cli:root", Via: "cli"}} {
+	for _, who := range []Actor{alice, {Name: "cli:root", Via: "cli"}} {
 		if err := e.g.SetPaused(ctx, wide, true); err != nil || !e.g.Paused() {
 			t.Fatalf("a token pauses: %v", err)
 		}
 		if err := e.g.SetPaused(ctx, wide, false); !errors.Is(err, ErrResumeForbidden) || !e.g.Paused() {
 			t.Errorf("a token resumes: %v", err)
+		}
+		if err := e.g.SetPaused(ctx, bob, false); !errors.Is(err, ErrResumeForbidden) || !e.g.Paused() {
+			t.Errorf("an operator resumes: %v", err)
 		}
 		if err := e.g.SetPaused(ctx, who, false); err != nil || e.g.Paused() {
 			t.Errorf("%s resumes: %v", who.Name, err)

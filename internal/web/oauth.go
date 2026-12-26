@@ -358,6 +358,8 @@ func (s *Server) consent(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, store.ErrExists):
 			c.Problem = s.t("That name is taken: choose another.")
+		case errors.Is(err, store.ErrAgentDisabled):
+			c.Problem = s.t("This agent is disabled. Enable it first, or choose another name.")
 		case errors.Is(err, bridge.ErrUnrecorded):
 			c.Problem = s.t("The audit log cannot be written, so nothing changed: try again later.")
 		default:

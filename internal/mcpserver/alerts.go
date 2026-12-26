@@ -93,6 +93,7 @@ func oneAlert(g bridge.GroupView) alertsOut {
 }
 
 func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
+	addRaiseTool(s, b)
 	read := &mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: t(false)}
 
 	registerTool(s, &mcp.Tool{Name: "list_alerts", Title: "List alerts", Annotations: read,
@@ -173,7 +174,7 @@ func addAlertTools(s *mcp.Server, b *bridge.Bridge) {
 			"the latest notes on the alert's card, and the note is posted to the alert chat. A note that begins with public: is an update on " +
 			"the status pages that show the alert's monitor, so write those for people outside. A note does not acknowledge the alert; ack_alert does."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in noteIn) (*mcp.CallToolResult, bridge.GroupView, error) {
-			who, err := acting(ctx, in.runArgs, "alerts:write")
+			who, err := acting(ctx, in.runArgs, "alerts:write", "alerts:raise")
 			if err != nil {
 				return nil, bridge.GroupView{}, err
 			}

@@ -23,16 +23,19 @@ import (
 // to stderr.
 
 const userUsage = `user list
-user invite -role viewer|oncall|operator|owner [-note TEXT]
+user invite -role viewer|auditor|oncall|operator|owner [-note TEXT]
 user disable NAME | user enable NAME
-user role NAME viewer|oncall|operator|owner
+user role NAME viewer|auditor|oncall|operator|owner
 user reset NAME                     (a link for a new password; it also removes their SSH keys, passkeys and security keys)
 user two-factor-reset NAME          (for someone who lost their authenticator and recovery codes)`
 
-const agentUsage = `agent add NAME -owner USER [-preset readonly|oncall|operator|owner] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
+const agentUsage = `agent add NAME -owner USER [-preset readonly|auditor|oncall|operator|owner] [-machines all|a,b] [-expires 365d] [-ssh-key KEY|@FILE]
 agent add NAME -owner USER -scopes a,b    (custom scopes, still within USER's role)
 agent list
 agent machines NAME all|a,b|none          (name@72h, name@2026-12-31 or name@never: when its access to a machine ends)
+agent disable NAME | agent enable NAME
+agent callback NAME -url URL [-kinds command,secret] [-secret-file FILE | -new-secret]
+agent callback NAME -test | -remove
 agent remove NAME`
 
 // announceSetup writes, while Beacon has no account, a one-time link to make the first one (an owner,
@@ -147,7 +150,7 @@ func userCmd(args []string, stdout, stderr io.Writer) int {
 		role := fs.String("role", "", "what the person may do: "+strings.Join(store.Roles, ", "))
 		note := fs.String("note", "", "who the invitation is for, as the list shows it")
 		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 || *role == "" {
-			fmt.Fprintln(stderr, "user invite -role viewer|oncall|operator|owner [-note TEXT]")
+			fmt.Fprintln(stderr, "user invite -role viewer|auditor|oncall|operator|owner [-note TEXT]")
 			return 2
 		}
 		l, err := c.Invite(ctx, ctl.InviteRequest{Role: *role, Note: *note})
@@ -173,7 +176,7 @@ func userCmd(args []string, stdout, stderr io.Writer) int {
 		return 0
 	case "role":
 		if len(args) != 3 {
-			fmt.Fprintln(stderr, "user role NAME viewer|oncall|operator|owner")
+			fmt.Fprintln(stderr, "user role NAME viewer|auditor|oncall|operator|owner")
 			return 2
 		}
 		u, err := c.UpdateUser(ctx, args[1], bridge.UserChange{Role: &args[2]})
@@ -279,12 +282,20 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "AGENT\tOWNER\tPRESET\tMAY DO\tMACHINES\tTOKENS\tOAUTH\tKEYS")
+		fmt.Fprintln(tw, "AGENT\tOWNER\tPRESET\tSTATUS\tMAY DO\tMACHINES\tTOKENS\tOAUTH\tKEYS")
 		for _, a := range list {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\n", a.Name, a.Owner, a.Preset, strings.Join(a.Scopes, ","), a.MachineAccess().String(), len(a.Tokens), len(a.Grants), len(a.SSHKeys))
+			status := "enabled"
+			if a.Disabled {
+				status = "disabled"
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%d\t%d\n", a.Name, a.Owner, a.Preset, status, strings.Join(a.Scopes, ","), a.MachineAccess().String(), len(a.Tokens), len(a.Grants), len(a.SSHKeys))
 		}
 		_ = tw.Flush()
 		return 0
+	case "disable", "enable":
+		return agentDisable(args[1:], args[0] == "disable", stdout, stderr)
+	case "callback":
+		return agentCallback(args[1:], stdout, stderr)
 	case "machines":
 		if len(args) != 3 {
 			fmt.Fprintln(stderr, agentUsage)

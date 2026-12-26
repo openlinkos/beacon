@@ -269,7 +269,8 @@ func (g *Gate) liveFor(id string) (*liveSession, error) {
 }
 
 // mayStop reports whether who may end ls: beacon on the host, a person or an agent with machines:write who
-// may see the session, or the principal own names (the session's own).
+// may see the session (by its machine: an auditor's reading does not count), or the principal own names (the
+// session's own).
 func (g *Gate) mayStop(who Actor, ls *liveSession, own string) bool {
 	if cli(who) {
 		return true
@@ -280,7 +281,7 @@ func (g *Gate) mayStop(who Actor, ls *liveSession, own string) bool {
 		return false
 	case own != "" && p.Key() == own:
 		return true
-	case p.ActsForPerson() && p.Has("machines:write") && g.d.Store.SessionAccess(p).Visible(ls.rec):
+	case p.ActsForPerson() && p.Has("machines:write") && g.d.Store.SessionReach(p).Visible(ls.rec):
 		return true
 	}
 	return false

@@ -4,6 +4,7 @@
 | --- | --- | --- |
 | Beacon tells a system about alerts | A [notification channel](../guide/notifications.md) of the type **Webhook (signed JSON)** | [Notifications](#notifications) |
 | Beacon starts a program or an agent when an alert fires | A [healing rule](../guide/healing.md) of the kind **HTTP callback** | [HTTP callback](#callback) |
+| Beacon tells an agent what people and agents do | **Activity callback** on the [agent's page](../guide/supervise.md) | [Activity callback](#activity) |
 | Beacon starts a workflow | A healing rule of the kind **GitHub workflow** | [GitHub workflow](#github) |
 | CI or Flux tells Beacon about a deployment | A token with `changes:write` | [Change events](#changes) |
 
@@ -116,6 +117,62 @@ The payload holds no credential. A job that a healing rule runs gets the same pa
 
 An attempt has 10 seconds, and any `2xx` is a success. Without an answer, and after `408`, `429` and `5xx`, Beacon tries again after 5 seconds, 20 seconds, a minute and 3 minutes. Any other answer is final. The result is on the alert's timeline.
 
+## Activity callback {#activity}
+
+An agent's activity callback sends it what people and agents do, as it is recorded: the same signed request with the same headers. Set it on the agent's page, with `PUT /api/v1/agents/{name}/callback` or `beacon agent callback`.
+
+```json
+{
+  "delivery": "9c1f0e7a55d2b386",
+  "event": "activity",
+  "at": "2026-11-03T02:17:31Z",
+  "agent": "supervisor",
+  "kinds": ["command", "secret"],
+  "events": [
+    {
+      "at": "2026-11-03T02:14:09Z",
+      "kind": "command",
+      "by": "alice / deploy-bot",
+      "machine": "web-1",
+      "text": "cat /home/*/.ssh/id_ed25519",
+      "summary": "…"
+    }
+  ],
+  "more": false,
+  "resume": "eyJjIjo0MTJ9",
+  "links": {"timeline": "https://beacon.example.com/api/v1/timeline?after=…", "mcp": "https://beacon.example.com/mcp"},
+  "hint": "People and agents did this since the last call. …",
+  "untrusted": {"fields": ["events[].by", "events[].text"], "note": "…"}
+}
+```
+
+| Field | What it is |
+| --- | --- |
+| `event` | `activity`, or `test` for **Send a test**: answer `2xx` and run nothing |
+| `events` | At most 100, oldest first, as `GET /api/v1/timeline` gives them |
+| `more` | More is recorded already. The next call has it |
+| `resume` | Where the call ended. `after` in the [timeline](api.md#timeline) continues there |
+| `hint`, `untrusted`, `links.mcp` | As [above](#the-payload) |
+
+| Kind | What is sent |
+| --- | --- |
+| `command` | Commands, SQL statements and requests to clusters |
+| `session` | Sessions, opened and closed |
+| `file` | File transfers and edited files |
+| `secret` | What is done in the vault. Never a secret itself |
+| `access` | Roles, people, groups, access rules and access to vault items and collections |
+| `agent` | Agents, tokens, SSH keys and client sign-ins |
+| `sign_in` | Sign-ins, failed ones too |
+
+- The agent is sent only what it may read itself, checked at each call. Give it the preset **Auditor** to have it see everyone's work. What it does itself is left out.
+- The first call has what is recorded after the callback was set. Two calls are at least 10 seconds apart.
+- A call that fails is repeated as [above](#delivery-and-retries), then every 5 minutes until it succeeds, so nothing is skipped. The chat is told once.
+- There are no calls while the agent is disabled or has no token, key or sign-in that works. They go on afterwards where they stopped.
+
+### Read on from a place {#after}
+
+`after` on the timeline, the audit log and the commands returns what was recorded since, oldest first, and a new `resume`. Records count from when they were written, so a command that ran for an hour is not missed. An RFC 3339 time works for the first request: from then on, use `resume`, because a command that began before that time and ended after it is only found with `resume`.
+
 ## Check the signature {#checking-the-signature}
 
 `X-Beacon-Signature` is `sha256=` and the hex HMAC-SHA256 of the body under the signing secret. Check it over the body as received, before reading it:
@@ -155,8 +212,9 @@ The program used in [Let an agent handle alerts](../guide/agent-alerts.md). `bea
 | Flag | Default | What it does |
 | --- | --- | --- |
 | `-secret-file` | required | The file with the rule's signing secret |
-| `-run` | required | The program for `firing`, run by `/bin/sh -c` |
+| `-run` | required, unless `-run-activity` is given | The program for `firing`, run by `/bin/sh -c` |
 | `-run-resolved` | none | The program for `resolved` |
+| `-run-activity` | none | The program for an [activity callback](#activity) |
 | `-listen` | `:17007` | The address to listen on |
 | `-concurrency` | `2` | Programs running at the same time. 32 more can wait |
 | `-timeout` | `30m` | The time a program gets |
@@ -179,7 +237,7 @@ The scripts `claude-code.sh` and `codex.sh` let the agent use Beacon's tools and
 | Variable | What it is |
 | --- | --- |
 | `BEACON_TOKEN_FILE` | Required: the file with the agent's token. Its path has letters, digits, `_`, `.`, `/` and `-` only |
-| `ONCALL_PROMPT` | The instructions, `prompt.md` beside the script by default |
+| `ONCALL_PROMPT` | The instructions. By default `prompt.md` beside the script, and `supervise.md` for an activity callback |
 | `ONCALL_MODEL` | The model |
 | `ONCALL_MAX_TURNS` | Claude Code only, `60` by default |
 | `CLAUDE_BIN`, `CLAUDE_ARGS`, `CODEX_BIN`, `CODEX_ARGS` | The program, and more arguments for it |

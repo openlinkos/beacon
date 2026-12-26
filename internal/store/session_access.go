@@ -29,12 +29,12 @@ type sessionMachine struct {
 
 // SessionAccess evaluates session visibility for the principal resolved for this request.
 func (s *Store) SessionAccess(p Principal) SessionAccess {
-	access := SessionAccess{details: p.Has("sessions:read") || p.Has("machines:ssh") || p.Has(ClusterKubeScope)}
+	access := SessionAccess{details: p.Has("sessions:read") || p.Has("machines:ssh") || p.Has(ClusterKubeScope) || p.Has(AuditScope)}
 	access.metadata = access.details || p.Has("status:read")
 	if !access.metadata {
 		return access
 	}
-	if p.IsEvery() {
+	if p.ReadsEveryRecord() {
 		access.every = true
 		return access
 	}
@@ -65,8 +65,18 @@ func (s *Store) SessionAccess(p Principal) SessionAccess {
 	return access
 }
 
-// Visible reports whether the principal may see the record's session metadata. An owner sees every
-// session. Anyone else sees the sessions of the current enrolments their access covers; with access to
+// SessionReach is SessionAccess for doing something to a session, not reading it: an auditor's reading of
+// every record (AuditScope) brings no session within reach.
+func (s *Store) SessionReach(p Principal) SessionAccess {
+	p.Scopes = slices.DeleteFunc(slices.Clone(p.Scopes), func(sc string) bool { return sc == AuditScope })
+	return s.SessionAccess(p)
+}
+
+// Every reports whether the access sees every session.
+func (a SessionAccess) Every() bool { return a.every }
+
+// Visible reports whether the principal may see the record's session metadata. An owner and an auditor see
+// every session. Anyone else sees the sessions of the current enrolments their access covers; with access to
 // all machines also those of machines no longer enrolled, and of their earlier enrolments. Of a cluster or
 // a database they cover they see the sessions since it was added: the name may have been another's before.
 func (a SessionAccess) Visible(r SessionRecord) bool {
@@ -108,7 +118,7 @@ func (a SessionAccess) Details() bool { return a.details }
 
 // RecordScope is which command records and file transfers someone may see: those of the machines named,
 // and of the clusters and databases (ClusterTarget, DatabaseTarget), of each from a time on when it has
-// one. A nil RecordScope is an owner's, and Beacon's own: every record.
+// one. A nil RecordScope is an owner's, an auditor's, and Beacon's own: every record.
 type RecordScope struct {
 	Machines []string
 	Since    map[string]time.Time
@@ -130,7 +140,7 @@ func (r *RecordScope) narrow(f *events.Filter) {
 }
 
 // RecordScope is what of the command records and file transfers p may see: nothing (ok false) without
-// the scopes that read sessions; every record for an owner (nil); anyone else the records of the machines
+// the scopes that read sessions; every record for an owner or an auditor (nil); anyone else the records of the machines
 // enrolled now that it covers, and of the clusters and databases it covers, never nil, so that covering
 // nothing sees nothing. As its sessions (SessionAccess.Visible), they are those since the machine, the
 // cluster or the database was added: the name may have been another's before. With access to all machines
@@ -140,7 +150,7 @@ func (s *Store) RecordScope(p Principal) (*RecordScope, bool) {
 	if !access.Details() {
 		return nil, false
 	}
-	if p.IsEvery() {
+	if p.ReadsEveryRecord() {
 		return nil, true
 	}
 	out := &RecordScope{Machines: []string{}, Since: map[string]time.Time{}}

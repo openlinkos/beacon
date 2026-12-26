@@ -36,6 +36,7 @@ import (
 	"github.com/openlinkos/beacon/internal/metrics"
 	"github.com/openlinkos/beacon/internal/notify"
 	"github.com/openlinkos/beacon/internal/probenow"
+	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/secrets"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/targets"
@@ -118,6 +119,9 @@ type Deps struct {
 	// Recheck closes what is open on the SSH channel for whoever may no longer reach it, after a
 	// credential, an agent or an account changed (sshgate.Gate.Recheck); nil without the channel.
 	Recheck func() int
+	// Raise gives the router an alert that a person or an agent raised, and answers the key of its group
+	// (raise.go); nil without a router.
+	Raise func(sender string, a router.Postable) (string, error)
 	// Jobs runs saved jobs on machines, for the healing rules and from an alert by hand; nil without the SSH
 	// channel.
 	Jobs JobRunner
@@ -165,6 +169,10 @@ type Bridge struct {
 	pushoverCancelCursor int // next group to check for cancellation, protected by mu
 	chatRecoveryCursor   int // next group to check for a pending Feishu recovery, protected by mu
 	sessionCardCursor    int // next group to check for session changes, protected by mu
+
+	activity callbacks // the activity callbacks of agents (activity.go)
+
+	raising sync.Mutex // one alert is raised or ended at a time (raise.go)
 
 	lanes lanes // what goes to the recipients' providers (lanes.go)
 

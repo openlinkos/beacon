@@ -195,6 +195,7 @@ function ClaimDialog({ token, people, onClose, onDone }: { token: Token; people:
         <Field label={t('Preset')} htmlFor="claim-preset">
           <select id="claim-preset" value={preset} onChange={e => setPreset(e.target.value)}>
             <option value="readonly">{t('Read only')}</option>
+            <option value="auditor">{t('Auditor')}</option>
             <option value="oncall">{t('User')}</option>
             <option value="operator">{t('Operator')}</option>
             <option value="custom">{t('Custom (keep its permissions)')}</option>

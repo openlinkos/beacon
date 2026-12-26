@@ -426,6 +426,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
   const { t, format } = useI18n()
   const me = useMe()
   const canWrite = useCan('alerts:write')
+  const canNote = useCan('alerts:write|alerts:raise')
   const canShare = useCan('accounts:write') && me.features.share_links && me.kind !== 'agent'
   const d = useResource<Detail>('/alerts/' + encodeURIComponent(id), { interval: 15_000 })
   const canRun = useCan('machines:ssh')
@@ -571,6 +572,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
             <dl className="facts">
               <div><dt>{t('Started')}</dt><dd><time dateTime={a.starts_at}>{format.dateTime(a.starts_at)}</time></dd></div>
               <div><dt>{t('Duration')}</dt><dd>{format.duration((a.resolved_at ? Date.parse(a.resolved_at) : Date.now()) - Date.parse(a.starts_at))}</dd></div>
+              {a.labels.sender && <div><dt>{t('Raised by')}</dt><dd><Who name={a.labels.sender.replace(/^user:/, '')} /></dd></div>}
               {machines.length > 0 && <div><dt>{t('Machine')}</dt><dd className="mon-names"><MachineLinks names={machines} /></dd></div>}
               {service && <div><dt>{mon.data ? t('Monitor') : t('Service')}</dt><dd>{service}</dd></div>}
               {a.ack && (
@@ -590,7 +592,7 @@ function AlertPage({ id, episode, onClose }: { id: string; episode?: string; onC
           </Card>
         </div>
         <div className="alert-part" data-part="now">
-          {canWrite && <NoteForm onAdd={text => act(() => api.post(path + '/notes', { text }), t('Note added'))} />}
+          {canNote && <NoteForm onAdd={text => act(() => api.post(path + '/notes', { text }), t('Note added'))} />}
           {evidence.related.length > 0 && <RelatedAlerts alerts={evidence.related} />}
           {otherSilences.length > 0 && (
             <Card title={silence ? t('Other silences') : t('Silences')}>

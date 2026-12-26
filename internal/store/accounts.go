@@ -35,27 +35,57 @@ var (
 	bucketLinks    = []byte("account_links")
 )
 
-// Roles are what a person may be, weakest first. Each gives the scopes of the one before and more.
-var Roles = []string{"viewer", "oncall", "operator", "owner"}
+// Roles are what a person may be, weakest first. Each gives the scopes of the one before and more, but
+// RoleAuditor, which stands beside them: a viewer who reads every record, and does nothing else.
+var Roles = []string{"viewer", RoleAuditor, "oncall", "operator", "owner"}
+
+// RoleAuditor reads every record (AuditScope), raises alerts and leaves notes (RaiseScope). It runs, writes,
+// changes and gives nothing, uses no machine, cluster or database, and sees no secret's value. Only an owner
+// holds as much, and only an owner, or an agent that administers and reaches everything, gives it
+// (Reach.GivesRole).
+const RoleAuditor = "auditor"
+
+const (
+	// AuditScope reads every record, whichever machines, clusters and databases its holder reaches: the
+	// operation log with its details, the sign-in log, sessions, commands and file transfers, and what was
+	// done with the vault's shared collections. Never a secret's value, nor someone's personal vault.
+	AuditScope = "audit:read"
+	// RaiseScope raises an alert and leaves a note on one; alerts:write does so too, and acts on alerts.
+	RaiseScope = "alerts:raise"
+)
 
 // roleAdds is what each role adds to the one before it.
 var roleAdds = map[string][]string{
-	"viewer":   {"status:read", "sessions:read"},
-	"oncall":   {"alerts:write", "machines:ssh", "kubernetes:access"},
-	"operator": {"maintenance:write", "incidents:write", "machines:write"},
-	"owner":    {"config:write", "accounts:write", "secrets:use", "alerts:report"},
+	"viewer":    {"status:read", "sessions:read"},
+	RoleAuditor: {AuditScope, RaiseScope},
+	"oncall":    {"alerts:write", "machines:ssh", "kubernetes:access"},
+	"operator":  {"maintenance:write", "incidents:write", "machines:write"},
+	"owner":     {"config:write", "accounts:write", "secrets:use", "alerts:report", AuditScope, RaiseScope},
 }
 
 // RoleScopes are the scopes a role gives; none for an unknown role.
 func RoleScopes(role string) []string {
 	var out []string
 	for _, r := range Roles {
+		if r == RoleAuditor && role != RoleAuditor {
+			continue
+		}
 		out = append(out, roleAdds[r]...)
 		if r == role {
 			return out
 		}
 	}
 	return nil
+}
+
+// RoleWithin reports whether role gives nothing beyond the role most.
+func RoleWithin(role, most string) bool {
+	return ValidRole(role) && ValidRole(most) && within(RoleScopes(role), RoleScopes(most))
+}
+
+// within reports whether every one of scopes is among most.
+func within(scopes, most []string) bool {
+	return !slices.ContainsFunc(scopes, func(s string) bool { return !slices.Contains(most, s) })
 }
 
 // ValidRole reports whether role is one of Roles.
@@ -422,7 +452,7 @@ func (s *Store) updateAccount(username string, change func(*Account) error, reco
 		// Disabled or demoted: the invitations and reset links they and their agents made go, whatever is
 		// left of their authority. A link made with the authority someone had no longer works once they
 		// lose it.
-		if a.Disabled && !prev.Disabled || slices.Index(Roles, a.Role) < slices.Index(Roles, prev.Role) {
+		if a.Disabled && !prev.Disabled || !RoleWithin(prev.Role, a.Role) {
 			agents := agentsOf(tx, username)
 			if err := deleteLinks(tx, func(l AccountLink) bool {
 				name, byAgent := strings.CutPrefix(l.Maker, "agent:")

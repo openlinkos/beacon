@@ -26,7 +26,9 @@ func agentToken(t *testing.T, s *Store, a Agent) (Principal, LinkMaker) {
 }
 
 func TestOwnerPreset(t *testing.T) {
-	if !ValidPreset(PresetOwner) || !slices.Equal(PresetScopes(PresetOwner), RoleScopes("owner")) {
+	// the owner's role, but the reading of every record, which is chosen for an agent, never brought by a role
+	want := slices.DeleteFunc(RoleScopes("owner"), func(s string) bool { return s == AuditScope })
+	if !ValidPreset(PresetOwner) || !slices.Equal(PresetScopes(PresetOwner), want) {
 		t.Error("the owner preset is not the owner's role")
 	}
 	for _, role := range Roles {
@@ -138,7 +140,9 @@ func TestReachGivesRole(t *testing.T) {
 	agent(Agent{Name: "reader", Preset: PresetCustom, Scopes: []string{"accounts:write", "status:read", "sessions:read"}})
 	rule(AccessRule{Clusters: every, Databases: every}, Subject{Kind: SubjectAgent, Name: "full"})
 	rule(AccessRule{Machines: every, Accounts: []string{"beacon"}}, Subject{Kind: SubjectAgent, Name: "account"})
-	check := func(when string, name string, want [4]error, subjects ...string) { // viewer, oncall, operator, owner
+	agent(Agent{Name: "supervisor", Preset: PresetAuditor})
+	agent(Agent{Name: "hirer", Preset: PresetCustom, Scopes: append(RoleScopes(RoleAuditor), "accounts:write")})
+	check := func(when string, name string, want [5]error, subjects ...string) { // viewer, auditor, oncall, operator, owner
 		t.Helper()
 		key := "agent:" + name
 		if name == "alice" {
@@ -154,24 +158,27 @@ func TestReachGivesRole(t *testing.T) {
 			}
 		}
 	}
-	beyond := [4]error{nil, ErrRoleReach, ErrRoleReach, ErrRoleReach}
-	check("no rule for everyone", "alice", [4]error{})
-	check("no rule for everyone", "full", [4]error{})
-	check("no rule for everyone", "all", [4]error{nil, nil, nil, ErrRoleReach}) // no cluster, no database
+	beyond := [5]error{nil, ErrRoleReach, ErrRoleReach, ErrRoleReach, ErrRoleReach}
+	check("no rule for everyone", "alice", [5]error{})
+	check("no rule for everyone", "full", [5]error{})
+	// no cluster, no database: an auditor would read more than it does
+	check("no rule for everyone", "all", [5]error{nil, ErrRoleReach, nil, nil, ErrRoleReach})
+	check("no rule for everyone", "supervisor", [5]error{nil, nil, ErrNotHeld, ErrNotHeld, ErrNotHeld}) // and holds no accounts:write
+	check("no rule for everyone", "hirer", [5]error{nil, nil, ErrNotHeld, ErrNotHeld, ErrNotHeld})
 	check("no rule for everyone", "some", beyond)
 	check("no rule for everyone", "none", beyond)
 	check("every machine as one account", "account", beyond)
-	check("no rule for everyone", "custom", [4]error{nil, nil, nil, ErrOwnerRole})
-	check("no rule for everyone", "reader", [4]error{nil, ErrNotHeld, ErrNotHeld, ErrNotHeld})
+	check("no rule for everyone", "custom", [5]error{nil, nil, nil, nil, ErrOwnerRole})
+	check("no rule for everyone", "reader", [5]error{nil, ErrNotHeld, ErrNotHeld, ErrNotHeld, ErrNotHeld})
 
 	invite(t, s, "bob", "oncall")
 	rule(AccessRule{Clusters: MachineSelector{Names: []string{"prod"}}}, Subject{Kind: SubjectPerson, Name: "bob"})
-	check("a rule for bob", "all", [4]error{nil, nil, nil, ErrRoleReach})
+	check("a rule for bob", "all", [5]error{nil, ErrRoleReach, nil, nil, ErrRoleReach})
 	check("a rule for bob, about bob", "all", beyond, "user:bob") // a viewer uses no cluster
 	rule(AccessRule{Clusters: MachineSelector{Names: []string{"prod"}}}, Subject{Kind: SubjectEveryone})
 	check("a rule for everyone", "all", beyond)
-	check("a rule for everyone", "full", [4]error{})
-	check("a rule for everyone", "alice", [4]error{})
+	check("a rule for everyone", "full", [5]error{})
+	check("a rule for everyone", "alice", [5]error{})
 }
 
 // TestReachGives: nobody gives access to machines, clusters and databases beyond their own, by name, group,

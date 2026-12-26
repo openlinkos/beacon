@@ -319,3 +319,32 @@ func TestShutdownWaitsThenKills(t *testing.T) {
 		t.Errorf("log lines:\n%s", logs.String())
 	}
 }
+
+// TestActivityRunsItsProgram: an agent's activity callback starts the program named for it with the payload
+// on its standard input, under a run of its own, and nothing where none is named; it reports about no alert.
+func TestActivityRunsItsProgram(t *testing.T) {
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out")
+	body, _ := json.Marshal(map[string]any{"delivery": "a1", "event": "activity", "at": time.Now().UTC(), "agent": "watcher",
+		"events": []map[string]any{{"kind": "command", "by": "bob", "text": "make"}},
+		"links":  map[string]string{"timeline": "https://beacon.example.com/api/v1/timeline?after=x", "mcp": "https://beacon.example.com/mcp"}})
+	s, logs := newServer(t, Options{Run: "false", RunActivity: script(t, dir, `cat > "`+out+`.part"; echo "$BEACON_EVENT $BEACON_RUN $BEACON_ALERT_ID" >> "`+out+`.part"; mv "`+out+`.part" "`+out+`"`),
+		ReportURL: "https://beacon.example.com", ReportToken: "lbt_x"})
+	if rec := post(s, body, sign(testSecret, body), map[string]string{"X-Beacon-Event": "activity", "X-Beacon-Delivery": "a1"}); rec.Code != http.StatusAccepted {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	waitFor(t, "the program", 10*time.Second, func() bool { return exists(out) })
+	got, _ := os.ReadFile(out)
+	if !bytes.HasPrefix(got, body) || !strings.HasSuffix(string(got), "activity a1 \n") {
+		t.Fatalf("it got %s", got)
+	}
+	waitFor(t, "its end", 10*time.Second, func() bool { return strings.Contains(logs.String(), "run ended") })
+	if strings.Contains(logs.String(), "run report") {
+		t.Fatalf("it reported a run about no alert: %s", logs)
+	}
+
+	quiet, logs := newServer(t, Options{})
+	if rec := post(quiet, body, sign(testSecret, body), nil); rec.Code != http.StatusAccepted || !strings.Contains(rec.Body.String(), "nothing to run") {
+		t.Fatalf("with no program for it: %d %s %s", rec.Code, rec.Body, logs)
+	}
+}

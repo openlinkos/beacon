@@ -9,7 +9,7 @@ export type Me = {
   display_name?: string
   agent?: string
   token?: string
-  role?: 'viewer' | 'oncall' | 'operator' | 'owner'
+  role?: 'viewer' | 'auditor' | 'oncall' | 'operator' | 'owner'
   admin: boolean
   scopes: string[]
   machine_scope: 'all' | 'listed' | 'none'
@@ -62,7 +62,7 @@ export function useCan(scope?: string): boolean {
 
 // roleName says a role in the console's words.
 export function roleName(t: (s: string) => string, role?: string): string {
-  return ({ viewer: t('Viewer'), oncall: t('User'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[role ?? ''] ?? (role || '')
+  return ({ viewer: t('Viewer'), auditor: t('Auditor'), oncall: t('User'), operator: t('Operator'), owner: t('Owner') } as Record<string, string>)[role ?? ''] ?? (role || '')
 }
 
 const tabOf = 'beacon.tab-of'

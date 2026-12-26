@@ -113,6 +113,9 @@ Beacon itself judges the monitors, the probe locations and the expiring resource
 | `DomainExpiring` | `warning`, `critical` | Beacon | The same for a domain |
 | `ProbeLocationDown` | `warning` | Beacon | A location sent nothing for 15 minutes |
 | `ResourceExpiring` | `warning`, `critical` | Beacon | A resource expires within 30 days (`warning`) or within 7 days (`critical`) |
+| `OwnerRoleGiven` | `warning` | Beacon | A person or an agent was given the role **Owner** |
+| `SignInFailures` | `warning` | Beacon | Sign-ins fail repeatedly from one address or on one account |
+| `SecretReadsUnusual` | `warning` | Beacon | An agent reads many secrets |
 | `CDNNodeOutOfRotation` | `warning` | `cdn.yml` | A node works, but its DNS rotation leaves it out |
 | `CDNStandbyInRotation` | `info` | `cdn.yml` | A standby node is in the rotation |
 | `CDNRotationUnknownAddress` | `warning` | `cdn.yml` | The rotation has an address of no location |
@@ -144,3 +147,13 @@ Point vmalert at Beacon. `beacon config rules-token` prints the token.
 vmalert '-rule=/etc/vmalert/rules/*.yml' -datasource.url=http://victoriametrics:8428 \
   -notifier.url=http://beacon:17006 -notifier.bearerTokenFile=/etc/vmalert/rules-token
 ```
+
+### Security alerts {#security-alerts}
+
+The limits are fixed. Each alert can be turned off under **Monitoring › Notification rules**, or with `own_alerts_off` in the section `alerting` of the settings. What happens while one is off is not told of later.
+
+| Alert | Fires | Ends |
+| --- | --- | --- |
+| `OwnerRoleGiven` | When the role is given. Not for the first owner, nor for those who had the role before the upgrade | After 24 hours, or when the role is taken back |
+| `SignInFailures` | At 10 wrong passwords, codes or passkeys within 10 minutes, from one address or on one account. An IPv6 address counts by its /64. SSH keys that are refused do not count | 30 minutes after there were last as many |
+| `SecretReadsUnusual` | When one agent reads 10 different items within 10 minutes, or exports any. Use without seeing the secret does not count, nor do people's reads | 30 minutes after there were last as many |

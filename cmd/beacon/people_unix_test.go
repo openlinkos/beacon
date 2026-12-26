@@ -167,6 +167,7 @@ func TestPeopleCommands(t *testing.T) {
 	if code, out, _ := cli("agent", "list"); code != 0 || !strings.Contains(out, "ci-bot") || !strings.Contains(out, "edge-1") {
 		t.Errorf("agent list: %d %s", code, out)
 	}
+	supervising(t, cli, "docs-bot")
 
 	if code, _, errOut := cli("token", "create", "old-bot", "-scopes", "status:read,sessions:read", "-expires", "30d"); code != 0 {
 		t.Fatalf("token create: %d %s", code, errOut)

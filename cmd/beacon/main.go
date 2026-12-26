@@ -99,6 +99,9 @@ func usage(w io.Writer) {
                                               an agent of USER and its token, with the commands that use it
   beacon agent list | agent remove NAME
   beacon agent machines NAME all|a,b|none     the machines an agent reaches
+  beacon agent disable NAME | agent enable NAME
+                                              refuse every credential of an agent, and end what it has open
+  beacon agent callback NAME -url URL         tell an agent what people and agents do, as it is recorded
   beacon token claim NAME -owner USER [-agent NAME] [-preset P]
                                               make a legacy token an agent of USER
   beacon token create NAME -scopes status:read,alerts:write [-expires 365d]
@@ -485,7 +488,10 @@ func serve(args []string, stderr io.Writer) int {
 	m.Register("beacon_alerts_firing", "Firing alerts the router holds", "gauge", func() []metrics.Sample {
 		return []metrics.Sample{{Value: float64(rt.Firing())}}
 	})
-	watcher := watch.New(watch.Deps{Catalog: cdb.Catalog, Post: rt.Ingest, Store: st, Log: log})
+	watcher := watch.New(watch.Deps{Catalog: cdb.Catalog, Post: rt.Ingest, Store: st, Log: log, Off: func() []string {
+		c, _ := mgr.Current()
+		return c.OwnAlertsOff
+	}})
 	evaluator := newEvaluator(cdb, st, rt, watcher.Reporting, log)
 	evaluator.Metrics(m)
 	var vmWrite atomic.Pointer[vm.Client] // where recordJudged writes, as the settings say
@@ -542,6 +548,7 @@ func serve(args []string, stderr io.Writer) int {
 		Log:            log,
 		Pages:          pages,
 		ProbeNow:       board,
+		Raise:          rt.Raise,
 	}
 	if vmQuery != nil {
 		deps.VM = vmQuery
@@ -582,6 +589,12 @@ func serve(args []string, stderr io.Writer) int {
 	}
 
 	br = bridge.New(deps)
+	callbackKey, err := secrets.DeriveAEAD(masterKey, "beacon/agent-callbacks/v1")
+	if err != nil {
+		log.Error("cannot start", "err", err)
+		return 1
+	}
+	br.SetCallbackKey(callbackKey)
 	mailer, err := mail.New(mail.Deps{Store: st, Key: masterKey, Log: log})
 	if err != nil {
 		log.Error("cannot start", "err", err)
@@ -955,6 +968,7 @@ func serve(args []string, stderr io.Writer) int {
 			log.Warn("token cache was not refreshed", "err", err)
 		}
 		rt.Restore(watcher.AdoptGroups(st.Groups()))
+		br.RestoreRaised()
 		rt.Run(lctx)
 		_ = st.SaveKept()
 		st.ForgetKept() // whoever leads next begins with the database
@@ -963,7 +977,8 @@ func serve(args []string, stderr io.Writer) int {
 	single(func(lctx context.Context) { watcher.Run(lctx, evaluateEvery) })
 	single(func(lctx context.Context) { recordJudged(lctx, evaluator, vmWrite.Load, log) })
 	single(notifyChannels.Run)
-	single(mailer.Run) // Beacon's own email, from the queue in the database
+	single(br.RunCallbacks) // what is recorded, to the agents that supervise
+	single(mailer.Run)      // Beacon's own email, from the queue in the database
 	inv := &inventory.Checker{Catalog: cdb.Catalog}
 	inv.Register(m)
 	go inv.Run(ctx)
