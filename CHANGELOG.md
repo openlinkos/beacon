@@ -9,7 +9,7 @@
 - In the vault, an agent's access has four permissions: **View without secrets**, **View**, **Edit** and **Manage**. You give it on an item, a collection or **My vault**.
 - With that access, an agent can read, add, change and delete items, import and export them over the API, and give other agents access, within what its owner may do.
 - MCP has two new tools, `save_secret` and `delete_secret`, with which an agent adds, changes and deletes vault items. Their answers show no secrets.
-- When an agent needs a password or another value it should not see, it can ask you with the MCP tool `request_input` or `POST /api/v1/inputs`. You see the call it prepared and where the value goes, fill it in, and the agent gets the result without the value. A call that could not succeed is refused before you are asked.
+- When an agent needs a password or another value it should not see, it can ask you with the MCP tool `request_input` or `POST /api/v1/inputs`. You see the call it prepared, what it changes and where that points, and fill in the value. The agent learns whether the call worked, never the value, and nothing is sent if the target changed after you looked. A call that could not succeed is refused before you are asked.
 - `POST /api/v1/silences` silences every alert with the labels you name, for up to 24 hours.
 - An agent can set Beacon up and administer it over MCP, as far as its role allows. `get_setup` lists what is still missing and the tool for each step, and `search_api` and `call_api` reach every route of the REST API, down to the settings of each type of notification channel.
 - The list of MCP tools takes far less of an agent's context at the start of a conversation.

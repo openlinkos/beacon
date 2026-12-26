@@ -282,11 +282,17 @@ An agent prepares a call whose body needs a value it should not see, and a perso
 
 | | |
 | --- | --- |
-| Who fills it in | The agent's owner, or a person with the role **Owner** |
+| Who fills it in | The agent's owner, or the person named in `to`, who needs the role **Owner**. A token without an owner always names one. Nobody else sees the request |
+| Personal vaults | A request about an item in a personal vault is only for that vault's person |
 | Rights | The agent's own, as they are when the value is submitted |
 | Checked first | The route, the agent's rights and the body without its values. A call that could not succeed is refused to the agent, and nobody is asked |
-| The value | Used for the call only. The answer the agent reads and Beacon's records show `[token]` in its place |
-| What the call stores | Whoever may read it there reads the value too, the agent included |
+| Secret values | Accepted only in fields the API never returns, such as passwords, tokens and a channel's `secrets`. For any other field the answer is `input.not_secret_field`, with the fields that do |
+| Other values | With `"secret": false` an input may stand in any field. The person is told that it is not kept secret |
+| What the person sees | The call, and what it changes as it is now: where it points, who changed it last, and whether the agent changed it in the last 7 days |
+| Changed meanwhile | Nothing is sent. The answer is `input.changed`, and the person checks the request again |
+| The result | `status`, `code`, `error`, and from the answer `id`, `name` and `version`. Only the token or sign-in that asked can read it |
+| Values stored in the vault | Can be read by everyone with access to the item. The request says when the agent is one of them |
+| Keys in `body` | Written as in the reference. A key that appears twice, or differs only in case, is refused with `input.ambiguous_key` |
 | Not accepted | Calls that run a command or a statement, save a job or write a file on a machine, because their records keep what was run or written |
 | Limits | Open for 7 days, 20 at a time for each agent |
 
