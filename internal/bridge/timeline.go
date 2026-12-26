@@ -1253,9 +1253,12 @@ func (b *Bridge) auditEvents(s *scope, c cursor, n int) []Event {
 		f.Actions, f.Objects = kubeActions, targets
 		queries = append(queries, f)
 	}
-	if s.wants(KindSecret) && !s.narrowed() {
+	if s.wants(KindSecret) && (!s.narrowed() || s.target() == "" && len(targets) > 0) {
 		f := base
 		f.ActionPrefix = "vault."
+		for _, m := range targets { // the machines a secret was used on
+			f.ContextAny = append(f.ContextAny, store.MachineContext(m))
+		}
 		queries = append(queries, f)
 	}
 	if s.wants(KindConfig) && (!s.narrowed() || len(targets) > 0) {

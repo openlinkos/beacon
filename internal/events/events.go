@@ -143,6 +143,8 @@ type Filter struct {
 	// failed: an exit status that is not 0 ("exit"), or an error ("error").
 	ContextHolds  []string
 	ContextFailed bool
+	// ContextAny are substrings of which the context holds one at least: `"machine":"web-1"`.
+	ContextAny []string
 	// Seq is the one record with this sequence number; MinSeq and MaxSeq bound the sequence (0: open).
 	Seq, MinSeq, MaxSeq uint64
 	// Ascending returns the records oldest first, by time and then sequence, instead of newest first.
@@ -845,6 +847,13 @@ func (f Filter) where(d Dialect) (cond string, args []any) {
 	}
 	for _, part := range f.ContextHolds {
 		where, args = append(where, d.holds("?")), append(args, part)
+	}
+	if len(f.ContextAny) > 0 {
+		var any []string
+		for _, part := range f.ContextAny {
+			any, args = append(any, d.holds("?")), append(args, part)
+		}
+		where = append(where, "("+strings.Join(any, " OR ")+")")
 	}
 	if f.ContextFailed {
 		where = append(where, d.failed())

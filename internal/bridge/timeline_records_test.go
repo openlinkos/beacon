@@ -426,6 +426,42 @@ func TestTimelineOfAWindow(t *testing.T) {
 	}
 }
 
+// TestTimelineOfAMachineHasItsSecrets: a secret used on a machine is told on that machine's timeline, by its
+// whole name, and on no other machine's, cluster's or database's.
+func TestTimelineOfAMachineHasItsSecrets(t *testing.T) {
+	e := newEnv(t)
+	records(t, e)
+	for i, m := range []string{"web-1", "web-10"} {
+		if err := e.st.Audit(store.AuditEntry{Time: e.now.Add(time.Duration(i-15) * time.Minute), Actor: "alice / claude", Via: "mcp", Action: "vault.item.use",
+			Target: "item-2", Detail: "password for a command on " + m, Vault: store.VaultShared, Machine: m, Session: "20261130-120000-abcd"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		q    TimelineQuery
+		want []string
+	}{
+		{TimelineQuery{Machines: []string{"web-1"}}, []string{"web-1"}},
+		{TimelineQuery{Machines: []string{"web-1", "web-10"}}, []string{"web-1", "web-10"}},
+		{TimelineQuery{Machines: []string{"db-1"}}, nil},
+		{TimelineQuery{Cluster: "prod"}, nil},
+		{TimelineQuery{Database: "app"}, nil},
+	} {
+		tc.q.Kinds = []string{KindSecret}
+		page, err := e.b.TimelineTrusted(t.Context(), tc.q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, ev := range page.Events {
+			got = append(got, ev.Machine)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%+v: secrets used on %v, want %v", tc.q, got, tc.want)
+		}
+	}
+}
+
 func TestTimelineVisibility(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
