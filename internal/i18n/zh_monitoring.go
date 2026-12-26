@@ -1171,7 +1171,7 @@ var zhMonitoring = map[string]string{ //nolint:gosec // G101: translations, some
 	"An agent reads many secrets":                              "Agent 大量读取密码",
 	"10 different ones within 10 minutes, or an export":        "10 分钟内读取 10 个不同条目，或导出密码库",
 	"{name} was given the owner role":                          "{name} 获得了所有者角色",
-	"Given by {by}. If it was not meant, take it back and check the operation log.":           "由 {by} 授予，若非本意，请收回并查看操作日志。",
+	"Given by {by}. If it was not meant, take it back and check the audit log.":               "由 {by} 授予，若非本意，请收回并查看操作日志。",
 	"Sign-ins from one address keep failing":                                                  "同一地址登录连续失败",
 	"Sign-ins to one account keep failing":                                                    "同一账号登录连续失败",
 	"Sign-ins from {count} addresses keep failing":                                            "{count} 个地址登录连续失败",

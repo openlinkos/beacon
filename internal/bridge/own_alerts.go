@@ -78,7 +78,7 @@ var ownAlerts = map[string]ownAlert{
 		summaries: []string{"{name} was given the owner role"},
 		service:   "beacon",
 		title:     msg("{name} was given the owner role"),
-		todo:      msg("Given by {by}. If it was not meant, take it back and check the operation log."),
+		todo:      msg("Given by {by}. If it was not meant, take it back and check the audit log."),
 	},
 	"SignInFailures": {
 		summaries: []string{oneAddress, oneAccount, manyAddresses, manyAccounts, bothFail}, // the last three: of a group
@@ -381,10 +381,18 @@ func (b *Bridge) subjectsOf(g *store.Group) []About {
 	return out
 }
 
-// aboutOf are whom g is about: its subjects and, for whoever may read everyone's sign-ins, the addresses and the
-// accounts of its sign-in failures.
+// aboutOf are whom g is about: its subjects, an agent named alone with its owner for that owner and whoever
+// reads everyone's records, and for the latter the addresses and the accounts of its sign-in failures.
 func (b *Bridge) aboutOf(p store.Principal, g *store.Group) []About {
 	out := b.subjectsOf(g)
+	for i, x := range out {
+		if x.Kind != "agent" || x.Owner != "" {
+			continue
+		}
+		if a, ok := b.d.Store.Agent(x.Name); ok && (a.Owner == p.User || b.readsSignIns(ActorOf(p, ""))) {
+			out[i].Owner = cleanLine(a.Owner)
+		}
+	}
 	if cmp.Or(g.Common["alertname"], g.Labels["alertname"]) != watch.AlertSignIns || !b.readsSignIns(ActorOf(p, "")) {
 		return out
 	}

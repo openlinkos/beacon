@@ -358,6 +358,37 @@ func (b *heardBark) Send(_ context.Context, _, body, _ string) error {
 	return nil
 }
 
+// An alert raised about an agent by its name alone says whose it is, and so opens its page, for whom that page is there.
+func TestRaisedAboutAnAgent(t *testing.T) {
+	e := newRaising(t)
+	read := map[string]store.Principal{}
+	for _, who := range []string{"alice owner", "bob operator", "carol operator"} {
+		name, role, _ := strings.Cut(who, " ")
+		code, _, err := e.st.CreateSetupLink()
+		if err != nil {
+			code, _, err = e.st.CreateInvitation(role, "", store.LinkMaker{Name: "alice", Key: store.LinkCLI})
+		}
+		if err == nil {
+			_, err = e.st.Join(code, name, "", "correct horse battery")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		read[name], _ = e.st.Principal("user:" + name)
+	}
+	if _, err := e.st.CreateAgent(store.Agent{Name: "builder", Owner: "carol", Preset: "operator"}); err != nil {
+		t.Fatal(err)
+	}
+	e.raise(t, supervisor, RaiseInput{Name: "UnusualCommands", Summary: "builder ran 400 commands", Labels: map[string]string{"agent": "builder"}})
+	e.after(31 * time.Second)
+	g := e.group()
+	for name, owner := range map[string]string{"alice": "carol", "bob": "", "carol": "carol"} {
+		if about := e.b.aboutOf(read[name], &g); len(about) != 1 || about[0] != (About{Kind: "agent", Name: "builder", Owner: owner}) {
+			t.Errorf("%s reads that it is about %+v", name, about)
+		}
+	}
+}
+
 // Whoever administers ends Beacon's own alerts about accounts and records, once a group has them; nobody else
 // does, nor any other alert of Beacon's own.
 func TestOwnAlertEnded(t *testing.T) {

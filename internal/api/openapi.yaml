@@ -623,7 +623,7 @@ components:
             properties:
               kind: {type: string, enum: [person, agent, address, account]}
               name: {type: string}
-              owner: {type: string, description: Whose agent it is}
+              owner: {type: string, description: "Whose agent it is; when the alert names the agent alone, only for its owner and for whoever reads everyone's sign-ins"}
         service: {type: string}
         labels: {type: object, additionalProperties: {type: string}}
         alerts: {type: integer, description: Alerts firing in the group}

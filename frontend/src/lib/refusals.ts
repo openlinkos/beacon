@@ -181,7 +181,7 @@ const codes: Record<string, string> = {
   'agent.changed': msg('Someone changed this meanwhile. Try again.'),
   'agent.disabled': msg('This agent is disabled.'),
   'agent.no_callback': msg('The callback was removed meanwhile.'),
-  'audit.unavailable': msg('The operation log cannot be read now.'),
+  'audit.unavailable': msg('The audit log cannot be read now.'),
   'audit.not_recorded': msg('Nothing changed: the audit log cannot be written now. Try again later.'),
   'share.not_found': msg('This link does not work: it was used already, or it is wrong. Ask an owner for a new one.'),
   'share.unavailable': msg('Links cannot be made now. Check the master key.'),

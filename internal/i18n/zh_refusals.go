@@ -103,7 +103,7 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"This group is not there any more.":                                                        "这个组已不存在。",
 	"They are not in the group any more.":                                                      "对方已不在这个用户组。",
 	"This agent is not there any more.":                                                        "这个 Agent 已不存在。",
-	"The operation log cannot be read now.":                                                    "现在无法读取操作日志。",
+	"The audit log cannot be read now.":                                                        "现在无法读取操作日志。",
 	"Links cannot be made now. Check the master key.":                                          "现在无法生成链接，请检查主密钥。",
 	"The mail server did not take the message.":                                                "邮件服务器没有接收邮件。",
 	"This address is confirmed already.":                                                       "这个地址已确认。",

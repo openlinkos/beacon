@@ -180,7 +180,7 @@ const wordings: [string, string[], Say][] = [
   ['bridge: user_delete', ['{role}, with agents {names}'], (v, w) => wide(w.role(v.role), 'Agent ' + v.names)],
   ['bridge: user_email', ['removed'], msg('Removed')],
   ['bridge: user_email', ['{address}, unconfirmed'], (v, w) => wide(v.address, w.t('Unconfirmed'))],
-  ['bridge: two_factor_reset', ['with {count} passkeys and security keys'], msg('with {count} passkeys and security keys')],
+  ['bridge: two_factor_reset', ['with {count} passkeys and security keys'], (v, w) => v.count === '1' ? w.t('with a passkey or security key') : w.t('with {count} passkeys and security keys', v)],
   ['bridge: revoke_token ssh_key_remove', ['with a password reset'], msg('with a password reset')],
   ['bridge: webauthn_remove', ['{key} with a password reset'], (v, w) => wide(v.key, w.t('with a password reset'))],
   ['bridge: group_create group_delete', ['members: {names}'], (v, w) => w.t('Members') + ' ' + none(v.names)],

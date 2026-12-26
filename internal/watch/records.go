@@ -599,7 +599,7 @@ func (w *Watch) ownerGiven(g given) router.Postable {
 		Annotations: map[string]string{
 			"summary": g.Name + " was given the owner role",
 			"description": g.By + " gave it. An owner reads and changes everything in Beacon. If that was not meant, take the role back where it " +
-				"is still held, and look at what was done with it in the operation log.",
+				"is still held, and look at what was done with it in the audit log.",
 			"runbook": w.d.Runbooks + AlertOwner + ".md",
 		}}
 }
@@ -626,7 +626,7 @@ func (w *Watch) secretsRead(agent string) router.Postable {
 		Annotations: map[string]string{
 			"summary": agent + " reads many secrets",
 			"description": "It read at least 10 different secrets within 10 minutes, or exported a vault. If that is not its work, disable the agent, " +
-				"and change the secrets it read: the operation log names them.",
+				"and change the secrets it read: the audit log names them.",
 			"runbook": w.d.Runbooks + AlertSecrets + ".md",
 		}}
 }
@@ -638,7 +638,7 @@ func (w *Watch) secretReflected(seq string, x reflected) router.Postable {
 		Annotations: map[string]string{
 			"summary": x.Name + " used a secret and the service gave it back",
 			"description": "Beacon withheld the answer. A service that repeats what it is sent does this, and so does a request made to try guesses at the " +
-				"secret. The operation log names the item and the address; if the request was not meant, disable the agent and change the secret.",
+				"secret. The audit log names the item and the address; if the request was not meant, disable the agent and change the secret.",
 			"runbook": w.d.Runbooks + AlertReflected + ".md",
 		}}
 }
