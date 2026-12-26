@@ -157,6 +157,7 @@ var (
 	bucket      = []byte("team_credentials")
 	personal    = []byte("vault_personal")
 	grantUsed   = []byte("vault_grant_used") // when each grant was last used, by its id; outside the signed head
+	reflectedAt = []byte("vault_reflected")  // when answers held a secret, by the item and who asked (use.go)
 	checkKeyRow = []byte("key-check")
 	headKey     = []byte("signed-head")
 	idRE        = regexp.MustCompile(`^[a-f0-9]{32}$`)

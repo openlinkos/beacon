@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-33848724
+sourceHash: sha256-b9ffeb01
 ---
 
 # 通知渠道类型
@@ -227,7 +227,7 @@ sourceHash: sha256-33848724
 
 ## 消息模板 {#message-templates}
 
-在渠道表单的**消息模板**里填写**标题**和**消息正文**（API 中是 `title_template` 和 `body_template`）。模板用于告警的所有消息；留空时使用默认内容。模板有错误时无法保存。
+在渠道表单的**消息模板**里填写**标题**和**消息正文**（API 中是 `title_template` 和 `body_template`）。模板用于告警的所有消息；留空时使用默认内容。[手动发出的告警](metrics.md#raised-alerts)总会在开头标明发出者，与模板无关。模板有错误时无法保存。
 
 花括号里的占位符会被替换成对应的值：
 

@@ -65,9 +65,10 @@ type Agent struct {
 	Machines  string `json:"machines,omitempty"`
 	SavedBy   string `json:"saved_by,omitempty"`
 	SavedCred string `json:"saved_cred,omitempty"`
-	// External lets alerts start the job that a token with alerts:send posted (router.SenderLabel), such as a CI
-	// pipeline's: whoever holds the token then chooses the machine, the service and the severity, and with them
-	// when and where the job runs. Without it only the alerts of Beacon's own rules and monitors do.
+	// External lets alerts start the rule that Beacon did not judge itself (router.SenderLabel): those a person
+	// or an agent raised, and those a token with alerts:send posted, such as a CI pipeline's. Whoever raises one
+	// then chooses the machine and the severity, and with them when and where a job runs, or an agent is woken.
+	// Without it only the alerts of Beacon's own rules and monitors do.
 	External bool `json:"external,omitempty"`
 
 	URL string `json:"url,omitempty"` // webhook
@@ -341,9 +342,6 @@ func (c *Config) validateAgents() []error {
 		}
 		if a.Kind != RuleJob && (a.Job != "" || a.Machines != "") {
 			bad("%s: job and machines are for kind job", what)
-		}
-		if a.Kind != RuleJob && a.External {
-			bad("%s: external is for kind job", what)
 		}
 		switch a.Kind {
 		case RuleJob:

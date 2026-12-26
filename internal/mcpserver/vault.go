@@ -146,8 +146,8 @@ func addVaultTools(s *mcp.Server, v *vault.Service) {
 		})
 	registerTool(s, &mcp.Tool{Name: "use_secret", Title: "Use a secret in a request without seeing it",
 		Description: "Send an HTTPS request with a secret you never see: an API credential's in its header, to its endpoint; a login's username and password as HTTP Basic, to one of its " +
-			"own addresses. It goes nowhere else. Answers the status, the headers to go on from (Link, Location, Retry-After, rate limits) and the text, with the secret taken " +
-			"out. Any grant on the item is enough. For a command or a file on a machine, use secrets on run_command and write_file.",
+			"own addresses. It goes nowhere else. Answers the status, the headers to go on from (Link, Location, Retry-After, rate limits) and the text. An answer that holds the " +
+			"secret is withheld, and people are told: three within 24 hours, and you may use the item no more for a day. Any grant on the item is enough. For a command or a file on a machine, use secrets on run_command and write_file.",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), OpenWorldHint: t(true)}},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in useSecretIn) (*mcp.CallToolResult, vault.UseResult, error) {
 			if v == nil {

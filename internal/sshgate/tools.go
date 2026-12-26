@@ -119,14 +119,14 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 	s.rec.Job, s.recordAs = x.job, x.recordKind()
 	s.stop = func(error) { stop() }
 	s.terminate = func() { stop() }
-	kept, cleanup := x.stdin, ""
+	var given placed
+	kept := x.stdin
 	if x.secrets != nil {
-		given, err := x.secrets.open(ctx, s)
-		if err != nil {
+		if given, err = x.secrets.open(ctx, s); err != nil {
 			_ = sess.Close()
 			return Transcript{}, false, err
 		}
-		x.command, x.stdin, kept, cleanup = given.command, given.stdin, given.kept, given.cleanup
+		x.command, x.stdin, kept = given.command, given.stdin, given.kept
 		x.label = s.mask.String(x.label)
 	}
 	if err := s.start(x.kind, x.label); err != nil {
@@ -137,28 +137,18 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 		x.started(s.rec.ID)
 	}
 	out := func(p []byte, stderr bool) error {
-		if len(p) == 0 {
-			return nil
-		}
 		err := s.recorded(s.output(p, stderr))
 		if err == nil && x.tap != nil {
 			x.tap(p, stderr)
 		}
 		return err
 	}
-	stdout, stderr := s.mask.Stream(), s.mask.Stream() // without secrets, what they are given
-	var whole []byte                                   // of a run whose stdout is read before any of it is kept
-	sess.Stdout = writerFunc(func(p []byte) error {
-		if x.secrets != nil && x.secrets.scrub != nil {
-			if len(whole)+len(p) > maxRecording {
-				return errUnrecorded
-			}
-			whole = append(whole, stdout.Next(p)...)
-			return nil
-		}
-		return out(stdout.Next(p), false)
-	})
-	sess.Stderr = writerFunc(func(p []byte) error { return out(stderr.Next(p), true) })
+	masked := &maskedOutput{s: s, tap: x.tap}
+	if x.secrets != nil {
+		masked.scrub, out = x.secrets.scrub, masked.write
+	}
+	sess.Stdout = writerFunc(func(p []byte) error { return out(p, false) })
+	sess.Stderr = writerFunc(func(p []byte) error { return out(p, true) })
 	switch {
 	case x.secrets != nil:
 		sess.Stdin = &keptReader{data: bytes.NewReader(x.stdin), kept: kept, keep: s.input}
@@ -179,10 +169,17 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 	}
 	done := make(chan error, 1)
 	go func() {
+		over := func() {}
+		if given.guard != "" {
+			over = guardFiles(cl, given.guard)
+		}
 		err := sess.Start(x.command)
 		if err == nil {
 			if err = sess.Wait(); errors.Is(err, io.EOF) { // it ended well, before all of its standard input was sent
 				err = nil
+			}
+			if err == nil || errors.As(err, new(*ssh.ExitError)) { // it removed its files itself
+				over()
 			}
 		}
 		done <- err
@@ -193,17 +190,12 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 	case <-ctx.Done():
 		timedOut = true
 		_ = sess.Signal(ssh.SIGKILL)
-		left = cleanup != "" && !removeLent(cl, cleanup)
+		left = given.cleanup != "" && !removeLent(cl, given.cleanup)
 		_ = cl.Close()
 		err = <-done
 	}
-	if x.secrets != nil { // what was held back because a secret could begin there
-		last := stdout.Rest()
-		if x.secrets.scrub != nil {
-			last = x.secrets.scrub(append(whole, last...))
-		}
-		_ = out(last, false)
-		_ = out(stderr.Rest(), true)
+	if x.secrets != nil { // what is held back until a secret could be told from it
+		_ = masked.end()
 	}
 	var exit *int
 	var ee *ssh.ExitError
@@ -217,22 +209,25 @@ func (g *Gate) execute(ctx context.Context, who Actor, m store.Machine, x run) (
 		exit = &n
 	}
 	t := s.finish(exit, true)
-	if left {
-		t.note = SecretFileLeft
+	// what is said of the file of a secret goes with the error, where there is one: that is all there is then
+	noted := func(err error) error { return err }
+	if left = left || given.cleanup != "" && !timedOut && exit == nil; left {
+		t.note = secretFileLeft(given.dir)
+		noted = func(err error) error { return fmt.Errorf("%w; %s", err, t.note) }
 		g.d.Log.WarnContext(ctx, "the file of a secret could not be removed from a machine", "machine", m.Name, "session", t.ID)
 	}
 	switch {
 	case t.Stopped == store.StoppedRecordingLimit:
-		return t, false, fmt.Errorf("%w (%d MiB) in session %s; limit what the command prints (head, tail, grep), or copy larger files with scp or sftp",
-			ErrRecordingLimit, maxRecording>>20, t.ID)
+		return t, false, noted(fmt.Errorf("%w (%d MiB) in session %s; limit what the command prints (head, tail, grep), or copy larger files with scp or sftp",
+			ErrRecordingLimit, maxRecording>>20, t.ID))
 	case t.Stopped == store.StoppedRecordingFailed:
-		return t, false, fmt.Errorf("%w in session %s", ErrRecordingFailed, t.ID)
+		return t, false, noted(fmt.Errorf("%w in session %s", ErrRecordingFailed, t.ID))
 	case t.Stopped == store.StoppedTerminated:
-		return t, false, fmt.Errorf("%w: %s ended session %s: %s", ErrTerminated, t.StoppedBy, t.ID, t.StopReason)
+		return t, false, noted(fmt.Errorf("%w: %s ended session %s: %s", ErrTerminated, t.StoppedBy, t.ID, t.StopReason))
 	case ended.Load():
-		return t, false, g.endedError(who, m)
+		return t, false, noted(g.endedError(who, m))
 	case !timedOut && exit == nil:
-		return t, false, fmt.Errorf("%w: %v", ErrUnreachable, err) //nolint:errorlint // one wrapped error is enough
+		return t, false, noted(fmt.Errorf("%w: %v", ErrUnreachable, err)) //nolint:errorlint // one wrapped error is enough
 	}
 	return t, timedOut, nil
 }
@@ -294,9 +289,11 @@ type RunResult struct {
 	Note string `json:"note,omitempty"`
 }
 
-// SecretFileLeft is the note on a command with a secret in a file that was cut short, when Beacon could not
-// remove the file after it.
-const SecretFileLeft = "the file with the secret may still be on the machine: a directory named beacon- in the account's runtime directory, /dev/shm or /tmp"
+// secretFileLeft is the note on a command with a secret in a file that was cut short, when Beacon does not know
+// that the file in its directory dir is gone.
+func secretFileLeft(dir string) string {
+	return "the file with the secret may still be on the machine, in the directory " + dir + " of the account's runtime directory, /dev/shm or /tmp"
+}
 
 // Run runs a command on a machine, as one of its accounts, in a shell without a terminal; on a Telnet
 // device, at its prompt.

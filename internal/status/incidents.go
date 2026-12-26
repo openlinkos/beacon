@@ -14,10 +14,6 @@ import (
 	"github.com/openlinkos/beacon/internal/store"
 )
 
-// publicPrefix marks a note for the public: on a page with notes: public (the default), only the notes
-// that begin with it are its incidents' updates.
-const publicPrefix = "public:"
-
 // componentsOf are the names of the page's components that any of svcs backs.
 func componentsOf(p *Page, svcs []string) []string {
 	var out []string
@@ -157,10 +153,7 @@ func updates(def catalog.StatusPage, rec store.Incident, in Incident, l i18n.Lan
 		out = append(out, Update{At: rec.AckedAt.UTC(), Kind: "acknowledged", Text: i18n.T(l, "We are looking into it.")})
 	}
 	for _, n := range rec.Notes {
-		text, marked := strings.TrimSpace(n.Text), false
-		if len(text) >= len(publicPrefix) && strings.EqualFold(text[:len(publicPrefix)], publicPrefix) {
-			text, marked = strings.TrimSpace(text[len(publicPrefix):]), true
-		}
+		text, marked := bridge.PublicNote(n.Text)
 		if text == "" || (!marked && !def.AllNotes()) {
 			continue
 		}

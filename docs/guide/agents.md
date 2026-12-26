@@ -49,7 +49,7 @@ Open the agent under **User management › Agents**. **Basic** shows its role, m
 
 On the agent's page, click **Give access** beside **Vault** and choose a collection or **My vault**. For a single item, open it in the **Vault** and use **Access**.
 
-**View without secrets** is enough when a request, a command on a machine or a configuration file needs the secret: Beacon [puts it in](../reference/vault.md#use), and the agent receives the result. With the [other permissions](../reference/vault.md#agents) it reads secrets or looks after the items for you.
+**View without secrets** is enough when a request, a command on a machine or a configuration file needs the secret: Beacon [puts it in](../reference/vault.md#use), and the agent receives the result. An agent that runs commands on a machine can still get at a secret used there if it sets out to, so give it only items you would trust it with. With the [other permissions](../reference/vault.md#agents) it reads secrets or looks after the items for you.
 
 ## Fill in a value for an agent {#inputs}
 

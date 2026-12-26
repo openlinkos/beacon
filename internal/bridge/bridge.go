@@ -413,14 +413,16 @@ func (b *Bridge) HandleWebhook(ctx context.Context, w alertmanager.Webhook) erro
 		switch {
 		case !wasFiring, quiet && b.unheld(&g, n):
 			b.notifyNew(&g)
-			b.wake(&g, "firing")
+			not = b.wake(&g, "firing")
 			b.transition(&g, "firing")
 		case quiet: // a person has it already
-			b.wake(&g, "firing")
+			not = b.wake(&g, "firing")
 		case !b.tellNews(&g, n):
 			b.refresh(&g)
 		}
-		start, not = b.heal(&g, before)
+		var idle []store.AgentCall
+		start, idle = b.heal(&g, before)
+		not = append(not, idle...)
 	case "resolved":
 		if !wasFiring {
 			return nil
@@ -1294,6 +1296,8 @@ type GroupView struct {
 	Title       string            `json:"title"`                 // in the reader's language, for Beacon's own alerts (own_alerts.go)
 	Description string            `json:"description,omitempty"` // the same: what to do, or what its rule says
 	Annotations map[string]string `json:"annotations,omitempty"` // the summary and the description as the rule wrote them, where those differ
+	RaisedBy    string            `json:"raised_by,omitempty"`   // the person, agent or token that raised or sent it; none on what Beacon judged
+	About       []About           `json:"about,omitempty"`       // the addresses and accounts whose sign-ins fail, for whoever may read the sign-in log
 	Service     string            `json:"service,omitempty"`
 	Labels      map[string]string `json:"labels"`
 	Alerts      int               `json:"alerts"`
@@ -1336,7 +1340,7 @@ func (b *Bridge) view(l i18n.Lang, g *store.Group) GroupView {
 	title, description := b.titleIn(l, g), b.descriptionIn(l, g)
 	return GroupView{
 		ID: g.ID, Status: g.Status, Severity: g.Severity, Title: title, Description: description, Annotations: rulesWords(g, title, description),
-		Service: b.service(g), Labels: g.Labels, Alerts: firing, StartsAt: g.StartsAt, ResolvedAt: tp(g.ResolvedAt),
+		RaisedBy: raisedBy(g), Service: b.service(g), Labels: g.Labels, Alerts: firing, StartsAt: g.StartsAt, ResolvedAt: tp(g.ResolvedAt),
 		Channel: g.Channel, Ack: g.Ack, AckVersion: ackVersion(g), Episode: g.Episode, Silence: g.Silence, Buzzed: tp(g.Buzzed), Pushed: acceptedPushoverAt(g),
 		Runbook: b.link(cfg.Links.Runbook, g), Dashboard: b.link(cfg.Links.GrafanaService, g),
 		Notes: g.Notes, Agents: g.Agents, Page: b.incidentPage(g), PushoverCancellation: g.PushoverCancelStatus,

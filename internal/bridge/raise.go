@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openlinkos/beacon/internal/monitor"
 	"github.com/openlinkos/beacon/internal/router"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -26,6 +27,7 @@ const (
 	maxRaisedFor = 7 * 24 * time.Hour
 	minRaisedFor = time.Minute
 	raisedLabels = 20 // labels on one alert, beside its name, severity and machine
+	raisedHourly = 30 // alerts one raiser raises within an hour, those said anew aside
 )
 
 var (
@@ -36,6 +38,8 @@ var (
 	ErrNotRaised = errors.New("you raised no alert of this name and these labels that still stands; whoever raised one ends it, or an owner")
 	// ErrRaisedFull means the caller has as many alerts firing as one may.
 	ErrRaisedFull = router.ErrSenderFull
+	// ErrRaisedOften means the caller raised as many alerts within the hour as one may.
+	ErrRaisedOften = fmt.Errorf("you raised %d alerts within the hour, as many as one may; raise one alert for what belongs together, and wait for the rest", raisedHourly)
 )
 
 // RaiseInput is an alert as it is raised, or, with Resolved, the one to end.
@@ -73,16 +77,11 @@ func raiser(who Actor) string {
 	return who.Name
 }
 
-// raisedBy is the person or the agent who raised g's alerts; empty for what a token or the rule engine sent.
+// raisedBy is who raised or sent g's alerts: a person, an agent or a token. Empty for Beacon's own and the rule
+// engine's. Everything that tells people or agents of g says it, or what somebody wrote passes for what
+// Beacon judged.
 func raisedBy(g *store.Group) string {
-	sender := cmp.Or(g.Common[router.SenderLabel], g.Labels[router.SenderLabel])
-	if user, ok := strings.CutPrefix(sender, "user:"); ok {
-		return user
-	}
-	if strings.Contains(sender, " / ") {
-		return sender
-	}
-	return ""
+	return cleanLine(strings.TrimPrefix(cmp.Or(g.Common[router.SenderLabel], g.Labels[router.SenderLabel]), "user:"))
 }
 
 // RaiseAlert raises an alert, says it anew, or ends it. The same name and labels are the same alert: raised
@@ -129,6 +128,10 @@ func (b *Bridge) RaiseAlert(_ context.Context, who Actor, in RaiseInput) (Raised
 	if details != "" {
 		a.Annotations["description"] = details
 	}
+	said := slices.ContainsFunc(was, func(old store.RaisedAlert) bool { return old.Fingerprint == a.Fingerprint })
+	if !said && b.d.Store.RaisedSince(sender, now.Add(-time.Hour)) >= raisedHourly {
+		return Raised{}, ErrRaisedOften
+	}
 	var drop []string
 	for _, old := range was {
 		if old.Raised.Before(a.Raised) {
@@ -145,7 +148,7 @@ func (b *Bridge) RaiseAlert(_ context.Context, who Actor, in RaiseInput) (Raised
 	id := GroupID(key)
 	entry := store.AuditEntry{Time: now, Actor: who.Name, Via: who.Via, Action: "raise_alert", Target: id, Run: who.Run, Reason: who.Reason,
 		Detail: clean(fmt.Sprintf("%s, %s, until %s: %s", labels["alertname"], severity, a.Until.Format(time.RFC3339), summary), 500, false)}
-	if err := b.d.Store.ChangeRaisedAlerts([]store.RaisedAlert{a}, drop, now, entry); err != nil {
+	if err := b.d.Store.ChangeRaisedAlerts([]store.RaisedAlert{a}, !said, drop, now, entry); err != nil {
 		if len(was) == 0 { // it is on no record, so it is not raised
 			_, _ = b.d.Raise(sender, router.Postable{Labels: labels, EndsAt: now})
 		}
@@ -192,7 +195,7 @@ func (b *Bridge) endRaised(who Actor, labels map[string]string, now time.Time) (
 		last = Raised{Status: "resolved", AlertID: id, Name: a.Labels["alertname"], Severity: a.Labels["severity"], Labels: shownLabels(a.Sender, a.Labels),
 			RaisedAt: a.Raised, EndsAt: now, Ended: len(was)}
 	}
-	return last, b.d.Store.ChangeRaisedAlerts(nil, drop, now, entries...)
+	return last, b.d.Store.ChangeRaisedAlerts(nil, false, drop, now, entries...)
 }
 
 // standing are the alerts sender raised, or anyone where it is "", that stand and have labels: these and no
@@ -254,8 +257,8 @@ func raisedLabelsOf(in RaiseInput) (map[string]string, error) {
 		switch {
 		case !raisedLabelRe.MatchString(k):
 			return nil, fmt.Errorf("%w: a label's name is letters, digits and underscores", ErrBadInput)
-		case k == "alertname" || k == "severity" || k == "machine" || k == router.SenderLabel:
-			return nil, fmt.Errorf("%w: %s is not given as a label; name, severity and machine have fields of their own, and Beacon sets the sender", ErrBadInput, k)
+		case monitor.ReservedLabel(k) || strings.EqualFold(k, "machine"):
+			return nil, fmt.Errorf("%w: %s is not given as a label: name, severity and machine have fields of their own, and the others Beacon sets on what it judges itself", ErrBadInput, k)
 		case v == "":
 			continue
 		}
@@ -270,8 +273,15 @@ func raisedLabelsOf(in RaiseInput) (map[string]string, error) {
 // ownName reports whether an alert of this name is one Beacon or its rules raise: a page or a notification
 // rule that counts on the name must not take what somebody says for what Beacon judged.
 func ownName(name string) bool {
-	_, own := ownAlerts[name]
-	return own
+	plain := func(s string) string {
+		return strings.ToLower(strings.NewReplacer("_", "", "-", "", ".", "").Replace(s))
+	}
+	for own := range ownAlerts {
+		if plain(own) == plain(name) {
+			return true
+		}
+	}
+	return false
 }
 
 func standsFor(s string) (time.Duration, error) {

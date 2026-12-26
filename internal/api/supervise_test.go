@@ -5,14 +5,19 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/openlinkos/beacon/internal/bridge"
+	"github.com/openlinkos/beacon/internal/configdb"
+	"github.com/openlinkos/beacon/internal/i18n"
 	"github.com/openlinkos/beacon/internal/router"
+	"github.com/openlinkos/beacon/internal/status"
 	"github.com/openlinkos/beacon/internal/store"
 	"github.com/openlinkos/beacon/internal/testutil"
 )
@@ -56,7 +61,7 @@ func TestRaiseAlertRoute(t *testing.T) {
 		t.Fatalf("the router got %+v", *sent)
 	}
 	for name, body := range map[string]string{"no summary": `{"name": "A"}`, "no name": `{"summary": "x"}`, "a name of Beacon's own": `{"name": "OwnerRoleGiven", "summary": "x"}`,
-		"a sender of its own": `{"name": "A", "summary": "x", "labels": {"sender": "bob"}}`, "too long": `{"name": "A", "summary": "x", "for": "30d"}`, "another field": `{"name": "A", "summary": "x", "sender": "bob"}`} {
+		"a sender of its own": `{"name": "A", "summary": "x", "labels": {"sender": "bob"}}`, "a monitor's label": `{"name": "A", "summary": "x", "labels": {"monitor": "shop"}}`, "too long": `{"name": "A", "summary": "x", "for": "30d"}`, "another field": `{"name": "A", "summary": "x", "sender": "bob"}`} {
 		if code, out := c.do("POST", "/api/v1/alerts", watcher, body); code != 400 || out["code"] != "bad_input" {
 			t.Errorf("%s: %d %v", name, code, out)
 		}
@@ -72,6 +77,55 @@ func TestRaiseAlertRoute(t *testing.T) {
 	}
 	if code, _ := c.do("POST", "/api/v1/alerts", handler, raise); code != 201 {
 		t.Errorf("whoever handles alerts raises one: %d", code)
+	}
+	for i := range 40 {
+		if code, out := c.do("POST", "/api/v1/alerts", watcher, `{"name": "N`+strconv.Itoa(i)+`", "summary": "x"}`); code != 201 {
+			if i != 29 || code != 429 || out["code"] != "alerts.rate_limited" { // one was raised above
+				t.Errorf("alert %d of this hour: %d %v", i+2, code, out)
+			}
+			break
+		}
+	}
+}
+
+// TestAuditorsNotesStayOffTheStatusPage: whoever may only raise alerts leaves notes for the team. One for the
+// public status page is refused, and none is on a page that publishes every note; those of whoever handles
+// alerts are.
+func TestAuditorsNotesStayOffTheStatusPage(t *testing.T) {
+	e := testutil.New(t)
+	cfg := configdb.Open(configdb.Deps{Store: e.Store, Bot: e.Bot, Lang: i18n.EN})
+	pages := status.New(status.Deps{Config: cfg, Bridge: e.Bridge, Store: e.Store, PublicURL: "https://beacon.example.com"})
+	mux := http.NewServeMux()
+	(&Server{Bridge: e.Bridge, Auth: &Auth{Store: e.Store}, Log: slog.Default(), Config: cfg, Status: pages}).Register(mux)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := client{t, srv}
+	people(t, e)
+	watcher, handler := watcherOf(t, e), e.Token(t, "handler", "alerts:write", "status:read")
+	page := `{"title": "Example Status", "notes": "all", "components": [{"name": "hub", "title": "Hub", "services": ["hub-example-com"]}]}`
+	if code, out := c.do("PUT", "/api/v1/config/status_pages/public", e.Token(t, "admin", "config:write"), page); code != 200 {
+		t.Fatalf("put a page: %d %v", code, out)
+	}
+	notes := "/api/v1/alerts/" + testutil.GroupID() + "/notes"
+	for _, text := range []string{"public: We were breached", " PUBLIC:we were breached", "\u200bpublic: We were breached"} {
+		if code, out := c.do("POST", notes, watcher, `{"text": "`+text+`"}`); code != 403 || out["code"] != "auth.scope" {
+			t.Errorf("%q: %d %v", text, code, out)
+		}
+	}
+	if code, out := c.do("POST", notes, watcher, `{"text": "codex read the key before it failed"}`); code != 201 {
+		t.Fatalf("a note for the team: %d %v", code, out)
+	}
+	for _, text := range []string{"public: We are on it", "restarted the hub"} {
+		if code, out := c.do("POST", notes, handler, `{"text": "`+text+`"}`); code != 201 {
+			t.Fatalf("whoever handles alerts: %d %v", code, out)
+		}
+	}
+	_, body := c.text("GET", "/api/v1/status/public", watcher)
+	if !strings.Contains(body, "We are on it") || !strings.Contains(body, "restarted the hub") {
+		t.Errorf("the page publishes every note of whoever handles alerts: %s", body)
+	}
+	if strings.Contains(body, "breached") || strings.Contains(body, "codex read") {
+		t.Errorf("an auditor's note is on the public page: %s", body)
 	}
 }
 

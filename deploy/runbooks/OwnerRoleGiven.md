@@ -2,7 +2,7 @@
 
 ## What it means
 
-A person or an agent was given the role Owner. An owner reads and changes everything in Beacon: accounts, agents, settings, every machine an access rule names for them. The alert stands for 24 hours, or until the role is taken back. The first owner of a new installation is not told of.
+A person or an agent was given the role Owner. An owner reads and changes everything in Beacon: accounts, agents, settings, every machine an access rule names for them. The alert stands for 24 hours, or until the role is taken back, and for an hour at least: a role that is given and taken back within seconds is told of too. The first owner of a new installation is not told of.
 
 ## What to check
 
@@ -15,6 +15,6 @@ It was meant: acknowledge the alert. It was not: change the role back on the per
 
 ## How to verify
 
-The person or the agent has another role, and the alert resolves within a minute.
+The person or the agent has another role, and the alert resolves within a minute, or an hour after the role was given.
 
 To be told no longer: Monitoring, Notification rules, Security alerts.

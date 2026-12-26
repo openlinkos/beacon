@@ -696,7 +696,7 @@ func (b *Bridge) ownEvents(g *store.Group, w Window) []Event {
 		}
 		run := g.ID + "/" + c.Delivery
 		add(rankAgent, Event{At: at, Kind: "agent", By: c.Called(), Type: c.Kind, Event: c.Event, ID: c.Delivery, Result: c.Status, Text: cleanLine(c.Error),
-			Run: run})
+			FailureReason: c.Reason, Run: run})
 		for _, r := range []*store.AgentRun{c.RunStart, c.Run} {
 			if r != nil {
 				add(rankAgent, Event{At: r.At, Kind: "agent_run", By: c.Called(), Via: r.Via, Type: c.Kind,

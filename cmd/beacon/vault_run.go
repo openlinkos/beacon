@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -136,21 +137,44 @@ func terminal(r io.Reader) bool {
 	return err == nil && st.Mode()&os.ModeCharDevice != 0
 }
 
-// maskedWriter writes to w without the secrets; end writes what it held back, a secret's beginning that
-// was none.
+// maskedWriter writes to w without the secrets. It holds the last of a text back, in which a secret could
+// begin, until the command prints more or pauses: a prompt has to be seen.
 type maskedWriter struct {
-	w io.Writer
-	s *mask.Stream
+	w     io.Writer
+	mu    sync.Mutex
+	s     *mask.Stream
+	pause *time.Timer
 }
 
+// maskedPause is how long the command prints nothing before all it printed is written.
+const maskedPause = 100 * time.Millisecond
+
 func (m *maskedWriter) Write(p []byte) (int, error) {
-	if _, err := m.w.Write(m.s.Next(p)); err != nil {
-		return 0, err
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pause == nil {
+		m.pause = time.AfterFunc(maskedPause, m.end)
+	} else {
+		m.pause.Reset(maskedPause)
+	}
+	if told := m.s.Next(p); len(told) > 0 {
+		if _, err := m.w.Write(told); err != nil {
+			return 0, err
+		}
 	}
 	return len(p), nil
 }
 
-func (m *maskedWriter) end() { _, _ = m.w.Write(m.s.Rest()) }
+func (m *maskedWriter) end() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pause != nil {
+		m.pause.Stop()
+	}
+	if rest := m.s.Rest(); len(rest) > 0 {
+		_, _ = m.w.Write(rest)
+	}
+}
 
 // vaultClient reads the vault over Beacon's REST API.
 type vaultClient struct {

@@ -93,6 +93,7 @@ type AlertBrief struct {
 	Title       string            `json:"title"`
 	Description string            `json:"description,omitempty"`
 	Annotations map[string]string `json:"annotations,omitempty"` // as GroupView's
+	RaisedBy    string            `json:"raised_by,omitempty"`   // as GroupView's
 	Service     string            `json:"service,omitempty"`
 	Services    []string          `json:"services,omitempty"` // a group of several services
 	Labels      map[string]string `json:"labels"`             // the labels its alerts share
@@ -185,6 +186,7 @@ type RelatedAlert struct {
 	ID       string    `json:"id"`
 	Title    string    `json:"title"`
 	Severity string    `json:"severity"`
+	RaisedBy string    `json:"raised_by,omitempty"` // as GroupView's
 	Service  string    `json:"service,omitempty"`
 	StartsAt time.Time `json:"starts_at"`
 	Acked    bool      `json:"acknowledged"`
@@ -329,7 +331,7 @@ func (b *Bridge) brief(l i18n.Lang, g *store.Group) AlertBrief {
 	}
 	maps.Copy(labels, g.Labels)
 	a := AlertBrief{ID: g.ID, Episode: g.Episode, Status: g.Status, Severity: g.Severity, Title: cleanLine(v.Title), Description: clean(v.Description, maxLong, true),
-		Service: cleanLine(v.Service), Labels: cleanLabels(labels), Alerts: v.Alerts, StartsAt: g.StartsAt, ResolvedAt: v.ResolvedAt}
+		RaisedBy: v.RaisedBy, Service: cleanLine(v.Service), Labels: cleanLabels(labels), Alerts: v.Alerts, StartsAt: g.StartsAt, ResolvedAt: v.ResolvedAt}
 	for name, text := range v.Annotations {
 		v.Annotations[name] = clean(text, maxLong, true)
 	}
@@ -711,7 +713,7 @@ func (b *Bridge) related(l i18n.Lang, g *store.Group, reaches func(machine strin
 		if why == "" {
 			continue
 		}
-		r := RelatedAlert{ID: o.ID, Title: cleanLine(b.titleIn(l, &o)), Severity: o.Severity, Service: cleanLine(b.service(&o)),
+		r := RelatedAlert{ID: o.ID, Title: cleanLine(b.titleIn(l, &o)), Severity: o.Severity, RaisedBy: raisedBy(&o), Service: cleanLine(b.service(&o)),
 			StartsAt: o.StartsAt, Acked: o.Ack.StopsEscalation(), Why: why}
 		if o.Ack != nil {
 			r.AckedBy, r.AckedKind = cleanLine(o.Ack.By), cmp.Or(o.Ack.Kind, "person") // older ones name no kind

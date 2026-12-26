@@ -48,7 +48,7 @@ When an alert is about an agent, open that agent's page and choose **Disable** f
 
 ## Alerts from Beacon itself {#security-alerts}
 
-Beacon also raises an alert when someone is given the role **Owner**, when sign-ins fail repeatedly, and when an agent reads many secrets. The [exact limits](../reference/metrics.md#security-alerts) are fixed. Turn each on or off in **Monitoring › Notification rules** under **Security alerts**.
+Beacon also raises an alert when someone is given the role **Owner**, when sign-ins fail repeatedly, when an agent reads many secrets, and when a service gives a secret back to whoever used it. The [exact limits](../reference/metrics.md#security-alerts) are fixed. Turn each on or off in **Monitoring › Notification rules** under **Security alerts**.
 
 ## Next {#next}
 

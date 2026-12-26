@@ -335,7 +335,7 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 			"or stdin.\nWith database, command is one statement on a database Beacon signs in to: SQL on PostgreSQL, MySQL and SQL Server; on MongoDB a command document ({\"find\": " +
 			"\"orders\", \"filter\": {…}}, Extended JSON); on Redis a command line (GET key). It answers columns, rows (the first 100; next says how to read the rest) and row_count, " +
 			"or reply and reply_type, or error.\nA command that needs a password, a token or a key takes it from the vault with secrets, on machines over SSH: any grant on the " +
-			"item is enough, you never see the value, and the answer and the record have [secret:ITEM] in its place. Never print one changed or in part: that is not found."},
+			"item is enough, you are not shown the value, and the answer and the record have [secret:ITEM] in its place. Never print one changed or in part: that is not found."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in runIn) (*mcp.CallToolResult, runOut, error) {
 			who, err := actingGate(ctx, in.runArgs, "machines:ssh")
 			if err != nil {
@@ -431,7 +431,7 @@ func addMachineTools(s *mcp.Server, b *bridge.Bridge, g SSH) {
 	registerTool(s, &mcp.Tool{Name: "write_file", Title: "Write a file on a machine",
 		Annotations: &mcp.ToolAnnotations{DestructiveHint: t(true), IdempotentHint: true, OpenWorldHint: t(true)},
 		Description: "Write a whole file on a machine, making its directory if needed; an existing file keeps its owner and mode. To change part of one, use edit_file. A file that needs " +
-			"a password or a key takes it from the vault with secrets: any grant on the item is enough, you never see the value, the diff on record has [secret:ITEM] in its " +
+			"a password or a key takes it from the vault with secrets: any grant on the item is enough, you are not shown the value, the diff on record has [secret:ITEM] in its " +
 			"place, and a new file with one is made 0600."},
 		func(ctx context.Context, _ *mcp.CallToolRequest, in writeIn) (*mcp.CallToolResult, sshgate.Written, error) {
 			who, err := actingGate(ctx, in.runArgs, "machines:ssh")

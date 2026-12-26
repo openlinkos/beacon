@@ -35,6 +35,7 @@ test('a name in the detail is the object', () => {
   assert.deepEqual(says('vault.item.use', 'b6fe76ed1595d587cb643a445295ad9e', 'GET https://api.example.com/v1/status', 'Console'), ['Console', 'GET https://api.example.com/v1/status'])
   assert.deepEqual(says('vault.item.use_result', 'b6fe76ed1595d587cb643a445295ad9e', 'GET https://api.example.com/v1/status: 200', 'Console'), ['Console', 'GET https://api.example.com/v1/status · 200'])
   assert.deepEqual(says('vault.item.use_result', 'b6fe76ed1595d587cb643a445295ad9e', 'GET https://api.example.com/v1/status: no answer', 'Console'), ['Console', 'GET https://api.example.com/v1/status · No answer'])
+  assert.deepEqual(says('vault.item.use_reflected', 'b6fe76ed1595d587cb643a445295ad9e', 'GET https://api.example.com/v1/me', 'Console'), ['Console', 'GET https://api.example.com/v1/me'])
   assert.deepEqual(says('vault.item.trash', '743b833d27138fe8c9d18e02c3786e00', 'Console'), ['Console', ''])
   assert.deepEqual(says('vault.item.clone', 'b6fe76ed1595d587cb643a445295ad9e', 'as 743b833d27138fe8c9d18e02c3786e00, without secrets', 'Console'), ['Console', 'without secrets'])
   assert.deepEqual(says('job_start', '20261222-122331-3e7d51', '2 machines: df -h\nuptime; ls'), ['df -h\nuptime; ls', '2 machines'])

@@ -53,7 +53,7 @@ Claude Code、聊天机器人等 Agent 接入 Beacon 后，每个都有自己的
 
 在 Agent 页面的**密码库**旁边点**授权**，选择集合或**我的密码库**。只授权一个条目时，在**密码库**里打开它，在**访问权限**里授权。
 
-调用 API、在机器上执行命令、写配置文件要用到密钥时，选**查看（不含密钥）**就够用：密钥[由 Beacon 填入](../reference/vault.md#use)，Agent 得到的是结果。使用[其他权限](../reference/vault.md#agents)时，Agent 可以读取密钥，或者替你维护条目。
+调用 API、在机器上执行命令、写配置文件要用到密钥时，选**查看（不含密钥）**就够用：密钥[由 Beacon 填入](../reference/vault.md#use)，Agent 得到的是结果。能在机器上执行命令的 Agent，仍然有办法取得用在那里的密钥，因此只授权你放心交给它的条目。使用[其他权限](../reference/vault.md#agents)时，Agent 可以读取密钥，或者替你维护条目。
 
 ## 替 Agent 填写密码等信息 {#inputs}
 

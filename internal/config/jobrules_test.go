@@ -86,9 +86,6 @@ func TestJobRules(t *testing.T) {
 	if err := save("", rule); err != nil {
 		t.Errorf("its job gone, the settings are still saved, by an import too: %v", err)
 	}
-	if err := save("", Agent{Name: "x", Kind: RuleWebhook, URL: "https://example.com/", External: true}); err == nil || !strings.Contains(err.Error(), "external is for kind job") {
-		t.Errorf("a callback takes them anyway: %v", err)
-	}
 	hook := Agent{Name: "restart-web", Kind: RuleWebhook, URL: "https://example.com/", Job: job.ID}
 	if err := save("user:alice", hook); err == nil || !strings.Contains(err.Error(), "job and machines are for kind job") {
 		t.Errorf("a callback with a job: %v", err)

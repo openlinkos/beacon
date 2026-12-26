@@ -28,7 +28,7 @@ import (
 
 // OwnAlerts are the alerts Beacon judges from its own accounts and records (package watch), which can be
 // switched off.
-var OwnAlerts = []string{"OwnerRoleGiven", "SignInFailures", "SecretReadsUnusual"}
+var OwnAlerts = []string{"OwnerRoleGiven", "SignInFailures", "SecretReadsUnusual", "SecretReflected"}
 
 // Severities are the alert severities the bridge knows, from the most to the least urgent.
 var Severities = []string{"critical", "warning", "info"}

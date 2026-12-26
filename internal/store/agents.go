@@ -11,6 +11,9 @@ type Note struct {
 	// Run and Reason are the agent run the caller said it acted for, and why (run.go).
 	Run    string `json:"run,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// Private keeps the note off the public status pages, whatever they publish: its author may not handle
+	// alerts, only raise them (RaiseScope).
+	Private bool `json:"private,omitempty"`
 }
 
 // AgentCall is one call of an agent hook for a group: to wake an agent when the group fired, or to tell
@@ -25,7 +28,7 @@ type AgentCall struct {
 	Kind     string    `json:"kind"`  // job, webhook or github
 	Event    string    `json:"event"` // firing or resolved
 	Delivery string    `json:"delivery"`
-	Status   string    `json:"status"` // pending, ok or failed; a job's also running, skipped or refused
+	Status   string    `json:"status"` // pending, ok, failed or refused; a job's also running or skipped
 	Attempts int       `json:"attempts"`
 	Code     int       `json:"code,omitempty"`  // the HTTP status of the last attempt
 	Error    string    `json:"error,omitempty"` // why the last attempt failed
@@ -48,11 +51,11 @@ func called(id, name string) string {
 	return id
 }
 
-// Statuses only a call of the kind job has.
+// Statuses of a call besides pending, ok and failed; only one of the kind job runs or is skipped.
 const (
 	CallRunning = "running" // the job goes on
 	CallSkipped = "skipped" // it was not started: the run before goes on, or the rule ran too often
-	CallRefused = "refused" // it could not be: Reason and Error say why
+	CallRefused = "refused" // it could not be, or the rule does not take the alert: Reason and Error say why
 )
 
 // KindJob is the kind of a call that runs a saved job on machines: by a healing rule, or by hand from the

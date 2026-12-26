@@ -35,6 +35,7 @@ export const vaultActionWords: Record<string, string> = {
   'vault.item.read': msg('Read by an agent'),
   'vault.item.use': msg('Used'),
   'vault.item.use_result': msg('Request ended'),
+  'vault.item.use_reflected': msg('Answer held the secret'),
   'vault.item.totp': msg('TOTP code shown'),
   'vault.item.takeover': msg('Taken over through emergency access'),
   'vault.attachment.upload': msg('File attached'),

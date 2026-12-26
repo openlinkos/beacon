@@ -51,7 +51,7 @@ A token made with `beacon token create` has the scopes it names, fixed when it i
 | `sessions:read` | Read the commands, transcripts and recordings of sessions |
 | `audit:read` | Read every record, whatever machines its holder can use: the audit log with its details, everyone's sign-ins, sessions, commands, file transfers, and what was done in shared collections. Never a secret, nor anything of another person's own vault |
 | `alerts:write` | Raise, acknowledge and silence alerts, add notes, check now |
-| `alerts:raise` | Raise alerts and add notes, nothing else |
+| `alerts:raise` | [Raise alerts](metrics.md#raised-alerts) and add notes, nothing else. The notes stay off the status page, and one that begins with `public:` is refused |
 | `machines:ssh` | Use machines and databases. Includes `sessions:read` |
 | `kubernetes:access` | Use clusters, and read the sessions in their pods. Not with an OAuth sign-in |
 | `maintenance:write` | Plan and end maintenance |

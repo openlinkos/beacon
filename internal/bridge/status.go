@@ -63,6 +63,9 @@ func incidentOf(g *store.Group) store.Incident {
 		in.AckedAt = g.Ack.At
 	}
 	for _, n := range g.Notes {
+		if n.Private {
+			continue
+		}
 		in.Notes = append(in.Notes, store.IncidentNote{At: n.At, Text: clean(n.Text, maxLong, true), Agent: n.Via == "api" || n.Via == "mcp"})
 	}
 	return in

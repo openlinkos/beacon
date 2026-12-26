@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -436,4 +439,202 @@ func TestSecretsKeepTheRecordUp(t *testing.T) {
 	if err != nil || tr.Stdout != "the end is tok_0123" {
 		t.Errorf("the transcript: %q %v", tr.Stdout, err)
 	}
+}
+
+// everywhere is all of a session that somebody may read: the answer, the transcript and the recording, as the text
+// that is in it.
+func (e *env) everywhere(t *testing.T, r RunResult) map[string]string {
+	t.Helper()
+	tr, err := e.g.Session(r.Session)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.quiesce(t)
+	out := map[string]string{"the answer": r.Stdout + r.Stderr, "the transcript": tr.Stdout + tr.Stderr}
+	for _, ev := range e.castEvents(t) {
+		out["the recording"] += ev.data
+	}
+	return out
+}
+
+type castEv struct {
+	at   float64 // in seconds from the start
+	data string
+}
+
+// castEvents are the output events of the recordings there are.
+func (e *env) castEvents(t *testing.T) (out []castEv) {
+	t.Helper()
+	err := filepath.WalkDir(e.dir, func(path string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".cast") {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		at := 0.0
+		for line := range bytes.Lines(b) {
+			var interval float64
+			var data string
+			if ev, code := castEvent(line); ev != nil && json.Unmarshal(ev[0], &interval) == nil && json.Unmarshal(ev[2], &data) == nil {
+				if at += interval; code == "o" {
+					out = append(out, castEv{at, data})
+				}
+			}
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestSecretsStayOutHoweverProgramsPrintThem: ordinary programs print a value they were given, whole and
+// unchanged, in ways of their own.
+func TestSecretsStayOutHoweverProgramsPrintThem(t *testing.T) {
+	needShell(t)
+	const value = `wJalr/XUtn$FEMI"K7&MDENG!bPxRfiCYEXAMPLEKEY+0123456789abcdefghij`
+	for what, c := range map[string]struct{ command, holds string }{
+		"the environment as bash writes it": {`bash -c 'export -p; declare -p SECRET; set' | grep SECRET`, `wJalr/XUtn\$FEMI\"K7&MDENG`},
+		"base64 of more than 57 bytes":      {`printf %s "$SECRET" | openssl base64`, "d0phbHIvWFV0biRGRU1JIks3Jk1ERU5H"},
+		"a URL as curl writes it":           {`curl -s --max-time 1 -G --data-urlencode "k=$SECRET" -w '%{url_effective}\n' http://127.0.0.1:9/; true`, `%24FEMI%22K7%26MDENG`},
+		"a hexadecimal dump in lines":       {`printf %s "$SECRET" | xxd -p`, "774a616c722f5855746e2446454d49224b37264d44454e47"},
+	} {
+		t.Run(what, func(t *testing.T) {
+			e := setup(t)
+			v := &testVault{items: map[string]string{"db": value}}
+			r, err := e.g.Run(t.Context(), vaultAgent, "box", RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", Env: "SECRET"}}, Command: c.command})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for where, text := range e.everywhere(t, r) {
+				if strings.Contains(strings.ToLower(text), strings.ToLower(c.holds)) || !strings.Contains(text, "[secret:db]") && text != "" {
+					t.Errorf("%s: %q", where, text)
+				}
+			}
+		})
+	}
+}
+
+// TestRecordingsHaveNoValueInParts: a value with a terminal's control in it, or half on each of a command's outputs,
+// which a replay shows as one, is kept out of the recording as out of the transcript; the controls stay.
+func TestRecordingsHaveNoValueInParts(t *testing.T) {
+	needShell(t)
+	const value = "tok_0123456789abcdef"
+	halves := func(between string) string {
+		return `printf %s "$S" | cut -c1-8 | tr -d '\n'; ` + between + `; printf '%s\n' "$S" | cut -c9-`
+	}
+	for what, command := range map[string]string{
+		"tput sgr0 of an xterm": halves(`printf '\033(B\033[m'`),
+		"NUL":                   halves(`printf '\000'`),
+		"a title":               halves(`printf '\033]0;x\007'`),
+		"a letter struck over":  halves(`printf 'x\010'`),
+		"the other output":      halves("sleep 0.3") + " >&2",
+		"a word between":        halves("sleep 0.3; printf 'warning ' >&2; sleep 0.3"),
+	} {
+		t.Run(what, func(t *testing.T) {
+			e := setup(t)
+			v := &testVault{items: map[string]string{"db": value}}
+			r, err := e.g.Run(t.Context(), vaultAgent, "box", RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", Env: "S"}}, Command: command})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for where, text := range e.everywhere(t, r) {
+				// what is half on each output is no value on either
+				if apart := what == "the other output" && where != "the recording"; !apart && (strings.Contains(text, "tok_") || strings.Contains(text, "89abcdef") || !strings.Contains(text, "[secret:db]")) {
+					t.Errorf("%s: %q", where, text)
+				}
+			}
+			if what == "a title" && !strings.Contains(e.everywhere(t, r)["the recording"], "\x1b]0;x\a") {
+				t.Error("the recording lost the title")
+			}
+		})
+	}
+}
+
+// TestRecordingsKeepTheirTimes: what is held back until a secret could be told from it is recorded as it came.
+func TestRecordingsKeepTheirTimes(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	v := &testVault{items: map[string]string{"db": "tok_0123456789abcdef"}}
+	if _, err := e.g.Run(t.Context(), vaultAgent, "box", RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", Env: "S"}},
+		Command: `echo one; sleep 0.5; echo two >&2; sleep 0.5; echo three`}); err != nil {
+		t.Fatal(err)
+	}
+	e.quiesce(t)
+	evs := e.castEvents(t)
+	if len(evs) != 3 || evs[0].data != "one\n" || evs[1].data != "two\n" || evs[2].data != "three\n" ||
+		evs[1].at-evs[0].at < 0.4 || evs[2].at-evs[1].at < 0.4 {
+		t.Errorf("%+v", evs)
+	}
+}
+
+// TestSecretFilesGoWhenTheConnectionBreaks: the machine removes the file of a command whose connection breaks, which goes on
+// without it, and whoever asked for it is told where it was.
+func TestSecretFilesGoWhenTheConnectionBreaks(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	var mu sync.Mutex
+	var conns []net.Conn
+	go func() {
+		for {
+			a, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			b, err := net.Dial("tcp", e.tg.addr)
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, a, b)
+			mu.Unlock()
+			go func() { _, _ = io.Copy(a, b) }()
+			go func() { _, _ = io.Copy(b, a) }()
+		}
+	}()
+	m, _ := e.st.Machine("box")
+	m.Address = ln.Addr().String()
+	if err := e.st.PutMachine(m); err != nil {
+		t.Fatal(err)
+	}
+	v := &testVault{items: map[string]string{"db": "tok_0123456789abcdef"}}
+	done := make(chan error, 1)
+	go func() {
+		_, err := e.g.Run(context.Background(), vaultAgent, "box", RunInput{Vault: v, Secrets: []SecretRef{{ID: "db", File: "F"}},
+			Command: `echo "$F" > where; while [ ! -e stop ]; do sleep 0.1; done; echo over > where`})
+		done <- err
+	}()
+	said := func() string {
+		b, _ := os.ReadFile(filepath.Join(e.tg.home, "where"))
+		return string(b)
+	}
+	waitFor(t, "the command to run", func() bool { return strings.HasSuffix(said(), "\n") })
+	file := strings.TrimSpace(said())
+	if b, err := os.ReadFile(file); err != nil || string(b) != "tok_0123456789abcdef" {
+		t.Fatalf("the file: %q %v", b, err)
+	}
+	mu.Lock()
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	mu.Unlock()
+	if err := <-done; !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), "the file with the secret may still be on the machine, in the directory "+filepath.Base(filepath.Dir(file))) {
+		t.Errorf("what is said of it: %v", err)
+	}
+	waitFor(t, "the file to go", func() bool {
+		_, err := os.Stat(filepath.Dir(file))
+		return errors.Is(err, os.ErrNotExist)
+	})
+	if said() == "over\n" {
+		t.Error("the command had ended")
+	}
+	if err := os.WriteFile(filepath.Join(e.tg.home, "stop"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the command to end", func() bool { return said() == "over\n" })
 }

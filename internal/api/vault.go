@@ -167,6 +167,8 @@ func VaultErrorOf(err error) (status int, code, msg string) {
 		vault.ErrStorageFull:       {http.StatusRequestEntityTooLarge, "vault.storage_full"},
 		vault.ErrEmergency:         {http.StatusConflict, "vault.emergency_state"},
 		vault.ErrPasskeyExists:     {http.StatusConflict, "vault.passkey_exists"},
+		vault.ErrReflected:         {http.StatusTooManyRequests, "secret.reflected"},
+		vault.ErrTooShort:          {http.StatusConflict, "secret.too_short"},
 	} {
 		if errors.Is(err, target) {
 			if r, ok := errors.AsType[vault.Refusal](err); ok {

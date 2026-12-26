@@ -1,9 +1,12 @@
 package vault
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -11,6 +14,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openlinkos/beacon/internal/kv"
 	"github.com/openlinkos/beacon/internal/mask"
 	"github.com/openlinkos/beacon/internal/store"
 )
@@ -132,32 +137,79 @@ type UseInput struct {
 	ContentType string            `json:"content_type,omitempty"`
 }
 
-// UseResult is what the service answered, with the item's secrets taken out: the status, the headers a
-// caller goes on from (answerHeaders) and the body.
+// UseResult is what the service answered: the status, the headers a caller goes on from (answerHeaders) and
+// the body. An answer that holds one of the item's secrets is its status alone, and one whose text could not
+// be read is without its body; Note says so.
 type UseResult struct {
 	Status      int               `json:"status"`
 	ContentType string            `json:"content_type,omitempty"`
 	Headers     map[string]string `json:"headers,omitempty"`
 	Body        string            `json:"body,omitempty"`
 	Truncated   bool              `json:"truncated,omitempty"`
+	Note        string            `json:"note,omitempty"`
 }
 
 const (
 	maxUseBody    = 64 << 10
 	maxUseHeaders = 20
+	// shortestUse is the fewest characters a secret has that is sent for someone who may not see it. Whoever
+	// writes what a service gives back can try values against its answers, and all the shorter ones are tried soon.
+	shortestUse = 8
+	// maxReflected is how many answers within reflectedFor may hold a secret before whoever got them uses the
+	// item no more: each may have told them that a value they sent is the secret.
+	maxReflected = 3
+	reflectedFor = 24 * time.Hour
 )
 
-// refusedHeaders are the headers a caller may not add to a request with a secret: those that say where it
-// goes or how it is framed, those that have a server take it for another method or address than the item
-// allows, and those that have the answer come in a form or in pieces the secret would not be found in.
-var refusedHeaders = []string{"Host", "Content-Length", "Transfer-Encoding", "Connection", "Keep-Alive", "Te", "Trailer", "Upgrade", "Expect",
-	"X-Http-Method", "X-Http-Method-Override", "X-Method-Override", "X-Original-Url", "X-Rewrite-Url", "X-Original-Host", "X-Host", "Forwarded",
-	"Accept-Encoding", "Range", "If-Range"}
+const (
+	noteReflected = "the answer held a secret of this item, so only its status is given. It is recorded, and the recipients of alerts are told. " +
+		"After 3 such answers within 24 hours you cannot use the item until 24 hours after the first: ask for something the service answers without the secret"
+	noteUnread = "the body is left out: it is not UTF-8 text, so the secret could not be looked for in it"
+)
+
+var (
+	// ErrReflected refuses an item to who got its secret back too often (maxReflected).
+	ErrReflected = errors.New("the service gave this item's secret back in 3 answers to you, so you cannot use the item until 24 hours after the first of them; " +
+		"a person who may read the secret can look at what the service answers")
+	// ErrTooShort refuses a secret of fewer characters than shortestUse to who may not see it.
+	ErrTooShort = errors.New("the secret is shorter than 8 characters, so it could be guessed from what a service answers; " +
+		"an agent or a token cannot use it until whoever may edit the item gives it a longer one")
+)
+
+// refusedHeaders are the headers a caller may not add to a request with a secret, as headerKey writes them:
+// those that say where it goes or how it is framed, those that have a server take it for another method or
+// address than the item allows, and those that have the answer come in a form or in pieces the secret would not
+// be found in.
+var refusedHeaders = []string{"host", "content-length", "transfer-encoding", "connection", "keep-alive", "te", "trailer", "upgrade", "expect",
+	"x-http-method", "x-http-method-override", "x-method-override", "x-original-method", "x-original-url", "x-rewrite-url", "x-original-host", "x-host",
+	"x-http-host-override", "forwarded", "accept-encoding", "accept-charset", "a-im", "range", "if-range"}
+
+// headerKey is a header's name as the servers read it that tell no difference between -, _ and other signs
+// (CGI, and what came after it).
+func headerKey(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			return r
+		}
+		return '-'
+	}, strings.ToLower(name))
+}
+
+// otherCharset reports whether an Accept header asks for text in another encoding than UTF-8.
+func otherCharset(accept string) bool {
+	for part := range strings.FieldsFuncSeq(accept, func(r rune) bool { return r == ',' || r == ';' }) {
+		name, value, _ := strings.Cut(part, "=")
+		if strings.EqualFold(strings.TrimSpace(name), "charset") && !readable(strings.Trim(value, " \t\"'")) {
+			return true
+		}
+	}
+	return false
+}
 
 func (in UseInput) check() error {
 	switch {
 	case in.Path != "" && (!strings.HasPrefix(in.Path, "/") || len(in.Path) > 1000 || strings.ContainsAny(in.Path, "?#\\") || climbs(in.Path) || !lineOK(in.Path, 1000)):
-		return inputErr("path starts with / and stays under the item's address, without ?, # or ..")
+		return inputErr("path starts with / and stays under the item's address, without ?, #, .. or anything percent-encoded twice")
 	case strings.Contains(in.Query, "#") || !lineOK(in.Query, 2000):
 		return inputErr("query is at most 2000 characters, without #")
 	case len(in.Body) > maxUseBody:
@@ -166,27 +218,82 @@ func (in UseInput) check() error {
 		return inputErr("content_type is a media type")
 	case len(in.Headers) > maxUseHeaders:
 		return inputErr("a request takes at most 20 headers")
+	case in.namesMethod():
+		return inputErr("a query or body that names another method (_method) cannot be sent with a secret: give the method itself")
 	}
 	for name, value := range in.Headers {
-		key := http.CanonicalHeaderKey(name)
+		key := headerKey(name)
 		if !headerRE.MatchString(name) || len(value) > 2000 || !lineOK(value, 2000) {
 			return inputErr("a header has a name and a value of one line, at most 2000 characters")
 		}
-		if slices.Contains(refusedHeaders, key) || strings.HasPrefix(key, "Proxy-") || strings.HasPrefix(key, "X-Forwarded-") {
-			return inputErr("the header " + key + " cannot be added to a request with a secret")
+		if slices.Contains(refusedHeaders, key) || strings.HasPrefix(key, "proxy-") || strings.HasPrefix(key, "x-forwarded-") {
+			return inputErr("the header " + http.CanonicalHeaderKey(name) + " cannot be added to a request with a secret")
 		}
-		if key == "Authorization" {
+		if key == "accept" && otherCharset(value) {
+			return inputErr("an answer to a request with a secret comes in UTF-8: leave the charset out of Accept")
+		}
+		if key == "authorization" {
 			return inputErr("the item's secret goes in its own header: leave Authorization out")
 		}
 	}
 	return nil
 }
 
+// methodFields are the fields of a query or a body in which web frameworks take another method than the
+// request's own, as fieldKey writes them.
+var methodFields = []string{"_method", "x_http_method_override", "x_http_method", "x_method_override"}
+
+// fieldKey is the name of a form's field as a framework may read it: PHP takes "_method[]" and "%5fmethod" for
+// _method too.
+func fieldKey(name string) string {
+	if plain, err := url.QueryUnescape(name); err == nil {
+		name = plain
+	}
+	name, _, _ = strings.Cut(name, "\x00")
+	name, _, _ = strings.Cut(strings.TrimSpace(name), "[")
+	return strings.NewReplacer(".", "_", " ", "_", "-", "_").Replace(strings.ToLower(name))
+}
+
+var partName = regexp.MustCompile(`(?i)\bname\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s;]+))`)
+
+// namesMethod reports whether the query or the body has a field that some frameworks take for the method.
+func (in UseInput) namesMethod() bool {
+	named := func(form string) bool {
+		for field := range strings.FieldsFuncSeq(form, func(r rune) bool { return r == '&' || r == ';' }) {
+			if name, _, _ := strings.Cut(field, "="); slices.Contains(methodFields, fieldKey(name)) {
+				return true
+			}
+		}
+		return false
+	}
+	if named(in.Query) {
+		return true
+	}
+	var object map[string]json.RawMessage
+	if json.Unmarshal([]byte(in.Body), &object) == nil {
+		for name := range object {
+			if slices.Contains(methodFields, fieldKey(name)) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, m := range partName.FindAllStringSubmatch(in.Body, -1) { // of a multipart form
+		if slices.Contains(methodFields, fieldKey(m[1]+m[2]+m[3])) {
+			return true
+		}
+	}
+	return named(in.Body)
+}
+
+var percent = regexp.MustCompile(`%[0-9A-Fa-f]{2}`)
+
 // climbs reports whether a server might read path as leaving the address it is put under: a segment that is
-// . or .., written plainly or escaped, also with parameters after it (..;x).
+// . or .., written plainly or escaped, also with parameters after it (..;x). What is still escaped once it is
+// read may say anything to a server behind the first, and what is no UTF-8 to one that takes it for some.
 func climbs(path string) bool {
 	plain, err := url.PathUnescape(path)
-	if err != nil {
+	if err != nil || percent.MatchString(plain) || !utf8.ValidString(plain) {
 		return true
 	}
 	for _, seg := range strings.FieldsFunc(plain, func(r rune) bool { return r == '/' || r == '\\' }) {
@@ -197,11 +304,12 @@ func climbs(path string) bool {
 	return false
 }
 
-// useOf is the request in asks for with an item: its method and its address, without the query, both within
-// what the item allows. A login's goes to the origin of one of its own https addresses.
-func (in UseInput) useOf(it *itemRow) (method, address string, err error) {
+// useOf is the request in asks for with an item: its method, its address and its query, within what the item
+// allows. A login's goes to one of its own https addresses, as that address is matched (loginAddress).
+func (in UseInput) useOf(it *itemRow) (method, address, query string, err error) {
+	query = in.Query
 	if !it.usable() {
-		return "", "", inputErr("only an API credential with an endpoint and a login with a password and an https:// address can be used in a request; " +
+		return "", "", "", inputErr("only an API credential with an endpoint and a login with a password and an https:// address can be used in a request; " +
 			"run_command and write_file put other secrets into a command or a file")
 	}
 	method = strings.ToUpper(strings.TrimSpace(in.Method))
@@ -210,25 +318,20 @@ func (in UseInput) useOf(it *itemRow) (method, address string, err error) {
 			method = http.MethodGet
 		}
 		if !slices.Contains(methods, method) {
-			return "", "", inputErr("the method is GET, HEAD, POST, PUT, PATCH or DELETE")
+			return "", "", "", inputErr("the method is GET, HEAD, POST, PUT, PATCH or DELETE")
 		}
-		origins := originsOf(it)
-		origin := origins[0]
-		if in.URI != "" {
-			if origin = originOf(in.URI); origin == "" || !slices.Contains(origins, origin) {
-				return "", "", inputErr("uri is one of the login's own https:// addresses: " + strings.Join(origins, ", "))
-			}
+		if address, query, err = in.loginAddress(it); err != nil {
+			return "", "", "", err
 		}
-		address = origin + in.Path
 	} else {
 		if in.URI != "" {
-			return "", "", inputErr("uri chooses among a login's addresses; an API credential has its endpoint")
+			return "", "", "", inputErr("uri chooses among a login's addresses; an API credential has its endpoint")
 		}
 		if method == "" {
 			method = methodOf(it)
 		}
 		if method != methodOf(it) && !slices.Contains(it.Summary.Methods, method) {
-			return "", "", inputErr("this item is used with " + strings.Join(methodsOf(it), ", ") + " only; whoever may edit it can allow other methods")
+			return "", "", "", inputErr("this item is used with " + strings.Join(methodsOf(it), ", ") + " only; whoever may edit it can allow other methods")
 		}
 		address = it.Summary.Endpoint
 		if in.Path != "" {
@@ -236,9 +339,60 @@ func (in UseInput) useOf(it *itemRow) (method, address string, err error) {
 		}
 	}
 	if in.Body != "" && (method == http.MethodGet || method == http.MethodHead) {
-		return "", "", inputErr("the method " + method + " takes no body")
+		return "", "", "", inputErr("the method " + method + " takes no body")
 	}
-	return method, address, nil
+	return method, address, query, nil
+}
+
+// loginAddress is where a login is used: under the first of its https addresses, or the one uri names, and only
+// where that address is matched. One that is matched exactly or by its beginning (exact, starts_with) says more
+// than its origin; it is also where a request without a path goes.
+func (in UseInput) loginAddress(it *itemRow) (address, query string, err error) {
+	origins := originsOf(it)
+	origin := origins[0]
+	if in.URI != "" {
+		if origin = originOf(in.URI); origin == "" || !slices.Contains(origins, origin) {
+			return "", "", inputErr("uri is one of the login's own https:// addresses: " + strings.Join(origins, ", "))
+		}
+	}
+	var only []string
+	for _, u := range it.Summary.URIs {
+		if originOf(u.URI) != origin || u.Match == "never" || u.Match == "regex" {
+			continue
+		}
+		if u.Match != "exact" && u.Match != "starts_with" {
+			return origin + in.Path, in.Query, nil
+		}
+		own, ownQuery := pathOf(u.URI)
+		path, query := in.Path, in.Query
+		if path == "" {
+			if path = own; query == "" {
+				query = ownQuery
+			}
+		}
+		asked, matched := withQuery(path, query), withQuery(own, ownQuery)
+		if asked == matched || u.Match == "starts_with" && strings.HasPrefix(asked, matched) {
+			return origin + path, query, nil
+		}
+		only = append(only, map[string]string{"exact": "", "starts_with": "what begins with "}[u.Match]+origin+matched)
+	}
+	return "", "", inputErr("the login is for " + strings.Join(only, " and ") + " only")
+}
+
+// pathOf is an address's path, at least /, and its query.
+func pathOf(address string) (path, query string) {
+	u, err := url.Parse(strings.TrimSpace(address))
+	if err != nil {
+		return "/", ""
+	}
+	return cmp.Or(u.EscapedPath(), "/"), u.RawQuery
+}
+
+func withQuery(path, query string) string {
+	if query != "" {
+		return path + "?" + query
+	}
+	return path
 }
 
 // usable reports whether an item can be used in a request without being seen.
@@ -266,10 +420,14 @@ func originOf(address string) string {
 	return "https://" + strings.ToLower(u.Host)
 }
 
-// Use sends a request with an item's secret and returns the answer without it: an API credential's in its
-// header, to its endpoint; a login's username and password as HTTP Basic, to one of its own addresses. A
-// person needs to see the item; an agent a live grant, in any mode. The audit record is committed before
-// the secret is unsealed, and the status in another once there is an answer.
+// Use sends a request with an item's secret and returns the answer, unless the secret is in it: an API
+// credential's in its header, to its endpoint; a login's username and password as HTTP Basic, to one of its
+// own addresses. A person needs to see the item; an agent a live grant, in any mode. The audit record is
+// committed before the secret is unsealed, and the status in another once there is an answer.
+//
+// A service may give back what a caller wrote, and so say which of the values they tried is the secret. An answer that
+// holds it is withheld whole, recorded as such, which alerts (package watch), and counted: after maxReflected of
+// them the caller uses the item no more until the first is reflectedFor ago.
 func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in UseInput) (UseResult, error) {
 	if err := s.limits.take("use:"+p.Key(), 120, time.Minute); err != nil {
 		return UseResult{}, err
@@ -278,31 +436,39 @@ func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in
 		return UseResult{}, err
 	}
 	var row itemRow
-	var method, address string
+	var method, address, query string
+	var blind bool // who asks may not see the secret
 	err := s.write(ctx, &p, func(st *state, w who) error {
 		it := st.item(id)
 		if it == nil || !st.visible(w, it) || !it.Deleted.IsZero() {
 			return w.notFound()
 		}
+		if it.Reprompt && w.agent == nil { // as for a command: their password again, which a request has no place for
+			return inputErr("this item asks for your password each time, so it cannot be used in a request")
+		}
 		var err error
-		if method, address, err = in.useOf(it); err != nil {
+		if method, address, query, err = in.useOf(it); err != nil {
 			return err
 		}
 		if !s.allowedTarget(address) {
 			return inputErr("the address's host is not allowed in the settings now")
+		}
+		if len(st.reflections(p, id)) >= maxReflected {
+			return ErrReflected
 		}
 		st.uses = true
 		st.record(w.innerEvent(via, "vault.item.use", it, method+" "+address))
 		if w.agent != nil {
 			st.echo(w, "vault.item.use", it, via)
 		}
-		row = *it
+		row, blind = *it, w.agent != nil || p.Cred() != "" || !st.itemAccess(w, it).canSecrets()
 		return nil
 	})
 	if err != nil {
 		return UseResult{}, err
 	}
-	out, err := s.request(ctx, &row, method, address, in)
+	in.Query = query
+	out, masks, found, err := s.request(ctx, &row, method, address, in, blind)
 	outcome := "no answer"
 	switch {
 	case err == nil:
@@ -310,24 +476,78 @@ func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in
 	case !errors.Is(err, ErrUpstream):
 		outcome = "not sent"
 	}
-	// the record of the use is kept already: that its outcome could not be is for the log alone
-	if werr := s.write(context.WithoutCancel(ctx), &p, func(st *state, w who) error {
-		if it := st.item(id); it != nil {
-			st.record(w.innerEvent(via, "vault.item.use_result", it, method+" "+address+": "+outcome))
+	spent := false
+	werr := s.write(context.WithoutCancel(ctx), &p, func(st *state, w who) error {
+		it := st.item(id)
+		if it == nil {
+			return nil
+		}
+		address := masks.String(address) // whose path may have been a guess
+		st.record(w.innerEvent(via, "vault.item.use_result", it, method+" "+address+": "+outcome))
+		// requests sent at once may all have begun before the last answer that is too many
+		spent = len(st.reflections(p, id)) >= maxReflected
+		if found {
+			st.record(w.innerEvent(via, "vault.item.use_reflected", it, method+" "+address))
+			if !spent {
+				return st.reflected(p, id)
+			}
 		}
 		return nil
-	}); werr != nil {
+	})
+	switch {
+	case spent && err == nil:
+		return UseResult{}, ErrReflected
+	case werr != nil && found: // nobody would hear of it
+		return UseResult{}, werr
+	case werr != nil:
+		// the record of the use is kept already: that its outcome could not be is for the log alone
 		s.d.Log.WarnContext(ctx, "could not record what a use of a secret was answered", "err", werr)
 	}
 	return out, err
 }
 
-// request sends the request with row's secret and reads its answer.
-func (s *Service) request(ctx context.Context, row *itemRow, method, address string, in UseInput) (UseResult, error) {
+func reflectionKey(p store.Principal, item string) []byte { return []byte(item + "/" + p.Key()) }
+
+// reflections are when answers to p held a secret of the item, within the last reflectedFor.
+func (st *state) reflections(p store.Principal, item string) []time.Time {
+	return st.recent(st.tx.Get(reflectedAt, reflectionKey(p, item)))
+}
+
+func (st *state) recent(b []byte) (out []time.Time) {
+	_ = json.Unmarshal(b, &out) // none yet: nothing
+	return slices.DeleteFunc(out, func(at time.Time) bool { return st.now.Sub(at) >= reflectedFor })
+}
+
+// reflected counts one more, and forgets those that no longer count.
+func (st *state) reflected(p store.Principal, item string) error {
+	var old [][]byte
+	st.tx.Range(reflectedAt, kv.Range{}, func(k, v []byte) bool {
+		if len(st.recent(v)) == 0 {
+			old = append(old, slices.Clone(k))
+		}
+		return true
+	})
+	for _, k := range old {
+		if err := st.tx.Delete(reflectedAt, k); err != nil {
+			return err
+		}
+	}
+	b, err := json.Marshal(append(st.reflections(p, item), st.now))
+	if err != nil {
+		return err
+	}
+	return st.tx.Put(reflectedAt, reflectionKey(p, item), b)
+}
+
+// request sends the request with row's secret and reads its answer: with what finds the item's secrets, and
+// whether they are in it. A blind caller may not see the secret.
+func (s *Service) request(ctx context.Context, row *itemRow, method, address string, in UseInput, blind bool) (out UseResult, masks *mask.Masker, found bool, err error) {
+	no := func(err error) (UseResult, *mask.Masker, bool, error) { return UseResult{}, masks, false, err }
 	c, err := s.unseal(row)
 	if err != nil {
-		return UseResult{}, err
+		return no(err)
 	}
+	masks = mask.New(slices.DeleteFunc(maskOf(labelOf(row), &c), func(x mask.Secret) bool { return tooShort(x.Value) })...)
 	if in.Query != "" {
 		address += "?" + in.Query
 	}
@@ -337,11 +557,11 @@ func (s *Service) request(ctx context.Context, row *itemRow, method, address str
 	}
 	req, err := http.NewRequestWithContext(ctx, method, address, body)
 	if err != nil {
-		return UseResult{}, inputErr("the request address is not valid")
+		return no(inputErr("the request address is not valid"))
 	}
 	for name, value := range in.Headers {
-		if strings.EqualFold(name, row.Summary.HeaderName) {
-			return UseResult{}, inputErr("the item's secret goes in the header " + row.Summary.HeaderName + ": leave it out")
+		if headerKey(name) == headerKey(row.Summary.HeaderName) {
+			return no(inputErr("the item's secret goes in the header " + row.Summary.HeaderName + ": leave it out"))
 		}
 		req.Header.Set(name, value)
 	}
@@ -352,11 +572,16 @@ func (s *Service) request(ctx context.Context, row *itemRow, method, address str
 	case row.Type == TypeLogin:
 		user, password := str(c.Login.Username), str(c.Login.Password)
 		if strings.Contains(user, ":") {
-			return UseResult{}, inputErr("HTTP Basic takes no username with a colon")
+			return no(inputErr("HTTP Basic takes no username with a colon"))
+		}
+		if blind && tooShort(password) {
+			return no(ErrTooShort)
 		}
 		req.SetBasicAuth(user, password)
 	case c.API == nil || str(c.API.Secret) == "":
-		return UseResult{}, inputErr("the item has no secret to send")
+		return no(inputErr("the item has no secret to send"))
+	case blind && tooShort(str(c.API.Secret)):
+		return no(ErrTooShort)
 	case h == "" || strings.EqualFold(h, "Authorization"):
 		req.Header.Set("Authorization", "Bearer "+str(c.API.Secret))
 	default:
@@ -364,30 +589,67 @@ func (s *Service) request(ctx context.Context, row *itemRow, method, address str
 	}
 	res, err := s.http.Do(req)
 	if errors.Is(err, errPrivateAddress) {
-		return UseResult{}, errPrivateAddress
+		return no(errPrivateAddress)
 	}
 	if err != nil {
-		return UseResult{}, ErrUpstream
+		return no(ErrUpstream)
 	}
 	defer func() { _ = res.Body.Close() }()
-	masks := mask.New(maskOf(labelOf(row), &c)...)
-	out := UseResult{Status: res.StatusCode, ContentType: masks.String(res.Header.Get("Content-Type")), Headers: answerHeaders(res.Header, masks)}
-	raw, _ := io.ReadAll(io.LimitReader(res.Body, maxUseBody+1))
-	out.Truncated = len(raw) > maxUseBody
-	if !textual(res.Header.Get("Content-Type")) || !utf8.Valid(whole(raw)) {
-		out.Truncated = out.Truncated || len(raw) > 0
-		return out, nil
+	out = UseResult{Status: res.StatusCode}
+	if out.Headers, found = answerHeaders(res.Header, masks); found {
+		return UseResult{Status: res.StatusCode, Note: noteReflected}, masks, true, nil
 	}
-	found := masks.Stream()
-	text := found.Next(raw)
-	if !out.Truncated { // of a longer answer, what may begin a secret at the cut stays out
-		text = append(text, found.Rest()...)
+	out.ContentType = store.CleanText(res.Header.Get("Content-Type"), 200, false)
+	// so much more than is given back that a secret which begins before the cut is found whole
+	most := maxUseBody + masks.Span()
+	raw, rerr := io.ReadAll(io.LimitReader(res.Body, int64(most)+1))
+	switch {
+	case !textual(res.Header.Get("Content-Type")):
+		out.Truncated = len(raw) > 0
+		return out, masks, false, nil
+	case !readText(res.Header, raw):
+		out.Truncated, out.Note = true, noteUnread
+		return out, masks, false, nil
 	}
-	if len(text) > maxUseBody {
-		text = text[:maxUseBody]
+	ended := rerr == nil && len(raw) <= most
+	text, found := masks.Answer(raw[:min(len(raw), most)], ended)
+	if found {
+		return UseResult{Status: res.StatusCode, Note: noteReflected}, masks, true, nil
+	}
+	if out.Truncated = !ended || len(text) > maxUseBody; out.Truncated {
+		text = text[:min(len(text), maxUseBody)]
 	}
 	out.Body = string(whole(text))
-	return out, nil
+	return out, masks, false, nil
+}
+
+// tooShort reports whether a secret has fewer characters than one that may be looked for in answers.
+func tooShort(secret string) bool {
+	return utf8.RuneCountInString(strings.TrimSpace(secret)) < shortestUse
+}
+
+// readText reports whether an answer's body is text a secret can be looked for in: UTF-8, by what its header
+// says and by its bytes, and not compressed.
+func readText(h http.Header, body []byte) bool {
+	if enc := h.Get("Content-Encoding"); enc != "" && !strings.EqualFold(enc, "identity") {
+		return false
+	}
+	for _, ct := range h.Values("Content-Type") {
+		if _, params, err := mime.ParseMediaType(ct); err != nil && strings.Contains(strings.ToLower(ct), "charset") || !readable(params["charset"]) {
+			return false
+		}
+	}
+	return utf8.Valid(whole(body)) && !bytes.ContainsRune(body, 0)
+}
+
+// readable reports whether text in charset that is also UTF-8 is read as it was written: UTF-8 itself, and what
+// has ASCII's characters in ASCII's places.
+func readable(charset string) bool {
+	switch strings.ToLower(charset) {
+	case "", "utf-8", "utf8", "us-ascii", "ascii", "iso-8859-1", "latin1", "iso-8859-15", "windows-1252":
+		return true
+	}
+	return false
 }
 
 // whole is b without the beginning of a character its end may have cut.
@@ -404,21 +666,25 @@ func whole(b []byte) []byte {
 }
 
 // answerHeaders are the headers of an answer a caller goes on from: what it holds, where the next page is,
-// how much may still be asked. Cookies and the rest stay out.
-func answerHeaders(h http.Header, masks *mask.Masker) map[string]string {
-	out := map[string]string{}
+// how much may still be asked. Cookies and the rest stay out. found: one of them holds a secret.
+func answerHeaders(h http.Header, masks *mask.Masker) (out map[string]string, found bool) {
+	out = map[string]string{}
 	for name, values := range h {
 		lower := strings.ToLower(name)
 		if !slices.Contains([]string{"link", "content-type", "location", "etag", "last-modified", "retry-after", "x-total-count", "x-request-id"}, lower) &&
 			!strings.HasPrefix(lower, "ratelimit") && !strings.HasPrefix(lower, "x-ratelimit") && !strings.HasPrefix(lower, "x-rate-limit") {
 			continue
 		}
-		out[name] = store.CleanText(masks.String(strings.Join(values, ", ")), 2000, false)
+		value := strings.Join(values, ", ")
+		if _, found := masks.Answer([]byte(value), true); found {
+			return nil, true
+		}
+		out[name] = store.CleanText(value, 2000, false)
 	}
 	if len(out) == 0 {
-		return nil
+		return nil, false
 	}
-	return out
+	return out, false
 }
 
 func methodOf(it *itemRow) string {

@@ -30,6 +30,7 @@ type Transition struct {
 	Severity      string    `json:"severity"`
 	Was           string    `json:"was,omitempty"` // the severity before, for severity_raised
 	Title         string    `json:"title"`
+	RaisedBy      string    `json:"raised_by,omitempty"` // who raised or sent it: a person, an agent or a token; empty when Beacon judged
 	Service       string    `json:"service,omitempty"`
 	Monitor       string    `json:"monitor,omitempty"`
 	Reason        string    `json:"reason,omitempty"`
@@ -138,7 +139,7 @@ func (b *Bridge) transitionFrom(g *store.Group, event, was string) {
 
 // transitionOf is what a transition of g says, whichever it is.
 func (b *Bridge) transitionOf(g *store.Group) Transition {
-	t := Transition{Group: g.ID, Episode: g.Episode, Severity: g.Severity, Title: cleanLine(b.title(g)),
+	t := Transition{Group: g.ID, Episode: g.Episode, Severity: g.Severity, Title: cleanLine(b.title(g)), RaisedBy: raisedBy(g),
 		Service: cleanLine(b.service(g)), Monitor: cleanLine(g.Common["monitor"]), Reason: cleanLine(g.Annotations["reason"]),
 		Locations: cleanLine(g.Annotations["locations"]), Members: cleanLine(g.Annotations["members"]),
 		MembersHTTP: cleanLine(g.Annotations["members_http"]), Facts: monitor.Facts{Seen: cleanLine(g.Annotations["seen"]), Expected: cleanLine(g.Annotations["expected"])}, URL: b.notificationPage(g), StartsAt: g.StartsAt, ResolvedAt: g.ResolvedAt}
@@ -152,7 +153,7 @@ func (b *Bridge) transitionOf(g *store.Group) Transition {
 // hours begin: it says why and from where as the first one did, and what the last rise or added alert was.
 func (b *Bridge) TransitionOf(v GroupView) Transition {
 	g, ok := b.d.Store.Group(v.ID)
-	if !ok || g.Episode != v.Episode { // it ended meanwhile
+	if !ok || g.Episode != v.Episode { // it ended meanwhile; its labels name who raised it
 		g = store.Group{ID: v.ID, Status: v.Status, Episode: v.Episode, Severity: v.Severity, StartsAt: v.StartsAt, Common: v.Labels, Labels: v.Labels,
 			Annotations: map[string]string{"summary": v.Title}}
 	}

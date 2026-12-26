@@ -23,19 +23,19 @@ import (
 
 // labels are the texts of the alert's and the session's pages that take no arguments.
 type labels struct {
-	Service, Labels, Probes, Related, Changes, Agents, Notes, Sessions, Commands, Output, Timeline         string
-	Recording, Replay, Download, Machine, Via, Started, Duration, Exit, Location, Instance, Result, Reason string
-	OK, Failing, Stale, Open, None, Runbook, Dashboard, NoProbes, RecordingError                           string
-	Details, Kind, Ended, ID, Time, What                                                                   string
-	ProbeResults                                                                                           string
-	Response, NoResult, SignIn                                                                             string
-	AcknowledgementNote, FullAcknowledgementNote, LatestNote, AllNotes                                     string
-	Transcript, NoEnd                                                                                      string
+	Service, RaisedBy, Labels, Probes, Related, Changes, Agents, Notes, Sessions, Commands, Output, Timeline string
+	Recording, Replay, Download, Machine, Via, Started, Duration, Exit, Location, Instance, Result, Reason   string
+	OK, Failing, Stale, Open, None, Runbook, Dashboard, NoProbes, RecordingError                             string
+	Details, Kind, Ended, ID, Time, What                                                                     string
+	ProbeResults                                                                                             string
+	Response, NoResult, SignIn                                                                               string
+	AcknowledgementNote, FullAcknowledgementNote, LatestNote, AllNotes                                       string
+	Transcript, NoEnd                                                                                        string
 }
 
 func (s *Server) labels() labels {
 	return labels{
-		Service: s.t("Service"), Labels: s.t("Labels"),
+		Service: s.t("Service"), RaisedBy: s.t("Raised by"), Labels: s.t("Labels"),
 		Probes: s.t("Probes"), Related: s.t("Related alerts"), Changes: s.t("Changes"), Agents: s.t("Agents"), Notes: s.t("Notes"), Timeline: s.t("Timeline"),
 		Sessions: s.t("Sessions"), Commands: s.t("Commands"), Output: s.t("Output"), Recording: s.t("Recording"), Replay: s.t("Replay"),
 		Download: s.t("Download the recording"), Machine: s.t("Machine"), Via: s.t("Via"), Started: s.t("Started"),
@@ -224,7 +224,7 @@ func (s *Server) upsideDown(r *probeRow, reached bool) {
 }
 
 type relatedRow struct {
-	Title, Severity, SeverityClass, Why, Href string
+	Title, Severity, SeverityClass, RaisedBy, Why, Href string
 }
 
 type eventRow struct {
@@ -267,6 +267,7 @@ type alertPage struct {
 	L                                                                        labels
 	Heading, Status, StatusClass, Severity, SeverityClass, When, Description string
 	Service                                                                  string
+	RaisedBy                                                                 string
 	Ownership, Escalation                                                    string
 	HookState, PeopleDelivery                                                string
 	HookFailed, PeopleDeliveryFailed                                         bool
@@ -298,7 +299,7 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 	al := ev.Alert
 	p := alertPage{shell: s.viewOnly(r, s.t("Alert"), al.Title, a),
 		L: s.labels(), Heading: al.Title, Description: al.Description,
-		Service: al.Service, Services: al.Services, Severity: s.severity(al.Severity), SeverityClass: tone(al.Severity),
+		Service: al.Service, Services: al.Services, RaisedBy: al.RaisedBy, Severity: s.severity(al.Severity), SeverityClass: tone(al.Severity),
 		Runbook: external(g.Runbook), Dashboard: external(g.Dashboard),
 		Window: s.t("Window: %s to %s", s.clock(ev.Window.From), s.clock(ev.Window.To))}
 	if a.Grant != nil {
@@ -373,11 +374,12 @@ func (s *Server) alertPage(r *http.Request, ev bridge.Evidence, tl bridge.Timeli
 	p.ProbesError = ev.Probes.Error
 	for _, r := range ev.Related {
 		p.Related = append(p.Related, relatedRow{Title: r.Title, Severity: s.severity(r.Severity), SeverityClass: tone(r.Severity), Why: r.Why,
-			Href: s.relatedLink(link.AlertPath(r.ID))})
+			RaisedBy: r.RaisedBy,
+			Href:     s.relatedLink(link.AlertPath(r.ID))})
 	}
 	p.Events = s.events(tl, a, p.L, r.URL.Query().Get("probe"), g.Status == "firing")
 	for _, c := range ev.Done.Agents {
-		if c.Kind == store.KindJob {
+		if c.Kind == store.KindJob || c.Status == store.CallRefused {
 			title, detail := bridge.JobRunWords(s.Lang, c.Called(), c.By, c.JobName, c.Status, c.Machines, c.Reason, c.Error)
 			p.Agents = append(p.Agents, title+" · "+detail)
 			continue
@@ -702,6 +704,7 @@ func (s *Server) hookState(tl bridge.Timeline, phase string) (string, bool) {
 			return s.t("A callback accepted the alert."), false
 		case "failed":
 			failed = true
+		case store.CallRefused:
 		default:
 			pending = true
 		}
@@ -836,6 +839,8 @@ func (s *Server) agentEvent(e bridge.Event) (text, detail string) {
 		return s.t("Alert delivered to callback %s", e.By), ""
 	case "failed":
 		return s.t("Delivery to callback %s failed", e.By), e.Text
+	case store.CallRefused:
+		return bridge.JobRunWords(s.Lang, e.By, "", "", e.Result, nil, e.FailureReason, e.Text)
 	}
 	return s.t("Delivery to callback %s pending", e.By), ""
 }

@@ -2,7 +2,9 @@
 
 ## What it means
 
-At least 10 sign-ins to the console failed within 10 minutes, from one address (for IPv6, one /64 network) or, from several addresses, on one account that exists. A wrong password, a wrong code, a wrong passkey and a sign-in held back after too many failures count. What the SSH channel refuses does not: a port open to the internet is tried without end. The alert ends 30 minutes after the last time there were as many.
+At least 10 sign-ins to the console failed within 10 minutes, from one address (for IPv6, one /64 network) or on one account that exists. Each address and each account is counted by itself and has an alert of its own. A wrong password, a wrong code, a wrong passkey and a sign-in held back after too many failures count. What the SSH channel refuses does not: a port open to the internet is tried without end. The alert ends 30 minutes after the last time there were as many.
+
+The alert says how many addresses and accounts there are, and not which: a person types a password for a name, and the alert goes to chats. Whoever may read the sign-in log (`audit:read` or `accounts:write`) finds them on the alert's page.
 
 ## What to check
 

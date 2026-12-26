@@ -55,7 +55,7 @@ Agent 能做的事不会超出自己的角色，也不会超出所有者的角�
 | `sessions:read` | 读取会话的命令、文字记录和录像 |
 | `audit:read` | 查看全部记录，不受可用机器的限制：操作日志及详情、所有人的登录日志、会话、命令、文件传输，以及共享集合里的操作。不包含密钥和其他成员个人密码库里的内容 |
 | `alerts:write` | 发出、认领和静默告警，添加备注，立即检测 |
-| `alerts:raise` | 只能发出告警和添加备注 |
+| `alerts:raise` | 只能[发出告警](metrics.md#raised-alerts)和添加备注。这些备注不会显示在状态页上，以 `public:` 开头的会被拒绝 |
 | `machines:ssh` | 使用机器和数据库。包含 `sessions:read` |
 | `kubernetes:access` | 使用集群，读取集群 Pod 里的会话。OAuth 登录不能使用 |
 | `maintenance:write` | 安排和结束计划维护 |

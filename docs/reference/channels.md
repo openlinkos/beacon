@@ -223,7 +223,7 @@ Firing opens an incident with the key `beacon-<alert>-<episode>`. An added alert
 
 ## Message templates {#message-templates}
 
-To word a channel's messages yourself, fill in a **Title** and a **Message body** under **Message templates** in its form (`title_template` and `body_template` through the API). They are used for every message about an alert; left empty, the channel sends Beacon's own message. A template with an error cannot be saved.
+To word a channel's messages yourself, fill in a **Title** and a **Message body** under **Message templates** in its form (`title_template` and `body_template` through the API). They are used for every message about an alert; left empty, the channel sends Beacon's own message. A message about a [raised alert](metrics.md#raised-alerts) begins with who raised it, whatever the template says. A template with an error cannot be saved.
 
 A placeholder in braces is replaced by its value:
 

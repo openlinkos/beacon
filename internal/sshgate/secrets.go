@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -103,13 +104,93 @@ type lending struct {
 	taken func(*mask.Masker)
 }
 
-// placed is how a run goes with its secrets: its command when it is another one, its standard input, what
-// the record keeps of that, and the command that removes the files it leaves when it is cut short.
+// placed is how a run goes with its secrets: its command when it is another one, its standard input and what
+// the record keeps of that. Of one with secrets in files, dir is the name of their directory, cleanup the
+// command that removes it when the run is cut short, and guard the one that does when the connection breaks.
 type placed struct {
 	command string
 	stdin   []byte
 	kept    []byte
+	dir     string
 	cleanup string
+	guard   string
+}
+
+// maskedOutput takes what a command given secrets prints to where it is kept, without them: to the transcript
+// each of its two outputs by itself, and to the recording, whoever watches and a job's output both as they came.
+type maskedOutput struct {
+	s   *session
+	tap func(p []byte, stderr bool)
+	// scrub, when set, is given all of stdout, masked, before any of it is kept.
+	scrub func([]byte) []byte
+
+	mu       sync.Mutex
+	each     [2]*mask.Stream // streamOut and streamErr
+	both     *mask.Stream
+	unscrubb []byte
+}
+
+func (o *maskedOutput) write(p []byte, stderr bool) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.open()
+	stream := streamOut
+	if stderr {
+		stream = streamErr
+	}
+	text := o.each[stream].Next(p)
+	if o.scrub != nil && !stderr {
+		if len(o.unscrubb)+len(text) > maxRecording {
+			return errUnrecorded
+		}
+		o.unscrubb = append(o.unscrubb, text...)
+		return nil
+	}
+	o.transcribe(stream, text)
+	return o.record(o.both.Pieces(p, stream, o.s.g.now()))
+}
+
+func (o *maskedOutput) open() {
+	if o.both == nil {
+		o.each, o.both = [2]*mask.Stream{o.s.mask.Stream(), o.s.mask.Stream()}, o.s.mask.Stream()
+	}
+}
+
+// end keeps what is held back until a secret could be told from it.
+func (o *maskedOutput) end() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.open()
+	last := o.each[streamOut].Rest()
+	var scrubbed []mask.Piece
+	if o.scrub != nil {
+		last = o.scrub(append(o.unscrubb, last...))
+		scrubbed = o.both.Pieces(last, streamOut, o.s.g.now())
+	}
+	o.transcribe(streamOut, last)
+	o.transcribe(streamErr, o.each[streamErr].Rest())
+	return o.record(append(scrubbed, o.both.Last()...))
+}
+
+func (o *maskedOutput) transcribe(stream int, text []byte) {
+	o.s.mu.Lock()
+	defer o.s.mu.Unlock()
+	o.s.keep(map[int]*strings.Builder{streamOut: &o.s.stdout, streamErr: &o.s.stderr}[stream], text)
+}
+
+func (o *maskedOutput) record(pieces []mask.Piece) error {
+	cast, _, _ := o.s.parts()
+	for _, p := range pieces {
+		if !cast.passed(p.From, p.Text, p.At) {
+			o.s.halt()
+			return errUnrecorded
+		}
+		o.s.out.Add(int64(len(p.Text)))
+		if o.tap != nil {
+			o.tap(p.Text, p.From == streamErr)
+		}
+	}
+	return nil
 }
 
 // commandSecrets checks how a command asks for its secrets, and with the vault that it may have them.
@@ -225,7 +306,7 @@ func placeInCommand(command, stdin string, refs []SecretRef, values []SecretValu
 		// in a shell of their own the command's variables, PATH or IFS say, do not reach what removes the files
 		body.WriteString("(\n" + vars.String() + "exec \"$_beacon_sh\" -c \"$1\"\n)\nexit $?")
 		out.command = script(body.String(), command, dir)
-		out.cleanup = script(removeFiles, dir)
+		out.dir, out.cleanup, out.guard = dir, script(removeFiles, dir), script(watchFiles, dir)
 	} else {
 		body.WriteString(vars.String() + `exec "$_beacon_sh" -c "$1"`)
 		out.command = script(body.String(), command)
@@ -278,6 +359,37 @@ _beacon_file() { (umask 077 && _beacon_v=$1 awk 'BEGIN { ORS = ""; print ENVIRON
 
 // removeFiles removes the directory $1 of a command that was killed before it could.
 const removeFiles = `for b in ` + fileDirs + `; do if [ -n "$b" ] && [ -d "$b/$1" ]; then rm -rf "$b/$1" || exit 1; fi; done`
+
+// watchFiles removes the directory $1 when the connection closes, which ends its standard input: a command goes
+// on when that happens, or is killed before it could. A line instead says that the command has ended and removed its files
+// itself. What it was making as the connection closed goes the second time.
+const watchFiles = `trap '' HUP
+read -r x && exit 0
+(` + removeFiles + `)
+sleep 2
+` + removeFiles
+
+// guardFiles starts watch, watchFiles, on a machine before the command whose files it is for. over tells it that the
+// command has ended. A machine that takes one session a connection has none: its command removes its files as it ends.
+func guardFiles(cl *ssh.Client, watch string) (over func()) {
+	none := func() {}
+	sess, err := cl.NewSession()
+	if err != nil {
+		return none
+	}
+	in, err := sess.StdinPipe()
+	if err == nil {
+		err = sess.Start(watch)
+	}
+	if err != nil {
+		_ = sess.Close()
+		return none
+	}
+	return func() {
+		_, _ = io.WriteString(in, "\n")
+		_ = sess.Close()
+	}
+}
 
 // removeWait bounds how long the files of a command cut short may take to remove.
 const removeWait = 5 * time.Second

@@ -59,7 +59,7 @@ You can give an agent an item, a collection or your own vault, for 1 to 365 days
 
 ## Use a secret without reading it {#use}
 
-An agent that needs a password or a key for a task can have Beacon put it where it belongs. The agent names the item and gets the result, with `[secret:ITEM]` wherever the value was. **View without secrets** is enough for this.
+An agent that needs a password or a key for a task can have Beacon put it where it belongs. The agent names the item and gets the result, with `[secret:ITEM]` wherever a command or a file has the value. **View without secrets** is enough for this.
 
 | Where it goes | MCP | REST |
 | --- | --- | --- |
@@ -75,10 +75,14 @@ Each use is in the item's activity and the audit log before the value is taken o
 | Item | Goes to | With |
 | --- | --- | --- |
 | API credential | Its endpoint, and paths under it | The secret in its header. The method is its own, or one of its **Other methods** |
-| Login | The host of one of its own `https://` addresses. `uri` chooses between several | The username and password as HTTP Basic, with any method |
+| Login | One of its own `https://` addresses, as far as its [match](#matching) goes: with **Exactly** or **Starts with**, only what matches, otherwise any path on its host. Addresses with **Never match** or **Regular expression** are not used. `uri` chooses between several | The username and password as HTTP Basic, with any method |
 
 - The answer holds the status, the text up to 64 KiB, and the headers for going on: `Link`, `Location`, `Content-Type`, `ETag`, `Last-Modified`, `Retry-After`, `X-Total-Count`, `X-Request-Id` and the rate limits. A redirect is answered, not followed.
-- A request takes up to 20 headers of its own. Refused are the header the secret goes in, `Authorization`, and those that change where a request goes or how it is read, such as `Host`, `X-Forwarded-*`, `X-HTTP-Method-Override`, `Accept-Encoding` and `Range`.
+- An answer that holds the secret is withheld: only its status and a `note` are returned. Some services repeat what they are sent, and whoever sends guesses to one could learn the secret from what is missing in the answer. Each time is recorded and raises the [alert](metrics.md#security-alerts) `SecretReflected`. After 3 within 24 hours, the same person, agent or token gets `secret.reflected` for this item until 24 hours after the first.
+- Agents, tokens and people who may not see the secret can only use one of at least 8 characters. A shorter one could be guessed in this way and answers `secret.too_short`.
+- An answer that is not UTF-8 text comes without its body, because the secret cannot be looked for in it.
+- A request takes up to 20 headers of its own. Refused are the header the secret goes in, `Authorization`, and those that change where a request goes or how it is read, such as `Host`, `X-Forwarded-*`, `Accept-Encoding`, `Accept-Charset`, `Range` and the headers that name another method, such as `X-HTTP-Method-Override`. So are a field `_method` in the query or the body, and a path that leaves the address or is percent-encoded twice.
+- An item with **Ask for my password each time** does not go into a person's own requests.
 - The address must be public, also when its name leads to a private one. To use a service in your own network, an owner adds its host to **Allowed API hosts** (`credentials.allowed_hosts`). With hosts in that list, all others are refused.
 
 ### In a command {#use-command}
@@ -96,7 +100,7 @@ Each use is in the item's activity and the audit log before the value is taken o
 | `id` | The item |
 | `field` | `password`, `username`, `totp` (the current code), `private_key`, `secret` or a custom field's name. Without it, the password of a login, the secret of an API credential or the private key of an SSH key |
 | One of `env` | The environment variable that holds the value |
-| `file` | The environment variable that holds the path of a temporary file with the value. Only the account can read the file, and it is deleted when the command ends. If the connection breaks before that, `note` in the result says where the file is |
+| `file` | The environment variable that holds the path of a temporary file with the value. Only the account can read the file. It is deleted when the command ends, and when the connection breaks. If Beacon cannot tell whether it is gone, `note` in the result names its directory |
 | `stdin` | `true`: the value is the command's standard input |
 
 A command takes up to 20 secrets, and a job takes them for each machine. The value is never on the command line, so the machine's process list does not show it. It needs nothing set up on the machine.
@@ -118,17 +122,27 @@ A new file can be read by the account only (`0600`), and an existing one keeps i
 
 ### What is taken out {#masking}
 
-Beacon looks for the value in the output, the recording, the transcript, the command record, the diff and the chat message before it keeps or answers any of them. It also finds the value written for JSON, HTML, a URL or a shell, and in base64 or hexadecimal.
+Beacon looks for the value in the output, the recording, the transcript, the command record, the diff and the chat message before it keeps or answers any of them. It finds the whole value, also when colours or other control codes of a terminal stand inside it, and in these forms:
+
+| Form | As in |
+| --- | --- |
+| JSON | `\"`, `\u0027` |
+| HTML | `&quot;`, `&#39;`, `&#x27;` |
+| A URL | `%2F`, `%2f`, `+` for a space |
+| A shell's quotes | `printf %q`, `export -p`, `declare -p`, `set` |
+| Base64 and hexadecimal | Also over several lines, or with spaces |
+
+A part of the value stays in the text. If it were taken out, somebody could find the value by guessing one character after the other.
 
 ::: warning
-A secret can still get out in these ways. Let an agent use an item on machines only if you would trust it with the secret there.
+This keeps a secret from getting into a prompt, a record or a chat by accident. It does not stop an agent that sets out to get it: with a shell on a machine, **View without secrets** is enough to do so. Let an agent use an item on machines only if you would trust it with the secret.
 
 - The command changes the value before it prints it: a part of it, reversed, encrypted, or in base64 together with other text.
 - The command sends the value somewhere else, or writes it to a file that is read later.
 - The administrator of the machine, or the same account, looks at the command's environment while it runs.
 :::
 
-Values shorter than 4 characters are refused, because they cannot be told from other text.
+A command or a file takes no value shorter than 4 characters, because it cannot be told from other text.
 
 ### On the agent's own computer {#vault-run}
 
@@ -162,6 +176,8 @@ beacon vault run -env PGPASSWORD="Shop database" -env PGUSER="Shop database:user
 | Generator history | The last 20 values, in the browser tab only |
 | Showing or copying secrets | 60 in ten minutes for each person or agent |
 | Using a secret in a request, a command or a file | 120 a minute for each person or agent |
+| Answers to a request that hold the secret | 3 in 24 hours for each item and person, agent or token |
+| Shortest secret | 8 characters in a request of someone who may not see it, 4 in a command or a file |
 | Secrets in a command or a file | 20 |
 | Opening Sends | 60 a minute for each address; 10 wrong passwords in ten minutes for each Send |
 

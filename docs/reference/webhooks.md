@@ -46,12 +46,13 @@ Every request Beacon sends is a `POST` with JSON, and does not follow redirects.
 | `title`, `text` | The message in words. They hold text from outside: show them as plain text |
 | `alert.id`, `alert.episode` | The alert, and this one failure. The next failure has a new episode |
 | `alert.monitor`, `alert.service` | The monitor's ID, empty for an alert of no monitor, and the service |
+| `alert.raised_by` | The person, agent or token that [raised](metrics.md#raised-alerts) or sent the alert. Absent when Beacon judged it |
 | `alert.reason`, `alert.seen`, `alert.expected` | [Why it fails](monitors.md#reasons), and what the check saw and wanted, where that says more |
 | `alert.url` | The alert's page, after a sign-in |
 
 Answer any `2xx` within 15 seconds. Otherwise Beacon retries after a minute, doubling the wait each time up to an hour, and gives up after a day.
 
-A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` is `firing`, `resolved` or `test`, there is no `title` or `text`, and `alert` has only `id`, `episode`, `severity`, `title` and `url`.
+A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` is `firing`, `resolved` or `test`, there is no `title` or `text`, and `alert` has only `id`, `episode`, `severity`, `title`, `raised_by` and `url`.
 
 ## HTTP callback {#callback}
 
@@ -102,7 +103,7 @@ A channel whose **Payload version** is 1 sends less: `version` is `1`, `event` i
 | `delivery` | This call's ID, the same on every retry. Refuse one you have seen |
 | `at` | When it happened. Refuse one that is old |
 | `hook` | The rule's `id` |
-| `alert` | `id`, `status`, `severity`, `title`, `description`, `service` (`services` when there are several), the common `labels`, how many `alerts` fire, `starts_at` and `resolved_at` |
+| `alert` | `id`, `status`, `severity`, `title`, `description`, `service` (`services` when there are several), the common `labels`, how many `alerts` fire, `raised_by`, `starts_at` and `resolved_at` |
 | `links.alert` | The alert with its evidence and timeline, for a token with `status:read`. `evidence` and `timeline` are the same address |
 | `links.mcp` | Beacon's MCP endpoint |
 | `links.runbook`, `links.dashboard` | From the settings or the rule engine's alert |

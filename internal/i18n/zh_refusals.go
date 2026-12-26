@@ -120,6 +120,8 @@ var zhRefusals = map[string]string{ //nolint:gosec // G101: translations, some o
 	"The file is larger than one attachment may be.":                                           "文件超过单个附件的上限。",
 	"The room for attachments is used up. Delete some first.":                                  "附件空间已用完，请先删除一些。",
 	"The emergency access changed meanwhile. Reload the page.":                                 "紧急访问的状态已变化，请刷新页面。",
+	"The service gave the secret back 3 times. Wait 24 hours.":                                 "服务已 3 次返回这个密钥，请 24 小时后再试。",
+	"The secret is shorter than 8 characters.":                                                 "密钥不足 8 个字符。",
 	"The site has a passkey for this account already.":                                         "这个网站已有此账号的通行密钥。",
 	"You may use this item, but not read it.":                                                  "你可以使用这个条目，但不能查看。",
 	"Enter the password.":                                                                      "请输入密码。",

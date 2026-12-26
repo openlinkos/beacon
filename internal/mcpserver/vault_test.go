@@ -52,7 +52,11 @@ func TestMCPVaultTools(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain")
-		_, _ = w.Write([]byte("you sent " + secret + " to " + r.URL.Path))
+		if r.URL.Path == "/v1/me" {
+			_, _ = w.Write([]byte("you sent " + secret))
+			return
+		}
+		_, _ = w.Write([]byte("this is " + r.URL.Path))
 	}))
 	t.Cleanup(target.Close)
 	uri, _ := url.Parse(target.URL)
@@ -103,8 +107,7 @@ func TestMCPVaultTools(t *testing.T) {
 	if answer, text := call(t, session, "list_secrets", map[string]any{}); answer.IsError || !strings.Contains(text, item.ID) || strings.Contains(text, secret) {
 		t.Fatalf("list: %v %s", answer.IsError, text)
 	}
-	if answer, text := call(t, session, "use_secret", in); answer.IsError || !strings.Contains(text, "200") || strings.Contains(text, secret) ||
-		!strings.Contains(text, "[secret:Team API]") || !strings.Contains(text, "/v1/status") {
+	if answer, text := call(t, session, "use_secret", in); answer.IsError || !strings.Contains(text, "200") || !strings.Contains(text, "this is /v1/status") {
 		t.Fatalf("use: %v %s", answer.IsError, text)
 	}
 	if answer, text := call(t, session, "use_secret", map[string]any{"id": item.ID, "path": "/status", "run": "not a run"}); !answer.IsError || !strings.Contains(text, "bad_input: run is") {
@@ -121,6 +124,15 @@ func TestMCPVaultTools(t *testing.T) {
 		if want := u.Seq > uses[0].Seq-2; (u.Run == "alert-1/delivery-1" && u.Reason == "is it up") != want {
 			t.Errorf("an entry's run and reason: %+v", u)
 		}
+	}
+	for range 3 { // a service that says the secret back
+		if answer, text := call(t, session, "use_secret", map[string]any{"id": item.ID, "path": "/me"}); answer.IsError || strings.Contains(text, "you sent") ||
+			!strings.Contains(text, `"note":"the answer held a secret of this item`) {
+			t.Fatalf("an answer with the secret: %v %s", answer.IsError, text)
+		}
+	}
+	if answer, text := call(t, session, "use_secret", in); !answer.IsError || !strings.Contains(text, "secret.reflected: ") {
+		t.Fatalf("after three answers with the secret: %v %s", answer.IsError, text)
 	}
 	if answer, text := call(t, session, "read_secret", map[string]any{"id": item.ID, "reason": "check"}); !answer.IsError ||
 		!strings.Contains(text, "vault.use_only: this item is granted to you for use only: use_secret") || !strings.Contains(text, "needs a read grant") {
