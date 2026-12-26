@@ -9,9 +9,19 @@
 - With that access, an agent can read, add, change and delete items, import and export them over the API, and give other agents access, within what its owner may do.
 - MCP has two new tools, `save_secret` and `delete_secret`, with which an agent adds, changes and deletes vault items. Their answers show no secrets.
 - `POST /api/v1/silences` silences every alert with the labels you name, for up to 24 hours.
+- **Connect agent** under **User management › Agents** sets an agent's role, machines, vault access and end in one dialog, then shows what to paste into Claude Code, Codex, Cursor, another MCP client such as a hosted chat bot, or the command line.
+- An agent's page shows its role, machines, vault access and end on one tab, and each is changed there.
+- An agent can have an end, after which its tokens, sign-ins and SSH keys stop working.
+- `beacon agent add` prints what to paste into each client, and `beacon setup` ends with how to connect your agent. The role is now set with `-role`; `-preset` still works.
+
+#### Fixed
+
+- The page that opens when a client signs in lists your agents, so that Claude Code signs in as the agent you made for it and not as a second one. When something is wrong there, it says what.
+- A change to an agent's role or machines now reaches clients that signed in through the browser at their next request, without signing in again.
 
 #### Before you upgrade
 
+- A client that signed in through the browser with fewer machines or a lower role than its agent keeps that limit until its sign-in ends, and its agent's page shows it under **Credentials**. Sign in again to have it follow the agent.
 - An operator can now give in an access rule only what they may use themselves. Rules you have stay as they are, and an owner can still give everything.
 - A job someone else saved can now be switched on only by an owner, or by you when your own agent saved it. Before, any operator could. Switching it off and deleting it are as before.
 - An agent with the role **Operator** can now resume SSH access and end sessions and, with access to all machines, change access rules within its own access. A **Custom** agent with `accounts:write` can now manage people and agents. Check your agents under **User management › Agents**, and choose a smaller role where this is too much.

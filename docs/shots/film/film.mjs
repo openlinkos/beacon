@@ -150,7 +150,7 @@ async function people() {
   await chen.call('POST', '/machines/web-1/setup', { username: 'root', private_key: readFileSync(at('root.key'), 'utf8') })
   const { machine } = await chen.call('GET', '/machines/web-1')
   await chen.call('PATCH', '/monitors/shop', { machine: { name: 'web-1', registration: machine.registration } })
-  const added = cli('agent', 'add', 'claude-code', '-owner', 'chen', '-preset', 'oncall', '-machines', 'web-1', '-ssh-key', '@' + at('agent.key.pub'))
+  const added = cli('agent', 'add', 'claude-code', '-owner', 'chen', '-role', 'oncall', '-machines', 'web-1', '-ssh-key', '@' + at('agent.key.pub'))
   writeFileSync(at('agent.token'), added.match(/lbt_\w+/)[0], { mode: 0o600 })
 
   await chen.call('POST', '/notification-channels', { name: 'Ops chat', type: 'webhook', secrets: { url: `http://127.0.0.1:${port.chat}/`, signing_secret: 'film-signing-secret-0123456789' }, default: true, apply_to_all: true })

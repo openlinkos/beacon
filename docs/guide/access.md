@@ -26,7 +26,7 @@ Deleting **Everyone: all machines** immediately disconnects every member no othe
 
 Owners can always use every machine and need no rule.
 
-A member's agent needs a rule of its own, and can use at most the machines that member can.
+An agent's machines are chosen on [its own page](agents.md#change). A rule for an agent only adds machines, clusters or databases to those, so to limit an agent, change its page. It can never use more than its owner can.
 
 ## Take access away {#take-away}
 

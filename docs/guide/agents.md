@@ -1,71 +1,67 @@
 # Authorise an agent
 
-Each agent you connect to Beacon, such as Claude Code or Codex, has an identity of its own. You set its permissions, the machines it can log in to and an expiry, and within those it takes over your work on alerts and machines. When a team connects several agents, each keeps its own access, and what it does is recorded under its own name.
+Each agent you connect to Beacon, such as Claude Code or a chat bot, has an identity of its own. You choose its role, the machines and passwords it may use and until when, and within those it takes over your work on alerts and machines. What it does is recorded under its own name.
 
-A connected agent works when you ask it to. To have it start when an alert fires, add a [self-healing rule](agent-alerts.md#start), which starts it.
+## Connect an agent {#connect}
 
-## Connect Claude Code {#connect}
+1. Under **User management › Agents**, click **Connect agent**.
 
-1. Click your initial at the top right, open **Personal settings › MCP**, copy the Claude Code command and run it in a terminal:
+2. Choose the **Client**, the agent's **Role** and its **Machines**. Under **Vault**, choose what it may use, if anything, and under **Valid for** how long it keeps all this.
 
-   ```bash
-   claude mcp add --transport http --scope user beacon https://beacon.example.com/mcp
-   ```
+   ![The Connect agent dialog with a client, a role, machines and a collection](/media/guide/agent-connect-en.webp)
 
-2. Sign in:
+3. Click **Connect agent**, and paste what the next window shows where the client needs it:
 
-   ```bash
-   claude mcp login beacon
-   ```
+   | Client | What to do |
+   | --- | --- |
+   | Claude Code, Codex | Run the command in a terminal. A page opens in your browser |
+   | Cursor | Put the text in `~/.cursor/mcp.json` |
+   | Another MCP client | Enter the address and the header in its MCP settings |
+   | Command line | Use the token in scripts and with [kubectl](kubernetes.md), the SSH settings with `ssh` |
 
-3. A page opens in your browser. **Agent name** is filled in from the client, for example `claude-code`, and you can change it. Choose its **Permissions**, the **Machines** it can use and how long it is **Valid for**, then click **Allow**.
+   ::: warning
+   A token is shown only once. Copy it before you close the window.
+   :::
 
-   ![The page that asks what the agent may do, on which machines and for how long](/media/guide/agent-consent-en.webp)
+4. For Claude Code and Codex, the page in the browser has your agent chosen already. Click **Allow**.
 
-4. Back in Claude Code, give it something to do, for example: "List the machines in Beacon, and check how much disk web-1 has left."
+   ![The page in the browser, with the agent to sign in as](/media/guide/agent-consent-en.webp)
 
-Other clients sign in on the same page:
+5. Give the agent something to do, for example: "List the machines in Beacon, and check how much disk web-1 has left."
 
-| Client | Add | Sign in |
-| --- | --- | --- |
-| Codex | `codex mcp add beacon --url https://beacon.example.com/mcp` | `codex mcp login beacon` |
-| Cursor | Put `{"mcpServers": {"beacon": {"url": "https://beacon.example.com/mcp"}}}` in `~/.cursor/mcp.json` | In its MCP settings |
-| Any other | The address `https://beacon.example.com/mcp` | As the client asks |
+Clusters and databases need an [access rule](access.md) for the agent as well.
 
-A program that cannot open a web page, such as a script on a server, needs a token instead. Under **User management › Agents**, click **New agent** and choose **Token** under **How it connects**.
+A connected agent works when you ask it to. To have it start when an alert fires, add a [self-healing rule](agent-alerts.md#start).
 
-For an agent to use Kubernetes clusters with `kubectl`, give it a token as well, because access granted in the browser does not cover clusters.
+## Connect a hosted chat bot {#hosted}
 
-## Let an agent use the vault {#secrets}
+A chat bot that runs on its provider's servers reaches Beacon over the internet, so Beacon needs a [public HTTPS address](https.md) first.
 
-When an agent needs something from the vault, you give it access, and each agent's access is its own.
+Choose **Another MCP client**. In the bot's settings, add an MCP server with the **MCP address** as its URL and the **Header** as its request header. Where the bot asks for a token alone, enter the **Token**.
 
-Open the item in the **Vault** and open **Access**. Under **Agent**, enter the agent's name as it was on the page where you allowed it, for example `claude-code`. Choose a permission and for how long, then click **Give access**.
+## Change what it may do {#change}
 
-![An item's Access, being given to an agent](/media/guide/agent-secret-en.webp)
+Open the agent under **User management › Agents**. **Basic** shows its role, machines, vault access and end, and each is changed there. A change takes effect on the agent's next request, without signing in again.
 
-- **View without secrets** is enough for an API credential. Beacon adds the secret and sends the request, and the agent receives the result.
-- **View** also lets the agent read secrets, and every read is recorded.
-- **Edit** and **Manage** let it [look after the items](../reference/vault.md#agents) for you.
+![An agent's page with its role, machines and vault access](/media/guide/agent-page-en.webp)
 
-For a whole collection or **My vault**, click the edit button beside its name and use **Agents** there.
+## Let it use the vault {#secrets}
 
-## See what an agent did {#review}
+On the agent's page, click **Give access** beside **Vault** and choose a collection or **My vault**. For a single item, open it in the **Vault** and use **Access**.
 
-Open **User management › Agents**, open the agent, and choose **Timeline** from its **⋯** menu. The commands it ran, the files it changed and the sessions it opened are listed in order, and you can replay the sessions.
+For an API credential, **View without secrets** is enough: Beacon adds the secret and sends the request, and the agent receives the result. With the [other permissions](../reference/vault.md#agents) it reads secrets or looks after the items for you.
 
-![An agent's page with its role and what it may do now](/media/guide/agent-page-en.webp)
+## See what it did {#review}
 
-## Withdraw an agent's access {#stop}
+On the agent's page, choose **Timeline** from the **⋯** menu. It lists the commands the agent ran, the files it changed and the sessions it opened, which you can replay.
 
-Choose one of these, depending on how much you want to stop:
+## Withdraw its access {#stop}
 
-- **Keep it off the machines**: on the agent's page, click **Edit** and choose **No machines**. Any session it has open is closed immediately.
-- **Disconnect it completely**: on the agent's page, click **Revoke** under **Credentials**. To reconnect, it has to sign in and be allowed again.
+- **Keep it off the machines**: click **Edit** beside **Machines** and choose **No machines**. Its open sessions are closed immediately.
+- **Disconnect it completely**: choose **Delete agent** from the **⋯** menu.
 - **Stop everyone**: under **Bastion › SSH access**, click **Pause all SSH access**. This [pauses](access.md#stop) people as well.
 
 ## Next {#next}
 
 - [Let an agent handle alerts](agent-alerts.md)
-- [Limit the machines the agent can reach](access.md)
 - [See the MCP tools](../reference/mcp.md)

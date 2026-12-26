@@ -10,7 +10,7 @@ Handle the alerts firing in Beacon, and leave the cause and the outcome as a not
 
 What starts an agent when an alert fires is a self-healing rule: the rule sends an HTTP callback to a computer, where `beacon-oncall` receives it and starts Claude Code. So you need a macOS or Linux computer that stays on, with Claude Code signed in. It must be able to open Beacon's **Public address** (under **System settings**), and Beacon must be able to reach its port 17007.
 
-1. Under **User management › Agents**, click **New agent**, so that the agent the rule starts has an identity of its own. Enter a name, choose **Token** under **How it connects** and the machines it can log in to under **Machines**, then click **Make the agent**. The token is shown only once, so copy it now.
+1. Under **User management › Agents**, click **Connect agent**, so that the agent the rule starts has an identity of its own. Choose **Command line** under **Client**, enter a name, choose the machines it can log in to under **Machines**, then click **Connect agent**. The **Token** is shown only once, so copy it now.
 
 2. On that computer, copy the link of the `beacon-oncall` for its system from the [releases page](https://github.com/openlinkos/beacon/releases). Unpack it in a new folder and save the token there as the file `token`:
 

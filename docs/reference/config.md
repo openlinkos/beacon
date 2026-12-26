@@ -9,7 +9,7 @@ import "../.vitepress/reference/ref.css"
 
 # System settings
 
-An owner can change these settings, and so can their agent with the preset [Owner](permissions.md#presets). A change takes effect immediately. Durations are written as `30s`, `5m`, `4h` or `720h`; the console takes days too (`30d`).
+An owner can change these settings, and so can their agent with the role [Owner](permissions.md#presets). A change takes effect immediately. Durations are written as `30s`, `5m`, `4h` or `720h`; the console takes days too (`30d`).
 
 ## System settings › General {#general}
 
@@ -164,7 +164,7 @@ curl -X PATCH https://beacon.example.com/api/v1/settings/alerting \
   -d '{"settings": {"feishu": {"monthly_budget": 20000}}}'
 ```
 
-The token needs `config:write` and `accounts:write`. An agent's, without the preset **Owner**, changes the sections `alerting` and `probe` only. A list, such as `agents` or `routing.routes`, is replaced as a whole. Send `if_version` with the `version` that `GET` returned, and the change is refused if someone else has made one in between (`settings.conflict`).
+The token needs `config:write` and `accounts:write`. An agent's, without the role **Owner**, changes the sections `alerting` and `probe` only. A list, such as `agents` or `routing.routes`, is replaced as a whole. Send `if_version` with the `version` that `GET` returned, and the change is refused if someone else has made one in between (`settings.conflict`).
 
 ### Feishu {#feishu}
 

@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-f4ea8689
+sourceHash: sha256-f482448b
 description: "beacon 和 beacon-probe 的所有命令、示例和参数。"
 pageClass: rf-page
 ---
@@ -143,7 +143,7 @@ docker compose exec beacon beacon machine list
 
 | 命令 | 作用 |
 | --- | --- |
-| `beacon agent add claude-code -owner alice -preset readonly` | 创建 Agent 并输出令牌 |
+| `beacon agent add claude-code -owner alice -role oncall -machines all` | 创建 Agent，输出令牌和每种客户端要用的内容。不写 `-machines` 时不能访问任何机器 |
 | `beacon agent list` | 列出 Agent |
 | `beacon agent machines claude-code web-1,web-2@72h` | 设置 Agent 能使用的机器，可以带截止时间 |
 | `beacon agent remove claude-code` | 移除 Agent 和它的令牌、密钥 |

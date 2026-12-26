@@ -31,7 +31,7 @@ Each permission includes the ones above it. Someone who sees an item through sev
 | Who | May |
 | --- | --- |
 | Anyone | Use their own vault. Nobody else sees it, except the agents and emergency contacts they let in |
-| Owner, and their agent with the preset [Owner](permissions.md#presets) | Manage all collections and export them together, change **Vault › Settings** |
+| Owner, and their agent with the role [Owner](permissions.md#presets) | Manage all collections and export them together, change **Vault › Settings** |
 | Vault admin (**Vault › Settings**, `credentials.admins`) | Manage all collections and export them together |
 
 - A shared item never becomes a personal one again. **Clone** makes a personal copy, without attachments and passkeys.
@@ -51,7 +51,7 @@ You can give an agent an item, a collection or your own vault, for 1 to 365 days
 | **Manage** | `manage` | Also delete items for good, change the collection's name and members, and give other agents access |
 
 - An item or a collection is given by someone with **Manage** on it. Your own vault opens to your own agents only: click the edit button beside **My vault**. While an agent has access to it, nobody but you can give that agent a token or an SSH key.
-- The agent needs the scope `secrets:use`, which every preset has. It can never do more with an item than its owner can, and loses the access when its owner does.
+- The agent needs the scope `secrets:use`, which every role but **Custom** has. It can never do more with an item than its owner can, and loses the access when its owner does.
 - An agent that gives another agent access gives no more than its own permission, and for no longer.
 - An agent exports a collection only when its owner manages it. Its files leave out passkeys.
 - Emergency access, Sends, favourites, and making or using passkeys stay with people.
