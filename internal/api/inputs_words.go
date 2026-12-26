@@ -297,9 +297,6 @@ func (s *Server) inputUse(c inputCall, t *InputTarget, r store.InputRequest) *In
 		}
 		var facts []InputFact
 		goes, facts = s.channelGoes(c, saved)
-		for i, f := range facts {
-			facts[i].Value, facts[i].New = plainAddresses(f.Value), plainAddresses(f.New)
-		}
 		facts = slices.DeleteFunc(facts, func(f InputFact) bool { return f.Value == "" && f.New == "" })
 		use.Facts = append(facts, slices.DeleteFunc(use.Facts, func(f InputFact) bool { return f.leads })...) // what else it changes
 	}

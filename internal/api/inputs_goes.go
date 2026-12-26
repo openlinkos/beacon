@@ -85,20 +85,22 @@ func (s *Server) channelGoes(c inputCall, saved *store.NotificationChannel) (g g
 		}
 	}
 	t := &InputTarget{}
-	row := func(label, name, usual string, words func(string) string) {
-		was, next := "", cmp.Or(settings[name], usual)
+	row := func(name, usual string) (was, next string, blank bool) {
+		next = cmp.Or(settings[name], usual)
 		if saved != nil {
 			was = cmp.Or(saved.Settings[name], usual)
 		} else if next == usual { // what nobody chose
 			was = usual
 		}
-		t.server(c, label, words(was), words(next), blankIn(c.body, "settings."+name))
+		return was, next, blankIn(c.body, "settings."+name)
 	}
 	if typ == "email" {
-		as := func(v string) string { return v }
-		row(i18n.T(c.lang, "Mail server"), "host", "", as)
-		row(i18n.T(c.lang, "Port"), "port", "587", as)
-		row(i18n.T(c.lang, "Encryption"), "security", "starttls", func(v string) string { return encryption(c.lang, v) })
+		was, next, blank := row("host", "")
+		t.server(c, i18n.T(c.lang, "Mail server"), was, next, blank)
+		was, next, blank = row("port", "587")
+		t.server(c, i18n.T(c.lang, "Port"), was, next, blank)
+		was, next, blank = row("security", "starttls")
+		t.told(c, i18n.T(c.lang, "Encryption"), encryption(c.lang, was), encryption(c.lang, next), blank)
 		return g, t.Facts
 	}
 	was := ""
@@ -140,6 +142,11 @@ func encryption(l i18n.Lang, how string) string {
 // server adds a fact that says to which server the values go: now, and next, once the call is made. blank says that
 // the person fills it in, and not whoever asks.
 func (t *InputTarget) server(c inputCall, label, now, next string, blank bool) {
+	t.told(c, label, plainAddresses(now), plainAddresses(next), blank)
+}
+
+// told is server for what is said in words of Beacon's.
+func (t *InputTarget) told(c inputCall, label, now, next string, blank bool) {
 	f := InputFact{Label: label, Value: now, goes: true, leads: !blank}
 	if next != now {
 		f.New = cmp.Or(next, i18n.T(c.lang, "None"))
@@ -153,7 +160,7 @@ func settingsOnce(c inputCall, now config.Config) config.Config {
 	if given == nil {
 		return now
 	}
-	all := map[string]any{}
+	all := given
 	switch c.route.Name() {
 	case "POST " + prefix + "settings/alerting/test": // by the settings as they are, but for the app's edition
 		if domain, _ := in(given, "feishu.domain").(string); domain != "" {
@@ -165,8 +172,6 @@ func settingsOnce(c inputCall, now config.Config) config.Config {
 		for k, v := range given {
 			all[k] = mergePatch(all[k], v)
 		}
-	default:
-		all = given
 	}
 	b, _ := json.Marshal(all)
 	var next config.Config

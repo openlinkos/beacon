@@ -159,11 +159,6 @@ func (s *Server) inputTarget(c inputCall) *InputTarget {
 		return nil
 	}
 	t.Facts = slices.DeleteFunc(t.Facts, func(f InputFact) bool { return f.Value == "" && f.New == "" })
-	for i, f := range t.Facts {
-		if f.leads || t.Kind == "channel" {
-			t.Facts[i].Value, t.Facts[i].New = plainAddresses(f.Value), plainAddresses(f.New)
-		}
-	}
 	b, _ := json.Marshal([]any{t.Kind, t.Gone, t.state}) // which read the same in each language
 	sum := sha256.Sum256(b)
 	t.Version = hex.EncodeToString(sum[:16])
@@ -223,9 +218,20 @@ var goesTo = map[string]bool{"API server": true, "Address": true, "Through": tru
 func (t *InputTarget) fact(c inputCall, label, now string, next any) {
 	t.named(c, i18n.T(c.lang, label), now, next)
 	f := &t.Facts[len(t.Facts)-1]
+	if f.leads, f.goes = goesTo[label]; f.leads && label != "Encryption" { // which is in words
+		f.plain(next)
+	}
 	_, blank, _ := blankOf(asObject(next))
-	f.leads, f.goes = goesTo[label]
 	f.leads = f.leads && !blank
+}
+
+// plain writes the names of servers in f by what is looked up for them (plainAddresses), of what it is now and of next,
+// which it becomes, and leaves the words that stand for no value as they are.
+func (f *InputFact) plain(next any) {
+	f.Value = plainAddresses(f.Value)
+	if text, _ := shownValue(next); text != "" {
+		f.New = plainAddresses(f.New)
+	}
 }
 
 // named is a fact whose label is in the reader's language already, or a name.
@@ -413,13 +419,12 @@ func (s *Server) machineTarget(c inputCall) *InputTarget {
 	if t.Gone = !ok; t.Gone {
 		return t
 	}
-	address := x.Address
+	t.fact(c, "Address", x.Address, in(c.body, "address"))
 	if x.Connector() {
-		address = i18n.T(c.lang, "It connects to Beacon")
+		t.Facts[len(t.Facts)-1].Value = i18n.T(c.lang, "It connects to Beacon")
 	} else {
 		t.going.to(x.Address, x.Protocol == store.ProtocolTelnet)
 	}
-	t.fact(c, "Address", address, in(c.body, "address"))
 	t.route(c, s.machinesTo(x.Gateway), "gateway")
 	if x.Protocol == store.ProtocolTelnet {
 		t.fact(c, "Encryption", encryption(c.lang, "none"), nil)
@@ -490,7 +495,10 @@ func (s *Server) channelTarget(c inputCall) *InputTarget {
 			next = f.Default
 		}
 		t.named(c, f.Name, cmp.Or(x.Settings[f.Name], f.Default), next)
-		t.Facts[len(t.Facts)-1].leads, _ = channels.Destination(x.Type, f.Name) // which channelGoes tells in words
+		to := &t.Facts[len(t.Facts)-1]
+		if to.leads, _ = channels.Destination(x.Type, f.Name); to.leads { // which channelGoes tells in words
+			to.plain(next)
+		}
 	}
 	t.ChangedBy, t.ChangedAt = x.By, x.Updated
 	t.state = []any{x.ID, x.Created, x.Version}
@@ -545,7 +553,11 @@ func (s *Server) settingsTarget(c inputCall) *InputTarget {
 			}
 			return text
 		}
-		t.server(c, x.label, words(now, view.Settings), words(next, once), blankIn(c.body, "settings."+x.path))
+		add := t.server
+		if x.path == "email.security" {
+			add = t.told
+		}
+		add(c, x.label, words(now, view.Settings), words(next, once), blankIn(c.body, "settings."+x.path))
 		f := &t.Facts[len(t.Facts)-1]
 		f.goes, f.leads = by[x.path], f.leads && by[x.path]
 	}

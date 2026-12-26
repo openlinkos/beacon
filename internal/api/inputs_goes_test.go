@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ func (x *filledEnv) used(b *browser, id string) (use map[string]any, facts map[s
 		}
 		facts[fmt.Sprint(m["label"])] = text
 	}
+	x.alike(id)
 	return use, facts, view
 }
 
@@ -272,7 +274,7 @@ func TestAnyAgentsChangeIsPointedOut(t *testing.T) {
 	}
 	real := x.s.Auth.Now
 	x.s.Auth.Now = func() time.Time { return time.Now().Add(lately + time.Hour) }
-	target := x.s.inputTarget(inputCallOf(t, x, ask()))
+	target := x.s.inputTarget(inputCallOf(t, x, ask(), i18n.EN))
 	x.s.Auth.Now = real
 	if target.AgentChanged != nil {
 		t.Errorf("more than a week ago: %v", target.AgentChanged)
@@ -280,7 +282,7 @@ func TestAnyAgentsChangeIsPointedOut(t *testing.T) {
 }
 
 // inputCallOf is the prepared call of the request id, as its dialog reads it.
-func inputCallOf(t *testing.T, x *filledEnv, id string) inputCall {
+func inputCallOf(t *testing.T, x *filledEnv, id string, lang i18n.Lang) inputCall {
 	t.Helper()
 	r, body, _ := x.e.Store.Input(id)
 	o, err := x.s.inputRoute(r.Method, r.Path)
@@ -288,5 +290,34 @@ func inputCallOf(t *testing.T, x *filledEnv, id string) inputCall {
 	if err != nil || doc == nil {
 		t.Fatal(err)
 	}
-	return newInputCall(o, r, doc, i18n.EN)
+	return newInputCall(o, r, doc, lang)
+}
+
+// alike fails where the dialog of the request id warns of something in Chinese that it does not in English, tells of
+// more or less, or takes a word of Beacon's for the name of a server.
+func (x *filledEnv) alike(id string) {
+	t := x.t
+	t.Helper()
+	r, _, _ := x.e.Store.Input(id)
+	var said [2][]InputFact
+	var warns [2]string
+	for i, lang := range []i18n.Lang{i18n.EN, i18n.ZH} {
+		c := inputCallOf(t, x, id, lang)
+		target := x.s.inputTarget(c)
+		use := x.s.inputUse(c, target, r)
+		said[i] = use.Facts
+		if target != nil {
+			said[i] = append(slices.Clone(use.Facts), target.Facts...)
+		}
+		warns[i] = fmt.Sprint(use.Given, use.Unencrypted, use.Lookalike)
+	}
+	if warns[0] != warns[1] || len(said[0]) != len(said[1]) {
+		t.Errorf("%s: warnings %s in English and %s in Chinese, of %v and %v", r.Path, warns[0], warns[1], said[0], said[1])
+	}
+	for i := range min(len(said[0]), len(said[1])) {
+		en, zh := said[0][i], said[1][i]
+		if strings.Contains(zh.Value+zh.New, "xn--") != strings.Contains(en.Value+en.New, "xn--") {
+			t.Errorf("%s: %v in English is %v in Chinese", r.Path, en, zh)
+		}
+	}
 }
