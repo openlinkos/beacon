@@ -867,6 +867,9 @@ func (s *Service) writeWith(ctx context.Context, resolve func(*state) (who, erro
 		if err != nil {
 			return err
 		}
+		if err := st.expected(ctx); err != nil {
+			return err
+		}
 		st.run, st.why = runOf(ctx)
 		if err := fn(st, w); err != nil {
 			return err

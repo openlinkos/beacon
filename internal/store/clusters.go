@@ -227,6 +227,9 @@ func (s *Store) AddCluster(c Cluster, replace bool, actor, via string, seal func
 			if !replace {
 				return fmt.Errorf("%w: a cluster is called %q already", ErrExists, c.Name)
 			}
+			if err := s.unheld(ClusterTarget(c.Name)); err != nil {
+				return err
+			}
 			before = &old
 			action = "cluster_replace"
 		}
@@ -268,6 +271,9 @@ func (s *Store) UpdateCluster(name string, ifVersion int64, actor, via string, c
 		if ifVersion != 0 && ifVersion != old.Version {
 			return ErrConflict
 		}
+		if err := s.unheldVersion(ClusterTarget(name)); err != nil {
+			return err
+		}
 		before = old
 		c := old
 		c.Labels, c.Groups, c.Sealed = maps.Clone(old.Labels), slices.Clone(old.Groups), slices.Clone(old.Sealed)
@@ -308,6 +314,9 @@ func (s *Store) DeleteCluster(name, actor, via string, check ClusterCheck, why .
 			if err := check(&old, nil); err != nil {
 				return err
 			}
+		}
+		if err := s.unheld(ClusterTarget(name)); err != nil {
+			return err
 		}
 		if err := tx.Delete(bucketClusters, []byte(name)); err != nil {
 			return err

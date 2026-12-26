@@ -359,6 +359,16 @@ func credentialOf(token, cert, key string) (credential, bool, error) {
 	return credential{}, false, nil
 }
 
+// Pointing is where a cluster made of in points: its API server, and what that one's certificate is checked against.
+// Of a kubeconfig that is refused it says nothing.
+func (in ClusterInput) Pointing() store.Cluster {
+	if strings.TrimSpace(in.Kubeconfig) != "" {
+		imp, _ := ImportKubeconfig([]byte(in.Kubeconfig), in.Context)
+		return store.Cluster{Server: imp.Server, CA: imp.CA, Insecure: imp.Insecure, TLSServerName: imp.TLSServerName}
+	}
+	return store.Cluster{Server: in.Server, CA: strings.TrimSpace(in.CA), Insecure: in.Insecure, TLSServerName: in.TLSServerName}
+}
+
 // Add adds a cluster for who.
 func (s *Service) Add(ctx context.Context, who sshgate.Actor, in ClusterInput) (ClusterView, error) {
 	c := store.Cluster{Name: strings.TrimSpace(in.Name), Server: in.Server, CA: strings.TrimSpace(in.CA), Insecure: in.Insecure,
@@ -426,6 +436,29 @@ type ClusterUpdate struct {
 	IfVersion     int64              `json:"if_version,omitempty"`
 }
 
+// Pointing is c with where in points it: its API server, and what that one's certificate is checked against.
+func (in ClusterUpdate) Pointing(c store.Cluster) store.Cluster {
+	if in.Server != nil {
+		c.Server = strings.TrimSpace(*in.Server)
+	}
+	if in.CA != nil {
+		c.CA = strings.TrimSpace(*in.CA)
+		if c.CA != "" && in.Insecure == nil {
+			c.Insecure = false
+		}
+	}
+	if in.Insecure != nil {
+		c.Insecure = *in.Insecure
+		if c.Insecure && in.CA == nil {
+			c.CA = ""
+		}
+	}
+	if in.TLSServerName != nil {
+		c.TLSServerName = *in.TLSServerName
+	}
+	return c
+}
+
 // sendsElsewhere reports whether b, changed from a, would send the token a keeps to another server, or to one
 // whose certificate is checked less or against something else. A client certificate's key is never sent.
 func sendsElsewhere(a, b store.Cluster) bool {
@@ -459,27 +492,12 @@ func (s *Service) Update(ctx context.Context, who sshgate.Actor, name string, in
 	}
 	before, after, err := s.d.Store.UpdateCluster(name, in.IfVersion, who.Name, who.Via, func(c *store.Cluster) error {
 		was := *c
+		*c = in.Pointing(*c)
 		if in.Server != nil {
-			c.Server = strings.TrimSpace(*in.Server)
 			c.Local = cli(who)
 			if localServer(c.Server) && !cli(who) && !s.d.LocalClusters {
 				return fmt.Errorf("%w: %s is this host's own address or link; only beacon kube on the host puts a cluster there", ErrForbidden, c.Server)
 			}
-		}
-		if in.CA != nil {
-			c.CA = strings.TrimSpace(*in.CA)
-			if c.CA != "" && in.Insecure == nil {
-				c.Insecure = false
-			}
-		}
-		if in.Insecure != nil {
-			c.Insecure = *in.Insecure
-			if c.Insecure && in.CA == nil {
-				c.CA = ""
-			}
-		}
-		if in.TLSServerName != nil {
-			c.TLSServerName = *in.TLSServerName
 		}
 		if in.Impersonate != nil {
 			c.Impersonate = *in.Impersonate

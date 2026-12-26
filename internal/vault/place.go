@@ -1,6 +1,8 @@
 package vault
 
 import (
+	"context"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -20,36 +22,90 @@ type Kept struct {
 	Revision    int64
 	Updated     time.Time
 	UpdatedBy   string
+
+	asked whereabouts // what it is the answer to
 }
 
-// look runs fn on the vault as it is, for Beacon itself, with every person and agent who may have access.
-func (s *Service) look(fn func(st *state, all []who) error) error {
-	var people, agents []string
-	for _, a := range s.d.Store.Accounts() {
-		people = append(people, a.Username)
+// whereabouts is an item, or where a new one would go, as someone asks for it.
+type whereabouts struct {
+	viewer, item, owner string
+	collections         []string
+}
+
+// everyone are all people and agents who may have access to the vault.
+func (st *state) everyone() (all []who) {
+	s := st.s
+	people, agents := s.d.Store.TeamNames(st.tx)
+	for _, name := range people {
+		if w, ok := s.personWho(st.tx, name); ok {
+			w.direct = true // emergency access reads too
+			all = append(all, w)
+		}
 	}
-	for _, a := range s.d.Store.Agents("") {
-		agents = append(agents, a.Name)
+	for _, name := range agents {
+		if p, a, ok := s.d.Store.TeamAgent(st.tx, name); ok && p.Has(UseScope) {
+			all = append(all, who{p: p, user: p.User, agent: &a, owner: s.administers(p, s.groupsOf(st.tx, p.User))})
+		}
 	}
-	return s.d.Store.Storage().View(func(tx kv.Tx) error {
+	return all
+}
+
+// look is where the vault keeps what at asks for now.
+func (s *Service) look(at whereabouts) (out Kept, err error) {
+	err = s.d.Store.Storage().View(func(tx kv.Tx) error {
 		st, err := s.newState(tx)
 		if err != nil {
 			return err
 		}
-		var all []who
-		for _, name := range people {
-			if w, ok := s.personWho(tx, name); ok {
-				w.direct = true // emergency access reads too
-				all = append(all, w)
-			}
-		}
-		for _, name := range agents {
-			if p, a, ok := s.d.Store.TeamAgent(tx, name); ok && p.Has(UseScope) {
-				all = append(all, who{p: p, user: p.User, agent: &a, owner: s.administers(p, s.groupsOf(tx, p.User))})
-			}
-		}
-		return fn(st, all)
+		out, err = st.kept(at)
+		return err
 	})
+	return out, err
+}
+
+// kept is where what at asks for is kept in st, when its viewer sees it.
+func (st *state) kept(at whereabouts) (Kept, error) {
+	all := st.everyone()
+	it := &itemRow{Collections: at.collections}
+	switch {
+	case at.item != "":
+		if it = st.item(at.item); it == nil || !sees(all, at.viewer, func(w who) access { return st.itemAccess(w, it) }) {
+			return Kept{}, ErrNotFound
+		}
+	case len(at.collections) == 0:
+		if it.Owner = at.owner; at.viewer != at.owner {
+			return Kept{}, ErrNotFound
+		}
+	default:
+		for _, id := range at.collections {
+			if !sees(all, at.viewer, func(w who) access { return st.collAccess(w, id) }) {
+				return Kept{}, ErrNotFound
+			}
+		}
+	}
+	out := st.placed(it, all)
+	out.asked = at
+	return out, nil
+}
+
+type keptKey struct{}
+
+// Expecting has every change of the vault made with the context it answers refused with ErrConflict once one of kept,
+// as PlaceOf and PlaceIn told it, is not as it was: another item, address, collection or reader. That is found in the
+// transaction of the change, so nothing comes between the two.
+func Expecting(ctx context.Context, kept ...Kept) context.Context {
+	return context.WithValue(ctx, keptKey{}, kept)
+}
+
+// expected is nil when the vault is as Expecting has it.
+func (st *state) expected(ctx context.Context) error {
+	kept, _ := ctx.Value(keptKey{}).([]Kept)
+	for _, was := range kept {
+		if now, err := st.kept(was.asked); err != nil || !reflect.DeepEqual(now, was) {
+			return ErrConflict
+		}
+	}
+	return nil
 }
 
 // placed is where it is kept, and who of all reads it there.
@@ -83,38 +139,12 @@ func sees(all []who, name string, ok func(who) access) bool {
 
 // PlaceOf is where the item id is kept, for viewer.
 func (s *Service) PlaceOf(viewer, id string) (Kept, error) {
-	var out Kept
-	err := s.look(func(st *state, all []who) error {
-		it := st.item(id)
-		if it == nil || !sees(all, viewer, func(w who) access { return st.itemAccess(w, it) }) {
-			return ErrNotFound
-		}
-		out = st.placed(it, all)
-		return nil
-	})
-	return out, err
+	return s.look(whereabouts{viewer: viewer, item: id})
 }
 
 // PlaceIn is where an item in collections is kept, for viewer, or without any an item in the personal vault of owner.
 func (s *Service) PlaceIn(viewer, owner string, collections []string) (Kept, error) {
-	var out Kept
-	err := s.look(func(st *state, all []who) error {
-		it := &itemRow{Collections: collections}
-		if len(collections) == 0 {
-			it.Owner = owner
-			if viewer != owner {
-				return ErrNotFound
-			}
-		}
-		for _, id := range collections {
-			if !sees(all, viewer, func(w who) access { return st.collAccess(w, id) }) {
-				return ErrNotFound
-			}
-		}
-		out = st.placed(it, all)
-		return nil
-	})
-	return out, err
+	return s.look(whereabouts{viewer: viewer, owner: owner, collections: collections})
 }
 
 // OwnerOf is whose personal vault holds the item id: "" when it is shared, or there is none.

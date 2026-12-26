@@ -332,7 +332,7 @@ func (s *Store) PatchMachineMetadata(name string, patch MachineMetadataUpdate, r
 			return nil
 		}
 		if after.Gateway != before.Gateway { // a change of route: through a gateway that may be one, to no other machine's
-			if err := s.unheld(MachineHold(name)); err != nil {
+			if err := s.unheldVersion(MachineHold(name)); err != nil {
 				return err
 			}
 			if err := checkGateway(tx, after); err != nil {
