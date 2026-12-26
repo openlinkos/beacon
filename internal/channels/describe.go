@@ -75,7 +75,7 @@ func Describe(typ string) string {
 
 // Named are the types a text names, such as "add a google chat channel".
 func Named(text string) []string {
-	words := " " + strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') }), " ") + " "
+	words := " " + strings.Join(strings.FieldsFunc(strings.ToLower(text), func(r rune) bool { return (r < 'a' || r > 'z') && (r < '0' || r > '9') }), " ") + " "
 	return slices.DeleteFunc(slices.Clone(Types), func(typ string) bool {
 		name := strings.ReplaceAll(typ, "_", " ")
 		return !strings.Contains(words, " "+name+" ") && !strings.Contains(words, " "+strings.ReplaceAll(name, " ", "")+" ")

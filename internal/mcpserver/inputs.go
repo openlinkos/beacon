@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -63,7 +64,7 @@ func inputError(err error) error {
 	var p *api.InputProblem
 	switch {
 	case errors.As(err, &p):
-		return errors.New(p.Code + ": " + p.Msg)
+		return errors.New(p.Code + ": " + strings.TrimPrefix(p.Msg, "bad input: "))
 	case errors.Is(err, store.ErrTooManyInputs):
 		return errors.New("input.too_many: " + err.Error())
 	case errors.Is(err, store.ErrUnrecorded):
