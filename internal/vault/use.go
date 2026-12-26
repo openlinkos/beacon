@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -137,7 +138,7 @@ type UseInput struct {
 }
 
 // UseResult is what the service answered: the status, the headers a caller goes on from (answerHeaders) and
-// the body. An answer that holds one of the item's secrets is its status alone, and one whose text could not
+// the body. An answer that holds the secret that was sent is its status alone, and one whose text could not
 // be read is without its body; Note says so.
 type UseResult struct {
 	Status      int               `json:"status"`
@@ -159,7 +160,7 @@ const (
 )
 
 const (
-	noteReflected = "the answer held a secret of this item, so only its status is given. It is recorded, and the recipients of alerts are told. " +
+	noteReflected = "the answer held the secret that was sent, so only its status is given. It is recorded, and the recipients of alerts are told. " +
 		"Whoever may use the item but not read it cannot use it in requests now, until a person or an agent who may manage it resumes its use"
 	noteUnread = "the body is left out: it is not UTF-8 text, so the secret could not be looked for in it"
 )
@@ -430,8 +431,11 @@ func originOf(address string) string {
 // such, which alerts (package watch), and locks the item, as failed sign-ins lock an account: nobody who may not read
 // it uses it in a request, whoever's answer it was, until whoever may manage it resumes that (ResumeUse).
 //
-// The secret is looked for in what the service sent alone. What the caller sent is recorded as they wrote it: they know
-// it, and a record that hid the secret there would say which of their guesses it is.
+// The secret is looked for in what the service sent alone, and it is the one secret that is looked for: the one this
+// request had. No service gives back what it never got, and an answer withheld for a hidden field or an earlier password
+// would say of a caller's guess at those that it is right, where nobody asked how easily they are guessed (ErrTooWeak).
+// What the caller sent is recorded as they wrote it: they know it, and a record that hid the secret there would say which
+// of their guesses it is.
 func (s *Service) Use(ctx context.Context, p store.Principal, via, id string, in UseInput) (UseResult, error) {
 	if err := s.limits.take("use:"+p.Key(), 120, time.Minute); err != nil {
 		return UseResult{}, err
@@ -568,14 +572,13 @@ func (s *Service) ResumeUse(ctx context.Context, p store.Principal, via, id stri
 }
 
 // request sends the request with row's secret, once fit has nothing against it, and reads its answer. found: the
-// answer held one of the item's secrets.
+// answer held that secret.
 func (s *Service) request(ctx context.Context, row *itemRow, method, address string, in UseInput, fit func(secret string) error) (out UseResult, found bool, err error) {
 	no := func(err error) (UseResult, bool, error) { return UseResult{}, false, err }
 	c, err := s.unseal(row)
 	if err != nil {
 		return no(err)
 	}
-	masks := mask.New(slices.DeleteFunc(maskOf(labelOf(row), &c), func(x mask.Secret) bool { return tooShort(x.Value) })...)
 	if in.Query != "" {
 		address += "?" + in.Query
 	}
@@ -596,6 +599,7 @@ func (s *Service) request(ctx context.Context, row *itemRow, method, address str
 	if in.ContentType != "" {
 		req.Header.Set("Content-Type", in.ContentType)
 	}
+	var sent []string // the secret, and as HTTP Basic sends it
 	switch h := row.Summary.HeaderName; {
 	case row.Type == TypeLogin:
 		user, password := str(c.Login.Username), str(c.Login.Password)
@@ -606,6 +610,7 @@ func (s *Service) request(ctx context.Context, row *itemRow, method, address str
 			return no(err)
 		}
 		req.SetBasicAuth(user, password)
+		sent = []string{password, base64.StdEncoding.EncodeToString([]byte(user + ":" + password))}
 	case c.API == nil || str(c.API.Secret) == "":
 		return no(inputErr("the item has no secret to send"))
 	default:
@@ -613,11 +618,19 @@ func (s *Service) request(ctx context.Context, row *itemRow, method, address str
 		if err := fit(secret); err != nil {
 			return no(err)
 		}
+		sent = []string{secret}
 		if h == "" || strings.EqualFold(h, "Authorization") {
 			h, secret = "Authorization", "Bearer "+secret
 		}
 		req.Header.Set(h, secret)
 	}
+	var secrets []mask.Secret
+	for _, v := range sent {
+		if !tooShort(v) {
+			secrets = append(secrets, mask.Secret{Value: v, Label: labelOf(row)})
+		}
+	}
+	masks := mask.New(secrets...)
 	res, err := s.http.Do(req)
 	if errors.Is(err, errPrivateAddress) {
 		return no(errPrivateAddress)

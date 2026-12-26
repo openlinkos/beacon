@@ -703,6 +703,56 @@ func (w waiting) RoundTrip(r *http.Request) (*http.Response, error) {
 	return w.RoundTripper.RoundTrip(r)
 }
 
+// TestUseLooksForWhatItSentAlone: a guess at a hidden field, an earlier password or a TOTP secret comes back as it was
+// written, however easily it is guessed, for the request had none of them. The password it had is withheld, and its form
+// in HTTP Basic.
+func TestUseLooksForWhatItSentAlone(t *testing.T) {
+	e := newEnv(t)
+	srv := e.upstream(func(w http.ResponseWriter, _ *http.Request, body string) {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("X-Request-Id", body)
+		_, _ = io.WriteString(w, body)
+	})
+	const earlier, now, pin, totp = "Summer2024", "k9Zq4vN7LxW2pT8r", "20241225", "JBSWY3DPEHPK3PXP"
+	fields := []Field{{Name: "Recovery PIN", Type: FieldHidden, Value: s(pin)}}
+	login, err := e.v.CreateItem(e.ctx, e.alice, "console", ItemInput{Type: TypeLogin, Name: s("Upstream"), CollectionIDs: &[]string{e.collection("Services").ID}, Content: Content{
+		Login: &Login{Username: s("app"), Password: s(earlier), TOTP: s(totp), URIs: []URI{{URI: srv.URL}}}, Fields: fields}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if login, err = e.v.SetPassword(e.ctx, e.alice, "console", login.ID, now, login.Revision); err != nil {
+		t.Fatal(err)
+	}
+	api := e.api(srv.URL, now, API{Methods: []string{"POST"}})
+	if api, err = e.v.UpdateItem(e.ctx, e.alice, "console", api.ID, ItemInput{Revision: api.Revision, Content: Content{Fields: fields}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range []Item{login, api} {
+		e.give(e.alice, "duty-agent", ModeUse, GrantInput{ItemID: it.ID})
+		for _, guess := range []string{"Winter2023", earlier, "Autumn2024", "20241224", pin, totp, strings.Join([]string{earlier, pin, totp}, " ")} {
+			res, err := e.v.Use(e.ctx, e.agent, "mcp", it.ID, UseInput{Method: "POST", Body: guess})
+			if err != nil || res.Body != guess || res.Headers["X-Request-Id"] != guess || res.Note != "" {
+				t.Errorf("%s, a guess of %q: %+v %v", it.Name, guess, res, err)
+			}
+		}
+		if got, err := e.v.Get(e.alice, it.ID); err != nil || !got.UseSuspendedAt.IsZero() {
+			t.Errorf("%s is locked by guesses at what was not sent: %v", it.Name, err)
+		}
+	}
+	sent := map[string]Item{now: api, "it is " + now: login, base64.StdEncoding.EncodeToString([]byte("app:" + now)): login}
+	for text, it := range sent {
+		if _, err := e.v.ResumeUse(e.ctx, e.alice, "console", it.ID); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := e.v.Use(e.ctx, e.agent, "mcp", it.ID, UseInput{Method: "POST", Body: text}); err != nil || !reflect.DeepEqual(res, UseResult{Status: 200, Note: noteReflected}) {
+			t.Errorf("%s, %q, which was sent: %+v %v", it.Name, text, res, err)
+		}
+		if got, err := e.v.Get(e.alice, it.ID); err != nil || got.UseSuspendedAt.IsZero() {
+			t.Errorf("%s is not locked by %q: %v", it.Name, text, err)
+		}
+	}
+}
+
 // TestUseRefusesAShortSecret: whoever may not see it could try them all.
 func TestUseRefusesAShortSecret(t *testing.T) {
 	e := newEnv(t)
@@ -729,7 +779,7 @@ func TestUseRefusesAShortSecret(t *testing.T) {
 		}
 		asked = false
 	}
-	// a short value beside the secret is not looked for: it would confirm a guess, and is in many an answer by chance
+	// a short value beside the secret is not looked for either (TestUseLooksForWhatItSentAlone)
 	long := e.api(srv.URL, "sk-live-0123456789", API{HeaderName: s("X-Other"), Method: s("POST")})
 	if _, err := e.v.UpdateItem(e.ctx, e.alice, "console", long.ID, ItemInput{Revision: long.Revision, Content: Content{Fields: []Field{{Name: "PIN", Type: FieldHidden, Value: s("4821")}}}}); err != nil {
 		t.Fatal(err)

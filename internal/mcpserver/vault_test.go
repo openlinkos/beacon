@@ -127,7 +127,7 @@ func TestMCPVaultTools(t *testing.T) {
 	}
 	// a service that says the secret back
 	if answer, text := call(t, session, "use_secret", map[string]any{"id": item.ID, "path": "/me"}); answer.IsError || strings.Contains(text, "you sent") ||
-		!strings.Contains(text, `"note":"the answer held a secret of this item`) {
+		!strings.Contains(text, `"note":"the answer held the secret that was sent`) {
 		t.Fatalf("an answer with the secret: %v %s", answer.IsError, text)
 	}
 	if answer, text := call(t, session, "use_secret", in); !answer.IsError || !strings.Contains(text, "secret.reflected: ") {
@@ -363,7 +363,7 @@ func TestAReflectedSecretIsResumedOverTheAPI(t *testing.T) {
 		t.Helper()
 		return callAPIWith(t, sessions[agent], args{"method": "POST", "path": "/api/v1/vault/items/" + item.ID + "/use/resume"})
 	}
-	if ok, text := use("first", "/me"); !ok || !strings.Contains(text, "the answer held a secret") {
+	if ok, text := use("first", "/me"); !ok || !strings.Contains(text, "the answer held the secret") {
 		t.Fatalf("the first: %s", text)
 	}
 	for _, agent := range []string{"first", "second"} {
