@@ -180,13 +180,13 @@ func principal(ctx context.Context) (store.Principal, bool) {
 	return p, ok
 }
 
-// needPrincipal checks a required scope and keeps the caller's resolved credential restrictions.
+// needPrincipal checks a required scope (none given: any credential will do) and keeps the caller's resolved credential restrictions.
 func needPrincipal(ctx context.Context, scopes ...string) (store.Principal, error) {
 	p, err := caller(ctx)
 	if err != nil {
 		return store.Principal{}, err
 	}
-	if !slices.ContainsFunc(scopes, p.Has) {
+	if len(scopes) > 0 && !slices.ContainsFunc(scopes, p.Has) {
 		return store.Principal{}, errors.New(api.ScopeProblem(p, strings.Join(scopes, "|")))
 	}
 	return p, nil
@@ -281,6 +281,9 @@ func New(b *bridge.Bridge, g SSH, opts ...Option) *mcp.Server {
 	addWhoami(s, me)
 	if o.overview != nil {
 		addOverviewTool(s, o.overview)
+	}
+	if o.inputs != nil {
+		addInputTool(s, o.inputs)
 	}
 	addAlertTools(s, b)
 	if o.monitors != nil {

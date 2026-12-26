@@ -30,7 +30,7 @@ func (s *Store) appendRecords(raw *sql.Tx, entries []AuditEntry) error {
 		if e.Time.IsZero() {
 			e.Time = s.now().UTC()
 		}
-		ev := events.Event{Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Object: e.Target, Detail: e.Detail}
+		ev := events.Event{Time: e.Time, Actor: e.Actor, Via: e.Via, Action: e.Action, Object: e.Target, Detail: e.Detail, Context: contextOf(e)}
 		if err := s.audit.AppendTx(raw, &ev); err != nil {
 			s.reportAuditFailure(e, err)
 			return fmt.Errorf("%w (%s %s): %v", ErrUnrecorded, e.Action, e.Target, err) //nolint:errorlint // one wrapped error is enough

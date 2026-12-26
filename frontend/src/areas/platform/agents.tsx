@@ -17,6 +17,7 @@ import { Card, DataTable, Dialog, EmptyState, Field, FormProblem, Mark, Moment, 
 import type { Column } from '../../ui'
 import { KeyDialog } from './account'
 import type { AuditEntry } from './entries'
+import { InputTable, useInputs } from './inputs'
 import { useEntryWords } from './logs'
 import { auditText, timelineOf } from './timeline'
 import { useSignInAgain } from './twofactor'
@@ -372,6 +373,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
   const people = useCan('accounts:write') && me.kind !== 'agent'
   const access = useAccess(others ? 'agent:' + agent.name : null)
   const runs = useRuns(agent.actor)
+  const inputs = useInputs(agent.name)
 
   async function run(fn: () => Promise<unknown>, done: string) {
     try { await fn(); toast(done); onChanged() } catch (err) { toast(errorText(err), 'danger') }
@@ -480,6 +482,7 @@ function AgentPage({ agent, onClose, onChanged }: { agent: Agent; onClose: () =>
           { key: 'basic', label: t('Basic'), render: () => basic },
           { key: 'machines', label: t('Authorised machines'), count: access.data?.machines.length ?? (others ? undefined : agent.machines?.length), render: () => machines },
           { key: 'credentials', label: t('Credentials'), count: (agent.tokens?.length ?? 0) + (agent.grants?.length ?? 0) + (agent.ssh_keys?.length ?? 0), render: () => credentials },
+          { key: 'inputs', label: t('Input requests'), count: inputs.length, hidden: inputs.length === 0, render: () => <InputTable inputs={inputs} /> },
           { key: 'runs', label: t('Agent runs'), count: runs.length, hidden: runs.length === 0, render: () => <RunTable runs={runs} /> },
         ]}
       />

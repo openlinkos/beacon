@@ -350,6 +350,14 @@ func serve(args []string, stderr io.Writer) int {
 		return 1
 	}
 	st.SetMachineLoginKey(loginKey)
+	// So are the calls agents prepared that wait for a person's values, which no log is given.
+	inputKey, err := secrets.DeriveAEAD(masterKey, "beacon/input-requests/v1")
+	if err != nil {
+		log.Error("cannot derive the key for input requests", "err", err)
+		return 1
+	}
+	st.SetInputKey(inputKey)
+	log = slog.New(st.Filling().Handler(log.Handler()))
 
 	mgr, err := config.OpenManager(st, masterKey, boot.Seed)
 	if err != nil {
@@ -419,6 +427,9 @@ func serve(args []string, stderr io.Writer) int {
 			log.Warn("the sign-in log could not be pruned", "err", err)
 		} else if n > 0 {
 			log.Info("the sign-in log was pruned", "entries", n)
+		}
+		if _, err := st.PruneInputs(); err != nil {
+			log.Warn("old input requests could not be removed", "err", err)
 		}
 		pruneScreenshots(cdb, st, log)
 		if done, err := st.Forget(context.Background()); err != nil {
@@ -691,7 +702,7 @@ func serve(args []string, stderr io.Writer) int {
 	sd := server.Deps{
 		Bridge:   br,
 		API:      apiSrv,
-		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithMonitors(monitorService), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled), mcpserver.WithOverview(apiSrv.Overview), mcpserver.WithAPI(apiSrv)),
+		MCP:      mcpserver.Handler(br, mcpserver.SSH{Gate: gate, Address: cfg.SSH.PublicAddress}, auth, log, mcpserver.WithMonitors(monitorService), mcpserver.WithResourceMetadata(oa.ResourceMetadataURL), mcpserver.WithMe(func(p store.Principal) api.Me { return apiSrv.MeOf(p, "") }), mcpserver.WithVault(vlt, !boot.HAEnabled), mcpserver.WithOverview(apiSrv.Overview), mcpserver.WithAPI(apiSrv), mcpserver.WithInputs(apiSrv)),
 		Metrics:  m,
 		DrillRun: st.DrillRun,
 		Exercise: drillProof,

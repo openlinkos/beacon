@@ -24,6 +24,7 @@ const machine = (name: string, rest: string, access: Access, summary: string, sc
 const areas: Area[] = [
   { id: 'identity', title: msg('Identity'), icon: 'users', tools: [
     { name: 'whoami', rest: 'GET /api/v1/me', access: 'read', summary: msg('Inspect caller identity, owner, preset, effective scopes, machines and credential expiry.') },
+    { name: 'request_input', rest: 'POST /api/v1/inputs', access: 'write', summary: msg('Ask a person to fill in a value the agent should not see, for a call it prepared.') },
   ] },
   { id: 'overview', title: msg('Overview'), icon: 'layout-dashboard', tools: [
     { name: 'get_overview', rest: 'GET /api/v1/overview', access: 'read', summary: msg('Read outages, uptime against the period before, changes, sessions and what expires soon.') },

@@ -24,6 +24,8 @@ Recordings, attachments and the vault's [import](api.md#import) and export are f
 
 For Kubernetes, use [kubectl](../guide/kubernetes.md).
 
+When a call of the REST API needs a value the agent should not see, `request_input` has a person [fill it in](api.md#input-requests).
+
 ## Identity {#identity}
 
 <McpTools area="identity" />

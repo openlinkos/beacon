@@ -1,5 +1,5 @@
 ---
-sourceHash: sha256-cd6084d8
+sourceHash: sha256-bea8b78c
 description: "Beacon 的 REST API：地址、令牌，以及每个接口的字段和错误码。"
 outline: [2, 3]
 pageClass: rf-page
@@ -238,7 +238,7 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 
 </ApiPart>
 
-<ApiPart of="people groups agents tokens">
+<ApiPart of="people groups agents input-requests tokens">
 
 ## 用户管理 {#user-management}
 
@@ -257,6 +257,38 @@ curl -H "Authorization: Bearer $BEACON_TOKEN" \
 <ApiRoutes name="agents">
 
 ### Agent {#agents}
+
+</ApiRoutes>
+
+<ApiRoutes name="input-requests">
+
+### 填写请求 {#input-requests}
+
+Agent 准备好一次调用，其中不应由它看到的值留空，由成员在请求页面上填写。提交后以 Agent 的身份调用一次。
+
+```json
+{
+  "method": "POST",
+  "path": "/api/v1/notification-channels",
+  "body": {
+    "name": "Ops chat",
+    "type": "telegram",
+    "settings": {"chat_id": "-100123"},
+    "secrets": {"bot_token": {"$input": "token"}}
+  },
+  "inputs": [{"name": "token", "label": "Bot token", "hint": "From BotFather"}],
+  "reason": "Alerts should reach the ops chat"
+}
+```
+
+| | |
+| --- | --- |
+| 谁可以填写 | Agent 的所有者，或角色为**所有者**的成员 |
+| 权限 | 提交时 Agent 自己的权限 |
+| 填写的值 | 只用于这次调用。Agent 读到的结果和 Beacon 的记录里显示为 `[token]` |
+| 调用保存的内容 | 有权读取的人都能看到这个值，也包括 Agent |
+| 不支持 | 执行命令或语句、保存作业、向机器写文件的调用，因为它们的记录会保留执行或写入的内容 |
+| 限制 | 7 天内有效，每个 Agent 同时最多 20 个 |
 
 </ApiRoutes>
 

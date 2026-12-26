@@ -25,6 +25,8 @@ import McpTools from '../../.vitepress/reference/McpTools.vue'
 
 Kubernetes 用 [kubectl](../guide/kubernetes.md)。
 
+调用 REST API 时，有的值不应由 Agent 看到，可以用 `request_input` 请成员[填写](api.md#input-requests)。
+
 ## 身份 {#identity}
 
 <McpTools area="identity" />

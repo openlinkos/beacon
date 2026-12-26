@@ -173,6 +173,8 @@ const codes: Record<string, string> = {
   'key.not_found': msg('This key is not registered any more.'),
   'key.exists': msg('This key is registered already.'),
   'agent.not_found': msg('This agent is not there any more.'),
+  'input.not_found': msg('This request is gone, or someone else is to answer it.'),
+  'input.closed': msg('This request is closed: it was answered or has expired.'),
   'agent.exists': msg('An agent with this name exists.'),
   'agent.changed': msg('Someone changed this meanwhile. Try again.'),
   'audit.unavailable': msg('The operation log cannot be read now.'),

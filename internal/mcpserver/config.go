@@ -20,6 +20,7 @@ type options struct {
 	me              func(store.Principal) api.Me
 	overview        overviewFunc
 	api             *api.Server
+	inputs          Inputs
 }
 
 // WithMe gives whoami the view GET /api/v1/me gives (api.Server.MeOf).

@@ -240,6 +240,29 @@ func (s *Service) ResetLink(a store.Account, by, url string, expires time.Time) 
 	return s.queue("reset", a.Email, l)
 }
 
+// InputRequest is a call an agent prepared that waits for a value from a person: who asks, why, the page to
+// fill it in on, and until when.
+type InputRequest struct {
+	By, Reason, URL string
+	Expires         time.Time
+}
+
+// InputAsked tells the person asked for a value, at their confirmed address.
+func (s *Service) InputAsked(a store.Account, r InputRequest) error {
+	if !s.Enabled() || a.Disabled || !Confirmed(a) {
+		return nil
+	}
+	set := s.settings()
+	lang := language(a, set)
+	return s.queue("input", a.Email, letter{Lang: lang, Subject: i18n.T(lang, "%s asks you to fill in a value", r.By),
+		Facts:  []fact{{i18n.T(lang, "Reason"), r.Reason}},
+		Action: &action{Label: i18n.T(lang, "Open the request"), URL: absolute(set, r.URL)},
+		After: []string{
+			i18n.T(lang, "The request is open until %s. Check where each value goes before you fill it in.", when(r.Expires, set.Location)),
+		},
+		Footer: sentBy(set, lang)})
+}
+
 // Verification queues the link that confirms a person's address, to that address.
 func (s *Service) Verification(a store.Account, url string, expires time.Time) error {
 	if !s.Enabled() {

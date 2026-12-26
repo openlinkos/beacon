@@ -149,7 +149,7 @@ const auditWords: Record<string, string> = {
   channel_give_up: msg('Notification given up'), mail_give_up: msg('Email given up'),
   // agents and apps
   agent_create: msg('Agent made'), agent_update: msg('Agent changed'), agent_delete: msg('Agent removed'),
-  agent_token: msg('Agent token issued'), agent_hook_test: msg('Healing rule tested'),
+  agent_token: msg('Agent token issued'), input_request: msg('Input requested'), input_fill: msg('Input filled in'), input_decline: msg('Input declined'), agent_hook_test: msg('Healing rule tested'),
   oauth_allow: msg('App allowed to sign in'), oauth_deny: msg('App sign-in refused'), oauth_revoke: msg('App sign-in revoked'),
   oauth_token_revoke: msg('App token revoked'), oauth_replay: msg('App sign-in revoked for a reused code'),
 }

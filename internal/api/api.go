@@ -58,11 +58,13 @@ type Server struct {
 	innerMux  *http.ServeMux
 	described sync.Once // the operations openapi.yaml describes (operations.go)
 	opsByName map[string]*Operation
+	mux       *http.ServeMux // the routes, for the calls input requests make (inputs_call.go)
 }
 
 // Register adds the API's routes to mux. It also gives the sign-in the server's mailer, for email codes
 // (emailcodes.go).
 func (s *Server) Register(mux *http.ServeMux) {
+	s.mux = mux
 	if s.Auth != nil {
 		s.Auth.Mail = s.Mail
 	}
@@ -117,6 +119,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/probe-now", s.with("alerts:write", s.probeNow))
 	s.registerStatus(mux)
 	s.registerHealing(mux)
+	s.registerInputs(mux) // inputs.go: values a person fills in for a call an agent prepared
 }
 
 // Routes lists the authenticated routes, for the test that keeps the OpenAPI description in step.
@@ -234,6 +237,14 @@ func (s *Server) withPrincipal(scope string, next func(w http.ResponseWriter, r 
 		next(w, s.withClient(r), p)
 	}
 	return guarded{scope: scope, HandlerFunc: func(w http.ResponseWriter, r *http.Request) {
+		if p, ok := calledAs(r); ok { // a call inside Beacon (inputs_call.go)
+			if !hasScope(p, scope) {
+				writeError(w, http.StatusForbidden, "auth.scope", ScopeProblem(p, scope))
+				return
+			}
+			h(w, r, p)
+			return
+		}
 		lockedOut := func(d time.Duration) {
 			w.Header().Set("Retry-After", RetryAfter(d))
 			writeError(w, http.StatusTooManyRequests, "auth.too_many_failures", "too many failed attempts from this address; try again in "+WaitWords(d))
