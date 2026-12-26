@@ -9,6 +9,12 @@
 - With that access, an agent can read, add, change and delete items, import and export them over the API, and give other agents access, within what its owner may do.
 - MCP has two new tools, `save_secret` and `delete_secret`, with which an agent adds, changes and deletes vault items. Their answers show no secrets.
 - `POST /api/v1/silences` silences every alert with the labels you name, for up to 24 hours.
+- An agent can set Beacon up and administer it over MCP, as far as its role allows. `get_setup` lists what is still missing, and `search_api` and `call_api` reach every route of the REST API.
+- **Getting started** on the overview begins with connecting an agent, and a notification channel counts once a test has arrived by it. `GET /api/v1/setup` returns the same list.
+
+#### Fixed
+
+- Changes to monitors, notification channels, settings and vault items made in the console are now recorded as made in the console. The operation log said API before.
 
 #### Before you upgrade
 

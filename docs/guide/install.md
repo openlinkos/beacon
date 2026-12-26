@@ -28,7 +28,7 @@ You need Docker, with Docker Compose 2.24 or later.
 
 Once you are signed in, **Getting started** on the **Overview** lists what to do first. From now on, open `http://localhost:17001` on this computer to reach Beacon.
 
-![Getting started on the overview: seven things to do, one of them done](/media/guide/first-steps-en.webp)
+![Getting started on the overview: ten things to do, two of them done](/media/guide/first-steps-en.webp)
 
 ## Install on a server {#server}
 
