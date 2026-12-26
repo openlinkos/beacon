@@ -183,3 +183,17 @@ func TestRehearsalsChangeNothing(t *testing.T) {
 		}
 	}
 }
+
+// TestOpenAPIChannelTypes keeps the types of notification channel the description lists in step with those there are.
+func TestOpenAPIChannelTypes(t *testing.T) {
+	_, s, _ := wholeServer(t)
+	op, err := s.Operation("POST", "/api/v1/notification-channels")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, _ := op.Body.(map[string]any)["properties"].(map[string]any)
+	listed, _ := fields["type"].(map[string]any)
+	if got, want := fmt.Sprint(listed["enum"]), fmt.Sprint(channels.Types); got != want {
+		t.Errorf("the description lists %s, and there are %s", got, want)
+	}
+}

@@ -2798,7 +2798,7 @@ components:
       properties:
         id: {type: string, description: "Made from the name when left out on create"}
         name: {type: string}
-        type: {type: string}
+        type: {type: string, enum: [webhook, slack, discord, telegram, teams, google_chat, mattermost, rocket_chat, zulip, webex, flock, stackfield, bitrix24, email, mailgun, sendgrid, resend, brevo, feishu, dingtalk, wecom, kook, serverchan, pushplus, pushdeer, pushover, pushbullet, pushsafer, bark, ntfy, gotify, gorush, techulus_push, apprise_api, home_assistant, matrix, signal, threema, line, onebot, whapi, waha, pagerduty, opsgenie, splunk_oncall, grafana_oncall, goalert, pagertree, signl4, squadcast, alerta, keep, twilio, sevenio, "46elks", octopush, smsc, smseagle]}
         settings: {type: object, additionalProperties: {type: string}, description: "The type's own fields, as providers of GET /notification-channels lists them; of a webhook, version is the payload it sends, 2 when left out or 1"}
         secrets: {type: object, additionalProperties: {type: string}, description: "Secret fields to set; written, never read back"}
         default: {type: boolean, description: "It takes the alerts of the monitors that name no channel, and those of no monitor"}

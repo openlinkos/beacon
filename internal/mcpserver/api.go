@@ -23,6 +23,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/openlinkos/beacon/internal/api"
+	"github.com/openlinkos/beacon/internal/channels"
 )
 
 // The whole REST API over MCP: search_api finds an operation in its description, call_api makes the
@@ -56,8 +57,10 @@ type foundOperation struct {
 	Parameters  []any          `json:"parameters,omitempty"`
 	Body        any            `json:"body,omitempty"` // the JSON body's schema
 	Answers     map[string]any `json:"answers,omitempty"`
-	Shortened   bool           `json:"shortened,omitempty"`
-	Note        string         `json:"note,omitempty"`
+	// ChannelTypes are the settings and the secrets of a notification channel, by its type.
+	ChannelTypes map[string]string `json:"channel_types,omitempty"`
+	Shortened    bool              `json:"shortened,omitempty"`
+	Note         string            `json:"note,omitempty"`
 }
 
 type apiSearchOut struct {
@@ -449,7 +452,7 @@ func (x *apiIndex) search(query string, limit int) (apiSearchOut, error) {
 		}
 		op, err := x.rest.Operation(strings.ToUpper(m[1]), path)
 		if err == nil {
-			return apiSearchOut{Operations: []foundOperation{view(op, true)}, Matches: 1}, nil
+			return apiSearchOut{Operations: []foundOperation{view(op, query, true)}, Matches: 1}, nil
 		}
 		note = "There is " + err.Error() + ". These are the closest."
 	}
@@ -475,7 +478,7 @@ func (x *apiIndex) search(query string, limit int) (apiSearchOut, error) {
 	slices.SortStableFunc(matches, func(a, b match) int { return cmp.Compare(b.score, a.score) })
 	out := apiSearchOut{Operations: []foundOperation{}, Matches: len(matches), Note: note}
 	for _, m := range matches[:min(len(matches), limit, maxFound)] {
-		out.Operations = append(out.Operations, view(m.op, false))
+		out.Operations = append(out.Operations, view(m.op, query, false))
 	}
 	if len(matches) == 0 {
 		out.Note = "Nothing matches. The API is described in English: try other words, such as the name of a page of the console."
@@ -483,9 +486,12 @@ func (x *apiIndex) search(query string, limit int) (apiSearchOut, error) {
 	return out, nil
 }
 
+// savesChannel are the operations whose body depends on the type of notification channel it is for.
+var savesChannel = map[string]bool{"POST /api/v1/notification-channels": true, "PUT /api/v1/notification-channels/{id}": true}
+
 // view is an operation as a search shows it: all of it when it was asked for by name, else enough to call
 // it, or to see that it is the one.
-func view(op *api.Operation, whole bool) foundOperation {
+func view(op *api.Operation, query string, whole bool) foundOperation {
 	out := foundOperation{Method: op.Method, Path: op.Path, Summary: op.Summary, Description: op.Description, Scopes: op.Scopes, PersonOnly: op.Person, Tool: api.ToolOf(op.Name())}
 	limit := maxSchema
 	if whole {
@@ -508,6 +514,21 @@ func view(op *api.Operation, whole bool) foundOperation {
 		out.Answers = map[string]any{}
 		for status, a := range op.Responses {
 			out.Answers[status] = fit(a, limit/8)
+		}
+	}
+	if savesChannel[op.Name()] {
+		types := channels.Named(query)
+		if whole {
+			types = channels.Types
+		}
+		if len(types) == 0 {
+			out.Note = "settings and secrets depend on the type: search for telegram, email or another type to read what it takes, or for " + op.Name() + " to read them all"
+		}
+		for _, typ := range types {
+			if out.ChannelTypes == nil {
+				out.ChannelTypes = map[string]string{}
+			}
+			out.ChannelTypes[typ] = channels.Describe(typ)
 		}
 	}
 	switch {

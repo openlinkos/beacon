@@ -11,7 +11,7 @@
 - MCP 增加 `save_secret` 和 `delete_secret` 两个工具，Agent 用它们添加、修改和删除密码库条目，返回结果不含密钥。
 - Agent 需要密码等不应由它看到的值时，可以用 MCP 工具 `request_input` 或 `POST /api/v1/inputs` 发起填写请求。你核对它准备的调用和填入位置后填写，Agent 得到的结果不含填写的值。注定失败的调用会事先拒绝，不会让你白填一次。
 - `POST /api/v1/silences` 按标签静默告警，最长 24 小时。
-- 角色允许时，Agent 可以通过 MCP 设置和管理 Beacon：`get_setup` 列出还没有完成的设置和每一步用的工具，`search_api` 和 `call_api` 可以使用 REST API 的全部接口。
+- 角色允许时，Agent 可以通过 MCP 设置和管理 Beacon：`get_setup` 列出还没有完成的设置和每一步用的工具，`search_api` 和 `call_api` 可以使用 REST API 的全部接口，也能查到每种通知渠道需要填什么。
 - MCP 工具列表大幅精简，Agent 开始对话时占用的上下文更少。
 - 概览里的**开始使用**第一步改为连接 Agent，通知渠道在测试消息送达后才算完成。`GET /api/v1/setup` 返回同样的列表。
 - Agent 在机器上执行命令或写文件时，可以使用密码库里的密码和密钥，自己看不到内容，有**查看（不含密钥）**权限就够用。输出、录像和各种记录里的密钥都会去掉。

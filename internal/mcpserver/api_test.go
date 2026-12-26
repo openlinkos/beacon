@@ -383,6 +383,17 @@ func TestSearchAPI(t *testing.T) {
 			t.Errorf("%s: %+v", query, out)
 		}
 	}
+	for query, want := range map[string]int{"POST /api/v1/notification-channels": len(channels.Types), "PUT /api/v1/notification-channels/ops": len(channels.Types),
+		"add a telegram channel": 1, "add a google chat notification channel": 1, "add a notification channel": 0} {
+		out := found(t, s, query)
+		i := slices.IndexFunc(out.Operations, func(o foundOperation) bool { return savesChannel[o.Method+" "+o.Path] })
+		if i < 0 || i > 1 || len(out.Operations[i].ChannelTypes) != want || (want == 0) != strings.Contains(out.Operations[i].Note, "depend on the type") {
+			t.Errorf("%s: %+v", query, out)
+		}
+		if want == len(channels.Types) && !strings.Contains(out.Operations[i].ChannelTypes["telegram"], "chat_id (required)") {
+			t.Errorf("%s: what telegram takes: %+v", query, out)
+		}
+	}
 	if o := found(t, s, "PUT /api/v1/me/password").Operations[0]; !o.PersonOnly {
 		t.Errorf("a password is a person's: %+v", o)
 	}

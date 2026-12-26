@@ -11,7 +11,7 @@
 - MCP has two new tools, `save_secret` and `delete_secret`, with which an agent adds, changes and deletes vault items. Their answers show no secrets.
 - When an agent needs a password or another value it should not see, it can ask you with the MCP tool `request_input` or `POST /api/v1/inputs`. You see the call it prepared and where the value goes, fill it in, and the agent gets the result without the value. A call that could not succeed is refused before you are asked.
 - `POST /api/v1/silences` silences every alert with the labels you name, for up to 24 hours.
-- An agent can set Beacon up and administer it over MCP, as far as its role allows. `get_setup` lists what is still missing and the tool for each step, and `search_api` and `call_api` reach every route of the REST API.
+- An agent can set Beacon up and administer it over MCP, as far as its role allows. `get_setup` lists what is still missing and the tool for each step, and `search_api` and `call_api` reach every route of the REST API, down to the settings of each type of notification channel.
 - The list of MCP tools takes far less of an agent's context at the start of a conversation.
 - **Getting started** on the overview begins with connecting an agent, and a notification channel counts once a test has arrived by it. `GET /api/v1/setup` returns the same list.
 - An agent can now use a password or a key from the vault in a command or a file on a machine without seeing it. **View without secrets** is enough. Beacon takes the value out of the output, the recording and the records.
