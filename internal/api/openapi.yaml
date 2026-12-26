@@ -9457,9 +9457,10 @@ paths:
         (404), including a legacy token, which is not an agent and is not widened by this route.
         A change that widens the agent is written only with its audit entry (audit.not_recorded, 503, otherwise).
         disabled refuses every credential the agent has (agent.disabled) and ends what it has open; its saved jobs and rules do
-        not run. Enabling restores it all, and needs what widening it would.
-        The owner role, a custom scope the agent did not have, or a later end takes a recent sign-in from a
-        person (auth.recent_sign_in, 403). A change holds from the agent's next request, for its tokens and
+        not run. The agents and tokens it made belong to their own owners and go on. Enabling restores it all, so
+        it asks for what giving the agent a new token does (POST /agents/{name}/tokens), as a later end does.
+        The owner role, a custom scope the agent did not have, a later end, or enabling takes a recent sign-in
+        from a person (auth.recent_sign_in, 403). A change holds from the agent's next request, for its tokens and
         its browser sign-ins alike. When a person moves the end, the tokens that end with the agent move with it.
         Audited (agent_update, with the role and scopes before and after; agent_disable, agent_enable) and
         echoed to the alert chat.

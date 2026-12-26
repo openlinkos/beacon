@@ -1042,8 +1042,9 @@ type AgentUpdate struct {
 // The command line is exempt.
 //
 // Disabling narrows: at once every credential of the agent is refused, what it has open ends and what it
-// saved no longer runs. Enabling gives back all of it, so it is held to what the caller may give, its end
-// included, as a change that widens.
+// saved no longer runs. Enabling gives back all of it, tokens and SSH keys included, so it is giving the agent
+// a credential: a person's recent sign-in (recently) and what a new token for the agent as it will be asks for
+// (mayEquip), which a later end asks for too, besides what a change that widens does.
 func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up AgentUpdate) (AgentView, error) {
 	a, err := b.manageableAgent(who, name)
 	if err != nil {
@@ -1086,15 +1087,16 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 		until = up.Until.UTC()
 	}
 	later := !a.Ends.IsZero() && (until.IsZero() || until.After(a.Ends))
-	if preset != a.Preset && preset == store.PresetOwner || preset == store.PresetCustom && gainsScope(a, scopes) || later {
+	enabling := a.Disabled && !disabled
+	revives := enabling || later // what the agent signed in with before works again, or for longer
+	if preset != a.Preset && preset == store.PresetOwner || preset == store.PresetCustom && gainsScope(a, scopes) || revives {
 		if err := b.recently(who); err != nil {
 			return AgentView{}, err
 		}
 	}
 	// Only a change that gives the agent something new is held to the caller. Narrowing, or leaving it
 	// as it is, stays allowed: the caller is not granting a scope or a machine.
-	enabling := a.Disabled && !disabled
-	widens := enabling || later || b.grantWidens(who, a, preset, scopes, machines)
+	widens := revives || b.grantWidens(who, a, preset, scopes, machines)
 	// A change that widens is written with its audit entry, or not at all, and held to the caller in the same
 	// write; one that narrows is recorded afterwards, and goes ahead whatever the audit log says. The agent
 	// read above must be the one changed: one that changed meanwhile is refused, to be looked at again.
@@ -1115,8 +1117,7 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 		return out
 	}
 	update := b.d.Store.UpdateAgentRecorded
-	caller, known := b.caller(who)
-	if cliActor(who) || caller.Person() {
+	if caller, _ := b.caller(who); cliActor(who) || caller.Person() {
 		update = b.d.Store.UpdateAgentTokensRecorded
 	}
 	a, err = update(name, func(x *store.Agent) error {
@@ -1131,16 +1132,14 @@ func (b *Bridge) UpdateAgent(ctx context.Context, who Actor, name string, up Age
 				return err
 			}
 		}
-		if (enabling || later) && known {
-			if err := b.withinEnd(caller, until); err != nil {
-				return err
-			}
-		}
 		x.Preset, x.MachineAccess, x.Ends, x.Disabled = preset, machines, until, disabled
 		if preset == store.PresetCustom {
 			x.Scopes = scopes
 		} else {
 			x.Scopes = nil
+		}
+		if revives {
+			return b.mayEquip(who, *x)
 		}
 		return nil
 	}, func(_, x store.Agent) []store.AuditEntry {
