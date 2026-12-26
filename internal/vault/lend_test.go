@@ -87,6 +87,23 @@ func TestLend(t *testing.T) {
 		t.Errorf("its TOTP by a use grant: %v", err)
 	}
 
+	// whoever still holds the agent as it was: the vault asks for it again
+	agentIs := func(change func(*store.Agent)) {
+		t.Helper()
+		if _, err := e.db.UpdateAgent("duty-agent", func(a *store.Agent) error { change(a); return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	agentIs(func(a *store.Agent) { a.Disabled = true })
+	nothing("a disabled agent")
+	agentIs(func(a *store.Agent) { a.Disabled, a.Ends = false, e.clock().Add(time.Minute) })
+	if err := e.v.MayLend(e.agent, want1); err != nil {
+		t.Errorf("enabled again: %v", err)
+	}
+	e.advance(2 * time.Minute)
+	nothing("an agent past its end")
+	agentIs(func(a *store.Agent) { a.Ends = time.Time{} })
+
 	e.advance(2 * time.Hour)
 	nothing("a grant that ended")
 	g = e.give(e.alice, "duty-agent", ModeUse, GrantInput{ItemID: it.ID, Until: e.clock().Add(time.Hour)})

@@ -112,6 +112,41 @@ func TestDisabledAgentOnTheBastion(t *testing.T) {
 	}
 }
 
+// TestEndedAgentOnTheBastion: from an agent's end on what it has open closes, its key and its tools are
+// refused, and its saved job does not run, as with a disabled one.
+func TestEndedAgentOnTheBastion(t *testing.T) {
+	needShell(t)
+	e := setup(t)
+	ctx := context.Background()
+	codex, key := e.supervised(t)
+	if _, err := e.st.UpdateAgent("codex", func(a *store.Agent) error { a.Ends = e.clock.now().Add(time.Hour); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	v, err := e.g.SaveSchedule(ctx, codex, store.JobSchedule{Name: "Uptime", Command: "printf ran", Machines: []string{"box"}, Every: 5, Enabled: true}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := e.open(t, key)
+	e.waitOpen(t, 1)
+	if n := e.g.Recheck(); n != 0 {
+		t.Fatalf("closed before its end: %d", n)
+	}
+	e.clock.add(2 * time.Hour)
+	e.g.Recheck() // as Tidy does every minute
+	ended(t, done, "the agent's end")
+	if cl, err := e.client(t, "box", key); err == nil {
+		_ = cl.Close()
+		t.Error("an agent past its end signed in with its key")
+	}
+	if _, err := e.g.Run(ctx, codex, "box", RunInput{Command: "true"}); err == nil {
+		t.Error("an agent past its end ran a command")
+	}
+	s, _ := e.st.JobSchedule(v.ID)
+	if n := e.g.runDue(ctx, s.Next.Add(time.Second)); n != 0 {
+		t.Errorf("its saved job ran: %d", n)
+	}
+}
+
 func reacherNames(rs []Reacher) string {
 	var out []string
 	for _, r := range rs {

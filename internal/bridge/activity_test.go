@@ -244,6 +244,21 @@ func TestActivityIsWhatTheAgentReads(t *testing.T) {
 	hears("disabled,")
 	disable(false)
 	hears("enabled again,", "second")
+	if _, err := e.Store.UpdateAgent("one", func(a *store.Agent) error { a.Ends = time.Now().Add(time.Hour); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	e.Store.SetClock(func() time.Time { return time.Now().Add(2 * time.Hour) })
+	both("past its end")
+	e.Bridge.CallBackNow()
+	if len(e.to.bodies) != 0 {
+		t.Fatalf("past its end it hears %s", e.to.bodies)
+	}
+	e.Store.SetClock(time.Now)
+	if _, err := e.Store.UpdateAgent("one", func(a *store.Agent) error { a.Ends = time.Time{}; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	e.Bridge.CallBackNow()
+	e.to.bodies = nil
 
 	// a call that failed is not made again with what the agent may no longer read
 	e.to.answers(http.StatusServiceUnavailable)

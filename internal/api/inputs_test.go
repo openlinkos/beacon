@@ -546,6 +546,23 @@ func TestInputAskerEnded(t *testing.T) {
 				x.t.Fatal(err)
 			}
 		},
+		"its agent disabled": func(x *inputsEnv) {
+			if code, out := x.alice.do("PATCH", "/api/v1/agents/builder", `{"disabled": true}`); code != 200 {
+				x.t.Fatalf("%d %v", code, out)
+			}
+			if code, out := x.c.do("POST", "/api/v1/inputs", x.builder, askChannel); code != 403 || out["code"] != "agent.disabled" {
+				x.t.Errorf("a disabled agent asks: %d %v", code, out)
+			}
+		},
+		"its agent past its end": func(x *inputsEnv) {
+			if _, err := x.e.Store.UpdateAgent("builder", func(a *store.Agent) error { a.Ends = x.s.Auth.now().Add(time.Minute); return nil }); err != nil {
+				x.t.Fatal(err)
+			}
+			x.wait(2 * time.Minute)
+			if code, out := x.c.do("POST", "/api/v1/inputs", x.builder, askChannel); code != 401 {
+				x.t.Errorf("an agent that ended asks: %d %v", code, out)
+			}
+		},
 		"its owner disabled": func(x *inputsEnv) {
 			if code, out := x.alice.do("PATCH", "/api/v1/users/carol", `{"disabled": true}`); code != 200 {
 				x.t.Fatalf("%d %v", code, out)
