@@ -103,7 +103,7 @@ func newLendingSetup(t *testing.T) *lendingSetup {
 	before := slog.Default()
 	slog.SetDefault(log)
 	t.Cleanup(func() { slog.SetDefault(before) })
-	if s.v, err = vault.Open(bytes.Repeat([]byte{0x42}, 32), vault.Deps{Store: s.e.Store, AnchorDir: anchors, Log: log,
+	if s.v, err = vault.Open(bytes.Repeat([]byte{0x42}, 32), vault.Deps{Store: s.e.Store, AnchorDir: anchors, Log: log, Bot: s.e.Bot,
 		Now: func() time.Time { clock.Lock(); defer clock.Unlock(); return time.Now().Add(clock.on) }}); err != nil {
 		t.Fatal(err)
 	}
@@ -126,8 +126,10 @@ func newLendingSetup(t *testing.T) *lendingSetup {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.e.Store.PutMachine(store.Machine{Name: "db-1", Address: address, User: "beacon", HostKey: string(ssh.MarshalAuthorizedKey(host))}); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"db-1", "db-2"} {
+		if err := s.e.Store.PutMachine(store.Machine{Name: name, Address: address, User: "beacon", HostKey: string(ssh.MarshalAuthorizedKey(host))}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for agent, owner := range map[string]string{"alices-agent": "alice", "bobs-agent": "bob"} {
 		if _, err := s.e.Store.CreateAgent(store.Agent{Name: agent, Owner: owner, Preset: "operator", MachineAccess: store.MachineAccess{Access: store.AccessAll}}); err != nil {
@@ -404,6 +406,34 @@ func TestSecretsNeedTheGrant(t *testing.T) {
 	s.grant(t, s.alice, "alices-agent", vault.ModeUse)
 	s.now(2 * time.Hour)
 	refused("a grant that ended", "alices-agent", "vault.not_found")
+}
+
+// TestJobTellsTheChatOnce: a job that uses a secret on several machines is one message in the chat, and an
+// entry of the audit log for each machine.
+func TestJobTellsTheChatOnce(t *testing.T) {
+	s := newLendingSetup(t)
+	s.grant(t, s.alice, "alices-agent", vault.ModeUse)
+	cs := connect(t, s.url+"/mcp", s.tokens["alices-agent"])
+	told := func() (n int) {
+		for _, text := range s.e.Bot.Texts {
+			if strings.Contains(text, "Backup database") && strings.Contains(text, "alices-agent") {
+				n++
+			}
+		}
+		return n
+	}
+	before := told() // of the grant
+	res, text := call(t, cs, "run_command", map[string]any{"machines": []string{"db-1", "db-2"}, "command": `test -n "$PW"`, "secrets": []map[string]any{{"id": s.item, "env": "PW"}}})
+	if res.IsError {
+		t.Fatal(text)
+	}
+	if n := told() - before; n != 1 {
+		t.Errorf("%d messages: %q", n, s.e.Bot.Texts)
+	}
+	uses, err := s.e.Store.AuditWhere(events.Filter{Actions: []string{"vault.item.use"}, Limit: 10})
+	if err != nil || len(uses) != 2 || uses[0].Machine == uses[1].Machine {
+		t.Errorf("the uses on record: %+v, %v", uses, err)
+	}
 }
 
 // TestSecretsWhereTheyCannotGo: a statement on a database and an item without the field asked are refused

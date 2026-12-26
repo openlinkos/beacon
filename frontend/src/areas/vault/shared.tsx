@@ -224,7 +224,7 @@ export const permissionLabels: Record<Permission, string> = {
 
 // permissionHelp says what the permission about to be given lets a member, or an agent, do.
 export const permissionHelp: Record<Permission, string> = {
-  view_without_secrets: msg('Sees the items without their secrets, and may send an API credential\'s request.'),
+  view_without_secrets: msg('Sees the items without their secrets, and may use them in requests, commands and files.'),
   view: msg('Also reveals and copies secrets and sees TOTP codes.'),
   edit: msg('Also adds, changes, trashes and restores items.'),
   manage: msg('Also changes the members, deletes items for good and gives agents access.'),
